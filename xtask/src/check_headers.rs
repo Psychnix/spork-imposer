@@ -46,15 +46,8 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
     Ok(())
 }
 
-fn repo_root() -> PathBuf {
-    // xtask lives in <root>/xtask.
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .map_or_else(|| PathBuf::from("."), Path::to_path_buf)
-}
-
 pub fn run() -> ExitCode {
-    let root = repo_root();
+    let root = crate::workspace_root().to_path_buf();
     let mut files = Vec::new();
     if let Err(e) = collect(&root, &mut files) {
         eprintln!("check-headers: {e}");

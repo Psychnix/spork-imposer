@@ -8,5 +8,15 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+# PDFium is loaded at run time from the library given with --pdfium or found next to the
+# executable. Only this process loads it (ADR-0014); check-deps keeps it out of app and service.
+[dependencies]
+pdfium-render = { version = "0.9.7", default-features = false, features = ["pdfium_8179", "thread_safe"] }
+spork-ipc = { path = "../spork-ipc" }
+spork-render = { path = "../spork-render" }
+
+[dev-dependencies]
+spork-qpdf = { path = "../spork-qpdf" }
+
 [lints]
 workspace = true

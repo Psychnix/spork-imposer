@@ -6,6 +6,7 @@
 - **Rust:** Version fest in `rust-toolchain.toml` (1.100.1, mit clippy und rustfmt). `rustup` installiert sie beim ersten `cargo`-Aufruf im Repo.
 - **C/C++-Compiler:** GCC oder Clang (Linux, macOS), MSVC (Windows). CMake ist nicht nötig: qpdf, zlib, libjpeg und libzint baut die `cc`-Crate aus den Quellen im Repo (ADR-0018).
 - **Testwerkzeuge:** `cargo-nextest`, `cargo-deny`; `qpdf` als Kommandozeilenwerkzeug nur zum Prüfen von Ausgaben (`qpdf --check`), nie gelinkt.
+- **PDFium:** `cargo xtask fetch-pdfium` lädt die fest gewählte Version der vorgebauten PDFium-Binaries (`spork_render::pdfium::RELEASE`), prüft die SHA-256-Summe und entpackt sie nach `vendor/pdfium/<plattform>/` (nicht im Git). Ohne PDFium überspringen die Tests des Render-Workers sich mit einer Meldung; ist `SPORK_REQUIRE_PDFIUM` gesetzt (so in der CI), schlagen sie fehl.
 - **Mindestversionen:** `.cargo/config.toml` setzt `MACOSX_DEPLOYMENT_TARGET=11.0`; Windows baut für `x86_64-pc-windows-msvc` (1.5).
 
 ## Cloud-Umgebung „Spork Imposer“
@@ -31,9 +32,16 @@
 ## Häufige Befehle
 ```bash
 cargo build --workspace
+cargo xtask fetch-pdfium
 cargo nextest run --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all --check
 cargo xtask check-deps
 cargo xtask check-headers
+```
+
+Messungen (Start der Worker, Thumbnails der 1.024-Seiten-Fixture) laufen nur auf Aufruf und in der CI, die sie in die Zusammenfassung des Laufs schreibt:
+```bash
+cargo xtask gen-fixtures --only book-1024
+cargo nextest run -p spork-cli -p spork-render-worker --run-ignored only -E 'test(/^measure_/)' --no-capture
 ```

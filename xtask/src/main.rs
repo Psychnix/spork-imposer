@@ -31,8 +31,8 @@ enum Command {
     GenFixtures(gen_fixtures::Args),
     /// Generate JSON schemas.
     GenSchema,
-    /// Fetch PDFium binaries.
-    FetchPdfium,
+    /// Fetch the pinned PDFium binaries into vendor/pdfium/.
+    FetchPdfium(fetch_pdfium::Args),
     /// Build platform bundles.
     Bundle,
     /// Run the release procedure.
@@ -41,6 +41,12 @@ enum Command {
 
 /// Exit code used by stub subcommands.
 pub const NOT_IMPLEMENTED_EXIT: u8 = 2;
+
+/// Root of the source checkout (the directory above `xtask/`).
+pub fn workspace_root() -> &'static std::path::Path {
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    manifest.parent().unwrap_or(manifest)
+}
 
 /// Prints the standard stub message and returns the stub exit code.
 pub fn not_implemented(name: &str) -> ExitCode {
@@ -54,7 +60,7 @@ fn main() -> ExitCode {
         Command::CheckHeaders => check_headers::run(),
         Command::GenFixtures(args) => gen_fixtures::run(&args),
         Command::GenSchema => gen_schema::run(),
-        Command::FetchPdfium => fetch_pdfium::run(),
+        Command::FetchPdfium(args) => fetch_pdfium::run(&args),
         Command::Bundle => bundle::run(),
         Command::Release => release::run(),
     }

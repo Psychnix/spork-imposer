@@ -73,8 +73,25 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Build
         run: cargo build --workspace --all-targets --locked
+      - name: Fetch PDFium (pinned, checksum-verified)
+        run: cargo xtask fetch-pdfium
       - name: Tests
+        env:
+          SPORK_REQUIRE_PDFIUM: "1"
         run: cargo nextest run --workspace --locked --profile ci
+      - name: Measurements (worker start-up, thumbnails of book-1024)
+        env:
+          SPORK_REQUIRE_PDFIUM: "1"
+        run: |
+          cargo xtask gen-fixtures --only book-1024
+          cargo nextest run --locked -p spork-cli -p spork-render-worker \
+            --run-ignored only -E 'test(/^measure_/)' --no-capture 2>&1 | tee measure.log
+          {
+            echo "### Messwerte ${{ matrix.os }}"
+            echo '```'
+            grep -A4 -E '^(render worker|PDF worker)' measure.log || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload spike PDFs
         uses: actions/upload-artifact@v4
         with:

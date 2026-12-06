@@ -535,7 +535,7 @@ fn run_inner(args: &Args) -> Result<(), String> {
     let out = args
         .out
         .clone()
-        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/generated"));
+        .unwrap_or_else(|| crate::workspace_root().join("fixtures").join("generated"));
     let written = generate(&out, args.only.as_deref())?;
     let mut failed = false;
     for w in &written {

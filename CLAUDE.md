@@ -38,7 +38,7 @@ Lizenz GPL-3.0-or-later. Plattformen Windows, macOS und Linux. Der verbindliche 
 - Den ganzen Plan in den Kontext laden.
 
 ## Befehle
-- Bauen: `cargo build --workspace` · Tests: `cargo nextest run --workspace`
+- Bauen: `cargo build --workspace` · PDFium für Render-Tests: `cargo xtask fetch-pdfium` · Tests: `cargo nextest run --workspace`
 - Lints: `cargo clippy --workspace --all-targets -- -D warnings` · Format: `cargo fmt --all --check`
 - Regeln: `cargo xtask check-deps` (ADR-0014) · `cargo xtask check-headers` (SPDX-Kopf)
 - Umgebung und Testaufteilung: `docs/dev/umgebung.md`
