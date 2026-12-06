@@ -15,6 +15,7 @@ path = "src/main.rs"
 [dependencies]
 clap.workspace = true
 spork-ipc = { path = "../spork-ipc" }
+spork-pdf = { path = "../spork-pdf" }
 spork-qpdf = { path = "../spork-qpdf" }
 
 [dev-dependencies]

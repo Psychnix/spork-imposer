@@ -8,7 +8,11 @@ use std::process::ExitCode;
 
 use spork_ipc::pdf::{PROTOCOL, Request, Response};
 use spork_ipc::{Reply, serve};
-use spork_qpdf::{Composer, spike};
+use spork_pdf::spike;
+use spork_qpdf::Composer;
+
+/// QR payload of the spike sheet.
+const SPIKE_PAYLOAD: &str = "SPORK1;doc=spike;p=1;n=1";
 
 pub fn run(kind: &str) -> ExitCode {
     if kind != PROTOCOL.name {
@@ -30,14 +34,14 @@ pub fn run(kind: &str) -> ExitCode {
 fn handle(request: Request) -> Response {
     let result = match request {
         Request::Ping => Ok(Response::Pong),
-        Request::PageCount { path } => page_count(Path::new(&path)),
+        Request::PageCount { path } => page_count(Path::new(&path)).map_err(|e| e.to_string()),
         Request::ImposeSpike { source, output } => {
-            spike::impose_two_up(Path::new(&source), Path::new(&output)).map(|_| Response::Done)
+            spike::impose_two_up_with_qr(Path::new(&source), Path::new(&output), SPIKE_PAYLOAD)
+                .map(|_| Response::Done)
+                .map_err(|e| e.to_string())
         }
     };
-    result.unwrap_or_else(|e| Response::Failed {
-        message: e.to_string(),
-    })
+    result.unwrap_or_else(|message| Response::Failed { message })
 }
 
 fn page_count(path: &Path) -> spork_qpdf::Result<Response> {

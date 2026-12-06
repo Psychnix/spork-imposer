@@ -107,6 +107,19 @@ pub struct Placement {
 /// # Errors
 /// If a file cannot be read or written.
 pub fn impose_two_up(source: &Path, output: &Path) -> Result<Vec<Placement>> {
+    impose_two_up_with(source, output, "")
+}
+
+/// Like [`impose_two_up`], with `extra_content` (content stream operators) appended to the
+/// sheet's content stream after the placed pages, e.g. marks or a barcode.
+///
+/// # Errors
+/// If a file cannot be read or written.
+pub fn impose_two_up_with(
+    source: &Path,
+    output: &Path,
+    extra_content: &str,
+) -> Result<Vec<Placement>> {
     let mut composer = Composer::new()?;
     let src = composer.open_source(source)?;
     let gap = 20.0 * MM;
@@ -142,6 +155,7 @@ pub fn impose_two_up(source: &Path, output: &Path) -> Result<Vec<Placement>> {
         xobjects.push((*name, form));
         placements.push(placement);
     }
+    content.push_str(extra_content);
     let sheet = Rect::new(0.0, 0.0, A3_LANDSCAPE.0, A3_LANDSCAPE.1);
     composer.add_page(&PageSpec::new(sheet), content.as_bytes(), &xobjects)?;
     composer.write(

@@ -8,5 +8,10 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[dependencies]
+spork-barcode = { path = "../spork-barcode" }
+spork-qpdf = { path = "../spork-qpdf" }
+thiserror.workspace = true
+
 [lints]
 workspace = true
