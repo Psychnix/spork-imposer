@@ -28,5 +28,6 @@ In diesem Verzeichnis werden Architekturentscheidungen des Projekts festgehalten
 | 0015 | [Session-RPC ohne festen Transport](0015-session-rpc-transportunabhaengig.md) | Akzeptiert |
 | 0016 | [Regeln für bitidentische Ergebnisse](0016-determinismus-regeln.md) | Akzeptiert |
 | 0017 | [Native Rust-Oberfläche ohne Web-Engine](0017-native-rust-oberflaeche.md) | Akzeptiert |
+| 0018 | [Native Abhängigkeiten ohne CMake bauen](0018-native-abhaengigkeiten-ohne-cmake.md) | Vorläufig |
 
 ADR-013 ist geplant in M1: Wahl des GUI-Toolkits (egui oder Slint) einschließlich Mehrfenster-Technik, Ergebnis des Toolkit-Spikes (ADR-0017). Es existiert noch keine Datei dazu.
