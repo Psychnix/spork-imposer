@@ -4,7 +4,7 @@
 
 ## Aktuell
 - **Meilenstein:** M1 Tech-Spike, Umgebung und Design-Prototyp (Block A, **Opus**) – gestartet 2026-12-06.
-- **Gerade:** `spork-qpdf` (Quellen im Repo, Bau mit `cc`, cxx-Shim, Anschnitt-Spike). Plan-PR #3 wartet auf Merge; M1-Commits liegen bis dahin nur lokal bzw. folgen in einem eigenen PR.
+- **Gerade:** Render-Worker mit PDFium (`xtask fetch-pdfium`, Render-Protokoll, Thumbnails der 1.024-Seiten-Fixture). Plan-PR #3 wartet auf Merge; die M1-Commits liegen bis dahin lokal und kommen danach in einen eigenen PR.
 - **Halt:** am Abnahmepunkt 1 (Ende M1) auf den Projektinhaber warten.
 
 ## Erledigt
@@ -14,9 +14,13 @@
 - 2026-12-06 – **Oberflächentechnik geändert:** Die Desktop-App wird vollständig in Rust mit nativem GUI-Toolkit gebaut, ohne Web-Engine (ADR-0017, löst ADR-0003, -0007 und -0009 ab). Plan in 00, 03, 04, 07, 08, 09, 10, 11, 12 und in den ADRs angepasst.
 - 2026-12-06 – CI-Regel vereinfacht: Das Repo ist öffentlich, die CI läuft bei jedem PR auf Linux, Windows und macOS (9.5); R18 erledigt.
 - 2026-12-06 – **Offener Punkt 7 geklärt:** Windows 10 testet der Projektinhaber, macOS ein Mac-Tester, Linux die Cloud-Umgebung und die CI. **Unterstützte Systeme** in 1.5 und 0.2: Windows 10 22H2 und 11, macOS ab 11, Linux-Untergrenze aus dem Toolkit-Spike.
+- 2026-12-06 – **Bau ohne CMake geprüft:** Der `vendored`-Build von `qpdf-sys` 0.3.8 (qpdf 12.4.2, zlib, IJG libjpeg 9f) baut hier nur mit der `cc`-Crate in 53 s. Übernommen als ADR-0018 (vorläufig, Bestätigung im M1-Tor); M1, 3.1, 3.2, 3.6, 9.5, R1 angepasst.
 - 2026-12-06 – **Cloud-Umgebung** „Spork Imposer“ eingerichtet: eingeschränktes Netz (Paketmanager-Standardliste + `www.ijg.org`), keine Variablen, Setup-Skript für Toolkit-Pakete, xvfb, qpdf-CLI, Rust, nextest, cargo-deny und die persönliche Regel. Beschreibung und Testaufteilung: `docs/dev/umgebung.md`.
 - 2026-12-06 – **Workspace-Gerüst** (Sonnet-Subagent, geprüft): alle Crates aus 3.2 als Skelette, `rust-toolchain.toml` (1.100.1), Lints, `clippy.toml` je deterministischem Crate (ADR-0016), `xtask` mit `check-deps` (ADR-0014) und `check-headers`.
-- 2026-12-06 – **Bau ohne CMake geprüft:** Der `vendored`-Build von `qpdf-sys` 0.3.8 (qpdf 12.4.2, zlib, IJG libjpeg 9f) baut hier nur mit der `cc`-Crate in 53 s. Übernommen als ADR-0018 (vorläufig, Bestätigung im M1-Tor); M1, 3.1, 3.2, 3.6, 9.5, R1 angepasst.
+- 2026-12-06 – **spork-qpdf:** Quellen im Repo (qpdf 12.4.2, zlib 1.3.2, IJG libjpeg 9f, `vendor/README.md`), Bau mit `cc` ohne CMake (Linux: 50 s Release), cxx-Shim mit `Composer`. Spike: zwei A5-Seiten mit 3 mm Anschnitt auf A3, `qpdf --check` sauber, BBox = MediaBox, Anschnitt im PDFium-Render sichtbar, Ausgabe bitidentisch. Windows/macOS: CI steht aus.
+- 2026-12-06 – **CI-Skelett** (`ci.yml`, `deny.toml`, nextest-Profil) selbst geschrieben, weil der Auto-Modus den Start des Sonnet-Subagenten dafür abgelehnt hat. Neu: Job, der die Spike-PDFs der drei Systeme Byte für Byte vergleicht.
+- 2026-12-06 – **gen-fixtures v0** (Sonnet-Subagent, geprüft): 11 Fixtures inkl. 1.024 Seiten; QR-Gegenprobe mit PDFium + zxing-cpp: 75 von 75 Seiten richtig.
+- 2026-12-06 – **CLI als PDF-Worker** (`spork __worker pdf`) mit neuem Crate `spork-ipc` (ADR-0019). Startkosten Linux: 1,7 ms bis zum Hello, 0,08 ms je Anfrage.
 
 ## Abweichungen vom Plan
 - Fable war nicht eingeplant. Das Review lief auf ausdrücklichen Wunsch des Projektinhabers; die Modellregel in 10.5 ist entsprechend ergänzt.

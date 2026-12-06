@@ -28,7 +28,7 @@
   - [ ] ↳ Sonnet-Subagent: Crate `spork-app` je Toolkit-Kandidat (egui mit `egui_dock`, Slint) als „Hallo Welt“ mit 3 angedockten Panels.
   - [ ] `spork-qpdf`: cxx-Shim + Build ohne CMake (ADR-018) auf Win/macOS/Linux: Quellen von qpdf, zlib und libjpeg (IJG) mit Versions-, Herkunfts- und Prüfsummen-Liste im Repo, statisch gebaut mit `cc` bzw. `cxx-build`. Spike: 2 Quellseiten **mit Anschnitt** als Form-XObjects auf einen Bogen, schreiben, `qpdf --check` ok, Anschnitt sichtbar (BBox-Korrektur aus 6.4).
     - Vorab geprüft am 2026-12-06: Der `vendored`-Build von `qpdf-sys` läuft hier ohne CMake (53 s). Was je System noch offen ist und warum libjpeg statt libjpeg-turbo, steht in ADR-0018.
-  - [ ] PDF-Arbeit als CLI-Kindprozess (ADR-014): Analyse und Komposition über `spork __worker`; Startkosten messen.
+  - [x] PDF-Arbeit als CLI-Kindprozess (ADR-014): Analyse und Komposition über `spork __worker`; Startkosten messen.
   - [ ] `spork-render`: Worker-Protokoll (postcard-Frames, versioniert) + PDFium-Worker (pdfium-binaries via `xtask fetch-pdfium`), Thumbnails einer 1.024-Seiten-Fixture.
   - [ ] In beiden Kandidaten zeigt die Bogenansicht 64 Thumbnails mit Pan und Zoom, Kacheln als GPU-Texturen. **Kachel-Weg messen** (Worker → Textur): fps und Zeit bis zum ersten Bild.
     - Linux wird hier gemessen.
@@ -37,7 +37,7 @@
   - [ ] **Test-Spike:** Testschnittstelle der Kandidaten (Abfragen über den Bedienhilfen-Baum, Bild-Snapshots) in der CI auf allen drei Systemen (9.1).
   - [ ] ↳ Sonnet-Subagent: libzint mit Quellen im Repo, gebaut mit `cc` ohne PNG-Ausgabe (ADR-018), + QR als Vektorpfad in die Spike-PDF.
   - [ ] ↳ Sonnet-Subagent: CI-Skelett (`ci.yml`, Caching), `deny.toml` nach 9.5, Matrix Linux/Windows/macOS bei jedem PR (9.5).
-  - [ ] ↳ Sonnet-Subagent: `xtask gen-fixtures` v0 (10 Basis-Fixtures mit QR/Seitenzahl/Anschnittrahmen nach 9.3).
+  - [x] ↳ Sonnet-Subagent: `xtask gen-fixtures` v0 (10 Basis-Fixtures mit QR/Seitenzahl/Anschnittrahmen nach 9.3).
   - [ ] **Design-Prototyp** (7.12): Opus legt Aufbau und Gestaltung fest, ein Sonnet-Subagent baut ihn im gewählten Toolkit; die CI baut ihn für alle drei Systeme; Feedback in Kap. 07 einarbeiten.
   - [ ] **Entscheidungstor mit festen Kriterien:**
     1. Canvas mit 64 Nutzen läuft auf allen drei Systemen mit mindestens 50 Bildern pro Sekunde.
