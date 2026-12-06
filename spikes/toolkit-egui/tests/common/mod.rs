@@ -13,13 +13,6 @@ use spike_core::session::Session;
 use spork_render::Image;
 use toolkit_egui::app::{Options, Shared, Shell, second_window_ui};
 
-/// What eframe does at startup: system fonts are the only fonts (no bundled font).
-fn install_system_fonts(ctx: &Context) {
-    ctx.add_font_provider(std::sync::Arc::new(
-        egui_system_font_provider::SystemFontProvider::new(),
-    ));
-}
-
 /// A shell with a fresh session.
 pub fn shell() -> (Shell, Session) {
     let session = Session::new();
@@ -39,7 +32,7 @@ pub fn main_harness(shell: Shell, width: f32, height: f32) -> Harness<'static, S
     Harness::builder()
         .with_size(Vec2::new(width, height))
         .with_theme(egui::Theme::Dark)
-        .with_context_setup(install_system_fonts)
+        .with_context_setup(toolkit_egui::fonts::install)
         // egui_dock's splitters have no accessible name; the check would fail on them.
         .with_accessibility_check(false)
         .build_ui_state(
@@ -56,7 +49,7 @@ pub fn second_harness(shared: Shared) -> Harness<'static, Shared> {
     Harness::builder()
         .with_size(Vec2::new(900.0, 700.0))
         .with_theme(egui::Theme::Dark)
-        .with_context_setup(install_system_fonts)
+        .with_context_setup(toolkit_egui::fonts::install)
         .with_accessibility_check(false)
         .build_ui_state(
             |ui, shared: &mut Shared| second_window_ui(ui, shared),

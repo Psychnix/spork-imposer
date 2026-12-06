@@ -20,7 +20,6 @@ egui = { version = "=0.38.0", default-features = false }
 egui_dock = { version = "=0.23.0", default-features = false }
 
 [dev-dependencies]
-egui_system_font_provider = { version = "=0.38.0", default-features = false }
 egui_kittest = { version = "=0.38.0", features = ["snapshot", "wgpu"] }
 
 [lints]

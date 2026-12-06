@@ -75,6 +75,7 @@ fn main() -> ExitCode {
         texts::WINDOW_TITLE,
         options,
         Box::new(move |cc| {
+            toolkit_egui::fonts::install(&cc.egui_ctx);
             let session = Session::new();
             let shared = Shared::new(session.clone());
             Shell::wake_on_session_change(&session, &cc.egui_ctx);

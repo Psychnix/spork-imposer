@@ -7,6 +7,7 @@
 
 pub mod app;
 pub mod camera;
+pub mod fonts;
 pub mod number_field;
 pub mod palette;
 pub mod sheet_view;
