@@ -3,7 +3,7 @@
 Diese Liste ist für Projektinhaber (Windows 10) und Mac-Tester. Geprüft werden beide Spike-Programme, `spike-egui` und `spike-slint`. Sie zeigen dieselbe Oberfläche. Ziel ist die Wahl des GUI-Toolkits (Entscheidungstor M1, ADR-013). Die Werte aus der CI stammen von Rechnern ohne Grafikkarte und gelten nur als Untergrenze. Deshalb zählen hier die Werte von echten Rechnern.
 
 ## Vorbereitung
-1. Aus dem CI-Lauf des Pull-Requests (Seite „Checks“ → „CI“ → „Summary“ → „Artifacts“) das Paket für dein System laden (`spike-windows-x64`; `spike-macos-arm64` für Macs mit Apple-Chip M1 bis M4, `spike-macos-x64` für Intel-Macs; `spike-linux-x64`) und entpacken. Unter macOS und Linux steckt darin eine `.tar.gz`-Datei, die du noch einmal entpackst (Doppelklick oder `tar -xzf spike-….tar.gz`); nur so bleiben die Programme ausführbar. Im Ordner liegen beide Programme, der Render-Worker, PDFium, `book-1024.pdf` und unter `lizenzen/` die Lizenztexte. Die Pakete stehen 30 Tage zum Download bereit.
+1. Aus dem CI-Lauf des Pull-Requests (Seite „Checks“ → „CI“ → „Summary“ → „Artifacts“) das Paket für dein System laden (`spike-windows-x64`; `spike-macos-arm64` für Macs mit Apple-Chip M1 bis M4, `spike-macos-x64` für Intel-Macs; `spike-linux-x64`) und entpacken. Unter macOS und Linux steckt darin eine `.tar.gz`-Datei, die du noch einmal entpackst (Doppelklick oder `tar -xzf spike-….tar.gz`); nur so bleiben die Programme ausführbar. Im Ordner liegen beide Programme, der Design-Prototyp `spork-prototype`, der Render-Worker, PDFium, `book-1024.pdf` und unter `lizenzen/` die Lizenztexte. Die Pakete stehen 30 Tage zum Download bereit.
 2. **Windows:** Die Programme sind nicht signiert. SmartScreen warnt; „Weitere Informationen“ → „Trotzdem ausführen“.
 3. **macOS:** Nicht signiert. Einmal im Terminal im entpackten Ordner `xattr -dr com.apple.quarantine .` ausführen, dann per Doppelklick oder `./spike-egui` starten. PDFium braucht macOS 13. Auf macOS 11 und 12 startet das Programm trotzdem, zeigt aber statt der Vorschaubilder eine Fehlermeldung. Bitte dann genau diese Meldung notieren.
 
@@ -42,6 +42,19 @@ Im Suchfeld der Befehlspalette und im Feld „Bundsteg“:
 | 16 | Tote Tasten (deutsche Tastatur): `´` dann `e`, `^` dann `a`, `^` dann Leertaste | „é“, „â“, „^“ |
 | 17 | Eingabemethode (IME), z. B. Japanisch: `nihon` → Umwandeln → Bestätigen | Vorschlagstext erscheint am Cursor; nach Bestätigen steht „日本“ im Feld |
 | 18 | Kopieren/Einfügen (`Strg+C`/`Strg+V`, macOS `⌘C`/`⌘V`) | funktioniert |
+
+## Design-Prototyp
+`spork-prototype` ist ein Klick-Dummy mit Beispieldaten und ohne Funktion dahinter (Spec: `docs/specs/design-prototyp.md`). Er zeigt, wie die Oberfläche aussehen und sich bedienen soll. Er braucht kein PDFium und startet deshalb auch auf macOS 11 und 12.
+
+| Nr. | Schritt | Worauf achten |
+|---|---|---|
+| 19 | Arbeitsbereiche „Start“, „Seiten“, „Ausschießen“, „Ausgabe“ durchklicken, Thema über die Befehlspalette („Thema“) wechseln | Aufteilung, Lesbarkeit, Farben, Abstände |
+| 20 | In „Ausschießen“ einen Nutzen anklicken; dann im Inspector unter „Bogen“ den „Bundsteg“ auf `10mm + 2pt` setzen | Verständlichkeit der Herkunftssymbole (Maus darüber halten), Rückgängig mit `Strg+Z` (macOS `⌘Z`) |
+| 21 | Maßkette auf dem Bogen doppelklicken und einen Wert eingeben | Bedienung direkt auf dem Bogen |
+| 22 | `Strg+K`, „Bundsteg“ | Sprung in den Inspector |
+| 23 | `F6` und `Umschalt+F6` | Fokus wandert durch die Bereiche |
+
+Hier zählt dein Eindruck: Was ist unklar, was fehlt, was würdest du anders anordnen? Das fließt in Kap. 07, bevor in M6b die Specs entstehen.
 
 ## Ergebnis zurückmelden
 Bitte je Programm und System kurz zurückmelden: die Messzeilen aus Schritt 1–3 (oder ein Bildschirmfoto des Inspectors), dazu jede Abweichung aus den Schritten 4–18 mit Nummer. Das System bitte mit Version und Grafikkarte angeben, z. B. „Windows 10 22H2, Intel UHD 620, 2 Monitore 100 %/150 %“.

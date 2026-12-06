@@ -4,7 +4,7 @@
 
 ## Aktuell
 - **Meilenstein:** M1 Tech-Spike, Umgebung und Design-Prototyp (Block A, **Opus**) – gestartet 2026-12-06.
-- **Gerade:** Design-Prototyp in egui (Sonnet-Subagent). M1-PR: #1 im neuen Repo.
+- **Gerade:** CI-Lauf mit Windows-Ergebnissen abwarten, Entscheidungstor auswerten. M1-PR: #1 im neuen Repo.
 - **Halt:** am Abnahmepunkt 1 (Ende M1) auf den Projektinhaber warten.
 
 ## Erledigt
@@ -27,6 +27,7 @@
 - 2026-12-06 – **Linux-Untergrenze** (vorläufig, 1.5): glibc ab 2.35, X11 oder Wayland mit libxkbcommon, Vulkan oder OpenGL 3.3 / OpenGL ES 3.0.
 - 2026-12-06 – **Repo auf SHA-1 umgezogen:** Das bisherige Repo nutzte SHA-256-Commit-IDs, mit denen `actions/checkout` und der Codex-Review nicht umgehen können. Die Historie wurde unverändert in ein neues Repo gleichen Namens übertragen (nur neue Commit-IDs); das alte Repo ist umbenannt und enthält PR #1–#4. Der M1-PR ist jetzt #1.
 - 2026-12-06 – **Review-Befunde in PR #1** behoben: Der Render-Worker lehnt Vorschaubilder über einem IPC-Rahmen ab, statt sich zu beenden; der Slint-Spike prüft den Bundsteg-Bereich und behält die Skalierung je Fenster. Die Linux-Untergrenze nennt jetzt libxkbcommon (ohne sie bricht der Start unter X11 ab). Die Spike-Messung trennt erstes Bild und Worker-Start.
+- 2026-12-06 – **Design-Prototyp** (Sonnet-Subagent, geprüft): klickbarer Prototyp in egui (`prototype/`, `spork-prototype`) mit Beispielauftrag, Bogenansicht mit Maßketten, Inspector mit Herkunftssymbolen, Befehlspalette und Tastaturbedienung; 32 Tests, acht Bild-Snapshots. Die CI legt ihn in die Spike-Pakete; die Prüfliste hat dafür einen eigenen Abschnitt. Lücken: Spec Abschnitt 10.
 - 2026-12-06 – **`SECURITY.md`** (DE/EN): Meldung über GitHubs privates Melden von Sicherheitslücken, das im Repo eingeschaltet ist.
 
 ## Abweichungen vom Plan

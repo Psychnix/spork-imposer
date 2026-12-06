@@ -51,7 +51,11 @@ jobs:
   test:
     name: Test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # A cold cache on Windows needs about 12 min for clippy and more than 18 min for the build.
+    timeout-minutes: 60
+    env:
+      # Line tables keep file:line in backtraces but make objects and linking much cheaper.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     strategy:
       fail-fast: false
       matrix:
@@ -171,7 +175,7 @@ jobs:
       - name: Build release binaries
         run: |
           cargo build --release --locked --target ${{ matrix.target }} \
-            -p spork-render-worker -p toolkit-egui -p toolkit-slint
+            -p spork-render-worker -p toolkit-egui -p toolkit-slint -p spork-prototype
       - name: Fetch PDFium (pinned, checksum-verified)
         run: cargo xtask fetch-pdfium --platform ${{ matrix.pdfium }}
       - name: Test PDF
@@ -182,7 +186,7 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then exe=.exe; fi
           src="vendor/pdfium/${{ matrix.pdfium }}"
           mkdir -p "$PKG/lizenzen/pdfium" "$PKG/lizenzen/schriften"
-          for bin in spike-egui spike-slint spork-render-worker; do
+          for bin in spike-egui spike-slint spork-prototype spork-render-worker; do
             cp "$BIN/$bin$exe" "$PKG/"
           done
           cp "$src/${{ matrix.lib }}" "$PKG/"
@@ -200,7 +204,7 @@ jobs:
             echo '```'
             case "$RUNNER_OS" in
               Linux)
-                for bin in spike-egui spike-slint spork-render-worker libpdfium.so; do
+                for bin in spike-egui spike-slint spork-prototype spork-render-worker libpdfium.so; do
                   # Highest glibc version a binary hard-requires (weak entries do not stop it from loading).
                   need=$(readelf -V "$PKG/$bin" | grep -E 'Name: GLIBC_[0-9.]+ +Flags: none' \
                     | grep -oE 'GLIBC_[0-9.]+' | sort -V | tail -1)
@@ -208,7 +212,7 @@ jobs:
                   echo "  needs: $(readelf -d "$PKG/$bin" | grep -oE 'NEEDED.*\[[^]]+\]' | grep -oE '\[[^]]+\]' | tr -d '[]' | tr '\n' ' ')"
                 done ;;
               macOS)
-                for bin in spike-egui spike-slint spork-render-worker libpdfium.dylib; do
+                for bin in spike-egui spike-slint spork-prototype spork-render-worker libpdfium.dylib; do
                   echo "$bin: $(vtool -show-build "$PKG/$bin" | grep -E 'minos|platform' | tr -s ' ' | tr '\n' ' ')"
                 done ;;
               Windows)

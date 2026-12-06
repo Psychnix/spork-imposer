@@ -142,3 +142,11 @@ Kontext „Nutzen“ (Bogen 1, Nutzen 1 = oben links): Vorderseite Seite 5, Rüc
 - Bild-Snapshots der vier Arbeitsbereiche in beiden Themen (1440 × 900) liegen im Repo und werden in der CI verglichen (Regeln wie im Test-Spike).
 - Abfragen über den Bedienhilfen-Baum: Panel-Titel, Feldnamen mit Wert, Herkunftssymbol als Text.
 - Keine fremden Bilder, Symbole oder Schriften außer Inter und JetBrains Mono (mit Lizenz und Herkunft).
+
+## 10 Stand der Umsetzung (M1)
+Umgesetzt in `prototype/` (Programm `spork-prototype`), mit 32 Tests, darunter acht Bild-Snapshots (vier Arbeitsbereiche, zwei Themen). Abweichungen und Lücken:
+- Technisch bedingt (ADR-0013): Menüs im Fenster statt nativ, keine Ziffern gleicher Breite, keine Abfrage „Bewegung reduzieren“.
+- Der Fokusrahmen liegt als Overlay über den Bedienelementen; bei Standard-Bedienelementen fehlt der Abstand von 2 px.
+- Die Reiter von `egui_dock` haben im Bedienhilfen-Baum keine Rolle „Tab“.
+- Die Schaltflächen für Einrasten und Ausrichten haben keine Funktion. Das Lineal folgt dem ersten Bogen.
+- Maßketten-Schilder können über den Bogenrand ragen. Bei 1.024 px Fensterbreite kann die Tab-Zeile abgeschnitten werden.
