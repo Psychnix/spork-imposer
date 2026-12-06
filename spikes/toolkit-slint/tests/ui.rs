@@ -270,6 +270,25 @@ fn gutter_field_evaluates_expressions() {
     h.key(slint::platform::Key::Escape);
     assert_eq!(h.field().accessible_value().as_deref(), Some("30 mm"));
     assert!(error_nodes(&h).is_empty());
+
+    // A valid expression outside 0–50 mm is refused like invalid input.
+    for text in ["6 cm", "-1 mm"] {
+        h.chord_ctrl("a");
+        h.type_text(text);
+        h.key(slint::platform::Key::Return);
+        let errors = error_nodes(&h);
+        assert_eq!(
+            errors,
+            [format!("⚠ {}", toolkit_slint::texts::GUTTER_RANGE)],
+            "{text}"
+        );
+        let gutter = h.app.session().snapshot().gutter_pt;
+        assert!(
+            (gutter - 30.0 * PT_PER_MM).abs() < 1e-6,
+            "{text}: gutter {gutter}"
+        );
+        h.key(slint::platform::Key::Escape);
+    }
 }
 
 fn error_nodes(h: &Harness) -> Vec<String> {
@@ -346,6 +365,22 @@ fn selecting_a_page_updates_session_and_second_window() {
     let ui = second.global::<Ui>();
     assert!(f64::from(ui.get_sheet_w()) > 0.0);
     assert_eq!(h.main().global::<Ui>().get_gutter_text().as_str(), "12 mm");
+
+    // The second window moves to a monitor with scale 2: the system sets its factor.
+    // The next session change keeps that monitor scale and adds the UI scale on top,
+    // without touching the main window.
+    second
+        .window()
+        .dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: 2.0 });
+    h.app.session().update(|s| s.selected = Some(1));
+    h.app.refresh();
+    h.pump();
+    assert!((second.window().scale_factor() - 3.0).abs() < 1e-3);
+    assert!((h.main().window().scale_factor() - 1.5).abs() < 1e-3);
+    h.app.execute(Action::UiScale(100));
+    h.pump();
+    assert!((second.window().scale_factor() - 2.0).abs() < 1e-3);
+    assert!((h.main().window().scale_factor() - 1.0).abs() < 1e-3);
 }
 
 #[test]

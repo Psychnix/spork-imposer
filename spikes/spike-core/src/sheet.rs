@@ -58,10 +58,14 @@ pub struct Layout {
     pub cells: Vec<Rect>,
 }
 
-/// Lays out the sheet for `gutter` points between placements (clamped to 0–50 mm).
+/// Largest gutter the field accepts, in millimetres.
+pub const MAX_GUTTER_MM: f64 = 50.0;
+
+/// Lays out the sheet for `gutter` points between placements (clamped to
+/// 0–[`MAX_GUTTER_MM`]).
 #[must_use]
 pub fn layout(gutter: f64) -> Layout {
-    let gutter = gutter.clamp(0.0, 50.0 * PT_PER_MM);
+    let gutter = gutter.clamp(0.0, MAX_GUTTER_MM * PT_PER_MM);
     let n = 8.0;
     let sheet = Rect {
         x: 0.0,

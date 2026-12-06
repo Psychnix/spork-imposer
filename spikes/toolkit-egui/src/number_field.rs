@@ -9,7 +9,7 @@ use spike_core::units::{PT_PER_MM, Unit, eval_length, format_length};
 
 use crate::texts;
 
-const MAX_MM: f64 = 50.0;
+const MAX_MM: f64 = spike_core::sheet::MAX_GUTTER_MM;
 
 /// State of the field.
 #[derive(Debug, Clone)]

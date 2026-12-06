@@ -3,6 +3,9 @@
 //! German UI texts produced on the Rust side (the .slint texts are in `ui/strings.slint`).
 //! Later replaced by Fluent.
 
+/// Error below the gutter field for a value outside 0–50 mm.
+pub const GUTTER_RANGE: &str = "Der Bundsteg muss zwischen 0 und 50 mm liegen.";
+
 /// Inspector path line.
 pub fn path_line(selected: Option<usize>) -> String {
     match selected {

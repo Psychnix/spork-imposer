@@ -25,7 +25,7 @@ use spike_core::measure::{self, Benchmark, Pose, Report};
 use spike_core::session::{PLACEMENTS, Session, Theme as SessionTheme};
 use spike_core::sheet::{self, Layout, Rect};
 use spike_core::thumbs::{self, Event};
-use spike_core::units::{self, Unit};
+use spike_core::units::{self, PT_PER_MM, Unit};
 
 #[allow(
     unused_qualifications,
@@ -64,6 +64,39 @@ macro_rules! each_window {
             $body
         }
     }};
+}
+
+/// Scale state of one window: the monitor scale the system set and the factor last set
+/// from it.
+#[derive(Debug, Clone, Copy)]
+struct WindowScale {
+    base: f32,
+    applied: f32,
+}
+
+/// Sets `window` to its monitor scale × `percent` %. If the factor differs from the one
+/// set last time, the system changed it (other monitor, display settings) and it becomes
+/// the new monitor scale. Hidden windows are skipped: before `show()` their factor is not
+/// the monitor's yet.
+fn scale_window(window: &slint::Window, state: &Cell<Option<WindowScale>>, percent: u16) {
+    if !window.is_visible() {
+        return;
+    }
+    let current = window.scale_factor();
+    let base = match state.get() {
+        Some(last) if (current - last.applied).abs() <= 1e-3 => last.base,
+        _ => current,
+    };
+    let target = base * f32::from(percent) / 100.0;
+    if (current - target).abs() > 1e-3 {
+        window.dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged {
+            scale_factor: target,
+        });
+    }
+    state.set(Some(WindowScale {
+        base,
+        applied: target,
+    }));
 }
 
 /// Connects the callbacks of `Ui` of `window` (a `MainWindow` or `SecondWindow`) to the app.
@@ -164,7 +197,8 @@ pub struct App {
     pending: Cell<Option<BenchStep>>,
     pending_first: Cell<bool>,
     pending_all: Cell<bool>,
-    base_scale: Cell<f32>,
+    main_scale: Cell<Option<WindowScale>>,
+    second_scale: Cell<Option<WindowScale>>,
     timers: RefCell<Vec<slint::Timer>>,
     exit_code: Cell<u8>,
 }
@@ -218,7 +252,8 @@ impl App {
             pending: Cell::new(None),
             pending_first: Cell::new(false),
             pending_all: Cell::new(false),
-            base_scale: Cell::new(1.0),
+            main_scale: Cell::new(None),
+            second_scale: Cell::new(None),
             timers: RefCell::new(Vec::new()),
             exit_code: Cell::new(0),
         });
@@ -478,36 +513,37 @@ impl App {
         self.refresh();
     }
 
-    /// Changes the logical scale factor of all windows to `base × ui_scale`. Winit would
-    /// override it on the next real DPI event of the monitor.
+    /// Sets the logical scale factor of every shown window to its own monitor scale × the
+    /// UI scale (see [`scale_window`]). A window moved to another monitor gets the UI
+    /// scale on top of the new monitor scale at the next refresh.
     fn apply_scale(&self) {
-        let percent = f32::from(self.session.snapshot().ui_scale);
-        let target = self.base_scale.get() * percent / 100.0;
-        each_window!(self, w => {
-            let window = w.window();
-            if (window.scale_factor() - target).abs() > 1e-3 {
-                window.dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged {
-                    scale_factor: target,
-                });
-            }
-        });
+        let percent = self.session.snapshot().ui_scale;
+        scale_window(self.main.window(), &self.main_scale, percent);
+        if let Some(second) = self.second.borrow().as_ref() {
+            scale_window(second.window(), &self.second_scale, percent);
+        }
         self.report.borrow_mut().scale_factor = self.main.window().scale_factor();
     }
 
     fn commit_gutter(&self, text: &str) {
-        match units::eval_length(text, Unit::Mm) {
-            Ok(points) => {
-                self.session.update(|s| s.gutter_pt = points);
-                self.refresh();
-                // Show the formatted value even if nothing changed (e.g. "5" -> "5 mm").
-                self.adopt_gutter_text(true);
+        let points = match units::eval_length(text, Unit::Mm) {
+            Ok(points) if (0.0..=sheet::MAX_GUTTER_MM * PT_PER_MM + 1e-9).contains(&points) => {
+                points
             }
-            Err(error) => {
-                each_window!(self, w => {
-                    w.global::<Ui>().set_gutter_error(error.to_string().into());
-                });
-            }
-        }
+            Ok(_) => return self.show_gutter_error(texts::GUTTER_RANGE),
+            Err(error) => return self.show_gutter_error(&error.to_string()),
+        };
+        self.session.update(|s| s.gutter_pt = points);
+        self.refresh();
+        // Show the formatted value even if nothing changed (e.g. "5" -> "5 mm").
+        self.adopt_gutter_text(true);
+    }
+
+    /// Shows `message` below the gutter field; the session and the typed text stay.
+    fn show_gutter_error(&self, message: &str) {
+        each_window!(self, w => {
+            w.global::<Ui>().set_gutter_error(message.into());
+        });
     }
 
     fn revert_gutter(&self) {
@@ -627,6 +663,7 @@ impl App {
             }
             window.bind(self);
             *self.second.borrow_mut() = Some(window);
+            self.second_scale.set(None);
             // Bring the new window up to date (selection, theme, sheet size, gutter).
             self.shown_revision.set(u64::MAX);
             self.shown_gutter.set(f64::NAN);
@@ -636,6 +673,8 @@ impl App {
         if let Some(window) = self.second.borrow().as_ref() {
             let _ = window.show();
         }
+        // The monitor scale is known only once the window is shown.
+        self.apply_scale();
     }
 
     // ----- camera -------------------------------------------------------------------------
@@ -839,8 +878,7 @@ impl App {
                 }
             });
         self.main.show()?;
-        self.base_scale.set(self.main.window().scale_factor());
-        self.report.borrow_mut().scale_factor = self.base_scale.get();
+        self.apply_scale();
         Ok(())
     }
 
