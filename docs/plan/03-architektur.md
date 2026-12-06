@@ -22,6 +22,7 @@
 | 015 | **Session-RPC ohne festen Transport.** Befehle und Ereignisse sind serde-Typen; die App ruft sie im selben Prozess auf; lokaler Socket, stdio und später REST sind dünne Adapter | Eine Schnittstelle für App, Dienst und spätere REST-API; die Oberflächentechnik bleibt austauschbar | – |
 | 016 | **Determinismus-Regeln** (geordnete Maps, `libm` für freie Winkel, feste Rundung beim Schreiben, `IdGen`, `now` als Parameter) | Bitidentische Ausgabe über Plattformen, stabile Golden-Tests, reproduzierbare Hotfolder-Läufe | – |
 | 017 | **Native Rust-Oberfläche** ohne Web-Engine (kein Webview, kein Electron, kein TypeScript); Toolkit laut ADR-013 | Eine Sprache für Kern und Oberfläche, keine Bindings, gleiche Darstellung auf allen Systemen, kein Webview-Risiko auf Linux | der jeweils andere Toolkit-Kandidat (ADR-013) |
+| 018 | **Native Abhängigkeiten ohne CMake:** Quellen von qpdf, zlib, libjpeg (IJG) und libzint liegen im Repo; gebaut wird mit der `cc`-Crate (C++-Shim mit `cxx-build`), Config-Header je Ziel von Hand gepflegt | Weniger Werkzeuge in CI und Entwicklungsumgebung, gleicher Bauweg auf allen drei Systemen; Vorbild ist der `vendored`-Build der Crate `qpdf-sys`, Linux-Probebau am 2026-12-06 erfolgreich | CMake über die `cmake`-Crate |
 
 ## 3.2 Repository-Struktur (Monorepo)
 ```
@@ -34,7 +35,7 @@ spork-imposer/
 │  ├─ spork-expr/                # Mini-Ausdruckssprache (Einheiten-Mathe, Marken-Bedingungen, Templates)
 │  ├─ spork-engine/              # Imposition (Kap. 05), rein & deterministisch
 │  ├─ spork-pdf/                 # Analyse + Komposition (nutzt spork-qpdf, spork-barcode, Fonts) – nur von der CLI gelinkt, nie von App oder Dienst
-│  ├─ spork-qpdf/                # cxx-Shim um qpdf C++-API + vendored Build (qpdf, zlib, libjpeg-turbo)
+│  ├─ spork-qpdf/                # cxx-Shim um qpdf C++-API + Build ohne CMake (qpdf, zlib, libjpeg; ADR-018)
 │  ├─ spork-barcode/             # libzint-FFI → Vektor-Primitive
 │  ├─ spork-render/              # RenderService-Trait, PDFium-Backend, Worker-Protokoll, Kachel-Cache
 │  ├─ spork-render-worker/       # Binary: PDFium-Worker-Prozess
@@ -122,7 +123,7 @@ spork-hotfolderd  → startet je Auftrag einen CLI-Kindprozess; die App verbinde
 - **Datenschutz:** Kachel-Cache und Protokolle können personenbezogene Inhalte enthalten (variable Daten). Der Cache-Ort ist dokumentiert; es gibt „Cache leeren“, eine Ablauffrist und die Möglichkeit, den Disk-Cache abzuschalten. Diagnosepakete enthalten nie Kachel- oder Datensatz-Inhalte.
 - **Pfade und Dateien:** Unicode-, lange (über 260 Zeichen) und UNC-Pfade unter Windows. Quelldateien werden nie dauerhaft gesperrt (6.3).
 - **Sprache und Region:** Zahlen-, Datums- und Papierformat-Darstellung folgen der Sprache; gespeichert wird neutral.
-- **Abhängigkeiten nativ:** qpdf, zlib, libjpeg-turbo, libzint vendored & statisch (CMake via `cmake`-Crate); PDFium als vorgebautes Binary (pdfium-binaries, BSD/Apache) mitgeliefert; MuPDF nur im optionalen Worker.
+- **Abhängigkeiten nativ:** qpdf, zlib, libjpeg (IJG) und libzint mit Quellen im Repo, statisch gebaut über die `cc`-Crate ohne CMake (ADR-018); PDFium als vorgebautes Binary (pdfium-binaries, BSD/Apache) mitgeliefert; MuPDF nur im optionalen Worker.
 
 ## 3.7 Fremdcode und Lizenzen
 - **Bibliotheken vor Eigenbau:** Gepflegte Bibliotheken übernehmen abgegrenzte Aufgaben, wenn Lizenz (9.5), Pflegezustand und deterministisches Verhalten (ADR-016) passen und die Prozessregel aus 3.3 (ADR-014) eingehalten ist. Das gilt auch für Module freier Anwendungen mit kompatibler Lizenz, mit Herkunftsangabe. Sonst Eigenbau (z. B. Ausdrucks-Parser 4.2, (X)JDF-Serializer ADR-011, qpdf-Shim ADR-004).

@@ -14,7 +14,7 @@ Für die Imposition muss PDF strukturtreu umgeschrieben werden: Seiten als Form-
 
 ## Konsequenzen
 - Goldstandard für strukturtreues Umschreiben: Form-XObjects via `getFormXObjectForPage`, `copyForeignObject`, Reparatur defekter PDFs, >2 GB, Annotation-Flattening.
-- qpdf wird vendored und statisch eingebunden.
+- qpdf wird vendored und statisch eingebunden, gebaut ohne CMake mit der `cc`-Crate (ADR-0018).
 - Nachgemessen am 2026-12-05 (qpdf 12.4): `getFormXObjectForPage` setzt `/BBox` auf die TrimBox. Der Shim muss sie auf die MediaBox setzen, sonst fehlt der Anschnitt.
 - Die fertige Rust-Crate `qpdf` bindet nur die C-Schnittstelle und kennt diese Funktion nicht. Der eigene Shim ist nötig; ihr `vendored`-Build dient als Vorlage.
 - qpdf wird nur von der CLI gelinkt, nie von App oder Dienst (ADR-0014).
@@ -26,3 +26,4 @@ Für die Imposition muss PDF strukturtreu umgeschrieben werden: Seiten als Form-
 ## Verweise
 - [03-architektur.md](../plan/03-architektur.md)
 - [06-pdf-pipeline.md](../plan/06-pdf-pipeline.md)
+- [ADR-0018](0018-native-abhaengigkeiten-ohne-cmake.md)

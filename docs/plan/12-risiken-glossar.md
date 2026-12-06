@@ -3,7 +3,7 @@
 ## 12.1 Risiken
 | # | Risiko | W/A | Gegenmaßnahme |
 |---|---|---|---|
-| R1 | qpdf-C++-Build (cxx, CMake, statisch) auf 3 OS zu aufwendig/fragil | M/H | Spike in M1 mit Entscheidungstor; Fallback lopdf + eigene Konvertierung |
+| R1 | qpdf-C++-Build (cxx, statisch) auf 3 OS zu aufwendig/fragil | L/H | Bau ohne CMake über die cc-Crate, Quellen im Repo (ADR-018; Linux-Probebau am 2026-12-06 erfolgreich); Spike in M1 mit Entscheidungstor; Fallback lopdf + eigene Konvertierung |
 | R2 | Rust-GUI-Toolkits weniger ausgereift (Docking, Texteingabe, große Canvas-Flächen) | M/M | Toolkit-Spike mit zwei Kandidaten und festen Kriterien in M1 (ADR-013); Canvas-Kern ohne Toolkit-Abhängigkeit (`spork-canvas`); Rückfall: der andere Kandidat |
 | R3 | PDF-Randfälle (defekte Dateien, exotische Strukturen) führen zu falscher Ausgabe | H/H | qpdf-Reparatur, Fuzzing, QR-Orakel, Realkorpus in M14, „nie rastern/konvertieren“-Regel |
 | R4 | PDFium-Prebuilt-Binaries (Verfügbarkeit, Versionen, Lizenzdateien) | L/M | Version pinnen, Checksummen, Lizenz-Notices; Worker-Abstraktion erlaubt Austausch |
@@ -21,7 +21,7 @@
 | R16 | Vorschau weicht farblich vom Druck ab (PDFium ohne Farbmanagement und Überdrucken) | H/M | fester Hinweis an der Vorschau; Separations-Worker; nie als Proof bewerben |
 | R17 | PDF/X-Kennung ohne echte Konformität | M/H | Kennung nur nach Voraussetzungsprüfung; vollständiger PDF/X-Preflight der Beispielausgaben (Release-Checkliste 9.7) |
 | R18 | CI-Minuten bei privatem Repo | erledigt | Repo öffentlich, Standard-Runner auf allen drei Systemen kostenlos (9.5, 12.2 Nr. 6) |
-| R19 | Windows und macOS sind in der Cloud-Umgebung nicht direkt testbar | H/M | CI auf allen drei Systemen bei jedem PR, Spike-Programme zum Herunterladen, Rechner des Projektinhabers (CI-Runner haben keine echte Grafikkarte und kein Windows 10, 9.5) |
+| R19 | Windows und macOS sind in der Cloud-Umgebung nicht direkt testbar | H/M | CI auf allen drei Systemen bei jedem PR, Spike-Programme zum Herunterladen; Windows 10 testet der Projektinhaber, macOS ein Mac-Tester (CI-Runner haben keine echte Grafikkarte und kein Windows 10, 9.5). macOS-Versionen unter der des Mac-Testers nur über das Deployment-Target 11.0 abgesichert (1.5) |
 | R20 | Das UI-Konzept gefällt in echt nicht (bisher nur Text) | M/H | Prototyp in M1, Abnahmepunkte 1 und 3 |
 | R21 | Datenschutz bei variablen Daten (Cache, Protokolle, erledigte Dateien) | M/H | 3.6, Aufbewahrungsfristen 8.3, keine Inhalte in Protokollen |
 | R22 | Kunden-PDF bringt einen Parser zum Absturz oder Hänger | M/H | Prozessisolation (ADR-014), Zeit- und Speicherlimits, Fuzzing |
@@ -36,7 +36,7 @@
 4. Juristische Kurzprüfung AGPL-Worker-Trennung – vor M15.
 5. Wahl des GUI-Toolkits (egui oder Slint, einschließlich Mehrfenster): Entscheidung mit dem Projektinhaber am Abnahmepunkt 1 – Ergebnis ADR-013.
 6. Sichtbarkeit des Repos: öffentlich, entschieden vor M1 (kostenlose CI auf allen drei Systemen, Voraussetzung für die Signierung).
-7. Welche Betriebssysteme stehen beim Projektinhaber für manuelle Tests bereit (Windows, macOS, Linux)? – vor M1.
+7. ~~Welche Betriebssysteme stehen beim Projektinhaber für manuelle Tests bereit (Windows, macOS, Linux)? – vor M1.~~ **Geklärt 2026-12-06:** Windows 10 testet der Projektinhaber selbst, macOS ein Mac-Tester, Linux läuft über die Cloud-Umgebung und die CI; die CI läuft bei jedem PR auf allen drei Systemen (9.5). Unterstützte Systeme: 1.5.
 8. Lizenzform: Der Plan nimmt „GPL-3.0 **oder später**“ an. Bitte bestätigen oder auf „nur 3.0“ ändern – vor dem ersten öffentlichen Release.
 9. Echte, anonymisierte Testaufträge aus der Praxis für Abnahmepunkt 2 – vor M5.
 10. Wie sieht die Zielumgebung für Hotfolder aus (Netzlaufwerk, Windows-Server)? – vor M12.

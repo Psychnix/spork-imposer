@@ -9,7 +9,7 @@ Wir bauen **Spork Imposer**, ein Open-Source-Programm zum Ausschießen (Impositi
 | Thema | Entscheidung | Quelle |
 |---|---|---|
 | Lizenz | **GPL-3.0-or-later** (MuPDF-Separations-Worker als getrennter AGPL-Prozess) | Benutzer |
-| Plattformen | **Windows + macOS + Linux** ab 1.0 | Benutzer |
+| Plattformen | **Windows + macOS + Linux** ab 1.0: Windows 10 22H2 und 11, macOS ab 11, Linux-Untergrenze aus dem M1-Spike (1.5) | Benutzer |
 | Produktumfang | **Desktop-App + CLI + Hotfolder-Dienst**, JDF/XJDF-Ausgabe inklusive | Benutzer |
 | Priorität | **Offset und Digitaldruck gleichwertig** | Benutzer |
 | Kern | Rust (Engine, PDF, Session, CLI, Dienst) | Plan (ADR-002) |
