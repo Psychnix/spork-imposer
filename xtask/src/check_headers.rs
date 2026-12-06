@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! `check-headers`: every `.rs` and `.slint` file starts with the right SPDX line.
+//! `check-headers`: every `.rs` file starts with the right SPDX line.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -36,10 +36,7 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
                 continue;
             }
             collect(&path, out)?;
-        } else if matches!(
-            path.extension().and_then(|e| e.to_str()),
-            Some("rs" | "slint")
-        ) {
+        } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
             out.push(path);
         }
     }

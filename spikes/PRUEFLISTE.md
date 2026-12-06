@@ -1,13 +1,13 @@
-# Prüfliste Toolkit-Spike (Abnahmepunkt 1)
+# Prüfliste Spike-Programme (M1)
 
-Diese Liste ist für Projektinhaber (Windows 10) und Mac-Tester. Geprüft werden beide Spike-Programme, `spike-egui` und `spike-slint`. Sie zeigen dieselbe Oberfläche. Ziel ist die Wahl des GUI-Toolkits (Entscheidungstor M1, ADR-013). Die Werte aus der CI stammen von Rechnern ohne Grafikkarte und gelten nur als Untergrenze. Deshalb zählen hier die Werte von echten Rechnern.
+Diese Liste ist für Projektinhaber (Windows 10) und Mac-Tester. Das Toolkit ist gewählt: egui (ADR-0013, Abnahmepunkt 1). Geprüft werden das Spike-Programm `spike-egui` und der Design-Prototyp `spork-prototype`. Die Ergebnisse der Schritte 9–18 (Tastatur, Bildschirmleser, Texteingabe) fließen in die Shell-Spec in M6b. Die Werte aus der CI stammen von Rechnern ohne Grafikkarte und gelten nur als Untergrenze. Deshalb zählen hier die Werte von echten Rechnern.
 
 ## Vorbereitung
-1. Aus dem CI-Lauf des Pull-Requests (Seite „Checks“ → „CI“ → „Summary“ → „Artifacts“) das Paket für dein System laden (`spike-windows-x64`; `spike-macos-arm64` für Macs mit Apple-Chip M1 bis M4, `spike-macos-x64` für Intel-Macs; `spike-linux-x64`) und entpacken. Unter macOS und Linux steckt darin eine `.tar.gz`-Datei, die du noch einmal entpackst (Doppelklick oder `tar -xzf spike-….tar.gz`); nur so bleiben die Programme ausführbar. Im Ordner liegen beide Programme, der Design-Prototyp `spork-prototype`, der Render-Worker, PDFium, `book-1024.pdf` und unter `lizenzen/` die Lizenztexte. Die Pakete stehen 30 Tage zum Download bereit.
+1. Aus dem CI-Lauf des Pull-Requests (Seite „Checks“ → „CI“ → „Summary“ → „Artifacts“) das Paket für dein System laden (`spike-windows-x64`; `spike-macos-arm64` für Macs mit Apple-Chip M1 bis M4, `spike-macos-x64` für Intel-Macs; `spike-linux-x64`) und entpacken. Unter macOS und Linux steckt darin eine `.tar.gz`-Datei, die du noch einmal entpackst (Doppelklick oder `tar -xzf spike-….tar.gz`); nur so bleiben die Programme ausführbar. Im Ordner liegen das Spike-Programm `spike-egui`, der Design-Prototyp `spork-prototype`, der Render-Worker, PDFium, `book-1024.pdf` und unter `lizenzen/` die Lizenztexte. Die Pakete stehen 30 Tage zum Download bereit.
 2. **Windows:** Die Programme sind nicht signiert. SmartScreen warnt; „Weitere Informationen“ → „Trotzdem ausführen“.
 3. **macOS:** Nicht signiert. Einmal im Terminal im entpackten Ordner `xattr -dr com.apple.quarantine .` ausführen, dann per Doppelklick oder `./spike-egui` starten. Die Programme brauchen macOS 13 oder neuer.
 
-## Ablauf je Programm
+## Ablauf `spike-egui`
 | Nr. | Schritt | Erwartung | Notieren |
 |---|---|---|---|
 | 1 | Programm starten | Drei Panels „Seiten“, „Bogen“, „Inspector“; der Bogen füllt sich mit 64 Vorschaubildern | „Erstes Vorschaubild“ und „Alle Vorschaubilder“ aus dem Inspector |
@@ -57,4 +57,4 @@ Im Suchfeld der Befehlspalette und im Feld „Bundsteg“:
 Hier zählt dein Eindruck: Was ist unklar, was fehlt, was würdest du anders anordnen? Das fließt in Kap. 07, bevor in M6b die Specs entstehen.
 
 ## Ergebnis zurückmelden
-Bitte je Programm und System kurz zurückmelden: die Messzeilen aus Schritt 1–3 (oder ein Bildschirmfoto des Inspectors), dazu jede Abweichung aus den Schritten 4–18 mit Nummer. Das System bitte mit Version und Grafikkarte angeben, z. B. „Windows 10 22H2, Intel UHD 620, 2 Monitore 100 %/150 %“.
+Bitte je System kurz zurückmelden: die Messzeilen aus Schritt 1–3 (oder ein Bildschirmfoto des Inspectors), dazu jede Abweichung aus den Schritten 4–18 mit Nummer. Das System bitte mit Version und Grafikkarte angeben, z. B. „Windows 10 22H2, Intel UHD 620, 2 Monitore 100 %/150 %“.

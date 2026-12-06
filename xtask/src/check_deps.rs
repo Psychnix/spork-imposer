@@ -7,7 +7,7 @@ use std::process::{Command, ExitCode};
 /// Packages whose dependency trees must stay free of PDF parsers.
 const GUARDED: [&str; 2] = ["spork-app", "spork-hotfolderd"];
 /// Toolkit spike programs (M1): app-like, guarded while they exist.
-const GUARDED_IF_PRESENT: [&str; 3] = ["spike-core", "toolkit-egui", "toolkit-slint"];
+const GUARDED_IF_PRESENT: [&str; 2] = ["spike-core", "toolkit-egui"];
 /// Crates forbidden in the trees of guarded packages.
 const FORBIDDEN: [&str; 4] = [
     "spork-qpdf",

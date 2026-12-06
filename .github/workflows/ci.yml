@@ -70,11 +70,11 @@ jobs:
         if: runner.os != 'Windows'
         run: cc --version || true
       - uses: Swatinem/rust-cache@v2
-      - name: System packages (Linux; fontconfig for Slint, software Vulkan for egui snapshots)
+      - name: System packages (Linux; software Vulkan for egui snapshots)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libfontconfig1-dev mesa-vulkan-drivers
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers
       - uses: taiki-e/install-action@v2
         with:
           tool: nextest
@@ -171,11 +171,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libfontconfig1-dev xvfb xauth mesa-vulkan-drivers libegl1 libgl1-mesa-dri libxkbcommon-x11-0
+            xvfb xauth mesa-vulkan-drivers libegl1 libgl1-mesa-dri libxkbcommon-x11-0
       - name: Build release binaries
         run: |
           cargo build --release --locked --target ${{ matrix.target }} \
-            -p spork-render-worker -p toolkit-egui -p toolkit-slint -p spork-prototype
+            -p spork-render-worker -p toolkit-egui -p spork-prototype
       - name: Fetch PDFium (pinned, checksum-verified)
         run: cargo xtask fetch-pdfium --platform ${{ matrix.pdfium }}
       - name: Test PDF
@@ -186,7 +186,7 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then exe=.exe; fi
           src="vendor/pdfium/${{ matrix.pdfium }}"
           mkdir -p "$PKG/lizenzen/pdfium" "$PKG/lizenzen/schriften"
-          for bin in spike-egui spike-slint spork-prototype spork-render-worker; do
+          for bin in spike-egui spork-prototype spork-render-worker; do
             cp "$BIN/$bin$exe" "$PKG/"
           done
           cp "$src/${{ matrix.lib }}" "$PKG/"
@@ -204,7 +204,7 @@ jobs:
             echo '```'
             case "$RUNNER_OS" in
               Linux)
-                for bin in spike-egui spike-slint spork-prototype spork-render-worker libpdfium.so; do
+                for bin in spike-egui spork-prototype spork-render-worker libpdfium.so; do
                   # Highest glibc version a binary hard-requires (weak entries do not stop it from loading).
                   need=$(readelf -V "$PKG/$bin" | grep -E 'Name: GLIBC_[0-9.]+ +Flags: none' \
                     | grep -oE 'GLIBC_[0-9.]+' | sort -V | tail -1)
@@ -212,7 +212,7 @@ jobs:
                   echo "  needs: $(readelf -d "$PKG/$bin" | grep -oE 'NEEDED.*\[[^]]+\]' | grep -oE '\[[^]]+\]' | tr -d '[]' | tr '\n' ' ')"
                 done ;;
               macOS)
-                for bin in spike-egui spike-slint spork-prototype spork-render-worker libpdfium.dylib; do
+                for bin in spike-egui spork-prototype spork-render-worker libpdfium.dylib; do
                   echo "$bin: $(vtool -show-build "$PKG/$bin" | grep -E 'minos|platform' | tr -s ' ' | tr '\n' ' ')"
                 done ;;
               Windows)
@@ -230,16 +230,6 @@ jobs:
             "./$PKG/spike-egui" --bench 2>&1 | tee bench-egui.log
           fi
           grep -q '^SPIKE-RESULT' bench-egui.log
-      - name: Headless measurement, Slint
-        timeout-minutes: 4
-        continue-on-error: ${{ runner.os != 'Linux' }}
-        run: |
-          if [ "$RUNNER_OS" = Linux ]; then
-            xvfb-run -a -s "-screen 0 1920x1080x24" "./$PKG/spike-slint" --bench 2>&1 | tee bench-slint.log
-          else
-            "./$PKG/spike-slint" --bench 2>&1 | tee bench-slint.log
-          fi
-          grep -q '^SPIKE-RESULT' bench-slint.log
       - name: Measurements to job summary
         if: always()
         run: |
