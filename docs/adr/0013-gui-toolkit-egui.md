@@ -57,7 +57,7 @@ Gemessen im Job `spike` mit den Release-Paketen, 5 s Pan/Zoom-Fahrt, zweiter Lau
 | 1. ≥ 50 fps auf allen Systemen | macOS-CI 56–58 fps erfüllt; Linux ohne GPU 38–42 fps, Windows-CI nur CPU-Emulation; offen für echte Rechner | macOS-CI 1–11 fps (Software-OpenGL); Linux ohne GPU 42–60 fps; Windows-CI startet nicht |
 | 2. Erstes Vorschaubild ≤ 300 ms | Cloud-Umgebung erfüllt (205–300 ms); CI-Rechner 0,5–0,8 s (Linux, Windows) und 3,6–7,3 s (macOS, Erststart); offen für echte Rechner | Cloud-Umgebung erfüllt (163–239 ms); CI-Rechner 0,6 s (Linux) und 4,8–10,6 s (macOS) |
 | 3. Zweites natives Fenster mit gespiegeltem Zustand | Linux (X11) erfüllt | Linux (X11) erfüllt |
-| 4. qpdf ohne CMake, CI < 15 min | toolkitunabhängig; Linux erfüllt, Windows/macOS über die CI | wie egui |
+| 4. qpdf ohne CMake, CI < 15 min | toolkitunabhängig; erfüllt auf allen drei Systemen, CI mit Cache 7 min 43 s (ADR-0018) | wie egui |
 | 5. Bildschirmleser und Tastatur | Bedienhilfen-Baum geprüft: Panel-Titel, Feldname, Wert und Fehler vorhanden. Lücke: Trennbalken von `egui_dock` ohne Namen und ohne Tastaturbedienung | Bedienhilfen-Baum geprüft: Panel-Titel, Feldname, Wert und Fehler vorhanden. Lücke: Listeneinträge außerhalb des sichtbaren Bereichs fehlen im Baum |
 
 Echte Bildschirmleser, Tastaturreihenfolge, Tote Tasten und IME ließen sich hier nicht prüfen (kein AT-SPI-Bus, keine Tastatursimulation). Diese Punkte prüfen Projektinhaber und Mac-Tester mit der Prüfliste.

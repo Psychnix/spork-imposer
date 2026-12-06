@@ -49,6 +49,7 @@
     3. Ein zweites Fenster funktioniert auf allen drei Systemen (natives Fenster mit gespiegeltem Zustand).
     4. qpdf baut statisch und ohne CMake auf allen drei Systemen; der CI-Lauf mit Cache bleibt unter 15 Minuten.
     5. Screenreader und Tastatur: Panel-Titel, Feldname und Wert werden auf allen drei Systemen vorgelesen; jedes Bedienelement ist per Tastatur erreichbar.
+    - Stand 2026-12-06 (Details ADR-0013): Kriterium 4 erfüllt (ADR-0004, ADR-0018). Kriterien 1, 2, 3 und 5 sind unter Linux und auf den CI-Rechnern ausgewertet; für echte Rechner fehlen die Werte aus der Prüfliste. Vorläufig gewählt: egui.
     - Gewählt wird der Kandidat, der 1, 2, 3 und 5 auf allen Systemen erfüllt. Erfüllen beide, entscheiden Texteingabe, HiDPI, Aufwand fürs Docking und Lizenz. Erfüllt keiner, entscheidet der Projektinhaber am Abnahmepunkt 1 über Abstriche; eine Web-Engine bleibt ausgeschlossen (ADR-0017). Fällt 4 durch → lopdf statt qpdf (ADR-004).
 - **Abnahme:** CI grün; Spike-PDF valide mit sichtbarem Anschnitt; Messwerte und Tor-Entscheidung in den ADRs; Prototyp vom Projektinhaber kommentiert.
 - **Halt (Abnahmepunkt 1):** Rückmeldung des Projektinhabers zu Prototyp und Tor abwarten.
