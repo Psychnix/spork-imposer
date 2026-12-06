@@ -53,7 +53,7 @@ Echte Bildschirmleser, Tastaturreihenfolge, Tote Tasten und IME ließen sich hie
 | Grafik | wgpu: Vulkan oder OpenGL (Linux), DirectX 12 (Windows), Metal (macOS) | femtovg: nur OpenGL; auf macOS veraltet, unter Windows auf einen OpenGL-Treiber angewiesen (Risiko bei virtuellen Maschinen und Fernzugriff). Ausweichen auf Skia brächte einen großen C++-Bau |
 | Mehrere Fenster | ein wgpu-Gerät, Texturen werden geteilt | je Fenster ein GL-Kontext mit eigener Texturablage |
 | Testschnittstelle | `egui_kittest`: öffentliche API, Abfragen über AccessKit-Rolle und -Name, Tastatur- und Bedienhilfen-Aktionen, Bild-Snapshot über wgpu (braucht einen Adapter; in der CI lavapipe) | `i-slint-backend-testing`: interne, versionsgenau gepinnte Crate; Bild-Snapshot über den Software-Renderer ohne GPU |
-| Laufzeitabhängigkeiten Linux | nur libc, libm, libgcc_s; X11, Wayland, Vulkan und GL werden zur Laufzeit geladen | zusätzlich fontconfig und FreeType (Bau braucht `libfontconfig1-dev`) |
+| Laufzeitabhängigkeiten Linux | nur libc, libm, libgcc_s; X11, Wayland, xkbcommon, Vulkan und GL werden zur Laufzeit geladen | zusätzlich fontconfig und FreeType (Bau braucht `libfontconfig1-dev`) |
 | Programmgröße (Release, mit Inter) | 25,2 MB | 25,2 MB |
 
 ## Entscheidung
@@ -73,7 +73,7 @@ Der Design-Prototyp (7.12) entsteht deshalb in egui.
 
 **Unterstützte Linux-Systeme (vorläufig, Eintrag in 1.5):**
 - x86-64 mit glibc ab 2.35, z. B. Ubuntu 22.04, Debian 12, Fedora 36 oder neuer. Gebaut wird auf Ubuntu 24.04; neuere glibc-Symbole sind nur schwach gebunden und hindern den Start nicht.
-- X11 oder Wayland.
+- X11 oder Wayland, dazu libxkbcommon (unter X11 auch libxkbcommon-x11). Auf Desktop-Systemen ist sie vorhanden; fehlt sie, bricht der Start unter X11 ab.
 - Vulkan oder OpenGL 3.3 bzw. OpenGL ES 3.0, z. B. über Mesa.
 
 Die CI prüft die glibc-Untergrenze bei jedem Lauf (Job `spike`, „Minimum system versions“).
