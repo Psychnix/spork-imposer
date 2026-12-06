@@ -1,0 +1,100 @@
+# ADR-0013: GUI-Toolkit egui mit egui_dock
+
+## Status
+Vorläufig. Bestätigung am Abnahmepunkt 1 mit den Werten echter Rechner (`spikes/PRUEFLISTE.md`).
+
+## Datum
+2026-12-06
+
+## Kontext
+ADR-0017 legt eine native Rust-Oberfläche fest und lässt das Toolkit offen. Kandidaten sind egui und Slint. Im Toolkit-Spike (M1) wurde in beiden derselbe Mini-Prototyp gebaut, auf einem gemeinsamen, toolkitfreien Kern (`spikes/spike-core`: Einheiten-Ausdrücke, Befehle, gemeinsame Session, Messung, Vorschaubilder über den Render-Worker):
+- drei Panels „Seiten“, „Bogen“, „Inspector“;
+- ein Bogen mit 64 Vorschaubildern aus `book-1024.pdf` als GPU-Texturen, mit Pan und Zoom;
+- das Feld „Bundsteg“ mit Einheiten-Ausdruck und Fehlermeldung;
+- eine Befehlspalette (`Strg+K`);
+- ein zweites natives Fenster, dessen Zustand mit dem ersten gespiegelt wird;
+- Thema hell/dunkel und UI-Skalierung 100–200 %.
+
+Beide Prototypen nutzen die mitgelieferten Schriften Inter und JetBrains Mono (`resources/fonts/`), damit Darstellung und Bild-Snapshots auf allen Systemen gleich sind.
+
+Die Spike-Programme `spike-egui` (`spikes/toolkit-egui`) und `spike-slint` (`spikes/toolkit-slint`) messen sich selbst (`--bench`) und zeigen die Werte im Inspector. Die CI baut sie je System als Paket (Job `spike`).
+
+### Messwerte Linux
+Gemessen in der Cloud-Umgebung unter Xvfb mit 1920 × 1080 und Mesa llvmpipe, also ohne Grafikkarte. Release-Build, 5 s Pan/Zoom-Fahrt. Läufe, während parallel gebaut wurde, sind nicht aufgenommen.
+
+| Wert | egui 0.38 (wgpu, Vulkan/lavapipe) | Slint 1.19 (femtovg, OpenGL ES 3.2/llvmpipe) |
+|---|---|---|
+| Bilder pro Sekunde | 38,0–38,8 | 39,4–44,2 |
+| Bildzeit Median / 95 % | 25–26 ms / 29–30 ms | 22–25 ms / 27–31 ms |
+| Erstes Vorschaubild ab Programmstart | 205–300 ms | 163–239 ms |
+| Skalierung 2,0 beim Start | 32,9 fps | 17,2 fps |
+
+- „Erstes Vorschaubild“ ist der Zeitpunkt des ersten Bildes, das ein Vorschaubild zeigt. Bei egui ist es um höchstens ein Bild zu spät gestempelt. In beiden Programmen sind alle 64 Vorschaubilder schon geladen, bevor das erste Bild erscheint; die Zeit bestimmt der Fensteraufbau.
+- Ohne Grafikkarte erreicht keiner der Kandidaten 50 fps. Die Werte gelten nur als Untergrenze. Entscheidend sind die Werte echter Rechner.
+- Werte der CI-Rechner für Windows und macOS stehen in der Zusammenfassung des Jobs `spike` und kommen hierher, sobald sie vorliegen.
+
+### Entscheidungstor (M1), Stand Linux
+| Kriterium | egui | Slint |
+|---|---|---|
+| 1. ≥ 50 fps auf allen Systemen | offen (Linux ohne GPU: 38 fps) | offen (Linux ohne GPU: 42 fps) |
+| 2. Erstes Vorschaubild ≤ 300 ms | Linux erfüllt | Linux erfüllt |
+| 3. Zweites natives Fenster mit gespiegeltem Zustand | Linux (X11) erfüllt | Linux (X11) erfüllt |
+| 4. qpdf ohne CMake, CI < 15 min | toolkitunabhängig; Linux erfüllt, Windows/macOS über die CI | wie egui |
+| 5. Bildschirmleser und Tastatur | Bedienhilfen-Baum geprüft: Panel-Titel, Feldname, Wert und Fehler vorhanden. Lücke: Trennbalken von `egui_dock` ohne Namen und ohne Tastaturbedienung | Bedienhilfen-Baum geprüft: Panel-Titel, Feldname, Wert und Fehler vorhanden. Lücke: Listeneinträge außerhalb des sichtbaren Bereichs fehlen im Baum |
+
+Echte Bildschirmleser, Tastaturreihenfolge, Tote Tasten und IME ließen sich hier nicht prüfen (kein AT-SPI-Bus, keine Tastatursimulation). Diese Punkte prüfen Projektinhaber und Mac-Tester mit der Prüfliste.
+
+### Unterschiede jenseits der Tor-Kriterien
+| Thema | egui | Slint |
+|---|---|---|
+| Docking (7.3) | `egui_dock`: Reiter, Teilen, verschiebbare Trennbalken, schwebende Panels im Hauptfenster. Bis 7.3 fehlen Speichern des Layouts, Herauslösen in ein natives Fenster, Tastatur und Namen der Trennbalken; geschätzt 1–2 Wochen | Nicht vorhanden. Reiter, Ziehen und Ablegen, Teilungsbaum, schwebende Fenster und Speichern selbst bauen; geschätzt 4–6 Wochen |
+| UI-Skalierung zur Laufzeit | wirkt sofort in beiden Fenstern | Darstellung skaliert, die Fenstergröße nicht; Inhalt wird abgeschnitten, eigene Logik nötig |
+| Lizenz | MIT/Apache-2.0 (egui, eframe, egui_dock, egui_kittest) | GPL-3.0-only (oder kommerziell); die ausgelieferte App stünde faktisch unter GPL-3.0-only, die Option „or later“ (ADR-0001, offener Punkt 8) entfiele |
+| Grafik | wgpu: Vulkan oder OpenGL (Linux), DirectX 12 (Windows), Metal (macOS) | femtovg: nur OpenGL; auf macOS veraltet, unter Windows auf einen OpenGL-Treiber angewiesen (Risiko bei virtuellen Maschinen und Fernzugriff). Ausweichen auf Skia brächte einen großen C++-Bau |
+| Mehrere Fenster | ein wgpu-Gerät, Texturen werden geteilt | je Fenster ein GL-Kontext mit eigener Texturablage |
+| Testschnittstelle | `egui_kittest`: öffentliche API, Abfragen über AccessKit-Rolle und -Name, Tastatur- und Bedienhilfen-Aktionen, Bild-Snapshot über wgpu (braucht einen Adapter; in der CI lavapipe) | `i-slint-backend-testing`: interne, versionsgenau gepinnte Crate; Bild-Snapshot über den Software-Renderer ohne GPU |
+| Laufzeitabhängigkeiten Linux | nur libc, libm, libgcc_s; X11, Wayland, Vulkan und GL werden zur Laufzeit geladen | zusätzlich fontconfig und FreeType (Bau braucht `libfontconfig1-dev`) |
+| Programmgröße (Release, mit Inter) | 25,2 MB | 25,2 MB |
+
+## Entscheidung
+Die Desktop-App wird **vorläufig mit egui** gebaut:
+- `eframe` mit dem Renderer **wgpu**, ohne die eingebauten Schriften. Inter und JetBrains Mono werden fest eingebunden.
+- **`egui_dock`** für das Docking. Die Lücken bis 7.3 bauen wir selbst oder tragen sie in das Projekt zurück: Layout speichern, Panel in ein natives Fenster herauslösen, Trennbalken per Tastatur und mit Namen.
+- **Mehrere Fenster** über eframe-Viewports (`show_viewport_deferred`) im selben Prozess. Alle Fenster teilen ein wgpu-Gerät und lesen dieselbe Session (ADR-0015).
+- **Oberflächentests** über `egui_kittest` (Abfragen über den Bedienhilfen-Baum, Bild-Snapshots; 9.1).
+
+Begründung: Bei den Tor-Kriterien liegen beide Kandidaten unter Linux gleichauf; die offenen Punkte hängen an echten Rechnern. Bei den nachrangigen Kriterien liegt egui vorn:
+- beim Aufwand fürs Docking;
+- bei der Laufzeit-Skalierung;
+- bei der Lizenz;
+- beim Grafikunterbau auf Windows und macOS.
+
+Der Design-Prototyp (7.12) entsteht deshalb in egui.
+
+**Unterstützte Linux-Systeme (vorläufig, Eintrag in 1.5):**
+- x86-64 mit glibc ab 2.35, z. B. Ubuntu 22.04, Debian 12, Fedora 36 oder neuer. Gebaut wird auf Ubuntu 24.04; neuere glibc-Symbole sind nur schwach gebunden und hindern den Start nicht.
+- X11 oder Wayland.
+- Vulkan oder OpenGL 3.3 bzw. OpenGL ES 3.0, z. B. über Mesa.
+
+Die CI prüft die glibc-Untergrenze bei jedem Lauf (Job `spike`, „Minimum system versions“).
+
+## Konsequenzen
+- Barrierefreiheit (R24): AccessKit liefert Rollen, Namen und Werte. Eigene Zeichenflächen wie die Bogenansicht brauchen eigene Knoten, wie im Spike. Die Trennbalken von `egui_dock` sind ein bekannter Mangel und kommen in die Spec der Shell (M6b).
+- egui zeichnet die Oberfläche in jedem Bild neu (Immediate Mode). Lange Listen, etwa 1.000 Seiten, müssen virtualisiert werden (nur sichtbare Zeilen erzeugen).
+- egui kennt keine Schriftschnitte innerhalb einer Familie. Halbfett ist eine eigene Familie (Inter SemiBold).
+- Die Schaltflächen von `egui_dock` haben englische Namen („Close tab“); sie werden über dessen Übersetzungen auf Fluent umgestellt.
+- Bild-Snapshots brauchen einen wgpu-Adapter. Die CI installiert unter Linux Mesa lavapipe; unter Windows und macOS warnt eine Abweichung vorerst nur.
+- `spikes/toolkit-slint` bleibt bis zur Bestätigung im Repo und wird danach entfernt. Im Slint-Spike liest ein kleines `unsafe`-Modul die Kennung des OpenGL-Treibers; es entfällt mit dem Spike.
+
+## Alternativen/Fallback
+- **Slint:** wird gewählt, wenn egui auf echten Rechnern an Kriterium 1, 3 oder 5 scheitert und Slint dort besteht. Dann gilt: Lizenz der ausgelieferten App GPL-3.0-only (Entscheidung des Projektinhabers), Docking selbst bauen, Renderer-Frage (OpenGL, Skia oder Software) neu bewerten.
+- Scheitern beide, entscheidet der Projektinhaber am Abnahmepunkt 1 über Abstriche (ADR-0017). Eine Web-Engine bleibt ausgeschlossen.
+
+## Verweise
+- [ADR-0017](0017-native-rust-oberflaeche.md), [ADR-0015](0015-session-rpc-transportunabhaengig.md), [ADR-0001](0001-lizenz-gpl-3.md)
+- [01-anforderungen.md](../plan/01-anforderungen.md) (1.5)
+- [07-ui-ux.md](../plan/07-ui-ux.md) (7.3, 7.9, 7.12)
+- [09-qualitaet-ci-release.md](../plan/09-qualitaet-ci-release.md) (9.1)
+- [10-meilensteine.md](../plan/10-meilensteine.md) (M1, Entscheidungstor)
+- [12-risiken-glossar.md](../plan/12-risiken-glossar.md) (R24)
+- `spikes/README.md`, `spikes/PRUEFLISTE.md`

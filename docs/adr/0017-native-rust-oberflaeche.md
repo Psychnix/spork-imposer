@@ -1,7 +1,7 @@
 # ADR-0017: Native Rust-Oberfläche ohne Web-Engine
 
 ## Status
-Akzeptiert. Löst ADR-0003, ADR-0007 und ADR-0009 ab. Die Wahl des Toolkits folgt in M1 als ADR-013.
+Akzeptiert. Löst ADR-0003, ADR-0007 und ADR-0009 ab. Die Wahl des Toolkits steht in [ADR-0013](0013-gui-toolkit-egui.md) (vorläufig egui).
 
 ## Datum
 2026-12-06

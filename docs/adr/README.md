@@ -24,6 +24,7 @@ In diesem Verzeichnis werden Architekturentscheidungen des Projekts festgehalten
 | 0010 | [libzint für Barcodes](0010-barcodes-libzint.md) | Akzeptiert |
 | 0011 | [Kein JDFLibJ, eigener (X)JDF-Serializer](0011-kein-jdflibj.md) | Akzeptiert |
 | 0012 | [Keine Telemetrie](0012-keine-telemetrie.md) | Akzeptiert |
+| 0013 | [GUI-Toolkit egui mit egui_dock](0013-gui-toolkit-egui.md) | Vorläufig |
 | 0014 | [Kein C/C++-PDF-Parser im Hauptprozess](0014-pdf-parser-nur-in-kindprozessen.md) | Vorläufig |
 | 0015 | [Session-RPC ohne festen Transport](0015-session-rpc-transportunabhaengig.md) | Akzeptiert |
 | 0016 | [Regeln für bitidentische Ergebnisse](0016-determinismus-regeln.md) | Akzeptiert |
@@ -31,4 +32,3 @@ In diesem Verzeichnis werden Architekturentscheidungen des Projekts festgehalten
 | 0018 | [Native Abhängigkeiten ohne CMake bauen](0018-native-abhaengigkeiten-ohne-cmake.md) | Vorläufig |
 | 0019 | [Worker-Protokoll im Crate `spork-ipc`](0019-worker-protokoll-spork-ipc.md) | Akzeptiert |
 
-ADR-013 ist geplant in M1: Wahl des GUI-Toolkits (egui oder Slint) einschließlich Mehrfenster-Technik, Ergebnis des Toolkit-Spikes (ADR-0017). Es existiert noch keine Datei dazu.

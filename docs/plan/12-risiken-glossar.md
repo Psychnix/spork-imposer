@@ -105,3 +105,7 @@
 | Pfadzeile | Path bar | Zeile im Inspector, die das bearbeitete Objekt nennt („Layout 1 › Bogen 3 › Nutzen 5“) |
 | Herkunftssymbol | Provenance marker | Zeigt, woher ein Feldwert kommt: berechnet, manuell, aus Vorlage, geerbt, mit Prüfmeldung (7.1 Nr. 5) |
 | Design-Token | Design token | Benannter Gestaltungswert (Farbe, Abstand, Schriftgröße), den alle Bausteine verwenden |
+| Andocken | Docking | Panels an Fensterränder, in Reiter oder in eigene Fenster ziehen und so anordnen (7.3) |
+| Trennbalken | Splitter | Verschiebbare Grenze zwischen zwei angedockten Panels |
+| Bedienhilfen-Baum | Accessibility tree | Baum aus Rollen, Namen und Werten aller Bedienelemente, den Bildschirmleser und Oberflächentests lesen |
+| Immediate Mode | Immediate mode | Bauart eines GUI-Toolkits, das die Oberfläche in jedem Bild neu aus dem Programmzustand aufbaut (egui, ADR-0013) |

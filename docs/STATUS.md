@@ -4,7 +4,7 @@
 
 ## Aktuell
 - **Meilenstein:** M1 Tech-Spike, Umgebung und Design-Prototyp (Block A, **Opus**) – gestartet 2026-12-06.
-- **Gerade:** Toolkit-Spike (egui, Slint) auf dem gemeinsamen Kern `spikes/spike-core`. Plan-PR #3 wartet auf Merge; die M1-Commits liegen bis dahin lokal und kommen danach in einen eigenen PR.
+- **Gerade:** Toolkit-Spike ausgewertet (ADR-0013, vorläufig egui); als Nächstes der Design-Prototyp in egui. M1-PR: #4.
 - **Halt:** am Abnahmepunkt 1 (Ende M1) auf den Projektinhaber warten.
 
 ## Erledigt
@@ -23,20 +23,24 @@
 - 2026-12-06 – **CLI als PDF-Worker** (`spork __worker pdf`) mit neuem Crate `spork-ipc` (ADR-0019). Startkosten Linux: 1,7 ms bis zum Hello, 0,08 ms je Anfrage.
 - 2026-12-06 – **Render-Worker** mit PDFium (chromium/8179, `cargo xtask fetch-pdfium` mit SHA-256-Prüfung), Protokoll `render v1` in `spork-render`. Linux: erstes Thumbnail 7–8 ms nach dem Start, alle 1.024 Seiten (256 px) in 0,5–0,7 s. Ergebnis in ADR-0005. Die CI misst auf allen drei Systemen.
 - 2026-12-06 – **libzint 2.16.0** (Sonnet-Subagent, geprüft): Quellen im Repo, Bau mit `cc` in 1–2 s, ohne Datei- und Rasterausgabe und ohne eingebettete Schriften (vier eigene Stubs). QR-Module stimmen mit `qrcodegen` überein. Der Spike-Bogen trägt einen QR als Vektorpfad; Gegenprobe mit PDFium + zxing-cpp liest ihn richtig.
+- 2026-12-06 – **Toolkit-Spike:** derselbe Mini-Prototyp in egui und Slint (je ein Sonnet-Subagent, geprüft) auf dem gemeinsamen Kern `spikes/spike-core`; Schriften Inter und JetBrains Mono fest eingebunden. Linux ohne GPU: egui 38 fps, erstes Vorschaubild 205–300 ms; Slint 42 fps, 163–239 ms. Ergebnis und Abwägung: ADR-0013 (vorläufig egui). Die CI baut Spike-Pakete für Linux, Windows, macOS (Apple Silicon und Intel) und prüft glibc- bzw. macOS-Untergrenze; Prüfliste für echte Rechner: `spikes/PRUEFLISTE.md`.
+- 2026-12-06 – **Linux-Untergrenze** (vorläufig, 1.5): glibc ab 2.35, X11 oder Wayland, Vulkan oder OpenGL 3.3 / OpenGL ES 3.0.
 
 ## Abweichungen vom Plan
 - Fable war nicht eingeplant. Das Review lief auf ausdrücklichen Wunsch des Projektinhabers; die Modellregel in 10.5 ist entsprechend ergänzt.
 - Oberfläche nativ in Rust statt Tauri + React (Entscheidung des Projektinhabers, ADR-0017). Das Toolkit (egui oder Slint) wählt der Toolkit-Spike in M1 (ADR-013); M1 wächst dadurch von L auf XL.
 - Native Abhängigkeiten (qpdf, zlib, libjpeg, libzint) werden mit der `cc`-Crate statt über CMake gebaut; libjpeg (IJG) ersetzt libjpeg-turbo (ADR-0018).
+- Toolkit-Spike in `spikes/` (je Kandidat ein Crate plus gemeinsamer Kern) statt je einer Crate `spork-app` pro Kandidat: So bleibt `app/` frei für die gewählte App, und beide Kandidaten nutzen dieselbe Logik und Messung.
 
 ## Offene Punkte
 Zum Abnahmepunkt 1:
+- **Toolkit-Wahl bestätigen** (ADR-0013, vorläufig egui): Prüfliste `spikes/PRUEFLISTE.md` auf Windows 10 und macOS durchgehen; offen sind Bildrate auf echter Hardware, Bildschirmleser, Tote Tasten/IME und Tastaturbedienung.
 - **macOS-Untergrenze und PDFium:** Die vorgebauten PDFium-Binaries verlangen ab chromium/8125 macOS 13 (7543–7881: macOS 12, bis 7350: macOS 11). Für macOS 11 und 12 bräuchten wir einen eigenen PDFium-Build oder eine alte Version. Optionen und Empfehlung: ADR-0005.
 
 Später:
 - Nr. 8: „GPL-3.0 oder später“ bestätigen (vor dem ersten öffentlichen Release).
 - Nr. 9: echte, anonymisierte Testaufträge für Abnahmepunkt 2 (vor M5).
 - Nr. 10: Zielumgebung für Hotfolder (vor M12).
-- Apple-Developer-Account, SignPath-Antrag (vor M13); Beta-Tester (vor M15); Pictogramm-Lizenz (M13); juristische Kurzprüfung des AGPL-Workers (vor M15); Wahl des GUI-Toolkits, ADR-013 (Abnahmepunkt 1).
+- Apple-Developer-Account, SignPath-Antrag (vor M13); Beta-Tester (vor M15); Pictogramm-Lizenz (M13); juristische Kurzprüfung des AGPL-Workers (vor M15).
 
 Die vollständige Liste steht in `docs/plan/12-risiken-glossar.md` Abschnitt 12.2.
