@@ -12,5 +12,14 @@ publish.workspace = true
 name = "spork"
 path = "src/main.rs"
 
+[dependencies]
+clap.workspace = true
+spork-ipc = { path = "../spork-ipc" }
+spork-qpdf = { path = "../spork-qpdf" }
+
+[dev-dependencies]
+spork-ipc = { path = "../spork-ipc" }
+spork-qpdf = { path = "../spork-qpdf" }
+
 [lints]
 workspace = true

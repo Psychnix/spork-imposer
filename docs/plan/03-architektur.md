@@ -37,7 +37,8 @@ spork-imposer/
 │  ├─ spork-pdf/                 # Analyse + Komposition (nutzt spork-qpdf, spork-barcode, Fonts) – nur von der CLI gelinkt, nie von App oder Dienst
 │  ├─ spork-qpdf/                # cxx-Shim um qpdf C++-API + Build ohne CMake (qpdf, zlib, libjpeg; ADR-018)
 │  ├─ spork-barcode/             # libzint-FFI → Vektor-Primitive
-│  ├─ spork-render/              # RenderService-Trait, PDFium-Backend, Worker-Protokoll, Kachel-Cache
+│  ├─ spork-ipc/                 # Worker-Protokoll: Frames, Handshake, Kindprozesse (ADR-019)
+│  ├─ spork-render/              # RenderService-Trait, PDFium-Backend, Render-Nachrichten, Kachel-Cache
 │  ├─ spork-render-worker/       # Binary: PDFium-Worker-Prozess
 │  ├─ spork-sep-worker/          # Binary (AGPL-3.0!): MuPDF-Separationen – eigenes LICENSE, optional
 │  ├─ spork-exports/             # JDF 1.7, XJDF 2.x, CIP3 PPF, DXF/SVG/CSV-Schnittdaten, Berichte

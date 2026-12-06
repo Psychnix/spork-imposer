@@ -37,6 +37,8 @@ cc = { version = "1.2", features = ["parallel"] }
 cxx = "1.0.205"
 cxx-build = "1.0.205"
 thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+postcard = { version = "1.2", features = ["use-std"] }
 
 [profile.dev.package."*"]
 opt-level = 2
