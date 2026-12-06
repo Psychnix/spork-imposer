@@ -1,0 +1,74 @@
+# 09 – Qualität, Tests, CI/CD, Release
+
+> Modell: Test-Strategie & Orakel **Opus** (M1–M6b), Test-Boilerplate/CI/Packaging **Sonnet**, Audit **Opus** (M14).
+
+## 9.1 Testpyramide
+| Ebene | Werkzeug | Inhalt |
+|---|---|---|
+| Unit (Rust) | `cargo nextest` | Geometrie, Parser, Einheiten, Ausdrücke, Migrationen, jeder Generator |
+| Property (Rust) | `proptest` | Invarianten (s. 9.2) über zufällige Jobs |
+| Snapshot (Rust) | `insta` | `ImposedJob`-JSON für ~80 Referenzjobs (Golden-Dateien, Review bei Änderung) |
+| PDF-Struktur | `qpdf --check` + eigene Assertions | Boxen, OCGs, OutputIntent, Schriften, keine Rekompression, PDF/X-Pflichten |
+| PDF-Render-Diff | PDFium-Render → PNG → Vergleich mit Baseline (Toleranz, SSIM) | Sichtbare Regressionen |
+| **QR-Orakel** | Fixture-Seiten mit QR (Doku/Seite/Orientierung) → Render → `rxing`-Decode je Nutzen | Richtige Seite an richtiger Stelle in richtiger Drehung – vollautomatisch |
+| Fuzzing | `cargo-fuzz` | PDF-Analyse, Job-JSON, Ausdrucksparser, Sidecar-Dateien |
+| Benchmarks | `criterion` + Budgets | Engine, Analyse, Export, Render |
+| UI-Unit | Vitest + Testing Library | Feldkomponenten, Befehlsregistry, Keymaps, Stores |
+| UI-Visuell | Playwright (**Chromium und WebKit**) + MockBridge + Storybook | Screenshots jedes Panels/Arbeitsbereichs in Dunkel/Hell, DE/EN. WebKit ist Pflicht, weil die App auf macOS und Linux in WebKit läuft |
+| Barrierefreiheit | axe-core in Playwright | Kontraste, Labels, Fokusreihenfolge je Arbeitsbereich |
+| E2E | WebdriverIO `@wdio/tauri-service` mit eingebettetem WebDriver-Plugin (laut Tauri-Doku der Weg, der auch macOS abdeckt; in M1 erproben). Rückfall: `tauri-driver` für Linux/Windows + manuelle macOS-Checkliste | Kernfluss: PDF öffnen → Vorschlag → Export |
+| Gegenprobe Renderer | `mutool draw` und Ghostscript, nur als externe Testwerkzeuge im Nightly | Ausgabe-PDFs müssen auch dort fehlerfrei rendern (kein blinder Fleck durch PDFium) |
+| Dauerlauf | Hotfolder 2 h im Nightly | kein Speicher- oder Handle-Leck |
+| Plattform-Matrix | Windows-, macOS-, Linux-CI | Unicode-, lange und UNC-Pfade; ersetzbare Quelldateien bei offenem Auftrag (Windows) |
+| CLI | `assert_cmd` + Golden | Alle Subkommandos, Exit-Codes, `--json` |
+
+## 9.2 Invarianten (Property-Tests, Auszug)
+1. Jede logische Seite erscheint genau so oft wie gefordert (1× bzw. Kopien je Seite; bei zyklisch aufgefülltem letztem Bogen zusätzlich die Füllkopien), keine fehlt (außer bewusst ausgeschlossen).
+2. Vorder-/Rückseiten-Passer: Für jeden Nutzen deckt sich der Rückseiten-Trim nach Wende-Transformation mit dem Vorderseiten-Trim (alle WorkStyles).
+3. Kein Nutzen außerhalb des Bogens; keine Überlappung von Trim-Rechtecken (außer in der Freien Montage, mit Warnung).
+4. Falzsimulation = JDF-Katalog für alle Katalogeinträge; Recto/Verso-Paare konsistent.
+5. Schneiden & Stapeln: Stapel in Slot-Reihenfolge ergeben 1..N fortlaufend.
+6. CTM bildet Quell-Trim exakt auf Slot-Trim ab (±1e-6 pt).
+7. Determinismus: zweimal `impose` → identischer Hash; Export im reproduzierbaren Modus bitidentisch; Golden-Hashes gleich auf Windows, macOS (ARM) und Linux.
+8. Undo/Redo: beliebige Befehlsfolge + vollständiges Undo = Ausgangszustand.
+9. Migration: jede alte Fixture-Version lädt in die aktuelle ohne Verlust.
+10. Anschnitt bleibt erhalten: Der Anschnittrahmen jeder Fixture-Seite ist in der Ausgabe sichtbar (schützt vor dem BBox-Fehler aus 6.4).
+11. Lagen, Doppelnutzen, beide Arten der Kopfbindung (Umklappen, Wenden) und der Reihenmodus von Schneiden & Stapeln bestehen das QR-Orakel.
+
+## 9.3 Testdaten
+- `cargo xtask gen-fixtures` erzeugt synthetische PDFs (keine Lizenzprobleme): Formate A3–A7/US/Visitenkarte, mit/ohne Trim/Bleed, Rotate 0/90/180/270, UserUnit, gemischte Formate, Sonderfarben (Separation/DeviceN), Transparenz, CMYK-Bilder, OCGs, Annotationen, verschlüsselt, defekte XRef, 1.024/5.000 Seiten; Nightly: 2-GB-Datei.
+- Jede Fixture-Seite: große Seitenzahl, Kopfpfeil, farbiger Anschnittrahmen (Anschnitt sichtbar prüfbar), QR-Code.
+- Kleiner realer Korpus (nur Dateien mit klarer Lizenz, Liste in `fixtures/CORPUS.md`).
+
+## 9.4 Performance-Budgets (CI schlägt bei > 20 % Regression fehl)
+| Szenario | Budget |
+|---|---|
+| `impose` 1.024 S. Buch (64 Bögen à 16 S.) | < 50 ms |
+| Inkrementelle Neuberechnung 1 Layout | < 10 ms |
+| PDF öffnen + Strukturanalyse 1.024 S. | < 2 s |
+| Erstes Thumbnail sichtbar | < 300 ms |
+| Canvas Pan/Zoom 64 Nutzen | 60 fps (≤ 16 ms/Frame) |
+| Export 1.024 S. / 2 GB Quellen | < 60 s, RAM < 1,5 GB |
+| App-Kaltstart | < 2 s |
+
+## 9.5 CI (GitHub Actions)
+- `ci.yml` (jede PR): rustfmt, clippy `-D warnings` (+ ausgewählte pedantic), nextest, insta-check, `cargo deny` (Lizenzen + Advisories), TS: tsc strict, eslint, prettier, vitest, Playwright-Visuell (Linux), Build-Check Win/macOS/Linux, Bindings-Aktualität (`xtask gen-bindings --check`), Schema-Aktualität.
+- **Abhängigkeitsregel:** Die Crates der App und des Dienstes dürfen `spork-qpdf` auch indirekt nicht linken (ADR-014). Die CI prüft das mit `cargo tree`.
+- **CI-Kosten** (Stand Dezember 2026 laut GitHub-Doku): Öffentliche Repos rechnen auf Standard-Runnern kostenlos. Ein privates Repo im Free-Tarif hat 12 USD Rechenzeit im Monat; das sind etwa 2.000 Linux-, 1.200 Windows- oder nur rund 190 macOS-Minuten. Solange das Repo privat ist, gilt deshalb: Linux bei jedem Push, Windows und macOS nur nachts, vor dem Merge eines Meilensteins und auf Zuruf. Sobald das Repo öffentlich ist, laufen alle drei bei jedem PR.
+- `nightly.yml`: Fuzzing (je Ziel 10 min), große Dateien, vollständiger Render-Diff, Benchmarks mit Verlauf, tauri-driver-E2E.
+- `release.yml` (Tag `v*`): Installer bauen (Windows MSI + NSIS, macOS DMG universal, Linux AppImage + deb + rpm + Flatpak-Manifest), signieren, SBOM (`cargo-cyclonedx` + npm), Prüfsummen, Third-Party-Notices (`cargo-about` + npm-Lizenzliste), Updater-Manifest, GitHub Release mit Changelog (`git-cliff`).
+- **Lizenz-Policy (`deny.toml`):** erlaubt MIT, Apache-2.0, BSD-2/3, ISC, Zlib, MPL-2.0, LGPL-2.1+/3, GPL-3.0, Unicode-3.0, OFL-1.1 (Fonts), BSL-1.0; **AGPL-3.0 nur** im Crate `spork-sep-worker`; verboten: GPL-2.0-only, nicht-kommerzielle und quellverfügbare Lizenzen, SSPL, proprietär, CIP4-Lizenz.
+
+## 9.6 Definition of Done (jede Aufgabe)
+Tests grün inkl. neuer Tests · keine neuen Warnungen · DE+EN-Strings (Fluent) · Doku/Handbuch-Abschnitt aktualisiert (bei Benutzerfunktionen) · Barrierefreiheit (Tastatur, Fokus, Labels) bei UI · Befehl in Registry (Menü/Befehlspalette) bei Aktionen · `docs/STATUS.md` aktualisiert · Commit-Message nach Conventional Commits.
+
+## 9.7 Releases & Versionierung
+- SemVer für App; `schema_version` für Jobdateien unabhängig (Migrationen); Ziel-Kadenz nach 1.0: Minor alle 6–8 Wochen, Patch bei Bedarf; Kanäle stable/beta.
+- Code-Signierung: Windows über **SignPath Foundation** (kostenlos für OSS, Antrag nötig); macOS **Apple Developer ID + Notarisierung** (99 USD/Jahr – Entscheidung Projektinhaber, siehe Risiken); Linux: Flathub + GPG-signierte Pakete.
+- **Vorab-Releases:** 0.1 Technical Preview (nur CLI, nach M6a), 0.5 Alpha (nach M10), 0.9 Beta (nach M13), dann 1.0. Details in 10.7.
+- **Manuelle Release-Checkliste** (was sich nicht automatisieren lässt):
+  - Acrobat-Preflight der Beispielausgaben auf PDF/X-4;
+  - mindestens ein echter RIP- oder Proof-Durchlauf bei einem Beta-Tester;
+  - Sichtprüfung von Installer und Erst-Start auf allen drei Systemen.
+- **Verteilung:** eigene Downloads, winget, Homebrew-Cask, Flathub. Der Mac App Store entfällt, weil seine Bedingungen als unvereinbar mit der GPL gelten.
+- **SignPath** verlangt unter anderem eine OSI-Lizenz, ein bereits veröffentlichtes Projekt und einen nachvollziehbaren automatischen Build. Der Antrag geht also erst nach dem ersten öffentlichen Release.

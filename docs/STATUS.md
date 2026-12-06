@@ -1,0 +1,27 @@
+# STATUS
+
+> Höchstens rund 3.000 Token. Älteres wandert nach `docs/status-archive/`. Nach jedem erledigten Aufgabenpunkt aktualisieren.
+
+## Aktuell
+- **Meilenstein:** M0 abgeschlossen, Plan einmal überarbeitet (Review 1). **Nächster:** M1 Tech-Spike, Umgebung und Design-Prototyp (Block A, **Opus**).
+- **Wartet auf:** das Okay des Projektinhabers und seine Antwort auf den offenen Punkt 7 unten. M1 startet erst danach.
+
+## Erledigt
+- 2026-12-05 – Fachliche Anforderungen und Tech-Stack erarbeitet, Masterplan erstellt und freigegeben.
+- 2026-12-05 – M0: Plan in `docs/plan/` aufgeteilt; `CLAUDE.md`, dieser STATUS, ADR 0001–0012, LICENSE (GPL-3.0), README, `.gitignore`, `.editorconfig`.
+- 2026-12-05 – **Review 1 (Fable):** Gesamtplan auf Fehler und Lücken geprüft, neun riskante Annahmen an Quellen nachgeprüft, alles eingearbeitet. Protokoll: `docs/plan/13-review-protokoll.md`. Neu: ADR 0014–0016, Kapitel `07b`, Abschnitte 5.21–5.23, 7.12, 10.7; M1 erweitert, M6 in M6a und M6b geteilt.
+
+## Abweichungen vom Plan
+- Fable war nicht eingeplant. Das Review lief auf ausdrücklichen Wunsch des Projektinhabers; die Modellregel in 10.5 ist entsprechend ergänzt.
+
+## Offene Punkte
+Vor M1 zu klären:
+- **Nr. 7:** Welche Betriebssysteme hat der Projektinhaber für manuelle Tests (Windows, macOS, Linux)?
+
+Später:
+- Nr. 8: „GPL-3.0 oder später“ bestätigen (vor dem ersten öffentlichen Release).
+- Nr. 9: echte, anonymisierte Testaufträge für Abnahmepunkt 2 (vor M5).
+- Nr. 10: Zielumgebung für Hotfolder (vor M12).
+- Apple-Developer-Account, SignPath-Antrag (vor M13); Beta-Tester (vor M15); Pictogramm-Lizenz (M13); juristische Kurzprüfung des AGPL-Workers (vor M15); Mehrfenster-Technik, ADR-013 (Abnahmepunkt 1).
+
+Die vollständige Liste steht in `docs/plan/12-risiken-glossar.md` Abschnitt 12.2.

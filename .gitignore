@@ -1,0 +1,34 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# Node / UI
+node_modules/
+dist/
+.vite/
+*.tsbuildinfo
+
+# Tauri
+app/src-tauri/target/
+app/src-tauri/gen/
+
+# Generated fixtures (golden files are committed separately)
+/fixtures/generated/
+
+# Vendored native binaries fetched by xtask
+/vendor/pdfium/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+
+# Local Claude settings (never commit)
+.claude/settings.local.json
+
+# Secrets
+.env
+.env.*

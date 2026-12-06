@@ -1,0 +1,217 @@
+# 10 – Meilensteine, Modellzuweisung, Abnahmekriterien
+
+> Legende: `[OPUS]` / `[SONNET]` = Modell der Hauptsitzung. `↳ Sonnet-Subagent` = innerhalb eines Opus-Blocks per Agent-Tool (`model: "sonnet"`) delegierte, mechanische Teilaufgabe mit präzisem Auftrag; Opus prüft das Ergebnis (Diff-Review + Tests). `↳ Opus-Eskalation` = innerhalb eines Sonnet-Blocks einmalige Opus-Subagent-Konsultation (`model: "opus"`) – nur bei definierten Auslösern.
+> Umfang in Sitzungen: S = 1, M = 2–3, L = 4–6, XL = 7+.
+> **Kontext-Einstieg** = genau diese Dateien lesen, nichts anderes (plus `CLAUDE.md` automatisch und `docs/STATUS.md`).
+
+## Block A – `[OPUS]` Fundament & vollständige Engine (M0–M6b)
+
+### M0 – Plan ins Repo & Projektrahmen `[OPUS]` · S – ✅ erledigt 2026-12-05
+- **Ziel:** Dieser Plan wird dauerhaft und kompaktierungssicher im Repo abgelegt.
+- **Aufgaben:**
+  - [x] Plan-Datei per Skript an den Datei-Markern (HTML-Kommentare der Form „@file docs/plan/…“) in `docs/plan/00-index.md` bis `12-*.md` zerlegen (Inhalt unverändert; der Teil vor dem ersten Marker wird `00-index.md`).
+  - [x] Größenprüfung: jede Datei ≤ ~8k Token (≈ 30 KB); sonst weiter teilen. Ergebnis in `00-index.md` dokumentieren.
+  - [x] Sitzungs-Plandatei auf einen kurzen Verweis reduzieren (verhindert großes Nachladen nach Auto-Compact).
+  - [x] `CLAUDE.md` (≤ 150 Zeilen): Projektkurzbeschreibung, Konventionen, Wiedereinstiegs-Protokoll (10.6), Modellregeln (10.5), Befehle (Build/Test), „Was niemals tun“ (z. B. AGPL-Code ins Hauptprogramm, Engine-Semantik in Sonnet-Blöcken ändern).
+  - [x] `docs/STATUS.md` (Vorlage: aktueller Meilenstein, erledigt, Abweichungen vom Plan, offene Punkte; ≤ 3k Token, Älteres nach `docs/status-archive/`).
+  - [x] `docs/adr/0001…0012` aus Tabelle 3.1 (je ½ Seite).
+  - [x] `LICENSE` (GPL-3.0-Volltext), `README.md` (DE/EN-Kurzfassung, Status „in Planung“), `.gitignore`, `.editorconfig`.
+- **Abnahme:** Alle Plan-Dateien vorhanden, Index-Links stimmen, Größen dokumentiert, Commit + Push + PR.
+
+### M1 – Tech-Spike, Umgebung & Design-Prototyp `[OPUS]` · L
+- **Kontext-Einstieg:** `00-index`, `03-architektur`, `09-qualitaet` (9.1, 9.3, 9.5), `07-ui-ux` (7.1–7.3, 7.12).
+- **Aufgaben:**
+  - [ ] **Entwicklungsumgebung:** Setup-Skript der Cloud-Umgebung (Rust-Toolchain, pnpm, CMake, WebKitGTK-Entwicklungspakete, xvfb) und die nötigen Netzwerk-Freigaben (Download der PDFium-Binaries). Festhalten, was hier testbar ist (Linux-Build, Playwright) und was nur über die CI oder auf Rechnern des Projektinhabers läuft (Windows, macOS).
+  - [ ] ↳ Sonnet-Subagent: Cargo-Workspace mit allen Crates aus 3.2 als Skelette (lib.rs, Lints, Lizenzkopf), `rust-toolchain.toml`, `xtask`-Gerüst.
+  - [ ] ↳ Sonnet-Subagent: pnpm-Workspace, Tauri v2 + React 19 + Vite + TS strict + Tailwind v4 + dockview „Hallo Welt“ mit 3 Panels.
+  - [ ] `spork-qpdf`: cxx-Shim + vendored CMake-Build (qpdf, zlib, libjpeg-turbo, statisch) auf Win/macOS/Linux. Spike: 2 Quellseiten **mit Anschnitt** als Form-XObjects auf einen Bogen, schreiben, `qpdf --check` ok, Anschnitt sichtbar (BBox-Korrektur aus 6.4).
+  - [ ] PDF-Arbeit als CLI-Kindprozess (ADR-014): Analyse und Komposition über `spork __worker`; Startkosten messen.
+  - [ ] `spork-render`: Worker-Protokoll (postcard-Frames, versioniert) + PDFium-Worker (pdfium-binaries via `xtask fetch-pdfium`), Thumbnails einer 1.024-Seiten-Fixture.
+  - [ ] Canvas2D zeigt 64 Thumbnails mit Pan und Zoom. **Bitmap-Transport in drei Varianten messen** (eigenes URL-Schema, Rohbytes-Antwort, Channel): fps und Zeit bis zum ersten Bild.
+    - Linux wird hier gemessen.
+    - Für Windows und macOS baut die CI ein Spike-Programm, das seine Messwerte selbst anzeigt; der Projektinhaber startet es auf echten Rechnern. CI-Runner haben keine Grafikkarte, ihre Werte gelten nur als Untergrenze.
+  - [ ] **Mehrfenster-Spike:** dockview-Popout in Tauri auf allen drei Systemen; Rückfall eigenständige Fenster mit gespiegeltem Session-Zustand (3.3); Ergebnis → ADR-013.
+  - [ ] **E2E-Spike:** WebdriverIO mit eingebettetem WebDriver-Plugin auf allen drei Systemen (9.1).
+  - [ ] ↳ Sonnet-Subagent: libzint vendored + QR als Vektorpfad in die Spike-PDF.
+  - [ ] ↳ Sonnet-Subagent: CI-Skelett (`ci.yml`, Caching), `deny.toml` nach 9.5, **CI-Kostenregel** aus 9.5 umgesetzt.
+  - [ ] ↳ Sonnet-Subagent: `xtask gen-fixtures` v0 (10 Basis-Fixtures mit QR/Seitenzahl/Anschnittrahmen nach 9.3).
+  - [ ] **Design-Prototyp** (7.12): Opus legt Aufbau und Gestaltung fest, ein Sonnet-Subagent baut ihn; als Artefakt an den Projektinhaber; Feedback in Kap. 07 einarbeiten.
+  - [ ] **Entscheidungstor mit festen Kriterien:**
+    1. Canvas mit 64 Nutzen läuft auf allen drei Systemen mit mindestens 50 Bildern pro Sekunde.
+    2. Das erste Vorschaubild steht nach höchstens 300 ms.
+    3. Ein zweites Fenster funktioniert auf allen drei Systemen (Popout oder Rückfall).
+    4. qpdf baut statisch auf allen drei Systemen; der CI-Lauf mit Cache bleibt unter 15 Minuten.
+    5. Der Prototyp sieht in WebView2, WKWebView und WebKitGTK gleich aus (Schrift, Layout).
+    - Fällt 1, 3 oder 5 auf einem System durch → Electron statt Tauri (ADR-003). Fällt 4 durch → lopdf statt qpdf (ADR-004).
+- **Abnahme:** CI grün; Spike-PDF valide mit sichtbarem Anschnitt; Messwerte und Tor-Entscheidung in den ADRs; Prototyp vom Projektinhaber kommentiert.
+- **Halt (Abnahmepunkt 1):** Rückmeldung des Projektinhabers zu Prototyp und Tor abwarten.
+
+### M2 – Kernmodell, Ausdrücke, Bibliothek, Session `[OPUS]` · L
+- **Kontext-Einstieg:** `00-index`, `04-domaenenmodell`, `03-architektur` (3.4, 3.6).
+- **Aufgaben:**
+  - [ ] `spork-geom` komplett (4.2) inkl. Formatkatalog-Daten.
+  - [ ] `spork-expr`: Pratt-Parser für Einheiten-Mathe, Vergleiche/Logik, Variablen, String-Templates mit Formatierern (`{date:%Y}`, `{n:03}`, Teilstrings, Bedingungen `{if …}`).
+  - [ ] `spork-model`: alle Entitäten aus 4.3–4.8, serde, `schemars` → `schema/*.json`, Validierungsregeln, Migrationsrahmen (v1).
+  - [ ] `spork-library`: Laden/Überlagern Eingebaut/Team/Benutzer, Snapshots im Job, Änderungserkennung.
+  - [ ] `spork-session`: Job-Store, `Command`-Enum + `SetProperty`, Transaktionen, Snapshot-Undo, Revisionen, Cache-Keys (blake3), Multi-Dokument.
+  - [ ] `spork-i18n`: Fluent-Bundles, Issue-Texte DE/EN.
+  - [ ] Aus dem Review: Produkt-Ebene (Job › Produkt › Teil), `InputMapping` und Vorlagen-Parameter mit Bindungen, `IdGen`, sprachabhängiger Zahlenparser, `ViewState`, Lock-Datei, Session-RPC als transportunabhängige Typen (ADR-015).
+  - [ ] ↳ Sonnet-Subagent: eingebaute Bibliotheksdaten v1 nach Liste (Pressen: generische Offset 50×70, 52×74, 64×90, 70×100, 72×102; Digital 32×45 (SRA3), 33×48,3 (13×19 in), 33×48,8, 33×70; Papiere gestrichen/ungestrichen 80–350 g mit Dicken; Bogenformate; Markensätze „Standard“, „Minimal“, „Offset“, „Digital“; Ausgabeprofile „PDF/X-4“, „PDF 1.7“, „Proof“).
+- **Abnahme:** Property-Tests (Undo/Redo, Migration, Parser-Roundtrip) grün; Schema generiert & versioniert; 100 % der Kap.-04-Entitäten implementiert.
+
+### M3 – PDF-Ebene `[OPUS]` · L
+- **Kontext-Einstieg:** `00-index`, `06-pdf-pipeline`, `09-qualitaet` (9.1–9.3).
+- **Aufgaben:**
+  - [ ] Analyse (6.2) → `SourceMeta`, `PreflightReport`, Analyse-Cache.
+  - [ ] Bild-Eingang (6.1) → Wrapper-PDF.
+  - [ ] Komposition (6.4 Punkte 1–11), Ausgabevarianten, reproduzierbarer Modus, Fortschritt/Abbruch, atomares Schreiben.
+  - [ ] Marken-Content-Builder: Pfade, Text (skrifa + subsetter + Type0), Barcodes (spork-barcode), Farben (Separation /All, Spot, CMYK, Tönung), Überdrucken, Freistellrand, OCG-Ebenen.
+  - [ ] OFL-Schriften in `resources/fonts` + Lizenzdateien.
+  - [ ] Aus dem Review: CLI-Grundgerüst mit Worker-Modus (ADR-014); Shaping und Schriftwahl; `UserUnit` für große Bögen; PDF/X-Voraussetzungsprüfung; Test „Quelle ersetzbar bei offenem Auftrag“ in der Windows-CI.
+  - [ ] Test-Infrastruktur: Struktur-Assertions, `qpdf --check`-Runner, Render-Diff, **QR-Orakel** (Render + rxing-Decode je Nutzen).
+- **Abnahme:** QR-Orakel grün für 2-up/4-up/8-up inkl. Rotationen & Rotate/UserUnit-Fixtures; PDF/X-4-Strukturchecks; Export-Benchmark im Budget.
+
+### M4 – Engine I: Kern-Ausschießen `[OPUS]` · XL
+- **Kontext-Einstieg:** `00-index`, `05-engine` (5.1–5.8, 5.11–5.13, 5.18–5.19), `04-domaenenmodell` (4.4–4.6, 4.8).
+- **Aufgaben:**
+  - [ ] Pipeline (5.1), Seitengeometrie & CTM/Clip (5.2).
+  - [ ] Falzsimulation (5.3) + ↳ Sonnet-Subagent transkribiert den CIP4-Falzkatalog als JSON (`resources/library/folds/jdf-catalog.json`); Opus klärt jede Abweichung zwischen Simulation und Katalog.
+  - [ ] Signaturen: Sammeln/Stecken, `n_up`, StripCellParams (5.3.7, 5.4 Teil Sammeln).
+  - [ ] Druckarten & Platte (5.5); Step & Repeat inkl. Auto-Fit, Dutch Cut, Zeilenrotation, Belegungsmuster, gleiche Rückseite für alle Nutzen (5.6); Schneiden & Stapeln (5.7); N-up fortlaufend & Kopfbindung (5.8).
+  - [ ] Creep (5.11); Anschnitt-Kappung & -Erzeugung (5.12); Markenauflösung inkl. Bedingungen & Kollisionen (5.13).
+  - [ ] Issues (5.18), Statistik (5.19).
+  - [ ] Aus dem Review: Lagen, Doppelnutzen, beide Arten der Kopfbindung, Reihenmodus für Schneid- und Rillautomaten, Raster per Schrittweite, Falzprodukte (5.21), Doppelseiten teilen (5.22), Ergiebigkeit, Determinismus über Plattformen (5.23).
+  - [ ] ↳ Sonnet-Subagent: **Durchstich-Viewer** in der Tauri-Shell (PDF öffnen, Vorlage wählen, Bögen ansehen, exportieren). Kein Design; er dient der Sichtprüfung der Engine und gibt dem Projektinhaber früh etwas zum Anfassen.
+- **Abnahme:** Invarianten 9.2 #1–#7 grün; ≥ 50 Golden-Jobs; QR-Orakel für Rückstich 8/16/32/64 S., Klebebindung mit gemischten Falzbögen, Umschlagen/Umstülpen, Schneiden & Stapeln 1.000, Kopfbindung (Umklappen/Wenden); Engine-Benchmarks im Budget.
+
+### M5 – Engine II: Optimierung & Spezialfälle `[OPUS]` · L
+- **Kontext-Einstieg:** `00-index`, `05-engine` (5.4, 5.9, 5.10, 5.14–5.17, 5.20).
+- **Aufgaben:**
+  - [ ] Signaturplan-Optimierer + Vakat-Strategien + Mehrteiler/Rückenbreite (5.4).
+  - [ ] Seitenverteilung auf Layouts (5.16).
+  - [ ] Sammelform: Mustergenerierung + Auflagen-LP (5.9).
+  - [ ] Kacheln (5.10); Guillotine-Schnittplan (5.20).
+  - [ ] Auto-Planung/Vorschläge + Kostenmodell (5.14) – Testfälle mit erwarteten Top-3 (von Opus fachlich begründet).
+  - [ ] Duplex-Passerkorrektur + Passer-Testbogen-Generator (5.15).
+  - [ ] VDP: CSV/TSV/XLSX, Felder, Streaming, getrennte Ausgabe von Hintergrund und variablen Daten (5.17).
+  - [ ] Aus dem Review: Druckauflage mit Zuschuss, Kostenfelder der Presse, Umschlag als Montagefläche mit Rückenprüfung, `auto_layout` für Vorlagen.
+- **Abnahme:** Ganging 30 Items < 2 s; Vorschlagstests grün; VDP 100k Datensätze mit konstantem RAM; Schnittplan für alle Golden-Rasterlayouts valide.
+- **Halt (Abnahmepunkt 2):** Der Projektinhaber prüft ausgeschossene PDFs aus der CLI und den Durchstich-Viewer an echten Aufträgen.
+
+### M6a – Exporte & CLI `[OPUS]` · M
+- **Kontext-Einstieg:** `00-index`, `08-automation-schnittstellen`.
+- **Aufgaben:**
+  - [ ] `spork-exports`: JDF 1.7, XJDF 2.x (Mapping durch Opus), CIP3 PPF ohne Vorschaubilder, DXF/SVG/CSV, Schnittplan-PDF, Proofs (Leseexemplar, Ausschießmuster, Falzdummy), Auftragsbericht (Typst).
+  - [ ] ↳ Sonnet-Subagent: CLI-Befehle exakt nach 8.2 auf dem Grundgerüst aus M3; Opus verdrahtet Semantik, Exit-Codes, `--json`; CLI-Golden-Tests.
+  - [ ] **Vorab-Release 0.1** (Technical Preview, nur CLI) aus der CI.
+- **Abnahme:** JDF/XJDF validieren gegen XSD; CLI-Golden grün; 0.1 installierbar.
+
+### M6b – UI-Verträge, Canvas-Kern, Specs `[OPUS]` · L
+- **Kontext-Einstieg:** `00-index`, `07-ui-ux`, `07b-ui-canvas-inspector-menues`, `03-architektur` (3.3–3.5).
+- **Aufgaben:**
+  - [ ] Session-RPC finalisieren (Befehle, Ereignisse, Ausschnitte, Ansichtszustand), `tauri-specta`-Bindings erzeugen, Revisionslogik.
+  - [ ] **Canvas-Kern** als eigenständige, getestete TypeScript-Bibliothek ohne React: Koordinatenräume und Transformationen, Szenengraph, Treffertest, Snapping, Zuordnung Geste → Befehl mit Transaktionen. Das ist der schwierigste Teil der Oberfläche; Sonnet baut in M8 darauf Werkzeuge und Overlays.
+  - [ ] **Sonnet-taugliche UI-Spezifikationen** `docs/specs/ui/*.md`. Je Panel (7.4) und Arbeitsbereich: angezeigte Daten, aufgerufene Befehle, Zustände (leer, lädt, Fehler), Tastenkürzel, Abnahmetests. Je Menübefehl (7.7) der RPC-Aufruf. Diese Specs sind der Schlüssel für die günstige Sonnet-Umsetzung.
+  - [ ] MockBridge-Fixtures: aufgezeichnete Antworten des Kerns für rund 20 Referenzaufträge.
+  - [ ] Hotfolder-Spezifikation auf Implementierungsniveau `docs/specs/hotfolder.md` (Zustandsautomat, Journal, Fehlerfälle, Tests).
+  - [ ] Design-Prototyp auf den Stand der Specs bringen (7.12).
+- **Abnahme:** Vollständigkeits-Checkliste: jedes Panel, jeder Menübefehl, jede Geste hat eine Spec; Canvas-Kern-Tests grün.
+- **Halt (Abnahmepunkt 3):** Der Projektinhaber sieht Specs und Prototyp. Das ist die letzte günstige Gelegenheit für Änderungen an der Oberfläche. Auf Wunsch läuft hier ein zweites Fable-Review über die Specs.
+
+## Block B – `[SONNET]` App & UI (M7–M13)
+> **Modellwechsel 1: Opus → Sonnet.** Regeln: Sonnet ändert keine Semantik in `spork-engine`, `spork-pdf`, `spork-model`, `spork-exports` (nur DTO-Ergänzungen mit Tests). Bedarf → `docs/specs/engine-backlog.md`. Blockiert ein Punkt die Arbeit: einmalige ↳ Opus-Eskalation mit engem Auftrag.
+
+### M7 – App-Shell & Designsystem `[SONNET]` · L
+- **Kontext-Einstieg:** `00-index`, `07-ui-ux` (7.1–7.3, 7.9), `07b-ui-canvas-inspector-menues` (7.7), `docs/specs/ui/shell.md`, `03-architektur` (3.4, 3.5).
+- **Aufgaben:** Tauri-Verdrahtung (Commands, Events, Custom-Protocol, Fensterzustand), native macOS-Menüleiste + eigene Titelleiste Win/Linux; Bridge + Stores; Design-Tokens, Themes, Komponentenbibliothek inkl. aller Feldkomponenten (7.6) in Storybook; Fluent-Integration; Befehlsregistry + Keymaps (2 Presets, Import/Export) + Befehlspalette (Befehle, Einstellungssuche, Panels, Bögen, Dateien) mit angehefteten Befehlen + Parameterschema der Befehle (4.9); dockview-Arbeitsbereiche (7 Standard), Persistenz, Popout, Fokusmodus; Statusleiste mit Hinweisen; Aufgaben-Center, Toasts; Einstellungsseite mit Suche.
+- **Abnahme:** Visuelle Baselines Shell (Dunkel/Hell, DE/EN); alle Menübefehle aus 7.7 registriert und in der Befehlspalette; komplette Tastaturbedienung.
+
+### M8 – Canvas `[SONNET]` · L
+- **Kontext-Einstieg:** `00-index`, `07b-ui-canvas-inspector-menues` (7.5), `docs/specs/ui/canvas.md`, `03-architektur` (3.5).
+- **Aufgaben:** Baut auf dem Canvas-Kern aus M6b auf (Koordinaten, Treffertest, Snapping und Gesten sind dort fertig und getestet). Renderer & Kachel-Pipeline (LOD), Ansichtsmodi, alle Overlays, Werkzeuge (Auswahl, Hand, Zoom, Zuweisen, Transformieren, Hilfslinie, Messen, Marke/Text), Snapping + Ausrichthilfen mit Abstandsanzeige, Inline-Maße, Ziehen von Stegen/Rändern als Transaktionen, Hover-Karte, Kontextmenüs.
+- **↳ Opus-Eskalation:** wenn das 60-fps-Budget nach zwei Optimierungsrunden verfehlt wird.
+- **Abnahme:** Performance-Budget (9.4); jede Geste = genau ein Undo-Schritt; Playwright-Interaktionstests mit MockBridge.
+
+### M9 – Kern-Panels & Schnellstart `[SONNET]` · L
+- **Kontext-Einstieg:** `00-index`, `07-ui-ux` (7.4, 7.8), `07b-ui-canvas-inspector-menues` (7.6), `docs/specs/ui/panels-core.md`.
+- **Aufgaben:** Quellen, Seiten, Bogenleiste, Inspector (alle Kontexte, Herkunftssymbole), Struktur, Prüfungen (mit Beheben), Verlauf (mit Werten des letzten Schritts), Bibliothek (alle Asset-Typen, Bereiche), Schnellstart-Panel, Layout-Vorschläge.
+- **Abnahme:** Spec-Checklisten erfüllt; E2E „PDF ablegen → Broschüren-Vorschlag → Export“ in der echten App.
+
+### M10 – Fach-Panels `[SONNET]` · L
+- **Kontext-Einstieg:** `00-index`, `07-ui-ux` (7.4), `docs/specs/ui/panels-domain.md`, `02-feature-katalog`.
+- **Aufgaben:** Marken-Liste/-Editor + Markensätze; Variable Daten; Falzschema-Editor + 3D-Vorschau (three.js); Sammelform-Editor (Items, Mengen, Ergebnis); Kacheln; Schnittplan-Ansicht; Ausgabe-Arbeitsbereich (Profile, Dateiliste-Vorschau, Datenexporte, exakte Ausgabevorschau); Statistik & Kosten; Kalibrier-Assistent der Duplex-Passerkorrektur.
+- **Abnahme:** Jede Funktion mit Status 1.0 aus Kap. 02 ist in der UI erreichbar (Funktions-Checkliste abgehakt); visuelle Tests.
+
+### M11 – Persistenz, Robustheit, Onboarding `[SONNET]` · M
+- **Kontext-Einstieg:** `00-index`, `04-domaenenmodell` (4.10), `07-ui-ux` (7.10), `docs/specs/ui/files.md`.
+- **Aufgaben:** Speichern/Laden/Autosave/Wiederherstellung, Relink/Ersetzen/Dateiüberwachung, `.sporkpack` erstellen/öffnen (Zip-Slip-Schutz), zuletzt geöffnet, Bibliotheksverwaltung (Team-Ordner), Einstellungen vollständig inkl. Sichern und Wiederherstellen (`*.spork-settings`), Erst-Start, Tour, Beispielaufträge, Offline-Hilfe (`F1`), Diagnosepaket, Fehler-UX. Dazu aus dem Review: Dateizuordnung und Einzelinstanz, Cache- und Datenschutz-Einstellungen, Lineal-Ursprung, zweites Fenster.
+- **Abnahme:** Crash-Recovery-Test, Relink-Szenarien, Erst-Start-Test.
+
+### M12 – Automatisierung `[SONNET]` · M
+- **Kontext-Einstieg:** `00-index`, `08-automation-schnittstellen` (8.2, 8.3), `docs/specs/hotfolder.md`.
+- **Aufgaben:** `spork-automation` nach Spec, `spork-hotfolderd` + OS-Dienst-Integration (Windows-Dienst, systemd, launchd), Statusanzeige im Infobereich, JSON-RPC-IPC, Arbeitsbereich Automatisierung, Sidecar-Dateien & Dateinamen-Variablen, Verkettung, Protokolle; Gleichwertigkeit von GUI und CLI prüfen (8.2). Dazu aus dem Review: Journal und Wiederanlauf, Polling-Rückfall, Kindprozess je Auftrag mit Limits, Vorlagen mit automatischer Planung, Aufbewahrungsfristen.
+- **Abnahme:** Integrationstests (Stabilität, Fehlerpfad, Verkettung, Parallelität, Sicherheitsfälle Symlink/Traversal); Installationsdoku je OS.
+
+### M13 – Packaging, Doku, Übersetzung `[SONNET]` · M
+- **Kontext-Einstieg:** `00-index`, `09-qualitaet` (9.5, 9.7), `11-open-source`.
+- **Aufgaben:** Installer 3 OS, Updater (opt-in), Signier-Hooks (Secrets dokumentiert), Third-Party-Notices, SBOM; Benutzerhandbuch DE/EN (Starlight, offline mitgeliefert, `F1`-Anker), Entwicklerdoku, Weblate-Konfiguration, i18n-Vollständigkeit in CI, Projektwebsite (GitHub Pages). Verteilkanäle: winget, Homebrew-Cask, Flathub.
+- **Abnahme:** Installierbare Artefakte aus CI für 3 OS; Doku-Site baut; 100 % DE/EN-Schlüssel.
+
+## Block C – `[OPUS]` Härtung, Separationen, Audit (M14)
+> **Modellwechsel 2: Sonnet → Opus.**
+
+### M14 – Härtung & Audit `[OPUS]` · L
+- **Kontext-Einstieg:** `00-index`, `docs/STATUS.md`, `docs/specs/engine-backlog.md`, `06-pdf-pipeline` (6.3), `07-ui-ux` (7.1, 7.11), `02-feature-katalog`, `09-qualitaet`.
+- **Aufgaben:**
+  - [ ] `spork-sep-worker` (MuPDF, AGPL, eigene LICENSE/NOTICE): Separationen, Überdrucken-Vorschau, Farbauftrag/TAC, CIP3-Farbzonen-Vorschaubilder; Spec für das Separationen-Panel.
+  - [ ] Engine-Backlog aus Block B abarbeiten.
+  - [ ] Realkorpus-Tests, Fuzzing-Kampagne, Profiling & Performance-Fixes.
+  - [ ] Sicherheitsreview (Tauri-Capabilities, IPC, Hotfolder, ZIP, XML, Pfade) + Fixes.
+  - [ ] UX-Audit: Playwright-Screenshots aller Arbeitsbereiche, Prüfung gegen 7.1/7.11; Funktions-Checkliste (Kap. 02) – mit `/code-review` auf Hochrisiko-Code aus Block B (Canvas-Transaktionen, IPC-Races).
+  - [ ] Ergebnis: `docs/specs/rc-fixes.md` – priorisierte, Sonnet-taugliche Aufgaben.
+- **Abnahme:** Keine offenen Error-Befunde in Engine/PDF/Security; Fix-Liste vollständig spezifiziert.
+
+## Block D – `[SONNET]` Release 1.0 (M15)
+> **Modellwechsel 3: Opus → Sonnet.**
+
+### M15 – Release 1.0 `[SONNET]` · M
+- **Kontext-Einstieg:** `00-index`, `docs/specs/rc-fixes.md`, `09-qualitaet` (9.7).
+- **Aufgaben:** rc-fixes umsetzen, Separationen-Panel, Feinschliff, Übersetzungen, Doku, Release-Notes; `v1.0.0-rc.1` → Druckereien als Beta-Tester → Feedback einarbeiten → `v1.0.0`.
+- **Abnahme:** Release-Checkliste (9.5–9.7) vollständig grün.
+
+## Nach 1.0 (2.x) – Grobplanung
+- **Block E `[OPUS]`:** Freiform-Nesting (Stanzkonturen, No-Fit-Polygone), Rollen-/Bahnplanung, JDF/XJDF-Eingang + JMF, PDF/VT, Skripting-/Plugin-Architektur (Rhai, WASM), REST-API-Design, PDF/X-6.
+- **Block F `[SONNET]`:** UI dafür, REST-Server, Workflow-Anbindung (Konnektor), weitere Sprachen, Community-Bibliothek-Repo, PS/EPS-Import via Ghostscript, Direktdruck.
+
+## 10.5 Modellregeln (gilt für alle Blöcke)
+| Opus | Sonnet |
+|---|---|
+| Architektur, Datenmodell, ADRs | Projektgerüst, Konfiguration, CI-YAML |
+| Algorithmen (Geometrie, Falzen, Nesting, Optimierung, Creep) | UI-Komponenten, Panels, Formulare, Styling |
+| PDF-Interna, Farbe, Schriften, Standards (JDF, CIP3, PDF/X) | Serializer/Boilerplate nach fertiger Spec |
+| Sicherheits-/Korrektheits-Audits, schwierige Querschnitts-Bugs | Tests nach vorgegebenen Fällen, Fixtures nach Liste |
+| **Specs für Sonnet schreiben** | i18n-Texte, Doku, Packaging, Release |
+- **Wechselminimierung:** 1.0 braucht genau **3 Modellwechsel** (A→B→C→D); ein Fable-Review auf Wunsch kommt dazu. Innerhalb eines Blocks wird nicht gewechselt; Ausnahmen laufen über Subagenten (Opus delegiert Mechanisches an Sonnet-Subagenten; Sonnet eskaliert ≤ 2× je Meilenstein an einen Opus-Subagenten).
+- **Fable** ist nicht eingeplant. Es läuft nur auf ausdrücklichen Wunsch des Projektinhabers als Review an einer Blockgrenze. Das erste Review über den Gesamtplan war am 2026-12-05 (Protokoll: `13-review-protokoll.md`); der sinnvollste weitere Zeitpunkt ist Abnahmepunkt 3 nach M6b.
+- **Explore-/Such-Subagenten** laufen mit Sonnet (breite Codesuche, nur Ergebnis zurück).
+- **Pläne/Specs** immer mit Opus (Benutzervorgabe).
+
+## 10.6 Wiedereinstiegs-Protokoll (jede neue Sitzung / nach Auto-Compact)
+1. `CLAUDE.md` (automatisch) → `docs/plan/00-index.md` → `docs/STATUS.md`.
+2. Nur die unter „Kontext-Einstieg“ des aktuellen Meilensteins gelisteten Dateien lesen – **nie den ganzen Plan**.
+3. Arbeiten in kleinen Commits; nach jedem abgeschlossenen Aufgabenpunkt `STATUS.md` aktualisieren (so geht bei Kompaktierung nichts verloren).
+4. Meilenstein-Ende: Tests/CI grün, `STATUS.md` + Checkboxen im Meilenstein aktualisieren, Push, PR (ein PR je Meilenstein oder Teil-Meilenstein).
+5. Abweichungen vom Plan → in `STATUS.md` „Abweichungen“ + ggf. ADR; Plan-Dateien nur bei echten Entscheidungsänderungen anpassen.
+
+## 10.7 Abnahmepunkte und Vorab-Releases
+Die Oberfläche entsteht spät. Damit Überraschungen früh auffallen, gibt es feste Haltepunkte, an denen der Projektinhaber etwas sieht und entscheidet.
+
+| Wann | Was liegt vor | Wer |
+|---|---|---|
+| nach M1 | Design-Prototyp, Messwerte, Tor-Entscheidung | Projektinhaber (Abnahmepunkt 1) |
+| nach M5 | ausgeschossene PDFs aus der CLI, Durchstich-Viewer | Projektinhaber (Abnahmepunkt 2), fachliche Prüfung an echten Aufträgen |
+| nach M6a | **0.1 Technical Preview** (nur CLI) | Tester |
+| nach M6b | Specs und aktualisierter Prototyp | Projektinhaber (Abnahmepunkt 3) |
+| nach M10 | **0.5 Alpha** (App mit allen Funktionen, raue Kanten) | Tester |
+| nach M13 | **0.9 Beta** (Installer, Handbuch) | Druckereien |
+| nach M15 | **1.0** | alle |
