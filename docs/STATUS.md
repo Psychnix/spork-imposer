@@ -29,6 +29,7 @@
 - 2026-12-06 – **Review-Befunde in PR #1** behoben: Der Render-Worker lehnt Vorschaubilder über einem IPC-Rahmen ab, statt sich zu beenden; der Slint-Spike prüft den Bundsteg-Bereich und behält die Skalierung je Fenster. Die Linux-Untergrenze nennt jetzt libxkbcommon (ohne sie bricht der Start unter X11 ab). Die Spike-Messung trennt erstes Bild und Worker-Start. `spork-qpdf` schreibt die Ausgabe erst in eine Teildatei daneben und ersetzt das Ziel nur nach vollständigem Schreiben (Plan 6.5, vorgezogen aus M3); ein Ziel, das eine offene Quelle ist, lehnt es ab, weil qpdf Quell-Streams erst beim Schreiben liest.
 - 2026-12-06 – **Design-Prototyp** (Sonnet-Subagent, geprüft): klickbarer Prototyp in egui (`prototype/`, `spork-prototype`) mit Beispielauftrag, Bogenansicht mit Maßketten, Inspector mit Herkunftssymbolen, Befehlspalette und Tastaturbedienung; 32 Tests, acht Bild-Snapshots. Die CI legt ihn in die Spike-Pakete; die Prüfliste hat dafür einen eigenen Abschnitt. Lücken: Spec Abschnitt 10.
 - 2026-12-06 – **CI grün auf allen drei Systemen;** mit Cache dauert ein Lauf 7 min 43 s, ohne Cache unter Windows 34 min. Ergebnisse in den ADRs: 0004, 0005, 0014 und 0018 akzeptiert (0005 mit offener macOS-Untergrenze); Bild-Snapshots stimmen auf allen Systemen überein; Spike-PDFs bytegleich. Entscheidungstor ausgewertet, soweit ohne echte Rechner möglich (ADR-0013).
+- 2026-12-06 – **macOS-Untergrenze 13** (Entscheidung des Projektinhabers): Die vorgebauten PDFium-Binaries verlangen macOS 13. Deployment-Target 13.0 in `.cargo/config.toml` und CI; 0.2, 1.5, 9 und ADR-0005 angepasst.
 - 2026-12-06 – **`SECURITY.md`** (DE/EN): Meldung über GitHubs privates Melden von Sicherheitslücken, das im Repo eingeschaltet ist.
 
 ## Abweichungen vom Plan
@@ -36,13 +37,13 @@
 - Oberfläche nativ in Rust statt Tauri + React (Entscheidung des Projektinhabers, ADR-0017). Das Toolkit (egui oder Slint) wählt der Toolkit-Spike in M1 (ADR-013); M1 wächst dadurch von L auf XL.
 - Native Abhängigkeiten (qpdf, zlib, libjpeg, libzint) werden mit der `cc`-Crate statt über CMake gebaut; libjpeg (IJG) ersetzt libjpeg-turbo (ADR-0018).
 - `SECURITY.md` aus M13 (Kap. 11) vorgezogen, weil das Repo schon öffentlich ist.
+- macOS ab 13 statt ab 11 (1.5), weil die vorgebauten PDFium-Binaries macOS 13 verlangen (ADR-0005, Entscheidung des Projektinhabers).
 - Toolkit-Spike in `spikes/` (je Kandidat ein Crate plus gemeinsamer Kern) statt je einer Crate `spork-app` pro Kandidat: So bleibt `app/` frei für die gewählte App, und beide Kandidaten nutzen dieselbe Logik und Messung.
 
 ## Offene Punkte
 Zum Abnahmepunkt 1:
 - **Design-Prototyp kommentieren** (`spork-prototype` im Spike-Paket, Prüfliste Schritte 19–23).
 - **Toolkit-Wahl bestätigen** (ADR-0013, vorläufig egui): Prüfliste `spikes/PRUEFLISTE.md` auf Windows 10 und macOS durchgehen; offen sind Bildrate auf echter Hardware, Bildschirmleser, Tote Tasten/IME und Tastaturbedienung.
-- **macOS-Untergrenze und PDFium:** Die vorgebauten PDFium-Binaries verlangen ab chromium/8125 macOS 13 (7543–7881: macOS 12, bis 7350: macOS 11). Für macOS 11 und 12 bräuchten wir einen eigenen PDFium-Build oder eine alte Version. Optionen und Empfehlung: ADR-0005.
 
 Später:
 - Nr. 8: „GPL-3.0 oder später“ bestätigen (vor dem ersten öffentlichen Release).

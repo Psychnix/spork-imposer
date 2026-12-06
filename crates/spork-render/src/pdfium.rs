@@ -23,7 +23,7 @@ pub struct Platform {
     pub library: &'static str,
 }
 
-/// All platforms we build for. The macOS builds require macOS 13 (see STATUS).
+/// All platforms we build for. The macOS builds require macOS 13, our floor (ADR-0005).
 pub const PLATFORMS: [Platform; 4] = [
     Platform {
         name: "linux-x64",

@@ -153,7 +153,7 @@ jobs:
           # Intel Macs; built on the Apple Silicon runner, measured there under Rosetta.
           - { name: macos-x64, os: macos-latest, target: x86_64-apple-darwin, pdfium: mac-x64, lib: lib/libpdfium.dylib }
     env:
-      MACOSX_DEPLOYMENT_TARGET: "11.0"
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
       PKG: spike-${{ matrix.name }}
       BIN: target/${{ matrix.target }}/release
     steps:

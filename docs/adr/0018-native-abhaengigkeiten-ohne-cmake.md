@@ -23,11 +23,11 @@ Probebau am 2026-12-06 in der Cloud-Umgebung (Linux x86-64, 4 Kerne): `qpdf-sys`
 ## Konsequenzen
 - Entwicklungsumgebung und CI brauchen nur einen C/C++-Compiler (GCC/Clang bzw. MSVC). CMake fällt aus den Voraussetzungen.
 - Ein Update von qpdf heißt: Quellen tauschen, Dateiliste und Config-Header gegen den CMake-Stand von qpdf abgleichen. Das wird in der Liste neben den Quellen beschrieben.
-- Offen für M1: Config-Header für Windows (MSVC, `/std:c++20 /EHsc`) und macOS (Deployment-Target 11.0) in der CI bestätigen; Dateien über 2 GB (Unix über 64-Bit-`long`, MSVC über `_fseeki64`, MinGW wird nicht unterstützt); zlib nur einmal im Binary; libzint ohne PNG-Ausgabe mit `cc`.
+- Offen für M1: Config-Header für Windows (MSVC, `/std:c++20 /EHsc`) und macOS (Deployment-Target 11.0, inzwischen 13.0) in der CI bestätigen; Dateien über 2 GB (Unix über 64-Bit-`long`, MSVC über `_fseeki64`, MinGW wird nicht unterstützt); zlib nur einmal im Binary; libzint ohne PNG-Ausgabe mit `cc`.
 - Die IJG-Lizenz (freizügig, GPL-kompatibel, verlangt eine Nennung in der Dokumentation) kommt auf die Erlaubnisliste in `deny.toml` und in die Drittsoftware-Hinweise (9.5, Kap. 11).
 
 ## Ergebnis Tech-Spike M1 (2026-12-06)
-- qpdf, zlib, IJG libjpeg und libzint bauen mit `cc` bzw. `cxx-build` auf Linux (GCC), Windows (MSVC) und macOS (Apple Clang, Deployment-Target 11.0); die Tests laufen auf allen drei Systemen grün. Die selbst gepflegten Config-Header reichen dafür.
+- qpdf, zlib, IJG libjpeg und libzint bauen mit `cc` bzw. `cxx-build` auf Linux (GCC), Windows (MSVC) und macOS (Apple Clang, Deployment-Target 11.0, seit Abnahmepunkt 1 13.0 nach ADR-0005); die Tests laufen auf allen drei Systemen grün. Die selbst gepflegten Config-Header reichen dafür.
 - zlib steckt genau einmal in der CLI, mit dem Präfix `z_` (`Z_PREFIX`), und kann so nicht mit einer anderen zlib kollidieren. libzint baut ohne PNG-Ausgabe.
 - CI-Dauer des ganzen Laufs: mit Cache 7 min 43 s (Windows-Testjob 6 min 56 s), unter 15 Minuten. Ohne Cache braucht der Windows-Testjob 34 min, davon 12 min Clippy und 16 min Build des ganzen Workspace; dafür steht dessen Zeitlimit auf 60 Minuten.
 - Noch nicht geprüft: Dateien über 2 GB. Das kommt mit den großen Fixtures in M3 (PDF-Ebene).

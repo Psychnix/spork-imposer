@@ -5,7 +5,7 @@ Diese Liste ist für Projektinhaber (Windows 10) und Mac-Tester. Geprüft werden
 ## Vorbereitung
 1. Aus dem CI-Lauf des Pull-Requests (Seite „Checks“ → „CI“ → „Summary“ → „Artifacts“) das Paket für dein System laden (`spike-windows-x64`; `spike-macos-arm64` für Macs mit Apple-Chip M1 bis M4, `spike-macos-x64` für Intel-Macs; `spike-linux-x64`) und entpacken. Unter macOS und Linux steckt darin eine `.tar.gz`-Datei, die du noch einmal entpackst (Doppelklick oder `tar -xzf spike-….tar.gz`); nur so bleiben die Programme ausführbar. Im Ordner liegen beide Programme, der Design-Prototyp `spork-prototype`, der Render-Worker, PDFium, `book-1024.pdf` und unter `lizenzen/` die Lizenztexte. Die Pakete stehen 30 Tage zum Download bereit.
 2. **Windows:** Die Programme sind nicht signiert. SmartScreen warnt; „Weitere Informationen“ → „Trotzdem ausführen“.
-3. **macOS:** Nicht signiert. Einmal im Terminal im entpackten Ordner `xattr -dr com.apple.quarantine .` ausführen, dann per Doppelklick oder `./spike-egui` starten. PDFium braucht macOS 13. Auf macOS 11 und 12 startet das Programm trotzdem, zeigt aber statt der Vorschaubilder eine Fehlermeldung. Bitte dann genau diese Meldung notieren.
+3. **macOS:** Nicht signiert. Einmal im Terminal im entpackten Ordner `xattr -dr com.apple.quarantine .` ausführen, dann per Doppelklick oder `./spike-egui` starten. Die Programme brauchen macOS 13 oder neuer.
 
 ## Ablauf je Programm
 | Nr. | Schritt | Erwartung | Notieren |
@@ -44,7 +44,7 @@ Im Suchfeld der Befehlspalette und im Feld „Bundsteg“:
 | 18 | Kopieren/Einfügen (`Strg+C`/`Strg+V`, macOS `⌘C`/`⌘V`) | funktioniert |
 
 ## Design-Prototyp
-`spork-prototype` ist ein Klick-Dummy mit Beispieldaten und ohne Funktion dahinter (Spec: `docs/specs/design-prototyp.md`). Er zeigt, wie die Oberfläche aussehen und sich bedienen soll. Er braucht kein PDFium und startet deshalb auch auf macOS 11 und 12.
+`spork-prototype` ist ein Klick-Dummy mit Beispieldaten und ohne Funktion dahinter (Spec: `docs/specs/design-prototyp.md`). Er zeigt, wie die Oberfläche aussehen und sich bedienen soll.
 
 | Nr. | Schritt | Worauf achten |
 |---|---|---|
