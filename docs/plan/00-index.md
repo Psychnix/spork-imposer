@@ -13,7 +13,7 @@ Wir bauen **Spork Imposer**, ein Open-Source-Programm zum Ausschießen (Impositi
 | Produktumfang | **Desktop-App + CLI + Hotfolder-Dienst**, JDF/XJDF-Ausgabe inklusive | Benutzer |
 | Priorität | **Offset und Digitaldruck gleichwertig** | Benutzer |
 | Kern | Rust (Engine, PDF, Session, CLI, Dienst) | Plan (ADR-002) |
-| Desktop-Oberfläche | Nativ in Rust, ohne Web-Engine; Toolkit egui oder Slint, Wahl im M1-Spike (ADR-013) | Benutzer (ADR-017) |
+| Desktop-Oberfläche | Nativ in Rust, ohne Web-Engine; Toolkit egui mit `egui_dock`, gewählt im M1-Spike (ADR-013) | Benutzer (ADR-017) |
 | PDF-Komposition | qpdf (Apache-2.0) über C++-Shim; Fallback lopdf | Plan (ADR-004) |
 | Rendering | PDFium in Worker-Prozessen; MuPDF nur optional für Separationen | Plan (ADR-005/006) |
 | i18n | Fluent, DE + EN zu 1.0 | Plan (ADR-008) |

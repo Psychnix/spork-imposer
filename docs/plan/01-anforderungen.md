@@ -40,7 +40,7 @@ Verbindlich sind die Designprinzipien in 7.1. Abgenommen wird nach der Audit-Che
   |---|---|---|
   | Windows | Windows 10 22H2 und Windows 11, 64 Bit (x86-64) | CI (Windows Server) bei jedem PR; Windows 10 auf dem Rechner des Projektinhabers |
   | macOS | macOS 13 und neuer, Apple Silicon und Intel (PDFium verlangt macOS 13, ADR-0005) | CI (Apple Silicon) bei jedem PR; Mac-Tester |
-  | Linux | 64 Bit (x86-64), glibc ab 2.35 (z. B. Ubuntu 22.04, Debian 12, Fedora 36), X11 oder Wayland mit libxkbcommon (unter X11 auch libxkbcommon-x11), Vulkan oder OpenGL 3.3 / OpenGL ES 3.0; vorläufig bis Abnahmepunkt 1 (ADR-0013) | Cloud-Umgebung und CI bei jedem PR |
+  | Linux | 64 Bit (x86-64), glibc ab 2.35 (z. B. Ubuntu 22.04, Debian 12, Fedora 36), X11 oder Wayland mit libxkbcommon (unter X11 auch libxkbcommon-x11), Vulkan oder OpenGL 3.3 / OpenGL ES 3.0 (ADR-0013) | Cloud-Umgebung und CI bei jedem PR |
 
   - Die Mindestversionen werden beim Bauen erzwungen: macOS über das Deployment-Target 13.0, Windows über das MSVC-Ziel von Rust (läuft ab Windows 10). Die glibc-Untergrenze prüft die CI an den gebauten Programmen.
   - Ältere macOS-Versionen als die des Mac-Testers sind nur über das Deployment-Target abgesichert (R19).

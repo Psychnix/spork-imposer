@@ -17,7 +17,7 @@
 | 010 | **libzint** (BSD-3, C, vendored) für Barcodes mit Vektor-Ausgabe | Lineare, gestapelte, 2D- und Postcodes (Umfang laut Kap. 02, Bereich F) ohne eigene Encoder, Vektorausgabe → PDF-Pfade | `rxing`/`qrcodegen`, sofern sie diesen Umfang abdecken |
 | 011 | **Kein JDFLibJ** (CIP4-Lizenz mit Mitgliedschaftsklausel, vermutlich GPL-inkompatibel) – eigener (X)JDF-Serializer aus den XSDs | Lizenzhygiene | – |
 | 012 | **Keine Telemetrie.** Keine unaufgeforderten Netzwerkzugriffe: nur der Update-Check (opt-in) und Ziele, die Benutzer oder Admin selbst einrichten (Webhooks im Hotfolder) | Vertrauen, Datenschutz, Druckereien mit Kundendaten | – |
-| 013 | *(geplant in M1)* **Wahl des GUI-Toolkits:** egui (mit `egui_dock`) oder Slint, einschließlich Mehrfenster-Technik | Ergebnis des Toolkit-Spikes mit den Kriterien des M1-Tors (10, M1; 7.3, R2, R15, R24) | der jeweils andere Kandidat (ADR-017) |
+| 013 | **GUI-Toolkit egui** mit `egui_dock`, mehrere Fenster über eframe-Viewports (entschieden am Abnahmepunkt 1) | Ergebnis des Toolkit-Spikes mit den Kriterien des M1-Tors (10, M1; 7.3, R2, R15, R24) | der jeweils andere Kandidat (ADR-017) |
 | 014 | **Kein C/C++-PDF-Parser im Hauptprozess.** qpdf, PDFium und MuPDF lesen fremde Dateien nur in Kindprozessen; alle qpdf-Arbeit läuft über die CLI als Worker | Kunden-PDFs sind nicht vertrauenswürdig; ein Absturz oder Hänger darf weder App noch Hotfolder-Dienst mitreißen; GUI und CLI nutzen denselben Exportweg | In-Prozess-Aufruf, falls die Startkosten des Kindprozesses im Spike stören |
 | 015 | **Session-RPC ohne festen Transport.** Befehle und Ereignisse sind serde-Typen; die App ruft sie im selben Prozess auf; lokaler Socket, stdio und später REST sind dünne Adapter | Eine Schnittstelle für App, Dienst und spätere REST-API; die Oberflächentechnik bleibt austauschbar | – |
 | 016 | **Determinismus-Regeln** (geordnete Maps, `libm` für freie Winkel, feste Rundung beim Schreiben, `IdGen`, `now` als Parameter) | Bitidentische Ausgabe über Plattformen, stabile Golden-Tests, reproduzierbare Hotfolder-Läufe | – |
@@ -83,7 +83,7 @@ spork-hotfolderd  → startet je Auftrag einen CLI-Kindprozess; die App verbinde
 - **Kachel-Weg:** Render-Worker liefern Kacheln (512 px, höchstens rund 1 MB roh) über ihre Pipe an den App-Prozess. Dort werden sie als GPU-Texturen hochgeladen und im Kachel-Cache gehalten; eine zweite Brücke zur Oberfläche gibt es nicht. M1 misst Zeit bis zum ersten Bild und Bildrate auf allen drei Systemen.
 - **Export** läuft als Hintergrundaufgabe mit Fortschritt und Abbrechen. Die UI bleibt bedienbar; der Job-Snapshot wird beim Start eingefroren (`Arc<Job>`).
 - **Mehrere Fenster:** Der Zustand liegt in der Session (Job, Auswahl, aktiver Bogen), nicht im Fenster. Jedes Fenster ist nur eine Ansicht darauf.
-  - Fenster sind native Fenster des Toolkits (egui: Viewports; Slint: eigene Fenster). Panels lassen sich lösen und wieder andocken; der Zustand bleibt in der Session.
+  - Fenster sind native Fenster über eframe-Viewports (ADR-013). Panels lassen sich lösen und wieder andocken; der Zustand bleibt in der Session.
   - Der Toolkit-Spike in M1 prüft das auf allen drei Systemen (ADR-013).
 
 ## 3.4 Session-Vertrag (Oberfläche ↔ Kern)
@@ -99,8 +99,8 @@ spork-hotfolderd  → startet je Auftrag einen CLI-Kindprozess; die App verbinde
 ## 3.5 Oberflächen-Architektur (`app/`, Rust)
 | Bereich | Wahl | Lizenz |
 |---|---|---|
-| GUI-Toolkit | egui (eframe) oder Slint, Wahl im M1-Spike (ADR-013) | MIT/Apache-2.0 bzw. GPL-3.0 |
-| Docking | `egui_dock` bzw. eigene Dock-Komponente (bei Slint) | MIT |
+| GUI-Toolkit | egui (eframe, Renderer wgpu), gewählt im M1-Spike (ADR-013) | MIT/Apache-2.0 |
+| Docking | `egui_dock`, Lücken bis 7.3 selbst ergänzt (ADR-013) | MIT |
 | Bedienhilfen | AccessKit über das Toolkit (Screenreader auf allen drei Systemen) | MIT/Apache-2.0 |
 | Grafik | `wgpu` über das Toolkit; Kacheln als GPU-Texturen | MIT/Apache-2.0 |
 | Zustand (UI-lokal) | Viewport, Panel-Zustände, Eingabezustand in der App; Job-Zustand **nur** aus der Session | – |
@@ -109,7 +109,7 @@ spork-hotfolderd  → startet je Auftrag einen CLI-Kindprozess; die App verbinde
 | 3D-Falzvorschau | eigener kleiner Renderer auf `wgpu` | MIT/Apache-2.0 |
 | Native Menüs, Tray | `muda` (macOS-Menüleiste), `tray-icon` | MIT/Apache-2.0 |
 | i18n | `fluent-rs` (gemeinsame .ftl) | Apache-2.0 |
-| Tests | Testschnittstelle des Toolkits (`egui_kittest` bzw. Slint-Testing), Bild-Snapshots, Komponenten-Galerie als eigenes Programm | – |
+| Tests | `egui_kittest` (Bedienhilfen-Baum, Bild-Snapshots), Komponenten-Galerie als eigenes Programm | MIT/Apache-2.0 |
 - **Ordner (`app/src/`):** `session/` (Session-Client, MockSession), `commands/` (Registry, Keymaps, Befehlspalette), `workspaces/`, `panels/<name>/`, `canvas/` (Zeichnen, Werkzeuge, Overlays auf Basis von `spork-canvas`), `inspector/` (Feld-Komponenten, Sektionen pro Entitätstyp), `design/` (Tokens, Komponenten), `i18n/`, `features/` (Wizard, Vorschläge, Export …); dazu `app/gallery/` (Komponenten-Galerie).
 - **Canvas-Renderer:** Szenengraph aus `spork-canvas` (Bögen → Slots → Kacheln/Overlays), neu gezeichnet nur bei Änderung, Kacheln als GPU-Texturen, Vektor-Overlays (Marken, Linien, Maße) aus `ImposedJob`. Ziel: 60 fps bei 64 Nutzen + Marken auf Mittelklasse-Hardware.
 

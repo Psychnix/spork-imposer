@@ -34,7 +34,7 @@
 2. Beta-Tester (Druckereien) – vor M15.
 3. Pictogramm-Lizenz (GPL vs. CC-BY-SA) – M13.
 4. Juristische Kurzprüfung AGPL-Worker-Trennung – vor M15.
-5. Wahl des GUI-Toolkits (egui oder Slint, einschließlich Mehrfenster): Entscheidung mit dem Projektinhaber am Abnahmepunkt 1 – Ergebnis ADR-013.
+5. ~~Wahl des GUI-Toolkits (egui oder Slint, einschließlich Mehrfenster): Entscheidung mit dem Projektinhaber am Abnahmepunkt 1 – Ergebnis ADR-013.~~ **Geklärt 2026-12-06:** egui mit `egui_dock`, mehrere Fenster über eframe-Viewports (ADR-0013).
 6. Sichtbarkeit des Repos: öffentlich, entschieden vor M1 (kostenlose CI auf allen drei Systemen, Voraussetzung für die Signierung).
 7. ~~Welche Betriebssysteme stehen beim Projektinhaber für manuelle Tests bereit (Windows, macOS, Linux)? – vor M1.~~ **Geklärt 2026-12-06:** Windows 10 testet der Projektinhaber selbst, macOS ein Mac-Tester, Linux läuft über die Cloud-Umgebung und die CI; die CI läuft bei jedem PR auf allen drei Systemen (9.5). Unterstützte Systeme: 1.5.
 8. Lizenzform: Der Plan nimmt „GPL-3.0 **oder später**“ an. Bitte bestätigen oder auf „nur 3.0“ ändern – vor dem ersten öffentlichen Release.

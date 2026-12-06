@@ -24,7 +24,7 @@ In diesem Verzeichnis werden Architekturentscheidungen des Projekts festgehalten
 | 0010 | [libzint für Barcodes](0010-barcodes-libzint.md) | Akzeptiert |
 | 0011 | [Kein JDFLibJ, eigener (X)JDF-Serializer](0011-kein-jdflibj.md) | Akzeptiert |
 | 0012 | [Keine Telemetrie](0012-keine-telemetrie.md) | Akzeptiert |
-| 0013 | [GUI-Toolkit egui mit egui_dock](0013-gui-toolkit-egui.md) | Vorläufig |
+| 0013 | [GUI-Toolkit egui mit egui_dock](0013-gui-toolkit-egui.md) | Akzeptiert |
 | 0014 | [Kein C/C++-PDF-Parser im Hauptprozess](0014-pdf-parser-nur-in-kindprozessen.md) | Akzeptiert |
 | 0015 | [Session-RPC ohne festen Transport](0015-session-rpc-transportunabhaengig.md) | Akzeptiert |
 | 0016 | [Regeln für bitidentische Ergebnisse](0016-determinismus-regeln.md) | Akzeptiert |

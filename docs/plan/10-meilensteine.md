@@ -35,21 +35,21 @@
     - Linux wird hier gemessen.
     - Für Windows und macOS baut die CI ein Spike-Programm, das seine Messwerte selbst anzeigt; der Projektinhaber startet es auf echten Rechnern. CI-Runner haben keine Grafikkarte, ihre Werte gelten nur als Untergrenze.
     - Ergebnis: Werte aus Cloud-Umgebung und CI in ADR-0013; Werte echter Rechner über `spikes/PRUEFLISTE.md`.
-  - [ ] **Toolkit-Spike (ADR-013):** In beiden Kandidaten derselbe Mini-Prototyp: Docking mit 3 Panels, Bogenansicht (oben), ein `NumberField` mit Einheiten-Ausdruck, Befehlspalette, zweites Fenster mit gespiegeltem Session-Zustand (3.3). Dazu prüfen: Screenreader (Narrator/NVDA, VoiceOver, Orca) liest Panel-Titel, Feldname und Wert; Texteingabe mit IME und Dead Keys; HiDPI 100–200 %; Lizenz (ADR-0017). Ergebnis → ADR-013.
-    - Stand: gebaut und gemessen, ADR-0013 (vorläufig egui). Offen bis Abnahmepunkt 1: Bildschirmleser, Tastatur, IME und HiDPI auf echten Rechnern (Prüfliste).
+  - [x] **Toolkit-Spike (ADR-013):** In beiden Kandidaten derselbe Mini-Prototyp: Docking mit 3 Panels, Bogenansicht (oben), ein `NumberField` mit Einheiten-Ausdruck, Befehlspalette, zweites Fenster mit gespiegeltem Session-Zustand (3.3). Dazu prüfen: Screenreader (Narrator/NVDA, VoiceOver, Orca) liest Panel-Titel, Feldname und Wert; Texteingabe mit IME und Dead Keys; HiDPI 100–200 %; Lizenz (ADR-0017). Ergebnis → ADR-013.
+    - Ergebnis: egui, entschieden vom Projektinhaber am Abnahmepunkt 1 (ADR-0013); der Slint-Spike ist entfernt. Bildschirmleser, Tastatur, IME und HiDPI auf echten Rechnern prüft der Projektinhaber mit `spike-egui` und dem Design-Prototyp vor der Shell-Spec in M6b (Prüfliste).
   - [x] **Test-Spike:** Testschnittstelle der Kandidaten (Abfragen über den Bedienhilfen-Baum, Bild-Snapshots) in der CI auf allen drei Systemen (9.1). Ergebnis: Beide laufen auf allen drei Systemen; alle Bild-Snapshots stimmen dort mit den Linux-Vorlagen überein (ADR-0013).
   - [x] ↳ Sonnet-Subagent: libzint mit Quellen im Repo, gebaut mit `cc` ohne PNG-Ausgabe (ADR-018), + QR als Vektorpfad in die Spike-PDF.
   - [x] ↳ Sonnet-Subagent: CI-Skelett (`ci.yml`, Caching), `deny.toml` nach 9.5, Matrix Linux/Windows/macOS bei jedem PR (9.5). (Von Opus selbst geschrieben, siehe STATUS.)
   - [x] ↳ Sonnet-Subagent: `xtask gen-fixtures` v0 (10 Basis-Fixtures mit QR/Seitenzahl/Anschnittrahmen nach 9.3).
   - [ ] **Design-Prototyp** (7.12): Opus legt Aufbau und Gestaltung fest, ein Sonnet-Subagent baut ihn im gewählten Toolkit; die CI baut ihn für alle drei Systeme; Feedback in Kap. 07 einarbeiten.
     - Stand: gebaut (`prototype/`), in den CI-Paketen, Lücken in `docs/specs/design-prototyp.md` Abschnitt 10. Offen: Feedback des Projektinhabers.
-  - [ ] **Entscheidungstor mit festen Kriterien:**
+  - [x] **Entscheidungstor mit festen Kriterien:**
     1. Canvas mit 64 Nutzen läuft auf allen drei Systemen mit mindestens 50 Bildern pro Sekunde.
     2. Das erste Vorschaubild steht nach höchstens 300 ms.
     3. Ein zweites Fenster funktioniert auf allen drei Systemen (natives Fenster mit gespiegeltem Zustand).
     4. qpdf baut statisch und ohne CMake auf allen drei Systemen; der CI-Lauf mit Cache bleibt unter 15 Minuten.
     5. Screenreader und Tastatur: Panel-Titel, Feldname und Wert werden auf allen drei Systemen vorgelesen; jedes Bedienelement ist per Tastatur erreichbar.
-    - Stand 2026-12-06 (Details ADR-0013): Kriterium 4 erfüllt (ADR-0004, ADR-0018). Kriterien 1, 2, 3 und 5 sind unter Linux und auf den CI-Rechnern ausgewertet; für echte Rechner fehlen die Werte aus der Prüfliste. Vorläufig gewählt: egui.
+    - Ergebnis 2026-12-06 (Details ADR-0013): Kriterien 1, 3 und 4 erfüllt. Kriterium 2 verfehlen beide Kandidaten auf einem echten Windows-Rechner (egui 628–899 ms, Slint 454–1.098 ms); es bleibt Ziel der App in M7. Kriterium 5 ist im Bedienhilfen-Baum geprüft, auf echten Rechnern noch offen. Der Projektinhaber hat egui gewählt, weil Robustheit auf allen Systemen vorgeht.
     - Gewählt wird der Kandidat, der 1, 2, 3 und 5 auf allen Systemen erfüllt. Erfüllen beide, entscheiden Texteingabe, HiDPI, Aufwand fürs Docking und Lizenz. Erfüllt keiner, entscheidet der Projektinhaber am Abnahmepunkt 1 über Abstriche; eine Web-Engine bleibt ausgeschlossen (ADR-0017). Fällt 4 durch → lopdf statt qpdf (ADR-004).
 - **Abnahme:** CI grün; Spike-PDF valide mit sichtbarem Anschnitt; Messwerte und Tor-Entscheidung in den ADRs; Prototyp vom Projektinhaber kommentiert.
 - **Halt (Abnahmepunkt 1):** Rückmeldung des Projektinhabers zu Prototyp und Tor abwarten.
@@ -131,7 +131,7 @@
 
 ### M7 – App-Shell & Designsystem `[SONNET]` · L
 - **Kontext-Einstieg:** `00-index`, `07-ui-ux` (7.1–7.3, 7.9), `07b-ui-canvas-inspector-menues` (7.7), `docs/specs/ui/shell.md`, `03-architektur` (3.4, 3.5).
-- **Aufgaben:** Session-Anbindung (Befehle, Ereignisse, Fensterzustand), native macOS-Menüleiste + eigene Titelleiste Win/Linux; Session-Client + UI-Zustand; Design-Tokens, Themes, Komponentenbibliothek inkl. aller Feldkomponenten (7.6) in der Komponenten-Galerie; Fluent-Integration; Befehlsregistry + Keymaps (2 Presets, Import/Export) + Befehlspalette (Befehle, Einstellungssuche, Panels, Bögen, Dateien) mit angehefteten Befehlen + Parameterschema der Befehle (4.9); Dock-Arbeitsbereiche (7 Standard), Persistenz, Popout, Fokusmodus; Statusleiste mit Hinweisen; Aufgaben-Center, Toasts; Einstellungsseite mit Suche.
+- **Aufgaben:** Startzeit nach ADR-0013 (Windows: DirectX 12 gegen Vulkan messen, Render-Worker vor dem Fenster starten, Ziel erstes Vorschaubild ≤ 300 ms); Session-Anbindung (Befehle, Ereignisse, Fensterzustand), native macOS-Menüleiste + eigene Titelleiste Win/Linux; Session-Client + UI-Zustand; Design-Tokens, Themes, Komponentenbibliothek inkl. aller Feldkomponenten (7.6) in der Komponenten-Galerie; Fluent-Integration; Befehlsregistry + Keymaps (2 Presets, Import/Export) + Befehlspalette (Befehle, Einstellungssuche, Panels, Bögen, Dateien) mit angehefteten Befehlen + Parameterschema der Befehle (4.9); Dock-Arbeitsbereiche (7 Standard), Persistenz, Popout, Fokusmodus; Statusleiste mit Hinweisen; Aufgaben-Center, Toasts; Einstellungsseite mit Suche.
 - **Abnahme:** Visuelle Baselines Shell (Dunkel/Hell, DE/EN); alle Menübefehle aus 7.7 registriert und in der Befehlspalette; komplette Tastaturbedienung.
 
 ### M8 – Canvas `[SONNET]` · L

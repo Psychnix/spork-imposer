@@ -24,11 +24,12 @@
 - 2026-12-06 – **Render-Worker** mit PDFium (chromium/8179, `cargo xtask fetch-pdfium` mit SHA-256-Prüfung), Protokoll `render v1` in `spork-render`. Linux: erstes Thumbnail 7–8 ms nach dem Start, alle 1.024 Seiten (256 px) in 0,5–0,7 s. Ergebnis in ADR-0005. Die CI misst auf allen drei Systemen.
 - 2026-12-06 – **libzint 2.16.0** (Sonnet-Subagent, geprüft): Quellen im Repo, Bau mit `cc` in 1–2 s, ohne Datei- und Rasterausgabe und ohne eingebettete Schriften (vier eigene Stubs). QR-Module stimmen mit `qrcodegen` überein. Der Spike-Bogen trägt einen QR als Vektorpfad; Gegenprobe mit PDFium + zxing-cpp liest ihn richtig.
 - 2026-12-06 – **Toolkit-Spike:** derselbe Mini-Prototyp in egui und Slint (je ein Sonnet-Subagent, geprüft) auf dem gemeinsamen Kern `spikes/spike-core`; Schriften Inter und JetBrains Mono fest eingebunden. Linux ohne GPU: egui 38 fps, erstes Vorschaubild 205–300 ms; Slint 42 fps, 163–239 ms. Ergebnis und Abwägung: ADR-0013 (vorläufig egui). Die CI baut Spike-Pakete für Linux, Windows, macOS (Apple Silicon und Intel) und prüft glibc- bzw. macOS-Untergrenze; Prüfliste für echte Rechner: `spikes/PRUEFLISTE.md`.
-- 2026-12-06 – **Linux-Untergrenze** (vorläufig, 1.5): glibc ab 2.35, X11 oder Wayland mit libxkbcommon, Vulkan oder OpenGL 3.3 / OpenGL ES 3.0.
+- 2026-12-06 – **Linux-Untergrenze** (1.5): glibc ab 2.35, X11 oder Wayland mit libxkbcommon, Vulkan oder OpenGL 3.3 / OpenGL ES 3.0.
 - 2026-12-06 – **Repo auf SHA-1 umgezogen:** Das bisherige Repo nutzte SHA-256-Commit-IDs, mit denen `actions/checkout` und der Codex-Review nicht umgehen können. Die Historie wurde unverändert in ein neues Repo gleichen Namens übertragen (nur neue Commit-IDs); das alte Repo ist umbenannt und enthält PR #1–#4. Der M1-PR ist jetzt #1.
 - 2026-12-06 – **Review-Befunde in PR #1** behoben: Der Render-Worker lehnt Vorschaubilder über einem IPC-Rahmen ab, statt sich zu beenden; der Slint-Spike prüft den Bundsteg-Bereich und behält die Skalierung je Fenster. Die Linux-Untergrenze nennt jetzt libxkbcommon (ohne sie bricht der Start unter X11 ab). Die Spike-Messung trennt erstes Bild und Worker-Start. `spork-qpdf` schreibt die Ausgabe erst in eine Teildatei daneben und ersetzt das Ziel nur nach vollständigem Schreiben (Plan 6.5, vorgezogen aus M3); ein Ziel, das eine offene Quelle ist, lehnt es ab, weil qpdf Quell-Streams erst beim Schreiben liest.
 - 2026-12-06 – **Design-Prototyp** (Sonnet-Subagent, geprüft): klickbarer Prototyp in egui (`prototype/`, `spork-prototype`) mit Beispielauftrag, Bogenansicht mit Maßketten, Inspector mit Herkunftssymbolen, Befehlspalette und Tastaturbedienung; 32 Tests, acht Bild-Snapshots. Die CI legt ihn in die Spike-Pakete; die Prüfliste hat dafür einen eigenen Abschnitt. Lücken: Spec Abschnitt 10.
 - 2026-12-06 – **CI grün auf allen drei Systemen;** mit Cache dauert ein Lauf 7 min 43 s, ohne Cache unter Windows 34 min. Ergebnisse in den ADRs: 0004, 0005, 0014 und 0018 akzeptiert (0005 mit offener macOS-Untergrenze); Bild-Snapshots stimmen auf allen Systemen überein; Spike-PDFs bytegleich. Entscheidungstor ausgewertet, soweit ohne echte Rechner möglich (ADR-0013).
+- 2026-12-06 – **Toolkit egui** (Entscheidung des Projektinhabers am Abnahmepunkt 1, ADR-0013 akzeptiert): Auf dem Windows-Rechner des Projektinhabers (GTX 1060) laufen beide Kandidaten maximiert mit 60 fps. Slint startet schneller, egui läuft dafür auf allen Systemen, auch ohne OpenGL-Treiber. Das erste Vorschaubild verfehlt bei beiden 300 ms (egui 628–899 ms); das ist Aufgabe für M7. Der Slint-Spike ist entfernt.
 - 2026-12-06 – **macOS-Untergrenze 13** (Entscheidung des Projektinhabers): Die vorgebauten PDFium-Binaries verlangen macOS 13. Deployment-Target 13.0 in `.cargo/config.toml` und CI; 0.2, 1.5, 9 und ADR-0005 angepasst.
 - 2026-12-06 – **`SECURITY.md`** (DE/EN): Meldung über GitHubs privates Melden von Sicherheitslücken, das im Repo eingeschaltet ist.
 
@@ -43,9 +44,10 @@
 ## Offene Punkte
 Zum Abnahmepunkt 1:
 - **Design-Prototyp kommentieren** (`spork-prototype` im Spike-Paket, Prüfliste Schritte 19–23).
-- **Toolkit-Wahl bestätigen** (ADR-0013, vorläufig egui): Prüfliste `spikes/PRUEFLISTE.md` auf Windows 10 und macOS durchgehen; offen sind Bildrate auf echter Hardware, Bildschirmleser, Tote Tasten/IME und Tastaturbedienung.
+- **Ruleset für `main` aktivieren** (Projektinhaber, GitHub-Einstellungen): Pflicht-Checks Lint, drei Testjobs und „Same bytes“.
 
 Später:
+- Bildschirmleser, Tastatur, Tote Tasten und IME auf echten Rechnern mit `spike-egui` und dem Design-Prototyp (Prüfliste Schritte 9–18) – vor der Shell-Spec in M6b.
 - Nr. 8: „GPL-3.0 oder später“ bestätigen (vor dem ersten öffentlichen Release).
 - Nr. 9: echte, anonymisierte Testaufträge für Abnahmepunkt 2 (vor M5).
 - Nr. 10: Zielumgebung für Hotfolder (vor M12).
