@@ -21,10 +21,10 @@
 ### M1 – Tech-Spike, Umgebung & Design-Prototyp `[OPUS]` · XL
 - **Kontext-Einstieg:** `00-index`, `03-architektur`, `09-qualitaet` (9.1, 9.3, 9.5), `07-ui-ux` (7.1–7.3, 7.12), ADR-0017.
 - **Aufgaben:**
-  - [ ] **Entwicklungsumgebung:** Setup-Skript der Cloud-Umgebung (Rust-Toolchain, Systempakete der GUI-Toolkits für X11/Wayland, xvfb für Oberflächentests; CMake nur, falls ein Baustein es doch braucht, ADR-018) und die nötigen Netzwerk-Freigaben (Download der PDFium-Binaries). Festhalten, was hier testbar ist (Linux-Build, Oberflächentests) und was nur über die CI oder auf Rechnern des Projektinhabers läuft (Windows, macOS).
+  - [x] **Entwicklungsumgebung:** Setup-Skript der Cloud-Umgebung (Rust-Toolchain, Systempakete der GUI-Toolkits für X11/Wayland, xvfb für Oberflächentests; CMake nur, falls ein Baustein es doch braucht, ADR-018) und die nötigen Netzwerk-Freigaben (Download der PDFium-Binaries). Festhalten, was hier testbar ist (Linux-Build, Oberflächentests) und was nur über die CI oder auf Rechnern des Projektinhabers läuft (Windows, macOS).
     - Testaufteilung (geklärt 2026-12-06, 12.2 Nr. 7): Linux in der Cloud-Umgebung und der CI, Windows 10 auf dem Rechner des Projektinhabers, macOS beim Mac-Tester; die CI läuft bei jedem PR auf allen drei Systemen.
   - [ ] **Unterstützte Systeme (1.5):** Deployment-Targets in Build und CI setzen (macOS 11.0, Windows-MSVC-Ziel). Die Linux-Untergrenze (glibc der Build-Basis, X11/Wayland, Grafik-API des Toolkits) aus dem Toolkit-Spike ableiten und in ADR-013 und 1.5 eintragen.
-  - [ ] ↳ Sonnet-Subagent: Cargo-Workspace mit allen Crates aus 3.2 als Skelette (lib.rs, Lints, Lizenzkopf), `rust-toolchain.toml`, `xtask`-Gerüst.
+  - [x] ↳ Sonnet-Subagent: Cargo-Workspace mit allen Crates aus 3.2 als Skelette (lib.rs, Lints, Lizenzkopf), `rust-toolchain.toml`, `xtask`-Gerüst.
   - [ ] ↳ Sonnet-Subagent: Crate `spork-app` je Toolkit-Kandidat (egui mit `egui_dock`, Slint) als „Hallo Welt“ mit 3 angedockten Panels.
   - [ ] `spork-qpdf`: cxx-Shim + Build ohne CMake (ADR-018) auf Win/macOS/Linux: Quellen von qpdf, zlib und libjpeg (IJG) mit Versions-, Herkunfts- und Prüfsummen-Liste im Repo, statisch gebaut mit `cc` bzw. `cxx-build`. Spike: 2 Quellseiten **mit Anschnitt** als Form-XObjects auf einen Bogen, schreiben, `qpdf --check` ok, Anschnitt sichtbar (BBox-Korrektur aus 6.4).
     - Vorab geprüft am 2026-12-06: Der `vendored`-Build von `qpdf-sys` läuft hier ohne CMake (53 s). Was je System noch offen ist und warum libjpeg statt libjpeg-turbo, steht in ADR-0018.
