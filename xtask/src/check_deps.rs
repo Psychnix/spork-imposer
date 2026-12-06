@@ -6,6 +6,8 @@ use std::process::{Command, ExitCode};
 
 /// Packages whose dependency trees must stay free of PDF parsers.
 const GUARDED: [&str; 2] = ["spork-app", "spork-hotfolderd"];
+/// Toolkit spike programs (M1): app-like, guarded while they exist.
+const GUARDED_IF_PRESENT: [&str; 3] = ["spike-core", "toolkit-egui", "toolkit-slint"];
 /// Crates forbidden in the trees of guarded packages.
 const FORBIDDEN: [&str; 4] = [
     "spork-qpdf",
@@ -88,7 +90,11 @@ fn package_names(metadata: &[u8]) -> Result<Vec<String>, String> {
 
 fn check() -> Result<Vec<String>, String> {
     let mut problems = Vec::new();
-    for pkg in GUARDED {
+    let packages = workspace_packages()?;
+    let present = GUARDED_IF_PRESENT
+        .into_iter()
+        .filter(|p| packages.iter().any(|q| q == p));
+    for pkg in GUARDED.into_iter().chain(present) {
         let tree = cargo_tree(pkg)?;
         for bad in forbidden_hits(&tree) {
             problems.push(format!(
@@ -96,7 +102,7 @@ fn check() -> Result<Vec<String>, String> {
             ));
         }
     }
-    for pkg in workspace_packages()? {
+    for pkg in packages {
         if pkg == SEP_WORKER {
             continue;
         }

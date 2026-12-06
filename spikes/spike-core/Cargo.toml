@@ -1,0 +1,15 @@
+[package]
+name = "spike-core"
+description = "M1 toolkit spike: toolkit-independent parts shared by the egui and Slint prototypes."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+spork-render = { path = "../../crates/spork-render" }
+
+[lints]
+workspace = true
