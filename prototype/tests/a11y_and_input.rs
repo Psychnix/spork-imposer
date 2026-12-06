@@ -219,6 +219,11 @@ fn clicking_the_pencil_resets_and_undo_restores() {
     h.run();
     h.run();
     assert_eq!(field(&h, "Kopfsteg").value().as_deref(), Some("12 mm"));
+    // Ctrl+Shift+Z redoes (and must not be taken for a second undo).
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
+    h.run();
+    h.run();
+    assert_eq!(field(&h, "Kopfsteg").value().as_deref(), Some("10 mm"));
 }
 
 #[test]

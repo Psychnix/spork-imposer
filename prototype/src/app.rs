@@ -172,13 +172,15 @@ impl App {
         let typing = ctx.text_edit_focused() || self.st.was_typing;
         let palette_open = self.st.palette.is_open();
         let (open_palette, undo, redo, export, new, fit, f6, f6_back) = ctx.input_mut(|i| {
-            // Shift+F6 first: a plain F6 pattern would match it as well.
+            // Patterns with Shift first: egui ignores an extra Shift when matching, so the
+            // plain pattern would take Shift+F6 and Ctrl+Shift+Z as well.
             let f6_back = i.consume_key(Modifiers::SHIFT, Key::F6);
+            let redo = i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z)
+                || i.consume_key(Modifiers::COMMAND, Key::Y);
             (
                 i.consume_key(Modifiers::COMMAND, Key::K),
                 i.consume_key(Modifiers::COMMAND, Key::Z) && !palette_open,
-                i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z)
-                    || i.consume_key(Modifiers::COMMAND, Key::Y),
+                redo,
                 i.consume_key(Modifiers::COMMAND, Key::E),
                 i.consume_key(Modifiers::COMMAND, Key::N),
                 i.consume_key(Modifiers::COMMAND, Key::Num0),
