@@ -1,0 +1,101 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# CI for every pull request on Linux, Windows and macOS (plan 9.5).
+# TODO(M13): pin third-party actions by commit SHA.
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  RUST_BACKTRACE: 1
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  lint:
+    name: Lint and policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain
+        run: |
+          rustup toolchain install
+          rustc -V
+      - uses: Swatinem/rust-cache@v2
+      - name: Format
+        run: cargo fmt --all --check
+      - name: SPDX headers
+        run: cargo xtask check-headers
+      - name: Dependency rules (ADR-0014)
+        run: cargo xtask check-deps
+      - name: Licenses, advisories, bans, sources
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check advisories bans licenses sources
+
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain
+        run: |
+          rustup toolchain install
+          rustc -Vv
+      - name: Compiler versions
+        if: runner.os != 'Windows'
+        run: cc --version || true
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Build
+        run: cargo build --workspace --all-targets --locked
+      - name: Tests
+        run: cargo nextest run --workspace --locked --profile ci
+      - name: Upload spike PDFs
+        uses: actions/upload-artifact@v4
+        with:
+          name: spike-bleed-pdf-${{ matrix.os }}
+          path: target/tmp/bleed-spike/
+          if-no-files-found: error
+
+  determinism:
+    name: Same bytes on all systems (ADR-0016)
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: spike-bleed-pdf-*
+      - name: Compare sheet.pdf across systems
+        run: |
+          ls -l spike-bleed-pdf-*/
+          sha256sum spike-bleed-pdf-*/sheet.pdf spike-bleed-pdf-*/source.pdf
+          cmp spike-bleed-pdf-ubuntu-24.04/sheet.pdf spike-bleed-pdf-windows-latest/sheet.pdf
+          cmp spike-bleed-pdf-ubuntu-24.04/sheet.pdf spike-bleed-pdf-macos-latest/sheet.pdf
+          cmp spike-bleed-pdf-ubuntu-24.04/source.pdf spike-bleed-pdf-windows-latest/source.pdf
+          cmp spike-bleed-pdf-ubuntu-24.04/source.pdf spike-bleed-pdf-macos-latest/source.pdf
