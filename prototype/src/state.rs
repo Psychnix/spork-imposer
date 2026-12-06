@@ -560,6 +560,16 @@ impl State {
         let sheet = sample::sheet_of_page(page);
         self.selection.sheet = sheet;
         self.selection.cell = sample::cell_of_page(sheet, page);
+        // Show the side that carries the page; the view of both sides shows it already.
+        if let Some(cell) = self.selection.cell
+            && self.canvas.side != SideView::Both
+        {
+            self.canvas.side = if sample::front_page(sheet, cell) == page {
+                SideView::Front
+            } else {
+                SideView::Back
+            };
+        }
     }
 
     /// Selects a sheet.
@@ -614,6 +624,21 @@ mod tests {
 
     const GUTTER: FieldId = (Ctx::Sheet, "Bundsteg");
     const HEAD: FieldId = (Ctx::Sheet, "Kopfsteg");
+
+    #[test]
+    fn selecting_a_page_shows_the_side_that_carries_it() {
+        let mut st = State::default();
+        assert_eq!(st.canvas.side, SideView::Front);
+        // Pages 5 and 6 share imposed copy 0 of sheet 1: 5 on the front, 6 on the back.
+        st.select_page(6);
+        assert_eq!((st.selection.sheet, st.selection.cell), (0, Some(0)));
+        assert_eq!(st.canvas.side, SideView::Back);
+        st.select_page(5);
+        assert_eq!(st.canvas.side, SideView::Front);
+        st.canvas.side = SideView::Both;
+        st.select_page(6);
+        assert_eq!(st.canvas.side, SideView::Both);
+    }
 
     #[test]
     fn expression_commits_and_marks_manual() {
