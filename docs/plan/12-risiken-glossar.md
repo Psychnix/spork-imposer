@@ -97,3 +97,11 @@
 | Doppelnutzen | Two-up production | Derselbe Falzbogen zweimal auf dem Druckbogen |
 | Kommen und Gehen | Come-and-go | Zwei Exemplare Kopf an Fuß in einem Durchgang |
 | Montagefläche | Spread | Mehrere Seiten als eine gelieferte Fläche, z. B. Umschlag mit Rücken |
+| Seitensteg | Fore-edge gutter | Abstand zwischen den Vorderkanten zweier benachbarter Nutzen |
+| Bogenausnutzung (Nutzung) | Sheet utilisation | Anteil der Bogenfläche, den Nutzen samt Anschnitt belegen |
+| Arbeitsbereich | Workspace | Gespeichertes Panel-Layout für eine Aufgabe (7.3) |
+| Befehlspalette | Command palette | Suchfeld für alle Befehle, Einstellungen, Panels und Bögen (`Strg+K`) |
+| Inspector | Inspector | Panel mit den Feldern des gewählten Objekts (7.1 Nr. 4) |
+| Pfadzeile | Path bar | Zeile im Inspector, die das bearbeitete Objekt nennt („Layout 1 › Bogen 3 › Nutzen 5“) |
+| Herkunftssymbol | Provenance marker | Zeigt, woher ein Feldwert kommt: berechnet, manuell, aus Vorlage, geerbt, mit Prüfmeldung (7.1 Nr. 5) |
+| Design-Token | Design token | Benannter Gestaltungswert (Farbe, Abstand, Schriftgröße), den alle Bausteine verwenden |

@@ -1,0 +1,47 @@
+# Prüfliste Toolkit-Spike (Abnahmepunkt 1)
+
+Diese Liste ist für Projektinhaber (Windows 10) und Mac-Tester. Geprüft werden beide Spike-Programme, `spike-egui` und `spike-slint`. Sie zeigen dieselbe Oberfläche. Ziel ist die Wahl des GUI-Toolkits (Entscheidungstor M1, ADR-013). Die Werte aus der CI stammen von Rechnern ohne Grafikkarte und gelten nur als Untergrenze. Deshalb zählen hier die Werte von echten Rechnern.
+
+## Vorbereitung
+1. Aus dem CI-Lauf des Pull-Requests das Paket für dein System laden (`spike-windows-latest`, `spike-macos-latest` oder `spike-ubuntu-24.04`) und entpacken. Im Ordner liegen beide Programme, der Render-Worker, PDFium und `book-1024.pdf`.
+2. **Windows:** Die Programme sind nicht signiert. SmartScreen warnt; „Weitere Informationen“ → „Trotzdem ausführen“.
+3. **macOS:** Nicht signiert. Einmal im Terminal im entpackten Ordner `xattr -dr com.apple.quarantine .` ausführen, dann per Doppelklick oder `./spike-egui` starten. PDFium braucht macOS 13. Auf macOS 11 und 12 startet das Programm trotzdem, zeigt aber statt der Vorschaubilder eine Fehlermeldung. Bitte dann genau diese Meldung notieren.
+
+## Ablauf je Programm
+| Nr. | Schritt | Erwartung | Notieren |
+|---|---|---|---|
+| 1 | Programm starten | Drei Panels „Seiten“, „Bogen“, „Inspector“; der Bogen füllt sich mit 64 Vorschaubildern | „Erstes Vorschaubild“ und „Alle Vorschaubilder“ aus dem Inspector |
+| 2 | `F9` (Messung, 5 s Pan und Zoom), Fenster normal groß | Bogen fährt und zoomt flüssig | Zeile „Pan/Zoom“ (fps, Median, 95 %) |
+| 3 | Fenster maximieren, `F9` erneut | wie 2 | Zeile „Pan/Zoom“ |
+| 4 | Mausrad, Ziehen, `Strg+0`, `Strg+1` | Zoom zur Maus, Verschieben, Einpassen, 100 % | Ruckeln? Verzögerung? |
+| 5 | `Strg+K` (macOS `⌘K`), „zweites“ tippen, Enter | Zweites Fenster „Bogen (Fenster 2)“ öffnet sich | – |
+| 6 | Zweites Fenster auf den zweiten Monitor ziehen (falls vorhanden); in einem Fenster einen Nutzen anklicken | Auswahl erscheint sofort in beiden Fenstern | Verzögerung? Fehler? |
+| 7 | Im Inspector „Bundsteg“ auf `10 mm + 2 cm` setzen, Enter | Feld zeigt „30 mm“, beide Bögen ändern die Abstände | – |
+| 8 | „Bundsteg“ auf `2 furlong`, Enter | Meldung mit ⚠ unter dem Feld, Wert bleibt 30 mm | – |
+| 9 | Nur mit Tastatur: `Tab` durch alle Bedienelemente | Jedes Element erreichbar, Fokus sichtbar | Was nicht erreichbar ist |
+| 10 | Thema umschalten, UI-Skalierung 150 % und 200 % (Befehlspalette: „Skalierung“) | Alles wird größer und bleibt scharf; beide Fenster folgen | Abgeschnittenes, Unschärfe |
+| 11 | Systemskalierung ändern (Windows: Anzeige 150 %/200 %; Mac: Retina-Monitor oder „Skaliert“) und neu starten | Text scharf, Layout ordentlich | Auffälligkeiten |
+
+## Bildschirmleser
+- **Windows:** Sprachausgabe mit `Strg+Win+Enter`; falls vorhanden zusätzlich NVDA.
+- **macOS:** VoiceOver mit `⌘F5`.
+- **Linux:** Orca.
+
+| Nr. | Schritt | Erwartung |
+|---|---|---|
+| 12 | Mit `Tab` und den Lesetasten durch das Fenster | Panel-Titel „Seiten“, „Bogen“, „Inspector“ werden vorgelesen |
+| 13 | Fokus ins Feld „Bundsteg“ | Vorgelesen wird „Bundsteg“ und der Wert, z. B. „30 mm“ |
+| 14 | Fehler aus Schritt 8 erzeugen | Die Meldung wird vorgelesen oder ist mit dem Feld erreichbar |
+| 15 | Liste „Seiten“ mit Pfeiltasten | Einträge „Nutzen n – Seite n“ werden vorgelesen; die Auswahl folgt im Bogen |
+
+## Texteingabe
+Im Suchfeld der Befehlspalette und im Feld „Bundsteg“:
+
+| Nr. | Schritt | Erwartung |
+|---|---|---|
+| 16 | Tote Tasten (deutsche Tastatur): `´` dann `e`, `^` dann `a`, `^` dann Leertaste | „é“, „â“, „^“ |
+| 17 | Eingabemethode (IME), z. B. Japanisch: `nihon` → Umwandeln → Bestätigen | Vorschlagstext erscheint am Cursor; nach Bestätigen steht „日本“ im Feld |
+| 18 | Kopieren/Einfügen (`Strg+C`/`Strg+V`, macOS `⌘C`/`⌘V`) | funktioniert |
+
+## Ergebnis zurückmelden
+Bitte je Programm und System kurz zurückmelden: die Messzeilen aus Schritt 1–3 (oder ein Bildschirmfoto des Inspectors), dazu jede Abweichung aus den Schritten 4–18 mit Nummer. Das System bitte mit Version und Grafikkarte angeben, z. B. „Windows 10 22H2, Intel UHD 620, 2 Monitore 100 %/150 %“.

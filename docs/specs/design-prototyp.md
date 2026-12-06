@@ -1,0 +1,138 @@
+# Spec: Design-Prototyp (M1, Plan 7.12)
+
+> Verfasst von Opus in M1. Umsetzung durch einen Sonnet-Subagenten im gewählten Toolkit (ADR-013). Grundlage: Kap. 07 (7.1–7.3, 7.8, 7.9, 7.12). Der Prototyp ist klickbar, zeigt Beispieldaten und hat keine Engine. Er dient dem Projektinhaber am Abnahmepunkt 1 als Anschauung; sein Feedback fließt in Kap. 07, bevor in M6b die Specs entstehen.
+
+## 1 Rahmen
+- **Programm:** Crate `prototype/` (Paket `spork-prototype`, Programm `spork-prototype`). Kein Zugriff auf Engine, Session oder Worker. Alle Daten stehen als Konstanten in `prototype/src/sample.rs`.
+- **Sprache:** Deutsch. Alle Texte stehen in einer Datei (später Fluent, ADR-0008).
+- **Schrift:** Inter (Oberfläche, tabellarische Ziffern für Zahlen in Feldern, Tabellen und Statusleiste) und JetBrains Mono (Ausdrücke, Dateinamen-Muster). Beide liegen mit Lizenz (OFL-1.1) und Herkunft in `resources/fonts/`.
+- **Symbole:** eigene Vektorzeichnungen im Code, 16 px und 20 px, Strichstärke 1,5 px, runde Enden. Kein Icon-Font, keine fremden Symbolsätze. Herkunftssymbole (7.1 Nr. 5) siehe Abschnitt 5.
+- **Bewegung:** Übergänge 120–180 ms; aus, wenn das System reduzierte Bewegung verlangt.
+- **Fenster:** Startgröße 1440 × 900, Mindestgröße 1024 × 640. Thema Dunkel ist Standard; Umschalten über Befehlspalette und Menü „Ansicht“.
+
+## 2 Design-Tokens
+Abstände im 4-px-Raster: `space-1` 4 · `space-2` 8 · `space-3` 12 · `space-4` 16 · `space-6` 24 · `space-8` 32. Radien: Felder und Schaltflächen 4, Karten 6, Overlays 8. Schatten nur für Overlays (Palette, Menüs, Hover-Karten).
+
+Typografie (Inter): `text-xs` 11/16 · `text-sm` 12/16 (Feldbeschriftungen, Tabellen) · `text-md` 13/20 (Standard) · `text-lg` 15/22 (Panel-Überschriften) · `text-xl` 18/26 (Schnellstart-Überschriften). Gewichte 400 und 600.
+
+| Token | Dunkel | Hell | Verwendung |
+|---|---|---|---|
+| `surface-0` | `#15171b` | `#eef0f3` | Fensterhintergrund, Docks |
+| `surface-1` | `#1c1f25` | `#ffffff` | Panels |
+| `surface-2` | `#252932` | `#f6f7f9` | Felder, Karten |
+| `surface-3` | `#2f3440` | `#e6e9ee` | Hover, gewählte Zeile |
+| `border` | `#454c5a` | `#c3c9d2` | Trennlinien (rein dekorativ) |
+| `border-strong` | `#737b8c` | `#848b97` | Feldränder, Fokus-unabhängige Umrisse (≥ 3:1) |
+| `text-primary` | `#e9ecf1` | `#191c23` | Text |
+| `text-secondary` | `#a9b0bd` | `#555d6b` | Beschriftungen, Hinweise |
+| `accent` | `#5b9bff` | `#1f5fd6` | Fokus, aktive Tabs, primäre Schaltfläche |
+| `on-accent` | `#0b1220` | `#ffffff` | Text auf `accent` |
+| `danger` | `#ff7b7b` | `#b42323` | Fehler |
+| `warning` | `#f5c04f` | `#8a5a00` | Warnungen |
+| `info` | `#6cbcff` | `#14679f` | Hinweise |
+| `success` | `#4fd093` | `#17774a` | Erfolg, „Quelle ok“ |
+| `canvas-bg` | `#3c3c3c` | `#8c8c8c` | Canvas-Hintergrund, farbneutral |
+| `paper` | `#ffffff` | `#ffffff` | Bogen |
+| `canvas-selection` | `#1f5fd6` | `#1f5fd6` | Auswahl im Canvas, 2 px mit 1 px weißem Außensaum |
+| `register` | `#000000` | `#000000` | Marken in Registerfarbe |
+
+Kontraste (berechnet): Text auf allen Flächen ≥ 4,5 : 1; `accent` als Textfarbe nur auf `surface-0` bis `surface-2`. Statusfarben nie allein: immer mit Symbol und Text (7.1 Nr. 10).
+
+Fokus: 2 px `accent`, 2 px Abstand, auf jedem bedienbaren Element sichtbar.
+
+## 3 Fensteraufbau (7.2)
+Von oben nach unten:
+1. **Kopfzeile** (40 px): Menü (Datei, Bearbeiten, Auftrag, Seiten, Bogen, Marken, Ansicht, Fenster, Automatisierung, Hilfe; auf macOS als native Menüleiste, sonst im Fenster). Menüeinträge öffnen echte Menüs mit den Befehlen des Prototyps; der Rest ist ausgegraut.
+2. **Tab-Zeile** (36 px): links Dokument-Tabs „Broschüre_A5.spork ●“ (geändert) und „Visitenkarten.spork“ und „+“; Mitte Arbeitsbereiche Start · Seiten · Ausschießen · Marken · Falzen · Ausgabe · Automatisierung; rechts Suchfeld „Suchen oder Befehl …  Strg+K“, Rückgängig/Wiederholen, Prüfungs-Badge „⚠ 3“, Schaltfläche „Exportieren ▸“ (primär).
+3. **Werkzeugoptionen** (32 px): Optionen des aktiven Werkzeugs, z. B. bei „Auswählen“: Ausrichten/Verteilen, Einrasten an/aus, Einheit „mm“.
+4. **Arbeitsfläche**: Werkzeugleiste links (40 px breit, vertikal: Auswählen V, Hand H, Zoom Z, Seite zuweisen A, Nutzen transformieren T, Marke M, Hilfslinie G, Messen I, Text X; Tooltip mit Name und Taste), dann linkes Dock, Canvas, rechtes Dock, darunter unteres Dock.
+5. **Statusleiste** (24 px): „Klicken: auswählen · Umschalt: hinzufügen“ · x/y in mm · Zoom 62 % · Bögen 2 · Nutzung 87 % · ⚠ 2 ⓘ 1 · Quellen ✓ · Hintergrundaufgaben: keine.
+
+Docks: Panels mit Titel-Tab; mehrere Panels einer Gruppe als Tabs; Trenner ziehbar. Was das Toolkit an echtem Docking bietet, wird genutzt (Tabs verschieben, Gruppen teilen); mehr nicht.
+
+## 4 Arbeitsbereiche im Prototyp
+Die übrigen Arbeitsbereiche (Marken, Falzen, Automatisierung) zeigen einen leeren Zustand: Symbol, „Im Prototyp nicht enthalten“ und einen Satz, wofür der Bereich gedacht ist (7.3).
+
+### 4.1 Start (mit Schnellstart, 7.8)
+Ohne offenen Auftrag (Dokument-Tab „+“ oder Datei › Neu) zeigt Start links „Zuletzt geöffnet“ (3 Karten mit Bogen-Miniatur, Name, Datum), in der Mitte die Fläche „PDF hier ablegen oder Datei wählen“ und darunter den **Schnellstart** als Panel mit drei Schritten (Schrittleiste oben, jederzeit zurück, nichts modal):
+1. **Quelle:** Klick auf „Beispiel-PDF verwenden“ füllt „Broschuere_A5_innen.pdf · 32 Seiten · 148 × 210 mm · Anschnitt 3 mm · CMYK + 1 Sonderfarbe“ (Analyse läuft sichtbar 1 s mit Fortschritt).
+2. **Produkt:** „Was möchtest du produzieren?“ – Karten mit eigenem Pictogramm und Namen: Broschüre (Rückstich), Buch/Katalog (Klebebindung), Falzflyer, Visitenkarten/Nutzen, Etiketten/Sticker, Tickets nummeriert, Poster/Kacheln, Kalender, Sammelform, Freie Montage, Vorlage …. Vorausgewählt „Broschüre (Rückstich)“ mit Hinweis „aus Seitenzahl und Format vorgeschlagen“. Darunter vorausgefüllt Endformat, Seitenzahl, Bindung; Presse und Papier als Auswahl mit Favoriten oben.
+3. **Layout-Vorschläge:** drei Karten (7.4 „Layout-Vorschläge“), je mit Mini-Bogen, Kennzahlen und einem Satz Erklärung, z. B.
+   - „2 Bögen zu 16 Seiten, Schön- und Widerdruck (50 × 70)“ – Nutzung 87 % · 4 Formen · Kosten 100 % · „Passt auf die gewählte Presse; zwei ineinandergesteckte 16-Seiten-Bögen.“
+   - „4 Bögen zu 8 Seiten, Umschlagen (50 × 70)“ – Nutzung 87 % · 4 Formen · Kosten 108 % · „Gleich viele Formen, aber vier Falzbogen statt zwei: mehr Aufwand beim Falzen und Heften.“
+   - „1 Bogen zu 32 Seiten, Schön- und Widerdruck (70 × 100)“ – Nutzung 91 % · 2 Formen · Kosten 94 % · ⚠ „Braucht eine Presse 70 × 100; die gewählte Presse ist kleiner.“
+   „Übernehmen“ wechselt nach „Ausschießen“ mit dem Auftrag aus Abschnitt 6.
+
+### 4.2 Seiten
+Links „Quellen“ (zwei Dateien mit Status ✓, Seitenzahl, Format, Farben), Mitte „Seiten“ als Raster großer Vorschaukarten (Seitenzahl groß, Badges: „Anschnitt fehlt“ bei Seite 17, „gedreht“ bei Seite 32; Vorschaugröße per Regler), rechts Inspector im Kontext „Seite“ und „Prüfungen“ (Quellen-Checks), unten „Seitenvorschau“ der gewählten Seite.
+
+### 4.3 Ausschießen (Hauptbild)
+- **Linkes Dock:** Tabs „Seiten“ (kompakt, Liste mit Miniaturen) und „Struktur“ (Baum Auftrag › Teil „Inhalt“ › Layout 1 › Bogen 1 (V/R) › Nutzen 1–8).
+- **Canvas:** Kopf „Bogen 1/2 ◂ ▸“ und Umschalter „Vorder | Rück | Beide“; Lineale oben und links in mm; der Bogen (Abschnitt 6) mit acht Nutzen, jede Seite mit großer Seitenzahl, Kopfmarkierung (Dreieck) und Anschnitt-Umriss; Greiferrand als schraffierter Streifen; Schneidmarken und ein Falzmarken-Paar in Registerfarbe; Maßketten für Bundsteg und Kopfsteg mit Stift-Symbol beim Hover (Doppelklick öffnet Inline-Eingabe); Mini-Navigator unten rechts. Klick wählt Nutzen (Auswahl `canvas-selection`), Mausrad zoomt, Leertaste+Ziehen verschiebt. Bei „Beide“ stehen Vorder- und Rückseite nebeneinander.
+- **Rechtes Dock:** „Inspector“ (Abschnitt 5) und darunter „Prüfungen“ (drei Einträge, siehe 6), Klick springt zur Stelle.
+- **Unteres Dock:** „Bogenleiste“ mit zwei Bögen (Miniatur Vorder/Rück, Nummer, Badge ⚠ bei Bogen 2) und Tab „Aufgaben“ (leer).
+
+### 4.4 Ausgabe
+Mitte „Ausgabevorschau“ mit fester Zeile „Vorschau: Geometrie exakt, Farben nur näherungsweise“ (7.1 Nr. 17). Rechts „Ausgabe“: Profil-Kopfzeile „PDF/X-4“ (⬡ aus Bibliothek), Abschnitte PDF-Optionen, Aufteilung, Dateinamen-Muster `{auftrag}_{bogen:02}_{seite}.pdf` in JetBrains Mono mit Live-Liste „Es werden 4 Dateien geschrieben: Broschuere_A5_01_V.pdf …“, Datenexporte (JDF, Schnittdaten, Bericht als Schalter), Zielordner. Unten Schaltfläche „Exportieren“ (zeigt im Prototyp nur eine Aufgabe mit Fortschritt in „Aufgaben“).
+
+## 5 Inspector (7.1 Nr. 4 und 5)
+- Kontext-Tabs: Auftrag · Teil · Layout · Bogen · Nutzen · Seite · Marke · Ausgabe. Aktiv ist der Tab zur Auswahl; die übrigen bleiben erreichbar.
+- **Pfadzeile** über den Feldern: „Broschüre A5 › Layout 1 › Bogen 1 › Nutzen 5“; jedes Glied ist klickbar und wechselt den Kontext.
+- Felder in Sektionen (aufklappbar, „Erweitert“ eingeklappt). Jedes Feld: Beschriftung links (`text-sm`, `text-secondary`), Eingabe rechts, Herkunftssymbol zwischen beiden:
+
+| Symbol | Bedeutung | Darstellung | Klick |
+|---|---|---|---|
+| ƒ | berechnet | `text-secondary` | – |
+| ✎ | manuell überschrieben | `accent` | setzt auf den berechneten Wert zurück (Undo-Schritt) |
+| ⬡ | aus Vorlage/Preset | `info` | zeigt die Quelle (z. B. „Presse: Generische Offset 50 × 70“) |
+| ↳ | geerbt | `text-secondary` | zeigt, von wo („vom Auftrag“) |
+| ⚠ | erzeugt Prüfmeldung | `warning` | springt zur Meldung |
+
+Tooltip jedes Symbols: Bedeutung und Herkunft in Worten. Zahlenfelder akzeptieren Ausdrücke wie `10mm + 2pt` und zeigen bei Fehlern „⚠ Meldung“ unter dem Feld.
+
+Beispiel Kontext „Bogen“ (Bogen 1):
+| Sektion | Feld | Wert | Herkunft |
+|---|---|---|---|
+| Bogen | Bogenformat | 700 × 500 mm | ⬡ Presse |
+| Bogen | Druckart | Schön- und Widerdruck | ƒ |
+| Bogen | Greiferrand | 10 mm | ⬡ Presse |
+| Anordnung | Ausrichtung | Mitte | ƒ |
+| Anordnung | Kopfsteg | 12 mm | ✎ |
+| Anordnung | Seitensteg | 6 mm | ƒ |
+| Anordnung | Bundsteg | 0 mm | ↳ Bindung Rückstich |
+| Anordnung | Anschnitt | 3 mm | ↳ Auftrag |
+| Kennzahlen | Nutzung | 87 % | ƒ |
+| Erweitert | Bogenrotation | 0° | ƒ |
+| Erweitert | Passermarken | Standard | ⬡ Markensatz |
+
+Kontext „Nutzen“ (Bogen 1, Nutzen 1 = oben links): Vorderseite Seite 5, Rückseite Seite 6, Drehung 180° ↳ Layout, Position x/y ƒ, Anschnitt 3 mm ↳. Auf Bogen 2 trägt der Nutzen mit Seite 17 zusätzlich ⚠ „Anschnitt fehlt“.
+
+## 6 Beispielauftrag
+- Auftrag „Broschüre A5“, ein Teil „Inhalt“: Quelle `Broschuere_A5_innen.pdf`, 32 Seiten A5 (148 × 210 mm) mit 3 mm Anschnitt; Quelle `Umschlag_A5.pdf`, 4 Seiten (im Prototyp nur gelistet).
+- Presse „Generische Offset 50 × 70“, Papier „Bilderdruck gestrichen 135 g/m²“, Bogen 700 × 500 mm, Greiferrand 10 mm.
+- Layout 1: 16-Seiten-Bogen, 8 Nutzen je Bogenseite (4 × 2, A5 hoch), obere Reihe um 180° gedreht (Köpfe zur Mitte), Kopfsteg 12 mm, Seitensteg 6 mm zwischen den Seitenpaaren, Bundsteg 0 mm (Rückstich). Zwei ineinandergesteckte Bögen, je Vorder- und Rückseite (Schön- und Widerdruck). Nutzen werden zeilenweise von oben links gezählt (1–4 oben, 5–8 unten).
+- Seitenzuordnung (je Reihe von links nach rechts):
+  | Bogen | Seite | obere Reihe (gedreht) | untere Reihe |
+  |---|---|---|---|
+  | 1 (außen) | Vorder | 5 · 28 · 25 · 8 | 4 · 29 · 32 · 1 |
+  | 1 (außen) | Rück | 7 · 26 · 27 · 6 | 2 · 31 · 30 · 3 |
+  | 2 (innen) | Vorder | 13 · 20 · 17 · 16 | 12 · 21 · 24 · 9 |
+  | 2 (innen) | Rück | 15 · 18 · 19 · 14 | 10 · 23 · 22 · 11 |
+  Nebeneinander stehende Seiten einer Druckseite ergeben zusammen 33 (Doppelseiten der 32-seitigen Broschüre).
+- Prüfungen: ⚠ „Seite 17: Anschnitt fehlt (Quelle ohne BleedBox)“ · ⚠ „Bogen 2: Nutzung unter 90 %“ · ⓘ „Sonderfarbe ‚HKS 43 K‘ wird als Sonderfarbe ausgegeben“.
+- Seitenbilder: einfarbige Flächen in gedeckten, gut unterscheidbaren Tönen mit großer Seitenzahl und Kopfmarke; keine fremden Bilder.
+
+## 7 Befehlspalette (7.1 Nr. 7)
+`Strg+K` (macOS `⌘K`) öffnet ein Overlay oben in der Fenstermitte, 640 px breit: Suchfeld, Ergebnisliste in Gruppen (Befehle · Einstellungen · Panels · Arbeitsbereiche · Bögen · Zuletzt geöffnet), rechts das Tastenkürzel und eine Schaltfläche zum Anheften (angeheftete Einträge oben). Tastatur: Pfeile, Enter, Esc. Beispiele, die funktionieren: „Bundsteg“ (springt in den Inspector, Kontext Bogen, Feld fokussiert), „Bogen 2“, „Ausgabe“ (Arbeitsbereich), „Thema“, „Prüfungen“ (Panel), „Exportieren“.
+
+## 8 Barrierefreiheit und Tastatur (7.9)
+- Jedes Panel hat einen zugänglichen Namen (sein Titel), jedes Feld Namen und Wert; Herkunftssymbole haben Text („berechnet“, „manuell überschrieben“ …).
+- `F6` springt zyklisch durch Kopfzeile, Werkzeugleiste, linkes Dock, Canvas, rechtes Dock, unteres Dock, Statusleiste. `Tab` innerhalb eines Bereichs.
+- Der Canvas ist über das Panel „Struktur“ vollständig erreichbar; die Auswahl ist synchron.
+
+## 9 Abnahme des Prototyps
+- Baut in der CI auf allen drei Systemen und liegt dort als Paket bereit.
+- Zeigt Start/Schnellstart, Seiten, Ausschießen und Ausgabe in Dunkel und Hell, die Befehlspalette und den Inspector mit allen fünf Herkunftssymbolen.
+- Bild-Snapshots der vier Arbeitsbereiche in beiden Themen (1440 × 900) liegen im Repo und werden in der CI verglichen (Regeln wie im Test-Spike).
+- Abfragen über den Bedienhilfen-Baum: Panel-Titel, Feldnamen mit Wert, Herkunftssymbol als Text.
+- Keine fremden Bilder, Symbole oder Schriften außer Inter und JetBrains Mono (mit Lizenz und Herkunft).
