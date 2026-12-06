@@ -171,15 +171,19 @@ impl App {
         // state of the last frame counts too.
         let typing = ctx.text_edit_focused() || self.st.was_typing;
         let palette_open = self.st.palette.is_open();
+        // While a text field (or the palette search) is being edited, undo and redo belong to
+        // the field: leave those keys in the input for the `TextEdit`.
+        let document_keys = !typing && !palette_open;
         let (open_palette, undo, redo, export, new, fit, f6, f6_back) = ctx.input_mut(|i| {
             // Patterns with Shift first: egui ignores an extra Shift when matching, so the
             // plain pattern would take Shift+F6 and Ctrl+Shift+Z as well.
             let f6_back = i.consume_key(Modifiers::SHIFT, Key::F6);
-            let redo = i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z)
-                || i.consume_key(Modifiers::COMMAND, Key::Y);
+            let redo = document_keys
+                && (i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z)
+                    || i.consume_key(Modifiers::COMMAND, Key::Y));
             (
                 i.consume_key(Modifiers::COMMAND, Key::K),
-                i.consume_key(Modifiers::COMMAND, Key::Z) && !palette_open,
+                document_keys && i.consume_key(Modifiers::COMMAND, Key::Z),
                 redo,
                 i.consume_key(Modifiers::COMMAND, Key::E),
                 i.consume_key(Modifiers::COMMAND, Key::N),
@@ -198,10 +202,10 @@ impl App {
         if palette_open {
             return;
         }
-        if undo && !typing {
+        if undo {
             self.st.cmds.push(Cmd::Undo);
         }
-        if redo && !typing {
+        if redo {
             self.st.cmds.push(Cmd::Redo);
         }
         if export {

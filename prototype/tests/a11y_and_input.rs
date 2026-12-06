@@ -227,6 +227,30 @@ fn clicking_the_pencil_resets_and_undo_restores() {
 }
 
 #[test]
+fn undo_in_a_focused_field_stays_in_the_field() {
+    let mut h = default_harness();
+    // A document change that a document-level undo would revert.
+    h.get_by_label("Herkunft: manuell überschrieben").click();
+    h.run();
+    assert_eq!(field(&h, "Kopfsteg").value().as_deref(), Some("10 mm"));
+    // Edit another field without committing, then undo inside the field.
+    field(&h, "Seitensteg").focus();
+    h.run();
+    field(&h, "Seitensteg").type_text("5");
+    h.run();
+    assert_ne!(field(&h, "Seitensteg").value().as_deref(), Some("6 mm"));
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run();
+    h.run();
+    assert_eq!(field(&h, "Seitensteg").value().as_deref(), Some("6 mm"));
+    assert_eq!(
+        field(&h, "Kopfsteg").value().as_deref(),
+        Some("10 mm"),
+        "the document was not undone"
+    );
+}
+
+#[test]
 fn palette_bundsteg_focuses_the_field_in_the_sheet_context() {
     let mut h = default_harness();
     // Start from another context and workspace.
