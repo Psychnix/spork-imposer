@@ -1,14 +1,20 @@
 # Spec: Design-Prototyp (M1, Plan 7.12)
 
-> Verfasst von Opus in M1. Umsetzung durch einen Sonnet-Subagenten im gewählten Toolkit (ADR-013). Grundlage: Kap. 07 (7.1–7.3, 7.8, 7.9, 7.12). Der Prototyp ist klickbar, zeigt Beispieldaten und hat keine Engine. Er dient dem Projektinhaber am Abnahmepunkt 1 als Anschauung; sein Feedback fließt in Kap. 07, bevor in M6b die Specs entstehen.
+> Verfasst von Opus in M1. Umsetzung durch einen Sonnet-Subagenten in egui (vorläufige Wahl, ADR-0013). Grundlage: Kap. 07 (7.1–7.3, 7.8, 7.9, 7.12). Der Prototyp ist klickbar, zeigt Beispieldaten und hat keine Engine. Er dient dem Projektinhaber am Abnahmepunkt 1 als Anschauung; sein Feedback fließt in Kap. 07, bevor in M6b die Specs entstehen.
 
 ## 1 Rahmen
 - **Programm:** Crate `prototype/` (Paket `spork-prototype`, Programm `spork-prototype`). Kein Zugriff auf Engine, Session oder Worker. Alle Daten stehen als Konstanten in `prototype/src/sample.rs`.
 - **Sprache:** Deutsch. Alle Texte stehen in einer Datei (später Fluent, ADR-0008).
 - **Schrift:** Inter (Oberfläche, tabellarische Ziffern für Zahlen in Feldern, Tabellen und Statusleiste) und JetBrains Mono (Ausdrücke, Dateinamen-Muster). Beide liegen mit Lizenz (OFL-1.1) und Herkunft in `resources/fonts/`.
 - **Symbole:** eigene Vektorzeichnungen im Code, 16 px und 20 px, Strichstärke 1,5 px, runde Enden. Kein Icon-Font, keine fremden Symbolsätze. Herkunftssymbole (7.1 Nr. 5) siehe Abschnitt 5.
+  - Zeichen aus Inter dürfen als Text stehen: ƒ ↳ ⚠ ✓ ● › ⌘. ◂ und ▸ kommen aus JetBrains Mono (Ersatzschrift).
+  - ✎, ⬡ und ⓘ fehlen in beiden Schriften und werden als Vektorsymbol gezeichnet.
 - **Bewegung:** Übergänge 120–180 ms; aus, wenn das System reduzierte Bewegung verlangt.
 - **Fenster:** Startgröße 1440 × 900, Mindestgröße 1024 × 640. Thema Dunkel ist Standard; Umschalten über Befehlspalette und Menü „Ansicht“.
+- **Technik (ADR-0013):** `eframe` mit wgpu, ohne eingebaute Schriften; `egui_dock` für die Docks; Tests mit `egui_kittest`. Grenzen von egui, die der Prototyp hinnimmt:
+  - Menüs stehen auf allen Systemen im Fenster; die native Menüleiste auf macOS folgt mit der Shell (M7).
+  - Tabellarische Ziffern (OpenType-Feature) lassen sich in egui nicht einschalten; Zahlen stehen in den Standardziffern von Inter.
+  - Die Systemeinstellung „Bewegung reduzieren“ wird nicht abgefragt.
 
 ## 2 Design-Tokens
 Abstände im 4-px-Raster: `space-1` 4 · `space-2` 8 · `space-3` 12 · `space-4` 16 · `space-6` 24 · `space-8` 32. Radien: Felder und Schaltflächen 4, Karten 6, Overlays 8. Schatten nur für Overlays (Palette, Menüs, Hover-Karten).
@@ -42,7 +48,7 @@ Fokus: 2 px `accent`, 2 px Abstand, auf jedem bedienbaren Element sichtbar.
 
 ## 3 Fensteraufbau (7.2)
 Von oben nach unten:
-1. **Kopfzeile** (40 px): Menü (Datei, Bearbeiten, Auftrag, Seiten, Bogen, Marken, Ansicht, Fenster, Automatisierung, Hilfe; auf macOS als native Menüleiste, sonst im Fenster). Menüeinträge öffnen echte Menüs mit den Befehlen des Prototyps; der Rest ist ausgegraut.
+1. **Kopfzeile** (40 px): Menü (Datei, Bearbeiten, Auftrag, Seiten, Bogen, Marken, Ansicht, Fenster, Automatisierung, Hilfe; im Prototyp auf allen Systemen im Fenster). Menüeinträge öffnen echte Menüs mit den Befehlen des Prototyps; der Rest ist ausgegraut.
 2. **Tab-Zeile** (36 px): links Dokument-Tabs „Broschüre_A5.spork ●“ (geändert) und „Visitenkarten.spork“ und „+“; Mitte Arbeitsbereiche Start · Seiten · Ausschießen · Marken · Falzen · Ausgabe · Automatisierung; rechts Suchfeld „Suchen oder Befehl …  Strg+K“, Rückgängig/Wiederholen, Prüfungs-Badge „⚠ 3“, Schaltfläche „Exportieren ▸“ (primär).
 3. **Werkzeugoptionen** (32 px): Optionen des aktiven Werkzeugs, z. B. bei „Auswählen“: Ausrichten/Verteilen, Einrasten an/aus, Einheit „mm“.
 4. **Arbeitsfläche**: Werkzeugleiste links (40 px breit, vertikal: Auswählen V, Hand H, Zoom Z, Seite zuweisen A, Nutzen transformieren T, Marke M, Hilfslinie G, Messen I, Text X; Tooltip mit Name und Taste), dann linkes Dock, Canvas, rechtes Dock, darunter unteres Dock.
