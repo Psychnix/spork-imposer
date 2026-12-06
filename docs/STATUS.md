@@ -26,11 +26,14 @@
 - 2026-12-06 – **Toolkit-Spike:** derselbe Mini-Prototyp in egui und Slint (je ein Sonnet-Subagent, geprüft) auf dem gemeinsamen Kern `spikes/spike-core`; Schriften Inter und JetBrains Mono fest eingebunden. Linux ohne GPU: egui 38 fps, erstes Vorschaubild 205–300 ms; Slint 42 fps, 163–239 ms. Ergebnis und Abwägung: ADR-0013 (vorläufig egui). Die CI baut Spike-Pakete für Linux, Windows, macOS (Apple Silicon und Intel) und prüft glibc- bzw. macOS-Untergrenze; Prüfliste für echte Rechner: `spikes/PRUEFLISTE.md`.
 - 2026-12-06 – **Linux-Untergrenze** (vorläufig, 1.5): glibc ab 2.35, X11 oder Wayland mit libxkbcommon, Vulkan oder OpenGL 3.3 / OpenGL ES 3.0.
 - 2026-12-06 – **Repo auf SHA-1 umgezogen:** Das bisherige Repo nutzte SHA-256-Commit-IDs, mit denen `actions/checkout` und der Codex-Review nicht umgehen können. Die Historie wurde unverändert in ein neues Repo gleichen Namens übertragen (nur neue Commit-IDs); das alte Repo ist umbenannt und enthält PR #1–#4. Der M1-PR ist jetzt #1.
+- 2026-12-06 – **Review-Befunde in PR #1** behoben: Der Render-Worker lehnt Vorschaubilder über einem IPC-Rahmen ab, statt sich zu beenden; der Slint-Spike prüft den Bundsteg-Bereich und behält die Skalierung je Fenster. Die Linux-Untergrenze nennt jetzt libxkbcommon (ohne sie bricht der Start unter X11 ab). Die Spike-Messung trennt erstes Bild und Worker-Start.
+- 2026-12-06 – **`SECURITY.md`** (DE/EN): Meldung über GitHubs privates Melden von Sicherheitslücken, das im Repo eingeschaltet ist.
 
 ## Abweichungen vom Plan
 - Fable war nicht eingeplant. Das Review lief auf ausdrücklichen Wunsch des Projektinhabers; die Modellregel in 10.5 ist entsprechend ergänzt.
 - Oberfläche nativ in Rust statt Tauri + React (Entscheidung des Projektinhabers, ADR-0017). Das Toolkit (egui oder Slint) wählt der Toolkit-Spike in M1 (ADR-013); M1 wächst dadurch von L auf XL.
 - Native Abhängigkeiten (qpdf, zlib, libjpeg, libzint) werden mit der `cc`-Crate statt über CMake gebaut; libjpeg (IJG) ersetzt libjpeg-turbo (ADR-0018).
+- `SECURITY.md` aus M13 (Kap. 11) vorgezogen, weil das Repo schon öffentlich ist.
 - Toolkit-Spike in `spikes/` (je Kandidat ein Crate plus gemeinsamer Kern) statt je einer Crate `spork-app` pro Kandidat: So bleibt `app/` frei für die gewählte App, und beide Kandidaten nutzen dieselbe Logik und Messung.
 
 ## Offene Punkte
