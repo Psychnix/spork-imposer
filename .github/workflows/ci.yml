@@ -242,7 +242,7 @@ jobs:
           {
             echo "### Spike-Messung ${{ matrix.name }} (CI-Rechner ohne Grafikkarte, nur Untergrenze)"
             echo '```'
-            cat bench-*.log 2>/dev/null | grep -E '^(SPIKE-RESULT|Erstes|Alle|Pan/Zoom)' || echo "keine Messwerte"
+            cat bench-*.log 2>/dev/null | grep -E '^(SPIKE-RESULT|Erstes|Worker|Alle|Pan/Zoom)' || echo "keine Messwerte"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       # The artifact is a zip file, which loses the executable bit; the tarball inside keeps it.

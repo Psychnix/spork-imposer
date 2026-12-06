@@ -131,6 +131,11 @@ pub struct Report {
     pub renderer: String,
     /// Scale factor of the main window.
     pub scale_factor: f32,
+    /// Time from process start until the first frame was drawn, with or without thumbnails
+    /// (window and graphics set up).
+    pub first_frame: Option<Duration>,
+    /// Time from process start until the render worker ran and had the document open.
+    pub worker_ready: Option<Duration>,
     /// Time from process start until the first frame that showed a thumbnail.
     pub first_image: Option<Duration>,
     /// Time from process start until all thumbnails were loaded into textures.
@@ -158,6 +163,8 @@ impl fmt::Display for Report {
             self.scale_factor
         )?;
         writeln!(f, "Renderer: {}", self.renderer)?;
+        writeln!(f, "Erstes Bild: {}", ms(self.first_frame))?;
+        writeln!(f, "Worker bereit: {}", ms(self.worker_ready))?;
         writeln!(f, "Erstes Vorschaubild: {}", ms(self.first_image))?;
         writeln!(f, "Alle Vorschaubilder: {}", ms(self.all_images))?;
         match self.frames {
@@ -182,11 +189,13 @@ impl Report {
         let ms = |d: Option<Duration>| d.map_or(-1.0, |d| d.as_secs_f64() * 1000.0);
         let s = self.frames.unwrap_or_default();
         format!(
-            "SPIKE-RESULT toolkit={} os={} arch={} scale={:.2} first_image_ms={:.1} all_images_ms={:.1} fps={:.1} p50_ms={:.2} p95_ms={:.2} max_ms={:.2} frames={} renderer={:?}",
+            "SPIKE-RESULT toolkit={} os={} arch={} scale={:.2} first_frame_ms={:.1} worker_ready_ms={:.1} first_image_ms={:.1} all_images_ms={:.1} fps={:.1} p50_ms={:.2} p95_ms={:.2} max_ms={:.2} frames={} renderer={:?}",
             self.toolkit,
             std::env::consts::OS,
             std::env::consts::ARCH,
             self.scale_factor,
+            ms(self.first_frame),
+            ms(self.worker_ready),
             ms(self.first_image),
             ms(self.all_images),
             s.fps,

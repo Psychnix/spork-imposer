@@ -25,6 +25,8 @@ Text "Messung"
 Button "Messung starten (F9)"
 Text "Toolkit: slint · linux x86_64 · Skalierung 1.00
 Renderer: 
+Erstes Bild: –
+Worker bereit: –
 Erstes Vorschaubild: –
 Alle Vorschaubilder: –
 Pan/Zoom: noch nicht gemessen (F9)"

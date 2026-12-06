@@ -342,7 +342,8 @@ impl App {
     /// Applies one loader event (also used by tests to inject thumbnails).
     pub fn handle_event(&self, event: Event) {
         match event {
-            Event::Opened { pages, .. } => {
+            Event::Opened { pages, at } => {
+                self.report.borrow_mut().worker_ready = Some(at);
                 self.progress.borrow_mut().pages = pages;
                 self.set_status(&texts::status_loading(0, PLACEMENTS));
             }
@@ -835,6 +836,10 @@ impl App {
             slint::RenderingState::AfterRendering => {
                 // Frame N has been drawn (the swap follows right after this call).
                 let mut changed = false;
+                if self.report.borrow().first_frame.is_none() {
+                    self.report.borrow_mut().first_frame = Some(measure::since_start());
+                    changed = true;
+                }
                 if self.pending_first.replace(false) {
                     self.report.borrow_mut().first_image = Some(measure::since_start());
                     changed = true;

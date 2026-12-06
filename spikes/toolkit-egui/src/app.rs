@@ -102,6 +102,8 @@ pub struct Shell {
     bench: Option<Benchmark>,
     pose: Option<Pose>,
     first_image_pending: bool,
+    /// The first frame was laid out; stamped at the start of the next one.
+    first_frame_pending: bool,
     loader_done: bool,
     applied: Option<(Theme, u16)>,
     last_selected: Option<usize>,
@@ -147,6 +149,7 @@ impl Shell {
             bench: None,
             pose: None,
             first_image_pending: false,
+            first_frame_pending: false,
             loader_done: false,
             applied: None,
             last_selected: None,
@@ -203,6 +206,12 @@ impl Shell {
             self.report.scale_factor = scale;
         }
         self.poll_loader(ctx);
+        if self.first_frame_pending {
+            self.first_frame_pending = false;
+            if self.report.first_frame.is_none() {
+                self.report.first_frame = Some(since_start());
+            }
+        }
         if self.first_image_pending {
             self.first_image_pending = false;
             if self.report.first_image.is_none() {
@@ -229,7 +238,8 @@ impl Shell {
         let mut uploaded = false;
         loop {
             match rx.try_recv() {
-                Ok(thumbs::Event::Opened { pages, .. }) => {
+                Ok(thumbs::Event::Opened { pages, at }) => {
+                    self.report.worker_ready = Some(at);
                     self.status = format!("Vorschau: Dokument mit {pages} Seiten geöffnet");
                 }
                 Ok(thumbs::Event::Thumb { slot, image, .. }) => {
@@ -468,6 +478,11 @@ impl Shell {
         let drawn = viewer.drawn;
         let actions = std::mem::take(&mut viewer.actions);
         let ctx = ui.ctx().clone();
+        if self.report.first_frame.is_none() && !self.first_frame_pending {
+            // Same as below: stamped by the next `logic` call, at most one frame late.
+            self.first_frame_pending = true;
+            ctx.request_repaint();
+        }
         if drawn > 0 && self.report.first_image.is_none() && !self.first_image_pending {
             // The frame that drew the first texture is presented after this pass; the next
             // `logic` call (one frame later) stamps the time.
