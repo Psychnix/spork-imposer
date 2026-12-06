@@ -31,13 +31,25 @@ Gemessen in der Cloud-Umgebung unter Xvfb mit 1920 × 1080 und Mesa llvmpipe, al
 
 - „Erstes Vorschaubild“ ist der Zeitpunkt des ersten Bildes, das ein Vorschaubild zeigt. Bei egui ist es um höchstens ein Bild zu spät gestempelt. In beiden Programmen sind alle 64 Vorschaubilder schon geladen, bevor das erste Bild erscheint; die Zeit bestimmt der Fensteraufbau.
 - Ohne Grafikkarte erreicht keiner der Kandidaten 50 fps. Die Werte gelten nur als Untergrenze. Entscheidend sind die Werte echter Rechner.
-- Werte der CI-Rechner für Windows und macOS stehen in der Zusammenfassung des Jobs `spike` und kommen hierher, sobald sie vorliegen.
 
-### Entscheidungstor (M1), Stand Linux
+### Messwerte CI-Rechner Windows und macOS
+Gemessen im Job `spike` mit den Release-Paketen, 5 s Pan/Zoom-Fahrt. Die Rechner sind virtuelle Maschinen. Der Windows-Rechner hat keine Grafikkarte, die macOS-Rechner eine paravirtuelle.
+
+| CI-Rechner | egui: Grafik | egui: fps / erstes Vorschaubild | Slint: Grafik | Slint: fps / erstes Vorschaubild |
+|---|---|---|---|---|
+| Windows x86-64 (Build 10.0.26100) | DirectX 12 über WARP (CPU) | 2,3 fps / 1.026 ms | kein OpenGL-Treiber | **startet nicht**: „The FemtoVG renderer requires an OpenGL 2.0 driver“ |
+| macOS Apple Silicon | Metal, paravirtuelle GPU | 58,1 fps / 4.717 ms | OpenGL 4.1 über Apples Software-Renderer | 10,9 fps / 5.880 ms |
+| macOS Intel | Metal, paravirtuelle GPU | 57,5 fps / 13.136 ms | OpenGL 4.1 über Apples Software-Renderer | 2,1 fps / 9.236 ms |
+
+- Auf macOS erreicht egui über Metal 58 fps. Slint bekommt in der virtuellen Maschine kein OpenGL der GPU und fällt auf Software zurück.
+- Unter Windows ohne Grafikkarte startet egui über WARP, nur langsam. Slint startet gar nicht. Das ist das Risiko aus der Tabelle unten (Grafik) und trifft virtuelle Maschinen und Fernzugriff ohne OpenGL-Treiber.
+- Das erste Vorschaubild kommt auf den CI-Rechnern nach 1–13 s, bei beiden Toolkits. Unter macOS kam das letzte Vorschaubild erst nach dem ersten Bild, der Worker war also spät dran. Ob das am ersten Start unsignierter Programme und Bibliotheken liegt oder am Toolkit, zeigen die getrennten Werte „Erstes Bild“ und „Worker bereit“, die der Bericht ab jetzt ausgibt. Bewertet wird Kriterium 2 mit echten Rechnern (Prüfliste).
+
+### Entscheidungstor (M1), Stand Linux und CI
 | Kriterium | egui | Slint |
 |---|---|---|
-| 1. ≥ 50 fps auf allen Systemen | offen (Linux ohne GPU: 38 fps) | offen (Linux ohne GPU: 42 fps) |
-| 2. Erstes Vorschaubild ≤ 300 ms | Linux erfüllt | Linux erfüllt |
+| 1. ≥ 50 fps auf allen Systemen | macOS-CI 58 fps erfüllt; Linux ohne GPU 38 fps, Windows-CI nur CPU-Emulation; offen für echte Rechner | macOS-CI 2–11 fps (Software-OpenGL); Linux ohne GPU 42 fps; Windows-CI startet nicht |
+| 2. Erstes Vorschaubild ≤ 300 ms | Linux erfüllt; CI Windows/macOS 1–13 s, Ursache wird gemessen | Linux erfüllt; CI macOS 6–9 s |
 | 3. Zweites natives Fenster mit gespiegeltem Zustand | Linux (X11) erfüllt | Linux (X11) erfüllt |
 | 4. qpdf ohne CMake, CI < 15 min | toolkitunabhängig; Linux erfüllt, Windows/macOS über die CI | wie egui |
 | 5. Bildschirmleser und Tastatur | Bedienhilfen-Baum geprüft: Panel-Titel, Feldname, Wert und Fehler vorhanden. Lücke: Trennbalken von `egui_dock` ohne Namen und ohne Tastaturbedienung | Bedienhilfen-Baum geprüft: Panel-Titel, Feldname, Wert und Fehler vorhanden. Lücke: Listeneinträge außerhalb des sichtbaren Bereichs fehlen im Baum |
@@ -63,7 +75,7 @@ Die Desktop-App wird **vorläufig mit egui** gebaut:
 - **Mehrere Fenster** über eframe-Viewports (`show_viewport_deferred`) im selben Prozess. Alle Fenster teilen ein wgpu-Gerät und lesen dieselbe Session (ADR-0015).
 - **Oberflächentests** über `egui_kittest` (Abfragen über den Bedienhilfen-Baum, Bild-Snapshots; 9.1).
 
-Begründung: Bei den Tor-Kriterien liegen beide Kandidaten unter Linux gleichauf; die offenen Punkte hängen an echten Rechnern. Bei den nachrangigen Kriterien liegt egui vorn:
+Begründung: Bei den Tor-Kriterien liegen beide Kandidaten unter Linux gleichauf. Auf den CI-Rechnern für Windows und macOS liegt egui vorn: Slint startet unter Windows ohne OpenGL-Treiber nicht und fällt unter macOS auf Software zurück. Die übrigen offenen Punkte hängen an echten Rechnern. Bei den nachrangigen Kriterien liegt egui ebenfalls vorn:
 - beim Aufwand fürs Docking;
 - bei der Laufzeit-Skalierung;
 - bei der Lizenz;
