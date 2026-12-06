@@ -4,7 +4,7 @@
 
 ## Aktuell
 - **Meilenstein:** M1 Tech-Spike, Umgebung und Design-Prototyp (Block A, **Opus**) – gestartet 2026-12-06.
-- **Gerade:** Render-Worker mit PDFium (`xtask fetch-pdfium`, Render-Protokoll, Thumbnails der 1.024-Seiten-Fixture). Plan-PR #3 wartet auf Merge; die M1-Commits liegen bis dahin lokal und kommen danach in einen eigenen PR.
+- **Gerade:** libzint mit `cc`, danach der Toolkit-Spike (egui, Slint). Plan-PR #3 wartet auf Merge; die M1-Commits liegen bis dahin lokal und kommen danach in einen eigenen PR.
 - **Halt:** am Abnahmepunkt 1 (Ende M1) auf den Projektinhaber warten.
 
 ## Erledigt
@@ -21,6 +21,7 @@
 - 2026-12-06 – **CI-Skelett** (`ci.yml`, `deny.toml`, nextest-Profil) selbst geschrieben, weil der Auto-Modus den Start des Sonnet-Subagenten dafür abgelehnt hat. Neu: Job, der die Spike-PDFs der drei Systeme Byte für Byte vergleicht.
 - 2026-12-06 – **gen-fixtures v0** (Sonnet-Subagent, geprüft): 11 Fixtures inkl. 1.024 Seiten; QR-Gegenprobe mit PDFium + zxing-cpp: 75 von 75 Seiten richtig.
 - 2026-12-06 – **CLI als PDF-Worker** (`spork __worker pdf`) mit neuem Crate `spork-ipc` (ADR-0019). Startkosten Linux: 1,7 ms bis zum Hello, 0,08 ms je Anfrage.
+- 2026-12-06 – **Render-Worker** mit PDFium (chromium/8179, `cargo xtask fetch-pdfium` mit SHA-256-Prüfung), Protokoll `render v1` in `spork-render`. Linux: erstes Thumbnail 7–8 ms nach dem Start, alle 1.024 Seiten (256 px) in 0,5–0,7 s. Ergebnis in ADR-0005. Die CI misst auf allen drei Systemen.
 
 ## Abweichungen vom Plan
 - Fable war nicht eingeplant. Das Review lief auf ausdrücklichen Wunsch des Projektinhabers; die Modellregel in 10.5 ist entsprechend ergänzt.
@@ -28,6 +29,9 @@
 - Native Abhängigkeiten (qpdf, zlib, libjpeg, libzint) werden mit der `cc`-Crate statt über CMake gebaut; libjpeg (IJG) ersetzt libjpeg-turbo (ADR-0018).
 
 ## Offene Punkte
+Zum Abnahmepunkt 1:
+- **macOS-Untergrenze und PDFium:** Die vorgebauten PDFium-Binaries verlangen ab chromium/8125 macOS 13 (7543–7881: macOS 12, bis 7350: macOS 11). Für macOS 11 und 12 bräuchten wir einen eigenen PDFium-Build oder eine alte Version. Optionen und Empfehlung: ADR-0005.
+
 Später:
 - Nr. 8: „GPL-3.0 oder später“ bestätigen (vor dem ersten öffentlichen Release).
 - Nr. 9: echte, anonymisierte Testaufträge für Abnahmepunkt 2 (vor M5).

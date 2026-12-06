@@ -29,7 +29,7 @@
   - [ ] `spork-qpdf`: cxx-Shim + Build ohne CMake (ADR-018) auf Win/macOS/Linux: Quellen von qpdf, zlib und libjpeg (IJG) mit Versions-, Herkunfts- und Prüfsummen-Liste im Repo, statisch gebaut mit `cc` bzw. `cxx-build`. Spike: 2 Quellseiten **mit Anschnitt** als Form-XObjects auf einen Bogen, schreiben, `qpdf --check` ok, Anschnitt sichtbar (BBox-Korrektur aus 6.4).
     - Vorab geprüft am 2026-12-06: Der `vendored`-Build von `qpdf-sys` läuft hier ohne CMake (53 s). Was je System noch offen ist und warum libjpeg statt libjpeg-turbo, steht in ADR-0018.
   - [x] PDF-Arbeit als CLI-Kindprozess (ADR-014): Analyse und Komposition über `spork __worker`; Startkosten messen.
-  - [ ] `spork-render`: Worker-Protokoll (postcard-Frames, versioniert) + PDFium-Worker (pdfium-binaries via `xtask fetch-pdfium`), Thumbnails einer 1.024-Seiten-Fixture.
+  - [x] `spork-render`: Worker-Protokoll (postcard-Frames, versioniert) + PDFium-Worker (pdfium-binaries via `xtask fetch-pdfium`), Thumbnails einer 1.024-Seiten-Fixture.
   - [ ] In beiden Kandidaten zeigt die Bogenansicht 64 Thumbnails mit Pan und Zoom, Kacheln als GPU-Texturen. **Kachel-Weg messen** (Worker → Textur): fps und Zeit bis zum ersten Bild.
     - Linux wird hier gemessen.
     - Für Windows und macOS baut die CI ein Spike-Programm, das seine Messwerte selbst anzeigt; der Projektinhaber startet es auf echten Rechnern. CI-Runner haben keine Grafikkarte, ihre Werte gelten nur als Untergrenze.
