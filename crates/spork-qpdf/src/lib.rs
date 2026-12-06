@@ -7,8 +7,12 @@
 //! every opened source, so sources live until the output is written (qpdf copies foreign
 //! stream data lazily).
 
+use std::ffi::OsString;
 use std::fmt;
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use cxx::UniquePtr;
 
@@ -110,6 +114,18 @@ pub enum Error {
     /// A [`SourceId`] that this composer did not hand out.
     #[error("unknown source {0}")]
     UnknownSource(usize),
+    /// The output path names a source of this composition; writing would destroy it.
+    #[error("output {0} is a source of this composition")]
+    OutputIsSource(PathBuf),
+    /// The written output could not replace the destination.
+    #[error("cannot write {path}: {source}")]
+    Replace {
+        /// Destination of the output.
+        path: PathBuf,
+        /// Cause reported by the system.
+        #[source]
+        source: io::Error,
+    },
 }
 
 impl From<cxx::Exception> for Error {
@@ -223,6 +239,8 @@ pub struct WriteOptions {
 pub struct Composer {
     output: UniquePtr<ffi::Doc>,
     sources: Vec<UniquePtr<ffi::Doc>>,
+    /// Canonical paths of the sources, to refuse an output that would overwrite one.
+    source_paths: Vec<PathBuf>,
 }
 
 impl fmt::Debug for Composer {
@@ -242,6 +260,7 @@ impl Composer {
         Ok(Self {
             output: ffi::empty_doc()?,
             sources: Vec::new(),
+            source_paths: Vec::new(),
         })
     }
 
@@ -252,6 +271,8 @@ impl Composer {
     pub fn open_source(&mut self, path: &Path) -> Result<SourceId> {
         let doc = ffi::open_file(utf8(path)?)?;
         self.sources.push(doc);
+        self.source_paths
+            .push(fs::canonicalize(path).unwrap_or_else(|_| path.to_owned()));
         Ok(SourceId(self.sources.len() - 1))
     }
 
@@ -320,14 +341,36 @@ impl Composer {
     /// Writes the output. Same input, same bytes (ADR-0016); source streams are copied as
     /// they are, never decoded and re-encoded.
     ///
+    /// qpdf reads source streams while it writes, so the output first goes to a partial
+    /// file next to `path` and replaces `path` only after a complete write (plan 6.5). A
+    /// failed write leaves neither the partial file nor a changed destination behind.
+    ///
     /// # Errors
-    /// If the file cannot be written or a source stream cannot be read.
+    /// If `path` is a source of this composition, the file cannot be written, a source
+    /// stream cannot be read or the partial file cannot replace `path`.
     pub fn write(&mut self, path: &Path, options: &WriteOptions) -> Result<()> {
-        Ok(ffi::write_file(
+        if let Ok(target) = fs::canonicalize(path)
+            && self.source_paths.contains(&target)
+        {
+            return Err(Error::OutputIsSource(path.to_owned()));
+        }
+        let partial = partial_path(path)?;
+        let written = ffi::write_file(
             self.output.pin_mut(),
-            utf8(path)?,
+            utf8(&partial)?,
             &options.min_pdf_version,
-        )?)
+        )
+        .map_err(Error::from)
+        .and_then(|()| {
+            fs::rename(&partial, path).map_err(|source| Error::Replace {
+                path: path.to_owned(),
+                source,
+            })
+        });
+        if written.is_err() {
+            let _ = fs::remove_file(&partial);
+        }
+        written
     }
 
     /// Warnings qpdf collected while reading a source (e.g. repaired cross-reference table).
@@ -355,6 +398,26 @@ impl Composer {
             .get_mut(source.0)
             .ok_or(Error::UnknownSource(source.0))
     }
+}
+
+/// Partial file for an output at `path`: hidden, in the same directory (so the final
+/// rename stays on one file system) and unique within this process and among processes.
+fn partial_path(path: &Path) -> Result<PathBuf> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let Some(name) = path.file_name() else {
+        return Err(Error::Replace {
+            path: path.to_owned(),
+            source: io::Error::new(io::ErrorKind::InvalidInput, "no file name"),
+        });
+    };
+    let mut partial = OsString::from(".");
+    partial.push(name);
+    partial.push(format!(
+        ".{}-{}.part",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    Ok(path.with_file_name(partial))
 }
 
 fn utf8(path: &Path) -> Result<&str> {
