@@ -136,25 +136,32 @@ jobs:
           done
 
   spike:
-    name: Toolkit spike package (${{ matrix.os }})
+    name: Toolkit spike package (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest, macos-latest]
+        include:
+          - { name: linux-x64, os: ubuntu-24.04, target: x86_64-unknown-linux-gnu, pdfium: linux-x64, lib: lib/libpdfium.so }
+          - { name: windows-x64, os: windows-latest, target: x86_64-pc-windows-msvc, pdfium: win-x64, lib: bin/pdfium.dll }
+          - { name: macos-arm64, os: macos-latest, target: aarch64-apple-darwin, pdfium: mac-arm64, lib: lib/libpdfium.dylib }
+          # Intel Macs; built on the Apple Silicon runner, measured there under Rosetta.
+          - { name: macos-x64, os: macos-latest, target: x86_64-apple-darwin, pdfium: mac-x64, lib: lib/libpdfium.dylib }
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
-      PKG: spike-${{ matrix.os }}
+      PKG: spike-${{ matrix.name }}
+      BIN: target/${{ matrix.target }}/release
     steps:
       - uses: actions/checkout@v4
       - name: Install pinned toolchain
         run: |
           rustup toolchain install
+          rustup target add ${{ matrix.target }}
           rustc -V
       - uses: Swatinem/rust-cache@v2
         with:
-          key: spike-release
+          key: spike-${{ matrix.target }}
       - name: System packages (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -162,25 +169,25 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             libfontconfig1-dev xvfb xauth mesa-vulkan-drivers libegl1 libgl1-mesa-dri
       - name: Build release binaries
-        run: cargo build --release --locked -p spork-render-worker -p toolkit-egui -p toolkit-slint
+        run: |
+          cargo build --release --locked --target ${{ matrix.target }} \
+            -p spork-render-worker -p toolkit-egui -p toolkit-slint
       - name: Fetch PDFium (pinned, checksum-verified)
-        run: cargo xtask fetch-pdfium
+        run: cargo xtask fetch-pdfium --platform ${{ matrix.pdfium }}
       - name: Test PDF
         run: cargo xtask gen-fixtures --only book-1024
       - name: Assemble package
         run: |
-          case "$RUNNER_OS" in
-            Linux)   plat=linux-x64; lib=lib/libpdfium.so;    exe= ;;
-            macOS)   plat=mac-arm64; lib=lib/libpdfium.dylib; exe= ;;
-            Windows) plat=win-x64;   lib=bin/pdfium.dll;      exe=.exe ;;
-          esac
+          exe=
+          if [ "$RUNNER_OS" = Windows ]; then exe=.exe; fi
+          src="vendor/pdfium/${{ matrix.pdfium }}"
           mkdir -p "$PKG/lizenzen/pdfium" "$PKG/lizenzen/schriften"
           for bin in spike-egui spike-slint spork-render-worker; do
-            cp "target/release/$bin$exe" "$PKG/"
+            cp "$BIN/$bin$exe" "$PKG/"
           done
-          cp "vendor/pdfium/$plat/$lib" "$PKG/"
-          cp "vendor/pdfium/$plat/LICENSE" "vendor/pdfium/$plat/VERSION" "$PKG/lizenzen/pdfium/"
-          cp -r "vendor/pdfium/$plat/licenses" "$PKG/lizenzen/pdfium/"
+          cp "$src/${{ matrix.lib }}" "$PKG/"
+          cp "$src/LICENSE" "$src/VERSION" "$PKG/lizenzen/pdfium/"
+          cp -r "$src/licenses" "$PKG/lizenzen/pdfium/"
           cp resources/fonts/inter/LICENSE.txt "$PKG/lizenzen/schriften/Inter-OFL.txt"
           cp resources/fonts/jetbrains-mono/OFL.txt "$PKG/lizenzen/schriften/JetBrainsMono-OFL.txt"
           cp LICENSE "$PKG/lizenzen/spork-imposer-GPL-3.0.txt"
@@ -189,7 +196,7 @@ jobs:
       - name: Minimum system versions
         run: |
           {
-            echo "### Systemvoraussetzungen ${{ matrix.os }}"
+            echo "### Systemvoraussetzungen ${{ matrix.name }}"
             echo '```'
             case "$RUNNER_OS" in
               Linux)
@@ -233,7 +240,7 @@ jobs:
         if: always()
         run: |
           {
-            echo "### Spike-Messung ${{ matrix.os }} (CI-Rechner ohne Grafikkarte, nur Untergrenze)"
+            echo "### Spike-Messung ${{ matrix.name }} (CI-Rechner ohne Grafikkarte, nur Untergrenze)"
             echo '```'
             cat bench-*.log 2>/dev/null | grep -E '^(SPIKE-RESULT|Erstes|Alle|Pan/Zoom)' || echo "keine Messwerte"
             echo '```'
