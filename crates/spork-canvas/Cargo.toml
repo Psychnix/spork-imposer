@@ -1,0 +1,12 @@
+[package]
+name = "spork-canvas"
+description = "Canvas core without toolkit: coordinates, scene graph, hit testing, snapping, gesture to command."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

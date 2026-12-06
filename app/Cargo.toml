@@ -1,0 +1,12 @@
+[package]
+name = "spork-app"
+description = "Desktop app (native Rust UI; toolkit chosen in the M1 spike)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,6 @@
+[alias]
+xtask = "run --package xtask --"
+
+[env]
+# Enforces macOS 11 as minimum for build scripts and rustc.
+MACOSX_DEPLOYMENT_TARGET = "11.0"
