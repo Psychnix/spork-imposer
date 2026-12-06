@@ -66,6 +66,11 @@ jobs:
         if: runner.os != 'Windows'
         run: cc --version || true
       - uses: Swatinem/rust-cache@v2
+      - name: System packages (Linux; fontconfig for Slint, software Vulkan for egui snapshots)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libfontconfig1-dev mesa-vulkan-drivers
       - uses: taiki-e/install-action@v2
         with:
           tool: nextest
@@ -78,7 +83,18 @@ jobs:
       - name: Tests
         env:
           SPORK_REQUIRE_PDFIUM: "1"
+          # Image snapshots (plan 9.1): must match on Linux; during the spike a difference only warns elsewhere.
+          SPORK_SNAPSHOTS: ${{ runner.os == 'Linux' && 'require' || 'lenient' }}
         run: cargo nextest run --workspace --locked --profile ci
+      - name: Upload snapshot differences
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: snapshot-diffs-${{ matrix.os }}
+          path: |
+            **/tests/snapshots/*.diff.png
+            **/tests/snapshots/*.new.png
+          if-no-files-found: ignore
       - name: Measurements (worker start-up, thumbnails of book-1024)
         env:
           SPORK_REQUIRE_PDFIUM: "1"
@@ -118,3 +134,120 @@ jobs:
               cmp "spike-pdfs-ubuntu-24.04/$file" "spike-pdfs-$os/$file"
             done
           done
+
+  spike:
+    name: Toolkit spike package (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+      PKG: spike-${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain
+        run: |
+          rustup toolchain install
+          rustc -V
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: spike-release
+      - name: System packages (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libfontconfig1-dev xvfb xauth mesa-vulkan-drivers libegl1 libgl1-mesa-dri
+      - name: Build release binaries
+        run: cargo build --release --locked -p spork-render-worker -p toolkit-egui -p toolkit-slint
+      - name: Fetch PDFium (pinned, checksum-verified)
+        run: cargo xtask fetch-pdfium
+      - name: Test PDF
+        run: cargo xtask gen-fixtures --only book-1024
+      - name: Assemble package
+        run: |
+          case "$RUNNER_OS" in
+            Linux)   plat=linux-x64; lib=lib/libpdfium.so;    exe= ;;
+            macOS)   plat=mac-arm64; lib=lib/libpdfium.dylib; exe= ;;
+            Windows) plat=win-x64;   lib=bin/pdfium.dll;      exe=.exe ;;
+          esac
+          mkdir -p "$PKG/lizenzen/pdfium" "$PKG/lizenzen/schriften"
+          for bin in spike-egui spike-slint spork-render-worker; do
+            cp "target/release/$bin$exe" "$PKG/"
+          done
+          cp "vendor/pdfium/$plat/$lib" "$PKG/"
+          cp "vendor/pdfium/$plat/LICENSE" "vendor/pdfium/$plat/VERSION" "$PKG/lizenzen/pdfium/"
+          cp -r "vendor/pdfium/$plat/licenses" "$PKG/lizenzen/pdfium/"
+          cp resources/fonts/inter/LICENSE.txt "$PKG/lizenzen/schriften/Inter-OFL.txt"
+          cp resources/fonts/jetbrains-mono/OFL.txt "$PKG/lizenzen/schriften/JetBrainsMono-OFL.txt"
+          cp LICENSE "$PKG/lizenzen/spork-imposer-GPL-3.0.txt"
+          cp fixtures/generated/book-1024.pdf spikes/PRUEFLISTE.md "$PKG/"
+          ls -l "$PKG"
+      - name: Minimum system versions
+        run: |
+          {
+            echo "### Systemvoraussetzungen ${{ matrix.os }}"
+            echo '```'
+            case "$RUNNER_OS" in
+              Linux)
+                for bin in spike-egui spike-slint spork-render-worker libpdfium.so; do
+                  # Highest glibc version a binary hard-requires (weak entries do not stop it from loading).
+                  need=$(readelf -V "$PKG/$bin" | grep -E 'Name: GLIBC_[0-9.]+ +Flags: none' \
+                    | grep -oE 'GLIBC_[0-9.]+' | sort -V | tail -1)
+                  echo "$bin: $need"
+                  echo "  needs: $(readelf -d "$PKG/$bin" | grep -oE 'NEEDED.*\[[^]]+\]' | grep -oE '\[[^]]+\]' | tr -d '[]' | tr '\n' ' ')"
+                done ;;
+              macOS)
+                for bin in spike-egui spike-slint spork-render-worker libpdfium.dylib; do
+                  echo "$bin: $(vtool -show-build "$PKG/$bin" | grep -E 'minos|platform' | tr -s ' ' | tr '\n' ' ')"
+                done ;;
+              Windows)
+                echo "Windows 10 22H2 oder neuer (Rust-Ziel x86_64-pc-windows-msvc)" ;;
+            esac
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Headless measurement, egui
+        timeout-minutes: 4
+        continue-on-error: ${{ runner.os != 'Linux' }}
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a -s "-screen 0 1920x1080x24" "./$PKG/spike-egui" --bench 2>&1 | tee bench-egui.log
+          else
+            "./$PKG/spike-egui" --bench 2>&1 | tee bench-egui.log
+          fi
+          grep -q '^SPIKE-RESULT' bench-egui.log
+      - name: Headless measurement, Slint
+        timeout-minutes: 4
+        continue-on-error: ${{ runner.os != 'Linux' }}
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a -s "-screen 0 1920x1080x24" "./$PKG/spike-slint" --bench 2>&1 | tee bench-slint.log
+          else
+            "./$PKG/spike-slint" --bench 2>&1 | tee bench-slint.log
+          fi
+          grep -q '^SPIKE-RESULT' bench-slint.log
+      - name: Measurements to job summary
+        if: always()
+        run: |
+          {
+            echo "### Spike-Messung ${{ matrix.os }} (CI-Rechner ohne Grafikkarte, nur Untergrenze)"
+            echo '```'
+            cat bench-*.log 2>/dev/null | grep -E '^(SPIKE-RESULT|Erstes|Alle|Pan/Zoom)' || echo "keine Messwerte"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      # The artifact is a zip file, which loses the executable bit; the tarball inside keeps it.
+      - name: Pack (Linux, macOS)
+        if: runner.os != 'Windows'
+        run: |
+          tar -czf "$PKG.tar.gz" "$PKG"
+          rm -rf "$PKG" && mkdir "$PKG" && mv "$PKG.tar.gz" "$PKG/"
+      - name: Upload package
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.PKG }}
+          path: ${{ env.PKG }}/
+          if-no-files-found: error
+          retention-days: 30
