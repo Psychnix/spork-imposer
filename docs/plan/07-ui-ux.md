@@ -19,7 +19,7 @@
 13. **Erklärung am Ort der Arbeit.** Tooltips mit Mini-Illustration (z. B. animiertes Umschlagen vs. Umstülpen), `F1` = Kontexthilfe zur Doku-Stelle, Einführungstour, Beispielaufträge; Gelegenheitsnutzer kommen so ohne Handbuch zum ersten Export.
 14. **Live umschaltbar.** Sprache, Thema, UI-Skalierung und Einheiten wechseln ohne Neustart bei offenem Auftrag.
 15. **Mehrere Fenster, ein Zustand.** Auswahl und aktiver Bogen leben in der Session (4.9). Jedes Fenster, auch auf dem zweiten Monitor, zeigt denselben Stand.
-16. **Sprach- und regionsgerecht.** Dezimalkomma, Datumsformate und Papiernamen folgen der Sprache. Das Layout nutzt logische CSS-Eigenschaften (Rechts-nach-links-Sprachen später möglich).
+16. **Sprach- und regionsgerecht.** Dezimalkomma, Datumsformate und Papiernamen folgen der Sprache. Das Layout ist richtungsneutral aufgebaut (Rechts-nach-links-Sprachen später möglich).
 17. **Ehrliche Vorschau.** Die Vorschau zeigt Geometrie exakt, Farbe nur näherungsweise (6.3). Das steht sichtbar an der Ausgabevorschau.
 
 ## 7.2 Fensteranatomie
@@ -54,9 +54,9 @@
 | **Falzen** | Falzschemata, Signaturplan, Bindung | Falzschema-Katalog, Falzfolgen-Editor (2D), 3D-Falzvorschau, Signaturplan-Tabelle, Bundzuwachs-Tabelle |
 | **Ausgabe** | Prüfen & Exportieren | Ausgabevorschau (exakt gerendert), Ausgabeprofil, Datenexporte (JDF/XJDF/CIP3/Schnittdaten/Bericht), Separationen (optional), Schnittplan, Statistik & Kosten |
 | **Automatisierung** | Hotfolder & Stapelverarbeitung | Hotfolder-Liste, Regel-Editor, Warteschlange, Protokoll, CLI-Befehlsgenerator |
-- Arbeitsbereiche sind dockview-Layouts + Metadaten; Benutzer kann duplizieren, anpassen, umbenennen, exportieren/importieren, auf Standard zurücksetzen. Neue Panels per „+“ in jeder Panel-Gruppe. Jedes Panel lässt sich in jede Panel-Gruppe andocken, schwebend lösen oder als Popout öffnen; für alle Panels gelten dieselben Dock-Regeln, und die Anordnung bleibt, bis der Benutzer sie ändert.
+- Arbeitsbereiche sind serialisierte Dock-Layouts + Metadaten; Benutzer kann duplizieren, anpassen, umbenennen, exportieren/importieren, auf Standard zurücksetzen. Neue Panels per „+“ in jeder Panel-Gruppe. Jedes Panel lässt sich in jede Panel-Gruppe andocken, schwebend lösen oder als Popout öffnen; für alle Panels gelten dieselben Dock-Regeln, und die Anordnung bleibt, bis der Benutzer sie ändert.
 - **Fokusmodus** (`Umschalt+Leertaste`): blendet alle Docks aus und ein.
-- **Zweites Fenster:** Der Canvas und jedes Panel lassen sich in ein eigenes Fenster lösen (zweiter Monitor). Die Technik entscheidet der M1-Spike: dockview-Popout oder eigenständige Fenster, die denselben Session-Zustand zeigen (3.3).
+- **Zweites Fenster:** Der Canvas und jedes Panel lassen sich in ein eigenes Fenster lösen (zweiter Monitor). Es sind native Fenster des Toolkits, die denselben Session-Zustand zeigen (3.3); der Toolkit-Spike in M1 prüft das (ADR-013).
 
 ## 7.4 Panel-Katalog
 | Panel | Inhalt & Interaktionen |
@@ -71,7 +71,7 @@
 | **Verlauf** | Undo-Historie mit Klartext-Labels, Klick = Sprung (linear, 4.9); der jüngste Eintrag zeigt die Werte des letzten Schritts als Felder; eine Änderung ersetzt diesen Schritt. |
 | **Layout-Vorschläge** | Ergebnis der Auto-Planung (5.14): Karten mit Mini-Vorschau, Kennzahlen, Erklärung; Filter (Presse, Papier, Druckart); Kostengewichte; „Übernehmen“. |
 | **Falzschema-Editor** | Katalog (JDF-F-Codes, Suche nach Seitenzahl/Falzart), 2D-Planobogen mit Seitenzahlen & Kopfmarkierung, Falzfolgen-Liste (Achse, Position, Richtung) mit Schritt-Animation, 3D-Vorschau. Falzschritte lassen sich auch im 2D-Planobogen anlegen: Falzlinie wählen, Richtung setzen; der Schritt erscheint in der Falzfolge und ist ein Undo-Schritt. |
-| **3D-Falzvorschau** | three.js: Bogen falten (Schieberegler/Animation), fertiges Produkt durchblättern (Leseexemplar 3D), Prüfung der Seitenfolge visuell. |
+| **3D-Falzvorschau** | Eigener 3D-Renderer (`wgpu`): Bogen falten (Schieberegler/Animation), fertiges Produkt durchblättern (Leseexemplar 3D), Prüfung der Seitenfolge visuell. |
 | **Ausgabe** | Ausgabeprofil (Preset-Kopfzeile), PDF-Optionen, Aufteilung, Reihenfolge, Ausgabelage, Duplex-Passerkorrektur, Dateinamen-Muster mit Live-Vorschau der Dateiliste („Es werden 12 Dateien geschrieben: …“), Datenexporte, Ziel-Ordner, „Nach Export öffnen mit …“. |
 | **Variable Daten** | Datenquelle, Feldtabelle, Datensatz-Navigator mit Live-Vorschau im Canvas, Datensatzprüfung als Feldstatistik (je Feld minimale und maximale Länge, leere und ungültige Werte; Klick springt zum Datensatz). |
 | **Separationen** (optional) | Farbauszüge ein/aus, Farbauftrag unter Cursor, TAC-Grenze + Heatmap. |
@@ -92,7 +92,7 @@
 - **Themes:** Dunkel (Standard), Hell, System, Hoher Kontrast; Akzentfarbe wählbar; Canvas-Hintergrund neutralgrau (farbneutrale Beurteilung), Papier weiß, Marken in Registerfarbe dunkel.
 - **Dichte:** Kompakt / Standard; UI-Skalierung 80–200 %; HiDPI-scharfe Thumbnails (devicePixelRatio).
 - **Pictogramm-Set:** eigene SVGs für Druckarten, Bindungen, Falzarten, Generatoren, Marken (im Repo, GPL), konsistent 20/24 px.
-- **Barrierefreiheit:** WCAG 2.2 AA-Kontraste, vollständige Tastaturbedienung (`F6` zyklisch durch Panels), sichtbarer Fokus, ARIA via React Aria, Struktur-Panel als Canvas-Alternative.
+- **Barrierefreiheit:** WCAG 2.2 AA-Kontraste, vollständige Tastaturbedienung (`F6` zyklisch durch Panels), sichtbarer Fokus, Bedienhilfen über AccessKit (Screenreader auf allen drei Systemen), Struktur-Panel als Canvas-Alternative.
 
 ## 7.10 Erst-Start & Hilfe
 - Erst-Start-Seite: Sprache, Einheiten, Thema, Keymap wählen oder importieren, Standard-Presse/-Papier aus Bibliothek wählen, Beispielauftrag öffnen.
@@ -119,14 +119,14 @@ Jeder Punkt wird im Audit an der laufenden App geprüft und mit Screenshots bele
 | 13 | Erklären | Beispielauftrag über den Schnellstart bis zum Export führen, nur mit Tooltips, Tour und leeren Zuständen; `F1` an Stichproben-Sektionen öffnet die passende Handbuchseite | 7.1 Nr. 13, 7.8, 7.10 |
 | 14 | Live umschaltbar | Sprache, Thema, UI-Skalierung und Einheiten bei offenem Auftrag wechseln; Auswahl und Verlauf sind danach unverändert | 7.1 Nr. 14 |
 | 15 | Mehrere Fenster | Zweites Fenster öffnen, im ersten auswählen und bearbeiten; beide zeigen Auswahl und aktiven Bogen gleich | 7.1 Nr. 15, 3.3 |
-| 16 | Sprache und Region | Felder und Exporte auf Deutsch und Englisch: Dezimaltrenner, Datumsformat, Papiernamen; Stylesheets auf logische CSS-Eigenschaften prüfen | 7.1 Nr. 16 |
+| 16 | Sprache und Region | Felder und Exporte auf Deutsch und Englisch: Dezimaltrenner, Datumsformat, Papiernamen; Layout auf Richtungsneutralität prüfen | 7.1 Nr. 16 |
 | 17 | Ehrliche Vorschau | Hinweis „Farbe nicht verbindlich“ an der Ausgabevorschau; Geometrie der Vorschau gegen das exportierte PDF vergleichen | 7.1 Nr. 17, 6.3 |
 | 18 | Erscheinungsbild | Typografie nach 7.9, Text bei 200 % ohne Verlust (WCAG 1.4.4); alle Themes und UI-Skalierung 80–200 % auf Windows, macOS und Linux | 7.9 |
 | 19 | Barrierefreiheit | WCAG 2.2 AA: Kontraste messen, vollständige Tastaturbedienung mit `F6`, sichtbarer Fokus, Struktur-Panel als Canvas-Alternative mit Screenreader | 7.9 |
 
 ## 7.12 Design-Prototyp vor der Umsetzung
 Das Konzept oben ist bisher nur Text. Bevor Sonnet sieben Meilensteine Oberfläche baut, muss der Projektinhaber es gesehen haben.
-- **In M1** entsteht ein klickbarer Prototyp: statisches React mit Beispieldaten, ohne Engine, als Artefakt veröffentlicht. Er zeigt:
+- **In M1** entsteht ein klickbarer Prototyp im gewählten Toolkit (ADR-013), mit Beispieldaten und ohne Engine. Die CI baut ihn für alle drei Systeme; der Projektinhaber startet ihn auf seinen Rechnern. Er zeigt:
   - die Arbeitsbereiche Ausschießen, Seiten und Ausgabe in Dunkel und Hell,
   - die Befehlspalette,
   - den Inspector mit Herkunftssymbolen,

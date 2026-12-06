@@ -1,7 +1,7 @@
 # ADR-0003: Tauri v2 + React 19 + TypeScript (strict) + Vite als App-Shell
 
 ## Status
-Vorläufig – Bestätigung oder Fallback im Tech-Spike M1 (Entscheidungstor)
+Abgelöst durch [ADR-0017](0017-native-rust-oberflaeche.md) am 2026-12-06 (native Rust-Oberfläche ohne Web-Engine).
 
 ## Datum
 2026-12-05

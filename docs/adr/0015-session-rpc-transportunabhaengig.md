@@ -10,10 +10,10 @@ Akzeptiert
 Die Oberfläche spricht mit dem Rust-Kern. Im ersten Plan war diese Schnittstelle als Satz von Tauri-Commands gedacht. Dieselben Aufrufe braucht aber auch die Verbindung der App zum Hotfolder-Dienst, ein möglicher Electron-Rückfall und später eine REST-API.
 
 ## Entscheidung
-Befehle, Ereignisse, Daten-Ausschnitte und der Ansichtszustand (Auswahl, aktiver Bogen) sind serde-Typen in `spork-session`. Tauri-Commands, lokaler Socket, stdio-Sidecar und später REST sind dünne Adapter um diese eine Schnittstelle.
+Befehle, Ereignisse, Daten-Ausschnitte und der Ansichtszustand (Auswahl, aktiver Bogen) sind serde-Typen in `spork-session`. Der direkte Aufruf in der App, lokaler Socket, stdio und später REST sind dünne Adapter um diese eine Schnittstelle.
 
 ## Konsequenzen
-- Der Wechsel von Tauri auf Electron betrifft nur den Adapter und die Hülle.
+- Ein Wechsel der Oberflächentechnik betrifft nur den Adapter. Seit ADR-0017 ruft die native Oberfläche die Schnittstelle im selben Prozess auf; Socket und spätere REST-API bleiben Adapter.
 - Mehrere Fenster zeigen denselben Zustand, weil er in der Session liegt und nicht im Fenster.
 - Die UI abonniert Ausschnitte statt des Gesamtzustands; große Aufträge bleiben flüssig.
 

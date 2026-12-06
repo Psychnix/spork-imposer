@@ -1,7 +1,7 @@
 # ADR-0007: dockview für Docking-Layout
 
 ## Status
-Akzeptiert
+Abgelöst durch [ADR-0017](0017-native-rust-oberflaeche.md) am 2026-12-06 (native Rust-Oberfläche ohne Web-Engine).
 
 ## Datum
 2026-12-05
