@@ -52,7 +52,7 @@ Gemessen im Job `spike` mit den Release-Paketen, 5 s Pan/Zoom-Fahrt, zweiter Lau
 - egui startet den Render-Worker im Spike erst nach dem Fensteraufbau, Slint davor. Die App startet den Worker vor dem Fenster, damit beide parallel laufen.
 
 ### Messwerte echter Rechner (Abnahmepunkt 1)
-Gemessen vom Projektinhaber am 2026-12-06 mit den Paketen aus `76b07c4`: Windows, NVIDIA GeForce GTX 1060 6 GB (Treiber 582.66), Skalierung 100 %, Fenster maximiert, 5 s Pan/Zoom-Fahrt.
+Gemessen vom Projektinhaber am 2026-12-06 mit den Paketen aus `76b07c4`: Windows 10, NVIDIA GeForce GTX 1060 6 GB (Treiber 582.66), Skalierung 100 %, Fenster maximiert, 5 s Pan/Zoom-Fahrt.
 
 | Toolkit und Grafik | Start | Erstes Bild | Worker bereit | Erstes Vorschaubild | fps | Bildzeit Median / 95 % / max |
 |---|---|---|---|---|---|---|
