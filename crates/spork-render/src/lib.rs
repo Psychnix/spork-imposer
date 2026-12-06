@@ -13,7 +13,7 @@ pub mod protocol;
 use std::path::Path;
 use std::process::{Command, ExitStatus};
 
-pub use protocol::{DocId, Image, PROTOCOL, Request, Response};
+pub use protocol::{DocId, Image, MAX_IMAGE_BYTES, PROTOCOL, Request, Response};
 
 /// Errors seen by the parent of a render worker.
 #[derive(Debug, thiserror::Error)]

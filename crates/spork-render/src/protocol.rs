@@ -13,6 +13,11 @@ pub const PROTOCOL: Protocol = Protocol {
     version: 1,
 };
 
+/// Largest RGBA payload of one [`Image`]: a frame is at most [`spork_ipc::MAX_FRAME_LEN`],
+/// minus headroom for the rest of the response. Larger thumbnails are refused with
+/// [`Response::Failed`] instead of ending the worker.
+pub const MAX_IMAGE_BYTES: usize = spork_ipc::MAX_FRAME_LEN - 64 * 1024;
+
 /// Handle of a document opened in the worker. Valid until [`Request::Close`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct DocId(pub u32);

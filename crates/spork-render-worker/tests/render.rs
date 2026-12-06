@@ -114,6 +114,13 @@ fn errors_are_reported_and_the_worker_survives() {
         worker.thumbnail(doc.doc, 0, 0, 100),
         Err(Error::Failed(_))
     ));
+    // Larger than one frame can carry: refused, and the document stays open.
+    match worker.thumbnail(doc.doc, 0, 8192, 8192) {
+        Err(Error::Failed(message)) => assert!(message.contains("MiB"), "{message}"),
+        other => panic!("expected a size error, got {other:?}"),
+    }
+    let image = worker.thumbnail(doc.doc, 0, 100, 100).expect("document still open");
+    assert!(image.width <= 100 && image.height <= 100);
     worker.close(doc.doc).expect("close");
     assert!(matches!(
         worker.thumbnail(doc.doc, 0, 100, 100),

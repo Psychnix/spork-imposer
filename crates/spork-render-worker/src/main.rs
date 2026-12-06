@@ -13,7 +13,7 @@ use std::process::ExitCode;
 
 use pdfium_render::prelude::{PdfDocument, PdfPageIndex, PdfRenderConfig, Pdfium};
 use spork_ipc::Reply;
-use spork_render::{DocId, Image, PROTOCOL, Request, Response};
+use spork_render::{DocId, Image, MAX_IMAGE_BYTES, PROTOCOL, Request, Response};
 
 /// Largest accepted thumbnail edge in pixels.
 const MAX_EDGE: u32 = 8192;
@@ -157,8 +157,14 @@ fn thumbnail(
         return Err(format!("page {page} has no area"));
     }
     let (max_w, max_h) = (edge(max_width), edge(max_height));
+    let scale = (max_w / width).min(max_h / height);
+    // Refuse before rendering what could not be sent back (one pixel of rounding per edge).
+    let fitted = |side: f32, max: f32| f64::from((side * scale).ceil().min(max) + 1.0);
+    if fitted(width, max_w) * fitted(height, max_h) * 4.0 > image_limit() {
+        return Err(too_large(page));
+    }
     let config = PdfRenderConfig::new()
-        .scale_page_by_factor((max_w / width).min(max_h / height))
+        .scale_page_by_factor(scale)
         .set_maximum_width(pixels(max_width))
         .set_maximum_height(pixels(max_height));
     let bitmap = pdf_page
@@ -174,11 +180,26 @@ fn thumbnail(
     if rgba.len() != width as usize * height as usize * 4 {
         return Err(format!("page {page}: unexpected bitmap layout"));
     }
+    if rgba.len() > MAX_IMAGE_BYTES {
+        return Err(too_large(page));
+    }
     Ok(Image {
         width,
         height,
         rgba,
     })
+}
+
+/// [`MAX_IMAGE_BYTES`] as `f64` (exact: below 2^53).
+fn image_limit() -> f64 {
+    f64::from(u32::try_from(MAX_IMAGE_BYTES).unwrap_or(u32::MAX))
+}
+
+fn too_large(page: u32) -> String {
+    format!(
+        "page {page}: thumbnail larger than {} MiB, request a smaller size",
+        MAX_IMAGE_BYTES / (1024 * 1024)
+    )
 }
 
 /// A checked edge (≤ [`MAX_EDGE`]) as `f32`, exact because it fits into 16 bits.
