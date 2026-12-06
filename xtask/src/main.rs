@@ -28,7 +28,7 @@ enum Command {
     /// Verify SPDX license headers in all source files.
     CheckHeaders,
     /// Generate test fixtures.
-    GenFixtures,
+    GenFixtures(gen_fixtures::Args),
     /// Generate JSON schemas.
     GenSchema,
     /// Fetch PDFium binaries.
@@ -52,7 +52,7 @@ fn main() -> ExitCode {
     match Cli::parse().command {
         Command::CheckDeps => check_deps::run(),
         Command::CheckHeaders => check_headers::run(),
-        Command::GenFixtures => gen_fixtures::run(),
+        Command::GenFixtures(args) => gen_fixtures::run(&args),
         Command::GenSchema => gen_schema::run(),
         Command::FetchPdfium => fetch_pdfium::run(),
         Command::Bundle => bundle::run(),
