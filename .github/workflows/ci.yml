@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # CI for every pull request on Linux, Windows and macOS (plan 9.5).
 # TODO(M13): pin third-party actions by commit SHA.
+# Checkout is a plain git fetch: the repository uses SHA-256 object IDs.
 
 name: CI
 
@@ -31,7 +32,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      # The repository uses SHA-256 object IDs, which actions/checkout cannot fetch.
+      - name: Checkout (SHA-256 repository)
+        run: |
+          git init --quiet --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch --no-tags --depth=1 origin "+$GITHUB_REF:refs/remotes/origin/ci"
+          git checkout --quiet --detach refs/remotes/origin/ci
+          git log -1 --format='%H %s'
       - name: Install pinned toolchain
         run: |
           rustup toolchain install
@@ -57,7 +65,14 @@ jobs:
       matrix:
         os: [ubuntu-24.04, windows-latest, macos-latest]
     steps:
-      - uses: actions/checkout@v4
+      # The repository uses SHA-256 object IDs, which actions/checkout cannot fetch.
+      - name: Checkout (SHA-256 repository)
+        run: |
+          git init --quiet --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch --no-tags --depth=1 origin "+$GITHUB_REF:refs/remotes/origin/ci"
+          git checkout --quiet --detach refs/remotes/origin/ci
+          git log -1 --format='%H %s'
       - name: Install pinned toolchain
         run: |
           rustup toolchain install
@@ -153,7 +168,14 @@ jobs:
       PKG: spike-${{ matrix.name }}
       BIN: target/${{ matrix.target }}/release
     steps:
-      - uses: actions/checkout@v4
+      # The repository uses SHA-256 object IDs, which actions/checkout cannot fetch.
+      - name: Checkout (SHA-256 repository)
+        run: |
+          git init --quiet --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          git fetch --no-tags --depth=1 origin "+$GITHUB_REF:refs/remotes/origin/ci"
+          git checkout --quiet --detach refs/remotes/origin/ci
+          git log -1 --format='%H %s'
       - name: Install pinned toolchain
         run: |
           rustup toolchain install
