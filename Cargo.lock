@@ -811,6 +811,11 @@ version = "0.0.0"
 [[package]]
 name = "spork-barcode"
 version = "0.0.0"
+dependencies = [
+ "cc",
+ "qrcodegen",
+ "thiserror",
+]
 
 [[package]]
 name = "spork-canvas"
@@ -822,6 +827,7 @@ version = "0.0.0"
 dependencies = [
  "clap",
  "spork-ipc",
+ "spork-pdf",
  "spork-qpdf",
 ]
 
@@ -869,6 +875,11 @@ version = "0.0.0"
 [[package]]
 name = "spork-pdf"
 version = "0.0.0"
+dependencies = [
+ "spork-barcode",
+ "spork-qpdf",
+ "thiserror",
+]
 
 [[package]]
 name = "spork-qpdf"

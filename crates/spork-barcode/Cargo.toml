@@ -4,9 +4,21 @@ description = "libzint bindings producing vector primitives."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+# Own code GPL-3.0-or-later; vendored libzint (BSD-3-Clause), see vendor/README.md.
+license = "GPL-3.0-or-later AND BSD-3-Clause"
 repository.workspace = true
 publish.workspace = true
+links = "spork_zint"
+exclude = ["vendor/import.sh"]
+
+[dependencies]
+thiserror.workspace = true
+
+[dev-dependencies]
+qrcodegen = "1.8.0"
+
+[build-dependencies]
+cc.workspace = true
 
 [lints]
 workspace = true
