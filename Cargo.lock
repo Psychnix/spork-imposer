@@ -5049,6 +5049,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "spork-prototype"
+version = "0.0.0"
+dependencies = [
+ "eframe",
+ "egui",
+ "egui_dock",
+ "egui_kittest",
+ "spike-core",
+]
+
+[[package]]
 name = "spork-qpdf"
 version = "0.0.0"
 dependencies = [
