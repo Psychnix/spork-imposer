@@ -119,7 +119,9 @@ fn errors_are_reported_and_the_worker_survives() {
         Err(Error::Failed(message)) => assert!(message.contains("MiB"), "{message}"),
         other => panic!("expected a size error, got {other:?}"),
     }
-    let image = worker.thumbnail(doc.doc, 0, 100, 100).expect("document still open");
+    let image = worker
+        .thumbnail(doc.doc, 0, 100, 100)
+        .expect("document still open");
     assert!(image.width <= 100 && image.height <= 100);
     worker.close(doc.doc).expect("close");
     assert!(matches!(
