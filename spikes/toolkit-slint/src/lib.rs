@@ -703,6 +703,12 @@ impl App {
 
     // ----- measurement --------------------------------------------------------------------
 
+    /// Shows the report in the inspector after the current frame; properties should not
+    /// change while a frame is being drawn.
+    fn refresh_report_later() {
+        let _ = slint::invoke_from_event_loop(|| with_app(|a| a.refresh_report_text()));
+    }
+
     fn refresh_report_text(&self) {
         let text = self.report.borrow().to_string();
         each_window!(self, w => {
@@ -785,14 +791,21 @@ impl App {
                 };
                 self.report.borrow_mut().renderer = renderer;
                 self.report.borrow_mut().scale_factor = self.main.window().scale_factor();
+                Self::refresh_report_later();
             }
             slint::RenderingState::AfterRendering => {
                 // Frame N has been drawn (the swap follows right after this call).
+                let mut changed = false;
                 if self.pending_first.replace(false) {
                     self.report.borrow_mut().first_image = Some(measure::since_start());
+                    changed = true;
                 }
                 if self.pending_all.replace(false) {
                     self.report.borrow_mut().all_images = Some(measure::since_start());
+                    changed = true;
+                }
+                if changed {
+                    Self::refresh_report_later();
                 }
                 let step = self.bench.borrow_mut().as_mut().map(|b| {
                     b.frame()
