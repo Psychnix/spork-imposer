@@ -32,24 +32,30 @@ Gemessen in der Cloud-Umgebung unter Xvfb mit 1920 × 1080 und Mesa llvmpipe, al
 - „Erstes Vorschaubild“ ist der Zeitpunkt des ersten Bildes, das ein Vorschaubild zeigt. Bei egui ist es um höchstens ein Bild zu spät gestempelt. In beiden Programmen sind alle 64 Vorschaubilder schon geladen, bevor das erste Bild erscheint; die Zeit bestimmt der Fensteraufbau.
 - Ohne Grafikkarte erreicht keiner der Kandidaten 50 fps. Die Werte gelten nur als Untergrenze. Entscheidend sind die Werte echter Rechner.
 
-### Messwerte CI-Rechner Windows und macOS
-Gemessen im Job `spike` mit den Release-Paketen, 5 s Pan/Zoom-Fahrt. Die Rechner sind virtuelle Maschinen. Der Windows-Rechner hat keine Grafikkarte, die macOS-Rechner eine paravirtuelle.
+### Messwerte CI-Rechner
+Gemessen im Job `spike` mit den Release-Paketen, 5 s Pan/Zoom-Fahrt, zweiter Lauf (2026-12-06, `c0e2e46`). Die Rechner sind virtuelle Maschinen: Linux und Windows ohne Grafikkarte, macOS mit paravirtueller GPU. Jedes Programm läuft dort zum ersten Mal. Zuerst läuft egui, danach Slint.
 
-| CI-Rechner | egui: Grafik | egui: fps / erstes Vorschaubild | Slint: Grafik | Slint: fps / erstes Vorschaubild |
-|---|---|---|---|---|
-| Windows x86-64 (Build 10.0.26100) | DirectX 12 über WARP (CPU) | 2,3 fps / 1.026 ms | kein OpenGL-Treiber | **startet nicht**: „The FemtoVG renderer requires an OpenGL 2.0 driver“ |
-| macOS Apple Silicon | Metal, paravirtuelle GPU | 58,1 fps / 4.717 ms | OpenGL 4.1 über Apples Software-Renderer | 10,9 fps / 5.880 ms |
-| macOS Intel | Metal, paravirtuelle GPU | 57,5 fps / 13.136 ms | OpenGL 4.1 über Apples Software-Renderer | 2,1 fps / 9.236 ms |
+| CI-Rechner | Toolkit und Grafik | Erstes Bild | Worker bereit | Erstes Vorschaubild | fps |
+|---|---|---|---|---|---|
+| Linux | egui, Vulkan über lavapipe (CPU) | 442 ms | 249 ms | 500 ms | 42,0 |
+| Linux | Slint, OpenGL ES über llvmpipe (CPU) | 513 ms | 27 ms | 585 ms | 59,9 |
+| Windows | egui, DirectX 12 über WARP (CPU) | 595 ms | 589 ms | 789 ms | 21,8 |
+| Windows | Slint | **startet nicht**: „The FemtoVG renderer requires an OpenGL 2.0 driver“ | | | |
+| macOS Apple Silicon | egui, Metal | 2.265 ms | 2.098 ms | 3.580 ms | 58,4 |
+| macOS Apple Silicon | Slint, OpenGL über Apples Software-Renderer | 2.746 ms | 891 ms | 4.794 ms | 10,7 |
+| macOS Intel | egui, Metal | 5.295 ms | 6.873 ms | 7.325 ms | 56,2 |
+| macOS Intel | Slint, OpenGL über Apples Software-Renderer | 5.889 ms | 753 ms | 10.612 ms | 1,1 |
 
-- Auf macOS erreicht egui über Metal 58 fps. Slint bekommt in der virtuellen Maschine kein OpenGL der GPU und fällt auf Software zurück.
-- Unter Windows ohne Grafikkarte startet egui über WARP, nur langsam. Slint startet gar nicht. Das ist das Risiko aus der Tabelle unten (Grafik) und trifft virtuelle Maschinen und Fernzugriff ohne OpenGL-Treiber.
-- Das erste Vorschaubild kommt auf den CI-Rechnern nach 1–13 s, bei beiden Toolkits. Unter macOS kam das letzte Vorschaubild erst nach dem ersten Bild, der Worker war also spät dran. Ob das am ersten Start unsignierter Programme und Bibliotheken liegt oder am Toolkit, zeigen die getrennten Werte „Erstes Bild“ und „Worker bereit“, die der Bericht ab jetzt ausgibt. Bewertet wird Kriterium 2 mit echten Rechnern (Prüfliste).
+- **Grafik:** Auf macOS erreicht egui über Metal 56–58 fps. Slint bekommt in der virtuellen Maschine kein OpenGL der GPU und fällt auf Software zurück. Unter Windows ohne Grafikkarte startet egui über WARP, Slint gar nicht. Das ist das Risiko aus der Tabelle unten (Grafik); es trifft virtuelle Maschinen und Fernzugriff ohne OpenGL-Treiber. Die Bildrate von egui über WARP schwankt stark (erster Lauf 2,3 fps, zweiter 21,8 fps).
+- **Startzeit:** Unter macOS kostet der erste Start jeder neuen, unsignierten Binärdatei Sekunden. Das zeigt „Worker bereit“: Der Render-Worker braucht im zuerst gestarteten egui-Programm 2,1 s (Apple Silicon) bzw. 6,9 s (Intel), im danach gestarteten Slint-Programm nur 0,9 s bzw. 0,75 s. Das Fenster selbst steht unter macOS erst nach 2,3–5,9 s, bei beiden Toolkits. Unter Linux und Windows steht das erste Bild nach 0,4–0,6 s.
+- Im Testjob, in dem dieselben Binärdateien schon gelaufen sind, ist der Render-Worker unter macOS nach 22 ms bereit (ADR-0005). Die langen Zeiten oben sind also Erststart-Kosten des Systems, kein Toolkit-Effekt. Signierte und notarisierte Pakete (M13) und echte Rechner zeigen die eigentlichen Werte.
+- egui startet den Render-Worker im Spike erst nach dem Fensteraufbau, Slint davor. Die App startet den Worker vor dem Fenster, damit beide parallel laufen.
 
 ### Entscheidungstor (M1), Stand Linux und CI
 | Kriterium | egui | Slint |
 |---|---|---|
-| 1. ≥ 50 fps auf allen Systemen | macOS-CI 58 fps erfüllt; Linux ohne GPU 38 fps, Windows-CI nur CPU-Emulation; offen für echte Rechner | macOS-CI 2–11 fps (Software-OpenGL); Linux ohne GPU 42 fps; Windows-CI startet nicht |
-| 2. Erstes Vorschaubild ≤ 300 ms | Linux erfüllt; CI Windows/macOS 1–13 s, Ursache wird gemessen | Linux erfüllt; CI macOS 6–9 s |
+| 1. ≥ 50 fps auf allen Systemen | macOS-CI 56–58 fps erfüllt; Linux ohne GPU 38–42 fps, Windows-CI nur CPU-Emulation; offen für echte Rechner | macOS-CI 1–11 fps (Software-OpenGL); Linux ohne GPU 42–60 fps; Windows-CI startet nicht |
+| 2. Erstes Vorschaubild ≤ 300 ms | Cloud-Umgebung erfüllt (205–300 ms); CI-Rechner 0,5–0,8 s (Linux, Windows) und 3,6–7,3 s (macOS, Erststart); offen für echte Rechner | Cloud-Umgebung erfüllt (163–239 ms); CI-Rechner 0,6 s (Linux) und 4,8–10,6 s (macOS) |
 | 3. Zweites natives Fenster mit gespiegeltem Zustand | Linux (X11) erfüllt | Linux (X11) erfüllt |
 | 4. qpdf ohne CMake, CI < 15 min | toolkitunabhängig; Linux erfüllt, Windows/macOS über die CI | wie egui |
 | 5. Bildschirmleser und Tastatur | Bedienhilfen-Baum geprüft: Panel-Titel, Feldname, Wert und Fehler vorhanden. Lücke: Trennbalken von `egui_dock` ohne Namen und ohne Tastaturbedienung | Bedienhilfen-Baum geprüft: Panel-Titel, Feldname, Wert und Fehler vorhanden. Lücke: Listeneinträge außerhalb des sichtbaren Bereichs fehlen im Baum |
@@ -95,7 +101,7 @@ Die CI prüft die glibc-Untergrenze bei jedem Lauf (Job `spike`, „Minimum syst
 - egui zeichnet die Oberfläche in jedem Bild neu (Immediate Mode). Lange Listen, etwa 1.000 Seiten, müssen virtualisiert werden (nur sichtbare Zeilen erzeugen).
 - egui kennt keine Schriftschnitte innerhalb einer Familie. Halbfett ist eine eigene Familie (Inter SemiBold).
 - Die Schaltflächen von `egui_dock` haben englische Namen („Close tab“); sie werden über dessen Übersetzungen auf Fluent umgestellt.
-- Bild-Snapshots brauchen einen wgpu-Adapter. Die CI installiert unter Linux Mesa lavapipe; unter Windows und macOS warnt eine Abweichung vorerst nur.
+- Bild-Snapshots brauchen einen wgpu-Adapter. Die CI installiert unter Linux Mesa lavapipe; unter Windows und macOS warnt eine Abweichung vorerst nur. Im Lauf `c0e2e46` stimmten alle Snapshots (beide Spikes und der Design-Prototyp) auf allen drei Systemen mit den Linux-Vorlagen überein; die mitgelieferten Schriften machen das möglich. Ab M7 werden Abweichungen deshalb auf allen Systemen zum Fehler.
 - `spikes/toolkit-slint` bleibt bis zur Bestätigung im Repo und wird danach entfernt. Im Slint-Spike liest ein kleines `unsafe`-Modul die Kennung des OpenGL-Treibers; es entfällt mit dem Spike.
 
 ## Alternativen/Fallback

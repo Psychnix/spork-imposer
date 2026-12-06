@@ -1,7 +1,7 @@
 # ADR-0005: PDFium in Render-Worker-Prozessen
 
 ## Status
-Vorläufig – Bestätigung oder Fallback im Tech-Spike M1 (Entscheidungstor)
+Akzeptiert (Entscheidungstor M1, 2026-12-06). Offen ist nur die macOS-Untergrenze (unten); sie entscheidet der Projektinhaber am Abnahmepunkt 1.
 
 ## Datum
 2026-12-05
@@ -29,7 +29,16 @@ Die Vorschau benötigt schnelles, robustes Rendering und Objekt-Analyse mit perm
   2. PDFium selbst bauen, mit Deployment-Target 11.0 (GN und Ninja in der CI, lange Bauzeit, eigener Pflegeaufwand bei jedem Update).
   3. Für macOS eine alte Version (`chromium/7350`) pinnen. Dann fehlen dort spätere Sicherheitskorrekturen, und die Vorschau kann je System verschieden aussehen.
   Empfehlung: Option 1. Wenn macOS 11 und 12 wirklich gebraucht werden, Option 2.
-- **Status** bleibt vorläufig bis zum Entscheidungstor am Ende von M1.
+- **Messung CI** (Testjob, Worker als Debug-Build, PDFium als Release, 256 px, `book-1024.pdf`):
+
+  | | Linux | Windows | macOS (Apple Silicon) |
+  |---|---|---|---|
+  | Worker bereit | 1,6 ms | 13 ms | 22 ms |
+  | Dokument offen | 2,2 ms | 14 ms | 24 ms |
+  | Erstes Thumbnail | 104 ms | 76 ms | 169 ms |
+  | Alle 1.024 Thumbnails | 0,77 s | 0,68 s | 0,50 s |
+
+  PDFium läuft damit auf allen drei Systemen schnell genug für die Vorschau. Beim allerersten Start eines frisch geladenen, unsignierten Programms kommen unter macOS einige Sekunden hinzu (ADR-0013); das betrifft Signatur und Auslieferung (M13), nicht PDFium.
 
 ## Alternativen/Fallback
 `hayro` (Rust) beobachten.

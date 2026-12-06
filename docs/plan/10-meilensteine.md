@@ -25,20 +25,24 @@
     - Testaufteilung (geklärt 2026-12-06, 12.2 Nr. 7): Linux in der Cloud-Umgebung und der CI, Windows 10 auf dem Rechner des Projektinhabers, macOS beim Mac-Tester; die CI läuft bei jedem PR auf allen drei Systemen.
   - [x] **Unterstützte Systeme (1.5):** Deployment-Targets in Build und CI setzen (macOS 11.0, Windows-MSVC-Ziel). Die Linux-Untergrenze (glibc der Build-Basis, X11/Wayland, Grafik-API des Toolkits) aus dem Toolkit-Spike ableiten und in ADR-013 und 1.5 eintragen.
   - [x] ↳ Sonnet-Subagent: Cargo-Workspace mit allen Crates aus 3.2 als Skelette (lib.rs, Lints, Lizenzkopf), `rust-toolchain.toml`, `xtask`-Gerüst.
-  - [ ] ↳ Sonnet-Subagent: Crate `spork-app` je Toolkit-Kandidat (egui mit `egui_dock`, Slint) als „Hallo Welt“ mit 3 angedockten Panels.
-  - [ ] `spork-qpdf`: cxx-Shim + Build ohne CMake (ADR-018) auf Win/macOS/Linux: Quellen von qpdf, zlib und libjpeg (IJG) mit Versions-, Herkunfts- und Prüfsummen-Liste im Repo, statisch gebaut mit `cc` bzw. `cxx-build`. Spike: 2 Quellseiten **mit Anschnitt** als Form-XObjects auf einen Bogen, schreiben, `qpdf --check` ok, Anschnitt sichtbar (BBox-Korrektur aus 6.4).
+  - [x] ↳ Sonnet-Subagent: Crate `spork-app` je Toolkit-Kandidat (egui mit `egui_dock`, Slint) als „Hallo Welt“ mit 3 angedockten Panels. (Umgesetzt als `spikes/toolkit-egui` und `spikes/toolkit-slint`, siehe STATUS „Abweichungen“.)
+  - [x] `spork-qpdf`: cxx-Shim + Build ohne CMake (ADR-018) auf Win/macOS/Linux: Quellen von qpdf, zlib und libjpeg (IJG) mit Versions-, Herkunfts- und Prüfsummen-Liste im Repo, statisch gebaut mit `cc` bzw. `cxx-build`. Spike: 2 Quellseiten **mit Anschnitt** als Form-XObjects auf einen Bogen, schreiben, `qpdf --check` ok, Anschnitt sichtbar (BBox-Korrektur aus 6.4).
     - Vorab geprüft am 2026-12-06: Der `vendored`-Build von `qpdf-sys` läuft hier ohne CMake (53 s). Was je System noch offen ist und warum libjpeg statt libjpeg-turbo, steht in ADR-0018.
+    - Ergebnis: Bau und Spike-Test grün auf Linux, Windows und macOS; die Spike-PDFs sind auf allen drei Systemen Byte für Byte gleich.
   - [x] PDF-Arbeit als CLI-Kindprozess (ADR-014): Analyse und Komposition über `spork __worker`; Startkosten messen.
   - [x] `spork-render`: Worker-Protokoll (postcard-Frames, versioniert) + PDFium-Worker (pdfium-binaries via `xtask fetch-pdfium`), Thumbnails einer 1.024-Seiten-Fixture.
-  - [ ] In beiden Kandidaten zeigt die Bogenansicht 64 Thumbnails mit Pan und Zoom, Kacheln als GPU-Texturen. **Kachel-Weg messen** (Worker → Textur): fps und Zeit bis zum ersten Bild.
+  - [x] In beiden Kandidaten zeigt die Bogenansicht 64 Thumbnails mit Pan und Zoom, Kacheln als GPU-Texturen. **Kachel-Weg messen** (Worker → Textur): fps und Zeit bis zum ersten Bild.
     - Linux wird hier gemessen.
     - Für Windows und macOS baut die CI ein Spike-Programm, das seine Messwerte selbst anzeigt; der Projektinhaber startet es auf echten Rechnern. CI-Runner haben keine Grafikkarte, ihre Werte gelten nur als Untergrenze.
+    - Ergebnis: Werte aus Cloud-Umgebung und CI in ADR-0013; Werte echter Rechner über `spikes/PRUEFLISTE.md`.
   - [ ] **Toolkit-Spike (ADR-013):** In beiden Kandidaten derselbe Mini-Prototyp: Docking mit 3 Panels, Bogenansicht (oben), ein `NumberField` mit Einheiten-Ausdruck, Befehlspalette, zweites Fenster mit gespiegeltem Session-Zustand (3.3). Dazu prüfen: Screenreader (Narrator/NVDA, VoiceOver, Orca) liest Panel-Titel, Feldname und Wert; Texteingabe mit IME und Dead Keys; HiDPI 100–200 %; Lizenz (ADR-0017). Ergebnis → ADR-013.
-  - [ ] **Test-Spike:** Testschnittstelle der Kandidaten (Abfragen über den Bedienhilfen-Baum, Bild-Snapshots) in der CI auf allen drei Systemen (9.1).
+    - Stand: gebaut und gemessen, ADR-0013 (vorläufig egui). Offen bis Abnahmepunkt 1: Bildschirmleser, Tastatur, IME und HiDPI auf echten Rechnern (Prüfliste).
+  - [x] **Test-Spike:** Testschnittstelle der Kandidaten (Abfragen über den Bedienhilfen-Baum, Bild-Snapshots) in der CI auf allen drei Systemen (9.1). Ergebnis: Beide laufen auf allen drei Systemen; alle Bild-Snapshots stimmen dort mit den Linux-Vorlagen überein (ADR-0013).
   - [x] ↳ Sonnet-Subagent: libzint mit Quellen im Repo, gebaut mit `cc` ohne PNG-Ausgabe (ADR-018), + QR als Vektorpfad in die Spike-PDF.
   - [x] ↳ Sonnet-Subagent: CI-Skelett (`ci.yml`, Caching), `deny.toml` nach 9.5, Matrix Linux/Windows/macOS bei jedem PR (9.5). (Von Opus selbst geschrieben, siehe STATUS.)
   - [x] ↳ Sonnet-Subagent: `xtask gen-fixtures` v0 (10 Basis-Fixtures mit QR/Seitenzahl/Anschnittrahmen nach 9.3).
   - [ ] **Design-Prototyp** (7.12): Opus legt Aufbau und Gestaltung fest, ein Sonnet-Subagent baut ihn im gewählten Toolkit; die CI baut ihn für alle drei Systeme; Feedback in Kap. 07 einarbeiten.
+    - Stand: gebaut (`prototype/`), in den CI-Paketen, Lücken in `docs/specs/design-prototyp.md` Abschnitt 10. Offen: Feedback des Projektinhabers.
   - [ ] **Entscheidungstor mit festen Kriterien:**
     1. Canvas mit 64 Nutzen läuft auf allen drei Systemen mit mindestens 50 Bildern pro Sekunde.
     2. Das erste Vorschaubild steht nach höchstens 300 ms.
