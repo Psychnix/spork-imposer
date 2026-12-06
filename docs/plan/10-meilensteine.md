@@ -35,8 +35,8 @@
     - Für Windows und macOS baut die CI ein Spike-Programm, das seine Messwerte selbst anzeigt; der Projektinhaber startet es auf echten Rechnern. CI-Runner haben keine Grafikkarte, ihre Werte gelten nur als Untergrenze.
   - [ ] **Toolkit-Spike (ADR-013):** In beiden Kandidaten derselbe Mini-Prototyp: Docking mit 3 Panels, Bogenansicht (oben), ein `NumberField` mit Einheiten-Ausdruck, Befehlspalette, zweites Fenster mit gespiegeltem Session-Zustand (3.3). Dazu prüfen: Screenreader (Narrator/NVDA, VoiceOver, Orca) liest Panel-Titel, Feldname und Wert; Texteingabe mit IME und Dead Keys; HiDPI 100–200 %; Lizenz (ADR-0017). Ergebnis → ADR-013.
   - [ ] **Test-Spike:** Testschnittstelle der Kandidaten (Abfragen über den Bedienhilfen-Baum, Bild-Snapshots) in der CI auf allen drei Systemen (9.1).
-  - [ ] ↳ Sonnet-Subagent: libzint mit Quellen im Repo, gebaut mit `cc` ohne PNG-Ausgabe (ADR-018), + QR als Vektorpfad in die Spike-PDF.
-  - [ ] ↳ Sonnet-Subagent: CI-Skelett (`ci.yml`, Caching), `deny.toml` nach 9.5, Matrix Linux/Windows/macOS bei jedem PR (9.5).
+  - [x] ↳ Sonnet-Subagent: libzint mit Quellen im Repo, gebaut mit `cc` ohne PNG-Ausgabe (ADR-018), + QR als Vektorpfad in die Spike-PDF.
+  - [x] ↳ Sonnet-Subagent: CI-Skelett (`ci.yml`, Caching), `deny.toml` nach 9.5, Matrix Linux/Windows/macOS bei jedem PR (9.5). (Von Opus selbst geschrieben, siehe STATUS.)
   - [x] ↳ Sonnet-Subagent: `xtask gen-fixtures` v0 (10 Basis-Fixtures mit QR/Seitenzahl/Anschnittrahmen nach 9.3).
   - [ ] **Design-Prototyp** (7.12): Opus legt Aufbau und Gestaltung fest, ein Sonnet-Subagent baut ihn im gewählten Toolkit; die CI baut ihn für alle drei Systeme; Feedback in Kap. 07 einarbeiten.
   - [ ] **Entscheidungstor mit festen Kriterien:**

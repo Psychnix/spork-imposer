@@ -95,8 +95,10 @@ jobs:
       - name: Upload spike PDFs
         uses: actions/upload-artifact@v4
         with:
-          name: spike-bleed-pdf-${{ matrix.os }}
-          path: target/tmp/bleed-spike/
+          name: spike-pdfs-${{ matrix.os }}
+          path: |
+            target/tmp/bleed-spike/
+            target/tmp/qr-spike/
           if-no-files-found: error
 
   determinism:
@@ -107,12 +109,12 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: spike-bleed-pdf-*
-      - name: Compare sheet.pdf across systems
+          pattern: spike-pdfs-*
+      - name: Compare spike PDFs across systems
         run: |
-          ls -l spike-bleed-pdf-*/
-          sha256sum spike-bleed-pdf-*/sheet.pdf spike-bleed-pdf-*/source.pdf
-          cmp spike-bleed-pdf-ubuntu-24.04/sheet.pdf spike-bleed-pdf-windows-latest/sheet.pdf
-          cmp spike-bleed-pdf-ubuntu-24.04/sheet.pdf spike-bleed-pdf-macos-latest/sheet.pdf
-          cmp spike-bleed-pdf-ubuntu-24.04/source.pdf spike-bleed-pdf-windows-latest/source.pdf
-          cmp spike-bleed-pdf-ubuntu-24.04/source.pdf spike-bleed-pdf-macos-latest/source.pdf
+          sha256sum spike-pdfs-*/*/*.pdf
+          for file in bleed-spike/sheet.pdf bleed-spike/source.pdf qr-spike/sheet.pdf; do
+            for os in windows-latest macos-latest; do
+              cmp "spike-pdfs-ubuntu-24.04/$file" "spike-pdfs-$os/$file"
+            done
+          done

@@ -4,7 +4,7 @@
 
 ## Aktuell
 - **Meilenstein:** M1 Tech-Spike, Umgebung und Design-Prototyp (Block A, **Opus**) – gestartet 2026-12-06.
-- **Gerade:** libzint mit `cc`, danach der Toolkit-Spike (egui, Slint). Plan-PR #3 wartet auf Merge; die M1-Commits liegen bis dahin lokal und kommen danach in einen eigenen PR.
+- **Gerade:** Toolkit-Spike (egui, Slint) auf dem gemeinsamen Kern `spikes/spike-core`. Plan-PR #3 wartet auf Merge; die M1-Commits liegen bis dahin lokal und kommen danach in einen eigenen PR.
 - **Halt:** am Abnahmepunkt 1 (Ende M1) auf den Projektinhaber warten.
 
 ## Erledigt
@@ -22,6 +22,7 @@
 - 2026-12-06 – **gen-fixtures v0** (Sonnet-Subagent, geprüft): 11 Fixtures inkl. 1.024 Seiten; QR-Gegenprobe mit PDFium + zxing-cpp: 75 von 75 Seiten richtig.
 - 2026-12-06 – **CLI als PDF-Worker** (`spork __worker pdf`) mit neuem Crate `spork-ipc` (ADR-0019). Startkosten Linux: 1,7 ms bis zum Hello, 0,08 ms je Anfrage.
 - 2026-12-06 – **Render-Worker** mit PDFium (chromium/8179, `cargo xtask fetch-pdfium` mit SHA-256-Prüfung), Protokoll `render v1` in `spork-render`. Linux: erstes Thumbnail 7–8 ms nach dem Start, alle 1.024 Seiten (256 px) in 0,5–0,7 s. Ergebnis in ADR-0005. Die CI misst auf allen drei Systemen.
+- 2026-12-06 – **libzint 2.16.0** (Sonnet-Subagent, geprüft): Quellen im Repo, Bau mit `cc` in 1–2 s, ohne Datei- und Rasterausgabe und ohne eingebettete Schriften (vier eigene Stubs). QR-Module stimmen mit `qrcodegen` überein. Der Spike-Bogen trägt einen QR als Vektorpfad; Gegenprobe mit PDFium + zxing-cpp liest ihn richtig.
 
 ## Abweichungen vom Plan
 - Fable war nicht eingeplant. Das Review lief auf ausdrücklichen Wunsch des Projektinhabers; die Modellregel in 10.5 ist entsprechend ergänzt.
