@@ -14,7 +14,7 @@ Druckereien verarbeiten Kundendaten; Vertrauen und Datenschutz sind zentral.
 
 ## Konsequenzen
 - Vertrauen und Datenschutz.
-- Updates über `tauri-plugin-updater` mit signierten Manifesten, opt-in.
+- Updates über einen eigenen Update-Check mit signierten Manifesten, opt-in.
 - Das Diagnosepaket enthält Logs und Systeminfo, aber keine Kundendateien, und wird vom Benutzer geprüft.
 
 ## Alternativen/Fallback

@@ -13,7 +13,7 @@ Wir bauen **Spork Imposer**, ein Open-Source-Programm zum Ausschießen (Impositi
 | Produktumfang | **Desktop-App + CLI + Hotfolder-Dienst**, JDF/XJDF-Ausgabe inklusive | Benutzer |
 | Priorität | **Offset und Digitaldruck gleichwertig** | Benutzer |
 | Kern | Rust (Engine, PDF, Session, CLI, Dienst) | Plan (ADR-002) |
-| App-Shell/UI | Tauri v2 + React 19 + TypeScript + dockview; Fallback Electron | Plan (ADR-003/007) |
+| Desktop-Oberfläche | Nativ in Rust, ohne Web-Engine; Toolkit egui oder Slint, Wahl im M1-Spike (ADR-013) | Benutzer (ADR-017) |
 | PDF-Komposition | qpdf (Apache-2.0) über C++-Shim; Fallback lopdf | Plan (ADR-004) |
 | Rendering | PDFium in Worker-Prozessen; MuPDF nur optional für Separationen | Plan (ADR-005/006) |
 | i18n | Fluent, DE + EN zu 1.0 | Plan (ADR-008) |
@@ -48,9 +48,9 @@ Spork Imposer ist kein RIP und kein Farbserver: Es wandelt keine Farben um und r
 | `docs/specs/…` | von Opus geschriebene Umsetzungs-Specs für Sonnet (ab M6b) | je Meilenstein |
 
 ## 0.4 Plausibilitätscheck Größe (Auto-Compact-Sicherheit)
-Stand nach Review 1 (2026-12-05), gemessen:
+Stand 2026-12-06, gemessen:
 - Gesamtplan: rund **194.000 Zeichen** in 15 Dateien, grob 60.000 Token. Als eine Datei wäre das zu groß, um nach jedem Auto-Compact neu eingelesen zu werden. Deshalb ist er aufgeteilt.
-- Größte Dateien: `05-engine` und `04-domaenenmodell` (je rund 25 KB, rund 7.600 Token), `10-meilensteine` (rund 23 KB, rund 7.100 Token). Jede Datei bleibt unter der Grenze von etwa 8.000 Token. Das UI-Kapitel wurde dafür in `07` und `07b` geteilt.
+- Größte Dateien: `05-engine` und `04-domaenenmodell` (je rund 25 KB, rund 7.600 Token), `10-meilensteine` (rund 24 KB, rund 7.400 Token). Jede Datei bleibt unter der Grenze von etwa 8.000 Token. Das UI-Kapitel wurde dafür in `07` und `07b` geteilt.
 - **Lese-Last je Sitzung:** Index (rund 3.000 Token) + STATUS (höchstens 3.000) + der aktuelle Meilenstein (rund 1.000) + 1–3 Kapitel oder Specs (höchstens rund 15.000). Das ergibt **höchstens rund 22.000 Token**. Den Gesamtplan liest keine Sitzung.
 - Die Sitzungs-Plandatei ist nur ein kurzer Verweis; ein Auto-Compact lädt wenige hundert Token nach.
 - Regel für die Zukunft: Wächst eine Datei über 26 KB, wird sie geteilt und der Index angepasst.
@@ -70,7 +70,7 @@ Stand nach Review 1 (2026-12-05), gemessen:
 | M | Titel | Modell | Umfang | Abhängig von |
 |---|---|---|---|---|
 | M0 | Plan ins Repo & Projektrahmen | Opus | S | – |
-| M1 | Tech-Spike, Umgebung, Design-Prototyp (Entscheidungstor, Abnahmepunkt 1) | Opus (+Sonnet-Subagenten) | L | M0 |
+| M1 | Tech-Spike mit Toolkit-Wahl, Umgebung, Design-Prototyp (Entscheidungstor, Abnahmepunkt 1) | Opus (+Sonnet-Subagenten) | XL | M0 |
 | M2 | Kernmodell, Ausdrücke, Bibliothek, Session | Opus | L | M1 |
 | M3 | PDF-Ebene (Analyse, Komposition, Marken-Builder, QR-Orakel) | Opus | L | M2 |
 | M4 | Engine I: Kern-Ausschießen, Durchstich-Viewer | Opus (+Sonnet-Subagent) | XL | M2, M3 |

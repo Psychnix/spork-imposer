@@ -13,10 +13,10 @@
 | **QR-Orakel** | Fixture-Seiten mit QR (Doku/Seite/Orientierung) → Render → `rxing`-Decode je Nutzen | Richtige Seite an richtiger Stelle in richtiger Drehung – vollautomatisch |
 | Fuzzing | `cargo-fuzz` | PDF-Analyse, Job-JSON, Ausdrucksparser, Sidecar-Dateien |
 | Benchmarks | `criterion` + Budgets | Engine, Analyse, Export, Render |
-| UI-Unit | Vitest + Testing Library | Feldkomponenten, Befehlsregistry, Keymaps, Stores |
-| UI-Visuell | Playwright (**Chromium und WebKit**) + MockBridge + Storybook | Screenshots jedes Panels/Arbeitsbereichs in Dunkel/Hell, DE/EN. WebKit ist Pflicht, weil die App auf macOS und Linux in WebKit läuft |
-| Barrierefreiheit | axe-core in Playwright | Kontraste, Labels, Fokusreihenfolge je Arbeitsbereich |
-| E2E | WebdriverIO `@wdio/tauri-service` mit eingebettetem WebDriver-Plugin (laut Tauri-Doku der Weg, der auch macOS abdeckt; in M1 erproben). Rückfall: `tauri-driver` für Linux/Windows + manuelle macOS-Checkliste | Kernfluss: PDF öffnen → Vorschlag → Export |
+| UI-Unit | `cargo nextest` | Feldlogik, Befehlsregistry, Keymaps, UI-Zustand, Canvas-Kern (`spork-canvas`) |
+| UI-Visuell | Testschnittstelle des Toolkits (headless) + MockSession + Komponenten-Galerie | Bild-Snapshots jedes Panels/Arbeitsbereichs in Dunkel/Hell, DE/EN, auf allen drei Systemen |
+| Barrierefreiheit | Abfragen über den AccessKit-Baum; Kontrastprüfung der Design-Tokens; Screenreader-Durchgang je Release (Narrator/NVDA, VoiceOver, Orca) | Rollen, Namen, Fokusreihenfolge je Arbeitsbereich; Kontraste |
+| E2E | Testschnittstelle des Toolkits mit echter Session und echten Workern auf allen drei Systemen (in M1 erproben). Rückfall: Kernfluss über die CLI + manuelle Checkliste je System | Kernfluss: PDF öffnen → Vorschlag → Export |
 | Gegenprobe Renderer | `mutool draw` und Ghostscript, nur als externe Testwerkzeuge im Nightly | Ausgabe-PDFs müssen auch dort fehlerfrei rendern (kein blinder Fleck durch PDFium) |
 | Dauerlauf | Hotfolder 2 h im Nightly | kein Speicher- oder Handle-Leck |
 | Plattform-Matrix | Windows-, macOS-, Linux-CI | Unicode-, lange und UNC-Pfade; ersetzbare Quelldateien bei offenem Auftrag (Windows) |
@@ -52,11 +52,11 @@
 | App-Kaltstart | < 2 s |
 
 ## 9.5 CI (GitHub Actions)
-- `ci.yml` (jede PR): rustfmt, clippy `-D warnings` (+ ausgewählte pedantic), nextest, insta-check, `cargo deny` (Lizenzen + Advisories), TS: tsc strict, eslint, prettier, vitest, Playwright-Visuell (Linux), Build-Check Win/macOS/Linux, Bindings-Aktualität (`xtask gen-bindings --check`), Schema-Aktualität.
+- `ci.yml` (jede PR): rustfmt, clippy `-D warnings` (+ ausgewählte pedantic), nextest, insta-check, `cargo deny` (Lizenzen + Advisories), UI-Snapshots (Win/macOS/Linux), Build-Check Win/macOS/Linux, Schema-Aktualität.
 - **Abhängigkeitsregel:** Die Crates der App und des Dienstes dürfen `spork-qpdf` auch indirekt nicht linken (ADR-014). Die CI prüft das mit `cargo tree`.
 - **CI-Kosten** (Stand Dezember 2026 laut GitHub-Doku): Öffentliche Repos rechnen auf Standard-Runnern kostenlos. Ein privates Repo im Free-Tarif hat 12 USD Rechenzeit im Monat; das sind etwa 2.000 Linux-, 1.200 Windows- oder nur rund 190 macOS-Minuten. Solange das Repo privat ist, gilt deshalb: Linux bei jedem Push, Windows und macOS nur nachts, vor dem Merge eines Meilensteins und auf Zuruf. Sobald das Repo öffentlich ist, laufen alle drei bei jedem PR.
-- `nightly.yml`: Fuzzing (je Ziel 10 min), große Dateien, vollständiger Render-Diff, Benchmarks mit Verlauf, tauri-driver-E2E.
-- `release.yml` (Tag `v*`): Installer bauen (Windows MSI + NSIS, macOS DMG universal, Linux AppImage + deb + rpm + Flatpak-Manifest), signieren, SBOM (`cargo-cyclonedx` + npm), Prüfsummen, Third-Party-Notices (`cargo-about` + npm-Lizenzliste), Updater-Manifest, GitHub Release mit Changelog (`git-cliff`).
+- `nightly.yml`: Fuzzing (je Ziel 10 min), große Dateien, vollständiger Render-Diff, Benchmarks mit Verlauf, E2E-Kernfluss auf allen drei Systemen.
+- `release.yml` (Tag `v*`): Installer bauen (Windows MSI + NSIS, macOS DMG universal, Linux AppImage + deb + rpm + Flatpak-Manifest), signieren, SBOM (`cargo-cyclonedx`), Prüfsummen, Third-Party-Notices (`cargo-about`), Updater-Manifest, GitHub Release mit Changelog (`git-cliff`).
 - **Lizenz-Policy (`deny.toml`):** erlaubt MIT, Apache-2.0, BSD-2/3, ISC, Zlib, MPL-2.0, LGPL-2.1+/3, GPL-3.0, Unicode-3.0, OFL-1.1 (Fonts), BSL-1.0; **AGPL-3.0 nur** im Crate `spork-sep-worker`; verboten: GPL-2.0-only, nicht-kommerzielle und quellverfügbare Lizenzen, SSPL, proprietär, CIP4-Lizenz.
 
 ## 9.6 Definition of Done (jede Aufgabe)

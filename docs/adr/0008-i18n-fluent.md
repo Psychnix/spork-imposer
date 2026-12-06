@@ -10,7 +10,7 @@ Akzeptiert
 UI, CLI und Engine-Meldungen sollen dieselbe Übersetzungsquelle nutzen. Zu 1.0 werden Deutsch und Englisch ausgeliefert.
 
 ## Entscheidung
-**Fluent** (Project Fluent, Apache-2.0) für i18n in Rust (`fluent-rs`) **und** TypeScript (`@fluent/react`), mit gemeinsamen `.ftl`-Dateien.
+**Fluent** (Project Fluent, Apache-2.0) für i18n über `fluent-rs`, mit gemeinsamen `.ftl`-Dateien für App, CLI und Dienst. Eine TypeScript-Seite gibt es seit ADR-0017 nicht mehr.
 
 ## Konsequenzen
 - Eine Übersetzungsquelle für UI, CLI und Engine-Meldungen.
@@ -18,7 +18,7 @@ UI, CLI und Engine-Meldungen sollen dieselbe Übersetzungsquelle nutzen. Zu 1.0 
 - Jede Benutzer-Fehlermeldung erhält einen Fluent-Schlüssel.
 
 ## Alternativen/Fallback
-`i18next`.
+–
 
 ## Verweise
 - [03-architektur.md](../plan/03-architektur.md)

@@ -18,31 +18,31 @@
   - [x] `LICENSE` (GPL-3.0-Volltext), `README.md` (DE/EN-Kurzfassung, Status „in Planung“), `.gitignore`, `.editorconfig`.
 - **Abnahme:** Alle Plan-Dateien vorhanden, Index-Links stimmen, Größen dokumentiert, Commit + Push + PR.
 
-### M1 – Tech-Spike, Umgebung & Design-Prototyp `[OPUS]` · L
-- **Kontext-Einstieg:** `00-index`, `03-architektur`, `09-qualitaet` (9.1, 9.3, 9.5), `07-ui-ux` (7.1–7.3, 7.12).
+### M1 – Tech-Spike, Umgebung & Design-Prototyp `[OPUS]` · XL
+- **Kontext-Einstieg:** `00-index`, `03-architektur`, `09-qualitaet` (9.1, 9.3, 9.5), `07-ui-ux` (7.1–7.3, 7.12), ADR-0017.
 - **Aufgaben:**
-  - [ ] **Entwicklungsumgebung:** Setup-Skript der Cloud-Umgebung (Rust-Toolchain, pnpm, CMake, WebKitGTK-Entwicklungspakete, xvfb) und die nötigen Netzwerk-Freigaben (Download der PDFium-Binaries). Festhalten, was hier testbar ist (Linux-Build, Playwright) und was nur über die CI oder auf Rechnern des Projektinhabers läuft (Windows, macOS).
+  - [ ] **Entwicklungsumgebung:** Setup-Skript der Cloud-Umgebung (Rust-Toolchain, CMake, Systempakete der GUI-Toolkits für X11/Wayland, xvfb für Oberflächentests) und die nötigen Netzwerk-Freigaben (Download der PDFium-Binaries). Festhalten, was hier testbar ist (Linux-Build, Oberflächentests) und was nur über die CI oder auf Rechnern des Projektinhabers läuft (Windows, macOS).
   - [ ] ↳ Sonnet-Subagent: Cargo-Workspace mit allen Crates aus 3.2 als Skelette (lib.rs, Lints, Lizenzkopf), `rust-toolchain.toml`, `xtask`-Gerüst.
-  - [ ] ↳ Sonnet-Subagent: pnpm-Workspace, Tauri v2 + React 19 + Vite + TS strict + Tailwind v4 + dockview „Hallo Welt“ mit 3 Panels.
+  - [ ] ↳ Sonnet-Subagent: Crate `spork-app` je Toolkit-Kandidat (egui mit `egui_dock`, Slint) als „Hallo Welt“ mit 3 angedockten Panels.
   - [ ] `spork-qpdf`: cxx-Shim + vendored CMake-Build (qpdf, zlib, libjpeg-turbo, statisch) auf Win/macOS/Linux. Spike: 2 Quellseiten **mit Anschnitt** als Form-XObjects auf einen Bogen, schreiben, `qpdf --check` ok, Anschnitt sichtbar (BBox-Korrektur aus 6.4).
   - [ ] PDF-Arbeit als CLI-Kindprozess (ADR-014): Analyse und Komposition über `spork __worker`; Startkosten messen.
   - [ ] `spork-render`: Worker-Protokoll (postcard-Frames, versioniert) + PDFium-Worker (pdfium-binaries via `xtask fetch-pdfium`), Thumbnails einer 1.024-Seiten-Fixture.
-  - [ ] Canvas2D zeigt 64 Thumbnails mit Pan und Zoom. **Bitmap-Transport in drei Varianten messen** (eigenes URL-Schema, Rohbytes-Antwort, Channel): fps und Zeit bis zum ersten Bild.
+  - [ ] In beiden Kandidaten zeigt die Bogenansicht 64 Thumbnails mit Pan und Zoom, Kacheln als GPU-Texturen. **Kachel-Weg messen** (Worker → Textur): fps und Zeit bis zum ersten Bild.
     - Linux wird hier gemessen.
     - Für Windows und macOS baut die CI ein Spike-Programm, das seine Messwerte selbst anzeigt; der Projektinhaber startet es auf echten Rechnern. CI-Runner haben keine Grafikkarte, ihre Werte gelten nur als Untergrenze.
-  - [ ] **Mehrfenster-Spike:** dockview-Popout in Tauri auf allen drei Systemen; Rückfall eigenständige Fenster mit gespiegeltem Session-Zustand (3.3); Ergebnis → ADR-013.
-  - [ ] **E2E-Spike:** WebdriverIO mit eingebettetem WebDriver-Plugin auf allen drei Systemen (9.1).
+  - [ ] **Toolkit-Spike (ADR-013):** In beiden Kandidaten derselbe Mini-Prototyp: Docking mit 3 Panels, Bogenansicht (oben), ein `NumberField` mit Einheiten-Ausdruck, Befehlspalette, zweites Fenster mit gespiegeltem Session-Zustand (3.3). Dazu prüfen: Screenreader (Narrator/NVDA, VoiceOver, Orca) liest Panel-Titel, Feldname und Wert; Texteingabe mit IME und Dead Keys; HiDPI 100–200 %; Lizenz (ADR-0017). Ergebnis → ADR-013.
+  - [ ] **Test-Spike:** Testschnittstelle der Kandidaten (Abfragen über den Bedienhilfen-Baum, Bild-Snapshots) in der CI auf allen drei Systemen (9.1).
   - [ ] ↳ Sonnet-Subagent: libzint vendored + QR als Vektorpfad in die Spike-PDF.
   - [ ] ↳ Sonnet-Subagent: CI-Skelett (`ci.yml`, Caching), `deny.toml` nach 9.5, **CI-Kostenregel** aus 9.5 umgesetzt.
   - [ ] ↳ Sonnet-Subagent: `xtask gen-fixtures` v0 (10 Basis-Fixtures mit QR/Seitenzahl/Anschnittrahmen nach 9.3).
-  - [ ] **Design-Prototyp** (7.12): Opus legt Aufbau und Gestaltung fest, ein Sonnet-Subagent baut ihn; als Artefakt an den Projektinhaber; Feedback in Kap. 07 einarbeiten.
+  - [ ] **Design-Prototyp** (7.12): Opus legt Aufbau und Gestaltung fest, ein Sonnet-Subagent baut ihn im gewählten Toolkit; die CI baut ihn für alle drei Systeme; Feedback in Kap. 07 einarbeiten.
   - [ ] **Entscheidungstor mit festen Kriterien:**
     1. Canvas mit 64 Nutzen läuft auf allen drei Systemen mit mindestens 50 Bildern pro Sekunde.
     2. Das erste Vorschaubild steht nach höchstens 300 ms.
-    3. Ein zweites Fenster funktioniert auf allen drei Systemen (Popout oder Rückfall).
+    3. Ein zweites Fenster funktioniert auf allen drei Systemen (natives Fenster mit gespiegeltem Zustand).
     4. qpdf baut statisch auf allen drei Systemen; der CI-Lauf mit Cache bleibt unter 15 Minuten.
-    5. Der Prototyp sieht in WebView2, WKWebView und WebKitGTK gleich aus (Schrift, Layout).
-    - Fällt 1, 3 oder 5 auf einem System durch → Electron statt Tauri (ADR-003). Fällt 4 durch → lopdf statt qpdf (ADR-004).
+    5. Screenreader und Tastatur: Panel-Titel, Feldname und Wert werden auf allen drei Systemen vorgelesen; jedes Bedienelement ist per Tastatur erreichbar.
+    - Gewählt wird der Kandidat, der 1, 2, 3 und 5 auf allen Systemen erfüllt. Erfüllen beide, entscheiden Texteingabe, HiDPI, Aufwand fürs Docking und Lizenz. Erfüllt keiner, entscheidet der Projektinhaber am Abnahmepunkt 1 über Abstriche; eine Web-Engine bleibt ausgeschlossen (ADR-0017). Fällt 4 durch → lopdf statt qpdf (ADR-004).
 - **Abnahme:** CI grün; Spike-PDF valide mit sichtbarem Anschnitt; Messwerte und Tor-Entscheidung in den ADRs; Prototyp vom Projektinhaber kommentiert.
 - **Halt (Abnahmepunkt 1):** Rückmeldung des Projektinhabers zu Prototyp und Tor abwarten.
 
@@ -81,7 +81,7 @@
   - [ ] Creep (5.11); Anschnitt-Kappung & -Erzeugung (5.12); Markenauflösung inkl. Bedingungen & Kollisionen (5.13).
   - [ ] Issues (5.18), Statistik (5.19).
   - [ ] Aus dem Review: Lagen, Doppelnutzen, beide Arten der Kopfbindung, Reihenmodus für Schneid- und Rillautomaten, Raster per Schrittweite, Falzprodukte (5.21), Doppelseiten teilen (5.22), Ergiebigkeit, Determinismus über Plattformen (5.23).
-  - [ ] ↳ Sonnet-Subagent: **Durchstich-Viewer** in der Tauri-Shell (PDF öffnen, Vorlage wählen, Bögen ansehen, exportieren). Kein Design; er dient der Sichtprüfung der Engine und gibt dem Projektinhaber früh etwas zum Anfassen.
+  - [ ] ↳ Sonnet-Subagent: **Durchstich-Viewer** in der App mit dem gewählten Toolkit (PDF öffnen, Vorlage wählen, Bögen ansehen, exportieren). Kein Design; er dient der Sichtprüfung der Engine und gibt dem Projektinhaber früh etwas zum Anfassen.
 - **Abnahme:** Invarianten 9.2 #1–#7 grün; ≥ 50 Golden-Jobs; QR-Orakel für Rückstich 8/16/32/64 S., Klebebindung mit gemischten Falzbögen, Umschlagen/Umstülpen, Schneiden & Stapeln 1.000, Kopfbindung (Umklappen/Wenden); Engine-Benchmarks im Budget.
 
 ### M5 – Engine II: Optimierung & Spezialfälle `[OPUS]` · L
@@ -109,10 +109,10 @@
 ### M6b – UI-Verträge, Canvas-Kern, Specs `[OPUS]` · L
 - **Kontext-Einstieg:** `00-index`, `07-ui-ux`, `07b-ui-canvas-inspector-menues`, `03-architektur` (3.3–3.5).
 - **Aufgaben:**
-  - [ ] Session-RPC finalisieren (Befehle, Ereignisse, Ausschnitte, Ansichtszustand), `tauri-specta`-Bindings erzeugen, Revisionslogik.
-  - [ ] **Canvas-Kern** als eigenständige, getestete TypeScript-Bibliothek ohne React: Koordinatenräume und Transformationen, Szenengraph, Treffertest, Snapping, Zuordnung Geste → Befehl mit Transaktionen. Das ist der schwierigste Teil der Oberfläche; Sonnet baut in M8 darauf Werkzeuge und Overlays.
+  - [ ] Session-RPC finalisieren (Befehle, Ereignisse, Ausschnitte, Ansichtszustand), Revisionslogik.
+  - [ ] **Canvas-Kern** als eigenständige, getestete Rust-Crate `spork-canvas` ohne Toolkit-Abhängigkeit: Koordinatenräume und Transformationen, Szenengraph, Treffertest, Snapping, Zuordnung Geste → Befehl mit Transaktionen. Das ist der schwierigste Teil der Oberfläche; Sonnet baut in M8 darauf Werkzeuge und Overlays.
   - [ ] **Sonnet-taugliche UI-Spezifikationen** `docs/specs/ui/*.md`. Je Panel (7.4) und Arbeitsbereich: angezeigte Daten, aufgerufene Befehle, Zustände (leer, lädt, Fehler), Tastenkürzel, Abnahmetests. Je Menübefehl (7.7) der RPC-Aufruf. Diese Specs sind der Schlüssel für die günstige Sonnet-Umsetzung.
-  - [ ] MockBridge-Fixtures: aufgezeichnete Antworten des Kerns für rund 20 Referenzaufträge.
+  - [ ] MockSession-Fixtures: aufgezeichnete Antworten des Kerns für rund 20 Referenzaufträge.
   - [ ] Hotfolder-Spezifikation auf Implementierungsniveau `docs/specs/hotfolder.md` (Zustandsautomat, Journal, Fehlerfälle, Tests).
   - [ ] Design-Prototyp auf den Stand der Specs bringen (7.12).
 - **Abnahme:** Vollständigkeits-Checkliste: jedes Panel, jeder Menübefehl, jede Geste hat eine Spec; Canvas-Kern-Tests grün.
@@ -123,14 +123,14 @@
 
 ### M7 – App-Shell & Designsystem `[SONNET]` · L
 - **Kontext-Einstieg:** `00-index`, `07-ui-ux` (7.1–7.3, 7.9), `07b-ui-canvas-inspector-menues` (7.7), `docs/specs/ui/shell.md`, `03-architektur` (3.4, 3.5).
-- **Aufgaben:** Tauri-Verdrahtung (Commands, Events, Custom-Protocol, Fensterzustand), native macOS-Menüleiste + eigene Titelleiste Win/Linux; Bridge + Stores; Design-Tokens, Themes, Komponentenbibliothek inkl. aller Feldkomponenten (7.6) in Storybook; Fluent-Integration; Befehlsregistry + Keymaps (2 Presets, Import/Export) + Befehlspalette (Befehle, Einstellungssuche, Panels, Bögen, Dateien) mit angehefteten Befehlen + Parameterschema der Befehle (4.9); dockview-Arbeitsbereiche (7 Standard), Persistenz, Popout, Fokusmodus; Statusleiste mit Hinweisen; Aufgaben-Center, Toasts; Einstellungsseite mit Suche.
+- **Aufgaben:** Session-Anbindung (Befehle, Ereignisse, Fensterzustand), native macOS-Menüleiste + eigene Titelleiste Win/Linux; Session-Client + UI-Zustand; Design-Tokens, Themes, Komponentenbibliothek inkl. aller Feldkomponenten (7.6) in der Komponenten-Galerie; Fluent-Integration; Befehlsregistry + Keymaps (2 Presets, Import/Export) + Befehlspalette (Befehle, Einstellungssuche, Panels, Bögen, Dateien) mit angehefteten Befehlen + Parameterschema der Befehle (4.9); Dock-Arbeitsbereiche (7 Standard), Persistenz, Popout, Fokusmodus; Statusleiste mit Hinweisen; Aufgaben-Center, Toasts; Einstellungsseite mit Suche.
 - **Abnahme:** Visuelle Baselines Shell (Dunkel/Hell, DE/EN); alle Menübefehle aus 7.7 registriert und in der Befehlspalette; komplette Tastaturbedienung.
 
 ### M8 – Canvas `[SONNET]` · L
 - **Kontext-Einstieg:** `00-index`, `07b-ui-canvas-inspector-menues` (7.5), `docs/specs/ui/canvas.md`, `03-architektur` (3.5).
 - **Aufgaben:** Baut auf dem Canvas-Kern aus M6b auf (Koordinaten, Treffertest, Snapping und Gesten sind dort fertig und getestet). Renderer & Kachel-Pipeline (LOD), Ansichtsmodi, alle Overlays, Werkzeuge (Auswahl, Hand, Zoom, Zuweisen, Transformieren, Hilfslinie, Messen, Marke/Text), Snapping + Ausrichthilfen mit Abstandsanzeige, Inline-Maße, Ziehen von Stegen/Rändern als Transaktionen, Hover-Karte, Kontextmenüs.
 - **↳ Opus-Eskalation:** wenn das 60-fps-Budget nach zwei Optimierungsrunden verfehlt wird.
-- **Abnahme:** Performance-Budget (9.4); jede Geste = genau ein Undo-Schritt; Playwright-Interaktionstests mit MockBridge.
+- **Abnahme:** Performance-Budget (9.4); jede Geste = genau ein Undo-Schritt; Interaktionstests über die Testschnittstelle des Toolkits mit MockSession.
 
 ### M9 – Kern-Panels & Schnellstart `[SONNET]` · L
 - **Kontext-Einstieg:** `00-index`, `07-ui-ux` (7.4, 7.8), `07b-ui-canvas-inspector-menues` (7.6), `docs/specs/ui/panels-core.md`.
@@ -139,7 +139,7 @@
 
 ### M10 – Fach-Panels `[SONNET]` · L
 - **Kontext-Einstieg:** `00-index`, `07-ui-ux` (7.4), `docs/specs/ui/panels-domain.md`, `02-feature-katalog`.
-- **Aufgaben:** Marken-Liste/-Editor + Markensätze; Variable Daten; Falzschema-Editor + 3D-Vorschau (three.js); Sammelform-Editor (Items, Mengen, Ergebnis); Kacheln; Schnittplan-Ansicht; Ausgabe-Arbeitsbereich (Profile, Dateiliste-Vorschau, Datenexporte, exakte Ausgabevorschau); Statistik & Kosten; Kalibrier-Assistent der Duplex-Passerkorrektur.
+- **Aufgaben:** Marken-Liste/-Editor + Markensätze; Variable Daten; Falzschema-Editor + 3D-Vorschau (`wgpu`); Sammelform-Editor (Items, Mengen, Ergebnis); Kacheln; Schnittplan-Ansicht; Ausgabe-Arbeitsbereich (Profile, Dateiliste-Vorschau, Datenexporte, exakte Ausgabevorschau); Statistik & Kosten; Kalibrier-Assistent der Duplex-Passerkorrektur.
 - **Abnahme:** Jede Funktion mit Status 1.0 aus Kap. 02 ist in der UI erreichbar (Funktions-Checkliste abgehakt); visuelle Tests.
 
 ### M11 – Persistenz, Robustheit, Onboarding `[SONNET]` · M
@@ -154,7 +154,7 @@
 
 ### M13 – Packaging, Doku, Übersetzung `[SONNET]` · M
 - **Kontext-Einstieg:** `00-index`, `09-qualitaet` (9.5, 9.7), `11-open-source`.
-- **Aufgaben:** Installer 3 OS, Updater (opt-in), Signier-Hooks (Secrets dokumentiert), Third-Party-Notices, SBOM; Benutzerhandbuch DE/EN (Starlight, offline mitgeliefert, `F1`-Anker), Entwicklerdoku, Weblate-Konfiguration, i18n-Vollständigkeit in CI, Projektwebsite (GitHub Pages). Verteilkanäle: winget, Homebrew-Cask, Flathub.
+- **Aufgaben:** Installer 3 OS, Updater (opt-in), Signier-Hooks (Secrets dokumentiert), Third-Party-Notices, SBOM; Benutzerhandbuch DE/EN (mdBook, offline mitgeliefert, `F1`-Anker), Entwicklerdoku, Weblate-Konfiguration, i18n-Vollständigkeit in CI, Projektwebsite (GitHub Pages). Verteilkanäle: winget, Homebrew-Cask, Flathub.
 - **Abnahme:** Installierbare Artefakte aus CI für 3 OS; Doku-Site baut; 100 % DE/EN-Schlüssel.
 
 ## Block C – `[OPUS]` Härtung, Separationen, Audit (M14)
@@ -166,8 +166,8 @@
   - [ ] `spork-sep-worker` (MuPDF, AGPL, eigene LICENSE/NOTICE): Separationen, Überdrucken-Vorschau, Farbauftrag/TAC, CIP3-Farbzonen-Vorschaubilder; Spec für das Separationen-Panel.
   - [ ] Engine-Backlog aus Block B abarbeiten.
   - [ ] Realkorpus-Tests, Fuzzing-Kampagne, Profiling & Performance-Fixes.
-  - [ ] Sicherheitsreview (Tauri-Capabilities, IPC, Hotfolder, ZIP, XML, Pfade) + Fixes.
-  - [ ] UX-Audit: Playwright-Screenshots aller Arbeitsbereiche, Prüfung gegen 7.1/7.11; Funktions-Checkliste (Kap. 02) – mit `/code-review` auf Hochrisiko-Code aus Block B (Canvas-Transaktionen, IPC-Races).
+  - [ ] Sicherheitsreview (Session-Schnittstelle, Socket des Dienstes, Hotfolder, ZIP, XML, Pfade) + Fixes.
+  - [ ] UX-Audit: Bild-Snapshots aller Arbeitsbereiche, Prüfung gegen 7.1/7.11; Funktions-Checkliste (Kap. 02) – mit `/code-review` auf Hochrisiko-Code aus Block B (Canvas-Transaktionen, Nebenläufigkeit zwischen Oberfläche und Session).
   - [ ] Ergebnis: `docs/specs/rc-fixes.md` – priorisierte, Sonnet-taugliche Aufgaben.
 - **Abnahme:** Keine offenen Error-Befunde in Engine/PDF/Security; Fix-Liste vollständig spezifiziert.
 
@@ -208,7 +208,7 @@ Die Oberfläche entsteht spät. Damit Überraschungen früh auffallen, gibt es f
 
 | Wann | Was liegt vor | Wer |
 |---|---|---|
-| nach M1 | Design-Prototyp, Messwerte, Tor-Entscheidung | Projektinhaber (Abnahmepunkt 1) |
+| nach M1 | Design-Prototyp, Messwerte, Toolkit-Wahl und Tor-Entscheidung | Projektinhaber (Abnahmepunkt 1) |
 | nach M5 | ausgeschossene PDFs aus der CLI, Durchstich-Viewer | Projektinhaber (Abnahmepunkt 2), fachliche Prüfung an echten Aufträgen |
 | nach M6a | **0.1 Technical Preview** (nur CLI) | Tester |
 | nach M6b | Specs und aktualisierter Prototyp | Projektinhaber (Abnahmepunkt 3) |

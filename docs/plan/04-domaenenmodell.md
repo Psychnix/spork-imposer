@@ -213,7 +213,7 @@ struct JobStats { sheets, plates, sides, utilization: f64, waste_area, cuts: u32
 | `hotfolders.toml` | TOML | Hotfolder-Konfiguration |
 | `settings.json` | JSON | Benutzereinstellungen |
 | `keymap.json` | JSON | Tastenbelegung |
-| `workspaces/*.json` | JSON (dockview-Serialisierung + Metadaten) | Arbeitsbereiche |
+| `workspaces/*.json` | JSON (Dock-Layout + Metadaten) | Arbeitsbereiche |
 | `*.spork-settings` | ZIP: `settings.json` + `keymap.json` + `workspaces/` + Benutzer-Bibliothek | Einstellungen sichern und wiederherstellen, auch auf einem anderen Rechner |
 - **Relink:** Fehlende Quelle → Suche relativ, dann absolut, dann gleicher Dateiname im Jobordner, dann Dialog „Neu verknüpfen“ (Hash-Abweichung → Warnung + Seitenzahl-Vergleich).
 - **Quellen ersetzen** (neue Kundenversion): Der Ersetzen-Befehl erhält Layouts und Seitenzuordnung; Seitenanzahl-Differenz → Dialog mit Optionen (anhängen/abschneiden/Vakat).

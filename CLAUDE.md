@@ -38,7 +38,7 @@ Lizenz GPL-3.0-or-later. Plattformen Windows, macOS und Linux. Der verbindliche 
 - Den ganzen Plan in den Kontext laden.
 
 ## Befehle
-Noch kein Code. Build- und Testbefehle kommen in M1 hierher (`cargo xtask …`, `pnpm …`).
+Noch kein Code. Build- und Testbefehle kommen in M1 hierher (`cargo xtask …`).
 
 ## Struktur (Ziel, siehe `docs/plan/03-architektur.md` Abschnitt 3.2)
-`crates/` (Rust-Kern) · `app/src-tauri` und `app/ui` (Desktop-App) · `resources/` (Bibliothek, Schriften, i18n) · `schema/` · `fixtures/` · `xtask/` · `docs/` (plan, adr, specs, user, dev).
+`crates/` (Rust-Kern) · `app/` (Desktop-App in Rust, ADR-0017) · `resources/` (Bibliothek, Schriften, i18n) · `schema/` · `fixtures/` · `xtask/` · `docs/` (plan, adr, specs, user, dev).

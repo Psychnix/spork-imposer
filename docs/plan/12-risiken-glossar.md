@@ -4,7 +4,7 @@
 | # | Risiko | W/A | Gegenmaßnahme |
 |---|---|---|---|
 | R1 | qpdf-C++-Build (cxx, CMake, statisch) auf 3 OS zu aufwendig/fragil | M/H | Spike in M1 mit Entscheidungstor; Fallback lopdf + eigene Konvertierung |
-| R2 | WebKitGTK (Linux) Canvas-Performance schwach | M/M | Canvas2D statt WebGL, native Kacheln; Messung in M1; Fallback Electron (UI shell-agnostisch) |
+| R2 | Rust-GUI-Toolkits weniger ausgereift (Docking, Texteingabe, große Canvas-Flächen) | M/M | Toolkit-Spike mit zwei Kandidaten und festen Kriterien in M1 (ADR-013); Canvas-Kern ohne Toolkit-Abhängigkeit (`spork-canvas`); Rückfall: der andere Kandidat |
 | R3 | PDF-Randfälle (defekte Dateien, exotische Strukturen) führen zu falscher Ausgabe | H/H | qpdf-Reparatur, Fuzzing, QR-Orakel, Realkorpus in M14, „nie rastern/konvertieren“-Regel |
 | R4 | PDFium-Prebuilt-Binaries (Verfügbarkeit, Versionen, Lizenzdateien) | L/M | Version pinnen, Checksummen, Lizenz-Notices; Worker-Abstraktion erlaubt Austausch |
 | R5 | AGPL-Komponente (MuPDF) „infiziert“ Hauptprogramm | L/H | Strikte Prozessgrenze, eigener Crate, `cargo deny`-Regel; keine Rechtsberatung – vor 1.0 juristisch prüfen lassen (Empfehlung) |
@@ -12,12 +12,12 @@
 | R7 | Code-Signierung (Apple 99 USD/Jahr; SignPath-Antrag) | M/M | Früh beantragen (M13); unsignierte Builds mit Anleitung als Übergang |
 | R8 | ICC-Profile: Weitergabe-Lizenzen (z. B. ECI) unklar | M/L | Keine Profile mitliefern; Benutzer wählt eigene; Systempfade durchsuchen |
 | R9 | Scope-Creep durch 2.x-Wünsche | H/M | Feature-Katalog (Kap. 02) mit Release-Zuordnung ist verbindlich; Änderungen nur per ADR |
-| R10 | Sonnet-UI-Qualität/Konsistenz | M/M | Prototyp (M1), Opus-Specs und Canvas-Kern (M6b), Designsystem + Storybook, visuelle Tests, Opus-UX-Audit (M14) |
+| R10 | Sonnet-UI-Qualität/Konsistenz | M/M | Prototyp (M1), Opus-Specs und Canvas-Kern (M6b), Designsystem + Komponenten-Galerie, visuelle Tests, Opus-UX-Audit (M14) |
 | R11 | Fremdmaterial mit unklaren Rechten (Code, Schriften, Icons, Bilder, Beispieldateien, Katalog- und Rasterdaten wie Falzschemata oder Etikettenraster) | L/H | Lizenz-Policy 9.5 (`cargo deny`); Quelle und Lizenz je Datei (`fixtures/CORPUS.md`, Drittsoftware-Hinweise); fremde Dateiformate nur nach veröffentlichter Spezifikation (8.8) |
 | R12 | Performance bei sehr großen Jobs (VDP 100k, 2 GB) | M/M | Streaming, Budgets in CI, Nightly mit großen Dateien |
 | R13 | Typst als Bibliothek zu groß/instabile API | M/L | Version pinnen; Fallback eigener Bericht-Builder |
 | R14 | Kontextverlust zwischen Sitzungen | M/M | Plan in kleinen Dateien, STATUS.md, Wiedereinstiegs-Protokoll 10.6, Specs |
-| R15 | Zweites Fenster (Popout) in Tauri nicht tragfähig | M/M | M1-Spike; Zustand liegt in der Session, eigenständige Fenster als Rückfall; sonst Electron |
+| R15 | Zweites Fenster im gewählten Toolkit nicht tragfähig | M/M | Teil des Toolkit-Spikes in M1; der Zustand liegt in der Session, Fenster sind nur Ansichten |
 | R16 | Vorschau weicht farblich vom Druck ab (PDFium ohne Farbmanagement und Überdrucken) | H/M | fester Hinweis an der Vorschau; Separations-Worker; nie als Proof bewerben |
 | R17 | PDF/X-Kennung ohne echte Konformität | M/H | Kennung nur nach Voraussetzungsprüfung; vollständiger PDF/X-Preflight der Beispielausgaben (Release-Checkliste 9.7) |
 | R18 | CI-Minuten bei privatem Repo (macOS nur rund 190 Minuten im Monat) | H/M | Kostenregel 9.5; Repo öffentlich (12.2 Nr. 6) |
@@ -26,7 +26,7 @@
 | R21 | Datenschutz bei variablen Daten (Cache, Protokolle, erledigte Dateien) | M/H | 3.6, Aufbewahrungsfristen 8.3, keine Inhalte in Protokollen |
 | R22 | Kunden-PDF bringt einen Parser zum Absturz oder Hänger | M/H | Prozessisolation (ADR-014), Zeit- und Speicherlimits, Fuzzing |
 | R23 | Engine-Schnittstelle passt nicht zum Bedarf der Oberfläche (UI kommt spät) | M/M | Durchstich-Viewer in M4, Canvas-Kern und Specs von Opus in M6b, Engine-Backlog |
-| R24 | `tauri-specta` bleibt Release Candidate oder bricht | M/L | Version festnageln; Rückfall `specta` mit eigenem Generator |
+| R24 | Barrierefreiheit (Screenreader) in Rust-GUIs lückenhaft | M/H | Kriterium 5 im M1-Tor; AccessKit-Abfragen in den Tests; Struktur-Panel als Canvas-Alternative; Screenreader-Durchgang je Release |
 | R25 | Fachliche Fehler, die kein Test findet (z. B. falsche Annahme über eine Falzart) | M/H | Abnahmepunkt 2 mit echten Aufträgen, Beta bei Druckereien, Falzdummy zum Ausdrucken |
 
 ## 12.2 Offene Punkte (vor dem jeweiligen Meilenstein klären)
@@ -34,7 +34,7 @@
 2. Beta-Tester (Druckereien) – vor M15.
 3. Pictogramm-Lizenz (GPL vs. CC-BY-SA) – M13.
 4. Juristische Kurzprüfung AGPL-Worker-Trennung – vor M15.
-5. Mehrfenster-Technik (dockview-Popout oder eigenständige Fenster): Entscheidung mit dem Projektinhaber am Abnahmepunkt 1 – Ergebnis ADR-013.
+5. Wahl des GUI-Toolkits (egui oder Slint, einschließlich Mehrfenster): Entscheidung mit dem Projektinhaber am Abnahmepunkt 1 – Ergebnis ADR-013.
 6. Sichtbarkeit des Repos: öffentlich, entschieden vor M1 (kostenlose CI auf allen drei Systemen, Voraussetzung für die Signierung).
 7. Welche Betriebssysteme stehen beim Projektinhaber für manuelle Tests bereit (Windows, macOS, Linux)? – vor M1.
 8. Lizenzform: Der Plan nimmt „GPL-3.0 **oder später**“ an. Bitte bestätigen oder auf „nur 3.0“ ändern – vor dem ersten öffentlichen Release.
