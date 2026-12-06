@@ -20,8 +20,8 @@
 | R15 | Zweites Fenster im gewählten Toolkit nicht tragfähig | M/M | Teil des Toolkit-Spikes in M1; der Zustand liegt in der Session, Fenster sind nur Ansichten |
 | R16 | Vorschau weicht farblich vom Druck ab (PDFium ohne Farbmanagement und Überdrucken) | H/M | fester Hinweis an der Vorschau; Separations-Worker; nie als Proof bewerben |
 | R17 | PDF/X-Kennung ohne echte Konformität | M/H | Kennung nur nach Voraussetzungsprüfung; vollständiger PDF/X-Preflight der Beispielausgaben (Release-Checkliste 9.7) |
-| R18 | CI-Minuten bei privatem Repo (macOS nur rund 190 Minuten im Monat) | H/M | Kostenregel 9.5; Repo öffentlich (12.2 Nr. 6) |
-| R19 | Windows und macOS sind in der Cloud-Umgebung nicht direkt testbar | H/M | CI, Spike-Programme zum Herunterladen, Rechner des Projektinhabers |
+| R18 | CI-Minuten bei privatem Repo | erledigt | Repo öffentlich, Standard-Runner auf allen drei Systemen kostenlos (9.5, 12.2 Nr. 6) |
+| R19 | Windows und macOS sind in der Cloud-Umgebung nicht direkt testbar | H/M | CI auf allen drei Systemen bei jedem PR, Spike-Programme zum Herunterladen, Rechner des Projektinhabers (CI-Runner haben keine echte Grafikkarte und kein Windows 10, 9.5) |
 | R20 | Das UI-Konzept gefällt in echt nicht (bisher nur Text) | M/H | Prototyp in M1, Abnahmepunkte 1 und 3 |
 | R21 | Datenschutz bei variablen Daten (Cache, Protokolle, erledigte Dateien) | M/H | 3.6, Aufbewahrungsfristen 8.3, keine Inhalte in Protokollen |
 | R22 | Kunden-PDF bringt einen Parser zum Absturz oder Hänger | M/H | Prozessisolation (ADR-014), Zeit- und Speicherlimits, Fuzzing |
