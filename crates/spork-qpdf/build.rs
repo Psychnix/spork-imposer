@@ -113,6 +113,9 @@ fn c_build(msvc: bool) -> cc::Build {
     }
     if msvc {
         build.define("_CRT_SECURE_NO_WARNINGS", None);
+    } else {
+        // Same floating-point results on every system (ADR-0016): no fused multiply-add.
+        build.flag("-ffp-contract=off");
     }
     build
 }
@@ -131,7 +134,7 @@ fn cpp_build(mut build: cc::Build, msvc: bool) -> cc::Build {
             .define("_CRT_SECURE_NO_WARNINGS", None)
             .define("NOMINMAX", None);
     } else {
-        build.flag("-std=c++20");
+        build.flag("-std=c++20").flag("-ffp-contract=off");
     }
     build
 }
