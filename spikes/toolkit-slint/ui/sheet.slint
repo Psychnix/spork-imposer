@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import { Theme } from "theme.slint";
+import { Ui } from "state.slint";
+
+// The sheet view: grey canvas, white sheet, one cell per placement with its thumbnail.
+// Camera values (`Ui.zoom`, `Ui.pan-x`, `Ui.pan-y`) belong to the window. Wheel zooms
+// towards the pointer, dragging pans, a click selects.
+export component SheetView inherits Rectangle {
+    property <length> drag-pan-x;
+    property <length> drag-pan-y;
+
+    background: Theme.canvas;
+    clip: true;
+    accessible-role: AccessibleRole.none;
+
+    init => {
+        Ui.canvas-w = self.width;
+        Ui.canvas-h = self.height;
+    }
+    changed width => {
+        Ui.canvas-w = self.width;
+        Ui.resized();
+    }
+    changed height => {
+        Ui.canvas-h = self.height;
+        Ui.resized();
+    }
+
+    function zoom-at(mx: length, my: length, factor: float) {
+        let new-zoom = Math.clamp(Ui.zoom * factor, 0.02, 24);
+        let f = new-zoom / Ui.zoom;
+        Ui.pan-x = mx - (mx - Ui.pan-x) * f;
+        Ui.pan-y = my - (my - Ui.pan-y) * f;
+        Ui.zoom = new-zoom;
+        Ui.fit-mode = false;
+    }
+
+    scope := FocusScope {
+        accessible-role: AccessibleRole.none;
+        key-pressed(event) => {
+            if (event.text == Key.LeftArrow) {
+                Ui.select-step(-1);
+                return accept;
+            }
+            if (event.text == Key.RightArrow) {
+                Ui.select-step(1);
+                return accept;
+            }
+            if (event.text == Key.UpArrow) {
+                Ui.select-step(-8);
+                return accept;
+            }
+            if (event.text == Key.DownArrow) {
+                Ui.select-step(8);
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    // The sheet.
+    Rectangle {
+        x: Ui.pan-x;
+        y: Ui.pan-y;
+        width: Ui.sheet-w * Ui.zoom * 1px;
+        height: Ui.sheet-h * Ui.zoom * 1px;
+        background: Theme.sheet;
+        accessible-role: AccessibleRole.none;
+    }
+
+    for cell[i] in Ui.cells: Rectangle {
+        x: Ui.pan-x + cell.x * Ui.zoom * 1px;
+        y: Ui.pan-y + cell.y * Ui.zoom * 1px;
+        width: cell.w * Ui.zoom * 1px;
+        height: cell.h * Ui.zoom * 1px;
+        background: cell.has-image ? Theme.sheet : Theme.placeholder;
+        border-width: 1px;
+        border-color: Theme.cell-outline;
+        accessible-role: AccessibleRole.button;
+        accessible-label: cell.label;
+        accessible-checkable: true;
+        accessible-checked: i == Ui.selected;
+        accessible-action-default => {
+            Ui.select(i);
+        }
+
+        if !cell.has-image: Text {
+            text: cell.placeholder;
+            color: Theme.placeholder-text;
+            font-size: Math.max(9px, Math.min(24px, 16px * Ui.zoom));
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            accessible-role: AccessibleRole.none;
+        }
+        if cell.has-image: Image {
+            x: (cell.ix - cell.x) * Ui.zoom * 1px;
+            y: (cell.iy - cell.y) * Ui.zoom * 1px;
+            width: cell.iw * Ui.zoom * 1px;
+            height: cell.ih * Ui.zoom * 1px;
+            source: cell.image;
+            image-fit: fill;
+            accessible-role: AccessibleRole.none;
+        }
+    }
+
+    // Selection: accent colour and a thick outline, drawn on top.
+    if Ui.selected >= 0 && Ui.selected < Ui.cells.length: Rectangle {
+        x: Ui.pan-x + Ui.cells[Ui.selected].x * Ui.zoom * 1px - 2px;
+        y: Ui.pan-y + Ui.cells[Ui.selected].y * Ui.zoom * 1px - 2px;
+        width: Ui.cells[Ui.selected].w * Ui.zoom * 1px + 4px;
+        height: Ui.cells[Ui.selected].h * Ui.zoom * 1px + 4px;
+        border-width: 4px;
+        border-color: Theme.accent;
+        accessible-role: AccessibleRole.none;
+    }
+
+    // Pointer input on top of everything.
+    area := TouchArea {
+        accessible-role: AccessibleRole.none;
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.left && event.kind == PointerEventKind.down) {
+                root.drag-pan-x = Ui.pan-x;
+                root.drag-pan-y = Ui.pan-y;
+                scope.focus();
+            }
+            if (event.button == PointerEventButton.left && event.kind == PointerEventKind.up
+                && Math.abs(self.mouse-x - self.pressed-x) < 4px && Math.abs(self.mouse-y - self.pressed-y) < 4px) {
+                Ui.cell-clicked((self.mouse-x - Ui.pan-x) / (Ui.zoom * 1px), (self.mouse-y - Ui.pan-y) / (Ui.zoom * 1px));
+            }
+        }
+        moved => {
+            if (self.pressed && (Math.abs(self.mouse-x - self.pressed-x) >= 4px || Math.abs(self.mouse-y - self.pressed-y) >= 4px)) {
+                Ui.pan-x = root.drag-pan-x + self.mouse-x - self.pressed-x;
+                Ui.pan-y = root.drag-pan-y + self.mouse-y - self.pressed-y;
+                Ui.fit-mode = false;
+            }
+        }
+        scroll-event(event) => {
+            root.zoom-at(self.mouse-x, self.mouse-y, Math.exp(event.delta-y / 1px * 0.0015));
+            return accept;
+        }
+    }
+
+    // Visible keyboard focus.
+    Rectangle {
+        border-width: scope.has-focus ? 2px : 0px;
+        border-color: Theme.focus;
+        accessible-role: AccessibleRole.none;
+    }
+}
