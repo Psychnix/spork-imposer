@@ -75,13 +75,20 @@ impl Expression {
         let mut node =
             parser::parse(body, style).map_err(|e| ExprError::new(e.kind, e.span.shift(offset)))?;
         node.shift(offset);
-        Ok(Self {
+        let expr = Self {
             source: source.to_owned(),
             node,
-        })
+        };
+        if style == DecimalStyle::Point || Self::parse(source).is_ok_and(|p| p.node == expr.node) {
+            return Ok(expr);
+        }
+        // Decimal-comma input that reads differently in stored syntax (`3,5mm`, `max(3; 4)`)
+        // keeps the canonical text, so that saving and loading give the same expression.
+        Self::parse(&expr.canonical())
     }
 
-    /// The text as written.
+    /// The stored text: as written, except for decimal-comma input that reads differently
+    /// in stored syntax, which is kept in canonical form.
     #[must_use]
     pub fn source(&self) -> &str {
         &self.source

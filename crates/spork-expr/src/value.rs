@@ -211,11 +211,40 @@ pub enum FormatSpec {
 }
 
 impl FormatSpec {
+    /// The largest width a number format may ask for.
+    pub const MAX_WIDTH: usize = 100;
+    /// The most decimal places a number or length format may ask for.
+    pub const MAX_PRECISION: usize = 20;
+
     /// Parses `"%Y-%m"`, `"03"`, `"8.2"`, `".1"`, `"mm"`, `"in.3"`.
     ///
     /// # Errors
-    /// [`ErrorKind::BadFormat`] if the text fits none of these.
+    /// [`ErrorKind::BadFormat`] if the text fits none of these, or asks for more than
+    /// [`Self::MAX_WIDTH`] characters or [`Self::MAX_PRECISION`] decimal places.
     pub fn parse(spec: &str) -> Result<Self, ErrorKind> {
+        let parsed = Self::parse_unchecked(spec)?;
+        if parsed.in_bounds() {
+            Ok(parsed)
+        } else {
+            Err(ErrorKind::BadFormat(spec.to_owned()))
+        }
+    }
+
+    /// Width and precision within the limits; they keep a template from asking for
+    /// unbounded memory.
+    fn in_bounds(&self) -> bool {
+        let (width, precision) = match self {
+            Self::Date(_) => (None, None),
+            Self::Number {
+                width, precision, ..
+            } => (*width, *precision),
+            Self::Length { precision, .. } => (None, *precision),
+        };
+        width.is_none_or(|w| w <= Self::MAX_WIDTH)
+            && precision.is_none_or(|p| p <= Self::MAX_PRECISION)
+    }
+
+    fn parse_unchecked(spec: &str) -> Result<Self, ErrorKind> {
         let bad = || ErrorKind::BadFormat(spec.to_owned());
         if spec.contains('%') {
             return Ok(Self::Date(spec.to_owned()));
@@ -254,7 +283,8 @@ impl FormatSpec {
     /// Formats `value`.
     ///
     /// # Errors
-    /// [`ErrorKind::BadFormat`] if the specification does not fit the value.
+    /// [`ErrorKind::BadFormat`] if the specification does not fit the value or exceeds the
+    /// limits of [`Self::parse`].
     pub fn apply(
         &self,
         value: &Value,
@@ -262,6 +292,9 @@ impl FormatSpec {
         spec_text: &str,
     ) -> Result<String, ErrorKind> {
         let bad = || ErrorKind::BadFormat(spec_text.to_owned());
+        if !self.in_bounds() {
+            return Err(bad());
+        }
         match (self, value) {
             (Self::Date(spec), Value::DateTime(d)) => d.format(spec),
             (
@@ -374,5 +407,41 @@ mod tests {
                 .apply(&Value::Str("abc".into()), point, "03")
                 .is_err()
         );
+    }
+
+    #[test]
+    fn widths_and_precisions_are_bounded() {
+        assert_eq!(fmt_ok("0100", 1.0).len(), 100);
+        assert_eq!(fmt_ok(".20", 1.0).len(), 22);
+        for spec in [
+            "101",
+            "18446744073709551615",
+            "99999999999999999999",
+            ".21",
+            "mm.21",
+        ] {
+            assert_eq!(
+                FormatSpec::parse(spec),
+                Err(ErrorKind::BadFormat(spec.to_owned())),
+                "{spec}"
+            );
+        }
+        let built = FormatSpec::Number {
+            zero: false,
+            width: Some(usize::MAX),
+            precision: None,
+        };
+        assert!(
+            built
+                .apply(&Value::Number(1.0), DecimalStyle::Point, "x")
+                .is_err()
+        );
+    }
+
+    fn fmt_ok(spec: &str, n: f64) -> String {
+        FormatSpec::parse(spec)
+            .unwrap()
+            .apply(&Value::Number(n), DecimalStyle::Point, spec)
+            .unwrap()
     }
 }

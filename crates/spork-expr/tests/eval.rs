@@ -135,3 +135,20 @@ fn serde_keeps_the_source() {
     );
     assert!(serde_json::from_str::<Expression>(r#""1 +""#).is_err());
 }
+
+#[test]
+fn decimal_comma_input_is_stored_so_that_it_reloads() {
+    for (input, stored) in [
+        ("3,5mm + 1mm", "3.5mm + 1mm"),
+        ("max(3; 4,5)", "max(3, 4.5)"),
+        ("=a4.w / 2", "=a4.w / 2"),
+        ("'a,b' == x", "'a,b' == x"),
+    ] {
+        let e = Expression::parse_with(input, DecimalStyle::Comma).unwrap();
+        assert_eq!(e.source(), stored, "{input}");
+        let json = serde_json::to_string(&e).unwrap();
+        let back: Expression = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, e, "{input}");
+        assert_eq!(back.canonical(), e.canonical(), "{input}");
+    }
+}

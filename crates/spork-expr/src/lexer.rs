@@ -211,7 +211,11 @@ fn unit_after(text: &str) -> Option<(Unit, usize)> {
             .take_while(u8::is_ascii_digit)
             .count();
         len += 1 + digits;
-        if word[len..].len() >= 3 && word[len..len + 3].eq_ignore_ascii_case("dpi") {
+        // Compare bytes: the next three bytes need not end on a character boundary.
+        if word.as_bytes()[len..]
+            .get(..3)
+            .is_some_and(|b| b.eq_ignore_ascii_case(b"dpi"))
+        {
             len += 3;
         }
         if word[len..].chars().next().is_some_and(is_ident_continue) {
@@ -297,6 +301,9 @@ mod tests {
             ]
         );
         assert!(lex("3x", DecimalStyle::Point).is_err());
+        // A multi-byte character right after `px@300` is an error, not a panic.
+        assert!(lex("1px@300\u{1F4A5}", DecimalStyle::Point).is_err());
+        assert!(lex("1px@300d\u{e9}i", DecimalStyle::Point).is_err());
     }
 
     #[test]

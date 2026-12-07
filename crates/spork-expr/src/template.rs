@@ -467,6 +467,18 @@ mod tests {
     }
 
     #[test]
+    fn oversized_formats_are_errors_not_crashes() {
+        for text in ["{1:18446744073709551615}", "{1:1000000000}", "{1:.1000}"] {
+            let result = Template::parse(text)
+                .and_then(|t| t.render(&MapContext::new(), &EvalOptions::default()));
+            assert!(
+                matches!(&result, Err(e) if matches!(e.kind, ErrorKind::BadFormat(_))),
+                "{text}: {result:?}"
+            );
+        }
+    }
+
+    #[test]
     fn errors_point_into_the_template() {
         let e = Template::parse("Bogen {sheet.index +}").unwrap_err();
         assert_eq!(e.kind, ErrorKind::UnexpectedEnd);
