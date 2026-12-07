@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Findings (plan 5.18). Id: issue-<code in lowercase with dashes>.
+# Variables come from Issue.args; the German file uses the same ones.
+
+## Engine: errors
+
+issue-e-sheet-too-small = The sheet is too small for the layout.
+issue-e-slot-outside-sheet = A slot lies outside the sheet.
+issue-e-slot-overlap = Two slots overlap.
+issue-e-source-missing = The source file is missing.
+issue-e-source-encrypted = The source file is encrypted and cannot be opened.
+issue-e-page-index-out-of-range = There is no page { $page }; the source has { $count } pages.
+
+## Engine: warnings
+
+issue-w-slot-outside-printable = A slot extends beyond the printable area.
+issue-w-bleed-missing = The page has no bleed.
+issue-w-bleed-clipped-by-neighbor = The bleed is cut off by the neighbouring slot.
+issue-w-page-size-mismatch = The page size does not match the slot.
+issue-w-scaled = The page is scaled.
+issue-w-grain-direction = The grain direction of the paper does not match the fold.
+issue-w-mark-overlaps-content = A mark covers page content.
+issue-w-mark-clipped = A mark lies partly outside the sheet.
+issue-w-not-guillotine-cuttable = The arrangement cannot be separated with straight through cuts.
+issue-w-spine-width-changed = The spine width has changed.
+issue-w-spine-width-mismatch = The spine width of the cover does not match the body.
+issue-w-pdfx-not-labeled = The source file is not labelled as PDF/X.
+issue-w-mixed-output-intents = The source files have different output intents.
+issue-w-low-res-image = An image has too low a resolution.
+issue-w-rgb-content = The page contains RGB content.
+issue-w-font-not-embedded = A font is not embedded.
+issue-w-spot-name-conflict = A spot colour is defined differently under the same name.
+issue-w-transparency-for-pdfx1a = The page contains transparency, which PDF/X-1a does not allow.
+
+## Engine: information
+
+issue-i-blanks-added = Blank pages were added.
+issue-i-trimbox-fallback = The page has no TrimBox; the trim size comes from another page box.
+issue-i-bleed-generated = The bleed was generated.
+issue-i-creep-applied = Creep is compensated.
+issue-i-spreads-detected = Spreads were detected.
+
+## Job validation
+
+issue-e-schema-version = The file format has version { $found }, expected is { $expected }.
+issue-e-duplicate-id = The id { $id } occurs more than once.
+issue-e-unknown-reference =
+    { $kind ->
+        [source] There is no source { $id }.
+        [page] There is no page { $id }.
+        [part] There is no product part { $id }.
+        [product] There is no product { $id }.
+       *[other] The reference to { $id } leads nowhere.
+    }
+issue-e-invalid-value = The value { $value } is not allowed here.
+issue-e-invalid-expression = The expression is invalid.
+issue-e-preset-missing = The preset { $id } is missing from the job and the library.
+issue-w-preset-not-embedded = The preset { $id } is not saved in the job; the result may differ on another computer.
+issue-i-preset-changed = The preset “{ $name }” has changed in the library.
+issue-w-page-in-several-parts = The page belongs to more than one product part.
+issue-i-page-unused = The page is not assigned to any product part.

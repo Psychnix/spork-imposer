@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Prüfmeldungen (Plan 5.18). Id: issue-<Code in Kleinbuchstaben mit Bindestrichen>.
+# Variablen kommen aus Issue.args; die englische Datei nutzt dieselben.
+
+## Engine: Fehler
+
+issue-e-sheet-too-small = Der Bogen ist zu klein für das Layout.
+issue-e-slot-outside-sheet = Ein Nutzen liegt außerhalb des Bogens.
+issue-e-slot-overlap = Zwei Nutzen überlappen sich.
+issue-e-source-missing = Die Quelldatei fehlt.
+issue-e-source-encrypted = Die Quelldatei ist verschlüsselt und kann nicht geöffnet werden.
+issue-e-page-index-out-of-range = Seite { $page } gibt es nicht; die Quelle hat { $count } Seiten.
+
+## Engine: Warnungen
+
+issue-w-slot-outside-printable = Ein Nutzen ragt über den bedruckbaren Bereich hinaus.
+issue-w-bleed-missing = Die Seite hat keinen Anschnitt.
+issue-w-bleed-clipped-by-neighbor = Der Anschnitt wird vom Nachbarnutzen abgeschnitten.
+issue-w-page-size-mismatch = Das Seitenformat passt nicht zum Nutzen.
+issue-w-scaled = Die Seite wird skaliert.
+issue-w-grain-direction = Die Laufrichtung des Papiers passt nicht zur Falzrichtung.
+issue-w-mark-overlaps-content = Eine Marke überdeckt Seiteninhalt.
+issue-w-mark-clipped = Eine Marke liegt teilweise außerhalb des Bogens.
+issue-w-not-guillotine-cuttable = Die Anordnung lässt sich nicht mit durchgehenden Schnitten trennen.
+issue-w-spine-width-changed = Die Rückenbreite hat sich geändert.
+issue-w-spine-width-mismatch = Die Rückenbreite des Umschlags passt nicht zum Inhalt.
+issue-w-pdfx-not-labeled = Die Quelldatei ist nicht als PDF/X gekennzeichnet.
+issue-w-mixed-output-intents = Die Quelldateien haben unterschiedliche Ausgabebedingungen.
+issue-w-low-res-image = Ein Bild hat eine zu geringe Auflösung.
+issue-w-rgb-content = Die Seite enthält RGB-Inhalte.
+issue-w-font-not-embedded = Eine Schrift ist nicht eingebettet.
+issue-w-spot-name-conflict = Eine Sonderfarbe ist unter gleichem Namen unterschiedlich definiert.
+issue-w-transparency-for-pdfx1a = Die Seite enthält Transparenz, PDF/X-1a erlaubt keine.
+
+## Engine: Hinweise
+
+issue-i-blanks-added = Vakatseiten wurden ergänzt.
+issue-i-trimbox-fallback = Die Seite hat keine TrimBox; das Endformat stammt aus einem anderen Seitenrahmen.
+issue-i-bleed-generated = Der Anschnitt wurde erzeugt.
+issue-i-creep-applied = Der Bundzuwachs wird ausgeglichen.
+issue-i-spreads-detected = Doppelseiten wurden erkannt.
+
+## Prüfung des Auftrags
+
+issue-e-schema-version = Das Dateiformat hat Version { $found }, erwartet wird { $expected }.
+issue-e-duplicate-id = Die Kennung { $id } kommt mehrfach vor.
+issue-e-unknown-reference =
+    { $kind ->
+        [source] Die Quelle { $id } gibt es nicht.
+        [page] Die Seite { $id } gibt es nicht.
+        [part] Den Produktteil { $id } gibt es nicht.
+        [product] Das Produkt { $id } gibt es nicht.
+       *[other] Der Verweis auf { $id } führt ins Leere.
+    }
+issue-e-invalid-value = Der Wert { $value } ist hier nicht zulässig.
+issue-e-invalid-expression = Der Ausdruck ist fehlerhaft.
+issue-e-preset-missing = Das Preset { $id } fehlt im Auftrag und in der Bibliothek.
+issue-w-preset-not-embedded = Das Preset { $id } ist nicht im Auftrag gespeichert; auf einem anderen Rechner kann das Ergebnis abweichen.
+issue-i-preset-changed = Das Preset „{ $name }“ hat sich in der Bibliothek geändert.
+issue-w-page-in-several-parts = Die Seite gehört zu mehreren Produktteilen.
+issue-i-page-unused = Die Seite ist keinem Produktteil zugeordnet.

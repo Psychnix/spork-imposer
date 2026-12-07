@@ -108,6 +108,37 @@ impl ErrorKind {
     }
 }
 
+impl ErrorKind {
+    /// Values for the translated message, by name (Fluent variables).
+    #[must_use]
+    pub fn args(&self) -> Vec<(&'static str, String)> {
+        match self {
+            Self::UnexpectedChar(c) | Self::BadEscape(c) => vec![("char", c.to_string())],
+            Self::UnknownUnit(u) => vec![("unit", u.clone())],
+            Self::UnexpectedToken(t) => vec![("token", t.clone())],
+            Self::UnknownVariable(n) | Self::UnknownFunction(n) => vec![("name", n.clone())],
+            Self::WrongArgumentCount { function, expected } => {
+                vec![
+                    ("function", function.clone()),
+                    ("expected", expected.clone()),
+                ]
+            }
+            Self::TypeMismatch(what) => vec![("detail", what.clone())],
+            Self::BadFormat(spec) => vec![("spec", spec.clone())],
+            Self::PageOutOfRange { page, count } => {
+                vec![("page", page.to_string()), ("count", count.to_string())]
+            }
+            Self::BadNumber
+            | Self::UnterminatedString
+            | Self::UnexpectedEnd
+            | Self::UnclosedPlaceholder
+            | Self::UnbalancedIf
+            | Self::DivisionByZero
+            | Self::BadStep => Vec::new(),
+        }
+    }
+}
+
 impl fmt::Display for ErrorKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
