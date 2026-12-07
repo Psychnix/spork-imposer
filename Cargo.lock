@@ -3707,9 +3707,13 @@ name = "spork-cli"
 version = "0.0.0"
 dependencies = [
  "clap",
+ "serde_json",
  "spork-ipc",
+ "spork-model",
  "spork-pdf",
  "spork-qpdf",
+ "spork-render",
+ "spork-session",
 ]
 
 [[package]]
@@ -3787,6 +3791,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "sha2",
  "spork-expr",
  "spork-geom",
  "thiserror 2.0.21",
@@ -3797,9 +3802,18 @@ dependencies = [
 name = "spork-pdf"
 version = "0.0.0"
 dependencies = [
+ "blake3",
+ "miniz_oxide 0.8.9",
+ "pdf-writer",
+ "png",
+ "serde_json",
  "spork-barcode",
+ "spork-geom",
+ "spork-model",
  "spork-qpdf",
  "thiserror 2.0.21",
+ "tiff",
+ "uuid",
 ]
 
 [[package]]
@@ -3858,8 +3872,10 @@ dependencies = [
  "serde_json",
  "spork-geom",
  "spork-i18n",
+ "spork-ipc",
  "spork-library",
  "spork-model",
+ "spork-render",
  "thiserror 2.0.21",
  "uuid",
 ]

@@ -37,9 +37,11 @@ mod ffi {
         crop: Rect,
         bleed: Rect,
         trim: Rect,
+        art: Rect,
         has_crop: bool,
         has_bleed: bool,
         has_trim: bool,
+        has_art: bool,
         /// Clockwise page rotation in degrees, normalized to 0, 90, 180 or 270 for valid files.
         rotate: i32,
         user_unit: f64,
@@ -70,17 +72,115 @@ mod ffi {
         output: String,
     }
 
+    /// A spot colour definition found by [`scan_page`].
+    #[derive(Debug, Clone, PartialEq)]
+    struct ScanSpot {
+        /// Colorant name.
+        name: String,
+        /// Family of the alternate space (see [`PageScan::families`]), empty if unknown.
+        alternate: String,
+        /// Whether `full_tint` is known (exponential tint transform).
+        has_full_tint: bool,
+        /// Alternate colour of the full tint.
+        full_tint: Vec<f64>,
+    }
+
+    /// A font found by [`scan_page`].
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    struct ScanFont {
+        /// Object number (0 for a direct object).
+        id: i32,
+        /// Generation number.
+        generation: i32,
+        /// `/BaseFont` (or `/Name` of a Type 3 font) as written, with any subset prefix.
+        name: String,
+        /// `/Subtype` without slash.
+        kind: String,
+        /// The font program is in the file.
+        embedded: bool,
+    }
+
+    /// An annotation found by [`scan_page`].
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    struct ScanAnnot {
+        /// `/Subtype` without slash.
+        kind: String,
+        /// `/F` flags.
+        flags: i32,
+    }
+
+    /// What the content of one page uses (see `scan.cc`).
+    #[derive(Debug, Clone, PartialEq)]
+    struct PageScan {
+        /// Colour space families, sorted: `DeviceGray`, `DeviceRGB`, `DeviceCMYK`, `CalGray`,
+        /// `CalRGB`, `Lab`, `ICC1`, `ICC3`, `ICC4`, `ICC` (other component count),
+        /// `Separation`, `DeviceN`.
+        families: Vec<String>,
+        /// Spot colour definitions.
+        spots: Vec<ScanSpot>,
+        /// Fonts selected by text operators.
+        fonts: Vec<ScanFont>,
+        /// Annotations, in file order.
+        annotations: Vec<ScanAnnot>,
+        /// The page has a transparency group.
+        group: bool,
+        /// Something uses transparency.
+        transparency: bool,
+        /// Something overprints.
+        overprint: bool,
+    }
+
+    /// An output intent found by [`scan_document`].
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    struct IntentScan {
+        subtype: String,
+        condition_identifier: String,
+        condition: String,
+        registry: String,
+        info: String,
+        /// `/DestOutputProfile` is present and readable.
+        has_profile: bool,
+        /// `/N` of the profile stream.
+        components: i32,
+        /// Decoded profile bytes.
+        profile: Vec<u8>,
+    }
+
+    /// A layer found by [`scan_document`].
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    struct LayerScan {
+        name: String,
+        /// Visible in the default configuration.
+        visible: bool,
+    }
+
+    /// Document-level facts (see `scan.cc`).
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    struct DocScan {
+        /// PDF version: the higher of header and catalog `/Version`.
+        version: String,
+        encrypted: bool,
+        /// `GTS_PDFXVersion` from the document information or XMP, empty if none.
+        pdfx_version: String,
+        intents: Vec<IntentScan>,
+        layers: Vec<LayerScan>,
+    }
+
     unsafe extern "C++" {
         include!("spork-qpdf/src/shim.h");
 
         type Doc;
 
         fn qpdf_version() -> String;
-        fn open_file(path: &str) -> Result<UniquePtr<Doc>>;
+        fn open_file(path: &str, password: &str) -> Result<UniquePtr<Doc>>;
+        fn open_memory(data: &[u8], description: &str) -> Result<UniquePtr<Doc>>;
         fn empty_doc() -> Result<UniquePtr<Doc>>;
         fn page_count(doc: Pin<&mut Doc>) -> Result<usize>;
         fn page_info(doc: Pin<&mut Doc>, index: usize) -> Result<PageInfo>;
         fn take_warnings(doc: Pin<&mut Doc>) -> Vec<String>;
+        fn take_repairs(doc: Pin<&mut Doc>) -> Vec<String>;
+        fn scan_document(doc: Pin<&mut Doc>) -> Result<DocScan>;
+        fn scan_page(doc: Pin<&mut Doc>, index: usize) -> Result<PageScan>;
         fn import_page_as_form(
             target: Pin<&mut Doc>,
             source: Pin<&mut Doc>,
@@ -95,12 +195,21 @@ mod ffi {
             forms: &[FormRef],
         ) -> Result<()>;
         fn write_file(doc: Pin<&mut Doc>, path: &str, min_version: &str) -> Result<()>;
+        fn write_encrypted(
+            doc: Pin<&mut Doc>,
+            path: &str,
+            user_password: &str,
+            owner_password: &str,
+        ) -> Result<()>;
         fn xobject_bbox(doc: Pin<&mut Doc>, page: usize, name: &str) -> Result<Rect>;
         fn check_file(path: &str) -> Result<CheckReport>;
     }
 }
 
-pub use ffi::{CheckReport, FormRef, PageInfo, PageSpec, Rect};
+pub use ffi::{
+    CheckReport, DocScan, FormRef, IntentScan, LayerScan, PageInfo, PageScan, PageSpec, Rect,
+    ScanAnnot, ScanFont, ScanSpot,
+};
 
 /// Errors of the qpdf layer.
 #[derive(Debug, thiserror::Error)]
@@ -108,6 +217,9 @@ pub enum Error {
     /// qpdf raised an exception (damaged file, I/O error, invalid argument …).
     #[error("qpdf: {0}")]
     Qpdf(String),
+    /// The file is encrypted and needs a (user) password that was not given or is wrong.
+    #[error("the file needs a password: {0}")]
+    Password(String),
     /// qpdf takes UTF-8 file names on every system; this path is not valid UTF-8.
     #[error("path is not valid UTF-8: {0}")]
     NonUtf8Path(PathBuf),
@@ -130,7 +242,11 @@ pub enum Error {
 
 impl From<cxx::Exception> for Error {
     fn from(e: cxx::Exception) -> Self {
-        Self::Qpdf(e.what().to_owned())
+        // The shim marks a wrong or missing password with this prefix (open_file).
+        match e.what().strip_prefix("password: ") {
+            Some(detail) => Self::Password(detail.to_owned()),
+            None => Self::Qpdf(e.what().to_owned()),
+        }
     }
 }
 
@@ -235,6 +351,116 @@ pub struct WriteOptions {
     pub min_pdf_version: String,
 }
 
+/// A source opened for analysis (plan 6.2).
+pub struct Analyzer {
+    doc: UniquePtr<ffi::Doc>,
+    encrypted_with_user_password: bool,
+}
+
+impl fmt::Debug for Analyzer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Analyzer").finish_non_exhaustive()
+    }
+}
+
+impl Analyzer {
+    /// Opens a file. Without a password first; the password is tried only if the file needs
+    /// one to open.
+    ///
+    /// # Errors
+    /// [`Error::Password`] if the file needs a password and `password` is missing or wrong;
+    /// [`Error::Qpdf`] if qpdf cannot read the file at all.
+    pub fn open(path: &Path, password: Option<&str>) -> Result<Self> {
+        let path = utf8(path)?;
+        match ffi::open_file(path, "") {
+            Ok(doc) => Ok(Self {
+                doc,
+                encrypted_with_user_password: false,
+            }),
+            Err(e) => match (Error::from(e), password) {
+                (Error::Password(_), Some(password)) if !password.is_empty() => Ok(Self {
+                    doc: ffi::open_file(path, password)?,
+                    encrypted_with_user_password: true,
+                }),
+                (e, _) => Err(e),
+            },
+        }
+    }
+
+    /// Opens a document held in memory, e.g. the wrapper PDF of an image. `description`
+    /// names it in messages.
+    ///
+    /// # Errors
+    /// If qpdf cannot read the data.
+    pub fn open_memory(data: &[u8], description: &str) -> Result<Self> {
+        Ok(Self {
+            doc: ffi::open_memory(data, description)?,
+            encrypted_with_user_password: false,
+        })
+    }
+
+    /// Whether opening needed the user password.
+    #[must_use]
+    pub fn needed_password(&self) -> bool {
+        self.encrypted_with_user_password
+    }
+
+    /// Number of pages.
+    ///
+    /// # Errors
+    /// If the page tree is broken beyond repair.
+    pub fn page_count(&mut self) -> Result<usize> {
+        Ok(ffi::page_count(self.doc.pin_mut())?)
+    }
+
+    /// Boxes, rotation and user unit of a page, with inherited values and fallbacks applied.
+    ///
+    /// # Errors
+    /// If the page does not exist.
+    pub fn page_info(&mut self, page: usize) -> Result<PageInfo> {
+        Ok(ffi::page_info(self.doc.pin_mut(), page)?)
+    }
+
+    /// Document-level facts: version, encryption, PDF/X version, output intents, layers.
+    ///
+    /// # Errors
+    /// If qpdf cannot read the document catalog.
+    pub fn scan_document(&mut self) -> Result<DocScan> {
+        Ok(ffi::scan_document(self.doc.pin_mut())?)
+    }
+
+    /// What the content of a page uses. Unreadable content is noted in
+    /// [`take_repairs`](Self::take_repairs) and scanned as far as it could be read.
+    ///
+    /// # Errors
+    /// If the page does not exist.
+    pub fn scan_page(&mut self, page: usize) -> Result<PageScan> {
+        Ok(ffi::scan_page(self.doc.pin_mut(), page)?)
+    }
+
+    /// Repairs and problems found since the last call, without file names.
+    pub fn take_repairs(&mut self) -> Vec<String> {
+        ffi::take_repairs(self.doc.pin_mut())
+    }
+}
+
+/// Writes an AES-256 encrypted copy of `input` that only allows printing and accessibility.
+/// For test files: Spork Imposer never encrypts its output.
+///
+/// # Errors
+/// If qpdf cannot read `input` or write `output`.
+#[doc(hidden)]
+pub fn write_encrypted_copy(
+    input: &Path,
+    output: &Path,
+    user_password: &str,
+    owner_password: &str,
+) -> Result<()> {
+    let mut doc = ffi::open_file(utf8(input)?, "")?;
+    ffi::write_encrypted(doc.pin_mut(), utf8(output)?, user_password, owner_password)?;
+    Ok(())
+}
+
 /// Builds one output PDF from pages of source PDFs.
 pub struct Composer {
     output: UniquePtr<ffi::Doc>,
@@ -269,7 +495,7 @@ impl Composer {
     /// # Errors
     /// If the file cannot be read or is too damaged for qpdf's recovery.
     pub fn open_source(&mut self, path: &Path) -> Result<SourceId> {
-        let doc = ffi::open_file(utf8(path)?)?;
+        let doc = ffi::open_file(utf8(path)?, "")?;
         self.sources.push(doc);
         self.source_paths
             .push(fs::canonicalize(path).unwrap_or_else(|_| path.to_owned()));

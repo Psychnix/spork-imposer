@@ -4,7 +4,17 @@
 
 ## Aktuell
 - **Meilenstein:** M3 PDF-Ebene (Block A, **Opus**), begonnen 2026-12-07.
-- **Gerade:** Analyse (6.2). Danach Bild-Eingang, Komposition, Marken-Builder, CLI-Worker, Test-Infrastruktur mit QR-Orakel. Nach M3 gibt es keinen Haltepunkt (10.7).
+- **Gerade:** Bild-Eingang (Hüll-PDF für JPEG, PNG, TIFF). Danach Komposition, Marken-Builder, CLI, Test-Infrastruktur mit QR-Orakel. Nach M3 gibt es keinen Haltepunkt (10.7).
+- **M3 bisher:**
+  - 2026-12-07 – **Quellanalyse (6.2):**
+    - qpdf-Scanner im Shim (`scan.cc`): Seitenrahmen mit Vererbung, Farbräume, Sonderfarben (Separation, DeviceN mit `/Colorants`), Schriften, Transparenz, Überdrucken, Anmerkungen, Ebenen, Ausgabebedingung mit ICC-Beschreibung, PDF/X-Kennung aus Info oder XMP.
+    - Gezählt wird, was Operatoren der Inhaltsströme benutzen (Seite, Formulare, Kachelmuster, druckbare Anmerkungen), nicht was in den Ressourcen steht.
+    - Objektebene im Render-Worker (Protokoll v2): Inhaltsbereich, Bilder mit effektiver Auflösung, auch in verschachtelten Formularen.
+    - Ergebnis `SourceAnalysis` (`SourceMeta` + Prüfbericht) mit Quell-Prüfungen (ppi, RGB, Schriften, Sonderfarbkonflikte, Transparenz bei X-1a); neue Hinweise `I_SOURCE_PROTECTED` und `I_SOURCE_REPAIRED`.
+    - PDF-Worker-Protokoll v2 mit Fortschritts-Frames und eigener Antwort für fehlende Passwörter; Cache je SHA-256 in `spork-session`, atomar, versionsgeprüft.
+    - Meldungen enthalten keine Dateipfade; das Ergebnis hängt nur von den Bytes ab.
+    - Gemessen: 1.024 Seiten in 0,2 s (Release, Linux).
+  - 2026-12-07 – **Bild-Eingang (6.1), Teil 1:** `spork_pdf::image::wrap_image` macht aus JPEG, PNG und TIFF eine Hüll-PDF in physischer Größe (Auflösung aus JFIF, EXIF, pHYs oder TIFF-Tags, sonst 300 dpi). JPEG bleibt Byte für Byte erhalten, Pixel und Farben werden nicht umgerechnet, ICC-Profile und Alpha (als Soft-Mask) werden übernommen. Fehlt noch: Einbindung in Analyse und Cache.
 
 ## Erledigt
 Einzelheiten zu M0 und M1: `docs/status-archive/2026-12-m0-m1.md`, zu M2: `docs/status-archive/2026-12-m2.md`.

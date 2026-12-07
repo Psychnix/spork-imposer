@@ -94,7 +94,7 @@ fn run(
         .map_err(|e| format!("{}: {e}", sources.worker.display()))?;
     worker.ping().map_err(|e| e.to_string())?;
     let doc = worker
-        .open(&sources.pdf)
+        .open(&sources.pdf, None)
         .map_err(|e| format!("{}: {e}", sources.pdf.display()))?;
     if doc.pages == 0 {
         return Err("Dokument ohne Seiten".to_owned());

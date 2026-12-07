@@ -61,7 +61,7 @@ fn thumbnail_shows_bleed_and_keeps_aspect_ratio() {
     let dir = temp_dir("render-thumbnail");
     let source = dir.join("source.pdf");
     spork_qpdf::spike::write_bleed_source(&source).expect("source");
-    let doc = worker.open(&source).expect("open");
+    let doc = worker.open(&source, None).expect("open");
     assert_eq!(doc.pages, 2);
 
     let image = worker.thumbnail(doc.doc, 0, 200, 200).expect("thumbnail");
@@ -97,15 +97,15 @@ fn errors_are_reported_and_the_worker_survives() {
     let broken = dir.join("broken.pdf");
     std::fs::write(&broken, b"%PDF-1.7\nnot really a PDF\n").expect("write");
 
-    assert!(matches!(worker.open(&broken), Err(Error::Failed(_))));
+    assert!(matches!(worker.open(&broken, None), Err(Error::Failed(_))));
     assert!(matches!(
-        worker.open(&dir.join("missing.pdf")),
+        worker.open(&dir.join("missing.pdf"), None),
         Err(Error::Failed(_))
     ));
 
     let source = dir.join("source.pdf");
     spork_qpdf::spike::write_bleed_source(&source).expect("source");
-    let doc = worker.open(&source).expect("open");
+    let doc = worker.open(&source, None).expect("open");
     assert!(matches!(
         worker.thumbnail(doc.doc, 2, 100, 100),
         Err(Error::Failed(_))
@@ -159,7 +159,7 @@ fn measure_thumbnails_book_1024() {
     let mut worker = RenderWorker::spawn(worker_exe(), Some(&library)).expect("spawn");
     worker.ping().expect("ping");
     let ready = start.elapsed();
-    let doc = worker.open(&book).expect("open");
+    let doc = worker.open(&book, None).expect("open");
     assert_eq!(doc.pages, 1024);
     let opened = start.elapsed();
     let first = worker.thumbnail(doc.doc, 0, EDGE, EDGE).expect("first");
@@ -201,4 +201,181 @@ fn image_bytes(image: &Image) -> usize {
 
 fn ms(d: Duration) -> f64 {
     d.as_secs_f64() * 1000.0
+}
+
+/// Writes a PDF from numbered object bodies (object 1 is the catalog) with a correct xref.
+fn build_pdf(objects: &[Vec<u8>]) -> Vec<u8> {
+    let mut out = b"%PDF-1.7\n".to_vec();
+    let mut offsets = Vec::new();
+    for (i, body) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n", i + 1).as_bytes());
+        out.extend_from_slice(body);
+        out.extend_from_slice(b"\nendobj\n");
+    }
+    let xref = out.len();
+    out.extend_from_slice(
+        format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes(),
+    );
+    for offset in offsets {
+        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objects.len() + 1
+        )
+        .as_bytes(),
+    );
+    out
+}
+
+fn stream(dict: &str, data: &[u8]) -> Vec<u8> {
+    let mut v = format!("<< {dict} /Length {} >>\nstream\n", data.len()).into_bytes();
+    v.extend_from_slice(data);
+    v.extend_from_slice(b"\nendstream");
+    v
+}
+
+fn objects_pdf() -> Vec<u8> {
+    let page = |contents: u32, resources: &str| {
+        format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents {contents} 0 R \
+             /Resources << {resources} >> >>"
+        )
+        .into_bytes()
+    };
+    build_pdf(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>".to_vec(),
+        page(6, "/XObject << /Im0 8 0 R /Fm0 9 0 R >>"),
+        page(7, ""),
+        page(10, ""),
+        stream(
+            "",
+            b"q 72 0 0 36 10 20 cm /Im0 Do Q q 0.5 0 0 0.5 100 100 cm /Fm0 Do Q",
+        ),
+        stream("", b""),
+        stream(
+            "/Type /XObject /Subtype /Image /Width 100 /Height 50 \
+             /ColorSpace /DeviceGray /BitsPerComponent 8",
+            &[128u8; 5000],
+        ),
+        stream(
+            "/Type /XObject /Subtype /Form /BBox [0 0 100 100] \
+             /Resources << /XObject << /Im0 8 0 R >> >>",
+            b"q 72 0 0 36 0 0 cm /Im0 Do Q",
+        ),
+        stream("", b"0 0 1 rg 30 40 50 60 re f"),
+    ])
+}
+
+fn assert_bounds(b: &spork_render::Bounds, expected: [f64; 4]) {
+    let got = [b.x0, b.y0, b.x1, b.y1];
+    assert!(
+        got.iter().zip(expected).all(|(a, e)| (a - e).abs() < 0.01),
+        "{got:?} != {expected:?}"
+    );
+}
+
+#[test]
+fn objects_report_content_and_image_resolution() {
+    let Some(mut worker) = spawn() else { return };
+    let dir = temp_dir("render-objects");
+    let file = dir.join("objects.pdf");
+    std::fs::write(&file, objects_pdf()).expect("write");
+    let doc = worker.open(&file, None).expect("open");
+    assert_eq!(doc.pages, 3);
+
+    let page0 = worker.objects(doc.doc, 0).expect("objects 0");
+    assert_bounds(&page0.content.expect("content"), [10.0, 20.0, 136.0, 118.0]);
+    assert_eq!(page0.images.len(), 2, "{page0:?}");
+    let (first, second) = (&page0.images[0], &page0.images[1]);
+    assert_eq!((first.width_px, first.height_px), (100, 50));
+    assert_bounds(&first.bounds, [10.0, 20.0, 82.0, 56.0]);
+    assert!((first.ppi - 100.0).abs() < 0.5, "{first:?}");
+    assert_bounds(&second.bounds, [100.0, 100.0, 136.0, 118.0]);
+    assert!((second.ppi - 200.0).abs() < 0.5, "{second:?}");
+
+    let page1 = worker.objects(doc.doc, 1).expect("objects 1");
+    assert_eq!(page1.content, None);
+    assert!(page1.images.is_empty());
+
+    let page2 = worker.objects(doc.doc, 2).expect("objects 2");
+    assert_bounds(&page2.content.expect("content"), [30.0, 40.0, 80.0, 100.0]);
+    assert!(page2.images.is_empty());
+
+    assert!(matches!(worker.objects(doc.doc, 3), Err(Error::Failed(_))));
+}
+
+#[test]
+fn encrypted_file_needs_its_password() {
+    let Some(mut worker) = spawn() else { return };
+    let dir = temp_dir("render-password");
+    let plain = dir.join("plain.pdf");
+    let locked = dir.join("locked.pdf");
+    std::fs::write(&plain, objects_pdf()).expect("write");
+    spork_qpdf::write_encrypted_copy(&plain, &locked, "user-pw", "owner-pw").expect("encrypt");
+
+    assert!(matches!(worker.open(&locked, None), Err(Error::Failed(_))));
+    assert!(matches!(
+        worker.open(&locked, Some("wrong")),
+        Err(Error::Failed(_))
+    ));
+    let doc = worker
+        .open(&locked, Some("user-pw"))
+        .expect("open with password");
+    assert_eq!(doc.pages, 3);
+}
+
+/// A form with its own `/Matrix` (scale 2) and a page whose MediaBox starts at (100, 100) with
+/// `/Rotate 90`: bounds stay in the user space of the content stream, the form matrix counts.
+#[test]
+fn form_matrix_and_page_origin_count_correctly() {
+    let Some(mut worker) = spawn() else { return };
+    let dir = temp_dir("render-objects-matrix");
+    let file = dir.join("matrix.pdf");
+    let pdf = build_pdf(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [100 100 400 300] /Rotate 90 /Contents 4 0 R \
+           /Resources << /XObject << /Fm0 6 0 R /Im0 5 0 R >> >> >>"
+            .to_vec(),
+        stream(
+            "",
+            b"q 1 0 0 1 110 120 cm /Fm0 Do Q q 36 0 0 18 200 200 cm /Im0 Do Q",
+        ),
+        stream(
+            "/Type /XObject /Subtype /Image /Width 100 /Height 50 \
+             /ColorSpace /DeviceGray /BitsPerComponent 8",
+            &[128u8; 5000],
+        ),
+        stream(
+            "/Type /XObject /Subtype /Form /BBox [0 0 100 100] /Matrix [2 0 0 2 0 0] \
+             /Resources << /XObject << /Im0 5 0 R >> >>",
+            b"q 72 0 0 36 0 0 cm /Im0 Do Q",
+        ),
+    ]);
+    std::fs::write(&file, pdf).expect("write");
+    let doc = worker.open(&file, None).expect("open");
+    let page = worker.objects(doc.doc, 0).expect("objects");
+    assert_eq!(page.images.len(), 2, "{page:?}");
+    // Image in the form: 72 x 36 pt, scaled 2 by the form matrix, moved by (110, 120).
+    assert_bounds(&page.images[0].bounds, [110.0, 120.0, 254.0, 192.0]);
+    assert!(
+        (page.images[0].ppi - 50.0).abs() < 0.5,
+        "{:?}",
+        page.images[0]
+    );
+    // Image on the page: 100 px over 36 pt = 200 ppi.
+    assert_bounds(&page.images[1].bounds, [200.0, 200.0, 236.0, 218.0]);
+    assert!(
+        (page.images[1].ppi - 200.0).abs() < 0.5,
+        "{:?}",
+        page.images[1]
+    );
+    assert_bounds(
+        &page.content.expect("content"),
+        [110.0, 120.0, 254.0, 218.0],
+    );
 }

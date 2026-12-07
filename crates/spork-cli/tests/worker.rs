@@ -41,6 +41,59 @@ fn ping_and_page_count() {
     assert!(worker.shutdown().expect("shutdown").success());
 }
 
+/// Reads progress frames until the final answer of an analysis.
+fn analysis_answer(
+    worker: &mut Worker,
+    path: &std::path::Path,
+    password: Option<&str>,
+) -> (Vec<(u64, u64)>, Response) {
+    worker
+        .send(&Request::Analyze {
+            path: path.to_string_lossy().into_owned(),
+            password: password.map(|p| spork_ipc::Password(p.to_owned())),
+        })
+        .expect("send");
+    let mut progress = Vec::new();
+    loop {
+        match worker.receive::<Response>().expect("receive") {
+            Response::Progress { done, total } => progress.push((done, total)),
+            other => return (progress, other),
+        }
+    }
+}
+
+#[test]
+fn analysis_in_worker_reports_progress_and_passwords() {
+    let dir = temp_dir("worker-analyze");
+    let source = dir.join("source.pdf");
+    spork_qpdf::spike::write_bleed_source(&source).expect("source");
+    let mut worker = Worker::spawn(spork(), PROTOCOL).expect("spawn");
+
+    let (progress, answer) = analysis_answer(&mut worker, &source, None);
+    assert_eq!(progress, [(0, 2), (1, 2), (2, 2)]);
+    let Response::Analysis { json } = answer else {
+        panic!("expected an analysis, got {answer:?}");
+    };
+    let analysis: spork_model::analysis::SourceAnalysis =
+        serde_json::from_str(&json).expect("analysis json");
+    assert_eq!(analysis.meta.pages.len(), 2);
+    assert!(analysis.meta.pages[0].boxes.trim.is_some());
+
+    let locked = dir.join("locked.pdf");
+    spork_qpdf::write_encrypted_copy(&source, &locked, "geheim", "owner").expect("encrypt");
+    let (_, answer) = analysis_answer(&mut worker, &locked, None);
+    assert!(
+        matches!(answer, Response::PasswordRequired { .. }),
+        "{answer:?}"
+    );
+    let (_, answer) = analysis_answer(&mut worker, &locked, Some("geheim"));
+    assert!(matches!(answer, Response::Analysis { .. }), "{answer:?}");
+
+    let (_, answer) = analysis_answer(&mut worker, &dir.join("missing.pdf"), None);
+    assert!(matches!(answer, Response::Failed { .. }), "{answer:?}");
+    assert!(worker.shutdown().expect("shutdown").success());
+}
+
 #[test]
 fn impose_spike_in_worker() {
     let dir = temp_dir("worker-impose");

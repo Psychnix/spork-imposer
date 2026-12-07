@@ -13,7 +13,9 @@ pub mod protocol;
 use std::path::Path;
 use std::process::{Command, ExitStatus};
 
-pub use protocol::{DocId, Image, MAX_IMAGE_BYTES, PROTOCOL, Request, Response};
+pub use protocol::{
+    Bounds, DocId, Image, ImageInfo, MAX_IMAGE_BYTES, PROTOCOL, PageObjects, Request, Response,
+};
 
 /// Errors seen by the parent of a render worker.
 #[derive(Debug, thiserror::Error)]
@@ -83,16 +85,19 @@ impl RenderWorker {
         }
     }
 
-    /// Opens a PDF in the worker.
+    /// Opens a PDF in the worker, with `password` if the file is encrypted.
     ///
     /// # Errors
-    /// If the file cannot be opened, or the worker exited.
-    pub fn open(&mut self, path: &Path) -> Result<OpenDoc> {
+    /// If the file cannot be opened (or the password is wrong), or the worker exited.
+    pub fn open(&mut self, path: &Path, password: Option<&str>) -> Result<OpenDoc> {
         let path = path
             .to_str()
             .ok_or_else(|| Error::NonUtf8Path(path.display().to_string()))?
             .to_owned();
-        match self.request(&Request::Open { path })? {
+        match self.request(&Request::Open {
+            path,
+            password: password.map(|p| spork_ipc::Password(p.to_owned())),
+        })? {
             Response::Opened { doc, pages } => Ok(OpenDoc { doc, pages }),
             _ => Err(Error::Unexpected("Open")),
         }
@@ -118,6 +123,18 @@ impl RenderWorker {
         })? {
             Response::Image(image) => Ok(image),
             _ => Err(Error::Unexpected("Thumbnail")),
+        }
+    }
+
+    /// Analyses the page objects of page `page` (from 0) of `doc`: the rectangle around all
+    /// objects and every placed image with its effective resolution.
+    ///
+    /// # Errors
+    /// If the page does not exist or cannot be read, or the worker exited.
+    pub fn objects(&mut self, doc: DocId, page: u32) -> Result<PageObjects> {
+        match self.request(&Request::Objects { doc, page })? {
+            Response::Objects(objects) => Ok(objects),
+            _ => Err(Error::Unexpected("Objects")),
         }
     }
 

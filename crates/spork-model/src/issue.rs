@@ -92,6 +92,8 @@ issue_codes! {
     BleedGenerated = "I_BLEED_GENERATED", Info;
     CreepApplied = "I_CREEP_APPLIED", Info;
     SpreadsDetected = "I_SPREADS_DETECTED", Info;
+    SourceProtected = "I_SOURCE_PROTECTED", Info;
+    SourceRepaired = "I_SOURCE_REPAIRED", Info;
     // Validation of the job model.
     SchemaVersion = "E_SCHEMA_VERSION", Error;
     DuplicateId = "E_DUPLICATE_ID", Error;

@@ -139,3 +139,12 @@
 | Verlauf | History | Liste der Bearbeitungsschritte eines Auftrags; Klick springt zu einem Stand (4.9) |
 | Handänderung | Manual override | Von Hand geänderter Nutzen, der bei jeder Neuberechnung erhalten bleibt |
 | Sperrdatei | Lock file | Datei neben dem Auftrag, die zeigt, wer ihn geöffnet hat (4.9) |
+| Quellanalyse | Source analysis | Einmalige Untersuchung einer Quelldatei: Seitenrahmen, Farben, Schriften, Bilder, Ebenen; gespeichert je Datei-Hash (6.2) |
+| Prüfbericht der Quelle | Source preflight report | Befunde der Quellanalyse, aus denen die Quell-Prüfmeldungen entstehen (ppi, RGB, Schriften, Transparenz, Sonderfarben) |
+| Effektive Auflösung | Effective resolution | Pixel eines Bildes je Zoll in der Größe, in der es auf der Seite steht (ppi) |
+| Inhaltsbereich | Content area | Rechteck um alle Objekte einer Seite; zeigt, ob Inhalt in den Anschnitt reicht |
+| Sonderfarbe | Spot color | Eigene Druckfarbe neben CMYK, in der PDF als `Separation` oder als Farbmittel in `DeviceN` |
+| Überdrucken | Overprint | Objekt wird auf die darunterliegenden Farben gedruckt, statt sie auszusparen |
+| Transparenzgruppe | Transparency group | Seite oder Objekt mit eigener Transparenz-Verrechnung (`/Group /S /Transparency`) |
+| Ebene | Layer (optional content) | Ein- und ausblendbarer Inhalt einer PDF (Optional Content Group) |
+| Anmerkung | Annotation | Kommentar, Formularfeld oder Stempel auf einer PDF-Seite; nur mit Druck-Flag Teil des Drucks |

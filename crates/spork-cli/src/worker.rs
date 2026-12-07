@@ -7,7 +7,8 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use spork_ipc::pdf::{PROTOCOL, Request, Response};
-use spork_ipc::{Reply, serve};
+use spork_ipc::{Emitter, Password, Reply, serve_streaming};
+use spork_pdf::analyze::{AnalyzeError, analyze};
 use spork_pdf::spike;
 use spork_qpdf::Composer;
 
@@ -20,8 +21,8 @@ pub fn run(kind: &str) -> ExitCode {
         return ExitCode::from(2);
     }
     let program = format!("spork {}", env!("CARGO_PKG_VERSION"));
-    match serve(PROTOCOL, &program, |request| {
-        Reply::Continue(handle(request))
+    match serve_streaming(PROTOCOL, &program, |request, emitter| {
+        Reply::Continue(handle(request, emitter))
     }) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -31,10 +32,13 @@ pub fn run(kind: &str) -> ExitCode {
     }
 }
 
-fn handle(request: Request) -> Response {
+fn handle(request: Request, emitter: &mut Emitter<'_, Response>) -> Response {
     let result = match request {
         Request::Ping => Ok(Response::Pong),
         Request::PageCount { path } => page_count(Path::new(&path)).map_err(|e| e.to_string()),
+        Request::Analyze { path, password } => {
+            return analysis(Path::new(&path), password.as_ref(), emitter);
+        }
         Request::ImposeSpike { source, output } => {
             spike::impose_two_up_with_qr(Path::new(&source), Path::new(&output), SPIKE_PAYLOAD)
                 .map(|_| Response::Done)
@@ -51,4 +55,35 @@ fn page_count(path: &Path) -> spork_qpdf::Result<Response> {
     Ok(Response::PageCount {
         pages: pages as u64,
     })
+}
+
+/// Analyses a source, sending a progress frame per page.
+fn analysis(
+    path: &Path,
+    password: Option<&Password>,
+    emitter: &mut Emitter<'_, Response>,
+) -> Response {
+    let mut progress = |done: usize, total: usize| {
+        // A failed frame means the parent has gone: stop working.
+        emitter
+            .emit(&Response::Progress {
+                done: done as u64,
+                total: total as u64,
+            })
+            .is_ok()
+    };
+    match analyze(path, password.map(|p| p.0.as_str()), &mut progress) {
+        Ok(analysis) => match serde_json::to_string(&analysis) {
+            Ok(json) => Response::Analysis { json },
+            Err(e) => Response::Failed {
+                message: e.to_string(),
+            },
+        },
+        Err(AnalyzeError::Pdf(spork_qpdf::Error::Password(message))) => {
+            Response::PasswordRequired { message }
+        }
+        Err(e) => Response::Failed {
+            message: e.to_string(),
+        },
+    }
 }

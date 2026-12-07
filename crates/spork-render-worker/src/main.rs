@@ -11,9 +11,14 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use pdfium_render::prelude::{PdfDocument, PdfPageIndex, PdfRenderConfig, Pdfium};
+use pdfium_render::prelude::{
+    PdfDocument, PdfMatrix, PdfPageIndex, PdfPageObject, PdfPageObjectCommon, PdfPageObjectsCommon,
+    PdfRenderConfig, Pdfium,
+};
 use spork_ipc::Reply;
-use spork_render::{DocId, Image, MAX_IMAGE_BYTES, PROTOCOL, Request, Response};
+use spork_render::{
+    Bounds, DocId, Image, ImageInfo, MAX_IMAGE_BYTES, PROTOCOL, PageObjects, Request, Response,
+};
 
 /// Largest accepted thumbnail edge in pixels.
 const MAX_EDGE: u32 = 8192;
@@ -92,10 +97,10 @@ impl<'a> Documents<'a> {
     fn try_handle(&mut self, request: Request) -> Result<Response, String> {
         match request {
             Request::Ping => Ok(Response::Pong),
-            Request::Open { path } => {
+            Request::Open { path, password } => {
                 let document = self
                     .pdfium
-                    .load_pdf_from_file(&path, None)
+                    .load_pdf_from_file(&path, password.as_ref().map(|p| p.0.as_str()))
                     .map_err(|e| format!("cannot open {path}: {e}"))?;
                 let pages = u32::try_from(document.pages().len())
                     .map_err(|_| format!("{path}: invalid page count"))?;
@@ -116,6 +121,10 @@ impl<'a> Documents<'a> {
                 let document = self.document(doc)?;
                 thumbnail(document, page, max_width, max_height).map(Response::Image)
             }
+            Request::Objects { doc, page } => {
+                let document = self.document(doc)?;
+                page_objects(document, page).map(Response::Objects)
+            }
             Request::Close { doc } => self
                 .open
                 .remove(&doc.0)
@@ -129,6 +138,166 @@ impl<'a> Documents<'a> {
             .get(&doc.0)
             .ok_or_else(|| format!("unknown document {}", doc.0))
     }
+}
+
+/// Looks up page `page` (from 0).
+fn get_page<'d>(
+    document: &'d PdfDocument<'_>,
+    page: u32,
+) -> Result<pdfium_render::prelude::PdfPage<'d>, String> {
+    let count = document.pages().len();
+    let index = PdfPageIndex::try_from(page)
+        .ok()
+        .filter(|i| *i < count)
+        .ok_or_else(|| format!("page {page} does not exist ({count} pages)"))?;
+    document
+        .pages()
+        .get(index)
+        .map_err(|e| format!("page {page}: {e}"))
+}
+
+/// Content area and placed images of `page`.
+///
+/// All coordinates are those PDFium reports for page objects: PDF user space of the page
+/// content stream. They are not rotated by `/Rotate` and not shifted to the MediaBox origin
+/// (`FPDFPageObj_GetBounds` and the object matrices are plain content-stream space).
+fn page_objects(document: &PdfDocument<'_>, page: u32) -> Result<PageObjects, String> {
+    let pdf_page = get_page(document, page)?;
+    let mut content: Option<Bounds> = None;
+    let mut images = Vec::new();
+    for object in pdf_page.objects().iter() {
+        // Objects whose bounds cannot be read are skipped.
+        if let Ok(quad) = object.bounds() {
+            let rect = quad.to_rect();
+            let b = Bounds {
+                x0: f64::from(rect.left().value),
+                y0: f64::from(rect.bottom().value),
+                x1: f64::from(rect.right().value),
+                y1: f64::from(rect.top().value),
+            };
+            if [b.x0, b.y0, b.x1, b.y1].iter().all(|v| v.is_finite()) {
+                content = Some(content.map_or(b, |c| union(c, b)));
+            }
+        }
+        collect_images(&object, Affine::IDENTITY, &mut images, 0);
+    }
+    Ok(PageObjects { content, images })
+}
+
+fn union(a: Bounds, b: Bounds) -> Bounds {
+    Bounds {
+        x0: a.x0.min(b.x0),
+        y0: a.y0.min(b.y0),
+        x1: a.x1.max(b.x1),
+        y1: a.y1.max(b.y1),
+    }
+}
+
+/// Deepest form XObject nesting followed; deeper (or cyclic) content is ignored.
+const MAX_FORM_DEPTH: u32 = 16;
+
+/// A PDF matrix `[a b c d e f]` for row vectors: `(x, y) -> (a x + c y + e, b x + d y + f)`.
+#[derive(Clone, Copy)]
+struct Affine([f64; 6]);
+
+impl Affine {
+    const IDENTITY: Self = Self([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+
+    fn from_pdfium(m: &PdfMatrix) -> Self {
+        Self([m.a(), m.b(), m.c(), m.d(), m.e(), m.f()].map(f64::from))
+    }
+
+    /// `self` first, then `then` (PDF `self × then`).
+    fn then(self, then: Self) -> Self {
+        let [a1, b1, c1, d1, e1, f1] = self.0;
+        let [a2, b2, c2, d2, e2, f2] = then.0;
+        Self([
+            a1 * a2 + b1 * c2,
+            a1 * b2 + b1 * d2,
+            c1 * a2 + d1 * c2,
+            c1 * b2 + d1 * d2,
+            e1 * a2 + f1 * c2 + e2,
+            e1 * b2 + f1 * d2 + f2,
+        ])
+    }
+
+    fn apply(self, x: f64, y: f64) -> (f64, f64) {
+        let [a, b, c, d, e, f] = self.0;
+        (a * x + c * y + e, b * x + d * y + f)
+    }
+}
+
+/// Appends the images of `object` (and of the forms inside it) in drawing order.
+///
+/// `outer` maps the coordinate space of the object's parent to page space. PDFium stores the
+/// matrix of an object relative to its enclosing form (the form's `/Matrix` is already part of
+/// the children's matrices; the form object's own matrix is the CTM at `Do`), so the full
+/// matrix is: child matrix, then the form object's matrix, then the outer ones.
+fn collect_images(
+    object: &PdfPageObject<'_>,
+    outer: Affine,
+    images: &mut Vec<ImageInfo>,
+    depth: u32,
+) {
+    if let Some(form) = object.as_x_object_form_object() {
+        if depth >= MAX_FORM_DEPTH {
+            return;
+        }
+        let Ok(matrix) = form.matrix() else { return };
+        let inner = Affine::from_pdfium(&matrix).then(outer);
+        for index in 0..form.len() {
+            if let Ok(child) = form.get(index) {
+                collect_images(&child, inner, images, depth + 1);
+            }
+        }
+    } else if let Some(image) = object.as_image_object() {
+        let (Ok(matrix), Ok(width), Ok(height)) = (image.matrix(), image.width(), image.height())
+        else {
+            return;
+        };
+        if let Some(info) = image_info(Affine::from_pdfium(&matrix).then(outer), width, height) {
+            images.push(info);
+        }
+    }
+}
+
+/// Placement of an image with `width` × `height` pixels under the full matrix `m`.
+/// Returns `None` for an empty image or a degenerate placement.
+fn image_info(m: Affine, width: i32, height: i32) -> Option<ImageInfo> {
+    let (width_px, height_px) = (u32::try_from(width).ok()?, u32::try_from(height).ok()?);
+    if width_px == 0 || height_px == 0 {
+        return None;
+    }
+    let [a, b, c, d, ..] = m.0;
+    let (width_pt, height_pt) = (a.hypot(b), c.hypot(d));
+    if !(width_pt > 1e-9 && height_pt > 1e-9) {
+        return None;
+    }
+    let corners = [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)].map(|(x, y)| m.apply(x, y));
+    let fold = |pick: fn((f64, f64)) -> f64, init: f64, f: fn(f64, f64) -> f64| {
+        corners.iter().map(|p| pick(*p)).fold(init, f)
+    };
+    let bounds = Bounds {
+        x0: fold(|p| p.0, f64::INFINITY, f64::min),
+        y0: fold(|p| p.1, f64::INFINITY, f64::min),
+        x1: fold(|p| p.0, f64::NEG_INFINITY, f64::max),
+        y1: fold(|p| p.1, f64::NEG_INFINITY, f64::max),
+    };
+    let ppi =
+        (f64::from(width_px) / (width_pt / 72.0)).min(f64::from(height_px) / (height_pt / 72.0));
+    if !ppi.is_finite()
+        || ![bounds.x0, bounds.y0, bounds.x1, bounds.y1]
+            .iter()
+            .all(|v| v.is_finite())
+    {
+        return None;
+    }
+    Some(ImageInfo {
+        bounds,
+        width_px,
+        height_px,
+        ppi,
+    })
 }
 
 /// Renders `page` to fit into `max_width` × `max_height`, keeping the aspect ratio.

@@ -6,6 +6,7 @@
 #include "spork-qpdf/src/lib.rs.h"
 
 #include <qpdf/Pl_String.hh>
+#include <qpdf/QPDFExc.hh>
 #include <qpdf/QPDFJob.hh>
 #include <qpdf/QPDFLogger.hh>
 #include <qpdf/QPDFPageDocumentHelper.hh>
@@ -29,7 +30,9 @@ std::string to_string(rust::Str s)
 
 QPDFPageObjectHelper page_at(Doc& doc, std::size_t index)
 {
-    auto pages = QPDFPageDocumentHelper(doc.qpdf).getAllPages();
+    // qpdf caches this list; QPDFPageDocumentHelper::getAllPages would copy it into helpers on
+    // every call, which makes page-by-page loops quadratic.
+    auto const& pages = doc.qpdf.getAllPages();
     if (index >= pages.size()) {
         throw std::out_of_range(
             "page index " + std::to_string(index) + " out of range (" +
@@ -78,21 +81,33 @@ bool is_valid_name(std::string const& name)
 
 } // namespace
 
-Doc::Doc()
-{
-    // Warnings are collected and handed to Rust (take_warnings), never printed.
-    qpdf.setSuppressWarnings(true);
-}
-
 rust::String qpdf_version()
 {
     return rust::String(QPDF::QPDFVersion());
 }
 
-std::unique_ptr<Doc> open_file(rust::Str path)
+std::unique_ptr<Doc> open_file(rust::Str path, rust::Str password)
 {
     auto doc = std::make_unique<Doc>();
-    doc->qpdf.processFile(to_string(path).c_str());
+    auto pw = to_string(password);
+    try {
+        doc->qpdf.processFile(to_string(path).c_str(), pw.empty() ? nullptr : pw.c_str());
+    } catch (QPDFExc const& e) {
+        if (e.getErrorCode() == qpdf_e_password) {
+            // Recognized by the Rust side (Error::Password).
+            throw std::runtime_error("password: " + e.getMessageDetail());
+        }
+        throw;
+    }
+    return doc;
+}
+
+std::unique_ptr<Doc> open_memory(rust::Slice<std::uint8_t const> data, rust::Str description)
+{
+    auto doc = std::make_unique<Doc>();
+    doc->memory.assign(reinterpret_cast<char const*>(data.data()), data.size());
+    doc->qpdf.processMemoryFile(
+        to_string(description).c_str(), doc->memory.data(), doc->memory.size());
     return doc;
 }
 
@@ -105,22 +120,38 @@ std::unique_ptr<Doc> empty_doc()
 
 std::size_t page_count(Doc& doc)
 {
-    return QPDFPageDocumentHelper(doc.qpdf).getAllPages().size();
+    return doc.qpdf.getAllPages().size();
 }
 
 PageInfo page_info(Doc& doc, std::size_t index)
 {
     auto page = page_at(doc, index);
     auto dict = page.getObjectHandle();
+    auto where = "page " + std::to_string(index + 1) + ": ";
 
     PageInfo info{};
-    info.media = rect_of(page.getMediaBox(), "MediaBox");
-    info.crop = rect_of(page.getCropBox(), "CropBox");
-    info.bleed = rect_of(page.getBleedBox(), "BleedBox");
-    info.trim = rect_of(page.getTrimBox(), "TrimBox");
-    info.has_crop = !page.getAttribute("/CropBox", false).isNull();
-    info.has_bleed = dict.hasKey("/BleedBox");
-    info.has_trim = dict.hasKey("/TrimBox");
+    auto media = page.getAttribute("/MediaBox", false);
+    auto has_area = [](Rect const& r) { return r.urx > r.llx && r.ury > r.lly; };
+    if (media.isRectangle() && has_area(rect_of(media, "MediaBox"))) {
+        info.media = rect_of(media, "MediaBox");
+    } else {
+        // Damaged file: the page size viewers assume.
+        info.media = Rect{0.0, 0.0, 612.0, 792.0};
+        doc.notes.push_back(where + "no valid MediaBox, US Letter assumed");
+    }
+    // A box that is missing or not a rectangle counts as absent and falls back as the PDF
+    // specification says (CropBox to MediaBox, the others to CropBox).
+    auto optional = [&](QPDFObjectHandle box, char const* what, Rect fallback, bool& given) {
+        given = box.isRectangle();
+        if (!given && !box.isNull()) {
+            doc.notes.push_back(where + what + " is not a rectangle and was ignored");
+        }
+        return given ? rect_of(box, what) : fallback;
+    };
+    info.crop = optional(page.getAttribute("/CropBox", false), "CropBox", info.media, info.has_crop);
+    info.bleed = optional(dict.getKey("/BleedBox"), "BleedBox", info.crop, info.has_bleed);
+    info.trim = optional(dict.getKey("/TrimBox"), "TrimBox", info.crop, info.has_trim);
+    info.art = optional(dict.getKey("/ArtBox"), "ArtBox", info.crop, info.has_art);
 
     auto rotate = page.getAttribute("/Rotate", false);
     int degrees = rotate.isInteger() ? rotate.getIntValueAsInt() : 0;
@@ -209,6 +240,19 @@ void write_file(Doc& doc, rust::Str path, rust::Str min_version)
     if (!min_version.empty()) {
         writer.setMinimumPDFVersion(to_string(min_version));
     }
+    writer.write();
+}
+
+void write_encrypted(Doc& doc, rust::Str path, rust::Str user_password, rust::Str owner_password)
+{
+    QPDFWriter writer(doc.qpdf, to_string(path).c_str());
+    // A deterministic ID is not possible for encrypted output; the static ID keeps test files
+    // reproducible.
+    writer.setStaticID(true);
+    auto user = to_string(user_password);
+    auto owner = to_string(owner_password);
+    writer.setR6EncryptionParameters(
+        user.c_str(), owner.c_str(), true, false, false, false, false, false, qpdf_r3p_full, true);
     writer.write();
 }
 

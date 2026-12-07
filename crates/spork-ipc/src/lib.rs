@@ -145,6 +145,39 @@ pub fn read_frame<R: Read, T: DeserializeOwned>(reader: &mut R) -> Result<Option
     Ok(Some(postcard::from_bytes(&payload)?))
 }
 
+/// A password sent to a worker. Its `Debug` output hides the value, so it never reaches a log.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Password(pub String);
+
+impl std::fmt::Debug for Password {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Password(***)")
+    }
+}
+
+/// Sends frames before the final response of a request, e.g. progress.
+pub struct Emitter<'a, T> {
+    output: &'a mut dyn Write,
+    marker: std::marker::PhantomData<fn(&T)>,
+}
+
+impl<T> std::fmt::Debug for Emitter<'_, T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Emitter").finish_non_exhaustive()
+    }
+}
+
+impl<T: Serialize> Emitter<'_, T> {
+    /// Sends one intermediate frame.
+    ///
+    /// # Errors
+    /// On pipe or codec errors (usually: the parent has gone).
+    pub fn emit(&mut self, message: &T) -> Result<()> {
+        write_frame(&mut self.output, message)
+    }
+}
+
 /// What a worker's request handler wants to do next.
 #[derive(Debug)]
 pub enum Reply<T> {
@@ -165,11 +198,33 @@ where
     Resp: Serialize,
     F: FnMut(Req) -> Reply<Resp>,
 {
+    serve_streaming(protocol, program, |request, _: &mut Emitter<'_, Resp>| {
+        handle(request)
+    })
+}
+
+/// Like [`serve`], but the handler may send intermediate frames (progress) through the
+/// [`Emitter`] before its final response. The parent reads them with [`Worker::receive`].
+///
+/// A request cannot be interrupted by another frame: to cancel, the parent ends the worker.
+///
+/// # Errors
+/// On pipe or codec errors.
+pub fn serve_streaming<Req, Resp, F>(protocol: Protocol, program: &str, mut handle: F) -> Result<()>
+where
+    Req: DeserializeOwned,
+    Resp: Serialize,
+    F: FnMut(Req, &mut Emitter<'_, Resp>) -> Reply<Resp>,
+{
     let mut input = BufReader::new(io::stdin().lock());
     let mut output = BufWriter::new(io::stdout().lock());
     write_frame(&mut output, &Hello::new(protocol, program))?;
     while let Some(request) = read_frame::<_, Req>(&mut input)? {
-        match handle(request) {
+        let mut emitter = Emitter {
+            output: &mut output,
+            marker: std::marker::PhantomData,
+        };
+        match handle(request, &mut emitter) {
             Reply::Continue(response) => write_frame(&mut output, &response)?,
             Reply::Stop(response) => {
                 write_frame(&mut output, &response)?;
@@ -232,12 +287,29 @@ impl Worker {
         &mut self,
         request: &Req,
     ) -> Result<Resp> {
+        self.send(request)?;
+        self.receive()
+    }
+
+    /// Sends a request without waiting; read the answer frames with [`receive`](Self::receive).
+    ///
+    /// # Errors
+    /// If the worker exited.
+    pub fn send<Req: Serialize>(&mut self, request: &Req) -> Result<()> {
         let Some(input) = self.input.as_mut() else {
             return Err(Error::WorkerExited("stdin already closed".to_owned()));
         };
         if let Err(e) = write_frame(input, request) {
             return Err(self.exit_reason().unwrap_or(e));
         }
+        Ok(())
+    }
+
+    /// Waits for the next frame: an intermediate frame or the final response.
+    ///
+    /// # Errors
+    /// If the worker exited or a frame is broken.
+    pub fn receive<Resp: DeserializeOwned>(&mut self) -> Result<Resp> {
         self.read_or_exit()
     }
 
@@ -288,6 +360,16 @@ mod tests {
         name: "test",
         version: 3,
     };
+
+    #[test]
+    fn passwords_stay_out_of_debug_output() {
+        let secret = Password("geheim".to_owned());
+        assert_eq!(format!("{secret:?}"), "Password(***)");
+        let mut buf = Vec::new();
+        write_frame(&mut buf, &Some(secret.clone())).unwrap();
+        let back: Option<Password> = read_frame(&mut buf.as_slice()).unwrap().unwrap();
+        assert_eq!(back, Some(secret));
+    }
 
     #[test]
     fn frames_round_trip() {

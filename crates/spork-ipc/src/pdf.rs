@@ -3,16 +3,17 @@
 //! Protocol of the PDF worker `spork __worker pdf` (ADR-0014).
 //!
 //! The CLI does all qpdf work; app and hotfolder service send it requests through this
-//! protocol. M1 carries only what the spike needs; M3 and M6 extend it.
+//! protocol. Long requests send [`Response::Progress`] frames before their answer; to cancel,
+//! the parent ends the worker.
 
 use serde::{Deserialize, Serialize};
 
-use crate::Protocol;
+use crate::{Password, Protocol};
 
 /// Protocol name and version of the PDF worker.
 pub const PROTOCOL: Protocol = Protocol {
     name: "pdf",
-    version: 1,
+    version: 2,
 };
 
 /// A request to the PDF worker. Paths are UTF-8 (qpdf requires that on every system).
@@ -24,6 +25,13 @@ pub enum Request {
     PageCount {
         /// Source file.
         path: String,
+    },
+    /// Structural analysis of a source (plan 6.2), answered by [`Response::Analysis`].
+    Analyze {
+        /// Source file.
+        path: String,
+        /// User password, tried only if the file cannot be opened without one.
+        password: Option<Password>,
     },
     /// M1 spike: pages 1 and 2 of `source` side by side with bleed on one sheet.
     ImposeSpike {
@@ -43,6 +51,26 @@ pub enum Response {
     PageCount {
         /// Number of pages.
         pages: u64,
+    },
+    /// Intermediate frame of a long request: `done` of `total` steps.
+    Progress {
+        /// Steps done.
+        done: u64,
+        /// Steps in all.
+        total: u64,
+    },
+    /// Answer to [`Request::Analyze`]: a `spork_model::analysis::SourceAnalysis` as JSON.
+    ///
+    /// JSON because the model types use serde features that postcard cannot read (optional
+    /// fields left out); the analysis cache stores the same JSON.
+    Analysis {
+        /// The analysis.
+        json: String,
+    },
+    /// The file needs a password that was not given or is wrong.
+    PasswordRequired {
+        /// Technical detail.
+        message: String,
     },
     /// The request was carried out.
     Done,

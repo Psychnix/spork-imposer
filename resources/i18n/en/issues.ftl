@@ -26,11 +26,11 @@ issue-w-spine-width-changed = The spine width has changed.
 issue-w-spine-width-mismatch = The spine width of the cover does not match the body.
 issue-w-pdfx-not-labeled = The source file is not labelled as PDF/X.
 issue-w-mixed-output-intents = The source files have different output intents.
-issue-w-low-res-image = An image has too low a resolution.
-issue-w-rgb-content = The page contains RGB content.
-issue-w-font-not-embedded = A font is not embedded.
-issue-w-spot-name-conflict = A spot colour is defined differently under the same name.
-issue-w-transparency-for-pdfx1a = The page contains transparency, which PDF/X-1a does not allow.
+issue-w-low-res-image = Images on page { $pages } have only { $ppi } ppi; { $min } ppi are required.
+issue-w-rgb-content = Page { $pages } contains RGB content.
+issue-w-font-not-embedded = The font { $font } is not embedded (page { $pages }).
+issue-w-spot-name-conflict = The spot colour { $color } is defined differently under the same name.
+issue-w-transparency-for-pdfx1a = Page { $pages } contains transparency, which PDF/X-1a does not allow.
 
 ## Engine: information
 
@@ -39,6 +39,8 @@ issue-i-trimbox-fallback = The page has no TrimBox; the trim size comes from ano
 issue-i-bleed-generated = The bleed was generated.
 issue-i-creep-applied = Creep is compensated.
 issue-i-spreads-detected = Spreads were detected.
+issue-i-source-protected = The source file is encrypted. It can be imposed, but the output is not labelled as PDF/X.
+issue-i-source-repaired = The source file was damaged and was repaired while reading ({ $count } places).
 
 ## Job validation
 
