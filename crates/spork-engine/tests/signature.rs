@@ -2,7 +2,7 @@
 
 //! Signatures (plan 5.3 item 7, 5.4): inserting and gathering, mixed schemes, blanks, sections
 //! folded as a stack, several signatures per sheet, two-up production, strip cell margins,
-//! fold lines and the grain check.
+//! fold lines, the grain check and creep.
 
 mod common;
 
@@ -11,10 +11,12 @@ use spork_geom::{Length, Side};
 use spork_model::common::{Count, Grain, Grid};
 use spork_model::job::Binding;
 use spork_model::layout::{
-    BlockContent, Collect, Generator, OrientationPolicy, SignaturePlan, StripCellParams, WorkStyle,
+    AssignRule, BlockContent, Collect, CreepAmount, CreepMethod, CreepSettings, Generator,
+    LeafFrom, LeafIndex, OrientationPolicy, SignaturePlan, StripCellParams, WorkStyle,
 };
+use spork_model::library::{Coating, Paper, PaperThickness};
 use spork_model::marks::{Fold, FoldAxis, FoldDirection, FoldPart, FoldPosition, FoldScheme};
-use spork_model::{AssetId, ImposedSheet, IssueCode, Placement};
+use spork_model::{AssetId, ImposedJob, ImposedSheet, IssueCode, Placement};
 
 const A5: (f64, f64) = (148.0, 210.0);
 
@@ -447,4 +449,198 @@ fn a_missing_scheme_is_reported() {
             .iter()
             .any(|i| i.code == IssueCode::PresetMissing)
     );
+}
+
+// Creep (plan 5.11).
+
+fn with_paper(t: &mut TestJob, um: f64) {
+    let id = AssetId::new("paper.test").expect("id");
+    t.library.papers.insert(
+        id.clone(),
+        Paper {
+            id: id.clone(),
+            name: "Test".into(),
+            size: None,
+            grain: Grain::Long,
+            weight_gsm: 100.0,
+            thickness: PaperThickness::Micrometers { um },
+            coating: Coating::default(),
+            price_per_1000: None,
+        },
+    );
+    for layout in &mut t.job.layouts {
+        layout.sheet.paper = Some(id.clone());
+    }
+}
+
+fn shift(zero_leaf: LeafIndex) -> CreepSettings {
+    CreepSettings {
+        method: CreepMethod::Shift { zero_leaf },
+        amount: CreepAmount::default(),
+    }
+}
+
+fn placement(out: &ImposedJob, page: usize) -> &Placement {
+    out.sheets
+        .iter()
+        .flat_map(|s| {
+            s.front
+                .placements
+                .iter()
+                .chain(s.back.iter().flat_map(|b| &b.placements))
+        })
+        .find(|p| page_no(p) == Some(page))
+        .expect("page")
+}
+
+/// Depth of page `page` in a saddle-stitched product of `pages` pages: spine pairs around it.
+fn depth(page: usize, pages: usize) -> f64 {
+    let leaf = (page - 1) / 2;
+    leaf.min(pages / 2 - 1 - leaf) as f64
+}
+
+/// A 32-page saddle-stitched job on 0.1 mm paper.
+fn saddle_32(creep: CreepSettings) -> ImposedJob {
+    let mut sig = Sig::new(f8());
+    sig.collect = Collect::Inserting;
+    sig.cell = open_spine();
+    let mut t = job(32, &sig, &[], (700.0, 500.0));
+    with_paper(&mut t, 100.0);
+    t.last_layout().creep = creep;
+    t.impose()
+}
+
+#[test]
+fn creep_shifts_inner_leaves_towards_the_spine() {
+    let out = saddle_32(shift(LeafIndex::default()));
+    assert!(
+        out.issues.iter().any(|i| i.code == IssueCode::CreepApplied),
+        "{:?}",
+        out.issues
+    );
+    for page in 1..=32 {
+        let p = placement(&out, page);
+        let moved = p.creep_shift.x.hypot(p.creep_shift.y);
+        assert!(
+            (moved - depth(page, 32) * 0.1 * MM).abs() < 1e-9,
+            "page {page}: {}",
+            moved / MM
+        );
+    }
+    // The middle pages move towards each other, onto the spine between them.
+    let (a, b) = (placement(&out, 16), placement(&out, 17));
+    let towards = b.trim_rect.center().x - a.trim_rect.center().x;
+    assert!(a.creep_shift.x * towards > 0.0 && b.creep_shift.x * towards < 0.0);
+    // The content moves, the trim stays.
+    let plain = saddle_32(CreepSettings::default());
+    let c = placement(&plain, 16);
+    assert!(approx(a.ctm.e - c.ctm.e, a.creep_shift.x));
+    assert!(a.trim_rect.approx_eq(c.trim_rect));
+    // Signature k reaches from depth 2k to 2k + 1.
+    for (k, sig) in out.signature_plan.iter().enumerate() {
+        let k = k as f64;
+        assert!((sig.creep_range[0] - 2.0 * k * 0.1 * MM).abs() < 1e-9);
+        assert!((sig.creep_range[1] - (2.0 * k + 1.0) * 0.1 * MM).abs() < 1e-9);
+    }
+}
+
+#[test]
+fn creep_from_the_inside_moves_outer_leaves_away() {
+    let out = saddle_32(shift(LeafIndex {
+        from: LeafFrom::Inside,
+        index: 0,
+    }));
+    assert!(placement(&out, 16).creep_shift.x.abs() < 1e-9);
+    let (a, b) = (placement(&out, 1), placement(&out, 32));
+    assert!((a.creep_shift.x.abs() - 0.7 * MM).abs() < 1e-9);
+    let towards = b.trim_rect.center().x - a.trim_rect.center().x;
+    assert!(a.creep_shift.x * towards < 0.0, "away from the spine");
+}
+
+#[test]
+fn creep_scaling_narrows_the_content_to_the_spine() {
+    let out = saddle_32(CreepSettings {
+        method: CreepMethod::Scale,
+        amount: CreepAmount::default(),
+    });
+    for page in [1, 8, 16] {
+        let p = placement(&out, page);
+        let (lo, hi) = common::trim_corners(p, A5, 3.0);
+        let width = (hi.x - lo.x).abs();
+        let expected = A5.0 * MM - depth(page, 32) * 0.1 * MM;
+        assert!(
+            (width - expected).abs() < 1e-6,
+            "page {page}: {}",
+            width / MM
+        );
+        assert!(approx(p.creep_shift.x, 0.0));
+    }
+    // The spine edge stays: page 16 still meets page 17.
+    let (a, b) = (placement(&out, 16), placement(&out, 17));
+    let (a0, a1) = common::trim_corners(a, A5, 3.0);
+    let (b0, b1) = common::trim_corners(b, A5, 3.0);
+    let a_spine = if a.trim_rect.x1 <= b.trim_rect.x0 + 1e-6 {
+        a0.x.max(a1.x)
+    } else {
+        a0.x.min(a1.x)
+    };
+    let b_spine = if a.trim_rect.x1 <= b.trim_rect.x0 + 1e-6 {
+        b0.x.min(b1.x)
+    } else {
+        b0.x.max(b1.x)
+    };
+    assert!(approx(a_spine, b_spine));
+}
+
+#[test]
+fn gathered_signatures_count_creep_each_on_their_own() {
+    let mut sig = Sig::new(f8());
+    sig.cell = open_spine();
+    let mut t = job(16, &sig, &[], (700.0, 500.0));
+    with_paper(&mut t, 100.0);
+    t.last_layout().creep = shift(LeafIndex::default());
+    let out = t.impose();
+    for page in 1..=16 {
+        let folio = (page - 1) % 8 + 1;
+        let p = placement(&out, page);
+        let moved = p.creep_shift.x.hypot(p.creep_shift.y);
+        assert!(
+            (moved - depth(folio, 8) * 0.1 * MM).abs() < 1e-9,
+            "page {page}"
+        );
+    }
+}
+
+#[test]
+fn a_nest_split_over_two_layouts_keeps_counting() {
+    let mut sig = Sig::new(f8());
+    sig.collect = Collect::Inserting;
+    sig.cell = open_spine();
+    let mut t = job(32, &sig, &[], (700.0, 500.0)).layout(
+        sig.generator(),
+        (700.0, 500.0),
+        WorkStyle::WorkAndBack,
+    );
+    for (i, range) in [(0, "1-8,25-32"), (1, "9-24")] {
+        let layout = &mut t.job.layouts[i];
+        layout.creep = shift(LeafIndex::default());
+        layout.sheet.grain = Grain::Short;
+        layout.assignment.rules.push(AssignRule::PageRange {
+            range: spork_expr::PageRange::parse(range).expect("range"),
+        });
+    }
+    with_paper(&mut t, 100.0);
+    let out = t.impose();
+    assert_eq!(out.sheets.len(), 4);
+    for page in 1..=32 {
+        let p = placement(&out, page);
+        let moved = p.creep_shift.x.hypot(p.creep_shift.y);
+        assert!(
+            (moved - depth(page, 32) * 0.1 * MM).abs() < 1e-9,
+            "page {page}"
+        );
+    }
+    // Signature numbers run through the part.
+    let numbers: Vec<u32> = out.signature_plan.iter().map(|s| s.index).collect();
+    assert_eq!(numbers, [0, 1, 2, 3]);
 }

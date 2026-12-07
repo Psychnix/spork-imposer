@@ -39,6 +39,9 @@ pub(crate) struct Context<'a> {
     pub area: Option<Size>,
     /// Printing method.
     pub work_style: WorkStyle,
+    /// Spine pairs of inserted signatures of the same part on earlier layouts: they wrap the
+    /// signatures of this layout (creep, plan 5.11).
+    pub outer_pairs: u32,
 }
 
 impl Context<'_> {
@@ -79,7 +82,8 @@ pub(crate) struct Fill {
     pub page: Option<usize>,
     /// Page number in the finished product.
     pub folio: Option<u32>,
-    /// Creep of the leaf, in points towards the spine.
+    /// Creep compensation of the leaf in points: the shift towards the spine, or what the
+    /// content loses in width when it is scaled.
     pub creep: f64,
 }
 
@@ -130,6 +134,8 @@ pub(crate) struct Generated {
     pub signatures: Vec<GenSig>,
     /// Blank pages added.
     pub blanks: u32,
+    /// Spine pairs of inserted signatures, for the creep of later layouts.
+    pub pairs: u32,
 }
 
 /// Runs the generator of the layout.

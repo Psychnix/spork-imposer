@@ -8,14 +8,15 @@
 //! until every page has a place; added blank pages close the last signature. Choosing mixed
 //! schemes on its own (plan 5.4, signature plan "Auto") comes with the optimiser in M5.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use spork_geom::{Edge, Point, Quadrant, Rect, Side, Size};
 use spork_model::common::{Count, Grain, Grid};
 use spork_model::imposed::Line;
 use spork_model::job::{Binding, ReadingDirection, SizeSpec};
 use spork_model::layout::{
-    BlockContent, Collect, OrientationPolicy, SignaturePlan, StripCellParams,
+    BlockContent, Collect, CreepAmount, CreepMethod, CreepSettings, LeafFrom, OrientationPolicy,
+    SignaturePlan, StripCellParams,
 };
 use spork_model::marks::{FoldAxis, FoldScheme};
 use spork_model::{AssetId, Issue, IssueCode, IssueLoc};
@@ -45,6 +46,10 @@ struct Unit<'a> {
     front: u32,
     /// Pages behind the section's last page, counted from the end (inserting only).
     back: u32,
+    /// Spine pairs wrapping the section (inserting only).
+    base: u32,
+    /// Depth of the leaf whose content stays (creep shift).
+    zero: u32,
 }
 
 impl Unit<'_> {
@@ -140,8 +145,14 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params<'_>, issues: &mut Vec<Issue
         plan.push(main);
         capacity += main.pages * sheets;
     }
+    // Leaf depths per scheme for creep: how many spine pairs wrap each leaf of a section.
+    let depths: BTreeMap<&AssetId, (Vec<u32>, u32)> = simulated
+        .iter()
+        .map(|(id, layouts)| (*id, leaf_depths(layouts)))
+        .collect();
     let mut units: Vec<Unit<'_>> = Vec::with_capacity(plan.len());
     let (mut front, mut back) = (0u32, 0u32);
+    let mut base = ctx.outer_pairs;
     for scheme in plan {
         let pages = scheme.pages * sheets;
         units.push(Unit {
@@ -149,21 +160,43 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params<'_>, issues: &mut Vec<Issue
             pages,
             front,
             back,
+            base: if p.collect == Collect::Inserting {
+                base
+            } else {
+                0
+            },
+            zero: 0,
         });
         match p.collect {
             Collect::Gathering => front += pages,
             Collect::Inserting => {
                 front += pages / 2;
                 back += pages / 2;
+                base += depths[&scheme.id].1;
             }
         }
+    }
+    let creep = Creep::of(ctx, &ctx.layout.creep);
+    let deepest = |u: &Unit<'_>| u.base + depths[&u.scheme.id].0.iter().max().copied().unwrap_or(0);
+    let nest = units.iter().map(deepest).max().unwrap_or(0);
+    for unit in &mut units {
+        let max = match p.collect {
+            Collect::Inserting => nest,
+            Collect::Gathering => deepest(unit),
+        };
+        unit.zero = creep.zero(max);
     }
     let total = capacity;
     let fill = |unit: &Unit<'_>, folio: u32| -> Fill {
         let pos = unit.position(folio, p.collect, total) as usize;
-        ctx.assigned
+        let mut fill = ctx
+            .assigned
             .get(pos)
-            .map_or_else(Fill::default, |&page| fill_of(ctx, page))
+            .map_or_else(Fill::default, |&page| fill_of(ctx, page));
+        let leaf = ((folio - 1) / 2) as usize;
+        let depth = unit.base + depths[&unit.scheme.id].0.get(leaf).copied().unwrap_or(0);
+        fill.creep = creep.compensation(depth, unit.zero);
+        fill
     };
 
     // One block per scheme: `n_up` signature sheets.
@@ -260,21 +293,141 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params<'_>, issues: &mut Vec<Issue
         sheet.back.resize(n, Fill::default());
     }
 
+    let most = out_sheets
+        .iter()
+        .flat_map(|s| s.front.iter().chain(&s.back))
+        .filter(|f| f.page.is_some())
+        .map(|f| f.creep.abs())
+        .fold(0.0_f64, f64::max);
+    if most > 0.0 {
+        issues.push(Issue::new(IssueCode::CreepApplied, at).arg("max", format!("{most:.2}")));
+    }
+
     Generated {
         blocks,
         sheets: out_sheets,
         signatures,
         blanks: total - needed.min(total),
+        pairs: match p.collect {
+            Collect::Inserting => base - ctx.outer_pairs,
+            Collect::Gathering => 0,
+        },
     }
+}
+
+/// Creep compensation of a layout (plan 5.11).
+struct Creep<'a> {
+    settings: &'a CreepSettings,
+    /// Thickness of one leaf in points, from the paper of the sheet or the part.
+    leaf: f64,
+}
+
+impl<'a> Creep<'a> {
+    fn of(ctx: &Context<'_>, settings: &'a CreepSettings) -> Self {
+        let part_paper = super::common_part(ctx.pages, ctx.assigned).and_then(|part| {
+            ctx.product?
+                .parts
+                .iter()
+                .find(|p| p.id == part)
+                .and_then(|p| p.paper.as_ref())
+        });
+        let leaf = ctx
+            .layout
+            .sheet
+            .paper
+            .as_ref()
+            .or(part_paper)
+            .and_then(|id| ctx.library.papers.get(id))
+            .map_or(0.0, |paper| paper.thickness.leaf_pt(paper.weight_gsm));
+        Self { settings, leaf }
+    }
+
+    /// How far the paper at `depth` spine pairs pushes out at the face.
+    fn at(&self, depth: u32) -> f64 {
+        match &self.settings.amount {
+            CreepAmount::FromPaper { factor, model } => {
+                crate::creep::amount(depth, self.leaf, *factor, *model)
+            }
+            CreepAmount::Table { per_leaf } => per_leaf
+                .get(depth as usize)
+                .or(per_leaf.last())
+                .map_or(0.0, |l| l.to_pt()),
+        }
+    }
+
+    /// Depth of the zero leaf when the deepest leaf lies at `max`.
+    fn zero(&self, max: u32) -> u32 {
+        match self.settings.method {
+            CreepMethod::Shift { zero_leaf } => match zero_leaf.from {
+                LeafFrom::Outside => zero_leaf.index.min(max),
+                LeafFrom::Inside => max.saturating_sub(zero_leaf.index),
+            },
+            _ => 0,
+        }
+    }
+
+    /// Shift towards the spine (shift) or width lost (scale) of a leaf at `depth`.
+    fn compensation(&self, depth: u32, zero: u32) -> f64 {
+        match self.settings.method {
+            CreepMethod::Off => 0.0,
+            CreepMethod::Shift { .. } => self.at(depth) - self.at(zero),
+            CreepMethod::Scale => self.at(depth),
+        }
+    }
+}
+
+/// Depth of every leaf of a section (how many spine pairs wrap it) and the number of pairs.
+/// Leaves joined at the spine form a pair: the cells beside each other across their spine edge.
+fn leaf_depths(layouts: &[FoldLayout]) -> (Vec<u32>, u32) {
+    let mut pairs: BTreeSet<(u32, u32)> = BTreeSet::new();
+    let mut leaves = 0usize;
+    for layout in layouts {
+        let Grid { cols, rows } = layout.grid;
+        leaves += layout.front.len();
+        for row in 0..rows {
+            for col in 0..cols {
+                let cell = layout.front_at(col, row);
+                let (c, r) = (i64::from(col), i64::from(row));
+                let (c, r) = match cell.spine {
+                    Edge::Left => (c - 1, r),
+                    Edge::Right => (c + 1, r),
+                    Edge::Top => (c, r + 1),
+                    Edge::Bottom => (c, r - 1),
+                };
+                let inside = (0..i64::from(cols)).contains(&c) && (0..i64::from(rows)).contains(&r);
+                let other = inside
+                    .then(|| layout.front_at(c as u32, r as u32))
+                    .filter(|o| o.spine == opposite(cell.spine));
+                let pair = other.map_or((cell.leaf, cell.leaf), |o| {
+                    (cell.leaf.min(o.leaf), cell.leaf.max(o.leaf))
+                });
+                pairs.insert(pair);
+            }
+        }
+    }
+    let mut depth = vec![0u32; leaves];
+    for &(a, b) in &pairs {
+        let d = pairs.iter().filter(|&&(x, y)| x < a && y > b).count();
+        let d = u32::try_from(d).unwrap_or(u32::MAX);
+        for leaf in [a, b] {
+            if let Some(slot) = depth.get_mut(leaf as usize) {
+                *slot = d;
+            }
+        }
+    }
+    (depth, u32::try_from(pairs.len()).unwrap_or(u32::MAX))
 }
 
 /// The signature of a unit printed from sheet `sheet` on.
 fn signature(unit: &Unit<'_>, sheet: usize, fill: &impl Fn(&Unit<'_>, u32) -> Fill) -> GenSig {
+    let fills: Vec<Fill> = (1..=unit.pages).map(|f| fill(unit, f)).collect();
+    // Page 1 lies on the outermost leaf; the middle of the section on the innermost one.
+    let creep = |folio: u32| fills.get(folio as usize - 1).map_or(0.0, |f| f.creep);
     GenSig {
         sheet: u32::try_from(sheet).unwrap_or(u32::MAX),
         scheme: Some(unit.scheme.id.clone()),
-        pages: (1..=unit.pages).map(|f| fill(unit, f).page).collect(),
-        creep_range: [0.0, 0.0],
+        pages: fills.iter().map(|f| f.page).collect(),
+        creep_range: [creep(1), creep(unit.pages / 2)],
     }
 }
 

@@ -10,7 +10,7 @@ use spork_geom::{Edge, Insets, Point, Quadrant, Rect, Size, Transform};
 use spork_model::analysis::SourceMeta;
 use spork_model::imposed::{FoldLine, Label, LabelKind, Path, SigInfo};
 use spork_model::job::{BleedChoice, Product};
-use spork_model::layout::WorkStyle;
+use spork_model::layout::{CreepMethod, WorkStyle};
 use spork_model::library::Press;
 use spork_model::{
     ImposedJob, ImposedSheet, Issue, IssueCode, IssueLoc, Job, JobStats, LayoutId,
@@ -47,6 +47,8 @@ struct SheetPlan {
     yield_per_sheet: u32,
     work_style: WorkStyle,
     form: usize,
+    /// Creep scales the content instead of shifting it.
+    creep_scale: bool,
     front: Vec<Fill>,
     back: Vec<Fill>,
 }
@@ -72,6 +74,7 @@ pub fn plan(input: &Input<'_>) -> ImposePlan {
     let mut taken: BTreeSet<PageId> = BTreeSet::new();
     let mut in_part: BTreeMap<Option<PartId>, u32> = BTreeMap::new();
     let mut sigs_in_part: BTreeMap<PartId, u32> = BTreeMap::new();
+    let mut pairs_in_part: BTreeMap<Option<PartId>, u32> = BTreeMap::new();
     let mut forms: Vec<Form> = Vec::new();
     let mut sheets: Vec<SheetPlan> = Vec::new();
     let mut signatures: Vec<SigInfo> = Vec::new();
@@ -96,6 +99,10 @@ pub fn plan(input: &Input<'_>) -> ImposePlan {
             paper: setup.fixed_paper(),
             area: setup.area(),
             work_style: setup.work_style,
+            outer_pairs: pairs_in_part
+                .get(&generator::common_part(&pages, &assigned))
+                .copied()
+                .unwrap_or(0),
         };
         let mut generated = generator::run(&ctx, &mut issues);
         // A generator that finds no room for a single slot gives no sheets; the pages stay
@@ -160,6 +167,8 @@ pub fn plan(input: &Input<'_>) -> ImposePlan {
         }
 
         let part = generator::common_part(&pages, &assigned);
+        *pairs_in_part.entry(part).or_default() += generated.pairs;
+        let creep_scale = matches!(layout.creep.method, CreepMethod::Scale);
         let quantity = product.and_then(|p| p.quantity).unwrap_or(1);
         for (s, g) in generated.sheets.into_iter().enumerate() {
             let form_index = base + g.block;
@@ -192,6 +201,7 @@ pub fn plan(input: &Input<'_>) -> ImposePlan {
                 yield_per_sheet,
                 work_style: setup.work_style,
                 form: form_index,
+                creep_scale,
                 front,
                 back,
             });
@@ -345,7 +355,7 @@ impl ImposePlan {
             if slot.hidden {
                 continue;
             }
-            let (placement, bleed) = self.place(slot, fill, issues);
+            let (placement, bleed) = self.place(slot, fill, plan.creep_scale, issues);
             bleeds.push(slot.free.is_none().then_some((slot.trim, bleed)));
             spines.push(slot.spine);
             placements.push(placement);
@@ -401,7 +411,13 @@ impl ImposePlan {
     }
 
     /// Places the content of one slot; returns the placement and its bleed per sheet edge.
-    fn place(&self, slot: &Slot, fill: &Fill, issues: &mut Vec<Issue>) -> (Placement, Insets) {
+    fn place(
+        &self,
+        slot: &Slot,
+        fill: &Fill,
+        creep_scale: bool,
+        issues: &mut Vec<Issue>,
+    ) -> (Placement, Insets) {
         let mut placement = Placement {
             slot: slot.key,
             logical_page: None,
@@ -440,6 +456,35 @@ impl ImposePlan {
         let bleed = placed.sheet_bleed(turn);
         placement.ctm = placed.ctm;
         placement.clip = Path::rect(page::clip_rect(slot.trim, bleed));
+        // Creep (plan 5.11): the content moves towards the spine or narrows to it; the trim
+        // and the clip stay where the sheet is cut.
+        if let Some(spine) = slot.spine.filter(|_| fill.creep != 0.0) {
+            let t = slot.trim;
+            let creep = if creep_scale {
+                let s = |extent: f64| ((extent - fill.creep) / extent).max(0.0);
+                let about = |x: f64, y: f64, sx: f64, sy: f64| {
+                    Transform::translate(-x, -y)
+                        .then(Transform::scale(sx, sy))
+                        .then(Transform::translate(x, y))
+                };
+                match spine {
+                    Edge::Left => about(t.x0, 0.0, s(t.width()), 1.0),
+                    Edge::Right => about(t.x1, 0.0, s(t.width()), 1.0),
+                    Edge::Bottom => about(0.0, t.y0, 1.0, s(t.height())),
+                    Edge::Top => about(0.0, t.y1, 1.0, s(t.height())),
+                }
+            } else {
+                let shift = match spine {
+                    Edge::Left => Point::new(-fill.creep, 0.0),
+                    Edge::Right => Point::new(fill.creep, 0.0),
+                    Edge::Bottom => Point::new(0.0, -fill.creep),
+                    Edge::Top => Point::new(0.0, fill.creep),
+                };
+                placement.creep_shift = shift;
+                Transform::translate(shift.x, shift.y)
+            };
+            placement.ctm = placement.ctm.then(creep);
+        }
         if let Some(deg) = free {
             let c = slot.trim.center();
             let about = Transform::translate(-c.x, -c.y)

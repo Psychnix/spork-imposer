@@ -90,6 +90,16 @@
 - Laufrichtung: Läuft der Bundfalz quer zur Laufrichtung des Papiers, meldet die Engine `W_GRAIN_DIRECTION` je Layout. Lange Laufrichtung (`grain` = lang) heißt parallel zur langen Bogenkante. Ohne festes Bogenformat zählt die Größe des Blocks.
 - Signaturliste: Jede Lage gibt einen Eintrag mit Schema, erstem Druckbogen und ihren Seiten in Leserichtung; Leerseiten bleiben leer. Die Nummer zählt im Teil über Layoutgrenzen weiter.
 
+## 7c. Bundzuwachs (5.11)
+- Tiefe eines Blatts: die Zahl der Blattpaare, die es am Bund umschließen. Ein Blattpaar sind zwei am Bund verbundene Blätter: Zellen, die sich auf dem Bogen an ihren Bundkanten berühren. Ein Blatt ohne Partner bildet ein Paar für sich.
+- Beim Ineinanderstecken zählen alle Paare der äußeren Lagen mit, auch die früherer Layouts desselben Teils. Beim Zusammentragen zählt jede Lage für sich.
+- Betrag aus dem Papier: Tiefe × Blattdicke × Faktor, im Modell „π/2“ zusätzlich × π/2. Die Blattdicke kommt aus dem Papier des Bogens, sonst aus dem Papier des Teils (Dicke in µm oder Grammatur × Volumen). Ohne Papier gibt es keinen Bundzuwachs. Eine Tabelle nennt den Betrag je Tiefe von außen; tiefer liegende Blätter nehmen den letzten Wert.
+- Verschieben: Der Inhalt eines Blatts rückt um Betrag(Tiefe) − Betrag(Nullpunkt) zum Bund. Der Nullpunkt (`zero_leaf`) ist die Tiefe `index` von außen oder, von innen gezählt, die innerste Tiefe der Sammeleinheit − `index`. Negative Werte schieben vom Bund weg.
+- Skalieren: Der Inhalt wird quer zum Bund um Betrag(Tiefe) schmaler; die Bundkante bleibt stehen.
+- Endformat und Clip bleiben am Nutzen, nur der Inhalt bewegt sich. `creep_shift` nennt die Verschiebung. `I_CREEP_APPLIED` erscheint einmal je Layout mit dem größten Betrag in pt.
+- Signaturliste: `creep_range` nennt den Ausgleich von Seite 1 (äußerstes Blatt) und der mittleren Seite (innerstes Blatt) der Lage.
+- Kalibrierhilfe: `spork_engine::creep::calibrate` löst die Formel nach dem Faktor auf: gemessener Versatz des innersten Blatts ÷ (Tiefe × Blattdicke, im Modell „π/2“ × π/2).
+
 ## 8. Zuordnung der Seiten (5.16)
 - Ein Layout sieht die Seiten seiner Teile in Teilreihenfolge, ohne genannte Teile alle Teile des Auftrags.
 - Bereichsregel: Positionen beziehen sich auf diese Seitenliste, bei mehreren Regeln jede auf dieselbe ungefilterte Liste. Die erste Bereichsregel bestimmt die Reihenfolge, alle weiteren Regeln filtern nur. Formatregel: Endformat innerhalb der Toleranz, ohne Drehung; Leerseiten passen immer.

@@ -5,6 +5,7 @@
 //! [`plan`] turns a job into an [`ImposePlan`]; [`ImposePlan::sheet`] and
 //! [`ImposePlan::impose`] give the placed sheets.
 
+pub mod creep;
 pub mod fold;
 mod form;
 mod generator;
