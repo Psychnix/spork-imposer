@@ -1,3 +1,29 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Open jobs, undo/redo, commands, incremental cache and background tasks.
+//! Open jobs, undo/redo, commands, incremental cache keys and the transport-independent
+//! session interface (plan 3.4 and 4.9, ADR-0015).
+//!
+//! Every change of a job is a [`Command`]. A [`Document`] keeps the job as immutable snapshots;
+//! undo returns to an earlier snapshot. Gestures such as dragging run in a transaction and
+//! become one undo step. The [`Session`] holds several documents and answers [`Request`]s.
+
+mod cache;
+mod changes;
+mod command;
+mod document;
+mod history;
+mod lock;
+mod pointer;
+mod rpc;
+mod session;
+mod view;
+
+pub use cache::{CacheKey, layout_key};
+pub use changes::Changes;
+pub use command::{Command, CommandError, LABEL_KEYS, Label};
+pub use document::{DocId, Document, OpenMode, Opened, Saved, SessionError};
+pub use history::{History, HistoryItem, HistoryLimits};
+pub use lock::{JobLock, LockError, LockInfo};
+pub use rpc::{DocumentInfo, Event, Request, Response, RpcError, Slice, SliceData};
+pub use session::{Identity, InteractiveIdGen, Session};
+pub use view::{SelectionItem, Tool, ViewState};

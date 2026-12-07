@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Einträge im Verlauf (Label.key) und Fehler der Session (session-error-<code>).
+
+## Verlauf
+
+history-open = Geöffnet
+history-set-property = { $field } auf { $value } gesetzt
+history-add-source = Quelle { $name } hinzugefügt
+history-remove-source = Quelle entfernt
+history-add-pages =
+    { $count ->
+        [one] 1 Seite hinzugefügt
+       *[other] { $count } Seiten hinzugefügt
+    }
+history-remove-pages =
+    { $count ->
+        [one] 1 Seite entfernt
+       *[other] { $count } Seiten entfernt
+    }
+history-set-part-pages = Seitenfolge geändert
+history-add-product = Produkt { $name } hinzugefügt
+history-remove-product = Produkt entfernt
+history-add-part = Produktteil { $name } hinzugefügt
+history-remove-part = Produktteil entfernt
+history-add-layout = Layout { $name } hinzugefügt
+history-remove-layout = Layout entfernt
+history-move-layout = Layout verschoben
+history-add-mark = Marke hinzugefügt
+history-remove-mark = Marke entfernt
+history-set-slot-override = Nutzen von Hand geändert
+history-clear-slot-override = Handänderung am Nutzen aufgehoben
+history-replace-job = Auftrag ersetzt
+
+## Fehler
+
+session-error-no-such-document = Das Dokument ist nicht geöffnet.
+session-error-command-failed = Die Änderung ist nicht möglich.
+session-error-tx-open = Eine Bearbeitung läuft noch.
+session-error-no-tx = Es läuft keine Bearbeitung.
+session-error-no-last-step = Es gibt keinen letzten Schritt, der sich ändern ließe.
+session-error-read-only = Der Auftrag ist schreibgeschützt geöffnet.
+session-error-no-path = Der Auftrag wurde noch nicht gespeichert.
+session-error-changed-on-disk = Die Datei wurde von einem anderen Programm geändert.
+session-error-unsaved = Der Auftrag hat ungespeicherte Änderungen.
+session-error-load-failed = Die Datei kann nicht geladen werden.
+session-error-locked = Der Auftrag ist an anderer Stelle geöffnet.
+session-error-io = Die Datei kann nicht gelesen oder geschrieben werden.

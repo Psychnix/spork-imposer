@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "mark_set": {
+    "id": "markset.offset",
+    "name": "Offset",
+    "marks": [
+      {
+        "kind": "library",
+        "id": "mark.crop"
+      },
+      {
+        "kind": "library",
+        "id": "mark.fold"
+      },
+      {
+        "kind": "library",
+        "id": "mark.collating"
+      },
+      {
+        "kind": "library",
+        "id": "mark.registration-left"
+      },
+      {
+        "kind": "library",
+        "id": "mark.registration-right"
+      },
+      {
+        "kind": "library",
+        "id": "mark.center"
+      },
+      {
+        "kind": "library",
+        "id": "mark.side-lay"
+      },
+      {
+        "kind": "library",
+        "id": "mark.gripper"
+      },
+      {
+        "kind": "library",
+        "id": "mark.color-bar"
+      },
+      {
+        "kind": "library",
+        "id": "mark.info-text"
+      }
+    ]
+  }
+}

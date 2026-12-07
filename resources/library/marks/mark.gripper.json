@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "mark_def": {
+    "id": "mark.gripper",
+    "name": "Greifermarke",
+    "kind": {
+      "kind": "gripper",
+      "size": "5mm"
+    },
+    "anchor": {
+      "kind": "sheet",
+      "anchor": "bottom",
+      "offset": {
+        "x": "0mm",
+        "y": "0mm"
+      }
+    },
+    "repeat": {
+      "kind": "per_side"
+    },
+    "visibility": {
+      "sides": "both",
+      "sheets": "all",
+      "parts": []
+    },
+    "rotation": 0,
+    "stacking": "above",
+    "color": {
+      "kind": "registration"
+    },
+    "overprint": false
+  }
+}

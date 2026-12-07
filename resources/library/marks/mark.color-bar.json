@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "mark_def": {
+    "id": "mark.color-bar",
+    "name": "Farbkontrollstreifen",
+    "kind": {
+      "kind": "color_bar",
+      "patches": {
+        "kind": "from_analysis"
+      },
+      "patch_size": {
+        "w": "5mm",
+        "h": "4mm"
+      },
+      "tint_steps": [
+        25.0,
+        50.0,
+        75.0
+      ],
+      "gray_balance": true
+    },
+    "anchor": {
+      "kind": "printable_area",
+      "anchor": "bottom",
+      "offset": {
+        "x": "0mm",
+        "y": "8mm"
+      }
+    },
+    "repeat": {
+      "kind": "per_side"
+    },
+    "visibility": {
+      "sides": "both",
+      "sheets": "all",
+      "parts": []
+    },
+    "rotation": 0,
+    "stacking": "above",
+    "color": {
+      "kind": "per_separation"
+    },
+    "overprint": false
+  }
+}

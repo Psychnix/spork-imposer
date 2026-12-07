@@ -29,8 +29,8 @@ enum Command {
     CheckHeaders,
     /// Generate test fixtures.
     GenFixtures(gen_fixtures::Args),
-    /// Generate JSON schemas.
-    GenSchema,
+    /// Generate the JSON schemas of the file formats in `schema/`.
+    GenSchema(gen_schema::Args),
     /// Fetch the pinned PDFium binaries into vendor/pdfium/.
     FetchPdfium(fetch_pdfium::Args),
     /// Build platform bundles.
@@ -59,7 +59,7 @@ fn main() -> ExitCode {
         Command::CheckDeps => check_deps::run(),
         Command::CheckHeaders => check_headers::run(),
         Command::GenFixtures(args) => gen_fixtures::run(&args),
-        Command::GenSchema => gen_schema::run(),
+        Command::GenSchema(args) => gen_schema::run(&args),
         Command::FetchPdfium(args) => fetch_pdfium::run(&args),
         Command::Bundle => bundle::run(),
         Command::Release => release::run(),

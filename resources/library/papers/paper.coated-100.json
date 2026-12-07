@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "paper": {
+    "id": "paper.coated-100",
+    "name": "Bilderdruck gestrichen 100 g/m²",
+    "grain": "long",
+    "weight_gsm": 100.0,
+    "thickness": {
+      "kind": "volume",
+      "factor": 0.9
+    },
+    "coating": "coated"
+  }
+}

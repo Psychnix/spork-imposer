@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "mark_set": {
+    "id": "markset.minimal",
+    "name": "Minimal",
+    "marks": [
+      {
+        "kind": "library",
+        "id": "mark.crop"
+      }
+    ]
+  }
+}

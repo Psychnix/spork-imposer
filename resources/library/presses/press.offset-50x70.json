@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "press": {
+    "id": "press.offset-50x70",
+    "name": "Offset 50 × 70",
+    "manufacturer": "generisch",
+    "kind": "offset",
+    "min_sheet": {
+      "w": "250mm",
+      "h": "350mm"
+    },
+    "max_sheet": {
+      "w": "500mm",
+      "h": "700mm"
+    },
+    "plate": {
+      "size": {
+        "w": "560mm",
+        "h": "720mm"
+      },
+      "sheet_offset": "35mm"
+    },
+    "gripper": "10mm",
+    "non_printable": {
+      "left": "0mm",
+      "right": "0mm",
+      "top": "3mm",
+      "bottom": "0mm"
+    },
+    "perfector": false,
+    "units": 4,
+    "ink_zones": {
+      "count": 16,
+      "width": "32mm"
+    },
+    "duplex_turn": "long_edge",
+    "costs": {
+      "setup_per_form": 45.0,
+      "per_plate": 18.0,
+      "per_impression": 0.01
+    },
+    "waste": {
+      "fixed": 100,
+      "percent": 2.0
+    }
+  }
+}

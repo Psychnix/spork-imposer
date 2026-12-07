@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "sheet_format": {
+    "id": "sheet.64x90",
+    "name": "Bogen 64 × 90 cm",
+    "size": {
+      "w": "640mm",
+      "h": "900mm"
+    }
+  }
+}

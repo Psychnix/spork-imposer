@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "press": {
+    "id": "press.digital-32x45",
+    "name": "Digital SRA3 32 × 45",
+    "manufacturer": "generisch",
+    "kind": "digital",
+    "min_sheet": {
+      "w": "210mm",
+      "h": "297mm"
+    },
+    "max_sheet": {
+      "w": "320mm",
+      "h": "450mm"
+    },
+    "gripper": "0pt",
+    "non_printable": {
+      "left": "4mm",
+      "right": "4mm",
+      "top": "4mm",
+      "bottom": "4mm"
+    },
+    "perfector": false,
+    "units": 4,
+    "duplex_turn": "long_edge",
+    "costs": {
+      "setup_per_form": 0.0,
+      "per_plate": 0.0,
+      "per_impression": 0.04
+    },
+    "waste": {
+      "fixed": 5,
+      "percent": 1.0
+    }
+  }
+}

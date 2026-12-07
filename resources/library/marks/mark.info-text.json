@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "mark_def": {
+    "id": "mark.info-text",
+    "name": "Infozeile",
+    "kind": {
+      "kind": "text",
+      "template": "{job.name} · {part.name} · Bogen {sheet.index}/{sheet.count} · {side} · {date:%Y-%m-%d}",
+      "font": "Inter",
+      "size": "6pt",
+      "align": "left",
+      "wrap": false,
+      "fit": "none"
+    },
+    "anchor": {
+      "kind": "printable_area",
+      "anchor": "bottom_left",
+      "offset": {
+        "x": "5mm",
+        "y": "2mm"
+      }
+    },
+    "repeat": {
+      "kind": "per_side"
+    },
+    "visibility": {
+      "sides": "both",
+      "sheets": "all",
+      "parts": []
+    },
+    "rotation": 0,
+    "stacking": "above",
+    "color": {
+      "kind": "registration"
+    },
+    "overprint": false
+  }
+}

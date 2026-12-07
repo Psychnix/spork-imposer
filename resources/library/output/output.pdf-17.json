@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "output_profile": {
+    "id": "output.pdf-17",
+    "name": "PDF 1.7",
+    "output": {
+      "standard": "pdf17",
+      "file_name": "{job.name}.pdf",
+      "split": "single",
+      "marks_layer": false,
+      "separate_variable_data": false
+    },
+    "exports": {}
+  }
+}

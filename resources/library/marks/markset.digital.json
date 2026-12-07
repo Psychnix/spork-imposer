@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "mark_set": {
+    "id": "markset.digital",
+    "name": "Digital",
+    "marks": [
+      {
+        "kind": "library",
+        "id": "mark.crop"
+      },
+      {
+        "kind": "library",
+        "id": "mark.info-text"
+      }
+    ]
+  }
+}

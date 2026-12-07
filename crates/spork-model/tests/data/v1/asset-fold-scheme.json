@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "fold_scheme": {
+    "id": "fold.wickel-6",
+    "name": "Wickelfalz 6 Seiten",
+    "pages": 6,
+    "grid": {
+      "cols": 3,
+      "rows": 1
+    },
+    "folds": [
+      {
+        "axis": "v",
+        "at": {
+          "kind": "absolute",
+          "offset": "97mm"
+        },
+        "direction": "over",
+        "which": "first"
+      },
+      {
+        "axis": "v",
+        "at": {
+          "kind": "fraction",
+          "value": 0.6666666666666666
+        },
+        "direction": "under",
+        "which": "second"
+      }
+    ],
+    "panels": [
+      {
+        "panel": 2,
+        "width": {
+          "kind": "shorter",
+          "by": "2mm"
+        }
+      },
+      {
+        "panel": 0,
+        "width": {
+          "kind": "equal"
+        }
+      },
+      {
+        "panel": 1,
+        "width": {
+          "kind": "fixed",
+          "width": "98mm"
+        }
+      }
+    ],
+    "spine_fold_index": 0,
+    "jdf_name": "F6-1"
+  }
+}

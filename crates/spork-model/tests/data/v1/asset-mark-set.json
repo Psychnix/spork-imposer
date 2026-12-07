@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "mark_set": {
+    "id": "markset.standard",
+    "name": "Standard",
+    "marks": [
+      {
+        "kind": "library",
+        "id": "mark.crop-5mm"
+      },
+      {
+        "kind": "inline",
+        "def": {
+          "id": "mark.registration-inline",
+          "name": "Passkreuz",
+          "kind": {
+            "kind": "registration",
+            "style": "star",
+            "size": "6mm"
+          },
+          "anchor": {
+            "kind": "plate",
+            "anchor": "top",
+            "offset": {
+              "x": "0mm",
+              "y": "-4mm"
+            }
+          },
+          "repeat": {
+            "kind": "per_sheet"
+          },
+          "visibility": {
+            "sides": "both",
+            "sheets": "all",
+            "parts": []
+          },
+          "rotation": 0,
+          "stacking": "above",
+          "color": {
+            "kind": "registration"
+          },
+          "overprint": false
+        }
+      }
+    ]
+  }
+}

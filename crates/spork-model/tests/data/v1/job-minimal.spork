@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "id": "00000001-0000-4000-8000-000000000064",
+  "meta": {
+    "name": "",
+    "customer": "",
+    "order_number": "",
+    "notes": "",
+    "tags": []
+  },
+  "sources": [],
+  "pages": [],
+  "products": [],
+  "layouts": [],
+  "mark_sets": [],
+  "output": {
+    "standard": "pdf_x4",
+    "file_name": "{job.name}.pdf",
+    "split": "single",
+    "marks_layer": true,
+    "separate_variable_data": false
+  },
+  "exports": {},
+  "overrides": {}
+}

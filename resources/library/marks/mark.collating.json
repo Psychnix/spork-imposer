@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "mark_def": {
+    "id": "mark.collating",
+    "name": "Flattermarke",
+    "kind": {
+      "kind": "collating",
+      "w": "3mm",
+      "h": "6mm",
+      "step": "6mm"
+    },
+    "anchor": {
+      "kind": "signature_spine",
+      "offset": {
+        "x": "0pt",
+        "y": "0pt"
+      }
+    },
+    "repeat": {
+      "kind": "per_signature"
+    },
+    "visibility": {
+      "sides": "both",
+      "sheets": "all",
+      "parts": []
+    },
+    "rotation": 0,
+    "stacking": "above",
+    "color": {
+      "kind": "process",
+      "c": 0.0,
+      "m": 0.0,
+      "y": 0.0,
+      "k": 1.0
+    },
+    "overprint": false
+  }
+}
