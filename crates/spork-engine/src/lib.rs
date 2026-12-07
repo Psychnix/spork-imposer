@@ -1,6 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Imposition engine: pure and deterministic.
+//! Imposition engine: pure and deterministic (plan chapter 5, ADR-0016).
+//!
+//! [`plan`] turns a job into an [`ImposePlan`]; [`ImposePlan::sheet`] and
+//! [`ImposePlan::impose`] give the placed sheets.
+
 pub mod fold;
+mod form;
+mod generator;
+mod lines;
 pub mod output;
 pub mod page;
+mod pipeline;
+mod resolve;
+
+pub use pipeline::{ImposePlan, Input, plan};

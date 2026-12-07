@@ -1,0 +1,195 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Generators (plan 5.1 `plan_sheets`, `generate_slots`, `assign_content`): each lays out the
+//! slots of the work side as a block and says which page goes into which slot on every sheet.
+
+mod manual;
+mod nup;
+mod step;
+
+use std::collections::BTreeMap;
+
+use spork_geom::Size;
+use spork_model::job::{Binding, HeadBindBack, Product};
+use spork_model::layout::{Generator, WorkStyle};
+use spork_model::{Issue, Layout, LibrarySnapshots, PageId, PartId};
+
+use crate::form::Block;
+use crate::resolve::Resolved;
+
+/// What a generator sees.
+pub(crate) struct Context<'a> {
+    /// The layout.
+    pub layout: &'a Layout,
+    /// All logical pages.
+    pub pages: &'a [Resolved],
+    /// Positions of pages by id.
+    pub index: &'a BTreeMap<PageId, usize>,
+    /// Pages of this layout, in order (positions in `pages`).
+    pub assigned: &'a [usize],
+    /// Library assets.
+    #[expect(dead_code, reason = "fold schemes for the signature generator")]
+    pub library: &'a LibrarySnapshots,
+    /// The product the layout's pages belong to.
+    pub product: Option<&'a Product>,
+    /// Paper, if the sheet size is fixed.
+    pub paper: Option<Size>,
+    /// Printable area, if the sheet size is fixed.
+    pub area: Option<Size>,
+    /// Printing method.
+    pub work_style: WorkStyle,
+}
+
+impl Context<'_> {
+    /// The binding of the product.
+    pub fn binding(&self) -> Binding {
+        self.product.map(|p| p.binding).unwrap_or_default()
+    }
+
+    /// How the back of a head-bound product runs, if it is head-bound.
+    pub fn head_bind(&self) -> Option<HeadBindBack> {
+        match self.binding() {
+            Binding::HeadBind { back, .. } => Some(back),
+            _ => None,
+        }
+    }
+
+    /// Room for the work block whose halves are `gap` apart in a doubled form; `None` when the
+    /// sheet size follows from the layout.
+    pub fn room(&self, gap: (f64, f64)) -> Option<Size> {
+        let area = self.area?;
+        Some(match self.work_style {
+            WorkStyle::WorkAndTurn => Size::new(((area.w - gap.0) / 2.0).max(0.0), area.h),
+            WorkStyle::WorkAndTumble => Size::new(area.w, ((area.h - gap.1) / 2.0).max(0.0)),
+            _ => area,
+        })
+    }
+
+    /// Copies of the page at `pos` in a pattern that repeats each page `default` times.
+    pub fn copies(&self, pos: usize, default: u32) -> u32 {
+        self.pages[pos].adjust.copies.unwrap_or(default)
+    }
+}
+
+/// The content of one slot on one sheet.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Fill {
+    /// Position of the logical page in the page list; `None` for an empty slot.
+    pub page: Option<usize>,
+    /// Page number in the finished product.
+    pub folio: Option<u32>,
+    /// Creep of the leaf, in points towards the spine.
+    pub creep: f64,
+}
+
+impl Fill {
+    /// A slot showing the page at `pos`.
+    pub fn page(pos: usize) -> Self {
+        Self {
+            page: Some(pos),
+            ..Self::default()
+        }
+    }
+}
+
+/// One sheet as a generator plans it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct GenSheet {
+    /// Index of the block.
+    pub block: usize,
+    /// Content of each block slot on the work side.
+    pub front: Vec<Fill>,
+    /// Content backing each block slot; empty when nothing is printed on the back.
+    pub back: Vec<Fill>,
+    /// Finished pieces per sheet before the work style doubles them.
+    pub yield_per_sheet: u32,
+}
+
+/// A signature as a generator plans it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct GenSig {
+    /// Sheet index in the layout.
+    pub sheet: u32,
+    /// Fold scheme.
+    pub scheme: Option<spork_model::AssetId>,
+    /// Pages in reading order; `None` for blanks.
+    pub pages: Vec<Option<usize>>,
+    /// Creep of the outermost and innermost leaf.
+    pub creep_range: [f64; 2],
+}
+
+/// What a generator returns.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Generated {
+    /// Blocks.
+    pub blocks: Vec<Block>,
+    /// Sheets in order.
+    pub sheets: Vec<GenSheet>,
+    /// Signatures in binding order.
+    pub signatures: Vec<GenSig>,
+    /// Blank pages added.
+    pub blanks: u32,
+}
+
+/// Runs the generator of the layout.
+pub(crate) fn run(ctx: &Context<'_>, issues: &mut Vec<Issue>) -> Generated {
+    match &ctx.layout.generator {
+        Generator::Manual { slots } => manual::generate(ctx, slots),
+        Generator::NUpSequential {
+            rows,
+            cols,
+            slot_size,
+            order,
+            copies_per_page,
+            fill_last_sheet,
+            duplex_mode,
+        } => nup::generate(
+            ctx,
+            &nup::Params {
+                rows: (*rows).max(1),
+                cols: (*cols).max(1),
+                slot: slot_size.to_pt(),
+                order,
+                copies: (*copies_per_page).max(1),
+                fill: *fill_last_sheet,
+                duplex: *duplex_mode,
+            },
+            issues,
+        ),
+        Generator::StepRepeat {
+            rows,
+            cols,
+            slot_size,
+            rotation,
+            spacing,
+            row_heights,
+            col_widths,
+            front,
+            back,
+            fill_last_sheet,
+        } => step::generate(
+            ctx,
+            &step::Params {
+                rows: *rows,
+                cols: *cols,
+                slot: slot_size.to_pt(),
+                rotation,
+                spacing: *spacing,
+                row_heights: row_heights.as_deref(),
+                col_widths: col_widths.as_deref(),
+                front,
+                back,
+                fill: *fill_last_sheet,
+            },
+        ),
+        // Signatures and cut and stack follow in this milestone; ganging and tiling in M5.
+        _ => Generated::default(),
+    }
+}
+
+/// The part of a list of pages, if all belong to the same one.
+pub(crate) fn common_part(pages: &[Resolved], list: &[usize]) -> Option<PartId> {
+    let mut parts = list.iter().map(|&i| pages[i].part);
+    let first = parts.next()??;
+    parts.all(|p| p == Some(first)).then_some(first)
+}

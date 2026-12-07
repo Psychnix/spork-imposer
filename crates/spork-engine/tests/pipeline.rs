@@ -1,0 +1,442 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The pipeline (plan 5.1) with sequential n-up, free placement, the work styles (5.5) and
+//! layout assignment (5.16).
+
+mod common;
+
+use common::*;
+use spork_geom::{Length, Point, Quadrant, Rect, Side, Size};
+use spork_model::common::LengthRect;
+use spork_model::job::{Binding, HeadBindBack};
+use spork_model::layout::{
+    AssignRule, BlockAlignment, DuplexMode, FillLastSheet, Generator, NUpOrder, SlotContent,
+    SlotDef, SlotKey, SlotOverride, WorkStyle,
+};
+use spork_model::{IssueCode, SlotId};
+
+fn nup(rows: u32, cols: u32, w: f64, h: f64, duplex: DuplexMode) -> Generator {
+    Generator::NUpSequential {
+        rows,
+        cols,
+        slot_size: Size::new(Length::mm(w), Length::mm(h)),
+        order: NUpOrder::ZRow,
+        copies_per_page: 1,
+        fill_last_sheet: FillLastSheet::Blank,
+        duplex_mode: duplex,
+    }
+}
+
+#[test]
+fn sequential_n_up_fills_sheets_in_order() {
+    let t = TestJob::new(10, (148.0, 210.0), 3.0).layout(
+        nup(2, 2, 148.0, 210.0, DuplexMode::Off),
+        (320.0, 450.0),
+        WorkStyle::Simplex,
+    );
+    let job = t.impose();
+    assert_eq!(job.sheets.len(), 3);
+    assert_eq!(pages_of(&job.sheets[0].front.placements), [1, 2, 3, 4]);
+    assert_eq!(pages_of(&job.sheets[2].front.placements), [9, 10, 0, 0]);
+    // Z order: page 1 top left, page 2 top right.
+    let p = &job.sheets[0].front.placements;
+    assert!(p[0].trim_rect.y0 > p[2].trim_rect.y0);
+    assert!(p[0].trim_rect.x0 < p[1].trim_rect.x0);
+    for sheet in &job.sheets {
+        assert_trims_on_slots(sheet, (148.0, 210.0), 3.0);
+        assert!(sheet.back.is_none());
+        // The block is centred on the paper.
+        let block = sheet
+            .front
+            .placements
+            .iter()
+            .fold(sheet.front.placements[0].trim_rect, |r, p| {
+                r.union(p.trim_rect)
+            });
+        assert!(approx(block.x0, sheet.paper_rect.x1 - block.x1));
+    }
+    // Zero gutter: the bleed is cut back at the shared edges.
+    assert!(
+        job.issues
+            .iter()
+            .any(|i| i.code == IssueCode::BleedClippedByNeighbor)
+    );
+    let clip = job.sheets[0].front.placements[0].clip.bounds().unwrap();
+    let trim = job.sheets[0].front.placements[0].trim_rect;
+    assert!(approx(clip.x1, trim.x1) && approx(clip.y0, trim.y0));
+    assert!(approx(trim.x0 - clip.x0, 3.0 * MM));
+    assert_eq!(job.stats.sheets, 3);
+    assert_eq!(job.sheets[0].front.labels[0].text, "1");
+}
+
+#[test]
+fn copies_and_a_cycled_last_sheet() {
+    let mut t = TestJob::new(3, (90.0, 50.0), 0.0).layout(
+        nup(2, 2, 90.0, 50.0, DuplexMode::Off),
+        (320.0, 450.0),
+        WorkStyle::Simplex,
+    );
+    if let Generator::NUpSequential {
+        copies_per_page,
+        fill_last_sheet,
+        ..
+    } = &mut t.last_layout().generator
+    {
+        *copies_per_page = 2;
+        *fill_last_sheet = FillLastSheet::Cycle;
+    }
+    t.job.pages[2].adjust.copies = Some(1);
+    let job = t.impose();
+    // 1, 1, 2, 2 | 3, then cycled 1, 1, 2.
+    assert_eq!(job.sheets.len(), 2);
+    assert_eq!(pages_of(&job.sheets[0].front.placements), [1, 1, 2, 2]);
+    assert_eq!(pages_of(&job.sheets[1].front.placements), [3, 1, 1, 2]);
+    assert_eq!(job.sheets[0].yield_per_sheet, 2);
+}
+
+#[test]
+fn column_order() {
+    let mut t = TestJob::new(4, (90.0, 50.0), 0.0).layout(
+        nup(2, 2, 90.0, 50.0, DuplexMode::Off),
+        (320.0, 450.0),
+        WorkStyle::Simplex,
+    );
+    if let Generator::NUpSequential { order, .. } = &mut t.last_layout().generator {
+        *order = NUpOrder::NCol;
+    }
+    let job = t.impose();
+    // Slots run row by row; N order fills the first column first.
+    assert_eq!(pages_of(&job.sheets[0].front.placements), [1, 3, 2, 4]);
+}
+
+/// For every slot, the trim of the backing page is the front trim moved by the turn of the
+/// sheet (plan 5.5): front and back register.
+fn assert_register(sheet: &spork_model::ImposedSheet, mirror_x: bool) {
+    let back = sheet.back.as_ref().expect("own back form");
+    let paper = sheet.paper_rect;
+    for f in &sheet.front.placements {
+        let b = back
+            .placements
+            .iter()
+            .find(|b| b.slot.index == f.slot.index)
+            .expect("backing slot");
+        let r = f.trim_rect;
+        let expect = if mirror_x {
+            Rect::new(paper.x1 - r.x1, r.y0, paper.x1 - r.x0, r.y1)
+        } else {
+            Rect::new(r.x0, paper.y1 - r.y1, r.x1, paper.y1 - r.y0)
+        };
+        assert!(
+            b.trim_rect.approx_eq(expect),
+            "{:?} vs {expect:?}",
+            b.trim_rect
+        );
+        assert_eq!(b.slot.side, Side::Back);
+    }
+}
+
+#[test]
+fn work_and_back_mirrors_the_back_about_the_vertical_axis() {
+    let mut t = TestJob::new(8, (148.0, 210.0), 3.0).layout(
+        nup(1, 2, 148.0, 210.0, DuplexMode::DuplexPairs),
+        (320.0, 450.0),
+        WorkStyle::WorkAndBack,
+    );
+    t.last_layout().alignment = BlockAlignment::Gripper;
+    let job = t.impose();
+    assert_eq!(job.sheets.len(), 2);
+    let s = &job.sheets[0];
+    assert_register(s, true);
+    assert_eq!(pages_of(&s.front.placements), [1, 3]);
+    assert_eq!(pages_of(&s.back.as_ref().unwrap().placements), [2, 4]);
+    assert_trims_on_slots(s, (148.0, 210.0), 3.0);
+    // Head up on both sides.
+    let back = &s.back.as_ref().unwrap().placements[0];
+    let (a, c) = trim_corners(back, (148.0, 210.0), 3.0);
+    assert!(a.x < c.x && a.y < c.y);
+    assert_eq!(job.stats.plates, 4);
+    assert_eq!(job.stats.sides, 4);
+}
+
+#[test]
+fn perfecting_mirrors_the_back_about_the_horizontal_axis() {
+    let mut t = TestJob::new(4, (148.0, 210.0), 0.0).layout(
+        nup(1, 2, 148.0, 210.0, DuplexMode::DuplexPairs),
+        (320.0, 450.0),
+        WorkStyle::Perfecting,
+    );
+    t.last_layout().alignment = BlockAlignment::Gripper;
+    let job = t.impose();
+    let s = &job.sheets[0];
+    assert_register(s, false);
+    // Seen turned over the horizontal axis the backing page stands on its head.
+    let back = &s.back.as_ref().unwrap().placements[0];
+    let (a, c) = trim_corners(back, (148.0, 210.0), 0.0);
+    assert!(a.y > c.y && a.x > c.x);
+}
+
+#[test]
+fn work_and_turn_puts_both_sides_on_one_form() {
+    let t = TestJob::new(4, (148.0, 210.0), 0.0).quantity(1000).layout(
+        nup(1, 1, 148.0, 210.0, DuplexMode::DuplexPairs),
+        (320.0, 225.0),
+        WorkStyle::WorkAndTurn,
+    );
+    let job = t.impose();
+    assert_eq!(job.sheets.len(), 2);
+    let s = &job.sheets[0];
+    assert!(s.back.is_none());
+    assert_eq!(pages_of(&s.front.placements), [1, 2]);
+    let (f, b) = (&s.front.placements[0], &s.front.placements[1]);
+    // The turned half is the mirror image about the vertical centre of the paper.
+    assert!(approx(f.trim_rect.x0, s.paper_rect.x1 - b.trim_rect.x1));
+    assert!(approx(f.trim_rect.y0, b.trim_rect.y0));
+    assert_eq!(s.yield_per_sheet, 2);
+    assert_eq!(s.copies, 500);
+    assert_eq!(job.stats.plates, 2);
+}
+
+#[test]
+fn work_and_tumble_turns_the_backing_half_on_its_head() {
+    let t = TestJob::new(2, (148.0, 105.0), 0.0).layout(
+        nup(1, 1, 148.0, 105.0, DuplexMode::DuplexPairs),
+        (225.0, 320.0),
+        WorkStyle::WorkAndTumble,
+    );
+    let job = t.impose();
+    let s = &job.sheets[0];
+    let (f, b) = (&s.front.placements[0], &s.front.placements[1]);
+    assert!(approx(f.trim_rect.y0, s.paper_rect.y1 - b.trim_rect.y1));
+    let (a, c) = trim_corners(b, (148.0, 105.0), 0.0);
+    assert!(a.y > c.y, "page 2 head down");
+}
+
+#[test]
+fn head_binding_turned_over_the_top() {
+    let t = TestJob::new(4, (210.0, 148.0), 0.0)
+        .binding(Binding::HeadBind {
+            back: HeadBindBack::Rotated180,
+            hole_margin: None,
+        })
+        .layout(
+            nup(1, 1, 210.0, 148.0, DuplexMode::DuplexPairs),
+            (320.0, 225.0),
+            WorkStyle::WorkAndBack,
+        );
+    let job = t.impose();
+    let back = &job.sheets[0].back.as_ref().unwrap().placements[0];
+    assert_eq!(page_no(back), Some(2));
+    // Seen turned over the vertical axis, the page behind stands on its head.
+    let (a, c) = trim_corners(back, (210.0, 148.0), 0.0);
+    assert!(a.y > c.y);
+}
+
+#[test]
+fn head_binding_reversed() {
+    let t = TestJob::new(6, (210.0, 148.0), 0.0)
+        .binding(Binding::HeadBind {
+            back: HeadBindBack::Reversed,
+            hole_margin: None,
+        })
+        .layout(
+            nup(1, 1, 210.0, 148.0, DuplexMode::DuplexPairs),
+            (320.0, 225.0),
+            WorkStyle::WorkAndBack,
+        );
+    let job = t.impose();
+    let pairs: Vec<(usize, usize)> = job
+        .sheets
+        .iter()
+        .map(|s| {
+            (
+                page_no(&s.front.placements[0]).unwrap(),
+                page_no(&s.back.as_ref().unwrap().placements[0]).unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(pairs, [(1, 6), (2, 5), (3, 4)]);
+    let back = &job.sheets[0].back.as_ref().unwrap().placements[0];
+    let (a, c) = trim_corners(back, (210.0, 148.0), 0.0);
+    assert!(a.y < c.y, "no extra turn");
+}
+
+#[test]
+fn manual_slots_take_the_next_pages_per_sheet() {
+    let slot = |n: u128, x: f64, content: SlotContent| SlotDef {
+        id: SlotId(id(500 + n)),
+        trim_rect: LengthRect {
+            x0: Length::mm(x),
+            y0: Length::mm(10.0),
+            x1: Length::mm(x + 90.0),
+            y1: Length::mm(60.0),
+        },
+        rotation: spork_geom::Rotation::Quadrant(Quadrant::R0),
+        bleed: Default::default(),
+        content,
+        crop_marks: Default::default(),
+        label: None,
+    };
+    let t = TestJob::new(5, (90.0, 50.0), 0.0).layout(
+        Generator::Manual {
+            slots: vec![
+                slot(0, 10.0, SlotContent::Assigned { index: 0 }),
+                slot(1, 110.0, SlotContent::Assigned { index: 1 }),
+                slot(2, 210.0, SlotContent::Page { page: page_id(4) }),
+            ],
+        },
+        (320.0, 225.0),
+        WorkStyle::Simplex,
+    );
+    let job = t.impose();
+    assert_eq!(job.sheets.len(), 3);
+    assert_eq!(pages_of(&job.sheets[0].front.placements), [1, 2, 5]);
+    assert_eq!(pages_of(&job.sheets[2].front.placements), [5, 0, 5]);
+    let p = &job.sheets[0].front.placements[1];
+    assert!(approx(p.trim_rect.x0, 110.0 * MM) && approx(p.trim_rect.y0, 10.0 * MM));
+}
+
+#[test]
+fn an_override_moves_the_slot_and_its_back_stays_in_register() {
+    let mut t = TestJob::new(2, (148.0, 210.0), 0.0).layout(
+        nup(1, 1, 148.0, 210.0, DuplexMode::DuplexPairs),
+        (320.0, 450.0),
+        WorkStyle::WorkAndBack,
+    );
+    t.last_layout().overrides.push(SlotOverride {
+        slot: SlotKey {
+            side: Side::Front,
+            index: 0,
+        },
+        offset: Point::new(Length::mm(5.0), Length::ZERO),
+        rotation: None,
+        hidden: false,
+    });
+    let job = t.impose();
+    let s = &job.sheets[0];
+    assert!(s.front.placements[0].is_override);
+    assert!(approx(
+        s.front.placements[0].trim_rect.x0,
+        (320.0 - 148.0) / 2.0 * MM + 5.0 * MM
+    ));
+    assert_register(s, true);
+}
+
+#[test]
+fn a_sheet_count_rule_hands_the_rest_to_the_next_layout() {
+    let mut t = TestJob::new(10, (148.0, 210.0), 0.0)
+        .layout(
+            nup(1, 2, 148.0, 210.0, DuplexMode::Off),
+            (320.0, 225.0),
+            WorkStyle::Simplex,
+        )
+        .layout(
+            nup(1, 1, 148.0, 210.0, DuplexMode::Off),
+            (160.0, 225.0),
+            WorkStyle::Simplex,
+        );
+    t.job.layouts[0]
+        .assignment
+        .rules
+        .push(AssignRule::SheetCount { first_n_sheets: 2 });
+    let job = t.impose();
+    let first: Vec<_> = job
+        .sheets
+        .iter()
+        .filter(|s| s.id.layout == layout_id(0))
+        .collect();
+    let second: Vec<_> = job
+        .sheets
+        .iter()
+        .filter(|s| s.id.layout == layout_id(1))
+        .collect();
+    assert_eq!(first.len(), 2);
+    assert_eq!(second.len(), 6);
+    assert_eq!(page_no(&second[0].front.placements[0]), Some(5));
+    // Sheets count on within the part.
+    assert_eq!(second[0].index_in_part, 2);
+}
+
+#[test]
+fn a_page_range_rule_picks_pages() {
+    let mut t = TestJob::new(10, (148.0, 210.0), 0.0).layout(
+        nup(1, 2, 148.0, 210.0, DuplexMode::Off),
+        (320.0, 225.0),
+        WorkStyle::Simplex,
+    );
+    t.last_layout()
+        .assignment
+        .rules
+        .push(AssignRule::PageRange {
+            range: spork_expr::PageRange::parse("3-6").unwrap(),
+        });
+    let job = t.impose();
+    assert_eq!(job.sheets.len(), 2);
+    assert_eq!(pages_of(&job.sheets[0].front.placements), [3, 4]);
+}
+
+#[test]
+fn a_block_larger_than_the_sheet_is_reported() {
+    let t = TestJob::new(4, (148.0, 210.0), 0.0).layout(
+        nup(2, 2, 148.0, 210.0, DuplexMode::Off),
+        (200.0, 300.0),
+        WorkStyle::Simplex,
+    );
+    let job = t.impose();
+    assert!(
+        job.issues
+            .iter()
+            .any(|i| i.code == IssueCode::SheetTooSmall)
+    );
+    assert!(
+        job.issues
+            .iter()
+            .any(|i| i.code == IssueCode::SlotOutsideSheet)
+    );
+}
+
+#[test]
+fn the_gripper_margin_keeps_slots_out_of_the_printable_area() {
+    let mut t = TestJob::new(2, (148.0, 210.0), 0.0).layout(
+        nup(1, 2, 148.0, 210.0, DuplexMode::Off),
+        (300.0, 215.0),
+        WorkStyle::Simplex,
+    );
+    t.last_layout().sheet.gripper = Length::mm(10.0);
+    let job = t.impose();
+    let s = &job.sheets[0];
+    assert!(approx(s.printable_rect.y0, 10.0 * MM));
+    assert!(
+        job.issues
+            .iter()
+            .any(|i| i.code == IssueCode::SlotOutsidePrintable)
+    );
+}
+
+#[test]
+fn statistics() {
+    let t = TestJob::new(8, (148.0, 210.0), 0.0).layout(
+        nup(2, 2, 148.0, 210.0, DuplexMode::Off),
+        (296.0, 420.0),
+        WorkStyle::Simplex,
+    );
+    let stats = t.impose().stats;
+    assert_eq!(stats.sheets, 2);
+    assert_eq!(stats.plates, 2);
+    assert_eq!(stats.sides, 2);
+    assert!((stats.utilization - 1.0).abs() < 1e-9);
+    assert!(stats.waste_area.abs() < 1e-6);
+    // Three vertical and three horizontal cut positions per sheet.
+    assert_eq!(stats.cuts, 12);
+}
+
+#[test]
+fn the_plan_is_deterministic() {
+    let t = TestJob::new(16, (148.0, 210.0), 3.0).layout(
+        nup(2, 2, 148.0, 210.0, DuplexMode::DuplexPairs),
+        (320.0, 450.0),
+        WorkStyle::WorkAndBack,
+    );
+    let a = serde_json::to_string(&t.impose()).unwrap();
+    let b = serde_json::to_string(&t.impose()).unwrap();
+    assert_eq!(a, b);
+}

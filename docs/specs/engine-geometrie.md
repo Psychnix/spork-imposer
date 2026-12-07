@@ -1,0 +1,77 @@
+# Engine: Bogengeometrie und Belegung
+
+> Verbindliche Festlegungen der Engine (M4) zu Koordinaten, Druckarten, Blockausrichtung und Belegung. Ergänzt `docs/plan/05-engine.md` (5.1–5.8). Code: `crates/spork-engine/src/{pipeline,form,resolve}.rs` und `src/generator/`.
+
+## 1. Koordinaten
+- Alle Längen in Punkt (pt). Ursprung ist die linke untere Papierecke, y zeigt nach oben (wie in PDF).
+- Jede Bogenseite wird so beschrieben, wie sie dem Betrachter zugewandt ist. Die Greiferkante liegt auf jeder Seite unten. Die Anlage liegt links oder rechts (`side_lay`).
+- Kopfrichtung eines Nutzens (`turn`): `R0` heißt Kopf oben, `R90` Kopf rechts, im Uhrzeigersinn weiter.
+- Nutzen eines Rasters werden zeilenweise von oben links nummeriert (`SlotKey.index`).
+
+## 2. Bogen, druckbarer Bereich, Platte
+- **Bogenformat:** fest (`Fixed`; `orientation` dreht es bei Bedarf hoch oder quer) oder aus dem Layout (`FromLayout`: Form plus Ränder).
+- **Druckbarer Bereich:** Papier ohne die nicht druckbaren Ränder (Layout, sonst Presse). Der Greiferrand gilt an der unteren Kante, beim Umstülpen auch an der oberen. Der Greiferrand kommt aus dem Layout; steht dort 0, gilt der Wert der Presse.
+- **Platte:** waagerecht mittig zum Bogen. Die Vorderkante der Platte liegt um den Plattenbezug unter der Greiferkante.
+
+## 3. Blockausrichtung
+- Der Generator legt einen Nutzenblock an. Die Engine setzt ihn in den druckbaren Bereich: zentriert, an den Greifer (unten, waagerecht mittig), an die Anlage (links oder rechts, senkrecht mittig) oder mit Versatz ab der linken unteren Ecke des druckbaren Bereichs.
+- Passt der Block aufs Papier, aber nicht in den druckbaren Bereich, bleibt er auf dem Papier; die betroffenen Nutzen melden `W_SLOT_OUTSIDE_PRINTABLE`. Passt er nicht aufs Papier: `E_SHEET_TOO_SMALL` am Layout und `E_SLOT_OUTSIDE_SHEET` je Nutzen.
+- Frei gesetzte Nutzen (`Manual`) und Raster per Schrittweite auf festem Bogen stehen absolut auf dem Papier und werden nicht ausgerichtet.
+
+## 4. Druckarten und Rückseite
+- Die Rückseite wird immer aus der Vorderseite berechnet (5.5): Ein Nutzen und sein Rückseiten-Nutzen decken sich nach dem Wenden.
+  - Schön- und Widerdruck: Rückseite um die senkrechte Achse gewendet (x → Breite − x).
+  - Perfektor: Rückseite um die waagerechte Achse gewendet (y → Höhe − y).
+- Umschlagen und Umstülpen drucken beide Seiten mit einer Form:
+  - Der Generator beschreibt die **Schöndruckhälfte**.
+  - Die Engine setzt die **Widerdruckhälfte** gespiegelt daneben, beim Umschlagen rechts, beim Umstülpen oben. Der Abstand der Hälften ist der Steg des Generators.
+  - Die ganze Form steht symmetrisch zur Wendeachse: beim Umschlagen waagerecht mittig auf dem Papier, beim Umstülpen senkrecht mittig. Die Ausrichtung gilt nur für die andere Achse.
+  - Die Ergiebigkeit verdoppelt sich.
+- Wenden in der Ebene (`WorkAndTwist`) wird vorerst wie Schöndruck allein behandelt.
+- **Kopf der Rückseite:** Die Rückseite eines Blatts trägt ihren Kopf an derselben Blattkante wie die Vorderseite. Von hinten gesehen (über die senkrechte Achse gewendet) heißt das: gespiegelte Kopfrichtung (`R90` ↔ `R270`). Beim Umklappen der Kopfbindung kommt 180° dazu; beim Wenden der Kopfbindung nicht (5.8).
+- **Überschreibungen** (`SlotOverride`) gelten für die genannte Seite. Eine Überschreibung der Vorderseite nimmt den Rückseiten-Nutzen mit, damit beide passen. Eine Überschreibung der Rückseite wirkt danach nur dort.
+
+## 5. Stege
+- N-up fortlaufend und Schneiden & Stapeln: `Layout.gutters` (zwischen Spalten, zwischen Zeilen).
+- Step & Repeat: eigener Abstand (`Spacing::Gutters{h, v}`: h zwischen Spalten, v zwischen Zeilen) oder Schrittweite.
+- Signaturen: `StripCellParams` (folgt mit dem Signatur-Generator).
+
+## 6. Step & Repeat
+- **Auto-Fit:** so viele Zeilen und Spalten wie in den druckbaren Bereich passen (beim Umschlagen und Umstülpen in die halbe Fläche abzüglich Steg). Bei Bogenformat aus dem Layout ist „Auto“ = 1.
+- **Beste Drehung (`AutoBest`):** Kandidaten sind alle Nutzen ohne Drehung, alle um 90° gedreht und, wenn Zeilen und Spalten auf „Auto“ stehen, jede gemischte Drehung (Block in einer Drehung, Rest rechts oder oben mit 90° gedrehten Nutzen). Gewählt wird der Kandidat, der passt und die meisten Nutzen hat; bei Gleichstand der mit den wenigsten Schnittpositionen, dann der erste.
+- **Drehung je Zeile:** Zeile r hat Drehung `rotations[r mod n]`. Jede Zeile füllt ihre Breite für sich.
+- **Zeilenhöhen und Spaltenbreiten** setzen das Endformat der Nutzen dieser Zeile oder Spalte; fehlende Einträge nehmen `slot_size`.
+- **Schrittweite:** `origin` misst von der linken oberen Papierecke nach rechts und unten bis zur linken oberen Ecke des ersten Nutzens.
+- **Belegung Vorderseite:**
+  - gleiche Seite: Bogen k zeigt Seite k in allen Nutzen.
+  - je Zeile oder Spalte: jede Zeile oder Spalte die nächste Seite.
+  - Sequenz: jede Seite `copies_per_page`-mal (oder `PageAdjust.copies`), Nutzen in Reihenfolge.
+  - Matrix: Einträge sind 1-basiert in der Seitengruppe des Bogens; die Gruppe ist so groß wie der größte Eintrag, Bogen k nimmt die k-te Gruppe.
+- **Belegung Rückseite:**
+  - Duplex-Paare: Die Vorderseite belegt die ungeraden Seiten, hinter jedem Nutzen steht die folgende Seite.
+  - gleiche Rückseite: die gewählte Seite hinter jedem belegten Nutzen; sie selbst erscheint nicht auf der Vorderseite.
+  - Matrix: Ein Eintrag steht hinter dem Nutzen derselben Zeile und Spalte der Vorderseite.
+- **Letzter Bogen:** Restplätze leer oder zyklisch ab der ersten Seite weiterbelegt (Sequenz, Zeile, Spalte).
+
+## 7. N-up fortlaufend und Kopfbindung
+- Seiten laufen in Z-Reihenfolge (zeilenweise), N-Reihenfolge (spaltenweise) oder frei angegebener Nutzenfolge durch die Nutzen, über die Bogen hinweg.
+- Duplex-Paare: Vorderseite Seite 2n+1, dahinter 2n+2.
+- Kopfbindung, Umklappen: wie Duplex-Paare, Rückseite um 180° gedreht.
+- Kopfbindung, Wenden: Blatt i trägt vorn Seite i und hinten Seite N+1−i (bei ungerader Seitenzahl bleibt die letzte Rückseite leer).
+
+## 8. Zuordnung der Seiten (5.16)
+- Ein Layout sieht die Seiten seiner Teile in Teilreihenfolge, ohne genannte Teile alle Teile des Auftrags.
+- Bereichsregel: Positionen beziehen sich auf diese Seitenliste. Formatregel: Endformat innerhalb der Toleranz, ohne Drehung; Leerseiten passen immer.
+- Ein Layout nimmt seine Seiten; spätere Layouts sehen nur den Rest. Mit Bogenzahlregel nimmt es nur die Seiten seiner ersten n Bogen.
+- Der Bogenzähler im Teil (`index_in_part`) läuft über Layoutgrenzen weiter.
+
+## 9. Auflage und Statistik
+- `copies` = ⌈Auflage des Produkts ÷ Ergiebigkeit⌉ (ohne Auflage: 1), `run_length` = `copies` + Zuschuss der Presse (fix + Prozent, aufgerundet).
+- Ergiebigkeit eines Bogens: wie oft die seltenste Seite auf der Vorderseite steht, beim Umschlagen und Umstülpen mal 2.
+- Nutzung = Fläche der belegten Endformate ÷ Papierfläche über alle Bogen; Abfall = Rest.
+- Schnitte = verschiedene Schnittpositionen je Bogen, bis der Schnittplan (5.20) sie genau zählt.
+- Formen/Platten: je Bogen eine Form, mit eigener Rückseite zwei. Sind Farben des Teils bekannt, zählen Platten je Farbe.
+
+## 10. Meldungen
+- Anschnitt, der an einem Nachbarn gekappt wird, meldet `W_BLEED_CLIPPED_BY_NEIGHBOR` einmal je Layout.
+- Seitenbezogene Meldungen (`W_SCALED`, `W_PAGE_SIZE_MISMATCH`, `W_BLEED_MISSING`, `I_TRIMBOX_FALLBACK`) erscheinen je Seite einmal, auch wenn sie mehrfach steht.

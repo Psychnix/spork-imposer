@@ -98,6 +98,11 @@
 | Kommen und Gehen | Come-and-go | Zwei Exemplare Kopf an Fuß in einem Durchgang |
 | Montagefläche | Spread | Mehrere Seiten als eine gelieferte Fläche, z. B. Umschlag mit Rücken |
 | Seitensteg | Fore-edge gutter | Abstand zwischen den Vorderkanten zweier benachbarter Nutzen |
+| Druckbarer Bereich | Printable area | Papier ohne nicht druckbare Ränder und Greiferrand |
+| Blockausrichtung | Block alignment | Lage des Nutzenblocks im druckbaren Bereich: zentriert, an Greifer, an Anlage oder mit Versatz |
+| Schöndruckhälfte / Widerdruckhälfte | Work half / turned half | Beim Umschlagen und Umstülpen die beiden Hälften der gemeinsamen Form: Vorderseiten und die gespiegelt danebenstehenden Rückseiten |
+| Gemischte Drehung (Dutch Cut) | Dutch cut | Nutzenblock in einer Drehung, Restfläche mit um 90° gedrehten Nutzen gefüllt |
+| Schrittweite | Pitch | Abstand von Nutzen zu Nutzen wie in Datenblättern von Etikettenbögen |
 | Bogenausnutzung (Nutzung) | Sheet utilisation | Anteil der Bogenfläche, den Nutzen samt Anschnitt belegen |
 | Arbeitsbereich | Workspace | Gespeichertes Panel-Layout für eine Aufgabe (7.3) |
 | Befehlspalette | Command palette | Suchfeld für alle Befehle, Einstellungen, Panels und Bögen (`Strg+K`) |
