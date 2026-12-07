@@ -8,10 +8,11 @@ use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
-/// Who holds a lock.
+/// Who holds a lock. Unknown fields in a lock file are ignored, so other versions of the
+/// program can read each other's locks.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct LockInfo {
     /// User name.
     pub user: String,
@@ -39,10 +40,20 @@ pub enum LockError {
     },
 }
 
-/// A held lock; released when dropped.
+/// The content of a lock file: who holds it, and a token that tells this lock apart from a
+/// lock that replaced it.
+#[derive(Serialize, Deserialize)]
+struct LockFile {
+    #[serde(flatten)]
+    info: LockInfo,
+    token: String,
+}
+
+/// A held lock; released when dropped, unless someone else took it over meanwhile.
 #[derive(Debug)]
 pub struct JobLock {
     path: PathBuf,
+    token: String,
 }
 
 impl JobLock {
@@ -80,9 +91,17 @@ impl JobLock {
             }
             Err(e) => return Err(io_err(e)),
         };
-        let text = serde_json::to_string(info).unwrap_or_default();
+        let token = Uuid::now_v7().to_string();
+        let content = LockFile {
+            info: info.clone(),
+            token,
+        };
+        let text = serde_json::to_string(&content).unwrap_or_default();
         file.write_all(text.as_bytes()).map_err(io_err)?;
-        Ok(Self { path })
+        Ok(Self {
+            path,
+            token: content.token,
+        })
     }
 
     /// Removes a stale lock and takes it, after the user confirmed.
@@ -108,7 +127,14 @@ impl JobLock {
 
 impl Drop for JobLock {
     fn drop(&mut self) {
-        // A lock that cannot be removed is reported as stale on the next open.
-        let _ = fs::remove_file(&self.path);
+        // A lock taken over by another program is theirs now; leave it.
+        let ours = fs::read_to_string(&self.path)
+            .ok()
+            .and_then(|text| serde_json::from_str::<LockFile>(&text).ok())
+            .is_some_and(|file| file.token == self.token);
+        if ours {
+            // A lock that cannot be removed is reported as stale on the next open.
+            let _ = fs::remove_file(&self.path);
+        }
     }
 }
