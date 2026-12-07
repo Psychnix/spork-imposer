@@ -307,6 +307,9 @@ pub struct PlacedMark {
     /// to paper white on all separations first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub knockout: Option<f64>,
+    /// Clip on the sheet: the printable area when the mark reaches beyond it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clip: Option<Rect>,
     /// Drawing.
     pub geom: MarkGeom,
 }

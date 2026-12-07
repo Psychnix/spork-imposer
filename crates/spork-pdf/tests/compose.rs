@@ -606,6 +606,7 @@ fn mark(geom: MarkGeom) -> PlacedMark {
         overprint: false,
         above_content: false,
         knockout: None,
+        clip: None,
         geom,
     }
 }

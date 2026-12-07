@@ -22,7 +22,7 @@ use spork_model::marks::{FoldAxis, FoldScheme};
 use spork_model::{AssetId, Issue, IssueCode, IssueLoc};
 
 use super::nup::fill_of;
-use super::{Context, Fill, GenSheet, GenSig, Generated};
+use super::{Context, Fill, GenSheet, GenSig, Generated, SigPos};
 use crate::fold::{self, Crease, FoldCell, FoldLayout, Panels, SpineSide};
 use crate::form::{Block, BlockFold, BlockSlot};
 
@@ -39,6 +39,8 @@ pub(super) struct Params<'a> {
 
 /// A signature of the plan: one section of `sheets` sheets folded together.
 struct Unit<'a> {
+    /// Position in the signature list of the layout.
+    index: u32,
     scheme: &'a FoldScheme,
     /// Pages of the section.
     pages: u32,
@@ -156,6 +158,7 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params<'_>, issues: &mut Vec<Issue
     for scheme in plan {
         let pages = scheme.pages * sheets;
         units.push(Unit {
+            index: u32::try_from(units.len()).unwrap_or(u32::MAX),
             scheme,
             pages,
             front,
@@ -196,6 +199,11 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params<'_>, issues: &mut Vec<Issue
         let leaf = ((folio - 1) / 2) as usize;
         let depth = unit.base + depths[&unit.scheme.id].0.get(leaf).copied().unwrap_or(0);
         fill.creep = creep.compensation(depth, unit.zero);
+        fill.sig = Some(SigPos {
+            index: unit.index,
+            folio,
+            pages: unit.pages,
+        });
         fill
     };
 

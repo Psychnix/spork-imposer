@@ -97,9 +97,17 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params, issues: &mut Vec<Issue>) -
                 }
                 let unit = start + firsts[j] + s;
                 for (q, &slot) in group.iter().enumerate() {
-                    if let Some(item) = items.get(unit * per_group + q) {
-                        front[slot] = fill_of(ctx, item.front);
-                        back[slot] = item.back.map_or(Fill::default(), |b| fill_of(ctx, b));
+                    let seq = unit * per_group + q;
+                    if let Some(item) = items.get(seq) {
+                        let seq = Some(u64::try_from(seq).unwrap_or(u64::MAX));
+                        front[slot] = Fill {
+                            seq,
+                            ..fill_of(ctx, item.front)
+                        };
+                        back[slot] = item.back.map_or(Fill::default(), |b| Fill {
+                            seq,
+                            ..fill_of(ctx, b)
+                        });
                     }
                 }
             }

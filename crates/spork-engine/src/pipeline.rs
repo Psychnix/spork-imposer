@@ -5,8 +5,9 @@
 //! sheet on request (plan 4.8), so that long runs never hold every sheet in memory.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
-use spork_geom::{Edge, Insets, Point, Quadrant, Rect, Size, Transform};
+use spork_geom::{Edge, Insets, Point, Quadrant, Rect, Side, Size, Transform};
 use spork_model::analysis::SourceMeta;
 use spork_model::imposed::{BleedGen, FoldLine, Label, LabelKind, Path, SigInfo};
 use spork_model::job::{BleedChoice, Product};
@@ -20,11 +21,12 @@ use spork_model::{
 use crate::form::{self, Form, Setup, Slot};
 use crate::generator::{self, Fill};
 use crate::lines;
+use crate::marks::{self, MarkData, Piece, SheetCtx, SideCtx, TextMeasure};
 use crate::page::{self, SlotGeom};
 use crate::resolve::{self, Content, Resolved};
 
 /// What the engine computes from.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone)]
 pub struct Input<'a> {
     /// The job.
     pub job: &'a Job,
@@ -34,6 +36,17 @@ pub struct Input<'a> {
     pub library: &'a LibrarySnapshots,
     /// Time, user and host for marks.
     pub context: &'a RenderContext,
+    /// Measures mark texts; the same fonts as the composition (spec `engine-marken` 9).
+    pub measure: Arc<dyn TextMeasure>,
+}
+
+impl std::fmt::Debug for Input<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Input")
+            .field("job", &self.job.id)
+            .field("sources", &self.sources.len())
+            .finish_non_exhaustive()
+    }
 }
 
 /// A planned sheet: its form and what each slot shows.
@@ -62,6 +75,7 @@ pub struct ImposePlan {
     issues: Vec<Issue>,
     stats: JobStats,
     signatures: Vec<SigInfo>,
+    marks: MarkData,
 }
 
 /// Plans `input.job` (plan 5.1): validation, pages, and per layout the sheets with their forms
@@ -71,6 +85,13 @@ pub fn plan(input: &Input<'_>) -> ImposePlan {
     let job = input.job;
     let mut issues = spork_model::validate(job);
     let (pages, index) = resolve::resolve_pages(job, input.sources, &mut issues);
+    let mut marks = MarkData::new(
+        job,
+        input.library,
+        input.context,
+        Arc::clone(&input.measure),
+        &mut issues,
+    );
     let mut taken: BTreeSet<PageId> = BTreeSet::new();
     let mut in_part: BTreeMap<Option<PartId>, u32> = BTreeMap::new();
     let mut sigs_in_part: BTreeMap<PartId, u32> = BTreeMap::new();
@@ -168,13 +189,22 @@ pub fn plan(input: &Input<'_>) -> ImposePlan {
 
         let part = generator::common_part(&pages, &assigned);
         *pairs_in_part.entry(part).or_default() += generated.pairs;
+        marks.add_layout(layout, part, input.library, &mut issues);
+        marks.count_signatures(
+            layout.id,
+            part,
+            u32::try_from(generated.signatures.len()).unwrap_or(u32::MAX),
+        );
+        // Signatures count through the part (plan 5.16): local indices become part indices.
+        let sig_base = part.map_or(0, |p| sigs_in_part.get(&p).copied().unwrap_or(0));
+        let mut next_seq = 0u64;
         let creep_scale = matches!(layout.creep.method, CreepMethod::Scale);
         let quantity = product.and_then(|p| p.quantity).unwrap_or(1);
         for (s, g) in generated.sheets.into_iter().enumerate() {
             let form_index = base + g.block;
             let form = &forms[form_index];
             let n = form.front.len();
-            let (front, back) = if form.doubled {
+            let (mut front, mut back) = if form.doubled {
                 let half = n / 2;
                 let mut front = padded(g.front, half);
                 front.extend(padded(g.back, half));
@@ -184,6 +214,13 @@ pub fn plan(input: &Input<'_>) -> ImposePlan {
             } else {
                 (padded(g.front, n), Vec::new())
             };
+            for f in front.iter_mut().chain(back.iter_mut()) {
+                if let Some(sig) = &mut f.sig {
+                    sig.index += sig_base;
+                }
+            }
+            number(&mut front, &mut back, form.doubled, &mut next_seq);
+            marks.count_sheet(layout.id, part);
             let yield_per_sheet = g.yield_per_sheet.max(1) * if form.doubled { 2 } else { 1 };
             let copies = quantity.div_ceil(u64::from(yield_per_sheet)).max(1);
             let counter = in_part.entry(part).or_default();
@@ -246,6 +283,7 @@ pub fn plan(input: &Input<'_>) -> ImposePlan {
         issues,
         stats,
         signatures,
+        marks,
     }
 }
 
@@ -286,7 +324,7 @@ impl ImposePlan {
         let plan = self.sheets.get(i)?;
         let form = &self.forms[plan.form];
         let mut issues = Vec::new();
-        let front = self.surface(
+        let (mut front, front_pieces) = self.surface(
             plan,
             &form.front,
             &plan.front,
@@ -297,6 +335,36 @@ impl ImposePlan {
             .back
             .as_ref()
             .map(|slots| self.surface(plan, slots, &plan.back, &form.back_folds, &mut issues));
+        let ctx = SheetCtx {
+            key: plan.key,
+            part: plan.part,
+            index_in_part: plan.index_in_part,
+            work_style: plan.work_style,
+            paper: form.paper,
+            plate: form.plate,
+            printable: form.printable,
+            doubled: form.doubled,
+        };
+        let mut sides = vec![SideCtx {
+            side: Side::Front,
+            pieces: &front_pieces,
+            folds: &front.fold_lines,
+            cuts: &front.cut_lines,
+        }];
+        if let Some((surface, pieces)) = &back {
+            sides.push(SideCtx {
+                side: Side::Back,
+                pieces,
+                folds: &surface.fold_lines,
+                cuts: &surface.cut_lines,
+            });
+        }
+        let mut placed = marks::place(&self.marks, &ctx, &sides, &mut issues).into_iter();
+        front.marks = placed.next().unwrap_or_default();
+        let back = back.map(|(mut surface, _)| {
+            surface.marks = placed.next().unwrap_or_default();
+            surface
+        });
         let sheet = ImposedSheet {
             id: plan.key,
             part: plan.part,
@@ -333,7 +401,7 @@ impl ImposePlan {
         }
     }
 
-    /// One side of a sheet.
+    /// One side of a sheet, and its slots as marks see them.
     fn surface(
         &self,
         plan: &SheetPlan,
@@ -341,9 +409,10 @@ impl ImposePlan {
         fills: &[Fill],
         folds: &[FoldLine],
         issues: &mut Vec<Issue>,
-    ) -> Surface {
+    ) -> (Surface, Vec<Piece>) {
         let layout = plan.key.layout;
         let mut placements: Vec<Placement> = Vec::with_capacity(slots.len());
+        let mut shown: Vec<(&Slot, &Fill)> = Vec::with_capacity(slots.len());
         // Trim and bleed per sheet edge, for the neighbour rule; `None` for freely turned slots.
         let mut bleeds: Vec<Option<(Rect, Insets)>> = Vec::with_capacity(slots.len());
         let mut spines: Vec<Option<Edge>> = Vec::with_capacity(slots.len());
@@ -356,6 +425,7 @@ impl ImposePlan {
                 continue;
             }
             let (placement, bleed) = self.place(slot, fill, plan.creep_scale, issues);
+            shown.push((slot, fill));
             bleeds.push(slot.free.is_none().then_some((slot.trim, bleed)));
             spines.push(slot.spine);
             placements.push(placement);
@@ -401,13 +471,29 @@ impl ImposePlan {
                 .filter(|s| !s.hidden && s.free.is_none())
                 .map(|s| s.trim),
         );
-        Surface {
+        let pieces = placements
+            .iter()
+            .zip(&shown)
+            .map(|(p, (slot, fill))| Piece {
+                trim: p.trim_rect,
+                turn: slot.turn,
+                spine: slot.spine,
+                content: p.source.and_then(|_| p.clip.bounds()),
+                page: p.logical_page,
+                folio: p.folio,
+                source: p.source.map(|s| s.source),
+                sig: fill.sig,
+                seq: fill.seq,
+            })
+            .collect();
+        let surface = Surface {
             placements,
             marks: Vec::new(),
             cut_lines,
             fold_lines: folds.to_vec(),
             labels,
-        }
+        };
+        (surface, pieces)
     }
 
     /// Places the content of one slot; returns the placement and its bleed per sheet edge.
@@ -518,6 +604,29 @@ fn product_of<'a>(
 }
 
 /// `fills` cut or padded to `n` entries.
+/// Running numbers of the slots (spec `engine-marken` 7.8): the work side in slot order, where
+/// the generator gives none; a slot backing another takes its number.
+fn number(front: &mut [Fill], back: &mut [Fill], doubled: bool, next: &mut u64) {
+    let work = if doubled {
+        front.len() / 2
+    } else {
+        front.len()
+    };
+    for f in &mut front[..work] {
+        if f.page.is_some() || f.sig.is_some() {
+            f.seq = f.seq.or(Some(*next));
+            *next += 1;
+        }
+    }
+    let seqs: Vec<Option<u64>> = front[..work].iter().map(|f| f.seq).collect();
+    let backing = if doubled { &mut front[work..] } else { back };
+    for (f, seq) in backing.iter_mut().zip(seqs) {
+        if f.page.is_some() || f.sig.is_some() {
+            f.seq = f.seq.or(seq);
+        }
+    }
+}
+
 fn padded(mut fills: Vec<Fill>, n: usize) -> Vec<Fill> {
     fills.resize(n, Fill::default());
     fills

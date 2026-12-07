@@ -5,7 +5,7 @@
     "name": "Infozeile",
     "kind": {
       "kind": "text",
-      "template": "{job.name} · {part.name} · Bogen {sheet.index}/{sheet.count} · {side} · {date:%Y-%m-%d}",
+      "template": "{job.name} · {part.name} · Bogen {sheet.index}/{sheet.count} · {if side == 'front'}Vorderseite{else}Rückseite{end} · {date:%Y-%m-%d}",
       "font": "Inter",
       "size": "6pt",
       "align": "left",

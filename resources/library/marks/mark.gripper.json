@@ -8,7 +8,7 @@
       "size": "5mm"
     },
     "anchor": {
-      "kind": "sheet",
+      "kind": "printable_area",
       "anchor": "bottom",
       "offset": {
         "x": "0mm",

@@ -10,9 +10,11 @@ pub mod fold;
 mod form;
 mod generator;
 mod lines;
+pub mod marks;
 pub mod output;
 pub mod page;
 mod pipeline;
 mod resolve;
 
+pub use marks::{LineMetrics, MonoMeasure, TextMeasure};
 pub use pipeline::{ImposePlan, Input, plan};

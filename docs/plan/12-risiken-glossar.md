@@ -84,6 +84,8 @@
 | Flattermarken | Collating marks | Treppenmarken am Rücken zur Lagenkontrolle |
 | Farbkontrollstreifen | Color bar | Messfelder |
 | Registerfarbe | Registration color | Auf allen Auszügen (`Separation /All`) |
+| Markenanker | Mark anchor | Bezug einer Marke: Bogen, Platte, druckbarer Bereich, Block, Nutzen, Bundrücken, Falz- oder Schnittlinie |
+| Nummerierung | Numbering | Fortlaufende Nummer je Nutzen in Druck- bzw. Stapelreihenfolge |
 | Freistellrand | Knockout margin | Ausgesparter Rand um eine Marke; dort bleibt das Papier in allen Auszügen frei |
 | Laufrichtung | Grain direction | Faserrichtung des Papiers |
 | Vakatseite | Blank page | Leerseite |

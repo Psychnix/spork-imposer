@@ -85,6 +85,23 @@ pub(crate) struct Fill {
     /// Creep compensation of the leaf in points: the shift towards the spine, or what the
     /// content loses in width when it is scaled.
     pub creep: f64,
+    /// Position in a signature, also for added blanks.
+    pub sig: Option<SigPos>,
+    /// Running number of the piece in the layout, starting at 0; the pipeline numbers the
+    /// slots in sheet and slot order where the generator gives none.
+    pub seq: Option<u64>,
+}
+
+/// Where a slot lies in a signature.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SigPos {
+    /// Signature: its position in the layout's list, which the pipeline turns into the index
+    /// in the part.
+    pub index: u32,
+    /// Page of the signature, starting at 1.
+    pub folio: u32,
+    /// Pages of the signature.
+    pub pages: u32,
 }
 
 impl Fill {

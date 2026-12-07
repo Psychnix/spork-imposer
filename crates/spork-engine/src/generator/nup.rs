@@ -102,7 +102,7 @@ pub(super) fn fill_of(ctx: &Context<'_>, pos: usize) -> Fill {
     Fill {
         page: Some(pos),
         folio: ctx.pages[pos].folio,
-        creep: 0.0,
+        ..Fill::default()
     }
 }
 

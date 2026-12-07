@@ -295,6 +295,7 @@ fn mark(geom: MarkGeom, above_content: bool, knockout: Option<f64>) -> PlacedMar
         overprint: false,
         above_content,
         knockout,
+        clip: None,
         geom,
     }
 }
@@ -380,4 +381,31 @@ fn marks_are_drawn_with_their_knockout() {
     assert!(dark(166.0, 178.0) > 100, "no text drawn");
     assert_eq!(dark(185.0, 195.0), 0);
     assert!(worker.shutdown().expect("shutdown").success());
+}
+
+#[test]
+fn a_mark_clip_cuts_the_drawing() {
+    let Some(mut worker) = spawn() else { return };
+    let dir = temp_dir("compose-render-mark-clip");
+    let source = dir.join("band.pdf");
+    banded_source(&source);
+    let paper = Rect::new(0.0, 0.0, 200.0, 200.0);
+    let trim = Rect::new(50.0, 50.0, 150.0, 150.0);
+    let scale = 4.0;
+    let mut s = sheet(paper, vec![placement(trim, (0.0, 0.0), 0.0)]);
+    let mut clipped = mark(
+        fill(
+            Rect::new(10.0, 10.0, 30.0, 30.0),
+            MarkColor::Registration { tint: 1.0 },
+        ),
+        true,
+        None,
+    );
+    clipped.clip = Some(Rect::new(0.0, 0.0, 20.0, 200.0));
+    s.front.marks = vec![clipped];
+    let image = compose_and_render(&mut worker, &dir, &source, s, scale);
+    let inside = at(&image, scale, 15.0, 20.0);
+    assert!(is_black(inside), "inside {inside:?}");
+    let outside = at(&image, scale, 25.0, 20.0);
+    assert!(is_white(outside), "outside {outside:?}");
 }

@@ -3964,6 +3964,7 @@ dependencies = [
  "serde_json",
  "spork-expr",
  "spork-geom",
+ "spork-library",
  "spork-model",
  "thiserror 2.0.21",
  "uuid",

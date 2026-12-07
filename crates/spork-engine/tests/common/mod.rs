@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use spork_engine::{ImposePlan, Input, plan};
+use spork_engine::{ImposePlan, Input, MonoMeasure, plan};
 use spork_geom::{Length, PageBoxes, Point, Quadrant, Rect, Size};
 use spork_model::analysis::{PageMeta, SourceMeta};
 use spork_model::job::{
@@ -155,6 +155,7 @@ impl TestJob {
             sources: &self.sources,
             library: &self.library,
             context: &self.context,
+            measure: std::sync::Arc::new(MonoMeasure),
         })
     }
 
