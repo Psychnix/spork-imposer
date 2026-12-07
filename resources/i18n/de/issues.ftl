@@ -33,6 +33,7 @@ issue-w-pdfx-not-labeled = Die Ausgabe wird nicht als { $standard } gekennzeichn
     [color] Die Quelldatei nutzt den Farbraum { $color }, den die Norm hier nicht erlaubt.
     [transparency] Die Quelldatei enthält Transparenz.
     [page_size] Der Bogen ist länger als 5,08 m.
+    [layers] Die Norm erlaubt keine Ebenen.
    *[other] { $reason }
 }
 issue-w-mixed-output-intents = Die Quelldatei ist für { $found } angelegt, die Ausgabe für { $expected }.

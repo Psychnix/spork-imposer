@@ -33,6 +33,7 @@ issue-w-pdfx-not-labeled = The output is not labelled { $standard }: { $reason -
     [color] The source file uses the colour space { $color }, which the standard does not allow here.
     [transparency] The source file contains transparency.
     [page_size] The sheet is longer than 5.08 m.
+    [layers] The standard allows no layers.
    *[other] { $reason }
 }
 issue-w-mixed-output-intents = The source file was made for { $found }, the output for { $expected }.

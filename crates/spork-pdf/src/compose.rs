@@ -21,18 +21,22 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use spork_geom::{Point, Quadrant, Rect, Side, Size, Transform};
+use spork_model::analysis::SourceAnalysis;
 use spork_model::analysis::{IccInfo, OutputIntentInfo};
 use spork_model::compose::{
     ComposePage, ComposeRequest, ComposeResult, ComposeSource, PdfxSource, pdfx_findings,
     pdfx_version, standard_name,
 };
-use spork_model::imposed::{Path as ClipPath, PathSeg, Placement, Surface};
+use spork_model::imposed::{
+    FormSource, MarkGeom, MarkOrigin, Path as ClipPath, PathSeg, Placement, Surface,
+};
 use spork_model::job::{BleedMode, SourceKind};
 use spork_model::layout::DuplexOffset;
 use spork_model::output::{FileConflict, OutputMedia, PdfStandard, TrimBoxChoice};
 use spork_model::{ImposedSheet, Issue, IssueCode, IssueLoc, SourceId};
 use spork_qpdf::{Composer, FormBBox, ObjRef, WriteSpec};
 
+use crate::analyze::analyze_with;
 use crate::fonts::FontBook;
 use crate::image::{ImageError, ImageOptions, wrap_image};
 use crate::marks::{MarkWriter, PageContext, PageResources};
@@ -82,6 +86,14 @@ pub enum ComposeError {
     /// qpdf failed.
     #[error(transparent)]
     Qpdf(#[from] spork_qpdf::Error),
+    /// A file of an image or PDF mark cannot be read.
+    #[error("mark file {path}: {message}")]
+    MarkFile {
+        /// The file.
+        path: String,
+        /// What went wrong.
+        message: String,
+    },
     /// A font of a mark cannot be embedded.
     #[error(transparent)]
     Font(#[from] crate::fonts::FontError),
@@ -109,8 +121,14 @@ pub fn compose(
 ) -> Result<ComposeResult, ComposeError> {
     let targets = targets(request)?;
     let used = used_pages(request)?;
+    let mark_files = mark_files(request)?;
     let (intent, intent_source) = choose_intent(request, &used)?;
-    let mut issues = pdfx_issues(request, &used, intent.as_ref().map(|(info, _)| info));
+    let mut issues = pdfx_issues(
+        request,
+        &used,
+        &mark_files,
+        intent.as_ref().map(|(info, _)| info),
+    );
     let standard = request.settings.standard;
     let mut labelled = standard != PdfStandard::Pdf17
         && !issues.iter().any(|i| i.code == IssueCode::PdfxNotLabeled);
@@ -140,6 +158,19 @@ pub fn compose(
             !surface.marks.is_empty() || request.cut_layer && !surface.cut_lines.is_empty()
         })
     });
+    // Cut lines need their layer, which PDF/X-1a does not have.
+    let has_cut_lines = request.cut_layer
+        && request.files.iter().flat_map(|f| &f.pages).any(|page| {
+            sheet(request, page.sheet).is_ok_and(|s| !side(s, page.side).cut_lines.is_empty())
+        });
+    if labelled && standard == PdfStandard::PdfX1a && has_cut_lines {
+        issues.push(
+            Issue::new(IssueCode::PdfxNotLabeled, IssueLoc::Job)
+                .arg("standard", standard_name(standard))
+                .arg("reason", "layers"),
+        );
+        labelled = false;
+    }
     if labelled && standard == PdfStandard::PdfX4 && rgb_intent && has_marks {
         issues.push(
             Issue::new(IssueCode::PdfxNotLabeled, IssueLoc::Job)
@@ -149,7 +180,7 @@ pub fn compose(
         );
         labelled = false;
     }
-    let version = output_version(request, &used, labelled, needs_user_unit);
+    let version = output_version(request, &used, &mark_files, labelled, needs_user_unit);
     let spec = WriteSpec {
         object_streams: request.settings.object_streams
             && standard != PdfStandard::PdfX1a
@@ -232,7 +263,10 @@ impl FileContext<'_> {
         } else {
             FormBBox::MediaBox
         };
-        let mut marks = MarkWriter::new(request.settings.marks_layer);
+        // PDF/X-1a has no optional content: marks are plain content there.
+        let mut marks = MarkWriter::new(
+            request.settings.marks_layer && request.settings.standard != PdfStandard::PdfX1a,
+        );
         let mut labels = Vec::new();
         for (number, page) in file.pages.iter().enumerate() {
             let sheet = sheet(request, page.sheet)?;
@@ -837,6 +871,7 @@ fn choose_intent(
 fn pdfx_issues(
     request: &ComposeRequest,
     used: &BTreeMap<SourceId, BTreeSet<u32>>,
+    mark_files: &[MarkFile],
     intent: Option<&OutputIntentInfo>,
 ) -> Vec<Issue> {
     let sources: Vec<PdfxSource<'_>> = request
@@ -849,8 +884,87 @@ fn pdfx_issues(
                 pages,
             })
         })
+        .chain(mark_files.iter().map(|m| PdfxSource {
+            id: m.id,
+            analysis: &m.analysis,
+            pages: &m.pages,
+        }))
         .collect();
-    pdfx_findings(request.settings.standard, &sources, intent)
+    let mut issues = pdfx_findings(request.settings.standard, &sources, intent);
+    // Findings of mark files point to the mark, not to a source.
+    for issue in &mut issues {
+        if let IssueLoc::Source { id } = issue.location
+            && let Some(mark) = mark_files.iter().find(|m| m.id == id)
+        {
+            issue.location = mark.location.clone();
+            issue.args.insert("file".to_owned(), mark.path.clone());
+        }
+    }
+    issues
+}
+
+/// A PDF or image placed by a form mark, with its analysis for the PDF/X check.
+struct MarkFile {
+    /// Stand-in source id, derived from the path.
+    id: SourceId,
+    path: String,
+    analysis: SourceAnalysis,
+    /// Pages placed, from 0.
+    pages: BTreeSet<u32>,
+    /// The first mark that places it.
+    location: IssueLoc,
+}
+
+/// The files of the form marks on the pages of the request, analysed.
+fn mark_files(request: &ComposeRequest) -> Result<Vec<MarkFile>, ComposeError> {
+    let mut found: Vec<MarkFile> = Vec::new();
+    for page in request.files.iter().flat_map(|f| &f.pages) {
+        let sheet = sheet(request, page.sheet)?;
+        for mark in &side(sheet, page.side).marks {
+            let MarkGeom::Form { source, .. } = &mark.geom else {
+                continue;
+            };
+            let (path, index) = match source {
+                FormSource::Image { path } => (path, 0),
+                FormSource::Pdf { path, page } => (path, *page),
+            };
+            if let Some(known) = found.iter_mut().find(|m| &m.path == path) {
+                known.pages.insert(index);
+                continue;
+            }
+            let analysis = analyze_with(
+                Path::new(path),
+                None,
+                &ImageOptions::default(),
+                &mut |_, _| true,
+            )
+            .map_err(|e| ComposeError::MarkFile {
+                path: path.clone(),
+                message: e.to_string(),
+            })?;
+            let hash = blake3::hash(path.as_bytes());
+            let mut bytes = [0u8; 16];
+            bytes.copy_from_slice(&hash.as_bytes()[..16]);
+            let location = match &mark.origin {
+                MarkOrigin::Instance { layout, id } => IssueLoc::Mark {
+                    layout: *layout,
+                    id: *id,
+                },
+                MarkOrigin::Set { .. } => IssueLoc::Sheet {
+                    layout: sheet.id.layout,
+                    index: sheet.id.index,
+                },
+            };
+            found.push(MarkFile {
+                id: SourceId(uuid::Uuid::new_v8(bytes)),
+                path: path.clone(),
+                analysis,
+                pages: BTreeSet::from([index]),
+                location,
+            });
+        }
+    }
+    Ok(found)
 }
 
 /// PDF version of the output: the highest of the placed sources and the standard (plan 6.4
@@ -858,6 +972,7 @@ fn pdfx_issues(
 fn output_version(
     request: &ComposeRequest,
     used: &BTreeMap<SourceId, BTreeSet<u32>>,
+    mark_files: &[MarkFile],
     labelled: bool,
     user_unit: bool,
 ) -> String {
@@ -869,8 +984,14 @@ fn output_version(
     };
     let mut version = base.to_owned();
     if !labelled {
-        for source in request.sources.iter().filter(|s| used.contains_key(&s.id)) {
-            let v = &source.analysis.meta.pdf_version;
+        let placed = request
+            .sources
+            .iter()
+            .filter(|s| used.contains_key(&s.id))
+            .map(|s| &s.analysis)
+            .chain(mark_files.iter().map(|m| &m.analysis));
+        for analysis in placed {
+            let v = &analysis.meta.pdf_version;
             if !version_at_least(&version, v) {
                 version.clone_from(v);
             }
@@ -892,11 +1013,29 @@ fn version_at_least(version: &str, min: &str) -> bool {
 
 /// Destinations of the files after the conflict strategy, checked against the sources.
 fn targets(request: &ComposeRequest) -> Result<Vec<PathBuf>, ComposeError> {
-    let sources: BTreeSet<PathBuf> = request
+    // Everything the output reads: sources and the files of image and PDF marks.
+    let marks = request
+        .sheets
+        .iter()
+        .flat_map(|s| std::iter::once(&s.front).chain(s.back.as_ref()))
+        .flat_map(|surface| &surface.marks)
+        .filter_map(|m| match &m.geom {
+            MarkGeom::Form {
+                source: FormSource::Image { path } | FormSource::Pdf { path, .. },
+                ..
+            } => Some(path),
+            _ => None,
+        });
+    let inputs: BTreeSet<PathBuf> = request
         .sources
         .iter()
-        .filter_map(|s| fs::canonicalize(&s.path).ok())
+        .map(|s| &s.path)
+        .chain(marks)
+        .filter_map(|p| fs::canonicalize(p).ok())
         .collect();
+    // Destinations are compared by their canonical folder and name, so two spellings of
+    // one file count as the same.
+    let identity = |p: &Path| canonical_target(p).unwrap_or_else(|| p.to_owned());
     let mut claimed = BTreeSet::new();
     let mut existing = Vec::new();
     let mut out = Vec::new();
@@ -906,13 +1045,13 @@ fn targets(request: &ComposeRequest) -> Result<Vec<PathBuf>, ComposeError> {
         match request.settings.on_conflict {
             FileConflict::Number => {
                 let mut n = 2;
-                while target.exists() || claimed.contains(&target) {
+                while target.exists() || claimed.contains(&identity(&target)) {
                     target = numbered(&wanted, n);
                     n += 1;
                 }
             }
             FileConflict::Overwrite | FileConflict::Ask => {
-                if claimed.contains(&target) {
+                if claimed.contains(&identity(&target)) {
                     return Err(ComposeError::DuplicateOutput(file.path.clone()));
                 }
                 if request.settings.on_conflict == FileConflict::Ask && target.exists() {
@@ -920,12 +1059,16 @@ fn targets(request: &ComposeRequest) -> Result<Vec<PathBuf>, ComposeError> {
                 }
             }
         }
-        if let Some(canonical) = canonical_target(&target)
-            && sources.contains(&canonical)
-        {
+        if target.is_dir() {
+            return Err(ComposeError::Io {
+                path: file.path.clone(),
+                source: io::Error::new(io::ErrorKind::IsADirectory, "is a folder"),
+            });
+        }
+        if inputs.contains(&identity(&target)) {
             return Err(ComposeError::OutputIsSource(file.path.clone()));
         }
-        claimed.insert(target.clone());
+        claimed.insert(identity(&target));
         out.push(target);
     }
     if !existing.is_empty() {
@@ -963,34 +1106,67 @@ struct Staged {
 
 impl Staged {
     fn add(&mut self, target: &Path) -> Result<PathBuf, ComposeError> {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let name = target
-            .file_name()
-            .ok_or_else(|| ComposeError::Missing(format!("file name in {}", target.display())))?;
-        let mut partial = OsString::from(".");
-        partial.push(name);
-        partial.push(format!(
-            ".{}-{}.staged",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        let partial = target.with_file_name(partial);
+        let partial = sibling(target, "staged")?;
         self.files.push((partial.clone(), target.to_owned()));
         Ok(partial)
     }
 
+    /// Moves every file into place. Existing destinations are first moved aside; if any
+    /// step fails, the new files are taken back and the old ones restored.
     fn commit(mut self) -> Result<Vec<String>, ComposeError> {
-        let mut written = Vec::new();
-        for (partial, target) in &self.files {
-            fs::rename(partial, target).map_err(|e| ComposeError::Io {
-                path: target.display().to_string(),
-                source: e,
-            })?;
-            written.push(target.display().to_string());
+        let mut moved_aside: Vec<(PathBuf, PathBuf)> = Vec::new();
+        let mut placed: Vec<PathBuf> = Vec::new();
+        let mut step = || -> Result<(), ComposeError> {
+            for (partial, target) in &self.files {
+                let io = |e| ComposeError::Io {
+                    path: target.display().to_string(),
+                    source: e,
+                };
+                if fs::symlink_metadata(target).is_ok() {
+                    let aside = sibling(target, "old")?;
+                    fs::rename(target, &aside).map_err(io)?;
+                    moved_aside.push((aside, target.clone()));
+                }
+                fs::rename(partial, target).map_err(io)?;
+                placed.push(target.clone());
+            }
+            Ok(())
+        };
+        if let Err(e) = step() {
+            for target in &placed {
+                let _ = fs::remove_file(target);
+            }
+            for (aside, target) in moved_aside.iter().rev() {
+                let _ = fs::rename(aside, target);
+            }
+            return Err(e);
+        }
+        for (aside, _) in &moved_aside {
+            let _ = fs::remove_file(aside);
         }
         self.committed = true;
-        Ok(written)
+        Ok(self
+            .files
+            .iter()
+            .map(|(_, target)| target.display().to_string())
+            .collect())
     }
+}
+
+/// A hidden file next to `target`, unique for this process: `.name.<pid>-<n>.<kind>`.
+fn sibling(target: &Path, kind: &str) -> Result<PathBuf, ComposeError> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let name = target
+        .file_name()
+        .ok_or_else(|| ComposeError::Missing(format!("file name in {}", target.display())))?;
+    let mut hidden = OsString::from(".");
+    hidden.push(name);
+    hidden.push(format!(
+        ".{}-{}.{kind}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    Ok(target.with_file_name(hidden))
 }
 
 impl Drop for Staged {
@@ -1144,6 +1320,30 @@ fn xml(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_commit_restores_the_old_files() {
+        let dir = std::env::temp_dir().join(format!("spork-commit-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let (a, b) = (dir.join("a.pdf"), dir.join("b.pdf"));
+        fs::write(&a, "old a").unwrap();
+        fs::write(&b, "old b").unwrap();
+        let mut staged = Staged::default();
+        fs::write(staged.add(&a).unwrap(), "new a").unwrap();
+        // The second staged file is missing: its rename fails after `a` was replaced.
+        let _ = staged.add(&b).unwrap();
+        assert!(staged.commit().is_err());
+        assert_eq!(fs::read_to_string(&a).unwrap(), "old a");
+        assert_eq!(fs::read_to_string(&b).unwrap(), "old b");
+        let mut left: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["a.pdf", "b.pdf"]);
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn text_strings() {

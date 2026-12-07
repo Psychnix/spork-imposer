@@ -249,7 +249,9 @@ fn write_pdf(img: &Embedded, dpi: (f64, f64)) -> Vec<u8> {
     let smask_id = Ref::new(7);
 
     let mut pdf = Pdf::new();
-    pdf.set_version(1, 7);
+    // The lowest version with the features used: soft masks need 1.4, 16 bits per
+    // component 1.5. PDF/X-1a (1.4) and X-4 (1.6) can then take the wrapper.
+    pdf.set_version(1, if img.bits > 8 { 5 } else { 4 });
     pdf.catalog(catalog_id).pages(pages_id);
     pdf.pages(pages_id).kids([page_id]).count(1);
     {

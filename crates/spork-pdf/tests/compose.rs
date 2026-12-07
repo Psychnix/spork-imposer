@@ -23,7 +23,7 @@ use spork_model::job::{RenderContext, SourceKind};
 use spork_model::layout::{SlotKey, WorkStyle};
 use spork_model::marks::MarkColor;
 use spork_model::output::{FileConflict, OutputSettings, PdfStandard, TrimBoxChoice};
-use spork_model::{ImposedSheet, IssueCode, LayoutId, MarkId, SheetKey, SourceId};
+use spork_model::{ImposedSheet, IssueCode, IssueLoc, LayoutId, MarkId, SheetKey, SourceId};
 use spork_pdf::analyze::analyze;
 use spork_pdf::compose::{ComposeError, compose};
 use spork_pdf::marks::{CUT_COLOR, CUT_LAYER, MARKS_LAYER};
@@ -760,4 +760,132 @@ fn mark_findings_and_the_label_with_an_rgb_intent() {
     req.output_intent = None;
     run(&req).expect("compose");
     assert!(analysis(&out).report.layers.is_empty());
+}
+
+#[test]
+fn two_spellings_of_one_destination_are_one_file() {
+    let dir = temp_dir("compose-spellings");
+    let src = bleed_source(&dir);
+    fs::create_dir_all(dir.join("sub")).expect("sub");
+    let plain = dir.join("out.pdf");
+    let detour = dir.join("sub").join("..").join("out.pdf");
+    let mut req = request(vec![source(1, &src)], &plain);
+    req.files = vec![
+        ComposeFile {
+            path: plain.display().to_string(),
+            pages: vec![page(0, Side::Front)],
+        },
+        ComposeFile {
+            path: detour.display().to_string(),
+            pages: vec![page(0, Side::Back)],
+        },
+    ];
+    let err = run(&req).expect_err("same file twice");
+    assert!(matches!(err, ComposeError::DuplicateOutput(_)), "{err:?}");
+    req.settings.on_conflict = FileConflict::Number;
+    let result = run(&req).expect("numbered");
+    assert_eq!(
+        result.files[1],
+        dir.join("sub")
+            .join("..")
+            .join("out-2.pdf")
+            .display()
+            .to_string()
+    );
+    assert!(dir.join("out-2.pdf").is_file());
+}
+
+/// A 2 × 2 px RGB PNG.
+fn rgb_png(path: &Path) {
+    let file = fs::File::create(path).expect("png");
+    let mut encoder = png::Encoder::new(file, 2, 2);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().expect("header");
+    writer.write_image_data(&[200u8; 12]).expect("data");
+}
+
+fn logo(path: &Path) -> PlacedMark {
+    mark(MarkGeom::Form {
+        source: FormSource::Image {
+            path: path.display().to_string(),
+        },
+        ctm: Transform::translate(10.0, 10.0),
+        clip: None,
+    })
+}
+
+#[test]
+fn mark_files_are_inputs_of_the_output() {
+    let dir = temp_dir("compose-mark-files");
+    let src = bleed_source(&dir);
+    let png = dir.join("logo.png");
+    rgb_png(&png);
+    let out = dir.join("out.pdf");
+    let mut req = request(vec![source(1, &src)], &out);
+    let mut sheet = two_up_sheet(false);
+    sheet.front.marks = vec![logo(&png)];
+    req.sheets = vec![sheet];
+    req.files[0].pages.truncate(1);
+    req.output_intent = Some(cmyk_intent(&dir));
+
+    // An RGB logo keeps the output from PDF/X-4 with a CMYK intent; the finding points to the
+    // mark.
+    let result = run(&req).expect("compose");
+    assert!(!result.pdfx);
+    let color = result
+        .issues
+        .iter()
+        .find(|i| i.args.get("reason").map(String::as_str) == Some("color"))
+        .expect("colour finding");
+    assert!(matches!(color.location, IssueLoc::Mark { .. }), "{color:?}");
+    assert_eq!(color.args.get("file"), Some(&png.display().to_string()));
+
+    // The output must not replace the logo.
+    req.files[0].path = png.display().to_string();
+    let err = run(&req).expect_err("logo as output");
+    assert!(matches!(err, ComposeError::OutputIsSource(_)), "{err:?}");
+}
+
+#[test]
+fn pdfx_1a_has_no_layers() {
+    let dir = temp_dir("compose-x1a-layers");
+    let src = bleed_source(&dir);
+    let out = dir.join("out.pdf");
+    let mut req = request(vec![source(1, &src)], &out);
+    let mut sheet = two_up_sheet(false);
+    let trim = sheet.front.placements[0].trim_rect;
+    sheet.front.marks = vec![mark(MarkGeom::Path {
+        path: ClipPath::line(Point::new(0.0, trim.y0), Point::new(10.0, trim.y0)),
+        stroke: Some(Stroke {
+            width: 0.25,
+            dash: vec![],
+        }),
+        fill: false,
+        color: MarkColor::Registration { tint: 1.0 },
+    })];
+    sheet.front.cut_lines = vec![Line {
+        from: Point::new(trim.x0, 0.0),
+        to: Point::new(trim.x0, 100.0),
+    }];
+    req.sheets = vec![sheet];
+    req.files[0].pages.truncate(1);
+    req.output_intent = Some(cmyk_intent(&dir));
+    req.settings.standard = PdfStandard::PdfX1a;
+
+    // Marks are plain content; the label stays.
+    let result = run(&req).expect("compose");
+    assert!(result.pdfx, "{:?}", result.issues);
+    assert!(analysis(&out).report.layers.is_empty());
+
+    // Cut lines need their layer: no label.
+    req.cut_layer = true;
+    let result = run(&req).expect("compose");
+    assert!(!result.pdfx);
+    assert!(
+        result
+            .issues
+            .iter()
+            .any(|i| i.args.get("reason").map(String::as_str) == Some("layers"))
+    );
 }

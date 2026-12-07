@@ -223,6 +223,10 @@ pub fn pdfx_findings(
         if standard == PdfStandard::PdfX1a && used().any(|page| page.transparency || page.group) {
             out.push(not_labeled("transparency", at()));
         }
+        // Optional content came with PDF 1.5; PDF/X-1a (1.4) has none.
+        if standard == PdfStandard::PdfX1a && !report.layers.is_empty() {
+            out.push(not_labeled("layers", at()));
+        }
     }
     out
 }

@@ -26,6 +26,7 @@ skrifa.workspace = true
 subsetter.workspace = true
 fontdb.workspace = true
 unicode-bidi.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 uuid.workspace = true

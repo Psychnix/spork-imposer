@@ -186,6 +186,8 @@ fn png_rgb8_with_phys() {
     assert_close(mh, 5.0 / 300.0 * 72.0);
     assert!(contains(&w.pdf, b"/DeviceRGB"));
     assert!(contains(&w.pdf, b"/FlateDecode"));
+    // The lowest version that suits PDF/X-1a (1.4) and X-4 (1.6).
+    assert!(w.pdf.starts_with(b"%PDF-1.4"));
 }
 
 #[test]
@@ -207,6 +209,8 @@ fn png_gray16_falls_back_to_default_dpi() {
     assert_close(mw, 8.0 / 300.0 * 72.0);
     assert_close(mh, 4.0 / 300.0 * 72.0);
     assert!(contains(&w.pdf, b"/BitsPerComponent 16"));
+    // 16 bits per component came with PDF 1.5.
+    assert!(w.pdf.starts_with(b"%PDF-1.5"));
 
     let custom = wrap_image(&bytes, &ImageOptions { fallback_dpi: 72.0 }).unwrap();
     assert_eq!(custom.dpi, (72.0, 72.0));
