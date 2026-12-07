@@ -13,6 +13,7 @@ use crate::issue::{Issue, IssueCode, IssueLoc};
 use crate::job::{CoverSource, Job, PageKind, SCHEMA_VERSION, ScaleMode};
 use crate::layout::{BackPattern, Generator, Layout, SlotContent};
 use crate::marks::{MarkDef, MarkDefRef};
+use crate::output::{SplitMode, TrimBoxChoice};
 
 /// Checks a job and returns all findings in a stable order.
 #[must_use]
@@ -68,10 +69,33 @@ impl Validator<'_> {
                 .map(|l| (l.id, IssueLoc::Layout { id: l.id })),
         );
 
+        for source in &job.sources {
+            if source.fallback_dpi == Some(0) {
+                self.invalid(EntityPath::Source { id: source.id }, "/fallback_dpi", 0);
+            }
+        }
         self.pages();
         self.parts();
         for layout in &job.layouts {
             self.layout(layout);
+        }
+        self.output();
+    }
+
+    fn output(&mut self) {
+        let output = &self.job.output;
+        if let SplitMode::Sheets { count: 0 } = output.split {
+            self.invalid(EntityPath::Job, "/output/split/sheets/count", 0);
+        }
+        if let TrimBoxChoice::Custom { rect } = output.trim_box {
+            let pt = rect.to_pt();
+            if !(pt.width() > 0.0 && pt.height() > 0.0) {
+                self.invalid(
+                    EntityPath::Job,
+                    "/output/trim_box/rect",
+                    format_args!("{} × {} pt", pt.width(), pt.height()),
+                );
+            }
         }
     }
 
@@ -354,6 +378,7 @@ mod tests {
             size: 1000,
             mtime: None,
             page_count: 2,
+            fallback_dpi: None,
             password: None,
             color_info_cache_key: None,
             status: SourceStatus::Ok,
@@ -387,6 +412,32 @@ mod tests {
     #[test]
     fn a_consistent_job_has_no_findings() {
         assert_eq!(validate(&sample()), vec![]);
+    }
+
+    #[test]
+    fn output_settings_out_of_range() {
+        let mut job = sample();
+        job.sources[0].fallback_dpi = Some(0);
+        job.output.split = SplitMode::Sheets { count: 0 };
+        job.output.trim_box = TrimBoxChoice::Custom {
+            rect: crate::common::LengthRect::default(),
+        };
+        let issues = validate(&job);
+        let pointers: Vec<_> = issues
+            .iter()
+            .map(|i| match &i.location {
+                IssueLoc::Field { path } => path.pointer.as_str(),
+                _ => "",
+            })
+            .collect();
+        assert_eq!(
+            pointers,
+            [
+                "/fallback_dpi",
+                "/output/split/sheets/count",
+                "/output/trim_box/rect"
+            ]
+        );
     }
 
     #[test]

@@ -8,6 +8,7 @@
 
 pub mod analysis;
 pub mod common;
+pub mod compose;
 pub mod imposed;
 pub mod issue;
 pub mod job;

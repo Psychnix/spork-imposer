@@ -52,6 +52,7 @@ fn source(n: u128, pages: u32) -> SourceDoc {
         size: 1000,
         mtime: None,
         page_count: pages,
+        fallback_dpi: None,
         password: None,
         color_info_cache_key: None,
         status: SourceStatus::Ok,
