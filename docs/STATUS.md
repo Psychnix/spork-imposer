@@ -3,9 +3,9 @@
 > Höchstens rund 3.000 Token. Älteres wandert nach `docs/status-archive/`. Nach jedem erledigten Aufgabenpunkt aktualisieren.
 
 ## Aktuell
-- **Meilenstein:** M1 abgeschlossen am Abnahmepunkt 1 (2026-12-07). Als Nächstes: M2 Kernmodell, Ausdrücke, Bibliothek, Session (Block A, **Opus**).
-- **Gerade:** PR #1 (M1) ist bereit, CI grün. Der Projektinhaber aktiviert das Ruleset für `main` und mergt.
-- **Halt:** M2 beginnt nach dem Merge von PR #1.
+- **Meilenstein:** M2 Kernmodell, Ausdrücke, Bibliothek, Session (Block A, **Opus**), begonnen 2026-12-07.
+- **Gerade:** CachyOS-Testjob in der CI; danach `spork-geom`.
+- **Reihenfolge in M2:** spork-geom → spork-expr → spork-model (Schema, Migration) → spork-library (Daten v1 per Sonnet) → spork-session → spork-i18n.
 
 ## Erledigt
 Einzelheiten zu M0 und M1: `docs/status-archive/2026-12-m0-m1.md`.
@@ -17,6 +17,8 @@ Einzelheiten zu M0 und M1: `docs/status-archive/2026-12-m0-m1.md`.
   - Toolkit egui (ADR-0013); das erste Vorschaubild in unter 300 ms ist Aufgabe für M7.
   - DirectX 12 gegen Vulkan gemessen (Projektinhaber, Windows 10, GTX 1060): bei warmem Start gleich schnell, erstes Vorschaubild nach 417–422 ms. Unter Windows wird DirectX 12 fest eingestellt (robuster, wie in der CI). Engpässe für M7: Fensteraufbau rund 400 ms, Render-Worker rund 350 ms (ADR-0013).
   - Design-Prototyp gebaut; die Gestaltungsvorschläge des Projektinhabers gelten als Rückmeldung und stehen als U1–U11 in `docs/specs/ui-vorschlaege.md` (Neutrales Pult, zehn Akzentfarben, Ausweichpaare für Statusfarben). Standard-Akzentfarbe Hellblau (Dunkel) und Dunkelblau (Hell) bestätigt.
+  - PR #1 gemergt; Ruleset für `main` aktiv.
+- 2026-12-07 – **CachyOS in der CI** (Wunsch des Projektinhabers): Testjob `Test (cachyos)` im Container `cachyos/cachyos-v3`, seine Spike-PDFs gehen in den Byte-Vergleich ein (1.5, 9.5). Ubuntu bleibt Referenz und Bausystem.
 
 ## Abweichungen vom Plan
 - Fable war nicht eingeplant. Das Review lief auf ausdrücklichen Wunsch des Projektinhabers; die Modellregel in 10.5 ist entsprechend ergänzt.
@@ -27,9 +29,8 @@ Einzelheiten zu M0 und M1: `docs/status-archive/2026-12-m0-m1.md`.
 - Toolkit-Spike in `spikes/` (je Kandidat ein Crate plus gemeinsamer Kern) statt je einer Crate `spork-app` pro Kandidat: So bleibt `app/` frei für die gewählte App, und beide Kandidaten nutzen dieselbe Logik und Messung.
 
 ## Offene Punkte
-Zum Abschluss von M1 (Projektinhaber):
-- **Ruleset für `main` aktivieren** (GitHub-Einstellungen): Pflicht-Checks Lint, drei Testjobs und „Same bytes“.
-- **PR #1 mergen.**
+Projektinhaber:
+- Nach dem ersten grünen Lauf `Test (cachyos)` als Pflicht-Check ins Ruleset aufnehmen. Indirekt gilt er schon, weil „Same bytes“ auf ihn wartet.
 
 Später:
 - Bildschirmleser, Tastatur, Tote Tasten und IME auf echten Rechnern mit `spike-egui` und dem Design-Prototyp (Prüfliste Schritte 9–18) – vor der Shell-Spec in M6b.
