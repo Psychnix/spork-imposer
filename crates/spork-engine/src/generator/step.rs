@@ -5,7 +5,9 @@
 
 use spork_geom::{Length, Point, Quadrant, Rect, Size};
 use spork_model::Count;
-use spork_model::layout::{BackPattern, BleedSpec, FillLastSheet, Pattern, SlotRotation, Spacing};
+use spork_model::layout::{
+    BackPattern, BleedSpec, FillLastSheet, Pattern, SlotRotation, Spacing, WorkStyle,
+};
 
 use super::nup::{fill_of, min_occurrence};
 use super::{Context, Fill, GenSheet, Generated};
@@ -84,35 +86,53 @@ fn fit(room: f64, size: f64, gap: f64) -> u32 {
     n
 }
 
+/// How many cells of the sizes `size(0)`, `size(1)`, … with `gap` between them fit into
+/// `room`.
+fn fit_sizes(room: f64, gap: f64, size: impl Fn(u32) -> f64) -> u32 {
+    let mut used = 0.0;
+    let mut n = 0u32;
+    loop {
+        let s = size(n);
+        let next = used + if n > 0 { gap } else { 0.0 } + s;
+        if s <= 0.0 || next > room + 1e-6 {
+            return n;
+        }
+        used = next;
+        n += 1;
+    }
+}
+
 /// The slots of the work side.
 fn arrange(ctx: &Context<'_>, p: &Params<'_>, gaps: (f64, f64)) -> Arrangement {
     if let (Spacing::Pitch { x, y, origin }, Some(paper)) = (p.spacing, ctx.paper) {
-        return pitch_grid(p, paper, (x.to_pt(), y.to_pt()), origin.to_pt());
+        return pitch_grid(ctx, p, paper, (x.to_pt(), y.to_pt()), origin.to_pt());
     }
     let room = ctx.room(gaps);
-    let count = |c: Count, room: Option<f64>, size: f64, gap: f64| match (c, room) {
+    // Counts follow the cell sizes, row heights and column widths included. A slot larger
+    // than the room still gets placed, so that the checks report it.
+    let count = |c: Count, room: Option<f64>, gap: f64, size: &dyn Fn(u32) -> f64| match (c, room) {
         (Count::Fixed(n), _) => n.max(1),
-        // A slot larger than the room still gets placed, so that the checks report it.
-        (Count::Auto, Some(r)) => fit(r, size, gap).max(1),
+        (Count::Auto, Some(r)) => fit_sizes(r, gap, size).max(1),
         (Count::Auto, None) => 1,
     };
+    let grid_in = |q: Quadrant| {
+        let rows = count(p.rows, room.map(|r| r.h), gaps.1, &|r| {
+            cell_size(p, q, r, 0).h
+        });
+        let cols = count(p.cols, room.map(|r| r.w), gaps.0, &|c| {
+            cell_size(p, q, 0, c).w
+        });
+        grid(p, rows, cols, q, gaps)
+    };
     match p.rotation {
-        SlotRotation::Fixed { rotation } => {
-            let s = rotation.rotate_size(p.slot);
-            let rows = count(p.rows, room.map(|r| r.h), s.h, gaps.1);
-            let cols = count(p.cols, room.map(|r| r.w), s.w, gaps.0);
-            grid(p, rows, cols, *rotation, gaps)
-        }
+        SlotRotation::Fixed { rotation } => grid_in(*rotation),
         SlotRotation::PerRow { rotations } => per_row(p, rotations, room, gaps),
         SlotRotation::AutoBest => {
-            let mut candidates: Vec<Arrangement> = Vec::new();
-            for q in [Quadrant::R0, Quadrant::R90] {
-                let s = q.rotate_size(p.slot);
-                let rows = count(p.rows, room.map(|r| r.h), s.h, gaps.1);
-                let cols = count(p.cols, room.map(|r| r.w), s.w, gaps.0);
-                candidates.push(grid(p, rows, cols, q, gaps));
-            }
-            if let (Count::Auto, Count::Auto, Some(room)) = (p.rows, p.cols, room) {
+            let mut candidates: Vec<Arrangement> =
+                [Quadrant::R0, Quadrant::R90].map(grid_in).into();
+            // Mixed rotations only for a regular grid without row or column sizes.
+            let regular = p.row_heights.is_none() && p.col_widths.is_none();
+            if let (Count::Auto, Count::Auto, Some(room), true) = (p.rows, p.cols, room, regular) {
                 candidates.extend(dutch(p, room, gaps));
             }
             best(candidates, room)
@@ -199,7 +219,9 @@ fn per_row(
         let s = cell_size(p, turn, r, 0);
         let cols = match (p.cols, room) {
             (Count::Fixed(n), _) => n.max(1),
-            (Count::Auto, Some(room)) => fit(room.w, s.w, gaps.0).max(1),
+            (Count::Auto, Some(room)) => {
+                fit_sizes(room.w, gaps.0, |c| cell_size(p, turn, r, c).w).max(1)
+            }
             (Count::Auto, None) => 1,
         };
         let next = height + if rows.is_empty() { 0.0 } else { gaps.1 } + s.h;
@@ -296,8 +318,16 @@ fn join(a: Arrangement, b: Arrangement, at: Point) -> Arrangement {
 }
 
 /// A grid given by the pitch and the position of the first slot, measured from the top left
-/// corner of the paper (as on label sheets).
-fn pitch_grid(p: &Params<'_>, paper: Size, pitch: (f64, f64), origin: Point) -> Arrangement {
+/// corner of the paper (as on label sheets). With work and turn or tumble, automatic counts
+/// stay in the half of the paper with the first slot (left or top), so that the turned half
+/// does not cover them.
+fn pitch_grid(
+    ctx: &Context<'_>,
+    p: &Params<'_>,
+    paper: Size,
+    pitch: (f64, f64),
+    origin: Point,
+) -> Arrangement {
     let turn = match p.rotation {
         SlotRotation::Fixed { rotation } => *rotation,
         _ => Quadrant::R0,
@@ -313,8 +343,13 @@ fn pitch_grid(p: &Params<'_>, paper: Size, pitch: (f64, f64), origin: Point) -> 
         }
         Count::Auto => 1,
     };
-    let cols = count(p.cols, paper.w - origin.x, s.w, pitch.0);
-    let rows = count(p.rows, paper.h - origin.y, s.h, pitch.1);
+    let half = match ctx.work_style {
+        WorkStyle::WorkAndTurn => Size::new(paper.w / 2.0, paper.h),
+        WorkStyle::WorkAndTumble => Size::new(paper.w, paper.h / 2.0),
+        _ => paper,
+    };
+    let cols = count(p.cols, half.w - origin.x, s.w, pitch.0);
+    let rows = count(p.rows, half.h - origin.y, s.h, pitch.1);
     let mut cells = Vec::new();
     for r in 0..rows {
         for c in 0..cols {

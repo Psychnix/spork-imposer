@@ -28,8 +28,10 @@
   - Die ganze Form steht symmetrisch zur Wendeachse: beim Umschlagen waagerecht mittig auf dem Papier, beim Umstülpen senkrecht mittig. Die Ausrichtung gilt nur für die andere Achse. Bei Bogenformat aus dem Layout nehmen beide Ränder quer zur Wendeachse den größeren der beiden Werte.
   - Die Ergiebigkeit verdoppelt sich.
 - Wenden in der Ebene (`WorkAndTwist`) wird vorerst wie Schöndruck allein behandelt.
+- Liefert der Generator Rückseiteninhalt (Duplex-Paare, Signaturen) und hat die Druckart keine Rückseite (Schöndruck allein, Wenden in der Ebene), meldet die Engine `E_INVALID_VALUE` (Feld `work_style`); das Layout bleibt leer, seine Seiten bleiben frei.
 - **Kopf der Rückseite:** Die Rückseite eines Blatts trägt ihren Kopf an derselben Blattkante wie die Vorderseite. Von hinten gesehen (über die senkrechte Achse gewendet) heißt das: gespiegelte Kopfrichtung (`R90` ↔ `R270`). Beim Umklappen der Kopfbindung kommt 180° dazu; beim Wenden der Kopfbindung nicht (5.8).
 - **Überschreibungen** (`SlotOverride`) gelten für die genannte Seite. Eine Überschreibung der Vorderseite nimmt den Rückseiten-Nutzen mit, damit beide passen. Eine Überschreibung der Rückseite wirkt danach nur dort.
+- **Freie Drehung:** Ein frei gedrehter Nutzen steht mit dem Winkel um die Mitte seines Endformats gedreht. Sein Rückseiten-Nutzen bekommt den gespiegelten Winkel, beim Wenden über die waagerechte Achse (Perfektor, Umstülpen) 180° mehr. Ob er auf dem Papier und im druckbaren Bereich liegt, prüft die Engine am umschließenden Rechteck des gedrehten Endformats.
 
 ## 5. Stege
 - N-up fortlaufend und Schneiden & Stapeln: `Layout.gutters` (zwischen Spalten, zwischen Zeilen).
@@ -40,8 +42,8 @@
 - **Auto-Fit:** so viele Zeilen und Spalten wie in den druckbaren Bereich passen (beim Umschlagen und Umstülpen in die halbe Fläche abzüglich Steg), mindestens eine: Ein zu großer Nutzen wird trotzdem gesetzt und als `E_SHEET_TOO_SMALL` gemeldet. Bei Bogenformat aus dem Layout ist „Auto“ = 1.
 - **Beste Drehung (`AutoBest`):** Kandidaten sind alle Nutzen ohne Drehung, alle um 90° gedreht und, wenn Zeilen und Spalten auf „Auto“ stehen, jede gemischte Drehung (Block in einer Drehung, Rest rechts oder oben mit 90° gedrehten Nutzen). Gewählt wird der Kandidat, der passt und die meisten Nutzen hat; bei Gleichstand der mit den wenigsten Schnittpositionen, dann der erste.
 - **Drehung je Zeile:** Zeile r hat Drehung `rotations[r mod n]`. Jede Zeile füllt ihre Breite für sich.
-- **Zeilenhöhen und Spaltenbreiten** setzen das Endformat der Nutzen dieser Zeile oder Spalte; fehlende Einträge nehmen `slot_size`.
-- **Schrittweite:** `origin` misst von der linken oberen Papierecke nach rechts und unten bis zur linken oberen Ecke des ersten Nutzens.
+- **Zeilenhöhen und Spaltenbreiten** setzen das Endformat der Nutzen dieser Zeile oder Spalte; fehlende Einträge nehmen `slot_size`. Auto-Fit zählt mit diesen Maßen. Gemischte Drehungen gibt es dann nicht.
+- **Schrittweite:** `origin` misst von der linken oberen Papierecke nach rechts und unten bis zur linken oberen Ecke des ersten Nutzens. Beim Umschlagen zählt Auto nur in der linken Papierhälfte, beim Umstülpen nur in der oberen; die gewendete Hälfte liegt gegenüber.
 - **Belegung Vorderseite:**
   - gleiche Seite: Bogen k zeigt Seite k in allen Nutzen.
   - je Zeile oder Spalte: jede Zeile oder Spalte die nächste Seite.
@@ -79,6 +81,8 @@
   - Vorderkante: `trim_face`, auf der Hälfte `lip_side` zuzüglich Vorfalz `lip`. Vorn ist die Hälfte des Falzbogens, in der Seite 1 liegt.
   - Bund: `spine` ÷ 2 zuzüglich Fräsrand `milling`.
 
+  Regeln für Paneelbreiten (Wickelfalz, 5.21) setzen die Breite ihrer Spalte und damit das Endformat der Seiten darin.
+
   Vorfalz und Fräsrand kommen aus der Bindung des Produkts, wenn das Layout 0 angibt. Jede Spalte und jede Zeile nimmt an jeder Kante den größten Rand ihrer Zellen. Bei Kopfbindung liegt der Bund am Kopf.
 - Falzlinien: Ein Falz knickt das Papier an den Zellkanten, die er zusammenbringt. Stücke derselben Linie mit derselben Richtung werden verbunden. Die Richtung gilt von der Vorderseite gesehen: „Über“ ist ein Talfalz, „Unter“ ein Bergfalz. Liegt der Teil beim Falzen gewendet, kehrt sich die Richtung um; eine Linie kann daher aus Stücken beider Richtungen bestehen.
 - Mehrere Falzbogen je Druckbogen (`n_up`): Die Positionen laufen zeilenweise ab oben links. Zwischen den Zeilen liegt der Schnittsteg `cut_gutter_h`, zwischen den Spalten `cut_gutter_v`. Bei „Kopf an Kopf“ steht entlang der Kopfrichtung von Seite 1 jeder zweite Falzbogen um 180° gedreht, so dass sich die Köpfe treffen. „Kopf an Fuß“ und „Auto“ lassen alle Falzbogen gleich stehen. Beim Umschlagen und Umstülpen liegen Schöndruck- und Widerdruckhälfte einen Schnittsteg auseinander.
@@ -110,11 +114,11 @@
 ## 8. Zuordnung der Seiten (5.16)
 - Ein Layout sieht die Seiten seiner Teile in Teilreihenfolge, ohne genannte Teile alle Teile des Auftrags.
 - Bereichsregel: Positionen beziehen sich auf diese Seitenliste, bei mehreren Regeln jede auf dieselbe ungefilterte Liste. Die erste Bereichsregel bestimmt die Reihenfolge, alle weiteren Regeln filtern nur. Formatregel: Endformat innerhalb der Toleranz, ohne Drehung; Leerseiten passen immer.
-- Ein Layout nimmt seine Seiten; spätere Layouts sehen nur den Rest. Mit Bogenzahlregel nimmt es nur die Seiten seiner ersten n Bogen.
+- Ein Layout nimmt die Seiten, die es setzt; spätere Layouts sehen nur den Rest. Mit Bogenzahlregel zählen nur seine ersten n Bogen.
 - Der Bogenzähler im Teil (`index_in_part`) läuft über Layoutgrenzen weiter.
 
 ## 9. Auflage und Statistik
-- `copies` = ⌈Auflage des Produkts ÷ Ergiebigkeit⌉ (ohne Auflage: 1), `run_length` = `copies` + Zuschuss der Presse (fix + Prozent, aufgerundet).
+- `copies` = ⌈Auflage ÷ Ergiebigkeit⌉ (ohne Auflage: 1). Auflage ist die größte Auflage der Produkte mit Seiten auf dem Bogen, auf einem Bogen ohne Seiten die des Layout-Produkts; `run_length` = `copies` + Zuschuss der Presse (fix + Prozent, aufgerundet).
 - Ergiebigkeit eines Bogens: wie oft die seltenste Seite auf der Vorderseite steht, beim Umschlagen und Umstülpen mal 2.
 - Nutzung = Fläche der belegten Endformate ÷ Papierfläche über alle Bogen; Abfall = Rest.
 - Schnitte = verschiedene Schnittpositionen je Bogen, bis der Schnittplan (5.20) sie genau zählt.

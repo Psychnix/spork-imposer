@@ -18,7 +18,7 @@ use spork_model::layout::{
     BlockContent, Collect, CreepAmount, CreepMethod, CreepSettings, LeafFrom, OrientationPolicy,
     SignaturePlan, StripCellParams,
 };
-use spork_model::marks::{FoldAxis, FoldScheme};
+use spork_model::marks::{FoldAxis, FoldScheme, PanelWidth, PanelWidthRule};
 use spork_model::{AssetId, Issue, IssueCode, IssueLoc};
 
 use super::nup::fill_of;
@@ -217,7 +217,7 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params<'_>, issues: &mut Vec<Issue
             continue;
         }
         let layout = &simulated[&scheme.id][0];
-        let single = sheet_block(layout, trim, &margins, p.cell);
+        let single = sheet_block(layout, &scheme.panels, trim, &margins, p.cell);
         if !grain_checked {
             grain_checked = true;
             check_grain(ctx, scheme, layout, &single, issues);
@@ -554,8 +554,28 @@ fn footprint(trim: Size, head: Quadrant) -> Size {
     }
 }
 
+/// Width of column `col` from its width `nominal` and the scheme's panel rules (roll folds,
+/// plan 5.21), as the fold simulation sees it (`Panels::of`).
+fn panel_width(rules: &[PanelWidthRule], col: usize, nominal: f64) -> f64 {
+    rules
+        .iter()
+        .filter(|r| usize::try_from(r.panel).is_ok_and(|p| p == col))
+        .fold(nominal, |_, r| match r.width {
+            PanelWidth::Equal => nominal,
+            PanelWidth::Shorter { by } => nominal - by.to_pt(),
+            PanelWidth::Fixed { width } => width.to_pt(),
+        })
+}
+
 /// One signature sheet: the cells of the scheme with their margins, and the fold lines.
-fn sheet_block(layout: &FoldLayout, trim: Size, m: &Margins, cell: &StripCellParams) -> Block {
+/// Columns with a panel rule take its width, and so do the pages in them.
+fn sheet_block(
+    layout: &FoldLayout,
+    panels: &[PanelWidthRule],
+    trim: Size,
+    m: &Margins,
+    cell: &StripCellParams,
+) -> Block {
     let Grid { cols, rows } = layout.grid;
     let (nc, nr) = (cols as usize, rows as usize);
     let mut left = vec![0.0_f64; nc];
@@ -577,6 +597,9 @@ fn sheet_block(layout: &FoldLayout, trim: Size, m: &Margins, cell: &StripCellPar
             height[ri] = height[ri].max(size.h);
         }
     }
+    for (ci, w) in width.iter_mut().enumerate() {
+        *w = panel_width(panels, ci, *w);
+    }
     // Lower left corner of every column and row, and the far edge.
     let starts = |a: &[f64], b: &[f64], c: &[f64]| -> Vec<f64> {
         let mut out = vec![0.0];
@@ -596,6 +619,7 @@ fn sheet_block(layout: &FoldLayout, trim: Size, m: &Margins, cell: &StripCellPar
             let behind = layout.back_at(cols - 1 - col, row);
             let (ci, ri) = (col as usize, row as usize);
             let size = footprint(trim, c.head);
+            let size = Size::new(panel_width(panels, ci, size.w), size.h);
             let x = xs[ci] + left[ci];
             let y = ys[ri] + bottom[ri];
             let mut slot =

@@ -98,6 +98,24 @@ pub(crate) struct Slot {
     pub hidden: bool,
 }
 
+impl Slot {
+    /// The free rotation about the trim centre as a transform on the sheet.
+    pub fn free_turn(&self) -> Option<Transform> {
+        self.free.map(|deg| {
+            let c = self.trim.center();
+            Transform::translate(-c.x, -c.y)
+                .then(Transform::rotate_cw(deg))
+                .then(Transform::translate(c.x, c.y))
+        })
+    }
+
+    /// What the slot covers on the sheet: the trim, with a free rotation its bounding box.
+    pub fn footprint(&self) -> Rect {
+        self.free_turn()
+            .map_or(self.trim, |t| t.apply_rect(self.trim))
+    }
+}
+
 /// One printing form with its sheet.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Form {
@@ -450,7 +468,7 @@ fn backing(
                 key: SlotKey { side, index },
                 trim: turn.apply_rect(f.trim),
                 turn: back_turn(style, f.turn.inverse().then(extra)),
-                free: f.free.map(|a| -a),
+                free: f.free.map(|a| backing_angle(style, a, extra)),
                 bleed: f.bleed,
                 spine: f.spine.map(|e| mirror_edge(e, style)),
                 is_override: false,
@@ -458,6 +476,15 @@ fn backing(
             }
         })
         .collect()
+}
+
+/// Free rotation of a backing page from the free rotation `a` of its front page: mirrored,
+/// with the generator's front-to-back relation `extra` and, turned over the horizontal axis,
+/// 180° more (as `back_turn` does for quarter turns); in (−180°, 180°].
+fn backing_angle(style: WorkStyle, a: f64, extra: Quadrant) -> f64 {
+    let turned = back_turn(style, extra);
+    let d = (f64::from(turned.degrees()) - a).rem_euclid(360.0);
+    if d > 180.0 { d - 360.0 } else { d }
 }
 
 fn turned_folds(folds: &[FoldLine], turn: Transform) -> Vec<FoldLine> {

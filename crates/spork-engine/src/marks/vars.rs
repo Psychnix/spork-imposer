@@ -114,7 +114,7 @@ pub(super) fn spine(index: u32) -> MapContext {
 }
 
 /// The work style as in the job file.
-fn work_style(style: WorkStyle) -> &'static str {
+pub(crate) fn work_style(style: WorkStyle) -> &'static str {
     match style {
         WorkStyle::Simplex => "simplex",
         WorkStyle::Perfecting => "perfecting",

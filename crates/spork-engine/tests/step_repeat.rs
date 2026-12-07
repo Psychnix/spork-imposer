@@ -335,3 +335,76 @@ fn a_slot_larger_than_the_sheet_is_reported() {
             .any(|i| i.code == spork_model::IssueCode::SheetTooSmall)
     );
 }
+
+#[test]
+fn a_pitched_grid_on_work_and_turn_keeps_to_the_work_half() {
+    let mut t = TestJob::new(2, (50.0, 50.0), 0.0).layout(
+        step(
+            Count::Auto,
+            Count::Auto,
+            50.0,
+            50.0,
+            SlotRotation::Fixed {
+                rotation: Quadrant::R0,
+            },
+        ),
+        (200.0, 200.0),
+        WorkStyle::WorkAndTurn,
+    );
+    if let Generator::StepRepeat { spacing, .. } = &mut t.last_layout().generator {
+        *spacing = Spacing::Pitch {
+            x: Length::mm(50.0),
+            y: Length::mm(50.0),
+            origin: Point::new(Length::ZERO, Length::ZERO),
+        };
+    }
+    set(&mut t, |front, back, _| {
+        *front = Pattern::SamePage;
+        *back = BackPattern::DuplexPairs;
+    });
+    let job = t.impose();
+    let p = &job.sheets[0].front.placements;
+    // Two columns of four on the left half, their backs turned onto the right half.
+    assert_eq!(p.len(), 16);
+    assert!(p[..8].iter().all(|p| p.trim_rect.x1 <= 100.0 * MM + 1e-6));
+    assert!(p[8..].iter().all(|p| p.trim_rect.x0 >= 100.0 * MM - 1e-6));
+    assert!(
+        !job.issues
+            .iter()
+            .any(|i| i.code == spork_model::IssueCode::SlotOverlap)
+    );
+}
+
+#[test]
+fn automatic_counts_follow_row_heights_and_column_widths() {
+    let mut t = TestJob::new(1, (50.0, 50.0), 0.0).layout(
+        step(
+            Count::Auto,
+            Count::Auto,
+            50.0,
+            50.0,
+            SlotRotation::Fixed {
+                rotation: Quadrant::R0,
+            },
+        ),
+        (200.0, 200.0),
+        WorkStyle::Simplex,
+    );
+    if let Generator::StepRepeat {
+        row_heights,
+        col_widths,
+        ..
+    } = &mut t.last_layout().generator
+    {
+        *row_heights = Some(vec![Length::mm(100.0); 4]);
+        *col_widths = Some(vec![Length::mm(50.0), Length::mm(120.0)]);
+    }
+    let job = t.impose();
+    // Two rows of 100 mm; a column of 50 mm and one of 120 mm.
+    assert_eq!(job.sheets[0].front.placements.len(), 4);
+    assert!(
+        !job.issues
+            .iter()
+            .any(|i| i.code == spork_model::IssueCode::SheetTooSmall)
+    );
+}

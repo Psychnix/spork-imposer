@@ -484,3 +484,141 @@ fn a_doubled_form_sized_by_the_layout_stays_symmetric() {
     assert!(approx(b.trim_rect.x1, 230.0 * MM));
     assert!(job.issues.iter().all(|i| i.code != IssueCode::SlotOverlap));
 }
+
+#[test]
+fn backing_content_on_a_single_sided_work_style_is_reported() {
+    let t = TestJob::new(4, (148.0, 210.0), 0.0).layout(
+        nup(1, 1, 148.0, 210.0, DuplexMode::DuplexPairs),
+        (320.0, 450.0),
+        WorkStyle::Simplex,
+    );
+    let job = t.impose();
+    assert!(job.sheets.is_empty(), "no sheets that drop the backs");
+    assert!(job.issues.iter().any(|i| {
+        i.code == IssueCode::InvalidValue
+            && i.args.get("field").map(String::as_str) == Some("work_style")
+    }));
+}
+
+#[test]
+fn a_manual_layout_leaves_the_pages_it_does_not_place() {
+    let slot = SlotDef {
+        id: SlotId(id(500)),
+        trim_rect: LengthRect {
+            x0: Length::mm(10.0),
+            y0: Length::mm(10.0),
+            x1: Length::mm(100.0),
+            y1: Length::mm(60.0),
+        },
+        rotation: spork_geom::Rotation::Quadrant(Quadrant::R0),
+        bleed: Default::default(),
+        content: SlotContent::Page { page: page_id(0) },
+        crop_marks: Default::default(),
+        label: None,
+    };
+    let t = TestJob::new(4, (90.0, 50.0), 0.0)
+        .layout(
+            Generator::Manual { slots: vec![slot] },
+            (320.0, 225.0),
+            WorkStyle::Simplex,
+        )
+        .layout(
+            nup(1, 2, 90.0, 50.0, DuplexMode::Off),
+            (320.0, 225.0),
+            WorkStyle::Simplex,
+        );
+    let job = t.impose();
+    let second: Vec<Vec<usize>> = job
+        .sheets
+        .iter()
+        .filter(|s| s.id.layout == layout_id(1))
+        .map(|s| pages_of(&s.front.placements))
+        .collect();
+    assert_eq!(second, [vec![2, 3], vec![4, 0]]);
+}
+
+#[test]
+fn sheet_copies_follow_the_products_on_the_sheet() {
+    use spork_model::job::{PartKind, Product, ProductKind, ProductPart};
+    use spork_model::{PartId, ProductId};
+    let mut t = TestJob::new(2, (148.0, 210.0), 0.0).quantity(100).layout(
+        nup(1, 1, 148.0, 210.0, DuplexMode::Off),
+        (320.0, 450.0),
+        WorkStyle::Simplex,
+    );
+    // Page 2 belongs to a second product of 1,000 copies; the layout takes both products.
+    t.job.products[0].parts[0].pages.pop_back();
+    let mut part = ProductPart::new(PartId(id(77)), "Beilage", PartKind::Body);
+    part.pages.push_back(page_id(1));
+    let mut product = Product::new(ProductId(id(78)), "Beilage", ProductKind::Bound);
+    product.quantity = Some(1_000);
+    product.parts.push_back(part);
+    t.job.products.push_back(product);
+    t.last_layout().parts.clear();
+    let job = t.impose();
+    let copies: Vec<u64> = job.sheets.iter().map(|s| s.copies).collect();
+    assert_eq!(copies, [100, 1_000]);
+}
+
+#[test]
+fn a_freely_turned_slot_is_checked_against_the_sheet() {
+    let slot = SlotDef {
+        id: SlotId(id(500)),
+        trim_rect: LengthRect {
+            x0: Length::ZERO,
+            y0: Length::ZERO,
+            x1: Length::mm(100.0),
+            y1: Length::mm(100.0),
+        },
+        rotation: spork_geom::Rotation::Free(45.0),
+        bleed: Default::default(),
+        content: SlotContent::Assigned { index: 0 },
+        crop_marks: Default::default(),
+        label: None,
+    };
+    let t = TestJob::new(1, (100.0, 100.0), 0.0).layout(
+        Generator::Manual { slots: vec![slot] },
+        (100.0, 100.0),
+        WorkStyle::Simplex,
+    );
+    let job = t.impose();
+    assert!(
+        job.issues
+            .iter()
+            .any(|i| i.code == IssueCode::SlotOutsideSheet)
+    );
+}
+
+#[test]
+fn a_freely_turned_front_takes_its_back_along() {
+    let turned = |style: WorkStyle| {
+        let mut t = TestJob::new(2, (148.0, 210.0), 0.0).layout(
+            nup(1, 1, 148.0, 210.0, DuplexMode::DuplexPairs),
+            (320.0, 450.0),
+            style,
+        );
+        t.last_layout().overrides.push(SlotOverride {
+            slot: SlotKey {
+                side: Side::Front,
+                index: 0,
+            },
+            offset: Point::new(Length::ZERO, Length::ZERO),
+            rotation: Some(spork_geom::Rotation::Free(30.0)),
+            hidden: false,
+        });
+        let job = t.impose();
+        let s = &job.sheets[0];
+        let (f, b) = (
+            s.front.placements[0].ctm,
+            s.back.as_ref().unwrap().placements[0].ctm,
+        );
+        // Where the page's x axis points: clockwise angles from the sheet's x axis.
+        let angle = |a: f64, b: f64| (-b).atan2(a).to_degrees();
+        (angle(f.a, f.b), angle(b.a, b.b))
+    };
+    let (front, back) = turned(WorkStyle::WorkAndBack);
+    assert!(approx(front, 30.0) && approx(back, -30.0), "{front} {back}");
+    // Turned over the horizontal axis the back stands on its head as well.
+    let (front, back) = turned(WorkStyle::Perfecting);
+    assert!(approx(front, 30.0) && approx(back, 150.0), "{front} {back}");
+}

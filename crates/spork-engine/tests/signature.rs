@@ -644,3 +644,31 @@ fn a_nest_split_over_two_layouts_keeps_counting() {
     let numbers: Vec<u32> = out.signature_plan.iter().map(|s| s.index).collect();
     assert_eq!(numbers, [0, 1, 2, 3]);
 }
+
+#[test]
+fn a_shorter_panel_narrows_its_column() {
+    use spork_model::marks::{PanelWidth, PanelWidthRule};
+    let mut f4 = f4();
+    f4.panels = vec![PanelWidthRule {
+        panel: 1,
+        width: PanelWidth::Shorter {
+            by: Length::mm(2.0),
+        },
+    }];
+    let mut sig = Sig::new(f4);
+    sig.cell = open_spine();
+    let job = job(4, &sig, &[], (450.0, 320.0)).impose();
+    let mut widths: Vec<(f64, f64)> = job.sheets[0]
+        .front
+        .placements
+        .iter()
+        .map(|p| (p.trim_rect.x0, p.trim_rect.width() / MM))
+        .collect();
+    widths.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert!(
+        approx(widths[0].1, 148.0) && approx(widths[1].1, 146.0),
+        "{widths:?}"
+    );
+    // The spine fold lies between the two columns.
+    assert!(approx(widths[0].0 + 148.0 * MM, widths[1].0));
+}

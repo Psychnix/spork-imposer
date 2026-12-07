@@ -144,18 +144,35 @@ pub fn plan(input: &Input<'_>) -> ImposePlan {
                 .truncate(usize::try_from(n).unwrap_or(usize::MAX));
             generated.signatures.retain(|s| s.sheet < n);
         }
-        // Pages this layout took; with a sheet limit only those on the kept sheets.
-        if limit.is_some() {
-            for s in &generated.sheets {
-                for f in s.front.iter().chain(&s.back) {
-                    if let Some(p) = f.page {
-                        taken.insert(pages[p].id);
-                    }
-                }
-            }
-        } else {
-            taken.extend(assigned.iter().map(|&p| pages[p].id));
+        // A single-sided work style has no place for backing content: report it instead of
+        // dropping those pages.
+        if !setup.doubled()
+            && !setup.has_back()
+            && generated
+                .sheets
+                .iter()
+                .any(|s| s.back.iter().any(|f| f.page.is_some() || f.sig.is_some()))
+        {
+            issues.push(
+                Issue::new(IssueCode::InvalidValue, IssueLoc::Layout { id: layout.id })
+                    .arg("field", "work_style")
+                    .arg("value", marks::vars::work_style(setup.work_style)),
+            );
+            continue;
         }
+        // Pages this layout took: the assigned pages it placed on the kept sheets.
+        let placed: BTreeSet<usize> = generated
+            .sheets
+            .iter()
+            .flat_map(|s| s.front.iter().chain(&s.back))
+            .filter_map(|f| f.page)
+            .collect();
+        taken.extend(
+            assigned
+                .iter()
+                .filter(|p| placed.contains(p))
+                .map(|&p| pages[p].id),
+        );
         if generated.blanks > 0 {
             blanks += generated.blanks;
             issues.push(
@@ -199,7 +216,6 @@ pub fn plan(input: &Input<'_>) -> ImposePlan {
         let sig_base = part.map_or(0, |p| sigs_in_part.get(&p).copied().unwrap_or(0));
         let mut next_seq = 0u64;
         let creep_scale = matches!(layout.creep.method, CreepMethod::Scale);
-        let quantity = product.and_then(|p| p.quantity).unwrap_or(1);
         for (s, g) in generated.sheets.into_iter().enumerate() {
             let form_index = base + g.block;
             let form = &forms[form_index];
@@ -222,6 +238,7 @@ pub fn plan(input: &Input<'_>) -> ImposePlan {
             number(&mut front, &mut back, form.doubled, &mut next_seq);
             marks.count_sheet(layout.id, part);
             let yield_per_sheet = g.yield_per_sheet.max(1) * if form.doubled { 2 } else { 1 };
+            let quantity = sheet_quantity(job, &pages, &front, &back, product);
             let copies = quantity.div_ceil(u64::from(yield_per_sheet)).max(1);
             let counter = in_part.entry(part).or_default();
             let index_in_part = *counter;
@@ -521,9 +538,11 @@ impl ImposePlan {
         };
         placement.logical_page = Some(r.id);
         placement.source = r.source();
-        let (turn, free) = match slot.free {
-            Some(deg) => (Quadrant::R0, Some(deg)),
-            None => (slot.turn, None),
+        // A freely turned page stands upright in the slot and turns with it afterwards.
+        let turn = if slot.free.is_some() {
+            Quadrant::R0
+        } else {
+            slot.turn
         };
         let geom = SlotGeom {
             trim: slot.trim,
@@ -575,17 +594,36 @@ impl ImposePlan {
             };
             placement.ctm = placement.ctm.then(creep);
         }
-        if let Some(deg) = free {
-            let c = slot.trim.center();
-            let about = Transform::translate(-c.x, -c.y)
-                .then(Transform::rotate_cw(deg))
-                .then(Transform::translate(c.x, c.y));
+        if let Some(about) = slot.free_turn() {
             placement.ctm = placement.ctm.then(about);
             placement.clip = placement.clip.transformed(about);
             placement.trim_rect = about.apply_rect(slot.trim);
         }
         (placement, bleed)
     }
+}
+
+/// Copies a sheet needs for the products it carries: the largest quantity among them, so that
+/// no product on the sheet falls short; a sheet without pages takes the layout's product.
+fn sheet_quantity(
+    job: &Job,
+    pages: &[Resolved],
+    front: &[Fill],
+    back: &[Fill],
+    fallback: Option<&Product>,
+) -> u64 {
+    let parts: BTreeSet<PartId> = front
+        .iter()
+        .chain(back)
+        .filter_map(|f| f.page.and_then(|p| pages[p].part))
+        .collect();
+    let quantities = parts
+        .iter()
+        .filter_map(|&part| job.part(part))
+        .map(|(product, _)| product.quantity.unwrap_or(1));
+    quantities
+        .max()
+        .unwrap_or_else(|| fallback.and_then(|p| p.quantity).unwrap_or(1))
 }
 
 /// The product whose pages the layout places.
@@ -603,7 +641,6 @@ fn product_of<'a>(
     job.part(part).map(|(product, _)| product)
 }
 
-/// `fills` cut or padded to `n` entries.
 /// Running numbers of the slots (spec `engine-marken` 7.8): the work side in slot order, where
 /// the generator gives none; a slot backing another takes its number.
 fn number(front: &mut [Fill], back: &mut [Fill], doubled: bool, next: &mut u64) {
@@ -627,6 +664,7 @@ fn number(front: &mut [Fill], back: &mut [Fill], doubled: bool, next: &mut u64) 
     }
 }
 
+/// `fills` cut or padded to `n` entries.
 fn padded(mut fills: Vec<Fill>, n: usize) -> Vec<Fill> {
     fills.resize(n, Fill::default());
     fills
@@ -666,9 +704,11 @@ fn check_form(form: &Form, layout: LayoutId, sheet: u32, issues: &mut Vec<Issue>
                 slot: s.key,
             };
             let grown = |r: Rect| Rect::new(r.x0 - TOL, r.y0 - TOL, r.x1 + TOL, r.y1 + TOL);
-            if !grown(form.paper).contains_rect(s.trim) {
+            // A freely turned slot covers its turned trim.
+            let covered = s.footprint();
+            if !grown(form.paper).contains_rect(covered) {
                 issues.push(Issue::new(IssueCode::SlotOutsideSheet, at));
-            } else if !grown(form.printable).contains_rect(s.trim) {
+            } else if !grown(form.printable).contains_rect(covered) {
                 issues.push(Issue::new(IssueCode::SlotOutsidePrintable, at));
             }
         }
