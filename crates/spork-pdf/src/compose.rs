@@ -33,7 +33,9 @@ use spork_model::output::{FileConflict, OutputMedia, PdfStandard, TrimBoxChoice}
 use spork_model::{ImposedSheet, Issue, IssueCode, IssueLoc, SourceId};
 use spork_qpdf::{Composer, FormBBox, ObjRef, WriteSpec};
 
+use crate::fonts::FontBook;
 use crate::image::{ImageError, ImageOptions, wrap_image};
+use crate::marks::{MarkWriter, PageContext, PageResources};
 
 /// Largest page edge PDF allows without `/UserUnit`: 200 in.
 pub const MAX_PAGE_EDGE: f64 = 14_400.0;
@@ -80,6 +82,9 @@ pub enum ComposeError {
     /// qpdf failed.
     #[error(transparent)]
     Qpdf(#[from] spork_qpdf::Error),
+    /// A font of a mark cannot be embedded.
+    #[error(transparent)]
+    Font(#[from] crate::fonts::FontError),
     /// The caller cancelled; no output file was written or changed.
     #[error("output cancelled")]
     Cancelled,
@@ -123,6 +128,27 @@ pub fn compose(
         );
         labelled = false;
     }
+    // Marks and cut lines are drawn in CMYK and separations, which PDF/X-4 allows only with
+    // a CMYK output intent.
+    let rgb_intent = intent
+        .as_ref()
+        .and_then(|(info, _)| info.profile.as_ref())
+        .is_some_and(|p| p.color_space.trim() != "CMYK");
+    let has_marks = request.files.iter().flat_map(|f| &f.pages).any(|page| {
+        sheet(request, page.sheet).is_ok_and(|s| {
+            let surface = side(s, page.side);
+            !surface.marks.is_empty() || request.cut_layer && !surface.cut_lines.is_empty()
+        })
+    });
+    if labelled && standard == PdfStandard::PdfX4 && rgb_intent && has_marks {
+        issues.push(
+            Issue::new(IssueCode::PdfxNotLabeled, IssueLoc::Job)
+                .arg("standard", standard_name(standard))
+                .arg("reason", "color")
+                .arg("color", "DeviceCMYK"),
+        );
+        labelled = false;
+    }
     let version = output_version(request, &used, labelled, needs_user_unit);
     let spec = WriteSpec {
         object_streams: request.settings.object_streams
@@ -146,11 +172,17 @@ pub fn compose(
         intent_source,
         labelled,
     };
+    let mut book = FontBook::new();
     for (index, target) in targets.iter().enumerate() {
-        let mut composer = ctx.build(index, &mut |step| {
+        let (mut composer, found) = ctx.build(index, &mut book, &mut |step| {
             done += step;
             progress(done, total)
         })?;
+        for issue in found {
+            if !issues.contains(&issue) {
+                issues.push(issue);
+            }
+        }
         let partial = staged.add(target)?;
         composer.write_with(&partial, &spec)?;
         done += 1;
@@ -178,12 +210,14 @@ struct FileContext<'a> {
 }
 
 impl FileContext<'_> {
-    /// Builds file `index`; `step(1)` after each page returns `false` to cancel.
+    /// Builds file `index` and returns it with the findings of its marks; `step(1)` after
+    /// each page returns `false` to cancel.
     fn build(
         &self,
         index: usize,
+        book: &mut FontBook,
         step: &mut dyn FnMut(u64) -> bool,
-    ) -> Result<Composer, ComposeError> {
+    ) -> Result<(Composer, Vec<Issue>), ComposeError> {
         let request = self.request;
         let file = &request.files[index];
         let mut out = Output {
@@ -198,23 +232,19 @@ impl FileContext<'_> {
         } else {
             FormBBox::MediaBox
         };
+        let mut marks = MarkWriter::new(request.settings.marks_layer);
         let mut labels = Vec::new();
         for (number, page) in file.pages.iter().enumerate() {
             let sheet = sheet(request, page.sheet)?;
-            let surface = match page.side {
-                Side::Front => &sheet.front,
-                Side::Back => sheet.back.as_ref().unwrap_or(&sheet.front),
-            };
-            let mut xobjects = Vec::new();
+            let surface = side(sheet, page.side);
+            let mut resources = PageResources::default();
             for placement in &surface.placements {
                 if let Some(source) = placement.source {
-                    let name = out.form(source.source, source.page_index, crop)?;
-                    if !xobjects.contains(&name) {
-                        xobjects.push(name);
-                    }
+                    let (name, form) = out.form(source.source, source.page_index, crop)?;
+                    resources.xobjects.insert(name, form);
                 }
             }
-            let page_dict = out.page(sheet, surface, page, &xobjects)?;
+            let page_dict = out.page(sheet, surface, page, &mut marks, book, resources)?;
             out.composer.append_page(&page_dict)?;
             labels.push(page_label(number, page));
             if !step(1) {
@@ -256,7 +286,9 @@ impl FileContext<'_> {
             }
         }
 
-        // Layers of the sources (plan 6.4 item 7).
+        let finished = marks.finish(book, &mut out.composer)?;
+
+        // Layers of the sources (plan 6.4 item 7) and of the marks (item 6).
         let mut layers: Vec<(ObjRef, String, bool)> = Vec::new();
         let opened: Vec<_> = out.opened.values().copied().collect();
         for handle in opened {
@@ -277,14 +309,17 @@ impl FileContext<'_> {
                 layers.push((layer.object, name, layer.visible));
             }
         }
-        if !layers.is_empty() {
-            let all = array(layers.iter().map(|(o, _, _)| *o));
+        if !layers.is_empty() || !finished.groups.is_empty() {
+            let sources = layers.iter().map(|(o, _, _)| *o);
+            let all = array(sources.clone().chain(finished.groups.iter().copied()));
+            let order: String = sources.map(|o| format!("{} ", reference(o))).collect();
             let off = array(layers.iter().filter(|(_, _, v)| !v).map(|(o, _, _)| *o));
             out.composer.set_root_key(
                 "/OCProperties",
                 &format!(
-                    "<< /OCGs {all} /D << /Name {} /Order {all} /OFF {off} >> >>",
-                    text(&request.title)
+                    "<< /OCGs {all} /D << /Name {} /Order [{order}{}] /OFF {off} >> >>",
+                    text(&request.title),
+                    finished.order
                 ),
             )?;
         }
@@ -306,7 +341,7 @@ impl FileContext<'_> {
             .composer
             .add_stream("<< /Type /Metadata /Subtype /XML >>", meta.xmp().as_bytes())?;
         out.composer.set_root_key("/Metadata", &reference(xmp))?;
-        Ok(out.composer)
+        Ok((out.composer, finished.issues))
     }
 }
 
@@ -359,10 +394,15 @@ impl Output<'_> {
         Ok(handle)
     }
 
-    /// Name of the form of a source page, imported on first use.
-    fn form(&mut self, id: SourceId, page: u32, bbox: FormBBox) -> Result<String, ComposeError> {
-        if let Some((name, _)) = self.forms.get(&(id, page)) {
-            return Ok(name.clone());
+    /// Name and object of the form of a source page, imported on first use.
+    fn form(
+        &mut self,
+        id: SourceId,
+        page: u32,
+        bbox: FormBBox,
+    ) -> Result<(String, ObjRef), ComposeError> {
+        if let Some(found) = self.forms.get(&(id, page)) {
+            return Ok(found.clone());
         }
         let handle = self.open(id)?;
         let index = usize::try_from(page).unwrap_or(usize::MAX);
@@ -375,29 +415,52 @@ impl Output<'_> {
         let form = self.composer.import_page(handle, index, bbox)?;
         let name = format!("P{}", self.forms.len());
         self.forms.insert((id, page), (name.clone(), form));
-        Ok(name)
+        Ok((name, form))
     }
 
-    /// The page dictionary of one sheet side; adds its content stream.
+    /// The page dictionary of one sheet side; adds its content stream. `resources` holds the
+    /// forms of the placed pages.
     fn page(
         &mut self,
         sheet: &ImposedSheet,
         surface: &Surface,
         page: &ComposePage,
-        xobjects: &[String],
+        marks: &mut MarkWriter,
+        book: &mut FontBook,
+        mut resources: PageResources,
     ) -> Result<String, ComposeError> {
-        let settings = &self.request.settings;
-        let media = media(self.request, sheet);
+        let request = self.request;
+        let settings = &request.settings;
+        let media = media(request, sheet);
         let geometry = PageGeometry::new(media, page.turn, page.registration.as_ref());
 
+        // Marks below the pages, the pages, marks above, cut lines (plan 6.4 items 3, 5, 6).
         let mut content = String::new();
         let _ = writeln!(content, "q {} cm", matrix(geometry.content));
+        let mut cx = PageContext {
+            composer: &mut self.composer,
+            book,
+            resources: &mut resources,
+            location: IssueLoc::Sheet {
+                layout: sheet.id.layout,
+                index: sheet.id.index,
+            },
+        };
+        for mark in surface.marks.iter().filter(|m| !m.above_content) {
+            marks.draw(&mut cx, mark, &mut content)?;
+        }
         for placement in &surface.placements {
             if let Some(source) = placement.source
                 && let Some((name, _)) = self.forms.get(&(source.source, source.page_index))
             {
                 draw_placement(&mut content, placement, name);
             }
+        }
+        for mark in surface.marks.iter().filter(|m| m.above_content) {
+            marks.draw(&mut cx, mark, &mut content)?;
+        }
+        if request.cut_layer {
+            marks.cut_lines(&mut cx, &surface.cut_lines, &mut content)?;
         }
         content.push_str("Q\n");
         let stream = self.composer.add_stream("<< >>", content.as_bytes())?;
@@ -438,17 +501,12 @@ impl Output<'_> {
         if geometry.user_unit > 1.0 {
             let _ = write!(dict, " /UserUnit {}", num(geometry.user_unit));
         }
-        let _ = write!(dict, " /Contents {} /Resources << ", reference(stream));
-        if !xobjects.is_empty() {
-            dict.push_str("/XObject << ");
-            for name in xobjects {
-                if let Some((_, form)) = self.forms.values().find(|(n, _)| n == name) {
-                    let _ = write!(dict, "/{name} {} ", reference(*form));
-                }
-            }
-            dict.push_str(">> ");
-        }
-        dict.push_str(">> >>");
+        let _ = write!(
+            dict,
+            " /Contents {} /Resources << {}>> >>",
+            reference(stream),
+            resources.entries()
+        );
         Ok(dict)
     }
 }
@@ -584,7 +642,7 @@ fn edge_map(edge: f64, width: f64, page: f64, mode: BleedMode) -> Option<(f64, f
 }
 
 /// PDF path operators of a clip path, ending with a space before `W`.
-fn path_ops(path: &ClipPath) -> String {
+pub(crate) fn path_ops(path: &ClipPath) -> String {
     let mut s = String::new();
     for seg in &path.0 {
         let _ = match *seg {
@@ -680,6 +738,14 @@ fn sheet(request: &ComposeRequest, index: u32) -> Result<&ImposedSheet, ComposeE
         .ok()
         .and_then(|i| request.sheets.get(i))
         .ok_or_else(|| ComposeError::Missing(format!("sheet {index}")))
+}
+
+/// One side of a sheet; a sheet without a back of its own prints the front on both.
+fn side(sheet: &ImposedSheet, side: Side) -> &Surface {
+    match side {
+        Side::Front => &sheet.front,
+        Side::Back => sheet.back.as_ref().unwrap_or(&sheet.front),
+    }
 }
 
 fn source(request: &ComposeRequest, id: SourceId) -> Result<&ComposeSource, ComposeError> {

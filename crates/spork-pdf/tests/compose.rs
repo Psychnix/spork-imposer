@@ -15,13 +15,18 @@ use spork_model::analysis::SourceAnalysis;
 use spork_model::compose::{
     ComposeFile, ComposePage, ComposeRequest, ComposeSource, IntentProfile,
 };
-use spork_model::imposed::{Path as ClipPath, Placement, SourcePage, Surface};
+use spork_model::imposed::{
+    FormSource, Line, MarkGeom, MarkOrigin, Path as ClipPath, PlacedMark, Placement, SourcePage,
+    Stroke, Surface, TextRun,
+};
 use spork_model::job::{RenderContext, SourceKind};
 use spork_model::layout::{SlotKey, WorkStyle};
+use spork_model::marks::MarkColor;
 use spork_model::output::{FileConflict, OutputSettings, PdfStandard, TrimBoxChoice};
-use spork_model::{ImposedSheet, IssueCode, LayoutId, SheetKey, SourceId};
+use spork_model::{ImposedSheet, IssueCode, LayoutId, MarkId, SheetKey, SourceId};
 use spork_pdf::analyze::analyze;
 use spork_pdf::compose::{ComposeError, compose};
+use spork_pdf::marks::{CUT_COLOR, CUT_LAYER, MARKS_LAYER};
 use spork_qpdf::{Analyzer, Composer, check_file};
 
 const MM: f64 = 72.0 / 25.4;
@@ -136,6 +141,7 @@ fn request(sources: Vec<ComposeSource>, out: &Path) -> ComposeRequest {
             pages: vec![page(0, Side::Front), page(0, Side::Back)],
         }],
         output_intent: None,
+        cut_layer: false,
     }
 }
 
@@ -541,4 +547,217 @@ fn images_are_placed_at_their_fallback_resolution() {
         same(rect(bbox), Rect::new(0.0, 0.0, 144.0, 72.0)),
         "{bbox:?}"
     );
+}
+
+fn mark(geom: MarkGeom) -> PlacedMark {
+    PlacedMark {
+        origin: MarkOrigin::Instance {
+            layout: LayoutId(uuid::Uuid::from_u128(7)),
+            id: MarkId(uuid::Uuid::from_u128(9)),
+        },
+        layer: None,
+        overprint: false,
+        above_content: false,
+        knockout: None,
+        geom,
+    }
+}
+
+/// A sheet with a crop mark, a text, a QR code, a PDF mark and two cut lines.
+fn marked_sheet(src: &Path) -> ImposedSheet {
+    let mut sheet = two_up_sheet(false);
+    let trim = sheet.front.placements[0].trim_rect;
+    let crop = mark(MarkGeom::Path {
+        path: ClipPath::line(
+            Point::new(trim.x0 - 10.0 * MM, trim.y0),
+            Point::new(trim.x0 - 3.0 * MM, trim.y0),
+        ),
+        stroke: Some(Stroke {
+            width: 0.25,
+            dash: vec![],
+        }),
+        fill: false,
+        color: MarkColor::Registration { tint: 1.0 },
+    });
+    let mut label = mark(MarkGeom::Text {
+        runs: vec![TextRun {
+            text: "Bogen 1 – office שלום".into(),
+            origin: Point::new(0.0, 0.0),
+        }],
+        font: "Inter".into(),
+        size: 8.0,
+        color: MarkColor::Spot {
+            name: "PANTONE 485 C".into(),
+            alt_cmyk: [0.0, 0.95, 1.0, 0.0],
+            tint: 0.5,
+        },
+        ctm: Transform::translate(trim.x0, trim.y1 + 4.0 * MM),
+    });
+    label.layer = Some("Beschriftung".into());
+    label.above_content = true;
+    label.knockout = Some(1.0);
+    label.overprint = true;
+    let symbol = spork_barcode::encode(
+        spork_barcode::Symbology::Qr,
+        b"Bogen 1",
+        &spork_barcode::Options::default(),
+    )
+    .expect("qr");
+    let mut modules = Vec::new();
+    for r in &symbol.rects {
+        // Symbol space is y down; flip it so the code reads upright.
+        let flipped = Rect::new(
+            r.x,
+            symbol.height - r.y - r.height,
+            r.x + r.width,
+            symbol.height - r.y,
+        );
+        modules.extend(ClipPath::rect(flipped).0);
+    }
+    let qr = mark(MarkGeom::Barcode {
+        modules: ClipPath(modules),
+        text: vec![],
+        text_size: None,
+        color: MarkColor::Process {
+            c: 0.0,
+            m: 0.0,
+            y: 0.0,
+            k: 1.0,
+        },
+        ctm: Transform::scale(0.5 * MM, 0.5 * MM).then(Transform::translate(5.0 * MM, 5.0 * MM)),
+    });
+    let logo = mark(MarkGeom::Form {
+        source: FormSource::Pdf {
+            path: src.display().to_string(),
+            page: 1,
+        },
+        ctm: Transform::scale(0.1, 0.1).then(Transform::translate(300.0 * MM, 5.0 * MM)),
+        clip: None,
+    });
+    sheet.front.marks = vec![crop, label, qr, logo];
+    sheet.front.cut_lines = vec![
+        Line {
+            from: Point::new(trim.x0, 0.0),
+            to: Point::new(trim.x0, 250.0 * MM),
+        },
+        Line {
+            from: Point::new(trim.x1, 0.0),
+            to: Point::new(trim.x1, 250.0 * MM),
+        },
+    ];
+    sheet
+}
+
+#[test]
+fn marks_get_their_fonts_colours_and_layers() {
+    let dir = temp_dir("compose-marks");
+    let src = bleed_source(&dir);
+    let out = dir.join("out.pdf");
+    let mut req = request(vec![source(1, &src)], &out);
+    req.sheets = vec![marked_sheet(&src)];
+    req.files[0].pages.truncate(1);
+    req.cut_layer = true;
+    req.output_intent = Some(cmyk_intent(&dir));
+    req.settings.object_streams = false;
+    let result = run(&req).expect("compose");
+    assert!(result.issues.is_empty(), "{:?}", result.issues);
+    assert!(result.pdfx);
+    assert!(check_file(&out).expect("check").is_clean());
+
+    let analysis = analysis(&out);
+    let report = &analysis.report;
+    assert_eq!(report.pdfx_version.as_deref(), Some("PDF/X-4"));
+    let mut fonts: Vec<_> = report
+        .fonts
+        .iter()
+        .map(|f| {
+            assert!(f.embedded && f.subset, "{f:?}");
+            f.name.clone()
+        })
+        .collect();
+    fonts.sort();
+    assert_eq!(fonts, ["Inter-Regular", "NotoSansHebrew-Regular"]);
+    let layers: Vec<_> = report
+        .layers
+        .iter()
+        .map(|l| (l.name.as_str(), l.visible))
+        .collect();
+    assert_eq!(
+        layers,
+        [
+            (MARKS_LAYER, true),
+            ("Beschriftung", true),
+            (CUT_LAYER, true)
+        ]
+    );
+    let spots = &analysis.meta.spot_colors;
+    assert!(spots.iter().any(|s| s == "PANTONE 485 C"), "{spots:?}");
+    assert!(spots.iter().any(|s| s == CUT_COLOR), "{spots:?}");
+
+    let bytes = fs::read(&out).expect("read");
+    let text = String::from_utf8_lossy(&bytes);
+    for needle in [
+        "/Separation /All",
+        "/CIDFontType2",
+        "/ToUnicode",
+        "/Identity-H",
+        "/GTS_ProcStepsType /Cutting",
+        "/Type /OCMD",
+        "/OP true",
+    ] {
+        assert!(text.contains(needle), "{needle} missing");
+    }
+
+    // Fonts and subsets are the same each time.
+    run(&req).expect("again");
+    assert_eq!(fs::read(&out).expect("read"), bytes);
+}
+
+#[test]
+fn mark_findings_and_the_label_with_an_rgb_intent() {
+    let dir = temp_dir("compose-marks-findings");
+    let src = bleed_source(&dir);
+    let out = dir.join("out.pdf");
+    let mut req = request(vec![source(1, &src)], &out);
+    let mut sheet = marked_sheet(&src);
+    if let MarkGeom::Text { font, runs, .. } = &mut sheet.front.marks[1].geom {
+        *font = "No Such Family 4711".into();
+        runs[0].text.push('\u{10FFFD}');
+    }
+    req.sheets = vec![sheet];
+    req.files[0].pages.truncate(1);
+    let path = dir.join("rgb.icc");
+    fs::write(&path, icc_profile(b"RGB ", "Test RGB")).expect("icc");
+    req.output_intent = Some(IntentProfile {
+        path: path.display().to_string(),
+        identifier: "TEST-RGB".into(),
+        condition: "Test RGB".into(),
+        registry: "http://www.color.org".into(),
+    });
+    let result = run(&req).expect("compose");
+    assert!(!result.pdfx);
+    let codes: Vec<_> = result
+        .issues
+        .iter()
+        .map(|i| (i.code, i.args.get("reason").cloned()))
+        .collect();
+    assert!(
+        codes.contains(&(IssueCode::PdfxNotLabeled, Some("color".into()))),
+        "{codes:?}"
+    );
+    assert!(
+        codes.contains(&(IssueCode::FontSubstituted, None)),
+        "{codes:?}"
+    );
+    assert!(
+        codes.contains(&(IssueCode::GlyphMissing, None)),
+        "{codes:?}"
+    );
+    assert!(check_file(&out).expect("check").is_clean());
+
+    // Without layers the marks are plain content.
+    req.settings.marks_layer = false;
+    req.output_intent = None;
+    run(&req).expect("compose");
+    assert!(analysis(&out).report.layers.is_empty());
 }

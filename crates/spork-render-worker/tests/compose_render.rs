@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Rendered output of the composition (plan 6.4 items 2 and 4): the bleed of a placed page
-//! stays visible, and generated bleed fills the bleed strips.
+//! Rendered output of the composition (plan 6.4 items 2, 4 and 5): the bleed of a placed page
+//! stays visible, generated bleed fills the bleed strips, marks are drawn with their knockout.
 //!
 //! Needs PDFium like `render.rs`; skipped without it unless `SPORK_REQUIRE_PDFIUM` is set.
 
@@ -10,11 +10,15 @@ use std::path::{Path, PathBuf};
 
 use spork_geom::{Insets, Point, Quadrant, Rect, Side, Transform};
 use spork_model::compose::{ComposeFile, ComposePage, ComposeRequest, ComposeSource};
-use spork_model::imposed::{BleedGen, Path as ClipPath, Placement, SourcePage, Surface};
+use spork_model::imposed::{
+    BleedGen, MarkGeom, MarkOrigin, Path as ClipPath, PlacedMark, Placement, SourcePage, Surface,
+    TextRun,
+};
 use spork_model::job::{BleedMode, RenderContext, SourceKind};
 use spork_model::layout::{SlotKey, WorkStyle};
+use spork_model::marks::MarkColor;
 use spork_model::output::OutputSettings;
-use spork_model::{ImposedSheet, LayoutId, SheetKey, SourceId};
+use spork_model::{ImposedSheet, LayoutId, MarkId, SheetKey, SourceId};
 use spork_render::{Image, RenderWorker};
 
 const MM: f64 = 72.0 / 25.4;
@@ -130,6 +134,7 @@ fn compose_and_render(
             }],
         }],
         output_intent: None,
+        cut_layer: false,
     };
     spork_pdf::compose::compose(&request, &BTreeMap::new(), &mut |_, _| true).expect("compose");
     let doc = worker.open(&out, None).expect("open");
@@ -258,5 +263,110 @@ fn generated_bleed_fills_the_strips() {
             }
         }
     }
+    assert!(worker.shutdown().expect("shutdown").success());
+}
+
+fn fill(r: Rect, color: MarkColor) -> MarkGeom {
+    MarkGeom::Path {
+        path: ClipPath::rect(r),
+        stroke: None,
+        fill: true,
+        color,
+    }
+}
+
+fn mark(geom: MarkGeom, above_content: bool, knockout: Option<f64>) -> PlacedMark {
+    PlacedMark {
+        origin: MarkOrigin::Instance {
+            layout: LayoutId(uuid::Uuid::from_u128(2)),
+            id: MarkId(uuid::Uuid::from_u128(3)),
+        },
+        layer: None,
+        overprint: false,
+        above_content,
+        knockout,
+        geom,
+    }
+}
+
+const MAGENTA: MarkColor = MarkColor::Process {
+    c: 0.0,
+    m: 1.0,
+    y: 0.0,
+    k: 0.0,
+};
+
+#[test]
+fn marks_are_drawn_with_their_knockout() {
+    let Some(mut worker) = spawn() else { return };
+    let dir = temp_dir("compose-render-marks");
+    let source = dir.join("band.pdf");
+    banded_source(&source);
+    let paper = Rect::new(0.0, 0.0, 200.0, 200.0);
+    let trim = Rect::new(50.0, 50.0, 150.0, 150.0);
+    let scale = 4.0;
+    let mut s = sheet(paper, vec![placement(trim, (0.0, 0.0), 0.0)]);
+    s.front.marks = vec![
+        mark(
+            fill(
+                Rect::new(10.0, 10.0, 30.0, 30.0),
+                MarkColor::Registration { tint: 1.0 },
+            ),
+            false,
+            None,
+        ),
+        // On the black band of the page, cleared 2 pt around.
+        mark(
+            fill(Rect::new(53.0, 95.0, 57.0, 105.0), MAGENTA),
+            true,
+            Some(2.0),
+        ),
+        mark(
+            MarkGeom::Text {
+                runs: vec![TextRun {
+                    text: "HHHH".into(),
+                    origin: Point::new(0.0, 0.0),
+                }],
+                font: "Inter".into(),
+                size: 20.0,
+                color: MarkColor::Process {
+                    c: 0.0,
+                    m: 0.0,
+                    y: 0.0,
+                    k: 1.0,
+                },
+                ctm: Transform::translate(60.0, 165.0),
+            },
+            true,
+            None,
+        ),
+    ];
+    let image = compose_and_render(&mut worker, &dir, &source, s, scale);
+    let registration = at(&image, scale, 20.0, 20.0);
+    assert!(is_black(registration), "registration {registration:?}");
+    let mark = at(&image, scale, 55.0, 100.0);
+    assert!(is_magenta(mark), "mark {mark:?}");
+    let cleared = at(&image, scale, 51.5, 100.0);
+    assert!(is_white(cleared), "knockout {cleared:?}");
+    let band = at(&image, scale, 52.0, 120.0);
+    assert!(is_black(band), "band {band:?}");
+    // The letters: dark pixels inside the text box, none above it.
+    let dark = |y0: f64, y1: f64| {
+        let mut n = 0;
+        let mut y = y0;
+        while y < y1 {
+            let mut x = 60.0;
+            while x < 120.0 {
+                if is_black(at(&image, scale, x, y)) {
+                    n += 1;
+                }
+                x += 0.5;
+            }
+            y += 0.5;
+        }
+        n
+    };
+    assert!(dark(166.0, 178.0) > 100, "no text drawn");
+    assert_eq!(dark(185.0, 195.0), 0);
     assert!(worker.shutdown().expect("shutdown").success());
 }

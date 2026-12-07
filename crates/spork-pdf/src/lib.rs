@@ -4,5 +4,7 @@
 
 pub mod analyze;
 pub mod compose;
+pub mod fonts;
 pub mod image;
+pub mod marks;
 pub mod spike;

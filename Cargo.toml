@@ -53,6 +53,10 @@ pdf-writer = "0.15"
 png = "0.18"
 tiff = "0.11"
 miniz_oxide = "0.8"
+rustybuzz = "0.20"
+subsetter = "0.2"
+fontdb = { version = "0.24", default-features = false, features = ["std", "fs", "memmap"] }
+unicode-bidi = "0.3"
 spork-geom = { path = "crates/spork-geom" }
 spork-expr = { path = "crates/spork-expr" }
 spork-model = { path = "crates/spork-model" }
