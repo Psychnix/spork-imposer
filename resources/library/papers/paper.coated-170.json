@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "paper": {
+    "id": "paper.coated-170",
+    "name": "Bilderdruck gestrichen 170 g/m²",
+    "grain": "long",
+    "weight_gsm": 170.0,
+    "thickness": {
+      "kind": "volume",
+      "factor": 0.95
+    },
+    "coating": "coated"
+  }
+}

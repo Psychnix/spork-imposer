@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "paper": {
+    "id": "paper.uncoated-80",
+    "name": "Naturpapier ungestrichen 80 g/m²",
+    "grain": "long",
+    "weight_gsm": 80.0,
+    "thickness": {
+      "kind": "volume",
+      "factor": 1.3
+    },
+    "coating": "uncoated"
+  }
+}

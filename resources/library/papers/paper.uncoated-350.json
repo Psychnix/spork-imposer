@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "paper": {
+    "id": "paper.uncoated-350",
+    "name": "Naturpapier ungestrichen 350 g/m²",
+    "grain": "long",
+    "weight_gsm": 350.0,
+    "thickness": {
+      "kind": "volume",
+      "factor": 1.2
+    },
+    "coating": "uncoated"
+  }
+}

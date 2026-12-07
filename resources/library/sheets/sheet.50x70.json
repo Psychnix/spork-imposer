@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "sheet_format": {
+    "id": "sheet.50x70",
+    "name": "Bogen 50 × 70 cm",
+    "size": {
+      "w": "500mm",
+      "h": "700mm"
+    }
+  }
+}

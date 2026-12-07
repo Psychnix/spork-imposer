@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "paper": {
+    "id": "paper.coated-200",
+    "name": "Bilderdruck gestrichen 200 g/m²",
+    "grain": "long",
+    "weight_gsm": 200.0,
+    "thickness": {
+      "kind": "volume",
+      "factor": 1.0
+    },
+    "coating": "coated"
+  }
+}

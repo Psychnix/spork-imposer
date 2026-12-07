@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "press": {
+    "id": "press.offset-52x74-perfector",
+    "name": "Offset 52 × 74 Schön- und Widerdruck (8 Werke)",
+    "manufacturer": "generisch",
+    "kind": "offset",
+    "min_sheet": {
+      "w": "280mm",
+      "h": "350mm"
+    },
+    "max_sheet": {
+      "w": "520mm",
+      "h": "740mm"
+    },
+    "plate": {
+      "size": {
+        "w": "605mm",
+        "h": "745mm"
+      },
+      "sheet_offset": "35mm"
+    },
+    "gripper": "10mm",
+    "non_printable": {
+      "left": "0mm",
+      "right": "0mm",
+      "top": "3mm",
+      "bottom": "0mm"
+    },
+    "perfector": true,
+    "units": 8,
+    "ink_zones": {
+      "count": 16,
+      "width": "32mm"
+    },
+    "duplex_turn": "long_edge",
+    "costs": {
+      "setup_per_form": 45.0,
+      "per_plate": 18.0,
+      "per_impression": 0.01
+    },
+    "waste": {
+      "fixed": 100,
+      "percent": 2.0
+    }
+  }
+}

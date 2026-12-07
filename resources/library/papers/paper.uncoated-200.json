@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "paper": {
+    "id": "paper.uncoated-200",
+    "name": "Naturpapier ungestrichen 200 g/m²",
+    "grain": "long",
+    "weight_gsm": 200.0,
+    "thickness": {
+      "kind": "volume",
+      "factor": 1.2
+    },
+    "coating": "uncoated"
+  }
+}

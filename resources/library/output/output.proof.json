@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "output_profile": {
+    "id": "output.proof",
+    "name": "Proof",
+    "output": {
+      "standard": "pdf17",
+      "file_name": "{job.name}_proof.pdf",
+      "split": "single",
+      "marks_layer": true,
+      "separate_variable_data": false
+    },
+    "exports": {}
+  }
+}

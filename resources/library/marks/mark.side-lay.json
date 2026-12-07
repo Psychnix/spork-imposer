@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "mark_def": {
+    "id": "mark.side-lay",
+    "name": "Seitenmarke",
+    "kind": {
+      "kind": "side_lay",
+      "size": "5mm"
+    },
+    "anchor": {
+      "kind": "sheet",
+      "anchor": "left",
+      "offset": {
+        "x": "0mm",
+        "y": "0mm"
+      }
+    },
+    "repeat": {
+      "kind": "per_side"
+    },
+    "visibility": {
+      "sides": "both",
+      "sheets": "all",
+      "parts": []
+    },
+    "rotation": 0,
+    "stacking": "above",
+    "color": {
+      "kind": "registration"
+    },
+    "overprint": false
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "press": {
+    "id": "press.offset-64x90-perfector",
+    "name": "Offset 64 × 90 Schön- und Widerdruck (8 Werke)",
+    "manufacturer": "generisch",
+    "kind": "offset",
+    "min_sheet": {
+      "w": "340mm",
+      "h": "480mm"
+    },
+    "max_sheet": {
+      "w": "640mm",
+      "h": "900mm"
+    },
+    "plate": {
+      "size": {
+        "w": "740mm",
+        "h": "950mm"
+      },
+      "sheet_offset": "40mm"
+    },
+    "gripper": "10mm",
+    "non_printable": {
+      "left": "0mm",
+      "right": "0mm",
+      "top": "3mm",
+      "bottom": "0mm"
+    },
+    "perfector": true,
+    "units": 8,
+    "ink_zones": {
+      "count": 20,
+      "width": "32mm"
+    },
+    "duplex_turn": "long_edge",
+    "costs": {
+      "setup_per_form": 70.0,
+      "per_plate": 28.0,
+      "per_impression": 0.01
+    },
+    "waste": {
+      "fixed": 150,
+      "percent": 2.0
+    }
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "mark_def": {
+    "id": "mark.bleed",
+    "name": "Beschnittmarken",
+    "kind": {
+      "kind": "bleed",
+      "length": "2mm",
+      "offset": "0mm",
+      "width": "0.25pt"
+    },
+    "anchor": {
+      "kind": "slot",
+      "at": {
+        "kind": "corner_each"
+      },
+      "offset": {
+        "x": "0pt",
+        "y": "0pt"
+      }
+    },
+    "repeat": {
+      "kind": "per_slot"
+    },
+    "visibility": {
+      "sides": "both",
+      "sheets": "all",
+      "parts": []
+    },
+    "rotation": 0,
+    "stacking": "above",
+    "color": {
+      "kind": "registration"
+    },
+    "overprint": false
+  }
+}

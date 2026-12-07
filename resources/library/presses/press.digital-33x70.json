@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "press": {
+    "id": "press.digital-33x70",
+    "name": "Digital 33 × 70",
+    "manufacturer": "generisch",
+    "kind": "digital",
+    "min_sheet": {
+      "w": "210mm",
+      "h": "297mm"
+    },
+    "max_sheet": {
+      "w": "330mm",
+      "h": "700mm"
+    },
+    "gripper": "0pt",
+    "non_printable": {
+      "left": "5mm",
+      "right": "5mm",
+      "top": "5mm",
+      "bottom": "5mm"
+    },
+    "perfector": false,
+    "units": 4,
+    "duplex_turn": "long_edge",
+    "costs": {
+      "setup_per_form": 0.0,
+      "per_plate": 0.0,
+      "per_impression": 0.04
+    },
+    "waste": {
+      "fixed": 5,
+      "percent": 1.0
+    }
+  }
+}
