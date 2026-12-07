@@ -2,8 +2,8 @@
 
 //! `gen-schema`: writes the JSON schemas of the stored file formats to `schema/`.
 //!
-//! Each file carries the format version in its name, so schemas of older versions stay in the
-//! repository next to the current ones. `--check` compares instead of writing (CI).
+//! The title of each schema names the format version (`schema_version` in the files). Older
+//! versions stay in the git history. `--check` compares instead of writing (CI).
 
 use std::fs;
 use std::process::ExitCode;
@@ -35,16 +35,22 @@ fn schema<T: JsonSchema>(title: &str) -> String {
 pub fn run(args: &Args) -> ExitCode {
     let files = [
         (
-            format!("job.v{SCHEMA_VERSION}.schema.json"),
-            schema::<Job>("Spork Imposer job (*.spork)"),
+            "job.schema.json",
+            schema::<Job>(&format!(
+                "Spork Imposer job (*.spork), format version {SCHEMA_VERSION}"
+            )),
         ),
         (
-            format!("template.v{ASSET_SCHEMA_VERSION}.schema.json"),
-            schema::<JobTemplate>("Spork Imposer job template (*.spork-template)"),
+            "template.schema.json",
+            schema::<JobTemplate>(&format!(
+                "Spork Imposer job template (*.spork-template), format version {ASSET_SCHEMA_VERSION}"
+            )),
         ),
         (
-            format!("asset.v{ASSET_SCHEMA_VERSION}.schema.json"),
-            schema::<AssetFile>("Spork Imposer library asset"),
+            "asset.schema.json",
+            schema::<AssetFile>(&format!(
+                "Spork Imposer library asset, format version {ASSET_SCHEMA_VERSION}"
+            )),
         ),
     ];
     let dir = crate::workspace_root().join("schema");
@@ -56,7 +62,7 @@ pub fn run(args: &Args) -> ExitCode {
             continue;
         }
         if args.check {
-            stale.push(name.clone());
+            stale.push(*name);
             continue;
         }
         if let Err(e) = fs::create_dir_all(&dir).and_then(|()| fs::write(&path, text)) {
