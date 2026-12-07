@@ -154,3 +154,8 @@
 | Seitenbeschriftung | Page label | Name einer Ausgabeseite, den PDF-Betrachter statt der Seitenzahl zeigen, z. B. „Bogen 1 Vorderseite“ |
 | Nutzenblock | Block of pages | Rechteck um die Endformate aller Nutzen eines Bogens; wählbar als TrimBox der Ausgabe |
 | Reproduzierbare Ausgabe | Reproducible output | Gleicher Auftrag und gleiche Zeitangabe ergeben bytegleiche Dateien (ADR-0016) |
+| Textformung | Shaping | Umsetzung von Zeichen in Glyphen mit Kerning, Ligaturen, verbundenen Buchstaben (Arabisch) und Schreibrichtung |
+| Ersatzschrift | Fallback font | Schrift für Zeichen, die der gewählten Schrift fehlen: Inter, Noto Sans Arabic, Noto Sans Hebrew, danach installierte Schriften |
+| Einbettungsrecht | Embedding permission | Angabe einer Schrift (`fsType`), ob sie eingebettet und ob sie als Teilmenge eingebettet werden darf |
+| Schrift-Teilmenge | Font subset | Eingebettete Schrift mit nur den benutzten Glyphen; ihr Name beginnt mit sechs Großbuchstaben und `+` |
+| Schnittkontur | Cut contour | Linie, an der ein Schneidegerät schneidet; in der Ausgabe auf der Ebene „Spork – Schnitt“ (ISO 19593-1, Schritt „Cutting“) in der Sonderfarbe `CutContour` |

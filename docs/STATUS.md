@@ -4,7 +4,7 @@
 
 ## Aktuell
 - **Meilenstein:** M3 PDF-Ebene (Block A, **Opus**), begonnen 2026-12-07.
-- **Gerade:** Marken-Content-Builder und OFL-Schriften. Danach CLI, Test-Infrastruktur mit QR-Orakel. Nach M3 gibt es keinen Haltepunkt (10.7).
+- **Gerade:** CLI-Worker-Modus für die Ausgabe, PDF/X-Prüfung, Windows-Ersetzbarkeitstest. Danach Test-Infrastruktur mit QR-Orakel und Abnahme. Nach M3 gibt es keinen Haltepunkt (10.7).
 - **M3 bisher:**
   - 2026-12-07 – **Quellanalyse (6.2):** qpdf-Scanner im Shim (Seitenrahmen, Farbräume, Sonderfarben, Schriften, Transparenz, Überdrucken, Anmerkungen, Ebenen, Ausgabebedingung, PDF/X-Kennung; gezählt wird, was die Inhaltsströme benutzen) plus Objektebene im Render-Worker (Inhaltsbereich, Bilder mit effektiver Auflösung). Ergebnis `SourceAnalysis` mit Quell-Prüfungen, Cache je SHA-256 in `spork-session`, Worker-Protokoll v2 mit Fortschritt und Passwort-Antwort. 1.024 Seiten in 0,2 s.
   - 2026-12-07 – **Bild-Eingang (6.1):** `spork_pdf::image::wrap_image` macht aus JPEG, PNG und TIFF eine Hüll-PDF in physischer Größe (Auflösung aus JFIF, EXIF, pHYs oder TIFF-Tags, sonst die einstellbare Ersatzauflösung, Vorgabe 300 dpi). JPEG bleibt Byte für Byte erhalten, Pixel und Farben werden nicht umgerechnet, ICC-Profile und Alpha (als Soft-Mask) werden übernommen.
@@ -20,7 +20,12 @@
     - Ausgabeplaner `spork_engine::output`: Bogenfolge, Aufteilung (eine Datei, je Layout, je Bogen, je Seite, je n Bögen, Vorder- und Rückseiten getrennt), Ausgabelage, Drehung der Rückseite aus der Wendeart der Presse.
     - Neue Ausgabeoptionen im Modell. Sie werden nur geschrieben, wenn sie vom Standard abweichen; so bleiben die v1-Dateien kanonisch und brauchen keine neue Version.
     - Render-Tests mit PDFium: Anschnittrahmen sichtbar, Spiegel- und Streck-Anschnitt füllen die Streifen.
-    - Offen: Marken, Schnitt- und Falzlinien mit ihren Ebenen (nächster Punkt), „je Falzbogen absteigend“ (braucht Falzbögen, M4), Ausgabelage mit freiem Winkel, getrennte variable Daten (5.17, M5).
+    - Offen: Falzlinien in der Ausgabe, „je Falzbogen absteigend“ (braucht Falzbögen, M4), Ausgabelage mit freiem Winkel, getrennte variable Daten (5.17, M5).
+  - 2026-12-07 – **Marken (6.4 Punkte 5 und 6):** `spork_pdf::marks` zeichnet die Marken der Bogenseite unter und über die Seiten: Pfade (Kontur, Füllung, Strichelung), Text, Barcodes als Module, Bild- und PDF-Marken als Form-XObject. Farben: Registerfarbe als `Separation /All`, Sonderfarben mit CMYK-Alternative, Prozessfarben, Tönung, Weiß. Überdrucken je Marke per ExtGState, Freistellrand als weiße Fläche ohne Überdrucken.
+    - Text (`spork_pdf::fonts`): Schreibrichtung nach dem Unicode-Bidi-Algorithmus, Textformung mit `rustybuzz`, Ersatzschriften Inter, Noto Sans Arabic und Noto Sans Hebrew (OFL, neu in `resources/fonts`), danach installierte Schriften (`fontdb`). Schriften mit Einbettungsverbot fallen weg. Einbettung als Teilmenge (`subsetter`), Type0 mit `ToUnicode`; Text bleibt durchsuchbar.
+    - Ebenen: „Spork – Marken“ mit Unterebenen je Markenebene (`marks_layer`); Schnittlinien auf Wunsch (`ComposeRequest::cut_layer`) auf „Spork – Schnitt“ als ISO-19593-1-Schritt „Cutting“ in der Sonderfarbe `CutContour`.
+    - Neue Meldungen `W_FONT_SUBSTITUTED` und `W_GLYPH_MISSING`. Marken mit einer Ausgabebedingung, die nicht CMYK ist, verhindern die PDF/X-4-Kennung.
+    - Tests: Struktur (Teilmengen, Farben, Ebenen, gleiche Bytes) und Render mit PDFium (Registerfarbe, Freistellrand, Text).
 
 ## Erledigt
 Einzelheiten zu M0 und M1: `docs/status-archive/2026-12-m0-m1.md`, zu M2: `docs/status-archive/2026-12-m2.md`.
@@ -43,6 +48,7 @@ Einzelheiten zu M0 und M1: `docs/status-archive/2026-12-m0-m1.md`, zu M2: `docs/
 - `SECURITY.md` aus M13 (Kap. 11) vorgezogen, weil das Repo schon öffentlich ist.
 - Linux-AppImage des Testpakets aus `release.yml` (M13) vorgezogen: Jeder CI-Lauf baut es im Job „spike“ (Wunsch des Projektinhabers, damit Linux-Tester schneller testen; 9.5). Dafür gibt es den neuen Ordner `packaging/linux/`, den 3.2 noch nicht vorsieht.
 - macOS ab 13 statt ab 11 (1.5), weil die vorgebauten PDFium-Binaries macOS 13 verlangen (ADR-0005, Entscheidung des Projektinhabers).
+- Schriftdaten der Marken liest `ttf-parser` (kommt mit `rustybuzz`) statt `skrifa` (6.4 Punkt 5, ADR-0020).
 - Toolkit-Spike in `spikes/` (je Kandidat ein Crate plus gemeinsamer Kern) statt je einer Crate `spork-app` pro Kandidat: So bleibt `app/` frei für die gewählte App, und beide Kandidaten nutzen dieselbe Logik und Messung.
 
 ## Offene Punkte
