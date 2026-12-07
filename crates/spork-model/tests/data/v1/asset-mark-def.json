@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "mark_def": {
+    "id": "mark.colorbar-inline",
+    "name": "Farbkeil",
+    "kind": {
+      "kind": "color_bar",
+      "patches": {
+        "kind": "list",
+        "colors": [
+          {
+            "kind": "process",
+            "c": 1.0,
+            "m": 0.0,
+            "y": 0.0,
+            "k": 0.0
+          },
+          {
+            "kind": "process",
+            "c": 0.0,
+            "m": 1.0,
+            "y": 0.0,
+            "k": 0.0
+          },
+          {
+            "kind": "spot",
+            "name": "PANTONE 485 C",
+            "alt_cmyk": [
+              0.0,
+              0.95,
+              1.0,
+              0.0
+            ]
+          },
+          {
+            "kind": "registration"
+          }
+        ]
+      },
+      "patch_size": {
+        "w": "5mm",
+        "h": "4mm"
+      },
+      "tint_steps": [
+        0.25,
+        0.5,
+        0.75,
+        1.0
+      ],
+      "gray_balance": true
+    },
+    "anchor": {
+      "kind": "sheet",
+      "anchor": "bottom",
+      "offset": {
+        "x": "0mm",
+        "y": "2mm"
+      }
+    },
+    "repeat": {
+      "kind": "per_side"
+    },
+    "visibility": {
+      "sides": "front",
+      "sheets": "first",
+      "parts": [
+        "00000005-0000-4000-8000-000000000002"
+      ],
+      "condition": "sheet.index > 0"
+    },
+    "rotation": 0,
+    "shift": {
+      "x": "1mm",
+      "y": "sheet.index * 1mm"
+    },
+    "stacking": "above",
+    "color": {
+      "kind": "registration"
+    },
+    "layer": "Marken",
+    "knockout": "1mm",
+    "overprint": false
+  }
+}

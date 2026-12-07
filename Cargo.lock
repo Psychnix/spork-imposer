@@ -3697,6 +3697,14 @@ dependencies = [
 [[package]]
 name = "spork-library"
 version = "0.0.0"
+dependencies = [
+ "blake3",
+ "serde_json",
+ "spork-geom",
+ "spork-model",
+ "thiserror 2.0.21",
+ "uuid",
+]
 
 [[package]]
 name = "spork-model"

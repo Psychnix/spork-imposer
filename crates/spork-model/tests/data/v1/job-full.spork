@@ -1,0 +1,5120 @@
+{
+  "schema_version": 1,
+  "id": "00000001-0000-4000-8000-000000000001",
+  "meta": {
+    "name": "Broschüre Frühjahr",
+    "customer": "Beispiel GmbH",
+    "order_number": "A-2026-0417",
+    "notes": "Beschnitt 3 mm, Farbkeil aus Analyse.",
+    "due_date": "2026-05-15",
+    "tags": [
+      "broschuere",
+      "fruehjahr",
+      "hotfolder"
+    ]
+  },
+  "sources": [
+    {
+      "id": "00000002-0000-4000-8000-000000000001",
+      "kind": "pdf",
+      "path_abs": "/srv/jobs/2026-0417/broschuere.pdf",
+      "path_rel": "../broschuere.pdf",
+      "sha256": "0101010101010101010101010101010101010101010101010101010101010101",
+      "size": 1053287,
+      "mtime": 1776003600,
+      "page_count": 12,
+      "password": {
+        "kind": "keyring",
+        "service": "spork-imposer",
+        "account": "broschuere"
+      },
+      "color_info_cache_key": "ci-0001",
+      "status": "ok"
+    },
+    {
+      "id": "00000002-0000-4000-8000-000000000002",
+      "kind": "pdf",
+      "path_abs": "/srv/jobs/2026-0417/katalog.pdf",
+      "path_rel": "../katalog.pdf",
+      "sha256": "0202020202020202020202020202020202020202020202020202020202020202",
+      "size": 2101863,
+      "mtime": 1776007200,
+      "page_count": 6,
+      "password": {
+        "kind": "session"
+      },
+      "color_info_cache_key": "ci-0002",
+      "status": "changed"
+    },
+    {
+      "id": "00000002-0000-4000-8000-000000000003",
+      "kind": "image",
+      "path_abs": "/srv/jobs/2026-0417/flyer-front.tif",
+      "path_rel": "../flyer-front.tif",
+      "sha256": "0303030303030303030303030303030303030303030303030303030303030303",
+      "size": 3150439,
+      "mtime": 1776010800,
+      "page_count": 1,
+      "password": {
+        "kind": "env_var",
+        "name": "SPORK_PDF_PASSWORD"
+      },
+      "color_info_cache_key": "ci-0003",
+      "status": "missing"
+    },
+    {
+      "id": "00000002-0000-4000-8000-000000000004",
+      "kind": "pdf",
+      "path_abs": "/srv/jobs/2026-0417/ohne-passwort.pdf",
+      "sha256": "0404040404040404040404040404040404040404040404040404040404040404",
+      "size": 4199015,
+      "page_count": 2,
+      "status": "ok"
+    }
+  ],
+  "pages": [
+    {
+      "id": "00000003-0000-4000-8000-000000000001",
+      "kind": {
+        "kind": "content",
+        "source": "00000002-0000-4000-8000-000000000001",
+        "page_index": 0
+      },
+      "label": "U1",
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "00000003-0000-4000-8000-000000000002",
+      "kind": {
+        "kind": "content",
+        "source": "00000002-0000-4000-8000-000000000001",
+        "page_index": 1
+      },
+      "label": "U2",
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "00000003-0000-4000-8000-000000000003",
+      "kind": {
+        "kind": "content",
+        "source": "00000002-0000-4000-8000-000000000001",
+        "page_index": 2
+      },
+      "label": "U3",
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "00000003-0000-4000-8000-000000000004",
+      "kind": {
+        "kind": "content",
+        "source": "00000002-0000-4000-8000-000000000001",
+        "page_index": 3
+      },
+      "label": "U4",
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "00000003-0000-4000-8000-000000000005",
+      "kind": {
+        "kind": "content",
+        "source": "00000002-0000-4000-8000-000000000001",
+        "page_index": 4
+      },
+      "label": "1",
+      "adjust": {
+        "rotate": 90,
+        "scale": {
+          "kind": "fit"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "top_left",
+        "trim_source": {
+          "kind": "crop"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "00000003-0000-4000-8000-000000000006",
+      "kind": {
+        "kind": "content",
+        "source": "00000002-0000-4000-8000-000000000001",
+        "page_index": 5
+      },
+      "label": "2",
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "fill"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "bottom_right",
+        "trim_source": {
+          "kind": "media"
+        },
+        "bleed_source": {
+          "kind": "generate",
+          "mode": "mirror",
+          "width": "3mm"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "00000003-0000-4000-8000-000000000007",
+      "kind": {
+        "kind": "content",
+        "source": "00000002-0000-4000-8000-000000000001",
+        "page_index": 6
+      },
+      "label": "3",
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "stretch"
+        },
+        "offset": {
+          "x": "1mm",
+          "y": "-1mm"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "art"
+        },
+        "bleed_source": {
+          "kind": "generate",
+          "mode": "stretch",
+          "width": "0.125in"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "00000003-0000-4000-8000-000000000008",
+      "kind": {
+        "kind": "content",
+        "source": "00000002-0000-4000-8000-000000000001",
+        "page_index": 7
+      },
+      "label": "4",
+      "adjust": {
+        "rotate": 180,
+        "scale": {
+          "kind": "percent",
+          "x": 98.5,
+          "y": 98.5
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "custom",
+          "rect": {
+            "x0": "0mm",
+            "y0": "0mm",
+            "x1": "210mm",
+            "y1": "297mm"
+          }
+        },
+        "bleed_source": {
+          "kind": "generate",
+          "mode": "scale",
+          "width": "9pt"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "00000003-0000-4000-8000-000000000009",
+      "kind": {
+        "kind": "content",
+        "source": "00000002-0000-4000-8000-000000000001",
+        "page_index": 8
+      },
+      "label": "5",
+      "adjust": {
+        "rotate": 270,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "left",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "none"
+        },
+        "mirror": true,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "00000003-0000-4000-8000-00000000000a",
+      "kind": {
+        "kind": "content",
+        "source": "00000002-0000-4000-8000-000000000001",
+        "page_index": 9
+      },
+      "label": "6",
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "top",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "copies": 2,
+        "mirror": false,
+        "skip_output": true
+      }
+    },
+    {
+      "id": "00000003-0000-4000-8000-00000000000b",
+      "kind": {
+        "kind": "content",
+        "source": "00000002-0000-4000-8000-000000000001",
+        "page_index": 10
+      },
+      "label": "7",
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "right",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "00000003-0000-4000-8000-00000000000c",
+      "kind": {
+        "kind": "content",
+        "source": "00000002-0000-4000-8000-000000000001",
+        "page_index": 11
+      },
+      "label": "8",
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "bottom",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "00000003-0000-4000-8000-000000000014",
+      "kind": {
+        "kind": "content",
+        "source": "00000002-0000-4000-8000-000000000002",
+        "page_index": 0
+      },
+      "label": "U-aussen",
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "00000003-0000-4000-8000-000000000015",
+      "kind": {
+        "kind": "content",
+        "source": "00000002-0000-4000-8000-000000000002",
+        "page_index": 1
+      },
+      "label": "U-innen",
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "00000003-0000-4000-8000-000000000016",
+      "kind": {
+        "kind": "content",
+        "source": "00000002-0000-4000-8000-000000000002",
+        "page_index": 2
+      },
+      "label": "K1",
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "00000003-0000-4000-8000-000000000017",
+      "kind": {
+        "kind": "content",
+        "source": "00000002-0000-4000-8000-000000000002",
+        "page_index": 3
+      },
+      "label": "K2",
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "00000003-0000-4000-8000-000000000018",
+      "kind": {
+        "kind": "content",
+        "source": "00000002-0000-4000-8000-000000000002",
+        "page_index": 4
+      },
+      "label": "K3",
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "00000003-0000-4000-8000-000000000019",
+      "kind": {
+        "kind": "content",
+        "source": "00000002-0000-4000-8000-000000000002",
+        "page_index": 5
+      },
+      "label": "K4",
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "00000003-0000-4000-8000-00000000001e",
+      "kind": {
+        "kind": "placeholder",
+        "size": {
+          "w": "620mm",
+          "h": "240mm"
+        }
+      },
+      "label": "Schutzumschlag",
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "00000003-0000-4000-8000-000000000028",
+      "kind": {
+        "kind": "content",
+        "source": "00000002-0000-4000-8000-000000000003",
+        "page_index": 0
+      },
+      "label": "Vorderseite",
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "00000003-0000-4000-8000-000000000029",
+      "kind": {
+        "kind": "blank"
+      },
+      "label": "Rückseite",
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "00000003-0000-4000-8000-00000000002d",
+      "kind": {
+        "kind": "placeholder",
+        "size": {
+          "w": "99mm",
+          "h": "210mm"
+        }
+      },
+      "label": "Panel",
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "00000003-0000-4000-8000-00000000002e",
+      "kind": {
+        "kind": "content",
+        "source": "00000002-0000-4000-8000-000000000004",
+        "page_index": 0
+      },
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "00000003-0000-4000-8000-00000000002f",
+      "kind": {
+        "kind": "content",
+        "source": "00000002-0000-4000-8000-000000000004",
+        "page_index": 1
+      },
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "00000003-0000-4000-8000-00000000003c",
+      "kind": {
+        "kind": "blank"
+      },
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "00000003-0000-4000-8000-00000000003d",
+      "kind": {
+        "kind": "blank"
+      },
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "00000003-0000-4000-8000-00000000003e",
+      "kind": {
+        "kind": "blank"
+      },
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "00000003-0000-4000-8000-00000000003f",
+      "kind": {
+        "kind": "blank"
+      },
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "00000003-0000-4000-8000-000000000040",
+      "kind": {
+        "kind": "blank"
+      },
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "00000003-0000-4000-8000-000000000041",
+      "kind": {
+        "kind": "blank"
+      },
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "00000003-0000-4000-8000-000000000042",
+      "kind": {
+        "kind": "blank"
+      },
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "00000003-0000-4000-8000-000000000043",
+      "kind": {
+        "kind": "blank"
+      },
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "00000003-0000-4000-8000-000000000044",
+      "kind": {
+        "kind": "blank"
+      },
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "00000003-0000-4000-8000-000000000045",
+      "kind": {
+        "kind": "blank"
+      },
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "00000003-0000-4000-8000-000000000046",
+      "kind": {
+        "kind": "blank"
+      },
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "00000003-0000-4000-8000-000000000047",
+      "kind": {
+        "kind": "blank"
+      },
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    }
+  ],
+  "products": [
+    {
+      "id": "00000004-0000-4000-8000-000000000001",
+      "name": "Broschüre A5",
+      "kind": {
+        "kind": "bound"
+      },
+      "finished_size": {
+        "kind": "fixed",
+        "size": {
+          "w": "148mm",
+          "h": "210mm"
+        }
+      },
+      "binding": {
+        "kind": "saddle_stitch",
+        "lip": "10mm"
+      },
+      "reading_direction": "ltr",
+      "quantity": 2500,
+      "spine": {
+        "kind": "auto",
+        "allowance": "0.5mm"
+      },
+      "parts": [
+        {
+          "id": "00000005-0000-4000-8000-000000000001",
+          "name": "Umschlag",
+          "kind": "cover",
+          "pages": [
+            "00000003-0000-4000-8000-000000000001",
+            "00000003-0000-4000-8000-000000000002",
+            "00000003-0000-4000-8000-000000000003",
+            "00000003-0000-4000-8000-000000000004"
+          ],
+          "paper": "paper.bilderdruck-250",
+          "colors": {
+            "front": 4,
+            "back": 4
+          },
+          "cover": {
+            "source": {
+              "kind": "single_pages"
+            }
+          }
+        },
+        {
+          "id": "00000005-0000-4000-8000-000000000002",
+          "name": "Inhalt",
+          "kind": "body",
+          "pages": [
+            "00000003-0000-4000-8000-000000000005",
+            "00000003-0000-4000-8000-000000000006",
+            "00000003-0000-4000-8000-000000000007",
+            "00000003-0000-4000-8000-000000000008",
+            "00000003-0000-4000-8000-000000000009",
+            "00000003-0000-4000-8000-00000000000a",
+            "00000003-0000-4000-8000-00000000000b",
+            "00000003-0000-4000-8000-00000000000c"
+          ],
+          "paper": "paper.bilderdruck-115",
+          "colors": {
+            "front": 4,
+            "back": 4
+          }
+        }
+      ]
+    },
+    {
+      "id": "00000004-0000-4000-8000-000000000002",
+      "name": "Katalog",
+      "kind": {
+        "kind": "bound"
+      },
+      "finished_size": {
+        "kind": "from_pages"
+      },
+      "binding": {
+        "kind": "perfect_bound",
+        "milling": "3mm"
+      },
+      "reading_direction": "rtl",
+      "quantity": 5000,
+      "spine": {
+        "kind": "fixed",
+        "width": "12.5mm"
+      },
+      "parts": [
+        {
+          "id": "00000005-0000-4000-8000-000000000003",
+          "name": "Umschlag",
+          "kind": "cover",
+          "pages": [
+            "00000003-0000-4000-8000-000000000014",
+            "00000003-0000-4000-8000-000000000015"
+          ],
+          "paper": "paper.bilderdruck-250",
+          "colors": {
+            "front": 4,
+            "back": 1
+          },
+          "cover": {
+            "source": {
+              "kind": "spread",
+              "outside": "00000003-0000-4000-8000-000000000014",
+              "inside": "00000003-0000-4000-8000-000000000015"
+            },
+            "flaps": {
+              "front": "80mm",
+              "back": "80mm"
+            }
+          }
+        },
+        {
+          "id": "00000005-0000-4000-8000-000000000004",
+          "name": "Inhalt",
+          "kind": "body",
+          "pages": [
+            "00000003-0000-4000-8000-000000000016",
+            "00000003-0000-4000-8000-000000000017",
+            "00000003-0000-4000-8000-000000000018",
+            "00000003-0000-4000-8000-000000000019"
+          ],
+          "paper": "paper.bilderdruck-115",
+          "colors": {
+            "front": 4,
+            "back": 4
+          }
+        },
+        {
+          "id": "00000005-0000-4000-8000-000000000005",
+          "name": "Schutzumschlag",
+          "kind": "jacket",
+          "pages": [
+            "00000003-0000-4000-8000-00000000001e"
+          ],
+          "cover": {
+            "source": {
+              "kind": "spread",
+              "outside": "00000003-0000-4000-8000-00000000001e"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "00000004-0000-4000-8000-000000000003",
+      "name": "Flyer A5",
+      "kind": {
+        "kind": "flat"
+      },
+      "finished_size": {
+        "kind": "fixed",
+        "size": {
+          "w": "148mm",
+          "h": "210mm"
+        }
+      },
+      "binding": {
+        "kind": "none"
+      },
+      "reading_direction": "ltr",
+      "quantity": 10000,
+      "spine": {
+        "kind": "auto",
+        "allowance": "0mm"
+      },
+      "parts": [
+        {
+          "id": "00000005-0000-4000-8000-000000000006",
+          "name": "Flyer",
+          "kind": "flat",
+          "pages": [
+            "00000003-0000-4000-8000-000000000028",
+            "00000003-0000-4000-8000-000000000029"
+          ],
+          "paper": "paper.bilderdruck-115",
+          "colors": {
+            "front": 4,
+            "back": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "00000004-0000-4000-8000-000000000004",
+      "name": "Wickelfalz",
+      "kind": {
+        "kind": "folded",
+        "fold": "fold.wickel-6"
+      },
+      "finished_size": {
+        "kind": "fixed",
+        "size": {
+          "w": "99mm",
+          "h": "210mm"
+        }
+      },
+      "binding": {
+        "kind": "none"
+      },
+      "reading_direction": "ltr",
+      "spine": {
+        "kind": "auto",
+        "allowance": "0mm"
+      },
+      "parts": [
+        {
+          "id": "00000005-0000-4000-8000-000000000007",
+          "name": "Einlage",
+          "kind": "insert",
+          "pages": [
+            "00000003-0000-4000-8000-00000000002d",
+            "00000003-0000-4000-8000-00000000002e",
+            "00000003-0000-4000-8000-00000000002f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "00000004-0000-4000-8000-000000000005",
+      "name": "Fadenheftung",
+      "kind": {
+        "kind": "bound"
+      },
+      "finished_size": {
+        "kind": "from_pages"
+      },
+      "binding": {
+        "kind": "section_sewn"
+      },
+      "reading_direction": "ltr",
+      "spine": {
+        "kind": "auto",
+        "allowance": "0mm"
+      },
+      "parts": [
+        {
+          "id": "00000005-0000-4000-8000-000000000008",
+          "name": "Teil",
+          "kind": "custom",
+          "pages": [
+            "00000003-0000-4000-8000-00000000003c",
+            "00000003-0000-4000-8000-00000000003d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "00000004-0000-4000-8000-000000000006",
+      "name": "Spiral",
+      "kind": {
+        "kind": "bound"
+      },
+      "finished_size": {
+        "kind": "from_pages"
+      },
+      "binding": {
+        "kind": "spiral",
+        "hole_margin": "8mm"
+      },
+      "reading_direction": "ltr",
+      "spine": {
+        "kind": "auto",
+        "allowance": "0mm"
+      },
+      "parts": [
+        {
+          "id": "00000005-0000-4000-8000-000000000009",
+          "name": "Teil",
+          "kind": "body",
+          "pages": [
+            "00000003-0000-4000-8000-00000000003e",
+            "00000003-0000-4000-8000-00000000003f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "00000004-0000-4000-8000-000000000007",
+      "name": "Wire-O",
+      "kind": {
+        "kind": "bound"
+      },
+      "finished_size": {
+        "kind": "from_pages"
+      },
+      "binding": {
+        "kind": "wire_o",
+        "hole_margin": "9mm"
+      },
+      "reading_direction": "ltr",
+      "spine": {
+        "kind": "auto",
+        "allowance": "0mm"
+      },
+      "parts": [
+        {
+          "id": "00000005-0000-4000-8000-00000000000a",
+          "name": "Teil",
+          "kind": "body",
+          "pages": [
+            "00000003-0000-4000-8000-000000000040",
+            "00000003-0000-4000-8000-000000000041"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "00000004-0000-4000-8000-000000000008",
+      "name": "Lay-Flat",
+      "kind": {
+        "kind": "bound"
+      },
+      "finished_size": {
+        "kind": "from_pages"
+      },
+      "binding": {
+        "kind": "lay_flat"
+      },
+      "reading_direction": "ltr",
+      "spine": {
+        "kind": "auto",
+        "allowance": "0mm"
+      },
+      "parts": [
+        {
+          "id": "00000005-0000-4000-8000-00000000000b",
+          "name": "Teil",
+          "kind": "body",
+          "pages": [
+            "00000003-0000-4000-8000-000000000042",
+            "00000003-0000-4000-8000-000000000043"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "00000004-0000-4000-8000-000000000009",
+      "name": "Kalender",
+      "kind": {
+        "kind": "bound"
+      },
+      "finished_size": {
+        "kind": "from_pages"
+      },
+      "binding": {
+        "kind": "head_bind",
+        "back": "rotated180",
+        "hole_margin": "10mm"
+      },
+      "reading_direction": "ltr",
+      "spine": {
+        "kind": "auto",
+        "allowance": "0mm"
+      },
+      "parts": [
+        {
+          "id": "00000005-0000-4000-8000-00000000000c",
+          "name": "Teil",
+          "kind": "body",
+          "pages": [
+            "00000003-0000-4000-8000-000000000044",
+            "00000003-0000-4000-8000-000000000045"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "00000004-0000-4000-8000-00000000000a",
+      "name": "Abreißblock",
+      "kind": {
+        "kind": "bound"
+      },
+      "finished_size": {
+        "kind": "from_pages"
+      },
+      "binding": {
+        "kind": "head_bind",
+        "back": "reversed"
+      },
+      "reading_direction": "ltr",
+      "spine": {
+        "kind": "auto",
+        "allowance": "0mm"
+      },
+      "parts": [
+        {
+          "id": "00000005-0000-4000-8000-00000000000d",
+          "name": "Teil",
+          "kind": "body",
+          "pages": [
+            "00000003-0000-4000-8000-000000000046",
+            "00000003-0000-4000-8000-000000000047"
+          ]
+        }
+      ]
+    }
+  ],
+  "layouts": [
+    {
+      "id": "00000006-0000-4000-8000-000000000001",
+      "name": "Bogen Umschlag/Inhalt",
+      "parts": [
+        "00000005-0000-4000-8000-000000000001",
+        "00000005-0000-4000-8000-000000000002"
+      ],
+      "sheet": {
+        "press": "press.offset-70x100",
+        "paper": "paper.bilderdruck-115",
+        "orientation": "landscape",
+        "sheet_size": {
+          "kind": "fixed",
+          "size": {
+            "w": "700mm",
+            "h": "1000mm"
+          }
+        },
+        "work_style": "work_and_turn",
+        "plate": {
+          "size": {
+            "w": "740mm",
+            "h": "1030mm"
+          },
+          "sheet_offset": "15mm"
+        },
+        "grain": "short",
+        "gripper": "12mm",
+        "side_lay": "right",
+        "non_printable": {
+          "left": "0mm",
+          "right": "0mm",
+          "top": "12mm",
+          "bottom": "0mm"
+        },
+        "back_registration": {
+          "dx": "0.1mm",
+          "dy": "-0.05mm",
+          "rotation": 0.01,
+          "scale_x": 1.0002,
+          "scale_y": 0.9998,
+          "shear": 0.0
+        }
+      },
+      "generator": {
+        "kind": "signature",
+        "scheme": "fold.sig-16",
+        "n_up": {
+          "cols": 2,
+          "rows": 1
+        },
+        "block_content": "come_and_go",
+        "collect": "inserting",
+        "sheets_per_section": 4,
+        "signature_plan": {
+          "kind": "manual",
+          "schemes": [
+            "fold.sig-16",
+            "fold.sig-8"
+          ]
+        },
+        "cell": {
+          "trim_head": "3mm",
+          "trim_foot": "3mm",
+          "trim_face": "3mm",
+          "spine": "0mm",
+          "milling": "3mm",
+          "lip": "10mm",
+          "lip_side": "back",
+          "bleed": {
+            "source": {
+              "kind": "fixed",
+              "insets": {
+                "left": "3mm",
+                "right": "3mm",
+                "top": "3mm",
+                "bottom": "3mm"
+              }
+            },
+            "max": {
+              "left": "5mm",
+              "right": "5mm",
+              "top": "5mm",
+              "bottom": "5mm"
+            }
+          },
+          "cut_gutter_h": "6mm",
+          "cut_gutter_v": "6mm",
+          "orientation_policy": "head_to_foot"
+        }
+      },
+      "assignment": {
+        "rules": [
+          {
+            "kind": "page_range",
+            "range": "1-4, (n-1)-n"
+          },
+          {
+            "kind": "page_size",
+            "size": {
+              "w": "148mm",
+              "h": "210mm"
+            },
+            "tolerance": "1mm"
+          },
+          {
+            "kind": "sheet_count",
+            "first_n_sheets": 2
+          }
+        ]
+      },
+      "marks": [
+        {
+          "id": "00000008-0000-4000-8000-000000000001",
+          "def": {
+            "kind": "library",
+            "id": "mark.crop-5mm"
+          },
+          "enabled": true
+        },
+        {
+          "id": "00000008-0000-4000-8000-000000000002",
+          "def": {
+            "kind": "inline",
+            "def": {
+              "id": "mark.bleed-inline",
+              "name": "Beschnittmarke",
+              "kind": {
+                "kind": "bleed",
+                "length": "3mm",
+                "offset": "0mm",
+                "width": "0.1mm"
+              },
+              "anchor": {
+                "kind": "layout_block",
+                "anchor": "top_left",
+                "offset": {
+                  "x": "0mm",
+                  "y": "0mm"
+                }
+              },
+              "repeat": {
+                "kind": "per_side"
+              },
+              "visibility": {
+                "sides": "both",
+                "sheets": "all",
+                "parts": []
+              },
+              "rotation": 0,
+              "stacking": "below",
+              "color": {
+                "kind": "white"
+              },
+              "overprint": false
+            }
+          },
+          "enabled": true
+        },
+        {
+          "id": "00000008-0000-4000-8000-000000000003",
+          "def": {
+            "kind": "inline",
+            "def": {
+              "id": "mark.fold-inline",
+              "name": "Falzmarke",
+              "kind": {
+                "kind": "fold",
+                "length": "4mm",
+                "width": "0.2mm",
+                "dash": "1mm"
+              },
+              "anchor": {
+                "kind": "fold_line",
+                "offset": {
+                  "x": "0mm",
+                  "y": "1mm"
+                }
+              },
+              "repeat": {
+                "kind": "per_fold_line"
+              },
+              "visibility": {
+                "sides": "both",
+                "sheets": "all",
+                "parts": []
+              },
+              "rotation": 0,
+              "stacking": "above",
+              "color": {
+                "kind": "per_separation"
+              },
+              "overprint": true
+            }
+          },
+          "enabled": true,
+          "overrides": {
+            "length": "6mm"
+          }
+        },
+        {
+          "id": "00000008-0000-4000-8000-000000000004",
+          "def": {
+            "kind": "inline",
+            "def": {
+              "id": "mark.collating-inline",
+              "name": "Flattermarke",
+              "kind": {
+                "kind": "collating",
+                "w": "3mm",
+                "h": "8mm",
+                "step": "8mm",
+                "text": "{sheet.index}"
+              },
+              "anchor": {
+                "kind": "signature_spine",
+                "offset": {
+                  "x": "0mm",
+                  "y": "0mm"
+                }
+              },
+              "repeat": {
+                "kind": "per_signature"
+              },
+              "visibility": {
+                "sides": "both",
+                "sheets": "all",
+                "parts": []
+              },
+              "rotation": 90,
+              "rotation_back": 270,
+              "stacking": "above",
+              "color": {
+                "kind": "registration"
+              },
+              "overprint": false
+            }
+          },
+          "enabled": true
+        },
+        {
+          "id": "00000008-0000-4000-8000-000000000005",
+          "def": {
+            "kind": "inline",
+            "def": {
+              "id": "mark.registration-inline",
+              "name": "Passkreuz",
+              "kind": {
+                "kind": "registration",
+                "style": "star",
+                "size": "6mm"
+              },
+              "anchor": {
+                "kind": "plate",
+                "anchor": "top",
+                "offset": {
+                  "x": "0mm",
+                  "y": "-4mm"
+                }
+              },
+              "repeat": {
+                "kind": "per_sheet"
+              },
+              "visibility": {
+                "sides": "both",
+                "sheets": "all",
+                "parts": []
+              },
+              "rotation": 0,
+              "stacking": "above",
+              "color": {
+                "kind": "registration"
+              },
+              "overprint": false
+            }
+          },
+          "enabled": true
+        },
+        {
+          "id": "00000008-0000-4000-8000-000000000006",
+          "def": {
+            "kind": "inline",
+            "def": {
+              "id": "mark.center-inline",
+              "name": "Mittenmarke",
+              "kind": {
+                "kind": "center_mark",
+                "size": "5mm"
+              },
+              "anchor": {
+                "kind": "sheet",
+                "anchor": "left",
+                "offset": {
+                  "x": "0mm",
+                  "y": "0mm"
+                }
+              },
+              "repeat": {
+                "kind": "along_edge",
+                "edge": "top",
+                "spacing": "50mm"
+              },
+              "visibility": {
+                "sides": "both",
+                "sheets": "all",
+                "parts": []
+              },
+              "rotation": 0,
+              "stacking": "above",
+              "color": {
+                "kind": "registration"
+              },
+              "overprint": false
+            }
+          },
+          "enabled": false
+        },
+        {
+          "id": "00000008-0000-4000-8000-000000000007",
+          "def": {
+            "kind": "inline",
+            "def": {
+              "id": "mark.gripper-inline",
+              "name": "Greifermarke",
+              "kind": {
+                "kind": "gripper",
+                "size": "6mm"
+              },
+              "anchor": {
+                "kind": "sheet",
+                "anchor": "top",
+                "offset": {
+                  "x": "0mm",
+                  "y": "0mm"
+                }
+              },
+              "repeat": {
+                "kind": "along_edge",
+                "edge": "bottom",
+                "spacing": "25.4mm"
+              },
+              "visibility": {
+                "sides": "both",
+                "sheets": "all",
+                "parts": []
+              },
+              "rotation": 0,
+              "stacking": "above",
+              "color": {
+                "kind": "registration"
+              },
+              "overprint": false
+            }
+          },
+          "enabled": true
+        },
+        {
+          "id": "00000008-0000-4000-8000-000000000008",
+          "def": {
+            "kind": "inline",
+            "def": {
+              "id": "mark.sidelay-inline",
+              "name": "Anlagemarke",
+              "kind": {
+                "kind": "side_lay",
+                "size": "6mm"
+              },
+              "anchor": {
+                "kind": "sheet",
+                "anchor": "left",
+                "offset": {
+                  "x": "0mm",
+                  "y": "0mm"
+                }
+              },
+              "repeat": {
+                "kind": "along_edge",
+                "edge": "left",
+                "spacing": "100mm"
+              },
+              "visibility": {
+                "sides": "both",
+                "sheets": "all",
+                "parts": []
+              },
+              "rotation": 0,
+              "stacking": "above",
+              "color": {
+                "kind": "registration"
+              },
+              "overprint": false
+            }
+          },
+          "enabled": true,
+          "overrides": {
+            "offset": {
+              "x": "1mm",
+              "y": "0mm"
+            },
+            "size": "5mm"
+          }
+        }
+      ],
+      "gutters": {
+        "between_columns": "0mm",
+        "between_rows": "6mm"
+      },
+      "creep": {
+        "method": {
+          "kind": "shift",
+          "zero_leaf": {
+            "from": "inside",
+            "index": 0
+          }
+        },
+        "amount": {
+          "kind": "from_paper",
+          "factor": 1.0,
+          "model": "half_pi"
+        }
+      },
+      "alignment": {
+        "kind": "gripper"
+      },
+      "overrides": [
+        {
+          "slot": {
+            "side": "front",
+            "index": 0
+          },
+          "offset": {
+            "x": "0.2mm",
+            "y": "0mm"
+          },
+          "rotation": 0,
+          "hidden": false
+        },
+        {
+          "slot": {
+            "side": "back",
+            "index": 1
+          },
+          "offset": {
+            "x": "0mm",
+            "y": "0mm"
+          },
+          "rotation": 12.5,
+          "hidden": true
+        }
+      ]
+    },
+    {
+      "id": "00000006-0000-4000-8000-000000000002",
+      "name": "Bogen Katalog",
+      "parts": [
+        "00000005-0000-4000-8000-000000000004"
+      ],
+      "sheet": {
+        "orientation": "portrait",
+        "sheet_size": {
+          "kind": "from_layout",
+          "margins": {
+            "left": "10mm",
+            "right": "10mm",
+            "top": "10mm",
+            "bottom": "10mm"
+          }
+        },
+        "work_style": "perfecting",
+        "grain": "long",
+        "gripper": "0pt",
+        "side_lay": "left"
+      },
+      "generator": {
+        "kind": "signature",
+        "scheme": "fold.sig-16",
+        "n_up": {
+          "cols": 1,
+          "rows": 1
+        },
+        "block_content": "repeat",
+        "collect": "gathering",
+        "sheets_per_section": "auto",
+        "signature_plan": {
+          "kind": "auto"
+        },
+        "cell": {
+          "trim_head": "0pt",
+          "trim_foot": "0pt",
+          "trim_face": "0pt",
+          "spine": "0pt",
+          "milling": "0pt",
+          "lip": "0pt",
+          "lip_side": "front",
+          "bleed": {
+            "source": {
+              "kind": "from_page"
+            }
+          },
+          "cut_gutter_h": "0pt",
+          "cut_gutter_v": "0pt",
+          "orientation_policy": "head_to_head"
+        }
+      },
+      "assignment": {
+        "rules": []
+      },
+      "marks": [],
+      "gutters": {
+        "between_columns": "0pt",
+        "between_rows": "0pt"
+      },
+      "creep": {
+        "method": {
+          "kind": "scale"
+        },
+        "amount": {
+          "kind": "table",
+          "per_leaf": [
+            "0mm",
+            "0.1mm",
+            "0.2mm",
+            "0.3mm"
+          ]
+        }
+      },
+      "alignment": {
+        "kind": "side_lay"
+      },
+      "overrides": []
+    },
+    {
+      "id": "00000006-0000-4000-8000-000000000003",
+      "name": "Bogen Wickelfalz",
+      "parts": [
+        "00000005-0000-4000-8000-000000000007"
+      ],
+      "sheet": {
+        "orientation": "portrait",
+        "sheet_size": {
+          "kind": "from_layout",
+          "margins": {
+            "left": "0pt",
+            "right": "0pt",
+            "top": "0pt",
+            "bottom": "0pt"
+          }
+        },
+        "work_style": "work_and_back",
+        "grain": "long",
+        "gripper": "0pt",
+        "side_lay": "left"
+      },
+      "generator": {
+        "kind": "signature",
+        "scheme": "fold.sig-8",
+        "n_up": {
+          "cols": 1,
+          "rows": 1
+        },
+        "block_content": "successive",
+        "collect": "gathering",
+        "sheets_per_section": "auto",
+        "signature_plan": {
+          "kind": "auto"
+        },
+        "cell": {
+          "trim_head": "0pt",
+          "trim_foot": "0pt",
+          "trim_face": "0pt",
+          "spine": "0pt",
+          "milling": "0pt",
+          "lip": "0pt",
+          "lip_side": "front",
+          "bleed": {
+            "source": {
+              "kind": "from_page"
+            }
+          },
+          "cut_gutter_h": "0pt",
+          "cut_gutter_v": "0pt",
+          "orientation_policy": "auto"
+        }
+      },
+      "assignment": {
+        "rules": []
+      },
+      "marks": [],
+      "gutters": {
+        "between_columns": "0pt",
+        "between_rows": "0pt"
+      },
+      "creep": {
+        "method": {
+          "kind": "shift",
+          "zero_leaf": {
+            "from": "outside",
+            "index": 1
+          }
+        },
+        "amount": {
+          "kind": "from_paper",
+          "factor": 0.8,
+          "model": "linear"
+        }
+      },
+      "alignment": {
+        "kind": "offset",
+        "offset": {
+          "x": "2mm",
+          "y": "-2mm"
+        }
+      },
+      "overrides": []
+    },
+    {
+      "id": "00000006-0000-4000-8000-000000000004",
+      "name": "Bogen Kalender",
+      "parts": [
+        "00000005-0000-4000-8000-00000000000c",
+        "00000005-0000-4000-8000-00000000000d"
+      ],
+      "sheet": {
+        "orientation": "portrait",
+        "sheet_size": {
+          "kind": "from_layout",
+          "margins": {
+            "left": "0pt",
+            "right": "0pt",
+            "top": "0pt",
+            "bottom": "0pt"
+          }
+        },
+        "work_style": "work_and_tumble",
+        "grain": "long",
+        "gripper": "0pt",
+        "side_lay": "left"
+      },
+      "generator": {
+        "kind": "signature",
+        "scheme": "fold.sig-8",
+        "n_up": {
+          "cols": 1,
+          "rows": 1
+        },
+        "block_content": "successive",
+        "collect": "gathering",
+        "sheets_per_section": "auto",
+        "signature_plan": {
+          "kind": "auto"
+        },
+        "cell": {
+          "trim_head": "0pt",
+          "trim_foot": "0pt",
+          "trim_face": "0pt",
+          "spine": "0pt",
+          "milling": "0pt",
+          "lip": "0pt",
+          "lip_side": "front",
+          "bleed": {
+            "source": {
+              "kind": "from_page"
+            }
+          },
+          "cut_gutter_h": "0pt",
+          "cut_gutter_v": "0pt",
+          "orientation_policy": "auto"
+        }
+      },
+      "assignment": {
+        "rules": []
+      },
+      "marks": [],
+      "gutters": {
+        "between_columns": "0pt",
+        "between_rows": "0pt"
+      },
+      "creep": {
+        "method": {
+          "kind": "off"
+        },
+        "amount": {
+          "kind": "from_paper",
+          "factor": 1.0,
+          "model": "linear"
+        }
+      },
+      "alignment": {
+        "kind": "center"
+      },
+      "overrides": []
+    },
+    {
+      "id": "00000006-0000-4000-8000-000000000005",
+      "name": "Bogen Zwirn",
+      "parts": [
+        "00000005-0000-4000-8000-000000000008"
+      ],
+      "sheet": {
+        "orientation": "portrait",
+        "sheet_size": {
+          "kind": "from_layout",
+          "margins": {
+            "left": "0pt",
+            "right": "0pt",
+            "top": "0pt",
+            "bottom": "0pt"
+          }
+        },
+        "work_style": "work_and_twist",
+        "grain": "long",
+        "gripper": "0pt",
+        "side_lay": "left"
+      },
+      "generator": {
+        "kind": "signature",
+        "scheme": "fold.sig-8",
+        "n_up": {
+          "cols": 1,
+          "rows": 1
+        },
+        "block_content": "successive",
+        "collect": "gathering",
+        "sheets_per_section": "auto",
+        "signature_plan": {
+          "kind": "auto"
+        },
+        "cell": {
+          "trim_head": "0pt",
+          "trim_foot": "0pt",
+          "trim_face": "0pt",
+          "spine": "0pt",
+          "milling": "0pt",
+          "lip": "0pt",
+          "lip_side": "front",
+          "bleed": {
+            "source": {
+              "kind": "from_page"
+            }
+          },
+          "cut_gutter_h": "0pt",
+          "cut_gutter_v": "0pt",
+          "orientation_policy": "auto"
+        }
+      },
+      "assignment": {
+        "rules": []
+      },
+      "marks": [],
+      "gutters": {
+        "between_columns": "0pt",
+        "between_rows": "0pt"
+      },
+      "creep": {
+        "method": {
+          "kind": "off"
+        },
+        "amount": {
+          "kind": "from_paper",
+          "factor": 1.0,
+          "model": "linear"
+        }
+      },
+      "alignment": {
+        "kind": "center"
+      },
+      "overrides": []
+    },
+    {
+      "id": "00000006-0000-4000-8000-000000000006",
+      "name": "Bogen Einseitig",
+      "parts": [
+        "00000005-0000-4000-8000-000000000009",
+        "00000005-0000-4000-8000-00000000000a",
+        "00000005-0000-4000-8000-00000000000b"
+      ],
+      "sheet": {
+        "orientation": "portrait",
+        "sheet_size": {
+          "kind": "from_layout",
+          "margins": {
+            "left": "0pt",
+            "right": "0pt",
+            "top": "0pt",
+            "bottom": "0pt"
+          }
+        },
+        "work_style": "simplex",
+        "grain": "long",
+        "gripper": "0pt",
+        "side_lay": "left"
+      },
+      "generator": {
+        "kind": "signature",
+        "scheme": "fold.sig-8",
+        "n_up": {
+          "cols": 1,
+          "rows": 1
+        },
+        "block_content": "successive",
+        "collect": "gathering",
+        "sheets_per_section": "auto",
+        "signature_plan": {
+          "kind": "auto"
+        },
+        "cell": {
+          "trim_head": "0pt",
+          "trim_foot": "0pt",
+          "trim_face": "0pt",
+          "spine": "0pt",
+          "milling": "0pt",
+          "lip": "0pt",
+          "lip_side": "front",
+          "bleed": {
+            "source": {
+              "kind": "from_page"
+            }
+          },
+          "cut_gutter_h": "0pt",
+          "cut_gutter_v": "0pt",
+          "orientation_policy": "auto"
+        }
+      },
+      "assignment": {
+        "rules": []
+      },
+      "marks": [],
+      "gutters": {
+        "between_columns": "0pt",
+        "between_rows": "0pt"
+      },
+      "creep": {
+        "method": {
+          "kind": "off"
+        },
+        "amount": {
+          "kind": "from_paper",
+          "factor": 1.0,
+          "model": "linear"
+        }
+      },
+      "alignment": {
+        "kind": "center"
+      },
+      "overrides": []
+    },
+    {
+      "id": "00000006-0000-4000-8000-000000000007",
+      "name": "Nutzen Flyer",
+      "parts": [
+        "00000005-0000-4000-8000-000000000006"
+      ],
+      "sheet": {
+        "orientation": "portrait",
+        "sheet_size": {
+          "kind": "from_layout",
+          "margins": {
+            "left": "0pt",
+            "right": "0pt",
+            "top": "0pt",
+            "bottom": "0pt"
+          }
+        },
+        "work_style": "simplex",
+        "grain": "long",
+        "gripper": "0pt",
+        "side_lay": "left"
+      },
+      "generator": {
+        "kind": "step_repeat",
+        "rows": 4,
+        "cols": "auto",
+        "slot_size": {
+          "w": "148mm",
+          "h": "210mm"
+        },
+        "rotation": {
+          "kind": "per_row",
+          "rotations": [
+            0,
+            180,
+            90,
+            270
+          ]
+        },
+        "spacing": {
+          "kind": "pitch",
+          "x": "154mm",
+          "y": "216mm",
+          "origin": {
+            "x": "5mm",
+            "y": "5mm"
+          }
+        },
+        "row_heights": [
+          "210mm",
+          "210mm",
+          "210mm",
+          "210mm"
+        ],
+        "col_widths": [
+          "148mm",
+          "148mm"
+        ],
+        "front": {
+          "kind": "sequence",
+          "copies_per_page": 2
+        },
+        "back": {
+          "kind": "same_page",
+          "page": "00000003-0000-4000-8000-000000000029"
+        },
+        "fill_last_sheet": "cycle"
+      },
+      "assignment": {
+        "rules": []
+      },
+      "marks": [
+        {
+          "id": "00000008-0000-4000-8000-000000000001",
+          "def": {
+            "kind": "inline",
+            "def": {
+              "id": "mark.colorbar-inline",
+              "name": "Farbkeil",
+              "kind": {
+                "kind": "color_bar",
+                "patches": {
+                  "kind": "list",
+                  "colors": [
+                    {
+                      "kind": "process",
+                      "c": 1.0,
+                      "m": 0.0,
+                      "y": 0.0,
+                      "k": 0.0
+                    },
+                    {
+                      "kind": "process",
+                      "c": 0.0,
+                      "m": 1.0,
+                      "y": 0.0,
+                      "k": 0.0
+                    },
+                    {
+                      "kind": "spot",
+                      "name": "PANTONE 485 C",
+                      "alt_cmyk": [
+                        0.0,
+                        0.95,
+                        1.0,
+                        0.0
+                      ]
+                    },
+                    {
+                      "kind": "registration"
+                    }
+                  ]
+                },
+                "patch_size": {
+                  "w": "5mm",
+                  "h": "4mm"
+                },
+                "tint_steps": [
+                  0.25,
+                  0.5,
+                  0.75,
+                  1.0
+                ],
+                "gray_balance": true
+              },
+              "anchor": {
+                "kind": "sheet",
+                "anchor": "bottom",
+                "offset": {
+                  "x": "0mm",
+                  "y": "2mm"
+                }
+              },
+              "repeat": {
+                "kind": "per_side"
+              },
+              "visibility": {
+                "sides": "front",
+                "sheets": "first",
+                "parts": [
+                  "00000005-0000-4000-8000-000000000002"
+                ],
+                "condition": "sheet.index > 0"
+              },
+              "rotation": 0,
+              "shift": {
+                "x": "1mm",
+                "y": "sheet.index * 1mm"
+              },
+              "stacking": "above",
+              "color": {
+                "kind": "registration"
+              },
+              "layer": "Marken",
+              "knockout": "1mm",
+              "overprint": false
+            }
+          },
+          "enabled": true
+        },
+        {
+          "id": "00000008-0000-4000-8000-000000000002",
+          "def": {
+            "kind": "inline",
+            "def": {
+              "id": "mark.colorbar-auto",
+              "name": "Farbkeil Analyse",
+              "kind": {
+                "kind": "color_bar",
+                "patches": {
+                  "kind": "from_analysis"
+                },
+                "patch_size": {
+                  "w": "4mm",
+                  "h": "4mm"
+                },
+                "tint_steps": [],
+                "gray_balance": false
+              },
+              "anchor": {
+                "kind": "sheet",
+                "anchor": "top",
+                "offset": {
+                  "x": "0mm",
+                  "y": "-2mm"
+                }
+              },
+              "repeat": {
+                "kind": "per_sheet"
+              },
+              "visibility": {
+                "sides": "back",
+                "sheets": "last",
+                "parts": []
+              },
+              "rotation": 0,
+              "stacking": "above",
+              "color": {
+                "kind": "registration"
+              },
+              "overprint": false
+            }
+          },
+          "enabled": true
+        },
+        {
+          "id": "00000008-0000-4000-8000-000000000003",
+          "def": {
+            "kind": "inline",
+            "def": {
+              "id": "mark.registration-cross",
+              "name": "Passkreuz Kreis",
+              "kind": {
+                "kind": "registration",
+                "style": "cross_circle",
+                "size": "5mm"
+              },
+              "anchor": {
+                "kind": "printable_area",
+                "anchor": "bottom",
+                "offset": {
+                  "x": "0mm",
+                  "y": "4mm"
+                }
+              },
+              "repeat": {
+                "kind": "per_sheet"
+              },
+              "visibility": {
+                "sides": "both",
+                "sheets": "all",
+                "parts": []
+              },
+              "rotation": 0,
+              "stacking": "above",
+              "color": {
+                "kind": "registration"
+              },
+              "overprint": false
+            }
+          },
+          "enabled": true
+        },
+        {
+          "id": "00000008-0000-4000-8000-000000000004",
+          "def": {
+            "kind": "inline",
+            "def": {
+              "id": "mark.registration-c",
+              "name": "Passkreis",
+              "kind": {
+                "kind": "registration",
+                "style": "circle",
+                "size": "5mm"
+              },
+              "anchor": {
+                "kind": "cut_line",
+                "offset": {
+                  "x": "0mm",
+                  "y": "0mm"
+                }
+              },
+              "repeat": {
+                "kind": "per_cut_line"
+              },
+              "visibility": {
+                "sides": "both",
+                "sheets": "all",
+                "parts": []
+              },
+              "rotation": 0,
+              "stacking": "above",
+              "color": {
+                "kind": "registration"
+              },
+              "overprint": false
+            }
+          },
+          "enabled": true
+        },
+        {
+          "id": "00000008-0000-4000-8000-000000000005",
+          "def": {
+            "kind": "inline",
+            "def": {
+              "id": "mark.registration-x",
+              "name": "Kreuz",
+              "kind": {
+                "kind": "registration",
+                "style": "cross",
+                "size": "5mm"
+              },
+              "anchor": {
+                "kind": "sheet",
+                "anchor": "bottom_right",
+                "offset": {
+                  "x": "-5mm",
+                  "y": "5mm"
+                }
+              },
+              "repeat": {
+                "kind": "per_sheet"
+              },
+              "visibility": {
+                "sides": "both",
+                "sheets": "all",
+                "parts": []
+              },
+              "rotation": 0,
+              "stacking": "above",
+              "color": {
+                "kind": "registration"
+              },
+              "overprint": false
+            }
+          },
+          "enabled": true
+        }
+      ],
+      "gutters": {
+        "between_columns": "0pt",
+        "between_rows": "0pt"
+      },
+      "creep": {
+        "method": {
+          "kind": "off"
+        },
+        "amount": {
+          "kind": "from_paper",
+          "factor": 1.0,
+          "model": "linear"
+        }
+      },
+      "alignment": {
+        "kind": "center"
+      },
+      "overrides": []
+    },
+    {
+      "id": "00000006-0000-4000-8000-000000000008",
+      "name": "Nutzen Zeilen",
+      "parts": [
+        "00000005-0000-4000-8000-000000000006"
+      ],
+      "sheet": {
+        "orientation": "portrait",
+        "sheet_size": {
+          "kind": "from_layout",
+          "margins": {
+            "left": "0pt",
+            "right": "0pt",
+            "top": "0pt",
+            "bottom": "0pt"
+          }
+        },
+        "work_style": "simplex",
+        "grain": "long",
+        "gripper": "0pt",
+        "side_lay": "left"
+      },
+      "generator": {
+        "kind": "step_repeat",
+        "rows": "auto",
+        "cols": 2,
+        "slot_size": {
+          "w": "148mm",
+          "h": "210mm"
+        },
+        "rotation": {
+          "kind": "auto_best"
+        },
+        "spacing": {
+          "kind": "gutters",
+          "h": "6mm",
+          "v": "6mm"
+        },
+        "front": {
+          "kind": "per_row"
+        },
+        "back": {
+          "kind": "none"
+        },
+        "fill_last_sheet": "blank"
+      },
+      "assignment": {
+        "rules": []
+      },
+      "marks": [
+        {
+          "id": "00000008-0000-4000-8000-000000000001",
+          "def": {
+            "kind": "inline",
+            "def": {
+              "id": "mark.text-inline",
+              "name": "Kolumnentitel",
+              "kind": {
+                "kind": "text",
+                "template": "{job.name} – Bogen {sheet.index:02} von {sheet.count}",
+                "font": "Helvetica",
+                "size": "6pt",
+                "align": "center",
+                "frame": {
+                  "w": "100mm",
+                  "h": "8mm"
+                },
+                "wrap": true,
+                "fit": "shrink"
+              },
+              "anchor": {
+                "kind": "sheet",
+                "anchor": "top",
+                "offset": {
+                  "x": "0mm",
+                  "y": "-6mm"
+                }
+              },
+              "repeat": {
+                "kind": "per_sheet"
+              },
+              "visibility": {
+                "sides": "both",
+                "sheets": "all",
+                "parts": []
+              },
+              "rotation": 0,
+              "stacking": "above",
+              "color": {
+                "kind": "registration"
+              },
+              "overprint": false
+            }
+          },
+          "enabled": true
+        },
+        {
+          "id": "00000008-0000-4000-8000-000000000002",
+          "def": {
+            "kind": "inline",
+            "def": {
+              "id": "mark.text-left",
+              "name": "Text links",
+              "kind": {
+                "kind": "text",
+                "template": "Auftrag {job.order_number}",
+                "font": "Helvetica",
+                "size": "6pt",
+                "align": "left",
+                "wrap": false,
+                "fit": "none"
+              },
+              "anchor": {
+                "kind": "sheet",
+                "anchor": "top_left",
+                "offset": {
+                  "x": "0mm",
+                  "y": "0mm"
+                }
+              },
+              "repeat": {
+                "kind": "per_sheet"
+              },
+              "visibility": {
+                "sides": "both",
+                "sheets": "all",
+                "parts": []
+              },
+              "rotation": 0,
+              "stacking": "above",
+              "color": {
+                "kind": "registration"
+              },
+              "overprint": false
+            }
+          },
+          "enabled": true
+        },
+        {
+          "id": "00000008-0000-4000-8000-000000000003",
+          "def": {
+            "kind": "inline",
+            "def": {
+              "id": "mark.text-right",
+              "name": "Text rechts",
+              "kind": {
+                "kind": "text",
+                "template": "{date:%Y-%m-%d}",
+                "font": "Helvetica",
+                "size": "6pt",
+                "align": "right",
+                "wrap": false,
+                "fit": "none"
+              },
+              "anchor": {
+                "kind": "sheet",
+                "anchor": "top_right",
+                "offset": {
+                  "x": "0mm",
+                  "y": "0mm"
+                }
+              },
+              "repeat": {
+                "kind": "per_sheet"
+              },
+              "visibility": {
+                "sides": "both",
+                "sheets": "all",
+                "parts": []
+              },
+              "rotation": 0,
+              "stacking": "above",
+              "color": {
+                "kind": "registration"
+              },
+              "overprint": false
+            }
+          },
+          "enabled": true
+        },
+        {
+          "id": "00000008-0000-4000-8000-000000000004",
+          "def": {
+            "kind": "inline",
+            "def": {
+              "id": "mark.numbering-inline",
+              "name": "Nummerierung",
+              "kind": {
+                "kind": "numbering",
+                "start": 1,
+                "end": 5000,
+                "step": 1,
+                "digits": 6,
+                "prefix": "Nr. ",
+                "suffix": "",
+                "font": "Courier",
+                "size": "8pt"
+              },
+              "anchor": {
+                "kind": "slot",
+                "at": {
+                  "kind": "point",
+                  "anchor": "bottom_right"
+                },
+                "offset": {
+                  "x": "-3mm",
+                  "y": "3mm"
+                }
+              },
+              "repeat": {
+                "kind": "per_slot"
+              },
+              "visibility": {
+                "sides": "both",
+                "sheets": "all",
+                "parts": []
+              },
+              "rotation": 0,
+              "stacking": "above",
+              "color": {
+                "kind": "process",
+                "c": 0.0,
+                "m": 1.0,
+                "y": 1.0,
+                "k": 0.0
+              },
+              "overprint": false
+            }
+          },
+          "enabled": true
+        }
+      ],
+      "gutters": {
+        "between_columns": "0pt",
+        "between_rows": "0pt"
+      },
+      "creep": {
+        "method": {
+          "kind": "off"
+        },
+        "amount": {
+          "kind": "from_paper",
+          "factor": 1.0,
+          "model": "linear"
+        }
+      },
+      "alignment": {
+        "kind": "center"
+      },
+      "overrides": []
+    },
+    {
+      "id": "00000006-0000-4000-8000-000000000009",
+      "name": "Nutzen Spalten",
+      "parts": [
+        "00000005-0000-4000-8000-000000000006"
+      ],
+      "sheet": {
+        "orientation": "portrait",
+        "sheet_size": {
+          "kind": "from_layout",
+          "margins": {
+            "left": "0pt",
+            "right": "0pt",
+            "top": "0pt",
+            "bottom": "0pt"
+          }
+        },
+        "work_style": "simplex",
+        "grain": "long",
+        "gripper": "0pt",
+        "side_lay": "left"
+      },
+      "generator": {
+        "kind": "step_repeat",
+        "rows": 2,
+        "cols": 2,
+        "slot_size": {
+          "w": "148mm",
+          "h": "210mm"
+        },
+        "rotation": {
+          "kind": "fixed",
+          "rotation": 0
+        },
+        "spacing": {
+          "kind": "gutters",
+          "h": "0pt",
+          "v": "0pt"
+        },
+        "front": {
+          "kind": "per_col"
+        },
+        "back": {
+          "kind": "duplex_pairs"
+        },
+        "fill_last_sheet": "blank"
+      },
+      "assignment": {
+        "rules": []
+      },
+      "marks": [],
+      "gutters": {
+        "between_columns": "0pt",
+        "between_rows": "0pt"
+      },
+      "creep": {
+        "method": {
+          "kind": "off"
+        },
+        "amount": {
+          "kind": "from_paper",
+          "factor": 1.0,
+          "model": "linear"
+        }
+      },
+      "alignment": {
+        "kind": "center"
+      },
+      "overrides": []
+    },
+    {
+      "id": "00000006-0000-4000-8000-00000000000a",
+      "name": "Nutzen Matrix",
+      "parts": [
+        "00000005-0000-4000-8000-000000000006"
+      ],
+      "sheet": {
+        "orientation": "portrait",
+        "sheet_size": {
+          "kind": "from_layout",
+          "margins": {
+            "left": "0pt",
+            "right": "0pt",
+            "top": "0pt",
+            "bottom": "0pt"
+          }
+        },
+        "work_style": "simplex",
+        "grain": "long",
+        "gripper": "0pt",
+        "side_lay": "left"
+      },
+      "generator": {
+        "kind": "step_repeat",
+        "rows": 2,
+        "cols": 2,
+        "slot_size": {
+          "w": "148mm",
+          "h": "210mm"
+        },
+        "rotation": {
+          "kind": "fixed",
+          "rotation": 90
+        },
+        "spacing": {
+          "kind": "gutters",
+          "h": "0pt",
+          "v": "0pt"
+        },
+        "front": {
+          "kind": "matrix",
+          "cells": [
+            [
+              0,
+              1
+            ],
+            [
+              null,
+              0
+            ]
+          ]
+        },
+        "back": {
+          "kind": "matrix",
+          "cells": [
+            [
+              1,
+              0
+            ],
+            [
+              0,
+              null
+            ]
+          ]
+        },
+        "fill_last_sheet": "blank"
+      },
+      "assignment": {
+        "rules": []
+      },
+      "marks": [],
+      "gutters": {
+        "between_columns": "0pt",
+        "between_rows": "0pt"
+      },
+      "creep": {
+        "method": {
+          "kind": "off"
+        },
+        "amount": {
+          "kind": "from_paper",
+          "factor": 1.0,
+          "model": "linear"
+        }
+      },
+      "alignment": {
+        "kind": "center"
+      },
+      "overrides": []
+    },
+    {
+      "id": "00000006-0000-4000-8000-00000000000b",
+      "name": "Nutzen Gleich",
+      "parts": [
+        "00000005-0000-4000-8000-000000000006"
+      ],
+      "sheet": {
+        "orientation": "portrait",
+        "sheet_size": {
+          "kind": "from_layout",
+          "margins": {
+            "left": "0pt",
+            "right": "0pt",
+            "top": "0pt",
+            "bottom": "0pt"
+          }
+        },
+        "work_style": "simplex",
+        "grain": "long",
+        "gripper": "0pt",
+        "side_lay": "left"
+      },
+      "generator": {
+        "kind": "step_repeat",
+        "rows": "auto",
+        "cols": "auto",
+        "slot_size": {
+          "w": "148mm",
+          "h": "210mm"
+        },
+        "rotation": {
+          "kind": "fixed",
+          "rotation": 0
+        },
+        "spacing": {
+          "kind": "gutters",
+          "h": "0pt",
+          "v": "0pt"
+        },
+        "front": {
+          "kind": "same_page"
+        },
+        "back": {
+          "kind": "duplex_pairs"
+        },
+        "fill_last_sheet": "blank"
+      },
+      "assignment": {
+        "rules": []
+      },
+      "marks": [],
+      "gutters": {
+        "between_columns": "0pt",
+        "between_rows": "0pt"
+      },
+      "creep": {
+        "method": {
+          "kind": "off"
+        },
+        "amount": {
+          "kind": "from_paper",
+          "factor": 1.0,
+          "model": "linear"
+        }
+      },
+      "alignment": {
+        "kind": "center"
+      },
+      "overrides": []
+    },
+    {
+      "id": "00000006-0000-4000-8000-00000000000c",
+      "name": "Stapelschnitt",
+      "parts": [
+        "00000005-0000-4000-8000-000000000006"
+      ],
+      "sheet": {
+        "orientation": "portrait",
+        "sheet_size": {
+          "kind": "from_layout",
+          "margins": {
+            "left": "0pt",
+            "right": "0pt",
+            "top": "0pt",
+            "bottom": "0pt"
+          }
+        },
+        "work_style": "simplex",
+        "grain": "long",
+        "gripper": "0pt",
+        "side_lay": "left"
+      },
+      "generator": {
+        "kind": "cut_stack",
+        "rows": 3,
+        "cols": 2,
+        "slot_size": {
+          "w": "90mm",
+          "h": "50mm"
+        },
+        "stack_order": "snake",
+        "max_stack": 500,
+        "blank_slots": "spread",
+        "duplex": true,
+        "copies": 2,
+        "items_per_slot": 2,
+        "sequential_lanes": 2,
+        "lane_axis": "cols"
+      },
+      "assignment": {
+        "rules": []
+      },
+      "marks": [
+        {
+          "id": "00000008-0000-4000-8000-000000000001",
+          "def": {
+            "kind": "inline",
+            "def": {
+              "id": "mark.barcode-0",
+              "name": "Barcode 0",
+              "kind": {
+                "kind": "barcode",
+                "symbology": {
+                  "kind": "code128"
+                },
+                "data": "{job.order_number}",
+                "size": {
+                  "w": "30mm",
+                  "h": "10mm"
+                },
+                "quiet_zone": "2mm"
+              },
+              "anchor": {
+                "kind": "sheet",
+                "anchor": "bottom_left",
+                "offset": {
+                  "x": "0mm",
+                  "y": "0mm"
+                }
+              },
+              "repeat": {
+                "kind": "per_sheet"
+              },
+              "visibility": {
+                "sides": "both",
+                "sheets": "all",
+                "parts": []
+              },
+              "rotation": 0,
+              "stacking": "above",
+              "color": {
+                "kind": "registration"
+              },
+              "overprint": false
+            }
+          },
+          "enabled": true
+        },
+        {
+          "id": "00000008-0000-4000-8000-000000000002",
+          "def": {
+            "kind": "inline",
+            "def": {
+              "id": "mark.barcode-1",
+              "name": "Barcode 1",
+              "kind": {
+                "kind": "barcode",
+                "symbology": {
+                  "kind": "ean13"
+                },
+                "data": "{job.order_number}",
+                "size": {
+                  "w": "30mm",
+                  "h": "10mm"
+                },
+                "quiet_zone": "2mm"
+              },
+              "anchor": {
+                "kind": "sheet",
+                "anchor": "bottom_left",
+                "offset": {
+                  "x": "0mm",
+                  "y": "0mm"
+                }
+              },
+              "repeat": {
+                "kind": "per_sheet"
+              },
+              "visibility": {
+                "sides": "both",
+                "sheets": "all",
+                "parts": []
+              },
+              "rotation": 0,
+              "stacking": "above",
+              "color": {
+                "kind": "registration"
+              },
+              "overprint": false
+            }
+          },
+          "enabled": true
+        },
+        {
+          "id": "00000008-0000-4000-8000-000000000003",
+          "def": {
+            "kind": "inline",
+            "def": {
+              "id": "mark.barcode-2",
+              "name": "Barcode 2",
+              "kind": {
+                "kind": "barcode",
+                "symbology": {
+                  "kind": "ean8"
+                },
+                "data": "{job.order_number}",
+                "size": {
+                  "w": "30mm",
+                  "h": "10mm"
+                },
+                "quiet_zone": "2mm"
+              },
+              "anchor": {
+                "kind": "sheet",
+                "anchor": "bottom_left",
+                "offset": {
+                  "x": "0mm",
+                  "y": "0mm"
+                }
+              },
+              "repeat": {
+                "kind": "per_sheet"
+              },
+              "visibility": {
+                "sides": "both",
+                "sheets": "all",
+                "parts": []
+              },
+              "rotation": 0,
+              "stacking": "above",
+              "color": {
+                "kind": "registration"
+              },
+              "overprint": false
+            }
+          },
+          "enabled": true
+        },
+        {
+          "id": "00000008-0000-4000-8000-000000000004",
+          "def": {
+            "kind": "inline",
+            "def": {
+              "id": "mark.barcode-3",
+              "name": "Barcode 3",
+              "kind": {
+                "kind": "barcode",
+                "symbology": {
+                  "kind": "upc_a"
+                },
+                "data": "{job.order_number}",
+                "size": {
+                  "w": "30mm",
+                  "h": "10mm"
+                },
+                "quiet_zone": "2mm"
+              },
+              "anchor": {
+                "kind": "sheet",
+                "anchor": "bottom_left",
+                "offset": {
+                  "x": "0mm",
+                  "y": "0mm"
+                }
+              },
+              "repeat": {
+                "kind": "per_sheet"
+              },
+              "visibility": {
+                "sides": "both",
+                "sheets": "all",
+                "parts": []
+              },
+              "rotation": 0,
+              "stacking": "above",
+              "color": {
+                "kind": "registration"
+              },
+              "overprint": false
+            }
+          },
+          "enabled": true
+        },
+        {
+          "id": "00000008-0000-4000-8000-000000000005",
+          "def": {
+            "kind": "inline",
+            "def": {
+              "id": "mark.barcode-4",
+              "name": "Barcode 4",
+              "kind": {
+                "kind": "barcode",
+                "symbology": {
+                  "kind": "code39"
+                },
+                "data": "{job.order_number}",
+                "size": {
+                  "w": "30mm",
+                  "h": "10mm"
+                },
+                "quiet_zone": "2mm"
+              },
+              "anchor": {
+                "kind": "sheet",
+                "anchor": "bottom_left",
+                "offset": {
+                  "x": "0mm",
+                  "y": "0mm"
+                }
+              },
+              "repeat": {
+                "kind": "per_sheet"
+              },
+              "visibility": {
+                "sides": "both",
+                "sheets": "all",
+                "parts": []
+              },
+              "rotation": 0,
+              "stacking": "above",
+              "color": {
+                "kind": "registration"
+              },
+              "overprint": false
+            }
+          },
+          "enabled": true
+        },
+        {
+          "id": "00000008-0000-4000-8000-000000000006",
+          "def": {
+            "kind": "inline",
+            "def": {
+              "id": "mark.barcode-5",
+              "name": "Barcode 5",
+              "kind": {
+                "kind": "barcode",
+                "symbology": {
+                  "kind": "itf14"
+                },
+                "data": "{job.order_number}",
+                "size": {
+                  "w": "30mm",
+                  "h": "10mm"
+                },
+                "quiet_zone": "2mm"
+              },
+              "anchor": {
+                "kind": "sheet",
+                "anchor": "bottom_left",
+                "offset": {
+                  "x": "0mm",
+                  "y": "0mm"
+                }
+              },
+              "repeat": {
+                "kind": "per_sheet"
+              },
+              "visibility": {
+                "sides": "both",
+                "sheets": "all",
+                "parts": []
+              },
+              "rotation": 0,
+              "stacking": "above",
+              "color": {
+                "kind": "registration"
+              },
+              "overprint": false
+            }
+          },
+          "enabled": true
+        },
+        {
+          "id": "00000008-0000-4000-8000-000000000007",
+          "def": {
+            "kind": "inline",
+            "def": {
+              "id": "mark.barcode-6",
+              "name": "Barcode 6",
+              "kind": {
+                "kind": "barcode",
+                "symbology": {
+                  "kind": "data_matrix"
+                },
+                "data": "{job.order_number}",
+                "size": {
+                  "w": "30mm",
+                  "h": "10mm"
+                },
+                "quiet_zone": "2mm"
+              },
+              "anchor": {
+                "kind": "sheet",
+                "anchor": "bottom_left",
+                "offset": {
+                  "x": "0mm",
+                  "y": "0mm"
+                }
+              },
+              "repeat": {
+                "kind": "per_sheet"
+              },
+              "visibility": {
+                "sides": "both",
+                "sheets": "all",
+                "parts": []
+              },
+              "rotation": 0,
+              "stacking": "above",
+              "color": {
+                "kind": "registration"
+              },
+              "overprint": false
+            }
+          },
+          "enabled": true
+        },
+        {
+          "id": "00000008-0000-4000-8000-000000000008",
+          "def": {
+            "kind": "inline",
+            "def": {
+              "id": "mark.barcode-7",
+              "name": "Barcode 7",
+              "kind": {
+                "kind": "barcode",
+                "symbology": {
+                  "kind": "qr"
+                },
+                "data": "{job.order_number}",
+                "size": {
+                  "w": "30mm",
+                  "h": "10mm"
+                },
+                "quiet_zone": "2mm"
+              },
+              "anchor": {
+                "kind": "sheet",
+                "anchor": "bottom_left",
+                "offset": {
+                  "x": "0mm",
+                  "y": "0mm"
+                }
+              },
+              "repeat": {
+                "kind": "per_sheet"
+              },
+              "visibility": {
+                "sides": "both",
+                "sheets": "all",
+                "parts": []
+              },
+              "rotation": 0,
+              "stacking": "above",
+              "color": {
+                "kind": "registration"
+              },
+              "overprint": false
+            }
+          },
+          "enabled": true
+        },
+        {
+          "id": "00000008-0000-4000-8000-000000000009",
+          "def": {
+            "kind": "inline",
+            "def": {
+              "id": "mark.barcode-8",
+              "name": "Barcode 8",
+              "kind": {
+                "kind": "barcode",
+                "symbology": {
+                  "kind": "pdf417"
+                },
+                "data": "{job.order_number}",
+                "size": {
+                  "w": "30mm",
+                  "h": "10mm"
+                },
+                "quiet_zone": "2mm"
+              },
+              "anchor": {
+                "kind": "sheet",
+                "anchor": "bottom_left",
+                "offset": {
+                  "x": "0mm",
+                  "y": "0mm"
+                }
+              },
+              "repeat": {
+                "kind": "per_sheet"
+              },
+              "visibility": {
+                "sides": "both",
+                "sheets": "all",
+                "parts": []
+              },
+              "rotation": 0,
+              "stacking": "above",
+              "color": {
+                "kind": "registration"
+              },
+              "overprint": false
+            }
+          },
+          "enabled": true
+        },
+        {
+          "id": "00000008-0000-4000-8000-00000000000a",
+          "def": {
+            "kind": "inline",
+            "def": {
+              "id": "mark.barcode-9",
+              "name": "Barcode 9",
+              "kind": {
+                "kind": "barcode",
+                "symbology": {
+                  "kind": "aztec"
+                },
+                "data": "{job.order_number}",
+                "size": {
+                  "w": "30mm",
+                  "h": "10mm"
+                },
+                "quiet_zone": "2mm"
+              },
+              "anchor": {
+                "kind": "sheet",
+                "anchor": "bottom_left",
+                "offset": {
+                  "x": "0mm",
+                  "y": "0mm"
+                }
+              },
+              "repeat": {
+                "kind": "per_sheet"
+              },
+              "visibility": {
+                "sides": "both",
+                "sheets": "all",
+                "parts": []
+              },
+              "rotation": 0,
+              "stacking": "above",
+              "color": {
+                "kind": "registration"
+              },
+              "overprint": false
+            }
+          },
+          "enabled": true
+        },
+        {
+          "id": "00000008-0000-4000-8000-00000000000b",
+          "def": {
+            "kind": "inline",
+            "def": {
+              "id": "mark.barcode-10",
+              "name": "Barcode 10",
+              "kind": {
+                "kind": "barcode",
+                "symbology": {
+                  "kind": "other",
+                  "zint": 58
+                },
+                "data": "{job.order_number}",
+                "size": {
+                  "w": "30mm",
+                  "h": "10mm"
+                },
+                "quiet_zone": "2mm"
+              },
+              "anchor": {
+                "kind": "sheet",
+                "anchor": "bottom_left",
+                "offset": {
+                  "x": "0mm",
+                  "y": "0mm"
+                }
+              },
+              "repeat": {
+                "kind": "per_sheet"
+              },
+              "visibility": {
+                "sides": "both",
+                "sheets": "all",
+                "parts": []
+              },
+              "rotation": 0,
+              "stacking": "above",
+              "color": {
+                "kind": "registration"
+              },
+              "overprint": false
+            }
+          },
+          "enabled": true
+        }
+      ],
+      "gutters": {
+        "between_columns": "0pt",
+        "between_rows": "0pt"
+      },
+      "creep": {
+        "method": {
+          "kind": "off"
+        },
+        "amount": {
+          "kind": "from_paper",
+          "factor": 1.0,
+          "model": "linear"
+        }
+      },
+      "alignment": {
+        "kind": "center"
+      },
+      "overrides": []
+    },
+    {
+      "id": "00000006-0000-4000-8000-00000000000d",
+      "name": "Stapelschnitt 2",
+      "parts": [
+        "00000005-0000-4000-8000-000000000006"
+      ],
+      "sheet": {
+        "orientation": "portrait",
+        "sheet_size": {
+          "kind": "from_layout",
+          "margins": {
+            "left": "0pt",
+            "right": "0pt",
+            "top": "0pt",
+            "bottom": "0pt"
+          }
+        },
+        "work_style": "simplex",
+        "grain": "long",
+        "gripper": "0pt",
+        "side_lay": "left"
+      },
+      "generator": {
+        "kind": "cut_stack",
+        "rows": 2,
+        "cols": 2,
+        "slot_size": {
+          "w": "90mm",
+          "h": "50mm"
+        },
+        "stack_order": "col_major",
+        "blank_slots": "at_end",
+        "duplex": false,
+        "copies": 1,
+        "items_per_slot": 1,
+        "sequential_lanes": 0,
+        "lane_axis": "rows"
+      },
+      "assignment": {
+        "rules": []
+      },
+      "marks": [],
+      "gutters": {
+        "between_columns": "0pt",
+        "between_rows": "0pt"
+      },
+      "creep": {
+        "method": {
+          "kind": "off"
+        },
+        "amount": {
+          "kind": "from_paper",
+          "factor": 1.0,
+          "model": "linear"
+        }
+      },
+      "alignment": {
+        "kind": "center"
+      },
+      "overrides": []
+    },
+    {
+      "id": "00000006-0000-4000-8000-00000000000e",
+      "name": "Stapelschnitt 3",
+      "parts": [
+        "00000005-0000-4000-8000-000000000006"
+      ],
+      "sheet": {
+        "orientation": "portrait",
+        "sheet_size": {
+          "kind": "from_layout",
+          "margins": {
+            "left": "0pt",
+            "right": "0pt",
+            "top": "0pt",
+            "bottom": "0pt"
+          }
+        },
+        "work_style": "simplex",
+        "grain": "long",
+        "gripper": "0pt",
+        "side_lay": "left"
+      },
+      "generator": {
+        "kind": "cut_stack",
+        "rows": 1,
+        "cols": 1,
+        "slot_size": {
+          "w": "90mm",
+          "h": "50mm"
+        },
+        "stack_order": "row_major",
+        "blank_slots": "at_end",
+        "duplex": false,
+        "copies": 1,
+        "items_per_slot": 1,
+        "sequential_lanes": 0,
+        "lane_axis": "rows"
+      },
+      "assignment": {
+        "rules": []
+      },
+      "marks": [],
+      "gutters": {
+        "between_columns": "0pt",
+        "between_rows": "0pt"
+      },
+      "creep": {
+        "method": {
+          "kind": "off"
+        },
+        "amount": {
+          "kind": "from_paper",
+          "factor": 1.0,
+          "model": "linear"
+        }
+      },
+      "alignment": {
+        "kind": "center"
+      },
+      "overrides": []
+    },
+    {
+      "id": "00000006-0000-4000-8000-00000000000f",
+      "name": "Mehrfachnutzen",
+      "parts": [
+        "00000005-0000-4000-8000-000000000006"
+      ],
+      "sheet": {
+        "orientation": "portrait",
+        "sheet_size": {
+          "kind": "from_layout",
+          "margins": {
+            "left": "0pt",
+            "right": "0pt",
+            "top": "0pt",
+            "bottom": "0pt"
+          }
+        },
+        "work_style": "simplex",
+        "grain": "long",
+        "gripper": "0pt",
+        "side_lay": "left"
+      },
+      "generator": {
+        "kind": "n_up_sequential",
+        "rows": 2,
+        "cols": 3,
+        "slot_size": {
+          "w": "99mm",
+          "h": "210mm"
+        },
+        "order": {
+          "kind": "custom",
+          "order": [
+            0,
+            3,
+            1,
+            4,
+            2,
+            5
+          ]
+        },
+        "copies_per_page": 2,
+        "fill_last_sheet": "cycle",
+        "duplex_mode": "duplex_pairs"
+      },
+      "assignment": {
+        "rules": []
+      },
+      "marks": [
+        {
+          "id": "00000008-0000-4000-8000-000000000001",
+          "def": {
+            "kind": "inline",
+            "def": {
+              "id": "mark.shape-line",
+              "name": "Linie",
+              "kind": {
+                "kind": "shape",
+                "geom": {
+                  "kind": "line",
+                  "to": {
+                    "x": "10mm",
+                    "y": "0mm"
+                  }
+                },
+                "stroke": "0.5pt",
+                "fill": false
+              },
+              "anchor": {
+                "kind": "sheet",
+                "anchor": "center",
+                "offset": {
+                  "x": "0mm",
+                  "y": "0mm"
+                }
+              },
+              "repeat": {
+                "kind": "per_sheet"
+              },
+              "visibility": {
+                "sides": "both",
+                "sheets": "all",
+                "parts": []
+              },
+              "rotation": 0,
+              "stacking": "above",
+              "color": {
+                "kind": "registration"
+              },
+              "overprint": false
+            }
+          },
+          "enabled": true
+        },
+        {
+          "id": "00000008-0000-4000-8000-000000000002",
+          "def": {
+            "kind": "inline",
+            "def": {
+              "id": "mark.shape-rect",
+              "name": "Rechteck",
+              "kind": {
+                "kind": "shape",
+                "geom": {
+                  "kind": "rect",
+                  "size": {
+                    "w": "10mm",
+                    "h": "5mm"
+                  }
+                },
+                "fill": true
+              },
+              "anchor": {
+                "kind": "sheet",
+                "anchor": "center",
+                "offset": {
+                  "x": "0mm",
+                  "y": "0mm"
+                }
+              },
+              "repeat": {
+                "kind": "per_sheet"
+              },
+              "visibility": {
+                "sides": "both",
+                "sheets": "all",
+                "parts": []
+              },
+              "rotation": 0,
+              "stacking": "above",
+              "color": {
+                "kind": "registration"
+              },
+              "overprint": false
+            }
+          },
+          "enabled": true
+        },
+        {
+          "id": "00000008-0000-4000-8000-000000000003",
+          "def": {
+            "kind": "inline",
+            "def": {
+              "id": "mark.shape-strip",
+              "name": "Streifen",
+              "kind": {
+                "kind": "shape",
+                "geom": {
+                  "kind": "strip",
+                  "edge": "bottom",
+                  "thickness": "2mm"
+                },
+                "stroke": "0.25pt",
+                "fill": true
+              },
+              "anchor": {
+                "kind": "sheet",
+                "anchor": "center",
+                "offset": {
+                  "x": "0mm",
+                  "y": "0mm"
+                }
+              },
+              "repeat": {
+                "kind": "per_sheet"
+              },
+              "visibility": {
+                "sides": "both",
+                "sheets": "all",
+                "parts": []
+              },
+              "rotation": 0,
+              "stacking": "above",
+              "color": {
+                "kind": "registration"
+              },
+              "overprint": false
+            }
+          },
+          "enabled": true
+        },
+        {
+          "id": "00000008-0000-4000-8000-000000000004",
+          "def": {
+            "kind": "inline",
+            "def": {
+              "id": "mark.shape-ellipse",
+              "name": "Ellipse",
+              "kind": {
+                "kind": "shape",
+                "geom": {
+                  "kind": "ellipse",
+                  "size": {
+                    "w": "8mm",
+                    "h": "8mm"
+                  }
+                },
+                "fill": false
+              },
+              "anchor": {
+                "kind": "sheet",
+                "anchor": "center",
+                "offset": {
+                  "x": "0mm",
+                  "y": "0mm"
+                }
+              },
+              "repeat": {
+                "kind": "per_sheet"
+              },
+              "visibility": {
+                "sides": "both",
+                "sheets": "all",
+                "parts": []
+              },
+              "rotation": 0,
+              "stacking": "above",
+              "color": {
+                "kind": "registration"
+              },
+              "overprint": false
+            }
+          },
+          "enabled": true
+        },
+        {
+          "id": "00000008-0000-4000-8000-000000000005",
+          "def": {
+            "kind": "inline",
+            "def": {
+              "id": "mark.image-inline",
+              "name": "Logo",
+              "kind": {
+                "kind": "image",
+                "path": "logos/druckerei.png",
+                "back": "mirrored"
+              },
+              "anchor": {
+                "kind": "sheet",
+                "anchor": "bottom_right",
+                "offset": {
+                  "x": "0mm",
+                  "y": "0mm"
+                }
+              },
+              "repeat": {
+                "kind": "per_sheet"
+              },
+              "visibility": {
+                "sides": "both",
+                "sheets": "all",
+                "parts": []
+              },
+              "rotation": 0,
+              "stacking": "above",
+              "color": {
+                "kind": "registration"
+              },
+              "overprint": false
+            }
+          },
+          "enabled": true
+        },
+        {
+          "id": "00000008-0000-4000-8000-000000000006",
+          "def": {
+            "kind": "inline",
+            "def": {
+              "id": "mark.pdfmark-inline",
+              "name": "PDF-Marke",
+              "kind": {
+                "kind": "pdf_mark",
+                "source": "marken/kontrollleiste.pdf",
+                "page": 0,
+                "back": "same"
+              },
+              "anchor": {
+                "kind": "layout_block",
+                "anchor": "bottom",
+                "offset": {
+                  "x": "0mm",
+                  "y": "0mm"
+                }
+              },
+              "repeat": {
+                "kind": "per_sheet"
+              },
+              "visibility": {
+                "sides": "both",
+                "sheets": "all",
+                "parts": []
+              },
+              "rotation": 0,
+              "stacking": "above",
+              "color": {
+                "kind": "registration"
+              },
+              "overprint": false
+            }
+          },
+          "enabled": true
+        },
+        {
+          "id": "00000008-0000-4000-8000-000000000007",
+          "def": {
+            "kind": "inline",
+            "def": {
+              "id": "mark.cutter-inline",
+              "name": "Schneideplotter",
+              "kind": {
+                "kind": "cutter_registration",
+                "profile": "cutter.zund-s3"
+              },
+              "anchor": {
+                "kind": "sheet",
+                "anchor": "top_right",
+                "offset": {
+                  "x": "0mm",
+                  "y": "0mm"
+                }
+              },
+              "repeat": {
+                "kind": "per_sheet"
+              },
+              "visibility": {
+                "sides": "both",
+                "sheets": "all",
+                "parts": []
+              },
+              "rotation": 0,
+              "stacking": "above",
+              "color": {
+                "kind": "registration"
+              },
+              "overprint": false
+            }
+          },
+          "enabled": true
+        },
+        {
+          "id": "00000008-0000-4000-8000-000000000008",
+          "def": {
+            "kind": "inline",
+            "def": {
+              "id": "mark.anchor-slot",
+              "name": "Slot-Anker",
+              "kind": {
+                "kind": "center_mark",
+                "size": "3mm"
+              },
+              "anchor": {
+                "kind": "slot",
+                "at": {
+                  "kind": "point",
+                  "anchor": "top"
+                },
+                "offset": {
+                  "x": "0mm",
+                  "y": "0mm"
+                }
+              },
+              "repeat": {
+                "kind": "per_sheet"
+              },
+              "visibility": {
+                "sides": "both",
+                "sheets": "all",
+                "parts": []
+              },
+              "rotation": 0,
+              "stacking": "above",
+              "color": {
+                "kind": "registration"
+              },
+              "overprint": false
+            }
+          },
+          "enabled": true
+        }
+      ],
+      "gutters": {
+        "between_columns": "0pt",
+        "between_rows": "0pt"
+      },
+      "creep": {
+        "method": {
+          "kind": "off"
+        },
+        "amount": {
+          "kind": "from_paper",
+          "factor": 1.0,
+          "model": "linear"
+        }
+      },
+      "alignment": {
+        "kind": "center"
+      },
+      "overrides": []
+    },
+    {
+      "id": "00000006-0000-4000-8000-000000000010",
+      "name": "Mehrfachnutzen Z",
+      "parts": [
+        "00000005-0000-4000-8000-000000000006"
+      ],
+      "sheet": {
+        "orientation": "portrait",
+        "sheet_size": {
+          "kind": "from_layout",
+          "margins": {
+            "left": "0pt",
+            "right": "0pt",
+            "top": "0pt",
+            "bottom": "0pt"
+          }
+        },
+        "work_style": "simplex",
+        "grain": "long",
+        "gripper": "0pt",
+        "side_lay": "left"
+      },
+      "generator": {
+        "kind": "n_up_sequential",
+        "rows": 2,
+        "cols": 2,
+        "slot_size": {
+          "w": "99mm",
+          "h": "210mm"
+        },
+        "order": {
+          "kind": "z_row"
+        },
+        "copies_per_page": 1,
+        "fill_last_sheet": "blank",
+        "duplex_mode": "off"
+      },
+      "assignment": {
+        "rules": []
+      },
+      "marks": [],
+      "gutters": {
+        "between_columns": "0pt",
+        "between_rows": "0pt"
+      },
+      "creep": {
+        "method": {
+          "kind": "off"
+        },
+        "amount": {
+          "kind": "from_paper",
+          "factor": 1.0,
+          "model": "linear"
+        }
+      },
+      "alignment": {
+        "kind": "center"
+      },
+      "overrides": []
+    },
+    {
+      "id": "00000006-0000-4000-8000-000000000011",
+      "name": "Mehrfachnutzen N",
+      "parts": [
+        "00000005-0000-4000-8000-000000000006"
+      ],
+      "sheet": {
+        "orientation": "portrait",
+        "sheet_size": {
+          "kind": "from_layout",
+          "margins": {
+            "left": "0pt",
+            "right": "0pt",
+            "top": "0pt",
+            "bottom": "0pt"
+          }
+        },
+        "work_style": "simplex",
+        "grain": "long",
+        "gripper": "0pt",
+        "side_lay": "left"
+      },
+      "generator": {
+        "kind": "n_up_sequential",
+        "rows": 2,
+        "cols": 2,
+        "slot_size": {
+          "w": "99mm",
+          "h": "210mm"
+        },
+        "order": {
+          "kind": "n_col"
+        },
+        "copies_per_page": 1,
+        "fill_last_sheet": "blank",
+        "duplex_mode": "off"
+      },
+      "assignment": {
+        "rules": []
+      },
+      "marks": [],
+      "gutters": {
+        "between_columns": "0pt",
+        "between_rows": "0pt"
+      },
+      "creep": {
+        "method": {
+          "kind": "off"
+        },
+        "amount": {
+          "kind": "from_paper",
+          "factor": 1.0,
+          "model": "linear"
+        }
+      },
+      "alignment": {
+        "kind": "center"
+      },
+      "overrides": []
+    },
+    {
+      "id": "00000006-0000-4000-8000-000000000012",
+      "name": "Sammelform",
+      "parts": [
+        "00000005-0000-4000-8000-000000000001",
+        "00000005-0000-4000-8000-000000000006"
+      ],
+      "sheet": {
+        "orientation": "portrait",
+        "sheet_size": {
+          "kind": "from_layout",
+          "margins": {
+            "left": "0pt",
+            "right": "0pt",
+            "top": "0pt",
+            "bottom": "0pt"
+          }
+        },
+        "work_style": "simplex",
+        "grain": "long",
+        "gripper": "0pt",
+        "side_lay": "left"
+      },
+      "generator": {
+        "kind": "gang",
+        "items": [
+          {
+            "id": "00000009-0000-4000-8000-000000000001",
+            "product": "00000004-0000-4000-8000-000000000001",
+            "quantity": 2500,
+            "allow_rotation": false,
+            "priority": 1
+          },
+          {
+            "id": "00000009-0000-4000-8000-000000000002",
+            "product": "00000004-0000-4000-8000-000000000003",
+            "quantity": 10000,
+            "allow_rotation": true,
+            "priority": 0
+          }
+        ],
+        "strategy": "min_waste",
+        "guillotine_only": true
+      },
+      "assignment": {
+        "rules": []
+      },
+      "marks": [],
+      "gutters": {
+        "between_columns": "0pt",
+        "between_rows": "0pt"
+      },
+      "creep": {
+        "method": {
+          "kind": "off"
+        },
+        "amount": {
+          "kind": "from_paper",
+          "factor": 1.0,
+          "model": "linear"
+        }
+      },
+      "alignment": {
+        "kind": "center"
+      },
+      "overrides": []
+    },
+    {
+      "id": "00000006-0000-4000-8000-000000000013",
+      "name": "Sammelform 2",
+      "parts": [
+        "00000005-0000-4000-8000-000000000006"
+      ],
+      "sheet": {
+        "orientation": "portrait",
+        "sheet_size": {
+          "kind": "from_layout",
+          "margins": {
+            "left": "0pt",
+            "right": "0pt",
+            "top": "0pt",
+            "bottom": "0pt"
+          }
+        },
+        "work_style": "simplex",
+        "grain": "long",
+        "gripper": "0pt",
+        "side_lay": "left"
+      },
+      "generator": {
+        "kind": "gang",
+        "items": [
+          {
+            "id": "00000009-0000-4000-8000-000000000003",
+            "product": "00000004-0000-4000-8000-000000000003",
+            "quantity": 500,
+            "allow_rotation": true,
+            "priority": 0
+          }
+        ],
+        "strategy": "min_sheets",
+        "guillotine_only": false
+      },
+      "assignment": {
+        "rules": []
+      },
+      "marks": [],
+      "gutters": {
+        "between_columns": "0pt",
+        "between_rows": "0pt"
+      },
+      "creep": {
+        "method": {
+          "kind": "off"
+        },
+        "amount": {
+          "kind": "from_paper",
+          "factor": 1.0,
+          "model": "linear"
+        }
+      },
+      "alignment": {
+        "kind": "center"
+      },
+      "overrides": []
+    },
+    {
+      "id": "00000006-0000-4000-8000-000000000014",
+      "name": "Kacheln",
+      "parts": [
+        "00000005-0000-4000-8000-000000000005"
+      ],
+      "sheet": {
+        "orientation": "portrait",
+        "sheet_size": {
+          "kind": "from_layout",
+          "margins": {
+            "left": "0pt",
+            "right": "0pt",
+            "top": "0pt",
+            "bottom": "0pt"
+          }
+        },
+        "work_style": "simplex",
+        "grain": "long",
+        "gripper": "0pt",
+        "side_lay": "left"
+      },
+      "generator": {
+        "kind": "tiling",
+        "overlap": "10mm",
+        "glue_edge": "right",
+        "tile_order": "cols",
+        "labels": true
+      },
+      "assignment": {
+        "rules": []
+      },
+      "marks": [],
+      "gutters": {
+        "between_columns": "0pt",
+        "between_rows": "0pt"
+      },
+      "creep": {
+        "method": {
+          "kind": "off"
+        },
+        "amount": {
+          "kind": "from_paper",
+          "factor": 1.0,
+          "model": "linear"
+        }
+      },
+      "alignment": {
+        "kind": "center"
+      },
+      "overrides": []
+    },
+    {
+      "id": "00000006-0000-4000-8000-000000000015",
+      "name": "Kacheln 2",
+      "parts": [
+        "00000005-0000-4000-8000-000000000005"
+      ],
+      "sheet": {
+        "orientation": "portrait",
+        "sheet_size": {
+          "kind": "from_layout",
+          "margins": {
+            "left": "0pt",
+            "right": "0pt",
+            "top": "0pt",
+            "bottom": "0pt"
+          }
+        },
+        "work_style": "simplex",
+        "grain": "long",
+        "gripper": "0pt",
+        "side_lay": "left"
+      },
+      "generator": {
+        "kind": "tiling",
+        "overlap": "5mm",
+        "tile_order": "rows",
+        "labels": false
+      },
+      "assignment": {
+        "rules": []
+      },
+      "marks": [],
+      "gutters": {
+        "between_columns": "0pt",
+        "between_rows": "0pt"
+      },
+      "creep": {
+        "method": {
+          "kind": "off"
+        },
+        "amount": {
+          "kind": "from_paper",
+          "factor": 1.0,
+          "model": "linear"
+        }
+      },
+      "alignment": {
+        "kind": "center"
+      },
+      "overrides": []
+    },
+    {
+      "id": "00000006-0000-4000-8000-000000000016",
+      "name": "Manuell",
+      "parts": [
+        "00000005-0000-4000-8000-000000000006"
+      ],
+      "sheet": {
+        "orientation": "portrait",
+        "sheet_size": {
+          "kind": "from_layout",
+          "margins": {
+            "left": "0pt",
+            "right": "0pt",
+            "top": "0pt",
+            "bottom": "0pt"
+          }
+        },
+        "work_style": "simplex",
+        "grain": "long",
+        "gripper": "0pt",
+        "side_lay": "left"
+      },
+      "generator": {
+        "kind": "manual",
+        "slots": [
+          {
+            "id": "00000007-0000-4000-8000-000000000001",
+            "trim_rect": {
+              "x0": "10mm",
+              "y0": "10mm",
+              "x1": "108mm",
+              "y1": "220mm"
+            },
+            "rotation": 0,
+            "bleed": {
+              "source": {
+                "kind": "fixed",
+                "insets": {
+                  "left": "3mm",
+                  "right": "3mm",
+                  "top": "3mm",
+                  "bottom": "3mm"
+                }
+              }
+            },
+            "content": {
+              "kind": "page",
+              "page": "00000003-0000-4000-8000-000000000028"
+            },
+            "crop_marks": {
+              "top_left": true,
+              "top_right": false,
+              "bottom_left": true,
+              "bottom_right": false
+            },
+            "label": "Vorderseite"
+          },
+          {
+            "id": "00000007-0000-4000-8000-000000000002",
+            "trim_rect": {
+              "x0": "120mm",
+              "y0": "10mm",
+              "x1": "218mm",
+              "y1": "220mm"
+            },
+            "rotation": 12.5,
+            "bleed": {
+              "source": {
+                "kind": "from_page"
+              }
+            },
+            "content": {
+              "kind": "assigned",
+              "index": 1
+            },
+            "crop_marks": {
+              "top_left": true,
+              "top_right": true,
+              "bottom_left": true,
+              "bottom_right": true
+            }
+          },
+          {
+            "id": "00000007-0000-4000-8000-000000000003",
+            "trim_rect": {
+              "x0": "10mm",
+              "y0": "230mm",
+              "x1": "108mm",
+              "y1": "440mm"
+            },
+            "rotation": 270,
+            "bleed": {
+              "source": {
+                "kind": "from_page"
+              }
+            },
+            "content": {
+              "kind": "empty"
+            },
+            "crop_marks": {
+              "top_left": true,
+              "top_right": true,
+              "bottom_left": true,
+              "bottom_right": true
+            }
+          }
+        ]
+      },
+      "assignment": {
+        "rules": []
+      },
+      "marks": [
+        {
+          "id": "00000008-0000-4000-8000-000000000001",
+          "def": {
+            "kind": "library",
+            "id": "mark.crop-5mm"
+          },
+          "enabled": true
+        }
+      ],
+      "gutters": {
+        "between_columns": "0pt",
+        "between_rows": "0pt"
+      },
+      "creep": {
+        "method": {
+          "kind": "off"
+        },
+        "amount": {
+          "kind": "from_paper",
+          "factor": 1.0,
+          "model": "linear"
+        }
+      },
+      "alignment": {
+        "kind": "center"
+      },
+      "overrides": []
+    }
+  ],
+  "mark_sets": [
+    "markset.standard"
+  ],
+  "output": {
+    "profile": "output.pdfx4",
+    "standard": "pdf_x1a",
+    "file_name": "{job.name}-{layout.name}.pdf",
+    "split": "per_layout",
+    "marks_layer": true,
+    "output_intent": "ISO Coated v2 300%",
+    "separate_variable_data": false
+  },
+  "exports": {
+    "jdf": {
+      "version": "jdf17",
+      "file_name": "{job.name}.jdf"
+    },
+    "cip3": {
+      "file_name": "{job.name}.ppf"
+    },
+    "cut_data": {
+      "format": "dxf",
+      "file_name": "{job.name}.dxf"
+    },
+    "report": {
+      "file_name": "{job.name}-report.html"
+    }
+  },
+  "overrides": {
+    "presses": {
+      "press.digital-sra3": {
+        "id": "press.digital-sra3",
+        "name": "Digital SRA3",
+        "manufacturer": "",
+        "kind": "digital",
+        "min_sheet": {
+          "w": "297mm",
+          "h": "420mm"
+        },
+        "max_sheet": {
+          "w": "330mm",
+          "h": "488mm"
+        },
+        "gripper": "0pt",
+        "non_printable": {
+          "left": "0pt",
+          "right": "0pt",
+          "top": "0pt",
+          "bottom": "0pt"
+        },
+        "perfector": false,
+        "units": 4,
+        "duplex_turn": "long_edge",
+        "costs": {
+          "setup_per_form": 0.0,
+          "per_plate": 0.0,
+          "per_impression": 0.0
+        },
+        "waste": {
+          "fixed": 0,
+          "percent": 0.0
+        }
+      },
+      "press.offset-70x100": {
+        "id": "press.offset-70x100",
+        "name": "Offset 70x100",
+        "manufacturer": "Beispiel Druckmaschinen",
+        "kind": "offset",
+        "min_sheet": {
+          "w": "360mm",
+          "h": "520mm"
+        },
+        "max_sheet": {
+          "w": "720mm",
+          "h": "1020mm"
+        },
+        "plate": {
+          "size": {
+            "w": "740mm",
+            "h": "1030mm"
+          },
+          "sheet_offset": "15mm"
+        },
+        "gripper": "12mm",
+        "non_printable": {
+          "left": "0mm",
+          "right": "0mm",
+          "top": "12mm",
+          "bottom": "0mm"
+        },
+        "perfector": true,
+        "units": 5,
+        "ink_zones": {
+          "count": 32,
+          "width": "25.4mm"
+        },
+        "back_registration": {
+          "dx": "0.1mm",
+          "dy": "-0.05mm",
+          "rotation": 0.01,
+          "scale_x": 1.0002,
+          "scale_y": 0.9998,
+          "shear": 0.0
+        },
+        "duplex_turn": "short_edge",
+        "costs": {
+          "setup_per_form": 120.0,
+          "per_plate": 18.5,
+          "per_impression": 0.012
+        },
+        "waste": {
+          "fixed": 150,
+          "percent": 2.5
+        }
+      },
+      "press.wide-1600": {
+        "id": "press.wide-1600",
+        "name": "Rollen 1600",
+        "manufacturer": "",
+        "kind": "wide_format",
+        "min_sheet": {
+          "w": "300mm",
+          "h": "300mm"
+        },
+        "max_sheet": {
+          "w": "1600mm",
+          "h": "3000mm"
+        },
+        "gripper": "0pt",
+        "non_printable": {
+          "left": "0pt",
+          "right": "0pt",
+          "top": "0pt",
+          "bottom": "0pt"
+        },
+        "perfector": false,
+        "units": 4,
+        "duplex_turn": "long_edge",
+        "costs": {
+          "setup_per_form": 0.0,
+          "per_plate": 0.0,
+          "per_impression": 0.0
+        },
+        "waste": {
+          "fixed": 0,
+          "percent": 0.0
+        }
+      }
+    },
+    "papers": {
+      "paper.bilderdruck-115": {
+        "id": "paper.bilderdruck-115",
+        "name": "Bilderdruck matt 115 g",
+        "size": {
+          "w": "700mm",
+          "h": "1000mm"
+        },
+        "grain": "long",
+        "weight_gsm": 115.0,
+        "thickness": {
+          "kind": "volume",
+          "factor": 0.9
+        },
+        "coating": "coated",
+        "price_per_1000": 42.5
+      },
+      "paper.bilderdruck-250": {
+        "id": "paper.bilderdruck-250",
+        "name": "Bilderdruck matt 250 g",
+        "size": {
+          "w": "700mm",
+          "h": "1000mm"
+        },
+        "grain": "long",
+        "weight_gsm": 250.0,
+        "thickness": {
+          "kind": "volume",
+          "factor": 0.9
+        },
+        "coating": "coated",
+        "price_per_1000": 42.5
+      },
+      "paper.offset-80": {
+        "id": "paper.offset-80",
+        "name": "Offset 80 g",
+        "grain": "short",
+        "weight_gsm": 80.0,
+        "thickness": {
+          "kind": "micrometers",
+          "um": 100.0
+        },
+        "coating": "uncoated"
+      }
+    },
+    "sheet_formats": {
+      "sheet.70x100": {
+        "id": "sheet.70x100",
+        "name": "70 x 100",
+        "size": {
+          "w": "700mm",
+          "h": "1000mm"
+        }
+      }
+    },
+    "fold_schemes": {
+      "fold.sig-16": {
+        "id": "fold.sig-16",
+        "name": "Kreuzbruch 16",
+        "pages": 16,
+        "grid": {
+          "cols": 4,
+          "rows": 2
+        },
+        "folds": [
+          {
+            "axis": "h",
+            "at": {
+              "kind": "fraction",
+              "value": 0.5
+            },
+            "direction": "over",
+            "which": "second"
+          }
+        ],
+        "panels": []
+      },
+      "fold.sig-8": {
+        "id": "fold.sig-8",
+        "name": "Kreuzbruch 8",
+        "pages": 8,
+        "grid": {
+          "cols": 2,
+          "rows": 2
+        },
+        "folds": [
+          {
+            "axis": "h",
+            "at": {
+              "kind": "fraction",
+              "value": 0.5
+            },
+            "direction": "over",
+            "which": "second"
+          }
+        ],
+        "panels": []
+      },
+      "fold.wickel-6": {
+        "id": "fold.wickel-6",
+        "name": "Wickelfalz 6 Seiten",
+        "pages": 6,
+        "grid": {
+          "cols": 3,
+          "rows": 1
+        },
+        "folds": [
+          {
+            "axis": "v",
+            "at": {
+              "kind": "absolute",
+              "offset": "97mm"
+            },
+            "direction": "over",
+            "which": "first"
+          },
+          {
+            "axis": "v",
+            "at": {
+              "kind": "fraction",
+              "value": 0.6666666666666666
+            },
+            "direction": "under",
+            "which": "second"
+          }
+        ],
+        "panels": [
+          {
+            "panel": 2,
+            "width": {
+              "kind": "shorter",
+              "by": "2mm"
+            }
+          },
+          {
+            "panel": 0,
+            "width": {
+              "kind": "equal"
+            }
+          },
+          {
+            "panel": 1,
+            "width": {
+              "kind": "fixed",
+              "width": "98mm"
+            }
+          }
+        ],
+        "spine_fold_index": 0,
+        "jdf_name": "F6-1"
+      }
+    },
+    "mark_defs": {
+      "mark.crop-5mm": {
+        "id": "mark.crop-5mm",
+        "name": "Schnittmarke",
+        "kind": {
+          "kind": "crop",
+          "length": "5mm",
+          "offset": "3mm",
+          "width": "0.25pt"
+        },
+        "anchor": {
+          "kind": "slot",
+          "at": {
+            "kind": "corner_each"
+          },
+          "offset": {
+            "x": "0mm",
+            "y": "0mm"
+          }
+        },
+        "repeat": {
+          "kind": "per_slot"
+        },
+        "visibility": {
+          "sides": "both",
+          "sheets": "all",
+          "parts": []
+        },
+        "rotation": 0,
+        "stacking": "above",
+        "color": {
+          "kind": "registration"
+        },
+        "overprint": false
+      }
+    },
+    "mark_sets": {
+      "markset.standard": {
+        "id": "markset.standard",
+        "name": "Standard",
+        "marks": [
+          {
+            "kind": "library",
+            "id": "mark.crop-5mm"
+          },
+          {
+            "kind": "inline",
+            "def": {
+              "id": "mark.registration-inline",
+              "name": "Passkreuz",
+              "kind": {
+                "kind": "registration",
+                "style": "star",
+                "size": "6mm"
+              },
+              "anchor": {
+                "kind": "plate",
+                "anchor": "top",
+                "offset": {
+                  "x": "0mm",
+                  "y": "-4mm"
+                }
+              },
+              "repeat": {
+                "kind": "per_sheet"
+              },
+              "visibility": {
+                "sides": "both",
+                "sheets": "all",
+                "parts": []
+              },
+              "rotation": 0,
+              "stacking": "above",
+              "color": {
+                "kind": "registration"
+              },
+              "overprint": false
+            }
+          }
+        ]
+      }
+    },
+    "output_profiles": {
+      "output.pdfx4": {
+        "id": "output.pdfx4",
+        "name": "PDF/X-4",
+        "output": {
+          "profile": "output.perside",
+          "standard": "pdf_x4",
+          "file_name": "{job.name}-{layout.name}.pdf",
+          "split": "single",
+          "marks_layer": true,
+          "output_intent": "FOGRA39",
+          "separate_variable_data": false
+        },
+        "exports": {
+          "jdf": {
+            "version": "xjdf22",
+            "file_name": "{job.name}.xjdf"
+          },
+          "cut_data": {
+            "format": "pdf_layer",
+            "file_name": "{job.name}-cut.pdf"
+          }
+        }
+      },
+      "output.perside": {
+        "id": "output.perside",
+        "name": "Pro Seite",
+        "output": {
+          "standard": "pdf17",
+          "file_name": "{job.name}-{side}.pdf",
+          "split": "per_side",
+          "marks_layer": false,
+          "separate_variable_data": true
+        },
+        "exports": {}
+      }
+    }
+  }
+}

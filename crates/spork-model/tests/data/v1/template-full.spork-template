@@ -1,0 +1,314 @@
+{
+  "schema_version": 1,
+  "id": "template.flyer-a5",
+  "name": "Flyer A5",
+  "job": {
+    "schema_version": 1,
+    "id": "00000001-0000-4000-8000-0000000000c8",
+    "meta": {
+      "name": "Flyer-Vorlage",
+      "customer": "",
+      "order_number": "",
+      "notes": "",
+      "tags": []
+    },
+    "sources": [],
+    "pages": [],
+    "products": [
+      {
+        "id": "00000004-0000-4000-8000-00000000012c",
+        "name": "Flyer",
+        "kind": {
+          "kind": "flat"
+        },
+        "finished_size": {
+          "kind": "fixed",
+          "size": {
+            "w": "148mm",
+            "h": "210mm"
+          }
+        },
+        "binding": {
+          "kind": "none"
+        },
+        "reading_direction": "ltr",
+        "spine": {
+          "kind": "auto",
+          "allowance": "0mm"
+        },
+        "parts": [
+          {
+            "id": "00000005-0000-4000-8000-00000000012d",
+            "name": "Vorderseite",
+            "kind": "flat",
+            "pages": []
+          },
+          {
+            "id": "00000005-0000-4000-8000-00000000012e",
+            "name": "Rückseite",
+            "kind": "flat",
+            "pages": []
+          },
+          {
+            "id": "00000005-0000-4000-8000-00000000012f",
+            "name": "Beilage",
+            "kind": "insert",
+            "pages": []
+          }
+        ]
+      }
+    ],
+    "layouts": [
+      {
+        "id": "00000006-0000-4000-8000-000000000190",
+        "name": "Nutzen",
+        "parts": [
+          "00000005-0000-4000-8000-00000000012d"
+        ],
+        "sheet": {
+          "orientation": "portrait",
+          "sheet_size": {
+            "kind": "from_layout",
+            "margins": {
+              "left": "0pt",
+              "right": "0pt",
+              "top": "0pt",
+              "bottom": "0pt"
+            }
+          },
+          "work_style": "simplex",
+          "grain": "long",
+          "gripper": "0pt",
+          "side_lay": "left"
+        },
+        "generator": {
+          "kind": "step_repeat",
+          "rows": "auto",
+          "cols": "auto",
+          "slot_size": {
+            "w": "148mm",
+            "h": "210mm"
+          },
+          "rotation": {
+            "kind": "fixed",
+            "rotation": 0
+          },
+          "spacing": {
+            "kind": "gutters",
+            "h": "0pt",
+            "v": "0pt"
+          },
+          "front": {
+            "kind": "same_page"
+          },
+          "back": {
+            "kind": "duplex_pairs"
+          },
+          "fill_last_sheet": "blank"
+        },
+        "assignment": {
+          "rules": []
+        },
+        "marks": [
+          {
+            "id": "00000008-0000-4000-8000-0000000001f4",
+            "def": {
+              "kind": "library",
+              "id": "mark.crop-5mm"
+            },
+            "enabled": true
+          }
+        ],
+        "gutters": {
+          "between_columns": "0pt",
+          "between_rows": "0pt"
+        },
+        "creep": {
+          "method": {
+            "kind": "off"
+          },
+          "amount": {
+            "kind": "from_paper",
+            "factor": 1.0,
+            "model": "linear"
+          }
+        },
+        "alignment": {
+          "kind": "center"
+        },
+        "overrides": []
+      }
+    ],
+    "mark_sets": [],
+    "output": {
+      "standard": "pdf_x4",
+      "file_name": "{job.name}.pdf",
+      "split": "single",
+      "marks_layer": true,
+      "separate_variable_data": false
+    },
+    "exports": {},
+    "overrides": {}
+  },
+  "parameters": [
+    {
+      "name": "bleed",
+      "label": "Beschnitt",
+      "kind": "length",
+      "default": "3mm",
+      "min": "0mm",
+      "max": "10mm",
+      "bindings": [
+        {
+          "target": {
+            "kind": "job"
+          },
+          "pointer": "/overrides/bleed"
+        }
+      ]
+    },
+    {
+      "name": "gap",
+      "label": "Abstand",
+      "kind": "number",
+      "default": 2.5,
+      "min": 0.0,
+      "max": 20.0,
+      "bindings": [
+        {
+          "target": {
+            "kind": "source",
+            "id": "00000002-0000-4000-8000-000000000001"
+          },
+          "pointer": "/size"
+        },
+        {
+          "target": {
+            "kind": "page",
+            "id": "00000003-0000-4000-8000-000000000001"
+          },
+          "pointer": "/adjust/offset/x"
+        }
+      ]
+    },
+    {
+      "name": "copies",
+      "label": "Nutzen",
+      "kind": "integer",
+      "default": 4,
+      "min": 1,
+      "max": 16,
+      "bindings": [
+        {
+          "target": {
+            "kind": "product",
+            "id": "00000004-0000-4000-8000-00000000012c"
+          },
+          "pointer": "/quantity"
+        }
+      ]
+    },
+    {
+      "name": "title",
+      "label": "Titel",
+      "kind": "text",
+      "default": "Flyer",
+      "bindings": [
+        {
+          "target": {
+            "kind": "job"
+          },
+          "pointer": "/meta/name"
+        },
+        {
+          "target": {
+            "kind": "part",
+            "id": "00000005-0000-4000-8000-00000000012d"
+          },
+          "pointer": "/name"
+        }
+      ]
+    },
+    {
+      "name": "marks_on",
+      "label": "Marken",
+      "kind": "bool",
+      "default": true,
+      "bindings": [
+        {
+          "target": {
+            "kind": "mark",
+            "layout": "00000006-0000-4000-8000-000000000190",
+            "id": "00000008-0000-4000-8000-0000000001f4"
+          },
+          "pointer": "/enabled"
+        }
+      ]
+    },
+    {
+      "name": "mode",
+      "label": "Druckart",
+      "kind": "choice",
+      "default": "simplex",
+      "choices": [
+        "simplex",
+        "perfecting"
+      ],
+      "bindings": [
+        {
+          "target": {
+            "kind": "layout",
+            "id": "00000006-0000-4000-8000-000000000190"
+          },
+          "pointer": "/sheet/work_style"
+        }
+      ]
+    },
+    {
+      "name": "paper",
+      "label": "Papier",
+      "kind": "asset",
+      "default": "paper.bilderdruck-115",
+      "bindings": [
+        {
+          "target": {
+            "kind": "part",
+            "id": "00000005-0000-4000-8000-00000000012d"
+          },
+          "pointer": "/paper"
+        }
+      ]
+    }
+  ],
+  "input_mapping": {
+    "rules": [
+      {
+        "part": "00000005-0000-4000-8000-00000000012d",
+        "matcher": {
+          "kind": "file_pattern",
+          "pattern": "*_vorn.pdf"
+        }
+      },
+      {
+        "part": "00000005-0000-4000-8000-00000000012e",
+        "matcher": {
+          "kind": "page_range",
+          "range": "2, 4-n:2"
+        }
+      },
+      {
+        "part": "00000005-0000-4000-8000-00000000012f",
+        "matcher": {
+          "kind": "page_size",
+          "size": {
+            "w": "148mm",
+            "h": "210mm"
+          },
+          "tolerance": "1mm"
+        }
+      }
+    ]
+  },
+  "auto_layout": true,
+  "preview_png": "flyer-a5.png"
+}

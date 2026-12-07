@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "output_profile": {
+    "id": "output.xjdf21",
+    "name": "XJDF 2.1",
+    "output": {
+      "standard": "pdf_x4",
+      "file_name": "{job.name}.pdf",
+      "split": "single",
+      "marks_layer": true,
+      "separate_variable_data": false
+    },
+    "exports": {
+      "jdf": {
+        "version": "xjdf21",
+        "file_name": "{job.name}.xjdf"
+      },
+      "cut_data": {
+        "format": "svg",
+        "file_name": "{job.name}.svg"
+      }
+    }
+  }
+}
