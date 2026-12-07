@@ -3,12 +3,16 @@
 //! `spork __worker pdf`: answers PDF requests from app or service (ADR-0014).
 //! stdout carries protocol frames only; diagnostics go to stderr.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::ExitCode;
 
-use spork_ipc::pdf::{PROTOCOL, Request, Response};
+use spork_ipc::pdf::{PROTOCOL, Request, Response, SourcePassword};
 use spork_ipc::{Emitter, Password, Reply, serve_streaming};
+use spork_model::SourceId;
+use spork_model::compose::ComposeRequest;
 use spork_pdf::analyze::{AnalyzeError, analyze_with};
+use spork_pdf::compose::{ComposeError, compose};
 use spork_pdf::image::ImageOptions;
 use spork_pdf::spike;
 use spork_qpdf::Composer;
@@ -44,6 +48,7 @@ fn handle(request: Request, emitter: &mut Emitter<'_, Response>) -> Response {
         } => {
             return analysis(Path::new(&path), password.as_ref(), fallback_dpi, emitter);
         }
+        Request::Compose { json, passwords } => return output(&json, passwords, emitter),
         Request::ImposeSpike { source, output } => {
             spike::impose_two_up_with_qr(Path::new(&source), Path::new(&output), SPIKE_PAYLOAD)
                 .map(|_| Response::Done)
@@ -81,6 +86,7 @@ fn analysis(
                 total: total as u64,
             })
             .is_ok()
+            && !emitter.cancelled()
     };
     match analyze_with(path, password.map(|p| p.0.as_str()), &image, &mut progress) {
         Ok(analysis) => match serde_json::to_string(&analysis) {
@@ -92,6 +98,55 @@ fn analysis(
         Err(AnalyzeError::Pdf(spork_qpdf::Error::Password(message))) => {
             Response::PasswordRequired { message }
         }
+        Err(AnalyzeError::Cancelled) => Response::Cancelled,
+        Err(e) => Response::Failed {
+            message: e.to_string(),
+        },
+    }
+}
+
+/// Writes the output files of a job, sending a progress frame per page and file.
+fn output(
+    json: &str,
+    passwords: Vec<SourcePassword>,
+    emitter: &mut Emitter<'_, Response>,
+) -> Response {
+    let request: ComposeRequest = match serde_json::from_str(json) {
+        Ok(request) => request,
+        Err(e) => {
+            return Response::Failed {
+                message: format!("compose request: {e}"),
+            };
+        }
+    };
+    let mut by_source = BTreeMap::new();
+    for SourcePassword { source, password } in passwords {
+        match serde_json::from_value::<SourceId>(serde_json::Value::String(source.clone())) {
+            Ok(id) => {
+                by_source.insert(id, password.0);
+            }
+            Err(_) => {
+                return Response::Failed {
+                    message: format!("password for unknown source id {source}"),
+                };
+            }
+        }
+    }
+    let mut progress = |done: u64, total: u64| {
+        emitter.emit(&Response::Progress { done, total }).is_ok() && !emitter.cancelled()
+    };
+    match compose(&request, &by_source, &mut progress) {
+        Ok(result) => match serde_json::to_string(&result) {
+            Ok(json) => Response::Composed { json },
+            Err(e) => Response::Failed {
+                message: e.to_string(),
+            },
+        },
+        Err(ComposeError::FilesExist(files)) => Response::FilesExist { files },
+        Err(ComposeError::Password(id)) => Response::SourcePasswordRequired {
+            source: id.to_string(),
+        },
+        Err(ComposeError::Cancelled) => Response::Cancelled,
         Err(e) => Response::Failed {
             message: e.to_string(),
         },

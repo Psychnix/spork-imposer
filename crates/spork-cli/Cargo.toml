@@ -16,6 +16,7 @@ path = "src/main.rs"
 clap.workspace = true
 serde_json.workspace = true
 spork-ipc = { path = "../spork-ipc" }
+spork-model.workspace = true
 spork-pdf = { path = "../spork-pdf" }
 spork-qpdf = { path = "../spork-qpdf" }
 

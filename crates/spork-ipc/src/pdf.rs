@@ -3,8 +3,9 @@
 //! Protocol of the PDF worker `spork __worker pdf` (ADR-0014).
 //!
 //! The CLI does all qpdf work; app and hotfolder service send it requests through this
-//! protocol. Long requests send [`Response::Progress`] frames before their answer; to cancel,
-//! the parent ends the worker.
+//! protocol. Long requests send [`Response::Progress`] frames before their answer. To cancel,
+//! the parent closes the worker's stdin ([`crate::Worker::cancel`]): analysis and output stop
+//! at the next page and answer [`Response::Cancelled`]; an output leaves no file behind.
 
 use serde::{Deserialize, Serialize};
 
@@ -13,7 +14,7 @@ use crate::{Password, Protocol};
 /// Protocol name and version of the PDF worker.
 pub const PROTOCOL: Protocol = Protocol {
     name: "pdf",
-    version: 2,
+    version: 3,
 };
 
 /// A request to the PDF worker. Paths are UTF-8 (qpdf requires that on every system).
@@ -35,6 +36,13 @@ pub enum Request {
         /// Resolution in dpi for images that name none; `None` means 300.
         fallback_dpi: Option<u32>,
     },
+    /// Writes the output files of a job (plan 6.4), answered by [`Response::Composed`].
+    Compose {
+        /// A `spork_model::compose::ComposeRequest` as JSON (see [`Response::Analysis`]).
+        json: String,
+        /// User passwords of encrypted sources.
+        passwords: Vec<SourcePassword>,
+    },
     /// M1 spike: pages 1 and 2 of `source` side by side with bleed on one sheet.
     ImposeSpike {
         /// Source with at least two pages.
@@ -42,6 +50,15 @@ pub enum Request {
         /// Output file.
         output: String,
     },
+}
+
+/// The user password of one source of a [`Request::Compose`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourcePassword {
+    /// Source id as in the request.
+    pub source: String,
+    /// Password.
+    pub password: Password,
 }
 
 /// The PDF worker's answer to one [`Request`].
@@ -74,6 +91,23 @@ pub enum Response {
         /// Technical detail.
         message: String,
     },
+    /// Answer to [`Request::Compose`]: a `spork_model::compose::ComposeResult` as JSON.
+    Composed {
+        /// The result: files written, PDF/X label, findings.
+        json: String,
+    },
+    /// Output files exist and the settings say to ask first; nothing was written.
+    FilesExist {
+        /// The existing files.
+        files: Vec<String>,
+    },
+    /// A source of [`Request::Compose`] needs a password that was not given or is wrong.
+    SourcePasswordRequired {
+        /// Source id.
+        source: String,
+    },
+    /// The parent cancelled the request; an output wrote no file.
+    Cancelled,
     /// The request was carried out.
     Done,
     /// The request failed; the worker keeps running.
