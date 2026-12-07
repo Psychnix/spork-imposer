@@ -3722,6 +3722,11 @@ dependencies = [
 [[package]]
 name = "spork-engine"
 version = "0.0.0"
+dependencies = [
+ "spork-geom",
+ "spork-model",
+ "uuid",
+]
 
 [[package]]
 name = "spork-exports"
@@ -3811,6 +3816,7 @@ dependencies = [
  "png",
  "serde_json",
  "spork-barcode",
+ "spork-expr",
  "spork-geom",
  "spork-model",
  "spork-qpdf",
@@ -3855,9 +3861,13 @@ name = "spork-render-worker"
 version = "0.0.0"
 dependencies = [
  "pdfium-render",
+ "spork-geom",
  "spork-ipc",
+ "spork-model",
+ "spork-pdf",
  "spork-qpdf",
  "spork-render",
+ "uuid",
 ]
 
 [[package]]
