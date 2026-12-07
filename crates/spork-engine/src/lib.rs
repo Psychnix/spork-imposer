@@ -3,3 +3,4 @@
 //! Imposition engine: pure and deterministic.
 pub mod fold;
 pub mod output;
+pub mod page;

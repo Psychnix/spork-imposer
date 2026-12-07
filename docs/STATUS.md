@@ -4,10 +4,11 @@
 
 ## Aktuell
 - **Meilenstein:** M4 Engine I: Kern-Ausschießen (Block A, **Opus**), begonnen 2026-12-07.
-- **Gerade:** Faltsimulation (5.3) steht mit Eigenschaftstests. Als Nächstes Seitengeometrie (5.2) und Pipeline (5.1).
+- **Gerade:** Faltsimulation (5.3) und Seitengeometrie (5.2) stehen. Als Nächstes Pipeline (5.1) mit den Generatoren.
 - **Blockiert:** Der JDF-Falzkatalog als Testorakel (5.3 Punkt 6, 9.2 #4) braucht die JDF-Spezifikation von CIP4. Die Umgebung lässt `www.cip4.org` und `cip4.atlassian.net` jetzt zu, der Abruf wurde in der Sitzung aber nicht freigegeben. Lösung: die Spezifikation (PDF) ins Repo-Umfeld legen oder den Abruf erlauben.
 - **M4 bisher:**
   - 2026-12-07 – **Faltsimulation (5.3):** `spork_engine::fold::simulate` legt die Zellen des offenen Bogens Falz für Falz übereinander (Spiegeln an der Falzlinie, Lagen umkehren, oben oder unten anlegen) und liest daraus Seitenzahl, Kopfrichtung, Bundkante und Blatt jeder Zelle für Vorder- und Rückseite. Bund links, rechts (Leserichtung von rechts) oder oben (Kopfbindung). Eigenschaftstests über zufällige Falzfolgen mit Halb- und Drittelfalzen: jede Seite genau einmal, Vorder- und Rückseite einer Zelle sind ein Blatt, beide Seiten eines Blatts stehen nach dem Umblättern richtig, Seiten am Bund ergeben bei Falzen in der Mitte P + 1.
+  - 2026-12-07 – **Seitengeometrie (5.2):** `spork_engine::page` bestimmt den Seitenrahmen (Rotate, UserUnit, Drehung und Spiegelung der Seitenanpassung, Endformat aus Trim-, Crop-, Media-, Art- oder eigenem Rahmen mit Ersatzkette), den verfügbaren Anschnitt je Kante und die CTM in den Nutzen mit Skalierung, Anker und Versatz. Wirksamer Anschnitt = min(verfügbar, gewünscht, Obergrenze), negative Werte schneiden ins Endformat. Nachbarregel: zu schmale Stege werden in der Mitte geteilt. Meldungen `I_TRIMBOX_FALLBACK`, `W_SCALED`, `W_PAGE_SIZE_MISMATCH` (nur ohne Skalierung) und `W_BLEED_MISSING`. Tests: Endformat-Ecken landen in allen Drehungen auf den Nutzenecken (±1e-6 pt), auch mit `/Rotate` und `/UserUnit`.
 
 ## Erledigt
 Einzelheiten zu M0 und M1: `docs/status-archive/2026-12-m0-m1.md`, zu M2: `docs/status-archive/2026-12-m2.md`, zu M3: `docs/status-archive/2026-12-m3.md`.
