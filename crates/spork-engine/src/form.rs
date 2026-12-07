@@ -255,7 +255,14 @@ pub(crate) fn build(block: &Block, setup: &Setup, overrides: &[SlotOverride]) ->
     let (paper, margins) = match (setup.fixed_paper(), setup.size) {
         (Some(size), _) => (Rect::from_size(size), None),
         (None, SheetSizeSpec::FromLayout { margins }) => {
-            let m = margins.to_pt();
+            let mut m = margins.to_pt();
+            // A doubled form stays symmetric to the turning axis: both margins across it take
+            // the larger value.
+            match (doubled, tumble) {
+                (true, false) => (m.left, m.right) = (m.left.max(m.right), m.left.max(m.right)),
+                (true, true) => (m.bottom, m.top) = (m.bottom.max(m.top), m.bottom.max(m.top)),
+                _ => {}
+            }
             let size = if block.absolute {
                 Size::new(
                     block.size.w + m.left + m.right,

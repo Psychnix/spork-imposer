@@ -97,6 +97,17 @@ pub fn plan(input: &Input<'_>) -> ImposePlan {
             work_style: setup.work_style,
         };
         let mut generated = generator::run(&ctx, &mut issues);
+        // A generator that finds no room for a single slot gives no sheets; the pages stay
+        // free for later layouts.
+        if !assigned.is_empty() && generated.blocks.iter().all(|b| b.slots.is_empty()) {
+            if !generated.blocks.is_empty() {
+                issues.push(Issue::new(
+                    IssueCode::SheetTooSmall,
+                    IssueLoc::Layout { id: layout.id },
+                ));
+            }
+            continue;
+        }
         let limit = resolve::sheet_limit(layout);
         if let Some(n) = limit {
             generated

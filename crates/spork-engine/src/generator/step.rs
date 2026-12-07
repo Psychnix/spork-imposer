@@ -92,7 +92,8 @@ fn arrange(ctx: &Context<'_>, p: &Params<'_>, gaps: (f64, f64)) -> Arrangement {
     let room = ctx.room(gaps);
     let count = |c: Count, room: Option<f64>, size: f64, gap: f64| match (c, room) {
         (Count::Fixed(n), _) => n.max(1),
-        (Count::Auto, Some(r)) => fit(r, size, gap),
+        // A slot larger than the room still gets placed, so that the checks report it.
+        (Count::Auto, Some(r)) => fit(r, size, gap).max(1),
         (Count::Auto, None) => 1,
     };
     match p.rotation {
@@ -198,13 +199,13 @@ fn per_row(
         let s = cell_size(p, turn, r, 0);
         let cols = match (p.cols, room) {
             (Count::Fixed(n), _) => n.max(1),
-            (Count::Auto, Some(room)) => fit(room.w, s.w, gaps.0),
+            (Count::Auto, Some(room)) => fit(room.w, s.w, gaps.0).max(1),
             (Count::Auto, None) => 1,
         };
         let next = height + if rows.is_empty() { 0.0 } else { gaps.1 } + s.h;
         let more = match (p.rows, room) {
             (Count::Fixed(n), _) => r < n.max(1),
-            (Count::Auto, Some(room)) => cols > 0 && next <= room.h + 1e-6,
+            (Count::Auto, Some(room)) => rows.is_empty() || next <= room.h + 1e-6,
             (Count::Auto, None) => r < 1,
         };
         if !more {
@@ -310,7 +311,7 @@ fn pitch_grid(p: &Params<'_>, paper: Size, pitch: (f64, f64), origin: Point) -> 
             let n = ((room - size + 1e-6) / step).floor() as u32 + 1;
             n
         }
-        Count::Auto => u32::from(room >= size),
+        Count::Auto => 1,
     };
     let cols = count(p.cols, paper.w - origin.x, s.w, pitch.0);
     let rows = count(p.rows, paper.h - origin.y, s.h, pitch.1);

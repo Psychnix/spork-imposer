@@ -25,7 +25,7 @@
 - Umschlagen und Umstülpen drucken beide Seiten mit einer Form:
   - Der Generator beschreibt die **Schöndruckhälfte**.
   - Die Engine setzt die **Widerdruckhälfte** gespiegelt daneben, beim Umschlagen rechts, beim Umstülpen oben. Der Abstand der Hälften ist der Steg des Generators.
-  - Die ganze Form steht symmetrisch zur Wendeachse: beim Umschlagen waagerecht mittig auf dem Papier, beim Umstülpen senkrecht mittig. Die Ausrichtung gilt nur für die andere Achse.
+  - Die ganze Form steht symmetrisch zur Wendeachse: beim Umschlagen waagerecht mittig auf dem Papier, beim Umstülpen senkrecht mittig. Die Ausrichtung gilt nur für die andere Achse. Bei Bogenformat aus dem Layout nehmen beide Ränder quer zur Wendeachse den größeren der beiden Werte.
   - Die Ergiebigkeit verdoppelt sich.
 - Wenden in der Ebene (`WorkAndTwist`) wird vorerst wie Schöndruck allein behandelt.
 - **Kopf der Rückseite:** Die Rückseite eines Blatts trägt ihren Kopf an derselben Blattkante wie die Vorderseite. Von hinten gesehen (über die senkrechte Achse gewendet) heißt das: gespiegelte Kopfrichtung (`R90` ↔ `R270`). Beim Umklappen der Kopfbindung kommt 180° dazu; beim Wenden der Kopfbindung nicht (5.8).
@@ -37,7 +37,7 @@
 - Signaturen: `StripCellParams` (folgt mit dem Signatur-Generator).
 
 ## 6. Step & Repeat
-- **Auto-Fit:** so viele Zeilen und Spalten wie in den druckbaren Bereich passen (beim Umschlagen und Umstülpen in die halbe Fläche abzüglich Steg). Bei Bogenformat aus dem Layout ist „Auto“ = 1.
+- **Auto-Fit:** so viele Zeilen und Spalten wie in den druckbaren Bereich passen (beim Umschlagen und Umstülpen in die halbe Fläche abzüglich Steg), mindestens eine: Ein zu großer Nutzen wird trotzdem gesetzt und als `E_SHEET_TOO_SMALL` gemeldet. Bei Bogenformat aus dem Layout ist „Auto“ = 1.
 - **Beste Drehung (`AutoBest`):** Kandidaten sind alle Nutzen ohne Drehung, alle um 90° gedreht und, wenn Zeilen und Spalten auf „Auto“ stehen, jede gemischte Drehung (Block in einer Drehung, Rest rechts oder oben mit 90° gedrehten Nutzen). Gewählt wird der Kandidat, der passt und die meisten Nutzen hat; bei Gleichstand der mit den wenigsten Schnittpositionen, dann der erste.
 - **Drehung je Zeile:** Zeile r hat Drehung `rotations[r mod n]`. Jede Zeile füllt ihre Breite für sich.
 - **Zeilenhöhen und Spaltenbreiten** setzen das Endformat der Nutzen dieser Zeile oder Spalte; fehlende Einträge nehmen `slot_size`.
@@ -69,7 +69,7 @@
 
 ## 8. Zuordnung der Seiten (5.16)
 - Ein Layout sieht die Seiten seiner Teile in Teilreihenfolge, ohne genannte Teile alle Teile des Auftrags.
-- Bereichsregel: Positionen beziehen sich auf diese Seitenliste. Formatregel: Endformat innerhalb der Toleranz, ohne Drehung; Leerseiten passen immer.
+- Bereichsregel: Positionen beziehen sich auf diese Seitenliste, bei mehreren Regeln jede auf dieselbe ungefilterte Liste. Die erste Bereichsregel bestimmt die Reihenfolge, alle weiteren Regeln filtern nur. Formatregel: Endformat innerhalb der Toleranz, ohne Drehung; Leerseiten passen immer.
 - Ein Layout nimmt seine Seiten; spätere Layouts sehen nur den Rest. Mit Bogenzahlregel nimmt es nur die Seiten seiner ersten n Bogen.
 - Der Bogenzähler im Teil (`index_in_part`) läuft über Layoutgrenzen weiter.
 

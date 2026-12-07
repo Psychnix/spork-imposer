@@ -166,28 +166,57 @@ pub(crate) fn candidates(
             list.extend(part.pages.iter().filter_map(|p| index.get(p).copied()));
         }
     }
-    for rule in &layout.assignment.rules {
-        match rule {
-            AssignRule::PageRange { range } => {
-                let count = u32::try_from(list.len()).unwrap_or(u32::MAX);
-                // An invalid range is reported by validation; it then matches nothing.
-                let picked = range.resolve(count).unwrap_or_default();
-                list = picked
-                    .into_iter()
-                    .filter_map(|n| list.get(usize::try_from(n).ok()?.checked_sub(1)?).copied())
-                    .collect();
-            }
+    // Every rule sees the same list: ranges count positions in it, whatever the other rules
+    // keep. The first range sets the order (it may repeat or reorder pages); the others only
+    // filter.
+    let count = u32::try_from(list.len()).unwrap_or(u32::MAX);
+    let mut ranges = layout
+        .assignment
+        .rules
+        .iter()
+        .filter_map(|rule| match rule {
+            // An invalid range is reported by validation; it then matches nothing.
+            AssignRule::PageRange { range } => Some(range.resolve(count).unwrap_or_default()),
+            _ => None,
+        });
+    let order: Vec<usize> = match ranges.next() {
+        Some(first) => first
+            .into_iter()
+            .filter_map(|n| usize::try_from(n).ok()?.checked_sub(1))
+            .filter(|&i| i < list.len())
+            .collect(),
+        None => (0..list.len()).collect(),
+    };
+    let others: Vec<BTreeSet<usize>> = ranges
+        .map(|r| {
+            r.into_iter()
+                .filter_map(|n| usize::try_from(n).ok()?.checked_sub(1))
+                .collect()
+        })
+        .collect();
+    let sizes: Vec<(Size, f64)> = layout
+        .assignment
+        .rules
+        .iter()
+        .filter_map(|rule| match rule {
             AssignRule::PageSize { size, tolerance } => {
-                let (want, tol) = (size.to_pt(), tolerance.to_pt().abs());
-                list.retain(|&i| {
-                    pages[i].trim_size().is_none_or(|s| {
-                        (s.w - want.w).abs() <= tol + 1e-9 && (s.h - want.h).abs() <= tol + 1e-9
-                    })
-                });
+                Some((size.to_pt(), tolerance.to_pt().abs()))
             }
-            AssignRule::SheetCount { .. } => {}
-        }
-    }
+            _ => None,
+        })
+        .collect();
+    let mut list: Vec<usize> = order
+        .into_iter()
+        .filter(|i| others.iter().all(|set| set.contains(i)))
+        .map(|i| list[i])
+        .filter(|&p| {
+            sizes.iter().all(|&(want, tol)| {
+                pages[p].trim_size().is_none_or(|s| {
+                    (s.w - want.w).abs() <= tol + 1e-9 && (s.h - want.h).abs() <= tol + 1e-9
+                })
+            })
+        })
+        .collect();
     list.retain(|&i| !taken.contains(&pages[i].id));
     list
 }

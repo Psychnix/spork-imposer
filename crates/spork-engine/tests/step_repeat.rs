@@ -312,3 +312,26 @@ fn work_and_turn_auto_fits_half_the_sheet() {
     assert!(pages[8..].iter().all(|&p| p == 2));
     assert_eq!(s.yield_per_sheet, 16);
 }
+
+#[test]
+fn a_slot_larger_than_the_sheet_is_reported() {
+    let t = TestJob::new(1, (100.0, 100.0), 0.0).layout(
+        step(
+            Count::Auto,
+            Count::Auto,
+            100.0,
+            100.0,
+            SlotRotation::AutoBest,
+        ),
+        (50.0, 50.0),
+        WorkStyle::Simplex,
+    );
+    let job = t.impose();
+    assert_eq!(job.sheets.len(), 1);
+    assert_eq!(job.sheets[0].front.placements.len(), 1);
+    assert!(
+        job.issues
+            .iter()
+            .any(|i| i.code == spork_model::IssueCode::SheetTooSmall)
+    );
+}

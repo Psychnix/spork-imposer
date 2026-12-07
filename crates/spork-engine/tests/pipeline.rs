@@ -440,3 +440,47 @@ fn the_plan_is_deterministic() {
     let b = serde_json::to_string(&t.impose()).unwrap();
     assert_eq!(a, b);
 }
+
+#[test]
+fn every_page_range_counts_positions_in_the_same_list() {
+    let mut t = TestJob::new(10, (148.0, 210.0), 0.0).layout(
+        nup(1, 2, 148.0, 210.0, DuplexMode::Off),
+        (320.0, 225.0),
+        WorkStyle::Simplex,
+    );
+    for range in ["3-6", "1-4"] {
+        t.last_layout()
+            .assignment
+            .rules
+            .push(AssignRule::PageRange {
+                range: spork_expr::PageRange::parse(range).unwrap(),
+            });
+    }
+    let job = t.impose();
+    assert_eq!(job.sheets.len(), 1);
+    assert_eq!(pages_of(&job.sheets[0].front.placements), [3, 4]);
+}
+
+#[test]
+fn a_doubled_form_sized_by_the_layout_stays_symmetric() {
+    let mut t = TestJob::new(2, (100.0, 100.0), 0.0).layout(
+        nup(1, 1, 100.0, 100.0, DuplexMode::DuplexPairs),
+        (320.0, 225.0),
+        WorkStyle::WorkAndTurn,
+    );
+    t.last_layout().sheet.sheet_size = spork_model::layout::SheetSizeSpec::FromLayout {
+        margins: spork_geom::Insets {
+            left: Length::mm(30.0),
+            right: Length::ZERO,
+            top: Length::ZERO,
+            bottom: Length::ZERO,
+        },
+    };
+    let job = t.impose();
+    let s = &job.sheets[0];
+    assert!(approx(s.paper_rect.width(), 260.0 * MM));
+    let (f, b) = (&s.front.placements[0], &s.front.placements[1]);
+    assert!(approx(f.trim_rect.x0, 30.0 * MM));
+    assert!(approx(b.trim_rect.x1, 230.0 * MM));
+    assert!(job.issues.iter().all(|i| i.code != IssueCode::SlotOverlap));
+}
