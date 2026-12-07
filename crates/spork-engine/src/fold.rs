@@ -11,10 +11,58 @@
 //! every cell becomes a leaf joined at the spine. Leaf `i` from the top carries pages `2i + 1`
 //! (its upper face) and `2i + 2` (its lower face).
 
-use spork_geom::{Edge, Quadrant};
+use spork_geom::{Edge, Quadrant, Size};
 use spork_model::common::Grid;
 use spork_model::job::ReadingDirection;
-use spork_model::marks::{FoldAxis, FoldDirection, FoldPart, FoldPosition, FoldScheme};
+use spork_model::marks::{
+    Fold, FoldAxis, FoldDirection, FoldPart, FoldPosition, FoldScheme, PanelWidth,
+};
+
+/// An absolute fold position may miss a panel boundary by this much (points).
+const ABSOLUTE_TOLERANCE: f64 = 1.0;
+
+/// A fold given as a fraction may miss a panel boundary by this share of the extent.
+const FRACTION_TOLERANCE: f64 = 0.02;
+
+/// Sizes of the panels of the unfolded sheet.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Panels {
+    /// Width of each column, from the left.
+    pub cols: Vec<f64>,
+    /// Height of each row, from the bottom.
+    pub rows: Vec<f64>,
+}
+
+impl Panels {
+    /// Panels of size 1: folds can only be given as fractions.
+    #[must_use]
+    pub fn unit(grid: Grid) -> Self {
+        Self {
+            cols: vec![1.0; grid.cols as usize],
+            rows: vec![1.0; grid.rows as usize],
+        }
+    }
+
+    /// Panels for pages of `page` (points): rows as high as the page, columns as wide as the
+    /// page unless the scheme's width rules say otherwise (roll folds, plan 5.21).
+    #[must_use]
+    pub fn of(scheme: &FoldScheme, page: Size) -> Self {
+        let mut cols = vec![page.w; scheme.grid.cols as usize];
+        for rule in &scheme.panels {
+            if let Some(c) = cols.get_mut(rule.panel as usize) {
+                *c = match rule.width {
+                    PanelWidth::Equal => page.w,
+                    PanelWidth::Shorter { by } => page.w - by.to_pt(),
+                    PanelWidth::Fixed { width } => width.to_pt(),
+                };
+            }
+        }
+        Self {
+            cols,
+            rows: vec![page.h; scheme.grid.rows as usize],
+        }
+    }
+}
 
 /// Where the spine of the folded signature is when it is read.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -206,11 +254,26 @@ struct Cell {
     flipped: bool,
 }
 
-/// Simulates `scheme` for a signature read with its spine at `spine`.
+/// Simulates `scheme` for a signature read with its spine at `spine`, with panels of equal
+/// size: folds given as absolute distances fail.
 ///
 /// # Errors
 /// See [`FoldError`].
 pub fn simulate(scheme: &FoldScheme, spine: SpineSide) -> Result<FoldLayout, FoldError> {
+    simulate_sized(scheme, spine, &Panels::unit(scheme.grid))
+}
+
+/// Simulates `scheme` with panels of the given sizes. A fold lies on the panel boundary
+/// nearest its position: within 1 pt for absolute distances, within 2 % of the current extent
+/// for fractions.
+///
+/// # Errors
+/// See [`FoldError`].
+pub fn simulate_sized(
+    scheme: &FoldScheme,
+    spine: SpineSide,
+    panels: &Panels,
+) -> Result<FoldLayout, FoldError> {
     let Grid { cols, rows } = scheme.grid;
     let count = cols * rows;
     if count == 0 {
@@ -252,7 +315,8 @@ pub fn simulate(scheme: &FoldScheme, spine: SpineSide) -> Result<FoldLayout, Fol
             FoldAxis::V => w,
             FoldAxis::H => h,
         };
-        let p = position(fold.at, extent).ok_or(FoldError::Position { index })?;
+        let p =
+            boundary(fold, &cells, extent, panels, cols).ok_or(FoldError::Position { index })?;
         let coord = |c: &Cell| match fold.axis {
             FoldAxis::V => c.x,
             FoldAxis::H => c.y,
@@ -407,15 +471,34 @@ pub fn simulate(scheme: &FoldScheme, spine: SpineSide) -> Result<FoldLayout, Fol
     })
 }
 
-/// The cell boundary of a fold at `at` within `extent` cells.
-fn position(at: FoldPosition, extent: i32) -> Option<i32> {
-    let FoldPosition::Fraction { value } = at else {
-        return None;
+/// The cell boundary (1 to `extent` − 1) a fold lies on. Each position of the current extent
+/// is as wide as the widest panel stacked there.
+fn boundary(fold: &Fold, cells: &[Cell], extent: i32, panels: &Panels, cols: u32) -> Option<i32> {
+    let n = usize::try_from(extent).ok()?;
+    let mut widths = vec![0.0_f64; n];
+    for (i, c) in cells.iter().enumerate() {
+        let (at, size) = match fold.axis {
+            FoldAxis::V => (c.x, panels.cols.get(i % cols as usize)),
+            FoldAxis::H => (c.y, panels.rows.get(i / cols as usize)),
+        };
+        let slot = widths.get_mut(usize::try_from(at).ok()?)?;
+        *slot = slot.max(size.copied().unwrap_or(1.0));
+    }
+    let total: f64 = widths.iter().sum();
+    let (target, tolerance) = match fold.at {
+        FoldPosition::Fraction { value } => (value * total, FRACTION_TOLERANCE * total),
+        FoldPosition::Absolute { offset } => (offset.to_pt(), ABSOLUTE_TOLERANCE),
     };
-    let p = value * f64::from(extent);
-    let rounded = p.round();
-    ((p - rounded).abs() < 1e-9 && rounded > 0.0 && rounded < f64::from(extent))
-        .then_some(rounded as i32)
+    let mut best: Option<(i32, f64)> = None;
+    let mut acc = 0.0;
+    for (k, w) in (1..extent).zip(&widths) {
+        acc += w;
+        let d = (acc - target).abs();
+        if d <= tolerance && best.is_none_or(|(_, b)| d < b) {
+            best = Some((k, d));
+        }
+    }
+    best.map(|(k, _)| k)
 }
 
 #[cfg(test)]
@@ -528,6 +611,56 @@ mod tests {
         // The page behind it hangs upside down until the leaf is turned up.
         let behind = layout.back_at(0, 0);
         assert_eq!((behind.folio, behind.head), (2, Quadrant::R180));
+    }
+
+    #[test]
+    fn absolute_folds_land_on_panel_boundaries() {
+        use spork_geom::Length;
+        use spork_model::marks::PanelWidthRule;
+        let at = |mm: f64| FoldPosition::Absolute {
+            offset: Length::mm(mm),
+        };
+        // Letter fold: the inner right panel is 2 mm shorter and folds in first.
+        let mut s = scheme(
+            3,
+            1,
+            vec![
+                Fold {
+                    axis: FoldAxis::V,
+                    at: at(198.0),
+                    direction: FoldDirection::Over,
+                    which: FoldPart::Second,
+                },
+                Fold {
+                    axis: FoldAxis::V,
+                    at: at(99.0),
+                    direction: FoldDirection::Over,
+                    which: FoldPart::First,
+                },
+            ],
+        );
+        s.panels = vec![PanelWidthRule {
+            panel: 2,
+            width: PanelWidth::Shorter {
+                by: Length::mm(2.0),
+            },
+        }];
+        let mm = 72.0 / 25.4;
+        let panels = Panels::of(&s, Size::new(99.0 * mm, 210.0 * mm));
+        assert!((panels.cols[2] - 97.0 * mm).abs() < 1e-9);
+        let layout = simulate_sized(&s, SpineSide::Left, &panels).unwrap();
+        let mut folios: Vec<u32> = layout
+            .front
+            .iter()
+            .chain(&layout.back)
+            .map(|c| c.folio)
+            .collect();
+        folios.sort_unstable();
+        assert_eq!(folios, [1, 2, 3, 4, 5, 6]);
+        assert_eq!(
+            simulate(&s, SpineSide::Left),
+            Err(FoldError::Position { index: 0 })
+        );
     }
 
     #[test]
