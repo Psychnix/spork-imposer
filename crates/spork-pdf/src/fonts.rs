@@ -6,8 +6,8 @@
 //! Fonts come from `resources/fonts` (built in) or, for other family names and characters
 //! the built-in fonts lack, from the fonts installed on the system. Each line is split into
 //! bidirectional runs (Unicode bidi algorithm), each run into pieces of one font, and every
-//! piece is shaped with `rustybuzz` (kerning, ligatures, Arabic joining). Fonts that forbid
-//! embedding are skipped. Each font used in a document is embedded once, as subset with the
+//! piece is shaped with `harfrust` (kerning, ligatures, Arabic joining); `skrifa` reads the
+//! metrics and the embedding rights. Fonts that forbid embedding are skipped. Each font used in a document is embedded once, as subset with the
 //! used glyphs, as `Type0` / `CIDFontType2` (TrueType outlines) or `CIDFontType0` (CFF) with
 //! a `ToUnicode` map, so text can be searched and copied.
 
@@ -15,8 +15,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::sync::Arc;
 
-use rustybuzz::ttf_parser::{self, GlyphId, Permissions};
-use rustybuzz::{Direction, UnicodeBuffer};
+use harfrust::{Buffer, Direction, ShapeOptions, ShaperFont};
+use skrifa::instance::{LocationRef, Size};
+use skrifa::raw::TableProvider;
+use skrifa::string::StringId;
+use skrifa::{FontRef, GlyphId, MetadataProvider, Tag};
 use spork_qpdf::{Composer, ObjRef};
 use unicode_bidi::BidiInfo;
 
@@ -81,6 +84,8 @@ struct Font {
     index: u32,
     /// PostScript name, for `/BaseFont`.
     postscript: String,
+    /// The font prepared for shaping.
+    shaping: harfrust::Font,
 }
 
 /// One glyph of a laid out line, in points relative to the line's origin.
@@ -136,21 +141,24 @@ impl FontBook {
     }
 
     fn push(&mut self, family: &str, data: Arc<Vec<u8>>, index: u32) -> Option<FontId> {
-        let face = ttf_parser::Face::parse(&data, index).ok()?;
+        let face = FontRef::from_index(&data, index).ok()?;
         if !embeddable(&face) {
             return None;
         }
         let postscript = face
-            .names()
-            .into_iter()
-            .find(|n| n.name_id == ttf_parser::name_id::POST_SCRIPT_NAME)
-            .and_then(|n| n.to_string())
+            .localized_strings(StringId::POSTSCRIPT_NAME)
+            .english_or_first()
+            .map(|n| n.to_string())
+            .filter(|n| !n.is_empty())
             .unwrap_or_else(|| family.replace(' ', ""));
+        let blob: Arc<dyn AsRef<[u8]> + Send + Sync> = data.clone();
+        let shaping = harfrust::Font::new(blob, index)?;
         self.fonts.push(Font {
             family: family.to_owned(),
             data,
             index,
             postscript,
+            shaping,
         });
         Some(FontId(self.fonts.len() - 1))
     }
@@ -199,8 +207,9 @@ impl FontBook {
         });
         let hit = faces.into_iter().find_map(|info| {
             db.with_face_data(info.id, |data, index| {
-                let face = ttf_parser::Face::parse(data, index).ok()?;
-                (embeddable(&face) && face.glyph_index(c).is_some()).then(|| (data.to_vec(), index))
+                let face = FontRef::from_index(data, index).ok()?;
+                (embeddable(&face) && face.charmap().map(c).is_some())
+                    .then(|| (data.to_vec(), index))
             })
             .flatten()
             .map(|(data, index)| {
@@ -220,13 +229,13 @@ impl FontBook {
         found
     }
 
-    fn face(&self, id: FontId) -> Option<rustybuzz::Face<'_>> {
+    fn face(&self, id: FontId) -> Option<FontRef<'_>> {
         let font = self.fonts.get(id.0)?;
-        rustybuzz::Face::from_slice(&font.data, font.index)
+        FontRef::from_index(&font.data, font.index).ok()
     }
 
     fn has(&self, id: FontId, c: char) -> bool {
-        self.face(id).is_some_and(|f| f.glyph_index(c).is_some())
+        self.face(id).is_some_and(|f| f.charmap().map(c).is_some())
     }
 
     /// Lays out one line of `text` in `family` at `size` points.
@@ -240,9 +249,10 @@ impl FontBook {
             }
         };
         if let Some(face) = self.face(main) {
-            let scale = size / f64::from(face.units_per_em());
-            line.ascent = f64::from(face.ascender()) * scale;
-            line.descent = f64::from(face.descender()) * scale;
+            let metrics = face.metrics(Size::unscaled(), LocationRef::default());
+            let scale = size / f64::from(metrics.units_per_em.max(1));
+            line.ascent = f64::from(metrics.ascent) * scale;
+            line.descent = f64::from(metrics.descent) * scale;
         }
         let chain: Vec<FontId> = std::iter::once(main)
             .chain(FALLBACKS.iter().filter_map(|f| self.find(f)))
@@ -319,20 +329,23 @@ impl FontBook {
         mut pen: f64,
         line: &mut Line,
     ) -> f64 {
-        let Some(face) = self.face(font) else {
+        let Some(entry) = self.fonts.get(font.0) else {
             return pen;
         };
+        let shaper = ShaperFont::new(&entry.shaping);
         let piece = &text[range.clone()];
-        let mut buffer = UnicodeBuffer::new();
-        buffer.push_str(piece);
-        buffer.guess_segment_properties();
-        buffer.set_direction(if rtl {
+        let mut shaped = Buffer::new();
+        shaped.push_str(piece);
+        shaped.guess_segment_properties();
+        shaped.set_direction(if rtl {
             Direction::RightToLeft
         } else {
             Direction::LeftToRight
         });
-        let shaped = rustybuzz::shape(&face, &[], buffer);
-        let scale = size / f64::from(face.units_per_em());
+        if harfrust::shape(&shaper, &mut shaped, ShapeOptions::new()).is_err() {
+            return pen;
+        }
+        let scale = size / f64::from(entry.shaping.units_per_em().max(1));
         // Text of each cluster: from its start to the next larger cluster start.
         let starts: BTreeSet<usize> = shaped
             .glyph_infos()
@@ -371,13 +384,30 @@ impl FontBook {
     }
 }
 
-/// The font may be embedded in a document (OS/2 `fsType`). Left out are bitmap-only and
-/// CFF2 fonts, and CFF fonts that forbid subsetting (only CID-keyed CFF can be embedded
-/// without the OpenType wrapper, which PDF/X-1a does not allow).
-fn embeddable(face: &ttf_parser::Face<'_>) -> bool {
-    let tables = face.tables();
-    !matches!(face.permissions(), Some(Permissions::Restricted))
-        && (tables.glyf.is_some() || tables.cff.is_some() && face.is_subsetting_allowed())
+/// OS/2 `fsType`: embedding rights; 0 (installable) if the font has no OS/2 table.
+fn fs_type(face: &FontRef<'_>) -> u16 {
+    face.os2().map_or(0, |t| t.fs_type())
+}
+
+/// `fsType` allows subsets.
+fn subsetting_allowed(face: &FontRef<'_>) -> bool {
+    fs_type(face) & 0x0100 == 0
+}
+
+/// The font has CFF outlines.
+fn has_cff(face: &FontRef<'_>) -> bool {
+    face.table_data(Tag::new(b"CFF ")).is_some()
+}
+
+/// The font may be embedded in a document (OS/2 `fsType`). Left out are restricted and
+/// bitmap-only fonts, CFF2 fonts, and CFF fonts that forbid subsetting (only CID-keyed CFF
+/// can be embedded without the OpenType wrapper, which PDF/X-1a does not allow).
+fn embeddable(face: &FontRef<'_>) -> bool {
+    let fs = fs_type(face);
+    let restricted = fs & 0x000F == 0x0002;
+    let bitmap_only = fs & 0x0200 != 0;
+    let glyf = face.table_data(Tag::new(b"glyf")).is_some();
+    !restricted && !bitmap_only && (glyf || has_cff(face) && subsetting_allowed(face))
 }
 
 /// The fonts used in one output document, embedded when the document is finished.
@@ -412,7 +442,7 @@ impl EmbeddedFonts {
         if !self.used.contains_key(&glyph.font) {
             let whole = book
                 .face(glyph.font)
-                .is_some_and(|f| !f.is_subsetting_allowed());
+                .is_some_and(|f| !subsetting_allowed(&f));
             let object = composer.add_object("<< /Type /Font >>")?;
             let name = format!("F{}", self.used.len());
             self.used.insert(
@@ -446,17 +476,18 @@ impl EmbeddedFonts {
     pub fn finish(self, book: &FontBook, composer: &mut Composer) -> Result<(), FontError> {
         for (id, used) in self.used {
             let font = book.fonts.get(id.0).ok_or(FontError::Unknown)?;
-            let face = ttf_parser::Face::parse(&font.data, font.index)
+            let face = FontRef::from_index(&font.data, font.index)
                 .map_err(|_| FontError::Parse(font.family.clone()))?;
-            let cff = face.tables().cff.is_some();
+            let cff = has_cff(&face);
+            let metrics = face.metrics(Size::unscaled(), LocationRef::default());
+            let advances = face.glyph_metrics(Size::unscaled(), LocationRef::default());
             let program = if used.whole {
                 font.data.as_ref().clone()
             } else {
                 subsetter::subset(&font.data, font.index, &used.remapper)
                     .map_err(|e| FontError::Subset(font.family.clone(), format!("{e:?}")))?
             };
-            let upem = f64::from(face.units_per_em());
-            let k = 1000.0 / upem;
+            let k = 1000.0 / f64::from(metrics.units_per_em.max(1));
             // Glyphs by CID: new ids for subsets, the original ids for whole fonts.
             let mut glyphs: Vec<(u16, u16)> = used
                 .remapper
@@ -470,8 +501,8 @@ impl EmbeddedFonts {
             glyphs.sort_unstable();
             let mut widths = String::new();
             for (cid, old) in &glyphs {
-                let advance = face
-                    .glyph_hor_advance(GlyphId(*old))
+                let advance = advances
+                    .advance_width(GlyphId::new(u32::from(*old)))
                     .map_or(0.0, |a| f64::from(a) * k);
                 let _ = write!(widths, "{cid} [{}] ", crate::compose::num(advance));
             }
@@ -485,18 +516,26 @@ impl EmbeddedFonts {
             } else {
                 composer.add_stream(&format!("<< /Length1 {} >>", program.len()), &program)?
             };
-            let bbox = face.global_bounding_box();
-            let cap = face.capital_height().unwrap_or(face.ascender());
+            let (x0, y0, x1, y1) = metrics.bounds.map_or(
+                (
+                    0.0,
+                    metrics.descent,
+                    f32::from(metrics.units_per_em),
+                    metrics.ascent,
+                ),
+                |b| (b.x_min, b.y_min, b.x_max, b.y_max),
+            );
+            let cap = metrics.cap_height.unwrap_or(metrics.ascent);
             let descriptor = composer.add_object(&format!(
                 "<< /Type /FontDescriptor /FontName {base} /Flags 4 /FontBBox [{} {} {} {}] \
                  /ItalicAngle {} /Ascent {} /Descent {} /CapHeight {} /StemV 80 /{} {} >>",
-                crate::compose::num(f64::from(bbox.x_min) * k),
-                crate::compose::num(f64::from(bbox.y_min) * k),
-                crate::compose::num(f64::from(bbox.x_max) * k),
-                crate::compose::num(f64::from(bbox.y_max) * k),
-                crate::compose::num(f64::from(face.italic_angle())),
-                crate::compose::num(f64::from(face.ascender()) * k),
-                crate::compose::num(f64::from(face.descender()) * k),
+                crate::compose::num(f64::from(x0) * k),
+                crate::compose::num(f64::from(y0) * k),
+                crate::compose::num(f64::from(x1) * k),
+                crate::compose::num(f64::from(y1) * k),
+                crate::compose::num(f64::from(metrics.italic_angle)),
+                crate::compose::num(f64::from(metrics.ascent) * k),
+                crate::compose::num(f64::from(metrics.descent) * k),
                 crate::compose::num(f64::from(cap) * k),
                 if cff { "FontFile3" } else { "FontFile2" },
                 reference(file),
@@ -546,9 +585,9 @@ pub enum FontError {
 
 /// The `CFF ` table of an OpenType font (after subsetting it is CID-keyed).
 fn cff_table(font: &[u8]) -> Option<Vec<u8>> {
-    let raw = ttf_parser::RawFace::parse(font, 0).ok()?;
-    raw.table(ttf_parser::Tag::from_bytes(b"CFF "))
-        .map(<[u8]>::to_vec)
+    let face = FontRef::new(font).ok()?;
+    face.table_data(Tag::new(b"CFF "))
+        .map(|d| d.as_bytes().to_vec())
 }
 
 fn reference(o: ObjRef) -> String {
@@ -643,8 +682,11 @@ mod tests {
         assert!(line.glyphs.iter().all(|g| g.font == arabic));
         // Joined forms are other glyphs than the isolated letters.
         let face = book.face(arabic).unwrap();
-        let isolated = face.glyph_index('س').unwrap().0;
-        assert!(line.glyphs.iter().all(|g| g.gid != isolated), "{line:?}");
+        let isolated = face.charmap().map('س').unwrap().to_u32();
+        assert!(
+            line.glyphs.iter().all(|g| u32::from(g.gid) != isolated),
+            "{line:?}"
+        );
     }
 
     #[test]

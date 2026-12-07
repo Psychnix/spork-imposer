@@ -22,7 +22,7 @@
     - Render-Tests mit PDFium: Anschnittrahmen sichtbar, Spiegel- und Streck-Anschnitt füllen die Streifen.
     - Offen: Falzlinien in der Ausgabe, „je Falzbogen absteigend“ (braucht Falzbögen, M4), Ausgabelage mit freiem Winkel, getrennte variable Daten (5.17, M5).
   - 2026-12-07 – **Marken (6.4 Punkte 5 und 6):** `spork_pdf::marks` zeichnet die Marken der Bogenseite unter und über die Seiten: Pfade (Kontur, Füllung, Strichelung), Text, Barcodes als Module, Bild- und PDF-Marken als Form-XObject. Farben: Registerfarbe als `Separation /All`, Sonderfarben mit CMYK-Alternative, Prozessfarben, Tönung, Weiß. Überdrucken je Marke per ExtGState, Freistellrand als weiße Fläche ohne Überdrucken.
-    - Text (`spork_pdf::fonts`): Schreibrichtung nach dem Unicode-Bidi-Algorithmus, Textformung mit `rustybuzz`, Ersatzschriften Inter, Noto Sans Arabic und Noto Sans Hebrew (OFL, neu in `resources/fonts`), danach installierte Schriften (`fontdb`). Schriften mit Einbettungsverbot fallen weg. Einbettung als Teilmenge (`subsetter`), Type0 mit `ToUnicode`; Text bleibt durchsuchbar.
+    - Text (`spork_pdf::fonts`): Schreibrichtung nach dem Unicode-Bidi-Algorithmus, Textformung mit `harfrust`, Schriftdaten mit `skrifa`, Ersatzschriften Inter, Noto Sans Arabic und Noto Sans Hebrew (OFL, neu in `resources/fonts`), danach installierte Schriften (`fontdb`). Schriften mit Einbettungsverbot fallen weg. Einbettung als Teilmenge (`subsetter`), Type0 mit `ToUnicode`; Text bleibt durchsuchbar.
     - Ebenen: „Spork – Marken“ mit Unterebenen je Markenebene (`marks_layer`); Schnittlinien auf Wunsch (`ComposeRequest::cut_layer`) auf „Spork – Schnitt“ als ISO-19593-1-Schritt „Cutting“ in der Sonderfarbe `CutContour`.
     - Neue Meldungen `W_FONT_SUBSTITUTED` und `W_GLYPH_MISSING`. Marken mit einer Ausgabebedingung, die nicht CMYK ist, verhindern die PDF/X-4-Kennung.
     - Tests: Struktur (Teilmengen, Farben, Ebenen, gleiche Bytes) und Render mit PDFium (Registerfarbe, Freistellrand, Text).
@@ -50,7 +50,7 @@ Einzelheiten zu M0 und M1: `docs/status-archive/2026-12-m0-m1.md`, zu M2: `docs/
 - `SECURITY.md` aus M13 (Kap. 11) vorgezogen, weil das Repo schon öffentlich ist.
 - Linux-AppImage des Testpakets aus `release.yml` (M13) vorgezogen: Jeder CI-Lauf baut es im Job „spike“ (Wunsch des Projektinhabers, damit Linux-Tester schneller testen; 9.5). Dafür gibt es den neuen Ordner `packaging/linux/`, den 3.2 noch nicht vorsieht.
 - macOS ab 13 statt ab 11 (1.5), weil die vorgebauten PDFium-Binaries macOS 13 verlangen (ADR-0005, Entscheidung des Projektinhabers).
-- Schriftdaten der Marken liest `ttf-parser` (kommt mit `rustybuzz`) statt `skrifa` (6.4 Punkt 5, ADR-0020).
+- Textformung mit `harfrust` statt `rustybuzz`, weil `rustybuzz` nicht mehr gepflegt wird (RUSTSEC-2026-0206; 6.4 Punkt 5, ADR-0020).
 - Toolkit-Spike in `spikes/` (je Kandidat ein Crate plus gemeinsamer Kern) statt je einer Crate `spork-app` pro Kandidat: So bleibt `app/` frei für die gewählte App, und beide Kandidaten nutzen dieselbe Logik und Messung.
 
 ## Offene Punkte

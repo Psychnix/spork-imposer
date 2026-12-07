@@ -31,5 +31,5 @@ In diesem Verzeichnis werden Architekturentscheidungen des Projekts festgehalten
 | 0017 | [Native Rust-Oberfläche ohne Web-Engine](0017-native-rust-oberflaeche.md) | Akzeptiert |
 | 0018 | [Native Abhängigkeiten ohne CMake bauen](0018-native-abhaengigkeiten-ohne-cmake.md) | Akzeptiert |
 | 0019 | [Worker-Protokoll im Crate `spork-ipc`](0019-worker-protokoll-spork-ipc.md) | Akzeptiert |
-| 0020 | [Schriften mit `ttf-parser` statt `skrifa` lesen](0020-schriften-ttf-parser.md) | Akzeptiert |
+| 0020 | [Textformung mit `harfrust` statt `rustybuzz`](0020-textformung-harfrust.md) | Akzeptiert |
 
