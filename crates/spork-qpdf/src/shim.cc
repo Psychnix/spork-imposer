@@ -284,7 +284,13 @@ namespace {
 
 QPDFObjectHandle parse_in(Doc& doc, rust::Str pdf, char const* what)
 {
-    return QPDFObjectHandle::parse(&doc.qpdf, to_string(pdf), what);
+    // qpdf reads `N G R` as a reference only inside an array or dictionary; at the top level
+    // it stops after `N`. Parse inside an array, so a bare reference works too.
+    auto wrapped = QPDFObjectHandle::parse(&doc.qpdf, "[" + to_string(pdf) + "\n]", what);
+    if (wrapped.getArrayNItems() != 1) {
+        throw std::runtime_error(std::string(what) + ": expected one PDF object");
+    }
+    return wrapped.getArrayItem(0);
 }
 
 ObjRef ref_of(QPDFObjectHandle const& object)

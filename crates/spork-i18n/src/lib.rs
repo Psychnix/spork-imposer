@@ -357,6 +357,19 @@ mod tests {
             i18n.issue(Lang::En, &issue),
             "There is no page 13; the source has 12 pages."
         );
+        let issue = Issue::new(IssueCode::PdfxNotLabeled, IssueLoc::Job)
+            .arg("standard", "PDF/X-4")
+            .arg("reason", "font")
+            .arg("font", "Arial");
+        assert_eq!(
+            i18n.issue(Lang::De, &issue),
+            "Die Ausgabe wird nicht als PDF/X-4 gekennzeichnet: Die Schrift Arial ist nicht \
+             eingebettet."
+        );
+        assert_eq!(
+            i18n.issue(Lang::En, &issue),
+            "The output is not labelled PDF/X-4: The font Arial is not embedded."
+        );
         let issue = Issue::new(IssueCode::UnknownReference, IssueLoc::Job)
             .arg("kind", "part")
             .arg("id", "abc");

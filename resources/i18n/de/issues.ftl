@@ -24,8 +24,18 @@ issue-w-mark-clipped = Eine Marke liegt teilweise außerhalb des Bogens.
 issue-w-not-guillotine-cuttable = Die Anordnung lässt sich nicht mit durchgehenden Schnitten trennen.
 issue-w-spine-width-changed = Die Rückenbreite hat sich geändert.
 issue-w-spine-width-mismatch = Die Rückenbreite des Umschlags passt nicht zum Inhalt.
-issue-w-pdfx-not-labeled = Die Quelldatei ist nicht als PDF/X gekennzeichnet.
-issue-w-mixed-output-intents = Die Quelldateien haben unterschiedliche Ausgabebedingungen.
+issue-w-pdfx-not-labeled = Die Ausgabe wird nicht als { $standard } gekennzeichnet: { $reason ->
+    [output_intent] Es gibt keine Ausgabebedingung.
+    [encrypted] Die Quelldatei ist verschlüsselt.
+    [version] Die Quelldatei hat PDF { $version }; die Norm erlaubt weniger.
+    [intent_mismatch] Die Quelldatei ist für eine andere Ausgabebedingung angelegt.
+    [font] Die Schrift { $font } ist nicht eingebettet.
+    [color] Die Quelldatei nutzt den Farbraum { $color }, den die Norm hier nicht erlaubt.
+    [transparency] Die Quelldatei enthält Transparenz.
+    [page_size] Der Bogen ist länger als 5,08 m.
+   *[other] { $reason }
+}
+issue-w-mixed-output-intents = Die Quelldatei ist für { $found } angelegt, die Ausgabe für { $expected }.
 issue-w-low-res-image = Bilder auf Seite { $pages } haben nur { $ppi } ppi; gefordert sind { $min } ppi.
 issue-w-rgb-content = Seite { $pages } enthält RGB-Inhalte.
 issue-w-font-not-embedded = Die Schrift { $font } ist nicht eingebettet (Seite { $pages }).

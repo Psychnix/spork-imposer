@@ -17,6 +17,10 @@ spork-render = { path = "../spork-render" }
 
 [dev-dependencies]
 spork-qpdf = { path = "../spork-qpdf" }
+spork-pdf = { path = "../spork-pdf" }
+spork-geom.workspace = true
+spork-model.workspace = true
+uuid.workspace = true
 
 [lints]
 workspace = true

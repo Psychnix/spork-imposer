@@ -24,8 +24,18 @@ issue-w-mark-clipped = A mark lies partly outside the sheet.
 issue-w-not-guillotine-cuttable = The arrangement cannot be separated with straight through cuts.
 issue-w-spine-width-changed = The spine width has changed.
 issue-w-spine-width-mismatch = The spine width of the cover does not match the body.
-issue-w-pdfx-not-labeled = The source file is not labelled as PDF/X.
-issue-w-mixed-output-intents = The source files have different output intents.
+issue-w-pdfx-not-labeled = The output is not labelled { $standard }: { $reason ->
+    [output_intent] There is no output intent.
+    [encrypted] The source file is encrypted.
+    [version] The source file is PDF { $version }; the standard allows less.
+    [intent_mismatch] The source file was made for another printing condition.
+    [font] The font { $font } is not embedded.
+    [color] The source file uses the colour space { $color }, which the standard does not allow here.
+    [transparency] The source file contains transparency.
+    [page_size] The sheet is longer than 5.08 m.
+   *[other] { $reason }
+}
+issue-w-mixed-output-intents = The source file was made for { $found }, the output for { $expected }.
 issue-w-low-res-image = Images on page { $pages } have only { $ppi } ppi; { $min } ppi are required.
 issue-w-rgb-content = Page { $pages } contains RGB content.
 issue-w-font-not-embedded = The font { $font } is not embedded (page { $pages }).

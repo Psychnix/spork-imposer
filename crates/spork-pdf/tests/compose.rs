@@ -1,0 +1,544 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Composition of output files (plan 6.4): boxes, forms, PDF/X label, output intent, layers,
+//! split files, conflicts, determinism and cancelling.
+
+mod common;
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use common::{PdfBuilder, icc_profile, temp_dir};
+use spork_geom::{Insets, Point, Quadrant, Rect, Side, Transform};
+use spork_model::analysis::SourceAnalysis;
+use spork_model::compose::{
+    ComposeFile, ComposePage, ComposeRequest, ComposeSource, IntentProfile,
+};
+use spork_model::imposed::{Path as ClipPath, Placement, SourcePage, Surface};
+use spork_model::job::{RenderContext, SourceKind};
+use spork_model::layout::{SlotKey, WorkStyle};
+use spork_model::output::{FileConflict, OutputSettings, PdfStandard, TrimBoxChoice};
+use spork_model::{ImposedSheet, IssueCode, LayoutId, SheetKey, SourceId};
+use spork_pdf::analyze::analyze;
+use spork_pdf::compose::{ComposeError, compose};
+use spork_qpdf::{Analyzer, Composer, check_file};
+
+const MM: f64 = 72.0 / 25.4;
+const BLEED: f64 = 3.0 * MM;
+
+fn id(n: u128) -> SourceId {
+    SourceId(uuid::Uuid::from_u128(n))
+}
+
+fn analysis(path: &Path) -> SourceAnalysis {
+    analyze(path, None, &mut |_, _| true).expect("analysis")
+}
+
+fn source(n: u128, path: &Path) -> ComposeSource {
+    ComposeSource {
+        id: id(n),
+        path: path.display().to_string(),
+        kind: SourceKind::Pdf,
+        fallback_dpi: None,
+        analysis: analysis(path),
+    }
+}
+
+/// The two-page source of the bleed spike: A5 with 3 mm magenta bleed.
+fn bleed_source(dir: &Path) -> PathBuf {
+    let path = dir.join("source.pdf");
+    spork_qpdf::spike::write_bleed_source(&path).expect("source");
+    path
+}
+
+/// Places page `page` of source 1 with its trim box at `trim` on the sheet and 3 mm bleed.
+fn placement(page: u32, trim: Rect) -> Placement {
+    let (_, page_trim) = spork_qpdf::spike::source_boxes();
+    Placement {
+        slot: SlotKey {
+            side: Side::Front,
+            index: page,
+        },
+        logical_page: None,
+        source: Some(SourcePage {
+            source: id(1),
+            page_index: page,
+        }),
+        folio: None,
+        trim_rect: trim,
+        clip: ClipPath::rect(trim.outset(Insets::uniform(BLEED))),
+        ctm: Transform::translate(trim.x0 - page_trim.llx, trim.y0 - page_trim.lly),
+        generated_bleed: None,
+        creep_shift: Point::default(),
+        is_override: false,
+    }
+}
+
+/// Pages 1 and 2 side by side on a 330 × 250 mm sheet, 10 mm apart.
+fn two_up_sheet(back: bool) -> ImposedSheet {
+    let (_, trim) = spork_qpdf::spike::source_boxes();
+    let (w, h) = (trim.width(), trim.height());
+    let y = (250.0 * MM - h) / 2.0;
+    let left = Rect::new(20.0 * MM, y, 20.0 * MM + w, y + h);
+    let right = left.translate(w + 10.0 * MM, 0.0);
+    let front = Surface {
+        placements: vec![placement(0, left), placement(1, right)],
+        ..Surface::default()
+    };
+    ImposedSheet {
+        id: SheetKey {
+            layout: LayoutId(uuid::Uuid::from_u128(7)),
+            index: 0,
+        },
+        part: None,
+        index_in_part: 0,
+        copies: 1,
+        work_style: if back {
+            WorkStyle::WorkAndBack
+        } else {
+            WorkStyle::Simplex
+        },
+        paper_rect: Rect::new(0.0, 0.0, 330.0 * MM, 250.0 * MM),
+        plate_rect: None,
+        printable_rect: Rect::new(0.0, 0.0, 330.0 * MM, 250.0 * MM),
+        back: back.then(|| front.clone()),
+        front,
+        yield_per_sheet: 2,
+        run_length: 1,
+    }
+}
+
+fn page(sheet: u32, side: Side) -> ComposePage {
+    ComposePage {
+        sheet,
+        side,
+        turn: Quadrant::R0,
+        registration: None,
+        label: None,
+    }
+}
+
+fn request(sources: Vec<ComposeSource>, out: &Path) -> ComposeRequest {
+    ComposeRequest {
+        title: "Testauftrag".into(),
+        producer: "Spork Imposer test".into(),
+        context: RenderContext {
+            now: 1_796_000_000,
+            utc_offset_minutes: 60,
+            ..RenderContext::default()
+        },
+        settings: OutputSettings::default(),
+        sources,
+        sheets: vec![two_up_sheet(true)],
+        files: vec![ComposeFile {
+            path: out.display().to_string(),
+            pages: vec![page(0, Side::Front), page(0, Side::Back)],
+        }],
+        output_intent: None,
+    }
+}
+
+fn run(request: &ComposeRequest) -> Result<spork_model::compose::ComposeResult, ComposeError> {
+    compose(request, &BTreeMap::new(), &mut |_, _| true)
+}
+
+fn cmyk_intent(dir: &Path) -> IntentProfile {
+    let path = dir.join("profile.icc");
+    fs::write(&path, icc_profile(b"CMYK", "Test CMYK")).expect("icc");
+    IntentProfile {
+        path: path.display().to_string(),
+        identifier: "TEST-CMYK".into(),
+        condition: "Test CMYK".into(),
+        registry: "http://www.color.org".into(),
+    }
+}
+
+fn rect(r: spork_qpdf::Rect) -> Rect {
+    Rect::new(r.llx, r.lly, r.urx, r.ury)
+}
+
+/// Equal within the 4 decimals numbers are written with.
+fn same(a: Rect, b: Rect) -> bool {
+    [a.x0 - b.x0, a.y0 - b.y0, a.x1 - b.x1, a.y1 - b.y1]
+        .iter()
+        .all(|d| d.abs() < 1e-3)
+}
+
+#[test]
+fn a_two_up_sheet_gets_its_boxes_and_one_form_per_page() {
+    let dir = temp_dir("compose-two-up");
+    let src = bleed_source(&dir);
+    let out = dir.join("out.pdf");
+    let mut req = request(vec![source(1, &src)], &out);
+    req.settings.trim_box = TrimBoxChoice::Block;
+    let result = run(&req).expect("compose");
+    assert_eq!(result.files, [out.display().to_string()]);
+    assert!(check_file(&out).expect("check").is_clean());
+
+    let mut doc = Analyzer::open(&out, None).expect("open");
+    assert_eq!(doc.page_count().expect("pages"), 2);
+    let info = doc.page_info(0).expect("page");
+    let sheet = two_up_sheet(false);
+    assert!(same(rect(info.media), sheet.paper_rect), "{info:?}");
+    let block = sheet.front.placements[0]
+        .trim_rect
+        .union(sheet.front.placements[1].trim_rect);
+    assert!(same(rect(info.trim), block), "{info:?}");
+    assert!(
+        same(rect(info.bleed), block.outset(Insets::uniform(BLEED))),
+        "{info:?}"
+    );
+
+    // The form of each source page keeps its bleed: /BBox is the MediaBox.
+    let mut composer = Composer::new().expect("composer");
+    let handle = composer.open_source(&out).expect("output as source");
+    let (media, _) = spork_qpdf::spike::source_boxes();
+    for name in ["P0", "P1"] {
+        let bbox = composer.xobject_bbox(handle, 0, name).expect("form");
+        assert!(same(rect(bbox), rect(media)), "{name}: {bbox:?}");
+    }
+}
+
+#[test]
+fn pdfx_label_needs_an_output_intent() {
+    let dir = temp_dir("compose-pdfx");
+    let src = bleed_source(&dir);
+    let out = dir.join("out.pdf");
+    let mut req = request(vec![source(1, &src)], &out);
+
+    // Device CMYK without a printing condition cannot be PDF/X.
+    let result = run(&req).expect("compose");
+    assert!(!result.pdfx);
+    let reasons: Vec<_> = result
+        .issues
+        .iter()
+        .filter(|i| i.code == IssueCode::PdfxNotLabeled)
+        .map(|i| i.args["reason"].as_str())
+        .collect();
+    assert_eq!(reasons, ["output_intent"]);
+    let scan = Analyzer::open(&out, None)
+        .and_then(|mut d| d.scan_document())
+        .expect("scan");
+    assert_eq!(scan.pdfx_version, "");
+    assert!(scan.intents.is_empty());
+
+    // With the user's CMYK profile it is.
+    req.output_intent = Some(cmyk_intent(&dir));
+    let result = run(&req).expect("compose");
+    assert!(result.pdfx, "{:?}", result.issues);
+    assert!(result.issues.is_empty());
+    assert!(check_file(&out).expect("check").is_clean());
+    let scan = Analyzer::open(&out, None)
+        .and_then(|mut d| d.scan_document())
+        .expect("scan");
+    assert_eq!(scan.pdfx_version, "PDF/X-4");
+    assert_eq!(scan.version, "1.6");
+    assert_eq!(scan.intents.len(), 1);
+    assert_eq!(scan.intents[0].condition_identifier, "TEST-CMYK");
+    assert_eq!(scan.intents[0].components, 4);
+    assert!(scan.intents[0].has_profile);
+
+    // The source has neither transparency nor RGB and is older than 1.4: PDF/X-1a fits.
+    req.settings.standard = PdfStandard::PdfX1a;
+    let result = run(&req).expect("compose");
+    assert!(result.pdfx, "{:?}", result.issues);
+    let scan = Analyzer::open(&out, None)
+        .and_then(|mut d| d.scan_document())
+        .expect("scan");
+    assert_eq!(scan.pdfx_version, "PDF/X-1a:2003");
+    assert_eq!(scan.version, "1.4");
+    assert!(check_file(&out).expect("check").is_clean());
+}
+
+#[test]
+fn the_first_source_intent_is_taken_when_none_is_chosen() {
+    let dir = temp_dir("compose-source-intent");
+    let profile = icc_profile(b"CMYK", "Source CMYK");
+    let mut pdf = PdfBuilder::new();
+    let catalog = pdf.reserve();
+    let pages = pdf.reserve();
+    let icc = pdf.stream("/N 4", &profile);
+    let intent = pdf.add(format!(
+        "<< /Type /OutputIntent /S /GTS_PDFX /OutputConditionIdentifier (SRC-CMYK) \
+         /DestOutputProfile {icc} 0 R >>"
+    ));
+    let content = pdf.stream("", b"0 0 0 1 k 0 0 200 300 re f");
+    let page = pdf.add(format!(
+        "<< /Type /Page /Parent {pages} 0 R /MediaBox [0 0 200 300] /Contents {content} 0 R \
+         /Resources << >> >>"
+    ));
+    pdf.set(
+        catalog,
+        format!("<< /Type /Catalog /Pages {pages} 0 R /OutputIntents [{intent} 0 R] >>"),
+    );
+    pdf.set(
+        pages,
+        format!("<< /Type /Pages /Kids [{page} 0 R] /Count 1 >>"),
+    );
+    let src = dir.join("intent.pdf");
+    fs::write(&src, pdf.finish("1.6", catalog, None)).expect("write");
+
+    let out = dir.join("out.pdf");
+    let mut req = request(vec![source(1, &src)], &out);
+    let mut sheet = two_up_sheet(false);
+    sheet.front.placements.truncate(1);
+    sheet.front.placements[0].ctm = Transform::translate(20.0, 20.0);
+    req.sheets = vec![sheet];
+    req.files[0].pages.truncate(1);
+    let result = run(&req).expect("compose");
+    assert!(result.pdfx, "{:?}", result.issues);
+    let scan = Analyzer::open(&out, None)
+        .and_then(|mut d| d.scan_document())
+        .expect("scan");
+    assert_eq!(scan.intents.len(), 1);
+    assert_eq!(scan.intents[0].condition_identifier, "SRC-CMYK");
+    assert_eq!(scan.intents[0].profile, profile);
+}
+
+/// A one-page source with one layer named `name`.
+fn layered_source(path: &Path, name: &str, visible: bool) {
+    let mut pdf = PdfBuilder::new();
+    let catalog = pdf.reserve();
+    let pages = pdf.reserve();
+    let ocg = pdf.add(format!("<< /Type /OCG /Name ({name}) >>"));
+    let content = pdf.stream("", b"/OC /L0 BDC 0 0 0 1 k 0 0 50 50 re f EMC");
+    let page = pdf.add(format!(
+        "<< /Type /Page /Parent {pages} 0 R /MediaBox [0 0 200 300] /Contents {content} 0 R \
+         /Resources << /Properties << /L0 {ocg} 0 R >> >> >>"
+    ));
+    let off = if visible {
+        String::new()
+    } else {
+        format!("/OFF [{ocg} 0 R]")
+    };
+    pdf.set(
+        catalog,
+        format!(
+            "<< /Type /Catalog /Pages {pages} 0 R /OCProperties << /OCGs [{ocg} 0 R] \
+             /D << /Order [{ocg} 0 R] {off} >> >> >>"
+        ),
+    );
+    pdf.set(
+        pages,
+        format!("<< /Type /Pages /Kids [{page} 0 R] /Count 1 >>"),
+    );
+    fs::write(path, pdf.finish("1.6", catalog, None)).expect("write");
+}
+
+#[test]
+fn source_layers_are_merged_renamed_and_keep_their_visibility() {
+    let dir = temp_dir("compose-layers");
+    let a = dir.join("a.pdf");
+    let b = dir.join("b.pdf");
+    layered_source(&a, "Text", true);
+    layered_source(&b, "Text", false);
+    let out = dir.join("out.pdf");
+    let mut req = request(vec![source(1, &a), source(2, &b)], &out);
+    let mut sheet = two_up_sheet(false);
+    sheet.front.placements[1].source = Some(SourcePage {
+        source: id(2),
+        page_index: 0,
+    });
+    sheet.front.placements[0].source = Some(SourcePage {
+        source: id(1),
+        page_index: 0,
+    });
+    req.sheets = vec![sheet];
+    req.files[0].pages.truncate(1);
+    run(&req).expect("compose");
+    let scan = Analyzer::open(&out, None)
+        .and_then(|mut d| d.scan_document())
+        .expect("scan");
+    let layers: Vec<_> = scan
+        .layers
+        .iter()
+        .map(|l| (l.name.as_str(), l.visible))
+        .collect();
+    assert_eq!(layers, [("Text", true), ("Text (2)", false)]);
+    assert!(check_file(&out).expect("check").is_clean());
+}
+
+#[test]
+fn the_same_request_gives_the_same_bytes() {
+    let dir = temp_dir("compose-determinism");
+    let src = bleed_source(&dir);
+    let out = dir.join("out.pdf");
+    let mut req = request(vec![source(1, &src)], &out);
+    req.output_intent = Some(cmyk_intent(&dir));
+    run(&req).expect("first");
+    let first = fs::read(&out).expect("read");
+    run(&req).expect("second");
+    assert_eq!(fs::read(&out).expect("read"), first);
+
+    req.context.now += 1;
+    run(&req).expect("third");
+    assert_ne!(fs::read(&out).expect("read"), first);
+}
+
+#[test]
+fn split_files_and_name_conflicts() {
+    let dir = temp_dir("compose-conflicts");
+    let src = bleed_source(&dir);
+    let front = dir.join("front.pdf");
+    let back = dir.join("back.pdf");
+    let mut req = request(vec![source(1, &src)], &front);
+    req.files = vec![
+        ComposeFile {
+            path: front.display().to_string(),
+            pages: vec![page(0, Side::Front)],
+        },
+        ComposeFile {
+            path: back.display().to_string(),
+            pages: vec![page(0, Side::Back)],
+        },
+    ];
+    run(&req).expect("compose");
+    for file in [&front, &back] {
+        let mut doc = Analyzer::open(file, None).expect("open");
+        assert_eq!(doc.page_count().expect("pages"), 1);
+    }
+
+    // Ask: nothing is written while a destination exists.
+    fs::write(&back, b"keep").expect("write");
+    let before = fs::read(&front).expect("read");
+    req.settings.on_conflict = FileConflict::Ask;
+    req.context.now += 60;
+    match run(&req) {
+        Err(ComposeError::FilesExist(paths)) => assert_eq!(paths.len(), 2),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(fs::read(&front).expect("read"), before);
+    assert_eq!(fs::read(&back).expect("read"), b"keep");
+
+    // Number: the new files get the next free names.
+    req.settings.on_conflict = FileConflict::Number;
+    let result = run(&req).expect("compose");
+    assert_eq!(
+        result.files,
+        [
+            dir.join("front-2.pdf").display().to_string(),
+            dir.join("back-2.pdf").display().to_string()
+        ]
+    );
+    assert_eq!(fs::read(&back).expect("read"), b"keep");
+
+    // Two files with one name are refused unless numbered.
+    req.settings.on_conflict = FileConflict::Overwrite;
+    req.files[1].path = req.files[0].path.clone();
+    assert!(matches!(run(&req), Err(ComposeError::DuplicateOutput(_))));
+    // A source is never overwritten.
+    req.files[1].path = src.display().to_string();
+    assert!(matches!(run(&req), Err(ComposeError::OutputIsSource(_))));
+}
+
+#[test]
+fn cancelling_leaves_no_file_behind() {
+    let dir = temp_dir("compose-cancel");
+    let src = bleed_source(&dir);
+    let out = dir.join("out.pdf");
+    let req = request(vec![source(1, &src)], &out);
+    let before: Vec<_> = fs::read_dir(&dir).expect("dir").collect();
+    let mut calls = 0;
+    let result = compose(&req, &BTreeMap::new(), &mut |done, total| {
+        calls += 1;
+        assert!(done <= total);
+        done < total
+    });
+    assert!(matches!(result, Err(ComposeError::Cancelled)), "{result:?}");
+    assert_eq!(calls, 3);
+    let after: Vec<_> = fs::read_dir(&dir).expect("dir").collect();
+    assert_eq!(after.len(), before.len());
+}
+
+#[test]
+fn turned_and_oversized_pages() {
+    let dir = temp_dir("compose-turn");
+    let src = bleed_source(&dir);
+    let out = dir.join("out.pdf");
+    let mut req = request(vec![source(1, &src)], &out);
+    req.files[0].pages[0].turn = Quadrant::R90;
+    let mut big = two_up_sheet(false);
+    big.paper_rect = Rect::new(0.0, 0.0, 20_000.0, 1_000.0);
+    req.sheets.push(big);
+    req.files[0].pages[1] = page(1, Side::Front);
+    run(&req).expect("compose");
+    let mut doc = Analyzer::open(&out, None).expect("open");
+    let turned = doc.page_info(0).expect("page");
+    assert!(same(
+        rect(turned.media),
+        Rect::new(0.0, 0.0, 250.0 * MM, 330.0 * MM)
+    ));
+    let large = doc.page_info(1).expect("page");
+    assert!((large.user_unit - 2.0).abs() < 1e-9, "{large:?}");
+    assert!(same(
+        rect(large.media),
+        Rect::new(0.0, 0.0, 10_000.0, 500.0)
+    ));
+    assert!(check_file(&out).expect("check").is_clean());
+}
+
+#[test]
+fn page_labels_name_the_sheet_sides() {
+    let dir = temp_dir("compose-labels");
+    let src = bleed_source(&dir);
+    let out = dir.join("out.pdf");
+    let mut req = request(vec![source(1, &src)], &out);
+    req.settings.object_streams = false;
+    req.files[0].pages[0].label = Some("Bogen 1 Vorderseite".into());
+    req.files[0].pages[1].label = Some("Bogen 1 Rückseite".into());
+    run(&req).expect("compose");
+    let bytes = fs::read(&out).expect("read");
+    let text = String::from_utf8_lossy(&bytes);
+    assert!(text.contains("/P (Bogen 1 Vorderseite)"), "labels missing");
+    assert!(text.contains("/PageLabels"));
+}
+
+#[test]
+fn images_are_placed_at_their_fallback_resolution() {
+    let dir = temp_dir("compose-image");
+    // 300 × 150 px grey PNG without pHYs.
+    let png = dir.join("grey.png");
+    {
+        let file = fs::File::create(&png).expect("png");
+        let mut encoder = png::Encoder::new(file, 300, 150);
+        encoder.set_color(png::ColorType::Grayscale);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().expect("header");
+        writer
+            .write_image_data(&vec![128u8; 300 * 150])
+            .expect("data");
+    }
+    let analysis = spork_pdf::analyze::analyze_with(
+        &png,
+        None,
+        &spork_pdf::image::ImageOptions {
+            fallback_dpi: 150.0,
+        },
+        &mut |_, _| true,
+    )
+    .expect("analysis");
+    let out = dir.join("out.pdf");
+    let mut req = request(
+        vec![ComposeSource {
+            id: id(1),
+            path: png.display().to_string(),
+            kind: SourceKind::Image,
+            fallback_dpi: Some(150),
+            analysis,
+        }],
+        &out,
+    );
+    let mut sheet = two_up_sheet(false);
+    sheet.front.placements.truncate(1);
+    req.sheets = vec![sheet];
+    req.files[0].pages.truncate(1);
+    run(&req).expect("compose");
+    let mut composer = Composer::new().expect("composer");
+    let handle = composer.open_source(&out).expect("open");
+    let bbox = composer.xobject_bbox(handle, 0, "P0").expect("form");
+    assert!(
+        same(rect(bbox), Rect::new(0.0, 0.0, 144.0, 72.0)),
+        "{bbox:?}"
+    );
+}

@@ -1,0 +1,262 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Rendered output of the composition (plan 6.4 items 2 and 4): the bleed of a placed page
+//! stays visible, and generated bleed fills the bleed strips.
+//!
+//! Needs PDFium like `render.rs`; skipped without it unless `SPORK_REQUIRE_PDFIUM` is set.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use spork_geom::{Insets, Point, Quadrant, Rect, Side, Transform};
+use spork_model::compose::{ComposeFile, ComposePage, ComposeRequest, ComposeSource};
+use spork_model::imposed::{BleedGen, Path as ClipPath, Placement, SourcePage, Surface};
+use spork_model::job::{BleedMode, RenderContext, SourceKind};
+use spork_model::layout::{SlotKey, WorkStyle};
+use spork_model::output::OutputSettings;
+use spork_model::{ImposedSheet, LayoutId, SheetKey, SourceId};
+use spork_render::{Image, RenderWorker};
+
+const MM: f64 = 72.0 / 25.4;
+
+fn pdfium() -> Option<PathBuf> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let library = spork_render::pdfium::dev_library(&root)?;
+    if library.is_file() {
+        return Some(library);
+    }
+    assert!(
+        std::env::var_os("SPORK_REQUIRE_PDFIUM").is_none(),
+        "PDFium missing at {}; run `cargo xtask fetch-pdfium`",
+        library.display()
+    );
+    eprintln!("SKIPPED: PDFium missing at {}", library.display());
+    None
+}
+
+fn spawn() -> Option<RenderWorker> {
+    let library = pdfium()?;
+    let exe = Path::new(env!("CARGO_BIN_EXE_spork-render-worker"));
+    Some(RenderWorker::spawn(exe, Some(&library)).expect("spawn render worker"))
+}
+
+fn temp_dir(name: &str) -> PathBuf {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    dir
+}
+
+fn id() -> SourceId {
+    SourceId(uuid::Uuid::from_u128(1))
+}
+
+fn placement(trim: Rect, page_trim_origin: (f64, f64), bleed: f64) -> Placement {
+    Placement {
+        slot: SlotKey {
+            side: Side::Front,
+            index: 0,
+        },
+        logical_page: None,
+        source: Some(SourcePage {
+            source: id(),
+            page_index: 0,
+        }),
+        folio: None,
+        trim_rect: trim,
+        clip: ClipPath::rect(trim.outset(Insets::uniform(bleed))),
+        ctm: Transform::translate(trim.x0 - page_trim_origin.0, trim.y0 - page_trim_origin.1),
+        generated_bleed: None,
+        creep_shift: Point::default(),
+        is_override: false,
+    }
+}
+
+fn sheet(paper: Rect, placements: Vec<Placement>) -> ImposedSheet {
+    ImposedSheet {
+        id: SheetKey {
+            layout: LayoutId(uuid::Uuid::from_u128(2)),
+            index: 0,
+        },
+        part: None,
+        index_in_part: 0,
+        copies: 1,
+        work_style: WorkStyle::Simplex,
+        paper_rect: paper,
+        plate_rect: None,
+        printable_rect: paper,
+        front: Surface {
+            placements,
+            ..Surface::default()
+        },
+        back: None,
+        yield_per_sheet: 1,
+        run_length: 1,
+    }
+}
+
+/// Writes the output of one sheet and renders it at `scale` pixels per point.
+fn compose_and_render(
+    worker: &mut RenderWorker,
+    dir: &Path,
+    source: &Path,
+    sheet: ImposedSheet,
+    scale: f64,
+) -> Image {
+    let analysis = spork_pdf::analyze::analyze(source, None, &mut |_, _| true).expect("analysis");
+    let size = sheet.paper_rect;
+    let out = dir.join("sheet.pdf");
+    let request = ComposeRequest {
+        title: "Render".into(),
+        producer: "test".into(),
+        context: RenderContext::default(),
+        settings: OutputSettings::default(),
+        sources: vec![ComposeSource {
+            id: id(),
+            path: source.display().to_string(),
+            kind: SourceKind::Pdf,
+            fallback_dpi: None,
+            analysis,
+        }],
+        sheets: vec![sheet],
+        files: vec![ComposeFile {
+            path: out.display().to_string(),
+            pages: vec![ComposePage {
+                sheet: 0,
+                side: Side::Front,
+                turn: Quadrant::R0,
+                registration: None,
+                label: None,
+            }],
+        }],
+        output_intent: None,
+    };
+    spork_pdf::compose::compose(&request, &BTreeMap::new(), &mut |_, _| true).expect("compose");
+    let doc = worker.open(&out, None).expect("open");
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let (w, h) = (
+        (size.width() * scale).round() as u32,
+        (size.height() * scale).round() as u32,
+    );
+    let image = worker.thumbnail(doc.doc, 0, w, h).expect("render");
+    worker.close(doc.doc).expect("close");
+    image
+}
+
+/// The pixel at sheet point (`x`, `y`), y upwards.
+fn at(image: &Image, scale: f64, x: f64, y: f64) -> [u8; 4] {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let (px, py) = (
+        (x * scale) as u32,
+        (f64::from(image.height) - y * scale) as u32,
+    );
+    image.pixel(px, py).expect("pixel inside")
+}
+
+fn is_magenta(p: [u8; 4]) -> bool {
+    p[0] > 180 && p[1] < 80 && p[2] > 100
+}
+
+fn is_white(p: [u8; 4]) -> bool {
+    p.iter().all(|&c| c > 240)
+}
+
+fn is_black(p: [u8; 4]) -> bool {
+    p[..3].iter().all(|&c| c < 60)
+}
+
+#[test]
+fn the_bleed_of_a_placed_page_stays_visible() {
+    let Some(mut worker) = spawn() else { return };
+    let dir = temp_dir("compose-render-bleed");
+    let source = dir.join("source.pdf");
+    spork_qpdf::spike::write_bleed_source(&source).expect("source");
+    let (_, trim) = spork_qpdf::spike::source_boxes();
+    let paper = Rect::new(
+        0.0,
+        0.0,
+        trim.width() + 40.0 * MM,
+        trim.height() + 40.0 * MM,
+    );
+    let on_sheet = Rect::new(
+        20.0 * MM,
+        20.0 * MM,
+        20.0 * MM + trim.width(),
+        20.0 * MM + trim.height(),
+    );
+    let sheet = sheet(
+        paper,
+        vec![placement(on_sheet, (trim.llx, trim.lly), 3.0 * MM)],
+    );
+    let scale = 1.0;
+    let image = compose_and_render(&mut worker, &dir, &source, sheet, scale);
+    let mid_y = on_sheet.center().y;
+    // 1.5 mm outside the trim edge: the magenta bleed of the page.
+    let bleed = at(&image, scale, on_sheet.x0 - 1.5 * MM, mid_y);
+    assert!(is_magenta(bleed), "bleed {bleed:?}");
+    // Inside the trim: white page; 6 mm outside: clipped, white paper.
+    let inside = at(&image, scale, on_sheet.x0 + 20.0 * MM, mid_y);
+    assert!(is_white(inside), "inside {inside:?}");
+    let paper_px = at(&image, scale, on_sheet.x0 - 6.0 * MM, mid_y);
+    assert!(is_white(paper_px), "paper {paper_px:?}");
+    assert!(worker.shutdown().expect("shutdown").success());
+}
+
+/// A 100 pt page without bleed: a 10 pt black band along its left edge, white elsewhere.
+fn banded_source(path: &Path) {
+    use spork_qpdf::{Composer, PageSpec, Rect as QRect};
+    let mut composer = Composer::new().expect("composer");
+    let media = QRect::new(0.0, 0.0, 100.0, 100.0);
+    composer
+        .add_page(
+            &PageSpec::new(media),
+            b"1 1 1 rg 0 0 100 100 re f 0 0 0 rg 0 0 10 100 re f",
+            &[],
+        )
+        .expect("page");
+    composer
+        .write(path, &spork_qpdf::WriteOptions::default())
+        .expect("write");
+}
+
+#[test]
+fn generated_bleed_fills_the_strips() {
+    let Some(mut worker) = spawn() else { return };
+    let dir = temp_dir("compose-render-generated");
+    let source = dir.join("band.pdf");
+    banded_source(&source);
+    let paper = Rect::new(0.0, 0.0, 200.0, 200.0);
+    let trim = Rect::new(50.0, 50.0, 150.0, 150.0);
+    let scale = 4.0;
+    for (mode, outer) in [
+        // Mirrored: the band reappears in the inner half of the left strip only.
+        (None, false),
+        (Some(BleedMode::Mirror), false),
+        // Stretched: the outer millimetre (black) fills the whole strip.
+        (Some(BleedMode::Stretch), true),
+    ] {
+        let mut p = placement(trim, (0.0, 0.0), 20.0);
+        p.generated_bleed = mode.map(|mode| BleedGen {
+            mode,
+            insets: Insets::uniform(20.0),
+        });
+        let image = compose_and_render(&mut worker, &dir, &source, sheet(paper, vec![p]), scale);
+        let near = at(&image, scale, 45.0, 100.0);
+        let far = at(&image, scale, 35.0, 100.0);
+        let right = at(&image, scale, 160.0, 100.0);
+        let corner = at(&image, scale, 45.0, 45.0);
+        assert!(is_black(at(&image, scale, 55.0, 100.0)), "{mode:?}: page");
+        match mode {
+            None => {
+                assert!(is_white(near) && is_white(far), "{mode:?}: no copies");
+            }
+            Some(_) => {
+                assert!(is_black(near), "{mode:?}: near {near:?}");
+                assert_eq!(is_black(far), outer, "{mode:?}: far {far:?}");
+                assert!(is_white(right), "{mode:?}: right {right:?}");
+                assert!(is_black(corner), "{mode:?}: corner {corner:?}");
+            }
+        }
+    }
+    assert!(worker.shutdown().expect("shutdown").success());
+}
