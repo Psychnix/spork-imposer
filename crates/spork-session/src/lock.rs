@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Lock files next to job files (plan 4.9): a second program that opens the job learns who
+//! has it open and can open it read-only or as a copy.
+
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write as _};
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+/// Who holds a lock.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LockInfo {
+    /// User name.
+    pub user: String,
+    /// Computer name.
+    pub host: String,
+    /// Process id.
+    pub pid: u32,
+    /// Since when, Unix seconds.
+    pub since: i64,
+}
+
+/// Why a lock could not be taken.
+#[derive(Debug, thiserror::Error)]
+pub enum LockError {
+    /// Someone else holds the lock; `None` if the lock file cannot be read.
+    #[error("the job is open elsewhere")]
+    Locked(Option<LockInfo>),
+    /// The lock file could not be written.
+    #[error("cannot write lock file {}: {source}", path.display())]
+    Io {
+        /// Lock file.
+        path: PathBuf,
+        /// Cause.
+        source: io::Error,
+    },
+}
+
+/// A held lock; released when dropped.
+#[derive(Debug)]
+pub struct JobLock {
+    path: PathBuf,
+}
+
+impl JobLock {
+    /// The lock file of a job file: `.<name>.lock` in the same folder.
+    #[must_use]
+    pub fn lock_path(job: &Path) -> PathBuf {
+        let name = job
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        job.with_file_name(format!(".{name}.lock"))
+    }
+
+    /// Who holds the lock of a job file, if anyone.
+    #[must_use]
+    pub fn holder(job: &Path) -> Option<Option<LockInfo>> {
+        let text = fs::read_to_string(Self::lock_path(job)).ok()?;
+        Some(serde_json::from_str(&text).ok())
+    }
+
+    /// Takes the lock of a job file.
+    ///
+    /// # Errors
+    /// [`LockError::Locked`] if someone holds it.
+    pub fn acquire(job: &Path, info: &LockInfo) -> Result<Self, LockError> {
+        let path = Self::lock_path(job);
+        let io_err = |source| LockError::Io {
+            path: path.clone(),
+            source,
+        };
+        let mut file = match OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(f) => f,
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                return Err(LockError::Locked(Self::holder(job).flatten()));
+            }
+            Err(e) => return Err(io_err(e)),
+        };
+        let text = serde_json::to_string(info).unwrap_or_default();
+        file.write_all(text.as_bytes()).map_err(io_err)?;
+        Ok(Self { path })
+    }
+
+    /// Removes a stale lock and takes it, after the user confirmed.
+    ///
+    /// # Errors
+    /// When the lock file cannot be removed or written.
+    pub fn take_over(job: &Path, info: &LockInfo) -> Result<Self, LockError> {
+        let path = Self::lock_path(job);
+        match fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(source) => return Err(LockError::Io { path, source }),
+        }
+        Self::acquire(job, info)
+    }
+
+    /// The lock file.
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for JobLock {
+    fn drop(&mut self) {
+        // A lock that cannot be removed is reported as stale on the next open.
+        let _ = fs::remove_file(&self.path);
+    }
+}

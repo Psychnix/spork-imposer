@@ -1,0 +1,609 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Commands, history, transactions, files and the request interface of the session.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use serde_json::json;
+use spork_geom::{Length, Size};
+use spork_i18n::{I18n, Lang};
+use spork_library::Library;
+use spork_model::common::EntityPath;
+use spork_model::job::{PageAdjust, PageKind, PartKind, ProductKind, SourceKind, SourceStatus};
+use spork_model::layout::{DuplexMode, FillLastSheet, NUpOrder};
+use spork_model::{
+    Generator, Job, Layout, LayoutId, LogicalPage, PageId, PartId, Product, ProductPart,
+    PropertyPath, SeededIdGen, SourceDoc, SourceId,
+};
+use spork_session::{
+    Changes, Command, CommandError, DocId, Document, Event, HistoryLimits, Identity, LABEL_KEYS,
+    Request, Response, SelectionItem, Session, SessionError, Slice, SliceData, layout_key,
+};
+use uuid::Uuid;
+
+fn id<T: From<Uuid>>(n: u128) -> T {
+    T::from(Uuid::from_u128(n))
+}
+
+fn page(n: u128, source: u128, index: u32) -> LogicalPage {
+    LogicalPage {
+        id: id(n),
+        kind: PageKind::Content {
+            source: id(source),
+            page_index: index,
+        },
+        label: None,
+        adjust: PageAdjust::default(),
+    }
+}
+
+fn source(n: u128, pages: u32) -> SourceDoc {
+    SourceDoc {
+        id: id(n),
+        kind: SourceKind::Pdf,
+        path_abs: format!("/jobs/source-{n}.pdf"),
+        path_rel: None,
+        sha256: format!("{n:064x}"),
+        size: 1000,
+        mtime: None,
+        page_count: pages,
+        password: None,
+        color_info_cache_key: None,
+        status: SourceStatus::Ok,
+    }
+}
+
+fn nup(n: u128, name: &str, part: u128) -> Layout {
+    let mut layout = Layout::new(
+        id(n),
+        name,
+        Generator::NUpSequential {
+            rows: 2,
+            cols: 2,
+            slot_size: Size::new(Length::mm(105.0), Length::mm(148.0)),
+            order: NUpOrder::default(),
+            copies_per_page: 1,
+            fill_last_sheet: FillLastSheet::default(),
+            duplex_mode: DuplexMode::default(),
+        },
+    );
+    layout.parts.push(id(part));
+    layout
+}
+
+/// Two sources with two pages each, two products with one part each, one layout per part.
+fn sample() -> Job {
+    let mut job = Job::new(id(1));
+    job.meta.name = "Muster".into();
+    for s in [10, 11] {
+        job.sources.push_back(source(s, 2));
+    }
+    for (n, s, i) in [(20, 10, 0), (21, 10, 1), (22, 11, 0), (23, 11, 1)] {
+        job.pages.push_back(page(n, s, i));
+    }
+    for (prod, part, pages) in [(30, 40, [20, 21]), (31, 41, [22, 23])] {
+        let mut product = Product::new(id(prod), format!("Produkt {prod}"), ProductKind::Flat);
+        let mut p = ProductPart::new(id(part), "Teil", PartKind::Flat);
+        p.pages = pages.iter().map(|n| id::<PageId>(*n)).collect();
+        product.parts.push_back(p);
+        job.products.push_back(product);
+    }
+    job.layouts.push_back(nup(50, "A", 40));
+    job.layouts.push_back(nup(51, "B", 41));
+    job
+}
+
+fn set_name(name: &str) -> Command {
+    Command::SetProperty {
+        path: PropertyPath {
+            target: EntityPath::Job,
+            pointer: "/meta/name".into(),
+        },
+        value: json!(name),
+    }
+}
+
+fn doc() -> Document {
+    Document::new(DocId(1), sample(), HistoryLimits::default())
+}
+
+#[test]
+fn undo_redo_and_revisions() {
+    let mut d = doc();
+    let r0 = d.revision();
+    d.dispatch(set_name("Eins")).unwrap();
+    d.dispatch(set_name("Zwei")).unwrap();
+    assert_eq!(d.job().meta.name, "Zwei");
+    assert!(d.revision() > r0);
+    d.undo().unwrap().unwrap();
+    assert_eq!(d.job().meta.name, "Eins");
+    d.undo().unwrap().unwrap();
+    assert_eq!(d.job().meta.name, "Muster");
+    assert_eq!(d.undo().unwrap(), None);
+    d.redo().unwrap().unwrap();
+    assert_eq!(d.job().meta.name, "Eins");
+    // Working on after undo discards the redo steps.
+    d.dispatch(set_name("Drei")).unwrap();
+    assert_eq!(d.redo().unwrap(), None);
+    assert_eq!(d.history().len(), 2);
+    d.goto(0).unwrap().unwrap();
+    assert_eq!(d.job().meta.name, "Muster");
+    let items = d.history().items();
+    assert_eq!(items[1].label.key, "history-set-property");
+    assert_eq!(items[1].label.args["value"], "Drei");
+}
+
+#[test]
+fn a_gesture_is_one_step_and_can_be_cancelled() {
+    let mut d = doc();
+    d.begin_tx(None).unwrap();
+    for i in 0..10 {
+        d.dispatch(set_name(&format!("Ziehen {i}"))).unwrap();
+    }
+    assert_eq!(d.job().meta.name, "Ziehen 9");
+    assert!(matches!(d.undo(), Err(SessionError::TxOpen)));
+    d.commit_tx().unwrap();
+    assert_eq!(d.history().len(), 1);
+    d.undo().unwrap();
+    assert_eq!(d.job().meta.name, "Muster");
+
+    d.begin_tx(None).unwrap();
+    d.dispatch(set_name("weg")).unwrap();
+    let changes = d.cancel_tx().unwrap();
+    assert!(changes.meta);
+    assert_eq!(d.job().meta.name, "Muster");
+    assert_eq!(d.history().len(), 1);
+    assert!(matches!(d.commit_tx(), Err(SessionError::NoTx)));
+}
+
+#[test]
+fn the_last_step_can_be_changed_in_place() {
+    let mut d = doc();
+    d.dispatch(set_name("erster Wert")).unwrap();
+    d.replace_last(vec![set_name("korrigiert")]).unwrap();
+    assert_eq!(d.history().len(), 1);
+    assert_eq!(d.job().meta.name, "korrigiert");
+    d.undo().unwrap();
+    assert_eq!(d.job().meta.name, "Muster");
+    assert!(matches!(
+        d.replace_last(vec![set_name("x")]),
+        Err(SessionError::NoLastStep)
+    ));
+}
+
+#[test]
+fn failed_commands_change_nothing() {
+    let mut d = doc();
+    let before = d.job().clone();
+    let r = d.revision();
+    let bad = [
+        Command::SetProperty {
+            path: PropertyPath {
+                target: EntityPath::Page { id: id(20) },
+                pointer: "/id".into(),
+            },
+            value: json!(Uuid::from_u128(99).to_string()),
+        },
+        Command::SetProperty {
+            path: PropertyPath {
+                target: EntityPath::Layout { id: id(50) },
+                pointer: "/generator/rows".into(),
+            },
+            value: json!("viele"),
+        },
+        Command::SetProperty {
+            path: PropertyPath {
+                target: EntityPath::Job,
+                pointer: "/pages".into(),
+            },
+            value: json!([]),
+        },
+        Command::SetProperty {
+            path: PropertyPath {
+                target: EntityPath::Product { id: id(30) },
+                pointer: "/parts".into(),
+            },
+            value: json!([]),
+        },
+        Command::RemovePages { ids: vec![id(99)] },
+        Command::AddLayout {
+            layout: Box::new(nup(50, "doppelt", 40)),
+            at: None,
+        },
+    ];
+    for command in bad {
+        assert!(d.dispatch(command.clone()).is_err(), "{command:?}");
+    }
+    assert!(Arc::ptr_eq(d.job(), &before));
+    assert_eq!(d.revision(), r);
+    assert!(d.history().is_empty());
+}
+
+#[test]
+fn set_property_follows_the_file_format() {
+    let mut d = doc();
+    d.dispatch(Command::SetProperty {
+        path: PropertyPath {
+            target: EntityPath::Layout { id: id(50) },
+            pointer: "/sheet/gripper".into(),
+        },
+        value: json!("12mm"),
+    })
+    .unwrap();
+    assert_eq!(d.job().layouts[0].sheet.gripper, Length::mm(12.0));
+    let err = Command::SetProperty {
+        path: PropertyPath {
+            target: EntityPath::Layout { id: id(50) },
+            pointer: "/sheet/gripper".into(),
+        },
+        value: json!("12 Meilen"),
+    }
+    .apply(&mut sample())
+    .unwrap_err();
+    assert!(matches!(err, CommandError::InvalidValue { .. }));
+}
+
+#[test]
+fn removing_cleans_references_and_the_view() {
+    let mut d = doc();
+    let mut view = d.view().clone();
+    view.selection = vec![
+        SelectionItem::Page { id: id(22) },
+        SelectionItem::Page { id: id(20) },
+        SelectionItem::Layout { id: id(51) },
+    ];
+    view.active_layout = Some(id(51));
+    d.set_view(view);
+    d.dispatch(Command::RemoveSource { id: id(11) }).unwrap();
+    let job = d.job();
+    assert_eq!(job.pages.len(), 2);
+    assert!(job.products[1].parts[0].pages.is_empty());
+    let changes = d.dispatch(Command::RemoveProduct { id: id(31) }).unwrap();
+    assert!(changes.products);
+    assert!(changes.layouts.contains(&id(51)), "layout B lost its part");
+    assert!(d.job().layouts[1].parts.is_empty());
+    d.dispatch(Command::RemoveLayout { id: id(51) }).unwrap();
+    assert_eq!(d.view().selection, vec![SelectionItem::Page { id: id(20) }]);
+    assert_eq!(d.view().active_layout, Some(id::<LayoutId>(50)));
+}
+
+#[test]
+fn pages_are_inserted_into_parts_in_order() {
+    let mut d = doc();
+    d.dispatch(Command::AddPages {
+        pages: vec![page(24, 10, 0), page(25, 10, 1)],
+        part: Some(id(40)),
+        at: Some(1),
+    })
+    .unwrap();
+    let order: Vec<PageId> = d.job().products[0].parts[0].pages.iter().copied().collect();
+    assert_eq!(order, [id(20), id(24), id(25), id(21)]);
+    d.dispatch(Command::SetPartPages {
+        part: id(40),
+        pages: vec![id(21), id(20)],
+    })
+    .unwrap();
+    assert_eq!(d.job().products[0].parts[0].pages.len(), 2);
+    let err = d.dispatch(Command::AddPages {
+        pages: vec![page(26, 10, 0), page(26, 10, 0)],
+        part: None,
+        at: None,
+    });
+    assert!(err.is_err());
+}
+
+#[test]
+fn changes_name_what_changed() {
+    let a = sample();
+    let mut b = a.clone();
+    assert!(Changes::between(&a, &b).is_empty());
+    b.pages[1].label = Some("ii".into());
+    b.layouts[0].name = "neu".into();
+    let c = Changes::between(&a, &b);
+    assert_eq!(c.pages, vec![id::<PageId>(21)]);
+    assert_eq!(c.layouts, vec![id::<LayoutId>(50)]);
+    assert!(!c.page_order && !c.meta && !c.products);
+    let mut d = a.clone();
+    let first = d.layouts.remove(0);
+    d.layouts.push_back(first);
+    let c = Changes::between(&a, &d);
+    assert!(c.layout_order);
+    assert!(c.layouts.is_empty());
+}
+
+#[test]
+fn layout_keys_follow_their_inputs() {
+    let job = sample();
+    let a = layout_key(&job, id(50)).unwrap();
+    let b = layout_key(&job, id(51)).unwrap();
+    assert_ne!(a, b);
+    assert_eq!(layout_key(&job.clone(), id(50)), Some(a));
+    assert_eq!(layout_key(&job, id(99)), None);
+
+    // A page of the other layout's part changes: layout A stays.
+    let mut other = job.clone();
+    other.pages[2].label = Some("x".into());
+    assert_eq!(layout_key(&other, id(50)), Some(a));
+    assert_ne!(layout_key(&other, id(51)), Some(b));
+
+    // A page of its own part, its source or the job name: layout A changes.
+    let mut own = job.clone();
+    own.pages[0].label = Some("x".into());
+    assert_ne!(layout_key(&own, id(50)), Some(a));
+    let mut src = job.clone();
+    src.sources[0].sha256 = "f".repeat(64);
+    assert_ne!(layout_key(&src, id(50)), Some(a));
+    let mut meta = job;
+    meta.meta.name = "anders".into();
+    assert_ne!(layout_key(&meta, id(50)), Some(a));
+}
+
+#[test]
+fn memory_limit_drops_the_oldest_steps() {
+    let limits = HistoryLimits {
+        max_bytes: 40 * 1024,
+        max_steps: None,
+    };
+    let mut d = Document::new(DocId(1), sample(), limits);
+    for i in 0..5 {
+        d.dispatch(set_name(&format!("{i}"))).unwrap();
+    }
+    assert_eq!(d.history().len(), 2);
+    assert_eq!(d.history().dropped(), 3);
+    assert!(d.history().estimated_bytes() <= 40 * 1024);
+    d.goto(0).unwrap();
+    assert_eq!(d.job().meta.name, "2");
+    let limits = HistoryLimits {
+        max_bytes: usize::MAX,
+        max_steps: Some(3),
+    };
+    let mut d = Document::new(DocId(1), sample(), limits);
+    for i in 0..5 {
+        d.dispatch(set_name(&format!("{i}"))).unwrap();
+    }
+    assert_eq!(d.history().len(), 3);
+}
+
+fn scratch(name: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("spork-session")
+        .join(name);
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn fixture() -> String {
+    fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../spork-model/tests/data/v1/job-full.spork"),
+    )
+    .unwrap()
+}
+
+fn session() -> Session {
+    Session::new(
+        Arc::new(Library::builtin()),
+        Identity {
+            user: "test".into(),
+            host: "ci".into(),
+        },
+    )
+    .with_id_gen(SeededIdGen::new("session-test", b""))
+}
+
+fn opened(r: Response) -> DocId {
+    match r {
+        Response::Opened { doc, .. } => doc,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn files_are_locked_saved_atomically_and_watched() {
+    let dir = scratch("files");
+    let path = dir.join("auftrag.spork");
+    fs::write(&path, fixture()).unwrap();
+    let path_text = path.display().to_string();
+
+    let mut s = session();
+    let doc = opened(
+        s.handle(Request::Open {
+            path: path_text.clone(),
+            read_only: false,
+            take_over_lock: false,
+        })
+        .unwrap(),
+    );
+    assert!(dir.join(".auftrag.spork.lock").exists());
+    assert!(!s.document(doc).unwrap().is_dirty());
+
+    // A second session finds the lock and who holds it.
+    let mut other = session();
+    let err = other
+        .handle(Request::Open {
+            path: path_text.clone(),
+            read_only: false,
+            take_over_lock: false,
+        })
+        .unwrap_err();
+    assert_eq!(err.code, "locked");
+    assert_eq!(err.holder.unwrap().user, "test");
+    let ro = opened(
+        other
+            .handle(Request::Open {
+                path: path_text.clone(),
+                read_only: true,
+                take_over_lock: false,
+            })
+            .unwrap(),
+    );
+    let err = other
+        .handle(Request::Save {
+            doc: ro,
+            force: false,
+        })
+        .unwrap_err();
+    assert_eq!(err.code, "read-only");
+
+    // Saving embeds exactly the presets the job uses; the rest of the job is unchanged.
+    s.handle(Request::Dispatch {
+        doc,
+        command: set_name("Broschüre Frühjahr"),
+    })
+    .unwrap();
+    s.handle(Request::Save { doc, force: false }).unwrap();
+    assert!(!dir.join(".auftrag.spork.tmp").exists());
+    let saved = fs::read_to_string(&path).unwrap();
+    let reloaded = spork_model::load_job(&saved).unwrap().doc;
+    let original = spork_model::load_job(&fixture()).unwrap().doc;
+    let embedded = reloaded.overrides.refs();
+    assert!(!embedded.is_empty());
+    assert!(embedded.is_subset(&original.overrides.refs()));
+    assert!(
+        embedded.len() < original.overrides.refs().len(),
+        "unused snapshots are dropped"
+    );
+    let mut a = reloaded.clone();
+    let mut b = original;
+    a.overrides = Default::default();
+    b.overrides = Default::default();
+    assert_eq!(a, b);
+    // Saving again without changes writes the same bytes.
+    s.handle(Request::Save { doc, force: false }).unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), saved);
+    assert!(!s.document(doc).unwrap().is_dirty());
+
+    // Another program changes the file: saving needs force.
+    fs::write(&path, fixture().replace("Broschüre", "Heft")).unwrap();
+    assert!(s.document(doc).unwrap().changed_on_disk().unwrap());
+    let err = s.handle(Request::Save { doc, force: false }).unwrap_err();
+    assert_eq!(err.code, "changed-on-disk");
+    s.handle(Request::Save { doc, force: true }).unwrap();
+
+    // Closing with unsaved changes needs discard; closing releases the lock.
+    s.handle(Request::Dispatch {
+        doc,
+        command: set_name("geändert"),
+    })
+    .unwrap();
+    assert_eq!(
+        s.handle(Request::Close {
+            doc,
+            discard: false
+        })
+        .unwrap_err()
+        .code,
+        "unsaved"
+    );
+    s.handle(Request::Close { doc, discard: true }).unwrap();
+    assert!(!dir.join(".auftrag.spork.lock").exists());
+}
+
+#[test]
+fn requests_and_events_round_trip_as_json() {
+    let mut s = session();
+    let doc = opened(s.handle(Request::New { name: "Neu".into() }).unwrap());
+    let request: Request = serde_json::from_value(json!({
+        "method": "dispatch",
+        "params": {"doc": doc, "command": {
+            "op": "set_property",
+            "path": {"target": {"kind": "job"}, "pointer": "/meta/customer"},
+            "value": "Beispiel GmbH"
+        }}
+    }))
+    .unwrap();
+    let Response::Done { revision } = s.handle(request).unwrap() else {
+        panic!("expected done");
+    };
+    let events = s.take_events();
+    assert!(matches!(events[0], Event::DocumentOpened { .. }));
+    let Event::JobChanged {
+        revision: r,
+        changes,
+        ..
+    } = &events[1]
+    else {
+        panic!("{events:?}");
+    };
+    assert_eq!(*r, revision);
+    assert!(changes.meta);
+    let text = serde_json::to_string(&events[1]).unwrap();
+    assert_eq!(serde_json::from_str::<Event>(&text).unwrap(), events[1]);
+
+    let Response::Slice {
+        data: SliceData::Meta { meta },
+        ..
+    } = s
+        .handle(Request::GetSlice {
+            doc,
+            slice: Slice::Meta,
+        })
+        .unwrap()
+    else {
+        panic!("expected meta");
+    };
+    assert_eq!(meta.customer, "Beispiel GmbH");
+    s.handle(Request::Undo { doc }).unwrap();
+    let err = s.handle(Request::Undo { doc: DocId(99) }).unwrap_err();
+    assert_eq!(err.code, "no-such-document");
+    let text = serde_json::to_string(&Request::ListDocuments).unwrap();
+    assert_eq!(text, r#"{"method":"list_documents"}"#);
+}
+
+#[test]
+fn every_label_and_error_has_a_text() {
+    let i18n = I18n::new();
+    for key in LABEL_KEYS {
+        for lang in [Lang::De, Lang::En] {
+            assert!(i18n.has(lang, key), "{lang}: {key}");
+        }
+    }
+    let errors = [
+        SessionError::NoSuchDocument(DocId(1)),
+        SessionError::Command(CommandError::IdImmutable),
+        SessionError::TxOpen,
+        SessionError::NoTx,
+        SessionError::NoLastStep,
+        SessionError::ReadOnly,
+        SessionError::NoPath,
+        SessionError::ChangedOnDisk { path: "x".into() },
+        SessionError::Unsaved,
+        SessionError::Lock(spork_session::LockError::Locked(None)),
+    ];
+    for e in errors {
+        let key = format!("session-error-{}", e.code());
+        assert!(
+            i18n.has(Lang::De, &key) && i18n.has(Lang::En, &key),
+            "{key}"
+        );
+    }
+    let label = Command::AddPages {
+        pages: vec![page(1, 2, 0)],
+        part: None,
+        at: None,
+    }
+    .label();
+    let args: Vec<(&str, &str)> = label
+        .args
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    assert_eq!(
+        i18n.message(Lang::De, &label.key, &args),
+        "1 Seite hinzugefügt"
+    );
+    assert_eq!(i18n.message(Lang::En, &label.key, &args), "Added 1 page");
+}
+
+#[test]
+fn ids_of_new_entities() {
+    let mut s = session();
+    let a: SourceId = s.next_id();
+    let b: PartId = s.next_id();
+    assert_ne!(a.0, b.0);
+    let mut live = Session::new(Arc::new(Library::builtin()), Identity::default());
+    let x: PageId = live.next_id();
+    assert_eq!(x.0.get_version_num(), 7);
+}

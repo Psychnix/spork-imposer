@@ -3850,6 +3850,19 @@ version = "0.0.0"
 [[package]]
 name = "spork-session"
 version = "0.0.0"
+dependencies = [
+ "blake3",
+ "imbl",
+ "proptest",
+ "serde",
+ "serde_json",
+ "spork-geom",
+ "spork-i18n",
+ "spork-library",
+ "spork-model",
+ "thiserror 2.0.21",
+ "uuid",
+]
 
 [[package]]
 name = "stable_deref_trait"
