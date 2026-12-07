@@ -8,7 +8,8 @@ use std::process::ExitCode;
 
 use spork_ipc::pdf::{PROTOCOL, Request, Response};
 use spork_ipc::{Emitter, Password, Reply, serve_streaming};
-use spork_pdf::analyze::{AnalyzeError, analyze};
+use spork_pdf::analyze::{AnalyzeError, analyze_with};
+use spork_pdf::image::ImageOptions;
 use spork_pdf::spike;
 use spork_qpdf::Composer;
 
@@ -36,8 +37,12 @@ fn handle(request: Request, emitter: &mut Emitter<'_, Response>) -> Response {
     let result = match request {
         Request::Ping => Ok(Response::Pong),
         Request::PageCount { path } => page_count(Path::new(&path)).map_err(|e| e.to_string()),
-        Request::Analyze { path, password } => {
-            return analysis(Path::new(&path), password.as_ref(), emitter);
+        Request::Analyze {
+            path,
+            password,
+            fallback_dpi,
+        } => {
+            return analysis(Path::new(&path), password.as_ref(), fallback_dpi, emitter);
         }
         Request::ImposeSpike { source, output } => {
             spike::impose_two_up_with_qr(Path::new(&source), Path::new(&output), SPIKE_PAYLOAD)
@@ -61,8 +66,13 @@ fn page_count(path: &Path) -> spork_qpdf::Result<Response> {
 fn analysis(
     path: &Path,
     password: Option<&Password>,
+    fallback_dpi: Option<u32>,
     emitter: &mut Emitter<'_, Response>,
 ) -> Response {
+    let mut image = ImageOptions::default();
+    if let Some(dpi) = fallback_dpi.filter(|&d| d > 0) {
+        image.fallback_dpi = f64::from(dpi);
+    }
     let mut progress = |done: usize, total: usize| {
         // A failed frame means the parent has gone: stop working.
         emitter
@@ -72,7 +82,7 @@ fn analysis(
             })
             .is_ok()
     };
-    match analyze(path, password.map(|p| p.0.as_str()), &mut progress) {
+    match analyze_with(path, password.map(|p| p.0.as_str()), &image, &mut progress) {
         Ok(analysis) => match serde_json::to_string(&analysis) {
             Ok(json) => Response::Analysis { json },
             Err(e) => Response::Failed {

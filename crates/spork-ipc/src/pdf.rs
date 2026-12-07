@@ -32,6 +32,8 @@ pub enum Request {
         path: String,
         /// User password, tried only if the file cannot be opened without one.
         password: Option<Password>,
+        /// Resolution in dpi for images that name none; `None` means 300.
+        fallback_dpi: Option<u32>,
     },
     /// M1 spike: pages 1 and 2 of `source` side by side with bleed on one sheet.
     ImposeSpike {

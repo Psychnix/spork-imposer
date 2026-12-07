@@ -72,7 +72,7 @@
 - **Kontext-Einstieg:** `00-index`, `06-pdf-pipeline`, `09-qualitaet` (9.1–9.3).
 - **Aufgaben:**
   - [x] Analyse (6.2) → `SourceMeta`, `PreflightReport`, Analyse-Cache.
-  - [ ] Bild-Eingang (6.1) → Wrapper-PDF.
+  - [x] Bild-Eingang (6.1) → Wrapper-PDF.
   - [ ] Komposition (6.4 Punkte 1–11), Ausgabevarianten, reproduzierbarer Modus, Fortschritt/Abbruch, atomares Schreiben.
   - [ ] Marken-Content-Builder: Pfade, Text (skrifa + subsetter + Type0), Barcodes (spork-barcode), Farben (Separation /All, Spot, CMYK, Tönung), Überdrucken, Freistellrand, OCG-Ebenen.
   - [ ] OFL-Schriften in `resources/fonts` + Lizenzdateien.

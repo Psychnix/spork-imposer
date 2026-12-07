@@ -86,6 +86,57 @@ pub struct SourceMeta {
     pub pages: Vec<PageMeta>,
     /// Spot colours of all pages, sorted by name, each name once.
     pub spot_colors: Vec<String>,
+    /// Set if the source is a raster image wrapped into a one-page PDF (plan 6.1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<ImageSource>,
+}
+
+/// A raster image used as a source.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImageSource {
+    /// File format.
+    pub format: ImageFormat,
+    /// Width in pixels.
+    pub width_px: u32,
+    /// Height in pixels.
+    pub height_px: u32,
+    /// Resolution that gives the page size, horizontal and vertical, in pixels per inch.
+    pub dpi: [f64; 2],
+    /// False if the file names no usable resolution and the fallback was used.
+    pub dpi_from_file: bool,
+    /// Bits per colour component as embedded.
+    pub bits: u8,
+    /// Colour model of the pixels.
+    pub color: ImageColor,
+    /// The image has transparency (an alpha channel or a colour key).
+    pub alpha: bool,
+    /// An embedded ICC profile was carried over.
+    pub icc: bool,
+}
+
+/// File format of an image source.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImageFormat {
+    /// JPEG, embedded unchanged.
+    Jpeg,
+    /// PNG.
+    Png,
+    /// TIFF (first image).
+    Tiff,
+}
+
+/// Colour model of an image source.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImageColor {
+    /// One component.
+    Gray,
+    /// Three components.
+    Rgb,
+    /// Four components.
+    Cmyk,
 }
 
 /// What the engine needs to know about one page.
@@ -379,6 +430,15 @@ impl SourceAnalysis {
         }
     }
 
+    /// False for an image without its own resolution that was sized with a fallback other than
+    /// `fallback_dpi`: the page size would differ, so a cached analysis must be redone.
+    #[must_use]
+    pub fn fits_fallback_dpi(&self, fallback_dpi: f64) -> bool {
+        self.meta.image.as_ref().is_none_or(|image| {
+            image.dpi_from_file || image.dpi.iter().all(|d| (d - fallback_dpi).abs() < 1e-9)
+        })
+    }
+
     /// Findings of the source checks (plan 6.2, catalogue H03) for the source `id`.
     ///
     /// Each kind of finding is reported once per source, with the affected pages (from 1) in
@@ -396,6 +456,9 @@ impl SourceAnalysis {
             out.push(
                 Issue::new(IssueCode::SourceRepaired, at()).arg("count", report.repairs.len()),
             );
+        }
+        if let Some(image) = self.meta.image.as_ref().filter(|i| !i.dpi_from_file) {
+            out.push(Issue::new(IssueCode::ImageDpiAssumed, at()).arg("dpi", image.dpi[0]));
         }
 
         let mut low = Vec::new();
@@ -529,6 +592,7 @@ mod tests {
                     })
                     .collect(),
                 spot_colors: Vec::new(),
+                image: None,
             },
             report: PreflightReport {
                 pages,
@@ -709,5 +773,39 @@ mod tests {
         let json = serde_json::to_string(&a).unwrap();
         let back: SourceAnalysis = serde_json::from_str(&json).unwrap();
         assert_eq!(back, a);
+    }
+
+    #[test]
+    fn images_without_resolution_say_so_and_tie_the_cache_to_the_fallback() {
+        let mut a = analysis(vec![PageReport::default()], vec![None]);
+        assert!(a.fits_fallback_dpi(300.0));
+        let mut image = ImageSource {
+            format: ImageFormat::Png,
+            width_px: 600,
+            height_px: 300,
+            dpi: [300.0, 300.0],
+            dpi_from_file: false,
+            bits: 8,
+            color: ImageColor::Rgb,
+            alpha: false,
+            icc: false,
+        };
+        a.meta.image = Some(image.clone());
+        let codes = |a: &SourceAnalysis| -> Vec<IssueCode> {
+            a.issues(SourceId(uuid::Uuid::from_u128(1)), &CheckOptions::default())
+                .iter()
+                .map(|i| i.code)
+                .collect()
+        };
+        assert_eq!(codes(&a), [IssueCode::ImageDpiAssumed]);
+        assert!(a.fits_fallback_dpi(300.0));
+        assert!(!a.fits_fallback_dpi(150.0));
+        let json = serde_json::to_string(&a).unwrap();
+        assert_eq!(serde_json::from_str::<SourceAnalysis>(&json).unwrap(), a);
+
+        image.dpi_from_file = true;
+        a.meta.image = Some(image);
+        assert!(codes(&a).is_empty());
+        assert!(a.fits_fallback_dpi(150.0));
     }
 }

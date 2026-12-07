@@ -33,6 +33,7 @@ fn analysis(sha: char, pages: usize) -> SourceAnalysis {
                 })
                 .collect(),
             spot_colors: Vec::new(),
+            image: None,
         },
         report: PreflightReport::default(),
     }

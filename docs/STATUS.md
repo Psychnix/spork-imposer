@@ -4,7 +4,7 @@
 
 ## Aktuell
 - **Meilenstein:** M3 PDF-Ebene (Block A, **Opus**), begonnen 2026-12-07.
-- **Gerade:** Bild-Eingang (Hüll-PDF für JPEG, PNG, TIFF). Danach Komposition, Marken-Builder, CLI, Test-Infrastruktur mit QR-Orakel. Nach M3 gibt es keinen Haltepunkt (10.7).
+- **Gerade:** Komposition (6.4). Danach Marken-Builder, CLI, Test-Infrastruktur mit QR-Orakel. Nach M3 gibt es keinen Haltepunkt (10.7).
 - **M3 bisher:**
   - 2026-12-07 – **Quellanalyse (6.2):**
     - qpdf-Scanner im Shim (`scan.cc`): Seitenrahmen mit Vererbung, Farbräume, Sonderfarben (Separation, DeviceN mit `/Colorants`), Schriften, Transparenz, Überdrucken, Anmerkungen, Ebenen, Ausgabebedingung mit ICC-Beschreibung, PDF/X-Kennung aus Info oder XMP.
@@ -14,7 +14,10 @@
     - PDF-Worker-Protokoll v2 mit Fortschritts-Frames und eigener Antwort für fehlende Passwörter; Cache je SHA-256 in `spork-session`, atomar, versionsgeprüft.
     - Meldungen enthalten keine Dateipfade; das Ergebnis hängt nur von den Bytes ab.
     - Gemessen: 1.024 Seiten in 0,2 s (Release, Linux).
-  - 2026-12-07 – **Bild-Eingang (6.1), Teil 1:** `spork_pdf::image::wrap_image` macht aus JPEG, PNG und TIFF eine Hüll-PDF in physischer Größe (Auflösung aus JFIF, EXIF, pHYs oder TIFF-Tags, sonst 300 dpi). JPEG bleibt Byte für Byte erhalten, Pixel und Farben werden nicht umgerechnet, ICC-Profile und Alpha (als Soft-Mask) werden übernommen. Fehlt noch: Einbindung in Analyse und Cache.
+  - 2026-12-07 – **Bild-Eingang (6.1):** `spork_pdf::image::wrap_image` macht aus JPEG, PNG und TIFF eine Hüll-PDF in physischer Größe (Auflösung aus JFIF, EXIF, pHYs oder TIFF-Tags, sonst die einstellbare Ersatzauflösung, Vorgabe 300 dpi). JPEG bleibt Byte für Byte erhalten, Pixel und Farben werden nicht umgerechnet, ICC-Profile und Alpha (als Soft-Mask) werden übernommen.
+    - Die Analyse erkennt Bilder am Dateianfang und prüft die Hüll-PDF wie jede PDF; Hash und Größe sind die der Bilddatei. Die Objektebene (ganze Seite, ein Bild mit seiner Auflösung) kommt ohne Render-Worker. `SourceMeta::image` hält Format, Pixel, Auflösung, Farbmodell, Alpha und ICC.
+    - Neuer Hinweis `I_IMAGE_DPI_ASSUMED`, wenn das Bild keine Auflösung nennt. Ein gecachtes Ergebnis passt dann nur zur selben Ersatzauflösung (`fits_fallback_dpi`).
+    - Offen für die Komposition: Die Ersatzauflösung muss je Quelle im Auftrag stehen, damit die Ausgabe nicht von der aktuellen Einstellung abhängt.
 
 ## Erledigt
 Einzelheiten zu M0 und M1: `docs/status-archive/2026-12-m0-m1.md`, zu M2: `docs/status-archive/2026-12-m2.md`.
@@ -40,8 +43,6 @@ Einzelheiten zu M0 und M1: `docs/status-archive/2026-12-m0-m1.md`, zu M2: `docs/
 - Toolkit-Spike in `spikes/` (je Kandidat ein Crate plus gemeinsamer Kern) statt je einer Crate `spork-app` pro Kandidat: So bleibt `app/` frei für die gewählte App, und beide Kandidaten nutzen dieselbe Logik und Messung.
 
 ## Offene Punkte
-Projektinhaber:
-- Nach dem ersten grünen Lauf `Test (cachyos)` als Pflicht-Check ins Ruleset aufnehmen. Indirekt gilt er schon, weil „Same bytes“ auf ihn wartet.
 
 Später:
 - Bedeutung von Ankern, Versätzen und Beschnittmarken festlegen (Engine, M4) und danach die Position der eingebauten Marken prüfen; Variablen der Infozeile gegen den Render-Kontext prüfen.

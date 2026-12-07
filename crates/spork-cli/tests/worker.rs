@@ -51,6 +51,7 @@ fn analysis_answer(
         .send(&Request::Analyze {
             path: path.to_string_lossy().into_owned(),
             password: password.map(|p| spork_ipc::Password(p.to_owned())),
+            fallback_dpi: None,
         })
         .expect("send");
     let mut progress = Vec::new();

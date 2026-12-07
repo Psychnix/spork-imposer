@@ -41,6 +41,7 @@ issue-i-creep-applied = Creep is compensated.
 issue-i-spreads-detected = Spreads were detected.
 issue-i-source-protected = The source file is encrypted. It can be imposed, but the output is not labelled as PDF/X.
 issue-i-source-repaired = The source file was damaged and was repaired while reading ({ $count } places).
+issue-i-image-dpi-assumed = The image states no resolution. Its size follows from an assumed { $dpi } dpi.
 
 ## Job validation
 

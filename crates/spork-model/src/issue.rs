@@ -94,6 +94,7 @@ issue_codes! {
     SpreadsDetected = "I_SPREADS_DETECTED", Info;
     SourceProtected = "I_SOURCE_PROTECTED", Info;
     SourceRepaired = "I_SOURCE_REPAIRED", Info;
+    ImageDpiAssumed = "I_IMAGE_DPI_ASSUMED", Info;
     // Validation of the job model.
     SchemaVersion = "E_SCHEMA_VERSION", Error;
     DuplicateId = "E_DUPLICATE_ID", Error;

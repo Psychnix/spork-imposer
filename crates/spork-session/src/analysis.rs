@@ -161,6 +161,9 @@ pub enum AnalysisError {
 /// Analyses a source in the worker processes (ADR-0014): the structure in the PDF worker
 /// (`spork __worker pdf`), then, if a render worker is given, the object level page by page.
 ///
+/// Images (JPEG, PNG, TIFF) are sized with `fallback_dpi` (`None`: 300 dpi) if they name no
+/// resolution; their object level comes from the PDF worker, so the render worker is not used.
+///
 /// `progress` gets steps done and steps in all (two steps per page with a render worker, one
 /// without). To cancel, end the workers; the call then returns [`AnalysisError::Worker`] or
 /// [`AnalysisError::Render`].
@@ -172,12 +175,14 @@ pub fn analyze_in_workers(
     render: Option<&mut RenderWorker>,
     path: &Path,
     password: Option<&str>,
+    fallback_dpi: Option<u32>,
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<SourceAnalysis, AnalysisError> {
     let steps_per_page = if render.is_some() { 2 } else { 1 };
     pdf.send(&PdfRequest::Analyze {
         path: path.to_string_lossy().into_owned(),
         password: password.map(|p| Password(p.to_owned())),
+        fallback_dpi,
     })?;
     let mut analysis: SourceAnalysis = loop {
         match pdf.receive::<PdfResponse>()? {
@@ -198,8 +203,12 @@ pub fn analyze_in_workers(
     let Some(render) = render else {
         return Ok(analysis);
     };
-
     let pages = analysis.meta.pages.len() as u64;
+    if analysis.meta.image.is_some() {
+        progress(pages * 2, pages * 2);
+        return Ok(analysis);
+    }
+
     let doc = render.open(path, password)?;
     let mut objects = Vec::with_capacity(analysis.meta.pages.len());
     for (index, page) in analysis.meta.pages.iter().enumerate() {

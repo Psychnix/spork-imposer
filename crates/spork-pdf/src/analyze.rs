@@ -1,23 +1,29 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Structural analysis of a source PDF (plan 6.2) with qpdf.
+//! Structural analysis of a source (plan 6.2) with qpdf.
 //!
-//! [`analyze`] fills everything of a [`SourceAnalysis`] except the object level (content area,
-//! images); that comes from the render worker and is added with
+//! [`analyze`] fills everything of a [`SourceAnalysis`] of a PDF except the object level
+//! (content area, images); that comes from the render worker and is added with
 //! [`SourceAnalysis::set_objects`].
+//!
+//! JPEG, PNG and TIFF files (plan 6.1) are wrapped into a one-page PDF first
+//! ([`crate::image::wrap_image`]) and analysed like any PDF. Their object level is known without
+//! rendering and is filled in here; [`SourceMeta::image`] marks them.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
-use std::io;
+use std::io::{self, Read};
 use std::path::Path;
 
 use spork_geom::{PageBoxes, Quadrant, Rect};
 use spork_model::analysis::{
     ANALYSIS_VERSION, AnnotationInfo, ColorFamily, ColorUse, Encryption, FontInfo, IccInfo,
-    LayerInfo, OutputIntentInfo, PageMeta, PageReport, PreflightReport, SourceAnalysis, SourceMeta,
-    SpotColor, sha256_of, spot_names,
+    ImageSource, ImageUse, LayerInfo, OutputIntentInfo, PageMeta, PageObjects, PageReport,
+    PreflightReport, SourceAnalysis, SourceMeta, SpotColor, sha256_of, spot_names,
 };
 use spork_qpdf::{Analyzer, IntentScan, PageInfo, PageScan, ScanSpot};
+
+use crate::image::{self, ImageError, ImageOptions, WrappedImage};
 
 /// Errors of the analysis.
 #[derive(Debug, thiserror::Error)]
@@ -34,6 +40,9 @@ pub enum AnalyzeError {
     /// qpdf could not open or read the file.
     #[error(transparent)]
     Pdf(#[from] spork_qpdf::Error),
+    /// The file is an image that cannot be wrapped.
+    #[error(transparent)]
+    Image(#[from] ImageError),
     /// The caller cancelled the analysis.
     #[error("analysis cancelled")]
     Cancelled,
@@ -42,23 +51,113 @@ pub enum AnalyzeError {
 /// Progress of an analysis: pages done and pages in all. Returning `false` cancels.
 pub type Progress<'a> = &'a mut dyn FnMut(usize, usize) -> bool;
 
-/// Analyses the structure of a PDF.
-///
-/// The password is used only if the file cannot be opened without one.
+/// Analyses a PDF, or an image with the default [`ImageOptions`].
 ///
 /// # Errors
-/// If the file cannot be read, needs a password that is missing or wrong
-/// ([`spork_qpdf::Error::Password`]), is damaged beyond repair, or the analysis is cancelled.
+/// See [`analyze_with`].
 pub fn analyze(
     path: &Path,
     password: Option<&str>,
     progress: Progress<'_>,
 ) -> Result<SourceAnalysis, AnalyzeError> {
-    let (sha256, size) = hash_file(path).map_err(|source| AnalyzeError::Io {
+    analyze_with(path, password, &ImageOptions::default(), progress)
+}
+
+/// Analyses a PDF, or a JPEG, PNG or TIFF image wrapped into a one-page PDF with `image`.
+///
+/// The password is used only if a PDF cannot be opened without one; images ignore it. The hash
+/// and size are those of the file itself.
+///
+/// # Errors
+/// If the file cannot be read, needs a password that is missing or wrong
+/// ([`spork_qpdf::Error::Password`]), is damaged beyond repair, is an image that cannot be
+/// wrapped, or the analysis is cancelled.
+pub fn analyze_with(
+    path: &Path,
+    password: Option<&str>,
+    image: &ImageOptions,
+    progress: Progress<'_>,
+) -> Result<SourceAnalysis, AnalyzeError> {
+    let io_error = |source| AnalyzeError::Io {
         path: path.display().to_string(),
         source,
+    };
+    if is_image(path).map_err(io_error)? {
+        let bytes = std::fs::read(path).map_err(io_error)?;
+        return analyze_image(&bytes, image, progress);
+    }
+    let (sha256, size) = hash_file(path).map_err(io_error)?;
+    let pdf = Analyzer::open(path, password)?;
+    analyze_document(pdf, sha256, size, progress)
+}
+
+/// Whether the file starts like a JPEG, PNG or TIFF file.
+fn is_image(path: &Path) -> io::Result<bool> {
+    let mut head = Vec::with_capacity(8);
+    File::open(path)?.take(8).read_to_end(&mut head)?;
+    Ok(image::detect(&head).is_some())
+}
+
+/// Wraps an image and analyses the wrapper. The object level is the image itself: it covers the
+/// whole page, and its resolution is the one that gives the page size.
+fn analyze_image(
+    bytes: &[u8],
+    options: &ImageOptions,
+    progress: Progress<'_>,
+) -> Result<SourceAnalysis, AnalyzeError> {
+    let (sha256, size) = sha256_of(bytes).map_err(|source| AnalyzeError::Io {
+        path: String::new(),
+        source,
     })?;
-    let mut pdf = Analyzer::open(path, password)?;
+    let wrapped = image::wrap_image(bytes, options)?;
+    // The description appears in qpdf's messages; it must not be a path (plan 4.9).
+    let pdf = Analyzer::open_memory(&wrapped.pdf, "image")?;
+    let mut analysis = analyze_document(pdf, sha256, size, progress)?;
+    let page = analysis.meta.pages.first().map(|p| p.boxes.media);
+    if let Some(page) = page {
+        analysis.set_objects(vec![PageObjects {
+            content: Some(page),
+            images: vec![ImageUse {
+                bounds: page,
+                width_px: wrapped.width_px,
+                height_px: wrapped.height_px,
+                ppi: wrapped.dpi.0.min(wrapped.dpi.1),
+            }],
+        }]);
+    }
+    analysis.meta.image = Some(image_source(&wrapped));
+    Ok(analysis)
+}
+
+fn image_source(w: &WrappedImage) -> ImageSource {
+    use spork_model::analysis::{ImageColor as Color, ImageFormat as Format};
+    ImageSource {
+        format: match w.format {
+            image::ImageFormat::Jpeg => Format::Jpeg,
+            image::ImageFormat::Png => Format::Png,
+            image::ImageFormat::Tiff => Format::Tiff,
+        },
+        width_px: w.width_px,
+        height_px: w.height_px,
+        dpi: [w.dpi.0, w.dpi.1],
+        dpi_from_file: w.dpi_from_file,
+        bits: w.bits,
+        color: match w.color {
+            image::ImageColor::Gray => Color::Gray,
+            image::ImageColor::Rgb => Color::Rgb,
+            image::ImageColor::Cmyk => Color::Cmyk,
+        },
+        alpha: w.has_alpha,
+        icc: w.has_icc,
+    }
+}
+
+fn analyze_document(
+    mut pdf: Analyzer,
+    sha256: String,
+    size: u64,
+    progress: Progress<'_>,
+) -> Result<SourceAnalysis, AnalyzeError> {
     let doc = pdf.scan_document()?;
     let count = pdf.page_count()?;
 
@@ -119,6 +218,7 @@ pub fn analyze(
             pdf_version: doc.version.clone(),
             spot_colors: spot_names(&report.pages),
             pages,
+            image: None,
         },
         report,
     })
