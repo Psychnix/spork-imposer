@@ -59,6 +59,14 @@
 - Kopfbindung, Umklappen: wie Duplex-Paare, Rückseite um 180° gedreht.
 - Kopfbindung, Wenden: Blatt i trägt vorn Seite i und hinten Seite N+1−i (bei ungerader Seitenzahl bleibt die letzte Rückseite leer).
 
+## 7a. Schneiden & Stapeln
+- Stapelreihenfolge: zeilenweise, spaltenweise (jeweils ab oben links) oder Schlange (jede zweite Zeile von rechts).
+- Ein Item ist eine Seite, bei Duplex ein Seitenpaar (vorn 2n+1, dahinter 2n+2). Jedes Item steht `copies`-mal hintereinander.
+- k Stapel, S = ⌈Items ÷ k⌉ Bogen. Leerplätze am Ende: Stapel j nimmt die Items j·S bis j·S + S − 1, die letzten Stapel bleiben kürzer. Gleichmäßig verteilt: Jeder Stapel ist voll oder um eins kürzer, die kürzeren stehen am Ende.
+- Stapelhöhe (`max_stack`): Je Block höchstens so viele Bogen; die Items werden in Blöcke zu k × `max_stack` geteilt, jeder Block wird für sich geschnitten und gestapelt.
+- Reihenmodus (`sequential_lanes` = n): Die Zeilen (oder Spalten, `lane_axis`) bilden n gleich große Bahnen. Innerhalb einer Bahn laufen die Items fortlaufend (Zeilen von links, Spalten von oben), die Bahnen werden wie Stapel über die Bogen gestapelt. Teilt n die Zahl der Zeilen nicht, gilt jede Zeile als Bahn (`E_INVALID_VALUE`).
+- `items_per_slot` wirkt erst auf Nummerierung und Datensätze (5.17).
+
 ## 8. Zuordnung der Seiten (5.16)
 - Ein Layout sieht die Seiten seiner Teile in Teilreihenfolge, ohne genannte Teile alle Teile des Auftrags.
 - Bereichsregel: Positionen beziehen sich auf diese Seitenliste. Formatregel: Endformat innerhalb der Toleranz, ohne Drehung; Leerseiten passen immer.

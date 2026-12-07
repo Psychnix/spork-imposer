@@ -3,6 +3,7 @@
 //! Generators (plan 5.1 `plan_sheets`, `generate_slots`, `assign_content`): each lays out the
 //! slots of the work side as a block and says which page goes into which slot on every sheet.
 
+mod cut;
 mod manual;
 mod nup;
 mod step;
@@ -182,7 +183,35 @@ pub(crate) fn run(ctx: &Context<'_>, issues: &mut Vec<Issue>) -> Generated {
                 fill: *fill_last_sheet,
             },
         ),
-        // Signatures and cut and stack follow in this milestone; ganging and tiling in M5.
+        Generator::CutStack {
+            rows,
+            cols,
+            slot_size,
+            stack_order,
+            max_stack,
+            blank_slots,
+            duplex,
+            copies,
+            items_per_slot: _,
+            sequential_lanes,
+            lane_axis,
+        } => cut::generate(
+            ctx,
+            &cut::Params {
+                rows: (*rows).max(1),
+                cols: (*cols).max(1),
+                slot: slot_size.to_pt(),
+                order: *stack_order,
+                max_stack: *max_stack,
+                blanks: *blank_slots,
+                duplex: *duplex,
+                copies: *copies,
+                lanes: *sequential_lanes,
+                lane_axis: *lane_axis,
+            },
+            issues,
+        ),
+        // Signatures follow in this milestone; ganging and tiling in M5.
         _ => Generated::default(),
     }
 }
