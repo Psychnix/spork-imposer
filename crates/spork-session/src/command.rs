@@ -11,7 +11,7 @@ use serde_json::Value;
 use spork_model::common::EntityPath;
 use spork_model::job::CoverSource;
 use spork_model::layout::{BackPattern, Generator, SlotContent, SlotKey, SlotOverride};
-use spork_model::marks::MarkInstance;
+use spork_model::marks::{MarkDefRef, MarkInstance};
 use spork_model::{
     Job, Layout, LayoutId, LogicalPage, MarkId, PageId, PartId, Product, ProductId, ProductPart,
     PropertyPath, SourceDoc, SourceId,
@@ -338,6 +338,11 @@ impl Command {
                 for part in &product.parts {
                     forget_part(job, part.id);
                 }
+                for layout in &mut job.layouts {
+                    if let Generator::Gang { items, .. } = &mut layout.generator {
+                        items.retain(|item| item.product != *id);
+                    }
+                }
                 Ok(())
             }
             Command::AddPart { product, part } => {
@@ -492,11 +497,27 @@ fn remove_pages(job: &mut Job, ids: &[PageId]) {
     }
 }
 
+/// Removes references to a removed part. A mark shown only for removed parts would appear
+/// nowhere and goes too; an empty part list would mean "all parts".
 fn forget_part(job: &mut Job, id: PartId) {
     for layout in &mut job.layouts {
         if layout.parts.contains(&id) {
             layout.parts.retain(|p| *p != id);
         }
+        let mentions = |mark: &MarkInstance| matches!(&mark.def, MarkDefRef::Inline { def } if def.visibility.parts.contains(&id));
+        if !layout.marks.iter().any(mentions) {
+            continue;
+        }
+        layout.marks.retain_mut(|mark| {
+            if let MarkDefRef::Inline { def } = &mut mark.def {
+                let parts = &mut def.visibility.parts;
+                if parts.contains(&id) {
+                    parts.retain(|p| *p != id);
+                    return !parts.is_empty();
+                }
+            }
+            true
+        });
     }
 }
 

@@ -16,8 +16,8 @@ use spork_model::job::{
 };
 use spork_model::layout::{BackPattern, DuplexMode, FillLastSheet, NUpOrder};
 use spork_model::{
-    Asset, AssetId, AssetKind, AssetRef, Generator, Job, Layout, LayoutId, LogicalPage, PageId,
-    PartId, Product, ProductPart, PropertyPath, SeededIdGen, SourceDoc, SourceId, validate,
+    Asset, AssetId, AssetKind, AssetRef, Generator, IssueCode, Job, Layout, LayoutId, LogicalPage,
+    PageId, PartId, Product, ProductPart, PropertyPath, SeededIdGen, SourceDoc, SourceId, validate,
 };
 use spork_session::{
     Changes, Command, CommandError, DocId, Document, Event, HistoryLimits, Identity, JobLock,
@@ -344,6 +344,56 @@ fn removing_pages_clears_cover_and_back_references() {
     assert_eq!(cover.source, CoverSource::SinglePages);
     assert!(cover.flaps.is_some());
     assert!(validate(d.job()).is_empty(), "{:?}", validate(d.job()));
+}
+
+/// Every removal command, on every entity of the full sample job, leaves no reference that
+/// points nowhere.
+#[test]
+fn no_removal_leaves_a_dangling_reference() {
+    let job = spork_model::load_job(&fixture()).unwrap().doc;
+    let dangling = |job: &Job| -> Vec<String> {
+        validate(job)
+            .into_iter()
+            .filter(|i| i.code == IssueCode::UnknownReference)
+            .map(|i| format!("{:?} {:?}", i.location, i.args))
+            .collect()
+    };
+    assert!(dangling(&job).is_empty(), "{:?}", dangling(&job));
+
+    let mut commands = Vec::new();
+    commands.extend(
+        job.sources
+            .iter()
+            .map(|s| Command::RemoveSource { id: s.id }),
+    );
+    commands.extend(
+        job.pages
+            .iter()
+            .map(|p| Command::RemovePages { ids: vec![p.id] }),
+    );
+    for product in &job.products {
+        commands.push(Command::RemoveProduct { id: product.id });
+        commands.extend(
+            product
+                .parts
+                .iter()
+                .map(|p| Command::RemovePart { id: p.id }),
+        );
+    }
+    for layout in &job.layouts {
+        commands.push(Command::RemoveLayout { id: layout.id });
+        commands.extend(layout.marks.iter().map(|m| Command::RemoveMark {
+            layout: layout.id,
+            id: m.id,
+        }));
+    }
+    assert!(commands.len() > 50, "the sample covers every kind");
+    for command in commands {
+        let mut d = Document::new(DocId(1), job.clone(), HistoryLimits::default());
+        d.dispatch(command.clone()).unwrap();
+        let left = dangling(d.job());
+        assert!(left.is_empty(), "{command:?}: {left:?}");
+    }
 }
 
 #[test]
