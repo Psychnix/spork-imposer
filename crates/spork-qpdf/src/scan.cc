@@ -491,9 +491,16 @@ class Scanner {
         }
         if (type.getIntValue() == 1 && pattern.isStream()) {
             auto paint = dict.getKey("/PaintType");
-            // Uncoloured tiling patterns take their colour from the base space of the
-            // `[/Pattern base]` space, which `cs` already recorded.
-            if (paint.isInteger() && paint.getIntValue() == 1) {
+            if (paint.isInteger() && paint.getIntValue() == 2) {
+                // Uncoloured tiling patterns take their colour from the base space of the
+                // `[/Pattern base]` space, which `cs` already recorded; colours inside them are
+                // ignored when drawing. Fonts, transparency and overprint still count.
+                Usage inner;
+                scan_form(pattern, resources, inner, depth + 1);
+                inner.families.clear();
+                inner.spots.clear();
+                usage.merge(inner);
+            } else {
                 scan_form(pattern, resources, usage, depth + 1);
             }
         } else if (type.getIntValue() == 2) {

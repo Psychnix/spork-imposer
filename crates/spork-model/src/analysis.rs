@@ -97,11 +97,11 @@ pub struct SourceMeta {
 pub struct ImageSource {
     /// File format.
     pub format: ImageFormat,
-    /// Width in pixels.
+    /// Width in pixels as shown, after the file's orientation tag is applied.
     pub width_px: u32,
-    /// Height in pixels.
+    /// Height in pixels as shown.
     pub height_px: u32,
-    /// Resolution that gives the page size, horizontal and vertical, in pixels per inch.
+    /// Resolution that gives the page size, horizontal and vertical as shown, in pixels per inch.
     pub dpi: [f64; 2],
     /// False if the file names no usable resolution and the fallback was used.
     pub dpi_from_file: bool,

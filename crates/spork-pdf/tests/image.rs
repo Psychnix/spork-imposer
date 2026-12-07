@@ -437,6 +437,48 @@ fn jpeg_exif_resolution_and_icc() {
     assert!(contains(&w.pdf, b"/ICCBased"));
 }
 
+/// EXIF block (big endian) with only an orientation tag.
+fn exif_orientation(value: u16) -> Vec<u8> {
+    let mut exif = b"Exif\0\0MM\0*\0\0\0\x08".to_vec();
+    exif.extend([0, 1]);
+    exif.extend([0x01, 0x12, 0, 3, 0, 0, 0, 1]);
+    exif.extend(value.to_be_bytes());
+    exif.extend([0, 0]);
+    exif.extend([0, 0, 0, 0]); // next IFD
+    exif
+}
+
+#[test]
+fn jpeg_orientation_turns_the_page_not_the_pixels() {
+    // 40 × 20 pixels at 72 dpi: 40 × 20 pt as stored.
+    for (value, size, matrix) in [
+        (1u16, (40.0, 20.0), &b"q 40 0 0 20 0 0 cm"[..]),
+        (3, (40.0, 20.0), b"q -40 0 0 -20 40 20 cm"),
+        (6, (20.0, 40.0), b"q 0 -40 20 0 0 40 cm"),
+        (8, (20.0, 40.0), b"q 0 40 -20 0 20 0 cm"),
+        (9, (40.0, 20.0), b"q 40 0 0 20 0 0 cm"),
+    ] {
+        let exif = exif_orientation(value);
+        let plain = jpeg_bytes(3, Some(72), false);
+        let mut j = plain[..20].to_vec(); // SOI and JFIF
+        j.extend([0xFF, 0xE1]);
+        j.extend(u16::try_from(exif.len() + 2).unwrap().to_be_bytes());
+        j.extend(&exif);
+        j.extend(&plain[20..]);
+
+        let (w, page) = wrap_checked(&format!("jpeg_orientation_{value}"), &j);
+        assert_eq!(w.orientation, if value == 9 { 1 } else { value as u8 });
+        assert_eq!((w.width_px, w.height_px), (40, 20), "pixels stay as stored");
+        assert_close(page.0, size.0);
+        assert_close(page.1, size.1);
+        assert!(contains(&w.pdf, matrix), "orientation {value}");
+        assert!(
+            contains(&w.pdf, &plain[20..]),
+            "the JPEG data is embedded unchanged"
+        );
+    }
+}
+
 #[test]
 fn unsupported_and_damaged_inputs_are_errors() {
     let options = ImageOptions::default();

@@ -19,6 +19,8 @@
 //! - TIFF: only the first image of a multi-page file is used. The TIFF decoder already turns
 //!   `WhiteIsZero` into `BlackIsZero`, so no `/Decode` is needed and black stays black.
 //!   Associated (pre-multiplied) alpha is rejected, because un-premultiplying changes the data.
+//! - Orientation (EXIF or TIFF tag 274, values 2 to 8) is applied by the placement matrix, so the
+//!   page shows the image upright while the pixel data stays as stored.
 
 use std::io::Cursor;
 
@@ -77,15 +79,17 @@ pub struct WrappedImage {
     pub pdf: Vec<u8>,
     /// Format of the input file.
     pub format: ImageFormat,
-    /// Width in pixels.
+    /// Width of the pixel data, before the orientation is applied.
     pub width_px: u32,
-    /// Height in pixels.
+    /// Height of the pixel data, before the orientation is applied.
     pub height_px: u32,
+    /// Orientation tag (1 to 8, 1 = as stored). 5 to 8 swap width and height on the page.
+    pub orientation: u8,
     /// Bits per component as embedded (1, 2, 4, 8 or 16).
     pub bits: u8,
     /// Colour model.
     pub color: ImageColor,
-    /// Resolution in dpi used for the page size (x, y).
+    /// Resolution in dpi of the pixel data (along its width, along its height).
     pub dpi: (f64, f64),
     /// False if the fallback resolution was used.
     pub dpi_from_file: bool,
@@ -158,6 +162,7 @@ pub fn wrap_image(bytes: &[u8], options: &ImageOptions) -> Result<WrappedImage, 
         format,
         width_px: decoded.width,
         height_px: decoded.height,
+        orientation: decoded.orientation,
         bits: decoded.bits,
         color: decoded.color,
         dpi,
@@ -184,6 +189,31 @@ struct Embedded {
     /// Raw soft mask samples (one gray component of `bits` bits).
     smask: Option<Vec<u8>>,
     dpi: Option<(f64, f64)>,
+    /// Orientation tag, 1 to 8.
+    orientation: u8,
+}
+
+/// An orientation tag value; anything outside 1 to 8 means "as stored".
+fn orientation(tag: Option<u32>) -> u8 {
+    tag.and_then(|t| u8::try_from(t).ok())
+        .filter(|t| (1..=8).contains(t))
+        .unwrap_or(1)
+}
+
+/// Page size and placement matrix that show the pixel data (`w` × `h` points as stored)
+/// upright. In image space the first stored row lies at the top (v = 1) and the first column at
+/// the left (u = 0); each orientation says where they belong on the page.
+fn placement(orientation: u8, w: f64, h: f64) -> ((f64, f64), [f64; 6]) {
+    match orientation {
+        2 => ((w, h), [-w, 0.0, 0.0, h, w, 0.0]),
+        3 => ((w, h), [-w, 0.0, 0.0, -h, w, h]),
+        4 => ((w, h), [w, 0.0, 0.0, -h, 0.0, h]),
+        5 => ((h, w), [0.0, -w, -h, 0.0, h, w]),
+        6 => ((h, w), [0.0, -w, h, 0.0, 0.0, w]),
+        7 => ((h, w), [0.0, w, h, 0.0, 0.0, 0.0]),
+        8 => ((h, w), [0.0, w, -h, 0.0, h, 0.0]),
+        _ => ((w, h), [w, 0.0, 0.0, h, 0.0, 0.0]),
+    }
 }
 
 fn components(color: ImageColor) -> usize {
@@ -208,6 +238,7 @@ fn num(v: f64) -> String {
 fn write_pdf(img: &Embedded, dpi: (f64, f64)) -> Vec<u8> {
     let w = round4(f64::from(img.width) / dpi.0 * 72.0);
     let h = round4(f64::from(img.height) / dpi.1 * 72.0);
+    let ((page_w, page_h), matrix) = placement(img.orientation, w, h);
 
     let catalog_id = Ref::new(1);
     let pages_id = Ref::new(2);
@@ -225,12 +256,13 @@ fn write_pdf(img: &Embedded, dpi: (f64, f64)) -> Vec<u8> {
         let mut page = pdf.page(page_id);
         // Box coordinates are f32 in pdf-writer; the values were rounded to 4 decimals before.
         #[allow(clippy::cast_possible_truncation)]
-        page.media_box(Rect::new(0.0, 0.0, w as f32, h as f32))
+        page.media_box(Rect::new(0.0, 0.0, page_w as f32, page_h as f32))
             .parent(pages_id)
             .contents(content_id);
         page.resources().x_objects().pair(Name(b"Im0"), image_id);
     }
-    let content = format!("q {} 0 0 {} 0 0 cm /Im0 Do Q\n", num(w), num(h));
+    let matrix: Vec<String> = matrix.iter().map(|&v| num(v)).collect();
+    let content = format!("q {} cm /Im0 Do Q\n", matrix.join(" "));
     pdf.stream(content_id, content.as_bytes());
 
     let compressed;
@@ -312,7 +344,7 @@ fn decode_jpeg(bytes: &[u8]) -> Result<Embedded, ImageError> {
     let mut pos = 2;
     let mut sof: Option<(u32, u32, usize)> = None;
     let mut jfif_dpi: Option<(f64, f64)> = None;
-    let mut exif_dpi_value: Option<(f64, f64)> = None;
+    let mut exif: Option<Exif> = None;
     let mut adobe = false;
     let mut icc_chunks: Vec<(u8, u8, Vec<u8>)> = Vec::new();
 
@@ -384,8 +416,8 @@ fn decode_jpeg(bytes: &[u8]) -> Result<Embedded, ImageError> {
                     jfif_dpi = Some((xd * scale, yd * scale));
                 }
             }
-            0xE1 if seg.starts_with(b"Exif\0\0") && exif_dpi_value.is_none() => {
-                exif_dpi_value = exif_dpi(&seg[6..]);
+            0xE1 if seg.starts_with(b"Exif\0\0") && exif.is_none() => {
+                exif = Some(exif_tags(&seg[6..]));
             }
             0xE2 if seg.starts_with(b"ICC_PROFILE\0") && seg.len() > 14 => {
                 icc_chunks.push((seg[12], seg[13], seg[14..].to_vec()));
@@ -416,7 +448,8 @@ fn decode_jpeg(bytes: &[u8]) -> Result<Embedded, ImageError> {
         palette: None,
         decode,
         smask: None,
-        dpi: jfif_dpi.or(exif_dpi_value),
+        dpi: jfif_dpi.or(exif.as_ref().and_then(|e| e.dpi)),
+        orientation: orientation(exif.and_then(|e| e.orientation)),
     })
 }
 
@@ -437,8 +470,23 @@ fn assemble_icc(mut chunks: Vec<(u8, u8, Vec<u8>)>) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// Minimal TIFF structure reader: resolution tags of IFD0 inside an EXIF block.
-fn exif_dpi(t: &[u8]) -> Option<(f64, f64)> {
+/// What the wrapper uses from an EXIF block.
+#[derive(Default)]
+struct Exif {
+    dpi: Option<(f64, f64)>,
+    orientation: Option<u32>,
+}
+
+/// Minimal TIFF structure reader for IFD0 of an EXIF block: resolution and orientation.
+fn exif_tags(t: &[u8]) -> Exif {
+    let mut found = Exif::default();
+    let mut orientation = None;
+    found.dpi = exif_ifd0(t, &mut orientation);
+    found.orientation = orientation;
+    found
+}
+
+fn exif_ifd0(t: &[u8], orientation: &mut Option<u32>) -> Option<(f64, f64)> {
     let le = match t.get(..2)? {
         b"II" => true,
         b"MM" => false,
@@ -488,6 +536,7 @@ fn exif_dpi(t: &[u8]) -> Option<(f64, f64)> {
                 }
             }
             296 if typ == 3 => unit = r16(e + 8)?,
+            274 if typ == 3 => *orientation = r16(e + 8),
             _ => {}
         }
     }
@@ -574,6 +623,10 @@ fn decode_png(bytes: &[u8]) -> Result<Embedded, ImageError> {
             .then(|| (f64::from(d.xppu) * 0.0254, f64::from(d.yppu) * 0.0254))
     });
     let icc_raw = info.icc_profile.as_ref().map(|p| p.to_vec());
+    let exif_orientation = info
+        .exif_metadata
+        .as_ref()
+        .and_then(|e| exif_tags(e).orientation);
     let (width, height) = (frame.width, frame.height);
     let (w, h) = (width as usize, height as usize);
 
@@ -589,6 +642,7 @@ fn decode_png(bytes: &[u8]) -> Result<Embedded, ImageError> {
         decode: None,
         smask: None,
         dpi,
+        orientation: orientation(exif_orientation),
     };
     let depth = match frame.bit_depth {
         png::BitDepth::One => 1,
@@ -760,6 +814,11 @@ fn decode_tiff(bytes: &[u8]) -> Result<Embedded, ImageError> {
             _ => None,
         }
     };
+    let tiff_orientation = dec
+        .find_tag_unsigned::<u16>(Tag::Orientation)
+        .ok()
+        .flatten()
+        .map(u32::from);
     let icc_raw = match dec.find_tag(Tag::Unknown(34675)) {
         Ok(Some(_)) => dec.get_tag_u8_vec(Tag::Unknown(34675)).ok(),
         _ => None,
@@ -802,5 +861,6 @@ fn decode_tiff(bytes: &[u8]) -> Result<Embedded, ImageError> {
         decode: None,
         smask,
         dpi,
+        orientation: orientation(tiff_orientation),
     })
 }

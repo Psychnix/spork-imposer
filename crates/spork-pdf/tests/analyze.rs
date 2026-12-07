@@ -435,6 +435,44 @@ fn self_referencing_forms_end() {
 }
 
 #[test]
+fn uncoloured_patterns_count_fonts_and_transparency_but_not_their_colours() {
+    let dir = temp_dir("analyze-uncoloured-pattern");
+    let mut pdf = PdfBuilder::new();
+    let catalog = pdf.reserve();
+    let pages = pdf.reserve();
+    let font = pdf.add("<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>");
+    // Colours inside an uncoloured pattern are ignored when drawing; the base space decides.
+    let pattern = pdf.stream(
+        &format!(
+            "/PatternType 1 /PaintType 2 /TilingType 1 /BBox [0 0 4 4] /XStep 4 /YStep 4 \
+             /Resources << /Font << /F1 {font} 0 R >> /ExtGState << /G << /ca 0.5 >> >> >>"
+        ),
+        b"/G gs 1 0 0 rg BT /F1 4 Tf (x) Tj ET",
+    );
+    let content = pdf.stream("", b"/CS0 cs 0.5 /P0 scn 0 0 5 5 re f");
+    let page = pdf.add(format!(
+        "<< /Type /Page /Parent {pages} 0 R /MediaBox [0 0 10 10] /Contents {content} 0 R \
+         /Resources << /ColorSpace << /CS0 [/Pattern /DeviceGray] >> /Pattern << /P0 {pattern} 0 R >> >> >>"
+    ));
+    pdf.set(
+        pages,
+        format!("<< /Type /Pages /Kids [{page} 0 R] /Count 1 >>"),
+    );
+    pdf.set(catalog, format!("<< /Type /Catalog /Pages {pages} 0 R >>"));
+    let a = run(&write(
+        &dir,
+        "pattern.pdf",
+        &pdf.finish("1.4", catalog, None),
+    ));
+    let page = &a.report.pages[0];
+    assert_eq!(page.colors.families, [ColorFamily::DeviceGray]);
+    assert!(page.transparency, "the pattern's constant alpha counts");
+    assert_eq!(a.report.fonts.len(), 1);
+    assert_eq!(a.report.fonts[0].name, "Courier");
+    assert!(!a.report.fonts[0].embedded);
+}
+
+#[test]
 fn encrypted_files_open_with_the_right_password_only() {
     let dir = temp_dir("analyze-encrypted");
     let plain = write(&dir, "plain.pdf", &one_page("1.4", "", b"0 0 0 1 k"));

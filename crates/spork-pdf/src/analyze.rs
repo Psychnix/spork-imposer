@@ -113,33 +113,40 @@ fn analyze_image(
     // The description appears in qpdf's messages; it must not be a path (plan 4.9).
     let pdf = Analyzer::open_memory(&wrapped.pdf, "image")?;
     let mut analysis = analyze_document(pdf, sha256, size, progress)?;
+    let source = image_source(&wrapped);
     let page = analysis.meta.pages.first().map(|p| p.boxes.media);
     if let Some(page) = page {
         analysis.set_objects(vec![PageObjects {
             content: Some(page),
             images: vec![ImageUse {
                 bounds: page,
-                width_px: wrapped.width_px,
-                height_px: wrapped.height_px,
-                ppi: wrapped.dpi.0.min(wrapped.dpi.1),
+                width_px: source.width_px,
+                height_px: source.height_px,
+                ppi: source.dpi[0].min(source.dpi[1]),
             }],
         }]);
     }
-    analysis.meta.image = Some(image_source(&wrapped));
+    analysis.meta.image = Some(source);
     Ok(analysis)
 }
 
+/// The image as shown on the page: orientations 5 to 8 swap width and height.
 fn image_source(w: &WrappedImage) -> ImageSource {
     use spork_model::analysis::{ImageColor as Color, ImageFormat as Format};
+    let (width_px, height_px, dpi) = if w.orientation >= 5 {
+        (w.height_px, w.width_px, [w.dpi.1, w.dpi.0])
+    } else {
+        (w.width_px, w.height_px, [w.dpi.0, w.dpi.1])
+    };
     ImageSource {
         format: match w.format {
             image::ImageFormat::Jpeg => Format::Jpeg,
             image::ImageFormat::Png => Format::Png,
             image::ImageFormat::Tiff => Format::Tiff,
         },
-        width_px: w.width_px,
-        height_px: w.height_px,
-        dpi: [w.dpi.0, w.dpi.1],
+        width_px,
+        height_px,
+        dpi,
         dpi_from_file: w.dpi_from_file,
         bits: w.bits,
         color: match w.color {
