@@ -377,6 +377,11 @@ class Scanner {
         if (gs.getKey("/SMask").isDictionary()) {
             usage.transparency = true;
         }
+        // `[font size]` selects a font like `Tf` does.
+        auto font = gs.getKey("/Font");
+        if (font.isArray() && font.getArrayNItems() > 0) {
+            add_font(font.getArrayItem(0), usage);
+        }
         auto bm = gs.getKey("/BM");
         if (bm.isArray() && bm.getArrayNItems() > 0) {
             bm = bm.getArrayItem(0);
@@ -388,7 +393,12 @@ class Scanner {
 
     void use_font(std::string const& name, QPDFObjectHandle resources, Usage& usage)
     {
-        auto font = lookup(resources, "/Font", name);
+        add_font(lookup(resources, "/Font", name), usage);
+    }
+
+    // Records a font dictionary, selected by `Tf` or by the `/Font` entry of a graphics state.
+    static void add_font(QPDFObjectHandle font, Usage& usage)
+    {
         if (!font.isDictionary()) {
             return;
         }

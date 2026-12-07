@@ -473,6 +473,35 @@ fn uncoloured_patterns_count_fonts_and_transparency_but_not_their_colours() {
 }
 
 #[test]
+fn fonts_chosen_by_a_graphics_state_count() {
+    let dir = temp_dir("analyze-gstate-font");
+    let mut pdf = PdfBuilder::new();
+    let catalog = pdf.reserve();
+    let pages = pdf.reserve();
+    let font = pdf.add("<< /Type /Font /Subtype /TrueType /BaseFont /ABCDEF+Arial >>");
+    let content = pdf.stream("", b"/GS0 gs BT (x) Tj ET");
+    let page = pdf.add(format!(
+        "<< /Type /Page /Parent {pages} 0 R /MediaBox [0 0 10 10] /Contents {content} 0 R \
+         /Resources << /ExtGState << /GS0 << /Font [{font} 0 R 12] >> >> >> >>"
+    ));
+    pdf.set(
+        pages,
+        format!("<< /Type /Pages /Kids [{page} 0 R] /Count 1 >>"),
+    );
+    pdf.set(catalog, format!("<< /Type /Catalog /Pages {pages} 0 R >>"));
+    let a = run(&write(
+        &dir,
+        "gstate.pdf",
+        &pdf.finish("1.4", catalog, None),
+    ));
+    assert_eq!(a.report.fonts.len(), 1, "{:?}", a.report.fonts);
+    let f = &a.report.fonts[0];
+    assert_eq!((f.name.as_str(), f.kind.as_str()), ("Arial", "TrueType"));
+    assert!(f.subset && !f.embedded);
+    assert_eq!(f.pages, [0]);
+}
+
+#[test]
 fn encrypted_files_open_with_the_right_password_only() {
     let dir = temp_dir("analyze-encrypted");
     let plain = write(&dir, "plain.pdf", &one_page("1.4", "", b"0 0 0 1 k"));
