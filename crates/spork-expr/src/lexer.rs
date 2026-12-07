@@ -68,7 +68,10 @@ pub(crate) fn lex(source: &str, style: DecimalStyle) -> Result<Vec<Token>, ExprE
                 i += len;
                 continue;
             }
-            '.' if bytes.get(i + 1).is_some_and(u8::is_ascii_digit) => {
+            // `.5`, and `,5` with the decimal comma.
+            c if style.is_decimal_separator(c)
+                && bytes.get(i + 1).is_some_and(u8::is_ascii_digit) =>
+            {
                 let (kind, len) = number(source, i, style)?;
                 out.push(Token {
                     kind,
@@ -304,6 +307,23 @@ mod tests {
         // A multi-byte character right after `px@300` is an error, not a panic.
         assert!(lex("1px@300\u{1F4A5}", DecimalStyle::Point).is_err());
         assert!(lex("1px@300d\u{e9}i", DecimalStyle::Point).is_err());
+    }
+
+    #[test]
+    fn leading_decimal_separator() {
+        let lex_kinds = |text: &str, style| -> Vec<Tok> {
+            lex(text, style)
+                .unwrap()
+                .into_iter()
+                .map(|t| t.kind)
+                .collect()
+        };
+        let half = vec![Tok::Length(Length::mm(0.5)), Tok::Eof];
+        assert_eq!(lex_kinds(",5mm", DecimalStyle::Comma), half);
+        assert_eq!(lex_kinds(".5mm", DecimalStyle::Comma), half);
+        assert_eq!(lex_kinds(".5mm", DecimalStyle::Point), half);
+        // With the decimal point, `,` separates arguments and never starts a number.
+        assert_eq!(lex_kinds("f(1,5)", DecimalStyle::Point)[3], Tok::Sep);
     }
 
     #[test]

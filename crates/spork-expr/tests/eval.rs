@@ -141,6 +141,7 @@ fn decimal_comma_input_is_stored_so_that_it_reloads() {
     for (input, stored) in [
         ("3,5mm + 1mm", "3.5mm + 1mm"),
         ("max(3; 4,5)", "max(3, 4.5)"),
+        ("max(,5; 1)", "max(0.5, 1)"),
         ("=a4.w / 2", "=a4.w / 2"),
         ("'a,b' == x", "'a,b' == x"),
     ] {
