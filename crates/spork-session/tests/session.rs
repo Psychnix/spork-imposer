@@ -495,6 +495,67 @@ fn layout_keys_follow_pages_named_directly() {
     assert_eq!(layout_key(&unrelated, id(52)), Some(key));
 }
 
+/// In the full sample job, a layout key changes exactly when a page or source changes that
+/// the layout or the parts it places mention.
+#[test]
+fn layout_keys_depend_on_exactly_the_pages_they_mention() {
+    let job = spork_model::load_job(&fixture()).unwrap().doc;
+    // The same job with cover spreads only in the page pool, not in their part's page list.
+    let mut spreads_apart = job.clone();
+    let mut moved = 0;
+    for product in &mut spreads_apart.products {
+        for part in &mut product.parts {
+            if let Some(cover) = &part.cover
+                && let CoverSource::Spread { outside, inside } = cover.source
+            {
+                let before = part.pages.len();
+                part.pages.retain(|p| *p != outside && Some(*p) != inside);
+                moved += before - part.pages.len();
+            }
+        }
+    }
+    assert!(moved > 0, "the sample has a cover spread in a part's pages");
+    keys_follow_mentioned_pages(&job);
+    keys_follow_mentioned_pages(&spreads_apart);
+}
+
+fn keys_follow_mentioned_pages(job: &Job) {
+    for layout in &job.layouts {
+        let mut placed: Vec<PartId> = layout.parts.clone();
+        if let Generator::Gang { items, .. } = &layout.generator {
+            for item in items {
+                let product = job.products.iter().find(|p| p.id == item.product).unwrap();
+                placed.extend(product.parts.iter().map(|p| p.id));
+            }
+        }
+        let mut text = serde_json::to_string(layout).unwrap();
+        for part in &placed {
+            text += &serde_json::to_string(job.part(*part).unwrap().1).unwrap();
+        }
+        let key = layout_key(job, layout.id).unwrap();
+        for (i, page) in job.pages.iter().enumerate() {
+            let mentioned = text.contains(&page.id.to_string());
+            let mut changed = job.clone();
+            changed.pages[i].label = Some("geändert".into());
+            assert_eq!(
+                layout_key(&changed, layout.id) != Some(key),
+                mentioned,
+                "layout {:?}, page {}",
+                layout.name,
+                page.id
+            );
+            if let PageKind::Content { source, .. } = page.kind
+                && mentioned
+            {
+                let mut changed = job.clone();
+                let s = changed.sources.iter().position(|s| s.id == source).unwrap();
+                changed.sources[s].sha256 = "e".repeat(64);
+                assert_ne!(layout_key(&changed, layout.id), Some(key));
+            }
+        }
+    }
+}
+
 #[test]
 fn memory_limit_drops_the_oldest_steps() {
     let limits = HistoryLimits {

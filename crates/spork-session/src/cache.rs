@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use serde::Serialize;
-use spork_model::job::{PageKind, ProductKind};
+use spork_model::job::{CoverSource, PageKind, ProductKind};
 use spork_model::layout::{BackPattern, Generator, Layout, SignaturePlan, SlotContent};
 use spork_model::library::MarkSet;
 use spork_model::{Asset, AssetId, AssetKind, AssetRef, Job, LayoutId, PageId, PartId, SourceId};
@@ -71,7 +71,9 @@ pub fn layout_key(job: &Job, id: LayoutId) -> Option<CacheKey> {
             }
         }
     }
-    let mut sources: BTreeSet<SourceId> = BTreeSet::new();
+    // Every page the layout reaches: the pages and cover spreads of its parts, and pages it
+    // names itself.
+    let mut pages = direct_pages(layout);
     for product in &job.products {
         if !product.parts.iter().any(|p| parts.contains(&p.id)) {
             continue;
@@ -82,17 +84,18 @@ pub fn layout_key(job: &Job, id: LayoutId) -> Option<CacheKey> {
         h.add("product", &head);
         for part in product.parts.iter().filter(|p| parts.contains(&p.id)) {
             h.add("part", part);
-            for page in part.pages.iter().filter_map(|id| job.page(*id)) {
-                h.add("page", page);
-                if let PageKind::Content { source, .. } = page.kind {
-                    sources.insert(source);
-                }
+            pages.extend(part.pages.iter().copied());
+            if let Some(cover) = &part.cover
+                && let CoverSource::Spread { outside, inside } = cover.source
+            {
+                pages.insert(outside);
+                pages.extend(inside);
             }
         }
     }
-    // Pages the layout names directly, whichever part they belong to.
-    for page in direct_pages(layout).iter().filter_map(|id| job.page(*id)) {
-        h.add("direct_page", page);
+    let mut sources: BTreeSet<SourceId> = BTreeSet::new();
+    for page in pages.iter().filter_map(|id| job.page(*id)) {
+        h.add("page", page);
         if let PageKind::Content { source, .. } = page.kind {
             sources.insert(source);
         }
