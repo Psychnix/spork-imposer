@@ -9,7 +9,7 @@
 
 use spork_geom::PageBoxes;
 use spork_geom::{Anchor9, Edge, Insets, Point, Quadrant, Rect, Size, Transform};
-use spork_model::job::{BleedChoice, BoxChoice, PageAdjust, ScaleMode};
+use spork_model::job::{BleedChoice, BleedMode, BoxChoice, PageAdjust, ScaleMode};
 use spork_model::layout::{BleedSource, BleedSpec};
 use spork_model::{Issue, IssueCode, IssueLoc, PageId};
 
@@ -110,6 +110,9 @@ pub struct PlacedPage {
     pub bleed: Insets,
     /// Bleed that was wanted but the page does not have, per edge of the page.
     pub missing: Insets,
+    /// The bleed is generated (plan 5.12): mirrored or stretched strips around the trim, or the
+    /// page enlarged until its own bleed covers the slot's.
+    pub generated: Option<BleedMode>,
 }
 
 impl PlacedPage {
@@ -144,13 +147,13 @@ pub fn place(page: &PageFrame, adjust: &PageAdjust, slot: &SlotGeom) -> PlacedPa
     let scaled = Size::new(trim.w * sx, trim.h * sy);
     let at = adjust.anchor.place(Rect::from_size(local), scaled);
     let offset = Point::new(adjust.offset.x.to_pt(), adjust.offset.y.to_pt());
-    let ctm = page
-        .to_frame
-        .then(Transform::translate(-page.trim.x0, -page.trim.y0))
+    // Page frame → sheet.
+    let to_sheet = Transform::translate(-page.trim.x0, -page.trim.y0)
         .then(Transform::scale(sx, sy))
         .then(Transform::translate(at.x + offset.x, at.y + offset.y))
         .then(Transform::quadrant_in_place(slot.turn, local))
         .then(Transform::translate(slot.trim.x0, slot.trim.y0));
+    let ctm = page.to_frame.then(to_sheet);
 
     // Bleed (5.2 item 2): min(available, wanted, maximum), in sheet units.
     let available = Insets {
@@ -181,12 +184,86 @@ pub fn place(page: &PageFrame, adjust: &PageAdjust, slot: &SlotGeom) -> PlacedPa
         top: short(wanted.top, available.top, max.map(|m| m.top)),
         bottom: short(wanted.bottom, available.bottom, max.map(|m| m.bottom)),
     };
-    PlacedPage {
+    let mut placed = PlacedPage {
         ctm,
         scale: (sx, sy),
         bleed,
         missing,
+        generated: None,
+    };
+    if let BleedChoice::Generate { mode, width } = adjust.bleed_source {
+        generate(
+            &mut placed,
+            page,
+            slot,
+            to_sheet,
+            mode,
+            width.to_pt(),
+            available,
+        );
     }
+    placed
+}
+
+/// Generated bleed (plan 5.12): where the page's own bleed falls short of the target on any
+/// edge, the whole page gets the target bleed of `width`, capped like any bleed.
+fn generate(
+    placed: &mut PlacedPage,
+    page: &PageFrame,
+    slot: &SlotGeom,
+    to_sheet: Transform,
+    mode: BleedMode,
+    width: f64,
+    available: Insets,
+) {
+    let wanted = match slot.bleed.source {
+        BleedSource::FromPage => Insets::uniform(width),
+        BleedSource::Fixed { insets } => insets.to_pt(),
+    };
+    let max = slot.bleed.max.map(Insets::to_pt);
+    let cap = |w: f64, m: Option<f64>| m.map_or(w, |m| w.min(m)).max(0.0);
+    let target = Insets {
+        left: cap(wanted.left, max.map(|m| m.left)),
+        right: cap(wanted.right, max.map(|m| m.right)),
+        top: cap(wanted.top, max.map(|m| m.top)),
+        bottom: cap(wanted.bottom, max.map(|m| m.bottom)),
+    };
+    let short = Edge::ALL
+        .into_iter()
+        .any(|e| get(available, e) + SIZE_TOLERANCE < get(target, e));
+    if !short {
+        return;
+    }
+    if mode == BleedMode::Scale {
+        // Enlarge about the trim centre until the page's bleed box (or its trim) covers the
+        // slot with the target bleed.
+        let own = Rect::new(
+            page.trim.x0 - page.bleed.left,
+            page.trim.y0 - page.bleed.bottom,
+            page.trim.x1 + page.bleed.right,
+            page.trim.y1 + page.bleed.top,
+        );
+        let have = to_sheet.apply_rect(own);
+        let c = to_sheet.apply(page.trim.center());
+        let need = clip_rect(slot.trim, turn_insets(target, slot.turn));
+        let ratio = |reach: f64, has: f64| if has > 0.0 { reach / has } else { 1.0 };
+        let s = [
+            ratio(c.x - need.x0, c.x - have.x0),
+            ratio(need.x1 - c.x, have.x1 - c.x),
+            ratio(c.y - need.y0, c.y - have.y0),
+            ratio(need.y1 - c.y, have.y1 - c.y),
+        ]
+        .into_iter()
+        .fold(1.0_f64, f64::max);
+        placed.ctm = placed.ctm.then(
+            Transform::translate(-c.x, -c.y)
+                .then(Transform::scale(s, s))
+                .then(Transform::translate(c.x, c.y)),
+        );
+    }
+    placed.bleed = target;
+    placed.missing = Insets::ZERO;
+    placed.generated = Some(mode);
 }
 
 /// Insets per page edge → per sheet edge for a page turned by `turn`.
@@ -314,6 +391,14 @@ pub fn placement_issues(
                 .arg("dw", format!("{dw:.2}"))
                 .arg("dh", format!("{dh:.2}")),
         );
+    }
+    if let Some(mode) = placed.generated {
+        let mode = match mode {
+            BleedMode::Mirror => "mirror",
+            BleedMode::Stretch => "stretch",
+            BleedMode::Scale => "scale",
+        };
+        out.push(Issue::new(IssueCode::BleedGenerated, at.clone()).arg("mode", mode));
     }
     let m = placed.missing;
     if !generate && m.left.max(m.right).max(m.top).max(m.bottom) > SIZE_TOLERANCE {

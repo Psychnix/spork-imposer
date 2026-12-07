@@ -100,6 +100,13 @@
 - Signaturliste: `creep_range` nennt den Ausgleich von Seite 1 (äußerstes Blatt) und der mittleren Seite (innerstes Blatt) der Lage.
 - Kalibrierhilfe: `spork_engine::creep::calibrate` löst die Formel nach dem Faktor auf: gemessener Versatz des innersten Blatts ÷ (Tiefe × Blattdicke, im Modell „π/2“ × π/2).
 
+## 7d. Anschnitt erzeugen (5.12)
+- Ziel je Kante: die Breite `width` der Seitenanpassung, bei festem Anschnitt des Slots dessen Werte; die Obergrenze des Slots kappt beides.
+- Reicht der Anschnitt der Seite an jeder Kante, bleibt er. Fehlt an einer Kante etwas, erhält die ganze Seite den Zielanschnitt, auch an Kanten mit eigenem Anschnitt; so entsteht keine Naht zwischen echtem und erzeugtem Anschnitt.
+- Spiegeln und Strecken: Die Komposition zeichnet die Streifen und Ecken um das Endformat (6.4). Der Clip ist Endformat + Ziel, die Nachbarregel gilt wie für echten Anschnitt.
+- Skalieren: Die Seite wird um die Mitte ihres Endformats so wenig wie möglich vergrößert, bis ihr Anschnittrahmen (ohne BleedBox ihr Endformat) den Nutzen samt Zielanschnitt deckt. Das meldet kein `W_SCALED`.
+- Jede erzeugte Seite meldet `I_BLEED_GENERATED` mit der Methode; `W_BLEED_MISSING` entfällt für sie.
+
 ## 8. Zuordnung der Seiten (5.16)
 - Ein Layout sieht die Seiten seiner Teile in Teilreihenfolge, ohne genannte Teile alle Teile des Auftrags.
 - Bereichsregel: Positionen beziehen sich auf diese Seitenliste, bei mehreren Regeln jede auf dieselbe ungefilterte Liste. Die erste Bereichsregel bestimmt die Reihenfolge, alle weiteren Regeln filtern nur. Formatregel: Endformat innerhalb der Toleranz, ohne Drehung; Leerseiten passen immer.

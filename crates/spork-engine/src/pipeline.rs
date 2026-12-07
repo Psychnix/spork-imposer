@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use spork_geom::{Edge, Insets, Point, Quadrant, Rect, Size, Transform};
 use spork_model::analysis::SourceMeta;
-use spork_model::imposed::{FoldLine, Label, LabelKind, Path, SigInfo};
+use spork_model::imposed::{BleedGen, FoldLine, Label, LabelKind, Path, SigInfo};
 use spork_model::job::{BleedChoice, Product};
 use spork_model::layout::{CreepMethod, WorkStyle};
 use spork_model::library::Press;
@@ -454,6 +454,10 @@ impl ImposePlan {
             ));
         }
         let bleed = placed.sheet_bleed(turn);
+        placement.generated_bleed = placed.generated.map(|mode| BleedGen {
+            mode,
+            insets: bleed,
+        });
         placement.ctm = placed.ctm;
         placement.clip = Path::rect(page::clip_rect(slot.trim, bleed));
         // Creep (plan 5.11): the content moves towards the spine or narrows to it; the trim
