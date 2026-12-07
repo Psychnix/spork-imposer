@@ -286,3 +286,134 @@ fn sources_stay_replaceable_while_workers_run() {
     }
     assert!(pdf.shutdown().expect("shutdown").success());
 }
+
+/// The A5 pages of `book-1024` with 3 mm bleed, 16 to a sheet (4 × 2 a side), 64 sheets:
+/// every page of the book once, front and back as 128 output pages.
+fn book_request(book: &Path, out: &Path) -> ComposeRequest {
+    const MM: f64 = 72.0 / 25.4;
+    let (trim_w, trim_h, bleed) = (148.0 * MM, 210.0 * MM, 3.0 * MM);
+    let paper = Rect::new(0.0, 0.0, 4.0 * trim_w + 40.0 * MM, 2.0 * trim_h + 30.0 * MM);
+    let side = |side: Side, first: u32| Surface {
+        placements: (0..8)
+            .map(|i| {
+                let (col, row) = (f64::from(i % 4), f64::from(i / 4));
+                let x = 20.0 * MM + col * trim_w;
+                let y = 15.0 * MM + row * trim_h;
+                let trim = Rect::new(x, y, x + trim_w, y + trim_h);
+                Placement {
+                    slot: SlotKey { side, index: i },
+                    logical_page: None,
+                    source: Some(SourcePage {
+                        source: id(),
+                        page_index: first + i,
+                    }),
+                    folio: None,
+                    trim_rect: trim,
+                    clip: ClipPath::rect(trim.outset(Insets::uniform(bleed))),
+                    ctm: Transform::translate(x - bleed, y - bleed),
+                    generated_bleed: None,
+                    creep_shift: Point::default(),
+                    is_override: false,
+                }
+            })
+            .collect(),
+        ..Surface::default()
+    };
+    let sheets: Vec<ImposedSheet> = (0..64)
+        .map(|n| ImposedSheet {
+            id: SheetKey {
+                layout: LayoutId(uuid::Uuid::from_u128(2)),
+                index: n,
+            },
+            part: None,
+            index_in_part: n,
+            copies: 1,
+            work_style: WorkStyle::Perfecting,
+            paper_rect: paper,
+            plate_rect: None,
+            printable_rect: paper,
+            front: side(Side::Front, 16 * n),
+            back: Some(side(Side::Back, 16 * n + 8)),
+            yield_per_sheet: 1,
+            run_length: 1,
+        })
+        .collect();
+    let pages = (0..64)
+        .flat_map(|n| {
+            [Side::Front, Side::Back].map(|side| ComposePage {
+                sheet: n,
+                side,
+                turn: Quadrant::R0,
+                registration: None,
+                label: None,
+            })
+        })
+        .collect();
+    ComposeRequest {
+        title: "book-1024".into(),
+        producer: "test".into(),
+        context: RenderContext::default(),
+        settings: OutputSettings::default(),
+        sources: vec![ComposeSource {
+            id: id(),
+            path: book.display().to_string(),
+            kind: SourceKind::Pdf,
+            fallback_dpi: None,
+            analysis: spork_pdf::analyze::analyze(book, None, &mut |_, _| true).expect("analysis"),
+        }],
+        sheets,
+        files: vec![ComposeFile {
+            path: out.display().to_string(),
+            pages,
+        }],
+        output_intent: None,
+        cut_layer: false,
+    }
+}
+
+/// Peak resident memory of a process in MiB (Linux), from `/proc/<pid>/status`.
+fn peak_mib(pid: u32) -> Option<f64> {
+    let status = fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
+    let line = status.lines().find(|l| l.starts_with("VmHWM:"))?;
+    let kib: f64 = line.split_whitespace().nth(1)?.parse().ok()?;
+    Some(kib / 1024.0)
+}
+
+/// Export budget (plan 9.4: 1,024 pages in under 60 s and 1.5 GB): `book-1024` imposed
+/// 16-up through the PDF worker, as the app does it. Needs `cargo xtask gen-fixtures --only
+/// book-1024`. Run with `cargo nextest run -p spork-cli --release --run-ignored only
+/// -E 'test(measure_export)' --no-capture`; a debug build runs qpdf unoptimized.
+#[test]
+#[ignore = "measurement; needs fixtures/generated/book-1024.pdf"]
+fn measure_export_book_1024() {
+    let book = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/generated/book-1024.pdf");
+    assert!(
+        book.is_file(),
+        "run `cargo xtask gen-fixtures --only book-1024` first"
+    );
+    let dir = temp_dir("output-measure");
+    let out = dir.join("book-16up.pdf");
+    let req = book_request(&book, &out);
+    let mut worker = pdf_worker();
+    let pid = worker.id();
+    let start = std::time::Instant::now();
+    let result =
+        compose_in_worker(&mut worker, &req, &BTreeMap::new(), &mut |_, _| true).expect("compose");
+    let elapsed = start.elapsed();
+    let peak = peak_mib(pid);
+    assert!(worker.shutdown().expect("shutdown").success());
+    assert_eq!(result.files.len(), 1);
+    let size = fs::metadata(&out).expect("output").len();
+    println!("PDF worker, export of book-1024 (1,024 pages, 64 sheets 16-up, 128 output pages):");
+    println!("  time:        {elapsed:.2?} (budget 60 s)");
+    match peak {
+        Some(mib) => println!("  peak memory: {mib:.0} MiB (budget 1,536 MiB)"),
+        None => println!("  peak memory: not measured on this system"),
+    }
+    println!("  output:      {:.1} MB", size as f64 / 1e6);
+    assert!(elapsed.as_secs() < 60, "over budget: {elapsed:?}");
+    assert!(
+        peak.is_none_or(|mib| mib < 1536.0),
+        "over budget: {peak:?} MiB"
+    );
+}

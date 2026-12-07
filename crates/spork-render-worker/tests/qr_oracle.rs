@@ -8,6 +8,7 @@
 //! gen-fixtures`); skipped without them unless `SPORK_REQUIRE_PDFIUM` or
 //! `SPORK_REQUIRE_FIXTURES` is set.
 
+mod diff;
 mod oracle;
 
 use std::collections::BTreeMap;
@@ -26,6 +27,8 @@ use spork_render::RenderWorker;
 
 /// Render resolution: about 4 pixels per module of the fixtures' 22 mm codes.
 const DPI: f64 = 200.0;
+/// Resolution of the render diff baselines (`tests/snapshots/qr-*.png`).
+const DIFF_DPI: f64 = 50.0;
 /// Space between the trims: room for the bleed of both neighbours plus a little.
 const GAP: f64 = 16.0 * MM;
 /// Sheet margin around the slots.
@@ -231,7 +234,15 @@ fn oracle(name: &str, fixtures: &[&Fixture], sheets: Vec<ImposedSheet>) -> Optio
             Side::Front => &sheet.front,
             Side::Back => sheet.back.as_ref().expect("back"),
         };
-        let rendered = render(&mut worker, doc.doc, number, sheet.paper_rect.size());
+        let rendered = render(&mut worker, doc.doc, number, sheet.paper_rect.size(), DPI);
+        let small = render(
+            &mut worker,
+            doc.doc,
+            number,
+            sheet.paper_rect.size(),
+            DIFF_DPI,
+        );
+        diff::compare(&format!("qr-{name}-{}", number + 1), &small.image);
         for placement in &surface.placements {
             let page = fixture_page(&by_id, placement);
             problems.extend(
@@ -258,8 +269,9 @@ fn render(
     doc: spork_render::DocId,
     page: usize,
     size: Size,
+    dpi: f64,
 ) -> Rendered {
-    let scale = DPI / 72.0;
+    let scale = dpi / 72.0;
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let (w, h) = (
         (size.w * scale).round() as u32,
@@ -429,7 +441,7 @@ fn the_oracle_notices_wrong_pages_and_turns() {
     };
     spork_pdf::compose::compose(&request, &BTreeMap::new(), &mut |_, _| true).expect("compose");
     let doc = worker.open(&out, None).expect("open");
-    let rendered = render(&mut worker, doc.doc, 0, built.paper_rect.size());
+    let rendered = render(&mut worker, doc.doc, 0, built.paper_rect.size(), DPI);
     let placed = &built.front.placements;
 
     // As built: clean.

@@ -342,6 +342,12 @@ impl Worker {
         &self.hello
     }
 
+    /// Process id of the worker, e.g. to read its resource use.
+    #[must_use]
+    pub fn id(&self) -> u32 {
+        self.child.id()
+    }
+
     /// Sends a request and waits for the response.
     ///
     /// # Errors

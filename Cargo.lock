@@ -4103,6 +4103,7 @@ name = "spork-render-worker"
 version = "0.0.0"
 dependencies = [
  "pdfium-render",
+ "png",
  "rxing",
  "serde_json",
  "spork-geom",

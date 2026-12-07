@@ -4,6 +4,9 @@
 //! stays visible, generated bleed fills the bleed strips, marks are drawn with their knockout.
 //!
 //! Needs PDFium like `render.rs`; skipped without it unless `SPORK_REQUIRE_PDFIUM` is set.
+//! Each render is also compared with its baseline in `tests/snapshots/` (render diff).
+
+mod diff;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -195,6 +198,7 @@ fn the_bleed_of_a_placed_page_stays_visible() {
     );
     let scale = 1.0;
     let image = compose_and_render(&mut worker, &dir, &source, sheet, scale);
+    diff::compare("compose-bleed", &image);
     let mid_y = on_sheet.center().y;
     // 1.5 mm outside the trim edge: the magenta bleed of the page.
     let bleed = at(&image, scale, on_sheet.x0 - 1.5 * MM, mid_y);
@@ -246,6 +250,12 @@ fn generated_bleed_fills_the_strips() {
             insets: Insets::uniform(20.0),
         });
         let image = compose_and_render(&mut worker, &dir, &source, sheet(paper, vec![p]), scale);
+        let name = mode.map_or("none", |m| match m {
+            BleedMode::Mirror => "mirror",
+            BleedMode::Stretch => "stretch",
+            BleedMode::Scale => "scale",
+        });
+        diff::compare(&format!("compose-generated-bleed-{name}"), &image);
         let near = at(&image, scale, 45.0, 100.0);
         let far = at(&image, scale, 35.0, 100.0);
         let right = at(&image, scale, 160.0, 100.0);
@@ -342,6 +352,7 @@ fn marks_are_drawn_with_their_knockout() {
         ),
     ];
     let image = compose_and_render(&mut worker, &dir, &source, s, scale);
+    diff::compare("compose-marks", &image);
     let registration = at(&image, scale, 20.0, 20.0);
     assert!(is_black(registration), "registration {registration:?}");
     let mark = at(&image, scale, 55.0, 100.0);
