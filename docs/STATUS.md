@@ -4,20 +4,23 @@
 
 ## Aktuell
 - **Meilenstein:** M3 PDF-Ebene (Block A, **Opus**), begonnen 2026-12-07.
-- **Gerade:** Komposition (6.4). Danach Marken-Builder, CLI, Test-Infrastruktur mit QR-Orakel. Nach M3 gibt es keinen Haltepunkt (10.7).
+- **Gerade:** Marken-Content-Builder und OFL-Schriften. Danach CLI, Test-Infrastruktur mit QR-Orakel. Nach M3 gibt es keinen Haltepunkt (10.7).
 - **M3 bisher:**
-  - 2026-12-07 – **Quellanalyse (6.2):**
-    - qpdf-Scanner im Shim (`scan.cc`): Seitenrahmen mit Vererbung, Farbräume, Sonderfarben (Separation, DeviceN mit `/Colorants`), Schriften, Transparenz, Überdrucken, Anmerkungen, Ebenen, Ausgabebedingung mit ICC-Beschreibung, PDF/X-Kennung aus Info oder XMP.
-    - Gezählt wird, was Operatoren der Inhaltsströme benutzen (Seite, Formulare, Kachelmuster, druckbare Anmerkungen), nicht was in den Ressourcen steht.
-    - Objektebene im Render-Worker (Protokoll v2): Inhaltsbereich, Bilder mit effektiver Auflösung, auch in verschachtelten Formularen.
-    - Ergebnis `SourceAnalysis` (`SourceMeta` + Prüfbericht) mit Quell-Prüfungen (ppi, RGB, Schriften, Sonderfarbkonflikte, Transparenz bei X-1a); neue Hinweise `I_SOURCE_PROTECTED` und `I_SOURCE_REPAIRED`.
-    - PDF-Worker-Protokoll v2 mit Fortschritts-Frames und eigener Antwort für fehlende Passwörter; Cache je SHA-256 in `spork-session`, atomar, versionsgeprüft.
-    - Meldungen enthalten keine Dateipfade; das Ergebnis hängt nur von den Bytes ab.
-    - Gemessen: 1.024 Seiten in 0,2 s (Release, Linux).
+  - 2026-12-07 – **Quellanalyse (6.2):** qpdf-Scanner im Shim (Seitenrahmen, Farbräume, Sonderfarben, Schriften, Transparenz, Überdrucken, Anmerkungen, Ebenen, Ausgabebedingung, PDF/X-Kennung; gezählt wird, was die Inhaltsströme benutzen) plus Objektebene im Render-Worker (Inhaltsbereich, Bilder mit effektiver Auflösung). Ergebnis `SourceAnalysis` mit Quell-Prüfungen, Cache je SHA-256 in `spork-session`, Worker-Protokoll v2 mit Fortschritt und Passwort-Antwort. 1.024 Seiten in 0,2 s.
   - 2026-12-07 – **Bild-Eingang (6.1):** `spork_pdf::image::wrap_image` macht aus JPEG, PNG und TIFF eine Hüll-PDF in physischer Größe (Auflösung aus JFIF, EXIF, pHYs oder TIFF-Tags, sonst die einstellbare Ersatzauflösung, Vorgabe 300 dpi). JPEG bleibt Byte für Byte erhalten, Pixel und Farben werden nicht umgerechnet, ICC-Profile und Alpha (als Soft-Mask) werden übernommen.
     - Die Analyse erkennt Bilder am Dateianfang und prüft die Hüll-PDF wie jede PDF; Hash und Größe sind die der Bilddatei. Die Objektebene (ganze Seite, ein Bild mit seiner Auflösung) kommt ohne Render-Worker. `SourceMeta::image` hält Format, Pixel, Auflösung, Farbmodell, Alpha und ICC.
     - Neuer Hinweis `I_IMAGE_DPI_ASSUMED`, wenn das Bild keine Auflösung nennt. Ein gecachtes Ergebnis passt dann nur zur selben Ersatzauflösung (`fits_fallback_dpi`).
-    - Offen für die Komposition: Die Ersatzauflösung muss je Quelle im Auftrag stehen, damit die Ausgabe nicht von der aktuellen Einstellung abhängt.
+    - Die Ersatzauflösung steht je Quelle im Auftrag (`SourceDoc::fallback_dpi`), damit die Ausgabe nicht von späteren Einstellungen abhängt.
+  - 2026-12-07 – **Komposition (6.4):** `spork_pdf::compose` schreibt die Ausgabedateien aus einem `ComposeRequest` (`spork-model`), den der Aufrufer mit Dateinamen, Seitenbeschriftungen und Pressendaten füllt.
+    - Je Quellseite und Datei ein Form-XObject (`/BBox` = MediaBox oder CropBox), platziert mit Clip-Pfad und CTM. Erzeugter Anschnitt: Spiegeln und Strecken (äußerer Millimeter) als zusätzliche Platzierungen auf den acht Streifen; „Skalieren“ steckt schon in der CTM der Engine.
+    - Boxen: MediaBox Papier oder Platte, TrimBox Bogen, Nutzenblock oder eigenes Rechteck, BleedBox aus den Clip-Pfaden; `UserUnit` ab 14.400 pt. Ausgabelage per Inhaltsmatrix, Duplex-Passerkorrektur zuletzt und nur auf den Inhalt.
+    - PDF/X-Kennung nur, wenn alle platzierten Seiten passen (`pdfx_findings`, je Grund ein `W_PDFX_NOT_LABELED`); Ausgabebedingung aus dem ICC-Profil des Benutzers oder der ersten Quelle, abweichende Quellen ergeben `W_MIXED_OUTPUT_INTENTS`. Quell-Ebenen werden zusammengeführt, gleiche Namen nummeriert, Sichtbarkeit bleibt.
+    - Info und XMP (Titel, Producer, Datum aus dem Render-Kontext, IDs aus dem Hash des Auftrags), Seitenbeschriftungen, Objekt-Streams und Linearisierung wählbar. Gleicher Auftrag, gleiche Bytes.
+    - Alle Dateien eines Auftrags entstehen erst neben dem Ziel und ersetzen es zusammen; Abbruch und Fehler hinterlassen nichts. Konflikte: überschreiben, nummerieren (`name-2.pdf`) oder fragen.
+    - Ausgabeplaner `spork_engine::output`: Bogenfolge, Aufteilung (eine Datei, je Layout, je Bogen, je Seite, je n Bögen, Vorder- und Rückseiten getrennt), Ausgabelage, Drehung der Rückseite aus der Wendeart der Presse.
+    - Neue Ausgabeoptionen im Modell. Sie werden nur geschrieben, wenn sie vom Standard abweichen; so bleiben die v1-Dateien kanonisch und brauchen keine neue Version.
+    - Render-Tests mit PDFium: Anschnittrahmen sichtbar, Spiegel- und Streck-Anschnitt füllen die Streifen.
+    - Offen: Marken, Schnitt- und Falzlinien mit ihren Ebenen (nächster Punkt), „je Falzbogen absteigend“ (braucht Falzbögen, M4), Ausgabelage mit freiem Winkel, getrennte variable Daten (5.17, M5).
 
 ## Erledigt
 Einzelheiten zu M0 und M1: `docs/status-archive/2026-12-m0-m1.md`, zu M2: `docs/status-archive/2026-12-m2.md`.

@@ -73,7 +73,7 @@
 - **Aufgaben:**
   - [x] Analyse (6.2) → `SourceMeta`, `PreflightReport`, Analyse-Cache.
   - [x] Bild-Eingang (6.1) → Wrapper-PDF.
-  - [ ] Komposition (6.4 Punkte 1–11), Ausgabevarianten, reproduzierbarer Modus, Fortschritt/Abbruch, atomares Schreiben.
+  - [x] Komposition (6.4 Punkte 1–11), Ausgabevarianten, reproduzierbarer Modus, Fortschritt/Abbruch, atomares Schreiben.
   - [ ] Marken-Content-Builder: Pfade, Text (skrifa + subsetter + Type0), Barcodes (spork-barcode), Farben (Separation /All, Spot, CMYK, Tönung), Überdrucken, Freistellrand, OCG-Ebenen.
   - [ ] OFL-Schriften in `resources/fonts` + Lizenzdateien.
   - [ ] Aus dem Review: CLI-Grundgerüst mit Worker-Modus (ADR-014); Shaping und Schriftwahl; `UserUnit` für große Bögen; PDF/X-Voraussetzungsprüfung; Test „Quelle ersetzbar bei offenem Auftrag“ in der Windows-CI.

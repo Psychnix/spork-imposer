@@ -148,3 +148,9 @@
 | Transparenzgruppe | Transparency group | Seite oder Objekt mit eigener Transparenz-Verrechnung (`/Group /S /Transparency`) |
 | Ebene | Layer (optional content) | Ein- und ausblendbarer Inhalt einer PDF (Optional Content Group) |
 | Anmerkung | Annotation | Kommentar, Formularfeld oder Stempel auf einer PDF-Seite; nur mit Druck-Flag Teil des Drucks |
+| Bogenfolge | Sheet order | Reihenfolge der Bögen in der Ausgabe: aufsteigend, absteigend, Rückseiten zuerst |
+| Ausgabelage | Output orientation | Lage der Ausgabeseite: wie der Bogen, Hochformat oder Querformat; der Bogen wird dafür um 90° gedreht |
+| Duplex-Passerkorrektur | Duplex registration correction | Versatz, Drehung, Maßstab und Scherung der Rückseite, die den wiederholbaren Passerfehler einer Duplex-Digitaldruckmaschine ausgleichen (5.15) |
+| Seitenbeschriftung | Page label | Name einer Ausgabeseite, den PDF-Betrachter statt der Seitenzahl zeigen, z. B. „Bogen 1 Vorderseite“ |
+| Nutzenblock | Block of pages | Rechteck um die Endformate aller Nutzen eines Bogens; wählbar als TrimBox der Ausgabe |
+| Reproduzierbare Ausgabe | Reproducible output | Gleicher Auftrag und gleiche Zeitangabe ergeben bytegleiche Dateien (ADR-0016) |
