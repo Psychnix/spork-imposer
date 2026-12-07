@@ -116,3 +116,11 @@
 | Statusfarbe | Status color | Farbe für Fehler, Warnung, Hinweis oder Erfolg; immer zusammen mit Symbol und Text (7.1 Nr. 10) |
 | Ausweichpaar | Fallback pair | Ersatz für eine Statusfarbe in Dunkel und Hell, solange eine Akzentfarbe aktiv ist, die ihr zu ähnlich ist (7.9, U11) |
 | Farbabstand (ΔE00) | Color difference (ΔE00) | Wahrgenommener Unterschied zweier Farben nach CIEDE2000; unter 10 wirken sie auf einen Blick ähnlich |
+| Seitenrahmen | Page boxes | MediaBox, CropBox, BleedBox, TrimBox und ArtBox einer PDF-Seite (ISO 32000); fehlt einer, gilt der nächste der Kette TrimBox → CropBox → MediaBox |
+| Bezugspunkt | Anchor point | Einer von neun Punkten eines Rahmens (Ecken, Kantenmitten, Mitte), an dem ein Element ausgerichtet wird |
+| Standardformat | Standard size | Eingebautes Papier- oder Bogenformat (DIN A/B/C, RA/SRA, US, JIS, gängige Bögen); in Feldern als `a4.w` oder `sra3.h` nutzbar |
+| Ausdruck | Expression | Rechen- oder Bedingungstext in Feldern und Marken, z. B. `210mm + 2*3mm` oder `sheet.index == 1` |
+| Bereichsausdruck | Page range expression | Seitenauswahl als Text: `1-8, 13`, `gerade`, `(n-1)-n`, `1-n:4` (jede vierte); `n` ist die letzte Seite (B02) |
+| Platzhaltertext | Text template | Text mit Platzhaltern für Beschriftungen, Datenfelder und Dateinamen, auch mit Bedingungen `{if …}…{end}` |
+| Platzhalter | Placeholder | `{…}` in einem Platzhaltertext; wird bei der Ausgabe durch den Wert ersetzt, z. B. `{sheet.index}` |
+| Formatangabe | Format specifier | Teil nach `:` in einem Platzhalter: `03` (Stellen), `.2` (Nachkommastellen), `mm` (Einheit), `%Y-%m-%d` (Datum) |

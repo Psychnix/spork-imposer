@@ -3583,6 +3583,13 @@ version = "0.0.0"
 [[package]]
 name = "spork-expr"
 version = "0.0.0"
+dependencies = [
+ "proptest",
+ "schemars",
+ "serde",
+ "serde_json",
+ "spork-geom",
+]
 
 [[package]]
 name = "spork-geom"

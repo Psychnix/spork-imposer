@@ -230,7 +230,7 @@ pub enum PageEdge {
     Foot,
     /// Spine (Bund).
     Spine,
-    /// Face, the edge opposite the spine (Vorderkante).
+    /// Face, the edge opposite the spine (Front).
     Face,
 }
 

@@ -4,7 +4,7 @@
 
 ## Aktuell
 - **Meilenstein:** M2 Kernmodell, Ausdrücke, Bibliothek, Session (Block A, **Opus**), begonnen 2026-12-07.
-- **Gerade:** CachyOS-Testjob in der CI; danach `spork-geom`.
+- **Gerade:** `spork-model` (Entitäten 4.3–4.8, Schema, Migration).
 - **Reihenfolge in M2:** spork-geom → spork-expr → spork-model (Schema, Migration) → spork-library (Daten v1 per Sonnet) → spork-session → spork-i18n.
 
 ## Erledigt
@@ -18,7 +18,9 @@ Einzelheiten zu M0 und M1: `docs/status-archive/2026-12-m0-m1.md`.
   - DirectX 12 gegen Vulkan gemessen (Projektinhaber, Windows 10, GTX 1060): bei warmem Start gleich schnell, erstes Vorschaubild nach 417–422 ms. Unter Windows wird DirectX 12 fest eingestellt (robuster, wie in der CI). Engpässe für M7: Fensteraufbau rund 400 ms, Render-Worker rund 350 ms (ADR-0013).
   - Design-Prototyp gebaut; die Gestaltungsvorschläge des Projektinhabers gelten als Rückmeldung und stehen als U1–U11 in `docs/specs/ui-vorschlaege.md` (Neutrales Pult, zehn Akzentfarben, Ausweichpaare für Statusfarben). Standard-Akzentfarbe Hellblau (Dunkel) und Dunkelblau (Hell) bestätigt.
   - PR #1 gemergt; Ruleset für `main` aktiv.
-- 2026-12-07 – **CachyOS in der CI** (Wunsch des Projektinhabers): Testjob `Test (cachyos)` im Container `cachyos/cachyos-v3`, seine Spike-PDFs gehen in den Byte-Vergleich ein (1.5, 9.5). Ubuntu bleibt Referenz und Bausystem.
+- 2026-12-07 – **CachyOS in der CI** (Wunsch des Projektinhabers): Testjob `Test (cachyos)` im Container `cachyos/cachyos-v3`, seine Spike-PDFs gehen in den Byte-Vergleich ein (1.5, 9.5). Erster Lauf grün: GCC 16.2.1, 101 Tests, Spike-PDFs bytegleich mit den drei anderen Systemen. Ubuntu bleibt Referenz und Bausystem.
+- 2026-12-07 – **M2 `spork-geom`:** `Length` behält Zahl und Einheit wie eingegeben, Eingabe mit Dezimalkomma; Rechtecke, Abstände, Transformationen nach PDF, exakte Vierteldrehungen, Bezugspunkte, Kanten, `PageBoxes::effective` (ISO 32000, 14.11.2); Katalog mit 85 Standardformaten als Daten.
+- 2026-12-07 – **M2 `spork-expr`:** Pratt-Parser für Einheitenrechnung (`210mm + 2*3mm`, `1/2in`, `=a4.w/2`), Vergleiche und Logik, Variablen und Funktionen; Platzhaltertexte mit Formatangaben und `{if}`; Bereichsausdrücke (B02, vorgezogen für die Eingangszuordnung). Property-Tests für den Parser-Roundtrip.
 
 ## Abweichungen vom Plan
 - Fable war nicht eingeplant. Das Review lief auf ausdrücklichen Wunsch des Projektinhabers; die Modellregel in 10.5 ist entsprechend ergänzt.
