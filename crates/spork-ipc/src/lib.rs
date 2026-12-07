@@ -9,6 +9,9 @@
 
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -156,9 +159,11 @@ impl std::fmt::Debug for Password {
     }
 }
 
-/// Sends frames before the final response of a request, e.g. progress.
+/// Sends frames before the final response of a request, e.g. progress, and tells whether
+/// the parent has asked to cancel.
 pub struct Emitter<'a, T> {
     output: &'a mut dyn Write,
+    closed: &'a AtomicBool,
     marker: std::marker::PhantomData<fn(&T)>,
 }
 
@@ -175,6 +180,13 @@ impl<T: Serialize> Emitter<'_, T> {
     /// On pipe or codec errors (usually: the parent has gone).
     pub fn emit(&mut self, message: &T) -> Result<()> {
         write_frame(&mut self.output, message)
+    }
+
+    /// The parent closed the worker's stdin ([`Worker::cancel`]): the running request should
+    /// stop at the next safe point and answer.
+    #[must_use]
+    pub fn cancelled(&self) -> bool {
+        self.closed.load(Ordering::Acquire)
     }
 }
 
@@ -194,7 +206,7 @@ pub enum Reply<T> {
 /// On pipe or codec errors.
 pub fn serve<Req, Resp, F>(protocol: Protocol, program: &str, mut handle: F) -> Result<()>
 where
-    Req: DeserializeOwned,
+    Req: DeserializeOwned + Send + 'static,
     Resp: Serialize,
     F: FnMut(Req) -> Reply<Resp>,
 {
@@ -206,22 +218,51 @@ where
 /// Like [`serve`], but the handler may send intermediate frames (progress) through the
 /// [`Emitter`] before its final response. The parent reads them with [`Worker::receive`].
 ///
-/// A request cannot be interrupted by another frame: to cancel, the parent ends the worker.
+/// Requests are read on a thread of their own. When the parent closes stdin
+/// ([`Worker::cancel`]), [`Emitter::cancelled`] turns true: the running request can stop
+/// cleanly and answer, then the worker ends. Ending the worker the hard way also works, but
+/// leaves no chance to clean up.
 ///
 /// # Errors
 /// On pipe or codec errors.
 pub fn serve_streaming<Req, Resp, F>(protocol: Protocol, program: &str, mut handle: F) -> Result<()>
 where
-    Req: DeserializeOwned,
+    Req: DeserializeOwned + Send + 'static,
     Resp: Serialize,
     F: FnMut(Req, &mut Emitter<'_, Resp>) -> Reply<Resp>,
 {
-    let mut input = BufReader::new(io::stdin().lock());
     let mut output = BufWriter::new(io::stdout().lock());
     write_frame(&mut output, &Hello::new(protocol, program))?;
-    while let Some(request) = read_frame::<_, Req>(&mut input)? {
+    let closed = Arc::new(AtomicBool::new(false));
+    let (requests, incoming) = mpsc::channel::<Result<Req>>();
+    {
+        let closed = Arc::clone(&closed);
+        std::thread::spawn(move || {
+            let mut input = BufReader::new(io::stdin());
+            loop {
+                let frame = read_frame::<_, Req>(&mut input);
+                let end = !matches!(frame, Ok(Some(_)));
+                if end {
+                    closed.store(true, Ordering::Release);
+                }
+                let frame = frame
+                    .and_then(|f| f.ok_or_else(|| Error::WorkerExited("stdin closed".to_owned())));
+                if requests.send(frame).is_err() || end {
+                    break;
+                }
+            }
+        });
+    }
+    while let Ok(frame) = incoming.recv() {
+        let request = match frame {
+            Ok(request) => request,
+            // End of input: the parent is done.
+            Err(Error::WorkerExited(_)) => break,
+            Err(e) => return Err(e),
+        };
         let mut emitter = Emitter {
             output: &mut output,
+            closed: &closed,
             marker: std::marker::PhantomData,
         };
         match handle(request, &mut emitter) {
@@ -311,6 +352,13 @@ impl Worker {
     /// If the worker exited or a frame is broken.
     pub fn receive<Resp: DeserializeOwned>(&mut self) -> Result<Resp> {
         self.read_or_exit()
+    }
+
+    /// Asks the worker to cancel its running request and then end: closes its stdin. Read
+    /// the remaining frames with [`receive`](Self::receive) until the final response, then
+    /// call [`shutdown`](Self::shutdown).
+    pub fn cancel(&mut self) {
+        self.input = None;
     }
 
     /// Closes the worker's stdin and waits for it to end.
