@@ -142,6 +142,8 @@ pub struct Report {
     pub all_images: Option<Duration>,
     /// Result of the last pan/zoom drive.
     pub frames: Option<FrameStats>,
+    /// Thumbnails that were loaded when the last pan/zoom drive started.
+    pub drive_images: Option<usize>,
     /// Error of the thumbnail loader, if any.
     pub loader_error: Option<String>,
 }
@@ -175,6 +177,9 @@ impl fmt::Display for Report {
             )?,
             None => writeln!(f, "Pan/Zoom: noch nicht gemessen (F9)")?,
         }
+        if let Some(n) = self.drive_images {
+            writeln!(f, "Vorschaubilder bei Messbeginn: {n}")?;
+        }
         if let Some(e) = &self.loader_error {
             writeln!(f, "Vorschau-Fehler: {e}")?;
         }
@@ -183,6 +188,26 @@ impl fmt::Display for Report {
 }
 
 impl Report {
+    /// Why an unattended run (`--bench`) is not a valid measurement, if it is not: the loader
+    /// failed, no drive finished, or the drive started before all `expected` thumbnails were
+    /// loaded (it would then have measured placeholder cells).
+    #[must_use]
+    pub fn bench_failure(&self, expected: usize) -> Option<String> {
+        if let Some(e) = &self.loader_error {
+            return Some(format!("Vorschau-Fehler: {e}"));
+        }
+        if self.frames.is_none() {
+            return Some("keine Pan/Zoom-Messung abgeschlossen".to_owned());
+        }
+        match self.drive_images {
+            Some(n) if n >= expected => None,
+            Some(n) => Some(format!(
+                "Messung mit {n} von {expected} Vorschaubildern begonnen"
+            )),
+            None => Some("Vorschaubilder bei Messbeginn unbekannt".to_owned()),
+        }
+    }
+
     /// One machine-readable line for logs and the CI summary.
     #[must_use]
     pub fn result_line(&self) -> String {
@@ -224,6 +249,43 @@ mod tests {
         assert!((s.p50_ms - 10.0).abs() < 1e-9);
         assert!((s.max_ms - 50.0).abs() < 1e-9);
         assert_eq!(FrameStats::from_intervals(&[]), FrameStats::default());
+    }
+
+    #[test]
+    fn bench_needs_all_thumbnails_and_no_loader_error() {
+        let measured = Report {
+            frames: Some(FrameStats::default()),
+            drive_images: Some(64),
+            ..Report::default()
+        };
+        assert_eq!(measured.bench_failure(64), None);
+
+        let placeholders = Report {
+            drive_images: Some(12),
+            ..measured.clone()
+        };
+        assert!(
+            placeholders
+                .bench_failure(64)
+                .is_some_and(|r| r.contains("12 von 64"))
+        );
+
+        let failed = Report {
+            loader_error: Some("PDFium fehlt".to_owned()),
+            ..measured.clone()
+        };
+        assert!(
+            failed
+                .bench_failure(64)
+                .is_some_and(|r| r.contains("PDFium fehlt"))
+        );
+
+        let unmeasured = Report {
+            frames: None,
+            ..measured
+        };
+        assert!(unmeasured.bench_failure(64).is_some());
+        assert!(Report::default().bench_failure(64).is_some());
     }
 
     #[test]

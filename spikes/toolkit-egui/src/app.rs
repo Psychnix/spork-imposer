@@ -275,6 +275,7 @@ impl Shell {
 
     fn start_benchmark(&mut self, ctx: &Context) {
         if self.bench.is_none() {
+            self.report.drive_images = Some(self.shared.textures.lock().loaded());
             self.bench = Some(Benchmark::new(self.options.bench_seconds));
             self.status = texts::MEASURING.to_owned();
             ctx.request_repaint();
@@ -428,13 +429,21 @@ impl Shell {
         }
     }
 
+    /// Prints the report and exits; nonzero if the run measured no complete sheet, so CI fails.
     fn finish_bench_run(&self) -> ! {
         use std::io::Write as _;
         let mut out = std::io::stdout().lock();
         let _ = write!(out, "{}", self.report);
         let _ = writeln!(out, "{}", self.report.result_line());
         let _ = out.flush();
-        std::process::exit(0);
+        let expected = self.shared.textures.lock().capacity();
+        match self.report.bench_failure(expected) {
+            None => std::process::exit(0),
+            Some(reason) => {
+                eprintln!("Messung ungültig: {reason}");
+                std::process::exit(1);
+            }
+        }
     }
 
     fn top_bar(&mut self, ui: &mut Ui, ctx: &Context) {

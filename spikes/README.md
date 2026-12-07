@@ -14,4 +14,4 @@ cargo xtask gen-fixtures --only book-1024
 cargo build --release -p spork-render-worker -p toolkit-egui
 target/release/spike-egui
 ```
-Das Programm sucht `spork-render-worker`, PDFium und `book-1024.pdf` zuerst neben sich selbst, im Quellbaum danach unter `target/`, `vendor/pdfium/` und `fixtures/generated/`. Mit `--bench` fährt es eine feste Pan- und Zoom-Strecke ab, gibt die Messwerte aus und beendet sich.
+Das Programm sucht `spork-render-worker`, PDFium und `book-1024.pdf` zuerst neben sich selbst, im Quellbaum danach unter `target/`, `vendor/pdfium/` und `fixtures/generated/`. Mit `--bench` fährt es eine feste Pan- und Zoom-Strecke ab, gibt die Messwerte aus und beendet sich. Konnte es die Vorschaubilder nicht laden oder begann die Messung vor dem letzten Bild, endet es mit Exit-Code 1, damit die CI scheitert.
