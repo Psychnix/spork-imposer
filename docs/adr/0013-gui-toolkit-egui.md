@@ -62,15 +62,33 @@ Gemessen vom Projektinhaber am 2026-12-06 mit den Paketen aus `76b07c4`: Windows
 | Slint, femtovg über OpenGL ES 3.2 | 2. | 275 ms | 389 ms | 454 ms | 60,3 | 16,6 / 17,1 / 17,5 ms |
 
 - **Flüssigkeit:** Beide halten maximiert die Bildwiederholrate des Monitors (60 Hz) ohne Ausreißer. Weder im kleinen noch im maximierten Fenster hat etwas geruckelt.
-- **Start:** Slint steht ab dem zweiten Start nach 275 ms. egui braucht bei jedem Start 0,5–0,75 s bis zum ersten Bild; vermutlich kostet die Einrichtung von Vulkan die Zeit. Unter Windows kann wgpu auch DirectX 12 nutzen (Umgebungsvariable `WGPU_BACKEND=dx12`); das ist noch nicht gemessen.
+- **Start:** Slint steht ab dem zweiten Start nach 275 ms. egui braucht bei jedem Start 0,5–0,75 s bis zum ersten Bild; die Vermutung, Vulkan koste die Zeit, hat sich nicht bestätigt (DirectX 12 gegen Vulkan, unten).
 - **Render-Worker:** Er ist auf diesem Rechner nach 0,28–0,86 s bereit, im Testjob der Windows-CI nach 13 ms (ADR-0005). Die Ursache ist offen; eine Vermutung ist die Prüfung der unsignierten Programme durch den Virenscanner bei jedem Start.
 - Mit Slint läuft die Oberfläche auf einem echten Windows-Rechner mit Grafikkarte; das Startproblem der CI betrifft nur Rechner ohne OpenGL-Treiber.
+
+### DirectX 12 gegen Vulkan (Windows)
+Gemessen vom Projektinhaber am 2026-12-07 mit `spike-egui --bench` (Paket vor `d060a54`), Grafikschnittstelle über `WGPU_BACKEND`: Windows 10, NVIDIA GeForce GTX 1060 6 GB, Skalierung 100 %, Fenster 1600 × 1000 (nicht maximiert), 5 s Pan/Zoom-Fahrt. Je drei Starts direkt nacheinander, erst DirectX 12, dann Vulkan.
+
+| Grafik | Start | Erstes Bild | Worker bereit | Erstes Vorschaubild | fps | Bildzeit Median / 95 % / max |
+|---|---|---|---|---|---|---|
+| DirectX 12 | 1. | 540 ms | 618 ms | 665 ms | 60,0 | 16,7 / 17,0 / 17,7 ms |
+| DirectX 12 | 2. | 411 ms | 354 ms | 422 ms | 60,1 | 16,7 / 16,9 / 18,3 ms |
+| DirectX 12 | 3. | 406 ms | 351 ms | 417 ms | 60,2 | 16,7 / 17,0 / 18,6 ms |
+| Vulkan | 1. | 718 ms | 666 ms | 729 ms | 60,6 | 16,7 / 16,9 / 17,2 ms |
+| Vulkan | 2. | 408 ms | 360 ms | 420 ms | 60,6 | 16,7 / 16,9 / 17,2 ms |
+| Vulkan | 3. | 411 ms | 360 ms | 422 ms | 60,5 | 16,7 / 16,9 / 17,2 ms |
+
+- **Kein Unterschied bei warmem Start:** Ab dem zweiten Start stehen bei beiden das erste Bild nach 406–411 ms und das erste Vorschaubild nach 417–422 ms. Die Grafikschnittstelle bestimmt die Startzeit nicht.
+- **Erster Start:** Er ist bei beiden langsamer (540 bzw. 718 ms). Der erste DirectX-12-Lauf war der erste Start des Programms seit längerer Zeit, der erste Vulkan-Lauf der erste Start mit Vulkan. Ein sauberer Vergleich der Erststarts ist das nicht.
+- **Zwei Engpässe:** Fensteraufbau (rund 400 ms) und Render-Worker (rund 350 ms) laufen schon parallel, liegen aber jeder für sich über 300 ms. Das erste Vorschaubild folgt dem ersten Bild nach gut 10 ms.
+- Die früheren Werte (628–899 ms, maximiert) lassen sich mit diesen nicht direkt vergleichen: Fenstergröße und Vorlauf unterscheiden sich.
+- **Entscheidung:** Unter Windows wird DirectX 12 fest eingestellt. Es ist gleich schnell, gehört zu Windows 10 und 11 und braucht keinen Vulkan-Treiber des Grafikkartenherstellers, der in virtuellen Maschinen, bei Fernzugriff und auf manchen älteren Grafikchips fehlt. Die Windows-CI rendert ohnehin über DirectX 12 (WARP), Tests und Nutzer laufen damit über dieselbe Schnittstelle.
 
 ### Entscheidungstor (M1), Stand Abnahmepunkt 1
 | Kriterium | egui | Slint |
 |---|---|---|
 | 1. ≥ 50 fps auf allen Systemen | erfüllt: Windows (GTX 1060) 60,6 fps maximiert, macOS-CI 56–58 fps; Linux ohne GPU 38–42 fps | Windows (GTX 1060) 60,3 fps maximiert; macOS-CI 1–11 fps (Software-OpenGL); Linux ohne GPU 42–60 fps; Windows-CI startet nicht |
-| 2. Erstes Vorschaubild ≤ 300 ms | nicht erfüllt: Windows (GTX 1060) 628–899 ms, davon 0,5–0,75 s Fensteraufbau; Cloud-Umgebung 205–300 ms | nicht erfüllt: Windows (GTX 1060) 454–1.098 ms; Cloud-Umgebung 163–239 ms |
+| 2. Erstes Vorschaubild ≤ 300 ms | nicht erfüllt: Windows (GTX 1060) 628–899 ms maximiert, 417–422 ms bei warmem Start in 1600 × 1000 (DirectX 12 und Vulkan gleich); Cloud-Umgebung 205–300 ms | nicht erfüllt: Windows (GTX 1060) 454–1.098 ms; Cloud-Umgebung 163–239 ms |
 | 3. Zweites natives Fenster mit gespiegeltem Zustand | Linux (X11) erfüllt | Linux (X11) erfüllt |
 | 4. qpdf ohne CMake, CI < 15 min | toolkitunabhängig; erfüllt auf allen drei Systemen, CI mit Cache 7 min 43 s (ADR-0018) | wie egui |
 | 5. Bildschirmleser und Tastatur | Bedienhilfen-Baum geprüft: Panel-Titel, Feldname, Wert und Fehler vorhanden. Lücke: Trennbalken von `egui_dock` ohne Namen und ohne Tastaturbedienung | Bedienhilfen-Baum geprüft: Panel-Titel, Feldname, Wert und Fehler vorhanden. Lücke: Listeneinträge außerhalb des sichtbaren Bereichs fehlen im Baum |
@@ -121,7 +139,7 @@ Die CI prüft die glibc-Untergrenze bei jedem Lauf (Job `spike`, „Minimum syst
 - egui kennt keine Schriftschnitte innerhalb einer Familie. Halbfett ist eine eigene Familie (Inter SemiBold).
 - Die Schaltflächen von `egui_dock` haben englische Namen („Close tab“); sie werden über dessen Übersetzungen auf Fluent umgestellt.
 - Bild-Snapshots brauchen einen wgpu-Adapter. Die CI installiert unter Linux Mesa lavapipe; unter Windows und macOS warnt eine Abweichung vorerst nur. Im Lauf `c0e2e46` stimmten alle Snapshots (beide Spikes und der Design-Prototyp) auf allen drei Systemen mit den Linux-Vorlagen überein; die mitgelieferten Schriften machen das möglich. Ab M7 werden Abweichungen deshalb auf allen Systemen zum Fehler.
-- **Startzeit ist eine Aufgabe für M7:** Das Ziel „erstes Vorschaubild nach höchstens 300 ms“ gilt für die App weiter. Dazu unter Windows DirectX 12 gegen Vulkan messen und das schnellere Backend fest einstellen; den Render-Worker vor dem Fenster starten; klären, warum der Worker auf echten Windows-Rechnern Hunderte Millisekunden bis „bereit“ braucht.
+- **Startzeit ist eine Aufgabe für M7:** Das Ziel „erstes Vorschaubild nach höchstens 300 ms“ gilt für die App weiter. Unter Windows wird DirectX 12 fest eingestellt (gemessen, siehe oben). Fensteraufbau und Render-Worker brauchen je rund 400 bzw. 350 ms und müssen beide schneller werden: die Phasen bis zum ersten Bild einzeln messen (Prozessstart, Fenster, Grafik, Schriften), den Render-Worker vor dem Fenster starten und klären, warum er auf echten Windows-Rechnern Hunderte Millisekunden bis „bereit“ braucht (im Testjob der Windows-CI 13 ms).
 - `spikes/toolkit-slint` ist mit der Entscheidung entfernt worden; die Messwerte oben bleiben als Beleg. `spikes/toolkit-egui` und `spikes/spike-core` bleiben bis M7 als Vorlage für `app/`.
 
 ## Alternativen/Fallback
