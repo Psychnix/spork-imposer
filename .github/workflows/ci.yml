@@ -43,6 +43,8 @@ jobs:
         run: cargo xtask check-headers
       - name: Dependency rules (ADR-0014)
         run: cargo xtask check-deps
+      - name: JSON schemas up to date
+        run: cargo xtask gen-schema --check
       - name: Licenses, advisories, bans, sources
         uses: EmbarkStudios/cargo-deny-action@v2
         with:

@@ -1,0 +1,488 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Computed result of the engine (plan 4.8). It is never stored in a job file.
+//!
+//! All coordinates are in points on the sheet, origin at the lower left corner of the paper,
+//! y upwards (like PDF).
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use spork_geom::{Insets, Point, Quadrant, Rect, Transform};
+
+use crate::common::{AssetId, LayoutId, MarkId, PageId, PartId, SourceId};
+use crate::issue::Issue;
+use crate::job::BleedMode;
+use crate::layout::{SlotKey, WorkStyle};
+use crate::marks::{FoldDirection, MarkColor};
+
+/// The imposed job.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ImposedJob {
+    /// All sheets in output order.
+    pub sheets: Vec<ImposedSheet>,
+    /// Findings of validation and engine.
+    pub issues: Vec<Issue>,
+    /// Statistics.
+    pub stats: JobStats,
+    /// Signatures in binding order.
+    pub signature_plan: Vec<SigInfo>,
+}
+
+/// Address of a computed sheet.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(deny_unknown_fields)]
+pub struct SheetKey {
+    /// Layout that produced the sheet.
+    pub layout: LayoutId,
+    /// Index in the layout, starting at 0.
+    pub index: u32,
+}
+
+/// A computed press sheet.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ImposedSheet {
+    /// Address.
+    pub id: SheetKey,
+    /// Part the sheet belongs to; `None` for gang sheets with several parts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<PartId>,
+    /// Index within the part, starting at 0 (`{sheet.index}` counts from 1).
+    pub index_in_part: u32,
+    /// How many identical sheets are printed.
+    pub copies: u64,
+    /// Printing method.
+    pub work_style: WorkStyle,
+    /// Paper.
+    pub paper_rect: Rect,
+    /// Plate, for offset presses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plate_rect: Option<Rect>,
+    /// Area the press can print.
+    pub printable_rect: Rect,
+    /// Front side.
+    pub front: Surface,
+    /// Back side; `None` when the back is printed with the front form (work and turn, simplex).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub back: Option<Surface>,
+    /// Finished pieces per sheet.
+    pub yield_per_sheet: u32,
+    /// Sheets to print including waste.
+    pub run_length: u64,
+}
+
+/// One side of a sheet.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Surface {
+    /// Placed pages.
+    pub placements: Vec<Placement>,
+    /// Marks in drawing order.
+    pub marks: Vec<PlacedMark>,
+    /// Cut lines.
+    pub cut_lines: Vec<Line>,
+    /// Fold lines.
+    pub fold_lines: Vec<FoldLine>,
+    /// Labels for the imposition pattern view, e.g. page numbers.
+    pub labels: Vec<Label>,
+}
+
+/// A page placed in a slot.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Placement {
+    /// Slot.
+    pub slot: SlotKey,
+    /// Logical page; `None` for empty slots.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logical_page: Option<PageId>,
+    /// Source page; `None` for blanks and placeholders.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<SourcePage>,
+    /// Page number in the finished product, starting at 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folio: Option<u32>,
+    /// Trim box on the sheet.
+    pub trim_rect: Rect,
+    /// Clip: trim plus bleed, cut back at the middle of the gutter where needed.
+    pub clip: Path,
+    /// Source page space to sheet.
+    pub ctm: Transform,
+    /// Generated bleed, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generated_bleed: Option<BleedGen>,
+    /// Shift by creep, in points.
+    #[serde(default)]
+    pub creep_shift: Point,
+    /// Whether a manual override changed the slot.
+    #[serde(default)]
+    pub is_override: bool,
+}
+
+/// A page of a source document.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(deny_unknown_fields)]
+pub struct SourcePage {
+    /// Source.
+    pub source: SourceId,
+    /// Page index, starting at 0.
+    pub page_index: u32,
+}
+
+/// Generated bleed of a placement.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BleedGen {
+    /// Method.
+    pub mode: BleedMode,
+    /// Width per edge in points.
+    pub insets: Insets,
+}
+
+/// A path of straight and curved segments.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(transparent)]
+pub struct Path(pub Vec<PathSeg>);
+
+impl Path {
+    /// The closed outline of a rectangle, counter-clockwise from the lower left.
+    #[must_use]
+    pub fn rect(r: Rect) -> Self {
+        Self(vec![
+            PathSeg::MoveTo {
+                to: Point::new(r.x0, r.y0),
+            },
+            PathSeg::LineTo {
+                to: Point::new(r.x1, r.y0),
+            },
+            PathSeg::LineTo {
+                to: Point::new(r.x1, r.y1),
+            },
+            PathSeg::LineTo {
+                to: Point::new(r.x0, r.y1),
+            },
+            PathSeg::Close,
+        ])
+    }
+
+    /// A straight line.
+    #[must_use]
+    pub fn line(from: Point, to: Point) -> Self {
+        Self(vec![PathSeg::MoveTo { to: from }, PathSeg::LineTo { to }])
+    }
+
+    /// Bounding box of all points, control points included; `None` when empty.
+    #[must_use]
+    pub fn bounds(&self) -> Option<Rect> {
+        let mut points = self.0.iter().flat_map(|seg| match *seg {
+            PathSeg::MoveTo { to } | PathSeg::LineTo { to } => vec![to],
+            PathSeg::CurveTo { c1, c2, to } => vec![c1, c2, to],
+            PathSeg::Close => vec![],
+        });
+        let first = points.next()?;
+        Some(
+            points.fold(Rect::new(first.x, first.y, first.x, first.y), |r, p| {
+                r.union(Rect::new(p.x, p.y, p.x, p.y))
+            }),
+        )
+    }
+
+    /// The path mapped by a transform.
+    #[must_use]
+    pub fn transformed(&self, t: Transform) -> Self {
+        Self(
+            self.0
+                .iter()
+                .map(|seg| match *seg {
+                    PathSeg::MoveTo { to } => PathSeg::MoveTo { to: t.apply(to) },
+                    PathSeg::LineTo { to } => PathSeg::LineTo { to: t.apply(to) },
+                    PathSeg::CurveTo { c1, c2, to } => PathSeg::CurveTo {
+                        c1: t.apply(c1),
+                        c2: t.apply(c2),
+                        to: t.apply(to),
+                    },
+                    PathSeg::Close => PathSeg::Close,
+                })
+                .collect(),
+        )
+    }
+}
+
+/// Segment of a path.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum PathSeg {
+    /// Starts a subpath.
+    MoveTo {
+        /// Point.
+        to: Point,
+    },
+    /// Straight line.
+    LineTo {
+        /// End point.
+        to: Point,
+    },
+    /// Cubic Bézier curve.
+    CurveTo {
+        /// First control point.
+        c1: Point,
+        /// Second control point.
+        c2: Point,
+        /// End point.
+        to: Point,
+    },
+    /// Closes the subpath.
+    Close,
+}
+
+/// A straight line.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Line {
+    /// Start.
+    pub from: Point,
+    /// End.
+    pub to: Point,
+}
+
+/// A fold line on a sheet.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FoldLine {
+    /// Position.
+    pub line: Line,
+    /// Mountain or valley, seen from this side.
+    pub direction: FoldDirection,
+    /// Order of the fold, starting at 1.
+    pub order: u32,
+}
+
+/// A label in the imposition pattern view.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Label {
+    /// Text.
+    pub text: String,
+    /// Centre.
+    pub at: Point,
+    /// Reading direction; head of the page points this way.
+    pub rotation: Quadrant,
+    /// What the label shows.
+    pub kind: LabelKind,
+}
+
+/// What a label shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LabelKind {
+    /// Page number in the finished product.
+    Folio,
+    /// Slot number.
+    Slot,
+    /// Signature number.
+    Signature,
+}
+
+/// A mark placed on a surface.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PlacedMark {
+    /// Where the mark comes from.
+    pub origin: MarkOrigin,
+    /// Name of the optional content group.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer: Option<String>,
+    /// Whether the mark overprints.
+    #[serde(default)]
+    pub overprint: bool,
+    /// Whether it is drawn above the page content.
+    #[serde(default)]
+    pub above_content: bool,
+    /// Drawing.
+    pub geom: MarkGeom,
+}
+
+/// Where a placed mark comes from.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum MarkOrigin {
+    /// A mark instance of the layout.
+    Instance {
+        /// Layout.
+        layout: LayoutId,
+        /// Mark.
+        id: MarkId,
+    },
+    /// A mark of a mark set of the job.
+    Set {
+        /// Mark set.
+        set: AssetId,
+        /// Position in the set, starting at 0.
+        index: u32,
+    },
+}
+
+/// Geometry of a placed mark.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum MarkGeom {
+    /// Vector drawing.
+    Path {
+        /// Outline.
+        path: Path,
+        /// Stroke, if stroked.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stroke: Option<Stroke>,
+        /// Whether filled (non-zero winding).
+        #[serde(default)]
+        fill: bool,
+        /// Colour.
+        color: MarkColor,
+    },
+    /// Text.
+    Text {
+        /// Lines of text, top to bottom.
+        runs: Vec<TextRun>,
+        /// Font id of the bundled fonts.
+        font: String,
+        /// Size in points.
+        size: f64,
+        /// Colour.
+        color: MarkColor,
+        /// Text space to sheet.
+        ctm: Transform,
+    },
+    /// Barcode as filled modules.
+    Barcode {
+        /// Filled modules.
+        modules: Path,
+        /// Human-readable text, if shown.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        text: Vec<TextRun>,
+        /// Colour.
+        color: MarkColor,
+        /// Barcode space to sheet.
+        ctm: Transform,
+    },
+    /// Image or PDF page placed as form.
+    Form {
+        /// What is placed.
+        source: FormSource,
+        /// Form space to sheet.
+        ctm: Transform,
+        /// Clip on the sheet, if any.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        clip: Option<Path>,
+    },
+}
+
+/// Stroke of a path.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Stroke {
+    /// Line width in points.
+    pub width: f64,
+    /// Dash pattern in points; empty for solid lines.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dash: Vec<f64>,
+}
+
+/// One line of text.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TextRun {
+    /// Text.
+    pub text: String,
+    /// Start of the baseline in text space.
+    pub origin: Point,
+}
+
+/// Content of a form mark.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum FormSource {
+    /// Image file.
+    Image {
+        /// Path.
+        path: String,
+    },
+    /// Page of a PDF file.
+    Pdf {
+        /// Path.
+        path: String,
+        /// Page index, starting at 0.
+        page: u32,
+    },
+}
+
+/// Statistics of an imposed job.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct JobStats {
+    /// Different sheets.
+    pub sheets: u32,
+    /// Plates (offset) or forms.
+    pub plates: u32,
+    /// Printed sides.
+    pub sides: u32,
+    /// Share of the paper covered by trimmed pages, 0 to 1.
+    pub utilization: f64,
+    /// Paper not covered by trimmed pages, in square points over all sheets.
+    pub waste_area: f64,
+    /// Guillotine cuts.
+    pub cuts: u32,
+    /// Blank pages added.
+    pub blank_pages: u32,
+    /// Signatures.
+    pub signatures: u32,
+}
+
+/// A signature in binding order.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SigInfo {
+    /// Part.
+    pub part: PartId,
+    /// Index in the part, starting at 0.
+    pub index: u32,
+    /// Sheet the signature is printed on.
+    pub sheet: SheetKey,
+    /// Fold scheme.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fold_scheme: Option<AssetId>,
+    /// Logical pages in reading order; `None` for added blanks.
+    pub pages: Vec<Option<PageId>>,
+    /// Creep shift of the outermost and innermost leaf, in points.
+    #[serde(default)]
+    pub creep_range: [f64; 2],
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn path_bounds_and_transform() {
+        let p = Path::rect(Rect::new(10.0, 20.0, 30.0, 50.0));
+        assert_eq!(p.bounds(), Some(Rect::new(10.0, 20.0, 30.0, 50.0)));
+        let moved = p.transformed(Transform::translate(5.0, -5.0));
+        assert_eq!(moved.bounds(), Some(Rect::new(15.0, 15.0, 35.0, 45.0)));
+        assert_eq!(Path::default().bounds(), None);
+    }
+
+    #[test]
+    fn path_serializes_as_segment_list() {
+        let p = Path::line(Point::new(0.0, 0.0), Point::new(1.0, 2.0));
+        let json = serde_json::to_string(&p).unwrap();
+        assert_eq!(
+            json,
+            r#"[{"op":"move_to","to":{"x":0.0,"y":0.0}},{"op":"line_to","to":{"x":1.0,"y":2.0}}]"#
+        );
+        assert_eq!(serde_json::from_str::<Path>(&json).unwrap(), p);
+    }
+}

@@ -11,6 +11,8 @@ publish.workspace = true
 [dependencies]
 clap.workspace = true
 serde_json.workspace = true
+schemars.workspace = true
+spork-model.workspace = true
 pdf-writer = "0.15.0"
 qrcodegen = "1.8.0"
 spork-qpdf = { path = "../crates/spork-qpdf" }
