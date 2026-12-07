@@ -11,8 +11,10 @@ publish.workspace = true
 [dependencies]
 spork-geom.workspace = true
 spork-model.workspace = true
+thiserror.workspace = true
 
 [dev-dependencies]
+proptest.workspace = true
 uuid.workspace = true
 
 [lints]

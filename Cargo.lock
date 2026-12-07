@@ -3960,8 +3960,10 @@ dependencies = [
 name = "spork-engine"
 version = "0.0.0"
 dependencies = [
+ "proptest",
  "spork-geom",
  "spork-model",
+ "thiserror 2.0.21",
  "uuid",
 ]
 
