@@ -160,6 +160,15 @@ std::string text_of(QPDFObjectHandle obj)
     return {};
 }
 
+} // namespace
+
+std::string pdf_text(QPDFObjectHandle obj)
+{
+    return text_of(obj);
+}
+
+namespace {
+
 bool is_name(QPDFObjectHandle obj, char const* name)
 {
     return obj.isName() && obj.getName() == name;

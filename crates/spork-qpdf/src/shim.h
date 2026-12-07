@@ -19,7 +19,9 @@ namespace spork_qpdf {
 struct Rect;
 struct PageInfo;
 struct PageSpec;
-struct FormRef;
+struct ObjRef;
+struct LayerRef;
+struct WriteSpec;
 struct CheckReport;
 struct PageScan;
 struct DocScan;
@@ -54,18 +56,33 @@ rust::Vec<rust::String> take_repairs(Doc& doc);
 DocScan scan_document(Doc& doc);
 PageScan scan_page(Doc& doc, std::size_t index);
 
-FormRef import_page_as_form(Doc& target, Doc& source, std::size_t index, bool bbox_from_crop);
+ObjRef import_page_as_form(Doc& target, Doc& source, std::size_t index, bool bbox_from_crop);
 void add_page(
     Doc& doc,
     PageSpec const& spec,
     rust::Slice<std::uint8_t const> content,
     rust::Slice<rust::String const> names,
-    rust::Slice<FormRef const> forms);
-void write_file(Doc& doc, rust::Str path, rust::Str min_version);
+    rust::Slice<ObjRef const> forms);
 void write_encrypted(Doc& doc, rust::Str path, rust::Str user_password, rust::Str owner_password);
 
 Rect xobject_bbox(Doc& doc, std::size_t page, rust::Str name);
 
 CheckReport check_file(rust::Str path);
+
+// Composition building blocks (plan 6.4). The Rust side writes PDF syntax; `N G R` references
+// resolve in the document they are parsed for.
+ObjRef add_object(Doc& doc, rust::Str pdf);
+ObjRef add_stream(Doc& doc, rust::Str dict, rust::Slice<std::uint8_t const> data);
+void set_object_key(Doc& doc, ObjRef object, rust::Str key, rust::Str pdf);
+void set_root_key(Doc& doc, rust::Str key, rust::Str pdf);
+void set_info(Doc& doc, rust::Str dict);
+void append_page(Doc& doc, rust::Str dict);
+void flatten_annotations(Doc& doc);
+rust::Vec<LayerRef> import_layers(Doc& target, Doc& source);
+rust::Vec<ObjRef> import_output_intents(Doc& target, Doc& source);
+void write_output(Doc& doc, rust::Str path, WriteSpec const& spec);
+
+// A text string or name as valid UTF-8 (scan.cc).
+std::string pdf_text(QPDFObjectHandle obj);
 
 } // namespace spork_qpdf

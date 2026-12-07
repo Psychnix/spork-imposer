@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -171,7 +172,7 @@ rust::Vec<rust::String> take_warnings(Doc& doc)
     return out;
 }
 
-FormRef import_page_as_form(Doc& target, Doc& source, std::size_t index, bool bbox_from_crop)
+ObjRef import_page_as_form(Doc& target, Doc& source, std::size_t index, bool bbox_from_crop)
 {
     auto page = page_at(source, index);
     // Without handle_transformations, Rotate and UserUnit are left to our own placement
@@ -184,7 +185,7 @@ FormRef import_page_as_form(Doc& target, Doc& source, std::size_t index, bool bb
     dict.replaceKey("/BBox", array_of(rect_of(box, bbox_from_crop ? "CropBox" : "MediaBox")));
     dict.removeKey("/Matrix");
     auto copied = target.qpdf.copyForeignObject(form);
-    return FormRef{copied.getObjectID(), copied.getGeneration()};
+    return ObjRef{copied.getObjectID(), copied.getGeneration()};
 }
 
 void add_page(
@@ -192,7 +193,7 @@ void add_page(
     PageSpec const& spec,
     rust::Slice<std::uint8_t const> content,
     rust::Slice<rust::String const> names,
-    rust::Slice<FormRef const> forms)
+    rust::Slice<ObjRef const> forms)
 {
     if (names.size() != forms.size()) {
         throw std::invalid_argument("names and forms differ in length");
@@ -227,20 +228,6 @@ void add_page(
 
     QPDFPageDocumentHelper(doc.qpdf).addPage(
         QPDFPageObjectHelper(doc.qpdf.makeIndirectObject(page)), false);
-}
-
-void write_file(Doc& doc, rust::Str path, rust::Str min_version)
-{
-    QPDFWriter writer(doc.qpdf, to_string(path).c_str());
-    // Same input, same bytes (ADR-0016): the /ID is derived from the content, not the clock.
-    writer.setDeterministicID(true);
-    // Never decode and re-encode source streams; only our own unfiltered streams get Flate.
-    writer.setDecodeLevel(qpdf_dl_none);
-    writer.setCompressStreams(true);
-    if (!min_version.empty()) {
-        writer.setMinimumPDFVersion(to_string(min_version));
-    }
-    writer.write();
 }
 
 void write_encrypted(Doc& doc, rust::Str path, rust::Str user_password, rust::Str owner_password)
@@ -287,6 +274,155 @@ CheckReport check_file(rust::Str path)
     report.exit_code = job.getExitCode();
     report.output = rust::String(info + warn + error);
     return report;
+}
+
+
+// ---------------------------------------------------------------------------------------------
+// Composition building blocks (plan 6.4)
+
+namespace {
+
+QPDFObjectHandle parse_in(Doc& doc, rust::Str pdf, char const* what)
+{
+    return QPDFObjectHandle::parse(&doc.qpdf, to_string(pdf), what);
+}
+
+ObjRef ref_of(QPDFObjectHandle const& object)
+{
+    return ObjRef{object.getObjectID(), object.getGeneration()};
+}
+
+QPDFObjectHandle dictionary_of(QPDFObjectHandle object, char const* what)
+{
+    auto dict = object.isStream() ? object.getDict() : object;
+    if (!dict.isDictionary()) {
+        throw std::invalid_argument(std::string(what) + " is not a dictionary");
+    }
+    return dict;
+}
+
+} // namespace
+
+ObjRef add_object(Doc& doc, rust::Str pdf)
+{
+    return ref_of(doc.qpdf.makeIndirectObject(parse_in(doc, pdf, "new object")));
+}
+
+ObjRef add_stream(Doc& doc, rust::Str dict, rust::Slice<std::uint8_t const> data)
+{
+    auto entries = dictionary_of(parse_in(doc, dict, "new stream dictionary"), "stream dictionary");
+    auto stream = doc.qpdf.newStream(
+        std::string(reinterpret_cast<char const*>(data.data()), data.size()));
+    auto target = stream.getDict();
+    for (auto const& key: entries.getKeys()) {
+        target.replaceKey(key, entries.getKey(key));
+    }
+    return ref_of(stream);
+}
+
+void set_object_key(Doc& doc, ObjRef object, rust::Str key, rust::Str pdf)
+{
+    auto found = doc.qpdf.getObject(object.id, object.generation);
+    dictionary_of(found, "object").replaceKey(to_string(key), parse_in(doc, pdf, "value"));
+}
+
+void set_root_key(Doc& doc, rust::Str key, rust::Str pdf)
+{
+    doc.qpdf.getRoot().replaceKey(to_string(key), parse_in(doc, pdf, "catalog value"));
+}
+
+void set_info(Doc& doc, rust::Str dict)
+{
+    auto info = dictionary_of(parse_in(doc, dict, "document information"), "/Info");
+    doc.qpdf.getTrailer().replaceKey("/Info", doc.qpdf.makeIndirectObject(info));
+}
+
+void append_page(Doc& doc, rust::Str dict)
+{
+    auto page = dictionary_of(parse_in(doc, dict, "page"), "page");
+    page.replaceKey("/Type", QPDFObjectHandle::newName("/Page"));
+    QPDFPageDocumentHelper(doc.qpdf).addPage(
+        QPDFPageObjectHelper(doc.qpdf.makeIndirectObject(page)), false);
+}
+
+void flatten_annotations(Doc& doc)
+{
+    // Printable annotations become part of the page content; all others are left out, as a
+    // placed page never carries annotations.
+    QPDFPageDocumentHelper(doc.qpdf).flattenAnnotations(an_print, an_invisible | an_hidden);
+}
+
+rust::Vec<LayerRef> import_layers(Doc& target, Doc& source)
+{
+    rust::Vec<LayerRef> out;
+    auto properties = source.qpdf.getRoot().getKey("/OCProperties");
+    auto groups = properties.getKey("/OCGs");
+    if (!groups.isArray()) {
+        return out;
+    }
+    auto config = properties.getKey("/D");
+    auto listed = [&config](char const* key) {
+        std::set<QPDFObjGen> found;
+        auto list = config.getKey(key);
+        if (list.isArray()) {
+            for (auto const& item: list.getArrayAsVector()) {
+                found.insert(item.getObjGen());
+            }
+        }
+        return found;
+    };
+    auto on = listed("/ON");
+    auto off = listed("/OFF");
+    auto base = config.getKey("/BaseState");
+    bool base_off = base.isName() && base.getName() == "/OFF";
+    std::set<QPDFObjGen> seen;
+    for (auto const& group: groups.getArrayAsVector()) {
+        if (!group.isIndirect() || !group.isDictionary() || !seen.insert(group.getObjGen()).second) {
+            continue;
+        }
+        auto og = group.getObjGen();
+        bool visible = base_off ? on.contains(og) : !off.contains(og);
+        // qpdf remembers copied objects per source, so a group used by a copied page is the
+        // same object here.
+        auto copied = target.qpdf.copyForeignObject(group);
+        out.push_back(LayerRef{ref_of(copied), rust::String(pdf_text(group.getKey("/Name"))), visible});
+    }
+    return out;
+}
+
+rust::Vec<ObjRef> import_output_intents(Doc& target, Doc& source)
+{
+    rust::Vec<ObjRef> out;
+    auto intents = source.qpdf.getRoot().getKey("/OutputIntents");
+    if (!intents.isArray()) {
+        return out;
+    }
+    for (auto intent: intents.getArrayAsVector()) {
+        if (!intent.isDictionary()) {
+            continue;
+        }
+        if (!intent.isIndirect()) {
+            intent = source.qpdf.makeIndirectObject(intent);
+        }
+        out.push_back(ref_of(target.qpdf.copyForeignObject(intent)));
+    }
+    return out;
+}
+
+void write_output(Doc& doc, rust::Str path, WriteSpec const& spec)
+{
+    QPDFWriter writer(doc.qpdf, to_string(path).c_str());
+    // Same input, same bytes (ADR-0016): the /ID is derived from the content, not the clock.
+    writer.setDeterministicID(true);
+    // Never decode and re-encode source streams; only our own unfiltered streams get Flate.
+    writer.setDecodeLevel(qpdf_dl_none);
+    writer.setCompressStreams(true);
+    writer.setObjectStreamMode(spec.object_streams ? qpdf_o_generate : qpdf_o_disable);
+    writer.setLinearization(spec.linearize);
+    if (!spec.min_version.empty()) {
+        writer.setMinimumPDFVersion(std::string(spec.min_version));
+    }
+    writer.write();
 }
 
 } // namespace spork_qpdf
