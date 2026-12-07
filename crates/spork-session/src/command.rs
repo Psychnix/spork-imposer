@@ -9,7 +9,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use spork_model::common::EntityPath;
-use spork_model::layout::{Generator, SlotContent, SlotKey, SlotOverride};
+use spork_model::job::CoverSource;
+use spork_model::layout::{BackPattern, Generator, SlotContent, SlotKey, SlotOverride};
 use spork_model::marks::MarkInstance;
 use spork_model::{
     Job, Layout, LayoutId, LogicalPage, MarkId, PageId, PartId, Product, ProductId, ProductPart,
@@ -457,13 +458,36 @@ fn remove_pages(job: &mut Job, ids: &[PageId]) {
             }
         }
     }
-    for layout in &mut job.layouts {
-        if let Generator::Manual { slots } = &mut layout.generator {
-            for slot in slots {
-                if matches!(slot.content, SlotContent::Page { page } if ids.contains(&page)) {
-                    slot.content = SlotContent::Empty;
+    // References to a removed page fall back to what needs no page: a cover from single
+    // pages (flaps kept), no inside spread, an empty back, an empty slot.
+    for product in &mut job.products {
+        for part in &mut product.parts {
+            if let Some(cover) = &mut part.cover
+                && let CoverSource::Spread { outside, inside } = &mut cover.source
+            {
+                if ids.contains(outside) {
+                    cover.source = CoverSource::SinglePages;
+                } else if inside.is_some_and(|p| ids.contains(&p)) {
+                    *inside = None;
                 }
             }
+        }
+    }
+    for layout in &mut job.layouts {
+        match &mut layout.generator {
+            Generator::Manual { slots } => {
+                for slot in slots {
+                    if matches!(slot.content, SlotContent::Page { page } if ids.contains(&page)) {
+                        slot.content = SlotContent::Empty;
+                    }
+                }
+            }
+            Generator::StepRepeat { back, .. } => {
+                if matches!(back, BackPattern::SamePage { page } if ids.contains(page)) {
+                    *back = BackPattern::None;
+                }
+            }
+            _ => {}
         }
     }
 }

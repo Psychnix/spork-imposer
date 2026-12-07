@@ -11,15 +11,17 @@ use spork_geom::{Length, Size};
 use spork_i18n::{I18n, Lang};
 use spork_library::{Layer, Library, LibraryDirs};
 use spork_model::common::EntityPath;
-use spork_model::job::{PageAdjust, PageKind, PartKind, ProductKind, SourceKind, SourceStatus};
-use spork_model::layout::{DuplexMode, FillLastSheet, NUpOrder};
+use spork_model::job::{
+    CoverSource, PageAdjust, PageKind, PartKind, ProductKind, SourceKind, SourceStatus,
+};
+use spork_model::layout::{BackPattern, DuplexMode, FillLastSheet, NUpOrder};
 use spork_model::{
     Asset, AssetId, AssetKind, AssetRef, Generator, Job, Layout, LayoutId, LogicalPage, PageId,
-    PartId, Product, ProductPart, PropertyPath, SeededIdGen, SourceDoc, SourceId,
+    PartId, Product, ProductPart, PropertyPath, SeededIdGen, SourceDoc, SourceId, validate,
 };
 use spork_session::{
     Changes, Command, CommandError, DocId, Document, Event, HistoryLimits, Identity, JobLock,
-    LABEL_KEYS, LockInfo, Request, Response, SelectionItem, Session, SessionError, Slice,
+    LABEL_KEYS, LockInfo, OpenMode, Request, Response, SelectionItem, Session, SessionError, Slice,
     SliceData, layout_key,
 };
 use uuid::Uuid;
@@ -160,6 +162,36 @@ fn a_gesture_is_one_step_and_can_be_cancelled() {
 }
 
 #[test]
+fn a_gesture_without_net_change_leaves_a_saved_document_clean() {
+    let dir = scratch("gesture-clean");
+    let path = dir.join("auftrag.spork");
+    fs::write(&path, fixture()).unwrap();
+    let lock = LockInfo {
+        user: "test".into(),
+        host: "ci".into(),
+        pid: 1,
+        since: 0,
+    };
+    let mut d = Document::open(
+        DocId(1),
+        &path,
+        OpenMode::ReadOnly,
+        &lock,
+        HistoryLimits::default(),
+    )
+    .unwrap()
+    .document;
+    let name = d.job().meta.name.clone();
+    assert!(!d.is_dirty());
+    d.begin_tx(None).unwrap();
+    d.dispatch(set_name("Ziehen")).unwrap();
+    d.dispatch(set_name(&name)).unwrap();
+    d.commit_tx().unwrap();
+    assert!(d.history().is_empty());
+    assert!(!d.is_dirty());
+}
+
+#[test]
 fn the_last_step_can_be_changed_in_place() {
     let mut d = doc();
     d.dispatch(set_name("erster Wert")).unwrap();
@@ -268,6 +300,50 @@ fn removing_cleans_references_and_the_view() {
     d.dispatch(Command::RemoveLayout { id: id(51) }).unwrap();
     assert_eq!(d.view().selection, vec![SelectionItem::Page { id: id(20) }]);
     assert_eq!(d.view().active_layout, Some(id::<LayoutId>(50)));
+}
+
+#[test]
+fn removing_pages_clears_cover_and_back_references() {
+    let mut job = sample();
+    // Part 40 is a cover from a spread of pages 22 (outside) and 23 (inside).
+    job.products[0].parts[0].cover = Some(
+        serde_json::from_value(json!({
+            "source": {"kind": "spread", "outside": Uuid::from_u128(22), "inside": Uuid::from_u128(23)},
+            "flaps": {"front": "80mm", "back": "80mm"}
+        }))
+        .unwrap(),
+    );
+    // Layout 51 repeats one page with page 21 on every back slot.
+    job.layouts[1].generator = serde_json::from_value(json!({
+        "kind": "step_repeat",
+        "slot_size": {"w": "148mm", "h": "210mm"},
+        "back": {"kind": "same_page", "page": Uuid::from_u128(21)}
+    }))
+    .unwrap();
+    assert!(validate(&job).is_empty(), "{:?}", validate(&job));
+    let mut d = Document::new(DocId(1), job, HistoryLimits::default());
+
+    d.dispatch(Command::RemovePages {
+        ids: vec![id(23), id(21)],
+    })
+    .unwrap();
+    let cover = d.job().products[0].parts[0].cover.clone().unwrap();
+    assert!(matches!(
+        cover.source,
+        CoverSource::Spread { inside: None, .. }
+    ));
+    assert!(matches!(
+        &d.job().layouts[1].generator,
+        Generator::StepRepeat {
+            back: BackPattern::None,
+            ..
+        }
+    ));
+    d.dispatch(Command::RemoveSource { id: id(11) }).unwrap();
+    let cover = d.job().products[0].parts[0].cover.clone().unwrap();
+    assert_eq!(cover.source, CoverSource::SinglePages);
+    assert!(cover.flaps.is_some());
+    assert!(validate(d.job()).is_empty(), "{:?}", validate(d.job()));
 }
 
 #[test]

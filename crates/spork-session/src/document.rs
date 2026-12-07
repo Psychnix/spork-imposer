@@ -359,6 +359,9 @@ impl Document {
                 .or_else(|| tx.commands.last().map(Command::label))
                 .unwrap_or_default();
             self.history.push(label, tx.commands, self.live.clone());
+        } else {
+            // No net change: back to the very state before, so a saved document stays clean.
+            self.live = tx.before;
         }
         Ok(())
     }
