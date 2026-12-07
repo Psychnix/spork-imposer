@@ -10,6 +10,8 @@ publish.workspace = true
 
 [dependencies]
 spork-geom.workspace = true
+spork-ipc = { path = "../spork-ipc" }
+spork-render = { path = "../spork-render" }
 spork-model.workspace = true
 spork-library.workspace = true
 serde.workspace = true

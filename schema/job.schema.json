@@ -345,6 +345,21 @@
         }
       ]
     },
+    "BackRotation": {
+      "description": "Extra turn of the back sides in the output.",
+      "oneOf": [
+        {
+          "description": "None.",
+          "type": "string",
+          "const": "r0"
+        },
+        {
+          "description": "Half a turn.",
+          "type": "string",
+          "const": "r180"
+        }
+      ]
+    },
     "Binding": {
       "description": "Binding of a product.",
       "oneOf": [
@@ -1318,6 +1333,26 @@
     "Expression": {
       "description": "Expression, e.g. \"work_style == 'work_and_turn' && sheet.index == 1\" or \"3mm * signature.index\".",
       "type": "string"
+    },
+    "FileConflict": {
+      "description": "What happens when an output file exists already.",
+      "oneOf": [
+        {
+          "description": "Replace the file.",
+          "type": "string",
+          "const": "overwrite"
+        },
+        {
+          "description": "Write `name-2.pdf`, `name-3.pdf` … instead.",
+          "type": "string",
+          "const": "number"
+        },
+        {
+          "description": "Stop and ask; headless runs fail.",
+          "type": "string",
+          "const": "ask"
+        }
+      ]
     },
     "FileExport": {
       "description": "An export that only needs a file name.",
@@ -2734,6 +2769,11 @@
             "kind": {
               "type": "string",
               "const": "registration"
+            },
+            "tint": {
+              "description": "Tint, 0 to 1.",
+              "type": "number",
+              "format": "double"
             }
           },
           "additionalProperties": false,
@@ -2784,7 +2824,7 @@
           "type": "object",
           "properties": {
             "alt_cmyk": {
-              "description": "CMYK alternate, each 0 to 1.",
+              "description": "CMYK alternate of the full tint, each 0 to 1.",
               "type": "array",
               "items": {
                 "type": "number",
@@ -2800,6 +2840,11 @@
             "name": {
               "description": "Name.",
               "type": "string"
+            },
+            "tint": {
+              "description": "Tint, 0 to 1.",
+              "type": "number",
+              "format": "double"
             }
           },
           "additionalProperties": false,
@@ -3687,6 +3732,41 @@
         }
       ]
     },
+    "OutputMedia": {
+      "description": "What the MediaBox of an output page covers.",
+      "oneOf": [
+        {
+          "description": "The paper.",
+          "type": "string",
+          "const": "paper"
+        },
+        {
+          "description": "The plate, for computer-to-plate. Sheets without a plate use the paper.",
+          "type": "string",
+          "const": "plate"
+        }
+      ]
+    },
+    "OutputOrientation": {
+      "description": "Orientation of the output pages.",
+      "oneOf": [
+        {
+          "description": "As the sheet lies in the layout.",
+          "type": "string",
+          "const": "as_sheet"
+        },
+        {
+          "description": "Upright: landscape sheets are turned a quarter clockwise.",
+          "type": "string",
+          "const": "portrait"
+        },
+        {
+          "description": "Wide: portrait sheets are turned a quarter clockwise.",
+          "type": "string",
+          "const": "landscape"
+        }
+      ]
+    },
     "OutputProfile": {
       "description": "Output settings saved under a name.",
       "type": "object",
@@ -3726,15 +3806,58 @@
       "description": "PDF output.",
       "type": "object",
       "properties": {
+        "back_rotation": {
+          "description": "Extra turn of the back sides; `None` derives it from the duplex turn of the press.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BackRotation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "bleed_box": {
+          "description": "Write a BleedBox: the TrimBox plus the bleed of all placed pages.",
+          "type": "boolean"
+        },
+        "clip_to_crop_box": {
+          "description": "Clip source pages to their CropBox instead of their MediaBox.",
+          "type": "boolean"
+        },
         "file_name": {
           "description": "File name template, e.g. `\"{job.name}_{layout.name}.pdf\"`.",
           "$ref": "#/$defs/Template",
           "default": "{job.name}.pdf"
         },
+        "flatten_annotations": {
+          "description": "Draw printable annotations of the sources into the page content; otherwise they are\ndropped.",
+          "type": "boolean"
+        },
+        "linearize": {
+          "description": "Linearize the files (\"fast web view\").",
+          "type": "boolean"
+        },
         "marks_layer": {
           "description": "Marks on their own optional content group.",
           "type": "boolean",
           "default": true
+        },
+        "media": {
+          "description": "What the MediaBox of an output page covers.",
+          "$ref": "#/$defs/OutputMedia"
+        },
+        "object_streams": {
+          "description": "Pack objects into object streams for smaller files; never for PDF/X-1a.",
+          "type": "boolean"
+        },
+        "on_conflict": {
+          "description": "What happens when an output file exists already.",
+          "$ref": "#/$defs/FileConflict"
+        },
+        "orientation": {
+          "description": "Orientation of the output pages.",
+          "$ref": "#/$defs/OutputOrientation"
         },
         "output_intent": {
           "description": "Output intent profile name (PDF/X).",
@@ -3742,6 +3865,10 @@
             "string",
             "null"
           ]
+        },
+        "page_labels": {
+          "description": "Name the pages, e.g. \"Bogen 1 Vorderseite\".",
+          "type": "boolean"
         },
         "profile": {
           "description": "Profile the settings came from.",
@@ -3759,6 +3886,10 @@
           "type": "boolean",
           "default": false
         },
+        "sheet_order": {
+          "description": "Order of the sheets in the output.",
+          "$ref": "#/$defs/SheetOrder"
+        },
         "split": {
           "description": "How the output is split into files.",
           "$ref": "#/$defs/SplitMode",
@@ -3768,6 +3899,10 @@
           "description": "PDF standard.",
           "$ref": "#/$defs/PdfStandard",
           "default": "pdf_x4"
+        },
+        "trim_box": {
+          "description": "What the TrimBox of an output page covers.",
+          "$ref": "#/$defs/TrimBoxChoice"
         }
       },
       "additionalProperties": false
@@ -5136,6 +5271,26 @@
         "size"
       ]
     },
+    "SheetOrder": {
+      "description": "Order of the sheets in the output.",
+      "oneOf": [
+        {
+          "description": "First sheet first.",
+          "type": "string",
+          "const": "ascending"
+        },
+        {
+          "description": "Last sheet first.",
+          "type": "string",
+          "const": "descending"
+        },
+        {
+          "description": "First sheet first, each with its back before its front.",
+          "type": "string",
+          "const": "backs_first"
+        }
+      ]
+    },
     "SheetSetup": {
       "description": "Press, paper, sheet and how it is printed.",
       "type": "object",
@@ -5715,6 +5870,15 @@
             "null"
           ]
         },
+        "fallback_dpi": {
+          "description": "Resolution in dpi assumed for an image that names none, fixed when the source was\nadded so the output does not depend on later settings; `None` means 300.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
         "id": {
           "description": "Id.",
           "$ref": "#/$defs/SourceId"
@@ -5949,6 +6113,35 @@
           "description": "One file per sheet side.",
           "type": "string",
           "const": "per_side"
+        },
+        {
+          "description": "One file per `count` sheets.",
+          "type": "object",
+          "properties": {
+            "sheets": {
+              "type": "object",
+              "properties": {
+                "count": {
+                  "description": "Sheets per file, at least 1.",
+                  "type": "integer",
+                  "format": "uint32",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "count"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "sheets"
+          ]
+        },
+        {
+          "description": "One file with all fronts, one with all backs.",
+          "type": "string",
+          "const": "fronts_and_backs"
         }
       ]
     },
@@ -6254,6 +6447,58 @@
           "description": "Shrink.",
           "type": "string",
           "const": "shrink"
+        }
+      ]
+    },
+    "TrimBoxChoice": {
+      "description": "What the TrimBox of an output page covers.",
+      "oneOf": [
+        {
+          "description": "The paper.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "sheet"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "The outer edges of all placed pages (trim, without bleed).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "block"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "A rectangle relative to the lower left corner of the paper.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "custom"
+            },
+            "rect": {
+              "description": "The rectangle.",
+              "$ref": "#/$defs/LengthRect"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "rect"
+          ]
         }
       ]
     },

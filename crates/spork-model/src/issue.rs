@@ -85,6 +85,8 @@ issue_codes! {
     LowResImage = "W_LOW_RES_IMAGE", Warning;
     RgbContent = "W_RGB_CONTENT", Warning;
     FontNotEmbedded = "W_FONT_NOT_EMBEDDED", Warning;
+    FontSubstituted = "W_FONT_SUBSTITUTED", Warning;
+    GlyphMissing = "W_GLYPH_MISSING", Warning;
     SpotNameConflict = "W_SPOT_NAME_CONFLICT", Warning;
     TransparencyForPdfx1a = "W_TRANSPARENCY_FOR_PDFX1A", Warning;
     BlanksAdded = "I_BLANKS_ADDED", Info;
@@ -92,6 +94,9 @@ issue_codes! {
     BleedGenerated = "I_BLEED_GENERATED", Info;
     CreepApplied = "I_CREEP_APPLIED", Info;
     SpreadsDetected = "I_SPREADS_DETECTED", Info;
+    SourceProtected = "I_SOURCE_PROTECTED", Info;
+    SourceRepaired = "I_SOURCE_REPAIRED", Info;
+    ImageDpiAssumed = "I_IMAGE_DPI_ASSUMED", Info;
     // Validation of the job model.
     SchemaVersion = "E_SCHEMA_VERSION", Error;
     DuplicateId = "E_DUPLICATE_ID", Error;

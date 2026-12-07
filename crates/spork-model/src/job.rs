@@ -142,6 +142,10 @@ pub struct SourceDoc {
     pub mtime: Option<i64>,
     /// Number of pages (1 for images).
     pub page_count: u32,
+    /// Resolution in dpi assumed for an image that names none, fixed when the source was
+    /// added so the output does not depend on later settings; `None` means 300.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback_dpi: Option<u32>,
     /// Where the password comes from; the password itself is never stored (plan 4.9).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub password: Option<SecretRef>,

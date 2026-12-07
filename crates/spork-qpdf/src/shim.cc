@@ -6,6 +6,7 @@
 #include "spork-qpdf/src/lib.rs.h"
 
 #include <qpdf/Pl_String.hh>
+#include <qpdf/QPDFExc.hh>
 #include <qpdf/QPDFJob.hh>
 #include <qpdf/QPDFLogger.hh>
 #include <qpdf/QPDFPageDocumentHelper.hh>
@@ -14,6 +15,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -29,7 +31,9 @@ std::string to_string(rust::Str s)
 
 QPDFPageObjectHelper page_at(Doc& doc, std::size_t index)
 {
-    auto pages = QPDFPageDocumentHelper(doc.qpdf).getAllPages();
+    // qpdf caches this list; QPDFPageDocumentHelper::getAllPages would copy it into helpers on
+    // every call, which makes page-by-page loops quadratic.
+    auto const& pages = doc.qpdf.getAllPages();
     if (index >= pages.size()) {
         throw std::out_of_range(
             "page index " + std::to_string(index) + " out of range (" +
@@ -78,21 +82,33 @@ bool is_valid_name(std::string const& name)
 
 } // namespace
 
-Doc::Doc()
-{
-    // Warnings are collected and handed to Rust (take_warnings), never printed.
-    qpdf.setSuppressWarnings(true);
-}
-
 rust::String qpdf_version()
 {
     return rust::String(QPDF::QPDFVersion());
 }
 
-std::unique_ptr<Doc> open_file(rust::Str path)
+std::unique_ptr<Doc> open_file(rust::Str path, rust::Str password)
 {
     auto doc = std::make_unique<Doc>();
-    doc->qpdf.processFile(to_string(path).c_str());
+    auto pw = to_string(password);
+    try {
+        doc->qpdf.processFile(to_string(path).c_str(), pw.empty() ? nullptr : pw.c_str());
+    } catch (QPDFExc const& e) {
+        if (e.getErrorCode() == qpdf_e_password) {
+            // Recognized by the Rust side (Error::Password).
+            throw std::runtime_error("password: " + e.getMessageDetail());
+        }
+        throw;
+    }
+    return doc;
+}
+
+std::unique_ptr<Doc> open_memory(rust::Slice<std::uint8_t const> data, rust::Str description)
+{
+    auto doc = std::make_unique<Doc>();
+    doc->memory.assign(reinterpret_cast<char const*>(data.data()), data.size());
+    doc->qpdf.processMemoryFile(
+        to_string(description).c_str(), doc->memory.data(), doc->memory.size());
     return doc;
 }
 
@@ -105,22 +121,38 @@ std::unique_ptr<Doc> empty_doc()
 
 std::size_t page_count(Doc& doc)
 {
-    return QPDFPageDocumentHelper(doc.qpdf).getAllPages().size();
+    return doc.qpdf.getAllPages().size();
 }
 
 PageInfo page_info(Doc& doc, std::size_t index)
 {
     auto page = page_at(doc, index);
     auto dict = page.getObjectHandle();
+    auto where = "page " + std::to_string(index + 1) + ": ";
 
     PageInfo info{};
-    info.media = rect_of(page.getMediaBox(), "MediaBox");
-    info.crop = rect_of(page.getCropBox(), "CropBox");
-    info.bleed = rect_of(page.getBleedBox(), "BleedBox");
-    info.trim = rect_of(page.getTrimBox(), "TrimBox");
-    info.has_crop = !page.getAttribute("/CropBox", false).isNull();
-    info.has_bleed = dict.hasKey("/BleedBox");
-    info.has_trim = dict.hasKey("/TrimBox");
+    auto media = page.getAttribute("/MediaBox", false);
+    auto has_area = [](Rect const& r) { return r.urx > r.llx && r.ury > r.lly; };
+    if (media.isRectangle() && has_area(rect_of(media, "MediaBox"))) {
+        info.media = rect_of(media, "MediaBox");
+    } else {
+        // Damaged file: the page size viewers assume.
+        info.media = Rect{0.0, 0.0, 612.0, 792.0};
+        doc.notes.push_back(where + "no valid MediaBox, US Letter assumed");
+    }
+    // A box that is missing or not a rectangle counts as absent and falls back as the PDF
+    // specification says (CropBox to MediaBox, the others to CropBox).
+    auto optional = [&](QPDFObjectHandle box, char const* what, Rect fallback, bool& given) {
+        given = box.isRectangle();
+        if (!given && !box.isNull()) {
+            doc.notes.push_back(where + what + " is not a rectangle and was ignored");
+        }
+        return given ? rect_of(box, what) : fallback;
+    };
+    info.crop = optional(page.getAttribute("/CropBox", false), "CropBox", info.media, info.has_crop);
+    info.bleed = optional(dict.getKey("/BleedBox"), "BleedBox", info.crop, info.has_bleed);
+    info.trim = optional(dict.getKey("/TrimBox"), "TrimBox", info.crop, info.has_trim);
+    info.art = optional(dict.getKey("/ArtBox"), "ArtBox", info.crop, info.has_art);
 
     auto rotate = page.getAttribute("/Rotate", false);
     int degrees = rotate.isInteger() ? rotate.getIntValueAsInt() : 0;
@@ -140,7 +172,7 @@ rust::Vec<rust::String> take_warnings(Doc& doc)
     return out;
 }
 
-FormRef import_page_as_form(Doc& target, Doc& source, std::size_t index, bool bbox_from_crop)
+ObjRef import_page_as_form(Doc& target, Doc& source, std::size_t index, bool bbox_from_crop)
 {
     auto page = page_at(source, index);
     // Without handle_transformations, Rotate and UserUnit are left to our own placement
@@ -153,7 +185,7 @@ FormRef import_page_as_form(Doc& target, Doc& source, std::size_t index, bool bb
     dict.replaceKey("/BBox", array_of(rect_of(box, bbox_from_crop ? "CropBox" : "MediaBox")));
     dict.removeKey("/Matrix");
     auto copied = target.qpdf.copyForeignObject(form);
-    return FormRef{copied.getObjectID(), copied.getGeneration()};
+    return ObjRef{copied.getObjectID(), copied.getGeneration()};
 }
 
 void add_page(
@@ -161,7 +193,7 @@ void add_page(
     PageSpec const& spec,
     rust::Slice<std::uint8_t const> content,
     rust::Slice<rust::String const> names,
-    rust::Slice<FormRef const> forms)
+    rust::Slice<ObjRef const> forms)
 {
     if (names.size() != forms.size()) {
         throw std::invalid_argument("names and forms differ in length");
@@ -198,17 +230,16 @@ void add_page(
         QPDFPageObjectHelper(doc.qpdf.makeIndirectObject(page)), false);
 }
 
-void write_file(Doc& doc, rust::Str path, rust::Str min_version)
+void write_encrypted(Doc& doc, rust::Str path, rust::Str user_password, rust::Str owner_password)
 {
     QPDFWriter writer(doc.qpdf, to_string(path).c_str());
-    // Same input, same bytes (ADR-0016): the /ID is derived from the content, not the clock.
-    writer.setDeterministicID(true);
-    // Never decode and re-encode source streams; only our own unfiltered streams get Flate.
-    writer.setDecodeLevel(qpdf_dl_none);
-    writer.setCompressStreams(true);
-    if (!min_version.empty()) {
-        writer.setMinimumPDFVersion(to_string(min_version));
-    }
+    // A deterministic ID is not possible for encrypted output; the static ID keeps test files
+    // reproducible.
+    writer.setStaticID(true);
+    auto user = to_string(user_password);
+    auto owner = to_string(owner_password);
+    writer.setR6EncryptionParameters(
+        user.c_str(), owner.c_str(), true, false, false, false, false, false, qpdf_r3p_full, true);
     writer.write();
 }
 
@@ -222,6 +253,14 @@ Rect xobject_bbox(Doc& doc, std::size_t page, rust::Str name)
         throw std::invalid_argument("page has no XObject named " + to_string(name));
     }
     return rect_of(xobject.getDict().getKey("/BBox"), "XObject /BBox");
+}
+
+rust::String structure_json(Doc& doc)
+{
+    std::string out;
+    Pl_String pipe("json", nullptr, out);
+    doc.qpdf.writeJSON(2, &pipe, qpdf_dl_none, qpdf_sj_none, "", {});
+    return rust::String(out);
 }
 
 CheckReport check_file(rust::Str path)
@@ -243,6 +282,161 @@ CheckReport check_file(rust::Str path)
     report.exit_code = job.getExitCode();
     report.output = rust::String(info + warn + error);
     return report;
+}
+
+
+// ---------------------------------------------------------------------------------------------
+// Composition building blocks (plan 6.4)
+
+namespace {
+
+QPDFObjectHandle parse_in(Doc& doc, rust::Str pdf, char const* what)
+{
+    // qpdf reads `N G R` as a reference only inside an array or dictionary; at the top level
+    // it stops after `N`. Parse inside an array, so a bare reference works too.
+    auto wrapped = QPDFObjectHandle::parse(&doc.qpdf, "[" + to_string(pdf) + "\n]", what);
+    if (wrapped.getArrayNItems() != 1) {
+        throw std::runtime_error(std::string(what) + ": expected one PDF object");
+    }
+    return wrapped.getArrayItem(0);
+}
+
+ObjRef ref_of(QPDFObjectHandle const& object)
+{
+    return ObjRef{object.getObjectID(), object.getGeneration()};
+}
+
+QPDFObjectHandle dictionary_of(QPDFObjectHandle object, char const* what)
+{
+    auto dict = object.isStream() ? object.getDict() : object;
+    if (!dict.isDictionary()) {
+        throw std::invalid_argument(std::string(what) + " is not a dictionary");
+    }
+    return dict;
+}
+
+} // namespace
+
+ObjRef add_object(Doc& doc, rust::Str pdf)
+{
+    return ref_of(doc.qpdf.makeIndirectObject(parse_in(doc, pdf, "new object")));
+}
+
+ObjRef add_stream(Doc& doc, rust::Str dict, rust::Slice<std::uint8_t const> data)
+{
+    auto entries = dictionary_of(parse_in(doc, dict, "new stream dictionary"), "stream dictionary");
+    auto stream = doc.qpdf.newStream(
+        std::string(reinterpret_cast<char const*>(data.data()), data.size()));
+    auto target = stream.getDict();
+    for (auto const& key: entries.getKeys()) {
+        target.replaceKey(key, entries.getKey(key));
+    }
+    return ref_of(stream);
+}
+
+void set_object_key(Doc& doc, ObjRef object, rust::Str key, rust::Str pdf)
+{
+    auto found = doc.qpdf.getObject(object.id, object.generation);
+    dictionary_of(found, "object").replaceKey(to_string(key), parse_in(doc, pdf, "value"));
+}
+
+void set_root_key(Doc& doc, rust::Str key, rust::Str pdf)
+{
+    doc.qpdf.getRoot().replaceKey(to_string(key), parse_in(doc, pdf, "catalog value"));
+}
+
+void set_info(Doc& doc, rust::Str dict)
+{
+    auto info = dictionary_of(parse_in(doc, dict, "document information"), "/Info");
+    doc.qpdf.getTrailer().replaceKey("/Info", doc.qpdf.makeIndirectObject(info));
+}
+
+void append_page(Doc& doc, rust::Str dict)
+{
+    auto page = dictionary_of(parse_in(doc, dict, "page"), "page");
+    page.replaceKey("/Type", QPDFObjectHandle::newName("/Page"));
+    QPDFPageDocumentHelper(doc.qpdf).addPage(
+        QPDFPageObjectHelper(doc.qpdf.makeIndirectObject(page)), false);
+}
+
+void flatten_annotations(Doc& doc)
+{
+    // Printable annotations become part of the page content; all others are left out, as a
+    // placed page never carries annotations.
+    QPDFPageDocumentHelper(doc.qpdf).flattenAnnotations(an_print, an_invisible | an_hidden);
+}
+
+rust::Vec<LayerRef> import_layers(Doc& target, Doc& source)
+{
+    rust::Vec<LayerRef> out;
+    auto properties = source.qpdf.getRoot().getKey("/OCProperties");
+    auto groups = properties.getKey("/OCGs");
+    if (!groups.isArray()) {
+        return out;
+    }
+    auto config = properties.getKey("/D");
+    auto listed = [&config](char const* key) {
+        std::set<QPDFObjGen> found;
+        auto list = config.getKey(key);
+        if (list.isArray()) {
+            for (auto const& item: list.getArrayAsVector()) {
+                found.insert(item.getObjGen());
+            }
+        }
+        return found;
+    };
+    auto on = listed("/ON");
+    auto off = listed("/OFF");
+    auto base = config.getKey("/BaseState");
+    bool base_off = base.isName() && base.getName() == "/OFF";
+    std::set<QPDFObjGen> seen;
+    for (auto const& group: groups.getArrayAsVector()) {
+        if (!group.isIndirect() || !group.isDictionary() || !seen.insert(group.getObjGen()).second) {
+            continue;
+        }
+        auto og = group.getObjGen();
+        bool visible = base_off ? on.contains(og) : !off.contains(og);
+        // qpdf remembers copied objects per source, so a group used by a copied page is the
+        // same object here.
+        auto copied = target.qpdf.copyForeignObject(group);
+        out.push_back(LayerRef{ref_of(copied), rust::String(pdf_text(group.getKey("/Name"))), visible});
+    }
+    return out;
+}
+
+rust::Vec<ObjRef> import_output_intents(Doc& target, Doc& source)
+{
+    rust::Vec<ObjRef> out;
+    auto intents = source.qpdf.getRoot().getKey("/OutputIntents");
+    if (!intents.isArray()) {
+        return out;
+    }
+    for (auto intent: intents.getArrayAsVector()) {
+        if (!intent.isDictionary()) {
+            continue;
+        }
+        if (!intent.isIndirect()) {
+            intent = source.qpdf.makeIndirectObject(intent);
+        }
+        out.push_back(ref_of(target.qpdf.copyForeignObject(intent)));
+    }
+    return out;
+}
+
+void write_output(Doc& doc, rust::Str path, WriteSpec const& spec)
+{
+    QPDFWriter writer(doc.qpdf, to_string(path).c_str());
+    // Same input, same bytes (ADR-0016): the /ID is derived from the content, not the clock.
+    writer.setDeterministicID(true);
+    // Never decode and re-encode source streams; only our own unfiltered streams get Flate.
+    writer.setDecodeLevel(qpdf_dl_none);
+    writer.setCompressStreams(true);
+    writer.setObjectStreamMode(spec.object_streams ? qpdf_o_generate : qpdf_o_disable);
+    writer.setLinearization(spec.linearize);
+    if (!spec.min_version.empty()) {
+        writer.setMinimumPDFVersion(std::string(spec.min_version));
+    }
+    writer.write();
 }
 
 } // namespace spork_qpdf

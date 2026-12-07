@@ -585,12 +585,15 @@ pub enum SlotAnchor {
 }
 
 /// Colour of a mark.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum MarkColor {
     /// On all separations (`Separation /All`).
-    #[default]
-    Registration,
+    Registration {
+        /// Tint, 0 to 1.
+        #[serde(default = "full_tint", skip_serializing_if = "is_full_tint")]
+        tint: f64,
+    },
     /// Process colour, each 0 to 1.
     Process {
         /// Cyan.
@@ -606,13 +609,34 @@ pub enum MarkColor {
     Spot {
         /// Name.
         name: String,
-        /// CMYK alternate, each 0 to 1.
+        /// CMYK alternate of the full tint, each 0 to 1.
         alt_cmyk: [f64; 4],
+        /// Tint, 0 to 1.
+        #[serde(default = "full_tint", skip_serializing_if = "is_full_tint")]
+        tint: f64,
     },
     /// One patch per separation (colour bars).
     PerSeparation,
     /// White (knockout).
     White,
+}
+
+impl Default for MarkColor {
+    fn default() -> Self {
+        Self::Registration { tint: 1.0 }
+    }
+}
+
+fn full_tint() -> f64 {
+    1.0
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde passes a reference"
+)]
+fn is_full_tint(tint: &f64) -> bool {
+    (*tint - 1.0).abs() < f64::EPSILON
 }
 
 /// How often a mark is placed.

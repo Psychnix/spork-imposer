@@ -86,9 +86,12 @@ jobs:
         run: cargo build --workspace --all-targets --locked
       - name: Fetch PDFium (pinned, checksum-verified)
         run: cargo xtask fetch-pdfium
+      - name: Generate fixtures (QR oracle, plan 9.3)
+        run: cargo xtask gen-fixtures
       - name: Tests
         env:
           SPORK_REQUIRE_PDFIUM: "1"
+          SPORK_REQUIRE_FIXTURES: "1"
           # Image snapshots (plan 9.1): must match on Linux; during the spike a difference only warns elsewhere.
           SPORK_SNAPSHOTS: ${{ runner.os == 'Linux' && 'require' || 'lenient' }}
         run: cargo nextest run --workspace --locked --profile ci
@@ -105,7 +108,6 @@ jobs:
         env:
           SPORK_REQUIRE_PDFIUM: "1"
         run: |
-          cargo xtask gen-fixtures --only book-1024
           cargo nextest run --locked -p spork-cli -p spork-render-worker \
             --run-ignored only -E 'test(/^measure_/)' --no-capture 2>&1 | tee measure.log
           {
@@ -154,9 +156,12 @@ jobs:
         run: cargo build --workspace --all-targets --locked
       - name: Fetch PDFium (pinned, checksum-verified)
         run: cargo xtask fetch-pdfium
+      - name: Generate fixtures (QR oracle, plan 9.3)
+        run: cargo xtask gen-fixtures
       - name: Tests
         env:
           SPORK_REQUIRE_PDFIUM: "1"
+          SPORK_REQUIRE_FIXTURES: "1"
           # The snapshot baselines come from Ubuntu's Mesa; here a difference only warns.
           SPORK_SNAPSHOTS: lenient
         run: cargo nextest run --workspace --locked --profile ci
@@ -254,6 +259,17 @@ jobs:
           cp LICENSE "$PKG/lizenzen/spork-imposer-GPL-3.0.txt"
           cp fixtures/generated/book-1024.pdf spikes/PRUEFLISTE.md "$PKG/"
           ls -l "$PKG"
+      # Test AppImage for Linux testers (owner's wish, 2026-12-07); pulled forward from release.yml (M13).
+      - name: AppImage (Linux)
+        if: matrix.name == 'linux-x64'
+        env:
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          packaging/linux/fetch-appimage-tools.sh "$RUNNER_TEMP/appimage-tools"
+          mkdir appimage
+          packaging/linux/build-appimage.sh "$PKG" "$RUNNER_TEMP/appimage-tools" \
+            "appimage/Spork-Imposer-Test-${SHA:0:10}-x86_64.AppImage"
+          ls -l appimage
       - name: Minimum system versions
         run: |
           {
@@ -287,6 +303,14 @@ jobs:
             "./$PKG/spike-egui" --bench 2>&1 | tee bench-egui.log
           fi
           grep -q '^SPIKE-RESULT' bench-egui.log
+      # Starts the spike from inside the AppImage; unpacking first needs no FUSE on the runner.
+      - name: AppImage starts (Linux)
+        if: matrix.name == 'linux-x64'
+        timeout-minutes: 4
+        run: |
+          xvfb-run -a -s "-screen 0 1920x1080x24" appimage/*.AppImage --appimage-extract-and-run \
+            spike-egui --bench --seconds 1 2>&1 | tee appimage-start.log
+          grep -q '^SPIKE-RESULT' appimage-start.log
       - name: Measurements to job summary
         if: always()
         run: |
@@ -309,3 +333,13 @@ jobs:
           path: ${{ env.PKG }}/
           if-no-files-found: error
           retention-days: 30
+      - name: Upload AppImage (Linux)
+        if: matrix.name == 'linux-x64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: spike-linux-x64-appimage
+          path: appimage/*.AppImage
+          if-no-files-found: error
+          retention-days: 30
+          # The AppImage is compressed already.
+          compression-level: 0

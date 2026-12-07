@@ -68,16 +68,16 @@
   - [x] ↳ Sonnet-Subagent: eingebaute Bibliotheksdaten v1 nach Liste (Pressen: generische Offset 50×70, 52×74, 64×90, 70×100, 72×102; Digital 32×45 (SRA3), 33×48,3 (13×19 in), 33×48,8, 33×70; Papiere gestrichen/ungestrichen 80–350 g mit Dicken; Bogenformate; Markensätze „Standard“, „Minimal“, „Offset“, „Digital“; Ausgabeprofile „PDF/X-4“, „PDF 1.7“, „Proof“).
 - **Abnahme:** Property-Tests (Undo/Redo, Migration, Parser-Roundtrip) grün; Schema generiert & versioniert; 100 % der Kap.-04-Entitäten implementiert.
 
-### M3 – PDF-Ebene `[OPUS]` · L
+### M3 – PDF-Ebene `[OPUS]` · L – ✅ umgesetzt 2026-12-07
 - **Kontext-Einstieg:** `00-index`, `06-pdf-pipeline`, `09-qualitaet` (9.1–9.3).
 - **Aufgaben:**
-  - [ ] Analyse (6.2) → `SourceMeta`, `PreflightReport`, Analyse-Cache.
-  - [ ] Bild-Eingang (6.1) → Wrapper-PDF.
-  - [ ] Komposition (6.4 Punkte 1–11), Ausgabevarianten, reproduzierbarer Modus, Fortschritt/Abbruch, atomares Schreiben.
-  - [ ] Marken-Content-Builder: Pfade, Text (skrifa + subsetter + Type0), Barcodes (spork-barcode), Farben (Separation /All, Spot, CMYK, Tönung), Überdrucken, Freistellrand, OCG-Ebenen.
-  - [ ] OFL-Schriften in `resources/fonts` + Lizenzdateien.
-  - [ ] Aus dem Review: CLI-Grundgerüst mit Worker-Modus (ADR-014); Shaping und Schriftwahl; `UserUnit` für große Bögen; PDF/X-Voraussetzungsprüfung; Test „Quelle ersetzbar bei offenem Auftrag“ in der Windows-CI.
-  - [ ] Test-Infrastruktur: Struktur-Assertions, `qpdf --check`-Runner, Render-Diff, **QR-Orakel** (Render + rxing-Decode je Nutzen).
+  - [x] Analyse (6.2) → `SourceMeta`, `PreflightReport`, Analyse-Cache.
+  - [x] Bild-Eingang (6.1) → Wrapper-PDF.
+  - [x] Komposition (6.4 Punkte 1–11), Ausgabevarianten, reproduzierbarer Modus, Fortschritt/Abbruch, atomares Schreiben.
+  - [x] Marken-Content-Builder: Pfade, Text (skrifa + subsetter + Type0), Barcodes (spork-barcode), Farben (Separation /All, Spot, CMYK, Tönung), Überdrucken, Freistellrand, OCG-Ebenen.
+  - [x] OFL-Schriften in `resources/fonts` + Lizenzdateien.
+  - [x] Aus dem Review: CLI-Grundgerüst mit Worker-Modus (ADR-014); Shaping und Schriftwahl; `UserUnit` für große Bögen; PDF/X-Voraussetzungsprüfung; Test „Quelle ersetzbar bei offenem Auftrag“ in der Windows-CI.
+  - [x] Test-Infrastruktur: Struktur-Assertions, `qpdf --check`-Runner, Render-Diff, **QR-Orakel** (Render + rxing-Decode je Nutzen).
 - **Abnahme:** QR-Orakel grün für 2-up/4-up/8-up inkl. Rotationen & Rotate/UserUnit-Fixtures; PDF/X-4-Strukturchecks; Export-Benchmark im Budget.
 
 ### M4 – Engine I: Kern-Ausschießen `[OPUS]` · XL

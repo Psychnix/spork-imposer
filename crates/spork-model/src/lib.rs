@@ -6,7 +6,9 @@
 //! The model holds no randomness, no system time and no unordered maps (ADR-0016): the same
 //! input always gives the same bytes.
 
+pub mod analysis;
 pub mod common;
+pub mod compose;
 pub mod imposed;
 pub mod issue;
 pub mod job;

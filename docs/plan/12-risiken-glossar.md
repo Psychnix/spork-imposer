@@ -139,3 +139,27 @@
 | Verlauf | History | Liste der Bearbeitungsschritte eines Auftrags; Klick springt zu einem Stand (4.9) |
 | Handänderung | Manual override | Von Hand geänderter Nutzen, der bei jeder Neuberechnung erhalten bleibt |
 | Sperrdatei | Lock file | Datei neben dem Auftrag, die zeigt, wer ihn geöffnet hat (4.9) |
+| Quellanalyse | Source analysis | Einmalige Untersuchung einer Quelldatei: Seitenrahmen, Farben, Schriften, Bilder, Ebenen; gespeichert je Datei-Hash (6.2) |
+| Prüfbericht der Quelle | Source preflight report | Befunde der Quellanalyse, aus denen die Quell-Prüfmeldungen entstehen (ppi, RGB, Schriften, Transparenz, Sonderfarben) |
+| Effektive Auflösung | Effective resolution | Pixel eines Bildes je Zoll in der Größe, in der es auf der Seite steht (ppi) |
+| Inhaltsbereich | Content area | Rechteck um alle Objekte einer Seite; zeigt, ob Inhalt in den Anschnitt reicht |
+| Sonderfarbe | Spot color | Eigene Druckfarbe neben CMYK, in der PDF als `Separation` oder als Farbmittel in `DeviceN` |
+| Überdrucken | Overprint | Objekt wird auf die darunterliegenden Farben gedruckt, statt sie auszusparen |
+| Transparenzgruppe | Transparency group | Seite oder Objekt mit eigener Transparenz-Verrechnung (`/Group /S /Transparency`) |
+| Ebene | Layer (optional content) | Ein- und ausblendbarer Inhalt einer PDF (Optional Content Group) |
+| Anmerkung | Annotation | Kommentar, Formularfeld oder Stempel auf einer PDF-Seite; nur mit Druck-Flag Teil des Drucks |
+| Bogenfolge | Sheet order | Reihenfolge der Bögen in der Ausgabe: aufsteigend, absteigend, Rückseiten zuerst |
+| Ausgabelage | Output orientation | Lage der Ausgabeseite: wie der Bogen, Hochformat oder Querformat; der Bogen wird dafür um 90° gedreht |
+| Duplex-Passerkorrektur | Duplex registration correction | Versatz, Drehung, Maßstab und Scherung der Rückseite, die den wiederholbaren Passerfehler einer Duplex-Digitaldruckmaschine ausgleichen (5.15) |
+| Seitenbeschriftung | Page label | Name einer Ausgabeseite, den PDF-Betrachter statt der Seitenzahl zeigen, z. B. „Bogen 1 Vorderseite“ |
+| Nutzenblock | Block of pages | Rechteck um die Endformate aller Nutzen eines Bogens; wählbar als TrimBox der Ausgabe |
+| Reproduzierbare Ausgabe | Reproducible output | Gleicher Auftrag und gleiche Zeitangabe ergeben bytegleiche Dateien (ADR-0016) |
+| Textformung | Shaping | Umsetzung von Zeichen in Glyphen mit Kerning, Ligaturen, verbundenen Buchstaben (Arabisch) und Schreibrichtung |
+| Ersatzschrift | Fallback font | Schrift für Zeichen, die der gewählten Schrift fehlen: Inter, Noto Sans Arabic, Noto Sans Hebrew, danach installierte Schriften |
+| Einbettungsrecht | Embedding permission | Angabe einer Schrift (`fsType`), ob sie eingebettet und ob sie als Teilmenge eingebettet werden darf |
+| Schrift-Teilmenge | Font subset | Eingebettete Schrift mit nur den benutzten Glyphen; ihr Name beginnt mit sechs Großbuchstaben und `+` |
+| Schnittkontur | Cut contour | Linie, an der ein Schneidegerät schneidet; in der Ausgabe auf der Ebene „Spork – Schnitt“ (ISO 19593-1, Schritt „Cutting“) in der Sonderfarbe `CutContour` |
+| QR-Orakel | QR oracle | Automatischer Test: Jede Testseite trägt einen QR-Code mit Dokument und Seite; die gerenderte Ausgabe zeigt, ob jede Seite an der richtigen Stelle in der richtigen Drehung steht |
+| Suchmuster | Finder pattern | Eines der drei Quadrate in den Ecken eines QR-Codes (oben links, oben rechts, unten links); ihre Lage zeigt die Drehung des Codes |
+| Ruhezone | Quiet zone | Heller Rand um einen Barcode oder QR-Code, den Lesegeräte brauchen |
+| Render-Vergleich | Render diff | Test, der eine gerenderte Seite mit einem gespeicherten Referenzbild vergleicht und nur Abweichungen über einer Toleranz meldet |

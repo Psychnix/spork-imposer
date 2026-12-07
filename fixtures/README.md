@@ -12,7 +12,7 @@ Der Generator schreibt je Fixture eine PDF-Datei plus `manifest.json`, prüft je
 
 ## Fixtures
 
-`a4-plain`, `a5-bleed3`, `a6-bleed3-cropbox`, `a7-bleed2`, `a3-bleed5`, `us-letter-bleed`, `business-card`, `rotate-0-90-180-270`, `userunit-2`, `mixed-formats` und `book-1024` (1024 Seiten für Leistungstests). Formate, Anschnitte und Seitenzahlen stehen in `xtask/src/gen_fixtures.rs`; `manifest.json` listet je Seite MediaBox, CropBox, BleedBox, TrimBox, `/Rotate`, `/UserUnit` und die QR-Nutzlast.
+`a4-plain`, `a5-bleed3`, `a6-bleed3-cropbox`, `a7-bleed2`, `a3-bleed5`, `us-letter-bleed`, `business-card`, `rotate-0-90-180-270`, `userunit-2`, `mixed-formats` und `book-1024` (1024 Seiten für Leistungstests). Formate, Anschnitte und Seitenzahlen stehen in `xtask/src/gen_fixtures.rs`; `manifest.json` listet je Seite MediaBox, CropBox, BleedBox, TrimBox, `/Rotate`, `/UserUnit`, die QR-Nutzlast (`qr`) die Lage des QR-Codes samt Ruhezone (`qr_rect`, unrotierter Seitenraum in PDF-Einheiten; Zeile 0 des Codes liegt oben) und seine Kantenlänge in Modulen ohne Ruhezone (`qr_modules`).
 
 ## Seiteninhalt
 

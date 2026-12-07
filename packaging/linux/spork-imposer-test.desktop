@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Desktop Entry]
+Type=Application
+Name=Spork Imposer (Testpaket)
+Name[en]=Spork Imposer (test package)
+Comment=Design-Prototyp und Spike-Programm zum Testen
+Comment[en]=Design prototype and spike program for testing
+Exec=spork-prototype
+Icon=spork-imposer
+Categories=Graphics;
+Terminal=false
+StartupWMClass=spork-imposer-prototype

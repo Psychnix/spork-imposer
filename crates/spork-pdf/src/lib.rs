@@ -2,4 +2,9 @@
 
 //! PDF analysis and composition. Linked only by the CLI, never by the app or the service.
 
+pub mod analyze;
+pub mod compose;
+pub mod fonts;
+pub mod image;
+pub mod marks;
 pub mod spike;

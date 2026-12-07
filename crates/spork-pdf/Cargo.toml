@@ -11,7 +11,25 @@ publish.workspace = true
 [dependencies]
 spork-barcode = { path = "../spork-barcode" }
 spork-qpdf = { path = "../spork-qpdf" }
+spork-geom.workspace = true
+spork-model.workspace = true
+spork-expr.workspace = true
+blake3.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
+pdf-writer.workspace = true
+png.workspace = true
+tiff.workspace = true
+miniz_oxide.workspace = true
+harfrust.workspace = true
+skrifa.workspace = true
+subsetter.workspace = true
+fontdb.workspace = true
+unicode-bidi.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+uuid.workspace = true
 
 [lints]
 workspace = true

@@ -86,7 +86,8 @@ fn main() {
         .include(qpdf.join("include"))
         .include(&zlib)
         .include(&jpeg)
-        .file("src/shim.cc");
+        .file("src/shim.cc")
+        .file("src/scan.cc");
     build.compile("spork_qpdf_shim");
 
     if target.contains("-windows-") {
@@ -98,6 +99,7 @@ fn main() {
         "src/lib.rs",
         "src/shim.cc",
         "src/shim.h",
+        "src/scan.cc",
         "config",
         "vendor",
     ] {

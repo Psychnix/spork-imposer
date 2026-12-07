@@ -24,13 +24,27 @@ issue-w-mark-clipped = A mark lies partly outside the sheet.
 issue-w-not-guillotine-cuttable = The arrangement cannot be separated with straight through cuts.
 issue-w-spine-width-changed = The spine width has changed.
 issue-w-spine-width-mismatch = The spine width of the cover does not match the body.
-issue-w-pdfx-not-labeled = The source file is not labelled as PDF/X.
-issue-w-mixed-output-intents = The source files have different output intents.
-issue-w-low-res-image = An image has too low a resolution.
-issue-w-rgb-content = The page contains RGB content.
-issue-w-font-not-embedded = A font is not embedded.
-issue-w-spot-name-conflict = A spot colour is defined differently under the same name.
-issue-w-transparency-for-pdfx1a = The page contains transparency, which PDF/X-1a does not allow.
+issue-w-pdfx-not-labeled = The output is not labelled { $standard }: { $reason ->
+    [output_intent] There is no output intent.
+    [intent_color] The output intent has the colour space { $color }; the standard requires CMYK or grey.
+    [encrypted] The source file is encrypted.
+    [version] The source file is PDF { $version }; the standard allows less.
+    [intent_mismatch] The source file was made for another printing condition.
+    [font] The font { $font } is not embedded.
+    [color] The source file uses the colour space { $color }, which the standard does not allow here.
+    [transparency] The source file contains transparency.
+    [page_size] The sheet is longer than 5.08 m.
+    [layers] The standard allows no layers.
+   *[other] { $reason }
+}
+issue-w-mixed-output-intents = The source file was made for { $found }, the output for { $expected }.
+issue-w-low-res-image = Images on page { $pages } have only { $ppi } ppi; { $min } ppi are required.
+issue-w-rgb-content = Page { $pages } contains RGB content.
+issue-w-font-not-embedded = The font { $font } is not embedded (page { $pages }).
+issue-w-font-substituted = The font { $font } is not available or may not be embedded; marks use { $used } instead.
+issue-w-glyph-missing = No font has the characters “{ $chars }” (font { $font }); they appear as empty boxes.
+issue-w-spot-name-conflict = The spot colour { $color } is defined differently under the same name.
+issue-w-transparency-for-pdfx1a = Page { $pages } contains transparency, which PDF/X-1a does not allow.
 
 ## Engine: information
 
@@ -39,6 +53,9 @@ issue-i-trimbox-fallback = The page has no TrimBox; the trim size comes from ano
 issue-i-bleed-generated = The bleed was generated.
 issue-i-creep-applied = Creep is compensated.
 issue-i-spreads-detected = Spreads were detected.
+issue-i-source-protected = The source file is encrypted. It can be imposed, but the output is not labelled as PDF/X.
+issue-i-source-repaired = The source file was damaged and was repaired while reading ({ $count } places).
+issue-i-image-dpi-assumed = The image states no resolution. Its size follows from an assumed { $dpi } dpi.
 
 ## Job validation
 

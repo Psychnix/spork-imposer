@@ -16,6 +16,7 @@ serde_json.workspace = true
 schemars.workspace = true
 uuid.workspace = true
 blake3.workspace = true
+sha2.workspace = true
 imbl.workspace = true
 thiserror.workspace = true
 

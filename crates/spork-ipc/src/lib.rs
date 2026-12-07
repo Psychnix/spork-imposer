@@ -9,6 +9,9 @@
 
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -145,6 +148,67 @@ pub fn read_frame<R: Read, T: DeserializeOwned>(reader: &mut R) -> Result<Option
     Ok(Some(postcard::from_bytes(&payload)?))
 }
 
+/// A password sent to a worker. Its `Debug` output hides the value, so it never reaches a log.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Password(pub String);
+
+impl std::fmt::Debug for Password {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Password(***)")
+    }
+}
+
+/// Sends frames before the final response of a request, e.g. progress, tells whether the
+/// parent has asked to cancel, and can ask the parent before a step that cannot be undone.
+pub struct Emitter<'a, Req, Resp> {
+    output: &'a mut dyn Write,
+    closed: &'a AtomicBool,
+    incoming: &'a mpsc::Receiver<Result<Req>>,
+    marker: std::marker::PhantomData<fn(&Resp)>,
+}
+
+impl<Req, Resp> std::fmt::Debug for Emitter<'_, Req, Resp> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Emitter").finish_non_exhaustive()
+    }
+}
+
+impl<Req, Resp: Serialize> Emitter<'_, Req, Resp> {
+    /// Sends one intermediate frame.
+    ///
+    /// # Errors
+    /// On pipe or codec errors (usually: the parent has gone).
+    pub fn emit(&mut self, message: &Resp) -> Result<()> {
+        write_frame(&mut self.output, message)
+    }
+
+    /// Sends `message` and waits for the parent's answer: the next request frame, or `None`
+    /// once the parent has closed stdin ([`Worker::cancel`]).
+    ///
+    /// For a step the parent must allow first, e.g. replacing files after the last progress
+    /// frame. The parent sends no other request while one runs, so the next frame is the
+    /// answer.
+    ///
+    /// # Errors
+    /// On pipe or codec errors.
+    pub fn ask(&mut self, message: &Resp) -> Result<Option<Req>> {
+        write_frame(&mut self.output, message)?;
+        match self.incoming.recv() {
+            Ok(Ok(answer)) => Ok(Some(answer)),
+            Ok(Err(Error::WorkerExited(_))) | Err(_) => Ok(None),
+            Ok(Err(e)) => Err(e),
+        }
+    }
+
+    /// The parent closed the worker's stdin ([`Worker::cancel`]): the running request should
+    /// stop at the next safe point and answer.
+    #[must_use]
+    pub fn cancelled(&self) -> bool {
+        self.closed.load(Ordering::Acquire)
+    }
+}
+
 /// What a worker's request handler wants to do next.
 #[derive(Debug)]
 pub enum Reply<T> {
@@ -161,15 +225,69 @@ pub enum Reply<T> {
 /// On pipe or codec errors.
 pub fn serve<Req, Resp, F>(protocol: Protocol, program: &str, mut handle: F) -> Result<()>
 where
-    Req: DeserializeOwned,
+    Req: DeserializeOwned + Send + 'static,
     Resp: Serialize,
     F: FnMut(Req) -> Reply<Resp>,
 {
-    let mut input = BufReader::new(io::stdin().lock());
+    serve_streaming(
+        protocol,
+        program,
+        |request, _: &mut Emitter<'_, Req, Resp>| handle(request),
+    )
+}
+
+/// Like [`serve`], but the handler may send intermediate frames (progress) through the
+/// [`Emitter`] before its final response. The parent reads them with [`Worker::receive`].
+///
+/// Requests are read on a thread of their own. When the parent closes stdin
+/// ([`Worker::cancel`]), [`Emitter::cancelled`] turns true: the running request can stop
+/// cleanly and answer, then the worker ends. Ending the worker the hard way also works, but
+/// leaves no chance to clean up. [`Emitter::ask`] waits for the parent's answer to a frame.
+///
+/// # Errors
+/// On pipe or codec errors.
+pub fn serve_streaming<Req, Resp, F>(protocol: Protocol, program: &str, mut handle: F) -> Result<()>
+where
+    Req: DeserializeOwned + Send + 'static,
+    Resp: Serialize,
+    F: FnMut(Req, &mut Emitter<'_, Req, Resp>) -> Reply<Resp>,
+{
     let mut output = BufWriter::new(io::stdout().lock());
     write_frame(&mut output, &Hello::new(protocol, program))?;
-    while let Some(request) = read_frame::<_, Req>(&mut input)? {
-        match handle(request) {
+    let closed = Arc::new(AtomicBool::new(false));
+    let (requests, incoming) = mpsc::channel::<Result<Req>>();
+    {
+        let closed = Arc::clone(&closed);
+        std::thread::spawn(move || {
+            let mut input = BufReader::new(io::stdin());
+            loop {
+                let frame = read_frame::<_, Req>(&mut input);
+                let end = !matches!(frame, Ok(Some(_)));
+                if end {
+                    closed.store(true, Ordering::Release);
+                }
+                let frame = frame
+                    .and_then(|f| f.ok_or_else(|| Error::WorkerExited("stdin closed".to_owned())));
+                if requests.send(frame).is_err() || end {
+                    break;
+                }
+            }
+        });
+    }
+    while let Ok(frame) = incoming.recv() {
+        let request = match frame {
+            Ok(request) => request,
+            // End of input: the parent is done.
+            Err(Error::WorkerExited(_)) => break,
+            Err(e) => return Err(e),
+        };
+        let mut emitter = Emitter {
+            output: &mut output,
+            closed: &closed,
+            incoming: &incoming,
+            marker: std::marker::PhantomData,
+        };
+        match handle(request, &mut emitter) {
             Reply::Continue(response) => write_frame(&mut output, &response)?,
             Reply::Stop(response) => {
                 write_frame(&mut output, &response)?;
@@ -224,6 +342,12 @@ impl Worker {
         &self.hello
     }
 
+    /// Process id of the worker, e.g. to read its resource use.
+    #[must_use]
+    pub fn id(&self) -> u32 {
+        self.child.id()
+    }
+
     /// Sends a request and waits for the response.
     ///
     /// # Errors
@@ -232,13 +356,37 @@ impl Worker {
         &mut self,
         request: &Req,
     ) -> Result<Resp> {
+        self.send(request)?;
+        self.receive()
+    }
+
+    /// Sends a request without waiting; read the answer frames with [`receive`](Self::receive).
+    ///
+    /// # Errors
+    /// If the worker exited.
+    pub fn send<Req: Serialize>(&mut self, request: &Req) -> Result<()> {
         let Some(input) = self.input.as_mut() else {
             return Err(Error::WorkerExited("stdin already closed".to_owned()));
         };
         if let Err(e) = write_frame(input, request) {
             return Err(self.exit_reason().unwrap_or(e));
         }
+        Ok(())
+    }
+
+    /// Waits for the next frame: an intermediate frame or the final response.
+    ///
+    /// # Errors
+    /// If the worker exited or a frame is broken.
+    pub fn receive<Resp: DeserializeOwned>(&mut self) -> Result<Resp> {
         self.read_or_exit()
+    }
+
+    /// Asks the worker to cancel its running request and then end: closes its stdin. Read
+    /// the remaining frames with [`receive`](Self::receive) until the final response, then
+    /// call [`shutdown`](Self::shutdown).
+    pub fn cancel(&mut self) {
+        self.input = None;
     }
 
     /// Closes the worker's stdin and waits for it to end.
@@ -288,6 +436,16 @@ mod tests {
         name: "test",
         version: 3,
     };
+
+    #[test]
+    fn passwords_stay_out_of_debug_output() {
+        let secret = Password("geheim".to_owned());
+        assert_eq!(format!("{secret:?}"), "Password(***)");
+        let mut buf = Vec::new();
+        write_frame(&mut buf, &Some(secret.clone())).unwrap();
+        let back: Option<Password> = read_frame(&mut buf.as_slice()).unwrap().unwrap();
+        assert_eq!(back, Some(secret));
+    }
 
     #[test]
     fn frames_round_trip() {

@@ -5,6 +5,10 @@
 # Generated fixtures (golden files are committed separately)
 /fixtures/generated/
 
+# Differences written by failing image snapshots and render diffs
+**/tests/snapshots/*.new.png
+**/tests/snapshots/*.diff.png
+
 # Vendored native binaries fetched by xtask
 /vendor/pdfium/
 

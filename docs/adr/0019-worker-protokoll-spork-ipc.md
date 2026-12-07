@@ -25,6 +25,13 @@ App und Hotfolder-Dienst lassen fremde PDFs nur in Kindprozessen lesen (ADR-0014
 - Ein abgestürzter Worker zeigt sich als `WorkerExited` mit Exit-Status; ein Fehler in einer Anfrage beendet den Worker nicht.
 - Zeit- und Speicherlimits für Worker (Dienst, 3.3) fehlen noch; sie kommen mit M12.
 
+## Nachtrag 2026-12-07: Abbrechen
+- Der Worker liest Anfragen in einem eigenen Thread. Schließt die Elternseite seine Standardeingabe (`Worker::cancel`), meldet `Emitter::cancelled` das der laufenden Anfrage. Analyse und Ausgabe hören nach der nächsten Seite auf, antworten mit `Cancelled` und räumen auf; danach endet der Worker.
+- Grund: Eine abgebrochene Ausgabe darf keine Dateien hinterlassen (6.4). Ein beendeter Prozess kann seine Zwischendateien nicht mehr löschen.
+- PDF-Protokoll Version 3: Anfrage `Compose` (Auftrag als JSON, Passwörter je Quelle), Antworten `Composed`, `FilesExist`, `SourcePasswordRequired` und `Cancelled`. Auf Elternseite führt `spork_session::compose_in_worker` die Ausgabe aus.
+- PDF-Protokoll Version 4: Sind alle Dateien neben ihrem Ziel fertig, fragt der Worker mit `ReadyToCommit` (letzter Fortschritt) und wartet. Erst auf `Commit` ersetzt er die Ziele; schließt die Elternseite stattdessen die Standardeingabe, räumt er auf und antwortet `Cancelled`. `Emitter::ask` wartet dazu auf die nächste Anfrage.
+- Grund: Fortschrittsrahmen warten nicht auf die Elternseite. Ohne Rückfrage konnte ein Abbruch beim letzten Rahmen zu spät kommen, und vorhandene Ziele waren schon ersetzt.
+
 ## Alternativen/Fallback
 - Protokoll in `spork-render` (Plan 3.2): verworfen, siehe Kontext.
 - JSON statt postcard: lesbarer, aber für Kacheln (rund 1 MB) unnötig groß und langsam.

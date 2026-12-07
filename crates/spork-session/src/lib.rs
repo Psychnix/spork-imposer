@@ -7,23 +7,27 @@
 //! undo returns to an earlier snapshot. Gestures such as dragging run in a transaction and
 //! become one undo step. The [`Session`] holds several documents and answers [`Request`]s.
 
+mod analysis;
 mod cache;
 mod changes;
 mod command;
 mod document;
 mod history;
 mod lock;
+mod output;
 mod pointer;
 mod rpc;
 mod session;
 mod view;
 
+pub use analysis::{AnalysisCache, AnalysisError, analyze_in_workers};
 pub use cache::{CacheKey, layout_key};
 pub use changes::Changes;
 pub use command::{Command, CommandError, LABEL_KEYS, Label};
 pub use document::{DocId, Document, OpenMode, Opened, Saved, SessionError};
 pub use history::{History, HistoryItem, HistoryLimits};
 pub use lock::{JobLock, LockError, LockInfo};
+pub use output::{OutputError, compose_in_worker};
 pub use rpc::{DocumentInfo, Event, Request, Response, RpcError, Slice, SliceData};
 pub use session::{Identity, InteractiveIdGen, Session};
 pub use view::{SelectionItem, Tool, ViewState};

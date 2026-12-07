@@ -24,13 +24,27 @@ issue-w-mark-clipped = Eine Marke liegt teilweise außerhalb des Bogens.
 issue-w-not-guillotine-cuttable = Die Anordnung lässt sich nicht mit durchgehenden Schnitten trennen.
 issue-w-spine-width-changed = Die Rückenbreite hat sich geändert.
 issue-w-spine-width-mismatch = Die Rückenbreite des Umschlags passt nicht zum Inhalt.
-issue-w-pdfx-not-labeled = Die Quelldatei ist nicht als PDF/X gekennzeichnet.
-issue-w-mixed-output-intents = Die Quelldateien haben unterschiedliche Ausgabebedingungen.
-issue-w-low-res-image = Ein Bild hat eine zu geringe Auflösung.
-issue-w-rgb-content = Die Seite enthält RGB-Inhalte.
-issue-w-font-not-embedded = Eine Schrift ist nicht eingebettet.
-issue-w-spot-name-conflict = Eine Sonderfarbe ist unter gleichem Namen unterschiedlich definiert.
-issue-w-transparency-for-pdfx1a = Die Seite enthält Transparenz, PDF/X-1a erlaubt keine.
+issue-w-pdfx-not-labeled = Die Ausgabe wird nicht als { $standard } gekennzeichnet: { $reason ->
+    [output_intent] Es gibt keine Ausgabebedingung.
+    [intent_color] Die Ausgabebedingung hat den Farbraum { $color }; die Norm verlangt CMYK oder Grau.
+    [encrypted] Die Quelldatei ist verschlüsselt.
+    [version] Die Quelldatei hat PDF { $version }; die Norm erlaubt weniger.
+    [intent_mismatch] Die Quelldatei ist für eine andere Ausgabebedingung angelegt.
+    [font] Die Schrift { $font } ist nicht eingebettet.
+    [color] Die Quelldatei nutzt den Farbraum { $color }, den die Norm hier nicht erlaubt.
+    [transparency] Die Quelldatei enthält Transparenz.
+    [page_size] Der Bogen ist länger als 5,08 m.
+    [layers] Die Norm erlaubt keine Ebenen.
+   *[other] { $reason }
+}
+issue-w-mixed-output-intents = Die Quelldatei ist für { $found } angelegt, die Ausgabe für { $expected }.
+issue-w-low-res-image = Bilder auf Seite { $pages } haben nur { $ppi } ppi; gefordert sind { $min } ppi.
+issue-w-rgb-content = Seite { $pages } enthält RGB-Inhalte.
+issue-w-font-not-embedded = Die Schrift { $font } ist nicht eingebettet (Seite { $pages }).
+issue-w-font-substituted = Die Schrift { $font } ist nicht verfügbar oder darf nicht eingebettet werden; Marken verwenden stattdessen { $used }.
+issue-w-glyph-missing = Keine Schrift enthält die Zeichen „{ $chars }“ (Schrift { $font }); sie erscheinen als leere Kästchen.
+issue-w-spot-name-conflict = Die Sonderfarbe { $color } ist unter gleichem Namen unterschiedlich definiert.
+issue-w-transparency-for-pdfx1a = Seite { $pages } enthält Transparenz, PDF/X-1a erlaubt keine.
 
 ## Engine: Hinweise
 
@@ -39,6 +53,9 @@ issue-i-trimbox-fallback = Die Seite hat keine TrimBox; das Endformat stammt aus
 issue-i-bleed-generated = Der Anschnitt wurde erzeugt.
 issue-i-creep-applied = Der Bundzuwachs wird ausgeglichen.
 issue-i-spreads-detected = Doppelseiten wurden erkannt.
+issue-i-source-protected = Die Quelldatei ist verschlüsselt. Sie lässt sich ausschießen, die Ausgabe wird aber nicht als PDF/X gekennzeichnet.
+issue-i-source-repaired = Die Quelldatei war beschädigt und wurde beim Lesen repariert ({ $count } Stellen).
+issue-i-image-dpi-assumed = Das Bild nennt keine Auflösung. Seine Größe ergibt sich aus angenommenen { $dpi } dpi.
 
 ## Prüfung des Auftrags
 
