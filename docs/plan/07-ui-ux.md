@@ -10,7 +10,7 @@
 4. **Ein Inspector, ein Kontext.** Der Inspector zeigt die Felder des gewählten Objekts. Die Kontext-Tabs folgen der Modellhierarchie aus 4.3/4.4 (Auftrag · Produkt · Teil · Layout · Bogen · Nutzen · Seite, dazu Marke und Ausgabe). Eine **Pfadzeile** nennt das Objekt („Layout 1 › Bogen 3 › Nutzen 5“). Jedes Feld ist an genau eine Modelleigenschaft gebunden (`SetProperty`, 4.9); der Bediener sieht vor jeder Eingabe, welches Objekt er ändert.
 5. **Herkunftssymbole.** Jedes Feld zeigt, woher sein Wert kommt: `ƒ` berechnet · `✎` manuell überschrieben (Klick = zurück zum berechneten Wert) · `⬡` aus Vorlage/Preset · `↳` geerbt (Auftrag → Layout → Nutzen) · `⚠` erzeugt eine Prüfmeldung. Vor dem Export ist so erkennbar, welche Werte von Hand gesetzt sind.
 6. **Direkte Manipulation zuerst.** Stege, Ränder, Blockausrichtung, Nutzen, Hilfslinien, Marken werden im Canvas gezogen (Abstände beurteilt man am Bogen); Maße im Canvas sind per Doppelklick inline editierbar (Stift-Symbol beim Hover = auffindbar). Zahlenfelder bleiben als präzise Alternative.
-7. **Alles ist auffindbar.** Jede Aktion ist ein registrierter Befehl und steht in Menü **und** Befehlspalette (`Strg/⌘+K`); Kontextmenü, Doppelklick und Tastenkürzel sind zusätzliche Wege. Die Befehlspalette findet auch **Einstellungen** („Bundsteg“ → springt ins Feld und fokussiert es), Panels, Arbeitsbereiche, Presets, Bögen („Bogen 12“), zuletzt geöffnete Dateien.
+7. **Alles ist auffindbar.** Jede Aktion ist ein registrierter Befehl und steht in Menü **und** Befehlspalette (`Strg/⌘+K`); Kontextmenü, Doppelklick und Tastenkürzel sind zusätzliche Wege. Die Befehlspalette findet auch **Einstellungen** („Bundsteg“ → springt ins Feld und fokussiert es), Panels, Arbeitsbereiche, Presets, Bögen („Bogen 12“), zuletzt geöffnete Dateien. Jeder Treffer zeigt seine Art und bei Feldern den Objektpfad; gleichnamige Felder mehrerer Layouts erscheinen getrennt (U8, `docs/specs/ui-vorschlaege.md`).
 8. **Nicht-modal.** Modal sind nur: Betriebssystem-Dateidialoge, destruktive Bestätigungen („nicht mehr fragen“-Option), ungespeicherte Änderungen. Einstellungen, Export-Optionen, Preflight liegen als Panels/Popover/Seiten im Hauptfenster; ihre Wirkung bleibt am Bogen sichtbar.
 9. **Sofortige Vorschau.** Jede Änderung wird live im Canvas sichtbar (< 50 ms). Vorder- und Rückseite gleichzeitig sichtbar; Stand und Wendeart lassen sich nur im Vergleich beider Seiten beurteilen. Exakte Ausgabevorschau auf Knopfdruck.
 10. **Status mit Symbol und Text (WCAG 1.4.1).** Immer Icon + Text + Tooltip, jeder Zustand bleibt in Graustufen und bei Farbfehlsichtigkeit lesbar; Prüfmeldungen verlinken auf die Stelle und bieten „Beheben“.
@@ -26,7 +26,8 @@
 ```
 ┌──────────────────────────────────────────────────────────────────────────────────────────┐
 │ [≡ Menü] Datei Bearbeiten Auftrag Seiten Bogen Marken Ansicht Fenster Automatisierung Hilfe│  ← Titelleiste (Win/Linux: eigene; macOS: native Menüleiste + Ampel)
-│ [Broschüre_A5.spork ●] [Visitenkarten.spork] [+]   │ Start · Seiten · Ausschießen · Marken · Falzen · Ausgabe · Automatisierung │ [⌕ Suchen oder Befehl …  ⌘K] [↶][↷] [⚠ 3] [Exportieren ▸] │
+│ [Broschüre_A5.spork ●] [Visitenkarten.spork] [+]              [⌕ Suchen oder Befehl …  ⌘K] [↶][↷] [⚠ 3] [Exportieren ▸] │  ← Dokument-Tabs und Auftragsaktionen
+│ Start · Seiten · Ausschießen · Marken · Falzen · Ausgabe · Automatisierung                                                │  ← Arbeitsbereiche, eigene Zeile (U1)
 ├──────────────────────────────────────────────────────────────────────────────────────────┤
 │ Werkzeugoptionen: Einstellungen des aktiven Werkzeugs (z. B. Ausrichten/Verteilen, Snap-Optionen, Mess-Einheit) │
 ├──┬──────────────────┬──────────────────────────────────────────────┬────────────────────┤
@@ -42,7 +43,7 @@
 └──────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 - **Werkzeugleiste (links, vertikal, schmal):** Auswählen `V` · Hand `H` (temporär `Leertaste`) · Zoom `Z` · Seite zuweisen `A` · Nutzen transformieren `T` (Freie Montage) · Marke einfügen `M` · Hilfslinie `G` · Messen `I` · Text `X`. Die Einstellungen des aktiven Werkzeugs stehen in den Werkzeugoptionen.
-- **Dokument-Tabs:** mehrere Aufträge gleichzeitig, je eigener Verlauf und eigener Arbeitsbereich-Zustand.
+- **Dokument-Tabs:** mehrere Aufträge gleichzeitig, je eigener Verlauf und eigener Arbeitsbereich-Zustand. Dokumente mit den Auftragsaktionen und die Arbeitsbereiche stehen in zwei Zeilen (32 px für die Arbeitsbereiche), damit aktiver Auftrag und aktiver Arbeitsbereich getrennt erkennbar sind; überzählige Tabs stehen unter „Mehr“ (U1).
 
 ## 7.3 Arbeitsbereiche (Workspaces)
 | Arbeitsbereich | Zweck | Standard-Panels |
@@ -62,17 +63,17 @@
 | Panel | Inhalt & Interaktionen |
 |---|---|
 | **Quellen** | Dateien mit Status (✓ ok / ✗ fehlt / ↻ geändert), Seitenzahl, Formate, Farbräume/Sonderfarben, PDF/X, Schriften-Warnungen; Aktionen: hinzufügen, ersetzen, neu verknüpfen, in Ordner zeigen, entfernen. |
-| **Seiten** | Virtualisiertes Raster mit stufenloser Vorschaugröße oder Liste (gruppierbar nach Teil, Quelle oder Format); Badges: gedreht, skaliert, Anschnitt erzeugt, Vakat, ungenutzt, in Layout X, Prüfmeldung; Filter (ungenutzt, problematisch, nach Format); Seitenauswahl per Bereichsausdruck (`1-8, 13`, `gerade`, `ungerade`, `1-n/2`, `1, n`, jede k-te), häufige Auswahlen als Schnellwahl im Kontextmenü; Drag-Reorder; Drag auf Canvas-Nutzen = zuweisen; Leerseite einfügen; Teile als Abschnitte. |
-| **Bogenleiste** | Alle Bögen (gruppiert nach Layout/Teil) mit Mini-Vorschau Vorder/Rück, Problem-Badges, Bogen-Nr.; Klick = Canvas springt; Mehrfachauswahl für Batch-Aktionen (z. B. Ausgabe nur dieser Bögen). |
+| **Seiten** | Virtualisiertes Raster mit stufenloser Vorschaugröße oder Liste (gruppierbar nach Teil, Quelle oder Format); jede Kachel zeigt groß die Seite im Auftrag, darunter Datei, Quellseite und Prüfstatus (U4); Badges: gedreht, skaliert, Anschnitt erzeugt, Vakat, ungenutzt, in Layout X, Prüfmeldung; Filter (ungenutzt, problematisch, nach Format); Seitenauswahl per Bereichsausdruck (`1-8, 13`, `gerade`, `ungerade`, `1-n/2`, `1, n`, jede k-te), häufige Auswahlen als Schnellwahl im Kontextmenü; Drag-Reorder und „Verschieben nach …“ mit Zielposition (U4); Drag auf Canvas-Nutzen = zuweisen; Leerseite einfügen; Teile als Abschnitte. |
+| **Bogenleiste** | Alle Bögen (gruppiert nach Layout/Teil) mit Mini-Vorschau Vorder/Rück, Problem-Badges, Bogen-Nr.; Klick = Canvas springt; Mehrfachauswahl für Batch-Aktionen (z. B. Ausgabe nur dieser Bögen); Filter „Mit Prüfmeldungen“ und Sprungfeld „Bogen [n] von N“ (U5). |
 | **Inspector** | Siehe 7.6. |
 | **Struktur** | Baum Auftrag › Produkte › Teile › Layouts › Bögen › Seiten (V/R) › Nutzen › Marken (die Produkt-Ebene erscheint nur bei mehreren Produkten); Auswahl synchron mit Canvas; Sichtbarkeit/Sperren pro Element; barrierefreie Alternative zum Canvas. |
 | **Bibliothek** | Tabs je Asset-Typ, Suche, Tags, Favoriten, Bereich (Eingebaut/Team/Benutzer), Vorschaubilder; Drag Asset → Canvas/Auftrag wendet an; PDF auf Vorlage ziehen = Auftrag aus Vorlage; Import/Export (JSON). |
-| **Prüfungen** | Liste nach Schweregrad/Code/Ort, Filter, „Beheben“-Aktionen, Schweregrad je Code umstellbar, „vor Export prüfen“-Option. |
+| **Prüfungen** | Liste nach Schweregrad/Code/Ort, Filter, Schweregrad je Code umstellbar, „vor Export prüfen“-Option. Jeder Eintrag zeigt Objektpfad und die Aktionen „Zur Stelle“ und „Beheben“; „Beheben“ öffnet die Korrektur im Dock, nie modal (U6). |
 | **Verlauf** | Undo-Historie mit Klartext-Labels, Klick = Sprung (linear, 4.9); der jüngste Eintrag zeigt die Werte des letzten Schritts als Felder; eine Änderung ersetzt diesen Schritt. |
-| **Layout-Vorschläge** | Ergebnis der Auto-Planung (5.14): Karten mit Mini-Vorschau, Kennzahlen, Erklärung; Filter (Presse, Papier, Druckart); Kostengewichte; „Übernehmen“. |
+| **Layout-Vorschläge** | Ergebnis der Auto-Planung (5.14): Karten mit Mini-Vorschau, den Kennzahlen Nutzung, Formen und Kostenindex in fester Reihenfolge und einem Satz zum Grund (U7); Filter (Presse, Papier, Druckart); Kostengewichte; „Übernehmen“. |
 | **Falzschema-Editor** | Katalog (JDF-F-Codes, Suche nach Seitenzahl/Falzart), 2D-Planobogen mit Seitenzahlen & Kopfmarkierung, Falzfolgen-Liste (Achse, Position, Richtung) mit Schritt-Animation, 3D-Vorschau. Falzschritte lassen sich auch im 2D-Planobogen anlegen: Falzlinie wählen, Richtung setzen; der Schritt erscheint in der Falzfolge und ist ein Undo-Schritt. |
 | **3D-Falzvorschau** | Eigener 3D-Renderer (`wgpu`): Bogen falten (Schieberegler/Animation), fertiges Produkt durchblättern (Leseexemplar 3D), Prüfung der Seitenfolge visuell. |
-| **Ausgabe** | Ausgabeprofil (Preset-Kopfzeile), PDF-Optionen, Aufteilung, Reihenfolge, Ausgabelage, Duplex-Passerkorrektur, Dateinamen-Muster mit Live-Vorschau der Dateiliste („Es werden 12 Dateien geschrieben: …“), Datenexporte, Ziel-Ordner, „Nach Export öffnen mit …“. |
+| **Ausgabe** | Ausgabeprofil (Preset-Kopfzeile), PDF-Optionen, Aufteilung, Reihenfolge, Ausgabelage, Duplex-Passerkorrektur, Dateinamen-Muster mit Live-Vorschau der Dateiliste („Es werden 12 Dateien geschrieben: …“), Datenexporte, Ziel-Ordner, „Nach Export öffnen mit …“. Ein Export schreibt alle gewählten Dateien aus einem Auftragsstand; „Vorschau wird aktualisiert“ zeigt nachziehende Hintergrundarbeit (U9). |
 | **Variable Daten** | Datenquelle, Feldtabelle, Datensatz-Navigator mit Live-Vorschau im Canvas, Datensatzprüfung als Feldstatistik (je Feld minimale und maximale Länge, leere und ungültige Werte; Klick springt zum Datensatz). |
 | **Separationen** (optional) | Farbauszüge ein/aus, Farbauftrag unter Cursor, TAC-Grenze + Heatmap. |
 | **Schnittplan** | Nummerierte Schnittfolge im Canvas-Overlay + Tabelle (Maß ab Sattel, Wenden), Export. |
@@ -85,14 +86,15 @@
 ## 7.8 Schnellstart (Wizard als Panel, nie modal)
 1. PDF(s) ablegen/öffnen → Analyse (Seitenzahl, Formate, Boxen, Farben) im Hintergrund.
 2. „Was möchtest du produzieren?“ – Karten mit Pictogrammen: Broschüre (Rückstich) · Buch/Katalog (Klebebindung) · Falzflyer · Visitenkarten/Nutzen · Etiketten/Sticker · Tickets nummeriert · Poster/Kacheln · Kalender · Sammelform · Freie Montage · Vorlage….
-3. Vorausgefüllt: Endformat (TrimBox), Seitenzahl, Bindung → Presse/Papier wählen (Favoriten oben) → **Layout-Vorschläge** → Übernehmen → Arbeitsbereich „Ausschießen“, alles editierbar, Wizard-Schritt ist ein Undo-Schritt.
+3. Vorausgefüllt: Endformat (TrimBox), Seitenzahl, Bindung → Presse/Papier wählen (Favoriten oben) → **Layout-Vorschläge** (höchstens drei gültige Varianten, Kostenindex 100 = günstigste, U7) → Übernehmen → Arbeitsbereich „Ausschießen“, alles editierbar, Wizard-Schritt ist ein Undo-Schritt.
 
 ## 7.9 Look & Feel
+- **Gestaltungsrichtung „Neutrales Pult“:** unbunte Bedienflächen in dicht beieinanderliegenden Helligkeiten; Halt geben Feldkanten, die Unterstreichung des aktiven Tabs und die gefüllte Hauptschaltfläche. Werte der Tokens: `docs/specs/design-prototyp.md` Abschnitt 2; Regeln für Farben: `docs/specs/ui-vorschlaege.md` Abschnitt 3.
 - **Design-Tokens:** Farben (semantisch: `surface-0..3`, `text-primary/secondary`, `accent`, `danger/warning/info/success`), Abstände (4-px-Raster), Radien, Schatten, Typografie (Inter OFL, tabellarische Ziffern; JetBrains Mono OFL für Variablen/Ausdrücke), Motion 120–180 ms (respektiert `prefers-reduced-motion`).
-- **Themes:** Dunkel (Standard), Hell, System, Hoher Kontrast; Akzentfarbe wählbar; Canvas-Hintergrund neutralgrau (farbneutrale Beurteilung), Papier weiß, Marken in Registerfarbe dunkel.
+- **Themes:** Dunkel (Standard), Hell, System, Hoher Kontrast. **Akzentfarbe** getrennt vom Thema wählbar (zehn Farben, je Thema gemerkt); sie färbt nur Bedienelemente, nie Canvas, Bogen oder Status, und ist nie Textfarbe; ähnelt sie einer Statusfarbe, weicht diese auf ein festes Ausweichpaar aus, solange die Akzentfarbe aktiv ist (`docs/specs/ui-vorschlaege.md` 3.1, U11); Canvas-Hintergrund neutralgrau (farbneutrale Beurteilung), Papier weiß, Marken in Registerfarbe dunkel.
 - **Dichte:** Kompakt / Standard; UI-Skalierung 80–200 %; HiDPI-scharfe Thumbnails (devicePixelRatio).
-- **Pictogramm-Set:** eigene SVGs für Druckarten, Bindungen, Falzarten, Generatoren, Marken (im Repo, GPL), konsistent 20/24 px.
-- **Barrierefreiheit:** WCAG 2.2 AA-Kontraste, vollständige Tastaturbedienung (`F6` zyklisch durch Panels), sichtbarer Fokus, Bedienhilfen über AccessKit (Screenreader auf allen drei Systemen), Struktur-Panel als Canvas-Alternative.
+- **Pictogramm-Set:** eigene SVGs für Druckarten, Bindungen, Falzarten, Generatoren, Marken (im Repo, GPL), konsistent 16/20/24 px. Alle Fachpictogramme tragen dieselbe asymmetrisch markierte Bogenecke als Bezugspunkt; Druckarten zeigen die Wendeachse, Falzschemata die nummerierte Folge, Bindungen die Bindekante (U10).
+- **Barrierefreiheit:** WCAG 2.2 AA-Kontraste, vollständige Tastaturbedienung (`F6` zyklisch durch Panels), sichtbarer Fokus, der beim Scrollen nicht verdeckt wird, Zielgröße mindestens 24 × 24 px auch bei 80 %, zu jedem Ziehen ein Weg ohne Ziehen (Zahlenfeld, Menü), Bedienhilfen über AccessKit (Screenreader auf allen drei Systemen), Struktur-Panel als Canvas-Alternative.
 
 ## 7.10 Erst-Start & Hilfe
 - Erst-Start-Seite: Sprache, Einheiten, Thema, Keymap wählen oder importieren, Standard-Presse/-Papier aus Bibliothek wählen, Beispielauftrag öffnen.
@@ -131,5 +133,5 @@ Das Konzept oben ist bisher nur Text. Bevor Sonnet sieben Meilensteine Oberfläc
   - die Befehlspalette,
   - den Inspector mit Herkunftssymbolen,
   - den Schnellstart mit Layout-Vorschlägen.
-- Das Feedback fließt in dieses Kapitel, bevor in M6b die Specs entstehen.
+- Das Feedback fließt in dieses Kapitel, bevor in M6b die Specs entstehen. Am Abnahmepunkt 1 hat der Projektinhaber Gestaltungsvorschläge eingereicht; sie sind geprüft, als Anforderungen U1–U11 in `docs/specs/ui-vorschlaege.md` formuliert und hier sowie in 07b eingearbeitet.
 - **In M6b** wird der Prototyp auf den Stand der Specs gebracht. Er ist dann die visuelle Referenz für Sonnet und Grundlage der visuellen Tests.

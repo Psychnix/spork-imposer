@@ -9,11 +9,11 @@ Wir bauen **Spork Imposer**, ein Open-Source-Programm zum Ausschießen (Impositi
 | Thema | Entscheidung | Quelle |
 |---|---|---|
 | Lizenz | **GPL-3.0-or-later** (MuPDF-Separations-Worker als getrennter AGPL-Prozess) | Benutzer |
-| Plattformen | **Windows + macOS + Linux** ab 1.0: Windows 10 22H2 und 11, macOS ab 11, Linux-Untergrenze aus dem M1-Spike (1.5) | Benutzer |
+| Plattformen | **Windows + macOS + Linux** ab 1.0: Windows 10 22H2 und 11, macOS ab 13 (ADR-0005), Linux-Untergrenze aus dem M1-Spike (1.5) | Benutzer |
 | Produktumfang | **Desktop-App + CLI + Hotfolder-Dienst**, JDF/XJDF-Ausgabe inklusive | Benutzer |
 | Priorität | **Offset und Digitaldruck gleichwertig** | Benutzer |
 | Kern | Rust (Engine, PDF, Session, CLI, Dienst) | Plan (ADR-002) |
-| Desktop-Oberfläche | Nativ in Rust, ohne Web-Engine; Toolkit egui oder Slint, Wahl im M1-Spike (ADR-013) | Benutzer (ADR-017) |
+| Desktop-Oberfläche | Nativ in Rust, ohne Web-Engine; Toolkit egui mit `egui_dock`, gewählt im M1-Spike (ADR-013) | Benutzer (ADR-017) |
 | PDF-Komposition | qpdf (Apache-2.0) über C++-Shim; Fallback lopdf | Plan (ADR-004) |
 | Rendering | PDFium in Worker-Prozessen; MuPDF nur optional für Separationen | Plan (ADR-005/006) |
 | i18n | Fluent, DE + EN zu 1.0 | Plan (ADR-008) |

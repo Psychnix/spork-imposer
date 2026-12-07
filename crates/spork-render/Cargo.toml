@@ -1,0 +1,19 @@
+[package]
+name = "spork-render"
+description = "Render worker protocol and client; locating the PDFium library."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# No PDFium here: app and service use this crate, the worker alone loads PDFium (ADR-0014).
+[dependencies]
+serde.workspace = true
+serde_bytes.workspace = true
+spork-ipc = { path = "../spork-ipc" }
+thiserror.workspace = true
+
+[lints]
+workspace = true

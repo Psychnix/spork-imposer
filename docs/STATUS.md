@@ -3,29 +3,39 @@
 > Höchstens rund 3.000 Token. Älteres wandert nach `docs/status-archive/`. Nach jedem erledigten Aufgabenpunkt aktualisieren.
 
 ## Aktuell
-- **Meilenstein:** M1 Tech-Spike, Umgebung und Design-Prototyp (Block A, **Opus**) – gestartet 2026-12-06.
-- **Gerade:** Plan-PR zum Start von M1 (offener Punkt 7, unterstützte Systeme, Bau ohne CMake). Danach Vorschlag der Cloud-Umgebung für dieses Repo, dann die M1-Aufgaben.
-- **Halt:** am Abnahmepunkt 1 (Ende M1) auf den Projektinhaber warten.
+- **Meilenstein:** M1 abgeschlossen am Abnahmepunkt 1 (2026-12-07). Als Nächstes: M2 Kernmodell, Ausdrücke, Bibliothek, Session (Block A, **Opus**).
+- **Gerade:** PR #1 (M1) ist bereit, CI grün. Der Projektinhaber aktiviert das Ruleset für `main` und mergt.
+- **Halt:** M2 beginnt nach dem Merge von PR #1.
 
 ## Erledigt
-- 2026-12-05 – Fachliche Anforderungen und Tech-Stack erarbeitet, Masterplan erstellt und freigegeben.
-- 2026-12-05 – M0: Plan in `docs/plan/` aufgeteilt; `CLAUDE.md`, dieser STATUS, ADR 0001–0012, LICENSE (GPL-3.0), README, `.gitignore`, `.editorconfig`.
-- 2026-12-05 – **Review 1 (Fable):** Gesamtplan auf Fehler und Lücken geprüft, neun riskante Annahmen an Quellen nachgeprüft, alles eingearbeitet. Protokoll: `docs/plan/13-review-protokoll.md`. Neu: ADR 0014–0016, Kapitel `07b`, Abschnitte 5.21–5.23, 7.12, 10.7; M1 erweitert, M6 in M6a und M6b geteilt.
-- 2026-12-06 – **Oberflächentechnik geändert:** Die Desktop-App wird vollständig in Rust mit nativem GUI-Toolkit gebaut, ohne Web-Engine (ADR-0017, löst ADR-0003, -0007 und -0009 ab). Plan in 00, 03, 04, 07, 08, 09, 10, 11, 12 und in den ADRs angepasst.
-- 2026-12-06 – CI-Regel vereinfacht: Das Repo ist öffentlich, die CI läuft bei jedem PR auf Linux, Windows und macOS (9.5); R18 erledigt.
-- 2026-12-06 – **Offener Punkt 7 geklärt:** Windows 10 testet der Projektinhaber, macOS ein Mac-Tester, Linux die Cloud-Umgebung und die CI. **Unterstützte Systeme** in 1.5 und 0.2: Windows 10 22H2 und 11, macOS ab 11, Linux-Untergrenze aus dem Toolkit-Spike.
-- 2026-12-06 – **Bau ohne CMake geprüft:** Der `vendored`-Build von `qpdf-sys` 0.3.8 (qpdf 12.4.2, zlib, IJG libjpeg 9f) baut hier nur mit der `cc`-Crate in 53 s. Übernommen als ADR-0018 (vorläufig, Bestätigung im M1-Tor); M1, 3.1, 3.2, 3.6, 9.5, R1 angepasst.
+Einzelheiten zu M0 und M1: `docs/status-archive/2026-12-m0-m1.md`.
+- 2026-12-05 – **M0:** Anforderungen und Masterplan, Aufteilung in `docs/plan/`, ADR 0001–0012; Review 1 (Fable) mit ADR 0014–0016, Kapitel 07b und Abschnitt 10.7.
+- 2026-12-06 – **Oberfläche nativ in Rust** (ADR-0017). Unterstützte Systeme: Windows 10 22H2 und 11, macOS ab 13 (ADR-0005), Linux mit glibc ab 2.35, X11 oder Wayland.
+- 2026-12-07 – **M1 abgeschlossen (Abnahmepunkt 1):**
+  - qpdf, zlib, libjpeg und libzint bauen ohne CMake auf allen drei Systemen (ADR-0018); die Spike-PDF mit Anschnitt und QR ist überall bytegleich.
+  - PDF- und Render-Worker laufen als Kindprozesse (ADR-0014, ADR-0019); PDFium chromium/8179; Fixtures mit 1.024 Seiten; CI auf drei Systemen, mit Cache unter 8 min.
+  - Toolkit egui (ADR-0013); das erste Vorschaubild in unter 300 ms ist Aufgabe für M7.
+  - DirectX 12 gegen Vulkan gemessen (Projektinhaber, Windows 10, GTX 1060): bei warmem Start gleich schnell, erstes Vorschaubild nach 417–422 ms. Unter Windows wird DirectX 12 fest eingestellt (robuster, wie in der CI). Engpässe für M7: Fensteraufbau rund 400 ms, Render-Worker rund 350 ms (ADR-0013).
+  - Design-Prototyp gebaut; die Gestaltungsvorschläge des Projektinhabers gelten als Rückmeldung und stehen als U1–U11 in `docs/specs/ui-vorschlaege.md` (Neutrales Pult, zehn Akzentfarben, Ausweichpaare für Statusfarben). Standard-Akzentfarbe Hellblau (Dunkel) und Dunkelblau (Hell) bestätigt.
 
 ## Abweichungen vom Plan
 - Fable war nicht eingeplant. Das Review lief auf ausdrücklichen Wunsch des Projektinhabers; die Modellregel in 10.5 ist entsprechend ergänzt.
-- Oberfläche nativ in Rust statt Tauri + React (Entscheidung des Projektinhabers, ADR-0017). Das Toolkit (egui oder Slint) wählt der Toolkit-Spike in M1 (ADR-013); M1 wächst dadurch von L auf XL.
+- Oberfläche nativ in Rust statt Tauri + React (Entscheidung des Projektinhabers, ADR-0017), Toolkit egui (ADR-0013); M1 wuchs dadurch von L auf XL.
 - Native Abhängigkeiten (qpdf, zlib, libjpeg, libzint) werden mit der `cc`-Crate statt über CMake gebaut; libjpeg (IJG) ersetzt libjpeg-turbo (ADR-0018).
+- `SECURITY.md` aus M13 (Kap. 11) vorgezogen, weil das Repo schon öffentlich ist.
+- macOS ab 13 statt ab 11 (1.5), weil die vorgebauten PDFium-Binaries macOS 13 verlangen (ADR-0005, Entscheidung des Projektinhabers).
+- Toolkit-Spike in `spikes/` (je Kandidat ein Crate plus gemeinsamer Kern) statt je einer Crate `spork-app` pro Kandidat: So bleibt `app/` frei für die gewählte App, und beide Kandidaten nutzen dieselbe Logik und Messung.
 
 ## Offene Punkte
+Zum Abschluss von M1 (Projektinhaber):
+- **Ruleset für `main` aktivieren** (GitHub-Einstellungen): Pflicht-Checks Lint, drei Testjobs und „Same bytes“.
+- **PR #1 mergen.**
+
 Später:
+- Bildschirmleser, Tastatur, Tote Tasten und IME auf echten Rechnern mit `spike-egui` und dem Design-Prototyp (Prüfliste Schritte 9–18) – vor der Shell-Spec in M6b.
 - Nr. 8: „GPL-3.0 oder später“ bestätigen (vor dem ersten öffentlichen Release).
 - Nr. 9: echte, anonymisierte Testaufträge für Abnahmepunkt 2 (vor M5).
 - Nr. 10: Zielumgebung für Hotfolder (vor M12).
-- Apple-Developer-Account, SignPath-Antrag (vor M13); Beta-Tester (vor M15); Pictogramm-Lizenz (M13); juristische Kurzprüfung des AGPL-Workers (vor M15); Wahl des GUI-Toolkits, ADR-013 (Abnahmepunkt 1).
+- Apple-Developer-Account, SignPath-Antrag (vor M13); Beta-Tester (vor M15); Pictogramm-Lizenz (M13); juristische Kurzprüfung des AGPL-Workers (vor M15).
 
 Die vollständige Liste steht in `docs/plan/12-risiken-glossar.md` Abschnitt 12.2.

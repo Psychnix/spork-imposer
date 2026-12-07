@@ -1,0 +1,23 @@
+[package]
+name = "spork-qpdf"
+description = "Thin C++ shim around qpdf, built from vendored sources without CMake."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+# Own code GPL-3.0-or-later; vendored qpdf (Apache-2.0), zlib (Zlib) and libjpeg (IJG), see vendor/README.md.
+license = "GPL-3.0-or-later AND Apache-2.0 AND Zlib AND IJG"
+repository.workspace = true
+publish.workspace = true
+links = "spork_qpdf"
+exclude = ["vendor/import.sh"]
+
+[dependencies]
+cxx.workspace = true
+thiserror.workspace = true
+
+[build-dependencies]
+cc.workspace = true
+cxx-build.workspace = true
+
+[lints]
+workspace = true

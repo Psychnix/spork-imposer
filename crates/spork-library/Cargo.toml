@@ -1,0 +1,12 @@
+[package]
+name = "spork-library"
+description = "Library of presets: load, save and overlay built-in, team and user assets."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

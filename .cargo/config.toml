@@ -1,0 +1,6 @@
+[alias]
+xtask = "run --package xtask --"
+
+[env]
+# Enforces macOS 13 as minimum for build scripts and rustc (PDFium needs it, ADR-0005).
+MACOSX_DEPLOYMENT_TARGET = "13.0"

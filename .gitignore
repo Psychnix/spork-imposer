@@ -2,16 +2,6 @@
 /target/
 **/*.rs.bk
 
-# Node / UI
-node_modules/
-dist/
-.vite/
-*.tsbuildinfo
-
-# Tauri
-app/src-tauri/target/
-app/src-tauri/gen/
-
 # Generated fixtures (golden files are committed separately)
 /fixtures/generated/
 

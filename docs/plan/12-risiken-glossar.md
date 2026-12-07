@@ -21,7 +21,7 @@
 | R16 | Vorschau weicht farblich vom Druck ab (PDFium ohne Farbmanagement und Überdrucken) | H/M | fester Hinweis an der Vorschau; Separations-Worker; nie als Proof bewerben |
 | R17 | PDF/X-Kennung ohne echte Konformität | M/H | Kennung nur nach Voraussetzungsprüfung; vollständiger PDF/X-Preflight der Beispielausgaben (Release-Checkliste 9.7) |
 | R18 | CI-Minuten bei privatem Repo | erledigt | Repo öffentlich, Standard-Runner auf allen drei Systemen kostenlos (9.5, 12.2 Nr. 6) |
-| R19 | Windows und macOS sind in der Cloud-Umgebung nicht direkt testbar | H/M | CI auf allen drei Systemen bei jedem PR, Spike-Programme zum Herunterladen; Windows 10 testet der Projektinhaber, macOS ein Mac-Tester (CI-Runner haben keine echte Grafikkarte und kein Windows 10, 9.5). macOS-Versionen unter der des Mac-Testers nur über das Deployment-Target 11.0 abgesichert (1.5) |
+| R19 | Windows und macOS sind in der Cloud-Umgebung nicht direkt testbar | H/M | CI auf allen drei Systemen bei jedem PR, Spike-Programme zum Herunterladen; Windows 10 testet der Projektinhaber, macOS ein Mac-Tester (CI-Runner haben keine echte Grafikkarte und kein Windows 10, 9.5). macOS-Versionen unter der des Mac-Testers nur über das Deployment-Target 13.0 abgesichert (1.5) |
 | R20 | Das UI-Konzept gefällt in echt nicht (bisher nur Text) | M/H | Prototyp in M1, Abnahmepunkte 1 und 3 |
 | R21 | Datenschutz bei variablen Daten (Cache, Protokolle, erledigte Dateien) | M/H | 3.6, Aufbewahrungsfristen 8.3, keine Inhalte in Protokollen |
 | R22 | Kunden-PDF bringt einen Parser zum Absturz oder Hänger | M/H | Prozessisolation (ADR-014), Zeit- und Speicherlimits, Fuzzing |
@@ -34,7 +34,7 @@
 2. Beta-Tester (Druckereien) – vor M15.
 3. Pictogramm-Lizenz (GPL vs. CC-BY-SA) – M13.
 4. Juristische Kurzprüfung AGPL-Worker-Trennung – vor M15.
-5. Wahl des GUI-Toolkits (egui oder Slint, einschließlich Mehrfenster): Entscheidung mit dem Projektinhaber am Abnahmepunkt 1 – Ergebnis ADR-013.
+5. ~~Wahl des GUI-Toolkits (egui oder Slint, einschließlich Mehrfenster): Entscheidung mit dem Projektinhaber am Abnahmepunkt 1 – Ergebnis ADR-013.~~ **Geklärt 2026-12-06:** egui mit `egui_dock`, mehrere Fenster über eframe-Viewports (ADR-0013).
 6. Sichtbarkeit des Repos: öffentlich, entschieden vor M1 (kostenlose CI auf allen drei Systemen, Voraussetzung für die Signierung).
 7. ~~Welche Betriebssysteme stehen beim Projektinhaber für manuelle Tests bereit (Windows, macOS, Linux)? – vor M1.~~ **Geklärt 2026-12-06:** Windows 10 testet der Projektinhaber selbst, macOS ein Mac-Tester, Linux läuft über die Cloud-Umgebung und die CI; die CI läuft bei jedem PR auf allen drei Systemen (9.5). Unterstützte Systeme: 1.5.
 8. Lizenzform: Der Plan nimmt „GPL-3.0 **oder später**“ an. Bitte bestätigen oder auf „nur 3.0“ ändern – vor dem ersten öffentlichen Release.
@@ -97,3 +97,22 @@
 | Doppelnutzen | Two-up production | Derselbe Falzbogen zweimal auf dem Druckbogen |
 | Kommen und Gehen | Come-and-go | Zwei Exemplare Kopf an Fuß in einem Durchgang |
 | Montagefläche | Spread | Mehrere Seiten als eine gelieferte Fläche, z. B. Umschlag mit Rücken |
+| Seitensteg | Fore-edge gutter | Abstand zwischen den Vorderkanten zweier benachbarter Nutzen |
+| Bogenausnutzung (Nutzung) | Sheet utilisation | Anteil der Bogenfläche, den Nutzen samt Anschnitt belegen |
+| Arbeitsbereich | Workspace | Gespeichertes Panel-Layout für eine Aufgabe (7.3) |
+| Befehlspalette | Command palette | Suchfeld für alle Befehle, Einstellungen, Panels und Bögen (`Strg+K`) |
+| Inspector | Inspector | Panel mit den Feldern des gewählten Objekts (7.1 Nr. 4) |
+| Pfadzeile | Path bar | Zeile im Inspector, die das bearbeitete Objekt nennt („Layout 1 › Bogen 3 › Nutzen 5“) |
+| Herkunftssymbol | Provenance marker | Zeigt, woher ein Feldwert kommt: berechnet, manuell, aus Vorlage, geerbt, mit Prüfmeldung (7.1 Nr. 5) |
+| Design-Token | Design token | Benannter Gestaltungswert (Farbe, Abstand, Schriftgröße), den alle Bausteine verwenden |
+| Andocken | Docking | Panels an Fensterränder, in Reiter oder in eigene Fenster ziehen und so anordnen (7.3) |
+| Trennbalken | Splitter | Verschiebbare Grenze zwischen zwei angedockten Panels |
+| Bedienhilfen-Baum | Accessibility tree | Baum aus Rollen, Namen und Werten aller Bedienelemente, den Bildschirmleser und Oberflächentests lesen |
+| Immediate Mode | Immediate mode | Bauart eines GUI-Toolkits, das die Oberfläche in jedem Bild neu aus dem Programmzustand aufbaut (egui, ADR-0013) |
+| Einblendung | Overlay | Einzeln schaltbare Hilfsdarstellung im Canvas, z. B. Maße, Schnittlinien, Greiferrand (7.5) |
+| Kostenindex | Cost index | Relative Kosten einer Layout-Variante; 100 ist die günstigste der angezeigten Varianten (U7) |
+| Akzentfarbe | Accent color | Farbe für Fokus, aktive Tabs und Hauptschaltflächen; getrennt vom Thema wählbar, nie für Status (7.9) |
+| Quellseite | Source page | Seite in ihrer Quelldatei, im Unterschied zur Seite im Auftrag (U4) |
+| Statusfarbe | Status color | Farbe für Fehler, Warnung, Hinweis oder Erfolg; immer zusammen mit Symbol und Text (7.1 Nr. 10) |
+| Ausweichpaar | Fallback pair | Ersatz für eine Statusfarbe in Dunkel und Hell, solange eine Akzentfarbe aktiv ist, die ihr zu ähnlich ist (7.9, U11) |
+| Farbabstand (ΔE00) | Color difference (ΔE00) | Wahrgenommener Unterschied zweier Farben nach CIEDE2000; unter 10 wirken sie auf einen Blick ähnlich |

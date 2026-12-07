@@ -1,0 +1,9 @@
+# ADR-0016: deterministic output. No unordered maps, no clock, no randomness.
+disallowed-types = [
+  { path = "std::collections::HashMap", reason = "ADR-0016: use BTreeMap or IndexMap" },
+  { path = "std::collections::HashSet", reason = "ADR-0016: use BTreeSet or IndexSet" },
+]
+disallowed-methods = [
+  { path = "std::time::SystemTime::now", reason = "ADR-0016: time is a parameter" },
+  { path = "std::time::Instant::now", reason = "ADR-0016: no clock in model and engine" },
+]

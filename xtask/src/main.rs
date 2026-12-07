@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Developer automation tasks, run via `cargo xtask <command>`.
+
+mod bundle;
+mod check_deps;
+mod check_headers;
+mod fetch_pdfium;
+mod gen_fixtures;
+mod gen_schema;
+mod release;
+
+use std::process::ExitCode;
+
+use clap::{Parser, Subcommand};
+
+#[derive(Debug, Parser)]
+#[command(name = "xtask", about = "Spork Imposer developer tasks")]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Verify dependency rules (ADR-0014): no PDF parsers in app or service.
+    CheckDeps,
+    /// Verify SPDX license headers in all source files.
+    CheckHeaders,
+    /// Generate test fixtures.
+    GenFixtures(gen_fixtures::Args),
+    /// Generate JSON schemas.
+    GenSchema,
+    /// Fetch the pinned PDFium binaries into vendor/pdfium/.
+    FetchPdfium(fetch_pdfium::Args),
+    /// Build platform bundles.
+    Bundle,
+    /// Run the release procedure.
+    Release,
+}
+
+/// Exit code used by stub subcommands.
+pub const NOT_IMPLEMENTED_EXIT: u8 = 2;
+
+/// Root of the source checkout (the directory above `xtask/`).
+pub fn workspace_root() -> &'static std::path::Path {
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    manifest.parent().unwrap_or(manifest)
+}
+
+/// Prints the standard stub message and returns the stub exit code.
+pub fn not_implemented(name: &str) -> ExitCode {
+    eprintln!("{name}: not implemented yet (planned in M1/M13)");
+    ExitCode::from(NOT_IMPLEMENTED_EXIT)
+}
+
+fn main() -> ExitCode {
+    match Cli::parse().command {
+        Command::CheckDeps => check_deps::run(),
+        Command::CheckHeaders => check_headers::run(),
+        Command::GenFixtures(args) => gen_fixtures::run(&args),
+        Command::GenSchema => gen_schema::run(),
+        Command::FetchPdfium(args) => fetch_pdfium::run(&args),
+        Command::Bundle => bundle::run(),
+        Command::Release => release::run(),
+    }
+}

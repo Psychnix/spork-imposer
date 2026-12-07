@@ -1,0 +1,26 @@
+[package]
+name = "spork-cli"
+description = "Command-line interface; also the PDF worker for app and service (`spork __worker`)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "spork"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+spork-ipc = { path = "../spork-ipc" }
+spork-pdf = { path = "../spork-pdf" }
+spork-qpdf = { path = "../spork-qpdf" }
+
+[dev-dependencies]
+spork-ipc = { path = "../spork-ipc" }
+spork-qpdf = { path = "../spork-qpdf" }
+
+[lints]
+workspace = true
