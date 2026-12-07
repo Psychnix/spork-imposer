@@ -1,0 +1,18 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Own icon: a press sheet with four pages and crop marks. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <rect x="8" y="8" width="240" height="240" rx="48" fill="#0b1220"/>
+  <rect x="60" y="52" width="136" height="152" rx="6" fill="#e8eefc"/>
+  <g fill="#5b9bff">
+    <rect x="70" y="62" width="54" height="62" rx="3"/>
+    <rect x="132" y="62" width="54" height="62" rx="3"/>
+    <rect x="70" y="132" width="54" height="62" rx="3"/>
+    <rect x="132" y="132" width="54" height="62" rx="3"/>
+  </g>
+  <g stroke="#e8eefc" stroke-width="6" stroke-linecap="round" fill="none">
+    <path d="M30 52h16M60 22v16"/>
+    <path d="M210 52h16M196 22v16"/>
+    <path d="M30 204h16M60 234v-16"/>
+    <path d="M210 204h16M196 234v-16"/>
+  </g>
+</svg>
