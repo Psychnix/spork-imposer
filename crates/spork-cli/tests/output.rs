@@ -182,6 +182,35 @@ fn cancelling_in_the_worker_leaves_no_file() {
     assert_eq!(files_in(&dir), ["source.pdf"]);
 }
 
+/// A cancel on the last progress step comes before any destination is replaced, however
+/// slowly the parent answers: the worker waits for it.
+#[test]
+fn cancelling_on_the_last_step_keeps_the_old_file() {
+    let dir = temp_dir("output-worker-cancel-last");
+    let source = dir.join("source.pdf");
+    spork_qpdf::spike::write_bleed_source(&source).expect("source");
+    let out = dir.join("out.pdf");
+    fs::write(&out, b"old output").expect("old output");
+    let req = request(&source, &out, 2);
+    assert_eq!(req.settings.on_conflict, FileConflict::Overwrite);
+    let mut worker = pdf_worker();
+    let mut last = None;
+    let err = compose_in_worker(&mut worker, &req, &BTreeMap::new(), &mut |done, total| {
+        if done == total {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            last = Some(done);
+            return false;
+        }
+        true
+    })
+    .expect_err("cancelled");
+    assert!(matches!(err, OutputError::Cancelled), "{err:?}");
+    assert_eq!(last, Some(3));
+    assert!(worker.shutdown().expect("shutdown").success());
+    assert_eq!(fs::read(&out).expect("read"), b"old output");
+    assert_eq!(files_in(&dir), ["out.pdf", "source.pdf"]);
+}
+
 /// The render worker next to `spork` with the fetched PDFium, or `None` to skip.
 fn render_worker() -> Option<RenderWorker> {
     let exe = Path::new(env!("CARGO_BIN_EXE_spork")).with_file_name(format!(

@@ -39,7 +39,9 @@ pub enum OutputError {
 ///
 /// `progress` gets steps done and steps in all; returning `false` cancels: the worker stops
 /// at the next page, removes what it had written and ends, and the call returns
-/// [`OutputError::Cancelled`]. Start a new worker for the next request then.
+/// [`OutputError::Cancelled`]. Start a new worker for the next request then. The worker
+/// waits for the answer to the last call (`done == total`) before it replaces any
+/// destination, so a cancel there still leaves every destination as it was.
 ///
 /// # Errors
 /// See [`OutputError`].
@@ -66,6 +68,14 @@ pub fn compose_in_worker(
         match pdf.receive::<PdfResponse>()? {
             PdfResponse::Progress { done, total } => {
                 if !cancelled && !progress(done, total) {
+                    pdf.cancel();
+                    cancelled = true;
+                }
+            }
+            PdfResponse::ReadyToCommit { done, total } => {
+                if !cancelled && progress(done, total) {
+                    pdf.send(&PdfRequest::Commit)?;
+                } else if !cancelled {
                     pdf.cancel();
                     cancelled = true;
                 }

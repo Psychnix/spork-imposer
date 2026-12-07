@@ -160,7 +160,8 @@ pub fn pdfx_findings(
             .arg("standard", name)
             .arg("reason", reason)
     };
-    if label.is_some() && intent.is_none() {
+    // Only a PDF/X output intent makes a file PDF/X; one for PDF/A does not.
+    if label.is_some() && !intent.is_some_and(OutputIntentInfo::is_pdfx) {
         out.push(not_labeled("output_intent", IssueLoc::Job));
     }
     let intent_space = intent
@@ -170,11 +171,13 @@ pub fn pdfx_findings(
     for source in sources {
         let at = || IssueLoc::Source { id: source.id };
         let report = &source.analysis.report;
+        // A source's intents for other purposes (e.g. PDF/A next to PDF/X) say nothing about
+        // the printing condition of the chosen kind.
+        let differs = |own: &&OutputIntentInfo| {
+            intent.is_some_and(|i| own.subtype == i.subtype && !own.same_condition(i))
+        };
         if let Some(intent) = intent
-            && let Some(own) = report
-                .output_intents
-                .iter()
-                .find(|own| !own.same_condition(intent))
+            && let Some(own) = report.output_intents.iter().find(differs)
         {
             out.push(
                 Issue::new(IssueCode::MixedOutputIntents, at())
@@ -190,11 +193,7 @@ pub fn pdfx_findings(
         if version_above(version, max) {
             out.push(not_labeled("version", at()).arg("version", version));
         }
-        if report
-            .output_intents
-            .iter()
-            .any(|own| intent.is_some_and(|i| !own.same_condition(i)))
-        {
+        if report.output_intents.iter().any(|own| differs(&own)) {
             out.push(not_labeled("intent_mismatch", at()));
         }
         for font in report.fonts.iter().filter(|f| !f.embedded) {
@@ -451,6 +450,34 @@ mod tests {
             reasons(&pdfx_findings(PdfStandard::PdfX4, &[], None)),
             ["W_PDFX_NOT_LABELED:output_intent"]
         );
+    }
+
+    #[test]
+    fn only_a_pdfx_intent_makes_pdfx() {
+        let mut pdfa = intent("SRC-CMYK", "CMYK");
+        pdfa.subtype = "GTS_PDFA1".into();
+        let mut a = analysis("1.6", vec![page(&[ColorFamily::DeviceCmyk], false)]);
+        a.report.output_intents = vec![pdfa.clone()];
+        let pages = BTreeSet::from([0]);
+        let sources = [PdfxSource {
+            id: SourceId(uuid::Uuid::from_u128(1)),
+            analysis: &a,
+            pages: &pages,
+        }];
+        // A PDF/A intent cannot be the output's PDF/X printing condition.
+        assert_eq!(
+            reasons(&pdfx_findings(PdfStandard::PdfX4, &sources, Some(&pdfa))),
+            ["W_PDFX_NOT_LABELED:output_intent"]
+        );
+        // Next to a PDF/X intent it is neither a mismatch nor a mixed condition.
+        let fogra = intent("FOGRA39", "CMYK");
+        a.report.output_intents = vec![pdfa, fogra.clone()];
+        let sources = [PdfxSource {
+            id: SourceId(uuid::Uuid::from_u128(1)),
+            analysis: &a,
+            pages: &pages,
+        }];
+        assert!(reasons(&pdfx_findings(PdfStandard::PdfX4, &sources, Some(&fogra))).is_empty());
     }
 
     #[test]

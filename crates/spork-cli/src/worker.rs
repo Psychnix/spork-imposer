@@ -37,7 +37,7 @@ pub fn run(kind: &str) -> ExitCode {
     }
 }
 
-fn handle(request: Request, emitter: &mut Emitter<'_, Response>) -> Response {
+fn handle(request: Request, emitter: &mut Emitter<'_, Request, Response>) -> Response {
     let result = match request {
         Request::Ping => Ok(Response::Pong),
         Request::PageCount { path } => page_count(Path::new(&path)).map_err(|e| e.to_string()),
@@ -49,6 +49,7 @@ fn handle(request: Request, emitter: &mut Emitter<'_, Response>) -> Response {
             return analysis(Path::new(&path), password.as_ref(), fallback_dpi, emitter);
         }
         Request::Compose { json, passwords } => return output(&json, passwords, emitter),
+        Request::Commit => Err("commit without a running output".to_owned()),
         Request::ImposeSpike { source, output } => {
             spike::impose_two_up_with_qr(Path::new(&source), Path::new(&output), SPIKE_PAYLOAD)
                 .map(|_| Response::Done)
@@ -72,7 +73,7 @@ fn analysis(
     path: &Path,
     password: Option<&Password>,
     fallback_dpi: Option<u32>,
-    emitter: &mut Emitter<'_, Response>,
+    emitter: &mut Emitter<'_, Request, Response>,
 ) -> Response {
     let mut image = ImageOptions::default();
     if let Some(dpi) = fallback_dpi.filter(|&d| d > 0) {
@@ -109,7 +110,7 @@ fn analysis(
 fn output(
     json: &str,
     passwords: Vec<SourcePassword>,
-    emitter: &mut Emitter<'_, Response>,
+    emitter: &mut Emitter<'_, Request, Response>,
 ) -> Response {
     let request: ComposeRequest = match serde_json::from_str(json) {
         Ok(request) => request,
@@ -133,6 +134,14 @@ fn output(
         }
     }
     let mut progress = |done: u64, total: u64| {
+        if done == total {
+            // The last step: every file is complete and no destination replaced yet. Go on
+            // only when the parent says so, so that a cancel on this frame still holds.
+            return matches!(
+                emitter.ask(&Response::ReadyToCommit { done, total }),
+                Ok(Some(Request::Commit))
+            );
+        }
         emitter.emit(&Response::Progress { done, total }).is_ok() && !emitter.cancelled()
     };
     match compose(&request, &by_source, &mut progress) {

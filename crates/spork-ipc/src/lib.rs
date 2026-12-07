@@ -159,27 +159,46 @@ impl std::fmt::Debug for Password {
     }
 }
 
-/// Sends frames before the final response of a request, e.g. progress, and tells whether
-/// the parent has asked to cancel.
-pub struct Emitter<'a, T> {
+/// Sends frames before the final response of a request, e.g. progress, tells whether the
+/// parent has asked to cancel, and can ask the parent before a step that cannot be undone.
+pub struct Emitter<'a, Req, Resp> {
     output: &'a mut dyn Write,
     closed: &'a AtomicBool,
-    marker: std::marker::PhantomData<fn(&T)>,
+    incoming: &'a mpsc::Receiver<Result<Req>>,
+    marker: std::marker::PhantomData<fn(&Resp)>,
 }
 
-impl<T> std::fmt::Debug for Emitter<'_, T> {
+impl<Req, Resp> std::fmt::Debug for Emitter<'_, Req, Resp> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Emitter").finish_non_exhaustive()
     }
 }
 
-impl<T: Serialize> Emitter<'_, T> {
+impl<Req, Resp: Serialize> Emitter<'_, Req, Resp> {
     /// Sends one intermediate frame.
     ///
     /// # Errors
     /// On pipe or codec errors (usually: the parent has gone).
-    pub fn emit(&mut self, message: &T) -> Result<()> {
+    pub fn emit(&mut self, message: &Resp) -> Result<()> {
         write_frame(&mut self.output, message)
+    }
+
+    /// Sends `message` and waits for the parent's answer: the next request frame, or `None`
+    /// once the parent has closed stdin ([`Worker::cancel`]).
+    ///
+    /// For a step the parent must allow first, e.g. replacing files after the last progress
+    /// frame. The parent sends no other request while one runs, so the next frame is the
+    /// answer.
+    ///
+    /// # Errors
+    /// On pipe or codec errors.
+    pub fn ask(&mut self, message: &Resp) -> Result<Option<Req>> {
+        write_frame(&mut self.output, message)?;
+        match self.incoming.recv() {
+            Ok(Ok(answer)) => Ok(Some(answer)),
+            Ok(Err(Error::WorkerExited(_))) | Err(_) => Ok(None),
+            Ok(Err(e)) => Err(e),
+        }
     }
 
     /// The parent closed the worker's stdin ([`Worker::cancel`]): the running request should
@@ -210,9 +229,11 @@ where
     Resp: Serialize,
     F: FnMut(Req) -> Reply<Resp>,
 {
-    serve_streaming(protocol, program, |request, _: &mut Emitter<'_, Resp>| {
-        handle(request)
-    })
+    serve_streaming(
+        protocol,
+        program,
+        |request, _: &mut Emitter<'_, Req, Resp>| handle(request),
+    )
 }
 
 /// Like [`serve`], but the handler may send intermediate frames (progress) through the
@@ -221,7 +242,7 @@ where
 /// Requests are read on a thread of their own. When the parent closes stdin
 /// ([`Worker::cancel`]), [`Emitter::cancelled`] turns true: the running request can stop
 /// cleanly and answer, then the worker ends. Ending the worker the hard way also works, but
-/// leaves no chance to clean up.
+/// leaves no chance to clean up. [`Emitter::ask`] waits for the parent's answer to a frame.
 ///
 /// # Errors
 /// On pipe or codec errors.
@@ -229,7 +250,7 @@ pub fn serve_streaming<Req, Resp, F>(protocol: Protocol, program: &str, mut hand
 where
     Req: DeserializeOwned + Send + 'static,
     Resp: Serialize,
-    F: FnMut(Req, &mut Emitter<'_, Resp>) -> Reply<Resp>,
+    F: FnMut(Req, &mut Emitter<'_, Req, Resp>) -> Reply<Resp>,
 {
     let mut output = BufWriter::new(io::stdout().lock());
     write_frame(&mut output, &Hello::new(protocol, program))?;
@@ -263,6 +284,7 @@ where
         let mut emitter = Emitter {
             output: &mut output,
             closed: &closed,
+            incoming: &incoming,
             marker: std::marker::PhantomData,
         };
         match handle(request, &mut emitter) {

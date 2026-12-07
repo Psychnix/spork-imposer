@@ -257,16 +257,14 @@ fn pdfx_label_needs_an_output_intent() {
     assert!(check_file(&out).expect("check").is_clean());
 }
 
-#[test]
-fn the_first_source_intent_is_taken_when_none_is_chosen() {
-    let dir = temp_dir("compose-source-intent");
-    let profile = icc_profile(b"CMYK", "Source CMYK");
+/// A one-page CMYK source with one output intent of kind `subtype`.
+fn intent_source(path: &Path, subtype: &str, profile: &[u8]) {
     let mut pdf = PdfBuilder::new();
     let catalog = pdf.reserve();
     let pages = pdf.reserve();
-    let icc = pdf.stream("/N 4", &profile);
+    let icc = pdf.stream("/N 4", profile);
     let intent = pdf.add(format!(
-        "<< /Type /OutputIntent /S /GTS_PDFX /OutputConditionIdentifier (SRC-CMYK) \
+        "<< /Type /OutputIntent /S /{subtype} /OutputConditionIdentifier (SRC-CMYK) \
          /DestOutputProfile {icc} 0 R >>"
     ));
     let content = pdf.stream("", b"0 0 0 1 k 0 0 200 300 re f");
@@ -282,17 +280,28 @@ fn the_first_source_intent_is_taken_when_none_is_chosen() {
         pages,
         format!("<< /Type /Pages /Kids [{page} 0 R] /Count 1 >>"),
     );
-    let src = dir.join("intent.pdf");
-    fs::write(&src, pdf.finish("1.6", catalog, None)).expect("write");
+    fs::write(path, pdf.finish("1.6", catalog, None)).expect("write");
+}
 
-    let out = dir.join("out.pdf");
-    let mut req = request(vec![source(1, &src)], &out);
+/// A request placing page 1 of `src` once on one sheet.
+fn one_page_request(src: &Path, out: &Path) -> ComposeRequest {
+    let mut req = request(vec![source(1, src)], out);
     let mut sheet = two_up_sheet(false);
     sheet.front.placements.truncate(1);
     sheet.front.placements[0].ctm = Transform::translate(20.0, 20.0);
     req.sheets = vec![sheet];
     req.files[0].pages.truncate(1);
-    let result = run(&req).expect("compose");
+    req
+}
+
+#[test]
+fn the_first_source_intent_is_taken_when_none_is_chosen() {
+    let dir = temp_dir("compose-source-intent");
+    let profile = icc_profile(b"CMYK", "Source CMYK");
+    let src = dir.join("intent.pdf");
+    intent_source(&src, "GTS_PDFX", &profile);
+    let out = dir.join("out.pdf");
+    let result = run(&one_page_request(&src, &out)).expect("compose");
     assert!(result.pdfx, "{:?}", result.issues);
     let scan = Analyzer::open(&out, None)
         .and_then(|mut d| d.scan_document())
@@ -300,6 +309,43 @@ fn the_first_source_intent_is_taken_when_none_is_chosen() {
     assert_eq!(scan.intents.len(), 1);
     assert_eq!(scan.intents[0].condition_identifier, "SRC-CMYK");
     assert_eq!(scan.intents[0].profile, profile);
+}
+
+/// The output intent of a PDF/A source names no PDF/X printing condition: no PDF/X label,
+/// but plain PDF keeps it.
+#[test]
+fn a_pdfa_intent_does_not_make_pdfx() {
+    let dir = temp_dir("compose-pdfa-intent");
+    let profile = icc_profile(b"CMYK", "Source CMYK");
+    let src = dir.join("pdfa.pdf");
+    intent_source(&src, "GTS_PDFA1", &profile);
+    let out = dir.join("out.pdf");
+    let mut req = one_page_request(&src, &out);
+    assert_eq!(req.settings.standard, PdfStandard::PdfX4);
+    let result = run(&req).expect("compose");
+    assert!(!result.pdfx);
+    assert!(
+        result
+            .issues
+            .iter()
+            .any(|i| i.code == IssueCode::PdfxNotLabeled
+                && i.args.get("reason").map(String::as_str) == Some("output_intent")),
+        "{:?}",
+        result.issues
+    );
+    let scan = Analyzer::open(&out, None)
+        .and_then(|mut d| d.scan_document())
+        .expect("scan");
+    assert_eq!(scan.pdfx_version, "");
+    assert!(scan.intents.is_empty());
+
+    req.settings.standard = PdfStandard::Pdf17;
+    run(&req).expect("compose");
+    let scan = Analyzer::open(&out, None)
+        .and_then(|mut d| d.scan_document())
+        .expect("scan");
+    assert_eq!(scan.intents.len(), 1);
+    assert_eq!(scan.intents[0].subtype, "GTS_PDFA1");
 }
 
 /// A one-page source with one layer named `name`.

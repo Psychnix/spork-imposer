@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use spork_geom::{Point, Quadrant, Rect, Side, Size, Transform};
 use spork_model::analysis::SourceAnalysis;
-use spork_model::analysis::{IccInfo, OutputIntentInfo};
+use spork_model::analysis::{IccInfo, OutputIntentInfo, PDFX_INTENT};
 use spork_model::compose::{
     ComposePage, ComposeRequest, ComposeResult, ComposeSource, PdfxSource, pdfx_findings,
     pdfx_version, standard_name,
@@ -103,7 +103,9 @@ pub enum ComposeError {
 }
 
 /// Progress of the output: steps done and steps in all (pages plus files). Returning `false`
-/// cancels.
+/// cancels. The call with `done == total` comes last, once every file is complete next to
+/// its destination and before any destination is replaced; a cancel there still leaves
+/// every destination as it was.
 pub type Progress<'a> = &'a mut dyn FnMut(u64, u64) -> bool;
 
 /// Writes the files of `request`.
@@ -843,7 +845,7 @@ fn choose_intent(
             _ => 4,
         };
         let info = OutputIntentInfo {
-            subtype: "GTS_PDFX".into(),
+            subtype: PDFX_INTENT.into(),
             condition_identifier: profile.identifier.clone(),
             condition: profile.condition.clone(),
             registry: profile.registry.clone(),
@@ -857,15 +859,26 @@ fn choose_intent(
         };
         return Ok((Some((info, Some(icc))), None));
     }
-    for source in &request.sources {
-        if !used.contains_key(&source.id) {
-            continue;
+    // The first PDF/X intent of a placed source. Plain PDF also takes another kind (e.g. of
+    // PDF/A) when there is none; under PDF/X that would claim a printing condition the file
+    // does not have, so the label is withheld instead (`pdfx_findings`).
+    let placed = || {
+        request
+            .sources
+            .iter()
+            .filter(|s| used.contains_key(&s.id))
+            .flat_map(|s| s.analysis.report.output_intents.iter().map(|i| (s.id, i)))
+    };
+    let found = placed().find(|(_, i)| i.is_pdfx()).or_else(|| {
+        if request.settings.standard == PdfStandard::Pdf17 {
+            placed().next()
+        } else {
+            None
         }
-        if let Some(info) = source.analysis.report.output_intents.first() {
-            return Ok((Some((info.clone(), None)), Some(source.id)));
-        }
-    }
-    Ok((None, None))
+    });
+    Ok(found.map_or((None, None), |(id, info)| {
+        (Some((info.clone(), None)), Some(id))
+    }))
 }
 
 fn pdfx_issues(

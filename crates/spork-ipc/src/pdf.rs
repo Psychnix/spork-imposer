@@ -6,6 +6,8 @@
 //! protocol. Long requests send [`Response::Progress`] frames before their answer. To cancel,
 //! the parent closes the worker's stdin ([`crate::Worker::cancel`]): analysis and output stop
 //! at the next page and answer [`Response::Cancelled`]; an output leaves no file behind.
+//! An output asks with [`Response::ReadyToCommit`] before it replaces any destination and
+//! goes on only on [`Request::Commit`].
 
 use serde::{Deserialize, Serialize};
 
@@ -14,7 +16,7 @@ use crate::{Password, Protocol};
 /// Protocol name and version of the PDF worker.
 pub const PROTOCOL: Protocol = Protocol {
     name: "pdf",
-    version: 3,
+    version: 4,
 };
 
 /// A request to the PDF worker. Paths are UTF-8 (qpdf requires that on every system).
@@ -43,6 +45,9 @@ pub enum Request {
         /// User passwords of encrypted sources.
         passwords: Vec<SourcePassword>,
     },
+    /// Answer to [`Response::ReadyToCommit`]: replace the destinations. To cancel instead,
+    /// close stdin.
+    Commit,
     /// M1 spike: pages 1 and 2 of `source` side by side with bleed on one sheet.
     ImposeSpike {
         /// Source with at least two pages.
@@ -74,6 +79,15 @@ pub enum Response {
     /// Intermediate frame of a long request: `done` of `total` steps.
     Progress {
         /// Steps done.
+        done: u64,
+        /// Steps in all.
+        total: u64,
+    },
+    /// Last progress frame of [`Request::Compose`]: every file is complete next to its
+    /// destination and none is replaced yet. The worker waits for [`Request::Commit`]; if the
+    /// parent closes stdin instead, it removes the files and answers [`Response::Cancelled`].
+    ReadyToCommit {
+        /// Steps done, equal to `total`.
         done: u64,
         /// Steps in all.
         total: u64,

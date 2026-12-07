@@ -212,6 +212,10 @@ pub struct Encryption {
     pub user_password: bool,
 }
 
+/// `/S` of a PDF/X output intent. Other kinds, e.g. `GTS_PDFA1` of PDF/A, do not make a file
+/// PDF/X.
+pub const PDFX_INTENT: &str = "GTS_PDFX";
+
 /// An output intent of the document.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -231,6 +235,12 @@ pub struct OutputIntentInfo {
 }
 
 impl OutputIntentInfo {
+    /// Whether this is a PDF/X output intent ([`PDFX_INTENT`]).
+    #[must_use]
+    pub fn is_pdfx(&self) -> bool {
+        self.subtype == PDFX_INTENT
+    }
+
     /// Whether two intents describe the same printing condition: same identifier and, if both
     /// embed a profile, the same profile bytes.
     #[must_use]
