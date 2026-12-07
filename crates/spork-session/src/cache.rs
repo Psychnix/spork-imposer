@@ -8,9 +8,9 @@ use std::fmt;
 
 use serde::Serialize;
 use spork_model::job::{PageKind, ProductKind};
-use spork_model::layout::{Generator, Layout, SignaturePlan};
+use spork_model::layout::{BackPattern, Generator, Layout, SignaturePlan, SlotContent};
 use spork_model::library::MarkSet;
-use spork_model::{Asset, AssetId, AssetKind, AssetRef, Job, LayoutId, PartId, SourceId};
+use spork_model::{Asset, AssetId, AssetKind, AssetRef, Job, LayoutId, PageId, PartId, SourceId};
 
 /// Key of a computed layout.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -90,6 +90,13 @@ pub fn layout_key(job: &Job, id: LayoutId) -> Option<CacheKey> {
             }
         }
     }
+    // Pages the layout names directly, whichever part they belong to.
+    for page in direct_pages(layout).iter().filter_map(|id| job.page(*id)) {
+        h.add("direct_page", page);
+        if let PageKind::Content { source, .. } = page.kind {
+            sources.insert(source);
+        }
+    }
     for source in sources.iter().filter_map(|id| job.source(*id)) {
         h.add(
             "source",
@@ -126,6 +133,25 @@ pub fn layout_key(job: &Job, id: LayoutId) -> Option<CacheKey> {
         h.add("preset", &(r, job.overrides.get(r)));
     }
     Some(h.finish())
+}
+
+/// Pages a layout names itself rather than through its parts: pages in manual slots and the
+/// fixed back page of step and repeat.
+fn direct_pages(layout: &Layout) -> BTreeSet<PageId> {
+    match &layout.generator {
+        Generator::StepRepeat {
+            back: BackPattern::SamePage { page },
+            ..
+        } => BTreeSet::from([*page]),
+        Generator::Manual { slots } => slots
+            .iter()
+            .filter_map(|slot| match slot.content {
+                SlotContent::Page { page } => Some(page),
+                _ => None,
+            })
+            .collect(),
+        _ => BTreeSet::new(),
+    }
 }
 
 /// Presets a layout uses directly: press, paper, fold schemes, its marks and the job's mark
