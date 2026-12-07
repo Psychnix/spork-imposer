@@ -229,11 +229,13 @@ impl Session {
             Request::Save { doc, force } => {
                 let library = self.library.clone();
                 let document = self.document_mut(doc)?;
-                let issues = document.save(&library, force)?;
+                let saved = document.save(&library, force)?;
                 let path = document
                     .path()
                     .map(|p| p.display().to_string())
                     .unwrap_or_default();
+                self.changed(doc, saved.changes)?;
+                let issues = saved.issues;
                 self.events.push(Event::DocumentSaved {
                     doc,
                     path: path.clone(),
@@ -243,9 +245,11 @@ impl Session {
             Request::SaveAs { doc, path } => {
                 let library = self.library.clone();
                 let lock = self.lock_info();
-                let issues = self
+                let saved = self
                     .document_mut(doc)?
                     .save_as(Path::new(&path), &library, &lock)?;
+                self.changed(doc, saved.changes)?;
+                let issues = saved.issues;
                 self.events.push(Event::DocumentSaved {
                     doc,
                     path: path.clone(),

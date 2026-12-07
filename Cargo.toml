@@ -44,7 +44,6 @@ schemars = { version = "1.2", features = ["uuid1"] }
 uuid = { version = "1.29", features = ["serde", "v7", "v8"] }
 blake3 = "1.8"
 imbl = { version = "7", features = ["serde"] }
-indexmap = { version = "2.14", features = ["serde"] }
 libm = "0.2"
 fluent-bundle = "0.16"
 unic-langid = "0.9"

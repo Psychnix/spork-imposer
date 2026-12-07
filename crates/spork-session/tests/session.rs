@@ -9,17 +9,18 @@ use std::sync::Arc;
 use serde_json::json;
 use spork_geom::{Length, Size};
 use spork_i18n::{I18n, Lang};
-use spork_library::Library;
+use spork_library::{Layer, Library, LibraryDirs};
 use spork_model::common::EntityPath;
 use spork_model::job::{PageAdjust, PageKind, PartKind, ProductKind, SourceKind, SourceStatus};
 use spork_model::layout::{DuplexMode, FillLastSheet, NUpOrder};
 use spork_model::{
-    Generator, Job, Layout, LayoutId, LogicalPage, PageId, PartId, Product, ProductPart,
-    PropertyPath, SeededIdGen, SourceDoc, SourceId,
+    Asset, AssetId, AssetKind, AssetRef, Generator, Job, Layout, LayoutId, LogicalPage, PageId,
+    PartId, Product, ProductPart, PropertyPath, SeededIdGen, SourceDoc, SourceId,
 };
 use spork_session::{
-    Changes, Command, CommandError, DocId, Document, Event, HistoryLimits, Identity, LABEL_KEYS,
-    Request, Response, SelectionItem, Session, SessionError, Slice, SliceData, layout_key,
+    Changes, Command, CommandError, DocId, Document, Event, HistoryLimits, Identity, JobLock,
+    LABEL_KEYS, LockInfo, Request, Response, SelectionItem, Session, SessionError, Slice,
+    SliceData, layout_key,
 };
 use uuid::Uuid;
 
@@ -341,6 +342,34 @@ fn layout_keys_follow_their_inputs() {
 }
 
 #[test]
+fn layout_keys_follow_pages_named_directly() {
+    // A manual layout without parts shows page 22 of the other product.
+    let mut job = sample();
+    let generator: Generator = serde_json::from_value(json!({
+        "kind": "manual",
+        "slots": [{
+            "id": "00000000-0000-4000-8000-000000000060",
+            "trim_rect": {"x0": "0mm", "y0": "0mm", "x1": "100mm", "y1": "100mm"},
+            "content": {"kind": "page", "page": Uuid::from_u128(22)}
+        }]
+    }))
+    .unwrap();
+    job.layouts
+        .push_back(Layout::new(id(52), "Frei", generator));
+    let key = layout_key(&job, id(52)).unwrap();
+
+    let mut adjusted = job.clone();
+    adjusted.pages[2].label = Some("x".into());
+    assert_ne!(layout_key(&adjusted, id(52)), Some(key));
+    let mut src = job.clone();
+    src.sources[1].sha256 = "f".repeat(64);
+    assert_ne!(layout_key(&src, id(52)), Some(key));
+    let mut unrelated = job;
+    unrelated.pages[0].label = Some("x".into());
+    assert_eq!(layout_key(&unrelated, id(52)), Some(key));
+}
+
+#[test]
 fn memory_limit_drops_the_oldest_steps() {
     let limits = HistoryLimits {
         max_bytes: 40 * 1024,
@@ -499,6 +528,127 @@ fn files_are_locked_saved_atomically_and_watched() {
     );
     s.handle(Request::Close { doc, discard: true }).unwrap();
     assert!(!dir.join(".auftrag.spork.lock").exists());
+}
+
+#[test]
+fn a_taken_over_lock_survives_its_old_holder() {
+    let dir = scratch("takeover");
+    let path = dir.join("auftrag.spork");
+    fs::write(&path, fixture()).unwrap();
+    let info = |user: &str| LockInfo {
+        user: user.into(),
+        host: "ci".into(),
+        pid: 1,
+        since: 0,
+    };
+    let first = JobLock::acquire(&path, &info("a")).unwrap();
+    let second = JobLock::take_over(&path, &info("b")).unwrap();
+    drop(first);
+    assert_eq!(JobLock::holder(&path), Some(Some(info("b"))));
+    drop(second);
+    assert_eq!(JobLock::holder(&path), None);
+}
+
+#[test]
+fn a_failed_save_as_keeps_the_old_file_and_lock() {
+    let dir = scratch("save-as-fails");
+    let path = dir.join("auftrag.spork");
+    fs::write(&path, fixture()).unwrap();
+    // A folder where the new file should go: the lock can be taken, the file not written.
+    let blocked = dir.join("ordner.spork");
+    fs::create_dir_all(blocked.join("inhalt")).unwrap();
+
+    let mut s = session();
+    let doc = opened(
+        s.handle(Request::Open {
+            path: path.display().to_string(),
+            read_only: false,
+            take_over_lock: false,
+        })
+        .unwrap(),
+    );
+    s.handle(Request::Dispatch {
+        doc,
+        command: set_name("neu"),
+    })
+    .unwrap();
+    let err = s
+        .handle(Request::SaveAs {
+            doc,
+            path: blocked.display().to_string(),
+        })
+        .unwrap_err();
+    assert_eq!(err.code, "io");
+    let d = s.document(doc).unwrap();
+    assert_eq!(d.path(), Some(path.as_path()));
+    assert!(d.is_dirty());
+    assert!(dir.join(".auftrag.spork.lock").exists());
+    assert!(!dir.join(".ordner.spork.lock").exists());
+
+    // Saving to the old file still works.
+    s.handle(Request::Save { doc, force: false }).unwrap();
+    assert!(!s.document(doc).unwrap().is_dirty());
+}
+
+#[test]
+fn saved_presets_stay_when_the_library_changes() {
+    let dir = scratch("pinned");
+    let user = dir.join("bibliothek");
+    let paper = |name: &str| -> Asset {
+        serde_json::from_value(json!({"paper": {
+            "id": "paper.haus", "name": name, "weight_gsm": 90.0,
+            "thickness": {"kind": "volume", "factor": 1.0}
+        }}))
+        .unwrap()
+    };
+    let dirs = LibraryDirs {
+        team: Vec::new(),
+        user: Some(user),
+    };
+    let mut library = Library::load(&dirs);
+    library.save(paper("alt"), Layer::User).unwrap();
+
+    let mut s = session();
+    s.set_library(Arc::new(library.clone()));
+    let doc = opened(
+        s.handle(Request::New {
+            name: "Auftrag".into(),
+        })
+        .unwrap(),
+    );
+    let mut job = sample();
+    job.id = s.document(doc).unwrap().job().id;
+    job.products[0].parts[0].paper = Some(AssetId::new("paper.haus").unwrap());
+    s.handle(Request::Dispatch {
+        doc,
+        command: Command::ReplaceJob { job: Box::new(job) },
+    })
+    .unwrap();
+    let path = dir.join("auftrag.spork");
+    s.handle(Request::SaveAs {
+        doc,
+        path: path.display().to_string(),
+    })
+    .unwrap();
+    let haus = AssetRef::new(AssetKind::Paper, AssetId::new("paper.haus").unwrap());
+    let name_in = |job: &Job| job.overrides.get(&haus).map(|a| a.name().to_owned());
+    assert_eq!(name_in(s.document(doc).unwrap().job()), Some("alt".into()));
+    assert!(!s.document(doc).unwrap().is_dirty());
+    s.take_events();
+
+    // The library changes: the open job and the next save keep the saved version.
+    library.save(paper("neu"), Layer::User).unwrap();
+    s.set_library(Arc::new(library));
+    s.handle(Request::Undo { doc }).unwrap();
+    s.handle(Request::Redo { doc }).unwrap();
+    assert_eq!(name_in(s.document(doc).unwrap().job()), Some("alt".into()));
+    assert!(!s.document(doc).unwrap().is_dirty());
+    s.handle(Request::Save { doc, force: false }).unwrap();
+    let saved = spork_model::load_job(&fs::read_to_string(&path).unwrap())
+        .unwrap()
+        .doc;
+    assert_eq!(name_in(&saved), Some("alt".into()));
+    assert_eq!(name_in(s.document(doc).unwrap().job()), Some("alt".into()));
 }
 
 #[test]

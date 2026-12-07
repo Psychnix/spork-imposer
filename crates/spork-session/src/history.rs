@@ -85,6 +85,15 @@ impl History {
         self.at(self.cursor)
     }
 
+    /// Replaces the job at the current position without a new step, for changes that are
+    /// not undone (presets embedded by saving). The memory estimate stays as it is.
+    pub(crate) fn set_current(&mut self, job: Arc<Job>) {
+        match self.cursor.checked_sub(1) {
+            None => self.base = job,
+            Some(i) => self.entries[i].after = job,
+        }
+    }
+
     fn at(&self, position: usize) -> &Arc<Job> {
         if position == 0 {
             &self.base

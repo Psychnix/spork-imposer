@@ -21,7 +21,7 @@ mod view;
 pub use cache::{CacheKey, layout_key};
 pub use changes::Changes;
 pub use command::{Command, CommandError, LABEL_KEYS, Label};
-pub use document::{DocId, Document, OpenMode, Opened, SessionError};
+pub use document::{DocId, Document, OpenMode, Opened, Saved, SessionError};
 pub use history::{History, HistoryItem, HistoryLimits};
 pub use lock::{JobLock, LockError, LockInfo};
 pub use rpc::{DocumentInfo, Event, Request, Response, RpcError, Slice, SliceData};

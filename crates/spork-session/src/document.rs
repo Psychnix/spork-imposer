@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use spork_library::{Library, embed_snapshots};
-use spork_model::{Issue, Job, LoadError, load_job, to_file_string, validate};
+use spork_model::{Issue, Job, LibrarySnapshots, LoadError, load_job, to_file_string, validate};
 
 use crate::changes::Changes;
 use crate::command::{Command, CommandError, Label};
@@ -129,6 +129,15 @@ pub struct Opened {
     pub issues: Vec<Issue>,
 }
 
+/// Result of saving.
+#[derive(Debug)]
+pub struct Saved {
+    /// Findings while embedding the presets.
+    pub issues: Vec<Issue>,
+    /// Set when the open job took over presets embedded by this save.
+    pub changes: Option<Changes>,
+}
+
 /// An open job.
 #[derive(Debug)]
 pub struct Document {
@@ -140,6 +149,9 @@ pub struct Document {
     view: ViewState,
     file: Option<FileState>,
     saved: Option<Arc<Job>>,
+    /// Preset versions read from or written to the file. Saving takes a preset from here
+    /// before it asks the library, so a changed library never slips into the file unasked.
+    pinned: LibrarySnapshots,
 }
 
 fn hash_bytes(bytes: &[u8]) -> [u8; 32] {
@@ -184,6 +196,7 @@ impl Document {
             view,
             file: None,
             saved: None,
+            pinned: LibrarySnapshots::default(),
         }
     }
 
@@ -207,7 +220,9 @@ impl Document {
             OpenMode::ReadOnly => None,
         };
         let issues = validate(&loaded.doc);
+        let pinned = loaded.doc.overrides.clone();
         let mut document = Self::new(id, loaded.doc, limits);
+        document.pinned = pinned;
         let migrated = loaded.from != spork_model::SCHEMA_VERSION;
         document.saved = (!migrated).then(|| document.live.clone());
         document.file = Some(FileState {
@@ -443,7 +458,7 @@ impl Document {
     ///
     /// # Errors
     /// When read-only, unsaved before, changed on disk, in a transaction, or writing fails.
-    pub fn save(&mut self, library: &Library, force: bool) -> Result<Vec<Issue>, SessionError> {
+    pub fn save(&mut self, library: &Library, force: bool) -> Result<Saved, SessionError> {
         if self.tx.is_some() {
             return Err(SessionError::TxOpen);
         }
@@ -454,10 +469,15 @@ impl Document {
         if !force && self.changed_on_disk()? {
             return Err(SessionError::ChangedOnDisk { path });
         }
-        self.write(&path, library)
+        let (saved, disk_hash) = self.write(&path, library)?;
+        if let Some(file) = &mut self.file {
+            file.disk_hash = Some(disk_hash);
+        }
+        Ok(saved)
     }
 
-    /// Saves to a new file and takes its lock; the old lock is released.
+    /// Saves to a new file and takes its lock. The old file and its lock are kept until
+    /// the new file is written.
     ///
     /// # Errors
     /// When the new file is locked, in a transaction, or writing fails.
@@ -466,7 +486,7 @@ impl Document {
         path: &Path,
         library: &Library,
         lock: &LockInfo,
-    ) -> Result<Vec<Issue>, SessionError> {
+    ) -> Result<Saved, SessionError> {
         if self.tx.is_some() {
             return Err(SessionError::TxOpen);
         }
@@ -474,26 +494,52 @@ impl Document {
             .file
             .as_ref()
             .is_some_and(|f| f.path == path && f.lock.is_some());
-        if !same {
-            let new_lock = JobLock::acquire(path, lock)?;
-            self.file = Some(FileState {
-                path: path.to_path_buf(),
-                disk_hash: None,
-                lock: Some(new_lock),
-            });
+        // Dropped, and so released, if writing fails.
+        let new_lock = if same {
+            None
+        } else {
+            Some(JobLock::acquire(path, lock)?)
+        };
+        let (saved, disk_hash) = self.write(path, library)?;
+        match (new_lock, &mut self.file) {
+            (None, Some(file)) => file.disk_hash = Some(disk_hash),
+            (new_lock, _) => {
+                self.file = Some(FileState {
+                    path: path.to_path_buf(),
+                    disk_hash: Some(disk_hash),
+                    lock: new_lock,
+                });
+            }
         }
-        self.write(path, library)
+        Ok(saved)
     }
 
-    fn write(&mut self, path: &Path, library: &Library) -> Result<Vec<Issue>, SessionError> {
+    /// Writes the job with its presets embedded; on success the open job keeps the
+    /// embedded versions, without an undo step.
+    fn write(&mut self, path: &Path, library: &Library) -> Result<(Saved, [u8; 32]), SessionError> {
         let mut job = (*self.live).clone();
+        for r in self.pinned.refs() {
+            if !job.overrides.contains(&r)
+                && let Some(asset) = self.pinned.get(&r)
+            {
+                job.overrides.insert(asset);
+            }
+        }
         let issues = embed_snapshots(&mut job, library);
         let text = to_file_string(&job);
         write_atomic(path, text.as_bytes())?;
-        if let Some(file) = &mut self.file {
-            file.disk_hash = Some(hash_bytes(text.as_bytes()));
+
+        for r in job.overrides.refs() {
+            if let Some(asset) = job.overrides.get(&r) {
+                self.pinned.insert(asset);
+            }
         }
+        let changes = (job.overrides != self.live.overrides).then(|| {
+            let job = Arc::new(job);
+            self.history.set_current(job.clone());
+            self.set_live(job)
+        });
         self.saved = Some(self.live.clone());
-        Ok(issues)
+        Ok((Saved { issues, changes }, hash_bytes(text.as_bytes())))
     }
 }
