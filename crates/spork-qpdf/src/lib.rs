@@ -237,6 +237,7 @@ mod ffi {
         ) -> Result<Vec<ObjRef>>;
         fn write_output(doc: Pin<&mut Doc>, path: &str, spec: &WriteSpec) -> Result<()>;
         fn check_file(path: &str) -> Result<CheckReport>;
+        fn structure_json(doc: Pin<&mut Doc>) -> Result<String>;
     }
 }
 
@@ -475,6 +476,17 @@ impl Analyzer {
     /// Repairs and problems found since the last call, without file names.
     pub fn take_repairs(&mut self) -> Vec<String> {
         ffi::take_repairs(self.doc.pin_mut())
+    }
+
+    /// Every object of the document as qpdf JSON version 2, without stream data: the key
+    /// `qpdf` holds the header and then `obj:N G R` and `trailer`. Names are written `/Name`,
+    /// strings `u:text` or `b:hex`, references `N G R`; a stream is
+    /// `{"stream": {"dict": …}}`. For structure checks in tests.
+    ///
+    /// # Errors
+    /// If qpdf cannot write the JSON.
+    pub fn structure_json(&mut self) -> Result<String> {
+        Ok(ffi::structure_json(self.doc.pin_mut())?)
     }
 }
 

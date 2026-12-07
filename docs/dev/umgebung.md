@@ -7,6 +7,7 @@
 - **C/C++-Compiler:** GCC oder Clang (Linux, macOS), MSVC (Windows). CMake ist nicht nötig: qpdf, zlib, libjpeg und libzint baut die `cc`-Crate aus den Quellen im Repo (ADR-0018).
 - **Testwerkzeuge:** `cargo-nextest`, `cargo-deny`; `qpdf` als Kommandozeilenwerkzeug nur zum Prüfen von Ausgaben (`qpdf --check`), nie gelinkt.
 - **PDFium:** `cargo xtask fetch-pdfium` lädt die fest gewählte Version der vorgebauten PDFium-Binaries (`spork_render::pdfium::RELEASE`), prüft die SHA-256-Summe und entpackt sie nach `vendor/pdfium/<plattform>/` (nicht im Git). Ohne PDFium überspringen die Tests des Render-Workers sich mit einer Meldung; ist `SPORK_REQUIRE_PDFIUM` gesetzt (so in der CI), schlagen sie fehl.
+- **Fixtures:** `cargo xtask gen-fixtures` erzeugt die Test-PDFs mit QR-Codes nach `fixtures/generated/` (nicht im Git, `fixtures/README.md`). Das QR-Orakel braucht sie und PDFium. Ohne sie überspringt es sich mit einer Meldung; ist `SPORK_REQUIRE_FIXTURES` gesetzt (so in der CI), schlägt es fehl.
 - **Mindestversionen:** `.cargo/config.toml` setzt `MACOSX_DEPLOYMENT_TARGET=13.0`; Windows baut für `x86_64-pc-windows-msvc` (1.5).
 
 ## Cloud-Umgebung „Spork Imposer“

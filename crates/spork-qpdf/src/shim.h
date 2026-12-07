@@ -68,6 +68,7 @@ void write_encrypted(Doc& doc, rust::Str path, rust::Str user_password, rust::St
 Rect xobject_bbox(Doc& doc, std::size_t page, rust::Str name);
 
 CheckReport check_file(rust::Str path);
+rust::String structure_json(Doc& doc);
 
 // Composition building blocks (plan 6.4). The Rust side writes PDF syntax; `N G R` references
 // resolve in the document they are parsed for.

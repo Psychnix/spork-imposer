@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use common::structure::{assert_output_structure, assert_pdfx4_structure};
 use common::{PdfBuilder, icc_profile, temp_dir};
 use spork_geom::{Insets, Point, Quadrant, Rect, Side, Transform};
 use spork_model::analysis::SourceAnalysis;
@@ -180,7 +181,7 @@ fn a_two_up_sheet_gets_its_boxes_and_one_form_per_page() {
     req.settings.trim_box = TrimBoxChoice::Block;
     let result = run(&req).expect("compose");
     assert_eq!(result.files, [out.display().to_string()]);
-    assert!(check_file(&out).expect("check").is_clean());
+    assert_eq!(assert_output_structure(&out).pages().len(), 2);
 
     let mut doc = Analyzer::open(&out, None).expect("open");
     assert_eq!(doc.page_count().expect("pages"), 2);
@@ -527,7 +528,7 @@ fn turned_and_oversized_pages() {
         rect(large.media),
         Rect::new(0.0, 0.0, 10_000.0, 500.0)
     ));
-    assert!(check_file(&out).expect("check").is_clean());
+    assert_output_structure(&out);
 }
 
 #[test]
@@ -757,6 +758,34 @@ fn marks_get_their_fonts_colours_and_layers() {
     // Fonts and subsets are the same each time.
     run(&req).expect("again");
     assert_eq!(fs::read(&out).expect("read"), bytes);
+}
+
+/// A labelled PDF/X-4 file with marks, fonts, layers and object streams meets the
+/// structural obligations of the standard.
+#[test]
+fn pdfx4_output_meets_the_structure_obligations() {
+    let dir = temp_dir("compose-pdfx4-structure");
+    let src = bleed_source(&dir);
+    let out = dir.join("out.pdf");
+    let mut req = request(vec![source(1, &src)], &out);
+    req.sheets = vec![marked_sheet(&src)];
+    req.files[0].pages.truncate(1);
+    req.cut_layer = true;
+    req.output_intent = Some(cmyk_intent(&dir));
+    assert!(req.settings.object_streams);
+    let result = run(&req).expect("compose");
+    assert!(result.pdfx, "{:?}", result.issues);
+    let tree = assert_pdfx4_structure(&out);
+    assert_eq!(tree.pages().len(), 1);
+
+    // Without a label the general checks still hold.
+    req.output_intent = None;
+    let result = run(&req).expect("compose");
+    assert!(!result.pdfx);
+    assert_output_structure(&out);
+    // … and the PDF/X-4 checks reject the file.
+    let unlabelled = std::panic::catch_unwind(|| assert_pdfx4_structure(&out));
+    assert!(unlabelled.is_err());
 }
 
 #[test]

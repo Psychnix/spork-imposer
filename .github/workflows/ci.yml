@@ -86,9 +86,12 @@ jobs:
         run: cargo build --workspace --all-targets --locked
       - name: Fetch PDFium (pinned, checksum-verified)
         run: cargo xtask fetch-pdfium
+      - name: Generate fixtures (QR oracle, plan 9.3)
+        run: cargo xtask gen-fixtures
       - name: Tests
         env:
           SPORK_REQUIRE_PDFIUM: "1"
+          SPORK_REQUIRE_FIXTURES: "1"
           # Image snapshots (plan 9.1): must match on Linux; during the spike a difference only warns elsewhere.
           SPORK_SNAPSHOTS: ${{ runner.os == 'Linux' && 'require' || 'lenient' }}
         run: cargo nextest run --workspace --locked --profile ci
@@ -105,7 +108,6 @@ jobs:
         env:
           SPORK_REQUIRE_PDFIUM: "1"
         run: |
-          cargo xtask gen-fixtures --only book-1024
           cargo nextest run --locked -p spork-cli -p spork-render-worker \
             --run-ignored only -E 'test(/^measure_/)' --no-capture 2>&1 | tee measure.log
           {
@@ -154,9 +156,12 @@ jobs:
         run: cargo build --workspace --all-targets --locked
       - name: Fetch PDFium (pinned, checksum-verified)
         run: cargo xtask fetch-pdfium
+      - name: Generate fixtures (QR oracle, plan 9.3)
+        run: cargo xtask gen-fixtures
       - name: Tests
         env:
           SPORK_REQUIRE_PDFIUM: "1"
+          SPORK_REQUIRE_FIXTURES: "1"
           # The snapshot baselines come from Ubuntu's Mesa; here a difference only warns.
           SPORK_SNAPSHOTS: lenient
         run: cargo nextest run --workspace --locked --profile ci

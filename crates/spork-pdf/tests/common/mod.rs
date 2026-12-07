@@ -5,6 +5,8 @@
 
 #![allow(dead_code)]
 
+pub mod structure;
+
 use std::fs;
 use std::path::PathBuf;
 

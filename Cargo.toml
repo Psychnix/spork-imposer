@@ -58,6 +58,8 @@ skrifa = "0.49"
 subsetter = "0.2"
 fontdb = { version = "0.24", default-features = false, features = ["std", "fs", "memmap"] }
 unicode-bidi = "0.3"
+# QR decoding for the test oracle (plan 9.1); tests only.
+rxing = { version = "0.9", default-features = false, features = ["decoders", "qrcode", "encoding_rs"] }
 spork-geom = { path = "crates/spork-geom" }
 spork-expr = { path = "crates/spork-expr" }
 spork-model = { path = "crates/spork-model" }

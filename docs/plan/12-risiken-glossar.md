@@ -159,3 +159,7 @@
 | Einbettungsrecht | Embedding permission | Angabe einer Schrift (`fsType`), ob sie eingebettet und ob sie als Teilmenge eingebettet werden darf |
 | Schrift-Teilmenge | Font subset | Eingebettete Schrift mit nur den benutzten Glyphen; ihr Name beginnt mit sechs Großbuchstaben und `+` |
 | Schnittkontur | Cut contour | Linie, an der ein Schneidegerät schneidet; in der Ausgabe auf der Ebene „Spork – Schnitt“ (ISO 19593-1, Schritt „Cutting“) in der Sonderfarbe `CutContour` |
+| QR-Orakel | QR oracle | Automatischer Test: Jede Testseite trägt einen QR-Code mit Dokument und Seite; die gerenderte Ausgabe zeigt, ob jede Seite an der richtigen Stelle in der richtigen Drehung steht |
+| Suchmuster | Finder pattern | Eines der drei Quadrate in den Ecken eines QR-Codes (oben links, oben rechts, unten links); ihre Lage zeigt die Drehung des Codes |
+| Ruhezone | Quiet zone | Heller Rand um einen Barcode oder QR-Code, den Lesegeräte brauchen |
+| Render-Vergleich | Render diff | Test, der eine gerenderte Seite mit einem gespeicherten Referenzbild vergleicht und nur Abweichungen über einer Toleranz meldet |

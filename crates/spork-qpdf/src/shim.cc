@@ -255,6 +255,14 @@ Rect xobject_bbox(Doc& doc, std::size_t page, rust::Str name)
     return rect_of(xobject.getDict().getKey("/BBox"), "XObject /BBox");
 }
 
+rust::String structure_json(Doc& doc)
+{
+    std::string out;
+    Pl_String pipe("json", nullptr, out);
+    doc.qpdf.writeJSON(2, &pipe, qpdf_dl_none, qpdf_sj_none, "", {});
+    return rust::String(out);
+}
+
 CheckReport check_file(rust::Str path)
 {
     std::string info;

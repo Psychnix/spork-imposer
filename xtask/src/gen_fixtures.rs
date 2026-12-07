@@ -145,6 +145,16 @@ impl PageSpec {
     fn trim_rect(&self) -> Box4 {
         self.trim.unwrap_or(self.media)
     }
+
+    /// The QR code with its quiet zone: 22 mm wide, at most 40 % of the shorter trim edge,
+    /// 5 mm from the lower-left trim corner. Row 0 of the code is at the top (+y).
+    fn qr_rect(&self) -> Box4 {
+        let [tx0, ty0, tx1, ty1] = self.trim_rect();
+        let unit = |v: f64| mm(v) * self.scale;
+        let width = unit(22.0).min(0.4 * (tx1 - tx0).min(ty1 - ty0));
+        let (x, y) = (tx0 + unit(5.0), ty0 + unit(5.0));
+        [x, y, x + width, y + width]
+    }
 }
 
 /// A named fixture: a list of pages.
@@ -259,6 +269,12 @@ fn qr_payload(doc: &str, page: usize, count: usize) -> String {
     format!("SPORK1;doc={doc};p={page};n={count}")
 }
 
+/// The QR code of a page: error correction M, smallest version that fits.
+fn qr_code(doc: &str, page: usize, count: usize) -> QrCode {
+    QrCode::encode_text(&qr_payload(doc, page, count), QrCodeEcc::Medium)
+        .expect("payload fits a QR code")
+}
+
 /// Merges horizontal runs of dark modules into `(start, length)` pairs.
 fn merge_runs(row: &[bool]) -> Vec<(usize, usize)> {
     let mut runs = Vec::new();
@@ -351,14 +367,12 @@ fn page_content(doc: &str, page_no: usize, count: usize, spec: &PageSpec) -> Str
     );
 
     // 4. QR code.
-    let payload = qr_payload(doc, page_no, count);
-    let qr = QrCode::encode_text(&payload, QrCodeEcc::Medium).expect("payload fits a QR code");
+    let qr = qr_code(doc, page_no, count);
     let modules = usize::try_from(qr.size()).expect("positive size");
     let total = modules + 8;
-    let qr_w = unit(22.0).min(0.4 * tw.min(th));
+    let [qx, qy, qx1, _] = spec.qr_rect();
+    let qr_w = qx1 - qx;
     let module = qr_w / total as f64;
-    let qx = tx0 + unit(5.0);
-    let qy = ty0 + unit(5.0);
     c.push_str("0 0 0 0 k\n");
     push_rect(&mut c, qx, qy, qr_w, qr_w);
     c.push_str("f\n0 0 0 1 k\n");
@@ -476,6 +490,8 @@ fn manifest_entry(fixture: &Fixture) -> Value {
                 "rotate": p.rotate,
                 "user_unit": p.user_unit.map_or(1.0, round4),
                 "qr": qr_payload(fixture.name, i + 1, count),
+                "qr_rect": p.qr_rect().map(round4),
+                "qr_modules": qr_code(fixture.name, i + 1, count).size(),
             })
         })
         .collect();

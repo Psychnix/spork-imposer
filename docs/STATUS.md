@@ -4,7 +4,7 @@
 
 ## Aktuell
 - **Meilenstein:** M3 PDF-Ebene (Block A, **Opus**), begonnen 2026-12-07.
-- **Gerade:** Test-Infrastruktur mit QR-Orakel, danach Abnahme von M3. Nach M3 gibt es keinen Haltepunkt (10.7).
+- **Gerade:** Render-Diff und Export-Messung, danach Abnahme von M3. Nach M3 gibt es keinen Haltepunkt (10.7).
 - **M3 bisher:**
   - 2026-12-07 – **Quellanalyse (6.2):** qpdf-Scanner im Shim (Seitenrahmen, Farbräume, Sonderfarben, Schriften, Transparenz, Überdrucken, Anmerkungen, Ebenen, Ausgabebedingung, PDF/X-Kennung; gezählt wird, was die Inhaltsströme benutzen) plus Objektebene im Render-Worker (Inhaltsbereich, Bilder mit effektiver Auflösung). Ergebnis `SourceAnalysis` mit Quell-Prüfungen, Cache je SHA-256 in `spork-session`, Worker-Protokoll v2 mit Fortschritt und Passwort-Antwort. 1.024 Seiten in 0,2 s.
   - 2026-12-07 – **Bild-Eingang (6.1):** `spork_pdf::image::wrap_image` macht aus JPEG, PNG und TIFF eine Hüll-PDF in physischer Größe (Auflösung aus JFIF, EXIF, pHYs oder TIFF-Tags, sonst die einstellbare Ersatzauflösung, Vorgabe 300 dpi). JPEG bleibt Byte für Byte erhalten, Pixel und Farben werden nicht umgerechnet, ICC-Profile und Alpha (als Soft-Mask) werden übernommen.
@@ -28,6 +28,11 @@
     - Tests: Struktur (Teilmengen, Farben, Ebenen, gleiche Bytes) und Render mit PDFium (Registerfarbe, Freistellrand, Text).
   - 2026-12-07 – **Ausgabe im PDF-Worker:** Protokoll v3 mit `Compose`; `spork_session::compose_in_worker` liefert Fortschritt, „Dateien vorhanden“, Passwortbedarf je Quelle und Abbruch. Abbrechen schließt die Standardeingabe des Workers; er hört nach der nächsten Seite auf und hinterlässt keine Datei (Nachtrag zu ADR-0019). Seit Protokoll v4 fragt der Worker vor dem Ersetzen der Ziele mit dem letzten Fortschritt nach und wartet auf die Antwort; auch ein Abbruch in diesem Moment lässt vorhandene Ziele unverändert. Die PDF/X-Voraussetzungen prüft `spork_model::compose::pdfx_findings` ohne Worker.
     - Test „Quelle ersetzbar bei offenem Auftrag“: Nach Analyse und Ausgabe hält der PDF-Worker keine Datei; der Render-Worker hält Dokumente offen, lässt sie aber ersetzen und löschen. Läuft in der CI auf allen Systemen, entscheidend unter Windows.
+  - 2026-12-07 – **Test-Infrastruktur (9.1):**
+    - QR-Orakel (`crates/spork-render-worker/tests/qr_oracle.rs`): Die Ausgabe wird mit PDFium gerendert, rxing liest den QR-Code jedes Nutzens an der erwarteten Stelle. Geprüft werden Seite, Drehung (Suchmuster an den drei erwarteten Ecken), Spiegelung und der sichtbare Anschnitt (1 mm außen Anschnittrahmen, 1 mm innen weiß). Grün für 2-up mit Rückseite, 4-up in allen vier Drehungen, 8-up Kopf an Kopf mit CropBox, 8-up aus zwei Quellen auf zwei Bögen sowie die Fixtures mit `/Rotate` und `/UserUnit`. Eine Gegenprobe zeigt, dass das Orakel falsche Seiten, Drehungen und Lagen meldet.
+    - Die Bögen baut der Test so, wie es die Engine in M4 tun wird (Endformat in den Nutzen, gedreht, Clip auf den Anschnitt). Das Manifest der Fixtures nennt dafür Lage und Modulzahl des QR-Codes.
+    - Struktur-Prüfungen über das Objektgeflecht aus qpdfs JSON (`Analyzer::structure_json`): Jede Ausgabe besteht `qpdf --check`, hat eine Dokument-ID und verschachtelte Rahmen. PDF/X-4-Ausgaben haben außerdem Kennung in Info und XMP, `/Trapped`, genau eine Ausgabebedingung `GTS_PDFX` mit eingebettetem Profil, eingebettete Schriften, höchstens PDF 1.6 und kein JavaScript.
+    - Die CI erzeugt die Fixtures vor den Tests; fehlen sie dort, schlägt das Orakel fehl (`SPORK_REQUIRE_FIXTURES`).
 
 ## Erledigt
 Einzelheiten zu M0 und M1: `docs/status-archive/2026-12-m0-m1.md`, zu M2: `docs/status-archive/2026-12-m2.md`.
