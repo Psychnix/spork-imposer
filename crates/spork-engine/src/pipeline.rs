@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use spork_geom::{Insets, Point, Quadrant, Rect, Size, Transform};
+use spork_geom::{Edge, Insets, Point, Quadrant, Rect, Size, Transform};
 use spork_model::analysis::SourceMeta;
 use spork_model::imposed::{FoldLine, Label, LabelKind, Path, SigInfo};
 use spork_model::job::{BleedChoice, Product};
@@ -71,6 +71,7 @@ pub fn plan(input: &Input<'_>) -> ImposePlan {
     let (pages, index) = resolve::resolve_pages(job, input.sources, &mut issues);
     let mut taken: BTreeSet<PageId> = BTreeSet::new();
     let mut in_part: BTreeMap<Option<PartId>, u32> = BTreeMap::new();
+    let mut sigs_in_part: BTreeMap<PartId, u32> = BTreeMap::new();
     let mut forms: Vec<Form> = Vec::new();
     let mut sheets: Vec<SheetPlan> = Vec::new();
     let mut signatures: Vec<SigInfo> = Vec::new();
@@ -202,10 +203,14 @@ pub fn plan(input: &Input<'_>) -> ImposePlan {
                 .take_while(|s| s.key.layout == layout.id)
                 .count();
         if let Some(part) = part {
-            for (i, sig) in (0u32..).zip(generated.signatures) {
+            for sig in generated.signatures {
+                // Signatures count through the part across layouts (plan 5.16).
+                let counter = sigs_in_part.entry(part).or_default();
+                let index = *counter;
+                *counter += 1;
                 signatures.push(SigInfo {
                     part,
-                    index: i,
+                    index,
                     sheet: sheets
                         .get(first + usize::try_from(sig.sheet).unwrap_or(usize::MAX))
                         .map_or(
@@ -331,6 +336,7 @@ impl ImposePlan {
         let mut placements: Vec<Placement> = Vec::with_capacity(slots.len());
         // Trim and bleed per sheet edge, for the neighbour rule; `None` for freely turned slots.
         let mut bleeds: Vec<Option<(Rect, Insets)>> = Vec::with_capacity(slots.len());
+        let mut spines: Vec<Option<Edge>> = Vec::with_capacity(slots.len());
         let empty = Fill::default();
         for (slot, fill) in slots
             .iter()
@@ -341,6 +347,7 @@ impl ImposePlan {
             }
             let (placement, bleed) = self.place(slot, fill, issues);
             bleeds.push(slot.free.is_none().then_some((slot.trim, bleed)));
+            spines.push(slot.spine);
             placements.push(placement);
         }
 
@@ -348,14 +355,15 @@ impl ImposePlan {
         let mut fixed: Vec<(Rect, Insets)> = bleeds.iter().filter_map(|b| *b).collect();
         let cut = page::clip_neighbours(&mut fixed);
         let mut k = 0;
-        for (placement, b) in placements.iter_mut().zip(&bleeds) {
+        for ((placement, b), spine) in placements.iter_mut().zip(&bleeds).zip(&spines) {
             if b.is_none() {
                 continue;
             }
             let (trim, bleed) = fixed[k];
             if placement.source.is_some() {
                 placement.clip = Path::rect(page::clip_rect(trim, bleed));
-                if !cut[k].is_empty() {
+                // Pages joined at the spine have no bleed there by design.
+                if cut[k].iter().any(|e| Some(*e) != *spine) {
                     issues.push(Issue::new(
                         IssueCode::BleedClippedByNeighbor,
                         IssueLoc::Layout { id: layout },
@@ -595,7 +603,6 @@ fn dedup(issues: Vec<Issue>) -> Vec<Issue> {
 }
 
 /// The trimmed size most pages of `list` share, the first one on a tie.
-#[allow(dead_code)]
 pub(crate) fn common_size(pages: &[Resolved], list: &[usize]) -> Option<Size> {
     let sizes: Vec<Size> = list.iter().filter_map(|&p| pages[p].trim_size()).collect();
     let same = |a: Size, b: Size| (a.w - b.w).abs() < 0.01 && (a.h - b.h).abs() < 0.01;

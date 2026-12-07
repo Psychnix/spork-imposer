@@ -6550,12 +6550,12 @@
           }
         },
         "cut_gutter_h": {
-          "description": "Horizontal cut gutter.",
+          "description": "Horizontal cut gutter, between rows of signatures.",
           "$ref": "#/$defs/Length",
           "default": "0pt"
         },
         "cut_gutter_v": {
-          "description": "Vertical cut gutter.",
+          "description": "Vertical cut gutter, between columns of signatures.",
           "$ref": "#/$defs/Length",
           "default": "0pt"
         },

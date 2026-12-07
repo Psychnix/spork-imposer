@@ -98,6 +98,10 @@
 | Kommen und Gehen | Come-and-go | Zwei Exemplare Kopf an Fuß in einem Durchgang |
 | Montagefläche | Spread | Mehrere Seiten als eine gelieferte Fläche, z. B. Umschlag mit Rücken |
 | Seitensteg | Fore-edge gutter | Abstand zwischen den Vorderkanten zweier benachbarter Nutzen |
+| Bundsteg | Spine gap | Abstand zweier Seiten am Bund eines Falzbogens, bei Klebebindung zuzüglich Fräsrand |
+| Schnittsteg | Cut gutter | Abstand zwischen zwei Falzbogen auf demselben Druckbogen, der beim Trennschnitt wegfällt |
+| Kopf an Kopf / Kopf an Fuß | Head to head / head to foot | Stellung benachbarter Seiten oder Falzbogen: Köpfe treffen sich, oder Kopf trifft Fuß |
+| Talfalz / Bergfalz | Valley fold / mountain fold | Falz, der zum Betrachter hin (Tal) oder von ihm weg (Berg) knickt; die Rückseite sieht das Gegenteil |
 | Druckbarer Bereich | Printable area | Papier ohne nicht druckbare Ränder und Greiferrand |
 | Blockausrichtung | Block alignment | Lage des Nutzenblocks im druckbaren Bereich: zentriert, an Greifer, an Anlage oder mit Versatz |
 | Schöndruckhälfte / Widerdruckhälfte | Work half / turned half | Beim Umschlagen und Umstülpen die beiden Hälften der gemeinsamen Form: Vorderseiten und die gespiegelt danebenstehenden Rückseiten |

@@ -67,6 +67,29 @@
 - Reihenmodus (`sequential_lanes` = n): Die Zeilen (oder Spalten, `lane_axis`) bilden n gleich große Bahnen. Innerhalb einer Bahn laufen die Items fortlaufend (Zeilen von links, Spalten von oben), die Bahnen werden wie Stapel über die Bogen gestapelt. Teilt n die Zahl der Zeilen nicht, gilt jede Zeile als Bahn (`E_INVALID_VALUE`).
 - `items_per_slot` wirkt erst auf Nummerierung und Datensätze (5.17).
 
+## 7b. Signaturen (5.3 Nr. 7, 5.4)
+- Das Falzschema kommt aus den Bibliotheks-Snapshots des Auftrags. Fehlt es, meldet die Engine `E_PRESET_MISSING`; das Layout bleibt leer, seine Seiten bleiben frei. Lässt sich das Schema nicht falzen, meldet sie `E_INVALID_VALUE` mit dem Grund.
+- Endformat der Seiten: das feste Endformat des Produkts, sonst das häufigste Endformat der Seiten des Layouts.
+- Signaturplan: Bei „Manuell“ kommen zuerst die genannten Schemata in ihrer Reihenfolge, danach das Schema des Layouts, bis alle Seiten Platz haben. „Auto“ wiederholt das Schema des Layouts. Leerseiten füllen das Ende der Leserichtung auf (`I_BLANKS_ADDED`). Gemischte Schemata selbst zu wählen und weitere Vakat-Strategien kommen mit dem Optimierer (C07, M5).
+- Lage (`sheets_per_section` = n, Auto = 1): n Bogen liegen aufeinander, Bogen 1 oben mit der Vorderseite nach oben, und werden zusammen gefalzt. Seiten und Blätter zählen durch die ganze Lage. Bei einem einzigen Bruch ergibt das ineinandergesteckte Bogen, Bogen 1 außen.
+- Sammeln: Beim Zusammentragen nimmt jede Lage die nächsten Seiten. Beim Ineinanderstecken nimmt Lage k (von außen gezählt) mit ihrer vorderen Hälfte die nächsten Seiten von vorn und mit ihrer hinteren Hälfte die nächsten Seiten von hinten.
+- Zellen: Breite und Höhe einer Zelle sind das Endformat, bei um 90° gedrehten Seiten vertauscht. Jede Zellkante ist Kopf, Fuß, Bund oder Vorderkante der Seite darin. Ränder (`StripCellParams`):
+  - Kopf: `trim_head`.
+  - Fuß: `trim_foot`.
+  - Vorderkante: `trim_face`, auf der Hälfte `lip_side` zuzüglich Vorfalz `lip`. Vorn ist die Hälfte des Falzbogens, in der Seite 1 liegt.
+  - Bund: `spine` ÷ 2 zuzüglich Fräsrand `milling`.
+
+  Vorfalz und Fräsrand kommen aus der Bindung des Produkts, wenn das Layout 0 angibt. Jede Spalte und jede Zeile nimmt an jeder Kante den größten Rand ihrer Zellen. Bei Kopfbindung liegt der Bund am Kopf.
+- Falzlinien: Ein Falz knickt das Papier an den Zellkanten, die er zusammenbringt. Stücke derselben Linie mit derselben Richtung werden verbunden. Die Richtung gilt von der Vorderseite gesehen: „Über“ ist ein Talfalz, „Unter“ ein Bergfalz. Liegt der Teil beim Falzen gewendet, kehrt sich die Richtung um; eine Linie kann daher aus Stücken beider Richtungen bestehen.
+- Mehrere Falzbogen je Druckbogen (`n_up`): Die Positionen laufen zeilenweise ab oben links. Zwischen den Zeilen liegt der Schnittsteg `cut_gutter_h`, zwischen den Spalten `cut_gutter_v`. Bei „Kopf an Kopf“ steht entlang der Kopfrichtung von Seite 1 jeder zweite Falzbogen um 180° gedreht, so dass sich die Köpfe treffen. „Kopf an Fuß“ und „Auto“ lassen alle Falzbogen gleich stehen. Beim Umschlagen und Umstülpen liegen Schöndruck- und Widerdruckhälfte einen Schnittsteg auseinander.
+- Inhalt der Positionen:
+  - Weitere Falzbogen: Die Falzbogen eines Schemas laufen der Reihe nach über die Positionen. Auf dem letzten Druckbogen eines Schemas bleiben Positionen leer.
+  - Doppelnutzen: Jede Position trägt denselben Falzbogen; die Ergiebigkeit ist die Zahl der Positionen.
+  - „Kommen und Gehen“ folgt in 1.x (C04). Bis dahin meldet die Engine `E_INVALID_VALUE`, und die Falzbogen laufen der Reihe nach.
+- Rückseite: Die Liste der Rückseite nennt zu jedem Slot der Vorderseite die Seite dahinter.
+- Laufrichtung: Läuft der Bundfalz quer zur Laufrichtung des Papiers, meldet die Engine `W_GRAIN_DIRECTION` je Layout. Lange Laufrichtung (`grain` = lang) heißt parallel zur langen Bogenkante. Ohne festes Bogenformat zählt die Größe des Blocks.
+- Signaturliste: Jede Lage gibt einen Eintrag mit Schema, erstem Druckbogen und ihren Seiten in Leserichtung; Leerseiten bleiben leer. Die Nummer zählt im Teil über Layoutgrenzen weiter.
+
 ## 8. Zuordnung der Seiten (5.16)
 - Ein Layout sieht die Seiten seiner Teile in Teilreihenfolge, ohne genannte Teile alle Teile des Auftrags.
 - Bereichsregel: Positionen beziehen sich auf diese Seitenliste, bei mehreren Regeln jede auf dieselbe ungefilterte Liste. Die erste Bereichsregel bestimmt die Reihenfolge, alle weiteren Regeln filtern nur. Formatregel: Endformat innerhalb der Toleranz, ohne Drehung; Leerseiten passen immer.
@@ -81,5 +104,5 @@
 - Formen/Platten: je Bogen eine Form, mit eigener Rückseite zwei. Sind Farben des Teils bekannt, zählen Platten je Farbe.
 
 ## 10. Meldungen
-- Anschnitt, der an einem Nachbarn gekappt wird, meldet `W_BLEED_CLIPPED_BY_NEIGHBOR` einmal je Layout.
+- Anschnitt, der an einem Nachbarn gekappt wird, meldet `W_BLEED_CLIPPED_BY_NEIGHBOR` einmal je Layout. An der Bundkante einer Signaturseite ist das so gewollt und wird nicht gemeldet.
 - Seitenbezogene Meldungen (`W_SCALED`, `W_PAGE_SIZE_MISMATCH`, `W_BLEED_MISSING`, `I_TRIMBOX_FALLBACK`) erscheinen je Seite einmal, auch wenn sie mehrfach steht.

@@ -107,6 +107,24 @@ pub struct FoldCell {
     pub spine: Edge,
     /// Leaf of the folded signature, from 0 at the top.
     pub leaf: u32,
+    /// The cell lies on the same side of the spine fold as the first leaf (the front half of
+    /// the signature).
+    pub first_half: bool,
+}
+
+/// A piece of a fold line on the unfolded sheet: one cell long, on a line between cells.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Crease {
+    /// Index of the fold in the scheme, from 0.
+    pub fold: u32,
+    /// Direction of the line: `V` lies between columns, `H` between rows.
+    pub axis: FoldAxis,
+    /// The line: the column (for `V`) or row (for `H`) the crease lies before.
+    pub line: u32,
+    /// The row (for `V`) or column (for `H`) the piece runs along.
+    pub along: u32,
+    /// Over (valley) or under (mountain), seen on the front of the sheet.
+    pub direction: FoldDirection,
 }
 
 /// The pages of a fold scheme on the unfolded sheet.
@@ -119,10 +137,12 @@ pub struct FoldLayout {
     /// The back, seen after turning the sheet over its vertical axis; indexed the same way
     /// in that view.
     pub back: Vec<FoldCell>,
+    /// Fold lines on the front, in fold order.
+    pub creases: Vec<Crease>,
 }
 
 impl FoldLayout {
-    /// Pages of the signature.
+    /// Pages printed on this sheet.
     #[must_use]
     pub fn pages(&self) -> u32 {
         2 * self.grid.cols * self.grid.rows
@@ -252,6 +272,8 @@ struct Cell {
     lin: Mat,
     /// The front of the sheet faces away from the viewer.
     flipped: bool,
+    /// The cell moved in the spine fold.
+    spine_moved: bool,
 }
 
 /// Simulates `scheme` for a signature read with its spine at `spine`, with panels of equal
@@ -274,6 +296,22 @@ pub fn simulate_sized(
     spine: SpineSide,
     panels: &Panels,
 ) -> Result<FoldLayout, FoldError> {
+    let mut layouts = simulate_stack(scheme, spine, panels, 1)?;
+    Ok(layouts.swap_remove(0))
+}
+
+/// Simulates a section of `sheets` sheets laid on each other and folded together (plan 5.4,
+/// Lagen). Sheet 0 lies on top with its front facing up. Returns one layout per sheet; leaves
+/// and page numbers count through the whole section.
+///
+/// # Errors
+/// See [`FoldError`].
+pub fn simulate_stack(
+    scheme: &FoldScheme,
+    spine: SpineSide,
+    panels: &Panels,
+    sheets: u32,
+) -> Result<Vec<FoldLayout>, FoldError> {
     let Grid { cols, rows } = scheme.grid;
     let count = cols * rows;
     if count == 0 {
@@ -294,29 +332,35 @@ pub fn simulate_sized(
             index: spine_index as u32,
         });
     }
+    let sheets = sheets.max(1);
+    let per_sheet = count as usize;
 
     let to_i32 = |n: u32| i32::try_from(n).unwrap_or(i32::MAX);
-    let mut cells: Vec<Cell> = (0..rows)
-        .flat_map(|r| (0..cols).map(move |c| (c, r)))
-        .map(|(c, r)| Cell {
+    // Cell `s * count + row * cols + col`; every sheet of the stack folds alike, so positions
+    // and creases are read from sheet 0.
+    let mut cells: Vec<Cell> = (0..sheets)
+        .flat_map(|s| (0..rows).flat_map(move |r| (0..cols).map(move |c| (s, c, r))))
+        .map(|(s, c, r)| Cell {
             x: to_i32(c),
             y: to_i32(r),
-            z: 0,
+            z: -i64::from(s),
             lin: Mat::IDENTITY,
             flipped: false,
+            spine_moved: false,
         })
         .collect();
     let (mut w, mut h) = (to_i32(cols), to_i32(rows));
     // Outward normal of the spine crease, in the sheet space of `spine_cell`.
     let mut crease: Option<(usize, Vec2)> = None;
+    let mut creases: Vec<Crease> = Vec::new();
 
     for (index, fold) in scheme.folds.iter().enumerate() {
         let extent = match fold.axis {
             FoldAxis::V => w,
             FoldAxis::H => h,
         };
-        let p =
-            boundary(fold, &cells, extent, panels, cols).ok_or(FoldError::Position { index })?;
+        let p = boundary(fold, &cells[..per_sheet], extent, panels, cols)
+            .ok_or(FoldError::Position { index })?;
         let coord = |c: &Cell| match fold.axis {
             FoldAxis::V => c.x,
             FoldAxis::H => c.y,
@@ -347,24 +391,53 @@ pub fn simulate_sized(
             FoldAxis::V => Mat::MIRROR_X,
             FoldAxis::H => Mat::MIRROR_Y,
         };
-        // The crease runs where the paper is continuous across the fold line: a moving cell
-        // whose neighbour on the sheet lies right across the line and stays.
-        let crease_cell = cells.iter().enumerate().find_map(|(i, cell)| {
+        // The paper creases where it is continuous across the fold line: a moving cell whose
+        // neighbour on the sheet lies right across the line and stays.
+        for (i, cell) in cells[..per_sheet].iter().enumerate() {
             if !moves(cell) {
-                return None;
+                continue;
             }
             let n = cell.lin.inverse().apply(normal);
-            let col = i64::from(i as u32 % cols) + i64::from(n.0);
-            let row = i64::from(i as u32 / cols) + i64::from(n.1);
+            let (c, r) = (i as u32 % cols, i as u32 / cols);
+            let col = i64::from(c) + i64::from(n.0);
+            let row = i64::from(r) + i64::from(n.1);
             let inside = (0..i64::from(cols)).contains(&col) && (0..i64::from(rows)).contains(&row);
-            let j = usize::try_from(row * i64::from(cols) + col)
+            let Some(j) = usize::try_from(row * i64::from(cols) + col)
                 .ok()
-                .filter(|_| inside)?;
+                .filter(|_| inside)
+            else {
+                continue;
+            };
             let other = &cells[j];
-            let across = other.x == cell.x + normal.0 && other.y == cell.y + normal.1;
-            (across && !moves(other)).then_some((i, n))
-        });
+            if other.x != cell.x + normal.0 || other.y != cell.y + normal.1 || moves(other) {
+                continue;
+            }
+            // Over brings the faces that look up together: a valley on the front unless the
+            // back looks up.
+            let direction = match (fold.direction, cell.flipped) {
+                (d, false) => d,
+                (FoldDirection::Over, true) => FoldDirection::Under,
+                (FoldDirection::Under, true) => FoldDirection::Over,
+            };
+            let (line, along) = match fold.axis {
+                FoldAxis::V => (c.max(u32::try_from(col).unwrap_or(0)), r),
+                FoldAxis::H => (r.max(u32::try_from(row).unwrap_or(0)), c),
+            };
+            creases.push(Crease {
+                fold: index as u32,
+                axis: fold.axis,
+                line,
+                along,
+                direction,
+            });
+            if index == spine_index && crease.is_none() {
+                crease = Some((i, n));
+            }
+        }
         for cell in &mut cells {
+            if index == spine_index {
+                cell.spine_moved = moves(cell);
+            }
             if !moves(cell) {
                 continue;
             }
@@ -378,9 +451,6 @@ pub fn simulate_sized(
                 FoldDirection::Over => top_still + 1 + (top_moving - cell.z),
                 FoldDirection::Under => bottom_still - 1 - (cell.z - bottom_moving),
             };
-        }
-        if index == spine_index {
-            crease = crease_cell;
         }
         // Back into the first quadrant.
         let (min_x, min_y) = cells
@@ -423,21 +493,32 @@ pub fn simulate_sized(
 
     let mut order: Vec<usize> = (0..cells.len()).collect();
     order.sort_by_key(|&i| std::cmp::Reverse(cells[i].z));
+    let first_side = cells[order[0]].spine_moved;
     let blank = FoldCell {
         folio: 0,
         head: Quadrant::R0,
         spine: Edge::Left,
         leaf: 0,
+        first_half: true,
     };
-    let mut front = vec![blank; count as usize];
-    let mut back = vec![blank; count as usize];
+    let mut layouts: Vec<FoldLayout> = (0..sheets)
+        .map(|_| FoldLayout {
+            grid: scheme.grid,
+            front: vec![blank; per_sheet],
+            back: vec![blank; per_sheet],
+            creases: creases.clone(),
+        })
+        .collect();
     for (leaf, &i) in order.iter().enumerate() {
         let cell = &cells[i];
         let leaf = leaf as u32;
         // View vector → front-view sheet vector.
         let to_sheet = cell.lin.inverse().mul(view.inverse());
-        let col = i as u32 % cols;
-        let row = i as u32 / cols;
+        let layout = &mut layouts[i / per_sheet];
+        let local = (i % per_sheet) as u32;
+        let col = local % cols;
+        let row = local / cols;
+        let first_half = cell.spine_moved == first_side;
         let faces = [
             (2 * leaf + 1, up, !cell.flipped),
             (2 * leaf + 2, up_lower, cell.flipped),
@@ -446,29 +527,27 @@ pub fn simulate_sized(
             let head = to_sheet.apply(head);
             let spine = to_sheet.apply(spine_view);
             if on_front {
-                front[(row * cols + col) as usize] = FoldCell {
+                layout.front[(row * cols + col) as usize] = FoldCell {
                     folio,
                     head: head_of(head),
                     spine: edge_of(spine),
                     leaf,
+                    first_half,
                 };
             } else {
                 // Turned over the vertical axis: columns and x run the other way.
                 let mirrored = |v: Vec2| Vec2(-v.0, v.1);
-                back[(row * cols + (cols - 1 - col)) as usize] = FoldCell {
+                layout.back[(row * cols + (cols - 1 - col)) as usize] = FoldCell {
                     folio,
                     head: head_of(mirrored(head)),
                     spine: edge_of(mirrored(spine)),
                     leaf,
+                    first_half,
                 };
             }
         }
     }
-    Ok(FoldLayout {
-        grid: scheme.grid,
-        front,
-        back,
-    })
+    Ok(layouts)
 }
 
 /// The cell boundary (1 to `extent` − 1) a fold lies on. Each position of the current extent
@@ -555,6 +634,35 @@ mod tests {
         assert_eq!(layout.front[0].spine, Edge::Right);
         assert_eq!(layout.front[1].spine, Edge::Left);
         assert_eq!(layout.back[0].spine, Edge::Right);
+    }
+
+    #[test]
+    fn two_sheets_folded_together_nest() {
+        use FoldAxis::V;
+        use FoldDirection::Under;
+        use FoldPart::First;
+        let scheme = scheme(2, 1, vec![fold(V, First, Under)]);
+        let stack = simulate_stack(&scheme, SpineSide::Left, &Panels::unit(scheme.grid), 2)
+            .expect("simulate");
+        // The top sheet wraps the other one, as in an eight-page saddle-stitched signature.
+        assert_eq!(folios(&stack[0].front), [8, 1]);
+        assert_eq!(folios(&stack[0].back), [2, 7]);
+        assert_eq!(folios(&stack[1].front), [6, 3]);
+        assert_eq!(folios(&stack[1].back), [4, 5]);
+        // Page 1 lies on the right half: the front half of the signature.
+        assert!(stack[0].front[1].first_half && !stack[0].front[0].first_half);
+        assert!(stack[1].back[0].first_half);
+        // One crease, a mountain on the front: the outside of the folder.
+        assert_eq!(
+            stack[0].creases,
+            [Crease {
+                fold: 0,
+                axis: V,
+                line: 1,
+                along: 0,
+                direction: Under,
+            }]
+        );
     }
 
     #[test]

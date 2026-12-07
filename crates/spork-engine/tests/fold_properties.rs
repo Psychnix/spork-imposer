@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Invariants of the fold simulation (plan 5.3 item 6, 9.2 #4) over random fold sequences:
-//! every page once, recto and verso on one cell, pages across the spine add up to P + 1.
+//! every page once, recto and verso on one cell, pages across the spine add up to P + 1,
+//! every edge between two cells creased once, and a stack of sheets folds like one sheet.
 
 use proptest::prelude::*;
-use spork_engine::fold::{FoldCell, FoldLayout, SpineSide, simulate};
+use spork_engine::fold::{FoldCell, FoldLayout, Panels, SpineSide, simulate, simulate_stack};
 use spork_geom::{Edge, Quadrant};
 use spork_model::AssetId;
 use spork_model::common::Grid;
@@ -168,8 +169,70 @@ proptest! {
                     if halves && other.spine == facing {
                         prop_assert_eq!(other.leaf + front.leaf + 1, layout.front.len() as u32);
                         prop_assert_eq!(front.folio + other.folio, pages + 1);
+                        // Conjugate leaves lie on both sides of the spine fold.
+                        prop_assert_ne!(front.first_half, other.first_half);
                     }
                 }
+            }
+        }
+
+        // Every edge between two cells is creased exactly once.
+        let rows = layout.grid.rows;
+        let mut edges: Vec<(bool, u32, u32)> = layout
+            .creases
+            .iter()
+            .map(|c| (c.axis == FoldAxis::V, c.line, c.along))
+            .collect();
+        edges.sort_unstable();
+        let mut expected: Vec<(bool, u32, u32)> = (1..cols)
+            .flat_map(|line| (0..rows).map(move |along| (true, line, along)))
+            .chain((1..rows).flat_map(|line| (0..cols).map(move |along| (false, line, along))))
+            .collect();
+        expected.sort_unstable();
+        prop_assert_eq!(edges, expected);
+        // Both cells along a crease of the spine fold have their spine there.
+        let spine_fold = u32::try_from(scheme.folds.len()).unwrap_or(1) - 1;
+        for c in layout.creases.iter().filter(|c| c.fold == spine_fold) {
+            let (before, after, edges) = match c.axis {
+                FoldAxis::V => (
+                    layout.front_at(c.line - 1, c.along),
+                    layout.front_at(c.line, c.along),
+                    (Edge::Right, Edge::Left),
+                ),
+                FoldAxis::H => (
+                    layout.front_at(c.along, c.line - 1),
+                    layout.front_at(c.along, c.line),
+                    (Edge::Top, Edge::Bottom),
+                ),
+            };
+            prop_assert_eq!((before.spine, after.spine), edges);
+        }
+    }
+
+    #[test]
+    fn a_stack_folds_like_one_sheet(
+        steps in prop::collection::vec(step(), 1..=4),
+        spine in spine(),
+        sheets in 1u32..=3,
+    ) {
+        let scheme = scheme(&steps);
+        let one = simulate(&scheme, spine).map_err(|e| TestCaseError::fail(e.to_string()))?;
+        let stack = simulate_stack(&scheme, spine, &Panels::unit(scheme.grid), sheets)
+            .map_err(|e| TestCaseError::fail(e.to_string()))?;
+        prop_assert_eq!(stack.len(), sheets as usize);
+        let pages = one.pages() * sheets;
+        let mut all: Vec<u32> = stack
+            .iter()
+            .flat_map(|l| l.front.iter().chain(&l.back))
+            .map(|c| c.folio)
+            .collect();
+        all.sort_unstable();
+        prop_assert_eq!(all, (1..=pages).collect::<Vec<_>>());
+        for layout in &stack {
+            prop_assert_eq!(&layout.creases, &one.creases);
+            for (a, b) in layout.front.iter().zip(&one.front).chain(layout.back.iter().zip(&one.back)) {
+                prop_assert_eq!((a.head, a.spine, a.first_half), (b.head, b.spine, b.first_half));
+                prop_assert_eq!(a.folio % 2 == 1, b.folio % 2 == 1);
             }
         }
     }

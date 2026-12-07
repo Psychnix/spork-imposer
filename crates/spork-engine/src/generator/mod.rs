@@ -6,6 +6,7 @@
 mod cut;
 mod manual;
 mod nup;
+mod sig;
 mod step;
 
 use std::collections::BTreeMap;
@@ -29,7 +30,6 @@ pub(crate) struct Context<'a> {
     /// Pages of this layout, in order (positions in `pages`).
     pub assigned: &'a [usize],
     /// Library assets.
-    #[expect(dead_code, reason = "fold schemes for the signature generator")]
     pub library: &'a LibrarySnapshots,
     /// The product the layout's pages belong to.
     pub product: Option<&'a Product>,
@@ -211,7 +211,28 @@ pub(crate) fn run(ctx: &Context<'_>, issues: &mut Vec<Issue>) -> Generated {
             },
             issues,
         ),
-        // Signatures follow in this milestone; ganging and tiling in M5.
+        Generator::Signature {
+            scheme,
+            n_up,
+            block_content,
+            collect,
+            sheets_per_section,
+            signature_plan,
+            cell,
+        } => sig::generate(
+            ctx,
+            &sig::Params {
+                scheme,
+                n_up: *n_up,
+                content: *block_content,
+                collect: *collect,
+                sheets_per_section: *sheets_per_section,
+                plan: signature_plan,
+                cell,
+            },
+            issues,
+        ),
+        // Ganging and tiling follow in M5.
         _ => Generated::default(),
     }
 }
