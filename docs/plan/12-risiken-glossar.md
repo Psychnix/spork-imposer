@@ -124,3 +124,18 @@
 | Platzhaltertext | Text template | Text mit Platzhaltern für Beschriftungen, Datenfelder und Dateinamen, auch mit Bedingungen `{if …}…{end}` |
 | Platzhalter | Placeholder | `{…}` in einem Platzhaltertext; wird bei der Ausgabe durch den Wert ersetzt, z. B. `{sheet.index}` |
 | Formatangabe | Format specifier | Teil nach `:` in einem Platzhalter: `03` (Stellen), `.2` (Nachkommastellen), `mm` (Einheit), `%Y-%m-%d` (Datum) |
+| Beschnittmarken | Bleed marks | Markieren die Außenkante des Anschnitts |
+| Falzmarken | Fold marks | Markieren Falzlinien am Bogenrand |
+| Mittenmarken | Centre marks | Markieren die Bogenmitte an den Kanten |
+| Greifermarke | Gripper mark | Zeigt die Greiferkante des Bogens |
+| Infozeile | Slug line | Textzeile auf dem Bogen mit Auftrag, Teil, Bogen und Seite |
+| Bibliothek | Library | Gespeicherte Presets in drei Ebenen: Eingebaut, Team, Benutzer (4.7) |
+| Preset | Preset | Gespeicherte Vorgabe der Bibliothek: Druckmaschine, Papier, Bogenformat, Falzschema, Marke, Markensatz, Ausgabeprofil |
+| Markensatz | Mark set | Marken, die zusammen angewendet werden, z. B. „Standard“ oder „Offset“ |
+| Ausgabeprofil | Output profile | Gespeicherte Einstellungen für PDF-, JDF- und Schnittdaten-Ausgabe |
+| Ausgabebedingung | Output intent | Druckbedingung, für die eine PDF/X-Datei angelegt ist |
+| Papiervolumen | Paper bulk (volume) | Blattdicke in µm je g/m²; ergibt mit dem Flächengewicht die Blattdicke |
+| Prüfmeldung | Finding (issue) | Fehler, Warnung oder Hinweis aus Prüfung oder Berechnung, mit festem Code (5.18) |
+| Verlauf | History | Liste der Bearbeitungsschritte eines Auftrags; Klick springt zu einem Stand (4.9) |
+| Handänderung | Manual override | Von Hand geänderter Nutzen, der bei jeder Neuberechnung erhalten bleibt |
+| Sperrdatei | Lock file | Datei neben dem Auftrag, die zeigt, wer ihn geöffnet hat (4.9) |

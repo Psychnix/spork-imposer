@@ -55,17 +55,17 @@
 - **Halt (Abnahmepunkt 1):** Rückmeldung des Projektinhabers zu Prototyp und Tor abwarten.
   - Abgeschlossen 2026-12-07: Tor entschieden (egui, ADR-0013), Rückmeldung zum Prototyp eingearbeitet, Standard-Akzentfarbe bestätigt.
 
-### M2 – Kernmodell, Ausdrücke, Bibliothek, Session `[OPUS]` · L
+### M2 – Kernmodell, Ausdrücke, Bibliothek, Session `[OPUS]` · L – ✅ umgesetzt 2026-12-07
 - **Kontext-Einstieg:** `00-index`, `04-domaenenmodell`, `03-architektur` (3.4, 3.6).
 - **Aufgaben:**
-  - [ ] `spork-geom` komplett (4.2) inkl. Formatkatalog-Daten.
-  - [ ] `spork-expr`: Pratt-Parser für Einheiten-Mathe, Vergleiche/Logik, Variablen, String-Templates mit Formatierern (`{date:%Y}`, `{n:03}`, Teilstrings, Bedingungen `{if …}`).
-  - [ ] `spork-model`: alle Entitäten aus 4.3–4.8, serde, `schemars` → `schema/*.json`, Validierungsregeln, Migrationsrahmen (v1).
-  - [ ] `spork-library`: Laden/Überlagern Eingebaut/Team/Benutzer, Snapshots im Job, Änderungserkennung.
-  - [ ] `spork-session`: Job-Store, `Command`-Enum + `SetProperty`, Transaktionen, Snapshot-Undo, Revisionen, Cache-Keys (blake3), Multi-Dokument.
-  - [ ] `spork-i18n`: Fluent-Bundles, Issue-Texte DE/EN.
-  - [ ] Aus dem Review: Produkt-Ebene (Job › Produkt › Teil), `InputMapping` und Vorlagen-Parameter mit Bindungen, `IdGen`, sprachabhängiger Zahlenparser, `ViewState`, Lock-Datei, Session-RPC als transportunabhängige Typen (ADR-015).
-  - [ ] ↳ Sonnet-Subagent: eingebaute Bibliotheksdaten v1 nach Liste (Pressen: generische Offset 50×70, 52×74, 64×90, 70×100, 72×102; Digital 32×45 (SRA3), 33×48,3 (13×19 in), 33×48,8, 33×70; Papiere gestrichen/ungestrichen 80–350 g mit Dicken; Bogenformate; Markensätze „Standard“, „Minimal“, „Offset“, „Digital“; Ausgabeprofile „PDF/X-4“, „PDF 1.7“, „Proof“).
+  - [x] `spork-geom` komplett (4.2) inkl. Formatkatalog-Daten.
+  - [x] `spork-expr`: Pratt-Parser für Einheiten-Mathe, Vergleiche/Logik, Variablen, String-Templates mit Formatierern (`{date:%Y}`, `{n:03}`, Teilstrings, Bedingungen `{if …}`).
+  - [x] `spork-model`: alle Entitäten aus 4.3–4.8, serde, `schemars` → `schema/*.json`, Validierungsregeln, Migrationsrahmen (v1).
+  - [x] `spork-library`: Laden/Überlagern Eingebaut/Team/Benutzer, Snapshots im Job, Änderungserkennung.
+  - [x] `spork-session`: Job-Store, `Command`-Enum + `SetProperty`, Transaktionen, Snapshot-Undo, Revisionen, Cache-Keys (blake3), Multi-Dokument.
+  - [x] `spork-i18n`: Fluent-Bundles, Issue-Texte DE/EN.
+  - [x] Aus dem Review: Produkt-Ebene (Job › Produkt › Teil), `InputMapping` und Vorlagen-Parameter mit Bindungen, `IdGen`, sprachabhängiger Zahlenparser, `ViewState`, Lock-Datei, Session-RPC als transportunabhängige Typen (ADR-015).
+  - [x] ↳ Sonnet-Subagent: eingebaute Bibliotheksdaten v1 nach Liste (Pressen: generische Offset 50×70, 52×74, 64×90, 70×100, 72×102; Digital 32×45 (SRA3), 33×48,3 (13×19 in), 33×48,8, 33×70; Papiere gestrichen/ungestrichen 80–350 g mit Dicken; Bogenformate; Markensätze „Standard“, „Minimal“, „Offset“, „Digital“; Ausgabeprofile „PDF/X-4“, „PDF 1.7“, „Proof“).
 - **Abnahme:** Property-Tests (Undo/Redo, Migration, Parser-Roundtrip) grün; Schema generiert & versioniert; 100 % der Kap.-04-Entitäten implementiert.
 
 ### M3 – PDF-Ebene `[OPUS]` · L
