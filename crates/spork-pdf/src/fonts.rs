@@ -205,22 +205,25 @@ impl FontBook {
             let fb = b.families.first().map(|f| f.0.as_str()).unwrap_or_default();
             (fa, &a.post_script_name).cmp(&(fb, &b.post_script_name))
         });
-        let hit = faces.into_iter().find_map(|info| {
-            db.with_face_data(info.id, |data, index| {
-                let face = FontRef::from_index(data, index).ok()?;
-                (embeddable(&face) && face.charmap().map(c).is_some())
-                    .then(|| (data.to_vec(), index))
-            })
-            .flatten()
-            .map(|(data, index)| {
-                let family = info
-                    .families
-                    .first()
-                    .map(|f| f.0.clone())
-                    .unwrap_or_default();
-                (family, data, index)
-            })
-        });
+        let hit = faces
+            .into_iter()
+            .filter(|info| !placeholder(info))
+            .find_map(|info| {
+                db.with_face_data(info.id, |data, index| {
+                    let face = FontRef::from_index(data, index).ok()?;
+                    (embeddable(&face) && face.charmap().map(c).is_some())
+                        .then(|| (data.to_vec(), index))
+                })
+                .flatten()
+                .map(|(data, index)| {
+                    let family = info
+                        .families
+                        .first()
+                        .map(|f| f.0.clone())
+                        .unwrap_or_default();
+                    (family, data, index)
+                })
+            });
         let found = hit.and_then(|(family, data, index)| match self.find(&family) {
             Some(id) => Some(id),
             None => self.push(&family, Arc::new(data), index),
@@ -294,21 +297,26 @@ impl FontBook {
             let end = start + c.len_utf8();
             // Stay in the current font while it has the character (keeps clusters together).
             let current = pieces.last().map(|(f, _)| *f);
-            let font = match current {
-                Some(f) if self.has(f, c) || c.is_whitespace() && self.has(f, ' ') => f,
-                _ => {
-                    let found = chain.iter().copied().find(|&f| self.has(f, c));
-                    match found.or_else(|| self.system_font_for(c)) {
-                        Some(f) => f,
-                        None => {
-                            if !c.is_control() {
-                                line.missing.insert(c);
-                            }
-                            current.unwrap_or(chain[0])
-                        }
-                    }
+            let found = if private_use(c) {
+                // Private-use code points mean something different in every font, so only
+                // the requested font may supply them.
+                Some(chain[0]).filter(|&f| self.has(f, c))
+            } else {
+                match current {
+                    Some(f) if self.has(f, c) || c.is_whitespace() && self.has(f, ' ') => Some(f),
+                    _ => chain
+                        .iter()
+                        .copied()
+                        .find(|&f| self.has(f, c))
+                        .or_else(|| self.system_font_for(c)),
                 }
             };
+            let font = found.unwrap_or_else(|| {
+                if !c.is_control() {
+                    line.missing.insert(c);
+                }
+                current.unwrap_or(chain[0])
+            });
             match pieces.last_mut() {
                 Some((f, range)) if *f == font => range.end = end,
                 _ => pieces.push((font, start..end)),
@@ -397,6 +405,23 @@ fn subsetting_allowed(face: &FontRef<'_>) -> bool {
 /// The font has CFF outlines.
 fn has_cff(face: &FontRef<'_>) -> bool {
     face.table_data(Tag::new(b"CFF ")).is_some()
+}
+
+/// Whether `c` is a private-use code point (Unicode planes 0, 15 and 16).
+fn private_use(c: char) -> bool {
+    matches!(u32::from(c), 0xE000..=0xF8FF | 0xF_0000..=0xF_FFFD | 0x10_0000..=0x10_FFFD)
+}
+
+/// Whether a system font only draws placeholders, e.g. the last-resort font of macOS that
+/// maps every code point to a box showing its block. A character found only there is
+/// missing.
+fn placeholder(info: &fontdb::FaceInfo) -> bool {
+    let squeezed = |s: &str| s.replace([' ', '-', '_'], "").to_ascii_lowercase();
+    squeezed(&info.post_script_name) == "lastresort"
+        || info
+            .families
+            .iter()
+            .any(|(f, _)| squeezed(f) == "lastresort")
 }
 
 /// The font may be embedded in a document (OS/2 `fsType`). Left out are restricted and
@@ -658,6 +683,19 @@ mod tests {
         assert!(line.width < plain.width + v.width, "{line:?}");
         assert_eq!(line.glyphs[0].text, "A");
         assert!(line.ascent > 0.0 && line.descent < 0.0);
+    }
+
+    #[test]
+    fn private_use_characters_come_only_from_the_requested_font() {
+        let mut book = FontBook::new();
+        // Inter has a glyph at U+E000, JetBrains Mono has none there.
+        let own = book.layout("Inter", 10.0, "\u{E000}");
+        assert!(own.missing.is_empty(), "{own:?}");
+        let inter = book.find("Inter").unwrap();
+        assert!(own.glyphs.iter().all(|g| g.font == inter));
+        let other = book.layout("JetBrains Mono", 10.0, "a\u{E000}");
+        assert_eq!(other.missing, BTreeSet::from(['\u{E000}']), "{other:?}");
+        assert!(other.glyphs.iter().all(|g| g.font != inter));
     }
 
     #[test]

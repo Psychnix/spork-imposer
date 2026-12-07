@@ -26,6 +26,7 @@ issue-w-spine-width-changed = Die Rückenbreite hat sich geändert.
 issue-w-spine-width-mismatch = Die Rückenbreite des Umschlags passt nicht zum Inhalt.
 issue-w-pdfx-not-labeled = Die Ausgabe wird nicht als { $standard } gekennzeichnet: { $reason ->
     [output_intent] Es gibt keine Ausgabebedingung.
+    [intent_color] Die Ausgabebedingung hat den Farbraum { $color }; die Norm verlangt CMYK oder Grau.
     [encrypted] Die Quelldatei ist verschlüsselt.
     [version] Die Quelldatei hat PDF { $version }; die Norm erlaubt weniger.
     [intent_mismatch] Die Quelldatei ist für eine andere Ausgabebedingung angelegt.

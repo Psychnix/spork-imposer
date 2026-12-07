@@ -148,12 +148,12 @@ pub fn compose(
         );
         labelled = false;
     }
-    // Marks and cut lines are drawn in CMYK and separations, which PDF/X-4 allows only with
-    // a CMYK output intent.
-    let rgb_intent = intent
+    // Marks and cut lines are drawn in CMYK and separations, which PDF/X allows only with a
+    // CMYK output intent.
+    let other_intent = intent
         .as_ref()
         .and_then(|(info, _)| info.profile.as_ref())
-        .is_some_and(|p| p.color_space.trim() != "CMYK");
+        .is_some_and(|p| !p.color_space.trim().eq_ignore_ascii_case("CMYK"));
     let has_marks = request.files.iter().flat_map(|f| &f.pages).any(|page| {
         sheet(request, page.sheet).is_ok_and(|s| {
             let surface = side(s, page.side);
@@ -173,7 +173,7 @@ pub fn compose(
         );
         labelled = false;
     }
-    if labelled && standard == PdfStandard::PdfX4 && rgb_intent && has_marks {
+    if labelled && other_intent && has_marks {
         issues.push(
             Issue::new(IssueCode::PdfxNotLabeled, IssueLoc::Job)
                 .arg("standard", standard_name(standard))
@@ -182,7 +182,19 @@ pub fn compose(
         );
         labelled = false;
     }
-    let version = output_version(request, &used, &mark_files, labelled, needs_user_unit);
+    // Optional content came with PDF 1.5; marks go into layers except under PDF/X-1a.
+    let layered = has_cut_lines
+        || request.settings.marks_layer && standard != PdfStandard::PdfX1a && has_marks;
+    let version = output_version(
+        request,
+        &used,
+        &mark_files,
+        labelled,
+        Minimum {
+            user_unit: needs_user_unit,
+            layers: layered,
+        },
+    );
     let spec = WriteSpec {
         object_streams: request.settings.object_streams
             && standard != PdfStandard::PdfX1a
@@ -324,9 +336,14 @@ impl FileContext<'_> {
 
         let finished = marks.finish(book, &mut out.composer)?;
 
-        // Layers of the sources (plan 6.4 item 7) and of the marks (item 6).
+        // Layers of the sources (plan 6.4 item 7), of PDF marks and of the marks (item 6).
         let mut layers: Vec<(ObjRef, String, bool)> = Vec::new();
-        let opened: Vec<_> = out.opened.values().copied().collect();
+        let opened: Vec<_> = out
+            .opened
+            .values()
+            .chain(&finished.sources)
+            .copied()
+            .collect();
         for handle in opened {
             for layer in out.composer.import_layers(handle)? {
                 if layers.iter().any(|(o, _, _)| *o == layer.object) {
@@ -980,14 +997,23 @@ fn mark_files(request: &ComposeRequest) -> Result<Vec<MarkFile>, ComposeError> {
     Ok(found)
 }
 
+/// Features of the output that need a newer PDF version than the standard's.
+#[derive(Clone, Copy, Debug)]
+struct Minimum {
+    /// `UserUnit` (PDF 1.6).
+    user_unit: bool,
+    /// Generated optional content groups (PDF 1.5).
+    layers: bool,
+}
+
 /// PDF version of the output: the highest of the placed sources and the standard (plan 6.4
-/// item 1).
+/// item 1), raised for what the output itself adds.
 fn output_version(
     request: &ComposeRequest,
     used: &BTreeMap<SourceId, BTreeSet<u32>>,
     mark_files: &[MarkFile],
     labelled: bool,
-    user_unit: bool,
+    minimum: Minimum,
 ) -> String {
     let base = match request.settings.standard {
         standard @ (PdfStandard::PdfX4 | PdfStandard::PdfX1a) => {
@@ -1010,8 +1036,11 @@ fn output_version(
             }
         }
     }
-    if user_unit && !version_at_least(&version, "1.6") {
-        "1.6".clone_into(&mut version);
+    let needed = [(minimum.layers, "1.5"), (minimum.user_unit, "1.6")];
+    for (_, min) in needed.into_iter().filter(|(needed, _)| *needed) {
+        if !version_at_least(&version, min) {
+            min.clone_into(&mut version);
+        }
     }
     version
 }
@@ -1026,7 +1055,8 @@ fn version_at_least(version: &str, min: &str) -> bool {
 
 /// Destinations of the files after the conflict strategy, checked against the sources.
 fn targets(request: &ComposeRequest) -> Result<Vec<PathBuf>, ComposeError> {
-    // Everything the output reads: sources and the files of image and PDF marks.
+    // Everything the output reads: sources, the files of image and PDF marks and the ICC
+    // profile of the output intent.
     let marks = request
         .sheets
         .iter()
@@ -1044,6 +1074,7 @@ fn targets(request: &ComposeRequest) -> Result<Vec<PathBuf>, ComposeError> {
         .iter()
         .map(|s| &s.path)
         .chain(marks)
+        .chain(request.output_intent.as_ref().map(|i| &i.path))
         .filter_map(|p| fs::canonicalize(p).ok())
         .collect();
     // Destinations are compared by their canonical folder and name, so two spellings of

@@ -23,7 +23,7 @@ use spork_geom::{Point, Rect, Transform};
 use spork_model::imposed::{FormSource, Line, MarkGeom, Path as MarkPath, PlacedMark, TextRun};
 use spork_model::marks::MarkColor;
 use spork_model::{Issue, IssueCode, IssueLoc};
-use spork_qpdf::{Composer, FormBBox, ObjRef};
+use spork_qpdf::{Composer, FormBBox, ObjRef, SourceId};
 
 use crate::compose::{ComposeError, num, text};
 use crate::fonts::{DEFAULT_FAMILY, EmbeddedFonts, FontBook, pdf_name};
@@ -115,6 +115,8 @@ pub struct MarkWriter {
     cut_layer: Option<ObjRef>,
     /// Form marks by file and page: name, object and box in form space.
     forms: BTreeMap<(String, u32), (String, ObjRef, Rect)>,
+    /// PDF files of form marks, opened once each.
+    pdfs: BTreeMap<String, SourceId>,
     issues: BTreeMap<(IssueCode, String), Issue>,
 }
 
@@ -132,6 +134,9 @@ pub struct FinishedMarks {
     pub groups: Vec<ObjRef>,
     /// Their part of `/Order`.
     pub order: String,
+    /// The PDF files of form marks, whose layers the output takes over like those of the
+    /// placed sources.
+    pub sources: Vec<SourceId>,
     /// Findings, e.g. replaced fonts.
     pub issues: Vec<Issue>,
 }
@@ -148,6 +153,7 @@ impl MarkWriter {
             layers: None,
             cut_layer: None,
             forms: BTreeMap::new(),
+            pdfs: BTreeMap::new(),
             issues: BTreeMap::new(),
         }
     }
@@ -330,6 +336,7 @@ impl MarkWriter {
         self.fonts.finish(book, composer)?;
         let mut done = FinishedMarks {
             issues: self.issues.into_values().collect(),
+            sources: self.pdfs.into_values().collect(),
             ..FinishedMarks::default()
         };
         if let Some(layers) = self.layers {
@@ -531,7 +538,14 @@ impl MarkWriter {
             return Ok(found.clone());
         }
         let handle = match source {
-            FormSource::Pdf { .. } => cx.composer.open_source_with(Path::new(path), None)?,
+            FormSource::Pdf { .. } => match self.pdfs.get(path) {
+                Some(&handle) => handle,
+                None => {
+                    let handle = cx.composer.open_source_with(Path::new(path), None)?;
+                    self.pdfs.insert(path.clone(), handle);
+                    handle
+                }
+            },
             FormSource::Image { .. } => {
                 let bytes = fs::read(path).map_err(|e| ComposeError::Io {
                     path: path.clone(),

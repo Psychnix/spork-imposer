@@ -916,10 +916,55 @@ fn mark_files_are_inputs_of_the_output() {
     assert!(matches!(color.location, IssueLoc::Mark { .. }), "{color:?}");
     assert_eq!(color.args.get("file"), Some(&png.display().to_string()));
 
-    // The output must not replace the logo.
+    // The output must not replace the logo …
     req.files[0].path = png.display().to_string();
     let err = run(&req).expect_err("logo as output");
     assert!(matches!(err, ComposeError::OutputIsSource(_)), "{err:?}");
+    // … nor the ICC profile of the output intent, even when told to overwrite.
+    let profile = req.output_intent.as_ref().expect("intent").path.clone();
+    let before = fs::read(&profile).expect("profile");
+    req.files[0].path.clone_from(&profile);
+    req.settings.on_conflict = FileConflict::Overwrite;
+    let err = run(&req).expect_err("profile as output");
+    assert!(matches!(err, ComposeError::OutputIsSource(_)), "{err:?}");
+    assert_eq!(fs::read(&profile).expect("profile"), before);
+}
+
+#[test]
+fn layers_of_pdf_marks_keep_their_visibility() {
+    let dir = temp_dir("compose-mark-layers");
+    let src = bleed_source(&dir);
+    let hidden = dir.join("hidden.pdf");
+    layered_source(&hidden, "Hidden", false);
+    let out = dir.join("out.pdf");
+    let mut req = request(vec![source(1, &src)], &out);
+    let pdf_mark = |x: f64| {
+        mark(MarkGeom::Form {
+            source: FormSource::Pdf {
+                path: hidden.display().to_string(),
+                page: 0,
+            },
+            ctm: Transform::translate(x, 10.0),
+            clip: None,
+        })
+    };
+    let mut sheet = two_up_sheet(true);
+    sheet.front.marks = vec![pdf_mark(10.0), pdf_mark(100.0)];
+    sheet.back.as_mut().expect("back").marks = vec![pdf_mark(10.0)];
+    req.sheets = vec![sheet];
+    req.settings.marks_layer = false;
+    run(&req).expect("compose");
+    let scan = Analyzer::open(&out, None)
+        .and_then(|mut d| d.scan_document())
+        .expect("scan");
+    let layers: Vec<_> = scan
+        .layers
+        .iter()
+        .map(|l| (l.name.as_str(), l.visible))
+        .collect();
+    // Once, though the mark is drawn three times, and still hidden.
+    assert_eq!(layers, [("Hidden", false)]);
+    assert!(check_file(&out).expect("check").is_clean());
 }
 
 #[test]
@@ -951,9 +996,11 @@ fn pdfx_1a_has_no_layers() {
     // Marks are plain content; the label stays.
     let result = run(&req).expect("compose");
     assert!(result.pdfx, "{:?}", result.issues);
-    assert!(analysis(&out).report.layers.is_empty());
+    let plain = analysis(&out);
+    assert!(plain.report.layers.is_empty());
+    assert_eq!(plain.meta.pdf_version, "1.4");
 
-    // Cut lines need their layer: no label.
+    // Cut lines need their layer: no label, and the version of optional content.
     req.cut_layer = true;
     let result = run(&req).expect("compose");
     assert!(!result.pdfx);
@@ -963,4 +1010,7 @@ fn pdfx_1a_has_no_layers() {
             .iter()
             .any(|i| i.args.get("reason").map(String::as_str) == Some("layers"))
     );
+    let layered = analysis(&out);
+    assert!(!layered.report.layers.is_empty());
+    assert_eq!(layered.meta.pdf_version, "1.5");
 }

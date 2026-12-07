@@ -167,6 +167,13 @@ pub fn pdfx_findings(
     let intent_space = intent
         .and_then(|i| i.profile.as_ref())
         .map(|p| p.color_space.trim().to_ascii_uppercase());
+    // PDF/X-1a prints in CMYK (or grey): an RGB or other printing condition does not fit.
+    if standard == PdfStandard::PdfX1a
+        && let Some(space) = intent_space.as_deref()
+        && !matches!(space, "CMYK" | "GRAY")
+    {
+        out.push(not_labeled("intent_color", IssueLoc::Job).arg("color", space));
+    }
 
     for source in sources {
         let at = || IssueLoc::Source { id: source.id };
@@ -255,11 +262,12 @@ fn color_fits(standard: PdfStandard, family: ColorFamily, intent: Option<&str>) 
     use ColorFamily as F;
     match standard {
         PdfStandard::Pdf17 => true,
-        // CMYK, grey and spot colours only.
-        PdfStandard::PdfX1a => matches!(
-            family,
-            F::DeviceGray | F::DeviceCmyk | F::Separation | F::DeviceN
-        ),
+        // CMYK, grey and spot colours only; CMYK needs a CMYK printing condition.
+        PdfStandard::PdfX1a => match family {
+            F::DeviceGray | F::Separation | F::DeviceN => true,
+            F::DeviceCmyk => intent.is_none_or(|i| i == "CMYK"),
+            _ => false,
+        },
         // Device-independent colour is fine; device RGB and CMYK need an intent of their own
         // kind. Without any intent the missing intent is the reason already.
         PdfStandard::PdfX4 => match family {
@@ -489,6 +497,53 @@ mod tests {
         assert!(color_fits(x4, ColorFamily::IccRgb, Some("CMYK")));
         assert!(color_fits(x4, ColorFamily::DeviceGray, Some("CMYK")));
         assert!(!color_fits(PdfStandard::PdfX1a, ColorFamily::IccCmyk, None));
+        assert!(!color_fits(
+            PdfStandard::PdfX1a,
+            ColorFamily::DeviceCmyk,
+            Some("GRAY")
+        ));
+        assert!(color_fits(
+            PdfStandard::PdfX1a,
+            ColorFamily::DeviceGray,
+            Some("GRAY")
+        ));
         assert!(version_above("2.0", "1.6") && !version_above("1.6", "1.6"));
+    }
+
+    #[test]
+    fn pdfx1a_needs_a_cmyk_or_grey_printing_condition() {
+        let a = analysis("1.4", vec![page(&[ColorFamily::DeviceCmyk], false)]);
+        let pages = BTreeSet::from([0]);
+        let sources = [PdfxSource {
+            id: SourceId(uuid::Uuid::from_u128(1)),
+            analysis: &a,
+            pages: &pages,
+        }];
+        let x1a = PdfStandard::PdfX1a;
+        assert!(pdfx_findings(x1a, &sources, Some(&intent("FOGRA39", "CMYK"))).is_empty());
+        let rgb = pdfx_findings(x1a, &sources, Some(&intent("sRGB", "RGB")));
+        assert_eq!(
+            reasons(&rgb),
+            [
+                "W_PDFX_NOT_LABELED:intent_color",
+                "W_PDFX_NOT_LABELED:color"
+            ]
+        );
+        assert_eq!(rgb[0].args["color"], "RGB");
+        // A grey condition is allowed, but CMYK content does not fit it.
+        assert_eq!(
+            reasons(&pdfx_findings(x1a, &sources, Some(&intent("Grey", "GRAY")))),
+            ["W_PDFX_NOT_LABELED:color"]
+        );
+        // PDF/X-4 allows RGB printing conditions.
+        let gray = analysis("1.4", vec![page(&[ColorFamily::DeviceGray], false)]);
+        let sources = [PdfxSource {
+            id: SourceId(uuid::Uuid::from_u128(1)),
+            analysis: &gray,
+            pages: &pages,
+        }];
+        assert!(
+            pdfx_findings(PdfStandard::PdfX4, &sources, Some(&intent("sRGB", "RGB"))).is_empty()
+        );
     }
 }

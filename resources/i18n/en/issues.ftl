@@ -26,6 +26,7 @@ issue-w-spine-width-changed = The spine width has changed.
 issue-w-spine-width-mismatch = The spine width of the cover does not match the body.
 issue-w-pdfx-not-labeled = The output is not labelled { $standard }: { $reason ->
     [output_intent] There is no output intent.
+    [intent_color] The output intent has the colour space { $color }; the standard requires CMYK or grey.
     [encrypted] The source file is encrypted.
     [version] The source file is PDF { $version }; the standard allows less.
     [intent_mismatch] The source file was made for another printing condition.
