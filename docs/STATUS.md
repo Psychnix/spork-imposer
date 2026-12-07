@@ -4,7 +4,7 @@
 
 ## Aktuell
 - **Meilenstein:** M3 PDF-Ebene (Block A, **Opus**), begonnen 2026-12-07.
-- **Gerade:** CLI-Worker-Modus für die Ausgabe, PDF/X-Prüfung, Windows-Ersetzbarkeitstest. Danach Test-Infrastruktur mit QR-Orakel und Abnahme. Nach M3 gibt es keinen Haltepunkt (10.7).
+- **Gerade:** Test-Infrastruktur mit QR-Orakel, danach Abnahme von M3. Nach M3 gibt es keinen Haltepunkt (10.7).
 - **M3 bisher:**
   - 2026-12-07 – **Quellanalyse (6.2):** qpdf-Scanner im Shim (Seitenrahmen, Farbräume, Sonderfarben, Schriften, Transparenz, Überdrucken, Anmerkungen, Ebenen, Ausgabebedingung, PDF/X-Kennung; gezählt wird, was die Inhaltsströme benutzen) plus Objektebene im Render-Worker (Inhaltsbereich, Bilder mit effektiver Auflösung). Ergebnis `SourceAnalysis` mit Quell-Prüfungen, Cache je SHA-256 in `spork-session`, Worker-Protokoll v2 mit Fortschritt und Passwort-Antwort. 1.024 Seiten in 0,2 s.
   - 2026-12-07 – **Bild-Eingang (6.1):** `spork_pdf::image::wrap_image` macht aus JPEG, PNG und TIFF eine Hüll-PDF in physischer Größe (Auflösung aus JFIF, EXIF, pHYs oder TIFF-Tags, sonst die einstellbare Ersatzauflösung, Vorgabe 300 dpi). JPEG bleibt Byte für Byte erhalten, Pixel und Farben werden nicht umgerechnet, ICC-Profile und Alpha (als Soft-Mask) werden übernommen.
@@ -26,6 +26,8 @@
     - Ebenen: „Spork – Marken“ mit Unterebenen je Markenebene (`marks_layer`); Schnittlinien auf Wunsch (`ComposeRequest::cut_layer`) auf „Spork – Schnitt“ als ISO-19593-1-Schritt „Cutting“ in der Sonderfarbe `CutContour`.
     - Neue Meldungen `W_FONT_SUBSTITUTED` und `W_GLYPH_MISSING`. Marken mit einer Ausgabebedingung, die nicht CMYK ist, verhindern die PDF/X-4-Kennung.
     - Tests: Struktur (Teilmengen, Farben, Ebenen, gleiche Bytes) und Render mit PDFium (Registerfarbe, Freistellrand, Text).
+  - 2026-12-07 – **Ausgabe im PDF-Worker:** Protokoll v3 mit `Compose`; `spork_session::compose_in_worker` liefert Fortschritt, „Dateien vorhanden“, Passwortbedarf je Quelle und Abbruch. Abbrechen schließt die Standardeingabe des Workers; er hört nach der nächsten Seite auf und hinterlässt keine Datei (Nachtrag zu ADR-0019). Die PDF/X-Voraussetzungen prüft `spork_model::compose::pdfx_findings` ohne Worker.
+    - Test „Quelle ersetzbar bei offenem Auftrag“: Nach Analyse und Ausgabe hält der PDF-Worker keine Datei; der Render-Worker hält Dokumente offen, lässt sie aber ersetzen und löschen. Läuft in der CI auf allen Systemen, entscheidend unter Windows.
 
 ## Erledigt
 Einzelheiten zu M0 und M1: `docs/status-archive/2026-12-m0-m1.md`, zu M2: `docs/status-archive/2026-12-m2.md`.

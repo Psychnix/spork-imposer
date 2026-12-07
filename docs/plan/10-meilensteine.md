@@ -76,7 +76,7 @@
   - [x] Komposition (6.4 Punkte 1–11), Ausgabevarianten, reproduzierbarer Modus, Fortschritt/Abbruch, atomares Schreiben.
   - [x] Marken-Content-Builder: Pfade, Text (skrifa + subsetter + Type0), Barcodes (spork-barcode), Farben (Separation /All, Spot, CMYK, Tönung), Überdrucken, Freistellrand, OCG-Ebenen.
   - [x] OFL-Schriften in `resources/fonts` + Lizenzdateien.
-  - [ ] Aus dem Review: CLI-Grundgerüst mit Worker-Modus (ADR-014); Shaping und Schriftwahl; `UserUnit` für große Bögen; PDF/X-Voraussetzungsprüfung; Test „Quelle ersetzbar bei offenem Auftrag“ in der Windows-CI.
+  - [x] Aus dem Review: CLI-Grundgerüst mit Worker-Modus (ADR-014); Shaping und Schriftwahl; `UserUnit` für große Bögen; PDF/X-Voraussetzungsprüfung; Test „Quelle ersetzbar bei offenem Auftrag“ in der Windows-CI.
   - [ ] Test-Infrastruktur: Struktur-Assertions, `qpdf --check`-Runner, Render-Diff, **QR-Orakel** (Render + rxing-Decode je Nutzen).
 - **Abnahme:** QR-Orakel grün für 2-up/4-up/8-up inkl. Rotationen & Rotate/UserUnit-Fixtures; PDF/X-4-Strukturchecks; Export-Benchmark im Budget.
 
