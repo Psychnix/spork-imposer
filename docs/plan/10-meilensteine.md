@@ -41,8 +41,8 @@
   - [x] ↳ Sonnet-Subagent: libzint mit Quellen im Repo, gebaut mit `cc` ohne PNG-Ausgabe (ADR-018), + QR als Vektorpfad in die Spike-PDF.
   - [x] ↳ Sonnet-Subagent: CI-Skelett (`ci.yml`, Caching), `deny.toml` nach 9.5, Matrix Linux/Windows/macOS bei jedem PR (9.5). (Von Opus selbst geschrieben, siehe STATUS.)
   - [x] ↳ Sonnet-Subagent: `xtask gen-fixtures` v0 (10 Basis-Fixtures mit QR/Seitenzahl/Anschnittrahmen nach 9.3).
-  - [ ] **Design-Prototyp** (7.12): Opus legt Aufbau und Gestaltung fest, ein Sonnet-Subagent baut ihn im gewählten Toolkit; die CI baut ihn für alle drei Systeme; Feedback in Kap. 07 einarbeiten.
-    - Stand: gebaut (`prototype/`), in den CI-Paketen, Lücken in `docs/specs/design-prototyp.md` Abschnitt 10. Gestaltungsvorschläge des Projektinhabers geprüft und als U1–U11 in Kap. 07 eingearbeitet (`docs/specs/ui-vorschlaege.md`); der Prototyp folgt in M6b.
+  - [x] **Design-Prototyp** (7.12): Opus legt Aufbau und Gestaltung fest, ein Sonnet-Subagent baut ihn im gewählten Toolkit; die CI baut ihn für alle drei Systeme; Feedback in Kap. 07 einarbeiten.
+    - Ergebnis: gebaut (`prototype/`), in den CI-Paketen, Lücken in `docs/specs/design-prototyp.md` Abschnitt 10. Die Gestaltungsvorschläge des Projektinhabers gelten als seine Rückmeldung (Abnahmepunkt 1, 2026-12-07); sie sind geprüft und als U1–U11 in Kap. 07 eingearbeitet (`docs/specs/ui-vorschlaege.md`). Der Prototyp übernimmt sie in M6b.
   - [x] **Entscheidungstor mit festen Kriterien:**
     1. Canvas mit 64 Nutzen läuft auf allen drei Systemen mit mindestens 50 Bildern pro Sekunde.
     2. Das erste Vorschaubild steht nach höchstens 300 ms.
@@ -53,6 +53,7 @@
     - Gewählt wird der Kandidat, der 1, 2, 3 und 5 auf allen Systemen erfüllt. Erfüllen beide, entscheiden Texteingabe, HiDPI, Aufwand fürs Docking und Lizenz. Erfüllt keiner, entscheidet der Projektinhaber am Abnahmepunkt 1 über Abstriche; eine Web-Engine bleibt ausgeschlossen (ADR-0017). Fällt 4 durch → lopdf statt qpdf (ADR-004).
 - **Abnahme:** CI grün; Spike-PDF valide mit sichtbarem Anschnitt; Messwerte und Tor-Entscheidung in den ADRs; Prototyp vom Projektinhaber kommentiert.
 - **Halt (Abnahmepunkt 1):** Rückmeldung des Projektinhabers zu Prototyp und Tor abwarten.
+  - Abgeschlossen 2026-12-07: Tor entschieden (egui, ADR-0013), Rückmeldung zum Prototyp eingearbeitet, Standard-Akzentfarbe bestätigt.
 
 ### M2 – Kernmodell, Ausdrücke, Bibliothek, Session `[OPUS]` · L
 - **Kontext-Einstieg:** `00-index`, `04-domaenenmodell`, `03-architektur` (3.4, 3.6).

@@ -5,7 +5,7 @@
 ## 1 Entscheidungen
 - **Gestaltungsrichtung „Neutrales Pult“** in Dunkel und Hell (Wahl des Projektinhabers). Alle Bedienflächen sind unbunt und liegen in der Helligkeit dicht beieinander. Halt geben Feldkanten, die Unterstreichung des aktiven Tabs und die gefüllte Hauptschaltfläche. Der Bogen bleibt der einzige helle, große Gegenstand im Fenster.
 - **Akzentfarbe getrennt vom Thema:** unter „Darstellung“ stehen „Thema“ und „Akzentfarbe“ als zwei Einstellungen. Jedes Thema merkt sich seine Akzentfarbe. Beides wirkt sofort bei offenem Auftrag (7.1 Nr. 14).
-- **Zehn Akzentfarben:** Limette, Orange, Hellblau, Dunkelblau, Pink, Ocker (vom Projektinhaber gewünscht), Türkis, Violett, Smaragdgrün und Koralle. Standard: Hellblau im Thema Dunkel, Dunkelblau im Thema Hell (vorläufig, Projektinhaber kann ändern).
+- **Zehn Akzentfarben:** Limette, Orange, Hellblau, Dunkelblau, Pink, Ocker (vom Projektinhaber gewünscht), Türkis, Violett, Smaragdgrün und Koralle. Standard: Hellblau im Thema Dunkel, Dunkelblau im Thema Hell (vom Projektinhaber am Abnahmepunkt 1 bestätigt); mit Hellblau erscheinen Hinweise im Thema Dunkel violett (3.1).
 - **Statusfarben weichen aus** (Entscheidung des Projektinhabers): Ähnelt die aktive Akzentfarbe einer Statusfarbe, gilt für diese Statusfarbe ein festes Ausweichpaar, solange die Akzentfarbe aktiv ist. Betroffen sind Smaragdgrün, Koralle, Hellblau und Ocker (Regel in 3.1, Anforderung U11).
 - Verworfen: die zweite Richtung „Klare Konturen“ (härtere Flächenstufen, violetter Fokus).
 
