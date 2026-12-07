@@ -36,8 +36,8 @@ pub enum SaveError {
         /// The file.
         path: PathBuf,
     },
-    /// A file of another kind has this name.
-    #[error("{} already holds another kind of asset", path.display())]
+    /// Another entry of the layer was loaded from this file.
+    #[error("{} already holds another entry of the library", path.display())]
     NameTaken {
         /// The file.
         path: PathBuf,
@@ -237,37 +237,57 @@ fn file_path(data: &LayerData, dir: &str, file: &str) -> PathBuf {
         .join(file)
 }
 
+/// Saves `asset` into `data`. An asset loaded from this layer keeps its file, whatever its
+/// name; a new one goes to `<kind dir>/<id>.json`, unless another entry of the layer was
+/// loaded from there.
 pub(crate) fn write_asset(
     data: &LayerData,
     asset: &Asset,
-    known: Option<ContentHash>,
 ) -> Result<(PathBuf, ContentHash), SaveError> {
     let r = asset.asset_ref();
-    let path = file_path(data, kind_dir(r.kind), &format!("{}.json", r.id));
-    if known.is_none()
-        && data
-            .assets
-            .iter()
-            .any(|(other, s)| other.kind != r.kind && s.path.as_deref() == Some(path.as_path()))
-    {
-        return Err(SaveError::NameTaken { path });
-    }
+    let existing = data.assets.get(&r);
+    let path = match existing.and_then(|s| s.path.clone()) {
+        Some(path) => path,
+        None => {
+            let path = file_path(data, kind_dir(r.kind), &format!("{}.json", r.id));
+            if data
+                .assets
+                .iter()
+                .any(|(other, s)| *other != r && s.path.as_deref() == Some(path.as_path()))
+            {
+                return Err(SaveError::NameTaken { path });
+            }
+            path
+        }
+    };
     let text = to_file_string(&AssetFile::new(asset.clone()));
-    let hash = write_checked(&path, &text, known)?;
+    let hash = write_checked(&path, &text, existing.and_then(|s| s.file_hash))?;
     Ok((path, hash))
 }
 
+/// Saves `template` into `data`; same file rules as [`write_asset`].
 pub(crate) fn write_template(
     data: &LayerData,
     template: &JobTemplate,
-    known: Option<ContentHash>,
 ) -> Result<(PathBuf, ContentHash), SaveError> {
-    let path = file_path(
-        data,
-        TEMPLATE_DIR,
-        &format!("{}.spork-template", template.id),
-    );
+    let existing = data.templates.get(&template.id);
+    let path = match existing.and_then(|s| s.path.clone()) {
+        Some(path) => path,
+        None => {
+            let path = file_path(
+                data,
+                TEMPLATE_DIR,
+                &format!("{}.spork-template", template.id),
+            );
+            if data.templates.iter().any(|(other, s)| {
+                *other != template.id && s.path.as_deref() == Some(path.as_path())
+            }) {
+                return Err(SaveError::NameTaken { path });
+            }
+            path
+        }
+    };
     let text = to_file_string(template);
-    let hash = write_checked(&path, &text, known)?;
+    let hash = write_checked(&path, &text, existing.and_then(|s| s.file_hash))?;
     Ok((path, hash))
 }

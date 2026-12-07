@@ -235,17 +235,17 @@ impl Library {
             .collect()
     }
 
-    /// Saves an asset into a layer as one file, written atomically. A file changed on disk
-    /// since it was loaded is not overwritten ([`SaveError::ChangedOnDisk`]); offer to save a
-    /// copy under a new id instead.
+    /// Saves an asset into a layer as one file, written atomically. An asset loaded from the
+    /// layer keeps its file, whatever its name; a new one is written as `<id>.json`. A file
+    /// changed on disk since it was loaded is not overwritten ([`SaveError::ChangedOnDisk`]);
+    /// offer to save a copy under a new id instead.
     ///
     /// # Errors
     /// When the layer is not writable, the file changed on disk, or writing fails.
     pub fn save(&mut self, asset: Asset, layer: Layer) -> Result<PathBuf, SaveError> {
         let data = self.writable_layer(layer)?;
         let r = asset.asset_ref();
-        let known = data.assets.get(&r).and_then(|s| s.file_hash);
-        let (path, file_hash) = store::write_asset(data, &asset, known)?;
+        let (path, file_hash) = store::write_asset(data, &asset)?;
         data.assets.insert(
             r,
             Stored {
@@ -267,8 +267,7 @@ impl Library {
         layer: Layer,
     ) -> Result<PathBuf, SaveError> {
         let data = self.writable_layer(layer)?;
-        let known = data.templates.get(&template.id).and_then(|s| s.file_hash);
-        let (path, file_hash) = store::write_template(data, &template, known)?;
+        let (path, file_hash) = store::write_template(data, &template)?;
         data.templates.insert(
             template.id.clone(),
             Stored {

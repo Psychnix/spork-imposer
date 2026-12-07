@@ -191,6 +191,45 @@ fn saving_is_atomic_and_refuses_foreign_changes() {
     }
 }
 
+#[test]
+fn saving_keeps_the_file_an_asset_was_loaded_from() {
+    let user = scratch("save-renamed");
+    write(
+        &user,
+        "papers/mein-papier.json",
+        &paper("paper.x", "X", 120.0),
+    );
+    let dirs = LibraryDirs {
+        team: Vec::new(),
+        user: Some(user.clone()),
+    };
+    let mut lib = Library::load(&dirs);
+    assert!(lib.problems().is_empty(), "{:?}", lib.problems());
+
+    let path = lib
+        .save(paper("paper.x", "X2", 120.0), Layer::User)
+        .unwrap();
+    assert_eq!(path, user.join("papers/mein-papier.json"));
+    assert!(!user.join("papers/paper.x.json").exists());
+    let reloaded = Library::load(&dirs);
+    assert!(reloaded.problems().is_empty(), "{:?}", reloaded.problems());
+    assert_eq!(
+        reloaded
+            .get(&aref(AssetKind::Paper, "paper.x"))
+            .unwrap()
+            .name(),
+        "X2"
+    );
+
+    // A new asset whose usual file name holds another entry is refused.
+    write(&user, "papers/paper.y.json", &paper("paper.z", "Z", 90.0));
+    let mut lib = Library::load(&dirs);
+    let err = lib
+        .save(paper("paper.y", "Y", 120.0), Layer::User)
+        .unwrap_err();
+    assert!(matches!(err, SaveError::NameTaken { .. }), "{err}");
+}
+
 fn job_with_paper_and_marks(paper_id: &str, set: &str) -> Job {
     let mut job = Job::new(Uuid::from_u128(1).into());
     let mut product = Product::new(
