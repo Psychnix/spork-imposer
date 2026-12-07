@@ -29,6 +29,7 @@
 - 2026-12-06 – **Review-Befunde in PR #1** behoben: Der Render-Worker lehnt Vorschaubilder über einem IPC-Rahmen ab, statt sich zu beenden; der Slint-Spike prüft den Bundsteg-Bereich und behält die Skalierung je Fenster. Die Linux-Untergrenze nennt jetzt libxkbcommon (ohne sie bricht der Start unter X11 ab). Die Spike-Messung trennt erstes Bild und Worker-Start. `spork-qpdf` schreibt die Ausgabe erst in eine Teildatei daneben und ersetzt das Ziel nur nach vollständigem Schreiben (Plan 6.5, vorgezogen aus M3); ein Ziel, das eine offene Quelle ist, lehnt es ab, weil qpdf Quell-Streams erst beim Schreiben liest.
 - 2026-12-06 – **Design-Prototyp** (Sonnet-Subagent, geprüft): klickbarer Prototyp in egui (`prototype/`, `spork-prototype`) mit Beispielauftrag, Bogenansicht mit Maßketten, Inspector mit Herkunftssymbolen, Befehlspalette und Tastaturbedienung; 32 Tests, acht Bild-Snapshots. Die CI legt ihn in die Spike-Pakete; die Prüfliste hat dafür einen eigenen Abschnitt. Lücken: Spec Abschnitt 10.
 - 2026-12-06 – **CI grün auf allen drei Systemen;** mit Cache dauert ein Lauf 7 min 43 s, ohne Cache unter Windows 34 min. Ergebnisse in den ADRs: 0004, 0005, 0014 und 0018 akzeptiert (0005 mit offener macOS-Untergrenze); Bild-Snapshots stimmen auf allen Systemen überein; Spike-PDFs bytegleich. Entscheidungstor ausgewertet, soweit ohne echte Rechner möglich (ADR-0013).
+- 2026-12-07 – **Gestaltungsvorschläge des Projektinhabers** geprüft und eingearbeitet: Richtung „Neutrales Pult“ (unbunte Flächen), Akzentfarbe getrennt vom Thema (acht Farben; Smaragdgrün und Koralle verworfen, weil sie Statusfarben gleichen), zehn Anforderungen U1–U10 mit Abnahmetests in `docs/specs/ui-vorschlaege.md`, eingearbeitet in Kap. 07/07b, Token-Werte in `docs/specs/design-prototyp.md`, vier neue Glossarbegriffe.
 - 2026-12-06 – **Toolkit egui** (Entscheidung des Projektinhabers am Abnahmepunkt 1, ADR-0013 akzeptiert): Auf dem Windows-Rechner des Projektinhabers (GTX 1060) laufen beide Kandidaten maximiert mit 60 fps. Slint startet schneller, egui läuft dafür auf allen Systemen, auch ohne OpenGL-Treiber. Das erste Vorschaubild verfehlt bei beiden 300 ms (egui 628–899 ms); das ist Aufgabe für M7. Der Slint-Spike ist entfernt.
 - 2026-12-06 – **macOS-Untergrenze 13** (Entscheidung des Projektinhabers): Die vorgebauten PDFium-Binaries verlangen macOS 13. Deployment-Target 13.0 in `.cargo/config.toml` und CI; 0.2, 1.5, 9 und ADR-0005 angepasst.
 - 2026-12-06 – **`SECURITY.md`** (DE/EN): Meldung über GitHubs privates Melden von Sicherheitslücken, das im Repo eingeschaltet ist.
@@ -43,7 +44,7 @@
 
 ## Offene Punkte
 Zum Abnahmepunkt 1:
-- **Design-Prototyp kommentieren** (`spork-prototype` im Spike-Paket, Prüfliste Schritte 19–23).
+- **Design-Prototyp:** Gestaltungsvorschläge sind eingearbeitet; offen ist, ob der Projektinhaber den Prototyp selbst noch kommentiert (Prüfliste Schritte 19–23), und die Standard-Akzentfarbe (vorläufig Hellblau/Dunkelblau).
 - **Ruleset für `main` aktivieren** (Projektinhaber, GitHub-Einstellungen): Pflicht-Checks Lint, drei Testjobs und „Same bytes“.
 
 Später:

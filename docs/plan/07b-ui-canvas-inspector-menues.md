@@ -4,7 +4,8 @@
 
 ## 7.5 Canvas
 - **Ansichtsmodi:** Bogen (Vorder | Rück | **nebeneinander** | durchscheinend) · Übersicht (alle Bögen im Raster) · Leseansicht (Doppelseiten in Lesereihenfolge) · Ausschießmuster (Drahtgitter, riesige Seitenzahlen; in Vorlagen ohne feste Seitenzahl vom Ende gezählt: „n“, „n−1“ …) · Ausgabevorschau (exakt gerendert) · Separationen · 3D (verlinkt).
-- **Overlays (einzeln schaltbar, Preset „Minimal/Standard/Alles“):** Vorschaubilder ↔ Drahtgitter, Seitenzahlen/Folio + Quellseite, Anschnitt, Stege/Maße, Schnittlinien, Falzlinien, Marken, druckbarer Bereich, Greiferrand + Anlage-Pfeil, Laufrichtungs-Pfeil, Bundzuwachs-Pfeile mit Werten, Kopf-Markierung („Kopf“-Dreieck), Lineale, Hilfslinien, Raster, Prüf-Badges.
+- **Vorder- und Rückseite:** In „nebeneinander“ haben beide Seiten denselben Maßstab und eine gekoppelte Navigation; die Lage von Anlage, Greiferrand und Kopf liefert die Engine. Unter einer Mindestbreite stehen beide untereinander (U2).
+- **Einblendungen (Overlays; einzeln schaltbar, Preset „Minimal/Standard/Alles“):** Vorschaubilder ↔ Drahtgitter, Seitenzahlen/Folio + Quellseite, Anschnitt, Stege/Maße, Schnittlinien, Falzlinien, Marken, druckbarer Bereich, Greiferrand + Anlage-Pfeil, Laufrichtungs-Pfeil, Bundzuwachs-Pfeile mit Werten, Kopf-Markierung („Kopf“-Dreieck), Lineale, Hilfslinien, Raster, Prüf-Badges.
 - **Direkte Manipulation:**
   - Steg ziehen → ändert den passenden Modellwert (z. B. `StripCellParams.cut_gutter_h`), symmetrisch mit `Alt`; Rand/Blockausrichtung ziehen; Zeilen/Spalten-Griffe.
   - Seite aus Seiten-Panel auf Nutzen ziehen = zuweisen (auf Mehrfachauswahl = allen); Nutzen auf Nutzen = Seiten tauschen.
@@ -18,7 +19,7 @@
 - **Lineal-Ursprung** wählbar: Bogen, Platte oder druckbarer Bereich; unten links oder oben links. So stimmen die Koordinaten mit Standbogen, Plattenmaß oder Maschinenanzeige überein.
 - **Trackpad:** Zwei-Finger-Verschieben und Pinch-Zoom.
 - **Große Aufträge:** Die Übersicht ist virtualisiert (500 Bögen und mehr); Thumbnails laden nach.
-- **Overlay-Farben** sind für Farbfehlsichtige unterscheidbar gewählt und einstellbar.
+- **Overlay-Farben** sind für Farbfehlsichtige unterscheidbar gewählt und einstellbar. Linien unterscheiden sich zusätzlich in der Form: Schnittlinie durchgezogen, Falzlinie gestrichelt, Greiferrand schraffiert. Maßlinien über Seiteninhalten haben einen schwarz-weißen Saum, ihre Beschriftung steht auf einer festen Fläche (U2).
 - **Ausgabevorschau** trägt den festen Hinweis „Farbe nicht verbindlich“.
 
 ## 7.6 Inspector – Sektionen je Kontext (alle Felder mit Herkunftssymbolen, „Erweitert“ eingeklappt)
@@ -32,6 +33,7 @@
 - **Marke:** Typ · Anker (9-Punkt + Referenz) · Offset · Wiederholung · Sichtbarkeit/Bedingung (Ausdruck mit Autovervollständigung) · Drehung (Rückseite abweichend) · Versatz je Bogen und Falzbogen (Ausdruck) · Farbe (Registerfarbe/CMYK/Sonderfarbe/Tönung) · Strich/Größe · Text-Template mit Variablen-Autovervollständigung (`{` öffnet Liste) · Ebene · über/unter dem Seiteninhalt · Freistellrand · Überdrucken.
 - **Ausgabe:** siehe Ausgabe-Panel (gleiche Komponenten).
 - **Feldkomponenten:** `NumberField` (Einheit, Ausdrücke, Wert ändern durch Ziehen am Label, Pfeiltasten mit `Shift`×10/`Alt`×0,1, Reset), `LinkedInsets` (Kettensymbol), `Segmented` mit Pictogrammen, `Anchor9`, `ColorField`, `TemplateField`, `PageRefField`, `PresetHeader` (Preset wählen/speichern/zurücksetzen), Mehrfachauswahl zeigt „gemischt“.
+- **Herkunft und Zurücksetzen (U3):** Das Herkunftssymbol steht in jeder Zeile an derselben Stelle; `✎` ist eine Schaltfläche (24 × 24 px, Name „<Feld> auf Automatik zurücksetzen“). Prüfmeldungen zum Feld stehen getrennt davon unter dem Feld. Ein ungültiger Ausdruck lässt die Vorschau beim letzten gültigen Wert, `Esc` verwirft den Entwurf. Bei schmalem Dock steht die Beschriftung über der Eingabe.
 - **Kontextmenü jedes Feldes:** **Als Vorlagenparameter freigeben** · Ausdruck bearbeiten · Berechneten Wert wiederherstellen · Hilfe zu diesem Feld (`F1`).
 
 ## 7.7 Menüstruktur (vollständig, 1.0)

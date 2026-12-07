@@ -109,3 +109,7 @@
 | Trennbalken | Splitter | Verschiebbare Grenze zwischen zwei angedockten Panels |
 | Bedienhilfen-Baum | Accessibility tree | Baum aus Rollen, Namen und Werten aller Bedienelemente, den Bildschirmleser und Oberflächentests lesen |
 | Immediate Mode | Immediate mode | Bauart eines GUI-Toolkits, das die Oberfläche in jedem Bild neu aus dem Programmzustand aufbaut (egui, ADR-0013) |
+| Einblendung | Overlay | Einzeln schaltbare Hilfsdarstellung im Canvas, z. B. Maße, Schnittlinien, Greiferrand (7.5) |
+| Kostenindex | Cost index | Relative Kosten einer Layout-Variante; 100 ist die günstigste der angezeigten Varianten (U7) |
+| Akzentfarbe | Accent color | Farbe für Fokus, aktive Tabs und Hauptschaltflächen; getrennt vom Thema wählbar, nie für Status (7.9) |
+| Quellseite | Source page | Seite in ihrer Quelldatei, im Unterschied zur Seite im Auftrag (U4) |

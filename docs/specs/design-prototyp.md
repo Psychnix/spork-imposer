@@ -1,6 +1,6 @@
 # Spec: Design-Prototyp (M1, Plan 7.12)
 
-> Verfasst von Opus in M1. Umsetzung durch einen Sonnet-Subagenten in egui (vorläufige Wahl, ADR-0013). Grundlage: Kap. 07 (7.1–7.3, 7.8, 7.9, 7.12). Der Prototyp ist klickbar, zeigt Beispieldaten und hat keine Engine. Er dient dem Projektinhaber am Abnahmepunkt 1 als Anschauung; sein Feedback fließt in Kap. 07, bevor in M6b die Specs entstehen.
+> Verfasst von Opus in M1. Umsetzung durch einen Sonnet-Subagenten in egui (ADR-0013). Grundlage: Kap. 07 (7.1–7.3, 7.8, 7.9, 7.12). Der Prototyp ist klickbar, zeigt Beispieldaten und hat keine Engine. Er dient dem Projektinhaber am Abnahmepunkt 1 als Anschauung; sein Feedback fließt in Kap. 07, bevor in M6b die Specs entstehen.
 
 ## 1 Rahmen
 - **Programm:** Crate `prototype/` (Paket `spork-prototype`, Programm `spork-prototype`). Kein Zugriff auf Engine, Session oder Worker. Alle Daten stehen als Konstanten in `prototype/src/sample.rs`.
@@ -21,28 +21,44 @@ Abstände im 4-px-Raster: `space-1` 4 · `space-2` 8 · `space-3` 12 · `space-4
 
 Typografie (Inter): `text-xs` 11/16 · `text-sm` 12/16 (Feldbeschriftungen, Tabellen) · `text-md` 13/20 (Standard) · `text-lg` 15/22 (Panel-Überschriften) · `text-xl` 18/26 (Schnellstart-Überschriften). Gewichte 400 und 600.
 
+Farben nach der Gestaltungsrichtung „Neutrales Pult“ (`ui-vorschlaege.md`, Stand Abnahmepunkt 1). Der Prototyp zeigt noch die ersten, leicht bläulichen Werte; er wird in M6b angepasst.
+
 | Token | Dunkel | Hell | Verwendung |
 |---|---|---|---|
-| `surface-0` | `#15171b` | `#eef0f3` | Fensterhintergrund, Docks |
-| `surface-1` | `#1c1f25` | `#ffffff` | Panels |
-| `surface-2` | `#252932` | `#f6f7f9` | Felder, Karten |
-| `surface-3` | `#2f3440` | `#e6e9ee` | Hover, gewählte Zeile |
-| `border` | `#454c5a` | `#c3c9d2` | Trennlinien (rein dekorativ) |
-| `border-strong` | `#737b8c` | `#848b97` | Feldränder, Fokus-unabhängige Umrisse (≥ 3:1) |
-| `text-primary` | `#e9ecf1` | `#191c23` | Text |
-| `text-secondary` | `#a9b0bd` | `#555d6b` | Beschriftungen, Hinweise |
-| `accent` | `#5b9bff` | `#1f5fd6` | Fokus, aktive Tabs, primäre Schaltfläche |
-| `on-accent` | `#0b1220` | `#ffffff` | Text auf `accent` |
+| `surface-0` | `#171717` | `#eeeeee` | Fensterhintergrund, Leisten, Docks |
+| `surface-1` | `#202020` | `#ffffff` | Panels |
+| `surface-2` | `#292929` | `#f5f5f5` | Felder, Karten |
+| `surface-3` | `#343434` | `#e6e6e6` | Hover, gewählte Zeile |
+| `border` | `#4c4c4c` | `#c8c8c8` | Trennlinien (rein dekorativ) |
+| `border-strong` | `#858585` | `#727272` | Feldkanten, Umrisse (≥ 3 : 1) |
+| `text-primary` | `#ececec` | `#1c1c1c` | Text |
+| `text-secondary` | `#b0b0b0` | `#5c5c5c` | Beschriftungen, Hinweise |
+| `accent` | Akzentfarbe | Akzentfarbe | Fokusring, Unterstreichung aktiver Tabs, Kontur der Hauptschaltfläche |
+| `accent-fill` | Akzentfarbe | Akzentfarbe | Füllung der Hauptschaltfläche |
+| `on-accent` | Akzentfarbe | Akzentfarbe | Text auf `accent-fill` |
 | `danger` | `#ff7b7b` | `#b42323` | Fehler |
 | `warning` | `#f5c04f` | `#8a5a00` | Warnungen |
 | `info` | `#6cbcff` | `#14679f` | Hinweise |
-| `success` | `#4fd093` | `#17774a` | Erfolg, „Quelle ok“ |
+| `success` | `#4fd093` | `#157046` | Erfolg, „Quelle ok“ |
 | `canvas-bg` | `#3c3c3c` | `#8c8c8c` | Canvas-Hintergrund, farbneutral |
 | `paper` | `#ffffff` | `#ffffff` | Bogen |
 | `canvas-selection` | `#1f5fd6` | `#1f5fd6` | Auswahl im Canvas, 2 px mit 1 px weißem Außensaum |
 | `register` | `#000000` | `#000000` | Marken in Registerfarbe |
 
-Kontraste (berechnet): Text auf allen Flächen ≥ 4,5 : 1; `accent` als Textfarbe nur auf `surface-0` bis `surface-2`. Statusfarben nie allein: immer mit Symbol und Text (7.1 Nr. 10).
+Akzentfarben (Standard: Hellblau im Thema Dunkel, Dunkelblau im Thema Hell). `on-accent` ist `#101010`, bei Dunkelblau `#ffffff`. Kontraste sind das Minimum gegen `surface-0` bis `surface-3`; wo `accent-fill` unter 3 : 1 bleibt, bekommt die Schaltfläche eine 2-px-Kontur in `accent`.
+
+| Akzentfarbe | `accent-fill` | `accent` Dunkel | `accent` Hell | Text auf Füllung |
+|---|---|---|---|---|
+| Limette (Lime) | `#abe33b` (8,17 / 1,22) | `#abe33b` (8,17) | `#526d00` (4,74) | 12,49 |
+| Orange (Orange) | `#ff9b42` (5,94 / 1,68) | `#ff9b42` (5,94) | `#a34a00` (4,76) | 9,08 |
+| Hellblau (Light blue) | `#78c7fa` (6,73 / 1,48) | `#78c7fa` (6,73) | `#1479a6` (3,90) | 10,28 |
+| Dunkelblau (Dark blue) | `#2449a8` (1,54 / 6,49) | `#839fff` (4,96) | `#2449a8` (6,49) | 8,10 |
+| Pink (Pink) | `#f675ba` (4,84 / 2,06) | `#f675ba` (4,84) | `#a52772` (5,37) | 7,40 |
+| Ocker (Ochre) | `#d6ac59` (5,87 / 1,70) | `#d6ac59` (5,87) | `#795a1c` (5,11) | 8,97 |
+| Türkis (Turquoise) | `#4dd8ce` (7,13 / 1,40) | `#4dd8ce` (7,13) | `#006d68` (4,97) | 10,90 |
+| Violett (Violet) | `#ba9af5` (5,35 / 1,86) | `#ba9af5` (5,35) | `#6837a0` (6,37) | 8,18 |
+
+Kontraste (berechnet, Minimum gegen `surface-0` bis `surface-3`): `text-primary` 10,5 : 1 (Dunkel) und 13,7 : 1 (Hell), `text-secondary` 5,7 : 1 und 5,4 : 1, `border-strong` 3,4 : 1 und 3,9 : 1, Statusfarben mindestens 4,75 : 1. Papier zu Canvas 11,0 : 1 (Dunkel) und 3,4 : 1 (Hell), Auswahlkontur zu Papier 5,7 : 1. `accent` ist nie Textfarbe. Statusfarben nie allein: immer mit Symbol und Text (7.1 Nr. 10).
 
 Fokus: 2 px `accent`, 2 px Abstand, auf jedem bedienbaren Element sichtbar.
 
