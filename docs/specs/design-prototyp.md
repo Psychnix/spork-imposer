@@ -45,7 +45,7 @@ Farben nach der Gestaltungsrichtung „Neutrales Pult“ (`ui-vorschlaege.md`, S
 | `canvas-selection` | `#1f5fd6` | `#1f5fd6` | Auswahl im Canvas, 2 px mit 1 px weißem Außensaum |
 | `register` | `#000000` | `#000000` | Marken in Registerfarbe |
 
-Akzentfarben (Standard: Hellblau im Thema Dunkel, Dunkelblau im Thema Hell). `on-accent` ist `#101010`, bei Dunkelblau `#ffffff`. Kontraste sind das Minimum gegen `surface-0` bis `surface-3`; wo `accent-fill` unter 3 : 1 bleibt, bekommt die Schaltfläche eine 2-px-Kontur in `accent`.
+Zehn Akzentfarben (Standard: Hellblau im Thema Dunkel, Dunkelblau im Thema Hell). `on-accent` ist `#101010`, bei Dunkelblau `#ffffff`. Kontraste sind das Minimum gegen `surface-0` bis `surface-3`; wo `accent-fill` unter 3 : 1 bleibt, bekommt die Schaltfläche eine 2-px-Kontur in `accent`.
 
 | Akzentfarbe | `accent-fill` | `accent` Dunkel | `accent` Hell | Text auf Füllung |
 |---|---|---|---|---|
@@ -57,8 +57,19 @@ Akzentfarben (Standard: Hellblau im Thema Dunkel, Dunkelblau im Thema Hell). `on
 | Ocker (Ochre) | `#d6ac59` (5,87 / 1,70) | `#d6ac59` (5,87) | `#795a1c` (5,11) | 8,97 |
 | Türkis (Turquoise) | `#4dd8ce` (7,13 / 1,40) | `#4dd8ce` (7,13) | `#006d68` (4,97) | 10,90 |
 | Violett (Violet) | `#ba9af5` (5,35 / 1,86) | `#ba9af5` (5,35) | `#6837a0` (6,37) | 8,18 |
+| Smaragdgrün (Emerald) | `#56d590` (6,71 / 1,49) | `#56d590` (6,71) | `#146b42` (5,24) | 10,25 |
+| Koralle (Coral) | `#ff8279` (5,17 / 1,93) | `#ff8279` (5,17) | `#ae3b41` (4,81) | 7,90 |
 
-Kontraste (berechnet, Minimum gegen `surface-0` bis `surface-3`): `text-primary` 10,5 : 1 (Dunkel) und 13,7 : 1 (Hell), `text-secondary` 5,7 : 1 und 5,4 : 1, `border-strong` 3,4 : 1 und 3,9 : 1, Statusfarben mindestens 4,75 : 1. Papier zu Canvas 11,0 : 1 (Dunkel) und 3,4 : 1 (Hell), Auswahlkontur zu Papier 5,7 : 1. `accent` ist nie Textfarbe. Statusfarben nie allein: immer mit Symbol und Text (7.1 Nr. 10).
+Ausweichpaare für Statusfarben (Regel in `ui-vorschlaege.md` 3.1). Sie ersetzen die Statusfarbe, solange die genannte Akzentfarbe aktiv ist; in Klammern der Kontrast als Minimum gegen `surface-0` bis `surface-3`.
+
+| Akzentfarbe | Statusfarbe | Ausweichpaar | Dunkel | Hell |
+|---|---|---|---|---|
+| Smaragdgrün | `success` | Gelbgrün | `#b0e04a` (8,07) | `#4d6a00` (4,98) |
+| Koralle | `danger` | Himbeerrot | `#ff70a6` (4,81) | `#8f0046` (7,46) |
+| Hellblau | `info` | Violett | `#b092f7` (4,92) | `#5b3bb0` (6,24) |
+| Ocker | `warning` | Orange | `#ff8c1a` (5,35) | `#a34a00` (4,76) |
+
+Kontraste (berechnet, Minimum gegen `surface-0` bis `surface-3`): `text-primary` 10,5 : 1 (Dunkel) und 13,7 : 1 (Hell), `text-secondary` 5,7 : 1 und 5,4 : 1, `border-strong` 3,4 : 1 und 3,9 : 1, Statusfarben samt Ausweichpaaren mindestens 4,75 : 1. Papier zu Canvas 11,0 : 1 (Dunkel) und 3,4 : 1 (Hell), Auswahlkontur zu Papier 5,7 : 1. `accent` ist nie Textfarbe. Statusfarben nie allein: immer mit Symbol und Text (7.1 Nr. 10).
 
 Fokus: 2 px `accent`, 2 px Abstand, auf jedem bedienbaren Element sichtbar.
 

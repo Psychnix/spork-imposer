@@ -113,3 +113,6 @@
 | Kostenindex | Cost index | Relative Kosten einer Layout-Variante; 100 ist die günstigste der angezeigten Varianten (U7) |
 | Akzentfarbe | Accent color | Farbe für Fokus, aktive Tabs und Hauptschaltflächen; getrennt vom Thema wählbar, nie für Status (7.9) |
 | Quellseite | Source page | Seite in ihrer Quelldatei, im Unterschied zur Seite im Auftrag (U4) |
+| Statusfarbe | Status color | Farbe für Fehler, Warnung, Hinweis oder Erfolg; immer zusammen mit Symbol und Text (7.1 Nr. 10) |
+| Ausweichpaar | Fallback pair | Ersatz für eine Statusfarbe in Dunkel und Hell, solange eine Akzentfarbe aktiv ist, die ihr zu ähnlich ist (7.9, U11) |
+| Farbabstand (ΔE00) | Color difference (ΔE00) | Wahrgenommener Unterschied zweier Farben nach CIEDE2000; unter 10 wirken sie auf einen Blick ähnlich |

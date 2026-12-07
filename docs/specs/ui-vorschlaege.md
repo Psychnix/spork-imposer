@@ -5,12 +5,13 @@
 ## 1 Entscheidungen
 - **Gestaltungsrichtung „Neutrales Pult“** in Dunkel und Hell (Wahl des Projektinhabers). Alle Bedienflächen sind unbunt und liegen in der Helligkeit dicht beieinander. Halt geben Feldkanten, die Unterstreichung des aktiven Tabs und die gefüllte Hauptschaltfläche. Der Bogen bleibt der einzige helle, große Gegenstand im Fenster.
 - **Akzentfarbe getrennt vom Thema:** unter „Darstellung“ stehen „Thema“ und „Akzentfarbe“ als zwei Einstellungen. Jedes Thema merkt sich seine Akzentfarbe. Beides wirkt sofort bei offenem Auftrag (7.1 Nr. 14).
-- **Acht Akzentfarben:** Limette, Orange, Hellblau, Dunkelblau, Pink, Ocker (vom Projektinhaber gewünscht) sowie Türkis und Violett. Standard: Hellblau im Thema Dunkel, Dunkelblau im Thema Hell (vorläufig, Projektinhaber kann ändern).
-- Verworfen: die zweite Richtung „Klare Konturen“ (härtere Flächenstufen, violetter Fokus) und die Akzentfarben Smaragdgrün und Koralle (siehe 2).
+- **Zehn Akzentfarben:** Limette, Orange, Hellblau, Dunkelblau, Pink, Ocker (vom Projektinhaber gewünscht), Türkis, Violett, Smaragdgrün und Koralle. Standard: Hellblau im Thema Dunkel, Dunkelblau im Thema Hell (vorläufig, Projektinhaber kann ändern).
+- **Statusfarben weichen aus** (Entscheidung des Projektinhabers): Ähnelt die aktive Akzentfarbe einer Statusfarbe, gilt für diese Statusfarbe ein festes Ausweichpaar, solange die Akzentfarbe aktiv ist. Betroffen sind Smaragdgrün, Koralle, Hellblau und Ocker (Regel in 3.1, Anforderung U11).
+- Verworfen: die zweite Richtung „Klare Konturen“ (härtere Flächenstufen, violetter Fokus).
 
 ## 2 Prüfergebnis
 - **Kontraste nachgerechnet** (WCAG-Formel): Die angegebenen Werte für Flächen, Feldkanten, Akzentfarben, Papier zu Canvas (11,03 : 1 dunkel, 3,36 : 1 hell) und Auswahlkontur zu Papier (5,73 : 1) stimmen.
-- **Smaragdgrün und Koralle verworfen:** Smaragdgrün ist von `success` kaum zu unterscheiden (Farbabstand ΔE 4–5), Koralle im Thema Dunkel von `danger` (ΔE 5). Eine Hauptschaltfläche oder ein Fokusring in diesen Farben läse sich wie ein Status. Hellblau (ΔE 10–11 zu `info`) und Ocker (ΔE 14–17 zu `warning`) bleiben, weil der Projektinhaber sie gewünscht hat und Status nie allein über Farbe läuft (7.1 Nr. 10); dazu gelten die Regeln in 3.
+- **Akzentfarben, die Statusfarben gleichen:** Gemessen ist der Farbabstand nach CIEDE2000 (ΔE00, Dunkel / Hell). Smaragdgrün liegt bei 2,0 / 1,7 zu `success`, Koralle bei 2,7 / 6,9 zu `danger`, Hellblau bei 4,1 / 7,6 zu `info`, Ocker bei 7,1 / 5,7 zu `warning`. Unter 10 gelten zwei Farben auf einen Blick als ähnlich. Eine Hauptschaltfläche oder ein Fokusring in diesen Farben läse sich dann wie ein Status. Die erste Prüfung hatte nur Smaragdgrün und Koralle als zu nah eingestuft und beide gestrichen; sie maß mit dem einfachen Lab-Abstand (ΔE76), der Hellblau und Ocker zu günstig bewertet. Statt zu streichen, weichen jetzt die Statusfarben aus (3.1). Alle übrigen Akzentfarben halten mindestens 11,9 Abstand (Orange zu `warning` im Thema Hell).
 - **`success` im Thema Hell** erreicht auf `surface-3` nur 4,46 : 1. Neu `#157046` (mindestens 4,89 : 1).
 - **Text und Linien unbunt:** `text-primary`, `text-secondary` und `border` waren leicht bläulich. Sie werden durch Grau gleicher Helligkeit ersetzt; die Kontraste bleiben gleich.
 - **Akzent nie als Textfarbe:** Hellblau erreicht im Thema Hell als Kontur nur 3,90 : 1. Das reicht für Fokusring und Unterstreichung (3 : 1), nicht für Text (4,5 : 1).
@@ -21,9 +22,27 @@
 ## 3 Regeln für Farben
 - `accent` zeichnet Fokusring, Unterstreichung aktiver Tabs und die Kontur der Hauptschaltfläche. `accent-fill` füllt Hauptschaltflächen. `on-accent` ist der Text darauf.
 - Erreicht `accent-fill` zur umgebenden Fläche weniger als 3 : 1, bekommt die Schaltfläche eine 2-px-Kontur in `accent`.
-- Die Akzentfarbe wirkt nur auf Bedienelemente. Canvas, Bogen, Auswahlkontur am Bogen (`canvas-selection`) und Statusfarben bleiben fest.
+- Die Akzentfarbe wirkt nur auf Bedienelemente. Canvas, Bogen und Auswahlkontur am Bogen (`canvas-selection`) bleiben fest. Statusfarben bleiben fest, außer sie weichen nach 3.1 aus.
 - Fehler an einem Feld zeigen Symbol, Text unter dem Feld und eine Feldkante in `danger`. Der Fokusring sitzt mit 2 px Abstand außen. So bleiben Fokus und Fehler auch bei ähnlicher Akzentfarbe unterscheidbar.
 - Die Farbwahl ist eine Liste mit sichtbarem Farbnamen und Häkchen an der gewählten Farbe; Pfeiltasten bewegen den Fokus, Enter übernimmt. Der Bildschirmleser nennt Farbname und Auswahlzustand. Gespeichert wird sie als Ansichtseinstellung, nicht im Auftrag.
+
+### 3.1 Ausweichfarben für Status
+- **Auslöser:** Liegt eine Statusfarbe (`danger`, `warning`, `info`, `success`) im aktiven Thema näher als ΔE00 10 an `accent` oder `accent-fill`, legt die Akzentfarbe für diese Statusfarbe ein Ausweichpaar (Dunkel und Hell) fest.
+- **Geltung:** Das Ausweichpaar gilt, solange die Akzentfarbe aktiv ist, überall, wo die Statusfarbe vorkommt: Symbole, Feldkanten, Badges, Bogenleiste, Panel „Prüfungen“, Statusleiste. Symbole und Texte bleiben gleich. Wechselt die Akzentfarbe, gilt sofort wieder die Standardfarbe.
+- **Anforderungen an ein Ausweichpaar:** mindestens ΔE00 15 zu `accent` und `accent-fill` und zu den übrigen Statusfarben des Themas, mindestens 4,5 : 1 auf `surface-0` bis `surface-3`, Farbton der Statusbedeutung nah (Fehler rötlich, Warnung gelb bis orange, Erfolg grün).
+- **Ausweichpaare:**
+
+| Akzentfarbe | Statusfarbe | Ausweichpaar | ΔE00 zur Akzentfarbe vorher → nachher (Dunkel / Hell) |
+|---|---|---|---|
+| Smaragdgrün | `success` | Gelbgrün | 2,0 / 1,7 → 18,2 / 15,9 |
+| Koralle | `danger` | Himbeerrot | 2,7 / 6,9 → 16,4 / 15,3 |
+| Hellblau | `info` | Violett | 4,1 / 7,6 → 24,6 / 26,4 |
+| Ocker | `warning` | Orange | 7,1 / 5,7 → 16,6 / 15,7 |
+
+Die Farbwerte stehen in `design-prototyp.md` Abschnitt 2.
+
+- **Prüfwerte über alle zehn Akzentfarben und beide Themen** (berechnet): Statusfarbe zu Akzentfarbe mindestens ΔE00 11,9; Statusfarben untereinander mindestens 16,2 (Orange zu `danger` bei Ocker, Thema Hell); Statusfarben mindestens 4,75 : 1.
+- **Hinweis in der Farbwahl:** Bei einer Akzentfarbe mit Ausweichpaar nennt die Farbwahl unter dem Namen, was sich ändert, z. B. „Erfolg wird gelbgrün“ (Success turns yellow-green).
 
 ## 4 Anforderungen
 Jede Anforderung nennt Arbeitsschritt, Eingabe, erwartetes Ergebnis und Abnahmetest. Für alle gilt: per Tastatur bedienbar, Bedienelemente mit zugänglichem Namen, Zielgröße mindestens 24 × 24 px auch bei 80 % UI-Skalierung, Abnahme auf Deutsch und Englisch, bei 200 % und mit dem Keymap-Preset „Ohne Einzeltasten“.
@@ -97,6 +116,13 @@ Alle Fachpictogramme haben dieselbe asymmetrisch markierte Bogenecke als Bezugsp
 - **Eingabe:** Option fokussieren, Kurzhilfe ansehen, Auswahl bestätigen.
 - **Ergebnis:** Kurzhilfe und Canvas zeigen dieselbe Lage von Anlage und Wendeachse.
 - **Abnahmetest:** In Graustufen sind Umschlagen, Umstülpen und Schön- und Widerdruck an Text, Eckmarke und Achse unterscheidbar, auch bei 16 px. Die Nummernfolge eines Falzschema-Pictogramms stimmt mit der Falzvorschau überein.
+
+### U11 Statusfarben weichen der Akzentfarbe aus (7.9) · klein
+Regel und Werte in 3.1.
+- **Arbeitsschritt:** eine Akzentfarbe wählen, die einer Statusfarbe ähnelt, und mit Prüfmeldungen weiterarbeiten.
+- **Eingabe:** Auftrag mit einem Fehler und einer Warnung offen, Thema Dunkel, unter „Darstellung“ die Akzentfarbe „Koralle“ wählen, danach „Orange“.
+- **Ergebnis:** Mit Koralle erscheinen Fehler in Himbeerrot an Symbolen, Feldkanten, Badge und Bogenleiste; Hauptschaltfläche und Fokusring sind korallenfarben. Mit Orange erscheinen Fehler wieder im Standard-Rot. Beides wirkt sofort bei offenem Auftrag; Warnungen bleiben unverändert.
+- **Abnahmetest:** Ein automatischer Test rechnet für alle Akzentfarben in beiden Themen nach: jede wirksame Statusfarbe hält mindestens ΔE00 10 zu `accent` und `accent-fill`, die Statusfarben halten untereinander mindestens 15, jede erreicht 4,5 : 1 auf `surface-0` bis `surface-3`. Snapshot-Tests für Koralle (Dunkel) und Smaragdgrün (Hell) zeigen die Ausweichfarben. Die Farbwahl nennt bei Smaragdgrün, Koralle, Hellblau und Ocker die geänderte Statusfarbe; der Bildschirmleser liest den Hinweis mit.
 
 ## 5 Reihenfolge
 1. **U6** Prüfmeldung → Stelle → Korrektur: verkürzt den Weg vom Fehler zur richtigen Eingabe; die stabilen Objektpfade tragen danach auch U5 und U8.

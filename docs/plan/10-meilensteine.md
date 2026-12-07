@@ -42,7 +42,7 @@
   - [x] ↳ Sonnet-Subagent: CI-Skelett (`ci.yml`, Caching), `deny.toml` nach 9.5, Matrix Linux/Windows/macOS bei jedem PR (9.5). (Von Opus selbst geschrieben, siehe STATUS.)
   - [x] ↳ Sonnet-Subagent: `xtask gen-fixtures` v0 (10 Basis-Fixtures mit QR/Seitenzahl/Anschnittrahmen nach 9.3).
   - [ ] **Design-Prototyp** (7.12): Opus legt Aufbau und Gestaltung fest, ein Sonnet-Subagent baut ihn im gewählten Toolkit; die CI baut ihn für alle drei Systeme; Feedback in Kap. 07 einarbeiten.
-    - Stand: gebaut (`prototype/`), in den CI-Paketen, Lücken in `docs/specs/design-prototyp.md` Abschnitt 10. Gestaltungsvorschläge des Projektinhabers geprüft und als U1–U10 in Kap. 07 eingearbeitet (`docs/specs/ui-vorschlaege.md`); der Prototyp folgt in M6b.
+    - Stand: gebaut (`prototype/`), in den CI-Paketen, Lücken in `docs/specs/design-prototyp.md` Abschnitt 10. Gestaltungsvorschläge des Projektinhabers geprüft und als U1–U11 in Kap. 07 eingearbeitet (`docs/specs/ui-vorschlaege.md`); der Prototyp folgt in M6b.
   - [x] **Entscheidungstor mit festen Kriterien:**
     1. Canvas mit 64 Nutzen läuft auf allen drei Systemen mit mindestens 50 Bildern pro Sekunde.
     2. Das erste Vorschaubild steht nach höchstens 300 ms.
