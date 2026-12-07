@@ -39,6 +39,8 @@ issue-w-mixed-output-intents = The source file was made for { $found }, the outp
 issue-w-low-res-image = Images on page { $pages } have only { $ppi } ppi; { $min } ppi are required.
 issue-w-rgb-content = Page { $pages } contains RGB content.
 issue-w-font-not-embedded = The font { $font } is not embedded (page { $pages }).
+issue-w-font-substituted = The font { $font } is not available or may not be embedded; marks use { $used } instead.
+issue-w-glyph-missing = No font has the characters “{ $chars }” (font { $font }); they appear as empty boxes.
 issue-w-spot-name-conflict = The spot colour { $color } is defined differently under the same name.
 issue-w-transparency-for-pdfx1a = Page { $pages } contains transparency, which PDF/X-1a does not allow.
 

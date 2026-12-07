@@ -41,6 +41,10 @@ pub struct ComposeRequest {
     /// ICC profile of the output intent chosen by the user; `None` takes the output intent of
     /// the first source that has one.
     pub output_intent: Option<IntentProfile>,
+    /// Draw the cut lines of the sheets in the layer „Spork – Schnitt“ (ISO 19593-1 step
+    /// „Cutting“).
+    #[serde(default)]
+    pub cut_layer: bool,
 }
 
 /// A source document of the output.

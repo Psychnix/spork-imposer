@@ -2769,6 +2769,11 @@
             "kind": {
               "type": "string",
               "const": "registration"
+            },
+            "tint": {
+              "description": "Tint, 0 to 1.",
+              "type": "number",
+              "format": "double"
             }
           },
           "additionalProperties": false,
@@ -2819,7 +2824,7 @@
           "type": "object",
           "properties": {
             "alt_cmyk": {
-              "description": "CMYK alternate, each 0 to 1.",
+              "description": "CMYK alternate of the full tint, each 0 to 1.",
               "type": "array",
               "items": {
                 "type": "number",
@@ -2835,6 +2840,11 @@
             "name": {
               "description": "Name.",
               "type": "string"
+            },
+            "tint": {
+              "description": "Tint, 0 to 1.",
+              "type": "number",
+              "format": "double"
             }
           },
           "additionalProperties": false,

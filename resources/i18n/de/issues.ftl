@@ -39,6 +39,8 @@ issue-w-mixed-output-intents = Die Quelldatei ist für { $found } angelegt, die 
 issue-w-low-res-image = Bilder auf Seite { $pages } haben nur { $ppi } ppi; gefordert sind { $min } ppi.
 issue-w-rgb-content = Seite { $pages } enthält RGB-Inhalte.
 issue-w-font-not-embedded = Die Schrift { $font } ist nicht eingebettet (Seite { $pages }).
+issue-w-font-substituted = Die Schrift { $font } ist nicht verfügbar oder darf nicht eingebettet werden; Marken verwenden stattdessen { $used }.
+issue-w-glyph-missing = Keine Schrift enthält die Zeichen „{ $chars }“ (Schrift { $font }); sie erscheinen als leere Kästchen.
 issue-w-spot-name-conflict = Die Sonderfarbe { $color } ist unter gleichem Namen unterschiedlich definiert.
 issue-w-transparency-for-pdfx1a = Seite { $pages } enthält Transparenz, PDF/X-1a erlaubt keine.
 

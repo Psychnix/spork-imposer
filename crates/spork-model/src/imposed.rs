@@ -303,6 +303,10 @@ pub struct PlacedMark {
     /// Whether it is drawn above the page content.
     #[serde(default)]
     pub above_content: bool,
+    /// Knockout margin around the mark in points: the bounding box grown by it is cleared
+    /// to paper white on all separations first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub knockout: Option<f64>,
     /// Drawing.
     pub geom: MarkGeom,
 }
@@ -364,6 +368,9 @@ pub enum MarkGeom {
         /// Human-readable text, if shown.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         text: Vec<TextRun>,
+        /// Size of the text in barcode units; 8 if not given.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text_size: Option<f64>,
         /// Colour.
         color: MarkColor,
         /// Barcode space to sheet.
