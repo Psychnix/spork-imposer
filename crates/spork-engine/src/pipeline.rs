@@ -104,7 +104,7 @@ pub(crate) struct SheetCount {
     pub doubled: bool,
     /// Cuts of the form.
     pub cuts: u32,
-    /// Signatures of the work side: their index in the part and the outline of their slots.
+    /// Signatures of the work side: their index in the part and their sheet with its margins.
     pub signatures: Vec<(u32, Rect)>,
 }
 
@@ -142,11 +142,26 @@ pub struct ImposePlan {
 pub fn plan(input: &Input<'_>) -> ImposePlan {
     let job = input.job;
     let estimate = spine::spines(job, input.library, &BTreeMap::new());
-    let mut plan = plan_pass(input, &estimate);
+    let plan = plan_pass(input, &estimate);
     let spines = spine::spines(job, input.library, &spine::pages_by_part(&plan.signatures));
     if spines != estimate && spine::has_cover(job) {
-        plan = plan_pass(input, &spines);
+        return plan_with_spines(input, spines);
     }
+    finish(job, plan, spines)
+}
+
+/// Plans `input.job` with the spines of another plan: a suggestion plans its candidate alone,
+/// with the spines of the whole job (spec `engine-planung` 4).
+pub(crate) fn plan_with_spines(
+    input: &Input<'_>,
+    spines: BTreeMap<ProductId, Spine>,
+) -> ImposePlan {
+    let plan = plan_pass(input, &spines);
+    finish(input.job, plan, spines)
+}
+
+/// Adds the spines and their issues to a planned pass.
+fn finish(job: &Job, mut plan: ImposePlan, spines: BTreeMap<ProductId, Spine>) -> ImposePlan {
     for product in &job.products {
         if let Some(s) = spines.get(&product.id) {
             plan.issues.extend(spine::changed_issue(product, s));
@@ -154,6 +169,13 @@ pub fn plan(input: &Input<'_>) -> ImposePlan {
     }
     plan.spines = spines;
     plan
+}
+
+impl ImposePlan {
+    /// The spines the plan used.
+    pub(crate) fn spine_inputs(&self) -> &BTreeMap<ProductId, Spine> {
+        &self.spines
+    }
 }
 
 /// One pass of [`plan`] with the given spines.
@@ -388,19 +410,17 @@ fn plan_pass(input: &Input<'_>, spines: &BTreeMap<ProductId, Spine>) -> ImposePl
             let doubling = if form.doubled { 2 } else { 1 };
             let (yield_per_sheet, copies) = match g.copies {
                 // Each sheet of variable data is printed once; its yield is its pieces with a
-                // record (Spec VDP 3).
+                // record (Spec VDP 3). Its form is never doubled (see `bind`).
                 _ if binding.is_some() => {
-                    let work = if form.doubled { n / 2 } else { n };
                     let pieces: u32 = form
                         .front
                         .iter()
                         .zip(&front)
-                        .take(work)
                         .filter(|(slot, fill)| !slot.hidden && fill.page.is_some())
                         .filter_map(|(_, fill)| fill.seq)
                         .map(|seq| binding.map_or(0, |b| b.filled(seq)))
                         .sum();
-                    (pieces * doubling, 1)
+                    (pieces, 1)
                 }
                 // A gang run plans its runs; every visible piece of the work half counts.
                 Some(run) => {
@@ -540,6 +560,19 @@ fn bind(
             return None;
         }
     };
+    // Work and turn or tumble prints each position twice from one form: both copies would
+    // carry the same record.
+    if matches!(
+        layout.sheet.work_style,
+        WorkStyle::WorkAndTurn | WorkStyle::WorkAndTumble
+    ) {
+        issues.push(
+            Issue::new(IssueCode::InvalidValue, at)
+                .arg("field", "variable_data")
+                .arg("reason", "work_style"),
+        );
+        return None;
+    }
     let units = assigned.len().div_ceil(if duplex { 2 } else { 1 });
     if units > 1 {
         issues.push(
@@ -680,13 +713,21 @@ impl ImposePlan {
                 } else {
                     form.front.len()
                 };
+                // The whole signature sheet with its margins, as the folding machine takes it;
+                // a slot an override moved off its sheet counts with its trim.
                 let mut signatures: BTreeMap<u32, Rect> = BTreeMap::new();
                 for (slot, fill) in form.front.iter().zip(&plan.front).take(work) {
                     if let Some(sig) = fill.sig {
+                        let center = slot.trim.center();
+                        let piece = form
+                            .pieces
+                            .iter()
+                            .find(|p| p.contains_point(center))
+                            .map_or(slot.trim, |p| p.union(slot.trim));
                         signatures
                             .entry(sig.index)
-                            .and_modify(|r| *r = r.union(slot.trim))
-                            .or_insert(slot.trim);
+                            .and_modify(|r| *r = r.union(piece))
+                            .or_insert(piece);
                     }
                 }
                 SheetCount {

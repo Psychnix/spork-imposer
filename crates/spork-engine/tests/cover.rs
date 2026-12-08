@@ -5,8 +5,13 @@
 
 mod common;
 
+use std::sync::Arc;
+
 use common::*;
+use spork_engine::suggest::{apply, suggest};
+use spork_engine::{Input, MonoMeasure};
 use spork_geom::{Length, Rect, Size};
+use spork_library::Library;
 use spork_model::analysis::PageMeta;
 use spork_model::common::{Count, Grain, Grid};
 use spork_model::job::{
@@ -19,7 +24,10 @@ use spork_model::layout::{
 };
 use spork_model::library::{Coating, Paper, PaperThickness};
 use spork_model::marks::{Fold, FoldAxis, FoldDirection, FoldPart, FoldPosition, FoldScheme};
-use spork_model::{AssetId, ImposedJob, IssueCode, PageId, PartId, SourceId};
+use spork_model::suggest::{SuggestRequest, SuggestStatus};
+use spork_model::{
+    AssetId, AssetKind, AssetRef, ImposedJob, IssueCode, PageId, PartId, Severity, SourceId,
+};
 
 const A5: (f64, f64) = (148.0, 210.0);
 const COVER_PART: u128 = 4;
@@ -376,4 +384,76 @@ fn a_fixed_spine_that_no_longer_fits_is_reported() {
     assert_eq!(found[0].args["computed"], "4.80");
     assert_eq!(found[0].args["diff"], "0.80");
     assert!(approx(out.spines[0].width.unwrap(), 4.0 * MM));
+}
+
+/// A suggested cover wraps the spine that the body layouts give: each candidate is planned
+/// alone, with the paper and the blank pages of the body's signatures (spec `engine-planung`
+/// 4).
+#[test]
+fn a_suggested_cover_wraps_the_spine_of_the_body_layouts() {
+    let mut t = book(90, &[A5; 4], None, signature(&f4()));
+    // The body has no paper of its own; its layout has paper of 1 mm. Six 16-page signatures
+    // give 48 leaves and a spine of 49 mm.
+    let paper = t.job.products[0].parts[0].paper.take().expect("paper");
+    if let Some(p) = t.library.papers.get_mut(&paper) {
+        p.thickness = PaperThickness::Micrometers { um: 1000.0 };
+    }
+    t.job.layouts[1].sheet.paper = Some(paper);
+    // Only 32 × 45: the open cover of 296 mm and the spine fits across it, not along it.
+    for (kind, asset) in [
+        (AssetKind::Press, "press.offset-52x74"),
+        (AssetKind::SheetFormat, "sheet.32x45"),
+    ] {
+        let at = AssetRef::new(kind, AssetId::new(asset).expect("id"));
+        t.library
+            .insert(Library::builtin().get(&at).expect("asset").clone());
+    }
+    let mut r = SuggestRequest::new(cover_part_id(), layout_id(9));
+    r.against_grain = true;
+    r.top = 10;
+    let out = suggest(
+        &Input {
+            job: &t.job,
+            sources: &t.sources,
+            library: &t.library,
+            context: &t.context,
+            measure: Arc::new(MonoMeasure),
+            mark_files: &t.mark_files,
+            records: None,
+        },
+        &r,
+    );
+    assert_eq!(out.status, SuggestStatus::Ok);
+    assert!(!out.list.is_empty());
+
+    // Each suggestion, applied beside the body layout, plans without errors around the spine.
+    let job = t.job.clone();
+    for s in &out.list {
+        t.job = job.clone();
+        apply(&mut t.job, s);
+        let imposed = t.impose();
+        let errors: Vec<_> = imposed
+            .issues
+            .iter()
+            .filter(|i| i.severity == Severity::Error)
+            .map(|i| (i.code, i.args.clone()))
+            .collect();
+        assert!(errors.is_empty(), "{:?}: {errors:?}", s.layout.sheet);
+        assert!(approx(imposed.spines[0].width.expect("width"), 49.0 * MM));
+        let sheet = imposed
+            .sheets
+            .iter()
+            .find(|s| s.part == Some(cover_part_id()))
+            .expect("cover sheet");
+        let front = &sheet.front.placements;
+        let u4 = front.iter().find(|p| is_cover(p, 3)).expect("U4");
+        let u1 = front.iter().find(|p| is_cover(p, 0)).expect("U1");
+        // The distance between the two pages, however the sheet turns them.
+        let (a, b) = (u1.trim_rect, u4.trim_rect);
+        let gap = (a.x0 - b.x1)
+            .max(b.x0 - a.x1)
+            .max(a.y0 - b.y1)
+            .max(b.y0 - a.y1);
+        assert!(approx(gap, 49.0 * MM), "gap {}", gap / MM);
+    }
 }

@@ -22,7 +22,7 @@ use spork_model::job::{
 use spork_model::layout::{
     BackPattern, BlockAlignment, BlockContent, Collect, CreepMethod, CreepSettings, DuplexOffset,
     Generator, GutterSet, Pattern, PlanWeights, PlateSetup, SheetSetup, SheetSizeSpec,
-    SignaturePlan, SlotRotation, Spacing, WorkStyle,
+    SignaturePlan, SlotRotation, Spacing, StripCellParams, WorkStyle,
 };
 use spork_model::library::SheetFormat;
 use spork_model::marks::{MarkDefRef, MarkInstance};
@@ -417,6 +417,50 @@ fn the_folding_machine_limits_sheets_and_folds() {
     assert_eq!((one.candidates, one.valid), (72, 9));
     assert!(single(&one));
     assert_eq!(described(&one), described(&out));
+}
+
+/// The folding machine takes the whole signature sheet, with the margins of the base layout's
+/// cells: two A5 pages with 3 mm at head, foot and face make 302 × 216 mm.
+#[test]
+fn the_folding_machine_takes_signatures_with_their_margins() {
+    let (t, mut r) = booklet(32);
+    let limit = |w: f64, h: f64| FolderLimits {
+        max_sheet: Size::new(Length::mm(w), Length::mm(h)),
+        max_folds: 4,
+    };
+    // Without margins 296 × 210 passes 300 × 215.
+    r.folder = Some(limit(300.0, 215.0));
+    assert!(run(&t, &r).valid > 0);
+
+    let generator = Generator::Signature {
+        scheme: aid("fold.single-4"),
+        n_up: Grid::default(),
+        block_content: BlockContent::Successive,
+        collect: Collect::Inserting,
+        sheets_per_section: Count::Auto,
+        signature_plan: SignaturePlan::default(),
+        blanks: Default::default(),
+        cell: StripCellParams {
+            trim_head: Length::mm(3.0),
+            trim_foot: Length::mm(3.0),
+            trim_face: Length::mm(3.0),
+            ..StripCellParams::default()
+        },
+    };
+    let t = t.layout(generator, (320.0, 450.0), WorkStyle::WorkAndBack);
+    let out = run(&t, &r);
+    assert_eq!((out.valid, out.status), (0, SuggestStatus::NoneValid));
+    // 302 × 216 fits 310 × 220, turned too.
+    r.folder = Some(limit(220.0, 310.0));
+    let out = run(&t, &r);
+    assert!(out.valid > 0);
+    assert!(
+        out.list
+            .iter()
+            .all(|s| describe(s).contains("fold.single-4")),
+        "{:?}",
+        described(&out)
+    );
 }
 
 #[test]

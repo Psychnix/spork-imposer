@@ -24,6 +24,12 @@
     - Ausgabe: Aufteilen nach Datensätzen; Hintergrund und variable Daten lassen sich getrennt ausgeben.
     - Streaming: qpdf baut je Datei nur die Basis, ein eigener Schreiber hängt die Seiten Bogen für Bogen an. Der PDF-Worker fragt jeden Bogen einzeln an (Protokoll v5, `compose_stream_in_worker`). Gestreamt und am Stück entstehen dieselben Bytes.
     - Speicher (Anforderung 7): Von 10.000 auf 100.000 Datensätze wächst der Bedarf um 676 Byte je Datensatz (Budget 1.000): Planung 483 B, Worker 193 B. Die 100.000 Datensätze dauern 38 s bei 165 MB Ausgabe.
+    - Umschlagen und Umstülpen sind bei variablen Daten nicht erlaubt.
+  - 2026-12-08 – **Review-Befunde (PR #5, vier):**
+    - Die Auto-Planung plant jeden Kandidaten mit den Rücken des ganzen Auftrags. So behält ein Umschlag Papier und Vakatseiten der Inhaltslayouts.
+    - Die Falzmaschine prüft den ganzen Falzbogen samt Stegen (Spec Planung 4).
+    - Ausrichtungsmarken frei gedrehter Kacheln drehen mit.
+    - Variable Daten lehnen Umschlagen und Umstülpen ab.
 
 ## Erledigt
 Einzelheiten zu M0 und M1: `docs/status-archive/2026-12-m0-m1.md`, zu M2: `docs/status-archive/2026-12-m2.md`, zu M3: `docs/status-archive/2026-12-m3.md`, zu M4: `docs/status-archive/2026-12-m4.md`.

@@ -43,11 +43,11 @@ Ein Kandidat fällt weg, wenn
 1. die Planung eine Meldung der Stufe Fehler liefert (z. B. `E_SHEET_TOO_SMALL`, `E_INVALID_VALUE`),
 2. ein Nutzen außerhalb des druckbaren Bereichs liegt (`W_SLOT_OUTSIDE_PRINTABLE`) oder eine Marke abgeschnitten wird (`W_MARK_CLIPPED`, „passt in den druckbaren Bereich inklusive Marken“),
 3. ein Falzbogen gegen die Laufrichtung läuft (`W_GRAIN_DIRECTION`), außer die Anfrage erlaubt es,
-4. ein Falzbogen größer ist als der größte Bogen der Falzmaschine (kurze und lange Seite verglichen) oder ein gefalztes Produkt mehr Falze braucht, als sie kann, oder offen größer ist als ihr größter Bogen,
+4. ein Falzbogen größer ist als der größte Bogen der Falzmaschine (der ganze Falzbogen mit den Stegen seiner Zellen, kurze und lange Seite verglichen) oder ein gefalztes Produkt mehr Falze braucht, als sie kann, oder offen größer ist als ihr größter Bogen,
 5. die Planung keinen Bogen ergibt,
 6. ein Falzbogen-Kandidat sein Hauptschema nicht verwendet, etwa weil es nicht auf den Bogen passt und der Signaturplan nur kleinere Schemata nimmt (Spec Geometrie 7b): Er wiederholt den Kandidaten, dessen Hauptschema sein größtes verwendetes ist.
 
-Regeln 1, 3, 4, 5 und 6 prüft die Engine an jedem Kandidaten, Regel 2 für Marken erst beim Auswählen (7), weil Marken je Bogen aufgelöst werden. Regel 4 für gefalzte Produkte prüft sie vor der Suche: Dann gibt es keine Kandidaten. Meldungen der Stufe Fehler, die schon der Auftrag ohne Layouts liefert, zählen nicht gegen einen Kandidaten.
+Regeln 1, 3, 4, 5 und 6 prüft die Engine an jedem Kandidaten, Regel 2 für Marken erst beim Auswählen (7), weil Marken je Bogen aufgelöst werden. Regel 4 für gefalzte Produkte prüft sie vor der Suche: Dann gibt es keine Kandidaten. Meldungen der Stufe Fehler, die schon der Auftrag ohne Layouts liefert, zählen nicht gegen einen Kandidaten. Die Engine plant jeden Kandidaten allein, ohne die übrigen Layouts des Auftrags, aber mit den Rücken des ganzen Auftrags: Ein Umschlag behält die Rückenbreite, die Papier und Vakatseiten der Inhaltslayouts ergeben (Spec Geometrie 7g).
 
 ## 5. Kennzahlen (`SuggestFigures`)
 Je Bogen des Plans gelten Exemplare (`copies`) und Druckauflage (`run_length`, mit Zuschuss) wie in Spec Geometrie 9.

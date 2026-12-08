@@ -301,8 +301,10 @@ pub(crate) fn label(row: u32, col: u32) -> String {
     letters.iter().rev().collect::<String>() + &(col + 1).to_string()
 }
 
-/// The alignment marks and the label of a tile on the sheet.
+/// The alignment marks and the label of a tile on the sheet; with a free rotation they turn
+/// with the tile about the centre of its trim.
 pub(crate) fn marks(layout: LayoutId, slot: &Slot, tile: &Tile) -> Vec<PlacedMark> {
+    let about = slot.free_turn();
     let mark = |geom: MarkGeom| PlacedMark {
         origin: MarkOrigin::Tiling { layout },
         layer: None,
@@ -345,8 +347,12 @@ pub(crate) fn marks(layout: LayoutId, slot: &Slot, tile: &Tile) -> Vec<PlacedMar
             }
         }
         if !segs.is_empty() {
+            let path = Path(segs);
             out.push(mark(MarkGeom::Path {
-                path: Path(segs),
+                path: match about {
+                    Some(t) => path.transformed(t),
+                    None => path,
+                },
                 stroke: Some(Stroke {
                     width: TICK_WIDTH,
                     dash: Vec::new(),
@@ -358,6 +364,7 @@ pub(crate) fn marks(layout: LayoutId, slot: &Slot, tile: &Tile) -> Vec<PlacedMar
     }
     if tile.label {
         let extent = clip_rect(t, turn_insets(tile.bleed, slot.turn));
+        let ctm = spork_geom::Transform::translate(extent.x0, extent.y0 - LABEL_DROP);
         let name = label(tile.row, tile.col);
         let text = match tile.poster {
             Some(n) => format!("{n} · {name}"),
@@ -371,7 +378,7 @@ pub(crate) fn marks(layout: LayoutId, slot: &Slot, tile: &Tile) -> Vec<PlacedMar
             font: LABEL_FONT.to_owned(),
             size: LABEL_SIZE,
             color,
-            ctm: spork_geom::Transform::translate(extent.x0, extent.y0 - LABEL_DROP),
+            ctm: about.map_or(ctm, |t| ctm.then(t)),
         }));
     }
     out

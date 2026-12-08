@@ -463,6 +463,74 @@ fn a_freely_turned_tile_turns_its_content_with_its_trim() {
     assert!(!close(b.trim_rect, a.trim_rect));
 }
 
+#[test]
+fn the_marks_of_a_freely_turned_tile_turn_with_it() {
+    let tiles = Tiles {
+        overlap_mm: 10.0,
+        labels: true,
+        ..Tiles::default()
+    };
+    let turned_to = |rotation| {
+        let mut t = job(1, (600.0, 400.0), 3.0, &tiles, (450.0, 320.0));
+        t.last_layout().overrides.push(SlotOverride {
+            slot: SlotKey {
+                side: Side::Front,
+                index: 0,
+            },
+            offset: Point::new(Length::ZERO, Length::ZERO),
+            rotation: Some(rotation),
+            hidden: false,
+        });
+        t.impose()
+    };
+    let upright = turned_to(Rotation::Quadrant(Quadrant::R0));
+    let turned = turned_to(Rotation::Free(30.0));
+    let c = placements(&upright)[0].trim_rect.center();
+    let about = Transform::translate(-c.x, -c.y)
+        .then(Transform::rotate_cw(30.0))
+        .then(Transform::translate(c.x, c.y));
+    let tiling = |out: &ImposedJob| {
+        out.sheets[0]
+            .front
+            .marks
+            .iter()
+            .filter(|m| matches!(m.origin, MarkOrigin::Tiling { .. }))
+            .map(|m| m.geom.clone())
+            .collect::<Vec<_>>()
+    };
+    let (a, b) = (tiling(&upright), tiling(&turned));
+    assert_eq!(a.len(), 2, "alignment marks and label: {a:?}");
+    assert_eq!(b.len(), 2);
+    let near = |p: Point, q: Point| (p.x - q.x).abs() < 1e-6 && (p.y - q.y).abs() < 1e-6;
+    let points = |segs: &[PathSeg]| -> Vec<Point> {
+        segs.iter()
+            .map(|s| match *s {
+                PathSeg::MoveTo { to } | PathSeg::LineTo { to } => to,
+                ref other => panic!("{other:?}"),
+            })
+            .collect()
+    };
+    match (&a[0], &b[0]) {
+        (MarkGeom::Path { path: pa, .. }, MarkGeom::Path { path: pb, .. }) => {
+            let (pa, pb) = (points(&pa.0), points(&pb.0));
+            assert!(!pa.is_empty());
+            assert_eq!(pa.len(), pb.len());
+            for (p, q) in pa.iter().zip(&pb) {
+                assert!(near(about.apply(*p), *q), "{p:?} {q:?}");
+            }
+        }
+        other => panic!("{other:?}"),
+    }
+    match (&a[1], &b[1]) {
+        (MarkGeom::Text { ctm: ca, .. }, MarkGeom::Text { ctm: cb, .. }) => {
+            for q in [Point::new(0.0, 0.0), Point::new(50.0, 10.0)] {
+                assert!(near(ca.then(about).apply(q), cb.apply(q)), "{ca:?} {cb:?}");
+            }
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
 /// A text mark of `template` at the lower left of the printable area.
 fn mark(template: &str) -> MarkInstance {
     let def: MarkDef = serde_json::from_value(json!({

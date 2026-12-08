@@ -24,7 +24,7 @@ use spork_model::suggest::{
 };
 use spork_model::{Issue, IssueCode, Job, Layout, List, Severity};
 
-use crate::pipeline::{ImposePlan, Input, SheetCount, plan};
+use crate::pipeline::{ImposePlan, Input, SheetCount, plan, plan_with_spines};
 use crate::resolve;
 
 /// Signatures per sheet the search tries (columns × rows).
@@ -56,14 +56,25 @@ pub fn suggest(input: &Input<'_>, request: &SuggestRequest) -> Suggestions {
     let candidates = candidates(input, request, part, &intent);
     let basis = basis(request, &candidates);
 
-    // Plan each candidate alone: the job without layouts plus the candidate.
+    // Plan each candidate alone: the job without layouts plus the candidate, with the spines
+    // of the whole job, so that a cover keeps the paper and blank pages of the body layouts.
+    let spines = plan(input).spine_inputs().clone();
+    let planned = |job: &Job| {
+        plan_with_spines(
+            &Input {
+                job,
+                ..input.clone()
+            },
+            spines.clone(),
+        )
+    };
     let mut alone = job.clone();
     alone.layouts = List::new();
-    let known = error_keys(&planned(input, &alone));
+    let known = error_keys(&planned(&alone));
     let mut valid = Vec::new();
     for (order, c) in candidates.iter().enumerate() {
         alone.layouts = List::unit(c.layout.clone());
-        let p = planned(input, &alone);
+        let p = planned(&alone);
         if let Some(figures) = evaluate(&p, &known, request, &intent, c) {
             valid.push(Valued {
                 order,
@@ -102,7 +113,7 @@ pub fn suggest(input: &Input<'_>, request: &SuggestRequest) -> Suggestions {
             continue;
         }
         alone.layouts = List::unit(c.layout.clone());
-        if marks_fit(&planned(input, &alone), &known) {
+        if marks_fit(&planned(&alone), &known) {
             kinds.insert(c.kind.clone());
             shown.push(v);
         }
@@ -708,18 +719,6 @@ fn basis(request: &SuggestRequest, candidates: &[Candidate]) -> CostBasis {
     } else {
         CostBasis::Points
     }
-}
-
-fn planned(input: &Input<'_>, job: &Job) -> ImposePlan {
-    plan(&Input {
-        job,
-        sources: input.sources,
-        library: input.library,
-        context: input.context,
-        measure: input.measure.clone(),
-        mark_files: input.mark_files,
-        records: input.records.clone(),
-    })
 }
 
 /// Errors of the job without layouts: they are not the candidates' fault.

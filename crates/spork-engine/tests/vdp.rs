@@ -330,6 +330,28 @@ fn only_one_unit_of_cut_and_stack_or_nup() {
     assert!(job.sheets[0].back.is_some());
 }
 
+/// Work and turn or tumble prints each position twice from one form; both copies would carry
+/// the same record.
+#[test]
+fn doubled_work_styles_are_refused() {
+    for style in [WorkStyle::WorkAndTurn, WorkStyle::WorkAndTumble] {
+        let mut t = vdp(1, nup(1, 2, NUpOrder::ZRow), Some(table(4)));
+        t.last_layout().sheet.work_style = style;
+        let job = t.impose();
+        assert!(job.sheets.is_empty(), "{style:?}");
+        let found = issues_of(&job, IssueCode::InvalidValue);
+        assert_eq!(found.len(), 1, "{style:?}: {:?}", job.issues);
+        assert_eq!(arg(found[0], "field"), Some("variable_data"));
+        assert_eq!(arg(found[0], "reason"), Some("work_style"));
+    }
+    // Work and back prints every record once.
+    let mut t = vdp(1, nup(1, 2, NUpOrder::ZRow), Some(table(4)));
+    t.last_layout().sheet.work_style = WorkStyle::WorkAndBack;
+    let job = t.impose();
+    assert_eq!(job.sheets.len(), 2);
+    assert!(job.sheets.iter().all(|s| s.yield_per_sheet == 2));
+}
+
 #[test]
 fn without_records_the_layout_stays_empty() {
     let mut t = vdp(1, cut(2, 2, 1, false), None);
