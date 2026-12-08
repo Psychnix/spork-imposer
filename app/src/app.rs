@@ -41,8 +41,15 @@ enum Msg {
         generation: u64,
         error: String,
     },
-    ExportProgress(u64, u64),
-    Exported(Result<Vec<String>, String>),
+    ExportProgress {
+        generation: u64,
+        done: u64,
+        total: u64,
+    },
+    Exported {
+        generation: u64,
+        result: Result<Vec<String>, String>,
+    },
 }
 
 enum Analysis {
@@ -95,6 +102,8 @@ pub struct App {
 
     export_path: String,
     export: Export,
+    /// Counts exports; only messages of the newest one count.
+    export_generation: u64,
 }
 
 impl App {
@@ -129,6 +138,7 @@ impl App {
             preview_error: None,
             export_path: String::new(),
             export: Export::Idle,
+            export_generation: 0,
         }
     }
 
@@ -177,7 +187,11 @@ impl App {
                 self.imposed = None;
                 self.selected = 0;
                 self.export_path = source.default_output().display().to_string();
-                self.export = Export::Idle;
+                // A running export goes on with the file it started from; its state stays so
+                // that no second export starts beside it.
+                if !matches!(self.export, Export::Running(..)) {
+                    self.export = Export::Idle;
+                }
                 self.thumbs.clear();
                 self.requested.clear();
                 self.preview_error = None;
@@ -285,6 +299,8 @@ impl App {
             return;
         };
         self.export = Export::Running(0, 1);
+        self.export_generation += 1;
+        let generation = self.export_generation;
         let request = export::request(&imposed, &source, Path::new(self.export_path.trim()));
         let (paths, tx, ctx) = (self.paths.clone(), self.tx.clone(), self.ctx.clone());
         let started = thread::Builder::new()
@@ -293,10 +309,14 @@ impl App {
                 let progress_tx = tx.clone();
                 let progress_ctx = ctx.clone();
                 let result = export::write(&paths, &request, &mut |done, total| {
-                    let _ = progress_tx.send(Msg::ExportProgress(done, total));
+                    let _ = progress_tx.send(Msg::ExportProgress {
+                        generation,
+                        done,
+                        total,
+                    });
                     progress_ctx.request_repaint();
                 });
-                let _ = tx.send(Msg::Exported(result));
+                let _ = tx.send(Msg::Exported { generation, result });
                 ctx.request_repaint();
             });
         if let Err(e) = started {
@@ -355,16 +375,24 @@ impl App {
                     self.thumb_requests = None;
                 }
             }
-            Msg::ExportProgress(done, total) => {
-                if matches!(self.export, Export::Running(..)) {
+            Msg::ExportProgress {
+                generation,
+                done,
+                total,
+            } => {
+                if generation == self.export_generation
+                    && matches!(self.export, Export::Running(..))
+                {
                     self.export = Export::Running(done, total);
                 }
             }
-            Msg::Exported(result) => {
-                self.export = match result {
-                    Ok(files) => Export::Done(files),
-                    Err(e) => Export::Failed(e),
-                };
+            Msg::Exported { generation, result } => {
+                if generation == self.export_generation {
+                    self.export = match result {
+                        Ok(files) => Export::Done(files),
+                        Err(e) => Export::Failed(e),
+                    };
+                }
             }
         }
     }
@@ -733,6 +761,47 @@ mod tests {
             pages.into_iter().all(|i| i < 4),
             "only pages of the new source"
         );
+    }
+
+    #[test]
+    fn a_running_export_survives_a_new_source() {
+        let mut app = viewer();
+        let ctx = app.ctx.clone();
+        app.on_analyzed(Ok(synthetic_source(8, (148.0, 210.0), 3.0)));
+        finish_imposition(&mut app);
+        // An export is running (its state set by hand, without a worker).
+        app.export_generation = 2;
+        app.export = Export::Running(0, 1);
+
+        app.on_analyzed(Ok(synthetic_source(4, (100.0, 150.0), 2.0)));
+        finish_imposition(&mut app);
+        assert!(matches!(app.export, Export::Running(..)));
+        assert!(!app.can_export(), "no second export beside the running one");
+
+        // Messages of an older export do not touch the state; those of the running one do.
+        let old = |result| Msg::Exported {
+            generation: 1,
+            result,
+        };
+        app.handle(&ctx, old(Ok(vec!["old.pdf".to_owned()])));
+        app.handle(
+            &ctx,
+            Msg::ExportProgress {
+                generation: 1,
+                done: 5,
+                total: 5,
+            },
+        );
+        assert!(matches!(app.export, Export::Running(0, 1)));
+        app.handle(
+            &ctx,
+            Msg::Exported {
+                generation: 2,
+                result: Ok(vec!["new.pdf".to_owned()]),
+            },
+        );
+        assert!(matches!(&app.export, Export::Done(files) if files == &["new.pdf"]));
+        assert!(app.can_export());
     }
 
     #[test]
