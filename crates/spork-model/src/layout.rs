@@ -344,6 +344,17 @@ pub enum Generator {
         /// Only layouts that can be cut with straight guillotine cuts.
         #[serde(default)]
         guillotine_only: bool,
+        /// Gap between the bleed of neighbouring pieces, and between the halves of a doubled
+        /// form.
+        #[serde(default)]
+        spacing: Length,
+        /// At most this many forms (patterns), each with its own run.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_forms: Option<u32>,
+        /// Cost of one more form in sheets (make-ready, plates), weighed against the sheets it
+        /// saves.
+        #[serde(default)]
+        form_cost: f64,
     },
     /// A large page split into tiles (posters).
     Tiling {

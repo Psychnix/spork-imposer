@@ -163,6 +163,36 @@
   - Ausgleich: Die Seite steht wie jede Seite nach ihrer Ausrichtung im Nutzen, vorgegeben mittig. Ist der Nutzen so breit wie die Paneele, verteilt sich die Differenz gleichmäßig auf beide Seiten des Rückens („Rücken mittig ausgleichen“). Die Oberfläche bietet das an, indem sie die Nutzenbreite auf die Paneele setzt.
   - Ohne Rückenbreite gibt es weder Rilllinien noch Prüfung.
 
+## 7h. Sammelform (5.9)
+Eine Sammelform setzt mehrere Produkte auf einen Bogen. Die Engine sucht Belegungen und verteilt die Mengen so auf sie, dass möglichst wenig gedruckt wird. Jede Belegung wird eine eigene Form mit eigener Auflage.
+
+- **Einträge** (`GangItem`): je Eintrag ein Produkt mit Menge, Priorität und der Angabe, ob er gedreht werden darf.
+  - Seiten: die Seiten des Produkts unter den Seiten des Layouts, in Teil- und Seitenfolge. Die erste steht auf der Vorderseite, die zweite dahinter, wenn die Druckart eine Rückseite druckt.
+  - Format: das Endformat der ersten Seite in eigener Ausrichtung; hat sie keins, das feste Endformat des Produkts.
+  - Platzbedarf: Endformat plus der größte verfügbare Anschnitt der Seiten des Eintrags, ringsum gleich; dazu `spacing` zum Nachbarn. Darf der Eintrag gedreht werden (`allow_rotation`), liegt er auch um 90° gedreht. Liegt die Laufrichtung fest, setzt man `allow_rotation` aus.
+  - Ausgelassen wird ein Eintrag mit `W_GANG_ITEM_LEFT_OUT` am Layout (`product` = Name des Produkts, `cause`): `pages` ohne Seiten oder mit mehr als zwei, `size` passt in keiner Lage auf den Bogen, `duplicate` das Produkt steht schon in einem früheren Eintrag, `forms` kein Platz mehr unter der Formgrenze. Einträge mit Menge 0 bleiben still weg; die Prüfung des Auftrags meldet sie.
+- **Bogen:** Die Sammelform braucht einen festen Bogen. Ohne festes Format meldet sie `E_INVALID_VALUE` (`field` = `sheet.size`) und setzt nichts. Fläche ist der druckbare Bereich, beim Umschlagen und Umstülpen eine Hälfte; die Hälften trennt `spacing`. Der Block ist das Rechteck um die belegten Flächen und wird wie jeder Block ausgerichtet (3).
+- **Belegungen (Phase 1):** Eine Belegung sagt, welche Einträge wie oft auf einem Bogen stehen, und wo.
+  - Packer: MaxRects mit kürzester Restkante (BSSF) und mit kleinster Restfläche (BAF), Skyline (tiefste Oberkante, dann links) und Guillotine (kleinste Restfläche, der Rest wird in zwei möglichst gleich große Teile geteilt). Jedes Teil setzt der Packer an die untere linke Ecke seines Platzes. Bei Gleichstand gewinnt die tiefere, dann die linkere Lage, dann die ungedrehte.
+  - Reihenfolgen: Fläche absteigend, dann längste Kante absteigend; Gleichstand nach Priorität absteigend, dann nach der Folge der Einträge. Statt Zufall gibt es diese festen Kombinationen aus vier Packern und zwei Reihenfolgen.
+  - Wunschmengen: Für eine Zielauflage R will die Belegung von jedem Eintrag ⌈Menge ÷ R⌉ Stück. Zielauflagen sind ⌈Menge ÷ k⌉ für jeden Eintrag und k = 1 … 4, sortiert und ohne Doppelte, höchstens 48 gleichmäßig aus der Liste. Dazu kommt je Eintrag eine Belegung nur aus ihm.
+  - Füllen: erst die Wunschmengen in der Reihenfolge, je Eintrag bis zum ersten Teil, das nicht mehr passt. Dann füllt die Engine auf: Sie nimmt den Eintrag der Belegung mit dem größten Wert Menge ÷ (Anzahl + 1), der noch passt, bis keiner mehr passt.
+  - Mit `guillotine_only` zählt eine Belegung nur, wenn der Schnittplan (9a) sie zerlegen kann. Der Guillotine-Packer erfüllt das immer.
+  - Belegungen mit denselben Anzahlen zählen einmal; es bleibt die zuerst gefundene.
+- **Auflagen (Phase 2):**
+  - Beim Umschlagen und Umstülpen druckt jeder Bogen die Belegung zweimal. Geplant wird deshalb mit ⌈Menge ÷ 2⌉ je Eintrag; auch `lp_sheets` zählt so.
+  - LP-Relaxierung: Minimiere Σ c·x über die Belegungen unter Σ Anzahl × x ≥ Menge je Eintrag, x ≥ 0. c = 1 bei `min_sheets`. Bei `min_waste` ist c = 1 + Nutzung der Belegung; Überproduktion kostet dann mit ihrer Fläche. Bei gleichen Kosten gewinnen Belegungen mit mehr verschiedenen Einträgen: c sinkt um 10⁻⁷ je Eintrag (relativ). Gelöst wird mit dem Simplex-Verfahren in zwei Phasen nach Blands Regel.
+  - Ganzzahlig, auf zwei Wegen; der günstigere gilt, bei Gleichstand der erste:
+    1. Jede Auflage wird aufgerundet.
+    2. Jede Auflage wird abgerundet. Dann gibt die Engine Bogen für Bogen die Belegung dazu, die am meisten fehlende Stück je Kosten deckt; eine neue Form kostet dabei ihre Formkosten mit. Bei Gleichstand gewinnt eine Form des Plans, dann die erste Belegung. Beim ersten Plan steht dafür auch eine neue Belegung bereit, deren Wunschmengen die fehlenden Stück sind (von allen Packern und Reihenfolgen die, die am meisten davon deckt).
+    - Danach senkt die Engine jede Form der Reihe nach um je einen Bogen, solange alle Mengen gedeckt bleiben.
+  - Kosten eines Plans = Σ c·x + `form_cost` × Formen.
+  - Verbessern: Die Engine probiert, eine Form wegzulassen, und zwei im Auflagenrang benachbarte Formen zu einer Belegung aus beiden zusammenzufassen. Für die neue Belegung sucht sie die kleinste Zielauflage, bei der alle Einträge beider Formen ihre Wunschmenge bekommen. Nach jedem Versuch rechnet sie das LP auf den verbliebenen Formen neu, rundet und senkt. Sie übernimmt den günstigsten Versuch, wenn die Kosten nicht steigen, und wiederholt das, bis keiner mehr hilft.
+  - Formgrenze `max_forms`: Solange mehr Formen da sind, übernimmt die Engine den günstigsten Versuch, auch wenn er mehr kostet. Geht keiner, lässt sie den Eintrag mit der niedrigsten Priorität aus (bei Gleichstand den letzten, `cause` = `forms`) und plant ohne ihn neu.
+- **Ausgabe:**
+  - Je Form ein Bogen, Formen nach Auflage absteigend. `copies` ist die Auflage der Form, `run_length` addiert den Zuschuss der Presse (9). Ergiebigkeit ist die Zahl der sichtbaren Nutzen mit Seite, beim Umschlagen und Umstülpen mal 2.
+  - `ImposedJob.gang_plans` je Sammelform-Layout: die Einträge mit Menge und Produziertem (Überproduktion = Produziertes − Menge) und `lp_sheets`, die aufgerundeten Bogen der LP-Relaxierung mit c = 1. Kein Plan aus den gefundenen Belegungen braucht weniger Bogen. Produziert zählt die Pipeline aus den Bogen: sichtbare Nutzen mit der ersten Seite des Eintrags auf der Schöndruckhälfte × Auflage, beim Umschlagen und Umstülpen mal 2.
+
 ## 8. Zuordnung der Seiten (5.16)
 - Ein Layout sieht die Seiten seiner Teile in Teilreihenfolge, ohne genannte Teile alle Teile des Auftrags.
 - Bereichsregel: Positionen beziehen sich auf diese Seitenliste, bei mehreren Regeln jede auf dieselbe ungefilterte Liste. Die erste Bereichsregel bestimmt die Reihenfolge, alle weiteren Regeln filtern nur. Formatregel: Endformat innerhalb der Toleranz, ohne Drehung; Leerseiten passen immer.
@@ -173,7 +203,7 @@
 - `sizes::split_by_size` macht daraus ein Layout je Endformat. Das erste behält die Id und nimmt die größte Gruppe; jede weitere Gruppe bekommt eine Kopie mit neuer Id aus dem `IdGen` und dem Format im Namen („Name (148 × 210 mm)“). Jedes Layout erhält eine Formatregel für sein Format mit 0,5 mm Toleranz; eine vorhandene Formatregel wird ersetzt. Bei N-up, Step & Repeat und Schneiden & Stapeln wird die Nutzengröße das Endformat; Signaturen behalten ihr Schema. Der Aufrufer setzt die Kopien direkt hinter das Layout, damit sie dieselben Seiten sehen, und wendet das Ergebnis als einen Schritt an (`ReplaceJob`). Mit nur einem Endformat gibt es nichts zu teilen.
 
 ## 9. Auflage und Statistik
-- `copies` = ⌈Auflage ÷ Ergiebigkeit⌉ (ohne Auflage: 1). Auflage ist die größte Auflage der Produkte mit Seiten auf dem Bogen, auf einem Bogen ohne Seiten die des Layout-Produkts; `run_length` = `copies` + Zuschuss der Presse (fix + Prozent, aufgerundet).
+- `copies` = ⌈Auflage ÷ Ergiebigkeit⌉ (ohne Auflage: 1); bei der Sammelform die Auflage der Form (7h). Auflage ist die größte Auflage der Produkte mit Seiten auf dem Bogen, auf einem Bogen ohne Seiten die des Layout-Produkts; `run_length` = `copies` + Zuschuss der Presse (fix + Prozent, aufgerundet).
 - Ergiebigkeit eines Bogens: wie oft die seltenste Seite auf dem Bogen steht, Vorder- und Rückseite zusammen gezählt, beim Umschlagen und Umstülpen mal 2. Eine Seite, die nur auf der Rückseite steht, zählt also mit. Ausgeblendete Nutzen zählen nicht; steht eine Seite nur auf ausgeblendeten Nutzen, gilt 1. Mehr als die Ergiebigkeit des Generators ergibt sich nie.
 - Nutzung = Fläche der belegten Endformate ÷ Papierfläche über alle Bogen; Abfall = Rest. Belegt ist ein sichtbarer Nutzen, der eine Seite zeigt oder zu einem Falzbogen gehört (auch Vakatseiten).
 - Schnitte = Schnitte des Schnittplans (9a) je Bogen. Lässt sich eine Form nicht mit der Planschneidemaschine zerlegen, zählen für ihre Bogen die verschiedenen Schnittpositionen der Nutzen; frei gedrehte zählen dann nicht mit, wie bei den Schnittlinien des Bogens.

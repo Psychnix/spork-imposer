@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Engine budgets (plan 9.4): imposing a book of 1,024 pages (64 sheets of 16 pages) in under
-//! 50 ms, recomputing one layout in under 10 ms.
+//! 50 ms, recomputing one layout in under 10 ms; planning a gang run of 30 items in under 2 s
+//! (M5 acceptance).
 //!
 //! Measurements, not tests: they run in an optimized build only, with `cargo nextest run -p
 //! spork-engine --cargo-profile measure --run-ignored only -E 'test(/^measure_/)' --no-capture`.
@@ -198,4 +199,75 @@ fn measure_recompute_one_layout() {
     println!("engine, recompute of one layout (1,024 pages in 4 layouts of 16 sheets):");
     println!("  time: {time:.2?} (budget {RECOMPUTE_BUDGET:?}), planning the job {planning:.2?}");
     assert!(time < RECOMPUTE_BUDGET, "over budget: {time:?}");
+}
+
+const GANG_BUDGET: Duration = Duration::from_secs(2);
+
+/// Thirty gang items of common sizes and quantities on an SRA2-like sheet.
+fn gang_30() -> TestJob {
+    use spork_model::GangItemId;
+    use spork_model::layout::{GangItem, GangStrategy};
+    let sizes = [
+        (85.0, 55.0),
+        (90.0, 50.0),
+        (105.0, 148.0),
+        (148.0, 210.0),
+        (99.0, 210.0),
+        (55.0, 55.0),
+        (210.0, 297.0),
+        (100.0, 70.0),
+        (120.0, 120.0),
+        (74.0, 105.0),
+    ];
+    let mut t = TestJob::new(0, (10.0, 10.0), 0.0);
+    let mut items = Vec::new();
+    let mut parts = Vec::new();
+    for k in 0..30u128 {
+        let (product, part) = t.add_product(k, sizes[k as usize % sizes.len()], 0.0, 1);
+        parts.push(part);
+        items.push(GangItem {
+            id: GangItemId(common::id(4_000 + k)),
+            product,
+            quantity: 250 * (1 + (k as u64 * 7) % 13),
+            allow_rotation: true,
+            priority: 0,
+        });
+    }
+    let generator = Generator::Gang {
+        items,
+        strategy: GangStrategy::MinSheets,
+        guillotine_only: false,
+        spacing: Length::ZERO,
+        max_forms: None,
+        form_cost: 0.0,
+    };
+    let mut t = t.layout(generator, (450.0, 640.0), WorkStyle::Simplex);
+    t.last_layout().parts = parts;
+    t
+}
+
+/// Planning a gang run of 30 items (plan 10, M5 acceptance: under 2 s).
+#[test]
+#[ignore = "measurement; run in an optimized build"]
+fn measure_gang_30_items() {
+    if !optimized() {
+        return;
+    }
+    let t = gang_30();
+    let input = input(&t);
+    let out = plan(&input).impose();
+    let gang = &out.gang_plans[0];
+    assert!(gang.items.iter().all(|o| o.produced >= o.quantity));
+    let sheets: u64 = out.sheets.iter().map(|s| s.copies).sum();
+    let time = median(|| {
+        black_box(plan(black_box(&input)).impose());
+    });
+    println!("engine, gang run of 30 items:");
+    println!(
+        "  forms: {}, sheets: {sheets}, LP bound: {}",
+        out.sheets.len(),
+        gang.lp_sheets
+    );
+    println!("  time: {time:.2?} (budget {GANG_BUDGET:?})");
+    assert!(time < GANG_BUDGET, "over budget: {time:?}");
 }

@@ -2107,6 +2107,12 @@
           "description": "Several products on one sheet (Sammelform) or nesting.",
           "type": "object",
           "properties": {
+            "form_cost": {
+              "description": "Cost of one more form in sheets (make-ready, plates), weighed against the sheets it\nsaves.",
+              "type": "number",
+              "format": "double",
+              "default": 0.0
+            },
             "guillotine_only": {
               "description": "Only layouts that can be cut with straight guillotine cuts.",
               "type": "boolean",
@@ -2122,6 +2128,20 @@
             "kind": {
               "type": "string",
               "const": "gang"
+            },
+            "max_forms": {
+              "description": "At most this many forms (patterns), each with its own run.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0
+            },
+            "spacing": {
+              "description": "Gap between the bleed of neighbouring pieces, and between the halves of a doubled\nform.",
+              "$ref": "#/$defs/Length",
+              "default": "0pt"
             },
             "strategy": {
               "description": "What to optimize for.",

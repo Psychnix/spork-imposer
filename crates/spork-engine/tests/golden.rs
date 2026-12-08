@@ -34,13 +34,14 @@ use spork_model::job::{
 };
 use spork_model::layout::{
     BackPattern, BlankSlots, BlockAlignment, BlockContent, Collect, CreepAmount, CreepMethod,
-    CreepSettings, DuplexMode, FillLastSheet, Generator, LeafIndex, NUpOrder, OrientationPolicy,
-    Pattern, PlanWeights, SheetSizeSpec, SignaturePlan, SlotContent, SlotDef, SlotKey,
-    SlotOverride, SlotRotation, SmallSignatures, Spacing, StackOrder, StripCellParams, WorkStyle,
+    CreepSettings, DuplexMode, FillLastSheet, GangItem, GangStrategy, Generator, LeafIndex,
+    NUpOrder, OrientationPolicy, Pattern, PlanWeights, SheetSizeSpec, SignaturePlan, SlotContent,
+    SlotDef, SlotKey, SlotOverride, SlotRotation, SmallSignatures, Spacing, StackOrder,
+    StripCellParams, WorkStyle,
 };
 use spork_model::library::{Coating, Paper, PaperThickness};
 use spork_model::marks::{Fold, FoldAxis, FoldDirection, FoldPart, FoldPosition, FoldScheme};
-use spork_model::{Asset, AssetId, AssetKind, AssetRef, ImposedJob, SlotId};
+use spork_model::{Asset, AssetId, AssetKind, AssetRef, GangItemId, ImposedJob, SlotId};
 
 // ---------------------------------------------------------------------------------------------
 // Comparison
@@ -1210,4 +1211,93 @@ golden!(press_gripper_and_plate, {
     t.last_layout().sheet.press = Some(AssetId::new("press.offset-52x74").expect("id"));
     t.last_layout().alignment = BlockAlignment::Gripper;
     t.impose()
+});
+
+// ---------------------------------------------------------------------------------------------
+// Gang runs
+
+/// A gang of `items` (size in mm, pages, quantity, priority) with `bleed` mm of bleed box.
+fn gang(
+    items: &[((f64, f64), usize, u64, u32)],
+    bleed: f64,
+    configure: impl FnOnce(&mut Generator),
+    sheet: (f64, f64),
+    style: WorkStyle,
+) -> TestJob {
+    let mut t = TestJob::new(0, (10.0, 10.0), 0.0);
+    let mut list = Vec::new();
+    let mut parts = Vec::new();
+    for (n, &(size, pages, quantity, priority)) in items.iter().enumerate() {
+        let (product, part) = t.add_product(n as u128, size, bleed, pages);
+        parts.push(part);
+        list.push(GangItem {
+            id: GangItemId(id(4_000 + n as u128)),
+            product,
+            quantity,
+            allow_rotation: true,
+            priority,
+        });
+    }
+    let mut generator = Generator::Gang {
+        items: list,
+        strategy: GangStrategy::MinSheets,
+        guillotine_only: false,
+        spacing: Length::ZERO,
+        max_forms: None,
+        form_cost: 0.0,
+    };
+    configure(&mut generator);
+    let mut t = t.layout(generator, sheet, style);
+    t.last_layout().parts = parts;
+    t
+}
+
+golden!(gang_mixed_two_sided, {
+    gang(
+        &[
+            ((105.0, 74.0), 2, 2_500, 0),
+            ((148.0, 105.0), 1, 800, 0),
+            ((99.0, 210.0), 2, 1_200, 0),
+            ((210.0, 148.0), 1, 400, 0),
+        ],
+        3.0,
+        |_| {},
+        (450.0, 320.0),
+        WorkStyle::WorkAndBack,
+    )
+    .impose()
+});
+
+golden!(gang_guillotine_form_limit, {
+    gang(
+        &[
+            ((90.0, 50.0), 1, 5_000, 1),
+            ((148.0, 210.0), 1, 600, 3),
+            ((105.0, 74.0), 1, 1_500, 0),
+            ((120.0, 120.0), 1, 900, 2),
+            ((210.0, 99.0), 1, 700, 0),
+            ((60.0, 60.0), 1, 2_000, 1),
+        ],
+        2.0,
+        |g| {
+            if let Generator::Gang {
+                strategy,
+                guillotine_only,
+                spacing,
+                max_forms,
+                form_cost,
+                ..
+            } = g
+            {
+                *strategy = GangStrategy::MinWaste;
+                *guillotine_only = true;
+                *spacing = mm(2.0);
+                *max_forms = Some(2);
+                *form_cost = 50.0;
+            }
+        },
+        (320.0, 450.0),
+        WorkStyle::Simplex,
+    )
+    .impose()
 });

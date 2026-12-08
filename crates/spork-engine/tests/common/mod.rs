@@ -120,6 +120,55 @@ impl TestJob {
         }
     }
 
+    /// Adds a flat product `n` of `pages` pages of `size_mm` with `bleed_mm` of bleed box, its
+    /// pages appended to the source after all others. Returns the product and its part.
+    pub fn add_product(
+        &mut self,
+        n: u128,
+        size_mm: (f64, f64),
+        bleed_mm: f64,
+        pages: usize,
+    ) -> (ProductId, PartId) {
+        let source = SourceId(id(SOURCE));
+        let (w, h) = (size_mm.0 * MM, size_mm.1 * MM);
+        let b = bleed_mm * MM;
+        let meta = self.sources.get_mut(&source).expect("source");
+        let part = PartId(id(3_000 + n));
+        let mut product_part = ProductPart::new(part, "Teil", spork_model::job::PartKind::Body);
+        for _ in 0..pages {
+            let index = meta.pages.len();
+            meta.pages.push(PageMeta {
+                boxes: PageBoxes {
+                    media: Rect::new(0.0, 0.0, w + 2.0 * b, h + 2.0 * b),
+                    crop: None,
+                    bleed: Some(Rect::new(0.0, 0.0, w + 2.0 * b, h + 2.0 * b)),
+                    trim: Some(Rect::new(b, b, b + w, b + h)),
+                    art: None,
+                    rotate: Quadrant::R0,
+                    user_unit: 1.0,
+                },
+                spot_colors: Vec::new(),
+                objects: None,
+            });
+            self.job.pages.push_back(LogicalPage {
+                id: page_id(index),
+                kind: PageKind::Content {
+                    source,
+                    page_index: u32::try_from(index).unwrap(),
+                },
+                label: None,
+                adjust: PageAdjust::default(),
+            });
+            product_part.pages.push_back(page_id(index));
+        }
+        self.job.sources[0].page_count = u32::try_from(meta.pages.len()).unwrap();
+        let product = ProductId(id(2_000 + n));
+        let mut p = Product::new(product, format!("Produkt {n}"), ProductKind::Flat);
+        p.parts.push_back(product_part);
+        self.job.products.push_back(p);
+        (product, part)
+    }
+
     pub fn binding(mut self, binding: Binding) -> Self {
         self.job.products[0].binding = binding;
         self
@@ -213,8 +262,8 @@ pub fn approx(a: f64, b: f64) -> bool {
 /// Replays every cut plan of the job on the paper of its sheets, independently of the engine,
 /// and asserts plan 5.20: each cut runs straight through exactly one stack, its measure is taken
 /// from the high side of that stack, `turned` and `waste` are right, no cut runs through a
-/// placed page, every sheet has exactly one plan (unless its layout is reported as not
-/// cuttable) and, except on signature sheets, every piece ends up alone.
+/// placed page, every sheet has exactly one plan (at most one when its layout is reported as
+/// not cuttable) and, except on signature sheets, every piece ends up alone.
 pub fn assert_cut_plans(job: &ImposedJob) {
     use spork_model::issue::{IssueCode, IssueLoc};
     const EPS: f64 = 1e-6;
@@ -233,8 +282,12 @@ pub fn assert_cut_plans(job: &ImposedJob) {
             .iter()
             .filter(|p| p.sheets.contains(&sheet.id))
             .count();
-        let want = usize::from(!not_cuttable.contains(&sheet.id.layout));
-        assert_eq!(plans, want, "plans of sheet {:?}", sheet.id);
+        // A reported layout may still have forms that can be cut.
+        if not_cuttable.contains(&sheet.id.layout) {
+            assert!(plans <= 1, "plans of sheet {:?}", sheet.id);
+        } else {
+            assert_eq!(plans, 1, "plans of sheet {:?}", sheet.id);
+        }
     }
     for plan in &job.cut_plans {
         for key in &plan.sheets {

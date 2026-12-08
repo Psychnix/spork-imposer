@@ -10,7 +10,8 @@ use std::sync::Arc;
 use spork_geom::{Edge, Insets, Point, Quadrant, Rect, Side, Size, Transform};
 use spork_model::analysis::SourceMeta;
 use spork_model::imposed::{
-    BleedFrame, BleedGen, Cut, CutPlan, FoldLine, Label, LabelKind, Path, SigInfo, SpineInfo,
+    BleedFrame, BleedGen, Cut, CutPlan, FoldLine, GangOutcome, GangPlan, Label, LabelKind, Path,
+    SigInfo, SpineInfo,
 };
 use spork_model::job::{BleedChoice, PartKind, Product, ProductKind, SizeSpec};
 use spork_model::layout::{CreepMethod, Generator, WorkStyle};
@@ -24,7 +25,7 @@ use spork_model::{
 use crate::cutplan;
 use crate::folded::Montage;
 use crate::form::{self, Form, Setup, Slot};
-use crate::generator::{self, Fill};
+use crate::generator::{self, Fill, GenGang};
 use crate::lines;
 use crate::marks::{self, MarkData, Piece, SheetCtx, SideCtx, TextMeasure};
 use crate::page::{self, SlotGeom};
@@ -98,6 +99,8 @@ pub struct ImposePlan {
     spines: BTreeMap<ProductId, Spine>,
     /// Guillotine cuts and turns of each form; `None` when it cannot be cut.
     cuts: Vec<Option<(Vec<Cut>, u32)>>,
+    /// Outcome of each gang layout.
+    gang_plans: Vec<GangPlan>,
 }
 
 /// Plans `input.job` (plan 5.1): validation, pages, and per layout the sheets with their forms
@@ -144,6 +147,7 @@ fn plan_pass(input: &Input<'_>, spines: &BTreeMap<ProductId, Spine>) -> ImposePl
     let mut pairs_in_part: BTreeMap<Option<PartId>, u32> = BTreeMap::new();
     let mut forms: Vec<Form> = Vec::new();
     let mut cuts: Vec<Option<(Vec<Cut>, u32)>> = Vec::new();
+    let mut gang_plans: Vec<GangPlan> = Vec::new();
     let mut sheets: Vec<SheetPlan> = Vec::new();
     let mut signatures: Vec<SigInfo> = Vec::new();
     let mut blanks = 0u32;
@@ -166,6 +170,7 @@ fn plan_pass(input: &Input<'_>, spines: &BTreeMap<ProductId, Spine>) -> ImposePl
             assigned: &assigned,
             library: input.library,
             product,
+            products: &job.products,
             paper: setup.fixed_paper(),
             area: setup.area(),
             work_style: setup.work_style,
@@ -336,12 +341,32 @@ fn plan_pass(input: &Input<'_>, spines: &BTreeMap<ProductId, Spine>) -> ImposePl
             number(&mut front, &mut back, form.doubled, &mut next_seq);
             marks.count_sheet(layout.id, part);
             let back_slots = form.back.as_deref().unwrap_or(&[]);
-            let yield_per_sheet = visible_yield(
-                g.yield_per_sheet,
-                [(&form.front[..], &front[..]), (back_slots, &back[..])],
-            ) * if form.doubled { 2 } else { 1 };
-            let quantity = sheet_quantity(job, &pages, &front, &back, product);
-            let copies = quantity.div_ceil(u64::from(yield_per_sheet)).max(1);
+            let doubling = if form.doubled { 2 } else { 1 };
+            let (yield_per_sheet, copies) = match g.copies {
+                // A gang run plans its runs; every visible piece of the work half counts.
+                Some(run) => {
+                    let work = if form.doubled { n / 2 } else { n };
+                    let shown = form
+                        .front
+                        .iter()
+                        .zip(&front)
+                        .take(work)
+                        .filter(|(slot, fill)| !slot.hidden && fill.page.is_some())
+                        .count();
+                    (u32::try_from(shown).unwrap_or(u32::MAX) * doubling, run)
+                }
+                None => {
+                    let yield_per_sheet = visible_yield(
+                        g.yield_per_sheet,
+                        [(&form.front[..], &front[..]), (back_slots, &back[..])],
+                    ) * doubling;
+                    let quantity = sheet_quantity(job, &pages, &front, &back, product);
+                    (
+                        yield_per_sheet,
+                        quantity.div_ceil(u64::from(yield_per_sheet.max(1))).max(1),
+                    )
+                }
+            };
             let counter = in_part.entry(part).or_default();
             let index_in_part = *counter;
             *counter += 1;
@@ -370,6 +395,9 @@ fn plan_pass(input: &Input<'_>, spines: &BTreeMap<ProductId, Spine>) -> ImposePl
                 .rev()
                 .take_while(|s| s.key.layout == layout.id)
                 .count();
+        if let Some(gang) = &generated.gang {
+            gang_plans.push(gang_plan(layout.id, gang, &forms, &sheets[first..]));
+        }
         if let Some(part) = part {
             for sig in generated.signatures {
                 // Signatures count through the part across layouts (plan 5.16).
@@ -411,6 +439,49 @@ fn plan_pass(input: &Input<'_>, spines: &BTreeMap<ProductId, Spine>) -> ImposePl
             .collect(),
         spines: BTreeMap::new(),
         cuts,
+        gang_plans,
+    }
+}
+
+/// What a gang layout produced: for each item the visible pieces with its first page on the
+/// work half, times the run, twice for a doubled form (spec `engine-geometrie` 7h).
+fn gang_plan(layout: LayoutId, gang: &GenGang, forms: &[Form], sheets: &[SheetPlan]) -> GangPlan {
+    let items = gang
+        .items
+        .iter()
+        .map(|&(item, quantity, page)| {
+            let produced = page.map_or(0, |page| {
+                sheets
+                    .iter()
+                    .map(|s| {
+                        let form = &forms[s.form];
+                        let (work, doubling) = if form.doubled {
+                            (form.front.len() / 2, 2)
+                        } else {
+                            (form.front.len(), 1)
+                        };
+                        let n = form
+                            .front
+                            .iter()
+                            .zip(&s.front)
+                            .take(work)
+                            .filter(|(slot, fill)| !slot.hidden && fill.page == Some(page))
+                            .count();
+                        u64::try_from(n).unwrap_or(u64::MAX) * s.copies * doubling
+                    })
+                    .sum()
+            });
+            GangOutcome {
+                item,
+                quantity,
+                produced,
+            }
+        })
+        .collect();
+    GangPlan {
+        layout,
+        items,
+        lp_sheets: gang.lp_sheets,
     }
 }
 
@@ -591,6 +662,7 @@ impl ImposePlan {
             signature_plan: self.signatures.clone(),
             spines: self.spines(),
             cut_plans: self.cut_plans(),
+            gang_plans: self.gang_plans.clone(),
         }
     }
 

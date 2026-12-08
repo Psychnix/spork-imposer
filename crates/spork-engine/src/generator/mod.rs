@@ -4,17 +4,20 @@
 //! slots of the work side as a block and says which page goes into which slot on every sheet.
 
 mod cut;
+mod gang;
 mod manual;
 mod nup;
 mod sig;
 mod sigplan;
 mod step;
 
+pub(crate) use gang::GenGang;
 pub(crate) use sig::fold_lines;
 
 use std::collections::BTreeMap;
 
 use spork_geom::Size;
+use spork_model::common::List;
 use spork_model::job::{Binding, HeadBindBack, Product};
 use spork_model::layout::{Generator, WorkStyle};
 use spork_model::{Issue, IssueCode, IssueLoc, Layout, LibrarySnapshots, PageId, PartId};
@@ -36,6 +39,8 @@ pub(crate) struct Context<'a> {
     pub library: &'a LibrarySnapshots,
     /// The product the layout's pages belong to.
     pub product: Option<&'a Product>,
+    /// All products of the job.
+    pub products: &'a List<Product>,
     /// Paper, if the sheet size is fixed.
     pub paper: Option<Size>,
     /// Printable area, if the sheet size is fixed.
@@ -120,6 +125,8 @@ pub(crate) struct GenSheet {
     pub back: Vec<Fill>,
     /// Finished pieces per sheet before the work style doubles them.
     pub yield_per_sheet: u32,
+    /// Sheets to print, when the generator plans the run itself (gang runs).
+    pub copies: Option<u64>,
 }
 
 /// A signature as a generator plans it.
@@ -149,6 +156,8 @@ pub(crate) struct Generated {
     pub signatures: Vec<GenSig>,
     /// Blank pages added.
     pub blanks: u32,
+    /// Items and outcome of a gang run.
+    pub gang: Option<GenGang>,
 }
 
 /// Runs the generator of the layout.
@@ -272,8 +281,27 @@ pub(crate) fn run(ctx: &Context<'_>, issues: &mut Vec<Issue>) -> Generated {
             },
             issues,
         ),
-        // Ganging and tiling follow in M5.
-        _ => Generated::default(),
+        Generator::Gang {
+            items,
+            strategy,
+            guillotine_only,
+            spacing,
+            max_forms,
+            form_cost,
+        } => gang::generate(
+            ctx,
+            &gang::Params {
+                items,
+                strategy: *strategy,
+                guillotine_only: *guillotine_only,
+                spacing: spacing.to_pt().max(0.0),
+                max_forms: *max_forms,
+                form_cost: form_cost.max(0.0),
+            },
+            issues,
+        ),
+        // Tiling follows in M5.
+        Generator::Tiling { .. } => Generated::default(),
     }
 }
 

@@ -339,6 +339,7 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params<'_>, issues: &mut Vec<Issue
             front,
             back,
             yield_per_sheet: 1,
+            copies: None,
         });
         pending.clear();
     };
@@ -355,6 +356,7 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params<'_>, issues: &mut Vec<Issue
                         front: f.repeat(per_sheet),
                         back: b.repeat(per_sheet),
                         yield_per_sheet: u32::try_from(per_sheet).unwrap_or(1),
+                        copies: None,
                     });
                 }
                 signatures.push(sig);
@@ -405,6 +407,7 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params<'_>, issues: &mut Vec<Issue
         sheets: out_sheets,
         signatures,
         blanks: total - needed.min(total),
+        gang: None,
     }
 }
 

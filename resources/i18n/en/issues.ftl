@@ -24,6 +24,12 @@ issue-w-mark-clipped = A mark lies partly outside the sheet.
 issue-w-not-guillotine-cuttable = The arrangement cannot be separated with straight through cuts.
 issue-w-spine-width-changed = The computed spine width ({ $computed } mm) differs from the fixed one ({ $fixed } mm) by { $diff } mm. The page count or the paper has changed.
 issue-w-spine-width-mismatch = The spine width of the cover ({ $actual } mm) does not match the body ({ $expected } mm, difference { $diff } mm). The spine can be balanced to the centre.
+issue-w-gang-item-left-out = { $product } is missing from the gang run: { $cause ->
+    [pages] The product has no pages or more than two.
+    [size] It fits on the sheet in neither orientation.
+   *[forms] There is no room left within the form limit; items of lower priority go first.
+    [duplicate] The product is already in another item.
+}
 issue-w-pdfx-not-labeled = The output is not labelled { $standard }: { $reason ->
     [output_intent] There is no output intent.
     [intent_color] The output intent has the colour space { $color }; the standard requires CMYK or grey.

@@ -24,6 +24,12 @@ issue-w-mark-clipped = Eine Marke liegt teilweise außerhalb des Bogens.
 issue-w-not-guillotine-cuttable = Die Anordnung lässt sich nicht mit durchgehenden Schnitten trennen.
 issue-w-spine-width-changed = Die berechnete Rückenbreite ({ $computed } mm) weicht von der festen ({ $fixed } mm) um { $diff } mm ab. Seitenzahl oder Papier haben sich geändert.
 issue-w-spine-width-mismatch = Die Rückenbreite des Umschlags ({ $actual } mm) passt nicht zum Inhalt ({ $expected } mm, Differenz { $diff } mm). Der Rücken lässt sich mittig ausgleichen.
+issue-w-gang-item-left-out = { $product } fehlt in der Sammelform: { $cause ->
+    [pages] Das Produkt hat keine Seiten oder mehr als zwei.
+    [size] Es passt in keiner Lage auf den Bogen.
+   *[forms] Unter der Formgrenze ist kein Platz mehr; Einträge mit niedriger Priorität fallen zuerst weg.
+    [duplicate] Das Produkt steht schon in einem anderen Eintrag.
+}
 issue-w-pdfx-not-labeled = Die Ausgabe wird nicht als { $standard } gekennzeichnet: { $reason ->
     [output_intent] Es gibt keine Ausgabebedingung.
     [intent_color] Die Ausgabebedingung hat den Farbraum { $color }; die Norm verlangt CMYK oder Grau.

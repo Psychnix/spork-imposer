@@ -80,6 +80,7 @@ issue_codes! {
     NotGuillotineCuttable = "W_NOT_GUILLOTINE_CUTTABLE", Warning;
     SpineWidthChanged = "W_SPINE_WIDTH_CHANGED", Warning;
     SpineWidthMismatch = "W_SPINE_WIDTH_MISMATCH", Warning;
+    GangItemLeftOut = "W_GANG_ITEM_LEFT_OUT", Warning;
     PdfxNotLabeled = "W_PDFX_NOT_LABELED", Warning;
     MixedOutputIntents = "W_MIXED_OUTPUT_INTENTS", Warning;
     LowResImage = "W_LOW_RES_IMAGE", Warning;

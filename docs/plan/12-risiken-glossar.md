@@ -79,6 +79,11 @@
 | Kopfbindung | Head binding | Bindung an der Oberkante (Kalender, Blöcke); Rückseite umgeklappt (180° gedreht) oder gewendet (Seite N+1−i, ohne Zusatzdrehung) |
 | Zusammentragen / Ineinanderstecken | Gathering / Inserting | Sammelarten |
 | Sammelform | Gang run | Mehrere Aufträge auf einem Bogen |
+| Belegung | Gang pattern | Welche Einträge einer Sammelform wie oft und wo auf einem Bogen stehen; jede Belegung wird eine eigene Form mit eigener Auflage |
+| Packer | Packer | Verfahren, das Rechtecke nacheinander auf einen Bogen setzt (MaxRects, Skyline, Guillotine) |
+| LP-Relaxierung | LP relaxation | Das Auflagenproblem der Sammelform ohne ganze Zahlen; seine Lösung ist eine untere Schranke und der Ausgangspunkt der Rundung |
+| Formkosten | Form cost | Kosten einer weiteren Form in Bogen (Einrichten, Platten); die Sammelform wägt sie gegen gesparte Bogen ab |
+| Überproduktion | Overrun | Was über die bestellte Menge eines Eintrags hinaus entsteht |
 | Schneiden & Stapeln | Cut & stack | Fortlaufende Nummernfolge über Stapel |
 | Reihenmodus | Row mode | Schneiden & Stapeln mit n Nutzenreihen je Bogen, fortlaufend belegt, für Schneid- und Rillautomaten |
 | Kacheln | Tiling | Großes Motiv auf mehrere Bögen |

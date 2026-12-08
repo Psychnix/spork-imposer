@@ -87,6 +87,7 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params<'_>, _issues: &mut Vec<Issu
                 front,
                 back,
                 yield_per_sheet,
+                copies: None,
             }
         })
         .collect();

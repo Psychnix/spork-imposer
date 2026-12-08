@@ -62,6 +62,7 @@ pub(super) fn generate(ctx: &Context<'_>, defs: &[SlotDef]) -> Generated {
                 .collect(),
             back: Vec::new(),
             yield_per_sheet: 1,
+            copies: None,
         })
         .collect();
     Generated {

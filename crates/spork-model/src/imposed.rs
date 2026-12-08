@@ -9,7 +9,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use spork_geom::{Insets, Point, Quadrant, Rect, Transform};
 
-use crate::common::{AssetId, LayoutId, MarkId, PageId, PartId, ProductId, SourceId};
+use crate::common::{AssetId, GangItemId, LayoutId, MarkId, PageId, PartId, ProductId, SourceId};
 use crate::issue::Issue;
 use crate::job::BleedMode;
 use crate::layout::{SlotKey, WorkStyle};
@@ -33,6 +33,34 @@ pub struct ImposedJob {
     /// Guillotine cut plans, one per form (plan 5.20).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cut_plans: Vec<CutPlan>,
+    /// Outcome of each gang layout (plan 5.9).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gang_plans: Vec<GangPlan>,
+}
+
+/// What a gang layout produces (plan 5.9).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GangPlan {
+    /// The layout.
+    pub layout: LayoutId,
+    /// Every item of the layout, also those left out.
+    pub items: Vec<GangOutcome>,
+    /// Sheets of the LP relaxation over the patterns found, rounded up: no plan from these
+    /// patterns needs fewer.
+    pub lp_sheets: u64,
+}
+
+/// What a gang layout produces of one item.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GangOutcome {
+    /// The item.
+    pub item: GangItemId,
+    /// Copies needed.
+    pub quantity: u64,
+    /// Copies printed; more than needed is overrun, 0 when the item was left out.
+    pub produced: u64,
 }
 
 /// How a guillotine cuts the sheets of one form apart (plan 5.20).

@@ -548,6 +548,7 @@ fn assign(ctx: &Context<'_>, p: &Params<'_>, cells: &[Cell]) -> Vec<GenSheet> {
                 yield_per_sheet: min_occurrence(&front),
                 front,
                 back,
+                copies: None,
             }
         })
         .collect()

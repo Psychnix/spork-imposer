@@ -318,12 +318,30 @@ impl Validator<'_> {
                     self.invalid(target.clone(), "/generator/copies_per_page", 0);
                 }
             }
-            Generator::Gang { items, .. } => {
+            Generator::Gang {
+                items,
+                spacing,
+                max_forms,
+                form_cost,
+                ..
+            } => {
                 self.unique(items.iter().map(|i| (i.id, loc.clone())));
-                for item in items {
+                for (n, item) in items.iter().enumerate() {
                     if !self.job.products.iter().any(|p| p.id == item.product) {
                         self.unknown(loc.clone(), "product", item.product);
                     }
+                    if item.quantity == 0 {
+                        self.invalid(target.clone(), &format!("/generator/items/{n}/quantity"), 0);
+                    }
+                }
+                if !(spacing.to_pt() >= 0.0 && spacing.to_pt().is_finite()) {
+                    self.invalid(target.clone(), "/generator/spacing", spacing.to_pt());
+                }
+                if *max_forms == Some(0) {
+                    self.invalid(target.clone(), "/generator/max_forms", 0);
+                }
+                if !(*form_cost >= 0.0 && form_cost.is_finite()) {
+                    self.invalid(target.clone(), "/generator/form_cost", form_cost);
                 }
             }
             Generator::Tiling { .. } => {}
@@ -496,11 +514,56 @@ mod tests {
                 }],
                 strategy: crate::layout::GangStrategy::MinSheets,
                 guillotine_only: false,
+                spacing: Length::ZERO,
+                max_forms: None,
+                form_cost: 0.0,
             },
         );
         layout.parts.push(id(40));
         job.layouts.push_back(layout);
         assert_eq!(codes(&job), vec![IssueCode::UnknownReference]);
+    }
+
+    #[test]
+    fn gang_values_out_of_range_are_reported() {
+        let mut job = sample();
+        let product = job.products[0].id;
+        let layout = Layout::new(
+            id(50),
+            "Sammelform",
+            Generator::Gang {
+                items: vec![crate::layout::GangItem {
+                    id: id(60),
+                    product,
+                    quantity: 0,
+                    allow_rotation: true,
+                    priority: 0,
+                }],
+                strategy: crate::layout::GangStrategy::MinSheets,
+                guillotine_only: false,
+                spacing: Length::mm(-1.0),
+                max_forms: Some(0),
+                form_cost: -1.0,
+            },
+        );
+        job.layouts.push_back(layout);
+        let pointers: Vec<String> = validate(&job)
+            .into_iter()
+            .filter(|i| i.code == IssueCode::InvalidValue)
+            .filter_map(|i| match i.location {
+                IssueLoc::Field { path } => Some(path.pointer),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            pointers,
+            [
+                "/generator/items/0/quantity",
+                "/generator/spacing",
+                "/generator/max_forms",
+                "/generator/form_cost",
+            ]
+        );
     }
 
     #[test]
