@@ -17,7 +17,9 @@ use spork_model::layout::{
 };
 use spork_model::library::{Coating, Paper, PaperThickness};
 use spork_model::marks::{Fold, FoldAxis, FoldDirection, FoldPart, FoldPosition, FoldScheme};
-use spork_model::{AssetId, ImposedJob, ImposedSheet, IssueCode, Placement};
+use spork_model::{
+    Asset, AssetId, AssetKind, AssetRef, ImposedJob, ImposedSheet, IssueCode, Placement, Severity,
+};
 
 const A5: (f64, f64) = (148.0, 210.0);
 
@@ -983,5 +985,35 @@ fn only_printed_signatures_wrap_later_layouts() {
             (moved - depth(page - 8, 16) * 0.1 * MM).abs() < 1e-9,
             "page {page}: {moved}"
         );
+    }
+}
+
+/// The built-in signature schemes (spec `engine-planung` 10) fold every page once into leaves
+/// with recto and verso back to back.
+#[test]
+fn built_in_signature_schemes_fold_every_page_once() {
+    let lib = spork_library::Library::builtin();
+    for (id, pages, sheet) in [
+        ("fold.single-4", 4, (450.0, 320.0)),
+        ("fold.cross-8", 8, (450.0, 640.0)),
+        ("fold.cross-16", 16, (900.0, 640.0)),
+        ("fold.cross-32", 32, (900.0, 1280.0)),
+    ] {
+        let r = AssetRef::new(AssetKind::FoldScheme, AssetId::new(id).expect("id"));
+        let Some(Asset::FoldScheme(scheme)) = lib.get(&r) else {
+            panic!("{id} missing");
+        };
+        assert_eq!(scheme.pages as usize, pages, "{id}");
+        let out = job(pages, &Sig::new(scheme.clone()), &[], sheet).impose();
+        assert!(
+            out.issues
+                .iter()
+                .all(|i| i.severity != Severity::Error && i.code != IssueCode::GrainDirection),
+            "{id}: {:?}",
+            out.issues
+        );
+        assert_eq!(out.sheets.len(), 1, "{id}");
+        assert_eq!(out.stats.signatures, 1, "{id}");
+        assert_leaves(&out.sheets, pages);
     }
 }

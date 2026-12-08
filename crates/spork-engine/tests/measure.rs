@@ -2,7 +2,8 @@
 
 //! Engine budgets (plan 9.4): imposing a book of 1,024 pages (64 sheets of 16 pages) in under
 //! 50 ms, recomputing one layout in under 10 ms; planning a gang run of 30 items in under 2 s
-//! (M5 acceptance).
+//! (M5 acceptance); suggesting layouts for 64 pages over the built-in library in under 1 s
+//! (spec `engine-planung` 9).
 //!
 //! Measurements, not tests: they run in an optimized build only, with `cargo nextest run -p
 //! spork-engine --cargo-profile measure --run-ignored only -E 'test(/^measure_/)' --no-capture`.
@@ -270,4 +271,57 @@ fn measure_gang_30_items() {
     );
     println!("  time: {time:.2?} (budget {GANG_BUDGET:?})");
     assert!(time < GANG_BUDGET, "over budget: {time:?}");
+}
+
+const SUGGEST_BUDGET: Duration = Duration::from_secs(1);
+
+/// Suggestions for a saddle-stitched booklet of 64 A5 pages over every press, sheet format and
+/// fold scheme of the built-in library, with the standard marks.
+#[test]
+#[ignore = "measurement; run in an optimized build"]
+fn measure_suggest_64_pages() {
+    use spork_engine::suggest::suggest;
+    use spork_model::job::{Binding, ColorIntent};
+    use spork_model::suggest::{SuggestRequest, SuggestStatus};
+    if !optimized() {
+        return;
+    }
+    let mut t = TestJob::new(64, (148.0, 210.0), 3.0);
+    let product = &mut t.job.products[0];
+    product.binding = Binding::SaddleStitch { lip: Length::ZERO };
+    product.quantity = Some(5_000);
+    product.parts[0].colors = Some(ColorIntent { front: 4, back: 4 });
+    let library = Library::builtin();
+    for kind in [
+        AssetKind::Press,
+        AssetKind::SheetFormat,
+        AssetKind::FoldScheme,
+        AssetKind::Paper,
+        AssetKind::MarkDef,
+        AssetKind::MarkSet,
+    ] {
+        for asset in library.list(kind) {
+            t.library.insert(asset.doc.clone());
+        }
+    }
+    t.job
+        .mark_sets
+        .push(AssetId::new("markset.standard").expect("id"));
+    let mut request = SuggestRequest::new(part_id(), common::layout_id(9));
+    request.paper = Some(AssetId::new("paper.coated-135").expect("id"));
+    let input = input(&t);
+    let out = suggest(&input, &request);
+    assert_eq!(out.status, SuggestStatus::Ok);
+    let time = median(|| {
+        black_box(suggest(black_box(&input), &request));
+    });
+    println!("engine, suggestions for 64 pages over the built-in library:");
+    println!(
+        "  candidates: {}, valid: {}, shown: {}",
+        out.candidates,
+        out.valid,
+        out.list.len()
+    );
+    println!("  time: {time:.2?} (budget {SUGGEST_BUDGET:?})");
+    assert!(time < SUGGEST_BUDGET, "over budget: {time:?}");
 }

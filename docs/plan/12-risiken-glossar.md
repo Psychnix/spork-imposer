@@ -73,6 +73,7 @@
 | Umschlagen | Work and turn | Wenden um vertikale Achse, gleiche Form |
 | Umstülpen | Work and tumble | Wenden um horizontale Achse, gleiche Form |
 | Perfektor | Perfecting | Schön/Wider in einem Durchgang |
+| Druckart | Work style | Wie ein Bogen bedruckt wird: Schöndruck allein, Schön- und Widerdruck, Umschlagen, Umstülpen oder Perfektor (D06) |
 | Rückstichheftung | Saddle stitch | Ineinandergesteckte Bögen, im Falz geheftet |
 | Klebebindung | Perfect binding | Zusammengetragene Falzbögen, Rücken gefräst & geklebt |
 | Fadenheftung | Section sewing | Genähte Falzbögen |
@@ -148,6 +149,11 @@
 | Immediate Mode | Immediate mode | Bauart eines GUI-Toolkits, das die Oberfläche in jedem Bild neu aus dem Programmzustand aufbaut (egui, ADR-0013) |
 | Einblendung | Overlay | Einzeln schaltbare Hilfsdarstellung im Canvas, z. B. Maße, Schnittlinien, Greiferrand (7.5) |
 | Kostenindex | Cost index | Relative Kosten einer Layout-Variante; 100 ist die günstigste der angezeigten Varianten (U7) |
+| Layout-Vorschlag | Layout suggestion | Von der Auto-Planung erzeugtes Layout für einen Teil, mit Kennzahlen, Kostenindex und Begründung (5.14) |
+| Kostengrundlage | Cost basis | Geld, wenn Papier- und Pressenpreise gepflegt sind, sonst normalisierte Punkte (5.14) |
+| Harte Regel | Hard rule | Bedingung, die ein Layout-Vorschlag erfüllen muss, z. B. druckbarer Bereich inklusive Marken oder Laufrichtung (5.14) |
+| Basis-Layout | Base layout | Vorhandenes Layout eines Teils, dessen Marken und Einstellungen die Vorschläge übernehmen (5.14) |
+| Falzschritt | Fold step | Ein Falz an einem Falzbogen-Exemplar oder gefalzten Produkt; Kennzahl der Layout-Vorschläge, die Falzkosten zählen je Falzbogen (5.14) |
 | Akzentfarbe | Accent color | Farbe für Fokus, aktive Tabs und Hauptschaltflächen; getrennt vom Thema wählbar, nie für Status (7.9) |
 | Quellseite | Source page | Seite in ihrer Quelldatei, im Unterschied zur Seite im Auftrag (U4) |
 | Statusfarbe | Status color | Farbe für Fehler, Warnung, Hinweis oder Erfolg; immer zusammen mit Symbol und Text (7.1 Nr. 10) |

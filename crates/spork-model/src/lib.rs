@@ -17,6 +17,7 @@ pub mod library;
 pub mod marks;
 pub mod migrate;
 pub mod output;
+pub mod suggest;
 pub mod validate;
 
 pub use common::{

@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "fold_scheme": {
+    "id": "fold.cross-32",
+    "name": "Kreuzfalz 32-seitig",
+    "pages": 32,
+    "grid": {
+      "cols": 4,
+      "rows": 4
+    },
+    "folds": [
+      {
+        "axis": "h",
+        "at": {
+          "kind": "fraction",
+          "value": 0.5
+        },
+        "direction": "under",
+        "which": "second"
+      },
+      {
+        "axis": "v",
+        "at": {
+          "kind": "fraction",
+          "value": 0.5
+        },
+        "direction": "under",
+        "which": "first"
+      },
+      {
+        "axis": "h",
+        "at": {
+          "kind": "fraction",
+          "value": 0.5
+        },
+        "direction": "under",
+        "which": "second"
+      },
+      {
+        "axis": "v",
+        "at": {
+          "kind": "fraction",
+          "value": 0.5
+        },
+        "direction": "under",
+        "which": "first"
+      }
+    ],
+    "panels": []
+  }
+}

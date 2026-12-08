@@ -83,6 +83,25 @@ struct SheetPlan {
     back: Vec<Fill>,
 }
 
+/// What the cost model counts of one planned sheet (spec `engine-planung` 5).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct SheetCount {
+    /// Copies.
+    pub copies: u64,
+    /// Copies with spoilage.
+    pub run_length: u64,
+    /// Copies of the product per sheet.
+    pub yield_per_sheet: u32,
+    /// The back has a form of its own.
+    pub has_back: bool,
+    /// One form prints both sides (work and turn, work and tumble).
+    pub doubled: bool,
+    /// Cuts of the form.
+    pub cuts: u32,
+    /// Signatures of the work side: their index in the part and the outline of their slots.
+    pub signatures: Vec<(u32, Rect)>,
+}
+
 /// The planned job: sheet structure, statistics and findings.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ImposePlan {
@@ -543,6 +562,39 @@ impl ImposePlan {
     #[must_use]
     pub fn stats(&self) -> JobStats {
         self.stats
+    }
+
+    /// Per sheet what the cost model counts.
+    pub(crate) fn sheet_counts(&self) -> Vec<SheetCount> {
+        self.sheets
+            .iter()
+            .map(|plan| {
+                let form = &self.forms[plan.form];
+                let work = if form.doubled {
+                    form.front.len() / 2
+                } else {
+                    form.front.len()
+                };
+                let mut signatures: BTreeMap<u32, Rect> = BTreeMap::new();
+                for (slot, fill) in form.front.iter().zip(&plan.front).take(work) {
+                    if let Some(sig) = fill.sig {
+                        signatures
+                            .entry(sig.index)
+                            .and_modify(|r| *r = r.union(slot.trim))
+                            .or_insert(slot.trim);
+                    }
+                }
+                SheetCount {
+                    copies: plan.copies,
+                    run_length: plan.run_length,
+                    yield_per_sheet: plan.yield_per_sheet,
+                    has_back: form.back.is_some(),
+                    doubled: form.doubled,
+                    cuts: form_cuts(form, &self.cuts[plan.form]),
+                    signatures: signatures.into_iter().collect(),
+                }
+            })
+            .collect()
     }
 
     /// Signatures in binding order.
@@ -1149,21 +1201,25 @@ fn stats(
             .map(|(slot, _)| slot.trim.width() * slot.trim.height())
             .sum();
         covered += used.min(area);
-        // The cut plan of the form; without one the distinct cut positions. As on the sheet,
-        // freely turned slots are cut apart by hand, not by the guillotine.
-        s.cuts += match &cuts[plan.form] {
-            Some((list, _)) => u32::try_from(list.len()).unwrap_or(u32::MAX),
-            None => lines::cut_positions(&lines::cut_lines(
-                form.front
-                    .iter()
-                    .filter(|s| !s.hidden && s.free.is_none())
-                    .map(|s| s.trim),
-            )),
-        };
+        s.cuts += form_cuts(form, &cuts[plan.form]);
     }
     s.utilization = if paper > 0.0 { covered / paper } else { 0.0 };
     s.waste_area = paper - covered;
     s
+}
+
+/// Cuts of a form: those of its cut plan, without one the distinct cut positions. As on the
+/// sheet, freely turned slots are cut apart by hand, not by the guillotine.
+fn form_cuts(form: &Form, plan: &Option<(Vec<Cut>, u32)>) -> u32 {
+    match plan {
+        Some((list, _)) => u32::try_from(list.len()).unwrap_or(u32::MAX),
+        None => lines::cut_positions(&lines::cut_lines(
+            form.front
+                .iter()
+                .filter(|s| !s.hidden && s.free.is_none())
+                .map(|s| s.trim),
+        )),
+    }
 }
 
 /// Findings with the same code, place and values once, in first order.

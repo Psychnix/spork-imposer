@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "fold_scheme": {
+    "id": "fold.single-4",
+    "name": "Einbruch 4-seitig",
+    "pages": 4,
+    "grid": {
+      "cols": 2,
+      "rows": 1
+    },
+    "folds": [
+      {
+        "axis": "v",
+        "at": {
+          "kind": "fraction",
+          "value": 0.5
+        },
+        "direction": "under",
+        "which": "first"
+      }
+    ],
+    "panels": []
+  }
+}

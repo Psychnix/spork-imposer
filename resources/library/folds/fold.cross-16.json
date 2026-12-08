@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "fold_scheme": {
+    "id": "fold.cross-16",
+    "name": "Kreuzfalz 16-seitig",
+    "pages": 16,
+    "grid": {
+      "cols": 4,
+      "rows": 2
+    },
+    "folds": [
+      {
+        "axis": "v",
+        "at": {
+          "kind": "fraction",
+          "value": 0.5
+        },
+        "direction": "under",
+        "which": "first"
+      },
+      {
+        "axis": "h",
+        "at": {
+          "kind": "fraction",
+          "value": 0.5
+        },
+        "direction": "under",
+        "which": "second"
+      },
+      {
+        "axis": "v",
+        "at": {
+          "kind": "fraction",
+          "value": 0.5
+        },
+        "direction": "under",
+        "which": "first"
+      }
+    ],
+    "panels": []
+  }
+}
