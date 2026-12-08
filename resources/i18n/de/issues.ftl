@@ -29,6 +29,7 @@ issue-w-gang-item-left-out = { $product } fehlt in der Sammelform: { $cause ->
     [size] Es passt in keiner Lage auf den Bogen.
    *[forms] Unter der Formgrenze ist kein Platz mehr; Einträge mit niedriger Priorität fallen zuerst weg.
     [duplicate] Das Produkt steht schon in einem anderen Eintrag.
+    [hidden] Alle seine Nutzen sind ausgeblendet; mehr Auflage hilft nicht.
 }
 issue-w-pdfx-not-labeled = Die Ausgabe wird nicht als { $standard } gekennzeichnet: { $reason ->
     [output_intent] Es gibt keine Ausgabebedingung.

@@ -463,6 +463,51 @@ fn the_folding_machine_takes_signatures_with_their_margins() {
     );
 }
 
+/// Sections of two four-page sheets: two of them can stand side by side on one sheet. The
+/// folding machine takes each sheet on its own, and each counts as a folded sheet.
+#[test]
+fn the_sheets_of_a_section_fold_one_by_one() {
+    let (t, mut r) = booklet(32);
+    r.folds = vec![aid("fold.single-4")];
+    let generator = Generator::Signature {
+        scheme: aid("fold.single-4"),
+        n_up: Grid::default(),
+        block_content: BlockContent::Successive,
+        collect: Collect::Inserting,
+        sheets_per_section: Count::Fixed(2),
+        signature_plan: SignaturePlan::default(),
+        blanks: Default::default(),
+        cell: StripCellParams {
+            trim_head: Length::mm(3.0),
+            trim_foot: Length::mm(3.0),
+            trim_face: Length::mm(3.0),
+            ..StripCellParams::default()
+        },
+    };
+    let t = t.layout(generator, (320.0, 450.0), WorkStyle::WorkAndBack);
+    let free = run(&t, &r);
+    assert!(free.valid > 0);
+    assert!(
+        free.list
+            .iter()
+            .any(|s| !describe(s).ends_with("1x1 WorkAndBack")),
+        "{:?}",
+        described(&free)
+    );
+    // 32 pages on four-page sheets: eight folded sheets a copy, however they stand.
+    for s in &free.list {
+        assert_eq!(s.figures.folded_sheets, 8 * 5000, "{}", describe(s));
+    }
+    // Each sheet with its margins, 302 × 216 mm, fits 220 × 310: no candidate drops.
+    r.folder = Some(FolderLimits {
+        max_sheet: Size::new(Length::mm(220.0), Length::mm(310.0)),
+        max_folds: 4,
+    });
+    let limited = run(&t, &r);
+    assert_eq!(limited.valid, free.valid);
+    assert_eq!(described(&limited), described(&free));
+}
+
 #[test]
 fn marks_that_leave_the_printable_area_drop_a_suggestion() {
     let (t, r) = booklet(32);

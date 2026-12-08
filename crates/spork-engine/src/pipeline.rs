@@ -104,7 +104,8 @@ pub(crate) struct SheetCount {
     pub doubled: bool,
     /// Cuts of the form.
     pub cuts: u32,
-    /// Signatures of the work side: their index in the part and their sheet with its margins.
+    /// Signature sheets of the work side, one per piece: the index of their signature in the
+    /// part and the sheet with its margins. The sheets of a section count one by one.
     pub signatures: Vec<(u32, Rect)>,
 }
 
@@ -479,6 +480,15 @@ fn plan_pass(input: &Input<'_>, spines: &BTreeMap<ProductId, Spine>) -> ImposePl
                 .take_while(|s| s.key.layout == layout.id)
                 .count();
         if let Some(gang) = &generated.gang {
+            cover_hidden(
+                input.job,
+                layout,
+                gang,
+                &forms,
+                &mut sheets[first..],
+                press,
+                &mut issues,
+            );
             gang_plans.push(gang_plan(layout.id, gang, &forms, &sheets[first..]));
         }
         if let Some(part) = part {
@@ -609,39 +619,99 @@ fn bind(
     })
 }
 
+/// Pieces of a gang item per printed sheet: the visible slots with its first page `page` on
+/// the work half, twice for a doubled form.
+fn gang_pieces(form: &Form, sheet: &SheetPlan, page: usize) -> u64 {
+    let (work, doubling) = if form.doubled {
+        (form.front.len() / 2, 2)
+    } else {
+        (form.front.len(), 1)
+    };
+    let n = form
+        .front
+        .iter()
+        .zip(&sheet.front)
+        .take(work)
+        .filter(|(slot, fill)| !slot.hidden && fill.page == Some(page))
+        .count();
+    u64::try_from(n).unwrap_or(u64::MAX) * doubling
+}
+
+/// Raises the runs of a gang layout until every item reaches its quantity again: the plan
+/// counts on every slot of a form, and a hidden slot takes its pieces away (spec
+/// `engine-geometrie` 7h). For each short item in turn, the form with the most of its pieces
+/// a sheet (the first on a tie) prints the missing sheets. An item whose pieces are all hidden
+/// is reported as missing from the gang run.
+fn cover_hidden(
+    job: &Job,
+    layout: &spork_model::Layout,
+    gang: &GenGang,
+    forms: &[Form],
+    sheets: &mut [SheetPlan],
+    press: Option<&Press>,
+    issues: &mut Vec<Issue>,
+) {
+    for &(item, quantity, page) in &gang.items {
+        let Some(page) = page else {
+            continue;
+        };
+        let per_sheet: Vec<u64> = sheets
+            .iter()
+            .map(|s| gang_pieces(&forms[s.form], s, page))
+            .collect();
+        let produced: u64 = sheets
+            .iter()
+            .zip(&per_sheet)
+            .map(|(s, &n)| n * s.copies)
+            .sum();
+        if produced >= quantity {
+            continue;
+        }
+        let best = per_sheet
+            .iter()
+            .enumerate()
+            .filter(|&(_, &n)| n > 0)
+            .max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(&a.0)));
+        let Some((i, &n)) = best else {
+            let product = match &layout.generator {
+                Generator::Gang { items, .. } => items
+                    .iter()
+                    .find(|g| g.id == item)
+                    .and_then(|g| job.products.iter().find(|p| p.id == g.product))
+                    .map_or_else(String::new, |p| p.name.clone()),
+                _ => String::new(),
+            };
+            issues.push(
+                Issue::new(
+                    IssueCode::GangItemLeftOut,
+                    IssueLoc::Layout { id: layout.id },
+                )
+                .arg("product", product)
+                .arg("cause", "hidden"),
+            );
+            continue;
+        };
+        let sheet = &mut sheets[i];
+        sheet.copies += (quantity - produced).div_ceil(n);
+        sheet.run_length = sheet.copies + waste(press, sheet.copies);
+    }
+}
+
 /// What a gang layout produced: for each item the visible pieces with its first page on the
 /// work half, times the run, twice for a doubled form (spec `engine-geometrie` 7h).
 fn gang_plan(layout: LayoutId, gang: &GenGang, forms: &[Form], sheets: &[SheetPlan]) -> GangPlan {
     let items = gang
         .items
         .iter()
-        .map(|&(item, quantity, page)| {
-            let produced = page.map_or(0, |page| {
+        .map(|&(item, quantity, page)| GangOutcome {
+            item,
+            quantity,
+            produced: page.map_or(0, |page| {
                 sheets
                     .iter()
-                    .map(|s| {
-                        let form = &forms[s.form];
-                        let (work, doubling) = if form.doubled {
-                            (form.front.len() / 2, 2)
-                        } else {
-                            (form.front.len(), 1)
-                        };
-                        let n = form
-                            .front
-                            .iter()
-                            .zip(&s.front)
-                            .take(work)
-                            .filter(|(slot, fill)| !slot.hidden && fill.page == Some(page))
-                            .count();
-                        u64::try_from(n).unwrap_or(u64::MAX) * s.copies * doubling
-                    })
+                    .map(|s| gang_pieces(&forms[s.form], s, page) * s.copies)
                     .sum()
-            });
-            GangOutcome {
-                item,
-                quantity,
-                produced,
-            }
+            }),
         })
         .collect();
     GangPlan {
@@ -722,19 +792,21 @@ impl ImposePlan {
                 } else {
                     form.front.len()
                 };
-                // The whole signature sheet with its margins, as the folding machine takes it;
-                // a slot an override moved off its sheet counts with its trim.
-                let mut signatures: BTreeMap<u32, Rect> = BTreeMap::new();
+                // Each signature sheet with its margins, as the folding machine takes it: one
+                // per piece, so the sheets of a section side by side stay apart. A slot an
+                // override moved off every piece counts with its trim, together with the other
+                // such slots of its signature.
+                let mut signatures: BTreeMap<(u32, Option<usize>), Rect> = BTreeMap::new();
                 for (slot, fill) in form.front.iter().zip(&plan.front).take(work) {
                     if let Some(sig) = fill.sig {
                         let center = slot.trim.center();
-                        let piece = form
-                            .pieces
-                            .iter()
-                            .find(|p| p.contains_point(center))
-                            .map_or(slot.trim, |p| p.union(slot.trim));
+                        let (key, piece) =
+                            match form.pieces.iter().position(|p| p.contains_point(center)) {
+                                Some(i) => ((sig.index, Some(i)), form.pieces[i].union(slot.trim)),
+                                None => ((sig.index, None), slot.trim),
+                            };
                         signatures
-                            .entry(sig.index)
+                            .entry(key)
                             .and_modify(|r| *r = r.union(piece))
                             .or_insert(piece);
                     }
@@ -746,7 +818,10 @@ impl ImposePlan {
                     has_back: form.back.is_some(),
                     doubled: form.doubled,
                     cuts: form_cuts(form, &self.cuts[plan.form]),
-                    signatures: signatures.into_iter().collect(),
+                    signatures: signatures
+                        .into_iter()
+                        .map(|((index, _), piece)| (index, piece))
+                        .collect(),
                 }
             })
             .collect()

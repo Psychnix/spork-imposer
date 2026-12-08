@@ -29,6 +29,7 @@ issue-w-gang-item-left-out = { $product } is missing from the gang run: { $cause
     [size] It fits on the sheet in neither orientation.
    *[forms] There is no room left within the form limit; items of lower priority go first.
     [duplicate] The product is already in another item.
+    [hidden] All of its slots are hidden; a longer run does not help.
 }
 issue-w-pdfx-not-labeled = The output is not labelled { $standard }: { $reason ->
     [output_intent] There is no output intent.

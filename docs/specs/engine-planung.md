@@ -44,7 +44,7 @@ Ein Kandidat fällt weg, wenn
 1. die Planung eine Meldung der Stufe Fehler liefert (z. B. `E_SHEET_TOO_SMALL`, `E_INVALID_VALUE`),
 2. ein Nutzen außerhalb des druckbaren Bereichs liegt (`W_SLOT_OUTSIDE_PRINTABLE`) oder eine Marke abgeschnitten wird (`W_MARK_CLIPPED`, „passt in den druckbaren Bereich inklusive Marken“),
 3. ein Falzbogen gegen die Laufrichtung läuft (`W_GRAIN_DIRECTION`), außer die Anfrage erlaubt es,
-4. ein Falzbogen größer ist als der größte Bogen der Falzmaschine (der ganze Falzbogen mit den Stegen seiner Zellen, kurze und lange Seite verglichen) oder ein gefalztes Produkt mehr Falze braucht, als sie kann, oder offen größer ist als ihr größter Bogen,
+4. ein Falzbogen größer ist als der größte Bogen der Falzmaschine (der ganze Falzbogen mit den Stegen seiner Zellen, jeder Bogen einer Lage für sich, kurze und lange Seite verglichen) oder ein gefalztes Produkt mehr Falze braucht, als sie kann, oder offen größer ist als ihr größter Bogen,
 5. die Planung keinen Bogen ergibt,
 6. ein Falzbogen-Kandidat sein Hauptschema nicht verwendet, etwa weil es nicht auf den Bogen passt und der Signaturplan nur kleinere Schemata nimmt (Spec Geometrie 7b): Er wiederholt den Kandidaten, dessen Hauptschema sein größtes verwendetes ist.
 
@@ -56,7 +56,7 @@ Je Bogen des Plans gelten Exemplare (`copies`) und Druckauflage (`run_length`, m
 - `forms`: Druckformen, je Bogen zwei bei Schön- und Widerdruck und Perfektor, sonst eine (Glossar „Form“).
 - `plates`: Platten, nur auf Offsetpressen. Je Bogen bei eigener Rückseitenform Farben vorn + hinten, beim Umschlagen und Umstülpen die größere der beiden, sonst vorn. `plates_estimated` sagt, ob die Farbigkeit geschätzt ist.
 - `impressions`: Drucke = Druckauflage × bedruckte Seiten (eine im Schöndruck allein, sonst zwei), je Bogen summiert. Im Digitaldruck sind das die Klicks.
-- `folded_sheets`: Falzbogen-Exemplare = Exemplare × Falzbogen auf dem Bogen (beim Umschlagen und Umstülpen mal 2); bei gefalzten Produkten Exemplare × Nutzen je Bogen. `fold_steps`: jedes davon mal die Falze seines Schemas.
+- `folded_sheets`: Falzbogen-Exemplare = Exemplare × Falzbogen auf dem Bogen (jeder Bogen einer Lage zählt einzeln; beim Umschlagen und Umstülpen mal 2); bei gefalzten Produkten Exemplare × Nutzen je Bogen. `fold_steps`: jedes davon mal die Falze seines Schemas.
 - `cuts`: Schnitte des Schnittplans je Form × Stapel, Stapel = ⌈Druckauflage ÷ Bogen je Stapel⌉ (Standard 500).
 - `utilization`, `blank_pages`, `signatures` aus der Statistik.
 

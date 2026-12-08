@@ -6,9 +6,11 @@
 mod common;
 
 use common::*;
-use spork_geom::Length;
+use spork_geom::{Length, Point, Side};
 use spork_model::imposed::GangPlan;
-use spork_model::layout::{GangItem, GangStrategy, Generator, SheetSizeSpec, WorkStyle};
+use spork_model::layout::{
+    GangItem, GangStrategy, Generator, SheetSizeSpec, SlotKey, SlotOverride, WorkStyle,
+};
 use spork_model::{GangItemId, ImposedJob, IssueCode, PageId};
 
 /// One gang item.
@@ -399,6 +401,100 @@ fn an_upright_item_is_never_turned() {
         {
             assert!(approx(p.trim_rect.width(), 99.0 * MM), "{:?}", p.trim_rect);
         }
+    }
+}
+
+fn hidden(index: u32) -> SlotOverride {
+    SlotOverride {
+        slot: SlotKey {
+            side: Side::Front,
+            index,
+        },
+        offset: Point::new(Length::ZERO, Length::ZERO),
+        rotation: None,
+        hidden: true,
+    }
+}
+
+/// The plan counts on every slot of a form; a hidden slot takes its pieces off every sheet.
+/// The run grows until the quantity is reached again, and an item whose pieces are all
+/// hidden is missing from the gang run.
+#[test]
+fn hidden_slots_raise_the_run() {
+    let items = [it((100.0, 100.0), 400)];
+    let mut t = job(
+        &items,
+        &Gang::default(),
+        (200.0, 200.0),
+        WorkStyle::Simplex,
+        0.0,
+    );
+    let out = t.impose();
+    assert_sound(&out);
+    assert_eq!(out.sheets.len(), 1);
+    assert_eq!(
+        (out.sheets[0].yield_per_sheet, out.sheets[0].copies),
+        (4, 100)
+    );
+
+    t.last_layout().overrides.push(hidden(0));
+    let out = t.impose();
+    assert_sound(&out);
+    // Three pieces a sheet: 134 sheets give 402.
+    assert_eq!(
+        (out.sheets[0].yield_per_sheet, out.sheets[0].copies),
+        (3, 134)
+    );
+    assert_eq!(out.sheets[0].run_length, 134);
+    assert_eq!(plan_of(&out).items[0].produced, 402);
+    assert!(
+        out.issues
+            .iter()
+            .all(|i| i.code != IssueCode::GangItemLeftOut)
+    );
+
+    for index in 1..4 {
+        t.last_layout().overrides.push(hidden(index));
+    }
+    let out = t.impose();
+    assert_eq!(plan_of(&out).items[0].produced, 0);
+    let left: Vec<(&str, &str)> = out
+        .issues
+        .iter()
+        .filter(|i| i.code == IssueCode::GangItemLeftOut)
+        .map(|i| (i.args["product"].as_str(), i.args["cause"].as_str()))
+        .collect();
+    assert_eq!(left, [("Produkt 0", "hidden")]);
+}
+
+/// A hidden slot on several forms: every item keeps its quantity, and only the runs of forms
+/// that carry a short item grow.
+#[test]
+fn hidden_slots_on_several_forms_keep_every_quantity() {
+    let items = [it((90.0, 50.0), 5000), it((148.0, 105.0), 300)];
+    let mut t = job(
+        &items,
+        &Gang::default(),
+        (320.0, 450.0),
+        WorkStyle::Simplex,
+        0.0,
+    );
+    let before = t.impose();
+    assert_sound(&before);
+    assert!(before.sheets.len() >= 2, "{}", before.sheets.len());
+    t.last_layout().overrides.push(hidden(0));
+    let after = t.impose();
+    assert_sound(&after);
+    for (o, b) in plan_of(&after).items.iter().zip(&plan_of(&before).items) {
+        assert!(o.produced >= o.quantity, "{o:?} before {b:?}");
+    }
+    // Only sheets with a short item grow, by no more than needed.
+    let grown: Vec<usize> = (0..after.sheets.len())
+        .filter(|&i| after.sheets[i].copies != before.sheets[i].copies)
+        .collect();
+    assert!(grown.len() <= items.len(), "{grown:?}");
+    for &i in &grown {
+        assert!(after.sheets[i].copies > before.sheets[i].copies);
     }
 }
 
