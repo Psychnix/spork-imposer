@@ -4,7 +4,7 @@
 
 ## Aktuell
 - **Meilenstein:** M5 Engine II: Optimierung & Spezialfälle (Block A, **Opus**), begonnen 2026-12-08. Danach Halt an Abnahmepunkt 2.
-- **Gerade:** Abnahme M5. Alle Aufgaben sind fertig, zuletzt 5.17 VDP.
+- **Gerade:** Halt an Abnahmepunkt 2 (10.7): Der Projektinhaber prüft ausgeschossene PDFs und den Durchstich-Viewer an echten Aufträgen. Die CLI kann noch nicht ausschießen (Befehle in M6a); PDFs kommen aus dem Viewer (fünf Vorlagen) oder werden mit der Engine aus Testaufträgen erzeugt.
 - **Blockiert:** Der JDF-Falzkatalog als Testorakel (M4, 5.3 Punkt 6, 9.2 #4) braucht die JDF-Spezifikation von CIP4. Die Umgebung lässt `www.cip4.org` und `cip4.atlassian.net` zu, der Abruf wurde in der Sitzung aber nicht freigegeben. Lösung: die Spezifikation (PDF) ins Repo-Umfeld legen oder den Abruf erlauben.
 - **M5 bisher:**
   - 2026-12-08 – Begonnen. Bestandsaufnahme: Die Zuordnungsregeln aus 5.16 (Bereich, Format, Bogenzahl) gibt es seit M4; es fehlte Katalog B08.
@@ -30,6 +30,7 @@
     - Die Falzmaschine prüft den ganzen Falzbogen samt Stegen (Spec Planung 4).
     - Ausrichtungsmarken frei gedrehter Kacheln drehen mit.
     - Variable Daten lehnen Umschlagen und Umstülpen ab.
+  - 2026-12-08 – **Abnahme M5:** Ganging mit 30 Einträgen 51 ms (Budget 2 s). Vorschlagstests grün; 64 Seiten über die ganze Bibliothek 0,57 s (Budget 1 s). VDP mit 100.000 Datensätzen: 676 Byte je Datensatz mehr als bei 10.000 (Budget 1 KB). Die Golden-Tests spielen jeden Schnittplan mit dem unabhängigen Simulator nach. 756 Tests im Workspace grün, Clippy ohne Warnungen.
 
 ## Erledigt
 Einzelheiten zu M0 und M1: `docs/status-archive/2026-12-m0-m1.md`, zu M2: `docs/status-archive/2026-12-m2.md`, zu M3: `docs/status-archive/2026-12-m3.md`, zu M4: `docs/status-archive/2026-12-m4.md`.
