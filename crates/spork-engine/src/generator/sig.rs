@@ -199,8 +199,9 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params<'_>, issues: &mut Vec<Issue
             ctx.room(b.split_gap)
                 .is_none_or(|r| b.size.w <= r.w + 1e-6 && b.size.h <= r.h + 1e-6)
         };
-        let options: Vec<&FoldScheme> = [main]
-            .into_iter()
+        let main_fits = fits(main);
+        let options: Vec<&FoldScheme> = std::iter::once(main)
+            .filter(|_| main_fits)
             .chain(
                 extra
                     .iter()
@@ -208,7 +209,8 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params<'_>, issues: &mut Vec<Issue
                     .filter(|s| simulated.contains_key(&s.id) && fits(s)),
             )
             .collect();
-        if options.len() > 1 {
+        // With a choice, or when only other schemes fit; with none the layout's scheme stays.
+        if options.len() > 1 || (!main_fits && !options.is_empty()) {
             let capacities: Vec<u32> = options.iter().map(|s| s.pages * sheets).collect();
             let costs = sigplan::Costs {
                 sheets,
@@ -222,7 +224,7 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params<'_>, issues: &mut Vec<Issue
             };
             let counts = sigplan::optimise(needed, &capacities, &costs);
             plan.extend(
-                sigplan::order(&counts, &capacities, *small, p.collect)
+                sigplan::order(&counts, &capacities, *small, p.collect, &costs)
                     .into_iter()
                     .map(|i| options[i]),
             );

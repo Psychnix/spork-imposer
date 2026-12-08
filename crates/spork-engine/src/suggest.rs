@@ -734,7 +734,7 @@ fn issue_key(i: &Issue) -> String {
     format!("{:?}{:?}{:?}", i.code, i.location, i.args)
 }
 
-/// Hard rules that planning shows (spec `engine-planung` 4: 1, 2 for slots, 3, 4, 5) and the
+/// Hard rules that planning shows (spec `engine-planung` 4: 1, 2 for slots, 3 to 6) and the
 /// figures of a candidate that keeps them.
 fn evaluate(
     p: &ImposePlan,
@@ -749,6 +749,15 @@ fn evaluate(
             || (i.code == IssueCode::GrainDirection && !request.against_grain)
     });
     if broken || p.is_empty() {
+        return None;
+    }
+    // Without its main scheme the plan repeats the candidate whose main scheme is its largest.
+    if let Some(main) = &c.kind.2
+        && !p
+            .signature_plan()
+            .iter()
+            .any(|s| s.fold_scheme.as_ref() == Some(main))
+    {
         return None;
     }
     let counts = p.sheet_counts();

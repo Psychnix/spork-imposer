@@ -14,8 +14,8 @@ use spork_model::job::{
     ProductPart, SpineWidth,
 };
 use spork_model::layout::{
-    BlockContent, Collect, DuplexMode, FillLastSheet, Generator, NUpOrder, SignaturePlan,
-    StripCellParams, WorkStyle,
+    AssignRule, BlockContent, Collect, DuplexMode, FillLastSheet, Generator, NUpOrder,
+    SignaturePlan, StripCellParams, WorkStyle,
 };
 use spork_model::library::{Coating, Paper, PaperThickness};
 use spork_model::marks::{Fold, FoldAxis, FoldDirection, FoldPart, FoldPosition, FoldScheme};
@@ -170,6 +170,58 @@ fn the_spine_counts_the_leaves_of_the_body_with_its_blanks() {
     assert!(approx(spine.computed.unwrap(), 4.8 * MM));
     assert!(approx(spine.width.unwrap(), 5.8 * MM));
     assert!(issues(&out, IssueCode::SpineWidthChanged).is_empty());
+}
+
+#[test]
+fn body_pages_outside_signatures_count_for_the_spine() {
+    // 20 pages: 1–16 on one F16, 17–20 two-up and duplex on a layout of their own.
+    let mut t = book(20, &[A5; 4], None, signature(&f4()));
+    t.job.layouts[1]
+        .assignment
+        .rules
+        .push(AssignRule::PageRange {
+            range: spork_expr::PageRange::parse("1-16").expect("range"),
+        });
+    let t = t.layout(
+        Generator::NUpSequential {
+            rows: 1,
+            cols: 2,
+            slot_size: Size::new(Length::mm(A5.0), Length::mm(A5.1)),
+            order: NUpOrder::ZRow,
+            copies_per_page: 1,
+            fill_last_sheet: FillLastSheet::Blank,
+            duplex_mode: DuplexMode::DuplexPairs,
+        },
+        (450.0, 320.0),
+        WorkStyle::WorkAndBack,
+    );
+    let out = t.impose();
+    let signed: usize = out
+        .signature_plan
+        .iter()
+        .filter(|s| s.part == part_id())
+        .map(|s| s.pages.len())
+        .sum();
+    assert_eq!(signed, 16);
+    // 16 pages on the signature and 4 beside it: 10 leaves of 0.1 mm, plus 1 mm.
+    let spine = out.spines[0];
+    assert_eq!(spine.leaves, 10);
+    assert!(approx(spine.computed.unwrap(), 1.0 * MM));
+    assert!(approx(spine.width.unwrap(), 2.0 * MM));
+}
+
+#[test]
+fn the_spine_takes_the_paper_of_a_layout_for_every_part() {
+    let mut t = book(90, &[A5; 4], None, signature(&f4()));
+    // The body has no paper of its own; the signature layout names no part and has one.
+    let paper = t.job.products[0].parts[0].paper.take();
+    t.job.layouts[1].parts = Vec::new();
+    t.job.layouts[1].sheet.paper = paper;
+    let out = t.impose();
+    let spine = out.spines[0];
+    assert_eq!(spine.leaves, 48);
+    assert!(approx(spine.computed.unwrap(), 4.8 * MM));
+    assert!(approx(spine.width.unwrap(), 5.8 * MM));
 }
 
 #[test]

@@ -9,8 +9,12 @@ use common::*;
 use spork_engine::Input;
 use spork_engine::MonoMeasure;
 use spork_engine::sizes::{size_groups, split_by_size};
-use spork_geom::{Length, Rect, Size};
-use spork_model::layout::{AssignRule, DuplexMode, FillLastSheet, Generator, NUpOrder, WorkStyle};
+use spork_geom::{Length, Quadrant, Rect, Size};
+use spork_model::common::Count;
+use spork_model::layout::{
+    AssignRule, BackPattern, DuplexMode, FillLastSheet, Generator, NUpOrder, Pattern, SlotRotation,
+    Spacing, WorkStyle,
+};
 use spork_model::{IssueCode, SeededIdGen, SourceId};
 
 const A4: (f64, f64) = (210.0, 297.0);
@@ -124,6 +128,63 @@ fn a_layout_split_by_size_places_every_page_on_slots_of_its_size() {
     }
     placed.sort_unstable();
     assert_eq!(placed, [1, 2, 3, 4, 5, 6]);
+}
+
+#[test]
+fn split_step_and_repeat_drops_rows_and_columns_set_for_the_old_slot() {
+    let a4 = Size::new(Length::mm(A4.0), Length::mm(A4.1));
+    let generator = Generator::StepRepeat {
+        rows: Count::Fixed(2),
+        cols: Count::Fixed(2),
+        slot_size: a4,
+        rotation: SlotRotation::Fixed {
+            rotation: Quadrant::R0,
+        },
+        spacing: Spacing::default(),
+        row_heights: Some(vec![a4.h; 2]),
+        col_widths: Some(vec![a4.w; 2]),
+        front: Pattern::SamePage,
+        back: BackPattern::None,
+        fill_last_sheet: FillLastSheet::Blank,
+    };
+    let mut t = TestJob::new(6, A4, 3.0).layout(generator, (450.0, 640.0), WorkStyle::Simplex);
+    resize(&mut t, 2, A5);
+    resize(&mut t, 4, A5);
+    let mut ids = SeededIdGen::new("sizes-test", b"");
+    let split = split_by_size(&input(&t), layout_id(0), &mut ids).unwrap();
+    let dims = |l: &spork_model::Layout| match &l.generator {
+        Generator::StepRepeat {
+            row_heights,
+            col_widths,
+            ..
+        } => (row_heights.clone(), col_widths.clone()),
+        _ => unreachable!(),
+    };
+    // A4 keeps the rows and columns set for it; A5 gets slots of its own size.
+    assert_eq!(dims(&split[0]), (Some(vec![a4.h; 2]), Some(vec![a4.w; 2])));
+    assert_eq!(dims(&split[1]), (None, None));
+    t.job.layouts = split.into_iter().collect();
+
+    let job = t.impose();
+    assert!(
+        !job.issues
+            .iter()
+            .any(|i| i.code == IssueCode::PageSizeMismatch),
+        "{:?}",
+        job.issues
+    );
+    for sheet in &job.sheets {
+        let size = if sheet.id.layout == layout_id(0) {
+            A4
+        } else {
+            A5
+        };
+        for p in sheet.front.placements.iter().filter(|p| p.source.is_some()) {
+            assert!(approx(p.trim_rect.width(), size.0 * MM));
+            assert!(approx(p.trim_rect.height(), size.1 * MM));
+        }
+        assert_trims_on_slots(sheet, size, 3.0);
+    }
 }
 
 #[test]

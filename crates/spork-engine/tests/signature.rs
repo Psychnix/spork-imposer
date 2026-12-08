@@ -353,6 +353,68 @@ fn saddle_stitching_puts_the_small_signature_inside() {
 }
 
 #[test]
+fn the_auto_plan_leaves_out_a_main_scheme_too_large_for_the_sheet() {
+    let mut sig = Sig::new(f32());
+    sig.cell = open_spine();
+    sig.plan = SignaturePlan::Auto {
+        schemes: vec![f16().id],
+        small: SmallSignatures::Auto,
+        weights: PlanWeights::default(),
+    };
+    // F32 does not fit the sheet, F16 does: two F16 instead of one oversized F32.
+    let out = job(32, &sig, &[f16()], (700.0, 500.0)).impose();
+    assert!(out.issues.is_empty(), "{:?}", out.issues);
+    assert_eq!(schemes_of(&out), ["fold.f16", "fold.f16"]);
+    // Without a scheme that fits, the layout's scheme stays and is reported.
+    sig.plan = SignaturePlan::Auto {
+        schemes: Vec::new(),
+        small: SmallSignatures::Auto,
+        weights: PlanWeights::default(),
+    };
+    let out = job(32, &sig, &[], (700.0, 500.0)).impose();
+    assert_eq!(schemes_of(&out), ["fold.f32"]);
+    assert!(
+        out.issues
+            .iter()
+            .any(|i| i.code == IssueCode::SlotOutsideSheet),
+        "{:?}",
+        out.issues
+    );
+}
+
+#[test]
+fn small_signatures_in_the_middle_keep_the_forms_the_plan_counted() {
+    // 36 pages, two signatures a sheet, work and back, only forms count: two F16 and one F4
+    // need four forms if the F4 does not split the F16 run, as many as three F16.
+    let mut sig = Sig::new(f16());
+    sig.cell = open_spine();
+    sig.n_up = Grid { cols: 2, rows: 1 };
+    sig.plan = SignaturePlan::Auto {
+        schemes: vec![f4().id],
+        small: SmallSignatures::Middle,
+        weights: PlanWeights {
+            blanks: 0,
+            forms: 1,
+            signatures: 0,
+            small: 0,
+        },
+    };
+    let out = job(36, &sig, &[f4()], (1300.0, 500.0)).impose();
+    assert!(out.issues.is_empty(), "{:?}", out.issues);
+    // Between the two F16 the F4 would print each F16 on a sheet of its own: six forms. The
+    // nearest place that splits no sheet is before them.
+    assert_eq!(schemes_of(&out), ["fold.f4", "fold.f16", "fold.f16"]);
+    assert_eq!((out.stats.sheets, out.stats.plates), (2, 4));
+    // Four F16 split after the first sheet, in the middle.
+    let out = job(68, &sig, &[f4()], (1300.0, 500.0)).impose();
+    assert_eq!(
+        schemes_of(&out),
+        ["fold.f16", "fold.f16", "fold.f4", "fold.f16", "fold.f16"]
+    );
+    assert_eq!((out.stats.sheets, out.stats.plates), (3, 6));
+}
+
+#[test]
 fn a_missing_allowed_scheme_is_reported_and_left_out() {
     let mut sig = Sig::new(f16());
     sig.plan = SignaturePlan::Auto {

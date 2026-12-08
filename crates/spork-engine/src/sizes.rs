@@ -70,7 +70,8 @@ pub(crate) fn groups(pages: &[Resolved], assigned: &[usize]) -> Vec<SizeGroup> {
 /// keeps the layout's id and takes the largest group; each further size gets a copy with an
 /// id from `ids` and the size in its name. Every layout gets a size rule for its size within
 /// [`SIZE_TOLERANCE`], in place of a size rule it had; generators with a slot size take the
-/// trimmed size of their pages. `None` when the layout is missing or its pages have fewer
+/// trimmed size of their pages, and step and repeat drops row heights and column widths where
+/// that size changes. `None` when the layout is missing or its pages have fewer
 /// than two sizes. Insert the copies right after the layout, so that they see the same pages.
 #[must_use]
 pub fn split_by_size(
@@ -107,6 +108,21 @@ pub fn split_by_size(
                     size,
                     tolerance: Length::pt(SIZE_TOLERANCE),
                 });
+                if let Generator::StepRepeat {
+                    slot_size,
+                    row_heights,
+                    col_widths,
+                    ..
+                } = &mut l.generator
+                {
+                    // Rows and columns set for the old slot would keep its size.
+                    let same = (slot_size.w.to_pt() - g.size.w).abs() <= SIZE_TOLERANCE + 1e-9
+                        && (slot_size.h.to_pt() - g.size.h).abs() <= SIZE_TOLERANCE + 1e-9;
+                    if !same {
+                        *row_heights = None;
+                        *col_widths = None;
+                    }
+                }
                 if let Generator::NUpSequential { slot_size, .. }
                 | Generator::StepRepeat { slot_size, .. }
                 | Generator::CutStack { slot_size, .. } = &mut l.generator

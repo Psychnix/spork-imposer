@@ -116,13 +116,38 @@ pub(super) fn optimise(needed: u32, capacities: &[u32], costs: &Costs) -> Vec<u3
     best.map_or_else(|| vec![0; n], |b| b.3)
 }
 
+/// Where the smaller signatures go in the middle of gathered `large` ones: a place where
+/// splitting them costs no printed sheet, as near the middle as that allows (on a tie the
+/// earlier one). Free are both ends, every change of scheme and every place where the
+/// signatures of the run before it fill whole printed sheets.
+fn middle(large: &[usize], costs: &Costs) -> usize {
+    let per_sheet = u64::from(costs.per_sheet.max(1));
+    let mut run_start = 0usize;
+    let mut best = 0usize;
+    for at in 0..=large.len() {
+        if at > 0 && at < large.len() && large[at] != large[at - 1] {
+            run_start = at;
+        }
+        let in_run = (at - run_start) as u64;
+        let free = at == large.len()
+            || costs.repeat
+            || (in_run * u64::from(costs.sheets)).is_multiple_of(per_sheet);
+        if free && (2 * at).abs_diff(large.len()) < (2 * best).abs_diff(large.len()) {
+            best = at;
+        }
+    }
+    best
+}
+
 /// Scheme indices in plan order for `counts` (see the spec, section 7b): the largest
-/// signatures in scheme order, the smaller ones by size at the place `small` gives.
+/// signatures in scheme order, the smaller ones by size at the place `small` gives. Each
+/// scheme's signatures fill printed sheets as [`Costs`] counts them.
 pub(super) fn order(
     counts: &[u32],
     capacities: &[u32],
     small: SmallSignatures,
     collect: Collect,
+    costs: &Costs,
 ) -> Vec<usize> {
     let top = (0..counts.len())
         .filter(|&i| counts[i] > 0)
@@ -149,8 +174,8 @@ pub(super) fn order(
             [ascending, large].concat()
         }
         (SmallSignatures::Middle, Collect::Gathering) => {
-            let half = large.len() / 2;
-            [&large[..half], &descending[..], &large[half..]].concat()
+            let at = middle(&large, costs);
+            [&large[..at], &descending[..], &large[at..]].concat()
         }
         _ => [large, descending].concat(),
     }
@@ -201,25 +226,56 @@ mod tests {
         let caps = [16, 8, 4];
         let g = Collect::Gathering;
         let i = Collect::Inserting;
+        let one = costs(2);
         assert_eq!(
-            order(&counts, &caps, SmallSignatures::Auto, g),
+            order(&counts, &caps, SmallSignatures::Auto, g, &one),
             [0, 0, 0, 1, 2]
         );
         assert_eq!(
-            order(&counts, &caps, SmallSignatures::Start, g),
+            order(&counts, &caps, SmallSignatures::Start, g, &one),
             [2, 1, 0, 0, 0]
         );
         assert_eq!(
-            order(&counts, &caps, SmallSignatures::Middle, g),
+            order(&counts, &caps, SmallSignatures::Middle, g, &one),
             [0, 1, 2, 0, 0]
         );
         assert_eq!(
-            order(&counts, &caps, SmallSignatures::Auto, i),
+            order(&counts, &caps, SmallSignatures::Auto, i, &one),
             [0, 0, 0, 1, 2]
         );
         assert_eq!(
-            order(&counts, &caps, SmallSignatures::End, i),
+            order(&counts, &caps, SmallSignatures::End, i, &one),
             [2, 1, 0, 0, 0]
+        );
+    }
+
+    #[test]
+    fn small_signatures_in_the_middle_split_no_printed_sheet() {
+        let g = Collect::Gathering;
+        let mid = SmallSignatures::Middle;
+        let mut two = costs(2);
+        two.per_sheet = 2;
+        // Two F16 share a sheet: the F4 goes before them, not between.
+        assert_eq!(order(&[2, 1], &[16, 4], mid, g, &two), [1, 0, 0]);
+        // Four: after the first sheet, the middle.
+        assert_eq!(order(&[4, 1], &[16, 4], mid, g, &two), [0, 0, 1, 0, 0]);
+        // Three: after the first sheet, nearer the middle than the ends.
+        assert_eq!(order(&[3, 1], &[16, 4], mid, g, &two), [0, 0, 1, 0]);
+        // Two sheets a section fill a sheet with each signature.
+        two.sheets = 2;
+        assert_eq!(order(&[2, 1], &[32, 8], mid, g, &two), [0, 1, 0]);
+        // A change of scheme is free: F16a | F16b.
+        two.sheets = 1;
+        assert_eq!(order(&[1, 1, 1], &[16, 16, 4], mid, g, &two), [0, 2, 1]);
+        // Double production prints each signature on its own sheets.
+        two.repeat = true;
+        assert_eq!(order(&[2, 1], &[16, 4], mid, g, &two), [0, 1, 0]);
+        let mut three = costs(2);
+        three.per_sheet = 3;
+        // Six F16 on sheets of three: after the third.
+        assert_eq!(
+            order(&[6, 1], &[16, 4], mid, g, &three),
+            [0, 0, 0, 1, 0, 0, 0]
         );
     }
 }
