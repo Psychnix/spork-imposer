@@ -468,6 +468,17 @@ fn assign(ctx: &Context<'_>, p: &Params<'_>, cells: &[Cell]) -> Vec<GenSheet> {
     if units.is_empty() {
         return Vec::new();
     }
+    let back_matrix = match p.back {
+        BackPattern::Matrix { cells: m } => Some(m),
+        _ => None,
+    };
+    // Matrices number the pages of the sheet's group; with a matrix on both sides they share
+    // one group, as large as the largest entry of either.
+    let back_max = back_matrix.map_or(0, |m| matrix_max(m));
+    let group = match p.front {
+        Pattern::Matrix { cells: m } => matrix_max(m).max(back_max),
+        _ => back_max,
+    };
     let n = cells.len();
     let rows = cells.iter().map(|c| c.row + 1).max().unwrap_or(0) as usize;
     let cols = cells.iter().map(|c| c.col + 1).max().unwrap_or(0) as usize;
@@ -498,7 +509,6 @@ fn assign(ctx: &Context<'_>, p: &Params<'_>, cells: &[Cell]) -> Vec<GenSheet> {
                 .collect()
         }
         Pattern::Matrix { cells: matrix } => {
-            let group = matrix_max(matrix);
             let count = units.len().div_ceil(group.max(1));
             (0..count)
                 .map(|s| {
@@ -513,10 +523,6 @@ fn assign(ctx: &Context<'_>, p: &Params<'_>, cells: &[Cell]) -> Vec<GenSheet> {
                 .collect()
         }
     };
-    let back_matrix = match p.back {
-        BackPattern::Matrix { cells: m } => Some(m),
-        _ => None,
-    };
     per_sheet
         .into_iter()
         .enumerate()
@@ -527,17 +533,14 @@ fn assign(ctx: &Context<'_>, p: &Params<'_>, cells: &[Cell]) -> Vec<GenSheet> {
                 .collect();
             let back: Vec<Fill> = match (p.back, back_matrix) {
                 (BackPattern::None, _) => Vec::new(),
-                (_, Some(m)) => {
-                    let group = matrix_max(m);
-                    cells
-                        .iter()
-                        .map(|c| {
-                            matrix_entry(m, c)
-                                .and_then(|e| ctx.assigned.get(s * group + e - 1))
-                                .map_or(Fill::default(), |&i| fill_of(ctx, i))
-                        })
-                        .collect()
-                }
+                (_, Some(m)) => cells
+                    .iter()
+                    .map(|c| {
+                        matrix_entry(m, c)
+                            .and_then(|e| ctx.assigned.get(s * group + e - 1))
+                            .map_or(Fill::default(), |&i| fill_of(ctx, i))
+                    })
+                    .collect(),
                 _ => slots
                     .iter()
                     .map(|u| {

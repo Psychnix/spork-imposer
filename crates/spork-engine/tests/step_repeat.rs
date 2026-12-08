@@ -178,6 +178,41 @@ fn one_page_per_row_and_a_matrix() {
 }
 
 #[test]
+fn matrices_on_both_sides_share_the_page_group() {
+    let mut t = TestJob::new(8, (85.0, 55.0), 0.0).layout(
+        step(
+            Count::Fixed(1),
+            Count::Fixed(2),
+            85.0,
+            55.0,
+            SlotRotation::default(),
+        ),
+        (320.0, 450.0),
+        WorkStyle::WorkAndBack,
+    );
+    set(&mut t, |front, back, _| {
+        *front = Pattern::Matrix {
+            cells: vec![vec![Some(1), Some(3)]],
+        };
+        *back = BackPattern::Matrix {
+            cells: vec![vec![Some(2), Some(4)]],
+        };
+    });
+    let job = t.impose();
+    // Four pages a sheet: 1 and 3 on the front with 2 and 4 behind them, then 5 to 8.
+    assert_eq!(job.sheets.len(), 2);
+    let sides = |s: usize| {
+        let sheet = &job.sheets[s];
+        (
+            pages_of(&sheet.front.placements),
+            pages_of(&sheet.back.as_ref().expect("back").placements),
+        )
+    };
+    assert_eq!(sides(0), (vec![1, 3], vec![2, 4]));
+    assert_eq!(sides(1), (vec![5, 7], vec![6, 8]));
+}
+
+#[test]
 fn the_same_back_for_every_card() {
     let mut t = TestJob::new(4, (85.0, 55.0), 0.0).layout(
         step(

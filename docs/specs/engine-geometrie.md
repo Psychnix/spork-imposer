@@ -52,7 +52,7 @@
 - **Belegung Rückseite:**
   - Duplex-Paare: Die Vorderseite belegt die ungeraden Seiten, hinter jedem Nutzen steht die folgende Seite.
   - gleiche Rückseite: die gewählte Seite hinter jedem belegten Nutzen; sie selbst erscheint nicht auf der Vorderseite.
-  - Matrix: Ein Eintrag steht hinter dem Nutzen derselben Zeile und Spalte der Vorderseite.
+  - Matrix: Ein Eintrag steht hinter dem Nutzen derselben Zeile und Spalte der Vorderseite. Mit einer Matrix auf beiden Seiten zählen beide in derselben Seitengruppe; sie ist so groß wie der größte Eintrag beider Matrizen.
 - **Letzter Bogen:** Restplätze leer oder zyklisch ab der ersten Seite weiterbelegt (Sequenz, Zeile, Spalte).
 
 ## 7. N-up fortlaufend und Kopfbindung
