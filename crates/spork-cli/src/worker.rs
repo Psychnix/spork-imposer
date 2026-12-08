@@ -3,16 +3,17 @@
 //! `spork __worker pdf`: answers PDF requests from app or service (ADR-0014).
 //! stdout carries protocol frames only; diagnostics go to stderr.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::ExitCode;
 
 use spork_ipc::pdf::{PROTOCOL, Request, Response, SourcePassword};
 use spork_ipc::{Emitter, Password, Reply, serve_streaming};
-use spork_model::SourceId;
 use spork_model::compose::ComposeRequest;
+use spork_model::{ImposedSheet, SourceId};
 use spork_pdf::analyze::{AnalyzeError, analyze_with};
-use spork_pdf::compose::{ComposeError, compose};
+use spork_pdf::compose::{ComposeError, compose, compose_stream};
 use spork_pdf::image::ImageOptions;
 use spork_pdf::spike;
 use spork_qpdf::Composer;
@@ -48,7 +49,11 @@ fn handle(request: Request, emitter: &mut Emitter<'_, Request, Response>) -> Res
         } => {
             return analysis(Path::new(&path), password.as_ref(), fallback_dpi, emitter);
         }
-        Request::Compose { json, passwords } => return output(&json, passwords, emitter),
+        Request::Compose { json, passwords } => return output(json, passwords, false, emitter),
+        Request::ComposeStream { json, passwords } => {
+            return output(json, passwords, true, emitter);
+        }
+        Request::Sheet { .. } => Err("sheet without a streamed output".to_owned()),
         Request::Commit => Err("commit without a running output".to_owned()),
         Request::ImposeSpike { source, output } => {
             spike::impose_two_up_with_qr(Path::new(&source), Path::new(&output), SPIKE_PAYLOAD)
@@ -106,13 +111,15 @@ fn analysis(
     }
 }
 
-/// Writes the output files of a job, sending a progress frame per page and file.
+/// Writes the output files of a job, sending a progress frame per page and file. `streamed`
+/// asks the parent for each sheet instead of taking them from the request.
 fn output(
-    json: &str,
+    json: String,
     passwords: Vec<SourcePassword>,
+    streamed: bool,
     emitter: &mut Emitter<'_, Request, Response>,
 ) -> Response {
-    let request: ComposeRequest = match serde_json::from_str(json) {
+    let request: ComposeRequest = match serde_json::from_str(&json) {
         Ok(request) => request,
         Err(e) => {
             return Response::Failed {
@@ -120,6 +127,8 @@ fn output(
             };
         }
     };
+    // The text of a long streamed request is as large as its page list.
+    drop(json);
     let mut by_source = BTreeMap::new();
     for SourcePassword { source, password } in passwords {
         match serde_json::from_value::<SourceId>(serde_json::Value::String(source.clone())) {
@@ -133,7 +142,10 @@ fn output(
             }
         }
     }
+    // Progress and sheet requests both talk to the parent, one at a time.
+    let emitter = RefCell::new(emitter);
     let mut progress = |done: u64, total: u64| {
+        let mut emitter = emitter.borrow_mut();
         if done == total {
             // The last step: every file is complete and no destination replaced yet. Go on
             // only when the parent says so, so that a cancel on this frame still holds.
@@ -144,7 +156,13 @@ fn output(
         }
         emitter.emit(&Response::Progress { done, total }).is_ok() && !emitter.cancelled()
     };
-    match compose(&request, &by_source, &mut progress) {
+    let result = if streamed {
+        let mut fetch = |index: u32| sheet(&mut emitter.borrow_mut(), index);
+        compose_stream(&request, &by_source, &mut fetch, &mut progress)
+    } else {
+        compose(&request, &by_source, &mut progress)
+    };
+    match result {
         Ok(result) => match serde_json::to_string(&result) {
             Ok(json) => Response::Composed { json },
             Err(e) => Response::Failed {
@@ -159,5 +177,23 @@ fn output(
         Err(e) => Response::Failed {
             message: e.to_string(),
         },
+    }
+}
+
+/// Asks the parent for sheet `index`. A closed stdin or a broken pipe cancels the output.
+fn sheet(
+    emitter: &mut Emitter<'_, Request, Response>,
+    index: u32,
+) -> Result<ImposedSheet, ComposeError> {
+    match emitter.ask(&Response::NeedSheet { index }) {
+        Ok(Some(Request::Sheet { json: Some(json) })) => serde_json::from_str(&json)
+            .map_err(|e| ComposeError::Missing(format!("readable sheet {index}: {e}"))),
+        Ok(Some(Request::Sheet { json: None })) => {
+            Err(ComposeError::Missing(format!("sheet {index}")))
+        }
+        Ok(Some(_)) => Err(ComposeError::Missing(format!(
+            "sheet {index}: the parent sent another request"
+        ))),
+        Ok(None) | Err(_) => Err(ComposeError::Cancelled),
     }
 }

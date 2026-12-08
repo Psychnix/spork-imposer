@@ -8,51 +8,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use spork_expr::{Context, Value};
-
-/// The records of a data source, read one at a time so that long tables need not be held in
-/// memory.
-pub trait Records: Send + Sync {
-    /// The field names, unique, in column order.
-    fn fields(&self) -> &[String];
-    /// Number of records in the file.
-    fn len(&self) -> u64;
-    /// Whether the file has no records.
-    fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-    /// Record `index` (from 0 in the file): one text per field.
-    ///
-    /// # Errors
-    /// Why the record cannot be read, as text for the finding.
-    fn record(&self, index: u64) -> Result<Vec<String>, String>;
-}
-
-/// Records held in memory.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Table {
-    /// Field names.
-    pub fields: Vec<String>,
-    /// Records, each with one text per field.
-    pub rows: Vec<Vec<String>>,
-}
-
-impl Records for Table {
-    fn fields(&self) -> &[String] {
-        &self.fields
-    }
-
-    fn len(&self) -> u64 {
-        self.rows.len() as u64
-    }
-
-    fn record(&self, index: u64) -> Result<Vec<String>, String> {
-        usize::try_from(index)
-            .ok()
-            .and_then(|i| self.rows.get(i))
-            .cloned()
-            .ok_or_else(|| format!("there is no record {index}"))
-    }
-}
+pub use spork_model::data::{Records, Table};
 
 /// Shared records and the path of their file; two are equal when they are the same object.
 #[derive(Clone)]

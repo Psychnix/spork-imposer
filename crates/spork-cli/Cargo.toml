@@ -21,6 +21,8 @@ spork-pdf = { path = "../spork-pdf" }
 spork-qpdf = { path = "../spork-qpdf" }
 
 [dev-dependencies]
+spork-data = { path = "../spork-data" }
+spork-engine = { path = "../spork-engine" }
 spork-ipc = { path = "../spork-ipc" }
 spork-model.workspace = true
 spork-render = { path = "../spork-render" }

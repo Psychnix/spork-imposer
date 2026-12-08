@@ -301,6 +301,7 @@ pub fn calibrate(
     let printed = k_inv.then(h).then(k);
     let old = back
         .registration
+        .as_deref()
         .map_or(Transform::IDENTITY, |r| r.transform(page));
     let correction = printed
         .inverse()

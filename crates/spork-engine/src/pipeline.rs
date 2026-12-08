@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use spork_geom::{Edge, Insets, Point, Quadrant, Rect, Side, Size, Transform};
 use spork_model::analysis::SourceMeta;
-use spork_model::compose::StreamHeader;
+use spork_model::compose::{ComposeRequest, StreamHeader};
 use spork_model::imposed::{
     BleedFrame, BleedGen, Cut, CutPlan, FoldLine, GangOutcome, GangPlan, Label, LabelKind, Path,
     SigInfo, SpineInfo,
@@ -813,6 +813,20 @@ impl ImposePlan {
         header.marks = marks || tiles;
         header.mark_files = files;
         header
+    }
+
+    /// Gives every file of `request` its header from the sheets of its pages and the output
+    /// media of its settings, for the streamed output (spec `vdp` 8).
+    pub fn set_headers(&self, request: &mut ComposeRequest) {
+        let media = request.settings.media;
+        for file in &mut request.files {
+            let sheets: BTreeSet<usize> = file
+                .pages
+                .iter()
+                .filter_map(|p| usize::try_from(p.sheet).ok())
+                .collect();
+            file.header = Some(self.stream_header(sheets, media));
+        }
     }
 
     /// Sheet `i` with its placements, and the findings of placing it.

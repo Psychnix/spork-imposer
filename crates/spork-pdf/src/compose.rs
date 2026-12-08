@@ -499,8 +499,7 @@ impl FileContext<'_> {
             request.settings.marks_layer && request.settings.standard != PdfStandard::PdfX1a,
             base.marks.clone(),
         );
-        let mut kids: Vec<ObjRef> = Vec::new();
-        let mut labels = String::new();
+        let mut tree = PageTree::new(roots.pages, file.pages.len(), request.settings.page_labels);
         // The last background page, to leave out pages equal to it (spec `vdp` 7).
         let mut previous: Option<blake3::Hash> = None;
         for page in &file.pages {
@@ -531,13 +530,13 @@ impl FileContext<'_> {
                 previous = Some(hash);
             }
             let stream = out.add_stream("<< >>", content.as_bytes())?;
+            let parent = tree.parent(&mut out);
             let object = out.add_object(&format!(
                 "<< /Type /Page /Parent {} {dict} /Contents {} /Resources << {resources}>> >>",
-                reference(roots.pages),
+                reference(parent),
                 reference(stream),
             ))?;
-            let _ = write!(labels, "{} {} ", kids.len(), page_label(kids.len(), page));
-            kids.push(object);
+            tree.add(&mut out, object, page)?;
             if !step(1) {
                 return Err(ComposeError::Cancelled);
             }
@@ -570,22 +569,16 @@ impl FileContext<'_> {
                 finished.order
             );
         }
-        if request.settings.page_labels {
-            let _ = write!(catalog, " /PageLabels << /Nums [ {labels}] >>");
+        // The tree before the catalog: the catalog needs the page labels.
+        let labels = tree.finish(&mut out)?;
+        if let Some(labels) = labels {
+            let _ = write!(catalog, " /PageLabels {labels}");
         }
         // Metadata (plan 6.4 item 10).
         let meta = Metadata::new(&self.seed, request, index, self.labelled);
         let xmp =
             out.add_plain_stream("<< /Type /Metadata /Subtype /XML >>", meta.xmp().as_bytes())?;
         let _ = write!(catalog, " /Metadata {} >>", reference(xmp));
-        out.write_object(
-            roots.pages,
-            &format!(
-                "<< /Type /Pages /Kids {} /Count {} >>",
-                array(kids.iter().copied()),
-                kids.len()
-            ),
-        )?;
         out.write_object(roots.info, &meta.info())?;
         out.write_object(roots.root, &catalog)?;
         out.finish(roots)?;
@@ -760,7 +753,7 @@ impl FileContext<'_> {
         let request = self.request;
         let settings = &request.settings;
         let media = media(request, sheet);
-        let geometry = PageGeometry::new(media, page.turn, page.registration.as_ref());
+        let geometry = PageGeometry::new(media, page.turn, page.registration.as_deref());
         let mut resources = PageResources::default();
 
         // Marks below the pages, the pages, marks above, cut lines (plan 6.4 items 3, 5, 6).
@@ -1094,8 +1087,147 @@ pub fn num(value: f64) -> String {
 }
 
 fn array(objects: impl Iterator<Item = ObjRef>) -> String {
-    let refs: Vec<String> = objects.map(reference).collect();
-    format!("[{}]", refs.join(" "))
+    let mut out = String::from("[");
+    for (i, o) in objects.enumerate() {
+        if i > 0 {
+            out.push(' ');
+        }
+        let _ = write!(out, "{} {} R", o.id, o.generation);
+    }
+    out.push(']');
+    out
+}
+
+/// Pages per node of the page tree and per leaf of the page label tree of a long file, so
+/// that the writer keeps the pages of one node only (spec `vdp` 8).
+const PAGES_PER_NODE: usize = 1024;
+
+/// The page tree and the page labels of a file as its pages are written. A file of at most
+/// [`PAGES_PER_NODE`] pages gets a flat tree and its labels in the catalog; a longer one a
+/// node per [`PAGES_PER_NODE`] pages under the root, written as soon as it is full, and a
+/// number tree with a leaf per node.
+struct PageTree {
+    root: ObjRef,
+    chunked: bool,
+    labelled: bool,
+    /// The node the next page goes under, reserved with its first page.
+    node: Option<ObjRef>,
+    /// Pages of the current node (all pages of a flat tree).
+    kids: Vec<ObjRef>,
+    /// Their labels, `index label` each.
+    labels: String,
+    /// Index of the first page of the current node.
+    first: usize,
+    /// Pages written.
+    count: usize,
+    /// Written nodes.
+    nodes: Vec<ObjRef>,
+    /// Written leaves of the label tree.
+    leaves: Vec<ObjRef>,
+}
+
+impl PageTree {
+    fn new(root: ObjRef, pages: usize, labelled: bool) -> Self {
+        Self {
+            root,
+            chunked: pages > PAGES_PER_NODE,
+            labelled,
+            node: None,
+            kids: Vec::new(),
+            labels: String::new(),
+            first: 0,
+            count: 0,
+            nodes: Vec::new(),
+            leaves: Vec::new(),
+        }
+    }
+
+    /// The parent of the next page.
+    fn parent(&mut self, out: &mut PdfOut) -> ObjRef {
+        if self.chunked {
+            *self.node.get_or_insert_with(|| out.reserve())
+        } else {
+            self.root
+        }
+    }
+
+    /// Adds the page `object`, written under [`Self::parent`].
+    fn add(&mut self, out: &mut PdfOut, object: ObjRef, page: &ComposePage) -> io::Result<()> {
+        if self.labelled {
+            let _ = write!(
+                self.labels,
+                "{} {} ",
+                self.count,
+                page_label(self.count, page)
+            );
+        }
+        self.kids.push(object);
+        self.count += 1;
+        if self.chunked && self.kids.len() == PAGES_PER_NODE {
+            self.flush(out)?;
+        }
+        Ok(())
+    }
+
+    /// Writes the current node and its label leaf.
+    fn flush(&mut self, out: &mut PdfOut) -> io::Result<()> {
+        let Some(node) = self.node.take() else {
+            return Ok(());
+        };
+        out.write_object(
+            node,
+            &format!(
+                "<< /Type /Pages /Parent {} /Kids {} /Count {} >>",
+                reference(self.root),
+                array(self.kids.iter().copied()),
+                self.kids.len()
+            ),
+        )?;
+        self.nodes.push(node);
+        if self.labelled {
+            let leaf = out.add_object(&format!(
+                "<< /Limits [{} {}] /Nums [ {}] >>",
+                self.first,
+                self.count - 1,
+                self.labels
+            ))?;
+            self.leaves.push(leaf);
+        }
+        self.kids.clear();
+        self.labels.clear();
+        self.first = self.count;
+        Ok(())
+    }
+
+    /// Writes the root; returns the page labels for the catalog, if wanted.
+    fn finish(mut self, out: &mut PdfOut) -> io::Result<Option<String>> {
+        if self.chunked {
+            self.flush(out)?;
+            out.write_object(
+                self.root,
+                &format!(
+                    "<< /Type /Pages /Kids {} /Count {} >>",
+                    array(self.nodes.iter().copied()),
+                    self.count
+                ),
+            )?;
+            Ok(self
+                .labelled
+                .then(|| format!("<< /Kids {} >>", array(self.leaves.iter().copied()))))
+        } else {
+            out.write_object(
+                self.root,
+                &format!(
+                    "<< /Type /Pages /Kids {} /Count {} >>",
+                    array(self.kids.iter().copied()),
+                    self.count
+                ),
+            )?;
+            Ok(self
+                .labelled
+                .then(|| format!("<< /Nums [ {}] >>", self.labels)))
+        }
+    }
 }
 
 /// A PDF text string: literal for printable ASCII, UTF-16BE with byte order mark otherwise.

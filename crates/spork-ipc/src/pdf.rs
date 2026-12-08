@@ -8,6 +8,10 @@
 //! at the next page and answer [`Response::Cancelled`]; an output leaves no file behind.
 //! An output asks with [`Response::ReadyToCommit`] before it replaces any destination and
 //! goes on only on [`Request::Commit`].
+//!
+//! [`Request::ComposeStream`] sends the output without its sheets: the worker asks for each
+//! sheet with [`Response::NeedSheet`], the parent answers with [`Request::Sheet`] (spec `vdp`
+//! 8). Closing stdin instead cancels as above.
 
 use serde::{Deserialize, Serialize};
 
@@ -16,7 +20,7 @@ use crate::{Password, Protocol};
 /// Protocol name and version of the PDF worker.
 pub const PROTOCOL: Protocol = Protocol {
     name: "pdf",
-    version: 4,
+    version: 5,
 };
 
 /// A request to the PDF worker. Paths are UTF-8 (qpdf requires that on every system).
@@ -44,6 +48,21 @@ pub enum Request {
         json: String,
         /// User passwords of encrypted sources.
         passwords: Vec<SourcePassword>,
+    },
+    /// Like [`Request::Compose`], but the request carries no sheets and a header for every
+    /// file (`ComposeFile.header`); the worker asks for the sheets with
+    /// [`Response::NeedSheet`]. Answered by [`Response::Composed`].
+    ComposeStream {
+        /// A `spork_model::compose::ComposeRequest` as JSON, without sheets.
+        json: String,
+        /// User passwords of encrypted sources.
+        passwords: Vec<SourcePassword>,
+    },
+    /// Answer to [`Response::NeedSheet`].
+    Sheet {
+        /// The sheet asked for, a `spork_model::ImposedSheet` as JSON; `None` if the parent
+        /// has no such sheet, which ends the output with [`Response::Failed`].
+        json: Option<String>,
     },
     /// Answer to [`Response::ReadyToCommit`]: replace the destinations. To cancel instead,
     /// close stdin.
@@ -91,6 +110,13 @@ pub enum Response {
         done: u64,
         /// Steps in all.
         total: u64,
+    },
+    /// Frame of [`Request::ComposeStream`]: the worker needs sheet `index` and waits for
+    /// [`Request::Sheet`]. It asks in the order of the pages and keeps only the last sheet,
+    /// so a sheet needed again is asked for again.
+    NeedSheet {
+        /// Index of the sheet, as in the pages of the files.
+        index: u32,
     },
     /// Answer to [`Request::Analyze`]: a `spork_model::analysis::SourceAnalysis` as JSON.
     ///

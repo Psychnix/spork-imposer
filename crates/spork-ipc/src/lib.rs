@@ -114,14 +114,17 @@ impl Hello {
 /// # Errors
 /// On I/O or encoding errors, or if the message is too large.
 pub fn write_frame<W: Write, T: Serialize>(writer: &mut W, message: &T) -> Result<()> {
-    let bytes = postcard::to_stdvec(message)?;
-    if bytes.len() > MAX_FRAME_LEN {
-        return Err(Error::FrameTooLarge(bytes.len()));
+    // The size first and then the message straight into the writer: a large request is not
+    // held a second time as its frame.
+    let size = postcard::experimental::serialized_size(message)?;
+    if size > MAX_FRAME_LEN {
+        return Err(Error::FrameTooLarge(size));
     }
-    let len = u32::try_from(bytes.len()).map_err(|_| Error::FrameTooLarge(bytes.len()))?;
-    writer.write_all(&len.to_le_bytes())?;
-    writer.write_all(&bytes)?;
-    writer.flush()?;
+    let len = u32::try_from(size).map_err(|_| Error::FrameTooLarge(size))?;
+    let mut buffered = BufWriter::new(writer);
+    buffered.write_all(&len.to_le_bytes())?;
+    postcard::to_io(message, &mut buffered)?;
+    buffered.flush()?;
     Ok(())
 }
 

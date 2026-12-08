@@ -153,31 +153,33 @@ pub fn plan_output(
         order.reverse();
     }
     let backs_first = settings.sheet_order == SheetOrder::BacksFirst;
-    // Pages of each sheet, in output order.
-    let paged: Vec<(usize, Vec<ComposePage>)> = order
-        .into_iter()
-        .map(|i| {
-            let sheet = &sheets[i];
-            let mut pages = sides(i, sheet, settings, press(sheet));
-            if backs_first {
-                pages.reverse();
-            }
-            (i, pages)
-        })
-        .collect();
+    // Pages of each sheet, in output order, made as the groups take them: with many sheets
+    // the pages are not held twice.
+    let paged = order.into_iter().map(|i| {
+        let sheet = &sheets[i];
+        let mut pages = sides(i, sheet, settings, press(sheet));
+        if backs_first {
+            pages.reverse();
+        }
+        (i, pages)
+    });
 
     let groups: Vec<Vec<ComposePage>> = match settings.split {
-        SplitMode::Single => vec![paged.into_iter().flat_map(|(_, p)| p).collect()],
-        SplitMode::PerSheet => paged.into_iter().map(|(_, p)| p).collect(),
-        SplitMode::PerSide => paged
-            .into_iter()
-            .flat_map(|(_, p)| p)
-            .map(|p| vec![p])
-            .collect(),
-        SplitMode::Sheets { count } => paged
-            .chunks(usize::try_from(count.max(1)).unwrap_or(usize::MAX))
-            .map(|chunk| chunk.iter().flat_map(|(_, p)| p.iter().cloned()).collect())
-            .collect(),
+        SplitMode::Single => vec![paged.flat_map(|(_, p)| p).collect()],
+        SplitMode::PerSheet => paged.map(|(_, p)| p).collect(),
+        SplitMode::PerSide => paged.flat_map(|(_, p)| p).map(|p| vec![p]).collect(),
+        SplitMode::Sheets { count } => {
+            let count = usize::try_from(count.max(1)).unwrap_or(usize::MAX);
+            let mut groups: Vec<Vec<ComposePage>> = Vec::new();
+            for (n, (_, pages)) in paged.enumerate() {
+                if n % count == 0 {
+                    groups.push(pages);
+                } else if let Some(group) = groups.last_mut() {
+                    group.extend(pages);
+                }
+            }
+            groups
+        }
         SplitMode::PerLayout => grouped(paged, |i| (sheets[i].id.layout, 0)),
         SplitMode::Records { count } => {
             let per_file = sheets_per_file(sheets, count);
@@ -188,25 +190,29 @@ pub fn plan_output(
             })
         }
         SplitMode::FrontsAndBacks => {
-            let all: Vec<ComposePage> = paged.into_iter().flat_map(|(_, p)| p).collect();
-            let (fronts, backs) = all.into_iter().partition(|p| p.side == Side::Front);
+            let (fronts, backs) = paged
+                .flat_map(|(_, p)| p)
+                .partition(|p| p.side == Side::Front);
             vec![fronts, backs]
         }
     };
 
-    let contents: &[FileContent] = if settings.separate_variable_data {
-        &[FileContent::Background, FileContent::Variable]
+    let (last, before) = if settings.separate_variable_data {
+        (FileContent::Variable, &[FileContent::Background][..])
     } else {
-        &[FileContent::All]
+        (FileContent::All, &[][..])
     };
-    groups
+    let mut files = Vec::new();
+    for mut pages in groups.into_iter().filter(|pages| !pages.is_empty()) {
+        // The pages stay with the request for the whole output; growth room would too.
+        pages.shrink_to_fit();
+        for &content in before {
+            files.push((pages.clone(), content));
+        }
+        files.push((pages, last));
+    }
+    files
         .into_iter()
-        .filter(|pages| !pages.is_empty())
-        .flat_map(|pages| {
-            contents
-                .iter()
-                .map(move |&content| (pages.clone(), content))
-        })
         .zip(0u32..)
         .map(|((pages, content), index)| PlannedFile {
             key: key(sheets, index, &pages, content),
@@ -218,7 +224,7 @@ pub fn plan_output(
 /// Groups the pages of the sheets by `group_of` their index, in the order each group first
 /// occurs.
 fn grouped(
-    paged: Vec<(usize, Vec<ComposePage>)>,
+    paged: impl IntoIterator<Item = (usize, Vec<ComposePage>)>,
     group_of: impl Fn(usize) -> (LayoutId, u32),
 ) -> Vec<Vec<ComposePage>> {
     let mut position: BTreeMap<(LayoutId, u32), usize> = BTreeMap::new();
@@ -290,7 +296,7 @@ fn sides(
             sheet: sheet_index,
             side: Side::Back,
             turn: back_turn(front, sheet.work_style, size, settings.back_rotation, press),
-            registration: press.back_registration,
+            registration: press.back_registration.map(Box::new),
             label: None,
         });
     }
@@ -571,7 +577,7 @@ mod tests {
         assert_eq!(files[0].pages[0].registration, None);
         assert_eq!(
             files[0].pages[1].registration,
-            Some(DuplexOffset::default())
+            Some(Box::new(DuplexOffset::default()))
         );
     }
 

@@ -6,6 +6,7 @@ use std::io::Write;
 use std::path::PathBuf;
 
 use spork_data::{DataError, DataSet};
+use spork_model::data::Records;
 use spork_model::{DataFormat, Delimiter, TextEncoding};
 use tempfile::TempDir;
 
@@ -237,6 +238,16 @@ fn records_are_read_one_at_a_time_in_any_order() {
     ));
     assert_eq!(set.preview(2).unwrap().len(), 2);
     assert_eq!(set.preview(20_000).unwrap().len(), 10_000);
+
+    // The same through the trait the engine reads records with.
+    let records: &dyn Records = &set;
+    assert_eq!(records.fields(), ["Nr", "Text"]);
+    assert_eq!(records.len(), 10_000);
+    assert_eq!(records.record(1).unwrap(), ["1", "Text 1"]);
+    assert_eq!(
+        records.record(10_000).unwrap_err(),
+        "there is no record 10000"
+    );
 }
 
 #[test]

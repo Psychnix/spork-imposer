@@ -238,6 +238,21 @@ impl DataSet {
     }
 }
 
+/// The records for the engine: errors become the text of the finding.
+impl spork_model::data::Records for DataSet {
+    fn fields(&self) -> &[String] {
+        DataSet::fields(self)
+    }
+
+    fn len(&self) -> u64 {
+        DataSet::len(self)
+    }
+
+    fn record(&self, index: u64) -> Result<Vec<String>, String> {
+        DataSet::record(self, index).map_err(|e| e.to_string())
+    }
+}
+
 /// Field names from the header texts (empty without a header): trimmed, and a column letter
 /// in place of an empty or repeated name.
 fn field_names(header: &[String], width: usize) -> Vec<String> {

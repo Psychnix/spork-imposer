@@ -442,7 +442,7 @@ fn a_correction_in_force_is_replaced() {
         let job = make(&p, (450.0, 320.0));
         let sheet = sheet_of(&job);
         let back = back_page(&job, &p, orientation);
-        assert_eq!(back.registration, Some(old));
+        assert_eq!(back.registration.as_deref(), Some(&old));
         let page = page_of(sheet, &back);
         let e = error().transform(page);
         // The press prints the old correction, then its error.
@@ -452,7 +452,7 @@ fn a_correction_in_force_is_replaced() {
         assert!(left < 0.001, "{orientation:?}: {left} mm");
         // Read back with the new correction in force, nothing is left to correct.
         let again = ComposePage {
-            registration: Some(c.offset),
+            registration: Some(Box::new(c.offset)),
             ..back.clone()
         };
         let readings = simulate(sheet, &again, c.offset.transform(page).then(e));

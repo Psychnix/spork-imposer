@@ -28,8 +28,9 @@ pub struct PdfOut {
     pos: u64,
     /// Hash of everything written, for the document id.
     hasher: blake3::Hasher,
-    /// Where each object starts, by number; `None` while it is reserved or free.
-    offsets: Vec<Option<u64>>,
+    /// Where each object starts, by number; 0 while it is reserved or free (no object starts
+    /// at 0: the header does).
+    offsets: Vec<u64>,
 }
 
 impl std::fmt::Debug for PdfOut {
@@ -68,7 +69,7 @@ impl PdfOut {
             file: BufWriter::new(File::create(path)?),
             pos: 0,
             hasher: blake3::Hasher::new(),
-            offsets: vec![None],
+            offsets: vec![0],
         };
         out.put(format!("%PDF-{version}\n").as_bytes())?;
         // A comment of bytes above 127 marks the file as binary.
@@ -107,7 +108,7 @@ impl PdfOut {
         let size = objects.iter().map(|&(id, _)| id + 1).max().unwrap_or(1);
         let size = usize::try_from(size).unwrap_or(usize::MAX);
         if out.offsets.len() < size {
-            out.offsets.resize(size, None);
+            out.offsets.resize(size, 0);
         }
         let reuse =
             |r: ObjRef, out: &mut Self| -> ObjRef { if r.id > 0 { r } else { out.reserve() } };
@@ -122,7 +123,7 @@ impl PdfOut {
     /// A new object number, written later with [`Self::write_object`].
     pub fn reserve(&mut self) -> ObjRef {
         let id = i32::try_from(self.offsets.len()).unwrap_or(i32::MAX);
-        self.offsets.push(None);
+        self.offsets.push(0);
         ObjRef { id, generation: 0 }
     }
 
@@ -169,7 +170,7 @@ impl PdfOut {
     /// # Errors
     /// If the file cannot be written or an object is still missing.
     pub fn finish(mut self, roots: BaseRoots) -> io::Result<()> {
-        if let Some(missing) = self.offsets.iter().skip(1).position(Option::is_none) {
+        if let Some(missing) = self.offsets.iter().skip(1).position(|&o| o == 0) {
             return Err(invalid(&format!(
                 "object {} was never written",
                 missing + 1
@@ -180,18 +181,24 @@ impl PdfOut {
             .iter()
             .map(|b| format!("{b:02x}"))
             .collect();
-        let mut table = format!("xref\n0 {}\n0000000000 65535 f\r\n", self.offsets.len());
-        for offset in self.offsets.iter().skip(1).flatten() {
-            let _ = write!(table, "{offset:010} 00000 n\r\n");
+        // Entry by entry: the table of a long file need not be held whole.
+        let offsets = std::mem::take(&mut self.offsets);
+        let mut line = format!("xref\n0 {}\n0000000000 65535 f\r\n", offsets.len());
+        self.put(line.as_bytes())?;
+        for offset in offsets.iter().skip(1) {
+            line.clear();
+            let _ = write!(line, "{offset:010} 00000 n\r\n");
+            self.put(line.as_bytes())?;
         }
+        line.clear();
         let _ = write!(
-            table,
+            line,
             "trailer\n<< /Size {} /Root {} /Info {} /ID [<{id}> <{id}>] >>\nstartxref\n{xref}\n%%EOF\n",
-            self.offsets.len(),
+            offsets.len(),
             reference(roots.root),
             reference(roots.info),
         );
-        self.put(table.as_bytes())?;
+        self.put(line.as_bytes())?;
         self.file.flush()?;
         self.file.get_ref().sync_all()
     }
@@ -221,7 +228,7 @@ impl PdfOut {
     fn open(&mut self, object: ObjRef) -> io::Result<u32> {
         let id = number(object.id)?;
         match self.offsets.get(id as usize) {
-            Some(None) => {
+            Some(0) => {
                 self.mark(id)?;
                 Ok(id)
             }
@@ -232,12 +239,12 @@ impl PdfOut {
     fn mark(&mut self, id: u32) -> io::Result<()> {
         let index = id as usize;
         if self.offsets.len() <= index {
-            self.offsets.resize(index + 1, None);
+            self.offsets.resize(index + 1, 0);
         }
-        if self.offsets[index].is_some() {
+        if self.offsets[index] != 0 {
             return Err(invalid(&format!("object {id} written twice")));
         }
-        self.offsets[index] = Some(self.pos);
+        self.offsets[index] = self.pos;
         Ok(())
     }
 

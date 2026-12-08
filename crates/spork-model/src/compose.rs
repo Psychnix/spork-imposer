@@ -154,9 +154,10 @@ pub struct ComposePage {
     pub side: Side,
     /// Clockwise turn of the side on the output page.
     pub turn: Quadrant,
-    /// Duplex registration correction, applied last, on the output page (plan 5.15).
+    /// Duplex registration correction, applied last, on the output page (plan 5.15). Boxed:
+    /// most pages have none, and a streamed output holds a page list of every sheet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub registration: Option<DuplexOffset>,
+    pub registration: Option<Box<DuplexOffset>>,
     /// Page label, e.g. "Bogen 1 Vorderseite".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
