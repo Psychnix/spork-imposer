@@ -14,7 +14,7 @@ use common::{PdfBuilder, icc_profile, temp_dir};
 use spork_geom::{Insets, Point, Quadrant, Rect, Side, Transform};
 use spork_model::analysis::SourceAnalysis;
 use spork_model::compose::{
-    ComposeFile, ComposePage, ComposeRequest, ComposeSource, IntentProfile,
+    ComposeFile, ComposePage, ComposeRequest, ComposeSource, FileContent, IntentProfile,
 };
 use spork_model::imposed::{
     FormSource, Line, MarkGeom, MarkOrigin, Path as ClipPath, PlacedMark, Placement, SourcePage,
@@ -140,6 +140,7 @@ fn request(sources: Vec<ComposeSource>, out: &Path) -> ComposeRequest {
         files: vec![ComposeFile {
             path: out.display().to_string(),
             pages: vec![page(0, Side::Front), page(0, Side::Back)],
+            content: FileContent::All,
         }],
         output_intent: None,
         cut_layer: false,
@@ -440,10 +441,12 @@ fn split_files_and_name_conflicts() {
         ComposeFile {
             path: front.display().to_string(),
             pages: vec![page(0, Side::Front)],
+            content: FileContent::All,
         },
         ComposeFile {
             path: back.display().to_string(),
             pages: vec![page(0, Side::Back)],
+            content: FileContent::All,
         },
     ];
     run(&req).expect("compose");
@@ -851,10 +854,12 @@ fn two_spellings_of_one_destination_are_one_file() {
         ComposeFile {
             path: plain.display().to_string(),
             pages: vec![page(0, Side::Front)],
+            content: FileContent::All,
         },
         ComposeFile {
             path: detour.display().to_string(),
             pages: vec![page(0, Side::Back)],
+            content: FileContent::All,
         },
     ];
     let err = run(&req).expect_err("same file twice");

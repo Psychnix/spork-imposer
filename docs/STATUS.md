@@ -4,7 +4,7 @@
 
 ## Aktuell
 - **Meilenstein:** M5 Engine II: Optimierung & Spezialfälle (Block A, **Opus**), begonnen 2026-12-08. Danach Halt an Abnahmepunkt 2.
-- **Gerade:** 5.17 VDP (Spec `docs/specs/vdp.md`, ADR-0021). Fertig: Datenquelle (`spork-data`) und Bindung in der Engine (Datensätze je Stück bei Schneiden und Stapeln sowie Nutzen fortlaufend, Felder in Marken, Stückzähler, Prüfung unbekannter Felder, variable Marken gekennzeichnet). Offen: Bogenumrisse mit Teilung nach Datensätzen, Streaming-Komposition, Worker-Protokoll mit Speichertest. Danach Abnahme M5.
+- **Gerade:** 5.17 VDP (Spec `docs/specs/vdp.md`, ADR-0021). Fertig: Datenquelle (`spork-data`), Bindung in der Engine (Datensätze je Stück bei Schneiden und Stapeln sowie Nutzen fortlaufend, Felder in Marken, Stückzähler, Prüfung unbekannter Felder, variable Marken gekennzeichnet), Ausgabeplanung auf Bogenumrissen mit Aufteilen nach Datensätzen, getrennter Ausgabe (`FileContent`) und Streaming-Kopf. Offen: Streaming-Komposition mit eigenem Seitenschreiber und Hintergrund/variablen Dateien, Worker-Protokoll mit Speichertest. Danach Abnahme M5.
 - **Blockiert:** Der JDF-Falzkatalog als Testorakel (M4, 5.3 Punkt 6, 9.2 #4) braucht die JDF-Spezifikation von CIP4. Die Umgebung lässt `www.cip4.org` und `cip4.atlassian.net` zu, der Abruf wurde in der Sitzung aber nicht freigegeben. Lösung: die Spezifikation (PDF) ins Repo-Umfeld legen oder den Abruf erlauben.
 - **M5 bisher:**
   - 2026-12-08 – Begonnen. Bestandsaufnahme: Die Zuordnungsregeln aus 5.16 (Bereich, Format, Bogenzahl) gibt es seit M4; es fehlte Katalog B08.

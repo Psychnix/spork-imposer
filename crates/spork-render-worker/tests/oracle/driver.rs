@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use spork_geom::{Quadrant, Side, Size};
 use spork_model::analysis::SourceAnalysis;
-use spork_model::compose::{ComposeFile, ComposePage, ComposeRequest, ComposeSource};
+use spork_model::compose::{ComposeFile, ComposePage, ComposeRequest, ComposeSource, FileContent};
 use spork_model::imposed::Placement;
 use spork_model::job::{RenderContext, SourceKind};
 use spork_model::output::OutputSettings;
@@ -138,6 +138,7 @@ pub fn run(
         files: vec![ComposeFile {
             path: out.display().to_string(),
             pages: pages.clone(),
+            content: FileContent::All,
         }],
         output_intent: None,
         cut_layer: false,

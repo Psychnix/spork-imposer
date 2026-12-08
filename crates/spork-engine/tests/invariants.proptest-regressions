@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 8c386bed69b66013b7d1253e1e519295c71ef2444db77ce4866c896b89d0aaec # shrinks to c = Case { pages: 2, size: (148.0, 210.0), bleed: 0.0, kind: NUp { rows: 1, cols: 1, duplex: true }, style: WorkAndBack, head_bind: None }

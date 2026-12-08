@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use spork_geom::{Edge, Insets, Point, Quadrant, Rect, Side, Size, Transform};
 use spork_model::analysis::SourceMeta;
+use spork_model::compose::StreamHeader;
 use spork_model::imposed::{
     BleedFrame, BleedGen, Cut, CutPlan, FoldLine, GangOutcome, GangPlan, Label, LabelKind, Path,
     SigInfo, SpineInfo,
@@ -16,6 +17,7 @@ use spork_model::imposed::{
 use spork_model::job::{BleedChoice, PartKind, Product, ProductKind, SizeSpec};
 use spork_model::layout::{CreepMethod, DuplexMode, Generator, WorkStyle};
 use spork_model::library::Press;
+use spork_model::output::OutputMedia;
 use spork_model::{
     ImposedJob, ImposedSheet, Issue, IssueCode, IssueLoc, Job, JobStats, LayoutId,
     LibrarySnapshots, PageId, PartId, Placement, ProductId, RenderContext, SheetKey, SourceId,
@@ -29,6 +31,7 @@ use crate::form::{self, Form, Setup, Slot};
 use crate::generator::{self, Fill, GenGang};
 use crate::lines;
 use crate::marks::{self, MarkData, Piece, SheetCtx, SideCtx, TextMeasure};
+use crate::output::SheetOutline;
 use crate::page::{self, SlotGeom};
 use crate::resolve::{self, Content, Resolved};
 use crate::sizes;
@@ -732,6 +735,79 @@ impl ImposePlan {
                 })
             })
             .collect()
+    }
+
+    /// The outlines of all sheets, without placing them (spec `vdp` 7).
+    #[must_use]
+    pub fn outlines(&self) -> Vec<SheetOutline> {
+        self.sheets
+            .iter()
+            .map(|plan| {
+                let form = &self.forms[plan.form];
+                SheetOutline {
+                    id: plan.key,
+                    work_style: plan.work_style,
+                    paper_rect: form.paper,
+                    plate_rect: form.plate,
+                    back: form.back.is_some(),
+                    yield_per_sheet: plan.yield_per_sheet,
+                    variable: self.bindings.contains_key(&plan.key.layout),
+                }
+            })
+            .collect()
+    }
+
+    /// What the output needs before its first sheet, with the output media `media` (spec
+    /// `vdp` 8): the source pages placed, the files of marks that may be placed, whether marks
+    /// may occur and whether cut lines do, and the longest media edge.
+    #[must_use]
+    pub fn stream_header(&self, media: OutputMedia) -> StreamHeader {
+        let mut header = StreamHeader::default();
+        // Each layout with sheets and its first sheet, in sheet order.
+        let mut layouts: Vec<(LayoutId, u32)> = Vec::new();
+        let mut forms: BTreeSet<usize> = BTreeSet::new();
+        let mut tiles = false;
+        for plan in &self.sheets {
+            let form = &self.forms[plan.form];
+            let sides = std::iter::once((&form.front, &plan.front))
+                .chain(form.back.as_ref().map(|back| (back, &plan.back)));
+            for (slots, fills) in sides {
+                for (_, fill) in slots.iter().zip(fills).filter(|(slot, _)| !slot.hidden) {
+                    if let Some(page) = fill.page.and_then(|p| self.pages[p].source()) {
+                        header
+                            .pages
+                            .entry(page.source)
+                            .or_default()
+                            .insert(page.page_index);
+                    }
+                }
+            }
+            if !layouts.iter().any(|&(l, _)| l == plan.key.layout) {
+                layouts.push((plan.key.layout, plan.key.index));
+            }
+            if forms.insert(plan.form) {
+                let shown = |slots: &[Slot]| {
+                    !lines::cut_lines(
+                        slots
+                            .iter()
+                            .filter(|s| !s.hidden && s.free.is_none())
+                            .map(|s| s.trim),
+                    )
+                    .is_empty()
+                };
+                header.cut_lines |= shown(&form.front) || form.back.as_deref().is_some_and(shown);
+                tiles |= form.front.iter().any(|s| !s.hidden && s.tile.is_some());
+            }
+            let edge = match (media, form.plate) {
+                (OutputMedia::Plate, Some(plate)) => plate,
+                _ => form.paper,
+            };
+            header.max_media_edge = header.max_media_edge.max(edge.width().max(edge.height()));
+        }
+        let (marks, files) = self.marks.header(&layouts);
+        header.marks = marks || tiles;
+        header.mark_files = files;
+        header
     }
 
     /// Sheet `i` with its placements, and the findings of placing it.

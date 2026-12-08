@@ -4,16 +4,18 @@
 
 #![allow(dead_code)]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use spork_engine::{ImposePlan, Input, MonoMeasure, plan};
 use spork_geom::{Length, PageBoxes, Point, Quadrant, Rect, Size};
 use spork_model::analysis::{PageMeta, SourceMeta};
+use spork_model::imposed::{FormSource, MarkGeom};
 use spork_model::job::{
     Binding, LogicalPage, PageAdjust, PageKind, Product, ProductKind, ProductPart, SourceDoc,
     SourceKind, SourceStatus,
 };
 use spork_model::layout::{Generator, SheetSizeSpec, WorkStyle};
+use spork_model::output::OutputMedia;
 use spork_model::{
     ImposedJob, ImposedSheet, Job, JobId, Layout, LayoutId, LibrarySnapshots, PageId, PartId,
     Placement, ProductId, RenderContext, SourceId,
@@ -217,8 +219,65 @@ impl TestJob {
         })
     }
 
+    /// Imposes the job and checks that the outlines and the stream header of its plan agree
+    /// with its sheets.
     pub fn impose(&self) -> ImposedJob {
-        self.plan().impose()
+        let plan = self.plan();
+        let imposed = plan.impose();
+        check_outlines(&self.job, &plan, &imposed);
+        imposed
+    }
+}
+
+/// The outlines and the stream header of `plan` agree with the sheets it gives (spec `vdp` 7,
+/// 8): the outlines are those of the sheets, the header names exactly the source pages placed,
+/// the cut lines drawn and the longest media edge, and at least the marks and mark files placed.
+pub fn check_outlines(job: &Job, plan: &ImposePlan, imposed: &ImposedJob) {
+    assert_eq!(
+        plan.outlines(),
+        spork_engine::output::outlines(job, imposed),
+        "outlines"
+    );
+    for media in [OutputMedia::Paper, OutputMedia::Plate] {
+        let header = plan.stream_header(media);
+        let mut pages: BTreeMap<SourceId, BTreeSet<u32>> = BTreeMap::new();
+        let mut files: BTreeMap<String, BTreeSet<u32>> = BTreeMap::new();
+        let (mut marks, mut cut_lines, mut edge) = (false, false, 0.0_f64);
+        for sheet in &imposed.sheets {
+            for surface in std::iter::once(&sheet.front).chain(sheet.back.as_ref()) {
+                for p in surface.placements.iter().filter_map(|p| p.source) {
+                    pages.entry(p.source).or_default().insert(p.page_index);
+                }
+                marks |= !surface.marks.is_empty();
+                cut_lines |= !surface.cut_lines.is_empty();
+                for mark in &surface.marks {
+                    if let MarkGeom::Form { source, .. } = &mark.geom {
+                        let (path, page) = match source {
+                            FormSource::Image { path } => (path, 0),
+                            FormSource::Pdf { path, page } => (path, *page),
+                        };
+                        files.entry(path.clone()).or_default().insert(page);
+                    }
+                }
+            }
+            let rect = match (media, sheet.plate_rect) {
+                (OutputMedia::Plate, Some(plate)) => plate,
+                _ => sheet.paper_rect,
+            };
+            edge = edge.max(rect.width().max(rect.height()));
+        }
+        assert_eq!(header.pages, pages, "source pages");
+        assert!(header.marks || !marks, "marks placed that the header lacks");
+        assert_eq!(header.cut_lines, cut_lines, "cut lines");
+        assert_eq!(header.max_media_edge, edge, "media edge");
+        for (path, used) in files {
+            let known = header
+                .mark_files
+                .iter()
+                .find(|f| f.path == path)
+                .unwrap_or_else(|| panic!("mark file {path} missing in the header"));
+            assert!(used.is_subset(&known.pages), "pages of mark file {path}");
+        }
     }
 }
 

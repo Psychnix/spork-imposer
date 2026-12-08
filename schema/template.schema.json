@@ -6823,6 +6823,30 @@
           "description": "One file with all fronts, one with all backs.",
           "type": "string",
           "const": "fronts_and_backs"
+        },
+        {
+          "description": "A variable-data layout starts a new file after the sheets of `count` records; every\nother layout gives a file of its own (spec `vdp` 7).",
+          "type": "object",
+          "properties": {
+            "records": {
+              "type": "object",
+              "properties": {
+                "count": {
+                  "description": "Records per file, at least 1.",
+                  "type": "integer",
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "count"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "records"
+          ]
         }
       ]
     },

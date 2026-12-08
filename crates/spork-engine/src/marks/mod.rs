@@ -15,6 +15,7 @@ use spork_expr::{Chain, Context, DateTime, EvalOptions, Expression, MapContext, 
 use spork_geom::{Anchor9, EPS, EffectiveBoxes, Point, Quadrant, Rect, Side, Size, Transform};
 use spork_model::analysis::SourceMeta;
 use spork_model::common::{LayoutId, PageId, PartId, SourceId};
+use spork_model::compose::HeaderMarkFile;
 use spork_model::imposed::{
     FoldLine, Line, MarkGeom, MarkOrigin, Path, PlacedMark, SourcePage, Stroke,
 };
@@ -637,6 +638,53 @@ impl MarkData {
 
 fn file_name(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
+}
+
+impl MarkData {
+    /// Whether marks may be placed on the sheets of `layouts`, and the image and PDF files they
+    /// may place (spec `vdp` 8). `layouts` holds each layout with sheets and its first sheet.
+    pub(crate) fn header(&self, layouts: &[(LayoutId, u32)]) -> (bool, Vec<HeaderMarkFile>) {
+        let mut any = false;
+        let mut files: Vec<HeaderMarkFile> = Vec::new();
+        for &(layout, first) in layouts {
+            let Some(info) = self.layouts.get(&layout) else {
+                continue;
+            };
+            for mark in self.sets.iter().chain(&info.marks) {
+                if info.dropped.contains(&mark.origin) {
+                    continue;
+                }
+                any = true;
+                let (path, page) = match &mark.def.kind {
+                    MarkKind::Image { path, .. } => (path, 0),
+                    MarkKind::PdfMark { source, page, .. } => (source, page.saturating_sub(1)),
+                    _ => continue,
+                };
+                if let Some(known) = files.iter_mut().find(|f| &f.path == path) {
+                    known.pages.insert(page);
+                    continue;
+                }
+                let location = match &mark.origin {
+                    MarkOrigin::Instance { layout, id } => IssueLoc::Mark {
+                        layout: *layout,
+                        id: *id,
+                    },
+                    MarkOrigin::Set { .. }
+                    | MarkOrigin::Tiling { .. }
+                    | MarkOrigin::RegistrationTest => IssueLoc::Sheet {
+                        layout,
+                        index: first,
+                    },
+                };
+                files.push(HeaderMarkFile {
+                    path: path.clone(),
+                    pages: BTreeSet::from([page]),
+                    location,
+                });
+            }
+        }
+        (any, files)
+    }
 }
 
 /// Places the marks of one sheet; one list per side, in the order of `sides`.

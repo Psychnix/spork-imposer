@@ -139,6 +139,12 @@ pub enum SplitMode {
     },
     /// One file with all fronts, one with all backs.
     FrontsAndBacks,
+    /// A variable-data layout starts a new file after the sheets of `count` records; every
+    /// other layout gives a file of its own (spec `vdp` 7).
+    Records {
+        /// Records per file, at least 1.
+        count: u64,
+    },
 }
 
 /// Order of the sheets in the output.

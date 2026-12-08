@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use spork_geom::{Insets, Point, Quadrant, Rect, Side, Transform};
-use spork_model::compose::{ComposeFile, ComposePage, ComposeRequest, ComposeSource};
+use spork_model::compose::{ComposeFile, ComposePage, ComposeRequest, ComposeSource, FileContent};
 use spork_model::imposed::{
     BleedFrame, BleedGen, MarkGeom, MarkOrigin, Path as ClipPath, PlacedMark, Placement,
     SourcePage, Surface, TextRun,
@@ -135,6 +135,7 @@ fn compose_and_render(
                 registration: None,
                 label: None,
             }],
+            content: FileContent::All,
         }],
         output_intent: None,
         cut_layer: false,

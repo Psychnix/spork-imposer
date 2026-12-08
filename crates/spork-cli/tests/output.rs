@@ -12,7 +12,7 @@ use std::process::Command;
 use spork_geom::{Insets, Point, Quadrant, Rect, Side, Transform};
 use spork_ipc::Worker;
 use spork_ipc::pdf::{PROTOCOL, Request, Response};
-use spork_model::compose::{ComposeFile, ComposePage, ComposeRequest, ComposeSource};
+use spork_model::compose::{ComposeFile, ComposePage, ComposeRequest, ComposeSource, FileContent};
 use spork_model::imposed::{Path as ClipPath, Placement, SourcePage, Surface};
 use spork_model::job::{RenderContext, SourceKind};
 use spork_model::layout::{SlotKey, WorkStyle};
@@ -111,6 +111,7 @@ fn request(source: &Path, out: &Path, pages: usize) -> ComposeRequest {
                 };
                 pages
             ],
+            content: FileContent::All,
         }],
         output_intent: None,
         cut_layer: false,
@@ -365,6 +366,7 @@ fn book_request(book: &Path, out: &Path) -> ComposeRequest {
         files: vec![ComposeFile {
             path: out.display().to_string(),
             pages,
+            content: FileContent::All,
         }],
         output_intent: None,
         cut_layer: false,

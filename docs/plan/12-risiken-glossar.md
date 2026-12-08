@@ -105,6 +105,8 @@
 | Datenfeld | Data field | Eine Spalte der Datenquelle mit ihrem Namen, in Marken als `{data.Name}` (5.17) |
 | Stück | Piece | Ein fertiges Einzelteil; ein Nutzen kann mehrere Stücke tragen, Nummer und Datensatz zählen je Stück (5.7, 5.17) |
 | Hintergrund | Background | Bei getrennter Ausgabe alles außer den variablen Marken, für Vordrucke oder den Hintergrund-Speicher der Druckmaschine (5.17) |
+| Bogenumriss | Sheet outline | Was die Ausgabeplanung von einem Bogen braucht (Papier, Platte, Arbeitsweise, Rückseite, Ausbeute, variable Daten), bekannt ohne den Bogen zu platzieren (5.17) |
+| Streaming-Kopf | Stream header | Was die Komposition vor dem ersten Bogen braucht: benutzte Quellseiten, Markendateien, ob Marken und Schnittlinien vorkommen, längste Medienkante (5.17) |
 | Freistellrand | Knockout margin | Ausgesparter Rand um eine Marke; dort bleibt das Papier in allen Auszügen frei |
 | Laufrichtung | Grain direction | Faserrichtung des Papiers |
 | Vakatseite | Blank page | Leerseite |

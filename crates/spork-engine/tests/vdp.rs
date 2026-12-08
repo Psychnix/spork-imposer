@@ -444,3 +444,43 @@ fn a_record_that_cannot_be_read_is_reported() {
         [vec!["Name 1".to_owned()], vec![], vec!["Name 3".to_owned()]]
     );
 }
+
+#[test]
+fn records_split_the_output_by_the_pieces_of_the_first_sheet() {
+    use spork_engine::output::{PressOutput, plan_output};
+    use spork_model::compose::FileContent;
+    use spork_model::output::{OutputSettings, SplitMode};
+
+    // Ten records on 2 × 2: sheets of 4, 4 and 2 pieces.
+    let t = vdp(1, nup(2, 2, NUpOrder::ZRow), Some(table(10)));
+    let plan = t.plan();
+    let outlines = plan.outlines();
+    let yields: Vec<u32> = outlines.iter().map(|o| o.yield_per_sheet).collect();
+    assert_eq!(yields, [4, 4, 2]);
+    assert!(outlines.iter().all(|o| o.variable));
+    let mut settings = OutputSettings {
+        split: SplitMode::Records { count: 8 },
+        ..OutputSettings::default()
+    };
+    let sheets = |settings: &OutputSettings| -> Vec<Vec<u32>> {
+        plan_output(&outlines, settings, &|_| PressOutput::default())
+            .iter()
+            .map(|f| f.pages.iter().map(|p| p.sheet).collect())
+            .collect()
+    };
+    assert_eq!(sheets(&settings), [vec![0, 1], vec![2]]);
+    settings.split = SplitMode::Records { count: 5 };
+    assert_eq!(sheets(&settings), [vec![0, 1], vec![2]]);
+    settings.split = SplitMode::Records { count: 4 };
+    assert_eq!(sheets(&settings), [vec![0], vec![1], vec![2]]);
+    // Background and variable data of each file.
+    settings.separate_variable_data = true;
+    let contents: Vec<(Vec<u32>, FileContent)> =
+        plan_output(&outlines, &settings, &|_| PressOutput::default())
+            .iter()
+            .map(|f| (f.pages.iter().map(|p| p.sheet).collect(), f.key.content))
+            .collect();
+    assert_eq!(contents.len(), 6);
+    assert_eq!(contents[2], (vec![1], FileContent::Background));
+    assert_eq!(contents[3], (vec![1], FileContent::Variable));
+}

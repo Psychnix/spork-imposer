@@ -7,7 +7,7 @@ mod common;
 
 use common::*;
 use serde_json::json;
-use spork_engine::output::{PressOutput, plan_output, press_output};
+use spork_engine::output::{PressOutput, SheetOutline, plan_output, press_output};
 use spork_engine::registration::{
     CalibrationError, MeasurePoint, RESIDUAL_WARNING, Reading, TestSheetError, calibrate,
     test_sheet,
@@ -63,7 +63,12 @@ fn back_page(job: &ImposedJob, press: &Press, orientation: OutputOrientation) ->
         orientation,
         ..OutputSettings::default()
     };
-    let files = plan_output(job, &settings, &|_| PressOutput::of(press, None));
+    let sheets: Vec<SheetOutline> = job
+        .sheets
+        .iter()
+        .map(|s| SheetOutline::of(s, false))
+        .collect();
+    let files = plan_output(&sheets, &settings, &|_| PressOutput::of(press, None));
     let pages: Vec<ComposePage> = files.into_iter().flat_map(|f| f.pages).collect();
     assert_eq!(pages.len(), 2);
     pages
@@ -580,10 +585,7 @@ fn correction_in_force_for_a_sheet() {
         offset_id.clone(),
         press("offset", "short_edge", [5.0; 4], Some(press_correction)),
     );
-    let job = make(&digital("long_edge"), (320.0, 450.0));
-    let mut sheet = sheet_of(&job).clone();
-    sheet.id.layout = layout_id(0);
-    let resolve = |t: &TestJob| press_output(&t.job, &library, &sheet);
+    let resolve = |t: &TestJob| press_output(&t.job, &library, layout_id(0));
 
     // The press of the sheet setup, its correction.
     t.last_layout().sheet.press = Some(digital_id.clone());
@@ -621,11 +623,9 @@ fn correction_in_force_for_a_sheet() {
     // A press the library lacks counts as none.
     t.last_layout().sheet.press = Some(AssetId::new("press.missing").expect("id"));
     assert_eq!(resolve(&t).duplex_turn, None);
-    // A sheet of no layout of the job gets neither.
-    let mut stray = sheet.clone();
-    stray.id.layout = layout_id(7);
+    // A layout the job lacks gets neither.
     assert_eq!(
-        press_output(&t.job, &library, &stray),
+        press_output(&t.job, &library, layout_id(7)),
         PressOutput::default()
     );
 }
