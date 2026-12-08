@@ -3962,6 +3962,17 @@
           "type": "boolean",
           "default": false
         },
+        "spread_half": {
+          "description": "Half of a spread delivered as a reader view (plan 5.22): the trimmed page is this half\nof the source page's trim, without bleed at the split.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SpreadHalf"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "trim_source": {
           "description": "Which box is the trimmed size.",
           "$ref": "#/$defs/BoxChoice",
@@ -6142,6 +6153,21 @@
           "description": "One file with all fronts, one with all backs.",
           "type": "string",
           "const": "fronts_and_backs"
+        }
+      ]
+    },
+    "SpreadHalf": {
+      "description": "Half of a reader spread.",
+      "oneOf": [
+        {
+          "description": "The left half.",
+          "type": "string",
+          "const": "left"
+        },
+        {
+          "description": "The right half.",
+          "type": "string",
+          "const": "right"
         }
       ]
     },

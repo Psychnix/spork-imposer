@@ -37,7 +37,8 @@ struct PageAdjust { rotate: Quadrant, scale: ScaleMode /*None|Fit|Fill|Stretch|P
                     offset: (Length, Length), anchor: Anchor9, trim_source: BoxChoice /*Trim|Crop|Media|Art|Custom(Rect)*/,
                     bleed_source: BleedChoice /*FromBleedBox|Generate{mode: Mirror|Stretch|Scale|None, width}|None*/,
                     copies: Option<u32> /*Kopien dieser Seite im Belegungsmuster; übersteuert copies_per_page (StepRepeat, NUpSequential)*/,
-                    mirror: bool, skip_output: bool }
+                    mirror: bool, skip_output: bool,
+                    spread_half: Option<Left|Right> /*Hälfte einer Doppelseite in Leseansicht, ohne Anschnitt am Bund (5.22)*/ }
 struct Product { id, name, kind: Bound | Flat | Folded{fold: FoldSchemeRef} /*Flyer*/,
                  finished_size: SizeSpec /*Fixed(Size) | FromPages (aus der TrimBox der Seiten)*/,
                  binding: Binding, reading_direction: Ltr|Rtl, quantity: Option<u64> /*Auflage*/,

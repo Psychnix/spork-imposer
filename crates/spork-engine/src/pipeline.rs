@@ -88,6 +88,7 @@ pub fn plan(input: &Input<'_>) -> ImposePlan {
     let job = input.job;
     let mut issues = spork_model::validate(job);
     let (pages, index) = resolve::resolve_pages(job, input.sources, &mut issues);
+    issues.extend(resolve::detect_spreads(job, &pages, &index));
     let mut marks = MarkData::new(
         job,
         input.library,

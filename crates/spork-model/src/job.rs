@@ -261,6 +261,20 @@ pub struct PageAdjust {
     pub mirror: bool,
     /// Keep the slot but leave the page out of the output.
     pub skip_output: bool,
+    /// Half of a spread delivered as a reader view (plan 5.22): the trimmed page is this half
+    /// of the source page's trim, without bleed at the split.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spread_half: Option<SpreadHalf>,
+}
+
+/// Half of a reader spread.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SpreadHalf {
+    /// The left half.
+    Left,
+    /// The right half.
+    Right,
 }
 
 /// How a page is scaled into its slot.

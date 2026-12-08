@@ -752,3 +752,81 @@ fn freely_turned_slots_overlap_as_printed() {
     assert!(!overlaps(0.0));
     assert!(overlaps(45.0));
 }
+
+/// Three A5 pages with 3 mm bleed; the second one is delivered as a reader spread.
+fn with_spread() -> TestJob {
+    let mut t = TestJob::new(3, (148.0, 210.0), 3.0).layout(
+        nup(1, 1, 148.0, 210.0, DuplexMode::Off),
+        (320.0, 450.0),
+        WorkStyle::Simplex,
+    );
+    let (w, h, b) = (148.0 * MM, 210.0 * MM, 3.0 * MM);
+    let meta = t.sources.values_mut().next().expect("source");
+    let boxes = &mut meta.pages[1].boxes;
+    boxes.media = Rect::new(0.0, 0.0, 2.0 * w + 2.0 * b, h + 2.0 * b);
+    boxes.bleed = Some(boxes.media);
+    boxes.trim = Some(Rect::new(b, b, b + 2.0 * w, b + h));
+    t
+}
+
+#[test]
+fn reader_spreads_are_detected() {
+    let job = with_spread().impose();
+    let found: Vec<(Option<&str>, Option<&str>)> = job
+        .issues
+        .iter()
+        .filter(|i| i.code == IssueCode::SpreadsDetected)
+        .map(|i| {
+            (
+                i.args.get("count").map(String::as_str),
+                i.args.get("first").map(String::as_str),
+            )
+        })
+        .collect();
+    assert_eq!(found, [(Some("1"), Some("2"))]);
+}
+
+#[test]
+fn spread_halves_are_single_pages_without_bleed_at_the_spine() {
+    use spork_model::job::SpreadHalf;
+    let mut t = with_spread();
+    let spread = t.job.pages[1].clone();
+    let halves = [(10, SpreadHalf::Left), (11, SpreadHalf::Right)].map(|(n, side)| {
+        let mut page = spread.clone();
+        page.id = page_id(n);
+        page.adjust.spread_half = Some(side);
+        page
+    });
+    t.job.pages.remove(1);
+    t.job.pages.insert(1, halves[1].clone());
+    t.job.pages.insert(1, halves[0].clone());
+    let part = &mut t.job.products[0].parts[0];
+    part.pages.remove(1);
+    part.pages.insert(1, page_id(11));
+    part.pages.insert(1, page_id(10));
+    let job = t.impose();
+    assert!(
+        job.issues.iter().all(|i| !matches!(
+            i.code,
+            IssueCode::SpreadsDetected | IssueCode::PageSizeMismatch
+        )),
+        "{:?}",
+        job.issues
+    );
+    let b = 3.0 * MM;
+    let spine = Point::new(b + 148.0 * MM, b);
+    let placed = |sheet: usize| &job.sheets[sheet].front.placements[0];
+    // The left half ends at the spine on the right edge of its slot, the right half starts
+    // there; neither has bleed at the spine.
+    let (left, right) = (placed(1), placed(2));
+    let at = left.ctm.apply(spine);
+    assert!(approx(at.x, left.trim_rect.x1) && approx(at.y, left.trim_rect.y0));
+    let at = right.ctm.apply(spine);
+    assert!(approx(at.x, right.trim_rect.x0) && approx(at.y, right.trim_rect.y0));
+    let (lc, rc) = (
+        left.clip.bounds().expect("clip"),
+        right.clip.bounds().expect("clip"),
+    );
+    assert!(approx(lc.x1, left.trim_rect.x1) && approx(lc.x0, left.trim_rect.x0 - b));
+    assert!(approx(rc.x0, right.trim_rect.x0) && approx(rc.x1, right.trim_rect.x1 + b));
+}

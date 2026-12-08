@@ -9,7 +9,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use spork_model::common::EntityPath;
-use spork_model::job::CoverSource;
+use spork_model::job::{CoverSource, PageKind, ReadingDirection, SpreadHalf};
 use spork_model::layout::{BackPattern, Generator, SlotContent, SlotKey, SlotOverride};
 use spork_model::marks::{MarkDefRef, MarkInstance};
 use spork_model::{
@@ -55,6 +55,13 @@ pub enum Command {
     RemovePages {
         /// The pages.
         ids: Vec<PageId>,
+    },
+    /// Splits reader spreads into single pages (plan 5.22). Each page gives way to two pages
+    /// of the same source page that show its left and right half, in its place in the pool
+    /// and in every part; parts of right-to-left products read the right half first.
+    SplitSpreads {
+        /// Pages to split, with the ids of their halves.
+        pages: Vec<SpreadSplit>,
     },
     /// Sets the pages of a part and their order.
     SetPartPages {
@@ -141,6 +148,18 @@ pub enum Command {
     },
 }
 
+/// A page to split into two halves, and the ids of the halves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpreadSplit {
+    /// The spread page.
+    pub page: PageId,
+    /// Id of the page showing the left half.
+    pub left: PageId,
+    /// Id of the page showing the right half.
+    pub right: PageId,
+}
+
 /// Why a command could not be applied. The job is unchanged then.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum CommandError {
@@ -203,6 +222,7 @@ pub const LABEL_KEYS: &[&str] = &[
     "history-remove-source",
     "history-add-pages",
     "history-remove-pages",
+    "history-split-spreads",
     "history-set-part-pages",
     "history-add-product",
     "history-remove-product",
@@ -255,6 +275,9 @@ impl Command {
             Command::RemovePages { ids } => {
                 Label::new("history-remove-pages").arg("count", ids.len())
             }
+            Command::SplitSpreads { pages } => {
+                Label::new("history-split-spreads").arg("count", pages.len())
+            }
             Command::SetPartPages { .. } => Label::new("history-set-part-pages"),
             Command::AddProduct { product } => {
                 Label::new("history-add-product").arg("name", &product.name)
@@ -300,7 +323,7 @@ impl Command {
                 let pages: Vec<PageId> = job
                     .pages
                     .iter()
-                    .filter(|p| matches!(p.kind, spork_model::job::PageKind::Content { source, .. } if source == *id))
+                    .filter(|p| matches!(p.kind, PageKind::Content { source, .. } if source == *id))
                     .map(|p| p.id)
                     .collect();
                 remove_pages(job, &pages);
@@ -314,6 +337,7 @@ impl Command {
                 remove_pages(job, ids);
                 Ok(())
             }
+            Command::SplitSpreads { pages } => split_spreads(job, pages),
             Command::SetPartPages { part, pages } => {
                 if let Some(missing) = pages.iter().find(|id| job.page(**id).is_none()) {
                     return Err(CommandError::NotFound(format!("page {missing}")));
@@ -451,6 +475,84 @@ fn add_pages(
         job.pages.push_back(page.clone());
     }
     Ok(())
+}
+
+fn split_spreads(job: &mut Job, splits: &[SpreadSplit]) -> Result<(), CommandError> {
+    let mut seen = std::collections::BTreeSet::new();
+    for split in splits {
+        let page = job
+            .page(split.page)
+            .ok_or_else(|| CommandError::NotFound(format!("page {}", split.page)))?;
+        let invalid = |message: &str| CommandError::InvalidValue {
+            pointer: format!("/pages/{}", split.page),
+            message: message.to_owned(),
+        };
+        if !matches!(page.kind, PageKind::Content { .. }) {
+            return Err(invalid("only pages of a source can be split"));
+        }
+        if page.adjust.spread_half.is_some() {
+            return Err(invalid("the page is half of a spread already"));
+        }
+        if page_referenced(job, split.page) {
+            return Err(invalid("a cover or a slot shows the page"));
+        }
+        for id in [split.left, split.right] {
+            if job.page(id).is_some() || !seen.insert(id) {
+                return Err(CommandError::Duplicate(format!("page {id}")));
+            }
+        }
+        if !seen.insert(split.page) {
+            return Err(CommandError::Duplicate(format!("page {}", split.page)));
+        }
+    }
+    for split in splits {
+        let Some(at) = job.pages.iter().position(|p| p.id == split.page) else {
+            continue;
+        };
+        let page = job.pages.remove(at);
+        let half = |id: PageId, side: SpreadHalf| {
+            let mut p = page.clone();
+            p.id = id;
+            p.label = None;
+            p.adjust.spread_half = Some(side);
+            p
+        };
+        job.pages.insert(at, half(split.right, SpreadHalf::Right));
+        job.pages.insert(at, half(split.left, SpreadHalf::Left));
+        for product in &mut job.products {
+            let order = match product.reading_direction {
+                ReadingDirection::Ltr => [split.left, split.right],
+                ReadingDirection::Rtl => [split.right, split.left],
+            };
+            for part in &mut product.parts {
+                while let Some(i) = part.pages.iter().position(|p| *p == split.page) {
+                    part.pages.remove(i);
+                    part.pages.insert(i, order[1]);
+                    part.pages.insert(i, order[0]);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Whether a cover spread, a manual slot or a step-and-repeat back shows `id`.
+fn page_referenced(job: &Job, id: PageId) -> bool {
+    let cover = job.products.iter().flat_map(|p| &p.parts).any(|part| {
+        part.cover.as_ref().is_some_and(|c| {
+            matches!(c.source, CoverSource::Spread { outside, inside } if outside == id || inside == Some(id))
+        })
+    });
+    let layout = job.layouts.iter().any(|l| match &l.generator {
+        Generator::Manual { slots } => slots
+            .iter()
+            .any(|s| matches!(s.content, SlotContent::Page { page } if page == id)),
+        Generator::StepRepeat { back, .. } => {
+            matches!(back, BackPattern::SamePage { page } if *page == id)
+        }
+        _ => false,
+    });
+    cover || layout
 }
 
 fn remove_pages(job: &mut Job, ids: &[PageId]) {

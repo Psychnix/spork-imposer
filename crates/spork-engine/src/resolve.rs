@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use spork_geom::Size;
 use spork_model::analysis::SourceMeta;
 use spork_model::imposed::SourcePage;
-use spork_model::job::{PageAdjust, PageKind};
+use spork_model::job::{PageAdjust, PageKind, SizeSpec};
 use spork_model::layout::AssignRule;
 use spork_model::{Issue, IssueCode, IssueLoc, Job, Layout, PageId, PartId, SourceId};
 
@@ -140,6 +140,63 @@ pub(crate) fn resolve_pages(
         });
     }
     (out, index)
+}
+
+/// Size difference within which a page counts as a reader spread: 1 mm.
+const SPREAD_TOLERANCE: f64 = 72.0 / 25.4;
+
+/// Pages delivered as reader spreads (plan 5.22): pages of a part about twice as wide as the
+/// finished size and as high. The finished size is the product's fixed size, else the
+/// narrowest page of the part. One `I_SPREADS_DETECTED` per part and source, with the number
+/// of such pages and the first of them (from 1, in the source).
+pub(crate) fn detect_spreads(
+    job: &Job,
+    pages: &[Resolved],
+    index: &BTreeMap<PageId, usize>,
+) -> Vec<Issue> {
+    let mut out = Vec::new();
+    for product in &job.products {
+        for part in &product.parts {
+            let list: Vec<&Resolved> = part
+                .pages
+                .iter()
+                .filter_map(|id| index.get(id).map(|&i| &pages[i]))
+                .collect();
+            let finished = match product.finished_size {
+                SizeSpec::Fixed { size } => Some(size.to_pt()),
+                SizeSpec::FromPages => list
+                    .iter()
+                    .filter_map(|p| p.trim_size())
+                    .min_by(|a, b| a.w.total_cmp(&b.w)),
+            };
+            let Some(f) = finished else {
+                continue;
+            };
+            let mut found: BTreeMap<SourceId, (u32, u32)> = BTreeMap::new();
+            for p in list {
+                let Content::Source { frame, page } = p.content else {
+                    continue;
+                };
+                let size = frame.trim.size();
+                let spread = p.adjust.spread_half.is_none()
+                    && (size.w - 2.0 * f.w).abs() <= SPREAD_TOLERANCE
+                    && (size.h - f.h).abs() <= SPREAD_TOLERANCE;
+                if spread {
+                    let entry = found.entry(page.source).or_insert((0, page.page_index + 1));
+                    entry.0 += 1;
+                    entry.1 = entry.1.min(page.page_index + 1);
+                }
+            }
+            for (source, (count, first)) in found {
+                out.push(
+                    Issue::new(IssueCode::SpreadsDetected, IssueLoc::Source { id: source })
+                        .arg("count", count)
+                        .arg("first", first),
+                );
+            }
+        }
+    }
+    out
 }
 
 /// The pages a layout may take, in order: the pages of its parts (all parts of the job when it

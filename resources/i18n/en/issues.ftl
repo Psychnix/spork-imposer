@@ -52,7 +52,10 @@ issue-i-blanks-added = Blank pages were added.
 issue-i-trimbox-fallback = The page has no TrimBox; the trim size comes from another page box.
 issue-i-bleed-generated = The bleed was generated.
 issue-i-creep-applied = Creep is compensated.
-issue-i-spreads-detected = Spreads were detected.
+issue-i-spreads-detected = { $count ->
+    [one] Page { $first } is a reader spread. “Split spreads” turns it into single pages.
+   *[other] { $count } pages from page { $first } are reader spreads. “Split spreads” turns them into single pages.
+}
 issue-i-source-protected = The source file is encrypted. It can be imposed, but the output is not labelled as PDF/X.
 issue-i-source-repaired = The source file was damaged and was repaired while reading ({ $count } places).
 issue-i-image-dpi-assumed = The image states no resolution. Its size follows from an assumed { $dpi } dpi.

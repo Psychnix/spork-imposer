@@ -111,6 +111,12 @@
 - Skalieren: Die Seite wird um die Mitte ihres Endformats so wenig wie möglich vergrößert, bis ihr Anschnittrahmen (ohne BleedBox ihr Endformat) den Nutzen samt Zielanschnitt deckt. Das meldet kein `W_SCALED`.
 - Jede erzeugte Seite meldet `I_BLEED_GENERATED` mit der Methode; `W_BLEED_MISSING` entfällt für sie.
 
+## 7e. Doppelseiten teilen (5.22)
+- **Erkennen:** Je Teil ist das Endformat die feste Größe des Produkts, sonst die schmalste Seite des Teils. Eine Seite einer Quelle, die höchstens 1 mm vom doppelten Endformat abweicht (doppelte Breite, gleiche Höhe, in ihrer eigenen Ausrichtung), ist eine Doppelseite in Leseansicht. Je Teil und Quelle meldet die Engine `I_SPREADS_DETECTED` mit der Zahl solcher Seiten (`count`) und der ersten davon (`first`, ab 1 in der Quelle). Ohne Einzelseiten und ohne feste Größe ist nichts zu erkennen.
+- **Hälften:** `PageAdjust.spread_half` (`left` oder `right`) macht aus einer logischen Seite die Hälfte ihrer Quellseite. Das Endformat ist die linke bzw. rechte Hälfte des gewählten Rahmens (geteilt in der Mitte, nach `/Rotate` und vor Drehung und Spiegelung der Seitenanpassung). Der Anschnitt endet an der Teilung: Am Bund hat jede Hälfte keinen Anschnitt, an den anderen Kanten den ihrer Quellseite.
+- **Befehl** `SplitSpreads` (Session): Jede genannte Seite weicht zwei Seiten derselben Quellseite mit `spread_half` links und rechts, mit den mitgegebenen Ids. Sie stehen an ihrer Stelle im Seitenpool und in jedem Teil, in Teilen von Produkten mit Leserichtung rechts nach links die rechte Hälfte zuerst. Abgelehnt werden Leer- und Platzhalterseiten, Seiten, die schon Hälfte sind, und Seiten, die ein Umschlag (Montagefläche) oder ein Nutzen direkt zeigt.
+- Erste und letzte Seite: Ob sie einzeln oder doppelt sind, entscheidet der Aufrufer, indem er sie nennt oder weglässt. Die Quelldatei bleibt unverändert.
+
 ## 8. Zuordnung der Seiten (5.16)
 - Ein Layout sieht die Seiten seiner Teile in Teilreihenfolge, ohne genannte Teile alle Teile des Auftrags.
 - Bereichsregel: Positionen beziehen sich auf diese Seitenliste, bei mehreren Regeln jede auf dieselbe ungefilterte Liste. Die erste Bereichsregel bestimmt die Reihenfolge, alle weiteren Regeln filtern nur. Formatregel: Endformat innerhalb der Toleranz, ohne Drehung; Leerseiten passen immer.

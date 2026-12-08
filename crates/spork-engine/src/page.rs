@@ -9,7 +9,7 @@
 
 use spork_geom::PageBoxes;
 use spork_geom::{Anchor9, Edge, Insets, Point, Quadrant, Rect, Size, Transform};
-use spork_model::job::{BleedChoice, BleedMode, BoxChoice, PageAdjust, ScaleMode};
+use spork_model::job::{BleedChoice, BleedMode, BoxChoice, PageAdjust, ScaleMode, SpreadHalf};
 use spork_model::layout::{BleedSource, BleedSpec};
 use spork_model::{Issue, IssueCode, IssueLoc, PageId};
 
@@ -44,12 +44,27 @@ impl PageFrame {
             BoxChoice::Art => (eff.art, !eff.given.art),
             BoxChoice::Custom { rect } => (rect.to_pt(), false),
         };
-        let bleed_box = match adjust.bleed_source {
+        let mut bleed_box = match adjust.bleed_source {
             BleedChoice::FromBleedBox | BleedChoice::Generate { .. } => {
                 eff.bleed.union(trim).intersect(eff.media).unwrap_or(trim)
             }
             BleedChoice::None => trim,
         };
+        // Half of a reader spread: the trim is split at its middle, and the bleed ends there.
+        let mut trim = trim;
+        if let Some(half) = adjust.spread_half {
+            let mid = (trim.x0 + trim.x1) / 2.0;
+            match half {
+                SpreadHalf::Left => {
+                    trim.x1 = mid;
+                    bleed_box.x1 = mid;
+                }
+                SpreadHalf::Right => {
+                    trim.x0 = mid;
+                    bleed_box.x0 = mid;
+                }
+            }
+        }
         // The adjustment's turn and mirror act on the whole effective page.
         let size = eff.size();
         let turn = Transform::quadrant_in_place(adjust.rotate, size);

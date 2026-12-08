@@ -99,6 +99,13 @@
 | Doppelnutzen | Two-up production | Derselbe Falzbogen zweimal auf dem Druckbogen |
 | Kommen und Gehen | Come-and-go | Zwei Exemplare Kopf an Fuß in einem Durchgang |
 | Montagefläche | Spread | Mehrere Seiten als eine gelieferte Fläche, z. B. Umschlag mit Rücken |
+| Doppelseite (Leseansicht) | Reader spread | Zwei Seiten, die als eine PDF-Seite nebeneinander geliefert werden; „Doppelseiten teilen“ macht daraus zwei logische Seiten (5.22) |
+| Paneel | Panel | Teilfläche eines Falzprodukts zwischen zwei Falzen; eingeschlagene Paneele sind schmaler (5.21) |
+| Montageseite | Flat artwork | Seite, die die ganze Außen- oder Innenseite eines Falzprodukts zeigt (5.21) |
+| Einzelpaneel | Single panel | Seite, die nur ein Paneel eines Falzprodukts zeigt; die Falzsimulation ordnet sie zum offenen Bogen (5.21) |
+| Wickelfalz / Zickzackfalz | Roll fold / accordion fold | Parallelfalze in dieselbe Richtung (eingewickelt) bzw. abwechselnd hin und her |
+| Altarfalz | Gate fold | Die beiden Außenpaneele schlagen zur Mitte ein |
+| Kreuzfalz | Cross fold | Zweiter Falz quer zum ersten |
 | Seitensteg | Fore-edge gutter | Abstand zwischen den Vorderkanten zweier benachbarter Nutzen |
 | Bundsteg | Spine gap | Abstand zweier Seiten am Bund eines Falzbogens, bei Klebebindung zuzüglich Fräsrand |
 | Schnittsteg | Cut gutter | Abstand zwischen zwei Falzbogen auf demselben Druckbogen, der beim Trennschnitt wegfällt |
