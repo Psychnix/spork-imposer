@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use spork_geom::{Edge, Insets, Point, Quadrant, Rect, Side, Size, Transform};
 use spork_model::analysis::SourceMeta;
-use spork_model::imposed::{BleedGen, FoldLine, Label, LabelKind, Path, SigInfo};
+use spork_model::imposed::{BleedFrame, BleedGen, FoldLine, Label, LabelKind, Path, SigInfo};
 use spork_model::job::{BleedChoice, Product, ProductKind};
 use spork_model::layout::{CreepMethod, Generator, WorkStyle};
 use spork_model::library::Press;
@@ -638,6 +638,7 @@ impl ImposePlan {
         placement.generated_bleed = placed.generated.map(|mode| BleedGen {
             mode,
             insets: bleed,
+            frame: None,
         });
         placement.ctm = placed.ctm;
         placement.clip = Path::rect(page::clip_rect(slot.trim, bleed));
@@ -674,6 +675,13 @@ impl ImposePlan {
             placement.ctm = placement.ctm.then(about);
             placement.clip = placement.clip.transformed(about);
             placement.trim_rect = about.apply_rect(slot.trim);
+            // The strips run along the turned trim edges, not along its bounding box.
+            if let Some(generated) = &mut placement.generated_bleed {
+                generated.frame = Some(BleedFrame {
+                    trim: slot.trim,
+                    turn: about,
+                });
+            }
         }
         (placement, bleed)
     }

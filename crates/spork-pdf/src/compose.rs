@@ -621,10 +621,22 @@ fn draw_placement(out: &mut String, placement: &Placement, form: &str) {
         let _ = writeln!(out, "q {clip}W n {ctm} cm /{form} Do Q");
         return;
     };
-    let t = placement.trim_rect;
+    // A freely rotated slot: the strips are laid out in the frame of the trim before the
+    // rotation, and the frame is turned into place on the sheet.
+    let framed = bleed
+        .frame
+        .and_then(|f| f.turn.inverse().map(|back| (f, back)));
+    let (t, turn, ctm) = match framed {
+        Some((f, back)) => (
+            f.trim,
+            format!("{} cm ", matrix(f.turn)),
+            matrix(placement.ctm.then(back)),
+        ),
+        None => (placement.trim_rect, String::new(), ctm),
+    };
     let _ = writeln!(
         out,
-        "q {clip}W n {} re W n {ctm} cm /{form} Do Q",
+        "q {clip}W n {turn}{} re W n {ctm} cm /{form} Do Q",
         rect_ops(t)
     );
     let ins = bleed.insets;
@@ -672,7 +684,7 @@ fn draw_placement(out: &mut String, placement: &Placement, form: &str) {
         let map = Transform::new(sx, 0.0, 0.0, sy, ex, ey);
         let _ = writeln!(
             out,
-            "q {clip}W n {} re W n {} cm {ctm} cm /{form} Do Q",
+            "q {clip}W n {turn}{} re W n {} cm {ctm} cm /{form} Do Q",
             rect_ops(strip),
             matrix(map)
         );

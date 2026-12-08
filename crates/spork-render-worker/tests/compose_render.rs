@@ -14,8 +14,8 @@ use std::path::{Path, PathBuf};
 use spork_geom::{Insets, Point, Quadrant, Rect, Side, Transform};
 use spork_model::compose::{ComposeFile, ComposePage, ComposeRequest, ComposeSource};
 use spork_model::imposed::{
-    BleedGen, MarkGeom, MarkOrigin, Path as ClipPath, PlacedMark, Placement, SourcePage, Surface,
-    TextRun,
+    BleedFrame, BleedGen, MarkGeom, MarkOrigin, Path as ClipPath, PlacedMark, Placement,
+    SourcePage, Surface, TextRun,
 };
 use spork_model::job::{BleedMode, RenderContext, SourceKind};
 use spork_model::layout::{SlotKey, WorkStyle};
@@ -248,6 +248,7 @@ fn generated_bleed_fills_the_strips() {
         p.generated_bleed = mode.map(|mode| BleedGen {
             mode,
             insets: Insets::uniform(20.0),
+            frame: None,
         });
         let image = compose_and_render(&mut worker, &dir, &source, sheet(paper, vec![p]), scale);
         let name = mode.map_or("none", |m| match m {
@@ -271,6 +272,55 @@ fn generated_bleed_fills_the_strips() {
                 assert!(is_white(right), "{mode:?}: right {right:?}");
                 assert!(is_black(corner), "{mode:?}: corner {corner:?}");
             }
+        }
+    }
+    assert!(worker.shutdown().expect("shutdown").success());
+}
+
+#[test]
+fn generated_bleed_turns_with_a_freely_rotated_page() {
+    let Some(mut worker) = spawn() else { return };
+    let dir = temp_dir("compose-render-generated-turned");
+    let source = dir.join("band.pdf");
+    banded_source(&source);
+    let paper = Rect::new(0.0, 0.0, 200.0, 200.0);
+    let trim = Rect::new(50.0, 50.0, 150.0, 150.0);
+    let scale = 4.0;
+    // Turned 45° clockwise about the trim centre, as the engine turns a free slot.
+    let about = Transform::translate(-100.0, -100.0)
+        .then(Transform::rotate_cw(45.0))
+        .then(Transform::translate(100.0, 100.0));
+    let mut p = placement(trim, (0.0, 0.0), 20.0);
+    p.ctm = p.ctm.then(about);
+    p.clip = p.clip.transformed(about);
+    p.trim_rect = about.apply_rect(trim);
+    p.generated_bleed = Some(BleedGen {
+        mode: BleedMode::Mirror,
+        insets: Insets::uniform(20.0),
+        frame: Some(BleedFrame { trim, turn: about }),
+    });
+    let image = compose_and_render(&mut worker, &dir, &source, sheet(paper, vec![p]), scale);
+    // Points given before the turn: the band, its mirror image in the left strip and the
+    // corners, and white where the mirror shows the white part of the page.
+    let pixel = |x: f64, y: f64| {
+        let q = about.apply(Point::new(x, y));
+        at(&image, scale, q.x, q.y)
+    };
+    for (x, y, black) in [
+        (55.0, 100.0, true),
+        (45.0, 100.0, true),
+        (35.0, 100.0, false),
+        (45.0, 140.0, true),
+        (45.0, 45.0, true),
+        (45.0, 155.0, true),
+        (100.0, 45.0, false),
+        (160.0, 100.0, false),
+    ] {
+        let p = pixel(x, y);
+        if black {
+            assert!(is_black(p), "({x}, {y}): {p:?}");
+        } else {
+            assert!(is_white(p), "({x}, {y}): {p:?}");
         }
     }
     assert!(worker.shutdown().expect("shutdown").success());

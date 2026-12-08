@@ -31,7 +31,7 @@
 - Liefert der Generator Rückseiteninhalt (Duplex-Paare, Signaturen) und hat die Druckart keine Rückseite (Schöndruck allein, Wenden in der Ebene), meldet die Engine `E_INVALID_VALUE` (Feld `work_style`); das Layout bleibt leer, seine Seiten bleiben frei.
 - **Kopf der Rückseite:** Die Rückseite eines Blatts trägt ihren Kopf an derselben Blattkante wie die Vorderseite. Von hinten gesehen (über die senkrechte Achse gewendet) heißt das: gespiegelte Kopfrichtung (`R90` ↔ `R270`). Beim Umklappen der Kopfbindung kommt 180° dazu; beim Wenden der Kopfbindung nicht (5.8).
 - **Überschreibungen** (`SlotOverride`) gelten für die genannte Seite. Eine Überschreibung der Vorderseite nimmt den Rückseiten-Nutzen mit, damit beide passen. Eine Überschreibung der Rückseite wirkt danach nur dort.
-- **Freie Drehung:** Ein frei gedrehter Nutzen steht mit dem Winkel um die Mitte seines Endformats gedreht. Sein Rückseiten-Nutzen bekommt den gespiegelten Winkel, beim Wenden über die waagerechte Achse (Perfektor, Umstülpen) 180° mehr. Ob er auf dem Papier und im druckbaren Bereich liegt, prüft die Engine am umschließenden Rechteck des gedrehten Endformats, die Überlappung mit anderen Nutzen (`E_SLOT_OVERLAP`) am gedrehten Endformat selbst.
+- **Freie Drehung:** Ein frei gedrehter Nutzen steht mit dem Winkel um die Mitte seines Endformats gedreht. Sein Rückseiten-Nutzen bekommt den gespiegelten Winkel, beim Wenden über die waagerechte Achse (Perfektor, Umstülpen) 180° mehr; der Winkel trägt dort die ganze Drehung, Seite, Marken und Folio drehen gleich. Ob er auf dem Papier und im druckbaren Bereich liegt, prüft die Engine am umschließenden Rechteck des gedrehten Endformats, die Überlappung mit anderen Nutzen (`E_SLOT_OVERLAP`) am gedrehten Endformat selbst.
 
 ## 5. Stege
 - N-up fortlaufend und Schneiden & Stapeln: `Layout.gutters` (zwischen Spalten, zwischen Zeilen).
@@ -107,7 +107,7 @@
 ## 7d. Anschnitt erzeugen (5.12)
 - Ziel je Kante: die Breite `width` der Seitenanpassung, bei festem Anschnitt des Slots dessen Werte; die Obergrenze des Slots kappt beides.
 - Reicht der Anschnitt der Seite an jeder Kante, bleibt er. Fehlt an einer Kante etwas, erhält die ganze Seite den Zielanschnitt, auch an Kanten mit eigenem Anschnitt; so entsteht keine Naht zwischen echtem und erzeugtem Anschnitt.
-- Spiegeln und Strecken: Die Komposition zeichnet die Streifen und Ecken um das Endformat (6.4). Der Clip ist Endformat + Ziel, die Nachbarregel gilt wie für echten Anschnitt.
+- Spiegeln und Strecken: Die Komposition zeichnet die Streifen und Ecken um das Endformat (6.4). Der Clip ist Endformat + Ziel, die Nachbarregel gilt wie für echten Anschnitt. Bei einem frei gedrehten Nutzen liegen die Streifen an den gedrehten Kanten des Endformats: `BleedGen.frame` trägt das Endformat vor der Drehung und die Drehung selbst, denn `trim_rect` ist dann das umschließende Rechteck.
 - Skalieren: Die Seite wird um die Mitte ihres Endformats so wenig wie möglich vergrößert, bis ihr Anschnittrahmen (ohne BleedBox ihr Endformat) den Nutzen samt Zielanschnitt deckt. Das meldet kein `W_SCALED`.
 - Jede erzeugte Seite meldet `I_BLEED_GENERATED` mit der Methode; `W_BLEED_MISSING` entfällt für sie.
 

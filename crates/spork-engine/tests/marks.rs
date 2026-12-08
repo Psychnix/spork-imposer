@@ -1378,6 +1378,60 @@ fn marks_turn_with_a_freely_rotated_slot() {
 }
 
 #[test]
+fn marks_on_the_back_follow_a_freely_turned_front() {
+    use spork_model::layout::{DuplexMode, NUpOrder, SlotKey, SlotOverride};
+    for style in [WorkStyle::WorkAndBack, WorkStyle::Perfecting] {
+        let mut t = TestJob::new(2, (100.0, 60.0), 0.0).layout(
+            Generator::NUpSequential {
+                rows: 1,
+                cols: 1,
+                slot_size: Size::new(mm(100.0), mm(60.0)),
+                order: NUpOrder::ZRow,
+                copies_per_page: 1,
+                fill_last_sheet: FillLastSheet::Blank,
+                duplex_mode: DuplexMode::DuplexPairs,
+            },
+            (320.0, 450.0),
+            style,
+        );
+        t.last_layout().overrides.push(SlotOverride {
+            slot: SlotKey {
+                side: spork_geom::Side::Front,
+                index: 0,
+            },
+            offset: Point::new(Length::ZERO, Length::ZERO),
+            rotation: Some(spork_geom::Rotation::Free(30.0)),
+            hidden: false,
+        });
+        add(
+            &mut t,
+            1,
+            json!({
+                "id": "test.square", "name": "Quadrat",
+                "kind": { "kind": "shape", "geom": { "kind": "rect", "size": { "w": "10pt", "h": "10pt" } }, "fill": true },
+                "anchor": { "kind": "slot", "at": { "kind": "point", "anchor": "bottom_left" } },
+                "repeat": { "kind": "per_slot" }
+            }),
+        );
+        let job = t.impose();
+        let sheet = &job.sheets[0];
+        for side in [&sheet.front, sheet.back.as_ref().expect("back")] {
+            // Seen from the page, the square sits in its lower left corner, on both sides.
+            let to_page = side.placements[0].ctm.inverse().expect("invertible");
+            let square = path_points(&side.marks[0]);
+            assert!(!square.is_empty());
+            for p in &square {
+                let q = to_page.apply(*p);
+                assert!(
+                    (-0.01..=10.01).contains(&q.x) && (-0.01..=10.01).contains(&q.y),
+                    "{style:?}: {q:?} of {square:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn pdf_marks_follow_page_rotation_and_user_unit() {
     use spork_model::analysis::{PageMeta, SourceMeta};
     let mut t = TestJob::new(1, (90.0, 50.0), 0.0).layout(

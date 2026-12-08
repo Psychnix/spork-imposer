@@ -6,16 +6,22 @@
 mod common;
 
 use common::{MM, TestJob, trim_corners};
-use spork_geom::{Insets, Length, Rect, Size};
+use spork_geom::{Insets, Length, Point, Rect, Side, Size};
 use spork_model::imposed::Path;
 use spork_model::job::{BleedChoice, BleedMode};
-use spork_model::layout::{DuplexMode, FillLastSheet, Generator, NUpOrder, WorkStyle};
+use spork_model::layout::{
+    DuplexMode, FillLastSheet, Generator, NUpOrder, SlotKey, SlotOverride, WorkStyle,
+};
 use spork_model::{ImposedJob, IssueCode, Placement};
 
 const A5: (f64, f64) = (148.0, 210.0);
 
 /// Two A5 pages side by side, `gap_mm` apart, each asking for 3 mm of generated bleed.
 fn job(bleed_mm: f64, mode: BleedMode, gap_mm: f64) -> ImposedJob {
+    setup(bleed_mm, mode, gap_mm).impose()
+}
+
+fn setup(bleed_mm: f64, mode: BleedMode, gap_mm: f64) -> TestJob {
     let mut t = TestJob::new(2, A5, bleed_mm).layout(
         Generator::NUpSequential {
             rows: 1,
@@ -36,7 +42,7 @@ fn job(bleed_mm: f64, mode: BleedMode, gap_mm: f64) -> ImposedJob {
             width: Length::mm(3.0),
         };
     }
-    t.impose()
+    t
 }
 
 fn bounds(clip: &Path) -> Rect {
@@ -71,6 +77,40 @@ fn mirrored_bleed_fills_pages_without_bleed() {
         assert_eq!(count(&out, IssueCode::BleedGenerated), 2);
         assert_eq!(count(&out, IssueCode::BleedMissing), 0);
     }
+}
+
+#[test]
+fn a_freely_turned_page_keeps_the_frame_of_its_strips() {
+    let mut t = setup(0.0, BleedMode::Mirror, 10.0);
+    t.last_layout().overrides.push(SlotOverride {
+        slot: SlotKey {
+            side: Side::Front,
+            index: 0,
+        },
+        offset: Point::new(Length::ZERO, Length::ZERO),
+        rotation: Some(spork_geom::Rotation::Free(30.0)),
+        hidden: false,
+    });
+    let out = t.impose();
+    let p = first(&out);
+    let frame = p.generated_bleed.and_then(|g| g.frame).expect("frame");
+    // Turned into place, the frame's trim lies on the page's trim: the strips line up with
+    // its edges, not with the bounding box in `trim_rect`.
+    let (a, c) = trim_corners(p, A5, 0.0);
+    let near = |p: Point, q: Point| (p.x - q.x).abs() < 1e-6 && (p.y - q.y).abs() < 1e-6;
+    let f = frame.trim;
+    assert!(
+        near(frame.turn.apply(Point::new(f.x0, f.y0)), a),
+        "{frame:?} {a:?}"
+    );
+    assert!(
+        near(frame.turn.apply(Point::new(f.x1, f.y1)), c),
+        "{frame:?} {c:?}"
+    );
+    assert!(!f.approx_eq(p.trim_rect));
+    // The page beside it is not turned and needs no frame.
+    let other = &out.sheets[0].front.placements[1];
+    assert!(other.generated_bleed.is_some_and(|g| g.frame.is_none()));
 }
 
 #[test]

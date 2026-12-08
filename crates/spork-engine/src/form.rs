@@ -87,7 +87,7 @@ pub(crate) struct Slot {
     pub key: SlotKey,
     /// Trimmed rectangle on the sheet.
     pub trim: Rect,
-    /// Head of the page.
+    /// Head of the page; `R0` when `free` is set, which then holds the whole rotation.
     pub turn: Quadrant,
     /// Free rotation about the trim centre, clockwise in degrees, from an override.
     pub free: Option<f64>,
@@ -517,7 +517,12 @@ fn backing(
             Slot {
                 key: SlotKey { side, index },
                 trim: turn.apply_rect(f.trim),
-                turn: back_turn(style, f.turn.inverse().then(extra)),
+                // `backing_angle` holds the whole rotation of a freely turned page.
+                turn: if f.free.is_some() {
+                    Quadrant::R0
+                } else {
+                    back_turn(style, f.turn.inverse().then(extra))
+                },
                 free: f.free.map(|a| backing_angle(style, a, extra)),
                 bleed: f.bleed,
                 spine: f.spine.map(|e| mirror_edge(e, style)),
