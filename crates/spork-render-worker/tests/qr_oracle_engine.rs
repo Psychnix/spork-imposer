@@ -4,7 +4,8 @@
 //! generated book fixture (A5, 3 mm bleed, 1024 pages) go through the engine, the sheets are
 //! composed and rendered, and every placement is decoded: saddle stitching with 8, 16, 32 and
 //! 64 pages, perfect binding with mixed signatures, work and turn, work and tumble, cut and
-//! stack of 1000 pages, and head binding with the back flipped or turned.
+//! stack of 1000 pages, head binding with the back flipped or turned, and (9.2 #11) sections of
+//! two sheets, two-up signatures and cut and stack in lanes.
 //!
 //! The QR oracle shows that the output shows what the placements say. Whether the placements
 //! are right is checked here on their own, from the finished product backwards:
@@ -387,27 +388,31 @@ enum Spine {
     Head,
 }
 
-/// Folds `leaves` with `folds`, half by half, and reads the folded stack from the top: for
-/// every layer its upper face, then its lower face. Checks that the layers lie on each other,
-/// that every face reads upright when it comes to lie on top, and that the last fold is the
-/// spine of the first page, `gap` points (milled off) beyond its trim.
-fn fold_and_read(leaves: &[Leaf], folds: &[Fold], spine: Spine, gap: f64) -> Vec<Option<u32>> {
+/// Folds a stack of sheets (their leaves, the top sheet first, all front up) with `folds`,
+/// half by half, and reads the folded stack from the top: for every layer its upper face,
+/// then its lower face. Checks that the layers lie on each other, that every face reads
+/// upright when it comes to lie on top, and that the last fold is the spine of the first page,
+/// `gap` points (milled off) beyond its trim.
+fn fold_and_read(stack: &[Vec<Leaf>], folds: &[Fold], spine: Spine, gap: f64) -> Vec<Option<u32>> {
     struct Piece {
         rect: Rect,
         up: Face,
         down: Face,
         z: i64,
     }
-    let mut pieces: Vec<Piece> = leaves
+    let mut layers = i64::try_from(stack.len()).expect("sheets");
+    let mut pieces: Vec<Piece> = stack
         .iter()
-        .map(|l| Piece {
-            rect: l.rect,
-            up: l.up,
-            down: l.down,
-            z: 0,
+        .zip((0..layers).rev())
+        .flat_map(|(leaves, z)| {
+            leaves.iter().map(move |l| Piece {
+                rect: l.rect,
+                up: l.up,
+                down: l.down,
+                z,
+            })
         })
         .collect();
-    let mut layers = 1;
     let mut last = (FoldAxis::V, 0.0);
     for fold in folds {
         let bounds = pieces
@@ -525,7 +530,8 @@ fn gathered(out: &ImposedJob, spine: Spine, gap: f64) -> Vec<Option<u32>> {
         .iter()
         .flat_map(|sheet| {
             let leaves = signature(sheet);
-            fold_and_read(&leaves, &scheme_for(leaves.len()).folds, spine, gap)
+            let folds = scheme_for(leaves.len()).folds;
+            fold_and_read(&[leaves], &folds, spine, gap)
         })
         .collect()
 }
@@ -536,7 +542,8 @@ fn nested(out: &ImposedJob) -> Vec<Option<u32>> {
     let mut back = Vec::new();
     for sheet in &out.sheets {
         let leaves = signature(sheet);
-        let read = fold_and_read(&leaves, &scheme_for(leaves.len()).folds, Spine::Left, 0.0);
+        let folds = scheme_for(leaves.len()).folds;
+        let read = fold_and_read(&[leaves], &folds, Spine::Left, 0.0);
         let (a, b) = read.split_at(read.len() / 2);
         front.extend_from_slice(a);
         back.push(b.to_vec());
@@ -805,4 +812,125 @@ fn head_bound_signatures() {
     let out = book.impose();
     assert_eq!(gathered(&out, Spine::Head, 0.0), pages(8));
     book.oracle("head-bound-signatures", &out, DPI);
+}
+
+/// Sections of two sheets (9.2 #11): the two quarto sheets lie on each other, the first on
+/// top, and are folded together; the sections are gathered.
+#[test]
+fn sections_of_two_sheets() {
+    let Some((fixture, analysis)) = book() else {
+        return;
+    };
+    let mut generator = signatures(&f8(), Collect::Gathering, SignaturePlan::Auto);
+    if let Generator::Signature {
+        sheets_per_section, ..
+    } = &mut generator
+    {
+        *sheets_per_section = Count::Fixed(2);
+    }
+    let book = Book::new(&fixture, analysis, 32)
+        .binding(Binding::SectionSewn)
+        .layout(generator, (330.0, 460.0), WorkStyle::WorkAndBack);
+    let out = book.impose();
+    assert_eq!(out.sheets.len(), 4);
+    let read: Vec<Option<u32>> = out
+        .sheets
+        .chunks(2)
+        .flat_map(|section| {
+            let stack: Vec<Vec<Leaf>> = section.iter().map(leaves).collect();
+            fold_and_read(&stack, &f8().folds, Spine::Left, 0.0)
+        })
+        .collect();
+    assert_eq!(read, pages(32));
+    book.oracle("sections", &out, DPI);
+}
+
+/// Two-up (9.2 #11): every sheet carries the same quarto signature twice, side by side.
+#[test]
+fn two_up_signatures() {
+    let Some((fixture, analysis)) = book() else {
+        return;
+    };
+    let mut generator = signatures(&f8(), Collect::Gathering, SignaturePlan::Auto);
+    if let Generator::Signature {
+        n_up,
+        block_content,
+        ..
+    } = &mut generator
+    {
+        *n_up = Grid { cols: 2, rows: 1 };
+        *block_content = BlockContent::Repeat;
+    }
+    let book = Book::new(&fixture, analysis, 16)
+        .binding(Binding::PerfectBound {
+            milling: Length::mm(0.0),
+        })
+        .layout(generator, (660.0, 480.0), WorkStyle::WorkAndBack);
+    let out = book.impose();
+    let mut copies: [Vec<Option<u32>>; 2] = [Vec::new(), Vec::new()];
+    for sheet in &out.sheets {
+        let all = leaves(sheet);
+        let middle = all
+            .iter()
+            .map(|l| l.rect)
+            .reduce(Rect::union)
+            .expect("leaves")
+            .center()
+            .x;
+        let (left, right): (Vec<Leaf>, Vec<Leaf>) =
+            all.iter().partition(|l| l.rect.center().x < middle);
+        for (copy, block) in copies.iter_mut().zip([left, right]) {
+            copy.extend(fold_and_read(&[block], &f8().folds, Spine::Left, 0.0));
+        }
+    }
+    assert_eq!(copies[0], pages(16));
+    assert_eq!(copies[1], pages(16));
+    book.oracle("two-up", &out, DPI);
+}
+
+/// Cut and stack in lanes (9.2 #11): each row is a lane whose pages run on from left to right,
+/// sheet after sheet; the lanes are stacked from the top.
+#[test]
+fn cut_and_stack_in_lanes() {
+    let Some((fixture, analysis)) = book() else {
+        return;
+    };
+    let generator = Generator::CutStack {
+        rows: 2,
+        cols: 2,
+        slot_size: a5_slot(),
+        stack_order: StackOrder::RowMajor,
+        max_stack: None,
+        blank_slots: BlankSlots::AtEnd,
+        duplex: false,
+        copies: 1,
+        items_per_slot: 1,
+        sequential_lanes: 2,
+        lane_axis: Axis::Rows,
+    };
+    let book =
+        Book::new(&fixture, analysis, 24).layout(generator, (330.0, 460.0), WorkStyle::Simplex);
+    let out = book.impose();
+    assert_eq!(out.sheets.len(), 6);
+    // Rows from the top, each from the left.
+    let rows = |sheet: &ImposedSheet| -> Vec<Vec<Option<u32>>> {
+        let mut placed: Vec<&Placement> = sheet.front.placements.iter().collect();
+        placed.sort_by(|a, b| {
+            let (a, b) = (a.trim_rect, b.trim_rect);
+            b.y0.total_cmp(&a.y0).then(a.x0.total_cmp(&b.x0))
+        });
+        placed
+            .chunks(2)
+            .map(|row| {
+                row.iter()
+                    .map(|p| p.source.map(|s| s.page_index + 1))
+                    .collect()
+            })
+            .collect()
+    };
+    let read: Vec<Option<u32>> = (0..2)
+        .flat_map(|lane| out.sheets.iter().flat_map(move |s| rows(s)[lane].clone()))
+        .collect();
+    assert_eq!(read, pages(24));
+    book.oracle("lanes", &out, DPI);
 }
