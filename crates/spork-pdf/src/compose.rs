@@ -587,7 +587,7 @@ impl PageGeometry {
         };
         let unit = Transform::scale(1.0 / user_unit, 1.0 / user_unit);
         let corrected = match registration {
-            Some(r) => placed.then(registration_transform(r, page)),
+            Some(r) => placed.then(r.transform(page)),
             None => placed,
         };
         Self {
@@ -596,17 +596,6 @@ impl PageGeometry {
             user_unit,
         }
     }
-}
-
-/// The duplex registration correction about the centre of the output page: scale, shear,
-/// rotation clockwise, then the shift (plan 5.15).
-fn registration_transform(r: &DuplexOffset, page: Size) -> Transform {
-    let (cx, cy) = (page.w / 2.0, page.h / 2.0);
-    Transform::translate(-cx, -cy)
-        .then(Transform::scale(r.scale_x, r.scale_y))
-        .then(Transform::new(1.0, 0.0, r.shear, 1.0, 0.0, 0.0))
-        .then(Transform::rotate_cw(r.rotation))
-        .then(Transform::translate(cx + r.dx.to_pt(), cy + r.dy.to_pt()))
 }
 
 /// Draws one placement: the page clipped to its clip path and, for generated bleed, its
@@ -992,7 +981,9 @@ fn mark_files(request: &ComposeRequest) -> Result<Vec<MarkFile>, ComposeError> {
                     layout: *layout,
                     id: *id,
                 },
-                MarkOrigin::Set { .. } | MarkOrigin::Tiling { .. } => IssueLoc::Sheet {
+                MarkOrigin::Set { .. }
+                | MarkOrigin::Tiling { .. }
+                | MarkOrigin::RegistrationTest => IssueLoc::Sheet {
                     layout: sheet.id.layout,
                     index: sheet.id.index,
                 },

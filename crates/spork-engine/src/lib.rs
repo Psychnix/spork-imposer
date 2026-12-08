@@ -16,6 +16,7 @@ pub mod marks;
 pub mod output;
 pub mod page;
 mod pipeline;
+pub mod registration;
 mod resolve;
 pub mod sizes;
 mod spine;

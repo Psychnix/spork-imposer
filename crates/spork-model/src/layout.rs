@@ -5,7 +5,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use spork_expr::PageRange;
-use spork_geom::{Edge, Insets, Length, Point, Quadrant, Rotation, Side, Size};
+use spork_geom::{Edge, Insets, Length, Point, Quadrant, Rotation, Side, Size, Transform};
 
 use crate::common::{
     AssetId, Axis, Count, GangItemId, Grain, Grid, LayoutId, LengthRect, Orientation, PageId,
@@ -215,6 +215,23 @@ impl Default for DuplexOffset {
             scale_y: 1.0,
             shear: 0.0,
         }
+    }
+}
+
+impl DuplexOffset {
+    /// The correction on an output page of `page` size in points: about the centre of the
+    /// page scale, shear, rotation clockwise, then the shift (plan 5.15, spec `engine-passer`).
+    #[must_use]
+    pub fn transform(&self, page: Size) -> Transform {
+        let (cx, cy) = (page.w / 2.0, page.h / 2.0);
+        Transform::translate(-cx, -cy)
+            .then(Transform::scale(self.scale_x, self.scale_y))
+            .then(Transform::new(1.0, 0.0, self.shear, 1.0, 0.0, 0.0))
+            .then(Transform::rotate_cw(self.rotation))
+            .then(Transform::translate(
+                cx + self.dx.to_pt(),
+                cy + self.dy.to_pt(),
+            ))
     }
 }
 
@@ -996,5 +1013,56 @@ impl Default for CornerSet {
             bottom_left: true,
             bottom_right: true,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use spork_geom::Point;
+
+    use super::*;
+
+    /// Where `offset` moves the point `rel` off the centre of a 200 × 100 page.
+    fn moved(offset: DuplexOffset, rel: (f64, f64)) -> Point {
+        offset
+            .transform(Size::new(200.0, 100.0))
+            .apply(Point::new(100.0 + rel.0, 50.0 + rel.1))
+    }
+
+    #[test]
+    fn duplex_correction_scales_shears_turns_and_shifts_about_the_centre() {
+        let none = DuplexOffset::default();
+        assert!(moved(none, (-100.0, -50.0)).approx_eq(Point::new(0.0, 0.0)));
+        let shift = DuplexOffset {
+            dx: Length::pt(2.0),
+            dy: Length::pt(-1.0),
+            ..none
+        };
+        assert!(moved(shift, (0.0, 0.0)).approx_eq(Point::new(102.0, 49.0)));
+        let wide = DuplexOffset {
+            scale_x: 2.0,
+            ..none
+        };
+        assert!(moved(wide, (-100.0, -50.0)).approx_eq(Point::new(-100.0, 0.0)));
+        // Scale before shear: (0, 10) → (0, 20) → (10, 20).
+        let sheared = DuplexOffset {
+            scale_y: 2.0,
+            shear: 0.5,
+            ..none
+        };
+        assert!(moved(sheared, (0.0, 10.0)).approx_eq(Point::new(110.0, 70.0)));
+        // Shear before the clockwise turn: (0, 10) → (5, 10) → (10, −5).
+        let turned = DuplexOffset {
+            rotation: 90.0,
+            shear: 0.5,
+            ..none
+        };
+        assert!(moved(turned, (0.0, 10.0)).approx_eq(Point::new(110.0, 45.0)));
+        // The shift comes last, unturned.
+        let both = DuplexOffset {
+            rotation: 90.0,
+            ..shift
+        };
+        assert!(moved(both, (10.0, 0.0)).approx_eq(Point::new(102.0, 39.0)));
     }
 }

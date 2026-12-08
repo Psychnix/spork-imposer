@@ -430,6 +430,8 @@ pub enum MarkOrigin {
         /// Layout.
         layout: LayoutId,
     },
+    /// Scales, measuring lines and labels of the registration test sheet (plan 5.15).
+    RegistrationTest,
 }
 
 /// Geometry of a placed mark.

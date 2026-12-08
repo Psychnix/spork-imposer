@@ -661,14 +661,16 @@ impl Run<'_> {
                     id: *id,
                 },
             ),
-            MarkOrigin::Set { .. } | MarkOrigin::Tiling { .. } => Issue::new(
-                code,
-                IssueLoc::Sheet {
-                    layout: self.sheet.key.layout,
-                    index: self.sheet.key.index,
-                },
-            )
-            .arg("mark", self.mark.def.id.as_str()),
+            MarkOrigin::Set { .. } | MarkOrigin::Tiling { .. } | MarkOrigin::RegistrationTest => {
+                Issue::new(
+                    code,
+                    IssueLoc::Sheet {
+                        layout: self.sheet.key.layout,
+                        index: self.sheet.key.index,
+                    },
+                )
+                .arg("mark", self.mark.def.id.as_str())
+            }
         };
         for (name, value) in args {
             issue = issue.arg(name, value);

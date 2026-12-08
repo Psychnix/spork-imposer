@@ -6,9 +6,9 @@
 use spork_geom::{Quadrant, Side, Size};
 use spork_model::compose::ComposePage;
 use spork_model::layout::{DuplexOffset, WorkStyle};
-use spork_model::library::DuplexTurn;
+use spork_model::library::{DuplexTurn, Press, PressKind};
 use spork_model::output::{BackRotation, OutputMedia, OutputOrientation, SheetOrder, SplitMode};
-use spork_model::{ImposedJob, ImposedSheet, LayoutId, SheetKey};
+use spork_model::{ImposedJob, ImposedSheet, Job, LayoutId, LibrarySnapshots, SheetKey};
 
 /// One planned output file. The caller renders its name from [`FileKey`] and adds the page
 /// labels.
@@ -41,6 +41,37 @@ pub struct PressOutput {
     pub duplex_turn: Option<DuplexTurn>,
     /// Registration correction of the back side (plan 5.15).
     pub back_registration: Option<DuplexOffset>,
+}
+
+impl PressOutput {
+    /// The values of `press`, with the correction `sheet` of a sheet setup before the press
+    /// default. Only presses without plates turn the back (spec `engine-passer` 3).
+    #[must_use]
+    pub fn of(press: &Press, sheet: Option<DuplexOffset>) -> Self {
+        Self {
+            duplex_turn: (press.kind != PressKind::Offset).then_some(press.duplex_turn),
+            back_registration: sheet.or(press.back_registration),
+        }
+    }
+}
+
+/// The press values for the output of `sheet`: the press of its layout's sheet setup from
+/// `library`, the correction of the sheet setup before that of the press (spec
+/// `engine-passer` 3). A sheet without layout gives neither; a layout without press only the
+/// correction of its sheet setup.
+#[must_use]
+pub fn press_output(job: &Job, library: &LibrarySnapshots, sheet: &ImposedSheet) -> PressOutput {
+    let Some(layout) = job.layouts.iter().find(|l| l.id == sheet.id.layout) else {
+        return PressOutput::default();
+    };
+    let setup = &layout.sheet;
+    match setup.press.as_ref().and_then(|id| library.presses.get(id)) {
+        Some(press) => PressOutput::of(press, setup.back_registration),
+        None => PressOutput {
+            duplex_turn: None,
+            back_registration: setup.back_registration,
+        },
+    }
 }
 
 /// Plans the output files of `job`.

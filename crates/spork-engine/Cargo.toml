@@ -16,13 +16,13 @@ spork-model.workspace = true
 spork-expr.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
 serde_json.workspace = true
 spork-expr.workspace = true
 spork-library.workspace = true
-uuid.workspace = true
 
 [lints]
 workspace = true

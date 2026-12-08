@@ -194,6 +194,8 @@
 | Bogenfolge | Sheet order | Reihenfolge der Bögen in der Ausgabe: aufsteigend, absteigend, Rückseiten zuerst |
 | Ausgabelage | Output orientation | Lage der Ausgabeseite: wie der Bogen, Hochformat oder Querformat; der Bogen wird dafür um 90° gedreht |
 | Duplex-Passerkorrektur | Duplex registration correction | Versatz, Drehung, Maßstab und Scherung der Rückseite, die den wiederholbaren Passerfehler einer Duplex-Digitaldruckmaschine ausgleichen (5.15) |
+| Passer-Testbogen | Registration test sheet | Bogen mit Skalen auf der Vorderseite und Messlinien auf der Rückseite; duplex gedruckt zeigt er gegen das Licht den Passerfehler, aus dem die Engine die Duplex-Passerkorrektur berechnet (5.15) |
+| Messpunkt | Measuring point | Stelle des Passer-Testbogens (A–E), an der der Bediener den Versatz der Rückseite in x und y abliest (5.15) |
 | Seitenbeschriftung | Page label | Name einer Ausgabeseite, den PDF-Betrachter statt der Seitenzahl zeigen, z. B. „Bogen 1 Vorderseite“ |
 | Nutzenblock | Block of pages | Rechteck um die Endformate aller Nutzen eines Bogens; wählbar als TrimBox der Ausgabe |
 | Reproduzierbare Ausgabe | Reproducible output | Gleicher Auftrag und gleiche Zeitangabe ergeben bytegleiche Dateien (ADR-0016) |

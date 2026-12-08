@@ -101,7 +101,7 @@
   - [x] Sammelform: Mustergenerierung + Auflagen-LP (5.9).
   - [x] Kacheln (5.10); Guillotine-Schnittplan (5.20).
   - [x] Auto-Planung/Vorschläge + Kostenmodell (5.14) – Testfälle mit erwarteten Top-3 (von Opus fachlich begründet).
-  - [ ] Duplex-Passerkorrektur + Passer-Testbogen-Generator (5.15).
+  - [x] Duplex-Passerkorrektur + Passer-Testbogen-Generator (5.15).
   - [ ] VDP: CSV/TSV/XLSX, Felder, Streaming, getrennte Ausgabe von Hintergrund und variablen Daten (5.17).
   - [x] Aus dem Review: Druckauflage mit Zuschuss, Kostenfelder der Presse, Umschlag als Montagefläche mit Rückenprüfung, `auto_layout` für Vorlagen (Engine-Seite: `SuggestRequest::within`; das Anwenden der Vorlage gehört zu `spork-automation`).
 - **Abnahme:** Ganging 30 Items < 2 s; Vorschlagstests grün; VDP 100k Datensätze mit konstantem RAM; Schnittplan für alle Golden-Rasterlayouts valide.
