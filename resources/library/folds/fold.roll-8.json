@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "fold_scheme": {
+    "id": "fold.roll-8",
+    "name": "Wickelfalz 8-seitig",
+    "pages": 8,
+    "grid": {
+      "cols": 4,
+      "rows": 1
+    },
+    "folds": [
+      {
+        "axis": "v",
+        "at": {
+          "kind": "fraction",
+          "value": 0.25
+        },
+        "direction": "under",
+        "which": "first"
+      },
+      {
+        "axis": "v",
+        "at": {
+          "kind": "fraction",
+          "value": 0.3333
+        },
+        "direction": "under",
+        "which": "first"
+      },
+      {
+        "axis": "v",
+        "at": {
+          "kind": "fraction",
+          "value": 0.5
+        },
+        "direction": "under",
+        "which": "first"
+      }
+    ],
+    "panels": [
+      {
+        "panel": 0,
+        "width": {
+          "kind": "shorter",
+          "by": "4mm"
+        }
+      },
+      {
+        "panel": 1,
+        "width": {
+          "kind": "shorter",
+          "by": "2mm"
+        }
+      }
+    ]
+  }
+}

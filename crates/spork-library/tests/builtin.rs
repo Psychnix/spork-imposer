@@ -76,6 +76,11 @@ fn expected_assets_exist() {
     ] {
         expected.push(r(AssetKind::MarkSet, &format!("markset.{s}")));
     }
+    for s in [
+        "roll-6", "roll-8", "zigzag-6", "zigzag-8", "gate-8", "cross-8",
+    ] {
+        expected.push(r(AssetKind::FoldScheme, &format!("fold.{s}")));
+    }
     for s in ["pdf-x4", "pdf-17", "proof"] {
         expected.push(r(AssetKind::OutputProfile, &format!("output.{s}")));
     }

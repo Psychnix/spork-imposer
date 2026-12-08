@@ -10,14 +10,15 @@ use std::sync::Arc;
 use spork_geom::{Edge, Insets, Point, Quadrant, Rect, Side, Size, Transform};
 use spork_model::analysis::SourceMeta;
 use spork_model::imposed::{BleedGen, FoldLine, Label, LabelKind, Path, SigInfo};
-use spork_model::job::{BleedChoice, Product};
-use spork_model::layout::{CreepMethod, WorkStyle};
+use spork_model::job::{BleedChoice, Product, ProductKind};
+use spork_model::layout::{CreepMethod, Generator, WorkStyle};
 use spork_model::library::Press;
 use spork_model::{
     ImposedJob, ImposedSheet, Issue, IssueCode, IssueLoc, Job, JobStats, LayoutId,
     LibrarySnapshots, PageId, PartId, Placement, RenderContext, SheetKey, SourceId, Surface,
 };
 
+use crate::folded::Montage;
 use crate::form::{self, Form, Setup, Slot};
 use crate::generator::{self, Fill};
 use crate::lines;
@@ -65,6 +66,12 @@ struct SheetPlan {
     form: usize,
     /// Creep scales the content instead of shifting it.
     creep_scale: bool,
+    /// Pages of folded products are montage pages: their slots get the fold lines of their
+    /// panels (plan 5.21). Signature layouts place single panels instead.
+    montage: bool,
+    /// The layout's product is folded: its folds stay closed, so pages joined at any fold have
+    /// no bleed there by design (plan 5.21), not only at the spine.
+    closed_folds: bool,
     front: Vec<Fill>,
     back: Vec<Fill>,
 }
@@ -79,6 +86,8 @@ pub struct ImposePlan {
     stats: JobStats,
     signatures: Vec<SigInfo>,
     marks: MarkData,
+    /// Panels of the montage pages of folded products, by part.
+    montages: BTreeMap<PartId, Montage>,
 }
 
 /// Plans `input.job` (plan 5.1): validation, pages, and per layout the sheets with their forms
@@ -105,6 +114,7 @@ pub fn plan(input: &Input<'_>) -> ImposePlan {
     let mut sheets: Vec<SheetPlan> = Vec::new();
     let mut signatures: Vec<SigInfo> = Vec::new();
     let mut blanks = 0u32;
+    let mut montages: BTreeMap<PartId, Option<Montage>> = BTreeMap::new();
 
     for layout in &job.layouts {
         let assigned = resolve::candidates(job, layout, &pages, &index, &taken);
@@ -178,6 +188,30 @@ pub fn plan(input: &Input<'_>) -> ImposePlan {
                 .filter(|p| placed.contains(p))
                 .map(|&p| pages[p].id),
         );
+        // Montage pages of folded products: one montage per part, each page checked against
+        // the panels once.
+        let montage = !matches!(layout.generator, Generator::Signature { .. });
+        let closed_folds = product.is_some_and(|p| matches!(p.kind, ProductKind::Folded { .. }));
+        if montage {
+            for &p in &placed {
+                let Some(part) = pages[p].part else {
+                    continue;
+                };
+                let m = montages.entry(part).or_insert_with(|| {
+                    let (product, prod_part) = job.part(part)?;
+                    let list: Vec<usize> = prod_part
+                        .pages
+                        .iter()
+                        .filter_map(|id| index.get(id).copied())
+                        .collect();
+                    let at = IssueLoc::Layout { id: layout.id };
+                    Montage::of(product, &pages, &list, input.library, &at, &mut issues)
+                });
+                if let (Some(m), Some(trim)) = (m, pages[p].trim_size()) {
+                    issues.extend(m.check(trim, IssueLoc::Page { id: pages[p].id }));
+                }
+            }
+        }
         if generated.blanks > 0 {
             blanks += generated.blanks;
             issues.push(
@@ -267,6 +301,8 @@ pub fn plan(input: &Input<'_>) -> ImposePlan {
                 work_style: setup.work_style,
                 form: form_index,
                 creep_scale,
+                montage,
+                closed_folds,
                 front,
                 back,
             });
@@ -312,6 +348,10 @@ pub fn plan(input: &Input<'_>) -> ImposePlan {
         stats,
         signatures,
         marks,
+        montages: montages
+            .into_iter()
+            .filter_map(|(part, m)| Some((part, m?)))
+            .collect(),
     }
 }
 
@@ -470,8 +510,11 @@ impl ImposePlan {
             let (trim, bleed) = fixed[k];
             if placement.source.is_some() {
                 placement.clip = Path::rect(page::clip_rect(trim, bleed));
-                // Pages joined at the spine have no bleed there by design.
-                if cut[k].iter().any(|e| Some(*e) != *spine) {
+                // Pages joined at the spine have no bleed there by design, those of a folded
+                // product at any fold.
+                let closed =
+                    |e: Edge| plan.closed_folds && folds.iter().any(|f| on_edge(trim, e, f));
+                if cut[k].iter().any(|&e| Some(e) != *spine && !closed(e)) {
                     issues.push(Issue::new(
                         IssueCode::BleedClippedByNeighbor,
                         IssueLoc::Layout { id: layout },
@@ -493,6 +536,20 @@ impl ImposePlan {
                 })
             })
             .collect();
+        // Fold lines of the form, then those of the montage pages it shows (plan 5.21).
+        let mut fold_lines = folds.to_vec();
+        if plan.montage {
+            for (slot, fill) in &shown {
+                let Some(r) = fill.page.map(|p| &self.pages[p]) else {
+                    continue;
+                };
+                if let (Some(part), Some(folio)) = (r.part, r.folio)
+                    && let Some(m) = self.montages.get(&part)
+                {
+                    fold_lines.extend(m.lines(folio, slot));
+                }
+            }
+        }
         let cut_lines = lines::cut_lines(
             slots
                 .iter()
@@ -525,7 +582,7 @@ impl ImposePlan {
             placements,
             marks: Vec::new(),
             cut_lines,
-            fold_lines: folds.to_vec(),
+            fold_lines,
             labels,
         };
         (surface, pieces)
@@ -700,6 +757,41 @@ fn visible_yield(planned: u32, sides: [(&[Slot], &[Fill]); 2]) -> u32 {
         .min()
         .map_or(planned, |n| n.min(planned))
         .max(1)
+}
+
+/// Whether fold line `f` runs along edge `e` of `trim`.
+fn on_edge(trim: Rect, e: Edge, f: &FoldLine) -> bool {
+    const TOL: f64 = 0.01;
+    let (a, b) = (f.line.from, f.line.to);
+    let (at, lo, hi, along_lo, along_hi) = match e {
+        Edge::Left | Edge::Right => {
+            if (a.x - b.x).abs() > TOL {
+                return false;
+            }
+            let x = if e == Edge::Left { trim.x0 } else { trim.x1 };
+            (
+                (a.x - x).abs(),
+                a.y.min(b.y),
+                a.y.max(b.y),
+                trim.y0,
+                trim.y1,
+            )
+        }
+        Edge::Bottom | Edge::Top => {
+            if (a.y - b.y).abs() > TOL {
+                return false;
+            }
+            let y = if e == Edge::Bottom { trim.y0 } else { trim.y1 };
+            (
+                (a.y - y).abs(),
+                a.x.min(b.x),
+                a.x.max(b.x),
+                trim.x0,
+                trim.x1,
+            )
+        }
+    };
+    at <= TOL && lo.max(along_lo) < hi.min(along_hi) - TOL
 }
 
 /// `fills` cut or padded to `n` entries.

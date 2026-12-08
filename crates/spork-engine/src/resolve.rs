@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use spork_geom::Size;
 use spork_model::analysis::SourceMeta;
 use spork_model::imposed::SourcePage;
-use spork_model::job::{PageAdjust, PageKind, SizeSpec};
+use spork_model::job::{PageAdjust, PageKind, ProductKind, SizeSpec};
 use spork_model::layout::AssignRule;
 use spork_model::{Issue, IssueCode, IssueLoc, Job, Layout, PageId, PartId, SourceId};
 
@@ -155,7 +155,12 @@ pub(crate) fn detect_spreads(
     index: &BTreeMap<PageId, usize>,
 ) -> Vec<Issue> {
     let mut out = Vec::new();
-    for product in &job.products {
+    // Montage pages of folded products are wide by design (plan 5.21).
+    for product in job
+        .products
+        .iter()
+        .filter(|p| !matches!(p.kind, ProductKind::Folded { .. }))
+    {
         for part in &product.parts {
             let list: Vec<&Resolved> = part
                 .pages

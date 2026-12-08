@@ -7,6 +7,7 @@
 
 pub mod creep;
 pub mod fold;
+mod folded;
 mod form;
 mod generator;
 mod lines;

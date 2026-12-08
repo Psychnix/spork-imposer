@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "fold_scheme": {
+    "id": "fold.zigzag-8",
+    "name": "Zickzackfalz 8-seitig",
+    "pages": 8,
+    "grid": {
+      "cols": 4,
+      "rows": 1
+    },
+    "folds": [
+      {
+        "axis": "v",
+        "at": {
+          "kind": "fraction",
+          "value": 0.25
+        },
+        "direction": "under",
+        "which": "first"
+      },
+      {
+        "axis": "v",
+        "at": {
+          "kind": "fraction",
+          "value": 0.3333
+        },
+        "direction": "over",
+        "which": "first"
+      },
+      {
+        "axis": "v",
+        "at": {
+          "kind": "fraction",
+          "value": 0.5
+        },
+        "direction": "under",
+        "which": "first"
+      }
+    ],
+    "panels": []
+  }
+}

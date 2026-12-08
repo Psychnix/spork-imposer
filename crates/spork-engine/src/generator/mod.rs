@@ -9,6 +9,8 @@ mod nup;
 mod sig;
 mod step;
 
+pub(crate) use sig::fold_lines;
+
 use std::collections::BTreeMap;
 
 use spork_geom::Size;

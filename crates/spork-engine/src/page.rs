@@ -329,6 +329,13 @@ pub fn clip_rect(trim: Rect, sheet_bleed: Insets) -> Rect {
     )
 }
 
+/// `x` with two decimals; a difference that rounds to zero shows as `0.00`, never `-0.00`, so
+/// that the same finding reads the same everywhere.
+pub(crate) fn hundredths(x: f64) -> String {
+    let x = if x.abs() < 0.005 { 0.0 } else { x };
+    format!("{x:.2}")
+}
+
 /// The neighbour rule (plan 5.2 item 4). `slots` holds trim and bleed per sheet edge of the
 /// slots of one sheet side; where the gap to a neighbour is smaller than both bleeds together,
 /// both are cut at the middle of the gap. Returns, per slot, the sheet edges that were cut.
@@ -403,8 +410,8 @@ pub fn placement_issues(
     if !scaled && (dw.abs() > SIZE_TOLERANCE || dh.abs() > SIZE_TOLERANCE) {
         out.push(
             Issue::new(IssueCode::PageSizeMismatch, at.clone())
-                .arg("dw", format!("{dw:.2}"))
-                .arg("dh", format!("{dh:.2}")),
+                .arg("dw", hundredths(dw))
+                .arg("dh", hundredths(dh)),
         );
     }
     if let Some(mode) = placed.generated {

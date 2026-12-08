@@ -644,7 +644,7 @@ fn sheet_block(
 }
 
 /// Fold lines from the creases, joined where pieces of one fold meet.
-fn fold_lines(creases: &[Crease], xs: &[f64], ys: &[f64]) -> Vec<BlockFold> {
+pub(crate) fn fold_lines(creases: &[Crease], xs: &[f64], ys: &[f64]) -> Vec<BlockFold> {
     let mut sorted: Vec<&Crease> = creases.iter().collect();
     sorted.sort_by_key(|c| (c.fold, c.axis == FoldAxis::H, c.line, c.along));
     let mut out: Vec<(Crease, u32)> = Vec::new();

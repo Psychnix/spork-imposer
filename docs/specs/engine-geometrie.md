@@ -112,10 +112,29 @@
 - Jede erzeugte Seite meldet `I_BLEED_GENERATED` mit der Methode; `W_BLEED_MISSING` entfällt für sie.
 
 ## 7e. Doppelseiten teilen (5.22)
-- **Erkennen:** Je Teil ist das Endformat die feste Größe des Produkts, sonst die schmalste Seite des Teils. Eine Seite einer Quelle, die höchstens 1 mm vom doppelten Endformat abweicht (doppelte Breite, gleiche Höhe, in ihrer eigenen Ausrichtung), ist eine Doppelseite in Leseansicht. Je Teil und Quelle meldet die Engine `I_SPREADS_DETECTED` mit der Zahl solcher Seiten (`count`) und der ersten davon (`first`, ab 1 in der Quelle). Ohne Einzelseiten und ohne feste Größe ist nichts zu erkennen.
+- **Erkennen:** Je Teil ist das Endformat die feste Größe des Produkts, sonst die schmalste Seite des Teils. Gefalzte Produkte zählen nicht mit: Ihre Montageseiten sind absichtlich breit (7f). Eine Seite einer Quelle, die höchstens 1 mm vom doppelten Endformat abweicht (doppelte Breite, gleiche Höhe, in ihrer eigenen Ausrichtung), ist eine Doppelseite in Leseansicht. Je Teil und Quelle meldet die Engine `I_SPREADS_DETECTED` mit der Zahl solcher Seiten (`count`) und der ersten davon (`first`, ab 1 in der Quelle). Ohne Einzelseiten und ohne feste Größe ist nichts zu erkennen.
 - **Hälften:** `PageAdjust.spread_half` (`left` oder `right`) macht aus einer logischen Seite die Hälfte ihrer Quellseite. Das Endformat ist die linke bzw. rechte Hälfte des gewählten Rahmens (geteilt in der Mitte, nach `/Rotate` und vor Drehung und Spiegelung der Seitenanpassung). Der Anschnitt endet an der Teilung: Am Bund hat jede Hälfte keinen Anschnitt, an den anderen Kanten den ihrer Quellseite.
 - **Befehl** `SplitSpreads` (Session): Jede genannte Seite weicht zwei Seiten derselben Quellseite mit `spread_half` links und rechts, mit den mitgegebenen Ids. Sie stehen an ihrer Stelle im Seitenpool und in jedem Teil, in Teilen von Produkten mit Leserichtung rechts nach links die rechte Hälfte zuerst. Abgelehnt werden Leer- und Platzhalterseiten, Seiten, die schon Hälfte sind, und Seiten, die ein Umschlag (Montagefläche) oder ein Nutzen direkt zeigt.
 - Erste und letzte Seite: Ob sie einzeln oder doppelt sind, entscheidet der Aufrufer, indem er sie nennt oder weglässt. Die Quelldatei bleibt unverändert.
+
+## 7f. Gefalzte Produkte ohne Bindung (5.21)
+- Ein gefalztes Produkt (`ProductKind::Folded`) nennt sein Falzschema. Das Endformat des Produkts ist das **geschlossene** Format. Die Paneele des offenen Bogens kommen aus dem Schema: Spalten so breit wie das Endformat, Regeln für Paneelbreiten setzen einzelne Spalten (eingeschlagene Paneele kürzer); Zeilen so hoch wie das Endformat.
+- **Einzelpaneele:** Ein Signatur-Layout setzt jede Seite in ihr Paneel (7b), mit Steg 0 zwischen den Paneelen; „Doppelnutzen“ (`block_content: repeat`) wiederholt den offenen Bogen. Die Falze eines gefalzten Produkts bleiben geschlossen: Seiten, die an einem Falz aneinanderstoßen, haben dort keinen Anschnitt, und `W_BLEED_CLIPPED_BY_NEIGHBOR` entfällt dafür (an jeder Kante, auf der eine Falzlinie liegt). Zwischen den Nutzen gilt die Nachbarregel wie sonst.
+- **Montageseiten:** In jedem anderen Layout zeigt eine Seite des Produkts den ganzen offenen Bogen, ungerade Seiten des Teils die Außenseite (Vorderseite des offenen Bogens), gerade die Innenseite.
+  - Jeder Nutzen mit einer Montageseite bekommt die Falzlinien seiner Paneele, im Seitenrahmen von der linken unteren Ecke des Endformats aus, mit dem Nutzen gedreht. Auf der Innenseite liegen sie gespiegelt (x → offene Breite − x) mit umgekehrter Richtung. Falzmarken (`fold_line`) stehen so an jeder Paneelgrenze.
+  - Mit festem Endformat prüft die Engine jede Montageseite des Layouts gegen die Paneele nebeneinander: Weicht sie in Breite oder Höhe um mehr als 0,1 mm ab, meldet sie `W_PAGE_SIZE_MISMATCH` (`dw`, `dh` in pt).
+  - Ohne festes Endformat folgt das geschlossene Format aus dem häufigsten Format der Seiten des Teils: Die Spalten gleicher Breite (auch die kürzeren) teilen sich die offene Breite abzüglich fester Spalten und zuzüglich der Verkürzungen; die Höhe ist die offene Höhe ÷ Zeilen.
+  - Fehlt das Schema, meldet die Engine `E_PRESET_MISSING`, lässt es sich nicht falzen, `E_INVALID_VALUE` (Feld `fold`), je Teil einmal beim ersten Layout. Die Seiten stehen dann ohne Falzlinien.
+- **Mitgelieferte Schemata** (Paneel 0 links auf der Außenseite; Verkürzung je eingeschlagenem Paneel):
+
+  | Schema | ID | Paneele | Falze |
+  |---|---|---|---|
+  | Wickelfalz 6-seitig | `fold.roll-6` | 3, Paneel 0 −2 mm | beide nach hinten, von links eingerollt |
+  | Wickelfalz 8-seitig | `fold.roll-8` | 4, Paneel 0 −4 mm, Paneel 1 −2 mm | alle nach hinten, von links eingerollt |
+  | Zickzackfalz 6-seitig | `fold.zigzag-6` | 3 gleich breit | abwechselnd hinten, vorn |
+  | Zickzackfalz 8-seitig | `fold.zigzag-8` | 4 gleich breit | abwechselnd hinten, vorn, hinten |
+  | Altarfalz 8-seitig | `fold.gate-8` | 4, Paneele 0 und 3 −2 mm | Außenpaneele nach hinten zur Mitte, dann in der Mitte |
+  | Kreuzfalz 8-seitig | `fold.cross-8` | 2 × 2 gleich groß | zuerst waagerecht, dann senkrecht |
 
 ## 8. Zuordnung der Seiten (5.16)
 - Ein Layout sieht die Seiten seiner Teile in Teilreihenfolge, ohne genannte Teile alle Teile des Auftrags.
@@ -131,5 +150,6 @@
 - Formen/Platten: je Bogen eine Form, mit eigener Rückseite zwei. Sind Farben des Teils bekannt, zählen Platten je Farbe.
 
 ## 10. Meldungen
-- Anschnitt, der an einem Nachbarn gekappt wird, meldet `W_BLEED_CLIPPED_BY_NEIGHBOR` einmal je Layout. An der Bundkante einer Signaturseite ist das so gewollt und wird nicht gemeldet.
+- Anschnitt, der an einem Nachbarn gekappt wird, meldet `W_BLEED_CLIPPED_BY_NEIGHBOR` einmal je Layout. An der Bundkante einer Signaturseite ist das so gewollt und wird nicht gemeldet, bei gefalzten Produkten an jedem Falz (7f).
+- Größenabweichungen stehen in pt mit zwei Nachkommastellen; was auf null rundet, steht als `0.00`.
 - Seitenbezogene Meldungen (`W_SCALED`, `W_PAGE_SIZE_MISMATCH`, `W_BLEED_MISSING`, `I_TRIMBOX_FALLBACK`) erscheinen je Seite einmal, auch wenn sie mehrfach steht.
