@@ -43,7 +43,7 @@
 - **Beste Drehung (`AutoBest`):** Kandidaten sind alle Nutzen ohne Drehung, alle um 90° gedreht und, wenn Zeilen und Spalten auf „Auto“ stehen, jede gemischte Drehung (Block in einer Drehung, Rest rechts oder oben mit 90° gedrehten Nutzen). Gewählt wird der Kandidat, der passt und die meisten Nutzen hat; bei Gleichstand der mit den wenigsten Schnittpositionen, dann der erste.
 - **Drehung je Zeile:** Zeile r hat Drehung `rotations[r mod n]`. Jede Zeile füllt ihre Breite für sich.
 - **Zeilenhöhen und Spaltenbreiten** setzen das Endformat der Nutzen dieser Zeile oder Spalte; fehlende Einträge nehmen `slot_size`. Auto-Fit zählt mit diesen Maßen. Gemischte Drehungen gibt es dann nicht.
-- **Schrittweite:** `origin` misst von der linken oberen Papierecke nach rechts und unten bis zur linken oberen Ecke des ersten Nutzens. Beim Umschlagen zählt Auto nur in der linken Papierhälfte, beim Umstülpen nur in der oberen; die gewendete Hälfte liegt gegenüber.
+- **Schrittweite:** `origin` misst von der linken oberen Papierecke nach rechts und unten bis zur linken oberen Ecke des ersten Nutzens. Die Schrittweite setzt die Lage der Nutzen, Zeilenhöhen und Spaltenbreiten ihr Endformat; Auto zählt bis zur ersten Zeile oder Spalte, die nicht mehr passt. Beim Umschlagen zählt Auto nur in der linken Papierhälfte, beim Umstülpen nur in der oberen; die gewendete Hälfte liegt gegenüber.
 - **Belegung Vorderseite:**
   - gleiche Seite: Bogen k zeigt Seite k in allen Nutzen.
   - je Zeile oder Spalte: jede Zeile oder Spalte die nächste Seite.

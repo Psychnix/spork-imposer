@@ -376,9 +376,10 @@ fn pitch_grid(
     }
 }
 
-/// The rows of a pitched grid, row `r` turned by `turn_of(r)`. An automatic count of rows
-/// stops at the first row that leaves `half`; an automatic count of columns is taken per
-/// row.
+/// The rows of a pitched grid, row `r` turned by `turn_of(r)`. The pitch places the cells;
+/// row heights and column widths size them. An automatic count of rows stops at the first
+/// row that leaves `half`; an automatic count of columns is taken per row and stops at the
+/// first column that leaves it.
 fn pitch_rows(
     p: &Params<'_>,
     paper: Size,
@@ -387,32 +388,24 @@ fn pitch_rows(
     origin: Point,
     turn_of: &dyn Fn(u32) -> Quadrant,
 ) -> Arrangement {
-    let count = |c: Count, room: f64, size: f64, step: f64| match c {
+    // The pitch advances every row and column, so an automatic count ends inside the paper.
+    let count = |c: Count, step: f64, fits: &dyn Fn(u32) -> bool| match c {
         Count::Fixed(n) => n.max(1),
-        Count::Auto if step > 0.0 && room >= size => {
-            // Bounded by the paper size.
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            let n = ((room - size + 1e-6) / step).floor() as u32 + 1;
-            n
-        }
+        Count::Auto if step > 0.0 => (1u32..).find(|&i| !fits(i)).unwrap_or(1),
         Count::Auto => 1,
     };
-    let fits_row = |r: u32| {
+    let rows = count(p.rows, pitch.1, &|r| {
         let top = origin.y + f64::from(r) * pitch.1;
-        top + turn_of(r).rotate_size(p.slot).h <= half.h + 1e-6
-    };
-    let rows = match p.rows {
-        Count::Fixed(n) => n.max(1),
-        // The pitch advances every row, so the count ends inside the paper.
-        Count::Auto if pitch.1 > 0.0 => (1u32..).find(|&r| !fits_row(r)).unwrap_or(1),
-        Count::Auto => 1,
-    };
+        top + cell_size(p, turn_of(r), r, 0).h <= half.h + 1e-6
+    });
     let mut cells = Vec::new();
     for r in 0..rows {
         let turn = turn_of(r);
-        let s = turn.rotate_size(p.slot);
-        let cols = count(p.cols, half.w - origin.x, s.w, pitch.0);
+        let cols = count(p.cols, pitch.0, &|c| {
+            origin.x + f64::from(c) * pitch.0 + cell_size(p, turn, r, c).w <= half.w + 1e-6
+        });
         for c in 0..cols {
+            let s = cell_size(p, turn, r, c);
             let x = origin.x + f64::from(c) * pitch.0;
             let top = paper.h - origin.y - f64::from(r) * pitch.1;
             cells.push(Cell {

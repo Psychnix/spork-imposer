@@ -452,6 +452,45 @@ fn pitch(t: &mut TestJob, x: f64, y: f64) {
 }
 
 #[test]
+fn a_pitched_grid_sizes_its_cells_by_rows_and_columns() {
+    let mut t = TestJob::new(1, (50.0, 50.0), 0.0).layout(
+        step(
+            Count::Auto,
+            Count::Auto,
+            50.0,
+            50.0,
+            SlotRotation::Fixed {
+                rotation: Quadrant::R0,
+            },
+        ),
+        (300.0, 200.0),
+        WorkStyle::Simplex,
+    );
+    pitch(&mut t, 100.0, 60.0);
+    if let Generator::StepRepeat {
+        row_heights,
+        col_widths,
+        ..
+    } = &mut t.last_layout().generator
+    {
+        *row_heights = Some(vec![Length::mm(50.0), Length::mm(50.0), Length::mm(90.0)]);
+        *col_widths = Some(vec![Length::mm(100.0)]);
+    }
+    let job = t.impose();
+    let p = &job.sheets[0].front.placements;
+    // The third row would end 210 mm down: two rows of three columns.
+    assert_eq!(p.len(), 6);
+    // The first column is 100 mm wide, the others take the slot width; the pitch places them.
+    let widths: Vec<f64> = p[..3].iter().map(|p| p.trim_rect.width() / MM).collect();
+    assert!(
+        approx(widths[0], 100.0) && approx(widths[1], 50.0) && approx(widths[2], 50.0),
+        "{widths:?}"
+    );
+    assert!(approx(p[1].trim_rect.x0 - p[0].trim_rect.x0, 100.0 * MM));
+    assert!(!job.issues.iter().any(|i| i.code == IssueCode::SlotOverlap));
+}
+
+#[test]
 fn a_slot_without_height_is_reported() {
     let t = TestJob::new(1, (50.0, 50.0), 0.0).layout(
         step(
