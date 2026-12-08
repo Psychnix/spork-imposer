@@ -14,7 +14,7 @@ use egui::{
     Align2, Color32, FontId, PointerButton, Pos2, Rect as ScreenRect, Sense, Shape, Stroke,
     StrokeKind, TextureHandle, Ui, Vec2,
 };
-use spork_geom::{Point, Rect, Transform};
+use spork_geom::{PageBoxes, Point, Rect, Transform};
 use spork_model::ImposedSheet;
 use spork_model::imposed::Path;
 use spork_model::imposed::{MarkGeom, PathSeg, PlacedMark, Placement, Surface};
@@ -143,6 +143,38 @@ impl Projection {
 /// Page images by source page index (from 0).
 pub type Thumbs = HashMap<u32, TextureHandle>;
 
+/// Where the image of a source page belongs. The render worker draws the crop box of the page
+/// as it appears (`/Rotate` and `/UserUnit` applied, media box at the origin), while the CTM of
+/// a placement starts in the PDF user space of the page; `to_raw` leads from the one to the
+/// other.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PageImage {
+    /// The rectangle the image shows, in the coordinates of the page as it appears.
+    pub rect: Rect,
+    /// From those coordinates to the PDF user space of the page.
+    pub to_raw: Transform,
+}
+
+impl PageImage {
+    /// The image area of a page with `boxes`.
+    #[must_use]
+    pub fn of(boxes: &PageBoxes) -> Self {
+        let effective = boxes.effective();
+        Self {
+            rect: effective.crop,
+            // `effective` only uses a positive user unit, so the inverse exists.
+            to_raw: effective.to_page.inverse().unwrap_or(Transform::IDENTITY),
+        }
+    }
+
+    /// The corners of the image (lower left, lower right, upper right, upper left) on the
+    /// screen, for a placement with `ctm`.
+    #[must_use]
+    pub fn quad(&self, proj: &Projection, ctm: Transform) -> [Pos2; 4] {
+        proj.quad(self.to_raw.then(ctm), self.rect)
+    }
+}
+
 /// What to draw.
 #[allow(missing_debug_implementations, reason = "holds texture handles")]
 pub struct SideView<'a> {
@@ -152,8 +184,8 @@ pub struct SideView<'a> {
     pub surface: &'a Surface,
     /// Page images that have arrived.
     pub thumbs: &'a Thumbs,
-    /// The rectangle each source page's image covers, in source page space, by page index.
-    pub page_rects: &'a [Rect],
+    /// Where each source page's image belongs, by page index.
+    pub pages: &'a [PageImage],
 }
 
 /// The source pages a surface shows, in placement order, each once.
@@ -252,11 +284,11 @@ fn draw_placement(
         .map_or(trim, |bounds| proj.rect(bounds));
     let image = placement.source.and_then(|s| {
         let texture = side.thumbs.get(&s.page_index)?;
-        let page = side.page_rects.get(s.page_index as usize)?;
+        let page = side.pages.get(s.page_index as usize)?;
         Some((texture, *page))
     });
     if let Some((texture, page)) = image {
-        let [a, b, c, d] = proj.quad(placement.ctm, page);
+        let [a, b, c, d] = page.quad(proj, placement.ctm);
         let uv = [(0.0, 1.0), (1.0, 1.0), (1.0, 0.0), (0.0, 0.0)];
         let mut mesh = Mesh::with_texture(texture.id());
         for (pos, (u, v)) in [a, b, c, d].into_iter().zip(uv) {
@@ -391,6 +423,8 @@ fn mark_color(color: &MarkColor) -> Option<Color32> {
 
 #[cfg(test)]
 mod tests {
+    use spork_geom::Quadrant;
+
     use super::*;
 
     fn paper() -> Rect {
@@ -448,5 +482,38 @@ mod tests {
         assert!((b.x - a.x - 200.0).abs() < 1e-3 && (b.y - a.y).abs() < 1e-3);
         assert!((a.y - c.y - 100.0).abs() < 1e-3, "upper right is higher");
         assert!((d.x - a.x).abs() < 1e-3 && (d.y - c.y).abs() < 1e-3);
+    }
+
+    #[test]
+    fn page_images_follow_rotate_user_unit_and_media_origin() {
+        // 100 × 50 user units from (10, 20), turned a quarter, two points per unit: as it
+        // appears, the page is 100 × 200 pt.
+        let boxes = PageBoxes {
+            media: Rect::new(10.0, 20.0, 110.0, 70.0),
+            crop: None,
+            bleed: None,
+            trim: None,
+            art: None,
+            rotate: Quadrant::R90,
+            user_unit: 2.0,
+        };
+        let image = PageImage::of(&boxes);
+        assert!(image.rect.approx_eq(Rect::new(0.0, 0.0, 100.0, 200.0)));
+        // A CTM that puts the page, as it appears, at the sheet origin: the image corners land
+        // on the corners of that rectangle and nowhere else.
+        let ctm = boxes.effective().to_page;
+        let proj = Projection {
+            origin: Pos2::new(0.0, 0.0),
+            scale: 1.0,
+            center: (0.0, 0.0),
+        };
+        let quad = image.quad(&proj, ctm);
+        let expected = [(0.0, 0.0), (100.0, 0.0), (100.0, -200.0), (0.0, -200.0)];
+        for (corner, (x, y)) in quad.iter().zip(expected) {
+            assert!(
+                (corner.x - x).abs() < 1e-3 && (corner.y - y).abs() < 1e-3,
+                "{quad:?}"
+            );
+        }
     }
 }

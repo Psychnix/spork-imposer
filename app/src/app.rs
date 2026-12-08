@@ -10,7 +10,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 
 use egui::{Color32, ColorImage, Context, Key, RichText, ScrollArea, TextureOptions, Ui};
-use spork_geom::{Rect, Side};
+use spork_geom::Side;
 use spork_i18n::Lang;
 use spork_model::{ImposedJob, Severity};
 use spork_render::Image;
@@ -18,13 +18,16 @@ use spork_render::Image;
 use crate::export;
 use crate::job::{self, Source};
 use crate::presets::Preset;
-use crate::sheet_view::{self, Camera, SideView, Thumbs};
+use crate::sheet_view::{self, Camera, PageImage, SideView, Thumbs};
 use crate::texts::Texts;
 use crate::workers::{self, Missing, Paths};
 
 /// Messages from the background threads.
 enum Msg {
-    Analyzed(Result<Source, String>),
+    Analyzed {
+        generation: u64,
+        result: Result<Source, String>,
+    },
     Imposed {
         generation: u64,
         result: Result<Arc<ImposedJob>, String>,
@@ -65,10 +68,12 @@ pub struct App {
 
     path_input: String,
     analysis: Analysis,
+    /// Counts `open` calls; only the newest analysis counts.
+    open_generation: u64,
     source: Option<Source>,
     /// Counts sources; messages of an older source are dropped.
     source_generation: u64,
-    page_rects: Vec<Rect>,
+    page_images: Vec<PageImage>,
 
     preset: Preset,
     marks: bool,
@@ -76,6 +81,7 @@ pub struct App {
     impose_generation: u64,
     imposing: bool,
     impose_error: Option<String>,
+    /// The result for `source` and `preset`; `None` until the first run for them ends.
     imposed: Option<Arc<ImposedJob>>,
 
     selected: usize,
@@ -104,9 +110,10 @@ impl App {
             rx,
             path_input: String::new(),
             analysis: Analysis::Idle,
+            open_generation: 0,
             source: None,
             source_generation: 0,
-            page_rects: Vec::new(),
+            page_images: Vec::new(),
             preset: Preset::NUp,
             marks: true,
             impose_generation: 0,
@@ -132,6 +139,8 @@ impl App {
             .file_name()
             .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
         self.analysis = Analysis::Running(name);
+        self.open_generation += 1;
+        let generation = self.open_generation;
         let (paths, path, tx, ctx) = (
             self.paths.clone(),
             path.to_path_buf(),
@@ -142,7 +151,7 @@ impl App {
             .name("viewer-analysis".to_owned())
             .spawn(move || {
                 let result = workers::analyze(&paths, &path, &mut |_, _| {});
-                let _ = tx.send(Msg::Analyzed(result));
+                let _ = tx.send(Msg::Analyzed { generation, result });
                 ctx.request_repaint();
             });
         if let Err(e) = started {
@@ -156,13 +165,17 @@ impl App {
             Ok(source) => {
                 self.analysis = Analysis::Idle;
                 self.source_generation += 1;
-                self.page_rects = source
+                self.page_images = source
                     .analysis
                     .meta
                     .pages
                     .iter()
-                    .map(|p| p.boxes.effective().crop)
+                    .map(|p| PageImage::of(&p.boxes))
                     .collect();
+                // The placements of the old source must not meet the new file, neither in the
+                // view nor in an export.
+                self.imposed = None;
+                self.selected = 0;
                 self.export_path = source.default_output().display().to_string();
                 self.export = Export::Idle;
                 self.thumbs.clear();
@@ -244,7 +257,30 @@ impl App {
         }
     }
 
+    /// Whether the export can start: the result of the current source and template is there
+    /// and no analysis, imposition or export is running.
+    fn can_export(&self) -> bool {
+        let ready = self
+            .imposed
+            .as_ref()
+            .is_some_and(|imposed| !imposed.sheets.is_empty());
+        ready
+            && self.source.is_some()
+            && !self.imposing
+            && !matches!(self.analysis, Analysis::Running(_))
+            && !matches!(self.export, Export::Running(..))
+            && !self.export_path.trim().is_empty()
+            && !self
+                .paths
+                .missing()
+                .iter()
+                .any(|m| matches!(m, Missing::PdfWorker(_)))
+    }
+
     fn start_export(&mut self) {
+        if !self.can_export() {
+            return;
+        }
         let (Some(source), Some(imposed)) = (self.source.clone(), self.imposed.clone()) else {
             return;
         };
@@ -270,58 +306,65 @@ impl App {
 
     fn drain(&mut self, ctx: &Context) {
         while let Ok(msg) = self.rx.try_recv() {
-            match msg {
-                Msg::Analyzed(result) => self.on_analyzed(result),
-                Msg::Imposed { generation, result } => {
-                    if generation != self.impose_generation {
-                        continue;
-                    }
-                    self.imposing = false;
-                    match result {
-                        Ok(imposed) => {
-                            self.selected =
-                                self.selected.min(imposed.sheets.len().saturating_sub(1));
-                            self.imposed = Some(imposed);
-                            self.camera.set_fit();
-                        }
-                        Err(e) => {
-                            self.imposed = None;
-                            self.impose_error = Some(e);
-                        }
-                    }
+            self.handle(ctx, msg);
+        }
+    }
+
+    fn handle(&mut self, ctx: &Context, msg: Msg) {
+        match msg {
+            Msg::Analyzed { generation, result } => {
+                if generation == self.open_generation {
+                    self.on_analyzed(result);
                 }
-                Msg::Thumb {
-                    generation,
-                    page,
-                    image,
-                } => {
-                    if generation == self.source_generation {
-                        let color = ColorImage::from_rgba_unmultiplied(
-                            [image.width as usize, image.height as usize],
-                            &image.rgba,
-                        );
-                        let handle =
-                            ctx.load_texture(format!("page-{page}"), color, TextureOptions::LINEAR);
-                        self.thumbs.insert(page, handle);
+            }
+            Msg::Imposed { generation, result } => {
+                if generation != self.impose_generation {
+                    return;
+                }
+                self.imposing = false;
+                match result {
+                    Ok(imposed) => {
+                        self.selected = self.selected.min(imposed.sheets.len().saturating_sub(1));
+                        self.imposed = Some(imposed);
+                        self.camera.set_fit();
+                    }
+                    Err(e) => {
+                        self.imposed = None;
+                        self.impose_error = Some(e);
                     }
                 }
-                Msg::PreviewFailed { generation, error } => {
-                    if generation == self.source_generation {
-                        self.preview_error = Some(error);
-                        self.thumb_requests = None;
-                    }
+            }
+            Msg::Thumb {
+                generation,
+                page,
+                image,
+            } => {
+                if generation == self.source_generation {
+                    let color = ColorImage::from_rgba_unmultiplied(
+                        [image.width as usize, image.height as usize],
+                        &image.rgba,
+                    );
+                    let handle =
+                        ctx.load_texture(format!("page-{page}"), color, TextureOptions::LINEAR);
+                    self.thumbs.insert(page, handle);
                 }
-                Msg::ExportProgress(done, total) => {
-                    if matches!(self.export, Export::Running(..)) {
-                        self.export = Export::Running(done, total);
-                    }
+            }
+            Msg::PreviewFailed { generation, error } => {
+                if generation == self.source_generation {
+                    self.preview_error = Some(error);
+                    self.thumb_requests = None;
                 }
-                Msg::Exported(result) => {
-                    self.export = match result {
-                        Ok(files) => Export::Done(files),
-                        Err(e) => Export::Failed(e),
-                    };
+            }
+            Msg::ExportProgress(done, total) => {
+                if matches!(self.export, Export::Running(..)) {
+                    self.export = Export::Running(done, total);
                 }
+            }
+            Msg::Exported(result) => {
+                self.export = match result {
+                    Ok(files) => Export::Done(files),
+                    Err(e) => Export::Failed(e),
+                };
             }
         }
     }
@@ -471,15 +514,7 @@ impl App {
                     egui::TextEdit::singleline(&mut self.export_path)
                         .desired_width(ui.available_width() * 0.6),
                 );
-                let running = matches!(self.export, Export::Running(..));
-                let can = !running
-                    && !imposed.sheets.is_empty()
-                    && !self.export_path.trim().is_empty()
-                    && !self
-                        .paths
-                        .missing()
-                        .iter()
-                        .any(|m| matches!(m, Missing::PdfWorker(_)));
+                let can = self.can_export();
                 if ui
                     .add_enabled(can, egui::Button::new(self.t("app-export")))
                     .clicked()
@@ -605,7 +640,7 @@ impl App {
             sheet,
             surface,
             thumbs: &self.thumbs,
-            page_rects: &self.page_rects,
+            pages: &self.page_images,
         };
         sheet_view::show(ui, &mut self.camera, &view);
     }
@@ -630,5 +665,96 @@ impl App {
             .default_size(180.0)
             .show(ui, |ui| self.sheet_list(ui));
         egui::CentralPanel::default().show(ui, |ui| self.centre(ui));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+    use crate::job::synthetic_source;
+
+    /// A viewer whose PDF worker exists (the test binary stands in) and that has no render
+    /// worker, so no page images are requested.
+    fn viewer() -> App {
+        let paths = Paths {
+            pdf_worker: std::env::current_exe().expect("test binary"),
+            render_worker: PathBuf::from("no-render-worker"),
+            pdfium: None,
+        };
+        App::new(Context::default(), Lang::De, paths)
+    }
+
+    /// Handles messages until the running imposition has answered.
+    fn finish_imposition(app: &mut App) {
+        let ctx = app.ctx.clone();
+        while app.imposing {
+            let msg = app
+                .rx
+                .recv_timeout(Duration::from_secs(60))
+                .expect("imposition answers");
+            app.handle(&ctx, msg);
+        }
+    }
+
+    #[test]
+    fn export_waits_for_the_result_of_the_current_source_and_template() {
+        let mut app = viewer();
+        app.on_analyzed(Ok(synthetic_source(8, (148.0, 210.0), 3.0)));
+        assert!(app.imposing && app.imposed.is_none() && !app.can_export());
+        finish_imposition(&mut app);
+        assert!(app.can_export());
+
+        // Another template: the result of the previous one is not exported meanwhile.
+        app.preset = Preset::CutStack;
+        app.impose();
+        assert!(!app.can_export());
+        finish_imposition(&mut app);
+        assert!(app.can_export());
+
+        // Another source: the old placements are dropped at once.
+        app.on_analyzed(Ok(synthetic_source(4, (100.0, 150.0), 2.0)));
+        assert!(app.imposed.is_none() && !app.can_export());
+        finish_imposition(&mut app);
+        let imposed = app.imposed.clone().expect("result");
+        assert!(app.can_export());
+        let pages = imposed
+            .sheets
+            .iter()
+            .flat_map(|s| {
+                s.front
+                    .placements
+                    .iter()
+                    .chain(s.back.iter().flat_map(|b| &b.placements))
+            })
+            .filter_map(|p| p.source.map(|s| s.page_index));
+        assert!(
+            pages.into_iter().all(|i| i < 4),
+            "only pages of the new source"
+        );
+    }
+
+    #[test]
+    fn an_older_analysis_does_not_replace_a_newer_one() {
+        let mut app = viewer();
+        let ctx = app.ctx.clone();
+        app.open_generation = 2;
+        app.handle(
+            &ctx,
+            Msg::Analyzed {
+                generation: 1,
+                result: Ok(synthetic_source(4, (100.0, 150.0), 2.0)),
+            },
+        );
+        assert!(app.source.is_none());
+        app.handle(
+            &ctx,
+            Msg::Analyzed {
+                generation: 2,
+                result: Ok(synthetic_source(8, (148.0, 210.0), 3.0)),
+            },
+        );
+        assert_eq!(app.source.as_ref().map(Source::page_count), Some(8));
     }
 }
