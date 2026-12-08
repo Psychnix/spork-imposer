@@ -116,6 +116,16 @@ jobs:
             grep -A4 -E '^(render worker|PDF worker)' measure.log || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Engine budgets (impose of book-1024, recompute of one layout)
+        run: |
+          cargo nextest run --locked --cargo-profile measure -p spork-engine \
+            --run-ignored only -E 'test(/^measure_/)' --no-capture 2>&1 | tee measure-engine.log
+          {
+            echo "### Engine ${{ matrix.os }}"
+            echo '```'
+            grep -A1 '^engine,' measure-engine.log || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload spike PDFs
         uses: actions/upload-artifact@v4
         with:
