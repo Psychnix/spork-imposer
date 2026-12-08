@@ -59,6 +59,7 @@ fn write_golden(path: &PathBuf, text: &str) {
 
 /// Compares the imposed job with its golden file according to the policy in the module docs.
 fn check(name: &str, imposed: &ImposedJob) {
+    assert_cut_plans(imposed);
     let mut actual = serde_json::to_string_pretty(imposed).expect("serialize");
     actual.push('\n');
     let path = golden_path(name);

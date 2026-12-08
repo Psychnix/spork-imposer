@@ -10,7 +10,7 @@ use std::sync::Arc;
 use spork_geom::{Edge, Insets, Point, Quadrant, Rect, Side, Size, Transform};
 use spork_model::analysis::SourceMeta;
 use spork_model::imposed::{
-    BleedFrame, BleedGen, FoldLine, Label, LabelKind, Path, SigInfo, SpineInfo,
+    BleedFrame, BleedGen, Cut, CutPlan, FoldLine, Label, LabelKind, Path, SigInfo, SpineInfo,
 };
 use spork_model::job::{BleedChoice, PartKind, Product, ProductKind, SizeSpec};
 use spork_model::layout::{CreepMethod, Generator, WorkStyle};
@@ -21,6 +21,7 @@ use spork_model::{
     Surface,
 };
 
+use crate::cutplan;
 use crate::folded::Montage;
 use crate::form::{self, Form, Setup, Slot};
 use crate::generator::{self, Fill};
@@ -95,6 +96,8 @@ pub struct ImposePlan {
     montages: BTreeMap<PartId, Montage>,
     /// Spines of bound products.
     spines: BTreeMap<ProductId, Spine>,
+    /// Guillotine cuts and turns of each form; `None` when it cannot be cut.
+    cuts: Vec<Option<(Vec<Cut>, u32)>>,
 }
 
 /// Plans `input.job` (plan 5.1): validation, pages, and per layout the sheets with their forms
@@ -140,6 +143,7 @@ fn plan_pass(input: &Input<'_>, spines: &BTreeMap<ProductId, Spine>) -> ImposePl
     let mut sigs_in_part: BTreeMap<PartId, u32> = BTreeMap::new();
     let mut pairs_in_part: BTreeMap<Option<PartId>, u32> = BTreeMap::new();
     let mut forms: Vec<Form> = Vec::new();
+    let mut cuts: Vec<Option<(Vec<Cut>, u32)>> = Vec::new();
     let mut sheets: Vec<SheetPlan> = Vec::new();
     let mut signatures: Vec<SigInfo> = Vec::new();
     let mut blanks = 0u32;
@@ -281,6 +285,14 @@ fn plan_pass(input: &Input<'_>, spines: &BTreeMap<ProductId, Spine>) -> ImposePl
                 );
             }
             check_form(&form, layout.id, first_sheet[b], &mut issues);
+            let plan = cutplan::plan(form.paper, &cut_pieces(&form)).ok();
+            if plan.is_none() {
+                issues.push(Issue::new(
+                    IssueCode::NotGuillotineCuttable,
+                    IssueLoc::Layout { id: layout.id },
+                ));
+            }
+            cuts.push(plan);
             forms.push(form);
         }
 
@@ -384,7 +396,7 @@ fn plan_pass(input: &Input<'_>, spines: &BTreeMap<ProductId, Spine>) -> ImposePl
         }
     }
 
-    let stats = stats(&forms, &sheets, &pages, job, blanks, &signatures);
+    let stats = stats(&forms, &cuts, &sheets, &pages, job, blanks, &signatures);
     ImposePlan {
         pages,
         forms,
@@ -398,6 +410,22 @@ fn plan_pass(input: &Input<'_>, spines: &BTreeMap<ProductId, Spine>) -> ImposePl
             .filter_map(|(part, m)| Some((part, m?)))
             .collect(),
         spines: BTreeMap::new(),
+        cuts,
+    }
+}
+
+/// What the guillotine cuts apart on `form`: the pieces the generator gives, else the
+/// visible slots of the front. A freely turned slot is cut out as its bounding box; the rest
+/// of it is cut by hand.
+fn cut_pieces(form: &Form) -> Vec<Rect> {
+    if form.pieces.is_empty() {
+        form.front
+            .iter()
+            .filter(|s| !s.hidden)
+            .map(Slot::footprint)
+            .collect()
+    } else {
+        form.pieces.clone()
     }
 }
 
@@ -456,6 +484,29 @@ impl ImposePlan {
     #[must_use]
     pub fn spines(&self) -> Vec<SpineInfo> {
         spine::info(&self.spines)
+    }
+
+    /// The guillotine cut plan of each form that has sheets and can be cut, with its sheets.
+    #[must_use]
+    pub fn cut_plans(&self) -> Vec<CutPlan> {
+        self.cuts
+            .iter()
+            .enumerate()
+            .filter_map(|(f, plan)| {
+                let (cuts, turns) = plan.as_ref()?;
+                let sheets: Vec<SheetKey> = self
+                    .sheets
+                    .iter()
+                    .filter(|s| s.form == f)
+                    .map(|s| s.key)
+                    .collect();
+                (!sheets.is_empty()).then(|| CutPlan {
+                    sheets,
+                    cuts: cuts.clone(),
+                    turns: *turns,
+                })
+            })
+            .collect()
     }
 
     /// Sheet `i` with its placements, and the findings of placing it.
@@ -539,6 +590,7 @@ impl ImposePlan {
             stats: self.stats,
             signature_plan: self.signatures.clone(),
             spines: self.spines(),
+            cut_plans: self.cut_plans(),
         }
     }
 
@@ -955,6 +1007,7 @@ fn check_form(form: &Form, layout: LayoutId, sheet: u32, issues: &mut Vec<Issue>
 /// Statistics of the planned sheets (plan 5.19).
 fn stats(
     forms: &[Form],
+    cuts: &[Option<(Vec<Cut>, u32)>],
     sheets: &[SheetPlan],
     pages: &[Resolved],
     job: &Job,
@@ -1001,14 +1054,17 @@ fn stats(
             .map(|(slot, _)| slot.trim.width() * slot.trim.height())
             .sum();
         covered += used.min(area);
-        // As on the sheet: freely turned slots are cut apart by hand, not by the guillotine.
-        let lines = lines::cut_lines(
-            form.front
-                .iter()
-                .filter(|s| !s.hidden && s.free.is_none())
-                .map(|s| s.trim),
-        );
-        s.cuts += lines::cut_positions(&lines);
+        // The cut plan of the form; without one the distinct cut positions. As on the sheet,
+        // freely turned slots are cut apart by hand, not by the guillotine.
+        s.cuts += match &cuts[plan.form] {
+            Some((list, _)) => u32::try_from(list.len()).unwrap_or(u32::MAX),
+            None => lines::cut_positions(&lines::cut_lines(
+                form.front
+                    .iter()
+                    .filter(|s| !s.hidden && s.free.is_none())
+                    .map(|s| s.trim),
+            )),
+        };
     }
     s.utilization = if paper > 0.0 { covered / paper } else { 0.0 };
     s.waste_area = paper - covered;

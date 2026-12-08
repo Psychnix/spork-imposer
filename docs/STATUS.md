@@ -4,7 +4,7 @@
 
 ## Aktuell
 - **Meilenstein:** M5 Engine II: Optimierung & Spezialfälle (Block A, **Opus**), begonnen 2026-12-08. Danach Halt an Abnahmepunkt 2.
-- **Gerade:** 5.20 Schnittplan, danach 5.9 Sammelformen, 5.10 Kacheln, 5.14 Auto-Planung, 5.15 Passer, 5.17 VDP.
+- **Gerade:** 5.9 Sammelformen, danach 5.10 Kacheln, 5.14 Auto-Planung, 5.15 Passer, 5.17 VDP.
 - **Blockiert:** Der JDF-Falzkatalog als Testorakel (M4, 5.3 Punkt 6, 9.2 #4) braucht die JDF-Spezifikation von CIP4. Die Umgebung lässt `www.cip4.org` und `cip4.atlassian.net` zu, der Abruf wurde in der Sitzung aber nicht freigegeben. Lösung: die Spezifikation (PDF) ins Repo-Umfeld legen oder den Abruf erlauben.
 - **M5 bisher:**
   - 2026-12-08 – Begonnen. Bestandsaufnahme: Die Zuordnungsregeln aus 5.16 (Bereich, Format, Bogenzahl) gibt es seit M4; es fehlte Katalog B08.
@@ -12,6 +12,7 @@
   - 2026-12-08 – **Signaturplan „Auto“ (C07, 5.4):** Neben dem Schema des Layouts nennt der Plan weitere erlaubte Schemata. Die Engine wählt exakt (dynamische Programmierung) den Plan mit den kleinsten gewichteten Kosten aus Leerseiten, Formen, Lagen und kleinen Lagen. Schemata, die nicht auf den Bogen passen, fallen weg. Kleine Lagen stehen am Ende, in der Mitte oder am Anfang, beim Ineinanderstecken standardmäßig innen. Golden-Job `sig-auto-plan-52` (Spec Geometrie 7b, Glossar).
   - 2026-12-08 – **Vakat-Strategien (C07, 5.4):** Leerseiten stehen am Ende, vor der letzten Seite (U4 bleibt U4) oder auf genannten Seitenzahlen, übrige am Ende (Spec Geometrie 7b).
   - 2026-12-08 – **Umschlag und Rückenbreite (C10, 5.4):** Die Rückenbreite folgt aus Blattzahl (mit ergänzten Leerseiten) × Blattdicke + Zugabe oder ist fest; eine feste Breite, die nicht mehr passt, meldet `W_SPINE_WIDTH_CHANGED`. Ein Umschlag aus vier Einzelseiten bekommt im Signatur-Layout den Rücken als Bundsteg und zwei Rilllinien. Als Montagefläche bekommt er Rilllinien an Rücken und Klappen; eine abweichende Rückenbreite meldet `W_SPINE_WIDTH_MISMATCH` mit Differenz. Ausgabe `ImposedJob.spines`. Ändern Leerseiten die Breite, plant die Engine ein zweites Mal (Spec Geometrie 7g).
+  - 2026-12-08 – **Guillotine-Schnittplan (5.20):** Je Form zerlegt die Engine den Bogen rekursiv: Randschnitte, Streifen an Lücken, dann jede Gruppe gewendet, bis jedes Stück allein ist. Stücke sind die Nutzen, bei Signaturen die ganzen Falzbogen; frei gedrehte Nutzen werden als umschließendes Rechteck herausgeschnitten. Jeder Schnitt trägt Nummer, Linie, Maß ab Sattel, Wendung und Abfall. Von beiden ersten Richtungen gewinnt der Plan mit weniger Wendungen, dann weniger Schnitten. Ausgabe `ImposedJob.cut_plans`, je Plan die Bogen der Form. Nicht zerlegbare Formen melden `W_NOT_GUILLOTINE_CUTTABLE`. Die Statistik zählt die Schnitte des Plans. Die Golden-Tests spielen jeden Plan mit einem unabhängigen Schnitt-Simulator nach (Spec Geometrie 9a).
 
 ## Erledigt
 Einzelheiten zu M0 und M1: `docs/status-archive/2026-12-m0-m1.md`, zu M2: `docs/status-archive/2026-12-m2.md`, zu M3: `docs/status-archive/2026-12-m3.md`, zu M4: `docs/status-archive/2026-12-m4.md`.

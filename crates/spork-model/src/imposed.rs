@@ -30,6 +30,38 @@ pub struct ImposedJob {
     /// Spine of each bound product that has one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub spines: Vec<SpineInfo>,
+    /// Guillotine cut plans, one per form (plan 5.20).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cut_plans: Vec<CutPlan>,
+}
+
+/// How a guillotine cuts the sheets of one form apart (plan 5.20).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CutPlan {
+    /// The sheets printed with this form.
+    pub sheets: Vec<SheetKey>,
+    /// Cuts in order.
+    pub cuts: Vec<Cut>,
+    /// Turns of the stack by 90°.
+    pub turns: u32,
+}
+
+/// One cut of a cut plan.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Cut {
+    /// Number, starting at 1.
+    pub number: u32,
+    /// The cut on the sheet, across the whole stack.
+    pub line: Line,
+    /// Distance from the back gauge to the blade, in points: the high side of the stack
+    /// (right for vertical cuts, top for horizontal ones) lies at the gauge.
+    pub measure: f64,
+    /// The stack is turned by 90° before this cut.
+    pub turned: bool,
+    /// The cut takes off waste: a trim at the edge or a gutter.
+    pub waste: bool,
 }
 
 /// The spine of a bound product (plan 5.4).

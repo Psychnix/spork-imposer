@@ -590,6 +590,25 @@ fn two_up_production_doubles_the_yield() {
     assert_eq!(out.signature_plan.len(), 1);
 }
 
+#[test]
+fn a_sheet_of_two_signatures_is_cut_into_its_folded_sheets() {
+    let mut sig = Sig::new(f8());
+    sig.n_up = Grid { cols: 1, rows: 2 };
+    sig.content = BlockContent::Repeat;
+    sig.cell = open_spine();
+    sig.cell.cut_gutter_h = Length::mm(6.0);
+    let out = job(8, &sig, &[], (700.0, 1000.0)).quantity(1000).impose();
+    common::assert_cut_plans(&out);
+    assert_eq!(out.cut_plans.len(), 1);
+    let cuts = &out.cut_plans[0].cuts;
+    // Four trims, then the gutter between the two folded sheets: the pages of a folded sheet
+    // stay together until it is bound and trimmed.
+    assert_eq!(cuts.len(), 6, "{cuts:?}");
+    let kept: Vec<_> = cuts.iter().filter(|c| !c.waste).collect();
+    assert_eq!(kept.len(), 1);
+    assert!(approx(kept[0].line.from.y, kept[0].line.to.y));
+}
+
 /// Head of the page in a placement: where its up vector points on the sheet.
 fn head_up(p: &Placement) -> bool {
     p.ctm.d > 0.0

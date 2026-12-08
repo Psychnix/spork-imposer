@@ -209,3 +209,145 @@ pub fn assert_trims_on_slots(sheet: &ImposedSheet, size_mm: (f64, f64), bleed_mm
 pub fn approx(a: f64, b: f64) -> bool {
     (a - b).abs() < 1e-6
 }
+
+/// Replays every cut plan of the job on the paper of its sheets, independently of the engine,
+/// and asserts plan 5.20: each cut runs straight through exactly one stack, its measure is taken
+/// from the high side of that stack, `turned` and `waste` are right, no cut runs through a
+/// placed page, every sheet has exactly one plan (unless its layout is reported as not
+/// cuttable) and, except on signature sheets, every piece ends up alone.
+pub fn assert_cut_plans(job: &ImposedJob) {
+    use spork_model::issue::{IssueCode, IssueLoc};
+    const EPS: f64 = 1e-6;
+    let not_cuttable: Vec<LayoutId> = job
+        .issues
+        .iter()
+        .filter(|i| i.code == IssueCode::NotGuillotineCuttable)
+        .filter_map(|i| match i.location {
+            IssueLoc::Layout { id } => Some(id),
+            _ => None,
+        })
+        .collect();
+    for sheet in &job.sheets {
+        let plans = job
+            .cut_plans
+            .iter()
+            .filter(|p| p.sheets.contains(&sheet.id))
+            .count();
+        let want = usize::from(!not_cuttable.contains(&sheet.id.layout));
+        assert_eq!(plans, want, "plans of sheet {:?}", sheet.id);
+    }
+    for plan in &job.cut_plans {
+        for key in &plan.sheets {
+            let sheet = job
+                .sheets
+                .iter()
+                .find(|s| s.id == *key)
+                .expect("sheet of plan");
+            // A signature may span several sheets of its layout; its sheets are cut whole.
+            let signature = job
+                .signature_plan
+                .iter()
+                .any(|s| s.sheet.layout == key.layout);
+            // A freely turned page counts with its bounding box.
+            let trims: Vec<[f64; 4]> = sheet
+                .front
+                .placements
+                .iter()
+                .map(|p| {
+                    let r = p.trim_rect;
+                    [r.x0, r.y0, r.x1, r.y1]
+                })
+                .collect();
+            let r = sheet.paper_rect;
+            let mut stacks = vec![[r.x0, r.y0, r.x1, r.y1]];
+            let mut previous: Option<usize> = None;
+            let mut turns = 0;
+            for (i, cut) in plan.cuts.iter().enumerate() {
+                assert_eq!(cut.number as usize, i + 1, "numbering");
+                let (f, t) = (cut.line.from, cut.line.to);
+                // Axis 0: a vertical line at x; axis 1: a horizontal line at y.
+                let (axis, pos, lo, hi) = if (f.x - t.x).abs() < EPS {
+                    (0, f.x, f.y.min(t.y), f.y.max(t.y))
+                } else {
+                    assert!(
+                        (f.y - t.y).abs() < EPS,
+                        "cut {} is not straight",
+                        cut.number
+                    );
+                    (1, f.y, f.x.min(t.x), f.x.max(t.x))
+                };
+                let other = 1 - axis;
+                let hits: Vec<usize> = stacks
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, s)| {
+                        (s[other] - lo).abs() < EPS
+                            && (s[other + 2] - hi).abs() < EPS
+                            && s[axis] + EPS < pos
+                            && pos + EPS < s[axis + 2]
+                    })
+                    .map(|(n, _)| n)
+                    .collect();
+                assert_eq!(
+                    hits.len(),
+                    1,
+                    "cut {} must run through one stack",
+                    cut.number
+                );
+                let s = stacks.remove(hits[0]);
+                assert!(
+                    (cut.measure - (s[axis + 2] - pos)).abs() < EPS,
+                    "measure of cut {}",
+                    cut.number
+                );
+                let turned = previous.is_some_and(|a| a != axis);
+                assert_eq!(cut.turned, turned, "turned of cut {}", cut.number);
+                turns += u32::from(turned);
+                previous = Some(axis);
+                for t in &trims {
+                    let across = t[axis] + EPS < pos && pos + EPS < t[axis + 2];
+                    let along = t[other] + EPS < hi && lo + EPS < t[other + 2];
+                    assert!(!(across && along), "cut {} runs through a page", cut.number);
+                }
+                let (mut a, mut b) = (s, s);
+                a[axis + 2] = pos;
+                b[axis] = pos;
+                let holds = |p: &[f64; 4]| {
+                    trims.iter().any(|t| {
+                        t[0] + EPS < p[2]
+                            && p[0] + EPS < t[2]
+                            && t[1] + EPS < p[3]
+                            && p[1] + EPS < t[3]
+                    })
+                };
+                assert_eq!(
+                    cut.waste,
+                    !holds(&a) || !holds(&b),
+                    "waste of cut {}",
+                    cut.number
+                );
+                stacks.push(a);
+                stacks.push(b);
+            }
+            assert_eq!(plan.turns, turns, "turns");
+            if !signature {
+                for s in &stacks {
+                    let inside = trims
+                        .iter()
+                        .filter(|t| {
+                            t[0] + EPS < s[2]
+                                && s[0] + EPS < t[2]
+                                && t[1] + EPS < s[3]
+                                && s[1] + EPS < t[3]
+                        })
+                        .count();
+                    assert!(
+                        inside <= 1,
+                        "{inside} pages left together on {:?}",
+                        sheet.id
+                    );
+                }
+            }
+        }
+    }
+}

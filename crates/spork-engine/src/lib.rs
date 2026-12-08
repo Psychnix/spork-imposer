@@ -6,6 +6,7 @@
 //! [`ImposePlan::impose`] give the placed sheets.
 
 pub mod creep;
+mod cutplan;
 pub mod fold;
 mod folded;
 mod form;

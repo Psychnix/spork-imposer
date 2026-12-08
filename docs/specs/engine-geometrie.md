@@ -176,12 +176,25 @@
 - `copies` = ⌈Auflage ÷ Ergiebigkeit⌉ (ohne Auflage: 1). Auflage ist die größte Auflage der Produkte mit Seiten auf dem Bogen, auf einem Bogen ohne Seiten die des Layout-Produkts; `run_length` = `copies` + Zuschuss der Presse (fix + Prozent, aufgerundet).
 - Ergiebigkeit eines Bogens: wie oft die seltenste Seite auf dem Bogen steht, Vorder- und Rückseite zusammen gezählt, beim Umschlagen und Umstülpen mal 2. Eine Seite, die nur auf der Rückseite steht, zählt also mit. Ausgeblendete Nutzen zählen nicht; steht eine Seite nur auf ausgeblendeten Nutzen, gilt 1. Mehr als die Ergiebigkeit des Generators ergibt sich nie.
 - Nutzung = Fläche der belegten Endformate ÷ Papierfläche über alle Bogen; Abfall = Rest. Belegt ist ein sichtbarer Nutzen, der eine Seite zeigt oder zu einem Falzbogen gehört (auch Vakatseiten).
-- Schnitte = verschiedene Schnittpositionen je Bogen, bis der Schnittplan (5.20) sie genau zählt. Frei gedrehte Nutzen zählen nicht mit, wie bei den Schnittlinien des Bogens.
+- Schnitte = Schnitte des Schnittplans (9a) je Bogen. Lässt sich eine Form nicht mit der Planschneidemaschine zerlegen, zählen für ihre Bogen die verschiedenen Schnittpositionen der Nutzen; frei gedrehte zählen dann nicht mit, wie bei den Schnittlinien des Bogens.
 - Formen/Platten: je Bogen eine Form, mit eigener Rückseite zwei. Sind Farben des Teils bekannt, zählen Platten je Farbe.
+
+## 9a. Schnittplan (5.20)
+- Je Form ein Plan für die Planschneidemaschine (Guillotine): Jeder Schnitt geht gerade ganz durch den Stapel, der gerade in der Maschine liegt. Bogen derselben Form teilen ihren Plan (`ImposedJob.cut_plans`, mit den Bogen, die ihn nutzen).
+- Stücke: die sichtbaren Nutzen der Vorderseite (beim Umschlagen und Umstülpen beide Hälften). Ein frei gedrehter Nutzen ist das Rechteck um seinen gedrehten Endformatrahmen: Die Maschine schneidet dieses Rechteck heraus, den Rest schneidet man von Hand. Bei Signaturen sind die Stücke die Falzbogen: je Position die Fläche eines Falzbogens mit seinen Rändern; die Seiten trennt erst der Beschnitt nach dem Binden.
+- Zerlegung, rekursiv:
+  1. **Randschnitte:** zuerst die Ränder des Bogens bis an das Rechteck um alle Stücke, in einer Richtung, dann in der anderen.
+  2. **Streifen:** Der Stapel zerfällt in der aktuellen Richtung an jeder Lücke, die kein Stück kreuzt, in Gruppen. Zwischen zwei Gruppen liegt ein Schnitt, mit Steg zwei (der Steg ist Abfall). Lässt sich in der aktuellen Richtung nichts trennen, wird gewendet.
+  3. **Nutzen:** Jede Gruppe wird gewendet und in der anderen Richtung genauso zerlegt, erst an ihren Rändern, dann an ihren Lücken, bis jedes Stück allein ist.
+  - Lässt sich eine Gruppe mit mehreren Stücken in keiner Richtung trennen, meldet die Engine `W_NOT_GUILLOTINE_CUTTABLE` am Layout; die Form hat dann keinen Plan.
+- Reihenfolge: In einer Richtung laufen die Schnitte von der niedrigen Seite (links, unten) zur hohen; die hohe Seite liegt am Sattel. **Maß ab Sattel** = hohe Kante des Stapels − Schnittposition; es nimmt in einer Folge ab. Was vor dem Messer liegt, ist die nächste Gruppe oder Abfall; nur der Randschnitt an der hohen Seite lässt den Abfall am Sattel. Die Gruppen kommen danach der Reihe nach von unten bzw. links.
+- **Wendungen:** Ein Schnitt ist gewendet, wenn seine Richtung von der des vorigen Schnitts abweicht. Die Engine rechnet den Plan mit senkrechten und mit waagerechten Randschnitten zuerst und nimmt den mit weniger Wendungen, dann weniger Schnitten, bei Gleichstand senkrecht zuerst.
+- Jeder Schnitt trägt Nummer (ab 1), Linie auf dem Bogen über den ganzen Stapel, Maß ab Sattel, ob davor gewendet wird und ob er Abfall abtrennt (Rand oder Steg).
+- Toleranz: Kanten, die höchstens 0,001 pt auseinanderliegen, gelten als gleich; Nutzen, die aneinanderstoßen, trennt ein Schnitt.
 
 ## 10. Meldungen
 - Anschnitt, der an einem Nachbarn gekappt wird, meldet `W_BLEED_CLIPPED_BY_NEIGHBOR` einmal je Layout. An der Bundkante einer Signaturseite ist das so gewollt und wird nicht gemeldet, bei gefalzten Produkten an jedem Falz (7f).
 - Größenabweichungen stehen in pt mit zwei Nachkommastellen; was auf null rundet, steht als `0.00`.
 - `I_MIXED_PAGE_SIZES` erscheint je Layout einmal (8).
 - Seitenbezogene Meldungen (`W_SCALED`, `W_PAGE_SIZE_MISMATCH`, `W_BLEED_MISSING`, `I_TRIMBOX_FALLBACK`) erscheinen je Seite einmal, auch wenn sie mehrfach steht.
-- Nicht aus der Engine: Die Prüfcodes zu Quellen (`W_PDFX_NOT_LABELED`, `W_MIXED_OUTPUT_INTENTS`, `W_LOW_RES_IMAGE`, `W_RGB_CONTENT`, `W_FONT_NOT_EMBEDDED`, `W_SPOT_NAME_CONFLICT`, `W_TRANSPARENCY_FOR_PDFX1A` und die `I_SOURCE_*`) kommen aus der Analyse (M3), `E_SOURCE_ENCRYPTED` vom Aufrufer der Analyse, wenn sie eine Quelle ohne passendes Passwort nicht öffnen kann (Fehler `Password`); die Engine sieht nur analysierte Quellen. `W_NOT_GUILLOTINE_CUTTABLE` folgt mit dem Schnittplan (5.20), `W_SPINE_WIDTH_CHANGED` und `W_SPINE_WIDTH_MISMATCH` stehen in 7g.
+- Nicht aus der Engine: Die Prüfcodes zu Quellen (`W_PDFX_NOT_LABELED`, `W_MIXED_OUTPUT_INTENTS`, `W_LOW_RES_IMAGE`, `W_RGB_CONTENT`, `W_FONT_NOT_EMBEDDED`, `W_SPOT_NAME_CONFLICT`, `W_TRANSPARENCY_FOR_PDFX1A` und die `I_SOURCE_*`) kommen aus der Analyse (M3), `E_SOURCE_ENCRYPTED` vom Aufrufer der Analyse, wenn sie eine Quelle ohne passendes Passwort nicht öffnen kann (Fehler `Password`); die Engine sieht nur analysierte Quellen. `W_NOT_GUILLOTINE_CUTTABLE` steht in 9a, `W_SPINE_WIDTH_CHANGED` und `W_SPINE_WIDTH_MISMATCH` stehen in 7g.

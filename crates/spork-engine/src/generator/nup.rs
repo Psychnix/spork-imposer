@@ -188,6 +188,7 @@ pub(super) fn grid_block(
         folds: Vec::new(),
         absolute: false,
         split_gap: (gap_x, gap_y),
+        pieces: Vec::new(),
     }
 }
 

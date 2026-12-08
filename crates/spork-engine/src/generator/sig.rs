@@ -756,6 +756,8 @@ fn sheet_block(
         absolute: false,
         // The turned half of work and turn or tumble is another copy: a cut gutter apart.
         split_gap: (cell.cut_gutter_v.to_pt(), cell.cut_gutter_h.to_pt()),
+        // The guillotine cuts the signature sheet out whole.
+        pieces: vec![Rect::new(0.0, 0.0, xs[nc], ys[nr])],
     }
 }
 
@@ -838,11 +840,13 @@ fn n_up_block(single: &Block, n_up: Grid, head: Quadrant, cell: &StripCellParams
     let towards_low = matches!(head, Quadrant::R180 | Quadrant::R270);
     let mut slots = Vec::new();
     let mut folds = Vec::new();
+    let mut pieces = Vec::new();
     for r in 0..rows {
         for c in 0..cols {
             let x = f64::from(c) * (s.w + gap_x);
             let from_bottom = rows - 1 - r;
             let y = f64::from(from_bottom) * (s.h + gap_y);
+            pieces.push(Rect::new(x, y, x + s.w, y + s.h));
             let index = if vertical { from_bottom } else { c };
             let turned = head_to_head && ((index % 2 == 1) != towards_low);
             let place = |p: Point| {
@@ -881,6 +885,7 @@ fn n_up_block(single: &Block, n_up: Grid, head: Quadrant, cell: &StripCellParams
         folds,
         absolute: false,
         split_gap: (gap_x, gap_y),
+        pieces,
     }
 }
 

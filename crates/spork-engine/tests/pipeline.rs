@@ -425,8 +425,8 @@ fn statistics() {
     assert_eq!(stats.sides, 2);
     assert!((stats.utilization - 1.0).abs() < 1e-9);
     assert!(stats.waste_area.abs() < 1e-6);
-    // Three vertical and three horizontal cut positions per sheet.
-    assert_eq!(stats.cuts, 12);
+    // The cut plan of each sheet: no trims, one cut between the rows, one through each row.
+    assert_eq!(stats.cuts, 6);
 }
 
 #[test]
@@ -719,8 +719,8 @@ fn manual_slots_keep_the_page_numbers() {
 }
 
 #[test]
-fn freely_turned_slots_are_no_guillotine_cuts() {
-    let cuts = |rotation: f64| {
+fn a_freely_turned_slot_is_cut_out_as_its_bounding_box() {
+    let job = |rotation: f64| {
         let t = TestJob::new(2, (90.0, 50.0), 0.0).layout(
             Generator::Manual {
                 slots: vec![
@@ -743,11 +743,30 @@ fn freely_turned_slots_are_no_guillotine_cuts() {
             (320.0, 225.0),
             WorkStyle::Simplex,
         );
-        t.impose().stats.cuts
+        t.impose()
     };
-    // Two upright slots apart: four cut positions each; a turned one adds none.
-    assert_eq!(cuts(0.0), 8);
-    assert_eq!(cuts(30.0), 4);
+    let (upright, turned) = (job(0.0), job(30.0));
+    assert_cut_plans(&upright);
+    assert_cut_plans(&turned);
+    // Trims, the gap between the slots, then each slot to its edge: the same eight cuts; for
+    // the turned slot they run along its bounding box, the rest is cut by hand.
+    assert_eq!(upright.stats.cuts, 8);
+    assert_eq!(turned.stats.cuts, 8);
+    let bounds = turned.sheets[0].front.placements[1].trim_rect;
+    let at: Vec<f64> = turned.cut_plans[0]
+        .cuts
+        .iter()
+        .map(|c| {
+            if approx(c.line.from.x, c.line.to.x) {
+                c.line.from.x
+            } else {
+                c.line.from.y
+            }
+        })
+        .collect();
+    for edge in [bounds.x0, bounds.y0, bounds.x1, bounds.y1] {
+        assert!(at.iter().any(|v| approx(*v, edge)), "{edge} not in {at:?}");
+    }
 }
 
 #[test]
@@ -925,4 +944,89 @@ fn a_doubled_manual_form_sized_by_the_layout_holds_both_halves() {
         "{:?}",
         job.issues
     );
+}
+
+#[test]
+fn sheets_of_one_form_share_one_cut_plan() {
+    let job = TestJob::new(10, (148.0, 210.0), 3.0)
+        .layout(
+            nup(2, 2, 148.0, 210.0, DuplexMode::Off),
+            (320.0, 450.0),
+            WorkStyle::Simplex,
+        )
+        .impose();
+    assert_cut_plans(&job);
+    assert_eq!(job.cut_plans.len(), 1);
+    let plan = &job.cut_plans[0];
+    let keys: Vec<_> = job.sheets.iter().map(|s| s.id).collect();
+    assert_eq!(plan.sheets, keys);
+    // Trims left and right, then bottom and top; the rows; each row into its two pages.
+    let measures: Vec<f64> = plan.cuts.iter().map(|c| c.measure / MM).collect();
+    let want = [308.0, 12.0, 435.0, 15.0, 210.0, 148.0, 148.0];
+    assert!(
+        measures.iter().zip(want).all(|(m, w)| (m - w).abs() < 1e-6) && measures.len() == 7,
+        "{measures:?}"
+    );
+    let flags: Vec<(bool, bool)> = plan.cuts.iter().map(|c| (c.turned, c.waste)).collect();
+    assert_eq!(
+        flags,
+        [
+            (false, true),
+            (false, true),
+            (true, true),
+            (false, true),
+            (false, false),
+            (true, false),
+            (false, false),
+        ]
+    );
+    assert_eq!(plan.turns, 2);
+    assert_eq!(job.stats.cuts, 3 * 7);
+}
+
+#[test]
+fn a_pinwheel_of_slots_cannot_be_cut_with_the_guillotine() {
+    use spork_geom::Rotation;
+    let slot = |n: u128, (x, y): (f64, f64), turned: bool| {
+        let (w, h) = if turned { (20.0, 40.0) } else { (40.0, 20.0) };
+        SlotDef {
+            id: SlotId(id(500 + n)),
+            trim_rect: LengthRect {
+                x0: Length::mm(10.0 + x),
+                y0: Length::mm(10.0 + y),
+                x1: Length::mm(10.0 + x + w),
+                y1: Length::mm(10.0 + y + h),
+            },
+            rotation: Rotation::Quadrant(if turned { Quadrant::R90 } else { Quadrant::R0 }),
+            bleed: Default::default(),
+            content: SlotContent::Assigned { index: n as u32 },
+            crop_marks: Default::default(),
+            label: None,
+        }
+    };
+    // Every straight line through the block runs through one of the four slots.
+    let t = TestJob::new(4, (40.0, 20.0), 0.0).layout(
+        Generator::Manual {
+            slots: vec![
+                slot(0, (0.0, 0.0), false),
+                slot(1, (40.0, 0.0), true),
+                slot(2, (20.0, 40.0), false),
+                slot(3, (0.0, 20.0), true),
+            ],
+        },
+        (320.0, 225.0),
+        WorkStyle::Simplex,
+    );
+    let job = t.impose();
+    assert_cut_plans(&job);
+    assert!(job.cut_plans.is_empty());
+    let found: Vec<_> = job
+        .issues
+        .iter()
+        .filter(|i| i.code == IssueCode::NotGuillotineCuttable)
+        .collect();
+    assert_eq!(found.len(), 1, "{:?}", job.issues);
+    // Without a plan the sheet counts its distinct cut positions: 0, 20, 40 and 60 mm
+    // from the block corner in each direction.
+    assert_eq!(job.stats.cuts, 8);
 }

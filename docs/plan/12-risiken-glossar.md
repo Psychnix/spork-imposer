@@ -100,6 +100,11 @@
 | Kleine Lage | Small signature | Lage mit weniger Seiten als die größte Lage des Plans; ihr Platz ist Ende, Mitte oder Anfang |
 | Ergiebigkeit | Yield | Exemplare je Druckbogen |
 | Zuschuss | Overs / Makeready allowance | Zusätzliche Bogen für Einrichten und Ausschuss |
+| Planschneidemaschine | Guillotine (cutter) | Schneidet einen Bogenstapel mit geradem Messer ganz durch |
+| Schnittplan | Cut plan | Folge der Schnitte, die einen Bogen in seine Nutzen zerlegt, mit Maßen ab Sattel und Wendungen |
+| Sattel | Back gauge | Anschlag der Planschneidemaschine, an dem der Stapel liegt; das Maß ab Sattel ist der Abstand zum Messer |
+| Randschnitt | Trim cut | Schnitt, der den Rand des Bogens bis an die Nutzen abtrennt |
+| Wendung (Schneiden) | Turn (cutting) | Drehen des Stapels um 90°, um in der anderen Richtung zu schneiden |
 | Druckauflage | Run length | Zu druckende Bogenzahl inklusive Zuschuss |
 | Doppelnutzen | Two-up production | Derselbe Falzbogen zweimal auf dem Druckbogen |
 | Kommen und Gehen | Come-and-go | Zwei Exemplare Kopf an Fuß in einem Durchgang |
