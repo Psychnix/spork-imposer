@@ -544,6 +544,7 @@ fn signatures(cell: StripCellParams) -> TestJob {
             collect: Collect::Gathering,
             sheets_per_section: Count::Auto,
             signature_plan: SignaturePlan::default(),
+            blanks: Default::default(),
             cell,
         },
         (400.0, 300.0),

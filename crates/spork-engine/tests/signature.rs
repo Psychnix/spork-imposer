@@ -11,8 +11,8 @@ use spork_geom::{Length, Side};
 use spork_model::common::{Count, Grain, Grid};
 use spork_model::job::Binding;
 use spork_model::layout::{
-    AssignRule, BlockContent, Collect, CreepAmount, CreepMethod, CreepSettings, Generator,
-    LeafFrom, LeafIndex, OrientationPolicy, PlanWeights, SignaturePlan, SmallSignatures,
+    AssignRule, BlankPlacement, BlockContent, Collect, CreepAmount, CreepMethod, CreepSettings,
+    Generator, LeafFrom, LeafIndex, OrientationPolicy, PlanWeights, SignaturePlan, SmallSignatures,
     StripCellParams, WorkStyle,
 };
 use spork_model::library::{Coating, Paper, PaperThickness};
@@ -74,6 +74,7 @@ struct Sig {
     collect: Collect,
     sheets: Count,
     plan: SignaturePlan,
+    blanks: BlankPlacement,
     cell: StripCellParams,
 }
 
@@ -86,6 +87,7 @@ impl Sig {
             collect: Collect::Gathering,
             sheets: Count::Auto,
             plan: SignaturePlan::default(),
+            blanks: BlankPlacement::End,
             cell: StripCellParams::default(),
         }
     }
@@ -98,6 +100,7 @@ impl Sig {
             collect: self.collect,
             sheets_per_section: self.sheets,
             signature_plan: self.plan.clone(),
+            blanks: self.blanks.clone(),
             cell: self.cell,
         }
     }
@@ -390,6 +393,85 @@ fn blanks_close_the_last_signature() {
     let last = &out.signature_plan[1];
     assert_eq!(last.pages.iter().filter(|p| p.is_some()).count(), 2);
     assert!(last.pages[2..].iter().all(Option::is_none));
+}
+
+/// Page numbers of the signatures in reading order; `None` for blanks.
+fn reading(out: &ImposedJob) -> Vec<Option<usize>> {
+    out.signature_plan
+        .iter()
+        .flat_map(|s| &s.pages)
+        .map(|p| p.map(|id| (id.0.as_u128() - 1_000) as usize + 1))
+        .collect()
+}
+
+/// Every page placed once, wherever the blanks are.
+fn assert_placed_once(out: &ImposedJob, pages: usize) {
+    let mut all: Vec<usize> = out
+        .sheets
+        .iter()
+        .flat_map(|s| {
+            pages_of(&s.front.placements)
+                .into_iter()
+                .chain(pages_of(back(s)))
+        })
+        .filter(|&n| n > 0)
+        .collect();
+    all.sort_unstable();
+    assert_eq!(all, (1..=pages).collect::<Vec<_>>());
+}
+
+#[test]
+fn blanks_before_the_last_page_keep_the_back_cover_outside() {
+    let mut sig = Sig::new(f8());
+    sig.collect = Collect::Inserting;
+    sig.blanks = BlankPlacement::BeforeLast;
+    let out = job(10, &sig, &[], (700.0, 500.0)).impose();
+    assert_eq!(out.stats.blank_pages, 6);
+    // The outer signature holds pages 1–4, three blanks and page 10 as its last page.
+    let outer: Vec<Option<usize>> = reading(&out)[..8].to_vec();
+    assert_eq!(
+        outer,
+        [
+            Some(1),
+            Some(2),
+            Some(3),
+            Some(4),
+            None,
+            None,
+            None,
+            Some(10)
+        ]
+    );
+    let inner: Vec<Option<usize>> = reading(&out)[8..].to_vec();
+    assert_eq!(
+        inner,
+        [
+            Some(5),
+            Some(6),
+            Some(7),
+            Some(8),
+            Some(9),
+            None,
+            None,
+            None
+        ]
+    );
+    assert_placed_once(&out, 10);
+}
+
+#[test]
+fn blanks_go_to_the_given_page_numbers() {
+    let mut sig = Sig::new(f8());
+    // Page 30 is past the end; the four blanks left over close the last signature.
+    sig.blanks = BlankPlacement::At {
+        positions: vec![3, 2, 30],
+    };
+    let out = job(10, &sig, &[], (700.0, 500.0)).impose();
+    let mut expected = vec![Some(1), None, None];
+    expected.extend((2..=10).map(Some));
+    expected.extend([None; 4]);
+    assert_eq!(reading(&out), expected);
+    assert_placed_once(&out, 10);
 }
 
 #[test]

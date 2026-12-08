@@ -513,6 +513,63 @@
         }
       ]
     },
+    "BlankPlacement": {
+      "description": "Where the blank pages go that fill the last signature (plan 5.4).",
+      "oneOf": [
+        {
+          "description": "After the last page.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "end"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "Before the last page, so that the last page stays the last (the back cover).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "before_last"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "At these page numbers of the part, from 1; blanks left over go at the end.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "at"
+            },
+            "positions": {
+              "description": "Page numbers.",
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "format": "uint32",
+                "minimum": 0
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "positions"
+          ]
+        }
+      ]
+    },
     "BlankSlots": {
       "description": "Where free slots go in cut and stack.",
       "oneOf": [
@@ -1648,6 +1705,10 @@
           "description": "Folded signatures.",
           "type": "object",
           "properties": {
+            "blanks": {
+              "description": "Where added blank pages go.",
+              "$ref": "#/$defs/BlankPlacement"
+            },
             "block_content": {
               "description": "What fills further signature positions.",
               "$ref": "#/$defs/BlockContent",

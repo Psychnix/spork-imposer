@@ -159,6 +159,7 @@ fn signatures(scheme: &FoldScheme, collect: Collect) -> Generator {
         collect,
         sheets_per_section: Count::Auto,
         signature_plan: SignaturePlan::default(),
+        blanks: Default::default(),
         cell: StripCellParams {
             trim_head: Length::mm(3.0),
             trim_foot: Length::mm(4.0),

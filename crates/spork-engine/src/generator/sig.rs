@@ -15,8 +15,8 @@ use spork_model::common::{Count, Grain, Grid};
 use spork_model::imposed::Line;
 use spork_model::job::{Binding, ReadingDirection, SizeSpec};
 use spork_model::layout::{
-    BlockContent, Collect, CreepAmount, CreepMethod, CreepSettings, LeafFrom, OrientationPolicy,
-    SignaturePlan, StripCellParams, WorkStyle,
+    BlankPlacement, BlockContent, Collect, CreepAmount, CreepMethod, CreepSettings, LeafFrom,
+    OrientationPolicy, SignaturePlan, StripCellParams, WorkStyle,
 };
 use spork_model::marks::{FoldAxis, FoldScheme, PanelWidth, PanelWidthRule};
 use spork_model::{AssetId, Issue, IssueCode, IssueLoc};
@@ -35,6 +35,7 @@ pub(super) struct Params<'a> {
     pub collect: Collect,
     pub sheets_per_section: Count,
     pub plan: &'a SignaturePlan,
+    pub blanks: &'a BlankPlacement,
     pub cell: &'a StripCellParams,
 }
 
@@ -273,12 +274,14 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params<'_>, issues: &mut Vec<Issue
         unit.zero = creep.zero(max);
     }
     let total = capacity;
+    let order = with_blanks(ctx.assigned, total as usize, p.blanks);
     let fill = |unit: &Unit<'_>, folio: u32| -> Fill {
         let pos = unit.position(folio, p.collect, total) as usize;
-        let mut fill = ctx
-            .assigned
+        let mut fill = order
             .get(pos)
-            .map_or_else(Fill::default, |&page| fill_of(ctx, page));
+            .copied()
+            .flatten()
+            .map_or_else(Fill::default, |page| fill_of(ctx, page));
         let leaf = ((folio - 1) / 2) as usize;
         let depth = unit.base + depths[&unit.scheme.id].0.get(leaf).copied().unwrap_or(0);
         fill.creep = creep.compensation(depth, unit.zero);
@@ -396,6 +399,36 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params<'_>, issues: &mut Vec<Issue
         signatures,
         blanks: total - needed.min(total),
     }
+}
+
+/// The pages of the part in reading order with the blank pages that fill `total` places, at
+/// the places `placement` gives.
+fn with_blanks(assigned: &[usize], total: usize, placement: &BlankPlacement) -> Vec<Option<usize>> {
+    let blanks = total.saturating_sub(assigned.len());
+    let mut out: Vec<Option<usize>> = assigned.iter().copied().map(Some).collect();
+    match placement {
+        BlankPlacement::End => {}
+        BlankPlacement::BeforeLast => {
+            let at = out.len().saturating_sub(1);
+            out.splice(at..at, std::iter::repeat_n(None, blanks));
+        }
+        BlankPlacement::At { positions } => {
+            let mut at: Vec<usize> = positions
+                .iter()
+                .map(|&p| p as usize)
+                .filter(|&p| (1..=total).contains(&p))
+                .collect();
+            at.sort_unstable();
+            at.dedup();
+            // In ascending order each blank lands on its page number.
+            for p in at.into_iter().take(blanks) {
+                let i = (p - 1).min(out.len());
+                out.insert(i, None);
+            }
+        }
+    }
+    out.resize(total, None);
+    out
 }
 
 /// Creep compensation of a layout (plan 5.11).

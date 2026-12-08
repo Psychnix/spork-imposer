@@ -254,6 +254,7 @@ pub(crate) fn run(ctx: &Context<'_>, issues: &mut Vec<Issue>) -> Generated {
             collect,
             sheets_per_section,
             signature_plan,
+            blanks,
             cell,
         } => sig::generate(
             ctx,
@@ -264,6 +265,7 @@ pub(crate) fn run(ctx: &Context<'_>, issues: &mut Vec<Issue>) -> Generated {
                 collect: *collect,
                 sheets_per_section: *sheets_per_section,
                 plan: signature_plan,
+                blanks,
                 cell,
             },
             issues,

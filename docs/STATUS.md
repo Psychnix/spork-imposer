@@ -4,12 +4,13 @@
 
 ## Aktuell
 - **Meilenstein:** M5 Engine II: Optimierung & Spezialfälle (Block A, **Opus**), begonnen 2026-12-08. Danach Halt an Abnahmepunkt 2.
-- **Gerade:** 5.4 Vakat-Strategien und Umschlag mit Rückenbreite, danach 5.20 Schnittplan, 5.9 Sammelformen, 5.10 Kacheln, 5.14 Auto-Planung, 5.15 Passer, 5.17 VDP.
+- **Gerade:** 5.4 Umschlag mit Rückenbreite, danach 5.20 Schnittplan, 5.9 Sammelformen, 5.10 Kacheln, 5.14 Auto-Planung, 5.15 Passer, 5.17 VDP.
 - **Blockiert:** Der JDF-Falzkatalog als Testorakel (M4, 5.3 Punkt 6, 9.2 #4) braucht die JDF-Spezifikation von CIP4. Die Umgebung lässt `www.cip4.org` und `cip4.atlassian.net` zu, der Abruf wurde in der Sitzung aber nicht freigegeben. Lösung: die Spezifikation (PDF) ins Repo-Umfeld legen oder den Abruf erlauben.
 - **M5 bisher:**
   - 2026-12-08 – Begonnen. Bestandsaufnahme: Die Zuordnungsregeln aus 5.16 (Bereich, Format, Bogenzahl) gibt es seit M4; es fehlte Katalog B08.
   - 2026-12-08 – **Gemischte Endformate (B08, 5.16):** `sizes::size_groups` ordnet die Seiten eines Layouts nach Endformat (0,5 mm Toleranz). Ein Layout mit gleichen Nutzen und Seiten mehrerer Endformate meldet `I_MIXED_PAGE_SIZES` (Texte DE/EN). `sizes::split_by_size` teilt es in ein Layout je Endformat, mit Formatregel und passender Nutzengröße (Spec Geometrie 8).
   - 2026-12-08 – **Signaturplan „Auto“ (C07, 5.4):** Neben dem Schema des Layouts nennt der Plan weitere erlaubte Schemata. Die Engine wählt exakt (dynamische Programmierung) den Plan mit den kleinsten gewichteten Kosten aus Leerseiten, Formen, Lagen und kleinen Lagen. Schemata, die nicht auf den Bogen passen, fallen weg. Kleine Lagen stehen am Ende, in der Mitte oder am Anfang, beim Ineinanderstecken standardmäßig innen. Golden-Job `sig-auto-plan-52` (Spec Geometrie 7b, Glossar).
+  - 2026-12-08 – **Vakat-Strategien (C07, 5.4):** Leerseiten stehen am Ende, vor der letzten Seite (U4 bleibt U4) oder auf genannten Seitenzahlen, übrige am Ende (Spec Geometrie 7b).
 
 ## Erledigt
 Einzelheiten zu M0 und M1: `docs/status-archive/2026-12-m0-m1.md`, zu M2: `docs/status-archive/2026-12-m2.md`, zu M3: `docs/status-archive/2026-12-m3.md`, zu M4: `docs/status-archive/2026-12-m4.md`.

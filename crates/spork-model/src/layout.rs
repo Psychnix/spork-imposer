@@ -241,6 +241,9 @@ pub enum Generator {
         /// Which schemes in which order.
         #[serde(default)]
         signature_plan: SignaturePlan,
+        /// Where added blank pages go.
+        #[serde(default, skip_serializing_if = "is_default")]
+        blanks: BlankPlacement,
         /// Margins and bleed of the page cells.
         #[serde(default)]
         cell: StripCellParams,
@@ -436,6 +439,22 @@ impl Default for SignaturePlan {
 
 fn is_default<T: Default + PartialEq>(value: &T) -> bool {
     *value == T::default()
+}
+
+/// Where the blank pages go that fill the last signature (plan 5.4).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum BlankPlacement {
+    /// After the last page.
+    #[default]
+    End,
+    /// Before the last page, so that the last page stays the last (the back cover).
+    BeforeLast,
+    /// At these page numbers of the part, from 1; blanks left over go at the end.
+    At {
+        /// Page numbers.
+        positions: Vec<u32>,
+    },
 }
 
 /// Where signatures smaller than the largest of the plan go.

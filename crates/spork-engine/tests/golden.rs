@@ -337,6 +337,7 @@ impl Sig {
             collect: self.collect,
             sheets_per_section: self.sheets,
             signature_plan: self.plan.clone(),
+            blanks: Default::default(),
             cell: self.cell,
         }
     }
@@ -1136,6 +1137,7 @@ golden!(folded_single_panels_gate_8, {
         collect: Collect::Gathering,
         sheets_per_section: Count::Auto,
         signature_plan: SignaturePlan::default(),
+        blanks: Default::default(),
         cell: StripCellParams {
             cut_gutter_h: mm(6.0),
             cut_gutter_v: mm(6.0),

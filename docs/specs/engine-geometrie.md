@@ -72,7 +72,11 @@
 ## 7b. Signaturen (5.3 Nr. 7, 5.4)
 - Das Falzschema kommt aus den Bibliotheks-Snapshots des Auftrags. Fehlt es, meldet die Engine `E_PRESET_MISSING`; das Layout bleibt leer, seine Seiten bleiben frei. Lässt sich das Schema nicht falzen, meldet sie `E_INVALID_VALUE` mit dem Grund.
 - Endformat der Seiten: das feste Endformat des Produkts, sonst das häufigste Endformat der Seiten des Layouts.
-- Signaturplan: Bei „Manuell“ kommen zuerst die genannten Schemata in ihrer Reihenfolge, danach das Schema des Layouts, bis alle Seiten Platz haben. Leerseiten füllen das Ende der Leserichtung auf (`I_BLANKS_ADDED`).
+- Signaturplan: Bei „Manuell“ kommen zuerst die genannten Schemata in ihrer Reihenfolge, danach das Schema des Layouts, bis alle Seiten Platz haben.
+- **Vakatseiten (`blanks`):** Was der Plan an Seiten mehr fasst, als das Layout hat, füllen Leerseiten (`I_BLANKS_ADDED` mit ihrer Zahl). Sie stehen in Leserichtung
+  - bei „Ende“ hinter der letzten Seite,
+  - bei „vor der letzten Seite“ zwischen vorletzter und letzter Seite; die letzte Seite bleibt die letzte (U4 bleibt U4) und steht beim Ineinanderstecken im äußeren Falzbogen,
+  - bei „an Positionen“ auf den genannten Seitenzahlen des Teils (ab 1, aufsteigend, doppelte und solche hinter dem Ende fallen weg). Gibt es weniger Leerseiten als Positionen, gelten die ersten; übrige Leerseiten stehen am Ende.
 - **Signaturplan „Auto“ (C07):** Die Engine wählt, wie oft sie jedes erlaubte Schema nimmt. Erlaubt sind das Schema des Layouts und die Schemata in `schemes` (etwa was die Falzmaschine kann), soweit ihr Block auf den Bogen passt. Passt der Bogen erst aus dem Layout, passt jeder Block. Fehlt ein Schema der Liste oder lässt es sich nicht falzen, meldet die Engine das wie oben und plant ohne es. Ohne weitere Schemata wiederholt „Auto“ das Schema des Layouts.
   - Eine Lage eines Schemas fasst dessen Seitenzahl mal Bogen je Lage. Kosten eines Plans mit den Gewichten aus `weights` (ganze Zahlen, Vorgabe in Klammern): Leerseiten (4) + Formen (2) + Lagen (1) + kleine Lagen (1). Klein ist eine Lage, die weniger Seiten fasst als die größte Lage des Plans.
   - Formen eines Schemas: Druckbogen mal Formen je Druckbogen. Druckbogen sind bei weiteren Falzbogen je Bogen ⌈Lagen × Bogen je Lage ÷ Positionen⌉, bei Doppelnutzen Lagen × Bogen je Lage. Eine Form je Druckbogen beim Schöndruck, Umschlagen, Umstülpen und Drehen; zwei beim Schön- und Widerdruck und im Perfektor.
