@@ -266,6 +266,19 @@ fn blanks_close_the_last_signature() {
     assert_eq!(added.len(), 1);
     assert_eq!(out.stats.blank_pages, 6);
     assert_eq!(out.sheets.len(), 2);
+    // Blank leaves take paper like printed ones: both sheets carry a full signature.
+    let leaves: f64 = out
+        .sheets
+        .iter()
+        .flat_map(|s| &s.front.placements)
+        .map(|p| p.trim_rect.width() * p.trim_rect.height())
+        .sum();
+    let paper: f64 = out
+        .sheets
+        .iter()
+        .map(|s| s.paper_rect.width() * s.paper_rect.height())
+        .sum();
+    assert!(approx(out.stats.utilization, leaves / paper));
     let last = &out.signature_plan[1];
     assert_eq!(last.pages.iter().filter(|p| p.is_some()).count(), 2);
     assert!(last.pages[2..].iter().all(Option::is_none));

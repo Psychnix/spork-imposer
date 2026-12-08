@@ -145,11 +145,12 @@
 ## 9. Auflage und Statistik
 - `copies` = ⌈Auflage ÷ Ergiebigkeit⌉ (ohne Auflage: 1). Auflage ist die größte Auflage der Produkte mit Seiten auf dem Bogen, auf einem Bogen ohne Seiten die des Layout-Produkts; `run_length` = `copies` + Zuschuss der Presse (fix + Prozent, aufgerundet).
 - Ergiebigkeit eines Bogens: wie oft die seltenste Seite auf dem Bogen steht, Vorder- und Rückseite zusammen gezählt, beim Umschlagen und Umstülpen mal 2. Eine Seite, die nur auf der Rückseite steht, zählt also mit. Ausgeblendete Nutzen zählen nicht; steht eine Seite nur auf ausgeblendeten Nutzen, gilt 1. Mehr als die Ergiebigkeit des Generators ergibt sich nie.
-- Nutzung = Fläche der belegten Endformate ÷ Papierfläche über alle Bogen; Abfall = Rest.
-- Schnitte = verschiedene Schnittpositionen je Bogen, bis der Schnittplan (5.20) sie genau zählt.
+- Nutzung = Fläche der belegten Endformate ÷ Papierfläche über alle Bogen; Abfall = Rest. Belegt ist ein sichtbarer Nutzen, der eine Seite zeigt oder zu einem Falzbogen gehört (auch Vakatseiten).
+- Schnitte = verschiedene Schnittpositionen je Bogen, bis der Schnittplan (5.20) sie genau zählt. Frei gedrehte Nutzen zählen nicht mit, wie bei den Schnittlinien des Bogens.
 - Formen/Platten: je Bogen eine Form, mit eigener Rückseite zwei. Sind Farben des Teils bekannt, zählen Platten je Farbe.
 
 ## 10. Meldungen
 - Anschnitt, der an einem Nachbarn gekappt wird, meldet `W_BLEED_CLIPPED_BY_NEIGHBOR` einmal je Layout. An der Bundkante einer Signaturseite ist das so gewollt und wird nicht gemeldet, bei gefalzten Produkten an jedem Falz (7f).
 - Größenabweichungen stehen in pt mit zwei Nachkommastellen; was auf null rundet, steht als `0.00`.
 - Seitenbezogene Meldungen (`W_SCALED`, `W_PAGE_SIZE_MISMATCH`, `W_BLEED_MISSING`, `I_TRIMBOX_FALLBACK`) erscheinen je Seite einmal, auch wenn sie mehrfach steht.
+- Nicht aus der Engine: Die Prüfcodes zu Quellen (`W_PDFX_NOT_LABELED`, `W_MIXED_OUTPUT_INTENTS`, `W_LOW_RES_IMAGE`, `W_RGB_CONTENT`, `W_FONT_NOT_EMBEDDED`, `W_SPOT_NAME_CONFLICT`, `W_TRANSPARENCY_FOR_PDFX1A` und die `I_SOURCE_*`) kommen aus der Analyse (M3), `E_SOURCE_ENCRYPTED` vom Aufrufer der Analyse, wenn sie eine Quelle ohne passendes Passwort nicht öffnen kann (Fehler `Password`); die Engine sieht nur analysierte Quellen. `W_NOT_GUILLOTINE_CUTTABLE` folgt mit dem Schnittplan (5.20), `W_SPINE_WIDTH_CHANGED` und `W_SPINE_WIDTH_MISMATCH` mit der Rückenbreite (5.4), beide in M5.

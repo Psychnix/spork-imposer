@@ -719,6 +719,38 @@ fn manual_slots_keep_the_page_numbers() {
 }
 
 #[test]
+fn freely_turned_slots_are_no_guillotine_cuts() {
+    let cuts = |rotation: f64| {
+        let t = TestJob::new(2, (90.0, 50.0), 0.0).layout(
+            Generator::Manual {
+                slots: vec![
+                    manual_slot(
+                        500,
+                        (20.0, 20.0),
+                        100.0,
+                        0.0,
+                        SlotContent::Assigned { index: 0 },
+                    ),
+                    manual_slot(
+                        501,
+                        (300.0, 300.0),
+                        100.0,
+                        rotation,
+                        SlotContent::Assigned { index: 1 },
+                    ),
+                ],
+            },
+            (320.0, 225.0),
+            WorkStyle::Simplex,
+        );
+        t.impose().stats.cuts
+    };
+    // Two upright slots apart: four cut positions each; a turned one adds none.
+    assert_eq!(cuts(0.0), 8);
+    assert_eq!(cuts(30.0), 4);
+}
+
+#[test]
 fn freely_turned_slots_overlap_as_printed() {
     let overlaps = |rotation: f64| {
         let t = TestJob::new(2, (90.0, 50.0), 0.0).layout(

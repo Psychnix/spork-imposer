@@ -904,13 +904,21 @@ fn stats(
             .front
             .iter()
             .zip(&plan.front)
+            // Taken: a slot showing a page or a leaf of a signature, blank or not.
             .filter(|(slot, fill)| {
-                !slot.hidden && fill.page.is_some_and(|p| pages.get(p).is_some())
+                !slot.hidden
+                    && (fill.page.is_some_and(|p| pages.get(p).is_some()) || fill.sig.is_some())
             })
             .map(|(slot, _)| slot.trim.width() * slot.trim.height())
             .sum();
         covered += used.min(area);
-        let lines = lines::cut_lines(form.front.iter().filter(|s| !s.hidden).map(|s| s.trim));
+        // As on the sheet: freely turned slots are cut apart by hand, not by the guillotine.
+        let lines = lines::cut_lines(
+            form.front
+                .iter()
+                .filter(|s| !s.hidden && s.free.is_none())
+                .map(|s| s.trim),
+        );
         s.cuts += lines::cut_positions(&lines);
     }
     s.utilization = if paper > 0.0 { covered / paper } else { 0.0 };
