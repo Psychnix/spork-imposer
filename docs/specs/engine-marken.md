@@ -12,15 +12,16 @@
 Jede Marke zeichnet ihre Geometrie in einem eigenen Koordinatensystem (Markenraum, pt, y nach oben). Die Drehung (`rotation`, auf der Rückseite `rotation_back`, sonst `rotation`) dreht die Geometrie im Uhrzeigersinn um den Ursprung des Markenraums. Danach bringt der Anker sie auf die Bogenseite. Der Versatz `offset` und die Verschiebung `shift` (Abschnitt 5) wirken wie unten je Anker beschrieben.
 
 ### 2.1 Flächenanker (`sheet`, `plate`, `printable_area`, `layout_block`)
-- Bezugsrechteck: `sheet` = Papier, `plate` = Platte (ohne Platte das Papier), `printable_area` = druckbarer Bereich, `layout_block` = umschließendes Rechteck aller sichtbaren Nutzen dieser Seite.
+- Bezugsrechteck: `sheet` = Papier, `plate` = Platte (ohne Platte das Papier), `printable_area` = druckbarer Bereich, `layout_block` = umschließendes Rechteck aller sichtbaren Nutzen dieser Seite (ein frei gedrehter Nutzen mit dem umschließenden Rechteck seines gedrehten Endformats).
 - Das umschließende Rechteck der gedrehten Geometrie wird **innen** an den Ankerpunkt gelegt: Ankerpunkt der Marke = Ankerpunkt des Bezugsrechtecks (z. B. `bottom_left`: linke untere Ecke auf linke untere Ecke).
 - Der Versatz zeigt **nach innen**: x bei Ankern der linken Spalte nach rechts, der rechten Spalte nach links; y bei Ankern der unteren Zeile nach oben, der oberen Zeile nach unten. In der mittleren Spalte zeigt x nach rechts, in der mittleren Zeile y nach oben. Negative Werte schieben nach außen.
 - Jede Bogenseite wird so betrachtet, wie sie dem Betrachter zugewandt ist; „links“ ist auf der Rückseite also die linke Kante der Rückseite.
 
 ### 2.2 Nutzen (`slot`)
 - Je sichtbarem, belegtem Nutzen eine Marke. Belegt heißt: Der Nutzen zeigt eine Seite oder gehört zu einem Falzbogen (auch Vakatseiten). Leere Nutzen am Ende eines Laufs tragen keine Marken.
-- `at: point`: Bezugsrechteck ist das Endformat des Nutzens in **Seitenlage** (Kopf oben). Ausrichtung und Versatz wie bei Flächenankern, danach dreht die Marke mit dem Nutzen (`turn`). Eine Fußzeile am Nutzen steht so immer lesbar zur Seite.
+- `at: point`: Bezugsrechteck ist das Endformat des Nutzens in **Seitenlage** (Kopf oben). Ausrichtung und Versatz wie bei Flächenankern, danach dreht die Marke mit dem Nutzen (`turn`, dann die freie Drehung um die Mitte des Endformats). Eine Fußzeile am Nutzen steht so immer lesbar zur Seite.
 - `at: corner_each`: je Ecke des Endformats eine Marke, in Bogenlage (ohne Drehung mit dem Nutzen). Das Rechteck der Marke liegt diagonal **außen** an der Ecke; der Versatz zeigt nach außen. Reihenfolge der Ecken: links unten, rechts unten, rechts oben, links oben.
+  - Bei einem frei gedrehten Nutzen sind es die Ecken des gedrehten Endformats, in derselben Reihenfolge vor der Drehung gezählt. „Außen“ heißt dann: in x und y jeweils von der Mitte des Endformats weg.
 
 ### 2.3 Bundrücken (`signature_spine`)
 - Je Falzbogen, dessen erste und letzte Seite auf dieser Seite nebeneinander liegen (äußerer Bogen einer Lage), eine Marke. Die Rückenlinie liegt mittig zwischen den Endformaten der ersten und letzten Seite und reicht über deren gemeinsame Länge.
@@ -80,10 +81,10 @@ Eine unbekannte Variable ist ein Fehler (`E_INVALID_VALUE`); die Marke entfällt
 ## 7. Markenarten
 Linienstärken ohne eigenes Feld: 0,25 pt. Farbe aus `color`; `per_separation` ist nur bei Farbkontrollstreifen erlaubt (sonst `E_INVALID_VALUE`, Registerfarbe).
 
-1. **Schnittmarken** (`crop`, nur Nutzen-Anker): je Ecke des Endformats zwei Striche auf den Kantenlinien nach außen, von `offset` bis `offset + length` ab der Ecke; der Ankerversatz schiebt nach außen. `at: point` mit einem Eckanker zeichnet nur diese Ecke (Seitenlage), andere Anker sind ungültig.
+1. **Schnittmarken** (`crop`, nur Nutzen-Anker): je Ecke des Endformats zwei Striche auf den Kantenlinien nach außen, von `offset` bis `offset + length` ab der Ecke; der Ankerversatz schiebt nach außen. `at: point` mit einem Eckanker zeichnet nur diese Ecke (Seitenlage), andere Anker sind ungültig. Bei einem frei gedrehten Nutzen entstehen die Striche am ungedrehten Endformat und drehen dann mit dem Nutzen; sie liegen also auf den gedrehten Kantenlinien.
 2. **Beschnittmarken** (`bleed`): wie Schnittmarken, an den Ecken des wirksamen Anschnitts (Clip des Nutzens, ohne Seite das Endformat).
 3. **Falzmarken** (`fold`, Anker `fold_line` oder `cut_line`): je Linienende ein Strich von 0 bis `length` im Markenraum (2.4), gestrichelt mit `dash` (Strich und Lücke gleich lang).
-4. **Unterdrückung** (Schnitt-, Beschnitt- und Falzmarken): Von jedem Strich entfällt, was in oder auf dem Rand des Inhalts eines anderen belegten Nutzens liegt (Clip, ohne Seite das Endformat). Ein Reststück kürzer als `length / 2` entfällt ganz. Gleiche und überlappende Striche auf einer Linie werden zusammengefasst. Alle Striche einer Marke und Seite bilden **eine** platzierte Marke.
+4. **Unterdrückung** (Schnitt-, Beschnitt- und Falzmarken): Von jedem Strich entfällt, was in oder auf dem Rand des Inhalts eines anderen belegten Nutzens liegt (Clip, ohne Seite das Endformat; bei einem frei gedrehten Nutzen das umschließende Rechteck des gedrehten Inhalts). Ein Reststück kürzer als `length / 2` entfällt ganz. Gleiche und überlappende Striche auf einer Linie werden zusammengefasst. Alle Striche einer Marke und Seite bilden **eine** platzierte Marke.
 5. **Flattermarken** (`collating`, Anker `signature_spine`): gefülltes Rechteck `w` quer zum Rücken und `h` entlang, mittig auf der Rückenlinie, Oberkante `p` unter dem Kopf mit `p = ((signature.index − 1) · step) mod (L − h)` (L = Rückenlänge; bei `L ≤ h` ist `p = 0`). Ein Text (`text`) steht in Inter, Größe 0,8·`w`, entlang des Rückens zum Fuß lesend, 1 mm unter dem Rechteck.
 6. **Passkreuze** (`registration`), Mitte im Ursprung, Kantenlänge `size`: `cross_circle` Kreuz über `size` und Kreis mit Durchmesser 0,6·`size`; `cross` nur das Kreuz; `circle` Kreise mit 0,6 und 0,3·`size`; `star` 36 Sektoren im Kreis mit Durchmesser `size`, jeder zweite gefüllt.
 7. **Mittenmarke** (`center_mark`): Strich der Länge `size`, 0,5 pt, quer zur Kante des Ankers: bei `left` und `right` waagrecht, bei allen anderen Ankern senkrecht. **Seitenmarke** (`side_lay`): gefülltes Rechteck `size` senkrecht zur seitlichen Kante des Ankers (rechte Spalte rechts, sonst links) und `size / 5` entlang. **Greifermarke** (`gripper`): gefülltes Dreieck, Basis `size` entlang der Kante (obere Zeile oben, sonst unten), Höhe `size / 2`, Spitze zur Kante.
@@ -100,7 +101,7 @@ Linienstärken ohne eigenes Feld: 0,25 pt. Farbe aus `color`; `per_separation` i
     - Je Farbe ein Vollton-Feld, danach je Stufe aus `tint_steps` (Prozent, in ihrer Reihenfolge) ein Feld mit diesem Tonwert.
     - Mit `gray_balance` folgen nach den Feldern von Schwarz Graubalance-Felder aus Cyan, Magenta und Gelb: je Stufe t eines mit C = t, M = Y = 0,8 · t (Verhältnis 50/40/40), ohne Stufen eines mit 50/40/40 %.
     - Jedes Feld wird eine eigene platzierte Marke in seiner Farbe (Prozessfarbe als CMYK, Sonderfarbe als Separation); `color` der Marke gilt nicht. Prüfungen (Abschnitt 8) gelten für den ganzen Streifen.
-13. **Bild- und PDF-Marken** (`image`, `pdf_mark`): Die Datei steht als Form auf dem Bogen, in natürlicher Größe und unverändert. Markenrechteck ist die CropBox der Seite (`pdf_mark`: Seite `page`, ab 1; `image`: das Bild als einseitiges PDF eingepackt, Auflösung aus der Datei, sonst 300 dpi).
+13. **Bild- und PDF-Marken** (`image`, `pdf_mark`): Die Datei steht als Form auf dem Bogen, in natürlicher Größe und unverändert. Markenrechteck ist die CropBox der Seite (`pdf_mark`: Seite `page`, ab 1; `image`: das Bild als einseitiges PDF eingepackt, Auflösung aus der Datei, sonst 300 dpi), so wie ein Betrachter die Seite zeigt: mit ihrer Drehung (`/Rotate`) und ihrer Einheit (`/UserUnit`). Eine Seite mit 90° Drehung steht also hochkant, wenn ihre MediaBox quer ist.
     - Die Seitenrahmen kennt die Engine aus der Analyse der Datei, die der Aufrufer mitgibt (`Input.mark_files`, Schlüssel ist der Pfad wie in der Marke). Fehlt sie, meldet die Engine `E_SOURCE_MISSING` (Argument `path`); fehlt die Seite, `E_PAGE_INDEX_OUT_OF_RANGE`. Die Marke entfällt in beiden Fällen.
     - `back: mirrored` spiegelt die Marke auf der Rückseite waagrecht in ihrem Rechteck. Bei Umschlagen und Umstülpen gibt es keine Rückseite (4), die Marke bleibt ungespiegelt.
     - `color` gilt nicht.
@@ -123,7 +124,7 @@ Linienstärken ohne eigenes Feld: 0,25 pt. Farbe aus `color`; `per_separation` i
 
 ## 8. Prüfungen
 - **Druckbarer Bereich:** Liegt eine Marke nicht ganz im druckbaren Bereich, wird sie dort gekappt und `W_MARK_CLIPPED` gemeldet: Striche (Schnitt, Beschnitt, Falz) schneidet die Engine selbst ab, andere Marken erhalten `PlacedMark.clip` = druckbarer Bereich. Liegt sie ganz außerhalb, entfällt sie (ebenfalls `W_MARK_CLIPPED`).
-- **Kollision:** Überlappt das Rechteck einer Marke (mit halber Linienstärke) den Inhalt eines Nutzens mit positiver Fläche, meldet die Engine `W_MARK_OVERLAPS_CONTENT`. Ausgenommen sind die unterdrückten Striche (7.4) und bei Nutzen-Ankern der Inhalt des eigenen Nutzens (eine Nummer auf dem Ticket ist gewollt).
+- **Kollision:** Überlappt das Rechteck einer Marke (mit halber Linienstärke) den Inhalt eines Nutzens (frei gedreht: das umschließende Rechteck des gedrehten Inhalts) mit positiver Fläche, meldet die Engine `W_MARK_OVERLAPS_CONTENT`. Ausgenommen sind die unterdrückten Striche (7.4) und bei Nutzen-Ankern der Inhalt des eigenen Nutzens (eine Nummer auf dem Ticket ist gewollt).
 - Jede Meldung einmal je Marke und Bogenseite.
 
 ## 9. Textvermessung

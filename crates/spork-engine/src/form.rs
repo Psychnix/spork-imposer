@@ -320,14 +320,8 @@ pub(crate) fn build(block: &Block, setup: &Setup, overrides: &[SlotOverride]) ->
                 (true, true) => (m.bottom, m.top) = (m.bottom.max(m.top), m.bottom.max(m.top)),
                 _ => {}
             }
-            let size = if block.absolute {
-                Size::new(
-                    block.size.w + m.left + m.right,
-                    block.size.h + m.bottom + m.top,
-                )
-            } else {
-                Size::new(form_size.w + m.horizontal(), form_size.h + m.vertical())
-            };
+            // Absolute blocks too: a doubled form needs room for its turned half.
+            let size = Size::new(form_size.w + m.horizontal(), form_size.h + m.vertical());
             (Rect::from_size(size), Some(m))
         }
         (None, SheetSizeSpec::Fixed { .. }) => unreachable!("fixed sizes give a paper"),

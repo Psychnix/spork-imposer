@@ -244,8 +244,11 @@ pub fn plan(input: &Input<'_>) -> ImposePlan {
             }
             number(&mut front, &mut back, form.doubled, &mut next_seq);
             marks.count_sheet(layout.id, part);
-            let yield_per_sheet = visible_yield(g.yield_per_sheet, &form.front, &front)
-                * if form.doubled { 2 } else { 1 };
+            let back_slots = form.back.as_deref().unwrap_or(&[]);
+            let yield_per_sheet = visible_yield(
+                g.yield_per_sheet,
+                [(&form.front[..], &front[..]), (back_slots, &back[..])],
+            ) * if form.doubled { 2 } else { 1 };
             let quantity = sheet_quantity(job, &pages, &front, &back, product);
             let copies = quantity.div_ceil(u64::from(yield_per_sheet)).max(1);
             let counter = in_part.entry(part).or_default();
@@ -500,10 +503,17 @@ impl ImposePlan {
             .iter()
             .zip(&shown)
             .map(|(p, (slot, fill))| Piece {
-                trim: p.trim_rect,
+                trim: slot.trim,
                 turn: slot.turn,
+                free: slot.free_turn(),
                 spine: slot.spine,
-                content: p.source.and_then(|_| p.clip.bounds()),
+                // The clip before the free rotation, so that it lines up with the trim.
+                content: p.source.and_then(|_| {
+                    let unturn = slot.free_turn().and_then(Transform::inverse);
+                    unturn
+                        .map_or_else(|| p.clip.clone(), |t| p.clip.transformed(t))
+                        .bounds()
+                }),
                 page: p.logical_page,
                 folio: p.folio,
                 source: p.source,
@@ -673,12 +683,15 @@ fn number(front: &mut [Fill], back: &mut [Fill], doubled: bool, next: &mut u64) 
 }
 
 /// Finished pieces per sheet: the generator's yield, but at most the fewest visible slots
-/// that show one of the sheet's pages, since hidden slots print nothing. At least one.
-fn visible_yield(planned: u32, slots: &[Slot], fills: &[Fill]) -> u32 {
+/// that show one of the sheet's pages on either side, since hidden slots print nothing and a
+/// page on the back alone is printed only as often as it stands there. At least one.
+fn visible_yield(planned: u32, sides: [(&[Slot], &[Fill]); 2]) -> u32 {
     let mut shown: BTreeMap<usize, u32> = BTreeMap::new();
-    for (slot, fill) in slots.iter().zip(fills) {
-        if let Some(page) = fill.page {
-            *shown.entry(page).or_default() += u32::from(!slot.hidden);
+    for (slots, fills) in sides {
+        for (slot, fill) in slots.iter().zip(fills) {
+            if let Some(page) = fill.page {
+                *shown.entry(page).or_default() += u32::from(!slot.hidden);
+            }
         }
     }
     shown

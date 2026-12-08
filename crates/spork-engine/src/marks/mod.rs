@@ -12,7 +12,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use spork_expr::{Chain, Context, DateTime, EvalOptions, Expression, MapContext, Value};
-use spork_geom::{Anchor9, EPS, Point, Quadrant, Rect, Side, Size, Transform};
+use spork_geom::{Anchor9, EPS, EffectiveBoxes, Point, Quadrant, Rect, Side, Size, Transform};
 use spork_model::analysis::SourceMeta;
 use spork_model::common::{LayoutId, PageId, PartId, SourceId};
 use spork_model::imposed::{
@@ -81,13 +81,15 @@ impl PartialEq for Measure {
 /// A slot of a sheet side as marks see it.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Piece {
-    /// Trim box on the sheet.
+    /// Trim box on the sheet, before a free rotation.
     pub trim: Rect,
     /// Head direction.
     pub turn: Quadrant,
+    /// Free rotation about the centre of the trim, if any.
+    pub free: Option<Transform>,
     /// Sheet edge towards the spine.
     pub spine: Option<spork_geom::Edge>,
-    /// Content on the sheet: the clip of a placed page.
+    /// Content: the clip of a placed page, before a free rotation.
     pub content: Option<Rect>,
     /// Logical page.
     pub page: Option<PageId>,
@@ -107,9 +109,29 @@ impl Piece {
         self.page.is_some() || self.sig.is_some()
     }
 
+    /// `r`, given before the free rotation, on the sheet (its bounding box when turned).
+    fn on_sheet(&self, r: Rect) -> Rect {
+        self.free.map_or(r, |t| t.apply_rect(r))
+    }
+
+    /// What the trim covers on the sheet.
+    fn footprint(&self) -> Rect {
+        self.on_sheet(self.trim)
+    }
+
     /// What neighbouring marks must keep clear of.
     fn obstacle(&self) -> Rect {
-        self.content.unwrap_or(self.trim)
+        self.on_sheet(self.content.unwrap_or(self.trim))
+    }
+
+    /// Content on the sheet, if the slot shows a page.
+    fn content_on_sheet(&self) -> Option<Rect> {
+        self.content.map(|c| self.on_sheet(c))
+    }
+
+    /// Before the free rotation, on the sheet → on the sheet.
+    fn turn_free(&self, p: Point) -> Point {
+        self.free.map_or(p, |t| t.apply(p))
     }
 
     /// Size of the page with the head up.
@@ -122,10 +144,17 @@ impl Piece {
         }
     }
 
-    /// Page frame (head up, origin at the lower left of the trim) to sheet.
-    fn page_to_sheet(&self) -> Transform {
+    /// Page frame (head up, origin at the lower left of the trim) to the sheet before the
+    /// free rotation.
+    fn page_to_trim(&self) -> Transform {
         Transform::quadrant_in_place(self.turn, self.page_size())
             .then(Transform::translate(self.trim.x0, self.trim.y0))
+    }
+
+    /// Page frame to sheet: marks at a slot turn with it, freely too.
+    fn page_to_sheet(&self) -> Transform {
+        let t = self.page_to_trim();
+        self.free.map_or(t, |f| t.then(f))
     }
 }
 
@@ -256,7 +285,7 @@ pub(crate) struct MarkData {
     /// CMYK alternates of the spot colours, the first definition in source order.
     alternates: BTreeMap<String, [f64; 4]>,
     /// CropBox of every page of each image and PDF mark file.
-    forms: BTreeMap<String, Vec<Rect>>,
+    forms: BTreeMap<String, Vec<EffectiveBoxes>>,
 }
 
 impl MarkData {
@@ -493,12 +522,8 @@ impl MarkData {
         self.forms = mark_files
             .iter()
             .map(|(path, meta)| {
-                let crops = meta
-                    .pages
-                    .iter()
-                    .map(|p| p.boxes.crop.unwrap_or(p.boxes.media))
-                    .collect();
-                (path.clone(), crops)
+                let boxes = meta.pages.iter().map(|p| p.boxes.effective()).collect();
+                (path.clone(), boxes)
             })
             .collect();
     }
@@ -731,7 +756,7 @@ impl Run<'_> {
             }
             (_, MarkAnchor::PrintableArea(at)) => self.boxed(self.sheet.printable, at),
             (_, MarkAnchor::LayoutBlock(at)) => {
-                if let Some(block) = side.pieces.iter().map(|p| p.trim).reduce(Rect::union) {
+                if let Some(block) = side.pieces.iter().map(Piece::footprint).reduce(Rect::union) {
                     self.boxed(block, at);
                 }
             }
@@ -872,19 +897,24 @@ impl Run<'_> {
                     self.place_site(&site, &ctx);
                 }
                 SlotAnchor::CornerEach => {
-                    for dir in CORNERS {
-                        let at = Point::new(
-                            if dir.0 < 0.0 {
+                    let c = piece.trim.center();
+                    for corner in CORNERS {
+                        // The corner as printed; the mark sits diagonally outside it, in sheet
+                        // orientation.
+                        let at = piece.turn_free(Point::new(
+                            if corner.0 < 0.0 {
                                 piece.trim.x0
                             } else {
                                 piece.trim.x1
                             },
-                            if dir.1 < 0.0 {
+                            if corner.1 < 0.0 {
                                 piece.trim.y0
                             } else {
                                 piece.trim.y1
                             },
-                        );
+                        ));
+                        let away = |d: f64| if d < 0.0 { -1.0 } else { 1.0 };
+                        let dir = (away(at.x - c.x), away(at.y - c.y));
                         let site = Site {
                             frame: Frame::Corner { at, dir },
                             offset,
@@ -1047,7 +1077,7 @@ impl Run<'_> {
             .iter()
             .enumerate()
             .filter(|(i, _)| !own.contains(i))
-            .filter_map(|(_, p)| p.content)
+            .filter_map(|(_, p)| p.content_on_sheet())
             .any(|c| overlaps(c, bounds));
         if hit {
             self.issue(IssueCode::MarkOverlapsContent, &[]);
@@ -1182,7 +1212,7 @@ impl Run<'_> {
                         return;
                     }
                     let p = piece
-                        .page_to_sheet()
+                        .page_to_trim()
                         .apply(anchor.point_on(Rect::from_size(piece.page_size())));
                     let c = piece.trim.center();
                     vec![(
@@ -1191,7 +1221,12 @@ impl Run<'_> {
                     )]
                 }
             };
-            let rect = if bleed { piece.obstacle() } else { piece.trim };
+            // Strokes along the edges before a free rotation, then turned with the slot.
+            let rect = if bleed {
+                piece.content.unwrap_or(piece.trim)
+            } else {
+                piece.trim
+            };
             let obstacles: Vec<Rect> = occupied
                 .iter()
                 .filter(|&&j| j != i)
@@ -1199,6 +1234,10 @@ impl Run<'_> {
                 .collect();
             for dir in dirs {
                 for s in strokes::corner(rect, dir, offset, length, shift) {
+                    let s = Seg {
+                        a: piece.turn_free(s.a),
+                        b: piece.turn_free(s.b),
+                    };
                     segs.extend(strokes::free(s, &obstacles, length / 2.0));
                 }
             }

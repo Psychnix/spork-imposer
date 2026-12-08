@@ -25,7 +25,7 @@
 - Umschlagen und Umstülpen drucken beide Seiten mit einer Form:
   - Der Generator beschreibt die **Schöndruckhälfte**.
   - Die Engine setzt die **Widerdruckhälfte** gespiegelt daneben, beim Umschlagen rechts, beim Umstülpen oben. Der Abstand der Hälften ist der Steg des Generators.
-  - Die ganze Form steht symmetrisch zur Wendeachse: beim Umschlagen waagerecht mittig auf dem Papier, beim Umstülpen senkrecht mittig. Die Ausrichtung gilt nur für die andere Achse. Bei Bogenformat aus dem Layout nehmen beide Ränder quer zur Wendeachse den größeren der beiden Werte.
+  - Die ganze Form steht symmetrisch zur Wendeachse: beim Umschlagen waagerecht mittig auf dem Papier, beim Umstülpen senkrecht mittig. Die Ausrichtung gilt nur für die andere Achse. Bei Bogenformat aus dem Layout nehmen beide Ränder quer zur Wendeachse den größeren der beiden Werte, und das Papier fasst beide Hälften, auch bei frei gesetzten Nutzen (manuelles Layout).
   - Die Ergiebigkeit verdoppelt sich.
 - Wenden in der Ebene (`WorkAndTwist`) wird vorerst wie Schöndruck allein behandelt.
 - Liefert der Generator Rückseiteninhalt (Duplex-Paare, Signaturen) und hat die Druckart keine Rückseite (Schöndruck allein, Wenden in der Ebene), meldet die Engine `E_INVALID_VALUE` (Feld `work_style`); das Layout bleibt leer, seine Seiten bleiben frei.
@@ -125,7 +125,7 @@
 
 ## 9. Auflage und Statistik
 - `copies` = ⌈Auflage ÷ Ergiebigkeit⌉ (ohne Auflage: 1). Auflage ist die größte Auflage der Produkte mit Seiten auf dem Bogen, auf einem Bogen ohne Seiten die des Layout-Produkts; `run_length` = `copies` + Zuschuss der Presse (fix + Prozent, aufgerundet).
-- Ergiebigkeit eines Bogens: wie oft die seltenste Seite auf der Vorderseite steht, beim Umschlagen und Umstülpen mal 2. Ausgeblendete Nutzen zählen nicht; steht eine Seite nur auf ausgeblendeten Nutzen, gilt 1.
+- Ergiebigkeit eines Bogens: wie oft die seltenste Seite auf dem Bogen steht, Vorder- und Rückseite zusammen gezählt, beim Umschlagen und Umstülpen mal 2. Eine Seite, die nur auf der Rückseite steht, zählt also mit. Ausgeblendete Nutzen zählen nicht; steht eine Seite nur auf ausgeblendeten Nutzen, gilt 1. Mehr als die Ergiebigkeit des Generators ergibt sich nie.
 - Nutzung = Fläche der belegten Endformate ÷ Papierfläche über alle Bogen; Abfall = Rest.
 - Schnitte = verschiedene Schnittpositionen je Bogen, bis der Schnittplan (5.20) sie genau zählt.
 - Formen/Platten: je Bogen eine Form, mit eigener Rückseite zwei. Sind Farben des Teils bekannt, zählen Platten je Farbe.

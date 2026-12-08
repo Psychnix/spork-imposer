@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use spork_expr::{Context, EvalOptions, Template};
-use spork_geom::{Anchor9, EPS, Edge, Point, Rect, Size, Transform};
+use spork_geom::{Anchor9, EPS, Edge, EffectiveBoxes, Point, Rect, Size, Transform};
 use spork_model::IssueCode;
 use spork_model::imposed::{FormSource, Path, PathSeg, Stroke, TextRun};
 use spork_model::marks::{
@@ -132,7 +132,7 @@ pub(super) struct DrawCtx<'a> {
     /// Process and spot colours of the side, for colour bars from the analysis.
     pub inks: &'a [MarkColor],
     /// CropBox of every page of the mark files, by path.
-    pub forms: &'a BTreeMap<String, Vec<Rect>>,
+    pub forms: &'a BTreeMap<String, Vec<EffectiveBoxes>>,
     /// The mark is on the back of the sheet.
     pub back: bool,
 }
@@ -510,15 +510,17 @@ fn form(
             args: vec![("path", path.to_owned())],
         });
     };
-    let crop = page
+    let boxes = page
         .checked_sub(1)
         .and_then(|i| pages.get(usize::try_from(i).ok()?))
         .ok_or_else(|| Fault {
             code: IssueCode::PageIndexOutOfRange,
             args: vec![("path", path.to_owned()), ("page", page.to_string())],
         })?;
+    // The page as it appears: `/Rotate` and `/UserUnit` applied, its crop box at the origin.
+    let crop = boxes.crop;
     let (w, h) = (crop.width(), crop.height());
-    let mut ctm = Transform::translate(-crop.x0, -crop.y0);
+    let mut ctm = boxes.to_page.then(Transform::translate(-crop.x0, -crop.y0));
     if cx.back && back == BackMode::Mirrored {
         ctm = ctm.then(Transform::new(-1.0, 0.0, 0.0, 1.0, w, 0.0));
     }

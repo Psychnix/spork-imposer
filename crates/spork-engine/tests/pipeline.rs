@@ -830,3 +830,67 @@ fn spread_halves_are_single_pages_without_bleed_at_the_spine() {
     assert!(approx(lc.x1, left.trim_rect.x1) && approx(lc.x0, left.trim_rect.x0 - b));
     assert!(approx(rc.x0, right.trim_rect.x0) && approx(rc.x1, right.trim_rect.x1 + b));
 }
+
+#[test]
+fn pages_on_the_back_alone_count_for_the_yield() {
+    use spork_model::layout::{BackPattern, Pattern};
+    let mut t = TestJob::new(4, (90.0, 50.0), 0.0).quantity(100).layout(
+        Generator::StepRepeat {
+            rows: spork_model::Count::Fixed(2),
+            cols: spork_model::Count::Fixed(2),
+            slot_size: Size::new(Length::mm(90.0), Length::mm(50.0)),
+            rotation: spork_model::layout::SlotRotation::Fixed {
+                rotation: Quadrant::R0,
+            },
+            spacing: spork_model::layout::Spacing::default(),
+            row_heights: None,
+            col_widths: None,
+            front: Pattern::Matrix {
+                cells: vec![vec![Some(4), Some(4)], vec![Some(4), Some(4)]],
+            },
+            back: BackPattern::Matrix {
+                cells: vec![vec![Some(1), Some(2)], vec![Some(3), Some(4)]],
+            },
+            fill_last_sheet: FillLastSheet::Blank,
+        },
+        (320.0, 225.0),
+        WorkStyle::WorkAndBack,
+    );
+    t.last_layout().parts.clear();
+    let job = t.impose();
+    assert_eq!(job.sheets.len(), 1);
+    // Pages 1 to 3 stand once, on the back.
+    assert_eq!(job.sheets[0].copies, 100);
+}
+
+#[test]
+fn a_doubled_manual_form_sized_by_the_layout_holds_both_halves() {
+    let mut t = TestJob::new(2, (90.0, 50.0), 0.0).layout(
+        Generator::Manual {
+            slots: vec![manual_slot(
+                500,
+                (0.0, 0.0),
+                100.0,
+                0.0,
+                SlotContent::Assigned { index: 0 },
+            )],
+        },
+        (320.0, 225.0),
+        WorkStyle::WorkAndTurn,
+    );
+    t.last_layout().sheet.sheet_size = spork_model::layout::SheetSizeSpec::FromLayout {
+        margins: Default::default(),
+    };
+    let job = t.impose();
+    let sheet = &job.sheets[0];
+    assert!(
+        approx(sheet.paper_rect.width(), 200.0),
+        "{:?}",
+        sheet.paper_rect
+    );
+    assert!(
+        job.issues.iter().all(|i| i.code != IssueCode::SlotOverlap),
+        "{:?}",
+        job.issues
+    );
+}

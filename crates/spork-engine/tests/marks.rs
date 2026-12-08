@@ -1275,3 +1275,164 @@ fn builtin_cutter_profiles_frame_the_block() {
         }
     }
 }
+
+/// Points of a path mark.
+fn path_points(m: &PlacedMark) -> Vec<Point> {
+    match &m.geom {
+        MarkGeom::Path { path, .. } => path
+            .0
+            .iter()
+            .filter_map(|s| match *s {
+                PathSeg::MoveTo { to } | PathSeg::LineTo { to } => Some(to),
+                _ => None,
+            })
+            .collect(),
+        other => panic!("no path: {other:?}"),
+    }
+}
+
+#[test]
+fn marks_turn_with_a_freely_rotated_slot() {
+    use spork_model::common::LengthRect;
+    use spork_model::layout::{SlotContent, SlotDef};
+    let slot = SlotDef {
+        id: spork_model::SlotId(id(700)),
+        trim_rect: LengthRect {
+            x0: Length::pt(200.0),
+            y0: Length::pt(200.0),
+            x1: Length::pt(300.0),
+            y1: Length::pt(300.0),
+        },
+        rotation: spork_geom::Rotation::Free(30.0),
+        bleed: Default::default(),
+        content: SlotContent::Assigned { index: 0 },
+        crop_marks: Default::default(),
+        label: None,
+    };
+    let mut t = TestJob::new(1, (100.0 / MM, 100.0 / MM), 0.0).layout(
+        Generator::Manual { slots: vec![slot] },
+        (300.0, 300.0),
+        WorkStyle::Simplex,
+    );
+    add(
+        &mut t,
+        1,
+        json!({
+            "id": "test.square", "name": "Quadrat",
+            "kind": { "kind": "shape", "geom": { "kind": "rect", "size": { "w": "10pt", "h": "10pt" } }, "fill": true },
+            "anchor": { "kind": "slot", "at": { "kind": "point", "anchor": "bottom_left" } },
+            "repeat": { "kind": "per_slot" }
+        }),
+    );
+    add(
+        &mut t,
+        2,
+        json!({
+            "id": "test.crop", "name": "Schnittmarken",
+            "kind": { "kind": "crop", "length": "10pt", "offset": "5pt", "width": "0.25pt" },
+            "anchor": { "kind": "slot", "at": { "kind": "corner_each" } },
+            "repeat": { "kind": "per_slot" }
+        }),
+    );
+    let job = t.impose();
+    let side = &job.sheets[0].front;
+    // Corners of the trim as printed: turned 30° clockwise about its centre.
+    let (c, (sin, cos)) = (
+        Point::new(250.0, 250.0),
+        (libm::sin(30f64.to_radians()), libm::cos(30f64.to_radians())),
+    );
+    let turn = |x: f64, y: f64| {
+        let (dx, dy) = (x - c.x, y - c.y);
+        Point::new(c.x + dx * cos + dy * sin, c.y - dx * sin + dy * cos)
+    };
+    let corners = [
+        turn(200.0, 200.0),
+        turn(300.0, 200.0),
+        turn(300.0, 300.0),
+        turn(200.0, 300.0),
+    ];
+    // The square has a corner on the turned lower left corner of the trim.
+    assert!(
+        path_points(&side.marks[0])
+            .iter()
+            .any(|p| near(*p, corners[0])),
+        "{:?}",
+        path_points(&side.marks[0])
+    );
+    // Every crop stroke starts 5 pt from a turned corner, along a turned edge.
+    let strokes = path_points(&side.marks[1]);
+    assert_eq!(strokes.len(), 16);
+    for pair in strokes.chunks(2) {
+        let near_end = |p: Point| {
+            corners
+                .iter()
+                .map(|k| libm::hypot(p.x - k.x, p.y - k.y))
+                .fold(f64::INFINITY, f64::min)
+        };
+        let (a, b) = (near_end(pair[0]), near_end(pair[1]));
+        assert!(
+            approx(a.min(b), 5.0) && approx(a.max(b), 15.0),
+            "{pair:?}: {a} {b}"
+        );
+    }
+}
+
+#[test]
+fn pdf_marks_follow_page_rotation_and_user_unit() {
+    use spork_model::analysis::{PageMeta, SourceMeta};
+    let mut t = TestJob::new(1, (90.0, 50.0), 0.0).layout(
+        grid(1, 1, (90.0, 50.0), 0.0, Quadrant::R0),
+        (300.0, 200.0),
+        WorkStyle::Simplex,
+    );
+    let boxes = spork_geom::PageBoxes {
+        rotate: Quadrant::R90,
+        user_unit: 2.0,
+        ..spork_geom::PageBoxes::media_only(Rect::new(0.0, 0.0, 40.0, 20.0))
+    };
+    t.mark_files.insert(
+        "/marks/turned.pdf".into(),
+        SourceMeta {
+            pdf_version: "1.7".into(),
+            spot_alternates: Vec::new(),
+            pages: vec![PageMeta {
+                boxes,
+                spot_colors: Vec::new(),
+                objects: None,
+            }],
+            spot_colors: Vec::new(),
+            image: None,
+        },
+    );
+    add(
+        &mut t,
+        1,
+        json!({
+            "id": "test.file", "name": "Datei",
+            "kind": { "kind": "pdf_mark", "source": "/marks/turned.pdf", "page": 1 },
+            "anchor": { "kind": "printable_area", "anchor": "bottom_left" },
+            "repeat": { "kind": "per_side" }
+        }),
+    );
+    let job = t.impose();
+    let sheet = &job.sheets[0];
+    let p = sheet.printable_rect;
+    let MarkGeom::Form { ctm, .. } = &sheet.front.marks[0].geom else {
+        panic!("no form")
+    };
+    // 40 × 20 user units of 2 pt, turned upright: 40 pt wide, 80 pt high.
+    let placed = ctm.apply_rect(Rect::new(0.0, 0.0, 40.0, 20.0));
+    assert!(
+        approx(placed.x0, p.x0)
+            && approx(placed.y0, p.y0)
+            && approx(placed.width(), 40.0)
+            && approx(placed.height(), 80.0),
+        "{placed:?}"
+    );
+    let expected = boxes
+        .effective()
+        .to_page
+        .then(spork_geom::Transform::translate(p.x0, p.y0));
+    let probe = Point::new(5.0, 3.0);
+    assert!(near(ctm.apply(probe), expected.apply(probe)));
+}
