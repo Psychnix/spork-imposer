@@ -94,6 +94,7 @@ issue_codes! {
     BleedGenerated = "I_BLEED_GENERATED", Info;
     CreepApplied = "I_CREEP_APPLIED", Info;
     SpreadsDetected = "I_SPREADS_DETECTED", Info;
+    MixedPageSizes = "I_MIXED_PAGE_SIZES", Info;
     SourceProtected = "I_SOURCE_PROTECTED", Info;
     SourceRepaired = "I_SOURCE_REPAIRED", Info;
     ImageDpiAssumed = "I_IMAGE_DPI_ASSUMED", Info;

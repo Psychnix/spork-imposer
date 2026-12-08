@@ -56,6 +56,7 @@ issue-i-spreads-detected = { $count ->
     [one] Seite { $first } ist eine Doppelseite in Leseansicht. Mit „Doppelseiten teilen“ wird sie zu Einzelseiten.
    *[other] { $count } Seiten ab Seite { $first } sind Doppelseiten in Leseansicht. Mit „Doppelseiten teilen“ werden sie zu Einzelseiten.
 }
+issue-i-mixed-page-sizes = Die Seiten dieses Layouts haben { $count } Endformate ({ $sizes } mm). Mit „Nach Endformat aufteilen“ erhält jedes Endformat ein eigenes Layout.
 issue-i-source-protected = Die Quelldatei ist verschlüsselt. Sie lässt sich ausschießen, die Ausgabe wird aber nicht als PDF/X gekennzeichnet.
 issue-i-source-repaired = Die Quelldatei war beschädigt und wurde beim Lesen repariert ({ $count } Stellen).
 issue-i-image-dpi-assumed = Das Bild nennt keine Auflösung. Seine Größe ergibt sich aus angenommenen { $dpi } dpi.

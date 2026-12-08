@@ -25,6 +25,7 @@ use crate::lines;
 use crate::marks::{self, MarkData, Piece, SheetCtx, SideCtx, TextMeasure};
 use crate::page::{self, SlotGeom};
 use crate::resolve::{self, Content, Resolved};
+use crate::sizes;
 
 /// What the engine computes from.
 #[derive(Clone)]
@@ -118,6 +119,7 @@ pub fn plan(input: &Input<'_>) -> ImposePlan {
 
     for layout in &job.layouts {
         let assigned = resolve::candidates(job, layout, &pages, &index, &taken);
+        issues.extend(sizes::mixed_sizes_issue(layout, &pages, &assigned));
         let press = layout
             .sheet
             .press
