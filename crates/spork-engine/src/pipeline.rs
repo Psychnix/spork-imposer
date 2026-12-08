@@ -209,7 +209,9 @@ pub fn plan(input: &Input<'_>) -> ImposePlan {
         }
 
         let part = generator::common_part(&pages, &assigned);
-        *pairs_in_part.entry(part).or_default() += generated.pairs;
+        // Only the signatures on the kept sheets wrap the sections of later layouts.
+        *pairs_in_part.entry(part).or_default() +=
+            generated.signatures.iter().map(|s| s.pairs).sum::<u32>();
         marks.add_layout(layout, part, input.library, &mut issues);
         marks.count_signatures(
             layout.id,
@@ -241,7 +243,8 @@ pub fn plan(input: &Input<'_>) -> ImposePlan {
             }
             number(&mut front, &mut back, form.doubled, &mut next_seq);
             marks.count_sheet(layout.id, part);
-            let yield_per_sheet = g.yield_per_sheet.max(1) * if form.doubled { 2 } else { 1 };
+            let yield_per_sheet = visible_yield(g.yield_per_sheet, &form.front, &front)
+                * if form.doubled { 2 } else { 1 };
             let quantity = sheet_quantity(job, &pages, &front, &back, product);
             let copies = quantity.div_ceil(u64::from(yield_per_sheet)).max(1);
             let counter = in_part.entry(part).or_default();
@@ -668,6 +671,23 @@ fn number(front: &mut [Fill], back: &mut [Fill], doubled: bool, next: &mut u64) 
     }
 }
 
+/// Finished pieces per sheet: the generator's yield, but at most the fewest visible slots
+/// that show one of the sheet's pages, since hidden slots print nothing. At least one.
+fn visible_yield(planned: u32, slots: &[Slot], fills: &[Fill]) -> u32 {
+    let mut shown: BTreeMap<usize, u32> = BTreeMap::new();
+    for (slot, fill) in slots.iter().zip(fills) {
+        if let Some(page) = fill.page {
+            *shown.entry(page).or_default() += u32::from(!slot.hidden);
+        }
+    }
+    shown
+        .values()
+        .copied()
+        .min()
+        .map_or(planned, |n| n.min(planned))
+        .max(1)
+}
+
 /// `fills` cut or padded to `n` entries.
 fn padded(mut fills: Vec<Fill>, n: usize) -> Vec<Fill> {
     fills.resize(n, Fill::default());
@@ -718,11 +738,8 @@ fn check_form(form: &Form, layout: LayoutId, sheet: u32, issues: &mut Vec<Issue>
         }
         for (i, a) in used.iter().enumerate() {
             for b in &used[i + 1..] {
-                let overlap = a
-                    .trim
-                    .intersect(b.trim)
-                    .is_some_and(|r| r.width() > 0.01 && r.height() > 0.01);
-                if overlap {
+                // Freely turned slots overlap as printed, not as their unturned trims.
+                if a.overlaps(b, 0.01) {
                     issues.push(
                         Issue::new(
                             IssueCode::SlotOverlap,

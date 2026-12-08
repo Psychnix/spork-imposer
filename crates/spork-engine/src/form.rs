@@ -114,6 +114,45 @@ impl Slot {
         self.free_turn()
             .map_or(self.trim, |t| t.apply_rect(self.trim))
     }
+
+    /// Corners of the trim as printed, turned with a free rotation, counterclockwise.
+    pub fn corners(&self) -> [Point; 4] {
+        let r = self.trim;
+        let corners = [
+            Point::new(r.x0, r.y0),
+            Point::new(r.x1, r.y0),
+            Point::new(r.x1, r.y1),
+            Point::new(r.x0, r.y1),
+        ];
+        match self.free_turn() {
+            Some(t) => corners.map(|p| t.apply(p)),
+            None => corners,
+        }
+    }
+
+    /// Whether the printed trims of two slots overlap by more than `depth` in every direction
+    /// (separating axes of the two quadrilaterals).
+    pub fn overlaps(&self, other: &Self, depth: f64) -> bool {
+        let (a, b) = (self.corners(), other.corners());
+        let edges = |q: [Point; 4]| (0..4).map(move |i| (q[i], q[(i + 1) % 4]));
+        edges(a).chain(edges(b)).all(|(p, q)| {
+            let (dx, dy) = (q.x - p.x, q.y - p.y);
+            let len = dx.hypot(dy);
+            if len <= f64::EPSILON {
+                return true;
+            }
+            let (nx, ny) = (-dy / len, dx / len);
+            let span = |quad: &[Point; 4]| {
+                quad.iter()
+                    .map(|c| c.x * nx + c.y * ny)
+                    .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
+                        (lo.min(v), hi.max(v))
+                    })
+            };
+            let ((a0, a1), (b0, b1)) = (span(&a), span(&b));
+            a1.min(b1) - a0.max(b0) > depth
+        })
+    }
 }
 
 /// One printing form with its sheet.

@@ -104,16 +104,6 @@ pub(crate) struct SigPos {
     pub pages: u32,
 }
 
-impl Fill {
-    /// A slot showing the page at `pos`.
-    pub fn page(pos: usize) -> Self {
-        Self {
-            page: Some(pos),
-            ..Self::default()
-        }
-    }
-}
-
 /// One sheet as a generator plans it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct GenSheet {
@@ -138,6 +128,8 @@ pub(crate) struct GenSig {
     pub pages: Vec<Option<usize>>,
     /// Creep of the outermost and innermost leaf.
     pub creep_range: [f64; 2],
+    /// Spine pairs of an inserted signature, for the creep of later layouts.
+    pub pairs: u32,
 }
 
 /// What a generator returns.
@@ -151,8 +143,6 @@ pub(crate) struct Generated {
     pub signatures: Vec<GenSig>,
     /// Blank pages added.
     pub blanks: u32,
-    /// Spine pairs of inserted signatures, for the creep of later layouts.
-    pub pairs: u32,
 }
 
 /// Runs the generator of the layout.

@@ -622,3 +622,133 @@ fn a_freely_turned_front_takes_its_back_along() {
     let (front, back) = turned(WorkStyle::Perfecting);
     assert!(approx(front, 30.0) && approx(back, 150.0), "{front} {back}");
 }
+
+fn manual_slot(
+    n: u128,
+    (x, y): (f64, f64),
+    size: f64,
+    rotation: f64,
+    content: SlotContent,
+) -> SlotDef {
+    SlotDef {
+        id: SlotId(id(n)),
+        trim_rect: LengthRect {
+            x0: Length::pt(x),
+            y0: Length::pt(y),
+            x1: Length::pt(x + size),
+            y1: Length::pt(y + size),
+        },
+        rotation: if rotation == 0.0 {
+            spork_geom::Rotation::Quadrant(Quadrant::R0)
+        } else {
+            spork_geom::Rotation::Free(rotation)
+        },
+        bleed: Default::default(),
+        content,
+        crop_marks: Default::default(),
+        label: None,
+    }
+}
+
+#[test]
+fn a_hidden_slot_lowers_the_yield() {
+    let mut t = TestJob::new(1, (90.0, 50.0), 0.0).quantity(100).layout(
+        Generator::StepRepeat {
+            rows: spork_model::Count::Fixed(2),
+            cols: spork_model::Count::Fixed(2),
+            slot_size: Size::new(Length::mm(90.0), Length::mm(50.0)),
+            rotation: spork_model::layout::SlotRotation::Fixed {
+                rotation: Quadrant::R0,
+            },
+            spacing: spork_model::layout::Spacing::default(),
+            row_heights: None,
+            col_widths: None,
+            front: spork_model::layout::Pattern::SamePage,
+            back: spork_model::layout::BackPattern::None,
+            fill_last_sheet: FillLastSheet::Blank,
+        },
+        (320.0, 225.0),
+        WorkStyle::Simplex,
+    );
+    t.last_layout().overrides.push(SlotOverride {
+        slot: SlotKey {
+            side: Side::Front,
+            index: 3,
+        },
+        offset: Point::new(Length::ZERO, Length::ZERO),
+        rotation: None,
+        hidden: true,
+    });
+    let job = t.impose();
+    assert_eq!(job.sheets[0].front.placements.len(), 3);
+    assert_eq!(job.sheets[0].copies, 34);
+}
+
+#[test]
+fn manual_slots_keep_the_page_numbers() {
+    let t = TestJob::new(2, (90.0, 50.0), 0.0).layout(
+        Generator::Manual {
+            slots: vec![
+                manual_slot(
+                    500,
+                    (0.0, 0.0),
+                    100.0,
+                    0.0,
+                    SlotContent::Page { page: page_id(1) },
+                ),
+                manual_slot(
+                    501,
+                    (200.0, 0.0),
+                    100.0,
+                    0.0,
+                    SlotContent::Assigned { index: 0 },
+                ),
+            ],
+        },
+        (320.0, 225.0),
+        WorkStyle::Simplex,
+    );
+    let job = t.impose();
+    let folios: Vec<Option<u32>> = job.sheets[0]
+        .front
+        .placements
+        .iter()
+        .map(|p| p.folio)
+        .collect();
+    assert_eq!(folios, [Some(2), Some(1)]);
+}
+
+#[test]
+fn freely_turned_slots_overlap_as_printed() {
+    let overlaps = |rotation: f64| {
+        let t = TestJob::new(2, (90.0, 50.0), 0.0).layout(
+            Generator::Manual {
+                slots: vec![
+                    manual_slot(
+                        500,
+                        (100.0, 100.0),
+                        100.0,
+                        rotation,
+                        SlotContent::Assigned { index: 0 },
+                    ),
+                    manual_slot(
+                        501,
+                        (210.0, 100.0),
+                        100.0,
+                        rotation,
+                        SlotContent::Assigned { index: 1 },
+                    ),
+                ],
+            },
+            (320.0, 225.0),
+            WorkStyle::Simplex,
+        );
+        t.impose()
+            .issues
+            .iter()
+            .any(|i| i.code == IssueCode::SlotOverlap)
+    };
+    // Side by side with 10 pt between them; turned by 45° their corners cross.
+    assert!(!overlaps(0.0));
+    assert!(overlaps(45.0));
+}

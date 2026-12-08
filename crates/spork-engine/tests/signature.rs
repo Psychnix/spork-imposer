@@ -672,3 +672,38 @@ fn a_shorter_panel_narrows_its_column() {
     // The spine fold lies between the two columns.
     assert!(approx(widths[0].0 + 148.0 * MM, widths[1].0));
 }
+
+#[test]
+fn only_printed_signatures_wrap_later_layouts() {
+    let mut sig = Sig::new(f8());
+    sig.collect = Collect::Inserting;
+    sig.cell = open_spine();
+    let mut t = job(32, &sig, &[], (700.0, 500.0)).layout(
+        sig.generator(),
+        (700.0, 500.0),
+        WorkStyle::WorkAndBack,
+    );
+    for (i, range) in [(0, "1-8,25-32"), (1, "9-24")] {
+        let layout = &mut t.job.layouts[i];
+        layout.creep = shift(LeafIndex::default());
+        layout.sheet.grain = Grain::Short;
+        layout.assignment.rules.push(AssignRule::PageRange {
+            range: spork_expr::PageRange::parse(range).expect("range"),
+        });
+    }
+    // The first layout prints none of its sheets, so nothing wraps the second one.
+    t.job.layouts[0]
+        .assignment
+        .rules
+        .push(AssignRule::SheetCount { first_n_sheets: 0 });
+    with_paper(&mut t, 100.0);
+    let out = t.impose();
+    for page in 9..=24 {
+        let p = placement(&out, page);
+        let moved = p.creep_shift.x.hypot(p.creep_shift.y);
+        assert!(
+            (moved - depth(page - 8, 16) * 0.1 * MM).abs() < 1e-9,
+            "page {page}: {moved}"
+        );
+    }
+}

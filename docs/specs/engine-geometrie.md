@@ -16,7 +16,7 @@
 ## 3. Blockausrichtung
 - Der Generator legt einen Nutzenblock an. Die Engine setzt ihn in den druckbaren Bereich: zentriert, an den Greifer (unten, waagerecht mittig), an die Anlage (links oder rechts, senkrecht mittig) oder mit Versatz ab der linken unteren Ecke des druckbaren Bereichs.
 - Passt der Block aufs Papier, aber nicht in den druckbaren Bereich, bleibt er auf dem Papier; die betroffenen Nutzen melden `W_SLOT_OUTSIDE_PRINTABLE`. Passt er nicht aufs Papier: `E_SHEET_TOO_SMALL` am Layout und `E_SLOT_OUTSIDE_SHEET` je Nutzen.
-- Frei gesetzte Nutzen (`Manual`) und Raster per Schrittweite auf festem Bogen stehen absolut auf dem Papier und werden nicht ausgerichtet.
+- Frei gesetzte Nutzen (`Manual`) und Raster per Schrittweite auf festem Bogen stehen absolut auf dem Papier und werden nicht ausgerichtet. Frei gesetzte Nutzen tragen die Seitennummer (Folio) ihrer Seite wie alle anderen.
 
 ## 4. Druckarten und Rückseite
 - Die Rückseite wird immer aus der Vorderseite berechnet (5.5): Ein Nutzen und sein Rückseiten-Nutzen decken sich nach dem Wenden.
@@ -31,7 +31,7 @@
 - Liefert der Generator Rückseiteninhalt (Duplex-Paare, Signaturen) und hat die Druckart keine Rückseite (Schöndruck allein, Wenden in der Ebene), meldet die Engine `E_INVALID_VALUE` (Feld `work_style`); das Layout bleibt leer, seine Seiten bleiben frei.
 - **Kopf der Rückseite:** Die Rückseite eines Blatts trägt ihren Kopf an derselben Blattkante wie die Vorderseite. Von hinten gesehen (über die senkrechte Achse gewendet) heißt das: gespiegelte Kopfrichtung (`R90` ↔ `R270`). Beim Umklappen der Kopfbindung kommt 180° dazu; beim Wenden der Kopfbindung nicht (5.8).
 - **Überschreibungen** (`SlotOverride`) gelten für die genannte Seite. Eine Überschreibung der Vorderseite nimmt den Rückseiten-Nutzen mit, damit beide passen. Eine Überschreibung der Rückseite wirkt danach nur dort.
-- **Freie Drehung:** Ein frei gedrehter Nutzen steht mit dem Winkel um die Mitte seines Endformats gedreht. Sein Rückseiten-Nutzen bekommt den gespiegelten Winkel, beim Wenden über die waagerechte Achse (Perfektor, Umstülpen) 180° mehr. Ob er auf dem Papier und im druckbaren Bereich liegt, prüft die Engine am umschließenden Rechteck des gedrehten Endformats.
+- **Freie Drehung:** Ein frei gedrehter Nutzen steht mit dem Winkel um die Mitte seines Endformats gedreht. Sein Rückseiten-Nutzen bekommt den gespiegelten Winkel, beim Wenden über die waagerechte Achse (Perfektor, Umstülpen) 180° mehr. Ob er auf dem Papier und im druckbaren Bereich liegt, prüft die Engine am umschließenden Rechteck des gedrehten Endformats, die Überlappung mit anderen Nutzen (`E_SLOT_OVERLAP`) am gedrehten Endformat selbst.
 
 ## 5. Stege
 - N-up fortlaufend und Schneiden & Stapeln: `Layout.gutters` (zwischen Spalten, zwischen Zeilen).
@@ -96,7 +96,7 @@
 
 ## 7c. Bundzuwachs (5.11)
 - Tiefe eines Blatts: die Zahl der Blattpaare, die es am Bund umschließen. Ein Blattpaar sind zwei am Bund verbundene Blätter: Zellen, die sich auf dem Bogen an ihren Bundkanten berühren. Ein Blatt ohne Partner bildet ein Paar für sich.
-- Beim Ineinanderstecken zählen alle Paare der äußeren Lagen mit, auch die früherer Layouts desselben Teils. Beim Zusammentragen zählt jede Lage für sich.
+- Beim Ineinanderstecken zählen alle Paare der äußeren Lagen mit, auch die früherer Layouts desselben Teils, soweit deren Bogen gedruckt werden (Bogenbegrenzung der Zuordnung). Beim Zusammentragen zählt jede Lage für sich.
 - Betrag aus dem Papier: Tiefe × Blattdicke × Faktor, im Modell „π/2“ zusätzlich × π/2. Die Blattdicke kommt aus dem Papier des Bogens, sonst aus dem Papier des Teils (Dicke in µm oder Grammatur × Volumen). Ohne Papier gibt es keinen Bundzuwachs. Eine Tabelle nennt den Betrag je Tiefe von außen; tiefer liegende Blätter nehmen den letzten Wert.
 - Verschieben: Der Inhalt eines Blatts rückt um Betrag(Tiefe) − Betrag(Nullpunkt) zum Bund. Der Nullpunkt (`zero_leaf`) ist die Tiefe `index` von außen oder, von innen gezählt, die innerste Tiefe der Sammeleinheit − `index`. Negative Werte schieben vom Bund weg.
 - Skalieren: Der Inhalt wird quer zum Bund um Betrag(Tiefe) schmaler; die Bundkante bleibt stehen.
@@ -119,7 +119,7 @@
 
 ## 9. Auflage und Statistik
 - `copies` = ⌈Auflage ÷ Ergiebigkeit⌉ (ohne Auflage: 1). Auflage ist die größte Auflage der Produkte mit Seiten auf dem Bogen, auf einem Bogen ohne Seiten die des Layout-Produkts; `run_length` = `copies` + Zuschuss der Presse (fix + Prozent, aufgerundet).
-- Ergiebigkeit eines Bogens: wie oft die seltenste Seite auf der Vorderseite steht, beim Umschlagen und Umstülpen mal 2.
+- Ergiebigkeit eines Bogens: wie oft die seltenste Seite auf der Vorderseite steht, beim Umschlagen und Umstülpen mal 2. Ausgeblendete Nutzen zählen nicht; steht eine Seite nur auf ausgeblendeten Nutzen, gilt 1.
 - Nutzung = Fläche der belegten Endformate ÷ Papierfläche über alle Bogen; Abfall = Rest.
 - Schnitte = verschiedene Schnittpositionen je Bogen, bis der Schnittplan (5.20) sie genau zählt.
 - Formen/Platten: je Bogen eine Form, mit eigener Rückseite zwei. Sind Farben des Teils bekannt, zählen Platten je Farbe.

@@ -5,6 +5,7 @@
 use spork_geom::{Quadrant, Rotation, Size};
 use spork_model::layout::{SlotContent, SlotDef};
 
+use super::nup::fill_of;
 use super::{Context, Fill, GenSheet, Generated};
 use crate::form::{Block, BlockSlot};
 
@@ -51,11 +52,11 @@ pub(super) fn generate(ctx: &Context<'_>, defs: &[SlotDef]) -> Generated {
                     SlotContent::Page { page } => ctx
                         .index
                         .get(&page)
-                        .map_or(Fill::default(), |&p| Fill::page(p)),
+                        .map_or(Fill::default(), |&p| fill_of(ctx, p)),
                     SlotContent::Assigned { index } => usize::try_from(index)
                         .ok()
                         .and_then(|i| ctx.assigned.get(s * per_sheet + i))
-                        .map_or(Fill::default(), |&p| Fill::page(p)),
+                        .map_or(Fill::default(), |&p| fill_of(ctx, p)),
                 })
                 .collect(),
             back: Vec::new(),

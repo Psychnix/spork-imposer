@@ -50,6 +50,8 @@ struct Unit<'a> {
     back: u32,
     /// Spine pairs wrapping the section (inserting only).
     base: u32,
+    /// Spine pairs of the section itself, which wrap later sections (inserting only).
+    pairs: u32,
     /// Depth of the leaf whose content stays (creep shift).
     zero: u32,
 }
@@ -165,6 +167,11 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params<'_>, issues: &mut Vec<Issue
             back,
             base: if p.collect == Collect::Inserting {
                 base
+            } else {
+                0
+            },
+            pairs: if p.collect == Collect::Inserting {
+                depths[&scheme.id].1
             } else {
                 0
             },
@@ -316,10 +323,6 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params<'_>, issues: &mut Vec<Issue
         sheets: out_sheets,
         signatures,
         blanks: total - needed.min(total),
-        pairs: match p.collect {
-            Collect::Inserting => base - ctx.outer_pairs,
-            Collect::Gathering => 0,
-        },
     }
 }
 
@@ -436,6 +439,7 @@ fn signature(unit: &Unit<'_>, sheet: usize, fill: &impl Fn(&Unit<'_>, u32) -> Fi
         scheme: Some(unit.scheme.id.clone()),
         pages: fills.iter().map(|f| f.page).collect(),
         creep_range: [creep(1), creep(unit.pages / 2)],
+        pairs: unit.pairs,
     }
 }
 
