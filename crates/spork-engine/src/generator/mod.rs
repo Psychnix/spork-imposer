@@ -10,9 +10,11 @@ mod nup;
 mod sig;
 mod sigplan;
 mod step;
+mod tile;
 
 pub(crate) use gang::GenGang;
 pub(crate) use sig::fold_lines;
+pub(crate) use tile::{Tile, label as tile_label, marks as tile_marks};
 
 use std::collections::BTreeMap;
 
@@ -301,7 +303,25 @@ pub(crate) fn run(ctx: &Context<'_>, issues: &mut Vec<Issue>) -> Generated {
             issues,
         ),
         // Tiling follows in M5.
-        Generator::Tiling { .. } => Generated::default(),
+        Generator::Tiling {
+            overlap,
+            glue_edge,
+            tile_order,
+            tile_size,
+            labels,
+            align_marks,
+        } => tile::generate(
+            ctx,
+            &tile::Params {
+                overlap: overlap.to_pt(),
+                glue_edge: *glue_edge,
+                order: *tile_order,
+                size: *tile_size,
+                labels: *labels,
+                align_marks: *align_marks,
+            },
+            issues,
+        ),
     }
 }
 

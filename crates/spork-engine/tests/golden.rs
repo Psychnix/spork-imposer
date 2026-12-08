@@ -37,7 +37,7 @@ use spork_model::layout::{
     CreepSettings, DuplexMode, FillLastSheet, GangItem, GangStrategy, Generator, LeafIndex,
     NUpOrder, OrientationPolicy, Pattern, PlanWeights, SheetSizeSpec, SignaturePlan, SlotContent,
     SlotDef, SlotKey, SlotOverride, SlotRotation, SmallSignatures, Spacing, StackOrder,
-    StripCellParams, WorkStyle,
+    StripCellParams, TileSize, WorkStyle,
 };
 use spork_model::library::{Coating, Paper, PaperThickness};
 use spork_model::marks::{Fold, FoldAxis, FoldDirection, FoldPart, FoldPosition, FoldScheme};
@@ -1300,4 +1300,44 @@ golden!(gang_guillotine_form_limit, {
         WorkStyle::Simplex,
     )
     .impose()
+});
+
+// ---------------------------------------------------------------------------------------------
+// Tiling
+
+golden!(tile_a1_on_a3_glue_right, {
+    // A1 landscape with 3 mm bleed on A3: the turned grid of 4 × 2 tiles, 10 mm glue strips
+    // on the right, overlap on both edges between the rows, labels and alignment marks.
+    TestJob::new(1, (841.0, 594.0), 3.0)
+        .layout(
+            Generator::Tiling {
+                overlap: mm(10.0),
+                glue_edge: Some(spork_geom::Edge::Right),
+                tile_order: Axis::Rows,
+                tile_size: TileSize::Equal,
+                labels: true,
+                align_marks: true,
+            },
+            (420.0, 297.0),
+            WorkStyle::Simplex,
+        )
+        .impose()
+});
+
+golden!(tile_two_posters_smaller_edges_by_cols, {
+    // Two 1000 × 300 posters on 450 × 320, full tiles first, counted by columns.
+    TestJob::new(2, (1000.0, 300.0), 0.0)
+        .layout(
+            Generator::Tiling {
+                overlap: mm(5.0),
+                glue_edge: None,
+                tile_order: Axis::Cols,
+                tile_size: TileSize::SmallerEdges,
+                labels: true,
+                align_marks: false,
+            },
+            (450.0, 320.0),
+            WorkStyle::Simplex,
+        )
+        .impose()
 });

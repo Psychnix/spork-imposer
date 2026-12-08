@@ -172,6 +172,8 @@ pub(crate) struct SheetCtx {
     pub printable: Rect,
     /// One form prints both sides.
     pub doubled: bool,
+    /// The tile the sheet prints (tiling).
+    pub tile: Option<crate::generator::Tile>,
 }
 
 /// One side of the sheet.
@@ -659,7 +661,7 @@ impl Run<'_> {
                     id: *id,
                 },
             ),
-            MarkOrigin::Set { .. } => Issue::new(
+            MarkOrigin::Set { .. } | MarkOrigin::Tiling { .. } => Issue::new(
                 code,
                 IssueLoc::Sheet {
                     layout: self.sheet.key.layout,

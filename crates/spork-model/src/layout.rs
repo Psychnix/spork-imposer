@@ -366,9 +366,15 @@ pub enum Generator {
         /// Order of the tiles.
         #[serde(default)]
         tile_order: Axis,
+        /// Equal tiles, or full tiles with the rest in the last column and row.
+        #[serde(default)]
+        tile_size: TileSize,
         /// Print tile labels.
         #[serde(default)]
         labels: bool,
+        /// Alignment marks on the overlap.
+        #[serde(default = "yes")]
+        align_marks: bool,
     },
     /// Free placement (Freie Montage).
     Manual {
@@ -900,6 +906,17 @@ pub struct GangItem {
 
 fn yes() -> bool {
     true
+}
+
+/// How tiles share a poster along each axis.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TileSize {
+    /// All cells of an axis alike.
+    #[default]
+    Equal,
+    /// Full cells from the left and the top; the last column and row take the rest.
+    SmallerEdges,
 }
 
 /// Goal of gang planning.

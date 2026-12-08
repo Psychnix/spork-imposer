@@ -4484,7 +4484,9 @@
         "overlap": "10mm",
         "glue_edge": "right",
         "tile_order": "cols",
-        "labels": true
+        "tile_size": "smaller_edges",
+        "labels": true,
+        "align_marks": false
       },
       "assignment": {
         "rules": []
@@ -4535,7 +4537,9 @@
         "kind": "tiling",
         "overlap": "5mm",
         "tile_order": "rows",
-        "labels": false
+        "tile_size": "equal",
+        "labels": false,
+        "align_marks": true
       },
       "assignment": {
         "rules": []

@@ -372,7 +372,7 @@ fn visibility_filters_sides_sheets_parts_and_conditions() {
             .iter()
             .map(|m| match &m.origin {
                 MarkOrigin::Instance { id: mark, .. } => mark.0.as_u128() - id(500).as_u128(),
-                MarkOrigin::Set { .. } => panic!("set"),
+                MarkOrigin::Set { .. } | MarkOrigin::Tiling { .. } => panic!("{:?}", m.origin),
             })
             .collect()
     };

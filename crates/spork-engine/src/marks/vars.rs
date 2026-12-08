@@ -55,6 +55,23 @@ pub(super) fn side(
     let sigs = part.map_or(layout.signatures, |p| p.signatures);
     v.set("signature.index", num(first_sig.map_or(0, |i| i + 1)))
         .set("signature.count", num(sigs));
+    match sheet.tile {
+        Some(t) => v
+            .set(
+                "tile.label",
+                Value::Str(crate::generator::tile_label(t.row, t.col)),
+            )
+            .set("tile.row", num(t.row + 1))
+            .set("tile.col", num(t.col + 1))
+            .set("tile.index", num(t.index + 1))
+            .set("tile.count", num(t.count)),
+        None => v
+            .set("tile.label", text(""))
+            .set("tile.row", num(0))
+            .set("tile.col", num(0))
+            .set("tile.index", num(0))
+            .set("tile.count", num(0)),
+    };
     match (folios.iter().min(), folios.iter().max()) {
         (Some(&first), Some(&last)) => {
             v.set("pages.first", num(first))

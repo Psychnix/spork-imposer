@@ -425,6 +425,11 @@ pub enum MarkOrigin {
         /// Position in the set, starting at 0.
         index: u32,
     },
+    /// Alignment marks and labels of a tiling layout.
+    Tiling {
+        /// Layout.
+        layout: LayoutId,
+    },
 }
 
 /// Geometry of a placed mark.

@@ -87,6 +87,10 @@
 | Schneiden & Stapeln | Cut & stack | Fortlaufende Nummernfolge über Stapel |
 | Reihenmodus | Row mode | Schneiden & Stapeln mit n Nutzenreihen je Bogen, fortlaufend belegt, für Schneid- und Rillautomaten |
 | Kacheln | Tiling | Großes Motiv auf mehrere Bögen |
+| Kachelzelle | Tile cell | Teil des Posters, den eine Kachel nach dem Zusammensetzen sichtbar zeigt |
+| Überlappung | Overlap | Streifen, den eine Kachel über ihre Zellgrenze hinaus zeigt, damit Nachbarkacheln ohne Lücke aneinanderpassen |
+| Klebekante | Glue edge | Kante einer Kachel, deren Überlappungsstreifen unter die Nachbarkachel geklebt wird |
+| Ausrichtungsmarke | Alignment mark | Strich auf der Überlappung, an dem die Kante der Nachbarkachel angelegt wird |
 | Schnittmarken | Crop marks | Markieren den Beschnitt |
 | Passkreuze | Registration marks | Passerkontrolle |
 | Flattermarken | Collating marks | Treppenmarken am Rücken zur Lagenkontrolle |

@@ -2056,6 +2056,11 @@
           "description": "A large page split into tiles (posters).",
           "type": "object",
           "properties": {
+            "align_marks": {
+              "description": "Alignment marks on the overlap.",
+              "type": "boolean",
+              "default": true
+            },
             "glue_edge": {
               "description": "Edge with a glue strip.",
               "anyOf": [
@@ -2084,6 +2089,11 @@
               "description": "Order of the tiles.",
               "$ref": "#/$defs/Axis",
               "default": "rows"
+            },
+            "tile_size": {
+              "description": "Equal tiles, or full tiles with the rest in the last column and row.",
+              "$ref": "#/$defs/TileSize",
+              "default": "equal"
             }
           },
           "additionalProperties": false,
@@ -6629,6 +6639,21 @@
           "description": "Shrink.",
           "type": "string",
           "const": "shrink"
+        }
+      ]
+    },
+    "TileSize": {
+      "description": "How tiles share a poster along each axis.",
+      "oneOf": [
+        {
+          "description": "All cells of an axis alike.",
+          "type": "string",
+          "const": "equal"
+        },
+        {
+          "description": "Full cells from the left and the top; the last column and row take the rest.",
+          "type": "string",
+          "const": "smaller_edges"
         }
       ]
     },

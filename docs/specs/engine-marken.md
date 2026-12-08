@@ -6,7 +6,7 @@
 - Je Bogenseite entstehen zuerst die Marken der Markensätze des Auftrags (`job.mark_sets`, Satz für Satz, Marke für Marke), danach die Marken des Layouts (`layout.marks`). Die Ausgabe `Surface.marks` hat diese Reihenfolge. Die Komposition zeichnet zuerst die Marken unter dem Inhalt (`stacking: below`) und danach die darüber, jeweils in dieser Reihenfolge.
 - Bibliotheksmarken und Markensätze kommen aus den Bibliotheksdaten der Eingabe (Kopien im Auftrag zuerst). Fehlt eine, meldet die Engine `E_PRESET_MISSING` mit der Id und lässt sie weg.
 - Ausgeschaltete Layoutmarken (`enabled: false`) entfallen. `overrides` ist ein JSON-Merge-Patch (RFC 7386) auf die Definition. Ergibt er keine gültige Definition, meldet die Engine `E_INVALID_VALUE` und nimmt die Definition ohne Patch.
-- Herkunft: `MarkOrigin::Set { set, index }` oder `MarkOrigin::Instance { layout, id }`. Meldungen zu einer Layoutmarke tragen den Ort `Mark`, Meldungen zu einer Satzmarke den Ort `Sheet` mit dem Argument `mark` (Id der Definition).
+- Herkunft: `MarkOrigin::Set { set, index }` oder `MarkOrigin::Instance { layout, id }`. Ausrichtungsmarken und Bezeichnungen der Kacheln kommen danach mit `MarkOrigin::Tiling { layout }` (Spec Geometrie 7i). Meldungen zu einer Layoutmarke tragen den Ort `Mark`, Meldungen zu einer Satzmarke den Ort `Sheet` mit dem Argument `mark` (Id der Definition).
 
 ## 2. Anker
 Jede Marke zeichnet ihre Geometrie in einem eigenen Koordinatensystem (Markenraum, pt, y nach oben). Die Drehung (`rotation`, auf der Rückseite `rotation_back`, sonst `rotation`) dreht die Geometrie im Uhrzeigersinn um den Ursprung des Markenraums. Danach bringt der Anker sie auf die Bogenseite. Der Versatz `offset` und die Verschiebung `shift` (Abschnitt 5) wirken wie unten je Anker beschrieben.
@@ -75,6 +75,7 @@ In Bedingungen, Verschiebungen und Text-Templates. `index`-Variablen zählen ab 
 | `user` | Benutzer aus dem Render-Kontext |
 | `press.name`, `paper.name`, `paper.weight` | Druckmaschine, Papier und Grammatur des Layouts (Papier des Layouts, sonst des Teils); leer bzw. 0, wenn keine |
 | `colors` | Farbigkeit des Teils als `4/4`; leer ohne Angabe |
+| `tile.label`, `tile.row`, `tile.col`, `tile.index`, `tile.count` | Bezeichnung der Kachel (`B3`), Zeile und Spalte ab 1, Stelle in der Reihenfolge ab 1 und Kachelzahl des Posters (Spec Geometrie 7i); ohne Kachel leer bzw. 0 |
 
 Eine unbekannte Variable ist ein Fehler (`E_INVALID_VALUE`); die Marke entfällt. Texte in der Sprache des Benutzers entstehen im Template, z. B. `{if side == 'front'}Vorderseite{else}Rückseite{end}`.
 

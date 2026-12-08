@@ -344,7 +344,11 @@ impl Validator<'_> {
                     self.invalid(target.clone(), "/generator/form_cost", form_cost);
                 }
             }
-            Generator::Tiling { .. } => {}
+            Generator::Tiling { overlap, .. } => {
+                if !(overlap.to_pt() >= 0.0 && overlap.to_pt().is_finite()) {
+                    self.invalid(target.clone(), "/generator/overlap", overlap.to_pt());
+                }
+            }
             Generator::Manual { slots } => {
                 self.unique(slots.iter().map(|s| (s.id, loc.clone())));
                 for slot in slots {
@@ -564,6 +568,32 @@ mod tests {
                 "/generator/form_cost",
             ]
         );
+    }
+
+    #[test]
+    fn a_negative_overlap_is_reported() {
+        let mut job = sample();
+        job.layouts.push_back(Layout::new(
+            id(50),
+            "Poster",
+            Generator::Tiling {
+                overlap: Length::mm(-1.0),
+                glue_edge: None,
+                tile_order: crate::common::Axis::Rows,
+                tile_size: crate::layout::TileSize::Equal,
+                labels: false,
+                align_marks: true,
+            },
+        ));
+        let pointers: Vec<String> = validate(&job)
+            .into_iter()
+            .filter(|i| i.code == IssueCode::InvalidValue)
+            .filter_map(|i| match i.location {
+                IssueLoc::Field { path } => Some(path.pointer),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(pointers, ["/generator/overlap"]);
     }
 
     #[test]

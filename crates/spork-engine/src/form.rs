@@ -19,6 +19,8 @@ use spork_model::layout::{
 use spork_model::library::Press;
 use spork_model::marks::FoldDirection;
 
+use crate::generator::Tile;
+
 /// A slot of a block, relative to the block's lower left corner.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct BlockSlot {
@@ -36,6 +38,8 @@ pub(crate) struct BlockSlot {
     pub free: Option<f64>,
     /// Corners with crop marks, as seen on the front.
     pub crop: CornerSet,
+    /// The part of a poster the slot shows (tiling).
+    pub tile: Option<Tile>,
 }
 
 impl BlockSlot {
@@ -49,6 +53,7 @@ impl BlockSlot {
             spine: None,
             free: None,
             crop: CornerSet::default(),
+            tile: None,
         }
     }
 }
@@ -103,6 +108,8 @@ pub(crate) struct Slot {
     pub hidden: bool,
     /// Corners with crop marks, on the sheet.
     pub crop: CornerSet,
+    /// The part of a poster the slot shows (tiling).
+    pub tile: Option<Tile>,
 }
 
 impl Slot {
@@ -363,6 +370,7 @@ pub(crate) fn build(block: &Block, setup: &Setup, overrides: &[SlotOverride]) ->
             is_override: false,
             hidden: false,
             crop: s.crop,
+            tile: s.tile,
         })
         .collect();
     apply_overrides(&mut front, Side::Front, overrides);
@@ -550,6 +558,7 @@ fn backing(
                 is_override: false,
                 hidden: false,
                 crop: mirror_corners(f.crop, style),
+                tile: None,
             }
         })
         .collect()

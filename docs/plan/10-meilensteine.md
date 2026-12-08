@@ -99,7 +99,7 @@
   - [x] Signaturplan-Optimierer + Vakat-Strategien + Mehrteiler/Rückenbreite (5.4).
   - [x] Seitenverteilung auf Layouts (5.16).
   - [x] Sammelform: Mustergenerierung + Auflagen-LP (5.9).
-  - [ ] Kacheln (5.10); Guillotine-Schnittplan (5.20).
+  - [x] Kacheln (5.10); Guillotine-Schnittplan (5.20).
   - [ ] Auto-Planung/Vorschläge + Kostenmodell (5.14) – Testfälle mit erwarteten Top-3 (von Opus fachlich begründet).
   - [ ] Duplex-Passerkorrektur + Passer-Testbogen-Generator (5.15).
   - [ ] VDP: CSV/TSV/XLSX, Felder, Streaming, getrennte Ausgabe von Hintergrund und variablen Daten (5.17).

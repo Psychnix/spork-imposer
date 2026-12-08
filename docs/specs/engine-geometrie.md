@@ -193,6 +193,32 @@ Eine Sammelform setzt mehrere Produkte auf einen Bogen. Die Engine sucht Belegun
   - Je Form ein Bogen, Formen nach Auflage absteigend. `copies` ist die Auflage der Form, `run_length` addiert den Zuschuss der Presse (9). Ergiebigkeit ist die Zahl der sichtbaren Nutzen mit Seite, beim Umschlagen und Umstülpen mal 2.
   - `ImposedJob.gang_plans` je Sammelform-Layout: die Einträge mit Menge und Produziertem (Überproduktion = Produziertes − Menge) und `lp_sheets`, die aufgerundeten Bogen der LP-Relaxierung mit c = 1. Kein Plan aus den gefundenen Belegungen braucht weniger Bogen. Produziert zählt die Pipeline aus den Bogen: sichtbare Nutzen mit der ersten Seite des Eintrags auf der Schöndruckhälfte × Auflage, beim Umschlagen und Umstülpen mal 2.
 
+## 7i. Kacheln (5.10)
+Kacheln teilen eine große Seite (Poster) auf mehrere Bogen. Jede Seite des Layouts ist ein Poster; jede Kachel wird ein eigener Bogen.
+
+- **Eingang** (`Generator::Tiling`):
+  - Poster: das Endformat der Seite, mit `scale` als Prozentwert der Seitenanpassung vergrößert (andere Skalierungen gelten nicht, weil es keinen Nutzen gibt, an den sie sich anpassen). Leere und fehlende Seiten ergeben keine Kacheln.
+  - `overlap` ≥ 0: Breite des Streifens, den benachbarte Kacheln über ihre Zellgrenze hinaus zeigen.
+  - `glue_edge`: Kante jeder Kachel, die den Klebestreifen trägt. Entlang ihrer Achse zeigt nur diese Innenkante die Überlappung; die Gegenkante endet an der Zellgrenze und wird dort beschnitten. Entlang der anderen Achse und ohne `glue_edge` zeigen beide Innenkanten die Überlappung.
+  - `tile_size`: `equal` (Standard) macht alle Zellen einer Achse gleich groß. `smaller_edges` füllt die Zellen von links bzw. oben voll; die letzte Spalte bzw. Zeile nimmt den Rest.
+  - `tile_order`: `rows` zählt Zeile für Zeile von oben links, `cols` Spalte für Spalte.
+  - `labels`: Bezeichnung je Kachel; `align_marks` (Standard an): Ausrichtungsmarken auf der Überlappung.
+- **Fläche:** der druckbare Bereich, beim Umschlagen und Umstülpen eine Hälfte. Ohne festen Bogen meldet das Layout `E_INVALID_VALUE` (`field` = `sheet.size`). Mit `labels` bleibt unten ein Streifen von 5 mm für die Bezeichnung frei.
+- **Zellen und Kacheln:** Spalten und Zeilen teilen das Poster unabhängig voneinander in Zellen, x von links, y von oben.
+  - Endformat einer Kachel ist ihre Zelle plus die Überlappung an den Innenkanten, die nach der Klebekanten-Regel einen Streifen zeigen; dort wird sie geschnitten.
+  - Anschnitt: an Posterkanten der verfügbare Anschnitt der Seite auf dieser Kante, an inneren Schnittkanten der größte verfügbare Anschnitt der Seite (der Inhalt läuft dort weiter).
+  - Eine Kachel passt, wenn ihr Endformat mit Anschnitt in die Fläche passt.
+  - `equal`: die kleinste Zahl n, bei der jede Kachel mit der Zellbreite L ÷ n passt.
+  - `smaller_edges`: Von vorn bekommt jede Zelle die größte Breite, mit der ihre Kachel passt. Passt der Rest als letzte Kachel (mit der Posterkante), endet die Reihe.
+  - Bleibt einer Kachel kein Platz für eine Zelle (oder wären es mehr als 1.000 je Achse), meldet das Layout `E_SHEET_TOO_SMALL` und setzt dieses Poster nicht.
+  - Lage: Die Engine rechnet das Raster aufrecht und um 90° gedreht (Kopf rechts) und nimmt das mit weniger Kacheln, bei Gleichstand aufrecht.
+- **Bezeichnung:** Zeile als Buchstabe (A … Z, dann AA, AB …), Spalte als Zahl ab 1: `A1` oben links, `A2` rechts daneben, `B1` darunter.
+- **Ausgabe:** je Kachel ein Bogen mit einem Nutzen, Endformat und Clip wie oben. Die Seite steht unskaliert (bis auf `scale`), so dass ihr Ausschnitt auf dem Endformat liegt. Der Block umfasst Kachel, Anschnitt und den Streifen für die Bezeichnung und wird wie jeder Block ausgerichtet (3). Ergiebigkeit 1; die Auflage ist die Menge des Produkts.
+- **Marken** (Herkunft `MarkOrigin::Tiling`, nach den Marken der Markensätze und des Layouts, über dem Inhalt):
+  - Ausrichtungsmarken: an jeder Innenkante mit Überlappungsstreifen drei Striche quer zur Zellgrenze bei 1/6, 1/2 und 5/6 ihrer Länge. Jeder beginnt an der Zellgrenze und reicht min(Überlappung, 5 mm) in den Streifen; Strichstärke 0,25 pt, Passerfarbe. Nach dem Zusammensetzen liegen sie unter der Nachbarkachel oder sind abgeschnitten.
+  - Bezeichnung: Inter 8 pt, Passerfarbe, links bündig mit dem Anschnitt der Kachel, die Grundlinie 3,5 mm unter seiner Unterkante. Text: Bezeichnung, bei mehreren Postern mit der Seitenzahl davor (`2 · B3`).
+  - Variablen für Markentexte und Bedingungen: `tile.label`, `tile.row`, `tile.col`, `tile.index`, `tile.count` (ab 1; ohne Kachel leer bzw. 0).
+
 ## 8. Zuordnung der Seiten (5.16)
 - Ein Layout sieht die Seiten seiner Teile in Teilreihenfolge, ohne genannte Teile alle Teile des Auftrags.
 - Bereichsregel: Positionen beziehen sich auf diese Seitenliste, bei mehreren Regeln jede auf dieselbe ungefilterte Liste. Die erste Bereichsregel bestimmt die Reihenfolge, alle weiteren Regeln filtern nur. Formatregel: Endformat innerhalb der Toleranz, ohne Drehung; Leerseiten passen immer.

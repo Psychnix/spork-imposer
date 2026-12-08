@@ -992,7 +992,7 @@ fn mark_files(request: &ComposeRequest) -> Result<Vec<MarkFile>, ComposeError> {
                     layout: *layout,
                     id: *id,
                 },
-                MarkOrigin::Set { .. } => IssueLoc::Sheet {
+                MarkOrigin::Set { .. } | MarkOrigin::Tiling { .. } => IssueLoc::Sheet {
                     layout: sheet.id.layout,
                     index: sheet.id.index,
                 },

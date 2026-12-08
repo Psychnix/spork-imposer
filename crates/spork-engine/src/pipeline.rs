@@ -606,6 +606,7 @@ impl ImposePlan {
             plate: form.plate,
             printable: form.printable,
             doubled: form.doubled,
+            tile: form.front.iter().find_map(|s| s.tile),
         };
         let mut sides = vec![SideCtx {
             side: Side::Front,
@@ -623,6 +624,13 @@ impl ImposePlan {
         }
         let mut placed = marks::place(&self.marks, &ctx, &sides, &mut issues).into_iter();
         front.marks = placed.next().unwrap_or_default();
+        for slot in form.front.iter().filter(|s| !s.hidden) {
+            if let Some(tile) = &slot.tile {
+                front
+                    .marks
+                    .extend(generator::tile_marks(plan.key.layout, slot, tile));
+            }
+        }
         let back = back.map(|(mut surface, _)| {
             surface.marks = placed.next().unwrap_or_default();
             surface
@@ -811,6 +819,21 @@ impl ImposePlan {
         };
         placement.logical_page = Some(r.id);
         placement.source = r.source();
+        // A tile shows its part of the poster, unscaled but for the page's percent scale
+        // (spec 7i).
+        if let Some(tile) = slot.tile {
+            let frame = r.frame(slot.trim.size());
+            let size = slot.turn.inverse().rotate_size(slot.trim.size());
+            let to_sheet = Transform::translate(-frame.trim.x0, -frame.trim.y0)
+                .then(Transform::scale(tile.scale.0, tile.scale.1))
+                .then(Transform::translate(-tile.origin.x, -tile.origin.y))
+                .then(Transform::quadrant_in_place(slot.turn, size))
+                .then(Transform::translate(slot.trim.x0, slot.trim.y0));
+            placement.ctm = frame.to_frame.then(to_sheet);
+            let bleed = page::turn_insets(tile.bleed, slot.turn);
+            placement.clip = Path::rect(page::clip_rect(slot.trim, bleed));
+            return (placement, bleed);
+        }
         // A freely turned page stands upright in the slot and turns with it afterwards.
         let turn = if slot.free.is_some() {
             Quadrant::R0
