@@ -252,6 +252,16 @@ impl<'a> Intent<'a> {
             _ => return None,
         };
 
+        // Variable data binds the records to the positions of its own layout; applying a
+        // suggestion would replace that layout and drop the binding.
+        if job
+            .layouts
+            .iter()
+            .any(|l| l.variable_data && (l.parts.is_empty() || l.parts.contains(&part.id)))
+        {
+            return None;
+        }
+
         let mut issues = Vec::new();
         let (pages, index) = resolve::resolve_pages(job, input.sources, &mut issues);
         let mine: Vec<_> = part

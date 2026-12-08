@@ -30,7 +30,7 @@
     - Die Falzmaschine prüft den ganzen Falzbogen samt Stegen (Spec Planung 4).
     - Ausrichtungsmarken frei gedrehter Kacheln drehen mit.
     - Variable Daten lehnen Umschlagen und Umstülpen ab.
-  - 2026-12-08 – **Review-Befund (PR #5):** Variable Daten lehnen auch ausgeblendete Nutzen ab (`E_INVALID_VALUE`, Grund `hidden_slots`). Sonst fiele der Datensatz der ausgeblendeten Lage auf jedem Bogen ohne Meldung weg (Spec VDP 3).
+  - 2026-12-08 – **Review-Befunde (PR #5, zwei):** Variable Daten lehnen auch ausgeblendete Nutzen ab (`E_INVALID_VALUE`, Grund `hidden_slots`). Sonst fiele der Datensatz der ausgeblendeten Lage auf jedem Bogen ohne Meldung weg (Spec VDP 3). Ein Teil mit einem VDP-Layout bekommt keine Vorschläge (`unsupported`), weil die Übernahme die Bindung an die Datensätze lösen würde (Spec Planung 2).
   - 2026-12-08 – **Abnahme M5:** Ganging mit 30 Einträgen 51 ms (Budget 2 s). Vorschlagstests grün; 64 Seiten über die ganze Bibliothek 0,57 s (Budget 1 s). VDP mit 100.000 Datensätzen: 676 Byte je Datensatz mehr als bei 10.000 (Budget 1 KB). Die Golden-Tests spielen jeden Schnittplan mit dem unabhängigen Simulator nach. 756 Tests im Workspace grün, Clippy ohne Warnungen.
 
 ## Erledigt

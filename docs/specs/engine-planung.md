@@ -26,6 +26,7 @@ Die Engine schlägt für einen Teil eines Produkts Layouts vor. Sie erzeugt Kand
   - **Falzbogen:** Inhalt, Beilage oder eigener Teil eines gebundenen Produkts mit Rückendrahtheftung, Klebebindung, Fadenheftung oder Lay-flat-Bindung, außerdem ein Umschlag aus Einzelseiten (U1–U4).
   - **Nutzen:** flache und gefalzte Produkte, Teile der Art „flach“, ein Umschlag als Montagefläche und ein Schutzumschlag.
   - Sonst (Spirale, Wire-O, Kopfbindung, ungebunden) gibt es keine Vorschläge; das Ergebnis meldet `unsupported`.
+  - Ebenso keine Vorschläge bekommt ein Teil, den ein Layout mit variablen Daten ausschießt (ein Layout, das ihn nennt oder keinen Teil nennt): Die Übernahme ersetzte dieses Layout und löste die Bindung an die Datensätze (Spec VDP 3).
 - **Zweiseitig** ist ein Teil der Familie Falzbogen immer, einer der Familie Nutzen, wenn er mehr als eine Seite hat und hinten druckt (Farbigkeit hinten nicht 0).
 
 ## 3. Suchraum

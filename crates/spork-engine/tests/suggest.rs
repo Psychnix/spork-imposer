@@ -15,14 +15,14 @@ use spork_engine::suggest::{apply, suggest};
 use spork_engine::{Input, MonoMeasure};
 use spork_geom::{Insets, Length, Size};
 use spork_library::Library;
-use spork_model::common::{Count, Grain, Grid, MarkId, SideLay};
+use spork_model::common::{Axis, Count, Grain, Grid, MarkId, SideLay};
 use spork_model::job::{
     Binding, ColorIntent, CoverSource, CoverSpec, PageKind, PartKind, ProductKind,
 };
 use spork_model::layout::{
-    BackPattern, BlockAlignment, BlockContent, Collect, CreepMethod, CreepSettings, DuplexOffset,
-    Generator, GutterSet, Pattern, PlanWeights, PlateSetup, SheetSetup, SheetSizeSpec,
-    SignaturePlan, SlotRotation, Spacing, StripCellParams, WorkStyle,
+    BackPattern, BlankSlots, BlockAlignment, BlockContent, Collect, CreepMethod, CreepSettings,
+    DuplexOffset, Generator, GutterSet, Pattern, PlanWeights, PlateSetup, SheetSetup,
+    SheetSizeSpec, SignaturePlan, SlotRotation, Spacing, StackOrder, StripCellParams, WorkStyle,
 };
 use spork_model::library::SheetFormat;
 use spork_model::marks::{MarkDefRef, MarkInstance};
@@ -513,6 +513,32 @@ fn card(pages: usize, back: u8) -> (TestJob, SuggestRequest) {
     r.paper = Some(paper(&mut t, "paper.coated-135", None));
     r.costs.paper_per_m2 = Some(0.12);
     (t, r)
+}
+
+/// A part with a variable-data layout gets no suggestion: applying one would replace the
+/// layout and drop the binding to the records (spec `engine-planung` 2).
+#[test]
+fn parts_with_variable_data_get_none() {
+    let (t, r) = card(1, 0);
+    let generator = Generator::CutStack {
+        rows: 2,
+        cols: 2,
+        slot_size: Size::new(Length::mm(105.0), Length::mm(148.0)),
+        stack_order: StackOrder::RowMajor,
+        max_stack: None,
+        blank_slots: BlankSlots::AtEnd,
+        duplex: false,
+        copies: 1,
+        items_per_slot: 1,
+        sequential_lanes: 0,
+        lane_axis: Axis::Rows,
+    };
+    let mut t = t.layout(generator, (320.0, 450.0), WorkStyle::Simplex);
+    assert_eq!(run(&t, &r).status, SuggestStatus::Ok);
+    t.last_layout().variable_data = true;
+    let out = run(&t, &r);
+    assert_eq!(out.status, SuggestStatus::Unsupported);
+    assert_eq!((out.candidates, out.valid, out.list.len()), (0, 0, 0));
 }
 
 #[test]
