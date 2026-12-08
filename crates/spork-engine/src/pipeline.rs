@@ -867,6 +867,7 @@ impl ImposePlan {
             is_override: slot.is_override,
         };
         let Some(r) = fill.page.map(|p| &self.pages[p]) else {
+            free_turn(&mut placement, slot);
             return (placement, Insets::ZERO);
         };
         placement.logical_page = Some(r.id);
@@ -884,6 +885,7 @@ impl ImposePlan {
             placement.ctm = frame.to_frame.then(to_sheet);
             let bleed = page::turn_insets(tile.bleed, slot.turn);
             placement.clip = Path::rect(page::clip_rect(slot.trim, bleed));
+            free_turn(&mut placement, slot);
             return (placement, bleed);
         }
         // A freely turned page stands upright in the slot and turns with it afterwards.
@@ -943,10 +945,7 @@ impl ImposePlan {
             };
             placement.ctm = placement.ctm.then(creep);
         }
-        if let Some(about) = slot.free_turn() {
-            placement.ctm = placement.ctm.then(about);
-            placement.clip = placement.clip.transformed(about);
-            placement.trim_rect = about.apply_rect(slot.trim);
+        if let Some(about) = free_turn(&mut placement, slot) {
             // The strips run along the turned trim edges, not along its bounding box.
             if let Some(generated) = &mut placement.generated_bleed {
                 generated.frame = Some(BleedFrame {
@@ -957,6 +956,16 @@ impl ImposePlan {
         }
         (placement, bleed)
     }
+}
+
+/// Turns a placement made upright in `slot` by the slot's free rotation, if it has one: the
+/// content, the clip and the trim (as its bounding box). Returns the turn.
+fn free_turn(placement: &mut Placement, slot: &Slot) -> Option<Transform> {
+    let about = slot.free_turn()?;
+    placement.ctm = placement.ctm.then(about);
+    placement.clip = placement.clip.transformed(about);
+    placement.trim_rect = about.apply_rect(slot.trim);
+    Some(about)
 }
 
 /// Copies a sheet needs for the products it carries: the largest quantity among them, so that

@@ -8,13 +8,13 @@ mod common;
 
 use common::*;
 use serde_json::json;
-use spork_geom::{Edge, Length, Quadrant, Rect, Size};
+use spork_geom::{Edge, Length, Point, Quadrant, Rect, Rotation, Side, Size, Transform};
 use spork_model::common::{Axis, Count};
 use spork_model::imposed::{MarkGeom, MarkOrigin, PathSeg, Placement};
 use spork_model::job::ScaleMode;
 use spork_model::layout::{
-    BackPattern, FillLastSheet, Generator, Pattern, SheetSizeSpec, SlotRotation, Spacing, TileSize,
-    WorkStyle,
+    BackPattern, FillLastSheet, Generator, Pattern, SheetSizeSpec, SlotKey, SlotOverride,
+    SlotRotation, Spacing, TileSize, WorkStyle,
 };
 use spork_model::marks::{MarkDef, MarkDefRef, MarkInstance};
 use spork_model::{ImposedJob, IssueCode, MarkId};
@@ -419,6 +419,48 @@ fn a_percent_scale_enlarges_the_poster() {
     // The page itself is scaled four times.
     let scale = (p[0].ctm.a.powi(2) + p[0].ctm.b.powi(2)).sqrt();
     assert!(approx(scale, 4.0), "{:?}", p[0].ctm);
+}
+
+#[test]
+fn a_freely_turned_tile_turns_its_content_with_its_trim() {
+    // The grid turns this poster a quarter; an override replaces that turn.
+    let turned_to = |rotation| {
+        let mut t = job(1, (600.0, 400.0), 3.0, &Tiles::default(), (450.0, 320.0));
+        t.last_layout().overrides.push(SlotOverride {
+            slot: SlotKey {
+                side: Side::Front,
+                index: 0,
+            },
+            offset: Point::new(Length::ZERO, Length::ZERO),
+            rotation: Some(rotation),
+            hidden: false,
+        });
+        t.impose()
+    };
+    let upright = turned_to(Rotation::Quadrant(Quadrant::R0));
+    let turned = turned_to(Rotation::Free(30.0));
+    let (a, b) = (placements(&upright)[0], placements(&turned)[0]);
+    // Upright in the slot, then turned about the centre of the trim: content, clip and trim
+    // turn together, as the crop marks and the footprint do.
+    let c = a.trim_rect.center();
+    let about = Transform::translate(-c.x, -c.y)
+        .then(Transform::rotate_cw(30.0))
+        .then(Transform::translate(c.x, c.y));
+    for q in [
+        Point::new(0.0, 0.0),
+        Point::new(100.0, 50.0),
+        Point::new(-20.0, 300.0),
+    ] {
+        let (x, y) = (b.ctm.apply(q), about.apply(a.ctm.apply(q)));
+        assert!(
+            (x.x - y.x).abs() < 1e-6 && (x.y - y.y).abs() < 1e-6,
+            "{x:?} {y:?}"
+        );
+    }
+    assert!(close(b.trim_rect, about.apply_rect(a.trim_rect)));
+    let clip = |p: &Placement| p.clip.bounds().expect("clip");
+    assert!(close(clip(b), about.apply_rect(clip(a))));
+    assert!(!close(b.trim_rect, a.trim_rect));
 }
 
 /// A text mark of `template` at the lower left of the printable area.

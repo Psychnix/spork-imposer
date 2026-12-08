@@ -6,7 +6,7 @@
 mod common;
 
 use common::{MM, TestJob, trim_corners};
-use spork_geom::{Insets, Length, Point, Rect, Side, Size};
+use spork_geom::{Insets, Length, Point, Rect, Side, Size, Transform};
 use spork_model::imposed::Path;
 use spork_model::job::{BleedChoice, BleedMode};
 use spork_model::layout::{
@@ -77,6 +77,36 @@ fn mirrored_bleed_fills_pages_without_bleed() {
         assert_eq!(count(&out, IssueCode::BleedGenerated), 2);
         assert_eq!(count(&out, IssueCode::BleedMissing), 0);
     }
+}
+
+#[test]
+fn a_freely_turned_empty_slot_turns_its_trim() {
+    // One page on two slots: the second stays empty.
+    let empty = |rotation: Option<spork_geom::Rotation>| {
+        let mut t = setup(0.0, BleedMode::Mirror, 10.0);
+        t.job.products[0].parts[0].pages.pop_back();
+        t.last_layout().overrides.push(SlotOverride {
+            slot: SlotKey {
+                side: Side::Front,
+                index: 1,
+            },
+            offset: Point::new(Length::ZERO, Length::ZERO),
+            rotation,
+            hidden: false,
+        });
+        let out = t.impose();
+        let p = out.sheets[0].front.placements[1].clone();
+        assert!(p.source.is_none());
+        p
+    };
+    let (a, b) = (empty(None), empty(Some(spork_geom::Rotation::Free(30.0))));
+    let c = a.trim_rect.center();
+    let about = Transform::translate(-c.x, -c.y)
+        .then(Transform::rotate_cw(30.0))
+        .then(Transform::translate(c.x, c.y));
+    assert!(b.trim_rect.approx_eq(about.apply_rect(a.trim_rect)));
+    assert!(bounds(&b.clip).approx_eq(about.apply_rect(bounds(&a.clip))));
+    assert!(!b.trim_rect.approx_eq(a.trim_rect));
 }
 
 #[test]
