@@ -206,7 +206,7 @@ fn measure_recompute_one_layout() {
 const GANG_BUDGET: Duration = Duration::from_secs(2);
 
 /// Thirty gang items of common sizes and quantities on an SRA2-like sheet.
-fn gang_30() -> TestJob {
+fn gang_30(blocks: bool) -> TestJob {
     use spork_model::GangItemId;
     use spork_model::layout::{GangItem, GangStrategy};
     let sizes = [
@@ -239,6 +239,7 @@ fn gang_30() -> TestJob {
         items,
         strategy: GangStrategy::MinSheets,
         guillotine_only: false,
+        blocks,
         spacing: Length::ZERO,
         max_forms: None,
         form_cost: 0.0,
@@ -248,30 +249,33 @@ fn gang_30() -> TestJob {
     t
 }
 
-/// Planning a gang run of 30 items (plan 10, M5 acceptance: under 2 s).
+/// Planning a gang run of 30 items (plan 10, M5 acceptance: under 2 s), freely and in blocks.
 #[test]
 #[ignore = "measurement; run in an optimized build"]
 fn measure_gang_30_items() {
     if !optimized() {
         return;
     }
-    let t = gang_30();
-    let input = input(&t);
-    let out = plan(&input).impose();
-    let gang = &out.gang_plans[0];
-    assert!(gang.items.iter().all(|o| o.produced >= o.quantity));
-    let sheets: u64 = out.sheets.iter().map(|s| s.copies).sum();
-    let time = median(|| {
-        black_box(plan(black_box(&input)).impose());
-    });
-    println!("engine, gang run of 30 items:");
-    println!(
-        "  forms: {}, sheets: {sheets}, LP bound: {}",
-        out.sheets.len(),
-        gang.lp_sheets
-    );
-    println!("  time: {time:.2?} (budget {GANG_BUDGET:?})");
-    assert!(time < GANG_BUDGET, "over budget: {time:?}");
+    for blocks in [false, true] {
+        let t = gang_30(blocks);
+        let input = input(&t);
+        let out = plan(&input).impose();
+        let gang = &out.gang_plans[0];
+        assert!(gang.items.iter().all(|o| o.produced >= o.quantity));
+        let sheets: u64 = out.sheets.iter().map(|s| s.copies).sum();
+        let time = median(|| {
+            black_box(plan(black_box(&input)).impose());
+        });
+        let how = if blocks { "in blocks" } else { "free" };
+        println!("engine, gang run of 30 items, {how}:");
+        println!(
+            "  forms: {}, sheets: {sheets}, LP bound: {}",
+            out.sheets.len(),
+            gang.lp_sheets
+        );
+        println!("  time: {time:.2?} (budget {GANG_BUDGET:?})");
+        assert!(time < GANG_BUDGET, "over budget: {time:?}");
+    }
 }
 
 const SUGGEST_BUDGET: Duration = Duration::from_secs(1);

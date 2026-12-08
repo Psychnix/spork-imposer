@@ -2234,6 +2234,10 @@
           "description": "Several products on one sheet (Sammelform) or nesting.",
           "type": "object",
           "properties": {
+            "blocks": {
+              "description": "Block arrangement: through cuts split the sheet into strips, cuts across them split\neach strip into rows, and cuts across those split each row into pieces. A row holds\none product in one orientation; the rows of a product lie together as a block with\nthe same columns. Implies `guillotine_only`.",
+              "type": "boolean"
+            },
             "form_cost": {
               "description": "Cost of one more form in sheets (make-ready, plates), weighed against the sheets it\nsaves.",
               "type": "number",
@@ -4439,6 +4443,10 @@
         "trim_box": {
           "description": "What the TrimBox of an output page covers.",
           "$ref": "#/$defs/TrimBoxChoice"
+        },
+        "variable_marks": {
+          "description": "Fixed marks the variable-data file of a split output draws as well.",
+          "$ref": "#/$defs/VariableMarks"
         }
       },
       "additionalProperties": false
@@ -7317,6 +7325,26 @@
             "kind",
             "rect"
           ]
+        }
+      ]
+    },
+    "VariableMarks": {
+      "description": "Fixed marks that the variable-data file of a split output draws besides the variable ones.",
+      "oneOf": [
+        {
+          "description": "None: the file holds the variable marks alone.",
+          "type": "string",
+          "const": "none"
+        },
+        {
+          "description": "The crop marks, so that each piece can be checked against its trim.",
+          "type": "string",
+          "const": "crop"
+        },
+        {
+          "description": "Every mark of the background as well.",
+          "type": "string",
+          "const": "all"
         }
       ]
     },

@@ -496,7 +496,8 @@
               "color": {
                 "kind": "registration"
               }
-            }
+            },
+            "crop": true
           },
           {
             "origin": {
@@ -1463,7 +1464,8 @@
               "color": {
                 "kind": "registration"
               }
-            }
+            },
+            "crop": true
           },
           {
             "origin": {
@@ -2454,7 +2456,8 @@
               "color": {
                 "kind": "registration"
               }
-            }
+            },
+            "crop": true
           },
           {
             "origin": {
@@ -3421,7 +3424,8 @@
               "color": {
                 "kind": "registration"
               }
-            }
+            },
+            "crop": true
           },
           {
             "origin": {

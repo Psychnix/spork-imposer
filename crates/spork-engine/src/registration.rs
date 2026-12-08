@@ -382,6 +382,7 @@ fn mark(geom: MarkGeom) -> PlacedMark {
         clip: None,
         geom,
         variable: false,
+        crop: false,
     }
 }
 

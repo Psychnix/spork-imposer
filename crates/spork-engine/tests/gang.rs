@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Gang runs (plan 5.9, spec `engine-geometrie` 7h): patterns, runs per form, overrun, the
-//! form limit, guillotine-only patterns and the items that cannot take part.
+//! form limit, guillotine-only and block patterns and the items that cannot take part.
 
 mod common;
 
 use common::*;
-use spork_geom::{Length, Point, Side};
+use spork_geom::{Length, Point, Rect, Side};
 use spork_model::imposed::GangPlan;
 use spork_model::layout::{
     GangItem, GangStrategy, Generator, SheetSizeSpec, SlotKey, SlotOverride, WorkStyle,
@@ -36,6 +36,7 @@ fn it(size: (f64, f64), quantity: u64) -> It {
 struct Gang {
     strategy: GangStrategy,
     guillotine_only: bool,
+    blocks: bool,
     spacing_mm: f64,
     max_forms: Option<u32>,
     form_cost: f64,
@@ -46,6 +47,7 @@ impl Default for Gang {
         Self {
             strategy: GangStrategy::MinSheets,
             guillotine_only: false,
+            blocks: false,
             spacing_mm: 0.0,
             max_forms: None,
             form_cost: 0.0,
@@ -73,6 +75,7 @@ fn job(items: &[It], gang: &Gang, sheet_mm: (f64, f64), style: WorkStyle, bleed:
         items: gang_items,
         strategy: gang.strategy,
         guillotine_only: gang.guillotine_only,
+        blocks: gang.blocks,
         spacing: Length::mm(gang.spacing_mm),
         max_forms: gang.max_forms,
         form_cost: gang.form_cost,
@@ -624,4 +627,208 @@ fn an_item_that_fits_only_turned_takes_part_turned() {
         .map(|i| i.args["cause"].as_str())
         .collect();
     assert_eq!(causes, ["size"]);
+}
+
+/// What tells pieces apart at the guillotine: page and trimmed size.
+type Kind = (Option<PageId>, i64, i64);
+
+/// The groups of `pieces` that through cuts along x (`along_x`) or y separate, from low to
+/// high; touching pieces fall apart.
+fn apart(pieces: &[(Rect, Kind)], along_x: bool) -> Vec<Vec<(Rect, Kind)>> {
+    let span = |r: &Rect| if along_x { (r.x0, r.x1) } else { (r.y0, r.y1) };
+    let mut sorted = pieces.to_vec();
+    sorted.sort_by(|a, b| span(&a.0).0.total_cmp(&span(&b.0).0));
+    let mut out: Vec<(f64, Vec<(Rect, Kind)>)> = Vec::new();
+    for p in sorted {
+        let (lo, hi) = span(&p.0);
+        match out.last_mut() {
+            Some((end, group)) if lo < *end - 1e-6 => {
+                *end = end.max(hi);
+                group.push(p);
+            }
+            _ => out.push((hi, vec![p])),
+        }
+    }
+    out.into_iter().map(|(_, g)| g).collect()
+}
+
+/// Whether the pieces come apart in three stages, checked without the engine: through cuts
+/// split them into strips, cuts across each strip into rows, cuts across each row into single
+/// pieces. Each row holds one kind of piece; neighbouring rows of one kind in a strip share
+/// their columns, so they form a block.
+fn three_stages(pieces: &[(Rect, Kind)]) -> bool {
+    [true, false].into_iter().any(|along_x| {
+        apart(pieces, along_x).iter().all(|strip| {
+            let rows = apart(strip, !along_x);
+            let columns = |row: &[(Rect, Kind)]| -> Vec<i64> {
+                let mut c: Vec<i64> = row
+                    .iter()
+                    .map(|(r, _)| ((if along_x { r.x0 } else { r.y0 }) * 1000.0).round() as i64)
+                    .collect();
+                c.sort_unstable();
+                c
+            };
+            rows.iter().all(|row| {
+                apart(row, along_x).iter().all(|g| g.len() == 1)
+                    && row.iter().all(|(_, k)| *k == row[0].1)
+            }) && rows
+                .windows(2)
+                .all(|w| w[0][0].1 != w[1][0].1 || columns(&w[0]) == columns(&w[1]))
+        })
+    })
+}
+
+/// A piece with its kind.
+fn kind_of(r: Rect, page: Option<PageId>) -> (Rect, Kind) {
+    let size = |v: f64| (v * 1000.0).round() as i64;
+    (r, (page, size(r.width()), size(r.height())))
+}
+
+/// The pieces of the work side of a sheet with their kind.
+fn kinds(out: &ImposedJob, sheet: usize) -> Vec<(Rect, Kind)> {
+    out.sheets[sheet]
+        .front
+        .placements
+        .iter()
+        .map(|p| kind_of(p.trim_rect, p.logical_page))
+        .collect()
+}
+
+/// Gang jobs of mixed sizes, printed work and back: four products like the example set on
+/// SRA3 with a form limit, five with 2 mm spacing, the thirty items, and three on a small sheet.
+fn mixed() -> Vec<(Vec<It>, Gang, (f64, f64))> {
+    let mut a5 = it((148.0, 210.0), 400);
+    a5.pages = 2;
+    let mut card = it((85.0, 55.0), 2500);
+    card.priority = 2;
+    let mut a6 = it((105.0, 148.0), 1000);
+    a6.priority = 1;
+    vec![
+        (
+            vec![card, a6, it((74.0, 105.0), 1500), a5],
+            Gang {
+                spacing_mm: 4.0,
+                max_forms: Some(3),
+                ..Gang::default()
+            },
+            (450.0, 320.0),
+        ),
+        (
+            vec![
+                it((90.0, 50.0), 2000),
+                it((148.0, 105.0), 400),
+                it((99.0, 210.0), 600),
+                it((60.0, 60.0), 1500),
+                it((210.0, 74.0), 500),
+            ],
+            Gang {
+                spacing_mm: 2.0,
+                ..Gang::default()
+            },
+            (320.0, 450.0),
+        ),
+        (thirty(), Gang::default(), (450.0, 640.0)),
+        (
+            vec![
+                it((85.0, 55.0), 900),
+                it((105.0, 74.0), 300),
+                it((210.0, 99.0), 200),
+            ],
+            Gang {
+                spacing_mm: 3.0,
+                form_cost: 20.0,
+                ..Gang::default()
+            },
+            (297.0, 210.0),
+        ),
+    ]
+}
+
+#[test]
+fn block_patterns_come_apart_in_three_stages() {
+    for (n, (items, gang, sheet)) in mixed().into_iter().enumerate() {
+        let gang = Gang {
+            blocks: true,
+            ..gang
+        };
+        let out = job(&items, &gang, sheet, WorkStyle::WorkAndBack, 3.0).impose();
+        assert_sound(&out);
+        assert!(
+            plan_of(&out).items.iter().all(|o| o.produced >= o.quantity),
+            "job {n}"
+        );
+        for k in 0..out.sheets.len() {
+            assert!(
+                three_stages(&kinds(&out, k)),
+                "job {n}, form {k}: {:?}",
+                kinds(&out, k)
+            );
+        }
+    }
+}
+
+#[test]
+fn free_patterns_need_more_than_three_stages() {
+    // Without blocks, even guillotine-only patterns mix the products: some forms do not come
+    // apart in three stages. This keeps the check above from passing everything.
+    let mut mixed_forms = 0;
+    for (items, gang, sheet) in mixed() {
+        let gang = Gang {
+            guillotine_only: true,
+            ..gang
+        };
+        let out = job(&items, &gang, sheet, WorkStyle::WorkAndBack, 3.0).impose();
+        assert_sound(&out);
+        mixed_forms += (0..out.sheets.len())
+            .filter(|&k| !three_stages(&kinds(&out, k)))
+            .count();
+    }
+    assert!(mixed_forms > 0);
+}
+
+#[test]
+fn the_three_stage_check_finds_mixed_rows_ragged_blocks_and_pinwheels() {
+    let r = |x0: f64, y0: f64, x1: f64, y1: f64| Rect::new(x0, y0, x1, y1);
+    let all = |pieces: &[Rect], page: usize| {
+        pieces
+            .iter()
+            .map(|&p| kind_of(p, Some(page_id(page))))
+            .collect::<Vec<_>>()
+    };
+    // Two pieces side by side under a wide one, a tall one beside all three: the strips run
+    // along x, the lower row needs a third stage.
+    let row = [
+        r(0.0, 0.0, 10.0, 10.0),
+        r(10.0, 0.0, 20.0, 10.0),
+        r(0.0, 10.0, 20.0, 20.0),
+        r(20.0, 0.0, 30.0, 20.0),
+    ];
+    assert!(three_stages(&all(&row, 0)));
+    let mut mixed = all(&row, 0);
+    mixed[1] = kind_of(row[1], Some(page_id(1)));
+    assert!(!three_stages(&mixed));
+    // Two rows of two beside a tall piece: aligned they form a block, offset they do not.
+    let tall = r(30.0, 0.0, 40.0, 20.0);
+    let block = [
+        r(0.0, 0.0, 10.0, 10.0),
+        r(10.0, 0.0, 20.0, 10.0),
+        r(0.0, 10.0, 10.0, 20.0),
+        r(10.0, 10.0, 20.0, 20.0),
+        tall,
+    ];
+    let aligned = all(&block, 0);
+    assert!(three_stages(&aligned));
+    let mut offset = aligned.clone();
+    offset[2] = kind_of(r(5.0, 10.0, 15.0, 20.0), Some(page_id(0)));
+    offset[3] = kind_of(r(15.0, 10.0, 25.0, 20.0), Some(page_id(0)));
+    assert!(!three_stages(&offset));
+    // A pinwheel does not come apart at all.
+    let pinwheel = [
+        r(0.0, 0.0, 20.0, 10.0),
+        r(20.0, 0.0, 30.0, 20.0),
+        r(10.0, 20.0, 30.0, 30.0),
+        r(0.0, 10.0, 10.0, 30.0),
+        r(10.0, 10.0, 20.0, 20.0),
+    ];
+    assert!(!three_stages(&all(&pinwheel, 0)));
 }

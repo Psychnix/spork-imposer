@@ -582,6 +582,7 @@ fn gang_form(dir: &Path, notes: &mut String) {
             items: list,
             strategy: GangStrategy::MinSheets,
             guillotine_only: true,
+            blocks: true,
             spacing: mm(4.0),
             max_forms: Some(3),
             form_cost: 0.0,
@@ -596,7 +597,7 @@ fn gang_form(dir: &Path, notes: &mut String) {
     let _ = writeln!(
         notes,
         "## 3-sammelform.pdf\n\nVier zweiseitige Produkte mit Auflagen auf SRA3 digital, Schön- und \
-         Widerdruck, nur Guillotine-Schnitte, 4 mm Abstand, höchstens drei Formen, Ziel „wenigste \
+         Widerdruck, Blockbelegung, 4 mm Abstand, höchstens drei Formen, Ziel „wenigste \
          Bogen“.\n\n{}\n",
         sheets_of(&out)
     );
@@ -637,7 +638,9 @@ fn gang_form(dir: &Path, notes: &mut String) {
     let _ = writeln!(
         notes,
         "\nPrüfen: Vorder- und Rückseite jedes Nutzens decken sich; gedrehte Nutzen stehen auf \
-         beiden Seiten richtig; jede Form lässt sich mit durchgehenden Schnitten trennen; die \
+         beiden Seiten richtig; jede Form zerfällt in drei Schnittgängen: durchgehende Schnitte \
+         teilen den Bogen in Streifen, Schnitte quer dazu jeden Streifen in Reihen, Schnitte \
+         quer zu den Reihen in Nutzen; eine Reihe trägt nur ein Produkt in einer Lage; die \
          gedruckten Mengen decken den Bedarf.\n{text}"
     );
 }
@@ -830,13 +833,14 @@ fn variable_data(dir: &Path, notes: &mut String) {
          einzeln an den PDF-Worker gereicht (Streaming).\n\n\
          - `5-vdp-visitenkarten.pdf`: alles in einer Datei ({} Bogen).\n\
          - `5-vdp-hintergrund.pdf` und `5-vdp-variabel.pdf`: dieselbe Ausgabe getrennt in \
-         Hintergrund (Seiteninhalt und Marken) und variable Daten.\n\n\
+         Hintergrund (Seiteninhalt und Marken) und variable Daten; die variable Datei trägt \
+         zusätzlich die Schnittmarken.\n\n\
          Prüfen: Jeder Nutzen ist ein Stapel: Nutzen 1 (vorn oben links) trägt die Datensätze \
          1, 2, 3 auf Bogen 1, 2, 3, Nutzen 2 die Datensätze 4–6 usw. Die Daten stehen auf der \
          Kartenrückseite, also gespiegelt hinter ihrer Vorderseite (Datensatz 1 auf der \
          Bogenrückseite oben rechts, in der Datei um 180° gedreht unten links). Jede Adresse \
          gehört zum QR-Code daneben; Hintergrund und variable Datei übereinander ergeben die \
-         Gesamtdatei.\n{text}",
+         Gesamtdatei, die Schnittmarken beider Dateien liegen deckungsgleich.\n{text}",
         plan.len()
     );
 }

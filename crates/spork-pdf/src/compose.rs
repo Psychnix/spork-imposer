@@ -32,7 +32,7 @@ use spork_model::imposed::{
 };
 use spork_model::job::{BleedMode, SourceKind};
 use spork_model::layout::DuplexOffset;
-use spork_model::output::{FileConflict, OutputMedia, PdfStandard, TrimBoxChoice};
+use spork_model::output::{FileConflict, OutputMedia, PdfStandard, TrimBoxChoice, VariableMarks};
 use spork_model::{ImposedSheet, Issue, IssueCode, IssueLoc, SourceId};
 use spork_qpdf::{Composer, FormBBox, ObjRef, WriteSpec};
 
@@ -322,12 +322,20 @@ fn compose_feed(
     })
 }
 
-/// Whether a file of `content` shows `mark`.
-fn shows(content: FileContent, mark: &PlacedMark) -> bool {
+/// Whether a file of `content` shows `mark`; the variable data add the fixed marks of
+/// `extra`.
+fn shows(content: FileContent, extra: VariableMarks, mark: &PlacedMark) -> bool {
     match content {
         FileContent::All => true,
         FileContent::Background => !mark.variable,
-        FileContent::Variable => mark.variable,
+        FileContent::Variable => {
+            mark.variable
+                || match extra {
+                    VariableMarks::None => false,
+                    VariableMarks::Crop => mark.crop,
+                    VariableMarks::All => true,
+                }
+        }
     }
 }
 
@@ -361,7 +369,12 @@ fn header_of(
             }
             header.cut_lines |= !surface.cut_lines.is_empty();
         }
-        for mark in surface.marks.iter().filter(|m| shows(file.content, m)) {
+        let extra = request.settings.variable_marks;
+        for mark in surface
+            .marks
+            .iter()
+            .filter(|m| shows(file.content, extra, m))
+        {
             header.marks = true;
             let MarkGeom::Form { source, .. } = &mark.geom else {
                 continue;
@@ -771,7 +784,7 @@ impl FileContext<'_> {
         for mark in surface
             .marks
             .iter()
-            .filter(|m| !m.above_content && shows(content, m))
+            .filter(|m| !m.above_content && shows(content, settings.variable_marks, m))
         {
             marks.draw(&mut cx, mark, &mut stream)?;
         }
@@ -796,7 +809,7 @@ impl FileContext<'_> {
         for mark in surface
             .marks
             .iter()
-            .filter(|m| m.above_content && shows(content, m))
+            .filter(|m| m.above_content && shows(content, settings.variable_marks, m))
         {
             marks.draw(&mut cx, mark, &mut stream)?;
         }

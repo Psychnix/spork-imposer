@@ -23,6 +23,14 @@ pub(crate) enum Packer {
     Skyline,
     /// Guillotine, best area fit, split into two rests as equal as possible.
     Guillotine,
+    /// Blocks in strips (module `blocks`): strips side by side along x with `columns`, else
+    /// stacked along y; `prefer` puts upright (`Some(false)`) or turned blocks first.
+    Blocks {
+        /// Strips along x.
+        columns: bool,
+        /// Orientation that goes first.
+        prefer: Option<bool>,
+    },
 }
 
 /// All packers in the order they are tried.
@@ -31,6 +39,34 @@ pub(crate) const PACKERS: [Packer; 4] = [
     Packer::MaxRectsBaf,
     Packer::Skyline,
     Packer::Guillotine,
+];
+
+/// The block packers in the order they are tried.
+pub(crate) const BLOCK_PACKERS: [Packer; 6] = [
+    Packer::Blocks {
+        columns: true,
+        prefer: None,
+    },
+    Packer::Blocks {
+        columns: false,
+        prefer: None,
+    },
+    Packer::Blocks {
+        columns: true,
+        prefer: Some(false),
+    },
+    Packer::Blocks {
+        columns: false,
+        prefer: Some(false),
+    },
+    Packer::Blocks {
+        columns: true,
+        prefer: Some(true),
+    },
+    Packer::Blocks {
+        columns: false,
+        prefer: Some(true),
+    },
 ];
 
 /// What one item needs: its size with spacing, whether it may turn and how many are wanted.
@@ -102,6 +138,7 @@ impl Bin {
                 self.insert_free(orientations)
             }
             Packer::Skyline => self.insert_sky(orientations),
+            Packer::Blocks { .. } => unreachable!("blocks are filled by the blocks module"),
         }
     }
 
@@ -265,6 +302,9 @@ pub(crate) fn fill(
     order: &[usize],
     want: &[u32],
 ) -> Vec<Piece> {
+    if let Packer::Blocks { columns, prefer } = packer {
+        return super::blocks::fill(columns, prefer, (w, h), specs, order, want);
+    }
     let mut bin = Bin::new(packer, w, h);
     let mut pieces = Vec::new();
     let mut count = vec![0u32; specs.len()];

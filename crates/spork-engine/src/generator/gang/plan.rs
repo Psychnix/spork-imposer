@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use spork_geom::Rect;
 
 use super::lp;
-use super::pack::{self, PACKERS, Packer, Piece, Spec};
+use super::pack::{self, BLOCK_PACKERS, PACKERS, Packer, Piece, Spec};
 
 /// Relative cost bonus per distinct item of a pattern: of two equally good patterns the one
 /// with more items wins.
@@ -36,6 +36,8 @@ pub(crate) struct Planner {
     pub spacing: f64,
     /// Only patterns the guillotine can cut.
     pub guillotine_only: bool,
+    /// Only block patterns (module `blocks`).
+    pub blocks: bool,
     /// Weight of the use of a pattern in its cost (`min_waste`).
     pub lambda: f64,
     /// Cost of a form in sheets.
@@ -68,7 +70,7 @@ impl Planner {
         priority: Vec<u32>,
         room: (f64, f64),
         spacing: f64,
-        guillotine_only: bool,
+        (guillotine_only, blocks): (bool, bool),
         lambda: f64,
         form_cost: f64,
     ) -> Self {
@@ -81,6 +83,7 @@ impl Planner {
             room_area: room.0 * room.1,
             spacing,
             guillotine_only,
+            blocks,
             lambda,
             form_cost,
             pool: Vec::new(),
@@ -120,6 +123,15 @@ impl Planner {
         ]
     }
 
+    /// The packers that make patterns: the block packers for block patterns, else the others.
+    pub fn packers(&self) -> &'static [Packer] {
+        if self.blocks {
+            &BLOCK_PACKERS
+        } else {
+            &PACKERS
+        }
+    }
+
     /// Fills a sheet; `None` when nothing fits or guillotine cuts are required and the
     /// pattern does not allow them.
     fn try_fill(&self, packer: Packer, order: &[usize], want: &[u32]) -> Option<Pattern> {
@@ -127,7 +139,8 @@ impl Planner {
         if pieces.is_empty() {
             return None;
         }
-        if self.guillotine_only && packer != Packer::Guillotine {
+        let cuttable = matches!(packer, Packer::Guillotine | Packer::Blocks { .. });
+        if self.guillotine_only && !cuttable {
             let trims: Vec<Rect> = pieces.iter().map(|p| self.trim(p)).collect();
             let paper = Rect::new(0.0, 0.0, self.room.0, self.room.1);
             crate::cutplan::plan(paper, &trims).ok()?;
@@ -185,7 +198,7 @@ impl Planner {
         let orders = self.orders();
         for want in &wants {
             for order in &orders {
-                for packer in PACKERS {
+                for &packer in self.packers() {
                     if let Some(p) = self.try_fill(packer, order, want) {
                         self.add(p);
                     }
@@ -357,7 +370,7 @@ impl Planner {
             .collect();
         let mut best: Option<(u64, Pattern)> = None;
         for order in self.orders() {
-            for packer in PACKERS {
+            for &packer in self.packers() {
                 if let Some(p) = self.try_fill(packer, &order, &want) {
                     let covered: u64 = p
                         .counts
@@ -414,7 +427,7 @@ impl Planner {
                 want[i] = u32::try_from(self.specs[i].quantity.div_ceil(r)).unwrap_or(u32::MAX);
             }
             orders.iter().find_map(|order| {
-                PACKERS.iter().find_map(|&packer| {
+                self.packers().iter().find_map(|&packer| {
                     let p = self.try_fill(packer, order, &want)?;
                     items.iter().all(|&i| p.counts[i] >= want[i]).then_some(p)
                 })
@@ -532,7 +545,7 @@ mod tests {
             vec![0; n],
             room,
             0.0,
-            false,
+            (false, false),
             0.0,
             form_cost,
         );
@@ -557,7 +570,7 @@ mod tests {
             vec![0; n],
             (10.0, 10.0),
             0.0,
-            false,
+            (false, false),
             0.0,
             form_cost,
         );

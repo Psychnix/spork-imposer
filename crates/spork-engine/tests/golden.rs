@@ -1298,6 +1298,7 @@ fn gang(
         items: list,
         strategy: GangStrategy::MinSheets,
         guillotine_only: false,
+        blocks: false,
         spacing: Length::ZERO,
         max_forms: None,
         form_cost: 0.0,
@@ -1354,6 +1355,36 @@ golden!(gang_guillotine_form_limit, {
         },
         (320.0, 450.0),
         WorkStyle::Simplex,
+    )
+    .impose()
+});
+
+golden!(gang_blocks_form_limit, {
+    // The gang of the example set of hold point 2 in blocks: four products, one of them two
+    // sided, 4 mm spacing, at most three forms.
+    gang(
+        &[
+            ((85.0, 55.0), 1, 2_500, 2),
+            ((105.0, 148.0), 1, 1_000, 1),
+            ((74.0, 105.0), 1, 1_500, 0),
+            ((148.0, 210.0), 2, 400, 0),
+        ],
+        2.0,
+        |g| {
+            if let Generator::Gang {
+                blocks,
+                spacing,
+                max_forms,
+                ..
+            } = g
+            {
+                *blocks = true;
+                *spacing = mm(4.0);
+                *max_forms = Some(3);
+            }
+        },
+        (450.0, 320.0),
+        WorkStyle::WorkAndBack,
     )
     .impose()
 });

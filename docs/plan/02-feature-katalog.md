@@ -57,6 +57,7 @@
 | C21 | Freie Montage mit Ausrichten/Verteilen, Snapping und Mitschieben (keine Überlappung) | 1.0 | M4/M8 |
 | C22 | Mehrere Produkte in einem Auftrag (Grundlage der Sammelform) | 1.0 | M2 |
 | C23 | Sammelform automatisch (Rechteck-Nesting + Mengen/Auflagen) | 1.0 | M5/M10 |
+| C23a | Sammelform in Blockbelegung: jede Form zerfällt in drei Schnittgängen (Streifen, Reihen, Nutzen), eine Reihe trägt nur ein Produkt in einer Lage; mehr Bogen sind dafür erlaubt | 1.0 | M5 |
 | C24 | Mehrere Layouts je Auftrag, Seitenverteilung nach Seitenbereich und Format; Teilung nach Bogenzahl auf Layouts mit eigenem Bogen-Setup und Schema (z. B. Rest als 4-Seiter oder im Digitaldruck) | 1.0 | M5 |
 | C25 | Layout-Vorschläge / Auto-Planung mit Kostenmodell | 1.0 | M5/M9 |
 | C26 | Überschreibungen je Nutzen, nach dem Generator angewandt: gelten bei jeder Neuberechnung, einzeln rücksetzbar | 1.0 | M2/M4 |
@@ -120,7 +121,7 @@
 | G03 | Datenfelder in Text- und Barcode-Marken mit Formatierung, Bedingungen und Zeichenketten-Funktionen (Teilstrings) | 1.0 | M5 |
 | G04 | Bild- oder PDF-Inhalt je Datensatz (Dateipfad aus einem Datenfeld) | 1.x | – |
 | G05 | Streaming 100k+ Datensätze | 1.0 | M5 |
-| G06 | Getrennte Ausgabe von Hintergrund und variablen Daten (zwei PDFs) | 1.0 | M5 |
+| G06 | Getrennte Ausgabe von Hintergrund und variablen Daten (zwei PDFs); die variable Datei trägt wahlweise keine festen Marken, die Schnittmarken oder alle | 1.0 | M5 |
 | G07 | Datensatzprüfung als Feldstatistik: je Feld minimale und maximale Länge, leere und ungültige Werte (u. a. nicht kodierbare Barcode-Inhalte); Klick springt zum Datensatz | 1.0 | M10 |
 | G08 | PDF/VT | 2.x | – |
 

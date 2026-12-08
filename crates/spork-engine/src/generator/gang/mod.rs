@@ -4,6 +4,7 @@
 //! planner finds patterns and spreads the quantities over them; every pattern becomes a form
 //! with a run of its own.
 
+mod blocks;
 mod lp;
 mod pack;
 mod plan;
@@ -27,6 +28,8 @@ pub(crate) struct Params<'a> {
     pub strategy: GangStrategy,
     /// Only patterns the guillotine can cut.
     pub guillotine_only: bool,
+    /// Only block patterns: strips, rows, pieces.
+    pub blocks: bool,
     /// Gap between pieces, in points.
     pub spacing: f64,
     /// Limit on forms.
@@ -186,7 +189,7 @@ pub(crate) fn generate(ctx: &Context<'_>, p: &Params<'_>, issues: &mut Vec<Issue
             entries.iter().map(|e| p.items[e.index].priority).collect(),
             (room.w, room.h),
             p.spacing,
-            p.guillotine_only,
+            (p.guillotine_only, p.blocks),
             lambda,
             p.form_cost,
         );

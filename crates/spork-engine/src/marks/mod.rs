@@ -1388,6 +1388,7 @@ impl<'a> Run<'a> {
             clip,
             geom,
             variable: self.mark.variable,
+            crop: matches!(def.kind, MarkKind::Crop { .. }),
         }
     }
 

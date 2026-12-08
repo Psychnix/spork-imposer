@@ -84,6 +84,8 @@
 | Packer | Packer | Verfahren, das Rechtecke nacheinander auf einen Bogen setzt (MaxRects, Skyline, Guillotine) |
 | LP-Relaxierung | LP relaxation | Das Auflagenproblem der Sammelform ohne ganze Zahlen; seine Lösung ist eine untere Schranke und der Ausgangspunkt der Rundung |
 | Formkosten | Form cost | Kosten einer weiteren Form in Bogen (Einrichten, Platten); die Sammelform wägt sie gegen gesparte Bogen ab |
+| Blockbelegung | Block arrangement | Belegung einer Sammelform, die in drei Schnittgängen zerfällt: durchgehende Schnitte teilen den Bogen in Streifen, Schnitte quer dazu jeden Streifen in Reihen, Schnitte quer zu den Reihen in Nutzen. Eine Reihe trägt nur ein Produkt in einer Lage; die Reihen eines Produkts liegen als Block mit denselben Spalten übereinander |
+| Schnittgang | Cutting stage | Alle Schnitte einer Richtung, bevor der Stapel gedreht wird |
 | Überproduktion | Overrun | Was über die bestellte Menge eines Eintrags hinaus entsteht |
 | Schneiden & Stapeln | Cut & stack | Fortlaufende Nummernfolge über Stapel |
 | Reihenmodus | Row mode | Schneiden & Stapeln mit n Nutzenreihen je Bogen, fortlaufend belegt, für Schneid- und Rillautomaten |

@@ -409,6 +409,9 @@ pub struct PlacedMark {
     /// uses `data`, `record` or `counter` (Spec VDP 6).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub variable: bool,
+    /// A crop mark: it shows the trim of a piece.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub crop: bool,
 }
 
 /// Where a placed mark comes from.

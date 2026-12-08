@@ -365,6 +365,12 @@ pub enum Generator {
         /// Only layouts that can be cut with straight guillotine cuts.
         #[serde(default)]
         guillotine_only: bool,
+        /// Block arrangement: through cuts split the sheet into strips, cuts across them split
+        /// each strip into rows, and cuts across those split each row into pieces. A row holds
+        /// one product in one orientation; the rows of a product lie together as a block with
+        /// the same columns. Implies `guillotine_only`.
+        #[serde(default = "yes", skip_serializing_if = "is_true")]
+        blocks: bool,
         /// Gap between the bleed of neighbouring pieces, and between the halves of a doubled
         /// form.
         #[serde(default)]
@@ -927,6 +933,14 @@ pub struct GangItem {
 
 fn yes() -> bool {
     true
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde passes a reference"
+)]
+fn is_true(value: &bool) -> bool {
+    *value
 }
 
 /// How tiles share a poster along each axis.

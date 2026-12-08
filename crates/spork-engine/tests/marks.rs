@@ -151,6 +151,8 @@ fn crop_marks_sit_at_the_trim_corners() {
         );
     }
     assert!(front.marks[0].above_content);
+    // Crop marks say so: a split output can draw them with the variable data.
+    assert!(front.marks[0].crop);
     assert!(job.issues.is_empty(), "{:?}", job.issues);
 }
 
@@ -274,6 +276,7 @@ fn info_text_resolves_the_variables_on_both_sides() {
         texts(&back.marks[0]),
         ["Test A-17 · Inhalt · Bogen 2/2 · Rückseite · 2023-11-14 23:13"]
     );
+    assert!(!sheet.front.marks[0].crop, "a text is no crop mark");
     let MarkGeom::Text {
         runs, ctm, size, ..
     } = &sheet.front.marks[0].geom
