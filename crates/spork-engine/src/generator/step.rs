@@ -79,6 +79,10 @@ fn fit(room: f64, size: f64, gap: f64) -> u32 {
     if size <= 0.0 || room < size {
         return 0;
     }
+    // Slots that overlap by their whole size do not advance: one fits.
+    if size + gap <= 0.0 {
+        return 1;
+    }
     let n = ((room + gap + 1e-6) / (size + gap)).floor();
     // Bounded by the sheet size; a slot count never comes near u32::MAX.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -94,7 +98,8 @@ fn fit_sizes(room: f64, gap: f64, size: impl Fn(u32) -> f64) -> u32 {
     loop {
         let s = size(n);
         let next = used + if n > 0 { gap } else { 0.0 } + s;
-        if s <= 0.0 || next > room + 1e-6 {
+        // A cell that does not advance (no size, or a gap that eats it) ends the count.
+        if s <= 0.0 || next <= used || next > room + 1e-6 {
             return n;
         }
         used = next;
@@ -227,7 +232,10 @@ fn per_row(
         let next = height + if rows.is_empty() { 0.0 } else { gaps.1 } + s.h;
         let more = match (p.rows, room) {
             (Count::Fixed(n), _) => r < n.max(1),
-            (Count::Auto, Some(room)) => rows.is_empty() || next <= room.h + 1e-6,
+            // A row that adds no height ends the count, so that the loop ends.
+            (Count::Auto, Some(room)) => {
+                rows.is_empty() || (next > height && next <= room.h + 1e-6)
+            }
             (Count::Auto, None) => r < 1,
         };
         if !more {
@@ -320,7 +328,8 @@ fn join(a: Arrangement, b: Arrangement, at: Point) -> Arrangement {
 /// A grid given by the pitch and the position of the first slot, measured from the top left
 /// corner of the paper (as on label sheets). With work and turn or tumble, automatic counts
 /// stay in the half of the paper with the first slot (left or top), so that the turned half
-/// does not cover them.
+/// does not cover them. Rows turn as the rotation asks; automatic rotation takes the upright
+/// or the quarter-turned grid, whichever places more slots inside the paper.
 fn pitch_grid(
     ctx: &Context<'_>,
     p: &Params<'_>,
@@ -328,11 +337,56 @@ fn pitch_grid(
     pitch: (f64, f64),
     origin: Point,
 ) -> Arrangement {
-    let turn = match p.rotation {
-        SlotRotation::Fixed { rotation } => *rotation,
-        _ => Quadrant::R0,
+    let half = match ctx.work_style {
+        WorkStyle::WorkAndTurn => Size::new(paper.w / 2.0, paper.h),
+        WorkStyle::WorkAndTumble => Size::new(paper.w, paper.h / 2.0),
+        _ => paper,
     };
-    let s = turn.rotate_size(p.slot);
+    let rows_of =
+        |turn_of: &dyn Fn(u32) -> Quadrant| pitch_rows(p, paper, half, pitch, origin, turn_of);
+    match p.rotation {
+        SlotRotation::Fixed { rotation } => rows_of(&|_| *rotation),
+        SlotRotation::PerRow { rotations } => rows_of(&|r| {
+            rotations
+                .get(usize::try_from(r).unwrap_or(0) % rotations.len().max(1))
+                .copied()
+                .unwrap_or(Quadrant::R0)
+        }),
+        SlotRotation::AutoBest => {
+            // The work area in paper coordinates: from the top left corner.
+            let area = Rect::new(0.0, paper.h - half.h, half.w, paper.h);
+            let inside = |a: &Arrangement| {
+                a.cells.iter().all(|c| {
+                    c.rect.x0 >= area.x0 - 1e-6
+                        && c.rect.y0 >= area.y0 - 1e-6
+                        && c.rect.x1 <= area.x1 + 1e-6
+                        && c.rect.y1 <= area.y1 + 1e-6
+                })
+            };
+            let mut best: Option<(Arrangement, (bool, usize))> = None;
+            for q in [Quadrant::R0, Quadrant::R90] {
+                let a = rows_of(&|_| q);
+                let score = (inside(&a), a.cells.len());
+                if best.as_ref().is_none_or(|(_, b)| score > *b) {
+                    best = Some((a, score));
+                }
+            }
+            best.map(|(a, _)| a).unwrap_or_default()
+        }
+    }
+}
+
+/// The rows of a pitched grid, row `r` turned by `turn_of(r)`. An automatic count of rows
+/// stops at the first row that leaves `half`; an automatic count of columns is taken per
+/// row.
+fn pitch_rows(
+    p: &Params<'_>,
+    paper: Size,
+    half: Size,
+    pitch: (f64, f64),
+    origin: Point,
+    turn_of: &dyn Fn(u32) -> Quadrant,
+) -> Arrangement {
     let count = |c: Count, room: f64, size: f64, step: f64| match c {
         Count::Fixed(n) => n.max(1),
         Count::Auto if step > 0.0 && room >= size => {
@@ -343,15 +397,21 @@ fn pitch_grid(
         }
         Count::Auto => 1,
     };
-    let half = match ctx.work_style {
-        WorkStyle::WorkAndTurn => Size::new(paper.w / 2.0, paper.h),
-        WorkStyle::WorkAndTumble => Size::new(paper.w, paper.h / 2.0),
-        _ => paper,
+    let fits_row = |r: u32| {
+        let top = origin.y + f64::from(r) * pitch.1;
+        top + turn_of(r).rotate_size(p.slot).h <= half.h + 1e-6
     };
-    let cols = count(p.cols, half.w - origin.x, s.w, pitch.0);
-    let rows = count(p.rows, half.h - origin.y, s.h, pitch.1);
+    let rows = match p.rows {
+        Count::Fixed(n) => n.max(1),
+        // The pitch advances every row, so the count ends inside the paper.
+        Count::Auto if pitch.1 > 0.0 => (1u32..).find(|&r| !fits_row(r)).unwrap_or(1),
+        Count::Auto => 1,
+    };
     let mut cells = Vec::new();
     for r in 0..rows {
+        let turn = turn_of(r);
+        let s = turn.rotate_size(p.slot);
+        let cols = count(p.cols, half.w - origin.x, s.w, pitch.0);
         for c in 0..cols {
             let x = origin.x + f64::from(c) * pitch.0;
             let top = paper.h - origin.y - f64::from(r) * pitch.1;

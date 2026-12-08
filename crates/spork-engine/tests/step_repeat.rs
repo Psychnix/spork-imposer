@@ -5,11 +5,12 @@
 mod common;
 
 use common::*;
-use spork_geom::{Length, Point, Quadrant, Size};
-use spork_model::Count;
+use spork_geom::{Length, Point, Quadrant, Rotation, Side, Size};
 use spork_model::layout::{
-    BackPattern, FillLastSheet, Generator, Pattern, SlotRotation, Spacing, WorkStyle,
+    BackPattern, FillLastSheet, Generator, Pattern, SlotKey, SlotOverride, SlotRotation, Spacing,
+    WorkStyle,
 };
+use spork_model::{Count, IssueCode};
 
 fn step(rows: Count, cols: Count, w: f64, h: f64, rotation: SlotRotation) -> Generator {
     Generator::StepRepeat {
@@ -332,7 +333,7 @@ fn a_slot_larger_than_the_sheet_is_reported() {
     assert!(
         job.issues
             .iter()
-            .any(|i| i.code == spork_model::IssueCode::SheetTooSmall)
+            .any(|i| i.code == IssueCode::SheetTooSmall)
     );
 }
 
@@ -368,11 +369,7 @@ fn a_pitched_grid_on_work_and_turn_keeps_to_the_work_half() {
     assert_eq!(p.len(), 16);
     assert!(p[..8].iter().all(|p| p.trim_rect.x1 <= 100.0 * MM + 1e-6));
     assert!(p[8..].iter().all(|p| p.trim_rect.x0 >= 100.0 * MM - 1e-6));
-    assert!(
-        !job.issues
-            .iter()
-            .any(|i| i.code == spork_model::IssueCode::SlotOverlap)
-    );
+    assert!(!job.issues.iter().any(|i| i.code == IssueCode::SlotOverlap));
 }
 
 #[test]
@@ -405,6 +402,175 @@ fn automatic_counts_follow_row_heights_and_column_widths() {
     assert!(
         !job.issues
             .iter()
-            .any(|i| i.code == spork_model::IssueCode::SheetTooSmall)
+            .any(|i| i.code == IssueCode::SheetTooSmall)
+    );
+}
+
+fn pitch(t: &mut TestJob, x: f64, y: f64) {
+    if let Generator::StepRepeat { spacing, .. } = &mut t.last_layout().generator {
+        *spacing = Spacing::Pitch {
+            x: Length::mm(x),
+            y: Length::mm(y),
+            origin: Point::new(Length::ZERO, Length::ZERO),
+        };
+    }
+}
+
+#[test]
+fn a_slot_without_height_is_reported() {
+    let t = TestJob::new(1, (50.0, 50.0), 0.0).layout(
+        step(
+            Count::Auto,
+            Count::Auto,
+            50.0,
+            0.0,
+            SlotRotation::PerRow {
+                rotations: vec![Quadrant::R0],
+            },
+        ),
+        (200.0, 200.0),
+        WorkStyle::Simplex,
+    );
+    let job = t.impose();
+    assert!(job.sheets.is_empty());
+    assert!(
+        job.issues.iter().any(|i| i.code == IssueCode::InvalidValue
+            && i.args.get("field").map(String::as_str) == Some("slot_size")),
+        "{:?}",
+        job.issues
+    );
+}
+
+#[test]
+fn a_gap_that_takes_back_a_whole_slot_ends_the_count() {
+    for rotation in [
+        SlotRotation::Fixed {
+            rotation: Quadrant::R0,
+        },
+        SlotRotation::PerRow {
+            rotations: vec![Quadrant::R0],
+        },
+    ] {
+        let mut t = TestJob::new(1, (50.0, 50.0), 0.0).layout(
+            step(Count::Auto, Count::Auto, 50.0, 50.0, rotation),
+            (200.0, 200.0),
+            WorkStyle::Simplex,
+        );
+        if let Generator::StepRepeat { spacing, .. } = &mut t.last_layout().generator {
+            *spacing = Spacing::Gutters {
+                h: Length::mm(-50.0),
+                v: Length::mm(-50.0),
+            };
+        }
+        let job = t.impose();
+        assert_eq!(job.sheets[0].front.placements.len(), 1);
+    }
+}
+
+#[test]
+fn pitched_rows_turn_as_asked() {
+    let mut t = TestJob::new(1, (40.0, 20.0), 0.0).layout(
+        step(
+            Count::Auto,
+            Count::Auto,
+            40.0,
+            20.0,
+            SlotRotation::PerRow {
+                rotations: vec![Quadrant::R0, Quadrant::R90],
+            },
+        ),
+        (200.0, 200.0),
+        WorkStyle::Simplex,
+    );
+    pitch(&mut t, 50.0, 50.0);
+    let job = t.impose();
+    let p = &job.sheets[0].front.placements;
+    // Four rows of four, every other row turned.
+    assert_eq!(p.len(), 16);
+    for (r, row) in p.chunks(4).enumerate() {
+        let (w, h) = if r % 2 == 0 {
+            (40.0, 20.0)
+        } else {
+            (20.0, 40.0)
+        };
+        for p in row {
+            assert!(
+                approx(p.trim_rect.width(), w * MM) && approx(p.trim_rect.height(), h * MM),
+                "row {r}: {:?}",
+                p.trim_rect
+            );
+        }
+    }
+    assert!(!job.issues.iter().any(|i| i.code == IssueCode::SlotOverlap));
+}
+
+#[test]
+fn automatic_rotation_on_a_pitched_grid_turns_a_slot_that_fits_only_turned() {
+    let mut t = TestJob::new(1, (80.0, 40.0), 0.0).layout(
+        step(Count::Auto, Count::Auto, 80.0, 40.0, SlotRotation::AutoBest),
+        (50.0, 100.0),
+        WorkStyle::Simplex,
+    );
+    pitch(&mut t, 85.0, 85.0);
+    let job = t.impose();
+    let p = &job.sheets[0].front.placements;
+    assert_eq!(p.len(), 1);
+    assert!(
+        approx(p[0].trim_rect.width(), 40.0 * MM) && approx(p[0].trim_rect.height(), 80.0 * MM),
+        "{:?}",
+        p[0].trim_rect
+    );
+    assert!(
+        !job.issues
+            .iter()
+            .any(|i| i.code == IssueCode::SlotOutsideSheet),
+        "{:?}",
+        job.issues
+    );
+}
+
+#[test]
+fn a_free_angle_on_a_turned_slot_restores_the_page_proportions() {
+    let mut t = TestJob::new(1, (50.0, 100.0), 0.0).layout(
+        step(
+            Count::Fixed(1),
+            Count::Fixed(1),
+            50.0,
+            100.0,
+            SlotRotation::Fixed {
+                rotation: Quadrant::R90,
+            },
+        ),
+        (200.0, 200.0),
+        WorkStyle::Simplex,
+    );
+    let turned = t.impose().sheets[0].front.placements[0].trim_rect;
+    assert!(approx(turned.width(), 100.0 * MM));
+    t.last_layout().overrides.push(SlotOverride {
+        slot: SlotKey {
+            side: Side::Front,
+            index: 0,
+        },
+        offset: Point::new(Length::ZERO, Length::ZERO),
+        rotation: Some(Rotation::Free(0.0)),
+        hidden: false,
+    });
+    let job = t.impose();
+    let p = &job.sheets[0].front.placements[0];
+    // Upright at full size, about the centre of the turned slot, and not cut by the clip.
+    let r = p.trim_rect;
+    assert!(
+        approx(r.width(), 50.0 * MM) && approx(r.height(), 100.0 * MM),
+        "{r:?}"
+    );
+    let (c, d) = (r.center(), turned.center());
+    assert!(approx(c.x, d.x) && approx(c.y, d.y), "{c:?} {d:?}");
+    let clip = p.clip.bounds().expect("clip");
+    assert!(
+        clip.x0 <= r.x0 + 1e-6
+            && clip.y0 <= r.y0 + 1e-6
+            && clip.x1 >= r.x1 - 1e-6
+            && clip.y1 >= r.y1 - 1e-6,
+        "{clip:?} {r:?}"
     );
 }

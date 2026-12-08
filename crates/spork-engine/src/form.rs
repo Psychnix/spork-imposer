@@ -13,8 +13,8 @@ use spork_geom::{Edge, Insets, Length, Point, Quadrant, Rect, Rotation, Side, Si
 use spork_model::common::{Orientation, SideLay};
 use spork_model::imposed::{FoldLine, Line};
 use spork_model::layout::{
-    BleedSpec, BlockAlignment, PlateSetup, SheetSetup, SheetSizeSpec, SlotKey, SlotOverride,
-    WorkStyle,
+    BleedSpec, BlockAlignment, CornerSet, PlateSetup, SheetSetup, SheetSizeSpec, SlotKey,
+    SlotOverride, WorkStyle,
 };
 use spork_model::library::Press;
 use spork_model::marks::FoldDirection;
@@ -34,6 +34,8 @@ pub(crate) struct BlockSlot {
     pub spine: Option<Edge>,
     /// Free rotation about the trim centre, clockwise in degrees.
     pub free: Option<f64>,
+    /// Corners with crop marks, as seen on the front.
+    pub crop: CornerSet,
 }
 
 impl BlockSlot {
@@ -46,6 +48,7 @@ impl BlockSlot {
             bleed,
             spine: None,
             free: None,
+            crop: CornerSet::default(),
         }
     }
 }
@@ -96,6 +99,8 @@ pub(crate) struct Slot {
     pub is_override: bool,
     /// Left empty by an override.
     pub hidden: bool,
+    /// Corners with crop marks, on the sheet.
+    pub crop: CornerSet,
 }
 
 impl Slot {
@@ -353,6 +358,7 @@ pub(crate) fn build(block: &Block, setup: &Setup, overrides: &[SlotOverride]) ->
             spine: s.spine,
             is_override: false,
             hidden: false,
+            crop: s.crop,
         })
         .collect();
     apply_overrides(&mut front, Side::Front, overrides);
@@ -470,7 +476,18 @@ fn apply_overrides(slots: &mut [Slot], side: Side, overrides: &[SlotOverride]) {
                 slot.turn = q;
                 slot.free = None;
             }
-            Some(Rotation::Free(deg)) => slot.free = Some(deg),
+            Some(Rotation::Free(deg)) => {
+                // A free angle replaces the quarter turn: the slot takes the page's own
+                // proportions about its centre before it turns.
+                let c = slot.trim.center();
+                let size = slot.turn.inverse().rotate_size(slot.trim.size());
+                slot.trim = Rect::from_origin_size(
+                    Point::new(c.x - size.w / 2.0, c.y - size.h / 2.0),
+                    size,
+                );
+                slot.turn = Quadrant::R0;
+                slot.free = Some(deg);
+            }
             None => {}
         }
         slot.hidden = o.hidden;
@@ -506,6 +523,7 @@ fn backing(
                 spine: f.spine.map(|e| mirror_edge(e, style)),
                 is_override: false,
                 hidden: false,
+                crop: mirror_corners(f.crop, style),
             }
         })
         .collect()
@@ -545,6 +563,24 @@ fn flip(d: FoldDirection) -> FoldDirection {
     match d {
         FoldDirection::Over => FoldDirection::Under,
         FoldDirection::Under => FoldDirection::Over,
+    }
+}
+
+/// The corners of a backing slot: mirrored about the axis the sheet turns over.
+fn mirror_corners(c: CornerSet, style: WorkStyle) -> CornerSet {
+    match style {
+        WorkStyle::Perfecting | WorkStyle::WorkAndTumble => CornerSet {
+            top_left: c.bottom_left,
+            top_right: c.bottom_right,
+            bottom_left: c.top_left,
+            bottom_right: c.top_right,
+        },
+        _ => CornerSet {
+            top_left: c.top_right,
+            top_right: c.top_left,
+            bottom_left: c.bottom_right,
+            bottom_right: c.bottom_left,
+        },
     }
 }
 

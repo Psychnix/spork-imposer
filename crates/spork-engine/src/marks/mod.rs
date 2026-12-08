@@ -18,7 +18,7 @@ use spork_model::common::{LayoutId, PageId, PartId, SourceId};
 use spork_model::imposed::{
     FoldLine, Line, MarkGeom, MarkOrigin, Path, PlacedMark, SourcePage, Stroke,
 };
-use spork_model::layout::{Layout, WorkStyle};
+use spork_model::layout::{CornerSet, Layout, WorkStyle};
 use spork_model::marks::{
     AnchorAt, MarkAnchor, MarkColor, MarkDef, MarkDefRef, MarkKind, MarkShift, PatchSource,
     RepeatRule, SheetFilter, SideFilter, SlotAnchor, Stacking,
@@ -101,6 +101,8 @@ pub(crate) struct Piece {
     pub sig: Option<SigPos>,
     /// Running number in the layout.
     pub seq: Option<u64>,
+    /// Corners with crop marks, on the sheet before a free rotation.
+    pub crop: CornerSet,
 }
 
 impl Piece {
@@ -1221,6 +1223,14 @@ impl Run<'_> {
                     )]
                 }
             };
+            // Crop marks only at the corners the slot keeps (manual slots choose them).
+            let dirs: Vec<(f64, f64)> = if bleed {
+                dirs
+            } else {
+                dirs.into_iter()
+                    .filter(|&d| has_corner(piece.crop, d))
+                    .collect()
+            };
             // Strokes along the edges before a free rotation, then turned with the slot.
             let rect = if bleed {
                 piece.content.unwrap_or(piece.trim)
@@ -1319,6 +1329,16 @@ impl Run<'_> {
 
 /// Trim corners from the lower left, counter-clockwise, as directions away from the trim.
 const CORNERS: [(f64, f64); 4] = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
+
+/// Whether `set` holds the corner in direction `d` from the centre (y up).
+fn has_corner(set: CornerSet, d: (f64, f64)) -> bool {
+    match (d.0 < 0.0, d.1 < 0.0) {
+        (true, false) => set.top_left,
+        (false, false) => set.top_right,
+        (true, true) => set.bottom_left,
+        (false, true) => set.bottom_right,
+    }
+}
 
 /// Whether two rectangles share an area.
 fn overlaps(a: Rect, b: Rect) -> bool {

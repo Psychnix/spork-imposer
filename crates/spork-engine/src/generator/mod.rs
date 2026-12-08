@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 use spork_geom::Size;
 use spork_model::job::{Binding, HeadBindBack, Product};
 use spork_model::layout::{Generator, WorkStyle};
-use spork_model::{Issue, Layout, LibrarySnapshots, PageId, PartId};
+use spork_model::{Issue, IssueCode, IssueLoc, Layout, LibrarySnapshots, PageId, PartId};
 
 use crate::form::Block;
 use crate::resolve::Resolved;
@@ -149,6 +149,25 @@ pub(crate) struct Generated {
 
 /// Runs the generator of the layout.
 pub(crate) fn run(ctx: &Context<'_>, issues: &mut Vec<Issue>) -> Generated {
+    // A slot without width or height cannot be laid out: report it and leave the pages to
+    // later layouts.
+    if let Generator::NUpSequential { slot_size, .. }
+    | Generator::StepRepeat { slot_size, .. }
+    | Generator::CutStack { slot_size, .. } = &ctx.layout.generator
+    {
+        let s = slot_size.to_pt();
+        if !(s.w > 0.0 && s.h > 0.0) {
+            issues.push(
+                Issue::new(
+                    IssueCode::InvalidValue,
+                    IssueLoc::Layout { id: ctx.layout.id },
+                )
+                .arg("field", "slot_size")
+                .arg("value", format!("{} × {} pt", s.w, s.h)),
+            );
+            return Generated::default();
+        }
+    }
     match &ctx.layout.generator {
         Generator::Manual { slots } => manual::generate(ctx, slots),
         Generator::NUpSequential {

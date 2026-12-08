@@ -576,6 +576,7 @@ impl ImposePlan {
                 source: p.source,
                 sig: fill.sig,
                 seq: fill.seq,
+                crop: slot.crop,
             })
             .collect();
         let surface = Surface {
@@ -716,25 +717,32 @@ fn product_of<'a>(
     job.part(part).map(|(product, _)| product)
 }
 
-/// Running numbers of the slots (spec `engine-marken` 7.8): the work side in slot order, where
-/// the generator gives none; a slot backing another takes its number.
+/// Running numbers of the slots (spec `engine-marken` 7.8): the positions of the work side in
+/// slot order, where the generator gives none. A position counts when either side shows
+/// something there; a slot backing another takes its number.
 fn number(front: &mut [Fill], back: &mut [Fill], doubled: bool, next: &mut u64) {
-    let work = if doubled {
-        front.len() / 2
+    let (work, backing): (&mut [Fill], &mut [Fill]) = if doubled {
+        let half = front.len() / 2;
+        front.split_at_mut(half)
     } else {
-        front.len()
+        (front, back)
     };
-    for f in &mut front[..work] {
-        if f.page.is_some() || f.sig.is_some() {
-            f.seq = f.seq.or(Some(*next));
-            *next += 1;
+    let occupied = |f: &Fill| f.page.is_some() || f.sig.is_some();
+    for (i, f) in work.iter_mut().enumerate() {
+        let b = backing.get_mut(i).filter(|b| occupied(b));
+        if !occupied(f) && b.is_none() {
+            continue;
         }
-    }
-    let seqs: Vec<Option<u64>> = front[..work].iter().map(|f| f.seq).collect();
-    let backing = if doubled { &mut front[work..] } else { back };
-    for (f, seq) in backing.iter_mut().zip(seqs) {
-        if f.page.is_some() || f.sig.is_some() {
-            f.seq = f.seq.or(seq);
+        let n = Some(*next);
+        *next += 1;
+        let shared = if occupied(f) {
+            f.seq = f.seq.or(n);
+            f.seq
+        } else {
+            n
+        };
+        if let Some(b) = b {
+            b.seq = b.seq.or(shared);
         }
     }
 }

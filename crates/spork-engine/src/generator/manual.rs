@@ -21,6 +21,7 @@ pub(super) fn generate(ctx: &Context<'_>, defs: &[SlotDef]) -> Generated {
             };
             let mut slot = BlockSlot::new(d.trim_rect.to_pt(), turn, d.bleed);
             slot.free = free;
+            slot.crop = d.crop_marks;
             slot
         })
         .collect();

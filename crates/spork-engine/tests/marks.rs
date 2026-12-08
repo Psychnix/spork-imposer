@@ -1436,3 +1436,114 @@ fn pdf_marks_follow_page_rotation_and_user_unit() {
     let probe = Point::new(5.0, 3.0);
     assert!(near(ctm.apply(probe), expected.apply(probe)));
 }
+
+#[test]
+fn manual_slots_keep_crop_marks_at_their_chosen_corners() {
+    use spork_model::common::LengthRect;
+    use spork_model::layout::{CornerSet, SlotContent, SlotDef};
+    let slot = |crop_marks: CornerSet| SlotDef {
+        id: spork_model::SlotId(id(710)),
+        trim_rect: LengthRect {
+            x0: Length::pt(100.0),
+            y0: Length::pt(100.0),
+            x1: Length::pt(200.0),
+            y1: Length::pt(200.0),
+        },
+        rotation: spork_geom::Rotation::Quadrant(Quadrant::R0),
+        bleed: Default::default(),
+        content: SlotContent::Assigned { index: 0 },
+        crop_marks,
+        label: None,
+    };
+    let strokes = |crop_marks: CornerSet| {
+        let mut t = TestJob::new(1, (100.0 / MM, 100.0 / MM), 0.0).layout(
+            Generator::Manual {
+                slots: vec![slot(crop_marks)],
+            },
+            (300.0 / MM, 300.0 / MM),
+            WorkStyle::Simplex,
+        );
+        add(&mut t, 1, crop(5.0, 3.0));
+        let job = t.impose();
+        job.sheets[0]
+            .front
+            .marks
+            .first()
+            .map(segments)
+            .unwrap_or_default()
+    };
+    assert_eq!(strokes(CornerSet::default()).len(), 8);
+    // Top left and bottom right only: two strokes at each.
+    let got = strokes(CornerSet {
+        top_left: true,
+        top_right: false,
+        bottom_left: false,
+        bottom_right: true,
+    });
+    let (o, l) = (3.0 * MM, 8.0 * MM);
+    let p = Point::new;
+    let want = [
+        (p(100.0 - l, 200.0), p(100.0 - o, 200.0)),
+        (p(100.0, 200.0 + o), p(100.0, 200.0 + l)),
+        (p(200.0 + o, 100.0), p(200.0 + l, 100.0)),
+        (p(200.0, 100.0 - l), p(200.0, 100.0 - o)),
+    ];
+    assert_eq!(got.len(), want.len(), "{got:?}");
+    for w in want {
+        assert!(
+            got.iter().any(|g| same_segment(*g, w)),
+            "{w:?} missing in {got:?}"
+        );
+    }
+    assert!(
+        strokes(CornerSet {
+            top_left: false,
+            top_right: false,
+            bottom_left: false,
+            bottom_right: false,
+        })
+        .is_empty()
+    );
+}
+
+#[test]
+fn back_only_slots_are_numbered() {
+    let mut t = TestJob::new(2, (90.0, 50.0), 0.0).layout(
+        grid(1, 2, (90.0, 50.0), 0.0, Quadrant::R0),
+        (300.0, 200.0),
+        WorkStyle::WorkAndBack,
+    );
+    if let Generator::StepRepeat { front, back, .. } = &mut t.last_layout().generator {
+        *front = Pattern::Matrix {
+            cells: vec![vec![Some(1), None]],
+        };
+        *back = BackPattern::Matrix {
+            cells: vec![vec![Some(1), Some(2)]],
+        };
+    }
+    add(
+        &mut t,
+        1,
+        json!({
+            "id": "test.number", "name": "Nummer",
+            "kind": { "kind": "numbering", "start": 1, "end": 5, "digits": 3, "prefix": "Nr. ", "font": "Inter", "size": "8pt" },
+            "anchor": { "kind": "slot", "at": { "kind": "point", "anchor": "top_right" }, "offset": { "x": "2mm", "y": "2mm" } },
+            "repeat": { "kind": "per_slot" }
+        }),
+    );
+    let job = t.impose();
+    let numbers = |s: &Surface| {
+        let mut v: Vec<String> = s.marks.iter().flat_map(texts).collect();
+        v.sort();
+        v
+    };
+    let sheet = &job.sheets[0];
+    assert_eq!(numbers(&sheet.front), ["Nr. 001"]);
+    // The second position has a page on the back alone; it still gets its own number.
+    assert_eq!(
+        numbers(sheet.back.as_ref().expect("back")),
+        ["Nr. 001", "Nr. 002"],
+        "{:?}",
+        job.issues
+    );
+}
