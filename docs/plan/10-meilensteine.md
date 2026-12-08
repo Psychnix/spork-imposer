@@ -80,7 +80,7 @@
   - [x] Test-Infrastruktur: Struktur-Assertions, `qpdf --check`-Runner, Render-Diff, **QR-Orakel** (Render + rxing-Decode je Nutzen).
 - **Abnahme:** QR-Orakel grün für 2-up/4-up/8-up inkl. Rotationen & Rotate/UserUnit-Fixtures; PDF/X-4-Strukturchecks; Export-Benchmark im Budget.
 
-### M4 – Engine I: Kern-Ausschießen `[OPUS]` · XL
+### M4 – Engine I: Kern-Ausschießen `[OPUS]` · XL – ✅ umgesetzt 2026-12-08 (JDF-Falzkatalog offen)
 - **Kontext-Einstieg:** `00-index`, `05-engine` (5.1–5.8, 5.11–5.13, 5.18–5.19), `04-domaenenmodell` (4.4–4.6, 4.8).
 - **Aufgaben:**
   - [x] Pipeline (5.1), Seitengeometrie & CTM/Clip (5.2).
