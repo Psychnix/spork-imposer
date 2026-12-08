@@ -87,6 +87,7 @@ fn run(t: &TestJob, request: &SuggestRequest) -> Suggestions {
             context: &t.context,
             measure: Arc::new(MonoMeasure),
             mark_files: &t.mark_files,
+            records: None,
         },
         request,
     )
@@ -692,6 +693,7 @@ fn the_base_layout_lends_its_settings() {
         },
         enabled: true,
         overrides: serde_json::Map::new(),
+        piece: 1,
     });
     base.gutters = GutterSet {
         between_columns: Length::mm(4.0),

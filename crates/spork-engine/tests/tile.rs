@@ -477,6 +477,7 @@ fn mark(template: &str) -> MarkInstance {
         def: MarkDefRef::Inline { def: Box::new(def) },
         enabled: true,
         overrides: serde_json::Map::new(),
+        piece: 1,
     }
 }
 

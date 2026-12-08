@@ -405,6 +405,10 @@ pub struct PlacedMark {
     pub clip: Option<Rect>,
     /// Drawing.
     pub geom: MarkGeom,
+    /// Differs from piece to piece: numbering, and marks whose text, data, condition or shift
+    /// uses `data`, `record` or `counter` (Spec VDP 6).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub variable: bool,
 }
 
 /// Where a placed mark comes from.

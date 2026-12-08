@@ -7,6 +7,7 @@
 
 pub mod creep;
 mod cutplan;
+pub mod data;
 pub mod fold;
 mod folded;
 mod form;
@@ -22,5 +23,6 @@ pub mod sizes;
 mod spine;
 pub mod suggest;
 
+pub use data::{Records, Table};
 pub use marks::{LineMetrics, MonoMeasure, TextMeasure};
 pub use pipeline::{ImposePlan, Input, plan};

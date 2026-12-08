@@ -14,7 +14,7 @@ use spork_model::imposed::{
     SigInfo, SpineInfo,
 };
 use spork_model::job::{BleedChoice, PartKind, Product, ProductKind, SizeSpec};
-use spork_model::layout::{CreepMethod, Generator, WorkStyle};
+use spork_model::layout::{CreepMethod, DuplexMode, Generator, WorkStyle};
 use spork_model::library::Press;
 use spork_model::{
     ImposedJob, ImposedSheet, Issue, IssueCode, IssueLoc, Job, JobStats, LayoutId,
@@ -23,6 +23,7 @@ use spork_model::{
 };
 
 use crate::cutplan;
+use crate::data::{Binding, Records, SheetData, Source};
 use crate::folded::Montage;
 use crate::form::{self, Form, Setup, Slot};
 use crate::generator::{self, Fill, GenGang};
@@ -49,6 +50,8 @@ pub struct Input<'a> {
     /// Analysis of the files of image and PDF marks, by the path the mark names (spec
     /// `engine-marken` 7.13).
     pub mark_files: &'a BTreeMap<String, SourceMeta>,
+    /// The records of the job's data source, if it could be opened (Spec VDP 2).
+    pub records: Option<Arc<dyn Records>>,
 }
 
 impl std::fmt::Debug for Input<'_> {
@@ -120,6 +123,10 @@ pub struct ImposePlan {
     cuts: Vec<Option<(Vec<Cut>, u32)>>,
     /// Outcome of each gang layout.
     gang_plans: Vec<GangPlan>,
+    /// The records of the variable-data layouts.
+    records: Option<Source>,
+    /// How each variable-data layout uses them.
+    bindings: BTreeMap<LayoutId, Binding>,
 }
 
 /// Plans `input.job` (plan 5.1): validation, pages, and per layout the sheets with their forms
@@ -171,10 +178,21 @@ fn plan_pass(input: &Input<'_>, spines: &BTreeMap<ProductId, Spine>) -> ImposePl
     let mut signatures: Vec<SigInfo> = Vec::new();
     let mut blanks = 0u32;
     let mut montages: BTreeMap<PartId, Option<Montage>> = BTreeMap::new();
+    let mut bindings: BTreeMap<LayoutId, Binding> = BTreeMap::new();
 
     for layout in &job.layouts {
         let assigned = resolve::candidates(job, layout, &pages, &index, &taken);
         issues.extend(sizes::mixed_sizes_issue(layout, &pages, &assigned));
+        // A variable-data layout without records stays empty, its pages free (Spec VDP 3).
+        let binding = if layout.variable_data {
+            let Some(b) = bind(input, layout, &assigned, &mut issues) else {
+                continue;
+            };
+            bindings.insert(layout.id, b);
+            Some(b)
+        } else {
+            None
+        };
         let press = layout
             .sheet
             .press
@@ -198,6 +216,7 @@ fn plan_pass(input: &Input<'_>, spines: &BTreeMap<ProductId, Spine>) -> ImposePl
                 .copied()
                 .unwrap_or(0),
             cover_spine: spine::cover_spine(job, spines, generator::common_part(&pages, &assigned)),
+            pieces: binding.map(|b| b.count),
         };
         let mut generated = generator::run(&ctx, &mut issues);
         // A generator that finds no room for a single slot gives no sheets; the pages stay
@@ -329,6 +348,9 @@ fn plan_pass(input: &Input<'_>, spines: &BTreeMap<ProductId, Spine>) -> ImposePl
             .map(|&(_, pairs)| pairs)
             .sum::<u32>();
         marks.add_layout(layout, part, input.library, &mut issues);
+        if let (Some(_), Some(records)) = (binding, &input.records) {
+            marks.check_fields(layout.id, records.fields(), &mut issues);
+        }
         marks.count_signatures(
             layout.id,
             part,
@@ -362,6 +384,21 @@ fn plan_pass(input: &Input<'_>, spines: &BTreeMap<ProductId, Spine>) -> ImposePl
             let back_slots = form.back.as_deref().unwrap_or(&[]);
             let doubling = if form.doubled { 2 } else { 1 };
             let (yield_per_sheet, copies) = match g.copies {
+                // Each sheet of variable data is printed once; its yield is its pieces with a
+                // record (Spec VDP 3).
+                _ if binding.is_some() => {
+                    let work = if form.doubled { n / 2 } else { n };
+                    let pieces: u32 = form
+                        .front
+                        .iter()
+                        .zip(&front)
+                        .take(work)
+                        .filter(|(slot, fill)| !slot.hidden && fill.page.is_some())
+                        .filter_map(|(_, fill)| fill.seq)
+                        .map(|seq| binding.map_or(0, |b| b.filled(seq)))
+                        .sum();
+                    (pieces * doubling, 1)
+                }
                 // A gang run plans its runs; every visible piece of the work half counts.
                 Some(run) => {
                     let work = if form.doubled { n / 2 } else { n };
@@ -397,7 +434,11 @@ fn plan_pass(input: &Input<'_>, spines: &BTreeMap<ProductId, Spine>) -> ImposePl
                 part,
                 index_in_part,
                 copies,
-                run_length: copies + waste(press, copies),
+                run_length: if binding.is_some() {
+                    copies
+                } else {
+                    copies + waste(press, copies)
+                },
                 yield_per_sheet,
                 work_style: setup.work_style,
                 form: form_index,
@@ -459,7 +500,68 @@ fn plan_pass(input: &Input<'_>, spines: &BTreeMap<ProductId, Spine>) -> ImposePl
         spines: BTreeMap::new(),
         cuts,
         gang_plans,
+        records: input
+            .records
+            .as_ref()
+            .zip(job.data.as_ref())
+            .map(|(records, data)| Source {
+                records: Arc::clone(records),
+                path: data.path_abs.clone(),
+            }),
+        bindings,
     }
+}
+
+/// How a variable-data layout uses the records (Spec VDP 3), with a finding where it cannot;
+/// `None` also when it has no unit or no record.
+fn bind(
+    input: &Input<'_>,
+    layout: &spork_model::Layout,
+    assigned: &[usize],
+    issues: &mut Vec<Issue>,
+) -> Option<Binding> {
+    let at = IssueLoc::Layout { id: layout.id };
+    let (items, duplex) = match &layout.generator {
+        Generator::CutStack {
+            items_per_slot,
+            duplex,
+            ..
+        } => (*items_per_slot, *duplex),
+        Generator::NUpSequential { duplex_mode, .. } => (1, *duplex_mode != DuplexMode::Off),
+        _ => {
+            issues.push(
+                Issue::new(IssueCode::InvalidValue, at)
+                    .arg("field", "variable_data")
+                    .arg("reason", "generator"),
+            );
+            return None;
+        }
+    };
+    let units = assigned.len().div_ceil(if duplex { 2 } else { 1 });
+    if units > 1 {
+        issues.push(
+            Issue::new(IssueCode::InvalidValue, at)
+                .arg("field", "variable_data")
+                .arg("reason", "units")
+                .arg("n", units),
+        );
+        return None;
+    }
+    let Some(data) = &input.job.data else {
+        issues.push(Issue::new(IssueCode::InvalidValue, at).arg("field", "data"));
+        return None;
+    };
+    let Some(records) = &input.records else {
+        issues.push(Issue::new(IssueCode::SourceMissing, at).arg("path", data.path_abs.as_str()));
+        return None;
+    };
+    let range = data.selection(records.len());
+    let count = range.end - range.start;
+    (units == 1 && count > 0).then_some(Binding {
+        first: range.start,
+        count,
+        items: items.max(1),
+    })
 }
 
 /// What a gang layout produced: for each item the visible pieces with its first page on the
@@ -674,7 +776,9 @@ impl ImposePlan {
                 cuts: &surface.cut_lines,
             });
         }
-        let mut placed = marks::place(&self.marks, &ctx, &sides, &mut issues).into_iter();
+        let records = self.sheet_records(plan, &mut issues);
+        let mut placed =
+            marks::place(&self.marks, &ctx, &sides, records.as_ref(), &mut issues).into_iter();
         front.marks = placed.next().unwrap_or_default();
         for slot in form.front.iter().filter(|s| !s.hidden) {
             if let Some(tile) = &slot.tile {
@@ -724,6 +828,46 @@ impl ImposePlan {
             cut_plans: self.cut_plans(),
             gang_plans: self.gang_plans.clone(),
         }
+    }
+
+    /// The records of the pieces of a variable-data sheet (Spec VDP 4); a record that cannot be
+    /// read is reported and its piece left without.
+    fn sheet_records(&self, plan: &SheetPlan, issues: &mut Vec<Issue>) -> Option<SheetData<'_>> {
+        let binding = *self.bindings.get(&plan.key.layout)?;
+        let source = self.records.as_ref()?;
+        let runs: BTreeSet<u64> = plan
+            .front
+            .iter()
+            .chain(&plan.back)
+            .filter(|f| f.page.is_some())
+            .filter_map(|f| f.seq)
+            .collect();
+        let mut rows = BTreeMap::new();
+        for c in runs.into_iter().flat_map(|seq| binding.pieces(seq)) {
+            let Some(index) = binding.record_of(c) else {
+                continue;
+            };
+            match source.records.record(index) {
+                Ok(row) => {
+                    rows.insert(c, row);
+                }
+                Err(reason) => issues.push(
+                    Issue::new(
+                        IssueCode::SourceMissing,
+                        IssueLoc::Layout {
+                            id: plan.key.layout,
+                        },
+                    )
+                    .arg("path", source.path.as_str())
+                    .arg("reason", reason),
+                ),
+            }
+        }
+        Some(SheetData {
+            fields: source.records.fields(),
+            binding,
+            rows,
+        })
     }
 
     /// One side of a sheet, and its slots as marks see them.

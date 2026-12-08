@@ -52,7 +52,11 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params<'_>, _issues: &mut Vec<Issu
     let units = units(ctx, p.duplex, head_bind);
     let mut items: Vec<Unit> = Vec::new();
     for unit in &units {
-        let n = unit.front.map_or(p.copies, |f| ctx.copies(f, p.copies));
+        // Variable data sets the copies of its single unit (Spec VDP 3).
+        let n = match (unit.front, ctx.pieces) {
+            (Some(f), None) => ctx.copies(f, p.copies),
+            _ => p.copies,
+        };
         items.extend(std::iter::repeat_n(*unit, usize::try_from(n).unwrap_or(0)));
     }
     let order = slot_order(p.order, p.rows, p.cols);
@@ -74,8 +78,14 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params<'_>, _issues: &mut Vec<Issu
                     (None, _) => None,
                 };
                 if let Some(u) = item {
-                    front[slot] = fill(u.front);
-                    back[slot] = fill(u.back);
+                    // Pieces count in the order of the sequence (spec `engine-marken` 7.8).
+                    let seq = Some(u64::try_from(k).unwrap_or(u64::MAX));
+                    let numbered = |pos: Option<usize>| match fill(pos) {
+                        f if f.page.is_some() => Fill { seq, ..f },
+                        f => f,
+                    };
+                    front[slot] = numbered(u.front);
+                    back[slot] = numbered(u.back);
                 }
             }
             if p.duplex == DuplexMode::Off {

@@ -95,8 +95,9 @@ pub(super) fn side(
     v
 }
 
-/// Variables of one slot, asked before those of its side.
-pub(super) fn slot(data: &MarkData, piece: &Piece) -> MapContext {
+/// Variables of one slot, asked before those of its side; `counter` is that of the mark's
+/// piece (Spec VDP 4).
+pub(super) fn slot(data: &MarkData, piece: &Piece, counter: Option<u64>) -> MapContext {
     let mut v = MapContext::new();
     let folio = piece
         .folio
@@ -113,9 +114,9 @@ pub(super) fn slot(data: &MarkData, piece: &Piece) -> MapContext {
     v.set("slot.page", folio)
         .set("slot.label", Value::Str(label))
         .set("file.name", Value::Str(file));
-    if let Some(seq) = piece.seq {
+    if let Some(c) = counter {
         #[expect(clippy::cast_precision_loss, reason = "counters stay far below 2^52")]
-        v.set("counter", Value::Number(seq as f64 + 1.0));
+        v.set("counter", Value::Number(c as f64));
     }
     if let Some(sig) = piece.sig {
         v.set("signature.index", Value::Number(f64::from(sig.index + 1)));

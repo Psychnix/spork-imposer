@@ -54,6 +54,8 @@ pub(crate) struct Context<'a> {
     pub outer_pairs: u32,
     /// Spine width in points when the layout sets a cover of single pages (plan 5.4).
     pub cover_spine: Option<f64>,
+    /// Records of a variable-data layout (N): one piece each (Spec VDP 3).
+    pub pieces: Option<u64>,
 }
 
 impl Context<'_> {
@@ -200,7 +202,9 @@ pub(crate) fn run(ctx: &Context<'_>, issues: &mut Vec<Issue>) -> Generated {
                 cols: (*cols).max(1),
                 slot: slot_size.to_pt(),
                 order,
-                copies: (*copies_per_page).max(1),
+                copies: ctx.pieces.map_or((*copies_per_page).max(1), |n| {
+                    u32::try_from(n).unwrap_or(u32::MAX)
+                }),
                 fill: *fill_last_sheet,
                 duplex: *duplex_mode,
             },
@@ -241,7 +245,7 @@ pub(crate) fn run(ctx: &Context<'_>, issues: &mut Vec<Issue>) -> Generated {
             blank_slots,
             duplex,
             copies,
-            items_per_slot: _,
+            items_per_slot,
             sequential_lanes,
             lane_axis,
         } => cut::generate(
@@ -254,7 +258,10 @@ pub(crate) fn run(ctx: &Context<'_>, issues: &mut Vec<Issue>) -> Generated {
                 max_stack: *max_stack,
                 blanks: *blank_slots,
                 duplex: *duplex,
-                copies: *copies,
+                copies: ctx.pieces.map_or(*copies, |n| {
+                    u32::try_from(n.div_ceil(u64::from((*items_per_slot).max(1))))
+                        .unwrap_or(u32::MAX)
+                }),
                 lanes: *sequential_lanes,
                 lane_axis: *lane_axis,
             },

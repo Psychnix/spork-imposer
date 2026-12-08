@@ -2565,6 +2565,10 @@
             "side_lay": "left",
             "work_style": "simplex"
           }
+        },
+        "variable_data": {
+          "description": "One piece per record of the job's data source (Spec VDP 3).",
+          "type": "boolean"
         }
       },
       "additionalProperties": false,
@@ -3289,6 +3293,12 @@
           "description": "Changed fields of the definition (JSON merge patch).",
           "type": "object",
           "additionalProperties": true
+        },
+        "piece": {
+          "description": "The piece of a slot whose counter and record the mark shows, from 1; values above the\npieces per slot count as the last (Spec VDP 4).",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 1
         }
       },
       "additionalProperties": false,

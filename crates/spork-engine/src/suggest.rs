@@ -718,6 +718,7 @@ fn planned(input: &Input<'_>, job: &Job) -> ImposePlan {
         context: input.context,
         measure: input.measure.clone(),
         mark_files: input.mark_files,
+        records: input.records.clone(),
     })
 }
 

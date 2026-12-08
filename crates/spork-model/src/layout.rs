@@ -47,6 +47,9 @@ pub struct Layout {
     /// Manual changes to single slots; kept on every recomputation.
     #[serde(default)]
     pub overrides: Vec<SlotOverride>,
+    /// One piece per record of the job's data source (Spec VDP 3).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub variable_data: bool,
 }
 
 impl Layout {
@@ -65,6 +68,7 @@ impl Layout {
             creep: CreepSettings::default(),
             alignment: BlockAlignment::default(),
             overrides: Vec::new(),
+            variable_data: false,
         }
     }
 }

@@ -206,6 +206,7 @@ impl<'a> Book<'a> {
             context: &RenderContext::default(),
             measure: Arc::new(MonoMeasure),
             mark_files: &BTreeMap::new(),
+            records: None,
         })
         .impose();
         let errors: Vec<String> = out

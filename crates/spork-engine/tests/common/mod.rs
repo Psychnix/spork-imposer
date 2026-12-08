@@ -50,6 +50,8 @@ pub struct TestJob {
     pub context: RenderContext,
     /// Analysis of mark files by path.
     pub mark_files: BTreeMap<String, SourceMeta>,
+    /// Records of the data source.
+    pub records: Option<std::sync::Arc<dyn spork_engine::Records>>,
 }
 
 impl TestJob {
@@ -117,6 +119,7 @@ impl TestJob {
             library: LibrarySnapshots::default(),
             context: RenderContext::default(),
             mark_files: BTreeMap::new(),
+            records: None,
         }
     }
 
@@ -210,6 +213,7 @@ impl TestJob {
             context: &self.context,
             measure: std::sync::Arc::new(MonoMeasure),
             mark_files: &self.mark_files,
+            records: self.records.clone(),
         })
     }
 

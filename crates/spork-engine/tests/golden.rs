@@ -859,6 +859,62 @@ golden!(cut_items_per_slot, {
     cut_job(12, g, WorkStyle::Simplex).impose()
 });
 
+// Variable data (Spec VDP): one card, two pieces per slot, nine records; a number, an address
+// and a barcode per piece, with the crop marks of the digital mark set.
+golden!(vdp_cut_stack_records, {
+    use spork_model::marks::{MarkDefRef, MarkInstance};
+    let g = cut_with(2, 2, |g| {
+        if let Generator::CutStack { items_per_slot, .. } = g {
+            *items_per_slot = 2;
+        }
+    });
+    let mut t = with_mark_set(cut_job(1, g, WorkStyle::Simplex), "markset.digital");
+    t.last_layout().variable_data = true;
+    t.job.data = Some(spork_model::DataSource::new(
+        "/daten/karten.csv",
+        spork_model::DataFormat::delimited(),
+    ));
+    t.records = Some(std::sync::Arc::new(spork_engine::Table {
+        fields: vec!["Name".into(), "Ort".into()],
+        rows: (1..=9)
+            .map(|i| vec![format!("Name {i}"), format!("Ort {i}")])
+            .collect(),
+    }));
+    let marks = [
+        serde_json::json!({
+            "id": "golden.number", "name": "Nummer",
+            "kind": { "kind": "numbering", "start": 1, "digits": 4, "font": "Inter", "size": "7pt" },
+            "anchor": { "kind": "slot", "at": { "kind": "point", "anchor": "top_left" }, "offset": { "x": "3mm", "y": "3mm" } },
+            "repeat": { "kind": "per_slot" }
+        }),
+        serde_json::json!({
+            "id": "golden.address", "name": "Adresse",
+            "kind": { "kind": "text", "template": "{data.Name}\n{data.Ort}", "font": "Inter", "size": "7pt" },
+            "anchor": { "kind": "slot", "at": { "kind": "point", "anchor": "left" }, "offset": { "x": "3mm", "y": "0mm" } },
+            "repeat": { "kind": "per_slot" }
+        }),
+        serde_json::json!({
+            "id": "golden.code", "name": "Code",
+            "kind": { "kind": "barcode", "symbology": { "kind": "code128" }, "data": "{record}", "size": { "w": "20mm", "h": "6mm" } },
+            "anchor": { "kind": "slot", "at": { "kind": "point", "anchor": "right" }, "offset": { "x": "3mm", "y": "0mm" } },
+            "repeat": { "kind": "per_slot" }
+        }),
+    ];
+    for (n, piece) in [(0u128, 1u32), (1, 1), (2, 1), (3, 2)] {
+        let def = marks[usize::try_from(n.min(2)).expect("index")].clone();
+        t.last_layout().marks.push(MarkInstance {
+            id: spork_model::MarkId(id(700 + n)),
+            def: MarkDefRef::Inline {
+                def: Box::new(serde_json::from_value(def).expect("mark")),
+            },
+            enabled: true,
+            overrides: serde_json::Map::new(),
+            piece,
+        });
+    }
+    t.impose()
+});
+
 // ---------------------------------------------------------------------------------------------
 // Signatures
 

@@ -136,10 +136,27 @@ pub struct MarkInstance {
     /// Changed fields of the definition (JSON merge patch).
     #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub overrides: serde_json::Map<String, serde_json::Value>,
+    /// The piece of a slot whose counter and record the mark shows, from 1; values above the
+    /// pieces per slot count as the last (Spec VDP 4).
+    #[serde(default = "first_piece", skip_serializing_if = "is_first_piece")]
+    #[schemars(range(min = 1))]
+    pub piece: u32,
 }
 
 fn yes() -> bool {
     true
+}
+
+fn first_piece() -> u32 {
+    1
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde predicate signature"
+)]
+fn is_first_piece(piece: &u32) -> bool {
+    *piece == 1
 }
 
 /// A mark definition from the library or inside the job.

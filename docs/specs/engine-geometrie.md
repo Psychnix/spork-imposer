@@ -67,7 +67,7 @@
 - k Stapel, S = ⌈Items ÷ k⌉ Bogen. Leerplätze am Ende: Stapel j nimmt die Items j·S bis j·S + S − 1, die letzten Stapel bleiben kürzer. Gleichmäßig verteilt: Jeder Stapel ist voll oder um eins kürzer, die kürzeren stehen am Ende.
 - Stapelhöhe (`max_stack`): Je Block höchstens so viele Bogen; die Items werden in Blöcke zu k × `max_stack` geteilt, jeder Block wird für sich geschnitten und gestapelt.
 - Reihenmodus (`sequential_lanes` = n): Die Zeilen (oder Spalten, `lane_axis`) bilden n gleich große Bahnen. Innerhalb einer Bahn laufen die Items fortlaufend (Zeilen von links, Spalten von oben), die Bahnen werden wie Stapel über die Bogen gestapelt. Teilt n die Zahl der Zeilen nicht, gilt jede Zeile als Bahn (`E_INVALID_VALUE`).
-- `items_per_slot` wirkt erst auf Nummerierung und Datensätze (5.17).
+- `items_per_slot` = m: Jeder Nutzen trägt m Stücke; Nummerierung, `counter` und Datensätze zählen je Stück (Spec VDP 4).
 
 ## 7b. Signaturen (5.3 Nr. 7, 5.4)
 - Das Falzschema kommt aus den Bibliotheks-Snapshots des Auftrags. Fehlt es, meldet die Engine `E_PRESET_MISSING`; das Layout bleibt leer, seine Seiten bleiben frei. Lässt sich das Schema nicht falzen, meldet sie `E_INVALID_VALUE` mit dem Grund.

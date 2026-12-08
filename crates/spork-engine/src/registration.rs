@@ -380,6 +380,7 @@ fn mark(geom: MarkGeom) -> PlacedMark {
         knockout: None,
         clip: None,
         geom,
+        variable: false,
     }
 }
 

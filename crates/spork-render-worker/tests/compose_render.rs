@@ -347,6 +347,7 @@ fn mark(geom: MarkGeom, above_content: bool, knockout: Option<f64>) -> PlacedMar
         knockout,
         clip: None,
         geom,
+        variable: false,
     }
 }
 

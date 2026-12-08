@@ -311,6 +311,7 @@ pub(crate) fn marks(layout: LayoutId, slot: &Slot, tile: &Tile) -> Vec<PlacedMar
         knockout: None,
         clip: None,
         geom,
+        variable: false,
     };
     let color = MarkColor::Registration { tint: 1.0 };
     let t = slot.trim;

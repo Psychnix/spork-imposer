@@ -7,7 +7,7 @@ mod draw;
 mod strokes;
 pub(crate) mod vars;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
 
@@ -25,6 +25,7 @@ use spork_model::marks::{
 };
 use spork_model::{Issue, IssueCode, IssueLoc, Job, LibrarySnapshots, RenderContext, SheetKey};
 
+use crate::data::{self, RecordVars, SheetData};
 use crate::generator::SigPos;
 use draw::{DrawCtx, Drawing, Fault};
 use strokes::Seg;
@@ -193,6 +194,12 @@ struct Mark {
     /// The cutter registration mark this mark of a profile stands for: its visibility and
     /// shift apply as well (spec 7.14).
     gate: Option<Box<MarkDef>>,
+    /// The piece of a slot it shows, from 1 (Spec VDP 4).
+    piece: u32,
+    /// It differs from piece to piece (Spec VDP 6).
+    variable: bool,
+    /// It uses the record of a piece: `data` or `record`.
+    record: bool,
 }
 
 impl Mark {
@@ -201,7 +208,24 @@ impl Mark {
             origin,
             def,
             gate: None,
+            piece: 1,
+            variable: false,
+            record: false,
         }
+        .flagged()
+    }
+
+    /// Sets the flags from the definitions.
+    fn flagged(mut self) -> Self {
+        let paths: Vec<&[String]> = self.defs().flat_map(paths).collect();
+        let record = paths.iter().any(|p| data::is_record_var(p));
+        let variable = matches!(self.def.kind, MarkKind::Numbering { .. })
+            || paths
+                .iter()
+                .any(|p| data::is_record_var(p) || *p == ["counter"]);
+        self.record = record;
+        self.variable = variable;
+        self
     }
 
     /// The definition and the cutter registration mark it stands for.
@@ -234,11 +258,17 @@ impl Mark {
                         .arg("reason", "a profile holds another cutter registration mark")
                         .arg("id", def.id.as_str()),
                 ),
-                Ok(def) => out.push(Self {
-                    origin: self.origin.clone(),
-                    def,
-                    gate: Some(Box::new(self.def.clone())),
-                }),
+                Ok(def) => out.push(
+                    Self {
+                        origin: self.origin.clone(),
+                        def,
+                        gate: Some(Box::new(self.def.clone())),
+                        piece: self.piece,
+                        variable: false,
+                        record: false,
+                    }
+                    .flagged(),
+                ),
                 Err(id) => {
                     issues.push(Issue::new(IssueCode::PresetMissing, loc.clone()).arg("id", id));
                 }
@@ -246,6 +276,25 @@ impl Mark {
         }
         out
     }
+}
+
+/// The variable paths of the texts, data, condition and shift of a mark definition.
+fn paths(def: &MarkDef) -> Vec<&[String]> {
+    let mut out = match &def.kind {
+        MarkKind::Text { template, .. } => template.variables(),
+        MarkKind::Barcode { data, .. } => data.variables(),
+        MarkKind::Collating { text: Some(t), .. } => t.variables(),
+        _ => Vec::new(),
+    };
+    if let Some(c) = &def.visibility.condition {
+        out.extend(c.variables());
+    }
+    if let Some(s) = &def.shift {
+        for e in [&s.x, &s.y].into_iter().flatten() {
+            out.extend(e.variables());
+        }
+    }
+    out
 }
 
 /// What marks need of a layout.
@@ -258,6 +307,10 @@ struct LayoutInfo {
     marks: Vec<Mark>,
     sheets: u32,
     signatures: u32,
+    /// Pieces per slot (Spec VDP 4).
+    items: u32,
+    /// Marks left out on every sheet because they name a field the records lack.
+    dropped: BTreeSet<MarkOrigin>,
 }
 
 /// What marks need of a part.
@@ -408,7 +461,11 @@ impl MarkData {
                 layout: layout.id,
                 id: inst.id,
             };
-            marks.extend(Mark::new(origin, def).expand(library, &loc, issues));
+            let mark = Mark {
+                piece: inst.piece.max(1),
+                ..Mark::new(origin, def)
+            };
+            marks.extend(mark.expand(library, &loc, issues));
         }
         let press = layout
             .sheet
@@ -429,6 +486,51 @@ impl MarkData {
         info.paper = paper.map(|p| p.name.clone()).unwrap_or_default();
         info.weight = paper.map_or(0.0, |p| p.weight_gsm);
         info.marks = marks;
+        info.items = match layout.generator {
+            spork_model::layout::Generator::CutStack { items_per_slot, .. } => {
+                items_per_slot.max(1)
+            }
+            _ => 1,
+        };
+    }
+
+    /// Leaves out the marks of `layout` and of the job's sets that name a field `fields`
+    /// lacks, with one finding each (Spec VDP 5).
+    pub(crate) fn check_fields(
+        &mut self,
+        layout: LayoutId,
+        fields: &[String],
+        issues: &mut Vec<Issue>,
+    ) {
+        let Some(info) = self.layouts.get_mut(&layout) else {
+            return;
+        };
+        for mark in self.sets.iter().chain(&info.marks) {
+            if info.dropped.contains(&mark.origin) {
+                continue;
+            }
+            let missing = mark
+                .defs()
+                .flat_map(paths)
+                .filter_map(data::field)
+                .find(|f| !fields.contains(f));
+            let Some(name) = missing else {
+                continue;
+            };
+            let issue = match &mark.origin {
+                MarkOrigin::Instance { layout, id } => Issue::new(
+                    IssueCode::InvalidValue,
+                    IssueLoc::Mark {
+                        layout: *layout,
+                        id: *id,
+                    },
+                ),
+                _ => Issue::new(IssueCode::InvalidValue, IssueLoc::Layout { id: layout })
+                    .arg("mark", mark.def.id.as_str()),
+            };
+            issues.push(issue.arg("field", "data").arg("name", name));
+            info.dropped.insert(mark.origin.clone());
+        }
     }
 
     /// Counts a sheet of `layout` and `part`.
@@ -542,6 +644,7 @@ pub(crate) fn place(
     data: &MarkData,
     sheet: &SheetCtx,
     sides: &[SideCtx<'_>],
+    records: Option<&SheetData<'_>>,
     issues: &mut Vec<Issue>,
 ) -> Vec<Vec<PlacedMark>> {
     let mut out: Vec<Vec<PlacedMark>> = vec![Vec::new(); sides.len()];
@@ -562,6 +665,9 @@ pub(crate) fn place(
         .collect();
     let (index, count) = data.sheet_position(sheet);
     for mark in data.sets.iter().chain(&layout.marks) {
+        if layout.dropped.contains(&mark.origin) {
+            continue;
+        }
         let sheet_ok = mark.defs().all(|d| {
             let vis = &d.visibility;
             let sheet_ok = match vis.sheets {
@@ -589,6 +695,8 @@ pub(crate) fn place(
                 mark,
                 sheet,
                 side,
+                items: layout.items.max(1),
+                records,
                 vars: &side_vars[k],
                 found: Vec::new(),
                 out: Vec::new(),
@@ -603,6 +711,22 @@ pub(crate) fn place(
         }
     }
     out
+}
+
+/// The variables of one slot: its own, its piece's record, then those of its side.
+struct SlotVars<'a> {
+    slot: MapContext,
+    record: Option<RecordVars<'a>>,
+    side: &'a MapContext,
+}
+
+impl Context for SlotVars<'_> {
+    fn lookup(&self, path: &[String]) -> Option<Value> {
+        self.slot
+            .lookup(path)
+            .or_else(|| self.record.as_ref().and_then(|r| r.lookup(path)))
+            .or_else(|| self.side.lookup(path))
+    }
 }
 
 /// Where a mark is put, and how its offset applies.
@@ -644,6 +768,10 @@ struct Run<'a> {
     mark: &'a Mark,
     sheet: &'a SheetCtx,
     side: &'a SideCtx<'a>,
+    /// Pieces per slot.
+    items: u32,
+    /// Records of the pieces of a variable-data sheet.
+    records: Option<&'a SheetData<'a>>,
     vars: &'a MapContext,
     found: Vec<Issue>,
     out: Vec<PlacedMark>,
@@ -651,7 +779,7 @@ struct Run<'a> {
     shown: bool,
 }
 
-impl Run<'_> {
+impl<'a> Run<'a> {
     fn issue(&mut self, code: IssueCode, args: &[(&str, &str)]) {
         let mut issue = match &self.mark.origin {
             MarkOrigin::Instance { layout, id } => Issue::new(
@@ -882,10 +1010,10 @@ impl Run<'_> {
     /// Slot anchors (spec 2.2).
     fn slots(&mut self, at: SlotAnchor, offset: Point) {
         let pieces = self.side.pieces;
-        let vars = self.vars;
         for (i, piece) in pieces.iter().enumerate().filter(|(_, p)| p.occupied()) {
-            let slot = vars::slot(self.data, piece);
-            let ctx = Chain(&slot, vars);
+            let Some(ctx) = self.slot_vars(piece) else {
+                continue;
+            };
             let own = [i];
             match at {
                 SlotAnchor::Point { anchor } => {
@@ -932,6 +1060,31 @@ impl Run<'_> {
                 }
             }
         }
+    }
+
+    /// The variables of a slot, before those of its side: the counter of the mark's piece and,
+    /// on a variable-data sheet, its record. `None` when the mark uses the record of a piece
+    /// that has none (Spec VDP 5).
+    fn slot_vars(&self, piece: &Piece) -> Option<SlotVars<'a>> {
+        let m = u64::from(self.items);
+        let counter = piece
+            .seq
+            .map(|seq| seq * m + u64::from(self.mark.piece.clamp(1, self.items)));
+        let record = match self.records {
+            Some(records) => {
+                let vars = counter.and_then(|c| records.vars(c));
+                if self.mark.record && vars.is_none() {
+                    return None;
+                }
+                vars
+            }
+            None => None,
+        };
+        Some(SlotVars {
+            slot: vars::slot(self.data, piece, counter),
+            record,
+            side: self.vars,
+        })
     }
 
     /// Signature spines (spec 2.3).
@@ -1183,6 +1336,7 @@ impl Run<'_> {
             knockout: def.knockout.map(spork_geom::Length::to_pt),
             clip,
             geom,
+            variable: self.mark.variable,
         }
     }
 
@@ -1195,15 +1349,15 @@ impl Run<'_> {
         bleed: bool,
     ) {
         let pieces = self.side.pieces;
-        let vars = self.vars;
         let occupied: Vec<usize> = (0..pieces.len())
             .filter(|&i| pieces[i].occupied())
             .collect();
         let mut segs = Vec::new();
         for &i in &occupied {
             let piece = &pieces[i];
-            let slot = vars::slot(self.data, piece);
-            let ctx = Chain(&slot, vars);
+            let Some(ctx) = self.slot_vars(piece) else {
+                continue;
+            };
             if !self.visible(&ctx) {
                 continue;
             }

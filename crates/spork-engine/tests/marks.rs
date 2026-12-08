@@ -58,6 +58,7 @@ fn add(t: &mut TestJob, n: u128, v: serde_json::Value) -> MarkId {
         },
         enabled: true,
         overrides: serde_json::Map::new(),
+        piece: 1,
     });
     mark
 }
@@ -782,6 +783,7 @@ fn mark_sets_overrides_and_faults() {
         },
         enabled: true,
         overrides: long,
+        piece: 1,
     });
     // Repeat rule and anchor do not fit.
     let bad = add(

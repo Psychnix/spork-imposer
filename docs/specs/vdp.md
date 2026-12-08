@@ -26,9 +26,9 @@ Stand: M5. Gilt für `spork-data`, die Felder in `spork-model`, die Bindung in `
 - Fehler (Datei fehlt oder ist unlesbar, Tabellenblatt fehlt, ungültiges UTF-8 bei fester Kodierung) gibt `spork-data` als `DataError` zurück. Der Aufrufer plant dann ohne Datensätze; die Engine meldet `E_SOURCE_MISSING` (Argument `path`) an jedem VDP-Layout.
 
 ## 3. Bindung (`Layout.variable_data`)
-- Erlaubt bei Schneiden & Stapeln und fortlaufendem N-up mit genau einer Einheit: eine Seite, bei Duplex ein Seitenpaar. Sonst meldet die Engine `E_INVALID_VALUE` (Feld `variable_data`), das Layout bleibt leer und seine Seiten frei. Ebenso ohne Datenquelle im Auftrag (Feld `data`).
+- Erlaubt bei Schneiden & Stapeln und fortlaufendem N-up mit genau einer Einheit: eine Seite, bei Duplex ein Seitenpaar. Sonst meldet die Engine `E_INVALID_VALUE` (Feld `variable_data`, Grund `generator` oder `units` mit der Zahl `n`), das Layout bleibt leer und seine Seiten frei. Ebenso ohne Datenquelle im Auftrag (Feld `data`). Ohne zugewiesene Seite bleibt das Layout ohne Meldung leer.
 - Stückzahl ist N. Schneiden & Stapeln: `copies` = ⌈N ÷ m⌉ (m = `items_per_slot`, mindestens 1). N-up: `copies_per_page` = N, m = 1. Die eingetragenen Werte gelten dann nicht. Mit N = 0 bleibt das Layout leer.
-- Jeder Bogen eines VDP-Layouts ist einmalig: Auflage 1 ohne Zuschuss (`copies` = `run_length` = 1). Die Ergiebigkeit ist die Zahl der Stücke auf dem Bogen.
+- Jeder Bogen eines VDP-Layouts ist einmalig: Auflage 1 ohne Zuschuss (`copies` = `run_length` = 1). Die Ergiebigkeit ist die Zahl der Stücke mit Datensatz auf dem Bogen. Bei N-up zählt die Laufposition in der Nutzenreihenfolge des Layouts (Spec Marken 7.8), so folgen die Datensätze dieser Reihenfolge; `fill_last_sheet` gilt weiter, aufgefüllte Nutzen sind Stücke ohne Datensatz.
 
 ## 4. Stücke und Zähler
 - Ein Nutzen an Laufposition p (Zähler − 1, Spec Marken 7.8) trägt m Stücke. Stück j (1 … m) hat den Stückzähler p · m + j. Ohne `items_per_slot` ist m = 1; dann ist der Stückzähler der Zähler.
@@ -36,13 +36,13 @@ Stand: M5. Gilt für `spork-data`, die Felder in `spork-model`, die Bindung in `
 - Stück mit Stückzähler c trägt den Datensatz `first − 1 + c` (in der Zählung der Datei), wenn c ≤ N.
 
 ## 5. Variablen
-- `data.<Feld>` oder `data["Feld mit Leerzeichen"]`: der Text des Felds. `record`: Nummer des Datensatzes in der Datei (ab 1). `record.count`: N. Es gibt sie nur in VDP-Layouts.
-- Ein Stück ohne Datensatz (am Ende, wenn m die Zahl N nicht teilt) bekommt keine Marke, deren Vorlage `data` oder `record` nutzt, ohne Meldung.
-- Feldprüfung beim Planen: Nennt eine Vorlage ein Feld, das die Datenquelle nicht hat, meldet die Engine `E_INVALID_VALUE` (Feld `data`, Argument `name`) einmal je Marke und Layout. Die Marke entfällt auf allen Bogen des Layouts.
+- `data.<Feld>` oder `data["Feld mit Leerzeichen"]`: der Text des Felds. `record`: Nummer des Datensatzes in der Datei (ab 1, ohne Kopfzeile und leere Zeilen). `record.count`: N. Es gibt sie nur bei Nutzen-Ankern in VDP-Layouts; anderswo sind sie unbekannt wie jede fremde Variable.
+- Ein Stück ohne Datensatz (am Ende, wenn m die Zahl N nicht teilt) bekommt keine Marke, deren Vorlage, Bedingung oder Verschiebung `data` oder `record` nutzt, ohne Meldung. Lässt sich ein Datensatz beim Rechnen des Bogens nicht lesen, meldet die Engine `E_SOURCE_MISSING` (Argumente `path`, `reason`) und behandelt das Stück wie eines ohne Datensatz.
+- Feldprüfung beim Planen: Nennt eine Vorlage, Bedingung oder Verschiebung ein Feld, das die Datenquelle nicht hat, meldet die Engine `E_INVALID_VALUE` (Feld `data`, Argument `name`, bei Marken aus Markensätzen dazu `mark`) einmal je Marke und Layout. Die Marke entfällt auf allen Bogen des Layouts.
 - Lassen sich Barcode-Daten eines Stücks nicht kodieren, gilt Spec Marken 7.11 je Stück (die Feldstatistik folgt mit G07).
 
 ## 6. Variable Marken
-Variabel ist eine Marke, die von Stück zu Stück anders sein kann: die Nummerierung und jede Text- oder Barcode-Marke, deren Vorlage `data`, `record` oder `counter` nutzt. Die Engine kennzeichnet sie (`PlacedMark.variable`).
+Variabel ist eine Marke, die von Stück zu Stück anders sein kann: die Nummerierung und jede Marke, deren Vorlage, Bedingung oder Verschiebung `data`, `record` oder `counter` nutzt. Die Engine kennzeichnet sie (`PlacedMark.variable`), auch außerhalb von VDP-Layouts.
 
 ## 7. Ausgabe
 - **Aufteilen nach Datensätzen** (`SplitMode::Records { count }`): Je VDP-Layout beginnt nach je ⌈count ÷ Stücke je Bogen⌉ Bogen eine neue Datei. Stücke je Bogen zählt der erste Bogen des Layouts. Jedes andere Layout bildet eine eigene Datei. Bei Schneiden & Stapeln enthält eine Datei einen geschlossenen Datensatzbereich, wenn `count` ein Vielfaches der Blockgröße ist (k × `max_stack` × m, Spec Geometrie 7a).

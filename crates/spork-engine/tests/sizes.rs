@@ -59,6 +59,7 @@ fn input(t: &TestJob) -> Input<'_> {
         context: &t.context,
         measure: std::sync::Arc::new(MonoMeasure),
         mark_files: &t.mark_files,
+        records: None,
     }
 }
 
