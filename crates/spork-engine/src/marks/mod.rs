@@ -655,9 +655,11 @@ impl MarkData {
                     continue;
                 }
                 any = true;
-                let (path, page) = match &mark.def.kind {
-                    MarkKind::Image { path, .. } => (path, 0),
-                    MarkKind::PdfMark { source, page, .. } => (source, page.saturating_sub(1)),
+                let (path, page, image) = match &mark.def.kind {
+                    MarkKind::Image { path, .. } => (path, 0, true),
+                    MarkKind::PdfMark { source, page, .. } => {
+                        (source, page.saturating_sub(1), false)
+                    }
                     _ => continue,
                 };
                 if let Some(known) = files.iter_mut().find(|f| &f.path == path) {
@@ -679,6 +681,7 @@ impl MarkData {
                 files.push(HeaderMarkFile {
                     path: path.clone(),
                     pages: BTreeSet::from([page]),
+                    image,
                     location,
                 });
             }

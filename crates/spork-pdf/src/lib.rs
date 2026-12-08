@@ -8,3 +8,4 @@ pub mod fonts;
 pub mod image;
 pub mod marks;
 pub mod spike;
+pub mod writer;

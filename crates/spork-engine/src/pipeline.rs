@@ -757,17 +757,22 @@ impl ImposePlan {
             .collect()
     }
 
-    /// What the output needs before its first sheet, with the output media `media` (spec
-    /// `vdp` 8): the source pages placed, the files of marks that may be placed, whether marks
-    /// may occur and whether cut lines do, and the longest media edge.
+    /// What an output file of the sheets `sheets` needs before its first sheet, with the
+    /// output media `media` (spec `vdp` 8): the source pages placed, the files of marks that
+    /// may be placed, whether marks may occur and whether cut lines do, and the longest media
+    /// edge. Indices past the last sheet are left out.
     #[must_use]
-    pub fn stream_header(&self, media: OutputMedia) -> StreamHeader {
+    pub fn stream_header(
+        &self,
+        sheets: impl IntoIterator<Item = usize>,
+        media: OutputMedia,
+    ) -> StreamHeader {
         let mut header = StreamHeader::default();
         // Each layout with sheets and its first sheet, in sheet order.
         let mut layouts: Vec<(LayoutId, u32)> = Vec::new();
         let mut forms: BTreeSet<usize> = BTreeSet::new();
         let mut tiles = false;
-        for plan in &self.sheets {
+        for plan in sheets.into_iter().filter_map(|i| self.sheets.get(i)) {
             let form = &self.forms[plan.form];
             let sides = std::iter::once((&form.front, &plan.front))
                 .chain(form.back.as_ref().map(|back| (back, &plan.back)));

@@ -139,6 +139,7 @@ pub fn run(
             path: out.display().to_string(),
             pages: pages.clone(),
             content: FileContent::All,
+            header: None,
         }],
         output_intent: None,
         cut_layer: false,

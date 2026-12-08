@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use spork_engine::{ImposePlan, Input, MonoMeasure, plan};
 use spork_geom::{Length, PageBoxes, Point, Quadrant, Rect, Size};
 use spork_model::analysis::{PageMeta, SourceMeta};
+use spork_model::compose::StreamHeader;
 use spork_model::imposed::{FormSource, MarkGeom};
 use spork_model::job::{
     Binding, LogicalPage, PageAdjust, PageKind, Product, ProductKind, ProductPart, SourceDoc,
@@ -239,7 +240,7 @@ pub fn check_outlines(job: &Job, plan: &ImposePlan, imposed: &ImposedJob) {
         "outlines"
     );
     for media in [OutputMedia::Paper, OutputMedia::Plate] {
-        let header = plan.stream_header(media);
+        let header = plan.stream_header(0..plan.len(), media);
         let mut pages: BTreeMap<SourceId, BTreeSet<u32>> = BTreeMap::new();
         let mut files: BTreeMap<String, BTreeSet<u32>> = BTreeMap::new();
         let (mut marks, mut cut_lines, mut edge) = (false, false, 0.0_f64);
@@ -270,6 +271,17 @@ pub fn check_outlines(job: &Job, plan: &ImposePlan, imposed: &ImposedJob) {
         assert!(header.marks || !marks, "marks placed that the header lacks");
         assert_eq!(header.cut_lines, cut_lines, "cut lines");
         assert_eq!(header.max_media_edge, edge, "media edge");
+        let each: Vec<StreamHeader> = (0..plan.len())
+            .map(|i| plan.stream_header([i], media))
+            .collect();
+        let joined: BTreeMap<SourceId, BTreeSet<u32>> =
+            each.iter().fold(BTreeMap::new(), |mut all, h| {
+                for (source, pages) in &h.pages {
+                    all.entry(*source).or_default().extend(pages);
+                }
+                all
+            });
+        assert_eq!(joined, header.pages, "source pages sheet by sheet");
         for (path, used) in files {
             let known = header
                 .mark_files

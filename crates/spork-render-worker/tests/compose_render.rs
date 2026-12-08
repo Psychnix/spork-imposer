@@ -136,6 +136,7 @@ fn compose_and_render(
                 label: None,
             }],
             content: FileContent::All,
+            header: None,
         }],
         output_intent: None,
         cut_layer: false,

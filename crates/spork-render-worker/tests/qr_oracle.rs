@@ -292,6 +292,7 @@ fn the_oracle_notices_wrong_pages_and_turns() {
                 label: None,
             }],
             content: FileContent::All,
+            header: None,
         }],
         output_intent: None,
         cut_layer: false,

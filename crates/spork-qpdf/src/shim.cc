@@ -423,14 +423,74 @@ rust::Vec<ObjRef> import_output_intents(Doc& target, Doc& source)
     return out;
 }
 
-void write_output(Doc& doc, rust::Str path, WriteSpec const& spec)
+namespace {
+
+void configure(QPDFWriter& writer)
 {
-    QPDFWriter writer(doc.qpdf, to_string(path).c_str());
     // Same input, same bytes (ADR-0016): the /ID is derived from the content, not the clock.
     writer.setDeterministicID(true);
     // Never decode and re-encode source streams; only our own unfiltered streams get Flate.
     writer.setDecodeLevel(qpdf_dl_none);
     writer.setCompressStreams(true);
+}
+
+} // namespace
+
+void write_output(Doc& doc, rust::Str path, WriteSpec const& spec)
+{
+    QPDFWriter writer(doc.qpdf, to_string(path).c_str());
+    configure(writer);
+    writer.setObjectStreamMode(spec.object_streams ? qpdf_o_generate : qpdf_o_disable);
+    writer.setLinearization(spec.linearize);
+    if (!spec.min_version.empty()) {
+        writer.setMinimumPDFVersion(std::string(spec.min_version));
+    }
+    writer.write();
+}
+
+
+BaseInfo write_base(Doc& doc, rust::Str path, rust::Slice<ObjRef const> keep)
+{
+    // Only objects reachable from the trailer are written: hold the kept ones in the catalog,
+    // which the page writer replaces (ADR-0021).
+    auto root = doc.qpdf.getRoot();
+    auto held = QPDFObjectHandle::newArray();
+    for (auto const& r : keep) {
+        held.appendItem(doc.qpdf.getObject(r.id, r.generation));
+    }
+    root.replaceKey("/SporkKeep", held);
+    QPDFWriter writer(doc.qpdf, to_string(path).c_str());
+    configure(writer);
+    writer.setObjectStreamMode(qpdf_o_disable);
+    writer.write();
+    root.removeKey("/SporkKeep");
+
+    auto renumbered = [&writer](QPDFObjGen og) {
+        auto n = writer.getRenumberedObjGen(og);
+        return ObjRef{n.getObj(), n.getGen()};
+    };
+    BaseInfo info;
+    for (auto const& r : keep) {
+        info.keep.push_back(renumbered(QPDFObjGen(r.id, r.generation)));
+    }
+    info.root = renumbered(root.getObjGen());
+    info.pages = renumbered(root.getKey("/Pages").getObjGen());
+    auto trailer_info = doc.qpdf.getTrailer().getKey("/Info");
+    info.info = trailer_info.isIndirect() ? renumbered(trailer_info.getObjGen()) : ObjRef{0, 0};
+    for (auto const& [og, entry] : writer.getWrittenXRefTable()) {
+        if (entry.getType() == 1) {
+            info.objects.push_back(BaseObject{og.getObj(), static_cast<std::uint64_t>(entry.getOffset())});
+        }
+    }
+    return info;
+}
+
+void rewrite_file(rust::Str input, rust::Str output, WriteSpec const& spec)
+{
+    QPDF doc;
+    doc.processFile(to_string(input).c_str());
+    QPDFWriter writer(doc, to_string(output).c_str());
+    configure(writer);
     writer.setObjectStreamMode(spec.object_streams ? qpdf_o_generate : qpdf_o_disable);
     writer.setLinearization(spec.linearize);
     if (!spec.min_version.empty()) {

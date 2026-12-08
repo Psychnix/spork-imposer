@@ -112,6 +112,7 @@ fn request(source: &Path, out: &Path, pages: usize) -> ComposeRequest {
                 pages
             ],
             content: FileContent::All,
+            header: None,
         }],
         output_intent: None,
         cut_layer: false,
@@ -367,6 +368,7 @@ fn book_request(book: &Path, out: &Path) -> ComposeRequest {
             path: out.display().to_string(),
             pages,
             content: FileContent::All,
+            header: None,
         }],
         output_intent: None,
         cut_layer: false,

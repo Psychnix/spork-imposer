@@ -48,6 +48,7 @@ pub fn request(imposed: &ImposedJob, source: &Source, out: &Path) -> ComposeRequ
             path: out.display().to_string(),
             pages,
             content: FileContent::All,
+            header: None,
         }],
         output_intent: None,
         cut_layer: false,

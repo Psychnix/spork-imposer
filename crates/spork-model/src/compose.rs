@@ -88,6 +88,10 @@ pub struct ComposeFile {
     /// What its pages show of their sheet sides (spec `vdp` 7).
     #[serde(default, skip_serializing_if = "is_default")]
     pub content: FileContent,
+    /// What the file needs before its first page; required when the sheets come one at a
+    /// time, otherwise taken from the sheets (spec `vdp` 8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub header: Option<StreamHeader>,
 }
 
 /// What the pages of an output file show of their sheet sides (spec `vdp` 7).
@@ -108,8 +112,8 @@ fn is_default<T: Default + PartialEq>(value: &T) -> bool {
     *value == T::default()
 }
 
-/// What the output of a job needs before its first sheet, so that sheets can be composed one
-/// at a time (spec `vdp` 8). Marks and cut lines are what may occur, not what will.
+/// What an output file needs before its first sheet, so that sheets can be composed one at a
+/// time (spec `vdp` 8). Marks and mark files are what may occur, not what will.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StreamHeader {
@@ -134,6 +138,8 @@ pub struct HeaderMarkFile {
     pub path: String,
     /// Its pages, from 0; an image has page 0.
     pub pages: BTreeSet<u32>,
+    /// It is an image, not a PDF.
+    pub image: bool,
     /// Where the first mark that places it is set up, for findings about the file.
     pub location: IssueLoc,
 }

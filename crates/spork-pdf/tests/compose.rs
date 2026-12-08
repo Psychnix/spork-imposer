@@ -26,7 +26,7 @@ use spork_model::marks::MarkColor;
 use spork_model::output::{FileConflict, OutputSettings, PdfStandard, TrimBoxChoice};
 use spork_model::{ImposedSheet, IssueCode, IssueLoc, LayoutId, MarkId, SheetKey, SourceId};
 use spork_pdf::analyze::analyze;
-use spork_pdf::compose::{ComposeError, compose};
+use spork_pdf::compose::{ComposeError, compose, compose_stream, file_headers};
 use spork_pdf::marks::{CUT_COLOR, CUT_LAYER, MARKS_LAYER};
 use spork_qpdf::{Analyzer, Composer, check_file};
 
@@ -141,6 +141,7 @@ fn request(sources: Vec<ComposeSource>, out: &Path) -> ComposeRequest {
             path: out.display().to_string(),
             pages: vec![page(0, Side::Front), page(0, Side::Back)],
             content: FileContent::All,
+            header: None,
         }],
         output_intent: None,
         cut_layer: false,
@@ -442,11 +443,13 @@ fn split_files_and_name_conflicts() {
             path: front.display().to_string(),
             pages: vec![page(0, Side::Front)],
             content: FileContent::All,
+            header: None,
         },
         ComposeFile {
             path: back.display().to_string(),
             pages: vec![page(0, Side::Back)],
             content: FileContent::All,
+            header: None,
         },
     ];
     run(&req).expect("compose");
@@ -855,11 +858,13 @@ fn two_spellings_of_one_destination_are_one_file() {
             path: plain.display().to_string(),
             pages: vec![page(0, Side::Front)],
             content: FileContent::All,
+            header: None,
         },
         ComposeFile {
             path: detour.display().to_string(),
             pages: vec![page(0, Side::Back)],
             content: FileContent::All,
+            header: None,
         },
     ];
     let err = run(&req).expect_err("same file twice");
@@ -1020,4 +1025,157 @@ fn pdfx_1a_has_no_layers() {
     let layered = analysis(&out);
     assert!(!layered.report.layers.is_empty());
     assert_eq!(layered.meta.pdf_version, "1.5");
+}
+
+/// Composes `req` with its sheets handed over one at a time; returns the sheets asked for.
+fn run_streamed(req: &ComposeRequest) -> Result<Vec<u32>, ComposeError> {
+    let mut streamed = req.clone();
+    let sheets = std::mem::take(&mut streamed.sheets);
+    let mut asked = Vec::new();
+    compose_stream(
+        &streamed,
+        &BTreeMap::new(),
+        &mut |i| {
+            asked.push(i);
+            sheets
+                .get(i as usize)
+                .cloned()
+                .ok_or_else(|| ComposeError::Missing(format!("sheet {i}")))
+        },
+        &mut |_, _| true,
+    )?;
+    Ok(asked)
+}
+
+#[test]
+fn sheets_one_at_a_time_give_the_same_bytes() {
+    let dir = temp_dir("compose-stream");
+    let src = bleed_source(&dir);
+    let out = dir.join("out.pdf");
+    let mut req = request(vec![source(1, &src)], &out);
+    let mut second = marked_sheet(&src);
+    second.id.index = 1;
+    req.sheets = vec![marked_sheet(&src), second];
+    req.files[0].pages = vec![
+        page(0, Side::Front),
+        page(1, Side::Front),
+        page(0, Side::Front),
+    ];
+    req.cut_layer = true;
+    req.output_intent = Some(cmyk_intent(&dir));
+    for object_streams in [false, true] {
+        req.settings.object_streams = object_streams;
+        run(&req).expect("whole");
+        let whole = fs::read(&out).expect("read");
+        assert_output_structure(&out);
+
+        // A sheet asked for again comes again; without headers nothing is written.
+        assert!(matches!(
+            run_streamed(&req),
+            Err(ComposeError::Missing(m)) if m.contains("header")
+        ));
+        let mut with_headers = req.clone();
+        for (file, header) in with_headers
+            .files
+            .iter_mut()
+            .zip(file_headers(&req).expect("headers"))
+        {
+            file.header = Some(header);
+        }
+        assert_eq!(run_streamed(&with_headers).expect("streamed"), [0, 1, 0]);
+        assert_eq!(fs::read(&out).expect("read"), whole, "streamed");
+        run(&with_headers).expect("whole with headers");
+        assert_eq!(fs::read(&out).expect("read"), whole, "headers");
+    }
+}
+
+#[test]
+fn background_and_variable_data_go_to_their_own_files() {
+    let dir = temp_dir("compose-separate");
+    let src = bleed_source(&dir);
+    let background = dir.join("hintergrund.pdf");
+    let variable = dir.join("variabel.pdf");
+    let mut req = request(vec![source(1, &src)], &background);
+    // Three sheets: the same background, a number that changes; the third has another one.
+    let numbered = |n: u32, shift: f64| {
+        let mut sheet = two_up_sheet(false);
+        sheet.id.index = n;
+        let crop = mark(MarkGeom::Path {
+            path: ClipPath::line(Point::new(5.0, 5.0), Point::new(5.0 + shift, 15.0)),
+            stroke: Some(Stroke {
+                width: 0.25,
+                dash: vec![],
+            }),
+            fill: false,
+            color: MarkColor::Registration { tint: 1.0 },
+        });
+        let mut number = mark(MarkGeom::Text {
+            runs: vec![TextRun {
+                text: format!("{:04}", n + 1),
+                origin: Point::new(0.0, 0.0),
+            }],
+            font: "Inter".into(),
+            size: 8.0,
+            color: MarkColor::Process {
+                c: 0.0,
+                m: 0.0,
+                y: 0.0,
+                k: 1.0,
+            },
+            ctm: Transform::translate(10.0 * MM, 10.0 * MM),
+        });
+        number.variable = true;
+        sheet.front.marks = vec![crop, number];
+        sheet.front.cut_lines = vec![Line {
+            from: Point::new(20.0 * MM, 0.0),
+            to: Point::new(20.0 * MM, 250.0 * MM),
+        }];
+        sheet
+    };
+    req.sheets = vec![numbered(0, 0.0), numbered(1, 0.0), numbered(2, 10.0)];
+    let pages: Vec<ComposePage> = (0..3).map(|i| page(i, Side::Front)).collect();
+    req.files = vec![
+        ComposeFile {
+            path: background.display().to_string(),
+            pages: pages.clone(),
+            content: FileContent::Background,
+            header: None,
+        },
+        ComposeFile {
+            path: variable.display().to_string(),
+            pages,
+            content: FileContent::Variable,
+            header: None,
+        },
+    ];
+    req.cut_layer = true;
+    req.settings.object_streams = false;
+    run(&req).expect("compose");
+
+    // The second background equals the first and is left out.
+    let tree = assert_output_structure(&background);
+    assert_eq!(tree.pages().len(), 2);
+    let forms = |tree: &common::structure::PdfTree| {
+        tree.objects()
+            .filter(|o| {
+                o.get("/Subtype")
+                    .and_then(|v| v.as_str())
+                    .is_some_and(|v| v == "/Form")
+            })
+            .count()
+    };
+    assert_eq!(forms(&tree), 2, "the placed pages");
+    // The variable data: one page per sheet, no placed pages, no cut lines.
+    let tree = assert_output_structure(&variable);
+    assert_eq!(tree.pages().len(), 3);
+    assert_eq!(forms(&tree), 0, "no placed pages");
+    let names: Vec<String> = tree
+        .objects()
+        .filter_map(|o| o.get("/Name").and_then(|v| v.as_str()))
+        .map(str::to_owned)
+        .collect();
+    assert!(
+        !names.iter().any(|n| n.contains("Schnitt")),
+        "no cut lines: {names:?}"
+    );
 }
