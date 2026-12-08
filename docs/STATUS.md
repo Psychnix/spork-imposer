@@ -4,7 +4,7 @@
 
 ## Aktuell
 - **Meilenstein:** M5 Engine II: Optimierung & Spezialfälle (Block A, **Opus**), begonnen 2026-12-08. Danach Halt an Abnahmepunkt 2.
-- **Gerade:** Halt an Abnahmepunkt 2 (10.7): Der Projektinhaber prüft ausgeschossene PDFs und den Durchstich-Viewer an echten Aufträgen. Die CLI kann noch nicht ausschießen (Befehle in M6a); PDFs kommen aus dem Viewer (fünf Vorlagen) oder werden mit der Engine aus Testaufträgen erzeugt.
+- **Gerade:** Halt an Abnahmepunkt 2 (10.7): Der Projektinhaber prüft ausgeschossene PDFs und den Durchstich-Viewer an echten Aufträgen. Die CLI kann noch nicht ausschießen (Befehle in M6a); PDFs kommen aus dem Viewer (fünf Vorlagen) oder aus dem Beispielsatz. Der Beispielsatz (`crates/spork-cli/tests/examples.rs`, Aufruf in `docs/dev/umgebung.md`) erzeugt aus den Testdateien sieben PDFs mit Prüfhinweisen: Signaturplan „Auto“, Umschlag mit Rücken, Sammelform, Kacheln, VDP mit CSV-Datei, Passer-Testbogen und einen übernommenen Vorschlag. Er wurde am 2026-12-08 übergeben.
 - **Blockiert:** Der JDF-Falzkatalog als Testorakel (M4, 5.3 Punkt 6, 9.2 #4) braucht die JDF-Spezifikation von CIP4. Die Umgebung lässt `www.cip4.org` und `cip4.atlassian.net` zu, der Abruf wurde in der Sitzung aber nicht freigegeben. Lösung: die Spezifikation (PDF) ins Repo-Umfeld legen oder den Abruf erlauben.
 - **M5 bisher:**
   - 2026-12-08 – Begonnen. Bestandsaufnahme: Die Zuordnungsregeln aus 5.16 (Bereich, Format, Bogenzahl) gibt es seit M4; es fehlte Katalog B08.

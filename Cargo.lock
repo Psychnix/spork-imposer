@@ -4045,6 +4045,7 @@ dependencies = [
  "spork-engine",
  "spork-geom",
  "spork-ipc",
+ "spork-library",
  "spork-model",
  "spork-pdf",
  "spork-qpdf",
