@@ -260,15 +260,41 @@ fn draw_side(painter: &egui::Painter, proj: &Projection, side: &SideView<'_>) {
     }
     let cut = Stroke::new(1.0, Color32::from_rgb(220, 40, 40));
     for line in &side.surface.cut_lines {
-        painter.line_segment([proj.to_screen(line.from), proj.to_screen(line.to)], cut);
+        painter.add(exact_line(
+            proj.to_screen(line.from),
+            proj.to_screen(line.to),
+            cut,
+        ));
     }
     let fold = Stroke::new(1.0, Color32::from_rgb(30, 110, 230));
     for line in &side.surface.fold_lines {
-        painter.line_segment(
-            [proj.to_screen(line.line.from), proj.to_screen(line.line.to)],
+        painter.add(exact_line(
+            proj.to_screen(line.line.from),
+            proj.to_screen(line.line.to),
             fold,
-        );
+        ));
     }
+}
+
+/// A straight line at its exact position. `Painter::line_segment` rounds horizontal and
+/// vertical lines to pixel centres, but marks are paths and are not rounded; cut and fold
+/// lines are paths too, so they meet the marks on the screen where they meet on the sheet.
+fn exact_line(a: Pos2, b: Pos2, stroke: Stroke) -> Shape {
+    Shape::line(vec![a, b], stroke)
+}
+
+/// The outline of `rect` at its exact position (a rectangle stroke would be rounded to pixels,
+/// like a line segment).
+fn exact_outline(rect: ScreenRect, stroke: Stroke) -> Shape {
+    Shape::closed_line(
+        vec![
+            rect.left_top(),
+            rect.right_top(),
+            rect.right_bottom(),
+            rect.left_bottom(),
+        ],
+        stroke,
+    )
 }
 
 fn draw_placement(
@@ -321,12 +347,10 @@ fn draw_placement(
             );
         }
     }
-    painter.rect_stroke(
+    painter.add(exact_outline(
         trim,
-        0.0,
         Stroke::new(1.0, Color32::from_gray(60)),
-        StrokeKind::Middle,
-    );
+    ));
 }
 
 /// Draws path marks (lines and filled shapes). Text, barcode and form marks are skipped.
@@ -482,6 +506,38 @@ mod tests {
         assert!((b.x - a.x - 200.0).abs() < 1e-3 && (b.y - a.y).abs() < 1e-3);
         assert!((a.y - c.y - 100.0).abs() < 1e-3, "upper right is higher");
         assert!((d.x - a.x).abs() < 1e-3 && (d.y - c.y).abs() < 1e-3);
+    }
+
+    /// The mean x of the vertices of `shape` as drawn, at one pixel per point.
+    fn drawn_x(shape: Shape) -> f32 {
+        use egui::epaint::{TessellationOptions, Tessellator};
+        let mut tessellator = Tessellator::new(1.0, TessellationOptions::default(), [1, 1], vec![]);
+        let mut mesh = Mesh::default();
+        tessellator.tessellate_shape(shape, &mut mesh);
+        assert!(!mesh.vertices.is_empty());
+        mesh.vertices.iter().map(|v| v.pos.x).sum::<f32>() / mesh.vertices.len() as f32
+    }
+
+    #[test]
+    fn cut_and_fold_lines_stay_where_the_marks_are() {
+        let (a, b) = (Pos2::new(100.3, 10.0), Pos2::new(100.3, 60.0));
+        let stroke = Stroke::new(1.0, Color32::RED);
+        // A line segment would move to the pixel centre 100.5, away from a mark at 100.3.
+        assert!((drawn_x(Shape::line_segment([a, b], stroke)) - 100.5).abs() < 1e-3);
+        assert!((drawn_x(exact_line(a, b, stroke)) - 100.3).abs() < 1e-3);
+        // Marks are drawn as paths in the same way.
+        let mark = Shape::line(vec![a, b], Stroke::new(0.75, Color32::BLACK));
+        assert!((drawn_x(mark) - 100.3).abs() < 1e-3);
+
+        // The outline of a slot, too: a rectangle stroke would round its edges.
+        let rect = ScreenRect::from_min_max(Pos2::new(100.2, 10.0), Pos2::new(200.2, 60.0));
+        let stroke = Stroke::new(1.0, Color32::from_gray(60));
+        let rounded = Shape::rect_stroke(rect, 0.0, stroke, StrokeKind::Middle);
+        assert!(
+            (drawn_x(rounded) - 150.5).abs() < 1e-3,
+            "edges at 100.5 and 200.5"
+        );
+        assert!((drawn_x(exact_outline(rect, stroke)) - 150.2).abs() < 1e-3);
     }
 
     #[test]
