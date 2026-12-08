@@ -142,6 +142,20 @@ pub struct BleedGen {
     pub mode: BleedMode,
     /// Width per edge in points.
     pub insets: Insets,
+    /// For a freely rotated slot: the frame in which the strips lie along the trim edges.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame: Option<BleedFrame>,
+}
+
+/// The frame of the bleed strips of a freely rotated slot: `trim_rect` of the placement is
+/// then the bounding box of the turned trim, not the trim itself.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BleedFrame {
+    /// Trim box on the sheet before the rotation.
+    pub trim: Rect,
+    /// The rotation on the sheet that turns `trim` into place.
+    pub turn: Transform,
 }
 
 /// A path of straight and curved segments.
@@ -307,6 +321,9 @@ pub struct PlacedMark {
     /// to paper white on all separations first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub knockout: Option<f64>,
+    /// Clip on the sheet: the printable area when the mark reaches beyond it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clip: Option<Rect>,
     /// Drawing.
     pub geom: MarkGeom,
 }

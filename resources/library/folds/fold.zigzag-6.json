@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "fold_scheme": {
+    "id": "fold.zigzag-6",
+    "name": "Zickzackfalz 6-seitig",
+    "pages": 6,
+    "grid": {
+      "cols": 3,
+      "rows": 1
+    },
+    "folds": [
+      {
+        "axis": "v",
+        "at": {
+          "kind": "fraction",
+          "value": 0.3333
+        },
+        "direction": "under",
+        "which": "first"
+      },
+      {
+        "axis": "v",
+        "at": {
+          "kind": "fraction",
+          "value": 0.5
+        },
+        "direction": "over",
+        "which": "first"
+      }
+    ],
+    "panels": []
+  }
+}

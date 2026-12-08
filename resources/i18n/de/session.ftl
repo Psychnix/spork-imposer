@@ -17,6 +17,11 @@ history-remove-pages =
         [one] 1 Seite entfernt
        *[other] { $count } Seiten entfernt
     }
+history-split-spreads =
+    { $count ->
+        [one] 1 Doppelseite geteilt
+       *[other] { $count } Doppelseiten geteilt
+    }
 history-set-part-pages = Seitenfolge geändert
 history-add-product = Produkt { $name } hinzugefügt
 history-remove-product = Produkt entfernt

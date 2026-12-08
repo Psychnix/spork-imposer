@@ -19,7 +19,7 @@ use spork_geom::{PageBoxes, Quadrant, Rect};
 use spork_model::analysis::{
     ANALYSIS_VERSION, AnnotationInfo, ColorFamily, ColorUse, Encryption, FontInfo, IccInfo,
     ImageSource, ImageUse, LayerInfo, OutputIntentInfo, PageMeta, PageObjects, PageReport,
-    PreflightReport, SourceAnalysis, SourceMeta, SpotColor, sha256_of, spot_names,
+    PreflightReport, SourceAnalysis, SourceMeta, SpotColor, sha256_of, spot_alternates, spot_names,
 };
 use spork_qpdf::{Analyzer, IntentScan, PageInfo, PageScan, ScanSpot};
 
@@ -224,6 +224,7 @@ fn analyze_document(
         meta: SourceMeta {
             pdf_version: doc.version.clone(),
             spot_colors: spot_names(&report.pages),
+            spot_alternates: spot_alternates(&report.pages),
             pages,
             image: None,
         },

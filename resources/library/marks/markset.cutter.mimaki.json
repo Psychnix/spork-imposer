@@ -1,0 +1,361 @@
+{
+  "schema_version": 1,
+  "mark_set": {
+    "id": "markset.cutter.mimaki",
+    "name": "Schneidesystem Mimaki",
+    "marks": [
+      {
+        "kind": "inline",
+        "def": {
+          "id": "mark.cutter.mimaki.bottom-left-h",
+          "name": "Passerwinkel links unten waagrecht",
+          "kind": {
+            "kind": "shape",
+            "geom": {
+              "kind": "rect",
+              "size": {
+                "w": "10mm",
+                "h": "1mm"
+              }
+            },
+            "fill": true
+          },
+          "anchor": {
+            "kind": "layout_block",
+            "anchor": "bottom_left",
+            "offset": {
+              "x": "-5mm",
+              "y": "-5mm"
+            }
+          },
+          "repeat": {
+            "kind": "per_side"
+          },
+          "visibility": {
+            "sides": "both",
+            "sheets": "all",
+            "parts": []
+          },
+          "rotation": 0,
+          "stacking": "above",
+          "color": {
+            "kind": "process",
+            "c": 0.0,
+            "m": 0.0,
+            "y": 0.0,
+            "k": 1.0
+          },
+          "overprint": false
+        }
+      },
+      {
+        "kind": "inline",
+        "def": {
+          "id": "mark.cutter.mimaki.bottom-left-v",
+          "name": "Passerwinkel links unten senkrecht",
+          "kind": {
+            "kind": "shape",
+            "geom": {
+              "kind": "rect",
+              "size": {
+                "w": "1mm",
+                "h": "10mm"
+              }
+            },
+            "fill": true
+          },
+          "anchor": {
+            "kind": "layout_block",
+            "anchor": "bottom_left",
+            "offset": {
+              "x": "-5mm",
+              "y": "-5mm"
+            }
+          },
+          "repeat": {
+            "kind": "per_side"
+          },
+          "visibility": {
+            "sides": "both",
+            "sheets": "all",
+            "parts": []
+          },
+          "rotation": 0,
+          "stacking": "above",
+          "color": {
+            "kind": "process",
+            "c": 0.0,
+            "m": 0.0,
+            "y": 0.0,
+            "k": 1.0
+          },
+          "overprint": false
+        }
+      },
+      {
+        "kind": "inline",
+        "def": {
+          "id": "mark.cutter.mimaki.bottom-right-h",
+          "name": "Passerwinkel rechts unten waagrecht",
+          "kind": {
+            "kind": "shape",
+            "geom": {
+              "kind": "rect",
+              "size": {
+                "w": "10mm",
+                "h": "1mm"
+              }
+            },
+            "fill": true
+          },
+          "anchor": {
+            "kind": "layout_block",
+            "anchor": "bottom_right",
+            "offset": {
+              "x": "-5mm",
+              "y": "-5mm"
+            }
+          },
+          "repeat": {
+            "kind": "per_side"
+          },
+          "visibility": {
+            "sides": "both",
+            "sheets": "all",
+            "parts": []
+          },
+          "rotation": 0,
+          "stacking": "above",
+          "color": {
+            "kind": "process",
+            "c": 0.0,
+            "m": 0.0,
+            "y": 0.0,
+            "k": 1.0
+          },
+          "overprint": false
+        }
+      },
+      {
+        "kind": "inline",
+        "def": {
+          "id": "mark.cutter.mimaki.bottom-right-v",
+          "name": "Passerwinkel rechts unten senkrecht",
+          "kind": {
+            "kind": "shape",
+            "geom": {
+              "kind": "rect",
+              "size": {
+                "w": "1mm",
+                "h": "10mm"
+              }
+            },
+            "fill": true
+          },
+          "anchor": {
+            "kind": "layout_block",
+            "anchor": "bottom_right",
+            "offset": {
+              "x": "-5mm",
+              "y": "-5mm"
+            }
+          },
+          "repeat": {
+            "kind": "per_side"
+          },
+          "visibility": {
+            "sides": "both",
+            "sheets": "all",
+            "parts": []
+          },
+          "rotation": 0,
+          "stacking": "above",
+          "color": {
+            "kind": "process",
+            "c": 0.0,
+            "m": 0.0,
+            "y": 0.0,
+            "k": 1.0
+          },
+          "overprint": false
+        }
+      },
+      {
+        "kind": "inline",
+        "def": {
+          "id": "mark.cutter.mimaki.top-right-h",
+          "name": "Passerwinkel rechts oben waagrecht",
+          "kind": {
+            "kind": "shape",
+            "geom": {
+              "kind": "rect",
+              "size": {
+                "w": "10mm",
+                "h": "1mm"
+              }
+            },
+            "fill": true
+          },
+          "anchor": {
+            "kind": "layout_block",
+            "anchor": "top_right",
+            "offset": {
+              "x": "-5mm",
+              "y": "-5mm"
+            }
+          },
+          "repeat": {
+            "kind": "per_side"
+          },
+          "visibility": {
+            "sides": "both",
+            "sheets": "all",
+            "parts": []
+          },
+          "rotation": 0,
+          "stacking": "above",
+          "color": {
+            "kind": "process",
+            "c": 0.0,
+            "m": 0.0,
+            "y": 0.0,
+            "k": 1.0
+          },
+          "overprint": false
+        }
+      },
+      {
+        "kind": "inline",
+        "def": {
+          "id": "mark.cutter.mimaki.top-right-v",
+          "name": "Passerwinkel rechts oben senkrecht",
+          "kind": {
+            "kind": "shape",
+            "geom": {
+              "kind": "rect",
+              "size": {
+                "w": "1mm",
+                "h": "10mm"
+              }
+            },
+            "fill": true
+          },
+          "anchor": {
+            "kind": "layout_block",
+            "anchor": "top_right",
+            "offset": {
+              "x": "-5mm",
+              "y": "-5mm"
+            }
+          },
+          "repeat": {
+            "kind": "per_side"
+          },
+          "visibility": {
+            "sides": "both",
+            "sheets": "all",
+            "parts": []
+          },
+          "rotation": 0,
+          "stacking": "above",
+          "color": {
+            "kind": "process",
+            "c": 0.0,
+            "m": 0.0,
+            "y": 0.0,
+            "k": 1.0
+          },
+          "overprint": false
+        }
+      },
+      {
+        "kind": "inline",
+        "def": {
+          "id": "mark.cutter.mimaki.top-left-h",
+          "name": "Passerwinkel links oben waagrecht",
+          "kind": {
+            "kind": "shape",
+            "geom": {
+              "kind": "rect",
+              "size": {
+                "w": "10mm",
+                "h": "1mm"
+              }
+            },
+            "fill": true
+          },
+          "anchor": {
+            "kind": "layout_block",
+            "anchor": "top_left",
+            "offset": {
+              "x": "-5mm",
+              "y": "-5mm"
+            }
+          },
+          "repeat": {
+            "kind": "per_side"
+          },
+          "visibility": {
+            "sides": "both",
+            "sheets": "all",
+            "parts": []
+          },
+          "rotation": 0,
+          "stacking": "above",
+          "color": {
+            "kind": "process",
+            "c": 0.0,
+            "m": 0.0,
+            "y": 0.0,
+            "k": 1.0
+          },
+          "overprint": false
+        }
+      },
+      {
+        "kind": "inline",
+        "def": {
+          "id": "mark.cutter.mimaki.top-left-v",
+          "name": "Passerwinkel links oben senkrecht",
+          "kind": {
+            "kind": "shape",
+            "geom": {
+              "kind": "rect",
+              "size": {
+                "w": "1mm",
+                "h": "10mm"
+              }
+            },
+            "fill": true
+          },
+          "anchor": {
+            "kind": "layout_block",
+            "anchor": "top_left",
+            "offset": {
+              "x": "-5mm",
+              "y": "-5mm"
+            }
+          },
+          "repeat": {
+            "kind": "per_side"
+          },
+          "visibility": {
+            "sides": "both",
+            "sheets": "all",
+            "parts": []
+          },
+          "rotation": 0,
+          "stacking": "above",
+          "color": {
+            "kind": "process",
+            "c": 0.0,
+            "m": 0.0,
+            "y": 0.0,
+            "k": 1.0
+          },
+          "overprint": false
+        }
+      }
+    ]
+  }
+}

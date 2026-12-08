@@ -4259,6 +4259,17 @@
           "type": "boolean",
           "default": false
         },
+        "spread_half": {
+          "description": "Half of a spread delivered as a reader view (plan 5.22): the trimmed page is this half\nof the source page's trim, without bleed at the split.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SpreadHalf"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "trim_source": {
           "description": "Which box is the trimmed size.",
           "$ref": "#/$defs/BoxChoice",
@@ -6501,6 +6512,21 @@
         }
       ]
     },
+    "SpreadHalf": {
+      "description": "Half of a reader spread.",
+      "oneOf": [
+        {
+          "description": "The left half.",
+          "type": "string",
+          "const": "left"
+        },
+        {
+          "description": "The right half.",
+          "type": "string",
+          "const": "right"
+        }
+      ]
+    },
     "StackOrder": {
       "description": "Order of stacks in cut and stack.",
       "oneOf": [
@@ -6550,12 +6576,12 @@
           }
         },
         "cut_gutter_h": {
-          "description": "Horizontal cut gutter.",
+          "description": "Horizontal cut gutter, between rows of signatures.",
           "$ref": "#/$defs/Length",
           "default": "0pt"
         },
         "cut_gutter_v": {
-          "description": "Vertical cut gutter.",
+          "description": "Vertical cut gutter, between columns of signatures.",
           "$ref": "#/$defs/Length",
           "default": "0pt"
         },

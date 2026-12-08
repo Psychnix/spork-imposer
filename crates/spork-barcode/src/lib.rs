@@ -176,9 +176,16 @@ mod ffi {
 const ZINT_ERROR: i32 = 5;
 /// Zint units per module in its vector output at scale 1 (see the module documentation).
 const ZINT_VECTOR_SCALE: f64 = 2.0;
+const BARCODE_CODE39: i32 = 8;
+const BARCODE_EAN8: i32 = 10;
+const BARCODE_EAN13: i32 = 15;
 const BARCODE_CODE128: i32 = 20;
+const BARCODE_UPCA: i32 = 34;
+const BARCODE_PDF417: i32 = 55;
 const BARCODE_QRCODE: i32 = 58;
 const BARCODE_DATAMATRIX: i32 = 71;
+const BARCODE_ITF14: i32 = 89;
+const BARCODE_AZTEC: i32 = 92;
 /// Bar height of linear symbols in modules when [`Options::bar_height`] is not set.
 const DEFAULT_BAR_HEIGHT: f64 = 50.0;
 
@@ -191,6 +198,33 @@ pub enum Symbology {
     DataMatrix,
     /// Code 128 (ISO/IEC 15417).
     Code128,
+    /// EAN-13 (ISO/IEC 15420), 12 digits and the check digit, which zint adds if missing.
+    Ean13,
+    /// EAN-8 (ISO/IEC 15420), 7 digits and the check digit.
+    Ean8,
+    /// UPC-A (ISO/IEC 15420), 11 digits and the check digit.
+    UpcA,
+    /// Code 39 (ISO/IEC 16388).
+    Code39,
+    /// ITF-14 (ISO/IEC 16390), 13 digits and the check digit.
+    Itf14,
+    /// PDF417 (ISO/IEC 15438).
+    Pdf417,
+    /// Aztec Code (ISO/IEC 24778).
+    Aztec,
+    /// Any other zint symbology by its number in `zint.h`.
+    Zint(i32),
+}
+
+impl Symbology {
+    /// Whether the symbol is a row of bars whose height is free.
+    #[must_use]
+    pub fn is_linear(self) -> bool {
+        matches!(
+            self,
+            Self::Code128 | Self::Ean13 | Self::Ean8 | Self::UpcA | Self::Code39 | Self::Itf14
+        )
+    }
 }
 
 /// Error-correction level of a QR code.
@@ -318,8 +352,16 @@ pub fn encode(symbology: Symbology, data: &[u8], options: &Options) -> Result<Sy
         }
         Symbology::DataMatrix => (BARCODE_DATAMATRIX, -1, 0),
         Symbology::Code128 => (BARCODE_CODE128, -1, 0),
+        Symbology::Ean13 => (BARCODE_EAN13, -1, 0),
+        Symbology::Ean8 => (BARCODE_EAN8, -1, 0),
+        Symbology::UpcA => (BARCODE_UPCA, -1, 0),
+        Symbology::Code39 => (BARCODE_CODE39, -1, 0),
+        Symbology::Itf14 => (BARCODE_ITF14, -1, 0),
+        Symbology::Pdf417 => (BARCODE_PDF417, -1, 0),
+        Symbology::Aztec => (BARCODE_AZTEC, -1, 0),
+        Symbology::Zint(code) => (code, -1, 0),
     };
-    let height = if symbology == Symbology::Code128 {
+    let height = if symbology.is_linear() {
         options.bar_height
     } else {
         0.0

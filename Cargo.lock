@@ -3921,6 +3921,19 @@ dependencies = [
 [[package]]
 name = "spork-app"
 version = "0.0.0"
+dependencies = [
+ "eframe",
+ "egui",
+ "spork-engine",
+ "spork-geom",
+ "spork-i18n",
+ "spork-ipc",
+ "spork-library",
+ "spork-model",
+ "spork-render",
+ "spork-session",
+ "uuid",
+]
 
 [[package]]
 name = "spork-automation"
@@ -3960,8 +3973,15 @@ dependencies = [
 name = "spork-engine"
 version = "0.0.0"
 dependencies = [
+ "libm",
+ "proptest",
+ "serde_json",
+ "spork-barcode",
+ "spork-expr",
  "spork-geom",
+ "spork-library",
  "spork-model",
+ "thiserror 2.0.21",
  "uuid",
 ]
 
@@ -4050,6 +4070,7 @@ dependencies = [
  "blake3",
  "fontdb",
  "harfrust",
+ "libm",
  "miniz_oxide 0.8.9",
  "pdf-writer",
  "png",
@@ -4106,6 +4127,7 @@ dependencies = [
  "png",
  "rxing",
  "serde_json",
+ "spork-engine",
  "spork-geom",
  "spork-ipc",
  "spork-model",

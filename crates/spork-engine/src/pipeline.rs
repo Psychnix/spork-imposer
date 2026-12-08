@@ -1,0 +1,974 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The pipeline (plan 5.1). [`plan`] works out the sheets, their forms and what each slot
+//! shows, with statistics and findings; [`ImposePlan::sheet`] computes the placements of one
+//! sheet on request (plan 4.8), so that long runs never hold every sheet in memory.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use spork_geom::{Edge, Insets, Point, Quadrant, Rect, Side, Size, Transform};
+use spork_model::analysis::SourceMeta;
+use spork_model::imposed::{BleedFrame, BleedGen, FoldLine, Label, LabelKind, Path, SigInfo};
+use spork_model::job::{BleedChoice, Product, ProductKind};
+use spork_model::layout::{CreepMethod, Generator, WorkStyle};
+use spork_model::library::Press;
+use spork_model::{
+    ImposedJob, ImposedSheet, Issue, IssueCode, IssueLoc, Job, JobStats, LayoutId,
+    LibrarySnapshots, PageId, PartId, Placement, RenderContext, SheetKey, SourceId, Surface,
+};
+
+use crate::folded::Montage;
+use crate::form::{self, Form, Setup, Slot};
+use crate::generator::{self, Fill};
+use crate::lines;
+use crate::marks::{self, MarkData, Piece, SheetCtx, SideCtx, TextMeasure};
+use crate::page::{self, SlotGeom};
+use crate::resolve::{self, Content, Resolved};
+
+/// What the engine computes from.
+#[derive(Clone)]
+pub struct Input<'a> {
+    /// The job.
+    pub job: &'a Job,
+    /// Analysis of each source, by id.
+    pub sources: &'a BTreeMap<SourceId, SourceMeta>,
+    /// Library assets the job may use: its own snapshots first, then the library.
+    pub library: &'a LibrarySnapshots,
+    /// Time, user and host for marks.
+    pub context: &'a RenderContext,
+    /// Measures mark texts; the same fonts as the composition (spec `engine-marken` 9).
+    pub measure: Arc<dyn TextMeasure>,
+    /// Analysis of the files of image and PDF marks, by the path the mark names (spec
+    /// `engine-marken` 7.13).
+    pub mark_files: &'a BTreeMap<String, SourceMeta>,
+}
+
+impl std::fmt::Debug for Input<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Input")
+            .field("job", &self.job.id)
+            .field("sources", &self.sources.len())
+            .finish_non_exhaustive()
+    }
+}
+
+/// A planned sheet: its form and what each slot shows.
+#[derive(Clone, Debug, PartialEq)]
+struct SheetPlan {
+    key: SheetKey,
+    part: Option<PartId>,
+    index_in_part: u32,
+    copies: u64,
+    run_length: u64,
+    yield_per_sheet: u32,
+    work_style: WorkStyle,
+    form: usize,
+    /// Creep scales the content instead of shifting it.
+    creep_scale: bool,
+    /// Pages of folded products are montage pages: their slots get the fold lines of their
+    /// panels (plan 5.21). Signature layouts place single panels instead.
+    montage: bool,
+    /// The layout's product is folded: its folds stay closed, so pages joined at any fold have
+    /// no bleed there by design (plan 5.21), not only at the spine.
+    closed_folds: bool,
+    front: Vec<Fill>,
+    back: Vec<Fill>,
+}
+
+/// The planned job: sheet structure, statistics and findings.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ImposePlan {
+    pages: Vec<Resolved>,
+    forms: Vec<Form>,
+    sheets: Vec<SheetPlan>,
+    issues: Vec<Issue>,
+    stats: JobStats,
+    signatures: Vec<SigInfo>,
+    marks: MarkData,
+    /// Panels of the montage pages of folded products, by part.
+    montages: BTreeMap<PartId, Montage>,
+}
+
+/// Plans `input.job` (plan 5.1): validation, pages, and per layout the sheets with their forms
+/// and content.
+#[must_use]
+pub fn plan(input: &Input<'_>) -> ImposePlan {
+    let job = input.job;
+    let mut issues = spork_model::validate(job);
+    let (pages, index) = resolve::resolve_pages(job, input.sources, &mut issues);
+    issues.extend(resolve::detect_spreads(job, &pages, &index));
+    let mut marks = MarkData::new(
+        job,
+        input.library,
+        input.context,
+        Arc::clone(&input.measure),
+        &mut issues,
+    );
+    marks.add_files(input.sources, input.mark_files);
+    let mut taken: BTreeSet<PageId> = BTreeSet::new();
+    let mut in_part: BTreeMap<Option<PartId>, u32> = BTreeMap::new();
+    let mut sigs_in_part: BTreeMap<PartId, u32> = BTreeMap::new();
+    let mut pairs_in_part: BTreeMap<Option<PartId>, u32> = BTreeMap::new();
+    let mut forms: Vec<Form> = Vec::new();
+    let mut sheets: Vec<SheetPlan> = Vec::new();
+    let mut signatures: Vec<SigInfo> = Vec::new();
+    let mut blanks = 0u32;
+    let mut montages: BTreeMap<PartId, Option<Montage>> = BTreeMap::new();
+
+    for layout in &job.layouts {
+        let assigned = resolve::candidates(job, layout, &pages, &index, &taken);
+        let press = layout
+            .sheet
+            .press
+            .as_ref()
+            .and_then(|id| input.library.presses.get(id));
+        let setup = Setup::new(&layout.sheet, press, layout.alignment);
+        let product = product_of(job, layout, &pages, &assigned);
+        let ctx = generator::Context {
+            layout,
+            pages: &pages,
+            index: &index,
+            assigned: &assigned,
+            library: input.library,
+            product,
+            paper: setup.fixed_paper(),
+            area: setup.area(),
+            work_style: setup.work_style,
+            outer_pairs: pairs_in_part
+                .get(&generator::common_part(&pages, &assigned))
+                .copied()
+                .unwrap_or(0),
+        };
+        let mut generated = generator::run(&ctx, &mut issues);
+        // A generator that finds no room for a single slot gives no sheets; the pages stay
+        // free for later layouts.
+        if !assigned.is_empty() && generated.blocks.iter().all(|b| b.slots.is_empty()) {
+            if !generated.blocks.is_empty() {
+                issues.push(Issue::new(
+                    IssueCode::SheetTooSmall,
+                    IssueLoc::Layout { id: layout.id },
+                ));
+            }
+            continue;
+        }
+        let limit = resolve::sheet_limit(layout);
+        if let Some(n) = limit {
+            generated
+                .sheets
+                .truncate(usize::try_from(n).unwrap_or(usize::MAX));
+            generated.signatures.retain(|s| s.sheet < n);
+            // A limit through a section keeps the spine pairs of its printed sheets only.
+            for s in &mut generated.signatures {
+                s.pairs.retain(|&(sheet, _)| sheet < n);
+            }
+        }
+        // A single-sided work style has no place for backing content: report it instead of
+        // dropping those pages.
+        if !setup.doubled()
+            && !setup.has_back()
+            && generated
+                .sheets
+                .iter()
+                .any(|s| s.back.iter().any(|f| f.page.is_some() || f.sig.is_some()))
+        {
+            issues.push(
+                Issue::new(IssueCode::InvalidValue, IssueLoc::Layout { id: layout.id })
+                    .arg("field", "work_style")
+                    .arg("value", marks::vars::work_style(setup.work_style)),
+            );
+            continue;
+        }
+        // Pages this layout took: the assigned pages it placed on the kept sheets.
+        let placed: BTreeSet<usize> = generated
+            .sheets
+            .iter()
+            .flat_map(|s| s.front.iter().chain(&s.back))
+            .filter_map(|f| f.page)
+            .collect();
+        taken.extend(
+            assigned
+                .iter()
+                .filter(|p| placed.contains(p))
+                .map(|&p| pages[p].id),
+        );
+        // Montage pages of folded products: one montage per part, each page checked against
+        // the panels once.
+        let montage = !matches!(layout.generator, Generator::Signature { .. });
+        let closed_folds = product.is_some_and(|p| matches!(p.kind, ProductKind::Folded { .. }));
+        if montage {
+            for &p in &placed {
+                let Some(part) = pages[p].part else {
+                    continue;
+                };
+                let m = montages.entry(part).or_insert_with(|| {
+                    let (product, prod_part) = job.part(part)?;
+                    let list: Vec<usize> = prod_part
+                        .pages
+                        .iter()
+                        .filter_map(|id| index.get(id).copied())
+                        .collect();
+                    let at = IssueLoc::Layout { id: layout.id };
+                    Montage::of(product, &pages, &list, input.library, &at, &mut issues)
+                });
+                if let (Some(m), Some(trim)) = (m, pages[p].trim_size()) {
+                    issues.extend(m.check(trim, IssueLoc::Page { id: pages[p].id }));
+                }
+            }
+        }
+        if generated.blanks > 0 {
+            blanks += generated.blanks;
+            issues.push(
+                Issue::new(IssueCode::BlanksAdded, IssueLoc::Layout { id: layout.id })
+                    .arg("n", generated.blanks),
+            );
+        }
+
+        let base = forms.len();
+        let first_sheet: Vec<u32> = (0..generated.blocks.len())
+            .map(|b| {
+                generated
+                    .sheets
+                    .iter()
+                    .position(|s| s.block == b)
+                    .map_or(0, |i| u32::try_from(i).unwrap_or(u32::MAX))
+            })
+            .collect();
+        for (b, block) in generated.blocks.iter().enumerate() {
+            let (form, fits) = form::build(block, &setup, &layout.overrides);
+            if !fits {
+                issues.push(
+                    Issue::new(IssueCode::SheetTooSmall, IssueLoc::Layout { id: layout.id })
+                        .arg("w", format!("{:.2}", block.size.w))
+                        .arg("h", format!("{:.2}", block.size.h)),
+                );
+            }
+            check_form(&form, layout.id, first_sheet[b], &mut issues);
+            forms.push(form);
+        }
+
+        let part = generator::common_part(&pages, &assigned);
+        // Only the signatures on the kept sheets wrap the sections of later layouts.
+        *pairs_in_part.entry(part).or_default() += generated
+            .signatures
+            .iter()
+            .flat_map(|s| &s.pairs)
+            .map(|&(_, pairs)| pairs)
+            .sum::<u32>();
+        marks.add_layout(layout, part, input.library, &mut issues);
+        marks.count_signatures(
+            layout.id,
+            part,
+            u32::try_from(generated.signatures.len()).unwrap_or(u32::MAX),
+        );
+        // Signatures count through the part (plan 5.16): local indices become part indices.
+        let sig_base = part.map_or(0, |p| sigs_in_part.get(&p).copied().unwrap_or(0));
+        let mut next_seq = 0u64;
+        let creep_scale = matches!(layout.creep.method, CreepMethod::Scale);
+        for (s, g) in generated.sheets.into_iter().enumerate() {
+            let form_index = base + g.block;
+            let form = &forms[form_index];
+            let n = form.front.len();
+            let (mut front, mut back) = if form.doubled {
+                let half = n / 2;
+                let mut front = padded(g.front, half);
+                front.extend(padded(g.back, half));
+                (front, Vec::new())
+            } else if form.back.is_some() {
+                (padded(g.front, n), padded(g.back, n))
+            } else {
+                (padded(g.front, n), Vec::new())
+            };
+            for f in front.iter_mut().chain(back.iter_mut()) {
+                if let Some(sig) = &mut f.sig {
+                    sig.index += sig_base;
+                }
+            }
+            number(&mut front, &mut back, form.doubled, &mut next_seq);
+            marks.count_sheet(layout.id, part);
+            let back_slots = form.back.as_deref().unwrap_or(&[]);
+            let yield_per_sheet = visible_yield(
+                g.yield_per_sheet,
+                [(&form.front[..], &front[..]), (back_slots, &back[..])],
+            ) * if form.doubled { 2 } else { 1 };
+            let quantity = sheet_quantity(job, &pages, &front, &back, product);
+            let copies = quantity.div_ceil(u64::from(yield_per_sheet)).max(1);
+            let counter = in_part.entry(part).or_default();
+            let index_in_part = *counter;
+            *counter += 1;
+            sheets.push(SheetPlan {
+                key: SheetKey {
+                    layout: layout.id,
+                    index: u32::try_from(s).unwrap_or(u32::MAX),
+                },
+                part,
+                index_in_part,
+                copies,
+                run_length: copies + waste(press, copies),
+                yield_per_sheet,
+                work_style: setup.work_style,
+                form: form_index,
+                creep_scale,
+                montage,
+                closed_folds,
+                front,
+                back,
+            });
+        }
+        let first = sheets.len()
+            - sheets
+                .iter()
+                .rev()
+                .take_while(|s| s.key.layout == layout.id)
+                .count();
+        if let Some(part) = part {
+            for sig in generated.signatures {
+                // Signatures count through the part across layouts (plan 5.16).
+                let counter = sigs_in_part.entry(part).or_default();
+                let index = *counter;
+                *counter += 1;
+                signatures.push(SigInfo {
+                    part,
+                    index,
+                    sheet: sheets
+                        .get(first + usize::try_from(sig.sheet).unwrap_or(usize::MAX))
+                        .map_or(
+                            SheetKey {
+                                layout: layout.id,
+                                index: sig.sheet,
+                            },
+                            |s| s.key,
+                        ),
+                    fold_scheme: sig.scheme,
+                    pages: sig.pages.iter().map(|p| p.map(|i| pages[i].id)).collect(),
+                    creep_range: sig.creep_range,
+                });
+            }
+        }
+    }
+
+    let stats = stats(&forms, &sheets, &pages, job, blanks, &signatures);
+    ImposePlan {
+        pages,
+        forms,
+        sheets,
+        issues,
+        stats,
+        signatures,
+        marks,
+        montages: montages
+            .into_iter()
+            .filter_map(|(part, m)| Some((part, m?)))
+            .collect(),
+    }
+}
+
+impl ImposePlan {
+    /// Number of sheets.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.sheets.len()
+    }
+
+    /// Whether the job gives no sheets.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.sheets.is_empty()
+    }
+
+    /// Findings of validation and planning; [`Self::sheet`] adds those of each sheet.
+    #[must_use]
+    pub fn issues(&self) -> &[Issue] {
+        &self.issues
+    }
+
+    /// Statistics.
+    #[must_use]
+    pub fn stats(&self) -> JobStats {
+        self.stats
+    }
+
+    /// Signatures in binding order.
+    #[must_use]
+    pub fn signature_plan(&self) -> &[SigInfo] {
+        &self.signatures
+    }
+
+    /// Sheet `i` with its placements, and the findings of placing it.
+    #[must_use]
+    pub fn sheet(&self, i: usize) -> Option<(ImposedSheet, Vec<Issue>)> {
+        let plan = self.sheets.get(i)?;
+        let form = &self.forms[plan.form];
+        let mut issues = Vec::new();
+        let (mut front, front_pieces) = self.surface(
+            plan,
+            &form.front,
+            &plan.front,
+            &form.front_folds,
+            &mut issues,
+        );
+        let back = form
+            .back
+            .as_ref()
+            .map(|slots| self.surface(plan, slots, &plan.back, &form.back_folds, &mut issues));
+        let ctx = SheetCtx {
+            key: plan.key,
+            part: plan.part,
+            index_in_part: plan.index_in_part,
+            work_style: plan.work_style,
+            paper: form.paper,
+            plate: form.plate,
+            printable: form.printable,
+            doubled: form.doubled,
+        };
+        let mut sides = vec![SideCtx {
+            side: Side::Front,
+            pieces: &front_pieces,
+            folds: &front.fold_lines,
+            cuts: &front.cut_lines,
+        }];
+        if let Some((surface, pieces)) = &back {
+            sides.push(SideCtx {
+                side: Side::Back,
+                pieces,
+                folds: &surface.fold_lines,
+                cuts: &surface.cut_lines,
+            });
+        }
+        let mut placed = marks::place(&self.marks, &ctx, &sides, &mut issues).into_iter();
+        front.marks = placed.next().unwrap_or_default();
+        let back = back.map(|(mut surface, _)| {
+            surface.marks = placed.next().unwrap_or_default();
+            surface
+        });
+        let sheet = ImposedSheet {
+            id: plan.key,
+            part: plan.part,
+            index_in_part: plan.index_in_part,
+            copies: plan.copies,
+            work_style: plan.work_style,
+            paper_rect: form.paper,
+            plate_rect: form.plate,
+            printable_rect: form.printable,
+            front,
+            back,
+            yield_per_sheet: plan.yield_per_sheet,
+            run_length: plan.run_length,
+        };
+        Some((sheet, issues))
+    }
+
+    /// Every sheet with all findings, each finding once.
+    #[must_use]
+    pub fn impose(&self) -> ImposedJob {
+        let mut issues = self.issues.clone();
+        let mut sheets = Vec::with_capacity(self.sheets.len());
+        for i in 0..self.sheets.len() {
+            if let Some((sheet, found)) = self.sheet(i) {
+                sheets.push(sheet);
+                issues.extend(found);
+            }
+        }
+        ImposedJob {
+            sheets,
+            issues: dedup(issues),
+            stats: self.stats,
+            signature_plan: self.signatures.clone(),
+        }
+    }
+
+    /// One side of a sheet, and its slots as marks see them.
+    fn surface(
+        &self,
+        plan: &SheetPlan,
+        slots: &[Slot],
+        fills: &[Fill],
+        folds: &[FoldLine],
+        issues: &mut Vec<Issue>,
+    ) -> (Surface, Vec<Piece>) {
+        let layout = plan.key.layout;
+        let mut placements: Vec<Placement> = Vec::with_capacity(slots.len());
+        let mut shown: Vec<(&Slot, &Fill)> = Vec::with_capacity(slots.len());
+        // Trim and bleed per sheet edge, for the neighbour rule; `None` for freely turned slots.
+        let mut bleeds: Vec<Option<(Rect, Insets)>> = Vec::with_capacity(slots.len());
+        let mut spines: Vec<Option<Edge>> = Vec::with_capacity(slots.len());
+        let empty = Fill::default();
+        for (slot, fill) in slots
+            .iter()
+            .zip(fills.iter().chain(std::iter::repeat(&empty)))
+        {
+            if slot.hidden {
+                continue;
+            }
+            let (placement, bleed) = self.place(slot, fill, plan.creep_scale, issues);
+            shown.push((slot, fill));
+            bleeds.push(slot.free.is_none().then_some((slot.trim, bleed)));
+            spines.push(slot.spine);
+            placements.push(placement);
+        }
+
+        // Neighbour rule (plan 5.2 item 4).
+        let mut fixed: Vec<(Rect, Insets)> = bleeds.iter().filter_map(|b| *b).collect();
+        let cut = page::clip_neighbours(&mut fixed);
+        let mut k = 0;
+        for ((placement, b), spine) in placements.iter_mut().zip(&bleeds).zip(&spines) {
+            if b.is_none() {
+                continue;
+            }
+            let (trim, bleed) = fixed[k];
+            if placement.source.is_some() {
+                placement.clip = Path::rect(page::clip_rect(trim, bleed));
+                // Pages joined at the spine have no bleed there by design, those of a folded
+                // product at any fold.
+                let closed =
+                    |e: Edge| plan.closed_folds && folds.iter().any(|f| on_edge(trim, e, f));
+                if cut[k].iter().any(|&e| Some(e) != *spine && !closed(e)) {
+                    issues.push(Issue::new(
+                        IssueCode::BleedClippedByNeighbor,
+                        IssueLoc::Layout { id: layout },
+                    ));
+                }
+            }
+            k += 1;
+        }
+
+        let labels = placements
+            .iter()
+            .zip(slots.iter().filter(|s| !s.hidden))
+            .filter_map(|(p, s)| {
+                p.folio.map(|f| Label {
+                    text: f.to_string(),
+                    at: p.trim_rect.center(),
+                    rotation: s.turn,
+                    kind: LabelKind::Folio,
+                })
+            })
+            .collect();
+        // Fold lines of the form, then those of the montage pages it shows (plan 5.21).
+        let mut fold_lines = folds.to_vec();
+        if plan.montage {
+            for (slot, fill) in &shown {
+                let Some(r) = fill.page.map(|p| &self.pages[p]) else {
+                    continue;
+                };
+                if let (Some(part), Some(folio)) = (r.part, r.folio)
+                    && let Some(m) = self.montages.get(&part)
+                {
+                    fold_lines.extend(m.lines(folio, slot));
+                }
+            }
+        }
+        let cut_lines = lines::cut_lines(
+            slots
+                .iter()
+                .filter(|s| !s.hidden && s.free.is_none())
+                .map(|s| s.trim),
+        );
+        let pieces = placements
+            .iter()
+            .zip(&shown)
+            .map(|(p, (slot, fill))| Piece {
+                trim: slot.trim,
+                turn: slot.turn,
+                free: slot.free_turn(),
+                spine: slot.spine,
+                // The clip before the free rotation, so that it lines up with the trim.
+                content: p.source.and_then(|_| {
+                    let unturn = slot.free_turn().and_then(Transform::inverse);
+                    unturn
+                        .map_or_else(|| p.clip.clone(), |t| p.clip.transformed(t))
+                        .bounds()
+                }),
+                page: p.logical_page,
+                folio: p.folio,
+                source: p.source,
+                sig: fill.sig,
+                seq: fill.seq,
+                crop: slot.crop,
+            })
+            .collect();
+        let surface = Surface {
+            placements,
+            marks: Vec::new(),
+            cut_lines,
+            fold_lines,
+            labels,
+        };
+        (surface, pieces)
+    }
+
+    /// Places the content of one slot; returns the placement and its bleed per sheet edge.
+    fn place(
+        &self,
+        slot: &Slot,
+        fill: &Fill,
+        creep_scale: bool,
+        issues: &mut Vec<Issue>,
+    ) -> (Placement, Insets) {
+        let mut placement = Placement {
+            slot: slot.key,
+            logical_page: None,
+            source: None,
+            folio: fill.folio,
+            trim_rect: slot.trim,
+            clip: Path::rect(slot.trim),
+            ctm: Transform::translate(slot.trim.x0, slot.trim.y0),
+            generated_bleed: None,
+            creep_shift: Point::new(0.0, 0.0),
+            is_override: slot.is_override,
+        };
+        let Some(r) = fill.page.map(|p| &self.pages[p]) else {
+            return (placement, Insets::ZERO);
+        };
+        placement.logical_page = Some(r.id);
+        placement.source = r.source();
+        // A freely turned page stands upright in the slot and turns with it afterwards.
+        let turn = if slot.free.is_some() {
+            Quadrant::R0
+        } else {
+            slot.turn
+        };
+        let geom = SlotGeom {
+            trim: slot.trim,
+            turn,
+            bleed: slot.bleed,
+        };
+        let local = turn.inverse().rotate_size(slot.trim.size());
+        let frame = r.frame(local);
+        let placed = page::place(&frame, &r.adjust, &geom);
+        if matches!(r.content, Content::Source { .. } | Content::Placeholder(_)) {
+            let generate = matches!(r.adjust.bleed_source, BleedChoice::Generate { .. });
+            issues.extend(page::placement_issues(
+                r.id, &frame, &placed, &geom, generate,
+            ));
+        }
+        let bleed = placed.sheet_bleed(turn);
+        placement.generated_bleed = placed.generated.map(|mode| BleedGen {
+            mode,
+            insets: bleed,
+            frame: None,
+        });
+        placement.ctm = placed.ctm;
+        placement.clip = Path::rect(page::clip_rect(slot.trim, bleed));
+        // Creep (plan 5.11): the content moves towards the spine or narrows to it; the trim
+        // and the clip stay where the sheet is cut.
+        if let Some(spine) = slot.spine.filter(|_| fill.creep != 0.0) {
+            let t = slot.trim;
+            let creep = if creep_scale {
+                let s = |extent: f64| ((extent - fill.creep) / extent).max(0.0);
+                let about = |x: f64, y: f64, sx: f64, sy: f64| {
+                    Transform::translate(-x, -y)
+                        .then(Transform::scale(sx, sy))
+                        .then(Transform::translate(x, y))
+                };
+                match spine {
+                    Edge::Left => about(t.x0, 0.0, s(t.width()), 1.0),
+                    Edge::Right => about(t.x1, 0.0, s(t.width()), 1.0),
+                    Edge::Bottom => about(0.0, t.y0, 1.0, s(t.height())),
+                    Edge::Top => about(0.0, t.y1, 1.0, s(t.height())),
+                }
+            } else {
+                let shift = match spine {
+                    Edge::Left => Point::new(-fill.creep, 0.0),
+                    Edge::Right => Point::new(fill.creep, 0.0),
+                    Edge::Bottom => Point::new(0.0, -fill.creep),
+                    Edge::Top => Point::new(0.0, fill.creep),
+                };
+                placement.creep_shift = shift;
+                Transform::translate(shift.x, shift.y)
+            };
+            placement.ctm = placement.ctm.then(creep);
+        }
+        if let Some(about) = slot.free_turn() {
+            placement.ctm = placement.ctm.then(about);
+            placement.clip = placement.clip.transformed(about);
+            placement.trim_rect = about.apply_rect(slot.trim);
+            // The strips run along the turned trim edges, not along its bounding box.
+            if let Some(generated) = &mut placement.generated_bleed {
+                generated.frame = Some(BleedFrame {
+                    trim: slot.trim,
+                    turn: about,
+                });
+            }
+        }
+        (placement, bleed)
+    }
+}
+
+/// Copies a sheet needs for the products it carries: the largest quantity among them, so that
+/// no product on the sheet falls short; a sheet without pages takes the layout's product.
+fn sheet_quantity(
+    job: &Job,
+    pages: &[Resolved],
+    front: &[Fill],
+    back: &[Fill],
+    fallback: Option<&Product>,
+) -> u64 {
+    let parts: BTreeSet<PartId> = front
+        .iter()
+        .chain(back)
+        .filter_map(|f| f.page.and_then(|p| pages[p].part))
+        .collect();
+    let quantities = parts
+        .iter()
+        .filter_map(|&part| job.part(part))
+        .map(|(product, _)| product.quantity.unwrap_or(1));
+    quantities
+        .max()
+        .unwrap_or_else(|| fallback.and_then(|p| p.quantity).unwrap_or(1))
+}
+
+/// The product whose pages the layout places.
+fn product_of<'a>(
+    job: &'a Job,
+    layout: &spork_model::Layout,
+    pages: &[Resolved],
+    assigned: &[usize],
+) -> Option<&'a Product> {
+    let part = layout
+        .parts
+        .first()
+        .copied()
+        .or_else(|| assigned.first().and_then(|&p| pages[p].part))?;
+    job.part(part).map(|(product, _)| product)
+}
+
+/// Running numbers of the slots (spec `engine-marken` 7.8): the positions of the work side in
+/// slot order, where the generator gives none. A position counts when either side shows
+/// something there; a slot backing another takes its number.
+fn number(front: &mut [Fill], back: &mut [Fill], doubled: bool, next: &mut u64) {
+    let (work, backing): (&mut [Fill], &mut [Fill]) = if doubled {
+        let half = front.len() / 2;
+        front.split_at_mut(half)
+    } else {
+        (front, back)
+    };
+    let occupied = |f: &Fill| f.page.is_some() || f.sig.is_some();
+    for (i, f) in work.iter_mut().enumerate() {
+        let b = backing.get_mut(i).filter(|b| occupied(b));
+        if !occupied(f) && b.is_none() {
+            continue;
+        }
+        let n = Some(*next);
+        *next += 1;
+        let shared = if occupied(f) {
+            f.seq = f.seq.or(n);
+            f.seq
+        } else {
+            n
+        };
+        if let Some(b) = b {
+            b.seq = b.seq.or(shared);
+        }
+    }
+}
+
+/// Finished pieces per sheet: the generator's yield, but at most the fewest visible slots
+/// that show one of the sheet's pages on either side, since hidden slots print nothing and a
+/// page on the back alone is printed only as often as it stands there. At least one.
+fn visible_yield(planned: u32, sides: [(&[Slot], &[Fill]); 2]) -> u32 {
+    let mut shown: BTreeMap<usize, u32> = BTreeMap::new();
+    for (slots, fills) in sides {
+        for (slot, fill) in slots.iter().zip(fills) {
+            if let Some(page) = fill.page {
+                *shown.entry(page).or_default() += u32::from(!slot.hidden);
+            }
+        }
+    }
+    shown
+        .values()
+        .copied()
+        .min()
+        .map_or(planned, |n| n.min(planned))
+        .max(1)
+}
+
+/// Whether fold line `f` runs along edge `e` of `trim`.
+fn on_edge(trim: Rect, e: Edge, f: &FoldLine) -> bool {
+    const TOL: f64 = 0.01;
+    let (a, b) = (f.line.from, f.line.to);
+    let (at, lo, hi, along_lo, along_hi) = match e {
+        Edge::Left | Edge::Right => {
+            if (a.x - b.x).abs() > TOL {
+                return false;
+            }
+            let x = if e == Edge::Left { trim.x0 } else { trim.x1 };
+            (
+                (a.x - x).abs(),
+                a.y.min(b.y),
+                a.y.max(b.y),
+                trim.y0,
+                trim.y1,
+            )
+        }
+        Edge::Bottom | Edge::Top => {
+            if (a.y - b.y).abs() > TOL {
+                return false;
+            }
+            let y = if e == Edge::Bottom { trim.y0 } else { trim.y1 };
+            (
+                (a.y - y).abs(),
+                a.x.min(b.x),
+                a.x.max(b.x),
+                trim.x0,
+                trim.x1,
+            )
+        }
+    };
+    at <= TOL && lo.max(along_lo) < hi.min(along_hi) - TOL
+}
+
+/// `fills` cut or padded to `n` entries.
+fn padded(mut fills: Vec<Fill>, n: usize) -> Vec<Fill> {
+    fills.resize(n, Fill::default());
+    fills
+}
+
+/// Waste sheets of the press for a run of `copies`.
+fn waste(press: Option<&Press>, copies: u64) -> u64 {
+    let Some(w) = press.map(|p| p.waste) else {
+        return 0;
+    };
+    let percent = if w.percent.is_finite() && w.percent > 0.0 {
+        // Exact enough for any real run length; rounds up to whole sheets.
+        #[allow(
+            clippy::cast_precision_loss,
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss
+        )]
+        let extra = (copies as f64 * w.percent / 100.0).ceil() as u64;
+        extra
+    } else {
+        0
+    };
+    u64::from(w.fixed) + percent
+}
+
+/// Findings about the slots of a form (plan 5.18): outside the sheet or the printable area,
+/// overlapping.
+fn check_form(form: &Form, layout: LayoutId, sheet: u32, issues: &mut Vec<Issue>) {
+    const TOL: f64 = 1e-6;
+    let sides = std::iter::once(&form.front).chain(form.back.as_ref());
+    for slots in sides {
+        let used: Vec<&Slot> = slots.iter().filter(|s| !s.hidden).collect();
+        for s in &used {
+            let at = IssueLoc::Slot {
+                layout,
+                sheet,
+                slot: s.key,
+            };
+            let grown = |r: Rect| Rect::new(r.x0 - TOL, r.y0 - TOL, r.x1 + TOL, r.y1 + TOL);
+            // A freely turned slot covers its turned trim.
+            let covered = s.footprint();
+            if !grown(form.paper).contains_rect(covered) {
+                issues.push(Issue::new(IssueCode::SlotOutsideSheet, at));
+            } else if !grown(form.printable).contains_rect(covered) {
+                issues.push(Issue::new(IssueCode::SlotOutsidePrintable, at));
+            }
+        }
+        for (i, a) in used.iter().enumerate() {
+            for b in &used[i + 1..] {
+                // Freely turned slots overlap as printed, not as their unturned trims.
+                if a.overlaps(b, 0.01) {
+                    issues.push(
+                        Issue::new(
+                            IssueCode::SlotOverlap,
+                            IssueLoc::Slot {
+                                layout,
+                                sheet,
+                                slot: a.key,
+                            },
+                        )
+                        .arg("other", b.key.index + 1),
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Statistics of the planned sheets (plan 5.19).
+fn stats(
+    forms: &[Form],
+    sheets: &[SheetPlan],
+    pages: &[Resolved],
+    job: &Job,
+    blanks: u32,
+    signatures: &[SigInfo],
+) -> JobStats {
+    let mut s = JobStats {
+        sheets: u32::try_from(sheets.len()).unwrap_or(u32::MAX),
+        blank_pages: blanks,
+        signatures: u32::try_from(signatures.len()).unwrap_or(u32::MAX),
+        ..JobStats::default()
+    };
+    let mut paper = 0.0;
+    let mut covered = 0.0;
+    for plan in sheets {
+        let form = &forms[plan.form];
+        let forms_per_sheet = if form.back.is_some() { 2 } else { 1 };
+        let colors = plan
+            .part
+            .and_then(|p| job.part(p))
+            .and_then(|(_, part)| part.colors);
+        s.plates += match colors {
+            Some(c) if form.back.is_some() => u32::from(c.front) + u32::from(c.back),
+            Some(c) if form.doubled => u32::from(c.front.max(c.back)),
+            Some(c) => u32::from(c.front),
+            None => forms_per_sheet,
+        };
+        s.sides += if plan.work_style == WorkStyle::Simplex {
+            1
+        } else {
+            2
+        };
+        let area = form.paper.width() * form.paper.height();
+        paper += area;
+        let used: f64 = form
+            .front
+            .iter()
+            .zip(&plan.front)
+            // Taken: a slot showing a page or a leaf of a signature, blank or not.
+            .filter(|(slot, fill)| {
+                !slot.hidden
+                    && (fill.page.is_some_and(|p| pages.get(p).is_some()) || fill.sig.is_some())
+            })
+            .map(|(slot, _)| slot.trim.width() * slot.trim.height())
+            .sum();
+        covered += used.min(area);
+        // As on the sheet: freely turned slots are cut apart by hand, not by the guillotine.
+        let lines = lines::cut_lines(
+            form.front
+                .iter()
+                .filter(|s| !s.hidden && s.free.is_none())
+                .map(|s| s.trim),
+        );
+        s.cuts += lines::cut_positions(&lines);
+    }
+    s.utilization = if paper > 0.0 { covered / paper } else { 0.0 };
+    s.waste_area = paper - covered;
+    s
+}
+
+/// Findings with the same code, place and values once, in first order.
+fn dedup(issues: Vec<Issue>) -> Vec<Issue> {
+    let mut seen = BTreeSet::new();
+    issues
+        .into_iter()
+        .filter(|i| seen.insert((i.code, i.location.clone(), i.args.clone())))
+        .collect()
+}
+
+/// The trimmed size most pages of `list` share, the first one on a tie.
+pub(crate) fn common_size(pages: &[Resolved], list: &[usize]) -> Option<Size> {
+    let sizes: Vec<Size> = list.iter().filter_map(|&p| pages[p].trim_size()).collect();
+    let same = |a: Size, b: Size| (a.w - b.w).abs() < 0.01 && (a.h - b.h).abs() < 0.01;
+    let mut best: Option<(Size, usize)> = None;
+    for &a in &sizes {
+        let n = sizes.iter().filter(|&&b| same(a, b)).count();
+        if best.is_none_or(|(_, m)| n > m) {
+            best = Some((a, n));
+        }
+    }
+    best.map(|(s, _)| s)
+}

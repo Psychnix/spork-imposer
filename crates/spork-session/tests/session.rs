@@ -945,3 +945,69 @@ fn ids_of_new_entities() {
     let x: PageId = live.next_id();
     assert_eq!(x.0.get_version_num(), 7);
 }
+
+#[test]
+fn spreads_split_into_halves_in_reading_order() {
+    let mut d = doc();
+    // Page 21 of product 30 is a reader spread; product 31 reads right to left.
+    let mut job = (**d.job()).clone();
+    job.products[1].reading_direction = spork_model::job::ReadingDirection::Rtl;
+    job.products[1].parts[0].pages.push_back(id(21));
+    d.dispatch(Command::ReplaceJob { job: Box::new(job) })
+        .unwrap();
+    d.dispatch(Command::SplitSpreads {
+        pages: vec![spork_session::SpreadSplit {
+            page: id(21),
+            left: id(60),
+            right: id(61),
+        }],
+    })
+    .unwrap();
+    let job = d.job();
+    let pool: Vec<PageId> = job.pages.iter().map(|p| p.id).collect();
+    assert_eq!(pool, [id(20), id(60), id(61), id(22), id(23)]);
+    let halves: Vec<_> = job.pages.iter().map(|p| p.adjust.spread_half).collect();
+    use spork_model::job::SpreadHalf::{Left, Right};
+    assert_eq!(halves, [None, Some(Left), Some(Right), None, None]);
+    let parts: Vec<Vec<PageId>> = job
+        .products
+        .iter()
+        .map(|p| p.parts[0].pages.iter().copied().collect())
+        .collect();
+    assert_eq!(
+        parts,
+        [
+            vec![id(20), id(60), id(61)],
+            vec![id(22), id(23), id(61), id(60)]
+        ]
+    );
+    // Both halves stand in two parts here, as the spread did; nothing else is wrong.
+    let found = validate(job);
+    assert!(
+        found
+            .iter()
+            .all(|i| i.code == IssueCode::PageInSeveralParts),
+        "{found:?}"
+    );
+    // A half cannot be split again, and new ids must be free.
+    let again = d.dispatch(Command::SplitSpreads {
+        pages: vec![spork_session::SpreadSplit {
+            page: id(60),
+            left: id(62),
+            right: id(63),
+        }],
+    });
+    assert!(
+        matches!(&again, Err(e) if e.to_string().contains("half")),
+        "{again:?}"
+    );
+    let taken = d.dispatch(Command::SplitSpreads {
+        pages: vec![spork_session::SpreadSplit {
+            page: id(20),
+            left: id(22),
+            right: id(64),
+        }],
+    });
+    assert!(taken.is_err());
+    assert_eq!(d.job().pages.len(), 5);
+}

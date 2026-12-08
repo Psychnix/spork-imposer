@@ -46,6 +46,7 @@
 |---|---|---|
 | Ausschießen | Imposition | Seiten so auf Druckbögen anordnen, dass nach Druck/Falz/Schnitt die richtige Reihenfolge entsteht |
 | Auftrag / Job | Job | Eine Spork-Datei mit Quellen, Teilen, Layouts |
+| Durchstich-Viewer | Spike-through viewer | Einfache App aus M4: PDF öffnen, Vorlage wählen, Bögen ansehen, exportieren; dient der Sichtprüfung der Engine |
 | Produkt | Product | Ein Endprodukt des Auftrags mit Endformat, Bindung und Auflage; besteht aus Teilen |
 | Produktteil (Teil) | Part | Umschlag, Inhalt, Beilage … |
 | Layout (Ausschießschema) | Layout | Anordnungsregel für Seiten auf Bögen |
@@ -53,10 +54,12 @@
 | Form | Plate set / Form | Druckform (eine je Bogenseite, bei Umschlagen eine für beide) |
 | Nutzen | Slot / Up / Cell | Platz für eine Seite auf dem Bogen |
 | Belegungsmuster | Fill pattern | Regel, welche Seite in welchem Nutzen steht |
+| Step & Repeat | Step and repeat | Dieselbe Seite (oder ein Muster) in allen Nutzen eines Rasters, so viele wie auf den Bogen passen |
 | Freie Montage | Free placement | Nutzen von Hand gesetzt und gedreht, ohne Raster oder Falzschema |
 | Ausrichthilfen | Alignment guides | Beim Ziehen eingeblendete Linien an Kanten und Mitten benachbarter Objekte, mit Abstandsanzeige |
 | Falzbogen / Signatur | Signature | Gefalzter Bogenteil, der eine Lage des Produkts bildet |
 | Falzschema | Fold scheme | Falzfolge, z. B. F16-7 (JDF/CIP4) |
+| Folio-, Quart-, Oktavbogen | Folio, quarto, octavo signature | Falzbogen mit 4, 8 oder 16 Seiten (ein, zwei oder drei Falze im rechten Winkel) |
 | Endformat | Finished (trim) size | Format nach dem Beschnitt |
 | Anschnitt | Bleed | Über den Beschnitt hinausgehender Inhalt |
 | Beschnitt (Kopf/Fuß/Front) | Trim (head/foot/face) | Wegzuschneidender Rand |
@@ -84,6 +87,8 @@
 | Flattermarken | Collating marks | Treppenmarken am Rücken zur Lagenkontrolle |
 | Farbkontrollstreifen | Color bar | Messfelder |
 | Registerfarbe | Registration color | Auf allen Auszügen (`Separation /All`) |
+| Markenanker | Mark anchor | Bezug einer Marke: Bogen, Platte, druckbarer Bereich, Block, Nutzen, Bundrücken, Falz- oder Schnittlinie |
+| Nummerierung | Numbering | Fortlaufende Nummer je Nutzen in Druck- bzw. Stapelreihenfolge |
 | Freistellrand | Knockout margin | Ausgesparter Rand um eine Marke; dort bleibt das Papier in allen Auszügen frei |
 | Laufrichtung | Grain direction | Faserrichtung des Papiers |
 | Vakatseite | Blank page | Leerseite |
@@ -97,7 +102,23 @@
 | Doppelnutzen | Two-up production | Derselbe Falzbogen zweimal auf dem Druckbogen |
 | Kommen und Gehen | Come-and-go | Zwei Exemplare Kopf an Fuß in einem Durchgang |
 | Montagefläche | Spread | Mehrere Seiten als eine gelieferte Fläche, z. B. Umschlag mit Rücken |
+| Doppelseite (Leseansicht) | Reader spread | Zwei Seiten, die als eine PDF-Seite nebeneinander geliefert werden; „Doppelseiten teilen“ macht daraus zwei logische Seiten (5.22) |
+| Paneel | Panel | Teilfläche eines Falzprodukts zwischen zwei Falzen; eingeschlagene Paneele sind schmaler (5.21) |
+| Montageseite | Flat artwork | Seite, die die ganze Außen- oder Innenseite eines Falzprodukts zeigt (5.21) |
+| Einzelpaneel | Single panel | Seite, die nur ein Paneel eines Falzprodukts zeigt; die Falzsimulation ordnet sie zum offenen Bogen (5.21) |
+| Wickelfalz / Zickzackfalz | Roll fold / accordion fold | Parallelfalze in dieselbe Richtung (eingewickelt) bzw. abwechselnd hin und her |
+| Altarfalz | Gate fold | Die beiden Außenpaneele schlagen zur Mitte ein |
+| Kreuzfalz | Cross fold | Zweiter Falz quer zum ersten |
 | Seitensteg | Fore-edge gutter | Abstand zwischen den Vorderkanten zweier benachbarter Nutzen |
+| Bundsteg | Spine gap | Abstand zweier Seiten am Bund eines Falzbogens, bei Klebebindung zuzüglich Fräsrand |
+| Schnittsteg | Cut gutter | Abstand zwischen zwei Falzbogen auf demselben Druckbogen, der beim Trennschnitt wegfällt |
+| Kopf an Kopf / Kopf an Fuß | Head to head / head to foot | Stellung benachbarter Seiten oder Falzbogen: Köpfe treffen sich, oder Kopf trifft Fuß |
+| Talfalz / Bergfalz | Valley fold / mountain fold | Falz, der zum Betrachter hin (Tal) oder von ihm weg (Berg) knickt; die Rückseite sieht das Gegenteil |
+| Druckbarer Bereich | Printable area | Papier ohne nicht druckbare Ränder und Greiferrand |
+| Blockausrichtung | Block alignment | Lage des Nutzenblocks im druckbaren Bereich: zentriert, an Greifer, an Anlage oder mit Versatz |
+| Schöndruckhälfte / Widerdruckhälfte | Work half / turned half | Beim Umschlagen und Umstülpen die beiden Hälften der gemeinsamen Form: Vorderseiten und die gespiegelt danebenstehenden Rückseiten |
+| Gemischte Drehung (Dutch Cut) | Dutch cut | Nutzenblock in einer Drehung, Restfläche mit um 90° gedrehten Nutzen gefüllt |
+| Schrittweite | Pitch | Abstand von Nutzen zu Nutzen wie in Datenblättern von Etikettenbögen |
 | Bogenausnutzung (Nutzung) | Sheet utilisation | Anteil der Bogenfläche, den Nutzen samt Anschnitt belegen |
 | Arbeitsbereich | Workspace | Gespeichertes Panel-Layout für eine Aufgabe (7.3) |
 | Befehlspalette | Command palette | Suchfeld für alle Befehle, Einstellungen, Panels und Bögen (`Strg+K`) |

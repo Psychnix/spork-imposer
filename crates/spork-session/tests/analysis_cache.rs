@@ -25,6 +25,7 @@ fn analysis(sha: char, pages: usize) -> SourceAnalysis {
         size: 10,
         meta: SourceMeta {
             pdf_version: "1.7".into(),
+            spot_alternates: Vec::new(),
             pages: (0..pages)
                 .map(|_| PageMeta {
                     boxes: PageBoxes::media_only(Rect::new(0.0, 0.0, 100.0, 200.0)),

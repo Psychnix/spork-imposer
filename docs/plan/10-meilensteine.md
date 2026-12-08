@@ -83,14 +83,14 @@
 ### M4 – Engine I: Kern-Ausschießen `[OPUS]` · XL
 - **Kontext-Einstieg:** `00-index`, `05-engine` (5.1–5.8, 5.11–5.13, 5.18–5.19), `04-domaenenmodell` (4.4–4.6, 4.8).
 - **Aufgaben:**
-  - [ ] Pipeline (5.1), Seitengeometrie & CTM/Clip (5.2).
-  - [ ] Falzsimulation (5.3) + ↳ Sonnet-Subagent transkribiert den CIP4-Falzkatalog als JSON (`resources/library/folds/jdf-catalog.json`); Opus klärt jede Abweichung zwischen Simulation und Katalog.
-  - [ ] Signaturen: Sammeln/Stecken, `n_up`, StripCellParams (5.3.7, 5.4 Teil Sammeln).
-  - [ ] Druckarten & Platte (5.5); Step & Repeat inkl. Auto-Fit, Dutch Cut, Zeilenrotation, Belegungsmuster, gleiche Rückseite für alle Nutzen (5.6); Schneiden & Stapeln (5.7); N-up fortlaufend & Kopfbindung (5.8).
-  - [ ] Creep (5.11); Anschnitt-Kappung & -Erzeugung (5.12); Markenauflösung inkl. Bedingungen & Kollisionen (5.13).
-  - [ ] Issues (5.18), Statistik (5.19).
-  - [ ] Aus dem Review: Lagen, Doppelnutzen, beide Arten der Kopfbindung, Reihenmodus für Schneid- und Rillautomaten, Raster per Schrittweite, Falzprodukte (5.21), Doppelseiten teilen (5.22), Ergiebigkeit, Determinismus über Plattformen (5.23).
-  - [ ] ↳ Sonnet-Subagent: **Durchstich-Viewer** in der App mit dem gewählten Toolkit (PDF öffnen, Vorlage wählen, Bögen ansehen, exportieren). Kein Design; er dient der Sichtprüfung der Engine und gibt dem Projektinhaber früh etwas zum Anfassen.
+  - [x] Pipeline (5.1), Seitengeometrie & CTM/Clip (5.2).
+  - [ ] Falzsimulation (5.3) + ↳ Sonnet-Subagent transkribiert den CIP4-Falzkatalog als JSON (`resources/library/folds/jdf-catalog.json`); Opus klärt jede Abweichung zwischen Simulation und Katalog. *(Simulation fertig; der Katalog wartet auf die JDF-Spezifikation, siehe STATUS „Blockiert“.)*
+  - [x] Signaturen: Sammeln/Stecken, `n_up`, StripCellParams (5.3.7, 5.4 Teil Sammeln).
+  - [x] Druckarten & Platte (5.5); Step & Repeat inkl. Auto-Fit, Dutch Cut, Zeilenrotation, Belegungsmuster, gleiche Rückseite für alle Nutzen (5.6); Schneiden & Stapeln (5.7); N-up fortlaufend & Kopfbindung (5.8).
+  - [x] Creep (5.11); Anschnitt-Kappung & -Erzeugung (5.12); Markenauflösung inkl. Bedingungen & Kollisionen (5.13).
+  - [x] Issues (5.18), Statistik (5.19).
+  - [x] Aus dem Review: Lagen, Doppelnutzen, beide Arten der Kopfbindung, Reihenmodus für Schneid- und Rillautomaten, Raster per Schrittweite, Falzprodukte (5.21), Doppelseiten teilen (5.22), Ergiebigkeit, Determinismus über Plattformen (5.23).
+  - [x] ↳ Sonnet-Subagent: **Durchstich-Viewer** in der App mit dem gewählten Toolkit (PDF öffnen, Vorlage wählen, Bögen ansehen, exportieren). Kein Design; er dient der Sichtprüfung der Engine und gibt dem Projektinhaber früh etwas zum Anfassen.
 - **Abnahme:** Invarianten 9.2 #1–#7 grün; ≥ 50 Golden-Jobs; QR-Orakel für Rückstich 8/16/32/64 S., Klebebindung mit gemischten Falzbögen, Umschlagen/Umstülpen, Schneiden & Stapeln 1.000, Kopfbindung (Umklappen/Wenden); Engine-Benchmarks im Budget.
 
 ### M5 – Engine II: Optimierung & Spezialfälle `[OPUS]` · L

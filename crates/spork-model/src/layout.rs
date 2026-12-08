@@ -425,9 +425,9 @@ pub struct StripCellParams {
     pub lip_side: Side,
     /// Bleed of the pages.
     pub bleed: BleedSpec,
-    /// Horizontal cut gutter.
+    /// Horizontal cut gutter, between rows of signatures.
     pub cut_gutter_h: Length,
-    /// Vertical cut gutter.
+    /// Vertical cut gutter, between columns of signatures.
     pub cut_gutter_v: Length,
     /// How pages face each other across the cut.
     pub orientation_policy: OrientationPolicy,

@@ -19,7 +19,7 @@ Der Generator schreibt je Fixture eine PDF-Datei plus `manifest.json`, prüft je
 Jede Seite hat einen eigenen Inhaltsstrom:
 
 1. Mit Anschnitt: BleedBox magenta (`0 1 0 0 k`) gefüllt, TrimBox weiß darüber. Der Magenta-Rahmen muss nach dem Ausschießen sichtbar bleiben. Ohne Anschnitt: 0,5 pt schwarze Linie um die TrimBox (bzw. MediaBox).
-2. Große Seitenzahl (Helvetica-Bold, nicht eingebettet, 35 % der Höhe des Endformats), zentriert.
+2. Große Seitenzahl (Helvetica-Bold, nicht eingebettet, 35 % der Höhe des Endformats, höchstens 90 % seiner Breite), zentriert. Sie bleibt im Endformat: An den Kanten liegt innen weißes Papier, außen der Anschnitt.
 3. Kopfpfeil: schwarzes Dreieck nach oben, 12 × 10 mm, Spitze 6 mm unter der Oberkante des Endformats, horizontal zentriert.
 4. QR-Code (Fehlerkorrektur M, Ruhezone 4 Module, 22 mm breit bzw. höchstens 40 % der kleineren Seite des Endformats), 5 mm von der linken unteren Ecke des Endformats.
 5. Beschriftung (Helvetica, 6 pt) rechts neben dem QR-Code: `<Name> - p <n>/<Anzahl> - <Format>`.

@@ -339,10 +339,12 @@ fn page_content(doc: &str, page_no: usize, count: usize, spec: &PageSpec) -> Str
         c.push_str("S\n");
     }
 
-    // 2. Page number.
+    // 2. Page number: large, but inside the trim even with four digits, so that the edges stay
+    // white inside and magenta outside.
     let number = page_no.to_string();
-    let size = 0.35 * th;
-    let text_w = DIGIT_EM * size * number.len() as f64;
+    let digits = number.len() as f64;
+    let size = (0.35 * th).min(0.9 * tw / (DIGIT_EM * digits));
+    let text_w = DIGIT_EM * size * digits;
     let _ = writeln!(
         c,
         "0 0 0 1 k\nBT\n/F1 {} Tf\n{} {} Td\n({number}) Tj\nET",

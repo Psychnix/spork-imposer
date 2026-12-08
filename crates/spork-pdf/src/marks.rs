@@ -252,6 +252,9 @@ impl MarkWriter {
             let _ = writeln!(out, "/OC /{name} BDC");
         }
         out.push_str("q\n");
+        if let Some(clip) = mark.clip {
+            let _ = writeln!(out, "{} re W n", rect_ops(clip));
+        }
         if let (Some(margin), Some(bounds)) = (mark.knockout, bounds) {
             let r = grow(bounds, margin.max(0.0));
             let _ = writeln!(out, "q 0 0 0 0 k {} re f Q", rect_ops(r));

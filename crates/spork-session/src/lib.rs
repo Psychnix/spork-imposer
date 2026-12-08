@@ -23,7 +23,7 @@ mod view;
 pub use analysis::{AnalysisCache, AnalysisError, analyze_in_workers};
 pub use cache::{CacheKey, layout_key};
 pub use changes::Changes;
-pub use command::{Command, CommandError, LABEL_KEYS, Label};
+pub use command::{Command, CommandError, LABEL_KEYS, Label, SpreadSplit};
 pub use document::{DocId, Document, OpenMode, Opened, Saved, SessionError};
 pub use history::{History, HistoryItem, HistoryLimits};
 pub use lock::{JobLock, LockError, LockInfo};

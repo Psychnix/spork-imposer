@@ -6,4 +6,13 @@ disallowed-types = [
 disallowed-methods = [
   { path = "std::time::SystemTime::now", reason = "ADR-0016: time is a parameter" },
   { path = "std::time::Instant::now", reason = "ADR-0016: no clock in model and engine" },
+  { path = "f64::sin", reason = "ADR-0016: platform libm differs; use libm::sin" },
+  { path = "f64::cos", reason = "ADR-0016: platform libm differs; use libm::cos" },
+  { path = "f64::tan", reason = "ADR-0016: platform libm differs; use libm::tan" },
+  { path = "f64::sin_cos", reason = "ADR-0016: platform libm differs; use libm::sin and libm::cos" },
+  { path = "f64::atan2", reason = "ADR-0016: platform libm differs; use libm::atan2" },
+  { path = "f64::hypot", reason = "ADR-0016: platform libm differs; use libm::hypot" },
+  { path = "f64::exp", reason = "ADR-0016: platform libm differs; use libm::exp" },
+  { path = "f64::ln", reason = "ADR-0016: platform libm differs; use libm::log" },
+  { path = "f64::powf", reason = "ADR-0016: platform libm differs; use libm::pow" },
 ]

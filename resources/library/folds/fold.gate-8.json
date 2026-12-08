@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "fold_scheme": {
+    "id": "fold.gate-8",
+    "name": "Altarfalz 8-seitig",
+    "pages": 8,
+    "grid": {
+      "cols": 4,
+      "rows": 1
+    },
+    "folds": [
+      {
+        "axis": "v",
+        "at": {
+          "kind": "fraction",
+          "value": 0.75
+        },
+        "direction": "under",
+        "which": "second"
+      },
+      {
+        "axis": "v",
+        "at": {
+          "kind": "fraction",
+          "value": 0.3333
+        },
+        "direction": "under",
+        "which": "first"
+      },
+      {
+        "axis": "v",
+        "at": {
+          "kind": "fraction",
+          "value": 0.5
+        },
+        "direction": "under",
+        "which": "second"
+      }
+    ],
+    "panels": [
+      {
+        "panel": 0,
+        "width": {
+          "kind": "shorter",
+          "by": "2mm"
+        }
+      },
+      {
+        "panel": 3,
+        "width": {
+          "kind": "shorter",
+          "by": "2mm"
+        }
+      }
+    ]
+  }
+}

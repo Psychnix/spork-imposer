@@ -17,6 +17,9 @@ use spork_model::imposed::{Path as ClipPath, Placement, SourcePage};
 use spork_model::layout::SlotKey;
 use spork_render::Image;
 
+mod driver;
+pub use driver::*;
+
 /// Points per millimetre.
 pub const MM: f64 = 72.0 / 25.4;
 
@@ -221,8 +224,9 @@ fn luminance(p: [u8; 4]) -> u32 {
 ///   upper-right and lower-left corners: a turned code has one of them at the fourth corner.
 /// - rxing does not report the code as mirrored.
 /// - Every point rxing reports lies on the expected code.
-/// - With 1.5 mm bleed or more: 1 mm outside the trim is the magenta bleed frame, 1 mm
-///   inside is the white page, at the middle of each edge.
+/// - With 1.5 mm bleed or more: 1 mm inside the trim is the white page at the middle of each
+///   edge. 1 mm outside is the magenta bleed frame where the placement's clip leaves 1.5 mm or
+///   more, and not magenta where the clip leaves (almost) nothing: there the bleed is cut off.
 pub fn check_placement(
     rendered: &Rendered,
     placement: &Placement,
@@ -302,8 +306,8 @@ pub fn check_placement(
         }
     }
 
-    // The bleed stays visible: 1 mm outside the trim is the magenta bleed frame, 1 mm inside
-    // is the white page, at the middle of each edge.
+    // The bleed stays visible where the clip leaves room for it and is cut off where it does
+    // not: 1 mm outside the trim, at the middle of each edge. 1 mm inside is the white page.
     let eff = page.boxes.effective();
     let bleed = [
         eff.trim.x0 - eff.bleed.x0,
@@ -315,17 +319,41 @@ pub fn check_placement(
     .fold(f64::MAX, f64::min);
     if bleed >= 1.5 * MM {
         let t = placement.trim_rect;
+        let clip = placement.clip.bounds().unwrap_or(t);
         let c = t.center();
-        for (edge, at, out) in [
-            ("left", Point::new(t.x0, c.y), Point::new(-MM, 0.0)),
-            ("right", Point::new(t.x1, c.y), Point::new(MM, 0.0)),
-            ("bottom", Point::new(c.x, t.y0), Point::new(0.0, -MM)),
-            ("top", Point::new(c.x, t.y1), Point::new(0.0, MM)),
+        for (edge, at, out, room) in [
+            (
+                "left",
+                Point::new(t.x0, c.y),
+                Point::new(-MM, 0.0),
+                t.x0 - clip.x0,
+            ),
+            (
+                "right",
+                Point::new(t.x1, c.y),
+                Point::new(MM, 0.0),
+                clip.x1 - t.x1,
+            ),
+            (
+                "bottom",
+                Point::new(c.x, t.y0),
+                Point::new(0.0, -MM),
+                t.y0 - clip.y0,
+            ),
+            (
+                "top",
+                Point::new(c.x, t.y1),
+                Point::new(0.0, MM),
+                clip.y1 - t.y1,
+            ),
         ] {
             let outside = rendered.at(Point::new(at.x + out.x, at.y + out.y));
             let inside = rendered.at(Point::new(at.x - out.x, at.y - out.y));
-            if !outside.is_some_and(is_magenta) {
+            if room >= 1.5 * MM && !outside.is_some_and(is_magenta) {
                 problems.push(format!("{tag}: no bleed at the {edge} edge ({outside:?})"));
+            }
+            if room < 0.25 * MM && outside.is_some_and(is_magenta) {
+                problems.push(format!("{tag}: bleed not cut off at the {edge} edge"));
             }
             if !inside.is_some_and(is_white) {
                 problems.push(format!(

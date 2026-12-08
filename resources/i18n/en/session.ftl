@@ -17,6 +17,11 @@ history-remove-pages =
         [one] Removed 1 page
        *[other] Removed { $count } pages
     }
+history-split-spreads =
+    { $count ->
+        [one] Split 1 spread
+       *[other] Split { $count } spreads
+    }
 history-set-part-pages = Changed page order
 history-add-product = Added product { $name }
 history-remove-product = Removed product
