@@ -4114,6 +4114,7 @@ dependencies = [
  "png",
  "rxing",
  "serde_json",
+ "spork-engine",
  "spork-geom",
  "spork-ipc",
  "spork-model",

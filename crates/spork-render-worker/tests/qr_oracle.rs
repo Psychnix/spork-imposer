@@ -12,59 +12,24 @@ mod diff;
 mod oracle;
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
 
 use Quadrant::{R0, R90, R180, R270};
-use oracle::{Fixture, FixturePage, MM, Rendered, check_placement, fixture, place, turned_trim};
+use oracle::{
+    DPI, Fixture, FixturePage, MM, Source, analyzed, assert_clean, check_placement, fixture, place,
+    render, source_id, spawn, temp_dir, turned_trim,
+};
 use spork_geom::{Point, Quadrant, Rect, Side, Size, Transform};
 use spork_model::compose::{ComposeFile, ComposePage, ComposeRequest, ComposeSource};
-use spork_model::imposed::{Placement, Surface};
+use spork_model::imposed::{Path as ClipPath, Surface};
 use spork_model::job::{RenderContext, SourceKind};
 use spork_model::layout::{SlotKey, WorkStyle};
 use spork_model::output::OutputSettings;
 use spork_model::{ImposedSheet, LayoutId, SheetKey, SourceId};
-use spork_render::RenderWorker;
 
-/// Render resolution: about 4 pixels per module of the fixtures' 22 mm codes.
-const DPI: f64 = 200.0;
-/// Resolution of the render diff baselines (`tests/snapshots/qr-*.png`).
-const DIFF_DPI: f64 = 50.0;
 /// Space between the trims: room for the bleed of both neighbours plus a little.
 const GAP: f64 = 16.0 * MM;
 /// Sheet margin around the slots.
 const MARGIN: f64 = 12.0 * MM;
-
-fn pdfium() -> Option<PathBuf> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let library = spork_render::pdfium::dev_library(&root)?;
-    if library.is_file() {
-        return Some(library);
-    }
-    assert!(
-        std::env::var_os("SPORK_REQUIRE_PDFIUM").is_none(),
-        "PDFium missing at {}; run `cargo xtask fetch-pdfium`",
-        library.display()
-    );
-    eprintln!("SKIPPED: PDFium missing at {}", library.display());
-    None
-}
-
-fn spawn() -> Option<RenderWorker> {
-    let library = pdfium()?;
-    let exe = Path::new(env!("CARGO_BIN_EXE_spork-render-worker"));
-    Some(RenderWorker::spawn(exe, Some(&library)).expect("spawn render worker"))
-}
-
-fn temp_dir(name: &str) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("temp dir");
-    dir
-}
-
-fn source_id(n: u128) -> SourceId {
-    SourceId(uuid::Uuid::from_u128(n))
-}
 
 /// One slot of a grid: page `index` of the fixture with id `source`, turned by `turn`.
 #[derive(Clone, Copy)]
@@ -167,126 +132,17 @@ fn sheet(index: u32, front: &[Cell<'_>], back: &[Cell<'_>], cols: usize) -> Impo
     }
 }
 
-/// Composes `sheets` from `fixtures` (source ids 1, 2, …) into one file, renders every page
-/// and runs the oracle on every placement. Returns the problems found.
+/// Composes `sheets` from `fixtures` (source ids 1, 2, …), renders every page, compares it
+/// with its baseline and runs the oracle on every placement.
 fn oracle(name: &str, fixtures: &[&Fixture], sheets: Vec<ImposedSheet>) -> Option<Vec<String>> {
-    let mut worker = spawn()?;
-    let dir = temp_dir(&format!("qr-oracle-{name}"));
-    let out = dir.join("out.pdf");
-    let sources = fixtures
+    let sources: Vec<Source<'_>> = fixtures
         .iter()
-        .zip(1..)
-        .map(|(f, n)| ComposeSource {
-            id: source_id(n),
-            path: f.path.display().to_string(),
-            kind: SourceKind::Pdf,
-            fallback_dpi: None,
-            analysis: spork_pdf::analyze::analyze(&f.path, None, &mut |_, _| true)
-                .expect("analysis"),
+        .map(|&fixture| Source {
+            fixture,
+            analysis: analyzed(fixture),
         })
         .collect();
-    let pages = sheets
-        .iter()
-        .zip(0..)
-        .flat_map(|(s, i)| {
-            let sides: &[Side] = if s.back.is_some() {
-                &[Side::Front, Side::Back]
-            } else {
-                &[Side::Front]
-            };
-            sides.iter().map(move |&side| ComposePage {
-                sheet: i,
-                side,
-                turn: R0,
-                registration: None,
-                label: None,
-            })
-        })
-        .collect::<Vec<_>>();
-    let request = ComposeRequest {
-        title: format!("QR-Orakel {name}"),
-        producer: "Spork Imposer test".into(),
-        context: RenderContext::default(),
-        settings: OutputSettings::default(),
-        sources,
-        sheets,
-        files: vec![ComposeFile {
-            path: out.display().to_string(),
-            pages: pages.clone(),
-        }],
-        output_intent: None,
-        cut_layer: false,
-    };
-    spork_pdf::compose::compose(&request, &BTreeMap::new(), &mut |_, _| true).expect("compose");
-    let report = spork_qpdf::check_file(&out).expect("check");
-    assert!(report.is_clean(), "{}", report.output);
-
-    let by_id: BTreeMap<SourceId, &Fixture> = fixtures
-        .iter()
-        .zip(1..)
-        .map(|(f, n)| (source_id(n), *f))
-        .collect();
-    let doc = worker.open(&out, None).expect("open");
-    let mut problems = Vec::new();
-    for (number, page) in pages.iter().enumerate() {
-        let sheet = &request.sheets[page.sheet as usize];
-        let surface = match page.side {
-            Side::Front => &sheet.front,
-            Side::Back => sheet.back.as_ref().expect("back"),
-        };
-        let rendered = render(&mut worker, doc.doc, number, sheet.paper_rect.size(), DPI);
-        let small = render(
-            &mut worker,
-            doc.doc,
-            number,
-            sheet.paper_rect.size(),
-            DIFF_DPI,
-        );
-        diff::compare(&format!("qr-{name}-{}", number + 1), &small.image);
-        for placement in &surface.placements {
-            let page = fixture_page(&by_id, placement);
-            problems.extend(
-                check_placement(&rendered, placement, page)
-                    .into_iter()
-                    .map(|p| format!("output page {}: {p}", number + 1)),
-            );
-        }
-    }
-    worker.close(doc.doc).expect("close");
-    Some(problems)
-}
-
-fn fixture_page<'a>(
-    by_id: &BTreeMap<SourceId, &'a Fixture>,
-    placement: &Placement,
-) -> &'a FixturePage {
-    let source = placement.source.expect("placed page");
-    &by_id[&source.source].pages[source.page_index as usize]
-}
-
-fn render(
-    worker: &mut RenderWorker,
-    doc: spork_render::DocId,
-    page: usize,
-    size: Size,
-    dpi: f64,
-) -> Rendered {
-    let scale = dpi / 72.0;
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let (w, h) = (
-        (size.w * scale).round() as u32,
-        (size.h * scale).round() as u32,
-    );
-    let image = worker
-        .thumbnail(doc, u32::try_from(page).expect("page"), w, h)
-        .expect("render");
-    Rendered { image, size }
-}
-
-fn assert_clean(problems: Option<Vec<String>>) {
-    if let Some(problems) = problems {
-        assert!(problems.is_empty(), "QR oracle:\n{}", problems.join("\n"));
-    }
+    oracle::run(name, &sources, sheets, DPI, Some(&diff::compare))
 }
 
 fn cells<'a>(source: SourceId, fixture: &'a Fixture, pages: &[(u32, Quadrant)]) -> Vec<Cell<'a>> {
@@ -505,5 +361,17 @@ fn the_oracle_notices_wrong_pages_and_turns() {
         R0,
     );
     assert!(!check_placement(&rendered, &moved_trim, &a7.pages[0]).is_empty());
+    // Expecting the bleed of page 1 cut off at the trim where it is drawn in full.
+    let mut cut = placed[0].clone();
+    cut.clip = ClipPath::rect(cut.trim_rect);
+    let problems = check_placement(&rendered, &cut, &a7.pages[0]);
+    assert_eq!(
+        problems
+            .iter()
+            .filter(|p| p.contains("bleed not cut off"))
+            .count(),
+        4,
+        "{problems:?}"
+    );
     worker.close(doc.doc).expect("close");
 }
