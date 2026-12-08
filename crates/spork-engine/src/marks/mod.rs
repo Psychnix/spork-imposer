@@ -1292,7 +1292,7 @@ fn ends(lines: &[(Point, Point)]) -> Vec<(Point, Point)> {
     let mut out = Vec::with_capacity(lines.len() * 2);
     for &(a, b) in lines {
         let (dx, dy) = (b.x - a.x, b.y - a.y);
-        let len = dx.hypot(dy);
+        let len = libm::hypot(dx, dy);
         if len <= EPS {
             continue;
         }

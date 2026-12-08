@@ -137,7 +137,7 @@ impl Slot {
         let edges = |q: [Point; 4]| (0..4).map(move |i| (q[i], q[(i + 1) % 4]));
         edges(a).chain(edges(b)).all(|(p, q)| {
             let (dx, dy) = (q.x - p.x, q.y - p.y);
-            let len = dx.hypot(dy);
+            let len = libm::hypot(dx, dy);
             if len <= f64::EPSILON {
                 return true;
             }

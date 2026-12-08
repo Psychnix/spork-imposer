@@ -405,7 +405,7 @@ fn barcode(symbology: Symbology, text: &str, size: Size, quiet: f64) -> Result<D
         let points: Vec<Point> = (0..6)
             .map(|i| {
                 let a = f64::from(90 - h.rotation + 60 * i).to_radians();
-                Point::new(centre.x + r * a.cos(), centre.y + r * a.sin())
+                Point::new(centre.x + r * libm::cos(a), centre.y + r * libm::sin(a))
             })
             .collect();
         segs.extend(polygon(&points).0);

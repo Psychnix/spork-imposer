@@ -9,6 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+libm.workspace = true
 spork-barcode.workspace = true
 spork-geom.workspace = true
 spork-model.workspace = true

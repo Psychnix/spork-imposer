@@ -803,7 +803,7 @@ fn mark_sets_overrides_and_faults() {
     );
     let length = |m: &PlacedMark| {
         let (a, b) = segments(m)[0];
-        (b.x - a.x).hypot(b.y - a.y) / MM
+        libm::hypot(b.x - a.x, b.y - a.y) / MM
     };
     assert!((length(&front.marks[0]) - 5.0).abs() < 1e-6);
     assert!((length(&front.marks[1]) - 10.0).abs() < 1e-6);

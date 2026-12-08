@@ -520,7 +520,7 @@ fn creep_shifts_inner_leaves_towards_the_spine() {
     );
     for page in 1..=32 {
         let p = placement(&out, page);
-        let moved = p.creep_shift.x.hypot(p.creep_shift.y);
+        let moved = libm::hypot(p.creep_shift.x, p.creep_shift.y);
         assert!(
             (moved - depth(page, 32) * 0.1 * MM).abs() < 1e-9,
             "page {page}: {}",
@@ -603,7 +603,7 @@ fn gathered_signatures_count_creep_each_on_their_own() {
     for page in 1..=16 {
         let folio = (page - 1) % 8 + 1;
         let p = placement(&out, page);
-        let moved = p.creep_shift.x.hypot(p.creep_shift.y);
+        let moved = libm::hypot(p.creep_shift.x, p.creep_shift.y);
         assert!(
             (moved - depth(folio, 8) * 0.1 * MM).abs() < 1e-9,
             "page {page}"
@@ -634,7 +634,7 @@ fn a_nest_split_over_two_layouts_keeps_counting() {
     assert_eq!(out.sheets.len(), 4);
     for page in 1..=32 {
         let p = placement(&out, page);
-        let moved = p.creep_shift.x.hypot(p.creep_shift.y);
+        let moved = libm::hypot(p.creep_shift.x, p.creep_shift.y);
         assert!(
             (moved - depth(page, 32) * 0.1 * MM).abs() < 1e-9,
             "page {page}"
@@ -700,7 +700,7 @@ fn only_printed_signatures_wrap_later_layouts() {
     let out = t.impose();
     for page in 9..=24 {
         let p = placement(&out, page);
-        let moved = p.creep_shift.x.hypot(p.creep_shift.y);
+        let moved = libm::hypot(p.creep_shift.x, p.creep_shift.y);
         assert!(
             (moved - depth(page - 8, 16) * 0.1 * MM).abs() < 1e-9,
             "page {page}: {moved}"

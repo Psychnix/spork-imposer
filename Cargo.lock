@@ -3960,6 +3960,7 @@ dependencies = [
 name = "spork-engine"
 version = "0.0.0"
 dependencies = [
+ "libm",
  "proptest",
  "serde_json",
  "spork-barcode",
@@ -4056,6 +4057,7 @@ dependencies = [
  "blake3",
  "fontdb",
  "harfrust",
+ "libm",
  "miniz_oxide 0.8.9",
  "pdf-writer",
  "png",

@@ -106,8 +106,8 @@ fn hexagon_path(out: &mut String, h: &Hexagon, px: &dyn Fn(f64) -> f64, py: &dyn
         let _ = writeln!(
             out,
             "{} {} {}",
-            num(px(h.x + radius * angle.cos())),
-            num(py(h.y + radius * angle.sin())),
+            num(px(h.x + radius * libm::cos(angle))),
+            num(py(h.y + radius * libm::sin(angle))),
             if i == 0 { "m" } else { "l" }
         );
     }

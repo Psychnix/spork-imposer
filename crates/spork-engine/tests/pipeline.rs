@@ -613,7 +613,7 @@ fn a_freely_turned_front_takes_its_back_along() {
             s.back.as_ref().unwrap().placements[0].ctm,
         );
         // Where the page's x axis points: clockwise angles from the sheet's x axis.
-        let angle = |a: f64, b: f64| (-b).atan2(a).to_degrees();
+        let angle = |a: f64, b: f64| libm::atan2(-b, a).to_degrees();
         (angle(f.a, f.b), angle(b.a, b.b))
     };
     let (front, back) = turned(WorkStyle::WorkAndBack);

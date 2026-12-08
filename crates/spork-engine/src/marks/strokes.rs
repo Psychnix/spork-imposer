@@ -17,7 +17,7 @@ pub(super) struct Seg {
 
 impl Seg {
     fn len(self) -> f64 {
-        (self.b.x - self.a.x).hypot(self.b.y - self.a.y)
+        libm::hypot(self.b.x - self.a.x, self.b.y - self.a.y)
     }
 
     fn at(self, t: f64) -> Point {
