@@ -12,7 +12,8 @@ use spork_model::common::{Count, Grain, Grid};
 use spork_model::job::Binding;
 use spork_model::layout::{
     AssignRule, BlockContent, Collect, CreepAmount, CreepMethod, CreepSettings, Generator,
-    LeafFrom, LeafIndex, OrientationPolicy, SignaturePlan, StripCellParams, WorkStyle,
+    LeafFrom, LeafIndex, OrientationPolicy, PlanWeights, SignaturePlan, SmallSignatures,
+    StripCellParams, WorkStyle,
 };
 use spork_model::library::{Coating, Paper, PaperThickness};
 use spork_model::marks::{Fold, FoldAxis, FoldDirection, FoldPart, FoldPosition, FoldScheme};
@@ -84,7 +85,7 @@ impl Sig {
             content: BlockContent::Successive,
             collect: Collect::Gathering,
             sheets: Count::Auto,
-            plan: SignaturePlan::Auto,
+            plan: SignaturePlan::default(),
             cell: StripCellParams::default(),
         }
     }
@@ -252,6 +253,113 @@ fn perfect_binding_gathers_mixed_signatures() {
         .expect("p28");
     let gap = one.trim_rect.x0.max(four.trim_rect.x0) - one.trim_rect.x1.min(four.trim_rect.x1);
     assert!((gap - 6.0 * MM).abs() < 1e-6, "gap {gap}");
+}
+
+/// Thirty-two pages: four folds, the last one the spine.
+fn f32() -> FoldScheme {
+    use FoldAxis::{H, V};
+    use FoldPart::{First, Second};
+    scheme(
+        "fold.f32",
+        4,
+        4,
+        vec![
+            half(H, Second),
+            half(V, First),
+            half(H, Second),
+            half(V, First),
+        ],
+    )
+}
+
+fn schemes_of(out: &ImposedJob) -> Vec<&str> {
+    out.signature_plan
+        .iter()
+        .map(|s| s.fold_scheme.as_ref().expect("scheme").as_str())
+        .collect()
+}
+
+fn numbers(info: &spork_model::imposed::SigInfo) -> Vec<usize> {
+    info.pages
+        .iter()
+        .map(|p| (p.expect("page").0.as_u128() - 1_000) as usize + 1)
+        .collect()
+}
+
+#[test]
+fn the_auto_plan_mixes_the_schemes_that_fit() {
+    let mut sig = Sig::new(f16());
+    sig.cell = open_spine();
+    sig.plan = SignaturePlan::Auto {
+        schemes: vec![f32().id, f8().id, f4().id],
+        small: SmallSignatures::Auto,
+        weights: PlanWeights::default(),
+    };
+    let library = [f32(), f8(), f4()];
+    // F32 does not fit the sheet: 3 × F16 + F4, no blanks.
+    let out = job(52, &sig, &library, (700.0, 500.0)).impose();
+    assert!(out.issues.is_empty(), "{:?}", out.issues);
+    assert_eq!(
+        schemes_of(&out),
+        ["fold.f16", "fold.f16", "fold.f16", "fold.f4"]
+    );
+    assert_eq!(out.stats.signatures, 4);
+    assert_eq!(out.stats.blank_pages, 0);
+    assert_leaves(&out.sheets, 52);
+    assert_eq!(numbers(&out.signature_plan[3]), [49, 50, 51, 52]);
+    // On a sheet for F32: F32 + F16 + F4.
+    let out = job(52, &sig, &library, (700.0, 1000.0)).impose();
+    assert!(out.issues.is_empty(), "{:?}", out.issues);
+    assert_eq!(schemes_of(&out), ["fold.f32", "fold.f16", "fold.f4"]);
+    assert_leaves(&out.sheets, 52);
+}
+
+#[test]
+fn saddle_stitching_puts_the_small_signature_inside() {
+    let mut sig = Sig::new(f16());
+    sig.collect = Collect::Inserting;
+    sig.cell = open_spine();
+    sig.plan = SignaturePlan::Auto {
+        schemes: vec![f8().id, f4().id],
+        small: SmallSignatures::Auto,
+        weights: PlanWeights::default(),
+    };
+    let out = job(52, &sig, &[f8(), f4()], (700.0, 500.0)).impose();
+    assert!(out.issues.is_empty(), "{:?}", out.issues);
+    assert_eq!(
+        schemes_of(&out),
+        ["fold.f16", "fold.f16", "fold.f16", "fold.f4"]
+    );
+    assert_eq!(numbers(&out.signature_plan[3]), [25, 26, 27, 28]);
+    assert_leaves(&out.sheets, 52);
+    // Outside instead: the four pages wrap the book.
+    sig.plan = SignaturePlan::Auto {
+        schemes: vec![f8().id, f4().id],
+        small: SmallSignatures::End,
+        weights: PlanWeights::default(),
+    };
+    let out = job(52, &sig, &[f8(), f4()], (700.0, 500.0)).impose();
+    assert_eq!(
+        schemes_of(&out),
+        ["fold.f4", "fold.f16", "fold.f16", "fold.f16"]
+    );
+    assert_eq!(numbers(&out.signature_plan[0]), [1, 2, 51, 52]);
+    assert_leaves(&out.sheets, 52);
+}
+
+#[test]
+fn a_missing_allowed_scheme_is_reported_and_left_out() {
+    let mut sig = Sig::new(f16());
+    sig.plan = SignaturePlan::Auto {
+        schemes: vec![f4().id],
+        small: SmallSignatures::Auto,
+        weights: PlanWeights::default(),
+    };
+    let out = job(20, &sig, &[], (700.0, 500.0)).impose();
+    let codes: Vec<_> = out.issues.iter().map(|i| i.code).collect();
+    assert!(codes.contains(&IssueCode::PresetMissing), "{codes:?}");
+    assert_eq!(schemes_of(&out), ["fold.f16", "fold.f16"]);
+    assert_eq!(out.stats.blank_pages, 12);
 }
 
 #[test]

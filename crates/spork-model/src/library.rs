@@ -11,7 +11,7 @@ use spork_geom::{Insets, Length, Size};
 
 use crate::common::{AssetId, Grain, PartId, PropertyPath};
 use crate::job::{Job, ProductKind};
-use crate::layout::{DuplexOffset, Generator, PlateSetup, SignaturePlan};
+use crate::layout::{DuplexOffset, Generator, PlateSetup};
 use crate::marks::{FoldScheme, MarkDef, MarkDefRef, MarkKind};
 use crate::output::{ExportSettings, OutputSettings};
 
@@ -633,10 +633,8 @@ impl Job {
             } = &layout.generator
             {
                 add(AssetKind::FoldScheme, scheme);
-                if let SignaturePlan::Manual { schemes } = signature_plan {
-                    for id in schemes {
-                        add(AssetKind::FoldScheme, id);
-                    }
+                for id in signature_plan.schemes() {
+                    add(AssetKind::FoldScheme, id);
                 }
             }
         }

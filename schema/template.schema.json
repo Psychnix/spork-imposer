@@ -4780,6 +4780,41 @@
         }
       ]
     },
+    "PlanWeights": {
+      "description": "Weights of the targets of the signature plan: the plan with the smallest weighted sum wins.",
+      "type": "object",
+      "properties": {
+        "blanks": {
+          "description": "Per added blank page.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 4,
+          "minimum": 0
+        },
+        "forms": {
+          "description": "Per form (plate set).",
+          "type": "integer",
+          "format": "uint32",
+          "default": 2,
+          "minimum": 0
+        },
+        "signatures": {
+          "description": "Per signature (section).",
+          "type": "integer",
+          "format": "uint32",
+          "default": 1,
+          "minimum": 0
+        },
+        "small": {
+          "description": "Per signature smaller than the largest.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 1,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
     "PlateSetup": {
       "description": "Plate of an offset press.",
       "type": "object",
@@ -5855,12 +5890,27 @@
       "description": "Which fold schemes in which order.",
       "oneOf": [
         {
-          "description": "The engine picks the schemes.",
+          "description": "The engine picks how often it takes each allowed scheme (plan 5.4).",
           "type": "object",
           "properties": {
             "kind": {
               "type": "string",
               "const": "auto"
+            },
+            "schemes": {
+              "description": "Schemes allowed besides the layout's scheme, e.g. what the folding machine folds.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/AssetId"
+              }
+            },
+            "small": {
+              "description": "Where signatures smaller than the largest go.",
+              "$ref": "#/$defs/SmallSignatures"
+            },
+            "weights": {
+              "description": "Weights of the targets.",
+              "$ref": "#/$defs/PlanWeights"
             }
           },
           "additionalProperties": false,
@@ -6223,6 +6273,31 @@
             "kind",
             "rotations"
           ]
+        }
+      ]
+    },
+    "SmallSignatures": {
+      "description": "Where signatures smaller than the largest of the plan go.",
+      "oneOf": [
+        {
+          "description": "At the end when gathering, in the middle when inserting.",
+          "type": "string",
+          "const": "auto"
+        },
+        {
+          "description": "At the end; when inserting, outside.",
+          "type": "string",
+          "const": "end"
+        },
+        {
+          "description": "In the middle; when inserting, inside.",
+          "type": "string",
+          "const": "middle"
+        },
+        {
+          "description": "At the start; when inserting, outside.",
+          "type": "string",
+          "const": "start"
         }
       ]
     },

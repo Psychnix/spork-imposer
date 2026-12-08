@@ -7,6 +7,7 @@ mod cut;
 mod manual;
 mod nup;
 mod sig;
+mod sigplan;
 mod step;
 
 pub(crate) use sig::fold_lines;

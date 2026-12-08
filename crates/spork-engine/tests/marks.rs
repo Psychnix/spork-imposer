@@ -543,7 +543,7 @@ fn signatures(cell: StripCellParams) -> TestJob {
             block_content: BlockContent::Successive,
             collect: Collect::Gathering,
             sheets_per_section: Count::Auto,
-            signature_plan: SignaturePlan::Auto,
+            signature_plan: SignaturePlan::default(),
             cell,
         },
         (400.0, 300.0),

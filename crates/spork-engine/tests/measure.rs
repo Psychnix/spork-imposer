@@ -57,7 +57,7 @@ fn octavo() -> Generator {
         block_content: BlockContent::Successive,
         collect: Collect::Gathering,
         sheets_per_section: Count::Auto,
-        signature_plan: SignaturePlan::Auto,
+        signature_plan: SignaturePlan::default(),
         cell: StripCellParams {
             trim_head: Length::mm(3.0),
             trim_foot: Length::mm(4.0),

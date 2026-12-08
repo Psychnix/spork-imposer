@@ -392,17 +392,90 @@ pub enum Collect {
 }
 
 /// Which fold schemes in which order.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SignaturePlan {
-    /// The engine picks the schemes.
-    #[default]
-    Auto,
+    /// The engine picks how often it takes each allowed scheme (plan 5.4).
+    Auto {
+        /// Schemes allowed besides the layout's scheme, e.g. what the folding machine folds.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        schemes: Vec<AssetId>,
+        /// Where signatures smaller than the largest go.
+        #[serde(default, skip_serializing_if = "is_default")]
+        small: SmallSignatures,
+        /// Weights of the targets.
+        #[serde(default, skip_serializing_if = "is_default")]
+        weights: PlanWeights,
+    },
     /// Given schemes in order.
     Manual {
         /// Fold schemes.
         schemes: Vec<AssetId>,
     },
+}
+
+impl SignaturePlan {
+    /// The schemes the plan names besides the layout's scheme.
+    #[must_use]
+    pub fn schemes(&self) -> &[AssetId] {
+        match self {
+            Self::Auto { schemes, .. } | Self::Manual { schemes } => schemes,
+        }
+    }
+}
+
+impl Default for SignaturePlan {
+    fn default() -> Self {
+        Self::Auto {
+            schemes: Vec::new(),
+            small: SmallSignatures::default(),
+            weights: PlanWeights::default(),
+        }
+    }
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
+}
+
+/// Where signatures smaller than the largest of the plan go.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SmallSignatures {
+    /// At the end when gathering, in the middle when inserting.
+    #[default]
+    Auto,
+    /// At the end; when inserting, outside.
+    End,
+    /// In the middle; when inserting, inside.
+    Middle,
+    /// At the start; when inserting, outside.
+    Start,
+}
+
+/// Weights of the targets of the signature plan: the plan with the smallest weighted sum wins.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct PlanWeights {
+    /// Per added blank page.
+    pub blanks: u32,
+    /// Per form (plate set).
+    pub forms: u32,
+    /// Per signature (section).
+    pub signatures: u32,
+    /// Per signature smaller than the largest.
+    pub small: u32,
+}
+
+impl Default for PlanWeights {
+    fn default() -> Self {
+        Self {
+            blanks: 4,
+            forms: 2,
+            signatures: 1,
+            small: 1,
+        }
+    }
 }
 
 /// Margins and bleed of the cells of a signature (semantics of JDF `StripCellParams`).

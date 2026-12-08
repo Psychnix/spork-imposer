@@ -5,8 +5,8 @@
 //! the page cells (strip cell parameters).
 //!
 //! The signature plan picks the schemes: a manual list first, then the scheme of the layout
-//! until every page has a place; added blank pages close the last signature. Choosing mixed
-//! schemes on its own (plan 5.4, signature plan "Auto") comes with the optimiser in M5.
+//! until every page has a place; "Auto" lets the optimiser ([`super::sigplan`]) mix the
+//! allowed schemes. Added blank pages close the last signature.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -16,12 +16,13 @@ use spork_model::imposed::Line;
 use spork_model::job::{Binding, ReadingDirection, SizeSpec};
 use spork_model::layout::{
     BlockContent, Collect, CreepAmount, CreepMethod, CreepSettings, LeafFrom, OrientationPolicy,
-    SignaturePlan, StripCellParams,
+    SignaturePlan, StripCellParams, WorkStyle,
 };
 use spork_model::marks::{FoldAxis, FoldScheme, PanelWidth, PanelWidthRule};
 use spork_model::{AssetId, Issue, IssueCode, IssueLoc};
 
 use super::nup::fill_of;
+use super::sigplan;
 use super::{Context, Fill, GenSheet, GenSig, Generated, SigPos};
 use crate::fold::{self, Crease, FoldCell, FoldLayout, Panels, SpineSide};
 use crate::form::{Block, BlockFold, BlockSlot};
@@ -104,6 +105,16 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params<'_>, issues: &mut Vec<Issue
             listed.push(s);
         }
     }
+    // Further schemes "Auto" may take; a missing one is left out.
+    let mut extra: Vec<&FoldScheme> = Vec::new();
+    if let SignaturePlan::Auto { schemes, .. } = p.plan {
+        for id in schemes {
+            if *id == main.id || extra.iter().any(|s| s.id == *id) {
+                continue;
+            }
+            extra.extend(lookup(id, issues));
+        }
+    }
     if p.content == BlockContent::ComeAndGo {
         // Planned for a later release (catalog C04); the signatures follow each other.
         issues.push(
@@ -127,9 +138,16 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params<'_>, issues: &mut Vec<Issue
         Count::Fixed(n) => n.max(1),
     };
 
-    // Simulate every scheme once.
+    // Simulate every scheme once. A further scheme of "Auto" that does not fold is left out.
     let mut simulated: BTreeMap<&AssetId, Vec<FoldLayout>> = BTreeMap::new();
-    for scheme in listed.iter().copied().chain([main]) {
+    let required = listed.len() + 1;
+    for (n, scheme) in listed
+        .iter()
+        .copied()
+        .chain([main])
+        .chain(extra.iter().copied())
+        .enumerate()
+    {
         if simulated.contains_key(&scheme.id) {
             continue;
         }
@@ -142,14 +160,66 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params<'_>, issues: &mut Vec<Issue
                         .arg("value", scheme.id.as_str())
                         .arg("reason", e.to_string()),
                 );
-                return Generated::default();
+                if n < required {
+                    return Generated::default();
+                }
             }
         }
     }
+    let margins = Margins::of(p.cell, ctx.binding());
+    let block = |scheme: &FoldScheme| -> (Block, Block) {
+        let layout = &simulated[&scheme.id][0];
+        let single = sheet_block(layout, &scheme.panels, trim, &margins, p.cell);
+        let head = layout
+            .front
+            .iter()
+            .chain(&layout.back)
+            .find(|c| c.folio == 1)
+            .map_or(Quadrant::R0, |c| c.head);
+        let block = n_up_block(&single, p.n_up, head, p.cell);
+        (single, block)
+    };
+    let per_sheet = (p.n_up.cols.max(1) * p.n_up.rows.max(1)) as usize;
 
-    // The plan: listed schemes, then the layout's scheme until every page has a place.
+    // The plan: listed schemes, or what the optimiser picks, then the layout's scheme until
+    // every page has a place.
     let needed = u32::try_from(ctx.assigned.len()).unwrap_or(u32::MAX);
     let mut plan: Vec<&FoldScheme> = listed;
+    if let SignaturePlan::Auto { small, weights, .. } = p.plan {
+        let fits = |scheme: &FoldScheme| {
+            let (_, b) = block(scheme);
+            ctx.room(b.split_gap)
+                .is_none_or(|r| b.size.w <= r.w + 1e-6 && b.size.h <= r.h + 1e-6)
+        };
+        let options: Vec<&FoldScheme> = [main]
+            .into_iter()
+            .chain(
+                extra
+                    .iter()
+                    .copied()
+                    .filter(|s| simulated.contains_key(&s.id) && fits(s)),
+            )
+            .collect();
+        if options.len() > 1 {
+            let capacities: Vec<u32> = options.iter().map(|s| s.pages * sheets).collect();
+            let costs = sigplan::Costs {
+                sheets,
+                per_sheet: u32::try_from(per_sheet).unwrap_or(1),
+                repeat: p.content == BlockContent::Repeat,
+                forms_per_sheet: match ctx.work_style {
+                    WorkStyle::WorkAndBack | WorkStyle::Perfecting => 2,
+                    _ => 1,
+                },
+                weights: *weights,
+            };
+            let counts = sigplan::optimise(needed, &capacities, &costs);
+            plan.extend(
+                sigplan::order(&counts, &capacities, *small, p.collect)
+                    .into_iter()
+                    .map(|i| options[i]),
+            );
+        }
+    }
     let mut capacity: u32 = plan.iter().map(|s| s.pages * sheets).sum();
     while capacity < needed {
         plan.push(main);
@@ -221,7 +291,6 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params<'_>, issues: &mut Vec<Issue
     };
 
     // One block per scheme: `n_up` signature sheets.
-    let margins = Margins::of(p.cell, ctx.binding());
     let mut blocks: Vec<Block> = Vec::new();
     let mut block_of: BTreeMap<&AssetId, usize> = BTreeMap::new();
     let mut grain_checked = false;
@@ -229,24 +298,16 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params<'_>, issues: &mut Vec<Issue
         if block_of.contains_key(&scheme.id) {
             continue;
         }
-        let layout = &simulated[&scheme.id][0];
-        let single = sheet_block(layout, &scheme.panels, trim, &margins, p.cell);
+        let (single, b) = block(scheme);
         if !grain_checked {
             grain_checked = true;
-            check_grain(ctx, scheme, layout, &single, issues);
+            check_grain(ctx, scheme, &simulated[&scheme.id][0], &single, issues);
         }
-        let head = layout
-            .front
-            .iter()
-            .chain(&layout.back)
-            .find(|c| c.folio == 1)
-            .map_or(Quadrant::R0, |c| c.head);
         block_of.insert(&scheme.id, blocks.len());
-        blocks.push(n_up_block(&single, p.n_up, head, p.cell));
+        blocks.push(b);
     }
 
     // Signature sheets in order, then printed sheets.
-    let per_sheet = (p.n_up.cols.max(1) * p.n_up.rows.max(1)) as usize;
     let mut out_sheets: Vec<GenSheet> = Vec::new();
     let mut signatures: Vec<GenSig> = Vec::new();
     let mut pending: Vec<(usize, u32)> = Vec::new();

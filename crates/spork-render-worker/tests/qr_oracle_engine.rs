@@ -568,7 +568,7 @@ fn saddle_stitch(name: &str, n: usize, scheme: &FoldScheme, sheet: (f64, f64)) {
             lip: Length::mm(0.0),
         })
         .layout(
-            signatures(scheme, Collect::Inserting, SignaturePlan::Auto),
+            signatures(scheme, Collect::Inserting, SignaturePlan::default()),
             sheet,
             WorkStyle::WorkAndBack,
         );
@@ -639,7 +639,7 @@ fn doubled_signatures(name: &str, style: WorkStyle, sheet: (f64, f64)) {
             milling: Length::mm(0.0),
         })
         .layout(
-            signatures(&f8(), Collect::Gathering, SignaturePlan::Auto),
+            signatures(&f8(), Collect::Gathering, SignaturePlan::default()),
             sheet,
             style,
         );
@@ -805,7 +805,7 @@ fn head_bound_signatures() {
             hole_margin: None,
         })
         .layout(
-            signatures(&f4(), Collect::Gathering, SignaturePlan::Auto),
+            signatures(&f4(), Collect::Gathering, SignaturePlan::default()),
             (500.0, 350.0),
             WorkStyle::WorkAndBack,
         );
@@ -821,7 +821,7 @@ fn sections_of_two_sheets() {
     let Some((fixture, analysis)) = book() else {
         return;
     };
-    let mut generator = signatures(&f8(), Collect::Gathering, SignaturePlan::Auto);
+    let mut generator = signatures(&f8(), Collect::Gathering, SignaturePlan::default());
     if let Generator::Signature {
         sheets_per_section, ..
     } = &mut generator
@@ -851,7 +851,7 @@ fn two_up_signatures() {
     let Some((fixture, analysis)) = book() else {
         return;
     };
-    let mut generator = signatures(&f8(), Collect::Gathering, SignaturePlan::Auto);
+    let mut generator = signatures(&f8(), Collect::Gathering, SignaturePlan::default());
     if let Generator::Signature {
         n_up,
         block_content,

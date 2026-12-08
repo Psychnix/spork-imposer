@@ -96,6 +96,8 @@
 | Platte / Plattenbezug | Plate / Plate offset | CTP-Ausgabe |
 | Duplex-Passerkorrektur | Duplex registration correction | Ausgleich des Passerversatzes zwischen Vorder- und Rückseite im Digitaldruck; Werte je Presse aus dem Passer-Testbogen |
 | Lage | Section / Quire | Ein oder mehrere Bogen, gesammelt und als Stapel gefalzt (Einzel-, Zweier-, Dreierlage) |
+| Signaturplan | Signature plan | Welche Falzschemata in welcher Reihenfolge die Seiten eines Teils aufnehmen; „Auto“ wählt sie nach Gewichten |
+| Kleine Lage | Small signature | Lage mit weniger Seiten als die größte Lage des Plans; ihr Platz ist Ende, Mitte oder Anfang |
 | Ergiebigkeit | Yield | Exemplare je Druckbogen |
 | Zuschuss | Overs / Makeready allowance | Zusätzliche Bogen für Einrichten und Ausschuss |
 | Druckauflage | Run length | Zu druckende Bogenzahl inklusive Zuschuss |

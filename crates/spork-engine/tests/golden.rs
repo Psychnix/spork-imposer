@@ -35,8 +35,8 @@ use spork_model::job::{
 use spork_model::layout::{
     BackPattern, BlankSlots, BlockAlignment, BlockContent, Collect, CreepAmount, CreepMethod,
     CreepSettings, DuplexMode, FillLastSheet, Generator, LeafIndex, NUpOrder, OrientationPolicy,
-    Pattern, SheetSizeSpec, SignaturePlan, SlotContent, SlotDef, SlotKey, SlotOverride,
-    SlotRotation, Spacing, StackOrder, StripCellParams, WorkStyle,
+    Pattern, PlanWeights, SheetSizeSpec, SignaturePlan, SlotContent, SlotDef, SlotKey,
+    SlotOverride, SlotRotation, SmallSignatures, Spacing, StackOrder, StripCellParams, WorkStyle,
 };
 use spork_model::library::{Coating, Paper, PaperThickness};
 use spork_model::marks::{Fold, FoldAxis, FoldDirection, FoldPart, FoldPosition, FoldScheme};
@@ -324,7 +324,7 @@ impl Sig {
             content: BlockContent::Successive,
             collect: Collect::Gathering,
             sheets: Count::Auto,
-            plan: SignaturePlan::Auto,
+            plan: SignaturePlan::default(),
             cell: open_spine(),
         }
     }
@@ -874,6 +874,18 @@ golden!(perfect_binding_mixed, {
         .impose()
 });
 
+golden!(sig_auto_plan_52, {
+    let mut sig = Sig::new(f16());
+    sig.plan = SignaturePlan::Auto {
+        schemes: vec![f8().id, f4().id],
+        small: SmallSignatures::Auto,
+        weights: PlanWeights::default(),
+    };
+    sig_job(52, &sig, &[f8(), f4()], (700.0, 500.0))
+        .binding(Binding::PerfectBound { milling: mm(3.0) })
+        .impose()
+});
+
 golden!(sig_sections_of_two_sheets, {
     let mut sig = Sig::new(f4());
     sig.sheets = Count::Fixed(2);
@@ -1123,7 +1135,7 @@ golden!(folded_single_panels_gate_8, {
         block_content: BlockContent::Repeat,
         collect: Collect::Gathering,
         sheets_per_section: Count::Auto,
-        signature_plan: SignaturePlan::Auto,
+        signature_plan: SignaturePlan::default(),
         cell: StripCellParams {
             cut_gutter_h: mm(6.0),
             cut_gutter_v: mm(6.0),
