@@ -82,6 +82,11 @@ pub const FILES: &[(Lang, &str, &str)] = &[
         include_str!("../../../resources/i18n/de/session.ftl"),
     ),
     (
+        Lang::De,
+        "app.ftl",
+        include_str!("../../../resources/i18n/de/app.ftl"),
+    ),
+    (
         Lang::En,
         "issues.ftl",
         include_str!("../../../resources/i18n/en/issues.ftl"),
@@ -95,6 +100,11 @@ pub const FILES: &[(Lang, &str, &str)] = &[
         Lang::En,
         "session.ftl",
         include_str!("../../../resources/i18n/en/session.ftl"),
+    ),
+    (
+        Lang::En,
+        "app.ftl",
+        include_str!("../../../resources/i18n/en/app.ftl"),
     ),
 ];
 

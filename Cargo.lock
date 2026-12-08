@@ -3921,6 +3921,19 @@ dependencies = [
 [[package]]
 name = "spork-app"
 version = "0.0.0"
+dependencies = [
+ "eframe",
+ "egui",
+ "spork-engine",
+ "spork-geom",
+ "spork-i18n",
+ "spork-ipc",
+ "spork-library",
+ "spork-model",
+ "spork-render",
+ "spork-session",
+ "uuid",
+]
 
 [[package]]
 name = "spork-automation"

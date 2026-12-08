@@ -46,6 +46,7 @@
 |---|---|---|
 | Ausschießen | Imposition | Seiten so auf Druckbögen anordnen, dass nach Druck/Falz/Schnitt die richtige Reihenfolge entsteht |
 | Auftrag / Job | Job | Eine Spork-Datei mit Quellen, Teilen, Layouts |
+| Durchstich-Viewer | Spike-through viewer | Einfache App aus M4: PDF öffnen, Vorlage wählen, Bögen ansehen, exportieren; dient der Sichtprüfung der Engine |
 | Produkt | Product | Ein Endprodukt des Auftrags mit Endformat, Bindung und Auflage; besteht aus Teilen |
 | Produktteil (Teil) | Part | Umschlag, Inhalt, Beilage … |
 | Layout (Ausschießschema) | Layout | Anordnungsregel für Seiten auf Bögen |
@@ -53,10 +54,12 @@
 | Form | Plate set / Form | Druckform (eine je Bogenseite, bei Umschlagen eine für beide) |
 | Nutzen | Slot / Up / Cell | Platz für eine Seite auf dem Bogen |
 | Belegungsmuster | Fill pattern | Regel, welche Seite in welchem Nutzen steht |
+| Step & Repeat | Step and repeat | Dieselbe Seite (oder ein Muster) in allen Nutzen eines Rasters, so viele wie auf den Bogen passen |
 | Freie Montage | Free placement | Nutzen von Hand gesetzt und gedreht, ohne Raster oder Falzschema |
 | Ausrichthilfen | Alignment guides | Beim Ziehen eingeblendete Linien an Kanten und Mitten benachbarter Objekte, mit Abstandsanzeige |
 | Falzbogen / Signatur | Signature | Gefalzter Bogenteil, der eine Lage des Produkts bildet |
 | Falzschema | Fold scheme | Falzfolge, z. B. F16-7 (JDF/CIP4) |
+| Folio-, Quart-, Oktavbogen | Folio, quarto, octavo signature | Falzbogen mit 4, 8 oder 16 Seiten (ein, zwei oder drei Falze im rechten Winkel) |
 | Endformat | Finished (trim) size | Format nach dem Beschnitt |
 | Anschnitt | Bleed | Über den Beschnitt hinausgehender Inhalt |
 | Beschnitt (Kopf/Fuß/Front) | Trim (head/foot/face) | Wegzuschneidender Rand |
