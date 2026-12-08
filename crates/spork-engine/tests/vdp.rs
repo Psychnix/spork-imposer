@@ -10,12 +10,12 @@ use std::sync::Arc;
 use common::{TestJob, id};
 use serde_json::json;
 use spork_engine::{Records, Table};
-use spork_geom::{Length, Point, Size};
+use spork_geom::{Length, Point, Side, Size};
 use spork_model::common::{Axis, Count, MarkId};
 use spork_model::imposed::{MarkGeom, PlacedMark};
 use spork_model::layout::{
-    BackPattern, BlankSlots, DuplexMode, FillLastSheet, Generator, NUpOrder, Pattern, SlotRotation,
-    Spacing, StackOrder, WorkStyle,
+    BackPattern, BlankSlots, DuplexMode, FillLastSheet, Generator, NUpOrder, Pattern, SlotKey,
+    SlotOverride, SlotRotation, Spacing, StackOrder, WorkStyle,
 };
 use spork_model::marks::{MarkDef, MarkDefRef, MarkInstance};
 use spork_model::{DataFormat, DataSource, ImposedJob, ImposedSheet, IssueCode, IssueLoc, Surface};
@@ -350,6 +350,43 @@ fn doubled_work_styles_are_refused() {
     let job = t.impose();
     assert_eq!(job.sheets.len(), 2);
     assert!(job.sheets.iter().all(|s| s.yield_per_sheet == 2));
+}
+
+/// A hidden slot would leave out the records of its position on every sheet: four records on
+/// 2 × 2 with one slot hidden would give three pieces. Front and back pages form one unit.
+#[test]
+fn hidden_slots_are_refused() {
+    for side in [Side::Front, Side::Back] {
+        let mut t = vdp(2, cut(2, 2, 1, true), Some(table(4)));
+        t.last_layout().sheet.work_style = WorkStyle::WorkAndBack;
+        t.last_layout().overrides.push(SlotOverride {
+            slot: SlotKey { side, index: 1 },
+            offset: Point::new(Length::ZERO, Length::ZERO),
+            rotation: None,
+            hidden: true,
+        });
+        let job = t.impose();
+        assert!(job.sheets.is_empty(), "{side:?}");
+        let found = issues_of(&job, IssueCode::InvalidValue);
+        assert_eq!(found.len(), 1, "{side:?}: {:?}", job.issues);
+        assert_eq!(arg(found[0], "field"), Some("variable_data"));
+        assert_eq!(arg(found[0], "reason"), Some("hidden_slots"));
+    }
+    // A shift alone keeps every record.
+    let mut t = vdp(2, cut(2, 2, 1, true), Some(table(4)));
+    t.last_layout().sheet.work_style = WorkStyle::WorkAndBack;
+    t.last_layout().overrides.push(SlotOverride {
+        slot: SlotKey {
+            side: Side::Front,
+            index: 1,
+        },
+        offset: Point::new(Length::mm(1.0), Length::ZERO),
+        rotation: None,
+        hidden: false,
+    });
+    let job = t.impose();
+    assert_eq!(job.sheets.len(), 1);
+    assert_eq!(job.sheets[0].yield_per_sheet, 4);
 }
 
 #[test]

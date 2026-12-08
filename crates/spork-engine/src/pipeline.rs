@@ -573,6 +573,15 @@ fn bind(
         );
         return None;
     }
+    // A hidden slot would leave out the records of its position on every sheet.
+    if layout.overrides.iter().any(|o| o.hidden) {
+        issues.push(
+            Issue::new(IssueCode::InvalidValue, at)
+                .arg("field", "variable_data")
+                .arg("reason", "hidden_slots"),
+        );
+        return None;
+    }
     let units = assigned.len().div_ceil(if duplex { 2 } else { 1 });
     if units > 1 {
         issues.push(
