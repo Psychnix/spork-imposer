@@ -10,7 +10,7 @@
 //! Everything here is plain data in a fixed order (ADR-0016). Results travel between processes
 //! and into the cache as JSON.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::io::{self, Read};
 
@@ -23,7 +23,7 @@ use crate::issue::{Issue, IssueCode, IssueLoc};
 
 /// Version of the analysis. Raise it whenever the analysis finds more or other things; cached
 /// results of another version are redone.
-pub const ANALYSIS_VERSION: u32 = 1;
+pub const ANALYSIS_VERSION: u32 = 2;
 
 /// SHA-256 (lowercase hex) and length of everything `reader` yields: the key of a source in the
 /// job ([`SourceDoc::sha256`](crate::SourceDoc::sha256)) and in the analysis cache.
@@ -86,6 +86,10 @@ pub struct SourceMeta {
     pub pages: Vec<PageMeta>,
     /// Spot colours of all pages, sorted by name, each name once.
     pub spot_colors: Vec<String>,
+    /// CMYK alternates of the spot colours whose full tint the file gives in CMYK, sorted by
+    /// name, each name once (the first definition); for colour bars (spec `engine-marken` 7.12).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spot_alternates: Vec<SpotAlternate>,
     /// Set if the source is a raster image wrapped into a one-page PDF (plan 6.1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<ImageSource>,
@@ -367,6 +371,16 @@ impl ColorFamily {
     }
 }
 
+/// The CMYK alternate of a spot colour's full tint.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpotAlternate {
+    /// Colorant name.
+    pub name: String,
+    /// Cyan, magenta, yellow and black, each 0 to 1.
+    pub cmyk: [f64; 4],
+}
+
 /// A spot colour as defined in the file.
 #[derive(Clone, Debug, PartialEq, PartialOrd, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -581,6 +595,29 @@ pub fn spot_names(pages: &[PageReport]) -> Vec<String> {
     names.into_iter().map(str::to_owned).collect()
 }
 
+/// CMYK alternates of the spot colours on `pages` whose full tint is given in CMYK, sorted by
+/// name; the first definition of a name counts.
+#[must_use]
+pub fn spot_alternates(pages: &[PageReport]) -> Vec<SpotAlternate> {
+    let mut found: BTreeMap<&str, [f64; 4]> = BTreeMap::new();
+    for spot in pages.iter().flat_map(|p| &p.colors.spots) {
+        let cmyk = matches!(
+            spot.alternate,
+            ColorFamily::DeviceCmyk | ColorFamily::IccCmyk
+        );
+        if let (true, Some(&[c, m, y, k])) = (cmyk, spot.full_tint.as_deref()) {
+            found.entry(spot.name.as_str()).or_insert([c, m, y, k]);
+        }
+    }
+    found
+        .into_iter()
+        .map(|(name, cmyk)| SpotAlternate {
+            name: name.to_owned(),
+            cmyk,
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -593,6 +630,7 @@ mod tests {
             size: 1,
             meta: SourceMeta {
                 pdf_version: "1.7".into(),
+                spot_alternates: Vec::new(),
                 pages: objects
                     .into_iter()
                     .map(|objects| PageMeta {
@@ -751,6 +789,16 @@ mod tests {
         assert_eq!(issues[0].code, IssueCode::SpotNameConflict);
         assert_eq!(issues[0].args["color"], "Gold");
         assert_eq!(spot_names(&analysis.report.pages), ["Gold"]);
+        // The first CMYK definition of a name counts; Lab alternates give none.
+        let silver = spot("Silber", ColorFamily::Lab, None);
+        let pages = [page(vec![silver]), analysis.report.pages[1].clone()];
+        assert_eq!(
+            spot_alternates(&pages),
+            [SpotAlternate {
+                name: "Gold".into(),
+                cmyk: [0.0, 0.3, 0.6, 0.1]
+            }]
+        );
     }
 
     #[test]

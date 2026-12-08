@@ -64,6 +64,7 @@ spork-geom = { path = "crates/spork-geom" }
 spork-expr = { path = "crates/spork-expr" }
 spork-model = { path = "crates/spork-model" }
 spork-library = { path = "crates/spork-library" }
+spork-barcode = { path = "crates/spork-barcode" }
 spork-i18n = { path = "crates/spork-i18n" }
 
 [profile.dev.package."*"]

@@ -38,6 +38,9 @@ pub struct Input<'a> {
     pub context: &'a RenderContext,
     /// Measures mark texts; the same fonts as the composition (spec `engine-marken` 9).
     pub measure: Arc<dyn TextMeasure>,
+    /// Analysis of the files of image and PDF marks, by the path the mark names (spec
+    /// `engine-marken` 7.13).
+    pub mark_files: &'a BTreeMap<String, SourceMeta>,
 }
 
 impl std::fmt::Debug for Input<'_> {
@@ -92,6 +95,7 @@ pub fn plan(input: &Input<'_>) -> ImposePlan {
         Arc::clone(&input.measure),
         &mut issues,
     );
+    marks.add_files(input.sources, input.mark_files);
     let mut taken: BTreeSet<PageId> = BTreeSet::new();
     let mut in_part: BTreeMap<Option<PartId>, u32> = BTreeMap::new();
     let mut sigs_in_part: BTreeMap<PartId, u32> = BTreeMap::new();
@@ -498,7 +502,7 @@ impl ImposePlan {
                 content: p.source.and_then(|_| p.clip.bounds()),
                 page: p.logical_page,
                 folio: p.folio,
-                source: p.source.map(|s| s.source),
+                source: p.source,
                 sig: fill.sig,
                 seq: fill.seq,
             })

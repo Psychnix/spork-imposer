@@ -159,3 +159,40 @@ fn qr_matches_an_independent_encoder() {
         }
     }
 }
+
+#[test]
+fn retail_and_stacked_symbologies_encode() {
+    let options = Options::default();
+    // Module widths of the retail codes without quiet zones: guards plus 7 modules a digit.
+    for (symbology, data, width) in [
+        (Symbology::Ean13, &b"400638133393"[..], Some(95.0)),
+        (Symbology::Ean8, b"9638507", Some(67.0)),
+        (Symbology::UpcA, b"03600029145", Some(95.0)),
+        (Symbology::Code39, b"SPORK-1", None),
+        (Symbology::Itf14, b"1234567890123", None),
+        (Symbology::Pdf417, b"Spork Imposer", None),
+        (Symbology::Aztec, b"Spork Imposer", None),
+    ] {
+        let symbol = encode(symbology, data, &options).expect("encode");
+        assert!(!symbol.rects.is_empty(), "{symbology:?}");
+        if let Some(w) = width {
+            assert!(
+                (symbol.width - w).abs() < 1e-9,
+                "{symbology:?}: {}",
+                symbol.width
+            );
+        }
+        assert_eq!(
+            symbology.is_linear(),
+            !matches!(symbology, Symbology::Pdf417 | Symbology::Aztec)
+        );
+        assert_inside(&symbol);
+    }
+    // Retail codes take digits only.
+    assert!(encode(Symbology::Ean13, b"ABC", &options).is_err());
+    // A zint number gives the same symbol as the named symbology.
+    assert_eq!(
+        encode(Symbology::Zint(20), b"abc123", &options).expect("zint 20"),
+        encode(Symbology::Code128, b"abc123", &options).expect("code 128")
+    );
+}

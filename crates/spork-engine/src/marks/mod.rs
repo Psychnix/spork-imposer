@@ -13,12 +13,15 @@ use std::sync::Arc;
 
 use spork_expr::{Chain, Context, DateTime, EvalOptions, Expression, MapContext, Value};
 use spork_geom::{Anchor9, EPS, Point, Quadrant, Rect, Side, Size, Transform};
+use spork_model::analysis::SourceMeta;
 use spork_model::common::{LayoutId, PageId, PartId, SourceId};
-use spork_model::imposed::{FoldLine, Line, MarkGeom, MarkOrigin, PlacedMark, Stroke};
+use spork_model::imposed::{
+    FoldLine, Line, MarkGeom, MarkOrigin, Path, PlacedMark, SourcePage, Stroke,
+};
 use spork_model::layout::{Layout, WorkStyle};
 use spork_model::marks::{
-    AnchorAt, MarkAnchor, MarkColor, MarkDef, MarkDefRef, MarkKind, RepeatRule, SheetFilter,
-    SideFilter, SlotAnchor, Stacking,
+    AnchorAt, MarkAnchor, MarkColor, MarkDef, MarkDefRef, MarkKind, MarkShift, PatchSource,
+    RepeatRule, SheetFilter, SideFilter, SlotAnchor, Stacking,
 };
 use spork_model::{Issue, IssueCode, IssueLoc, Job, LibrarySnapshots, RenderContext, SheetKey};
 
@@ -90,8 +93,8 @@ pub(crate) struct Piece {
     pub page: Option<PageId>,
     /// Page number.
     pub folio: Option<u32>,
-    /// Source of the page.
-    pub source: Option<SourceId>,
+    /// Source page shown.
+    pub source: Option<SourcePage>,
     /// Position in a signature; the index counts in the part.
     pub sig: Option<SigPos>,
     /// Running number in the layout.
@@ -154,6 +157,62 @@ pub(crate) struct SideCtx<'a> {
 struct Mark {
     origin: MarkOrigin,
     def: MarkDef,
+    /// The cutter registration mark this mark of a profile stands for: its visibility and
+    /// shift apply as well (spec 7.14).
+    gate: Option<Box<MarkDef>>,
+}
+
+impl Mark {
+    fn new(origin: MarkOrigin, def: MarkDef) -> Self {
+        Self {
+            origin,
+            def,
+            gate: None,
+        }
+    }
+
+    /// The definition and the cutter registration mark it stands for.
+    fn defs(&self) -> impl Iterator<Item = &MarkDef> {
+        std::iter::once(&self.def).chain(self.gate.as_deref())
+    }
+
+    /// The mark, or for a cutter registration mark the marks of its profile (spec 7.14).
+    fn expand(
+        self,
+        library: &LibrarySnapshots,
+        loc: &IssueLoc,
+        issues: &mut Vec<Issue>,
+    ) -> Vec<Self> {
+        let MarkKind::CutterRegistration { profile } = &self.def.kind else {
+            return vec![self];
+        };
+        let Some(set) = library.mark_sets.get(profile) else {
+            issues.push(
+                Issue::new(IssueCode::PresetMissing, loc.clone()).arg("id", profile.as_str()),
+            );
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for r in &set.marks {
+            match lookup(r, library) {
+                Ok(def) if matches!(def.kind, MarkKind::CutterRegistration { .. }) => issues.push(
+                    Issue::new(IssueCode::InvalidValue, loc.clone())
+                        .arg("field", "profile")
+                        .arg("reason", "a profile holds another cutter registration mark")
+                        .arg("id", def.id.as_str()),
+                ),
+                Ok(def) => out.push(Self {
+                    origin: self.origin.clone(),
+                    def,
+                    gate: Some(Box::new(self.def.clone())),
+                }),
+                Err(id) => {
+                    issues.push(Issue::new(IssueCode::PresetMissing, loc.clone()).arg("id", id));
+                }
+            }
+        }
+        out
+    }
 }
 
 /// What marks need of a layout.
@@ -192,6 +251,12 @@ pub(crate) struct MarkData {
     parts: BTreeMap<PartId, PartInfo>,
     files: BTreeMap<SourceId, String>,
     labels: BTreeMap<PageId, String>,
+    /// Spot colours of each source page that has any.
+    page_spots: BTreeMap<(SourceId, u32), Vec<String>>,
+    /// CMYK alternates of the spot colours, the first definition in source order.
+    alternates: BTreeMap<String, [f64; 4]>,
+    /// CropBox of every page of each image and PDF mark file.
+    forms: BTreeMap<String, Vec<Rect>>,
 }
 
 impl MarkData {
@@ -213,13 +278,13 @@ impl MarkData {
             };
             for (index, r) in (0u32..).zip(&set.marks) {
                 match lookup(r, library) {
-                    Ok(def) => sets.push(Mark {
-                        origin: MarkOrigin::Set {
+                    Ok(def) => {
+                        let origin = MarkOrigin::Set {
                             set: set_id.clone(),
                             index,
-                        },
-                        def,
-                    }),
+                        };
+                        sets.extend(Mark::new(origin, def).expand(library, &IssueLoc::Job, issues));
+                    }
                     Err(id) => issues
                         .push(Issue::new(IssueCode::PresetMissing, IssueLoc::Job).arg("id", id)),
                 }
@@ -264,6 +329,9 @@ impl MarkData {
             parts,
             files,
             labels,
+            page_spots: BTreeMap::new(),
+            alternates: BTreeMap::new(),
+            forms: BTreeMap::new(),
         }
     }
 
@@ -295,7 +363,7 @@ impl MarkData {
                     Ok(p) => p,
                     Err(reason) => {
                         issues.push(
-                            Issue::new(IssueCode::InvalidValue, loc)
+                            Issue::new(IssueCode::InvalidValue, loc.clone())
                                 .arg("field", "overrides")
                                 .arg("reason", reason),
                         );
@@ -303,13 +371,11 @@ impl MarkData {
                     }
                 }
             };
-            marks.push(Mark {
-                origin: MarkOrigin::Instance {
-                    layout: layout.id,
-                    id: inst.id,
-                },
-                def,
-            });
+            let origin = MarkOrigin::Instance {
+                layout: layout.id,
+                id: inst.id,
+            };
+            marks.extend(Mark::new(origin, def).expand(library, &loc, issues));
         }
         let press = layout
             .sheet
@@ -405,6 +471,39 @@ fn merge_patch(target: &mut serde_json::Value, patch: &serde_json::Value) {
 }
 
 /// The last component of a path, with either separator.
+impl MarkData {
+    /// Spot colours of the sources (colour bars) and page frames of the mark files (image and
+    /// PDF marks).
+    pub(crate) fn add_files(
+        &mut self,
+        sources: &BTreeMap<SourceId, SourceMeta>,
+        mark_files: &BTreeMap<String, SourceMeta>,
+    ) {
+        for (&id, meta) in sources {
+            for (index, page) in (0u32..).zip(&meta.pages) {
+                if !page.spot_colors.is_empty() {
+                    self.page_spots
+                        .insert((id, index), page.spot_colors.clone());
+                }
+            }
+            for alt in &meta.spot_alternates {
+                self.alternates.entry(alt.name.clone()).or_insert(alt.cmyk);
+            }
+        }
+        self.forms = mark_files
+            .iter()
+            .map(|(path, meta)| {
+                let crops = meta
+                    .pages
+                    .iter()
+                    .map(|p| p.boxes.crop.unwrap_or(p.boxes.media))
+                    .collect();
+                (path.clone(), crops)
+            })
+            .collect();
+    }
+}
+
 fn file_name(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
@@ -434,23 +533,25 @@ pub(crate) fn place(
         .collect();
     let (index, count) = data.sheet_position(sheet);
     for mark in data.sets.iter().chain(&layout.marks) {
-        let vis = &mark.def.visibility;
-        let sheet_ok = match vis.sheets {
-            SheetFilter::All => true,
-            SheetFilter::First => index == 0,
-            SheetFilter::Last => index + 1 == count,
-        };
-        let part_ok = vis.parts.is_empty() || sheet.part.is_some_and(|p| vis.parts.contains(&p));
-        if !sheet_ok || !part_ok {
+        let sheet_ok = mark.defs().all(|d| {
+            let vis = &d.visibility;
+            let sheet_ok = match vis.sheets {
+                SheetFilter::All => true,
+                SheetFilter::First => index == 0,
+                SheetFilter::Last => index + 1 == count,
+            };
+            sheet_ok && (vis.parts.is_empty() || sheet.part.is_some_and(|p| vis.parts.contains(&p)))
+        });
+        if !sheet_ok {
             continue;
         }
         let once = mark.def.repeat == RepeatRule::PerSheet;
         for (k, side) in sides.iter().enumerate() {
-            let allowed = match vis.sides {
+            let allowed = mark.defs().all(|d| match d.visibility.sides {
                 SideFilter::Both => true,
                 SideFilter::Front => side.side == Side::Front,
                 SideFilter::Back => side.side == Side::Back,
-            };
+            });
             if !allowed {
                 continue;
             }
@@ -549,10 +650,8 @@ impl Run<'_> {
     }
 
     fn fault(&mut self, f: &Fault) {
-        self.issue(
-            IssueCode::InvalidValue,
-            &[("field", f.field), ("reason", &f.reason)],
-        );
+        let args: Vec<(&str, &str)> = f.args.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        self.issue(f.code, &args);
     }
 
     fn run(&mut self) {
@@ -677,30 +776,35 @@ impl Run<'_> {
         }
     }
 
-    /// Whether the condition holds in `ctx`.
+    /// Whether the conditions hold in `ctx`.
     fn visible(&mut self, ctx: &dyn Context) -> bool {
-        let Some(cond) = &self.mark.def.visibility.condition else {
-            self.shown = true;
-            return true;
-        };
-        match cond.eval(ctx, &EvalOptions::default()) {
-            Ok(v) if v.is_truthy() => {
-                self.shown = true;
-                true
-            }
-            Ok(_) => false,
-            Err(e) => {
-                self.fault(&Fault::new("visibility.condition", e.to_string()));
-                false
+        let mark = self.mark;
+        for cond in mark.defs().filter_map(|d| d.visibility.condition.as_ref()) {
+            match cond.eval(ctx, &EvalOptions::default()) {
+                Ok(v) if v.is_truthy() => {}
+                Ok(_) => return false,
+                Err(e) => {
+                    self.fault(&Fault::new("visibility.condition", e.to_string()));
+                    return false;
+                }
             }
         }
+        self.shown = true;
+        true
     }
 
-    /// The shift in `ctx` (spec section 5).
+    /// The shift in `ctx` (spec section 5), with that of the cutter registration mark.
     fn shift(&mut self, ctx: &dyn Context) -> Point {
-        let Some(shift) = &self.mark.def.shift else {
-            return Point::new(0.0, 0.0);
-        };
+        let mark = self.mark;
+        mark.defs()
+            .filter_map(|d| d.shift.as_ref())
+            .map(|s| self.one_shift(s, ctx))
+            .fold(Point::new(0.0, 0.0), |a, b| {
+                Point::new(a.x + b.x, a.y + b.y)
+            })
+    }
+
+    fn one_shift(&mut self, shift: &MarkShift, ctx: &dyn Context) -> Point {
         let mut one = |e: &Option<Expression>, field: &'static str| -> f64 {
             let Some(e) = e else { return 0.0 };
             match e.eval(ctx, &EvalOptions::default()) {
@@ -850,6 +954,13 @@ impl Run<'_> {
             Frame::Box { rect, anchor, .. } => (anchor, Some(rect)),
             _ => (Anchor9::Center, None),
         };
+        let inks = match &def.kind {
+            MarkKind::ColorBar {
+                patches: PatchSource::FromAnalysis,
+                ..
+            } => self.inks(),
+            _ => Vec::new(),
+        };
         let cx = DrawCtx {
             measure: self.data.measure.0.as_ref(),
             vars: ctx,
@@ -857,6 +968,9 @@ impl Run<'_> {
             spine: site.spine,
             reference,
             offset: off,
+            inks: &inks,
+            forms: &self.data.forms,
+            back: self.side.side == Side::Back,
         };
         let drawn = match draw::draw(&def.kind, &cx) {
             Ok(Some(d)) => d,
@@ -948,14 +1062,34 @@ impl Run<'_> {
             }
             Some(printable)
         };
-        let color = self.color();
+        // The mark colour, for drawings without a colour of their own.
+        let mut mark_color: Option<MarkColor> = None;
+        let mut color = |run: &mut Self| mark_color.get_or_insert_with(|| run.color()).clone();
         for item in items {
             let geom = match item {
                 Drawing::Path { path, stroke, fill } => MarkGeom::Path {
                     path: path.transformed(t),
                     stroke: stroke.clone(),
                     fill: *fill,
+                    color: color(self),
+                },
+                Drawing::Patch { rect, color } => MarkGeom::Path {
+                    path: Path::rect(*rect).transformed(t),
+                    stroke: None,
+                    fill: true,
                     color: color.clone(),
+                },
+                Drawing::Barcode { modules, ctm, .. } => MarkGeom::Barcode {
+                    modules: modules.clone(),
+                    text: Vec::new(),
+                    text_size: None,
+                    color: color(self),
+                    ctm: ctm.then(t),
+                },
+                Drawing::Form { source, ctm, .. } => MarkGeom::Form {
+                    source: source.clone(),
+                    ctm: ctm.then(t),
+                    clip: None,
                 },
                 Drawing::Text {
                     runs,
@@ -967,13 +1101,26 @@ impl Run<'_> {
                     runs: runs.clone(),
                     font: font.clone(),
                     size: *size,
-                    color: color.clone(),
+                    color: color(self),
                     ctm: ctm.then(t),
                 },
             };
             let placed = self.placed(geom, clip);
             self.out.push(placed);
         }
+    }
+
+    /// The inks of the pages on this side, for colour bars from the analysis (7.12).
+    fn inks(&self) -> Vec<MarkColor> {
+        let spots = self
+            .side
+            .pieces
+            .iter()
+            .filter_map(|p| p.source)
+            .filter_map(|s| self.data.page_spots.get(&(s.source, s.page_index)))
+            .flatten()
+            .map(String::as_str);
+        draw::analysis_inks(spots, &self.data.alternates)
     }
 
     /// The colour of the mark; colour bars alone take one patch per separation.

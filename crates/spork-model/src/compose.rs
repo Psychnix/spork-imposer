@@ -329,6 +329,7 @@ mod tests {
             size: 1,
             meta: SourceMeta {
                 pdf_version: version.into(),
+                spot_alternates: Vec::new(),
                 pages: pages
                     .iter()
                     .map(|_| PageMeta {

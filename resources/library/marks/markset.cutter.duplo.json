@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "mark_set": {
+    "id": "markset.cutter.duplo",
+    "name": "Schneidesystem Duplo",
+    "marks": [
+      {
+        "kind": "inline",
+        "def": {
+          "id": "mark.cutter.duplo.feed",
+          "name": "Passermarke Einzugskante",
+          "kind": {
+            "kind": "shape",
+            "geom": {
+              "kind": "rect",
+              "size": {
+                "w": "10mm",
+                "h": "1mm"
+              }
+            },
+            "fill": true
+          },
+          "anchor": {
+            "kind": "sheet",
+            "anchor": "bottom_right",
+            "offset": {
+              "x": "5mm",
+              "y": "5mm"
+            }
+          },
+          "repeat": {
+            "kind": "per_side"
+          },
+          "visibility": {
+            "sides": "both",
+            "sheets": "all",
+            "parts": []
+          },
+          "rotation": 0,
+          "stacking": "above",
+          "color": {
+            "kind": "process",
+            "c": 0.0,
+            "m": 0.0,
+            "y": 0.0,
+            "k": 1.0
+          },
+          "overprint": false
+        }
+      }
+    ]
+  }
+}

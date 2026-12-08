@@ -1,0 +1,185 @@
+{
+  "schema_version": 1,
+  "mark_set": {
+    "id": "markset.cutter.summa-opos",
+    "name": "Schneidesystem Summa OPOS",
+    "marks": [
+      {
+        "kind": "inline",
+        "def": {
+          "id": "mark.cutter.summa-opos.bottom-left",
+          "name": "Passermarke links unten",
+          "kind": {
+            "kind": "shape",
+            "geom": {
+              "kind": "rect",
+              "size": {
+                "w": "5mm",
+                "h": "5mm"
+              }
+            },
+            "fill": true
+          },
+          "anchor": {
+            "kind": "layout_block",
+            "anchor": "bottom_left",
+            "offset": {
+              "x": "-10mm",
+              "y": "-10mm"
+            }
+          },
+          "repeat": {
+            "kind": "per_side"
+          },
+          "visibility": {
+            "sides": "both",
+            "sheets": "all",
+            "parts": []
+          },
+          "rotation": 0,
+          "stacking": "above",
+          "color": {
+            "kind": "process",
+            "c": 0.0,
+            "m": 0.0,
+            "y": 0.0,
+            "k": 1.0
+          },
+          "overprint": false
+        }
+      },
+      {
+        "kind": "inline",
+        "def": {
+          "id": "mark.cutter.summa-opos.bottom-right",
+          "name": "Passermarke rechts unten",
+          "kind": {
+            "kind": "shape",
+            "geom": {
+              "kind": "rect",
+              "size": {
+                "w": "5mm",
+                "h": "5mm"
+              }
+            },
+            "fill": true
+          },
+          "anchor": {
+            "kind": "layout_block",
+            "anchor": "bottom_right",
+            "offset": {
+              "x": "-10mm",
+              "y": "-10mm"
+            }
+          },
+          "repeat": {
+            "kind": "per_side"
+          },
+          "visibility": {
+            "sides": "both",
+            "sheets": "all",
+            "parts": []
+          },
+          "rotation": 0,
+          "stacking": "above",
+          "color": {
+            "kind": "process",
+            "c": 0.0,
+            "m": 0.0,
+            "y": 0.0,
+            "k": 1.0
+          },
+          "overprint": false
+        }
+      },
+      {
+        "kind": "inline",
+        "def": {
+          "id": "mark.cutter.summa-opos.top-right",
+          "name": "Passermarke rechts oben",
+          "kind": {
+            "kind": "shape",
+            "geom": {
+              "kind": "rect",
+              "size": {
+                "w": "5mm",
+                "h": "5mm"
+              }
+            },
+            "fill": true
+          },
+          "anchor": {
+            "kind": "layout_block",
+            "anchor": "top_right",
+            "offset": {
+              "x": "-10mm",
+              "y": "-10mm"
+            }
+          },
+          "repeat": {
+            "kind": "per_side"
+          },
+          "visibility": {
+            "sides": "both",
+            "sheets": "all",
+            "parts": []
+          },
+          "rotation": 0,
+          "stacking": "above",
+          "color": {
+            "kind": "process",
+            "c": 0.0,
+            "m": 0.0,
+            "y": 0.0,
+            "k": 1.0
+          },
+          "overprint": false
+        }
+      },
+      {
+        "kind": "inline",
+        "def": {
+          "id": "mark.cutter.summa-opos.top-left",
+          "name": "Passermarke links oben",
+          "kind": {
+            "kind": "shape",
+            "geom": {
+              "kind": "rect",
+              "size": {
+                "w": "5mm",
+                "h": "5mm"
+              }
+            },
+            "fill": true
+          },
+          "anchor": {
+            "kind": "layout_block",
+            "anchor": "top_left",
+            "offset": {
+              "x": "-10mm",
+              "y": "-10mm"
+            }
+          },
+          "repeat": {
+            "kind": "per_side"
+          },
+          "visibility": {
+            "sides": "both",
+            "sheets": "all",
+            "parts": []
+          },
+          "rotation": 0,
+          "stacking": "above",
+          "color": {
+            "kind": "process",
+            "c": 0.0,
+            "m": 0.0,
+            "y": 0.0,
+            "k": 1.0
+          },
+          "overprint": false
+        }
+      }
+    ]
+  }
+}

@@ -16,8 +16,8 @@ use spork_model::layout::{
 };
 use spork_model::library::MarkSet;
 use spork_model::marks::{
-    Fold, FoldAxis, FoldDirection, FoldPart, FoldPosition, FoldScheme, MarkDef, MarkDefRef,
-    MarkInstance,
+    Fold, FoldAxis, FoldDirection, FoldPart, FoldPosition, FoldScheme, MarkColor, MarkDef,
+    MarkDefRef, MarkInstance,
 };
 use spork_model::{AssetId, ImposedJob, IssueCode, IssueLoc, Surface};
 
@@ -866,6 +866,412 @@ fn builtin_mark_sets_resolve_cleanly() {
                 line.starts_with("Test · Inhalt · Bogen 1/3 · Vorderseite"),
                 "{line}"
             );
+        }
+    }
+}
+
+/// Module area of a barcode mark on the sheet.
+fn code_area(m: &PlacedMark) -> Rect {
+    match &m.geom {
+        MarkGeom::Barcode { modules, ctm, .. } => {
+            ctm.apply_rect(modules.bounds().expect("modules"))
+        }
+        other => panic!("no barcode: {other:?}"),
+    }
+}
+
+#[test]
+fn barcodes_fill_their_box_inside_the_quiet_zone() {
+    let mut t = TestJob::new(1, (90.0, 50.0), 0.0).layout(
+        grid(1, 1, (90.0, 50.0), 0.0, Quadrant::R0),
+        (300.0, 200.0),
+        WorkStyle::Simplex,
+    );
+    let code = |symbology: &str, data: &str, (w, h): (f64, f64), anchor: &str| {
+        json!({
+            "id": "test.barcode", "name": "Code",
+            "kind": { "kind": "barcode", "symbology": { "kind": symbology }, "data": data,
+                      "size": { "w": format!("{w}mm"), "h": format!("{h}mm") }, "quiet_zone": "1mm" },
+            "anchor": { "kind": "printable_area", "anchor": anchor },
+            "repeat": { "kind": "per_side" }
+        })
+    };
+    add(
+        &mut t,
+        1,
+        code("qr", "Bogen {sheet.index}", (20.0, 10.0), "bottom_left"),
+    );
+    add(
+        &mut t,
+        2,
+        code(
+            "code128",
+            "S{sheet.index}/{sheet.count}",
+            (40.0, 10.0),
+            "top_left",
+        ),
+    );
+    add(
+        &mut t,
+        3,
+        code("ean13", "ABC", (40.0, 10.0), "bottom_right"),
+    );
+    add(&mut t, 4, code("qr", "x", (2.0, 2.0), "top_right"));
+    let job = t.impose();
+    let sheet = &job.sheets[0];
+    let p = sheet.printable_rect;
+    assert_eq!(sheet.front.marks.len(), 2, "{:?}", job.issues);
+    // Two-dimensional: square modules, as high as the code area and centred in it.
+    let qr = code_area(&sheet.front.marks[0]);
+    assert!(
+        approx(qr.height(), 8.0 * MM) && approx(qr.width(), 8.0 * MM),
+        "{qr:?}"
+    );
+    assert!(
+        approx(qr.x0, p.x0 + 6.0 * MM) && approx(qr.y0, p.y0 + 1.0 * MM),
+        "{qr:?}"
+    );
+    // Linear: the bars fill the code area.
+    let bars = code_area(&sheet.front.marks[1]);
+    assert!(
+        approx(bars.x0, p.x0 + MM) && approx(bars.x1, p.x0 + 39.0 * MM),
+        "{bars:?}"
+    );
+    assert!(
+        approx(bars.y1, p.y1 - MM) && approx(bars.y0, p.y1 - 9.0 * MM),
+        "{bars:?}"
+    );
+    // Letters in an EAN-13 and a code without room are reported; those marks are left out.
+    let faults: Vec<&str> = job
+        .issues
+        .iter()
+        .filter(|i| i.code == IssueCode::InvalidValue)
+        .filter_map(|i| i.args.get("field").map(String::as_str))
+        .collect();
+    assert_eq!(faults, ["data", "quiet_zone"]);
+}
+
+#[test]
+fn colour_bars_show_the_inks_of_the_side() {
+    let mut t = TestJob::new(1, (90.0, 50.0), 0.0).layout(
+        grid(1, 1, (90.0, 50.0), 0.0, Quadrant::R0),
+        (300.0, 200.0),
+        WorkStyle::Simplex,
+    );
+    let meta = t.sources.values_mut().next().expect("source");
+    meta.pages[0].spot_colors = vec!["Gold".into()];
+    meta.spot_alternates = vec![spork_model::analysis::SpotAlternate {
+        name: "Gold".into(),
+        cmyk: [0.0, 0.2, 0.6, 0.1],
+    }];
+    add(
+        &mut t,
+        1,
+        json!({
+            "id": "test.bar", "name": "Farbkontrollstreifen",
+            "kind": { "kind": "color_bar", "patches": { "kind": "from_analysis" },
+                      "patch_size": { "w": "5mm", "h": "4mm" }, "tint_steps": [50.0], "gray_balance": true },
+            "anchor": { "kind": "printable_area", "anchor": "bottom_left" },
+            "repeat": { "kind": "per_side" },
+            "color": { "kind": "per_separation" }
+        }),
+    );
+    add(
+        &mut t,
+        2,
+        json!({
+            "id": "test.listed", "name": "Liste",
+            "kind": { "kind": "color_bar", "patches": { "kind": "list", "colors": [{ "kind": "per_separation" }] },
+                      "patch_size": { "w": "5mm", "h": "4mm" } },
+            "anchor": { "kind": "printable_area", "anchor": "top_left" },
+            "repeat": { "kind": "per_side" }
+        }),
+    );
+    let job = t.impose();
+    let sheet = &job.sheets[0];
+    let colors: Vec<String> = sheet
+        .front
+        .marks
+        .iter()
+        .map(|m| match &m.geom {
+            MarkGeom::Path { color, .. } => match color {
+                MarkColor::Process { c, m, y, k } => format!("{c}/{m}/{y}/{k}"),
+                MarkColor::Spot { name, tint, .. } => format!("{name} {tint}"),
+                other => format!("{other:?}"),
+            },
+            other => panic!("no patch: {other:?}"),
+        })
+        .collect();
+    assert_eq!(
+        colors,
+        [
+            "1/0/0/0",
+            "0.5/0/0/0",
+            "0/1/0/0",
+            "0/0.5/0/0",
+            "0/0/1/0",
+            "0/0/0.5/0",
+            "0/0/0/1",
+            "0/0/0/0.5",
+            "0.5/0.4/0.4/0",
+            "Gold 1",
+            "Gold 0.5"
+        ]
+    );
+    let p = sheet.printable_rect;
+    for (i, m) in sheet.front.marks.iter().enumerate() {
+        let r = path_bounds(m);
+        assert!(approx(r.x0, p.x0 + 5.0 * MM * i as f64) && approx(r.height(), 4.0 * MM));
+    }
+    let MarkGeom::Path { color: gold, .. } = &sheet.front.marks[9].geom else {
+        panic!("no patch")
+    };
+    assert!(
+        matches!(gold, MarkColor::Spot { alt_cmyk, .. } if alt_cmyk.iter().zip([0.0, 0.2, 0.6, 0.1]).all(|(a, b)| approx(*a, b)))
+    );
+    assert_eq!(
+        job.issues
+            .iter()
+            .filter_map(|i| i.args.get("field").map(String::as_str))
+            .collect::<Vec<_>>(),
+        ["patches"]
+    );
+}
+
+#[test]
+fn image_and_pdf_marks_place_the_file_at_its_size() {
+    use spork_model::analysis::{PageMeta, SourceMeta};
+    let mut t = TestJob::new(1, (90.0, 50.0), 0.0).layout(
+        grid(1, 1, (90.0, 50.0), 0.0, Quadrant::R0),
+        (300.0, 200.0),
+        WorkStyle::WorkAndBack,
+    );
+    let page = |crop: Rect| PageMeta {
+        boxes: spork_geom::PageBoxes {
+            crop: Some(crop),
+            ..spork_geom::PageBoxes::media_only(Rect::new(0.0, 0.0, 200.0, 200.0))
+        },
+        spot_colors: Vec::new(),
+        objects: None,
+    };
+    t.mark_files.insert(
+        "/marks/logo.pdf".into(),
+        SourceMeta {
+            pdf_version: "1.7".into(),
+            spot_alternates: Vec::new(),
+            pages: vec![
+                page(Rect::new(0.0, 0.0, 50.0, 50.0)),
+                page(Rect::new(10.0, 20.0, 110.0, 70.0)),
+            ],
+            spot_colors: Vec::new(),
+            image: None,
+        },
+    );
+    let mark = |kind: serde_json::Value| {
+        json!({
+            "id": "test.file", "name": "Datei", "kind": kind,
+            "anchor": { "kind": "printable_area", "anchor": "bottom_left" },
+            "repeat": { "kind": "per_side" }
+        })
+    };
+    add(
+        &mut t,
+        1,
+        mark(
+            json!({ "kind": "pdf_mark", "source": "/marks/logo.pdf", "page": 2, "back": "mirrored" }),
+        ),
+    );
+    add(
+        &mut t,
+        2,
+        mark(json!({ "kind": "image", "path": "/marks/missing.png" })),
+    );
+    add(
+        &mut t,
+        3,
+        mark(json!({ "kind": "pdf_mark", "source": "/marks/logo.pdf", "page": 3 })),
+    );
+    let job = t.impose();
+    let sheet = &job.sheets[0];
+    let form = |m: &PlacedMark| match &m.geom {
+        MarkGeom::Form { source, ctm, .. } => (source.clone(), *ctm),
+        other => panic!("no form: {other:?}"),
+    };
+    let p = sheet.printable_rect;
+    let (source, front) = form(&sheet.front.marks[0]);
+    assert_eq!(
+        source,
+        spork_model::imposed::FormSource::Pdf {
+            path: "/marks/logo.pdf".into(),
+            page: 1
+        }
+    );
+    // The CropBox corner lands on the anchor point; the back shows the page mirrored.
+    let a = front.apply(Point::new(10.0, 20.0));
+    assert!(approx(a.x, p.x0) && approx(a.y, p.y0), "{a:?}");
+    let back_marks = &sheet.back.as_ref().expect("back").marks;
+    let (_, back) = form(&back_marks[0]);
+    let pb = sheet.printable_rect;
+    let b = back.apply(Point::new(10.0, 20.0));
+    assert!(approx(b.x, pb.x0 + 100.0) && approx(b.y, pb.y0), "{b:?}");
+    assert_eq!(sheet.front.marks.len(), 1);
+    let found: Vec<(IssueCode, Option<&str>)> = job
+        .issues
+        .iter()
+        .map(|i| (i.code, i.args.get("path").map(String::as_str)))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (IssueCode::SourceMissing, Some("/marks/missing.png")),
+            (IssueCode::PageIndexOutOfRange, Some("/marks/logo.pdf")),
+        ]
+    );
+}
+
+#[test]
+fn cutter_registration_places_the_marks_of_its_profile() {
+    let mut t = TestJob::new(1, (90.0, 50.0), 0.0).layout(
+        grid(1, 1, (90.0, 50.0), 0.0, Quadrant::R0),
+        (300.0, 200.0),
+        WorkStyle::WorkAndBack,
+    );
+    let square = |anchor: &str| MarkDefRef::Inline {
+        def: Box::new(def(json!({
+            "id": "test.square", "name": "Quadrat",
+            "kind": { "kind": "shape", "geom": { "kind": "rect", "size": { "w": "3mm", "h": "3mm" } }, "fill": true },
+            "anchor": { "kind": "printable_area", "anchor": anchor },
+            "repeat": { "kind": "per_side" }
+        }))),
+    };
+    let profile = AssetId::new("markset.cutter.test").expect("id");
+    t.library.mark_sets.insert(
+        profile.clone(),
+        MarkSet {
+            id: profile.clone(),
+            name: "Schneidesystem".into(),
+            marks: vec![square("bottom_left"), square("top_right")],
+        },
+    );
+    let nested = AssetId::new("markset.cutter.nested").expect("id");
+    t.library.mark_sets.insert(
+        nested.clone(),
+        MarkSet {
+            id: nested.clone(),
+            name: "Verschachtelt".into(),
+            marks: vec![MarkDefRef::Inline {
+                def: Box::new(def(json!({
+                    "id": "test.inner", "name": "Innen",
+                    "kind": { "kind": "cutter_registration", "profile": "markset.cutter.test" },
+                    "anchor": { "kind": "sheet", "anchor": "center" },
+                    "repeat": { "kind": "per_side" }
+                }))),
+            }],
+        },
+    );
+    let cutter = |n: u128, profile: &str| {
+        json!({
+            "id": format!("test.cutter{n}"), "name": "Passermarken",
+            "kind": { "kind": "cutter_registration", "profile": profile },
+            "anchor": { "kind": "sheet", "anchor": "center" },
+            "repeat": { "kind": "per_side" },
+            "visibility": { "sides": "front", "sheets": "all", "parts": [] },
+            "shift": { "x": "2mm" }
+        })
+    };
+    let mark = add(&mut t, 1, cutter(1, "markset.cutter.test"));
+    add(&mut t, 2, cutter(2, "markset.cutter.missing"));
+    add(&mut t, 3, cutter(3, "markset.cutter.nested"));
+    let job = t.impose();
+    let sheet = &job.sheets[0];
+    let p = sheet.printable_rect;
+    // Both profile marks, only on the front, shifted by the registration mark.
+    assert_eq!(sheet.front.marks.len(), 2);
+    assert!(sheet.back.as_ref().expect("back").marks.is_empty());
+    let first = path_bounds(&sheet.front.marks[0]);
+    assert!(approx(first.x0, p.x0 + 2.0 * MM), "{first:?}");
+    let second = path_bounds(&sheet.front.marks[1]);
+    assert!(approx(second.x1, p.x1 - 2.0 * MM), "{second:?}");
+    assert_eq!(
+        sheet.front.marks[0].origin,
+        MarkOrigin::Instance {
+            layout: common::layout_id(0),
+            id: mark
+        }
+    );
+    let found: Vec<(IssueCode, Option<&str>)> = job
+        .issues
+        .iter()
+        .map(|i| {
+            (
+                i.code,
+                i.args.get("field").or(i.args.get("id")).map(String::as_str),
+            )
+        })
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (IssueCode::PresetMissing, Some("markset.cutter.missing")),
+            (IssueCode::InvalidValue, Some("profile")),
+        ]
+    );
+}
+
+/// The built-in cutter profiles place their marks clear of the block, in the printable area.
+#[test]
+fn builtin_cutter_profiles_frame_the_block() {
+    let library = spork_library::Library::builtin();
+    for (profile, count) in [
+        ("generic", 4),
+        ("duplo", 1),
+        ("kongsberg", 4),
+        ("mimaki", 8),
+        ("summa-opos", 4),
+        ("zuend", 4),
+    ] {
+        let mut t = TestJob::new(4, (90.0, 50.0), 0.0).layout(
+            grid(2, 2, (90.0, 50.0), 0.0, Quadrant::R0),
+            (320.0, 220.0),
+            WorkStyle::Simplex,
+        );
+        for asset in library.list(spork_model::AssetKind::MarkSet) {
+            t.library.insert(asset.doc.clone());
+        }
+        add(
+            &mut t,
+            1,
+            json!({
+                "id": "test.cutter", "name": "Passermarken",
+                "kind": { "kind": "cutter_registration", "profile": format!("markset.cutter.{profile}") },
+                "anchor": { "kind": "sheet", "anchor": "center" },
+                "repeat": { "kind": "per_side" }
+            }),
+        );
+        let job = t.impose();
+        assert!(job.issues.is_empty(), "{profile}: {:?}", job.issues);
+        let side = &job.sheets[0].front;
+        assert_eq!(side.marks.len(), count, "{profile}");
+        let block = side
+            .placements
+            .iter()
+            .map(|p| p.trim_rect)
+            .reduce(Rect::union)
+            .expect("pages");
+        for m in &side.marks {
+            let r = path_bounds(m);
+            assert!(
+                r.intersect(block).is_none_or(Rect::is_empty),
+                "{profile}: {r:?}"
+            );
+        }
+        if profile == "mimaki" {
+            // Both arms of the lower left angle meet 5 mm outside the corner of the block.
+            let (h, v) = (path_bounds(&side.marks[0]), path_bounds(&side.marks[1]));
+            for r in [h, v] {
+                assert!(approx(r.x0, block.x0 - 5.0 * MM) && approx(r.y0, block.y0 - 5.0 * MM));
+            }
+            assert!(approx(h.width(), 10.0 * MM) && approx(v.height(), 10.0 * MM));
         }
     }
 }

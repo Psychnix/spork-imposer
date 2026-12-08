@@ -48,6 +48,8 @@ pub struct TestJob {
     pub sources: BTreeMap<SourceId, SourceMeta>,
     pub library: LibrarySnapshots,
     pub context: RenderContext,
+    /// Analysis of mark files by path.
+    pub mark_files: BTreeMap<String, SourceMeta>,
 }
 
 impl TestJob {
@@ -72,6 +74,7 @@ impl TestJob {
         let b = bleed_mm * MM;
         let meta = SourceMeta {
             pdf_version: "1.7".into(),
+            spot_alternates: Vec::new(),
             pages: (0..pages)
                 .map(|_| PageMeta {
                     boxes: PageBoxes {
@@ -113,6 +116,7 @@ impl TestJob {
             sources,
             library: LibrarySnapshots::default(),
             context: RenderContext::default(),
+            mark_files: BTreeMap::new(),
         }
     }
 
@@ -156,6 +160,7 @@ impl TestJob {
             library: &self.library,
             context: &self.context,
             measure: std::sync::Arc::new(MonoMeasure),
+            mark_files: &self.mark_files,
         })
     }
 

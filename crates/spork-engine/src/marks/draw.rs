@@ -2,10 +2,16 @@
 
 //! Drawings of the mark kinds in mark space (spec section 7).
 
+use std::collections::BTreeMap;
+
 use spork_expr::{Context, EvalOptions, Template};
 use spork_geom::{Anchor9, EPS, Edge, Point, Rect, Size, Transform};
-use spork_model::imposed::{Path, PathSeg, Stroke, TextRun};
-use spork_model::marks::{MarkKind, RegistrationStyle, ShapeGeom, TextAlign, TextFit};
+use spork_model::IssueCode;
+use spork_model::imposed::{FormSource, Path, PathSeg, Stroke, TextRun};
+use spork_model::marks::{
+    BackMode, MarkColor, MarkKind, PatchSource, RegistrationStyle, ShapeGeom, Symbology, TextAlign,
+    TextFit,
+};
 
 use super::{LineMetrics, TextMeasure};
 
@@ -25,6 +31,10 @@ const MIN_SIZE: f64 = 1.0;
 const MM: f64 = 72.0 / 25.4;
 /// Font of collating mark texts.
 const COLLATING_FONT: &str = "Inter";
+/// Magenta and yellow of a grey balance patch per unit of cyan (50/40/40).
+const GRAY_BALANCE: f64 = 0.8;
+/// Alternate of a spot colour whose definition the analysis did not give.
+const UNKNOWN_ALTERNATE: [f64; 4] = [0.0, 0.0, 0.0, 1.0];
 
 /// One drawing in mark space.
 #[derive(Clone, Debug, PartialEq)]
@@ -45,6 +55,25 @@ pub(super) enum Drawing {
         /// Box of the lines in text space.
         bounds: Rect,
     },
+    /// A filled rectangle in a colour of its own (colour bar patches).
+    Patch { rect: Rect, color: MarkColor },
+    /// Barcode modules.
+    Barcode {
+        /// Modules in barcode space (modules, y up).
+        modules: Path,
+        /// Barcode space to mark space.
+        ctm: Transform,
+        /// Mark rectangle with the quiet zone, in mark space.
+        bounds: Rect,
+    },
+    /// A file placed as form.
+    Form {
+        source: FormSource,
+        /// Form space to mark space.
+        ctm: Transform,
+        /// The page in mark space.
+        bounds: Rect,
+    },
 }
 
 impl Drawing {
@@ -57,6 +86,8 @@ impl Drawing {
                     .map(|r| Rect::new(r.x0 - half, r.y0 - half, r.x1 + half, r.y1 + half))
             }
             Self::Text { ctm, bounds, .. } => Some(ctm.apply_rect(*bounds)),
+            Self::Patch { rect, .. } => Some(*rect),
+            Self::Barcode { bounds, .. } | Self::Form { bounds, .. } => Some(*bounds),
         }
     }
 }
@@ -69,18 +100,19 @@ pub(super) struct Drawn {
     pub absolute: bool,
 }
 
-/// A reason a mark cannot be drawn: `E_INVALID_VALUE` with field and reason.
+/// A reason a mark cannot be drawn: an issue code with its arguments.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Fault {
-    pub field: &'static str,
-    pub reason: String,
+    pub code: IssueCode,
+    pub args: Vec<(&'static str, String)>,
 }
 
 impl Fault {
+    /// `E_INVALID_VALUE` with the field and the reason.
     pub(super) fn new(field: &'static str, reason: impl Into<String>) -> Self {
         Self {
-            field,
-            reason: reason.into(),
+            code: IssueCode::InvalidValue,
+            args: vec![("field", field.to_owned()), ("reason", reason.into())],
         }
     }
 }
@@ -97,6 +129,12 @@ pub(super) struct DrawCtx<'a> {
     pub reference: Option<Rect>,
     /// Inward offset, for strips.
     pub offset: Point,
+    /// Process and spot colours of the side, for colour bars from the analysis.
+    pub inks: &'a [MarkColor],
+    /// CropBox of every page of the mark files, by path.
+    pub forms: &'a BTreeMap<String, Vec<Rect>>,
+    /// The mark is on the back of the sheet.
+    pub back: bool,
 }
 
 /// The drawing of `kind`; `Ok(None)` when there is nothing to draw.
@@ -251,12 +289,277 @@ pub(super) fn draw(kind: &MarkKind, cx: &DrawCtx<'_>) -> Result<Option<Drawn>, F
         MarkKind::Crop { .. } | MarkKind::Bleed { .. } | MarkKind::Fold { .. } => {
             unreachable!("strokes are drawn by the strokes module")
         }
-        MarkKind::ColorBar { .. }
-        | MarkKind::Barcode { .. }
-        | MarkKind::Image { .. }
-        | MarkKind::PdfMark { .. }
-        | MarkKind::CutterRegistration { .. } => Ok(None),
+        MarkKind::Barcode {
+            symbology,
+            data,
+            size,
+            quiet_zone,
+        } => {
+            let text = render(data, cx.vars)?;
+            barcode(*symbology, &text, size.to_pt(), quiet_zone.to_pt()).map(|d| drawn(vec![d]))?
+        }
+        MarkKind::ColorBar {
+            patches,
+            patch_size,
+            tint_steps,
+            gray_balance,
+        } => {
+            let inks = match patches {
+                PatchSource::FromAnalysis => cx.inks.to_vec(),
+                PatchSource::List { colors } => {
+                    if colors.iter().any(|c| matches!(c, MarkColor::PerSeparation)) {
+                        return Err(Fault::new(
+                            "patches",
+                            "a listed colour cannot be one patch per separation",
+                        ));
+                    }
+                    colors.clone()
+                }
+            };
+            drawn(color_bar(
+                &inks,
+                patch_size.to_pt(),
+                tint_steps,
+                *gray_balance,
+            ))
+        }
+        MarkKind::Image { path, back } => {
+            form(cx, FormSource::Image { path: path.clone() }, path, 1, *back)
+                .map(|d| drawn(vec![d]))?
+        }
+        MarkKind::PdfMark { source, page, back } => form(
+            cx,
+            FormSource::Pdf {
+                path: source.clone(),
+                page: page.saturating_sub(1),
+            },
+            source,
+            *page,
+            *back,
+        )
+        .map(|d| drawn(vec![d]))?,
+        // The marks of the profile take its place when the marks are loaded.
+        MarkKind::CutterRegistration { .. } => Ok(None),
     }
+}
+
+/// A barcode in the rectangle (0, 0)–`size` with the quiet zone on every side (7.11).
+fn barcode(symbology: Symbology, text: &str, size: Size, quiet: f64) -> Result<Drawing, Fault> {
+    use spork_barcode::Symbology as Zint;
+    let zint = match symbology {
+        Symbology::Code128 => Zint::Code128,
+        Symbology::Ean13 => Zint::Ean13,
+        Symbology::Ean8 => Zint::Ean8,
+        Symbology::UpcA => Zint::UpcA,
+        Symbology::Code39 => Zint::Code39,
+        Symbology::Itf14 => Zint::Itf14,
+        Symbology::DataMatrix => Zint::DataMatrix,
+        Symbology::Qr => Zint::Qr,
+        Symbology::Pdf417 => Zint::Pdf417,
+        Symbology::Aztec => Zint::Aztec,
+        Symbology::Other { zint } => Zint::Zint(zint),
+    };
+    let inner = Size::new(size.w - 2.0 * quiet, size.h - 2.0 * quiet);
+    if inner.w <= EPS || inner.h <= EPS {
+        return Err(Fault::new("quiet_zone", "no room left for the code"));
+    }
+    let symbol = spork_barcode::encode(zint, text.as_bytes(), &spork_barcode::Options::default())
+        .map_err(|e| Fault::new("data", e.to_string()))?;
+    let (sw, sh) = (symbol.width, symbol.height);
+    if sw <= 0.0 || sh <= 0.0 {
+        return Err(Fault::new("data", "empty symbol"));
+    }
+    let ctm = if zint.is_linear() {
+        Transform::new(inner.w / sw, 0.0, 0.0, inner.h / sh, quiet, quiet)
+    } else {
+        let k = (inner.w / sw).min(inner.h / sh);
+        Transform::new(
+            k,
+            0.0,
+            0.0,
+            k,
+            quiet + (inner.w - k * sw) / 2.0,
+            quiet + (inner.h - k * sh) / 2.0,
+        )
+    };
+    // Zint measures from the top left, y down.
+    let up = |x: f64, y: f64| Point::new(x, sh - y);
+    let mut segs = Vec::new();
+    for r in &symbol.rects {
+        segs.extend(Path::rect(Rect::new(r.x, sh - r.y - r.height, r.x + r.width, sh - r.y)).0);
+    }
+    for c in &symbol.circles {
+        let centre = up(c.x, c.y);
+        let outer = c.diameter / 2.0 + c.ring_width / 2.0;
+        let disc = |r: f64| Rect::new(centre.x - r, centre.y - r, centre.x + r, centre.y + r);
+        segs.extend(ellipse(disc(outer)));
+        if c.ring_width > 0.0 {
+            // The hole runs the other way round, so that non-zero filling leaves it open.
+            segs.extend(reversed(&ellipse(disc(outer - c.ring_width))));
+        }
+    }
+    for h in &symbol.hexagons {
+        let centre = up(h.x, h.y);
+        // Corner radius from the inscribed diameter; apex at the top for rotation 0.
+        let r = h.diameter / 3f64.sqrt();
+        let points: Vec<Point> = (0..6)
+            .map(|i| {
+                let a = f64::from(90 - h.rotation + 60 * i).to_radians();
+                Point::new(centre.x + r * a.cos(), centre.y + r * a.sin())
+            })
+            .collect();
+        segs.extend(polygon(&points).0);
+    }
+    Ok(Drawing::Barcode {
+        modules: Path(segs),
+        ctm,
+        bounds: Rect::new(0.0, 0.0, size.w, size.h),
+    })
+}
+
+/// The patches of a colour bar, left to right (7.12).
+fn color_bar(inks: &[MarkColor], patch: Size, steps: &[f64], gray_balance: bool) -> Vec<Drawing> {
+    let mut colors: Vec<MarkColor> = Vec::new();
+    for ink in inks {
+        colors.push(ink.clone());
+        colors.extend(steps.iter().map(|&t| tinted(ink, t / 100.0)));
+        let black = matches!(ink, MarkColor::Process { c, m, y, k }
+            if *c == 0.0 && *m == 0.0 && *y == 0.0 && *k > 0.0);
+        if gray_balance && black {
+            let gray = |t: f64| MarkColor::Process {
+                c: t,
+                m: GRAY_BALANCE * t,
+                y: GRAY_BALANCE * t,
+                k: 0.0,
+            };
+            if steps.is_empty() {
+                colors.push(gray(0.5));
+            } else {
+                colors.extend(steps.iter().map(|&t| gray(t / 100.0)));
+            }
+        }
+    }
+    (0u32..)
+        .zip(colors)
+        .map(|(i, color)| {
+            let x = f64::from(i) * patch.w;
+            Drawing::Patch {
+                rect: Rect::new(x, 0.0, x + patch.w, patch.h),
+                color,
+            }
+        })
+        .collect()
+}
+
+/// `color` at `tint` (0 to 1) of its full value.
+fn tinted(color: &MarkColor, tint: f64) -> MarkColor {
+    let t = tint.clamp(0.0, 1.0);
+    match color {
+        MarkColor::Process { c, m, y, k } => MarkColor::Process {
+            c: c * t,
+            m: m * t,
+            y: y * t,
+            k: k * t,
+        },
+        MarkColor::Spot {
+            name,
+            alt_cmyk,
+            tint,
+        } => MarkColor::Spot {
+            name: name.clone(),
+            alt_cmyk: *alt_cmyk,
+            tint: tint * t,
+        },
+        MarkColor::Registration { tint } => MarkColor::Registration { tint: tint * t },
+        other => other.clone(),
+    }
+}
+
+/// The inks of a colour bar from the analysis: C, M, Y, K, then the spot colours by name (7.12).
+pub(super) fn analysis_inks<'a>(
+    spots: impl IntoIterator<Item = &'a str>,
+    alternates: &BTreeMap<String, [f64; 4]>,
+) -> Vec<MarkColor> {
+    let process = |c, m, y, k| MarkColor::Process { c, m, y, k };
+    let mut inks = vec![
+        process(1.0, 0.0, 0.0, 0.0),
+        process(0.0, 1.0, 0.0, 0.0),
+        process(0.0, 0.0, 1.0, 0.0),
+        process(0.0, 0.0, 0.0, 1.0),
+    ];
+    let names: std::collections::BTreeSet<&str> = spots.into_iter().collect();
+    inks.extend(names.into_iter().map(|name| MarkColor::Spot {
+        name: name.to_owned(),
+        alt_cmyk: alternates.get(name).copied().unwrap_or(UNKNOWN_ALTERNATE),
+        tint: 1.0,
+    }));
+    inks
+}
+
+/// Page `page` (from 1) of the mark file at `path` as a form at its natural size (7.13).
+fn form(
+    cx: &DrawCtx<'_>,
+    source: FormSource,
+    path: &str,
+    page: u32,
+    back: BackMode,
+) -> Result<Drawing, Fault> {
+    let Some(pages) = cx.forms.get(path) else {
+        return Err(Fault {
+            code: IssueCode::SourceMissing,
+            args: vec![("path", path.to_owned())],
+        });
+    };
+    let crop = page
+        .checked_sub(1)
+        .and_then(|i| pages.get(usize::try_from(i).ok()?))
+        .ok_or_else(|| Fault {
+            code: IssueCode::PageIndexOutOfRange,
+            args: vec![("path", path.to_owned()), ("page", page.to_string())],
+        })?;
+    let (w, h) = (crop.width(), crop.height());
+    let mut ctm = Transform::translate(-crop.x0, -crop.y0);
+    if cx.back && back == BackMode::Mirrored {
+        ctm = ctm.then(Transform::new(-1.0, 0.0, 0.0, 1.0, w, 0.0));
+    }
+    Ok(Drawing::Form {
+        source,
+        ctm,
+        bounds: Rect::new(0.0, 0.0, w, h),
+    })
+}
+
+/// `segs` run backwards.
+fn reversed(segs: &[PathSeg]) -> Vec<PathSeg> {
+    // Points of the subpath with the segment that ends in each.
+    let mut start = None;
+    let mut ends: Vec<(Point, PathSeg)> = Vec::new();
+    for seg in segs {
+        match *seg {
+            PathSeg::MoveTo { to } => start = Some(to),
+            PathSeg::LineTo { to } | PathSeg::CurveTo { to, .. } => ends.push((to, *seg)),
+            PathSeg::Close => {}
+        }
+    }
+    let Some(first) = start else {
+        return Vec::new();
+    };
+    let mut out = vec![PathSeg::MoveTo {
+        to: ends.last().map_or(first, |e| e.0),
+    }];
+    for (i, (_, seg)) in ends.iter().enumerate().rev() {
+        let back_to = if i == 0 { first } else { ends[i - 1].0 };
+        out.push(match *seg {
+            PathSeg::CurveTo { c1, c2, .. } => PathSeg::CurveTo {
+                c1: c2,
+                c2: c1,
+                to: back_to,
+            },
+            _ => PathSeg::LineTo { to: back_to },
+        });
+    }
+    out.push(PathSeg::Close);
+    out
 }
 
 /// Renders a template with the variables.

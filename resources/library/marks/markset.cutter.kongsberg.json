@@ -1,0 +1,185 @@
+{
+  "schema_version": 1,
+  "mark_set": {
+    "id": "markset.cutter.kongsberg",
+    "name": "Schneidesystem Kongsberg",
+    "marks": [
+      {
+        "kind": "inline",
+        "def": {
+          "id": "mark.cutter.kongsberg.bottom-left",
+          "name": "Passermarke links unten",
+          "kind": {
+            "kind": "shape",
+            "geom": {
+              "kind": "ellipse",
+              "size": {
+                "w": "6mm",
+                "h": "6mm"
+              }
+            },
+            "fill": true
+          },
+          "anchor": {
+            "kind": "layout_block",
+            "anchor": "bottom_left",
+            "offset": {
+              "x": "-11mm",
+              "y": "-11mm"
+            }
+          },
+          "repeat": {
+            "kind": "per_side"
+          },
+          "visibility": {
+            "sides": "both",
+            "sheets": "all",
+            "parts": []
+          },
+          "rotation": 0,
+          "stacking": "above",
+          "color": {
+            "kind": "process",
+            "c": 0.0,
+            "m": 0.0,
+            "y": 0.0,
+            "k": 1.0
+          },
+          "overprint": false
+        }
+      },
+      {
+        "kind": "inline",
+        "def": {
+          "id": "mark.cutter.kongsberg.bottom-right",
+          "name": "Passermarke rechts unten",
+          "kind": {
+            "kind": "shape",
+            "geom": {
+              "kind": "ellipse",
+              "size": {
+                "w": "6mm",
+                "h": "6mm"
+              }
+            },
+            "fill": true
+          },
+          "anchor": {
+            "kind": "layout_block",
+            "anchor": "bottom_right",
+            "offset": {
+              "x": "-11mm",
+              "y": "-11mm"
+            }
+          },
+          "repeat": {
+            "kind": "per_side"
+          },
+          "visibility": {
+            "sides": "both",
+            "sheets": "all",
+            "parts": []
+          },
+          "rotation": 0,
+          "stacking": "above",
+          "color": {
+            "kind": "process",
+            "c": 0.0,
+            "m": 0.0,
+            "y": 0.0,
+            "k": 1.0
+          },
+          "overprint": false
+        }
+      },
+      {
+        "kind": "inline",
+        "def": {
+          "id": "mark.cutter.kongsberg.top-right",
+          "name": "Passermarke rechts oben",
+          "kind": {
+            "kind": "shape",
+            "geom": {
+              "kind": "ellipse",
+              "size": {
+                "w": "6mm",
+                "h": "6mm"
+              }
+            },
+            "fill": true
+          },
+          "anchor": {
+            "kind": "layout_block",
+            "anchor": "top_right",
+            "offset": {
+              "x": "-11mm",
+              "y": "-11mm"
+            }
+          },
+          "repeat": {
+            "kind": "per_side"
+          },
+          "visibility": {
+            "sides": "both",
+            "sheets": "all",
+            "parts": []
+          },
+          "rotation": 0,
+          "stacking": "above",
+          "color": {
+            "kind": "process",
+            "c": 0.0,
+            "m": 0.0,
+            "y": 0.0,
+            "k": 1.0
+          },
+          "overprint": false
+        }
+      },
+      {
+        "kind": "inline",
+        "def": {
+          "id": "mark.cutter.kongsberg.top-left",
+          "name": "Passermarke links oben",
+          "kind": {
+            "kind": "shape",
+            "geom": {
+              "kind": "ellipse",
+              "size": {
+                "w": "6mm",
+                "h": "6mm"
+              }
+            },
+            "fill": true
+          },
+          "anchor": {
+            "kind": "layout_block",
+            "anchor": "top_left",
+            "offset": {
+              "x": "-11mm",
+              "y": "-11mm"
+            }
+          },
+          "repeat": {
+            "kind": "per_side"
+          },
+          "visibility": {
+            "sides": "both",
+            "sheets": "all",
+            "parts": []
+          },
+          "rotation": 0,
+          "stacking": "above",
+          "color": {
+            "kind": "process",
+            "c": 0.0,
+            "m": 0.0,
+            "y": 0.0,
+            "k": 1.0
+          },
+          "overprint": false
+        }
+      }
+    ]
+  }
+}

@@ -68,7 +68,7 @@ pub(super) fn side(
     for name in side
         .pieces
         .iter()
-        .filter_map(|p| p.source.and_then(|s| data.files.get(&s)))
+        .filter_map(|p| p.source.and_then(|s| data.files.get(&s.source)))
     {
         if !files.contains(&name.as_str()) {
             files.push(name);
@@ -91,7 +91,7 @@ pub(super) fn slot(data: &MarkData, piece: &Piece) -> MapContext {
         .unwrap_or_default();
     let file = piece
         .source
-        .and_then(|s| data.files.get(&s).cloned())
+        .and_then(|s| data.files.get(&s.source).cloned())
         .unwrap_or_default();
     v.set("slot.page", folio)
         .set("slot.label", Value::Str(label))

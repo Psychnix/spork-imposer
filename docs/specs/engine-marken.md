@@ -90,7 +90,36 @@ Linienstärken ohne eigenes Feld: 0,25 pt. Farbe aus `color`; `per_separation` i
 8. **Nummerierung** (`numbering`): Text `prefix` + Nummer + `suffix`, Nummer = `start + step · (counter − 1)`, mit `digits` Stellen mit Nullen aufgefüllt (Minuszeichen davor). Hinter `end` (in Zählrichtung) entfällt die Marke. `counter` zählt die belegten Nutzen eines Layouts in Bogen- und Nutzenreihenfolge der Vorderseite; Schneiden & Stapeln zählt in Stapelreihenfolge (Position im Lauf); ein Rückseitennutzen trägt die Nummer des Nutzens, dessen Rückseite er ist.
 9. **Text** (`text`): Template auswerten, Zeilen an Zeilenumbrüchen. Zeilenabstand 1,2·Größe. Ohne Rahmen ist das Rechteck so breit wie die längste Zeile und reicht von der Unterlänge der letzten bis zur Oberlänge der ersten Zeile. Mit Rahmen (`frame`) ist es der Rahmen; der Text beginnt oben, `wrap` bricht an Leerzeichen um (ein zu langes Wort steht allein), `fit: shrink` verkleinert in Schritten von 5 % (höchstens bis 1 pt), bis Breite und Höhe passen. `align` richtet jede Zeile im Rechteck aus.
 10. **Formen** (`shape`): `line` von (0, 0) nach `to`; `rect` und `ellipse` im Rechteck (0, 0)–`size`; `strip` über die volle Länge der Kante `edge` des Bezugsrechtecks (nur Flächen- und Nutzenanker), `thickness` nach innen, Versatz nach innen. Kontur mit `stroke`, Füllung mit `fill`; ohne beides entfällt die Marke.
-11. Barcodes, Farbkontrollstreifen, Bild- und PDF-Marken und Schneidplotter-Passermarken folgen in einem eigenen Schritt (M4, 5.13 Teil 2).
+11. **Barcodes** (`barcode`): `data` ist ein Template wie bei Text (Abschnitt 6). Die Engine kodiert mit libzint; `other` nennt die libzint-Nummer. Lassen sich die Daten nicht kodieren (leer, unzulässige Zeichen, zu lang), meldet sie `E_INVALID_VALUE` (Feld `data`, mit dem Grund von libzint), und die Marke entfällt.
+    - Markenrechteck (0, 0)–`size`; an allen vier Seiten liegt die Ruhezone `quiet_zone`, innen bleibt die Codefläche. Ist sie leer (Ruhezone ≥ halbe Breite oder Höhe), meldet die Engine `E_INVALID_VALUE` (Feld `quiet_zone`).
+    - Lineare Codes (Code 128, EAN-13, EAN-8, UPC-A, Code 39, ITF-14) füllen die Codefläche: Die Modulbreite ist Flächenbreite ÷ Symbolbreite, die Balken sind so hoch wie die Fläche.
+    - Alle anderen (QR, Data Matrix, Aztec, PDF417, `other`) werden gleichmäßig skaliert, bis sie in die Codefläche passen, und stehen darin mittig.
+    - Die Module sind gefüllte Rechtecke, Punkte und Sechsecke in der Farbe der Marke. Klarschrift gibt es in diesem Schritt nicht.
+12. **Farbkontrollstreifen** (`color_bar`): eine Reihe von Feldern der Größe `patch_size`, von links nach rechts ohne Abstand; das Markenrechteck umfasst alle Felder.
+    - Farben bei `list`: die angegebenen in ihrer Reihenfolge (`per_separation` darin ist `E_INVALID_VALUE`, Feld `patches`). Bei `from_analysis`: Cyan, Magenta, Gelb, Schwarz, danach die Sonderfarben der Seiten auf dieser Bogenseite (Seitenanalyse), nach Namen sortiert. Die CMYK-Alternative einer Sonderfarbe kommt aus der Analyse ihrer Quelle (Vollton der Tint-Transformation in CMYK); ohne sie 0/0/0/100 %.
+    - Je Farbe ein Vollton-Feld, danach je Stufe aus `tint_steps` (Prozent, in ihrer Reihenfolge) ein Feld mit diesem Tonwert.
+    - Mit `gray_balance` folgen nach den Feldern von Schwarz Graubalance-Felder aus Cyan, Magenta und Gelb: je Stufe t eines mit C = t, M = Y = 0,8 · t (Verhältnis 50/40/40), ohne Stufen eines mit 50/40/40 %.
+    - Jedes Feld wird eine eigene platzierte Marke in seiner Farbe (Prozessfarbe als CMYK, Sonderfarbe als Separation); `color` der Marke gilt nicht. Prüfungen (Abschnitt 8) gelten für den ganzen Streifen.
+13. **Bild- und PDF-Marken** (`image`, `pdf_mark`): Die Datei steht als Form auf dem Bogen, in natürlicher Größe und unverändert. Markenrechteck ist die CropBox der Seite (`pdf_mark`: Seite `page`, ab 1; `image`: das Bild als einseitiges PDF eingepackt, Auflösung aus der Datei, sonst 300 dpi).
+    - Die Seitenrahmen kennt die Engine aus der Analyse der Datei, die der Aufrufer mitgibt (`Input.mark_files`, Schlüssel ist der Pfad wie in der Marke). Fehlt sie, meldet die Engine `E_SOURCE_MISSING` (Argument `path`); fehlt die Seite, `E_PAGE_INDEX_OUT_OF_RANGE`. Die Marke entfällt in beiden Fällen.
+    - `back: mirrored` spiegelt die Marke auf der Rückseite waagrecht in ihrem Rechteck. Bei Umschlagen und Umstülpen gibt es keine Rückseite (4), die Marke bleibt ungespiegelt.
+    - `color` gilt nicht.
+14. **Passermarken für Schneidesysteme** (`cutter_registration`): `profile` nennt einen Markensatz der Bibliothek. Die Engine setzt dessen Marken an die Stelle der Passermarke, jede mit eigenem Anker, eigener Wiederholung, Geometrie und Farbe.
+    - Sichtbarkeit (Abschnitt 4) und Verschiebung (Abschnitt 5) der Passermarke gelten zusätzlich: Eine Profilmarke erscheint nur, wo beide sichtbar sind, und ihre Verschiebung ist die Summe beider. Anker, Wiederholung, Drehung und Farbe der Passermarke wirken nicht.
+    - Die platzierten Marken tragen die Herkunft der Passermarke (Abschnitt 1).
+    - Fehlt der Markensatz, meldet die Engine `E_PRESET_MISSING` (Argument `id`). Enthält er selbst eine Passermarke für Schneidesysteme, meldet sie `E_INVALID_VALUE` (Feld `profile`) und lässt diese weg; die übrigen Marken bleiben.
+    - Mitgelieferte Profile (Startwerte, vor Version 1.0 an den Herstellerunterlagen zu prüfen; Farbe 100 % Schwarz, Abstände außerhalb des Layoutblocks gemessen):
+
+      | Profil | ID | Marken | Lage |
+      |---|---|---|---|
+      | generisch | `markset.cutter.generic` | 4 gefüllte Kreise, Ø 5 mm | an den Ecken des Layoutblocks, 5 mm Abstand |
+      | Duplo | `markset.cutter.duplo` | 1 gefüllter Balken 10 × 1 mm | Bogen rechts unten (Einzugskante unten), 5 mm von Einzugs- und rechter Kante |
+      | Kongsberg | `markset.cutter.kongsberg` | 4 gefüllte Kreise, Ø 6 mm | Ecken des Layoutblocks, 5 mm Abstand |
+      | Mimaki | `markset.cutter.mimaki` | 4 Winkel aus je zwei Balken 10 × 1 mm | Außenecke 5 mm diagonal vor jeder Ecke des Layoutblocks, Schenkel zum Block hin |
+      | Summa OPOS | `markset.cutter.summa-opos` | 4 gefüllte Quadrate 5 × 5 mm | Ecken des Layoutblocks, 5 mm Abstand |
+      | Zünd | `markset.cutter.zuend` | 4 gefüllte Kreise, Ø 5 mm | Ecken des Layoutblocks, 5 mm Abstand |
+
+      Die Schnittkontur und den Auftrags-Barcode einer Schneidemaschine erzeugen die Profile nicht; ein Barcode ist eine eigene Marke (7.11).
 
 ## 8. Prüfungen
 - **Druckbarer Bereich:** Liegt eine Marke nicht ganz im druckbaren Bereich, wird sie dort gekappt und `W_MARK_CLIPPED` gemeldet: Striche (Schnitt, Beschnitt, Falz) schneidet die Engine selbst ab, andere Marken erhalten `PlacedMark.clip` = druckbarer Bereich. Liegt sie ganz außerhalb, entfällt sie (ebenfalls `W_MARK_CLIPPED`).

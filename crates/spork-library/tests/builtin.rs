@@ -62,7 +62,18 @@ fn expected_assets_exist() {
     ] {
         expected.push(r(AssetKind::SheetFormat, &format!("sheet.{s}")));
     }
-    for s in ["standard", "minimal", "offset", "digital"] {
+    for s in [
+        "standard",
+        "minimal",
+        "offset",
+        "digital",
+        "cutter.generic",
+        "cutter.duplo",
+        "cutter.kongsberg",
+        "cutter.mimaki",
+        "cutter.summa-opos",
+        "cutter.zuend",
+    ] {
         expected.push(r(AssetKind::MarkSet, &format!("markset.{s}")));
     }
     for s in ["pdf-x4", "pdf-17", "proof"] {
