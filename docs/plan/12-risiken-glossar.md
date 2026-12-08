@@ -98,7 +98,13 @@
 | Farbkontrollstreifen | Color bar | Messfelder |
 | Registerfarbe | Registration color | Auf allen Auszügen (`Separation /All`) |
 | Markenanker | Mark anchor | Bezug einer Marke: Bogen, Platte, druckbarer Bereich, Block, Nutzen, Bundrücken, Falz- oder Schnittlinie |
-| Nummerierung | Numbering | Fortlaufende Nummer je Nutzen in Druck- bzw. Stapelreihenfolge |
+| Nummerierung | Numbering | Fortlaufende Nummer je Stück in Druck- bzw. Stapelreihenfolge |
+| Variable Daten (VDP) | Variable data (VDP) | Druck, bei dem jedes Stück Inhalte aus einem eigenen Datensatz trägt, z. B. Namen, Adressen, Codes (5.17) |
+| Datenquelle | Data source | CSV-, TSV- oder XLSX-Datei mit den Datensätzen für variable Daten (5.17) |
+| Datensatz | Record | Eine Zeile der Datenquelle; ein Stück trägt einen Datensatz (5.17) |
+| Datenfeld | Data field | Eine Spalte der Datenquelle mit ihrem Namen, in Marken als `{data.Name}` (5.17) |
+| Stück | Piece | Ein fertiges Einzelteil; ein Nutzen kann mehrere Stücke tragen, Nummer und Datensatz zählen je Stück (5.7, 5.17) |
+| Hintergrund | Background | Bei getrennter Ausgabe alles außer den variablen Marken, für Vordrucke oder den Hintergrund-Speicher der Druckmaschine (5.17) |
 | Freistellrand | Knockout margin | Ausgesparter Rand um eine Marke; dort bleibt das Papier in allen Auszügen frei |
 | Laufrichtung | Grain direction | Faserrichtung des Papiers |
 | Vakatseite | Blank page | Leerseite |

@@ -4,6 +4,17 @@
   "description": "An imposition job: the input of the engine and the content of a `.spork` file.",
   "type": "object",
   "properties": {
+    "data": {
+      "description": "Records for the variable-data layouts (Spec VDP 2).",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DataSource"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "exports": {
       "description": "JDF, CIP3, cut data and reports.",
       "$ref": "#/$defs/ExportSettings",
@@ -1237,6 +1248,133 @@
           "description": "SVG.",
           "type": "string",
           "const": "svg"
+        }
+      ]
+    },
+    "DataFormat": {
+      "description": "File format of a data source.",
+      "oneOf": [
+        {
+          "description": "Text with one record per line (CSV, TSV).",
+          "type": "object",
+          "properties": {
+            "delimiter": {
+              "description": "Field separator.",
+              "$ref": "#/$defs/Delimiter"
+            },
+            "encoding": {
+              "description": "Character encoding.",
+              "$ref": "#/$defs/TextEncoding"
+            },
+            "header": {
+              "description": "Whether the first line names the fields.",
+              "type": "boolean"
+            },
+            "kind": {
+              "type": "string",
+              "const": "delimited"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "Spreadsheet (XLSX).",
+          "type": "object",
+          "properties": {
+            "header": {
+              "description": "Whether the first row names the fields.",
+              "type": "boolean"
+            },
+            "kind": {
+              "type": "string",
+              "const": "spreadsheet"
+            },
+            "sheet": {
+              "description": "Name of the sheet; `None` reads the first.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        }
+      ]
+    },
+    "DataSource": {
+      "description": "A table whose records fill the pieces of variable-data layouts.",
+      "type": "object",
+      "properties": {
+        "count": {
+          "description": "Number of records used; `None` uses all from `first` on.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "first": {
+          "description": "First record used, counted from 1 in the file.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 1
+        },
+        "format": {
+          "description": "How the file is read.",
+          "$ref": "#/$defs/DataFormat"
+        },
+        "path_abs": {
+          "description": "Absolute path when last saved.",
+          "type": "string"
+        },
+        "path_rel": {
+          "description": "Path relative to the job file, if on the same drive.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "path_abs",
+        "format"
+      ]
+    },
+    "Delimiter": {
+      "description": "Field separator of delimited text.",
+      "oneOf": [
+        {
+          "description": "The most frequent of tab, semicolon, comma and pipe in the first line.",
+          "type": "string",
+          "const": "auto"
+        },
+        {
+          "description": "`,`",
+          "type": "string",
+          "const": "comma"
+        },
+        {
+          "description": "`;`",
+          "type": "string",
+          "const": "semicolon"
+        },
+        {
+          "description": "Tab.",
+          "type": "string",
+          "const": "tab"
+        },
+        {
+          "description": "`|`",
+          "type": "string",
+          "const": "pipe"
         }
       ]
     },
@@ -6624,6 +6762,41 @@
           "description": "Right.",
           "type": "string",
           "const": "right"
+        }
+      ]
+    },
+    "TextEncoding": {
+      "description": "Character encoding of delimited text.",
+      "oneOf": [
+        {
+          "description": "A byte order mark decides; else UTF-8 if the file is valid UTF-8, else Windows-1252.",
+          "type": "string",
+          "const": "auto"
+        },
+        {
+          "description": "UTF-8.",
+          "type": "string",
+          "const": "utf8"
+        },
+        {
+          "description": "UTF-16, little endian.",
+          "type": "string",
+          "const": "utf16le"
+        },
+        {
+          "description": "UTF-16, big endian.",
+          "type": "string",
+          "const": "utf16be"
+        },
+        {
+          "description": "Windows-1252.",
+          "type": "string",
+          "const": "windows1252"
+        },
+        {
+          "description": "ISO 8859-15.",
+          "type": "string",
+          "const": "iso8859_15"
         }
       ]
     },

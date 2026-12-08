@@ -4,7 +4,7 @@
 
 ## Aktuell
 - **Meilenstein:** M5 Engine II: Optimierung & Spezialfälle (Block A, **Opus**), begonnen 2026-12-08. Danach Halt an Abnahmepunkt 2.
-- **Gerade:** 5.17 VDP, danach Abnahme M5.
+- **Gerade:** 5.17 VDP (Spec `docs/specs/vdp.md`, ADR-0021). Fertig: Datenquelle (`spork-data`). Offen: Bindung in der Engine, Streaming-Komposition, Worker-Protokoll mit Speichertest. Danach Abnahme M5.
 - **Blockiert:** Der JDF-Falzkatalog als Testorakel (M4, 5.3 Punkt 6, 9.2 #4) braucht die JDF-Spezifikation von CIP4. Die Umgebung lässt `www.cip4.org` und `cip4.atlassian.net` zu, der Abruf wurde in der Sitzung aber nicht freigegeben. Lösung: die Spezifikation (PDF) ins Repo-Umfeld legen oder den Abruf erlauben.
 - **M5 bisher:**
   - 2026-12-08 – Begonnen. Bestandsaufnahme: Die Zuordnungsregeln aus 5.16 (Bereich, Format, Bogenzahl) gibt es seit M4; es fehlte Katalog B08.
@@ -37,6 +37,7 @@ Einzelheiten zu M0 und M1: `docs/status-archive/2026-12-m0-m1.md`, zu M2: `docs/
 - Linux-AppImage des Testpakets aus `release.yml` (M13) vorgezogen: Jeder CI-Lauf baut es im Job „spike“ (Wunsch des Projektinhabers, damit Linux-Tester schneller testen; 9.5). Dafür gibt es den neuen Ordner `packaging/linux/`, den 3.2 noch nicht vorsieht.
 - macOS ab 13 statt ab 11 (1.5), weil die vorgebauten PDFium-Binaries macOS 13 verlangen (ADR-0005, Entscheidung des Projektinhabers).
 - Textformung mit `harfrust` statt `rustybuzz`, weil `rustybuzz` nicht mehr gepflegt wird (RUSTSEC-2026-0206; 6.4 Punkt 5, ADR-0020).
+- Neues Crate `spork-data` (CSV, TSV, XLSX mit `csv`, `encoding_rs`, `calamine`), das 3.2 nicht vorsieht. Für große VDP-Aufträge schreibt `spork-pdf` die Seiten selbst auf einen qpdf-Sockel statt alles in qpdf aufzubauen, weil qpdf je Seite rund 2,2 KB behält (ADR-0021).
 - Toolkit-Spike in `spikes/` (je Kandidat ein Crate plus gemeinsamer Kern) statt je einer Crate `spork-app` pro Kandidat: So bleibt `app/` frei für die gewählte App, und beide Kandidaten nutzen dieselbe Logik und Messung.
 
 ## Offene Punkte

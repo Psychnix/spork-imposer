@@ -9,6 +9,7 @@
 pub mod analysis;
 pub mod common;
 pub mod compose;
+pub mod data;
 pub mod imposed;
 pub mod issue;
 pub mod job;
@@ -24,6 +25,7 @@ pub use common::{
     AssetId, Count, EntityPath, GangItemId, IdGen, JobId, LayoutId, List, MarkId, PageId, PartId,
     ProductId, PropertyPath, SeededIdGen, SlotId, SourceId,
 };
+pub use data::{DataFormat, DataSource, Delimiter, TextEncoding};
 pub use imposed::{ImposedJob, ImposedSheet, JobStats, Placement, SheetKey, Surface};
 pub use issue::{Issue, IssueCode, IssueLoc, Severity};
 pub use job::{Job, LogicalPage, Product, ProductPart, RenderContext, SCHEMA_VERSION, SourceDoc};

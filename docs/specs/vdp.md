@@ -1,0 +1,65 @@
+# Spec: Variable Daten (VDP) und Streaming-Ausgabe (5.17)
+
+Stand: M5. Gilt für `spork-data`, die Felder in `spork-model`, die Bindung in `spork-engine`, `spork_engine::output`, die Komposition in `spork-pdf` und das Worker-Protokoll. Entscheidung zum Schreibweg: ADR-0021. Begriffe: Glossar (`docs/plan/12-risiken-glossar.md` 12.3) „Variable Daten“, „Datenquelle“, „Datensatz“, „Datenfeld“, „Stück“, „Hintergrund“.
+
+## 1. Anforderungen
+1. **Datenquelle lesen.** Der Bediener verknüpft eine CSV-, TSV- oder XLSX-Datei mit dem Auftrag. Ergebnis: die Feldnamen und die Datensätze in der Reihenfolge der Datei. Abnahme: Dieselbe Tabelle als CSV in UTF-8 mit und ohne BOM, in UTF-16 und Windows-1252, mit Komma, Semikolon oder Tab getrennt, und als XLSX ergibt dieselben Felder und Datensätze.
+2. **Ein Stück je Datensatz.** Der Bediener schaltet für ein Layout mit Schneiden & Stapeln oder fortlaufendem N-up „Variable Daten“ ein. Ergebnis: Das Layout trägt so viele Stücke, wie Datensätze genutzt werden; Stück n trägt Datensatz n. Abnahme: 10 Datensätze auf 2 × 2 Nutzen in Stapelreihenfolge; jeder Nutzen zeigt den nachgerechneten Datensatz.
+3. **Felder in Marken.** `{data.Name}` in Text- und Barcode-Marken setzt das Feld des Datensatzes ein, mit Formatierung, Bedingungen und Teilstrings der Vorlagen (Spec Marken 6). Abnahme: Ein Adressblock lässt eine leere Zeile aus; ein QR-Code mit einem Feld wird vom QR-Orakel gelesen.
+4. **Mehrere Stücke je Nutzen.** Bei Schneiden & Stapeln mit `items_per_slot` = m zählen Nummer und Datensatz je Stück. Abnahme: m = 3, Nummern und Datensätze je Stück nachgerechnet.
+5. **Getrennte Ausgabe.** Mit `separate_variable_data` entstehen aus jeder Ausgabedatei zwei: der Hintergrund und die variablen Daten. Abnahme: Bei einem VDP-Layout hat der Hintergrund eine Seite je Bogenseite des ersten Bogens und nur so viele mehr, wie sich der Hintergrund ändert. Die variablen Daten haben eine Seite je Bogenseite, nur mit variablen Marken. Beide übereinander gerendert gleichen der gemeinsamen Ausgabe.
+6. **Aufteilen nach Datensätzen.** Abnahme: 1.000 Datensätze, 4 Nutzen, Aufteilung nach 250 Datensätzen gibt vier Dateien mit je 63 Bogen, die letzte mit 61.
+7. **Streaming.** Abnahme: 100.000 Datensätze, ein Nutzen je Bogen, Vorder- und Rückseite, werden in eine Datei ausgegeben. Der größte Speicherbedarf des Prozesses (Planung und Komposition zusammen) liegt höchstens 1 KB je Datensatz über dem bei 10.000 Datensätzen.
+
+## 2. Datenquelle (`Job.data`, Crate `spork-data`)
+- Modell `DataSource`: Pfade wie bei Quellen (`path_abs`, `path_rel`), Format, Auswahl (`first`, `count`).
+- Format `delimited`: Trennzeichen (`auto`, `comma`, `semicolon`, `tab`, `pipe`), Kodierung (`auto`, `utf8`, `utf16le`, `utf16be`, `windows1252`, `iso8859_15`), Kopfzeile (`header`, Standard ja).
+  - `auto` beim Trennzeichen: Gezählt wird in der ersten Zeile außerhalb von Anführungszeichen. Es gewinnt das häufigste aus Tab, Semikolon, Komma, senkrechtem Strich, bei Gleichstand in dieser Reihenfolge. Kommt keines vor, hat jede Zeile ein Feld.
+  - `auto` bei der Kodierung: Ein BOM (UTF-8, UTF-16 LE oder BE) entscheidet; ungültige Bytes nach einem UTF-8-BOM werden zu U+FFFD. Ohne BOM gilt UTF-8, wenn die Datei gültiges UTF-8 ist, sonst Windows-1252. UTF-16 ohne BOM braucht die feste Kodierung. Bei fester Kodierung UTF-8 sind ungültige Bytes ein Fehler; ein BOM der festen Kodierung wird übersprungen.
+  - Ein Feld in `"` darf Trennzeichen, Zeilenumbrüche und verdoppelte `""` enthalten. Zeilenenden CRLF oder LF.
+- Format `spreadsheet` (XLSX): Tabellenblatt nach Name, ohne Namen das erste; Kopfzeile wie oben.
+  - Zellen werden zu Text: Ganzzahlen ohne Nachkommastellen, andere Zahlen in der kürzesten Darstellung mit Punkt, Wahrheitswerte `TRUE`/`FALSE`, Datum als `JJJJ-MM-TT` (mit Uhrzeit `JJJJ-MM-TTThh:mm:ss`, eine Uhrzeit allein `hh:mm:ss`, eine Dauer `h:mm:ss`), Fehler leer. Eine Formel gibt ihren zuletzt gespeicherten Wert.
+- Zeilen und Spalten, für beide Formate gleich: Eine Zeile, deren Felder alle leer sind, zählt nicht. Die Felder reichen von der ersten bis zur letzten Spalte, die in irgendeiner Zeile (Kopfzeile eingeschlossen) einen Wert hat; Spalten davor entfallen, fehlende Felder sind leer. So ergibt eine Tabelle als Text und als XLSX dieselben Felder.
+- Feldnamen: Mit Kopfzeile ist die erste Zeile die Feldnamen, ohne Leerraum am Rand. Einen leeren oder schon vergebenen Namen ersetzt der Spaltenbuchstabe (A, B, …, Z, AA, …). Ohne Kopfzeile heißen die Felder A, B, C, ….
+- Zugriff: Beim Öffnen liest `spork-data` die Datei einmal und merkt sich die Lage jedes Datensatzes (8 Byte je Datensatz). Danach liest es jeden Datensatz einzeln. UTF-16 und XLSX schreibt es dazu einmal in eine temporäre UTF-8-Datei um, die mit der Datenquelle verschwindet. Bei XLSX liegt die Tabelle der gemeinsamen Zeichenketten der Datei im Speicher. `preview(n)` gibt die ersten n Datensätze.
+- Auswahl: Genutzt werden die Datensätze `first` bis `first + count − 1` (ab 1; `first` Standard 1, `count` Standard alle), soweit vorhanden. N ist ihre Zahl.
+- Fehler (Datei fehlt oder ist unlesbar, Tabellenblatt fehlt, ungültiges UTF-8 bei fester Kodierung) gibt `spork-data` als `DataError` zurück. Der Aufrufer plant dann ohne Datensätze; die Engine meldet `E_SOURCE_MISSING` (Argument `path`) an jedem VDP-Layout.
+
+## 3. Bindung (`Layout.variable_data`)
+- Erlaubt bei Schneiden & Stapeln und fortlaufendem N-up mit genau einer Einheit: eine Seite, bei Duplex ein Seitenpaar. Sonst meldet die Engine `E_INVALID_VALUE` (Feld `variable_data`), das Layout bleibt leer und seine Seiten frei. Ebenso ohne Datenquelle im Auftrag (Feld `data`).
+- Stückzahl ist N. Schneiden & Stapeln: `copies` = ⌈N ÷ m⌉ (m = `items_per_slot`, mindestens 1). N-up: `copies_per_page` = N, m = 1. Die eingetragenen Werte gelten dann nicht. Mit N = 0 bleibt das Layout leer.
+- Jeder Bogen eines VDP-Layouts ist einmalig: Auflage 1 ohne Zuschuss (`copies` = `run_length` = 1). Die Ergiebigkeit ist die Zahl der Stücke auf dem Bogen.
+
+## 4. Stücke und Zähler
+- Ein Nutzen an Laufposition p (Zähler − 1, Spec Marken 7.8) trägt m Stücke. Stück j (1 … m) hat den Stückzähler p · m + j. Ohne `items_per_slot` ist m = 1; dann ist der Stückzähler der Zähler.
+- Eine Markeninstanz gehört zu Stück `piece` (Standard 1, höchstens m; größere Werte gelten als m). Die Nummerierung und die Variable `counter` nutzen ihren Stückzähler. Das gilt auch ohne variable Daten.
+- Stück mit Stückzähler c trägt den Datensatz `first − 1 + c` (in der Zählung der Datei), wenn c ≤ N.
+
+## 5. Variablen
+- `data.<Feld>` oder `data["Feld mit Leerzeichen"]`: der Text des Felds. `record`: Nummer des Datensatzes in der Datei (ab 1). `record.count`: N. Es gibt sie nur in VDP-Layouts.
+- Ein Stück ohne Datensatz (am Ende, wenn m die Zahl N nicht teilt) bekommt keine Marke, deren Vorlage `data` oder `record` nutzt, ohne Meldung.
+- Feldprüfung beim Planen: Nennt eine Vorlage ein Feld, das die Datenquelle nicht hat, meldet die Engine `E_INVALID_VALUE` (Feld `data`, Argument `name`) einmal je Marke und Layout. Die Marke entfällt auf allen Bogen des Layouts.
+- Lassen sich Barcode-Daten eines Stücks nicht kodieren, gilt Spec Marken 7.11 je Stück (die Feldstatistik folgt mit G07).
+
+## 6. Variable Marken
+Variabel ist eine Marke, die von Stück zu Stück anders sein kann: die Nummerierung und jede Text- oder Barcode-Marke, deren Vorlage `data`, `record` oder `counter` nutzt. Die Engine kennzeichnet sie (`PlacedMark.variable`).
+
+## 7. Ausgabe
+- **Aufteilen nach Datensätzen** (`SplitMode::Records { count }`): Je VDP-Layout beginnt nach je ⌈count ÷ Stücke je Bogen⌉ Bogen eine neue Datei. Stücke je Bogen zählt der erste Bogen des Layouts. Jedes andere Layout bildet eine eigene Datei. Bei Schneiden & Stapeln enthält eine Datei einen geschlossenen Datensatzbereich, wenn `count` ein Vielfaches der Blockgröße ist (k × `max_stack` × m, Spec Geometrie 7a).
+- **Getrennte Ausgabe** (`separate_variable_data`): Aus jeder geplanten Datei werden zwei mit eigenem Schlüssel (`FileKey.content`: `background`, `variable`; sonst `all`).
+  - Der Hintergrund enthält Platzierungen, nicht variable Marken und Schnittlinien. Eine Seite, die der vorigen Seite derselben Hintergrund-Datei gleicht (gleiche Boxen, gleicher Inhalt), entfällt dort.
+  - Die variablen Daten enthalten je Bogenseite eine Seite mit den variablen Marken, mit denselben Boxen, derselben Drehung und derselben Passerkorrektur.
+- Die Bogenfolge und die übrigen Aufteilungen gelten unverändert. `output::plan_output` plant aus den Umrissen der Bogen (`SheetOutline`), ohne die Bogen zu rechnen.
+
+## 8. Streaming
+- **Engine:** `Input.records` gibt die Datensätze (`Arc<dyn Records>`). `plan()` liest nur ihre Zahl; `ImposePlan::sheet(i)` liest die Datensätze seiner Stücke. `ImposePlan::outlines()` gibt die Umrisse aller Bogen. `ImposePlan::stream_header()` gibt die benutzten Quellseiten, die Markendateien, ob Marken oder Schnittlinien vorkommen können und die größte Medienkante.
+- **Protokoll:** `PdfRequest::ComposeStream` schickt die Anfrage ohne Bogen, mit dem Kopf (`ComposeRequest.stream`). Der Worker fragt jeden Bogen mit `PdfResponse::NeedSheet { index }` an, der Aufrufer antwortet mit `PdfRequest::Sheet`. Der Worker fragt in der Reihenfolge der Seiten. Er behält nur den zuletzt erhaltenen Bogen; braucht er einen Bogen später noch einmal (getrennte Dateien, Vorder- und Rückseiten getrennt), fragt er erneut.
+- **Komposition:** Sockel mit qpdf, dann Seite für Seite der eigene Schreiber (ADR-0021). Inhalte liegen nie für mehr als einen Bogen im Speicher. Je Seite bleiben die Lagen ihrer Objekte und ihr Eintrag in der Seitenliste.
+- **Was mit den Bogen wächst:** im Plan der Bogenplan, im Worker Objektlagen und Seitenliste. Das ist die Verwaltung, die Anforderung 7 mit 1 KB je Datensatz begrenzt.
+- Objektströme und Linearisierung schreibt ein qpdf-Nachlauf; dafür gilt die Zusage nicht.
+
+## 9. Tests
+- `spork-data`: Kodierungen und Trennzeichen aus Anforderung 1, Felder in Anführungszeichen mit Zeilenumbruch, Kopfzeile mit leeren und doppelten Namen, ohne Kopfzeile, Auswahl, XLSX mit Zahlen, Datum, Wahrheitswert und Formel, Fehler.
+- Engine: Bindung bei Schneiden & Stapeln und N-up, nicht erlaubte Generatoren, fehlende Datenquelle, Stücke je Nutzen mit Nummer und Datensatz, Stück ohne Datensatz, unbekanntes Feld (eine Meldung), Kennzeichnung variabler Marken, Golden-Job.
+- Ausgabe: Aufteilen nach Datensätzen; getrennte Ausgabe mit verkürztem Hintergrund und Render-Vergleich; QR-Orakel auf einem Feld.
+- Streaming: dieselbe Anfrage gestreamt und am Stück ergibt dieselben Bytes; 100.000 Datensätze mit der Speichergrenze aus Anforderung 7 (Linux, im Nightly-Lauf).

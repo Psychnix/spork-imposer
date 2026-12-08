@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use spork_geom::{Anchor9, Length, Point, Quadrant, Size};
 
 use crate::common::{AssetId, JobId, LengthRect, List, PageId, PartId, ProductId, SourceId};
+use crate::data::DataSource;
 use crate::layout::Layout;
 use crate::library::LibrarySnapshots;
 use crate::output::{ExportSettings, OutputSettings};
@@ -44,6 +45,9 @@ pub struct Job {
     /// Mark sets applied to the job.
     #[serde(default)]
     pub mark_sets: Vec<AssetId>,
+    /// Records for the variable-data layouts (Spec VDP 2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<DataSource>,
     /// PDF output.
     #[serde(default)]
     pub output: OutputSettings,
@@ -68,6 +72,7 @@ impl Job {
             products: List::new(),
             layouts: List::new(),
             mark_sets: Vec::new(),
+            data: None,
             output: OutputSettings::default(),
             exports: ExportSettings::default(),
             overrides: LibrarySnapshots::default(),
