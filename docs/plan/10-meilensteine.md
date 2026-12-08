@@ -96,8 +96,8 @@
 ### M5 – Engine II: Optimierung & Spezialfälle `[OPUS]` · L
 - **Kontext-Einstieg:** `00-index`, `05-engine` (5.4, 5.9, 5.10, 5.14–5.17, 5.20).
 - **Aufgaben:**
-  - [ ] Signaturplan-Optimierer + Vakat-Strategien + Mehrteiler/Rückenbreite (5.4).
-  - [ ] Seitenverteilung auf Layouts (5.16).
+  - [x] Signaturplan-Optimierer + Vakat-Strategien + Mehrteiler/Rückenbreite (5.4).
+  - [x] Seitenverteilung auf Layouts (5.16).
   - [ ] Sammelform: Mustergenerierung + Auflagen-LP (5.9).
   - [ ] Kacheln (5.10); Guillotine-Schnittplan (5.20).
   - [ ] Auto-Planung/Vorschläge + Kostenmodell (5.14) – Testfälle mit erwarteten Top-3 (von Opus fachlich begründet).

@@ -9,13 +9,16 @@ use std::sync::Arc;
 
 use spork_geom::{Edge, Insets, Point, Quadrant, Rect, Side, Size, Transform};
 use spork_model::analysis::SourceMeta;
-use spork_model::imposed::{BleedFrame, BleedGen, FoldLine, Label, LabelKind, Path, SigInfo};
-use spork_model::job::{BleedChoice, Product, ProductKind};
+use spork_model::imposed::{
+    BleedFrame, BleedGen, FoldLine, Label, LabelKind, Path, SigInfo, SpineInfo,
+};
+use spork_model::job::{BleedChoice, PartKind, Product, ProductKind, SizeSpec};
 use spork_model::layout::{CreepMethod, Generator, WorkStyle};
 use spork_model::library::Press;
 use spork_model::{
     ImposedJob, ImposedSheet, Issue, IssueCode, IssueLoc, Job, JobStats, LayoutId,
-    LibrarySnapshots, PageId, PartId, Placement, RenderContext, SheetKey, SourceId, Surface,
+    LibrarySnapshots, PageId, PartId, Placement, ProductId, RenderContext, SheetKey, SourceId,
+    Surface,
 };
 
 use crate::folded::Montage;
@@ -26,6 +29,7 @@ use crate::marks::{self, MarkData, Piece, SheetCtx, SideCtx, TextMeasure};
 use crate::page::{self, SlotGeom};
 use crate::resolve::{self, Content, Resolved};
 use crate::sizes;
+use crate::spine::{self, Spine};
 
 /// What the engine computes from.
 #[derive(Clone)]
@@ -87,14 +91,38 @@ pub struct ImposePlan {
     stats: JobStats,
     signatures: Vec<SigInfo>,
     marks: MarkData,
-    /// Panels of the montage pages of folded products, by part.
+    /// Panels of the montage pages of folded products and cover spreads, by part.
     montages: BTreeMap<PartId, Montage>,
+    /// Spines of bound products.
+    spines: BTreeMap<ProductId, Spine>,
 }
 
 /// Plans `input.job` (plan 5.1): validation, pages, and per layout the sheets with their forms
 /// and content.
+///
+/// Covers depend on the spine width, which counts the blank pages the signature plans of the
+/// body add: when those change the width, the job is planned a second time with it (spec
+/// `engine-geometrie` 7g).
 #[must_use]
 pub fn plan(input: &Input<'_>) -> ImposePlan {
+    let job = input.job;
+    let estimate = spine::spines(job, input.library, &BTreeMap::new());
+    let mut plan = plan_pass(input, &estimate);
+    let spines = spine::spines(job, input.library, &spine::pages_by_part(&plan.signatures));
+    if spines != estimate && spine::has_cover(job) {
+        plan = plan_pass(input, &spines);
+    }
+    for product in &job.products {
+        if let Some(s) = spines.get(&product.id) {
+            plan.issues.extend(spine::changed_issue(product, s));
+        }
+    }
+    plan.spines = spines;
+    plan
+}
+
+/// One pass of [`plan`] with the given spines.
+fn plan_pass(input: &Input<'_>, spines: &BTreeMap<ProductId, Spine>) -> ImposePlan {
     let job = input.job;
     let mut issues = spork_model::validate(job);
     let (pages, index) = resolve::resolve_pages(job, input.sources, &mut issues);
@@ -141,6 +169,7 @@ pub fn plan(input: &Input<'_>) -> ImposePlan {
                 .get(&generator::common_part(&pages, &assigned))
                 .copied()
                 .unwrap_or(0),
+            cover_spine: spine::cover_spine(job, spines, generator::common_part(&pages, &assigned)),
         };
         let mut generated = generator::run(&ctx, &mut issues);
         // A generator that finds no room for a single slot gives no sheets; the pages stay
@@ -211,10 +240,16 @@ pub fn plan(input: &Input<'_>) -> ImposePlan {
                         .filter_map(|id| index.get(id).copied())
                         .collect();
                     let at = IssueLoc::Layout { id: layout.id };
-                    Montage::of(product, &pages, &list, input.library, &at, &mut issues)
+                    Montage::of(product, &pages, &list, input.library, &at, &mut issues).or_else(
+                        || {
+                            let width = spines.get(&product.id)?.width?;
+                            let closed = body_size(product, &pages, &index)?;
+                            Montage::cover(product, prod_part, closed, width)
+                        },
+                    )
                 });
                 if let (Some(m), Some(trim)) = (m, pages[p].trim_size()) {
-                    issues.extend(m.check(trim, IssueLoc::Page { id: pages[p].id }));
+                    issues.extend(m.check(&pages[p], trim));
                 }
             }
         }
@@ -362,7 +397,28 @@ pub fn plan(input: &Input<'_>) -> ImposePlan {
             .into_iter()
             .filter_map(|(part, m)| Some((part, m?)))
             .collect(),
+        spines: BTreeMap::new(),
     }
+}
+
+/// The trimmed size of the body of `product`: its fixed size, or the most common size of the
+/// pages of its body parts.
+fn body_size(
+    product: &Product,
+    pages: &[Resolved],
+    index: &BTreeMap<PageId, usize>,
+) -> Option<Size> {
+    if let SizeSpec::Fixed { size } = product.finished_size {
+        return Some(size.to_pt());
+    }
+    let list: Vec<usize> = product
+        .parts
+        .iter()
+        .filter(|p| !matches!(p.kind, PartKind::Cover | PartKind::Jacket))
+        .flat_map(|p| p.pages.iter())
+        .filter_map(|id| index.get(id).copied())
+        .collect();
+    common_size(pages, &list)
 }
 
 impl ImposePlan {
@@ -394,6 +450,12 @@ impl ImposePlan {
     #[must_use]
     pub fn signature_plan(&self) -> &[SigInfo] {
         &self.signatures
+    }
+
+    /// Spines of the bound products that have one.
+    #[must_use]
+    pub fn spines(&self) -> Vec<SpineInfo> {
+        spine::info(&self.spines)
     }
 
     /// Sheet `i` with its placements, and the findings of placing it.
@@ -476,6 +538,7 @@ impl ImposePlan {
             issues: dedup(issues),
             stats: self.stats,
             signature_plan: self.signatures.clone(),
+            spines: self.spines(),
         }
     }
 
@@ -553,10 +616,10 @@ impl ImposePlan {
                 let Some(r) = fill.page.map(|p| &self.pages[p]) else {
                     continue;
                 };
-                if let (Some(part), Some(folio)) = (r.part, r.folio)
+                if let Some(part) = r.part
                     && let Some(m) = self.montages.get(&part)
                 {
-                    fold_lines.extend(m.lines(folio, slot));
+                    fold_lines.extend(m.lines(r, slot));
                 }
             }
         }

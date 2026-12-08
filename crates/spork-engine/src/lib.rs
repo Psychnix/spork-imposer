@@ -17,6 +17,7 @@ pub mod page;
 mod pipeline;
 mod resolve;
 pub mod sizes;
+mod spine;
 
 pub use marks::{LineMetrics, MonoMeasure, TextMeasure};
 pub use pipeline::{ImposePlan, Input, plan};

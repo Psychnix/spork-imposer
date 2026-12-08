@@ -9,7 +9,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use spork_geom::{Insets, Point, Quadrant, Rect, Transform};
 
-use crate::common::{AssetId, LayoutId, MarkId, PageId, PartId, SourceId};
+use crate::common::{AssetId, LayoutId, MarkId, PageId, PartId, ProductId, SourceId};
 use crate::issue::Issue;
 use crate::job::BleedMode;
 use crate::layout::{SlotKey, WorkStyle};
@@ -27,6 +27,25 @@ pub struct ImposedJob {
     pub stats: JobStats,
     /// Signatures in binding order.
     pub signature_plan: Vec<SigInfo>,
+    /// Spine of each bound product that has one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spines: Vec<SpineInfo>,
+}
+
+/// The spine of a bound product (plan 5.4).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SpineInfo {
+    /// Product.
+    pub product: ProductId,
+    /// Leaves of the body.
+    pub leaves: u32,
+    /// Spine width in points: fixed, or computed plus allowance; none when unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<f64>,
+    /// Leaves times leaf thickness in points; none when a paper thickness is missing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub computed: Option<f64>,
 }
 
 /// Address of a computed sheet.

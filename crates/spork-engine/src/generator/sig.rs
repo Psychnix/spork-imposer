@@ -167,10 +167,17 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params<'_>, issues: &mut Vec<Issue
             }
         }
     }
-    let margins = Margins::of(p.cell, ctx.binding());
+    let mut margins = Margins::of(p.cell, ctx.binding());
+    // A cover of single pages: half the spine width on each side of the spine (spec 7g).
+    if let Some(width) = ctx.cover_spine {
+        margins.spine = width / 2.0;
+    }
     let block = |scheme: &FoldScheme| -> (Block, Block) {
         let layout = &simulated[&scheme.id][0];
-        let single = sheet_block(layout, &scheme.panels, trim, &margins, p.cell);
+        let mut single = sheet_block(layout, &scheme.panels, trim, &margins, p.cell);
+        if ctx.cover_spine.is_some() {
+            spine_creases(&mut single, margins.spine);
+        }
         let head = layout
             .front
             .iter()
@@ -750,6 +757,25 @@ fn sheet_block(
         // The turned half of work and turn or tumble is another copy: a cut gutter apart.
         split_gap: (cell.cut_gutter_v.to_pt(), cell.cut_gutter_h.to_pt()),
     }
+}
+
+/// The folds of a cover as two creases each, `half` to either side: at the edges of the spine.
+fn spine_creases(block: &mut Block, half: f64) {
+    block.folds = block
+        .folds
+        .iter()
+        .flat_map(|f| {
+            let vertical = (f.line.from.x - f.line.to.x).abs() < 1e-9;
+            let (dx, dy) = if vertical { (half, 0.0) } else { (0.0, half) };
+            [-1.0, 1.0].map(|sign| BlockFold {
+                line: Line {
+                    from: Point::new(f.line.from.x + sign * dx, f.line.from.y + sign * dy),
+                    to: Point::new(f.line.to.x + sign * dx, f.line.to.y + sign * dy),
+                },
+                ..*f
+            })
+        })
+        .collect();
 }
 
 /// Fold lines from the creases, joined where pieces of one fold meet.

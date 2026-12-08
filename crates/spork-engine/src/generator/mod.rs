@@ -45,6 +45,8 @@ pub(crate) struct Context<'a> {
     /// Spine pairs of inserted signatures of the same part on earlier layouts: they wrap the
     /// signatures of this layout (creep, plan 5.11).
     pub outer_pairs: u32,
+    /// Spine width in points when the layout sets a cover of single pages (plan 5.4).
+    pub cover_spine: Option<f64>,
 }
 
 impl Context<'_> {

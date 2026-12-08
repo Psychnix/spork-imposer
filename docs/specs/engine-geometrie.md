@@ -147,6 +147,22 @@
   | Altarfalz 8-seitig | `fold.gate-8` | 4, Paneele 0 und 3 −2 mm | Außenpaneele nach hinten zur Mitte, dann in der Mitte |
   | Kreuzfalz 8-seitig | `fold.cross-8` | 2 × 2 gleich groß | zuerst waagerecht, dann senkrecht |
 
+## 7g. Mehrteiler: Umschlag und Rückenbreite (5.4, C10)
+- **Rückenbreite:** Nur gebundene Produkte mit Rücken haben eine: Klebebindung, Fadenheftung und flach öffnende Bindung. Der Inhalt sind alle Teile außer Umschlag und Schutzumschlag.
+  - Blattzahl eines Inhaltsteils: ⌈Seiten ÷ 2⌉. Seiten sind die Seiten seiner Falzbogen, also mit den Leerseiten, die der Signaturplan ergänzt; ohne Falzbogen die Seiten des Teils.
+  - Blattdicke aus dem Papier des Teils, sonst aus dem Bogenpapier des ersten Layouts, das den Teil nennt (`thickness`, bei Volumen Grammatur × Volumen).
+  - Berechnet = Σ Blattzahl × Blattdicke über die Inhaltsteile. Fehlt einem Inhaltsteil mit Seiten die Dicke, ist sie unbekannt.
+  - „Auto“: Rückenbreite = berechnet + Zugabe. „Fest“: Rückenbreite = feste Breite. Weicht die berechnete dann um mehr als 0,5 mm ab, meldet die Engine `W_SPINE_WIDTH_CHANGED` am Produkt mit `fixed`, `computed` und `diff` (computed − fixed) in mm mit zwei Nachkommastellen: Seitenzahl oder Papier haben sich seit dem Festlegen geändert.
+  - Ausgabe: `ImposedJob.spines` je Produkt mit Rücken: Blattzahl, Rückenbreite und berechnete Breite in pt (unbekannt fehlen sie).
+  - Ablauf: Die Engine plant mit der Rückenbreite aus den Seiten der Teile. Ändern ergänzte Leerseiten die Breite und hat ein solches Produkt einen Umschlag, plant sie ein zweites Mal mit der endgültigen Breite. Der Inhalt hängt nicht vom Umschlag ab, also genügen zwei Durchläufe.
+- **Umschlag aus vier Einzelseiten** (Teil der Art Umschlag ohne Montagefläche, Seiten U1–U4 in Leserichtung): Ein Signatur-Layout setzt ihn, etwa mit einem Schema F4 (außen U4 | U1, innen U2 | U3). Hat das Produkt eine Rückenbreite, liegt an jeder Bundkante statt Bundsteg und Fräsrand die halbe Rückenbreite; jeder Falz des Schemas wird zu zwei Rilllinien an den Kanten des Rückens, mit Richtung und Reihenfolge des Falzes. Sonst gilt 7b. Klappen gibt es nur bei der Montagefläche.
+- **Umschlag als Montagefläche** (`CoverSource::Spread`): Die Seite `outside` zeigt von links U4, Rücken, U1 (bei Leserichtung rechts nach links U1, Rücken, U4), mit Klappen außen daneben: die hintere an U4, die vordere an U1. Die Seite `inside` ist die Rückseite davon, gespiegelt wie in 7f.
+  - Paneele: Breite und Höhe des Endformats des Produkts (fest, sonst das häufigste Endformat der Inhaltsseiten), der Rücken in Rückenbreite, die Klappen in ihrer Breite.
+  - In jedem Layout außer Signaturen bekommt ein Nutzen mit einer dieser Seiten die Rilllinien an den Paneelgrenzen, im Seitenrahmen wie in 7f: auf der Außenseite Bergfalz (`Unter`), Reihenfolge 1 am Rücken, 2 an den Klappen; auf der Innenseite gespiegelt als Talfalz (`Über`). Falzmarken (`fold_line`) stehen so an den Rillungen.
+  - Prüfung je Seite: Weicht die Höhe um mehr als 0,1 mm vom Endformat ab, meldet die Engine `W_PAGE_SIZE_MISMATCH` (`dw`, `dh` in pt gegen die Paneele). Weicht die Breite um mehr als 0,5 mm ab, meldet sie `W_SPINE_WIDTH_MISMATCH` mit `expected` (Rückenbreite), `actual` (Breite der Seite − 2 × Endformatbreite − Klappen) und `diff` (actual − expected), in mm mit zwei Nachkommastellen.
+  - Ausgleich: Die Seite steht wie jede Seite nach ihrer Ausrichtung im Nutzen, vorgegeben mittig. Ist der Nutzen so breit wie die Paneele, verteilt sich die Differenz gleichmäßig auf beide Seiten des Rückens („Rücken mittig ausgleichen“). Die Oberfläche bietet das an, indem sie die Nutzenbreite auf die Paneele setzt.
+  - Ohne Rückenbreite gibt es weder Rilllinien noch Prüfung.
+
 ## 8. Zuordnung der Seiten (5.16)
 - Ein Layout sieht die Seiten seiner Teile in Teilreihenfolge, ohne genannte Teile alle Teile des Auftrags.
 - Bereichsregel: Positionen beziehen sich auf diese Seitenliste, bei mehreren Regeln jede auf dieselbe ungefilterte Liste. Die erste Bereichsregel bestimmt die Reihenfolge, alle weiteren Regeln filtern nur. Formatregel: Endformat innerhalb der Toleranz, ohne Drehung; Leerseiten passen immer.
@@ -168,4 +184,4 @@
 - Größenabweichungen stehen in pt mit zwei Nachkommastellen; was auf null rundet, steht als `0.00`.
 - `I_MIXED_PAGE_SIZES` erscheint je Layout einmal (8).
 - Seitenbezogene Meldungen (`W_SCALED`, `W_PAGE_SIZE_MISMATCH`, `W_BLEED_MISSING`, `I_TRIMBOX_FALLBACK`) erscheinen je Seite einmal, auch wenn sie mehrfach steht.
-- Nicht aus der Engine: Die Prüfcodes zu Quellen (`W_PDFX_NOT_LABELED`, `W_MIXED_OUTPUT_INTENTS`, `W_LOW_RES_IMAGE`, `W_RGB_CONTENT`, `W_FONT_NOT_EMBEDDED`, `W_SPOT_NAME_CONFLICT`, `W_TRANSPARENCY_FOR_PDFX1A` und die `I_SOURCE_*`) kommen aus der Analyse (M3), `E_SOURCE_ENCRYPTED` vom Aufrufer der Analyse, wenn sie eine Quelle ohne passendes Passwort nicht öffnen kann (Fehler `Password`); die Engine sieht nur analysierte Quellen. `W_NOT_GUILLOTINE_CUTTABLE` folgt mit dem Schnittplan (5.20), `W_SPINE_WIDTH_CHANGED` und `W_SPINE_WIDTH_MISMATCH` mit der Rückenbreite (5.4), beide in M5.
+- Nicht aus der Engine: Die Prüfcodes zu Quellen (`W_PDFX_NOT_LABELED`, `W_MIXED_OUTPUT_INTENTS`, `W_LOW_RES_IMAGE`, `W_RGB_CONTENT`, `W_FONT_NOT_EMBEDDED`, `W_SPOT_NAME_CONFLICT`, `W_TRANSPARENCY_FOR_PDFX1A` und die `I_SOURCE_*`) kommen aus der Analyse (M3), `E_SOURCE_ENCRYPTED` vom Aufrufer der Analyse, wenn sie eine Quelle ohne passendes Passwort nicht öffnen kann (Fehler `Password`); die Engine sieht nur analysierte Quellen. `W_NOT_GUILLOTINE_CUTTABLE` folgt mit dem Schnittplan (5.20), `W_SPINE_WIDTH_CHANGED` und `W_SPINE_WIDTH_MISMATCH` stehen in 7g.

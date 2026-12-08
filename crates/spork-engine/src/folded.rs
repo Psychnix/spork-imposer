@@ -1,20 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Folded products without binding (plan 5.21): fold lines at the panel boundaries of montage
-//! pages, and the check of a montage page against the panels of its fold scheme. Single panels
-//! go through the signature generator instead.
+//! Montage pages: folded products without binding (plan 5.21) and cover spreads of bound
+//! products (plan 5.4). Fold lines at the panel boundaries of montage pages, and the check of a
+//! montage page against its panels. Single panels and single cover pages go through the
+//! signature generator instead.
 
 use spork_geom::{Point, Size, Transform};
 use spork_model::imposed::{FoldLine, Line};
-use spork_model::job::{Product, ProductKind, SizeSpec};
+use spork_model::job::{
+    CoverSource, Product, ProductKind, ProductPart, ReadingDirection, SizeSpec,
+};
 use spork_model::marks::{FoldDirection, FoldScheme, PanelWidth};
-use spork_model::{Issue, IssueCode, IssueLoc, LibrarySnapshots};
+use spork_model::{Issue, IssueCode, IssueLoc, LibrarySnapshots, PageId};
 
 use crate::fold::{self, Panels, SpineSide};
 use crate::form::Slot;
 use crate::generator;
 use crate::page::hundredths;
 use crate::resolve::Resolved;
+use crate::spine::{self, SPINE_TOLERANCE};
 
 /// A montage page may differ this much from the panels side by side (0.1 mm, in points).
 const WIDTH_TOLERANCE: f64 = 0.1 * 72.0 / 25.4;
@@ -30,6 +34,19 @@ pub(crate) struct Montage {
     outside: Vec<FoldLine>,
     /// Fold lines of the inside, seen on the inside.
     inside: Vec<FoldLine>,
+    /// A cover spread: only its pages are montage pages.
+    cover: Option<CoverSpread>,
+}
+
+/// The pages of a cover spread and the widths its check needs, in points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct CoverSpread {
+    outside: PageId,
+    inside: Option<PageId>,
+    /// Spine width.
+    spine: f64,
+    /// Both covers and the flaps: the open width without the spine.
+    rest: f64,
 }
 
 impl Montage {
@@ -104,16 +121,92 @@ impl Montage {
             checked,
             outside,
             inside,
+            cover: None,
         })
     }
 
-    /// Fold lines on the sheet for a page at `folio` (from 1 in its part) in `slot`: odd pages
-    /// show the outside, even pages the inside.
-    pub fn lines(&self, folio: u32, slot: &Slot) -> impl Iterator<Item = FoldLine> + '_ {
-        let lines = if folio % 2 == 1 {
-            &self.outside
-        } else {
-            &self.inside
+    /// The montage of a cover delivered as a spread (spec 7g): from the left U4, spine, U1
+    /// (right to left: U1, spine, U4), the flaps beside them; `closed` is the trimmed size of
+    /// the body and `spine` the spine width. `None` for any other part.
+    pub fn cover(product: &Product, part: &ProductPart, closed: Size, spine: f64) -> Option<Self> {
+        let spec = part.cover.as_ref()?;
+        let CoverSource::Spread { outside, inside } = &spec.source else {
+            return None;
+        };
+        let flaps = spec.flaps.unwrap_or_default();
+        // Panels from the left, with whether each is the spine; flaps without width drop out.
+        let (left, right) = match product.reading_direction {
+            ReadingDirection::Ltr => (flaps.back.to_pt(), flaps.front.to_pt()),
+            ReadingDirection::Rtl => (flaps.front.to_pt(), flaps.back.to_pt()),
+        };
+        let panels: Vec<(f64, bool)> = [
+            (left, false),
+            (closed.w, false),
+            (spine, true),
+            (closed.w, false),
+            (right, false),
+        ]
+        .into_iter()
+        .filter(|&(w, is_spine)| w > 0.0 || is_spine)
+        .collect();
+        // A crease between every two panels: order 1 at the spine, 2 at the flaps.
+        let mut outside_lines = Vec::new();
+        let mut x = 0.0;
+        for pair in panels.windows(2) {
+            x += pair[0].0;
+            outside_lines.push(FoldLine {
+                line: Line {
+                    from: Point::new(x, 0.0),
+                    to: Point::new(x, closed.h),
+                },
+                direction: FoldDirection::Under,
+                order: if pair[0].1 || pair[1].1 { 1 } else { 2 },
+            });
+        }
+        x += panels.last().map_or(0.0, |p| p.0);
+        let open = Size::new(x, closed.h);
+        let inside_lines = outside_lines
+            .iter()
+            .map(|f| FoldLine {
+                line: Line {
+                    from: Point::new(open.w - f.line.from.x, f.line.from.y),
+                    to: Point::new(open.w - f.line.to.x, f.line.to.y),
+                },
+                direction: FoldDirection::Over,
+                order: f.order,
+            })
+            .collect();
+        Some(Self {
+            open,
+            checked: true,
+            outside: outside_lines,
+            inside: inside_lines,
+            cover: Some(CoverSpread {
+                outside: *outside,
+                inside: *inside,
+                spine,
+                rest: open.w - spine,
+            }),
+        })
+    }
+
+    /// Which side `page` shows: odd pages of a folded product the outside, even pages the
+    /// inside; of a cover spread its named pages. `None` when it is no montage page.
+    fn shows_outside(&self, page: &Resolved) -> Option<bool> {
+        match &self.cover {
+            Some(c) if page.id == c.outside => Some(true),
+            Some(c) if Some(page.id) == c.inside => Some(false),
+            Some(_) => None,
+            None => page.folio.map(|f| f % 2 == 1),
+        }
+    }
+
+    /// Fold lines on the sheet for `page` in `slot`.
+    pub fn lines(&self, page: &Resolved, slot: &Slot) -> impl Iterator<Item = FoldLine> + '_ {
+        let lines: &[FoldLine] = match self.shows_outside(page) {
+            Some(true) => &self.outside,
+            Some(false) => &self.inside,
+            None => &[],
         };
         let local = slot.turn.inverse().rotate_size(slot.trim.size());
         let t = Transform::quadrant_in_place(slot.turn, local)
@@ -129,14 +222,39 @@ impl Montage {
     }
 
     /// `W_PAGE_SIZE_MISMATCH` for a montage page of trimmed size `trim` that is not as wide
-    /// and high as the panels side by side.
-    pub fn check(&self, trim: Size, at: IssueLoc) -> Option<Issue> {
+    /// and high as the panels side by side. A cover spread is checked in its height only, and
+    /// reports a width off by more than [`SPINE_TOLERANCE`] as `W_SPINE_WIDTH_MISMATCH`.
+    pub fn check(&self, page: &Resolved, trim: Size) -> Vec<Issue> {
+        let at = || IssueLoc::Page { id: page.id };
         let (dw, dh) = (trim.w - self.open.w, trim.h - self.open.h);
-        (self.checked && (dw.abs() > WIDTH_TOLERANCE || dh.abs() > WIDTH_TOLERANCE)).then(|| {
-            Issue::new(IssueCode::PageSizeMismatch, at)
+        let size = |dw: f64, dh: f64| {
+            Issue::new(IssueCode::PageSizeMismatch, at())
                 .arg("dw", hundredths(dw))
                 .arg("dh", hundredths(dh))
-        })
+        };
+        let Some(cover) = &self.cover else {
+            return (self.checked && (dw.abs() > WIDTH_TOLERANCE || dh.abs() > WIDTH_TOLERANCE))
+                .then(|| size(dw, dh))
+                .into_iter()
+                .collect();
+        };
+        if self.shows_outside(page).is_none() {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        if dh.abs() > WIDTH_TOLERANCE {
+            out.push(size(dw, dh));
+        }
+        if dw.abs() > SPINE_TOLERANCE {
+            let actual = trim.w - cover.rest;
+            out.push(
+                Issue::new(IssueCode::SpineWidthMismatch, at())
+                    .arg("expected", spine::mm(cover.spine))
+                    .arg("actual", spine::mm(actual))
+                    .arg("diff", spine::mm(actual - cover.spine)),
+            );
+        }
+        out
     }
 }
 

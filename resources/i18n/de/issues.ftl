@@ -22,8 +22,8 @@ issue-w-grain-direction = Die Laufrichtung des Papiers passt nicht zur Falzricht
 issue-w-mark-overlaps-content = Eine Marke überdeckt Seiteninhalt.
 issue-w-mark-clipped = Eine Marke liegt teilweise außerhalb des Bogens.
 issue-w-not-guillotine-cuttable = Die Anordnung lässt sich nicht mit durchgehenden Schnitten trennen.
-issue-w-spine-width-changed = Die Rückenbreite hat sich geändert.
-issue-w-spine-width-mismatch = Die Rückenbreite des Umschlags passt nicht zum Inhalt.
+issue-w-spine-width-changed = Die berechnete Rückenbreite ({ $computed } mm) weicht von der festen ({ $fixed } mm) um { $diff } mm ab. Seitenzahl oder Papier haben sich geändert.
+issue-w-spine-width-mismatch = Die Rückenbreite des Umschlags ({ $actual } mm) passt nicht zum Inhalt ({ $expected } mm, Differenz { $diff } mm). Der Rücken lässt sich mittig ausgleichen.
 issue-w-pdfx-not-labeled = Die Ausgabe wird nicht als { $standard } gekennzeichnet: { $reason ->
     [output_intent] Es gibt keine Ausgabebedingung.
     [intent_color] Die Ausgabebedingung hat den Farbraum { $color }; die Norm verlangt CMYK oder Grau.
