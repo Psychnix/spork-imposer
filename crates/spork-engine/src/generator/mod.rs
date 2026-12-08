@@ -130,8 +130,9 @@ pub(crate) struct GenSig {
     pub pages: Vec<Option<usize>>,
     /// Creep of the outermost and innermost leaf.
     pub creep_range: [f64; 2],
-    /// Spine pairs of an inserted signature, for the creep of later layouts.
-    pub pairs: u32,
+    /// Spine pairs of an inserted signature, sheet by sheet: the sheet in the layout each sheet
+    /// of the section lies on and its pairs, for the creep of later layouts.
+    pub pairs: Vec<(u32, u32)>,
 }
 
 /// What a generator returns.

@@ -158,6 +158,10 @@ pub fn plan(input: &Input<'_>) -> ImposePlan {
                 .sheets
                 .truncate(usize::try_from(n).unwrap_or(usize::MAX));
             generated.signatures.retain(|s| s.sheet < n);
+            // A limit through a section keeps the spine pairs of its printed sheets only.
+            for s in &mut generated.signatures {
+                s.pairs.retain(|&(sheet, _)| sheet < n);
+            }
         }
         // A single-sided work style has no place for backing content: report it instead of
         // dropping those pages.
@@ -245,8 +249,12 @@ pub fn plan(input: &Input<'_>) -> ImposePlan {
 
         let part = generator::common_part(&pages, &assigned);
         // Only the signatures on the kept sheets wrap the sections of later layouts.
-        *pairs_in_part.entry(part).or_default() +=
-            generated.signatures.iter().map(|s| s.pairs).sum::<u32>();
+        *pairs_in_part.entry(part).or_default() += generated
+            .signatures
+            .iter()
+            .flat_map(|s| &s.pairs)
+            .map(|&(_, pairs)| pairs)
+            .sum::<u32>();
         marks.add_layout(layout, part, input.library, &mut issues);
         marks.count_signatures(
             layout.id,

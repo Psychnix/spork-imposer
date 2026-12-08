@@ -285,6 +285,62 @@ fn blanks_close_the_last_signature() {
 }
 
 #[test]
+fn a_limit_through_a_section_wraps_with_its_printed_sheets() {
+    // A section of two sheets folded together, of which the limit prints the outer one.
+    let mut outer = Sig::new(f4());
+    outer.collect = Collect::Inserting;
+    outer.sheets = Count::Fixed(2);
+    outer.cell = open_spine();
+    let mut inner = Sig::new(f4());
+    inner.collect = Collect::Inserting;
+    inner.cell = open_spine();
+    let mut t = job(16, &outer, &[], (500.0, 350.0)).layout(
+        inner.generator(),
+        (500.0, 350.0),
+        WorkStyle::WorkAndBack,
+    );
+    for (i, range) in [(0, "1-4,13-16"), (1, "5-12")] {
+        let layout = &mut t.job.layouts[i];
+        layout.creep = shift(LeafIndex::default());
+        layout.sheet.grain = Grain::Short;
+        layout.assignment.rules.push(AssignRule::PageRange {
+            range: spork_expr::PageRange::parse(range).expect("range"),
+        });
+    }
+    t.job.layouts[0]
+        .assignment
+        .rules
+        .push(AssignRule::SheetCount { first_n_sheets: 1 });
+    with_paper(&mut t, 100.0);
+    let out = t.impose();
+    // Only the outer sheet is printed; pages 3, 4, 13 and 14 of the inner one are not.
+    assert!(out.sheets.iter().all(|s| {
+        s.front
+            .placements
+            .iter()
+            .chain(s.back.iter().flat_map(|b| &b.placements))
+            .all(|p| !matches!(page_no(p), Some(3 | 4 | 13 | 14)))
+    }));
+    // One spine pair wraps the second layout's outer section, two its inner one.
+    for (page, pairs) in [
+        (5, 1.0),
+        (6, 1.0),
+        (11, 1.0),
+        (12, 1.0),
+        (7, 2.0),
+        (10, 2.0),
+    ] {
+        let p = placement(&out, page);
+        let moved = libm::hypot(p.creep_shift.x, p.creep_shift.y);
+        assert!(
+            (moved - pairs * 0.1 * MM).abs() < 1e-9,
+            "page {page}: {} pairs",
+            moved / (0.1 * MM)
+        );
+    }
+}
+
+#[test]
 fn two_sheets_folded_together_nest() {
     let mut sig = Sig::new(f4());
     sig.sheets = Count::Fixed(2);

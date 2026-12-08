@@ -50,13 +50,19 @@ struct Unit<'a> {
     back: u32,
     /// Spine pairs wrapping the section (inserting only).
     base: u32,
-    /// Spine pairs of the section itself, which wrap later sections (inserting only).
-    pairs: u32,
+    /// Spine pairs of each sheet of the section, which wrap later sections (inserting only).
+    pairs: Vec<u32>,
     /// Depth of the leaf whose content stays (creep shift).
     zero: u32,
 }
 
 impl Unit<'_> {
+    /// The spine pairs of sheet `j` of the section, printed on sheet `sheet` of the layout.
+    fn sheet_pairs(&self, j: u32, sheet: usize) -> Option<(u32, u32)> {
+        let pairs = *self.pairs.get(j as usize)?;
+        Some((u32::try_from(sheet).unwrap_or(u32::MAX), pairs))
+    }
+
     /// Reading position of page `folio` (from 1) of the section among `total` pages.
     fn position(&self, folio: u32, collect: Collect, total: u32) -> u32 {
         match collect {
@@ -150,7 +156,7 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params<'_>, issues: &mut Vec<Issue
         capacity += main.pages * sheets;
     }
     // Leaf depths per scheme for creep: how many spine pairs wrap each leaf of a section.
-    let depths: BTreeMap<&AssetId, (Vec<u32>, u32)> = simulated
+    let depths: BTreeMap<&AssetId, (Vec<u32>, Vec<u32>)> = simulated
         .iter()
         .map(|(id, layouts)| (*id, leaf_depths(layouts)))
         .collect();
@@ -171,9 +177,9 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params<'_>, issues: &mut Vec<Issue
                 0
             },
             pairs: if p.collect == Collect::Inserting {
-                depths[&scheme.id].1
+                depths[&scheme.id].1.clone()
             } else {
-                0
+                Vec::new()
             },
             zero: 0,
         });
@@ -182,7 +188,7 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params<'_>, issues: &mut Vec<Issue
             Collect::Inserting => {
                 front += pages / 2;
                 back += pages / 2;
-                base += depths[&scheme.id].1;
+                base += depths[&scheme.id].1.iter().sum::<u32>();
             }
         }
     }
@@ -268,8 +274,9 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params<'_>, issues: &mut Vec<Issue
     for (u, unit) in units.iter().enumerate() {
         match p.content {
             BlockContent::Repeat => {
-                signatures.push(signature(unit, out_sheets.len(), &fill));
+                let mut sig = signature(unit, out_sheets.len(), &fill);
                 for j in 0..sheets {
+                    sig.pairs.extend(unit.sheet_pairs(j, out_sheets.len()));
                     let layout = &simulated[&unit.scheme.id][j as usize];
                     let (f, b) = sheet_fills(layout, |folio| fill(unit, folio));
                     out_sheets.push(GenSheet {
@@ -279,6 +286,7 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params<'_>, issues: &mut Vec<Issue
                         yield_per_sheet: u32::try_from(per_sheet).unwrap_or(1),
                     });
                 }
+                signatures.push(sig);
             }
             BlockContent::Successive | BlockContent::ComeAndGo => {
                 if pending
@@ -291,9 +299,12 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params<'_>, issues: &mut Vec<Issue
                     if pending.len() == per_sheet {
                         flush(&mut pending, &mut out_sheets);
                     }
+                    // The open sheet is the next one out.
                     if j == 0 {
-                        // The open sheet is the next one out.
                         signatures.push(signature(unit, out_sheets.len(), &fill));
+                    }
+                    if let Some(sig) = signatures.last_mut() {
+                        sig.pairs.extend(unit.sheet_pairs(j, out_sheets.len()));
                     }
                     pending.push((u, j));
                 }
@@ -387,12 +398,15 @@ impl<'a> Creep<'a> {
     }
 }
 
-/// Depth of every leaf of a section (how many spine pairs wrap it) and the number of pairs.
-/// Leaves joined at the spine form a pair: the cells beside each other across their spine edge.
-fn leaf_depths(layouts: &[FoldLayout]) -> (Vec<u32>, u32) {
+/// Depth of every leaf of a section (how many spine pairs wrap it) and the number of pairs on
+/// each of its sheets. Leaves joined at the spine form a pair: the cells beside each other
+/// across their spine edge.
+fn leaf_depths(layouts: &[FoldLayout]) -> (Vec<u32>, Vec<u32>) {
     let mut pairs: BTreeSet<(u32, u32)> = BTreeSet::new();
+    let mut per_sheet: Vec<u32> = Vec::with_capacity(layouts.len());
     let mut leaves = 0usize;
     for layout in layouts {
+        let before = pairs.len();
         let Grid { cols, rows } = layout.grid;
         leaves += layout.front.len();
         for row in 0..rows {
@@ -415,6 +429,7 @@ fn leaf_depths(layouts: &[FoldLayout]) -> (Vec<u32>, u32) {
                 pairs.insert(pair);
             }
         }
+        per_sheet.push(u32::try_from(pairs.len() - before).unwrap_or(u32::MAX));
     }
     let mut depth = vec![0u32; leaves];
     for &(a, b) in &pairs {
@@ -426,7 +441,7 @@ fn leaf_depths(layouts: &[FoldLayout]) -> (Vec<u32>, u32) {
             }
         }
     }
-    (depth, u32::try_from(pairs.len()).unwrap_or(u32::MAX))
+    (depth, per_sheet)
 }
 
 /// The signature of a unit printed from sheet `sheet` on.
@@ -439,7 +454,7 @@ fn signature(unit: &Unit<'_>, sheet: usize, fill: &impl Fn(&Unit<'_>, u32) -> Fi
         scheme: Some(unit.scheme.id.clone()),
         pages: fills.iter().map(|f| f.page).collect(),
         creep_range: [creep(1), creep(unit.pages / 2)],
-        pairs: unit.pairs,
+        pairs: Vec::new(),
     }
 }
 

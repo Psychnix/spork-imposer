@@ -96,7 +96,7 @@
 
 ## 7c. Bundzuwachs (5.11)
 - Tiefe eines Blatts: die Zahl der Blattpaare, die es am Bund umschließen. Ein Blattpaar sind zwei am Bund verbundene Blätter: Zellen, die sich auf dem Bogen an ihren Bundkanten berühren. Ein Blatt ohne Partner bildet ein Paar für sich.
-- Beim Ineinanderstecken zählen alle Paare der äußeren Lagen mit, auch die früherer Layouts desselben Teils, soweit deren Bogen gedruckt werden (Bogenbegrenzung der Zuordnung). Beim Zusammentragen zählt jede Lage für sich.
+- Beim Ineinanderstecken zählen alle Paare der äußeren Lagen mit, auch die früherer Layouts desselben Teils, soweit deren Bogen gedruckt werden (Bogenbegrenzung der Zuordnung). Schneidet die Begrenzung eine Lage aus mehreren Bogen, zählen nur die Paare ihrer gedruckten Bogen. Beim Zusammentragen zählt jede Lage für sich.
 - Betrag aus dem Papier: Tiefe × Blattdicke × Faktor, im Modell „π/2“ zusätzlich × π/2. Die Blattdicke kommt aus dem Papier des Bogens, sonst aus dem Papier des Teils (Dicke in µm oder Grammatur × Volumen). Ohne Papier gibt es keinen Bundzuwachs. Eine Tabelle nennt den Betrag je Tiefe von außen; tiefer liegende Blätter nehmen den letzten Wert.
 - Verschieben: Der Inhalt eines Blatts rückt um Betrag(Tiefe) − Betrag(Nullpunkt) zum Bund. Der Nullpunkt (`zero_leaf`) ist die Tiefe `index` von außen oder, von innen gezählt, die innerste Tiefe der Sammeleinheit − `index`. Negative Werte schieben vom Bund weg.
 - Skalieren: Der Inhalt wird quer zum Bund um Betrag(Tiefe) schmaler; die Bundkante bleibt stehen.
