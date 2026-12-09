@@ -33,10 +33,10 @@ Die Befehle aus M2 bleiben (`set_property`, `add_source`, `remove_source`, `add_
 | Befehl | Wirkung | Verlaufstext |
 |---|---|---|
 | `move_pages { pages, to }` | verschiebt Seiten im Seitenpool an die Position `to` (vor die Seite, die dort steht, gezählt ohne die verschobenen); die Reihenfolge der verschobenen bleibt; Teile bleiben unberührt | `history-move-pages` |
-| `duplicate_layout { id, new_id, at? }` | kopiert ein Layout mit neuer ID, neue IDs für seine Marken (`new_id` ist die Wurzel; die Marken-IDs leitet die Session deterministisch daraus ab: UUID v5 im Namensraum `new_id` über die alte Marken-ID) | `history-duplicate-layout` |
+| `duplicate_layout { id, new_id, at? }` | kopiert ein Layout mit neuer ID hinter das Original (oder an `at`); seine Marken bekommen neue IDs, abgeleitet aus `new_id` und der alten Marken-ID (UUID v8 aus BLAKE3), also auf jedem System gleich | `history-duplicate-layout` |
 | `clear_slot_overrides { layout, slots? }` | entfernt alle Überschreibungen eines Layouts oder die der genannten Nutzen | `history-clear-overrides` |
 | `apply_suggestion { suggestion }` | übernimmt einen Vorschlag der Auto-Planung (`spork_engine::suggest::apply`) | `history-apply-suggestion` |
-`replace_job` dient „Vorlage anwenden“; der Verlaufstext lautet dann `history-apply-template`.
+`replace_job` dient „Vorlage anwenden“: Der Client sendet `begin_tx` mit dem Verlaufstext `history-apply-template`, dann `replace_job`, dann `commit_tx`.
 
 ### 4.3 Transaktionen und „Werte des letzten Schritts“
 Unverändert seit M2 (4.9): `begin_tx { label?, if_revision? }`, `commit_tx`, `cancel_tx`, `replace_last { commands, if_revision? }`. Während einer offenen Transaktion scheitern `undo`, `redo`, `goto_history`, `save` und `close` mit `tx-open`. Eine Transaktion gehört dem Client, der sie begonnen hat; schließt er die Verbindung, bricht die Session sie ab.

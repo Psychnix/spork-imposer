@@ -12,6 +12,7 @@ use spork_model::common::EntityPath;
 use spork_model::job::{CoverSource, PageKind, ReadingDirection, SpreadHalf};
 use spork_model::layout::{BackPattern, Generator, SlotContent, SlotKey, SlotOverride};
 use spork_model::marks::{MarkDefRef, MarkInstance};
+use spork_model::suggest::Suggestion;
 use spork_model::{
     Job, Layout, LayoutId, LogicalPage, MarkId, PageId, PartId, Product, ProductId, ProductPart,
     PropertyPath, SourceDoc, SourceId,
@@ -146,6 +147,37 @@ pub enum Command {
         /// The new job.
         job: Box<Job>,
     },
+    /// Moves pages in the pool to `to`: before the page at that position counted without the
+    /// moved ones. The moved pages keep their order; parts are not changed.
+    MovePages {
+        /// Pages.
+        pages: Vec<PageId>,
+        /// New position.
+        to: u32,
+    },
+    /// Copies a layout. Its marks get new ids derived from `new_id` and their old ids.
+    DuplicateLayout {
+        /// Layout to copy.
+        id: LayoutId,
+        /// Id of the copy.
+        new_id: LayoutId,
+        /// Position; right after the original when missing.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at: Option<u32>,
+    },
+    /// Removes the overrides of a layout: all, or those of the slots named.
+    ClearSlotOverrides {
+        /// Layout.
+        layout: LayoutId,
+        /// Slots; all when missing.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        slots: Option<Vec<SlotKey>>,
+    },
+    /// Takes over a suggestion of the auto-planning (plan 5.14).
+    ApplySuggestion {
+        /// The suggestion.
+        suggestion: Box<Suggestion>,
+    },
 }
 
 /// A page to split into two halves, and the ids of the halves.
@@ -236,6 +268,11 @@ pub const LABEL_KEYS: &[&str] = &[
     "history-set-slot-override",
     "history-clear-slot-override",
     "history-replace-job",
+    "history-move-pages",
+    "history-duplicate-layout",
+    "history-clear-overrides",
+    "history-apply-suggestion",
+    "history-apply-template",
 ];
 
 fn short_value(value: &Value) -> String {
@@ -295,6 +332,12 @@ impl Command {
             Command::SetSlotOverride { .. } => Label::new("history-set-slot-override"),
             Command::ClearSlotOverride { .. } => Label::new("history-clear-slot-override"),
             Command::ReplaceJob { .. } => Label::new("history-replace-job"),
+            Command::MovePages { pages, .. } => {
+                Label::new("history-move-pages").arg("count", pages.len())
+            }
+            Command::DuplicateLayout { .. } => Label::new("history-duplicate-layout"),
+            Command::ClearSlotOverrides { .. } => Label::new("history-clear-overrides"),
+            Command::ApplySuggestion { .. } => Label::new("history-apply-suggestion"),
         }
     }
 
@@ -440,8 +483,65 @@ impl Command {
                 *job = (**new).clone();
                 Ok(())
             }
+            Command::MovePages { pages, to } => {
+                if let Some(missing) = pages.iter().find(|id| job.page(**id).is_none()) {
+                    return Err(CommandError::NotFound(format!("page {missing}")));
+                }
+                let moved: Vec<LogicalPage> = job
+                    .pages
+                    .iter()
+                    .filter(|p| pages.contains(&p.id))
+                    .cloned()
+                    .collect();
+                job.pages.retain(|p| !pages.contains(&p.id));
+                let at = position(Some(*to), job.pages.len());
+                for (offset, page) in moved.into_iter().enumerate() {
+                    job.pages.insert(at + offset, page);
+                }
+                Ok(())
+            }
+            Command::DuplicateLayout { id, new_id, at } => {
+                if job.layouts.iter().any(|l| l.id == *new_id) {
+                    return Err(CommandError::Duplicate(format!("layout {new_id}")));
+                }
+                let i = layout_index(job, *id)?;
+                let mut copy = job.layouts[i].clone();
+                copy.id = *new_id;
+                for mark in &mut copy.marks {
+                    mark.id = derived_mark_id(*new_id, mark.id);
+                }
+                let at = position(
+                    Some(at.unwrap_or(u32::try_from(i + 1).unwrap_or(u32::MAX))),
+                    job.layouts.len(),
+                );
+                job.layouts.insert(at, copy);
+                Ok(())
+            }
+            Command::ClearSlotOverrides { layout, slots } => {
+                let l = layout_mut(job, *layout)?;
+                match slots {
+                    Some(slots) => l.overrides.retain(|o| !slots.contains(&o.slot)),
+                    None => l.overrides.clear(),
+                }
+                Ok(())
+            }
+            Command::ApplySuggestion { suggestion } => {
+                spork_engine::suggest::apply(job, suggestion);
+                Ok(())
+            }
         }
     }
+}
+
+/// Id of the copy of mark `old` in the layout copy `layout`: the same on every system
+/// (ADR-0016), different for every copy.
+fn derived_mark_id(layout: LayoutId, old: MarkId) -> MarkId {
+    let mut h = blake3::Hasher::new_derive_key("spork-imposer duplicated mark id v1");
+    h.update(layout.0.as_bytes());
+    h.update(old.0.as_bytes());
+    let mut bytes = [0u8; 16];
+    bytes.copy_from_slice(&h.finalize().as_bytes()[..16]);
+    MarkId(uuid::Uuid::new_v8(bytes))
 }
 
 fn file_name(path: &str) -> String {

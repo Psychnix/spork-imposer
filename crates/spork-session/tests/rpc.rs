@@ -643,3 +643,137 @@ fn new_requests_survive_json() {
         serde_json::json!({"method": "get_slice", "params": {"doc": 3, "slice": {"kind": "issues"}}})
     );
 }
+
+#[test]
+fn commands_for_the_user_interface() {
+    use spork_model::layout::{SlotKey, SlotOverride};
+    use spork_model::marks::MarkInstance;
+
+    let (mut s, doc) = open(&cards());
+    let pool = |s: &mut Session| -> Vec<spork_model::PageId> {
+        let (_, SliceData::Pages { pages, .. }) =
+            slice(s, doc, Slice::Pages { start: 0, count: 5 })
+        else {
+            panic!("no pages");
+        };
+        pages.iter().map(|p| p.id).collect()
+    };
+    // Pages 3 and 1 before page 0: they keep their order in the pool.
+    s.handle(dispatch(
+        doc,
+        Command::MovePages {
+            pages: vec![page_id(3), page_id(1)],
+            to: 0,
+        },
+    ))
+    .unwrap();
+    assert_eq!(
+        pool(&mut s),
+        vec![page_id(1), page_id(3), page_id(0), page_id(2), page_id(4)]
+    );
+    let error = s
+        .handle(dispatch(
+            doc,
+            Command::MovePages {
+                pages: vec![page_id(99)],
+                to: 0,
+            },
+        ))
+        .unwrap_err();
+    assert_eq!(error.code, "command-failed");
+
+    // A layout with a mark and two overrides, duplicated.
+    let mark: MarkInstance = serde_json::from_value(serde_json::json!({
+        "id": "00000000-0000-0000-0000-00000000aaaa",
+        "def": {"kind": "library", "id": "mark.crop"},
+    }))
+    .unwrap_or_else(|_| panic!("mark json"));
+    s.handle(dispatch(
+        doc,
+        Command::AddMark {
+            layout: layout_id(0),
+            mark: mark.clone(),
+        },
+    ))
+    .unwrap();
+    for index in [0, 1] {
+        let slot = SlotKey {
+            side: Side::Front,
+            index,
+        };
+        s.handle(dispatch(
+            doc,
+            Command::SetSlotOverride {
+                layout: layout_id(0),
+                value: SlotOverride {
+                    slot,
+                    ..serde_json::from_value(
+                        serde_json::json!({"slot": {"side": "front", "index": 0}}),
+                    )
+                    .unwrap()
+                },
+            },
+        ))
+        .unwrap();
+    }
+    s.handle(dispatch(
+        doc,
+        Command::DuplicateLayout {
+            id: layout_id(0),
+            new_id: layout_id(7),
+            at: None,
+        },
+    ))
+    .unwrap();
+    let job = s.document(doc).unwrap().job().clone();
+    let ids: Vec<_> = job.layouts.iter().map(|l| l.id).collect();
+    assert_eq!(ids, vec![layout_id(0), layout_id(7), layout_id(1)]);
+    let copy = &job.layouts[1];
+    assert_eq!(copy.marks.len(), 1);
+    assert_ne!(copy.marks[0].id, mark.id);
+    assert_eq!(copy.overrides.len(), 2);
+    // The same copy on every run: the mark id is derived, not random.
+    let mut again = job.as_ref().clone();
+    Command::DuplicateLayout {
+        id: layout_id(0),
+        new_id: layout_id(8),
+        at: Some(9),
+    }
+    .apply(&mut again)
+    .unwrap();
+    let mut third = job.as_ref().clone();
+    Command::DuplicateLayout {
+        id: layout_id(0),
+        new_id: layout_id(8),
+        at: Some(9),
+    }
+    .apply(&mut third)
+    .unwrap();
+    assert_eq!(again, third);
+    assert_eq!(again.layouts.last().unwrap().id, layout_id(8));
+    assert_ne!(again.layouts.last().unwrap().marks[0].id, copy.marks[0].id);
+
+    s.handle(dispatch(
+        doc,
+        Command::ClearSlotOverrides {
+            layout: layout_id(7),
+            slots: Some(vec![SlotKey {
+                side: Side::Front,
+                index: 1,
+            }]),
+        },
+    ))
+    .unwrap();
+    s.handle(dispatch(
+        doc,
+        Command::ClearSlotOverrides {
+            layout: layout_id(0),
+            slots: None,
+        },
+    ))
+    .unwrap();
+    let job = s.document(doc).unwrap().job().clone();
+    assert!(job.layouts[0].overrides.is_empty());
+    assert_eq!(job.layouts[1].overrides.len(), 1);
+    assert_eq!(job.layouts[1].overrides[0].slot.index, 0);
+}

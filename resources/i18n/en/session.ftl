@@ -35,6 +35,15 @@ history-remove-mark = Removed mark
 history-set-slot-override = Changed slot by hand
 history-clear-slot-override = Removed manual slot change
 history-replace-job = Replaced job
+history-move-pages =
+    { $count ->
+        [one] Moved 1 page
+       *[other] Moved { $count } pages
+    }
+history-duplicate-layout = Duplicated layout
+history-clear-overrides = Reset overrides
+history-apply-suggestion = Applied suggestion
+history-apply-template = Applied template
 
 ## Errors
 
@@ -50,3 +59,9 @@ session-error-unsaved = The job has unsaved changes.
 session-error-load-failed = The file cannot be loaded.
 session-error-locked = The job is open elsewhere.
 session-error-io = The file cannot be read or written.
+session-error-stale = The job has changed in the meantime. Please repeat the input on the new state.
+session-error-no-such-sheet = This sheet no longer exists.
+session-error-busy = An export of this job is already running.
+session-error-no-such-task = This task is no longer running.
+session-error-worker-crashed = A helper process crashed. Please try again.
+session-error-not-recorded = This request is not part of the recording.

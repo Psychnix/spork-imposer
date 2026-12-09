@@ -913,9 +913,20 @@ fn every_label_and_error_has_a_text() {
         SessionError::ChangedOnDisk { path: "x".into() },
         SessionError::Unsaved,
         SessionError::Lock(spork_session::LockError::Locked(None)),
+        SessionError::Stale {
+            expected: 1,
+            actual: 2,
+        },
+        SessionError::NoSuchSheet {
+            layout: LayoutId(Uuid::nil()),
+            index: 0,
+        },
     ];
-    for e in errors {
-        let key = format!("session-error-{}", e.code());
+    let mut codes: Vec<String> = errors.iter().map(|e| e.code().to_owned()).collect();
+    // The codes of tasks and the mock session (spec `session-rpc` 12).
+    codes.extend(["busy", "no-such-task", "worker-crashed", "not-recorded"].map(str::to_owned));
+    for code in codes {
+        let key = format!("session-error-{code}");
         assert!(
             i18n.has(Lang::De, &key) && i18n.has(Lang::En, &key),
             "{key}"
