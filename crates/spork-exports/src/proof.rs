@@ -12,8 +12,6 @@ pub(crate) mod draw;
 
 use std::collections::BTreeMap;
 
-use serde::Deserialize;
-use serde::de::value::{Error as ValueError, StrDeserializer};
 use spork_geom::{Point, Quadrant, Rect, Side, Size, Transform};
 use spork_i18n::{I18n, Lang};
 use spork_model::common::{LayoutId, PageId, PartId};
@@ -43,10 +41,7 @@ struct Face {
 
 /// The layout id of the synthetic sheets of the reader copy: all zeros.
 fn nil_layout() -> LayoutId {
-    LayoutId::deserialize(StrDeserializer::<ValueError>::new(
-        "00000000-0000-0000-0000-000000000000",
-    ))
-    .expect("the nil UUID parses")
+    LayoutId(uuid::Uuid::nil())
 }
 
 /// Makes the page of `entries[0]` upright. `entries` are all placements that carry the page,

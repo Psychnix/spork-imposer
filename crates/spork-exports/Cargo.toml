@@ -17,13 +17,13 @@ serde.workspace = true
 crc32fast.workspace = true
 minijinja.workspace = true
 libm.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 spork-engine = { path = "../spork-engine" }
 spork-library.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
-uuid.workspace = true
 
 [lints]
 workspace = true

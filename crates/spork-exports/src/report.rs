@@ -750,9 +750,6 @@ pub fn drawing(data: &ReportData, lang: Lang, i18n: &I18n) -> Drawing {
 pub fn html(data: &ReportData, template: Option<&str>) -> Result<String, ReportError> {
     use minijinja::{AutoEscape, Environment, UndefinedBehavior};
 
-    // The workspace enables minijinja without its `serde` feature, which only makes `new` warn;
-    // the data is serialized with serde all the same.
-    #[allow(deprecated)]
     let mut env = Environment::new();
     env.set_auto_escape_callback(|_| AutoEscape::Html);
     env.set_undefined_behavior(UndefinedBehavior::Strict);
