@@ -4,7 +4,7 @@
 
 ## Aktuell
 - **Meilenstein:** M6a Exporte & CLI (Block A, **Opus**), begonnen 2026-12-09. Danach Vorab-Release 0.1 (nur CLI) für Tester.
-- **Gerade:** Zwei Teilaufträge laufen noch (Sonnet): Schnittdaten mit PPF und PDF-Zeichnung, CLI-Befehle. Parallel dazu Vergleich der Faltsimulation mit dem Katalog und das Paket für 0.1.
+- **Gerade:** Ein Teilauftrag läuft noch (Sonnet): CLI-Befehle. Parallel dazu Vergleich der Faltsimulation mit dem Katalog und das Paket für 0.1.
 - **Blockiert:** nichts.
 - **M6a bisher:**
   - 2026-12-09 – Begonnen. M5-Einzelheiten stehen in `docs/status-archive/2026-12-m5.md`.
@@ -15,6 +15,7 @@
   - 2026-12-09 – **Specs:** Exporte (JDF 1.7 als Prozessgruppe mit Stripping/Imposition, Cutting, Folding; XJDF 2.1/2.2 mit ZIP-Paket; CIP3 PPF; CSV, DXF, SVG; Schnittplan-PDF; Proofs; Bericht) und CLI (Befehle, Exit-Codes, JSON-Ausgabe, Vorlagen-Parameter, Dateinamen). Bericht ohne Typst, PDF über eine eigene Zeichnungsbeschreibung, HTML über `minijinja` (ADR-0023). Glossar ergänzt.
   - 2026-12-09 – **JDF 1.7 und XJDF 2.1/2.2:** Export mit eigener XML- und ZIP-Schreibroutine (ZIP ohne Kompression). Alle fünf Referenzaufträge validieren in allen drei Formaten gegen die CIP4-Schemas (`xmllint`, Test `xsd` mit Gegenprobe). CI holt die Schemas zur Testzeit und verlangt die Prüfung unter Linux (`SPORK_REQUIRE_XSD`). Was das Schema anders verlangt als die Spec, steht in `docs/specs/exporte.md` Abschnitt 3 und 4.
   - 2026-12-09 – **Proofs und Auftragsbericht:** Leseexemplar als Bogen für die Komposition, Ausschießmuster und Falzdummy als Zeichnung (Rückseite für beidseitigen Druck über die lange Kante deckungsgleich, getestet), Auftragsbericht aus einem Modell als Zeichnung und als HTML (`minijinja`, Escaping immer an, keine externen Ressourcen). Texte DE/EN.
+  - 2026-12-09 – **Schnittdaten, PPF, Zeichnungen als PDF:** CSV für die Schneidemaschine, DXF R12 (je Bogen oder nebeneinander), SVG je Bogenseite, Schnittplan als Zeichnung, CIP3 PPF 3.0 je Bogen ohne Vorschaubilder. `spork_pdf::drawing::write` schreibt jede Zeichnung als PDF 1.7 mit eingebetteten Teilmengen der mitgelieferten Schriften, ohne Systemschriften, gleiche Bytes auf allen Systemen. PPF setzt Attribute mit `def` und schreibt die Falze als eine Falzfolge wie das `Fold`-Element von JDF (Spec Abschnitt 5).
   - 2026-12-09 – **Lockfile:** `serde` 1.0.229 wurde zurückgezogen, `cargo deny` schlug an. Jetzt 1.0.230.
 
 ## Erledigt
@@ -44,6 +45,7 @@ Einzelheiten zu M0 und M1: `docs/status-archive/2026-12-m0-m1.md`, zu M2: `docs/
 - Toolkit-Spike in `spikes/` (je Kandidat ein Crate plus gemeinsamer Kern) statt je einer Crate `spork-app` pro Kandidat: So bleibt `app/` frei für die gewählte App, und beide Kandidaten nutzen dieselbe Logik und Messung.
 
 ## Offene Punkte
+- PPF gegen den Wortlaut der CIP3-PPF-3.0-Spezifikation prüfen: Format der Erstellungszeit, Feldform von `CIP3FoldSheetIn`, Reihenfolge in der Falzfolge, gedrehte Blöcke (`docs/specs/exporte.md` Abschnitt 5). Der Text liegt im CIP4-Wiki, das das Netz dieser Sitzung nicht erreicht.
 
 Später:
 - Meldungstext `E_INVALID_VALUE`: Er nennt nur `{ $value }`. Meldungen mit Feld und Grund (Marken, Profile, Signaturen, VDP-Bindung) zeigen deshalb eine Lücke. Texte je Feld und Grund (DE/EN) – mit der Meldungsliste der Oberfläche (M7).
