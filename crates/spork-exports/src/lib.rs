@@ -75,15 +75,12 @@ pub struct Export {
 }
 
 /// Collects `W_EXPORT_INCOMPLETE` findings for one export format, without duplicates.
-// Used by the export modules that are filled in during M6a.
-#[allow(dead_code)]
 #[derive(Clone, Debug)]
 pub(crate) struct Gaps {
     format: &'static str,
     issues: Vec<Issue>,
 }
 
-#[allow(dead_code)]
 impl Gaps {
     /// Findings for `format`, e.g. `"JDF 1.7"`.
     pub(crate) fn new(format: &'static str) -> Self {
