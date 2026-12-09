@@ -5,8 +5,8 @@
 //! The root node holds all resources; child nodes only link them. Partitioned resources
 //! (`Layout`, `RunList`, `StrippingParams`, `CuttingParams`, `FoldingParams`) are written as
 //! nested leaves, one level per partition key. Where the schema disagrees with the spec table
-//! the schema wins; the deviations are listed in the report of the change that added this file
-//! and in `docs/specs/exporte.md` section 3.
+//! the schema wins: grain is written as `XDirection`/`YDirection` and `WorkStyle` is left out for
+//! a twisted work style, which the schema does not know.
 
 use spork_model::common::LayoutId;
 use spork_model::layout::WorkStyle;
