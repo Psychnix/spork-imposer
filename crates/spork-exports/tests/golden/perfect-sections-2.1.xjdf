@@ -1,0 +1,269 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<XJDF xmlns="http://www.CIP4.org/JDFSchema_2_0" JobID="A-2026-0042" JobPartID="P0" Types="Imposition Cutting Folding" Version="2.1" DescriptiveName="Test perfect-sections">
+  <AuditPool>
+    <AuditCreated>
+      <Header AgentName="Spork Imposer" AgentVersion="0.0.0-test" DeviceID="Spork_Imposer" Time="2026-12-09T16:30:00+01:00"/>
+    </AuditCreated>
+  </AuditPool>
+  <ResourceSet Name="Media" Usage="Input">
+    <Resource ID="r0001" DescriptiveName="Bilderdruck 115">
+      <Media MediaType="Paper" Dimension="1984.252 1417.323" Weight="115" Thickness="100" GrainDirection="YDirection"/>
+    </Resource>
+  </ResourceSet>
+  <ResourceSet Name="Device" Usage="Input">
+    <Resource ID="r0002">
+      <Device DeviceID="press.offset-52x74" DescriptiveName="Offset 52 × 74" Manufacturer="generisch"/>
+    </Resource>
+  </ResourceSet>
+  <ResourceSet Name="BinderySignature" Usage="Input">
+    <Resource ID="r0003">
+      <Part BinderySignatureID="L1" SheetName="S1"/>
+      <BinderySignature BinderySignatureType="Fold" NumberUp="4 2" FoldCatalog="F16-7">
+        <SignatureCell TrimHead="8.504" TrimFoot="11.339" TrimFace="14.173" TrimSize="419.528 595.276"/>
+      </BinderySignature>
+    </Resource>
+    <Resource ID="r0004">
+      <Part BinderySignatureID="L1" SheetName="S2"/>
+      <BinderySignature BinderySignatureType="Fold" NumberUp="2 2">
+        <SignatureCell TrimHead="8.504" TrimFoot="11.339" TrimFace="14.173" TrimSize="419.528 595.276"/>
+      </BinderySignature>
+    </Resource>
+    <Resource ID="r0005">
+      <Part BinderySignatureID="L1" SheetName="S3"/>
+      <BinderySignature BinderySignatureType="Fold" NumberUp="2 1">
+        <SignatureCell TrimHead="8.504" TrimFoot="11.339" TrimFace="14.173" TrimSize="419.528 595.276"/>
+      </BinderySignature>
+    </Resource>
+  </ResourceSet>
+  <ResourceSet Name="RunList" Usage="Input" ProcessUsage="Document">
+    <Resource ID="r0006">
+      <Part Run="R1"/>
+      <RunList NPage="28">
+        <FileSpec URL="file:///test/source.pdf"/>
+      </RunList>
+    </Resource>
+  </ResourceSet>
+  <ResourceSet Name="Layout" Usage="Input">
+    <Resource ID="r0007">
+      <Part BinderySignatureID="L1" SheetName="S1" Side="Front"/>
+      <Layout PaperRef="r0001" SurfaceContentsBox="0 0 1984.252 1417.323" WorkStyle="WorkAndBack">
+        <PlacedObject CTM="1 0 0 1 113.386 106.299" ClipBox="113.386 106.299 549.921 718.583" Ord="3" TrimCTM="1 0 0 1 121.89 114.803" TrimSize="419.528 595.276">
+          <ContentObject/>
+        </PlacedObject>
+        <PlacedObject CTM="1 0 0 1 549.921 106.299" ClipBox="549.921 106.299 986.457 718.583" Ord="12" TrimCTM="1 0 0 1 558.425 114.803" TrimSize="419.528 595.276">
+          <ContentObject/>
+        </PlacedObject>
+        <PlacedObject CTM="1 0 0 1 997.795 106.299" ClipBox="997.795 106.299 1434.331 718.583" Ord="15" TrimCTM="1 0 0 1 1006.299 114.803" TrimSize="419.528 595.276">
+          <ContentObject/>
+        </PlacedObject>
+        <PlacedObject CTM="1 0 0 1 1434.331 106.299" ClipBox="1434.331 106.299 1870.866 718.583" Ord="0" TrimCTM="1 0 0 1 1442.835 114.803" TrimSize="419.528 595.276">
+          <ContentObject/>
+        </PlacedObject>
+        <PlacedObject CTM="-1 0 0 -1 549.921 1330.866" ClipBox="113.386 718.583 549.921 1330.866" Ord="4" TrimCTM="-1 0 0 -1 541.417 1322.362" TrimSize="419.528 595.276">
+          <ContentObject/>
+        </PlacedObject>
+        <PlacedObject CTM="-1 0 0 -1 986.457 1330.866" ClipBox="549.921 718.583 986.457 1330.866" Ord="11" TrimCTM="-1 0 0 -1 977.953 1322.362" TrimSize="419.528 595.276">
+          <ContentObject/>
+        </PlacedObject>
+        <PlacedObject CTM="-1 0 0 -1 1434.331 1330.866" ClipBox="997.795 718.583 1434.331 1330.866" Ord="8" TrimCTM="-1 0 0 -1 1425.827 1322.362" TrimSize="419.528 595.276">
+          <ContentObject/>
+        </PlacedObject>
+        <PlacedObject CTM="-1 0 0 -1 1870.866 1330.866" ClipBox="1434.331 718.583 1870.866 1330.866" Ord="7" TrimCTM="-1 0 0 -1 1862.362 1322.362" TrimSize="419.528 595.276">
+          <ContentObject/>
+        </PlacedObject>
+        <Position BinderySignatureID="L1" BlockName="B1" RelativeBox="0.061429 0.081 0.938571 0.933" Orientation="Rotate0"/>
+      </Layout>
+    </Resource>
+    <Resource ID="r0008">
+      <Part BinderySignatureID="L1" SheetName="S1" Side="Back"/>
+      <Layout PaperRef="r0001" SurfaceContentsBox="0 0 1984.252 1417.323" WorkStyle="WorkAndBack">
+        <PlacedObject CTM="1 0 0 1 1434.331 106.299" ClipBox="1434.331 106.299 1870.866 718.583" Ord="2" TrimCTM="1 0 0 1 1442.835 114.803" TrimSize="419.528 595.276">
+          <ContentObject/>
+        </PlacedObject>
+        <PlacedObject CTM="1 0 0 1 997.795 106.299" ClipBox="997.795 106.299 1434.331 718.583" Ord="13" TrimCTM="1 0 0 1 1006.299 114.803" TrimSize="419.528 595.276">
+          <ContentObject/>
+        </PlacedObject>
+        <PlacedObject CTM="1 0 0 1 549.921 106.299" ClipBox="549.921 106.299 986.457 718.583" Ord="14" TrimCTM="1 0 0 1 558.425 114.803" TrimSize="419.528 595.276">
+          <ContentObject/>
+        </PlacedObject>
+        <PlacedObject CTM="1 0 0 1 113.386 106.299" ClipBox="113.386 106.299 549.921 718.583" Ord="1" TrimCTM="1 0 0 1 121.89 114.803" TrimSize="419.528 595.276">
+          <ContentObject/>
+        </PlacedObject>
+        <PlacedObject CTM="-1 0 0 -1 1870.866 1330.866" ClipBox="1434.331 718.583 1870.866 1330.866" Ord="5" TrimCTM="-1 0 0 -1 1862.362 1322.362" TrimSize="419.528 595.276">
+          <ContentObject/>
+        </PlacedObject>
+        <PlacedObject CTM="-1 0 0 -1 1434.331 1330.866" ClipBox="997.795 718.583 1434.331 1330.866" Ord="10" TrimCTM="-1 0 0 -1 1425.827 1322.362" TrimSize="419.528 595.276">
+          <ContentObject/>
+        </PlacedObject>
+        <PlacedObject CTM="-1 0 0 -1 986.457 1330.866" ClipBox="549.921 718.583 986.457 1330.866" Ord="9" TrimCTM="-1 0 0 -1 977.953 1322.362" TrimSize="419.528 595.276">
+          <ContentObject/>
+        </PlacedObject>
+        <PlacedObject CTM="-1 0 0 -1 549.921 1330.866" ClipBox="113.386 718.583 549.921 1330.866" Ord="6" TrimCTM="-1 0 0 -1 541.417 1322.362" TrimSize="419.528 595.276">
+          <ContentObject/>
+        </PlacedObject>
+        <Position BinderySignatureID="L1" BlockName="B1" RelativeBox="0.061429 0.081 0.938571 0.933" Orientation="Rotate0"/>
+      </Layout>
+    </Resource>
+    <Resource ID="r0009">
+      <Part BinderySignatureID="L1" SheetName="S2" Side="Front"/>
+      <Layout PaperRef="r0001" SurfaceContentsBox="0 0 1984.252 1417.323" WorkStyle="WorkAndBack">
+        <PlacedObject CTM="1 0 0 1 555.591 106.299" ClipBox="555.591 106.299 992.126 718.583" Ord="23" TrimCTM="1 0 0 1 564.094 114.803" TrimSize="419.528 595.276">
+          <ContentObject/>
+        </PlacedObject>
+        <PlacedObject CTM="1 0 0 1 992.126 106.299" ClipBox="992.126 106.299 1428.661 718.583" Ord="16" TrimCTM="1 0 0 1 1000.63 114.803" TrimSize="419.528 595.276">
+          <ContentObject/>
+        </PlacedObject>
+        <PlacedObject CTM="-1 0 0 -1 992.126 1330.866" ClipBox="555.591 718.583 992.126 1330.866" Ord="20" TrimCTM="-1 0 0 -1 983.622 1322.362" TrimSize="419.528 595.276">
+          <ContentObject/>
+        </PlacedObject>
+        <PlacedObject CTM="-1 0 0 -1 1428.661 1330.866" ClipBox="992.126 718.583 1428.661 1330.866" Ord="19" TrimCTM="-1 0 0 -1 1420.157 1322.362" TrimSize="419.528 595.276">
+          <ContentObject/>
+        </PlacedObject>
+        <Position BinderySignatureID="L1" BlockName="B1" RelativeBox="0.284286 0.081 0.715714 0.933" Orientation="Rotate0"/>
+      </Layout>
+    </Resource>
+    <Resource ID="r0010">
+      <Part BinderySignatureID="L1" SheetName="S2" Side="Back"/>
+      <Layout PaperRef="r0001" SurfaceContentsBox="0 0 1984.252 1417.323" WorkStyle="WorkAndBack">
+        <PlacedObject CTM="1 0 0 1 992.126 106.299" ClipBox="992.126 106.299 1428.661 718.583" Ord="22" TrimCTM="1 0 0 1 1000.63 114.803" TrimSize="419.528 595.276">
+          <ContentObject/>
+        </PlacedObject>
+        <PlacedObject CTM="1 0 0 1 555.591 106.299" ClipBox="555.591 106.299 992.126 718.583" Ord="17" TrimCTM="1 0 0 1 564.094 114.803" TrimSize="419.528 595.276">
+          <ContentObject/>
+        </PlacedObject>
+        <PlacedObject CTM="-1 0 0 -1 1428.661 1330.866" ClipBox="992.126 718.583 1428.661 1330.866" Ord="21" TrimCTM="-1 0 0 -1 1420.157 1322.362" TrimSize="419.528 595.276">
+          <ContentObject/>
+        </PlacedObject>
+        <PlacedObject CTM="-1 0 0 -1 992.126 1330.866" ClipBox="555.591 718.583 992.126 1330.866" Ord="18" TrimCTM="-1 0 0 -1 983.622 1322.362" TrimSize="419.528 595.276">
+          <ContentObject/>
+        </PlacedObject>
+        <Position BinderySignatureID="L1" BlockName="B1" RelativeBox="0.284286 0.081 0.715714 0.933" Orientation="Rotate0"/>
+      </Layout>
+    </Resource>
+    <Resource ID="r0011">
+      <Part BinderySignatureID="L1" SheetName="S3" Side="Front"/>
+      <Layout PaperRef="r0001" SurfaceContentsBox="0 0 1984.252 1417.323" WorkStyle="WorkAndBack">
+        <PlacedObject CTM="1 0 0 1 555.591 413.858" ClipBox="555.591 413.858 992.126 1026.142" Ord="27" TrimCTM="1 0 0 1 564.094 422.362" TrimSize="419.528 595.276">
+          <ContentObject/>
+        </PlacedObject>
+        <PlacedObject CTM="1 0 0 1 992.126 413.858" ClipBox="992.126 413.858 1428.661 1026.142" Ord="24" TrimCTM="1 0 0 1 1000.63 422.362" TrimSize="419.528 595.276">
+          <ContentObject/>
+        </PlacedObject>
+        <Position BinderySignatureID="L1" BlockName="B1" RelativeBox="0.284286 0.298 0.715714 0.718" Orientation="Rotate0"/>
+      </Layout>
+    </Resource>
+    <Resource ID="r0012">
+      <Part BinderySignatureID="L1" SheetName="S3" Side="Back"/>
+      <Layout PaperRef="r0001" SurfaceContentsBox="0 0 1984.252 1417.323" WorkStyle="WorkAndBack">
+        <PlacedObject CTM="1 0 0 1 992.126 413.858" ClipBox="992.126 413.858 1428.661 1026.142" Ord="26" TrimCTM="1 0 0 1 1000.63 422.362" TrimSize="419.528 595.276">
+          <ContentObject/>
+        </PlacedObject>
+        <PlacedObject CTM="1 0 0 1 555.591 413.858" ClipBox="555.591 413.858 992.126 1026.142" Ord="25" TrimCTM="1 0 0 1 564.094 422.362" TrimSize="419.528 595.276">
+          <ContentObject/>
+        </PlacedObject>
+        <Position BinderySignatureID="L1" BlockName="B1" RelativeBox="0.284286 0.298 0.715714 0.718" Orientation="Rotate0"/>
+      </Layout>
+    </Resource>
+  </ResourceSet>
+  <ResourceSet Name="RunList" Usage="Output">
+    <Resource ID="r0013">
+      <Part BinderySignatureID="L1" SheetName="S1" Side="Front"/>
+      <RunList Pages="0 0" NPage="1">
+        <FileSpec URL="perfect-sections.pdf"/>
+      </RunList>
+    </Resource>
+    <Resource ID="r0014">
+      <Part BinderySignatureID="L1" SheetName="S1" Side="Back"/>
+      <RunList Pages="1 1" NPage="1">
+        <FileSpec URL="perfect-sections.pdf"/>
+      </RunList>
+    </Resource>
+    <Resource ID="r0015">
+      <Part BinderySignatureID="L1" SheetName="S2" Side="Front"/>
+      <RunList Pages="2 2" NPage="1">
+        <FileSpec URL="perfect-sections.pdf"/>
+      </RunList>
+    </Resource>
+    <Resource ID="r0016">
+      <Part BinderySignatureID="L1" SheetName="S2" Side="Back"/>
+      <RunList Pages="3 3" NPage="1">
+        <FileSpec URL="perfect-sections.pdf"/>
+      </RunList>
+    </Resource>
+    <Resource ID="r0017">
+      <Part BinderySignatureID="L1" SheetName="S3" Side="Front"/>
+      <RunList Pages="4 4" NPage="1">
+        <FileSpec URL="perfect-sections.pdf"/>
+      </RunList>
+    </Resource>
+    <Resource ID="r0018">
+      <Part BinderySignatureID="L1" SheetName="S3" Side="Back"/>
+      <RunList Pages="5 5" NPage="1">
+        <FileSpec URL="perfect-sections.pdf"/>
+      </RunList>
+    </Resource>
+  </ResourceSet>
+  <ResourceSet Name="CuttingParams" Usage="Input" DescriptiveName="Cuts">
+    <Resource ID="r0019">
+      <Part BinderySignatureID="L1" SheetName="S1"/>
+      <CuttingParams>
+        <Cut StartPosition="107.717 0" WorkingPath="0 1417.323"/>
+        <Cut StartPosition="1876.535 0" WorkingPath="0 1417.323"/>
+        <Cut StartPosition="107.717 103.465" WorkingPath="1768.819 0"/>
+        <Cut StartPosition="107.717 1333.701" WorkingPath="1768.819 0"/>
+      </CuttingParams>
+    </Resource>
+    <Resource ID="r0020">
+      <Part BinderySignatureID="L1" SheetName="S2"/>
+      <CuttingParams>
+        <Cut StartPosition="549.921 0" WorkingPath="0 1417.323"/>
+        <Cut StartPosition="1434.331 0" WorkingPath="0 1417.323"/>
+        <Cut StartPosition="549.921 103.465" WorkingPath="884.409 0"/>
+        <Cut StartPosition="549.921 1333.701" WorkingPath="884.409 0"/>
+      </CuttingParams>
+    </Resource>
+    <Resource ID="r0021">
+      <Part BinderySignatureID="L1" SheetName="S3"/>
+      <CuttingParams>
+        <Cut StartPosition="549.921 0" WorkingPath="0 1417.323"/>
+        <Cut StartPosition="1434.331 0" WorkingPath="0 1417.323"/>
+        <Cut StartPosition="549.921 411.024" WorkingPath="884.409 0"/>
+        <Cut StartPosition="549.921 1026.142" WorkingPath="884.409 0"/>
+      </CuttingParams>
+    </Resource>
+  </ResourceSet>
+  <ResourceSet Name="CuttingParams" Usage="Input" DescriptiveName="Blocks">
+    <Resource ID="r0022">
+      <Part BinderySignatureID="L1" SheetName="S1"/>
+      <CuttingParams>
+        <CutBlock BlockName="B1" Box="121.89 114.803 1862.362 1322.362"/>
+      </CuttingParams>
+    </Resource>
+    <Resource ID="r0023">
+      <Part BinderySignatureID="L1" SheetName="S2"/>
+      <CuttingParams>
+        <CutBlock BlockName="B1" Box="564.094 114.803 1420.157 1322.362"/>
+      </CuttingParams>
+    </Resource>
+    <Resource ID="r0024">
+      <Part BinderySignatureID="L1" SheetName="S3"/>
+      <CuttingParams>
+        <CutBlock BlockName="B1" Box="564.094 422.362 1420.157 1017.638"/>
+      </CuttingParams>
+    </Resource>
+  </ResourceSet>
+  <ResourceSet Name="FoldingParams" Usage="Input">
+    <Resource ID="r0025" DescriptiveName="fold.f16">
+      <Part BinderySignatureID="L1" SheetName="S1"/>
+      <FoldingParams FoldCatalog="F16-7"/>
+    </Resource>
+    <Resource ID="r0026" DescriptiveName="fold.f8">
+      <Part BinderySignatureID="L1" SheetName="S2"/>
+      <FoldingParams/>
+    </Resource>
+    <Resource ID="r0027" DescriptiveName="fold.f4">
+      <Part BinderySignatureID="L1" SheetName="S3"/>
+      <FoldingParams/>
+    </Resource>
+  </ResourceSet>
+</XJDF>
