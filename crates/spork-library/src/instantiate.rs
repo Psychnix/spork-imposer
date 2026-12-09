@@ -164,7 +164,8 @@ pub fn instantiate(
         chosen.push((parameter, value));
     }
 
-    let mut doc = serde_json::to_value(&template.job).map_err(|e| TemplateError::Invalid(e.to_string()))?;
+    let mut doc =
+        serde_json::to_value(&template.job).map_err(|e| TemplateError::Invalid(e.to_string()))?;
     let map = new_ids(&doc, ids);
     rename(&mut doc, &map);
 
@@ -176,9 +177,8 @@ pub fn instantiate(
                 message,
             };
             let target = renamed_target(&binding.target, &map);
-            let node = locate(&mut doc, &target).ok_or_else(|| {
-                fail("the entity does not exist in the template".to_owned())
-            })?;
+            let node = locate(&mut doc, &target)
+                .ok_or_else(|| fail("the entity does not exist in the template".to_owned()))?;
             set_at(node, &binding.pointer, value.clone()).map_err(|e| fail(e.0))?;
         }
     }
@@ -208,13 +208,19 @@ pub fn set_pointer(job: &mut Job, pointer: &str, value: Value) -> Result<(), Poi
     if pointer.is_empty() {
         return Err(PointerError("the pointer must name a field".to_owned()));
     }
-    if tokens(pointer)?.first().is_some_and(|t| t == "id" || t == "schema_version") {
+    if tokens(pointer)?
+        .first()
+        .is_some_and(|t| t == "id" || t == "schema_version")
+    {
         return Err(PointerError(format!("{pointer} cannot be changed")));
     }
     let mut doc = serde_json::to_value(&*job).map_err(|e| PointerError(e.to_string()))?;
     set_at(&mut doc, pointer, value)?;
-    *job = serde_json::from_value(doc)
-        .map_err(|e| PointerError(format!("{pointer}: not a field of the job or wrong value: {e}")))?;
+    *job = serde_json::from_value(doc).map_err(|e| {
+        PointerError(format!(
+            "{pointer}: not a field of the job or wrong value: {e}"
+        ))
+    })?;
     Ok(())
 }
 
@@ -305,8 +311,16 @@ fn parse_value(
         ParamKind::Length => {
             let length = Length::parse(raw).map_err(|_| invalid("a length such as 3mm"))?;
             let pt = length.to_pt();
-            let min = parameter.min.as_ref().map(|v| limit_length(name, v, "min")).transpose()?;
-            let max = parameter.max.as_ref().map(|v| limit_length(name, v, "max")).transpose()?;
+            let min = parameter
+                .min
+                .as_ref()
+                .map(|v| limit_length(name, v, "min"))
+                .transpose()?;
+            let max = parameter
+                .max
+                .as_ref()
+                .map(|v| limit_length(name, v, "max"))
+                .transpose()?;
             let eps = 1e-6;
             if min.is_some_and(|m| pt < m - eps) || max.is_some_and(|m| pt > m + eps) {
                 return Err(out_of_range(
@@ -318,10 +332,13 @@ fn parse_value(
         }
         ParamKind::Number | ParamKind::Integer => {
             let integer = parameter.kind == ParamKind::Integer;
-            let expected = if integer { "a whole number" } else { "a number" };
+            let expected = if integer {
+                "a whole number"
+            } else {
+                "a number"
+            };
             let x: f64 = if integer {
-                i64::from_str(raw.trim())
-                    .map_err(|_| invalid(expected))? as f64
+                i64::from_str(raw.trim()).map_err(|_| invalid(expected))? as f64
             } else {
                 let x = f64::from_str(raw.trim()).map_err(|_| invalid(expected))?;
                 if !x.is_finite() {
@@ -329,8 +346,16 @@ fn parse_value(
                 }
                 x
             };
-            let min = parameter.min.as_ref().map(|v| limit_number(name, v, "min")).transpose()?;
-            let max = parameter.max.as_ref().map(|v| limit_number(name, v, "max")).transpose()?;
+            let min = parameter
+                .min
+                .as_ref()
+                .map(|v| limit_number(name, v, "min"))
+                .transpose()?;
+            let max = parameter
+                .max
+                .as_ref()
+                .map(|v| limit_number(name, v, "max"))
+                .transpose()?;
             if min.is_some_and(|m| x < m) || max.is_some_and(|m| x > m) {
                 return Err(out_of_range(
                     parameter.min.as_ref().map(raw_of),
@@ -388,7 +413,10 @@ fn parse_value(
 fn wanted_kind(parameter: &TemplateParameter) -> Option<AssetKind> {
     let mut kinds = parameter.bindings.iter().filter_map(|b| {
         let last = tokens(&b.pointer).ok()?;
-        let key = last.iter().rev().find(|t| t.parse::<usize>().is_err() && *t != "-")?;
+        let key = last
+            .iter()
+            .rev()
+            .find(|t| t.parse::<usize>().is_err() && *t != "-")?;
         match key.as_str() {
             "mark_sets" => Some(AssetKind::MarkSet),
             "press" => Some(AssetKind::Press),
@@ -410,8 +438,12 @@ fn choice_matches(choice: &Value, raw: &str) -> bool {
                 return true;
             }
             let (Some(w), Some(h)) = (
-                map.get("w").and_then(Value::as_str).and_then(|s| Length::parse(s).ok()),
-                map.get("h").and_then(Value::as_str).and_then(|s| Length::parse(s).ok()),
+                map.get("w")
+                    .and_then(Value::as_str)
+                    .and_then(|s| Length::parse(s).ok()),
+                map.get("h")
+                    .and_then(Value::as_str)
+                    .and_then(|s| Length::parse(s).ok()),
             ) else {
                 return false;
             };
@@ -420,8 +452,8 @@ fn choice_matches(choice: &Value, raw: &str) -> bool {
             })
         }
         other => {
+            // Numbers and booleans are written as JSON; `raw` is already trimmed JSON text.
             serde_json::from_str::<Value>(raw).is_ok_and(|parsed| &parsed == other)
-                || other.to_string() == raw
         }
     }
 }
@@ -547,7 +579,9 @@ fn set_at(doc: &mut Value, pointer: &str, value: Value) -> Result<(), PointerErr
             *slot = value;
             Ok(())
         }
-        _ => Err(PointerError(format!("{pointer} has no parent object or array"))),
+        _ => Err(PointerError(format!(
+            "{pointer} has no parent object or array"
+        ))),
     }
 }
 
@@ -669,9 +703,13 @@ fn add_inputs(
                     InputMatcher::PageRange { .. } => {
                         selected.as_ref().is_some_and(|s| s.contains(&number))
                     }
-                    InputMatcher::PageSize { size: wanted, tolerance } => {
+                    InputMatcher::PageSize {
+                        size: wanted,
+                        tolerance,
+                    } => {
                         let tol = tolerance.to_pt();
-                        let close = |a: Length, b: Length| (a.to_pt() - b.to_pt()).abs() <= tol + 1e-6;
+                        let close =
+                            |a: Length, b: Length| (a.to_pt() - b.to_pt()).abs() <= tol + 1e-6;
                         (close(wanted.w, size.w) && close(wanted.h, size.h))
                             || (close(wanted.w, size.h) && close(wanted.h, size.w))
                     }
@@ -680,8 +718,8 @@ fn add_inputs(
             target.entry(part).or_default().push(page);
         }
     }
-    for product in job.products.iter_mut() {
-        for part in product.parts.iter_mut() {
+    for product in &mut job.products {
+        for part in &mut product.parts {
             if let Some(pages) = target.remove(&part.id) {
                 for page in pages {
                     part.pages.push_back(page);
@@ -699,11 +737,11 @@ fn add_inputs(
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-    use spork_model::SeededIdGen;
     use spork_expr::PageRange;
+    use spork_model::SeededIdGen;
+    use spork_model::common::PropertyPath;
     use spork_model::job::{Product, ProductKind, ProductPart, SizeSpec};
     use spork_model::library::{InputMapping, InputRule, TemplateParameter};
-    use spork_model::common::PropertyPath;
     use spork_model::{JobId, ProductId};
 
     use super::*;
@@ -780,7 +818,10 @@ mod tests {
         let mut length = param("rand", ParamKind::Length, json!("3mm"), "/meta/notes");
         length.min = Some(json!("1mm"));
         length.max = Some(json!("5mm"));
-        let mut number = param("zahl", ParamKind::Number, json!(2), "/meta/customer");
+        let mut number = param("zahl", ParamKind::Number, json!(2), "/quantity");
+        number.bindings[0].target = EntityPath::Product {
+            id: ProductId(id(2)),
+        };
         number.min = Some(json!(1));
         number.max = Some(json!(3));
         let text = param("text", ParamKind::Text, json!("a"), "/meta/name");
@@ -818,7 +859,11 @@ mod tests {
             run(&t, &[("rand", "drei")]),
             Err(TemplateError::InvalidValue { .. })
         ));
-        assert_eq!(run(&t, &[("zahl", "3")]).unwrap().meta.customer, "3");
+        assert_eq!(run(&t, &[]).unwrap().products[0].quantity, Some(2));
+        assert_eq!(
+            run(&t, &[("zahl", "3")]).unwrap().products[0].quantity,
+            Some(3)
+        );
         assert!(matches!(
             run(&t, &[("zahl", "3.5")]),
             Err(TemplateError::OutOfRange { .. })
@@ -832,18 +877,33 @@ mod tests {
     #[test]
     fn integers_choices_and_assets() {
         let mut quantity = param("auflage", ParamKind::Integer, json!(500), "/quantity");
-        quantity.bindings[0].target = EntityPath::Product { id: ProductId(id(2)) };
+        quantity.bindings[0].target = EntityPath::Product {
+            id: ProductId(id(2)),
+        };
         quantity.min = Some(json!(1));
         quantity.max = Some(json!(100_000));
-        let mut split = param("teilung", ParamKind::Choice, json!("single"), "/output/split");
+        let mut split = param(
+            "teilung",
+            ParamKind::Choice,
+            json!("single"),
+            "/output/split",
+        );
         split.choices = vec![json!("single"), json!("per_sheet")];
-        let marks = param("marken", ParamKind::Asset, json!("markset.standard"), "/mark_sets/-");
+        let marks = param(
+            "marken",
+            ParamKind::Asset,
+            json!("markset.standard"),
+            "/mark_sets/-",
+        );
         let t = template(vec![quantity, split, marks]);
 
         let job = run(&t, &[("teilung", "per_sheet"), ("auflage", "2500")]).unwrap();
         assert_eq!(job.output.split, spork_model::output::SplitMode::PerSheet);
         assert_eq!(job.products[0].quantity, Some(2500));
-        assert_eq!(job.mark_sets, vec![AssetId::new("markset.standard").unwrap()]);
+        assert_eq!(
+            job.mark_sets,
+            vec![AssetId::new("markset.standard").unwrap()]
+        );
         assert_eq!(run(&t, &[]).unwrap().products[0].quantity, Some(500));
         assert!(matches!(
             run(&t, &[("teilung", "per_side_x")]),
@@ -859,13 +919,19 @@ mod tests {
         ));
         for bad in ["2.5", "x", ""] {
             assert!(
-                matches!(run(&t, &[("auflage", bad)]), Err(TemplateError::InvalidValue { .. })),
+                matches!(
+                    run(&t, &[("auflage", bad)]),
+                    Err(TemplateError::InvalidValue { .. })
+                ),
                 "{bad}"
             );
         }
         for bad in ["0", "100001"] {
             assert!(
-                matches!(run(&t, &[("auflage", bad)]), Err(TemplateError::OutOfRange { .. })),
+                matches!(
+                    run(&t, &[("auflage", bad)]),
+                    Err(TemplateError::OutOfRange { .. })
+                ),
                 "{bad}"
             );
         }
@@ -873,8 +939,15 @@ mod tests {
 
     #[test]
     fn size_choices_take_names_and_measures() {
-        let mut finished = param("format", ParamKind::Choice, json!({"w":"148mm","h":"210mm"}), "/size");
-        finished.bindings[0].target = EntityPath::Product { id: ProductId(id(2)) };
+        let mut finished = param(
+            "format",
+            ParamKind::Choice,
+            json!({"w":"148mm","h":"210mm"}),
+            "/size",
+        );
+        finished.bindings[0].target = EntityPath::Product {
+            id: ProductId(id(2)),
+        };
         finished.bindings[0].pointer = "/finished_size/size".into();
         finished.choices = vec![
             json!({"w": "148mm", "h": "210mm"}),
@@ -889,8 +962,17 @@ mod tests {
             SizeSpec::FromPages => panic!("fixed size expected"),
         };
         assert_eq!(size_of(&run(&t, &[]).unwrap()), (420.0, 595.0));
-        for same in ["A6", "105x148mm", "105mm x 148mm", r#"{"w":"105mm","h":"148mm"}"#] {
-            assert_eq!(size_of(&run(&t, &[("format", same)]).unwrap()), (298.0, 420.0), "{same}");
+        for same in [
+            "A6",
+            "105x148mm",
+            "105mm x 148mm",
+            r#"{"w":"105mm","h":"148mm"}"#,
+        ] {
+            assert_eq!(
+                size_of(&run(&t, &[("format", same)]).unwrap()),
+                (298.0, 420.0),
+                "{same}"
+            );
         }
         assert!(matches!(
             run(&t, &[("format", "A4")]),
@@ -909,7 +991,12 @@ mod tests {
             Err(TemplateError::UnknownParameter("b".into()))
         );
         // A binding to a field the job does not have.
-        let t = template(vec![param("a", ParamKind::Text, json!("x"), "/nirgends/hin")]);
+        let t = template(vec![param(
+            "a",
+            ParamKind::Text,
+            json!("x"),
+            "/nirgends/hin",
+        )]);
         let Err(TemplateError::Binding { parameter, .. }) = run(&t, &[]) else {
             panic!("binding error expected");
         };
@@ -924,11 +1011,24 @@ mod tests {
             Err(TemplateError::Binding { .. })
         ));
         // A value of the wrong type for the field.
-        let t = template(vec![param("a", ParamKind::Text, json!("x"), "/output/split")]);
+        let t = template(vec![param(
+            "a",
+            ParamKind::Text,
+            json!("x"),
+            "/output/split",
+        )]);
         assert!(matches!(run(&t, &[]), Err(TemplateError::Invalid(_))));
         // A bad default is the template's fault.
-        let t = template(vec![param("a", ParamKind::Bool, json!("kaputt"), "/output/marks_layer")]);
-        assert!(matches!(run(&t, &[]), Err(TemplateError::BadTemplate { .. })));
+        let t = template(vec![param(
+            "a",
+            ParamKind::Bool,
+            json!("kaputt"),
+            "/output/marks_layer",
+        )]);
+        assert!(matches!(
+            run(&t, &[]),
+            Err(TemplateError::BadTemplate { .. })
+        ));
     }
 
     #[test]
@@ -936,7 +1036,9 @@ mod tests {
         let mut p = param("name", ParamKind::Text, json!("Prospekt"), "/name");
         p.bindings = vec![
             PropertyPath {
-                target: EntityPath::Product { id: ProductId(id(2)) },
+                target: EntityPath::Product {
+                    id: ProductId(id(2)),
+                },
                 pointer: "/name".into(),
             },
             PropertyPath {
@@ -970,10 +1072,9 @@ mod tests {
             .pages
             .iter()
             .map(|id| match &job.page(*id).unwrap().kind {
-                PageKind::Content { source, page_index } => (
-                    job.source(*source).unwrap().path_abs.clone(),
-                    *page_index,
-                ),
+                PageKind::Content { source, page_index } => {
+                    (job.source(*source).unwrap().path_abs.clone(), *page_index)
+                }
                 _ => panic!("content page expected"),
             })
             .collect()
@@ -982,7 +1083,10 @@ mod tests {
     #[test]
     fn inputs_go_to_the_first_part_without_rules() {
         let t = template(vec![]);
-        let files = [input("a.pdf", &[(148.0, 210.0); 2]), input("b.pdf", &[(148.0, 210.0)])];
+        let files = [
+            input("a.pdf", &[(148.0, 210.0); 2]),
+            input("b.pdf", &[(148.0, 210.0)]),
+        ];
         let job = instantiate(
             &t,
             &BTreeMap::new(),
@@ -1001,17 +1105,32 @@ mod tests {
     fn input_rules_match_files_ranges_and_sizes() {
         let mut t = template(vec![]);
         let second = PartId(id(4));
-        let rule = |matcher| InputRule { part: second, matcher };
+        let rule = |matcher| InputRule {
+            part: second,
+            matcher,
+        };
         t.input_mapping.rules = vec![
-            rule(InputMatcher::FilePattern { pattern: "*_UMSCHLAG.pdf".into() }),
+            rule(InputMatcher::FilePattern {
+                pattern: "*_UMSCHLAG.pdf".into(),
+            }),
             rule(InputMatcher::PageSize {
                 size: Size::new(Length::mm(297.0), Length::mm(210.0)),
                 tolerance: Length::mm(1.0),
             }),
-            rule(InputMatcher::PageRange { range: PageRange::parse("n").unwrap() }),
+            rule(InputMatcher::PageRange {
+                range: PageRange::parse("n").unwrap(),
+            }),
         ];
         let files = [
-            input("buch.pdf", &[(148.0, 210.0), (148.0, 210.0), (210.0, 297.0), (148.0, 210.0)]),
+            input(
+                "buch.pdf",
+                &[
+                    (148.0, 210.0),
+                    (148.0, 210.0),
+                    (210.0, 297.0),
+                    (148.0, 210.0),
+                ],
+            ),
             input("heft_umschlag.pdf", &[(148.0, 210.0)]),
         ];
         let job = instantiate(
@@ -1026,8 +1145,21 @@ mod tests {
         // pages and the whole cover file go to the second part.
         let first = pages_of(&job, 0);
         let second = pages_of(&job, 1);
-        assert_eq!(first, [("/in/buch.pdf".to_owned(), 0), ("/in/buch.pdf".to_owned(), 1), ("/in/buch.pdf".to_owned(), 3)]);
-        assert_eq!(second, [("/in/buch.pdf".to_owned(), 2), ("/in/heft_umschlag.pdf".to_owned(), 0)]);
+        assert_eq!(
+            first,
+            [
+                ("/in/buch.pdf".to_owned(), 0),
+                ("/in/buch.pdf".to_owned(), 1),
+                ("/in/buch.pdf".to_owned(), 3)
+            ]
+        );
+        assert_eq!(
+            second,
+            [
+                ("/in/buch.pdf".to_owned(), 2),
+                ("/in/heft_umschlag.pdf".to_owned(), 0)
+            ]
+        );
     }
 
     #[test]

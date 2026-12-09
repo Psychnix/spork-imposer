@@ -149,12 +149,7 @@ const FORBIDDEN: &[char] = &['/', '\\', ':', '*', '?', '"', '<', '>', '|'];
 /// with `.pdf`; so does a result without any usable character. The caller makes names unique
 /// and handles files that exist.
 #[must_use]
-pub fn file_name(
-    template: &Template,
-    key: &FileKey,
-    job: &Job,
-    context: &RenderContext,
-) -> String {
+pub fn file_name(template: &Template, key: &FileKey, job: &Job, context: &RenderContext) -> String {
     let text = |s: &str| Value::Str(s.to_owned());
     let layout = key
         .layout
@@ -195,8 +190,15 @@ pub fn file_name(
                 FileContent::Variable => "variable",
             }),
         );
+    // A name without anything but dots, spaces, underscores and the extension is no name.
+    let unusable = |name: &str| {
+        let stem = name
+            .strip_suffix(".pdf")
+            .or_else(|| name.strip_suffix(".PDF"))
+            .unwrap_or(name);
+        stem.trim_matches(['.', ' ', '_']).is_empty()
+    };
     let fallback = || clean(&format!("{}.pdf", job.meta.name));
-    let unusable = |name: &str| name.trim_matches(['.', ' ', '_']).is_empty();
     let rendered = template
         .render(&vars, &EvalOptions::default())
         .map_or_else(|_| fallback(), |name| clean(&name));
@@ -872,7 +874,7 @@ mod file_name_tests {
                 &bare,
                 &job
             ),
-            "Prospekt[|||0]"
+            "Prospekt[___0]"
         );
         // An unknown variable and a template of nothing usable give the name of the job.
         assert_eq!(name("{gibt.es.nicht}.pdf", &key(), &job), "Prospekt.pdf");
