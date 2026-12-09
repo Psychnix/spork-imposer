@@ -1,0 +1,10 @@
+{
+  "exit_code": 0,
+  "stdout": {
+    "command": "validate",
+    "exit_code": 0,
+    "files": [],
+    "issues": [],
+    "ok": true
+  }
+}

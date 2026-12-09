@@ -1,0 +1,1036 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Golden tests of the `spork` command line (spec `cli` 7): every command runs through the built
+//! program with a fixed `--now`, `--no-user-library` and `--lang de`. Compared with the files in
+//! `tests/golden/cli/` are the exit code, the `--json` output on stdout and the SHA-256 of the
+//! output files (they are part of the report). Job files hold the folder of the run and PNG
+//! files depend on the PDFium build, so their hashes are masked; the size of a PNG stays in the
+//! report.
+//!
+//! Policy, selected with the environment variable `SPORK_SNAPSHOTS` (as in the engine tests):
+//!
+//! - `update`: the golden file is written and the test passes.
+//! - The file is missing: with `require` or `lenient` the test fails with a hint to create it
+//!   with `SPORK_SNAPSHOTS=update`; without the variable it is written and the test passes.
+//! - The file differs: the test fails, also with `lenient`.
+//!
+//! Cases that need the generated fixtures (`cargo xtask gen-fixtures`) or PDFium
+//! (`cargo xtask fetch-pdfium`, and `spork-render-worker` built) are skipped with a note unless
+//! `SPORK_REQUIRE_FIXTURES` or `SPORK_REQUIRE_PDFIUM` is set.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::sync::Arc;
+
+use serde_json::{Value, json};
+use spork_engine::output::{plan_output, press_output};
+use spork_engine::{Input, MonoMeasure};
+use spork_ipc::Worker;
+use spork_ipc::pdf::PROTOCOL;
+use spork_model::analysis::sha256_of;
+use spork_model::compose::{ComposeFile, ComposeRequest, ComposeSource};
+use spork_model::job::SourceKind;
+use spork_model::{RenderContext, SourceId, load_job};
+use spork_session::compose_in_worker;
+
+const NOW: &str = "2026-12-09T14:30:00+01:00";
+/// `NOW` in seconds since 1970 (UTC).
+const NOW_SECONDS: i64 = 1_796_823_000;
+
+// ---------------------------------------------------------------------------------------------
+// Running the program
+
+fn spork() -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_spork"));
+    command
+        .env_remove("SOURCE_DATE_EPOCH")
+        .env_remove("SPORK_RENDER_WORKER")
+        .env_remove("SPORK_PDFIUM");
+    command
+}
+
+fn run_in(dir: &Path, args: &[&str]) -> Output {
+    spork()
+        .current_dir(dir)
+        .args(["--now", NOW, "--no-user-library", "--lang", "de"])
+        .args(args)
+        .output()
+        .expect("run spork")
+}
+
+fn temp_dir(name: &str) -> PathBuf {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("cli-golden")
+        .join(name);
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("temp dir");
+    dir
+}
+
+fn fixtures_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/generated")
+}
+
+/// A fixture file, or `None` with a note when it is missing (an error with
+/// `SPORK_REQUIRE_FIXTURES`).
+fn fixture(name: &str) -> Option<PathBuf> {
+    let path = fixtures_dir().join(name);
+    if path.is_file() {
+        return Some(path);
+    }
+    assert!(
+        std::env::var_os("SPORK_REQUIRE_FIXTURES").is_none(),
+        "{} is missing: run `cargo xtask gen-fixtures`",
+        path.display()
+    );
+    eprintln!("SKIPPED: fixture {name} is missing (cargo xtask gen-fixtures)");
+    None
+}
+
+/// The two-page A5 source with bleed that the other tests use.
+fn spike(dir: &Path, name: &str) {
+    spork_qpdf::spike::write_bleed_source(&dir.join(name)).expect("write source");
+}
+
+/// PDFium and the render worker for `render`; `None` with a note when they are missing.
+fn render_env() -> Option<(PathBuf, PathBuf)> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let library = spork_render::pdfium::dev_library(&root).filter(|p| p.is_file());
+    let exe = Path::new(env!("CARGO_BIN_EXE_spork"));
+    let worker = exe.with_file_name(format!(
+        "spork-render-worker{}",
+        std::env::consts::EXE_SUFFIX
+    ));
+    match library {
+        Some(library) if worker.is_file() => Some((worker, library)),
+        _ => {
+            assert!(
+                std::env::var_os("SPORK_REQUIRE_PDFIUM").is_none(),
+                "PDFium or spork-render-worker is missing; run `cargo xtask fetch-pdfium` and \
+                 build the worker"
+            );
+            eprintln!("SKIPPED: PDFium or spork-render-worker is missing");
+            None
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Cases
+
+/// A step before the command that is compared.
+enum Step<'a> {
+    /// The generated test source.
+    Spike(&'a str),
+    /// A generated fixture, copied under `as`.
+    Fixture(&'a str, &'a str),
+    /// A file with this text.
+    Text(&'a str, &'a str),
+    /// A command that must succeed.
+    Run(&'a [&'a str]),
+    /// Removes a file.
+    Remove(&'a str),
+    /// Replaces text in a file (all occurrences).
+    Replace(&'a str, &'a str, &'a str),
+}
+
+struct Case<'a> {
+    name: &'a str,
+    setup: Vec<Step<'a>>,
+    args: Vec<&'a str>,
+    /// The expected exit code.
+    code: i32,
+    /// The standard output is compared as its SHA-256 (long texts such as schemas).
+    digest_stdout: bool,
+    /// The program needs PDFium and the render worker.
+    render: bool,
+}
+
+impl<'a> Case<'a> {
+    fn new(name: &'a str, args: &[&'a str]) -> Self {
+        Self {
+            name,
+            setup: Vec::new(),
+            args: args.to_vec(),
+            code: 0,
+            digest_stdout: false,
+            render: false,
+        }
+    }
+
+    fn setup(mut self, steps: Vec<Step<'a>>) -> Self {
+        self.setup = steps;
+        self
+    }
+
+    fn code(mut self, code: i32) -> Self {
+        self.code = code;
+        self
+    }
+
+    fn digest(mut self) -> Self {
+        self.digest_stdout = true;
+        self
+    }
+
+    fn render(mut self) -> Self {
+        self.render = true;
+        self
+    }
+}
+
+const CSV: &str = "Name;Ort\nAnna;Bonn\nBerta;Köln\nCarl;Ulm\n";
+
+/// Runs the setup and the command, and returns what the golden file records, or `None` when
+/// the case is skipped.
+fn execute(case: &Case<'_>) -> Option<Value> {
+    let dir = temp_dir(case.name);
+    let mut render_vars = None;
+    if case.render {
+        render_vars = Some(render_env()?);
+    }
+    for step in &case.setup {
+        match step {
+            Step::Spike(name) => spike(&dir, name),
+            Step::Fixture(file, to) => {
+                let from = fixture(file)?;
+                fs::copy(from, dir.join(to)).expect("copy fixture");
+            }
+            Step::Text(name, text) => fs::write(dir.join(name), text).expect("write file"),
+            Step::Run(args) => {
+                let out = run_in(&dir, args);
+                assert!(
+                    out.status.success(),
+                    "setup `{}` failed: {}",
+                    args.join(" "),
+                    String::from_utf8_lossy(&out.stderr)
+                );
+            }
+            Step::Remove(name) => fs::remove_file(dir.join(name)).expect("remove file"),
+            Step::Replace(name, from, to) => {
+                let path = dir.join(name);
+                let text = fs::read_to_string(&path).expect("read file");
+                assert!(text.contains(from), "{name} has no `{from}`");
+                fs::write(&path, text.replace(from, to)).expect("write file");
+            }
+        }
+    }
+    let mut command = spork();
+    command
+        .current_dir(&dir)
+        .args(["--now", NOW, "--no-user-library", "--lang", "de"])
+        .args(&case.args);
+    if let Some((worker, library)) = &render_vars {
+        command
+            .env("SPORK_RENDER_WORKER", worker)
+            .env("SPORK_PDFIUM", library);
+    }
+    let out = command.output().expect("run spork");
+    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    let code = out.status.code().expect("exit code");
+    assert_eq!(code, case.code, "{}: stderr:\n{stderr}", case.name);
+    let stdout = String::from_utf8_lossy(&out.stdout).replace(&dir.display().to_string(), "<tmp>");
+    let stdout = if case.digest_stdout {
+        let (sha256, bytes) = sha256_of(stdout.as_bytes()).expect("hash");
+        json!({ "sha256": sha256, "bytes": bytes })
+    } else if case.args.contains(&"--json") {
+        let mut value: Value = serde_json::from_str(&stdout)
+            .unwrap_or_else(|e| panic!("{}: stdout is not JSON ({e}):\n{stdout}", case.name));
+        mask(&mut value);
+        value
+    } else {
+        Value::String(stdout)
+    };
+    // Nothing the program says may contain the environment.
+    assert!(
+        !stderr.contains("SOURCE_DATE_EPOCH") || case.code != 0,
+        "{}: {stderr}",
+        case.name
+    );
+    Some(json!({ "exit_code": code, "stdout": stdout }))
+}
+
+/// Hides what depends on the machine: the hashes of job files (they name the folder of the run)
+/// and of PNG files (they depend on the PDFium build).
+fn mask(value: &mut Value) {
+    if let Some(files) = value.get_mut("files").and_then(Value::as_array_mut) {
+        for file in files {
+            let kind = file.get("kind").and_then(Value::as_str).unwrap_or("");
+            if matches!(kind, "job" | "png")
+                && let Some(entry) = file.as_object_mut()
+            {
+                entry.insert("sha256".into(), json!("<varies>"));
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Comparison
+
+fn golden_path(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("golden")
+        .join("cli")
+        .join(format!("{name}.json"))
+}
+
+fn write_golden(path: &Path, text: &str) {
+    fs::create_dir_all(path.parent().expect("parent")).expect("create golden directory");
+    fs::write(path, text).expect("write golden file");
+}
+
+fn check(name: &str, actual: &Value) {
+    let mut text = serde_json::to_string_pretty(actual).expect("serialize");
+    text.push('\n');
+    let path = golden_path(name);
+    let policy = std::env::var("SPORK_SNAPSHOTS").unwrap_or_default();
+    if policy == "update" {
+        write_golden(&path, &text);
+        return;
+    }
+    let expected = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            assert!(
+                policy != "require" && policy != "lenient",
+                "golden file missing; create it with SPORK_SNAPSHOTS=update: {}",
+                path.display()
+            );
+            write_golden(&path, &text);
+            eprintln!(
+                "WARNING: golden file {} was missing and has been written",
+                path.display()
+            );
+            return;
+        }
+        Err(e) => panic!("cannot read {}: {e}", path.display()),
+    };
+    if expected == text {
+        return;
+    }
+    let (mut want, mut got) = (expected.lines(), text.lines());
+    let mut line = 0;
+    loop {
+        line += 1;
+        let (w, g) = (want.next(), got.next());
+        if w != g {
+            panic!(
+                "golden file {} differs at line {line}:\n  expected: {}\n  actual:   {}\n\
+                 After reviewing the change, rerun with SPORK_SNAPSHOTS=update.",
+                path.display(),
+                w.unwrap_or("<end of file>"),
+                g.unwrap_or("<end of file>"),
+            );
+        }
+        if w.is_none() {
+            panic!(
+                "golden file {} differs in line endings or the final newline",
+                path.display()
+            );
+        }
+    }
+}
+
+fn golden(case: &Case<'_>) {
+    if let Some(actual) = execute(case) {
+        check(case.name, &actual);
+    }
+}
+
+/// The steps that make `job.spork` from the test source.
+fn booklet_job() -> Vec<Step<'static>> {
+    vec![
+        Step::Spike("src.pdf"),
+        Step::Run(&[
+            "template",
+            "apply",
+            "template.booklet-saddle",
+            "src.pdf",
+            "-o",
+            "job.spork",
+        ]),
+    ]
+}
+
+// ---------------------------------------------------------------------------------------------
+// impose
+
+#[test]
+fn impose_job() {
+    golden(
+        &Case::new(
+            "impose-job",
+            &["--json", "impose", "job.spork", "-o", "out/"],
+        )
+        .setup(booklet_job()),
+    );
+}
+
+#[test]
+fn impose_template_with_set() {
+    golden(
+        &Case::new(
+            "impose-template-set",
+            &[
+                "--json",
+                "impose",
+                "--template",
+                "template.flat-nup",
+                "src.pdf",
+                "--set",
+                "finished=148x210mm",
+                "--set",
+                "gap=5mm",
+                "--set",
+                "marks=markset.minimal",
+                "-o",
+                "out/",
+            ],
+        )
+        .setup(vec![Step::Spike("src.pdf")]),
+    );
+}
+
+#[test]
+fn impose_template_with_fixture() {
+    golden(
+        &Case::new(
+            "impose-template-fixture",
+            &[
+                "--json",
+                "impose",
+                "--template",
+                "template.booklet-saddle",
+                "a5.pdf",
+                "-o",
+                "out/",
+            ],
+        )
+        .setup(vec![Step::Fixture("a5-bleed3.pdf", "a5.pdf")]),
+    );
+}
+
+#[test]
+fn impose_every_built_in_template() {
+    // Each built-in template makes sheets from a matching input.
+    for (id, name) in [
+        ("template.book-perfect", "impose-book-perfect"),
+        ("template.cut-stack", "impose-cut-stack"),
+        ("template.flyer-folded", "impose-flyer-folded"),
+    ] {
+        golden(
+            &Case::new(
+                name,
+                &[
+                    "--json",
+                    "impose",
+                    "--template",
+                    id,
+                    "src.pdf",
+                    "-o",
+                    "out/",
+                ],
+            )
+            .setup(vec![Step::Spike("src.pdf")]),
+        );
+    }
+}
+
+#[test]
+fn impose_variable_data() {
+    golden(
+        &Case::new(
+            "impose-vdp",
+            &[
+                "--json",
+                "impose",
+                "job.spork",
+                "--set",
+                "/layouts/0/variable_data=true",
+                "--set",
+                "/layouts/0/generator/duplex=true",
+                "--set",
+                "/layouts/0/sheet/work_style=\"work_and_back\"",
+                "--data",
+                "adressen.csv",
+                "-o",
+                "out/",
+            ],
+        )
+        .setup(vec![
+            Step::Spike("src.pdf"),
+            Step::Text("adressen.csv", CSV),
+            Step::Run(&[
+                "template",
+                "apply",
+                "template.cut-stack",
+                "src.pdf",
+                "-o",
+                "job.spork",
+            ]),
+        ]),
+    );
+}
+
+#[test]
+fn export_data_is_a_stub_with_exit_code_2() {
+    golden(
+        &Case::new(
+            "export-data-stub",
+            &[
+                "--json",
+                "export-data",
+                "job.spork",
+                "--report",
+                "-o",
+                "out/",
+            ],
+        )
+        .setup(booklet_job())
+        .code(2),
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// info, suggest, render
+
+#[test]
+fn info() {
+    golden(&Case::new("info", &["--json", "info", "src.pdf"]).setup(vec![Step::Spike("src.pdf")]));
+}
+
+#[test]
+fn suggest() {
+    golden(
+        &Case::new(
+            "suggest",
+            &[
+                "--json",
+                "suggest",
+                "src.pdf",
+                "--product",
+                "booklet",
+                "--finished",
+                "A5",
+                "--binding",
+                "saddle",
+                "--top",
+                "2",
+            ],
+        )
+        .setup(vec![Step::Spike("src.pdf")]),
+    );
+}
+
+#[test]
+fn suggest_apply_writes_a_job_that_imposes() {
+    golden(
+        &Case::new(
+            "suggest-apply",
+            &[
+                "--json",
+                "suggest",
+                "src.pdf",
+                "--product",
+                "booklet",
+                "--finished",
+                "A5",
+                "--binding",
+                "saddle",
+                "--top",
+                "1",
+                "--apply",
+                "1",
+                "-o",
+                "sug.spork",
+            ],
+        )
+        .setup(vec![Step::Spike("src.pdf")]),
+    );
+    // The saved job imposes.
+    let dir = temp_dir("suggest-apply-impose");
+    spike(&dir, "src.pdf");
+    let out = run_in(
+        &dir,
+        &[
+            "suggest",
+            "src.pdf",
+            "--product",
+            "booklet",
+            "--finished",
+            "A5",
+            "--binding",
+            "saddle",
+            "--top",
+            "1",
+            "--apply",
+            "1",
+            "-o",
+            "sug.spork",
+        ],
+    );
+    assert!(out.status.success());
+    let out = run_in(&dir, &["impose", "sug.spork", "-o", "out/"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn render_page_and_sheet() {
+    golden(
+        &Case::new(
+            "render-pdf",
+            &[
+                "--json", "render", "src.pdf", "--page", "2", "--dpi", "36", "-o", "page.png",
+            ],
+        )
+        .setup(vec![Step::Spike("src.pdf")])
+        .render(),
+    );
+    golden(
+        &Case::new(
+            "render-sheet",
+            &[
+                "--json",
+                "render",
+                "job.spork",
+                "--sheet",
+                "1",
+                "--side",
+                "back",
+                "--dpi",
+                "18",
+                "-o",
+                "sheet.png",
+            ],
+        )
+        .setup(booklet_job())
+        .render(),
+    );
+}
+
+#[test]
+fn render_refuses_images_beyond_the_limit() {
+    let dir = temp_dir("render-limit");
+    spike(&dir, "src.pdf");
+    let out = run_in(
+        &dir,
+        &["render", "src.pdf", "--dpi", "5000", "-o", "big.png"],
+    );
+    assert_eq!(out.status.code(), Some(2));
+    assert!(!dir.join("big.png").exists());
+}
+
+// ---------------------------------------------------------------------------------------------
+// validate
+
+#[test]
+fn validate_ok() {
+    golden(&Case::new("validate-ok", &["--json", "validate", "job.spork"]).setup(booklet_job()));
+}
+
+#[test]
+fn validate_warning_fails_with_fail_on() {
+    golden(
+        &Case::new(
+            "validate-warning",
+            &["--json", "validate", "job.spork", "--fail-on", "warning"],
+        )
+        .setup(vec![
+            Step::Spike("src.pdf"),
+            Step::Run(&[
+                "template",
+                "apply",
+                "template.cut-stack",
+                "src.pdf",
+                "-o",
+                "job.spork",
+            ]),
+        ])
+        .code(1),
+    );
+}
+
+#[test]
+fn validate_error() {
+    // The job names a page that the source does not have.
+    let mut setup = booklet_job();
+    setup.push(Step::Replace(
+        "job.spork",
+        "\"page_index\": 1",
+        "\"page_index\": 7",
+    ));
+    golden(
+        &Case::new("validate-error", &["--json", "validate", "job.spork"])
+            .setup(setup)
+            .code(1),
+    );
+}
+
+#[test]
+fn validate_template() {
+    golden(&Case::new(
+        "validate-template",
+        &["--json", "validate", "template.flyer-folded"],
+    ));
+}
+
+// ---------------------------------------------------------------------------------------------
+// template, library, schema
+
+#[test]
+fn template_list_show_apply() {
+    golden(&Case::new("template-list", &["--json", "template", "list"]));
+    golden(&Case::new(
+        "template-show",
+        &["--json", "template", "show", "template.booklet-saddle"],
+    ));
+    golden(&Case::new(
+        "template-apply",
+        &[
+            "--json",
+            "template",
+            "apply",
+            "template.cut-stack",
+            "--set",
+            "cols=4",
+            "--set",
+            "rows=5",
+            "-o",
+            "stack.spork",
+        ],
+    ));
+}
+
+#[test]
+fn library_list_import_export() {
+    golden(&Case::new(
+        "library-list",
+        &["--json", "library", "list", "--kind", "press"],
+    ));
+    golden(&Case::new(
+        "library-list-text",
+        &["library", "list", "--kind", "template"],
+    ));
+    golden(&Case::new(
+        "library-export",
+        &[
+            "--json",
+            "library",
+            "export",
+            "press.offset-50x70",
+            "template.flat-nup",
+            "-o",
+            "exp/",
+        ],
+    ));
+    golden(
+        &Case::new(
+            "library-import",
+            &[
+                "--json",
+                "library",
+                "import",
+                "exp/press.offset-50x70.json",
+                "--layer",
+                "team:team",
+            ],
+        )
+        .setup(vec![Step::Run(&[
+            "library",
+            "export",
+            "press.offset-50x70",
+            "-o",
+            "exp/",
+        ])]),
+    );
+    // An id that exists in the layer needs --replace.
+    golden(
+        &Case::new(
+            "library-import-exists",
+            &[
+                "--json",
+                "library",
+                "import",
+                "exp/press.offset-50x70.json",
+                "--layer",
+                "team:team",
+            ],
+        )
+        .setup(vec![
+            Step::Run(&["library", "export", "press.offset-50x70", "-o", "exp/"]),
+            Step::Run(&[
+                "library",
+                "import",
+                "exp/press.offset-50x70.json",
+                "--layer",
+                "team:team",
+            ]),
+        ])
+        .code(2),
+    );
+}
+
+#[test]
+fn schema() {
+    for kind in ["job", "template", "asset"] {
+        let name = format!("schema-{kind}");
+        golden(&Case::new(&name, &["schema", kind]).digest());
+    }
+    golden(&Case::new("schema-later", &["--json", "schema", "sidecar"]).code(2));
+}
+
+#[test]
+fn hotfolder_comes_with_a_later_milestone() {
+    golden(&Case::new("hotfolder", &["--json", "hotfolder", "run", "x.toml"]).code(2));
+}
+
+// ---------------------------------------------------------------------------------------------
+// exit codes 1 to 3
+
+#[test]
+fn exit_code_1_findings_fail_the_run() {
+    golden(
+        &Case::new("exit-1", &["--json", "impose", "job.spork", "-o", "out/"])
+            .setup({
+                let mut setup = booklet_job();
+                setup.push(Step::Remove("src.pdf"));
+                setup
+            })
+            .code(1),
+    );
+}
+
+#[test]
+fn exit_code_2_input_cannot_be_used() {
+    golden(&Case::new("exit-2", &["--json", "impose", "missing.spork"]).code(2));
+}
+
+#[test]
+fn exit_code_3_existing_file_with_fail() {
+    let mut setup = booklet_job();
+    setup.push(Step::Run(&["impose", "job.spork", "-o", "out/"]));
+    golden(
+        &Case::new(
+            "exit-3",
+            &[
+                "--json",
+                "impose",
+                "job.spork",
+                "-o",
+                "out/",
+                "--on-conflict",
+                "fail",
+            ],
+        )
+        .setup(setup)
+        .code(3),
+    );
+}
+
+#[test]
+fn conflicts_number_and_overwrite() {
+    let dir = temp_dir("conflict");
+    spike(&dir, "src.pdf");
+    let apply = [
+        "template",
+        "apply",
+        "template.booklet-saddle",
+        "src.pdf",
+        "-o",
+        "job.spork",
+    ];
+    assert!(run_in(&dir, &apply).status.success());
+    for _ in 0..2 {
+        let out = run_in(&dir, &["impose", "job.spork", "-o", "out/"]);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    let names: Vec<String> = fs::read_dir(dir.join("out"))
+        .expect("out")
+        .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(!names.is_empty());
+    let out = run_in(
+        &dir,
+        &[
+            "impose",
+            "job.spork",
+            "-o",
+            "out/",
+            "--on-conflict",
+            "number",
+        ],
+    );
+    assert!(out.status.success());
+    let after = fs::read_dir(dir.join("out")).expect("out").count();
+    assert_eq!(after, names.len() + 1, "{names:?}");
+    let out = run_in(
+        &dir,
+        &[
+            "impose",
+            "job.spork",
+            "-o",
+            "out/",
+            "--on-conflict",
+            "overwrite",
+        ],
+    );
+    assert!(out.status.success());
+    assert_eq!(fs::read_dir(dir.join("out")).expect("out").count(), after);
+}
+
+// ---------------------------------------------------------------------------------------------
+// The CLI writes the same bytes as the worker
+
+fn pdf_worker(cwd: &Path) -> Worker {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_spork"));
+    command.args(["__worker", "pdf"]).current_dir(cwd);
+    Worker::spawn(command, PROTOCOL).expect("spawn pdf worker")
+}
+
+#[test]
+fn impose_is_bit_identical_to_the_worker() {
+    let dir = temp_dir("bit-identical");
+    spike(&dir, "src.pdf");
+    let apply = run_in(
+        &dir,
+        &[
+            "template",
+            "apply",
+            "template.booklet-saddle",
+            "src.pdf",
+            "-o",
+            "job.spork",
+        ],
+    );
+    assert!(apply.status.success());
+    let out = run_in(&dir, &["--json", "impose", "job.spork", "-o", "out/"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let report: Value = serde_json::from_slice(&out.stdout).expect("json");
+    let files = report["files"].as_array().expect("files");
+    assert_eq!(files.len(), 1);
+    let relative_output = files[0]["path"].as_str().expect("path").to_owned();
+    let cli_bytes = fs::read(dir.join(&relative_output)).expect("pdf");
+
+    // The worker runs in a folder of its own with the same relative paths: the ids in the file
+    // come from the request, so that the paths must read the same.
+    let other = temp_dir("bit-identical-worker");
+    fs::copy(dir.join("src.pdf"), other.join("src.pdf")).expect("copy source");
+    fs::create_dir_all(other.join("out")).expect("out folder");
+
+    // The same job through the engine and the PDF worker, as the app does it.
+    let job = load_job(&fs::read_to_string(dir.join("job.spork")).expect("job"))
+        .expect("load job")
+        .doc;
+    let mut analyses = BTreeMap::new();
+    let mut sources = Vec::new();
+    for source in &job.sources {
+        let path = dir.join(source.path_rel.as_deref().expect("relative path"));
+        let analysis =
+            spork_pdf::analyze::analyze(&path, None, &mut |_, _| true).expect("analysis");
+        analyses.insert(source.id, analysis.meta.clone());
+        sources.push(ComposeSource {
+            id: source.id,
+            path: source.path_rel.clone().expect("relative path"),
+            kind: SourceKind::Pdf,
+            fallback_dpi: None,
+            analysis,
+        });
+    }
+    let context = RenderContext {
+        now: NOW_SECONDS,
+        utc_offset_minutes: 60,
+        user: String::new(),
+        host: String::new(),
+    };
+    let metas: BTreeMap<SourceId, _> = analyses;
+    let plan = spork_engine::plan(&Input {
+        job: &job,
+        sources: &metas,
+        library: &job.overrides,
+        context: &context,
+        measure: Arc::new(MonoMeasure),
+        mark_files: &BTreeMap::new(),
+        records: None,
+    });
+    let imposed = plan.impose();
+    let planned = plan_output(&plan.outlines(), &job.output, &|s| {
+        press_output(&job, &job.overrides, s.id.layout)
+    });
+    assert_eq!(planned.len(), 1);
+    let request = ComposeRequest {
+        title: job.meta.name.clone(),
+        producer: format!("Spork Imposer {}", env!("CARGO_PKG_VERSION")),
+        context,
+        settings: job.output.clone(),
+        sources,
+        sheets: imposed.sheets,
+        files: vec![ComposeFile {
+            path: relative_output.clone(),
+            pages: planned[0].pages.clone(),
+            content: planned[0].key.content,
+            header: None,
+        }],
+        output_intent: None,
+        cut_layer: false,
+    };
+    let mut worker = pdf_worker(&other);
+    compose_in_worker(&mut worker, &request, &BTreeMap::new(), &mut |_, _| true)
+        .expect("compose in worker");
+    assert!(worker.shutdown().expect("shutdown").success());
+    let worker_bytes = fs::read(other.join(&relative_output)).expect("worker pdf");
+    assert!(
+        cli_bytes == worker_bytes,
+        "the CLI wrote {} bytes, the worker {}; they must be identical",
+        cli_bytes.len(),
+        worker_bytes.len()
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Properties of the output that are not golden files
+
+#[test]
+fn json_goes_to_stdout_and_text_to_stderr() {
+    let dir = temp_dir("streams");
+    spike(&dir, "src.pdf");
+    let out = run_in(&dir, &["--json", "info", "src.pdf"]);
+    assert!(out.status.success());
+    let value: Value = serde_json::from_slice(&out.stdout).expect("stdout is one JSON object");
+    assert_eq!(value["command"], "info");
+    assert_eq!(value["ok"], true);
+}
+
+#[test]
+fn the_hidden_worker_command_is_not_listed() {
+    let out = spork().arg("--help").output().expect("run");
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("impose"));
+    assert!(!text.contains("__worker"));
+}
+
+#[test]
+fn a_bad_time_is_an_input_error() {
+    let dir = temp_dir("bad-time");
+    let out = spork()
+        .current_dir(&dir)
+        .args(["--now", "gestern", "schema", "job"])
+        .output()
+        .expect("run");
+    assert_eq!(out.status.code(), Some(2));
+}

@@ -1,0 +1,147 @@
+{
+  "exit_code": 0,
+  "stdout": {
+    "command": "template",
+    "exit_code": 0,
+    "files": [],
+    "issues": [],
+    "ok": true,
+    "templates": [
+      {
+        "id": "template.book-perfect",
+        "layer": "builtin",
+        "name": "Buch Klebebindung",
+        "parameters": [
+          {
+            "kind": "choice",
+            "label": "Endformat",
+            "name": "finished"
+          },
+          {
+            "kind": "choice",
+            "label": "Druckbogen",
+            "name": "sheet"
+          },
+          {
+            "kind": "length",
+            "label": "Beschnitt",
+            "name": "bleed"
+          },
+          {
+            "kind": "asset",
+            "label": "Markensatz",
+            "name": "marks"
+          }
+        ]
+      },
+      {
+        "id": "template.booklet-saddle",
+        "layer": "builtin",
+        "name": "Broschüre Rückstichheftung",
+        "parameters": [
+          {
+            "kind": "choice",
+            "label": "Endformat",
+            "name": "finished"
+          },
+          {
+            "kind": "choice",
+            "label": "Druckbogen",
+            "name": "sheet"
+          },
+          {
+            "kind": "length",
+            "label": "Beschnitt",
+            "name": "bleed"
+          },
+          {
+            "kind": "asset",
+            "label": "Markensatz",
+            "name": "marks"
+          }
+        ]
+      },
+      {
+        "id": "template.cut-stack",
+        "layer": "builtin",
+        "name": "Schneiden und Stapeln",
+        "parameters": [
+          {
+            "kind": "choice",
+            "label": "Endformat",
+            "name": "finished"
+          },
+          {
+            "kind": "choice",
+            "label": "Druckbogen",
+            "name": "sheet"
+          },
+          {
+            "kind": "integer",
+            "label": "Spalten",
+            "name": "cols"
+          },
+          {
+            "kind": "integer",
+            "label": "Reihen",
+            "name": "rows"
+          },
+          {
+            "kind": "asset",
+            "label": "Markensatz",
+            "name": "marks"
+          }
+        ]
+      },
+      {
+        "id": "template.flat-nup",
+        "layer": "builtin",
+        "name": "Nutzen Step & Repeat",
+        "parameters": [
+          {
+            "kind": "choice",
+            "label": "Endformat",
+            "name": "finished"
+          },
+          {
+            "kind": "choice",
+            "label": "Druckbogen",
+            "name": "sheet"
+          },
+          {
+            "kind": "length",
+            "label": "Abstand zwischen den Nutzen",
+            "name": "gap"
+          },
+          {
+            "kind": "asset",
+            "label": "Markensatz",
+            "name": "marks"
+          }
+        ]
+      },
+      {
+        "id": "template.flyer-folded",
+        "layer": "builtin",
+        "name": "Falzflyer",
+        "parameters": [
+          {
+            "kind": "asset",
+            "label": "Falzart",
+            "name": "fold"
+          },
+          {
+            "kind": "choice",
+            "label": "Druckbogen",
+            "name": "sheet"
+          },
+          {
+            "kind": "asset",
+            "label": "Markensatz",
+            "name": "marks"
+          }
+        ]
+      }
+    ]
+  }
+}

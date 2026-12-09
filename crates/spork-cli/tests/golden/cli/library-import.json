@@ -1,0 +1,16 @@
+{
+  "exit_code": 0,
+  "stdout": {
+    "command": "library",
+    "exit_code": 0,
+    "files": [
+      {
+        "kind": "asset",
+        "path": "team/presses/press.offset-50x70.json",
+        "sha256": "ae779e3b1ad292246ebbbf6171ab4182b7da190c570ca589f2221245df1534ac"
+      }
+    ],
+    "issues": [],
+    "ok": true
+  }
+}

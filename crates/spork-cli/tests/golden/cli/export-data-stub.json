@@ -1,0 +1,11 @@
+{
+  "exit_code": 2,
+  "stdout": {
+    "command": "export-data",
+    "error": "exports are not wired yet: export-data has nothing to write",
+    "exit_code": 2,
+    "files": [],
+    "issues": [],
+    "ok": false
+  }
+}

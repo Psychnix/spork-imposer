@@ -1,0 +1,4 @@
+{
+  "exit_code": 0,
+  "stdout": "template  template.book-perfect  Buch Klebebindung  [builtin]\ntemplate  template.booklet-saddle  Broschüre Rückstichheftung  [builtin]\ntemplate  template.cut-stack  Schneiden und Stapeln  [builtin]\ntemplate  template.flat-nup  Nutzen Step & Repeat  [builtin]\ntemplate  template.flyer-folded  Falzflyer  [builtin]\n"
+}

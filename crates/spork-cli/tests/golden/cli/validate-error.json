@@ -1,0 +1,49 @@
+{
+  "exit_code": 1,
+  "stdout": {
+    "command": "validate",
+    "exit_code": 1,
+    "files": [],
+    "issues": [
+      {
+        "args": {
+          "count": "2",
+          "page": "8"
+        },
+        "code": "E_PAGE_INDEX_OUT_OF_RANGE",
+        "location": {
+          "id": "70210be1-fd1b-8794-a8b9-7d05dedea384",
+          "kind": "page"
+        },
+        "message": "Seite 8 gibt es nicht; die Quelle hat 2 Seiten.",
+        "severity": "error"
+      },
+      {
+        "args": {
+          "count": "2",
+          "index": "8"
+        },
+        "code": "E_PAGE_INDEX_OUT_OF_RANGE",
+        "location": {
+          "id": "70210be1-fd1b-8794-a8b9-7d05dedea384",
+          "kind": "page"
+        },
+        "message": "Seite {$page} gibt es nicht; die Quelle hat 2 Seiten.",
+        "severity": "error"
+      },
+      {
+        "args": {
+          "n": "2"
+        },
+        "code": "I_BLANKS_ADDED",
+        "location": {
+          "id": "0d242e71-ecc9-8dc9-bc7a-807e28432d46",
+          "kind": "layout"
+        },
+        "message": "Vakatseiten wurden ergänzt.",
+        "severity": "info"
+      }
+    ],
+    "ok": false
+  }
+}

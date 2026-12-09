@@ -1,0 +1,33 @@
+{
+  "exit_code": 1,
+  "stdout": {
+    "command": "impose",
+    "exit_code": 1,
+    "files": [],
+    "issues": [
+      {
+        "args": {},
+        "code": "E_SOURCE_MISSING",
+        "location": {
+          "id": "9e0387ac-20d3-8c9d-b9c2-d9015a5183cc",
+          "kind": "source"
+        },
+        "message": "Die Quelldatei fehlt.",
+        "severity": "error"
+      },
+      {
+        "args": {
+          "n": "2"
+        },
+        "code": "I_BLANKS_ADDED",
+        "location": {
+          "id": "0d242e71-ecc9-8dc9-bc7a-807e28432d46",
+          "kind": "layout"
+        },
+        "message": "Vakatseiten wurden ergänzt.",
+        "severity": "info"
+      }
+    ],
+    "ok": false
+  }
+}

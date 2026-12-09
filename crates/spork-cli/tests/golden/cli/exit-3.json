@@ -1,0 +1,11 @@
+{
+  "exit_code": 3,
+  "stdout": {
+    "command": "impose",
+    "error": "out/Broschüre.pdf exists already (--on-conflict fail)",
+    "exit_code": 3,
+    "files": [],
+    "issues": [],
+    "ok": false
+  }
+}

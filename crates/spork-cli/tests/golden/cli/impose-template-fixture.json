@@ -1,0 +1,108 @@
+{
+  "exit_code": 0,
+  "stdout": {
+    "command": "impose",
+    "exit_code": 0,
+    "files": [
+      {
+        "kind": "pdf",
+        "pages": 8,
+        "path": "out/Broschüre.pdf",
+        "sha256": "660eff3860a07667ec7ecc70e3875ecb880d197bc47e4f4cf5d0232c1e8a7ec2"
+      }
+    ],
+    "issues": [
+      {
+        "args": {
+          "font": "Helvetica",
+          "pages": "1-16"
+        },
+        "code": "W_FONT_NOT_EMBEDDED",
+        "location": {
+          "id": "bad903fa-1728-86c0-9315-ae5b7a46f667",
+          "kind": "source"
+        },
+        "message": "Die Schrift Helvetica ist nicht eingebettet (Seite 1-16).",
+        "severity": "warning"
+      },
+      {
+        "args": {
+          "font": "Helvetica-Bold",
+          "pages": "1-16"
+        },
+        "code": "W_FONT_NOT_EMBEDDED",
+        "location": {
+          "id": "bad903fa-1728-86c0-9315-ae5b7a46f667",
+          "kind": "source"
+        },
+        "message": "Die Schrift Helvetica-Bold ist nicht eingebettet (Seite 1-16).",
+        "severity": "warning"
+      },
+      {
+        "args": {
+          "reason": "output_intent",
+          "standard": "PDF/X-4"
+        },
+        "code": "W_PDFX_NOT_LABELED",
+        "location": {
+          "kind": "job"
+        },
+        "message": "Die Ausgabe wird nicht als PDF/X-4 gekennzeichnet: Es gibt keine Ausgabebedingung.",
+        "severity": "warning"
+      },
+      {
+        "args": {
+          "reason": "version",
+          "standard": "PDF/X-4",
+          "version": "1.7"
+        },
+        "code": "W_PDFX_NOT_LABELED",
+        "location": {
+          "id": "bad903fa-1728-86c0-9315-ae5b7a46f667",
+          "kind": "source"
+        },
+        "message": "Die Ausgabe wird nicht als PDF/X-4 gekennzeichnet: Die Quelldatei hat PDF 1.7; die Norm erlaubt weniger.",
+        "severity": "warning"
+      },
+      {
+        "args": {
+          "font": "Helvetica",
+          "reason": "font",
+          "standard": "PDF/X-4"
+        },
+        "code": "W_PDFX_NOT_LABELED",
+        "location": {
+          "id": "bad903fa-1728-86c0-9315-ae5b7a46f667",
+          "kind": "source"
+        },
+        "message": "Die Ausgabe wird nicht als PDF/X-4 gekennzeichnet: Die Schrift Helvetica ist nicht eingebettet.",
+        "severity": "warning"
+      },
+      {
+        "args": {
+          "font": "Helvetica-Bold",
+          "reason": "font",
+          "standard": "PDF/X-4"
+        },
+        "code": "W_PDFX_NOT_LABELED",
+        "location": {
+          "id": "bad903fa-1728-86c0-9315-ae5b7a46f667",
+          "kind": "source"
+        },
+        "message": "Die Ausgabe wird nicht als PDF/X-4 gekennzeichnet: Die Schrift Helvetica-Bold ist nicht eingebettet.",
+        "severity": "warning"
+      }
+    ],
+    "ok": true,
+    "stats": {
+      "blank_pages": 0,
+      "cuts": 16,
+      "plates": 8,
+      "sheets": 4,
+      "sides": 8,
+      "signatures": 4,
+      "utilization": 0.4316666666666667,
+      "waste_area": 2630408.3328166655
+    }
+  }
+}
