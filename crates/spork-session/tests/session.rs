@@ -668,6 +668,7 @@ fn files_are_locked_saved_atomically_and_watched() {
     s.handle(Request::Dispatch {
         doc,
         command: set_name("Broschüre Frühjahr"),
+        if_revision: None,
     })
     .unwrap();
     s.handle(Request::Save { doc, force: false }).unwrap();
@@ -703,6 +704,7 @@ fn files_are_locked_saved_atomically_and_watched() {
     s.handle(Request::Dispatch {
         doc,
         command: set_name("geändert"),
+        if_revision: None,
     })
     .unwrap();
     assert_eq!(
@@ -758,6 +760,7 @@ fn a_failed_save_as_keeps_the_old_file_and_lock() {
     s.handle(Request::Dispatch {
         doc,
         command: set_name("neu"),
+        if_revision: None,
     })
     .unwrap();
     let err = s
@@ -810,6 +813,7 @@ fn saved_presets_stay_when_the_library_changes() {
     s.handle(Request::Dispatch {
         doc,
         command: Command::ReplaceJob { job: Box::new(job) },
+        if_revision: None,
     })
     .unwrap();
     let path = dir.join("auftrag.spork");

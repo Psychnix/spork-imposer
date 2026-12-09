@@ -61,6 +61,22 @@ pub enum SessionError {
     /// The lock could not be taken.
     #[error(transparent)]
     Lock(#[from] LockError),
+    /// The document is not at the revision the request expects.
+    #[error("the document is at revision {actual}, not {expected}")]
+    Stale {
+        /// Revision the request expects.
+        expected: u64,
+        /// Current revision.
+        actual: u64,
+    },
+    /// The layout has no sheet with this index.
+    #[error("layout {layout} has no sheet {index}")]
+    NoSuchSheet {
+        /// Layout.
+        layout: spork_model::LayoutId,
+        /// Sheet index.
+        index: u32,
+    },
     /// Reading or writing failed.
     #[error("{}: {source}", path.display())]
     Io {
@@ -85,6 +101,8 @@ impl SessionError {
             SessionError::NoPath => "no-path",
             SessionError::ChangedOnDisk { .. } => "changed-on-disk",
             SessionError::Unsaved => "unsaved",
+            SessionError::Stale { .. } => "stale",
+            SessionError::NoSuchSheet { .. } => "no-such-sheet",
             SessionError::Load(_) => "load-failed",
             SessionError::Lock(LockError::Locked(_)) => "locked",
             SessionError::Lock(LockError::Io { .. }) | SessionError::Io { .. } => "io",

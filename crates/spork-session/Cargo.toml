@@ -12,6 +12,7 @@ publish.workspace = true
 spork-geom.workspace = true
 spork-ipc = { path = "../spork-ipc" }
 spork-render = { path = "../spork-render" }
+spork-engine = { path = "../spork-engine" }
 spork-model.workspace = true
 spork-library.workspace = true
 serde.workspace = true

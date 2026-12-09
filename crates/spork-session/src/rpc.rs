@@ -5,16 +5,20 @@
 //! same types as JSON.
 
 use serde::{Deserialize, Serialize};
+use spork_model::imposed::{CutPlan, GangPlan, SigInfo, SpineInfo};
 use spork_model::job::JobMeta;
 use spork_model::layout::Layout;
-use spork_model::{Issue, JobId, LayoutId, LogicalPage, Product, SourceDoc};
+use spork_model::{
+    ImposedSheet, Issue, JobId, JobStats, LayoutId, LogicalPage, Product, SourceDoc,
+};
 
 use crate::changes::Changes;
 use crate::command::{Command, Label};
 use crate::document::DocId;
+use crate::engine::SheetSummary;
 use crate::history::HistoryItem;
 use crate::lock::LockInfo;
-use crate::view::ViewState;
+use crate::view::{ViewChange, ViewState};
 
 /// A request to the session.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -67,6 +71,9 @@ pub enum Request {
         doc: DocId,
         /// Command.
         command: Command,
+        /// Fails with `stale` unless the document is at this revision (spec 4.1).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        if_revision: Option<u64>,
     },
     /// Starts a gesture.
     BeginTx {
@@ -75,6 +82,9 @@ pub enum Request {
         /// History text; the last command's text if missing.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         label: Option<Label>,
+        /// Fails with `stale` unless the document is at this revision.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        if_revision: Option<u64>,
     },
     /// Ends a gesture as one undo step.
     CommitTx {
@@ -92,6 +102,9 @@ pub enum Request {
         doc: DocId,
         /// Commands of the step.
         commands: Vec<Command>,
+        /// Fails with `stale` unless the document is at this revision.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        if_revision: Option<u64>,
     },
     /// One step back.
     Undo {
@@ -132,12 +145,19 @@ pub enum Request {
         /// Document.
         doc: DocId,
     },
-    /// Replaces the view state.
+    /// Replaces the view state; for restoring it.
     SetView {
         /// Document.
         doc: DocId,
         /// New state.
         view: ViewState,
+    },
+    /// Changes the view state by one step (spec 7.2).
+    UpdateView {
+        /// Document.
+        doc: DocId,
+        /// The change.
+        change: ViewChange,
     },
 }
 
@@ -165,6 +185,49 @@ pub enum Slice {
         /// Layout.
         id: LayoutId,
     },
+    /// All findings (spec 5).
+    Issues,
+    /// The sheet list, of one layout or all.
+    Imposed {
+        /// Layout; all layouts when missing.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        layout: Option<LayoutId>,
+    },
+    /// One sheet with its placements.
+    Sheet {
+        /// Layout.
+        layout: LayoutId,
+        /// Index in the layout.
+        index: u32,
+    },
+    /// Statistics of the job.
+    Stats,
+    /// Signatures in binding order and spines.
+    SignaturePlan,
+    /// Guillotine cut plans.
+    CutPlans,
+    /// Outcome of the gang layouts.
+    GangPlans,
+    /// The history.
+    History,
+}
+
+impl Slice {
+    /// Whether the slice comes from the engine result: it is fetched again after
+    /// `imposed_changed`, not after `job_changed` (spec 5.1).
+    #[must_use]
+    pub fn is_imposed(&self) -> bool {
+        matches!(
+            self,
+            Slice::Issues
+                | Slice::Imposed { .. }
+                | Slice::Sheet { .. }
+                | Slice::Stats
+                | Slice::SignaturePlan
+                | Slice::CutPlans
+                | Slice::GangPlans
+        )
+    }
 }
 
 /// Content of a slice.
@@ -204,6 +267,54 @@ pub enum SliceData {
     Layout {
         /// Layout.
         layout: Box<Layout>,
+    },
+    /// All findings, sorted.
+    Issues {
+        /// Findings.
+        issues: Vec<Issue>,
+    },
+    /// The sheet list.
+    Imposed {
+        /// Sheets in output order.
+        sheets: Vec<SheetSummary>,
+    },
+    /// One sheet.
+    Sheet {
+        /// The sheet.
+        sheet: Box<ImposedSheet>,
+        /// Findings of the job that name the sheet or a slot on it.
+        issues: Vec<Issue>,
+    },
+    /// Statistics.
+    Stats {
+        /// Statistics.
+        stats: JobStats,
+    },
+    /// Signatures and spines.
+    SignaturePlan {
+        /// Signatures in binding order.
+        signatures: Vec<SigInfo>,
+        /// Spine of each bound product that has one.
+        spines: Vec<SpineInfo>,
+    },
+    /// Cut plans.
+    CutPlans {
+        /// One per form that can be cut.
+        plans: Vec<CutPlan>,
+    },
+    /// Gang outcomes.
+    GangPlans {
+        /// One per gang layout.
+        plans: Vec<GangPlan>,
+    },
+    /// The history.
+    History {
+        /// Steps, oldest first.
+        items: Vec<HistoryItem>,
+        /// Current position.
+        cursor: usize,
+        /// Steps dropped because of the limits.
+        dropped: usize,
     },
 }
 
@@ -309,6 +420,17 @@ pub enum Event {
         revision: u64,
         /// What changed.
         changes: Changes,
+    },
+    /// The engine result of a revision is ready (spec 5.1).
+    ImposedChanged {
+        /// Document.
+        doc: DocId,
+        /// Revision.
+        revision: u64,
+        /// Layouts whose sheets may have changed.
+        layouts: Vec<LayoutId>,
+        /// Sheets in all.
+        sheets: u32,
     },
     /// The view state changed.
     ViewChanged {

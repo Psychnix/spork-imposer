@@ -75,23 +75,159 @@ impl SelectionItem {
     }
 }
 
-/// Active tool on the canvas.
+/// Active tool on the canvas (toolbar, plan 7.2).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Tool {
-    /// Select and move.
+    /// Select and move (`V`).
     #[default]
     Select,
-    /// Pan the view.
+    /// Pan the view (`H`, `Space` while held).
     Hand,
-    /// Zoom.
+    /// Zoom (`Z`).
     Zoom,
-    /// Measure distances.
-    Measure,
-    /// Draw slots by hand.
-    Slot,
-    /// Place marks.
+    /// Assign pages to slots (`A`).
+    Assign,
+    /// Move, scale and turn slots in free montage (`T`).
+    Transform,
+    /// Place marks (`M`).
     Mark,
+    /// Draw guides (`G`).
+    Guide,
+    /// Measure distances (`I`).
+    Measure,
+    /// Place text marks (`X`).
+    Text,
+}
+
+/// How a selection changes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SelectMode {
+    /// The items become the selection.
+    #[default]
+    Replace,
+    /// The items are added at the end.
+    Add,
+    /// The items are taken out.
+    Remove,
+    /// Selected items are taken out, others added.
+    Toggle,
+}
+
+/// What "select all" covers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SelectScope {
+    /// The slots of the side shown of the active sheet.
+    SlotsOfSheet,
+    /// The marks of the active layout.
+    MarksOfLayout,
+    /// All pages of the pool.
+    Pages,
+}
+
+/// Similar items to select (Edit › Select, spec `session-rpc` 7.3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Similar {
+    /// Slots of the active layout showing a selected slot's page.
+    SamePage,
+    /// Slots of the side shown whose centre is level with a selected slot's.
+    SameRow,
+    /// Slots of the side shown whose centre is above or below a selected slot's.
+    SameColumn,
+    /// Slots of the active sheet named by a finding.
+    WithIssues,
+    /// Slots of the active layout with an override.
+    Overrides,
+}
+
+/// One change of the view state (spec `session-rpc` 7.2).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ViewChange {
+    /// Changes the selection.
+    Select {
+        /// Items.
+        items: Vec<SelectionItem>,
+        /// How.
+        #[serde(default)]
+        mode: SelectMode,
+    },
+    /// Selects everything of a scope.
+    SelectAll {
+        /// Scope.
+        scope: SelectScope,
+    },
+    /// Selects what of a scope is not selected.
+    InvertSelection {
+        /// Scope.
+        scope: SelectScope,
+    },
+    /// Selects items similar to the selection.
+    SelectSimilar {
+        /// Which.
+        to: Similar,
+    },
+    /// Shows a sheet.
+    Show {
+        /// Layout.
+        layout: LayoutId,
+        /// Sheet index in the layout.
+        sheet: u32,
+        /// Side.
+        side: Side,
+    },
+    /// Moves by `delta` sheets in output order (Page Up/Down).
+    StepSheet {
+        /// Steps; negative goes back.
+        delta: i32,
+    },
+    /// Shows the first sheet (Home).
+    FirstSheet,
+    /// Shows the last sheet (End).
+    LastSheet,
+    /// Shows the other side (`F`).
+    FlipSide,
+    /// Changes the tool.
+    Tool {
+        /// Tool.
+        tool: Tool,
+    },
+}
+
+/// Applies a selection change; items that do not exist in `job` are left out.
+pub(crate) fn select(view: &mut ViewState, job: &Job, items: &[SelectionItem], mode: SelectMode) {
+    let items: Vec<SelectionItem> = items.iter().filter(|i| i.exists_in(job)).copied().collect();
+    let sel = &mut view.selection;
+    match mode {
+        SelectMode::Replace => {
+            sel.clear();
+            for item in items {
+                if !sel.contains(&item) {
+                    sel.push(item);
+                }
+            }
+        }
+        SelectMode::Add => {
+            for item in items {
+                if !sel.contains(&item) {
+                    sel.push(item);
+                }
+            }
+        }
+        SelectMode::Remove => sel.retain(|s| !items.contains(s)),
+        SelectMode::Toggle => {
+            for item in items {
+                if let Some(at) = sel.iter().position(|s| *s == item) {
+                    sel.remove(at);
+                } else {
+                    sel.push(item);
+                }
+            }
+        }
+    }
 }
 
 /// The view state of a document.

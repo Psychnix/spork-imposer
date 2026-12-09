@@ -1,0 +1,645 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Acceptance tests of the session contract (spec `session-rpc` 13): revisions, conditional
+//! commands, engine slices, bundled computation, changed layouts and the view state.
+
+#[path = "../../spork-engine/tests/common/mod.rs"]
+mod common;
+
+use std::sync::Arc;
+
+use common::{TestJob, layout_id, page_id};
+use spork_geom::{Length, Side, Size};
+use spork_library::Library;
+use spork_model::analysis::{ANALYSIS_VERSION, PreflightReport, SourceAnalysis};
+use spork_model::common::EntityPath;
+use spork_model::layout::{
+    DuplexMode, FillLastSheet, Generator, NUpOrder, SheetSizeSpec, WorkStyle,
+};
+use spork_model::{PropertyPath, RenderContext};
+use spork_session::{
+    Command, DocId, Event, Identity, Request, Response, SelectMode, SelectScope, SelectionItem,
+    Session, Similar, Slice, SliceData, Tool, ViewChange,
+};
+
+fn nup(rows: u32, cols: u32) -> Generator {
+    Generator::NUpSequential {
+        rows,
+        cols,
+        slot_size: Size::new(Length::mm(90.0), Length::mm(50.0)),
+        order: NUpOrder::ZRow,
+        copies_per_page: 1,
+        fill_last_sheet: FillLastSheet::Blank,
+        duplex_mode: DuplexMode::Off,
+    }
+}
+
+/// Two products of 20 business cards each, 2×2 on layout 0 and 4×2 on layout 1.
+fn cards() -> TestJob {
+    let mut t = TestJob::new(20, (90.0, 50.0), 3.0);
+    let (_, second) = t.add_product(1, (90.0, 50.0), 3.0, 20);
+    let mut t = t
+        .layout(nup(2, 2), (320.0, 450.0), WorkStyle::Simplex)
+        .layout(nup(4, 2), (320.0, 450.0), WorkStyle::Simplex);
+    t.last_layout().parts = vec![second];
+    t
+}
+
+/// A session with the job of `t` open, its analysis known, and the events so far taken.
+fn open(t: &TestJob) -> (Session, DocId) {
+    let mut s = Session::new(Arc::new(Library::builtin()), Identity::default())
+        .with_context(RenderContext::default);
+    for (id, meta) in &t.sources {
+        let sha = t.job.source(*id).unwrap().sha256.clone();
+        s.add_analysis(SourceAnalysis {
+            version: ANALYSIS_VERSION,
+            sha256: sha,
+            size: 1,
+            meta: meta.clone(),
+            report: PreflightReport::default(),
+        });
+    }
+    let Response::Opened { doc, .. } = s
+        .handle(Request::New {
+            name: String::new(),
+        })
+        .unwrap()
+    else {
+        panic!("not opened");
+    };
+    let mut job = t.job.clone();
+    job.id = s.document(doc).unwrap().job().id;
+    s.handle(dispatch(doc, Command::ReplaceJob { job: Box::new(job) }))
+        .unwrap();
+    s.settle();
+    s.take_events();
+    (s, doc)
+}
+
+fn dispatch(doc: DocId, command: Command) -> Request {
+    Request::Dispatch {
+        doc,
+        command,
+        if_revision: None,
+    }
+}
+
+fn set(target: EntityPath, pointer: &str, value: serde_json::Value) -> Command {
+    Command::SetProperty {
+        path: PropertyPath {
+            target,
+            pointer: pointer.to_owned(),
+        },
+        value,
+    }
+}
+
+fn rename(name: &str) -> Command {
+    set(EntityPath::Job, "/meta/name", serde_json::json!(name))
+}
+
+fn revision(s: &Session, doc: DocId) -> u64 {
+    s.document(doc).unwrap().revision()
+}
+
+fn slice(s: &mut Session, doc: DocId, slice: Slice) -> (u64, SliceData) {
+    match s.handle(Request::GetSlice { doc, slice }).unwrap() {
+        Response::Slice { revision, data } => (revision, data),
+        other => panic!("unexpected {other:?}"),
+    }
+}
+
+fn view(s: &mut Session, doc: DocId, change: ViewChange) -> spork_session::ViewState {
+    match s.handle(Request::UpdateView { doc, change }).unwrap() {
+        Response::View { view } => view,
+        other => panic!("unexpected {other:?}"),
+    }
+}
+
+#[test]
+fn every_change_of_the_job_raises_the_revision_by_one() {
+    let (mut s, doc) = open(&cards());
+    let mut expected = revision(&s, doc);
+    let mut step = |s: &mut Session, request: Request, changes: bool| {
+        let text = format!("{request:?}");
+        s.handle(request).unwrap();
+        if changes {
+            expected += 1;
+        }
+        assert_eq!(revision(s, doc), expected, "after {text}");
+    };
+    step(&mut s, dispatch(doc, rename("a")), true);
+    step(
+        &mut s,
+        Request::BeginTx {
+            doc,
+            label: None,
+            if_revision: None,
+        },
+        false,
+    );
+    step(&mut s, dispatch(doc, rename("b")), true);
+    step(&mut s, dispatch(doc, rename("c")), true);
+    step(&mut s, Request::CommitTx { doc }, false);
+    step(&mut s, Request::Undo { doc }, true);
+    step(&mut s, Request::Redo { doc }, true);
+    // Position 1 is after opening (the job was set with one step).
+    step(&mut s, Request::GotoHistory { doc, position: 1 }, true);
+    step(&mut s, Request::Redo { doc }, true);
+    step(&mut s, Request::Redo { doc }, true);
+    step(
+        &mut s,
+        Request::BeginTx {
+            doc,
+            label: None,
+            if_revision: None,
+        },
+        false,
+    );
+    step(&mut s, dispatch(doc, rename("d")), true);
+    step(&mut s, Request::CancelTx { doc }, true);
+    // Nothing to redo: nothing changes.
+    step(&mut s, Request::Redo { doc }, false);
+    // Slices and the view do not change the job.
+    step(
+        &mut s,
+        Request::GetSlice {
+            doc,
+            slice: Slice::Stats,
+        },
+        false,
+    );
+    step(
+        &mut s,
+        Request::UpdateView {
+            doc,
+            change: ViewChange::FlipSide,
+        },
+        false,
+    );
+}
+
+#[test]
+fn a_command_for_an_older_revision_fails_and_changes_nothing() {
+    let (mut s, doc) = open(&cards());
+    let (_, before) = slice(&mut s, doc, Slice::Job);
+    let current = revision(&s, doc);
+    for request in [
+        Request::Dispatch {
+            doc,
+            command: rename("zu spät"),
+            if_revision: Some(current - 1),
+        },
+        Request::BeginTx {
+            doc,
+            label: None,
+            if_revision: Some(current + 1),
+        },
+        Request::ReplaceLast {
+            doc,
+            commands: vec![rename("zu spät")],
+            if_revision: Some(0),
+        },
+    ] {
+        let error = s.handle(request).unwrap_err();
+        assert_eq!(error.code, "stale");
+    }
+    let (_, after) = slice(&mut s, doc, Slice::Job);
+    assert_eq!(before, after);
+    assert_eq!(revision(&s, doc), current);
+    assert!(!s.document(doc).unwrap().in_tx());
+
+    s.handle(Request::Dispatch {
+        doc,
+        command: rename("rechtzeitig"),
+        if_revision: Some(current),
+    })
+    .unwrap();
+    assert_eq!(revision(&s, doc), current + 1);
+}
+
+#[test]
+fn engine_slices_are_those_of_the_engine() {
+    let t = cards();
+    let imposed = t.impose();
+    let plan = t.plan();
+    let (mut s, doc) = open(&t);
+
+    let (_, SliceData::Imposed { sheets }) = slice(&mut s, doc, Slice::Imposed { layout: None })
+    else {
+        panic!("no sheet list");
+    };
+    let ids: Vec<_> = sheets.iter().map(|sheet| sheet.id).collect();
+    let expected: Vec<_> = imposed.sheets.iter().map(|sheet| sheet.id).collect();
+    assert_eq!(ids, expected);
+    for (summary, sheet) in sheets.iter().zip(&imposed.sheets) {
+        assert_eq!(summary.paper_rect, sheet.paper_rect);
+        assert_eq!(summary.copies, sheet.copies);
+        assert_eq!(summary.run_length, sheet.run_length);
+        assert_eq!(summary.yield_per_sheet, sheet.yield_per_sheet);
+        assert_eq!(summary.index_in_part, sheet.index_in_part);
+    }
+    // 20 cards: 5 sheets of 4 and 3 sheets of 8.
+    assert_eq!(sheets.len(), 8);
+
+    let (_, SliceData::Imposed { sheets: second }) = slice(
+        &mut s,
+        doc,
+        Slice::Imposed {
+            layout: Some(layout_id(1)),
+        },
+    ) else {
+        panic!("no sheet list");
+    };
+    assert_eq!(second.len(), 3);
+    assert!(second.iter().all(|sheet| sheet.id.layout == layout_id(1)));
+    assert_eq!(second[0].position, 5);
+
+    for (i, expected) in imposed.sheets.iter().enumerate() {
+        let (_, SliceData::Sheet { sheet, .. }) = slice(
+            &mut s,
+            doc,
+            Slice::Sheet {
+                layout: expected.id.layout,
+                index: expected.id.index,
+            },
+        ) else {
+            panic!("no sheet");
+        };
+        assert_eq!(*sheet, plan.sheet(i).unwrap().0);
+        assert_eq!(&*sheet, expected);
+    }
+    let error = s
+        .handle(Request::GetSlice {
+            doc,
+            slice: Slice::Sheet {
+                layout: layout_id(1),
+                index: 3,
+            },
+        })
+        .unwrap_err();
+    assert_eq!(error.code, "no-such-sheet");
+
+    let (_, SliceData::Stats { stats }) = slice(&mut s, doc, Slice::Stats) else {
+        panic!("no stats");
+    };
+    assert_eq!(stats, imposed.stats);
+    let (_, SliceData::CutPlans { plans }) = slice(&mut s, doc, Slice::CutPlans) else {
+        panic!("no cut plans");
+    };
+    assert_eq!(plans, imposed.cut_plans);
+}
+
+#[test]
+fn a_slice_answers_for_the_current_revision() {
+    let (mut s, doc) = open(&cards());
+    s.handle(dispatch(
+        doc,
+        set(
+            EntityPath::Layout { id: layout_id(0) },
+            "/generator/rows",
+            serde_json::json!(1),
+        ),
+    ))
+    .unwrap();
+    // No settle: the slice computes first and answers for the new revision.
+    let (rev, SliceData::Imposed { sheets }) = slice(
+        &mut s,
+        doc,
+        Slice::Imposed {
+            layout: Some(layout_id(0)),
+        },
+    ) else {
+        panic!("no sheet list");
+    };
+    assert_eq!(rev, revision(&s, doc));
+    assert_eq!(sheets.len(), 10);
+}
+
+#[test]
+fn queued_changes_are_computed_once() {
+    let (mut s, doc) = open(&cards());
+    for i in 0..100 {
+        s.handle(dispatch(doc, rename(&format!("Name {i}"))))
+            .unwrap();
+    }
+    assert!(!s.is_settled());
+    s.settle();
+    assert!(s.is_settled());
+    let events = s.take_events();
+    let computed = events
+        .iter()
+        .filter(|e| matches!(e, Event::ImposedChanged { .. }))
+        .count();
+    assert_eq!(computed, 1);
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| matches!(e, Event::JobChanged { .. }))
+            .count(),
+        100
+    );
+    // The event for the computed revision comes after the job changes.
+    let current = revision(&s, doc);
+    assert!(
+        matches!(events.last(), Some(Event::ImposedChanged { revision, .. }) if *revision == current)
+    );
+}
+
+#[test]
+fn only_changed_layouts_are_reported() {
+    let (mut s, doc) = open(&cards());
+    let resize = |s: &mut Session, layout: u128| {
+        s.handle(dispatch(
+            doc,
+            set(
+                EntityPath::Layout {
+                    id: layout_id(layout),
+                },
+                "/sheet/sheet_size",
+                serde_json::to_value(SheetSizeSpec::Fixed {
+                    size: Size::new(Length::mm(330.0), Length::mm(480.0)),
+                })
+                .unwrap(),
+            ),
+        ))
+        .unwrap();
+        s.settle();
+        s.take_events()
+            .into_iter()
+            .find_map(|e| match e {
+                Event::ImposedChanged {
+                    layouts, sheets, ..
+                } => Some((layouts, sheets)),
+                _ => None,
+            })
+            .unwrap()
+    };
+    assert_eq!(resize(&mut s, 1), (vec![layout_id(1)], 8));
+    assert_eq!(resize(&mut s, 0), (vec![layout_id(0)], 8));
+
+    // Changing the pages of the second product reports only the layout that places them.
+    s.handle(dispatch(
+        doc,
+        Command::RemovePages {
+            ids: vec![page_id(39)],
+        },
+    ))
+    .unwrap();
+    s.settle();
+    let changed = s.take_events().into_iter().find_map(|e| match e {
+        Event::ImposedChanged { layouts, .. } => Some(layouts),
+        _ => None,
+    });
+    assert_eq!(changed, Some(vec![layout_id(1)]));
+
+    // A change that does not touch the layouts reports none, but still says the revision is
+    // computed.
+    s.handle(dispatch(doc, rename("anders"))).unwrap();
+    s.settle();
+    let changed = s.take_events().into_iter().find_map(|e| match e {
+        Event::ImposedChanged { layouts, .. } => Some(layouts),
+        _ => None,
+    });
+    // The job name is a mark text variable: the layouts' keys include the job data.
+    assert_eq!(changed, Some(vec![layout_id(0), layout_id(1)]));
+}
+
+#[test]
+fn selection_changes() {
+    let (mut s, doc) = open(&cards());
+    let page = |n: usize| SelectionItem::Page { id: page_id(n) };
+    let select = |s: &mut Session, items: Vec<SelectionItem>, mode| {
+        view(s, doc, ViewChange::Select { items, mode }).selection
+    };
+    assert_eq!(
+        select(&mut s, vec![page(1), page(2), page(1)], SelectMode::Replace),
+        vec![page(1), page(2)]
+    );
+    assert_eq!(
+        select(&mut s, vec![page(3), page(1)], SelectMode::Add),
+        vec![page(1), page(2), page(3)]
+    );
+    assert_eq!(
+        select(&mut s, vec![page(2)], SelectMode::Remove),
+        vec![page(1), page(3)]
+    );
+    assert_eq!(
+        select(&mut s, vec![page(1), page(4)], SelectMode::Toggle),
+        vec![page(3), page(4)]
+    );
+    // Items that do not exist are left out.
+    let gone = SelectionItem::Page { id: page_id(99) };
+    assert_eq!(select(&mut s, vec![gone], SelectMode::Replace), vec![]);
+
+    let all = view(
+        &mut s,
+        doc,
+        ViewChange::SelectAll {
+            scope: SelectScope::Pages,
+        },
+    )
+    .selection;
+    assert_eq!(all.len(), 40);
+    select(&mut s, vec![page(0)], SelectMode::Replace);
+    let inverted = view(
+        &mut s,
+        doc,
+        ViewChange::InvertSelection {
+            scope: SelectScope::Pages,
+        },
+    )
+    .selection;
+    assert_eq!(inverted.len(), 39);
+    assert!(!inverted.contains(&page(0)));
+
+    // No event for a change that changes nothing.
+    s.take_events();
+    select(&mut s, inverted.clone(), SelectMode::Replace);
+    assert!(s.take_events().is_empty());
+}
+
+#[test]
+fn sheet_navigation_and_slots() {
+    let (mut s, doc) = open(&cards());
+    let v = view(&mut s, doc, ViewChange::FirstSheet);
+    assert_eq!((v.active_layout, v.active_sheet), (Some(layout_id(0)), 0));
+    let v = view(&mut s, doc, ViewChange::StepSheet { delta: 6 });
+    assert_eq!((v.active_layout, v.active_sheet), (Some(layout_id(1)), 1));
+    let v = view(&mut s, doc, ViewChange::StepSheet { delta: 100 });
+    assert_eq!((v.active_layout, v.active_sheet), (Some(layout_id(1)), 2));
+    let v = view(&mut s, doc, ViewChange::StepSheet { delta: -4 });
+    assert_eq!((v.active_layout, v.active_sheet), (Some(layout_id(0)), 3));
+    let v = view(&mut s, doc, ViewChange::LastSheet);
+    assert_eq!((v.active_layout, v.active_sheet), (Some(layout_id(1)), 2));
+    let v = view(&mut s, doc, ViewChange::FlipSide);
+    assert_eq!(v.active_side, Side::Back);
+    let v = view(
+        &mut s,
+        doc,
+        ViewChange::Show {
+            layout: layout_id(0),
+            sheet: 99,
+            side: Side::Front,
+        },
+    );
+    assert_eq!((v.active_layout, v.active_sheet), (Some(layout_id(0)), 4));
+    let v = view(
+        &mut s,
+        doc,
+        ViewChange::Tool {
+            tool: Tool::Measure,
+        },
+    );
+    assert_eq!(v.tool, Tool::Measure);
+
+    // Layout 0, sheet 0: four cards 2×2.
+    view(
+        &mut s,
+        doc,
+        ViewChange::Show {
+            layout: layout_id(0),
+            sheet: 0,
+            side: Side::Front,
+        },
+    );
+    let slots = view(
+        &mut s,
+        doc,
+        ViewChange::SelectAll {
+            scope: SelectScope::SlotsOfSheet,
+        },
+    )
+    .selection;
+    assert_eq!(slots.len(), 4);
+    let first = slots[0];
+    view(
+        &mut s,
+        doc,
+        ViewChange::Select {
+            items: vec![first],
+            mode: SelectMode::Replace,
+        },
+    );
+    let row = view(
+        &mut s,
+        doc,
+        ViewChange::SelectSimilar {
+            to: Similar::SameRow,
+        },
+    )
+    .selection;
+    view(
+        &mut s,
+        doc,
+        ViewChange::Select {
+            items: vec![first],
+            mode: SelectMode::Replace,
+        },
+    );
+    let column = view(
+        &mut s,
+        doc,
+        ViewChange::SelectSimilar {
+            to: Similar::SameColumn,
+        },
+    )
+    .selection;
+    assert_eq!(row.len(), 2);
+    assert_eq!(column.len(), 2);
+    assert!(row.contains(&first) && column.contains(&first));
+    assert_eq!(
+        row.iter()
+            .filter(|i| column.contains(i))
+            .collect::<Vec<_>>(),
+        vec![&first]
+    );
+}
+
+#[test]
+fn the_view_follows_the_job() {
+    let (mut s, doc) = open(&cards());
+    view(
+        &mut s,
+        doc,
+        ViewChange::Show {
+            layout: layout_id(1),
+            sheet: 2,
+            side: Side::Front,
+        },
+    );
+    // Fewer pages: layout 1 keeps two sheets; the active sheet moves to the last one after
+    // the job is computed, with the event after `imposed_changed`.
+    let ids: Vec<_> = (32..40).map(page_id).collect();
+    s.handle(dispatch(doc, Command::RemovePages { ids }))
+        .unwrap();
+    s.settle();
+    let events = s.take_events();
+    let imposed = events
+        .iter()
+        .position(|e| matches!(e, Event::ImposedChanged { .. }))
+        .unwrap();
+    let moved = events
+        .iter()
+        .position(|e| matches!(e, Event::ViewChanged { view, .. } if view.active_sheet == 1))
+        .unwrap();
+    assert!(imposed < moved);
+
+    // Removing the layout shown moves to the first layout.
+    s.handle(dispatch(doc, Command::RemoveLayout { id: layout_id(1) }))
+        .unwrap();
+    let view = s.document(doc).unwrap().view().clone();
+    assert_eq!(
+        (view.active_layout, view.active_sheet),
+        (Some(layout_id(0)), 0)
+    );
+}
+
+#[test]
+fn new_requests_survive_json() {
+    let doc = DocId(3);
+    for request in [
+        Request::Dispatch {
+            doc,
+            command: rename("x"),
+            if_revision: Some(7),
+        },
+        Request::UpdateView {
+            doc,
+            change: ViewChange::Select {
+                items: vec![SelectionItem::Page { id: page_id(1) }],
+                mode: SelectMode::Toggle,
+            },
+        },
+        Request::UpdateView {
+            doc,
+            change: ViewChange::SelectSimilar {
+                to: Similar::WithIssues,
+            },
+        },
+        Request::GetSlice {
+            doc,
+            slice: Slice::Sheet {
+                layout: layout_id(0),
+                index: 2,
+            },
+        },
+        Request::GetSlice {
+            doc,
+            slice: Slice::Imposed { layout: None },
+        },
+    ] {
+        let json = serde_json::to_string(&request).unwrap();
+        let back: Request = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, request, "{json}");
+    }
+    let json = serde_json::to_value(Request::GetSlice {
+        doc,
+        slice: Slice::Issues,
+    })
+    .unwrap();
+    assert_eq!(
+        json,
+        serde_json::json!({"method": "get_slice", "params": {"doc": 3, "slice": {"kind": "issues"}}})
+    );
+}

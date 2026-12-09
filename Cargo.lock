@@ -4284,6 +4284,7 @@ dependencies = [
  "proptest",
  "serde",
  "serde_json",
+ "spork-engine",
  "spork-geom",
  "spork-i18n",
  "spork-ipc",
