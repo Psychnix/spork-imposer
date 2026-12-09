@@ -10,6 +10,7 @@
 mod analysis;
 mod cache;
 mod changes;
+mod client;
 mod command;
 mod document;
 mod engine;
@@ -24,6 +25,9 @@ mod view;
 pub use analysis::{AnalysisCache, AnalysisError, analyze_in_workers};
 pub use cache::{CacheKey, layout_key};
 pub use changes::Changes;
+pub use client::{
+    Exchange, Message, MockSession, Recorder, Recording, RequestId, SessionClient, SessionHandle,
+};
 pub use command::{Command, CommandError, LABEL_KEYS, Label, SpreadSplit};
 pub use document::{DocId, Document, OpenMode, Opened, Saved, SessionError};
 pub use engine::SheetSummary;

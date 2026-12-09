@@ -4,10 +4,14 @@
 
 ## Aktuell
 - **Meilenstein:** M6b UI-Verträge, Canvas-Kern, Specs (Block A, **Opus**), begonnen 2026-12-09. Danach Halt an Abnahmepunkt 3.
-- **Gerade:** Bestandsaufnahme: Session-RPC, Kapitel 07/07b und Architektur 3.3–3.5 lesen, Reihenfolge der Aufgaben festlegen.
+- **Gerade:** Session-RPC: Bibliothek und Einstellungen, `check_sources`, Aufgaben (Quellen hinzufügen, Vorschläge, Export).
 - **Blockiert:** nichts.
 - **M6b bisher:**
   - 2026-12-09 – Begonnen. M6a-Einzelheiten stehen in `docs/status-archive/2026-12-m6a.md`.
+  - 2026-12-09 – Spec `docs/specs/session-rpc.md` (Nachrichten, Revisionen, Ausschnitte, Ansichtszustand, Aufgaben, Bibliothek, Einstellungen, Fehlercodes, Abnahmetests).
+  - 2026-12-09 – Session rechnet selbst: Ausschnitte `issues`, `imposed`, `sheet`, `stats`, `signature_plan`, `cut_plans`, `gang_plans`, `history`; `settle()` rechnet erst, wenn keine Anfrage wartet; `imposed_changed` nennt nur geänderte Layouts (Fingerabdruck je Layout); `if_revision` → `stale`; Ansichtsänderungen (Auswahl, Bogen, Seite, Werkzeug). Engine: `ImposePlan::head`, `gang_plans`.
+  - 2026-12-09 – Neue Befehle `move_pages`, `duplicate_layout`, `clear_slot_overrides`, `apply_suggestion` mit Verlaufstexten DE/EN.
+  - 2026-12-09 – Session-Thread `SessionHandle` (Antwort, dann ihre Ereignisse, dann eine Berechnung), `Recorder` und `MockSession` mit gemeinsamer Schnittstelle `SessionClient` (ADR-0024). 43 Tests.
 
 ## Erledigt
 Einzelheiten zu M0 und M1: `docs/status-archive/2026-12-m0-m1.md`, zu M2: `docs/status-archive/2026-12-m2.md`, zu M3: `docs/status-archive/2026-12-m3.md`, zu M4: `docs/status-archive/2026-12-m4.md`, zu M5: `docs/status-archive/2026-12-m5.md`, zu M6a: `docs/status-archive/2026-12-m6a.md`.
@@ -34,6 +38,7 @@ Einzelheiten zu M0 und M1: `docs/status-archive/2026-12-m0-m1.md`, zu M2: `docs/
 - Auftragsbericht ohne Typst (8.7): PDF über eigene Zeichnungsbeschreibung, anpassbar ist die HTML-Vorlage (ADR-0023).
 - Vorab-Release 0.1 über einen eigenen Ablauf `preview.yml` mit Archiven statt Installern; `release.yml` mit Installern und Signierung bleibt bei M13 (9.5, 9.7). Neuer Ordner `packaging/cli/`. Vorabversionen entstehen beim Merge einer neuen 0.x-Version auf `main`, nicht erst durch einen Tag (9.5 sieht Tags vor), weil Cloud-Sitzungen keine Tags pushen dürfen.
 - Falzkatalog unter `fixtures/folds/` statt `resources/library/folds/` (M4-Aufgabe in 10-meilensteine): er ist ein Testorakel und kein Bibliotheks-Asset.
+- Session-Client (`SessionHandle`, `MockSession`, Aufzeichnung) in `crates/spork-session` statt `app/src/session/` (3.3), damit Aufzeichnen, Dienst und CLI ohne App auskommen (ADR-0024).
 - Toolkit-Spike in `spikes/` (je Kandidat ein Crate plus gemeinsamer Kern) statt je einer Crate `spork-app` pro Kandidat: So bleibt `app/` frei für die gewählte App, und beide Kandidaten nutzen dieselbe Logik und Messung.
 
 ## Offene Punkte

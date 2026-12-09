@@ -35,3 +35,4 @@ In diesem Verzeichnis werden Architekturentscheidungen des Projekts festgehalten
 | 0021 | [Streaming-Ausgabe mit eigenem Seitenschreiber, Datenquellen in `spork-data`](0021-streaming-ausgabe-und-datenquellen.md) | Akzeptiert |
 | 0022 | [CIP4-Schemas nur zur Testzeit holen](0022-cip4-schemas-nur-zur-testzeit.md) | Akzeptiert |
 | 0023 | [Auftragsbericht ohne Typst](0023-auftragsbericht-ohne-typst.md) | Akzeptiert |
+| 0024 | [Session-Client im Crate `spork-session`](0024-session-client-im-session-crate.md) | Akzeptiert |

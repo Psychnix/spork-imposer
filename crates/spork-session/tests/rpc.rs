@@ -777,3 +777,180 @@ fn commands_for_the_user_interface() {
     assert_eq!(job.layouts[1].overrides.len(), 1);
     assert_eq!(job.layouts[1].overrides[0].slot.index, 0);
 }
+
+/// Messages of `handle` until `n` responses arrived and then a message matching `last`.
+fn collect(
+    handle: &spork_session::SessionHandle,
+    n: usize,
+    last: fn(&spork_session::Message) -> bool,
+) -> Vec<spork_session::Message> {
+    use spork_session::Message;
+    let mut out = Vec::new();
+    let mut responses = 0;
+    while let Some(message) = handle.recv_timeout(std::time::Duration::from_secs(10)) {
+        if matches!(message, Message::Response { .. }) {
+            responses += 1;
+        }
+        let done = responses >= n && last(&message);
+        out.push(message);
+        if done {
+            break;
+        }
+    }
+    out
+}
+
+fn computed(message: &spork_session::Message) -> bool {
+    matches!(
+        message,
+        spork_session::Message::Event {
+            event: Event::ImposedChanged { .. }
+        }
+    )
+}
+
+#[test]
+fn the_session_thread_answers_first_and_computes_once_for_queued_requests() {
+    use spork_session::{Message, SessionClient, SessionHandle};
+
+    let (s, doc) = open(&cards());
+    let wakes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counter = wakes.clone();
+    let handle = SessionHandle::spawn(s, move || {
+        counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    });
+    // Showing sheet 2 of layout 1; shrinking it to one row keeps that sheet (five sheets).
+    handle.request(Request::UpdateView {
+        doc,
+        change: ViewChange::Show {
+            layout: layout_id(1),
+            sheet: 2,
+            side: Side::Front,
+        },
+    });
+    let first = collect(&handle, 1, |m| {
+        matches!(
+            m,
+            Message::Event {
+                event: Event::ViewChanged { .. }
+            }
+        )
+    });
+    assert!(matches!(first[0], Message::Response { .. }));
+    assert_eq!(first.len(), 2);
+    let id = handle.request(dispatch(
+        doc,
+        set(
+            EntityPath::Layout { id: layout_id(1) },
+            "/generator/rows",
+            serde_json::json!(1),
+        ),
+    ));
+    let messages = collect(&handle, 1, computed);
+    let kinds: Vec<&str> = messages
+        .iter()
+        .map(|m| match m {
+            Message::Response { .. } => "response",
+            Message::Event { event } => match event {
+                Event::JobChanged { .. } => "job_changed",
+                Event::ImposedChanged { .. } => "imposed_changed",
+                Event::ViewChanged { .. } => "view_changed",
+                _ => "other",
+            },
+        })
+        .collect();
+    assert_eq!(kinds, vec!["response", "job_changed", "imposed_changed"]);
+    assert!(matches!(messages[0], Message::Response { id: got, .. } if got == id));
+    // The view did not need to move, so no view change follows.
+    let mut received = first.len() + messages.len();
+
+    // Twenty requests in a row: how many computations run between them depends on timing
+    // (the session level test covers the queue), but one always follows the last answer.
+    for i in 0..20 {
+        handle.request(dispatch(doc, rename(&format!("n{i}"))));
+    }
+    let messages = collect(&handle, 20, computed);
+    let last_response = messages
+        .iter()
+        .rposition(|m| matches!(m, Message::Response { .. }))
+        .unwrap();
+    let last_computed = messages
+        .iter()
+        .rposition(|m| {
+            matches!(
+                m,
+                Message::Event {
+                    event: Event::ImposedChanged { .. }
+                }
+            )
+        })
+        .unwrap();
+    assert!(last_response < last_computed);
+    received += messages.len();
+    // Each message woke the user interface once.
+    drop(handle);
+    assert_eq!(wakes.load(std::sync::atomic::Ordering::SeqCst), received);
+}
+
+#[test]
+fn a_mock_session_replays_a_recording() {
+    use spork_session::{Message, MockSession, Recorder, SessionClient};
+
+    let (s, doc) = open(&cards());
+    let mut recorder = Recorder::new(s, "cards", "Visitenkarten auf zwei Layouts");
+    let requests = vec![
+        Request::GetSlice {
+            doc,
+            slice: Slice::Imposed { layout: None },
+        },
+        dispatch(doc, rename("Visitenkarten")),
+        Request::GetSlice {
+            doc,
+            slice: Slice::Meta,
+        },
+        Request::GetSlice {
+            doc,
+            slice: Slice::Sheet {
+                layout: layout_id(0),
+                index: 0,
+            },
+        },
+        Request::Undo { doc },
+        Request::GetSlice {
+            doc,
+            slice: Slice::Meta,
+        },
+    ];
+    let mut expected = Vec::new();
+    for request in &requests {
+        let result = recorder.send(request.clone());
+        expected.push(result);
+    }
+    let recording = recorder.finish();
+    let json = serde_json::to_string_pretty(&recording).unwrap();
+    let mock = MockSession::from_json(&json).unwrap();
+    for (request, expected) in requests.iter().zip(&expected) {
+        mock.request(request.clone());
+        let Some(Message::Response { result, .. }) = mock.try_recv() else {
+            panic!("no answer");
+        };
+        assert_eq!(&result, expected);
+        while mock.try_recv().is_some() {}
+    }
+    // The two reads of the job data got their own answers: before and after undo.
+    assert_ne!(expected[2], expected[5]);
+    // Repeated reads find an answer; unknown requests fail.
+    mock.request(requests[0].clone());
+    assert!(matches!(
+        mock.try_recv(),
+        Some(Message::Response { result: Ok(_), .. })
+    ));
+    mock.request(Request::GetSlice {
+        doc,
+        slice: Slice::Stats,
+    });
+    let Some(Message::Response { result: Err(e), .. }) = mock.try_recv() else {
+        panic!("answered");
+    };
+    assert_eq!(e.code, "not-recorded");
+}
