@@ -6,6 +6,7 @@ mod bundle;
 mod check_deps;
 mod check_headers;
 mod fetch_pdfium;
+mod fetch_schemas;
 mod gen_fixtures;
 mod gen_schema;
 mod release;
@@ -33,6 +34,8 @@ enum Command {
     GenSchema(gen_schema::Args),
     /// Fetch the pinned PDFium binaries into vendor/pdfium/.
     FetchPdfium(fetch_pdfium::Args),
+    /// Fetch the pinned CIP4 schemas (JDF, XJDF) into vendor/cip4-schemas/ for tests.
+    FetchSchemas(fetch_schemas::Args),
     /// Build platform bundles.
     Bundle,
     /// Run the release procedure.
@@ -61,6 +64,7 @@ fn main() -> ExitCode {
         Command::GenFixtures(args) => gen_fixtures::run(&args),
         Command::GenSchema(args) => gen_schema::run(&args),
         Command::FetchPdfium(args) => fetch_pdfium::run(&args),
+        Command::FetchSchemas(args) => fetch_schemas::run(&args),
         Command::Bundle => bundle::run(),
         Command::Release => release::run(),
     }

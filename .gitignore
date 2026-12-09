@@ -11,6 +11,8 @@
 
 # Vendored native binaries fetched by xtask
 /vendor/pdfium/
+# CIP4 schemas fetched by xtask (CIP4 license, never committed)
+/vendor/cip4-schemas/
 
 # OS / editor
 .DS_Store

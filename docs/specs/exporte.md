@@ -1,0 +1,78 @@
+# Spec: Exporte (M6a)
+
+> Umsetzungs-Spec für Katalog I08, I09, I11, I12, I13 und Plan 8.4–8.7. Geschrieben von Opus. Begriffe nach Glossar (12.3).
+
+## 1 Aufteilung
+| Teil | Ort | Liest fremde PDFs? |
+|---|---|---|
+| JDF 1.7, XJDF 2.1/2.2 (+ ZIP-Paket), CIP3 PPF 3.0, Schnittdaten CSV/DXF/SVG, HTML-Bericht | `spork-exports` (reines Rust, kein qpdf, kein PDFium) | nein |
+| Zeichnungen für Schnittplan-PDF, Ausschießmuster, Falzdummy, PDF-Bericht | `spork-exports` baut ein `spork_model::drawing::Drawing` | nein |
+| `Drawing` → PDF-Bytes | `spork_pdf::drawing::write` (Schriften aus `spork-pdf`) | nein, läuft aber in CLI oder Worker (ADR-0014: alle PDF-Erzeugung dort) |
+| Leseexemplar | `spork-exports::proof::reader_sheets` baut Bogen; die Komposition läuft wie die normale Ausgabe | ja, über die Komposition |
+
+App und Dienst dürfen `spork-exports` linken. `spork-exports` hängt nur von `spork-model`, `spork-geom`, `spork-expr` und kleinen reinen Crates ab (`crc32fast` für ZIP, `minijinja` für HTML).
+
+## 2 Gemeinsame Regeln
+- **Eingabe:** `ExportInput { job: &Job, imposed: &ImposedJob, library: &LibrarySnapshots, context: &RenderContext, producer: &str, outputs: &[OutputRef] }`. `OutputRef { url: String, sides: Vec<(SheetKey, Side)> }` beschreibt eine erzeugte PDF: Seite *i* der Datei trägt `sides[i]`. `url` steht so in der Datei, wie der Aufrufer sie vorgibt (CLI: relativ zur Exportdatei, sonst `file://`-URL).
+- **Determinismus (ADR-0016):** Gleiche Eingabe gibt gleiche Bytes. Zeit nur aus `context.now` (ISO 8601 mit Versatz aus `utc_offset_minutes`). Reihenfolge: Layouts in Auftragsreihenfolge, Bogen nach `SheetKey`, Platzierungen und Schnitte in Modellreihenfolge. IDs sind Zähler in Dokumentreihenfolge (`r0001`, …). Keine `HashMap`.
+- **Zahlen:** Punkte (1/72 in), Ursprung unten links, wie im Modell. Höchstens drei Nachkommastellen, Nullen am Ende weg, `-0` als `0`. DXF und CSV in Millimetern (siehe dort).
+- **Namen der Teilbereiche:** `SignatureName` = `L` + Nummer des Layouts im Auftrag (ab 1), `SheetName` = `S` + `SheetKey.index + 1`, `Side` = `Front`/`Back`. `DescriptiveName` trägt die Namen aus dem Modell.
+- **Text:** UTF-8 ohne BOM, Zeilenende LF (CSV: CRLF nach RFC 4180). XML mit Deklaration, zwei Leerzeichen Einzug, Attribute in fester Reihenfolge.
+- **Fehler:** Exporte scheitern nicht an fehlenden Angaben. Fehlt etwas (z. B. kein Papier), entfällt das Element. Ergebnis ist `Vec<u8>` plus `Vec<Issue>` (neuer Code `W_EXPORT_INCOMPLETE` mit Argumenten `format` und `what`; Texte DE/EN).
+
+## 3 JDF 1.7
+Wurzel `JDF` mit `Type="ProcessGroup"`, `Version="1.7"`, `MaxVersion="1.7"`, `JobID` = Auftragsnummer oder -ID, `JobPartID="P0"`, `Status="Waiting"`, `ID`, `DescriptiveName` = Auftragsname. `AuditPool/Created` mit `AgentName="Spork Imposer"`, `AgentVersion`, `TimeStamp`. Alle Ressourcen liegen im `ResourcePool` der Wurzel; die Kindknoten verlinken sie.
+
+**Kindknoten**
+1. `Type="Combined" Types="Stripping Imposition"` – immer. Links: `StrippingParams` (Input, `CombinedProcessIndex="0"`, nur bei Signatur-Layouts), `Layout` (Input, Index 1), `RunList` Document (Input, `ProcessUsage="Document"`, Index 1), `RunList` Surface (Output, Index 1, nur mit `outputs`).
+2. `Type="Cutting"` – wenn ein Bogen Nutzen hat. Links: `CuttingParams` (Input), `Component` Bogen (Input), `Component` Block (Output).
+3. `Type="Folding"` – wenn ein Layout ein Falzschema hat. Links: `FoldingParams` (Input), `Component` (Input und Output).
+
+**Ressourcen**
+| Ressource | Teilung | Inhalt aus dem Modell |
+|---|---|---|
+| `RunList` Document | `Run` je Quelle | `NPage` = Seitenzahl, `LayoutElement/FileSpec/@URL` = Pfad der Quelle (relativ, wenn bekannt). Seiten der Quellen zählen fortlaufend; `ContentObject/@Ord` zählt in dieser Folge ab 0. |
+| `RunList` Surface | `SignatureName SheetName Side` | je Bogenseite `Pages` = Seitenindex in ihrer Datei, `LayoutElement/FileSpec/@URL` = `OutputRef.url`. |
+| `Layout` | `SignatureName SheetName Side` | Bogen-Ebene: `SurfaceContentsBox` = Papier; `MediaRef` auf das Papier des Layouts. Seiten-Ebene: je Platzierung mit Quelle ein `ContentObject`: `Ord`, `CTM` = `Placement.ctm` (bildet das Seiten-Koordinatensystem der Quelle auf den Bogen ab), `TrimCTM` = Abbildung der unteren linken Ecke des Endformats auf den Bogen, `TrimSize` = Endformat, `ClipBox` = umschließendes Rechteck von `Placement.clip`. Leere Nutzen entfallen. Je Bogenseite mit Schnittmarken ein `MarkObject` (`CTM` Einheitsmatrix, `ClipBox` = Papier) mit `CutMark` je Ecke der Endformate (`MarkType` `LowerLeftCutMark` …, `Position`), doppelte Ecken nur einmal. |
+| `StrippingParams` | `SignatureName SheetName` | nur Signatur-Layouts: `WorkStyle` aus der Druckart (`WorkAndBack`, `WorkAndTurn`, `WorkAndTumble`, `Perfecting`, `Simplex`), `BinderySignature` (`NumberUp` = Falzblock-Raster, `FoldCatalog` falls das Falzschema eine Katalog-ID trägt), `StripCellParams` (`TrimHead`, `TrimFoot`, `TrimFace`, `Spine`, `MillingDepth`, `TrimSize`, Anschnitt), je Falzblock eine `Position` (`RelativeBox` auf dem Bogen, `Orientation`). |
+| `CuttingParams` | `SignatureName SheetName` | je Stück des Schnittplans ein `CutBlock`: `BlockName` (`B` + Nummer), `BlockSize`, `BlockTrf` (Lage und Drehung des Stücks auf dem Bogen), `BlockType="CutBlock"`. Je Schnitt des Plans ein `Cut` (`StartPosition`, `WorkingPath`) in Planreihenfolge. |
+| `FoldingParams` | `SignatureName` | `FoldCatalog` falls bekannt, sonst nur `DescriptiveName` = Name des Falzschemas. |
+| `Media` | je Layout | `Dimension` = Papier, `MediaType="Paper"`, `Weight` (g/m²), `Thickness` (µm), `GrainDirection` (`LongEdge`/`ShortEdge` aus `Grain`), `DescriptiveName`. |
+| `Device` | je Presse | `DeviceID` = Asset-ID, `DescriptiveName`, `Manufacturer`. Verlinkt aus Knoten 1 nur zur Information. |
+| `Component` | – | `ComponentType="Sheet"` (Eingang Schneiden und Falzen), `"Block"` (Ausgang Schneiden), `"FinalProduct"` (Ausgang Falzen). |
+
+**Katalog-ID:** Das Falzschema bekommt das optionale Feld `catalog` (z. B. `"F16-7"`, nur geschrieben, wenn gesetzt; Modell v1 bleibt bytegleich). Die eingebauten Schemata erhalten IDs erst, wenn der Vergleich mit dem Falzkatalog (`fixtures/folds/jdf-catalog.json`) sie bestätigt.
+
+Was das Schema vorschreibt (Pflichtattribute, Reihenfolge der Kindelemente), gilt vor dieser Tabelle. Weicht die Umsetzung deshalb ab, steht das hier nachgetragen.
+
+## 4 XJDF 2.1 und 2.2
+Wurzel `XJDF` (Namensraum `http://www.CIP4.org/JDFSchema_2_0`), `JobID`, `JobPartID`, `Types` = `Imposition` plus `Cutting`/`Folding` wie bei JDF, `Version` = `2.1` oder `2.2` (`JdfVersion`). `AuditPool/AuditCreated/Header` mit `AgentName`, `AgentVersion`, `Time`. Dieselben Daten wie in Abschnitt 3 als `ResourceSet` mit `Resource`/`Part`: `RunList` (Document, Surface), `Layout` (je Bogenseite ein `Resource` mit `Part SignatureName SheetName Side`), `Media`, `BinderySignature` (eigene Ressource, von `StrippingParams` über `BinderySignatureID` referenziert), `StrippingParams`, `CuttingParams`, `FoldingParams`. Keine Prozessknoten.
+
+**ZIP-Paket:** Das XJDF liegt als einzige Datei auf oberster Ebene, die PDFs daneben mit relativen URLs. Einträge ohne Kompression (Methode 0), Zeitstempel aus `context.now`, Reihenfolge XJDF zuerst, dann die PDFs in `outputs`-Reihenfolge. Eigene, kleine ZIP-Schreibroutine mit `crc32fast`.
+
+## 5 CIP3 PPF 3.0
+Eine Datei je Druckbogen, Name `<Muster>-<SignatureName>-<SheetName>.ppf`. Aufbau: `%!PS-Adobe-3.0`, `%%CIP3-File Version 3.0`, `CIP3BeginSheet`, Verwaltungsangaben (`CIP3AdmJobName`, `CIP3AdmJobCode`, `CIP3AdmMake (Spork Imposer)`, `CIP3AdmSoftware`, `CIP3AdmCreationTime`, `CIP3AdmSheetName`, `CIP3AdmPSExtent`, `CIP3AdmPaperExtent`, `CIP3AdmPaperTrf`, `CIP3AdmPaperThickness`, `CIP3AdmPaperGrammage`, `CIP3AdmPrintVolume` = Auflage), `CIP3BeginFront`/`CIP3EndFront` und Rückseite ohne Vorschaubilder (Farbzonen-Vorschau erst mit M14), `CIP3BeginCutData` mit je Stück einem `CIP3BeginCutBlock` (`CIP3BlockTrf`, `CIP3BlockSize`, `CIP3BlockElementType 1`, `CIP3BlockName`, `CIP3BlockType /CutBlock`), `CIP3BeginFoldProcedures` mit `CIP3FoldSheetIn` und den Falzen des Schemas als `CIP3FoldProc`, `CIP3EndSheet`, `%%CIP3EndOfFile`. Zeichenketten in PostScript-Klammern mit Escapes für `(`, `)`, `\` und Nicht-ASCII als Oktal.
+
+## 6 Schnittdaten
+- **CSV (Guillotine):** eine Zeile je Schnitt: `sheet;cut;measure_mm;turn;waste` mit Kopfzeile, `sheet` = `L1-S1`, Maß in mm mit zwei Nachkommastellen, `turn` = `0`/`1` (vor diesem Schnitt gewendet), `waste` = `0`/`1`. Trenner `;`, Dezimalpunkt `.`, CRLF.
+- **DXF R12 ASCII:** je Bogen eine Datei oder alle Bogen nebeneinander mit 20 mm Abstand (Einstellung im Aufruf). Ebenen `CUT` (Schnittlinien und Nutzen-Umrisse als `LINE`/`LWPOLYLINE`-freie `POLYLINE`), `FOLD` (Falzlinien), `SHEET` (Papierumriss). Einheit mm (`$INSUNITS 4`), Ursprung unten links. Nur Sektionen `HEADER`, `TABLES` (LAYER), `ENTITIES`, `EOF`.
+- **SVG:** je Bogenseite eine Datei, `viewBox` in Punkten, y nach unten gespiegelt über eine Gruppe mit `transform`. Gruppen `id="sheet"`, `id="cut"` (Linien rot), `id="fold"` (gestrichelt grün), `id="pieces"` (Endformate). Keine Schriften.
+- **Schnittplan-PDF:** je Schnittplan eine Seite: Bogenumriss, nummerierte Schnitte mit Maß, gewendete Schnitte markiert, Abfall schraffiert, Tabelle der Schnitte darunter. Als `Drawing`.
+- **CutContour:** Die Schnittkontur als Sonderfarbe auf eigener Ebene gibt es schon in der Komposition (`ComposeRequest.cut_layer`, M3). Der Name der Sonderfarbe kommt aus der Ausgabe-Einstellung.
+
+## 7 Proofs (I08)
+- **Leseexemplar:** Die Endseiten in Lesereihenfolge als Doppelseiten (erste Seite allein rechts, bei Rechts-nach-links gespiegelt), beschnitten auf das Endformat, ohne Marken. `reader_sheets(job, imposed) -> Vec<ImposedSheet>` baut je Doppelseite einen Bogen mit zwei Platzierungen (CTM und Clip wie in der Ausgabe, nur verschoben); die Komposition läuft unverändert.
+- **Ausschießmuster:** je Bogenseite eine Seite im Format des Papiers, verkleinert auf A4 quer, wenn größer: Papier, Endformate mit Seitenzahl in Leserichtung (Kopf zeigt wie die Seite), Schnitt- und Falzlinien, Kopfzeile mit Auftrag, Layout, Bogen, Seite. Als `Drawing`.
+- **Falzdummy:** wie das Ausschießmuster, aber Vorder- und Rückseite so auf zwei aufeinanderfolgende Seiten im Druckerformat (Standard A4, wählbar), dass beim beidseitigen Druck über die lange Kante Vorder- und Rückseite deckungsgleich liegen. Falzlinien gestrichelt mit Nummer der Falzfolge. Maßstab im Kopf.
+
+## 8 Auftragsbericht (I09, ADR-0023)
+Inhalt: Auftragsdaten, Teile, Pressen und Papier, Bogenliste mit Schemazeichnung jeder Seite (wie Ausschießmuster, klein), Signaturplan, Schnittplan, Meldungen (Texte über `spork-i18n`, Sprache wählbar), Statistik und Kosten, Quellen mit SHA-256. PDF als `Drawing` mit fester Gestaltung; HTML über eine `minijinja`-Vorlage aus der Bibliothek (`resources/library/reports/report.html.j2`), die Teams ersetzen können. Beide aus demselben Berichtsmodell `ReportData` (serialisierbar).
+
+## 9 `Drawing`
+`spork_model::drawing`: `Drawing { title, pages: Vec<DrawPage> }`, `DrawPage { size, items: Vec<DrawItem> }`, `DrawItem::{Path { segs, stroke: Option<Pen>, fill: Option<Color> }, Text { text, at, size, angle, anchor, bold }, Group { transform, items }}`, `Pen { color, width, dash }`, `Color::{Gray, Rgb, Cmyk}`. Schrift: die mitgelieferte Sans-Schrift aus `spork-pdf`. `spork_pdf::drawing::write(&Drawing, &RenderContext) -> Vec<u8>` schreibt deterministisch (Datum aus `context.now`, Dokument-ID aus dem Inhalt).
+
+## 10 Tests und Abnahme
+- **XSD:** `cargo xtask fetch-schemas` holt die CIP4-Schemas (ADR-0022). Die Tests von `spork-exports` exportieren mindestens fünf Golden-Aufträge (Rückstich, Klebebindung mit Lagen, N-up mit Schnittplan, Sammelform, Kacheln) als JDF 1.7, XJDF 2.1 und XJDF 2.2 und prüfen jede Datei mit `xmllint --noout --schema`. Ohne Schemas oder `xmllint` werden sie übersprungen, außer `SPORK_REQUIRE_XSD` ist gesetzt (CI unter Linux).
+- **Golden:** Jede Textausgabe (JDF, XJDF, PPF, CSV, DXF, SVG, HTML) eines Referenzauftrags liegt in `crates/spork-exports/tests/golden/`, gesteuert über `SPORK_SNAPSHOTS` wie die Engine-Goldens.
+- **Gegenproben:** Ein unabhängiger Leser parst CSV und DXF zurück und vergleicht Maße mit dem Schnittplan; `CutBlock`-Größen und -Lagen decken jedes Endformat genau einmal ab; die `Ord`-Werte zeigen auf die richtige Quellseite.
+- **Determinismus:** zweimal exportieren gibt dieselben Bytes.
