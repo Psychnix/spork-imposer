@@ -4,7 +4,7 @@
 
 ## Aktuell
 - **Meilenstein:** M6a Exporte & CLI (Block A, **Opus**), begonnen 2026-12-09. Danach Vorab-Release 0.1 (nur CLI) für Tester.
-- **Gerade:** Paketbau für 0.1 im PR prüfen (Ablauf „Preview release“ auf allen vier Systemen), danach Abnahme von M6a. Das Tag `v0.1.0` und damit die Vorabversion auf GitHub setzt nur der Projektinhaber frei.
+- **Gerade:** M6a ist bereit zur Abnahme. CI ist auf allen Systemen grün, und der Ablauf „Preview release“ baut und prüft die vier Pakete. Es fehlt nur die Vorabversion 0.1 auf GitHub: Sie entsteht mit dem Tag `v0.1.0`, den nur der Projektinhaber freigibt.
 - **Blockiert:** nichts.
 - **M6a bisher:**
   - 2026-12-09 – Begonnen. M5-Einzelheiten stehen in `docs/status-archive/2026-12-m5.md`.
