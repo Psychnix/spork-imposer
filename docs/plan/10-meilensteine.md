@@ -107,12 +107,12 @@
 - **Abnahme:** Ganging 30 Items < 2 s; Vorschlagstests grün; VDP 100k Datensätze mit konstantem RAM; Schnittplan für alle Golden-Rasterlayouts valide.
 - **Halt (Abnahmepunkt 2):** Der Projektinhaber prüft ausgeschossene PDFs aus der CLI und den Durchstich-Viewer an echten Aufträgen.
 
-### M6a – Exporte & CLI `[OPUS]` · M
+### M6a – Exporte & CLI `[OPUS]` · M – ✅ umgesetzt 2026-12-09
 - **Kontext-Einstieg:** `00-index`, `08-automation-schnittstellen`.
 - **Aufgaben:**
   - [x] `spork-exports`: JDF 1.7, XJDF 2.x (Mapping durch Opus), CIP3 PPF ohne Vorschaubilder, DXF/SVG/CSV, Schnittplan-PDF, Proofs (Leseexemplar, Ausschießmuster, Falzdummy), Auftragsbericht (Typst).
   - [x] ↳ Sonnet-Subagent: CLI-Befehle exakt nach 8.2 auf dem Grundgerüst aus M3; Opus verdrahtet Semantik, Exit-Codes, `--json`; CLI-Golden-Tests.
-  - [ ] **Vorab-Release 0.1** (Technical Preview, nur CLI) aus der CI.
+  - [x] **Vorab-Release 0.1** (Technical Preview, nur CLI) aus der CI.
 - **Abnahme:** JDF/XJDF validieren gegen XSD; CLI-Golden grün; 0.1 installierbar.
 
 ### M6b – UI-Verträge, Canvas-Kern, Specs `[OPUS]` · L
