@@ -111,29 +111,30 @@ Die Reihenfolge der neuen Auswahl: Bogen, Seite, Nutzen-Index aufsteigend.
 
 ## 8. Hintergrundaufgaben
 ### 8.1 Ablauf
-- `start_task { task: TaskSpec }` → `task_started { task: TaskId }`. Die Aufgabe arbeitet mit dem Stand des Auftrags beim Start (eingefrorener Schnappschuss, 3.3).
-- Ereignisse: `task_progress { task, done, total, step }` (`step` = Fluent-ID des Arbeitsschritts), höchstens zehn je Sekunde; `task_finished { task, outcome }` genau einmal.
-- `cancel_task { task }` bricht ab. Die Aufgabe beendet ihre Worker; `task_finished` kommt dann mit `cancelled`. Teilweise geschriebene Dateien werden entfernt; bestehende Ziele bleiben unverändert (6.4).
-- `list_tasks` → laufende Aufgaben mit Art, Dokument, Fortschritt.
-- Schließt ein Dokument, werden seine Aufgaben abgebrochen.
-- `outcome`: `done { files, issues, result? }`, `failed { error }`, `cancelled`.
+- `start_task { task: TaskSpec }` → `task_started { task: TaskId }`. Die Aufgabe arbeitet auf einem eigenen Thread mit dem Stand beim Start (eingefrorene Kopie, 3.3). Was sie liest, wird beim Start kopiert; ihr Ergebnis übernimmt der Session-Thread.
+- Ereignisse: `task_progress { task, done, total, step }` (`step` = Fluent-ID des Arbeitsschritts: `task-step-analyze`, `task-step-suggest`, `task-step-export`, `task-step-read-data`; `total` = 0 heißt unbestimmt), höchstens zehn je Sekunde und immer der letzte Schritt; `task_finished { task, outcome }` genau einmal.
+- `cancel_task { task }` → `task_cancelled { task }`, und sofort `task_finished` mit `cancelled`. Die Aufgabe hört an der nächsten Gelegenheit auf; ein später eintreffendes Ergebnis verwirft die Session. Ein abgebrochener Export beendet das Programm, das schreibt; jede Ausgabedatei entsteht über eine temporäre Datei, bestehende Ziele bleiben unverändert (6.4). Unbekannte Aufgabe: `no-such-task`.
+- `list_tasks` → `tasks { items }` mit Aufgabe, Art, Dokument, Fortschritt und Schritt.
+- Schließt ein Dokument, werden seine Aufgaben abgebrochen (`task_finished` mit `cancelled`).
+- `outcome`: `done { files, issues, result? }`, `failed { error }`, `cancelled`. Eine fehlgeschlagene Aufgabe ändert nichts am Auftrag.
+- Ohne Worker (Abschnitt 11) scheitern Aufgaben, die Dateien lesen oder schreiben, beim Start mit `no-workers`.
 
 ### 8.2 Arten
 | `TaskSpec` | Arbeit | Ergebnis beim Abschluss |
 |---|---|---|
-| `add_sources { doc, files, part?, at? }` | analysiert jede Datei im PDF-Worker und, für die Objektebene, im Render-Worker (`analyze_in_workers`) | ein Verlaufsschritt: `add_source` je Datei und `add_pages` mit allen Seiten (Teil und Position wie angegeben) |
-| `replace_source { doc, source, file }` | analysiert die neue Datei | `set_property` auf Pfad, Prüfsumme, Größe, Seitenzahl und Status der Quelle; fehlen Seiten, entstehen Meldungen |
-| `new_from_template { template, params, files }` | analysiert die Dateien, wendet die Vorlage an (`spork_library::instantiate`) | neues Dokument |
-| `suggest { doc, request }` | Auto-Planung (`spork_engine::suggest`) | `result` = Vorschläge; „Übernehmen“ sendet `apply_suggestion` |
-| `export { doc, profile?, sheets?, dir? }` | Komposition im PDF-Worker (`compose_in_worker`, beim Streaming `compose_stream_in_worker`), danach die Datenexporte aus `job.exports` | `files` = geschriebene Dateien |
-| `export_data { doc, formats, dir }` | Datenexporte (JDF, XJDF, PPF, CSV, DXF, SVG, Bericht HTML) im Prozess; PDF-Zeichnungen (Schnittplan, Proofs, Bericht PDF) im PDF-Worker | `files` |
-| `export_proof { doc, kind, file }` | Leseexemplar (Komposition), Ausschießmuster, Falzdummy (Zeichnung) | `files` |
-| `open_data { doc }` | öffnet die Datenquelle des Auftrags (`spork_data`) | Ausschnitt `records` verfügbar; `result` = Feldstatistik (7.4 Variable Daten) |
-- Ein Export schreibt alle Dateien aus einem Auftragsstand (U9). Läuft für ein Dokument schon ein Export, scheitert ein zweiter mit `busy`.
-- PDF-Zeichnungen schreibt die CLI als PDF-Worker (Anfrage `write_drawing`, ADR-0014: `spork-pdf` bleibt aus der App).
+| `add_sources { doc, files, part?, at? }` | analysiert jede Datei im PDF-Worker und, falls vorhanden, im Render-Worker (`analyze_in_workers`) | ein Verlaufsschritt „n Quellen hinzugefügt“ (`history-add-sources`): `add_source` je Datei und `add_pages` mit allen Seiten (Teil und Position wie angegeben); `result` = `{ sources, pages }` |
+| `replace_source { doc, source, file }` | analysiert die neue Datei | ein Verlaufsschritt „Quelle ersetzt“: `set_property` auf Art, Pfad, Prüfsumme, Größe, Änderungszeit, Seitenzahl und Status; die ID bleibt. Fehlen Seiten, meldet die Engine sie |
+| `new_from_template { template, params, files }` | analysiert die Dateien, wendet die Vorlage an (`spork_library::instantiate`, IDs aus `SeededIdGen` mit Vorlagen-ID und Prüfsummen) | neues Dokument mit leerem Verlauf, Ereignis `document_opened`; `result` = `{ doc }`; unbekannte Vorlage beim Start: `no-such-asset`, unpassende Werte: `template-failed` |
+| `suggest { doc, request }` | Auto-Planung (`spork_engine::suggest`) mit den Analysen und Presets beim Start | `result` = `Suggestions`; der Auftrag bleibt unverändert, „Übernehmen“ sendet `apply_suggestion` |
+| `export { doc, profile?, dir? }` | `spork impose` als Kindprozess | `files`, `issues`; ohne `dir` neben der Auftragsdatei, ein ungespeicherter Auftrag braucht `dir` (`no-path`) |
+| `export_data { doc, formats, dir }` | `spork export-data` mit den Schaltern der Formate (`jdf`, `xjdf`, `xjdf_zip`, `ppf`, `cut_csv`, `cut_dxf`, `cut_svg`, `cut_plan`, `report`, `report_html`); bei einem Format ist `dir` die Datei | `files` |
+| `export_proof { doc, proof, file }` | `spork export-data --proof-reader|--proof-scheme|--proof-dummy` | `files` |
+| `open_data { doc }` | öffnet die Datenquelle des Auftrags (`spork_data::DataSet`); ohne Datenquelle beim Start `no-data` | Ausschnitt `records` verfügbar, die Engine rechnet mit den Datensätzen neu; `result` = `{ fields, records }` |
+- Ein Export schreibt alle Dateien aus einem Auftragsstand (U9). Läuft für ein Dokument schon ein Export (`export`, `export_data`, `export_proof`), scheitert ein zweiter mit `busy`.
+- Für Exporte schreibt die Session den eingefrorenen Auftrag mit eingebetteten Presets, aufgelösten Quell- und Datenpfaden und, falls angegeben, den Einstellungen des Ausgabeprofils in einen temporären Ordner und ruft die CLI mit `--json --no-user-library`, `SOURCE_DATE_EPOCH` aus dem `RenderContext` des Exports, `--user`/`--host` und `--lang` aus den Einstellungen auf. So gibt es genau eine Umsetzung der Ausgabe, und `spork-pdf` bleibt aus der App (ADR-0014).
 
 ### 8.3 Worker
-Die Session hält einen PDF-Worker (`spork __worker pdf`) und bis zu N Render-Worker (3.3) in einem Pool. Stürzt ein Worker ab, startet der Pool ihn neu; die betroffene Aufgabe scheitert mit `worker-crashed` und kann erneut gestartet werden. Pfade zu den Programmen gibt die App beim Start der Session (`Services`, Abschnitt 11).
+Die Session bekommt ihre Worker als `Workers` (Abschnitt 11): `analyze(file, fallback_dpi, progress)` und `export(job, export, cancel)`. `ProcessWorkers { cli, render?, pdfium? }` startet je Aufgabe einen PDF-Worker (`spork __worker pdf`) und, falls angegeben, einen Render-Worker beziehungsweise die CLI. Stürzt ein Prozess ab oder antwortet er nicht im Protokoll, scheitert die Aufgabe mit `worker-crashed` und kann erneut gestartet werden. Ein Pool, der Worker zwischen Aufgaben weiterverwendet, ist eine spätere Optimierung hinter derselben Schnittstelle.
 
 ## 9. Bibliothek
 | Anfrage | Antwort |
@@ -171,13 +172,14 @@ Unbekannte Felder in `settings.json` bleiben beim Schreiben erhalten (neuere Ver
 
 ## 11. Client-Seite
 - **`SessionHandle`** startet den Session-Thread. `request(Request) -> RequestId` kehrt sofort zurück; `try_recv() -> Option<Message>` liefert Antworten und Ereignisse in Ankunftsreihenfolge (`Message::Response { id, result }`, `Message::Event`). Ein Wecker (`Fn()`), den die App beim Start übergibt, wird nach jeder Nachricht aufgerufen (egui: `request_repaint`).
-- **`Services`**: was die Session von außen braucht – Bibliothek, Programmpfade der Worker, Analyse-Cache-Ordner, Konfigurationsordner, Identität. In Tests ersetzt ein `Analyzer` im Prozess die Worker.
+- **Aufbau der Session:** `Session::new(library, identity)` und dann `with_workers(Arc<dyn Workers>)` (Programmpfade als `ProcessWorkers`), `with_analysis_cache(AnalysisCache::with_dir(...))`, `with_config_dir(dir)` (Einstellungen) und `with_context(...)` (Zeitquelle). In Tests ersetzt eine eigene `Workers`-Umsetzung im Prozess die Worker.
+- **Aufgaben im Session-Thread:** `SessionHandle` setzt einen Wecker, über den eine Aufgabe den Session-Thread weckt; der ruft dann `poll_tasks` und `settle` und sendet die Ereignisse, ohne dass eine Anfrage kommen muss. Ohne Thread (Tests, Werkzeuge) wartet `wait_for_tasks(timeout)`.
 - **`MockSession`** liest eine aufgezeichnete Sitzung (`fixtures/mock-session/<name>.json`: Folge von Anfrage, Antwort, Ereignissen) und beantwortet Anfragen, die in der Aufzeichnung vorkommen, mit der aufgezeichneten Antwort und ihren Ereignissen; andere mit dem Fehler `not-recorded`. Gleichheit von Anfragen: gleiches JSON nach Sortierung der Schlüssel. Kommt dieselbe Anfrage mehrmals vor (zum Beispiel `get_slice meta` vor und nach Rückgängig), gilt der erste Treffer ab der Stelle hinter dem letzten Treffer; gibt es dort keinen, der erste Treffer von vorn. So gibt eine Wiedergabe in aufgezeichneter Reihenfolge genau die Aufzeichnung zurück, und wiederholtes Lesen bekommt trotzdem eine Antwort. Die Komponenten-Galerie und die Panel-Tests laufen damit ohne Engine und ohne Worker.
-- **`Recorder`** umhüllt eine echte `Session`: jede Anfrage wird beantwortet, danach wird gerechnet (`settle`), und Anfrage, Antwort und alle Ereignisse bis dahin werden als ein Schritt festgehalten. `SessionHandle` und `MockSession` implementieren beide `SessionClient`, sodass ein Panel nicht weiß, womit es spricht.
+- **`Recorder`** umhüllt eine echte `Session`: jede Anfrage wird beantwortet, gestartete Aufgaben laufen zu Ende, danach wird gerechnet (`settle`), und Anfrage, Antwort und alle Ereignisse bis dahin werden als ein Schritt festgehalten. `task_progress` wird nicht aufgezeichnet, weil es vom Zeitablauf abhängt. `SessionHandle` und `MockSession` implementieren beide `SessionClient`, sodass ein Panel nicht weiß, womit es spricht.
 - Aufgezeichnet wird mit festen IDs (`SeededIdGen`) und festem `RenderContext`, damit die Aufzeichnungen auf allen Systemen gleich sind.
 
 ## 12. Fehlercodes
-`no-such-document`, `command-failed`, `tx-open`, `no-tx`, `no-last-step`, `read-only`, `no-path`, `changed-on-disk`, `unsaved`, `load-failed`, `locked`, `io`, neu: `stale` (Revision passt nicht), `busy` (Export läuft schon), `no-such-task`, `no-such-sheet`, `worker-crashed`, `not-recorded` (nur MockSession), `no-such-asset`, `name-taken`. Für jeden Code gibt es `session-error-<code>` in DE und EN.
+`no-such-document`, `command-failed`, `tx-open`, `no-tx`, `no-last-step`, `read-only`, `no-path`, `changed-on-disk`, `unsaved`, `load-failed`, `locked`, `io`, neu: `stale` (Revision passt nicht), `busy` (Export läuft schon), `no-such-task`, `no-such-sheet`, `worker-crashed`, `not-recorded` (nur MockSession), `no-such-asset`, `name-taken`, `no-workers`, `no-data`, `template-failed`, `task-failed`, `password-required`. Für jeden Code gibt es `session-error-<code>` in DE und EN.
 
 ## 13. Abnahmetests
 1. **Revision:** Folge aus Befehlen, Transaktion, Undo, Redo, Sprung, Abbruch; nach jedem Schritt ist die Revision um genau 1 gewachsen, wenn sich der Auftrag geändert hat, sonst gleich.

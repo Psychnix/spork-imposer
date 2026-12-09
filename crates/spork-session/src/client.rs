@@ -48,6 +48,8 @@ pub trait SessionClient {
 
 enum Inbound {
     Request(RequestId, Box<Request>),
+    /// A task has news.
+    Wake,
     Shutdown,
 }
 
@@ -72,8 +74,14 @@ impl SessionHandle {
     ///
     /// # Panics
     /// If the operating system cannot start a thread.
-    pub fn spawn(session: Session, waker: impl Fn() + Send + 'static) -> Self {
+    pub fn spawn(mut session: Session, waker: impl Fn() + Send + 'static) -> Self {
         let (to_session, inbound) = mpsc::channel::<Inbound>();
+        let tasks = Mutex::new(to_session.clone());
+        session.set_task_waker(std::sync::Arc::new(move || {
+            if let Ok(sender) = tasks.lock() {
+                let _ = sender.send(Inbound::Wake);
+            }
+        }));
         let (outbound, from_session) = mpsc::channel::<Message>();
         let thread = std::thread::Builder::new()
             .name("spork-session".into())
@@ -143,6 +151,7 @@ fn run(
         while let Some(message) = next {
             match message {
                 Inbound::Shutdown => return,
+                Inbound::Wake => {}
                 Inbound::Request(id, request) => {
                     let result = session.handle(*request);
                     send(Message::Response { id, result });
@@ -153,6 +162,7 @@ fn run(
             }
             next = inbound.try_recv().ok();
         }
+        session.poll_tasks();
         session.settle();
         for event in session.take_events() {
             send(Message::Event { event });
@@ -213,8 +223,15 @@ impl Recorder {
     /// The error of the request; it is recorded as well.
     pub fn send(&mut self, request: Request) -> Result<Response, RpcError> {
         let result = self.session.handle(request.clone());
+        // Tasks run to their end; their progress depends on timing and is not recorded.
+        self.session.wait_for_tasks(Duration::from_secs(600));
         self.session.settle();
-        let events = self.session.take_events();
+        let events = self
+            .session
+            .take_events()
+            .into_iter()
+            .filter(|e| !matches!(e, Event::TaskProgress { .. }))
+            .collect();
         self.recording.exchanges.push(Exchange {
             request,
             result: result.clone(),

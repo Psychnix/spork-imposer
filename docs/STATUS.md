@@ -4,7 +4,7 @@
 
 ## Aktuell
 - **Meilenstein:** M6b UI-Verträge, Canvas-Kern, Specs (Block A, **Opus**), begonnen 2026-12-09. Danach Halt an Abnahmepunkt 3.
-- **Gerade:** Session-RPC: Bibliothek und Einstellungen, `check_sources`, Aufgaben (Quellen hinzufügen, Vorschläge, Export).
+- **Gerade:** Session-RPC abschließen (Prüfung, Commit), danach Canvas-Kern `spork-canvas`.
 - **Blockiert:** nichts.
 - **M6b bisher:**
   - 2026-12-09 – Begonnen. M6a-Einzelheiten stehen in `docs/status-archive/2026-12-m6a.md`.
@@ -13,6 +13,7 @@
   - 2026-12-09 – Neue Befehle `move_pages`, `duplicate_layout`, `clear_slot_overrides`, `apply_suggestion` mit Verlaufstexten DE/EN.
   - 2026-12-09 – Session-Thread `SessionHandle` (Antwort, dann ihre Ereignisse, dann eine Berechnung), `Recorder` und `MockSession` mit gemeinsamer Schnittstelle `SessionClient` (ADR-0024). 43 Tests.
   - 2026-12-09 – `check_sources` (ein Verlaufsschritt für geänderte Status), Bibliotheksanfragen (`list_assets` über alle Ebenen mit „verdeckt“, `get_asset`, `save_asset`, `delete_asset`, `list_templates`, `save_template`, Ereignis `library_changed`, danach neu rechnen) und Einstellungen (`settings.json`, unbekannte Felder bleiben, `settings_changed`). `spork-library`: `Library::entries`, `Library::delete`.
+  - 2026-12-09 – Hintergrundaufgaben: `start_task`, `cancel_task`, `list_tasks`, `task_progress`, `task_finished`; Arten `add_sources`, `replace_source`, `new_from_template`, `suggest`, `export`, `export_data`, `export_proof`, `open_data` (mit Ausschnitt `records`). Worker über die Schnittstelle `Workers`; `ProcessWorkers` analysiert im PDF- und Render-Worker und exportiert über die CLI als Kindprozess, so gibt es nur eine Umsetzung der Ausgabe. Der Session-Thread wird von Aufgaben geweckt. Ende-zu-Ende-Test mit echten Prozessen in `spork-cli`.
 
 ## Erledigt
 Einzelheiten zu M0 und M1: `docs/status-archive/2026-12-m0-m1.md`, zu M2: `docs/status-archive/2026-12-m2.md`, zu M3: `docs/status-archive/2026-12-m3.md`, zu M4: `docs/status-archive/2026-12-m4.md`, zu M5: `docs/status-archive/2026-12-m5.md`, zu M6a: `docs/status-archive/2026-12-m6a.md`.

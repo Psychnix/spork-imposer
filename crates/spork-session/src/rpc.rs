@@ -23,6 +23,7 @@ use crate::engine::SheetSummary;
 use crate::history::HistoryItem;
 use crate::lock::LockInfo;
 use crate::settings::Settings;
+use crate::tasks::{TaskId, TaskInfo, TaskOutcome, TaskSpec};
 use crate::view::{ViewChange, ViewState};
 
 /// A request to the session.
@@ -215,6 +216,18 @@ pub enum Request {
         /// Layer.
         layer: LibraryLayer,
     },
+    /// Starts a background task (spec 8).
+    StartTask {
+        /// What to do.
+        task: Box<TaskSpec>,
+    },
+    /// Cancels a task; `task_finished` follows with `cancelled`.
+    CancelTask {
+        /// Task.
+        task: TaskId,
+    },
+    /// The running tasks.
+    ListTasks,
     /// The program settings (spec 10).
     GetSettings,
     /// Replaces the program settings.
@@ -273,6 +286,13 @@ pub enum Slice {
     GangPlans,
     /// The history.
     History,
+    /// Records of the data source; needs `open_data` first (spec 5).
+    Records {
+        /// First record, from 0.
+        start: u64,
+        /// Most records, at most 1,000.
+        count: u32,
+    },
 }
 
 impl Slice {
@@ -378,6 +398,17 @@ pub enum SliceData {
         cursor: usize,
         /// Steps dropped because of the limits.
         dropped: usize,
+    },
+    /// Records of the data source.
+    Records {
+        /// Field names.
+        fields: Vec<String>,
+        /// Index of the first record.
+        start: u64,
+        /// One text per field and record.
+        records: Vec<Vec<String>>,
+        /// Records in the file.
+        total: u64,
     },
 }
 
@@ -500,6 +531,21 @@ pub enum Response {
     Settings {
         /// Settings.
         settings: Box<Settings>,
+    },
+    /// A task was started.
+    TaskStarted {
+        /// Task.
+        task: TaskId,
+    },
+    /// A task was cancelled.
+    TaskCancelled {
+        /// Task.
+        task: TaskId,
+    },
+    /// The running tasks.
+    Tasks {
+        /// Tasks.
+        items: Vec<TaskInfo>,
     },
 }
 
@@ -642,6 +688,24 @@ pub enum Event {
     SettingsChanged {
         /// Settings.
         settings: Box<Settings>,
+    },
+    /// A task made progress (at most ten times a second).
+    TaskProgress {
+        /// Task.
+        task: TaskId,
+        /// Steps done.
+        done: u64,
+        /// Steps in all; 0 when not known.
+        total: u64,
+        /// Fluent id of the step.
+        step: String,
+    },
+    /// A task ended; exactly once per task.
+    TaskFinished {
+        /// Task.
+        task: TaskId,
+        /// How.
+        outcome: TaskOutcome,
     },
 }
 

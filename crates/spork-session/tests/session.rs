@@ -922,12 +922,25 @@ fn every_label_and_error_has_a_text() {
             index: 0,
         },
         SessionError::NoSuchAsset("paper.x".into()),
+        SessionError::Busy,
+        SessionError::NoSuchTask(1),
+        SessionError::NoWorkers,
+        SessionError::NoData,
+        SessionError::Template("x".into()),
         SessionError::Library(SaveError::NameTaken { path: "x".into() }),
         SessionError::Library(SaveError::ReadOnly(Layer::Builtin)),
     ];
     let mut codes: Vec<String> = errors.iter().map(|e| e.code().to_owned()).collect();
     // The codes of tasks and the mock session (spec `session-rpc` 12).
-    codes.extend(["busy", "no-such-task", "worker-crashed", "not-recorded"].map(str::to_owned));
+    codes.extend(
+        [
+            "worker-crashed",
+            "not-recorded",
+            "task-failed",
+            "password-required",
+        ]
+        .map(str::to_owned),
+    );
     for code in codes {
         let key = format!("session-error-{code}");
         assert!(

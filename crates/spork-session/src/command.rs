@@ -273,6 +273,8 @@ pub const LABEL_KEYS: &[&str] = &[
     "history-clear-overrides",
     "history-apply-suggestion",
     "history-apply-template",
+    "history-add-sources",
+    "history-replace-source",
     "history-check-sources",
 ];
 

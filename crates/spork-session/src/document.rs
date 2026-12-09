@@ -77,6 +77,21 @@ pub enum SessionError {
         /// Sheet index.
         index: u32,
     },
+    /// An export of the document is running (spec 8.2).
+    #[error("an export of the document is running")]
+    Busy,
+    /// No task with this id runs.
+    #[error("no task {0} runs")]
+    NoSuchTask(u64),
+    /// The session has no worker processes.
+    #[error("the session has no worker processes")]
+    NoWorkers,
+    /// The job has no data source, or it was not opened.
+    #[error("the job has no open data source")]
+    NoData,
+    /// A template could not be applied.
+    #[error("the template cannot be applied: {0}")]
+    Template(String),
     /// The library has no such asset or template.
     #[error("the library has no {0}")]
     NoSuchAsset(String),
@@ -110,6 +125,11 @@ impl SessionError {
             SessionError::Stale { .. } => "stale",
             SessionError::NoSuchSheet { .. } => "no-such-sheet",
             SessionError::Load(_) => "load-failed",
+            SessionError::Busy => "busy",
+            SessionError::NoSuchTask(_) => "no-such-task",
+            SessionError::NoWorkers => "no-workers",
+            SessionError::NoData => "no-data",
+            SessionError::Template(_) => "template-failed",
             SessionError::NoSuchAsset(_) | SessionError::Library(SaveError::NotInLayer { .. }) => {
                 "no-such-asset"
             }

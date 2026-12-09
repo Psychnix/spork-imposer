@@ -1,0 +1,547 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Background tasks (spec `session-rpc` 8): analysing files, suggestions, exports, data.
+//!
+//! A task works on a frozen copy of what it needs, on its own thread, and reports progress
+//! and its result through a channel to the session thread, which applies the result as one
+//! step of the history. PDFs are only read and written in worker processes (ADR-0014): the
+//! analysis in `spork __worker pdf` and the render worker, the exports in the command line
+//! program, which writes every file atomically.
+
+use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::process::{Command as Process, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use spork_ipc::Worker;
+use spork_model::analysis::SourceAnalysis;
+use spork_model::suggest::SuggestRequest;
+use spork_model::{AssetId, Issue, Job, PartId, RenderContext, SourceId, to_file_string};
+use spork_render::RenderWorker;
+
+use crate::analysis::{AnalysisError, analyze_in_workers};
+use crate::document::DocId;
+use crate::rpc::RpcError;
+use crate::settings::Language;
+
+/// Id of a running task, unique in the session.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Default,
+)]
+#[serde(transparent)]
+pub struct TaskId(pub u64);
+
+/// A data export (spec `exporte`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DataExport {
+    /// JDF 1.7.
+    Jdf,
+    /// XJDF 2.x.
+    Xjdf,
+    /// XJDF package (zip).
+    XjdfZip,
+    /// CIP3 PPF.
+    Ppf,
+    /// Cut data as CSV.
+    CutCsv,
+    /// Cut data as DXF.
+    CutDxf,
+    /// Cut data as SVG.
+    CutSvg,
+    /// Cut plan as PDF.
+    CutPlan,
+    /// Job report as PDF.
+    Report,
+    /// Job report as HTML.
+    ReportHtml,
+}
+
+impl DataExport {
+    fn flag(self) -> &'static str {
+        match self {
+            Self::Jdf => "--jdf",
+            Self::Xjdf => "--xjdf",
+            Self::XjdfZip => "--xjdf-zip",
+            Self::Ppf => "--ppf",
+            Self::CutCsv => "--cut-csv",
+            Self::CutDxf => "--cut-dxf",
+            Self::CutSvg => "--cut-svg",
+            Self::CutPlan => "--cut-plan",
+            Self::Report => "--report",
+            Self::ReportHtml => "--report-html",
+        }
+    }
+}
+
+/// A proof (spec `exporte` 9).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Proof {
+    /// Reader spreads.
+    Reader,
+    /// Imposition scheme.
+    Scheme,
+    /// Folding dummy.
+    Dummy,
+}
+
+impl Proof {
+    fn flag(self) -> &'static str {
+        match self {
+            Self::Reader => "--proof-reader",
+            Self::Scheme => "--proof-scheme",
+            Self::Dummy => "--proof-dummy",
+        }
+    }
+}
+
+/// What a task does (spec 8.2).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum TaskSpec {
+    /// Analyses files and adds them with all their pages.
+    AddSources {
+        /// Document.
+        doc: DocId,
+        /// Files.
+        files: Vec<String>,
+        /// Part for the pages; the first part when missing.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        part: Option<PartId>,
+        /// Position in the part; the end when missing.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at: Option<u32>,
+    },
+    /// Analyses a file and puts it in place of a source.
+    ReplaceSource {
+        /// Document.
+        doc: DocId,
+        /// Source.
+        source: SourceId,
+        /// New file.
+        file: String,
+    },
+    /// Makes a new document from a template and files.
+    NewFromTemplate {
+        /// Template.
+        template: AssetId,
+        /// Values of the template's parameters.
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        params: BTreeMap<String, String>,
+        /// Files.
+        files: Vec<String>,
+    },
+    /// Automatic planning (spec `engine-planung`).
+    Suggest {
+        /// Document.
+        doc: DocId,
+        /// What to plan.
+        request: Box<SuggestRequest>,
+    },
+    /// Writes the output files.
+    Export {
+        /// Document.
+        doc: DocId,
+        /// Output profile to take the settings from; the job's own when missing.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        profile: Option<AssetId>,
+        /// Folder; next to the job file when missing.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dir: Option<String>,
+    },
+    /// Writes data exports.
+    ExportData {
+        /// Document.
+        doc: DocId,
+        /// Exports.
+        formats: Vec<DataExport>,
+        /// Folder, or the file when there is one export.
+        dir: String,
+    },
+    /// Writes a proof.
+    ExportProof {
+        /// Document.
+        doc: DocId,
+        /// Proof.
+        proof: Proof,
+        /// File.
+        file: String,
+    },
+    /// Reads the data source of the job for variable data.
+    OpenData {
+        /// Document.
+        doc: DocId,
+    },
+}
+
+impl TaskSpec {
+    /// The document the task belongs to.
+    #[must_use]
+    pub fn doc(&self) -> Option<DocId> {
+        match self {
+            Self::AddSources { doc, .. }
+            | Self::ReplaceSource { doc, .. }
+            | Self::Suggest { doc, .. }
+            | Self::Export { doc, .. }
+            | Self::ExportData { doc, .. }
+            | Self::ExportProof { doc, .. }
+            | Self::OpenData { doc } => Some(*doc),
+            Self::NewFromTemplate { .. } => None,
+        }
+    }
+
+    /// Whether the task writes files of a document; one at a time per document (U9).
+    #[must_use]
+    pub fn is_export(&self) -> bool {
+        matches!(
+            self,
+            Self::Export { .. } | Self::ExportData { .. } | Self::ExportProof { .. }
+        )
+    }
+
+    /// The kind, as in JSON.
+    #[must_use]
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::AddSources { .. } => "add_sources",
+            Self::ReplaceSource { .. } => "replace_source",
+            Self::NewFromTemplate { .. } => "new_from_template",
+            Self::Suggest { .. } => "suggest",
+            Self::Export { .. } => "export",
+            Self::ExportData { .. } => "export_data",
+            Self::ExportProof { .. } => "export_proof",
+            Self::OpenData { .. } => "open_data",
+        }
+    }
+}
+
+/// How a task ended.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum TaskOutcome {
+    /// Finished.
+    Done {
+        /// Files written.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        files: Vec<String>,
+        /// Findings.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        issues: Vec<Issue>,
+        /// Kind-specific result (spec 8.2).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        result: Option<Value>,
+    },
+    /// Failed; nothing was changed.
+    Failed {
+        /// Why.
+        error: RpcError,
+    },
+    /// Cancelled; nothing was changed.
+    Cancelled,
+}
+
+/// A running task.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TaskInfo {
+    /// Id.
+    pub task: TaskId,
+    /// Kind (`add_sources`, `export` …).
+    pub kind: String,
+    /// Document.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doc: Option<DocId>,
+    /// Steps done.
+    pub done: u64,
+    /// Steps in all; 0 when not known.
+    pub total: u64,
+    /// Fluent id of the current step.
+    pub step: String,
+}
+
+/// The stop flag of a task.
+#[derive(Clone, Debug, Default)]
+pub struct Cancel(Arc<AtomicBool>);
+
+impl Cancel {
+    /// Whether the task should stop.
+    #[must_use]
+    pub fn is_cancelled(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
+
+    /// Asks the task to stop.
+    pub fn cancel(&self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+/// What a data or output export writes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ExportKind {
+    /// The PDF output and the exports the job asks for.
+    Output,
+    /// Data exports.
+    Data(Vec<DataExport>),
+    /// A proof.
+    Proof(Proof),
+}
+
+/// An export for [`Workers::export`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExportJob {
+    /// What to write.
+    pub kind: ExportKind,
+    /// Folder or file; for [`ExportKind::Output`] `None` means next to the job file.
+    pub output: Option<PathBuf>,
+    /// The job file, for relative paths.
+    pub job_file: Option<PathBuf>,
+    /// Time, user and computer for marks and metadata.
+    pub context: RenderContext,
+    /// Language of texts in reports; the command line program's choice when missing.
+    pub language: Option<Language>,
+}
+
+/// What an export wrote.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Exported {
+    /// Files.
+    pub files: Vec<String>,
+    /// Findings.
+    pub issues: Vec<Issue>,
+}
+
+/// The worker processes the tasks use (spec 8.3). The app gives [`ProcessWorkers`]; tests
+/// give their own.
+pub trait Workers: Send + Sync {
+    /// Analyses a file. `progress` gets steps done and steps in all. A task that is
+    /// cancelled may finish its analysis; the session drops the result.
+    ///
+    /// # Errors
+    /// With a code of spec 12: `password-required`, `worker-crashed`, `task-failed`.
+    fn analyze(
+        &self,
+        file: &Path,
+        fallback_dpi: Option<u32>,
+        progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<SourceAnalysis, RpcError>;
+
+    /// Writes the files of `export` for `job`. On `cancel` the export stops and leaves every
+    /// destination as it was.
+    ///
+    /// # Errors
+    /// With a code of spec 12: `cancelled`, `worker-crashed`, `task-failed`.
+    fn export(&self, job: &Job, export: &ExportJob, cancel: &Cancel) -> Result<Exported, RpcError>;
+}
+
+/// An [`RpcError`] with a code of spec 12.
+#[must_use]
+pub fn task_error(code: &str, message: impl Into<String>) -> RpcError {
+    RpcError {
+        code: code.to_owned(),
+        message: message.into(),
+        holder: None,
+    }
+}
+
+/// The worker processes of the installed program.
+#[derive(Clone, Debug)]
+pub struct ProcessWorkers {
+    /// The command line program (`spork`), also the PDF worker.
+    pub cli: PathBuf,
+    /// The render worker, for the object level of the analysis; without it, images are not
+    /// checked for resolution.
+    pub render: Option<PathBuf>,
+    /// The PDFium library for the render worker, if not next to it.
+    pub pdfium: Option<PathBuf>,
+}
+
+impl Workers for ProcessWorkers {
+    fn analyze(
+        &self,
+        file: &Path,
+        fallback_dpi: Option<u32>,
+        progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<SourceAnalysis, RpcError> {
+        let mut command = Process::new(&self.cli);
+        command.args(["__worker", "pdf"]);
+        let mut pdf = Worker::spawn(command, spork_ipc::pdf::PROTOCOL)
+            .map_err(|e| task_error("worker-crashed", e.to_string()))?;
+        let mut render = match &self.render {
+            Some(program) => Some(
+                RenderWorker::spawn(program, self.pdfium.as_deref())
+                    .map_err(|e| task_error("worker-crashed", e.to_string()))?,
+            ),
+            None => None,
+        };
+        let result = analyze_in_workers(
+            &mut pdf,
+            render.as_mut(),
+            file,
+            None,
+            fallback_dpi,
+            progress,
+        );
+        let _ = pdf.shutdown();
+        if let Some(render) = render {
+            let _ = render.shutdown();
+        }
+        result.map_err(|e| match e {
+            AnalysisError::PasswordRequired(message) => task_error("password-required", message),
+            AnalysisError::Worker(_) | AnalysisError::Render(_) => {
+                task_error("worker-crashed", e.to_string())
+            }
+            _ => task_error("task-failed", e.to_string()),
+        })
+    }
+
+    fn export(&self, job: &Job, export: &ExportJob, cancel: &Cancel) -> Result<Exported, RpcError> {
+        let failed = |e: std::io::Error| task_error("task-failed", e.to_string());
+        let dir = tempfile::tempdir().map_err(failed)?;
+        let job_file = dir.path().join("job.spork");
+        std::fs::write(&job_file, to_file_string(job)).map_err(failed)?;
+        let mut args: Vec<OsString> = Vec::new();
+        match &export.kind {
+            ExportKind::Output => args.push("impose".into()),
+            ExportKind::Data(formats) => {
+                args.push("export-data".into());
+                args.extend(formats.iter().map(|f| f.flag().into()));
+            }
+            ExportKind::Proof(proof) => {
+                args.push("export-data".into());
+                args.push(proof.flag().into());
+            }
+        }
+        args.push(job_file.into_os_string());
+        let output = export.output.clone().or_else(|| {
+            // Next to the job file, as the job would be written there.
+            export
+                .job_file
+                .as_ref()
+                .and_then(|f| f.parent())
+                .map(Path::to_path_buf)
+        });
+        let Some(output) = output else {
+            return Err(task_error(
+                "no-path",
+                "the job has no file and no folder was given",
+            ));
+        };
+        args.push("--output".into());
+        args.push(output.into_os_string());
+        args.extend(["--json", "--no-user-library"].map(OsString::from));
+        if let Some(language) = export.language {
+            args.push("--lang".into());
+            args.push(
+                match language {
+                    Language::De => "de",
+                    Language::En => "en",
+                }
+                .into(),
+            );
+        }
+        if !export.context.user.is_empty() {
+            args.extend(["--user".into(), export.context.user.clone().into()]);
+        }
+        if !export.context.host.is_empty() {
+            args.extend(["--host".into(), export.context.host.clone().into()]);
+        }
+        let mut command = Process::new(&self.cli);
+        command
+            .args(&args)
+            .env("SOURCE_DATE_EPOCH", export.context.now.to_string())
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        run_cli(command, cancel)
+    }
+}
+
+/// Runs the command line program and reads its JSON answer (spec `cli` 4). Cancelling ends
+/// the program; it writes every file through a temporary file, so destinations stay as they
+/// were.
+fn run_cli(mut command: Process, cancel: &Cancel) -> Result<Exported, RpcError> {
+    let mut child = command
+        .spawn()
+        .map_err(|e| task_error("worker-crashed", e.to_string()))?;
+    let mut stdout = child.stdout.take();
+    let reader = std::thread::spawn(move || {
+        let mut text = String::new();
+        if let Some(out) = stdout.as_mut() {
+            let _ = std::io::Read::read_to_string(out, &mut text);
+        }
+        text
+    });
+    let status = loop {
+        if cancel.is_cancelled() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(task_error("cancelled", "cancelled"));
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+            Err(e) => return Err(task_error("worker-crashed", e.to_string())),
+        }
+    };
+    let text = reader.join().unwrap_or_default();
+    let answer: Value = serde_json::from_str(&text).map_err(|_| {
+        task_error(
+            "worker-crashed",
+            format!("the command line program ended with {status} without an answer"),
+        )
+    })?;
+    let issues: Vec<Issue> = answer
+        .get("issues")
+        .and_then(|i| serde_json::from_value(i.clone()).ok())
+        .unwrap_or_default();
+    if answer.get("ok") != Some(&Value::Bool(true)) {
+        let message = answer
+            .get("error")
+            .and_then(Value::as_str)
+            .unwrap_or("the export failed")
+            .to_owned();
+        return Err(task_error("task-failed", message));
+    }
+    let files = answer
+        .get("files")
+        .and_then(Value::as_array)
+        .map(|files| {
+            files
+                .iter()
+                .filter_map(|f| f.get("path").and_then(Value::as_str).map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(Exported { files, issues })
+}
+
+/// Passes progress on at most ten times a second, and always the last step.
+pub(crate) struct Throttle {
+    last: Option<Instant>,
+}
+
+impl Throttle {
+    pub fn new() -> Self {
+        Self { last: None }
+    }
+
+    pub fn pass(&mut self, done: u64, total: u64) -> bool {
+        let now = Instant::now();
+        let due = self
+            .last
+            .is_none_or(|last| now.duration_since(last) >= Duration::from_millis(100));
+        if due || done >= total {
+            self.last = Some(now);
+            true
+        } else {
+            false
+        }
+    }
+}

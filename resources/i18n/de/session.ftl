@@ -44,6 +44,12 @@ history-duplicate-layout = Layout dupliziert
 history-clear-overrides = Handänderungen aufgehoben
 history-apply-suggestion = Vorschlag übernommen
 history-apply-template = Vorlage angewendet
+history-add-sources =
+    { $count ->
+        [one] 1 Quelle hinzugefügt
+       *[other] { $count } Quellen hinzugefügt
+    }
+history-replace-source = Quelle ersetzt
 history-check-sources = Verknüpfungen geprüft
 
 ## Fehler
@@ -68,3 +74,12 @@ session-error-worker-crashed = Ein Hilfsprozess ist abgestürzt. Bitte erneut ve
 session-error-not-recorded = Diese Anfrage ist in der Aufzeichnung nicht enthalten.
 session-error-no-such-asset = Die Bibliothek enthält diesen Eintrag nicht.
 session-error-name-taken = Unter diesem Dateinamen liegt schon ein anderer Eintrag der Bibliothek.
+session-error-no-workers = Die Hilfsprozesse für PDF-Dateien sind nicht verfügbar.
+session-error-no-data = Der Auftrag hat keine geöffnete Datenquelle.
+session-error-template-failed = Die Vorlage lässt sich mit diesen Werten nicht anwenden.
+session-error-task-failed = Die Aufgabe ist fehlgeschlagen.
+session-error-password-required = Die Datei ist mit einem Kennwort geschützt.
+task-step-analyze = Dateien prüfen
+task-step-suggest = Vorschläge berechnen
+task-step-export = Dateien schreiben
+task-step-read-data = Daten lesen

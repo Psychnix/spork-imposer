@@ -214,6 +214,35 @@ pub(crate) struct EngineState {
     pub outdated: bool,
 }
 
+/// What the engine needs besides the job: the job with the library's presets embedded, the
+/// analyses of its sources and their findings.
+pub(crate) struct Prepared {
+    pub embedded: Job,
+    pub metas: BTreeMap<SourceId, SourceMeta>,
+    pub analysed: BTreeMap<SourceId, Arc<SourceAnalysis>>,
+    pub issues: Vec<Issue>,
+}
+
+pub(crate) fn prepare(job: &Job, library: &Library, analyses: &mut AnalysisCache) -> Prepared {
+    let mut embedded = job.clone();
+    let mut issues = embed_snapshots(&mut embedded, library);
+    let mut metas = BTreeMap::new();
+    let mut analysed = BTreeMap::new();
+    for source in &job.sources {
+        if let Some(analysis) = analyses.get(&source.sha256) {
+            issues.extend(analysis.issues(source.id, &CheckOptions::default()));
+            metas.insert(source.id, analysis.meta.clone());
+            analysed.insert(source.id, analysis);
+        }
+    }
+    Prepared {
+        embedded,
+        metas,
+        analysed,
+        issues,
+    }
+}
+
 impl EngineState {
     pub fn new(context: RenderContext) -> Self {
         Self {
@@ -245,17 +274,12 @@ impl EngineState {
         if self.is_current(revision) {
             return None;
         }
-        let mut embedded = job.clone();
-        let mut issues = embed_snapshots(&mut embedded, library);
-        let mut metas: BTreeMap<SourceId, SourceMeta> = BTreeMap::new();
-        let mut analysed: BTreeMap<SourceId, Arc<SourceAnalysis>> = BTreeMap::new();
-        for source in &job.sources {
-            if let Some(analysis) = analyses.get(&source.sha256) {
-                issues.extend(analysis.issues(source.id, &CheckOptions::default()));
-                metas.insert(source.id, analysis.meta.clone());
-                analysed.insert(source.id, analysis);
-            }
-        }
+        let Prepared {
+            embedded,
+            metas,
+            analysed,
+            mut issues,
+        } = prepare(job, library, analyses);
         let plan = spork_engine::plan(&Input {
             job: &embedded,
             sources: &metas,

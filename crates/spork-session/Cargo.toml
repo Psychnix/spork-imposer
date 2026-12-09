@@ -13,6 +13,7 @@ spork-geom.workspace = true
 spork-ipc = { path = "../spork-ipc" }
 spork-render = { path = "../spork-render" }
 spork-engine = { path = "../spork-engine" }
+spork-data = { path = "../spork-data" }
 spork-model.workspace = true
 spork-library.workspace = true
 serde.workspace = true
@@ -21,11 +22,11 @@ blake3.workspace = true
 imbl.workspace = true
 uuid.workspace = true
 thiserror.workspace = true
+tempfile.workspace = true
 
 [dev-dependencies]
 spork-i18n.workspace = true
 proptest.workspace = true
-tempfile.workspace = true
 
 [lints]
 workspace = true

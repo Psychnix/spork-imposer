@@ -44,6 +44,12 @@ history-duplicate-layout = Duplicated layout
 history-clear-overrides = Reset overrides
 history-apply-suggestion = Applied suggestion
 history-apply-template = Applied template
+history-add-sources =
+    { $count ->
+        [one] Added 1 source
+       *[other] Added { $count } sources
+    }
+history-replace-source = Replaced source
 history-check-sources = Checked links
 
 ## Errors
@@ -68,3 +74,12 @@ session-error-worker-crashed = A helper process crashed. Please try again.
 session-error-not-recorded = This request is not part of the recording.
 session-error-no-such-asset = The library has no such entry.
 session-error-name-taken = Another library entry already uses this file name.
+session-error-no-workers = The helper processes for PDF files are not available.
+session-error-no-data = The job has no open data source.
+session-error-template-failed = The template cannot be applied with these values.
+session-error-task-failed = The task failed.
+session-error-password-required = The file is protected by a password.
+task-step-analyze = Checking files
+task-step-suggest = Computing suggestions
+task-step-export = Writing files
+task-step-read-data = Reading data

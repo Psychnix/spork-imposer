@@ -21,6 +21,7 @@ mod pointer;
 mod rpc;
 mod session;
 mod settings;
+mod tasks;
 mod view;
 
 pub use analysis::{AnalysisCache, AnalysisError, analyze_in_workers};
@@ -39,9 +40,13 @@ pub use rpc::{
     AssetInfo, DocumentInfo, Event, LibraryLayer, Request, Response, RpcError, Slice, SliceData,
     SourceCheck, TemplateInfo,
 };
-pub use session::{ContextSource, Identity, InteractiveIdGen, Session};
+pub use session::{ContextSource, Identity, InteractiveIdGen, Session, TaskWaker};
 pub use settings::{
     Accent, Accents, Density, Keymap, Language, RECENT_FILES, RulerBox, RulerCorner, RulerOrigin,
     SETTINGS_FILE, Settings, SeverityOverride, Theme, Units,
+};
+pub use tasks::{
+    Cancel, DataExport, ExportJob, ExportKind, Exported, ProcessWorkers, Proof, TaskId, TaskInfo,
+    TaskOutcome, TaskSpec, Workers, task_error,
 };
 pub use view::{SelectMode, SelectScope, SelectionItem, Similar, Tool, ViewChange, ViewState};
