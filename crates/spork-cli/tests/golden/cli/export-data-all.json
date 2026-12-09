@@ -7,12 +7,12 @@
       {
         "kind": "jdf",
         "path": "out/job.jdf",
-        "sha256": "a64d047480a3c0017c12fd849a384e549bd965ace8f80d3664a7d0418796c591"
+        "sha256": "2c07dcfebfa6f6201a2a900060533d45198b81d0b9522115c00e8ddc978e5f48"
       },
       {
         "kind": "xjdf",
         "path": "out/job.xjdf",
-        "sha256": "d72a2f3300375f0019b7e9670919ff4cccca8222ffaf5b6e59c37dffb9572f65"
+        "sha256": "a4039af0b4f7b4b153700ecaf249d62de6fc5a9a8f2c5b4b8ff4ef700aa1aa00"
       },
       {
         "kind": "ppf",
@@ -103,19 +103,6 @@
       },
       {
         "args": {
-          "format": "JDF 1.7",
-          "what": "fold_catalog"
-        },
-        "code": "W_EXPORT_INCOMPLETE",
-        "location": {
-          "id": "0d242e71-ecc9-8dc9-bc7a-807e28432d46",
-          "kind": "layout"
-        },
-        "message": "JDF 1.7 enthält nicht alle Angaben: Das Falzschema hat keine Nummer im Falzkatalog.",
-        "severity": "warning"
-      },
-      {
-        "args": {
           "format": "XJDF 2.2",
           "what": "media"
         },
@@ -125,19 +112,6 @@
           "kind": "layout"
         },
         "message": "XJDF 2.2 enthält nicht alle Angaben: Es ist kein Papier angegeben.",
-        "severity": "warning"
-      },
-      {
-        "args": {
-          "format": "XJDF 2.2",
-          "what": "fold_catalog"
-        },
-        "code": "W_EXPORT_INCOMPLETE",
-        "location": {
-          "id": "0d242e71-ecc9-8dc9-bc7a-807e28432d46",
-          "kind": "layout"
-        },
-        "message": "XJDF 2.2 enthält nicht alle Angaben: Das Falzschema hat keine Nummer im Falzkatalog.",
         "severity": "warning"
       },
       {

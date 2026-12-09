@@ -41,7 +41,9 @@ Wurzel `JDF` mit `Type="ProcessGroup"`, `Version="1.7"`, `MaxVersion="1.7"`, `Jo
 | `Device` | je Presse | `DeviceID` = Asset-ID, `DescriptiveName`, `Manufacturer`. Verlinkt aus Knoten 1 nur zur Information. |
 | `Component` | – | `ComponentType="Sheet"` (Eingang Schneiden und Falzen), `"Block"` (Ausgang Schneiden), `"FinalProduct"` (Ausgang Falzen). |
 
-**Katalog-ID:** Das Falzschema trägt sie im vorhandenen optionalen Feld `jdf_name` (z. B. `"F16-7"`). Die eingebauten Schemata erhalten IDs erst, wenn der Vergleich mit dem Falzkatalog (`fixtures/folds/jdf-catalog.json`) sie bestätigt.
+**Katalog-ID:** Das Falzschema trägt sie im vorhandenen optionalen Feld `jdf_name` (z. B. `"F16-7"`). Ein eingebautes Schema erhält eine ID nur, wenn seine Simulation die Paginierung des Katalogeintrags (`fixtures/folds/jdf-catalog.json`) so ergibt, wie der Katalog den Bogen zeichnet. `Orientation` der `Position` bezieht sich auf diese Zeichnung; ein gedreht oder gewendet passendes Schema würde mit unserer Lage falsch paginiert. Der Test `fold_catalog` prüft das: Jeder Katalogeintrag ist durch eine Falzfolge der Simulation erreichbar, und jedes eingebaute Schema trägt genau dann eine ID, wenn es eindeutig passt.
+
+Ergebnis: `fold.single-4` = F4-2 und `fold.zigzag-6` = F6-2. Kreuzfalz 16 (F16-6) und 32 (F32-5), Altarfalz 8 (F8-4), Wickelfalz 8 (F8-6) und 6 (F6-5) sowie Zickzackfalz 8 (F8-3) passen nur gedreht oder gewendet; sie bleiben ohne ID, bis der Export diese Lage in `Orientation` einrechnet. Der Kreuzfalz 8 (Köpfe zueinander) entspricht keinem Katalogeintrag.
 
 Was das Schema vorschreibt (Pflichtattribute, Reihenfolge der Kindelemente), gilt vor dieser Tabelle. Weicht die Umsetzung deshalb ab, steht das hier nachgetragen.
 

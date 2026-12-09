@@ -13,7 +13,7 @@
       {
         "kind": "jdf",
         "path": "out/Broschüre.jdf",
-        "sha256": "a975eeeb539942cca4884fb72a76fbe6110ec1260afeabed248133e7ea521bee"
+        "sha256": "db5e680c2eb9c33099f0717d40a61cbc07831a512209f7842a8deee05fe919d3"
       },
       {
         "kind": "ppf",
@@ -72,19 +72,6 @@
           "kind": "layout"
         },
         "message": "JDF 1.7 enthält nicht alle Angaben: Es ist kein Papier angegeben.",
-        "severity": "warning"
-      },
-      {
-        "args": {
-          "format": "JDF 1.7",
-          "what": "fold_catalog"
-        },
-        "code": "W_EXPORT_INCOMPLETE",
-        "location": {
-          "id": "0d242e71-ecc9-8dc9-bc7a-807e28432d46",
-          "kind": "layout"
-        },
-        "message": "JDF 1.7 enthält nicht alle Angaben: Das Falzschema hat keine Nummer im Falzkatalog.",
         "severity": "warning"
       },
       {

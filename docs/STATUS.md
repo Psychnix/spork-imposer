@@ -4,18 +4,20 @@
 
 ## Aktuell
 - **Meilenstein:** M6a Exporte & CLI (Block A, **Opus**), begonnen 2026-12-09. Danach Vorab-Release 0.1 (nur CLI) für Tester.
-- **Gerade:** Ein Teilauftrag läuft noch (Sonnet): CLI-Befehle. Parallel dazu Vergleich der Faltsimulation mit dem Katalog und das Paket für 0.1.
+- **Gerade:** Paket für 0.1 (Version, Hinweise für Tester, Vorschau-Ablauf), danach Abnahme von M6a.
 - **Blockiert:** nichts.
 - **M6a bisher:**
   - 2026-12-09 – Begonnen. M5-Einzelheiten stehen in `docs/status-archive/2026-12-m5.md`.
   - 2026-12-09 – **CIP4-Quellen:** JDF-/XJDF-Schemas und die JDF-Spezifikation liegen öffentlich auf GitHub (`cip4/JDF-Schema`, `cip4/XJDF-Schema`, `cip4/JDF-Specification`). Die Schemas stehen unter der CIP4-Lizenz mit Mitgliedschaftsklausel; sie kommen nicht ins Repo, `cargo xtask fetch-schemas` holt sie an festen Commits mit Prüfsumme (ADR-0022). `xmllint` validiert damit offizielle Beispiele.
-  - 2026-12-09 – **Falzkatalog (M4, 5.3 Punkt 6):** 90 Schemata (F2-1 bis F64-2) aus den Paginierungszeichnungen der Spezifikation als `fixtures/folds/jdf-catalog.json` mit Konsistenztest. Er liegt unter `fixtures/` statt `resources/library/folds/`, weil die Bibliothek dort jede JSON-Datei als Asset lädt. Offen: der Vergleich der Faltsimulation mit dem Katalog (9.2 #4).
+  - 2026-12-09 – **Falzkatalog (M4, 5.3 Punkt 6):** 90 Schemata (F2-1 bis F64-2) aus den Paginierungszeichnungen der Spezifikation als `fixtures/folds/jdf-catalog.json` mit Konsistenztest. Er liegt unter `fixtures/` statt `resources/library/folds/`, weil die Bibliothek dort jede JSON-Datei als Asset lädt.
   - 2026-12-09 – **Gerüst:** `spork-exports` mit gemeinsamen Eingabetypen, Zahlformat, Teilbereichsnamen, Meldung `W_EXPORT_INCOMPLETE` (DE/EN); Zeichnungsbeschreibung `spork_model::drawing`; Schema-Ausgabe nach `spork_model::schema` verschoben (für `spork schema`); fünf Referenzaufträge für die Exporttests; Golden-Dateien der Exporte behalten ihre Bytes in Git (`.gitattributes`).
   - 2026-12-09 – **Vorab-Release 0.1:** Ablauf `.github/workflows/preview.yml` (Archive für Windows, macOS arm64/x64 und Linux mit Render-Worker und PDFium, Drittsoftware-Hinweise über `cargo-about`, Startprüfung des Pakets, Vorabversion auf GitHub bei Tag `v0.*`), Packskript und Hinweise für Tester in `packaging/cli/`.
   - 2026-12-09 – **Specs:** Exporte (JDF 1.7 als Prozessgruppe mit Stripping/Imposition, Cutting, Folding; XJDF 2.1/2.2 mit ZIP-Paket; CIP3 PPF; CSV, DXF, SVG; Schnittplan-PDF; Proofs; Bericht) und CLI (Befehle, Exit-Codes, JSON-Ausgabe, Vorlagen-Parameter, Dateinamen). Bericht ohne Typst, PDF über eine eigene Zeichnungsbeschreibung, HTML über `minijinja` (ADR-0023). Glossar ergänzt.
   - 2026-12-09 – **JDF 1.7 und XJDF 2.1/2.2:** Export mit eigener XML- und ZIP-Schreibroutine (ZIP ohne Kompression). Alle fünf Referenzaufträge validieren in allen drei Formaten gegen die CIP4-Schemas (`xmllint`, Test `xsd` mit Gegenprobe). CI holt die Schemas zur Testzeit und verlangt die Prüfung unter Linux (`SPORK_REQUIRE_XSD`). Was das Schema anders verlangt als die Spec, steht in `docs/specs/exporte.md` Abschnitt 3 und 4.
   - 2026-12-09 – **Proofs und Auftragsbericht:** Leseexemplar als Bogen für die Komposition, Ausschießmuster und Falzdummy als Zeichnung (Rückseite für beidseitigen Druck über die lange Kante deckungsgleich, getestet), Auftragsbericht aus einem Modell als Zeichnung und als HTML (`minijinja`, Escaping immer an, keine externen Ressourcen). Texte DE/EN.
   - 2026-12-09 – **Schnittdaten, PPF, Zeichnungen als PDF:** CSV für die Schneidemaschine, DXF R12 (je Bogen oder nebeneinander), SVG je Bogenseite, Schnittplan als Zeichnung, CIP3 PPF 3.0 je Bogen ohne Vorschaubilder. `spork_pdf::drawing::write` schreibt jede Zeichnung als PDF 1.7 mit eingebetteten Teilmengen der mitgelieferten Schriften, ohne Systemschriften, gleiche Bytes auf allen Systemen. PPF setzt Attribute mit `def` und schreibt die Falze als eine Falzfolge wie das `Fold`-Element von JDF (Spec Abschnitt 5).
+  - 2026-12-09 – **Faltsimulation = Falzkatalog (9.2 #4):** Test `fold_catalog`: Für alle 87 unterstützten Katalogeinträge findet eine Suche über Falzfolgen eine, deren Simulation die Paginierung genau ergibt (0,1 s). Die Seitenzahlen legen Blatt und Seite jedes Felds im gefalzten Paket fest; das schneidet die Suche nach jedem Bruch ab. Katalog-IDs der eingebauten Schemata nur bei Lage wie in der Katalogzeichnung: `fold.single-4` = F4-2, `fold.zigzag-6` = F6-2 (Spec Exporte Abschnitt 3).
+  - 2026-12-09 – **CLI-Befehle:** `impose`, `info`, `suggest`, `render`, `export-data`, `validate`, `template`, `library`, `schema` mit Exit-Codes 0–3 und `--json`; Exporte aus `job.exports` bei `impose`, alle Formate bei `export-data`, Verweise relativ zur Exportdatei. 30 CLI-Golden-Tests, `impose` bytegleich mit dem PDF-Worker.
   - 2026-12-09 – **Lockfile:** `serde` 1.0.229 wurde zurückgezogen, `cargo deny` schlug an. Jetzt 1.0.230.
 
 ## Erledigt
@@ -26,7 +28,7 @@ Einzelheiten zu M0 und M1: `docs/status-archive/2026-12-m0-m1.md`, zu M2: `docs/
 - 2026-12-07 – **M2 abgeschlossen:** Geometrie, Ausdrücke, Datenmodell mit Schema und Migration, Bibliothek mit eingebauten Daten v1, Fluent-Texte DE/EN, Session mit Undo, Transaktionen und Sperrdatei. PR #2 nach 13 Review-Korrekturen gemergt.
 - 2026-12-07 – **M3 abgeschlossen:** Quellanalyse, Bild-Eingang, Komposition mit Marken und Schriften, Ausgabe im PDF-Worker mit Rückfrage vor dem Ersetzen, PDF/X-Prüfung, QR-Orakel, Struktur- und Render-Vergleich. PR #3 nach mehreren Review-Runden gemergt.
 - 2026-12-07 – **CachyOS in der CI** (Wunsch des Projektinhabers): Testjob `Test (cachyos)` im Container `cachyos/cachyos-v3`, seine Spike-PDFs gehen in den Byte-Vergleich ein (1.5, 9.5). Erster Lauf grün: GCC 16.2.1, 101 Tests, Spike-PDFs bytegleich mit den drei anderen Systemen. Ubuntu bleibt Referenz und Bausystem.
-- 2026-12-08 – **M4 abgeschlossen** bis auf den JDF-Falzkatalog (blockiert, siehe oben): Pipeline, Seitengeometrie, Faltsimulation, Signaturen, Druckarten, Step & Repeat, Schneiden & Stapeln, N-up und Kopfbindung, Bundzuwachs, Anschnitt, Marken, Meldungen, Statistik, Falzprodukte, Doppelseiten, Determinismus; Abnahme mit Invarianten, 55 Golden-Jobs, QR-Orakel und Benchmarks; Durchstich-Viewer. PR #4 nach vielen Review-Runden gemergt.
+- 2026-12-08 – **M4 abgeschlossen** bis auf den JDF-Falzkatalog (in M6a nachgeholt, siehe oben): Pipeline, Seitengeometrie, Faltsimulation, Signaturen, Druckarten, Step & Repeat, Schneiden & Stapeln, N-up und Kopfbindung, Bundzuwachs, Anschnitt, Marken, Meldungen, Statistik, Falzprodukte, Doppelseiten, Determinismus; Abnahme mit Invarianten, 55 Golden-Jobs, QR-Orakel und Benchmarks; Durchstich-Viewer. PR #4 nach vielen Review-Runden gemergt.
 - 2026-12-09 – **M5 abgeschlossen (Abnahmepunkt 2):** Signaturplan „Auto“ mit Vakat-Strategien, Umschlag mit Rückenbreite, gemischte Endformate, Guillotine-Schnittplan, Sammelformen mit Auflagen-LP und Blockbelegung, Kacheln, Auto-Planung mit Kostenmodell, Duplex-Passerkorrektur mit Testbogen, variable Daten mit Streaming und getrennter Ausgabe. Abnahme: Ganging mit 30 Einträgen 51 ms, VDP 100.000 Datensätze mit 676 Byte je Datensatz, Schnittpläne aller Golden-Layouts geprüft. Zwei Befunde des Projektinhabers (Blockbelegung, Schnittmarken in der variablen Datei) umgesetzt. PR #5 gemergt.
 
 ## Abweichungen vom Plan
@@ -47,13 +49,15 @@ Einzelheiten zu M0 und M1: `docs/status-archive/2026-12-m0-m1.md`, zu M2: `docs/
 ## Offene Punkte
 - PPF gegen den Wortlaut der CIP3-PPF-3.0-Spezifikation prüfen: Format der Erstellungszeit, Feldform von `CIP3FoldSheetIn`, Reihenfolge in der Falzfolge, gedrehte Blöcke (`docs/specs/exporte.md` Abschnitt 5). Der Text liegt im CIP4-Wiki, das das Netz dieser Sitzung nicht erreicht.
 
+- Katalog-IDs für Kreuzfalz 16/32, Altarfalz 8, Wickelfalz 6/8 und Zickzackfalz 8: Sie passen nur gedreht oder gewendet zur Katalogzeichnung. Der JDF-Export müsste diese Lage in `Orientation` einrechnen (Spec Exporte Abschnitt 3) – mit M6b oder auf Wunsch.
+
 Später:
 - Meldungstext `E_INVALID_VALUE`: Er nennt nur `{ $value }`. Meldungen mit Feld und Grund (Marken, Profile, Signaturen, VDP-Bindung) zeigen deshalb eine Lücke. Texte je Feld und Grund (DE/EN) – mit der Meldungsliste der Oberfläche (M7).
 - VDP mit Objektströmen oder Linearisierung: Der qpdf-Nachlauf hält die ganze Datei (rund 15 KB je Datensatz). Die Speicherzusage gilt deshalb nur ohne diese Optionen (ADR-0021). Abhilfe wäre ein eigener Schreiber für Objektströme – mit dem Dienst (M12).
-- Datenquelle öffnen (`spork_data::DataSet` an `Input.records`) in CLI, App und Dienst – mit deren Befehlen (M6a, M7 ff.).
+- Datenquelle öffnen (`spork_data::DataSet` an `Input.records`) in App und Dienst – mit deren Befehlen (M7 ff.). Die CLI tut es seit M6a.
 - Maße und Lage der mitgelieferten Schneidesystem-Profile (`resources/library/marks/markset.cutter.*.json`, Spec Marken 7.14) an den Herstellerunterlagen prüfen. Heute sind es Startwerte aus öffentlichen Angaben – vor Version 1.0.
 - Namen eingebauter Presets übersetzbar machen (heute Deutsch) – spätestens M13.
-- `E_SOURCE_ENCRYPTED` meldet noch niemand: Die Analyse liefert für eine verschlüsselte Quelle ohne passendes Passwort den Fehler `Password`, die Meldung setzt der Aufrufer – mit den CLI-Befehlen (M6a) und dem Hotfolder (8.x).
+- `E_SOURCE_ENCRYPTED` meldet bisher nur die CLI (seit M6a). Hotfolder und App setzen die Meldung mit ihren Befehlen (8.x, M7 ff.).
 - Bildschirmleser, Tastatur, Tote Tasten und IME auf echten Rechnern mit `spike-egui` und dem Design-Prototyp (Prüfliste Schritte 9–18) – vor der Shell-Spec in M6b.
 - Performance-Budgets (9.4): Die CI prüft heute die Budgets selbst. Das Scheitern bei mehr als 20 % Regression braucht gespeicherte Vergleichswerte je Runner-Typ – mit den App-Budgets (Kaltstart, Bildrate) in M7/M8.
 - Nr. 8: „GPL-3.0 oder später“ bestätigen (vor dem ersten öffentlichen Release).
