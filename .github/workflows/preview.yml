@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Preview releases of the command line (plan 9.7 and 10.7: 0.1 Technical Preview after M6a).
 # Builds spork and the render worker for Windows, macOS and Linux, adds PDFium, the license
-# texts and the third-party notices, checks that the package runs and, on a tag, publishes a
-# GitHub pre-release. The full release.yml with installers and signing follows in M13.
+# texts and the third-party notices, checks that the package runs and publishes a GitHub
+# pre-release: when a 0.x version without a tag reaches main (merging the pull request that
+# sets it is the release decision; the workflow sets the tag), or when a v0.* tag is pushed.
+# The full release.yml with installers and signing follows in M13.
 # TODO(M13): pin third-party actions by commit SHA.
 
 name: Preview release
@@ -10,6 +12,12 @@ name: Preview release
 on:
   push:
     tags: ["v0.*"]
+    # Path filters do not apply to tags.
+    branches: [main]
+    paths:
+      - "Cargo.toml"
+      - "packaging/cli/**"
+      - ".github/workflows/preview.yml"
   # A pull request that changes the package or this workflow builds and checks the package
   # without publishing it.
   pull_request:
@@ -34,8 +42,59 @@ defaults:
     shell: bash
 
 jobs:
+  # Whether this run publishes, and whether it builds at all: a push to main builds only when
+  # it publishes, i.e. when the workspace version is 0.x and has no tag yet.
+  version:
+    name: Version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      publish: ${{ steps.version.outputs.publish }}
+      build: ${{ steps.version.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version and tag
+        id: version
+        run: |
+          version=$(python3 -c "import tomllib; print(tomllib.load(open('Cargo.toml', 'rb'))['workspace']['package']['version'])")
+          tag="v$version"
+          publish=false
+          build=true
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = tag ]; then
+            if [ "$GITHUB_REF_NAME" != "$tag" ]; then
+              echo "tag $GITHUB_REF_NAME does not match the workspace version $version" >&2
+              exit 1
+            fi
+            publish=true
+          elif [ "$GITHUB_EVENT_NAME" = push ]; then
+            rc=0
+            git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null || rc=$?
+            case "$rc" in
+              0) echo "$tag exists, nothing to publish" ;;
+              2)
+                if [[ "$version" == 0.* ]]; then
+                  publish=true
+                else
+                  echo "$version is no preview version; release.yml publishes it"
+                fi ;;
+              *) echo "cannot list the tags of origin" >&2; exit 1 ;;
+            esac
+            build=$publish
+          fi
+          echo "version=$version tag=$tag publish=$publish build=$build"
+          {
+            echo "version=$version"
+            echo "tag=$tag"
+            echo "publish=$publish"
+            echo "build=$build"
+          } >> "$GITHUB_OUTPUT"
+
   notices:
     name: Third-party notices
+    needs: version
+    if: needs.version.outputs.build == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -70,7 +129,7 @@ jobs:
 
   package:
     name: Package (${{ matrix.name }})
-    needs: notices
+    needs: [version, notices]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
@@ -98,11 +157,13 @@ jobs:
           key: preview-${{ matrix.target }}
       - name: Version
         id: version
+        env:
+          WORKSPACE_VERSION: ${{ needs.version.outputs.version }}
         run: |
           version=$(cargo metadata --format-version 1 --no-deps \
             | python3 -c "import json,sys; print(next(p['version'] for p in json.load(sys.stdin)['packages'] if p['name']=='spork-cli'))")
-          if [ "${GITHUB_REF_TYPE}" = tag ] && [ "v$version" != "${GITHUB_REF_NAME}" ]; then
-            echo "tag ${GITHUB_REF_NAME} does not match the workspace version $version" >&2
+          if [ "$version" != "$WORKSPACE_VERSION" ]; then
+            echo "spork-cli $version differs from the workspace version" >&2
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -175,8 +236,8 @@ jobs:
 
   publish:
     name: Publish pre-release
-    needs: package
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [version, package]
+    if: needs.version.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -193,11 +254,15 @@ jobs:
           cd dist
           sha256sum spork-* > SHA256SUMS
           cat SHA256SUMS
+      # Sets the tag on this commit when it does not exist yet (a version merged into main).
       - name: GitHub pre-release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* \
+          gh release create "$TAG" dist/* \
+            --target "$GITHUB_SHA" \
             --prerelease \
-            --title "Spork Imposer ${GITHUB_REF_NAME#v} – Technical Preview (Kommandozeile)" \
+            --title "Spork Imposer $VERSION – Technical Preview (Kommandozeile)" \
             --notes-file packaging/cli/RELEASE-NOTES.md
