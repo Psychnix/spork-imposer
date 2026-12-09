@@ -15,7 +15,7 @@ Inhalt
 spork                  Kommandozeile (unter Windows spork.exe)
 spork-render-worker    Hilfsprogramm für Vorschaubilder (spork render)
 pdfium (Bibliothek)    PDF-Darstellung für den Hilfsprogramm-Prozess
-DRITTSOFTWARE.html     Hinweise zu den enthaltenen Bibliotheken
+DRITTSOFTWARE*.html    Hinweise zu den enthaltenen Bibliotheken (je Programm)
 lizenzen/              Lizenztexte
 
 Die drei Programmdateien müssen im selben Ordner bleiben.
@@ -82,5 +82,5 @@ Lizenz
 ------
 Spork Imposer steht unter der GNU General Public License, Version 3 oder
 später (lizenzen/spork-imposer-GPL-3.0.txt). Die enthaltenen Bibliotheken
-und Schriften stehen unter ihren eigenen Lizenzen (DRITTSOFTWARE.html und
+und Schriften stehen unter ihren eigenen Lizenzen (DRITTSOFTWARE*.html und
 lizenzen/).

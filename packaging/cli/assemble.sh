@@ -3,15 +3,16 @@
 # Assembles the command-line package of a preview release (plan 9.7 and 10.7): the programs,
 # PDFium, the notes for testers and every license text the package needs.
 #
-# Usage: assemble.sh <out-dir> <bin-dir> <pdfium-dir> <pdfium-lib> <notices.html> [<exe-suffix>]
+# Usage: assemble.sh <out-dir> <bin-dir> <pdfium-dir> <pdfium-lib> <notices-dir> [<exe-suffix>]
 #   <bin-dir>     folder with spork and spork-render-worker (release build)
 #   <pdfium-dir>  vendor/pdfium/<platform> from `cargo xtask fetch-pdfium`
 #   <pdfium-lib>  library path inside <pdfium-dir>, e.g. lib/libpdfium.so
-#   <notices.html> third-party notices of the Rust crates from cargo-about
+#   <notices-dir> third-party notices of the Rust crates from cargo-about: DRITTSOFTWARE.html
+#                 (spork) and, if it differs, DRITTSOFTWARE-render-worker.html
 set -euo pipefail
 
 if [ $# -lt 5 ]; then
-  echo "usage: $0 <out-dir> <bin-dir> <pdfium-dir> <pdfium-lib> <notices.html> [<exe-suffix>]" >&2
+  echo "usage: $0 <out-dir> <bin-dir> <pdfium-dir> <pdfium-lib> <notices-dir> [<exe-suffix>]" >&2
   exit 2
 fi
 out=$1
@@ -31,7 +32,8 @@ cp "$pdfium/$lib" "$out/"
 # Notes for testers, our license, the notices of the Rust crates.
 cp "$root/packaging/cli/LIESMICH.txt" "$out/"
 cp "$root/LICENSE" "$out/lizenzen/spork-imposer-GPL-3.0.txt"
-cp "$notices" "$out/DRITTSOFTWARE.html"
+test -f "$notices/DRITTSOFTWARE.html"
+cp "$notices"/DRITTSOFTWARE*.html "$out/"
 
 # PDFium (separate library next to the worker).
 cp "$pdfium/LICENSE" "$pdfium/VERSION" "$out/lizenzen/pdfium/"

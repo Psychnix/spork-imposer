@@ -55,17 +55,18 @@ jobs:
           cargo about generate --locked --fail \
             --manifest-path crates/spork-render-worker/Cargo.toml \
             packaging/cli/about.hbs > DRITTSOFTWARE-worker.html
-          # One file: the worker's crates are a subset in practice; keep both if they differ.
-          if cmp -s DRITTSOFTWARE-cli.html DRITTSOFTWARE-worker.html; then
-            cp DRITTSOFTWARE-cli.html DRITTSOFTWARE.html
-          else
-            cat DRITTSOFTWARE-cli.html DRITTSOFTWARE-worker.html > DRITTSOFTWARE.html
+          # Each program its own complete page; one page when both list the same crates.
+          mkdir notices
+          mv DRITTSOFTWARE-cli.html notices/DRITTSOFTWARE.html
+          if ! cmp -s notices/DRITTSOFTWARE.html DRITTSOFTWARE-worker.html; then
+            mv DRITTSOFTWARE-worker.html notices/DRITTSOFTWARE-render-worker.html
           fi
-          ls -l DRITTSOFTWARE*.html
+          ls -l notices
       - uses: actions/upload-artifact@v4
         with:
           name: notices
-          path: DRITTSOFTWARE.html
+          path: notices/
+          if-no-files-found: error
 
   package:
     name: Package (${{ matrix.name }})
@@ -115,12 +116,13 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: notices
+          path: notices
       - name: Assemble package
         run: |
           exe=
           if [ "$RUNNER_OS" = Windows ]; then exe=.exe; fi
           packaging/cli/assemble.sh "${{ steps.version.outputs.pkg }}" "$BIN" \
-            "vendor/pdfium/${{ matrix.pdfium }}" "${{ matrix.lib }}" DRITTSOFTWARE.html "$exe"
+            "vendor/pdfium/${{ matrix.pdfium }}" "${{ matrix.lib }}" notices "$exe"
       - name: Test PDF
         run: cargo xtask gen-fixtures --only book-1024
       - name: Package runs
