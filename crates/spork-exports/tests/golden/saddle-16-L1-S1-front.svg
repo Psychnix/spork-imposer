@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1984.252pt" height="1417.323pt" viewBox="0 0 1984.252 1417.323">
+  <g transform="matrix(1 0 0 -1 0 1417.323)">
+    <g id="sheet">
+      <rect x="0" y="0" width="1984.252" height="1417.323" fill="none" stroke="#000000" stroke-width="0.5"/>
+    </g>
+    <g id="pieces">
+      <rect x="572.598" y="114.803" width="419.528" height="595.276" fill="none" stroke="#000000" stroke-width="0.25"/>
+      <rect x="992.126" y="114.803" width="419.528" height="595.276" fill="none" stroke="#000000" stroke-width="0.25"/>
+      <rect x="572.598" y="727.087" width="419.528" height="595.276" fill="none" stroke="#000000" stroke-width="0.25"/>
+      <rect x="992.126" y="727.087" width="419.528" height="595.276" fill="none" stroke="#000000" stroke-width="0.25"/>
+    </g>
+    <g id="cut">
+      <line x1="572.598" y1="114.803" x2="1411.654" y2="114.803" stroke="#ff0000" stroke-width="0.5"/>
+      <line x1="572.598" y1="710.079" x2="1411.654" y2="710.079" stroke="#ff0000" stroke-width="0.5"/>
+      <line x1="572.598" y1="727.087" x2="1411.654" y2="727.087" stroke="#ff0000" stroke-width="0.5"/>
+      <line x1="572.598" y1="1322.362" x2="1411.654" y2="1322.362" stroke="#ff0000" stroke-width="0.5"/>
+      <line x1="572.598" y1="114.803" x2="572.598" y2="710.079" stroke="#ff0000" stroke-width="0.5"/>
+      <line x1="572.598" y1="727.087" x2="572.598" y2="1322.362" stroke="#ff0000" stroke-width="0.5"/>
+      <line x1="992.126" y1="114.803" x2="992.126" y2="710.079" stroke="#ff0000" stroke-width="0.5"/>
+      <line x1="992.126" y1="727.087" x2="992.126" y2="1322.362" stroke="#ff0000" stroke-width="0.5"/>
+      <line x1="1411.654" y1="114.803" x2="1411.654" y2="710.079" stroke="#ff0000" stroke-width="0.5"/>
+      <line x1="1411.654" y1="727.087" x2="1411.654" y2="1322.362" stroke="#ff0000" stroke-width="0.5"/>
+    </g>
+    <g id="fold">
+      <line x1="558.425" y1="718.583" x2="1425.827" y2="718.583" stroke="#00a000" stroke-width="0.5" stroke-dasharray="4 2"/>
+      <line x1="992.126" y1="103.465" x2="992.126" y2="718.583" stroke="#00a000" stroke-width="0.5" stroke-dasharray="4 2"/>
+      <line x1="992.126" y1="718.583" x2="992.126" y2="1333.701" stroke="#00a000" stroke-width="0.5" stroke-dasharray="4 2"/>
+    </g>
+  </g>
+</svg>
