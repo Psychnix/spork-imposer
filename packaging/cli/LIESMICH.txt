@@ -46,11 +46,22 @@ Alle Befehle mit Hilfe:            spork --help
 Eine PDF untersuchen:              spork info broschuere.pdf
 Vorlagen ansehen:                  spork template list
 Mit Vorlage ausschießen:           spork impose --template template.booklet-saddle broschuere.pdf -o ausgabe/
+Auftrag aus Vorlage anlegen:       spork template apply template.booklet-saddle broschuere.pdf -o auftrag.spork
+Auftrag ausschießen:               spork impose auftrag.spork -o ausgabe/
 Einen Auftrag prüfen:              spork validate auftrag.spork
 Layout-Vorschläge:                 spork suggest broschuere.pdf --product booklet --finished A5
 Bogen als Bild:                    spork render auftrag.spork --sheet 1 --dpi 72 -o bogen1.png
 JDF und Schnittdaten schreiben:    spork export-data auftrag.spork --jdf --cut-csv -o ausgabe/
+XJDF mit den PDFs als ZIP-Paket:   spork export-data auftrag.spork --xjdf-zip -o ausgabe/paket.zip
+Leseexemplar und Falzdummy:        spork export-data auftrag.spork --proof-reader --proof-dummy -o ausgabe/
+Auftragsbericht als HTML:          spork export-data auftrag.spork --report-html -o ausgabe/
 Maschinenlesbare Ausgabe:          an jeden Befehl --json anhängen
+
+Alle Exporte von export-data: --jdf, --xjdf (mit --jdf-version 2.1 oder
+2.2), --xjdf-zip, --cip3, --cut-csv, --cut-dxf, --cut-svg, --cut-plan,
+--report, --report-html, --proof-reader, --proof-scheme, --proof-dummy
+(mit --printer A4, A3 oder Letter). Mehrere Schalter sind erlaubt; -o ist
+dann ein Ordner.
 
 Rückgabewerte: 0 ok, 1 Prüffehler, 2 Eingabefehler, 3 Schreibfehler,
 4 interner Fehler.

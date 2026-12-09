@@ -10,6 +10,12 @@ name: Preview release
 on:
   push:
     tags: ["v0.*"]
+  # A pull request that changes the package or this workflow builds and checks the package
+  # without publishing it.
+  pull_request:
+    paths:
+      - "packaging/cli/**"
+      - ".github/workflows/preview.yml"
   workflow_dispatch:
 
 permissions:
@@ -136,6 +142,16 @@ jobs:
           "$spork" --no-user-library --json impose --template template.booklet-saddle \
             fixtures/generated/book-1024.pdf -o smoke/ > smoke/impose.json
           cat smoke/impose.json
+          # A job file and every export, the XJDF package and the reader copy included.
+          "$spork" --no-user-library template apply template.booklet-saddle \
+            fixtures/generated/book-1024.pdf -o smoke/job.spork
+          "$spork" --no-user-library validate smoke/job.spork
+          "$spork" --no-user-library --json export-data smoke/job.spork \
+            --jdf --xjdf --xjdf-zip --cip3 --cut-csv --cut-dxf --cut-svg --cut-plan \
+            --report --report-html --proof-reader --proof-scheme --proof-dummy \
+            -o smoke/exports/ > smoke/exports.json
+          python3 -c "import json,sys; d=json.load(open('smoke/exports.json')); print(len(d['files']), 'files'); sys.exit(0 if d['ok'] else 1)"
+          test -s smoke/exports/job.zip
       - name: Archive
         id: archive
         run: |

@@ -7,17 +7,17 @@
       {
         "kind": "jdf",
         "path": "out/job.jdf",
-        "sha256": "2c07dcfebfa6f6201a2a900060533d45198b81d0b9522115c00e8ddc978e5f48"
+        "sha256": "e32135510589c613620c0b48b015a62ccf755b2af715a03e5e668f76d979a93f"
       },
       {
         "kind": "xjdf",
         "path": "out/job.xjdf",
-        "sha256": "a4039af0b4f7b4b153700ecaf249d62de6fc5a9a8f2c5b4b8ff4ef700aa1aa00"
+        "sha256": "a71ff65cf9326fcec438eb68751182ba1b98fa1523a778aa426b17990fb1ded1"
       },
       {
         "kind": "ppf",
         "path": "out/job-L1-S1.ppf",
-        "sha256": "18277c9bc5f9f041be25ce238bec67e47d8a7e57c2f0336fe75fa6c7cf2fd578"
+        "sha256": "c659f89903cfb3f690bc27118a68cad0b724319e4bfa298cc4f0aeaeb32289ed"
       },
       {
         "kind": "csv",
@@ -49,18 +49,18 @@
         "kind": "pdf",
         "pages": 2,
         "path": "out/job-report.pdf",
-        "sha256": "9a7d4f470f84dfe72c8099277f1fa9d65fb07311ec4aa8b7b4b70e95be01cea0"
+        "sha256": "874d934d1dec31780401361f1967cb5569c13c60393a33328559cbd27f8a3c06"
       },
       {
         "kind": "html",
         "path": "out/job-report.html",
-        "sha256": "cf10e02fa33bbfb2a4525a32b79a9165b59b743989bf4d5d0b28b6bf41158f47"
+        "sha256": "a7fa8033022c538957719e2985642359be294f7e88ac3175586f497e12d48ad6"
       },
       {
         "kind": "pdf",
         "pages": 2,
         "path": "out/job-reader.pdf",
-        "sha256": "c686b1f6ddcc2878f90a7be80592fb03ff5201d4d53187f04a2738478a71ce56"
+        "sha256": "a3e24498ec6ed024df5df7711435116c2b7b27d38e87fe652ada13967dc154b7"
       },
       {
         "kind": "pdf",
