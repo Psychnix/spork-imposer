@@ -30,7 +30,7 @@ const KEPT_SHEETS: usize = 64;
 pub(crate) type Placed = Arc<(ImposedSheet, Vec<Issue>)>;
 
 /// One sheet in a sheet list (slice `imposed`).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SheetSummary {
     /// Address.

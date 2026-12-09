@@ -15,6 +15,7 @@
 - **`Response`** – Antwort, Feld `kind`. Fehler sind `RpcError { code, message, holder? }`; `code` ist stabil und hat den Fluent-Text `session-error-<code>`, `message` ist technisch und englisch.
 - **`Event`** – Ereignis für alle Empfänger (alle Fenster, entfernte Clients), Feld `event`.
 - Über einen Transport werden Anfragen mit einer Nummer versehen (`RequestId`, vom Client vergeben, nur eindeutig je Verbindung). Die Antwort trägt dieselbe Nummer. Ereignisse tragen keine.
+- Das JSON-Schema aller Nachrichten liegt in `schema/session.schema.json` (`spork schema session`, erzeugt mit `cargo xtask gen-schema`).
 
 ## 3. Dokumente
 Unverändert seit M2: `list_documents`, `new`, `open`, `save`, `save_as`, `close`. Neu:

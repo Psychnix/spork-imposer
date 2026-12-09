@@ -9,7 +9,9 @@ use spork_model::layout::SlotKey;
 use spork_model::{Job, LayoutId, MarkId, PageId, PartId, ProductId, SourceId};
 
 /// Something the user can select.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SelectionItem {
     /// A source.
@@ -76,7 +78,9 @@ impl SelectionItem {
 }
 
 /// Active tool on the canvas (toolbar, plan 7.2).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Tool {
     /// Select and move (`V`).
@@ -101,7 +105,9 @@ pub enum Tool {
 }
 
 /// How a selection changes.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum SelectMode {
     /// The items become the selection.
@@ -116,7 +122,7 @@ pub enum SelectMode {
 }
 
 /// What "select all" covers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SelectScope {
     /// The slots of the side shown of the active sheet.
@@ -128,7 +134,7 @@ pub enum SelectScope {
 }
 
 /// Similar items to select (Edit › Select, spec `session-rpc` 7.3).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Similar {
     /// Slots of the active layout showing a selected slot's page.
@@ -144,7 +150,7 @@ pub enum Similar {
 }
 
 /// One change of the view state (spec `session-rpc` 7.2).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ViewChange {
     /// Changes the selection.
@@ -231,7 +237,7 @@ pub(crate) fn select(view: &mut ViewState, job: &Job, items: &[SelectionItem], m
 }
 
 /// The view state of a document.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct ViewState {
     /// Selected items, in selection order.

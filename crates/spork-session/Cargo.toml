@@ -17,6 +17,7 @@ spork-data = { path = "../spork-data" }
 spork-model.workspace = true
 spork-library.workspace = true
 serde.workspace = true
+schemars.workspace = true
 serde_json.workspace = true
 blake3.workspace = true
 imbl.workspace = true

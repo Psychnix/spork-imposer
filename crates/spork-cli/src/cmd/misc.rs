@@ -13,7 +13,7 @@ use crate::common::{Ctx, Failure, Outcome};
 /// Arguments of `spork schema`.
 #[derive(Debug, Args)]
 pub struct SchemaArgs {
-    /// Which schema: job (default), template or asset.
+    /// Which schema: job (default), template, asset or session.
     #[arg(value_name = "KIND")]
     pub kind: Option<String>,
 }
@@ -24,6 +24,9 @@ pub struct SchemaArgs {
 /// Exit code 2 for an unknown kind, and for the kinds that come with M12.
 pub fn schema(ctx: &Ctx, args: &SchemaArgs) -> Result<Outcome, Failure> {
     let name = args.kind.as_deref().unwrap_or("job");
+    if name == "session" {
+        return schema_outcome(&spork_session::session_schema(), "session.schema.json");
+    }
     let kind = match name {
         "job" => SchemaKind::Job,
         "template" => SchemaKind::Template,
@@ -33,18 +36,21 @@ pub fn schema(ctx: &Ctx, args: &SchemaArgs) -> Result<Outcome, Failure> {
         }
         other => {
             return Err(Failure::input(format!(
-                "unknown schema `{other}`; use job, template or asset"
+                "unknown schema `{other}`; use job, template, asset or session"
             )));
         }
     };
-    let text = kind.text();
+    let _ = ctx;
+    schema_outcome(&kind.text(), kind.file_name())
+}
+
+fn schema_outcome(text: &str, file: &str) -> Result<Outcome, Failure> {
     let mut outcome = Outcome::default();
     outcome.line(text.trim_end_matches('\n'));
-    let parsed: Value = serde_json::from_str(&text)
+    let parsed: Value = serde_json::from_str(text)
         .map_err(|e| Failure::internal(format!("the schema is not JSON: {e}")))?;
     outcome.field("schema", parsed);
-    outcome.field("schema_file", json!(kind.file_name()));
-    let _ = ctx;
+    outcome.field("schema_file", json!(file));
     Ok(outcome)
 }
 

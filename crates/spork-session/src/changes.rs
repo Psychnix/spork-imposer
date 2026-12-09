@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use spork_model::{Job, LayoutId, PageId};
 
 /// Changed slices of a job.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct Changes {
     /// Descriptive data.

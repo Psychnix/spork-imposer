@@ -19,6 +19,7 @@ mod lock;
 mod output;
 mod pointer;
 mod rpc;
+mod schema;
 mod session;
 mod settings;
 mod tasks;
@@ -40,6 +41,7 @@ pub use rpc::{
     AssetInfo, DocumentInfo, Event, LibraryLayer, Request, Response, RpcError, Slice, SliceData,
     SourceCheck, TemplateInfo,
 };
+pub use schema::session_schema;
 pub use session::{ContextSource, Identity, InteractiveIdGen, Session, TaskWaker};
 pub use settings::{
     Accent, Accents, Density, Keymap, Language, RECENT_FILES, RulerBox, RulerCorner, RulerOrigin,

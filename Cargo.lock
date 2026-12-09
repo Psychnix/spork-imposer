@@ -4282,6 +4282,7 @@ dependencies = [
  "blake3",
  "imbl",
  "proptest",
+ "schemars",
  "serde",
  "serde_json",
  "spork-data",
@@ -5527,6 +5528,7 @@ dependencies = [
  "spork-model",
  "spork-qpdf",
  "spork-render",
+ "spork-session",
  "tar",
 ]
 

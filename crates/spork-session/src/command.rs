@@ -21,7 +21,7 @@ use spork_model::{
 use crate::pointer;
 
 /// A change of a job.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Command {
     /// Sets one field of an entity, e.g. from the inspector.
@@ -181,7 +181,7 @@ pub enum Command {
 }
 
 /// A page to split into two halves, and the ids of the halves.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SpreadSplit {
     /// The spread page.
@@ -218,7 +218,7 @@ pub enum CommandError {
 }
 
 /// Text of a history entry: Fluent id and arguments (`history-…` in `resources/i18n`).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Label {
     /// Fluent message id.

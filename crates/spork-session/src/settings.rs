@@ -13,7 +13,7 @@ use serde_json::Value;
 use spork_model::AssetId;
 
 /// Language of the user interface.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Language {
     /// German.
@@ -23,7 +23,9 @@ pub enum Language {
 }
 
 /// Colour theme.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Theme {
     /// Dark (default).
@@ -38,7 +40,7 @@ pub enum Theme {
 }
 
 /// One of the ten accent colours (`docs/specs/design-prototyp.md`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Accent {
     /// Lime.
@@ -64,7 +66,7 @@ pub enum Accent {
 }
 
 /// The accent colour, remembered per theme (7.9).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default)]
 pub struct Accents {
     /// In the dark theme.
@@ -83,7 +85,9 @@ impl Default for Accents {
 }
 
 /// Spacing of the user interface.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Density {
     /// Tight.
@@ -94,7 +98,9 @@ pub enum Density {
 }
 
 /// Unit of lengths shown and typed.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Units {
     /// Millimetres (default).
@@ -109,7 +115,7 @@ pub enum Units {
 }
 
 /// Keyboard shortcuts.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Keymap {
     /// The standard keymap (default).
@@ -122,7 +128,9 @@ pub enum Keymap {
 }
 
 /// What the rulers measure from.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum RulerBox {
     /// The sheet (default).
@@ -135,7 +143,9 @@ pub enum RulerBox {
 }
 
 /// Which corner is zero.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum RulerCorner {
     /// Bottom left (default).
@@ -146,7 +156,9 @@ pub enum RulerCorner {
 }
 
 /// Origin of the rulers.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(default)]
 pub struct RulerOrigin {
     /// Box measured from.
@@ -157,7 +169,7 @@ pub struct RulerOrigin {
 }
 
 /// Severity a user gives an issue code.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SeverityOverride {
     /// Error.
@@ -171,7 +183,7 @@ pub enum SeverityOverride {
 }
 
 /// The program settings.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default)]
 pub struct Settings {
     /// Language; `None` follows the system, else English.

@@ -28,11 +28,11 @@ spork-model.workspace = true
 spork-pdf = { path = "../spork-pdf" }
 spork-qpdf = { path = "../spork-qpdf" }
 spork-render = { path = "../spork-render" }
+spork-session = { path = "../spork-session" }
 tempfile.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-spork-session = { path = "../spork-session" }
 tempfile.workspace = true
 
 [lints]

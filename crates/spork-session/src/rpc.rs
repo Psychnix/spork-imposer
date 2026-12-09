@@ -27,7 +27,7 @@ use crate::tasks::{TaskId, TaskInfo, TaskOutcome, TaskSpec};
 use crate::view::{ViewChange, ViewState};
 
 /// A request to the session.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "method", content = "params", rename_all = "snake_case")]
 pub enum Request {
     /// Lists the open documents.
@@ -238,7 +238,7 @@ pub enum Request {
 }
 
 /// A part of the job that the user interface subscribes to (plan 3.4).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Slice {
     /// The whole job (small jobs, tests, export).
@@ -314,7 +314,7 @@ impl Slice {
 }
 
 /// Content of a slice.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SliceData {
     /// The whole job.
@@ -413,7 +413,7 @@ pub enum SliceData {
 }
 
 /// An open document as listed.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DocumentInfo {
     /// Document.
@@ -434,7 +434,7 @@ pub struct DocumentInfo {
 }
 
 /// The answer to a request.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Response {
     /// Open documents.
@@ -550,7 +550,7 @@ pub enum Response {
 }
 
 /// The state of a source's file.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SourceCheck {
     /// Source.
@@ -562,7 +562,9 @@ pub struct SourceCheck {
 }
 
 /// A layer of the library.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum LibraryLayer {
     /// Shipped with the program, read-only.
@@ -594,7 +596,7 @@ impl From<LibraryLayer> for Layer {
 }
 
 /// An asset in a list.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AssetInfo {
     /// Asset.
@@ -610,7 +612,7 @@ pub struct AssetInfo {
 }
 
 /// A job template in a list.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TemplateInfo {
     /// Id.
@@ -626,7 +628,7 @@ pub struct TemplateInfo {
 }
 
 /// Something that happened, for all subscribers (all windows, remote clients).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum Event {
     /// The job changed.
@@ -710,7 +712,7 @@ pub enum Event {
 }
 
 /// A failed request.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RpcError {
     /// Stable code (`session-error-<code>` in Fluent).
