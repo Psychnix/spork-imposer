@@ -31,6 +31,14 @@ issue-w-gang-item-left-out = { $product } fehlt in der Sammelform: { $cause ->
     [duplicate] Das Produkt steht schon in einem anderen Eintrag.
     [hidden] Alle seine Nutzen sind ausgeblendet; mehr Auflage hilft nicht.
 }
+issue-w-export-incomplete = { $format } enthält nicht alle Angaben: { $what ->
+    [media] Es ist kein Papier angegeben.
+    [device] Es ist keine Druckmaschine angegeben.
+    [fold_catalog] Das Falzschema hat keine Nummer im Falzkatalog.
+    [cut_plan] Für den Bogen gibt es keinen Schnittplan.
+    [fold] Das Layout hat kein Falzschema.
+   *[other] { $what }
+}
 issue-w-pdfx-not-labeled = Die Ausgabe wird nicht als { $standard } gekennzeichnet: { $reason ->
     [output_intent] Es gibt keine Ausgabebedingung.
     [intent_color] Die Ausgabebedingung hat den Farbraum { $color }; die Norm verlangt CMYK oder Grau.

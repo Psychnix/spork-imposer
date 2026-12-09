@@ -8,5 +8,21 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[dependencies]
+spork-model.workspace = true
+spork-geom.workspace = true
+spork-expr.workspace = true
+serde.workspace = true
+crc32fast.workspace = true
+minijinja.workspace = true
+libm.workspace = true
+
+[dev-dependencies]
+spork-engine = { path = "../spork-engine" }
+spork-library.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+uuid.workspace = true
+
 [lints]
 workspace = true

@@ -51,6 +51,9 @@ unic-langid = "0.9"
 proptest = "1.12"
 pdf-writer = "0.15"
 png = "0.18"
+# ZIP checksums for the XJDF package; HTML report templates (spork-exports).
+crc32fast = "1"
+minijinja = { version = "2", default-features = false, features = ["builtins", "adjacent_loop_items"] }
 tiff = "0.11"
 miniz_oxide = "0.8"
 harfrust = "0.15"

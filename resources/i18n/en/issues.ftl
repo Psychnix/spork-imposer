@@ -31,6 +31,14 @@ issue-w-gang-item-left-out = { $product } is missing from the gang run: { $cause
     [duplicate] The product is already in another item.
     [hidden] All of its slots are hidden; a longer run does not help.
 }
+issue-w-export-incomplete = { $format } lacks some data: { $what ->
+    [media] No paper is set.
+    [device] No press is set.
+    [fold_catalog] The fold scheme has no fold catalog number.
+    [cut_plan] The sheet has no cut plan.
+    [fold] The layout has no fold scheme.
+   *[other] { $what }
+}
 issue-w-pdfx-not-labeled = The output is not labelled { $standard }: { $reason ->
     [output_intent] There is no output intent.
     [intent_color] The output intent has the colour space { $color }; the standard requires CMYK or grey.

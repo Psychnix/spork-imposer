@@ -10,6 +10,7 @@ pub mod analysis;
 pub mod common;
 pub mod compose;
 pub mod data;
+pub mod drawing;
 pub mod imposed;
 pub mod issue;
 pub mod job;
@@ -18,6 +19,7 @@ pub mod library;
 pub mod marks;
 pub mod migrate;
 pub mod output;
+pub mod schema;
 pub mod suggest;
 pub mod validate;
 
