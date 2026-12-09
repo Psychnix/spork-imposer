@@ -1,36 +1,34 @@
 %!PS-Adobe-3.0
 %%CIP3-File Version 3.0
 CIP3BeginSheet
-(Test perfect-sections) CIP3AdmJobName
-(A-2026-0042) CIP3AdmJobCode
-(Spork Imposer) CIP3AdmMake
-(Spork Imposer 0.0.0-test) CIP3AdmSoftware
-(2026-12-09T16:30:00+01:00) CIP3AdmCreationTime
-(L1-S1) CIP3AdmSheetName
-[ 0 0 1984.252 1417.323 ] CIP3AdmPSExtent
-[ 0 0 1984.252 1417.323 ] CIP3AdmPaperExtent
-[ 1 0 0 1 0 0 ] CIP3AdmPaperTrf
-0.1 CIP3AdmPaperThickness
-115 CIP3AdmPaperGrammage
-102 CIP3AdmPrintVolume
+/CIP3AdmJobName (Test perfect-sections) def
+/CIP3AdmJobCode (A-2026-0042) def
+/CIP3AdmMake (Spork Imposer) def
+/CIP3AdmSoftware (Spork Imposer 0.0.0-test) def
+/CIP3AdmCreationTime (2026-12-09T16:30:00+01:00) def
+/CIP3AdmSheetName (L1-S1) def
+/CIP3AdmPSExtent [ 1984.252 1417.323 ] def
+/CIP3AdmPaperExtent [ 1984.252 1417.323 ] def
+/CIP3AdmPaperTrf [ 1 0 0 1 0 0 ] def
+/CIP3AdmPaperThickness 0.1 def
+/CIP3AdmPaperGrammage 115 def
+/CIP3AdmPrintVolume 102 def
 CIP3BeginFront
 CIP3EndFront
 CIP3BeginBack
 CIP3EndBack
 CIP3BeginCutData
 CIP3BeginCutBlock
-[ 1 0 0 1 121.89 114.803 ] CIP3BlockTrf
-[ 1740.472 1207.559 ] CIP3BlockSize
-1 CIP3BlockElementType
-(Sig1) CIP3BlockName
-/CutBlock CIP3BlockType
+/CIP3BlockTrf [ 1 0 0 1 121.89 114.803 ] def
+/CIP3BlockSize [ 1740.472 1207.559 ] def
+/CIP3BlockElementType 1 def
+/CIP3BlockName (Sig1) def
+/CIP3BlockType /CutBlock def
 CIP3EndCutBlock
 CIP3EndCutData
 CIP3BeginFoldProcedures
-[ 121.89 114.803 1862.362 1322.362 ] CIP3FoldSheetIn
-[ /Vertical 870.236 /Under ] CIP3FoldProc
-[ /Horizontal 603.78 /Under ] CIP3FoldProc
-[ /Vertical 435.118 /Under ] CIP3FoldProc
+/CIP3FoldSheetIn [ 1740.472 1207.559 ] def
+/CIP3FoldProc [ /Left 870.236 /Down /Front 603.78 /Down /Left 435.118 /Up ] def
 CIP3EndFoldProcedures
 CIP3EndSheet
 %%CIP3EndOfFile

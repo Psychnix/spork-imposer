@@ -18,19 +18,40 @@ fn text(bytes: &[u8]) -> String {
     String::from_utf8(bytes.to_vec()).expect("UTF-8")
 }
 
-/// The numbers of an `[ … ]` array in the line that ends with `key`.
+/// The numbers of the array defined as `key`: lines `/key [ … ] def`.
 fn array_of(file: &str, key: &str) -> Vec<Vec<f64>> {
+    let prefix = format!("/{key} [");
     file.lines()
-        .filter(|l| l.ends_with(&format!("] {key}")))
-        .map(|l| {
-            let inner = l
-                .trim_end_matches(key)
-                .trim()
-                .trim_matches(|c| c == '[' || c == ']');
+        .filter_map(|l| l.strip_prefix(&prefix))
+        .map(|rest| {
+            let inner = rest.strip_suffix("] def").expect("array definition");
             inner
                 .split_whitespace()
                 .map(|n| n.parse().expect("number"))
                 .collect()
+        })
+        .collect()
+}
+
+/// The fold triples `/From travel /To` of the procedure in `file`.
+fn fold_ops(file: &str) -> Vec<(String, f64, String)> {
+    let line = file
+        .lines()
+        .find_map(|l| l.strip_prefix("/CIP3FoldProc [ "))
+        .and_then(|rest| rest.strip_suffix(" ] def"))
+        .expect("fold procedure");
+    let words: Vec<&str> = line.split_whitespace().collect();
+    assert_eq!(words.len() % 3, 0, "{line}");
+    words
+        .chunks(3)
+        .map(|w| {
+            assert!(matches!(w[0], "/Left" | "/Front"), "{line}");
+            assert!(matches!(w[2], "/Up" | "/Down"), "{line}");
+            (
+                w[0].to_owned(),
+                w[1].parse().expect("travel"),
+                w[2].to_owned(),
+            )
         })
         .collect()
 }
@@ -88,6 +109,25 @@ fn keywords_balance_and_framing_is_exact() {
                 }
             }
             assert!(stack.is_empty(), "{name}: {stack:?}");
+            // Every other line defines an attribute with `def`, each key once per scope.
+            let mut scopes: Vec<BTreeSet<String>> = vec![BTreeSet::new()];
+            for line in file.lines().skip(2) {
+                if line.starts_with("CIP3Begin") {
+                    scopes.push(BTreeSet::new());
+                } else if line.starts_with("CIP3End") {
+                    if line != "CIP3EndOfFile" {
+                        scopes.pop();
+                    }
+                } else if line != "%%CIP3EndOfFile" {
+                    let key = line
+                        .strip_prefix("/CIP3")
+                        .and_then(|rest| line.strip_suffix(" def").map(|_| rest))
+                        .and_then(|rest| rest.split_whitespace().next())
+                        .unwrap_or_else(|| panic!("{name}: not a definition: {line}"));
+                    let scope = scopes.last_mut().expect("scope");
+                    assert!(scope.insert(key.to_owned()), "{name}: {key} twice");
+                }
+            }
             assert_eq!(file.matches("CIP3BeginSheet\n").count(), 1);
             assert_eq!(file.matches("CIP3BeginFront\n").count(), 1);
         }
@@ -168,11 +208,11 @@ fn cut_blocks_cover_every_piece_exactly_once() {
                 }
             }
             assert_eq!(
-                file.matches("1 CIP3BlockElementType\n").count(),
+                file.matches("/CIP3BlockElementType 1 def\n").count(),
                 blocks.len()
             );
             assert_eq!(
-                file.matches("/CutBlock CIP3BlockType\n").count(),
+                file.matches("/CIP3BlockType /CutBlock def\n").count(),
                 blocks.len()
             );
         }
@@ -187,28 +227,38 @@ fn administrative_data_and_sides() {
     let saddle = find("saddle-16");
     let first = &saddle.imposed.sheets[0];
     let file = text(&ppf::sheet(&saddle.input(), &first.id).bytes);
-    assert!(file.contains("(Test saddle-16) CIP3AdmJobName\n"));
-    assert!(file.contains("(A-2026-0042) CIP3AdmJobCode\n"));
-    assert!(file.contains("(Spork Imposer) CIP3AdmMake\n"));
-    assert!(file.contains("(Spork Imposer 0.0.0-test) CIP3AdmSoftware\n"));
-    assert!(file.contains("(2026-12-09T16:30:00+01:00) CIP3AdmCreationTime\n"));
-    assert!(file.contains("(L1-S1) CIP3AdmSheetName\n"));
-    assert!(file.contains("0.1 CIP3AdmPaperThickness\n"));
-    assert!(file.contains("115 CIP3AdmPaperGrammage\n"));
-    assert!(file.contains(&format!("{} CIP3AdmPrintVolume\n", first.run_length)));
+    assert!(file.contains("/CIP3AdmJobName (Test saddle-16) def\n"));
+    assert!(file.contains("/CIP3AdmJobCode (A-2026-0042) def\n"));
+    assert!(file.contains("/CIP3AdmMake (Spork Imposer) def\n"));
+    assert!(file.contains("/CIP3AdmSoftware (Spork Imposer 0.0.0-test) def\n"));
+    assert!(file.contains("/CIP3AdmCreationTime (2026-12-09T16:30:00+01:00) def\n"));
+    assert!(file.contains("/CIP3AdmSheetName (L1-S1) def\n"));
+    assert!(file.contains("/CIP3AdmPaperThickness 0.1 def\n"));
+    assert!(file.contains("/CIP3AdmPaperGrammage 115 def\n"));
+    assert!(file.contains(&format!("/CIP3AdmPrintVolume {} def\n", first.run_length)));
     // Work and back: both sides, no previews.
     assert!(first.back.is_some());
     assert!(file.contains("CIP3BeginBack\nCIP3EndBack\n"));
     assert!(file.contains("CIP3BeginFront\nCIP3EndFront\n"));
     assert!(!file.to_lowercase().contains("preview"));
-    // Two folds of the 8-page scheme.
-    assert_eq!(file.matches("CIP3FoldProc\n").count(), 2);
+    // One procedure with the two folds of the 8-page scheme: the block is halved across and
+    // then along, both times at the middle of the packet.
     assert!(file.contains("CIP3BeginFoldProcedures\n"));
-    let extent = array_of(&file, "CIP3AdmPaperExtent");
-    let r = first.paper_rect;
-    assert_eq!(extent.len(), 1);
-    for (got, want) in extent[0].iter().zip([r.x0, r.y0, r.x1, r.y1]) {
-        assert!((got - want).abs() <= 0.0005, "{got} vs {want}");
+    let ops = fold_ops(&file);
+    let block = &array_of(&file, "CIP3BlockSize")[0];
+    assert_eq!(array_of(&file, "CIP3FoldSheetIn"), vec![block.clone()]);
+    assert_eq!(ops.len(), 2);
+    assert_eq!(ops[0].0, "/Front");
+    assert!((ops[0].1 - block[1] / 2.0).abs() <= 0.001, "{ops:?}");
+    assert_eq!(ops[1].0, "/Left");
+    assert!((ops[1].1 - block[0] / 2.0).abs() <= 0.001, "{ops:?}");
+    for key in ["CIP3AdmPaperExtent", "CIP3AdmPSExtent"] {
+        let extent = array_of(&file, key);
+        let r = first.paper_rect;
+        assert_eq!(extent.len(), 1);
+        for (got, want) in extent[0].iter().zip([r.width(), r.height()]) {
+            assert!((got - want).abs() <= 0.0005, "{key}: {got} vs {want}");
+        }
     }
 
     // Sheets with different fold schemes get their own folds.
@@ -222,12 +272,8 @@ fn administrative_data_and_sides() {
             .find(|s| s.sheet == sheet.id)
             .expect("signature");
         let scheme = &sections.job.library.fold_schemes[sig.fold_scheme.as_ref().expect("scheme")];
-        assert_eq!(
-            file.matches("CIP3FoldProc\n").count(),
-            scheme.folds.len(),
-            "{}",
-            scheme.id
-        );
+        assert_eq!(file.matches("/CIP3FoldProc ").count(), 1, "{}", scheme.id);
+        assert_eq!(fold_ops(&file).len(), scheme.folds.len(), "{}", scheme.id);
     }
 
     // Cards: no folds, one block per card, simplex.
@@ -268,7 +314,7 @@ fn special_characters_in_the_job_name_are_escaped() {
     };
     let file = text(&ppf::sheet(&input, &case.imposed.sheets[0].id).bytes);
     assert!(
-        file.contains("(Gr\\303\\266\\303\\237e \\(A\\) \\\\ Test) CIP3AdmJobName\n"),
+        file.contains("/CIP3AdmJobName (Gr\\303\\266\\303\\237e \\(A\\) \\\\ Test) def\n"),
         "{file}"
     );
     // No raw non-ASCII byte is left in the file.
