@@ -1,0 +1,26 @@
+%!PS-Adobe-3.0
+%%CIP3-File Version 3.0
+CIP3BeginSheet
+(Test tiles) CIP3AdmJobName
+(A-2026-0042) CIP3AdmJobCode
+(Spork Imposer) CIP3AdmMake
+(Spork Imposer 0.0.0-test) CIP3AdmSoftware
+(2026-12-09T16:30:00+01:00) CIP3AdmCreationTime
+(L1-S1) CIP3AdmSheetName
+[ 0 0 1190.551 841.89 ] CIP3AdmPSExtent
+[ 0 0 1190.551 841.89 ] CIP3AdmPaperExtent
+[ 1 0 0 1 0 0 ] CIP3AdmPaperTrf
+1 CIP3AdmPrintVolume
+CIP3BeginFront
+CIP3EndFront
+CIP3BeginCutData
+CIP3BeginCutBlock
+[ 1 0 0 1 160.157 115.866 ] CIP3BlockTrf
+[ 870.236 624.331 ] CIP3BlockSize
+1 CIP3BlockElementType
+(Piece1) CIP3BlockName
+/CutBlock CIP3BlockType
+CIP3EndCutBlock
+CIP3EndCutData
+CIP3EndSheet
+%%CIP3EndOfFile

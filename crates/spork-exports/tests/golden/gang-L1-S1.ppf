@@ -1,0 +1,65 @@
+%!PS-Adobe-3.0
+%%CIP3-File Version 3.0
+CIP3BeginSheet
+(Test gang) CIP3AdmJobName
+(A-2026-0042) CIP3AdmJobCode
+(Spork Imposer) CIP3AdmMake
+(Spork Imposer 0.0.0-test) CIP3AdmSoftware
+(2026-12-09T16:30:00+01:00) CIP3AdmCreationTime
+(L1-S1) CIP3AdmSheetName
+[ 0 0 1275.591 907.087 ] CIP3AdmPSExtent
+[ 0 0 1275.591 907.087 ] CIP3AdmPaperExtent
+[ 1 0 0 1 0 0 ] CIP3AdmPaperTrf
+0.1 CIP3AdmPaperThickness
+115 CIP3AdmPaperGrammage
+200 CIP3AdmPrintVolume
+CIP3BeginFront
+CIP3EndFront
+CIP3BeginBack
+CIP3EndBack
+CIP3BeginCutData
+CIP3BeginCutBlock
+[ 1 0 0 1 34.016 15.591 ] CIP3BlockTrf
+[ 595.276 280.63 ] CIP3BlockSize
+1 CIP3BlockElementType
+(Piece1) CIP3BlockName
+/CutBlock CIP3BlockType
+CIP3EndCutBlock
+CIP3BeginCutBlock
+[ 1 0 0 1 646.299 15.591 ] CIP3BlockTrf
+[ 595.276 280.63 ] CIP3BlockSize
+1 CIP3BlockElementType
+(Piece2) CIP3BlockName
+/CutBlock CIP3BlockType
+CIP3EndCutBlock
+CIP3BeginCutBlock
+[ 1 0 0 1 34.016 313.228 ] CIP3BlockTrf
+[ 595.276 280.63 ] CIP3BlockSize
+1 CIP3BlockElementType
+(Piece3) CIP3BlockName
+/CutBlock CIP3BlockType
+CIP3EndCutBlock
+CIP3BeginCutBlock
+[ 1 0 0 1 646.299 313.228 ] CIP3BlockTrf
+[ 595.276 280.63 ] CIP3BlockSize
+1 CIP3BlockElementType
+(Piece4) CIP3BlockName
+/CutBlock CIP3BlockType
+CIP3EndCutBlock
+CIP3BeginCutBlock
+[ 1 0 0 1 34.016 610.866 ] CIP3BlockTrf
+[ 595.276 280.63 ] CIP3BlockSize
+1 CIP3BlockElementType
+(Piece5) CIP3BlockName
+/CutBlock CIP3BlockType
+CIP3EndCutBlock
+CIP3BeginCutBlock
+[ 1 0 0 1 646.299 610.866 ] CIP3BlockTrf
+[ 595.276 280.63 ] CIP3BlockSize
+1 CIP3BlockElementType
+(Piece6) CIP3BlockName
+/CutBlock CIP3BlockType
+CIP3EndCutBlock
+CIP3EndCutData
+CIP3EndSheet
+%%CIP3EndOfFile

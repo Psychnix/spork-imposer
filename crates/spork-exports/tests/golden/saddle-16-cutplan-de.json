@@ -1,0 +1,1458 @@
+{
+  "title": "Schnittplan Test saddle-16",
+  "pages": [
+    {
+      "size": {
+        "w": 841.89,
+        "h": 595.276
+      },
+      "items": [
+        {
+          "kind": "text",
+          "text": "Schnittplan Test saddle-16",
+          "at": {
+            "x": 28.35,
+            "y": 554.926
+          },
+          "size": 14.0,
+          "angle": 0.0,
+          "anchor": "start",
+          "bold": true,
+          "color": {
+            "kind": "gray",
+            "level": 0.0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "Bogen: L1-S1 L1-S2",
+          "at": {
+            "x": 28.35,
+            "y": 539.926
+          },
+          "size": 9.0,
+          "angle": 0.0,
+          "anchor": "start",
+          "bold": false,
+          "color": {
+            "kind": "gray",
+            "level": 0.0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "Schnitte: 4    Wendungen: 1",
+          "at": {
+            "x": 28.35,
+            "y": 526.926
+          },
+          "size": 9.0,
+          "angle": 0.0,
+          "anchor": "start",
+          "bold": false,
+          "color": {
+            "kind": "gray",
+            "level": 0.0
+          }
+        },
+        {
+          "kind": "path",
+          "path": [
+            {
+              "op": "move_to",
+              "to": {
+                "x": 623.54,
+                "y": 553.926
+              }
+            },
+            {
+              "op": "line_to",
+              "to": {
+                "x": 633.54,
+                "y": 553.926
+              }
+            },
+            {
+              "op": "line_to",
+              "to": {
+                "x": 633.54,
+                "y": 561.926
+              }
+            },
+            {
+              "op": "line_to",
+              "to": {
+                "x": 623.54,
+                "y": 561.926
+              }
+            },
+            {
+              "op": "close"
+            }
+          ],
+          "stroke": {
+            "color": {
+              "kind": "gray",
+              "level": 0.0
+            },
+            "width": 0.4
+          },
+          "fill": {
+            "kind": "gray",
+            "level": 1.0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "Nutzen",
+          "at": {
+            "x": 639.54,
+            "y": 554.926
+          },
+          "size": 8.0,
+          "angle": 0.0,
+          "anchor": "start",
+          "bold": false,
+          "color": {
+            "kind": "gray",
+            "level": 0.0
+          }
+        },
+        {
+          "kind": "path",
+          "path": [
+            {
+              "op": "move_to",
+              "to": {
+                "x": 623.54,
+                "y": 540.926
+              }
+            },
+            {
+              "op": "line_to",
+              "to": {
+                "x": 633.54,
+                "y": 540.926
+              }
+            },
+            {
+              "op": "line_to",
+              "to": {
+                "x": 633.54,
+                "y": 548.926
+              }
+            },
+            {
+              "op": "line_to",
+              "to": {
+                "x": 623.54,
+                "y": 548.926
+              }
+            },
+            {
+              "op": "close"
+            }
+          ],
+          "stroke": {
+            "color": {
+              "kind": "gray",
+              "level": 0.0
+            },
+            "width": 0.4
+          },
+          "fill": {
+            "kind": "gray",
+            "level": 0.86
+          }
+        },
+        {
+          "kind": "text",
+          "text": "Abfall",
+          "at": {
+            "x": 639.54,
+            "y": 541.926
+          },
+          "size": 8.0,
+          "angle": 0.0,
+          "anchor": "start",
+          "bold": false,
+          "color": {
+            "kind": "gray",
+            "level": 0.0
+          }
+        },
+        {
+          "kind": "path",
+          "path": [
+            {
+              "op": "move_to",
+              "to": {
+                "x": 633.04,
+                "y": 531.926
+              }
+            },
+            {
+              "op": "curve_to",
+              "c1": {
+                "x": 633.04,
+                "y": 534.411
+              },
+              "c2": {
+                "x": 631.025,
+                "y": 536.426
+              },
+              "to": {
+                "x": 628.54,
+                "y": 536.426
+              }
+            },
+            {
+              "op": "curve_to",
+              "c1": {
+                "x": 626.055,
+                "y": 536.426
+              },
+              "c2": {
+                "x": 624.04,
+                "y": 534.411
+              },
+              "to": {
+                "x": 624.04,
+                "y": 531.926
+              }
+            },
+            {
+              "op": "curve_to",
+              "c1": {
+                "x": 624.04,
+                "y": 529.441
+              },
+              "c2": {
+                "x": 626.055,
+                "y": 527.426
+              },
+              "to": {
+                "x": 628.54,
+                "y": 527.426
+              }
+            },
+            {
+              "op": "curve_to",
+              "c1": {
+                "x": 631.025,
+                "y": 527.426
+              },
+              "c2": {
+                "x": 633.04,
+                "y": 529.441
+              },
+              "to": {
+                "x": 633.04,
+                "y": 531.926
+              }
+            },
+            {
+              "op": "close"
+            }
+          ],
+          "stroke": {
+            "color": {
+              "kind": "gray",
+              "level": 0.0
+            },
+            "width": 0.4
+          },
+          "fill": {
+            "kind": "rgb",
+            "r": 1.0,
+            "g": 0.82,
+            "b": 0.35
+          }
+        },
+        {
+          "kind": "text",
+          "text": "Vor dem Schnitt gewendet",
+          "at": {
+            "x": 639.54,
+            "y": 528.926
+          },
+          "size": 8.0,
+          "angle": 0.0,
+          "anchor": "start",
+          "bold": false,
+          "color": {
+            "kind": "gray",
+            "level": 0.0
+          }
+        },
+        {
+          "kind": "path",
+          "path": [
+            {
+              "op": "move_to",
+              "to": {
+                "x": 139.992,
+                "y": 89.85
+              }
+            },
+            {
+              "op": "line_to",
+              "to": {
+                "x": 716.898,
+                "y": 89.85
+              }
+            },
+            {
+              "op": "line_to",
+              "to": {
+                "x": 716.898,
+                "y": 501.926
+              }
+            },
+            {
+              "op": "line_to",
+              "to": {
+                "x": 139.992,
+                "y": 501.926
+              }
+            },
+            {
+              "op": "close"
+            }
+          ],
+          "stroke": {
+            "color": {
+              "kind": "gray",
+              "level": 0.0
+            },
+            "width": 0.8
+          },
+          "fill": {
+            "kind": "gray",
+            "level": 0.86
+          }
+        },
+        {
+          "kind": "path",
+          "path": [
+            {
+              "op": "move_to",
+              "to": {
+                "x": 306.471,
+                "y": 123.228
+              }
+            },
+            {
+              "op": "line_to",
+              "to": {
+                "x": 428.445,
+                "y": 123.228
+              }
+            },
+            {
+              "op": "line_to",
+              "to": {
+                "x": 428.445,
+                "y": 296.3
+              }
+            },
+            {
+              "op": "line_to",
+              "to": {
+                "x": 306.471,
+                "y": 296.3
+              }
+            },
+            {
+              "op": "close"
+            }
+          ],
+          "stroke": {
+            "color": {
+              "kind": "gray",
+              "level": 0.35
+            },
+            "width": 0.4
+          },
+          "fill": {
+            "kind": "gray",
+            "level": 1.0
+          }
+        },
+        {
+          "kind": "path",
+          "path": [
+            {
+              "op": "move_to",
+              "to": {
+                "x": 428.445,
+                "y": 123.228
+              }
+            },
+            {
+              "op": "line_to",
+              "to": {
+                "x": 550.419,
+                "y": 123.228
+              }
+            },
+            {
+              "op": "line_to",
+              "to": {
+                "x": 550.419,
+                "y": 296.3
+              }
+            },
+            {
+              "op": "line_to",
+              "to": {
+                "x": 428.445,
+                "y": 296.3
+              }
+            },
+            {
+              "op": "close"
+            }
+          ],
+          "stroke": {
+            "color": {
+              "kind": "gray",
+              "level": 0.35
+            },
+            "width": 0.4
+          },
+          "fill": {
+            "kind": "gray",
+            "level": 1.0
+          }
+        },
+        {
+          "kind": "path",
+          "path": [
+            {
+              "op": "move_to",
+              "to": {
+                "x": 306.471,
+                "y": 301.245
+              }
+            },
+            {
+              "op": "line_to",
+              "to": {
+                "x": 428.445,
+                "y": 301.245
+              }
+            },
+            {
+              "op": "line_to",
+              "to": {
+                "x": 428.445,
+                "y": 474.317
+              }
+            },
+            {
+              "op": "line_to",
+              "to": {
+                "x": 306.471,
+                "y": 474.317
+              }
+            },
+            {
+              "op": "close"
+            }
+          ],
+          "stroke": {
+            "color": {
+              "kind": "gray",
+              "level": 0.35
+            },
+            "width": 0.4
+          },
+          "fill": {
+            "kind": "gray",
+            "level": 1.0
+          }
+        },
+        {
+          "kind": "path",
+          "path": [
+            {
+              "op": "move_to",
+              "to": {
+                "x": 428.445,
+                "y": 301.245
+              }
+            },
+            {
+              "op": "line_to",
+              "to": {
+                "x": 550.419,
+                "y": 301.245
+              }
+            },
+            {
+              "op": "line_to",
+              "to": {
+                "x": 550.419,
+                "y": 474.317
+              }
+            },
+            {
+              "op": "line_to",
+              "to": {
+                "x": 428.445,
+                "y": 474.317
+              }
+            },
+            {
+              "op": "close"
+            }
+          ],
+          "stroke": {
+            "color": {
+              "kind": "gray",
+              "level": 0.35
+            },
+            "width": 0.4
+          },
+          "fill": {
+            "kind": "gray",
+            "level": 1.0
+          }
+        },
+        {
+          "kind": "path",
+          "path": [
+            {
+              "op": "move_to",
+              "to": {
+                "x": 302.35,
+                "y": 89.85
+              }
+            },
+            {
+              "op": "line_to",
+              "to": {
+                "x": 302.35,
+                "y": 501.926
+              }
+            }
+          ],
+          "stroke": {
+            "color": {
+              "kind": "rgb",
+              "r": 0.85,
+              "g": 0.0,
+              "b": 0.0
+            },
+            "width": 0.6
+          }
+        },
+        {
+          "kind": "path",
+          "path": [
+            {
+              "op": "move_to",
+              "to": {
+                "x": 307.85,
+                "y": 509.426
+              }
+            },
+            {
+              "op": "curve_to",
+              "c1": {
+                "x": 307.85,
+                "y": 512.464
+              },
+              "c2": {
+                "x": 305.387,
+                "y": 514.926
+              },
+              "to": {
+                "x": 302.35,
+                "y": 514.926
+              }
+            },
+            {
+              "op": "curve_to",
+              "c1": {
+                "x": 299.312,
+                "y": 514.926
+              },
+              "c2": {
+                "x": 296.85,
+                "y": 512.464
+              },
+              "to": {
+                "x": 296.85,
+                "y": 509.426
+              }
+            },
+            {
+              "op": "curve_to",
+              "c1": {
+                "x": 296.85,
+                "y": 506.388
+              },
+              "c2": {
+                "x": 299.312,
+                "y": 503.926
+              },
+              "to": {
+                "x": 302.35,
+                "y": 503.926
+              }
+            },
+            {
+              "op": "curve_to",
+              "c1": {
+                "x": 305.387,
+                "y": 503.926
+              },
+              "c2": {
+                "x": 307.85,
+                "y": 506.388
+              },
+              "to": {
+                "x": 307.85,
+                "y": 509.426
+              }
+            },
+            {
+              "op": "close"
+            }
+          ],
+          "stroke": {
+            "color": {
+              "kind": "gray",
+              "level": 0.0
+            },
+            "width": 0.5
+          },
+          "fill": {
+            "kind": "gray",
+            "level": 1.0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "1",
+          "at": {
+            "x": 302.35,
+            "y": 507.126
+          },
+          "size": 6.5,
+          "angle": 0.0,
+          "anchor": "middle",
+          "bold": true,
+          "color": {
+            "kind": "gray",
+            "level": 0.0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "503",
+          "at": {
+            "x": 304.55,
+            "y": 295.888
+          },
+          "size": 5.0,
+          "angle": 90.0,
+          "anchor": "middle",
+          "bold": false,
+          "color": {
+            "kind": "gray",
+            "level": 0.0
+          }
+        },
+        {
+          "kind": "path",
+          "path": [
+            {
+              "op": "move_to",
+              "to": {
+                "x": 554.54,
+                "y": 89.85
+              }
+            },
+            {
+              "op": "line_to",
+              "to": {
+                "x": 554.54,
+                "y": 501.926
+              }
+            }
+          ],
+          "stroke": {
+            "color": {
+              "kind": "rgb",
+              "r": 0.85,
+              "g": 0.0,
+              "b": 0.0
+            },
+            "width": 0.6
+          }
+        },
+        {
+          "kind": "path",
+          "path": [
+            {
+              "op": "move_to",
+              "to": {
+                "x": 560.04,
+                "y": 509.426
+              }
+            },
+            {
+              "op": "curve_to",
+              "c1": {
+                "x": 560.04,
+                "y": 512.464
+              },
+              "c2": {
+                "x": 557.578,
+                "y": 514.926
+              },
+              "to": {
+                "x": 554.54,
+                "y": 514.926
+              }
+            },
+            {
+              "op": "curve_to",
+              "c1": {
+                "x": 551.503,
+                "y": 514.926
+              },
+              "c2": {
+                "x": 549.04,
+                "y": 512.464
+              },
+              "to": {
+                "x": 549.04,
+                "y": 509.426
+              }
+            },
+            {
+              "op": "curve_to",
+              "c1": {
+                "x": 549.04,
+                "y": 506.388
+              },
+              "c2": {
+                "x": 551.503,
+                "y": 503.926
+              },
+              "to": {
+                "x": 554.54,
+                "y": 503.926
+              }
+            },
+            {
+              "op": "curve_to",
+              "c1": {
+                "x": 557.578,
+                "y": 503.926
+              },
+              "c2": {
+                "x": 560.04,
+                "y": 506.388
+              },
+              "to": {
+                "x": 560.04,
+                "y": 509.426
+              }
+            },
+            {
+              "op": "close"
+            }
+          ],
+          "stroke": {
+            "color": {
+              "kind": "gray",
+              "level": 0.0
+            },
+            "width": 0.5
+          },
+          "fill": {
+            "kind": "gray",
+            "level": 1.0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "2",
+          "at": {
+            "x": 554.54,
+            "y": 507.126
+          },
+          "size": 6.5,
+          "angle": 0.0,
+          "anchor": "middle",
+          "bold": true,
+          "color": {
+            "kind": "gray",
+            "level": 0.0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "197",
+          "at": {
+            "x": 556.74,
+            "y": 295.888
+          },
+          "size": 5.0,
+          "angle": 90.0,
+          "anchor": "middle",
+          "bold": false,
+          "color": {
+            "kind": "gray",
+            "level": 0.0
+          }
+        },
+        {
+          "kind": "path",
+          "path": [
+            {
+              "op": "move_to",
+              "to": {
+                "x": 302.35,
+                "y": 119.932
+              }
+            },
+            {
+              "op": "line_to",
+              "to": {
+                "x": 554.54,
+                "y": 119.932
+              }
+            }
+          ],
+          "stroke": {
+            "color": {
+              "kind": "rgb",
+              "r": 0.85,
+              "g": 0.0,
+              "b": 0.0
+            },
+            "width": 0.6
+          }
+        },
+        {
+          "kind": "path",
+          "path": [
+            {
+              "op": "move_to",
+              "to": {
+                "x": 137.992,
+                "y": 119.932
+              }
+            },
+            {
+              "op": "curve_to",
+              "c1": {
+                "x": 137.992,
+                "y": 122.969
+              },
+              "c2": {
+                "x": 135.529,
+                "y": 125.432
+              },
+              "to": {
+                "x": 132.492,
+                "y": 125.432
+              }
+            },
+            {
+              "op": "curve_to",
+              "c1": {
+                "x": 129.454,
+                "y": 125.432
+              },
+              "c2": {
+                "x": 126.992,
+                "y": 122.969
+              },
+              "to": {
+                "x": 126.992,
+                "y": 119.932
+              }
+            },
+            {
+              "op": "curve_to",
+              "c1": {
+                "x": 126.992,
+                "y": 116.894
+              },
+              "c2": {
+                "x": 129.454,
+                "y": 114.432
+              },
+              "to": {
+                "x": 132.492,
+                "y": 114.432
+              }
+            },
+            {
+              "op": "curve_to",
+              "c1": {
+                "x": 135.529,
+                "y": 114.432
+              },
+              "c2": {
+                "x": 137.992,
+                "y": 116.894
+              },
+              "to": {
+                "x": 137.992,
+                "y": 119.932
+              }
+            },
+            {
+              "op": "close"
+            }
+          ],
+          "stroke": {
+            "color": {
+              "kind": "gray",
+              "level": 0.0
+            },
+            "width": 0.5
+          },
+          "fill": {
+            "kind": "rgb",
+            "r": 1.0,
+            "g": 0.82,
+            "b": 0.35
+          }
+        },
+        {
+          "kind": "text",
+          "text": "3",
+          "at": {
+            "x": 132.492,
+            "y": 117.632
+          },
+          "size": 6.5,
+          "angle": 0.0,
+          "anchor": "middle",
+          "bold": true,
+          "color": {
+            "kind": "gray",
+            "level": 0.0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "463.5",
+          "at": {
+            "x": 428.445,
+            "y": 121.732
+          },
+          "size": 5.0,
+          "angle": 0.0,
+          "anchor": "middle",
+          "bold": false,
+          "color": {
+            "kind": "gray",
+            "level": 0.0
+          }
+        },
+        {
+          "kind": "path",
+          "path": [
+            {
+              "op": "move_to",
+              "to": {
+                "x": 302.35,
+                "y": 477.614
+              }
+            },
+            {
+              "op": "line_to",
+              "to": {
+                "x": 554.54,
+                "y": 477.614
+              }
+            }
+          ],
+          "stroke": {
+            "color": {
+              "kind": "rgb",
+              "r": 0.85,
+              "g": 0.0,
+              "b": 0.0
+            },
+            "width": 0.6
+          }
+        },
+        {
+          "kind": "path",
+          "path": [
+            {
+              "op": "move_to",
+              "to": {
+                "x": 137.992,
+                "y": 477.614
+              }
+            },
+            {
+              "op": "curve_to",
+              "c1": {
+                "x": 137.992,
+                "y": 480.651
+              },
+              "c2": {
+                "x": 135.529,
+                "y": 483.114
+              },
+              "to": {
+                "x": 132.492,
+                "y": 483.114
+              }
+            },
+            {
+              "op": "curve_to",
+              "c1": {
+                "x": 129.454,
+                "y": 483.114
+              },
+              "c2": {
+                "x": 126.992,
+                "y": 480.651
+              },
+              "to": {
+                "x": 126.992,
+                "y": 477.614
+              }
+            },
+            {
+              "op": "curve_to",
+              "c1": {
+                "x": 126.992,
+                "y": 474.576
+              },
+              "c2": {
+                "x": 129.454,
+                "y": 472.114
+              },
+              "to": {
+                "x": 132.492,
+                "y": 472.114
+              }
+            },
+            {
+              "op": "curve_to",
+              "c1": {
+                "x": 135.529,
+                "y": 472.114
+              },
+              "c2": {
+                "x": 137.992,
+                "y": 474.576
+              },
+              "to": {
+                "x": 137.992,
+                "y": 477.614
+              }
+            },
+            {
+              "op": "close"
+            }
+          ],
+          "stroke": {
+            "color": {
+              "kind": "gray",
+              "level": 0.0
+            },
+            "width": 0.5
+          },
+          "fill": {
+            "kind": "gray",
+            "level": 1.0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "4",
+          "at": {
+            "x": 132.492,
+            "y": 475.314
+          },
+          "size": 6.5,
+          "angle": 0.0,
+          "anchor": "middle",
+          "bold": true,
+          "color": {
+            "kind": "gray",
+            "level": 0.0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "29.5",
+          "at": {
+            "x": 428.445,
+            "y": 479.414
+          },
+          "size": 5.0,
+          "angle": 0.0,
+          "anchor": "middle",
+          "bold": false,
+          "color": {
+            "kind": "gray",
+            "level": 0.0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "Nr.",
+          "at": {
+            "x": 56.35,
+            "y": 70.35
+          },
+          "size": 7.0,
+          "angle": 0.0,
+          "anchor": "end",
+          "bold": true,
+          "color": {
+            "kind": "gray",
+            "level": 0.0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "Maß (mm)",
+          "at": {
+            "x": 116.35,
+            "y": 70.35
+          },
+          "size": 7.0,
+          "angle": 0.0,
+          "anchor": "end",
+          "bold": true,
+          "color": {
+            "kind": "gray",
+            "level": 0.0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "Gewendet",
+          "at": {
+            "x": 178.35,
+            "y": 70.35
+          },
+          "size": 7.0,
+          "angle": 0.0,
+          "anchor": "end",
+          "bold": true,
+          "color": {
+            "kind": "gray",
+            "level": 0.0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "Abfall",
+          "at": {
+            "x": 238.35,
+            "y": 70.35
+          },
+          "size": 7.0,
+          "angle": 0.0,
+          "anchor": "end",
+          "bold": true,
+          "color": {
+            "kind": "gray",
+            "level": 0.0
+          }
+        },
+        {
+          "kind": "path",
+          "path": [
+            {
+              "op": "move_to",
+              "to": {
+                "x": 28.35,
+                "y": 67.85
+              }
+            },
+            {
+              "op": "line_to",
+              "to": {
+                "x": 238.35,
+                "y": 67.85
+              }
+            }
+          ],
+          "stroke": {
+            "color": {
+              "kind": "gray",
+              "level": 0.0
+            },
+            "width": 0.4
+          }
+        },
+        {
+          "kind": "text",
+          "text": "1",
+          "at": {
+            "x": 56.35,
+            "y": 59.85
+          },
+          "size": 7.0,
+          "angle": 0.0,
+          "anchor": "end",
+          "bold": false,
+          "color": {
+            "kind": "gray",
+            "level": 0.0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "503",
+          "at": {
+            "x": 116.35,
+            "y": 59.85
+          },
+          "size": 7.0,
+          "angle": 0.0,
+          "anchor": "end",
+          "bold": false,
+          "color": {
+            "kind": "gray",
+            "level": 0.0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "nein",
+          "at": {
+            "x": 178.35,
+            "y": 59.85
+          },
+          "size": 7.0,
+          "angle": 0.0,
+          "anchor": "end",
+          "bold": false,
+          "color": {
+            "kind": "gray",
+            "level": 0.0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "ja",
+          "at": {
+            "x": 238.35,
+            "y": 59.85
+          },
+          "size": 7.0,
+          "angle": 0.0,
+          "anchor": "end",
+          "bold": false,
+          "color": {
+            "kind": "gray",
+            "level": 0.0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "2",
+          "at": {
+            "x": 56.35,
+            "y": 50.35
+          },
+          "size": 7.0,
+          "angle": 0.0,
+          "anchor": "end",
+          "bold": false,
+          "color": {
+            "kind": "gray",
+            "level": 0.0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "197",
+          "at": {
+            "x": 116.35,
+            "y": 50.35
+          },
+          "size": 7.0,
+          "angle": 0.0,
+          "anchor": "end",
+          "bold": false,
+          "color": {
+            "kind": "gray",
+            "level": 0.0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "nein",
+          "at": {
+            "x": 178.35,
+            "y": 50.35
+          },
+          "size": 7.0,
+          "angle": 0.0,
+          "anchor": "end",
+          "bold": false,
+          "color": {
+            "kind": "gray",
+            "level": 0.0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "ja",
+          "at": {
+            "x": 238.35,
+            "y": 50.35
+          },
+          "size": 7.0,
+          "angle": 0.0,
+          "anchor": "end",
+          "bold": false,
+          "color": {
+            "kind": "gray",
+            "level": 0.0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "3",
+          "at": {
+            "x": 56.35,
+            "y": 40.85
+          },
+          "size": 7.0,
+          "angle": 0.0,
+          "anchor": "end",
+          "bold": false,
+          "color": {
+            "kind": "gray",
+            "level": 0.0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "463.5",
+          "at": {
+            "x": 116.35,
+            "y": 40.85
+          },
+          "size": 7.0,
+          "angle": 0.0,
+          "anchor": "end",
+          "bold": false,
+          "color": {
+            "kind": "gray",
+            "level": 0.0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "ja",
+          "at": {
+            "x": 178.35,
+            "y": 40.85
+          },
+          "size": 7.0,
+          "angle": 0.0,
+          "anchor": "end",
+          "bold": false,
+          "color": {
+            "kind": "gray",
+            "level": 0.0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "ja",
+          "at": {
+            "x": 238.35,
+            "y": 40.85
+          },
+          "size": 7.0,
+          "angle": 0.0,
+          "anchor": "end",
+          "bold": false,
+          "color": {
+            "kind": "gray",
+            "level": 0.0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "4",
+          "at": {
+            "x": 56.35,
+            "y": 31.35
+          },
+          "size": 7.0,
+          "angle": 0.0,
+          "anchor": "end",
+          "bold": false,
+          "color": {
+            "kind": "gray",
+            "level": 0.0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "29.5",
+          "at": {
+            "x": 116.35,
+            "y": 31.35
+          },
+          "size": 7.0,
+          "angle": 0.0,
+          "anchor": "end",
+          "bold": false,
+          "color": {
+            "kind": "gray",
+            "level": 0.0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "nein",
+          "at": {
+            "x": 178.35,
+            "y": 31.35
+          },
+          "size": 7.0,
+          "angle": 0.0,
+          "anchor": "end",
+          "bold": false,
+          "color": {
+            "kind": "gray",
+            "level": 0.0
+          }
+        },
+        {
+          "kind": "text",
+          "text": "ja",
+          "at": {
+            "x": 238.35,
+            "y": 31.35
+          },
+          "size": 7.0,
+          "angle": 0.0,
+          "anchor": "end",
+          "bold": false,
+          "color": {
+            "kind": "gray",
+            "level": 0.0
+          }
+        }
+      ]
+    }
+  ]
+}

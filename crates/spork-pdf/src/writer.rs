@@ -120,6 +120,28 @@ impl PdfOut {
         Ok((out, roots))
     }
 
+    /// Starts the file `path` with the header of PDF `version` and no base: the catalog, page
+    /// tree and information dictionary are reserved (numbers 1 to 3) and written by the caller.
+    ///
+    /// # Errors
+    /// If the file cannot be written.
+    pub fn create_plain(path: &Path, version: &str) -> io::Result<(Self, BaseRoots)> {
+        let mut out = Self {
+            file: BufWriter::new(File::create(path)?),
+            pos: 0,
+            hasher: blake3::Hasher::new(),
+            offsets: vec![0],
+        };
+        out.put(format!("%PDF-{version}\n").as_bytes())?;
+        out.put(b"%\xe2\xe3\xcf\xd3\n")?;
+        let roots = BaseRoots {
+            root: out.reserve(),
+            pages: out.reserve(),
+            info: out.reserve(),
+        };
+        Ok((out, roots))
+    }
+
     /// A new object number, written later with [`Self::write_object`].
     pub fn reserve(&mut self) -> ObjRef {
         let id = i32::try_from(self.offsets.len()).unwrap_or(i32::MAX);
