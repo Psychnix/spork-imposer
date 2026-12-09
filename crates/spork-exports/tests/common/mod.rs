@@ -355,3 +355,71 @@ pub fn mm_rect(x0: f64, y0: f64, x1: f64, y1: f64) -> LengthRect {
 
 /// Points per millimetre.
 pub const PT_PER_MM: f64 = MM;
+
+// ---------------------------------------------------------------------------------------------
+// Golden files
+
+/// Path of a golden file in `tests/golden/`.
+pub fn golden_path(file_name: &str) -> std::path::PathBuf {
+    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("golden")
+        .join(file_name)
+}
+
+/// Compares `actual` with `tests/golden/<file_name>` byte for byte, with the policy of
+/// `SPORK_SNAPSHOTS` as in the engine golden tests: `update` writes the file; a missing file
+/// fails with `require` or `lenient` and is written otherwise; a differing file always fails
+/// and names the first differing line.
+pub fn check_golden(file_name: &str, actual: &[u8]) {
+    let path = golden_path(file_name);
+    let write = |path: &std::path::Path| {
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("create golden directory");
+        std::fs::write(path, actual).expect("write golden file");
+    };
+    let policy = std::env::var("SPORK_SNAPSHOTS").unwrap_or_default();
+    if policy == "update" {
+        write(&path);
+        return;
+    }
+    let expected = match std::fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            assert!(
+                policy != "require" && policy != "lenient",
+                "golden file missing; create it with SPORK_SNAPSHOTS=update: {}",
+                path.display()
+            );
+            write(&path);
+            eprintln!(
+                "WARNING: golden file {} was missing and has been written",
+                path.display()
+            );
+            return;
+        }
+        Err(e) => panic!("cannot read {}: {e}", path.display()),
+    };
+    if expected == actual {
+        return;
+    }
+    let (want, got) = (
+        String::from_utf8_lossy(&expected),
+        String::from_utf8_lossy(actual),
+    );
+    let (mut want, mut got) = (want.split('\n'), got.split('\n'));
+    let mut line = 0;
+    loop {
+        line += 1;
+        let (w, g) = (want.next(), got.next());
+        assert!(
+            w == g,
+            "golden file {} differs at line {line}:\n  expected: {:?}\n  actual:   {:?}\n\
+             Exports must be identical on every system. After reviewing the change, rerun \
+             with SPORK_SNAPSHOTS=update.",
+            path.display(),
+            w.unwrap_or("<end of file>"),
+            g.unwrap_or("<end of file>"),
+        );
+        assert!(w.is_some(), "golden file {} differs", path.display());
+    }
+}

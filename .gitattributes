@@ -5,3 +5,6 @@
 *.pdf binary
 *.png binary
 *.ttf binary
+
+# Export golden files keep their exact bytes (CSV uses CRLF by RFC 4180).
+crates/spork-exports/tests/golden/** -text
