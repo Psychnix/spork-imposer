@@ -1,26 +1,28 @@
 %!PS-Adobe-3.0
 %%CIP3-File Version 3.0
+%‚„œ”
 CIP3BeginSheet
 /CIP3AdmJobName (Test tiles) def
 /CIP3AdmJobCode (A-2026-0042) def
-/CIP3AdmMake (Spork Imposer) def
+/CIP3AdmCustomer (Testkunde) def
 /CIP3AdmSoftware (Spork Imposer 0.0.0-test) def
-/CIP3AdmCreationTime (2026-12-09T16:30:00+01:00) def
+/CIP3AdmCreationTime (D:20261209163000+01'00') def
 /CIP3AdmSheetName (L1-S1) def
 /CIP3AdmPSExtent [ 1190.551 841.89 ] def
 /CIP3AdmPaperExtent [ 1190.551 841.89 ] def
 /CIP3AdmPaperTrf [ 1 0 0 1 0 0 ] def
 /CIP3AdmPrintVolume 1 def
+/CIP3AdmSeparationNames [ (Cyan) (Magenta) (Yellow) (Black) ] def
 CIP3BeginFront
-CIP3EndFront
 CIP3BeginCutData
 CIP3BeginCutBlock
 /CIP3BlockTrf [ 1 0 0 1 160.157 115.866 ] def
 /CIP3BlockSize [ 870.236 624.331 ] def
-/CIP3BlockElementType 1 def
+/CIP3BlockElementType /CutElement def
 /CIP3BlockName (Piece1) def
 /CIP3BlockType /CutBlock def
 CIP3EndCutBlock
 CIP3EndCutData
+CIP3EndFront
 CIP3EndSheet
 %%CIP3EndOfFile

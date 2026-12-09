@@ -75,6 +75,27 @@ pub fn iso8601(context: &RenderContext) -> String {
     )
 }
 
+/// The time of the context in the date format of PDF with the offset of the time zone, e.g.
+/// `D:20261209143000+01'00'`; `+00'00'` in universal time.
+#[must_use]
+pub fn pdf_date(context: &RenderContext) -> String {
+    let t = DateTime::from_unix(context.now, context.utc_offset_minutes);
+    let offset = context.utc_offset_minutes;
+    let sign = if offset < 0 { '-' } else { '+' };
+    let abs = offset.unsigned_abs();
+    format!(
+        "D:{:04}{:02}{:02}{:02}{:02}{:02}{sign}{:02}'{:02}'",
+        t.year,
+        t.month,
+        t.day,
+        t.hour,
+        t.minute,
+        t.second,
+        abs / 60,
+        abs % 60
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -109,5 +130,18 @@ mod tests {
         assert_eq!(iso8601(&context), "2025-12-09T15:30:00+01:00");
         context.utc_offset_minutes = -330;
         assert_eq!(iso8601(&context), "2025-12-09T09:00:00-05:30");
+    }
+
+    #[test]
+    fn writes_pdf_date_with_offset() {
+        let mut context = RenderContext {
+            now: 1_765_290_600, // 2025-12-09T14:30:00Z
+            ..RenderContext::default()
+        };
+        assert_eq!(pdf_date(&context), "D:20251209143000+00'00'");
+        context.utc_offset_minutes = 60;
+        assert_eq!(pdf_date(&context), "D:20251209153000+01'00'");
+        context.utc_offset_minutes = -330;
+        assert_eq!(pdf_date(&context), "D:20251209090000-05'30'");
     }
 }

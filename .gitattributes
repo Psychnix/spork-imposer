@@ -8,3 +8,6 @@
 
 # Export golden files keep their exact bytes (CSV uses CRLF by RFC 4180).
 crates/spork-exports/tests/golden/** -text
+
+# PPF files carry a binary marker in their third line; their changes still show as text.
+crates/spork-exports/tests/golden/*.ppf diff

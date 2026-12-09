@@ -19,9 +19,13 @@ pub mod xjdf;
 mod xml;
 pub mod zip;
 
+use std::collections::BTreeMap;
+
 use spork_geom::Side;
+use spork_model::analysis::SourceMeta;
 use spork_model::{
     ImposedJob, Issue, IssueCode, IssueLoc, Job, LibrarySnapshots, RenderContext, SheetKey,
+    SourceId,
 };
 
 /// Everything an export reads.
@@ -40,6 +44,8 @@ pub struct ExportInput<'a> {
     pub producer: &'a str,
     /// The PDF files written for this job, in output order.
     pub outputs: &'a [OutputRef],
+    /// Analysis of the sources (spot colours of the pages); may be empty.
+    pub sources: &'a BTreeMap<SourceId, SourceMeta>,
 }
 
 /// A PDF file written for the job.

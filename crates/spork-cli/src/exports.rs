@@ -19,16 +19,18 @@
 //!   Existing files are treated by `job.output.on_conflict`, like the PDFs.
 //! * Findings go into [`Exported::issues`]; I/O errors are `Failure::io` (exit code 3).
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use clap::{Args, ValueEnum};
 use spork_engine::output::{FileKey, file_name};
 use spork_exports::{ExportInput, OutputRef, cut, jdf, ppf, proof, report, xjdf};
 use spork_geom::{Quadrant, Side, Size};
+use spork_model::analysis::SourceMeta;
 use spork_model::compose::{ComposeFile, ComposePage, ComposeRequest, FileContent};
 use spork_model::drawing::Drawing;
 use spork_model::output::{CutDataFormat, JdfVersion};
-use spork_model::{ImposedJob, Issue, Job, LibrarySnapshots};
+use spork_model::{ImposedJob, Issue, Job, LibrarySnapshots, SourceId};
 
 use crate::common::{Ctx, Failure, FileReport};
 use crate::run::Prepared;
@@ -49,6 +51,8 @@ pub struct ExportRun<'a> {
     pub library: &'a LibrarySnapshots,
     /// The PDFs written so far; empty when none were asked for.
     pub pdfs: &'a [WrittenPdf],
+    /// The analysis of each source (`prepared.metas()`).
+    pub sources: &'a BTreeMap<SourceId, SourceMeta>,
 }
 
 /// What an export function gives back.
@@ -470,6 +474,7 @@ fn input<'a>(
         context: &run.ctx.context,
         producer,
         outputs,
+        sources: run.sources,
     }
 }
 

@@ -1,34 +1,40 @@
 %!PS-Adobe-3.0
 %%CIP3-File Version 3.0
+%‚„œ”
 CIP3BeginSheet
 /CIP3AdmJobName (Test saddle-16) def
 /CIP3AdmJobCode (A-2026-0042) def
-/CIP3AdmMake (Spork Imposer) def
+/CIP3AdmCustomer (Testkunde) def
 /CIP3AdmSoftware (Spork Imposer 0.0.0-test) def
-/CIP3AdmCreationTime (2026-12-09T16:30:00+01:00) def
+/CIP3AdmCreationTime (D:20261209163000+01'00') def
 /CIP3AdmSheetName (L1-S1) def
 /CIP3AdmPSExtent [ 1984.252 1417.323 ] def
 /CIP3AdmPaperExtent [ 1984.252 1417.323 ] def
 /CIP3AdmPaperTrf [ 1 0 0 1 0 0 ] def
-/CIP3AdmPaperThickness 0.1 def
+/CIP3AdmPaperThickness 0.1 mm def
 /CIP3AdmPaperGrammage 115 def
 /CIP3AdmPrintVolume 102 def
+/CIP3AdmSeparationNames [ (Cyan) (Magenta) (Yellow) (Black) ] def
 CIP3BeginFront
-CIP3EndFront
-CIP3BeginBack
-CIP3EndBack
 CIP3BeginCutData
 CIP3BeginCutBlock
 /CIP3BlockTrf [ 1 0 0 1 572.598 114.803 ] def
 /CIP3BlockSize [ 839.055 1207.559 ] def
-/CIP3BlockElementType 1 def
+/CIP3BlockElementType /CutElement def
 /CIP3BlockName (Sig1) def
 /CIP3BlockType /CutBlock def
+/CIP3BlockFoldingProcedure /fold.f8 def
 CIP3EndCutBlock
 CIP3EndCutData
 CIP3BeginFoldProcedures
-/CIP3FoldSheetIn [ 839.055 1207.559 ] def
-/CIP3FoldProc [ /Front 603.78 /Down /Left 419.528 /Up ] def
+/fold.f8 <<
+  /CIP3FoldDescription (fold.f8)
+  /CIP3FoldSheetIn [ 839.055 1207.559 ]
+  /CIP3FoldProc [ 603.78 /Left /Down Fold 419.528 /Front /Up Fold ]
+>> def
 CIP3EndFoldProcedures
+CIP3EndFront
+CIP3BeginBack
+CIP3EndBack
 CIP3EndSheet
 %%CIP3EndOfFile

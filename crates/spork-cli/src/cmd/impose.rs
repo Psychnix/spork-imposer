@@ -176,6 +176,7 @@ pub fn run(ctx: &Ctx, args: &ImposeArgs) -> Result<Outcome, Failure> {
             .first()
             .and_then(|f| f.path.parent())
             .map_or_else(|| prepared.default_dir.clone(), Path::to_path_buf);
+        let sources = prepared.metas();
         let exported = write_job_exports(
             &ExportRun {
                 ctx,
@@ -184,6 +185,7 @@ pub fn run(ctx: &Ctx, args: &ImposeArgs) -> Result<Outcome, Failure> {
                 imposed: &imposed,
                 library: &prepared.job.overrides,
                 pdfs: &written.files,
+                sources: &sources,
             },
             &out_dir,
         )?;
@@ -275,6 +277,7 @@ pub fn run_export_data(ctx: &Ctx, args: &ExportDataArgs) -> Result<Outcome, Fail
     } else {
         Written::default()
     };
+    let sources = prepared.metas();
     let exported = write_selected_exports(
         &ExportRun {
             ctx,
@@ -283,6 +286,7 @@ pub fn run_export_data(ctx: &Ctx, args: &ExportDataArgs) -> Result<Outcome, Fail
             imposed: &imposed,
             library: &prepared.job.overrides,
             pdfs: &written.files,
+            sources: &sources,
         },
         &selection,
     )?;

@@ -20,6 +20,7 @@
   - 2026-12-09 – **CLI-Befehle:** `impose`, `info`, `suggest`, `render`, `export-data`, `validate`, `template`, `library`, `schema` mit Exit-Codes 0–3 und `--json`; Exporte aus `job.exports` bei `impose`, alle Formate bei `export-data`, Verweise relativ zur Exportdatei. 30 CLI-Golden-Tests, `impose` bytegleich mit dem PDF-Worker.
   - 2026-12-09 – **Paket 0.1:** Version 0.1.0. Der Ablauf „Preview release“ läuft auch in PRs, die das Paket oder den Ablauf ändern (ohne Veröffentlichung). Seine Paketprüfung legt mit dem gepackten Programm einen Auftrag an und schreibt alle Exporte. Drittsoftware-Hinweise als eine vollständige Seite je Programm (`DRITTSOFTWARE.html`, `DRITTSOFTWARE-render-worker.html`). `LIESMICH.txt` mit Auftrags-, Export- und Proof-Befehlen.
   - 2026-12-09 – **Lockfile:** `serde` 1.0.229 wurde zurückgezogen, `cargo deny` schlug an. Jetzt 1.0.230.
+  - 2026-12-09 – **PPF am Wortlaut von CIP3 PPF 3.0 geprüft** (Spezifikation und Nachtrag aus dem CIP4-Wiki, Netzfreigabe durch den Projektinhaber; die Texte kommen nicht ins Repo). Korrigiert: Achsen der Falzschritte vertauscht (`/Front` = senkrechte Falzlinie, `/Left` = waagerechte), Schritte als `Weg /Front|/Left /Up|/Down Fold`, Falzfolgen als benannte Wörterbücher, auf die jeder Block mit `CIP3BlockFoldingProcedure` verweist, Schnittdaten und Falzfolgen in der Vorderseite statt direkt im Bogen, dritte Kopfzeile, Pflichtangabe `CIP3AdmSeparationNames` (CMYK und die Sonderfarben der platzierten Seiten), Erstellungszeit im PDF-Datumsformat, `CIP3BlockElementType /CutElement`, Papierdicke mit Einheit `mm`, Nicht-ASCII-Text als UTF-16, kein `CIP3AdmMake` (bezeichnet das Belichtungsgerät). Neues Testorakel faltet Punkte nach Modell und nach PPF-Schritten und vergleicht die Pakete, abgeglichen mit der Faltsimulation der Engine (Spec Exporte Abschnitt 5).
 
 ## Erledigt
 Einzelheiten zu M0 und M1: `docs/status-archive/2026-12-m0-m1.md`, zu M2: `docs/status-archive/2026-12-m2.md`, zu M3: `docs/status-archive/2026-12-m3.md`, zu M4: `docs/status-archive/2026-12-m4.md`, zu M5: `docs/status-archive/2026-12-m5.md`.
@@ -48,8 +49,7 @@ Einzelheiten zu M0 und M1: `docs/status-archive/2026-12-m0-m1.md`, zu M2: `docs/
 - Toolkit-Spike in `spikes/` (je Kandidat ein Crate plus gemeinsamer Kern) statt je einer Crate `spork-app` pro Kandidat: So bleibt `app/` frei für die gewählte App, und beide Kandidaten nutzen dieselbe Logik und Messung.
 
 ## Offene Punkte
-- PPF gegen den Wortlaut der CIP3-PPF-3.0-Spezifikation prüfen: Format der Erstellungszeit, Feldform von `CIP3FoldSheetIn`, Reihenfolge in der Falzfolge, gedrehte Blöcke (`docs/specs/exporte.md` Abschnitt 5). Der Text liegt im CIP4-Wiki, das das Netz dieser Sitzung nicht erreicht.
-
+- PPF-Falzfolgen in drei Fällen ungenau oder fehlend (Spec Exporte Abschnitt 5, „Offen“): ungleiche Feldbreiten (bis 2 mm daneben), derselbe Falzbogen mehrfach auf dem Druckbogen (ein Block um alle Kopien, Kopf-an-Kopf-Kopien ohne Drehung) und Falzprodukte aus Montageseiten (keine Falzfolge). Dafür braucht der Export je Kopie Rahmen, Drehung und die tatsächlichen Falzlagen aus der Engine – mit M6b oder auf Wunsch.
 - Katalog-IDs für Kreuzfalz 16/32, Altarfalz 8, Wickelfalz 6/8 und Zickzackfalz 8: Sie passen nur gedreht oder gewendet zur Katalogzeichnung. Der JDF-Export müsste diese Lage in `Orientation` einrechnen (Spec Exporte Abschnitt 3) – mit M6b oder auf Wunsch.
 
 Später:

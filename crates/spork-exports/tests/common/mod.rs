@@ -85,6 +85,7 @@ impl Case {
             context: &self.context,
             producer: PRODUCER,
             outputs: &self.outputs,
+            sources: &self.job.sources,
         }
     }
 }
