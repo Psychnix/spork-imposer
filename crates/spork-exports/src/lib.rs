@@ -35,7 +35,8 @@ pub struct ExportInput<'a> {
     pub library: &'a LibrarySnapshots,
     /// Time, user and host.
     pub context: &'a RenderContext,
-    /// Name and version of the writing program, e.g. `"Spork Imposer 0.1.0"`.
+    /// Name and version of the writing program, e.g. `"Spork Imposer 0.1.0"`; split with
+    /// [`names::agent`].
     pub producer: &'a str,
     /// The PDF files written for this job, in output order.
     pub outputs: &'a [OutputRef],

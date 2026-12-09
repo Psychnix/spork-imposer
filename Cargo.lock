@@ -4111,6 +4111,7 @@ dependencies = [
  "spork-engine",
  "spork-expr",
  "spork-geom",
+ "spork-i18n",
  "spork-library",
  "spork-model",
  "tempfile",

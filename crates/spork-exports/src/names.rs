@@ -39,6 +39,21 @@ pub fn sheet_label(job: &Job, key: &SheetKey) -> String {
     format!("{}-{}", signature_name(job, key.layout), sheet_name(key))
 }
 
+/// Splits `producer` (`"<name> <version>"`, e.g. `"Spork Imposer 0.1.0"`) into the agent
+/// name and version of JDF, XJDF and PPF. Without a space after a name the whole text is the
+/// name.
+#[must_use]
+pub fn agent(producer: &str) -> (&str, Option<&str>) {
+    match producer.rsplit_once(' ') {
+        Some((name, version))
+            if !name.is_empty() && version.starts_with(|c: char| c.is_ascii_digit()) =>
+        {
+            (name, Some(version))
+        }
+        _ => (producer, None),
+    }
+}
+
 /// Hands out ids in document order: `r0001`, `r0002`, …
 #[derive(Clone, Debug, Default)]
 pub struct IdCounter {
@@ -62,6 +77,16 @@ impl IdCounter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn splits_the_producer() {
+        assert_eq!(
+            agent("Spork Imposer 0.1.0"),
+            ("Spork Imposer", Some("0.1.0"))
+        );
+        assert_eq!(agent("Spork Imposer"), ("Spork Imposer", None));
+        assert_eq!(agent(""), ("", None));
+    }
 
     #[test]
     fn counts_ids() {

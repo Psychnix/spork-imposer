@@ -24,7 +24,7 @@ use spork_model::marks::{Fold, FoldAxis, FoldDirection, FoldPart, FoldPosition, 
 use spork_model::{Asset, AssetId, AssetKind, AssetRef, GangItemId, ImposedJob, RenderContext};
 
 /// Name of the program in the exports of the tests.
-pub const PRODUCER: &str = "Spork Imposer test";
+pub const PRODUCER: &str = "Spork Imposer 0.0.0-test";
 
 /// A fixed time: 2026-12-09T14:30:00+01:00.
 pub fn context() -> RenderContext {

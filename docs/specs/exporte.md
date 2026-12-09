@@ -10,7 +10,7 @@
 | `Drawing` → PDF-Bytes | `spork_pdf::drawing::write` (Schriften aus `spork-pdf`) | nein, läuft aber in CLI oder Worker (ADR-0014: alle PDF-Erzeugung dort) |
 | Leseexemplar | `spork-exports::proof::reader_sheets` baut Bogen; die Komposition läuft wie die normale Ausgabe | ja, über die Komposition |
 
-App und Dienst dürfen `spork-exports` linken. `spork-exports` hängt nur von `spork-model`, `spork-geom`, `spork-expr` und kleinen reinen Crates ab (`crc32fast` für ZIP, `minijinja` für HTML).
+App und Dienst dürfen `spork-exports` linken. `spork-exports` hängt nur von `spork-model`, `spork-geom`, `spork-expr`, `spork-i18n` (Texte im Bericht) und kleinen reinen Crates ab (`crc32fast` für ZIP, `minijinja` für HTML).
 
 ## 2 Gemeinsame Regeln
 - **Eingabe:** `ExportInput { job: &Job, imposed: &ImposedJob, library: &LibrarySnapshots, context: &RenderContext, producer: &str, outputs: &[OutputRef] }`. `OutputRef { url: String, sides: Vec<(SheetKey, Side)> }` beschreibt eine erzeugte PDF: Seite *i* der Datei trägt `sides[i]`. `url` steht so in der Datei, wie der Aufrufer sie vorgibt (CLI: relativ zur Exportdatei, sonst `file://`-URL).

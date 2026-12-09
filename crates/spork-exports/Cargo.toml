@@ -12,6 +12,7 @@ publish.workspace = true
 spork-model.workspace = true
 spork-geom.workspace = true
 spork-expr.workspace = true
+spork-i18n.workspace = true
 serde.workspace = true
 crc32fast.workspace = true
 minijinja.workspace = true
