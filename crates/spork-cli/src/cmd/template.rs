@@ -178,6 +178,12 @@ fn template_json(template: &JobTemplate) -> Value {
 
 /// The path of `target` relative to the folder `base`, both made absolute first.
 pub fn relative_to(base: &Path, target: &Path) -> Option<PathBuf> {
+    // An empty folder is the working folder.
+    let base = if base.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        base
+    };
     let base = std::path::absolute(base).ok()?;
     let target = std::path::absolute(target).ok()?;
     let base: Vec<Component<'_>> = base.components().collect();

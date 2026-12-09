@@ -9,7 +9,8 @@ use clap::Args;
 use spork_library::{Library, changed_presets, instantiate};
 use spork_model::job::SourceStatus;
 use spork_model::{
-    Issue, IssueCode, IssueLoc, Job, JobTemplate, SeededIdGen, load_job, load_template, validate,
+    AssetId, Issue, IssueCode, IssueLoc, Job, JobTemplate, SeededIdGen, load_job, load_template,
+    validate,
 };
 
 use crate::common::{Ctx, Failure, Outcome, count_line, dedup_issues, read_text};
@@ -18,7 +19,7 @@ use crate::run::{Inputs, plan, prepare};
 /// Arguments of `spork validate`.
 #[derive(Debug, Args)]
 pub struct ValidateArgs {
-    /// A job (*.spork) or a template (*.spork-template).
+    /// A job (*.spork), a template (*.spork-template) or the id of a template of the library.
     #[arg(value_name = "FILE")]
     pub file: PathBuf,
 }
@@ -29,7 +30,14 @@ enum Document {
     Template(Box<JobTemplate>),
 }
 
-fn load(args: &ValidateArgs) -> Result<Document, Failure> {
+fn load(library: &Library, args: &ValidateArgs) -> Result<Document, Failure> {
+    // A template of the library by its id.
+    if !args.file.exists()
+        && let Some(id) = args.file.to_str().and_then(|s| AssetId::new(s).ok())
+        && let Some(found) = library.template(&id)
+    {
+        return Ok(Document::Template(Box::new(found.doc.clone())));
+    }
     let text = read_text(&args.file, "file")?;
     let is_template_name = args
         .file
@@ -56,7 +64,7 @@ fn load(args: &ValidateArgs) -> Result<Document, Failure> {
 /// Exit code 2 when the file cannot be read.
 pub fn run(ctx: &Ctx, args: &ValidateArgs) -> Result<Outcome, Failure> {
     let library = ctx.library();
-    let mut issues = match load(args)? {
+    let mut issues = match load(&library, args)? {
         Document::Job(job) => validate_job(ctx, &library, args, &job)?,
         Document::Template(template) => validate_template(&library, &template),
     };

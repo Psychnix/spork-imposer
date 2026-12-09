@@ -131,6 +131,11 @@ pub fn run(ctx: &Ctx, args: &SuggestArgs) -> Result<Outcome, Failure> {
     }
     let mut ids = SeededIdGen::new("spork-cli.suggest", seed.as_bytes());
     let mut job = Job::new(JobId(ids.next_uuid()));
+    job.meta.name = args
+        .files
+        .first()
+        .and_then(|p| p.file_stem())
+        .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
     let part_id = PartId(ids.next_uuid());
     let layout_id = LayoutId(ids.next_uuid());
     let mut part = ProductPart::new(
