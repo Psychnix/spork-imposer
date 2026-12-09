@@ -4,7 +4,7 @@
 
 ## Aktuell
 - **Meilenstein:** M6a Exporte & CLI (Block A, **Opus**), begonnen 2026-12-09. Danach Vorab-Release 0.1 (nur CLI) für Tester.
-- **Gerade:** M6a ist bereit zur Abnahme. CI ist auf allen Systemen grün, und der Ablauf „Preview release“ baut und prüft die vier Pakete. Es fehlt nur die Vorabversion 0.1 auf GitHub: Sie entsteht mit dem Tag `v0.1.0`, den nur der Projektinhaber freigibt.
+- **Gerade:** M6a ist gemergt (PR #6). Es fehlt nur die Vorabversion 0.1 auf GitHub. Sitzungen dürfen keine Tags pushen, deshalb setzt jetzt der Ablauf „Preview release“ den Tag selbst. Er veröffentlicht, sobald eine 0.x-Version ohne Tag auf `main` ankommt. Der Merge dieser Änderung veröffentlicht 0.1.0; der Projektinhaber hat zugestimmt.
 - **Blockiert:** nichts.
 - **M6a bisher:**
   - 2026-12-09 – Begonnen. M5-Einzelheiten stehen in `docs/status-archive/2026-12-m5.md`.
@@ -20,6 +20,7 @@
   - 2026-12-09 – **CLI-Befehle:** `impose`, `info`, `suggest`, `render`, `export-data`, `validate`, `template`, `library`, `schema` mit Exit-Codes 0–3 und `--json`; Exporte aus `job.exports` bei `impose`, alle Formate bei `export-data`, Verweise relativ zur Exportdatei. 30 CLI-Golden-Tests, `impose` bytegleich mit dem PDF-Worker.
   - 2026-12-09 – **Paket 0.1:** Version 0.1.0. Der Ablauf „Preview release“ läuft auch in PRs, die das Paket oder den Ablauf ändern (ohne Veröffentlichung). Seine Paketprüfung legt mit dem gepackten Programm einen Auftrag an und schreibt alle Exporte. Drittsoftware-Hinweise als eine vollständige Seite je Programm (`DRITTSOFTWARE.html`, `DRITTSOFTWARE-render-worker.html`). `LIESMICH.txt` mit Auftrags-, Export- und Proof-Befehlen.
   - 2026-12-09 – **Lockfile:** `serde` 1.0.229 wurde zurückgezogen, `cargo deny` schlug an. Jetzt 1.0.230.
+  - 2026-12-09 – **Veröffentlichen beim Merge:** `preview.yml` läuft auch bei Pushes auf `main`, die `Cargo.toml`, `packaging/cli/` oder den Ablauf ändern. Ein Job „Version“ liest die Workspace-Version. Gibt es zu einer 0.x-Version noch keinen Tag, baut der Ablauf die Pakete, setzt mit `gh release create --target` den Tag `v<Version>` auf diesen Commit und veröffentlicht die Vorabversion. Sonst baut er auf `main` nichts. Ein von Hand gepushter Tag `v0.*` funktioniert weiter und muss zur Version passen. Eine neue Vorabversion heißt damit: Version im PR erhöhen, der Merge gibt sie frei.
   - 2026-12-09 – **PPF am Wortlaut von CIP3 PPF 3.0 geprüft** (Spezifikation und Nachtrag aus dem CIP4-Wiki, Netzfreigabe durch den Projektinhaber; die Texte kommen nicht ins Repo). Korrigiert: Achsen der Falzschritte vertauscht (`/Front` = senkrechte Falzlinie, `/Left` = waagerechte), Schritte als `Weg /Front|/Left /Up|/Down Fold`, Falzfolgen als benannte Wörterbücher, auf die jeder Block mit `CIP3BlockFoldingProcedure` verweist, Schnittdaten und Falzfolgen in der Vorderseite statt direkt im Bogen, dritte Kopfzeile, Pflichtangabe `CIP3AdmSeparationNames` (CMYK und die Sonderfarben der platzierten Seiten), Erstellungszeit im PDF-Datumsformat, `CIP3BlockElementType /CutElement`, Papierdicke mit Einheit `mm`, Nicht-ASCII-Text als UTF-16, kein `CIP3AdmMake` (bezeichnet das Belichtungsgerät). Neues Testorakel faltet Punkte nach Modell und nach PPF-Schritten und vergleicht die Pakete, abgeglichen mit der Faltsimulation der Engine (Spec Exporte Abschnitt 5).
 
 ## Erledigt
@@ -44,7 +45,7 @@ Einzelheiten zu M0 und M1: `docs/status-archive/2026-12-m0-m1.md`, zu M2: `docs/
 - Neues Crate `spork-data` (CSV, TSV, XLSX mit `csv`, `encoding_rs`, `calamine`), das 3.2 nicht vorsieht. Für große VDP-Aufträge schreibt `spork-pdf` die Seiten selbst auf einen qpdf-Sockel statt alles in qpdf aufzubauen, weil qpdf je Seite rund 2,2 KB behält (ADR-0021).
 - CIP4-Schemas nicht in `fixtures/schemas/` (8.4), sondern zur Testzeit geholt, weil ihre Lizenz eine Mitgliedschaft verlangt (ADR-0022).
 - Auftragsbericht ohne Typst (8.7): PDF über eigene Zeichnungsbeschreibung, anpassbar ist die HTML-Vorlage (ADR-0023).
-- Vorab-Release 0.1 über einen eigenen Ablauf `preview.yml` mit Archiven statt Installern; `release.yml` mit Installern und Signierung bleibt bei M13 (9.5, 9.7). Neuer Ordner `packaging/cli/`.
+- Vorab-Release 0.1 über einen eigenen Ablauf `preview.yml` mit Archiven statt Installern; `release.yml` mit Installern und Signierung bleibt bei M13 (9.5, 9.7). Neuer Ordner `packaging/cli/`. Vorabversionen entstehen beim Merge einer neuen 0.x-Version auf `main`, nicht erst durch einen Tag (9.5 sieht Tags vor), weil Cloud-Sitzungen keine Tags pushen dürfen.
 - Falzkatalog unter `fixtures/folds/` statt `resources/library/folds/` (M4-Aufgabe in 10-meilensteine): er ist ein Testorakel und kein Bibliotheks-Asset.
 - Toolkit-Spike in `spikes/` (je Kandidat ein Crate plus gemeinsamer Kern) statt je einer Crate `spork-app` pro Kandidat: So bleibt `app/` frei für die gewählte App, und beide Kandidaten nutzen dieselbe Logik und Messung.
 
