@@ -273,6 +273,7 @@ pub const LABEL_KEYS: &[&str] = &[
     "history-clear-overrides",
     "history-apply-suggestion",
     "history-apply-template",
+    "history-check-sources",
 ];
 
 fn short_value(value: &Value) -> String {

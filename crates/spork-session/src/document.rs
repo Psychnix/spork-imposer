@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use spork_library::{Library, embed_snapshots};
+use spork_library::{Library, SaveError, embed_snapshots};
 use spork_model::{Issue, Job, LibrarySnapshots, LoadError, load_job, to_file_string, validate};
 
 use crate::changes::Changes;
@@ -77,6 +77,12 @@ pub enum SessionError {
         /// Sheet index.
         index: u32,
     },
+    /// The library has no such asset or template.
+    #[error("the library has no {0}")]
+    NoSuchAsset(String),
+    /// Saving into or deleting from the library failed.
+    #[error(transparent)]
+    Library(#[from] SaveError),
     /// Reading or writing failed.
     #[error("{}: {source}", path.display())]
     Io {
@@ -104,6 +110,15 @@ impl SessionError {
             SessionError::Stale { .. } => "stale",
             SessionError::NoSuchSheet { .. } => "no-such-sheet",
             SessionError::Load(_) => "load-failed",
+            SessionError::NoSuchAsset(_) | SessionError::Library(SaveError::NotInLayer { .. }) => {
+                "no-such-asset"
+            }
+            SessionError::Library(SaveError::ReadOnly(_) | SaveError::NoSuchLayer(_)) => {
+                "read-only"
+            }
+            SessionError::Library(SaveError::ChangedOnDisk { .. }) => "changed-on-disk",
+            SessionError::Library(SaveError::NameTaken { .. }) => "name-taken",
+            SessionError::Library(SaveError::Io { .. }) => "io",
             SessionError::Lock(LockError::Locked(_)) => "locked",
             SessionError::Lock(LockError::Io { .. }) | SessionError::Io { .. } => "io",
         }

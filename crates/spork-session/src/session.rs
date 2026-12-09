@@ -3,23 +3,32 @@
 //! The session: open documents (tabs), each with its own history (plan 4.9).
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use spork_geom::Side;
-use spork_library::Library;
-use spork_model::analysis::SourceAnalysis;
-use spork_model::{IdGen, Job, RenderContext, validate};
+use spork_library::{Layer, Library};
+use spork_model::analysis::{SourceAnalysis, sha256_of};
+use spork_model::job::{SourceDoc, SourceStatus};
+use spork_model::library::{JobTemplate, TemplateParameter};
+use spork_model::{
+    AssetId, AssetKind, EntityPath, IdGen, Job, PropertyPath, RenderContext, validate,
+};
 use uuid::Uuid;
 
 use crate::analysis::AnalysisCache;
 use crate::changes::Changes;
+use crate::command::{Command, Label};
 use crate::document::{DocId, Document, OpenMode, SessionError};
 use crate::engine::EngineState;
 use crate::history::HistoryLimits;
 use crate::lock::{LockError, LockInfo};
-use crate::rpc::{DocumentInfo, Event, Request, Response, RpcError, Slice, SliceData};
+use crate::rpc::{
+    AssetInfo, DocumentInfo, Event, LibraryLayer, Request, Response, RpcError, Slice, SliceData,
+    SourceCheck, TemplateInfo,
+};
+use crate::settings::{SETTINGS_FILE, Settings, SettingsStore};
 use crate::view::{self, SelectScope, SelectionItem, Similar, ViewChange, ViewState};
 
 /// Ids for interactive work: UUID v7 (time-ordered, random). Templates and the command line
@@ -57,6 +66,7 @@ pub struct Session {
     context: ContextSource,
     next_doc: u64,
     events: Vec<Event>,
+    settings: SettingsStore,
 }
 
 impl std::fmt::Debug for Session {
@@ -91,6 +101,7 @@ impl Session {
             }),
             next_doc: 1,
             events: Vec::new(),
+            settings: SettingsStore::default(),
         }
     }
 
@@ -118,9 +129,23 @@ impl Session {
             if document.job().sources.iter().any(|s| s.sha256 == sha)
                 && let Some(engine) = self.engines.get_mut(doc)
             {
-                engine.computed = None;
+                engine.outdated = true;
             }
         }
+    }
+
+    /// Reads and writes the program settings in `dir` (`settings.json`, spec 10). Without
+    /// it the settings live in memory only.
+    #[must_use]
+    pub fn with_config_dir(mut self, dir: &Path) -> Self {
+        self.settings = SettingsStore::load(dir);
+        self
+    }
+
+    /// The program settings.
+    #[must_use]
+    pub fn settings(&self) -> &Settings {
+        self.settings.get()
     }
 
     /// Uses another id generator, e.g. a seeded one in tests.
@@ -488,6 +513,80 @@ impl Session {
                     view: self.document(doc)?.view().clone(),
                 }
             }
+            Request::CheckSources { doc } => self.check_sources(doc)?,
+            Request::ListAssets { kind, query, layer } => Response::Assets {
+                items: self.list_assets(kind, query.as_deref(), layer),
+            },
+            Request::GetAsset { reference } => {
+                let found = self
+                    .library
+                    .resolve(&reference)
+                    .ok_or_else(|| SessionError::NoSuchAsset(reference.id.to_string()))?;
+                Response::Asset {
+                    asset: Box::new(found.doc.clone()),
+                    layer: found.layer.into(),
+                }
+            }
+            Request::SaveAsset { asset, layer } => {
+                let kind = asset.asset_ref().kind;
+                let path = Arc::make_mut(&mut self.library).save(*asset, layer.into())?;
+                self.library_changed(vec![kind], false);
+                Response::AssetSaved {
+                    path: path.display().to_string(),
+                }
+            }
+            Request::DeleteAsset { reference, layer } => {
+                let path = Arc::make_mut(&mut self.library).delete(&reference, layer.into())?;
+                self.library_changed(vec![reference.kind], false);
+                Response::AssetSaved {
+                    path: path.display().to_string(),
+                }
+            }
+            Request::ListTemplates => Response::Templates {
+                items: self
+                    .library
+                    .templates()
+                    .into_iter()
+                    .map(|t| TemplateInfo {
+                        id: t.doc.id.clone(),
+                        name: t.doc.name.clone(),
+                        layer: t.layer.into(),
+                        parameters: t.doc.parameters.clone(),
+                        auto_layout: t.doc.auto_layout,
+                    })
+                    .collect(),
+            },
+            Request::SaveTemplate {
+                doc,
+                id,
+                name,
+                parameters,
+                layer,
+            } => {
+                let template = template_of(self.document(doc)?.job(), id, name, parameters);
+                let path =
+                    Arc::make_mut(&mut self.library).save_template(template, layer.into())?;
+                self.library_changed(Vec::new(), true);
+                Response::AssetSaved {
+                    path: path.display().to_string(),
+                }
+            }
+            Request::GetSettings => Response::Settings {
+                settings: Box::new(self.settings.get().clone()),
+            },
+            Request::SetSettings { settings } => {
+                self.settings
+                    .set(*settings)
+                    .map_err(|source| SessionError::Io {
+                        path: SETTINGS_FILE.into(),
+                        source,
+                    })?;
+                let settings = Box::new(self.settings.get().clone());
+                self.events.push(Event::SettingsChanged {
+                    settings: settings.clone(),
+                });
+                Response::Settings { settings }
+            }
             Request::SetView { doc, view } => {
                 let document = self.document_mut(doc)?;
                 document.set_view(view);
@@ -503,6 +602,100 @@ impl Session {
 }
 
 impl Session {
+    /// Checks the files of the sources (spec 3). Statuses that changed are set in one step
+    /// of the history; while a transaction is open they are only reported.
+    fn check_sources(&mut self, doc: DocId) -> Result<Response, SessionError> {
+        let document = self.document(doc)?;
+        let base = document
+            .path()
+            .and_then(Path::parent)
+            .map(Path::to_path_buf);
+        let old = Arc::clone(document.job());
+        let mut sources = Vec::new();
+        let mut changed = Vec::new();
+        for source in &old.sources {
+            let path = source_file(source, base.as_deref());
+            let status = file_status(source, &path);
+            if status != source.status {
+                changed.push((source.id, status));
+            }
+            sources.push(SourceCheck {
+                id: source.id,
+                status,
+                path: path.display().to_string(),
+            });
+        }
+        let document = self.document_mut(doc)?;
+        if changed.is_empty() || document.in_tx() {
+            return Ok(Response::SourcesChecked {
+                revision: document.revision(),
+                sources,
+            });
+        }
+        document.begin_tx(Some(Label::new("history-check-sources")))?;
+        for (id, status) in changed {
+            let command = Command::SetProperty {
+                path: PropertyPath {
+                    target: EntityPath::Source { id },
+                    pointer: "/status".to_owned(),
+                },
+                value: serde_json::to_value(status).unwrap_or_default(),
+            };
+            if let Err(e) = document.dispatch(command) {
+                let _ = document.cancel_tx();
+                return Err(e);
+            }
+        }
+        document.commit_tx()?;
+        let changes = Changes::between(&old, document.job());
+        Ok(Response::SourcesChecked {
+            revision: self.changed(doc, Some(changes))?,
+            sources,
+        })
+    }
+
+    fn list_assets(
+        &self,
+        kind: AssetKind,
+        query: Option<&str>,
+        layer: Option<LibraryLayer>,
+    ) -> Vec<AssetInfo> {
+        let query = query.map(str::to_lowercase);
+        let writable = self.library.writable_layers();
+        self.library
+            .entries(kind)
+            .into_iter()
+            .filter(|e| layer.is_none_or(|l| Layer::from(l) == e.layer))
+            .filter(|e| {
+                query.as_deref().is_none_or(|q| {
+                    e.asset.name().to_lowercase().contains(q)
+                        || e.asset
+                            .asset_ref()
+                            .id
+                            .to_string()
+                            .to_lowercase()
+                            .contains(q)
+                })
+            })
+            .map(|e| AssetInfo {
+                reference: e.asset.asset_ref(),
+                layer: e.layer.into(),
+                name: e.asset.name().to_owned(),
+                hidden: e.hidden,
+                writable: writable.contains(&e.layer),
+            })
+            .collect()
+    }
+
+    /// Tells every window and computes the documents again (spec 9). Only layouts whose
+    /// result changed are reported.
+    fn library_changed(&mut self, kinds: Vec<AssetKind>, templates: bool) {
+        for engine in self.engines.values_mut() {
+            engine.outdated = true;
+        }
+        self.events.push(Event::LibraryChanged { kinds, templates });
+    }
+
     /// A slice from the engine result; the result must be current.
     fn imposed_slice(&mut self, doc: DocId, slice: &Slice) -> Result<SliceData, SessionError> {
         let computed = self
@@ -887,4 +1080,67 @@ fn slice_data(job: &Job, slice: &Slice) -> Result<SliceData, SessionError> {
         },
         _ => unreachable!("engine slices and the history are answered by the session"),
     })
+}
+
+/// The file of a source: the path relative to the job file if that file exists, else the
+/// absolute path.
+fn source_file(source: &SourceDoc, base: Option<&Path>) -> PathBuf {
+    if let (Some(base), Some(rel)) = (base, &source.path_rel) {
+        let candidate = base.join(rel);
+        if candidate.exists() {
+            return candidate;
+        }
+    }
+    PathBuf::from(&source.path_abs)
+}
+
+/// Whether the file is there and unchanged: size and time first, the hash only when they
+/// differ from what the job remembers.
+fn file_status(source: &SourceDoc, path: &Path) -> SourceStatus {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return SourceStatus::Missing;
+    };
+    if !meta.is_file() {
+        return SourceStatus::Missing;
+    }
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .and_then(|d| i64::try_from(d.as_secs()).ok());
+    if meta.len() == source.size && source.mtime.is_some() && mtime == source.mtime {
+        return SourceStatus::Ok;
+    }
+    match std::fs::File::open(path).and_then(sha256_of) {
+        Ok((sha, size)) if sha == source.sha256 && size == source.size => SourceStatus::Ok,
+        Ok(_) => SourceStatus::Changed,
+        Err(_) => SourceStatus::Missing,
+    }
+}
+
+/// A template from a job: without its sources and pages (spec 9).
+fn template_of(
+    job: &Job,
+    id: AssetId,
+    name: String,
+    parameters: Vec<TemplateParameter>,
+) -> JobTemplate {
+    let mut job = job.clone();
+    job.sources.clear();
+    job.pages.clear();
+    for product in &mut job.products {
+        for part in &mut product.parts {
+            part.pages.clear();
+        }
+    }
+    JobTemplate {
+        schema_version: 1,
+        id,
+        name,
+        job,
+        parameters,
+        input_mapping: Default::default(),
+        auto_layout: false,
+        preview_png: None,
+    }
 }

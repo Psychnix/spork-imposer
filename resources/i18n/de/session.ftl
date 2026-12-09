@@ -44,6 +44,7 @@ history-duplicate-layout = Layout dupliziert
 history-clear-overrides = Handänderungen aufgehoben
 history-apply-suggestion = Vorschlag übernommen
 history-apply-template = Vorlage angewendet
+history-check-sources = Verknüpfungen geprüft
 
 ## Fehler
 
@@ -65,3 +66,5 @@ session-error-busy = Für diesen Auftrag läuft schon ein Export.
 session-error-no-such-task = Diese Aufgabe läuft nicht mehr.
 session-error-worker-crashed = Ein Hilfsprozess ist abgestürzt. Bitte erneut versuchen.
 session-error-not-recorded = Diese Anfrage ist in der Aufzeichnung nicht enthalten.
+session-error-no-such-asset = Die Bibliothek enthält diesen Eintrag nicht.
+session-error-name-taken = Unter diesem Dateinamen liegt schon ein anderer Eintrag der Bibliothek.

@@ -4291,6 +4291,7 @@ dependencies = [
  "spork-library",
  "spork-model",
  "spork-render",
+ "tempfile",
  "thiserror 2.0.21",
  "uuid",
 ]

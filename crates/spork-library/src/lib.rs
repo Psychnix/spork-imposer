@@ -144,6 +144,19 @@ pub struct Resolved<'a, T> {
     pub overrides_lower: bool,
 }
 
+/// An asset of one layer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Entry<'a> {
+    /// The asset.
+    pub asset: &'a Asset,
+    /// Its layer.
+    pub layer: Layer,
+    /// Its file, if any.
+    pub path: Option<&'a Path>,
+    /// Whether a higher layer has an asset with the same id.
+    pub hidden: bool,
+}
+
 /// The loaded library.
 #[derive(Clone, Debug)]
 pub struct Library {
@@ -214,6 +227,52 @@ impl Library {
         refs.sort();
         refs.dedup();
         refs.into_iter().filter_map(|r| self.resolve(r)).collect()
+    }
+
+    /// Every asset of a kind in every layer, also those a higher layer hides
+    /// ([`Resolved::overrides_lower`] is then about the entry itself), highest layer first,
+    /// then by name and id.
+    #[must_use]
+    pub fn entries(&self, kind: AssetKind) -> Vec<Entry<'_>> {
+        let mut out = Vec::new();
+        for (i, data) in self.layers.iter().enumerate().rev() {
+            for (r, stored) in data.assets.iter().filter(|(r, _)| r.kind == kind) {
+                let hidden = self.layers[i + 1..]
+                    .iter()
+                    .any(|higher| higher.assets.contains_key(r));
+                out.push(Entry {
+                    asset: &stored.doc,
+                    layer: data.layer,
+                    path: stored.path.as_deref(),
+                    hidden,
+                });
+            }
+        }
+        out.sort_by(|a, b| {
+            b.layer
+                .cmp(&a.layer)
+                .then_with(|| a.asset.name().cmp(b.asset.name()))
+                .then_with(|| a.asset.asset_ref().id.cmp(&b.asset.asset_ref().id))
+        });
+        out
+    }
+
+    /// Removes an asset from a writable layer and deletes its file; a lower layer's asset
+    /// with the same id shows again. A file changed on disk since it was loaded is kept
+    /// ([`SaveError::ChangedOnDisk`]).
+    ///
+    /// # Errors
+    /// When the layer is not writable, has no such asset, or the file cannot be removed.
+    pub fn delete(&mut self, r: &AssetRef, layer: Layer) -> Result<PathBuf, SaveError> {
+        let data = self.writable_layer(layer)?;
+        let stored = data.assets.get(r).ok_or_else(|| SaveError::NotInLayer {
+            layer,
+            id: format!("{}/{}", kind_dir(r.kind), r.id),
+        })?;
+        let path = stored.path.clone().unwrap_or_default();
+        store::remove_checked(&path, stored.file_hash)?;
+        data.assets.remove(r);
+        Ok(path)
     }
 
     /// All templates, by id.

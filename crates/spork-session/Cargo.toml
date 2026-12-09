@@ -25,6 +25,7 @@ thiserror.workspace = true
 [dev-dependencies]
 spork-i18n.workspace = true
 proptest.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true

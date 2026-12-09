@@ -954,3 +954,237 @@ fn a_mock_session_replays_a_recording() {
     };
     assert_eq!(e.code, "not-recorded");
 }
+
+fn checked(s: &mut Session, doc: DocId) -> (u64, Vec<spork_model::job::SourceStatus>) {
+    let Response::SourcesChecked { revision, sources } =
+        s.handle(Request::CheckSources { doc }).unwrap()
+    else {
+        panic!("no check");
+    };
+    (revision, sources.iter().map(|c| c.status).collect())
+}
+
+#[test]
+fn checking_sources_records_changed_states_in_one_step() {
+    use spork_model::job::SourceStatus;
+
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("karten.pdf");
+    std::fs::write(&file, b"abc").unwrap();
+    let mut t = cards();
+    let (sha, size) = spork_model::analysis::sha256_of(&b"abc"[..]).unwrap();
+    for source in &mut t.job.sources {
+        source.path_abs = file.display().to_string();
+        source.sha256.clone_from(&sha);
+        source.size = size;
+    }
+    let (mut s, doc) = open(&t);
+    let start = s.document(doc).unwrap().revision();
+
+    // Unchanged: nothing recorded.
+    assert_eq!(checked(&mut s, doc), (start, vec![SourceStatus::Ok]));
+    assert!(s.take_events().is_empty());
+
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(
+        checked(&mut s, doc),
+        (start + 1, vec![SourceStatus::Missing])
+    );
+    let events = s.take_events();
+    assert!(matches!(
+        &events[..],
+        [Event::JobChanged { changes, .. }] if changes.sources
+    ));
+    let history = s.document(doc).unwrap().history();
+    assert_eq!(
+        history.items().last().unwrap().label.key,
+        "history-check-sources"
+    );
+
+    std::fs::write(&file, b"abd").unwrap();
+    assert_eq!(
+        checked(&mut s, doc),
+        (start + 2, vec![SourceStatus::Changed])
+    );
+    std::fs::write(&file, b"abc").unwrap();
+    assert_eq!(checked(&mut s, doc), (start + 3, vec![SourceStatus::Ok]));
+
+    // While a gesture is open the states are only reported.
+    std::fs::remove_file(&file).unwrap();
+    s.handle(Request::BeginTx {
+        doc,
+        label: None,
+        if_revision: None,
+    })
+    .unwrap();
+    assert_eq!(
+        checked(&mut s, doc),
+        (start + 3, vec![SourceStatus::Missing])
+    );
+}
+
+#[test]
+fn library_requests_change_the_library_and_compute_again() {
+    use spork_model::{Asset, AssetId, AssetKind, AssetRef};
+    use spork_session::LibraryLayer;
+
+    let user = tempfile::tempdir().unwrap();
+    let library = Library::load(&spork_library::LibraryDirs {
+        team: Vec::new(),
+        user: Some(user.path().to_path_buf()),
+    });
+    let mut s =
+        Session::new(Arc::new(library), Identity::default()).with_context(RenderContext::default);
+    let doc = new_doc(&mut s);
+
+    let Response::Assets { items } = s
+        .handle(Request::ListAssets {
+            kind: AssetKind::Paper,
+            query: Some("COATED-100".into()),
+            layer: None,
+        })
+        .unwrap()
+    else {
+        panic!("no list");
+    };
+    assert!(!items.is_empty());
+    assert!(
+        items
+            .iter()
+            .all(|i| i.layer == LibraryLayer::Builtin && !i.writable && !i.hidden)
+    );
+    let reference = AssetRef::new(AssetKind::Paper, AssetId::new("paper.coated-100").unwrap());
+    assert!(items.iter().any(|i| i.reference == reference));
+    let Response::Asset { asset, .. } = s
+        .handle(Request::GetAsset {
+            reference: reference.clone(),
+        })
+        .unwrap()
+    else {
+        panic!("no asset");
+    };
+    let mut own = serde_json::to_value(&*asset).unwrap();
+    own["paper"]["name"] = "Mein Bilderdruck".into();
+    let own: Asset = serde_json::from_value(own).unwrap();
+    s.handle(Request::SaveAsset {
+        asset: Box::new(own),
+        layer: LibraryLayer::User,
+    })
+    .unwrap();
+    assert!(matches!(
+        &s.take_events()[..],
+        [Event::LibraryChanged { kinds, templates: false }] if kinds == &[AssetKind::Paper]
+    ));
+    // The document is computed again; its layouts did not change.
+    s.settle();
+    assert!(matches!(
+        &s.take_events()[..],
+        [Event::ImposedChanged { layouts, .. }] if layouts.is_empty()
+    ));
+    let Response::Assets { items } = s
+        .handle(Request::ListAssets {
+            kind: AssetKind::Paper,
+            query: Some("coated-100".into()),
+            layer: None,
+        })
+        .unwrap()
+    else {
+        panic!("no list");
+    };
+    let seen: Vec<_> = items
+        .iter()
+        .filter(|i| i.reference == reference)
+        .map(|i| (i.layer, i.name.as_str(), i.hidden, i.writable))
+        .collect();
+    assert_eq!(
+        seen[0],
+        (LibraryLayer::User, "Mein Bilderdruck", false, true)
+    );
+    assert_eq!(seen[1].0, LibraryLayer::Builtin);
+    assert!(seen[1].2);
+
+    let err = s
+        .handle(Request::DeleteAsset {
+            reference: reference.clone(),
+            layer: LibraryLayer::Builtin,
+        })
+        .unwrap_err();
+    assert_eq!(err.code, "read-only");
+    s.handle(Request::DeleteAsset {
+        reference: reference.clone(),
+        layer: LibraryLayer::User,
+    })
+    .unwrap();
+    let err = s
+        .handle(Request::GetAsset {
+            reference: AssetRef::new(AssetKind::Paper, AssetId::new("paper.none").unwrap()),
+        })
+        .unwrap_err();
+    assert_eq!(err.code, "no-such-asset");
+
+    // A template keeps the job without sources and pages.
+    s.handle(Request::SaveTemplate {
+        doc,
+        id: AssetId::new("template.leer").unwrap(),
+        name: "Leer".into(),
+        parameters: Vec::new(),
+        layer: LibraryLayer::User,
+    })
+    .unwrap();
+    let Response::Templates { items } = s.handle(Request::ListTemplates).unwrap() else {
+        panic!("no templates");
+    };
+    let own = items
+        .iter()
+        .find(|t| t.id.to_string() == "template.leer")
+        .unwrap();
+    assert_eq!(own.layer, LibraryLayer::User);
+    assert!(
+        user.path()
+            .join("templates/template.leer.spork-template")
+            .exists()
+    );
+}
+
+fn new_doc(s: &mut Session) -> DocId {
+    let Response::Opened { doc, .. } = s
+        .handle(Request::New {
+            name: String::new(),
+        })
+        .unwrap()
+    else {
+        panic!("not opened");
+    };
+    s.settle();
+    s.take_events();
+    doc
+}
+
+#[test]
+fn settings_are_kept_in_the_configuration_folder() {
+    use spork_session::{Settings, Theme};
+
+    let config = tempfile::tempdir().unwrap();
+    let mut s = Session::new(Arc::new(Library::builtin()), Identity::default())
+        .with_config_dir(config.path());
+    let Response::Settings { settings } = s.handle(Request::GetSettings).unwrap() else {
+        panic!("no settings");
+    };
+    assert_eq!(*settings, Settings::default());
+    let mut changed = (*settings).clone();
+    changed.theme = Theme::Light;
+    changed.ui_scale = 5.0;
+    s.handle(Request::SetSettings {
+        settings: Box::new(changed),
+    })
+    .unwrap();
+    let events = s.take_events();
+    let [Event::SettingsChanged { settings }] = &events[..] else {
+        panic!("{events:?}");
+    };
+    assert_eq!(settings.theme, Theme::Light);
+    assert!((settings.ui_scale - 2.0).abs() < f64::EPSILON);
+    let again = Session::new(Arc::new(Library::builtin()), Identity::default())
+        .with_config_dir(config.path());
+    assert_eq!(again.settings(), &**settings);
+}

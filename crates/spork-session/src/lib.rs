@@ -20,6 +20,7 @@ mod output;
 mod pointer;
 mod rpc;
 mod session;
+mod settings;
 mod view;
 
 pub use analysis::{AnalysisCache, AnalysisError, analyze_in_workers};
@@ -34,6 +35,13 @@ pub use engine::SheetSummary;
 pub use history::{History, HistoryItem, HistoryLimits};
 pub use lock::{JobLock, LockError, LockInfo};
 pub use output::{OutputError, compose_in_worker, compose_stream_in_worker};
-pub use rpc::{DocumentInfo, Event, Request, Response, RpcError, Slice, SliceData};
+pub use rpc::{
+    AssetInfo, DocumentInfo, Event, LibraryLayer, Request, Response, RpcError, Slice, SliceData,
+    SourceCheck, TemplateInfo,
+};
 pub use session::{ContextSource, Identity, InteractiveIdGen, Session};
+pub use settings::{
+    Accent, Accents, Density, Keymap, Language, RECENT_FILES, RulerBox, RulerCorner, RulerOrigin,
+    SETTINGS_FILE, Settings, SeverityOverride, Theme, Units,
+};
 pub use view::{SelectMode, SelectScope, SelectionItem, Similar, Tool, ViewChange, ViewState};

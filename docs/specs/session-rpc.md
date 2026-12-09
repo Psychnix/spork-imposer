@@ -19,7 +19,7 @@
 ## 3. Dokumente
 Unverändert seit M2: `list_documents`, `new`, `open`, `save`, `save_as`, `close`. Neu:
 - **`new_from_template { template, params, files }`** – Auftrag aus einer Vorlage der Bibliothek (`template` = Asset-ID). Die Dateien werden zuerst analysiert; deshalb ist das eine Aufgabe (Abschnitt 8, `TaskSpec::NewFromTemplate`). Das Ergebnis ist ein neues Dokument mit leerem Verlauf.
-- **`check_sources { doc }`** – prüft für jede Quelle, ob die Datei da ist und ob Größe und Änderungszeit noch stimmen; bei Abweichung zusätzlich die SHA-256. Antwort `sources_checked { sources: [{ id, status }] }` mit `status` = `ok` | `missing` | `changed`. Ein geänderter Status ist ein Befehl `SetProperty` auf `source.status` und damit ein Verlaufseintrag; so bleibt der Auftrag die einzige Wahrheit. Die App ruft das beim Öffnen, bei „Verknüpfungen prüfen“ und wenn das Fenster den Fokus bekommt; es gibt keine Dateibeobachtung im Hintergrund.
+- **`check_sources { doc }`** – prüft für jede Quelle, ob die Datei da ist und ob Größe und Änderungszeit noch stimmen; bei Abweichung zusätzlich die SHA-256. Antwort `sources_checked { revision, sources: [{ id, status, path }] }` mit `status` = `ok` | `missing` | `changed` und `path` = geprüfte Datei (relativ zur Auftragsdatei, falls dort vorhanden, sonst absolut). Geänderte Status werden als `SetProperty` auf `/status` der Quelle gesetzt, alle zusammen in einem Verlaufsschritt „Verknüpfungen geprüft“ (`history-check-sources`); so bleibt der Auftrag die einzige Wahrheit. Ist gerade eine Transaktion offen (Geste), werden die Status nur gemeldet. Die App ruft das beim Öffnen, bei „Verknüpfungen prüfen“ und wenn das Fenster den Fokus bekommt; es gibt keine Dateibeobachtung im Hintergrund.
 
 ## 4. Befehle, Transaktionen, Revisionen
 ### 4.1 Revision
@@ -138,13 +138,14 @@ Die Session hält einen PDF-Worker (`spork __worker pdf`) und bis zu N Render-Wo
 ## 9. Bibliothek
 | Anfrage | Antwort |
 |---|---|
-| `list_assets { kind, query?, layer? }` | `assets { items }`: je Asset ID, Art, Ebene (eingebaut, Team, Benutzer), Name, Tags, verdeckt (eine höhere Ebene hat dieselbe ID); sortiert nach Ebene (Benutzer zuerst), dann Name |
+| `list_assets { kind, query?, layer? }` | `assets { items }`: je Asset Verweis (Art und ID), Ebene (`builtin`, `{"team": n}`, `user`), Name, verdeckt (eine höhere Ebene hat dieselbe ID), beschreibbar; alle Ebenen, sortiert nach Ebene (Benutzer zuerst), dann Name. `query` sucht ohne Groß-/Kleinschreibung in ID und Name |
 | `get_asset { reference }` | `asset { asset, layer }` |
 | `save_asset { asset, layer }` | `asset_saved { path }`; nur Team und Benutzer sind beschreibbar |
-| `delete_asset { reference, layer }` | `done`; eingebaute Assets lassen sich nicht löschen (`read-only`) |
-| `list_templates` | `templates { items }` mit Parametern |
-| `save_template { doc, id, name, params, layer }` | `asset_saved { path }` |
-`library_changed { kinds }` geht an alle, wenn sich die Bibliothek ändert. Danach rechnet die Session alle Dokumente neu, die ein geändertes Preset ohne eigene Kopie benutzen.
+| `delete_asset { reference, layer }` | `asset_saved { path }` (die gelöschte Datei); eingebaute Assets lassen sich nicht löschen (`read-only`), eine auf der Platte geänderte Datei bleibt (`changed-on-disk`); danach gilt wieder das Asset der tieferen Ebene |
+| `list_templates` | `templates { items }`: ID, Name, Ebene, Parameter, automatische Planung |
+| `save_template { doc, id, name, parameters, layer }` | `asset_saved { path }`; die Vorlage enthält den Auftrag ohne Quellen und Seiten |
+Fehler: `no-such-asset` (unbekannter Verweis), `read-only`, `changed-on-disk`, `name-taken` (unter dem Dateinamen liegt ein anderer Eintrag), `io`.
+`library_changed { kinds, templates }` geht an alle, wenn sich die Bibliothek ändert. Danach rechnet die Session alle offenen Dokumente neu; `imposed_changed` nennt nur Layouts, deren Ergebnis sich geändert hat (ein Preset mit eigener Kopie im Auftrag ändert nichts).
 
 ## 10. Einstellungen
 `get_settings` → `settings { settings }`; `set_settings { settings }` ersetzt alle, sendet `settings_changed { settings }`. Die Session liest und schreibt `settings.json` im Konfigurationsordner, den die App beim Start nennt. `Settings`:
@@ -152,13 +153,13 @@ Die Session hält einen PDF-Worker (`spork __worker pdf`) und bis zu N Render-Wo
 |---|---|---|
 | `language` | `de` oder `en` | Systemsprache, sonst `en` |
 | `theme` | `dark`, `light`, `system`, `high_contrast` | `dark` |
-| `accent` | eine der zehn Akzentfarben (7.9) | `blue` |
+| `accent` | Akzentfarbe je Thema, `{ dark, light }`, je eine der zehn Farben `lime`, `orange`, `light_blue`, `dark_blue`, `pink`, `ochre`, `turquoise`, `violet`, `emerald`, `coral` (7.9, `design-prototyp.md`) | `light_blue` / `dark_blue` |
 | `density` | `compact`, `standard` | `standard` |
-| `ui_scale` | 0,8 bis 2,0 | 1,0 |
+| `ui_scale` | 0,8 bis 2,0; Werte außerhalb werden begrenzt | 1,0 |
 | `units` | `mm`, `cm`, `in`, `pt` | `mm` |
 | `keymap` | `standard`, `no_single_keys` oder Pfad einer Keymap-Datei | `standard` |
-| `ruler_origin` | `sheet`, `plate`, `printable` und `bottom_left`/`top_left` | `sheet`, `bottom_left` |
-| `severity_overrides` | Schweregrad je Meldungscode | leer |
+| `ruler_origin` | `{ box, corner }` mit `box` = `sheet`, `plate`, `printable` und `corner` = `bottom_left`, `top_left` | `sheet`, `bottom_left` |
+| `severity_overrides` | Schweregrad je Meldungscode: `error`, `warning`, `info`, `off` | leer |
 | `check_before_export` | vor dem Export prüfen | an |
 | `history_memory_mb`, `history_max_steps` | Verlaufsgrenzen (4.9) | 256, keine |
 | `render_cache_mb`, `disk_cache_mb` | Kachel-Cache (3.3) | 512, 2048 |
@@ -166,7 +167,7 @@ Die Session hält einen PDF-Worker (`spork __worker pdf`) und bis zu N Render-Wo
 | `recent_files` | zuletzt geöffnet, höchstens 20 | leer |
 | `pinned_commands` | angeheftete Befehle der Befehlspalette | leer |
 | `default_press`, `default_paper` | Vorbelegung aus der Bibliothek | keine |
-Unbekannte Felder in `settings.json` bleiben beim Schreiben erhalten (neuere Version auf demselben Rechner).
+Unbekannte Felder in `settings.json` bleiben beim Schreiben erhalten (neuere Version auf demselben Rechner). Ein Feld mit ungültigem Wert behält seinen Standard, ohne die anderen zu verwerfen. Geschrieben wird atomar. Ohne Konfigurationsordner (Tests) leben die Einstellungen nur im Speicher.
 
 ## 11. Client-Seite
 - **`SessionHandle`** startet den Session-Thread. `request(Request) -> RequestId` kehrt sofort zurück; `try_recv() -> Option<Message>` liefert Antworten und Ereignisse in Ankunftsreihenfolge (`Message::Response { id, result }`, `Message::Event`). Ein Wecker (`Fn()`), den die App beim Start übergibt, wird nach jeder Nachricht aufgerufen (egui: `request_repaint`).
@@ -176,7 +177,7 @@ Unbekannte Felder in `settings.json` bleiben beim Schreiben erhalten (neuere Ver
 - Aufgezeichnet wird mit festen IDs (`SeededIdGen`) und festem `RenderContext`, damit die Aufzeichnungen auf allen Systemen gleich sind.
 
 ## 12. Fehlercodes
-`no-such-document`, `command-failed`, `tx-open`, `no-tx`, `no-last-step`, `read-only`, `no-path`, `changed-on-disk`, `unsaved`, `load-failed`, `locked`, `io`, neu: `stale` (Revision passt nicht), `busy` (Export läuft schon), `no-such-task`, `no-such-sheet`, `worker-crashed`, `not-recorded` (nur MockSession). Für jeden Code gibt es `session-error-<code>` in DE und EN.
+`no-such-document`, `command-failed`, `tx-open`, `no-tx`, `no-last-step`, `read-only`, `no-path`, `changed-on-disk`, `unsaved`, `load-failed`, `locked`, `io`, neu: `stale` (Revision passt nicht), `busy` (Export läuft schon), `no-such-task`, `no-such-sheet`, `worker-crashed`, `not-recorded` (nur MockSession), `no-such-asset`, `name-taken`. Für jeden Code gibt es `session-error-<code>` in DE und EN.
 
 ## 13. Abnahmetests
 1. **Revision:** Folge aus Befehlen, Transaktion, Undo, Redo, Sprung, Abbruch; nach jedem Schritt ist die Revision um genau 1 gewachsen, wenn sich der Auftrag geändert hat, sonst gleich.

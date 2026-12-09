@@ -42,6 +42,14 @@ pub enum SaveError {
         /// The file.
         path: PathBuf,
     },
+    /// The layer has no such entry.
+    #[error("the {layer} layer has no {id}")]
+    NotInLayer {
+        /// The layer.
+        layer: Layer,
+        /// The entry.
+        id: String,
+    },
     /// Writing failed.
     #[error("cannot write {}: {source}", path.display())]
     Io {
@@ -226,6 +234,27 @@ fn write_checked(
         io_err(e)
     })?;
     Ok(ContentHash::of_bytes(text.as_bytes()))
+}
+
+/// Removes the file of an entry, unless it changed since it was read. A file that is already
+/// gone counts as removed.
+pub(crate) fn remove_checked(path: &Path, known: Option<ContentHash>) -> Result<(), SaveError> {
+    let io_err = |source| SaveError::Io {
+        path: path.to_path_buf(),
+        source,
+    };
+    match fs::read(path) {
+        Ok(bytes) => {
+            if known != Some(ContentHash::of_bytes(&bytes)) {
+                return Err(SaveError::ChangedOnDisk {
+                    path: path.to_path_buf(),
+                });
+            }
+            fs::remove_file(path).map_err(io_err)
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(io_err(e)),
+    }
 }
 
 fn file_path(data: &LayerData, dir: &str, file: &str) -> PathBuf {

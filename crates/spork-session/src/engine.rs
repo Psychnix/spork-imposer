@@ -209,6 +209,9 @@ pub(crate) struct EngineState {
     pub context: RenderContext,
     /// The result of the newest computed revision.
     pub computed: Option<Computed>,
+    /// Something besides the job changed (library, analyses): compute again, but report
+    /// only layouts whose fingerprint changed.
+    pub outdated: bool,
 }
 
 impl EngineState {
@@ -216,14 +219,17 @@ impl EngineState {
         Self {
             context,
             computed: None,
+            outdated: false,
         }
     }
 
     /// Whether the result belongs to `revision`.
     pub fn is_current(&self, revision: u64) -> bool {
-        self.computed
-            .as_ref()
-            .is_some_and(|c| c.revision == revision)
+        !self.outdated
+            && self
+                .computed
+                .as_ref()
+                .is_some_and(|c| c.revision == revision)
     }
 
     /// Computes the result of `job` at `revision` if it is not current. Returns the layouts
@@ -298,6 +304,7 @@ impl EngineState {
                 .map(|(id, _)| *id)
                 .collect(),
         };
+        self.outdated = false;
         self.computed = Some(Computed {
             revision,
             plan: Arc::new(plan),

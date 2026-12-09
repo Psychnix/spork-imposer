@@ -5,11 +5,15 @@
 //! same types as JSON.
 
 use serde::{Deserialize, Serialize};
+use spork_library::Layer;
 use spork_model::imposed::{CutPlan, GangPlan, SigInfo, SpineInfo};
 use spork_model::job::JobMeta;
+use spork_model::job::SourceStatus;
 use spork_model::layout::Layout;
+use spork_model::library::TemplateParameter;
 use spork_model::{
-    ImposedSheet, Issue, JobId, JobStats, LayoutId, LogicalPage, Product, SourceDoc,
+    Asset, AssetId, AssetKind, AssetRef, ImposedSheet, Issue, JobId, JobStats, LayoutId,
+    LogicalPage, Product, SourceDoc, SourceId,
 };
 
 use crate::changes::Changes;
@@ -18,6 +22,7 @@ use crate::document::DocId;
 use crate::engine::SheetSummary;
 use crate::history::HistoryItem;
 use crate::lock::LockInfo;
+use crate::settings::Settings;
 use crate::view::{ViewChange, ViewState};
 
 /// A request to the session.
@@ -158,6 +163,64 @@ pub enum Request {
         doc: DocId,
         /// The change.
         change: ViewChange,
+    },
+    /// Checks whether the files of the sources are still there and unchanged (spec 3).
+    CheckSources {
+        /// Document.
+        doc: DocId,
+    },
+    /// Assets of a kind in every layer (spec 9).
+    ListAssets {
+        /// Kind.
+        kind: AssetKind,
+        /// Only assets whose id or name contains this text, case ignored.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        query: Option<String>,
+        /// Only this layer.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        layer: Option<LibraryLayer>,
+    },
+    /// One asset, from the highest layer that has it.
+    GetAsset {
+        /// Asset.
+        reference: AssetRef,
+    },
+    /// Saves an asset into the team or user layer.
+    SaveAsset {
+        /// Asset.
+        asset: Box<Asset>,
+        /// Layer.
+        layer: LibraryLayer,
+    },
+    /// Deletes an asset from the team or user layer.
+    DeleteAsset {
+        /// Asset.
+        reference: AssetRef,
+        /// Layer.
+        layer: LibraryLayer,
+    },
+    /// Job templates.
+    ListTemplates,
+    /// Saves the job of a document as a template, without its sources and pages.
+    SaveTemplate {
+        /// Document.
+        doc: DocId,
+        /// Id of the template.
+        id: AssetId,
+        /// Name.
+        name: String,
+        /// Values asked for when the template is applied.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        parameters: Vec<TemplateParameter>,
+        /// Layer.
+        layer: LibraryLayer,
+    },
+    /// The program settings (spec 10).
+    GetSettings,
+    /// Replaces the program settings.
+    SetSettings {
+        /// Settings.
+        settings: Box<Settings>,
     },
 }
 
@@ -404,6 +467,116 @@ pub enum Response {
     },
     /// Closed.
     Closed,
+    /// Result of checking the sources.
+    SourcesChecked {
+        /// Revision after the check (a changed status is a step of the history).
+        revision: u64,
+        /// Every source.
+        sources: Vec<SourceCheck>,
+    },
+    /// Assets.
+    Assets {
+        /// Assets.
+        items: Vec<AssetInfo>,
+    },
+    /// One asset.
+    Asset {
+        /// Asset.
+        asset: Box<Asset>,
+        /// Its layer.
+        layer: LibraryLayer,
+    },
+    /// An asset or template was saved, or an asset deleted.
+    AssetSaved {
+        /// File.
+        path: String,
+    },
+    /// Job templates.
+    Templates {
+        /// Templates.
+        items: Vec<TemplateInfo>,
+    },
+    /// The program settings.
+    Settings {
+        /// Settings.
+        settings: Box<Settings>,
+    },
+}
+
+/// The state of a source's file.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SourceCheck {
+    /// Source.
+    pub id: SourceId,
+    /// State.
+    pub status: SourceStatus,
+    /// The file that was checked.
+    pub path: String,
+}
+
+/// A layer of the library.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LibraryLayer {
+    /// Shipped with the program, read-only.
+    Builtin,
+    /// A team folder, by position.
+    Team(usize),
+    /// The user's folder.
+    User,
+}
+
+impl From<Layer> for LibraryLayer {
+    fn from(layer: Layer) -> Self {
+        match layer {
+            Layer::Builtin => Self::Builtin,
+            Layer::Team(i) => Self::Team(i),
+            Layer::User => Self::User,
+        }
+    }
+}
+
+impl From<LibraryLayer> for Layer {
+    fn from(layer: LibraryLayer) -> Self {
+        match layer {
+            LibraryLayer::Builtin => Self::Builtin,
+            LibraryLayer::Team(i) => Self::Team(i),
+            LibraryLayer::User => Self::User,
+        }
+    }
+}
+
+/// An asset in a list.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AssetInfo {
+    /// Asset.
+    pub reference: AssetRef,
+    /// Layer.
+    pub layer: LibraryLayer,
+    /// Name.
+    pub name: String,
+    /// A higher layer has an asset with the same id.
+    pub hidden: bool,
+    /// The layer can be written.
+    pub writable: bool,
+}
+
+/// A job template in a list.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TemplateInfo {
+    /// Id.
+    pub id: AssetId,
+    /// Name.
+    pub name: String,
+    /// Layer.
+    pub layer: LibraryLayer,
+    /// Values asked for when it is applied.
+    pub parameters: Vec<TemplateParameter>,
+    /// Automatic planning chooses sheet and scheme.
+    pub auto_layout: bool,
 }
 
 /// Something that happened, for all subscribers (all windows, remote clients).
@@ -455,6 +628,20 @@ pub enum Event {
     DocumentClosed {
         /// Document.
         doc: DocId,
+    },
+    /// Assets or templates of the library changed (spec 9).
+    LibraryChanged {
+        /// Kinds of assets that changed.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        kinds: Vec<AssetKind>,
+        /// Templates changed.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        templates: bool,
+    },
+    /// The program settings changed.
+    SettingsChanged {
+        /// Settings.
+        settings: Box<Settings>,
     },
 }
 

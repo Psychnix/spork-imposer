@@ -44,6 +44,7 @@ history-duplicate-layout = Duplicated layout
 history-clear-overrides = Reset overrides
 history-apply-suggestion = Applied suggestion
 history-apply-template = Applied template
+history-check-sources = Checked links
 
 ## Errors
 
@@ -65,3 +66,5 @@ session-error-busy = An export of this job is already running.
 session-error-no-such-task = This task is no longer running.
 session-error-worker-crashed = A helper process crashed. Please try again.
 session-error-not-recorded = This request is not part of the recording.
+session-error-no-such-asset = The library has no such entry.
+session-error-name-taken = Another library entry already uses this file name.

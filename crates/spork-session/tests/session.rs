@@ -9,7 +9,7 @@ use std::sync::Arc;
 use serde_json::json;
 use spork_geom::{Length, Size};
 use spork_i18n::{I18n, Lang};
-use spork_library::{Layer, Library, LibraryDirs};
+use spork_library::{Layer, Library, LibraryDirs, SaveError};
 use spork_model::common::EntityPath;
 use spork_model::job::{
     CoverSource, PageAdjust, PageKind, PartKind, ProductKind, SourceKind, SourceStatus,
@@ -921,6 +921,9 @@ fn every_label_and_error_has_a_text() {
             layout: LayoutId(Uuid::nil()),
             index: 0,
         },
+        SessionError::NoSuchAsset("paper.x".into()),
+        SessionError::Library(SaveError::NameTaken { path: "x".into() }),
+        SessionError::Library(SaveError::ReadOnly(Layer::Builtin)),
     ];
     let mut codes: Vec<String> = errors.iter().map(|e| e.code().to_owned()).collect();
     // The codes of tasks and the mock session (spec `session-rpc` 12).

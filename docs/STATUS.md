@@ -12,6 +12,7 @@
   - 2026-12-09 – Session rechnet selbst: Ausschnitte `issues`, `imposed`, `sheet`, `stats`, `signature_plan`, `cut_plans`, `gang_plans`, `history`; `settle()` rechnet erst, wenn keine Anfrage wartet; `imposed_changed` nennt nur geänderte Layouts (Fingerabdruck je Layout); `if_revision` → `stale`; Ansichtsänderungen (Auswahl, Bogen, Seite, Werkzeug). Engine: `ImposePlan::head`, `gang_plans`.
   - 2026-12-09 – Neue Befehle `move_pages`, `duplicate_layout`, `clear_slot_overrides`, `apply_suggestion` mit Verlaufstexten DE/EN.
   - 2026-12-09 – Session-Thread `SessionHandle` (Antwort, dann ihre Ereignisse, dann eine Berechnung), `Recorder` und `MockSession` mit gemeinsamer Schnittstelle `SessionClient` (ADR-0024). 43 Tests.
+  - 2026-12-09 – `check_sources` (ein Verlaufsschritt für geänderte Status), Bibliotheksanfragen (`list_assets` über alle Ebenen mit „verdeckt“, `get_asset`, `save_asset`, `delete_asset`, `list_templates`, `save_template`, Ereignis `library_changed`, danach neu rechnen) und Einstellungen (`settings.json`, unbekannte Felder bleiben, `settings_changed`). `spork-library`: `Library::entries`, `Library::delete`.
 
 ## Erledigt
 Einzelheiten zu M0 und M1: `docs/status-archive/2026-12-m0-m1.md`, zu M2: `docs/status-archive/2026-12-m2.md`, zu M3: `docs/status-archive/2026-12-m3.md`, zu M4: `docs/status-archive/2026-12-m4.md`, zu M5: `docs/status-archive/2026-12-m5.md`, zu M6a: `docs/status-archive/2026-12-m6a.md`.
