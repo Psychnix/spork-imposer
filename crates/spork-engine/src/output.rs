@@ -5,12 +5,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use spork_expr::{DateTime, EvalOptions, MapContext, Template, Value};
 use spork_geom::{Quadrant, Rect, Side, Size};
 use spork_model::compose::{ComposePage, FileContent};
 use spork_model::layout::{DuplexOffset, WorkStyle};
 use spork_model::library::{DuplexTurn, Press, PressKind};
 use spork_model::output::{BackRotation, OutputMedia, OutputOrientation, SheetOrder, SplitMode};
-use spork_model::{ImposedJob, ImposedSheet, Job, LayoutId, LibrarySnapshots, SheetKey};
+use spork_model::{
+    ImposedJob, ImposedSheet, Job, LayoutId, LibrarySnapshots, RenderContext, SheetKey,
+};
 
 /// One planned output file. The caller renders its name from [`FileKey`] and adds the page
 /// labels.
@@ -127,6 +130,97 @@ pub fn outlines(job: &Job, imposed: &ImposedJob) -> Vec<SheetOutline> {
         .sheets
         .iter()
         .map(|s| SheetOutline::of(s, variable.contains(&s.id.layout)))
+        .collect()
+}
+
+/// Characters no file name may hold on the supported systems.
+const FORBIDDEN: &[char] = &['/', '\\', ':', '*', '?', '"', '<', '>', '|'];
+
+/// The name of the output file `key` from the file name template (spec `cli` 6).
+///
+/// Variables: `job.name`, `job.number`, `customer`, `layout` and `layout.name`, `part.name`
+/// (the first part of the layout), `sheet.index` (from 1, if the file holds only one sheet,
+/// else 0), `side` (`front`, `back`, or empty), `date` and `time` from `context`, `user`,
+/// `counter` (the index of the file + 1) and `content` (`all`, `background`, `variable`).
+/// Variables that do not apply are empty. Characters no file name may hold
+/// (`/ \ : * ? " < > |` and control characters) become `_`.
+///
+/// A template that does not render (unknown variable, bad format) gives the name of the job
+/// with `.pdf`; so does a result without any usable character. The caller makes names unique
+/// and handles files that exist.
+#[must_use]
+pub fn file_name(
+    template: &Template,
+    key: &FileKey,
+    job: &Job,
+    context: &RenderContext,
+) -> String {
+    let text = |s: &str| Value::Str(s.to_owned());
+    let layout = key
+        .layout
+        .and_then(|id| job.layouts.iter().find(|l| l.id == id));
+    let part = layout
+        .and_then(|l| l.parts.first())
+        .and_then(|&id| job.part(id))
+        .map(|(_, part)| part.name.as_str());
+    let now = DateTime::from_unix(context.now, context.utc_offset_minutes);
+    let mut vars = MapContext::new();
+    vars.set("job.name", text(&job.meta.name))
+        .set("job.number", text(&job.meta.order_number))
+        .set("customer", text(&job.meta.customer))
+        .set("layout", text(layout.map_or("", |l| l.name.as_str())))
+        .set("layout.name", text(layout.map_or("", |l| l.name.as_str())))
+        .set("part.name", text(part.unwrap_or("")))
+        .set(
+            "sheet.index",
+            Value::Number(key.sheet.map_or(0.0, |s| f64::from(s.index) + 1.0)),
+        )
+        .set(
+            "side",
+            text(match key.side {
+                Some(Side::Front) => "front",
+                Some(Side::Back) => "back",
+                None => "",
+            }),
+        )
+        .set("date", Value::DateTime(now))
+        .set("time", text(&now.format("%H:%M").unwrap_or_default()))
+        .set("user", text(&context.user))
+        .set("counter", Value::Number(f64::from(key.index) + 1.0))
+        .set(
+            "content",
+            text(match key.content {
+                FileContent::All => "all",
+                FileContent::Background => "background",
+                FileContent::Variable => "variable",
+            }),
+        );
+    let fallback = || clean(&format!("{}.pdf", job.meta.name));
+    let unusable = |name: &str| name.trim_matches(['.', ' ', '_']).is_empty();
+    let rendered = template
+        .render(&vars, &EvalOptions::default())
+        .map_or_else(|_| fallback(), |name| clean(&name));
+    if !unusable(&rendered) {
+        return rendered;
+    }
+    let name = fallback();
+    if unusable(&name) {
+        "output.pdf".to_owned()
+    } else {
+        name
+    }
+}
+
+/// Replaces the characters a file name cannot hold.
+fn clean(name: &str) -> String {
+    name.chars()
+        .map(|c| {
+            if FORBIDDEN.contains(&c) || c.is_control() {
+                '_'
+            } else {
+                c
+            }
+        })
         .collect()
 }
 
@@ -669,5 +763,122 @@ mod tests {
             ]
         );
         assert_eq!(files[3].key.layout, Some(layout(2)));
+    }
+}
+
+#[cfg(test)]
+mod file_name_tests {
+    use spork_expr::Template;
+    use spork_model::job::{PartKind, Product, ProductKind, ProductPart};
+    use spork_model::{Generator, JobId, Layout, PartId, ProductId};
+
+    use super::*;
+
+    fn id(n: u128) -> uuid::Uuid {
+        uuid::Uuid::from_u128(n)
+    }
+
+    fn job() -> Job {
+        let mut job = Job::new(JobId(id(1)));
+        job.meta.name = "Prospekt".into();
+        job.meta.order_number = "A-17".into();
+        job.meta.customer = "Muster".into();
+        let mut product = Product::new(ProductId(id(2)), "Prospekt", ProductKind::Flat);
+        product
+            .parts
+            .push_back(ProductPart::new(PartId(id(3)), "Inhalt", PartKind::Body));
+        job.products.push_back(product);
+        let mut layout = Layout::new(
+            LayoutId(id(4)),
+            "Bogen",
+            Generator::Manual { slots: Vec::new() },
+        );
+        layout.parts = vec![PartId(id(3))];
+        job.layouts.push_back(layout);
+        job
+    }
+
+    fn key() -> FileKey {
+        FileKey {
+            index: 2,
+            layout: Some(LayoutId(id(4))),
+            sheet: Some(SheetKey {
+                layout: LayoutId(id(4)),
+                index: 6,
+            }),
+            side: Some(Side::Back),
+            content: FileContent::Variable,
+        }
+    }
+
+    fn context() -> RenderContext {
+        RenderContext {
+            // 2026-12-09 13:30:00 UTC, one hour east.
+            now: 1_796_823_000,
+            utc_offset_minutes: 60,
+            user: "ab".into(),
+            host: String::new(),
+        }
+    }
+
+    fn name(template: &str, key: &FileKey, job: &Job) -> String {
+        file_name(&Template::parse(template).unwrap(), key, job, &context())
+    }
+
+    #[test]
+    fn variables_fill_in() {
+        let job = job();
+        assert_eq!(
+            name(
+                "{job.number}_{job.name}_{customer}_{layout}_{layout.name}_{part.name}.pdf",
+                &key(),
+                &job
+            ),
+            "A-17_Prospekt_Muster_Bogen_Bogen_Inhalt.pdf"
+        );
+        assert_eq!(
+            name(
+                "{sheet.index:02}-{side}-{content}-{counter}-{date:%Y-%m-%d}-{time}-{user}.pdf",
+                &key(),
+                &job
+            ),
+            "07-back-variable-3-2026-12-09-14_30-ab.pdf"
+        );
+    }
+
+    #[test]
+    fn forbidden_characters_become_underscores() {
+        let mut job = job();
+        job.meta.name = "a/b\\c:d*e?f\"g<h>i|j\tk".into();
+        assert_eq!(
+            name("{job.name}.pdf", &key(), &job),
+            "a_b_c_d_e_f_g_h_i_j_k.pdf"
+        );
+    }
+
+    #[test]
+    fn missing_values_are_empty_and_bad_templates_fall_back() {
+        let job = job();
+        let bare = FileKey {
+            index: 0,
+            layout: None,
+            sheet: None,
+            side: None,
+            content: FileContent::All,
+        };
+        assert_eq!(
+            name(
+                "{job.name}[{layout}|{part.name}|{side}|{sheet.index}]",
+                &bare,
+                &job
+            ),
+            "Prospekt[|||0]"
+        );
+        // An unknown variable and a template of nothing usable give the name of the job.
+        assert_eq!(name("{gibt.es.nicht}.pdf", &key(), &job), "Prospekt.pdf");
+        assert_eq!(name("{layout}", &bare, &job), "Prospekt.pdf");
+        let mut unnamed = job.clone();
+        unnamed.meta.name = String::new();
+        assert_eq!(name("{layout}", &bare, &unnamed), "output.pdf");
     }
 }
