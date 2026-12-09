@@ -72,11 +72,11 @@ jobs:
         if: runner.os != 'Windows'
         run: cc --version || true
       - uses: Swatinem/rust-cache@v2
-      - name: System packages (Linux; software Vulkan for egui snapshots)
+      - name: System packages (Linux; software Vulkan for egui snapshots, xmllint for the XSD tests)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libxml2-utils
       - uses: taiki-e/install-action@v2
         with:
           tool: nextest
@@ -88,10 +88,14 @@ jobs:
         run: cargo xtask fetch-pdfium
       - name: Generate fixtures (QR oracle, plan 9.3)
         run: cargo xtask gen-fixtures
+      - name: Fetch CIP4 schemas (test time only, ADR-0022)
+        run: cargo xtask fetch-schemas
       - name: Tests
         env:
           SPORK_REQUIRE_PDFIUM: "1"
           SPORK_REQUIRE_FIXTURES: "1"
+          # The XSD tests of spork-exports need xmllint, which only the Linux runner has.
+          SPORK_REQUIRE_XSD: ${{ runner.os == 'Linux' && '1' || '' }}
           # Image snapshots (plan 9.1): must match on Linux; during the spike a difference only warns elsewhere.
           SPORK_SNAPSHOTS: ${{ runner.os == 'Linux' && 'require' || 'lenient' }}
         run: cargo nextest run --workspace --locked --profile ci
@@ -150,7 +154,7 @@ jobs:
       - name: System packages (software Vulkan for egui snapshots)
         run: |
           pacman -Syu --noconfirm --needed \
-            base-devel git curl rustup vulkan-swrast vulkan-icd-loader
+            base-devel git curl rustup vulkan-swrast vulkan-icd-loader libxml2
           grep -E '^(NAME|BUILD_ID)=' /etc/os-release || true
       - uses: actions/checkout@v4
       - name: Install pinned toolchain
@@ -168,10 +172,13 @@ jobs:
         run: cargo xtask fetch-pdfium
       - name: Generate fixtures (QR oracle, plan 9.3)
         run: cargo xtask gen-fixtures
+      - name: Fetch CIP4 schemas (test time only, ADR-0022)
+        run: cargo xtask fetch-schemas
       - name: Tests
         env:
           SPORK_REQUIRE_PDFIUM: "1"
           SPORK_REQUIRE_FIXTURES: "1"
+          SPORK_REQUIRE_XSD: "1"
           # The snapshot baselines come from Ubuntu's Mesa; here a difference only warns.
           SPORK_SNAPSHOTS: lenient
         run: cargo nextest run --workspace --locked --profile ci

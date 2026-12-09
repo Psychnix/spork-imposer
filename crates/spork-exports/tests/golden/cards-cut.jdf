@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<JDF xmlns="http://www.CIP4.org/JDFSchema_1_1" ID="r0001" JobID="A-2026-0042" JobPartID="P0" Type="ProcessGroup" Version="1.7" MaxVersion="1.7" Status="Waiting" DescriptiveName="Test cards-cut">
+  <AuditPool>
+    <Created AgentName="Spork Imposer" AgentVersion="0.0.0-test" TimeStamp="2026-12-09T16:30:00+01:00"/>
+  </AuditPool>
+  <ResourcePool>
+    <Media Class="Consumable" ID="r0002" Status="Available" DescriptiveName="Bilderdruck 115" MediaType="Paper" Dimension="907.087 1275.591" Weight="115" Thickness="100" GrainDirection="YDirection"/>
+    <Device Class="Implementation" ID="r0003" Status="Available" DescriptiveName="Offset 52 × 74" DeviceID="press.offset-52x74" Manufacturer="generisch"/>
+    <RunList Class="Parameter" ID="r0004" Status="Available" PartIDKeys="Run">
+      <RunList Run="R1" NPage="1">
+        <LayoutElement>
+          <FileSpec URL="file:///test/source.pdf"/>
+        </LayoutElement>
+      </RunList>
+    </RunList>
+    <Layout Class="Parameter" ID="r0005" Status="Available" PartIDKeys="SignatureName SheetName Side">
+      <Layout SignatureName="L1">
+        <Layout SheetName="S1" SurfaceContentsBox="0 0 907.087 1275.591">
+          <MediaRef rRef="r0002"/>
+          <Layout Side="Front">
+            <ContentObject Ord="0" CTM="1 0 0 1 83.622 1028.976" TrimCTM="1 0 0 1 92.126 1037.48" TrimSize="240.945 155.906" ClipBox="83.622 1037.48 333.071 1201.89"/>
+            <ContentObject Ord="0" CTM="1 0 0 1 324.567 1028.976" TrimCTM="1 0 0 1 333.071 1037.48" TrimSize="240.945 155.906" ClipBox="333.071 1037.48 574.016 1201.89"/>
+            <ContentObject Ord="0" CTM="1 0 0 1 565.512 1028.976" TrimCTM="1 0 0 1 574.016 1037.48" TrimSize="240.945 155.906" ClipBox="574.016 1037.48 823.465 1201.89"/>
+            <ContentObject Ord="0" CTM="1 0 0 1 83.622 873.071" TrimCTM="1 0 0 1 92.126 881.575" TrimSize="240.945 155.906" ClipBox="83.622 881.575 333.071 1037.48"/>
+            <ContentObject Ord="0" CTM="1 0 0 1 324.567 873.071" TrimCTM="1 0 0 1 333.071 881.575" TrimSize="240.945 155.906" ClipBox="333.071 881.575 574.016 1037.48"/>
+            <ContentObject Ord="0" CTM="1 0 0 1 565.512 873.071" TrimCTM="1 0 0 1 574.016 881.575" TrimSize="240.945 155.906" ClipBox="574.016 881.575 823.465 1037.48"/>
+            <ContentObject Ord="0" CTM="1 0 0 1 83.622 717.165" TrimCTM="1 0 0 1 92.126 725.669" TrimSize="240.945 155.906" ClipBox="83.622 725.669 333.071 881.575"/>
+            <ContentObject Ord="0" CTM="1 0 0 1 324.567 717.165" TrimCTM="1 0 0 1 333.071 725.669" TrimSize="240.945 155.906" ClipBox="333.071 725.669 574.016 881.575"/>
+            <ContentObject Ord="0" CTM="1 0 0 1 565.512 717.165" TrimCTM="1 0 0 1 574.016 725.669" TrimSize="240.945 155.906" ClipBox="574.016 725.669 823.465 881.575"/>
+            <ContentObject Ord="0" CTM="1 0 0 1 83.622 561.26" TrimCTM="1 0 0 1 92.126 569.764" TrimSize="240.945 155.906" ClipBox="83.622 569.764 333.071 725.669"/>
+            <ContentObject Ord="0" CTM="1 0 0 1 324.567 561.26" TrimCTM="1 0 0 1 333.071 569.764" TrimSize="240.945 155.906" ClipBox="333.071 569.764 574.016 725.669"/>
+            <ContentObject Ord="0" CTM="1 0 0 1 565.512 561.26" TrimCTM="1 0 0 1 574.016 569.764" TrimSize="240.945 155.906" ClipBox="574.016 569.764 823.465 725.669"/>
+            <ContentObject Ord="0" CTM="1 0 0 1 83.622 405.354" TrimCTM="1 0 0 1 92.126 413.858" TrimSize="240.945 155.906" ClipBox="83.622 413.858 333.071 569.764"/>
+            <ContentObject Ord="0" CTM="1 0 0 1 324.567 405.354" TrimCTM="1 0 0 1 333.071 413.858" TrimSize="240.945 155.906" ClipBox="333.071 413.858 574.016 569.764"/>
+            <ContentObject Ord="0" CTM="1 0 0 1 565.512 405.354" TrimCTM="1 0 0 1 574.016 413.858" TrimSize="240.945 155.906" ClipBox="574.016 413.858 823.465 569.764"/>
+            <ContentObject Ord="0" CTM="1 0 0 1 83.622 249.449" TrimCTM="1 0 0 1 92.126 257.953" TrimSize="240.945 155.906" ClipBox="83.622 257.953 333.071 413.858"/>
+            <ContentObject Ord="0" CTM="1 0 0 1 324.567 249.449" TrimCTM="1 0 0 1 333.071 257.953" TrimSize="240.945 155.906" ClipBox="333.071 257.953 574.016 413.858"/>
+            <ContentObject Ord="0" CTM="1 0 0 1 565.512 249.449" TrimCTM="1 0 0 1 574.016 257.953" TrimSize="240.945 155.906" ClipBox="574.016 257.953 823.465 413.858"/>
+            <ContentObject Ord="0" CTM="1 0 0 1 83.622 93.543" TrimCTM="1 0 0 1 92.126 102.047" TrimSize="240.945 155.906" ClipBox="83.622 93.543 333.071 257.953"/>
+            <ContentObject Ord="0" CTM="1 0 0 1 324.567 93.543" TrimCTM="1 0 0 1 333.071 102.047" TrimSize="240.945 155.906" ClipBox="333.071 93.543 574.016 257.953"/>
+            <ContentObject Ord="0" CTM="1 0 0 1 565.512 93.543" TrimCTM="1 0 0 1 574.016 102.047" TrimSize="240.945 155.906" ClipBox="574.016 93.543 823.465 257.953"/>
+          </Layout>
+        </Layout>
+      </Layout>
+    </Layout>
+    <RunList Class="Parameter" ID="r0006" Status="Available" PartIDKeys="SignatureName SheetName Side">
+      <RunList SignatureName="L1">
+        <RunList SheetName="S1">
+          <RunList Side="Front" Pages="0" NPage="1">
+            <LayoutElement>
+              <FileSpec URL="cards-cut.pdf"/>
+            </LayoutElement>
+          </RunList>
+        </RunList>
+      </RunList>
+    </RunList>
+    <CuttingParams Class="Parameter" ID="r0007" Status="Available" PartIDKeys="SignatureName SheetName">
+      <CuttingParams SignatureName="L1">
+        <CuttingParams SheetName="S1">
+          <CutBlock BlockName="B1" BlockSize="240.945 155.906" BlockTrf="1 0 0 1 92.126 1037.48" BlockType="CutBlock"/>
+          <CutBlock BlockName="B2" BlockSize="240.945 155.906" BlockTrf="1 0 0 1 333.071 1037.48" BlockType="CutBlock"/>
+          <CutBlock BlockName="B3" BlockSize="240.945 155.906" BlockTrf="1 0 0 1 574.016 1037.48" BlockType="CutBlock"/>
+          <CutBlock BlockName="B4" BlockSize="240.945 155.906" BlockTrf="1 0 0 1 92.126 881.575" BlockType="CutBlock"/>
+          <CutBlock BlockName="B5" BlockSize="240.945 155.906" BlockTrf="1 0 0 1 333.071 881.575" BlockType="CutBlock"/>
+          <CutBlock BlockName="B6" BlockSize="240.945 155.906" BlockTrf="1 0 0 1 574.016 881.575" BlockType="CutBlock"/>
+          <CutBlock BlockName="B7" BlockSize="240.945 155.906" BlockTrf="1 0 0 1 92.126 725.669" BlockType="CutBlock"/>
+          <CutBlock BlockName="B8" BlockSize="240.945 155.906" BlockTrf="1 0 0 1 333.071 725.669" BlockType="CutBlock"/>
+          <CutBlock BlockName="B9" BlockSize="240.945 155.906" BlockTrf="1 0 0 1 574.016 725.669" BlockType="CutBlock"/>
+          <CutBlock BlockName="B10" BlockSize="240.945 155.906" BlockTrf="1 0 0 1 92.126 569.764" BlockType="CutBlock"/>
+          <CutBlock BlockName="B11" BlockSize="240.945 155.906" BlockTrf="1 0 0 1 333.071 569.764" BlockType="CutBlock"/>
+          <CutBlock BlockName="B12" BlockSize="240.945 155.906" BlockTrf="1 0 0 1 574.016 569.764" BlockType="CutBlock"/>
+          <CutBlock BlockName="B13" BlockSize="240.945 155.906" BlockTrf="1 0 0 1 92.126 413.858" BlockType="CutBlock"/>
+          <CutBlock BlockName="B14" BlockSize="240.945 155.906" BlockTrf="1 0 0 1 333.071 413.858" BlockType="CutBlock"/>
+          <CutBlock BlockName="B15" BlockSize="240.945 155.906" BlockTrf="1 0 0 1 574.016 413.858" BlockType="CutBlock"/>
+          <CutBlock BlockName="B16" BlockSize="240.945 155.906" BlockTrf="1 0 0 1 92.126 257.953" BlockType="CutBlock"/>
+          <CutBlock BlockName="B17" BlockSize="240.945 155.906" BlockTrf="1 0 0 1 333.071 257.953" BlockType="CutBlock"/>
+          <CutBlock BlockName="B18" BlockSize="240.945 155.906" BlockTrf="1 0 0 1 574.016 257.953" BlockType="CutBlock"/>
+          <CutBlock BlockName="B19" BlockSize="240.945 155.906" BlockTrf="1 0 0 1 92.126 102.047" BlockType="CutBlock"/>
+          <CutBlock BlockName="B20" BlockSize="240.945 155.906" BlockTrf="1 0 0 1 333.071 102.047" BlockType="CutBlock"/>
+          <CutBlock BlockName="B21" BlockSize="240.945 155.906" BlockTrf="1 0 0 1 574.016 102.047" BlockType="CutBlock"/>
+          <Cut StartPosition="92.126 0" WorkingPath="0 1275.591"/>
+          <Cut StartPosition="814.961 0" WorkingPath="0 1275.591"/>
+          <Cut StartPosition="92.126 102.047" WorkingPath="722.835 0"/>
+          <Cut StartPosition="92.126 1193.386" WorkingPath="722.835 0"/>
+          <Cut StartPosition="92.126 257.953" WorkingPath="722.835 0"/>
+          <Cut StartPosition="92.126 413.858" WorkingPath="722.835 0"/>
+          <Cut StartPosition="92.126 569.764" WorkingPath="722.835 0"/>
+          <Cut StartPosition="92.126 725.669" WorkingPath="722.835 0"/>
+          <Cut StartPosition="92.126 881.575" WorkingPath="722.835 0"/>
+          <Cut StartPosition="92.126 1037.48" WorkingPath="722.835 0"/>
+          <Cut StartPosition="333.071 102.047" WorkingPath="0 155.906"/>
+          <Cut StartPosition="574.016 102.047" WorkingPath="0 155.906"/>
+          <Cut StartPosition="333.071 257.953" WorkingPath="0 155.906"/>
+          <Cut StartPosition="574.016 257.953" WorkingPath="0 155.906"/>
+          <Cut StartPosition="333.071 413.858" WorkingPath="0 155.906"/>
+          <Cut StartPosition="574.016 413.858" WorkingPath="0 155.906"/>
+          <Cut StartPosition="333.071 569.764" WorkingPath="0 155.906"/>
+          <Cut StartPosition="574.016 569.764" WorkingPath="0 155.906"/>
+          <Cut StartPosition="333.071 725.669" WorkingPath="0 155.906"/>
+          <Cut StartPosition="574.016 725.669" WorkingPath="0 155.906"/>
+          <Cut StartPosition="333.071 881.575" WorkingPath="0 155.906"/>
+          <Cut StartPosition="574.016 881.575" WorkingPath="0 155.906"/>
+          <Cut StartPosition="333.071 1037.48" WorkingPath="0 155.906"/>
+          <Cut StartPosition="574.016 1037.48" WorkingPath="0 155.906"/>
+        </CuttingParams>
+      </CuttingParams>
+    </CuttingParams>
+    <Component Class="Quantity" ID="r0008" Status="Available" ComponentType="Sheet"/>
+    <Component Class="Quantity" ID="r0009" Status="Available" ComponentType="Block"/>
+  </ResourcePool>
+  <JDF ID="r0010" Type="Combined" Types="Stripping Imposition" Status="Waiting">
+    <ResourceLinkPool>
+      <LayoutLink rRef="r0005" Usage="Input" CombinedProcessIndex="1"/>
+      <RunListLink rRef="r0004" Usage="Input" CombinedProcessIndex="1" ProcessUsage="Document"/>
+      <RunListLink rRef="r0006" Usage="Output" CombinedProcessIndex="1"/>
+      <DeviceLink rRef="r0003" Usage="Input"/>
+    </ResourceLinkPool>
+  </JDF>
+  <JDF ID="r0011" Type="Cutting" Status="Waiting">
+    <ResourceLinkPool>
+      <CuttingParamsLink rRef="r0007" Usage="Input"/>
+      <ComponentLink rRef="r0008" Usage="Input"/>
+      <ComponentLink rRef="r0009" Usage="Output"/>
+    </ResourceLinkPool>
+  </JDF>
+</JDF>
