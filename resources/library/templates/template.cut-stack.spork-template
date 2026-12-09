@@ -1,0 +1,281 @@
+{
+  "schema_version": 1,
+  "id": "template.cut-stack",
+  "name": "Schneiden und Stapeln",
+  "job": {
+    "schema_version": 1,
+    "id": "70000004-0000-4000-8000-000000000001",
+    "meta": {
+      "name": "Stapel",
+      "customer": "",
+      "order_number": "",
+      "notes": "",
+      "tags": []
+    },
+    "sources": [],
+    "pages": [],
+    "products": [
+      {
+        "id": "70000004-0000-4000-8000-000000000005",
+        "name": "Stapel",
+        "kind": {
+          "kind": "flat"
+        },
+        "finished_size": {
+          "kind": "fixed",
+          "size": {
+            "w": "85mm",
+            "h": "55mm"
+          }
+        },
+        "binding": {
+          "kind": "none"
+        },
+        "reading_direction": "ltr",
+        "spine": {
+          "kind": "auto",
+          "allowance": "0mm"
+        },
+        "parts": [
+          {
+            "id": "70000004-0000-4000-8000-00000000000a",
+            "name": "Seiten",
+            "kind": "flat",
+            "pages": []
+          }
+        ]
+      }
+    ],
+    "layouts": [
+      {
+        "id": "70000004-0000-4000-8000-000000000014",
+        "name": "Schneiden und Stapeln",
+        "parts": [
+          "70000004-0000-4000-8000-00000000000a"
+        ],
+        "sheet": {
+          "press": "press.digital-32x45",
+          "orientation": "portrait",
+          "sheet_size": {
+            "kind": "fixed",
+            "size": {
+              "w": "320mm",
+              "h": "450mm"
+            }
+          },
+          "work_style": "simplex",
+          "grain": "long",
+          "gripper": "0pt",
+          "side_lay": "left"
+        },
+        "generator": {
+          "kind": "cut_stack",
+          "rows": 6,
+          "cols": 3,
+          "slot_size": {
+            "w": "85mm",
+            "h": "55mm"
+          },
+          "stack_order": "row_major",
+          "blank_slots": "at_end",
+          "duplex": false,
+          "copies": 1,
+          "items_per_slot": 1,
+          "sequential_lanes": 0,
+          "lane_axis": "rows"
+        },
+        "assignment": {
+          "rules": []
+        },
+        "marks": [],
+        "gutters": {
+          "between_columns": "0pt",
+          "between_rows": "0pt"
+        },
+        "creep": {
+          "method": {
+            "kind": "off"
+          },
+          "amount": {
+            "kind": "from_paper",
+            "factor": 1.0,
+            "model": "linear"
+          }
+        },
+        "alignment": {
+          "kind": "center"
+        },
+        "overrides": []
+      }
+    ],
+    "mark_sets": [
+      "markset.cutter.generic"
+    ],
+    "output": {
+      "standard": "pdf_x4",
+      "file_name": "{job.name}.pdf",
+      "split": "single",
+      "marks_layer": true,
+      "separate_variable_data": false
+    },
+    "exports": {},
+    "overrides": {}
+  },
+  "parameters": [
+    {
+      "name": "finished",
+      "label": "Endformat",
+      "kind": "choice",
+      "default": {
+        "h": "55mm",
+        "w": "85mm"
+      },
+      "choices": [
+        {
+          "h": "148mm",
+          "w": "105mm"
+        },
+        {
+          "h": "210mm",
+          "w": "148mm"
+        },
+        {
+          "h": "297mm",
+          "w": "210mm"
+        },
+        {
+          "h": "210mm",
+          "w": "99mm"
+        },
+        {
+          "h": "55mm",
+          "w": "85mm"
+        },
+        {
+          "h": "105mm",
+          "w": "74mm"
+        }
+      ],
+      "bindings": [
+        {
+          "target": {
+            "kind": "product",
+            "id": "70000004-0000-4000-8000-000000000005"
+          },
+          "pointer": "/finished_size/size"
+        },
+        {
+          "target": {
+            "kind": "layout",
+            "id": "70000004-0000-4000-8000-000000000014"
+          },
+          "pointer": "/generator/slot_size"
+        }
+      ]
+    },
+    {
+      "name": "sheet",
+      "label": "Druckbogen",
+      "kind": "choice",
+      "default": {
+        "h": "450mm",
+        "w": "320mm"
+      },
+      "choices": [
+        {
+          "h": "450mm",
+          "w": "320mm"
+        },
+        {
+          "h": "483mm",
+          "w": "330mm"
+        },
+        {
+          "h": "488mm",
+          "w": "330mm"
+        },
+        {
+          "h": "700mm",
+          "w": "500mm"
+        },
+        {
+          "h": "740mm",
+          "w": "520mm"
+        },
+        {
+          "h": "900mm",
+          "w": "640mm"
+        },
+        {
+          "h": "1000mm",
+          "w": "700mm"
+        },
+        {
+          "h": "1020mm",
+          "w": "720mm"
+        }
+      ],
+      "bindings": [
+        {
+          "target": {
+            "kind": "layout",
+            "id": "70000004-0000-4000-8000-000000000014"
+          },
+          "pointer": "/sheet/sheet_size/size"
+        }
+      ]
+    },
+    {
+      "name": "cols",
+      "label": "Spalten",
+      "kind": "integer",
+      "default": 3,
+      "min": 1,
+      "max": 20,
+      "bindings": [
+        {
+          "target": {
+            "kind": "layout",
+            "id": "70000004-0000-4000-8000-000000000014"
+          },
+          "pointer": "/generator/cols"
+        }
+      ]
+    },
+    {
+      "name": "rows",
+      "label": "Reihen",
+      "kind": "integer",
+      "default": 6,
+      "min": 1,
+      "max": 40,
+      "bindings": [
+        {
+          "target": {
+            "kind": "layout",
+            "id": "70000004-0000-4000-8000-000000000014"
+          },
+          "pointer": "/generator/rows"
+        }
+      ]
+    },
+    {
+      "name": "marks",
+      "label": "Markensatz",
+      "kind": "asset",
+      "default": "markset.cutter.generic",
+      "bindings": [
+        {
+          "target": {
+            "kind": "job"
+          },
+          "pointer": "/mark_sets/0"
+        }
+      ]
+    }
+  ],
+  "input_mapping": {
+    "rules": []
+  },
+  "auto_layout": false
+}

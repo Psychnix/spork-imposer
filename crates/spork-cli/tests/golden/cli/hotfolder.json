@@ -1,0 +1,11 @@
+{
+  "exit_code": 2,
+  "stdout": {
+    "command": "hotfolder",
+    "error": "the hotfolder service comes with M12 and is not available yet",
+    "exit_code": 2,
+    "files": [],
+    "issues": [],
+    "ok": false
+  }
+}

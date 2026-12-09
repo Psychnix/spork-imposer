@@ -1,0 +1,90 @@
+{
+  "exit_code": 0,
+  "stdout": {
+    "assets": [
+      {
+        "id": "press.digital-32x45",
+        "kind": "press",
+        "layer": "builtin",
+        "name": "Digital SRA3 32 × 45"
+      },
+      {
+        "id": "press.digital-33x48.3",
+        "kind": "press",
+        "layer": "builtin",
+        "name": "Digital 13 × 19 Zoll (33 × 48,3)"
+      },
+      {
+        "id": "press.digital-33x48.8",
+        "kind": "press",
+        "layer": "builtin",
+        "name": "Digital 33 × 48,8"
+      },
+      {
+        "id": "press.digital-33x70",
+        "kind": "press",
+        "layer": "builtin",
+        "name": "Digital 33 × 70"
+      },
+      {
+        "id": "press.offset-50x70",
+        "kind": "press",
+        "layer": "builtin",
+        "name": "Offset 50 × 70"
+      },
+      {
+        "id": "press.offset-52x74",
+        "kind": "press",
+        "layer": "builtin",
+        "name": "Offset 52 × 74"
+      },
+      {
+        "id": "press.offset-52x74-perfector",
+        "kind": "press",
+        "layer": "builtin",
+        "name": "Offset 52 × 74 Schön- und Widerdruck (8 Werke)"
+      },
+      {
+        "id": "press.offset-64x90",
+        "kind": "press",
+        "layer": "builtin",
+        "name": "Offset 64 × 90"
+      },
+      {
+        "id": "press.offset-64x90-perfector",
+        "kind": "press",
+        "layer": "builtin",
+        "name": "Offset 64 × 90 Schön- und Widerdruck (8 Werke)"
+      },
+      {
+        "id": "press.offset-70x100",
+        "kind": "press",
+        "layer": "builtin",
+        "name": "Offset 70 × 100"
+      },
+      {
+        "id": "press.offset-70x100-perfector",
+        "kind": "press",
+        "layer": "builtin",
+        "name": "Offset 70 × 100 Schön- und Widerdruck (8 Werke)"
+      },
+      {
+        "id": "press.offset-72x102",
+        "kind": "press",
+        "layer": "builtin",
+        "name": "Offset 72 × 102"
+      },
+      {
+        "id": "press.offset-72x102-perfector",
+        "kind": "press",
+        "layer": "builtin",
+        "name": "Offset 72 × 102 Schön- und Widerdruck (8 Werke)"
+      }
+    ],
+    "command": "library",
+    "exit_code": 0,
+    "files": [],
+    "issues": [],
+    "ok": true
+  }
+}

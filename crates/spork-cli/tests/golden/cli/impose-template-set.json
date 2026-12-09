@@ -1,0 +1,63 @@
+{
+  "exit_code": 0,
+  "stdout": {
+    "command": "impose",
+    "exit_code": 0,
+    "files": [
+      {
+        "kind": "pdf",
+        "pages": 2,
+        "path": "out/Nutzen.pdf",
+        "sha256": "598cc6284408babed8301163fb2ff2bb1a55481e68671de625ca039b8edfd3e4"
+      }
+    ],
+    "issues": [
+      {
+        "args": {},
+        "code": "W_BLEED_CLIPPED_BY_NEIGHBOR",
+        "location": {
+          "id": "4a2ccba7-8238-8b8b-b763-8687f3a1dc66",
+          "kind": "layout"
+        },
+        "message": "Der Anschnitt wird vom Nachbarnutzen abgeschnitten.",
+        "severity": "warning"
+      },
+      {
+        "args": {
+          "mark": "mark.crop"
+        },
+        "code": "W_MARK_CLIPPED",
+        "location": {
+          "index": 0,
+          "kind": "sheet",
+          "layout": "4a2ccba7-8238-8b8b-b763-8687f3a1dc66"
+        },
+        "message": "Eine Marke liegt teilweise außerhalb des Bogens.",
+        "severity": "warning"
+      },
+      {
+        "args": {
+          "reason": "output_intent",
+          "standard": "PDF/X-4"
+        },
+        "code": "W_PDFX_NOT_LABELED",
+        "location": {
+          "kind": "job"
+        },
+        "message": "Die Ausgabe wird nicht als PDF/X-4 gekennzeichnet: Es gibt keine Ausgabebedingung.",
+        "severity": "warning"
+      }
+    ],
+    "ok": true,
+    "stats": {
+      "blank_pages": 0,
+      "cuts": 10,
+      "plates": 2,
+      "sheets": 1,
+      "sides": 2,
+      "signatures": 0,
+      "utilization": 0.8633333333333336,
+      "waste_area": 158133.05226610426
+    }
+  }
+}

@@ -4059,7 +4059,9 @@ dependencies = [
  "serde_json",
  "spork-data",
  "spork-engine",
+ "spork-expr",
  "spork-geom",
+ "spork-i18n",
  "spork-ipc",
  "spork-library",
  "spork-model",
@@ -4067,6 +4069,7 @@ dependencies = [
  "spork-qpdf",
  "spork-render",
  "spork-session",
+ "tempfile",
  "uuid",
 ]
 
@@ -4169,6 +4172,7 @@ version = "0.0.0"
 dependencies = [
  "blake3",
  "serde_json",
+ "spork-expr",
  "spork-geom",
  "spork-model",
  "thiserror 2.0.21",

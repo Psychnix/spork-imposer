@@ -1,0 +1,168 @@
+{
+  "exit_code": 0,
+  "stdout": {
+    "command": "template",
+    "exit_code": 0,
+    "files": [],
+    "issues": [],
+    "ok": true,
+    "template": {
+      "auto_layout": false,
+      "id": "template.booklet-saddle",
+      "input_mapping": {
+        "rules": []
+      },
+      "name": "Broschüre Rückstichheftung",
+      "parameters": [
+        {
+          "bindings": [
+            {
+              "pointer": "/finished_size/size",
+              "target": {
+                "id": "70000001-0000-4000-8000-000000000005",
+                "kind": "product"
+              }
+            }
+          ],
+          "choices": [
+            {
+              "h": "148mm",
+              "w": "105mm"
+            },
+            {
+              "h": "210mm",
+              "w": "148mm"
+            },
+            {
+              "h": "297mm",
+              "w": "210mm"
+            },
+            {
+              "h": "210mm",
+              "w": "99mm"
+            },
+            {
+              "h": "55mm",
+              "w": "85mm"
+            },
+            {
+              "h": "105mm",
+              "w": "74mm"
+            }
+          ],
+          "default": {
+            "h": "210mm",
+            "w": "148mm"
+          },
+          "kind": "choice",
+          "label": "Endformat",
+          "name": "finished"
+        },
+        {
+          "bindings": [
+            {
+              "pointer": "/sheet/sheet_size/size",
+              "target": {
+                "id": "70000001-0000-4000-8000-000000000014",
+                "kind": "layout"
+              }
+            }
+          ],
+          "choices": [
+            {
+              "h": "450mm",
+              "w": "320mm"
+            },
+            {
+              "h": "483mm",
+              "w": "330mm"
+            },
+            {
+              "h": "488mm",
+              "w": "330mm"
+            },
+            {
+              "h": "700mm",
+              "w": "500mm"
+            },
+            {
+              "h": "740mm",
+              "w": "520mm"
+            },
+            {
+              "h": "900mm",
+              "w": "640mm"
+            },
+            {
+              "h": "1000mm",
+              "w": "700mm"
+            },
+            {
+              "h": "1020mm",
+              "w": "720mm"
+            }
+          ],
+          "default": {
+            "h": "450mm",
+            "w": "320mm"
+          },
+          "kind": "choice",
+          "label": "Druckbogen",
+          "name": "sheet"
+        },
+        {
+          "bindings": [
+            {
+              "pointer": "/generator/cell/bleed/source/insets/left",
+              "target": {
+                "id": "70000001-0000-4000-8000-000000000014",
+                "kind": "layout"
+              }
+            },
+            {
+              "pointer": "/generator/cell/bleed/source/insets/right",
+              "target": {
+                "id": "70000001-0000-4000-8000-000000000014",
+                "kind": "layout"
+              }
+            },
+            {
+              "pointer": "/generator/cell/bleed/source/insets/top",
+              "target": {
+                "id": "70000001-0000-4000-8000-000000000014",
+                "kind": "layout"
+              }
+            },
+            {
+              "pointer": "/generator/cell/bleed/source/insets/bottom",
+              "target": {
+                "id": "70000001-0000-4000-8000-000000000014",
+                "kind": "layout"
+              }
+            }
+          ],
+          "default": "3mm",
+          "kind": "length",
+          "label": "Beschnitt",
+          "max": "10mm",
+          "min": "0mm",
+          "name": "bleed"
+        },
+        {
+          "bindings": [
+            {
+              "pointer": "/mark_sets/0",
+              "target": {
+                "kind": "job"
+              }
+            }
+          ],
+          "default": "markset.digital",
+          "kind": "asset",
+          "label": "Markensatz",
+          "name": "marks"
+        }
+      ]
+    }
+  }
+}

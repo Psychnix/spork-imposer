@@ -1,0 +1,18 @@
+{
+  "exit_code": 0,
+  "stdout": {
+    "command": "render",
+    "exit_code": 0,
+    "files": [
+      {
+        "kind": "png",
+        "path": "page.png",
+        "sha256": "<varies>"
+      }
+    ],
+    "height_px": 306,
+    "issues": [],
+    "ok": true,
+    "width_px": 218
+  }
+}

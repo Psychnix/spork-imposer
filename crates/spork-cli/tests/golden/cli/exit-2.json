@@ -1,0 +1,11 @@
+{
+  "exit_code": 2,
+  "stdout": {
+    "command": "impose",
+    "error": "cannot read job missing.spork: No such file or directory (os error 2)",
+    "exit_code": 2,
+    "files": [],
+    "issues": [],
+    "ok": false
+  }
+}

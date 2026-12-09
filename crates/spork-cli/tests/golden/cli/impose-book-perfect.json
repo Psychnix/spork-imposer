@@ -1,0 +1,52 @@
+{
+  "exit_code": 0,
+  "stdout": {
+    "command": "impose",
+    "exit_code": 0,
+    "files": [
+      {
+        "kind": "pdf",
+        "pages": 2,
+        "path": "out/Buch.pdf",
+        "sha256": "4db5b64b22e5079b7d2308567de0384c419579715d3c1e38c561258a20d78960"
+      }
+    ],
+    "issues": [
+      {
+        "args": {
+          "n": "2"
+        },
+        "code": "I_BLANKS_ADDED",
+        "location": {
+          "id": "88f36b2d-a242-8979-917a-950783eba8db",
+          "kind": "layout"
+        },
+        "message": "Vakatseiten wurden ergänzt.",
+        "severity": "info"
+      },
+      {
+        "args": {
+          "reason": "output_intent",
+          "standard": "PDF/X-4"
+        },
+        "code": "W_PDFX_NOT_LABELED",
+        "location": {
+          "kind": "job"
+        },
+        "message": "Die Ausgabe wird nicht als PDF/X-4 gekennzeichnet: Es gibt keine Ausgabebedingung.",
+        "severity": "warning"
+      }
+    ],
+    "ok": true,
+    "stats": {
+      "blank_pages": 2,
+      "cuts": 4,
+      "plates": 2,
+      "sheets": 1,
+      "sides": 2,
+      "signatures": 1,
+      "utilization": 0.10791666666666667,
+      "waste_area": 4128815.425630851
+    }
+  }
+}

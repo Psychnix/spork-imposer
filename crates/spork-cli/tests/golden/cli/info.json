@@ -1,0 +1,62 @@
+{
+  "exit_code": 0,
+  "stdout": {
+    "command": "info",
+    "exit_code": 0,
+    "files": [],
+    "issues": [],
+    "ok": true,
+    "sources": [
+      {
+        "boxes": [
+          {
+            "boxes": {
+              "bleed": {
+                "x0": 0.0,
+                "x1": 436.5354,
+                "y0": 0.0,
+                "y1": 612.2835
+              },
+              "media": {
+                "x0": 0.0,
+                "x1": 436.5354,
+                "y0": 0.0,
+                "y1": 612.2835
+              },
+              "rotate": 0,
+              "trim": {
+                "x0": 8.5039,
+                "x1": 428.0315,
+                "y0": 8.5039,
+                "y1": 603.7795
+              },
+              "user_unit": 1.0
+            },
+            "pages": "1-2",
+            "trim_size_mm": [
+              148.0,
+              210.0
+            ]
+          }
+        ],
+        "color_families": [
+          "device_cmyk"
+        ],
+        "encryption": null,
+        "fonts": [],
+        "image": null,
+        "issue_count": 0,
+        "kind": "pdf",
+        "output_intents": [],
+        "pages": 2,
+        "path": "src.pdf",
+        "pdf_version": "1.3",
+        "pdfx_version": null,
+        "repairs": [],
+        "sha256": "8b9557e63e729bbdfd10847c4c0d011003e06a5a116a53a68c001e21edf5558b",
+        "size": 1147,
+        "spot_colors": []
+      }
+    ]
+  }
+}
