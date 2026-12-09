@@ -26,7 +26,7 @@ use spork_model::{Asset, AssetId, AssetKind, AssetRef, GangItemId, ImposedJob, R
 /// Name of the program in the exports of the tests.
 pub const PRODUCER: &str = "Spork Imposer 0.0.0-test";
 
-/// A fixed time: 2026-12-09T14:30:00+01:00.
+/// A fixed time: 2026-12-09T16:30:00+01:00 (15:30 UTC).
 pub fn context() -> RenderContext {
     RenderContext {
         now: 1_796_830_200,

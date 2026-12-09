@@ -45,8 +45,28 @@ Wurzel `JDF` mit `Type="ProcessGroup"`, `Version="1.7"`, `MaxVersion="1.7"`, `Jo
 
 Was das Schema vorschreibt (Pflichtattribute, Reihenfolge der Kindelemente), gilt vor dieser Tabelle. Weicht die Umsetzung deshalb ab, steht das hier nachgetragen.
 
+**Nachgetragen (Schema JDF 1.7):**
+- `GrainDirection` ist `XDirection`/`YDirection`, berechnet aus Lage des Bogens und `Grain`. `LongEdge`/`ShortEdge` gelten nur bis JDF 1.4.
+- `WorkStyle` entfällt bei `WorkAndTwist`, weil das Schema den Wert nicht kennt. Das ist keine Lücke im Sinne von `W_EXPORT_INCOMPLETE`.
+- `Layout` trägt das Pflichtattribut `Class`. `ContentObject` und `MarkObject` stehen direkt in den Teilungsblättern, `MediaRef` und `SurfaceContentsBox` auf der Ebene `SheetName`.
+- `FoldingParams` ist nach `SignatureName SheetName` geteilt, weil das Falzschema je Bogen wechseln kann (Signaturplan mit F16, F8, F4 in einem Layout). `DescriptiveName` = Name des Falzschemas steht immer, `FoldCatalog` zusätzlich, falls bekannt.
+- `BinderySignature` hat `BinderySignatureType="Fold"`, `Position` hat `BlockName`. `Spine` und `MillingDepth` stehen immer, auch mit 0.
+- Knoten 1 verlinkt die `Device`-Ressourcen.
+- `Position/@Orientation` kommt aus der CTM (`Rotate0` … `Rotate270`) und entfällt bei gespiegelten Platzierungen. `RelativeBox` hat sechs Nachkommastellen, weil drei auf einem großen Bogen mehrere Punkte ausmachen.
+- Als Schnittbogen zählt ein Bogen, den ein Schnittplan nennt. Falzblöcke kommen aus dem Signaturplan, sonst die verschiedenen Endformate der Vorderseite.
+- Anschnitt je Kante (`BleedFace` …) wird nicht geschrieben, weil sich `BleedSpec` den Kanten nicht eindeutig zuordnen lässt.
+
 ## 4 XJDF 2.1 und 2.2
 Wurzel `XJDF` (Namensraum `http://www.CIP4.org/JDFSchema_2_0`), `JobID`, `JobPartID`, `Types` = `Imposition` plus `Cutting`/`Folding` wie bei JDF, `Version` = `2.1` oder `2.2` (`JdfVersion`). `AuditPool/AuditCreated/Header` mit `AgentName`, `AgentVersion`, `Time`. Dieselben Daten wie in Abschnitt 3 als `ResourceSet` mit `Resource`/`Part`: `RunList` (Document, Surface), `Layout` (je Bogenseite ein `Resource` mit `Part SignatureName SheetName Side`), `Media`, `BinderySignature` (eigene Ressource, von `StrippingParams` über `BinderySignatureID` referenziert), `StrippingParams`, `CuttingParams`, `FoldingParams`. Keine Prozessknoten.
+
+**Nachgetragen (Schema XJDF 2.1 und 2.2, beide gleich für alles Geschriebene):**
+- Es gibt kein `StrippingParams` und kein `SignatureName`. Die Layout-Nummer `L1` … steht als Teilungsschlüssel `BinderySignatureID` in jedem `Part`. `BinderySignature` ist nach `BinderySignatureID` und `SheetName` geteilt, die Zelldaten stehen in `BinderySignature/SignatureCell` (`TrimHead`, `TrimFoot`, `TrimFace`, `TrimSize`). `Spine` und `MillingDepth` haben keinen Platz und entfallen. Falzblöcke sind `Position`-Elemente im `Layout` je Bogenseite.
+- `ContentObject` und `MarkObject` sind leere Kinder von `PlacedObject`; `Ord`, `CTM`, `TrimCTM`, `TrimSize` und `ClipBox` sind Attribute von `PlacedObject`.
+- `CuttingParams` darf nur `Cut` oder nur `CutBlock` enthalten. Es gibt deshalb zwei `ResourceSet` `CuttingParams` mit `DescriptiveName` `Cuts` und `Blocks`. `CutBlock` trägt `Box="x0 y0 x1 y1"` statt `BlockSize`, `BlockTrf` und `BlockType`.
+- `Header/@DeviceID` ist Pflicht: der Agent-Name als NMTOKEN (`Spork_Imposer`). `JobID` ist ein NMTOKEN, unzulässige Zeichen werden `_` (im JDF bleibt sie unverändert).
+- `RunList/@Pages` ist ein `IntegerRange` mit zwei Zahlen (`"i i"`).
+- Ein `jdf_name`, der nicht `F<n>-(<n>|X)` entspricht, entfällt und wird als Lücke `fold_catalog` gemeldet.
+- Keine `Component`-Ressourcen (keine Prozessknoten). `Media` und `Device` sind eigene `ResourceSet`.
 
 **ZIP-Paket:** Das XJDF liegt als einzige Datei auf oberster Ebene, die PDFs daneben mit relativen URLs. Einträge ohne Kompression (Methode 0), Zeitstempel aus `context.now`, Reihenfolge XJDF zuerst, dann die PDFs in `outputs`-Reihenfolge. Eigene, kleine ZIP-Schreibroutine mit `crc32fast`.
 
@@ -65,8 +85,13 @@ Eine Datei je Druckbogen, Name `<Muster>-<SignatureName>-<SheetName>.ppf`. Aufba
 - **Ausschießmuster:** je Bogenseite eine Seite im Format des Papiers, verkleinert auf A4 quer, wenn größer: Papier, Endformate mit Seitenzahl in Leserichtung (Kopf zeigt wie die Seite), Schnitt- und Falzlinien, Kopfzeile mit Auftrag, Layout, Bogen, Seite. Als `Drawing`.
 - **Falzdummy:** wie das Ausschießmuster, aber Vorder- und Rückseite so auf zwei aufeinanderfolgende Seiten im Druckerformat (Standard A4, wählbar), dass beim beidseitigen Druck über die lange Kante Vorder- und Rückseite deckungsgleich liegen. Falzlinien gestrichelt mit Nummer der Falzfolge. Maßstab im Kopf.
 
+**Festgelegt bei der Umsetzung:**
+- Leseexemplar: Die Seiten aller Teile eines Produkts bilden eine Lesefolge in Teilereihenfolge. Flache Produkte und Produkte mit einer Seite (auch Nutzen und Kacheln) geben eine Seite je Bogen. Eine Seite, die mehrere Platzierungen in Teilen zeigen (Kacheln), bekommt die Vereinigung der Endformate, also das ganze Plakat. Die Bogen haben die Layout-ID aus Nullen, `index` = Nummer der Doppelseite, Schöndruck. Frei gedrehte Nutzen werden noch nicht zurückgedreht (offen).
+- Ausschießmuster: Seite = Papier plus 20 pt Rand, sonst genau A4 quer mit verkleinertem, mittigem Papier. Maßstab im Kopf jeder Seite (`Maßstab 1:2,6`). Nur Seitenzahlen, keine Falznummern.
+- Falzdummy: 28 pt Rand rundum, ein Maßstab je Bogen, nie vergrößert, um 90° gedreht, wenn das größer gibt. Rückseite = Punkt der Vorderseite dahinter (wie die Engine spiegelt: über x bei Umschlagen und Schön- und Widerdruck, über y bei Umstülpen und Perfektor), dann wie die Vorderseite, dann über die lange Kante der Druckerseite. Bogen ohne eigene Rückseite (Umschlagen, Umstülpen) bekommen nur die Vorderseite.
+
 ## 8 Auftragsbericht (I09, ADR-0023)
-Inhalt: Auftragsdaten, Teile, Pressen und Papier, Bogenliste mit Schemazeichnung jeder Seite (wie Ausschießmuster, klein), Signaturplan, Schnittplan, Meldungen (Texte über `spork-i18n`, Sprache wählbar), Statistik und Kosten, Quellen mit SHA-256. PDF als `Drawing` mit fester Gestaltung; HTML über eine `minijinja`-Vorlage aus der Bibliothek (`resources/library/reports/report.html.j2`), die Teams ersetzen können. Beide aus demselben Berichtsmodell `ReportData` (serialisierbar).
+Inhalt: Auftragsdaten, Teile, Pressen und Papier, Bogenliste mit Schemazeichnung jeder Seite (wie Ausschießmuster, klein), Signaturplan, Schnittplan, Meldungen (Texte über `spork-i18n`, Sprache wählbar), Statistik und Kosten, Quellen mit SHA-256. PDF als `Drawing` mit fester Gestaltung; HTML über eine `minijinja`-Vorlage aus der Bibliothek (`resources/library/reports/report.html.j2`), die Teams ersetzen können. Beide aus demselben Berichtsmodell `ReportData` (serialisierbar). Die Vorlage sieht die Felder von `ReportData`, dazu feste Texte in `labels` (Nachrichten-ID ohne `report-`, `-` als `_`) und den Filter `money` (zwei Nachkommastellen). Automatisches Escaping ist für jede Vorlage an, unbekannte Variablen sind Fehler; nur die eingebettete SVG wird roh eingefügt. Die mitgelieferte Vorlage lädt nichts nach (kein Skript, kein Link, keine externe Ressource).
 
 ## 9 `Drawing`
 `spork_model::drawing`: `Drawing { title, pages: Vec<DrawPage> }`, `DrawPage { size, items: Vec<DrawItem> }`, `DrawItem::{Path { path, stroke: Option<Pen>, fill: Option<Color> }, Text { text, at, size, angle, anchor, bold, color }, Group { transform, items }}` mit `path` als `imposed::Path` des Modells, `Pen { color, width, dash }`, `Color::{Gray, Rgb, Cmyk}`, `TextAnchor::{Start, Middle, End}`. Schrift: die mitgelieferte Sans-Schrift aus `spork-pdf`. `spork_pdf::drawing::write(&Drawing, &RenderContext, &Path)` schreibt die Datei über den eigenen PDF-Schreiber (ohne qpdf-Basis) deterministisch (Datum aus `context.now`, Dokument-ID aus dem Inhalt).
