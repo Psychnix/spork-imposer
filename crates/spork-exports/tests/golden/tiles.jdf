@@ -1,0 +1,195 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<JDF xmlns="http://www.CIP4.org/JDFSchema_1_1" ID="r0001" JobID="A-2026-0042" JobPartID="P0" Type="ProcessGroup" Version="1.7" MaxVersion="1.7" Status="Waiting" DescriptiveName="Test tiles">
+  <AuditPool>
+    <Created AgentName="Spork Imposer" AgentVersion="0.0.0-test" TimeStamp="2026-12-09T16:30:00+01:00"/>
+  </AuditPool>
+  <ResourcePool>
+    <RunList Class="Parameter" ID="r0002" Status="Available" PartIDKeys="Run">
+      <RunList Run="R1" NPage="1">
+        <LayoutElement>
+          <FileSpec URL="file:///test/source.pdf"/>
+        </LayoutElement>
+      </RunList>
+    </RunList>
+    <Layout Class="Parameter" ID="r0003" Status="Available" PartIDKeys="SignatureName SheetName Side">
+      <Layout SignatureName="L1">
+        <Layout SheetName="S1" SurfaceContentsBox="0 0 1190.551 841.89">
+          <Layout Side="Front">
+            <ContentObject Ord="0" CTM="0 -1 1 0 -661.89 748.701" TrimCTM="0 -1 1 0 160.157 740.197" TrimSize="624.331 870.236" ClipBox="151.654 107.362 1038.898 748.701"/>
+          </Layout>
+        </Layout>
+        <Layout SheetName="S2" SurfaceContentsBox="0 0 1190.551 841.89">
+          <Layout Side="Front">
+            <ContentObject Ord="0" CTM="0 -1 1 0 -661.89 1344.685" TrimCTM="0 -1 1 0 160.157 740.197" TrimSize="624.331 870.236" ClipBox="151.654 107.362 1038.898 748.701"/>
+          </Layout>
+        </Layout>
+        <Layout SheetName="S3" SurfaceContentsBox="0 0 1190.551 841.89">
+          <Layout Side="Front">
+            <ContentObject Ord="0" CTM="0 -1 1 0 -661.89 1940.669" TrimCTM="0 -1 1 0 160.157 740.197" TrimSize="624.331 870.236" ClipBox="151.654 107.362 1038.898 748.701"/>
+          </Layout>
+        </Layout>
+        <Layout SheetName="S4" SurfaceContentsBox="0 0 1190.551 841.89">
+          <Layout Side="Front">
+            <ContentObject Ord="0" CTM="0 -1 1 0 -661.89 2522.48" TrimCTM="0 -1 1 0 160.157 726.024" TrimSize="595.984 870.236" ClipBox="151.654 121.535 1038.898 734.528"/>
+          </Layout>
+        </Layout>
+        <Layout SheetName="S5" SurfaceContentsBox="0 0 1190.551 841.89">
+          <Layout Side="Front">
+            <ContentObject Ord="0" CTM="0 -1 1 0 151.654 748.701" TrimCTM="0 -1 1 0 160.157 740.197" TrimSize="624.331 870.236" ClipBox="151.654 107.362 1038.898 748.701"/>
+          </Layout>
+        </Layout>
+        <Layout SheetName="S6" SurfaceContentsBox="0 0 1190.551 841.89">
+          <Layout Side="Front">
+            <ContentObject Ord="0" CTM="0 -1 1 0 151.654 1344.685" TrimCTM="0 -1 1 0 160.157 740.197" TrimSize="624.331 870.236" ClipBox="151.654 107.362 1038.898 748.701"/>
+          </Layout>
+        </Layout>
+        <Layout SheetName="S7" SurfaceContentsBox="0 0 1190.551 841.89">
+          <Layout Side="Front">
+            <ContentObject Ord="0" CTM="0 -1 1 0 151.654 1940.669" TrimCTM="0 -1 1 0 160.157 740.197" TrimSize="624.331 870.236" ClipBox="151.654 107.362 1038.898 748.701"/>
+          </Layout>
+        </Layout>
+        <Layout SheetName="S8" SurfaceContentsBox="0 0 1190.551 841.89">
+          <Layout Side="Front">
+            <ContentObject Ord="0" CTM="0 -1 1 0 151.654 2522.48" TrimCTM="0 -1 1 0 160.157 726.024" TrimSize="595.984 870.236" ClipBox="151.654 121.535 1038.898 734.528"/>
+          </Layout>
+        </Layout>
+      </Layout>
+    </Layout>
+    <RunList Class="Parameter" ID="r0004" Status="Available" PartIDKeys="SignatureName SheetName Side">
+      <RunList SignatureName="L1">
+        <RunList SheetName="S1">
+          <RunList Side="Front" Pages="0" NPage="1">
+            <LayoutElement>
+              <FileSpec URL="tiles.pdf"/>
+            </LayoutElement>
+          </RunList>
+        </RunList>
+        <RunList SheetName="S2">
+          <RunList Side="Front" Pages="1" NPage="1">
+            <LayoutElement>
+              <FileSpec URL="tiles.pdf"/>
+            </LayoutElement>
+          </RunList>
+        </RunList>
+        <RunList SheetName="S3">
+          <RunList Side="Front" Pages="2" NPage="1">
+            <LayoutElement>
+              <FileSpec URL="tiles.pdf"/>
+            </LayoutElement>
+          </RunList>
+        </RunList>
+        <RunList SheetName="S4">
+          <RunList Side="Front" Pages="3" NPage="1">
+            <LayoutElement>
+              <FileSpec URL="tiles.pdf"/>
+            </LayoutElement>
+          </RunList>
+        </RunList>
+        <RunList SheetName="S5">
+          <RunList Side="Front" Pages="4" NPage="1">
+            <LayoutElement>
+              <FileSpec URL="tiles.pdf"/>
+            </LayoutElement>
+          </RunList>
+        </RunList>
+        <RunList SheetName="S6">
+          <RunList Side="Front" Pages="5" NPage="1">
+            <LayoutElement>
+              <FileSpec URL="tiles.pdf"/>
+            </LayoutElement>
+          </RunList>
+        </RunList>
+        <RunList SheetName="S7">
+          <RunList Side="Front" Pages="6" NPage="1">
+            <LayoutElement>
+              <FileSpec URL="tiles.pdf"/>
+            </LayoutElement>
+          </RunList>
+        </RunList>
+        <RunList SheetName="S8">
+          <RunList Side="Front" Pages="7" NPage="1">
+            <LayoutElement>
+              <FileSpec URL="tiles.pdf"/>
+            </LayoutElement>
+          </RunList>
+        </RunList>
+      </RunList>
+    </RunList>
+    <CuttingParams Class="Parameter" ID="r0005" Status="Available" PartIDKeys="SignatureName SheetName">
+      <CuttingParams SignatureName="L1">
+        <CuttingParams SheetName="S1">
+          <CutBlock BlockName="B1" BlockSize="870.236 624.331" BlockTrf="1 0 0 1 160.157 115.866" BlockType="CutBlock"/>
+          <Cut StartPosition="160.157 0" WorkingPath="0 841.89"/>
+          <Cut StartPosition="1030.394 0" WorkingPath="0 841.89"/>
+          <Cut StartPosition="160.157 115.866" WorkingPath="870.236 0"/>
+          <Cut StartPosition="160.157 740.197" WorkingPath="870.236 0"/>
+        </CuttingParams>
+        <CuttingParams SheetName="S2">
+          <CutBlock BlockName="B1" BlockSize="870.236 624.331" BlockTrf="1 0 0 1 160.157 115.866" BlockType="CutBlock"/>
+          <Cut StartPosition="160.157 0" WorkingPath="0 841.89"/>
+          <Cut StartPosition="1030.394 0" WorkingPath="0 841.89"/>
+          <Cut StartPosition="160.157 115.866" WorkingPath="870.236 0"/>
+          <Cut StartPosition="160.157 740.197" WorkingPath="870.236 0"/>
+        </CuttingParams>
+        <CuttingParams SheetName="S3">
+          <CutBlock BlockName="B1" BlockSize="870.236 624.331" BlockTrf="1 0 0 1 160.157 115.866" BlockType="CutBlock"/>
+          <Cut StartPosition="160.157 0" WorkingPath="0 841.89"/>
+          <Cut StartPosition="1030.394 0" WorkingPath="0 841.89"/>
+          <Cut StartPosition="160.157 115.866" WorkingPath="870.236 0"/>
+          <Cut StartPosition="160.157 740.197" WorkingPath="870.236 0"/>
+        </CuttingParams>
+        <CuttingParams SheetName="S4">
+          <CutBlock BlockName="B1" BlockSize="870.236 595.984" BlockTrf="1 0 0 1 160.157 130.039" BlockType="CutBlock"/>
+          <Cut StartPosition="160.157 0" WorkingPath="0 841.89"/>
+          <Cut StartPosition="1030.394 0" WorkingPath="0 841.89"/>
+          <Cut StartPosition="160.157 130.039" WorkingPath="870.236 0"/>
+          <Cut StartPosition="160.157 726.024" WorkingPath="870.236 0"/>
+        </CuttingParams>
+        <CuttingParams SheetName="S5">
+          <CutBlock BlockName="B1" BlockSize="870.236 624.331" BlockTrf="1 0 0 1 160.157 115.866" BlockType="CutBlock"/>
+          <Cut StartPosition="160.157 0" WorkingPath="0 841.89"/>
+          <Cut StartPosition="1030.394 0" WorkingPath="0 841.89"/>
+          <Cut StartPosition="160.157 115.866" WorkingPath="870.236 0"/>
+          <Cut StartPosition="160.157 740.197" WorkingPath="870.236 0"/>
+        </CuttingParams>
+        <CuttingParams SheetName="S6">
+          <CutBlock BlockName="B1" BlockSize="870.236 624.331" BlockTrf="1 0 0 1 160.157 115.866" BlockType="CutBlock"/>
+          <Cut StartPosition="160.157 0" WorkingPath="0 841.89"/>
+          <Cut StartPosition="1030.394 0" WorkingPath="0 841.89"/>
+          <Cut StartPosition="160.157 115.866" WorkingPath="870.236 0"/>
+          <Cut StartPosition="160.157 740.197" WorkingPath="870.236 0"/>
+        </CuttingParams>
+        <CuttingParams SheetName="S7">
+          <CutBlock BlockName="B1" BlockSize="870.236 624.331" BlockTrf="1 0 0 1 160.157 115.866" BlockType="CutBlock"/>
+          <Cut StartPosition="160.157 0" WorkingPath="0 841.89"/>
+          <Cut StartPosition="1030.394 0" WorkingPath="0 841.89"/>
+          <Cut StartPosition="160.157 115.866" WorkingPath="870.236 0"/>
+          <Cut StartPosition="160.157 740.197" WorkingPath="870.236 0"/>
+        </CuttingParams>
+        <CuttingParams SheetName="S8">
+          <CutBlock BlockName="B1" BlockSize="870.236 595.984" BlockTrf="1 0 0 1 160.157 130.039" BlockType="CutBlock"/>
+          <Cut StartPosition="160.157 0" WorkingPath="0 841.89"/>
+          <Cut StartPosition="1030.394 0" WorkingPath="0 841.89"/>
+          <Cut StartPosition="160.157 130.039" WorkingPath="870.236 0"/>
+          <Cut StartPosition="160.157 726.024" WorkingPath="870.236 0"/>
+        </CuttingParams>
+      </CuttingParams>
+    </CuttingParams>
+    <Component Class="Quantity" ID="r0006" Status="Available" ComponentType="Sheet"/>
+    <Component Class="Quantity" ID="r0007" Status="Available" ComponentType="Block"/>
+  </ResourcePool>
+  <JDF ID="r0008" Type="Combined" Types="Stripping Imposition" Status="Waiting">
+    <ResourceLinkPool>
+      <LayoutLink rRef="r0003" Usage="Input" CombinedProcessIndex="1"/>
+      <RunListLink rRef="r0002" Usage="Input" CombinedProcessIndex="1" ProcessUsage="Document"/>
+      <RunListLink rRef="r0004" Usage="Output" CombinedProcessIndex="1"/>
+    </ResourceLinkPool>
+  </JDF>
+  <JDF ID="r0009" Type="Cutting" Status="Waiting">
+    <ResourceLinkPool>
+      <CuttingParamsLink rRef="r0005" Usage="Input"/>
+      <ComponentLink rRef="r0006" Usage="Input"/>
+      <ComponentLink rRef="r0007" Usage="Output"/>
+    </ResourceLinkPool>
+  </JDF>
+</JDF>

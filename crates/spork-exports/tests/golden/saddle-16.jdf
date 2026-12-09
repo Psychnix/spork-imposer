@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<JDF xmlns="http://www.CIP4.org/JDFSchema_1_1" ID="r0001" JobID="A-2026-0042" JobPartID="P0" Type="ProcessGroup" Version="1.7" MaxVersion="1.7" Status="Waiting" DescriptiveName="Test saddle-16">
+  <AuditPool>
+    <Created AgentName="Spork Imposer" AgentVersion="0.0.0-test" TimeStamp="2026-12-09T16:30:00+01:00"/>
+  </AuditPool>
+  <ResourcePool>
+    <Media Class="Consumable" ID="r0002" Status="Available" DescriptiveName="Bilderdruck 115" MediaType="Paper" Dimension="1984.252 1417.323" Weight="115" Thickness="100" GrainDirection="YDirection"/>
+    <Device Class="Implementation" ID="r0003" Status="Available" DescriptiveName="Offset 52 × 74" DeviceID="press.offset-52x74" Manufacturer="generisch"/>
+    <RunList Class="Parameter" ID="r0004" Status="Available" PartIDKeys="Run">
+      <RunList Run="R1" NPage="16">
+        <LayoutElement>
+          <FileSpec URL="file:///test/source.pdf"/>
+        </LayoutElement>
+      </RunList>
+    </RunList>
+    <Layout Class="Parameter" ID="r0005" Status="Available" PartIDKeys="SignatureName SheetName Side">
+      <Layout SignatureName="L1">
+        <Layout SheetName="S1" SurfaceContentsBox="0 0 1984.252 1417.323">
+          <MediaRef rRef="r0002"/>
+          <Layout Side="Front">
+            <ContentObject Ord="15" CTM="1 0 0 1 564.094 106.299" TrimCTM="1 0 0 1 572.598 114.803" TrimSize="419.528 595.276" ClipBox="564.094 106.299 992.126 718.583"/>
+            <ContentObject Ord="0" CTM="1 0 0 1 983.622 106.299" TrimCTM="1 0 0 1 992.126 114.803" TrimSize="419.528 595.276" ClipBox="992.126 106.299 1420.157 718.583"/>
+            <ContentObject Ord="12" CTM="-1 0 0 -1 1000.63 1330.866" TrimCTM="-1 0 0 -1 992.126 1322.362" TrimSize="419.528 595.276" ClipBox="564.094 718.583 992.126 1330.866"/>
+            <ContentObject Ord="3" CTM="-1 0 0 -1 1420.157 1330.866" TrimCTM="-1 0 0 -1 1411.654 1322.362" TrimSize="419.528 595.276" ClipBox="992.126 718.583 1420.157 1330.866"/>
+          </Layout>
+          <Layout Side="Back">
+            <ContentObject Ord="14" CTM="1 0 0 1 983.622 106.299" TrimCTM="1 0 0 1 992.126 114.803" TrimSize="419.528 595.276" ClipBox="992.126 106.299 1420.157 718.583"/>
+            <ContentObject Ord="1" CTM="1 0 0 1 564.094 106.299" TrimCTM="1 0 0 1 572.598 114.803" TrimSize="419.528 595.276" ClipBox="564.094 106.299 992.126 718.583"/>
+            <ContentObject Ord="13" CTM="-1 0 0 -1 1420.157 1330.866" TrimCTM="-1 0 0 -1 1411.654 1322.362" TrimSize="419.528 595.276" ClipBox="992.126 718.583 1420.157 1330.866"/>
+            <ContentObject Ord="2" CTM="-1 0 0 -1 1000.63 1330.866" TrimCTM="-1 0 0 -1 992.126 1322.362" TrimSize="419.528 595.276" ClipBox="564.094 718.583 992.126 1330.866"/>
+          </Layout>
+        </Layout>
+        <Layout SheetName="S2" SurfaceContentsBox="0 0 1984.252 1417.323">
+          <MediaRef rRef="r0002"/>
+          <Layout Side="Front">
+            <ContentObject Ord="11" CTM="1 0 0 1 564.094 106.299" TrimCTM="1 0 0 1 572.598 114.803" TrimSize="419.528 595.276" ClipBox="564.094 106.299 992.126 718.583"/>
+            <ContentObject Ord="4" CTM="1 0 0 1 983.622 106.299" TrimCTM="1 0 0 1 992.126 114.803" TrimSize="419.528 595.276" ClipBox="992.126 106.299 1420.157 718.583"/>
+            <ContentObject Ord="8" CTM="-1 0 0 -1 1000.63 1330.866" TrimCTM="-1 0 0 -1 992.126 1322.362" TrimSize="419.528 595.276" ClipBox="564.094 718.583 992.126 1330.866"/>
+            <ContentObject Ord="7" CTM="-1 0 0 -1 1420.157 1330.866" TrimCTM="-1 0 0 -1 1411.654 1322.362" TrimSize="419.528 595.276" ClipBox="992.126 718.583 1420.157 1330.866"/>
+          </Layout>
+          <Layout Side="Back">
+            <ContentObject Ord="10" CTM="1 0 0 1 983.622 106.299" TrimCTM="1 0 0 1 992.126 114.803" TrimSize="419.528 595.276" ClipBox="992.126 106.299 1420.157 718.583"/>
+            <ContentObject Ord="5" CTM="1 0 0 1 564.094 106.299" TrimCTM="1 0 0 1 572.598 114.803" TrimSize="419.528 595.276" ClipBox="564.094 106.299 992.126 718.583"/>
+            <ContentObject Ord="9" CTM="-1 0 0 -1 1420.157 1330.866" TrimCTM="-1 0 0 -1 1411.654 1322.362" TrimSize="419.528 595.276" ClipBox="992.126 718.583 1420.157 1330.866"/>
+            <ContentObject Ord="6" CTM="-1 0 0 -1 1000.63 1330.866" TrimCTM="-1 0 0 -1 992.126 1322.362" TrimSize="419.528 595.276" ClipBox="564.094 718.583 992.126 1330.866"/>
+          </Layout>
+        </Layout>
+      </Layout>
+    </Layout>
+    <StrippingParams Class="Parameter" ID="r0006" Status="Available" PartIDKeys="SignatureName SheetName">
+      <StrippingParams SignatureName="L1">
+        <StrippingParams SheetName="S1" WorkStyle="WorkAndBack">
+          <BinderySignature BinderySignatureType="Fold" NumberUp="2 2"/>
+          <StripCellParams TrimHead="8.504" TrimFoot="11.339" TrimFace="14.173" Spine="0" MillingDepth="0" TrimSize="419.528 595.276"/>
+          <Position BlockName="B1" RelativeBox="0.288571 0.081 0.711429 0.933" Orientation="Rotate0"/>
+        </StrippingParams>
+        <StrippingParams SheetName="S2" WorkStyle="WorkAndBack">
+          <BinderySignature BinderySignatureType="Fold" NumberUp="2 2"/>
+          <StripCellParams TrimHead="8.504" TrimFoot="11.339" TrimFace="14.173" Spine="0" MillingDepth="0" TrimSize="419.528 595.276"/>
+          <Position BlockName="B1" RelativeBox="0.288571 0.081 0.711429 0.933" Orientation="Rotate0"/>
+        </StrippingParams>
+      </StrippingParams>
+    </StrippingParams>
+    <RunList Class="Parameter" ID="r0007" Status="Available" PartIDKeys="SignatureName SheetName Side">
+      <RunList SignatureName="L1">
+        <RunList SheetName="S1">
+          <RunList Side="Front" Pages="0" NPage="1">
+            <LayoutElement>
+              <FileSpec URL="saddle-16.pdf"/>
+            </LayoutElement>
+          </RunList>
+          <RunList Side="Back" Pages="1" NPage="1">
+            <LayoutElement>
+              <FileSpec URL="saddle-16.pdf"/>
+            </LayoutElement>
+          </RunList>
+        </RunList>
+        <RunList SheetName="S2">
+          <RunList Side="Front" Pages="2" NPage="1">
+            <LayoutElement>
+              <FileSpec URL="saddle-16.pdf"/>
+            </LayoutElement>
+          </RunList>
+          <RunList Side="Back" Pages="3" NPage="1">
+            <LayoutElement>
+              <FileSpec URL="saddle-16.pdf"/>
+            </LayoutElement>
+          </RunList>
+        </RunList>
+      </RunList>
+    </RunList>
+    <CuttingParams Class="Parameter" ID="r0008" Status="Available" PartIDKeys="SignatureName SheetName">
+      <CuttingParams SignatureName="L1">
+        <CuttingParams SheetName="S1">
+          <CutBlock BlockName="B1" BlockSize="839.055 1207.559" BlockTrf="1 0 0 1 572.598 114.803" BlockType="CutBlock"/>
+          <Cut StartPosition="558.425 0" WorkingPath="0 1417.323"/>
+          <Cut StartPosition="1425.827 0" WorkingPath="0 1417.323"/>
+          <Cut StartPosition="558.425 103.465" WorkingPath="867.402 0"/>
+          <Cut StartPosition="558.425 1333.701" WorkingPath="867.402 0"/>
+        </CuttingParams>
+        <CuttingParams SheetName="S2">
+          <CutBlock BlockName="B1" BlockSize="839.055 1207.559" BlockTrf="1 0 0 1 572.598 114.803" BlockType="CutBlock"/>
+          <Cut StartPosition="558.425 0" WorkingPath="0 1417.323"/>
+          <Cut StartPosition="1425.827 0" WorkingPath="0 1417.323"/>
+          <Cut StartPosition="558.425 103.465" WorkingPath="867.402 0"/>
+          <Cut StartPosition="558.425 1333.701" WorkingPath="867.402 0"/>
+        </CuttingParams>
+      </CuttingParams>
+    </CuttingParams>
+    <FoldingParams Class="Parameter" ID="r0009" Status="Available" PartIDKeys="SignatureName SheetName">
+      <FoldingParams SignatureName="L1">
+        <FoldingParams SheetName="S1" DescriptiveName="fold.f8"/>
+        <FoldingParams SheetName="S2" DescriptiveName="fold.f8"/>
+      </FoldingParams>
+    </FoldingParams>
+    <Component Class="Quantity" ID="r0010" Status="Available" ComponentType="Sheet"/>
+    <Component Class="Quantity" ID="r0011" Status="Available" ComponentType="Block"/>
+    <Component Class="Quantity" ID="r0012" Status="Available" ComponentType="FinalProduct"/>
+  </ResourcePool>
+  <JDF ID="r0013" Type="Combined" Types="Stripping Imposition" Status="Waiting">
+    <ResourceLinkPool>
+      <StrippingParamsLink rRef="r0006" Usage="Input" CombinedProcessIndex="0"/>
+      <LayoutLink rRef="r0005" Usage="Input" CombinedProcessIndex="1"/>
+      <RunListLink rRef="r0004" Usage="Input" CombinedProcessIndex="1" ProcessUsage="Document"/>
+      <RunListLink rRef="r0007" Usage="Output" CombinedProcessIndex="1"/>
+      <DeviceLink rRef="r0003" Usage="Input"/>
+    </ResourceLinkPool>
+  </JDF>
+  <JDF ID="r0014" Type="Cutting" Status="Waiting">
+    <ResourceLinkPool>
+      <CuttingParamsLink rRef="r0008" Usage="Input"/>
+      <ComponentLink rRef="r0010" Usage="Input"/>
+      <ComponentLink rRef="r0011" Usage="Output"/>
+    </ResourceLinkPool>
+  </JDF>
+  <JDF ID="r0015" Type="Folding" Status="Waiting">
+    <ResourceLinkPool>
+      <FoldingParamsLink rRef="r0009" Usage="Input"/>
+      <ComponentLink rRef="r0011" Usage="Input"/>
+      <ComponentLink rRef="r0012" Usage="Output"/>
+    </ResourceLinkPool>
+  </JDF>
+</JDF>
