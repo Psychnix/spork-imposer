@@ -1,0 +1,190 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Preview releases of the command line (plan 9.7 and 10.7: 0.1 Technical Preview after M6a).
+# Builds spork and the render worker for Windows, macOS and Linux, adds PDFium, the license
+# texts and the third-party notices, checks that the package runs and, on a tag, publishes a
+# GitHub pre-release. The full release.yml with installers and signing follows in M13.
+# TODO(M13): pin third-party actions by commit SHA.
+
+name: Preview release
+
+on:
+  push:
+    tags: ["v0.*"]
+  pull_request:
+    paths:
+      - .github/workflows/preview.yml
+      - packaging/cli/**
+      - about.toml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: preview-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  notices:
+    name: Third-party notices
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: cargo-about
+      - name: Install cargo-about
+        run: cargo install cargo-about --locked --version 0.9.3 --features cli
+      - name: Generate notices of the shipped programs
+        run: |
+          cargo about generate --locked --fail \
+            --manifest-path crates/spork-cli/Cargo.toml \
+            packaging/cli/about.hbs > DRITTSOFTWARE-cli.html
+          cargo about generate --locked --fail \
+            --manifest-path crates/spork-render-worker/Cargo.toml \
+            packaging/cli/about.hbs > DRITTSOFTWARE-worker.html
+          # One file: the worker's crates are a subset in practice; keep both if they differ.
+          if cmp -s DRITTSOFTWARE-cli.html DRITTSOFTWARE-worker.html; then
+            cp DRITTSOFTWARE-cli.html DRITTSOFTWARE.html
+          else
+            cat DRITTSOFTWARE-cli.html DRITTSOFTWARE-worker.html > DRITTSOFTWARE.html
+          fi
+          ls -l DRITTSOFTWARE*.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notices
+          path: DRITTSOFTWARE.html
+
+  package:
+    name: Package (${{ matrix.name }})
+    needs: notices
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Ubuntu 22.04: glibc 2.35, so the binaries run on older distributions too.
+          - { name: linux-x64, os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, pdfium: linux-x64, lib: lib/libpdfium.so, archive: tar.gz }
+          - { name: windows-x64, os: windows-latest, target: x86_64-pc-windows-msvc, pdfium: win-x64, lib: bin/pdfium.dll, archive: zip }
+          - { name: macos-arm64, os: macos-latest, target: aarch64-apple-darwin, pdfium: mac-arm64, lib: lib/libpdfium.dylib, archive: tar.gz }
+          # Intel Macs; built on the Apple Silicon runner, checked there under Rosetta.
+          - { name: macos-x64, os: macos-latest, target: x86_64-apple-darwin, pdfium: mac-x64, lib: lib/libpdfium.dylib, archive: tar.gz }
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
+      BIN: target/${{ matrix.target }}/release
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain
+        run: |
+          rustup toolchain install
+          rustup target add ${{ matrix.target }}
+          rustc -V
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: preview-${{ matrix.target }}
+      - name: Version
+        id: version
+        run: |
+          version=$(cargo metadata --format-version 1 --no-deps \
+            | python3 -c "import json,sys; print(next(p['version'] for p in json.load(sys.stdin)['packages'] if p['name']=='spork-cli'))")
+          if [ "${GITHUB_REF_TYPE}" = tag ] && [ "v$version" != "${GITHUB_REF_NAME}" ]; then
+            echo "tag ${GITHUB_REF_NAME} does not match the workspace version $version" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "pkg=spork-$version-${{ matrix.name }}" >> "$GITHUB_OUTPUT"
+      - name: Build release binaries
+        run: |
+          cargo build --release --locked --target ${{ matrix.target }} \
+            -p spork-cli -p spork-render-worker
+      - name: Fetch PDFium (pinned, checksum-verified)
+        run: cargo xtask fetch-pdfium --platform ${{ matrix.pdfium }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: notices
+      - name: Assemble package
+        run: |
+          exe=
+          if [ "$RUNNER_OS" = Windows ]; then exe=.exe; fi
+          packaging/cli/assemble.sh "${{ steps.version.outputs.pkg }}" "$BIN" \
+            "vendor/pdfium/${{ matrix.pdfium }}" "${{ matrix.lib }}" DRITTSOFTWARE.html "$exe"
+      - name: Test PDF
+        run: cargo xtask gen-fixtures --only book-1024
+      - name: Package runs
+        timeout-minutes: 10
+        run: |
+          pkg="${{ steps.version.outputs.pkg }}"
+          exe=
+          if [ "$RUNNER_OS" = Windows ]; then exe=.exe; fi
+          spork="./$pkg/spork$exe"
+          export SOURCE_DATE_EPOCH=1796830200
+          "$spork" --version
+          "$spork" schema job > /dev/null
+          "$spork" template list
+          "$spork" --no-user-library info fixtures/generated/book-1024.pdf > /dev/null
+          mkdir -p smoke
+          # Rendering checks that the worker and PDFium are found next to spork.
+          "$spork" --no-user-library render fixtures/generated/book-1024.pdf --page 1 --dpi 18 -o smoke/page1.png
+          test -s smoke/page1.png
+          "$spork" --no-user-library --json impose --template template.booklet-saddle \
+            fixtures/generated/book-1024.pdf -o smoke/ > smoke/impose.json
+          cat smoke/impose.json
+      - name: Archive
+        id: archive
+        run: |
+          pkg="${{ steps.version.outputs.pkg }}"
+          if [ "${{ matrix.archive }}" = zip ]; then
+            7z a -tzip "$pkg.zip" "$pkg" > /dev/null
+            file="$pkg.zip"
+          else
+            tar -czf "$pkg.tar.gz" "$pkg"
+            file="$pkg.tar.gz"
+          fi
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+          ls -l "$file"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.version.outputs.pkg }}
+          path: ${{ steps.archive.outputs.file }}
+          if-no-files-found: error
+
+  publish:
+    name: Publish pre-release
+    needs: package
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: spork-*
+          merge-multiple: true
+      - name: Checksums
+        run: |
+          cd dist
+          sha256sum spork-* > SHA256SUMS
+          cat SHA256SUMS
+      - name: GitHub pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --prerelease \
+            --title "Spork Imposer ${GITHUB_REF_NAME#v} – Technical Preview (Kommandozeile)" \
+            --notes-file packaging/cli/RELEASE-NOTES.md

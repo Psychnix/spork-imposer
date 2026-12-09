@@ -4,12 +4,14 @@
 
 ## Aktuell
 - **Meilenstein:** M6a Exporte & CLI (Block A, **Opus**), begonnen 2026-12-09. Danach Vorab-Release 0.1 (nur CLI) für Tester.
-- **Gerade:** Exporte (`spork-exports`) und CLI-Befehle nach den neuen Specs `docs/specs/exporte.md` und `docs/specs/cli.md`.
+- **Gerade:** Vier Teilaufträge laufen parallel (Sonnet): JDF/XJDF mit XSD-Prüfung, Schnittdaten mit PPF und PDF-Zeichnung, Proofs mit Auftragsbericht, CLI-Befehle. Parallel dazu Vergleich der Faltsimulation mit dem Katalog und das Paket für 0.1.
 - **Blockiert:** nichts.
 - **M6a bisher:**
   - 2026-12-09 – Begonnen. M5-Einzelheiten stehen in `docs/status-archive/2026-12-m5.md`.
   - 2026-12-09 – **CIP4-Quellen:** JDF-/XJDF-Schemas und die JDF-Spezifikation liegen öffentlich auf GitHub (`cip4/JDF-Schema`, `cip4/XJDF-Schema`, `cip4/JDF-Specification`). Die Schemas stehen unter der CIP4-Lizenz mit Mitgliedschaftsklausel; sie kommen nicht ins Repo, `cargo xtask fetch-schemas` holt sie an festen Commits mit Prüfsumme (ADR-0022). `xmllint` validiert damit offizielle Beispiele.
   - 2026-12-09 – **Falzkatalog (M4, 5.3 Punkt 6):** 90 Schemata (F2-1 bis F64-2) aus den Paginierungszeichnungen der Spezifikation als `fixtures/folds/jdf-catalog.json` mit Konsistenztest. Er liegt unter `fixtures/` statt `resources/library/folds/`, weil die Bibliothek dort jede JSON-Datei als Asset lädt. Offen: der Vergleich der Faltsimulation mit dem Katalog (9.2 #4).
+  - 2026-12-09 – **Gerüst:** `spork-exports` mit gemeinsamen Eingabetypen, Zahlformat, Teilbereichsnamen, Meldung `W_EXPORT_INCOMPLETE` (DE/EN); Zeichnungsbeschreibung `spork_model::drawing`; Schema-Ausgabe nach `spork_model::schema` verschoben (für `spork schema`); fünf Referenzaufträge für die Exporttests; Golden-Dateien der Exporte behalten ihre Bytes in Git (`.gitattributes`).
+  - 2026-12-09 – **Vorab-Release 0.1:** Ablauf `.github/workflows/preview.yml` (Archive für Windows, macOS arm64/x64 und Linux mit Render-Worker und PDFium, Drittsoftware-Hinweise über `cargo-about`, Startprüfung des Pakets, Vorabversion auf GitHub bei Tag `v0.*`), Packskript und Hinweise für Tester in `packaging/cli/`.
   - 2026-12-09 – **Specs:** Exporte (JDF 1.7 als Prozessgruppe mit Stripping/Imposition, Cutting, Folding; XJDF 2.1/2.2 mit ZIP-Paket; CIP3 PPF; CSV, DXF, SVG; Schnittplan-PDF; Proofs; Bericht) und CLI (Befehle, Exit-Codes, JSON-Ausgabe, Vorlagen-Parameter, Dateinamen). Bericht ohne Typst, PDF über eine eigene Zeichnungsbeschreibung, HTML über `minijinja` (ADR-0023). Glossar ergänzt.
 
 ## Erledigt
@@ -34,6 +36,7 @@ Einzelheiten zu M0 und M1: `docs/status-archive/2026-12-m0-m1.md`, zu M2: `docs/
 - Neues Crate `spork-data` (CSV, TSV, XLSX mit `csv`, `encoding_rs`, `calamine`), das 3.2 nicht vorsieht. Für große VDP-Aufträge schreibt `spork-pdf` die Seiten selbst auf einen qpdf-Sockel statt alles in qpdf aufzubauen, weil qpdf je Seite rund 2,2 KB behält (ADR-0021).
 - CIP4-Schemas nicht in `fixtures/schemas/` (8.4), sondern zur Testzeit geholt, weil ihre Lizenz eine Mitgliedschaft verlangt (ADR-0022).
 - Auftragsbericht ohne Typst (8.7): PDF über eigene Zeichnungsbeschreibung, anpassbar ist die HTML-Vorlage (ADR-0023).
+- Vorab-Release 0.1 über einen eigenen Ablauf `preview.yml` mit Archiven statt Installern; `release.yml` mit Installern und Signierung bleibt bei M13 (9.5, 9.7). Neuer Ordner `packaging/cli/`.
 - Falzkatalog unter `fixtures/folds/` statt `resources/library/folds/` (M4-Aufgabe in 10-meilensteine): er ist ein Testorakel und kein Bibliotheks-Asset.
 - Toolkit-Spike in `spikes/` (je Kandidat ein Crate plus gemeinsamer Kern) statt je einer Crate `spork-app` pro Kandidat: So bleibt `app/` frei für die gewählte App, und beide Kandidaten nutzen dieselbe Logik und Messung.
 

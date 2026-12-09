@@ -1,0 +1,75 @@
+Spork Imposer – Technical Preview (nur Kommandozeile)
+=====================================================
+
+Dies ist eine Vorabversion zum Ausprobieren. Sie ist nicht für den
+Produktionseinsatz gedacht: Dateiformate und Befehle können sich bis 1.0
+noch ändern. Die Desktop-App folgt mit späteren Vorabversionen.
+
+English: This is a technical preview of the command line only. Run
+"spork --help" for the commands; "spork --lang en …" prints messages in
+English.
+
+
+Inhalt
+------
+spork                  Kommandozeile (unter Windows spork.exe)
+spork-render-worker    Hilfsprogramm für Vorschaubilder (spork render)
+pdfium (Bibliothek)    PDF-Darstellung für den Hilfsprogramm-Prozess
+DRITTSOFTWARE.html     Hinweise zu den enthaltenen Bibliotheken
+lizenzen/              Lizenztexte
+
+Die drei Programmdateien müssen im selben Ordner bleiben.
+
+
+Installation
+------------
+Windows:  ZIP-Archiv entpacken, z. B. nach C:\Programme\SporkImposer, und
+          den Ordner zur Umgebungsvariablen PATH hinzufügen. Die Programme
+          sind noch nicht signiert; Windows SmartScreen fragt beim ersten
+          Start nach („Weitere Informationen“ → „Trotzdem ausführen“).
+
+macOS:    Archiv entpacken, Ordner z. B. nach ~/Programme/spork legen.
+          Die Programme sind noch nicht signiert. Einmal im Terminal:
+            xattr -dr com.apple.quarantine ~/Programme/spork
+          Für Intel-Macs das Archiv „macos-x64“, für Apple-Silicon-Macs
+          „macos-arm64“ nehmen.
+
+Linux:    Archiv entpacken, z. B. nach ~/.local/opt/spork, und den Ordner
+          zu PATH hinzufügen. Gebaut für x86-64 mit glibc 2.35 oder neuer.
+
+Prüfen:   spork --version
+
+
+Erste Schritte
+--------------
+Alle Befehle mit Hilfe:            spork --help
+Eine PDF untersuchen:              spork info broschuere.pdf
+Vorlagen ansehen:                  spork template list
+Mit Vorlage ausschießen:           spork impose --template template.booklet-saddle broschuere.pdf -o ausgabe/
+Einen Auftrag prüfen:              spork validate auftrag.spork
+Layout-Vorschläge:                 spork suggest broschuere.pdf --product booklet --finished A5
+Bogen als Bild:                    spork render auftrag.spork --sheet 1 --dpi 72 -o bogen1.png
+JDF und Schnittdaten schreiben:    spork export-data auftrag.spork --jdf --cut-csv -o ausgabe/
+Maschinenlesbare Ausgabe:          an jeden Befehl --json anhängen
+
+Rückgabewerte: 0 ok, 1 Prüffehler, 2 Eingabefehler, 3 Schreibfehler,
+4 interner Fehler.
+
+Für reproduzierbare Läufe (gleiche Eingabe, gleiche Datei):
+  spork --now 2026-12-09T12:00:00Z --no-user-library impose …
+oder die Umgebungsvariable SOURCE_DATE_EPOCH setzen.
+
+
+Rückmeldung
+-----------
+Fehler und Wünsche bitte als Issue im Projekt auf GitHub melden, mit dem
+Befehl, der Ausgabe von „spork --version“ und – wenn möglich – den
+Eingabedateien.
+
+
+Lizenz
+------
+Spork Imposer steht unter der GNU General Public License, Version 3 oder
+später (lizenzen/spork-imposer-GPL-3.0.txt). Die enthaltenen Bibliotheken
+und Schriften stehen unter ihren eigenen Lizenzen (DRITTSOFTWARE.html und
+lizenzen/).
