@@ -1983,6 +1983,10 @@
         "trim_box": {
           "description": "What the TrimBox of an output page covers.",
           "$ref": "#/$defs/TrimBoxChoice"
+        },
+        "variable_marks": {
+          "description": "Fixed marks the variable-data file of a split output draws as well.",
+          "$ref": "#/$defs/VariableMarks"
         }
       },
       "additionalProperties": false
@@ -2857,6 +2861,30 @@
           "description": "One file with all fronts, one with all backs.",
           "type": "string",
           "const": "fronts_and_backs"
+        },
+        {
+          "description": "A variable-data layout starts a new file after the sheets of `count` records; every\nother layout gives a file of its own (spec `vdp` 7).",
+          "type": "object",
+          "properties": {
+            "records": {
+              "type": "object",
+              "properties": {
+                "count": {
+                  "description": "Records per file, at least 1.",
+                  "type": "integer",
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "count"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "records"
+          ]
         }
       ]
     },
@@ -3128,6 +3156,26 @@
             "kind",
             "rect"
           ]
+        }
+      ]
+    },
+    "VariableMarks": {
+      "description": "Fixed marks that the variable-data file of a split output draws besides the variable ones.",
+      "oneOf": [
+        {
+          "description": "None: the file holds the variable marks alone.",
+          "type": "string",
+          "const": "none"
+        },
+        {
+          "description": "The crop marks, so that each piece can be checked against its trim.",
+          "type": "string",
+          "const": "crop"
+        },
+        {
+          "description": "Every mark of the background as well.",
+          "type": "string",
+          "const": "all"
         }
       ]
     },

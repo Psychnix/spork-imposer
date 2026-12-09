@@ -80,7 +80,7 @@
   - [x] Test-Infrastruktur: Struktur-Assertions, `qpdf --check`-Runner, Render-Diff, **QR-Orakel** (Render + rxing-Decode je Nutzen).
 - **Abnahme:** QR-Orakel grün für 2-up/4-up/8-up inkl. Rotationen & Rotate/UserUnit-Fixtures; PDF/X-4-Strukturchecks; Export-Benchmark im Budget.
 
-### M4 – Engine I: Kern-Ausschießen `[OPUS]` · XL
+### M4 – Engine I: Kern-Ausschießen `[OPUS]` · XL – ✅ umgesetzt 2026-12-08 (JDF-Falzkatalog offen)
 - **Kontext-Einstieg:** `00-index`, `05-engine` (5.1–5.8, 5.11–5.13, 5.18–5.19), `04-domaenenmodell` (4.4–4.6, 4.8).
 - **Aufgaben:**
   - [x] Pipeline (5.1), Seitengeometrie & CTM/Clip (5.2).
@@ -96,14 +96,14 @@
 ### M5 – Engine II: Optimierung & Spezialfälle `[OPUS]` · L
 - **Kontext-Einstieg:** `00-index`, `05-engine` (5.4, 5.9, 5.10, 5.14–5.17, 5.20).
 - **Aufgaben:**
-  - [ ] Signaturplan-Optimierer + Vakat-Strategien + Mehrteiler/Rückenbreite (5.4).
-  - [ ] Seitenverteilung auf Layouts (5.16).
-  - [ ] Sammelform: Mustergenerierung + Auflagen-LP (5.9).
-  - [ ] Kacheln (5.10); Guillotine-Schnittplan (5.20).
-  - [ ] Auto-Planung/Vorschläge + Kostenmodell (5.14) – Testfälle mit erwarteten Top-3 (von Opus fachlich begründet).
-  - [ ] Duplex-Passerkorrektur + Passer-Testbogen-Generator (5.15).
-  - [ ] VDP: CSV/TSV/XLSX, Felder, Streaming, getrennte Ausgabe von Hintergrund und variablen Daten (5.17).
-  - [ ] Aus dem Review: Druckauflage mit Zuschuss, Kostenfelder der Presse, Umschlag als Montagefläche mit Rückenprüfung, `auto_layout` für Vorlagen.
+  - [x] Signaturplan-Optimierer + Vakat-Strategien + Mehrteiler/Rückenbreite (5.4).
+  - [x] Seitenverteilung auf Layouts (5.16).
+  - [x] Sammelform: Mustergenerierung + Auflagen-LP (5.9).
+  - [x] Kacheln (5.10); Guillotine-Schnittplan (5.20).
+  - [x] Auto-Planung/Vorschläge + Kostenmodell (5.14) – Testfälle mit erwarteten Top-3 (von Opus fachlich begründet).
+  - [x] Duplex-Passerkorrektur + Passer-Testbogen-Generator (5.15).
+  - [x] VDP: CSV/TSV/XLSX, Felder, Streaming, getrennte Ausgabe von Hintergrund und variablen Daten (5.17).
+  - [x] Aus dem Review: Druckauflage mit Zuschuss, Kostenfelder der Presse, Umschlag als Montagefläche mit Rückenprüfung, `auto_layout` für Vorlagen (Engine-Seite: `SuggestRequest::within`; das Anwenden der Vorlage gehört zu `spork-automation`).
 - **Abnahme:** Ganging 30 Items < 2 s; Vorschlagstests grün; VDP 100k Datensätze mit konstantem RAM; Schnittplan für alle Golden-Rasterlayouts valide.
 - **Halt (Abnahmepunkt 2):** Der Projektinhaber prüft ausgeschossene PDFs aus der CLI und den Durchstich-Viewer an echten Aufträgen.
 

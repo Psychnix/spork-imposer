@@ -7,7 +7,7 @@
 //! which sheet sides go into which file, file names, page labels, the press settings of the
 //! back sides and the ICC profile of the output intent. The worker only draws and writes.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use spork_geom::{Quadrant, Side};
@@ -85,6 +85,63 @@ pub struct ComposeFile {
     pub path: String,
     /// Its pages in order.
     pub pages: Vec<ComposePage>,
+    /// What its pages show of their sheet sides (spec `vdp` 7).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub content: FileContent,
+    /// What the file needs before its first page; required when the sheets come one at a
+    /// time, otherwise taken from the sheets (spec `vdp` 8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub header: Option<StreamHeader>,
+}
+
+/// What the pages of an output file show of their sheet sides (spec `vdp` 7).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FileContent {
+    /// Everything.
+    #[default]
+    All,
+    /// Placements, marks that are the same on every piece, and cut lines. A page equal to the
+    /// page before it in the same file is left out.
+    Background,
+    /// Only the marks that change from piece to piece.
+    Variable,
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
+}
+
+/// What an output file needs before its first sheet, so that sheets can be composed one at a
+/// time (spec `vdp` 8). Marks and mark files are what may occur, not what will.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StreamHeader {
+    /// Source pages placed on any sheet, from 0, by source.
+    pub pages: BTreeMap<SourceId, BTreeSet<u32>>,
+    /// Image and PDF files of marks that may be placed, with their pages from 0 and where the
+    /// first of them is set up.
+    pub mark_files: Vec<HeaderMarkFile>,
+    /// Some sheet side may carry marks.
+    pub marks: bool,
+    /// Some sheet side has cut lines.
+    pub cut_lines: bool,
+    /// Longest edge of the output media of any sheet, in points.
+    pub max_media_edge: f64,
+}
+
+/// An image or PDF file of marks in a [`StreamHeader`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HeaderMarkFile {
+    /// The file.
+    pub path: String,
+    /// Its pages, from 0; an image has page 0.
+    pub pages: BTreeSet<u32>,
+    /// It is an image, not a PDF.
+    pub image: bool,
+    /// Where the first mark that places it is set up, for findings about the file.
+    pub location: IssueLoc,
 }
 
 /// One page of an output file: one side of a sheet.
@@ -97,9 +154,10 @@ pub struct ComposePage {
     pub side: Side,
     /// Clockwise turn of the side on the output page.
     pub turn: Quadrant,
-    /// Duplex registration correction, applied last, on the output page (plan 5.15).
+    /// Duplex registration correction, applied last, on the output page (plan 5.15). Boxed:
+    /// most pages have none, and a streamed output holds a page list of every sheet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub registration: Option<DuplexOffset>,
+    pub registration: Option<Box<DuplexOffset>>,
     /// Page label, e.g. "Bogen 1 Vorderseite".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,

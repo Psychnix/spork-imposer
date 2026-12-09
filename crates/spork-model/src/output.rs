@@ -66,6 +66,9 @@ pub struct OutputSettings {
     /// Name the pages, e.g. "Bogen 1 Vorderseite".
     #[serde(skip_serializing_if = "is_true")]
     pub page_labels: bool,
+    /// Fixed marks the variable-data file of a split output draws as well.
+    #[serde(skip_serializing_if = "is_default")]
+    pub variable_marks: VariableMarks,
 }
 
 impl Default for OutputSettings {
@@ -90,6 +93,7 @@ impl Default for OutputSettings {
             object_streams: true,
             linearize: false,
             page_labels: true,
+            variable_marks: VariableMarks::Crop,
         }
     }
 }
@@ -139,6 +143,12 @@ pub enum SplitMode {
     },
     /// One file with all fronts, one with all backs.
     FrontsAndBacks,
+    /// A variable-data layout starts a new file after the sheets of `count` records; every
+    /// other layout gives a file of its own (spec `vdp` 7).
+    Records {
+        /// Records per file, at least 1.
+        count: u64,
+    },
 }
 
 /// Order of the sheets in the output.
@@ -152,6 +162,19 @@ pub enum SheetOrder {
     Descending,
     /// First sheet first, each with its back before its front.
     BacksFirst,
+}
+
+/// Fixed marks that the variable-data file of a split output draws besides the variable ones.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum VariableMarks {
+    /// None: the file holds the variable marks alone.
+    None,
+    /// The crop marks, so that each piece can be checked against its trim.
+    #[default]
+    Crop,
+    /// Every mark of the background as well.
+    All,
 }
 
 /// What happens when an output file exists already.

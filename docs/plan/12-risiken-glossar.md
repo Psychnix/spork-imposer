@@ -73,22 +73,42 @@
 | Umschlagen | Work and turn | Wenden um vertikale Achse, gleiche Form |
 | Umstülpen | Work and tumble | Wenden um horizontale Achse, gleiche Form |
 | Perfektor | Perfecting | Schön/Wider in einem Durchgang |
+| Druckart | Work style | Wie ein Bogen bedruckt wird: Schöndruck allein, Schön- und Widerdruck, Umschlagen, Umstülpen oder Perfektor (D06) |
 | Rückstichheftung | Saddle stitch | Ineinandergesteckte Bögen, im Falz geheftet |
 | Klebebindung | Perfect binding | Zusammengetragene Falzbögen, Rücken gefräst & geklebt |
 | Fadenheftung | Section sewing | Genähte Falzbögen |
 | Kopfbindung | Head binding | Bindung an der Oberkante (Kalender, Blöcke); Rückseite umgeklappt (180° gedreht) oder gewendet (Seite N+1−i, ohne Zusatzdrehung) |
 | Zusammentragen / Ineinanderstecken | Gathering / Inserting | Sammelarten |
 | Sammelform | Gang run | Mehrere Aufträge auf einem Bogen |
+| Belegung | Gang pattern | Welche Einträge einer Sammelform wie oft und wo auf einem Bogen stehen; jede Belegung wird eine eigene Form mit eigener Auflage |
+| Packer | Packer | Verfahren, das Rechtecke nacheinander auf einen Bogen setzt (MaxRects, Skyline, Guillotine) |
+| LP-Relaxierung | LP relaxation | Das Auflagenproblem der Sammelform ohne ganze Zahlen; seine Lösung ist eine untere Schranke und der Ausgangspunkt der Rundung |
+| Formkosten | Form cost | Kosten einer weiteren Form in Bogen (Einrichten, Platten); die Sammelform wägt sie gegen gesparte Bogen ab |
+| Blockbelegung | Block arrangement | Belegung einer Sammelform, die in drei Schnittgängen zerfällt: durchgehende Schnitte teilen den Bogen in Streifen, Schnitte quer dazu jeden Streifen in Reihen, Schnitte quer zu den Reihen in Nutzen. Eine Reihe trägt nur ein Produkt in einer Lage; die Reihen eines Produkts liegen als Block mit denselben Spalten übereinander |
+| Schnittgang | Cutting stage | Alle Schnitte einer Richtung, bevor der Stapel gedreht wird |
+| Überproduktion | Overrun | Was über die bestellte Menge eines Eintrags hinaus entsteht |
 | Schneiden & Stapeln | Cut & stack | Fortlaufende Nummernfolge über Stapel |
 | Reihenmodus | Row mode | Schneiden & Stapeln mit n Nutzenreihen je Bogen, fortlaufend belegt, für Schneid- und Rillautomaten |
 | Kacheln | Tiling | Großes Motiv auf mehrere Bögen |
+| Kachelzelle | Tile cell | Teil des Posters, den eine Kachel nach dem Zusammensetzen sichtbar zeigt |
+| Überlappung | Overlap | Streifen, den eine Kachel über ihre Zellgrenze hinaus zeigt, damit Nachbarkacheln ohne Lücke aneinanderpassen |
+| Klebekante | Glue edge | Kante einer Kachel, deren Überlappungsstreifen unter die Nachbarkachel geklebt wird |
+| Ausrichtungsmarke | Alignment mark | Strich auf der Überlappung, an dem die Kante der Nachbarkachel angelegt wird |
 | Schnittmarken | Crop marks | Markieren den Beschnitt |
 | Passkreuze | Registration marks | Passerkontrolle |
 | Flattermarken | Collating marks | Treppenmarken am Rücken zur Lagenkontrolle |
 | Farbkontrollstreifen | Color bar | Messfelder |
 | Registerfarbe | Registration color | Auf allen Auszügen (`Separation /All`) |
 | Markenanker | Mark anchor | Bezug einer Marke: Bogen, Platte, druckbarer Bereich, Block, Nutzen, Bundrücken, Falz- oder Schnittlinie |
-| Nummerierung | Numbering | Fortlaufende Nummer je Nutzen in Druck- bzw. Stapelreihenfolge |
+| Nummerierung | Numbering | Fortlaufende Nummer je Stück in Druck- bzw. Stapelreihenfolge |
+| Variable Daten (VDP) | Variable data (VDP) | Druck, bei dem jedes Stück Inhalte aus einem eigenen Datensatz trägt, z. B. Namen, Adressen, Codes (5.17) |
+| Datenquelle | Data source | CSV-, TSV- oder XLSX-Datei mit den Datensätzen für variable Daten (5.17) |
+| Datensatz | Record | Eine Zeile der Datenquelle; ein Stück trägt einen Datensatz (5.17) |
+| Datenfeld | Data field | Eine Spalte der Datenquelle mit ihrem Namen, in Marken als `{data.Name}` (5.17) |
+| Stück | Piece | Ein fertiges Einzelteil; ein Nutzen kann mehrere Stücke tragen, Nummer und Datensatz zählen je Stück (5.7, 5.17) |
+| Hintergrund | Background | Bei getrennter Ausgabe alles außer den variablen Marken, für Vordrucke oder den Hintergrund-Speicher der Druckmaschine (5.17) |
+| Bogenumriss | Sheet outline | Was die Ausgabeplanung von einem Bogen braucht (Papier, Platte, Arbeitsweise, Rückseite, Ausbeute, variable Daten), bekannt ohne den Bogen zu platzieren (5.17) |
+| Streaming-Kopf | Stream header | Was die Komposition vor dem ersten Bogen braucht: benutzte Quellseiten, Markendateien, ob Marken und Schnittlinien vorkommen, längste Medienkante (5.17) |
 | Freistellrand | Knockout margin | Ausgesparter Rand um eine Marke; dort bleibt das Papier in allen Auszügen frei |
 | Laufrichtung | Grain direction | Faserrichtung des Papiers |
 | Vakatseite | Blank page | Leerseite |
@@ -96,8 +116,15 @@
 | Platte / Plattenbezug | Plate / Plate offset | CTP-Ausgabe |
 | Duplex-Passerkorrektur | Duplex registration correction | Ausgleich des Passerversatzes zwischen Vorder- und Rückseite im Digitaldruck; Werte je Presse aus dem Passer-Testbogen |
 | Lage | Section / Quire | Ein oder mehrere Bogen, gesammelt und als Stapel gefalzt (Einzel-, Zweier-, Dreierlage) |
+| Signaturplan | Signature plan | Welche Falzschemata in welcher Reihenfolge die Seiten eines Teils aufnehmen; „Auto“ wählt sie nach Gewichten |
+| Kleine Lage | Small signature | Lage mit weniger Seiten als die größte Lage des Plans; ihr Platz ist Ende, Mitte oder Anfang |
 | Ergiebigkeit | Yield | Exemplare je Druckbogen |
 | Zuschuss | Overs / Makeready allowance | Zusätzliche Bogen für Einrichten und Ausschuss |
+| Planschneidemaschine | Guillotine (cutter) | Schneidet einen Bogenstapel mit geradem Messer ganz durch |
+| Schnittplan | Cut plan | Folge der Schnitte, die einen Bogen in seine Nutzen zerlegt, mit Maßen ab Sattel und Wendungen |
+| Sattel | Back gauge | Anschlag der Planschneidemaschine, an dem der Stapel liegt; das Maß ab Sattel ist der Abstand zum Messer |
+| Randschnitt | Trim cut | Schnitt, der den Rand des Bogens bis an die Nutzen abtrennt |
+| Wendung (Schneiden) | Turn (cutting) | Drehen des Stapels um 90°, um in der anderen Richtung zu schneiden |
 | Druckauflage | Run length | Zu druckende Bogenzahl inklusive Zuschuss |
 | Doppelnutzen | Two-up production | Derselbe Falzbogen zweimal auf dem Druckbogen |
 | Kommen und Gehen | Come-and-go | Zwei Exemplare Kopf an Fuß in einem Durchgang |
@@ -132,6 +159,11 @@
 | Immediate Mode | Immediate mode | Bauart eines GUI-Toolkits, das die Oberfläche in jedem Bild neu aus dem Programmzustand aufbaut (egui, ADR-0013) |
 | Einblendung | Overlay | Einzeln schaltbare Hilfsdarstellung im Canvas, z. B. Maße, Schnittlinien, Greiferrand (7.5) |
 | Kostenindex | Cost index | Relative Kosten einer Layout-Variante; 100 ist die günstigste der angezeigten Varianten (U7) |
+| Layout-Vorschlag | Layout suggestion | Von der Auto-Planung erzeugtes Layout für einen Teil, mit Kennzahlen, Kostenindex und Begründung (5.14) |
+| Kostengrundlage | Cost basis | Geld, wenn Papier- und Pressenpreise gepflegt sind, sonst normalisierte Punkte (5.14) |
+| Harte Regel | Hard rule | Bedingung, die ein Layout-Vorschlag erfüllen muss, z. B. druckbarer Bereich inklusive Marken oder Laufrichtung (5.14) |
+| Basis-Layout | Base layout | Vorhandenes Layout eines Teils, dessen Marken und Einstellungen die Vorschläge übernehmen (5.14) |
+| Falzschritt | Fold step | Ein Falz an einem Falzbogen-Exemplar oder gefalzten Produkt; Kennzahl der Layout-Vorschläge, die Falzkosten zählen je Falzbogen (5.14) |
 | Akzentfarbe | Accent color | Farbe für Fokus, aktive Tabs und Hauptschaltflächen; getrennt vom Thema wählbar, nie für Status (7.9) |
 | Quellseite | Source page | Seite in ihrer Quelldatei, im Unterschied zur Seite im Auftrag (U4) |
 | Statusfarbe | Status color | Farbe für Fehler, Warnung, Hinweis oder Erfolg; immer zusammen mit Symbol und Text (7.1 Nr. 10) |
@@ -172,6 +204,8 @@
 | Bogenfolge | Sheet order | Reihenfolge der Bögen in der Ausgabe: aufsteigend, absteigend, Rückseiten zuerst |
 | Ausgabelage | Output orientation | Lage der Ausgabeseite: wie der Bogen, Hochformat oder Querformat; der Bogen wird dafür um 90° gedreht |
 | Duplex-Passerkorrektur | Duplex registration correction | Versatz, Drehung, Maßstab und Scherung der Rückseite, die den wiederholbaren Passerfehler einer Duplex-Digitaldruckmaschine ausgleichen (5.15) |
+| Passer-Testbogen | Registration test sheet | Bogen mit Skalen auf der Vorderseite und Messlinien auf der Rückseite; duplex gedruckt zeigt er gegen das Licht den Passerfehler, aus dem die Engine die Duplex-Passerkorrektur berechnet (5.15) |
+| Messpunkt | Measuring point | Stelle des Passer-Testbogens (A–E), an der der Bediener den Versatz der Rückseite in x und y abliest (5.15) |
 | Seitenbeschriftung | Page label | Name einer Ausgabeseite, den PDF-Betrachter statt der Seitenzahl zeigen, z. B. „Bogen 1 Vorderseite“ |
 | Nutzenblock | Block of pages | Rechteck um die Endformate aller Nutzen eines Bogens; wählbar als TrimBox der Ausgabe |
 | Reproduzierbare Ausgabe | Reproducible output | Gleicher Auftrag und gleiche Zeitangabe ergeben bytegleiche Dateien (ADR-0016) |

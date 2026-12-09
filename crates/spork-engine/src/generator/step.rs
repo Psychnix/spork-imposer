@@ -65,6 +65,7 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params<'_>) -> Generated {
         folds: Vec::new(),
         absolute: arrangement.absolute,
         split_gap: gaps,
+        pieces: Vec::new(),
     };
     let sheets = assign(ctx, p, &arrangement.cells);
     Generated {
@@ -547,6 +548,7 @@ fn assign(ctx: &Context<'_>, p: &Params<'_>, cells: &[Cell]) -> Vec<GenSheet> {
                 yield_per_sheet: min_occurrence(&front),
                 front,
                 back,
+                copies: None,
             }
         })
         .collect()

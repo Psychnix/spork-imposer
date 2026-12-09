@@ -4368,7 +4368,10 @@
           }
         ],
         "strategy": "min_waste",
-        "guillotine_only": true
+        "guillotine_only": true,
+        "spacing": "3mm",
+        "max_forms": 4,
+        "form_cost": 50.0
       },
       "assignment": {
         "rules": []
@@ -4427,7 +4430,9 @@
           }
         ],
         "strategy": "min_sheets",
-        "guillotine_only": false
+        "guillotine_only": false,
+        "spacing": "0pt",
+        "form_cost": 0.0
       },
       "assignment": {
         "rules": []
@@ -4479,7 +4484,9 @@
         "overlap": "10mm",
         "glue_edge": "right",
         "tile_order": "cols",
-        "labels": true
+        "tile_size": "smaller_edges",
+        "labels": true,
+        "align_marks": false
       },
       "assignment": {
         "rules": []
@@ -4530,7 +4537,9 @@
         "kind": "tiling",
         "overlap": "5mm",
         "tile_order": "rows",
-        "labels": false
+        "tile_size": "equal",
+        "labels": false,
+        "align_marks": true
       },
       "assignment": {
         "rules": []

@@ -5,7 +5,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use spork_expr::PageRange;
-use spork_geom::{Edge, Insets, Length, Point, Quadrant, Rotation, Side, Size};
+use spork_geom::{Edge, Insets, Length, Point, Quadrant, Rotation, Side, Size, Transform};
 
 use crate::common::{
     AssetId, Axis, Count, GangItemId, Grain, Grid, LayoutId, LengthRect, Orientation, PageId,
@@ -47,6 +47,9 @@ pub struct Layout {
     /// Manual changes to single slots; kept on every recomputation.
     #[serde(default)]
     pub overrides: Vec<SlotOverride>,
+    /// One piece per record of the job's data source (Spec VDP 3).
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub variable_data: bool,
 }
 
 impl Layout {
@@ -65,6 +68,7 @@ impl Layout {
             creep: CreepSettings::default(),
             alignment: BlockAlignment::default(),
             overrides: Vec::new(),
+            variable_data: false,
         }
     }
 }
@@ -218,6 +222,23 @@ impl Default for DuplexOffset {
     }
 }
 
+impl DuplexOffset {
+    /// The correction on an output page of `page` size in points: about the centre of the
+    /// page scale, shear, rotation clockwise, then the shift (plan 5.15, spec `engine-passer`).
+    #[must_use]
+    pub fn transform(&self, page: Size) -> Transform {
+        let (cx, cy) = (page.w / 2.0, page.h / 2.0);
+        Transform::translate(-cx, -cy)
+            .then(Transform::scale(self.scale_x, self.scale_y))
+            .then(Transform::new(1.0, 0.0, self.shear, 1.0, 0.0, 0.0))
+            .then(Transform::rotate_cw(self.rotation))
+            .then(Transform::translate(
+                cx + self.dx.to_pt(),
+                cy + self.dy.to_pt(),
+            ))
+    }
+}
+
 /// Produces the slots of a layout.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -241,6 +262,9 @@ pub enum Generator {
         /// Which schemes in which order.
         #[serde(default)]
         signature_plan: SignaturePlan,
+        /// Where added blank pages go.
+        #[serde(default, skip_serializing_if = "is_default")]
+        blanks: BlankPlacement,
         /// Margins and bleed of the page cells.
         #[serde(default)]
         cell: StripCellParams,
@@ -341,6 +365,23 @@ pub enum Generator {
         /// Only layouts that can be cut with straight guillotine cuts.
         #[serde(default)]
         guillotine_only: bool,
+        /// Block arrangement: through cuts split the sheet into strips, cuts across them split
+        /// each strip into rows, and cuts across those split each row into pieces. A row holds
+        /// one product in one orientation; the rows of a product lie together as a block with
+        /// the same columns. Implies `guillotine_only`.
+        #[serde(default = "yes", skip_serializing_if = "is_true")]
+        blocks: bool,
+        /// Gap between the bleed of neighbouring pieces, and between the halves of a doubled
+        /// form.
+        #[serde(default)]
+        spacing: Length,
+        /// At most this many forms (patterns), each with its own run.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_forms: Option<u32>,
+        /// Cost of one more form in sheets (make-ready, plates), weighed against the sheets it
+        /// saves.
+        #[serde(default)]
+        form_cost: f64,
     },
     /// A large page split into tiles (posters).
     Tiling {
@@ -352,9 +393,15 @@ pub enum Generator {
         /// Order of the tiles.
         #[serde(default)]
         tile_order: Axis,
+        /// Equal tiles, or full tiles with the rest in the last column and row.
+        #[serde(default)]
+        tile_size: TileSize,
         /// Print tile labels.
         #[serde(default)]
         labels: bool,
+        /// Alignment marks on the overlap.
+        #[serde(default = "yes")]
+        align_marks: bool,
     },
     /// Free placement (Freie Montage).
     Manual {
@@ -392,17 +439,106 @@ pub enum Collect {
 }
 
 /// Which fold schemes in which order.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SignaturePlan {
-    /// The engine picks the schemes.
-    #[default]
-    Auto,
+    /// The engine picks how often it takes each allowed scheme (plan 5.4).
+    Auto {
+        /// Schemes allowed besides the layout's scheme, e.g. what the folding machine folds.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        schemes: Vec<AssetId>,
+        /// Where signatures smaller than the largest go.
+        #[serde(default, skip_serializing_if = "is_default")]
+        small: SmallSignatures,
+        /// Weights of the targets.
+        #[serde(default, skip_serializing_if = "is_default")]
+        weights: PlanWeights,
+    },
     /// Given schemes in order.
     Manual {
         /// Fold schemes.
         schemes: Vec<AssetId>,
     },
+}
+
+impl SignaturePlan {
+    /// The schemes the plan names besides the layout's scheme.
+    #[must_use]
+    pub fn schemes(&self) -> &[AssetId] {
+        match self {
+            Self::Auto { schemes, .. } | Self::Manual { schemes } => schemes,
+        }
+    }
+}
+
+impl Default for SignaturePlan {
+    fn default() -> Self {
+        Self::Auto {
+            schemes: Vec::new(),
+            small: SmallSignatures::default(),
+            weights: PlanWeights::default(),
+        }
+    }
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
+}
+
+/// Where the blank pages go that fill the last signature (plan 5.4).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum BlankPlacement {
+    /// After the last page.
+    #[default]
+    End,
+    /// Before the last page, so that the last page stays the last (the back cover).
+    BeforeLast,
+    /// At these page numbers of the part, from 1; blanks left over go at the end.
+    At {
+        /// Page numbers.
+        positions: Vec<u32>,
+    },
+}
+
+/// Where signatures smaller than the largest of the plan go.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SmallSignatures {
+    /// At the end when gathering, in the middle when inserting.
+    #[default]
+    Auto,
+    /// At the end; when inserting, outside.
+    End,
+    /// In the middle; when inserting, inside.
+    Middle,
+    /// At the start; when inserting, outside.
+    Start,
+}
+
+/// Weights of the targets of the signature plan: the plan with the smallest weighted sum wins.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct PlanWeights {
+    /// Per added blank page.
+    pub blanks: u32,
+    /// Per form (plate set).
+    pub forms: u32,
+    /// Per signature (section).
+    pub signatures: u32,
+    /// Per signature smaller than the largest.
+    pub small: u32,
+}
+
+impl Default for PlanWeights {
+    fn default() -> Self {
+        Self {
+            blanks: 4,
+            forms: 2,
+            signatures: 1,
+            small: 1,
+        }
+    }
 }
 
 /// Margins and bleed of the cells of a signature (semantics of JDF `StripCellParams`).
@@ -799,6 +935,25 @@ fn yes() -> bool {
     true
 }
 
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde passes a reference"
+)]
+fn is_true(value: &bool) -> bool {
+    *value
+}
+
+/// How tiles share a poster along each axis.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TileSize {
+    /// All cells of an axis alike.
+    #[default]
+    Equal,
+    /// Full cells from the left and the top; the last column and row take the rest.
+    SmallerEdges,
+}
+
 /// Goal of gang planning.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -876,5 +1031,56 @@ impl Default for CornerSet {
             bottom_left: true,
             bottom_right: true,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use spork_geom::Point;
+
+    use super::*;
+
+    /// Where `offset` moves the point `rel` off the centre of a 200 × 100 page.
+    fn moved(offset: DuplexOffset, rel: (f64, f64)) -> Point {
+        offset
+            .transform(Size::new(200.0, 100.0))
+            .apply(Point::new(100.0 + rel.0, 50.0 + rel.1))
+    }
+
+    #[test]
+    fn duplex_correction_scales_shears_turns_and_shifts_about_the_centre() {
+        let none = DuplexOffset::default();
+        assert!(moved(none, (-100.0, -50.0)).approx_eq(Point::new(0.0, 0.0)));
+        let shift = DuplexOffset {
+            dx: Length::pt(2.0),
+            dy: Length::pt(-1.0),
+            ..none
+        };
+        assert!(moved(shift, (0.0, 0.0)).approx_eq(Point::new(102.0, 49.0)));
+        let wide = DuplexOffset {
+            scale_x: 2.0,
+            ..none
+        };
+        assert!(moved(wide, (-100.0, -50.0)).approx_eq(Point::new(-100.0, 0.0)));
+        // Scale before shear: (0, 10) → (0, 20) → (10, 20).
+        let sheared = DuplexOffset {
+            scale_y: 2.0,
+            shear: 0.5,
+            ..none
+        };
+        assert!(moved(sheared, (0.0, 10.0)).approx_eq(Point::new(110.0, 70.0)));
+        // Shear before the clockwise turn: (0, 10) → (5, 10) → (10, −5).
+        let turned = DuplexOffset {
+            rotation: 90.0,
+            shear: 0.5,
+            ..none
+        };
+        assert!(moved(turned, (0.0, 10.0)).approx_eq(Point::new(110.0, 45.0)));
+        // The shift comes last, unturned.
+        let both = DuplexOffset {
+            rotation: 90.0,
+            ..shift
+        };
+        assert!(moved(both, (10.0, 0.0)).approx_eq(Point::new(102.0, 39.0)));
     }
 }

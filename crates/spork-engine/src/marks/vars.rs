@@ -55,6 +55,23 @@ pub(super) fn side(
     let sigs = part.map_or(layout.signatures, |p| p.signatures);
     v.set("signature.index", num(first_sig.map_or(0, |i| i + 1)))
         .set("signature.count", num(sigs));
+    match sheet.tile {
+        Some(t) => v
+            .set(
+                "tile.label",
+                Value::Str(crate::generator::tile_label(t.row, t.col)),
+            )
+            .set("tile.row", num(t.row + 1))
+            .set("tile.col", num(t.col + 1))
+            .set("tile.index", num(t.index + 1))
+            .set("tile.count", num(t.count)),
+        None => v
+            .set("tile.label", text(""))
+            .set("tile.row", num(0))
+            .set("tile.col", num(0))
+            .set("tile.index", num(0))
+            .set("tile.count", num(0)),
+    };
     match (folios.iter().min(), folios.iter().max()) {
         (Some(&first), Some(&last)) => {
             v.set("pages.first", num(first))
@@ -78,8 +95,9 @@ pub(super) fn side(
     v
 }
 
-/// Variables of one slot, asked before those of its side.
-pub(super) fn slot(data: &MarkData, piece: &Piece) -> MapContext {
+/// Variables of one slot, asked before those of its side; `counter` is that of the mark's
+/// piece (Spec VDP 4).
+pub(super) fn slot(data: &MarkData, piece: &Piece, counter: Option<u64>) -> MapContext {
     let mut v = MapContext::new();
     let folio = piece
         .folio
@@ -96,9 +114,9 @@ pub(super) fn slot(data: &MarkData, piece: &Piece) -> MapContext {
     v.set("slot.page", folio)
         .set("slot.label", Value::Str(label))
         .set("file.name", Value::Str(file));
-    if let Some(seq) = piece.seq {
+    if let Some(c) = counter {
         #[expect(clippy::cast_precision_loss, reason = "counters stay far below 2^52")]
-        v.set("counter", Value::Number(seq as f64 + 1.0));
+        v.set("counter", Value::Number(c as f64));
     }
     if let Some(sig) = piece.sig {
         v.set("signature.index", Value::Number(f64::from(sig.index + 1)));

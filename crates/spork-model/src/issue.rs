@@ -80,6 +80,7 @@ issue_codes! {
     NotGuillotineCuttable = "W_NOT_GUILLOTINE_CUTTABLE", Warning;
     SpineWidthChanged = "W_SPINE_WIDTH_CHANGED", Warning;
     SpineWidthMismatch = "W_SPINE_WIDTH_MISMATCH", Warning;
+    GangItemLeftOut = "W_GANG_ITEM_LEFT_OUT", Warning;
     PdfxNotLabeled = "W_PDFX_NOT_LABELED", Warning;
     MixedOutputIntents = "W_MIXED_OUTPUT_INTENTS", Warning;
     LowResImage = "W_LOW_RES_IMAGE", Warning;
@@ -94,6 +95,7 @@ issue_codes! {
     BleedGenerated = "I_BLEED_GENERATED", Info;
     CreepApplied = "I_CREEP_APPLIED", Info;
     SpreadsDetected = "I_SPREADS_DETECTED", Info;
+    MixedPageSizes = "I_MIXED_PAGE_SIZES", Info;
     SourceProtected = "I_SOURCE_PROTECTED", Info;
     SourceRepaired = "I_SOURCE_REPAIRED", Info;
     ImageDpiAssumed = "I_IMAGE_DPI_ASSUMED", Info;

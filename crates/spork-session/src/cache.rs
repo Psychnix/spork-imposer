@@ -8,7 +8,7 @@ use std::fmt;
 
 use serde::Serialize;
 use spork_model::job::{CoverSource, PageKind, ProductKind};
-use spork_model::layout::{BackPattern, Generator, Layout, SignaturePlan, SlotContent};
+use spork_model::layout::{BackPattern, Generator, Layout, SlotContent};
 use spork_model::library::MarkSet;
 use spork_model::{Asset, AssetId, AssetKind, AssetRef, Job, LayoutId, PageId, PartId, SourceId};
 
@@ -174,13 +174,12 @@ fn layout_presets(job: &Job, layout: &Layout) -> BTreeSet<AssetRef> {
     } = &layout.generator
     {
         out.insert(AssetRef::new(AssetKind::FoldScheme, scheme.clone()));
-        if let SignaturePlan::Manual { schemes } = signature_plan {
-            out.extend(
-                schemes
-                    .iter()
-                    .map(|s| AssetRef::new(AssetKind::FoldScheme, s.clone())),
-            );
-        }
+        out.extend(
+            signature_plan
+                .schemes()
+                .iter()
+                .map(|s| AssetRef::new(AssetKind::FoldScheme, s.clone())),
+        );
     }
     for id in &job.mark_sets {
         out.insert(AssetRef::new(AssetKind::MarkSet, id.clone()));

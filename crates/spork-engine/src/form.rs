@@ -19,6 +19,8 @@ use spork_model::layout::{
 use spork_model::library::Press;
 use spork_model::marks::FoldDirection;
 
+use crate::generator::Tile;
+
 /// A slot of a block, relative to the block's lower left corner.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct BlockSlot {
@@ -36,6 +38,8 @@ pub(crate) struct BlockSlot {
     pub free: Option<f64>,
     /// Corners with crop marks, as seen on the front.
     pub crop: CornerSet,
+    /// The part of a poster the slot shows (tiling).
+    pub tile: Option<Tile>,
 }
 
 impl BlockSlot {
@@ -49,6 +53,7 @@ impl BlockSlot {
             spine: None,
             free: None,
             crop: CornerSet::default(),
+            tile: None,
         }
     }
 }
@@ -78,6 +83,8 @@ pub(crate) struct Block {
     /// Gap between the work half and the turned half: horizontal for work and turn, vertical
     /// for work and tumble.
     pub split_gap: (f64, f64),
+    /// What the guillotine cuts apart when it is not the slots: the signature sheets.
+    pub pieces: Vec<Rect>,
 }
 
 /// A slot of a form, on the sheet.
@@ -101,6 +108,8 @@ pub(crate) struct Slot {
     pub hidden: bool,
     /// Corners with crop marks, on the sheet.
     pub crop: CornerSet,
+    /// The part of a poster the slot shows (tiling).
+    pub tile: Option<Tile>,
 }
 
 impl Slot {
@@ -179,6 +188,8 @@ pub(crate) struct Form {
     pub back_folds: Vec<FoldLine>,
     /// The front holds the backing pages too (work and turn, work and tumble).
     pub doubled: bool,
+    /// What the guillotine cuts apart, if not the slots of the front (plan 5.20).
+    pub pieces: Vec<Rect>,
 }
 
 /// Sheet settings with the press defaults filled in, in points.
@@ -359,6 +370,7 @@ pub(crate) fn build(block: &Block, setup: &Setup, overrides: &[SlotOverride]) ->
             is_override: false,
             hidden: false,
             crop: s.crop,
+            tile: s.tile,
         })
         .collect();
     apply_overrides(&mut front, Side::Front, overrides);
@@ -372,10 +384,26 @@ pub(crate) fn build(block: &Block, setup: &Setup, overrides: &[SlotOverride]) ->
         })
         .collect();
     let turn = back_transform(setup.work_style, paper);
+    let mut pieces: Vec<Rect> = block
+        .pieces
+        .iter()
+        .map(|r| r.translate(origin.x, origin.y))
+        .collect();
 
     // The turned half of a doubled form: the backing pages at the positions the turn brings
     // them to, on the same side.
     if doubled {
+        let turned: Vec<Rect> = pieces
+            .iter()
+            .map(|r| {
+                let (a, b) = (
+                    turn.apply(Point::new(r.x0, r.y0)),
+                    turn.apply(Point::new(r.x1, r.y1)),
+                );
+                Rect::new(a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y))
+            })
+            .collect();
+        pieces.extend(turned);
         let n = u32::try_from(front.len()).unwrap_or(u32::MAX);
         let mut half = backing(block, &front, setup.work_style, turn, Side::Front, n);
         apply_overrides(&mut half, Side::Front, overrides);
@@ -413,6 +441,7 @@ pub(crate) fn build(block: &Block, setup: &Setup, overrides: &[SlotOverride]) ->
             front_folds,
             back_folds,
             doubled,
+            pieces,
         },
         fits,
     )
@@ -529,6 +558,7 @@ fn backing(
                 is_override: false,
                 hidden: false,
                 crop: mirror_corners(f.crop, style),
+                tile: None,
             }
         })
         .collect()

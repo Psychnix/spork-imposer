@@ -96,6 +96,7 @@ impl Built {
             context: &self.context,
             measure: Arc::new(MonoMeasure),
             mark_files: &BTreeMap::new(),
+            records: None,
         })
         .impose()
     }

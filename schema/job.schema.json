@@ -4,6 +4,17 @@
   "description": "An imposition job: the input of the engine and the content of a `.spork` file.",
   "type": "object",
   "properties": {
+    "data": {
+      "description": "Records for the variable-data layouts (Spec VDP 2).",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DataSource"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "exports": {
       "description": "JDF, CIP3, cut data and reports.",
       "$ref": "#/$defs/ExportSettings",
@@ -509,6 +520,63 @@
           "required": [
             "kind",
             "back"
+          ]
+        }
+      ]
+    },
+    "BlankPlacement": {
+      "description": "Where the blank pages go that fill the last signature (plan 5.4).",
+      "oneOf": [
+        {
+          "description": "After the last page.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "end"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "Before the last page, so that the last page stays the last (the back cover).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "before_last"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "At these page numbers of the part, from 1; blanks left over go at the end.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "at"
+            },
+            "positions": {
+              "description": "Page numbers.",
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "format": "uint32",
+                "minimum": 0
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "positions"
           ]
         }
       ]
@@ -1183,6 +1251,133 @@
         }
       ]
     },
+    "DataFormat": {
+      "description": "File format of a data source.",
+      "oneOf": [
+        {
+          "description": "Text with one record per line (CSV, TSV).",
+          "type": "object",
+          "properties": {
+            "delimiter": {
+              "description": "Field separator.",
+              "$ref": "#/$defs/Delimiter"
+            },
+            "encoding": {
+              "description": "Character encoding.",
+              "$ref": "#/$defs/TextEncoding"
+            },
+            "header": {
+              "description": "Whether the first line names the fields.",
+              "type": "boolean"
+            },
+            "kind": {
+              "type": "string",
+              "const": "delimited"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "Spreadsheet (XLSX).",
+          "type": "object",
+          "properties": {
+            "header": {
+              "description": "Whether the first row names the fields.",
+              "type": "boolean"
+            },
+            "kind": {
+              "type": "string",
+              "const": "spreadsheet"
+            },
+            "sheet": {
+              "description": "Name of the sheet; `None` reads the first.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        }
+      ]
+    },
+    "DataSource": {
+      "description": "A table whose records fill the pieces of variable-data layouts.",
+      "type": "object",
+      "properties": {
+        "count": {
+          "description": "Number of records used; `None` uses all from `first` on.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "first": {
+          "description": "First record used, counted from 1 in the file.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 1
+        },
+        "format": {
+          "description": "How the file is read.",
+          "$ref": "#/$defs/DataFormat"
+        },
+        "path_abs": {
+          "description": "Absolute path when last saved.",
+          "type": "string"
+        },
+        "path_rel": {
+          "description": "Path relative to the job file, if on the same drive.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "path_abs",
+        "format"
+      ]
+    },
+    "Delimiter": {
+      "description": "Field separator of delimited text.",
+      "oneOf": [
+        {
+          "description": "The most frequent of tab, semicolon, comma and pipe in the first line.",
+          "type": "string",
+          "const": "auto"
+        },
+        {
+          "description": "`,`",
+          "type": "string",
+          "const": "comma"
+        },
+        {
+          "description": "`;`",
+          "type": "string",
+          "const": "semicolon"
+        },
+        {
+          "description": "Tab.",
+          "type": "string",
+          "const": "tab"
+        },
+        {
+          "description": "`|`",
+          "type": "string",
+          "const": "pipe"
+        }
+      ]
+    },
     "DuplexMode": {
       "description": "Back sides of sequential n-up.",
       "oneOf": [
@@ -1648,6 +1843,10 @@
           "description": "Folded signatures.",
           "type": "object",
           "properties": {
+            "blanks": {
+              "description": "Where added blank pages go.",
+              "$ref": "#/$defs/BlankPlacement"
+            },
             "block_content": {
               "description": "What fills further signature positions.",
               "$ref": "#/$defs/BlockContent",
@@ -1943,6 +2142,16 @@
           "description": "Several products on one sheet (Sammelform) or nesting.",
           "type": "object",
           "properties": {
+            "blocks": {
+              "description": "Block arrangement: through cuts split the sheet into strips, cuts across them split\neach strip into rows, and cuts across those split each row into pieces. A row holds\none product in one orientation; the rows of a product lie together as a block with\nthe same columns. Implies `guillotine_only`.",
+              "type": "boolean"
+            },
+            "form_cost": {
+              "description": "Cost of one more form in sheets (make-ready, plates), weighed against the sheets it\nsaves.",
+              "type": "number",
+              "format": "double",
+              "default": 0.0
+            },
             "guillotine_only": {
               "description": "Only layouts that can be cut with straight guillotine cuts.",
               "type": "boolean",
@@ -1958,6 +2167,20 @@
             "kind": {
               "type": "string",
               "const": "gang"
+            },
+            "max_forms": {
+              "description": "At most this many forms (patterns), each with its own run.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0
+            },
+            "spacing": {
+              "description": "Gap between the bleed of neighbouring pieces, and between the halves of a doubled\nform.",
+              "$ref": "#/$defs/Length",
+              "default": "0pt"
             },
             "strategy": {
               "description": "What to optimize for.",
@@ -1975,6 +2198,11 @@
           "description": "A large page split into tiles (posters).",
           "type": "object",
           "properties": {
+            "align_marks": {
+              "description": "Alignment marks on the overlap.",
+              "type": "boolean",
+              "default": true
+            },
             "glue_edge": {
               "description": "Edge with a glue strip.",
               "anyOf": [
@@ -2003,6 +2231,11 @@
               "description": "Order of the tiles.",
               "$ref": "#/$defs/Axis",
               "default": "rows"
+            },
+            "tile_size": {
+              "description": "Equal tiles, or full tiles with the rest in the last column and row.",
+              "$ref": "#/$defs/TileSize",
+              "default": "equal"
             }
           },
           "additionalProperties": false,
@@ -2336,6 +2569,10 @@
             "side_lay": "left",
             "work_style": "simplex"
           }
+        },
+        "variable_data": {
+          "description": "One piece per record of the job's data source (Spec VDP 3).",
+          "type": "boolean"
         }
       },
       "additionalProperties": false,
@@ -3060,6 +3297,12 @@
           "description": "Changed fields of the definition (JSON merge patch).",
           "type": "object",
           "additionalProperties": true
+        },
+        "piece": {
+          "description": "The piece of a slot whose counter and record the mark shows, from 1; values above the\npieces per slot count as the last (Spec VDP 4).",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 1
         }
       },
       "additionalProperties": false,
@@ -3903,6 +4146,10 @@
         "trim_box": {
           "description": "What the TrimBox of an output page covers.",
           "$ref": "#/$defs/TrimBoxChoice"
+        },
+        "variable_marks": {
+          "description": "Fixed marks the variable-data file of a split output draws as well.",
+          "$ref": "#/$defs/VariableMarks"
         }
       },
       "additionalProperties": false
@@ -4442,6 +4689,41 @@
           "const": "pdf17"
         }
       ]
+    },
+    "PlanWeights": {
+      "description": "Weights of the targets of the signature plan: the plan with the smallest weighted sum wins.",
+      "type": "object",
+      "properties": {
+        "blanks": {
+          "description": "Per added blank page.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 4,
+          "minimum": 0
+        },
+        "forms": {
+          "description": "Per form (plate set).",
+          "type": "integer",
+          "format": "uint32",
+          "default": 2,
+          "minimum": 0
+        },
+        "signatures": {
+          "description": "Per signature (section).",
+          "type": "integer",
+          "format": "uint32",
+          "default": 1,
+          "minimum": 0
+        },
+        "small": {
+          "description": "Per signature smaller than the largest.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 1,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
     },
     "PlateSetup": {
       "description": "Plate of an offset press.",
@@ -5499,12 +5781,27 @@
       "description": "Which fold schemes in which order.",
       "oneOf": [
         {
-          "description": "The engine picks the schemes.",
+          "description": "The engine picks how often it takes each allowed scheme (plan 5.4).",
           "type": "object",
           "properties": {
             "kind": {
               "type": "string",
               "const": "auto"
+            },
+            "schemes": {
+              "description": "Schemes allowed besides the layout's scheme, e.g. what the folding machine folds.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/AssetId"
+              }
+            },
+            "small": {
+              "description": "Where signatures smaller than the largest go.",
+              "$ref": "#/$defs/SmallSignatures"
+            },
+            "weights": {
+              "description": "Weights of the targets.",
+              "$ref": "#/$defs/PlanWeights"
             }
           },
           "additionalProperties": false,
@@ -5870,6 +6167,31 @@
         }
       ]
     },
+    "SmallSignatures": {
+      "description": "Where signatures smaller than the largest of the plan go.",
+      "oneOf": [
+        {
+          "description": "At the end when gathering, in the middle when inserting.",
+          "type": "string",
+          "const": "auto"
+        },
+        {
+          "description": "At the end; when inserting, outside.",
+          "type": "string",
+          "const": "end"
+        },
+        {
+          "description": "In the middle; when inserting, inside.",
+          "type": "string",
+          "const": "middle"
+        },
+        {
+          "description": "At the start; when inserting, outside.",
+          "type": "string",
+          "const": "start"
+        }
+      ]
+    },
     "SourceDoc": {
       "description": "A source document.",
       "type": "object",
@@ -6153,6 +6475,30 @@
           "description": "One file with all fronts, one with all backs.",
           "type": "string",
           "const": "fronts_and_backs"
+        },
+        {
+          "description": "A variable-data layout starts a new file after the sheets of `count` records; every\nother layout gives a file of its own (spec `vdp` 7).",
+          "type": "object",
+          "properties": {
+            "records": {
+              "type": "object",
+              "properties": {
+                "count": {
+                  "description": "Records per file, at least 1.",
+                  "type": "integer",
+                  "format": "uint64",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "count"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "records"
+          ]
         }
       ]
     },
@@ -6461,6 +6807,41 @@
         }
       ]
     },
+    "TextEncoding": {
+      "description": "Character encoding of delimited text.",
+      "oneOf": [
+        {
+          "description": "A byte order mark decides; else UTF-8 if the file is valid UTF-8, else Windows-1252.",
+          "type": "string",
+          "const": "auto"
+        },
+        {
+          "description": "UTF-8.",
+          "type": "string",
+          "const": "utf8"
+        },
+        {
+          "description": "UTF-16, little endian.",
+          "type": "string",
+          "const": "utf16le"
+        },
+        {
+          "description": "UTF-16, big endian.",
+          "type": "string",
+          "const": "utf16be"
+        },
+        {
+          "description": "Windows-1252.",
+          "type": "string",
+          "const": "windows1252"
+        },
+        {
+          "description": "ISO 8859-15.",
+          "type": "string",
+          "const": "iso8859_15"
+        }
+      ]
+    },
     "TextFit": {
       "description": "What happens with text that does not fit.",
       "oneOf": [
@@ -6473,6 +6854,21 @@
           "description": "Shrink.",
           "type": "string",
           "const": "shrink"
+        }
+      ]
+    },
+    "TileSize": {
+      "description": "How tiles share a poster along each axis.",
+      "oneOf": [
+        {
+          "description": "All cells of an axis alike.",
+          "type": "string",
+          "const": "equal"
+        },
+        {
+          "description": "Full cells from the left and the top; the last column and row take the rest.",
+          "type": "string",
+          "const": "smaller_edges"
         }
       ]
     },
@@ -6525,6 +6921,26 @@
             "kind",
             "rect"
           ]
+        }
+      ]
+    },
+    "VariableMarks": {
+      "description": "Fixed marks that the variable-data file of a split output draws besides the variable ones.",
+      "oneOf": [
+        {
+          "description": "None: the file holds the variable marks alone.",
+          "type": "string",
+          "const": "none"
+        },
+        {
+          "description": "The crop marks, so that each piece can be checked against its trim.",
+          "type": "string",
+          "const": "crop"
+        },
+        {
+          "description": "Every mark of the background as well.",
+          "type": "string",
+          "const": "all"
         }
       ]
     },

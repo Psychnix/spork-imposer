@@ -27,7 +27,7 @@ pub use command::{Command, CommandError, LABEL_KEYS, Label, SpreadSplit};
 pub use document::{DocId, Document, OpenMode, Opened, Saved, SessionError};
 pub use history::{History, HistoryItem, HistoryLimits};
 pub use lock::{JobLock, LockError, LockInfo};
-pub use output::{OutputError, compose_in_worker};
+pub use output::{OutputError, compose_in_worker, compose_stream_in_worker};
 pub use rpc::{DocumentInfo, Event, Request, Response, RpcError, Slice, SliceData};
 pub use session::{Identity, InteractiveIdGen, Session};
 pub use view::{SelectionItem, Tool, ViewState};

@@ -5,8 +5,8 @@
 //! the page cells (strip cell parameters).
 //!
 //! The signature plan picks the schemes: a manual list first, then the scheme of the layout
-//! until every page has a place; added blank pages close the last signature. Choosing mixed
-//! schemes on its own (plan 5.4, signature plan "Auto") comes with the optimiser in M5.
+//! until every page has a place; "Auto" lets the optimiser ([`super::sigplan`]) mix the
+//! allowed schemes. Added blank pages close the last signature.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -15,13 +15,14 @@ use spork_model::common::{Count, Grain, Grid};
 use spork_model::imposed::Line;
 use spork_model::job::{Binding, ReadingDirection, SizeSpec};
 use spork_model::layout::{
-    BlockContent, Collect, CreepAmount, CreepMethod, CreepSettings, LeafFrom, OrientationPolicy,
-    SignaturePlan, StripCellParams,
+    BlankPlacement, BlockContent, Collect, CreepAmount, CreepMethod, CreepSettings, LeafFrom,
+    OrientationPolicy, SignaturePlan, StripCellParams, WorkStyle,
 };
 use spork_model::marks::{FoldAxis, FoldScheme, PanelWidth, PanelWidthRule};
 use spork_model::{AssetId, Issue, IssueCode, IssueLoc};
 
 use super::nup::fill_of;
+use super::sigplan;
 use super::{Context, Fill, GenSheet, GenSig, Generated, SigPos};
 use crate::fold::{self, Crease, FoldCell, FoldLayout, Panels, SpineSide};
 use crate::form::{Block, BlockFold, BlockSlot};
@@ -34,6 +35,7 @@ pub(super) struct Params<'a> {
     pub collect: Collect,
     pub sheets_per_section: Count,
     pub plan: &'a SignaturePlan,
+    pub blanks: &'a BlankPlacement,
     pub cell: &'a StripCellParams,
 }
 
@@ -104,6 +106,16 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params<'_>, issues: &mut Vec<Issue
             listed.push(s);
         }
     }
+    // Further schemes "Auto" may take; a missing one is left out.
+    let mut extra: Vec<&FoldScheme> = Vec::new();
+    if let SignaturePlan::Auto { schemes, .. } = p.plan {
+        for id in schemes {
+            if *id == main.id || extra.iter().any(|s| s.id == *id) {
+                continue;
+            }
+            extra.extend(lookup(id, issues));
+        }
+    }
     if p.content == BlockContent::ComeAndGo {
         // Planned for a later release (catalog C04); the signatures follow each other.
         issues.push(
@@ -127,9 +139,16 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params<'_>, issues: &mut Vec<Issue
         Count::Fixed(n) => n.max(1),
     };
 
-    // Simulate every scheme once.
+    // Simulate every scheme once. A further scheme of "Auto" that does not fold is left out.
     let mut simulated: BTreeMap<&AssetId, Vec<FoldLayout>> = BTreeMap::new();
-    for scheme in listed.iter().copied().chain([main]) {
+    let required = listed.len() + 1;
+    for (n, scheme) in listed
+        .iter()
+        .copied()
+        .chain([main])
+        .chain(extra.iter().copied())
+        .enumerate()
+    {
         if simulated.contains_key(&scheme.id) {
             continue;
         }
@@ -142,14 +161,75 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params<'_>, issues: &mut Vec<Issue
                         .arg("value", scheme.id.as_str())
                         .arg("reason", e.to_string()),
                 );
-                return Generated::default();
+                if n < required {
+                    return Generated::default();
+                }
             }
         }
     }
+    let mut margins = Margins::of(p.cell, ctx.binding());
+    // A cover of single pages: half the spine width on each side of the spine (spec 7g).
+    if let Some(width) = ctx.cover_spine {
+        margins.spine = width / 2.0;
+    }
+    let block = |scheme: &FoldScheme| -> (Block, Block) {
+        let layout = &simulated[&scheme.id][0];
+        let mut single = sheet_block(layout, &scheme.panels, trim, &margins, p.cell);
+        if ctx.cover_spine.is_some() {
+            spine_creases(&mut single, margins.spine);
+        }
+        let head = layout
+            .front
+            .iter()
+            .chain(&layout.back)
+            .find(|c| c.folio == 1)
+            .map_or(Quadrant::R0, |c| c.head);
+        let block = n_up_block(&single, p.n_up, head, p.cell);
+        (single, block)
+    };
+    let per_sheet = (p.n_up.cols.max(1) * p.n_up.rows.max(1)) as usize;
 
-    // The plan: listed schemes, then the layout's scheme until every page has a place.
+    // The plan: listed schemes, or what the optimiser picks, then the layout's scheme until
+    // every page has a place.
     let needed = u32::try_from(ctx.assigned.len()).unwrap_or(u32::MAX);
     let mut plan: Vec<&FoldScheme> = listed;
+    if let SignaturePlan::Auto { small, weights, .. } = p.plan {
+        let fits = |scheme: &FoldScheme| {
+            let (_, b) = block(scheme);
+            ctx.room(b.split_gap)
+                .is_none_or(|r| b.size.w <= r.w + 1e-6 && b.size.h <= r.h + 1e-6)
+        };
+        let main_fits = fits(main);
+        let options: Vec<&FoldScheme> = std::iter::once(main)
+            .filter(|_| main_fits)
+            .chain(
+                extra
+                    .iter()
+                    .copied()
+                    .filter(|s| simulated.contains_key(&s.id) && fits(s)),
+            )
+            .collect();
+        // With a choice, or when only other schemes fit; with none the layout's scheme stays.
+        if options.len() > 1 || (!main_fits && !options.is_empty()) {
+            let capacities: Vec<u32> = options.iter().map(|s| s.pages * sheets).collect();
+            let costs = sigplan::Costs {
+                sheets,
+                per_sheet: u32::try_from(per_sheet).unwrap_or(1),
+                repeat: p.content == BlockContent::Repeat,
+                forms_per_sheet: match ctx.work_style {
+                    WorkStyle::WorkAndBack | WorkStyle::Perfecting => 2,
+                    _ => 1,
+                },
+                weights: *weights,
+            };
+            let counts = sigplan::optimise(needed, &capacities, &costs);
+            plan.extend(
+                sigplan::order(&counts, &capacities, *small, p.collect, &costs)
+                    .into_iter()
+                    .map(|i| options[i]),
+            );
+        }
+    }
     let mut capacity: u32 = plan.iter().map(|s| s.pages * sheets).sum();
     while capacity < needed {
         plan.push(main);
@@ -203,12 +283,14 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params<'_>, issues: &mut Vec<Issue
         unit.zero = creep.zero(max);
     }
     let total = capacity;
+    let order = with_blanks(ctx.assigned, total as usize, p.blanks);
     let fill = |unit: &Unit<'_>, folio: u32| -> Fill {
         let pos = unit.position(folio, p.collect, total) as usize;
-        let mut fill = ctx
-            .assigned
+        let mut fill = order
             .get(pos)
-            .map_or_else(Fill::default, |&page| fill_of(ctx, page));
+            .copied()
+            .flatten()
+            .map_or_else(Fill::default, |page| fill_of(ctx, page));
         let leaf = ((folio - 1) / 2) as usize;
         let depth = unit.base + depths[&unit.scheme.id].0.get(leaf).copied().unwrap_or(0);
         fill.creep = creep.compensation(depth, unit.zero);
@@ -221,7 +303,6 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params<'_>, issues: &mut Vec<Issue
     };
 
     // One block per scheme: `n_up` signature sheets.
-    let margins = Margins::of(p.cell, ctx.binding());
     let mut blocks: Vec<Block> = Vec::new();
     let mut block_of: BTreeMap<&AssetId, usize> = BTreeMap::new();
     let mut grain_checked = false;
@@ -229,24 +310,16 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params<'_>, issues: &mut Vec<Issue
         if block_of.contains_key(&scheme.id) {
             continue;
         }
-        let layout = &simulated[&scheme.id][0];
-        let single = sheet_block(layout, &scheme.panels, trim, &margins, p.cell);
+        let (single, b) = block(scheme);
         if !grain_checked {
             grain_checked = true;
-            check_grain(ctx, scheme, layout, &single, issues);
+            check_grain(ctx, scheme, &simulated[&scheme.id][0], &single, issues);
         }
-        let head = layout
-            .front
-            .iter()
-            .chain(&layout.back)
-            .find(|c| c.folio == 1)
-            .map_or(Quadrant::R0, |c| c.head);
         block_of.insert(&scheme.id, blocks.len());
-        blocks.push(n_up_block(&single, p.n_up, head, p.cell));
+        blocks.push(b);
     }
 
     // Signature sheets in order, then printed sheets.
-    let per_sheet = (p.n_up.cols.max(1) * p.n_up.rows.max(1)) as usize;
     let mut out_sheets: Vec<GenSheet> = Vec::new();
     let mut signatures: Vec<GenSig> = Vec::new();
     let mut pending: Vec<(usize, u32)> = Vec::new();
@@ -268,6 +341,7 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params<'_>, issues: &mut Vec<Issue
             front,
             back,
             yield_per_sheet: 1,
+            copies: None,
         });
         pending.clear();
     };
@@ -284,6 +358,7 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params<'_>, issues: &mut Vec<Issue
                         front: f.repeat(per_sheet),
                         back: b.repeat(per_sheet),
                         yield_per_sheet: u32::try_from(per_sheet).unwrap_or(1),
+                        copies: None,
                     });
                 }
                 signatures.push(sig);
@@ -334,7 +409,38 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params<'_>, issues: &mut Vec<Issue
         sheets: out_sheets,
         signatures,
         blanks: total - needed.min(total),
+        gang: None,
     }
+}
+
+/// The pages of the part in reading order with the blank pages that fill `total` places, at
+/// the places `placement` gives.
+fn with_blanks(assigned: &[usize], total: usize, placement: &BlankPlacement) -> Vec<Option<usize>> {
+    let blanks = total.saturating_sub(assigned.len());
+    let mut out: Vec<Option<usize>> = assigned.iter().copied().map(Some).collect();
+    match placement {
+        BlankPlacement::End => {}
+        BlankPlacement::BeforeLast => {
+            let at = out.len().saturating_sub(1);
+            out.splice(at..at, std::iter::repeat_n(None, blanks));
+        }
+        BlankPlacement::At { positions } => {
+            let mut at: Vec<usize> = positions
+                .iter()
+                .map(|&p| p as usize)
+                .filter(|&p| (1..=total).contains(&p))
+                .collect();
+            at.sort_unstable();
+            at.dedup();
+            // In ascending order each blank lands on its page number.
+            for p in at.into_iter().take(blanks) {
+                let i = (p - 1).min(out.len());
+                out.insert(i, None);
+            }
+        }
+    }
+    out.resize(total, None);
+    out
 }
 
 /// Creep compensation of a layout (plan 5.11).
@@ -655,7 +761,28 @@ fn sheet_block(
         absolute: false,
         // The turned half of work and turn or tumble is another copy: a cut gutter apart.
         split_gap: (cell.cut_gutter_v.to_pt(), cell.cut_gutter_h.to_pt()),
+        // The guillotine cuts the signature sheet out whole.
+        pieces: vec![Rect::new(0.0, 0.0, xs[nc], ys[nr])],
     }
+}
+
+/// The folds of a cover as two creases each, `half` to either side: at the edges of the spine.
+fn spine_creases(block: &mut Block, half: f64) {
+    block.folds = block
+        .folds
+        .iter()
+        .flat_map(|f| {
+            let vertical = (f.line.from.x - f.line.to.x).abs() < 1e-9;
+            let (dx, dy) = if vertical { (half, 0.0) } else { (0.0, half) };
+            [-1.0, 1.0].map(|sign| BlockFold {
+                line: Line {
+                    from: Point::new(f.line.from.x + sign * dx, f.line.from.y + sign * dy),
+                    to: Point::new(f.line.to.x + sign * dx, f.line.to.y + sign * dy),
+                },
+                ..*f
+            })
+        })
+        .collect();
 }
 
 /// Fold lines from the creases, joined where pieces of one fold meet.
@@ -718,11 +845,13 @@ fn n_up_block(single: &Block, n_up: Grid, head: Quadrant, cell: &StripCellParams
     let towards_low = matches!(head, Quadrant::R180 | Quadrant::R270);
     let mut slots = Vec::new();
     let mut folds = Vec::new();
+    let mut pieces = Vec::new();
     for r in 0..rows {
         for c in 0..cols {
             let x = f64::from(c) * (s.w + gap_x);
             let from_bottom = rows - 1 - r;
             let y = f64::from(from_bottom) * (s.h + gap_y);
+            pieces.push(Rect::new(x, y, x + s.w, y + s.h));
             let index = if vertical { from_bottom } else { c };
             let turned = head_to_head && ((index % 2 == 1) != towards_low);
             let place = |p: Point| {
@@ -761,6 +890,7 @@ fn n_up_block(single: &Block, n_up: Grid, head: Quadrant, cell: &StripCellParams
         folds,
         absolute: false,
         split_gap: (gap_x, gap_y),
+        pieces,
     }
 }
 

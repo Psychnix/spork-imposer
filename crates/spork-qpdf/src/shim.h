@@ -22,6 +22,8 @@ struct PageSpec;
 struct ObjRef;
 struct LayerRef;
 struct WriteSpec;
+struct BaseInfo;
+struct BaseObject;
 struct CheckReport;
 struct PageScan;
 struct DocScan;
@@ -82,6 +84,8 @@ void flatten_annotations(Doc& doc);
 rust::Vec<LayerRef> import_layers(Doc& target, Doc& source);
 rust::Vec<ObjRef> import_output_intents(Doc& target, Doc& source);
 void write_output(Doc& doc, rust::Str path, WriteSpec const& spec);
+BaseInfo write_base(Doc& doc, rust::Str path, rust::Slice<ObjRef const> keep);
+void rewrite_file(rust::Str input, rust::Str output, WriteSpec const& spec);
 
 // A text string or name as valid UTF-8 (scan.cc).
 std::string pdf_text(QPDFObjectHandle obj);

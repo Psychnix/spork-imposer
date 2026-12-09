@@ -34,13 +34,14 @@ use spork_model::job::{
 };
 use spork_model::layout::{
     BackPattern, BlankSlots, BlockAlignment, BlockContent, Collect, CreepAmount, CreepMethod,
-    CreepSettings, DuplexMode, FillLastSheet, Generator, LeafIndex, NUpOrder, OrientationPolicy,
-    Pattern, SheetSizeSpec, SignaturePlan, SlotContent, SlotDef, SlotKey, SlotOverride,
-    SlotRotation, Spacing, StackOrder, StripCellParams, WorkStyle,
+    CreepSettings, DuplexMode, FillLastSheet, GangItem, GangStrategy, Generator, LeafIndex,
+    NUpOrder, OrientationPolicy, Pattern, PlanWeights, SheetSizeSpec, SignaturePlan, SlotContent,
+    SlotDef, SlotKey, SlotOverride, SlotRotation, SmallSignatures, Spacing, StackOrder,
+    StripCellParams, TileSize, WorkStyle,
 };
 use spork_model::library::{Coating, Paper, PaperThickness};
 use spork_model::marks::{Fold, FoldAxis, FoldDirection, FoldPart, FoldPosition, FoldScheme};
-use spork_model::{Asset, AssetId, AssetKind, AssetRef, ImposedJob, SlotId};
+use spork_model::{Asset, AssetId, AssetKind, AssetRef, GangItemId, ImposedJob, SlotId};
 
 // ---------------------------------------------------------------------------------------------
 // Comparison
@@ -59,6 +60,7 @@ fn write_golden(path: &PathBuf, text: &str) {
 
 /// Compares the imposed job with its golden file according to the policy in the module docs.
 fn check(name: &str, imposed: &ImposedJob) {
+    assert_cut_plans(imposed);
     let mut actual = serde_json::to_string_pretty(imposed).expect("serialize");
     actual.push('\n');
     let path = golden_path(name);
@@ -324,7 +326,7 @@ impl Sig {
             content: BlockContent::Successive,
             collect: Collect::Gathering,
             sheets: Count::Auto,
-            plan: SignaturePlan::Auto,
+            plan: SignaturePlan::default(),
             cell: open_spine(),
         }
     }
@@ -337,6 +339,7 @@ impl Sig {
             collect: self.collect,
             sheets_per_section: self.sheets,
             signature_plan: self.plan.clone(),
+            blanks: Default::default(),
             cell: self.cell,
         }
     }
@@ -856,6 +859,62 @@ golden!(cut_items_per_slot, {
     cut_job(12, g, WorkStyle::Simplex).impose()
 });
 
+// Variable data (Spec VDP): one card, two pieces per slot, nine records; a number, an address
+// and a barcode per piece, with the crop marks of the digital mark set.
+golden!(vdp_cut_stack_records, {
+    use spork_model::marks::{MarkDefRef, MarkInstance};
+    let g = cut_with(2, 2, |g| {
+        if let Generator::CutStack { items_per_slot, .. } = g {
+            *items_per_slot = 2;
+        }
+    });
+    let mut t = with_mark_set(cut_job(1, g, WorkStyle::Simplex), "markset.digital");
+    t.last_layout().variable_data = true;
+    t.job.data = Some(spork_model::DataSource::new(
+        "/daten/karten.csv",
+        spork_model::DataFormat::delimited(),
+    ));
+    t.records = Some(std::sync::Arc::new(spork_engine::Table {
+        fields: vec!["Name".into(), "Ort".into()],
+        rows: (1..=9)
+            .map(|i| vec![format!("Name {i}"), format!("Ort {i}")])
+            .collect(),
+    }));
+    let marks = [
+        serde_json::json!({
+            "id": "golden.number", "name": "Nummer",
+            "kind": { "kind": "numbering", "start": 1, "digits": 4, "font": "Inter", "size": "7pt" },
+            "anchor": { "kind": "slot", "at": { "kind": "point", "anchor": "top_left" }, "offset": { "x": "3mm", "y": "3mm" } },
+            "repeat": { "kind": "per_slot" }
+        }),
+        serde_json::json!({
+            "id": "golden.address", "name": "Adresse",
+            "kind": { "kind": "text", "template": "{data.Name}\n{data.Ort}", "font": "Inter", "size": "7pt" },
+            "anchor": { "kind": "slot", "at": { "kind": "point", "anchor": "left" }, "offset": { "x": "3mm", "y": "0mm" } },
+            "repeat": { "kind": "per_slot" }
+        }),
+        serde_json::json!({
+            "id": "golden.code", "name": "Code",
+            "kind": { "kind": "barcode", "symbology": { "kind": "code128" }, "data": "{record}", "size": { "w": "20mm", "h": "6mm" } },
+            "anchor": { "kind": "slot", "at": { "kind": "point", "anchor": "right" }, "offset": { "x": "3mm", "y": "0mm" } },
+            "repeat": { "kind": "per_slot" }
+        }),
+    ];
+    for (n, piece) in [(0u128, 1u32), (1, 1), (2, 1), (3, 2)] {
+        let def = marks[usize::try_from(n.min(2)).expect("index")].clone();
+        t.last_layout().marks.push(MarkInstance {
+            id: spork_model::MarkId(id(700 + n)),
+            def: MarkDefRef::Inline {
+                def: Box::new(serde_json::from_value(def).expect("mark")),
+            },
+            enabled: true,
+            overrides: serde_json::Map::new(),
+            piece,
+        });
+    }
+    t.impose()
+});
+
 // ---------------------------------------------------------------------------------------------
 // Signatures
 
@@ -870,6 +929,18 @@ golden!(perfect_binding_mixed, {
         schemes: vec![f16().id, f8().id],
     };
     sig_job(28, &sig, &[f16(), f8()], (700.0, 500.0))
+        .binding(Binding::PerfectBound { milling: mm(3.0) })
+        .impose()
+});
+
+golden!(sig_auto_plan_52, {
+    let mut sig = Sig::new(f16());
+    sig.plan = SignaturePlan::Auto {
+        schemes: vec![f8().id, f4().id],
+        small: SmallSignatures::Auto,
+        weights: PlanWeights::default(),
+    };
+    sig_job(52, &sig, &[f8(), f4()], (700.0, 500.0))
         .binding(Binding::PerfectBound { milling: mm(3.0) })
         .impose()
 });
@@ -1123,7 +1194,8 @@ golden!(folded_single_panels_gate_8, {
         block_content: BlockContent::Repeat,
         collect: Collect::Gathering,
         sheets_per_section: Count::Auto,
-        signature_plan: SignaturePlan::Auto,
+        signature_plan: SignaturePlan::default(),
+        blanks: Default::default(),
         cell: StripCellParams {
             cut_gutter_h: mm(6.0),
             cut_gutter_v: mm(6.0),
@@ -1195,4 +1267,164 @@ golden!(press_gripper_and_plate, {
     t.last_layout().sheet.press = Some(AssetId::new("press.offset-52x74").expect("id"));
     t.last_layout().alignment = BlockAlignment::Gripper;
     t.impose()
+});
+
+// ---------------------------------------------------------------------------------------------
+// Gang runs
+
+/// A gang of `items` (size in mm, pages, quantity, priority) with `bleed` mm of bleed box.
+fn gang(
+    items: &[((f64, f64), usize, u64, u32)],
+    bleed: f64,
+    configure: impl FnOnce(&mut Generator),
+    sheet: (f64, f64),
+    style: WorkStyle,
+) -> TestJob {
+    let mut t = TestJob::new(0, (10.0, 10.0), 0.0);
+    let mut list = Vec::new();
+    let mut parts = Vec::new();
+    for (n, &(size, pages, quantity, priority)) in items.iter().enumerate() {
+        let (product, part) = t.add_product(n as u128, size, bleed, pages);
+        parts.push(part);
+        list.push(GangItem {
+            id: GangItemId(id(4_000 + n as u128)),
+            product,
+            quantity,
+            allow_rotation: true,
+            priority,
+        });
+    }
+    let mut generator = Generator::Gang {
+        items: list,
+        strategy: GangStrategy::MinSheets,
+        guillotine_only: false,
+        blocks: false,
+        spacing: Length::ZERO,
+        max_forms: None,
+        form_cost: 0.0,
+    };
+    configure(&mut generator);
+    let mut t = t.layout(generator, sheet, style);
+    t.last_layout().parts = parts;
+    t
+}
+
+golden!(gang_mixed_two_sided, {
+    gang(
+        &[
+            ((105.0, 74.0), 2, 2_500, 0),
+            ((148.0, 105.0), 1, 800, 0),
+            ((99.0, 210.0), 2, 1_200, 0),
+            ((210.0, 148.0), 1, 400, 0),
+        ],
+        3.0,
+        |_| {},
+        (450.0, 320.0),
+        WorkStyle::WorkAndBack,
+    )
+    .impose()
+});
+
+golden!(gang_guillotine_form_limit, {
+    gang(
+        &[
+            ((90.0, 50.0), 1, 5_000, 1),
+            ((148.0, 210.0), 1, 600, 3),
+            ((105.0, 74.0), 1, 1_500, 0),
+            ((120.0, 120.0), 1, 900, 2),
+            ((210.0, 99.0), 1, 700, 0),
+            ((60.0, 60.0), 1, 2_000, 1),
+        ],
+        2.0,
+        |g| {
+            if let Generator::Gang {
+                strategy,
+                guillotine_only,
+                spacing,
+                max_forms,
+                form_cost,
+                ..
+            } = g
+            {
+                *strategy = GangStrategy::MinWaste;
+                *guillotine_only = true;
+                *spacing = mm(2.0);
+                *max_forms = Some(2);
+                *form_cost = 50.0;
+            }
+        },
+        (320.0, 450.0),
+        WorkStyle::Simplex,
+    )
+    .impose()
+});
+
+golden!(gang_blocks_form_limit, {
+    // The gang of the example set of hold point 2 in blocks: four products, one of them two
+    // sided, 4 mm spacing, at most three forms.
+    gang(
+        &[
+            ((85.0, 55.0), 1, 2_500, 2),
+            ((105.0, 148.0), 1, 1_000, 1),
+            ((74.0, 105.0), 1, 1_500, 0),
+            ((148.0, 210.0), 2, 400, 0),
+        ],
+        2.0,
+        |g| {
+            if let Generator::Gang {
+                blocks,
+                spacing,
+                max_forms,
+                ..
+            } = g
+            {
+                *blocks = true;
+                *spacing = mm(4.0);
+                *max_forms = Some(3);
+            }
+        },
+        (450.0, 320.0),
+        WorkStyle::WorkAndBack,
+    )
+    .impose()
+});
+
+// ---------------------------------------------------------------------------------------------
+// Tiling
+
+golden!(tile_a1_on_a3_glue_right, {
+    // A1 landscape with 3 mm bleed on A3: the turned grid of 4 × 2 tiles, 10 mm glue strips
+    // on the right, overlap on both edges between the rows, labels and alignment marks.
+    TestJob::new(1, (841.0, 594.0), 3.0)
+        .layout(
+            Generator::Tiling {
+                overlap: mm(10.0),
+                glue_edge: Some(spork_geom::Edge::Right),
+                tile_order: Axis::Rows,
+                tile_size: TileSize::Equal,
+                labels: true,
+                align_marks: true,
+            },
+            (420.0, 297.0),
+            WorkStyle::Simplex,
+        )
+        .impose()
+});
+
+golden!(tile_two_posters_smaller_edges_by_cols, {
+    // Two 1000 × 300 posters on 450 × 320, full tiles first, counted by columns.
+    TestJob::new(2, (1000.0, 300.0), 0.0)
+        .layout(
+            Generator::Tiling {
+                overlap: mm(5.0),
+                glue_edge: None,
+                tile_order: Axis::Cols,
+                tile_size: TileSize::SmallerEdges,
+                labels: true,
+                align_marks: false,
+            },
+            (450.0, 320.0),
+            WorkStyle::Simplex,
+        )
+        .impose()
 });

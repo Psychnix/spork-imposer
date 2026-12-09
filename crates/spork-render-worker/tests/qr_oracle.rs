@@ -19,7 +19,7 @@ use oracle::{
     render, source_id, spawn, temp_dir, turned_trim,
 };
 use spork_geom::{Point, Quadrant, Rect, Side, Size, Transform};
-use spork_model::compose::{ComposeFile, ComposePage, ComposeRequest, ComposeSource};
+use spork_model::compose::{ComposeFile, ComposePage, ComposeRequest, ComposeSource, FileContent};
 use spork_model::imposed::{Path as ClipPath, Surface};
 use spork_model::job::{RenderContext, SourceKind};
 use spork_model::layout::{SlotKey, WorkStyle};
@@ -291,6 +291,8 @@ fn the_oracle_notices_wrong_pages_and_turns() {
                 registration: None,
                 label: None,
             }],
+            content: FileContent::All,
+            header: None,
         }],
         output_intent: None,
         cut_layer: false,

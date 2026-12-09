@@ -4,16 +4,22 @@
 //! slots of the work side as a block and says which page goes into which slot on every sheet.
 
 mod cut;
+mod gang;
 mod manual;
 mod nup;
 mod sig;
+mod sigplan;
 mod step;
+mod tile;
 
+pub(crate) use gang::GenGang;
 pub(crate) use sig::fold_lines;
+pub(crate) use tile::{Tile, label as tile_label, marks as tile_marks};
 
 use std::collections::BTreeMap;
 
 use spork_geom::Size;
+use spork_model::common::List;
 use spork_model::job::{Binding, HeadBindBack, Product};
 use spork_model::layout::{Generator, WorkStyle};
 use spork_model::{Issue, IssueCode, IssueLoc, Layout, LibrarySnapshots, PageId, PartId};
@@ -35,6 +41,8 @@ pub(crate) struct Context<'a> {
     pub library: &'a LibrarySnapshots,
     /// The product the layout's pages belong to.
     pub product: Option<&'a Product>,
+    /// All products of the job.
+    pub products: &'a List<Product>,
     /// Paper, if the sheet size is fixed.
     pub paper: Option<Size>,
     /// Printable area, if the sheet size is fixed.
@@ -44,6 +52,10 @@ pub(crate) struct Context<'a> {
     /// Spine pairs of inserted signatures of the same part on earlier layouts: they wrap the
     /// signatures of this layout (creep, plan 5.11).
     pub outer_pairs: u32,
+    /// Spine width in points when the layout sets a cover of single pages (plan 5.4).
+    pub cover_spine: Option<f64>,
+    /// Records of a variable-data layout (N): one piece each (Spec VDP 3).
+    pub pieces: Option<u64>,
 }
 
 impl Context<'_> {
@@ -117,6 +129,8 @@ pub(crate) struct GenSheet {
     pub back: Vec<Fill>,
     /// Finished pieces per sheet before the work style doubles them.
     pub yield_per_sheet: u32,
+    /// Sheets to print, when the generator plans the run itself (gang runs).
+    pub copies: Option<u64>,
 }
 
 /// A signature as a generator plans it.
@@ -146,6 +160,8 @@ pub(crate) struct Generated {
     pub signatures: Vec<GenSig>,
     /// Blank pages added.
     pub blanks: u32,
+    /// Items and outcome of a gang run.
+    pub gang: Option<GenGang>,
 }
 
 /// Runs the generator of the layout.
@@ -186,7 +202,9 @@ pub(crate) fn run(ctx: &Context<'_>, issues: &mut Vec<Issue>) -> Generated {
                 cols: (*cols).max(1),
                 slot: slot_size.to_pt(),
                 order,
-                copies: (*copies_per_page).max(1),
+                copies: ctx.pieces.map_or((*copies_per_page).max(1), |n| {
+                    u32::try_from(n).unwrap_or(u32::MAX)
+                }),
                 fill: *fill_last_sheet,
                 duplex: *duplex_mode,
             },
@@ -227,7 +245,7 @@ pub(crate) fn run(ctx: &Context<'_>, issues: &mut Vec<Issue>) -> Generated {
             blank_slots,
             duplex,
             copies,
-            items_per_slot: _,
+            items_per_slot,
             sequential_lanes,
             lane_axis,
         } => cut::generate(
@@ -240,7 +258,10 @@ pub(crate) fn run(ctx: &Context<'_>, issues: &mut Vec<Issue>) -> Generated {
                 max_stack: *max_stack,
                 blanks: *blank_slots,
                 duplex: *duplex,
-                copies: *copies,
+                copies: ctx.pieces.map_or(*copies, |n| {
+                    u32::try_from(n.div_ceil(u64::from((*items_per_slot).max(1))))
+                        .unwrap_or(u32::MAX)
+                }),
                 lanes: *sequential_lanes,
                 lane_axis: *lane_axis,
             },
@@ -253,6 +274,7 @@ pub(crate) fn run(ctx: &Context<'_>, issues: &mut Vec<Issue>) -> Generated {
             collect,
             sheets_per_section,
             signature_plan,
+            blanks,
             cell,
         } => sig::generate(
             ctx,
@@ -263,12 +285,52 @@ pub(crate) fn run(ctx: &Context<'_>, issues: &mut Vec<Issue>) -> Generated {
                 collect: *collect,
                 sheets_per_section: *sheets_per_section,
                 plan: signature_plan,
+                blanks,
                 cell,
             },
             issues,
         ),
-        // Ganging and tiling follow in M5.
-        _ => Generated::default(),
+        Generator::Gang {
+            items,
+            strategy,
+            guillotine_only,
+            blocks,
+            spacing,
+            max_forms,
+            form_cost,
+        } => gang::generate(
+            ctx,
+            &gang::Params {
+                items,
+                strategy: *strategy,
+                guillotine_only: *guillotine_only,
+                blocks: *blocks,
+                spacing: spacing.to_pt().max(0.0),
+                max_forms: *max_forms,
+                form_cost: form_cost.max(0.0),
+            },
+            issues,
+        ),
+        // Tiling follows in M5.
+        Generator::Tiling {
+            overlap,
+            glue_edge,
+            tile_order,
+            tile_size,
+            labels,
+            align_marks,
+        } => tile::generate(
+            ctx,
+            &tile::Params {
+                overlap: overlap.to_pt(),
+                glue_edge: *glue_edge,
+                order: *tile_order,
+                size: *tile_size,
+                labels: *labels,
+                align_marks: *align_marks,
+            },
+            issues,
+        ),
     }
 }
 

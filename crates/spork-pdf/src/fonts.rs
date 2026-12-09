@@ -20,8 +20,10 @@ use skrifa::instance::{LocationRef, Size};
 use skrifa::raw::TableProvider;
 use skrifa::string::StringId;
 use skrifa::{FontRef, GlyphId, MetadataProvider, Tag};
-use spork_qpdf::{Composer, ObjRef};
+use spork_qpdf::ObjRef;
 use unicode_bidi::BidiInfo;
+
+use crate::writer::PdfOut;
 
 /// Family used when the requested one is unknown.
 pub const DEFAULT_FAMILY: &str = "Inter";
@@ -454,21 +456,19 @@ struct UsedFont {
 }
 
 impl EmbeddedFonts {
-    /// The resource name and CID of `glyph`, registering the font on first use.
-    ///
-    /// # Errors
-    /// If qpdf cannot add the placeholder object.
+    /// The resource name and CID of `glyph`, registering the font on first use; its
+    /// dictionary is written by [`Self::finish`].
     pub fn cid(
         &mut self,
         book: &FontBook,
-        composer: &mut Composer,
+        out: &mut PdfOut,
         glyph: &Glyph,
-    ) -> Result<(String, u16, ObjRef), spork_qpdf::Error> {
+    ) -> (String, u16, ObjRef) {
         if !self.used.contains_key(&glyph.font) {
             let whole = book
                 .face(glyph.font)
                 .is_some_and(|f| !subsetting_allowed(&f));
-            let object = composer.add_object("<< /Type /Font >>")?;
+            let object = out.reserve();
             let name = format!("F{}", self.used.len());
             self.used.insert(
                 glyph.font,
@@ -490,15 +490,15 @@ impl EmbeddedFonts {
         if !glyph.text.is_empty() {
             used.text.entry(cid).or_insert_with(|| glyph.text.clone());
         }
-        Ok((used.name.clone(), cid, used.object))
+        (used.name.clone(), cid, used.object)
     }
 
     /// Writes every used font: subset font program, descriptor, CID font, `ToUnicode` and the
     /// `Type0` dictionary.
     ///
     /// # Errors
-    /// If a font cannot be subset or qpdf rejects an object.
-    pub fn finish(self, book: &FontBook, composer: &mut Composer) -> Result<(), FontError> {
+    /// If a font cannot be subset or the file cannot be written.
+    pub fn finish(self, book: &FontBook, out: &mut PdfOut) -> Result<(), FontError> {
         for (id, used) in self.used {
             let font = book.fonts.get(id.0).ok_or(FontError::Unknown)?;
             let face = FontRef::from_index(&font.data, font.index)
@@ -537,9 +537,9 @@ impl EmbeddedFonts {
             let file = if cff {
                 let table =
                     cff_table(&program).ok_or_else(|| FontError::Parse(font.family.clone()))?;
-                composer.add_stream("<< /Subtype /CIDFontType0C >>", &table)?
+                out.add_stream("<< /Subtype /CIDFontType0C >>", &table)?
             } else {
-                composer.add_stream(&format!("<< /Length1 {} >>", program.len()), &program)?
+                out.add_stream(&format!("<< /Length1 {} >>", program.len()), &program)?
             };
             let (x0, y0, x1, y1) = metrics.bounds.map_or(
                 (
@@ -551,7 +551,7 @@ impl EmbeddedFonts {
                 |b| (b.x_min, b.y_min, b.x_max, b.y_max),
             );
             let cap = metrics.cap_height.unwrap_or(metrics.ascent);
-            let descriptor = composer.add_object(&format!(
+            let descriptor = out.add_object(&format!(
                 "<< /Type /FontDescriptor /FontName {base} /Flags 4 /FontBBox [{} {} {} {}] \
                  /ItalicAngle {} /Ascent {} /Descent {} /CapHeight {} /StemV 80 /{} {} >>",
                 crate::compose::num(f64::from(x0) * k),
@@ -570,22 +570,22 @@ impl EmbeddedFonts {
             } else {
                 ("CIDFontType2", " /CIDToGIDMap /Identity")
             };
-            let cid_font = composer.add_object(&format!(
+            let cid_font = out.add_object(&format!(
                 "<< /Type /Font /Subtype /{subtype} /BaseFont {base} /CIDSystemInfo << \
                  /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor {} \
                  /DW 0 /W [{widths}]{gid_map} >>",
                 reference(descriptor)
             ))?;
-            let cmap = composer.add_stream("<< >>", to_unicode(&used.text).as_bytes())?;
-            for (key, value) in [
-                ("/Subtype", "/Type0".to_owned()),
-                ("/BaseFont", base.clone()),
-                ("/Encoding", "/Identity-H".to_owned()),
-                ("/DescendantFonts", format!("[{}]", reference(cid_font))),
-                ("/ToUnicode", reference(cmap)),
-            ] {
-                composer.set_object_key(used.object, key, &value)?;
-            }
+            let cmap = out.add_stream("<< >>", to_unicode(&used.text).as_bytes())?;
+            out.write_object(
+                used.object,
+                &format!(
+                    "<< /Type /Font /Subtype /Type0 /BaseFont {base} /Encoding /Identity-H \
+                     /DescendantFonts [{}] /ToUnicode {} >>",
+                    reference(cid_font),
+                    reference(cmap)
+                ),
+            )?;
         }
         Ok(())
     }
@@ -603,9 +603,9 @@ pub enum FontError {
     /// The subsetter failed.
     #[error("font {0} cannot be subset: {1}")]
     Subset(String, String),
-    /// qpdf rejected an object.
+    /// The file cannot be written.
     #[error(transparent)]
-    Qpdf(#[from] spork_qpdf::Error),
+    Write(#[from] std::io::Error),
 }
 
 /// The `CFF ` table of an OpenType font (after subsetting it is CID-keyed).

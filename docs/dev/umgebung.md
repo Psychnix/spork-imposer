@@ -46,3 +46,14 @@ Messungen (Start der Worker, Thumbnails der 1.024-Seiten-Fixture) laufen nur auf
 cargo xtask gen-fixtures --only book-1024
 cargo nextest run -p spork-cli -p spork-render-worker --run-ignored only -E 'test(/^measure_/)' --no-capture
 ```
+
+Der Beispielsatz für Abnahmepunkt 2 entsteht nur auf Aufruf. Er enthält ein ausgeschossenes PDF je Funktion von M5, eine `LIESMICH.md` mit Prüfhinweisen und liegt danach in `target/tmp/beispiele-m5/`:
+```bash
+cargo xtask gen-fixtures
+cargo test -p spork-cli --test examples -- --ignored
+```
+
+Lange Läufe für den Nightly-Lauf heißen `nightly_…`, zum Beispiel der Speichertest mit 100.000 Datensätzen (Spec VDP, Anforderung 7, nur Linux):
+```bash
+cargo nextest run -p spork-cli --cargo-profile measure --run-ignored only -E 'test(/^nightly_/)' --no-capture
+```

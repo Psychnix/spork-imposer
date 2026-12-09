@@ -297,7 +297,8 @@ fn single_panels_fold_into_a_repeated_block() {
         block_content: BlockContent::Repeat,
         collect: Collect::Gathering,
         sheets_per_section: Count::Auto,
-        signature_plan: SignaturePlan::Auto,
+        signature_plan: SignaturePlan::default(),
+        blanks: Default::default(),
         // The copies a cut apart, so that each keeps its bleed.
         cell: StripCellParams {
             cut_gutter_h: Length::mm(6.0),

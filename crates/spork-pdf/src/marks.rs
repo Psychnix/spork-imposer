@@ -14,7 +14,7 @@
 //! below it, made visible by both (an `OCMD` with `/AllOn`). Cut lines go, when asked for,
 //! into the group „Spork – Schnitt“, marked as ISO 19593-1 processing step „Cutting“.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
@@ -28,6 +28,7 @@ use spork_qpdf::{Composer, FormBBox, ObjRef, SourceId};
 use crate::compose::{ComposeError, num, text};
 use crate::fonts::{DEFAULT_FAMILY, EmbeddedFonts, FontBook, pdf_name};
 use crate::image::{ImageOptions, wrap_image};
+use crate::writer::PdfOut;
 
 /// Name of the layer of all marks.
 pub const MARKS_LAYER: &str = "Spork – Marken";
@@ -85,7 +86,7 @@ impl PageResources {
 /// Everything one page of marks needs from its document.
 pub struct PageContext<'a> {
     /// The document.
-    pub composer: &'a mut Composer,
+    pub out: &'a mut PdfOut,
     /// Fonts.
     pub book: &'a mut FontBook,
     /// Resources of the page, filled while drawing.
@@ -114,9 +115,7 @@ pub struct MarkWriter {
     layers: Option<Layers>,
     cut_layer: Option<ObjRef>,
     /// Form marks by file and page: name, object and box in form space.
-    forms: BTreeMap<(String, u32), (String, ObjRef, Rect)>,
-    /// PDF files of form marks, opened once each.
-    pdfs: BTreeMap<String, SourceId>,
+    forms: MarkForms,
     issues: BTreeMap<(IssueCode, String), Issue>,
 }
 
@@ -134,17 +133,68 @@ pub struct FinishedMarks {
     pub groups: Vec<ObjRef>,
     /// Their part of `/Order`.
     pub order: String,
-    /// The PDF files of form marks, whose layers the output takes over like those of the
-    /// placed sources.
-    pub sources: Vec<SourceId>,
     /// Findings, e.g. replaced fonts.
     pub issues: Vec<Issue>,
 }
 
+/// The forms of image and PDF marks of a file by path and page from 0: resource name,
+/// object and box in form space.
+pub type MarkForms = BTreeMap<(String, u32), (String, ObjRef, Rect)>;
+
+/// Imports `pages` (from 0) of the mark file `path` as forms into the base `composer` and adds
+/// them to `forms`. Returns the opened document of a PDF, whose layers the output takes over
+/// like those of the placed sources.
+///
+/// # Errors
+/// If the file cannot be read or lacks a page.
+pub fn import_mark_file(
+    composer: &mut Composer,
+    path: &str,
+    pages: &BTreeSet<u32>,
+    image: bool,
+    forms: &mut MarkForms,
+) -> Result<Option<SourceId>, ComposeError> {
+    let handle = if image {
+        let bytes = fs::read(path).map_err(|e| ComposeError::Io {
+            path: path.to_owned(),
+            source: e,
+        })?;
+        let wrapped = wrap_image(
+            &bytes,
+            &ImageOptions {
+                fallback_dpi: IMAGE_DPI,
+            },
+        )
+        .map_err(|e| ComposeError::Image {
+            path: path.to_owned(),
+            source: e,
+        })?;
+        composer.open_source_memory(&wrapped.pdf, "mark image")?
+    } else {
+        composer.open_source_with(Path::new(path), None)?
+    };
+    for &page in pages {
+        let index = usize::try_from(page).unwrap_or(usize::MAX);
+        if index >= composer.page_count(handle)? {
+            return Err(ComposeError::Missing(format!(
+                "page {} of mark file {path}",
+                page + 1
+            )));
+        }
+        let info = composer.page_info(handle, index)?;
+        let crop = Rect::new(info.crop.llx, info.crop.lly, info.crop.urx, info.crop.ury);
+        let object = composer.import_page(handle, index, FormBBox::CropBox)?;
+        let name = format!("M{}", forms.len());
+        forms.insert((path.to_owned(), page), (name, object, crop));
+    }
+    Ok((!image).then_some(handle))
+}
+
 impl MarkWriter {
-    /// A writer; `marks_layer` puts the marks into optional content groups.
+    /// A writer; `marks_layer` puts the marks into optional content groups. `forms` are the
+    /// image and PDF marks of the file, imported into its base by [`import_mark_file`].
     #[must_use]
-    pub fn new(marks_layer: bool) -> Self {
+    pub fn new(marks_layer: bool, forms: MarkForms) -> Self {
         Self {
             marks_layer,
             fonts: EmbeddedFonts::default(),
@@ -152,8 +202,7 @@ impl MarkWriter {
             overprint: None,
             layers: None,
             cut_layer: None,
-            forms: BTreeMap::new(),
-            pdfs: BTreeMap::new(),
+            forms,
             issues: BTreeMap::new(),
         }
     }
@@ -161,7 +210,7 @@ impl MarkWriter {
     /// Appends the content of `mark` to `out`.
     ///
     /// # Errors
-    /// If a form mark cannot be read or qpdf rejects an object.
+    /// If a form mark is missing in the base or the file cannot be written.
     pub fn draw(
         &mut self,
         cx: &mut PageContext<'_>,
@@ -233,7 +282,7 @@ impl MarkWriter {
                 local.map(|r| ctm.apply_rect(r))
             }
             MarkGeom::Form { source, ctm, clip } => {
-                let (name, object, bbox) = self.form(cx, source)?;
+                let (name, object, bbox) = self.form(source)?;
                 cx.resources.xobjects.insert(name.clone(), object);
                 if let Some(clip) = clip {
                     let _ = write!(body, "{}W n ", path_ops(clip));
@@ -282,7 +331,7 @@ impl MarkWriter {
     /// Appends the cut lines to `out`, in the cut line layer.
     ///
     /// # Errors
-    /// If qpdf rejects an object.
+    /// If the file cannot be written.
     pub fn cut_lines(
         &mut self,
         cx: &mut PageContext<'_>,
@@ -295,7 +344,7 @@ impl MarkWriter {
         let group = match self.cut_layer {
             Some(group) => group,
             None => {
-                let group = cx.composer.add_object(&format!(
+                let group = cx.out.add_object(&format!(
                     "<< /Type /OCG /Name {} /GTS_Metadata << /GTS_ProcStepsGroup /Structural \
                      /GTS_ProcStepsType /Cutting >> >>",
                     text(CUT_LAYER)
@@ -331,15 +380,10 @@ impl MarkWriter {
     ///
     /// # Errors
     /// If a font cannot be embedded.
-    pub fn finish(
-        self,
-        book: &FontBook,
-        composer: &mut Composer,
-    ) -> Result<FinishedMarks, ComposeError> {
-        self.fonts.finish(book, composer)?;
+    pub fn finish(self, book: &FontBook, out: &mut PdfOut) -> Result<FinishedMarks, ComposeError> {
+        self.fonts.finish(book, out)?;
         let mut done = FinishedMarks {
             issues: self.issues.into_values().collect(),
-            sources: self.pdfs.into_values().collect(),
             ..FinishedMarks::default()
         };
         if let Some(layers) = self.layers {
@@ -374,7 +418,7 @@ impl MarkWriter {
             Some(layers) => layers,
             None => {
                 let root = cx
-                    .composer
+                    .out
                     .add_object(&format!("<< /Type /OCG /Name {} >>", text(MARKS_LAYER)))?;
                 self.layers.insert(Layers {
                     root,
@@ -390,9 +434,9 @@ impl MarkWriter {
             Some((_, membership)) => *membership,
             None => {
                 let group = cx
-                    .composer
+                    .out
                     .add_object(&format!("<< /Type /OCG /Name {} >>", text(name)))?;
-                let membership = cx.composer.add_object(&format!(
+                let membership = cx.out.add_object(&format!(
                     "<< /Type /OCMD /OCGs [{} {}] /P /AllOn >>",
                     reference(layers.root),
                     reference(group)
@@ -411,7 +455,7 @@ impl MarkWriter {
             Some(state) => state,
             None => {
                 let state = cx
-                    .composer
+                    .out
                     .add_object("<< /Type /ExtGState /OP true /op true /OPM 1 >>")?;
                 self.overprint = Some(state);
                 state
@@ -453,7 +497,7 @@ impl MarkWriter {
         let (name, object) = match self.spaces.get(&space) {
             Some(found) => found.clone(),
             None => {
-                let object = cx.composer.add_object(&space)?;
+                let object = cx.out.add_object(&space)?;
                 let name = format!("CS{}", self.spaces.len());
                 self.spaces.insert(space, (name.clone(), object));
                 (name, object)
@@ -501,7 +545,7 @@ impl MarkWriter {
             out.push_str("BT\n");
             let mut current = None;
             for glyph in &line.glyphs {
-                let (name, cid, object) = self.fonts.cid(cx.book, cx.composer, glyph)?;
+                let (name, cid, object) = self.fonts.cid(cx.book, cx.out, glyph);
                 cx.resources.fonts.insert(name.clone(), object);
                 if current.as_ref() != Some(&name) {
                     let _ = writeln!(out, "/{name} {} Tf", num(size));
@@ -526,60 +570,16 @@ impl MarkWriter {
         Ok(bounds)
     }
 
-    /// The form of an image or PDF mark, imported on first use: name, object, box.
-    fn form(
-        &mut self,
-        cx: &mut PageContext<'_>,
-        source: &FormSource,
-    ) -> Result<(String, ObjRef, Rect), ComposeError> {
+    /// The form of an image or PDF mark: name, object, box.
+    fn form(&self, source: &FormSource) -> Result<(String, ObjRef, Rect), ComposeError> {
         let (path, page) = match source {
             FormSource::Image { path } => (path, 0),
             FormSource::Pdf { path, page } => (path, *page),
         };
-        let key = (path.clone(), page);
-        if let Some(found) = self.forms.get(&key) {
-            return Ok(found.clone());
-        }
-        let handle = match source {
-            FormSource::Pdf { .. } => match self.pdfs.get(path) {
-                Some(&handle) => handle,
-                None => {
-                    let handle = cx.composer.open_source_with(Path::new(path), None)?;
-                    self.pdfs.insert(path.clone(), handle);
-                    handle
-                }
-            },
-            FormSource::Image { .. } => {
-                let bytes = fs::read(path).map_err(|e| ComposeError::Io {
-                    path: path.clone(),
-                    source: e,
-                })?;
-                let wrapped = wrap_image(
-                    &bytes,
-                    &ImageOptions {
-                        fallback_dpi: IMAGE_DPI,
-                    },
-                )
-                .map_err(|e| ComposeError::Image {
-                    path: path.clone(),
-                    source: e,
-                })?;
-                cx.composer.open_source_memory(&wrapped.pdf, "mark image")?
-            }
-        };
-        let index = usize::try_from(page).unwrap_or(usize::MAX);
-        if index >= cx.composer.page_count(handle)? {
-            return Err(ComposeError::Missing(format!(
-                "page {} of mark file {path}",
-                page + 1
-            )));
-        }
-        let info = cx.composer.page_info(handle, index)?;
-        let crop = Rect::new(info.crop.llx, info.crop.lly, info.crop.urx, info.crop.ury);
-        let object = cx.composer.import_page(handle, index, FormBBox::CropBox)?;
-        let found = (format!("M{}", self.forms.len()), object, crop);
-        self.forms.insert(key, found.clone());
-        Ok(found)
+        self.forms
+            .get(&(path.clone(), page))
+            .cloned()
+            .ok_or_else(|| ComposeError::Missing(format!("page {} of mark file {path}", page + 1)))
     }
 
     /// Keeps the first finding of each kind and subject.

@@ -24,22 +24,23 @@ use spork_geom::{Point, Quadrant, Rect, Side, Size, Transform};
 use spork_model::analysis::SourceAnalysis;
 use spork_model::analysis::{IccInfo, OutputIntentInfo, PDFX_INTENT};
 use spork_model::compose::{
-    ComposePage, ComposeRequest, ComposeResult, ComposeSource, PdfxSource, pdfx_findings,
-    pdfx_version, standard_name,
+    ComposeFile, ComposePage, ComposeRequest, ComposeResult, ComposeSource, FileContent,
+    HeaderMarkFile, PdfxSource, StreamHeader, pdfx_findings, pdfx_version, standard_name,
 };
 use spork_model::imposed::{
-    FormSource, MarkGeom, MarkOrigin, Path as ClipPath, PathSeg, Placement, Surface,
+    FormSource, MarkGeom, MarkOrigin, Path as ClipPath, PathSeg, PlacedMark, Placement, Surface,
 };
 use spork_model::job::{BleedMode, SourceKind};
 use spork_model::layout::DuplexOffset;
-use spork_model::output::{FileConflict, OutputMedia, PdfStandard, TrimBoxChoice};
+use spork_model::output::{FileConflict, OutputMedia, PdfStandard, TrimBoxChoice, VariableMarks};
 use spork_model::{ImposedSheet, Issue, IssueCode, IssueLoc, SourceId};
 use spork_qpdf::{Composer, FormBBox, ObjRef, WriteSpec};
 
 use crate::analyze::analyze_with;
 use crate::fonts::FontBook;
 use crate::image::{ImageError, ImageOptions, wrap_image};
-use crate::marks::{MarkWriter, PageContext, PageResources};
+use crate::marks::{MarkForms, MarkWriter, PageContext, PageResources, import_mark_file};
+use crate::writer::{BaseRoots, PdfOut, reference};
 
 /// Largest page edge PDF allows without `/UserUnit`: 200 in.
 pub const MAX_PAGE_EDGE: f64 = 14_400.0;
@@ -97,6 +98,9 @@ pub enum ComposeError {
     /// A font of a mark cannot be embedded.
     #[error(transparent)]
     Font(#[from] crate::fonts::FontError),
+    /// The output cannot be written.
+    #[error("output: {0}")]
+    Write(#[from] io::Error),
     /// The caller cancelled; no output file was written or changed.
     #[error("output cancelled")]
     Cancelled,
@@ -121,9 +125,87 @@ pub fn compose(
     passwords: &BTreeMap<SourceId, String>,
     progress: Progress<'_>,
 ) -> Result<ComposeResult, ComposeError> {
-    let targets = targets(request)?;
-    let used = used_pages(request)?;
-    let mark_files = mark_files(request)?;
+    let mut feed = Feed {
+        whole: &request.sheets,
+        fetch: None,
+        last: None,
+    };
+    compose_feed(request, passwords, &mut feed, progress)
+}
+
+/// Writes the files of `request` like [`compose`], but takes the sheets one at a time from
+/// `fetch` instead of `request.sheets` (spec `vdp` 8). Every file needs its header. Sheets
+/// are asked for in the order of the pages; only the last one is kept, so a sheet needed
+/// again is asked for again.
+///
+/// # Errors
+/// See [`ComposeError`]; errors of `fetch` end the output.
+pub fn compose_stream(
+    request: &ComposeRequest,
+    passwords: &BTreeMap<SourceId, String>,
+    fetch: &mut dyn FnMut(u32) -> Result<ImposedSheet, ComposeError>,
+    progress: Progress<'_>,
+) -> Result<ComposeResult, ComposeError> {
+    let mut feed = Feed {
+        whole: &[],
+        fetch: Some(fetch),
+        last: None,
+    };
+    compose_feed(request, passwords, &mut feed, progress)
+}
+
+/// Where the sheets come from: the request, or one at a time from the caller.
+struct Feed<'a> {
+    whole: &'a [ImposedSheet],
+    fetch: Option<&'a mut dyn FnMut(u32) -> Result<ImposedSheet, ComposeError>>,
+    /// The sheet asked for last.
+    last: Option<(u32, ImposedSheet)>,
+}
+
+impl Feed<'_> {
+    fn streamed(&self) -> bool {
+        self.fetch.is_some()
+    }
+
+    fn sheet(&mut self, index: u32) -> Result<&ImposedSheet, ComposeError> {
+        let Some(fetch) = self.fetch.as_mut() else {
+            return usize::try_from(index)
+                .ok()
+                .and_then(|i| self.whole.get(i))
+                .ok_or_else(|| ComposeError::Missing(format!("sheet {index}")));
+        };
+        if self.last.as_ref().is_none_or(|(i, _)| *i != index) {
+            // Drop the last sheet before the next one arrives.
+            self.last = None;
+            let sheet = fetch(index)?;
+            self.last = Some((index, sheet));
+        }
+        self.last
+            .as_ref()
+            .map(|(_, sheet)| sheet)
+            .ok_or_else(|| ComposeError::Missing(format!("sheet {index}")))
+    }
+}
+
+fn compose_feed(
+    request: &ComposeRequest,
+    passwords: &BTreeMap<SourceId, String>,
+    feed: &mut Feed<'_>,
+    progress: Progress<'_>,
+) -> Result<ComposeResult, ComposeError> {
+    let headers = request
+        .files
+        .iter()
+        .enumerate()
+        .map(|(i, file)| match &file.header {
+            Some(header) => Ok(effective(header.clone(), file.content)),
+            None if feed.streamed() => Err(ComposeError::Missing(format!("header of file {i}"))),
+            None => header_of(request, file, feed),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let targets = targets(request, &headers)?;
+    let used = used_pages(request, &headers)?;
+    let mark_files = mark_files(&headers)?;
     let (intent, intent_source) = choose_intent(request, &used)?;
     let mut issues = pdfx_issues(
         request,
@@ -134,12 +216,7 @@ pub fn compose(
     let standard = request.settings.standard;
     let mut labelled = standard != PdfStandard::Pdf17
         && !issues.iter().any(|i| i.code == IssueCode::PdfxNotLabeled);
-    let needs_user_unit = request.files.iter().flat_map(|f| &f.pages).any(|page| {
-        sheet(request, page.sheet).is_ok_and(|s| {
-            let m = media(request, s);
-            m.width().max(m.height()) > MAX_PAGE_EDGE
-        })
-    });
+    let needs_user_unit = headers.iter().any(|h| h.max_media_edge > MAX_PAGE_EDGE);
     if labelled && standard == PdfStandard::PdfX1a && needs_user_unit {
         issues.push(
             Issue::new(IssueCode::PdfxNotLabeled, IssueLoc::Job)
@@ -154,17 +231,11 @@ pub fn compose(
         .as_ref()
         .and_then(|(info, _)| info.profile.as_ref())
         .is_some_and(|p| !p.color_space.trim().eq_ignore_ascii_case("CMYK"));
-    let has_marks = request.files.iter().flat_map(|f| &f.pages).any(|page| {
-        sheet(request, page.sheet).is_ok_and(|s| {
-            let surface = side(s, page.side);
-            !surface.marks.is_empty() || request.cut_layer && !surface.cut_lines.is_empty()
-        })
-    });
+    let has_marks = headers
+        .iter()
+        .any(|h| h.marks || request.cut_layer && h.cut_lines);
     // Cut lines need their layer, which PDF/X-1a does not have.
-    let has_cut_lines = request.cut_layer
-        && request.files.iter().flat_map(|f| &f.pages).any(|page| {
-            sheet(request, page.sheet).is_ok_and(|s| !side(s, page.side).cut_lines.is_empty())
-        });
+    let has_cut_lines = request.cut_layer && headers.iter().any(|h| h.cut_lines);
     if labelled && standard == PdfStandard::PdfX1a && has_cut_lines {
         issues.push(
             Issue::new(IssueCode::PdfxNotLabeled, IssueLoc::Job)
@@ -216,20 +287,28 @@ pub fn compose(
         intent: intent.as_ref(),
         intent_source,
         labelled,
+        seed: seed(request),
     };
     let mut book = FontBook::new();
     for (index, target) in targets.iter().enumerate() {
-        let (mut composer, found) = ctx.build(index, &mut book, &mut |step| {
-            done += step;
-            progress(done, total)
-        })?;
+        let partial = staged.add(target)?;
+        let found = ctx.build(
+            index,
+            &headers[index],
+            feed,
+            &mut book,
+            &partial,
+            &spec,
+            &mut |step| {
+                done += step;
+                progress(done, total)
+            },
+        )?;
         for issue in found {
             if !issues.contains(&issue) {
                 issues.push(issue);
             }
         }
-        let partial = staged.add(target)?;
-        composer.write_with(&partial, &spec)?;
         done += 1;
         if !progress(done, total) {
             return Err(ComposeError::Cancelled);
@@ -243,6 +322,148 @@ pub fn compose(
     })
 }
 
+/// Whether a file of `content` shows `mark`; the variable data add the fixed marks of
+/// `extra`.
+fn shows(content: FileContent, extra: VariableMarks, mark: &PlacedMark) -> bool {
+    match content {
+        FileContent::All => true,
+        FileContent::Background => !mark.variable,
+        FileContent::Variable => {
+            mark.variable
+                || match extra {
+                    VariableMarks::None => false,
+                    VariableMarks::Crop => mark.crop,
+                    VariableMarks::All => true,
+                }
+        }
+    }
+}
+
+/// What a file of `content` takes of `header`: the variable data place no pages and draw no
+/// cut lines.
+fn effective(mut header: StreamHeader, content: FileContent) -> StreamHeader {
+    if content == FileContent::Variable {
+        header.pages.clear();
+        header.cut_lines = false;
+    }
+    header
+}
+
+/// The header of `file` from its sheets.
+fn header_of(
+    request: &ComposeRequest,
+    file: &ComposeFile,
+    feed: &mut Feed<'_>,
+) -> Result<StreamHeader, ComposeError> {
+    let mut header = StreamHeader::default();
+    for page in &file.pages {
+        let sheet = feed.sheet(page.sheet)?;
+        let surface = side(sheet, page.side);
+        if file.content != FileContent::Variable {
+            for p in surface.placements.iter().filter_map(|p| p.source) {
+                header
+                    .pages
+                    .entry(p.source)
+                    .or_default()
+                    .insert(p.page_index);
+            }
+            header.cut_lines |= !surface.cut_lines.is_empty();
+        }
+        let extra = request.settings.variable_marks;
+        for mark in surface
+            .marks
+            .iter()
+            .filter(|m| shows(file.content, extra, m))
+        {
+            header.marks = true;
+            let MarkGeom::Form { source, .. } = &mark.geom else {
+                continue;
+            };
+            let (path, index, image) = match source {
+                FormSource::Image { path } => (path, 0, true),
+                FormSource::Pdf { path, page } => (path, *page, false),
+            };
+            match header.mark_files.iter_mut().find(|m| &m.path == path) {
+                Some(known) => {
+                    known.pages.insert(index);
+                }
+                None => header.mark_files.push(HeaderMarkFile {
+                    path: path.clone(),
+                    pages: BTreeSet::from([index]),
+                    image,
+                    location: match &mark.origin {
+                        MarkOrigin::Instance { layout, id } => IssueLoc::Mark {
+                            layout: *layout,
+                            id: *id,
+                        },
+                        MarkOrigin::Set { .. }
+                        | MarkOrigin::Tiling { .. }
+                        | MarkOrigin::RegistrationTest => IssueLoc::Sheet {
+                            layout: sheet.id.layout,
+                            index: sheet.id.index,
+                        },
+                    },
+                }),
+            }
+        }
+        let m = media(request, sheet);
+        header.max_media_edge = header.max_media_edge.max(m.width().max(m.height()));
+    }
+    Ok(header)
+}
+
+/// Source pages placed anywhere in the output, by source.
+fn used_pages(
+    request: &ComposeRequest,
+    headers: &[StreamHeader],
+) -> Result<BTreeMap<SourceId, BTreeSet<u32>>, ComposeError> {
+    let mut used: BTreeMap<SourceId, BTreeSet<u32>> = BTreeMap::new();
+    for (id, pages) in headers.iter().flat_map(|h| &h.pages) {
+        source(request, *id)?;
+        used.entry(*id).or_default().extend(pages);
+    }
+    Ok(used)
+}
+
+/// Ids of the documents: from the request without its sheets and file headers, so that the
+/// same request gives the same file whether its sheets come at once or one by one.
+fn seed(request: &ComposeRequest) -> String {
+    let files: Vec<_> = request
+        .files
+        .iter()
+        .map(|f| (&f.path, &f.pages, f.content))
+        .collect();
+    serde_json::to_string(&(
+        &request.title,
+        &request.producer,
+        &request.context,
+        &request.settings,
+        &request.sources,
+        files,
+        &request.output_intent,
+        request.cut_layer,
+    ))
+    .unwrap_or_default()
+}
+
+/// The header of every file of `request` from its sheets: what the output places, so that the
+/// same request can be composed with its sheets one at a time (spec `vdp` 8).
+///
+/// # Errors
+/// If a page refers to a sheet the request lacks.
+pub fn file_headers(request: &ComposeRequest) -> Result<Vec<StreamHeader>, ComposeError> {
+    let mut feed = Feed {
+        whole: &request.sheets,
+        fetch: None,
+        last: None,
+    };
+    request
+        .files
+        .iter()
+        .map(|file| header_of(request, file, &mut feed))
+        .collect()
+}
+
 /// Everything a single file needs besides its pages.
 struct FileContext<'a> {
     request: &'a ComposeRequest,
@@ -252,23 +473,155 @@ struct FileContext<'a> {
     /// Source whose output intents are copied when the user chose no profile.
     intent_source: Option<SourceId>,
     labelled: bool,
+    /// Seed of the document ids.
+    seed: String,
+}
+
+/// What the base of a file holds, under the numbers of the finished file.
+struct Base {
+    /// Forms of source pages: XObject name and object.
+    forms: BTreeMap<(SourceId, u32), (String, ObjRef)>,
+    marks: MarkForms,
+    intents: Vec<ObjRef>,
+    /// Layers of the sources and mark files: group, name, visible.
+    layers: Vec<(ObjRef, String, bool)>,
 }
 
 impl FileContext<'_> {
-    /// Builds file `index` and returns it with the findings of its marks; `step(1)` after
+    /// Writes file `index` to `path` and returns the findings of its marks; `step(1)` after
     /// each page returns `false` to cancel.
+    #[allow(clippy::too_many_arguments, reason = "private helper with one caller")]
     fn build(
         &self,
         index: usize,
+        header: &StreamHeader,
+        feed: &mut Feed<'_>,
         book: &mut FontBook,
+        path: &Path,
+        spec: &WriteSpec,
         step: &mut dyn FnMut(u64) -> bool,
-    ) -> Result<(Composer, Vec<Issue>), ComposeError> {
+    ) -> Result<Vec<Issue>, ComposeError> {
         let request = self.request;
         let file = &request.files[index];
+        let base_path = sibling(path, "base")?;
+        let _remove_base = RemoveOnDrop(base_path.clone());
+        let (mut out, roots, base) = self.base(header, path, &base_path, &spec.min_version)?;
+
+        // PDF/X-1a has no optional content: marks are plain content there.
+        let mut marks = MarkWriter::new(
+            request.settings.marks_layer && request.settings.standard != PdfStandard::PdfX1a,
+            base.marks.clone(),
+        );
+        let mut tree = PageTree::new(roots.pages, file.pages.len(), request.settings.page_labels);
+        // The last background page, to leave out pages equal to it (spec `vdp` 7).
+        let mut previous: Option<blake3::Hash> = None;
+        for page in &file.pages {
+            let sheet = feed.sheet(page.sheet)?;
+            let surface = side(sheet, page.side);
+            let (content, dict, resources) = self.page(
+                &mut out,
+                &base,
+                sheet,
+                surface,
+                page,
+                file.content,
+                &mut marks,
+                book,
+            )?;
+            if file.content == FileContent::Background {
+                let mut hasher = blake3::Hasher::new();
+                hasher.update(content.as_bytes());
+                hasher.update(dict.as_bytes());
+                hasher.update(resources.as_bytes());
+                let hash = hasher.finalize();
+                if previous == Some(hash) {
+                    if !step(1) {
+                        return Err(ComposeError::Cancelled);
+                    }
+                    continue;
+                }
+                previous = Some(hash);
+            }
+            let stream = out.add_stream("<< >>", content.as_bytes())?;
+            let parent = tree.parent(&mut out);
+            let object = out.add_object(&format!(
+                "<< /Type /Page /Parent {} {dict} /Contents {} /Resources << {resources}>> >>",
+                reference(parent),
+                reference(stream),
+            ))?;
+            tree.add(&mut out, object, page)?;
+            if !step(1) {
+                return Err(ComposeError::Cancelled);
+            }
+        }
+
+        let finished = marks.finish(book, &mut out)?;
+        let mut catalog = format!("<< /Type /Catalog /Pages {}", reference(roots.pages));
+        if !base.intents.is_empty() {
+            let _ = write!(
+                catalog,
+                " /OutputIntents {}",
+                array(base.intents.iter().copied())
+            );
+        }
+        // Layers of the sources (plan 6.4 item 7), of PDF marks and of the marks (item 6).
+        if !base.layers.is_empty() || !finished.groups.is_empty() {
+            let sources = base.layers.iter().map(|(o, _, _)| *o);
+            let all = array(sources.clone().chain(finished.groups.iter().copied()));
+            let order: String = sources.map(|o| format!("{} ", reference(o))).collect();
+            let off = array(
+                base.layers
+                    .iter()
+                    .filter(|(_, _, v)| !v)
+                    .map(|(o, _, _)| *o),
+            );
+            let _ = write!(
+                catalog,
+                " /OCProperties << /OCGs {all} /D << /Name {} /Order [{order}{}] /OFF {off} >> >>",
+                text(&request.title),
+                finished.order
+            );
+        }
+        // The tree before the catalog: the catalog needs the page labels.
+        let labels = tree.finish(&mut out)?;
+        if let Some(labels) = labels {
+            let _ = write!(catalog, " /PageLabels {labels}");
+        }
+        // Metadata (plan 6.4 item 10).
+        let meta = Metadata::new(&self.seed, request, index, self.labelled);
+        let xmp =
+            out.add_plain_stream("<< /Type /Metadata /Subtype /XML >>", meta.xmp().as_bytes())?;
+        let _ = write!(catalog, " /Metadata {} >>", reference(xmp));
+        out.write_object(roots.info, &meta.info())?;
+        out.write_object(roots.root, &catalog)?;
+        out.finish(roots)?;
+
+        // Object streams and linearization (ADR-0021).
+        if spec.object_streams || spec.linearize {
+            let packed = sibling(path, "packed")?;
+            let _remove_packed = RemoveOnDrop(packed.clone());
+            spork_qpdf::rewrite(path, &packed, spec)?;
+            fs::rename(&packed, path).map_err(|e| ComposeError::Io {
+                path: path.display().to_string(),
+                source: e,
+            })?;
+        }
+        Ok(finished.issues)
+    }
+
+    /// Builds the base of a file with qpdf, writes it to `base_path` and starts the file at
+    /// `path` with its objects.
+    fn base(
+        &self,
+        header: &StreamHeader,
+        path: &Path,
+        base_path: &Path,
+        version: &str,
+    ) -> Result<(PdfOut, BaseRoots, Base), ComposeError> {
+        let request = self.request;
         let mut out = Output {
             composer: Composer::new()?,
             opened: BTreeMap::new(),
-            forms: BTreeMap::new(),
             request,
             passwords: self.passwords,
         };
@@ -277,31 +630,37 @@ impl FileContext<'_> {
         } else {
             FormBBox::MediaBox
         };
-        // PDF/X-1a has no optional content: marks are plain content there.
-        let mut marks = MarkWriter::new(
-            request.settings.marks_layer && request.settings.standard != PdfStandard::PdfX1a,
-        );
-        let mut labels = Vec::new();
-        for (number, page) in file.pages.iter().enumerate() {
-            let sheet = sheet(request, page.sheet)?;
-            let surface = side(sheet, page.side);
-            let mut resources = PageResources::default();
-            for placement in &surface.placements {
-                if let Some(source) = placement.source {
-                    let (name, form) = out.form(source.source, source.page_index, crop)?;
-                    resources.xobjects.insert(name, form);
+        let mut forms = BTreeMap::new();
+        for (&id, pages) in &header.pages {
+            let handle = out.open(id)?;
+            for &page in pages {
+                let index = usize::try_from(page).unwrap_or(usize::MAX);
+                if index >= out.composer.page_count(handle)? {
+                    return Err(ComposeError::Missing(format!(
+                        "page {} of source {id}",
+                        page + 1
+                    )));
                 }
+                let form = out.composer.import_page(handle, index, crop)?;
+                forms.insert((id, page), (format!("P{}", forms.len()), form));
             }
-            let page_dict = out.page(sheet, surface, page, &mut marks, book, resources)?;
-            out.composer.append_page(&page_dict)?;
-            labels.push(page_label(number, page));
-            if !step(1) {
-                return Err(ComposeError::Cancelled);
+        }
+        let mut mark_forms = MarkForms::new();
+        let mut mark_pdfs = Vec::new();
+        for file in &header.mark_files {
+            if let Some(handle) = import_mark_file(
+                &mut out.composer,
+                &file.path,
+                &file.pages,
+                file.image,
+                &mut mark_forms,
+            )? {
+                mark_pdfs.push(handle);
             }
         }
 
         // Output intent (plan 6.4 item 8).
-        match self.intent {
+        let intents = match self.intent {
             Some((info, Some(icc))) => {
                 let profile = out.composer.add_stream(
                     &format!(
@@ -310,7 +669,7 @@ impl FileContext<'_> {
                     ),
                     icc,
                 )?;
-                let intent = out.composer.add_object(&format!(
+                vec![out.composer.add_object(&format!(
                     "<< /Type /OutputIntent /S /GTS_PDFX /OutputConditionIdentifier {} \
                      /OutputCondition {} /RegistryName {} /Info {} /DestOutputProfile {} >>",
                     text(&info.condition_identifier),
@@ -318,32 +677,20 @@ impl FileContext<'_> {
                     text(&info.registry),
                     text(&info.info),
                     reference(profile)
-                ))?;
-                out.composer
-                    .set_root_key("/OutputIntents", &format!("[{}]", reference(intent)))?;
+                ))?]
             }
-            _ => {
-                if let Some(source) = self.intent_source {
+            _ => match self.intent_source {
+                Some(source) => {
                     let handle = out.open(source)?;
-                    let intents = out.composer.import_output_intents(handle)?;
-                    if !intents.is_empty() {
-                        out.composer
-                            .set_root_key("/OutputIntents", &array(intents.iter().copied()))?;
-                    }
+                    out.composer.import_output_intents(handle)?
                 }
-            }
-        }
+                None => Vec::new(),
+            },
+        };
 
-        let finished = marks.finish(book, &mut out.composer)?;
-
-        // Layers of the sources (plan 6.4 item 7), of PDF marks and of the marks (item 6).
+        // Layers of the sources and of PDF marks (plan 6.4 item 7), names made unique.
         let mut layers: Vec<(ObjRef, String, bool)> = Vec::new();
-        let opened: Vec<_> = out
-            .opened
-            .values()
-            .chain(&finished.sources)
-            .copied()
-            .collect();
+        let opened: Vec<_> = out.opened.values().chain(&mark_pdfs).copied().collect();
         for handle in opened {
             for layer in out.composer.import_layers(handle)? {
                 if layers.iter().any(|(o, _, _)| *o == layer.object) {
@@ -362,49 +709,169 @@ impl FileContext<'_> {
                 layers.push((layer.object, name, layer.visible));
             }
         }
-        if !layers.is_empty() || !finished.groups.is_empty() {
-            let sources = layers.iter().map(|(o, _, _)| *o);
-            let all = array(sources.clone().chain(finished.groups.iter().copied()));
-            let order: String = sources.map(|o| format!("{} ", reference(o))).collect();
-            let off = array(layers.iter().filter(|(_, _, v)| !v).map(|(o, _, _)| *o));
-            out.composer.set_root_key(
-                "/OCProperties",
-                &format!(
-                    "<< /OCGs {all} /D << /Name {} /Order [{order}{}] /OFF {off} >> >>",
-                    text(&request.title),
-                    finished.order
-                ),
-            )?;
-        }
 
-        if request.settings.page_labels {
-            let nums: String = labels
+        let keep: Vec<ObjRef> = forms
+            .values()
+            .map(|(_, o)| *o)
+            .chain(mark_forms.values().map(|(_, o, _)| *o))
+            .chain(intents.iter().copied())
+            .chain(layers.iter().map(|(o, _, _)| *o))
+            .collect();
+        let info = out.composer.write_base(base_path, &keep)?;
+        let renumbered: BTreeMap<ObjRef, ObjRef> = keep
+            .iter()
+            .copied()
+            .zip(info.keep.iter().copied())
+            .collect();
+        let new = |o: ObjRef| renumbered.get(&o).copied().unwrap_or(o);
+        let base = Base {
+            forms: forms
+                .into_iter()
+                .map(|(k, (name, o))| (k, (name, new(o))))
+                .collect(),
+            marks: mark_forms
+                .into_iter()
+                .map(|(k, (name, o, bbox))| (k, (name, new(o), bbox)))
+                .collect(),
+            intents: intents.into_iter().map(new).collect(),
+            layers: layers
+                .into_iter()
+                .map(|(o, name, visible)| (new(o), name, visible))
+                .collect(),
+        };
+        // The sources stay open only while qpdf writes the base.
+        drop(out);
+        let (writer, roots) =
+            PdfOut::create(path, version, base_path, &info).map_err(|e| ComposeError::Io {
+                path: path.display().to_string(),
+                source: e,
+            })?;
+        Ok((writer, roots, base))
+    }
+
+    /// The content, the page dictionary entries without `/Type`, `/Parent`, `/Contents` and
+    /// `/Resources`, and the resource entries of one sheet side; `content` says what it shows.
+    #[allow(clippy::too_many_arguments, reason = "private helper with one caller")]
+    fn page(
+        &self,
+        out: &mut PdfOut,
+        base: &Base,
+        sheet: &ImposedSheet,
+        surface: &Surface,
+        page: &ComposePage,
+        content: FileContent,
+        marks: &mut MarkWriter,
+        book: &mut FontBook,
+    ) -> Result<(String, String, String), ComposeError> {
+        let request = self.request;
+        let settings = &request.settings;
+        let media = media(request, sheet);
+        let geometry = PageGeometry::new(media, page.turn, page.registration.as_deref());
+        let mut resources = PageResources::default();
+
+        // Marks below the pages, the pages, marks above, cut lines (plan 6.4 items 3, 5, 6).
+        let mut stream = String::new();
+        let _ = writeln!(stream, "q {} cm", matrix(geometry.content));
+        let mut cx = PageContext {
+            out,
+            book,
+            resources: &mut resources,
+            location: IssueLoc::Sheet {
+                layout: sheet.id.layout,
+                index: sheet.id.index,
+            },
+        };
+        for mark in surface
+            .marks
+            .iter()
+            .filter(|m| !m.above_content && shows(content, settings.variable_marks, m))
+        {
+            marks.draw(&mut cx, mark, &mut stream)?;
+        }
+        if content != FileContent::Variable {
+            for placement in &surface.placements {
+                if let Some(source) = placement.source {
+                    let (name, form) = base
+                        .forms
+                        .get(&(source.source, source.page_index))
+                        .ok_or_else(|| {
+                            ComposeError::Missing(format!(
+                                "page {} of source {} in the base",
+                                source.page_index + 1,
+                                source.source
+                            ))
+                        })?;
+                    cx.resources.xobjects.insert(name.clone(), *form);
+                    draw_placement(&mut stream, placement, name);
+                }
+            }
+        }
+        for mark in surface
+            .marks
+            .iter()
+            .filter(|m| m.above_content && shows(content, settings.variable_marks, m))
+        {
+            marks.draw(&mut cx, mark, &mut stream)?;
+        }
+        if request.cut_layer && content != FileContent::Variable {
+            marks.cut_lines(&mut cx, &surface.cut_lines, &mut stream)?;
+        }
+        stream.push_str("Q\n");
+
+        let trim = match settings.trim_box {
+            TrimBoxChoice::Sheet => Some(sheet.paper_rect),
+            TrimBoxChoice::Block => surface
+                .placements
                 .iter()
-                .enumerate()
-                .map(|(i, label)| format!("{i} {label} "))
-                .collect();
-            out.composer
-                .set_root_key("/PageLabels", &format!("<< /Nums [ {nums}] >>"))?;
+                .map(|p| p.trim_rect)
+                .reduce(Rect::union),
+            TrimBoxChoice::Custom { rect } => {
+                let r = rect.to_pt();
+                Some(r.translate(sheet.paper_rect.x0, sheet.paper_rect.y0))
+            }
         }
-
-        // Metadata (plan 6.4 item 10).
-        let meta = Metadata::new(request, index, self.labelled);
-        out.composer.set_info(&meta.info())?;
-        let xmp = out
-            .composer
-            .add_stream("<< /Type /Metadata /Subtype /XML >>", meta.xmp().as_bytes())?;
-        out.composer.set_root_key("/Metadata", &reference(xmp))?;
-        Ok((out.composer, finished.issues))
+        .and_then(|r| r.intersect(media))
+        .unwrap_or(media);
+        let mut dict = format!(
+            "/MediaBox {} /TrimBox {}",
+            pdf_rect(geometry.boxes.apply_rect(media)),
+            pdf_rect(geometry.boxes.apply_rect(trim))
+        );
+        if settings.bleed_box {
+            let bleed = surface
+                .placements
+                .iter()
+                .filter_map(|p| p.clip.bounds())
+                .fold(trim, Rect::union)
+                .intersect(media)
+                .unwrap_or(media);
+            let _ = write!(
+                dict,
+                " /BleedBox {}",
+                pdf_rect(geometry.boxes.apply_rect(bleed))
+            );
+        }
+        if geometry.user_unit > 1.0 {
+            let _ = write!(dict, " /UserUnit {}", num(geometry.user_unit));
+        }
+        Ok((stream, dict, resources.entries()))
     }
 }
 
-/// One output document under construction.
+/// Removes a file when dropped, if it is still there.
+struct RemoveOnDrop(PathBuf);
+
+impl Drop for RemoveOnDrop {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+/// The sources opened for the base of one file.
 struct Output<'a> {
     composer: Composer,
     /// Sources opened in this document.
     opened: BTreeMap<SourceId, spork_qpdf::SourceId>,
-    /// Forms of source pages: XObject name and object.
-    forms: BTreeMap<(SourceId, u32), (String, ObjRef)>,
     request: &'a ComposeRequest,
     passwords: &'a BTreeMap<SourceId, String>,
 }
@@ -446,122 +913,6 @@ impl Output<'_> {
         self.opened.insert(id, handle);
         Ok(handle)
     }
-
-    /// Name and object of the form of a source page, imported on first use.
-    fn form(
-        &mut self,
-        id: SourceId,
-        page: u32,
-        bbox: FormBBox,
-    ) -> Result<(String, ObjRef), ComposeError> {
-        if let Some(found) = self.forms.get(&(id, page)) {
-            return Ok(found.clone());
-        }
-        let handle = self.open(id)?;
-        let index = usize::try_from(page).unwrap_or(usize::MAX);
-        if index >= self.composer.page_count(handle)? {
-            return Err(ComposeError::Missing(format!(
-                "page {} of source {id}",
-                page + 1
-            )));
-        }
-        let form = self.composer.import_page(handle, index, bbox)?;
-        let name = format!("P{}", self.forms.len());
-        self.forms.insert((id, page), (name.clone(), form));
-        Ok((name, form))
-    }
-
-    /// The page dictionary of one sheet side; adds its content stream. `resources` holds the
-    /// forms of the placed pages.
-    fn page(
-        &mut self,
-        sheet: &ImposedSheet,
-        surface: &Surface,
-        page: &ComposePage,
-        marks: &mut MarkWriter,
-        book: &mut FontBook,
-        mut resources: PageResources,
-    ) -> Result<String, ComposeError> {
-        let request = self.request;
-        let settings = &request.settings;
-        let media = media(request, sheet);
-        let geometry = PageGeometry::new(media, page.turn, page.registration.as_ref());
-
-        // Marks below the pages, the pages, marks above, cut lines (plan 6.4 items 3, 5, 6).
-        let mut content = String::new();
-        let _ = writeln!(content, "q {} cm", matrix(geometry.content));
-        let mut cx = PageContext {
-            composer: &mut self.composer,
-            book,
-            resources: &mut resources,
-            location: IssueLoc::Sheet {
-                layout: sheet.id.layout,
-                index: sheet.id.index,
-            },
-        };
-        for mark in surface.marks.iter().filter(|m| !m.above_content) {
-            marks.draw(&mut cx, mark, &mut content)?;
-        }
-        for placement in &surface.placements {
-            if let Some(source) = placement.source
-                && let Some((name, _)) = self.forms.get(&(source.source, source.page_index))
-            {
-                draw_placement(&mut content, placement, name);
-            }
-        }
-        for mark in surface.marks.iter().filter(|m| m.above_content) {
-            marks.draw(&mut cx, mark, &mut content)?;
-        }
-        if request.cut_layer {
-            marks.cut_lines(&mut cx, &surface.cut_lines, &mut content)?;
-        }
-        content.push_str("Q\n");
-        let stream = self.composer.add_stream("<< >>", content.as_bytes())?;
-
-        let trim = match settings.trim_box {
-            TrimBoxChoice::Sheet => Some(sheet.paper_rect),
-            TrimBoxChoice::Block => surface
-                .placements
-                .iter()
-                .map(|p| p.trim_rect)
-                .reduce(Rect::union),
-            TrimBoxChoice::Custom { rect } => {
-                let r = rect.to_pt();
-                Some(r.translate(sheet.paper_rect.x0, sheet.paper_rect.y0))
-            }
-        }
-        .and_then(|r| r.intersect(media))
-        .unwrap_or(media);
-        let mut dict = format!(
-            "<< /Type /Page /MediaBox {} /TrimBox {}",
-            pdf_rect(geometry.boxes.apply_rect(media)),
-            pdf_rect(geometry.boxes.apply_rect(trim))
-        );
-        if settings.bleed_box {
-            let bleed = surface
-                .placements
-                .iter()
-                .filter_map(|p| p.clip.bounds())
-                .fold(trim, Rect::union)
-                .intersect(media)
-                .unwrap_or(media);
-            let _ = write!(
-                dict,
-                " /BleedBox {}",
-                pdf_rect(geometry.boxes.apply_rect(bleed))
-            );
-        }
-        if geometry.user_unit > 1.0 {
-            let _ = write!(dict, " /UserUnit {}", num(geometry.user_unit));
-        }
-        let _ = write!(
-            dict,
-            " /Contents {} /Resources << {}>> >>",
-            reference(stream),
-            resources.entries()
-        );
-        Ok(dict)
-    }
 }
 
 /// Transformations from sheet points to an output page.
@@ -587,7 +938,7 @@ impl PageGeometry {
         };
         let unit = Transform::scale(1.0 / user_unit, 1.0 / user_unit);
         let corrected = match registration {
-            Some(r) => placed.then(registration_transform(r, page)),
+            Some(r) => placed.then(r.transform(page)),
             None => placed,
         };
         Self {
@@ -596,17 +947,6 @@ impl PageGeometry {
             user_unit,
         }
     }
-}
-
-/// The duplex registration correction about the centre of the output page: scale, shear,
-/// rotation clockwise, then the shift (plan 5.15).
-fn registration_transform(r: &DuplexOffset, page: Size) -> Transform {
-    let (cx, cy) = (page.w / 2.0, page.h / 2.0);
-    Transform::translate(-cx, -cy)
-        .then(Transform::scale(r.scale_x, r.scale_y))
-        .then(Transform::new(1.0, 0.0, r.shear, 1.0, 0.0, 0.0))
-        .then(Transform::rotate_cw(r.rotation))
-        .then(Transform::translate(cx + r.dx.to_pt(), cy + r.dy.to_pt()))
 }
 
 /// Draws one placement: the page clipped to its clip path and, for generated bleed, its
@@ -759,13 +1099,148 @@ pub fn num(value: f64) -> String {
     if s == "-0" { "0".to_owned() } else { s }
 }
 
-fn reference(o: ObjRef) -> String {
-    format!("{} {} R", o.id, o.generation)
+fn array(objects: impl Iterator<Item = ObjRef>) -> String {
+    let mut out = String::from("[");
+    for (i, o) in objects.enumerate() {
+        if i > 0 {
+            out.push(' ');
+        }
+        let _ = write!(out, "{} {} R", o.id, o.generation);
+    }
+    out.push(']');
+    out
 }
 
-fn array(objects: impl Iterator<Item = ObjRef>) -> String {
-    let refs: Vec<String> = objects.map(reference).collect();
-    format!("[{}]", refs.join(" "))
+/// Pages per node of the page tree and per leaf of the page label tree of a long file, so
+/// that the writer keeps the pages of one node only (spec `vdp` 8).
+const PAGES_PER_NODE: usize = 1024;
+
+/// The page tree and the page labels of a file as its pages are written. A file of at most
+/// [`PAGES_PER_NODE`] pages gets a flat tree and its labels in the catalog; a longer one a
+/// node per [`PAGES_PER_NODE`] pages under the root, written as soon as it is full, and a
+/// number tree with a leaf per node.
+struct PageTree {
+    root: ObjRef,
+    chunked: bool,
+    labelled: bool,
+    /// The node the next page goes under, reserved with its first page.
+    node: Option<ObjRef>,
+    /// Pages of the current node (all pages of a flat tree).
+    kids: Vec<ObjRef>,
+    /// Their labels, `index label` each.
+    labels: String,
+    /// Index of the first page of the current node.
+    first: usize,
+    /// Pages written.
+    count: usize,
+    /// Written nodes.
+    nodes: Vec<ObjRef>,
+    /// Written leaves of the label tree.
+    leaves: Vec<ObjRef>,
+}
+
+impl PageTree {
+    fn new(root: ObjRef, pages: usize, labelled: bool) -> Self {
+        Self {
+            root,
+            chunked: pages > PAGES_PER_NODE,
+            labelled,
+            node: None,
+            kids: Vec::new(),
+            labels: String::new(),
+            first: 0,
+            count: 0,
+            nodes: Vec::new(),
+            leaves: Vec::new(),
+        }
+    }
+
+    /// The parent of the next page.
+    fn parent(&mut self, out: &mut PdfOut) -> ObjRef {
+        if self.chunked {
+            *self.node.get_or_insert_with(|| out.reserve())
+        } else {
+            self.root
+        }
+    }
+
+    /// Adds the page `object`, written under [`Self::parent`].
+    fn add(&mut self, out: &mut PdfOut, object: ObjRef, page: &ComposePage) -> io::Result<()> {
+        if self.labelled {
+            let _ = write!(
+                self.labels,
+                "{} {} ",
+                self.count,
+                page_label(self.count, page)
+            );
+        }
+        self.kids.push(object);
+        self.count += 1;
+        if self.chunked && self.kids.len() == PAGES_PER_NODE {
+            self.flush(out)?;
+        }
+        Ok(())
+    }
+
+    /// Writes the current node and its label leaf.
+    fn flush(&mut self, out: &mut PdfOut) -> io::Result<()> {
+        let Some(node) = self.node.take() else {
+            return Ok(());
+        };
+        out.write_object(
+            node,
+            &format!(
+                "<< /Type /Pages /Parent {} /Kids {} /Count {} >>",
+                reference(self.root),
+                array(self.kids.iter().copied()),
+                self.kids.len()
+            ),
+        )?;
+        self.nodes.push(node);
+        if self.labelled {
+            let leaf = out.add_object(&format!(
+                "<< /Limits [{} {}] /Nums [ {}] >>",
+                self.first,
+                self.count - 1,
+                self.labels
+            ))?;
+            self.leaves.push(leaf);
+        }
+        self.kids.clear();
+        self.labels.clear();
+        self.first = self.count;
+        Ok(())
+    }
+
+    /// Writes the root; returns the page labels for the catalog, if wanted.
+    fn finish(mut self, out: &mut PdfOut) -> io::Result<Option<String>> {
+        if self.chunked {
+            self.flush(out)?;
+            out.write_object(
+                self.root,
+                &format!(
+                    "<< /Type /Pages /Kids {} /Count {} >>",
+                    array(self.nodes.iter().copied()),
+                    self.count
+                ),
+            )?;
+            Ok(self
+                .labelled
+                .then(|| format!("<< /Kids {} >>", array(self.leaves.iter().copied()))))
+        } else {
+            out.write_object(
+                self.root,
+                &format!(
+                    "<< /Type /Pages /Kids {} /Count {} >>",
+                    array(self.kids.iter().copied()),
+                    self.count
+                ),
+            )?;
+            Ok(self
+                .labelled
+                .then(|| format!("<< /Nums [ {}] >>", self.labels)))
+        }
+    }
 }
 
 /// A PDF text string: literal for printable ASCII, UTF-16BE with byte order mark otherwise.
@@ -798,13 +1273,6 @@ fn page_label(index: usize, page: &ComposePage) -> String {
     }
 }
 
-fn sheet(request: &ComposeRequest, index: u32) -> Result<&ImposedSheet, ComposeError> {
-    usize::try_from(index)
-        .ok()
-        .and_then(|i| request.sheets.get(i))
-        .ok_or_else(|| ComposeError::Missing(format!("sheet {index}")))
-}
-
 /// One side of a sheet; a sheet without a back of its own prints the front on both.
 fn side(sheet: &ImposedSheet, side: Side) -> &Surface {
     match side {
@@ -827,23 +1295,6 @@ fn media(request: &ComposeRequest, sheet: &ImposedSheet) -> Rect {
         (OutputMedia::Plate, Some(plate)) => plate,
         _ => sheet.paper_rect,
     }
-}
-
-/// Source pages placed anywhere in the output, by source.
-fn used_pages(request: &ComposeRequest) -> Result<BTreeMap<SourceId, BTreeSet<u32>>, ComposeError> {
-    let mut used: BTreeMap<SourceId, BTreeSet<u32>> = BTreeMap::new();
-    for page in request.files.iter().flat_map(|f| &f.pages) {
-        let sheet = sheet(request, page.sheet)?;
-        let surface = match page.side {
-            Side::Front => &sheet.front,
-            Side::Back => sheet.back.as_ref().unwrap_or(&sheet.front),
-        };
-        for p in surface.placements.iter().filter_map(|p| p.source) {
-            source(request, p.source)?;
-            used.entry(p.source).or_default().insert(p.page_index);
-        }
-    }
-    Ok(used)
 }
 
 /// The output intent: the user's profile, else the first intent of the first placed source
@@ -957,54 +1408,34 @@ struct MarkFile {
     location: IssueLoc,
 }
 
-/// The files of the form marks on the pages of the request, analysed.
-fn mark_files(request: &ComposeRequest) -> Result<Vec<MarkFile>, ComposeError> {
+/// The files of the form marks of every file, analysed.
+fn mark_files(headers: &[StreamHeader]) -> Result<Vec<MarkFile>, ComposeError> {
     let mut found: Vec<MarkFile> = Vec::new();
-    for page in request.files.iter().flat_map(|f| &f.pages) {
-        let sheet = sheet(request, page.sheet)?;
-        for mark in &side(sheet, page.side).marks {
-            let MarkGeom::Form { source, .. } = &mark.geom else {
-                continue;
-            };
-            let (path, index) = match source {
-                FormSource::Image { path } => (path, 0),
-                FormSource::Pdf { path, page } => (path, *page),
-            };
-            if let Some(known) = found.iter_mut().find(|m| &m.path == path) {
-                known.pages.insert(index);
-                continue;
-            }
-            let analysis = analyze_with(
-                Path::new(path),
-                None,
-                &ImageOptions::default(),
-                &mut |_, _| true,
-            )
-            .map_err(|e| ComposeError::MarkFile {
-                path: path.clone(),
-                message: e.to_string(),
-            })?;
-            let hash = blake3::hash(path.as_bytes());
-            let mut bytes = [0u8; 16];
-            bytes.copy_from_slice(&hash.as_bytes()[..16]);
-            let location = match &mark.origin {
-                MarkOrigin::Instance { layout, id } => IssueLoc::Mark {
-                    layout: *layout,
-                    id: *id,
-                },
-                MarkOrigin::Set { .. } => IssueLoc::Sheet {
-                    layout: sheet.id.layout,
-                    index: sheet.id.index,
-                },
-            };
-            found.push(MarkFile {
-                id: SourceId(uuid::Uuid::new_v8(bytes)),
-                path: path.clone(),
-                analysis,
-                pages: BTreeSet::from([index]),
-                location,
-            });
+    for file in headers.iter().flat_map(|h| &h.mark_files) {
+        if let Some(known) = found.iter_mut().find(|m| m.path == file.path) {
+            known.pages.extend(&file.pages);
+            continue;
         }
+        let analysis = analyze_with(
+            Path::new(&file.path),
+            None,
+            &ImageOptions::default(),
+            &mut |_, _| true,
+        )
+        .map_err(|e| ComposeError::MarkFile {
+            path: file.path.clone(),
+            message: e.to_string(),
+        })?;
+        let hash = blake3::hash(file.path.as_bytes());
+        let mut bytes = [0u8; 16];
+        bytes.copy_from_slice(&hash.as_bytes()[..16]);
+        found.push(MarkFile {
+            id: SourceId(uuid::Uuid::new_v8(bytes)),
+            path: file.path.clone(),
+            analysis,
+            pages: file.pages.clone(),
+            location: file.location.clone(),
+        });
     }
     Ok(found)
 }
@@ -1066,21 +1497,13 @@ fn version_at_least(version: &str, min: &str) -> bool {
 }
 
 /// Destinations of the files after the conflict strategy, checked against the sources.
-fn targets(request: &ComposeRequest) -> Result<Vec<PathBuf>, ComposeError> {
+fn targets(
+    request: &ComposeRequest,
+    headers: &[StreamHeader],
+) -> Result<Vec<PathBuf>, ComposeError> {
     // Everything the output reads: sources, the files of image and PDF marks and the ICC
     // profile of the output intent.
-    let marks = request
-        .sheets
-        .iter()
-        .flat_map(|s| std::iter::once(&s.front).chain(s.back.as_ref()))
-        .flat_map(|surface| &surface.marks)
-        .filter_map(|m| match &m.geom {
-            MarkGeom::Form {
-                source: FormSource::Image { path } | FormSource::Pdf { path, .. },
-                ..
-            } => Some(path),
-            _ => None,
-        });
+    let marks = headers.iter().flat_map(|h| &h.mark_files).map(|m| &m.path);
     let inputs: BTreeSet<PathBuf> = request
         .sources
         .iter()
@@ -1249,7 +1672,7 @@ struct Metadata {
 }
 
 impl Metadata {
-    fn new(request: &ComposeRequest, file: usize, labelled: bool) -> Self {
+    fn new(seed: &str, request: &ComposeRequest, file: usize, labelled: bool) -> Self {
         let ctx = &request.context;
         let t = spork_expr::DateTime::from_unix(ctx.now, ctx.utc_offset_minutes);
         let offset = ctx.utc_offset_minutes;
@@ -1264,7 +1687,6 @@ impl Metadata {
             t.year, t.month, t.day, t.hour, t.minute, t.second
         );
         // Ids from the request: the same request gives the same file.
-        let seed = serde_json::to_string(request).unwrap_or_default();
         let id = |kind: &str| {
             let mut hasher = blake3::Hasher::new();
             hasher.update(seed.as_bytes());

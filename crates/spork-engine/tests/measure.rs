@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Engine budgets (plan 9.4): imposing a book of 1,024 pages (64 sheets of 16 pages) in under
-//! 50 ms, recomputing one layout in under 10 ms.
+//! 50 ms, recomputing one layout in under 10 ms; planning a gang run of 30 items in under 2 s
+//! (M5 acceptance); suggesting layouts for 64 pages over the built-in library in under 1 s
+//! (spec `engine-planung` 9).
 //!
 //! Measurements, not tests: they run in an optimized build only, with `cargo nextest run -p
 //! spork-engine --cargo-profile measure --run-ignored only -E 'test(/^measure_/)' --no-capture`.
@@ -57,7 +59,8 @@ fn octavo() -> Generator {
         block_content: BlockContent::Successive,
         collect: Collect::Gathering,
         sheets_per_section: Count::Auto,
-        signature_plan: SignaturePlan::Auto,
+        signature_plan: SignaturePlan::default(),
+        blanks: Default::default(),
         cell: StripCellParams {
             trim_head: Length::mm(3.0),
             trim_foot: Length::mm(4.0),
@@ -118,6 +121,7 @@ fn input(t: &TestJob) -> Input<'_> {
         context: &t.context,
         measure: std::sync::Arc::new(MonoMeasure),
         mark_files: &t.mark_files,
+        records: None,
     }
 }
 
@@ -197,4 +201,132 @@ fn measure_recompute_one_layout() {
     println!("engine, recompute of one layout (1,024 pages in 4 layouts of 16 sheets):");
     println!("  time: {time:.2?} (budget {RECOMPUTE_BUDGET:?}), planning the job {planning:.2?}");
     assert!(time < RECOMPUTE_BUDGET, "over budget: {time:?}");
+}
+
+const GANG_BUDGET: Duration = Duration::from_secs(2);
+
+/// Thirty gang items of common sizes and quantities on an SRA2-like sheet.
+fn gang_30(blocks: bool) -> TestJob {
+    use spork_model::GangItemId;
+    use spork_model::layout::{GangItem, GangStrategy};
+    let sizes = [
+        (85.0, 55.0),
+        (90.0, 50.0),
+        (105.0, 148.0),
+        (148.0, 210.0),
+        (99.0, 210.0),
+        (55.0, 55.0),
+        (210.0, 297.0),
+        (100.0, 70.0),
+        (120.0, 120.0),
+        (74.0, 105.0),
+    ];
+    let mut t = TestJob::new(0, (10.0, 10.0), 0.0);
+    let mut items = Vec::new();
+    let mut parts = Vec::new();
+    for k in 0..30u128 {
+        let (product, part) = t.add_product(k, sizes[k as usize % sizes.len()], 0.0, 1);
+        parts.push(part);
+        items.push(GangItem {
+            id: GangItemId(common::id(4_000 + k)),
+            product,
+            quantity: 250 * (1 + (k as u64 * 7) % 13),
+            allow_rotation: true,
+            priority: 0,
+        });
+    }
+    let generator = Generator::Gang {
+        items,
+        strategy: GangStrategy::MinSheets,
+        guillotine_only: false,
+        blocks,
+        spacing: Length::ZERO,
+        max_forms: None,
+        form_cost: 0.0,
+    };
+    let mut t = t.layout(generator, (450.0, 640.0), WorkStyle::Simplex);
+    t.last_layout().parts = parts;
+    t
+}
+
+/// Planning a gang run of 30 items (plan 10, M5 acceptance: under 2 s), freely and in blocks.
+#[test]
+#[ignore = "measurement; run in an optimized build"]
+fn measure_gang_30_items() {
+    if !optimized() {
+        return;
+    }
+    for blocks in [false, true] {
+        let t = gang_30(blocks);
+        let input = input(&t);
+        let out = plan(&input).impose();
+        let gang = &out.gang_plans[0];
+        assert!(gang.items.iter().all(|o| o.produced >= o.quantity));
+        let sheets: u64 = out.sheets.iter().map(|s| s.copies).sum();
+        let time = median(|| {
+            black_box(plan(black_box(&input)).impose());
+        });
+        let how = if blocks { "in blocks" } else { "free" };
+        println!("engine, gang run of 30 items, {how}:");
+        println!(
+            "  forms: {}, sheets: {sheets}, LP bound: {}",
+            out.sheets.len(),
+            gang.lp_sheets
+        );
+        println!("  time: {time:.2?} (budget {GANG_BUDGET:?})");
+        assert!(time < GANG_BUDGET, "over budget: {time:?}");
+    }
+}
+
+const SUGGEST_BUDGET: Duration = Duration::from_secs(1);
+
+/// Suggestions for a saddle-stitched booklet of 64 A5 pages over every press, sheet format and
+/// fold scheme of the built-in library, with the standard marks.
+#[test]
+#[ignore = "measurement; run in an optimized build"]
+fn measure_suggest_64_pages() {
+    use spork_engine::suggest::suggest;
+    use spork_model::job::{Binding, ColorIntent};
+    use spork_model::suggest::{SuggestRequest, SuggestStatus};
+    if !optimized() {
+        return;
+    }
+    let mut t = TestJob::new(64, (148.0, 210.0), 3.0);
+    let product = &mut t.job.products[0];
+    product.binding = Binding::SaddleStitch { lip: Length::ZERO };
+    product.quantity = Some(5_000);
+    product.parts[0].colors = Some(ColorIntent { front: 4, back: 4 });
+    let library = Library::builtin();
+    for kind in [
+        AssetKind::Press,
+        AssetKind::SheetFormat,
+        AssetKind::FoldScheme,
+        AssetKind::Paper,
+        AssetKind::MarkDef,
+        AssetKind::MarkSet,
+    ] {
+        for asset in library.list(kind) {
+            t.library.insert(asset.doc.clone());
+        }
+    }
+    t.job
+        .mark_sets
+        .push(AssetId::new("markset.standard").expect("id"));
+    let mut request = SuggestRequest::new(part_id(), common::layout_id(9));
+    request.paper = Some(AssetId::new("paper.coated-135").expect("id"));
+    let input = input(&t);
+    let out = suggest(&input, &request);
+    assert_eq!(out.status, SuggestStatus::Ok);
+    let time = median(|| {
+        black_box(suggest(black_box(&input), &request));
+    });
+    println!("engine, suggestions for 64 pages over the built-in library:");
+    println!(
+        "  candidates: {}, valid: {}, shown: {}",
+        out.candidates,
+        out.valid,
+        out.list.len()
+    );
+    println!("  time: {time:.2?} (budget {SUGGEST_BUDGET:?})");
+    assert!(time < SUGGEST_BUDGET, "over budget: {time:?}");
 }

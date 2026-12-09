@@ -119,6 +119,7 @@ pub(super) fn generate(ctx: &Context<'_>, p: &Params, issues: &mut Vec<Issue>) -
                 front,
                 back,
                 yield_per_sheet: 1,
+                copies: None,
             });
         }
         start += n;

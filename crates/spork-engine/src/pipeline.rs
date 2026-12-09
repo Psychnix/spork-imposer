@@ -9,22 +9,33 @@ use std::sync::Arc;
 
 use spork_geom::{Edge, Insets, Point, Quadrant, Rect, Side, Size, Transform};
 use spork_model::analysis::SourceMeta;
-use spork_model::imposed::{BleedFrame, BleedGen, FoldLine, Label, LabelKind, Path, SigInfo};
-use spork_model::job::{BleedChoice, Product, ProductKind};
-use spork_model::layout::{CreepMethod, Generator, WorkStyle};
+use spork_model::compose::{ComposeRequest, StreamHeader};
+use spork_model::imposed::{
+    BleedFrame, BleedGen, Cut, CutPlan, FoldLine, GangOutcome, GangPlan, Label, LabelKind, Path,
+    SigInfo, SpineInfo,
+};
+use spork_model::job::{BleedChoice, PartKind, Product, ProductKind, SizeSpec};
+use spork_model::layout::{CreepMethod, DuplexMode, Generator, WorkStyle};
 use spork_model::library::Press;
+use spork_model::output::OutputMedia;
 use spork_model::{
     ImposedJob, ImposedSheet, Issue, IssueCode, IssueLoc, Job, JobStats, LayoutId,
-    LibrarySnapshots, PageId, PartId, Placement, RenderContext, SheetKey, SourceId, Surface,
+    LibrarySnapshots, PageId, PartId, Placement, ProductId, RenderContext, SheetKey, SourceId,
+    Surface,
 };
 
+use crate::cutplan;
+use crate::data::{Binding, Records, SheetData, Source};
 use crate::folded::Montage;
 use crate::form::{self, Form, Setup, Slot};
-use crate::generator::{self, Fill};
+use crate::generator::{self, Fill, GenGang};
 use crate::lines;
 use crate::marks::{self, MarkData, Piece, SheetCtx, SideCtx, TextMeasure};
+use crate::output::SheetOutline;
 use crate::page::{self, SlotGeom};
 use crate::resolve::{self, Content, Resolved};
+use crate::sizes;
+use crate::spine::{self, Spine};
 
 /// What the engine computes from.
 #[derive(Clone)]
@@ -42,6 +53,8 @@ pub struct Input<'a> {
     /// Analysis of the files of image and PDF marks, by the path the mark names (spec
     /// `engine-marken` 7.13).
     pub mark_files: &'a BTreeMap<String, SourceMeta>,
+    /// The records of the job's data source, if it could be opened (Spec VDP 2).
+    pub records: Option<Arc<dyn Records>>,
 }
 
 impl std::fmt::Debug for Input<'_> {
@@ -76,6 +89,26 @@ struct SheetPlan {
     back: Vec<Fill>,
 }
 
+/// What the cost model counts of one planned sheet (spec `engine-planung` 5).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct SheetCount {
+    /// Copies.
+    pub copies: u64,
+    /// Copies with spoilage.
+    pub run_length: u64,
+    /// Copies of the product per sheet.
+    pub yield_per_sheet: u32,
+    /// The back has a form of its own.
+    pub has_back: bool,
+    /// One form prints both sides (work and turn, work and tumble).
+    pub doubled: bool,
+    /// Cuts of the form.
+    pub cuts: u32,
+    /// Signature sheets of the work side, one per piece: the index of their signature in the
+    /// part and the sheet with its margins. The sheets of a section count one by one.
+    pub signatures: Vec<(u32, Rect)>,
+}
+
 /// The planned job: sheet structure, statistics and findings.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ImposePlan {
@@ -86,14 +119,68 @@ pub struct ImposePlan {
     stats: JobStats,
     signatures: Vec<SigInfo>,
     marks: MarkData,
-    /// Panels of the montage pages of folded products, by part.
+    /// Panels of the montage pages of folded products and cover spreads, by part.
     montages: BTreeMap<PartId, Montage>,
+    /// Spines of bound products.
+    spines: BTreeMap<ProductId, Spine>,
+    /// Guillotine cuts and turns of each form; `None` when it cannot be cut.
+    cuts: Vec<Option<(Vec<Cut>, u32)>>,
+    /// Outcome of each gang layout.
+    gang_plans: Vec<GangPlan>,
+    /// The records of the variable-data layouts.
+    records: Option<Source>,
+    /// How each variable-data layout uses them.
+    bindings: BTreeMap<LayoutId, Binding>,
 }
 
 /// Plans `input.job` (plan 5.1): validation, pages, and per layout the sheets with their forms
 /// and content.
+///
+/// Covers depend on the spine width, which counts the blank pages the signature plans of the
+/// body add: when those change the width, the job is planned a second time with it (spec
+/// `engine-geometrie` 7g).
 #[must_use]
 pub fn plan(input: &Input<'_>) -> ImposePlan {
+    let job = input.job;
+    let estimate = spine::spines(job, input.library, &BTreeMap::new());
+    let plan = plan_pass(input, &estimate);
+    let spines = spine::spines(job, input.library, &spine::pages_by_part(&plan.signatures));
+    if spines != estimate && spine::has_cover(job) {
+        return plan_with_spines(input, spines);
+    }
+    finish(job, plan, spines)
+}
+
+/// Plans `input.job` with the spines of another plan: a suggestion plans its candidate alone,
+/// with the spines of the whole job (spec `engine-planung` 4).
+pub(crate) fn plan_with_spines(
+    input: &Input<'_>,
+    spines: BTreeMap<ProductId, Spine>,
+) -> ImposePlan {
+    let plan = plan_pass(input, &spines);
+    finish(input.job, plan, spines)
+}
+
+/// Adds the spines and their issues to a planned pass.
+fn finish(job: &Job, mut plan: ImposePlan, spines: BTreeMap<ProductId, Spine>) -> ImposePlan {
+    for product in &job.products {
+        if let Some(s) = spines.get(&product.id) {
+            plan.issues.extend(spine::changed_issue(product, s));
+        }
+    }
+    plan.spines = spines;
+    plan
+}
+
+impl ImposePlan {
+    /// The spines the plan used.
+    pub(crate) fn spine_inputs(&self) -> &BTreeMap<ProductId, Spine> {
+        &self.spines
+    }
+}
+
+/// One pass of [`plan`] with the given spines.
+fn plan_pass(input: &Input<'_>, spines: &BTreeMap<ProductId, Spine>) -> ImposePlan {
     let job = input.job;
     let mut issues = spork_model::validate(job);
     let (pages, index) = resolve::resolve_pages(job, input.sources, &mut issues);
@@ -111,13 +198,27 @@ pub fn plan(input: &Input<'_>) -> ImposePlan {
     let mut sigs_in_part: BTreeMap<PartId, u32> = BTreeMap::new();
     let mut pairs_in_part: BTreeMap<Option<PartId>, u32> = BTreeMap::new();
     let mut forms: Vec<Form> = Vec::new();
+    let mut cuts: Vec<Option<(Vec<Cut>, u32)>> = Vec::new();
+    let mut gang_plans: Vec<GangPlan> = Vec::new();
     let mut sheets: Vec<SheetPlan> = Vec::new();
     let mut signatures: Vec<SigInfo> = Vec::new();
     let mut blanks = 0u32;
     let mut montages: BTreeMap<PartId, Option<Montage>> = BTreeMap::new();
+    let mut bindings: BTreeMap<LayoutId, Binding> = BTreeMap::new();
 
     for layout in &job.layouts {
         let assigned = resolve::candidates(job, layout, &pages, &index, &taken);
+        issues.extend(sizes::mixed_sizes_issue(layout, &pages, &assigned));
+        // A variable-data layout without records stays empty, its pages free (Spec VDP 3).
+        let binding = if layout.variable_data {
+            let Some(b) = bind(input, layout, &assigned, &mut issues) else {
+                continue;
+            };
+            bindings.insert(layout.id, b);
+            Some(b)
+        } else {
+            None
+        };
         let press = layout
             .sheet
             .press
@@ -132,6 +233,7 @@ pub fn plan(input: &Input<'_>) -> ImposePlan {
             assigned: &assigned,
             library: input.library,
             product,
+            products: &job.products,
             paper: setup.fixed_paper(),
             area: setup.area(),
             work_style: setup.work_style,
@@ -139,6 +241,8 @@ pub fn plan(input: &Input<'_>) -> ImposePlan {
                 .get(&generator::common_part(&pages, &assigned))
                 .copied()
                 .unwrap_or(0),
+            cover_spine: spine::cover_spine(job, spines, generator::common_part(&pages, &assigned)),
+            pieces: binding.map(|b| b.count),
         };
         let mut generated = generator::run(&ctx, &mut issues);
         // A generator that finds no room for a single slot gives no sheets; the pages stay
@@ -209,10 +313,16 @@ pub fn plan(input: &Input<'_>) -> ImposePlan {
                         .filter_map(|id| index.get(id).copied())
                         .collect();
                     let at = IssueLoc::Layout { id: layout.id };
-                    Montage::of(product, &pages, &list, input.library, &at, &mut issues)
+                    Montage::of(product, &pages, &list, input.library, &at, &mut issues).or_else(
+                        || {
+                            let width = spines.get(&product.id)?.width?;
+                            let closed = body_size(product, &pages, &index)?;
+                            Montage::cover(product, prod_part, closed, width)
+                        },
+                    )
                 });
                 if let (Some(m), Some(trim)) = (m, pages[p].trim_size()) {
-                    issues.extend(m.check(trim, IssueLoc::Page { id: pages[p].id }));
+                    issues.extend(m.check(&pages[p], trim));
                 }
             }
         }
@@ -244,6 +354,14 @@ pub fn plan(input: &Input<'_>) -> ImposePlan {
                 );
             }
             check_form(&form, layout.id, first_sheet[b], &mut issues);
+            let plan = cutplan::plan(form.paper, &cut_pieces(&form)).ok();
+            if plan.is_none() {
+                issues.push(Issue::new(
+                    IssueCode::NotGuillotineCuttable,
+                    IssueLoc::Layout { id: layout.id },
+                ));
+            }
+            cuts.push(plan);
             forms.push(form);
         }
 
@@ -256,6 +374,9 @@ pub fn plan(input: &Input<'_>) -> ImposePlan {
             .map(|&(_, pairs)| pairs)
             .sum::<u32>();
         marks.add_layout(layout, part, input.library, &mut issues);
+        if let (Some(_), Some(records)) = (binding, &input.records) {
+            marks.check_fields(layout.id, records.fields(), &mut issues);
+        }
         marks.count_signatures(
             layout.id,
             part,
@@ -287,12 +408,45 @@ pub fn plan(input: &Input<'_>) -> ImposePlan {
             number(&mut front, &mut back, form.doubled, &mut next_seq);
             marks.count_sheet(layout.id, part);
             let back_slots = form.back.as_deref().unwrap_or(&[]);
-            let yield_per_sheet = visible_yield(
-                g.yield_per_sheet,
-                [(&form.front[..], &front[..]), (back_slots, &back[..])],
-            ) * if form.doubled { 2 } else { 1 };
-            let quantity = sheet_quantity(job, &pages, &front, &back, product);
-            let copies = quantity.div_ceil(u64::from(yield_per_sheet)).max(1);
+            let doubling = if form.doubled { 2 } else { 1 };
+            let (yield_per_sheet, copies) = match g.copies {
+                // Each sheet of variable data is printed once; its yield is its pieces with a
+                // record (Spec VDP 3). Its form is never doubled (see `bind`).
+                _ if binding.is_some() => {
+                    let pieces: u32 = form
+                        .front
+                        .iter()
+                        .zip(&front)
+                        .filter(|(slot, fill)| !slot.hidden && fill.page.is_some())
+                        .filter_map(|(_, fill)| fill.seq)
+                        .map(|seq| binding.map_or(0, |b| b.filled(seq)))
+                        .sum();
+                    (pieces, 1)
+                }
+                // A gang run plans its runs; every visible piece of the work half counts.
+                Some(run) => {
+                    let work = if form.doubled { n / 2 } else { n };
+                    let shown = form
+                        .front
+                        .iter()
+                        .zip(&front)
+                        .take(work)
+                        .filter(|(slot, fill)| !slot.hidden && fill.page.is_some())
+                        .count();
+                    (u32::try_from(shown).unwrap_or(u32::MAX) * doubling, run)
+                }
+                None => {
+                    let yield_per_sheet = visible_yield(
+                        g.yield_per_sheet,
+                        [(&form.front[..], &front[..]), (back_slots, &back[..])],
+                    ) * doubling;
+                    let quantity = sheet_quantity(job, &pages, &front, &back, product);
+                    (
+                        yield_per_sheet,
+                        quantity.div_ceil(u64::from(yield_per_sheet.max(1))).max(1),
+                    )
+                }
+            };
             let counter = in_part.entry(part).or_default();
             let index_in_part = *counter;
             *counter += 1;
@@ -304,7 +458,11 @@ pub fn plan(input: &Input<'_>) -> ImposePlan {
                 part,
                 index_in_part,
                 copies,
-                run_length: copies + waste(press, copies),
+                run_length: if binding.is_some() {
+                    copies
+                } else {
+                    copies + waste(press, copies)
+                },
                 yield_per_sheet,
                 work_style: setup.work_style,
                 form: form_index,
@@ -321,6 +479,18 @@ pub fn plan(input: &Input<'_>) -> ImposePlan {
                 .rev()
                 .take_while(|s| s.key.layout == layout.id)
                 .count();
+        if let Some(gang) = &generated.gang {
+            cover_hidden(
+                input.job,
+                layout,
+                gang,
+                &forms,
+                &mut sheets[first..],
+                press,
+                &mut issues,
+            );
+            gang_plans.push(gang_plan(layout.id, gang, &forms, &sheets[first..]));
+        }
         if let Some(part) = part {
             for sig in generated.signatures {
                 // Signatures count through the part across layouts (plan 5.16).
@@ -347,7 +517,7 @@ pub fn plan(input: &Input<'_>) -> ImposePlan {
         }
     }
 
-    let stats = stats(&forms, &sheets, &pages, job, blanks, &signatures);
+    let stats = stats(&forms, &cuts, &sheets, &pages, job, blanks, &signatures);
     ImposePlan {
         pages,
         forms,
@@ -360,7 +530,230 @@ pub fn plan(input: &Input<'_>) -> ImposePlan {
             .into_iter()
             .filter_map(|(part, m)| Some((part, m?)))
             .collect(),
+        spines: BTreeMap::new(),
+        cuts,
+        gang_plans,
+        records: input
+            .records
+            .as_ref()
+            .zip(job.data.as_ref())
+            .map(|(records, data)| Source {
+                records: Arc::clone(records),
+                path: data.path_abs.clone(),
+            }),
+        bindings,
     }
+}
+
+/// How a variable-data layout uses the records (Spec VDP 3), with a finding where it cannot;
+/// `None` also when it has no unit or no record.
+fn bind(
+    input: &Input<'_>,
+    layout: &spork_model::Layout,
+    assigned: &[usize],
+    issues: &mut Vec<Issue>,
+) -> Option<Binding> {
+    let at = IssueLoc::Layout { id: layout.id };
+    let (items, duplex) = match &layout.generator {
+        Generator::CutStack {
+            items_per_slot,
+            duplex,
+            ..
+        } => (*items_per_slot, *duplex),
+        Generator::NUpSequential { duplex_mode, .. } => (1, *duplex_mode != DuplexMode::Off),
+        _ => {
+            issues.push(
+                Issue::new(IssueCode::InvalidValue, at)
+                    .arg("field", "variable_data")
+                    .arg("reason", "generator"),
+            );
+            return None;
+        }
+    };
+    // Work and turn or tumble prints each position twice from one form: both copies would
+    // carry the same record.
+    if matches!(
+        layout.sheet.work_style,
+        WorkStyle::WorkAndTurn | WorkStyle::WorkAndTumble
+    ) {
+        issues.push(
+            Issue::new(IssueCode::InvalidValue, at)
+                .arg("field", "variable_data")
+                .arg("reason", "work_style"),
+        );
+        return None;
+    }
+    // A hidden slot would leave out the records of its position on every sheet.
+    if layout.overrides.iter().any(|o| o.hidden) {
+        issues.push(
+            Issue::new(IssueCode::InvalidValue, at)
+                .arg("field", "variable_data")
+                .arg("reason", "hidden_slots"),
+        );
+        return None;
+    }
+    let units = assigned.len().div_ceil(if duplex { 2 } else { 1 });
+    if units > 1 {
+        issues.push(
+            Issue::new(IssueCode::InvalidValue, at)
+                .arg("field", "variable_data")
+                .arg("reason", "units")
+                .arg("n", units),
+        );
+        return None;
+    }
+    let Some(data) = &input.job.data else {
+        issues.push(Issue::new(IssueCode::InvalidValue, at).arg("field", "data"));
+        return None;
+    };
+    let Some(records) = &input.records else {
+        issues.push(Issue::new(IssueCode::SourceMissing, at).arg("path", data.path_abs.as_str()));
+        return None;
+    };
+    let range = data.selection(records.len());
+    let count = range.end - range.start;
+    (units == 1 && count > 0).then_some(Binding {
+        first: range.start,
+        count,
+        items: items.max(1),
+    })
+}
+
+/// Pieces of a gang item per printed sheet: the visible slots with its first page `page` on
+/// the work half, twice for a doubled form.
+fn gang_pieces(form: &Form, sheet: &SheetPlan, page: usize) -> u64 {
+    let (work, doubling) = if form.doubled {
+        (form.front.len() / 2, 2)
+    } else {
+        (form.front.len(), 1)
+    };
+    let n = form
+        .front
+        .iter()
+        .zip(&sheet.front)
+        .take(work)
+        .filter(|(slot, fill)| !slot.hidden && fill.page == Some(page))
+        .count();
+    u64::try_from(n).unwrap_or(u64::MAX) * doubling
+}
+
+/// Raises the runs of a gang layout until every item reaches its quantity again: the plan
+/// counts on every slot of a form, and a hidden slot takes its pieces away (spec
+/// `engine-geometrie` 7h). For each short item in turn, the form with the most of its pieces
+/// a sheet (the first on a tie) prints the missing sheets. An item whose pieces are all hidden
+/// is reported as missing from the gang run.
+fn cover_hidden(
+    job: &Job,
+    layout: &spork_model::Layout,
+    gang: &GenGang,
+    forms: &[Form],
+    sheets: &mut [SheetPlan],
+    press: Option<&Press>,
+    issues: &mut Vec<Issue>,
+) {
+    for &(item, quantity, page) in &gang.items {
+        let Some(page) = page else {
+            continue;
+        };
+        let per_sheet: Vec<u64> = sheets
+            .iter()
+            .map(|s| gang_pieces(&forms[s.form], s, page))
+            .collect();
+        let produced: u64 = sheets
+            .iter()
+            .zip(&per_sheet)
+            .map(|(s, &n)| n * s.copies)
+            .sum();
+        if produced >= quantity {
+            continue;
+        }
+        let best = per_sheet
+            .iter()
+            .enumerate()
+            .filter(|&(_, &n)| n > 0)
+            .max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(&a.0)));
+        let Some((i, &n)) = best else {
+            let product = match &layout.generator {
+                Generator::Gang { items, .. } => items
+                    .iter()
+                    .find(|g| g.id == item)
+                    .and_then(|g| job.products.iter().find(|p| p.id == g.product))
+                    .map_or_else(String::new, |p| p.name.clone()),
+                _ => String::new(),
+            };
+            issues.push(
+                Issue::new(
+                    IssueCode::GangItemLeftOut,
+                    IssueLoc::Layout { id: layout.id },
+                )
+                .arg("product", product)
+                .arg("cause", "hidden"),
+            );
+            continue;
+        };
+        let sheet = &mut sheets[i];
+        sheet.copies += (quantity - produced).div_ceil(n);
+        sheet.run_length = sheet.copies + waste(press, sheet.copies);
+    }
+}
+
+/// What a gang layout produced: for each item the visible pieces with its first page on the
+/// work half, times the run, twice for a doubled form (spec `engine-geometrie` 7h).
+fn gang_plan(layout: LayoutId, gang: &GenGang, forms: &[Form], sheets: &[SheetPlan]) -> GangPlan {
+    let items = gang
+        .items
+        .iter()
+        .map(|&(item, quantity, page)| GangOutcome {
+            item,
+            quantity,
+            produced: page.map_or(0, |page| {
+                sheets
+                    .iter()
+                    .map(|s| gang_pieces(&forms[s.form], s, page) * s.copies)
+                    .sum()
+            }),
+        })
+        .collect();
+    GangPlan {
+        layout,
+        items,
+        lp_sheets: gang.lp_sheets,
+    }
+}
+
+/// What the guillotine cuts apart on `form`: the pieces the generator gives, else the
+/// visible slots of the front. A freely turned slot is cut out as its bounding box; the rest
+/// of it is cut by hand.
+fn cut_pieces(form: &Form) -> Vec<Rect> {
+    if form.pieces.is_empty() {
+        form.front
+            .iter()
+            .filter(|s| !s.hidden)
+            .map(Slot::footprint)
+            .collect()
+    } else {
+        form.pieces.clone()
+    }
+}
+
+/// The trimmed size of the body of `product`: its fixed size, or the most common size of the
+/// pages of its body parts.
+fn body_size(
+    product: &Product,
+    pages: &[Resolved],
+    index: &BTreeMap<PageId, usize>,
+) -> Option<Size> {
+    if let SizeSpec::Fixed { size } = product.finished_size {
+        return Some(size.to_pt());
+    }
+    let list: Vec<usize> = product
+        .parts
+        .iter()
+        .filter(|p| !matches!(p.kind, PartKind::Cover | PartKind::Jacket))
+        .flat_map(|p| p.pages.iter())
+        .filter_map(|id| index.get(id).copied())
+        .collect();
+    common_size(pages, &list)
 }
 
 impl ImposePlan {
@@ -388,10 +781,177 @@ impl ImposePlan {
         self.stats
     }
 
+    /// Per sheet what the cost model counts.
+    pub(crate) fn sheet_counts(&self) -> Vec<SheetCount> {
+        self.sheets
+            .iter()
+            .map(|plan| {
+                let form = &self.forms[plan.form];
+                let work = if form.doubled {
+                    form.front.len() / 2
+                } else {
+                    form.front.len()
+                };
+                // Each signature sheet with its margins, as the folding machine takes it: one
+                // per piece, so the sheets of a section side by side stay apart. A slot an
+                // override moved off every piece counts with its trim, together with the other
+                // such slots of its signature.
+                let mut signatures: BTreeMap<(u32, Option<usize>), Rect> = BTreeMap::new();
+                for (slot, fill) in form.front.iter().zip(&plan.front).take(work) {
+                    if let Some(sig) = fill.sig {
+                        let center = slot.trim.center();
+                        let (key, piece) =
+                            match form.pieces.iter().position(|p| p.contains_point(center)) {
+                                Some(i) => ((sig.index, Some(i)), form.pieces[i].union(slot.trim)),
+                                None => ((sig.index, None), slot.trim),
+                            };
+                        signatures
+                            .entry(key)
+                            .and_modify(|r| *r = r.union(piece))
+                            .or_insert(piece);
+                    }
+                }
+                SheetCount {
+                    copies: plan.copies,
+                    run_length: plan.run_length,
+                    yield_per_sheet: plan.yield_per_sheet,
+                    has_back: form.back.is_some(),
+                    doubled: form.doubled,
+                    cuts: form_cuts(form, &self.cuts[plan.form]),
+                    signatures: signatures
+                        .into_iter()
+                        .map(|((index, _), piece)| (index, piece))
+                        .collect(),
+                }
+            })
+            .collect()
+    }
+
     /// Signatures in binding order.
     #[must_use]
     pub fn signature_plan(&self) -> &[SigInfo] {
         &self.signatures
+    }
+
+    /// Spines of the bound products that have one.
+    #[must_use]
+    pub fn spines(&self) -> Vec<SpineInfo> {
+        spine::info(&self.spines)
+    }
+
+    /// The guillotine cut plan of each form that has sheets and can be cut, with its sheets.
+    #[must_use]
+    pub fn cut_plans(&self) -> Vec<CutPlan> {
+        self.cuts
+            .iter()
+            .enumerate()
+            .filter_map(|(f, plan)| {
+                let (cuts, turns) = plan.as_ref()?;
+                let sheets: Vec<SheetKey> = self
+                    .sheets
+                    .iter()
+                    .filter(|s| s.form == f)
+                    .map(|s| s.key)
+                    .collect();
+                (!sheets.is_empty()).then(|| CutPlan {
+                    sheets,
+                    cuts: cuts.clone(),
+                    turns: *turns,
+                })
+            })
+            .collect()
+    }
+
+    /// The outlines of all sheets, without placing them (spec `vdp` 7).
+    #[must_use]
+    pub fn outlines(&self) -> Vec<SheetOutline> {
+        self.sheets
+            .iter()
+            .map(|plan| {
+                let form = &self.forms[plan.form];
+                SheetOutline {
+                    id: plan.key,
+                    work_style: plan.work_style,
+                    paper_rect: form.paper,
+                    plate_rect: form.plate,
+                    back: form.back.is_some(),
+                    yield_per_sheet: plan.yield_per_sheet,
+                    variable: self.bindings.contains_key(&plan.key.layout),
+                }
+            })
+            .collect()
+    }
+
+    /// What an output file of the sheets `sheets` needs before its first sheet, with the
+    /// output media `media` (spec `vdp` 8): the source pages placed, the files of marks that
+    /// may be placed, whether marks may occur and whether cut lines do, and the longest media
+    /// edge. Indices past the last sheet are left out.
+    #[must_use]
+    pub fn stream_header(
+        &self,
+        sheets: impl IntoIterator<Item = usize>,
+        media: OutputMedia,
+    ) -> StreamHeader {
+        let mut header = StreamHeader::default();
+        // Each layout with sheets and its first sheet, in sheet order.
+        let mut layouts: Vec<(LayoutId, u32)> = Vec::new();
+        let mut forms: BTreeSet<usize> = BTreeSet::new();
+        let mut tiles = false;
+        for plan in sheets.into_iter().filter_map(|i| self.sheets.get(i)) {
+            let form = &self.forms[plan.form];
+            let sides = std::iter::once((&form.front, &plan.front))
+                .chain(form.back.as_ref().map(|back| (back, &plan.back)));
+            for (slots, fills) in sides {
+                for (_, fill) in slots.iter().zip(fills).filter(|(slot, _)| !slot.hidden) {
+                    if let Some(page) = fill.page.and_then(|p| self.pages[p].source()) {
+                        header
+                            .pages
+                            .entry(page.source)
+                            .or_default()
+                            .insert(page.page_index);
+                    }
+                }
+            }
+            if !layouts.iter().any(|&(l, _)| l == plan.key.layout) {
+                layouts.push((plan.key.layout, plan.key.index));
+            }
+            if forms.insert(plan.form) {
+                let shown = |slots: &[Slot]| {
+                    !lines::cut_lines(
+                        slots
+                            .iter()
+                            .filter(|s| !s.hidden && s.free.is_none())
+                            .map(|s| s.trim),
+                    )
+                    .is_empty()
+                };
+                header.cut_lines |= shown(&form.front) || form.back.as_deref().is_some_and(shown);
+                tiles |= form.front.iter().any(|s| !s.hidden && s.tile.is_some());
+            }
+            let edge = match (media, form.plate) {
+                (OutputMedia::Plate, Some(plate)) => plate,
+                _ => form.paper,
+            };
+            header.max_media_edge = header.max_media_edge.max(edge.width().max(edge.height()));
+        }
+        let (marks, files) = self.marks.header(&layouts);
+        header.marks = marks || tiles;
+        header.mark_files = files;
+        header
+    }
+
+    /// Gives every file of `request` its header from the sheets of its pages and the output
+    /// media of its settings, for the streamed output (spec `vdp` 8).
+    pub fn set_headers(&self, request: &mut ComposeRequest) {
+        let media = request.settings.media;
+        for file in &mut request.files {
+            let sheets: BTreeSet<usize> = file
+                .pages
+                .iter()
+                .filter_map(|p| usize::try_from(p.sheet).ok())
+                .collect();
+            file.header = Some(self.stream_header(sheets, media));
+        }
     }
 
     /// Sheet `i` with its placements, and the findings of placing it.
@@ -420,6 +980,7 @@ impl ImposePlan {
             plate: form.plate,
             printable: form.printable,
             doubled: form.doubled,
+            tile: form.front.iter().find_map(|s| s.tile),
         };
         let mut sides = vec![SideCtx {
             side: Side::Front,
@@ -435,8 +996,17 @@ impl ImposePlan {
                 cuts: &surface.cut_lines,
             });
         }
-        let mut placed = marks::place(&self.marks, &ctx, &sides, &mut issues).into_iter();
+        let records = self.sheet_records(plan, &mut issues);
+        let mut placed =
+            marks::place(&self.marks, &ctx, &sides, records.as_ref(), &mut issues).into_iter();
         front.marks = placed.next().unwrap_or_default();
+        for slot in form.front.iter().filter(|s| !s.hidden) {
+            if let Some(tile) = &slot.tile {
+                front
+                    .marks
+                    .extend(generator::tile_marks(plan.key.layout, slot, tile));
+            }
+        }
         let back = back.map(|(mut surface, _)| {
             surface.marks = placed.next().unwrap_or_default();
             surface
@@ -474,7 +1044,50 @@ impl ImposePlan {
             issues: dedup(issues),
             stats: self.stats,
             signature_plan: self.signatures.clone(),
+            spines: self.spines(),
+            cut_plans: self.cut_plans(),
+            gang_plans: self.gang_plans.clone(),
         }
+    }
+
+    /// The records of the pieces of a variable-data sheet (Spec VDP 4); a record that cannot be
+    /// read is reported and its piece left without.
+    fn sheet_records(&self, plan: &SheetPlan, issues: &mut Vec<Issue>) -> Option<SheetData<'_>> {
+        let binding = *self.bindings.get(&plan.key.layout)?;
+        let source = self.records.as_ref()?;
+        let runs: BTreeSet<u64> = plan
+            .front
+            .iter()
+            .chain(&plan.back)
+            .filter(|f| f.page.is_some())
+            .filter_map(|f| f.seq)
+            .collect();
+        let mut rows = BTreeMap::new();
+        for c in runs.into_iter().flat_map(|seq| binding.pieces(seq)) {
+            let Some(index) = binding.record_of(c) else {
+                continue;
+            };
+            match source.records.record(index) {
+                Ok(row) => {
+                    rows.insert(c, row);
+                }
+                Err(reason) => issues.push(
+                    Issue::new(
+                        IssueCode::SourceMissing,
+                        IssueLoc::Layout {
+                            id: plan.key.layout,
+                        },
+                    )
+                    .arg("path", source.path.as_str())
+                    .arg("reason", reason),
+                ),
+            }
+        }
+        Some(SheetData {
+            fields: source.records.fields(),
+            binding,
+            rows,
+        })
     }
 
     /// One side of a sheet, and its slots as marks see them.
@@ -551,10 +1164,10 @@ impl ImposePlan {
                 let Some(r) = fill.page.map(|p| &self.pages[p]) else {
                     continue;
                 };
-                if let (Some(part), Some(folio)) = (r.part, r.folio)
+                if let Some(part) = r.part
                     && let Some(m) = self.montages.get(&part)
                 {
-                    fold_lines.extend(m.lines(folio, slot));
+                    fold_lines.extend(m.lines(r, slot));
                 }
             }
         }
@@ -618,10 +1231,27 @@ impl ImposePlan {
             is_override: slot.is_override,
         };
         let Some(r) = fill.page.map(|p| &self.pages[p]) else {
+            free_turn(&mut placement, slot);
             return (placement, Insets::ZERO);
         };
         placement.logical_page = Some(r.id);
         placement.source = r.source();
+        // A tile shows its part of the poster, unscaled but for the page's percent scale
+        // (spec 7i).
+        if let Some(tile) = slot.tile {
+            let frame = r.frame(slot.trim.size());
+            let size = slot.turn.inverse().rotate_size(slot.trim.size());
+            let to_sheet = Transform::translate(-frame.trim.x0, -frame.trim.y0)
+                .then(Transform::scale(tile.scale.0, tile.scale.1))
+                .then(Transform::translate(-tile.origin.x, -tile.origin.y))
+                .then(Transform::quadrant_in_place(slot.turn, size))
+                .then(Transform::translate(slot.trim.x0, slot.trim.y0));
+            placement.ctm = frame.to_frame.then(to_sheet);
+            let bleed = page::turn_insets(tile.bleed, slot.turn);
+            placement.clip = Path::rect(page::clip_rect(slot.trim, bleed));
+            free_turn(&mut placement, slot);
+            return (placement, bleed);
+        }
         // A freely turned page stands upright in the slot and turns with it afterwards.
         let turn = if slot.free.is_some() {
             Quadrant::R0
@@ -679,10 +1309,7 @@ impl ImposePlan {
             };
             placement.ctm = placement.ctm.then(creep);
         }
-        if let Some(about) = slot.free_turn() {
-            placement.ctm = placement.ctm.then(about);
-            placement.clip = placement.clip.transformed(about);
-            placement.trim_rect = about.apply_rect(slot.trim);
+        if let Some(about) = free_turn(&mut placement, slot) {
             // The strips run along the turned trim edges, not along its bounding box.
             if let Some(generated) = &mut placement.generated_bleed {
                 generated.frame = Some(BleedFrame {
@@ -693,6 +1320,16 @@ impl ImposePlan {
         }
         (placement, bleed)
     }
+}
+
+/// Turns a placement made upright in `slot` by the slot's free rotation, if it has one: the
+/// content, the clip and the trim (as its bounding box). Returns the turn.
+fn free_turn(placement: &mut Placement, slot: &Slot) -> Option<Transform> {
+    let about = slot.free_turn()?;
+    placement.ctm = placement.ctm.then(about);
+    placement.clip = placement.clip.transformed(about);
+    placement.trim_rect = about.apply_rect(slot.trim);
+    Some(about)
 }
 
 /// Copies a sheet needs for the products it carries: the largest quantity among them, so that
@@ -890,6 +1527,7 @@ fn check_form(form: &Form, layout: LayoutId, sheet: u32, issues: &mut Vec<Issue>
 /// Statistics of the planned sheets (plan 5.19).
 fn stats(
     forms: &[Form],
+    cuts: &[Option<(Vec<Cut>, u32)>],
     sheets: &[SheetPlan],
     pages: &[Resolved],
     job: &Job,
@@ -936,18 +1574,25 @@ fn stats(
             .map(|(slot, _)| slot.trim.width() * slot.trim.height())
             .sum();
         covered += used.min(area);
-        // As on the sheet: freely turned slots are cut apart by hand, not by the guillotine.
-        let lines = lines::cut_lines(
-            form.front
-                .iter()
-                .filter(|s| !s.hidden && s.free.is_none())
-                .map(|s| s.trim),
-        );
-        s.cuts += lines::cut_positions(&lines);
+        s.cuts += form_cuts(form, &cuts[plan.form]);
     }
     s.utilization = if paper > 0.0 { covered / paper } else { 0.0 };
     s.waste_area = paper - covered;
     s
+}
+
+/// Cuts of a form: those of its cut plan, without one the distinct cut positions. As on the
+/// sheet, freely turned slots are cut apart by hand, not by the guillotine.
+fn form_cuts(form: &Form, plan: &Option<(Vec<Cut>, u32)>) -> u32 {
+    match plan {
+        Some((list, _)) => u32::try_from(list.len()).unwrap_or(u32::MAX),
+        None => lines::cut_positions(&lines::cut_lines(
+            form.front
+                .iter()
+                .filter(|s| !s.hidden && s.free.is_none())
+                .map(|s| s.trim),
+        )),
+    }
 }
 
 /// Findings with the same code, place and values once, in first order.

@@ -58,6 +58,7 @@ fn add(t: &mut TestJob, n: u128, v: serde_json::Value) -> MarkId {
         },
         enabled: true,
         overrides: serde_json::Map::new(),
+        piece: 1,
     });
     mark
 }
@@ -150,6 +151,8 @@ fn crop_marks_sit_at_the_trim_corners() {
         );
     }
     assert!(front.marks[0].above_content);
+    // Crop marks say so: a split output can draw them with the variable data.
+    assert!(front.marks[0].crop);
     assert!(job.issues.is_empty(), "{:?}", job.issues);
 }
 
@@ -273,6 +276,7 @@ fn info_text_resolves_the_variables_on_both_sides() {
         texts(&back.marks[0]),
         ["Test A-17 · Inhalt · Bogen 2/2 · Rückseite · 2023-11-14 23:13"]
     );
+    assert!(!sheet.front.marks[0].crop, "a text is no crop mark");
     let MarkGeom::Text {
         runs, ctm, size, ..
     } = &sheet.front.marks[0].geom
@@ -372,7 +376,9 @@ fn visibility_filters_sides_sheets_parts_and_conditions() {
             .iter()
             .map(|m| match &m.origin {
                 MarkOrigin::Instance { id: mark, .. } => mark.0.as_u128() - id(500).as_u128(),
-                MarkOrigin::Set { .. } => panic!("set"),
+                MarkOrigin::Set { .. }
+                | MarkOrigin::Tiling { .. }
+                | MarkOrigin::RegistrationTest => panic!("{:?}", m.origin),
             })
             .collect()
     };
@@ -543,7 +549,8 @@ fn signatures(cell: StripCellParams) -> TestJob {
             block_content: BlockContent::Successive,
             collect: Collect::Gathering,
             sheets_per_section: Count::Auto,
-            signature_plan: SignaturePlan::Auto,
+            signature_plan: SignaturePlan::default(),
+            blanks: Default::default(),
             cell,
         },
         (400.0, 300.0),
@@ -779,6 +786,7 @@ fn mark_sets_overrides_and_faults() {
         },
         enabled: true,
         overrides: long,
+        piece: 1,
     });
     // Repeat rule and anchor do not fit.
     let bad = add(

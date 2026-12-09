@@ -12,14 +12,14 @@ use std::process::Command;
 use spork_geom::{Insets, Point, Quadrant, Rect, Side, Transform};
 use spork_ipc::Worker;
 use spork_ipc::pdf::{PROTOCOL, Request, Response};
-use spork_model::compose::{ComposeFile, ComposePage, ComposeRequest, ComposeSource};
+use spork_model::compose::{ComposeFile, ComposePage, ComposeRequest, ComposeSource, FileContent};
 use spork_model::imposed::{Path as ClipPath, Placement, SourcePage, Surface};
 use spork_model::job::{RenderContext, SourceKind};
 use spork_model::layout::{SlotKey, WorkStyle};
 use spork_model::output::{FileConflict, OutputSettings};
 use spork_model::{ImposedSheet, LayoutId, SheetKey, SourceId};
 use spork_render::RenderWorker;
-use spork_session::{OutputError, compose_in_worker};
+use spork_session::{OutputError, compose_in_worker, compose_stream_in_worker};
 
 fn pdf_worker() -> Worker {
     let mut command = Command::new(env!("CARGO_BIN_EXE_spork"));
@@ -111,6 +111,8 @@ fn request(source: &Path, out: &Path, pages: usize) -> ComposeRequest {
                 };
                 pages
             ],
+            content: FileContent::All,
+            header: None,
         }],
         output_intent: None,
         cut_layer: false,
@@ -209,6 +211,131 @@ fn cancelling_on_the_last_step_keeps_the_old_file() {
     assert!(worker.shutdown().expect("shutdown").success());
     assert_eq!(fs::read(&out).expect("read"), b"old output");
     assert_eq!(files_in(&dir), ["out.pdf", "source.pdf"]);
+}
+
+/// Two sheets in one file, the first one twice: pages 0, 1, 0.
+fn streamed_request(source: &Path, out: &Path) -> ComposeRequest {
+    let mut req = request(source, out, 3);
+    let mut second = sheet();
+    second.id.index = 1;
+    for placement in &mut second.front.placements {
+        placement.trim_rect = placement.trim_rect.translate(200.0, 0.0);
+        placement.clip = ClipPath::rect(placement.trim_rect.outset(Insets::uniform(8.5)));
+        placement.ctm = placement.ctm.then(Transform::translate(200.0, 0.0));
+    }
+    req.sheets.push(second);
+    req.files[0].pages[1].sheet = 1;
+    req
+}
+
+/// Gives every file of `request` the header computed from its sheets.
+fn with_headers(request: &mut ComposeRequest) {
+    let headers = spork_pdf::compose::file_headers(request).expect("headers");
+    for (file, header) in request.files.iter_mut().zip(headers) {
+        file.header = Some(header);
+    }
+}
+
+/// The sheets of `request`, handed over one at a time; notes each index asked for.
+fn hand_over<'a>(
+    request: &'a ComposeRequest,
+    asked: &'a mut Vec<u32>,
+) -> impl FnMut(u32) -> Option<ImposedSheet> + 'a {
+    move |index| {
+        asked.push(index);
+        request.sheets.get(index as usize).cloned()
+    }
+}
+
+#[test]
+fn the_worker_asks_for_each_sheet_and_writes_the_same_bytes() {
+    let dir = temp_dir("output-worker-stream");
+    let source = dir.join("source.pdf");
+    spork_qpdf::spike::write_bleed_source(&source).expect("source");
+    let out = dir.join("out.pdf");
+    let mut req = streamed_request(&source, &out);
+    let mut worker = pdf_worker();
+    compose_in_worker(&mut worker, &req, &BTreeMap::new(), &mut |_, _| true).expect("whole");
+    let whole = fs::read(&out).expect("whole output");
+    fs::remove_file(&out).expect("remove");
+
+    with_headers(&mut req);
+    let mut asked = Vec::new();
+    let mut steps = Vec::new();
+    let result = compose_stream_in_worker(
+        &mut worker,
+        &req,
+        &BTreeMap::new(),
+        &mut hand_over(&req, &mut asked),
+        &mut |done, total| {
+            steps.push((done, total));
+            true
+        },
+    )
+    .expect("streamed");
+    assert_eq!(result.files, [out.display().to_string()]);
+    // Only the last sheet is kept: sheet 0 is asked for again.
+    assert_eq!(asked, [0, 1, 0]);
+    assert_eq!(steps.last(), Some(&(4, 4)), "{steps:?}");
+    assert_eq!(fs::read(&out).expect("streamed output"), whole);
+    assert!(spork_qpdf::check_file(&out).expect("check").is_clean());
+    assert!(worker.shutdown().expect("shutdown").success());
+}
+
+#[test]
+fn a_streamed_output_stops_cleanly() {
+    let dir = temp_dir("output-worker-stream-stop");
+    let source = dir.join("source.pdf");
+    spork_qpdf::spike::write_bleed_source(&source).expect("source");
+    let out = dir.join("out.pdf");
+    let mut req = streamed_request(&source, &out);
+    let mut worker = pdf_worker();
+
+    // Without headers the worker writes nothing and goes on.
+    let err = compose_stream_in_worker(
+        &mut worker,
+        &req,
+        &BTreeMap::new(),
+        &mut |_| None,
+        &mut |_, _| true,
+    )
+    .expect_err("no header");
+    assert!(
+        matches!(&err, OutputError::Failed(m) if m.contains("header")),
+        "{err:?}"
+    );
+
+    with_headers(&mut req);
+    // A sheet the caller does not have ends the output without a file; the worker goes on.
+    let mut asked = Vec::new();
+    let mut known = hand_over(&req, &mut asked);
+    let err = compose_stream_in_worker(
+        &mut worker,
+        &req,
+        &BTreeMap::new(),
+        &mut |index| if index == 1 { None } else { known(index) },
+        &mut |_, _| true,
+    )
+    .expect_err("missing sheet");
+    assert!(matches!(err, OutputError::MissingSheet(1)), "{err:?}");
+    assert_eq!(files_in(&dir), ["source.pdf"]);
+    assert!(matches!(
+        worker.request::<_, Response>(&Request::Ping),
+        Ok(Response::Pong)
+    ));
+
+    // A cancel while the worker waits for sheets leaves no file either.
+    let err = compose_stream_in_worker(
+        &mut worker,
+        &req,
+        &BTreeMap::new(),
+        &mut hand_over(&req, &mut Vec::new()),
+        &mut |done, _| done < 1,
+    )
+    .expect_err("cancelled");
+    assert!(matches!(err, OutputError::Cancelled), "{err:?}");
+    assert!(worker.shutdown().expect("shutdown").success());
+    assert_eq!(files_in(&dir), ["source.pdf"]);
 }
 
 /// The render worker next to `spork` with the fetched PDFium, or `None` to skip.
@@ -365,6 +492,8 @@ fn book_request(book: &Path, out: &Path) -> ComposeRequest {
         files: vec![ComposeFile {
             path: out.display().to_string(),
             pages,
+            content: FileContent::All,
+            header: None,
         }],
         output_intent: None,
         cut_layer: false,

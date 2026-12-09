@@ -22,8 +22,15 @@ issue-w-grain-direction = The grain direction of the paper does not match the fo
 issue-w-mark-overlaps-content = A mark covers page content.
 issue-w-mark-clipped = A mark lies partly outside the sheet.
 issue-w-not-guillotine-cuttable = The arrangement cannot be separated with straight through cuts.
-issue-w-spine-width-changed = The spine width has changed.
-issue-w-spine-width-mismatch = The spine width of the cover does not match the body.
+issue-w-spine-width-changed = The computed spine width ({ $computed } mm) differs from the fixed one ({ $fixed } mm) by { $diff } mm. The page count or the paper has changed.
+issue-w-spine-width-mismatch = The spine width of the cover ({ $actual } mm) does not match the body ({ $expected } mm, difference { $diff } mm). The spine can be balanced to the centre.
+issue-w-gang-item-left-out = { $product } is missing from the gang run: { $cause ->
+    [pages] The product has no pages or more than two.
+    [size] It fits on the sheet in neither orientation.
+   *[forms] There is no room left within the form limit; items of lower priority go first.
+    [duplicate] The product is already in another item.
+    [hidden] All of its slots are hidden; a longer run does not help.
+}
 issue-w-pdfx-not-labeled = The output is not labelled { $standard }: { $reason ->
     [output_intent] There is no output intent.
     [intent_color] The output intent has the colour space { $color }; the standard requires CMYK or grey.
@@ -56,6 +63,7 @@ issue-i-spreads-detected = { $count ->
     [one] Page { $first } is a reader spread. “Split spreads” turns it into single pages.
    *[other] { $count } pages from page { $first } are reader spreads. “Split spreads” turns them into single pages.
 }
+issue-i-mixed-page-sizes = The pages of this layout have { $count } trim sizes ({ $sizes } mm). “Split by trim size” gives each trim size a layout of its own.
 issue-i-source-protected = The source file is encrypted. It can be imposed, but the output is not labelled as PDF/X.
 issue-i-source-repaired = The source file was damaged and was repaired while reading ({ $count } places).
 issue-i-image-dpi-assumed = The image states no resolution. Its size follows from an assumed { $dpi } dpi.

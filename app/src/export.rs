@@ -5,9 +5,9 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use spork_engine::output::{PressOutput, plan_output};
+use spork_engine::output::{PressOutput, SheetOutline, plan_output};
 use spork_model::ImposedJob;
-use spork_model::compose::{ComposeFile, ComposeRequest, ComposeSource};
+use spork_model::compose::{ComposeFile, ComposeRequest, ComposeSource, FileContent};
 use spork_model::job::{RenderContext, SourceKind};
 use spork_model::output::OutputSettings;
 
@@ -19,7 +19,12 @@ use crate::workers::{self, Paths};
 pub fn request(imposed: &ImposedJob, source: &Source, out: &Path) -> ComposeRequest {
     let settings = OutputSettings::default();
     // The default settings give one file; if they ever split, the pages still go into one file.
-    let pages = plan_output(imposed, &settings, &|_| PressOutput::default())
+    let sheets: Vec<SheetOutline> = imposed
+        .sheets
+        .iter()
+        .map(|s| SheetOutline::of(s, false))
+        .collect();
+    let pages = plan_output(&sheets, &settings, &|_| PressOutput::default())
         .into_iter()
         .flat_map(|file| file.pages)
         .collect();
@@ -42,6 +47,8 @@ pub fn request(imposed: &ImposedJob, source: &Source, out: &Path) -> ComposeRequ
         files: vec![ComposeFile {
             path: out.display().to_string(),
             pages,
+            content: FileContent::All,
+            header: None,
         }],
         output_intent: None,
         cut_layer: false,

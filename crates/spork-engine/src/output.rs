@@ -3,12 +3,14 @@
 //! Which output files a job gives and which sheet sides they hold, in which order and turn
 //! (plan 6.4, "Ausgabevarianten").
 
-use spork_geom::{Quadrant, Side, Size};
-use spork_model::compose::ComposePage;
+use std::collections::{BTreeMap, BTreeSet};
+
+use spork_geom::{Quadrant, Rect, Side, Size};
+use spork_model::compose::{ComposePage, FileContent};
 use spork_model::layout::{DuplexOffset, WorkStyle};
-use spork_model::library::DuplexTurn;
+use spork_model::library::{DuplexTurn, Press, PressKind};
 use spork_model::output::{BackRotation, OutputMedia, OutputOrientation, SheetOrder, SplitMode};
-use spork_model::{ImposedJob, ImposedSheet, LayoutId, SheetKey};
+use spork_model::{ImposedJob, ImposedSheet, Job, LayoutId, LibrarySnapshots, SheetKey};
 
 /// One planned output file. The caller renders its name from [`FileKey`] and adds the page
 /// labels.
@@ -31,6 +33,8 @@ pub struct FileKey {
     pub sheet: Option<SheetKey>,
     /// The side, if every page in the file shows the same side.
     pub side: Option<Side>,
+    /// What the pages show of their sides (spec `vdp` 7).
+    pub content: FileContent,
 }
 
 /// What the output needs to know about the press of a sheet.
@@ -43,11 +47,95 @@ pub struct PressOutput {
     pub back_registration: Option<DuplexOffset>,
 }
 
-/// Plans the output files of `job`.
+impl PressOutput {
+    /// The values of `press`, with the correction `sheet` of a sheet setup before the press
+    /// default. Only presses without plates turn the back (spec `engine-passer` 3).
+    #[must_use]
+    pub fn of(press: &Press, sheet: Option<DuplexOffset>) -> Self {
+        Self {
+            duplex_turn: (press.kind != PressKind::Offset).then_some(press.duplex_turn),
+            back_registration: sheet.or(press.back_registration),
+        }
+    }
+}
+
+/// The press values for the output of the sheets of `layout`: the press of its sheet setup
+/// from `library`, the correction of the sheet setup before that of the press (spec
+/// `engine-passer` 3). A layout the job lacks gives neither; a layout without press only the
+/// correction of its sheet setup.
+#[must_use]
+pub fn press_output(job: &Job, library: &LibrarySnapshots, layout: LayoutId) -> PressOutput {
+    let Some(layout) = job.layouts.iter().find(|l| l.id == layout) else {
+        return PressOutput::default();
+    };
+    let setup = &layout.sheet;
+    match setup.press.as_ref().and_then(|id| library.presses.get(id)) {
+        Some(press) => PressOutput::of(press, setup.back_registration),
+        None => PressOutput {
+            duplex_turn: None,
+            back_registration: setup.back_registration,
+        },
+    }
+}
+
+/// What output planning needs of a sheet; known before the sheet is placed (spec `vdp` 7).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SheetOutline {
+    /// Address.
+    pub id: SheetKey,
+    /// Work style.
+    pub work_style: WorkStyle,
+    /// The paper.
+    pub paper_rect: Rect,
+    /// The plate, if the press has plates.
+    pub plate_rect: Option<Rect>,
+    /// The sheet has a back form of its own.
+    pub back: bool,
+    /// Copies of the product per sheet; on variable data the pieces with a record.
+    pub yield_per_sheet: u32,
+    /// The sheet's layout is bound to variable data.
+    pub variable: bool,
+}
+
+impl SheetOutline {
+    /// The outline of a placed sheet; `variable` tells whether its layout is bound to
+    /// variable data.
+    #[must_use]
+    pub fn of(sheet: &ImposedSheet, variable: bool) -> Self {
+        Self {
+            id: sheet.id,
+            work_style: sheet.work_style,
+            paper_rect: sheet.paper_rect,
+            plate_rect: sheet.plate_rect,
+            back: sheet.back.is_some(),
+            yield_per_sheet: sheet.yield_per_sheet,
+            variable,
+        }
+    }
+}
+
+/// The outlines of the sheets of `imposed`, the job `job` imposed.
+#[must_use]
+pub fn outlines(job: &Job, imposed: &ImposedJob) -> Vec<SheetOutline> {
+    let variable: BTreeSet<LayoutId> = job
+        .layouts
+        .iter()
+        .filter(|l| l.variable_data)
+        .map(|l| l.id)
+        .collect();
+    imposed
+        .sheets
+        .iter()
+        .map(|s| SheetOutline::of(s, variable.contains(&s.id.layout)))
+        .collect()
+}
+
+/// Plans the output files of the sheets `sheets`.
 ///
 /// Every sheet gives its front and, if it has a back form, its back (sheets turned or tumbled
 /// with one form give only the front). The order follows `settings.sheet_order`, the split
-/// `settings.split`. A job without sheets gives no files.
+/// `settings.split`. With `settings.separate_variable_data` every file becomes two, its
+/// background and its variable data (spec `vdp` 7). No sheets give no files.
 ///
 /// Turns: the output orientation turns the front a quarter clockwise where needed. For
 /// presses with plates each side is turned the same way. A duplex digital press receives the
@@ -56,65 +144,123 @@ pub struct PressOutput {
 /// `back_rotation` replaces that half turn.
 #[must_use]
 pub fn plan_output(
-    job: &ImposedJob,
+    sheets: &[SheetOutline],
     settings: &spork_model::output::OutputSettings,
-    press: &dyn Fn(&ImposedSheet) -> PressOutput,
+    press: &dyn Fn(&SheetOutline) -> PressOutput,
 ) -> Vec<PlannedFile> {
-    let mut order: Vec<usize> = (0..job.sheets.len()).collect();
+    let mut order: Vec<usize> = (0..sheets.len()).collect();
     if settings.sheet_order == SheetOrder::Descending {
         order.reverse();
     }
     let backs_first = settings.sheet_order == SheetOrder::BacksFirst;
-    // Pages of each sheet, in output order.
-    let sheets: Vec<(usize, Vec<ComposePage>)> = order
-        .into_iter()
-        .map(|i| {
-            let sheet = &job.sheets[i];
-            let mut pages = sides(i, sheet, settings, press(sheet));
-            if backs_first {
-                pages.reverse();
-            }
-            (i, pages)
-        })
-        .collect();
+    // Pages of each sheet, in output order, made as the groups take them: with many sheets
+    // the pages are not held twice.
+    let paged = order.into_iter().map(|i| {
+        let sheet = &sheets[i];
+        let mut pages = sides(i, sheet, settings, press(sheet));
+        if backs_first {
+            pages.reverse();
+        }
+        (i, pages)
+    });
 
     let groups: Vec<Vec<ComposePage>> = match settings.split {
-        SplitMode::Single => vec![sheets.into_iter().flat_map(|(_, p)| p).collect()],
-        SplitMode::PerSheet => sheets.into_iter().map(|(_, p)| p).collect(),
-        SplitMode::PerSide => sheets
-            .into_iter()
-            .flat_map(|(_, p)| p)
-            .map(|p| vec![p])
-            .collect(),
-        SplitMode::Sheets { count } => sheets
-            .chunks(usize::try_from(count.max(1)).unwrap_or(usize::MAX))
-            .map(|chunk| chunk.iter().flat_map(|(_, p)| p.iter().cloned()).collect())
-            .collect(),
-        SplitMode::PerLayout => {
-            let mut groups: Vec<(LayoutId, Vec<ComposePage>)> = Vec::new();
-            for (i, pages) in sheets {
-                let layout = job.sheets[i].id.layout;
-                match groups.iter_mut().find(|(l, _)| *l == layout) {
-                    Some((_, group)) => group.extend(pages),
-                    None => groups.push((layout, pages)),
+        SplitMode::Single => vec![paged.flat_map(|(_, p)| p).collect()],
+        SplitMode::PerSheet => paged.map(|(_, p)| p).collect(),
+        SplitMode::PerSide => paged.flat_map(|(_, p)| p).map(|p| vec![p]).collect(),
+        SplitMode::Sheets { count } => {
+            let count = usize::try_from(count.max(1)).unwrap_or(usize::MAX);
+            let mut groups: Vec<Vec<ComposePage>> = Vec::new();
+            for (n, (_, pages)) in paged.enumerate() {
+                if n % count == 0 {
+                    groups.push(pages);
+                } else if let Some(group) = groups.last_mut() {
+                    group.extend(pages);
                 }
             }
-            groups.into_iter().map(|(_, p)| p).collect()
+            groups
+        }
+        SplitMode::PerLayout => grouped(paged, |i| (sheets[i].id.layout, 0)),
+        SplitMode::Records { count } => {
+            let per_file = sheets_per_file(sheets, count);
+            grouped(paged, |i| {
+                let s = &sheets[i];
+                let block = per_file.get(&s.id.layout).map_or(0, |&n| s.id.index / n);
+                (s.id.layout, block)
+            })
         }
         SplitMode::FrontsAndBacks => {
-            let all: Vec<ComposePage> = sheets.into_iter().flat_map(|(_, p)| p).collect();
-            let (fronts, backs) = all.into_iter().partition(|p| p.side == Side::Front);
+            let (fronts, backs) = paged
+                .flat_map(|(_, p)| p)
+                .partition(|p| p.side == Side::Front);
             vec![fronts, backs]
         }
     };
 
-    groups
+    let (last, before) = if settings.separate_variable_data {
+        (FileContent::Variable, &[FileContent::Background][..])
+    } else {
+        (FileContent::All, &[][..])
+    };
+    let mut files = Vec::new();
+    for mut pages in groups.into_iter().filter(|pages| !pages.is_empty()) {
+        // The pages stay with the request for the whole output; growth room would too.
+        pages.shrink_to_fit();
+        for &content in before {
+            files.push((pages.clone(), content));
+        }
+        files.push((pages, last));
+    }
+    files
         .into_iter()
-        .filter(|pages| !pages.is_empty())
         .zip(0u32..)
-        .map(|(pages, index)| PlannedFile {
-            key: key(job, index, &pages),
+        .map(|((pages, content), index)| PlannedFile {
+            key: key(sheets, index, &pages, content),
             pages,
+        })
+        .collect()
+}
+
+/// Groups the pages of the sheets by `group_of` their index, in the order each group first
+/// occurs.
+fn grouped(
+    paged: impl IntoIterator<Item = (usize, Vec<ComposePage>)>,
+    group_of: impl Fn(usize) -> (LayoutId, u32),
+) -> Vec<Vec<ComposePage>> {
+    let mut position: BTreeMap<(LayoutId, u32), usize> = BTreeMap::new();
+    let mut groups: Vec<Vec<ComposePage>> = Vec::new();
+    for (i, pages) in paged {
+        let next = groups.len();
+        let at = *position.entry(group_of(i)).or_insert(next);
+        if at == next {
+            groups.push(pages);
+        } else {
+            groups[at].extend(pages);
+        }
+    }
+    groups
+}
+
+/// Sheets per file of each variable-data layout when every file takes `count` records: as
+/// many sheets as hold them, with the pieces of the layout's first sheet (spec `vdp` 7).
+fn sheets_per_file(sheets: &[SheetOutline], count: u64) -> BTreeMap<LayoutId, u32> {
+    let mut first: BTreeMap<LayoutId, &SheetOutline> = BTreeMap::new();
+    for s in sheets.iter().filter(|s| s.variable) {
+        first
+            .entry(s.id.layout)
+            .and_modify(|f| {
+                if s.id.index < f.id.index {
+                    *f = s;
+                }
+            })
+            .or_insert(s);
+    }
+    first
+        .into_iter()
+        .map(|(layout, s)| {
+            let pieces = u64::from(s.yield_per_sheet.max(1));
+            let n = count.max(1).div_ceil(pieces);
+            (layout, u32::try_from(n).unwrap_or(u32::MAX))
         })
         .collect()
 }
@@ -122,7 +268,7 @@ pub fn plan_output(
 /// Front and back page of a sheet.
 fn sides(
     index: usize,
-    sheet: &ImposedSheet,
+    sheet: &SheetOutline,
     settings: &spork_model::output::OutputSettings,
     press: PressOutput,
 ) -> Vec<ComposePage> {
@@ -145,12 +291,12 @@ fn sides(
         registration: None,
         label: None,
     }];
-    if sheet.back.is_some() {
+    if sheet.back {
         pages.push(ComposePage {
             sheet: sheet_index,
             side: Side::Back,
             turn: back_turn(front, sheet.work_style, size, settings.back_rotation, press),
-            registration: press.back_registration,
+            registration: press.back_registration.map(Box::new),
             label: None,
         });
     }
@@ -188,12 +334,17 @@ fn back_turn(
     front.inverse().then(half(extra))
 }
 
-fn key(job: &ImposedJob, index: u32, pages: &[ComposePage]) -> FileKey {
+fn key(
+    sheets: &[SheetOutline],
+    index: u32,
+    pages: &[ComposePage],
+    content: FileContent,
+) -> FileKey {
     let first = &pages[0];
     let sheet_of = |p: &ComposePage| {
         usize::try_from(p.sheet)
             .ok()
-            .and_then(|i| job.sheets.get(i))
+            .and_then(|i| sheets.get(i))
             .map(|s| s.id)
     };
     let first_sheet = sheet_of(first);
@@ -211,13 +362,12 @@ fn key(job: &ImposedJob, index: u32, pages: &[ComposePage]) -> FileKey {
             .iter()
             .all(|p| p.side == first.side)
             .then_some(first.side),
+        content,
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use spork_geom::Rect;
-    use spork_model::imposed::Surface;
     use spork_model::output::OutputSettings;
 
     use super::*;
@@ -226,15 +376,12 @@ mod tests {
         LayoutId(uuid::Uuid::from_u128(n))
     }
 
-    fn sheet(layout_n: u128, index: u32, back: bool, w: f64, h: f64) -> ImposedSheet {
-        ImposedSheet {
+    fn sheet(layout_n: u128, index: u32, back: bool, w: f64, h: f64) -> SheetOutline {
+        SheetOutline {
             id: SheetKey {
                 layout: layout(layout_n),
                 index,
             },
-            part: None,
-            index_in_part: index,
-            copies: 1,
             work_style: if back {
                 WorkStyle::WorkAndBack
             } else {
@@ -242,26 +389,21 @@ mod tests {
             },
             paper_rect: Rect::new(0.0, 0.0, w, h),
             plate_rect: None,
-            printable_rect: Rect::new(0.0, 0.0, w, h),
-            front: Surface::default(),
-            back: back.then(Surface::default),
+            back,
             yield_per_sheet: 1,
-            run_length: 1,
+            variable: false,
         }
     }
 
-    fn job() -> ImposedJob {
-        ImposedJob {
-            sheets: vec![
-                sheet(1, 0, true, 300.0, 200.0),
-                sheet(1, 1, false, 300.0, 200.0),
-                sheet(2, 0, true, 300.0, 200.0),
-            ],
-            ..ImposedJob::default()
-        }
+    fn job() -> Vec<SheetOutline> {
+        vec![
+            sheet(1, 0, true, 300.0, 200.0),
+            sheet(1, 1, false, 300.0, 200.0),
+            sheet(2, 0, true, 300.0, 200.0),
+        ]
     }
 
-    fn offset(_: &ImposedSheet) -> PressOutput {
+    fn offset(_: &SheetOutline) -> PressOutput {
         PressOutput::default()
     }
 
@@ -328,7 +470,7 @@ mod tests {
         assert_eq!(files[1].key.index, 1);
         assert_eq!(files[0].key.layout, None);
 
-        assert!(plan_output(&ImposedJob::default(), &s, &offset).is_empty());
+        assert!(plan_output(&[], &s, &offset).is_empty());
     }
 
     #[test]
@@ -348,6 +490,7 @@ mod tests {
                     index: 0
                 }),
                 side: Some(B),
+                content: FileContent::All,
             }
         );
     }
@@ -358,11 +501,7 @@ mod tests {
         w: f64,
         h: f64,
     ) -> (Quadrant, Quadrant) {
-        let job = ImposedJob {
-            sheets: vec![sheet(1, 0, true, w, h)],
-            ..ImposedJob::default()
-        };
-        let files = plan_output(&job, settings, &|_| press);
+        let files = plan_output(&[sheet(1, 0, true, w, h)], settings, &|_| press);
         (files[0].pages[0].turn, files[0].pages[1].turn)
     }
 
@@ -438,7 +577,97 @@ mod tests {
         assert_eq!(files[0].pages[0].registration, None);
         assert_eq!(
             files[0].pages[1].registration,
-            Some(DuplexOffset::default())
+            Some(Box::new(DuplexOffset::default()))
         );
+    }
+
+    /// Two variable-data layouts of 4 and 3 pieces per sheet and a plain one between them.
+    fn records_job() -> Vec<SheetOutline> {
+        let vdp = |l: u128, index: u32, pieces: u32| SheetOutline {
+            yield_per_sheet: pieces,
+            variable: true,
+            ..sheet(l, index, false, 300.0, 200.0)
+        };
+        vec![
+            vdp(1, 0, 4),
+            vdp(1, 1, 4),
+            vdp(1, 2, 4),
+            vdp(1, 3, 1),
+            sheet(2, 0, true, 300.0, 200.0),
+            sheet(2, 1, true, 300.0, 200.0),
+            vdp(3, 0, 3),
+            vdp(3, 1, 2),
+        ]
+    }
+
+    #[test]
+    fn records_split_each_variable_layout_after_its_sheets_of_count_records() {
+        let mut s = OutputSettings {
+            split: SplitMode::Records { count: 6 },
+            ..OutputSettings::default()
+        };
+        let sheets_of = |files: &[PlannedFile]| -> Vec<Vec<u32>> {
+            files
+                .iter()
+                .map(|f| {
+                    let mut v: Vec<u32> = f.pages.iter().map(|p| p.sheet).collect();
+                    v.dedup();
+                    v
+                })
+                .collect()
+        };
+        // ⌈6 ÷ 4⌉ = 2 sheets per file in layout 1, ⌈6 ÷ 3⌉ = 2 in layout 3; layout 2 whole.
+        let files = plan_output(&records_job(), &s, &offset);
+        assert_eq!(
+            sheets_of(&files),
+            [vec![0, 1], vec![2, 3], vec![4, 5], vec![6, 7]]
+        );
+        assert_eq!(files[1].key.layout, Some(layout(1)));
+        assert_eq!(files[2].key.layout, Some(layout(2)));
+        // Fewer records than pieces on a sheet: one sheet per file.
+        s.split = SplitMode::Records { count: 1 };
+        assert_eq!(plan_output(&records_job(), &s, &offset).len(), 4 + 1 + 2);
+        // Descending keeps the same record blocks, last first.
+        s.split = SplitMode::Records { count: 8 };
+        s.sheet_order = SheetOrder::Descending;
+        assert_eq!(
+            sheets_of(&plan_output(&records_job(), &s, &offset)),
+            [vec![7, 6], vec![5, 4], vec![3, 2], vec![1, 0]]
+        );
+        // A count of 0 counts as 1.
+        s.split = SplitMode::Records { count: 0 };
+        s.sheet_order = SheetOrder::Ascending;
+        assert_eq!(plan_output(&records_job(), &s, &offset).len(), 7);
+    }
+
+    #[test]
+    fn separate_variable_data_doubles_every_file() {
+        let s = OutputSettings {
+            split: SplitMode::PerLayout,
+            separate_variable_data: true,
+            ..OutputSettings::default()
+        };
+        let files = plan(&s);
+        assert_eq!(
+            pages(&files),
+            [
+                vec![(0, F), (0, B), (1, F)],
+                vec![(0, F), (0, B), (1, F)],
+                vec![(2, F), (2, B)],
+                vec![(2, F), (2, B)],
+            ]
+        );
+        let keys: Vec<(u32, FileContent)> =
+            files.iter().map(|f| (f.key.index, f.key.content)).collect();
+        assert_eq!(
+            keys,
+            [
+                (0, FileContent::Background),
+                (1, FileContent::Variable),
+                (2, FileContent::Background),
+                (3, FileContent::Variable),
+            ]
+        );
+        assert_eq!(files[3].key.layout, Some(layout(2)));
     }
 }

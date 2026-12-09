@@ -85,6 +85,26 @@ mod ffi {
         linearize: bool,
     }
 
+    /// An object of a written base and where it starts in the file.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    struct BaseObject {
+        id: i32,
+        offset: u64,
+    }
+
+    /// What the page writer needs of a base written by qpdf (ADR-0021): the kept objects
+    /// and catalog, page tree and information dictionary under their new numbers, and the
+    /// objects in the file.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    struct BaseInfo {
+        keep: Vec<ObjRef>,
+        root: ObjRef,
+        pages: ObjRef,
+        /// `0 0` when the base has none.
+        info: ObjRef,
+        objects: Vec<BaseObject>,
+    }
+
     /// Result of qpdf's structural check (`qpdf --check`).
     #[derive(Debug, Clone)]
     struct CheckReport {
@@ -236,14 +256,16 @@ mod ffi {
             source: Pin<&mut Doc>,
         ) -> Result<Vec<ObjRef>>;
         fn write_output(doc: Pin<&mut Doc>, path: &str, spec: &WriteSpec) -> Result<()>;
+        fn write_base(doc: Pin<&mut Doc>, path: &str, keep: &[ObjRef]) -> Result<BaseInfo>;
+        fn rewrite_file(input: &str, output: &str, spec: &WriteSpec) -> Result<()>;
         fn check_file(path: &str) -> Result<CheckReport>;
         fn structure_json(doc: Pin<&mut Doc>) -> Result<String>;
     }
 }
 
 pub use ffi::{
-    CheckReport, DocScan, IntentScan, LayerRef, LayerScan, ObjRef, PageInfo, PageScan, PageSpec,
-    Rect, ScanAnnot, ScanFont, ScanSpot, WriteSpec,
+    BaseInfo, BaseObject, CheckReport, DocScan, IntentScan, LayerRef, LayerScan, ObjRef, PageInfo,
+    PageScan, PageSpec, Rect, ScanAnnot, ScanFont, ScanSpot, WriteSpec,
 };
 
 /// Errors of the qpdf layer.
@@ -768,6 +790,17 @@ impl Composer {
         written
     }
 
+    /// Writes the output as the base of a file the page writer completes (ADR-0021): the
+    /// objects reachable from the catalog and from `keep`, without object streams and with a
+    /// classic cross-reference table. Returns the new numbers of `keep` in their order, of
+    /// catalog, page tree and information dictionary, and where each object starts.
+    ///
+    /// # Errors
+    /// If the file cannot be written or a source stream cannot be read.
+    pub fn write_base(&mut self, path: &Path, keep: &[ObjRef]) -> Result<BaseInfo> {
+        Ok(ffi::write_base(self.output.pin_mut(), utf8(path)?, keep)?)
+    }
+
     /// Warnings qpdf collected while reading a source (e.g. repaired cross-reference table).
     ///
     /// # Errors
@@ -793,6 +826,15 @@ impl Composer {
             .get_mut(source.0)
             .ok_or(Error::UnknownSource(source.0))
     }
+}
+
+/// Reads the PDF `input` and writes it to `output` as `spec` says: object streams,
+/// linearization and the minimum version. Streams are copied as they are.
+///
+/// # Errors
+/// If a file cannot be read or written.
+pub fn rewrite(input: &Path, output: &Path, spec: &WriteSpec) -> Result<()> {
+    Ok(ffi::rewrite_file(utf8(input)?, utf8(output)?, spec)?)
 }
 
 /// Partial file for an output at `path`: hidden, in the same directory (so the final

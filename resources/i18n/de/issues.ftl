@@ -22,8 +22,15 @@ issue-w-grain-direction = Die Laufrichtung des Papiers passt nicht zur Falzricht
 issue-w-mark-overlaps-content = Eine Marke überdeckt Seiteninhalt.
 issue-w-mark-clipped = Eine Marke liegt teilweise außerhalb des Bogens.
 issue-w-not-guillotine-cuttable = Die Anordnung lässt sich nicht mit durchgehenden Schnitten trennen.
-issue-w-spine-width-changed = Die Rückenbreite hat sich geändert.
-issue-w-spine-width-mismatch = Die Rückenbreite des Umschlags passt nicht zum Inhalt.
+issue-w-spine-width-changed = Die berechnete Rückenbreite ({ $computed } mm) weicht von der festen ({ $fixed } mm) um { $diff } mm ab. Seitenzahl oder Papier haben sich geändert.
+issue-w-spine-width-mismatch = Die Rückenbreite des Umschlags ({ $actual } mm) passt nicht zum Inhalt ({ $expected } mm, Differenz { $diff } mm). Der Rücken lässt sich mittig ausgleichen.
+issue-w-gang-item-left-out = { $product } fehlt in der Sammelform: { $cause ->
+    [pages] Das Produkt hat keine Seiten oder mehr als zwei.
+    [size] Es passt in keiner Lage auf den Bogen.
+   *[forms] Unter der Formgrenze ist kein Platz mehr; Einträge mit niedriger Priorität fallen zuerst weg.
+    [duplicate] Das Produkt steht schon in einem anderen Eintrag.
+    [hidden] Alle seine Nutzen sind ausgeblendet; mehr Auflage hilft nicht.
+}
 issue-w-pdfx-not-labeled = Die Ausgabe wird nicht als { $standard } gekennzeichnet: { $reason ->
     [output_intent] Es gibt keine Ausgabebedingung.
     [intent_color] Die Ausgabebedingung hat den Farbraum { $color }; die Norm verlangt CMYK oder Grau.
@@ -56,6 +63,7 @@ issue-i-spreads-detected = { $count ->
     [one] Seite { $first } ist eine Doppelseite in Leseansicht. Mit „Doppelseiten teilen“ wird sie zu Einzelseiten.
    *[other] { $count } Seiten ab Seite { $first } sind Doppelseiten in Leseansicht. Mit „Doppelseiten teilen“ werden sie zu Einzelseiten.
 }
+issue-i-mixed-page-sizes = Die Seiten dieses Layouts haben { $count } Endformate ({ $sizes } mm). Mit „Nach Endformat aufteilen“ erhält jedes Endformat ein eigenes Layout.
 issue-i-source-protected = Die Quelldatei ist verschlüsselt. Sie lässt sich ausschießen, die Ausgabe wird aber nicht als PDF/X gekennzeichnet.
 issue-i-source-repaired = Die Quelldatei war beschädigt und wurde beim Lesen repariert ({ $count } Stellen).
 issue-i-image-dpi-assumed = Das Bild nennt keine Auflösung. Seine Größe ergibt sich aus angenommenen { $dpi } dpi.

@@ -239,7 +239,8 @@ fn job(c: &Case) -> TestJob {
                 Collect::Gathering
             },
             sheets_per_section: Count::Fixed(sheets),
-            signature_plan: SignaturePlan::Auto,
+            signature_plan: SignaturePlan::default(),
+            blanks: Default::default(),
             // Cut apart with room for the bleed of both neighbours.
             cell: StripCellParams {
                 cut_gutter_h: Length::mm(10.0),

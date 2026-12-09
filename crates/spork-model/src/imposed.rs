@@ -9,7 +9,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use spork_geom::{Insets, Point, Quadrant, Rect, Transform};
 
-use crate::common::{AssetId, LayoutId, MarkId, PageId, PartId, SourceId};
+use crate::common::{AssetId, GangItemId, LayoutId, MarkId, PageId, PartId, ProductId, SourceId};
 use crate::issue::Issue;
 use crate::job::BleedMode;
 use crate::layout::{SlotKey, WorkStyle};
@@ -27,6 +27,85 @@ pub struct ImposedJob {
     pub stats: JobStats,
     /// Signatures in binding order.
     pub signature_plan: Vec<SigInfo>,
+    /// Spine of each bound product that has one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spines: Vec<SpineInfo>,
+    /// Guillotine cut plans, one per form (plan 5.20).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cut_plans: Vec<CutPlan>,
+    /// Outcome of each gang layout (plan 5.9).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gang_plans: Vec<GangPlan>,
+}
+
+/// What a gang layout produces (plan 5.9).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GangPlan {
+    /// The layout.
+    pub layout: LayoutId,
+    /// Every item of the layout, also those left out.
+    pub items: Vec<GangOutcome>,
+    /// Sheets of the LP relaxation over the patterns found, rounded up: no plan from these
+    /// patterns needs fewer.
+    pub lp_sheets: u64,
+}
+
+/// What a gang layout produces of one item.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GangOutcome {
+    /// The item.
+    pub item: GangItemId,
+    /// Copies needed.
+    pub quantity: u64,
+    /// Copies printed; more than needed is overrun, 0 when the item was left out.
+    pub produced: u64,
+}
+
+/// How a guillotine cuts the sheets of one form apart (plan 5.20).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CutPlan {
+    /// The sheets printed with this form.
+    pub sheets: Vec<SheetKey>,
+    /// Cuts in order.
+    pub cuts: Vec<Cut>,
+    /// Turns of the stack by 90°.
+    pub turns: u32,
+}
+
+/// One cut of a cut plan.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Cut {
+    /// Number, starting at 1.
+    pub number: u32,
+    /// The cut on the sheet, across the whole stack.
+    pub line: Line,
+    /// Distance from the back gauge to the blade, in points: the high side of the stack
+    /// (right for vertical cuts, top for horizontal ones) lies at the gauge.
+    pub measure: f64,
+    /// The stack is turned by 90° before this cut.
+    pub turned: bool,
+    /// The cut takes off waste: a trim at the edge or a gutter.
+    pub waste: bool,
+}
+
+/// The spine of a bound product (plan 5.4).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SpineInfo {
+    /// Product.
+    pub product: ProductId,
+    /// Leaves of the body.
+    pub leaves: u32,
+    /// Spine width in points: fixed, or computed plus allowance; none when unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<f64>,
+    /// Leaves times leaf thickness in points; none when a paper thickness is missing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub computed: Option<f64>,
 }
 
 /// Address of a computed sheet.
@@ -326,6 +405,13 @@ pub struct PlacedMark {
     pub clip: Option<Rect>,
     /// Drawing.
     pub geom: MarkGeom,
+    /// Differs from piece to piece: numbering, and marks whose text, data, condition or shift
+    /// uses `data`, `record` or `counter` (Spec VDP 6).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub variable: bool,
+    /// A crop mark: it shows the trim of a piece.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub crop: bool,
 }
 
 /// Where a placed mark comes from.
@@ -346,6 +432,13 @@ pub enum MarkOrigin {
         /// Position in the set, starting at 0.
         index: u32,
     },
+    /// Alignment marks and labels of a tiling layout.
+    Tiling {
+        /// Layout.
+        layout: LayoutId,
+    },
+    /// Scales, measuring lines and labels of the registration test sheet (plan 5.15).
+    RegistrationTest,
 }
 
 /// Geometry of a placed mark.

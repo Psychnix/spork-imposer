@@ -13,6 +13,7 @@ use fluent_bundle::concurrent::FluentBundle;
 use fluent_bundle::{FluentArgs, FluentResource, FluentValue};
 use spork_expr::ExprError;
 use spork_model::Issue;
+use spork_model::suggest::{ReasonKind, SuggestReason, Suggestions};
 use unic_langid::LanguageIdentifier;
 
 /// A user interface language.
@@ -87,6 +88,11 @@ pub const FILES: &[(Lang, &str, &str)] = &[
         include_str!("../../../resources/i18n/de/app.ftl"),
     ),
     (
+        Lang::De,
+        "suggest.ftl",
+        include_str!("../../../resources/i18n/de/suggest.ftl"),
+    ),
+    (
         Lang::En,
         "issues.ftl",
         include_str!("../../../resources/i18n/en/issues.ftl"),
@@ -105,6 +111,11 @@ pub const FILES: &[(Lang, &str, &str)] = &[
         Lang::En,
         "app.ftl",
         include_str!("../../../resources/i18n/en/app.ftl"),
+    ),
+    (
+        Lang::En,
+        "suggest.ftl",
+        include_str!("../../../resources/i18n/en/suggest.ftl"),
     ),
 ];
 
@@ -203,6 +214,44 @@ impl I18n {
     }
 }
 
+impl I18n {
+    /// Why a layout suggestion is shown, with its value and the best of the others: counts as
+    /// whole numbers, the sheet utilisation in percent with one decimal.
+    #[must_use]
+    pub fn suggest_reason(&self, lang: Lang, reason: &SuggestReason) -> String {
+        let write = |v: f64| match reason.kind {
+            ReasonKind::Utilization => {
+                let text = format!("{:.1}", 100.0 * v);
+                match lang {
+                    Lang::De => text.replace('.', ","),
+                    Lang::En => text,
+                }
+            }
+            _ => format!("{v:.0}"),
+        };
+        let (value, other) = (write(reason.value), write(reason.other));
+        self.message(
+            lang,
+            &reason.kind.message_id(),
+            &[("value", &value), ("other", &other)],
+        )
+    }
+
+    /// The state of a run of the auto-planning, with the number of candidates.
+    #[must_use]
+    pub fn suggest_status(&self, lang: Lang, suggestions: &Suggestions) -> String {
+        let (valid, candidates) = (
+            suggestions.valid.to_string(),
+            suggestions.candidates.to_string(),
+        );
+        self.message(
+            lang,
+            &suggestions.status.message_id(),
+            &[("valid", &valid), ("candidates", &candidates)],
+        )
+    }
+}
+
 /// Fluent id of an expression error.
 #[must_use]
 pub fn expr_message_id(error: &ExprError) -> String {
@@ -295,6 +344,63 @@ mod tests {
                 assert!(ids.contains(&id), "{id} has no issue code");
             }
         }
+    }
+
+    #[test]
+    fn suggestions_have_texts_with_their_figures() {
+        use spork_model::suggest::{CostBasis, SuggestStatus};
+        let i18n = I18n::new();
+        let mut ids: BTreeSet<String> = ReasonKind::ALL.iter().map(|k| k.message_id()).collect();
+        ids.extend(SuggestStatus::ALL.iter().map(|s| s.message_id()));
+        ids.extend([CostBasis::Money, CostBasis::Points].map(|b| b.message_id().to_owned()));
+        for id in &ids {
+            for lang in Lang::ALL {
+                assert!(i18n.has(lang, id), "{lang}: {id}");
+            }
+        }
+        // And no text without a reason, state or basis.
+        for (id, _) in variables(Lang::De) {
+            if id.starts_with("suggest-") {
+                assert!(ids.contains(&id), "{id} names nothing");
+            }
+        }
+        let folds = SuggestReason {
+            kind: ReasonKind::Folds,
+            value: 20_000.0,
+            other: 40_000.0,
+        };
+        assert_eq!(
+            i18n.suggest_reason(Lang::De, &folds),
+            "Weniger Falzbogen: 20000 statt 40000"
+        );
+        let use_ = SuggestReason {
+            kind: ReasonKind::Utilization,
+            value: 0.8633,
+            other: 0.71,
+        };
+        assert_eq!(
+            i18n.suggest_reason(Lang::De, &use_),
+            "Bessere Bogenausnutzung: 86,3 % statt 71,0 %"
+        );
+        assert_eq!(
+            i18n.suggest_reason(Lang::En, &use_),
+            "Better sheet utilisation: 86.3% instead of 71.0%"
+        );
+        let none = Suggestions {
+            status: SuggestStatus::NoneValid,
+            list: Vec::new(),
+            basis: CostBasis::Points,
+            candidates: 24,
+            valid: 0,
+        };
+        assert_eq!(
+            i18n.suggest_status(Lang::De, &none),
+            "Kein Kandidat hält die harten Regeln ein (24 geprüft)."
+        );
+        assert_eq!(
+            i18n.suggest_status(Lang::En, &none),
+            "No candidate keeps the hard rules (24 checked)."
+        );
     }
 
     fn all_expr_errors() -> Vec<ErrorKind> {

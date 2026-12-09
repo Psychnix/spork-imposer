@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use spork_geom::{Insets, Point, Quadrant, Rect, Side, Transform};
-use spork_model::compose::{ComposeFile, ComposePage, ComposeRequest, ComposeSource};
+use spork_model::compose::{ComposeFile, ComposePage, ComposeRequest, ComposeSource, FileContent};
 use spork_model::imposed::{
     BleedFrame, BleedGen, MarkGeom, MarkOrigin, Path as ClipPath, PlacedMark, Placement,
     SourcePage, Surface, TextRun,
@@ -20,7 +20,7 @@ use spork_model::imposed::{
 use spork_model::job::{BleedMode, RenderContext, SourceKind};
 use spork_model::layout::{SlotKey, WorkStyle};
 use spork_model::marks::MarkColor;
-use spork_model::output::OutputSettings;
+use spork_model::output::{OutputSettings, VariableMarks};
 use spork_model::{ImposedSheet, LayoutId, MarkId, SheetKey, SourceId};
 use spork_render::{Image, RenderWorker};
 
@@ -110,10 +110,22 @@ fn compose_and_render(
     sheet: ImposedSheet,
     scale: f64,
 ) -> Image {
+    compose_and_render_as(worker, dir, source, sheet, scale, |_| {})
+}
+
+/// Like [`compose_and_render`], with the request changed by `adjust` first.
+fn compose_and_render_as(
+    worker: &mut RenderWorker,
+    dir: &Path,
+    source: &Path,
+    sheet: ImposedSheet,
+    scale: f64,
+    adjust: impl FnOnce(&mut ComposeRequest),
+) -> Image {
     let analysis = spork_pdf::analyze::analyze(source, None, &mut |_, _| true).expect("analysis");
     let size = sheet.paper_rect;
     let out = dir.join("sheet.pdf");
-    let request = ComposeRequest {
+    let mut request = ComposeRequest {
         title: "Render".into(),
         producer: "test".into(),
         context: RenderContext::default(),
@@ -135,10 +147,13 @@ fn compose_and_render(
                 registration: None,
                 label: None,
             }],
+            content: FileContent::All,
+            header: None,
         }],
         output_intent: None,
         cut_layer: false,
     };
+    adjust(&mut request);
     spork_pdf::compose::compose(&request, &BTreeMap::new(), &mut |_, _| true).expect("compose");
     let doc = worker.open(&out, None).expect("open");
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -347,6 +362,8 @@ fn mark(geom: MarkGeom, above_content: bool, knockout: Option<f64>) -> PlacedMar
         knockout,
         clip: None,
         geom,
+        variable: false,
+        crop: false,
     }
 }
 
@@ -431,6 +448,64 @@ fn marks_are_drawn_with_their_knockout() {
     assert!(dark(166.0, 178.0) > 100, "no text drawn");
     assert_eq!(dark(185.0, 195.0), 0);
     assert!(worker.shutdown().expect("shutdown").success());
+}
+
+#[test]
+fn the_variable_data_draw_the_fixed_marks_asked_for() {
+    let Some(mut worker) = spawn() else { return };
+    let dir = temp_dir("compose-render-variable");
+    let source = dir.join("band.pdf");
+    banded_source(&source);
+    let paper = Rect::new(0.0, 0.0, 200.0, 200.0);
+    let trim = Rect::new(50.0, 50.0, 150.0, 150.0);
+    let scale = 4.0;
+    let black = MarkColor::Registration { tint: 1.0 };
+    let mut s = sheet(paper, vec![placement(trim, (0.0, 0.0), 0.0)]);
+    let mut crop = mark(
+        fill(Rect::new(10.0, 10.0, 30.0, 30.0), black.clone()),
+        false,
+        None,
+    );
+    crop.crop = true;
+    let other = mark(
+        fill(Rect::new(170.0, 10.0, 190.0, 30.0), black),
+        false,
+        None,
+    );
+    let mut number = mark(
+        fill(Rect::new(10.0, 170.0, 30.0, 190.0), MAGENTA),
+        true,
+        None,
+    );
+    number.variable = true;
+    s.front.marks = vec![crop, other, number];
+    for (extra, crop_shown, other_shown) in [
+        (VariableMarks::None, false, false),
+        (VariableMarks::Crop, true, false),
+        (VariableMarks::All, true, true),
+    ] {
+        let image = compose_and_render_as(&mut worker, &dir, &source, s.clone(), scale, |r| {
+            r.settings.variable_marks = extra;
+            r.files[0].content = FileContent::Variable;
+        });
+        let shown = |p: [u8; 4]| !is_white(p);
+        assert!(
+            is_magenta(at(&image, scale, 20.0, 180.0)),
+            "{extra:?}: variable"
+        );
+        assert_eq!(
+            shown(at(&image, scale, 20.0, 20.0)),
+            crop_shown,
+            "{extra:?}: crop"
+        );
+        assert_eq!(
+            shown(at(&image, scale, 180.0, 20.0)),
+            other_shown,
+            "{extra:?}: other"
+        );
+        // The placed page stays in the background.
+        assert!(is_white(at(&image, scale, 52.0, 120.0)), "{extra:?}: page");
+    }
 }
 
 #[test]
