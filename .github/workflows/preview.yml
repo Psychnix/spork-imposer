@@ -10,11 +10,6 @@ name: Preview release
 on:
   push:
     tags: ["v0.*"]
-  pull_request:
-    paths:
-      - .github/workflows/preview.yml
-      - packaging/cli/**
-      - about.toml
   workflow_dispatch:
 
 permissions:

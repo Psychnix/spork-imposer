@@ -32,7 +32,7 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
         let path = entry.path();
         let name = entry.file_name();
         if path.is_dir() {
-            if matches!(name.to_str(), Some("target" | ".git" | "vendor")) {
+            if matches!(name.to_str(), Some("target" | ".git" | "vendor" | ".claude")) {
                 continue;
             }
             collect(&path, out)?;
