@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1190.551pt" height="841.89pt" viewBox="0 0 1190.551 841.89">
+  <g transform="matrix(1 0 0 -1 0 841.89)">
+    <g id="sheet">
+      <rect x="0" y="0" width="1190.551" height="841.89" fill="none" stroke="#000000" stroke-width="0.5"/>
+    </g>
+    <g id="pieces">
+      <rect x="160.157" y="115.866" width="870.236" height="624.331" fill="none" stroke="#000000" stroke-width="0.25"/>
+    </g>
+    <g id="cut">
+      <line x1="160.157" y1="115.866" x2="1030.394" y2="115.866" stroke="#ff0000" stroke-width="0.5"/>
+      <line x1="160.157" y1="740.197" x2="1030.394" y2="740.197" stroke="#ff0000" stroke-width="0.5"/>
+      <line x1="160.157" y1="115.866" x2="160.157" y2="740.197" stroke="#ff0000" stroke-width="0.5"/>
+      <line x1="1030.394" y1="115.866" x2="1030.394" y2="740.197" stroke="#ff0000" stroke-width="0.5"/>
+    </g>
+    <g id="fold"/>
+  </g>
+</svg>

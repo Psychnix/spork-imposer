@@ -110,8 +110,8 @@
 ### M6a – Exporte & CLI `[OPUS]` · M
 - **Kontext-Einstieg:** `00-index`, `08-automation-schnittstellen`.
 - **Aufgaben:**
-  - [ ] `spork-exports`: JDF 1.7, XJDF 2.x (Mapping durch Opus), CIP3 PPF ohne Vorschaubilder, DXF/SVG/CSV, Schnittplan-PDF, Proofs (Leseexemplar, Ausschießmuster, Falzdummy), Auftragsbericht (Typst).
-  - [ ] ↳ Sonnet-Subagent: CLI-Befehle exakt nach 8.2 auf dem Grundgerüst aus M3; Opus verdrahtet Semantik, Exit-Codes, `--json`; CLI-Golden-Tests.
+  - [x] `spork-exports`: JDF 1.7, XJDF 2.x (Mapping durch Opus), CIP3 PPF ohne Vorschaubilder, DXF/SVG/CSV, Schnittplan-PDF, Proofs (Leseexemplar, Ausschießmuster, Falzdummy), Auftragsbericht (Typst).
+  - [x] ↳ Sonnet-Subagent: CLI-Befehle exakt nach 8.2 auf dem Grundgerüst aus M3; Opus verdrahtet Semantik, Exit-Codes, `--json`; CLI-Golden-Tests.
   - [ ] **Vorab-Release 0.1** (Technical Preview, nur CLI) aus der CI.
 - **Abnahme:** JDF/XJDF validieren gegen XSD; CLI-Golden grün; 0.1 installierbar.
 

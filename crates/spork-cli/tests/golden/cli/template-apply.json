@@ -1,0 +1,16 @@
+{
+  "exit_code": 0,
+  "stdout": {
+    "command": "template",
+    "exit_code": 0,
+    "files": [
+      {
+        "kind": "job",
+        "path": "stack.spork",
+        "sha256": "<varies>"
+      }
+    ],
+    "issues": [],
+    "ok": true
+  }
+}

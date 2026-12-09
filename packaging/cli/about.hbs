@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Drittsoftware in Spork Imposer</title>
+<style>
+body { font-family: sans-serif; max-width: 60rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.4; }
+pre { white-space: pre-wrap; background: #f4f4f4; padding: 0.75rem; font-size: 0.85rem; }
+h3 { margin-top: 2rem; }
+</style>
+</head>
+<body>
+<h1>Drittsoftware in Spork Imposer</h1>
+<p>Spork Imposer steht unter der GNU General Public License, Version 3 oder später (<code>lizenzen/spork-imposer-GPL-3.0.txt</code>).
+Die Programme enthalten die folgenden Rust-Bibliotheken. Die eingebundenen C- und C++-Bibliotheken (qpdf, zlib, libjpeg, Zint), PDFium und die Schriften stehen mit ihren Lizenztexten im Ordner <code>lizenzen/</code>.</p>
+<p>This software is based in part on the work of the Independent JPEG Group.</p>
+<h2>Lizenzen im Überblick</h2>
+<ul>
+{{#each overview}}
+<li><a href="#{{id}}">{{name}}</a> ({{count}})</li>
+{{/each}}
+</ul>
+<h2>Lizenztexte</h2>
+{{#each licenses}}
+<h3 id="{{id}}">{{name}}</h3>
+<p>Verwendet von:
+{{#each used_by}}
+{{crate.name}}&nbsp;{{crate.version}}{{#unless @last}}, {{/unless}}
+{{/each}}
+</p>
+<pre>{{text}}</pre>
+{{/each}}
+</body>
+</html>

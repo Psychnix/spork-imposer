@@ -154,3 +154,53 @@ fn paper_leaves_have_plausible_thickness() {
         );
     }
 }
+
+const BUILTIN_TEMPLATES: [&str; 5] = [
+    "template.booklet-saddle",
+    "template.book-perfect",
+    "template.flat-nup",
+    "template.cut-stack",
+    "template.flyer-folded",
+];
+
+#[test]
+fn builtin_templates_load_and_make_valid_jobs() {
+    use std::collections::BTreeMap;
+    let lib = Library::builtin();
+    assert!(lib.problems().is_empty(), "{:?}", lib.problems());
+    for id in BUILTIN_TEMPLATES {
+        let template = lib
+            .template(&AssetId::new(id).unwrap())
+            .unwrap_or_else(|| panic!("{id} is missing"))
+            .doc;
+        assert!(!template.parameters.is_empty(), "{id}");
+        let mut ids = spork_model::SeededIdGen::new(id, b"test");
+        let mut job = spork_library::instantiate(template, &BTreeMap::new(), &[], &mut ids, &lib)
+            .unwrap_or_else(|e| panic!("{id}: {e}"));
+        let errors: Vec<_> = spork_model::validate(&job)
+            .into_iter()
+            .filter(|i| i.severity == spork_model::Severity::Error)
+            .collect();
+        assert!(errors.is_empty(), "{id}: {errors:?}");
+        // Every preset the job names exists in the library.
+        let issues = spork_library::embed_snapshots(&mut job, &lib);
+        assert!(issues.is_empty(), "{id}: {issues:?}");
+    }
+}
+
+#[test]
+fn builtin_template_files_are_canonical() {
+    let dir = root().join("templates");
+    let mut count = 0;
+    for file in fs::read_dir(&dir).unwrap() {
+        let path = file.unwrap().path();
+        if path.extension().and_then(|e| e.to_str()) != Some("spork-template") {
+            continue;
+        }
+        let text = fs::read_to_string(&path).unwrap();
+        let loaded = spork_model::load_template(&text).unwrap();
+        assert_eq!(to_file_string(&loaded.doc), text, "{}", path.display());
+        count += 1;
+    }
+    assert_eq!(count, BUILTIN_TEMPLATES.len());
+}

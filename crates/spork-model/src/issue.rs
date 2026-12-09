@@ -81,6 +81,7 @@ issue_codes! {
     SpineWidthChanged = "W_SPINE_WIDTH_CHANGED", Warning;
     SpineWidthMismatch = "W_SPINE_WIDTH_MISMATCH", Warning;
     GangItemLeftOut = "W_GANG_ITEM_LEFT_OUT", Warning;
+    ExportIncomplete = "W_EXPORT_INCOMPLETE", Warning;
     PdfxNotLabeled = "W_PDFX_NOT_LABELED", Warning;
     MixedOutputIntents = "W_MIXED_OUTPUT_INTENTS", Warning;
     LowResImage = "W_LOW_RES_IMAGE", Warning;

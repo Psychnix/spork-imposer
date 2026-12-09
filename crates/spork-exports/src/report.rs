@@ -1,0 +1,761 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Job report as drawing (PDF) and HTML (spec section 8, ADR-0023).
+//!
+//! [`data`] builds the report model [`ReportData`] once; [`drawing`] turns it into A4 pages and
+//! [`html`] renders it with a `minijinja` template. Both only read the model, so they show the
+//! same facts.
+
+mod pages;
+mod svg;
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+use serde::Serialize;
+use spork_geom::{Side, Size};
+use spork_i18n::{I18n, Lang};
+use spork_model::common::PageId;
+use spork_model::drawing::{DrawPage, Drawing};
+use spork_model::imposed::SheetKey;
+use spork_model::layout::WorkStyle;
+use spork_model::{ImposedSheet, IssueLoc, Job, Severity};
+
+use crate::ExportInput;
+use crate::names::{sheet_label, signature_name};
+use crate::num::{fixed, iso8601, to_mm};
+use crate::proof::small_scheme;
+
+pub use svg::svg_of_page;
+
+/// The template of the HTML report that ships with the program: self-contained, inline CSS
+/// and inline SVG, no external resources.
+pub const DEFAULT_TEMPLATE: &str =
+    include_str!("../../../resources/library/reports/report.html.j2");
+
+/// Bounds of the scheme of one sheet side in the report, in points.
+const SCHEME_BOUNDS: Size = Size { w: 235.0, h: 140.0 };
+
+/// Everything the report shows, ready for the page drawing and the HTML template.
+///
+/// All texts are in the language of the report (`language`); `labels` holds the fixed texts of
+/// the report (headings, column titles), so that a template does not need a message catalogue.
+/// The keys of `labels` are the message ids of `report.ftl` without the `report-` prefix and
+/// with `_` for `-`, e.g. `section_job` for `report-section-job`.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ReportData {
+    /// Language tag of the texts, e.g. `de`.
+    pub language: String,
+    /// Name and version of the writing program.
+    pub producer: String,
+    /// Time of the report, ISO 8601 with offset.
+    pub created: String,
+    /// Fixed texts of the report.
+    pub labels: BTreeMap<String, String>,
+    /// Job data.
+    pub job: ReportJob,
+    /// Parts of all products.
+    pub parts: Vec<ReportPart>,
+    /// Press and paper of every layout.
+    pub layouts: Vec<ReportLayout>,
+    /// Sheets with a scheme of each side.
+    pub sheets: Vec<ReportSheet>,
+    /// Signatures in binding order.
+    pub signatures: Vec<ReportSignature>,
+    /// Cut plans.
+    pub cut_plans: Vec<ReportCutPlan>,
+    /// Findings of the imposition.
+    pub issues: Vec<ReportIssue>,
+    /// Statistics.
+    pub stats: ReportStats,
+    /// Costs, if the caller calculated them.
+    pub costs: Option<ReportCosts>,
+    /// Source files.
+    pub sources: Vec<ReportSource>,
+}
+
+/// Job data of the report.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ReportJob {
+    /// Name.
+    pub name: String,
+    /// Order number.
+    pub number: String,
+    /// Customer.
+    pub customer: String,
+    /// Notes.
+    pub notes: String,
+    /// Due date as `YYYY-MM-DD`.
+    pub due_date: Option<String>,
+}
+
+/// A part of a product.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ReportPart {
+    /// Name of the product.
+    pub product: String,
+    /// Name of the part.
+    pub part: String,
+    /// Number of pages.
+    pub pages: usize,
+}
+
+/// Press and paper of a layout.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ReportLayout {
+    /// `L1`, `L2`, …
+    pub signature: String,
+    /// Name of the layout.
+    pub name: String,
+    /// Name of the press, if the layout has one.
+    pub press: Option<String>,
+    /// Name of the paper, if the layout has one.
+    pub paper: Option<String>,
+    /// Sheet size, e.g. `700 × 500 mm`; `None` for a layout without sheets.
+    pub size: Option<String>,
+    /// Grammage, e.g. `115 g/m²`.
+    pub weight: Option<String>,
+    /// Thickness, e.g. `100 µm`.
+    pub thickness: Option<String>,
+}
+
+/// A sheet of the sheet list.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ReportSheet {
+    /// `L1-S1`.
+    pub label: String,
+    /// Name of the layout.
+    pub layout: String,
+    /// Name of the part; `None` for sheets of several parts.
+    pub part: Option<String>,
+    /// Printing method.
+    pub work_style: String,
+    /// Identical sheets.
+    pub copies: u64,
+    /// Sheets to print including waste.
+    pub run_length: u64,
+    /// Finished pieces per sheet.
+    pub yield_per_sheet: u32,
+    /// Sides with their own form: 1 or 2.
+    pub side_count: usize,
+    /// Scheme of every side.
+    pub sides: Vec<ReportSide>,
+}
+
+/// The scheme of one sheet side.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ReportSide {
+    /// `Vorderseite` or `Rückseite` (in the language of the report).
+    pub name: String,
+    /// The scheme as SVG markup. This is the only field that a template may insert without
+    /// escaping (`{{ side.svg|safe }}`): it is generated by this crate from numbers and page
+    /// numbers, and every text in it is escaped.
+    pub svg: String,
+    /// The same scheme as drawing page, for the PDF report.
+    #[serde(skip)]
+    pub scheme: DrawPage,
+}
+
+/// A signature of the signature plan.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ReportSignature {
+    /// Number in binding order, from 1.
+    pub number: usize,
+    /// Name of the part.
+    pub part: String,
+    /// Sheet label.
+    pub sheet: String,
+    /// Name of the fold scheme.
+    pub fold_scheme: Option<String>,
+    /// Pages of the signature in the part, as ranges: `1–4, 13–16`.
+    pub pages: String,
+    /// Blank pages added.
+    pub blanks: usize,
+}
+
+/// A cut plan.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ReportCutPlan {
+    /// Labels of the sheets cut with this plan, separated by commas.
+    pub sheets: String,
+    /// Number of cuts.
+    pub cuts: usize,
+    /// Turns of the stack.
+    pub turns: u32,
+}
+
+/// A finding.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ReportIssue {
+    /// `info`, `warning` or `error`.
+    pub severity: String,
+    /// Name of the severity in the language of the report.
+    pub severity_text: String,
+    /// Code, e.g. `W_BLEED_MISSING`.
+    pub code: String,
+    /// Message in the language of the report.
+    pub message: String,
+    /// Where it applies, as text.
+    pub location: String,
+}
+
+/// Statistics, formatted.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ReportStats {
+    /// Different sheets.
+    pub sheets: u32,
+    /// Plates or forms.
+    pub plates: u32,
+    /// Printed sides.
+    pub sides: u32,
+    /// Share of the paper covered by trimmed pages, e.g. `63.2 %`.
+    pub utilization: String,
+    /// Waste area, e.g. `0.42 m²`.
+    pub waste: String,
+    /// Guillotine cuts.
+    pub cuts: u32,
+    /// Blank pages added.
+    pub blank_pages: u32,
+    /// Signatures.
+    pub signatures: u32,
+}
+
+/// Costs, calculated by the caller.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ReportCosts {
+    /// Currency as shown, e.g. `EUR`.
+    pub currency: String,
+    /// Total.
+    pub total: f64,
+    /// Cost per sheet.
+    pub per_sheet: Vec<SheetCost>,
+}
+
+/// Cost of one sheet.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct SheetCost {
+    /// Sheet label, e.g. `L1-S2`.
+    pub sheet: String,
+    /// Amount.
+    pub amount: f64,
+}
+
+/// A source file.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ReportSource {
+    /// File name without directory.
+    pub name: String,
+    /// Number of pages.
+    pub pages: u32,
+    /// SHA-256, lowercase hex.
+    pub sha256: String,
+}
+
+/// An error while rendering the HTML report.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReportError {
+    /// The template is wrong: syntax error, unknown variable or filter.
+    Template(String),
+}
+
+impl fmt::Display for ReportError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Template(message) => write!(f, "report template: {message}"),
+        }
+    }
+}
+
+impl std::error::Error for ReportError {}
+
+// ---------------------------------------------------------------------------------------------
+// Building the model
+
+/// Ids of the fixed texts: the key in [`ReportData::labels`] is the id without `report-`, with
+/// `_` for `-`.
+const LABELS: &[&str] = &[
+    "title",
+    "section-job",
+    "section-parts",
+    "section-layouts",
+    "section-sheets",
+    "section-signatures",
+    "section-cuts",
+    "section-issues",
+    "section-stats",
+    "section-costs",
+    "section-sources",
+    "job-name",
+    "job-number",
+    "job-customer",
+    "job-notes",
+    "job-due",
+    "col-product",
+    "col-part",
+    "col-pages",
+    "col-layout",
+    "col-press",
+    "col-paper",
+    "col-size",
+    "col-weight",
+    "col-thickness",
+    "col-sheet",
+    "col-work-style",
+    "col-copies",
+    "col-run-length",
+    "col-yield",
+    "col-sides",
+    "col-signature",
+    "col-fold-scheme",
+    "col-blanks",
+    "col-cuts",
+    "col-turns",
+    "col-severity",
+    "col-code",
+    "col-message",
+    "col-location",
+    "col-file",
+    "col-sha256",
+    "col-sheets",
+    "col-amount",
+    "stat-sheets",
+    "stat-plates",
+    "stat-sides",
+    "stat-utilization",
+    "stat-waste",
+    "stat-cuts",
+    "stat-blank-pages",
+    "stat-signatures",
+    "cost-total",
+    "none",
+    "no-issues",
+    "no-cuts",
+    "no-signatures",
+    "no-sheets",
+];
+
+fn labels(lang: Lang, i18n: &I18n) -> BTreeMap<String, String> {
+    LABELS
+        .iter()
+        .map(|id| {
+            let message = i18n.message(lang, &format!("report-{id}"), &[]);
+            (id.replace('-', "_"), message)
+        })
+        .collect()
+}
+
+/// An amount with two decimals, `-0.00` written as `0.00`.
+pub(crate) fn money(amount: f64) -> String {
+    let text = if amount.is_finite() {
+        format!("{amount:.2}")
+    } else {
+        "0.00".to_owned()
+    };
+    if text == "-0.00" {
+        "0.00".to_owned()
+    } else {
+        text
+    }
+}
+
+/// The file name of a path with `/` or `\` as separator.
+fn file_name(path: &str) -> String {
+    path.rsplit(['/', '\\']).next().unwrap_or(path).to_owned()
+}
+
+fn work_style_text(lang: Lang, i18n: &I18n, style: WorkStyle) -> String {
+    let id = match style {
+        WorkStyle::Simplex => "simplex",
+        WorkStyle::WorkAndBack => "work-and-back",
+        WorkStyle::WorkAndTurn => "work-and-turn",
+        WorkStyle::WorkAndTumble => "work-and-tumble",
+        WorkStyle::Perfecting => "perfecting",
+        WorkStyle::WorkAndTwist => "work-and-twist",
+    };
+    i18n.message(lang, &format!("report-work-style-{id}"), &[])
+}
+
+/// Name of a layout, or `L<n>` for a layout without a name or not in the job.
+fn layout_name(job: &Job, id: spork_model::common::LayoutId) -> String {
+    match job.layouts.iter().find(|l| l.id == id) {
+        Some(l) if !l.name.is_empty() => l.name.clone(),
+        _ => signature_name(job, id),
+    }
+}
+
+/// Page numbers as ranges: `[1, 2, 3, 7]` becomes `1–3, 7`.
+fn ranges(numbers: &[usize]) -> String {
+    let mut sorted = numbers.to_vec();
+    sorted.sort_unstable();
+    sorted.dedup();
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < sorted.len() {
+        let mut j = i;
+        while j + 1 < sorted.len() && sorted[j + 1] == sorted[j] + 1 {
+            j += 1;
+        }
+        out.push(if j > i {
+            format!("{}–{}", sorted[i], sorted[j])
+        } else {
+            sorted[i].to_string()
+        });
+        i = j + 1;
+    }
+    out.join(", ")
+}
+
+/// Number of a page in its part, from 1.
+fn page_number(job: &Job, page: PageId) -> Option<usize> {
+    job.products.iter().find_map(|product| {
+        product
+            .parts
+            .iter()
+            .find_map(|part| part.pages.iter().position(|p| *p == page))
+            .map(|i| i + 1)
+    })
+}
+
+/// Where a finding applies, as text.
+fn location_text(job: &Job, loc: &IssueLoc, lang: Lang, i18n: &I18n) -> String {
+    let msg = |id: &str, args: &[(&str, &str)]| i18n.message(lang, id, args);
+    let sheet = |layout, index| sheet_label(job, &SheetKey { layout, index });
+    match loc {
+        IssueLoc::Job => msg("report-loc-job", &[]),
+        IssueLoc::Source { id } => {
+            let name = job
+                .source(*id)
+                .map_or_else(|| id.to_string(), |s| file_name(&s.path_abs));
+            msg("report-loc-source", &[("name", name.as_str())])
+        }
+        IssueLoc::Page { id } => {
+            let page = page_number(job, *id).map_or_else(|| id.to_string(), |n| n.to_string());
+            msg("report-loc-page", &[("page", page.as_str())])
+        }
+        IssueLoc::Product { id } => {
+            let name = job
+                .products
+                .iter()
+                .find(|p| p.id == *id)
+                .map_or_else(|| id.to_string(), |p| p.name.clone());
+            msg("report-loc-product", &[("name", name.as_str())])
+        }
+        IssueLoc::Part { id } => {
+            let name = job
+                .part(*id)
+                .map_or_else(|| id.to_string(), |(_, part)| part.name.clone());
+            msg("report-loc-part", &[("name", name.as_str())])
+        }
+        IssueLoc::Layout { id } => msg(
+            "report-loc-layout",
+            &[("name", layout_name(job, *id).as_str())],
+        ),
+        IssueLoc::Sheet { layout, index } => msg(
+            "report-loc-sheet",
+            &[("sheet", sheet(*layout, *index).as_str())],
+        ),
+        IssueLoc::Slot {
+            layout,
+            sheet: index,
+            slot,
+        } => msg(
+            "report-loc-slot",
+            &[
+                ("sheet", sheet(*layout, *index).as_str()),
+                ("slot", (slot.index + 1).to_string().as_str()),
+            ],
+        ),
+        IssueLoc::Mark { layout, .. } => msg(
+            "report-loc-mark",
+            &[("layout", layout_name(job, *layout).as_str())],
+        ),
+        IssueLoc::Field { path } => {
+            let pointer = if path.pointer.is_empty() {
+                "/"
+            } else {
+                path.pointer.as_str()
+            };
+            msg("report-loc-field", &[("path", pointer)])
+        }
+    }
+}
+
+fn sheet_row(input: &ExportInput, sheet: &ImposedSheet, lang: Lang, i18n: &I18n) -> ReportSheet {
+    let job = input.job;
+    let side_name = |side: Side| {
+        let id = match side {
+            Side::Front => "report-side-front",
+            Side::Back => "report-side-back",
+        };
+        i18n.message(lang, id, &[])
+    };
+    let mut sides = vec![(Side::Front, &sheet.front)];
+    if let Some(back) = &sheet.back {
+        sides.push((Side::Back, back));
+    }
+    let sides: Vec<ReportSide> = sides
+        .into_iter()
+        .map(|(side, surface)| {
+            let scheme = small_scheme(surface, sheet.paper_rect, SCHEME_BOUNDS);
+            ReportSide {
+                name: side_name(side),
+                svg: svg_of_page(&scheme),
+                scheme,
+            }
+        })
+        .collect();
+    ReportSheet {
+        label: sheet_label(job, &sheet.id),
+        layout: layout_name(job, sheet.id.layout),
+        part: sheet
+            .part
+            .and_then(|id| job.part(id))
+            .map(|(_, part)| part.name.clone()),
+        work_style: work_style_text(lang, i18n, sheet.work_style),
+        copies: sheet.copies,
+        run_length: sheet.run_length,
+        yield_per_sheet: sheet.yield_per_sheet,
+        side_count: sides.len(),
+        sides,
+    }
+}
+
+/// Builds the report model of an export input.
+///
+/// `costs` come from the caller (the cost calculation is not part of the exports). Messages
+/// and fixed texts are in `lang`; the time is the time of `input.context`.
+#[must_use]
+pub fn data(
+    input: &ExportInput,
+    lang: Lang,
+    i18n: &I18n,
+    costs: Option<ReportCosts>,
+) -> ReportData {
+    let job = input.job;
+    let imposed = input.imposed;
+    let library = input.library;
+
+    let parts = job
+        .products
+        .iter()
+        .flat_map(|product| {
+            product.parts.iter().map(|part| ReportPart {
+                product: product.name.clone(),
+                part: part.name.clone(),
+                pages: part.pages.len(),
+            })
+        })
+        .collect();
+
+    let layouts = job
+        .layouts
+        .iter()
+        .enumerate()
+        .map(|(n, layout)| {
+            let press = layout.sheet.press.as_ref().map(|id| {
+                library
+                    .presses
+                    .get(id)
+                    .map_or_else(|| id.to_string(), |p| p.name.clone())
+            });
+            let paper_asset = layout
+                .sheet
+                .paper
+                .as_ref()
+                .and_then(|id| library.papers.get(id));
+            let paper = layout
+                .sheet
+                .paper
+                .as_ref()
+                .map(|id| paper_asset.map_or_else(|| id.to_string(), |p| p.name.clone()));
+            let size = imposed
+                .sheets
+                .iter()
+                .find(|s| s.id.layout == layout.id)
+                .map(|s| {
+                    i18n.message(
+                        lang,
+                        "report-size-mm",
+                        &[
+                            ("w", fixed(to_mm(s.paper_rect.width()), 1).as_str()),
+                            ("h", fixed(to_mm(s.paper_rect.height()), 1).as_str()),
+                        ],
+                    )
+                });
+            let weight = paper_asset.map(|p| {
+                i18n.message(
+                    lang,
+                    "report-weight-gsm",
+                    &[("value", fixed(p.weight_gsm, 1).as_str())],
+                )
+            });
+            let thickness = paper_asset.map(|p| {
+                // One leaf in micrometres: points to millimetres to micrometres.
+                let um = to_mm(p.thickness.leaf_pt(p.weight_gsm)) * 1000.0;
+                i18n.message(
+                    lang,
+                    "report-thickness-um",
+                    &[("value", fixed(um, 1).as_str())],
+                )
+            });
+            ReportLayout {
+                signature: format!("L{}", n + 1),
+                name: layout.name.clone(),
+                press,
+                paper,
+                size,
+                weight,
+                thickness,
+            }
+        })
+        .collect();
+
+    let sheets = imposed
+        .sheets
+        .iter()
+        .map(|sheet| sheet_row(input, sheet, lang, i18n))
+        .collect();
+
+    let signatures = imposed
+        .signature_plan
+        .iter()
+        .enumerate()
+        .map(|(n, sig)| {
+            let part = job.part(sig.part).map(|(_, part)| part);
+            let numbers: Vec<usize> = sig
+                .pages
+                .iter()
+                .flatten()
+                .filter_map(|id| part.and_then(|p| p.pages.iter().position(|x| x == id)))
+                .map(|i| i + 1)
+                .collect();
+            ReportSignature {
+                number: n + 1,
+                part: part.map_or_else(|| sig.part.to_string(), |p| p.name.clone()),
+                sheet: sheet_label(job, &sig.sheet),
+                fold_scheme: sig.fold_scheme.as_ref().map(|id| {
+                    library
+                        .fold_schemes
+                        .get(id)
+                        .map_or_else(|| id.to_string(), |f| f.name.clone())
+                }),
+                pages: ranges(&numbers),
+                blanks: sig.pages.iter().filter(|p| p.is_none()).count(),
+            }
+        })
+        .collect();
+
+    let cut_plans = imposed
+        .cut_plans
+        .iter()
+        .map(|plan| ReportCutPlan {
+            sheets: plan
+                .sheets
+                .iter()
+                .map(|key| sheet_label(job, key))
+                .collect::<Vec<_>>()
+                .join(", "),
+            cuts: plan.cuts.len(),
+            turns: plan.turns,
+        })
+        .collect();
+
+    let issues = imposed
+        .issues
+        .iter()
+        .map(|issue| {
+            let (severity, id) = match issue.severity {
+                Severity::Info => ("info", "report-severity-info"),
+                Severity::Warning => ("warning", "report-severity-warning"),
+                Severity::Error => ("error", "report-severity-error"),
+            };
+            ReportIssue {
+                severity: severity.to_owned(),
+                severity_text: i18n.message(lang, id, &[]),
+                code: issue.code.as_str().to_owned(),
+                message: i18n.issue(lang, issue),
+                location: location_text(job, &issue.location, lang, i18n),
+            }
+        })
+        .collect();
+
+    let stats = &imposed.stats;
+    // Square points to square metres.
+    let m2_per_pt2 = (0.0254 / 72.0) * (0.0254 / 72.0);
+    let stats = ReportStats {
+        sheets: stats.sheets,
+        plates: stats.plates,
+        sides: stats.sides,
+        utilization: format!("{} %", fixed(stats.utilization * 100.0, 1)),
+        waste: format!("{} m²", fixed(stats.waste_area * m2_per_pt2, 2)),
+        cuts: stats.cuts,
+        blank_pages: stats.blank_pages,
+        signatures: stats.signatures,
+    };
+
+    let sources = job
+        .sources
+        .iter()
+        .map(|source| ReportSource {
+            name: file_name(source.path_rel.as_deref().unwrap_or(&source.path_abs)),
+            pages: source.page_count,
+            sha256: source.sha256.clone(),
+        })
+        .collect();
+
+    ReportData {
+        language: lang.tag().to_owned(),
+        producer: input.producer.to_owned(),
+        created: iso8601(input.context),
+        labels: labels(lang, i18n),
+        job: ReportJob {
+            name: job.meta.name.clone(),
+            number: job.meta.order_number.clone(),
+            customer: job.meta.customer.clone(),
+            notes: job.meta.notes.clone(),
+            due_date: job.meta.due_date.clone(),
+        },
+        parts,
+        layouts,
+        sheets,
+        signatures,
+        cut_plans,
+        issues,
+        stats,
+        costs,
+        sources,
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Outputs
+
+/// The report as A4 portrait pages with headings and tables, a small scheme of every sheet side
+/// and "Seite n von m" at the foot of every page. Page breaks are automatic.
+#[must_use]
+pub fn drawing(data: &ReportData, lang: Lang, i18n: &I18n) -> Drawing {
+    pages::drawing(data, lang, i18n)
+}
+
+/// The report as one self-contained HTML document.
+///
+/// `template` is the text of a `minijinja` template; `None` takes [`DEFAULT_TEMPLATE`]
+/// (`resources/library/reports/report.html.j2`). The template sees the fields of
+/// [`ReportData`] as variables. Automatic escaping is on for every template, so texts of the job
+/// cannot add markup; the only field to insert unescaped is `side.svg`. The extra filter
+/// `money` writes a number with two decimals. Blocks (`{% … %}`) do not leave blank lines. Unknown variables are errors.
+///
+/// # Errors
+/// [`ReportError::Template`] if the template does not compile or fails while rendering.
+pub fn html(data: &ReportData, template: Option<&str>) -> Result<String, ReportError> {
+    use minijinja::{AutoEscape, Environment, UndefinedBehavior};
+
+    let mut env = Environment::new();
+    env.set_auto_escape_callback(|_| AutoEscape::Html);
+    env.set_undefined_behavior(UndefinedBehavior::Strict);
+    env.set_trim_blocks(true);
+    env.set_lstrip_blocks(true);
+    env.add_filter("money", money);
+    env.render_named_str("report.html", template.unwrap_or(DEFAULT_TEMPLATE), data)
+        .map_err(|e| ReportError::Template(format!("{e:#}")))
+}

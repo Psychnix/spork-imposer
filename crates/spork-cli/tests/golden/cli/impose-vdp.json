@@ -1,0 +1,76 @@
+{
+  "exit_code": 0,
+  "stdout": {
+    "command": "impose",
+    "exit_code": 0,
+    "files": [
+      {
+        "kind": "pdf",
+        "pages": 2,
+        "path": "out/Stapel.pdf",
+        "sha256": "49490e3018007d220696d091aa38ff6e44aaa398112f4971487bafd31641302b"
+      }
+    ],
+    "issues": [
+      {
+        "args": {
+          "dh": "439.37",
+          "dw": "178.58"
+        },
+        "code": "W_PAGE_SIZE_MISMATCH",
+        "location": {
+          "id": "42c7771a-2479-8d62-afd8-a72d4c87f829",
+          "kind": "page"
+        },
+        "message": "Das Seitenformat passt nicht zum Nutzen.",
+        "severity": "warning"
+      },
+      {
+        "args": {},
+        "code": "W_BLEED_CLIPPED_BY_NEIGHBOR",
+        "location": {
+          "id": "11fd2cd0-78d0-8d0d-9a1d-bc2e1d91c258",
+          "kind": "layout"
+        },
+        "message": "Der Anschnitt wird vom Nachbarnutzen abgeschnitten.",
+        "severity": "warning"
+      },
+      {
+        "args": {
+          "dh": "439.37",
+          "dw": "178.58"
+        },
+        "code": "W_PAGE_SIZE_MISMATCH",
+        "location": {
+          "id": "dac811b9-f965-8dd9-8d95-c29f4344741d",
+          "kind": "page"
+        },
+        "message": "Das Seitenformat passt nicht zum Nutzen.",
+        "severity": "warning"
+      },
+      {
+        "args": {
+          "reason": "output_intent",
+          "standard": "PDF/X-4"
+        },
+        "code": "W_PDFX_NOT_LABELED",
+        "location": {
+          "kind": "job"
+        },
+        "message": "Die Ausgabe wird nicht als PDF/X-4 gekennzeichnet: Es gibt keine Ausgabebedingung.",
+        "severity": "warning"
+      }
+    ],
+    "ok": true,
+    "stats": {
+      "blank_pages": 0,
+      "cuts": 21,
+      "plates": 2,
+      "sheets": 1,
+      "sides": 2,
+      "signatures": 0,
+      "utilization": 0.09739583333333324,
+      "waste_area": 1044377.2087544176
+    }
+  }
+}

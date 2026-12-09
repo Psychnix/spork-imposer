@@ -1,0 +1,21 @@
+{
+  "exit_code": 0,
+  "stdout": {
+    "command": "library",
+    "exit_code": 0,
+    "files": [
+      {
+        "kind": "asset",
+        "path": "exp/press.offset-50x70.json",
+        "sha256": "ae779e3b1ad292246ebbbf6171ab4182b7da190c570ca589f2221245df1534ac"
+      },
+      {
+        "kind": "template",
+        "path": "exp/template.flat-nup.spork-template",
+        "sha256": "2d48375e60605531e944b73374a853f1af48febbe102f25ed73efaedcd729978"
+      }
+    ],
+    "issues": [],
+    "ok": true
+  }
+}

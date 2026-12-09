@@ -1,0 +1,11 @@
+{
+  "exit_code": 2,
+  "stdout": {
+    "command": "library",
+    "error": "press press.offset-50x70 exists already in the team:team layer; use --replace to replace it",
+    "exit_code": 2,
+    "files": [],
+    "issues": [],
+    "ok": false
+  }
+}

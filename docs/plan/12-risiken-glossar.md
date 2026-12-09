@@ -112,7 +112,12 @@
 | Freistellrand | Knockout margin | Ausgesparter Rand um eine Marke; dort bleibt das Papier in allen Auszügen frei |
 | Laufrichtung | Grain direction | Faserrichtung des Papiers |
 | Vakatseite | Blank page | Leerseite |
-| Leseexemplar / Falzdummy | Reader proof / Folding dummy | Prüfmuster |
+| Leseexemplar | Reader proof | PDF der Endseiten in Lesereihenfolge als Doppelseiten, beschnitten, ohne Marken |
+| Ausschießmuster | Imposition proof | Schemazeichnung jeder Bogenseite mit Seitenzahlen in Leserichtung, Schnitt- und Falzlinien, ohne Seiteninhalt |
+| Falzdummy | Folding dummy | Ausschießmuster zum beidseitigen Ausdrucken und Falten von Hand; prüft Seitenfolge und Köpfe vor dem Druck |
+| Auftragsbericht / Laufzettel | Job report / Job ticket | Begleitdokument zum Auftrag: Daten, Bogen, Schemata, Schnittplan, Meldungen, Quellen mit Prüfsummen |
+| Schnittblock | Cut block | Rechteck auf dem Bogen, das nach dem Schneiden als ein Stück übrig bleibt (JDF `CutBlock`, CIP3 `CutBlock`) |
+| Falzkatalog | Fold catalog | Liste der Falzschemata F2-1 bis F64-2 aus der JDF-Spezifikation mit Seitenbelegung je Zelle |
 | Platte / Plattenbezug | Plate / Plate offset | CTP-Ausgabe |
 | Duplex-Passerkorrektur | Duplex registration correction | Ausgleich des Passerversatzes zwischen Vorder- und Rückseite im Digitaldruck; Werte je Presse aus dem Passer-Testbogen |
 | Lage | Section / Quire | Ein oder mehrere Bogen, gesammelt und als Stapel gefalzt (Einzel-, Zweier-, Dreierlage) |

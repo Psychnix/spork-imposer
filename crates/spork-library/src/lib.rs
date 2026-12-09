@@ -8,6 +8,7 @@
 //! lower one.
 
 mod builtin;
+mod instantiate;
 mod snapshot;
 mod store;
 
@@ -17,6 +18,9 @@ use std::path::{Path, PathBuf};
 
 use spork_model::{Asset, AssetId, AssetKind, AssetRef, JobTemplate};
 
+pub use instantiate::{
+    InputFile, PointerError, TemplateError, describe_choice, instantiate, parse_size, set_pointer,
+};
 pub use snapshot::{
     PresetChange, Resolver, adopt_library_versions, changed_presets, embed_snapshots,
 };

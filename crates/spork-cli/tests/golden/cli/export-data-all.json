@@ -1,0 +1,144 @@
+{
+  "exit_code": 0,
+  "stdout": {
+    "command": "export-data",
+    "exit_code": 0,
+    "files": [
+      {
+        "kind": "jdf",
+        "path": "out/job.jdf",
+        "sha256": "e32135510589c613620c0b48b015a62ccf755b2af715a03e5e668f76d979a93f"
+      },
+      {
+        "kind": "xjdf",
+        "path": "out/job.xjdf",
+        "sha256": "a71ff65cf9326fcec438eb68751182ba1b98fa1523a778aa426b17990fb1ded1"
+      },
+      {
+        "kind": "ppf",
+        "path": "out/job-L1-S1.ppf",
+        "sha256": "72229d3e093f09976d140e0695ba73b3c200215a1a7325a04d6e486faba2dd5f"
+      },
+      {
+        "kind": "csv",
+        "path": "out/job.csv",
+        "sha256": "5feb9cf16413da47c1630d3700c53d4e163e91ad9d235fddaaab5e626b899fa0"
+      },
+      {
+        "kind": "dxf",
+        "path": "out/job.dxf",
+        "sha256": "86cac2f99b1b7153d22f1061a922517e9f97829adf96895dfc3c38baa009e67d"
+      },
+      {
+        "kind": "svg",
+        "path": "out/job-L1-S1-front.svg",
+        "sha256": "800b851fbc5be03ef4989c78b178695586c5751faa78f55a65e345b6b1b50110"
+      },
+      {
+        "kind": "svg",
+        "path": "out/job-L1-S1-back.svg",
+        "sha256": "85856fb20f4099a0dded584f4b25a143377a8a9acfdebc14020bc9c43e1cc7b1"
+      },
+      {
+        "kind": "pdf",
+        "pages": 1,
+        "path": "out/job-cutplan.pdf",
+        "sha256": "6ab6b62d728ddaa836a39eddff42db5a3c2735de3fc908ac5f549f704b7e5c76"
+      },
+      {
+        "kind": "pdf",
+        "pages": 2,
+        "path": "out/job-report.pdf",
+        "sha256": "874d934d1dec31780401361f1967cb5569c13c60393a33328559cbd27f8a3c06"
+      },
+      {
+        "kind": "html",
+        "path": "out/job-report.html",
+        "sha256": "a7fa8033022c538957719e2985642359be294f7e88ac3175586f497e12d48ad6"
+      },
+      {
+        "kind": "pdf",
+        "pages": 2,
+        "path": "out/job-reader.pdf",
+        "sha256": "a3e24498ec6ed024df5df7711435116c2b7b27d38e87fe652ada13967dc154b7"
+      },
+      {
+        "kind": "pdf",
+        "pages": 2,
+        "path": "out/job-scheme.pdf",
+        "sha256": "4664dca3dee87fdbd67a8067e5451f8d6ef4231a629435653647a9e36c858543"
+      },
+      {
+        "kind": "pdf",
+        "pages": 2,
+        "path": "out/job-dummy.pdf",
+        "sha256": "b268285702521ca0a8ee30de3e32b17ee445be53ea519f4d03a130ba9ade294c"
+      }
+    ],
+    "issues": [
+      {
+        "args": {
+          "n": "2"
+        },
+        "code": "I_BLANKS_ADDED",
+        "location": {
+          "id": "0d242e71-ecc9-8dc9-bc7a-807e28432d46",
+          "kind": "layout"
+        },
+        "message": "Vakatseiten wurden ergänzt.",
+        "severity": "info"
+      },
+      {
+        "args": {
+          "format": "JDF 1.7",
+          "what": "media"
+        },
+        "code": "W_EXPORT_INCOMPLETE",
+        "location": {
+          "id": "0d242e71-ecc9-8dc9-bc7a-807e28432d46",
+          "kind": "layout"
+        },
+        "message": "JDF 1.7 enthält nicht alle Angaben: Es ist kein Papier angegeben.",
+        "severity": "warning"
+      },
+      {
+        "args": {
+          "format": "XJDF 2.2",
+          "what": "media"
+        },
+        "code": "W_EXPORT_INCOMPLETE",
+        "location": {
+          "id": "0d242e71-ecc9-8dc9-bc7a-807e28432d46",
+          "kind": "layout"
+        },
+        "message": "XJDF 2.2 enthält nicht alle Angaben: Es ist kein Papier angegeben.",
+        "severity": "warning"
+      },
+      {
+        "args": {
+          "format": "CIP3 PPF 3.0",
+          "what": "media"
+        },
+        "code": "W_EXPORT_INCOMPLETE",
+        "location": {
+          "index": 0,
+          "kind": "sheet",
+          "layout": "0d242e71-ecc9-8dc9-bc7a-807e28432d46"
+        },
+        "message": "CIP3 PPF 3.0 enthält nicht alle Angaben: Es ist kein Papier angegeben.",
+        "severity": "warning"
+      }
+    ],
+    "ok": true,
+    "stats": {
+      "blank_pages": 2,
+      "cuts": 4,
+      "plates": 2,
+      "sheets": 1,
+      "sides": 2,
+      "signatures": 1,
+      "utilization": 0.4316666666666667,
+      "waste_area": 657602.0832041664
+    }
+  }
+}

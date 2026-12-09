@@ -1,0 +1,23 @@
+{
+  "exit_code": 0,
+  "stdout": {
+    "command": "validate",
+    "exit_code": 0,
+    "files": [],
+    "issues": [
+      {
+        "args": {
+          "n": "2"
+        },
+        "code": "I_BLANKS_ADDED",
+        "location": {
+          "id": "0d242e71-ecc9-8dc9-bc7a-807e28432d46",
+          "kind": "layout"
+        },
+        "message": "Vakatseiten wurden ergänzt.",
+        "severity": "info"
+      }
+    ],
+    "ok": true
+  }
+}

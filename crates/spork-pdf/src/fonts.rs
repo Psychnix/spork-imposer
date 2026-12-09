@@ -129,6 +129,8 @@ pub struct FontBook {
     system: Option<fontdb::Database>,
     /// Fallback chosen for a character from the system fonts.
     system_fallback: BTreeMap<char, Option<FontId>>,
+    /// Never look at system fonts, so the output is the same on every system.
+    bundled_only: bool,
 }
 
 impl FontBook {
@@ -140,6 +142,17 @@ impl FontBook {
             book.push(family, Arc::new(data.to_vec()), 0);
         }
         book
+    }
+
+    /// A book with the built-in fonts only: other family names and characters the built-in
+    /// fonts lack never come from the system, so the same input gives the same bytes on every
+    /// system (drawings, ADR-0016).
+    #[must_use]
+    pub fn bundled_only() -> Self {
+        Self {
+            bundled_only: true,
+            ..Self::new()
+        }
     }
 
     fn push(&mut self, family: &str, data: Arc<Vec<u8>>, index: u32) -> Option<FontId> {
@@ -185,6 +198,9 @@ impl FontBook {
         if let Some(id) = self.find(family) {
             return Some(id);
         }
+        if self.bundled_only {
+            return None;
+        }
         let query = fontdb::Query {
             families: &[fontdb::Family::Name(family)],
             ..fontdb::Query::default()
@@ -197,6 +213,9 @@ impl FontBook {
 
     /// A system font that has `c`, chosen in a stable order (family, PostScript name).
     fn system_font_for(&mut self, c: char) -> Option<FontId> {
+        if self.bundled_only {
+            return None;
+        }
         if let Some(found) = self.system_fallback.get(&c) {
             return *found;
         }

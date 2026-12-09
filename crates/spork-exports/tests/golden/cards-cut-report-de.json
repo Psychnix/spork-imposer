@@ -1,0 +1,143 @@
+{
+  "language": "de",
+  "producer": "Spork Imposer 0.0.0-test",
+  "created": "2026-12-09T16:30:00+01:00",
+  "labels": {
+    "col_amount": "Betrag",
+    "col_blanks": "Leerseiten",
+    "col_code": "Code",
+    "col_copies": "Exemplare",
+    "col_cuts": "Schnitte",
+    "col_file": "Datei",
+    "col_fold_scheme": "Falzschema",
+    "col_layout": "Layout",
+    "col_location": "Ort",
+    "col_message": "Meldung",
+    "col_pages": "Seiten",
+    "col_paper": "Papier",
+    "col_part": "Teil",
+    "col_press": "Presse",
+    "col_product": "Produkt",
+    "col_run_length": "Auflage",
+    "col_severity": "Art",
+    "col_sha256": "SHA-256",
+    "col_sheet": "Bogen",
+    "col_sheets": "Bogen",
+    "col_sides": "Seiten",
+    "col_signature": "Signatur",
+    "col_size": "Format",
+    "col_thickness": "Dicke",
+    "col_turns": "Wendungen",
+    "col_weight": "Gewicht",
+    "col_work_style": "Druckart",
+    "col_yield": "Nutzen",
+    "cost_total": "Summe",
+    "job_customer": "Kunde",
+    "job_due": "Liefertermin",
+    "job_name": "Name",
+    "job_notes": "Notizen",
+    "job_number": "Auftragsnummer",
+    "no_cuts": "Kein Schnittplan.",
+    "no_issues": "Keine Meldungen.",
+    "no_sheets": "Keine Bogen.",
+    "no_signatures": "Keine Signaturen.",
+    "none": "–",
+    "section_costs": "Kosten",
+    "section_cuts": "Schnittplan",
+    "section_issues": "Meldungen",
+    "section_job": "Auftrag",
+    "section_layouts": "Pressen und Papier",
+    "section_parts": "Teile",
+    "section_sheets": "Bogenliste",
+    "section_signatures": "Signaturplan",
+    "section_sources": "Quellen",
+    "section_stats": "Statistik",
+    "stat_blank_pages": "Leerseiten",
+    "stat_cuts": "Schnitte",
+    "stat_plates": "Platten oder Formen",
+    "stat_sheets": "Verschiedene Bogen",
+    "stat_sides": "Druckseiten",
+    "stat_signatures": "Signaturen",
+    "stat_utilization": "Papiernutzung",
+    "stat_waste": "Verschnitt",
+    "title": "Auftragsbericht"
+  },
+  "job": {
+    "name": "Test cards-cut",
+    "number": "A-2026-0042",
+    "customer": "Testkunde",
+    "notes": "",
+    "due_date": null
+  },
+  "parts": [
+    {
+      "product": "Produkt",
+      "part": "Inhalt",
+      "pages": 1
+    }
+  ],
+  "layouts": [
+    {
+      "signature": "L1",
+      "name": "Layout 0",
+      "press": "Offset 52 × 74",
+      "paper": "Bilderdruck 115",
+      "size": "320 × 450 mm",
+      "weight": "115 g/m²",
+      "thickness": "100 µm"
+    }
+  ],
+  "sheets": [
+    {
+      "label": "L1-S1",
+      "layout": "Layout 0",
+      "part": "Inhalt",
+      "work_style": "Einseitig",
+      "copies": 1,
+      "run_length": 102,
+      "yield_per_sheet": 21,
+      "side_count": 1,
+      "sides": [
+        {
+          "name": "Vorderseite",
+          "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 99.556 140\" width=\"99.556\" height=\"140\" role=\"img\"><g transform=\"matrix(1 0 0 -1 0 140)\"><g transform=\"matrix(0.10975 0 0 0.10975 0 0)\"><path d=\"M0 0 L907.087 0 L907.087 1275.591 L0 1275.591 Z\" fill=\"rgb(255,255,255)\" stroke=\"rgb(115,115,115)\" stroke-width=\"5.4668\"/><path d=\"M92.126 1037.48 L333.071 1037.48 L333.071 1193.386 L92.126 1193.386 Z\" fill=\"rgb(240,240,240)\" stroke=\"rgb(0,0,0)\" stroke-width=\"5.4668\"/><path d=\"M333.071 1037.48 L574.016 1037.48 L574.016 1193.386 L333.071 1193.386 Z\" fill=\"rgb(240,240,240)\" stroke=\"rgb(0,0,0)\" stroke-width=\"5.4668\"/><path d=\"M574.016 1037.48 L814.961 1037.48 L814.961 1193.386 L574.016 1193.386 Z\" fill=\"rgb(240,240,240)\" stroke=\"rgb(0,0,0)\" stroke-width=\"5.4668\"/><path d=\"M92.126 881.575 L333.071 881.575 L333.071 1037.48 L92.126 1037.48 Z\" fill=\"rgb(240,240,240)\" stroke=\"rgb(0,0,0)\" stroke-width=\"5.4668\"/><path d=\"M333.071 881.575 L574.016 881.575 L574.016 1037.48 L333.071 1037.48 Z\" fill=\"rgb(240,240,240)\" stroke=\"rgb(0,0,0)\" stroke-width=\"5.4668\"/><path d=\"M574.016 881.575 L814.961 881.575 L814.961 1037.48 L574.016 1037.48 Z\" fill=\"rgb(240,240,240)\" stroke=\"rgb(0,0,0)\" stroke-width=\"5.4668\"/><path d=\"M92.126 725.669 L333.071 725.669 L333.071 881.575 L92.126 881.575 Z\" fill=\"rgb(240,240,240)\" stroke=\"rgb(0,0,0)\" stroke-width=\"5.4668\"/><path d=\"M333.071 725.669 L574.016 725.669 L574.016 881.575 L333.071 881.575 Z\" fill=\"rgb(240,240,240)\" stroke=\"rgb(0,0,0)\" stroke-width=\"5.4668\"/><path d=\"M574.016 725.669 L814.961 725.669 L814.961 881.575 L574.016 881.575 Z\" fill=\"rgb(240,240,240)\" stroke=\"rgb(0,0,0)\" stroke-width=\"5.4668\"/><path d=\"M92.126 569.764 L333.071 569.764 L333.071 725.669 L92.126 725.669 Z\" fill=\"rgb(240,240,240)\" stroke=\"rgb(0,0,0)\" stroke-width=\"5.4668\"/><path d=\"M333.071 569.764 L574.016 569.764 L574.016 725.669 L333.071 725.669 Z\" fill=\"rgb(240,240,240)\" stroke=\"rgb(0,0,0)\" stroke-width=\"5.4668\"/><path d=\"M574.016 569.764 L814.961 569.764 L814.961 725.669 L574.016 725.669 Z\" fill=\"rgb(240,240,240)\" stroke=\"rgb(0,0,0)\" stroke-width=\"5.4668\"/><path d=\"M92.126 413.858 L333.071 413.858 L333.071 569.764 L92.126 569.764 Z\" fill=\"rgb(240,240,240)\" stroke=\"rgb(0,0,0)\" stroke-width=\"5.4668\"/><path d=\"M333.071 413.858 L574.016 413.858 L574.016 569.764 L333.071 569.764 Z\" fill=\"rgb(240,240,240)\" stroke=\"rgb(0,0,0)\" stroke-width=\"5.4668\"/><path d=\"M574.016 413.858 L814.961 413.858 L814.961 569.764 L574.016 569.764 Z\" fill=\"rgb(240,240,240)\" stroke=\"rgb(0,0,0)\" stroke-width=\"5.4668\"/><path d=\"M92.126 257.953 L333.071 257.953 L333.071 413.858 L92.126 413.858 Z\" fill=\"rgb(240,240,240)\" stroke=\"rgb(0,0,0)\" stroke-width=\"5.4668\"/><path d=\"M333.071 257.953 L574.016 257.953 L574.016 413.858 L333.071 413.858 Z\" fill=\"rgb(240,240,240)\" stroke=\"rgb(0,0,0)\" stroke-width=\"5.4668\"/><path d=\"M574.016 257.953 L814.961 257.953 L814.961 413.858 L574.016 413.858 Z\" fill=\"rgb(240,240,240)\" stroke=\"rgb(0,0,0)\" stroke-width=\"5.4668\"/><path d=\"M92.126 102.047 L333.071 102.047 L333.071 257.953 L92.126 257.953 Z\" fill=\"rgb(240,240,240)\" stroke=\"rgb(0,0,0)\" stroke-width=\"5.4668\"/><path d=\"M333.071 102.047 L574.016 102.047 L574.016 257.953 L333.071 257.953 Z\" fill=\"rgb(240,240,240)\" stroke=\"rgb(0,0,0)\" stroke-width=\"5.4668\"/><path d=\"M574.016 102.047 L814.961 102.047 L814.961 257.953 L574.016 257.953 Z\" fill=\"rgb(240,240,240)\" stroke=\"rgb(0,0,0)\" stroke-width=\"5.4668\"/><path d=\"M92.126 102.047 L814.961 102.047\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"5.4668\"/><path d=\"M92.126 257.953 L814.961 257.953\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"5.4668\"/><path d=\"M92.126 413.858 L814.961 413.858\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"5.4668\"/><path d=\"M92.126 569.764 L814.961 569.764\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"5.4668\"/><path d=\"M92.126 725.669 L814.961 725.669\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"5.4668\"/><path d=\"M92.126 881.575 L814.961 881.575\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"5.4668\"/><path d=\"M92.126 1037.48 L814.961 1037.48\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"5.4668\"/><path d=\"M92.126 1193.386 L814.961 1193.386\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"5.4668\"/><path d=\"M92.126 102.047 L92.126 1193.386\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"5.4668\"/><path d=\"M333.071 102.047 L333.071 1193.386\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"5.4668\"/><path d=\"M574.016 102.047 L574.016 1193.386\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"5.4668\"/><path d=\"M814.961 102.047 L814.961 1193.386\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"5.4668\"/><text transform=\"translate(212.598 1096.335) scale(1 -1)\" font-family=\"sans-serif\" font-size=\"54.5669\" text-anchor=\"middle\" fill=\"rgb(0,0,0)\">1</text><text transform=\"translate(453.543 1096.335) scale(1 -1)\" font-family=\"sans-serif\" font-size=\"54.5669\" text-anchor=\"middle\" fill=\"rgb(0,0,0)\">1</text><text transform=\"translate(694.488 1096.335) scale(1 -1)\" font-family=\"sans-serif\" font-size=\"54.5669\" text-anchor=\"middle\" fill=\"rgb(0,0,0)\">1</text><text transform=\"translate(212.598 940.429) scale(1 -1)\" font-family=\"sans-serif\" font-size=\"54.5669\" text-anchor=\"middle\" fill=\"rgb(0,0,0)\">1</text><text transform=\"translate(453.543 940.429) scale(1 -1)\" font-family=\"sans-serif\" font-size=\"54.5669\" text-anchor=\"middle\" fill=\"rgb(0,0,0)\">1</text><text transform=\"translate(694.488 940.429) scale(1 -1)\" font-family=\"sans-serif\" font-size=\"54.5669\" text-anchor=\"middle\" fill=\"rgb(0,0,0)\">1</text><text transform=\"translate(212.598 784.524) scale(1 -1)\" font-family=\"sans-serif\" font-size=\"54.5669\" text-anchor=\"middle\" fill=\"rgb(0,0,0)\">1</text><text transform=\"translate(453.543 784.524) scale(1 -1)\" font-family=\"sans-serif\" font-size=\"54.5669\" text-anchor=\"middle\" fill=\"rgb(0,0,0)\">1</text><text transform=\"translate(694.488 784.524) scale(1 -1)\" font-family=\"sans-serif\" font-size=\"54.5669\" text-anchor=\"middle\" fill=\"rgb(0,0,0)\">1</text><text transform=\"translate(212.598 628.618) scale(1 -1)\" font-family=\"sans-serif\" font-size=\"54.5669\" text-anchor=\"middle\" fill=\"rgb(0,0,0)\">1</text><text transform=\"translate(453.543 628.618) scale(1 -1)\" font-family=\"sans-serif\" font-size=\"54.5669\" text-anchor=\"middle\" fill=\"rgb(0,0,0)\">1</text><text transform=\"translate(694.488 628.618) scale(1 -1)\" font-family=\"sans-serif\" font-size=\"54.5669\" text-anchor=\"middle\" fill=\"rgb(0,0,0)\">1</text><text transform=\"translate(212.598 472.713) scale(1 -1)\" font-family=\"sans-serif\" font-size=\"54.5669\" text-anchor=\"middle\" fill=\"rgb(0,0,0)\">1</text><text transform=\"translate(453.543 472.713) scale(1 -1)\" font-family=\"sans-serif\" font-size=\"54.5669\" text-anchor=\"middle\" fill=\"rgb(0,0,0)\">1</text><text transform=\"translate(694.488 472.713) scale(1 -1)\" font-family=\"sans-serif\" font-size=\"54.5669\" text-anchor=\"middle\" fill=\"rgb(0,0,0)\">1</text><text transform=\"translate(212.598 316.807) scale(1 -1)\" font-family=\"sans-serif\" font-size=\"54.5669\" text-anchor=\"middle\" fill=\"rgb(0,0,0)\">1</text><text transform=\"translate(453.543 316.807) scale(1 -1)\" font-family=\"sans-serif\" font-size=\"54.5669\" text-anchor=\"middle\" fill=\"rgb(0,0,0)\">1</text><text transform=\"translate(694.488 316.807) scale(1 -1)\" font-family=\"sans-serif\" font-size=\"54.5669\" text-anchor=\"middle\" fill=\"rgb(0,0,0)\">1</text><text transform=\"translate(212.598 160.902) scale(1 -1)\" font-family=\"sans-serif\" font-size=\"54.5669\" text-anchor=\"middle\" fill=\"rgb(0,0,0)\">1</text><text transform=\"translate(453.543 160.902) scale(1 -1)\" font-family=\"sans-serif\" font-size=\"54.5669\" text-anchor=\"middle\" fill=\"rgb(0,0,0)\">1</text><text transform=\"translate(694.488 160.902) scale(1 -1)\" font-family=\"sans-serif\" font-size=\"54.5669\" text-anchor=\"middle\" fill=\"rgb(0,0,0)\">1</text></g></g></svg>"
+        }
+      ]
+    }
+  ],
+  "signatures": [],
+  "cut_plans": [
+    {
+      "sheets": "L1-S1",
+      "cuts": 24,
+      "turns": 2
+    }
+  ],
+  "issues": [
+    {
+      "severity": "warning",
+      "severity_text": "Warnung",
+      "code": "W_BLEED_CLIPPED_BY_NEIGHBOR",
+      "message": "Der Anschnitt wird vom Nachbarnutzen abgeschnitten.",
+      "location": "Layout Layout 0"
+    }
+  ],
+  "stats": {
+    "sheets": 1,
+    "plates": 1,
+    "sides": 1,
+    "utilization": "68.2 %",
+    "waste": "0.05 m²",
+    "cuts": 24,
+    "blank_pages": 0,
+    "signatures": 0
+  },
+  "costs": null,
+  "sources": [
+    {
+      "name": "source.pdf",
+      "pages": 1,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  ]
+}

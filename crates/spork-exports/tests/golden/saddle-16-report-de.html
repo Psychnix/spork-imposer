@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Auftragsbericht Test saddle-16</title>
+<style>
+  @page { size: A4; margin: 15mm; }
+  * { box-sizing: border-box; }
+  body { font-family: sans-serif; font-size: 10pt; line-height: 1.35; color: #111; margin: 0 auto; max-width: 190mm; padding: 8mm; }
+  h1 { font-size: 20pt; margin: 0 0 2mm; }
+  h2 { font-size: 13pt; margin: 8mm 0 2mm; padding-bottom: 1mm; border-bottom: 0.4mm solid #888; break-after: avoid; }
+  .job-name { font-size: 13pt; margin: 0; }
+  .meta { font-size: 8.5pt; color: #444; margin: 1mm 0 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 9pt; }
+  th, td { text-align: left; vertical-align: top; padding: 0.8mm 2mm 0.8mm 0; overflow-wrap: anywhere; }
+  th { border-bottom: 0.3mm solid #888; }
+  thead { display: table-header-group; }
+  tr { break-inside: avoid; }
+  td.num, th.num { text-align: right; }
+  dl.facts { display: grid; grid-template-columns: 42mm 1fr; gap: 1mm 3mm; margin: 0; }
+  dl.facts dt { font-weight: bold; }
+  dl.facts dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .sheet { break-inside: avoid; margin: 0 0 5mm; }
+  .sheet h3 { font-size: 10.5pt; margin: 3mm 0 0.5mm; }
+  .sheet .details { font-size: 8.5pt; color: #333; margin: 0 0 1.5mm; }
+  .schemes { display: flex; flex-wrap: wrap; gap: 5mm; }
+  .schemes figure { margin: 0; }
+  .schemes figcaption { font-size: 8pt; color: #333; }
+  .schemes svg { max-width: 100%; height: auto; border: 0.2mm solid #ccc; }
+  .severity-error { color: #a00000; font-weight: bold; }
+  .severity-warning { color: #8a5a00; }
+  .hash { font-family: monospace; font-size: 7.5pt; }
+  .empty { color: #444; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Auftragsbericht</h1>
+  <p class="job-name">Test saddle-16</p>
+  <p class="meta">2026-12-09T16:30:00+01:00 · Spork Imposer 0.0.0-test</p>
+</header>
+
+<section>
+  <h2>Auftrag</h2>
+  <dl class="facts">
+    <dt>Name</dt><dd>Test saddle-16</dd>
+    <dt>Auftragsnummer</dt><dd>A-2026-0042</dd>
+    <dt>Kunde</dt><dd>Testkunde</dd>
+    <dt>Liefertermin</dt><dd>–</dd>
+  </dl>
+</section>
+
+<section>
+  <h2>Teile</h2>
+  <table>
+    <thead><tr><th>Produkt</th><th>Teil</th><th class="num">Seiten</th></tr></thead>
+    <tbody>
+      <tr><td>Produkt</td><td>Inhalt</td><td class="num">16</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>Pressen und Papier</h2>
+  <table>
+    <thead><tr><th>Layout</th><th>Presse</th><th>Papier</th><th>Format</th><th>Gewicht</th><th>Dicke</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>L1 Layout 0</td>
+        <td>Offset 52 × 74</td>
+        <td>Bilderdruck 115</td>
+        <td>700 × 500 mm</td>
+        <td>115 g&#x2f;m²</td>
+        <td>100 µm</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>Bogenliste</h2>
+  <div class="sheet">
+    <h3>L1-S1 · Layout 0</h3>
+    <p class="details">
+      Teil: Inhalt ·
+      Druckart: Schön- und Widerdruck ·
+      Exemplare: 1 ·
+      Auflage: 102 ·
+      Nutzen: 1 ·
+      Seiten: 2
+    </p>
+    <div class="schemes">
+      <figure>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 196 140" width="196" height="140" role="img"><g transform="matrix(1 0 0 -1 0 140)"><g transform="matrix(0.09878 0 0 0.09878 0 0)"><path d="M0 0 L1984.252 0 L1984.252 1417.323 L0 1417.323 Z" fill="rgb(255,255,255)" stroke="rgb(115,115,115)" stroke-width="6.0742"/><path d="M572.598 114.803 L992.126 114.803 L992.126 710.079 L572.598 710.079 Z" fill="rgb(240,240,240)" stroke="rgb(0,0,0)" stroke-width="6.0742"/><path d="M992.126 114.803 L1411.654 114.803 L1411.654 710.079 L992.126 710.079 Z" fill="rgb(240,240,240)" stroke="rgb(0,0,0)" stroke-width="6.0742"/><path d="M572.598 727.087 L992.126 727.087 L992.126 1322.362 L572.598 1322.362 Z" fill="rgb(240,240,240)" stroke="rgb(0,0,0)" stroke-width="6.0742"/><path d="M992.126 727.087 L1411.654 727.087 L1411.654 1322.362 L992.126 1322.362 Z" fill="rgb(240,240,240)" stroke="rgb(0,0,0)" stroke-width="6.0742"/><path d="M572.598 114.803 L1411.654 114.803" fill="none" stroke="rgb(204,0,0)" stroke-width="6.0742"/><path d="M572.598 710.079 L1411.654 710.079" fill="none" stroke="rgb(204,0,0)" stroke-width="6.0742"/><path d="M572.598 727.087 L1411.654 727.087" fill="none" stroke="rgb(204,0,0)" stroke-width="6.0742"/><path d="M572.598 1322.362 L1411.654 1322.362" fill="none" stroke="rgb(204,0,0)" stroke-width="6.0742"/><path d="M572.598 114.803 L572.598 710.079" fill="none" stroke="rgb(204,0,0)" stroke-width="6.0742"/><path d="M572.598 727.087 L572.598 1322.362" fill="none" stroke="rgb(204,0,0)" stroke-width="6.0742"/><path d="M992.126 114.803 L992.126 710.079" fill="none" stroke="rgb(204,0,0)" stroke-width="6.0742"/><path d="M992.126 727.087 L992.126 1322.362" fill="none" stroke="rgb(204,0,0)" stroke-width="6.0742"/><path d="M1411.654 114.803 L1411.654 710.079" fill="none" stroke="rgb(204,0,0)" stroke-width="6.0742"/><path d="M1411.654 727.087 L1411.654 1322.362" fill="none" stroke="rgb(204,0,0)" stroke-width="6.0742"/><path d="M558.425 718.583 L1425.827 718.583" fill="none" stroke="rgb(0,77,191)" stroke-width="6.0742" stroke-dasharray="40.4949 25.3093"/><path d="M992.126 103.465 L992.126 718.583" fill="none" stroke="rgb(0,77,191)" stroke-width="6.0742" stroke-dasharray="40.4949 25.3093"/><path d="M992.126 718.583 L992.126 1333.701" fill="none" stroke="rgb(0,77,191)" stroke-width="6.0742" stroke-dasharray="40.4949 25.3093"/><text transform="translate(782.362 380.551) scale(1 -1)" font-family="sans-serif" font-size="91.1136" text-anchor="middle" fill="rgb(0,0,0)">16</text><text transform="translate(1201.89 380.551) scale(1 -1)" font-family="sans-serif" font-size="91.1136" text-anchor="middle" fill="rgb(0,0,0)">1</text><text transform="translate(782.362 1056.614) scale(1 -1) rotate(-180)" font-family="sans-serif" font-size="91.1136" text-anchor="middle" fill="rgb(0,0,0)">13</text><text transform="translate(1201.89 1056.614) scale(1 -1) rotate(-180)" font-family="sans-serif" font-size="91.1136" text-anchor="middle" fill="rgb(0,0,0)">4</text></g></g></svg>
+        <figcaption>Vorderseite</figcaption>
+      </figure>
+      <figure>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 196 140" width="196" height="140" role="img"><g transform="matrix(1 0 0 -1 0 140)"><g transform="matrix(0.09878 0 0 0.09878 0 0)"><path d="M0 0 L1984.252 0 L1984.252 1417.323 L0 1417.323 Z" fill="rgb(255,255,255)" stroke="rgb(115,115,115)" stroke-width="6.0742"/><path d="M992.126 114.803 L1411.654 114.803 L1411.654 710.079 L992.126 710.079 Z" fill="rgb(240,240,240)" stroke="rgb(0,0,0)" stroke-width="6.0742"/><path d="M572.598 114.803 L992.126 114.803 L992.126 710.079 L572.598 710.079 Z" fill="rgb(240,240,240)" stroke="rgb(0,0,0)" stroke-width="6.0742"/><path d="M992.126 727.087 L1411.654 727.087 L1411.654 1322.362 L992.126 1322.362 Z" fill="rgb(240,240,240)" stroke="rgb(0,0,0)" stroke-width="6.0742"/><path d="M572.598 727.087 L992.126 727.087 L992.126 1322.362 L572.598 1322.362 Z" fill="rgb(240,240,240)" stroke="rgb(0,0,0)" stroke-width="6.0742"/><path d="M572.598 114.803 L1411.654 114.803" fill="none" stroke="rgb(204,0,0)" stroke-width="6.0742"/><path d="M572.598 710.079 L1411.654 710.079" fill="none" stroke="rgb(204,0,0)" stroke-width="6.0742"/><path d="M572.598 727.087 L1411.654 727.087" fill="none" stroke="rgb(204,0,0)" stroke-width="6.0742"/><path d="M572.598 1322.362 L1411.654 1322.362" fill="none" stroke="rgb(204,0,0)" stroke-width="6.0742"/><path d="M572.598 114.803 L572.598 710.079" fill="none" stroke="rgb(204,0,0)" stroke-width="6.0742"/><path d="M572.598 727.087 L572.598 1322.362" fill="none" stroke="rgb(204,0,0)" stroke-width="6.0742"/><path d="M992.126 114.803 L992.126 710.079" fill="none" stroke="rgb(204,0,0)" stroke-width="6.0742"/><path d="M992.126 727.087 L992.126 1322.362" fill="none" stroke="rgb(204,0,0)" stroke-width="6.0742"/><path d="M1411.654 114.803 L1411.654 710.079" fill="none" stroke="rgb(204,0,0)" stroke-width="6.0742"/><path d="M1411.654 727.087 L1411.654 1322.362" fill="none" stroke="rgb(204,0,0)" stroke-width="6.0742"/><path d="M1425.827 718.583 L558.425 718.583" fill="none" stroke="rgb(0,77,191)" stroke-width="6.0742" stroke-dasharray="40.4949 25.3093"/><path d="M992.126 103.465 L992.126 718.583" fill="none" stroke="rgb(0,77,191)" stroke-width="6.0742" stroke-dasharray="40.4949 25.3093"/><path d="M992.126 718.583 L992.126 1333.701" fill="none" stroke="rgb(0,77,191)" stroke-width="6.0742" stroke-dasharray="40.4949 25.3093"/><text transform="translate(1201.89 380.551) scale(1 -1)" font-family="sans-serif" font-size="91.1136" text-anchor="middle" fill="rgb(0,0,0)">15</text><text transform="translate(782.362 380.551) scale(1 -1)" font-family="sans-serif" font-size="91.1136" text-anchor="middle" fill="rgb(0,0,0)">2</text><text transform="translate(1201.89 1056.614) scale(1 -1) rotate(-180)" font-family="sans-serif" font-size="91.1136" text-anchor="middle" fill="rgb(0,0,0)">14</text><text transform="translate(782.362 1056.614) scale(1 -1) rotate(-180)" font-family="sans-serif" font-size="91.1136" text-anchor="middle" fill="rgb(0,0,0)">3</text></g></g></svg>
+        <figcaption>Rückseite</figcaption>
+      </figure>
+    </div>
+  </div>
+  <div class="sheet">
+    <h3>L1-S2 · Layout 0</h3>
+    <p class="details">
+      Teil: Inhalt ·
+      Druckart: Schön- und Widerdruck ·
+      Exemplare: 1 ·
+      Auflage: 102 ·
+      Nutzen: 1 ·
+      Seiten: 2
+    </p>
+    <div class="schemes">
+      <figure>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 196 140" width="196" height="140" role="img"><g transform="matrix(1 0 0 -1 0 140)"><g transform="matrix(0.09878 0 0 0.09878 0 0)"><path d="M0 0 L1984.252 0 L1984.252 1417.323 L0 1417.323 Z" fill="rgb(255,255,255)" stroke="rgb(115,115,115)" stroke-width="6.0742"/><path d="M572.598 114.803 L992.126 114.803 L992.126 710.079 L572.598 710.079 Z" fill="rgb(240,240,240)" stroke="rgb(0,0,0)" stroke-width="6.0742"/><path d="M992.126 114.803 L1411.654 114.803 L1411.654 710.079 L992.126 710.079 Z" fill="rgb(240,240,240)" stroke="rgb(0,0,0)" stroke-width="6.0742"/><path d="M572.598 727.087 L992.126 727.087 L992.126 1322.362 L572.598 1322.362 Z" fill="rgb(240,240,240)" stroke="rgb(0,0,0)" stroke-width="6.0742"/><path d="M992.126 727.087 L1411.654 727.087 L1411.654 1322.362 L992.126 1322.362 Z" fill="rgb(240,240,240)" stroke="rgb(0,0,0)" stroke-width="6.0742"/><path d="M572.598 114.803 L1411.654 114.803" fill="none" stroke="rgb(204,0,0)" stroke-width="6.0742"/><path d="M572.598 710.079 L1411.654 710.079" fill="none" stroke="rgb(204,0,0)" stroke-width="6.0742"/><path d="M572.598 727.087 L1411.654 727.087" fill="none" stroke="rgb(204,0,0)" stroke-width="6.0742"/><path d="M572.598 1322.362 L1411.654 1322.362" fill="none" stroke="rgb(204,0,0)" stroke-width="6.0742"/><path d="M572.598 114.803 L572.598 710.079" fill="none" stroke="rgb(204,0,0)" stroke-width="6.0742"/><path d="M572.598 727.087 L572.598 1322.362" fill="none" stroke="rgb(204,0,0)" stroke-width="6.0742"/><path d="M992.126 114.803 L992.126 710.079" fill="none" stroke="rgb(204,0,0)" stroke-width="6.0742"/><path d="M992.126 727.087 L992.126 1322.362" fill="none" stroke="rgb(204,0,0)" stroke-width="6.0742"/><path d="M1411.654 114.803 L1411.654 710.079" fill="none" stroke="rgb(204,0,0)" stroke-width="6.0742"/><path d="M1411.654 727.087 L1411.654 1322.362" fill="none" stroke="rgb(204,0,0)" stroke-width="6.0742"/><path d="M558.425 718.583 L1425.827 718.583" fill="none" stroke="rgb(0,77,191)" stroke-width="6.0742" stroke-dasharray="40.4949 25.3093"/><path d="M992.126 103.465 L992.126 718.583" fill="none" stroke="rgb(0,77,191)" stroke-width="6.0742" stroke-dasharray="40.4949 25.3093"/><path d="M992.126 718.583 L992.126 1333.701" fill="none" stroke="rgb(0,77,191)" stroke-width="6.0742" stroke-dasharray="40.4949 25.3093"/><text transform="translate(782.362 380.551) scale(1 -1)" font-family="sans-serif" font-size="91.1136" text-anchor="middle" fill="rgb(0,0,0)">12</text><text transform="translate(1201.89 380.551) scale(1 -1)" font-family="sans-serif" font-size="91.1136" text-anchor="middle" fill="rgb(0,0,0)">5</text><text transform="translate(782.362 1056.614) scale(1 -1) rotate(-180)" font-family="sans-serif" font-size="91.1136" text-anchor="middle" fill="rgb(0,0,0)">9</text><text transform="translate(1201.89 1056.614) scale(1 -1) rotate(-180)" font-family="sans-serif" font-size="91.1136" text-anchor="middle" fill="rgb(0,0,0)">8</text></g></g></svg>
+        <figcaption>Vorderseite</figcaption>
+      </figure>
+      <figure>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 196 140" width="196" height="140" role="img"><g transform="matrix(1 0 0 -1 0 140)"><g transform="matrix(0.09878 0 0 0.09878 0 0)"><path d="M0 0 L1984.252 0 L1984.252 1417.323 L0 1417.323 Z" fill="rgb(255,255,255)" stroke="rgb(115,115,115)" stroke-width="6.0742"/><path d="M992.126 114.803 L1411.654 114.803 L1411.654 710.079 L992.126 710.079 Z" fill="rgb(240,240,240)" stroke="rgb(0,0,0)" stroke-width="6.0742"/><path d="M572.598 114.803 L992.126 114.803 L992.126 710.079 L572.598 710.079 Z" fill="rgb(240,240,240)" stroke="rgb(0,0,0)" stroke-width="6.0742"/><path d="M992.126 727.087 L1411.654 727.087 L1411.654 1322.362 L992.126 1322.362 Z" fill="rgb(240,240,240)" stroke="rgb(0,0,0)" stroke-width="6.0742"/><path d="M572.598 727.087 L992.126 727.087 L992.126 1322.362 L572.598 1322.362 Z" fill="rgb(240,240,240)" stroke="rgb(0,0,0)" stroke-width="6.0742"/><path d="M572.598 114.803 L1411.654 114.803" fill="none" stroke="rgb(204,0,0)" stroke-width="6.0742"/><path d="M572.598 710.079 L1411.654 710.079" fill="none" stroke="rgb(204,0,0)" stroke-width="6.0742"/><path d="M572.598 727.087 L1411.654 727.087" fill="none" stroke="rgb(204,0,0)" stroke-width="6.0742"/><path d="M572.598 1322.362 L1411.654 1322.362" fill="none" stroke="rgb(204,0,0)" stroke-width="6.0742"/><path d="M572.598 114.803 L572.598 710.079" fill="none" stroke="rgb(204,0,0)" stroke-width="6.0742"/><path d="M572.598 727.087 L572.598 1322.362" fill="none" stroke="rgb(204,0,0)" stroke-width="6.0742"/><path d="M992.126 114.803 L992.126 710.079" fill="none" stroke="rgb(204,0,0)" stroke-width="6.0742"/><path d="M992.126 727.087 L992.126 1322.362" fill="none" stroke="rgb(204,0,0)" stroke-width="6.0742"/><path d="M1411.654 114.803 L1411.654 710.079" fill="none" stroke="rgb(204,0,0)" stroke-width="6.0742"/><path d="M1411.654 727.087 L1411.654 1322.362" fill="none" stroke="rgb(204,0,0)" stroke-width="6.0742"/><path d="M1425.827 718.583 L558.425 718.583" fill="none" stroke="rgb(0,77,191)" stroke-width="6.0742" stroke-dasharray="40.4949 25.3093"/><path d="M992.126 103.465 L992.126 718.583" fill="none" stroke="rgb(0,77,191)" stroke-width="6.0742" stroke-dasharray="40.4949 25.3093"/><path d="M992.126 718.583 L992.126 1333.701" fill="none" stroke="rgb(0,77,191)" stroke-width="6.0742" stroke-dasharray="40.4949 25.3093"/><text transform="translate(1201.89 380.551) scale(1 -1)" font-family="sans-serif" font-size="91.1136" text-anchor="middle" fill="rgb(0,0,0)">11</text><text transform="translate(782.362 380.551) scale(1 -1)" font-family="sans-serif" font-size="91.1136" text-anchor="middle" fill="rgb(0,0,0)">6</text><text transform="translate(1201.89 1056.614) scale(1 -1) rotate(-180)" font-family="sans-serif" font-size="91.1136" text-anchor="middle" fill="rgb(0,0,0)">10</text><text transform="translate(782.362 1056.614) scale(1 -1) rotate(-180)" font-family="sans-serif" font-size="91.1136" text-anchor="middle" fill="rgb(0,0,0)">7</text></g></g></svg>
+        <figcaption>Rückseite</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>Signaturplan</h2>
+  <table>
+    <thead><tr><th>Signatur</th><th>Teil</th><th>Bogen</th><th>Falzschema</th><th>Seiten</th><th class="num">Leerseiten</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>Inhalt</td><td>L1-S1</td><td>fold.f8</td><td>1–4, 13–16</td><td class="num">0</td></tr>
+      <tr><td>2</td><td>Inhalt</td><td>L1-S2</td><td>fold.f8</td><td>5–12</td><td class="num">0</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>Schnittplan</h2>
+  <table>
+    <thead><tr><th>Bogen</th><th class="num">Schnitte</th><th class="num">Wendungen</th></tr></thead>
+    <tbody>
+      <tr><td>L1-S1, L1-S2</td><td class="num">4</td><td class="num">1</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>Meldungen</h2>
+<p class="empty">Keine Meldungen.</p></section>
+
+<section>
+  <h2>Statistik</h2>
+  <dl class="facts">
+    <dt>Verschiedene Bogen</dt><dd>2</dd>
+    <dt>Platten oder Formen</dt><dd>4</dd>
+    <dt>Druckseiten</dt><dd>4</dd>
+    <dt>Papiernutzung</dt><dd>35.5 %</dd>
+    <dt>Verschnitt</dt><dd>0.45 m²</dd>
+    <dt>Schnitte</dt><dd>8</dd>
+    <dt>Leerseiten</dt><dd>0</dd>
+    <dt>Signaturen</dt><dd>2</dd>
+  </dl>
+</section>
+
+
+<section>
+  <h2>Quellen</h2>
+  <table>
+    <thead><tr><th>Datei</th><th class="num">Seiten</th><th>SHA-256</th></tr></thead>
+    <tbody>
+      <tr><td>source.pdf</td><td class="num">16</td><td class="hash">0000000000000000000000000000000000000000000000000000000000000000</td></tr>
+    </tbody>
+  </table>
+</section>
+</body>
+</html>

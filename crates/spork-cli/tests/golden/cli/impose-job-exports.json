@@ -1,0 +1,104 @@
+{
+  "exit_code": 0,
+  "stdout": {
+    "command": "impose",
+    "exit_code": 0,
+    "files": [
+      {
+        "kind": "pdf",
+        "pages": 2,
+        "path": "out/Broschüre.pdf",
+        "sha256": "1df4deb0852a3181b0b7c9aa5abfb9509225948b05bc8f0f1b405aafcc681c46"
+      },
+      {
+        "kind": "jdf",
+        "path": "out/Broschüre.jdf",
+        "sha256": "3c7bb487e10f4f7983811ab7e1da74a8c52797fb5b1ef995cabd33d7b44b71f5"
+      },
+      {
+        "kind": "ppf",
+        "path": "out/Broschüre-L1-S1.ppf",
+        "sha256": "72229d3e093f09976d140e0695ba73b3c200215a1a7325a04d6e486faba2dd5f"
+      },
+      {
+        "kind": "svg",
+        "path": "out/Broschüre-cut-L1-S1-front.svg",
+        "sha256": "800b851fbc5be03ef4989c78b178695586c5751faa78f55a65e345b6b1b50110"
+      },
+      {
+        "kind": "svg",
+        "path": "out/Broschüre-cut-L1-S1-back.svg",
+        "sha256": "85856fb20f4099a0dded584f4b25a143377a8a9acfdebc14020bc9c43e1cc7b1"
+      },
+      {
+        "kind": "html",
+        "path": "out/Broschüre-bericht.html",
+        "sha256": "a7fa8033022c538957719e2985642359be294f7e88ac3175586f497e12d48ad6"
+      }
+    ],
+    "issues": [
+      {
+        "args": {
+          "n": "2"
+        },
+        "code": "I_BLANKS_ADDED",
+        "location": {
+          "id": "0d242e71-ecc9-8dc9-bc7a-807e28432d46",
+          "kind": "layout"
+        },
+        "message": "Vakatseiten wurden ergänzt.",
+        "severity": "info"
+      },
+      {
+        "args": {
+          "reason": "output_intent",
+          "standard": "PDF/X-4"
+        },
+        "code": "W_PDFX_NOT_LABELED",
+        "location": {
+          "kind": "job"
+        },
+        "message": "Die Ausgabe wird nicht als PDF/X-4 gekennzeichnet: Es gibt keine Ausgabebedingung.",
+        "severity": "warning"
+      },
+      {
+        "args": {
+          "format": "JDF 1.7",
+          "what": "media"
+        },
+        "code": "W_EXPORT_INCOMPLETE",
+        "location": {
+          "id": "0d242e71-ecc9-8dc9-bc7a-807e28432d46",
+          "kind": "layout"
+        },
+        "message": "JDF 1.7 enthält nicht alle Angaben: Es ist kein Papier angegeben.",
+        "severity": "warning"
+      },
+      {
+        "args": {
+          "format": "CIP3 PPF 3.0",
+          "what": "media"
+        },
+        "code": "W_EXPORT_INCOMPLETE",
+        "location": {
+          "index": 0,
+          "kind": "sheet",
+          "layout": "0d242e71-ecc9-8dc9-bc7a-807e28432d46"
+        },
+        "message": "CIP3 PPF 3.0 enthält nicht alle Angaben: Es ist kein Papier angegeben.",
+        "severity": "warning"
+      }
+    ],
+    "ok": true,
+    "stats": {
+      "blank_pages": 2,
+      "cuts": 4,
+      "plates": 2,
+      "sheets": 1,
+      "sides": 2,
+      "signatures": 1,
+      "utilization": 0.4316666666666667,
+      "waste_area": 657602.0832041664
+    }
+  }
+}

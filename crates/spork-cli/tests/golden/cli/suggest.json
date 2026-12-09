@@ -1,0 +1,49 @@
+{
+  "exit_code": 0,
+  "stdout": {
+    "command": "suggest",
+    "exit_code": 0,
+    "files": [],
+    "issues": [],
+    "ok": true,
+    "status": "ok",
+    "suggestions": [
+      {
+        "forms": 2,
+        "index": 100,
+        "plates": 0,
+        "press": "Digital SRA3 32 × 45",
+        "press_sheets": 7,
+        "rank": 1,
+        "reason": "Bessere Bogenausnutzung: 43,2 % statt 39,0 %",
+        "scheme": "Einbruch 4-seitig",
+        "sheet_format": "SRA3 32 × 45 cm",
+        "sheet_size_mm": [
+          320.0,
+          450.0
+        ],
+        "sheets": 1,
+        "utilization": 0.432,
+        "work_style": "work_and_back"
+      },
+      {
+        "forms": 2,
+        "index": 101,
+        "plates": 0,
+        "press": "Digital 13 × 19 Zoll (33 × 48,3)",
+        "press_sheets": 7,
+        "rank": 2,
+        "reason": "Alternative auf einer anderen Presse",
+        "scheme": "Einbruch 4-seitig",
+        "sheet_format": "13 × 19 Zoll (33 × 48,3 cm)",
+        "sheet_size_mm": [
+          330.0,
+          483.0
+        ],
+        "sheets": 1,
+        "utilization": 0.39,
+        "work_style": "work_and_back"
+      }
+    ]
+  }
+}

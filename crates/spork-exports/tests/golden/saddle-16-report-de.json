@@ -1,0 +1,176 @@
+{
+  "language": "de",
+  "producer": "Spork Imposer 0.0.0-test",
+  "created": "2026-12-09T16:30:00+01:00",
+  "labels": {
+    "col_amount": "Betrag",
+    "col_blanks": "Leerseiten",
+    "col_code": "Code",
+    "col_copies": "Exemplare",
+    "col_cuts": "Schnitte",
+    "col_file": "Datei",
+    "col_fold_scheme": "Falzschema",
+    "col_layout": "Layout",
+    "col_location": "Ort",
+    "col_message": "Meldung",
+    "col_pages": "Seiten",
+    "col_paper": "Papier",
+    "col_part": "Teil",
+    "col_press": "Presse",
+    "col_product": "Produkt",
+    "col_run_length": "Auflage",
+    "col_severity": "Art",
+    "col_sha256": "SHA-256",
+    "col_sheet": "Bogen",
+    "col_sheets": "Bogen",
+    "col_sides": "Seiten",
+    "col_signature": "Signatur",
+    "col_size": "Format",
+    "col_thickness": "Dicke",
+    "col_turns": "Wendungen",
+    "col_weight": "Gewicht",
+    "col_work_style": "Druckart",
+    "col_yield": "Nutzen",
+    "cost_total": "Summe",
+    "job_customer": "Kunde",
+    "job_due": "Liefertermin",
+    "job_name": "Name",
+    "job_notes": "Notizen",
+    "job_number": "Auftragsnummer",
+    "no_cuts": "Kein Schnittplan.",
+    "no_issues": "Keine Meldungen.",
+    "no_sheets": "Keine Bogen.",
+    "no_signatures": "Keine Signaturen.",
+    "none": "–",
+    "section_costs": "Kosten",
+    "section_cuts": "Schnittplan",
+    "section_issues": "Meldungen",
+    "section_job": "Auftrag",
+    "section_layouts": "Pressen und Papier",
+    "section_parts": "Teile",
+    "section_sheets": "Bogenliste",
+    "section_signatures": "Signaturplan",
+    "section_sources": "Quellen",
+    "section_stats": "Statistik",
+    "stat_blank_pages": "Leerseiten",
+    "stat_cuts": "Schnitte",
+    "stat_plates": "Platten oder Formen",
+    "stat_sheets": "Verschiedene Bogen",
+    "stat_sides": "Druckseiten",
+    "stat_signatures": "Signaturen",
+    "stat_utilization": "Papiernutzung",
+    "stat_waste": "Verschnitt",
+    "title": "Auftragsbericht"
+  },
+  "job": {
+    "name": "Test saddle-16",
+    "number": "A-2026-0042",
+    "customer": "Testkunde",
+    "notes": "",
+    "due_date": null
+  },
+  "parts": [
+    {
+      "product": "Produkt",
+      "part": "Inhalt",
+      "pages": 16
+    }
+  ],
+  "layouts": [
+    {
+      "signature": "L1",
+      "name": "Layout 0",
+      "press": "Offset 52 × 74",
+      "paper": "Bilderdruck 115",
+      "size": "700 × 500 mm",
+      "weight": "115 g/m²",
+      "thickness": "100 µm"
+    }
+  ],
+  "sheets": [
+    {
+      "label": "L1-S1",
+      "layout": "Layout 0",
+      "part": "Inhalt",
+      "work_style": "Schön- und Widerdruck",
+      "copies": 1,
+      "run_length": 102,
+      "yield_per_sheet": 1,
+      "side_count": 2,
+      "sides": [
+        {
+          "name": "Vorderseite",
+          "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 196 140\" width=\"196\" height=\"140\" role=\"img\"><g transform=\"matrix(1 0 0 -1 0 140)\"><g transform=\"matrix(0.09878 0 0 0.09878 0 0)\"><path d=\"M0 0 L1984.252 0 L1984.252 1417.323 L0 1417.323 Z\" fill=\"rgb(255,255,255)\" stroke=\"rgb(115,115,115)\" stroke-width=\"6.0742\"/><path d=\"M572.598 114.803 L992.126 114.803 L992.126 710.079 L572.598 710.079 Z\" fill=\"rgb(240,240,240)\" stroke=\"rgb(0,0,0)\" stroke-width=\"6.0742\"/><path d=\"M992.126 114.803 L1411.654 114.803 L1411.654 710.079 L992.126 710.079 Z\" fill=\"rgb(240,240,240)\" stroke=\"rgb(0,0,0)\" stroke-width=\"6.0742\"/><path d=\"M572.598 727.087 L992.126 727.087 L992.126 1322.362 L572.598 1322.362 Z\" fill=\"rgb(240,240,240)\" stroke=\"rgb(0,0,0)\" stroke-width=\"6.0742\"/><path d=\"M992.126 727.087 L1411.654 727.087 L1411.654 1322.362 L992.126 1322.362 Z\" fill=\"rgb(240,240,240)\" stroke=\"rgb(0,0,0)\" stroke-width=\"6.0742\"/><path d=\"M572.598 114.803 L1411.654 114.803\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"6.0742\"/><path d=\"M572.598 710.079 L1411.654 710.079\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"6.0742\"/><path d=\"M572.598 727.087 L1411.654 727.087\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"6.0742\"/><path d=\"M572.598 1322.362 L1411.654 1322.362\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"6.0742\"/><path d=\"M572.598 114.803 L572.598 710.079\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"6.0742\"/><path d=\"M572.598 727.087 L572.598 1322.362\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"6.0742\"/><path d=\"M992.126 114.803 L992.126 710.079\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"6.0742\"/><path d=\"M992.126 727.087 L992.126 1322.362\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"6.0742\"/><path d=\"M1411.654 114.803 L1411.654 710.079\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"6.0742\"/><path d=\"M1411.654 727.087 L1411.654 1322.362\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"6.0742\"/><path d=\"M558.425 718.583 L1425.827 718.583\" fill=\"none\" stroke=\"rgb(0,77,191)\" stroke-width=\"6.0742\" stroke-dasharray=\"40.4949 25.3093\"/><path d=\"M992.126 103.465 L992.126 718.583\" fill=\"none\" stroke=\"rgb(0,77,191)\" stroke-width=\"6.0742\" stroke-dasharray=\"40.4949 25.3093\"/><path d=\"M992.126 718.583 L992.126 1333.701\" fill=\"none\" stroke=\"rgb(0,77,191)\" stroke-width=\"6.0742\" stroke-dasharray=\"40.4949 25.3093\"/><text transform=\"translate(782.362 380.551) scale(1 -1)\" font-family=\"sans-serif\" font-size=\"91.1136\" text-anchor=\"middle\" fill=\"rgb(0,0,0)\">16</text><text transform=\"translate(1201.89 380.551) scale(1 -1)\" font-family=\"sans-serif\" font-size=\"91.1136\" text-anchor=\"middle\" fill=\"rgb(0,0,0)\">1</text><text transform=\"translate(782.362 1056.614) scale(1 -1) rotate(-180)\" font-family=\"sans-serif\" font-size=\"91.1136\" text-anchor=\"middle\" fill=\"rgb(0,0,0)\">13</text><text transform=\"translate(1201.89 1056.614) scale(1 -1) rotate(-180)\" font-family=\"sans-serif\" font-size=\"91.1136\" text-anchor=\"middle\" fill=\"rgb(0,0,0)\">4</text></g></g></svg>"
+        },
+        {
+          "name": "Rückseite",
+          "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 196 140\" width=\"196\" height=\"140\" role=\"img\"><g transform=\"matrix(1 0 0 -1 0 140)\"><g transform=\"matrix(0.09878 0 0 0.09878 0 0)\"><path d=\"M0 0 L1984.252 0 L1984.252 1417.323 L0 1417.323 Z\" fill=\"rgb(255,255,255)\" stroke=\"rgb(115,115,115)\" stroke-width=\"6.0742\"/><path d=\"M992.126 114.803 L1411.654 114.803 L1411.654 710.079 L992.126 710.079 Z\" fill=\"rgb(240,240,240)\" stroke=\"rgb(0,0,0)\" stroke-width=\"6.0742\"/><path d=\"M572.598 114.803 L992.126 114.803 L992.126 710.079 L572.598 710.079 Z\" fill=\"rgb(240,240,240)\" stroke=\"rgb(0,0,0)\" stroke-width=\"6.0742\"/><path d=\"M992.126 727.087 L1411.654 727.087 L1411.654 1322.362 L992.126 1322.362 Z\" fill=\"rgb(240,240,240)\" stroke=\"rgb(0,0,0)\" stroke-width=\"6.0742\"/><path d=\"M572.598 727.087 L992.126 727.087 L992.126 1322.362 L572.598 1322.362 Z\" fill=\"rgb(240,240,240)\" stroke=\"rgb(0,0,0)\" stroke-width=\"6.0742\"/><path d=\"M572.598 114.803 L1411.654 114.803\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"6.0742\"/><path d=\"M572.598 710.079 L1411.654 710.079\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"6.0742\"/><path d=\"M572.598 727.087 L1411.654 727.087\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"6.0742\"/><path d=\"M572.598 1322.362 L1411.654 1322.362\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"6.0742\"/><path d=\"M572.598 114.803 L572.598 710.079\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"6.0742\"/><path d=\"M572.598 727.087 L572.598 1322.362\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"6.0742\"/><path d=\"M992.126 114.803 L992.126 710.079\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"6.0742\"/><path d=\"M992.126 727.087 L992.126 1322.362\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"6.0742\"/><path d=\"M1411.654 114.803 L1411.654 710.079\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"6.0742\"/><path d=\"M1411.654 727.087 L1411.654 1322.362\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"6.0742\"/><path d=\"M1425.827 718.583 L558.425 718.583\" fill=\"none\" stroke=\"rgb(0,77,191)\" stroke-width=\"6.0742\" stroke-dasharray=\"40.4949 25.3093\"/><path d=\"M992.126 103.465 L992.126 718.583\" fill=\"none\" stroke=\"rgb(0,77,191)\" stroke-width=\"6.0742\" stroke-dasharray=\"40.4949 25.3093\"/><path d=\"M992.126 718.583 L992.126 1333.701\" fill=\"none\" stroke=\"rgb(0,77,191)\" stroke-width=\"6.0742\" stroke-dasharray=\"40.4949 25.3093\"/><text transform=\"translate(1201.89 380.551) scale(1 -1)\" font-family=\"sans-serif\" font-size=\"91.1136\" text-anchor=\"middle\" fill=\"rgb(0,0,0)\">15</text><text transform=\"translate(782.362 380.551) scale(1 -1)\" font-family=\"sans-serif\" font-size=\"91.1136\" text-anchor=\"middle\" fill=\"rgb(0,0,0)\">2</text><text transform=\"translate(1201.89 1056.614) scale(1 -1) rotate(-180)\" font-family=\"sans-serif\" font-size=\"91.1136\" text-anchor=\"middle\" fill=\"rgb(0,0,0)\">14</text><text transform=\"translate(782.362 1056.614) scale(1 -1) rotate(-180)\" font-family=\"sans-serif\" font-size=\"91.1136\" text-anchor=\"middle\" fill=\"rgb(0,0,0)\">3</text></g></g></svg>"
+        }
+      ]
+    },
+    {
+      "label": "L1-S2",
+      "layout": "Layout 0",
+      "part": "Inhalt",
+      "work_style": "Schön- und Widerdruck",
+      "copies": 1,
+      "run_length": 102,
+      "yield_per_sheet": 1,
+      "side_count": 2,
+      "sides": [
+        {
+          "name": "Vorderseite",
+          "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 196 140\" width=\"196\" height=\"140\" role=\"img\"><g transform=\"matrix(1 0 0 -1 0 140)\"><g transform=\"matrix(0.09878 0 0 0.09878 0 0)\"><path d=\"M0 0 L1984.252 0 L1984.252 1417.323 L0 1417.323 Z\" fill=\"rgb(255,255,255)\" stroke=\"rgb(115,115,115)\" stroke-width=\"6.0742\"/><path d=\"M572.598 114.803 L992.126 114.803 L992.126 710.079 L572.598 710.079 Z\" fill=\"rgb(240,240,240)\" stroke=\"rgb(0,0,0)\" stroke-width=\"6.0742\"/><path d=\"M992.126 114.803 L1411.654 114.803 L1411.654 710.079 L992.126 710.079 Z\" fill=\"rgb(240,240,240)\" stroke=\"rgb(0,0,0)\" stroke-width=\"6.0742\"/><path d=\"M572.598 727.087 L992.126 727.087 L992.126 1322.362 L572.598 1322.362 Z\" fill=\"rgb(240,240,240)\" stroke=\"rgb(0,0,0)\" stroke-width=\"6.0742\"/><path d=\"M992.126 727.087 L1411.654 727.087 L1411.654 1322.362 L992.126 1322.362 Z\" fill=\"rgb(240,240,240)\" stroke=\"rgb(0,0,0)\" stroke-width=\"6.0742\"/><path d=\"M572.598 114.803 L1411.654 114.803\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"6.0742\"/><path d=\"M572.598 710.079 L1411.654 710.079\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"6.0742\"/><path d=\"M572.598 727.087 L1411.654 727.087\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"6.0742\"/><path d=\"M572.598 1322.362 L1411.654 1322.362\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"6.0742\"/><path d=\"M572.598 114.803 L572.598 710.079\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"6.0742\"/><path d=\"M572.598 727.087 L572.598 1322.362\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"6.0742\"/><path d=\"M992.126 114.803 L992.126 710.079\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"6.0742\"/><path d=\"M992.126 727.087 L992.126 1322.362\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"6.0742\"/><path d=\"M1411.654 114.803 L1411.654 710.079\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"6.0742\"/><path d=\"M1411.654 727.087 L1411.654 1322.362\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"6.0742\"/><path d=\"M558.425 718.583 L1425.827 718.583\" fill=\"none\" stroke=\"rgb(0,77,191)\" stroke-width=\"6.0742\" stroke-dasharray=\"40.4949 25.3093\"/><path d=\"M992.126 103.465 L992.126 718.583\" fill=\"none\" stroke=\"rgb(0,77,191)\" stroke-width=\"6.0742\" stroke-dasharray=\"40.4949 25.3093\"/><path d=\"M992.126 718.583 L992.126 1333.701\" fill=\"none\" stroke=\"rgb(0,77,191)\" stroke-width=\"6.0742\" stroke-dasharray=\"40.4949 25.3093\"/><text transform=\"translate(782.362 380.551) scale(1 -1)\" font-family=\"sans-serif\" font-size=\"91.1136\" text-anchor=\"middle\" fill=\"rgb(0,0,0)\">12</text><text transform=\"translate(1201.89 380.551) scale(1 -1)\" font-family=\"sans-serif\" font-size=\"91.1136\" text-anchor=\"middle\" fill=\"rgb(0,0,0)\">5</text><text transform=\"translate(782.362 1056.614) scale(1 -1) rotate(-180)\" font-family=\"sans-serif\" font-size=\"91.1136\" text-anchor=\"middle\" fill=\"rgb(0,0,0)\">9</text><text transform=\"translate(1201.89 1056.614) scale(1 -1) rotate(-180)\" font-family=\"sans-serif\" font-size=\"91.1136\" text-anchor=\"middle\" fill=\"rgb(0,0,0)\">8</text></g></g></svg>"
+        },
+        {
+          "name": "Rückseite",
+          "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 196 140\" width=\"196\" height=\"140\" role=\"img\"><g transform=\"matrix(1 0 0 -1 0 140)\"><g transform=\"matrix(0.09878 0 0 0.09878 0 0)\"><path d=\"M0 0 L1984.252 0 L1984.252 1417.323 L0 1417.323 Z\" fill=\"rgb(255,255,255)\" stroke=\"rgb(115,115,115)\" stroke-width=\"6.0742\"/><path d=\"M992.126 114.803 L1411.654 114.803 L1411.654 710.079 L992.126 710.079 Z\" fill=\"rgb(240,240,240)\" stroke=\"rgb(0,0,0)\" stroke-width=\"6.0742\"/><path d=\"M572.598 114.803 L992.126 114.803 L992.126 710.079 L572.598 710.079 Z\" fill=\"rgb(240,240,240)\" stroke=\"rgb(0,0,0)\" stroke-width=\"6.0742\"/><path d=\"M992.126 727.087 L1411.654 727.087 L1411.654 1322.362 L992.126 1322.362 Z\" fill=\"rgb(240,240,240)\" stroke=\"rgb(0,0,0)\" stroke-width=\"6.0742\"/><path d=\"M572.598 727.087 L992.126 727.087 L992.126 1322.362 L572.598 1322.362 Z\" fill=\"rgb(240,240,240)\" stroke=\"rgb(0,0,0)\" stroke-width=\"6.0742\"/><path d=\"M572.598 114.803 L1411.654 114.803\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"6.0742\"/><path d=\"M572.598 710.079 L1411.654 710.079\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"6.0742\"/><path d=\"M572.598 727.087 L1411.654 727.087\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"6.0742\"/><path d=\"M572.598 1322.362 L1411.654 1322.362\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"6.0742\"/><path d=\"M572.598 114.803 L572.598 710.079\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"6.0742\"/><path d=\"M572.598 727.087 L572.598 1322.362\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"6.0742\"/><path d=\"M992.126 114.803 L992.126 710.079\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"6.0742\"/><path d=\"M992.126 727.087 L992.126 1322.362\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"6.0742\"/><path d=\"M1411.654 114.803 L1411.654 710.079\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"6.0742\"/><path d=\"M1411.654 727.087 L1411.654 1322.362\" fill=\"none\" stroke=\"rgb(204,0,0)\" stroke-width=\"6.0742\"/><path d=\"M1425.827 718.583 L558.425 718.583\" fill=\"none\" stroke=\"rgb(0,77,191)\" stroke-width=\"6.0742\" stroke-dasharray=\"40.4949 25.3093\"/><path d=\"M992.126 103.465 L992.126 718.583\" fill=\"none\" stroke=\"rgb(0,77,191)\" stroke-width=\"6.0742\" stroke-dasharray=\"40.4949 25.3093\"/><path d=\"M992.126 718.583 L992.126 1333.701\" fill=\"none\" stroke=\"rgb(0,77,191)\" stroke-width=\"6.0742\" stroke-dasharray=\"40.4949 25.3093\"/><text transform=\"translate(1201.89 380.551) scale(1 -1)\" font-family=\"sans-serif\" font-size=\"91.1136\" text-anchor=\"middle\" fill=\"rgb(0,0,0)\">11</text><text transform=\"translate(782.362 380.551) scale(1 -1)\" font-family=\"sans-serif\" font-size=\"91.1136\" text-anchor=\"middle\" fill=\"rgb(0,0,0)\">6</text><text transform=\"translate(1201.89 1056.614) scale(1 -1) rotate(-180)\" font-family=\"sans-serif\" font-size=\"91.1136\" text-anchor=\"middle\" fill=\"rgb(0,0,0)\">10</text><text transform=\"translate(782.362 1056.614) scale(1 -1) rotate(-180)\" font-family=\"sans-serif\" font-size=\"91.1136\" text-anchor=\"middle\" fill=\"rgb(0,0,0)\">7</text></g></g></svg>"
+        }
+      ]
+    }
+  ],
+  "signatures": [
+    {
+      "number": 1,
+      "part": "Inhalt",
+      "sheet": "L1-S1",
+      "fold_scheme": "fold.f8",
+      "pages": "1–4, 13–16",
+      "blanks": 0
+    },
+    {
+      "number": 2,
+      "part": "Inhalt",
+      "sheet": "L1-S2",
+      "fold_scheme": "fold.f8",
+      "pages": "5–12",
+      "blanks": 0
+    }
+  ],
+  "cut_plans": [
+    {
+      "sheets": "L1-S1, L1-S2",
+      "cuts": 4,
+      "turns": 1
+    }
+  ],
+  "issues": [],
+  "stats": {
+    "sheets": 2,
+    "plates": 4,
+    "sides": 4,
+    "utilization": "35.5 %",
+    "waste": "0.45 m²",
+    "cuts": 8,
+    "blank_pages": 0,
+    "signatures": 2
+  },
+  "costs": null,
+  "sources": [
+    {
+      "name": "source.pdf",
+      "pages": 16,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  ]
+}

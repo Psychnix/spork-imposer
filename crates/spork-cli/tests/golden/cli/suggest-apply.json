@@ -1,0 +1,37 @@
+{
+  "exit_code": 0,
+  "stdout": {
+    "command": "suggest",
+    "exit_code": 0,
+    "files": [
+      {
+        "kind": "job",
+        "path": "sug.spork",
+        "sha256": "<varies>"
+      }
+    ],
+    "issues": [],
+    "ok": true,
+    "status": "ok",
+    "suggestions": [
+      {
+        "forms": 2,
+        "index": 100,
+        "plates": 0,
+        "press": "Digital SRA3 32 × 45",
+        "press_sheets": 7,
+        "rank": 1,
+        "reason": "Einzige gültige Variante",
+        "scheme": "Einbruch 4-seitig",
+        "sheet_format": "SRA3 32 × 45 cm",
+        "sheet_size_mm": [
+          320.0,
+          450.0
+        ],
+        "sheets": 1,
+        "utilization": 0.432,
+        "work_style": "work_and_back"
+      }
+    ]
+  }
+}
