@@ -1,0 +1,221 @@
+{
+  "schema_version": 1,
+  "id": "template.flyer-folded",
+  "name": "Falzflyer",
+  "job": {
+    "schema_version": 1,
+    "id": "70000005-0000-4000-8000-000000000001",
+    "meta": {
+      "name": "Falzflyer",
+      "customer": "",
+      "order_number": "",
+      "notes": "",
+      "tags": []
+    },
+    "sources": [],
+    "pages": [],
+    "products": [
+      {
+        "id": "70000005-0000-4000-8000-000000000005",
+        "name": "Falzflyer",
+        "kind": {
+          "kind": "folded",
+          "fold": "fold.zigzag-6"
+        },
+        "finished_size": {
+          "kind": "fixed",
+          "size": {
+            "w": "99mm",
+            "h": "210mm"
+          }
+        },
+        "binding": {
+          "kind": "none"
+        },
+        "reading_direction": "ltr",
+        "spine": {
+          "kind": "auto",
+          "allowance": "0mm"
+        },
+        "parts": [
+          {
+            "id": "70000005-0000-4000-8000-00000000000a",
+            "name": "Montageseiten",
+            "kind": "flat",
+            "pages": []
+          }
+        ]
+      }
+    ],
+    "layouts": [
+      {
+        "id": "70000005-0000-4000-8000-000000000014",
+        "name": "Montage",
+        "parts": [
+          "70000005-0000-4000-8000-00000000000a"
+        ],
+        "sheet": {
+          "press": "press.digital-32x45",
+          "orientation": "portrait",
+          "sheet_size": {
+            "kind": "fixed",
+            "size": {
+              "w": "320mm",
+              "h": "450mm"
+            }
+          },
+          "work_style": "work_and_back",
+          "grain": "long",
+          "gripper": "0pt",
+          "side_lay": "left"
+        },
+        "generator": {
+          "kind": "step_repeat",
+          "rows": "auto",
+          "cols": 1,
+          "slot_size": {
+            "w": "297mm",
+            "h": "210mm"
+          },
+          "rotation": {
+            "kind": "fixed",
+            "rotation": 0
+          },
+          "spacing": {
+            "kind": "gutters",
+            "h": "0mm",
+            "v": "0mm"
+          },
+          "front": {
+            "kind": "same_page"
+          },
+          "back": {
+            "kind": "duplex_pairs"
+          },
+          "fill_last_sheet": "blank"
+        },
+        "assignment": {
+          "rules": []
+        },
+        "marks": [],
+        "gutters": {
+          "between_columns": "0pt",
+          "between_rows": "0pt"
+        },
+        "creep": {
+          "method": {
+            "kind": "off"
+          },
+          "amount": {
+            "kind": "from_paper",
+            "factor": 1.0,
+            "model": "linear"
+          }
+        },
+        "alignment": {
+          "kind": "center"
+        },
+        "overrides": []
+      }
+    ],
+    "mark_sets": [
+      "markset.digital"
+    ],
+    "output": {
+      "standard": "pdf_x4",
+      "file_name": "{job.name}.pdf",
+      "split": "single",
+      "marks_layer": true,
+      "separate_variable_data": false
+    },
+    "exports": {},
+    "overrides": {}
+  },
+  "parameters": [
+    {
+      "name": "fold",
+      "label": "Falzart",
+      "kind": "asset",
+      "default": "fold.zigzag-6",
+      "bindings": [
+        {
+          "target": {
+            "kind": "product",
+            "id": "70000005-0000-4000-8000-000000000005"
+          },
+          "pointer": "/kind/fold"
+        }
+      ]
+    },
+    {
+      "name": "sheet",
+      "label": "Druckbogen",
+      "kind": "choice",
+      "default": {
+        "h": "450mm",
+        "w": "320mm"
+      },
+      "choices": [
+        {
+          "h": "450mm",
+          "w": "320mm"
+        },
+        {
+          "h": "483mm",
+          "w": "330mm"
+        },
+        {
+          "h": "488mm",
+          "w": "330mm"
+        },
+        {
+          "h": "700mm",
+          "w": "500mm"
+        },
+        {
+          "h": "740mm",
+          "w": "520mm"
+        },
+        {
+          "h": "900mm",
+          "w": "640mm"
+        },
+        {
+          "h": "1000mm",
+          "w": "700mm"
+        },
+        {
+          "h": "1020mm",
+          "w": "720mm"
+        }
+      ],
+      "bindings": [
+        {
+          "target": {
+            "kind": "layout",
+            "id": "70000005-0000-4000-8000-000000000014"
+          },
+          "pointer": "/sheet/sheet_size/size"
+        }
+      ]
+    },
+    {
+      "name": "marks",
+      "label": "Markensatz",
+      "kind": "asset",
+      "default": "markset.digital",
+      "bindings": [
+        {
+          "target": {
+            "kind": "job"
+          },
+          "pointer": "/mark_sets/0"
+        }
+      ]
+    }
+  ],
+  "input_mapping": {
+    "rules": []
+  },
+  "auto_layout": false
+}
