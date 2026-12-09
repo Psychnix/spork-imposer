@@ -36,4 +36,8 @@ Beispiel: `SPORK1;doc=a7-bleed2;p=3;n=4`.
 
 ## Herkunft
 
-Alle Inhalte sind synthetisch und vom Generator selbst erzeugt. Es wird kein Fremdmaterial (Schriften, Bilder, Beispieldateien) verwendet.
+Alle PDF-Fixtures sind synthetisch und vom Generator selbst erzeugt. Es wird kein Fremdmaterial (Schriften, Bilder, Beispieldateien) verwendet. Einzige Ausnahme ist die Falzschema-Tabelle (siehe unten).
+
+## Falzschema-Katalog (`folds/jdf-catalog.json`)
+
+Orakel für die Falzsimulation (Plan 5.3 Punkt 6): Seitenzahlen und Kopfrichtungen der Schemata F2-1 bis F64-2 aus den Paginierungszeichnungen im Anhang „Pagination Catalog“ der CIP4 JDF Specification (github.com/cip4/JDF-Specification, Commit `721b157a`, `FrameMaker/Graphics/common/appendix/Pagination_F*.ai`). Übernommen sind nur die Zahlen und die Ausrichtung der Seitenzahlen je Zelle (Tatsachen), keine Zeichnungen, Texte oder Code. Die Tabelle wird nur von Tests gelesen und nicht ins Programm eingebettet; sie liegt bewusst nicht unter `resources/library`, weil die eingebaute Bibliothek dort jede JSON-Datei als Vorlage lädt. Die Konsistenzprüfung steht in `crates/spork-library/tests/jdf_catalog.rs`. Das Quell-Repository enthält keine Lizenzdatei.
