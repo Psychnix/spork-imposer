@@ -118,7 +118,11 @@ pub(crate) fn source_url(doc: &SourceDoc) -> String {
     if let Some(rel) = &doc.path_rel {
         return encode_path(&rel.replace('\\', "/"));
     }
-    let path = &doc.path_abs;
+    absolute_url(&doc.path_abs)
+}
+
+/// A `file://` URL of an absolute path (Unix, Windows drive or UNC).
+pub(crate) fn absolute_url(path: &str) -> String {
     let bytes = path.as_bytes();
     let windows_drive = bytes.len() >= 3
         && bytes[0].is_ascii_alphabetic()
@@ -135,7 +139,7 @@ pub(crate) fn source_url(doc: &SourceDoc) -> String {
     }
 }
 
-fn encode_path(path: &str) -> String {
+pub(crate) fn encode_path(path: &str) -> String {
     let mut out = String::with_capacity(path.len());
     for b in path.bytes() {
         if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~' | b'/' | b':') {

@@ -4059,6 +4059,7 @@ dependencies = [
  "serde_json",
  "spork-data",
  "spork-engine",
+ "spork-exports",
  "spork-expr",
  "spork-geom",
  "spork-i18n",

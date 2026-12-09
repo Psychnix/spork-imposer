@@ -219,7 +219,11 @@ fn describe(outcome: &mut Outcome, written: &Written) {
 /// # Errors
 /// See spec `cli` 2.
 pub fn run_export_data(ctx: &Ctx, args: &ExportDataArgs) -> Result<Outcome, Failure> {
-    let selection = ExportSelection::new(&args.flags, args.output.clone())?;
+    let stem = args
+        .job
+        .file_stem()
+        .map_or_else(|| "job".to_owned(), |s| s.to_string_lossy().into_owned());
+    let selection = ExportSelection::new(&args.flags, args.output.clone(), &stem)?;
     let (prepared, planned) = load_and_plan(
         ctx,
         &Inputs {
@@ -242,15 +246,30 @@ pub fn run_export_data(ctx: &Ctx, args: &ExportDataArgs) -> Result<Outcome, Fail
     if has_errors(&issues) {
         return Err(Failure::check(issues));
     }
-    // The PDFs only for the exports that contain them.
+    // The PDFs only for the package that holds them: alone in a temporary folder, with other
+    // exports into their folder.
+    let temporary = if selection.needs_pdfs() && selection.kinds.len() == 1 {
+        Some(
+            tempfile::tempdir()
+                .map_err(|e| Failure::io(format!("cannot create a temporary folder: {e}")))?,
+        )
+    } else {
+        None
+    };
     let written = if selection.needs_pdfs() {
-        let out = selection.out.as_deref().filter(|p| p.is_dir());
+        let folder = match (&temporary, &selection.out) {
+            (Some(dir), _) => dir.path().to_path_buf(),
+            (None, Some(out)) => out.clone(),
+            (None, None) => prepared.default_dir.clone(),
+        };
+        std::fs::create_dir_all(&folder)
+            .map_err(|e| Failure::io(format!("cannot create folder {}: {e}", folder.display())))?;
         write_pdfs(
             ctx,
             &prepared,
             &planned,
             Some(&imposed),
-            out,
+            Some(&folder),
             Conflict::of(prepared.job.output.on_conflict),
         )?
     } else {
@@ -271,9 +290,11 @@ pub fn run_export_data(ctx: &Ctx, args: &ExportDataArgs) -> Result<Outcome, Fail
         stats: Some(planned.plan.stats()),
         ..Outcome::default()
     };
+    // PDFs in a temporary folder are only inside the package.
     outcome.files = written
         .files
         .iter()
+        .filter(|_| temporary.is_none())
         .map(|f| f.report.clone())
         .chain(exported.files)
         .collect();

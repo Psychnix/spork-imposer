@@ -2,7 +2,7 @@
   "exit_code": 2,
   "stdout": {
     "command": "export-data",
-    "error": "exports are not wired yet: export-data has nothing to write",
+    "error": "select at least one export, e.g. --jdf, --xjdf, --cip3, --cut-csv, --report or --proof-reader",
     "exit_code": 2,
     "files": [],
     "issues": [],

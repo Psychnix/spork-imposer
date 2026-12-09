@@ -60,10 +60,16 @@ fn run_in(dir: &Path, args: &[&str]) -> Output {
         .expect("run spork")
 }
 
-fn temp_dir(name: &str) -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+/// The folder a case runs in.
+fn run_dir(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
         .join("cli-golden")
-        .join(name);
+        .join(name)
+}
+
+/// The folder a case runs in, emptied.
+fn temp_dir(name: &str) -> PathBuf {
+    let dir = run_dir(name);
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("temp dir");
     dir
@@ -252,13 +258,13 @@ fn execute(case: &Case<'_>) -> Option<Value> {
     Some(json!({ "exit_code": code, "stdout": stdout }))
 }
 
-/// Hides what depends on the machine: the hashes of job files (they name the folder of the run)
-/// and of PNG files (they depend on the PDFium build).
+/// Hides what depends on the machine: the hashes of job files and XJDF packages (they name
+/// the folder of the run) and of PNG files (they depend on the PDFium build).
 fn mask(value: &mut Value) {
     if let Some(files) = value.get_mut("files").and_then(Value::as_array_mut) {
         for file in files {
             let kind = file.get("kind").and_then(Value::as_str).unwrap_or("");
-            if matches!(kind, "job" | "png")
+            if matches!(kind, "job" | "png" | "zip")
                 && let Some(entry) = file.as_object_mut()
             {
                 entry.insert("sha256".into(), json!("<varies>"));
@@ -477,18 +483,96 @@ fn impose_variable_data() {
 }
 
 #[test]
-fn export_data_is_a_stub_with_exit_code_2() {
+fn impose_with_job_exports() {
+    // `job.exports` switches on JDF, CIP3, SVG cut data and the HTML report; they are written
+    // next to the PDF and named by their templates.
     golden(
         &Case::new(
-            "export-data-stub",
+            "impose-job-exports",
+            &[
+                "--json",
+                "impose",
+                "job.spork",
+                "--set",
+                r#"/exports/jdf={"version":"jdf17","file_name":"{job.name}.jdf"}"#,
+                "--set",
+                r#"/exports/cip3={"file_name":"{job.name}.ppf"}"#,
+                "--set",
+                r#"/exports/cut_data={"format":"svg","file_name":"{job.name}-cut.svg"}"#,
+                "--set",
+                r#"/exports/report={"file_name":"{job.name}-bericht.html"}"#,
+                "-o",
+                "out/",
+            ],
+        )
+        .setup(booklet_job()),
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// export-data
+
+#[test]
+fn export_data_every_format() {
+    golden(
+        &Case::new(
+            "export-data-all",
             &[
                 "--json",
                 "export-data",
                 "job.spork",
+                "--jdf",
+                "--xjdf",
+                "--cip3",
+                "--cut-csv",
+                "--cut-dxf",
+                "--cut-svg",
+                "--cut-plan",
                 "--report",
+                "--report-html",
+                "--proof-reader",
+                "--proof-scheme",
+                "--proof-dummy",
                 "-o",
                 "out/",
             ],
+        )
+        .setup(booklet_job()),
+    );
+}
+
+#[test]
+fn export_data_xjdf_package() {
+    // One file: `-o` names it, its folder is created.
+    golden(
+        &Case::new(
+            "export-data-xjdf-zip",
+            &[
+                "--json",
+                "export-data",
+                "job.spork",
+                "--xjdf-zip",
+                "--jdf-version",
+                "2.1",
+                "-o",
+                "out/paket.zip",
+            ],
+        )
+        .setup(booklet_job()),
+    );
+    let package =
+        fs::read(run_dir("export-data-xjdf-zip").join("out/paket.zip")).expect("read package");
+    let contains = |name: &str| package.windows(name.len()).any(|w| w == name.as_bytes());
+    assert!(package.starts_with(b"PK\x03\x04"), "no ZIP file");
+    assert!(contains("job.xjdf") && contains("Broschüre.pdf"));
+}
+
+#[test]
+fn export_data_without_a_format_is_exit_code_2() {
+    golden(
+        &Case::new(
+            "export-data-none",
+            &["--json", "export-data", "job.spork", "-o", "out/"],
         )
         .setup(booklet_job())
         .code(2),

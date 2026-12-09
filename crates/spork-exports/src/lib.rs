@@ -74,6 +74,55 @@ pub struct Export {
     pub issues: Vec<Issue>,
 }
 
+/// The path by which a file in the folder `base` reaches `target`, with `/` between the parts
+/// and `..` for each level up, when both share a folder below the root (on Windows: the same
+/// drive and a folder below it); `None` otherwise. Give both paths absolute, or both relative
+/// to the same folder; nothing is looked up on disk.
+#[must_use]
+pub fn relative_path(target: &std::path::Path, base: &std::path::Path) -> Option<String> {
+    use std::path::Component;
+    let target: Vec<Component<'_>> = target
+        .components()
+        .filter(|c| *c != Component::CurDir)
+        .collect();
+    let base: Vec<Component<'_>> = base
+        .components()
+        .filter(|c| *c != Component::CurDir)
+        .collect();
+    let common = target.iter().zip(&base).take_while(|(a, b)| a == b).count();
+    let anchored = |parts: &[Component<'_>]| {
+        parts
+            .iter()
+            .take_while(|c| matches!(c, Component::Prefix(_) | Component::RootDir))
+            .count()
+    };
+    let root = anchored(&target);
+    if root != anchored(&base) || common <= root && root > 0 || common == target.len() {
+        return None;
+    }
+    if base[common..].contains(&Component::ParentDir) {
+        return None;
+    }
+    let mut parts: Vec<String> = vec!["..".to_owned(); base.len() - common];
+    parts.extend(
+        target[common..]
+            .iter()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned()),
+    );
+    Some(parts.join("/"))
+}
+
+/// The URL under which an export in the folder `base` refers to the file `target`: the
+/// [`relative_path`] when there is one, otherwise a `file://` URL of `target`. Space, `%`,
+/// `#`, `?` and non-ASCII characters are percent-encoded.
+#[must_use]
+pub fn file_url(target: &std::path::Path, base: &std::path::Path) -> String {
+    match relative_path(target, base) {
+        Some(rel) => jdf::shared::encode_path(&rel),
+        None => jdf::shared::absolute_url(&target.to_string_lossy()),
+    }
+}
+
 /// Collects `W_EXPORT_INCOMPLETE` findings for one export format, without duplicates.
 #[derive(Clone, Debug)]
 pub(crate) struct Gaps {
@@ -145,5 +194,44 @@ mod tests {
         let (o, i) = OutputRef::find(&outputs, &key(1), Side::Front).expect("found");
         assert_eq!((o.url.as_str(), i), ("b.pdf", 0));
         assert!(OutputRef::find(&outputs, &key(1), Side::Back).is_none());
+    }
+
+    #[test]
+    fn file_urls_are_relative_inside_the_folder() {
+        use std::path::Path;
+        assert_eq!(
+            file_url(Path::new("/out/job 1.pdf"), Path::new("/out")),
+            "job%201.pdf"
+        );
+        assert_eq!(
+            file_url(Path::new("/out/pdf/a.pdf"), Path::new("/out")),
+            "pdf/a.pdf"
+        );
+        assert_eq!(
+            file_url(Path::new("/other/a.pdf"), Path::new("/out")),
+            "file:///other/a.pdf"
+        );
+        assert_eq!(
+            file_url(Path::new("/work/job/src a.pdf"), Path::new("/work/job/out")),
+            "../src%20a.pdf"
+        );
+        assert_eq!(
+            file_url(Path::new("src.pdf"), Path::new("out/pdf")),
+            "../../src.pdf"
+        );
+        assert_eq!(file_url(Path::new("a.pdf"), Path::new("")), "a.pdf");
+    }
+
+    #[test]
+    fn relative_paths_need_a_common_folder() {
+        use std::path::Path;
+        assert_eq!(
+            relative_path(Path::new("/a/b/c.pdf"), Path::new("/a/d/e")).as_deref(),
+            Some("../../b/c.pdf")
+        );
+        assert_eq!(relative_path(Path::new("/x/c.pdf"), Path::new("/a")), None);
+        assert_eq!(relative_path(Path::new("/a"), Path::new("/a")), None);
+        assert_eq!(relative_path(Path::new("a.pdf"), Path::new("../up")), None);
+        assert_eq!(relative_path(Path::new("/a.pdf"), Path::new("rel")), None);
     }
 }

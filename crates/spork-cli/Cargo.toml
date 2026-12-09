@@ -18,6 +18,7 @@ png.workspace = true
 serde_json.workspace = true
 spork-data = { path = "../spork-data" }
 spork-engine = { path = "../spork-engine" }
+spork-exports = { path = "../spork-exports" }
 spork-expr.workspace = true
 spork-geom.workspace = true
 spork-i18n.workspace = true

@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use spork_engine::output::{PlannedFile, file_name, plan_output, press_output};
 use spork_model::compose::{ComposeFile, ComposeRequest, ComposeSource};
-use spork_model::output::FileConflict;
+use spork_model::output::{CutDataFormat, FileConflict};
 use spork_model::{ImposedJob, Issue};
 use spork_pdf::compose::{ComposeError, compose, compose_stream};
 
@@ -21,7 +21,6 @@ pub struct WrittenPdf {
     /// Where it is.
     pub path: PathBuf,
     /// The planned file: key and pages.
-    #[allow(dead_code)] // read by the export wiring
     pub planned: PlannedFile,
     /// The report entry (kind `pdf`, pages, hash).
     pub report: FileReport,
@@ -108,8 +107,8 @@ fn numbered_path(path: &Path, n: u32) -> PathBuf {
 }
 
 /// The paths of the output files: `-o` is the file itself when exactly one file results and
-/// `-o` is no folder, else a folder; without `-o` the files go to `default_dir`. Files that
-/// exist are treated by `conflict`.
+/// `-o` is no folder, else a folder; without `-o` the files go to `default_dir`. The folder is
+/// created when missing. Files that exist are treated by `conflict`.
 ///
 /// # Errors
 /// Exit code 3: a folder that cannot be created, or a file that exists with `Fail`.
@@ -130,15 +129,21 @@ pub fn paths(
         }
         _ => None,
     };
+    let create = |dir: &Path| {
+        if dir.as_os_str().is_empty() {
+            return Ok(());
+        }
+        std::fs::create_dir_all(dir)
+            .map_err(|e| Failure::io(format!("cannot create folder {}: {e}", dir.display())))
+    };
     let mut chosen: Vec<PathBuf> = match as_file {
-        Some(file) => vec![file],
+        Some(file) => {
+            create(file.parent().unwrap_or(Path::new("")))?;
+            vec![file]
+        }
         None => {
             let dir = out.unwrap_or(default_dir);
-            if !dir.as_os_str().is_empty() {
-                std::fs::create_dir_all(dir).map_err(|e| {
-                    Failure::io(format!("cannot create folder {}: {e}", dir.display()))
-                })?;
-            }
+            create(dir)?;
             names.iter().map(|n| dir.join(n)).collect()
         }
     };
@@ -169,6 +174,7 @@ pub fn paths(
     Ok(chosen)
 }
 
+/// The sources of the job as the composition needs them.
 pub fn compose_sources(prepared: &Prepared) -> Vec<ComposeSource> {
     prepared
         .job
@@ -216,7 +222,13 @@ pub fn request(
             })
             .collect(),
         output_intent: None,
-        cut_layer: false,
+        // Cut data as a PDF layer (`job.exports.cut_data`, format `pdf_layer`).
+        cut_layer: prepared
+            .job
+            .exports
+            .cut_data
+            .as_ref()
+            .is_some_and(|c| c.format == CutDataFormat::PdfLayer),
     };
     if imposed.is_none() {
         planned.plan.set_headers(&mut request);
@@ -308,7 +320,8 @@ fn dedup(issues: Vec<Issue>) -> Vec<Issue> {
     seen
 }
 
-fn compose_failure(error: ComposeError) -> Failure {
+/// The exit code of a composition error.
+pub fn compose_failure(error: ComposeError) -> Failure {
     match error {
         ComposeError::Io { .. } | ComposeError::Write(_) => Failure::io(error.to_string()),
         ComposeError::Password(_)
