@@ -4,7 +4,7 @@
 
 ## Aktuell
 - **Meilenstein:** M6a Exporte & CLI (Block A, **Opus**), begonnen 2026-12-09. Danach Vorab-Release 0.1 (nur CLI) für Tester.
-- **Gerade:** Paket für 0.1 (Version, Hinweise für Tester, Vorschau-Ablauf), danach Abnahme von M6a.
+- **Gerade:** Paketbau für 0.1 im PR prüfen (Ablauf „Preview release“ auf allen vier Systemen), danach Abnahme von M6a. Das Tag `v0.1.0` und damit die Vorabversion auf GitHub setzt nur der Projektinhaber frei.
 - **Blockiert:** nichts.
 - **M6a bisher:**
   - 2026-12-09 – Begonnen. M5-Einzelheiten stehen in `docs/status-archive/2026-12-m5.md`.
@@ -18,6 +18,7 @@
   - 2026-12-09 – **Schnittdaten, PPF, Zeichnungen als PDF:** CSV für die Schneidemaschine, DXF R12 (je Bogen oder nebeneinander), SVG je Bogenseite, Schnittplan als Zeichnung, CIP3 PPF 3.0 je Bogen ohne Vorschaubilder. `spork_pdf::drawing::write` schreibt jede Zeichnung als PDF 1.7 mit eingebetteten Teilmengen der mitgelieferten Schriften, ohne Systemschriften, gleiche Bytes auf allen Systemen. PPF setzt Attribute mit `def` und schreibt die Falze als eine Falzfolge wie das `Fold`-Element von JDF (Spec Abschnitt 5).
   - 2026-12-09 – **Faltsimulation = Falzkatalog (9.2 #4):** Test `fold_catalog`: Für alle 87 unterstützten Katalogeinträge findet eine Suche über Falzfolgen eine, deren Simulation die Paginierung genau ergibt (0,1 s). Die Seitenzahlen legen Blatt und Seite jedes Felds im gefalzten Paket fest; das schneidet die Suche nach jedem Bruch ab. Katalog-IDs der eingebauten Schemata nur bei Lage wie in der Katalogzeichnung: `fold.single-4` = F4-2, `fold.zigzag-6` = F6-2 (Spec Exporte Abschnitt 3).
   - 2026-12-09 – **CLI-Befehle:** `impose`, `info`, `suggest`, `render`, `export-data`, `validate`, `template`, `library`, `schema` mit Exit-Codes 0–3 und `--json`; Exporte aus `job.exports` bei `impose`, alle Formate bei `export-data`, Verweise relativ zur Exportdatei. 30 CLI-Golden-Tests, `impose` bytegleich mit dem PDF-Worker.
+  - 2026-12-09 – **Paket 0.1:** Version 0.1.0. Der Ablauf „Preview release“ läuft auch in PRs, die das Paket oder den Ablauf ändern (ohne Veröffentlichung). Seine Paketprüfung legt mit dem gepackten Programm einen Auftrag an und schreibt alle Exporte. Drittsoftware-Hinweise als eine vollständige Seite je Programm (`DRITTSOFTWARE.html`, `DRITTSOFTWARE-render-worker.html`). `LIESMICH.txt` mit Auftrags-, Export- und Proof-Befehlen.
   - 2026-12-09 – **Lockfile:** `serde` 1.0.229 wurde zurückgezogen, `cargo deny` schlug an. Jetzt 1.0.230.
 
 ## Erledigt
