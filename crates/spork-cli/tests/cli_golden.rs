@@ -238,6 +238,7 @@ fn execute(case: &Case<'_>) -> Option<Value> {
     let code = out.status.code().expect("exit code");
     assert_eq!(code, case.code, "{}: stderr:\n{stderr}", case.name);
     let stdout = String::from_utf8_lossy(&out.stdout).replace(&dir.display().to_string(), "<tmp>");
+    let stdout = same_on_every_system(&stdout);
     let stdout = if case.digest_stdout {
         let (sha256, bytes) = sha256_of(stdout.as_bytes()).expect("hash");
         json!({ "sha256": sha256, "bytes": bytes })
@@ -258,11 +259,32 @@ fn execute(case: &Case<'_>) -> Option<Value> {
     Some(json!({ "exit_code": code, "stdout": stdout }))
 }
 
+/// The texts Windows gives for system errors, as the golden files hold them (from Linux).
+fn same_on_every_system(text: &str) -> String {
+    if !cfg!(windows) {
+        return text.to_owned();
+    }
+    text.replace(
+        "The system cannot find the file specified.",
+        "No such file or directory",
+    )
+    .replace(
+        "The system cannot find the path specified.",
+        "No such file or directory",
+    )
+}
+
 /// Hides what depends on the machine: the hashes of job files and XJDF packages (they name
-/// the folder of the run) and of PNG files (they depend on the PDFium build).
+/// the folder of the run) and of PNG files (they depend on the PDFium build). Paths of written
+/// files use `/` as on Linux; Windows writes `\`.
 fn mask(value: &mut Value) {
     if let Some(files) = value.get_mut("files").and_then(Value::as_array_mut) {
         for file in files {
+            if let Some(path) = file.get_mut("path")
+                && let Some(text) = path.as_str()
+            {
+                *path = json!(text.replace('\\', "/"));
+            }
             let kind = file.get("kind").and_then(Value::as_str).unwrap_or("");
             if matches!(kind, "job" | "png" | "zip")
                 && let Some(entry) = file.as_object_mut()
