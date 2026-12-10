@@ -124,6 +124,8 @@ Der Kern führt die Geste als Zustandsautomat `Gesture` mit `press`, `press_rule
 | Messen | Messen | Vorschau mit Maßen (5); Start- und Endpunkt fangen. Die Vorschau bleibt bis zur nächsten Geste. |
 | Pfeiltasten | Auswahl von Nutzen der angezeigten Seite | ein `dispatch` mit `if_revision` wie „Nutzen ziehen“ um 1 Schritt: 0,1 mm (mm, cm), 0,01 in, 1 pt; `Umschalt` ×10. Jeder Tastendruck ist ein Verlaufsschritt. |
 
+Ergänzungen in M8 (Plan 7.5: `Alt`-Ziehen dupliziert, Mitschieben, Raster-Griffe, Inline-Maße) stehen in `ui/canvas.md` 5.3: neue Felder `Context.new_slot_ids` und `Context.push_neighbours`, neue Methode `GutterTarget::commands_for_width`.
+
 ### 8.3 Statusleisten-Hinweise
 Der Kern liefert je Zustand einen Hinweis-Schlüssel (Fluent `canvas-hint-*`, App-Texte): `select` (Klick wählt, Ziehen bewegt, Umschalt fügt hinzu), `slot` (Ziehen verschiebt, Strg ohne Fangen), `gutter` (Ziehen ändert den Steg, Alt beidseitig), `gutter-fixed` (Steg folgt aus anderen Werten), `block`, `mark`, `mark-inspector`, `guide`, `ruler`, `pan`, `zoom`, `measure`, `assign`, `assign-impossible`, `stale` (Auftrag hat sich geändert, Geste abgebrochen), `failed` (letzter Wert ungültig). Die Texte stehen in `resources/i18n/<lang>/canvas.ftl`.
 

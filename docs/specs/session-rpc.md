@@ -8,7 +8,7 @@
 3. **Reihenfolge.** Die Session bearbeitet Anfragen in der Reihenfolge, in der sie ankommen. Die Ereignisse einer Anfrage folgen ihrer Antwort; Ereignisse kommen nie vor der Antwort der Anfrage, die sie ausgelöst hat.
 4. **Den Auftrag ändern nur Befehle** (`Command`, 4.9). Alles andere (Ansichtszustand, Einstellungen, Bibliothek) ändert den Auftrag nie und erzeugt keinen Verlaufseintrag.
 5. **Determinismus (ADR-0016).** Bei gleichem Auftrag, gleicher Analyse, gleicher Bibliothek und gleichem `RenderContext` liefert die Session dieselben Ausschnitte, Byte für Byte. Zeit und Zufall gibt es nur an zwei Stellen: neue IDs (UUID v7) und der `RenderContext` (Abschnitt 6.3).
-6. **Kein Panel greift an der Session vorbei** auf Engine, Dateien oder Worker zu (3.4). Ausnahmen: Dateidialoge des Systems und das Öffnen einer Datei in einer anderen Anwendung.
+6. **Kein Panel greift an der Session vorbei** auf Engine, Dateien oder Worker zu (3.4). Ausnahmen: Dateidialoge des Systems, das Öffnen einer Datei in einer anderen Anwendung und der Kachel-Dienst der App, der Seitenbilder direkt bei den Render-Workern anfordert (Plan 3.3 „Kachel-Weg“, `ui/canvas.md` Abschnitt 3); Pixel gehen nie durch die Session.
 
 ## 2. Nachrichten
 - **`Request`** – Anfrage, Feld `method` mit Parametern in `params`.
@@ -159,8 +159,8 @@ Fehler: `no-such-asset` (unbekannter Verweis), `read-only`, `changed-on-disk`, `
 | `density` | `compact`, `standard` | `standard` |
 | `ui_scale` | 0,8 bis 2,0; Werte außerhalb werden begrenzt | 1,0 |
 | `units` | `mm`, `cm`, `in`, `pt` | `mm` |
-| `keymap` | `standard`, `no_single_keys` oder Pfad einer Keymap-Datei | `standard` |
-| `ruler_origin` | `{ box, corner }` mit `box` = `sheet`, `plate`, `printable` und `corner` = `bottom_left`, `top_left` | `sheet`, `bottom_left` |
+| `keymap` | `standard`, `no_single_keys` oder `{ "file": "<pfad>" }` (Keymap-Datei, relativ zum Konfigurationsordner) | `standard` |
+| `ruler_origin` | `{ area, corner }` mit `area` = `sheet`, `plate`, `printable` und `corner` = `bottom_left`, `top_left` | `sheet`, `bottom_left` |
 | `severity_overrides` | Schweregrad je Meldungscode: `error`, `warning`, `info`, `off` | leer |
 | `check_before_export` | vor dem Export prüfen | an |
 | `history_memory_mb`, `history_max_steps` | Verlaufsgrenzen (4.9) | 256, keine |

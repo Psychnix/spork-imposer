@@ -1,0 +1,288 @@
+# Spec: Dateien, Wiederherstellung, Erst-Start, Hilfe und Datenschutz
+
+> M6b, geschrieben von Opus. Umsetzung in M11 (Sonnet). Grundlage: Plan 3.6, 4.9, 4.10, 7.1 Nr. 8, 7.10; ADR-0012, ADR-0014; Specs `session-rpc.md`, `ui/commands.md`, `ui/shell.md`. Gemeinsame Regeln: `README.md` Abschnitt 3. Anfragen, die der Session in M6b noch fehlen, stehen als Anforderung in Abschnitt 1.3 (A1–A8) und werden in M11 mit Spec-Abschnitt in `session-rpc.md` und Tests ergänzt; L3 und L4 stehen in `commands.md` Abschnitt 14.
+
+## 1. Rahmen
+### 1.1 Ordner
+Die App bestimmt die Ordner mit der Crate `directories` (Qualifier `org`, Organisation `spork-imposer`, Anwendung `spork-imposer`) und nennt sie der Session beim Start.
+| Name | Inhalt | Ort (Beispiel Linux) |
+|---|---|---|
+| `<config>` | `settings.json`, `keymap.json`, `workspaces/*.json` | `~/.config/spork-imposer/` |
+| `<data>` | `library/` (Benutzer-Ebene), `recovery/`, `crash/`, `logs/`, `examples/`, `instance.json` | `~/.local/share/spork-imposer/` |
+| `<cache>` | `tiles/` (Kachel-Cache), `analysis/` (Analyse-Cache der Session), `recent/` (Vorschaubilder zuletzt geöffneter Aufträge) | `~/.cache/spork-imposer/` |
+- Die Einstellungsseite zeigt die drei Orte mit Größe und „Im Ordner zeigen“ (Abschnitt 10).
+- Die App schreibt nur in diese Ordner und in Ziele, die der Benutzer gewählt hat. Auf Dateien des Auftrags greift sie nur über die Session zu (3.6 Sicherheit).
+
+### 1.2 Was diese Spec festlegt
+Öffnen, Speichern und Wiederherstellen von Aufträgen; Sperrdateien; Pakete; Verknüpfungen; Erst-Start und Tour; Hilfe; Diagnose und Fehlermeldung; Caches; Sichern der Einstellungen; Bibliotheksordner; Betriebssystem-Integration; Fehleranzeige.
+
+### 1.3 Anforderungen an die Session (M11)
+| Nr. | Arbeitsschritt | Eingabe | Erwartetes Ergebnis | Abnahmetest |
+|---|---|---|---|---|
+| A1 | Wiederherstellungsdatei schreiben | `write_recovery { doc }`; Ordner über `Session::with_recovery_dir(dir)` | `recovery_written { entry }`; schreibt `<entry>.spork` (wie beim Speichern, mit eingebetteten Presets) und `<entry>.json` (Abschnitt 3.4) atomar; ändert Dokument, Revision und Verlauf nicht. Nach erfolgreichem `save`, `save_as` und `close` löscht die Session den Eintrag des Dokuments selbst | Abschnitt 16 Nr. 3 |
+| A2 | Wiederherstellbares auflisten und öffnen | `list_recovery`, `open_recovery { entry }`, `discard_recovery { entry }` | `recovery { items }` mit den Metadaten; `open_recovery` öffnet den Inhalt als Dokument mit dem Pfad der ursprünglichen Datei (falls vorhanden), ungespeichert, leerem Verlauf; Sperre wie bei `open` (bei `locked`: Dokument ohne Pfad). `discard_recovery` löscht beide Dateien | Nr. 3, 4 |
+| A3 | Einstellungen ergänzen | Felder `autosave_seconds` (Standard 60, 0 = aus, sonst 15–3600), `cache_max_age_days` (30, 0 = ohne Frist), `team_libraries` (Liste `{ path, read_only }`), `reload_changed_sources` (aus), `first_run_done` (aus) | wie die übrigen Felder in `session-rpc.md` Abschnitt 10; `disk_cache_mb = 0` bedeutet „Disk-Cache aus“; beim Start löscht die Session Analysen, die seit `cache_max_age_days` nicht gelesen wurden | Nr. 11, 14 |
+| A4 | Bibliothek neu laden | `set_settings` mit geänderten `team_libraries`; `reload_library` | Session lädt die Bibliothek mit den neuen Ordnern, sendet `library_changed`, rechnet offene Dokumente neu (`session-rpc.md` 9); `library_problems { items }` nennt Dateien, die sich nicht laden ließen (Datei, Grund) | Nr. 15 |
+| A5 | Assets ein- und ausführen | `import_asset { file, layer }`, `export_asset { reference, file }` | Import prüft die Datei wie beim Laden der Bibliothek und speichert sie in der Ebene (`asset_saved`); Export schreibt das Asset als JSON. Vorlagen (`.spork-template`) eingeschlossen | Nr. 15, 16 |
+| A6 | Fehlende Quellen suchen | `find_sources { doc, dir }` | `source_candidates { items: [{ source, path, match }] }` für fehlende und geänderte Quellen; `match` = `same_hash` (gleiche Größe und SHA-256) vor `same_name`; Suche bis Tiefe 3, höchstens 10.000 Dateien, Dateien gleicher Größe werden gehasht | Nr. 7 |
+| A7 | Mehrere Quellen neu verknüpfen | Aufgabe `relink_sources { doc, items: [{ source, file }] }` | wie `replace_source` je Eintrag, aber ein Verlaufsschritt „n Quellen neu verknüpft“ (`history-relink-sources`) | Nr. 7 |
+| A8 | Gleichnamige Datei im Auftragsordner | `check_sources` | fehlt die Datei relativ und absolut, prüft die Session `<Auftragsordner>/<Dateiname>`; stimmt dort die SHA-256, setzt sie im Schritt „Verknüpfungen geprüft“ zusätzlich `/path_abs` und `/path_rel` und meldet `ok` (Reihenfolge nach 4.10: relativ, absolut, gleicher Name im Auftragsordner, dann Dialog) | Nr. 6 |
+
+## 2. Öffnen, Neu, Zuletzt geöffnet
+### 2.1 Öffnen
+- `file.open`, `file.open_recent`, Ablegen einer `.spork`- oder `.sporkpack`-Datei auf das Fenster und Übergabe durch das System (Abschnitt 13) laufen gleich:
+  1. Ist die Datei schon offen (gleicher kanonischer Pfad in `list_documents`), wechselt die App nur zum Tab.
+  2. `open { path, read_only: false, take_over_lock: false }`.
+  3. Erfolg: neues Dokument-Tab, Arbeitsbereich-Zustand aus `workspace-state/<job-id>.json` (`session-rpc.md` 7.1), dann `check_sources` (Abschnitt 6), Eintrag in `settings.recent_files` (2.3).
+  4. Fehler `locked` → Abschnitt 4. `load-failed` → Fehlerseite im Tab (Abschnitt 14) mit der technischen Meldung (Zeile und Spalte, falls bekannt) und „Erneut versuchen“, „Tab schließen“. `io` → Toast.
+- **Migration:** War die Datei in einem älteren Format (`migrated_from`), zeigt eine Hinweisleiste „Datei im Format <n> geöffnet. Beim Speichern wird sie im aktuellen Format geschrieben.“ (`ui-file-migrated`). Das Dokument gilt als ungespeichert.
+- **Strukturprüfung:** Meldungen aus `open` erscheinen im Prüfungen-Panel; sie verhindern das Öffnen nicht.
+
+### 2.2 Neu
+- `file.new` nach `commands.md` 3. Neue Dokumente heißen nach `ui-untitled` mit laufender Nummer („Unbenannt 2“).
+- Ablegen von PDF- oder Bilddateien auf das Fenster: mit aktivem Dokument `add_sources` in dieses (Quellen-Panel, `panels-core.md` 2); ohne Dokument `file.new` und dann `add_sources`, Schnellstart offen (7.8).
+
+### 2.3 Zuletzt geöffnet
+- **Liste:** `settings.recent_files`, höchstens 20 kanonische Pfade, neueste zuerst. Die App setzt sie nach jedem erfolgreichen `open`, `save_as` und `open_recovery` mit Pfad (vorne einfügen, Dubletten entfernen, kürzen) und sendet `set_settings`.
+- **Anzeige** (Untermenü und Arbeitsbereich Start, `panels-core.md` 12.1): Name, Ordner (gekürzt in der Mitte), Änderungszeit der Datei, Vorschaubild. Fehlt die Datei: ausgegraut mit „nicht gefunden“ und Aktion „Aus der Liste entfernen“.
+- **Vorschaubild:**
+  - Entsteht in der App nach jedem `document_saved` und beim Schließen eines gespeicherten Dokuments: erster Bogen des ersten Layouts, Vorderseite, mit den Kacheln der niedrigsten Stufe (128 px) im Canvas-Renderer gezeichnet, höchstens 320 × 200 px, PNG.
+  - Ort: `<cache>/recent/<blake3(kanonischer Pfad), 16 Hex-Zeichen>.png`. Es liegt im Cache, nicht im Auftrag, damit die Auftragsdatei unverändert bleibt.
+  - Fehlt es (neuer Rechner, Cache geleert), steht das Pictogramm des Generators da. „Cache leeren“ löscht die Bilder; die Frist aus `cache_max_age_days` gilt auch für sie.
+- „Liste leeren“ am Ende des Untermenüs leert `recent_files` und die Vorschaubilder.
+
+## 3. Speichern, Autosave, Wiederherstellung
+### 3.1 Speichern
+| Fall | Ablauf |
+|---|---|
+| `file.save` mit Pfad | `save { doc, force: false }` → Antwort `saved { path, issues }`; `issues` (Presets, die sich nicht einbetten ließen) als Toast mit Link zum Prüfungen-Panel |
+| ohne Pfad (`no-path`) | wie `file.save_as` |
+| `read-only` | Hinweisleiste „Schreibgeschützt geöffnet“ mit „Speichern unter…“ |
+| `changed-on-disk` | Hinweisleiste im Dokument: „Die Datei wurde außerhalb dieses Fensters geändert.“ Aktionen: „Speichern unter…“, „Überschreiben“ (modale Bestätigung, weil fremde Änderungen verloren gehen; danach `save { force: true }`), „Abbrechen“ |
+| `file.save_as` | Systemdialog, Vorschlag `<Auftragsname>.spork` im Ordner der bisherigen Datei → `save_as { doc, path }`; `locked` am Ziel → Toast „Die Zieldatei ist bei <user> auf <host> geöffnet.“ |
+- Gespeichert wird atomar (temporäre Datei, dann umbenennen; die Session tut das). Der Punkt ● im Dokument-Tab zeigt ungespeicherte Änderungen (`is_dirty`).
+- **Schließen mit ungespeicherten Änderungen:** modale Rückfrage nach `commands.md` `file.close` (eine der drei Ausnahmen aus 7.1 Nr. 8). Beim Beenden eine Rückfrage für alle Dokumente mit Liste und Häkchen je Dokument.
+
+### 3.2 Autosave
+- Die App sendet `write_recovery { doc }` (A1) für jedes Dokument, wenn alle Bedingungen gelten:
+  - `settings.autosave_seconds` > 0 und seit dem letzten Schreiben dieses Dokuments mindestens so viele Sekunden vergangen;
+  - das Dokument ist ungespeichert und seine Revision ist eine andere als beim letzten Schreiben;
+  - keine Transaktion ist offen (eine Geste wird nicht mitten im Ziehen gesichert; das Schreiben folgt nach `commit_tx` oder `cancel_tx`).
+- Autosave schreibt nie in die Auftragsdatei des Benutzers, nur in `<data>/recovery/`.
+- Der Takt läuft in der App (Systemzeit ist hier erlaubt, ADR-0016 gilt für Modell und Engine). Ein Fehler beim Schreiben erscheint einmal je Dokument als Toast und wird beim nächsten Takt erneut versucht.
+
+### 3.3 Absturz
+- **Panic-Hook** (App-Hauptprogramm, vor dem Fenster gesetzt): schreibt `<data>/crash/crash-<unix-sekunden>-<pid>.txt` mit Programmversion, Commit, Betriebssystem und Version, Name des Threads, Panic-Meldung und Backtrace (`std::backtrace::Backtrace::force_capture`), leert die Log-Puffer und beendet das Programm wie ohne Hook. Die Datei enthält keine Umgebungsvariablen und keine Programmargumente.
+- **Laufmarke:** Beim Start schreibt die App `<data>/instance.json` (`pid`, `host`, Startzeit, Version) und löscht sie beim regulären Beenden. Findet sie beim Start eine Marke, deren Prozess auf diesem Rechner nicht mehr läuft, endete der letzte Lauf unerwartet.
+- Abstürze von Workern behandelt die Session (`worker-crashed`, `session-rpc.md` 8.3); sie beenden die App nicht.
+
+### 3.4 Wiederherstellung beim Start
+- Einträge in `<data>/recovery/`: je Dokument `<entry>.spork` und `<entry>.json` mit `job_id`, `name`, `path` (ursprüngliche Datei oder `null`), `revision`, `written` (Unix-Sekunden), `pid`, `host`, `app_version`. `<entry>` = Job-ID; ein neuer Eintrag desselben Auftrags ersetzt den alten.
+- Beim Start ruft die App `list_recovery` (A2). Einträge eines anderen Rechners oder eines laufenden Prozesses werden nicht angeboten. Einträge älter als 30 Tage löscht die App beim Start ohne Rückfrage.
+- **Anzeige (nicht modal):** Karte „Wiederherstellung“ oben im Arbeitsbereich Start, auch wenn Dateien beim Start übergeben wurden.
+  - Zweck: nach einem Absturz ungesicherte Änderungen zurückholen.
+  - Daten: `list_recovery`; nach unerwartetem Ende zusätzlich der Satz „Spork Imposer wurde unerwartet beendet.“ mit „Diagnosepaket erstellen…“ (Abschnitt 9.1).
+  - Aufbau: je Eintrag Name, ursprünglicher Pfad (oder „nie gespeichert“), Zeit des letzten Sicherns, Vergleich „neuer als die gespeicherte Datei“ bzw. „die gespeicherte Datei ist neuer“ (Änderungszeit der Datei gegen `written`).
+  - Aktionen: „Wiederherstellen“ (`open_recovery`, Dokument ungespeichert; die ursprüngliche Datei bleibt unberührt, bis der Benutzer speichert), „Verwerfen“ (modale Bestätigung, destruktiv; dann `discard_recovery`), „Alle wiederherstellen“, „Alle verwerfen“.
+  - Zustände: keine Einträge → Karte fehlt. Wiederherstellen scheitert (`load-failed`) → Fehlerzeile im Eintrag, „Verwerfen“ bleibt.
+  - Tastatur: Karte in der `F6`-Reihenfolge zuerst; Pfeiltasten wechseln Einträge.
+  - Barrierefreiheit: Rolle „Region“ mit Namen „Wiederherstellung“, Einträge als Liste.
+
+## 4. Sperrdatei
+- Die Session legt beim Öffnen `.<name>.lock` neben die Auftragsdatei (`JobLock`, Inhalt `LockInfo { user, host, pid, since }` und ein Token). Sie entfernt sie beim Schließen, außer jemand hat sie übernommen.
+- **Fehler `locked`:** Statt des Dokuments öffnet ein Tab „<Dateiname> – gesperrt“ mit einer Seite (nicht modal):
+  - Daten: `RpcError.holder` (kann fehlen, wenn die Sperrdatei unlesbar ist).
+  - Aufbau: „Dieser Auftrag ist bei <user> auf <host> seit <Zeit> geöffnet.“; ohne `holder`: „Der Auftrag ist gesperrt; die Sperrdatei ist nicht lesbar.“ Ist `host` dieser Rechner und läuft `pid` nicht mehr: „Die Sperre stammt von einem beendeten Programm auf diesem Rechner.“, dann ist „Sperre übernehmen“ die Hauptschaltfläche.
+  - Aktionen:
+    - „Schreibgeschützt öffnen“ → `open { path, read_only: true }`; im Dokument die Hinweisleiste „Schreibgeschützt geöffnet – bei <user> auf <host> in Bearbeitung“ mit „Speichern unter…“ (legt eine Kopie mit eigener Sperre an).
+    - „Sperre übernehmen“ → modale Bestätigung (destruktiv: „Wenn <user> den Auftrag noch bearbeitet, gehen dessen Änderungen beim nächsten Speichern verloren.“), dann `open { path, take_over_lock: true }`.
+    - „Abbrechen“ schließt den Tab.
+  - Tastatur: Fokus auf „Schreibgeschützt öffnen“; `Esc` = Abbrechen.
+- Ob ein Prozess läuft, prüft die App mit einer Funktion des Systems (`app/src/platform/process.rs`, Windows `OpenProcess`, sonst `kill(pid, 0)`); im Zweifel gilt er als laufend.
+- Schreibgeschützte Dokumente: Regeln aus `README.md` 3.2; `file.save` ist aus, `file.save_as` an.
+
+## 5. Paket (`.sporkpack`)
+### 5.1 Format (4.10)
+ZIP-Datei (ZIP64 ab 4 GiB) mit:
+| Eintrag | Inhalt |
+|---|---|
+| `manifest.json` | `{ "format": "sporkpack", "version": 1, "app": "<version>", "job": "job.spork", "files": [{ "path", "sha256", "size", "role", "ref" }] }`; `role` = `source`, `data`, `mark`, `library`; `ref` = Quellen-ID, `data` oder Pointer der Marke |
+| `job.spork` | der Auftrag mit eingebetteten Presets; `path_rel` jeder Quelle, der Datenquelle und jeder Bild- und PDF-Marke zeigt auf die Datei im Paket |
+| `sources/` | Quelldateien unter ihrem Dateinamen; gleiche Namen bekommen `-2`, `-3` … vor der Endung |
+| `data/` | Datenquelle, falls vorhanden |
+| `marks/` | Dateien von Bild- und PDF-Marken (`Image.path`, `PdfMark.source`) |
+| `library/` | JSON der benutzten Presets (dieselben wie die eingebetteten), damit der Empfänger sie in seine Bibliothek übernehmen kann |
+- Reihenfolge der Einträge: `manifest.json`, `job.spork`, dann alle anderen nach Pfad sortiert. Zeitstempel aller Einträge 1980-01-01 00:00. So ergibt derselbe Stand dieselben Bytes.
+- JSON-Dateien komprimiert (Deflate), PDFs und Bilder gespeichert (bereits komprimiert).
+
+### 5.2 Erstellen (`file.pack`, L3)
+- Systemdialog „Speichern“ mit Vorschlag `<Auftragsname>.sporkpack` → Aufgabe `pack { doc, file, allow_missing: false }`.
+- Gepackt wird der Stand des offenen Dokuments, auch ungespeicherte Änderungen; das Dokument bleibt unverändert.
+- Fehlen Dateien, scheitert die Aufgabe mit `source-missing` und der Liste. Das Aufgaben-Center zeigt sie mit „Ohne fehlende Dateien packen“ (startet mit `allow_missing: true`; das Manifest führt sie mit `"missing": true`).
+- Fortschritt `task-step-pack` (Bytes); Abbrechen hinterlässt keine Datei (temporäre Datei, dann umbenennen).
+
+### 5.3 Öffnen
+- `open { path, unpack_to? }` mit einer `.sporkpack`-Datei. Ziel ohne `unpack_to`: Ordner `<Paketname>` neben dem Paket, existiert er und ist nicht leer: `<Paketname> (2)` usw. Ist der Ort nicht beschreibbar (Fehler `io`), fragt die App mit dem Ordnerdialog und wiederholt mit `unpack_to`.
+- Die Session entpackt in `<ziel>.part`, prüft alles und benennt erst dann in `<ziel>` um; dann öffnet sie `job.spork` wie eine normale Datei (mit Sperre). Der Tab zeigt danach den entpackten Auftrag; das Paket bleibt unverändert.
+- **Schutz beim Entpacken** (das ganze Paket wird vor dem ersten Schreiben geprüft und mit `pack-invalid` abgelehnt, wenn ein Punkt verletzt ist):
+  - Eintragsnamen: UTF-8, relativ, nur `/` als Trenner, keine Komponente `..` oder `.`, kein führender `/`, kein Laufwerksbuchstabe, kein `\`, kein NUL, keine reservierten Windows-Namen (`CON`, `NUL`, `COM1` …), Komponente höchstens 255 Byte.
+  - Keine symbolischen Links und keine Geräte (Unix-Modus im Eintrag).
+  - Nach dem Zusammensetzen liegt jeder Zielpfad im kanonisierten Zielordner.
+  - Nur Einträge, die das Manifest nennt, werden entpackt; andere werden mit Warnung übergangen.
+  - Höchstens 100.000 Einträge; gezählt werden die tatsächlich entpackten Bytes; ein Eintrag mit mehr als dem 1.000-fachen seiner komprimierten Größe bricht ab.
+  - Jede Datei wird gegen `sha256` und `size` im Manifest geprüft; eine Abweichung bricht ab, `<ziel>.part` wird gelöscht.
+- Die Presets aus `library/` übernimmt die App nicht von selbst. Eine Hinweisleiste „Das Paket enthält n Presets“ bietet „In meine Bibliothek übernehmen“ (je Asset `import_asset` in die Benutzer-Ebene, A5; bei gleicher ID: überspringen, ersetzen mit Bestätigung, oder als Kopie mit neuer ID).
+
+## 6. Verknüpfungen
+### 6.1 Prüfen
+- Die App ruft `check_sources { doc }` beim Öffnen, bei `file.check_links` und wenn ein Fenster den Fokus bekommt (je Dokument höchstens alle 5 s). Eine Dateibeobachtung im Hintergrund gibt es nicht (`session-rpc.md` 3).
+- Reihenfolge der Suche: relativ zur Auftragsdatei, absolut, gleicher Dateiname im Auftragsordner (A8), sonst bleibt `missing`.
+- Die Status (`ok`, `missing`, `changed`) zeigt das Quellen-Panel (`panels-core.md` 2). Diese Spec legt die Abläufe fest.
+
+### 6.2 Fehlende Quellen
+- Hinweisleiste im Dokument: „n Quellen fehlen“ mit „Neu verknüpfen…“ (bei einer Quelle) und „Ordner durchsuchen…“.
+- **Neu verknüpfen** (eine Quelle, `file.replace_source` oder Aktion im Quellen-Panel): Systemdialog mit dem bisherigen Dateinamen vorbelegt → `start_task replace_source`. Nach dem Abschluss vergleicht die App mit den alten Werten aus dem Ausschnitt `sources`:
+  - Andere Prüfsumme: Warnung „Die Datei unterscheidet sich vom Original.“ mit beiden Seitenzahlen.
+  - Andere Seitenzahl: Entscheidungsleiste im Quellen-Panel (nicht modal) „Neue Datei hat <n> statt <m> Seiten“:
+    - mehr Seiten: „Seiten anhängen“ → `add_pages` mit den neuen Seiten hinter der letzten Seite dieser Quelle, in deren Teil;
+    - weniger Seiten: „Fehlende Seiten zu Leerseiten machen“ (`set_property` Seite `/kind` = `blank`) oder „Fehlende Seiten entfernen“ (`remove_pages`);
+    - „So lassen“: die Engine meldet die fehlenden Seiten.
+    Jede Wahl ist eine Transaktion `history-source-pages`.
+- **Ordner durchsuchen:** Ordnerdialog → `find_sources { doc, dir }` (A6) → Liste der Treffer je Quelle (Treffer mit gleicher Prüfsumme vorausgewählt, gleiche Namen nicht) → „Verknüpfen“ startet `relink_sources` (A7) mit den gewählten. Quellen ohne Treffer bleiben in der Hinweisleiste.
+
+### 6.3 Geänderte Quellen
+- Hinweisleiste „Quelle <Name> wurde geändert“ mit „Neu laden“ (`replace_source` mit derselben Datei, dann Seitenvergleich wie 6.2) und „Ignorieren“ (bis zur nächsten Änderung der Datei).
+- Mit `settings.reload_changed_sources` startet die App „Neu laden“ selbst und zeigt einen Toast; eine Entscheidung über die Seitenzahl bleibt dem Benutzer.
+
+## 7. Erst-Start und Tour
+### 7.1 Erst-Start
+- Erscheint, solange `settings.first_run_done` aus ist (A3), als Seite im Hauptfenster anstelle des Arbeitsbereichs Start. Nicht modal: Menü, Befehlspalette und `file.open` bleiben bedienbar; eine übergebene Datei öffnet sich daneben.
+- Aufbau (eine Spalte, jede Wahl wirkt sofort über `set_settings`, 7.1 Nr. 14):
+  1. Sprache (Deutsch, English; vorbelegt mit der Systemsprache).
+  2. Einheiten (mm, cm, in, pt).
+  3. Thema (Dunkel, Hell, System, Hoher Kontrast) mit Vorschau.
+  4. Tastenkürzel: „Standard“, „Ohne Einzeltasten“, „Datei importieren…“ (`shell.md` 8).
+  5. Standard-Presse und Standard-Papier aus `list_assets` (Favoriten zuerst), je mit „Später wählen“.
+  6. Update-Prüfung: Kontrollkästchen „Beim Start nach Updates suchen“, **aus** vorbelegt (ADR-0012), mit Satz, welche Adresse gefragt wird und was gesendet wird (nur die Programmversion).
+- Aktionen: „Beispielauftrag öffnen“ (7.3), „Tour starten“ (7.2), „Los geht’s“. Jede setzt `first_run_done`.
+- Tastatur: Fokus auf Sprache; `Strg+Eingabe` = „Los geht’s“.
+- Abnahme: Abschnitt 16 Nr. 9.
+
+### 7.2 Tour
+- Fünf Schritte als Hinweisblasen an Bedienelementen, nicht modal; die markierten Elemente bleiben bedienbar:
+  1. Arbeitsbereiche-Zeile: „Jede Aufgabe hat ihren Arbeitsbereich.“
+  2. Quellen bzw. leerer Canvas: „PDF hier ablegen.“
+  3. Inspector mit Herkunftssymbolen: „Hier steht jeder Wert und woher er kommt.“
+  4. Prüfungen-Schaltfläche in der Titelleiste: „Prüfmeldungen führen zur Stelle.“
+  5. Befehlspalette und „Exportieren“: „Jeder Befehl ist mit `Strg+K` zu finden.“
+- Bedienung: „Weiter“, „Zurück“, „Beenden“; `Esc` beendet; die Schritte stehen in einer Live-Region (Bildschirmleser lesen sie vor).
+- Ist kein Auftrag offen, öffnet die Tour den Beispielauftrag „Broschüre A5“.
+- Später über `help.tour`.
+
+### 7.3 Beispielaufträge
+- Liegen mit der Installation in `<resources>/examples/<name>/` (Auftrag und Quell-PDFs aus `cargo xtask gen-fixtures`, keine Fremddateien). Mindestens: Broschüre A5 Rückstich, Visitenkarten, Falzflyer.
+- Öffnen kopiert den Ordner nach `<data>/examples/<name>/` (vorhanden: überschreiben nur nach Bestätigung, sonst öffnen) und öffnet die Kopie; das Installationsverzeichnis bleibt unverändert.
+
+## 8. Hilfe
+- **Handbuch:** Quellen in `docs/user/<lang>/` (mdBook, Inhalt in M13). Gebaut nach `target/help/<lang>/`, ausgeliefert unter `<resources>/help/<lang>/`. Geöffnet im Browser des Systems als `file://`-Adresse; es gibt keine eingebettete Web-Engine und keinen Netzzugriff (3.6).
+- **Hilfe-Anker:** Jedes Panel, jede Inspector-Sektion und jedes Feld hat eine `help_id` (`panel.<name>`, `section.<entity>.<name>`, `field.<entity>.<pointer>`). `app/src/help/anchors.rs` bildet sie auf `<seite>.html#<anker>` ab.
+  - `F1` (`help.context`) nimmt die `help_id` des fokussierten Elements, sonst des Panels unter dem Fokus, sonst die Startseite.
+  - Fehlt der Anker, gilt die Seite des Panels; fehlt die Seite, die Startseite. Das Handbuch der Sprache aus `settings.language`, ersatzweise Englisch.
+  - Das „?“ an Sektionsköpfen ruft dasselbe.
+- **M11** baut den Mechanismus mit einer Platzhalterseite je Panel; M13 schreibt die Inhalte. Test `every_help_id_resolves` (ab M13 Pflicht): jede `help_id` führt zu einer vorhandenen Datei und einem vorhandenen Anker.
+- Fehlt das Handbuch (Entwicklungsbau): Toast „Handbuch nicht installiert“.
+
+## 9. Diagnose und Fehlermeldung
+### 9.1 Diagnosepaket (`help.diagnostics`)
+- Zweck: Fehlerberichte mit Logs und Systemangaben, ohne Kundendaten.
+- **Inhalt** (ZIP):
+  - `system.json`: Programmversion und Commit, Betriebssystem und Version, Architektur, CPU-Kerne, Arbeitsspeicher, Grafikadapter und Backend (aus `wgpu`), Bildschirm-Skalierungen, Sprache der Oberfläche, Versionen der Worker, Ergebnis des Worker-Selbsttests (startet, antwortet).
+  - `settings.json` ohne `recent_files`; Pfade der Team-Ordner ersetzt durch `<team 1>`, `<team 2>` ….
+  - `logs/`: eigene Logdateien der letzten 7 Tage.
+  - `crash/`: Crash-Dateien der letzten 30 Tage.
+- **Nie enthalten:** Auftragsdateien, Quelldateien, Datenquellen und Datensätze, Kacheln und Vorschaubilder, Wiederherstellungsdateien, Bibliotheks-Assets, Umgebungsvariablen, Zugangsdaten und Passwörter (auch keine `SecretRef`-Werte), Programmargumente.
+- **Schwärzen:** In Logs und Crash-Dateien ersetzt die App Pfade durch `<datei-n>.<endung>` bzw. `<ordner-n>` (gleicher Pfad, gleiche Nummer) und Benutzer- und Rechnernamen durch `<user>` und `<host>`.
+- **Prüfseite** im rechten Dock (nicht modal): Liste der Dateien mit Größe und Kontrollkästchen, Textvorschau jeder Datei; erst „Speichern unter…“ (Systemdialog, Vorschlag `spork-diagnose-<datum>.zip`) schreibt das Paket. Es wird nie von selbst versendet.
+- **Logs:** Die Log-Schicht (`tracing`) schreibt nie Umgebungsvariablen, Zugangsdaten oder Inhalte von Datensätzen; Pfade dürfen in den lokalen Logs stehen (sie werden im Paket geschwärzt). Rotation: täglich, 7 Dateien.
+
+### 9.2 Fehler melden (`help.report_bug`)
+- Seite im rechten Dock: Feld „Was ist passiert?“, vorausgefüllte Angaben (Version, Commit, Betriebssystem, Sprache, Grafik-Backend) zum Ansehen und Ändern, Hinweis „Hängen Sie bei Bedarf ein Diagnosepaket an.“
+- „Im Browser öffnen“ öffnet die Issue-Seite des Projekts (Adresse als Konstante beim Bau, `SPORK_ISSUES_URL`) mit Titel und Text als URL-Parameter, höchstens 6.000 Zeichen. Nichts wird ohne diesen Klick gesendet; die App sendet selbst nichts, der Browser öffnet die Seite.
+- Vor dem Öffnen prüft die App den Text: keine Pfade (geschwärzt wie 9.1), keine Zeichenfolgen, die wie Schlüssel aussehen (lange Base64- oder Hex-Folgen werden durch `<entfernt>` ersetzt und markiert).
+
+## 10. Cache und Datenschutz
+- **Was im Cache liegt:** Kacheln (`<cache>/tiles/`, zstd), Analysen (`<cache>/analysis/`, je SHA-256 der Quelle), Vorschaubilder (`<cache>/recent/`). Kacheln und Vorschaubilder zeigen Kundeninhalte, auch variable Daten (3.6 Datenschutz).
+- **Einstellungsseite, Abschnitt Speicher:** je Cache Ort, Größe, „Im Ordner zeigen“; `render_cache_mb` (RAM), `disk_cache_mb` (0 = Disk-Cache aus; dann werden vorhandene Disk-Kacheln gelöscht), `cache_max_age_days`; Satz „Der Cache kann Inhalte Ihrer Aufträge enthalten.“
+- **Frist:** Beim Start löscht die App im Hintergrund Kachel-Dateien und Vorschaubilder, die seit `cache_max_age_days` nicht benutzt wurden (Zugriffszeit im Index des Caches, nicht im Dateisystem). Die Session löscht Analysen nach derselben Frist (A3).
+- **Cache leeren** (`help.clear_cache`, auch auf der Einstellungsseite): keine Rückfrage, weil alles neu entsteht. Die App leert Kachel-Cache (RAM und Platte) und Vorschaubilder, dann `clear_caches { analysis: true }` (L4). Analysen offener Dokumente bleiben im Speicher der Session, damit nichts neu analysiert werden muss. Toast „<n> MB freigegeben“.
+- **Wiederherstellungsdateien** enthalten Auftragsdaten; sie liegen in `<data>/recovery/` und werden nach Speichern oder Schließen gelöscht (A1), spätestens nach 30 Tagen.
+- Keine Telemetrie, kein Netzzugriff außer der Update-Prüfung (opt-in, `help.check_updates` auf Wunsch) und Zielen, die der Benutzer einrichtet (ADR-0012).
+
+## 11. Einstellungen sichern und wiederherstellen
+- **Format `*.spork-settings`** (ZIP, 4.10): `manifest.json` (`{ "format": "spork-settings", "version": 1, "app" }`), `settings.json`, `keymap.json`, `workspaces/*.json`, `library/<art>/<id>.json` (Benutzer-Ebene). Nicht enthalten: `recent_files`, Wiederherstellung, Caches, Logs.
+- **Sichern:** Einstellungsseite „Einstellungen sichern…“ → Kontrollkästchen je Teil (Einstellungen, Tastenkürzel, Arbeitsbereiche, Benutzer-Bibliothek) → Systemdialog → Datei. Die Bibliothek liest die App über `export_asset` (A5); `keymap.json` und `workspaces/` liest sie aus `<config>`.
+- **Wiederherstellen:** „Einstellungen wiederherstellen…“ → Datei → Prüfung wie bei Paketen (5.3, Schutz beim Entpacken; keine Datei wird vor der Prüfung geschrieben) → Seite mit dem Inhalt und Kontrollkästchen je Teil:
+  - Einstellungen: übernimmt alle Felder außer `team_libraries`, `render_cache_mb`, `disk_cache_mb` und den Standard-Assets, die es hier nicht gibt (diese nur mit eigenem Häkchen „Rechnerbezogene Werte übernehmen“) → `set_settings`.
+  - Tastenkürzel und Arbeitsbereiche: ersetzen die Dateien in `<config>` (modale Bestätigung, destruktiv), wirksam sofort.
+  - Bibliothek: je Asset `import_asset` in die Benutzer-Ebene; gleiche ID: Liste mit „überspringen“ (vorgewählt), „ersetzen“ (Bestätigung), „als Kopie“.
+- Eine Datei mit unbekannter höherer `version` wird mit Hinweis abgelehnt; unbekannte Felder in `settings.json` bleiben (`session-rpc.md` 10).
+
+## 12. Bibliotheksverwaltung
+- **Ebenen:** eingebaut (nur lesen), Team-Ordner (in der Reihenfolge der Liste, später überdeckt früher), Benutzer (`<data>/library/`). Ein Asset mit derselben ID in einer höheren Ebene verdeckt das tiefere (`list_assets` → `hidden`).
+- **Einstellungsseite, Abschnitt Bibliothek:**
+  - Daten: `settings.team_libraries`, `list_assets` (Anzahl je Ebene), `library_problems` (A4).
+  - Aufbau: Tabelle der Team-Ordner mit Pfad, „nur lesen“, Status (erreichbar mit Anzahl der Assets / nicht erreichbar), Reihenfolge-Griffe; darunter Pfad der Benutzer-Ebene; darunter Ladeprobleme (Datei, Grund, „Im Ordner zeigen“).
+  - Aktionen: „Ordner hinzufügen…“ (Ordnerdialog), „Entfernen“ (die Dateien bleiben; keine Rückfrage), „Nach oben/unten“ (Tastatur `Alt+↑/↓`), „nur lesen“ umschalten. Jede Änderung → `set_settings` → die Session lädt neu (A4).
+  - Zustände: nicht erreichbarer Ordner (Netzlaufwerk) → Zeile mit ⚠ und Text; Aufträge mit eingebetteten Presets arbeiten weiter (eingebettete Presets gehen vor, `session-rpc.md` 6.3).
+- **Neu laden:** Wenn ein Fenster den Fokus bekommt, ruft die App `reload_library` (höchstens alle 30 s), damit Änderungen anderer Team-Mitglieder ankommen.
+- **Konflikt beim Speichern:** `save_asset` scheitert mit `changed-on-disk` (jemand hat die Datei geändert): Hinweisleiste im Bibliothek-Panel mit „Neu laden und meine Änderung verwerfen“ (Bestätigung) und „Als Kopie speichern“ (neue ID, Name mit „(Kopie)“). `read-only` in einem Team-Ordner: Aktion „In meine Bibliothek kopieren und dort bearbeiten“.
+
+## 13. Betriebssystem-Integration
+- **Dateizuordnung** (Installer in M13, Verarbeitung in M11): `.spork` → `file.open`; `.sporkpack` → öffnen (5.3); `.spork-template` → Vorlagen-Galerie mit dieser Vorlage und der Frage „In die Bibliothek übernehmen?“ (`import_asset`, A5) vor `new_from_template`; PDF, JPEG, PNG, TIFF (über „Öffnen mit“ oder auf das Programmsymbol gezogen) → neues Dokument, `add_sources`, Schnellstart offen (7.8, 3.6).
+- **Übergabe:** Programmargumente (`spork-imposer [Dateien…]`), unter macOS das Ereignis „Dateien öffnen“ des Systems, beides auch während des Starts (Dateien werden nach dem Aufbau des Fensters geöffnet).
+- **Einzelinstanz:** je Benutzer läuft eine App.
+  - Die erste Instanz öffnet einen lokalen Kanal: Unix-Socket `$XDG_RUNTIME_DIR/spork-imposer.sock` bzw. `<data>/spork-imposer.sock` (Rechte 0600) unter Linux und macOS, Named Pipe `\\.\pipe\spork-imposer-<SID-Hash>` mit Zugriff nur für den Benutzer unter Windows.
+  - Eine zweite Instanz sendet `{ "open": [<absolute Pfade>] }` (höchstens 64 KiB), wartet auf `{ "ok": true }` (2 s) und beendet sich. Antwortet niemand, startet sie selbst und übernimmt den Kanal.
+  - Die erste Instanz nimmt nur dieses eine Nachrichtenformat an, prüft, dass jeder Pfad eine vorhandene Datei ist, öffnet sie wie oben und holt ihr Fenster nach vorn. Sie führt nie Befehle aus, die über den Kanal kommen.
+  - Der Kanal ist kein Netzwerkzugang und kein Teil der Session-Schnittstelle.
+
+## 14. Fehleranzeige
+- **Regel:** Jede Meldung an den Benutzer hat einen Fluent-Text (`session-error-<code>` oder `ui-error-<name>`) und aufklappbare Details (Code, technische Meldung auf Englisch, betroffener Pfad) mit „Kopieren“ (3.6).
+- **Wo:**
+  | Art | Anzeige |
+  |---|---|
+  | Befehl gescheitert | Toast, 8 s, mit Details; bleibt stehen, solange der Zeiger darauf ist |
+  | Dokument lässt sich nicht öffnen | Fehlerseite im Tab (2.1) |
+  | Zustand eines Dokuments (schreibgeschützt, Datei außerhalb geändert, Quellen fehlen, Migration) | Hinweisleiste oben im Dokument, schließbar, kommt bei neuem Anlass wieder |
+  | Feldeingabe ungültig | unter dem Feld (`panels-core.md` 5.2) |
+  | Aufgabe gescheitert | Aufgaben-Center und Toast (`shell.md` 9) |
+- **Modal** sind nur die drei Fälle aus 7.1 Nr. 8: Dateidialoge des Systems, destruktive Bestätigungen (mit „Nicht mehr fragen“, außer bei „Sperre übernehmen“ und „Überschreiben“ nach `changed-on-disk`) und ungespeicherte Änderungen. Die destruktiven Bestätigungen dieser Spec: Wiederherstellung verwerfen, Sperre übernehmen, Überschreiben, Beispielauftrag überschreiben, Tastenkürzel und Arbeitsbereiche ersetzen, Bibliotheks-Asset ersetzen, Änderung verwerfen und neu laden.
+- „Nicht mehr fragen“ speichert die App in `<config>/confirmations.json` (je Bestätigung ein Schlüssel); die Einstellungsseite hat „Alle Rückfragen wieder anzeigen“.
+
+## 15. Zweites Fenster und Lineal-Ursprung
+- **Zweites Fenster** (`window.new`, Aufbau in `shell.md` 10): M11 ergänzt das Wiederherstellen. Position, Größe, Bildschirm und Inhalt jedes zusätzlichen Fensters stehen im Arbeitsbereich-Zustand; beim Öffnen des Auftrags entstehen sie wieder. Fehlt der Bildschirm, öffnet das Fenster auf dem Hauptbildschirm. Liegt ein Fenster außerhalb aller Bildschirme, wird es hineingeschoben.
+- **Lineal-Ursprung** (`settings.ruler_origin`, `view.ruler_origin.*`): Box `sheet` (Papier), `plate` (Platte, aus `ImposedSheet`; ohne Platte gilt das Papier und das Lineal zeigt „Platte nicht gesetzt“) oder `printable` (druckbarer Bereich); Ecke unten links (y nach oben) oder oben links (y nach unten).
+  - Eine Umrechnung `app/src/units/origin.rs` gilt für alle angezeigten absoluten Bogenkoordinaten: Lineale, Statusleiste (x/y), Messen und die Positionsfelder im Inspector. Gespeichert wird immer in den Bogenkoordinaten des Modells; Eingaben werden zurückgerechnet.
+  - Wechsel wirkt sofort in allen Fenstern (`settings_changed`).
+
+## 16. Abnahmetests
+Aufnahmen aus `fixtures/mock-session/`; „echt“ = echte Session mit Workern im Testprozess.
+1. **Speichern:** `booklet-saddle-16`: Ändern, `Strg+S` → `save { force: false }`; Punkt ● verschwindet nach `document_saved`.
+2. **Datei außerhalb geändert (echt):** Datei nach dem Öffnen von außen ändern, speichern → Hinweisleiste; „Überschreiben“ → Bestätigung → `save { force: true }`; Inhalt danach gleich dem offenen Auftrag.
+3. **Absturz und Wiederherstellung (echt):** Kindprozess der App öffnet einen Auftrag, ändert ihn, wartet einen Autosave-Takt (Takt im Test 1 s), wird hart beendet. Neuer Start: `instance.json` erkannt, Karte „Wiederherstellung“ mit dem Auftrag; „Wiederherstellen“ ergibt einen Auftrag, der bytegleich zum Stand vor dem Abbruch gespeichert wird; die Originaldatei ist bis zum Speichern unverändert.
+4. **Verwerfen:** Wiederherstellungseintrag verwerfen → Bestätigung → beide Dateien gelöscht; nach regulärem Schließen und nach Speichern gibt es keinen Eintrag.
+5. **Kein Autosave mitten in der Geste:** offene Transaktion über einen Takt → kein `write_recovery`; nach `commit_tx` genau einer.
+6. **Gleichnamige Datei im Auftragsordner (echt):** Quelle verschieben in den Auftragsordner → `check_sources` setzt Pfad und `ok` in einem Verlaufsschritt.
+7. **Relink (echt):** drei Szenarien: (a) Datei umbenannt → „Neu verknüpfen“ mit derselben Datei, keine Warnung; (b) Ordner verschoben → „Ordner durchsuchen“ findet alle über die Prüfsumme, ein Verlaufsschritt; (c) neue Version mit weniger Seiten → Entscheidungsleiste, „zu Leerseiten“ ergibt Leerseiten an den fehlenden Stellen, ein Verlaufsschritt.
+8. **Sperre (echt):** zweite Session öffnet denselben Auftrag → Seite „gesperrt“ mit Benutzer und Rechner; „Schreibgeschützt öffnen“ → `read_only`, Speichern aus; Sperrdatei mit nicht laufender `pid` dieses Rechners → Hauptschaltfläche „Sperre übernehmen“.
+9. **Erst-Start:** leerer Konfigurationsordner → Erst-Start-Seite; Sprache umstellen wirkt sofort; Update-Prüfung ist aus; „Los geht’s“ setzt `first_run_done`, zweiter Start zeigt den Arbeitsbereich Start. Bild-Snapshot DE/EN, Dunkel/Hell.
+10. **Tour:** fünf Schritte mit Tastatur durchlaufen, `Esc` beendet; die Live-Region im Bedienhilfen-Baum trägt den Text jedes Schritts.
+11. **Paket (echt):** `cards-step-repeat` packen, zweimal → bytegleiche Dateien; entpacken in leeren Ordner und öffnen → gleiche Bögen wie das Original (Ausschnitt `sheet` aller Bögen gleich).
+12. **Zip-Slip:** Pakete und Einstellungsdateien mit `../x`, `/abs`, `C:\x`, `a\..\b`, symbolischem Link, Eintrag außerhalb des Manifests, falscher Prüfsumme, Verhältnis über 1.000 → abgelehnt bzw. übergangen; außerhalb des Zielordners entsteht keine Datei, `<ziel>.part` ist entfernt.
+13. **Diagnosepaket:** Test setzt eine Umgebungsvariable mit Markierung, öffnet einen Auftrag mit Datenquelle (`vdp-tickets`) und Quelle `kunde-geheim.pdf`, erzeugt das Paket → weder Markierung noch Datensatzwert noch `kunde-geheim` im ZIP; die Prüfseite listet jede Datei.
+14. **Cache:** `disk_cache_mb = 0` → keine Dateien unter `<cache>/tiles/`; „Cache leeren“ → Ordner leer, `clear_caches` gesendet, offene Aufträge ohne neue Analyse.
+15. **Team-Ordner (echt):** Ordner hinzufügen → `library_changed`, Assets erscheinen; Ordner unerreichbar → Status ⚠, Auftrag mit eingebetteten Presets rechnet gleich; zwei Sessions ändern dasselbe Asset → die zweite bekommt `changed-on-disk` und die beiden Auswege.
+16. **Einstellungen sichern:** sichern, frischen Konfigurationsordner wiederherstellen → Einstellungen (ohne `recent_files`), Tastenkürzel, Arbeitsbereiche und Benutzer-Assets gleich; Konflikt bei gleicher ID zeigt die drei Wahlmöglichkeiten.
+17. **Einzelinstanz:** zweite Instanz mit einer `.spork`-Datei → erste öffnet sie, zweite endet mit Code 0; Nachricht mit nicht vorhandenem Pfad oder über 64 KiB → verworfen, nichts geöffnet.
+18. **Hilfe:** `F1` auf einem Feld öffnet `file://…#<anker>` des Feldes; Feld ohne Anker → Seite des Panels.
+19. **Fehleranzeige:** Für jeden Code aus `session-rpc.md` 12 ein Toast mit Text in DE und EN und aufklappbaren Details; Test zählt die modalen Dialoge der App (nur die Fälle aus Abschnitt 14).
