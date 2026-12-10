@@ -705,3 +705,6 @@ ui-palette-unpin = Unpin
 ui-palette-pinned = Pinned
 ui-palette-param-hint = Enter runs, Esc goes back.
 ui-palette-param-invalid = Enter a value between { $min } and { $max }.
+
+# More reasons
+cmd-why-arguments = The command is missing a value.

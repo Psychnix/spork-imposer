@@ -705,3 +705,6 @@ ui-palette-unpin = Abheften
 ui-palette-pinned = Angeheftet
 ui-palette-param-hint = Eingabe führt aus, Esc geht zurück.
 ui-palette-param-invalid = Wert zwischen { $min } und { $max } eingeben.
+
+# Weitere Gründe
+cmd-why-arguments = Dem Befehl fehlt ein Wert.

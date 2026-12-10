@@ -4,6 +4,7 @@
 //! command with its availability, the menu tree, keymaps and the command palette.
 
 pub mod condition;
+pub mod dispatch;
 pub mod invocation;
 pub mod keymap;
 pub mod lists;
