@@ -26,14 +26,14 @@ impl eframe::App for PrototypeApp {
 fn main() -> ExitCode {
     let options = NativeOptions {
         viewport: ViewportBuilder::default()
-            .with_title(texts::WINDOW_TITLE)
+            .with_title(texts::WINDOW_TITLE.s())
             .with_app_id("spork-imposer-prototype")
             .with_inner_size([1440.0, 900.0])
             .with_min_inner_size([1024.0, 640.0]),
         ..NativeOptions::default()
     };
     let result = eframe::run_native(
-        texts::WINDOW_TITLE,
+        texts::WINDOW_TITLE.s(),
         options,
         Box::new(|cc| {
             spork_prototype::fonts::install(&cc.egui_ctx);

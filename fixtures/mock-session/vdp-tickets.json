@@ -1,0 +1,1068 @@
+{
+  "name": "vdp-tickets",
+  "description": "Nummerierte Eintrittskarten im Cut-and-Stack mit Datenquelle (20 Datensätze)",
+  "exchanges": [
+    {
+      "request": {
+        "method": "get_view",
+        "params": {
+          "doc": 1
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "view",
+          "view": {
+            "selection": [],
+            "active_layout": "00000000-0000-0000-0000-000000000064",
+            "active_sheet": 0,
+            "active_side": "front",
+            "tool": "select"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "meta"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "meta",
+            "meta": {
+              "name": "Nummerierte Eintrittskarten",
+              "customer": "",
+              "order_number": "",
+              "notes": "",
+              "tags": []
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "job"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "job",
+            "job": {
+              "schema_version": 1,
+              "id": "00000000-0000-0000-0000-00005000000b",
+              "meta": {
+                "name": "Nummerierte Eintrittskarten",
+                "customer": "",
+                "order_number": "",
+                "notes": "",
+                "tags": []
+              },
+              "sources": [
+                {
+                  "id": "00000000-0000-0000-0000-000000000001",
+                  "kind": "pdf",
+                  "path_abs": "/test/source.pdf",
+                  "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+                  "size": 1,
+                  "page_count": 1,
+                  "status": "ok"
+                }
+              ],
+              "pages": [
+                {
+                  "id": "00000000-0000-0000-0000-0000000003e8",
+                  "kind": {
+                    "kind": "content",
+                    "source": "00000000-0000-0000-0000-000000000001",
+                    "page_index": 0
+                  },
+                  "adjust": {
+                    "rotate": 0,
+                    "scale": {
+                      "kind": "none"
+                    },
+                    "offset": {
+                      "x": "0pt",
+                      "y": "0pt"
+                    },
+                    "anchor": "center",
+                    "trim_source": {
+                      "kind": "trim"
+                    },
+                    "bleed_source": {
+                      "kind": "from_bleed_box"
+                    },
+                    "mirror": false,
+                    "skip_output": false
+                  }
+                }
+              ],
+              "products": [
+                {
+                  "id": "00000000-0000-0000-0000-000000000002",
+                  "name": "Produkt",
+                  "kind": {
+                    "kind": "bound"
+                  },
+                  "finished_size": {
+                    "kind": "from_pages"
+                  },
+                  "binding": {
+                    "kind": "none"
+                  },
+                  "reading_direction": "ltr",
+                  "spine": {
+                    "kind": "auto",
+                    "allowance": "0pt"
+                  },
+                  "parts": [
+                    {
+                      "id": "00000000-0000-0000-0000-000000000003",
+                      "name": "Inhalt",
+                      "kind": "body",
+                      "pages": [
+                        "00000000-0000-0000-0000-0000000003e8"
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "layouts": [
+                {
+                  "id": "00000000-0000-0000-0000-000000000064",
+                  "name": "Layout 0",
+                  "parts": [
+                    "00000000-0000-0000-0000-000000000003"
+                  ],
+                  "sheet": {
+                    "orientation": "portrait",
+                    "sheet_size": {
+                      "kind": "fixed",
+                      "size": {
+                        "w": "320mm",
+                        "h": "450mm"
+                      }
+                    },
+                    "work_style": "simplex",
+                    "grain": "long",
+                    "gripper": "0pt",
+                    "side_lay": "left"
+                  },
+                  "generator": {
+                    "kind": "cut_stack",
+                    "rows": 2,
+                    "cols": 2,
+                    "slot_size": {
+                      "w": "90mm",
+                      "h": "50mm"
+                    },
+                    "stack_order": "row_major",
+                    "blank_slots": "at_end",
+                    "duplex": false,
+                    "copies": 1,
+                    "items_per_slot": 2,
+                    "sequential_lanes": 0,
+                    "lane_axis": "rows"
+                  },
+                  "assignment": {
+                    "rules": []
+                  },
+                  "marks": [
+                    {
+                      "id": "00000000-0000-0000-0000-0000000002bc",
+                      "def": {
+                        "kind": "inline",
+                        "def": {
+                          "id": "mock.number",
+                          "name": "Nummer",
+                          "kind": {
+                            "kind": "numbering",
+                            "start": 1,
+                            "step": 1,
+                            "digits": 4,
+                            "prefix": "",
+                            "suffix": "",
+                            "font": "Inter",
+                            "size": "7pt"
+                          },
+                          "anchor": {
+                            "kind": "slot",
+                            "at": {
+                              "kind": "point",
+                              "anchor": "top_left"
+                            },
+                            "offset": {
+                              "x": "3mm",
+                              "y": "3mm"
+                            }
+                          },
+                          "repeat": {
+                            "kind": "per_slot"
+                          },
+                          "visibility": {
+                            "sides": "both",
+                            "sheets": "all",
+                            "parts": []
+                          },
+                          "rotation": 0,
+                          "stacking": "above",
+                          "color": {
+                            "kind": "registration"
+                          },
+                          "overprint": false
+                        }
+                      },
+                      "enabled": true
+                    },
+                    {
+                      "id": "00000000-0000-0000-0000-0000000002bd",
+                      "def": {
+                        "kind": "inline",
+                        "def": {
+                          "id": "mock.address",
+                          "name": "Adresse",
+                          "kind": {
+                            "kind": "text",
+                            "template": "{data.Name}\n{data.Ort}",
+                            "font": "Inter",
+                            "size": "7pt",
+                            "align": "left",
+                            "wrap": false,
+                            "fit": "none"
+                          },
+                          "anchor": {
+                            "kind": "slot",
+                            "at": {
+                              "kind": "point",
+                              "anchor": "left"
+                            },
+                            "offset": {
+                              "x": "3mm",
+                              "y": "0mm"
+                            }
+                          },
+                          "repeat": {
+                            "kind": "per_slot"
+                          },
+                          "visibility": {
+                            "sides": "both",
+                            "sheets": "all",
+                            "parts": []
+                          },
+                          "rotation": 0,
+                          "stacking": "above",
+                          "color": {
+                            "kind": "registration"
+                          },
+                          "overprint": false
+                        }
+                      },
+                      "enabled": true
+                    },
+                    {
+                      "id": "00000000-0000-0000-0000-0000000002be",
+                      "def": {
+                        "kind": "inline",
+                        "def": {
+                          "id": "mock.code",
+                          "name": "Code",
+                          "kind": {
+                            "kind": "barcode",
+                            "symbology": {
+                              "kind": "code128"
+                            },
+                            "data": "{record}",
+                            "size": {
+                              "w": "20mm",
+                              "h": "6mm"
+                            },
+                            "quiet_zone": "0pt"
+                          },
+                          "anchor": {
+                            "kind": "slot",
+                            "at": {
+                              "kind": "point",
+                              "anchor": "right"
+                            },
+                            "offset": {
+                              "x": "3mm",
+                              "y": "0mm"
+                            }
+                          },
+                          "repeat": {
+                            "kind": "per_slot"
+                          },
+                          "visibility": {
+                            "sides": "both",
+                            "sheets": "all",
+                            "parts": []
+                          },
+                          "rotation": 0,
+                          "stacking": "above",
+                          "color": {
+                            "kind": "registration"
+                          },
+                          "overprint": false
+                        }
+                      },
+                      "enabled": true
+                    },
+                    {
+                      "id": "00000000-0000-0000-0000-0000000002bf",
+                      "def": {
+                        "kind": "inline",
+                        "def": {
+                          "id": "mock.number2",
+                          "name": "Nummer 2",
+                          "kind": {
+                            "kind": "numbering",
+                            "start": 1,
+                            "step": 1,
+                            "digits": 4,
+                            "prefix": "",
+                            "suffix": "",
+                            "font": "Inter",
+                            "size": "7pt"
+                          },
+                          "anchor": {
+                            "kind": "slot",
+                            "at": {
+                              "kind": "point",
+                              "anchor": "top_left"
+                            },
+                            "offset": {
+                              "x": "3mm",
+                              "y": "3mm"
+                            }
+                          },
+                          "repeat": {
+                            "kind": "per_slot"
+                          },
+                          "visibility": {
+                            "sides": "both",
+                            "sheets": "all",
+                            "parts": []
+                          },
+                          "rotation": 0,
+                          "stacking": "above",
+                          "color": {
+                            "kind": "registration"
+                          },
+                          "overprint": false
+                        }
+                      },
+                      "enabled": true,
+                      "piece": 2
+                    }
+                  ],
+                  "gutters": {
+                    "between_columns": "0pt",
+                    "between_rows": "0pt"
+                  },
+                  "creep": {
+                    "method": {
+                      "kind": "off"
+                    },
+                    "amount": {
+                      "kind": "from_paper",
+                      "factor": 1.0,
+                      "model": "linear"
+                    }
+                  },
+                  "alignment": {
+                    "kind": "center"
+                  },
+                  "overrides": [],
+                  "variable_data": true
+                }
+              ],
+              "mark_sets": [
+                "markset.digital"
+              ],
+              "data": {
+                "path_abs": "/fixtures/mock-session/data/tickets.csv",
+                "format": {
+                  "kind": "delimited"
+                }
+              },
+              "output": {
+                "standard": "pdf_x4",
+                "file_name": "{job.name}.pdf",
+                "split": "single",
+                "marks_layer": true,
+                "separate_variable_data": false
+              },
+              "exports": {},
+              "overrides": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "sources"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "sources",
+            "sources": [
+              {
+                "id": "00000000-0000-0000-0000-000000000001",
+                "kind": "pdf",
+                "path_abs": "/test/source.pdf",
+                "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+                "size": 1,
+                "page_count": 1,
+                "status": "ok"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "pages",
+            "start": 0,
+            "count": 1000
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "pages",
+            "total": 1,
+            "start": 0,
+            "pages": [
+              {
+                "id": "00000000-0000-0000-0000-0000000003e8",
+                "kind": {
+                  "kind": "content",
+                  "source": "00000000-0000-0000-0000-000000000001",
+                  "page_index": 0
+                },
+                "adjust": {
+                  "rotate": 0,
+                  "scale": {
+                    "kind": "none"
+                  },
+                  "offset": {
+                    "x": "0pt",
+                    "y": "0pt"
+                  },
+                  "anchor": "center",
+                  "trim_source": {
+                    "kind": "trim"
+                  },
+                  "bleed_source": {
+                    "kind": "from_bleed_box"
+                  },
+                  "mirror": false,
+                  "skip_output": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "products"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "products",
+            "products": [
+              {
+                "id": "00000000-0000-0000-0000-000000000002",
+                "name": "Produkt",
+                "kind": {
+                  "kind": "bound"
+                },
+                "finished_size": {
+                  "kind": "from_pages"
+                },
+                "binding": {
+                  "kind": "none"
+                },
+                "reading_direction": "ltr",
+                "spine": {
+                  "kind": "auto",
+                  "allowance": "0pt"
+                },
+                "parts": [
+                  {
+                    "id": "00000000-0000-0000-0000-000000000003",
+                    "name": "Inhalt",
+                    "kind": "body",
+                    "pages": [
+                      "00000000-0000-0000-0000-0000000003e8"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "issues"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "issues",
+            "issues": [
+              {
+                "severity": "error",
+                "code": "E_SOURCE_MISSING",
+                "args": {
+                  "path": "/fixtures/mock-session/data/tickets.csv"
+                },
+                "location": {
+                  "kind": "layout",
+                  "id": "00000000-0000-0000-0000-000000000064"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "imposed"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "imposed",
+            "sheets": []
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "sheet",
+            "layout": "00000000-0000-0000-0000-000000000064",
+            "index": 0
+          }
+        }
+      },
+      "result": {
+        "Err": {
+          "code": "no-such-sheet",
+          "message": "layout 00000000-0000-0000-0000-000000000064 has no sheet 0"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "stats"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "stats",
+            "stats": {
+              "sheets": 0,
+              "plates": 0,
+              "sides": 0,
+              "utilization": 0.0,
+              "waste_area": 0.0,
+              "cuts": 0,
+              "blank_pages": 0,
+              "signatures": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "signature_plan"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "signature_plan",
+            "signatures": [],
+            "spines": []
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "cut_plans"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "cut_plans",
+            "plans": []
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "gang_plans"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "gang_plans",
+            "plans": []
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "history"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "history",
+            "items": [],
+            "cursor": 0,
+            "dropped": 0
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_settings"
+      },
+      "result": {
+        "Ok": {
+          "kind": "settings",
+          "settings": {
+            "theme": "dark",
+            "accent": {
+              "dark": "light_blue",
+              "light": "dark_blue"
+            },
+            "density": "standard",
+            "ui_scale": 1.0,
+            "units": "mm",
+            "keymap": "standard",
+            "ruler_origin": {
+              "box": "sheet",
+              "corner": "bottom_left"
+            },
+            "check_before_export": true,
+            "history_memory_mb": 256,
+            "render_cache_mb": 512,
+            "disk_cache_mb": 2048,
+            "update_check": false
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "start_task",
+        "params": {
+          "task": {
+            "kind": "open_data",
+            "doc": 1
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "task_started",
+          "task": 1
+        }
+      },
+      "events": [
+        {
+          "event": "task_finished",
+          "task": 1,
+          "outcome": {
+            "kind": "done",
+            "result": {
+              "fields": [
+                "Name",
+                "Ort",
+                "Reihe"
+              ],
+              "records": 20
+            }
+          }
+        },
+        {
+          "event": "imposed_changed",
+          "doc": 1,
+          "revision": 1,
+          "layouts": [],
+          "sheets": 3
+        }
+      ]
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "records",
+            "start": 0,
+            "count": 20
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "records",
+            "fields": [
+              "Name",
+              "Ort",
+              "Reihe"
+            ],
+            "start": 0,
+            "records": [
+              [
+                "Anna Berger",
+                "Hamburg",
+                "A"
+              ],
+              [
+                "Bernd Conrad",
+                "Bremen",
+                "A"
+              ],
+              [
+                "Clara Dietz",
+                "Kiel",
+                "A"
+              ],
+              [
+                "Dirk Engel",
+                "Lübeck",
+                "A"
+              ],
+              [
+                "Eva Fischer",
+                "Rostock",
+                "A"
+              ],
+              [
+                "Felix Gruber",
+                "Schwerin",
+                "B"
+              ],
+              [
+                "Gerda Hahn",
+                "Flensburg",
+                "B"
+              ],
+              [
+                "Hans Imhof",
+                "Stade",
+                "B"
+              ],
+              [
+                "Ines Jäger",
+                "Cuxhaven",
+                "B"
+              ],
+              [
+                "Jonas Keller",
+                "Emden",
+                "B"
+              ],
+              [
+                "Katrin Lang",
+                "Oldenburg",
+                "C"
+              ],
+              [
+                "Lukas Maurer",
+                "Osnabrück",
+                "C"
+              ],
+              [
+                "Mara Neumann",
+                "Lüneburg",
+                "C"
+              ],
+              [
+                "Nils Oswald",
+                "Celle",
+                "C"
+              ],
+              [
+                "Olga Peters",
+                "Hannover",
+                "C"
+              ],
+              [
+                "Paul Quast",
+                "Göttingen",
+                "D"
+              ],
+              [
+                "Rita Sommer",
+                "Kassel",
+                "D"
+              ],
+              [
+                "Stefan Thiele",
+                "Hildesheim",
+                "D"
+              ],
+              [
+                "Tina Ulrich",
+                "Braunschweig",
+                "D"
+              ],
+              [
+                "Uwe Vogel",
+                "Wolfsburg",
+                "D"
+              ]
+            ],
+            "total": 20
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "imposed"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "imposed",
+            "sheets": [
+              {
+                "id": {
+                  "layout": "00000000-0000-0000-0000-000000000064",
+                  "index": 0
+                },
+                "position": 0,
+                "part": "00000000-0000-0000-0000-000000000003",
+                "index_in_part": 0,
+                "copies": 1,
+                "run_length": 1,
+                "work_style": "simplex",
+                "paper_rect": {
+                  "x0": 0.0,
+                  "y0": 0.0,
+                  "x1": 907.0866141732284,
+                  "y1": 1275.5905511811025
+                },
+                "back": false,
+                "yield_per_sheet": 8,
+                "variable": true,
+                "issues": [
+                  0,
+                  0,
+                  0
+                ]
+              },
+              {
+                "id": {
+                  "layout": "00000000-0000-0000-0000-000000000064",
+                  "index": 1
+                },
+                "position": 1,
+                "part": "00000000-0000-0000-0000-000000000003",
+                "index_in_part": 1,
+                "copies": 1,
+                "run_length": 1,
+                "work_style": "simplex",
+                "paper_rect": {
+                  "x0": 0.0,
+                  "y0": 0.0,
+                  "x1": 907.0866141732284,
+                  "y1": 1275.5905511811025
+                },
+                "back": false,
+                "yield_per_sheet": 6,
+                "variable": true,
+                "issues": [
+                  0,
+                  0,
+                  0
+                ]
+              },
+              {
+                "id": {
+                  "layout": "00000000-0000-0000-0000-000000000064",
+                  "index": 2
+                },
+                "position": 2,
+                "part": "00000000-0000-0000-0000-000000000003",
+                "index_in_part": 2,
+                "copies": 1,
+                "run_length": 1,
+                "work_style": "simplex",
+                "paper_rect": {
+                  "x0": 0.0,
+                  "y0": 0.0,
+                  "x1": 907.0866141732284,
+                  "y1": 1275.5905511811025
+                },
+                "back": false,
+                "yield_per_sheet": 6,
+                "variable": true,
+                "issues": [
+                  0,
+                  0,
+                  0
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "issues"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "issues",
+            "issues": []
+          }
+        }
+      }
+    }
+  ]
+}

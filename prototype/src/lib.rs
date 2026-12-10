@@ -8,11 +8,14 @@
 
 pub mod app;
 pub mod canvas;
+pub mod domain;
 pub mod fonts;
 pub mod geometry;
 pub mod icons;
 pub mod impose;
 pub mod inspector;
+pub mod lang;
+pub mod menu;
 pub mod model;
 pub mod output;
 pub mod pages;
@@ -20,8 +23,10 @@ pub mod palette;
 pub mod panels;
 pub mod sample;
 pub mod sheet_paint;
+pub mod shell;
 pub mod start;
 pub mod state;
 pub mod texts;
 pub mod tokens;
+pub mod view;
 pub mod widgets;

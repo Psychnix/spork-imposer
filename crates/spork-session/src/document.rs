@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use spork_library::{Library, embed_snapshots};
+use spork_library::{Library, SaveError, embed_snapshots};
 use spork_model::{Issue, Job, LibrarySnapshots, LoadError, load_job, to_file_string, validate};
 
 use crate::changes::Changes;
@@ -18,7 +18,19 @@ use crate::lock::{JobLock, LockError, LockInfo};
 use crate::view::ViewState;
 
 /// Number of an open document in a session.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Serialize,
+    Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(transparent)]
 pub struct DocId(pub u64);
 
@@ -61,6 +73,43 @@ pub enum SessionError {
     /// The lock could not be taken.
     #[error(transparent)]
     Lock(#[from] LockError),
+    /// The document is not at the revision the request expects.
+    #[error("the document is at revision {actual}, not {expected}")]
+    Stale {
+        /// Revision the request expects.
+        expected: u64,
+        /// Current revision.
+        actual: u64,
+    },
+    /// The layout has no sheet with this index.
+    #[error("layout {layout} has no sheet {index}")]
+    NoSuchSheet {
+        /// Layout.
+        layout: spork_model::LayoutId,
+        /// Sheet index.
+        index: u32,
+    },
+    /// An export of the document is running (spec 8.2).
+    #[error("an export of the document is running")]
+    Busy,
+    /// No task with this id runs.
+    #[error("no task {0} runs")]
+    NoSuchTask(u64),
+    /// The session has no worker processes.
+    #[error("the session has no worker processes")]
+    NoWorkers,
+    /// The job has no data source, or it was not opened.
+    #[error("the job has no open data source")]
+    NoData,
+    /// A template could not be applied.
+    #[error("the template cannot be applied: {0}")]
+    Template(String),
+    /// The library has no such asset or template.
+    #[error("the library has no {0}")]
+    NoSuchAsset(String),
+    /// Saving into or deleting from the library failed.
+    #[error(transparent)]
+    Library(#[from] SaveError),
     /// Reading or writing failed.
     #[error("{}: {source}", path.display())]
     Io {
@@ -85,7 +134,23 @@ impl SessionError {
             SessionError::NoPath => "no-path",
             SessionError::ChangedOnDisk { .. } => "changed-on-disk",
             SessionError::Unsaved => "unsaved",
+            SessionError::Stale { .. } => "stale",
+            SessionError::NoSuchSheet { .. } => "no-such-sheet",
             SessionError::Load(_) => "load-failed",
+            SessionError::Busy => "busy",
+            SessionError::NoSuchTask(_) => "no-such-task",
+            SessionError::NoWorkers => "no-workers",
+            SessionError::NoData => "no-data",
+            SessionError::Template(_) => "template-failed",
+            SessionError::NoSuchAsset(_) | SessionError::Library(SaveError::NotInLayer { .. }) => {
+                "no-such-asset"
+            }
+            SessionError::Library(SaveError::ReadOnly(_) | SaveError::NoSuchLayer(_)) => {
+                "read-only"
+            }
+            SessionError::Library(SaveError::ChangedOnDisk { .. }) => "changed-on-disk",
+            SessionError::Library(SaveError::NameTaken { .. }) => "name-taken",
+            SessionError::Library(SaveError::Io { .. }) => "io",
             SessionError::Lock(LockError::Locked(_)) => "locked",
             SessionError::Lock(LockError::Io { .. }) | SessionError::Io { .. } => "io",
         }
@@ -100,7 +165,7 @@ pub enum OpenMode {
     Exclusive,
     /// Remove a stale lock and take it (after the user confirmed).
     TakeOver,
-    /// Open without lock; saving is refused.
+    /// Open without lock; changes and saving are refused until `save_as`.
     ReadOnly,
 }
 
@@ -316,11 +381,20 @@ impl Document {
         Ok(Arc::new(job))
     }
 
+    /// Fails when the document was opened read-only: it takes no changes until `save_as`.
+    fn check_writable(&self) -> Result<(), SessionError> {
+        if self.read_only() {
+            return Err(SessionError::ReadOnly);
+        }
+        Ok(())
+    }
+
     /// Applies a command: one undo step, or part of the open transaction.
     ///
     /// # Errors
-    /// When the command fails; nothing changes then.
+    /// When the document is read-only or the command fails; nothing changes then.
     pub fn dispatch(&mut self, command: Command) -> Result<Changes, SessionError> {
+        self.check_writable()?;
         let next = self.applied(std::slice::from_ref(&command))?;
         if let Some(tx) = &mut self.tx {
             tx.commands.push(command);
@@ -334,8 +408,9 @@ impl Document {
     /// Starts a gesture: following commands show at once but become one undo step.
     ///
     /// # Errors
-    /// When a transaction is open.
+    /// When the document is read-only or a transaction is open.
     pub fn begin_tx(&mut self, label: Option<Label>) -> Result<(), SessionError> {
+        self.check_writable()?;
         if self.tx.is_some() {
             return Err(SessionError::TxOpen);
         }
@@ -378,8 +453,10 @@ impl Document {
     /// Changes the values of the newest step: its commands are replaced and it stays one step.
     ///
     /// # Errors
-    /// When a transaction is open, the newest step is not the current one, or a command fails.
+    /// When the document is read-only, a transaction is open, the newest step is not the current
+    /// one, or a command fails.
     pub fn replace_last(&mut self, commands: Vec<Command>) -> Result<Changes, SessionError> {
+        self.check_writable()?;
         if self.tx.is_some() {
             return Err(SessionError::TxOpen);
         }
@@ -408,8 +485,9 @@ impl Document {
     /// One step back; `None` at the start.
     ///
     /// # Errors
-    /// When a transaction is open.
+    /// When the document is read-only or a transaction is open.
     pub fn undo(&mut self) -> Result<Option<Changes>, SessionError> {
+        self.check_writable()?;
         if self.tx.is_some() {
             return Err(SessionError::TxOpen);
         }
@@ -420,8 +498,9 @@ impl Document {
     /// One step forward; `None` at the end.
     ///
     /// # Errors
-    /// When a transaction is open.
+    /// When the document is read-only or a transaction is open.
     pub fn redo(&mut self) -> Result<Option<Changes>, SessionError> {
+        self.check_writable()?;
         if self.tx.is_some() {
             return Err(SessionError::TxOpen);
         }
@@ -432,8 +511,9 @@ impl Document {
     /// Jumps to a position of the history.
     ///
     /// # Errors
-    /// When a transaction is open.
+    /// When the document is read-only or a transaction is open.
     pub fn goto(&mut self, position: usize) -> Result<Option<Changes>, SessionError> {
+        self.check_writable()?;
         if self.tx.is_some() {
             return Err(SessionError::TxOpen);
         }

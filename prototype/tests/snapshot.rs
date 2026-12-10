@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Image snapshots of the four workspaces in both themes (1440 × 900).
+//! Image snapshots of the seven workspaces in both themes (1440 × 900) and two accent colours.
 //!
 //! Policy via `SPORK_SNAPSHOTS`: unset or `lenient` writes the new image and a diff next to the
 //! baseline, prints `WARNING: snapshot differs` and passes; without a renderer it prints
@@ -14,14 +14,22 @@ use egui_kittest::{SnapshotError, SnapshotOptions, try_image_snapshot_options};
 use spork_prototype::model::Workspace;
 use spork_prototype::tokens::Theme;
 
-use common::harness;
+use common::{harness, harness_accent};
+use spork_prototype::tokens::Accent;
 
 fn require() -> bool {
     std::env::var("SPORK_SNAPSHOTS").is_ok_and(|v| v == "require")
 }
 
 fn snapshot(name: &str, ws: Workspace, theme: Theme) {
-    let mut harness = harness(1440.0, 900.0, ws, theme);
+    render(name, harness(1440.0, 900.0, ws, theme));
+}
+
+fn snapshot_accent(name: &str, ws: Workspace, theme: Theme, accent: Accent) {
+    render(name, harness_accent(1440.0, 900.0, ws, theme, accent));
+}
+
+fn render(name: &str, mut harness: egui_kittest::Harness<'static, spork_prototype::app::App>) {
     harness.run();
     harness.run();
 
@@ -97,6 +105,26 @@ fn impose_light() {
 }
 
 #[test]
+fn marks_dark() {
+    snapshot("marks-dark-1440x900", Workspace::Marks, Theme::Dark);
+}
+
+#[test]
+fn marks_light() {
+    snapshot("marks-light-1440x900", Workspace::Marks, Theme::Light);
+}
+
+#[test]
+fn folding_dark() {
+    snapshot("folding-dark-1440x900", Workspace::Folds, Theme::Dark);
+}
+
+#[test]
+fn folding_light() {
+    snapshot("folding-light-1440x900", Workspace::Folds, Theme::Light);
+}
+
+#[test]
 fn output_dark() {
     snapshot("output-dark-1440x900", Workspace::Output, Theme::Dark);
 }
@@ -104,4 +132,42 @@ fn output_dark() {
 #[test]
 fn output_light() {
     snapshot("output-light-1440x900", Workspace::Output, Theme::Light);
+}
+
+#[test]
+fn automation_dark() {
+    snapshot(
+        "automation-dark-1440x900",
+        Workspace::Automation,
+        Theme::Dark,
+    );
+}
+
+#[test]
+fn automation_light() {
+    snapshot(
+        "automation-light-1440x900",
+        Workspace::Automation,
+        Theme::Light,
+    );
+}
+
+#[test]
+fn impose_coral_dark() {
+    snapshot_accent(
+        "impose-coral-dark-1440x900",
+        Workspace::Impose,
+        Theme::Dark,
+        Accent::Coral,
+    );
+}
+
+#[test]
+fn impose_emerald_light() {
+    snapshot_accent(
+        "impose-emerald-light-1440x900",
+        Workspace::Impose,
+        Theme::Light,
+        Accent::Emerald,
+    );
 }

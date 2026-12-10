@@ -78,6 +78,8 @@ fn placement(page: u32, trim: Rect) -> Placement {
         generated_bleed: None,
         creep_shift: Point::default(),
         is_override: false,
+        head: Quadrant::R0,
+        spine: None,
     }
 }
 
@@ -108,6 +110,7 @@ fn two_up_sheet(back: bool) -> ImposedSheet {
         paper_rect: Rect::new(0.0, 0.0, 330.0 * MM, 250.0 * MM),
         plate_rect: None,
         printable_rect: Rect::new(0.0, 0.0, 330.0 * MM, 250.0 * MM),
+        form_rect: None,
         back: back.then(|| front.clone()),
         front,
         yield_per_sheet: 2,
@@ -616,6 +619,7 @@ fn mark(geom: MarkGeom) -> PlacedMark {
         geom,
         variable: false,
         crop: false,
+        bounds: None,
     }
 }
 

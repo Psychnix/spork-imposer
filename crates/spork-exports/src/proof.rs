@@ -169,6 +169,7 @@ fn spread(faces: &[Face], indices: &[usize], number: u32) -> ImposedSheet {
         paper_rect: paper,
         plate_rect: None,
         printable_rect: paper,
+        form_rect: None,
         front: Surface {
             placements,
             ..Surface::default()

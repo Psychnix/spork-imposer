@@ -12,14 +12,16 @@ use egui::{
 };
 
 use crate::geometry::{Geometry, Xform};
+use crate::lang::tr;
 use crate::model::Side;
 use crate::sample::{self, COLS, NO_BLEED_PAGE, SHEETS};
 use crate::tokens::{self, Tokens};
+use crate::view::{Overlay, Overlays};
 
 /// How much is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Detail {
-    /// Everything: bleed outline, marks, head triangles.
+    /// Everything the overlay set asks for.
     Full,
     /// Thumbnail: coloured pages and numbers only.
     Mini,
@@ -44,6 +46,111 @@ pub struct SheetPaint<'a> {
     pub hovered: Option<usize>,
     /// Mark length and distance from the bleed in mm.
     pub marks: (f32, f32),
+    /// Overlays that are switched on (ignored for `Detail::Mini`).
+    pub overlays: Overlays,
+    /// Faint back side drawn under the front in the see-through mode.
+    pub ghost: bool,
+}
+
+/// Overlay colours (`canvas.md` 4.4, equal in all themes because they lie on paper).
+pub mod overlay {
+    use egui::Color32;
+
+    /// Bleed outline.
+    pub const BLEED: Color32 = Color32::from_rgb(0xcc, 0x79, 0xa7);
+    /// Cut lines.
+    pub const CUT: Color32 = Color32::from_rgb(0x00, 0x72, 0xb2);
+    /// Fold lines.
+    pub const FOLD: Color32 = Color32::from_rgb(0xd5, 0x5e, 0x00);
+    /// Printable area.
+    pub const PRINTABLE: Color32 = Color32::from_rgb(0x00, 0x9e, 0x73);
+    /// Gripper margin and side lay.
+    pub const GRIPPER: Color32 = Color32::from_rgb(0xe6, 0x9f, 0x00);
+    /// Guides.
+    pub const GUIDE: Color32 = Color32::from_rgb(0x56, 0xb4, 0xe9);
+    /// Creep arrows.
+    pub const CREEP: Color32 = Color32::from_rgb(0xcc, 0x79, 0xa7);
+}
+
+/// Line forms; the form differs per overlay so colour is never the only cue.
+#[derive(Debug, Clone, Copy)]
+enum Style {
+    Solid,
+    Dashed(f32, f32),
+    DashDot,
+    Dotted,
+}
+
+/// Draws a polyline in screen pixels with an optional 1 px white halo.
+fn line(painter: &Painter, pts: &[Pos2], colour: Color32, style: Style, halo: bool) {
+    let build = |colour: Color32, width: f32| -> Vec<Shape> {
+        match style {
+            Style::Solid => vec![Shape::line(pts.to_vec(), Stroke::new(width, colour))],
+            Style::Dashed(d, g) => Shape::dashed_line(pts, Stroke::new(width, colour), d, g),
+            Style::DashDot => Shape::dashed_line_with_offset(
+                pts,
+                Stroke::new(width, colour),
+                &[8.0, 2.0],
+                &[3.0, 3.0],
+                0.0,
+            ),
+            Style::Dotted => Shape::dotted_line(pts, colour, 3.0, width * 0.5),
+        }
+    };
+    if halo {
+        painter.extend(build(Color32::WHITE, 3.0));
+    }
+    painter.extend(build(colour, 1.0));
+}
+
+fn rect_path(r: Rect) -> [Pos2; 5] {
+    [
+        r.left_top(),
+        r.right_top(),
+        r.right_bottom(),
+        r.left_bottom(),
+        r.left_top(),
+    ]
+}
+
+/// Source file and page of an imposed page (sample data).
+#[must_use]
+pub fn source_of(page: u8) -> (&'static str, u8) {
+    if page == 1 || page == sample::PAGE_COUNT {
+        (sample::SOURCE_COVER, if page == 1 { 1 } else { 2 })
+    } else {
+        (sample::SOURCE_CONTENT, page - 1)
+    }
+}
+
+/// A short text on a solid plate (labels over page images need a fixed background).
+fn plate(painter: &Painter, at: Pos2, anchor: Align2, text: &str, size: f32, t: &Tokens) -> Rect {
+    let galley =
+        painter.layout_no_wrap(text.to_owned(), FontId::proportional(size), t.text_primary);
+    let rect = anchor.anchor_size(at, galley.size() + vec2(8.0, 4.0));
+    painter.rect_filled(rect, CornerRadius::same(2), t.surface_1);
+    painter.rect_stroke(
+        rect,
+        CornerRadius::same(2),
+        Stroke::new(1.0, t.border_strong),
+        StrokeKind::Inside,
+    );
+    painter.galley(rect.min + vec2(4.0, 2.0), galley, t.text_primary);
+    rect
+}
+
+fn arrow_head(painter: &Painter, tip: Pos2, dir: egui::Vec2, size: f32, colour: Color32) {
+    let n = vec2(-dir.y, dir.x);
+    let pts = vec![
+        tip,
+        tip - dir * size + n * size * 0.5,
+        tip - dir * size - n * size * 0.5,
+    ];
+    painter.add(Shape::convex_polygon(
+        pts,
+        colour,
+        Stroke::new(1.0, Color32::WHITE),
+    ));
 }
 
 /// Page number at a position (row by row from the top left) of a side.
@@ -104,23 +211,25 @@ fn centered_text(
     }
 }
 
-fn dashed_rect(painter: &Painter, r: Rect, stroke: Stroke) {
-    let pts = [
-        r.left_top(),
-        r.right_top(),
-        r.right_bottom(),
-        r.left_bottom(),
-        r.left_top(),
-    ];
-    painter.extend(Shape::dashed_line(&pts, stroke, 4.0, 3.0));
-}
-
 /// Paints the sheet side.
+#[allow(clippy::too_many_lines)]
 pub fn paint_sheet(painter: &Painter, p: &SheetPaint<'_>, t: &Tokens) {
     let g = p.geo;
     let x = p.x;
     let sheet = x.rect(g.sheet);
     let full = p.detail == Detail::Full;
+    let on = |o: Overlay| full && p.overlays.contains(o);
+    let thumbs = !full || p.overlays.contains(Overlay::Thumbnails);
+
+    if p.ghost {
+        // Faint back side under the front: no paper, no folios, badges or handles.
+        for (pos, cell) in g.cells.iter().enumerate() {
+            let [r, gr, b] = sample::page_color(page_at(p.sheet, p.side, pos));
+            let fill = Color32::from_rgb(r, gr, b).gamma_multiply(0.35);
+            painter.rect_filled(x.rect(*cell), CornerRadius::ZERO, fill);
+        }
+        return;
+    }
 
     // Paper with a soft shadow.
     if full {
@@ -138,70 +247,59 @@ pub fn paint_sheet(painter: &Painter, p: &SheetPaint<'_>, t: &Tokens) {
         StrokeKind::Inside,
     );
 
-    // Gripper strip: hatched.
-    let grip = x.rect(g.gripper);
-    painter.rect_filled(grip, CornerRadius::ZERO, Color32::from_gray(228));
-    if full {
-        let clip = painter.with_clip_rect(grip);
-        let step = (3.0 * x.scale).max(5.0);
-        let mut offset = -grip.height();
-        while offset < grip.width() {
-            clip.line_segment(
-                [
-                    pos2(grip.left() + offset, grip.bottom()),
-                    pos2(grip.left() + offset + grip.height(), grip.top()),
-                ],
-                Stroke::new(1.0, Color32::from_gray(150)),
+    // Grid in the major ruler step, 15 % opacity.
+    if on(Overlay::Grid) {
+        let step = if 10.0 * x.scale >= 14.0 { 10.0 } else { 50.0 };
+        let ink = Color32::from_black_alpha(38);
+        let mut mx = step;
+        while mx < g.sheet.max.x {
+            let sx = x.pt(pos2(mx, 0.0)).x;
+            painter.line_segment(
+                [pos2(sx, sheet.top()), pos2(sx, sheet.bottom())],
+                Stroke::new(1.0, ink),
             );
-            offset += step;
+            mx += step;
         }
-        painter.line_segment(
-            [grip.left_top(), grip.right_top()],
-            Stroke::new(1.0, Color32::from_gray(120)),
-        );
+        let mut my = step;
+        while my < g.sheet.max.y {
+            let sy = x.pt(pos2(0.0, my)).y;
+            painter.line_segment(
+                [pos2(sheet.left(), sy), pos2(sheet.right(), sy)],
+                Stroke::new(1.0, ink),
+            );
+            my += step;
+        }
     }
 
     // Marks below the pages.
-    if full {
+    if on(Overlay::Marks) {
         paint_marks(painter, p, t);
     }
 
-    // Pages.
+    // Pages: images or wireframe.
     for (pos, cell) in g.cells.iter().enumerate() {
         let page = page_at(p.sheet, p.side, pos);
         let [r, gr, b] = sample::page_color(page);
         let fill = Color32::from_rgb(r, gr, b);
         let rect = x.rect(*cell);
         let rotated = Geometry::rotated(pos);
-        if full {
-            let bleed = x.rect(cell.expand(g.params.bleed));
-            let missing = page == NO_BLEED_PAGE;
-            let (c, w) = if missing {
-                (t.warning.gamma_multiply(1.0), 1.5)
-            } else {
-                (Color32::from_black_alpha(110), 1.0)
-            };
+        let missing = page == NO_BLEED_PAGE;
+        if on(Overlay::Bleed) && !missing && thumbs {
             // The bleed area is drawn lighter than the page.
-            if !missing {
-                painter.rect_filled(bleed, CornerRadius::ZERO, fill.gamma_multiply(0.55));
-            }
-            dashed_rect(
-                painter,
-                bleed,
-                Stroke::new(
-                    w,
-                    if missing {
-                        Color32::from_rgb(0xc0, 0x6a, 0x00)
-                    } else {
-                        c
-                    },
-                ),
+            painter.rect_filled(
+                x.rect(cell.expand(g.params.bleed)),
+                CornerRadius::ZERO,
+                fill.gamma_multiply(0.55),
             );
         }
-        painter.rect_filled(rect, CornerRadius::ZERO, fill);
-        let ink = text_on(fill);
-        let size = (rect.width() * 0.36).clamp(6.0, 96.0);
+        let ink = if thumbs {
+            painter.rect_filled(rect, CornerRadius::ZERO, fill);
+            text_on(fill)
+        } else {
+            Color32::from_gray(40)
+        };
         if rect.width() > 14.0 {
+            let size = (rect.width() * 0.36).clamp(6.0, 96.0);
             centered_text(
                 painter,
                 rect.center(),
@@ -211,34 +309,261 @@ pub fn paint_sheet(painter: &Painter, p: &SheetPaint<'_>, t: &Tokens) {
                 if rotated { PI } else { 0.0 },
             );
         }
-        if full {
-            // Head marker: a small triangle at the head edge (down for the rotated row).
-            let s = 5.0 * x.scale.max(0.8);
-            let tri = if rotated {
-                let c = pos2(rect.center().x, rect.bottom() - 2.0 * x.scale - s);
-                [c + vec2(-s, 0.0), c + vec2(s, 0.0), c + vec2(0.0, s)]
+        if !on(Overlay::CutLines) {
+            painter.rect_stroke(
+                rect,
+                CornerRadius::ZERO,
+                Stroke::new(
+                    1.0,
+                    Color32::from_black_alpha(if thumbs { 90 } else { 160 }),
+                ),
+                StrokeKind::Inside,
+            );
+        }
+    }
+
+    // Bleed outline: dotted, one pixel.
+    if on(Overlay::Bleed) {
+        for (pos, cell) in g.cells.iter().enumerate() {
+            let missing = page_at(p.sheet, p.side, pos) == NO_BLEED_PAGE;
+            let outline = x.rect(cell.expand(g.params.bleed));
+            let colour = if missing {
+                Color32::from_rgb(0xc0, 0x6a, 0x00)
             } else {
-                let c = pos2(rect.center().x, rect.top() + 2.0 * x.scale + s);
-                [c + vec2(-s, 0.0), c + vec2(s, 0.0), c + vec2(0.0, -s)]
+                overlay::BLEED
             };
-            painter.add(Shape::convex_polygon(tri.to_vec(), ink, Stroke::NONE));
-            if page == NO_BLEED_PAGE {
-                let c = rect.left_top() + vec2(14.0, 14.0);
-                painter.circle_filled(c, 9.0, Color32::from_rgb(0x1c, 0x1f, 0x25));
-                painter.text(
-                    c,
+            line(painter, &rect_path(outline), colour, Style::Dotted, true);
+        }
+    }
+
+    // Printable area (dash-dot) and plate (dashed grey).
+    if on(Overlay::Printable) {
+        let printable = x.rect(Rect::from_min_max(
+            pos2(10.0, 10.0),
+            pos2(g.sheet.max.x - 10.0, g.gripper.min.y),
+        ));
+        line(
+            painter,
+            &rect_path(printable),
+            overlay::PRINTABLE,
+            Style::DashDot,
+            false,
+        );
+        let plate_rect = x.rect(Rect::from_min_max(
+            pos2(2.0, 2.0),
+            pos2(g.sheet.max.x - 2.0, g.sheet.max.y - 2.0),
+        ));
+        line(
+            painter,
+            &rect_path(plate_rect),
+            Color32::from_gray(110),
+            Style::Dashed(5.0, 4.0),
+            false,
+        );
+    }
+
+    // Gripper margin: hatch at 45 degrees with 30 % opacity, plus the side-lay arrow.
+    if on(Overlay::Gripper) {
+        let grip = x.rect(g.gripper);
+        let clip = painter.with_clip_rect(grip);
+        clip.rect_filled(
+            grip,
+            CornerRadius::ZERO,
+            overlay::GRIPPER.gamma_multiply(0.12),
+        );
+        let step = (3.0 * x.scale).max(6.0);
+        let hatch = Stroke::new(1.0, overlay::GRIPPER.gamma_multiply(0.30 + 0.45));
+        let mut offset = -grip.height();
+        while offset < grip.width() {
+            clip.line_segment(
+                [
+                    pos2(grip.left() + offset, grip.bottom()),
+                    pos2(grip.left() + offset + grip.height(), grip.top()),
+                ],
+                hatch,
+            );
+            offset += step;
+        }
+        painter.line_segment(
+            [grip.left_top(), grip.right_top()],
+            Stroke::new(1.0, overlay::GRIPPER),
+        );
+        // Side lay on the left edge, pointing into the sheet (front side only).
+        if p.side == Side::Front {
+            let y = x.pt(pos2(0.0, g.sheet.center().y - 40.0)).y;
+            let tail = pos2(sheet.left() + 3.0, y);
+            painter.line_segment(
+                [tail, tail + vec2(14.0, 0.0)],
+                Stroke::new(3.0, Color32::WHITE),
+            );
+            painter.line_segment(
+                [tail, tail + vec2(14.0, 0.0)],
+                Stroke::new(1.5, overlay::GRIPPER),
+            );
+            arrow_head(
+                painter,
+                tail + vec2(22.0, 0.0),
+                vec2(1.0, 0.0),
+                9.0,
+                overlay::GRIPPER,
+            );
+        }
+    }
+
+    // Fold lines with their number and the mountain/valley symbol.
+    if on(Overlay::FoldLines) {
+        let b = g.block;
+        for (n, (cell, symbol)) in [(0_usize, "▲"), (2, "▼")].into_iter().enumerate() {
+            let fx = g.cells[cell].max.x + g.params.spine_gap / 2.0;
+            let pts = [x.pt(pos2(fx, b.min.y - 6.0)), x.pt(pos2(fx, b.max.y + 6.0))];
+            line(painter, &pts, overlay::FOLD, Style::Dashed(6.0, 4.0), true);
+            if x.scale >= 0.6 {
+                let at = x.pt(pos2(fx, g.sheet.center().y - 4.0));
+                plate(
+                    painter,
+                    at,
                     Align2::CENTER_CENTER,
-                    "⚠",
-                    FontId::proportional(12.0),
-                    Color32::from_rgb(0xf5, 0xc0, 0x4f),
+                    &format!("{} {symbol}", n + 1),
+                    10.0,
+                    t,
                 );
             }
         }
-        painter.rect_stroke(
-            rect,
-            CornerRadius::ZERO,
-            Stroke::new(1.0, Color32::from_black_alpha(90)),
-            StrokeKind::Inside,
+    }
+
+    // Cut lines: solid one pixel.
+    if on(Overlay::CutLines) {
+        for cell in &g.cells {
+            line(
+                painter,
+                &rect_path(x.rect(*cell)),
+                overlay::CUT,
+                Style::Solid,
+                true,
+            );
+        }
+    }
+
+    // Head triangles: filled register colour with a white fringe.
+    if on(Overlay::Head) {
+        for (pos, cell) in g.cells.iter().enumerate() {
+            let rect = x.rect(*cell);
+            let rotated = Geometry::rotated(pos);
+            let (tip, dir) = if rotated {
+                (pos2(rect.center().x, rect.bottom() - 2.0), vec2(0.0, 1.0))
+            } else {
+                (pos2(rect.center().x, rect.top() + 2.0), vec2(0.0, -1.0))
+            };
+            arrow_head(painter, tip, dir, 8.0, t.register);
+        }
+    }
+
+    // Creep arrows with their value (sheet 1 only; the inner sheet does not shift).
+    if on(Overlay::Creep) && p.sheet == 0 {
+        let y = g.sheet.center().y + 40.0;
+        for cell in [0_usize, 2] {
+            let fx = g.cells[cell].max.x + g.params.spine_gap / 2.0;
+            let left = x.pt(pos2(fx - 14.0, y));
+            let right = x.pt(pos2(fx + 14.0, y));
+            painter.line_segment([left, right], Stroke::new(3.0, Color32::WHITE));
+            painter.line_segment([left, right], Stroke::new(1.5, overlay::CREEP));
+            arrow_head(painter, left, vec2(-1.0, 0.0), 7.0, overlay::CREEP);
+            arrow_head(painter, right, vec2(1.0, 0.0), 7.0, overlay::CREEP);
+            if x.scale >= 0.6 {
+                plate(
+                    painter,
+                    x.pt(pos2(fx, y + 8.0)),
+                    Align2::CENTER_TOP,
+                    tr("0,4 mm", "0.4 mm"),
+                    10.0,
+                    t,
+                );
+            }
+        }
+    }
+
+    // Grain direction: arrow in the middle of the sheet.
+    if on(Overlay::Grain) {
+        let c = x.pt(pos2(g.sheet.center().x, g.sheet.center().y - 4.0));
+        let (a, b) = (c - vec2(12.0, 0.0), c + vec2(12.0, 0.0));
+        painter.line_segment([a, b], Stroke::new(3.0, Color32::WHITE));
+        painter.line_segment([a, b], Stroke::new(1.5, Color32::from_gray(70)));
+        arrow_head(
+            painter,
+            b + vec2(4.0, 0.0),
+            vec2(1.0, 0.0),
+            8.0,
+            Color32::from_gray(70),
+        );
+    }
+
+    // Folio and source page on a solid plate at the foot of the trim box.
+    if on(Overlay::Folios) {
+        for (pos, cell) in g.cells.iter().enumerate() {
+            let rect = x.rect(*cell);
+            if rect.width() < 40.0 {
+                continue;
+            }
+            let page = page_at(p.sheet, p.side, pos);
+            let (file, src) = source_of(page);
+            let long = format!("{page} · {file} {} {src}", tr("S.", "p."));
+            let short = format!("{page} · {} {src}", tr("S.", "p."));
+            let at = if Geometry::rotated(pos) {
+                (rect.center().x, rect.top() + 4.0)
+            } else {
+                (rect.center().x, rect.bottom() - 4.0)
+            };
+            let anchor = if Geometry::rotated(pos) {
+                Align2::CENTER_TOP
+            } else {
+                Align2::CENTER_BOTTOM
+            };
+            let probe =
+                painter.layout_no_wrap(long.clone(), FontId::proportional(10.0), t.text_primary);
+            let text = if probe.size().x + 8.0 <= rect.width() - 6.0 {
+                long
+            } else {
+                short
+            };
+            plate(painter, pos2(at.0, at.1), anchor, &text, 10.0, t);
+        }
+    }
+
+    // Check badges: symbol and count by severity.
+    if on(Overlay::Issues) {
+        for (pos, cell) in g.cells.iter().enumerate() {
+            if page_at(p.sheet, p.side, pos) == NO_BLEED_PAGE {
+                let rect = x.rect(*cell);
+                let c = rect.left_top() + vec2(18.0, 16.0);
+                let text = "⚠ 1";
+                let plate_rect = plate(painter, c, Align2::LEFT_CENTER, text, 11.0, t);
+                painter.rect_stroke(
+                    plate_rect,
+                    CornerRadius::same(2),
+                    Stroke::new(1.5, t.warning),
+                    StrokeKind::Outside,
+                );
+            }
+        }
+    }
+
+    // Guides: one solid, one locked (dashed).
+    if on(Overlay::Guides) {
+        let gx = x.pt(pos2(g.sheet.center().x - 3.0, 0.0)).x;
+        line(
+            painter,
+            &[pos2(gx, sheet.top()), pos2(gx, sheet.bottom())],
+            overlay::GUIDE,
+            Style::Solid,
+            true,
+        );
+        let gy = x.pt(pos2(0.0, g.gripper.min.y - 4.0)).y;
+        line(
+            painter,
+            &[pos2(sheet.left(), gy), pos2(sheet.right(), gy)],
+            overlay::GUIDE,
+            Style::Dashed(4.0, 3.0),
+            true,
         );
     }
 

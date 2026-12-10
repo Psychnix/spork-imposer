@@ -84,7 +84,8 @@
             "x": 0.0,
             "y": 0.0
           },
-          "is_override": false
+          "is_override": false,
+          "spine": "left"
         }
       ],
       "marks": [],
@@ -180,7 +181,8 @@
             "x": 0.0,
             "y": 0.0
           },
-          "is_override": false
+          "is_override": false,
+          "spine": "right"
         },
         {
           "slot": {
@@ -244,7 +246,9 @@
             "x": 0.0,
             "y": 0.0
           },
-          "is_override": false
+          "is_override": false,
+          "head": 180,
+          "spine": "right"
         }
       ],
       "marks": [],
@@ -340,7 +344,9 @@
             "x": 0.0,
             "y": 0.0
           },
-          "is_override": false
+          "is_override": false,
+          "head": 180,
+          "spine": "left"
         },
         {
           "slot": {
@@ -404,7 +410,8 @@
             "x": 0.0,
             "y": 0.0
           },
-          "is_override": false
+          "is_override": false,
+          "spine": "left"
         }
       ],
       "marks": [],
@@ -500,7 +507,8 @@
             "x": 0.0,
             "y": 0.0
           },
-          "is_override": false
+          "is_override": false,
+          "spine": "right"
         },
         {
           "slot": {
@@ -564,7 +572,9 @@
             "x": 0.0,
             "y": 0.0
           },
-          "is_override": false
+          "is_override": false,
+          "head": 180,
+          "spine": "right"
         }
       ],
       "marks": [],
@@ -660,7 +670,9 @@
             "x": 0.0,
             "y": 0.0
           },
-          "is_override": false
+          "is_override": false,
+          "head": 180,
+          "spine": "left"
         },
         {
           "slot": {
@@ -724,7 +736,9 @@
             "x": 0.0,
             "y": 0.0
           },
-          "is_override": false
+          "is_override": false,
+          "head": 180,
+          "spine": "right"
         }
       ],
       "marks": [],
@@ -820,7 +834,9 @@
             "x": 0.0,
             "y": 0.0
           },
-          "is_override": false
+          "is_override": false,
+          "head": 180,
+          "spine": "left"
         },
         {
           "slot": {
@@ -884,7 +900,8 @@
             "x": 0.0,
             "y": 0.0
           },
-          "is_override": false
+          "is_override": false,
+          "spine": "left"
         }
       ],
       "marks": [],
@@ -980,7 +997,8 @@
             "x": 0.0,
             "y": 0.0
           },
-          "is_override": false
+          "is_override": false,
+          "spine": "right"
         },
         {
           "slot": {
@@ -1044,7 +1062,9 @@
             "x": 0.0,
             "y": 0.0
           },
-          "is_override": false
+          "is_override": false,
+          "head": 180,
+          "spine": "right"
         }
       ],
       "marks": [],
@@ -1140,7 +1160,9 @@
             "x": 0.0,
             "y": 0.0
           },
-          "is_override": false
+          "is_override": false,
+          "head": 180,
+          "spine": "left"
         },
         {
           "slot": {
@@ -1204,7 +1226,8 @@
             "x": 0.0,
             "y": 0.0
           },
-          "is_override": false
+          "is_override": false,
+          "spine": "left"
         }
       ],
       "marks": [],
@@ -1300,7 +1323,8 @@
             "x": 0.0,
             "y": 0.0
           },
-          "is_override": false
+          "is_override": false,
+          "spine": "right"
         }
       ],
       "marks": [],

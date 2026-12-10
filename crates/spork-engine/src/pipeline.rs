@@ -31,7 +31,7 @@ use crate::form::{self, Form, Setup, Slot};
 use crate::generator::{self, Fill, GenGang};
 use crate::lines;
 use crate::marks::{self, MarkData, Piece, SheetCtx, SideCtx, TextMeasure};
-use crate::output::SheetOutline;
+use crate::output::{SheetHead, SheetOutline};
 use crate::page::{self, SlotGeom};
 use crate::resolve::{self, Content, Resolved};
 use crate::sizes;
@@ -827,6 +827,12 @@ impl ImposePlan {
             .collect()
     }
 
+    /// Outcome of each gang layout.
+    #[must_use]
+    pub fn gang_plans(&self) -> &[GangPlan] {
+        &self.gang_plans
+    }
+
     /// Signatures in binding order.
     #[must_use]
     pub fn signature_plan(&self) -> &[SigInfo] {
@@ -880,6 +886,29 @@ impl ImposePlan {
                 }
             })
             .collect()
+    }
+
+    /// What a sheet list shows of sheet `i`, without placing it: its outline, part, index in
+    /// the part, copies and sheets to print with spoilage.
+    #[must_use]
+    pub fn head(&self, i: usize) -> Option<SheetHead> {
+        let plan = self.sheets.get(i)?;
+        let form = &self.forms[plan.form];
+        Some(SheetHead {
+            outline: SheetOutline {
+                id: plan.key,
+                work_style: plan.work_style,
+                paper_rect: form.paper,
+                plate_rect: form.plate,
+                back: form.back.is_some(),
+                yield_per_sheet: plan.yield_per_sheet,
+                variable: self.bindings.contains_key(&plan.key.layout),
+            },
+            part: plan.part,
+            index_in_part: plan.index_in_part,
+            copies: plan.copies,
+            run_length: plan.run_length,
+        })
     }
 
     /// What an output file of the sheets `sheets` needs before its first sheet, with the
@@ -1020,6 +1049,7 @@ impl ImposePlan {
             paper_rect: form.paper,
             plate_rect: form.plate,
             printable_rect: form.printable,
+            form_rect: Some(form.rect),
             front,
             back,
             yield_per_sheet: plan.yield_per_sheet,
@@ -1229,6 +1259,8 @@ impl ImposePlan {
             generated_bleed: None,
             creep_shift: Point::new(0.0, 0.0),
             is_override: slot.is_override,
+            head: slot.turn,
+            spine: slot.spine,
         };
         let Some(r) = fill.page.map(|p| &self.pages[p]) else {
             free_turn(&mut placement, slot);

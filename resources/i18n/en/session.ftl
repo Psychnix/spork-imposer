@@ -35,6 +35,31 @@ history-remove-mark = Removed mark
 history-set-slot-override = Changed slot by hand
 history-clear-slot-override = Removed manual slot change
 history-replace-job = Replaced job
+history-move-pages =
+    { $count ->
+        [one] Moved 1 page
+       *[other] Moved { $count } pages
+    }
+history-duplicate-layout = Duplicated layout
+history-clear-overrides = Reset overrides
+history-apply-suggestion = Applied suggestion
+history-apply-template = Applied template
+history-add-sources =
+    { $count ->
+        [one] Added 1 source
+       *[other] Added { $count } sources
+    }
+history-replace-source = Replaced source
+history-check-sources = Checked links
+
+## Canvas gestures (spec canvas 8.2)
+
+history-move-slots = Moved slots
+history-transform-slot = Transformed slot
+history-drag-gutter = Changed gutter
+history-move-block = Moved block
+history-move-mark = Moved mark
+history-guide = Changed guides
 
 ## Errors
 
@@ -50,3 +75,20 @@ session-error-unsaved = The job has unsaved changes.
 session-error-load-failed = The file cannot be loaded.
 session-error-locked = The job is open elsewhere.
 session-error-io = The file cannot be read or written.
+session-error-stale = The job has changed in the meantime. Please repeat the input on the new state.
+session-error-no-such-sheet = This sheet no longer exists.
+session-error-busy = An export of this job is already running.
+session-error-no-such-task = This task is no longer running.
+session-error-worker-crashed = A helper process crashed. Please try again.
+session-error-not-recorded = This request is not part of the recording.
+session-error-no-such-asset = The library has no such entry.
+session-error-name-taken = Another library entry already uses this file name.
+session-error-no-workers = The helper processes for PDF files are not available.
+session-error-no-data = The job has no open data source.
+session-error-template-failed = The template cannot be applied with these values.
+session-error-task-failed = The task failed.
+session-error-password-required = The file is protected by a password.
+task-step-analyze = Checking files
+task-step-suggest = Computing suggestions
+task-step-export = Writing files
+task-step-read-data = Reading data

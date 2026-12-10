@@ -21,6 +21,12 @@
         "x1": 1700.7874015748032,
         "y1": 5102.36220472441
       },
+      "form_rect": {
+        "x0": 416.6929133858267,
+        "y0": 90.70866141732267,
+        "x1": 1284.0944881889764,
+        "y1": 5011.653543307088
+      },
       "front": {
         "placements": [
           {
@@ -85,7 +91,8 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "spine": "right"
           },
           {
             "slot": {
@@ -149,7 +156,8 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "spine": "left"
           },
           {
             "slot": {
@@ -213,7 +221,9 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "head": 180,
+            "spine": "right"
           },
           {
             "slot": {
@@ -277,7 +287,9 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "head": 180,
+            "spine": "left"
           },
           {
             "slot": {
@@ -341,7 +353,8 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "spine": "right"
           },
           {
             "slot": {
@@ -405,7 +418,8 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "spine": "left"
           },
           {
             "slot": {
@@ -469,7 +483,9 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "head": 180,
+            "spine": "right"
           },
           {
             "slot": {
@@ -533,7 +549,9 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "head": 180,
+            "spine": "left"
           },
           {
             "slot": {
@@ -597,7 +615,9 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "head": 180,
+            "spine": "right"
           },
           {
             "slot": {
@@ -661,7 +681,9 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "head": 180,
+            "spine": "left"
           },
           {
             "slot": {
@@ -725,7 +747,8 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "spine": "right"
           },
           {
             "slot": {
@@ -789,7 +812,8 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "spine": "left"
           },
           {
             "slot": {
@@ -853,7 +877,9 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "head": 180,
+            "spine": "right"
           },
           {
             "slot": {
@@ -917,7 +943,9 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "head": 180,
+            "spine": "left"
           },
           {
             "slot": {
@@ -981,7 +1009,8 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "spine": "right"
           },
           {
             "slot": {
@@ -1045,7 +1074,8 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "spine": "left"
           }
         ],
         "marks": [],

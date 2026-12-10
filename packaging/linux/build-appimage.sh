@@ -15,13 +15,14 @@ trap 'rm -rf "$work"' EXIT
 appdir="$work/SporkImposer.AppDir"
 doc="$appdir/usr/share/doc/spork-imposer"
 
-# The programs look for the render worker, PDFium and the test PDF next to themselves.
+# The programs look for the render worker, PDFium, spork and the test PDF next to themselves.
 mkdir -p "$appdir/usr/bin" "$doc"
-for file in spork-prototype spike-egui spork-render-worker libpdfium.so book-1024.pdf; do
+for file in spork spork-app spork-render-worker spork-prototype spike-egui libpdfium.so \
+  book-1024.pdf; do
   cp "$pkg/$file" "$appdir/usr/bin/"
 done
 cp -r "$pkg/lizenzen" "$doc/"
-cp "$pkg/PRUEFLISTE.md" "$doc/"
+cp "$pkg/README.txt" "$pkg/PRUEFLISTE.md" "$pkg"/DRITTSOFTWARE-*.html "$doc/"
 mkdir -p "$doc/lizenzen/appimage-laufzeit"
 cp "$tools"/lizenzen/* "$doc/lizenzen/appimage-laufzeit/"
 

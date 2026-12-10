@@ -76,6 +76,8 @@ fn placement(trim: Rect, page_trim_origin: (f64, f64), bleed: f64) -> Placement 
         generated_bleed: None,
         creep_shift: Point::default(),
         is_override: false,
+        head: Quadrant::R0,
+        spine: None,
     }
 }
 
@@ -92,6 +94,7 @@ fn sheet(paper: Rect, placements: Vec<Placement>) -> ImposedSheet {
         paper_rect: paper,
         plate_rect: None,
         printable_rect: paper,
+        form_rect: None,
         front: Surface {
             placements,
             ..Surface::default()
@@ -364,6 +367,7 @@ fn mark(geom: MarkGeom, above_content: bool, knockout: Option<f64>) -> PlacedMar
         geom,
         variable: false,
         crop: false,
+        bounds: None,
     }
 }
 

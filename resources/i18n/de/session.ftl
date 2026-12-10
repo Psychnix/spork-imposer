@@ -35,6 +35,31 @@ history-remove-mark = Marke entfernt
 history-set-slot-override = Nutzen von Hand geändert
 history-clear-slot-override = Handänderung am Nutzen aufgehoben
 history-replace-job = Auftrag ersetzt
+history-move-pages =
+    { $count ->
+        [one] 1 Seite verschoben
+       *[other] { $count } Seiten verschoben
+    }
+history-duplicate-layout = Layout dupliziert
+history-clear-overrides = Handänderungen aufgehoben
+history-apply-suggestion = Vorschlag übernommen
+history-apply-template = Vorlage angewendet
+history-add-sources =
+    { $count ->
+        [one] 1 Quelle hinzugefügt
+       *[other] { $count } Quellen hinzugefügt
+    }
+history-replace-source = Quelle ersetzt
+history-check-sources = Verknüpfungen geprüft
+
+## Gesten auf dem Canvas (Spec canvas 8.2)
+
+history-move-slots = Nutzen verschoben
+history-transform-slot = Nutzen verändert
+history-drag-gutter = Steg geändert
+history-move-block = Block verschoben
+history-move-mark = Marke verschoben
+history-guide = Hilfslinien geändert
 
 ## Fehler
 
@@ -50,3 +75,20 @@ session-error-unsaved = Der Auftrag hat ungespeicherte Änderungen.
 session-error-load-failed = Die Datei kann nicht geladen werden.
 session-error-locked = Der Auftrag ist an anderer Stelle geöffnet.
 session-error-io = Die Datei kann nicht gelesen oder geschrieben werden.
+session-error-stale = Der Auftrag wurde inzwischen geändert. Bitte die Eingabe am neuen Stand wiederholen.
+session-error-no-such-sheet = Diesen Bogen gibt es nicht mehr.
+session-error-busy = Für diesen Auftrag läuft schon ein Export.
+session-error-no-such-task = Diese Aufgabe läuft nicht mehr.
+session-error-worker-crashed = Ein Hilfsprozess ist abgestürzt. Bitte erneut versuchen.
+session-error-not-recorded = Diese Anfrage ist in der Aufzeichnung nicht enthalten.
+session-error-no-such-asset = Die Bibliothek enthält diesen Eintrag nicht.
+session-error-name-taken = Unter diesem Dateinamen liegt schon ein anderer Eintrag der Bibliothek.
+session-error-no-workers = Die Hilfsprozesse für PDF-Dateien sind nicht verfügbar.
+session-error-no-data = Der Auftrag hat keine geöffnete Datenquelle.
+session-error-template-failed = Die Vorlage lässt sich mit diesen Werten nicht anwenden.
+session-error-task-failed = Die Aufgabe ist fehlgeschlagen.
+session-error-password-required = Die Datei ist mit einem Kennwort geschützt.
+task-step-analyze = Dateien prüfen
+task-step-suggest = Vorschläge berechnen
+task-step-export = Dateien schreiben
+task-step-read-data = Daten lesen

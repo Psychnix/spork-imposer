@@ -4049,6 +4049,16 @@ dependencies = [
 [[package]]
 name = "spork-canvas"
 version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "spork-engine",
+ "spork-geom",
+ "spork-i18n",
+ "spork-library",
+ "spork-model",
+ "spork-session",
+ "uuid",
+]
 
 [[package]]
 name = "spork-cli"
@@ -4282,14 +4292,18 @@ dependencies = [
  "blake3",
  "imbl",
  "proptest",
+ "schemars",
  "serde",
  "serde_json",
+ "spork-data",
+ "spork-engine",
  "spork-geom",
  "spork-i18n",
  "spork-ipc",
  "spork-library",
  "spork-model",
  "spork-render",
+ "tempfile",
  "thiserror 2.0.21",
  "uuid",
 ]
@@ -5524,6 +5538,7 @@ dependencies = [
  "spork-model",
  "spork-qpdf",
  "spork-render",
+ "spork-session",
  "tar",
 ]
 

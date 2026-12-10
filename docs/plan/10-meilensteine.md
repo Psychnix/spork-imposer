@@ -107,23 +107,23 @@
 - **Abnahme:** Ganging 30 Items < 2 s; Vorschlagstests grün; VDP 100k Datensätze mit konstantem RAM; Schnittplan für alle Golden-Rasterlayouts valide.
 - **Halt (Abnahmepunkt 2):** Der Projektinhaber prüft ausgeschossene PDFs aus der CLI und den Durchstich-Viewer an echten Aufträgen.
 
-### M6a – Exporte & CLI `[OPUS]` · M
+### M6a – Exporte & CLI `[OPUS]` · M – ✅ umgesetzt 2026-12-09
 - **Kontext-Einstieg:** `00-index`, `08-automation-schnittstellen`.
 - **Aufgaben:**
   - [x] `spork-exports`: JDF 1.7, XJDF 2.x (Mapping durch Opus), CIP3 PPF ohne Vorschaubilder, DXF/SVG/CSV, Schnittplan-PDF, Proofs (Leseexemplar, Ausschießmuster, Falzdummy), Auftragsbericht (Typst).
   - [x] ↳ Sonnet-Subagent: CLI-Befehle exakt nach 8.2 auf dem Grundgerüst aus M3; Opus verdrahtet Semantik, Exit-Codes, `--json`; CLI-Golden-Tests.
-  - [ ] **Vorab-Release 0.1** (Technical Preview, nur CLI) aus der CI.
+  - [x] **Vorab-Release 0.1** (Technical Preview, nur CLI) aus der CI.
 - **Abnahme:** JDF/XJDF validieren gegen XSD; CLI-Golden grün; 0.1 installierbar.
 
 ### M6b – UI-Verträge, Canvas-Kern, Specs `[OPUS]` · L
 - **Kontext-Einstieg:** `00-index`, `07-ui-ux`, `07b-ui-canvas-inspector-menues`, `03-architektur` (3.3–3.5).
 - **Aufgaben:**
-  - [ ] Session-RPC finalisieren (Befehle, Ereignisse, Ausschnitte, Ansichtszustand), Revisionslogik.
-  - [ ] **Canvas-Kern** als eigenständige, getestete Rust-Crate `spork-canvas` ohne Toolkit-Abhängigkeit: Koordinatenräume und Transformationen, Szenengraph, Treffertest, Snapping, Zuordnung Geste → Befehl mit Transaktionen. Das ist der schwierigste Teil der Oberfläche; Sonnet baut in M8 darauf Werkzeuge und Overlays.
-  - [ ] **Sonnet-taugliche UI-Spezifikationen** `docs/specs/ui/*.md`. Je Panel (7.4) und Arbeitsbereich: angezeigte Daten, aufgerufene Befehle, Zustände (leer, lädt, Fehler), Tastenkürzel, Abnahmetests. Je Menübefehl (7.7) der RPC-Aufruf. Diese Specs sind der Schlüssel für die günstige Sonnet-Umsetzung.
-  - [ ] MockSession-Fixtures: aufgezeichnete Antworten des Kerns für rund 20 Referenzaufträge.
-  - [ ] Hotfolder-Spezifikation auf Implementierungsniveau `docs/specs/hotfolder.md` (Zustandsautomat, Journal, Fehlerfälle, Tests).
-  - [ ] Design-Prototyp auf den Stand der Specs bringen (7.12).
+  - [x] Session-RPC finalisieren (Befehle, Ereignisse, Ausschnitte, Ansichtszustand), Revisionslogik.
+  - [x] **Canvas-Kern** als eigenständige, getestete Rust-Crate `spork-canvas` ohne Toolkit-Abhängigkeit: Koordinatenräume und Transformationen, Szenengraph, Treffertest, Snapping, Zuordnung Geste → Befehl mit Transaktionen. Das ist der schwierigste Teil der Oberfläche; Sonnet baut in M8 darauf Werkzeuge und Overlays.
+  - [x] **Sonnet-taugliche UI-Spezifikationen** `docs/specs/ui/*.md`. Je Panel (7.4) und Arbeitsbereich: angezeigte Daten, aufgerufene Befehle, Zustände (leer, lädt, Fehler), Tastenkürzel, Abnahmetests. Je Menübefehl (7.7) der RPC-Aufruf. Diese Specs sind der Schlüssel für die günstige Sonnet-Umsetzung.
+  - [x] MockSession-Fixtures: aufgezeichnete Antworten des Kerns für rund 20 Referenzaufträge.
+  - [x] Hotfolder-Spezifikation auf Implementierungsniveau `docs/specs/hotfolder.md` (Zustandsautomat, Journal, Fehlerfälle, Tests).
+  - [x] Design-Prototyp auf den Stand der Specs bringen (7.12).
 - **Abnahme:** Vollständigkeits-Checkliste: jedes Panel, jeder Menübefehl, jede Geste hat eine Spec; Canvas-Kern-Tests grün.
 - **Halt (Abnahmepunkt 3):** Der Projektinhaber sieht Specs und Prototyp. Das ist die letzte günstige Gelegenheit für Änderungen an der Oberfläche. Auf Wunsch läuft hier ein zweites Fable-Review über die Specs.
 

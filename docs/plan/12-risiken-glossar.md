@@ -163,6 +163,46 @@
 | Bedienhilfen-Baum | Accessibility tree | Baum aus Rollen, Namen und Werten aller Bedienelemente, den Bildschirmleser und Oberflächentests lesen |
 | Immediate Mode | Immediate mode | Bauart eines GUI-Toolkits, das die Oberfläche in jedem Bild neu aus dem Programmzustand aufbaut (egui, ADR-0013) |
 | Einblendung | Overlay | Einzeln schaltbare Hilfsdarstellung im Canvas, z. B. Maße, Schnittlinien, Greiferrand (7.5) |
+| Canvas-Kern | Canvas core | Crate `spork-canvas` ohne Toolkit: Koordinaten, Szene, Treffertest, Fangen und Gesten; liefert Wirkungen, die die App ausführt (Spec `canvas`) |
+| Bogen-, Welt-, Bildschirmkoordinaten | Sheet, world, screen coordinates | Koordinaten im Canvas: auf dem Papier einer Bogenseite (pt), auf der Fläche mit allen angezeigten Seiten (pt), in logischen Pixeln der Canvas-Fläche |
+| Durchscheinend | See-through | Ansicht, die die Rückseite blass unter der Vorderseite zeigt, so wie sie nach Umschlagen oder Umstülpen liegt |
+| Treffertest | Hit test | Ermittelt, welches Element unter dem Zeiger liegt: Griff vor Marke, Hilfslinie, Steg, Nutzenblock, Nutzen und Bogen |
+| Griff | Handle | Ziehpunkt an Ecke oder Kantenmitte eines gewählten Nutzens der freien Montage; der Drehgriff liegt über der Oberkante |
+| Hilfslinie | Guide | Waagerechte oder senkrechte Linie eines Layouts, aus dem Lineal gezogen; Nutzen und Marken rasten an ihr ein; sperrbar; wirkt nicht auf die Ausgabe |
+| Fangen | Snapping | Einrasten einer gezogenen Kante oder Mitte an Hilfslinien, Nutzen, Papier, Mitten oder druckbarem Bereich innerhalb einer Toleranz in Pixeln; `Strg` schaltet es beim Ziehen ab |
+| Gummiband | Rubber band | Rechteck, das beim Ziehen auf freier Fläche Nutzen wählt |
+| Ziehschwelle | Drag threshold | Weg in Pixeln, ab dem ein Druck auf die Maustaste als Ziehen gilt und eine Transaktion beginnt; darunter ist es ein Klick |
+| Geste | Gesture | Ein Bedienvorgang im Canvas vom Drücken bis zum Loslassen; ändert er den Auftrag, ist er genau ein Schritt im Verlauf |
+| Kachel-Dienst | Tile service | Teil der App, der Seitenbilder in Detailstufen und Kacheln direkt bei den Render-Workern anfordert, zwischenspeichert und als GPU-Texturen bereitstellt; Pixel gehen nie durch die Session |
+| Detailstufe | Level of detail (LOD) | Auflösungsstufe eines Seitenbilds: 128, 512 oder 2048 px längste Kante, darüber Kacheln von 512 px |
+| Hover-Karte | Hover card | Kleine Karte mit den Daten eines Nutzens oder einer Marke, die nach kurzer Ruhe des Zeigers erscheint |
+| Mini-Navigator | Mini navigator | Verkleinerte Übersicht der angezeigten Bogenseiten mit dem sichtbaren Ausschnitt, unten rechts im Canvas |
+| Inline-Maß | Inline dimension | Bemaßung im Canvas, die sich per Doppelklick als Zahlenfeld bearbeiten lässt |
+| Mitschieben | Push neighbours | Option der freien Montage: angrenzende Nutzen weichen beim Verschieben aus, sodass keine Überlappung entsteht |
+| Raster-Griff | Grid handle | Griff am Blockrahmen eines Rasters; Ziehen fügt Spalten oder Zeilen hinzu oder entfernt sie |
+| Ausgabevorschau | Output preview | Bogen genau so gerendert, wie die Ausgabe-PDF ihn zeigt: Geometrie exakt, Farbe nur näherungsweise (U9) |
+| Hauptfläche | Main area | Mittlere Zone des Fensters mit dem Hauptpanel des Arbeitsbereichs (Canvas, Ausgabevorschau, Seiten groß); lässt sich nicht schließen |
+| Fokusmodus | Focus mode | Blendet alle Docks aus, sodass nur die Hauptfläche bleibt; `Umschalt+Leertaste` schaltet um |
+| Eigenes Fenster (Popout) | Popout | Panel in einem eigenen Fenster des Systems; schließt man das Fenster, dockt das Panel an seiner letzten Stelle an |
+| Keymap | Keymap | Zuordnung von Tastenkürzeln zu Befehlen: Preset „Standard“, Preset „Ohne Einzeltasten“ oder eine eigene Datei |
+| Toast | Toast | Kurze Meldung unten rechts über der Statusleiste; Information und Erfolg verschwinden nach einigen Sekunden, Fehler bleiben bis zum Schließen |
+| Aufgaben-Center | Task center | Panel mit allen Hintergrundaufgaben (Analyse, Export, Vorschläge …) mit Fortschritt, Abbrechen und Ergebnis |
+| Komponenten-Galerie | Component gallery | Entwicklerprogramm, das jeden Baustein der Oberfläche in allen Zuständen, Themen und Skalierungen zeigt; Grundlage der Bild-Snapshots |
+| Wiederherstellungsdatei | Recovery file | Regelmäßig geschriebene Kopie eines Auftrags mit ungespeicherten Änderungen; nach einem Absturz bietet die App sie beim Start an |
+| Paket | Package | Datei `.sporkpack` mit Auftrag, Quellen, Datenquelle und eingebetteten Vorgaben, zum Weitergeben oder Archivieren |
+| Diagnosepaket | Diagnostic package | Zip mit Version, System, Protokollen und Einstellungen für eine Fehlermeldung; ohne Auftragsinhalte, Zugangsdaten und Umgebungsvariablen |
+| Hilfe-Anker | Help anchor | Kennung eines Panels, einer Sektion oder eines Felds, mit der `F1` die passende Stelle im Handbuch öffnet |
+| Einzelinstanz | Single instance | Je Benutzer läuft eine App; eine zweite übergibt ihre Dateien an die erste und endet |
+| Erst-Start | First run | Seite beim ersten Programmstart mit Sprache, Einheiten, Thema, Tastenkürzeln, Standard-Presse und -Papier |
+| Hotfolder | Hot folder | Überwachter Eingangsordner: abgelegte Dateien werden nach einer Vorlage ohne Bedienung ausgeschossen und exportiert (Dienst `spork-hotfolderd`) |
+| Sidecar-Datei | Sidecar file | `<name>.spork.json` neben einer Eingangsdatei mit Parametern für diesen einen Auftrag; kann keine Aktionen auslösen |
+| Dateinamen-Variable | Filename variable | Benannte Gruppe eines regulären Ausdrucks auf den Dateinamen, die einen Vorlagenparameter setzt, z. B. die Auflage aus `flyer_5000.pdf` |
+| Dateigruppe | File group | Mehrere Eingangsdateien, die ein Hotfolder zu einem Auftrag zusammenfasst |
+| Stabilitätserkennung | Stability detection | Prüfung, ob eine Eingangsdatei fertig geschrieben ist: Größe und Änderungszeit bleiben über mehrere Prüfungen gleich |
+| Journal | Journal | Datei des Hotfolder-Dienstes, die jeden Eingang mit seinem Zustand führt; nach einem Absturz läuft Unterbrochenes erneut, Fertiges nie doppelt |
+| Nachaktion | Post action | Vom Administrator eingetragener Schritt nach einem Auftrag: Ausgaben kopieren oder verschieben, ein Programm starten oder einen Webhook senden |
+| Verkettung | Chaining | Ein Hotfolder legt seine Ausgabe in den Eingangsordner eines anderen; Kreise sind verboten |
+| Infobereich | Notification area | Bereich der Task- bzw. Menüleiste mit Statussymbolen; dort zeigt `spork-hotfolderd tray` den Zustand des Dienstes |
 | Kostenindex | Cost index | Relative Kosten einer Layout-Variante; 100 ist die günstigste der angezeigten Varianten (U7) |
 | Layout-Vorschlag | Layout suggestion | Von der Auto-Planung erzeugtes Layout für einen Teil, mit Kennzahlen, Kostenindex und Begründung (5.14) |
 | Kostengrundlage | Cost basis | Geld, wenn Papier- und Pressenpreise gepflegt sind, sonst normalisierte Punkte (5.14) |
@@ -223,3 +263,26 @@
 | Suchmuster | Finder pattern | Eines der drei Quadrate in den Ecken eines QR-Codes (oben links, oben rechts, unten links); ihre Lage zeigt die Drehung des Codes |
 | Ruhezone | Quiet zone | Heller Rand um einen Barcode oder QR-Code, den Lesegeräte brauchen |
 | Render-Vergleich | Render diff | Test, der eine gerenderte Seite mit einem gespeicherten Referenzbild vergleicht und nur Abweichungen über einer Toleranz meldet |
+| Seitenpool | Page pool | Alle logischen Seiten des Auftrags in ihrer Reihenfolge, unabhängig davon, auf welchem Layout sie stehen |
+| Seitenzuordnung | Page assignment | Regeln je Layout, welche Seiten des Pools in welcher Reihenfolge auf seine Nutzen kommen |
+| Rückenbreite | Spine width | Breite des Buchrückens; fest eingegeben oder automatisch aus Blattzahl und Papierdicke berechnet |
+| Klappen | Flaps | Nach innen gefalzte Verlängerungen eines Umschlags an Vorder- und Rückseite |
+| Lochrand | Hole margin | Abstand der Stanzlöcher von der Bindekante bei Spiral- und Wire-O-Bindung |
+| Ersatzauflösung | Fallback resolution | Auflösung in dpi für ein Bild, das selbst keine nennt; beim Hinzufügen der Quelle festgelegt, Standard 300 dpi |
+| Bogenleiste | Sheet strip | Leiste mit kleinen Vorschaubildern aller Bögen des Auftrags zum Blättern und Springen |
+| Schnellstart | Quick start | Panel, das in wenigen Schritten von der PDF-Datei über Produkt und Vorschlag zum Export führt |
+| Ablagefläche | Drop area | Fläche, auf die der Benutzer Dateien zieht, um sie zu öffnen oder hinzuzufügen |
+| Verdeckt (Asset) | Hidden (asset) | Ein Asset, dessen ID eine höhere Bibliotheksebene ebenfalls hat; wirksam ist das der höheren Ebene |
+| Planobogen | Flat sheet | Ungefalzter Bogen mit der Lage aller Seiten, wie sie das Falzschema vorgibt; auch der Teil eines Produkts, der ungefalzt bleibt |
+| Bibliotheksmarke | Library mark | Marke, die auf eine Markendefinition der Bibliothek verweist; Änderungen im Auftrag stehen als Abweichung darüber |
+| Inline-Marke | Inline mark | Marke, deren ganze Definition im Auftrag steht, ohne Verweis auf die Bibliothek |
+| Auftragskopie | Job copy | Kopie eines Presets der Bibliothek, die im Auftrag liegt und dort geändert wird; das Preset der Bibliothek bleibt unverändert |
+| Lage zum Inhalt | Stacking | Ob eine Marke über oder unter den platzierten Seiten liegt |
+| Datensatz-Navigator | Record navigator | Bedienelement „Datensatz n von N“ zum Blättern durch die Datensätze und Springen zu ihrem Nutzen |
+| Feldstatistik | Field statistics | Je Feld der Datenquelle kürzeste und längste Länge sowie die Zahl leerer und ungültiger Werte |
+| Kalibrier-Assistent | Calibration assistant | Geführter Ablauf der Duplex-Passerkorrektur: Testbogen drucken, Abweichungen messen, Korrektur berechnen |
+| Restabweichung | Residual | Abweichung, die nach der berechneten Passerkorrektur zwischen Vorder- und Rückseite bleibt |
+| Nullpunkt-Blatt | Zero leaf | Blatt einer Sammeleinheit, dessen Seiten der Bundzuwachs nicht verschiebt; die anderen werden relativ dazu verschoben |
+| Exportrevision | Export revision | Stand des Auftrags, aus dem ein Export erzeugt wird; spätere Änderungen fließen nicht mehr ein |
+| Dateiliste | File list | Vorschau der Dateien, die ein Export schreiben wird, mit Namen, Inhalt und Bögen |
+| Schnittbild | Cut diagram | Zeichnung eines Bogens mit den nummerierten Schnitten in ihrer Reihenfolge |

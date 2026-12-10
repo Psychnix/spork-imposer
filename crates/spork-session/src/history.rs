@@ -13,7 +13,7 @@ use spork_model::Job;
 use crate::command::{Command, Label};
 
 /// Limits of a history.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HistoryLimits {
     /// Estimated memory of all steps in bytes (default 256 MB).
@@ -45,7 +45,7 @@ struct Entry {
 }
 
 /// One step as shown in the history panel.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HistoryItem {
     /// Text.

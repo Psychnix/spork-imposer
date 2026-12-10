@@ -894,6 +894,19 @@ fn schema() {
 }
 
 #[test]
+fn schema_session_prints_the_message_schema() {
+    let dir = temp_dir("schema-session");
+    let out = spork()
+        .current_dir(&dir)
+        .args(["schema", "session"])
+        .output()
+        .expect("run");
+    assert_eq!(out.status.code(), Some(0));
+    let value: Value = serde_json::from_slice(&out.stdout).expect("json");
+    assert_eq!(value["title"], "Spork Imposer session messages");
+}
+
+#[test]
 fn hotfolder_comes_with_a_later_milestone() {
     golden(&Case::new("hotfolder", &["--json", "hotfolder", "run", "x.toml"]).code(2));
 }

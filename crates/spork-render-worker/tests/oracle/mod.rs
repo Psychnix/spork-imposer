@@ -149,6 +149,8 @@ pub fn place(
         generated_bleed: None,
         creep_shift: Point::default(),
         is_override: false,
+        head: Quadrant::R0,
+        spine: None,
     }
 }
 

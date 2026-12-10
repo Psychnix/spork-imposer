@@ -18,10 +18,11 @@ pub struct Args {
 }
 
 pub fn run(args: &Args) -> ExitCode {
-    let files: Vec<(&str, String)> = SchemaKind::ALL
+    let mut files: Vec<(&str, String)> = SchemaKind::ALL
         .iter()
         .map(|k| (k.file_name(), k.text()))
         .collect();
+    files.push(("session.schema.json", spork_session::session_schema()));
     let dir = crate::workspace_root().join("schema");
     let mut stale = Vec::new();
     for (name, text) in &files {

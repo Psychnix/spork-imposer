@@ -12,15 +12,16 @@ use spork_model::common::EntityPath;
 use spork_model::job::{CoverSource, PageKind, ReadingDirection, SpreadHalf};
 use spork_model::layout::{BackPattern, Generator, SlotContent, SlotKey, SlotOverride};
 use spork_model::marks::{MarkDefRef, MarkInstance};
+use spork_model::suggest::Suggestion;
 use spork_model::{
-    Job, Layout, LayoutId, LogicalPage, MarkId, PageId, PartId, Product, ProductId, ProductPart,
-    PropertyPath, SourceDoc, SourceId,
+    AssetId, Job, Layout, LayoutId, LibrarySnapshots, LogicalPage, MarkId, PageId, PartId, Product,
+    ProductId, ProductPart, PropertyPath, SourceDoc, SourceId,
 };
 
 use crate::pointer;
 
 /// A change of a job.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Command {
     /// Sets one field of an entity, e.g. from the inspector.
@@ -146,10 +147,41 @@ pub enum Command {
         /// The new job.
         job: Box<Job>,
     },
+    /// Moves pages in the pool to `to`: before the page at that position counted without the
+    /// moved ones. The moved pages keep their order; parts are not changed.
+    MovePages {
+        /// Pages.
+        pages: Vec<PageId>,
+        /// New position.
+        to: u32,
+    },
+    /// Copies a layout. Its marks get new ids derived from `new_id` and their old ids.
+    DuplicateLayout {
+        /// Layout to copy.
+        id: LayoutId,
+        /// Id of the copy.
+        new_id: LayoutId,
+        /// Position; right after the original when missing.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at: Option<u32>,
+    },
+    /// Removes the overrides of a layout: all, or those of the slots named.
+    ClearSlotOverrides {
+        /// Layout.
+        layout: LayoutId,
+        /// Slots; all when missing.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        slots: Option<Vec<SlotKey>>,
+    },
+    /// Takes over a suggestion of the auto-planning (plan 5.14).
+    ApplySuggestion {
+        /// The suggestion.
+        suggestion: Box<Suggestion>,
+    },
 }
 
 /// A page to split into two halves, and the ids of the halves.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SpreadSplit {
     /// The spread page.
@@ -186,7 +218,7 @@ pub enum CommandError {
 }
 
 /// Text of a history entry: Fluent id and arguments (`history-…` in `resources/i18n`).
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Label {
     /// Fluent message id.
@@ -236,6 +268,20 @@ pub const LABEL_KEYS: &[&str] = &[
     "history-set-slot-override",
     "history-clear-slot-override",
     "history-replace-job",
+    "history-move-pages",
+    "history-duplicate-layout",
+    "history-clear-overrides",
+    "history-apply-suggestion",
+    "history-apply-template",
+    "history-add-sources",
+    "history-replace-source",
+    "history-check-sources",
+    "history-move-slots",
+    "history-transform-slot",
+    "history-drag-gutter",
+    "history-move-block",
+    "history-move-mark",
+    "history-guide",
 ];
 
 fn short_value(value: &Value) -> String {
@@ -295,6 +341,12 @@ impl Command {
             Command::SetSlotOverride { .. } => Label::new("history-set-slot-override"),
             Command::ClearSlotOverride { .. } => Label::new("history-clear-slot-override"),
             Command::ReplaceJob { .. } => Label::new("history-replace-job"),
+            Command::MovePages { pages, .. } => {
+                Label::new("history-move-pages").arg("count", pages.len())
+            }
+            Command::DuplicateLayout { .. } => Label::new("history-duplicate-layout"),
+            Command::ClearSlotOverrides { .. } => Label::new("history-clear-overrides"),
+            Command::ApplySuggestion { .. } => Label::new("history-apply-suggestion"),
         }
     }
 
@@ -440,8 +492,65 @@ impl Command {
                 *job = (**new).clone();
                 Ok(())
             }
+            Command::MovePages { pages, to } => {
+                if let Some(missing) = pages.iter().find(|id| job.page(**id).is_none()) {
+                    return Err(CommandError::NotFound(format!("page {missing}")));
+                }
+                let moved: Vec<LogicalPage> = job
+                    .pages
+                    .iter()
+                    .filter(|p| pages.contains(&p.id))
+                    .cloned()
+                    .collect();
+                job.pages.retain(|p| !pages.contains(&p.id));
+                let at = position(Some(*to), job.pages.len());
+                for (offset, page) in moved.into_iter().enumerate() {
+                    job.pages.insert(at + offset, page);
+                }
+                Ok(())
+            }
+            Command::DuplicateLayout { id, new_id, at } => {
+                if job.layouts.iter().any(|l| l.id == *new_id) {
+                    return Err(CommandError::Duplicate(format!("layout {new_id}")));
+                }
+                let i = layout_index(job, *id)?;
+                let mut copy = job.layouts[i].clone();
+                copy.id = *new_id;
+                for mark in &mut copy.marks {
+                    mark.id = derived_mark_id(*new_id, mark.id);
+                }
+                let at = position(
+                    Some(at.unwrap_or(u32::try_from(i + 1).unwrap_or(u32::MAX))),
+                    job.layouts.len(),
+                );
+                job.layouts.insert(at, copy);
+                Ok(())
+            }
+            Command::ClearSlotOverrides { layout, slots } => {
+                let l = layout_mut(job, *layout)?;
+                match slots {
+                    Some(slots) => l.overrides.retain(|o| !slots.contains(&o.slot)),
+                    None => l.overrides.clear(),
+                }
+                Ok(())
+            }
+            Command::ApplySuggestion { suggestion } => {
+                spork_engine::suggest::apply(job, suggestion);
+                Ok(())
+            }
         }
     }
+}
+
+/// Id of the copy of mark `old` in the layout copy `layout`: the same on every system
+/// (ADR-0016), different for every copy.
+fn derived_mark_id(layout: LayoutId, old: MarkId) -> MarkId {
+    let mut h = blake3::Hasher::new_derive_key("spork-imposer duplicated mark id v1");
+    h.update(layout.0.as_bytes());
+    h.update(old.0.as_bytes());
+    let mut bytes = [0u8; 16];
+    bytes.copy_from_slice(&h.finalize().as_bytes()[..16]);
+    MarkId(uuid::Uuid::new_v8(bytes))
 }
 
 fn file_name(path: &str) -> String {
@@ -672,6 +781,76 @@ fn edit<T: Serialize + DeserializeOwned>(
     Ok(())
 }
 
+/// Edits the job's copies of library assets. `null` at `/<kind>/<id>` removes a copy, and every
+/// copy must sit under its own id.
+fn set_override(
+    overrides: &mut LibrarySnapshots,
+    pointer: &str,
+    value: Value,
+) -> Result<(), CommandError> {
+    const KINDS: [&str; 7] = [
+        "presses",
+        "papers",
+        "sheet_formats",
+        "fold_schemes",
+        "mark_defs",
+        "mark_sets",
+        "output_profiles",
+    ];
+    let invalid = |message: String| CommandError::InvalidValue {
+        pointer: pointer.to_owned(),
+        message,
+    };
+    let tokens = pointer::tokens(pointer).map_err(invalid)?;
+    let mut json = serde_json::to_value(&*overrides).map_err(|e| invalid(e.to_string()))?;
+    if let Value::Object(kinds) = &mut json {
+        for kind in KINDS {
+            kinds
+                .entry(kind)
+                .or_insert_with(|| Value::Object(serde_json::Map::new()));
+        }
+    }
+    if let ([kind, id], true) = (tokens.as_slice(), value.is_null()) {
+        let removed = json
+            .get_mut(kind)
+            .and_then(Value::as_object_mut)
+            .and_then(|copies| copies.remove(id));
+        if removed.is_none() {
+            return Err(CommandError::NotFound(format!("copy {kind}/{id}")));
+        }
+    } else {
+        pointer::set(&mut json, pointer, value).map_err(invalid)?;
+    }
+    let changed: LibrarySnapshots =
+        serde_json::from_value(json).map_err(|e| invalid(e.to_string()))?;
+    if let Some(key) = misplaced_copy(&changed) {
+        return Err(invalid(format!("the copy under {key} has another id")));
+    }
+    *overrides = changed;
+    Ok(())
+}
+
+/// The first key whose asset carries another id.
+fn misplaced_copy(o: &LibrarySnapshots) -> Option<String> {
+    fn find<T>(
+        kind: &str,
+        copies: &BTreeMap<AssetId, T>,
+        id: impl Fn(&T) -> &AssetId,
+    ) -> Option<String> {
+        copies
+            .iter()
+            .find(|(key, asset)| *key != id(asset))
+            .map(|(key, _)| format!("{kind}/{key}"))
+    }
+    find("presses", &o.presses, |a| &a.id)
+        .or_else(|| find("papers", &o.papers, |a| &a.id))
+        .or_else(|| find("sheet_formats", &o.sheet_formats, |a| &a.id))
+        .or_else(|| find("fold_schemes", &o.fold_schemes, |a| &a.id))
+        .or_else(|| find("mark_defs", &o.mark_defs, |a| &a.id))
+        .or_else(|| find("mark_sets", &o.mark_sets, |a| &a.id))
+        .or_else(|| find("output_profiles", &o.output_profiles, |a| &a.id))
+}
+
 fn set_property(job: &mut Job, path: &PropertyPath, value: Value) -> Result<(), CommandError> {
     let tokens = pointer::tokens(&path.pointer).map_err(|message| CommandError::InvalidValue {
         pointer: path.pointer.clone(),
@@ -699,6 +878,8 @@ fn set_property(job: &mut Job, path: &PropertyPath, value: Value) -> Result<(), 
                 "output" => edit(&mut job.output, rest, value),
                 "exports" => edit(&mut job.exports, rest, value),
                 "mark_sets" => edit(&mut job.mark_sets, rest, value),
+                "data" => edit(&mut job.data, rest, value),
+                "overrides" => set_override(&mut job.overrides, rest, value),
                 other => Err(CommandError::NotAProperty(other.to_owned())),
             }
         }

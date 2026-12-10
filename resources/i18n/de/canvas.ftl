@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Hinweise der Statusleiste zum Canvas (Spec canvas 8.3). Die Ids beginnen mit „canvas-hint-“.
+
+canvas-hint-select = Klicken wählt aus, Ziehen bewegt, Umschalt fügt hinzu, Strg schaltet um
+canvas-hint-slot = Ziehen verschiebt den Nutzen, Strg ohne Ausrichten, Pfeiltasten in kleinen Schritten
+canvas-hint-gutter = Ziehen ändert den Steg, Alt verteilt auf beide Seiten
+canvas-hint-gutter-fixed = Dieser Steg ergibt sich aus anderen Werten; ändern im Inspector
+canvas-hint-block = Ziehen verschiebt den Block auf dem Bogen
+canvas-hint-mark = Ziehen verschiebt die Marke, der Anker bleibt
+canvas-hint-mark-inspector = Diese Marke hängt an Nutzen, Rücken oder Linien; verschieben im Inspector
+canvas-hint-guide = Ziehen verschiebt die Hilfslinie, auf ein Lineal ziehen löscht sie
+canvas-hint-ruler = Ins Bild ziehen legt eine Hilfslinie an
+canvas-hint-pan = Ziehen verschiebt die Ansicht
+canvas-hint-zoom = Klicken vergrößert, Alt+Klicken verkleinert, Aufziehen passt ein
+canvas-hint-measure = Ziehen misst Abstand und Winkel
+canvas-hint-assign = Nutzen auf Nutzen ziehen tauscht die Seiten
+canvas-hint-assign-impossible = In diesem Layout lassen sich Seiten nicht zuweisen
+canvas-hint-stale = Der Auftrag hat sich geändert; die Geste wurde abgebrochen
+canvas-hint-failed = Der letzte Wert ist ungültig und wurde nicht übernommen

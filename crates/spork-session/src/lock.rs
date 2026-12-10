@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 /// Who holds a lock. Unknown fields in a lock file are ignored, so other versions of the
 /// program can read each other's locks.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct LockInfo {
     /// User name.
     pub user: String,
@@ -42,7 +42,7 @@ pub enum LockError {
 
 /// The content of a lock file: who holds it, and a token that tells this lock apart from a
 /// lock that replaced it.
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, schemars::JsonSchema)]
 struct LockFile {
     #[serde(flatten)]
     info: LockInfo,

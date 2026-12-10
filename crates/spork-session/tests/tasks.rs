@@ -1,0 +1,608 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Background tasks of the session (spec `session-rpc` 8) with workers in the process.
+
+#[path = "../../spork-engine/tests/common/mod.rs"]
+mod common;
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use common::{TestJob, layout_id, part_id};
+use spork_geom::{Length, Size};
+use spork_library::Library;
+use spork_model::analysis::{ANALYSIS_VERSION, PreflightReport, SourceAnalysis, sha256_of};
+use spork_model::data::{DataFormat, DataSource};
+use spork_model::layout::{DuplexMode, FillLastSheet, Generator, NUpOrder, WorkStyle};
+use spork_model::suggest::SuggestRequest;
+use spork_model::{Job, RenderContext};
+use spork_session::{
+    Cancel, Command, DocId, Event, ExportJob, ExportKind, Exported, Identity, Message, Proof,
+    Request, Response, RpcError, Session, SessionClient, SessionHandle, Slice, SliceData, TaskId,
+    TaskOutcome, TaskSpec, Workers, task_error,
+};
+
+/// Workers that know a few files by name and write nothing.
+#[derive(Default)]
+struct Fake {
+    exports: Mutex<Vec<(ExportKind, Option<PathBuf>)>>,
+    /// Exports wait until they are cancelled.
+    hold: AtomicBool,
+}
+
+fn analysis_of(name: &str, pages: usize) -> SourceAnalysis {
+    let meta = TestJob::new(pages, (210.0, 297.0), 3.0)
+        .sources
+        .into_values()
+        .next()
+        .unwrap();
+    SourceAnalysis {
+        version: ANALYSIS_VERSION,
+        sha256: sha256_of(name.as_bytes()).unwrap().0,
+        size: name.len() as u64,
+        meta,
+        report: PreflightReport::default(),
+    }
+}
+
+impl Workers for Fake {
+    fn analyze(
+        &self,
+        file: &Path,
+        _fallback_dpi: Option<u32>,
+        progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<SourceAnalysis, RpcError> {
+        let name = file.file_name().unwrap().to_string_lossy().into_owned();
+        let pages = match name.as_str() {
+            "a.pdf" => 2,
+            "b.pdf" => 3,
+            "locked.pdf" => return Err(task_error("password-required", "locked.pdf")),
+            _ => return Err(task_error("task-failed", format!("{name}: not found"))),
+        };
+        progress(0, pages);
+        progress(pages, pages);
+        Ok(analysis_of(&name, usize::try_from(pages).unwrap()))
+    }
+
+    fn export(
+        &self,
+        _job: &Job,
+        export: &ExportJob,
+        cancel: &Cancel,
+    ) -> Result<Exported, RpcError> {
+        while self.hold.load(Ordering::SeqCst) {
+            if cancel.is_cancelled() {
+                return Err(task_error("cancelled", "cancelled"));
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        self.exports
+            .lock()
+            .unwrap()
+            .push((export.kind.clone(), export.output.clone()));
+        Ok(Exported {
+            files: vec!["out/job.pdf".into()],
+            issues: Vec::new(),
+        })
+    }
+}
+
+/// Four A4 pages, two up on a sheet.
+fn job() -> TestJob {
+    TestJob::new(4, (210.0, 297.0), 3.0).layout(
+        Generator::NUpSequential {
+            rows: 1,
+            cols: 2,
+            slot_size: Size::new(Length::mm(216.0), Length::mm(303.0)),
+            order: NUpOrder::ZRow,
+            copies_per_page: 1,
+            fill_last_sheet: FillLastSheet::Blank,
+            duplex_mode: DuplexMode::Off,
+        },
+        (640.0, 450.0),
+        WorkStyle::Simplex,
+    )
+}
+
+fn session(fake: &Arc<Fake>) -> Session {
+    Session::new(Arc::new(Library::builtin()), Identity::default())
+        .with_context(RenderContext::default)
+        .with_workers(Arc::clone(fake) as Arc<dyn Workers>)
+}
+
+fn open(s: &mut Session, job: &Job) -> DocId {
+    let Response::Opened { doc, .. } = s
+        .handle(Request::New {
+            name: String::new(),
+        })
+        .unwrap()
+    else {
+        panic!("not opened");
+    };
+    let mut job = job.clone();
+    job.id = s.document(doc).unwrap().job().id;
+    s.handle(Request::Dispatch {
+        doc,
+        command: Command::ReplaceJob { job: Box::new(job) },
+        if_revision: None,
+    })
+    .unwrap();
+    s.settle();
+    s.take_events();
+    doc
+}
+
+fn start(s: &mut Session, spec: TaskSpec) -> TaskId {
+    let Response::TaskStarted { task } = s
+        .handle(Request::StartTask {
+            task: Box::new(spec),
+        })
+        .unwrap()
+    else {
+        panic!("not started");
+    };
+    task
+}
+
+fn finished(events: &[Event], task: TaskId) -> &TaskOutcome {
+    let found: Vec<&TaskOutcome> = events
+        .iter()
+        .filter_map(|e| match e {
+            Event::TaskFinished { task: t, outcome } if *t == task => Some(outcome),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(found.len(), 1, "{events:?}");
+    found[0]
+}
+
+#[test]
+fn adding_sources_is_one_step_of_the_history() {
+    let fake = Arc::new(Fake::default());
+    let mut s = session(&fake);
+    let doc = open(&mut s, &job().job);
+    let steps = s.document(doc).unwrap().history().items().len();
+    let task = start(
+        &mut s,
+        TaskSpec::AddSources {
+            doc,
+            files: vec!["in/a.pdf".into(), "in/b.pdf".into()],
+            part: Some(part_id()),
+            at: None,
+        },
+    );
+    assert!(s.wait_for_tasks(Duration::from_secs(10)));
+    let events = s.take_events();
+    let TaskOutcome::Done { result, .. } = finished(&events, task) else {
+        panic!("{events:?}");
+    };
+    assert_eq!(result.as_ref().unwrap()["pages"], 5);
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, Event::TaskProgress { .. }))
+    );
+    let progress_before_end = events
+        .iter()
+        .position(|e| matches!(e, Event::TaskProgress { .. }))
+        .unwrap()
+        < events
+            .iter()
+            .position(|e| matches!(e, Event::TaskFinished { .. }))
+            .unwrap();
+    assert!(progress_before_end);
+
+    let document = s.document(doc).unwrap();
+    assert_eq!(document.history().items().len(), steps + 1);
+    assert_eq!(document.job().sources.len(), 3);
+    assert_eq!(document.job().pages.len(), 9);
+    let part = document.job().part(part_id()).unwrap().1;
+    assert_eq!(part.pages.len(), 9);
+    let label = document.history().items().last().unwrap().label.clone();
+    assert_eq!(label.key, "history-add-sources");
+    assert_eq!(label.args["count"], "2");
+    // The analyses are known: the engine reports no missing source for them.
+    s.settle();
+    s.handle(Request::Undo { doc }).unwrap();
+    assert_eq!(s.document(doc).unwrap().job().sources.len(), 1);
+}
+
+#[test]
+fn a_failed_task_changes_nothing() {
+    let fake = Arc::new(Fake::default());
+    let mut s = session(&fake);
+    let doc = open(&mut s, &job().job);
+    let before = s.document(doc).unwrap().revision();
+    let task = start(
+        &mut s,
+        TaskSpec::AddSources {
+            doc,
+            files: vec!["a.pdf".into(), "locked.pdf".into()],
+            part: None,
+            at: None,
+        },
+    );
+    assert!(s.wait_for_tasks(Duration::from_secs(10)));
+    let events = s.take_events();
+    let TaskOutcome::Failed { error } = finished(&events, task) else {
+        panic!("{events:?}");
+    };
+    assert_eq!(error.code, "password-required");
+    assert_eq!(s.document(doc).unwrap().revision(), before);
+    assert!(!events.iter().any(|e| matches!(e, Event::JobChanged { .. })));
+}
+
+#[test]
+fn replacing_a_source_keeps_its_id() {
+    let fake = Arc::new(Fake::default());
+    let mut s = session(&fake);
+    let t = job();
+    let doc = open(&mut s, &t.job);
+    let source = t.job.sources[0].id;
+    let task = start(
+        &mut s,
+        TaskSpec::ReplaceSource {
+            doc,
+            source,
+            file: "b.pdf".into(),
+        },
+    );
+    assert!(s.wait_for_tasks(Duration::from_secs(10)));
+    let events = s.take_events();
+    assert!(matches!(finished(&events, task), TaskOutcome::Done { .. }));
+    let job = s.document(doc).unwrap().job();
+    let replaced = job.source(source).unwrap();
+    assert_eq!(replaced.page_count, 3);
+    assert!(replaced.path_abs.ends_with("b.pdf"));
+    assert_eq!(replaced.sha256, analysis_of("b.pdf", 3).sha256);
+    assert_eq!(
+        s.document(doc)
+            .unwrap()
+            .history()
+            .items()
+            .last()
+            .unwrap()
+            .label
+            .key,
+        "history-replace-source"
+    );
+}
+
+#[test]
+fn exports_run_one_at_a_time_and_can_be_cancelled() {
+    let fake = Arc::new(Fake::default());
+    fake.hold.store(true, Ordering::SeqCst);
+    let mut s = session(&fake);
+    let doc = open(&mut s, &job().job);
+    let task = start(
+        &mut s,
+        TaskSpec::Export {
+            doc,
+            profile: None,
+            dir: Some("out".into()),
+        },
+    );
+    let err = s
+        .handle(Request::StartTask {
+            task: Box::new(TaskSpec::ExportProof {
+                doc,
+                proof: Proof::Reader,
+                file: "proof.pdf".into(),
+            }),
+        })
+        .unwrap_err();
+    assert_eq!(err.code, "busy");
+    let Response::Tasks { items } = s.handle(Request::ListTasks).unwrap() else {
+        panic!("no list");
+    };
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].kind, "export");
+    assert_eq!(items[0].doc, Some(doc));
+
+    s.handle(Request::CancelTask { task }).unwrap();
+    let events = s.take_events();
+    assert_eq!(finished(&events, task), &TaskOutcome::Cancelled);
+    assert!(s.wait_for_tasks(Duration::from_secs(1)));
+    assert_eq!(
+        s.handle(Request::CancelTask { task }).unwrap_err().code,
+        "no-such-task"
+    );
+    // The cancelled export stops and its late answer is dropped.
+    std::thread::sleep(Duration::from_millis(50));
+    s.poll_tasks();
+    assert!(s.take_events().is_empty());
+    assert!(fake.exports.lock().unwrap().is_empty());
+
+    // Now another export may run.
+    fake.hold.store(false, Ordering::SeqCst);
+    let task = start(
+        &mut s,
+        TaskSpec::ExportProof {
+            doc,
+            proof: Proof::Reader,
+            file: "proof.pdf".into(),
+        },
+    );
+    assert!(s.wait_for_tasks(Duration::from_secs(10)));
+    let events = s.take_events();
+    let TaskOutcome::Done { files, .. } = finished(&events, task) else {
+        panic!("{events:?}");
+    };
+    assert_eq!(files, &vec!["out/job.pdf".to_owned()]);
+    assert_eq!(
+        fake.exports.lock().unwrap()[0],
+        (
+            ExportKind::Proof(Proof::Reader),
+            Some(PathBuf::from("proof.pdf"))
+        )
+    );
+}
+
+#[test]
+fn an_unsaved_job_needs_an_output_folder() {
+    let fake = Arc::new(Fake::default());
+    let mut s = session(&fake);
+    let doc = open(&mut s, &job().job);
+    let err = s
+        .handle(Request::StartTask {
+            task: Box::new(TaskSpec::Export {
+                doc,
+                profile: None,
+                dir: None,
+            }),
+        })
+        .unwrap_err();
+    assert_eq!(err.code, "no-path");
+}
+
+#[test]
+fn closing_a_document_cancels_its_tasks() {
+    let fake = Arc::new(Fake::default());
+    fake.hold.store(true, Ordering::SeqCst);
+    let mut s = session(&fake);
+    let doc = open(&mut s, &job().job);
+    let task = start(
+        &mut s,
+        TaskSpec::Export {
+            doc,
+            profile: None,
+            dir: Some("out".into()),
+        },
+    );
+    s.handle(Request::Close { doc, discard: true }).unwrap();
+    let events = s.take_events();
+    assert_eq!(finished(&events, task), &TaskOutcome::Cancelled);
+    assert!(!s.has_tasks());
+}
+
+#[test]
+fn tasks_that_read_files_need_workers() {
+    let mut s = Session::new(Arc::new(Library::builtin()), Identity::default())
+        .with_context(RenderContext::default);
+    let doc = open(&mut s, &job().job);
+    let err = s
+        .handle(Request::StartTask {
+            task: Box::new(TaskSpec::AddSources {
+                doc,
+                files: vec!["a.pdf".into()],
+                part: None,
+                at: None,
+            }),
+        })
+        .unwrap_err();
+    assert_eq!(err.code, "no-workers");
+}
+
+#[test]
+fn suggestions_come_from_a_task() {
+    let fake = Arc::new(Fake::default());
+    let mut s = session(&fake);
+    let t = job();
+    let doc = open(&mut s, &t.job);
+    let task = start(
+        &mut s,
+        TaskSpec::Suggest {
+            doc,
+            request: Box::new(SuggestRequest::new(part_id(), layout_id(0))),
+        },
+    );
+    assert!(s.wait_for_tasks(Duration::from_secs(60)));
+    let events = s.take_events();
+    let TaskOutcome::Done { result, .. } = finished(&events, task) else {
+        panic!("{events:?}");
+    };
+    assert!(result.as_ref().unwrap().get("status").is_some());
+    // Planning changes nothing; taking a suggestion is `apply_suggestion`.
+    assert!(!events.iter().any(|e| matches!(e, Event::JobChanged { .. })));
+}
+
+#[test]
+fn suggestions_choose_among_the_whole_library() {
+    // A flyer without a layout names no press and no sheet; the planning still has the
+    // presses, papers, sheet formats and fold schemes of the library.
+    let fake = Arc::new(Fake::default());
+    let mut s = session(&fake);
+    let mut t = TestJob::new(2, (148.0, 210.0), 3.0);
+    t.job.products[0].kind = spork_model::job::ProductKind::Flat;
+    t.job.products[0].parts[0].paper = Some(spork_model::AssetId::new("paper.coated-135").unwrap());
+    for (id, meta) in &t.sources {
+        s.add_analysis(SourceAnalysis {
+            version: ANALYSIS_VERSION,
+            sha256: t.job.source(*id).unwrap().sha256.clone(),
+            size: 1,
+            meta: meta.clone(),
+            report: PreflightReport::default(),
+        });
+    }
+    assert!(t.job.layouts.is_empty());
+    let doc = open(&mut s, &t.job);
+    let task = start(
+        &mut s,
+        TaskSpec::Suggest {
+            doc,
+            request: Box::new(SuggestRequest::new(part_id(), layout_id(0))),
+        },
+    );
+    assert!(s.wait_for_tasks(Duration::from_secs(60)));
+    let events = s.take_events();
+    let TaskOutcome::Done { result, .. } = finished(&events, task) else {
+        panic!("{events:?}");
+    };
+    let result = result.as_ref().unwrap();
+    assert_eq!(result["status"], "ok", "{result}");
+    assert!(!result["list"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn a_template_makes_a_new_document() {
+    let fake = Arc::new(Fake::default());
+    let mut s = session(&fake);
+    let task = start(
+        &mut s,
+        TaskSpec::NewFromTemplate {
+            template: spork_model::AssetId::new("template.flat-nup").unwrap(),
+            params: BTreeMap::new(),
+            files: vec!["a.pdf".into()],
+        },
+    );
+    assert!(s.wait_for_tasks(Duration::from_secs(10)));
+    let events = s.take_events();
+    let TaskOutcome::Done { result, .. } = finished(&events, task) else {
+        panic!("{events:?}");
+    };
+    let doc: DocId = serde_json::from_value(result.as_ref().unwrap()["doc"].clone()).unwrap();
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, Event::DocumentOpened { doc: d } if *d == doc))
+    );
+    let job = s.document(doc).unwrap().job();
+    assert_eq!(job.sources.len(), 1);
+    assert_eq!(job.pages.len(), 2);
+    assert!(s.document(doc).unwrap().history().items().len() <= 1);
+
+    let err = s
+        .handle(Request::StartTask {
+            task: Box::new(TaskSpec::NewFromTemplate {
+                template: spork_model::AssetId::new("template.none").unwrap(),
+                params: BTreeMap::new(),
+                files: Vec::new(),
+            }),
+        })
+        .unwrap_err();
+    assert_eq!(err.code, "no-such-asset");
+}
+
+#[test]
+fn data_records_are_read_by_a_task() {
+    let fake = Arc::new(Fake::default());
+    let mut s = session(&fake);
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("adressen.csv");
+    let mut text = String::from("Name;Ort\n");
+    for i in 0..1_500 {
+        text.push_str(&format!("Name {i};Ort {i}\n"));
+    }
+    std::fs::write(&file, text).unwrap();
+    let mut t = job();
+    t.job.data = Some(DataSource::new(
+        file.display().to_string(),
+        DataFormat::delimited(),
+    ));
+    let doc = open(&mut s, &t.job);
+    let err = s
+        .handle(Request::GetSlice {
+            doc,
+            slice: Slice::Records { start: 0, count: 2 },
+        })
+        .unwrap_err();
+    assert_eq!(err.code, "no-data");
+
+    let task = start(&mut s, TaskSpec::OpenData { doc });
+    assert!(s.wait_for_tasks(Duration::from_secs(10)));
+    let events = s.take_events();
+    let TaskOutcome::Done { result, .. } = finished(&events, task) else {
+        panic!("{events:?}");
+    };
+    assert_eq!(result.as_ref().unwrap()["records"], 1_500);
+    // The engine computes again with the records.
+    s.settle();
+    assert!(
+        s.take_events()
+            .iter()
+            .any(|e| matches!(e, Event::ImposedChanged { .. }))
+    );
+    let Response::Slice {
+        data:
+            SliceData::Records {
+                fields,
+                start,
+                records,
+                total,
+            },
+        ..
+    } = s
+        .handle(Request::GetSlice {
+            doc,
+            slice: Slice::Records {
+                start: 1_000,
+                count: 5_000,
+            },
+        })
+        .unwrap()
+    else {
+        panic!("no records");
+    };
+    assert_eq!(fields, vec!["Name".to_owned(), "Ort".to_owned()]);
+    assert_eq!((start, total), (1_000, 1_500));
+    assert_eq!(records.len(), 500);
+    assert_eq!(
+        records[0],
+        vec!["Name 1000".to_owned(), "Ort 1000".to_owned()]
+    );
+}
+
+#[test]
+fn the_session_thread_reports_tasks_without_being_asked() {
+    let fake = Arc::new(Fake::default());
+    let mut s = session(&fake);
+    let doc = open(&mut s, &job().job);
+    let handle = SessionHandle::spawn(s, || {});
+    handle.request(Request::StartTask {
+        task: Box::new(TaskSpec::AddSources {
+            doc,
+            files: vec!["a.pdf".into()],
+            part: None,
+            at: None,
+        }),
+    });
+    let mut kinds = Vec::new();
+    while let Some(message) = handle.recv_timeout(Duration::from_secs(10)) {
+        let kind = match &message {
+            Message::Response { .. } => "response",
+            Message::Event { event } => match event {
+                Event::TaskProgress { .. } => continue,
+                Event::TaskFinished { .. } => "task_finished",
+                Event::JobChanged { .. } => "job_changed",
+                Event::ImposedChanged { .. } => "imposed_changed",
+                _ => "other",
+            },
+        };
+        kinds.push(kind);
+        if kind == "imposed_changed" {
+            break;
+        }
+    }
+    assert_eq!(
+        kinds,
+        vec![
+            "response",
+            "job_changed",
+            "task_finished",
+            "imposed_changed"
+        ]
+    );
+}

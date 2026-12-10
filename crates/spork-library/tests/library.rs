@@ -339,3 +339,60 @@ fn builtin_library_loads_cleanly() {
         }
     }
 }
+
+#[test]
+fn entries_show_every_layer_and_deleting_uncovers_the_lower_one() {
+    let user = scratch("entries-user");
+    write(
+        &user,
+        "papers/paper.coated-100.json",
+        &paper("paper.coated-100", "Mein Bilderdruck", 100.0),
+    );
+    write(
+        &user,
+        "papers/paper.own.json",
+        &paper("paper.own", "Eigen", 80.0),
+    );
+    let dirs = LibraryDirs {
+        team: Vec::new(),
+        user: Some(user.clone()),
+    };
+    let mut lib = Library::load(&dirs);
+    let entries = lib.entries(AssetKind::Paper);
+    // User entries first, then the built-in ones; the built-in coated-100 is hidden.
+    assert_eq!(entries[0].layer, Layer::User);
+    assert_eq!(entries[0].asset.name(), "Eigen");
+    assert_eq!(entries[1].asset.name(), "Mein Bilderdruck");
+    let hidden: Vec<_> = entries
+        .iter()
+        .filter(|e| e.hidden)
+        .map(|e| (e.layer, e.asset.asset_ref().id.to_string()))
+        .collect();
+    assert_eq!(
+        hidden,
+        vec![(Layer::Builtin, "paper.coated-100".to_owned())]
+    );
+
+    let coated = aref(AssetKind::Paper, "paper.coated-100");
+    let path = lib.delete(&coated, Layer::User).unwrap();
+    assert_eq!(path, user.join("papers/paper.coated-100.json"));
+    assert!(!path.exists());
+    assert_ne!(lib.get(&coated).unwrap().name(), "Mein Bilderdruck");
+    assert!(lib.entries(AssetKind::Paper).iter().all(|e| !e.hidden));
+
+    // Built-in assets cannot be deleted; a missing one is named; a changed file stays.
+    let err = lib.delete(&coated, Layer::Builtin).unwrap_err();
+    assert!(matches!(err, SaveError::ReadOnly(Layer::Builtin)), "{err}");
+    let err = lib.delete(&coated, Layer::User).unwrap_err();
+    assert!(matches!(err, SaveError::NotInLayer { .. }), "{err}");
+    write(
+        &user,
+        "papers/paper.own.json",
+        &paper("paper.own", "Fremd", 80.0),
+    );
+    let err = lib
+        .delete(&aref(AssetKind::Paper, "paper.own"), Layer::User)
+        .unwrap_err();
+    assert!(matches!(err, SaveError::ChangedOnDisk { .. }), "{err}");
+    assert!(user.join("papers/paper.own.json").exists());
+}

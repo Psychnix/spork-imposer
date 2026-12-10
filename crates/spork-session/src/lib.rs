@@ -10,24 +10,45 @@
 mod analysis;
 mod cache;
 mod changes;
+mod client;
 mod command;
 mod document;
+mod engine;
 mod history;
 mod lock;
 mod output;
 mod pointer;
 mod rpc;
+mod schema;
 mod session;
+mod settings;
+mod tasks;
 mod view;
 
 pub use analysis::{AnalysisCache, AnalysisError, analyze_in_workers};
 pub use cache::{CacheKey, layout_key};
 pub use changes::Changes;
+pub use client::{
+    Exchange, Message, MockSession, Recorder, Recording, RequestId, SessionClient, SessionHandle,
+};
 pub use command::{Command, CommandError, LABEL_KEYS, Label, SpreadSplit};
 pub use document::{DocId, Document, OpenMode, Opened, Saved, SessionError};
+pub use engine::SheetSummary;
 pub use history::{History, HistoryItem, HistoryLimits};
 pub use lock::{JobLock, LockError, LockInfo};
 pub use output::{OutputError, compose_in_worker, compose_stream_in_worker};
-pub use rpc::{DocumentInfo, Event, Request, Response, RpcError, Slice, SliceData};
-pub use session::{Identity, InteractiveIdGen, Session};
-pub use view::{SelectionItem, Tool, ViewState};
+pub use rpc::{
+    AssetInfo, DocumentInfo, Event, LibraryLayer, Request, Response, RpcError, Slice, SliceData,
+    SourceCheck, TemplateInfo,
+};
+pub use schema::session_schema;
+pub use session::{ContextSource, Identity, InteractiveIdGen, Session, TaskWaker};
+pub use settings::{
+    Accent, Accents, Density, Keymap, Language, RECENT_FILES, RulerBox, RulerCorner, RulerOrigin,
+    SETTINGS_FILE, Settings, SeverityOverride, Theme, Units,
+};
+pub use tasks::{
+    Cancel, DataExport, ExportJob, ExportKind, Exported, ProcessWorkers, Proof, TaskId, TaskInfo,
+    TaskOutcome, TaskSpec, Workers, task_error,
+};
+pub use view::{SelectMode, SelectScope, SelectionItem, Similar, Tool, ViewChange, ViewState};

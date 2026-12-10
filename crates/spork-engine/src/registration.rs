@@ -235,6 +235,7 @@ pub fn test_sheet(
         paper_rect: paper,
         plate_rect: None,
         printable_rect: printable,
+        form_rect: None,
         front: Surface {
             marks: front,
             ..Surface::default()
@@ -383,6 +384,7 @@ fn mark(geom: MarkGeom) -> PlacedMark {
         geom,
         variable: false,
         crop: false,
+        bounds: None,
     }
 }
 

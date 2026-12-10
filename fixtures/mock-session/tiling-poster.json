@@ -1,0 +1,1720 @@
+{
+  "name": "tiling-poster",
+  "description": "A1-Plakat in Kacheln auf A3, Klebekante rechts",
+  "exchanges": [
+    {
+      "request": {
+        "method": "get_view",
+        "params": {
+          "doc": 1
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "view",
+          "view": {
+            "selection": [],
+            "active_layout": "00000000-0000-0000-0000-000000000064",
+            "active_sheet": 0,
+            "active_side": "front",
+            "tool": "select"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "meta"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "meta",
+            "meta": {
+              "name": "Plakat A1 auf A3",
+              "customer": "",
+              "order_number": "",
+              "notes": "",
+              "tags": []
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "job"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "job",
+            "job": {
+              "schema_version": 1,
+              "id": "00000000-0000-0000-0000-00005000000d",
+              "meta": {
+                "name": "Plakat A1 auf A3",
+                "customer": "",
+                "order_number": "",
+                "notes": "",
+                "tags": []
+              },
+              "sources": [
+                {
+                  "id": "00000000-0000-0000-0000-000000000001",
+                  "kind": "pdf",
+                  "path_abs": "/test/source.pdf",
+                  "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+                  "size": 1,
+                  "page_count": 1,
+                  "status": "ok"
+                }
+              ],
+              "pages": [
+                {
+                  "id": "00000000-0000-0000-0000-0000000003e8",
+                  "kind": {
+                    "kind": "content",
+                    "source": "00000000-0000-0000-0000-000000000001",
+                    "page_index": 0
+                  },
+                  "adjust": {
+                    "rotate": 0,
+                    "scale": {
+                      "kind": "none"
+                    },
+                    "offset": {
+                      "x": "0pt",
+                      "y": "0pt"
+                    },
+                    "anchor": "center",
+                    "trim_source": {
+                      "kind": "trim"
+                    },
+                    "bleed_source": {
+                      "kind": "from_bleed_box"
+                    },
+                    "mirror": false,
+                    "skip_output": false
+                  }
+                }
+              ],
+              "products": [
+                {
+                  "id": "00000000-0000-0000-0000-000000000002",
+                  "name": "Produkt",
+                  "kind": {
+                    "kind": "bound"
+                  },
+                  "finished_size": {
+                    "kind": "from_pages"
+                  },
+                  "binding": {
+                    "kind": "none"
+                  },
+                  "reading_direction": "ltr",
+                  "spine": {
+                    "kind": "auto",
+                    "allowance": "0pt"
+                  },
+                  "parts": [
+                    {
+                      "id": "00000000-0000-0000-0000-000000000003",
+                      "name": "Inhalt",
+                      "kind": "body",
+                      "pages": [
+                        "00000000-0000-0000-0000-0000000003e8"
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "layouts": [
+                {
+                  "id": "00000000-0000-0000-0000-000000000064",
+                  "name": "Layout 0",
+                  "parts": [
+                    "00000000-0000-0000-0000-000000000003"
+                  ],
+                  "sheet": {
+                    "orientation": "landscape",
+                    "sheet_size": {
+                      "kind": "fixed",
+                      "size": {
+                        "w": "420mm",
+                        "h": "297mm"
+                      }
+                    },
+                    "work_style": "simplex",
+                    "grain": "long",
+                    "gripper": "0pt",
+                    "side_lay": "left"
+                  },
+                  "generator": {
+                    "kind": "tiling",
+                    "overlap": "10mm",
+                    "glue_edge": "right",
+                    "tile_order": "rows",
+                    "tile_size": "equal",
+                    "labels": true,
+                    "align_marks": true
+                  },
+                  "assignment": {
+                    "rules": []
+                  },
+                  "marks": [],
+                  "gutters": {
+                    "between_columns": "0pt",
+                    "between_rows": "0pt"
+                  },
+                  "creep": {
+                    "method": {
+                      "kind": "off"
+                    },
+                    "amount": {
+                      "kind": "from_paper",
+                      "factor": 1.0,
+                      "model": "linear"
+                    }
+                  },
+                  "alignment": {
+                    "kind": "center"
+                  },
+                  "overrides": []
+                }
+              ],
+              "mark_sets": [],
+              "output": {
+                "standard": "pdf_x4",
+                "file_name": "{job.name}.pdf",
+                "split": "single",
+                "marks_layer": true,
+                "separate_variable_data": false
+              },
+              "exports": {},
+              "overrides": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "sources"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "sources",
+            "sources": [
+              {
+                "id": "00000000-0000-0000-0000-000000000001",
+                "kind": "pdf",
+                "path_abs": "/test/source.pdf",
+                "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+                "size": 1,
+                "page_count": 1,
+                "status": "ok"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "pages",
+            "start": 0,
+            "count": 1000
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "pages",
+            "total": 1,
+            "start": 0,
+            "pages": [
+              {
+                "id": "00000000-0000-0000-0000-0000000003e8",
+                "kind": {
+                  "kind": "content",
+                  "source": "00000000-0000-0000-0000-000000000001",
+                  "page_index": 0
+                },
+                "adjust": {
+                  "rotate": 0,
+                  "scale": {
+                    "kind": "none"
+                  },
+                  "offset": {
+                    "x": "0pt",
+                    "y": "0pt"
+                  },
+                  "anchor": "center",
+                  "trim_source": {
+                    "kind": "trim"
+                  },
+                  "bleed_source": {
+                    "kind": "from_bleed_box"
+                  },
+                  "mirror": false,
+                  "skip_output": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "products"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "products",
+            "products": [
+              {
+                "id": "00000000-0000-0000-0000-000000000002",
+                "name": "Produkt",
+                "kind": {
+                  "kind": "bound"
+                },
+                "finished_size": {
+                  "kind": "from_pages"
+                },
+                "binding": {
+                  "kind": "none"
+                },
+                "reading_direction": "ltr",
+                "spine": {
+                  "kind": "auto",
+                  "allowance": "0pt"
+                },
+                "parts": [
+                  {
+                    "id": "00000000-0000-0000-0000-000000000003",
+                    "name": "Inhalt",
+                    "kind": "body",
+                    "pages": [
+                      "00000000-0000-0000-0000-0000000003e8"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "issues"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "issues",
+            "issues": []
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "imposed"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "imposed",
+            "sheets": [
+              {
+                "id": {
+                  "layout": "00000000-0000-0000-0000-000000000064",
+                  "index": 0
+                },
+                "position": 0,
+                "part": "00000000-0000-0000-0000-000000000003",
+                "index_in_part": 0,
+                "copies": 1,
+                "run_length": 1,
+                "work_style": "simplex",
+                "paper_rect": {
+                  "x0": 0.0,
+                  "y0": 0.0,
+                  "x1": 1190.5511811023623,
+                  "y1": 841.8897637795276
+                },
+                "back": false,
+                "yield_per_sheet": 1,
+                "variable": false,
+                "issues": [
+                  0,
+                  0,
+                  0
+                ]
+              },
+              {
+                "id": {
+                  "layout": "00000000-0000-0000-0000-000000000064",
+                  "index": 1
+                },
+                "position": 1,
+                "part": "00000000-0000-0000-0000-000000000003",
+                "index_in_part": 1,
+                "copies": 1,
+                "run_length": 1,
+                "work_style": "simplex",
+                "paper_rect": {
+                  "x0": 0.0,
+                  "y0": 0.0,
+                  "x1": 1190.5511811023623,
+                  "y1": 841.8897637795276
+                },
+                "back": false,
+                "yield_per_sheet": 1,
+                "variable": false,
+                "issues": [
+                  0,
+                  0,
+                  0
+                ]
+              },
+              {
+                "id": {
+                  "layout": "00000000-0000-0000-0000-000000000064",
+                  "index": 2
+                },
+                "position": 2,
+                "part": "00000000-0000-0000-0000-000000000003",
+                "index_in_part": 2,
+                "copies": 1,
+                "run_length": 1,
+                "work_style": "simplex",
+                "paper_rect": {
+                  "x0": 0.0,
+                  "y0": 0.0,
+                  "x1": 1190.5511811023623,
+                  "y1": 841.8897637795276
+                },
+                "back": false,
+                "yield_per_sheet": 1,
+                "variable": false,
+                "issues": [
+                  0,
+                  0,
+                  0
+                ]
+              },
+              {
+                "id": {
+                  "layout": "00000000-0000-0000-0000-000000000064",
+                  "index": 3
+                },
+                "position": 3,
+                "part": "00000000-0000-0000-0000-000000000003",
+                "index_in_part": 3,
+                "copies": 1,
+                "run_length": 1,
+                "work_style": "simplex",
+                "paper_rect": {
+                  "x0": 0.0,
+                  "y0": 0.0,
+                  "x1": 1190.5511811023623,
+                  "y1": 841.8897637795276
+                },
+                "back": false,
+                "yield_per_sheet": 1,
+                "variable": false,
+                "issues": [
+                  0,
+                  0,
+                  0
+                ]
+              },
+              {
+                "id": {
+                  "layout": "00000000-0000-0000-0000-000000000064",
+                  "index": 4
+                },
+                "position": 4,
+                "part": "00000000-0000-0000-0000-000000000003",
+                "index_in_part": 4,
+                "copies": 1,
+                "run_length": 1,
+                "work_style": "simplex",
+                "paper_rect": {
+                  "x0": 0.0,
+                  "y0": 0.0,
+                  "x1": 1190.5511811023623,
+                  "y1": 841.8897637795276
+                },
+                "back": false,
+                "yield_per_sheet": 1,
+                "variable": false,
+                "issues": [
+                  0,
+                  0,
+                  0
+                ]
+              },
+              {
+                "id": {
+                  "layout": "00000000-0000-0000-0000-000000000064",
+                  "index": 5
+                },
+                "position": 5,
+                "part": "00000000-0000-0000-0000-000000000003",
+                "index_in_part": 5,
+                "copies": 1,
+                "run_length": 1,
+                "work_style": "simplex",
+                "paper_rect": {
+                  "x0": 0.0,
+                  "y0": 0.0,
+                  "x1": 1190.5511811023623,
+                  "y1": 841.8897637795276
+                },
+                "back": false,
+                "yield_per_sheet": 1,
+                "variable": false,
+                "issues": [
+                  0,
+                  0,
+                  0
+                ]
+              },
+              {
+                "id": {
+                  "layout": "00000000-0000-0000-0000-000000000064",
+                  "index": 6
+                },
+                "position": 6,
+                "part": "00000000-0000-0000-0000-000000000003",
+                "index_in_part": 6,
+                "copies": 1,
+                "run_length": 1,
+                "work_style": "simplex",
+                "paper_rect": {
+                  "x0": 0.0,
+                  "y0": 0.0,
+                  "x1": 1190.5511811023623,
+                  "y1": 841.8897637795276
+                },
+                "back": false,
+                "yield_per_sheet": 1,
+                "variable": false,
+                "issues": [
+                  0,
+                  0,
+                  0
+                ]
+              },
+              {
+                "id": {
+                  "layout": "00000000-0000-0000-0000-000000000064",
+                  "index": 7
+                },
+                "position": 7,
+                "part": "00000000-0000-0000-0000-000000000003",
+                "index_in_part": 7,
+                "copies": 1,
+                "run_length": 1,
+                "work_style": "simplex",
+                "paper_rect": {
+                  "x0": 0.0,
+                  "y0": 0.0,
+                  "x1": 1190.5511811023623,
+                  "y1": 841.8897637795276
+                },
+                "back": false,
+                "yield_per_sheet": 1,
+                "variable": false,
+                "issues": [
+                  0,
+                  0,
+                  0
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "sheet",
+            "layout": "00000000-0000-0000-0000-000000000064",
+            "index": 0
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "sheet",
+            "sheet": {
+              "id": {
+                "layout": "00000000-0000-0000-0000-000000000064",
+                "index": 0
+              },
+              "part": "00000000-0000-0000-0000-000000000003",
+              "index_in_part": 0,
+              "copies": 1,
+              "work_style": "simplex",
+              "paper_rect": {
+                "x0": 0.0,
+                "y0": 0.0,
+                "x1": 1190.5511811023623,
+                "y1": 841.8897637795276
+              },
+              "printable_rect": {
+                "x0": 0.0,
+                "y0": 0.0,
+                "x1": 1190.5511811023623,
+                "y1": 841.8897637795276
+              },
+              "form_rect": {
+                "x0": 151.65354330708647,
+                "y0": 93.18897637795254,
+                "x1": 1038.8976377952758,
+                "y1": 748.7007874015751
+              },
+              "front": {
+                "placements": [
+                  {
+                    "slot": {
+                      "side": "front",
+                      "index": 0
+                    },
+                    "logical_page": "00000000-0000-0000-0000-0000000003e8",
+                    "source": {
+                      "source": "00000000-0000-0000-0000-000000000001",
+                      "page_index": 0
+                    },
+                    "folio": 1,
+                    "trim_rect": {
+                      "x0": 160.15748031496082,
+                      "y0": 115.8661417322836,
+                      "x1": 1030.393700787402,
+                      "y1": 740.196850393701
+                    },
+                    "clip": [
+                      {
+                        "op": "move_to",
+                        "to": {
+                          "x": 151.65354330708647,
+                          "y": 107.36220472440924
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 1038.8976377952758,
+                          "y": 107.36220472440924
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 1038.8976377952758,
+                          "y": 748.700787401575
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 151.65354330708647,
+                          "y": 748.700787401575
+                        }
+                      },
+                      {
+                        "op": "close"
+                      }
+                    ],
+                    "ctm": {
+                      "a": 0.0,
+                      "b": -1.0,
+                      "c": 1.0,
+                      "d": 0.0,
+                      "e": -661.8897637795275,
+                      "f": 748.700787401575
+                    },
+                    "creep_shift": {
+                      "x": 0.0,
+                      "y": 0.0
+                    },
+                    "is_override": false,
+                    "head": 90
+                  }
+                ],
+                "marks": [
+                  {
+                    "origin": {
+                      "kind": "tiling",
+                      "layout": "00000000-0000-0000-0000-000000000064"
+                    },
+                    "overprint": false,
+                    "above_content": true,
+                    "geom": {
+                      "kind": "path",
+                      "path": [
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 188.5039370078742,
+                            "y": 243.54330708661428
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 174.33070866141753,
+                            "y": 243.54330708661428
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 188.5039370078742,
+                            "y": 442.20472440944894
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 174.33070866141753,
+                            "y": 442.20472440944894
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 188.5039370078742,
+                            "y": 640.8661417322836
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 174.33070866141753,
+                            "y": 640.8661417322836
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 328.8188976377955,
+                            "y": 144.21259842519697
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 328.8188976377955,
+                            "y": 130.0393700787403
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 609.448818897638,
+                            "y": 144.21259842519697
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 609.448818897638,
+                            "y": 130.0393700787403
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 890.0787401574806,
+                            "y": 144.21259842519697
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 890.0787401574806,
+                            "y": 130.0393700787403
+                          }
+                        }
+                      ],
+                      "stroke": {
+                        "width": 0.25
+                      },
+                      "fill": false,
+                      "color": {
+                        "kind": "registration"
+                      }
+                    }
+                  },
+                  {
+                    "origin": {
+                      "kind": "tiling",
+                      "layout": "00000000-0000-0000-0000-000000000064"
+                    },
+                    "overprint": false,
+                    "above_content": true,
+                    "geom": {
+                      "kind": "text",
+                      "runs": [
+                        {
+                          "text": "A1",
+                          "origin": {
+                            "x": 0.0,
+                            "y": 0.0
+                          }
+                        }
+                      ],
+                      "font": "Inter",
+                      "size": 8.0,
+                      "color": {
+                        "kind": "registration"
+                      },
+                      "ctm": {
+                        "a": 1.0,
+                        "b": 0.0,
+                        "c": 0.0,
+                        "d": 1.0,
+                        "e": 151.65354330708647,
+                        "f": 97.44094488188955
+                      }
+                    }
+                  }
+                ],
+                "cut_lines": [
+                  {
+                    "from": {
+                      "x": 160.15748031496082,
+                      "y": 115.8661417322836
+                    },
+                    "to": {
+                      "x": 1030.393700787402,
+                      "y": 115.8661417322836
+                    }
+                  },
+                  {
+                    "from": {
+                      "x": 160.15748031496082,
+                      "y": 740.196850393701
+                    },
+                    "to": {
+                      "x": 1030.393700787402,
+                      "y": 740.196850393701
+                    }
+                  },
+                  {
+                    "from": {
+                      "x": 160.15748031496082,
+                      "y": 115.8661417322836
+                    },
+                    "to": {
+                      "x": 160.15748031496082,
+                      "y": 740.196850393701
+                    }
+                  },
+                  {
+                    "from": {
+                      "x": 1030.393700787402,
+                      "y": 115.8661417322836
+                    },
+                    "to": {
+                      "x": 1030.393700787402,
+                      "y": 740.196850393701
+                    }
+                  }
+                ],
+                "fold_lines": [],
+                "labels": [
+                  {
+                    "text": "1",
+                    "at": {
+                      "x": 595.2755905511814,
+                      "y": 428.0314960629923
+                    },
+                    "rotation": 90,
+                    "kind": "folio"
+                  }
+                ]
+              },
+              "yield_per_sheet": 1,
+              "run_length": 1
+            },
+            "issues": []
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "stats"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "stats",
+            "stats": {
+              "sheets": 8,
+              "plates": 8,
+              "sides": 8,
+              "utilization": 0.5359086900753569,
+              "waste_area": 3721317.477834955,
+              "cuts": 32,
+              "blank_pages": 0,
+              "signatures": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "signature_plan"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "signature_plan",
+            "signatures": [],
+            "spines": []
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "cut_plans"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "cut_plans",
+            "plans": [
+              {
+                "sheets": [
+                  {
+                    "layout": "00000000-0000-0000-0000-000000000064",
+                    "index": 0
+                  }
+                ],
+                "cuts": [
+                  {
+                    "number": 1,
+                    "line": {
+                      "from": {
+                        "x": 160.15748031496082,
+                        "y": 0.0
+                      },
+                      "to": {
+                        "x": 160.15748031496082,
+                        "y": 841.8897637795276
+                      }
+                    },
+                    "measure": 1030.3937007874015,
+                    "turned": false,
+                    "waste": true
+                  },
+                  {
+                    "number": 2,
+                    "line": {
+                      "from": {
+                        "x": 1030.393700787402,
+                        "y": 0.0
+                      },
+                      "to": {
+                        "x": 1030.393700787402,
+                        "y": 841.8897637795276
+                      }
+                    },
+                    "measure": 160.15748031496037,
+                    "turned": false,
+                    "waste": true
+                  },
+                  {
+                    "number": 3,
+                    "line": {
+                      "from": {
+                        "x": 160.15748031496082,
+                        "y": 115.8661417322836
+                      },
+                      "to": {
+                        "x": 1030.393700787402,
+                        "y": 115.8661417322836
+                      }
+                    },
+                    "measure": 726.023622047244,
+                    "turned": true,
+                    "waste": true
+                  },
+                  {
+                    "number": 4,
+                    "line": {
+                      "from": {
+                        "x": 160.15748031496082,
+                        "y": 740.196850393701
+                      },
+                      "to": {
+                        "x": 1030.393700787402,
+                        "y": 740.196850393701
+                      }
+                    },
+                    "measure": 101.69291338582661,
+                    "turned": false,
+                    "waste": true
+                  }
+                ],
+                "turns": 1
+              },
+              {
+                "sheets": [
+                  {
+                    "layout": "00000000-0000-0000-0000-000000000064",
+                    "index": 1
+                  }
+                ],
+                "cuts": [
+                  {
+                    "number": 1,
+                    "line": {
+                      "from": {
+                        "x": 160.15748031496082,
+                        "y": 0.0
+                      },
+                      "to": {
+                        "x": 160.15748031496082,
+                        "y": 841.8897637795276
+                      }
+                    },
+                    "measure": 1030.3937007874015,
+                    "turned": false,
+                    "waste": true
+                  },
+                  {
+                    "number": 2,
+                    "line": {
+                      "from": {
+                        "x": 1030.393700787402,
+                        "y": 0.0
+                      },
+                      "to": {
+                        "x": 1030.393700787402,
+                        "y": 841.8897637795276
+                      }
+                    },
+                    "measure": 160.15748031496037,
+                    "turned": false,
+                    "waste": true
+                  },
+                  {
+                    "number": 3,
+                    "line": {
+                      "from": {
+                        "x": 160.15748031496082,
+                        "y": 115.86614173228342
+                      },
+                      "to": {
+                        "x": 1030.393700787402,
+                        "y": 115.86614173228342
+                      }
+                    },
+                    "measure": 726.0236220472442,
+                    "turned": true,
+                    "waste": true
+                  },
+                  {
+                    "number": 4,
+                    "line": {
+                      "from": {
+                        "x": 160.15748031496082,
+                        "y": 740.1968503937009
+                      },
+                      "to": {
+                        "x": 1030.393700787402,
+                        "y": 740.1968503937009
+                      }
+                    },
+                    "measure": 101.69291338582673,
+                    "turned": false,
+                    "waste": true
+                  }
+                ],
+                "turns": 1
+              },
+              {
+                "sheets": [
+                  {
+                    "layout": "00000000-0000-0000-0000-000000000064",
+                    "index": 2
+                  }
+                ],
+                "cuts": [
+                  {
+                    "number": 1,
+                    "line": {
+                      "from": {
+                        "x": 160.15748031496082,
+                        "y": 0.0
+                      },
+                      "to": {
+                        "x": 160.15748031496082,
+                        "y": 841.8897637795276
+                      }
+                    },
+                    "measure": 1030.3937007874015,
+                    "turned": false,
+                    "waste": true
+                  },
+                  {
+                    "number": 2,
+                    "line": {
+                      "from": {
+                        "x": 1030.393700787402,
+                        "y": 0.0
+                      },
+                      "to": {
+                        "x": 1030.393700787402,
+                        "y": 841.8897637795276
+                      }
+                    },
+                    "measure": 160.15748031496037,
+                    "turned": false,
+                    "waste": true
+                  },
+                  {
+                    "number": 3,
+                    "line": {
+                      "from": {
+                        "x": 160.15748031496082,
+                        "y": 115.86614173228337
+                      },
+                      "to": {
+                        "x": 1030.393700787402,
+                        "y": 115.86614173228337
+                      }
+                    },
+                    "measure": 726.0236220472442,
+                    "turned": true,
+                    "waste": true
+                  },
+                  {
+                    "number": 4,
+                    "line": {
+                      "from": {
+                        "x": 160.15748031496082,
+                        "y": 740.196850393701
+                      },
+                      "to": {
+                        "x": 1030.393700787402,
+                        "y": 740.196850393701
+                      }
+                    },
+                    "measure": 101.69291338582661,
+                    "turned": false,
+                    "waste": true
+                  }
+                ],
+                "turns": 1
+              },
+              {
+                "sheets": [
+                  {
+                    "layout": "00000000-0000-0000-0000-000000000064",
+                    "index": 3
+                  }
+                ],
+                "cuts": [
+                  {
+                    "number": 1,
+                    "line": {
+                      "from": {
+                        "x": 160.15748031496082,
+                        "y": 0.0
+                      },
+                      "to": {
+                        "x": 160.15748031496082,
+                        "y": 841.8897637795276
+                      }
+                    },
+                    "measure": 1030.3937007874015,
+                    "turned": false,
+                    "waste": true
+                  },
+                  {
+                    "number": 2,
+                    "line": {
+                      "from": {
+                        "x": 1030.393700787402,
+                        "y": 0.0
+                      },
+                      "to": {
+                        "x": 1030.393700787402,
+                        "y": 841.8897637795276
+                      }
+                    },
+                    "measure": 160.15748031496037,
+                    "turned": false,
+                    "waste": true
+                  },
+                  {
+                    "number": 3,
+                    "line": {
+                      "from": {
+                        "x": 160.15748031496082,
+                        "y": 130.0393700787402
+                      },
+                      "to": {
+                        "x": 1030.393700787402,
+                        "y": 130.0393700787402
+                      }
+                    },
+                    "measure": 711.8503937007874,
+                    "turned": true,
+                    "waste": true
+                  },
+                  {
+                    "number": 4,
+                    "line": {
+                      "from": {
+                        "x": 160.15748031496082,
+                        "y": 726.0236220472441
+                      },
+                      "to": {
+                        "x": 1030.393700787402,
+                        "y": 726.0236220472441
+                      }
+                    },
+                    "measure": 115.8661417322835,
+                    "turned": false,
+                    "waste": true
+                  }
+                ],
+                "turns": 1
+              },
+              {
+                "sheets": [
+                  {
+                    "layout": "00000000-0000-0000-0000-000000000064",
+                    "index": 4
+                  }
+                ],
+                "cuts": [
+                  {
+                    "number": 1,
+                    "line": {
+                      "from": {
+                        "x": 160.15748031496042,
+                        "y": 0.0
+                      },
+                      "to": {
+                        "x": 160.15748031496042,
+                        "y": 841.8897637795276
+                      }
+                    },
+                    "measure": 1030.393700787402,
+                    "turned": false,
+                    "waste": true
+                  },
+                  {
+                    "number": 2,
+                    "line": {
+                      "from": {
+                        "x": 1030.3937007874015,
+                        "y": 0.0
+                      },
+                      "to": {
+                        "x": 1030.3937007874015,
+                        "y": 841.8897637795276
+                      }
+                    },
+                    "measure": 160.15748031496082,
+                    "turned": false,
+                    "waste": true
+                  },
+                  {
+                    "number": 3,
+                    "line": {
+                      "from": {
+                        "x": 160.15748031496042,
+                        "y": 115.8661417322836
+                      },
+                      "to": {
+                        "x": 1030.3937007874015,
+                        "y": 115.8661417322836
+                      }
+                    },
+                    "measure": 726.023622047244,
+                    "turned": true,
+                    "waste": true
+                  },
+                  {
+                    "number": 4,
+                    "line": {
+                      "from": {
+                        "x": 160.15748031496042,
+                        "y": 740.196850393701
+                      },
+                      "to": {
+                        "x": 1030.3937007874015,
+                        "y": 740.196850393701
+                      }
+                    },
+                    "measure": 101.69291338582661,
+                    "turned": false,
+                    "waste": true
+                  }
+                ],
+                "turns": 1
+              },
+              {
+                "sheets": [
+                  {
+                    "layout": "00000000-0000-0000-0000-000000000064",
+                    "index": 5
+                  }
+                ],
+                "cuts": [
+                  {
+                    "number": 1,
+                    "line": {
+                      "from": {
+                        "x": 160.15748031496042,
+                        "y": 0.0
+                      },
+                      "to": {
+                        "x": 160.15748031496042,
+                        "y": 841.8897637795276
+                      }
+                    },
+                    "measure": 1030.393700787402,
+                    "turned": false,
+                    "waste": true
+                  },
+                  {
+                    "number": 2,
+                    "line": {
+                      "from": {
+                        "x": 1030.3937007874015,
+                        "y": 0.0
+                      },
+                      "to": {
+                        "x": 1030.3937007874015,
+                        "y": 841.8897637795276
+                      }
+                    },
+                    "measure": 160.15748031496082,
+                    "turned": false,
+                    "waste": true
+                  },
+                  {
+                    "number": 3,
+                    "line": {
+                      "from": {
+                        "x": 160.15748031496042,
+                        "y": 115.86614173228342
+                      },
+                      "to": {
+                        "x": 1030.3937007874015,
+                        "y": 115.86614173228342
+                      }
+                    },
+                    "measure": 726.0236220472442,
+                    "turned": true,
+                    "waste": true
+                  },
+                  {
+                    "number": 4,
+                    "line": {
+                      "from": {
+                        "x": 160.15748031496042,
+                        "y": 740.1968503937009
+                      },
+                      "to": {
+                        "x": 1030.3937007874015,
+                        "y": 740.1968503937009
+                      }
+                    },
+                    "measure": 101.69291338582673,
+                    "turned": false,
+                    "waste": true
+                  }
+                ],
+                "turns": 1
+              },
+              {
+                "sheets": [
+                  {
+                    "layout": "00000000-0000-0000-0000-000000000064",
+                    "index": 6
+                  }
+                ],
+                "cuts": [
+                  {
+                    "number": 1,
+                    "line": {
+                      "from": {
+                        "x": 160.15748031496042,
+                        "y": 0.0
+                      },
+                      "to": {
+                        "x": 160.15748031496042,
+                        "y": 841.8897637795276
+                      }
+                    },
+                    "measure": 1030.393700787402,
+                    "turned": false,
+                    "waste": true
+                  },
+                  {
+                    "number": 2,
+                    "line": {
+                      "from": {
+                        "x": 1030.3937007874015,
+                        "y": 0.0
+                      },
+                      "to": {
+                        "x": 1030.3937007874015,
+                        "y": 841.8897637795276
+                      }
+                    },
+                    "measure": 160.15748031496082,
+                    "turned": false,
+                    "waste": true
+                  },
+                  {
+                    "number": 3,
+                    "line": {
+                      "from": {
+                        "x": 160.15748031496042,
+                        "y": 115.86614173228337
+                      },
+                      "to": {
+                        "x": 1030.3937007874015,
+                        "y": 115.86614173228337
+                      }
+                    },
+                    "measure": 726.0236220472442,
+                    "turned": true,
+                    "waste": true
+                  },
+                  {
+                    "number": 4,
+                    "line": {
+                      "from": {
+                        "x": 160.15748031496042,
+                        "y": 740.196850393701
+                      },
+                      "to": {
+                        "x": 1030.3937007874015,
+                        "y": 740.196850393701
+                      }
+                    },
+                    "measure": 101.69291338582661,
+                    "turned": false,
+                    "waste": true
+                  }
+                ],
+                "turns": 1
+              },
+              {
+                "sheets": [
+                  {
+                    "layout": "00000000-0000-0000-0000-000000000064",
+                    "index": 7
+                  }
+                ],
+                "cuts": [
+                  {
+                    "number": 1,
+                    "line": {
+                      "from": {
+                        "x": 160.15748031496042,
+                        "y": 0.0
+                      },
+                      "to": {
+                        "x": 160.15748031496042,
+                        "y": 841.8897637795276
+                      }
+                    },
+                    "measure": 1030.393700787402,
+                    "turned": false,
+                    "waste": true
+                  },
+                  {
+                    "number": 2,
+                    "line": {
+                      "from": {
+                        "x": 1030.3937007874015,
+                        "y": 0.0
+                      },
+                      "to": {
+                        "x": 1030.3937007874015,
+                        "y": 841.8897637795276
+                      }
+                    },
+                    "measure": 160.15748031496082,
+                    "turned": false,
+                    "waste": true
+                  },
+                  {
+                    "number": 3,
+                    "line": {
+                      "from": {
+                        "x": 160.15748031496042,
+                        "y": 130.0393700787402
+                      },
+                      "to": {
+                        "x": 1030.3937007874015,
+                        "y": 130.0393700787402
+                      }
+                    },
+                    "measure": 711.8503937007874,
+                    "turned": true,
+                    "waste": true
+                  },
+                  {
+                    "number": 4,
+                    "line": {
+                      "from": {
+                        "x": 160.15748031496042,
+                        "y": 726.0236220472441
+                      },
+                      "to": {
+                        "x": 1030.3937007874015,
+                        "y": 726.0236220472441
+                      }
+                    },
+                    "measure": 115.8661417322835,
+                    "turned": false,
+                    "waste": true
+                  }
+                ],
+                "turns": 1
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "gang_plans"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "gang_plans",
+            "plans": []
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "history"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "history",
+            "items": [],
+            "cursor": 0,
+            "dropped": 0
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_settings"
+      },
+      "result": {
+        "Ok": {
+          "kind": "settings",
+          "settings": {
+            "theme": "dark",
+            "accent": {
+              "dark": "light_blue",
+              "light": "dark_blue"
+            },
+            "density": "standard",
+            "ui_scale": 1.0,
+            "units": "mm",
+            "keymap": "standard",
+            "ruler_origin": {
+              "box": "sheet",
+              "corner": "bottom_left"
+            },
+            "check_before_export": true,
+            "history_memory_mb": 256,
+            "render_cache_mb": 512,
+            "disk_cache_mb": 2048,
+            "update_check": false
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "dispatch",
+        "params": {
+          "doc": 1,
+          "command": {
+            "op": "set_property",
+            "path": {
+              "target": {
+                "kind": "layout",
+                "id": "00000000-0000-0000-0000-000000000064"
+              },
+              "pointer": "/generator/overlap"
+            },
+            "value": "15mm"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "done",
+          "revision": 2
+        }
+      },
+      "events": [
+        {
+          "event": "job_changed",
+          "doc": 1,
+          "job_id": "00000000-0000-0000-0000-00005000000d",
+          "revision": 2,
+          "changes": {
+            "meta": false,
+            "sources": false,
+            "pages": [],
+            "page_order": false,
+            "products": false,
+            "layouts": [
+              "00000000-0000-0000-0000-000000000064"
+            ],
+            "layout_order": false,
+            "settings": false
+          }
+        },
+        {
+          "event": "imposed_changed",
+          "doc": 1,
+          "revision": 2,
+          "layouts": [
+            "00000000-0000-0000-0000-000000000064"
+          ],
+          "sheets": 8
+        }
+      ]
+    }
+  ]
+}

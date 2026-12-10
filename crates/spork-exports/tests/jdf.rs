@@ -448,6 +448,7 @@ fn cut_marks_are_written_for_crop_marks_only() {
         },
         variable: false,
         crop: true,
+        bounds: None,
     };
     sheet.front.marks.push(mark);
     let input = ExportInput {

@@ -1,47 +1,48 @@
 # CLAUDE.md – Spork Imposer
 
-Open-Source-Programm zum Ausschießen (Imposition) für die Druckvorstufe: Desktop-App, CLI und Hotfolder-Dienst.
-Lizenz GPL-3.0-or-later. Plattformen Windows, macOS und Linux. Der verbindliche Funktionsumfang steht in `docs/plan/02-feature-katalog.md`.
+Open-source imposition software for prepress: desktop app, CLI and hotfolder service.
+License GPL-3.0-or-later. Platforms Windows, macOS and Linux. The binding feature scope is in `docs/plan/02-feature-katalog.md`.
 
-## Wiedereinstieg (jede Sitzung, auch nach Auto-Compact)
-1. `docs/plan/00-index.md` lesen (Entscheidungen, Roadmap, Modellblöcke).
-2. `docs/STATUS.md` lesen (aktueller Meilenstein, Abweichungen, offene Punkte).
-3. In `docs/plan/10-meilensteine.md` **nur den aktuellen Meilenstein** lesen. Danach **nur** die Dateien, die dort unter „Kontext-Einstieg“ stehen.
-4. **Nie den ganzen Plan lesen.** Für breite Codesuchen Explore-Subagenten verwenden, die nur das Ergebnis zurückgeben.
+## Getting back in (every session, also after auto-compact)
+1. Read `docs/plan/00-index.md` (decisions, roadmap, model blocks).
+2. Read `docs/STATUS.md` (current milestone, deviations, open points).
+3. In `docs/plan/10-meilensteine.md` read **only the current milestone**. After that, read **only** the files listed there under "Kontext-Einstieg".
+4. **Never read the whole plan.** For broad code searches use Explore subagents that return only the result.
 
-## Modellregeln (Details: `docs/plan/10-meilensteine.md` Abschnitt 10.5)
-- Block A M0–M6b auf **Opus**. Block B M7–M13 auf **Sonnet**. Block C M14 auf **Opus**. Block D M15 auf **Sonnet**. Fable läuft nur auf ausdrücklichen Wunsch des Projektinhabers, und dann für Reviews.
-- **Haltepunkte:** An den Abnahmepunkten nach M1, M5 und M6b anhalten und auf den Projektinhaber warten (`docs/plan/10-meilensteine.md` Abschnitt 10.7).
-- Opus-Blöcke: Mechanisches geht an Sonnet-Subagenten (Agent-Tool, `model: "sonnet"`) mit präzisem Auftrag. Danach prüft Opus Diff und Tests.
-- Sonnet-Blöcke: **keine Semantikänderungen** in `spork-engine`, `spork-pdf`, `spork-model`, `spork-exports`. Erlaubt sind nur DTO-Ergänzungen mit Tests. Bedarf kommt nach `docs/specs/engine-backlog.md`. Höchstens zwei Opus-Eskalationen (Subagent, `model: "opus"`) je Meilenstein, nur bei Blockern.
-- Pläne und Specs schreibt immer Opus.
+## Model rules (details: `docs/plan/10-meilensteine.md` section 10.5)
+- Block A M0–M6b on **Opus**. Block B M7–M13 on **Sonnet**. Block C M14 on **Opus**. Block D M15 on **Sonnet**. Fable runs only at the explicit request of the project owner, and then for reviews.
+- **Hold points:** After M1, M5 and M6b, stop at the acceptance points and wait for the project owner (`docs/plan/10-meilensteine.md` section 10.7).
+- Opus blocks: mechanical work goes to Sonnet subagents (Agent tool, `model: "sonnet"`) with a precise brief. Opus then checks the diff and the tests.
+- Sonnet blocks: **no semantic changes** in `spork-engine`, `spork-pdf`, `spork-model`, `spork-exports`. Only DTO additions with tests are allowed. Needs go to `docs/specs/engine-backlog.md`. At most two Opus escalations (subagent, `model: "opus"`) per milestone, only for blockers.
+- Plans and specs are always written by Opus.
 
-## Konventionen
-- Doku, Plan, ADRs, UI-Texte in **Deutsch** (UI zusätzlich Englisch über Fluent). Code, Bezeichner, Kommentare und Commit-Messages in **Englisch**.
-- Jede Quelldatei beginnt mit `SPDX-License-Identifier: GPL-3.0-or-later`. Einzige Ausnahme ist `crates/spork-sep-worker` mit AGPL-3.0-or-later.
-- Commits nach Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`, `ci:`).
-- Ein PR je Meilenstein oder Teil-Meilenstein. Nach jedem erledigten Aufgabenpunkt `docs/STATUS.md` aktualisieren.
-- Architekturentscheidungen stehen in `docs/adr/`. Abweichungen vom Plan brauchen einen ADR und einen Eintrag in STATUS unter „Abweichungen“.
-- Neue Fachbegriffe zuerst ins Glossar (`docs/plan/12-risiken-glossar.md` Abschnitt 12.3, DE/EN, Kurzerklärung); UI-Begriffe folgen dem Glossar.
-- Ein Wunsch wird vor der Aufnahme in Katalog, Spec oder Backlog als Anforderung formuliert: Arbeitsschritt, Eingabe, erwartetes Ergebnis, Abnahmetest.
-- Definition of Done: `docs/plan/09-qualitaet-ci-release.md` Abschnitt 9.6.
+## Conventions
+- **Language (ADR-0025):** documentation, plan, ADRs, specs, STATUS, pull requests and issues in **English**. German documents are translated step by step, one whole file at a time; until then small edits follow the language of the file. Code, identifiers, comments and commit messages in English.
+- **UI texts:** German is the reference language, English a complete switchable language pack (Fluent). Every new user-visible text gets German and English in the same change. Known English gaps are closed by the milestone that works on the area; open gaps are listed in `docs/STATUS.md` under "Later".
+- Every source file starts with `SPDX-License-Identifier: GPL-3.0-or-later`. The only exception is `crates/spork-sep-worker` with AGPL-3.0-or-later.
+- Commits follow Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`, `ci:`).
+- One PR per milestone or partial milestone. Update `docs/STATUS.md` after every completed task.
+- Architecture decisions live in `docs/adr/`. Deviations from the plan need an ADR and an entry in STATUS under "Deviations".
+- New domain terms go into the glossary first (`docs/plan/12-risiken-glossar.md` section 12.3, DE/EN, short explanation); UI terms follow the glossary.
+- A wish is written down as a requirement before it enters the catalog, a spec or the backlog: work step, input, expected result, acceptance test.
+- Definition of Done: `docs/plan/09-qualitaet-ci-release.md` section 9.6.
 
-## Niemals
-- AGPL-Code (MuPDF, Ghostscript …) ins Hauptprogramm linken. MuPDF ist nur im getrennten `spork-sep-worker` erlaubt.
-- Code aus Projekten mit inkompatibler Lizenz übernehmen (nicht-kommerzielle oder quellverfügbare Lizenzen, SSPL, proprietär, CIP4-Lizenz wie bei CIP4 JDFLibJ).
-- Fremdmaterial (Schriften, Icons, Bilder, Beispieldateien) ohne Quelle und kompatible Lizenz aufnehmen (`fixtures/CORPUS.md`, Drittsoftware-Hinweise).
-- Quell-PDF-Inhalte rastern, farblich konvertieren oder verändern. Seiten werden als Form-XObjects platziert.
-- Telemetrie oder unaufgeforderte Netzwerkzugriffe einbauen. Erlaubt sind nur der opt-in Update-Check und vom Benutzer eingerichtete Ziele.
-- Umgebungsvariablen, Zugangsdaten oder Umgebungs-Dumps in Dateien, Logs, Testdaten oder Diagnosepakete schreiben.
-- qpdf, PDFium oder MuPDF in die Crates der App oder des Dienstes linken. Fremde PDFs werden nur in Kindprozessen gelesen (ADR-0014).
-- Zufall, Systemzeit oder ungeordnete Maps in Modell und Engine verwenden (ADR-0016).
-- Den ganzen Plan in den Kontext laden.
+## Never
+- Link AGPL code (MuPDF, Ghostscript …) into the main program. MuPDF is only allowed in the separate `spork-sep-worker`.
+- Take code from projects with an incompatible license (non-commercial or source-available licenses, SSPL, proprietary, the CIP4 license as with CIP4 JDFLibJ).
+- Add third-party material (fonts, icons, images, sample files) without a source and a compatible license (`fixtures/CORPUS.md`, third-party notices).
+- Rasterize, colour-convert or alter source PDF content. Pages are placed as Form XObjects.
+- Build in telemetry or unsolicited network access. Only the opt-in update check and targets set up by the user are allowed.
+- Write environment variables, credentials or environment dumps into files, logs, test data or diagnostic packages.
+- Link qpdf, PDFium or MuPDF into the crates of the app or the service. Foreign PDFs are read only in child processes (ADR-0014).
+- Use randomness, system time or unordered maps in model and engine (ADR-0016).
+- Load the whole plan into the context.
 
-## Befehle
-- Bauen: `cargo build --workspace` · PDFium für Render-Tests: `cargo xtask fetch-pdfium` · Tests: `cargo nextest run --workspace`
+## Commands
+- Build: `cargo build --workspace` · PDFium for render tests: `cargo xtask fetch-pdfium` · Tests: `cargo nextest run --workspace`
 - Lints: `cargo clippy --workspace --all-targets -- -D warnings` · Format: `cargo fmt --all --check`
-- Regeln: `cargo xtask check-deps` (ADR-0014) · `cargo xtask check-headers` (SPDX-Kopf)
-- Umgebung und Testaufteilung: `docs/dev/umgebung.md`
+- Rules: `cargo xtask check-deps` (ADR-0014) · `cargo xtask check-headers` (SPDX header)
+- Environment and test split: `docs/dev/umgebung.md`
 
-## Struktur (Ziel, siehe `docs/plan/03-architektur.md` Abschnitt 3.2)
-`crates/` (Rust-Kern) · `app/` (Desktop-App in Rust, ADR-0017) · `resources/` (Bibliothek, Schriften, i18n) · `schema/` · `fixtures/` · `xtask/` · `docs/` (plan, adr, specs, user, dev).
+## Structure (target, see `docs/plan/03-architektur.md` section 3.2)
+`crates/` (Rust core) · `app/` (desktop app in Rust, ADR-0017) · `resources/` (library, fonts, i18n) · `schema/` · `fixtures/` · `xtask/` · `docs/` (plan, adr, specs, user, dev).

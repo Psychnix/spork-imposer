@@ -23,37 +23,18 @@ notices=$5
 exe=${6:-}
 root=$(cd "$(dirname "$0")/../.." && pwd)
 
-mkdir -p "$out/lizenzen/pdfium" "$out/lizenzen/schriften" "$out/lizenzen/bibliotheken"
+mkdir -p "$out"
 
 # Programs: the render worker and PDFium lie next to spork (ADR-0005, ADR-0014).
 cp "$bin/spork$exe" "$bin/spork-render-worker$exe" "$out/"
 cp "$pdfium/$lib" "$out/"
 
-# Notes for testers, our license, the notices of the Rust crates.
+# Notes for testers and the notices of the Rust crates.
 cp "$root/packaging/cli/LIESMICH.txt" "$out/"
-cp "$root/LICENSE" "$out/lizenzen/spork-imposer-GPL-3.0.txt"
 test -f "$notices/DRITTSOFTWARE.html"
 cp "$notices"/DRITTSOFTWARE*.html "$out/"
 
-# PDFium (separate library next to the worker).
-cp "$pdfium/LICENSE" "$pdfium/VERSION" "$out/lizenzen/pdfium/"
-if [ -d "$pdfium/licenses" ]; then
-  cp -r "$pdfium/licenses" "$out/lizenzen/pdfium/"
-fi
-
-# Native libraries built into spork (ADR-0018) and the barcode library.
-vendor="$root/crates/spork-qpdf/vendor"
-cp "$vendor/qpdf/LICENSE.txt" "$out/lizenzen/bibliotheken/qpdf-LICENSE.txt"
-cp "$vendor/qpdf/NOTICE.md" "$out/lizenzen/bibliotheken/qpdf-NOTICE.md"
-cp "$vendor/zlib/LICENSE" "$out/lizenzen/bibliotheken/zlib-LICENSE.txt"
-cp "$vendor/libjpeg/README" "$out/lizenzen/bibliotheken/libjpeg-README.txt"
-cp "$root/crates/spork-barcode/vendor/zint/LICENSE" "$out/lizenzen/bibliotheken/zint-LICENSE.txt"
-
-# Fonts embedded in spork for marks, cut plans and reports.
-fonts="$root/resources/fonts"
-cp "$fonts/inter/LICENSE.txt" "$out/lizenzen/schriften/Inter-OFL.txt"
-cp "$fonts/jetbrains-mono/OFL.txt" "$out/lizenzen/schriften/JetBrainsMono-OFL.txt"
-cp "$fonts/noto-sans-arabic/OFL.txt" "$out/lizenzen/schriften/NotoSansArabic-OFL.txt"
-cp "$fonts/noto-sans-hebrew/OFL.txt" "$out/lizenzen/schriften/NotoSansHebrew-OFL.txt"
+# License texts: ours, PDFium, the native libraries and the fonts.
+"$root/packaging/licenses.sh" "$out" "$pdfium"
 
 ls -lR "$out"

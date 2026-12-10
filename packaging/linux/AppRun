@@ -2,11 +2,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Entry point of the Linux test AppImage. Without arguments it starts the design prototype;
 # a bundled program named as the first argument starts that one instead, for example
-# `Spork-Imposer-Test-….AppImage spike-egui`.
+# `Spork-Imposer-Test-….AppImage spork-app` (viewer) or `… spork --help` (command line).
 here=$(dirname "$(readlink -f "$0")")
 bin="$here/usr/bin"
 case "${1:-}" in
-  spike-egui | spork-prototype | spork-render-worker)
+  spork | spork-app | spork-render-worker | spork-prototype | spike-egui)
     program=$1
     shift
     exec "$bin/$program" "$@"

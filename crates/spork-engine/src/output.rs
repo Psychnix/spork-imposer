@@ -12,7 +12,7 @@ use spork_model::layout::{DuplexOffset, WorkStyle};
 use spork_model::library::{DuplexTurn, Press, PressKind};
 use spork_model::output::{BackRotation, OutputMedia, OutputOrientation, SheetOrder, SplitMode};
 use spork_model::{
-    ImposedJob, ImposedSheet, Job, LayoutId, LibrarySnapshots, RenderContext, SheetKey,
+    ImposedJob, ImposedSheet, Job, LayoutId, LibrarySnapshots, PartId, RenderContext, SheetKey,
 };
 
 /// One planned output file. The caller renders its name from [`FileKey`] and adds the page
@@ -79,6 +79,21 @@ pub fn press_output(job: &Job, library: &LibrarySnapshots, layout: LayoutId) -> 
             back_registration: setup.back_registration,
         },
     }
+}
+
+/// What a sheet list shows of a sheet; known before the sheet is placed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SheetHead {
+    /// Outline.
+    pub outline: SheetOutline,
+    /// Part; `None` for gang sheets with several parts.
+    pub part: Option<PartId>,
+    /// Index within the part, starting at 0.
+    pub index_in_part: u32,
+    /// How many identical sheets are printed.
+    pub copies: u64,
+    /// Sheets to print including waste.
+    pub run_length: u64,
 }
 
 /// What output planning needs of a sheet; known before the sheet is placed (spec `vdp` 7).

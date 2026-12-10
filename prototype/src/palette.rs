@@ -9,6 +9,7 @@ use egui::{
 };
 
 use crate::icons::Icon;
+use crate::lang::tr;
 use crate::model::{Ctx, Workspace};
 use crate::panels::PanelId;
 use crate::sample::{RECENTS, SHEET_COUNT};
@@ -49,27 +50,38 @@ pub struct Entry {
     /// Group.
     pub group: Group,
     /// Keyboard shortcut text.
-    pub shortcut: &'static str,
+    pub shortcut: String,
     /// Extra search words.
     pub keywords: &'static str,
     /// What happens.
     pub cmd: Cmd,
+    /// Kind of the hit: command, field, sheet, panel, workspace or file (U8).
+    pub kind: &'static str,
+    /// Object path of a field hit (U8), empty for the others.
+    pub path: String,
 }
 
-fn entry(
-    group: Group,
-    title: &str,
-    shortcut: &'static str,
-    keywords: &'static str,
-    cmd: Cmd,
-) -> Entry {
+fn entry(group: Group, title: &str, shortcut: &str, keywords: &'static str, cmd: Cmd) -> Entry {
     Entry {
         key: format!("{group:?}/{title}"),
         title: title.to_owned(),
         group,
-        shortcut,
+        shortcut: shortcut.to_owned(),
         keywords,
         cmd,
+        kind: kind_of(group),
+        path: String::new(),
+    }
+}
+
+fn kind_of(group: Group) -> &'static str {
+    match group {
+        Group::Pinned | Group::Commands => tr("Befehl", "Command"),
+        Group::Settings => tr("Feld", "Field"),
+        Group::Panels => tr("Panel", "Panel"),
+        Group::Workspaces => tr("Arbeitsbereich", "Workspace"),
+        Group::Sheets => tr("Bogen", "Sheet"),
+        Group::Recent => tr("Datei", "File"),
     }
 }
 
@@ -80,98 +92,121 @@ pub fn entries(st: &State) -> Vec<Entry> {
     let mut out = vec![
         entry(
             Commands,
-            texts::CMD_EXPORT,
-            texts::SC_EXPORT,
+            texts::CMD_EXPORT.s(),
+            texts::SC_EXPORT.s(),
             "ausgeben pdf schreiben",
             Cmd::Export,
         ),
         entry(
             Commands,
-            texts::CMD_UNDO,
-            texts::SC_UNDO,
+            texts::CMD_UNDO.s(),
+            texts::SC_UNDO.s(),
             "zurück",
             Cmd::Undo,
         ),
         entry(
             Commands,
-            texts::CMD_REDO,
-            texts::SC_REDO,
+            texts::CMD_REDO.s(),
+            texts::SC_REDO.s(),
             "wiederherstellen",
             Cmd::Redo,
         ),
         entry(
             Commands,
-            texts::CMD_ZOOM_FIT,
-            texts::SC_ZOOM_FIT,
+            texts::CMD_ZOOM_FIT.s(),
+            texts::SC_ZOOM_FIT.s(),
             "ansicht einpassen",
             Cmd::ZoomFit,
         ),
         entry(
             Commands,
-            texts::CMD_SIDE_FRONT,
+            texts::CMD_SIDE_FRONT.s(),
             "",
             "ansicht",
             Cmd::Side(crate::model::SideView::Front),
         ),
         entry(
             Commands,
-            texts::CMD_SIDE_BACK,
+            texts::CMD_SIDE_BACK.s(),
             "",
             "ansicht",
             Cmd::Side(crate::model::SideView::Back),
         ),
         entry(
             Commands,
-            texts::CMD_SIDE_BOTH,
+            texts::CMD_SIDE_BOTH.s(),
             "",
             "ansicht",
-            Cmd::Side(crate::model::SideView::Both),
+            Cmd::Side(crate::model::SideView::SideBySide),
         ),
         entry(
             Commands,
-            texts::CMD_NEXT_SHEET,
+            texts::CMD_NEXT_SHEET.s(),
             "",
             "bogen weiter",
             Cmd::StepSheet(1),
         ),
         entry(
             Commands,
-            texts::CMD_PREVIOUS_SHEET,
+            texts::CMD_PREVIOUS_SHEET.s(),
             "",
             "bogen zurück",
             Cmd::StepSheet(-1),
         ),
         entry(
             Commands,
-            texts::CMD_NEW,
-            texts::SC_NEW,
+            texts::CMD_NEW.s(),
+            texts::SC_NEW.s(),
             "start schnellstart datei",
             Cmd::NewJob,
         ),
     ];
-    for (label, id) in [
-        ("Bundsteg", (Ctx::Sheet, "Bundsteg")),
-        ("Seitensteg", (Ctx::Sheet, "Seitensteg")),
-        ("Kopfsteg", (Ctx::Sheet, "Kopfsteg")),
-        ("Greiferrand", (Ctx::Sheet, "Greiferrand")),
-        ("Anschnitt", (Ctx::Job, "Anschnitt")),
+    for (id, section) in [
+        (
+            (Ctx::Sheet, "Bundsteg"),
+            tr("Bogen › Anordnung", "Sheet › Arrangement"),
+        ),
+        (
+            (Ctx::Sheet, "Seitensteg"),
+            tr("Bogen › Anordnung", "Sheet › Arrangement"),
+        ),
+        (
+            (Ctx::Sheet, "Kopfsteg"),
+            tr("Bogen › Anordnung", "Sheet › Arrangement"),
+        ),
+        (
+            (Ctx::Sheet, "Vorfalz"),
+            tr("Bogen › Anordnung", "Sheet › Arrangement"),
+        ),
+        (
+            (Ctx::Sheet, "Greiferrand"),
+            tr("Bogen › Bogen", "Sheet › Sheet"),
+        ),
+        (
+            (Ctx::Job, "Anschnitt"),
+            tr("Auftrag › Beschnitt", "Job › Trim"),
+        ),
     ] {
-        out.push(entry(
+        let mut e = entry(
             Settings,
-            label,
+            &texts::field_label(id.1),
             "",
-            "feld inspector abstand",
+            "feld inspector abstand field spacing gutter",
             Cmd::FocusField(id),
-        ));
+        );
+        e.path = format!("{} › {section}", tr("Inspector", "Inspector"));
+        out.push(e);
     }
     let theme_title = texts::theme_title(st.theme);
-    out.push(entry(
+    let mut theme = entry(
         Settings,
         &theme_title,
         "",
-        "thema hell dunkel darstellung",
+        "thema hell dunkel darstellung theme light dark",
         Cmd::ToggleTheme,
-    ));
+    );
+    theme.kind = tr("Befehl", "Command");
+    out.push(theme);
     for panel in PanelId::ALL {
         out.push(entry(
             Panels,
@@ -182,10 +217,11 @@ pub fn entries(st: &State) -> Vec<Entry> {
         ));
     }
     for (i, ws) in Workspace::ALL.into_iter().enumerate() {
+        let sc = texts::sc_workspace(i);
         out.push(entry(
             Workspaces,
             texts::workspace_name(ws),
-            texts::SC_WORKSPACES[i],
+            &sc,
             "arbeitsbereich",
             Cmd::Workspace(ws),
         ));
@@ -207,6 +243,22 @@ pub fn entries(st: &State) -> Vec<Entry> {
             "datei öffnen",
             Cmd::OpenRecent(i),
         ));
+    }
+    // Menu commands that are not yet listed under the same title.
+    let known: Vec<String> = out.iter().map(|e| e.title.to_lowercase()).collect();
+    for menu in &crate::menu::MENUS {
+        crate::menu::walk(menu.nodes, &mut |item| {
+            let title = item.title();
+            if known.contains(&title.to_lowercase()) || item.cond.iter().any(|c| !c.holds(st)) {
+                return;
+            }
+            let sc = if item.sc.is_empty() {
+                String::new()
+            } else {
+                crate::lang::shortcut(item.sc)
+            };
+            out.push(entry(Commands, title, &sc, "", Cmd::Menu(item.id, 0)));
+        });
     }
     out
 }
@@ -371,24 +423,25 @@ pub fn show(ctx: &egui::Context, st: &mut State) -> Option<Cmd> {
                     ui.set_width(WIDTH);
                     ui.ctx().accesskit_node_builder(ui.unique_id(), |n| {
                         n.set_role(Role::Dialog);
-                        n.set_label(texts::PALETTE_NAME);
+                        n.set_label(texts::PALETTE_NAME.s());
                     });
                     let mut query = std::mem::take(&mut st.palette.query);
                     let search = ui.add(
                         TextEdit::singleline(&mut query)
                             .id(Palette::search_id())
-                            .hint_text(texts::PALETTE_HINT)
+                            .hint_text(texts::PALETTE_HINT.s())
                             .font(egui::FontId::proportional(size::LG))
                             .desired_width(f32::INFINITY),
                     );
                     search.widget_info(|| {
                         let mut info =
-                            WidgetInfo::labeled(Role::TextInput, true, texts::PALETTE_SEARCH);
+                            WidgetInfo::labeled(Role::TextInput, true, texts::PALETTE_SEARCH.s());
                         info.current_text_value = Some(query.clone());
                         info
                     });
-                    ui.ctx()
-                        .accesskit_node_builder(search.id, |n| n.set_label(texts::PALETTE_SEARCH));
+                    ui.ctx().accesskit_node_builder(search.id, |n| {
+                        n.set_label(texts::PALETTE_SEARCH.s());
+                    });
                     st.palette.query = query;
                     if st.palette.just_opened {
                         search.request_focus();
@@ -401,7 +454,7 @@ pub fn show(ctx: &egui::Context, st: &mut State) -> Option<Cmd> {
                     st.palette.selected = st.palette.selected.min(hits.len().saturating_sub(1));
                     ui.add_space(6.0);
                     if hits.is_empty() {
-                        ui.label(widgets::secondary(ui, texts::PALETTE_EMPTY));
+                        ui.label(widgets::secondary(ui, texts::PALETTE_EMPTY.s()));
                     }
                     ScrollArea::vertical()
                         .max_height(ROW_HEIGHT * 11.0)
@@ -466,7 +519,12 @@ fn row(
     if response.hovered() && ui.input(|i| i.pointer.delta() != Vec2::ZERO) {
         st.palette.selected = index;
     }
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, e.title.clone()));
+    let name = if e.path.is_empty() {
+        format!("{}, {}", e.title, e.kind)
+    } else {
+        format!("{}, {}, {}", e.title, e.kind, e.path)
+    };
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, name.clone()));
     if selected {
         ui.painter()
             .rect_filled(rect, CornerRadius::same(radius::FIELD), t.surface_3);
@@ -486,13 +544,29 @@ fn row(
             .layout(Layout::left_to_right(Align::Center)),
     );
     inner.label(RichText::new(&e.title).size(size::MD).color(t.text_primary));
+    inner.label(
+        RichText::new(format!("· {}", e.kind))
+            .size(size::XS)
+            .color(t.text_secondary),
+    );
+    if !e.path.is_empty() {
+        inner.label(
+            RichText::new(&e.path)
+                .size(size::XS)
+                .color(t.text_secondary),
+        );
+    }
     inner.with_layout(Layout::right_to_left(Align::Center), |ui| {
         let pin = widgets::icon_button_sized(
             ui,
             if pinned { Icon::PinFilled } else { Icon::Pin },
             14.0,
             &texts::pin_name(&e.title, pinned),
-            if pinned { texts::UNPIN } else { texts::PIN },
+            if pinned {
+                texts::UNPIN.s()
+            } else {
+                texts::PIN.s()
+            },
             pinned,
         );
         if pin.clicked() {
@@ -500,7 +574,7 @@ fn row(
         }
         if !e.shortcut.is_empty() {
             ui.label(
-                RichText::new(e.shortcut)
+                RichText::new(&e.shortcut)
                     .size(size::SM)
                     .color(t.text_secondary),
             );

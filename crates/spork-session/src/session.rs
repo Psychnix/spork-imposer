@@ -3,19 +3,49 @@
 //! The session: open documents (tabs), each with its own history (plan 4.9).
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use spork_library::Library;
-use spork_model::{IdGen, Job, validate};
+use serde_json::Value;
+use spork_data::DataSet;
+use spork_engine::{Input, MonoMeasure, Records};
+use spork_geom::{Length, Size};
+use spork_library::{InputFile, instantiate};
+use spork_model::data::DataSource;
+use spork_model::job::{PageAdjust, PageKind, SourceKind};
+use spork_model::suggest::Suggestions;
+use spork_model::{Asset, AssetRef, LogicalPage, PageId, SeededIdGen, SourceId};
+
+use spork_geom::Side;
+use spork_library::{Layer, Library};
+use spork_model::analysis::{SourceAnalysis, sha256_of};
+use spork_model::job::{SourceDoc, SourceStatus};
+use spork_model::library::{JobTemplate, TemplateParameter};
+use spork_model::{
+    AssetId, AssetKind, EntityPath, IdGen, Job, PropertyPath, RenderContext, validate,
+};
 use uuid::Uuid;
 
+use crate::analysis::AnalysisCache;
 use crate::changes::Changes;
+use crate::command::{Command, CommandError, Label};
 use crate::document::{DocId, Document, OpenMode, SessionError};
+use crate::engine::EngineState;
+use crate::engine::prepare;
 use crate::history::HistoryLimits;
 use crate::lock::{LockError, LockInfo};
-use crate::rpc::{DocumentInfo, Event, Request, Response, RpcError, Slice, SliceData};
+use crate::rpc::{
+    AssetInfo, DocumentInfo, Event, LibraryLayer, Request, Response, RpcError, Slice, SliceData,
+    SourceCheck, TemplateInfo,
+};
+use crate::settings::{SETTINGS_FILE, Settings, SettingsStore};
+use crate::tasks::{
+    Cancel, ExportJob, ExportKind, Exported, TaskId, TaskInfo, TaskOutcome, TaskSpec, Throttle,
+    Workers, task_error,
+};
+use crate::view::{self, SelectScope, SelectionItem, Similar, ViewChange, ViewState};
 
 /// Ids for interactive work: UUID v7 (time-ordered, random). Templates and the command line
 /// use [`spork_model::SeededIdGen`] instead, so their output is reproducible.
@@ -37,6 +67,9 @@ pub struct Identity {
     pub host: String,
 }
 
+/// Where the render context of a newly opened document comes from (spec `session-rpc` 6.3).
+pub type ContextSource = Box<dyn Fn() -> RenderContext + Send>;
+
 /// All open documents of the program.
 pub struct Session {
     library: Arc<Library>,
@@ -44,9 +77,59 @@ pub struct Session {
     limits: HistoryLimits,
     ids: Box<dyn IdGen + Send>,
     docs: BTreeMap<DocId, Document>,
+    engines: BTreeMap<DocId, EngineState>,
+    analyses: AnalysisCache,
+    context: ContextSource,
     next_doc: u64,
     events: Vec<Event>,
+    settings: SettingsStore,
+    workers: Option<Arc<dyn Workers>>,
+    tasks: BTreeMap<TaskId, Running>,
+    next_task: u64,
+    task_updates: (Sender<TaskUpdate>, Receiver<TaskUpdate>),
+    task_waker: Option<TaskWaker>,
+    records: BTreeMap<DocId, Arc<DataSet>>,
 }
+
+/// Called from a task's thread when it has news for the session thread.
+pub type TaskWaker = Arc<dyn Fn() + Send + Sync>;
+
+/// A task that runs.
+struct Running {
+    spec: TaskSpec,
+    cancel: Cancel,
+    done: u64,
+    total: u64,
+    step: String,
+}
+
+/// News from a task's thread.
+enum TaskUpdate {
+    Progress {
+        task: TaskId,
+        done: u64,
+        total: u64,
+        step: &'static str,
+    },
+    Finished {
+        task: TaskId,
+        result: Result<TaskResult, RpcError>,
+    },
+}
+
+/// What a task's thread produced; applied on the session thread.
+enum TaskResult {
+    Analysed(Vec<(PathBuf, SourceAnalysis)>),
+    Suggested(Box<Suggestions>),
+    Exported(Exported),
+    Data(Arc<DataSet>),
+}
+
+/// Reports progress: steps done, steps in all (0: not known), Fluent id of the step.
+type Progress<'a> = &'a mut dyn FnMut(u64, u64, &'static str);
+
+/// The work of a task, run on its own thread.
+type Work = Box<dyn FnOnce(Progress<'_>, &Cancel) -> Result<TaskResult, RpcError> + Send>;
 
 impl std::fmt::Debug for Session {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -61,15 +144,119 @@ impl Session {
     /// A session without documents.
     #[must_use]
     pub fn new(library: Arc<Library>, identity: Identity) -> Self {
+        let (user, host) = (identity.user.clone(), identity.host.clone());
         Self {
             library,
             identity,
             limits: HistoryLimits::default(),
             ids: Box::new(InteractiveIdGen),
             docs: BTreeMap::new(),
+            engines: BTreeMap::new(),
+            analyses: AnalysisCache::in_memory(),
+            context: Box::new(move || RenderContext {
+                now: SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX)),
+                utc_offset_minutes: 0,
+                user: user.clone(),
+                host: host.clone(),
+            }),
             next_doc: 1,
             events: Vec::new(),
+            settings: SettingsStore::default(),
+            workers: None,
+            tasks: BTreeMap::new(),
+            next_task: 1,
+            task_updates: mpsc::channel(),
+            task_waker: None,
+            records: BTreeMap::new(),
         }
+    }
+
+    /// Uses another source for the render context of new documents, e.g. a fixed one in tests
+    /// and recordings, or one with the local time zone.
+    #[must_use]
+    pub fn with_context(mut self, context: impl Fn() -> RenderContext + Send + 'static) -> Self {
+        self.context = Box::new(context);
+        self
+    }
+
+    /// Uses an analysis cache, e.g. one on disk.
+    #[must_use]
+    pub fn with_analysis_cache(mut self, analyses: AnalysisCache) -> Self {
+        self.analyses = analyses;
+        self
+    }
+
+    /// Adds the analysis of a source file; documents using it are computed again.
+    pub fn add_analysis(&mut self, analysis: SourceAnalysis) {
+        let sha = analysis.sha256.clone();
+        // A cache on disk that cannot be written still keeps the analysis in memory.
+        let _ = self.analyses.put(analysis);
+        for (doc, document) in &self.docs {
+            if document.job().sources.iter().any(|s| s.sha256 == sha)
+                && let Some(engine) = self.engines.get_mut(doc)
+            {
+                engine.outdated = true;
+            }
+        }
+    }
+
+    /// Reads and writes the program settings in `dir` (`settings.json`, spec 10). Without
+    /// it the settings live in memory only.
+    #[must_use]
+    pub fn with_config_dir(mut self, dir: &Path) -> Self {
+        self.settings = SettingsStore::load(dir);
+        self
+    }
+
+    /// The program settings.
+    #[must_use]
+    pub fn settings(&self) -> &Settings {
+        self.settings.get()
+    }
+
+    /// Uses these worker processes for tasks (spec 8.3). Without them, tasks that read or
+    /// write PDFs fail with `no-workers`.
+    #[must_use]
+    pub fn with_workers(mut self, workers: Arc<dyn Workers>) -> Self {
+        self.workers = Some(workers);
+        self
+    }
+
+    /// Called from a task's thread when it has news; the session thread then calls
+    /// [`Session::poll_tasks`]. [`crate::SessionHandle`] sets this.
+    pub fn set_task_waker(&mut self, waker: TaskWaker) {
+        self.task_waker = Some(waker);
+    }
+
+    /// Whether tasks run.
+    #[must_use]
+    pub fn has_tasks(&self) -> bool {
+        !self.tasks.is_empty()
+    }
+
+    /// Applies what the tasks reported so far: progress becomes `task_progress`, a finished
+    /// task's result becomes a step of the history and `task_finished`.
+    pub fn poll_tasks(&mut self) {
+        while let Ok(update) = self.task_updates.1.try_recv() {
+            self.apply_update(update);
+        }
+    }
+
+    /// Waits until every task has finished, at most `timeout`; for tests, recordings and
+    /// tools without a session thread. Returns whether all finished.
+    pub fn wait_for_tasks(&mut self, timeout: Duration) -> bool {
+        let deadline = Instant::now() + timeout;
+        self.poll_tasks();
+        while !self.tasks.is_empty() {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match self.task_updates.1.recv_timeout(left) {
+                Ok(update) => self.apply_update(update),
+                Err(_) => return false,
+            }
+        }
+        true
     }
 
     /// Uses another id generator, e.g. a seeded one in tests.
@@ -137,6 +324,7 @@ impl Session {
         let id = DocId(self.next_doc);
         self.next_doc += 1;
         self.docs.insert(id, document(id));
+        self.engines.insert(id, EngineState::new((self.context)()));
         self.events.push(Event::DocumentOpened { doc: id });
         id
     }
@@ -153,6 +341,75 @@ impl Session {
             });
         }
         Ok(revision)
+    }
+
+    /// Computes the engine result of every document whose job changed and sends
+    /// `imposed_changed`, then `view_changed` where the active sheet had to move. The session
+    /// thread calls this when no request waits (spec `session-rpc` 6.1).
+    pub fn settle(&mut self) {
+        let docs: Vec<DocId> = self.docs.keys().copied().collect();
+        for doc in docs {
+            self.ensure(doc);
+        }
+    }
+
+    /// Whether a document's engine result is older than its job.
+    #[must_use]
+    pub fn is_settled(&self) -> bool {
+        self.docs.iter().all(|(id, d)| {
+            self.engines
+                .get(id)
+                .is_some_and(|e| e.is_current(d.revision()))
+        })
+    }
+
+    /// Computes the engine result of `doc` if it is stale.
+    fn ensure(&mut self, doc: DocId) {
+        let (Some(document), Some(engine)) = (self.docs.get_mut(&doc), self.engines.get_mut(&doc))
+        else {
+            return;
+        };
+        let revision = document.revision();
+        let Some(layouts) = engine.compute(
+            document.job(),
+            revision,
+            &self.library,
+            &mut self.analyses,
+            self.records
+                .get(&doc)
+                .map(|r| Arc::clone(r) as Arc<dyn Records>),
+        ) else {
+            return;
+        };
+        let Some(computed) = engine.computed.as_ref() else {
+            return;
+        };
+        self.events.push(Event::ImposedChanged {
+            doc,
+            revision,
+            layouts,
+            sheets: u32::try_from(computed.plan.len()).unwrap_or(u32::MAX),
+        });
+        let mut view = document.view().clone();
+        if let Some(layout) = view.active_layout {
+            let count = computed.sheet_count(layout);
+            view.active_sheet = view.active_sheet.min(count.saturating_sub(1));
+        }
+        if view != *document.view() {
+            document.set_view(view.clone());
+            self.events.push(Event::ViewChanged { doc, view });
+        }
+    }
+
+    fn check_revision(&self, doc: DocId, expected: Option<u64>) -> Result<(), SessionError> {
+        let revision = self.document(doc)?.revision();
+        match expected {
+            Some(expected) if expected != revision => Err(SessionError::Stale {
+                expected,
+                actual: revision,
+            }),
+            _ => Ok(()),
+        }
     }
 
     /// Handles a request.
@@ -261,16 +518,43 @@ impl Session {
                     return Err(SessionError::Unsaved);
                 }
                 self.docs.remove(&doc);
+                self.engines.remove(&doc);
+                self.records.remove(&doc);
+                let tasks: Vec<TaskId> = self
+                    .tasks
+                    .iter()
+                    .filter(|(_, r)| r.spec.doc() == Some(doc))
+                    .map(|(t, _)| *t)
+                    .collect();
+                for task in tasks {
+                    if let Some(running) = self.tasks.remove(&task) {
+                        running.cancel.cancel();
+                        self.events.push(Event::TaskFinished {
+                            task,
+                            outcome: TaskOutcome::Cancelled,
+                        });
+                    }
+                }
                 self.events.push(Event::DocumentClosed { doc });
                 Response::Closed
             }
-            Request::Dispatch { doc, command } => {
+            Request::Dispatch {
+                doc,
+                command,
+                if_revision,
+            } => {
+                self.check_revision(doc, if_revision)?;
                 let changes = self.document_mut(doc)?.dispatch(command)?;
                 Response::Done {
                     revision: self.changed(doc, Some(changes))?,
                 }
             }
-            Request::BeginTx { doc, label } => {
+            Request::BeginTx {
+                doc,
+                label,
+                if_revision,
+            } => {
+                self.check_revision(doc, if_revision)?;
                 self.document_mut(doc)?.begin_tx(label)?;
                 Response::Done {
                     revision: self.changed(doc, None)?,
@@ -288,7 +572,12 @@ impl Session {
                     revision: self.changed(doc, Some(changes))?,
                 }
             }
-            Request::ReplaceLast { doc, commands } => {
+            Request::ReplaceLast {
+                doc,
+                commands,
+                if_revision,
+            } => {
+                self.check_revision(doc, if_revision)?;
                 let changes = self.document_mut(doc)?.replace_last(commands)?;
                 Response::Done {
                     revision: self.changed(doc, Some(changes))?,
@@ -321,11 +610,23 @@ impl Session {
                 }
             }
             Request::GetSlice { doc, slice } => {
-                let document = self.document(doc)?;
-                Response::Slice {
-                    revision: document.revision(),
-                    data: slice_data(document.job(), &slice)?,
-                }
+                let revision = self.document(doc)?.revision();
+                let data = if slice.is_imposed() {
+                    self.ensure(doc);
+                    self.imposed_slice(doc, &slice)?
+                } else if let Slice::Records { start, count } = slice {
+                    self.records_slice(doc, start, count)?
+                } else if slice == Slice::History {
+                    let history = self.document(doc)?.history();
+                    SliceData::History {
+                        items: history.items(),
+                        cursor: history.cursor(),
+                        dropped: history.dropped(),
+                    }
+                } else {
+                    slice_data(self.document(doc)?.job(), &slice)?
+                };
+                Response::Slice { revision, data }
             }
             Request::Validate { doc } => {
                 let document = self.document(doc)?;
@@ -337,6 +638,115 @@ impl Session {
             Request::GetView { doc } => Response::View {
                 view: self.document(doc)?.view().clone(),
             },
+            Request::UpdateView { doc, change } => {
+                self.update_view(doc, change)?;
+                Response::View {
+                    view: self.document(doc)?.view().clone(),
+                }
+            }
+            Request::CheckSources { doc } => self.check_sources(doc)?,
+            Request::ListAssets { kind, query, layer } => Response::Assets {
+                items: self.list_assets(kind, query.as_deref(), layer),
+            },
+            Request::GetAsset { reference } => {
+                let found = self
+                    .library
+                    .resolve(&reference)
+                    .ok_or_else(|| SessionError::NoSuchAsset(reference.id.to_string()))?;
+                Response::Asset {
+                    asset: Box::new(found.doc.clone()),
+                    layer: found.layer.into(),
+                }
+            }
+            Request::SaveAsset { asset, layer } => {
+                let kind = asset.asset_ref().kind;
+                let path = Arc::make_mut(&mut self.library).save(*asset, layer.into())?;
+                self.library_changed(vec![kind], false);
+                Response::AssetSaved {
+                    path: path.display().to_string(),
+                }
+            }
+            Request::DeleteAsset { reference, layer } => {
+                let path = Arc::make_mut(&mut self.library).delete(&reference, layer.into())?;
+                self.library_changed(vec![reference.kind], false);
+                Response::AssetSaved {
+                    path: path.display().to_string(),
+                }
+            }
+            Request::ListTemplates => Response::Templates {
+                items: self
+                    .library
+                    .templates()
+                    .into_iter()
+                    .map(|t| TemplateInfo {
+                        id: t.doc.id.clone(),
+                        name: t.doc.name.clone(),
+                        layer: t.layer.into(),
+                        parameters: t.doc.parameters.clone(),
+                        auto_layout: t.doc.auto_layout,
+                    })
+                    .collect(),
+            },
+            Request::SaveTemplate {
+                doc,
+                id,
+                name,
+                parameters,
+                layer,
+            } => {
+                let template = template_of(self.document(doc)?.job(), id, name, parameters);
+                let path =
+                    Arc::make_mut(&mut self.library).save_template(template, layer.into())?;
+                self.library_changed(Vec::new(), true);
+                Response::AssetSaved {
+                    path: path.display().to_string(),
+                }
+            }
+            Request::StartTask { task } => Response::TaskStarted {
+                task: self.start_task(*task)?,
+            },
+            Request::CancelTask { task } => {
+                let running = self
+                    .tasks
+                    .remove(&task)
+                    .ok_or(SessionError::NoSuchTask(task.0))?;
+                running.cancel.cancel();
+                self.events.push(Event::TaskFinished {
+                    task,
+                    outcome: TaskOutcome::Cancelled,
+                });
+                Response::TaskCancelled { task }
+            }
+            Request::ListTasks => Response::Tasks {
+                items: self
+                    .tasks
+                    .iter()
+                    .map(|(task, r)| TaskInfo {
+                        task: *task,
+                        kind: r.spec.kind().to_owned(),
+                        doc: r.spec.doc(),
+                        done: r.done,
+                        total: r.total,
+                        step: r.step.clone(),
+                    })
+                    .collect(),
+            },
+            Request::GetSettings => Response::Settings {
+                settings: Box::new(self.settings.get().clone()),
+            },
+            Request::SetSettings { settings } => {
+                self.settings
+                    .set(*settings)
+                    .map_err(|source| SessionError::Io {
+                        path: SETTINGS_FILE.into(),
+                        source,
+                    })?;
+                let settings = Box::new(self.settings.get().clone());
+                self.events.push(Event::SettingsChanged {
+                    settings: settings.clone(),
+                });
+                Response::Settings { settings }
+            }
             Request::SetView { doc, view } => {
                 let document = self.document_mut(doc)?;
                 document.set_view(view);
@@ -349,6 +759,860 @@ impl Session {
             }
         })
     }
+}
+
+impl Session {
+    /// Starts a task on its own thread with a frozen copy of what it needs (spec 8.1).
+    fn start_task(&mut self, spec: TaskSpec) -> Result<TaskId, SessionError> {
+        if let Some(doc) = spec.doc() {
+            let document = self.document(doc)?;
+            if spec.changes_job() && document.read_only() {
+                return Err(SessionError::ReadOnly);
+            }
+        }
+        if spec.is_export()
+            && self
+                .tasks
+                .values()
+                .any(|r| r.spec.is_export() && r.spec.doc() == spec.doc())
+        {
+            return Err(SessionError::Busy);
+        }
+        let work = self.work(&spec)?;
+        let task = TaskId(self.next_task);
+        self.next_task += 1;
+        let cancel = Cancel::default();
+        let sender = self.task_updates.0.clone();
+        let waker = self.task_waker.clone();
+        let stop = cancel.clone();
+        std::thread::Builder::new()
+            .name(format!("spork-task-{}", task.0))
+            .spawn(move || {
+                let wake = || {
+                    if let Some(waker) = &waker {
+                        waker();
+                    }
+                };
+                let mut throttle = Throttle::new();
+                let mut progress = |done: u64, total: u64, step: &'static str| {
+                    if !stop.is_cancelled() && throttle.pass(done, total) {
+                        let _ = sender.send(TaskUpdate::Progress {
+                            task,
+                            done,
+                            total,
+                            step,
+                        });
+                        wake();
+                    }
+                };
+                let result = work(&mut progress, &stop);
+                let _ = sender.send(TaskUpdate::Finished { task, result });
+                wake();
+            })
+            .map_err(|source| SessionError::Io {
+                path: PathBuf::from("spork-task"),
+                source,
+            })?;
+        self.tasks.insert(
+            task,
+            Running {
+                spec,
+                cancel,
+                done: 0,
+                total: 0,
+                step: String::new(),
+            },
+        );
+        Ok(task)
+    }
+
+    fn workers(&self) -> Result<Arc<dyn Workers>, SessionError> {
+        self.workers.clone().ok_or(SessionError::NoWorkers)
+    }
+
+    /// The work of a task, with everything it reads copied now.
+    fn work(&mut self, spec: &TaskSpec) -> Result<Work, SessionError> {
+        Ok(match spec {
+            TaskSpec::AddSources { files, .. } | TaskSpec::NewFromTemplate { files, .. } => {
+                if let TaskSpec::NewFromTemplate { template, .. } = spec
+                    && self.library.template(template).is_none()
+                {
+                    return Err(SessionError::NoSuchAsset(template.to_string()));
+                }
+                analyse_files(self.workers()?, files.iter().map(PathBuf::from).collect())
+            }
+            TaskSpec::ReplaceSource { doc, source, file } => {
+                if self.document(*doc)?.job().source(*source).is_none() {
+                    return Err(SessionError::Command(CommandError::NotFound(format!(
+                        "source {source}"
+                    ))));
+                }
+                analyse_files(self.workers()?, vec![PathBuf::from(file)])
+            }
+            TaskSpec::Suggest { doc, request } => {
+                let job = Arc::clone(self.document(*doc)?.job());
+                let mut prepared = prepare(&job, &self.library, &mut self.analyses);
+                // The planning chooses among every press, paper, sheet format and fold scheme
+                // of the library (as `spork suggest` does); presets the job embeds win.
+                for kind in [
+                    AssetKind::Press,
+                    AssetKind::Paper,
+                    AssetKind::SheetFormat,
+                    AssetKind::FoldScheme,
+                ] {
+                    for entry in self.library.list(kind) {
+                        if !prepared.embedded.overrides.contains(&entry.doc.asset_ref()) {
+                            prepared.embedded.overrides.insert(entry.doc.clone());
+                        }
+                    }
+                }
+                let context = (self.context)();
+                let request = request.clone();
+                Box::new(move |progress, _| {
+                    progress(0, 1, "task-step-suggest");
+                    let suggestions = spork_engine::suggest::suggest(
+                        &Input {
+                            job: &prepared.embedded,
+                            sources: &prepared.metas,
+                            library: &prepared.embedded.overrides,
+                            context: &context,
+                            measure: Arc::new(MonoMeasure),
+                            mark_files: &BTreeMap::new(),
+                            records: None,
+                        },
+                        &request,
+                    );
+                    progress(1, 1, "task-step-suggest");
+                    Ok(TaskResult::Suggested(Box::new(suggestions)))
+                })
+            }
+            TaskSpec::Export { doc, profile, dir } => {
+                let mut job = self.frozen_job(*doc)?;
+                if let Some(id) = profile {
+                    let reference = AssetRef::new(AssetKind::OutputProfile, id.clone());
+                    let Some(Asset::OutputProfile(found)) = self.library.get(&reference) else {
+                        return Err(SessionError::NoSuchAsset(id.to_string()));
+                    };
+                    job.output = found.output.clone();
+                    job.output.profile = Some(id.clone());
+                    job.exports = found.exports.clone();
+                }
+                let export = self.export_job(*doc, ExportKind::Output, dir.as_deref())?;
+                export_work(self.workers()?, job, export)
+            }
+            TaskSpec::ExportData { doc, formats, dir } => {
+                let job = self.frozen_job(*doc)?;
+                let export =
+                    self.export_job(*doc, ExportKind::Data(formats.clone()), Some(dir.as_str()))?;
+                export_work(self.workers()?, job, export)
+            }
+            TaskSpec::ExportProof { doc, proof, file } => {
+                let job = self.frozen_job(*doc)?;
+                let export =
+                    self.export_job(*doc, ExportKind::Proof(*proof), Some(file.as_str()))?;
+                export_work(self.workers()?, job, export)
+            }
+            TaskSpec::OpenData { doc } => {
+                let document = self.document(*doc)?;
+                let data = document.job().data.clone().ok_or(SessionError::NoData)?;
+                let base = document
+                    .path()
+                    .and_then(Path::parent)
+                    .map(Path::to_path_buf);
+                let path = data_file(&data, base.as_deref());
+                Box::new(move |progress, _| {
+                    progress(0, 1, "task-step-read-data");
+                    let set = DataSet::open(&path, &data.format).map_err(|e| {
+                        task_error("task-failed", format!("{}: {e}", path.display()))
+                    })?;
+                    progress(1, 1, "task-step-read-data");
+                    Ok(TaskResult::Data(Arc::new(set)))
+                })
+            }
+        })
+    }
+
+    /// The job as the export sees it: presets embedded, source and data paths resolved.
+    fn frozen_job(&mut self, doc: DocId) -> Result<Job, SessionError> {
+        let document = self.document(doc)?;
+        let base = document
+            .path()
+            .and_then(Path::parent)
+            .map(Path::to_path_buf);
+        let job = Arc::clone(document.job());
+        let mut job = prepare(&job, &self.library, &mut self.analyses).embedded;
+        for source in &mut job.sources {
+            source.path_abs = source_file(source, base.as_deref()).display().to_string();
+            source.path_rel = None;
+        }
+        if let Some(data) = &mut job.data {
+            data.path_abs = data_file(data, base.as_deref()).display().to_string();
+            data.path_rel = None;
+        }
+        Ok(job)
+    }
+
+    fn export_job(
+        &self,
+        doc: DocId,
+        kind: ExportKind,
+        output: Option<&str>,
+    ) -> Result<ExportJob, SessionError> {
+        let document = self.document(doc)?;
+        let job_file = document.path().map(Path::to_path_buf);
+        if output.is_none() && job_file.is_none() {
+            return Err(SessionError::NoPath);
+        }
+        Ok(ExportJob {
+            kind,
+            output: output.map(PathBuf::from),
+            job_file,
+            // A fresh time for every export (spec 6.3).
+            context: (self.context)(),
+            language: self.settings.get().language,
+        })
+    }
+
+    fn apply_update(&mut self, update: TaskUpdate) {
+        match update {
+            TaskUpdate::Progress {
+                task,
+                done,
+                total,
+                step,
+            } => {
+                if let Some(running) = self.tasks.get_mut(&task) {
+                    running.done = done;
+                    running.total = total;
+                    step.clone_into(&mut running.step);
+                    self.events.push(Event::TaskProgress {
+                        task,
+                        done,
+                        total,
+                        step: step.to_owned(),
+                    });
+                }
+            }
+            TaskUpdate::Finished { task, result } => {
+                // A cancelled task was already reported.
+                let Some(running) = self.tasks.remove(&task) else {
+                    return;
+                };
+                let outcome = match result {
+                    Err(error) if error.code == "cancelled" => TaskOutcome::Cancelled,
+                    Err(error) => TaskOutcome::Failed { error },
+                    Ok(result) => match self.finish(&running.spec, result) {
+                        Ok(outcome) => outcome,
+                        Err(e) => TaskOutcome::Failed {
+                            error: task_error(e.code(), e.to_string()),
+                        },
+                    },
+                };
+                self.events.push(Event::TaskFinished { task, outcome });
+            }
+        }
+    }
+
+    /// Applies the result of a task on the session thread.
+    fn finish(&mut self, spec: &TaskSpec, result: TaskResult) -> Result<TaskOutcome, SessionError> {
+        let done = |result: Value| TaskOutcome::Done {
+            files: Vec::new(),
+            issues: Vec::new(),
+            result: Some(result),
+        };
+        Ok(match (spec, result) {
+            (TaskSpec::AddSources { doc, part, at, .. }, TaskResult::Analysed(found)) => {
+                let mut sources = Vec::new();
+                let mut pages = Vec::new();
+                for (path, analysis) in &found {
+                    let id = SourceId(self.ids.next_uuid());
+                    for index in 0..analysis.meta.pages.len() {
+                        pages.push(LogicalPage {
+                            id: PageId(self.ids.next_uuid()),
+                            kind: PageKind::Content {
+                                source: id,
+                                page_index: u32::try_from(index).unwrap_or(u32::MAX),
+                            },
+                            label: None,
+                            adjust: PageAdjust::default(),
+                        });
+                    }
+                    sources.push(source_doc(id, path, analysis));
+                }
+                for (_, analysis) in found {
+                    self.add_analysis(analysis);
+                }
+                let ids: Vec<SourceId> = sources.iter().map(|s| s.id).collect();
+                let count = pages.len();
+                let mut commands: Vec<Command> = sources
+                    .into_iter()
+                    .map(|source| Command::AddSource { source })
+                    .collect();
+                commands.push(Command::AddPages {
+                    pages,
+                    part: *part,
+                    at: *at,
+                });
+                let label = Label::new("history-add-sources").arg("count", ids.len());
+                self.apply_step(*doc, label, commands)?;
+                done(serde_json::json!({ "sources": ids, "pages": count }))
+            }
+            (TaskSpec::ReplaceSource { doc, source, .. }, TaskResult::Analysed(mut found)) => {
+                let Some((path, analysis)) = found.pop() else {
+                    return Err(SessionError::NoSuchAsset(source.to_string()));
+                };
+                let new = source_doc(*source, &path, &analysis);
+                self.add_analysis(analysis);
+                let set = |pointer: &str, value: Value| Command::SetProperty {
+                    path: PropertyPath {
+                        target: EntityPath::Source { id: *source },
+                        pointer: pointer.to_owned(),
+                    },
+                    value,
+                };
+                let commands = vec![
+                    set("/kind", serde_json::to_value(new.kind).unwrap_or_default()),
+                    set("/path_abs", Value::String(new.path_abs)),
+                    set("/path_rel", Value::Null),
+                    set("/sha256", Value::String(new.sha256)),
+                    set("/size", new.size.into()),
+                    set("/mtime", new.mtime.map_or(Value::Null, Value::from)),
+                    set("/page_count", new.page_count.into()),
+                    set(
+                        "/status",
+                        serde_json::to_value(SourceStatus::Ok).unwrap_or_default(),
+                    ),
+                ];
+                self.apply_step(*doc, Label::new("history-replace-source"), commands)?;
+                done(serde_json::json!({ "source": source, "pages": new.page_count }))
+            }
+            (
+                TaskSpec::NewFromTemplate {
+                    template, params, ..
+                },
+                TaskResult::Analysed(found),
+            ) => {
+                let template = self
+                    .library
+                    .template(template)
+                    .ok_or_else(|| SessionError::NoSuchAsset(template.to_string()))?
+                    .doc
+                    .clone();
+                let mut seed = String::new();
+                let mut inputs = Vec::new();
+                for (path, analysis) in &found {
+                    seed.push_str(&analysis.sha256);
+                    inputs.push(input_file(path, analysis));
+                }
+                let mut ids = SeededIdGen::new(template.id.as_str(), seed.as_bytes());
+                let job = instantiate(&template, params, &inputs, &mut ids, &self.library)
+                    .map_err(|e| SessionError::Template(e.to_string()))?;
+                for (_, analysis) in found {
+                    self.add_analysis(analysis);
+                }
+                let limits = self.limits;
+                let doc = self.add(|id| Document::new(id, job, limits));
+                self.events.push(Event::DocumentOpened { doc });
+                done(serde_json::json!({ "doc": doc }))
+            }
+            (TaskSpec::Suggest { .. }, TaskResult::Suggested(suggestions)) => {
+                done(serde_json::to_value(&*suggestions).unwrap_or_default())
+            }
+            (_, TaskResult::Exported(exported)) => TaskOutcome::Done {
+                files: exported.files,
+                issues: exported.issues,
+                result: None,
+            },
+            (TaskSpec::OpenData { doc }, TaskResult::Data(set)) => {
+                let result = serde_json::json!({ "fields": set.fields(), "records": set.len() });
+                self.records.insert(*doc, set);
+                if let Some(engine) = self.engines.get_mut(doc) {
+                    engine.outdated = true;
+                }
+                done(result)
+            }
+            _ => unreachable!("every task produces its own kind of result"),
+        })
+    }
+
+    /// Runs commands as one step of the history and reports the change.
+    fn apply_step(
+        &mut self,
+        doc: DocId,
+        label: Label,
+        commands: Vec<Command>,
+    ) -> Result<u64, SessionError> {
+        let document = self.document_mut(doc)?;
+        let old = Arc::clone(document.job());
+        document.begin_tx(Some(label))?;
+        for command in commands {
+            if let Err(e) = document.dispatch(command) {
+                let _ = document.cancel_tx();
+                return Err(e);
+            }
+        }
+        document.commit_tx()?;
+        let changes = Changes::between(&old, document.job());
+        self.changed(doc, Some(changes))
+    }
+
+    fn records_slice(&self, doc: DocId, start: u64, count: u32) -> Result<SliceData, SessionError> {
+        self.document(doc)?;
+        let set = self.records.get(&doc).ok_or(SessionError::NoData)?;
+        let end = start
+            .saturating_add(u64::from(count.min(MAX_RECORDS)))
+            .min(set.len());
+        let mut records = Vec::new();
+        for index in start..end {
+            records.push(set.record(index).map_err(|e| SessionError::Io {
+                path: PathBuf::from("data"),
+                source: std::io::Error::other(e.to_string()),
+            })?);
+        }
+        Ok(SliceData::Records {
+            fields: set.fields().to_vec(),
+            start,
+            records,
+            total: set.len(),
+        })
+    }
+
+    /// Checks the files of the sources (spec 3). Statuses that changed are set in one step
+    /// of the history; while a transaction is open they are only reported.
+    fn check_sources(&mut self, doc: DocId) -> Result<Response, SessionError> {
+        let document = self.document(doc)?;
+        let base = document
+            .path()
+            .and_then(Path::parent)
+            .map(Path::to_path_buf);
+        let old = Arc::clone(document.job());
+        let mut sources = Vec::new();
+        let mut changed = Vec::new();
+        for source in &old.sources {
+            let path = source_file(source, base.as_deref());
+            let status = file_status(source, &path);
+            if status != source.status {
+                changed.push((source.id, status));
+            }
+            sources.push(SourceCheck {
+                id: source.id,
+                status,
+                path: path.display().to_string(),
+            });
+        }
+        let document = self.document_mut(doc)?;
+        if changed.is_empty() || document.in_tx() || document.read_only() {
+            return Ok(Response::SourcesChecked {
+                revision: document.revision(),
+                sources,
+            });
+        }
+        document.begin_tx(Some(Label::new("history-check-sources")))?;
+        for (id, status) in changed {
+            let command = Command::SetProperty {
+                path: PropertyPath {
+                    target: EntityPath::Source { id },
+                    pointer: "/status".to_owned(),
+                },
+                value: serde_json::to_value(status).unwrap_or_default(),
+            };
+            if let Err(e) = document.dispatch(command) {
+                let _ = document.cancel_tx();
+                return Err(e);
+            }
+        }
+        document.commit_tx()?;
+        let changes = Changes::between(&old, document.job());
+        Ok(Response::SourcesChecked {
+            revision: self.changed(doc, Some(changes))?,
+            sources,
+        })
+    }
+
+    fn list_assets(
+        &self,
+        kind: AssetKind,
+        query: Option<&str>,
+        layer: Option<LibraryLayer>,
+    ) -> Vec<AssetInfo> {
+        let query = query.map(str::to_lowercase);
+        let writable = self.library.writable_layers();
+        self.library
+            .entries(kind)
+            .into_iter()
+            .filter(|e| layer.is_none_or(|l| Layer::from(l) == e.layer))
+            .filter(|e| {
+                query.as_deref().is_none_or(|q| {
+                    e.asset.name().to_lowercase().contains(q)
+                        || e.asset
+                            .asset_ref()
+                            .id
+                            .to_string()
+                            .to_lowercase()
+                            .contains(q)
+                })
+            })
+            .map(|e| AssetInfo {
+                reference: e.asset.asset_ref(),
+                layer: e.layer.into(),
+                name: e.asset.name().to_owned(),
+                hidden: e.hidden,
+                writable: writable.contains(&e.layer),
+            })
+            .collect()
+    }
+
+    /// Tells every window and computes the documents again (spec 9). Only layouts whose
+    /// result changed are reported.
+    fn library_changed(&mut self, kinds: Vec<AssetKind>, templates: bool) {
+        for engine in self.engines.values_mut() {
+            engine.outdated = true;
+        }
+        self.events.push(Event::LibraryChanged { kinds, templates });
+    }
+
+    /// A slice from the engine result; the result must be current.
+    fn imposed_slice(&mut self, doc: DocId, slice: &Slice) -> Result<SliceData, SessionError> {
+        let computed = self
+            .engines
+            .get_mut(&doc)
+            .and_then(|e| e.computed.as_mut())
+            .ok_or(SessionError::NoSuchDocument(doc))?;
+        Ok(match slice {
+            Slice::Issues => SliceData::Issues {
+                issues: computed.all_issues().to_vec(),
+            },
+            Slice::Imposed { layout } => SliceData::Imposed {
+                sheets: computed.summaries(*layout),
+            },
+            Slice::Sheet { layout, index } => {
+                let missing = SessionError::NoSuchSheet {
+                    layout: *layout,
+                    index: *index,
+                };
+                let i = computed.position(*layout, *index).ok_or(missing)?;
+                let placed = computed.sheet(i).ok_or(SessionError::NoSuchSheet {
+                    layout: *layout,
+                    index: *index,
+                })?;
+                let key = placed.0.id;
+                let issues = computed
+                    .all_issues()
+                    .iter()
+                    .filter(|issue| crate::engine::names_sheet(issue, key))
+                    .cloned()
+                    .collect();
+                SliceData::Sheet {
+                    sheet: Box::new(placed.0.clone()),
+                    issues,
+                }
+            }
+            Slice::Stats => SliceData::Stats {
+                stats: computed.plan.stats(),
+            },
+            Slice::SignaturePlan => SliceData::SignaturePlan {
+                signatures: computed.plan.signature_plan().to_vec(),
+                spines: computed.plan.spines(),
+            },
+            Slice::CutPlans => SliceData::CutPlans {
+                plans: computed.plan.cut_plans(),
+            },
+            Slice::GangPlans => SliceData::GangPlans {
+                plans: computed.plan.gang_plans().to_vec(),
+            },
+            _ => unreachable!("not an engine slice"),
+        })
+    }
+
+    /// Applies one change of the view state and sends `view_changed` if it changed.
+    fn update_view(&mut self, doc: DocId, change: ViewChange) -> Result<(), SessionError> {
+        if matches!(
+            change,
+            ViewChange::SelectAll {
+                scope: SelectScope::SlotsOfSheet
+            } | ViewChange::InvertSelection {
+                scope: SelectScope::SlotsOfSheet
+            } | ViewChange::SelectSimilar { .. }
+                | ViewChange::Show { .. }
+                | ViewChange::StepSheet { .. }
+                | ViewChange::FirstSheet
+                | ViewChange::LastSheet
+        ) {
+            self.ensure(doc);
+        }
+        let document = self
+            .docs
+            .get(&doc)
+            .ok_or(SessionError::NoSuchDocument(doc))?;
+        let job = document.job().clone();
+        let mut view = document.view().clone();
+        let computed = self.engines.get_mut(&doc).and_then(|e| e.computed.as_mut());
+        match change {
+            ViewChange::Select { items, mode } => view::select(&mut view, &job, &items, mode),
+            ViewChange::SelectAll { scope } => {
+                let items = scope_items(&view, &job, computed, scope);
+                view::select(&mut view, &job, &items, view::SelectMode::Replace);
+            }
+            ViewChange::InvertSelection { scope } => {
+                let items: Vec<SelectionItem> = scope_items(&view, &job, computed, scope)
+                    .into_iter()
+                    .filter(|i| !view.selection.contains(i))
+                    .collect();
+                view::select(&mut view, &job, &items, view::SelectMode::Replace);
+            }
+            ViewChange::SelectSimilar { to } => {
+                let items = similar(&view, computed, to);
+                view::select(&mut view, &job, &items, view::SelectMode::Replace);
+            }
+            ViewChange::Show {
+                layout,
+                sheet,
+                side,
+            } => {
+                if !job.layouts.iter().any(|l| l.id == layout) {
+                    return Err(CommandError::NotFound(format!("layout {layout}")).into());
+                }
+                let count = computed.map_or(0, |c| c.sheet_count(layout));
+                view.active_layout = Some(layout);
+                view.active_sheet = sheet.min(count.saturating_sub(1));
+                view.active_side = side;
+            }
+            ViewChange::StepSheet { delta } => {
+                if let Some(c) = computed {
+                    step(&mut view, c, |at, len| {
+                        let to = i64::try_from(at).unwrap_or(0) + i64::from(delta);
+                        usize::try_from(to.clamp(0, i64::try_from(len).unwrap_or(0) - 1))
+                            .unwrap_or(0)
+                    });
+                }
+            }
+            ViewChange::FirstSheet => {
+                if let Some(c) = computed {
+                    step(&mut view, c, |_, _| 0);
+                }
+            }
+            ViewChange::LastSheet => {
+                if let Some(c) = computed {
+                    step(&mut view, c, |_, len| len.saturating_sub(1));
+                }
+            }
+            ViewChange::FlipSide => {
+                view.active_side = match view.active_side {
+                    Side::Front => Side::Back,
+                    Side::Back => Side::Front,
+                };
+            }
+            ViewChange::Tool { tool } => view.tool = tool,
+        }
+        let document = self.document_mut(doc)?;
+        if view != *document.view() {
+            document.set_view(view.clone());
+            self.events.push(Event::ViewChanged { doc, view });
+        }
+        Ok(())
+    }
+}
+
+/// Moves the active sheet to the position `to(current, sheets)` in output order.
+fn step(
+    view: &mut ViewState,
+    computed: &mut crate::engine::Computed,
+    to: impl Fn(usize, usize) -> usize,
+) {
+    let len = computed.plan.len();
+    if len == 0 {
+        return;
+    }
+    let at = view
+        .active_layout
+        .and_then(|l| computed.position(l, view.active_sheet))
+        .unwrap_or(0);
+    if let Some(head) = computed.plan.head(to(at, len)) {
+        view.active_layout = Some(head.outline.id.layout);
+        view.active_sheet = head.outline.id.index;
+    }
+}
+
+/// The active sheet, placed.
+fn active_sheet(
+    view: &ViewState,
+    computed: &mut crate::engine::Computed,
+) -> Option<crate::engine::Placed> {
+    let i = computed.position(view.active_layout?, view.active_sheet)?;
+    computed.sheet(i)
+}
+
+/// The placements of the side shown of the active sheet.
+fn shown_placements(
+    view: &ViewState,
+    sheet: &spork_model::ImposedSheet,
+) -> Vec<spork_model::Placement> {
+    match view.active_side {
+        Side::Front => sheet.front.placements.clone(),
+        Side::Back => sheet
+            .back
+            .as_ref()
+            .map(|b| b.placements.clone())
+            .unwrap_or_default(),
+    }
+}
+
+fn slot_item(sheet: &spork_model::ImposedSheet, p: &spork_model::Placement) -> SelectionItem {
+    SelectionItem::Slot {
+        layout: sheet.id.layout,
+        sheet: sheet.id.index,
+        slot: p.slot,
+    }
+}
+
+/// Everything of a scope, in its natural order.
+fn scope_items(
+    view: &ViewState,
+    job: &Job,
+    computed: Option<&mut crate::engine::Computed>,
+    scope: SelectScope,
+) -> Vec<SelectionItem> {
+    match scope {
+        SelectScope::Pages => job
+            .pages
+            .iter()
+            .map(|p| SelectionItem::Page { id: p.id })
+            .collect(),
+        SelectScope::MarksOfLayout => view
+            .active_layout
+            .and_then(|id| job.layouts.iter().find(|l| l.id == id))
+            .map(|l| {
+                l.marks
+                    .iter()
+                    .map(|m| SelectionItem::Mark {
+                        layout: l.id,
+                        id: m.id,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        SelectScope::SlotsOfSheet => {
+            let Some(sheet) = computed.and_then(|c| active_sheet(view, c)) else {
+                return Vec::new();
+            };
+            shown_placements(view, &sheet.0)
+                .iter()
+                .map(|p| slot_item(&sheet.0, p))
+                .collect()
+        }
+    }
+}
+
+/// Items similar to the selection (spec `session-rpc` 7.3), ordered by sheet, side and slot.
+fn similar(
+    view: &ViewState,
+    computed: Option<&mut crate::engine::Computed>,
+    to: Similar,
+) -> Vec<SelectionItem> {
+    const TOLERANCE: f64 = 0.5;
+    let Some(computed) = computed else {
+        return Vec::new();
+    };
+    let Some(layout) = view.active_layout else {
+        return Vec::new();
+    };
+    let selected: Vec<(u32, spork_model::layout::SlotKey)> = view
+        .selection
+        .iter()
+        .filter_map(|item| match *item {
+            SelectionItem::Slot {
+                layout: l,
+                sheet,
+                slot,
+            } if l == layout => Some((sheet, slot)),
+            _ => None,
+        })
+        .collect();
+    let mut out: Vec<SelectionItem> = Vec::new();
+    match to {
+        Similar::SamePage | Similar::Overrides => {
+            let mut pages = Vec::new();
+            for (sheet, slot) in &selected {
+                if let Some(i) = computed.position(layout, *sheet)
+                    && let Some(placed) = computed.sheet(i)
+                {
+                    let all = placed
+                        .0
+                        .front
+                        .placements
+                        .iter()
+                        .chain(placed.0.back.iter().flat_map(|b| b.placements.iter()));
+                    pages.extend(
+                        all.filter(|p| p.slot == *slot)
+                            .filter_map(|p| p.logical_page),
+                    );
+                }
+            }
+            for index in 0..computed.sheet_count(layout) {
+                let Some(i) = computed.position(layout, index) else {
+                    continue;
+                };
+                let Some(placed) = computed.sheet(i) else {
+                    continue;
+                };
+                let sheet = &placed.0;
+                let all = sheet
+                    .front
+                    .placements
+                    .iter()
+                    .chain(sheet.back.iter().flat_map(|b| b.placements.iter()));
+                for p in all {
+                    let hit = match to {
+                        Similar::SamePage => p.logical_page.is_some_and(|id| pages.contains(&id)),
+                        _ => p.is_override,
+                    };
+                    if hit {
+                        out.push(SelectionItem::Slot {
+                            layout,
+                            sheet: index,
+                            slot: p.slot,
+                        });
+                    }
+                }
+            }
+        }
+        Similar::SameRow | Similar::SameColumn | Similar::WithIssues => {
+            let Some(placed) = active_sheet(view, computed) else {
+                return Vec::new();
+            };
+            let sheet = &placed.0;
+            let shown = shown_placements(view, sheet);
+            let centres: Vec<f64> = shown
+                .iter()
+                .filter(|p| selected.contains(&(sheet.id.index, p.slot)))
+                .map(|p| {
+                    let c = p.trim_rect.center();
+                    if to == Similar::SameRow { c.y } else { c.x }
+                })
+                .collect();
+            let issues = computed.all_issues();
+            for p in &shown {
+                let c = p.trim_rect.center();
+                let v = if to == Similar::SameRow { c.y } else { c.x };
+                let hit = match to {
+                    Similar::WithIssues => issues.iter().any(|i| {
+                        matches!(i.location, spork_model::IssueLoc::Slot { layout: l, sheet: s, slot }
+                            if l == sheet.id.layout && s == sheet.id.index && slot == p.slot)
+                    }),
+                    _ => centres.iter().any(|x| (x - v).abs() <= TOLERANCE),
+                };
+                if hit {
+                    out.push(slot_item(sheet, p));
+                }
+            }
+        }
+    }
+    out.sort_by_key(|item| match item {
+        SelectionItem::Slot { sheet, slot, .. } => (*sheet, slot.side == Side::Back, slot.index),
+        _ => (0, false, 0),
+    });
+    out.dedup();
+    out
 }
 
 fn slice_data(job: &Job, slice: &Slice) -> Result<SliceData, SessionError> {
@@ -382,10 +1646,168 @@ fn slice_data(job: &Job, slice: &Slice) -> Result<SliceData, SessionError> {
                     .iter()
                     .find(|l| l.id == *id)
                     .cloned()
-                    .ok_or_else(|| {
-                        crate::command::CommandError::NotFound(format!("layout {id}"))
-                    })?,
+                    .ok_or_else(|| CommandError::NotFound(format!("layout {id}")))?,
             ),
         },
+        _ => unreachable!("engine slices and the history are answered by the session"),
     })
+}
+
+/// The file of a source: the path relative to the job file if that file exists, else the
+/// absolute path.
+fn source_file(source: &SourceDoc, base: Option<&Path>) -> PathBuf {
+    if let (Some(base), Some(rel)) = (base, &source.path_rel) {
+        let candidate = base.join(rel);
+        if candidate.exists() {
+            return candidate;
+        }
+    }
+    PathBuf::from(&source.path_abs)
+}
+
+/// Whether the file is there and unchanged: size and time first, the hash only when they
+/// differ from what the job remembers.
+fn file_status(source: &SourceDoc, path: &Path) -> SourceStatus {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return SourceStatus::Missing;
+    };
+    if !meta.is_file() {
+        return SourceStatus::Missing;
+    }
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .and_then(|d| i64::try_from(d.as_secs()).ok());
+    if meta.len() == source.size && source.mtime.is_some() && mtime == source.mtime {
+        return SourceStatus::Ok;
+    }
+    match std::fs::File::open(path).and_then(sha256_of) {
+        Ok((sha, size)) if sha == source.sha256 && size == source.size => SourceStatus::Ok,
+        Ok(_) => SourceStatus::Changed,
+        Err(_) => SourceStatus::Missing,
+    }
+}
+
+/// A template from a job: without its sources and pages (spec 9).
+fn template_of(
+    job: &Job,
+    id: AssetId,
+    name: String,
+    parameters: Vec<TemplateParameter>,
+) -> JobTemplate {
+    let mut job = job.clone();
+    job.sources.clear();
+    job.pages.clear();
+    for product in &mut job.products {
+        for part in &mut product.parts {
+            part.pages.clear();
+        }
+    }
+    JobTemplate {
+        schema_version: 1,
+        id,
+        name,
+        job,
+        parameters,
+        input_mapping: Default::default(),
+        auto_layout: false,
+        preview_png: None,
+    }
+}
+
+/// Most records of one `records` slice (spec 5.2).
+const MAX_RECORDS: u32 = 1_000;
+
+/// Analyses files one after another; progress counts files, 1,000 steps each.
+fn analyse_files(workers: Arc<dyn Workers>, files: Vec<PathBuf>) -> Work {
+    Box::new(move |progress, cancel| {
+        let total = files.len() as u64 * 1_000;
+        let mut found = Vec::new();
+        for (i, file) in files.into_iter().enumerate() {
+            if cancel.is_cancelled() {
+                return Err(task_error("cancelled", "cancelled"));
+            }
+            let file = std::path::absolute(&file).unwrap_or(file);
+            let base = i as u64 * 1_000;
+            progress(base, total, "task-step-analyze");
+            let analysis = workers.analyze(&file, None, &mut |done, all| {
+                let part = (done.min(all) * 1_000).checked_div(all).unwrap_or(0);
+                progress(base + part, total, "task-step-analyze");
+            })?;
+            found.push((file, analysis));
+        }
+        progress(total, total, "task-step-analyze");
+        Ok(TaskResult::Analysed(found))
+    })
+}
+
+fn export_work(workers: Arc<dyn Workers>, job: Job, export: ExportJob) -> Work {
+    Box::new(move |progress, cancel| {
+        progress(0, 0, "task-step-export");
+        let exported = workers.export(&job, &export, cancel)?;
+        Ok(TaskResult::Exported(exported))
+    })
+}
+
+/// A source from an analysed file.
+fn source_doc(id: SourceId, path: &Path, analysis: &SourceAnalysis) -> SourceDoc {
+    let mtime = std::fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .and_then(|d| i64::try_from(d.as_secs()).ok());
+    SourceDoc {
+        id,
+        kind: if analysis.meta.image.is_some() {
+            SourceKind::Image
+        } else {
+            SourceKind::Pdf
+        },
+        path_abs: path.display().to_string(),
+        path_rel: None,
+        sha256: analysis.sha256.clone(),
+        size: analysis.size,
+        mtime,
+        page_count: u32::try_from(analysis.meta.pages.len()).unwrap_or(u32::MAX),
+        fallback_dpi: None,
+        password: None,
+        color_info_cache_key: None,
+        status: SourceStatus::Ok,
+    }
+}
+
+/// An analysed file for a template.
+fn input_file(path: &Path, analysis: &SourceAnalysis) -> InputFile {
+    let source = source_doc(SourceId(Uuid::nil()), path, analysis);
+    InputFile {
+        name: path
+            .file_name()
+            .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
+        path: source.path_abs,
+        kind: source.kind,
+        sha256: source.sha256,
+        size: source.size,
+        mtime: source.mtime,
+        pages: analysis
+            .meta
+            .pages
+            .iter()
+            .map(|page| {
+                let trim = page.boxes.effective().trim.size();
+                Size::new(Length::pt(trim.w), Length::pt(trim.h))
+            })
+            .collect(),
+    }
+}
+
+/// The data file of a job: relative to the job file if there, else the absolute path.
+fn data_file(data: &DataSource, base: Option<&Path>) -> PathBuf {
+    if let (Some(base), Some(rel)) = (base, &data.path_rel) {
+        let candidate = base.join(rel);
+        if candidate.exists() {
+            return candidate;
+        }
+    }
+    PathBuf::from(&data.path_abs)
 }

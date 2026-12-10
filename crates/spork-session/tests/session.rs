@@ -9,12 +9,14 @@ use std::sync::Arc;
 use serde_json::json;
 use spork_geom::{Length, Size};
 use spork_i18n::{I18n, Lang};
-use spork_library::{Layer, Library, LibraryDirs};
+use spork_library::{Layer, Library, LibraryDirs, SaveError};
 use spork_model::common::EntityPath;
 use spork_model::job::{
     CoverSource, PageAdjust, PageKind, PartKind, ProductKind, SourceKind, SourceStatus,
 };
-use spork_model::layout::{BackPattern, DuplexMode, FillLastSheet, NUpOrder};
+use spork_model::layout::{
+    BackPattern, DuplexMode, FillLastSheet, Guide, GuideOrientation, NUpOrder,
+};
 use spork_model::{
     Asset, AssetId, AssetKind, AssetRef, Generator, IssueCode, Job, Layout, LayoutId, LogicalPage,
     PageId, PartId, Product, ProductPart, PropertyPath, SeededIdGen, SourceDoc, SourceId, validate,
@@ -176,7 +178,7 @@ fn a_gesture_without_net_change_leaves_a_saved_document_clean() {
     let mut d = Document::open(
         DocId(1),
         &path,
-        OpenMode::ReadOnly,
+        OpenMode::Exclusive,
         &lock,
         HistoryLimits::default(),
     )
@@ -190,6 +192,50 @@ fn a_gesture_without_net_change_leaves_a_saved_document_clean() {
     d.commit_tx().unwrap();
     assert!(d.history().is_empty());
     assert!(!d.is_dirty());
+}
+
+#[test]
+fn a_read_only_document_takes_no_changes_until_saved_as() {
+    let dir = scratch("read-only");
+    let path = dir.join("auftrag.spork");
+    fs::write(&path, fixture()).unwrap();
+    let lock = LockInfo {
+        user: "test".into(),
+        host: "ci".into(),
+        pid: 1,
+        since: 0,
+    };
+    let mut d = Document::open(
+        DocId(1),
+        &path,
+        OpenMode::ReadOnly,
+        &lock,
+        HistoryLimits::default(),
+    )
+    .unwrap()
+    .document;
+    let name = d.job().meta.name.clone();
+    assert!(d.read_only());
+    assert!(matches!(
+        d.dispatch(set_name("x")),
+        Err(SessionError::ReadOnly)
+    ));
+    assert!(matches!(d.begin_tx(None), Err(SessionError::ReadOnly)));
+    assert!(matches!(
+        d.replace_last(vec![set_name("x")]),
+        Err(SessionError::ReadOnly)
+    ));
+    assert!(matches!(d.undo(), Err(SessionError::ReadOnly)));
+    assert!(matches!(d.redo(), Err(SessionError::ReadOnly)));
+    assert!(matches!(d.goto(0), Err(SessionError::ReadOnly)));
+    assert_eq!(d.job().meta.name, name);
+    assert!(d.history().is_empty());
+
+    let copy = dir.join("kopie.spork");
+    d.save_as(&copy, &Library::builtin(), &lock).unwrap();
+    assert!(!d.read_only());
+    d.dispatch(set_name("Kopie")).unwrap();
+    assert_eq!(d.job().meta.name, "Kopie");
 }
 
 #[test]
@@ -277,6 +323,109 @@ fn set_property_follows_the_file_format() {
     .apply(&mut sample())
     .unwrap_err();
     assert!(matches!(err, CommandError::InvalidValue { .. }));
+}
+
+fn set_job(pointer: &str, value: serde_json::Value) -> Command {
+    Command::SetProperty {
+        path: PropertyPath {
+            target: EntityPath::Job,
+            pointer: pointer.into(),
+        },
+        value,
+    }
+}
+
+#[test]
+fn set_property_sets_and_clears_the_data_source() {
+    let mut d = doc();
+    let changes = d
+        .dispatch(set_job(
+            "/data",
+            json!({"path_abs": "/daten/tickets.csv", "format": {"kind": "delimited"}}),
+        ))
+        .unwrap();
+    assert!(changes.settings);
+    assert!(changes.affects(&Slice::Records {
+        start: 0,
+        count: 10
+    }));
+    assert!(changes.affects(&Slice::Job));
+    assert!(!changes.affects(&Slice::Layout { id: id(50) }));
+    assert!(!changes.affects(&Slice::Stats), "follows imposed_changed");
+    assert_eq!(
+        d.job().data.as_ref().unwrap().path_abs,
+        "/daten/tickets.csv"
+    );
+    d.dispatch(set_job("/data/first", json!(3))).unwrap();
+    assert_eq!(d.job().data.as_ref().unwrap().first, 3);
+    let err = d
+        .dispatch(set_job("/data/first", json!("drei")))
+        .unwrap_err();
+    assert!(
+        matches!(
+            err,
+            SessionError::Command(CommandError::InvalidValue { .. })
+        ),
+        "{err:?}"
+    );
+    d.dispatch(set_job("/data", json!(null))).unwrap();
+    assert!(d.job().data.is_none());
+    d.undo().unwrap();
+    assert_eq!(d.job().data.as_ref().unwrap().first, 3);
+}
+
+#[test]
+fn set_property_edits_copies_of_library_assets() {
+    let mut d = doc();
+    let paper = json!({
+        "id": "job.paper-1",
+        "name": "Kopie",
+        "grain": "long",
+        "weight_gsm": 135.0,
+        "thickness": {"kind": "volume", "factor": 0.95},
+        "coating": "coated"
+    });
+    let changes = d
+        .dispatch(set_job("/overrides/papers/job.paper-1", paper.clone()))
+        .unwrap();
+    assert!(changes.settings);
+    let key = AssetId::new("job.paper-1").unwrap();
+    assert_eq!(d.job().overrides.papers[&key].name, "Kopie");
+    d.dispatch(set_job(
+        "/overrides/papers/job.paper-1/weight_gsm",
+        json!(150.0),
+    ))
+    .unwrap();
+    assert_eq!(d.job().overrides.papers[&key].weight_gsm, 150.0);
+
+    // A copy must sit under its own id, and the kinds are fixed.
+    let elsewhere = d.dispatch(set_job("/overrides/papers/job.paper-2", paper.clone()));
+    assert!(
+        matches!(
+            elsewhere,
+            Err(SessionError::Command(CommandError::InvalidValue { .. }))
+        ),
+        "{elsewhere:?}"
+    );
+    let renamed = d.dispatch(set_job("/overrides/papers/job.paper-1/id", json!("job.x")));
+    assert!(renamed.is_err(), "{renamed:?}");
+    let kind = d.dispatch(set_job("/overrides/paperz/job.paper-1", paper));
+    assert!(kind.is_err(), "{kind:?}");
+    let missing = d.dispatch(set_job("/overrides/papers/job.paper-9", json!(null)));
+    assert!(
+        matches!(
+            missing,
+            Err(SessionError::Command(CommandError::NotFound(_)))
+        ),
+        "{missing:?}"
+    );
+
+    d.dispatch(set_job("/overrides/papers/job.paper-1", json!(null)))
+        .unwrap();
+    assert!(d.job().overrides.papers.is_empty());
+    d.undo().unwrap();
+    assert_eq!(d.job().overrides.papers[&key].weight_gsm, 150.0);
+    assert!(validate(d.job()).is_empty(), "{:?}", validate(d.job()));
 }
 
 #[test]
@@ -463,9 +612,19 @@ fn layout_keys_follow_their_inputs() {
     let mut src = job.clone();
     src.sources[0].sha256 = "f".repeat(64);
     assert_ne!(layout_key(&src, id(50)), Some(a));
-    let mut meta = job;
+    let mut meta = job.clone();
     meta.meta.name = "anders".into();
     assert_ne!(layout_key(&meta, id(50)), Some(a));
+
+    // Guides do not change the result.
+    let mut guided = job;
+    guided.layouts[0].guides.push(Guide {
+        orientation: GuideOrientation::Vertical,
+        position: Length::mm(20.0),
+        locked: false,
+    });
+    assert_eq!(guided.layouts[0].id, id(50));
+    assert_eq!(layout_key(&guided, id(50)), Some(a));
 }
 
 #[test]
@@ -668,6 +827,7 @@ fn files_are_locked_saved_atomically_and_watched() {
     s.handle(Request::Dispatch {
         doc,
         command: set_name("Broschüre Frühjahr"),
+        if_revision: None,
     })
     .unwrap();
     s.handle(Request::Save { doc, force: false }).unwrap();
@@ -703,6 +863,7 @@ fn files_are_locked_saved_atomically_and_watched() {
     s.handle(Request::Dispatch {
         doc,
         command: set_name("geändert"),
+        if_revision: None,
     })
     .unwrap();
     assert_eq!(
@@ -758,6 +919,7 @@ fn a_failed_save_as_keeps_the_old_file_and_lock() {
     s.handle(Request::Dispatch {
         doc,
         command: set_name("neu"),
+        if_revision: None,
     })
     .unwrap();
     let err = s
@@ -810,6 +972,7 @@ fn saved_presets_stay_when_the_library_changes() {
     s.handle(Request::Dispatch {
         doc,
         command: Command::ReplaceJob { job: Box::new(job) },
+        if_revision: None,
     })
     .unwrap();
     let path = dir.join("auftrag.spork");
@@ -909,9 +1072,36 @@ fn every_label_and_error_has_a_text() {
         SessionError::ChangedOnDisk { path: "x".into() },
         SessionError::Unsaved,
         SessionError::Lock(spork_session::LockError::Locked(None)),
+        SessionError::Stale {
+            expected: 1,
+            actual: 2,
+        },
+        SessionError::NoSuchSheet {
+            layout: LayoutId(Uuid::nil()),
+            index: 0,
+        },
+        SessionError::NoSuchAsset("paper.x".into()),
+        SessionError::Busy,
+        SessionError::NoSuchTask(1),
+        SessionError::NoWorkers,
+        SessionError::NoData,
+        SessionError::Template("x".into()),
+        SessionError::Library(SaveError::NameTaken { path: "x".into() }),
+        SessionError::Library(SaveError::ReadOnly(Layer::Builtin)),
     ];
-    for e in errors {
-        let key = format!("session-error-{}", e.code());
+    let mut codes: Vec<String> = errors.iter().map(|e| e.code().to_owned()).collect();
+    // The codes of tasks and the mock session (spec `session-rpc` 12).
+    codes.extend(
+        [
+            "worker-crashed",
+            "not-recorded",
+            "task-failed",
+            "password-required",
+        ]
+        .map(str::to_owned),
+    );
+    for code in codes {
+        let key = format!("session-error-{code}");
         assert!(
             i18n.has(Lang::De, &key) && i18n.has(Lang::En, &key),
             "{key}"
