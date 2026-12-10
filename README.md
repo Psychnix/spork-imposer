@@ -1,19 +1,243 @@
-# Spork Imposer
+<div align="center">
 
-**Freies Ausschießprogramm für die Druckvorstufe – Desktop-App, Kommandozeile und Hotfolder-Dienst für Windows, macOS und Linux.**
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg">
+  <img alt="Spork Imposer – open-source imposition for prepress" src="docs/assets/banner-light.svg" width="100%">
+</picture>
 
-> Status: **frühe Entwicklung** (Meilenstein M1: Tech-Spike und Design-Prototyp). Es gibt noch kein nutzbares Programm. Der Projektplan liegt in [`docs/plan/`](docs/plan/00-index.md), der aktuelle Stand in [`docs/STATUS.md`](docs/STATUS.md).
+**Free and open-source imposition for prepress – from quick digital n-up sheets to folded offset signatures.**<br>
+A native desktop app, a command line and a hotfolder service for Windows, macOS and Linux, written in Rust.
 
-Spork Imposer deckt das Ausschießen vom schnellen Nutzenbogen im Digitaldruck bis zur gefalzten Offset-Form ab. Dazu gehören:
-- Broschüren und Bücher mit Falzbögen und Bundzuwachs, Falzflyer, Nutzen, Etiketten, Sammelformen, Schneiden & Stapeln, Poster und Kalender;
-- Auto-Planung mit Kostenvergleich und 3D-Falzvorschau;
-- Marken, Nummerierung, Barcodes und variable Daten;
-- Anbindung an Druck und Weiterverarbeitung über JDF/XJDF, CIP3 und Schnittdaten.
+[![CI](https://github.com/Psychnix/spork-imposer/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Psychnix/spork-imposer/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Psychnix/spork-imposer?include_prereleases&sort=semver&label=release)](https://github.com/Psychnix/spork-imposer/releases)
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
+[![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)](#getting-started)
 
-Die Oberfläche setzt auf aufgabenorientierte Arbeitsbereiche, frei andockbare Panels, eine Befehlspalette und direkte Manipulation; sie ist durchgehend nicht-modal. Das ganze Programm ist in Rust geschrieben, auch die Oberfläche: nativ und ohne eingebettete Web-Engine.
+[![Rust 1.100](https://img.shields.io/badge/Rust-1.100-b7410e?logo=rust&logoColor=white)](rust-toolchain.toml)
+[![Edition 2024](https://img.shields.io/badge/edition-2024-b7410e)](Cargo.toml)
+[![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C?logo=cplusplus&logoColor=white)](crates/spork-qpdf/build.rs)
+[![C99](https://img.shields.io/badge/C-99-A8B9CC?logo=c&logoColor=white)](crates/spork-barcode/build.rs)
+[![egui 0.38](https://img.shields.io/badge/egui-0.38-4b8bbe)](https://github.com/emilk/egui)
+[![Fluent](https://img.shields.io/badge/i18n-Fluent-0a7cb5)](resources/i18n)
 
-## English
-**Spork Imposer** is a free and open-source prepress imposition application. It comes as a desktop app, a CLI and a hotfolder service for Windows, macOS and Linux, written entirely in Rust with a native user interface. The project is in early development (milestone M1: technical spike and design prototype); there is no usable program yet. See [`docs/plan/`](docs/plan/00-index.md) and [`docs/STATUS.md`](docs/STATUS.md) (German).
+[![PDF/X-4 and PDF/X-1a](https://img.shields.io/badge/PDF%2FX-4%20%7C%201a-2e7d32)](#output-and-integration)
+[![JDF 1.7](https://img.shields.io/badge/JDF-1.7-2e7d32)](#output-and-integration)
+[![XJDF 2.2](https://img.shields.io/badge/XJDF-2.1%20%7C%202.2-2e7d32)](#output-and-integration)
+[![CIP3 PPF 3.0](https://img.shields.io/badge/CIP3%20PPF-3.0-2e7d32)](#output-and-integration)
 
-## Lizenz / License
-GPL-3.0-or-later – siehe [LICENSE](LICENSE). Eine optionale Separations-Komponente wird als getrennter Prozess unter AGPL-3.0-or-later ausgeliefert, siehe [ADR-0006](docs/adr/).
+[Features](#features) · [Screenshots](#screenshots) · [Getting started](#getting-started) · [Building from source](#building-from-source) · [Built with](#built-with) · [Roadmap](#roadmap) · [Documentation](#documentation) · [License](#license)
+
+</div>
+
+<br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="prototype/tests/snapshots/impose-dark-1440x900.png">
+  <img alt="The Impose workspace: page list, sheet canvas with eight pages, inspector, issues and sheet strip" src="prototype/tests/snapshots/impose-light-1440x900.png" width="100%">
+</picture>
+<p align="center"><sub>The <b>Impose</b> workspace of the design prototype with sample data: a 32-page A5 booklet on a 70 × 50 cm sheet.</sub></p>
+
+> [!NOTE]
+> **Technical preview.** Version 0.1 ships the imposition engine and the command line for Windows, macOS and Linux. The desktop app and the hotfolder service are in development; all screenshots show the design prototype of the app. The user interface is German first; English is a switchable language pack (`--lang en` on the command line) and is being completed.
+
+## Features
+
+### Layouts and products
+- **Booklets and books** – signatures from a fold scheme catalog, saddle stitching and perfect binding, an automatic signature plan with blank-page strategies, creep compensation, and covers with a spine width that follows page count and paper.
+- **Flat work** – step & repeat, n-up, cut & stack and top-bound work such as calendars, with mixed trim sizes in one job.
+- **Folded products** – parallel, roll, zigzag, gate and cross folds with built-in leaflet schemes and a panel width check.
+- **Gang forms** – several jobs on one sheet with run lengths optimised for the fewest sheets.
+- **Tiling** – posters split into tiles with overlap and alignment marks.
+- **Auto-planning** – layout suggestions from all presses, papers, sheet sizes and fold schemes of the library, each with a cost index and the reason for the variant.
+
+### Press sheet
+- **Work styles** – single-sided, sheetwise, work and turn, work and tumble, perfecting and work and twist.
+- **Bleed** – taken from the source, or generated by mirroring, stretching or scaling the page edge.
+- **Duplex registration** – correction of front-to-back offsets with a printable test sheet.
+- **Guillotine cut plan** – cut sequence for the press sheet, also as PDF.
+
+### Marks
+- Crop, bleed, fold, collating, registration, centre, side lay and gripper marks, colour bars, sheet info, free text, numbering, image and PDF marks, and registration marks for digital cutters.
+- **Barcodes** through libzint: Code 128, EAN-13, EAN-8, UPC-A, Code 39, ITF-14, Data Matrix, QR, PDF417 and Aztec, plus any other libzint symbology by number.
+
+### Variable data
+- Data sources in CSV, TSV and XLSX; fields in marks and text, numbering and barcodes per record.
+- Streaming output for large runs (tested with 100,000 records) and output split by records.
+
+### Checks
+- Analysis of PDF files and images (JPEG, PNG, TIFF): page boxes, colour spaces, fonts and PDF/X version.
+- Findings with severity and location, for example missing bleed or fonts that are not embedded; the output is labelled PDF/X only when it passes.
+
+### Output and integration
+- **Imposed PDF** as PDF/X-4, PDF/X-1a or PDF 1.7. Source pages are placed unchanged as Form XObjects: never rasterised, never colour-converted.
+- **Job tickets** – JDF 1.7 and XJDF 2.1/2.2, validated against the CIP4 schemas.
+- **Finishing data** – CIP3 PPF 3.0, cut data as CSV, DXF and SVG.
+- **Proofs and reports** – reader spreads, imposition scheme, folding dummy and a job report in PDF and HTML.
+
+### Command line
+- `spork impose`, `export-data`, `info`, `suggest`, `render`, `validate`, `template`, `library` and `schema`.
+- JSON output (`--json`) and documented exit codes for scripts, messages in German and English, reproducible runs (`--now`, `SOURCE_DATE_EPOCH`).
+- Built-in job templates with parameters: booklet, book, cut & stack, step & repeat and folded leaflet.
+
+### Principles
+- **Non-destructive** – the content of source PDFs is never altered.
+- **Deterministic** – no randomness, system time or unordered maps in model and engine; CI compares sample PDFs from Windows, macOS and Linux byte for byte on every run.
+- **Isolated** – foreign PDFs are read only in separate worker processes.
+- **Private** – no telemetry, no network access you did not set up.
+
+## Screenshots
+
+The desktop app is organised in seven task-based workspaces with dockable panels, a command palette and direct manipulation on the sheet. Every screenshot follows your GitHub theme (dark or light).
+
+<table>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="prototype/tests/snapshots/start-dark-1440x900.png">
+        <img alt="Start workspace" src="prototype/tests/snapshots/start-light-1440x900.png">
+      </picture>
+      <p align="center"><b>Start</b> – recent jobs, quick start in three steps, library</p>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="prototype/tests/snapshots/pages-dark-1440x900.png">
+        <img alt="Pages workspace" src="prototype/tests/snapshots/pages-light-1440x900.png">
+      </picture>
+      <p align="center"><b>Pages</b> – page grid with file, source page and check status</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="prototype/tests/snapshots/marks-dark-1440x900.png">
+        <img alt="Marks workspace" src="prototype/tests/snapshots/marks-light-1440x900.png">
+      </picture>
+      <p align="center"><b>Marks</b> – marks on the sheet, library and variable data</p>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="prototype/tests/snapshots/folding-dark-1440x900.png">
+        <img alt="Folding workspace" src="prototype/tests/snapshots/folding-light-1440x900.png">
+      </picture>
+      <p align="center"><b>Folding</b> – fold scheme editor, 3D fold preview, signature plan</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="prototype/tests/snapshots/output-dark-1440x900.png">
+        <img alt="Output workspace" src="prototype/tests/snapshots/output-light-1440x900.png">
+      </picture>
+      <p align="center"><b>Output</b> – output preview, cut plan and statistics</p>
+    </td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="prototype/tests/snapshots/automation-dark-1440x900.png">
+        <img alt="Automation workspace" src="prototype/tests/snapshots/automation-light-1440x900.png">
+      </picture>
+      <p align="center"><b>Automation</b> – hotfolders, queue, rule editor, CLI generator</p>
+    </td>
+  </tr>
+</table>
+
+Ten accent colours, each with checked contrast and distinct status colours:
+
+<p align="center">
+  <img alt="Impose workspace with a coral accent in the dark theme" src="prototype/tests/snapshots/impose-coral-dark-1440x900.png" width="49%">
+  <img alt="Impose workspace with an emerald accent in the light theme" src="prototype/tests/snapshots/impose-emerald-light-1440x900.png" width="49%">
+</p>
+
+## Getting started
+
+### Download
+Pre-releases for **Windows x64**, **macOS** (Apple silicon and Intel) and **Linux x64** are on the [releases page](https://github.com/Psychnix/spork-imposer/releases), each with SHA-256 checksums. Unpack the archive and run `spork` from a terminal; PDFium for rendering is included.
+
+### First steps
+```bash
+# What is in the file? Page boxes, colour spaces, fonts, findings
+spork --lang en info brochure.pdf
+
+# Impose an A5 booklet with the built-in template
+spork --lang en impose --template template.booklet-saddle --set finished=148x210mm brochure.pdf -o imposed.pdf
+
+# Let the planner suggest layouts, ranked by cost index
+spork --lang en suggest brochure.pdf --product booklet --finished A5 --top 3
+
+# Save the job, then write a JDF ticket, the cut plan and a folding dummy
+spork --lang en template apply template.booklet-saddle brochure.pdf --set finished=148x210mm -o brochure.spork
+spork --lang en export-data brochure.spork --jdf --cut-plan --proof-dummy -o exports
+```
+`spork help <command>` lists all options; `spork template list` shows the built-in templates and their parameters.
+
+## Building from source
+
+**Requirements**
+- Rust **1.100.1** – pinned in [`rust-toolchain.toml`](rust-toolchain.toml); `rustup` installs it on first build.
+- A C and C++ compiler with C++20 support: GCC or Clang on Linux and macOS, MSVC on Windows. **No CMake** – qpdf, zlib, libjpeg and libzint are built from the sources in this repository with the `cc` crate.
+
+```bash
+git clone https://github.com/Psychnix/spork-imposer.git
+cd spork-imposer
+cargo build --release -p spork-cli
+```
+
+Rendering and the render tests need PDFium, which is downloaded and checksum-verified by an `xtask`; the tests run with [`cargo-nextest`](https://nexte.st):
+
+```bash
+cargo xtask fetch-pdfium
+cargo nextest run --workspace
+```
+
+The design prototype of the desktop app runs with:
+
+```bash
+cargo run -p spork-prototype
+```
+
+## Built with
+
+| Area | Technology | Version |
+|---|---|---|
+| Engine, CLI, session, desktop app | [Rust](https://www.rust-lang.org) | 1.100.1, edition 2024 |
+| PDF composition | [qpdf](https://qpdf.sourceforge.io) (C++20, through `cxx`) | 12.4.2 |
+| Compression, JPEG | [zlib](https://zlib.net) · [IJG libjpeg](https://www.ijg.org) (C) | 1.3.2 · 9f |
+| Barcodes | [libzint](https://www.zint.org.uk) (C99) | 2.16.0 |
+| Rendering, in a worker process | [PDFium](https://pdfium.googlesource.com/pdfium/) | chromium/8179 |
+| User interface | [egui](https://github.com/emilk/egui) · [egui_dock](https://github.com/Adanos020/egui_dock) | 0.38 · 0.23 |
+| Text shaping and fonts | [harfrust](https://github.com/harfbuzz/harfrust) · [skrifa](https://github.com/googlefonts/fontations) | 0.15 · 0.49 |
+| Translations | [Project Fluent](https://projectfluent.org) | fluent-bundle 0.16 |
+| Typefaces | [Inter](https://rsms.me/inter/) · [JetBrains Mono](https://www.jetbrains.com/lp/mono/) (SIL OFL) | – |
+
+Architecture decisions are recorded in [`docs/adr/`](docs/adr/README.md).
+
+## Roadmap
+
+| Milestone | Content | State |
+|---|---|---|
+| M0–M1 | Plan, technical spike, toolkit choice, design prototype | ✅ done |
+| M2–M3 | Core model, expressions, library, session; PDF analysis and composition | ✅ done |
+| M4–M5 | Imposition engine: signatures, work styles, marks, ganging, tiling, auto-planning, variable data | ✅ done |
+| M6a | Exports (JDF, XJDF, CIP3, cut data, proofs) and CLI – **pre-release 0.1** | ✅ done |
+| M6b | Session interface, canvas core, UI specifications | 🔍 in review |
+| M7–M10 | Desktop app: shell, canvas, core and domain panels – **pre-release 0.5** | ⏳ planned |
+| M11–M12 | Persistence and onboarding; hotfolder service | ⏳ planned |
+| M13 | Installers, user manual, translations – **pre-release 0.9** | ⏳ planned |
+| M14–M15 | Hardening, separation preview, audit – **release 1.0** | ⏳ planned |
+
+The current state is in [`docs/STATUS.md`](docs/STATUS.md).
+
+## Documentation
+- [`docs/STATUS.md`](docs/STATUS.md) – current milestone, deviations, open points
+- [`docs/adr/`](docs/adr/README.md) – architecture decisions
+- [`docs/plan/`](docs/plan/00-index.md) – project plan and binding feature catalog
+- [`docs/specs/`](docs/specs/) – specifications of engine, exports, CLI, session and user interface
+
+Documentation is written in English from now on; older plan and spec files are still German and are translated step by step ([ADR-0025](docs/adr/0025-documentation-in-english.md)).
+
+## Contributing
+Bug reports and ideas are welcome as [issues](https://github.com/Psychnix/spork-imposer/issues). A good report names the work step, the input and the result you expected. Please report security issues privately as described in [`SECURITY.md`](SECURITY.md).
+
+## License
+Spork Imposer is free software under the [GNU General Public License v3.0 or later](LICENSE). The optional separation preview will ship as a separate process under AGPL-3.0-or-later ([ADR-0006](docs/adr/0006-separationen-mupdf-worker.md)). Bundled third-party components keep their own licenses: qpdf (Apache-2.0), PDFium (BSD-3-Clause), zlib (Zlib), libjpeg (IJG), libzint (BSD-3-Clause), Inter and JetBrains Mono (SIL OFL 1.1).
+
+<sub>This software is based in part on the work of the Independent JPEG Group.</sub>
