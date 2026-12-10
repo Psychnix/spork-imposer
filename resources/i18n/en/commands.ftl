@@ -683,3 +683,6 @@ key-home = Home
 key-end = End
 key-plus = Plus
 key-minus = Minus
+
+# Menu and command palette
+ui-menu-list-empty = (no entries)

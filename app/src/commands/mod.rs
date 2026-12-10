@@ -4,6 +4,10 @@
 //! command with its availability, the menu tree, keymaps and the command palette.
 
 pub mod condition;
+pub mod invocation;
+pub mod lists;
+pub mod menu;
+pub mod menu_bar;
 pub mod registry;
 mod table;
 

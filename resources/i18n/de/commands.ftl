@@ -683,3 +683,6 @@ key-home = Pos1
 key-end = Ende
 key-plus = Plus
 key-minus = Minus
+
+# Menü und Befehlspalette
+ui-menu-list-empty = (keine Einträge)
