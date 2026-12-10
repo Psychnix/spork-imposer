@@ -8,4 +8,7 @@
 
 pub mod design;
 pub mod session;
+pub mod shell;
+pub mod texts;
 pub mod viewer;
+pub mod workers;

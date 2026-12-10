@@ -1,50 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! UI texts of the viewer: the `app-` messages of `resources/i18n/<lang>/app.ftl`, read
-//! through `spork-i18n`, together with the texts of findings.
+//! UI texts of the viewer: the `app-` messages of `resources/i18n/<lang>/app.ftl`; the
+//! reader is [`crate::texts::Texts`].
 
-use spork_i18n::{I18n, Lang};
-use spork_model::Issue;
-
-/// Texts of one language.
-#[derive(Debug)]
-pub struct Texts {
-    lang: Lang,
-    i18n: I18n,
-}
-
-impl Texts {
-    /// Texts in `lang`.
-    #[must_use]
-    pub fn new(lang: Lang) -> Self {
-        Self {
-            lang,
-            i18n: I18n::new(),
-        }
-    }
-
-    /// The text of `id`; a missing message falls back to German, then to the id, so a gap
-    /// shows.
-    #[must_use]
-    pub fn get(&self, id: &str) -> String {
-        self.i18n.message(self.lang, id, &[])
-    }
-
-    /// The text of `id` with its variables.
-    #[must_use]
-    pub fn fmt(&self, id: &str, args: &[(&str, &str)]) -> String {
-        self.i18n.message(self.lang, id, args)
-    }
-
-    /// The text of a finding.
-    #[must_use]
-    pub fn issue(&self, issue: &Issue) -> String {
-        self.i18n.issue(self.lang, issue)
-    }
-}
+pub use crate::texts::Texts;
 
 #[cfg(test)]
 mod tests {
+    use spork_i18n::{I18n, Lang};
+
     use super::*;
 
     /// The sources of the app, to find the message ids they use.
