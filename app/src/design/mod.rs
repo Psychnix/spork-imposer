@@ -9,6 +9,7 @@ mod appearance;
 #[cfg(test)]
 mod colour_math;
 pub mod fonts;
+pub mod icons;
 pub mod tokens;
 
 pub use appearance::{Appearance, apply, current, current_appearance, sync};

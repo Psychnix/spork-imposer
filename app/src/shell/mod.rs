@@ -10,8 +10,16 @@
 //! Usage: `spork-app --shell [--startup-report <file>] [--config-dir <dir>] [--lang de|en]
 //! [--pdf-worker <spork>] [--worker <render-worker>] [--pdfium <library>]`.
 
+pub mod chrome;
 pub mod dirs;
+pub mod reveal;
+pub mod rows;
 pub mod startup;
+pub mod statusbar;
+pub mod titlebar;
+pub mod toasts;
+pub mod toolbar;
+pub mod widgets;
 pub mod window_state;
 
 use std::path::{Path, PathBuf};
@@ -29,10 +37,12 @@ use spork_session::{
     Identity, Language, ProcessWorkers, Session, SessionClient, SessionHandle, Settings,
 };
 
+use crate::commands::keymap::Os;
 use crate::design;
 use crate::session::Connection;
 use crate::texts::Texts;
 use crate::workers::{self, Paths};
+use chrome::Shell;
 use startup::{Startup, phase};
 use window_state::WindowState;
 
@@ -305,11 +315,15 @@ pub fn run(args: impl IntoIterator<Item = String>) -> ExitCode {
     connection.pump(Instant::now());
 
     let title = texts.get("ui-app-title");
+    // Windows and Linux draw their own title bar (`shell.md` 2.2).
+    let os = Os::current();
+    let custom_title = os != Os::Mac;
     let options = eframe::NativeOptions {
         viewport: window.apply(
             egui::ViewportBuilder::default()
                 .with_title(&title)
-                .with_app_id("spork-imposer"),
+                .with_app_id("spork-imposer")
+                .with_decorations(!custom_title),
         ),
         centered: window.centred(),
         renderer: eframe::Renderer::Wgpu,
@@ -331,8 +345,7 @@ pub fn run(args: impl IntoIterator<Item = String>) -> ExitCode {
             design::sync(&cc.egui_ctx, &connection.state().settings);
             startup.finish(phase::FONTS, fonts_started, None);
             Ok(Box::new(ShellApp {
-                connection,
-                texts,
+                shell: Shell::new(connection, texts, config_dir.clone(), os),
                 startup,
                 report,
                 report_failed: failed,
@@ -361,8 +374,7 @@ pub fn run(args: impl IntoIterator<Item = String>) -> ExitCode {
 
 /// The application state of the shell window.
 struct ShellApp {
-    connection: Connection,
-    texts: Texts,
+    shell: Shell,
     startup: Startup,
     report: Option<PathBuf>,
     report_failed: Arc<AtomicBool>,
@@ -429,9 +441,6 @@ impl ShellApp {
 impl eframe::App for ShellApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        self.connection.pump(Instant::now());
-        design::sync(&ctx, &self.connection.state().settings);
-        let t = design::current(&ctx);
 
         if self
             .window
@@ -444,20 +453,25 @@ impl eframe::App for ShellApp {
         let wait = (!self.first_frame_done && self.report.is_some()).then_some(RENDER_WAIT);
         self.collect_render_worker(wait);
 
-        egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(t.surface_0))
-            .show(ui, |ui| {
-                ui.vertical_centered(|ui| {
-                    ui.add_space(ui.available_height() / 3.0);
-                    ui.colored_label(t.text_secondary, self.texts.get("ui-no-document"));
-                    if let Some(reason) = &self.render_error {
-                        let text = self
-                            .texts
-                            .fmt("ui-render-worker-missing", &[("reason", reason)]);
-                        ui.colored_label(t.danger, text);
-                    }
-                });
+        // The work area: until the docks and the canvas arrive (M7d, M8) it says what is missing.
+        let has_document = self.shell.active().is_some();
+        let nothing = self.shell.texts().get("ui-no-document");
+        let render_problem = self.render_error.as_ref().map(|reason| {
+            self.shell
+                .texts()
+                .fmt("ui-render-worker-missing", &[("reason", reason)])
+        });
+        self.shell.ui(ui, &mut |ui, t| {
+            ui.vertical_centered(|ui| {
+                ui.add_space(ui.available_height() / 3.0);
+                if !has_document {
+                    ui.colored_label(t.text_secondary, &nothing);
+                }
+                if let Some(text) = &render_problem {
+                    ui.colored_label(t.danger, text);
+                }
             });
+        });
 
         if !self.first_frame_done {
             self.first_frame_done = true;

@@ -51,6 +51,47 @@ pub fn show(ui: &mut egui::Ui, view: &MenuView<'_>) -> Option<Invocation> {
     chosen
 }
 
+/// Draws the whole menu under one button named `title`. The title bar uses it when the bar does
+/// not fit next to the window buttons.
+pub fn show_collapsed(ui: &mut egui::Ui, view: &MenuView<'_>, title: &str) -> Option<Invocation> {
+    let mut chosen = None;
+    egui::MenuBar::new().ui(ui, |ui| {
+        ui.menu_button(title, |ui| {
+            for node in MENU {
+                if let MenuNode::Submenu(name, nodes) = node
+                    && has_visible(nodes, view.skip)
+                {
+                    ui.menu_button(view.texts.get(name), |ui| {
+                        draw(ui, nodes, view, &mut chosen);
+                    });
+                }
+            }
+        });
+    });
+    chosen
+}
+
+/// The width the bar of [`show`] needs, without drawing it.
+#[must_use]
+pub fn width(ui: &egui::Ui, view: &MenuView<'_>) -> f32 {
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let spacing = ui.spacing();
+    let mut total = 0.0;
+    for node in MENU {
+        if let MenuNode::Submenu(title, nodes) = node
+            && has_visible(nodes, view.skip)
+        {
+            let galley = ui.painter().layout_no_wrap(
+                view.texts.get(title),
+                font.clone(),
+                egui::Color32::PLACEHOLDER,
+            );
+            total += galley.size().x + 2.0 * spacing.button_padding.x + spacing.item_spacing.x;
+        }
+    }
+    total
+}
+
 /// Whether anything of `nodes` is drawn.
 fn has_visible(nodes: &[MenuNode], skip: &[&str]) -> bool {
     nodes.iter().any(|node| match node {

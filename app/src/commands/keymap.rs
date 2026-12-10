@@ -509,10 +509,20 @@ impl Keymap {
 
     /// Takes the first key press of this frame that is a shortcut, so no widget sees it.
     pub fn poll(&self, ctx: &egui::Context, text_focus: bool) -> Option<Invocation> {
+        self.poll_except(ctx, text_focus, &[])
+    }
+
+    /// Like [`Self::poll`], but a key in `claimed` is left to the widget that handles it itself.
+    pub fn poll_except(
+        &self,
+        ctx: &egui::Context,
+        text_focus: bool,
+        claimed: &[Key],
+    ) -> Option<Invocation> {
         ctx.input_mut(|input| {
             let at = input.events.iter().position(|event| {
                 matches!(event, egui::Event::Key { key, pressed: true, repeat: false, modifiers, .. }
-                    if self.resolve(modifiers, *key, text_focus).is_some())
+                    if !claimed.contains(key) && self.resolve(modifiers, *key, text_focus).is_some())
             })?;
             let egui::Event::Key { key, modifiers, .. } = input.events.remove(at) else {
                 return None;

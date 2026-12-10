@@ -8,8 +8,10 @@
 
 pub mod commands;
 pub mod design;
+pub mod panels;
 pub mod session;
 pub mod shell;
 pub mod texts;
 pub mod viewer;
 pub mod workers;
+pub mod workspaces;
