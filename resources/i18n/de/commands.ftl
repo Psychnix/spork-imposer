@@ -686,3 +686,22 @@ key-minus = Minus
 
 # Menü und Befehlspalette
 ui-menu-list-empty = (keine Einträge)
+
+# Befehlspalette
+ui-palette-kind-command = Befehl
+ui-palette-kind-field = Feld
+ui-palette-kind-panel = Panel
+ui-palette-kind-workspace = Arbeitsbereich
+ui-palette-kind-sheet = Bogen
+ui-palette-kind-preset = Preset
+ui-palette-kind-setting = Einstellung
+ui-palette-kind-file = Datei
+ui-palette-title = Befehlspalette
+ui-palette-placeholder = Befehl, Einstellung oder Panel suchen …
+ui-palette-empty = Keine Treffer
+ui-palette-hint-empty = Tippen, um Befehle, Einstellungen, Panels und Dateien zu suchen.
+ui-palette-pin = Anheften
+ui-palette-unpin = Abheften
+ui-palette-pinned = Angeheftet
+ui-palette-param-hint = Eingabe führt aus, Esc geht zurück.
+ui-palette-param-invalid = Wert zwischen { $min } und { $max } eingeben.

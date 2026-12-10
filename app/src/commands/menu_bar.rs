@@ -160,7 +160,7 @@ fn list(ui: &mut egui::Ui, id: &str, view: &MenuView<'_>, chosen: &mut Option<In
 fn label(title: &str, check: Check, checked: Option<bool>) -> String {
     match (check, checked) {
         (Check::None, _) | (_, None) => title.to_owned(),
-        (_, Some(true)) => format!("✔ {title}"),
+        (_, Some(true)) => format!("✓ {title}"),
         (_, Some(false)) => format!("    {title}"),
     }
 }
@@ -283,6 +283,21 @@ mod tests {
                 json!({"path": "/a/Katalog.sporkjob"})
             ))
         );
+    }
+
+    #[test]
+    fn a_checked_entry_shows_a_check_mark_the_fonts_have() {
+        let fx = fixture(Lang::En);
+        let ok = |_: &CommandSpec| Ok(());
+        let none = |_: &CommandSpec| Vec::new();
+        let mut h = harness(&fx, &ok, &none);
+        h.run();
+        h.get_by_label("View").click();
+        h.run();
+        h.get_by_label_contains("Theme").click();
+        h.run();
+        h.get_by_label_contains("✓ Theme: dark");
+        h.get_by_label_contains("Theme: light");
     }
 
     #[test]

@@ -686,3 +686,22 @@ key-minus = Minus
 
 # Menu and command palette
 ui-menu-list-empty = (no entries)
+
+# Command palette
+ui-palette-kind-command = Command
+ui-palette-kind-field = Field
+ui-palette-kind-panel = Panel
+ui-palette-kind-workspace = Workspace
+ui-palette-kind-sheet = Sheet
+ui-palette-kind-preset = Preset
+ui-palette-kind-setting = Setting
+ui-palette-kind-file = File
+ui-palette-title = Command palette
+ui-palette-placeholder = Search commands, settings or panels …
+ui-palette-empty = No results
+ui-palette-hint-empty = Type to search commands, settings, panels and files.
+ui-palette-pin = Pin
+ui-palette-unpin = Unpin
+ui-palette-pinned = Pinned
+ui-palette-param-hint = Enter runs, Esc goes back.
+ui-palette-param-invalid = Enter a value between { $min } and { $max }.

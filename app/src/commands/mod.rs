@@ -9,6 +9,7 @@ pub mod keymap;
 pub mod lists;
 pub mod menu;
 pub mod menu_bar;
+pub mod palette;
 pub mod registry;
 mod table;
 
