@@ -178,7 +178,7 @@ fn a_gesture_without_net_change_leaves_a_saved_document_clean() {
     let mut d = Document::open(
         DocId(1),
         &path,
-        OpenMode::ReadOnly,
+        OpenMode::Exclusive,
         &lock,
         HistoryLimits::default(),
     )
@@ -192,6 +192,50 @@ fn a_gesture_without_net_change_leaves_a_saved_document_clean() {
     d.commit_tx().unwrap();
     assert!(d.history().is_empty());
     assert!(!d.is_dirty());
+}
+
+#[test]
+fn a_read_only_document_takes_no_changes_until_saved_as() {
+    let dir = scratch("read-only");
+    let path = dir.join("auftrag.spork");
+    fs::write(&path, fixture()).unwrap();
+    let lock = LockInfo {
+        user: "test".into(),
+        host: "ci".into(),
+        pid: 1,
+        since: 0,
+    };
+    let mut d = Document::open(
+        DocId(1),
+        &path,
+        OpenMode::ReadOnly,
+        &lock,
+        HistoryLimits::default(),
+    )
+    .unwrap()
+    .document;
+    let name = d.job().meta.name.clone();
+    assert!(d.read_only());
+    assert!(matches!(
+        d.dispatch(set_name("x")),
+        Err(SessionError::ReadOnly)
+    ));
+    assert!(matches!(d.begin_tx(None), Err(SessionError::ReadOnly)));
+    assert!(matches!(
+        d.replace_last(vec![set_name("x")]),
+        Err(SessionError::ReadOnly)
+    ));
+    assert!(matches!(d.undo(), Err(SessionError::ReadOnly)));
+    assert!(matches!(d.redo(), Err(SessionError::ReadOnly)));
+    assert!(matches!(d.goto(0), Err(SessionError::ReadOnly)));
+    assert_eq!(d.job().meta.name, name);
+    assert!(d.history().is_empty());
+
+    let copy = dir.join("kopie.spork");
+    d.save_as(&copy, &Library::builtin(), &lock).unwrap();
+    assert!(!d.read_only());
+    d.dispatch(set_name("Kopie")).unwrap();
+    assert_eq!(d.job().meta.name, "Kopie");
 }
 
 #[test]

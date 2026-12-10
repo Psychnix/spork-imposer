@@ -165,7 +165,7 @@ pub enum OpenMode {
     Exclusive,
     /// Remove a stale lock and take it (after the user confirmed).
     TakeOver,
-    /// Open without lock; saving is refused.
+    /// Open without lock; changes and saving are refused until `save_as`.
     ReadOnly,
 }
 
@@ -381,11 +381,20 @@ impl Document {
         Ok(Arc::new(job))
     }
 
+    /// Fails when the document was opened read-only: it takes no changes until `save_as`.
+    fn check_writable(&self) -> Result<(), SessionError> {
+        if self.read_only() {
+            return Err(SessionError::ReadOnly);
+        }
+        Ok(())
+    }
+
     /// Applies a command: one undo step, or part of the open transaction.
     ///
     /// # Errors
-    /// When the command fails; nothing changes then.
+    /// When the document is read-only or the command fails; nothing changes then.
     pub fn dispatch(&mut self, command: Command) -> Result<Changes, SessionError> {
+        self.check_writable()?;
         let next = self.applied(std::slice::from_ref(&command))?;
         if let Some(tx) = &mut self.tx {
             tx.commands.push(command);
@@ -399,8 +408,9 @@ impl Document {
     /// Starts a gesture: following commands show at once but become one undo step.
     ///
     /// # Errors
-    /// When a transaction is open.
+    /// When the document is read-only or a transaction is open.
     pub fn begin_tx(&mut self, label: Option<Label>) -> Result<(), SessionError> {
+        self.check_writable()?;
         if self.tx.is_some() {
             return Err(SessionError::TxOpen);
         }
@@ -443,8 +453,10 @@ impl Document {
     /// Changes the values of the newest step: its commands are replaced and it stays one step.
     ///
     /// # Errors
-    /// When a transaction is open, the newest step is not the current one, or a command fails.
+    /// When the document is read-only, a transaction is open, the newest step is not the current
+    /// one, or a command fails.
     pub fn replace_last(&mut self, commands: Vec<Command>) -> Result<Changes, SessionError> {
+        self.check_writable()?;
         if self.tx.is_some() {
             return Err(SessionError::TxOpen);
         }
@@ -473,8 +485,9 @@ impl Document {
     /// One step back; `None` at the start.
     ///
     /// # Errors
-    /// When a transaction is open.
+    /// When the document is read-only or a transaction is open.
     pub fn undo(&mut self) -> Result<Option<Changes>, SessionError> {
+        self.check_writable()?;
         if self.tx.is_some() {
             return Err(SessionError::TxOpen);
         }
@@ -485,8 +498,9 @@ impl Document {
     /// One step forward; `None` at the end.
     ///
     /// # Errors
-    /// When a transaction is open.
+    /// When the document is read-only or a transaction is open.
     pub fn redo(&mut self) -> Result<Option<Changes>, SessionError> {
+        self.check_writable()?;
         if self.tx.is_some() {
             return Err(SessionError::TxOpen);
         }
@@ -497,8 +511,9 @@ impl Document {
     /// Jumps to a position of the history.
     ///
     /// # Errors
-    /// When a transaction is open.
+    /// When the document is read-only or a transaction is open.
     pub fn goto(&mut self, position: usize) -> Result<Option<Changes>, SessionError> {
+        self.check_writable()?;
         if self.tx.is_some() {
             return Err(SessionError::TxOpen);
         }

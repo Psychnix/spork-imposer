@@ -1,0 +1,1614 @@
+{
+  "name": "manual-free",
+  "description": "Freie Montage mit drei Nutzen, einem gedrehten, und zwei Hilfslinien",
+  "exchanges": [
+    {
+      "request": {
+        "method": "get_view",
+        "params": {
+          "doc": 1
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "view",
+          "view": {
+            "selection": [],
+            "active_layout": "00000000-0000-0000-0000-000000000064",
+            "active_sheet": 0,
+            "active_side": "front",
+            "tool": "select"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "meta"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "meta",
+            "meta": {
+              "name": "Freie Montage",
+              "customer": "",
+              "order_number": "",
+              "notes": "",
+              "tags": []
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "job"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "job",
+            "job": {
+              "schema_version": 1,
+              "id": "00000000-0000-0000-0000-00005000000b",
+              "meta": {
+                "name": "Freie Montage",
+                "customer": "",
+                "order_number": "",
+                "notes": "",
+                "tags": []
+              },
+              "sources": [
+                {
+                  "id": "00000000-0000-0000-0000-000000000001",
+                  "kind": "pdf",
+                  "path_abs": "/test/source.pdf",
+                  "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+                  "size": 1,
+                  "page_count": 4,
+                  "status": "ok"
+                }
+              ],
+              "pages": [
+                {
+                  "id": "00000000-0000-0000-0000-0000000003e8",
+                  "kind": {
+                    "kind": "content",
+                    "source": "00000000-0000-0000-0000-000000000001",
+                    "page_index": 0
+                  },
+                  "adjust": {
+                    "rotate": 0,
+                    "scale": {
+                      "kind": "none"
+                    },
+                    "offset": {
+                      "x": "0pt",
+                      "y": "0pt"
+                    },
+                    "anchor": "center",
+                    "trim_source": {
+                      "kind": "trim"
+                    },
+                    "bleed_source": {
+                      "kind": "from_bleed_box"
+                    },
+                    "mirror": false,
+                    "skip_output": false
+                  }
+                },
+                {
+                  "id": "00000000-0000-0000-0000-0000000003e9",
+                  "kind": {
+                    "kind": "content",
+                    "source": "00000000-0000-0000-0000-000000000001",
+                    "page_index": 1
+                  },
+                  "adjust": {
+                    "rotate": 0,
+                    "scale": {
+                      "kind": "none"
+                    },
+                    "offset": {
+                      "x": "0pt",
+                      "y": "0pt"
+                    },
+                    "anchor": "center",
+                    "trim_source": {
+                      "kind": "trim"
+                    },
+                    "bleed_source": {
+                      "kind": "from_bleed_box"
+                    },
+                    "mirror": false,
+                    "skip_output": false
+                  }
+                },
+                {
+                  "id": "00000000-0000-0000-0000-0000000003ea",
+                  "kind": {
+                    "kind": "content",
+                    "source": "00000000-0000-0000-0000-000000000001",
+                    "page_index": 2
+                  },
+                  "adjust": {
+                    "rotate": 0,
+                    "scale": {
+                      "kind": "none"
+                    },
+                    "offset": {
+                      "x": "0pt",
+                      "y": "0pt"
+                    },
+                    "anchor": "center",
+                    "trim_source": {
+                      "kind": "trim"
+                    },
+                    "bleed_source": {
+                      "kind": "from_bleed_box"
+                    },
+                    "mirror": false,
+                    "skip_output": false
+                  }
+                },
+                {
+                  "id": "00000000-0000-0000-0000-0000000003eb",
+                  "kind": {
+                    "kind": "content",
+                    "source": "00000000-0000-0000-0000-000000000001",
+                    "page_index": 3
+                  },
+                  "adjust": {
+                    "rotate": 0,
+                    "scale": {
+                      "kind": "none"
+                    },
+                    "offset": {
+                      "x": "0pt",
+                      "y": "0pt"
+                    },
+                    "anchor": "center",
+                    "trim_source": {
+                      "kind": "trim"
+                    },
+                    "bleed_source": {
+                      "kind": "from_bleed_box"
+                    },
+                    "mirror": false,
+                    "skip_output": false
+                  }
+                }
+              ],
+              "products": [
+                {
+                  "id": "00000000-0000-0000-0000-000000000002",
+                  "name": "Produkt",
+                  "kind": {
+                    "kind": "bound"
+                  },
+                  "finished_size": {
+                    "kind": "from_pages"
+                  },
+                  "binding": {
+                    "kind": "none"
+                  },
+                  "reading_direction": "ltr",
+                  "spine": {
+                    "kind": "auto",
+                    "allowance": "0pt"
+                  },
+                  "parts": [
+                    {
+                      "id": "00000000-0000-0000-0000-000000000003",
+                      "name": "Inhalt",
+                      "kind": "body",
+                      "pages": [
+                        "00000000-0000-0000-0000-0000000003e8",
+                        "00000000-0000-0000-0000-0000000003e9",
+                        "00000000-0000-0000-0000-0000000003ea",
+                        "00000000-0000-0000-0000-0000000003eb"
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "layouts": [
+                {
+                  "id": "00000000-0000-0000-0000-000000000064",
+                  "name": "Layout 0",
+                  "parts": [
+                    "00000000-0000-0000-0000-000000000003"
+                  ],
+                  "sheet": {
+                    "orientation": "landscape",
+                    "sheet_size": {
+                      "kind": "fixed",
+                      "size": {
+                        "w": "320mm",
+                        "h": "225mm"
+                      }
+                    },
+                    "work_style": "simplex",
+                    "grain": "long",
+                    "gripper": "0pt",
+                    "side_lay": "left"
+                  },
+                  "generator": {
+                    "kind": "manual",
+                    "slots": [
+                      {
+                        "id": "00000000-0000-0000-0000-0000000001f4",
+                        "trim_rect": {
+                          "x0": "10mm",
+                          "y0": "10mm",
+                          "x1": "100mm",
+                          "y1": "60mm"
+                        },
+                        "rotation": 0,
+                        "bleed": {
+                          "source": {
+                            "kind": "from_page"
+                          }
+                        },
+                        "content": {
+                          "kind": "assigned",
+                          "index": 0
+                        },
+                        "crop_marks": {
+                          "top_left": true,
+                          "top_right": true,
+                          "bottom_left": true,
+                          "bottom_right": true
+                        }
+                      },
+                      {
+                        "id": "00000000-0000-0000-0000-0000000001f5",
+                        "trim_rect": {
+                          "x0": "120mm",
+                          "y0": "10mm",
+                          "x1": "170mm",
+                          "y1": "100mm"
+                        },
+                        "rotation": 90,
+                        "bleed": {
+                          "source": {
+                            "kind": "from_page"
+                          }
+                        },
+                        "content": {
+                          "kind": "assigned",
+                          "index": 1
+                        },
+                        "crop_marks": {
+                          "top_left": true,
+                          "top_right": true,
+                          "bottom_left": true,
+                          "bottom_right": true
+                        }
+                      },
+                      {
+                        "id": "00000000-0000-0000-0000-0000000001f6",
+                        "trim_rect": {
+                          "x0": "20mm",
+                          "y0": "110mm",
+                          "x1": "110mm",
+                          "y1": "160mm"
+                        },
+                        "rotation": 0,
+                        "bleed": {
+                          "source": {
+                            "kind": "from_page"
+                          }
+                        },
+                        "content": {
+                          "kind": "assigned",
+                          "index": 2
+                        },
+                        "crop_marks": {
+                          "top_left": true,
+                          "top_right": true,
+                          "bottom_left": true,
+                          "bottom_right": true
+                        }
+                      }
+                    ]
+                  },
+                  "assignment": {
+                    "rules": []
+                  },
+                  "marks": [],
+                  "gutters": {
+                    "between_columns": "0pt",
+                    "between_rows": "0pt"
+                  },
+                  "creep": {
+                    "method": {
+                      "kind": "off"
+                    },
+                    "amount": {
+                      "kind": "from_paper",
+                      "factor": 1.0,
+                      "model": "linear"
+                    }
+                  },
+                  "alignment": {
+                    "kind": "center"
+                  },
+                  "overrides": [],
+                  "guides": [
+                    {
+                      "orientation": "vertical",
+                      "position": "115mm"
+                    },
+                    {
+                      "orientation": "horizontal",
+                      "position": "70mm"
+                    }
+                  ]
+                }
+              ],
+              "mark_sets": [],
+              "output": {
+                "standard": "pdf_x4",
+                "file_name": "{job.name}.pdf",
+                "split": "single",
+                "marks_layer": true,
+                "separate_variable_data": false
+              },
+              "exports": {},
+              "overrides": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "sources"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "sources",
+            "sources": [
+              {
+                "id": "00000000-0000-0000-0000-000000000001",
+                "kind": "pdf",
+                "path_abs": "/test/source.pdf",
+                "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+                "size": 1,
+                "page_count": 4,
+                "status": "ok"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "pages",
+            "start": 0,
+            "count": 1000
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "pages",
+            "total": 4,
+            "start": 0,
+            "pages": [
+              {
+                "id": "00000000-0000-0000-0000-0000000003e8",
+                "kind": {
+                  "kind": "content",
+                  "source": "00000000-0000-0000-0000-000000000001",
+                  "page_index": 0
+                },
+                "adjust": {
+                  "rotate": 0,
+                  "scale": {
+                    "kind": "none"
+                  },
+                  "offset": {
+                    "x": "0pt",
+                    "y": "0pt"
+                  },
+                  "anchor": "center",
+                  "trim_source": {
+                    "kind": "trim"
+                  },
+                  "bleed_source": {
+                    "kind": "from_bleed_box"
+                  },
+                  "mirror": false,
+                  "skip_output": false
+                }
+              },
+              {
+                "id": "00000000-0000-0000-0000-0000000003e9",
+                "kind": {
+                  "kind": "content",
+                  "source": "00000000-0000-0000-0000-000000000001",
+                  "page_index": 1
+                },
+                "adjust": {
+                  "rotate": 0,
+                  "scale": {
+                    "kind": "none"
+                  },
+                  "offset": {
+                    "x": "0pt",
+                    "y": "0pt"
+                  },
+                  "anchor": "center",
+                  "trim_source": {
+                    "kind": "trim"
+                  },
+                  "bleed_source": {
+                    "kind": "from_bleed_box"
+                  },
+                  "mirror": false,
+                  "skip_output": false
+                }
+              },
+              {
+                "id": "00000000-0000-0000-0000-0000000003ea",
+                "kind": {
+                  "kind": "content",
+                  "source": "00000000-0000-0000-0000-000000000001",
+                  "page_index": 2
+                },
+                "adjust": {
+                  "rotate": 0,
+                  "scale": {
+                    "kind": "none"
+                  },
+                  "offset": {
+                    "x": "0pt",
+                    "y": "0pt"
+                  },
+                  "anchor": "center",
+                  "trim_source": {
+                    "kind": "trim"
+                  },
+                  "bleed_source": {
+                    "kind": "from_bleed_box"
+                  },
+                  "mirror": false,
+                  "skip_output": false
+                }
+              },
+              {
+                "id": "00000000-0000-0000-0000-0000000003eb",
+                "kind": {
+                  "kind": "content",
+                  "source": "00000000-0000-0000-0000-000000000001",
+                  "page_index": 3
+                },
+                "adjust": {
+                  "rotate": 0,
+                  "scale": {
+                    "kind": "none"
+                  },
+                  "offset": {
+                    "x": "0pt",
+                    "y": "0pt"
+                  },
+                  "anchor": "center",
+                  "trim_source": {
+                    "kind": "trim"
+                  },
+                  "bleed_source": {
+                    "kind": "from_bleed_box"
+                  },
+                  "mirror": false,
+                  "skip_output": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "products"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "products",
+            "products": [
+              {
+                "id": "00000000-0000-0000-0000-000000000002",
+                "name": "Produkt",
+                "kind": {
+                  "kind": "bound"
+                },
+                "finished_size": {
+                  "kind": "from_pages"
+                },
+                "binding": {
+                  "kind": "none"
+                },
+                "reading_direction": "ltr",
+                "spine": {
+                  "kind": "auto",
+                  "allowance": "0pt"
+                },
+                "parts": [
+                  {
+                    "id": "00000000-0000-0000-0000-000000000003",
+                    "name": "Inhalt",
+                    "kind": "body",
+                    "pages": [
+                      "00000000-0000-0000-0000-0000000003e8",
+                      "00000000-0000-0000-0000-0000000003e9",
+                      "00000000-0000-0000-0000-0000000003ea",
+                      "00000000-0000-0000-0000-0000000003eb"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "issues"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "issues",
+            "issues": []
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "imposed"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "imposed",
+            "sheets": [
+              {
+                "id": {
+                  "layout": "00000000-0000-0000-0000-000000000064",
+                  "index": 0
+                },
+                "position": 0,
+                "part": "00000000-0000-0000-0000-000000000003",
+                "index_in_part": 0,
+                "copies": 1,
+                "run_length": 1,
+                "work_style": "simplex",
+                "paper_rect": {
+                  "x0": 0.0,
+                  "y0": 0.0,
+                  "x1": 907.0866141732284,
+                  "y1": 637.7952755905512
+                },
+                "back": false,
+                "yield_per_sheet": 1,
+                "variable": false,
+                "issues": [
+                  0,
+                  0,
+                  0
+                ]
+              },
+              {
+                "id": {
+                  "layout": "00000000-0000-0000-0000-000000000064",
+                  "index": 1
+                },
+                "position": 1,
+                "part": "00000000-0000-0000-0000-000000000003",
+                "index_in_part": 1,
+                "copies": 1,
+                "run_length": 1,
+                "work_style": "simplex",
+                "paper_rect": {
+                  "x0": 0.0,
+                  "y0": 0.0,
+                  "x1": 907.0866141732284,
+                  "y1": 637.7952755905512
+                },
+                "back": false,
+                "yield_per_sheet": 1,
+                "variable": false,
+                "issues": [
+                  0,
+                  0,
+                  0
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "sheet",
+            "layout": "00000000-0000-0000-0000-000000000064",
+            "index": 0
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "sheet",
+            "sheet": {
+              "id": {
+                "layout": "00000000-0000-0000-0000-000000000064",
+                "index": 0
+              },
+              "part": "00000000-0000-0000-0000-000000000003",
+              "index_in_part": 0,
+              "copies": 1,
+              "work_style": "simplex",
+              "paper_rect": {
+                "x0": 0.0,
+                "y0": 0.0,
+                "x1": 907.0866141732284,
+                "y1": 637.7952755905512
+              },
+              "printable_rect": {
+                "x0": 0.0,
+                "y0": 0.0,
+                "x1": 907.0866141732284,
+                "y1": 637.7952755905512
+              },
+              "form_rect": {
+                "x0": 0.0,
+                "y0": 0.0,
+                "x1": 481.8897637795276,
+                "y1": 453.5433070866142
+              },
+              "front": {
+                "placements": [
+                  {
+                    "slot": {
+                      "side": "front",
+                      "index": 0
+                    },
+                    "logical_page": "00000000-0000-0000-0000-0000000003e8",
+                    "source": {
+                      "source": "00000000-0000-0000-0000-000000000001",
+                      "page_index": 0
+                    },
+                    "folio": 1,
+                    "trim_rect": {
+                      "x0": 28.34645669291339,
+                      "y0": 28.34645669291339,
+                      "x1": 283.46456692913387,
+                      "y1": 170.07874015748033
+                    },
+                    "clip": [
+                      {
+                        "op": "move_to",
+                        "to": {
+                          "x": 19.84251968503937,
+                          "y": 19.84251968503937
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 291.9685039370079,
+                          "y": 19.84251968503937
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 291.9685039370079,
+                          "y": 178.58267716535434
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 19.84251968503937,
+                          "y": 178.58267716535434
+                        }
+                      },
+                      {
+                        "op": "close"
+                      }
+                    ],
+                    "ctm": {
+                      "a": 1.0,
+                      "b": 0.0,
+                      "c": 0.0,
+                      "d": 1.0,
+                      "e": 19.842519685039356,
+                      "f": 19.84251968503937
+                    },
+                    "creep_shift": {
+                      "x": 0.0,
+                      "y": 0.0
+                    },
+                    "is_override": false
+                  },
+                  {
+                    "slot": {
+                      "side": "front",
+                      "index": 1
+                    },
+                    "logical_page": "00000000-0000-0000-0000-0000000003e9",
+                    "source": {
+                      "source": "00000000-0000-0000-0000-000000000001",
+                      "page_index": 1
+                    },
+                    "folio": 2,
+                    "trim_rect": {
+                      "x0": 340.15748031496065,
+                      "y0": 28.34645669291339,
+                      "x1": 481.8897637795276,
+                      "y1": 283.46456692913387
+                    },
+                    "clip": [
+                      {
+                        "op": "move_to",
+                        "to": {
+                          "x": 331.65354330708664,
+                          "y": 19.842519685039374
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 490.3937007874016,
+                          "y": 19.842519685039374
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 490.3937007874016,
+                          "y": 291.9685039370079
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 331.65354330708664,
+                          "y": 291.9685039370079
+                        }
+                      },
+                      {
+                        "op": "close"
+                      }
+                    ],
+                    "ctm": {
+                      "a": 0.0,
+                      "b": -1.0,
+                      "c": 1.0,
+                      "d": 0.0,
+                      "e": 331.65354330708664,
+                      "f": 291.9685039370079
+                    },
+                    "creep_shift": {
+                      "x": 0.0,
+                      "y": 0.0
+                    },
+                    "is_override": false,
+                    "head": 90
+                  },
+                  {
+                    "slot": {
+                      "side": "front",
+                      "index": 2
+                    },
+                    "logical_page": "00000000-0000-0000-0000-0000000003ea",
+                    "source": {
+                      "source": "00000000-0000-0000-0000-000000000001",
+                      "page_index": 2
+                    },
+                    "folio": 3,
+                    "trim_rect": {
+                      "x0": 56.69291338582678,
+                      "y0": 311.8110236220473,
+                      "x1": 311.8110236220473,
+                      "y1": 453.5433070866142
+                    },
+                    "clip": [
+                      {
+                        "op": "move_to",
+                        "to": {
+                          "x": 48.18897637795276,
+                          "y": 303.3070866141733
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 320.3149606299213,
+                          "y": 303.3070866141733
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 320.3149606299213,
+                          "y": 462.04724409448824
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 48.18897637795276,
+                          "y": 462.04724409448824
+                        }
+                      },
+                      {
+                        "op": "close"
+                      }
+                    ],
+                    "ctm": {
+                      "a": 1.0,
+                      "b": 0.0,
+                      "c": 0.0,
+                      "d": 1.0,
+                      "e": 48.18897637795276,
+                      "f": 303.3070866141733
+                    },
+                    "creep_shift": {
+                      "x": 0.0,
+                      "y": 0.0
+                    },
+                    "is_override": false
+                  }
+                ],
+                "marks": [],
+                "cut_lines": [
+                  {
+                    "from": {
+                      "x": 28.34645669291339,
+                      "y": 28.34645669291339
+                    },
+                    "to": {
+                      "x": 283.46456692913387,
+                      "y": 28.34645669291339
+                    }
+                  },
+                  {
+                    "from": {
+                      "x": 340.15748031496065,
+                      "y": 28.34645669291339
+                    },
+                    "to": {
+                      "x": 481.8897637795276,
+                      "y": 28.34645669291339
+                    }
+                  },
+                  {
+                    "from": {
+                      "x": 28.34645669291339,
+                      "y": 170.07874015748033
+                    },
+                    "to": {
+                      "x": 283.46456692913387,
+                      "y": 170.07874015748033
+                    }
+                  },
+                  {
+                    "from": {
+                      "x": 340.15748031496065,
+                      "y": 283.46456692913387
+                    },
+                    "to": {
+                      "x": 481.8897637795276,
+                      "y": 283.46456692913387
+                    }
+                  },
+                  {
+                    "from": {
+                      "x": 56.69291338582678,
+                      "y": 311.8110236220473
+                    },
+                    "to": {
+                      "x": 311.8110236220473,
+                      "y": 311.8110236220473
+                    }
+                  },
+                  {
+                    "from": {
+                      "x": 56.69291338582678,
+                      "y": 453.5433070866142
+                    },
+                    "to": {
+                      "x": 311.8110236220473,
+                      "y": 453.5433070866142
+                    }
+                  },
+                  {
+                    "from": {
+                      "x": 28.34645669291339,
+                      "y": 28.34645669291339
+                    },
+                    "to": {
+                      "x": 28.34645669291339,
+                      "y": 170.07874015748033
+                    }
+                  },
+                  {
+                    "from": {
+                      "x": 56.69291338582678,
+                      "y": 311.8110236220473
+                    },
+                    "to": {
+                      "x": 56.69291338582678,
+                      "y": 453.5433070866142
+                    }
+                  },
+                  {
+                    "from": {
+                      "x": 283.46456692913387,
+                      "y": 28.34645669291339
+                    },
+                    "to": {
+                      "x": 283.46456692913387,
+                      "y": 170.07874015748033
+                    }
+                  },
+                  {
+                    "from": {
+                      "x": 311.8110236220473,
+                      "y": 311.8110236220473
+                    },
+                    "to": {
+                      "x": 311.8110236220473,
+                      "y": 453.5433070866142
+                    }
+                  },
+                  {
+                    "from": {
+                      "x": 340.15748031496065,
+                      "y": 28.34645669291339
+                    },
+                    "to": {
+                      "x": 340.15748031496065,
+                      "y": 283.46456692913387
+                    }
+                  },
+                  {
+                    "from": {
+                      "x": 481.8897637795276,
+                      "y": 28.34645669291339
+                    },
+                    "to": {
+                      "x": 481.8897637795276,
+                      "y": 283.46456692913387
+                    }
+                  }
+                ],
+                "fold_lines": [],
+                "labels": [
+                  {
+                    "text": "1",
+                    "at": {
+                      "x": 155.90551181102362,
+                      "y": 99.21259842519686
+                    },
+                    "rotation": 0,
+                    "kind": "folio"
+                  },
+                  {
+                    "text": "2",
+                    "at": {
+                      "x": 411.0236220472441,
+                      "y": 155.90551181102362
+                    },
+                    "rotation": 90,
+                    "kind": "folio"
+                  },
+                  {
+                    "text": "3",
+                    "at": {
+                      "x": 184.25196850393704,
+                      "y": 382.6771653543308
+                    },
+                    "rotation": 0,
+                    "kind": "folio"
+                  }
+                ]
+              },
+              "yield_per_sheet": 1,
+              "run_length": 1
+            },
+            "issues": []
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "stats"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "stats",
+            "stats": {
+              "sheets": 2,
+              "plates": 2,
+              "sides": 2,
+              "utilization": 0.125,
+              "waste_area": 1012437.2248744499,
+              "cuts": 22,
+              "blank_pages": 0,
+              "signatures": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "signature_plan"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "signature_plan",
+            "signatures": [],
+            "spines": []
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "cut_plans"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "cut_plans",
+            "plans": [
+              {
+                "sheets": [
+                  {
+                    "layout": "00000000-0000-0000-0000-000000000064",
+                    "index": 0
+                  },
+                  {
+                    "layout": "00000000-0000-0000-0000-000000000064",
+                    "index": 1
+                  }
+                ],
+                "cuts": [
+                  {
+                    "number": 1,
+                    "line": {
+                      "from": {
+                        "x": 28.34645669291339,
+                        "y": 0.0
+                      },
+                      "to": {
+                        "x": 28.34645669291339,
+                        "y": 637.7952755905512
+                      }
+                    },
+                    "measure": 878.740157480315,
+                    "turned": false,
+                    "waste": true
+                  },
+                  {
+                    "number": 2,
+                    "line": {
+                      "from": {
+                        "x": 481.8897637795276,
+                        "y": 0.0
+                      },
+                      "to": {
+                        "x": 481.8897637795276,
+                        "y": 637.7952755905512
+                      }
+                    },
+                    "measure": 425.19685039370086,
+                    "turned": false,
+                    "waste": true
+                  },
+                  {
+                    "number": 3,
+                    "line": {
+                      "from": {
+                        "x": 28.34645669291339,
+                        "y": 28.34645669291339
+                      },
+                      "to": {
+                        "x": 481.8897637795276,
+                        "y": 28.34645669291339
+                      }
+                    },
+                    "measure": 609.4488188976378,
+                    "turned": true,
+                    "waste": true
+                  },
+                  {
+                    "number": 4,
+                    "line": {
+                      "from": {
+                        "x": 28.34645669291339,
+                        "y": 453.5433070866142
+                      },
+                      "to": {
+                        "x": 481.8897637795276,
+                        "y": 453.5433070866142
+                      }
+                    },
+                    "measure": 184.251968503937,
+                    "turned": false,
+                    "waste": true
+                  },
+                  {
+                    "number": 5,
+                    "line": {
+                      "from": {
+                        "x": 28.34645669291339,
+                        "y": 283.46456692913387
+                      },
+                      "to": {
+                        "x": 481.8897637795276,
+                        "y": 283.46456692913387
+                      }
+                    },
+                    "measure": 170.07874015748035,
+                    "turned": false,
+                    "waste": false
+                  },
+                  {
+                    "number": 6,
+                    "line": {
+                      "from": {
+                        "x": 28.34645669291339,
+                        "y": 311.8110236220473
+                      },
+                      "to": {
+                        "x": 481.8897637795276,
+                        "y": 311.8110236220473
+                      }
+                    },
+                    "measure": 141.73228346456693,
+                    "turned": false,
+                    "waste": true
+                  },
+                  {
+                    "number": 7,
+                    "line": {
+                      "from": {
+                        "x": 283.46456692913387,
+                        "y": 28.34645669291339
+                      },
+                      "to": {
+                        "x": 283.46456692913387,
+                        "y": 283.46456692913387
+                      }
+                    },
+                    "measure": 198.42519685039372,
+                    "turned": true,
+                    "waste": false
+                  },
+                  {
+                    "number": 8,
+                    "line": {
+                      "from": {
+                        "x": 340.15748031496065,
+                        "y": 28.34645669291339
+                      },
+                      "to": {
+                        "x": 340.15748031496065,
+                        "y": 283.46456692913387
+                      }
+                    },
+                    "measure": 141.73228346456693,
+                    "turned": false,
+                    "waste": true
+                  },
+                  {
+                    "number": 9,
+                    "line": {
+                      "from": {
+                        "x": 28.34645669291339,
+                        "y": 170.07874015748033
+                      },
+                      "to": {
+                        "x": 283.46456692913387,
+                        "y": 170.07874015748033
+                      }
+                    },
+                    "measure": 113.38582677165354,
+                    "turned": true,
+                    "waste": true
+                  },
+                  {
+                    "number": 10,
+                    "line": {
+                      "from": {
+                        "x": 56.69291338582678,
+                        "y": 311.8110236220473
+                      },
+                      "to": {
+                        "x": 56.69291338582678,
+                        "y": 453.5433070866142
+                      }
+                    },
+                    "measure": 425.1968503937008,
+                    "turned": true,
+                    "waste": true
+                  },
+                  {
+                    "number": 11,
+                    "line": {
+                      "from": {
+                        "x": 311.8110236220473,
+                        "y": 311.8110236220473
+                      },
+                      "to": {
+                        "x": 311.8110236220473,
+                        "y": 453.5433070866142
+                      }
+                    },
+                    "measure": 170.0787401574803,
+                    "turned": false,
+                    "waste": true
+                  }
+                ],
+                "turns": 4
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "gang_plans"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "gang_plans",
+            "plans": []
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "history"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "history",
+            "items": [],
+            "cursor": 0,
+            "dropped": 0
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_settings"
+      },
+      "result": {
+        "Ok": {
+          "kind": "settings",
+          "settings": {
+            "theme": "dark",
+            "accent": {
+              "dark": "light_blue",
+              "light": "dark_blue"
+            },
+            "density": "standard",
+            "ui_scale": 1.0,
+            "units": "mm",
+            "keymap": "standard",
+            "ruler_origin": {
+              "box": "sheet",
+              "corner": "bottom_left"
+            },
+            "check_before_export": true,
+            "history_memory_mb": 256,
+            "render_cache_mb": 512,
+            "disk_cache_mb": 2048,
+            "update_check": false
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "dispatch",
+        "params": {
+          "doc": 1,
+          "command": {
+            "op": "set_property",
+            "path": {
+              "target": {
+                "kind": "layout",
+                "id": "00000000-0000-0000-0000-000000000064"
+              },
+              "pointer": "/generator/slots/1/trim_rect"
+            },
+            "value": {
+              "x0": "130mm",
+              "x1": "180mm",
+              "y0": "20mm",
+              "y1": "110mm"
+            }
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "done",
+          "revision": 2
+        }
+      },
+      "events": [
+        {
+          "event": "job_changed",
+          "doc": 1,
+          "job_id": "00000000-0000-0000-0000-00005000000b",
+          "revision": 2,
+          "changes": {
+            "meta": false,
+            "sources": false,
+            "pages": [],
+            "page_order": false,
+            "products": false,
+            "layouts": [
+              "00000000-0000-0000-0000-000000000064"
+            ],
+            "layout_order": false,
+            "settings": false
+          }
+        },
+        {
+          "event": "imposed_changed",
+          "doc": 1,
+          "revision": 2,
+          "layouts": [
+            "00000000-0000-0000-0000-000000000064"
+          ],
+          "sheets": 2
+        }
+      ]
+    },
+    {
+      "request": {
+        "method": "dispatch",
+        "params": {
+          "doc": 1,
+          "command": {
+            "op": "set_property",
+            "path": {
+              "target": {
+                "kind": "layout",
+                "id": "00000000-0000-0000-0000-000000000064"
+              },
+              "pointer": "/guides"
+            },
+            "value": [
+              {
+                "orientation": "vertical",
+                "position": "115mm"
+              },
+              {
+                "orientation": "horizontal",
+                "position": "70mm"
+              },
+              {
+                "orientation": "vertical",
+                "position": "200mm"
+              }
+            ]
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "done",
+          "revision": 3
+        }
+      },
+      "events": [
+        {
+          "event": "job_changed",
+          "doc": 1,
+          "job_id": "00000000-0000-0000-0000-00005000000b",
+          "revision": 3,
+          "changes": {
+            "meta": false,
+            "sources": false,
+            "pages": [],
+            "page_order": false,
+            "products": false,
+            "layouts": [
+              "00000000-0000-0000-0000-000000000064"
+            ],
+            "layout_order": false,
+            "settings": false
+          }
+        },
+        {
+          "event": "imposed_changed",
+          "doc": 1,
+          "revision": 3,
+          "layouts": [],
+          "sheets": 2
+        }
+      ]
+    },
+    {
+      "request": {
+        "method": "dispatch",
+        "params": {
+          "doc": 1,
+          "command": {
+            "op": "set_property",
+            "path": {
+              "target": {
+                "kind": "layout",
+                "id": "00000000-0000-0000-0000-000000000064"
+              },
+              "pointer": "/guides/2/locked"
+            },
+            "value": true
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "done",
+          "revision": 4
+        }
+      },
+      "events": [
+        {
+          "event": "job_changed",
+          "doc": 1,
+          "job_id": "00000000-0000-0000-0000-00005000000b",
+          "revision": 4,
+          "changes": {
+            "meta": false,
+            "sources": false,
+            "pages": [],
+            "page_order": false,
+            "products": false,
+            "layouts": [
+              "00000000-0000-0000-0000-000000000064"
+            ],
+            "layout_order": false,
+            "settings": false
+          }
+        },
+        {
+          "event": "imposed_changed",
+          "doc": 1,
+          "revision": 4,
+          "layouts": [],
+          "sheets": 2
+        }
+      ]
+    }
+  ]
+}

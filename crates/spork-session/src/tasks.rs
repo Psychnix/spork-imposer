@@ -209,6 +209,12 @@ impl TaskSpec {
         }
     }
 
+    /// Whether the task changes the job of its document when it finishes.
+    #[must_use]
+    pub fn changes_job(&self) -> bool {
+        matches!(self, Self::AddSources { .. } | Self::ReplaceSource { .. })
+    }
+
     /// Whether the task writes files of a document; one at a time per document (U9).
     #[must_use]
     pub fn is_export(&self) -> bool {

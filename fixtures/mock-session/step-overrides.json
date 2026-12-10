@@ -1,0 +1,1334 @@
+{
+  "name": "step-overrides",
+  "description": "Step-and-Repeat 2 × 2 mit einem verschobenen, einem gedrehten und einem ausgeblendeten Nutzen",
+  "exchanges": [
+    {
+      "request": {
+        "method": "get_view",
+        "params": {
+          "doc": 1
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "view",
+          "view": {
+            "selection": [],
+            "active_layout": "00000000-0000-0000-0000-000000000064",
+            "active_sheet": 0,
+            "active_side": "front",
+            "tool": "select"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "meta"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "meta",
+            "meta": {
+              "name": "Step-and-Repeat mit Überschreibungen",
+              "customer": "",
+              "order_number": "",
+              "notes": "",
+              "tags": []
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "job"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "job",
+            "job": {
+              "schema_version": 1,
+              "id": "00000000-0000-0000-0000-00005000000e",
+              "meta": {
+                "name": "Step-and-Repeat mit Überschreibungen",
+                "customer": "",
+                "order_number": "",
+                "notes": "",
+                "tags": []
+              },
+              "sources": [
+                {
+                  "id": "00000000-0000-0000-0000-000000000001",
+                  "kind": "pdf",
+                  "path_abs": "/test/source.pdf",
+                  "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+                  "size": 1,
+                  "page_count": 1,
+                  "status": "ok"
+                }
+              ],
+              "pages": [
+                {
+                  "id": "00000000-0000-0000-0000-0000000003e8",
+                  "kind": {
+                    "kind": "content",
+                    "source": "00000000-0000-0000-0000-000000000001",
+                    "page_index": 0
+                  },
+                  "adjust": {
+                    "rotate": 0,
+                    "scale": {
+                      "kind": "none"
+                    },
+                    "offset": {
+                      "x": "0pt",
+                      "y": "0pt"
+                    },
+                    "anchor": "center",
+                    "trim_source": {
+                      "kind": "trim"
+                    },
+                    "bleed_source": {
+                      "kind": "from_bleed_box"
+                    },
+                    "mirror": false,
+                    "skip_output": false
+                  }
+                }
+              ],
+              "products": [
+                {
+                  "id": "00000000-0000-0000-0000-000000000002",
+                  "name": "Produkt",
+                  "kind": {
+                    "kind": "bound"
+                  },
+                  "finished_size": {
+                    "kind": "from_pages"
+                  },
+                  "binding": {
+                    "kind": "none"
+                  },
+                  "reading_direction": "ltr",
+                  "quantity": 100,
+                  "spine": {
+                    "kind": "auto",
+                    "allowance": "0pt"
+                  },
+                  "parts": [
+                    {
+                      "id": "00000000-0000-0000-0000-000000000003",
+                      "name": "Inhalt",
+                      "kind": "body",
+                      "pages": [
+                        "00000000-0000-0000-0000-0000000003e8"
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "layouts": [
+                {
+                  "id": "00000000-0000-0000-0000-000000000064",
+                  "name": "Layout 0",
+                  "parts": [
+                    "00000000-0000-0000-0000-000000000003"
+                  ],
+                  "sheet": {
+                    "orientation": "landscape",
+                    "sheet_size": {
+                      "kind": "fixed",
+                      "size": {
+                        "w": "320mm",
+                        "h": "225mm"
+                      }
+                    },
+                    "work_style": "simplex",
+                    "grain": "long",
+                    "gripper": "0pt",
+                    "side_lay": "left"
+                  },
+                  "generator": {
+                    "kind": "step_repeat",
+                    "rows": 2,
+                    "cols": 2,
+                    "slot_size": {
+                      "w": "90mm",
+                      "h": "50mm"
+                    },
+                    "rotation": {
+                      "kind": "fixed",
+                      "rotation": 0
+                    },
+                    "spacing": {
+                      "kind": "gutters",
+                      "h": "0pt",
+                      "v": "0pt"
+                    },
+                    "front": {
+                      "kind": "same_page"
+                    },
+                    "back": {
+                      "kind": "none"
+                    },
+                    "fill_last_sheet": "blank"
+                  },
+                  "assignment": {
+                    "rules": []
+                  },
+                  "marks": [],
+                  "gutters": {
+                    "between_columns": "0pt",
+                    "between_rows": "0pt"
+                  },
+                  "creep": {
+                    "method": {
+                      "kind": "off"
+                    },
+                    "amount": {
+                      "kind": "from_paper",
+                      "factor": 1.0,
+                      "model": "linear"
+                    }
+                  },
+                  "alignment": {
+                    "kind": "center"
+                  },
+                  "overrides": [
+                    {
+                      "slot": {
+                        "side": "front",
+                        "index": 1
+                      },
+                      "offset": {
+                        "x": "5mm",
+                        "y": "-3mm"
+                      },
+                      "hidden": false
+                    },
+                    {
+                      "slot": {
+                        "side": "front",
+                        "index": 2
+                      },
+                      "offset": {
+                        "x": "0mm",
+                        "y": "0mm"
+                      },
+                      "rotation": 180,
+                      "hidden": false
+                    },
+                    {
+                      "slot": {
+                        "side": "front",
+                        "index": 3
+                      },
+                      "offset": {
+                        "x": "0mm",
+                        "y": "0mm"
+                      },
+                      "hidden": true
+                    }
+                  ]
+                }
+              ],
+              "mark_sets": [],
+              "output": {
+                "standard": "pdf_x4",
+                "file_name": "{job.name}.pdf",
+                "split": "single",
+                "marks_layer": true,
+                "separate_variable_data": false
+              },
+              "exports": {},
+              "overrides": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "sources"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "sources",
+            "sources": [
+              {
+                "id": "00000000-0000-0000-0000-000000000001",
+                "kind": "pdf",
+                "path_abs": "/test/source.pdf",
+                "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+                "size": 1,
+                "page_count": 1,
+                "status": "ok"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "pages",
+            "start": 0,
+            "count": 1000
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "pages",
+            "total": 1,
+            "start": 0,
+            "pages": [
+              {
+                "id": "00000000-0000-0000-0000-0000000003e8",
+                "kind": {
+                  "kind": "content",
+                  "source": "00000000-0000-0000-0000-000000000001",
+                  "page_index": 0
+                },
+                "adjust": {
+                  "rotate": 0,
+                  "scale": {
+                    "kind": "none"
+                  },
+                  "offset": {
+                    "x": "0pt",
+                    "y": "0pt"
+                  },
+                  "anchor": "center",
+                  "trim_source": {
+                    "kind": "trim"
+                  },
+                  "bleed_source": {
+                    "kind": "from_bleed_box"
+                  },
+                  "mirror": false,
+                  "skip_output": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "products"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "products",
+            "products": [
+              {
+                "id": "00000000-0000-0000-0000-000000000002",
+                "name": "Produkt",
+                "kind": {
+                  "kind": "bound"
+                },
+                "finished_size": {
+                  "kind": "from_pages"
+                },
+                "binding": {
+                  "kind": "none"
+                },
+                "reading_direction": "ltr",
+                "quantity": 100,
+                "spine": {
+                  "kind": "auto",
+                  "allowance": "0pt"
+                },
+                "parts": [
+                  {
+                    "id": "00000000-0000-0000-0000-000000000003",
+                    "name": "Inhalt",
+                    "kind": "body",
+                    "pages": [
+                      "00000000-0000-0000-0000-0000000003e8"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "issues"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "issues",
+            "issues": [
+              {
+                "severity": "warning",
+                "code": "W_BLEED_CLIPPED_BY_NEIGHBOR",
+                "location": {
+                  "kind": "layout",
+                  "id": "00000000-0000-0000-0000-000000000064"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "imposed"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "imposed",
+            "sheets": [
+              {
+                "id": {
+                  "layout": "00000000-0000-0000-0000-000000000064",
+                  "index": 0
+                },
+                "position": 0,
+                "part": "00000000-0000-0000-0000-000000000003",
+                "index_in_part": 0,
+                "copies": 34,
+                "run_length": 34,
+                "work_style": "simplex",
+                "paper_rect": {
+                  "x0": 0.0,
+                  "y0": 0.0,
+                  "x1": 907.0866141732284,
+                  "y1": 637.7952755905512
+                },
+                "back": false,
+                "yield_per_sheet": 3,
+                "variable": false,
+                "issues": [
+                  0,
+                  0,
+                  0
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "sheet",
+            "layout": "00000000-0000-0000-0000-000000000064",
+            "index": 0
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "sheet",
+            "sheet": {
+              "id": {
+                "layout": "00000000-0000-0000-0000-000000000064",
+                "index": 0
+              },
+              "part": "00000000-0000-0000-0000-000000000003",
+              "index_in_part": 0,
+              "copies": 34,
+              "work_style": "simplex",
+              "paper_rect": {
+                "x0": 0.0,
+                "y0": 0.0,
+                "x1": 907.0866141732284,
+                "y1": 637.7952755905512
+              },
+              "printable_rect": {
+                "x0": 0.0,
+                "y0": 0.0,
+                "x1": 907.0866141732284,
+                "y1": 637.7952755905512
+              },
+              "form_rect": {
+                "x0": 198.42519685039375,
+                "y0": 177.16535433070868,
+                "x1": 708.6614173228347,
+                "y1": 460.62992125984255
+              },
+              "front": {
+                "placements": [
+                  {
+                    "slot": {
+                      "side": "front",
+                      "index": 0
+                    },
+                    "logical_page": "00000000-0000-0000-0000-0000000003e8",
+                    "source": {
+                      "source": "00000000-0000-0000-0000-000000000001",
+                      "page_index": 0
+                    },
+                    "folio": 1,
+                    "trim_rect": {
+                      "x0": 198.42519685039375,
+                      "y0": 318.8976377952756,
+                      "x1": 453.5433070866142,
+                      "y1": 460.62992125984255
+                    },
+                    "clip": [
+                      {
+                        "op": "move_to",
+                        "to": {
+                          "x": 189.92125984251973,
+                          "y": 318.8976377952756
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 460.6299212598426,
+                          "y": 318.8976377952756
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 460.6299212598426,
+                          "y": 469.13385826771656
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 189.92125984251973,
+                          "y": 469.13385826771656
+                        }
+                      },
+                      {
+                        "op": "close"
+                      }
+                    ],
+                    "ctm": {
+                      "a": 1.0,
+                      "b": 0.0,
+                      "c": 0.0,
+                      "d": 1.0,
+                      "e": 189.9212598425197,
+                      "f": 310.3937007874016
+                    },
+                    "creep_shift": {
+                      "x": 0.0,
+                      "y": 0.0
+                    },
+                    "is_override": false
+                  },
+                  {
+                    "slot": {
+                      "side": "front",
+                      "index": 1
+                    },
+                    "logical_page": "00000000-0000-0000-0000-0000000003e8",
+                    "source": {
+                      "source": "00000000-0000-0000-0000-000000000001",
+                      "page_index": 0
+                    },
+                    "folio": 1,
+                    "trim_rect": {
+                      "x0": 467.71653543307093,
+                      "y0": 310.3937007874016,
+                      "x1": 722.8346456692914,
+                      "y1": 452.12598425196853
+                    },
+                    "clip": [
+                      {
+                        "op": "move_to",
+                        "to": {
+                          "x": 460.6299212598426,
+                          "y": 301.8897637795276
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 731.3385826771654,
+                          "y": 301.8897637795276
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 731.3385826771654,
+                          "y": 460.62992125984255
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 460.6299212598426,
+                          "y": 460.62992125984255
+                        }
+                      },
+                      {
+                        "op": "close"
+                      }
+                    ],
+                    "ctm": {
+                      "a": 1.0,
+                      "b": 0.0,
+                      "c": 0.0,
+                      "d": 1.0,
+                      "e": 459.21259842519686,
+                      "f": 301.8897637795276
+                    },
+                    "creep_shift": {
+                      "x": 0.0,
+                      "y": 0.0
+                    },
+                    "is_override": true
+                  },
+                  {
+                    "slot": {
+                      "side": "front",
+                      "index": 2
+                    },
+                    "logical_page": "00000000-0000-0000-0000-0000000003e8",
+                    "source": {
+                      "source": "00000000-0000-0000-0000-000000000001",
+                      "page_index": 0
+                    },
+                    "folio": 1,
+                    "trim_rect": {
+                      "x0": 198.42519685039377,
+                      "y0": 177.16535433070868,
+                      "x1": 453.5433070866143,
+                      "y1": 318.8976377952756
+                    },
+                    "clip": [
+                      {
+                        "op": "move_to",
+                        "to": {
+                          "x": 189.92125984251976,
+                          "y": 168.66141732283467
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 460.6299212598426,
+                          "y": 168.66141732283467
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 460.6299212598426,
+                          "y": 318.8976377952756
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 189.92125984251976,
+                          "y": 318.8976377952756
+                        }
+                      },
+                      {
+                        "op": "close"
+                      }
+                    ],
+                    "ctm": {
+                      "a": -1.0,
+                      "b": 0.0,
+                      "c": 0.0,
+                      "d": -1.0,
+                      "e": 462.0472440944883,
+                      "f": 327.40157480314963
+                    },
+                    "creep_shift": {
+                      "x": 0.0,
+                      "y": 0.0
+                    },
+                    "is_override": true,
+                    "head": 180
+                  }
+                ],
+                "marks": [],
+                "cut_lines": [
+                  {
+                    "from": {
+                      "x": 198.42519685039377,
+                      "y": 177.16535433070868
+                    },
+                    "to": {
+                      "x": 453.5433070866143,
+                      "y": 177.16535433070868
+                    }
+                  },
+                  {
+                    "from": {
+                      "x": 467.71653543307093,
+                      "y": 310.3937007874016
+                    },
+                    "to": {
+                      "x": 722.8346456692914,
+                      "y": 310.3937007874016
+                    }
+                  },
+                  {
+                    "from": {
+                      "x": 198.42519685039375,
+                      "y": 318.8976377952756
+                    },
+                    "to": {
+                      "x": 453.5433070866143,
+                      "y": 318.8976377952756
+                    }
+                  },
+                  {
+                    "from": {
+                      "x": 467.71653543307093,
+                      "y": 452.12598425196853
+                    },
+                    "to": {
+                      "x": 722.8346456692914,
+                      "y": 452.12598425196853
+                    }
+                  },
+                  {
+                    "from": {
+                      "x": 198.42519685039375,
+                      "y": 460.62992125984255
+                    },
+                    "to": {
+                      "x": 453.5433070866142,
+                      "y": 460.62992125984255
+                    }
+                  },
+                  {
+                    "from": {
+                      "x": 198.42519685039375,
+                      "y": 318.8976377952756
+                    },
+                    "to": {
+                      "x": 198.42519685039375,
+                      "y": 460.62992125984255
+                    }
+                  },
+                  {
+                    "from": {
+                      "x": 453.5433070866142,
+                      "y": 318.8976377952756
+                    },
+                    "to": {
+                      "x": 453.5433070866142,
+                      "y": 460.62992125984255
+                    }
+                  },
+                  {
+                    "from": {
+                      "x": 467.71653543307093,
+                      "y": 310.3937007874016
+                    },
+                    "to": {
+                      "x": 467.71653543307093,
+                      "y": 452.12598425196853
+                    }
+                  },
+                  {
+                    "from": {
+                      "x": 722.8346456692914,
+                      "y": 310.3937007874016
+                    },
+                    "to": {
+                      "x": 722.8346456692914,
+                      "y": 452.12598425196853
+                    }
+                  }
+                ],
+                "fold_lines": [],
+                "labels": [
+                  {
+                    "text": "1",
+                    "at": {
+                      "x": 325.984251968504,
+                      "y": 389.7637795275591
+                    },
+                    "rotation": 0,
+                    "kind": "folio"
+                  },
+                  {
+                    "text": "1",
+                    "at": {
+                      "x": 595.2755905511812,
+                      "y": 381.2598425196851
+                    },
+                    "rotation": 0,
+                    "kind": "folio"
+                  },
+                  {
+                    "text": "1",
+                    "at": {
+                      "x": 325.98425196850405,
+                      "y": 248.03149606299215
+                    },
+                    "rotation": 180,
+                    "kind": "folio"
+                  }
+                ]
+              },
+              "yield_per_sheet": 3,
+              "run_length": 34
+            },
+            "issues": []
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "stats"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "stats",
+            "stats": {
+              "sheets": 1,
+              "plates": 1,
+              "sides": 1,
+              "utilization": 0.1875,
+              "waste_area": 470060.14012028027,
+              "cuts": 9,
+              "blank_pages": 0,
+              "signatures": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "signature_plan"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "signature_plan",
+            "signatures": [],
+            "spines": []
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "cut_plans"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "cut_plans",
+            "plans": [
+              {
+                "sheets": [
+                  {
+                    "layout": "00000000-0000-0000-0000-000000000064",
+                    "index": 0
+                  }
+                ],
+                "cuts": [
+                  {
+                    "number": 1,
+                    "line": {
+                      "from": {
+                        "x": 0.0,
+                        "y": 177.16535433070868
+                      },
+                      "to": {
+                        "x": 907.0866141732284,
+                        "y": 177.16535433070868
+                      }
+                    },
+                    "measure": 460.62992125984255,
+                    "turned": false,
+                    "waste": true
+                  },
+                  {
+                    "number": 2,
+                    "line": {
+                      "from": {
+                        "x": 0.0,
+                        "y": 460.62992125984255
+                      },
+                      "to": {
+                        "x": 907.0866141732284,
+                        "y": 460.62992125984255
+                      }
+                    },
+                    "measure": 177.16535433070868,
+                    "turned": false,
+                    "waste": true
+                  },
+                  {
+                    "number": 3,
+                    "line": {
+                      "from": {
+                        "x": 198.42519685039375,
+                        "y": 177.16535433070868
+                      },
+                      "to": {
+                        "x": 198.42519685039375,
+                        "y": 460.62992125984255
+                      }
+                    },
+                    "measure": 708.6614173228347,
+                    "turned": true,
+                    "waste": true
+                  },
+                  {
+                    "number": 4,
+                    "line": {
+                      "from": {
+                        "x": 722.8346456692914,
+                        "y": 177.16535433070868
+                      },
+                      "to": {
+                        "x": 722.8346456692914,
+                        "y": 460.62992125984255
+                      }
+                    },
+                    "measure": 184.25196850393706,
+                    "turned": false,
+                    "waste": true
+                  },
+                  {
+                    "number": 5,
+                    "line": {
+                      "from": {
+                        "x": 453.5433070866143,
+                        "y": 177.16535433070868
+                      },
+                      "to": {
+                        "x": 453.5433070866143,
+                        "y": 460.62992125984255
+                      }
+                    },
+                    "measure": 269.2913385826771,
+                    "turned": false,
+                    "waste": false
+                  },
+                  {
+                    "number": 6,
+                    "line": {
+                      "from": {
+                        "x": 467.71653543307093,
+                        "y": 177.16535433070868
+                      },
+                      "to": {
+                        "x": 467.71653543307093,
+                        "y": 460.62992125984255
+                      }
+                    },
+                    "measure": 255.11811023622045,
+                    "turned": false,
+                    "waste": true
+                  },
+                  {
+                    "number": 7,
+                    "line": {
+                      "from": {
+                        "x": 198.42519685039375,
+                        "y": 318.8976377952756
+                      },
+                      "to": {
+                        "x": 453.5433070866143,
+                        "y": 318.8976377952756
+                      }
+                    },
+                    "measure": 141.73228346456693,
+                    "turned": true,
+                    "waste": false
+                  },
+                  {
+                    "number": 8,
+                    "line": {
+                      "from": {
+                        "x": 467.71653543307093,
+                        "y": 310.3937007874016
+                      },
+                      "to": {
+                        "x": 722.8346456692914,
+                        "y": 310.3937007874016
+                      }
+                    },
+                    "measure": 150.23622047244095,
+                    "turned": false,
+                    "waste": true
+                  },
+                  {
+                    "number": 9,
+                    "line": {
+                      "from": {
+                        "x": 467.71653543307093,
+                        "y": 452.12598425196853
+                      },
+                      "to": {
+                        "x": 722.8346456692914,
+                        "y": 452.12598425196853
+                      }
+                    },
+                    "measure": 8.503937007874015,
+                    "turned": false,
+                    "waste": true
+                  }
+                ],
+                "turns": 2
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "gang_plans"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "gang_plans",
+            "plans": []
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "history"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "history",
+            "items": [],
+            "cursor": 0,
+            "dropped": 0
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_settings"
+      },
+      "result": {
+        "Ok": {
+          "kind": "settings",
+          "settings": {
+            "theme": "dark",
+            "accent": {
+              "dark": "light_blue",
+              "light": "dark_blue"
+            },
+            "density": "standard",
+            "ui_scale": 1.0,
+            "units": "mm",
+            "keymap": "standard",
+            "ruler_origin": {
+              "box": "sheet",
+              "corner": "bottom_left"
+            },
+            "check_before_export": true,
+            "history_memory_mb": 256,
+            "render_cache_mb": 512,
+            "disk_cache_mb": 2048,
+            "update_check": false
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "update_view",
+        "params": {
+          "doc": 1,
+          "change": {
+            "kind": "select_similar",
+            "to": "overrides"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "view",
+          "view": {
+            "selection": [
+              {
+                "kind": "slot",
+                "layout": "00000000-0000-0000-0000-000000000064",
+                "sheet": 0,
+                "slot": {
+                  "side": "front",
+                  "index": 1
+                }
+              },
+              {
+                "kind": "slot",
+                "layout": "00000000-0000-0000-0000-000000000064",
+                "sheet": 0,
+                "slot": {
+                  "side": "front",
+                  "index": 2
+                }
+              }
+            ],
+            "active_layout": "00000000-0000-0000-0000-000000000064",
+            "active_sheet": 0,
+            "active_side": "front",
+            "tool": "select"
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "view_changed",
+          "doc": 1,
+          "view": {
+            "selection": [
+              {
+                "kind": "slot",
+                "layout": "00000000-0000-0000-0000-000000000064",
+                "sheet": 0,
+                "slot": {
+                  "side": "front",
+                  "index": 1
+                }
+              },
+              {
+                "kind": "slot",
+                "layout": "00000000-0000-0000-0000-000000000064",
+                "sheet": 0,
+                "slot": {
+                  "side": "front",
+                  "index": 2
+                }
+              }
+            ],
+            "active_layout": "00000000-0000-0000-0000-000000000064",
+            "active_sheet": 0,
+            "active_side": "front",
+            "tool": "select"
+          }
+        }
+      ]
+    },
+    {
+      "request": {
+        "method": "dispatch",
+        "params": {
+          "doc": 1,
+          "command": {
+            "op": "clear_slot_overrides",
+            "layout": "00000000-0000-0000-0000-000000000064",
+            "slots": [
+              {
+                "side": "front",
+                "index": 1
+              }
+            ]
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "done",
+          "revision": 2
+        }
+      },
+      "events": [
+        {
+          "event": "job_changed",
+          "doc": 1,
+          "job_id": "00000000-0000-0000-0000-00005000000e",
+          "revision": 2,
+          "changes": {
+            "meta": false,
+            "sources": false,
+            "pages": [],
+            "page_order": false,
+            "products": false,
+            "layouts": [
+              "00000000-0000-0000-0000-000000000064"
+            ],
+            "layout_order": false,
+            "settings": false
+          }
+        },
+        {
+          "event": "imposed_changed",
+          "doc": 1,
+          "revision": 2,
+          "layouts": [
+            "00000000-0000-0000-0000-000000000064"
+          ],
+          "sheets": 1
+        }
+      ]
+    },
+    {
+      "request": {
+        "method": "dispatch",
+        "params": {
+          "doc": 1,
+          "command": {
+            "op": "clear_slot_overrides",
+            "layout": "00000000-0000-0000-0000-000000000064"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "done",
+          "revision": 3
+        }
+      },
+      "events": [
+        {
+          "event": "job_changed",
+          "doc": 1,
+          "job_id": "00000000-0000-0000-0000-00005000000e",
+          "revision": 3,
+          "changes": {
+            "meta": false,
+            "sources": false,
+            "pages": [],
+            "page_order": false,
+            "products": false,
+            "layouts": [
+              "00000000-0000-0000-0000-000000000064"
+            ],
+            "layout_order": false,
+            "settings": false
+          }
+        },
+        {
+          "event": "imposed_changed",
+          "doc": 1,
+          "revision": 3,
+          "layouts": [
+            "00000000-0000-0000-0000-000000000064"
+          ],
+          "sheets": 1
+        }
+      ]
+    }
+  ]
+}

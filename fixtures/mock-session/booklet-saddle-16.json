@@ -1,0 +1,4342 @@
+{
+  "name": "booklet-saddle-16",
+  "description": "A5-Broschüre, Rückstichheftung, 16 Seiten, Schön- und Widerdruck, Markensatz Standard",
+  "exchanges": [
+    {
+      "request": {
+        "method": "get_view",
+        "params": {
+          "doc": 1
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "view",
+          "view": {
+            "selection": [],
+            "active_layout": "00000000-0000-0000-0000-000000000064",
+            "active_sheet": 0,
+            "active_side": "front",
+            "tool": "select"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "meta"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "meta",
+            "meta": {
+              "name": "Broschüre A5, 16 Seiten",
+              "customer": "",
+              "order_number": "",
+              "notes": "",
+              "tags": []
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "job"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "job",
+            "job": {
+              "schema_version": 1,
+              "id": "00000000-0000-0000-0000-000050000011",
+              "meta": {
+                "name": "Broschüre A5, 16 Seiten",
+                "customer": "",
+                "order_number": "",
+                "notes": "",
+                "tags": []
+              },
+              "sources": [
+                {
+                  "id": "00000000-0000-0000-0000-000000000001",
+                  "kind": "pdf",
+                  "path_abs": "/test/source.pdf",
+                  "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+                  "size": 1,
+                  "page_count": 16,
+                  "status": "ok"
+                }
+              ],
+              "pages": [
+                {
+                  "id": "00000000-0000-0000-0000-0000000003e8",
+                  "kind": {
+                    "kind": "content",
+                    "source": "00000000-0000-0000-0000-000000000001",
+                    "page_index": 0
+                  },
+                  "adjust": {
+                    "rotate": 0,
+                    "scale": {
+                      "kind": "none"
+                    },
+                    "offset": {
+                      "x": "0pt",
+                      "y": "0pt"
+                    },
+                    "anchor": "center",
+                    "trim_source": {
+                      "kind": "trim"
+                    },
+                    "bleed_source": {
+                      "kind": "from_bleed_box"
+                    },
+                    "mirror": false,
+                    "skip_output": false
+                  }
+                },
+                {
+                  "id": "00000000-0000-0000-0000-0000000003e9",
+                  "kind": {
+                    "kind": "content",
+                    "source": "00000000-0000-0000-0000-000000000001",
+                    "page_index": 1
+                  },
+                  "adjust": {
+                    "rotate": 0,
+                    "scale": {
+                      "kind": "none"
+                    },
+                    "offset": {
+                      "x": "0pt",
+                      "y": "0pt"
+                    },
+                    "anchor": "center",
+                    "trim_source": {
+                      "kind": "trim"
+                    },
+                    "bleed_source": {
+                      "kind": "from_bleed_box"
+                    },
+                    "mirror": false,
+                    "skip_output": false
+                  }
+                },
+                {
+                  "id": "00000000-0000-0000-0000-0000000003ea",
+                  "kind": {
+                    "kind": "content",
+                    "source": "00000000-0000-0000-0000-000000000001",
+                    "page_index": 2
+                  },
+                  "adjust": {
+                    "rotate": 0,
+                    "scale": {
+                      "kind": "none"
+                    },
+                    "offset": {
+                      "x": "0pt",
+                      "y": "0pt"
+                    },
+                    "anchor": "center",
+                    "trim_source": {
+                      "kind": "trim"
+                    },
+                    "bleed_source": {
+                      "kind": "from_bleed_box"
+                    },
+                    "mirror": false,
+                    "skip_output": false
+                  }
+                },
+                {
+                  "id": "00000000-0000-0000-0000-0000000003eb",
+                  "kind": {
+                    "kind": "content",
+                    "source": "00000000-0000-0000-0000-000000000001",
+                    "page_index": 3
+                  },
+                  "adjust": {
+                    "rotate": 0,
+                    "scale": {
+                      "kind": "none"
+                    },
+                    "offset": {
+                      "x": "0pt",
+                      "y": "0pt"
+                    },
+                    "anchor": "center",
+                    "trim_source": {
+                      "kind": "trim"
+                    },
+                    "bleed_source": {
+                      "kind": "from_bleed_box"
+                    },
+                    "mirror": false,
+                    "skip_output": false
+                  }
+                },
+                {
+                  "id": "00000000-0000-0000-0000-0000000003ec",
+                  "kind": {
+                    "kind": "content",
+                    "source": "00000000-0000-0000-0000-000000000001",
+                    "page_index": 4
+                  },
+                  "adjust": {
+                    "rotate": 0,
+                    "scale": {
+                      "kind": "none"
+                    },
+                    "offset": {
+                      "x": "0pt",
+                      "y": "0pt"
+                    },
+                    "anchor": "center",
+                    "trim_source": {
+                      "kind": "trim"
+                    },
+                    "bleed_source": {
+                      "kind": "from_bleed_box"
+                    },
+                    "mirror": false,
+                    "skip_output": false
+                  }
+                },
+                {
+                  "id": "00000000-0000-0000-0000-0000000003ed",
+                  "kind": {
+                    "kind": "content",
+                    "source": "00000000-0000-0000-0000-000000000001",
+                    "page_index": 5
+                  },
+                  "adjust": {
+                    "rotate": 0,
+                    "scale": {
+                      "kind": "none"
+                    },
+                    "offset": {
+                      "x": "0pt",
+                      "y": "0pt"
+                    },
+                    "anchor": "center",
+                    "trim_source": {
+                      "kind": "trim"
+                    },
+                    "bleed_source": {
+                      "kind": "from_bleed_box"
+                    },
+                    "mirror": false,
+                    "skip_output": false
+                  }
+                },
+                {
+                  "id": "00000000-0000-0000-0000-0000000003ee",
+                  "kind": {
+                    "kind": "content",
+                    "source": "00000000-0000-0000-0000-000000000001",
+                    "page_index": 6
+                  },
+                  "adjust": {
+                    "rotate": 0,
+                    "scale": {
+                      "kind": "none"
+                    },
+                    "offset": {
+                      "x": "0pt",
+                      "y": "0pt"
+                    },
+                    "anchor": "center",
+                    "trim_source": {
+                      "kind": "trim"
+                    },
+                    "bleed_source": {
+                      "kind": "from_bleed_box"
+                    },
+                    "mirror": false,
+                    "skip_output": false
+                  }
+                },
+                {
+                  "id": "00000000-0000-0000-0000-0000000003ef",
+                  "kind": {
+                    "kind": "content",
+                    "source": "00000000-0000-0000-0000-000000000001",
+                    "page_index": 7
+                  },
+                  "adjust": {
+                    "rotate": 0,
+                    "scale": {
+                      "kind": "none"
+                    },
+                    "offset": {
+                      "x": "0pt",
+                      "y": "0pt"
+                    },
+                    "anchor": "center",
+                    "trim_source": {
+                      "kind": "trim"
+                    },
+                    "bleed_source": {
+                      "kind": "from_bleed_box"
+                    },
+                    "mirror": false,
+                    "skip_output": false
+                  }
+                },
+                {
+                  "id": "00000000-0000-0000-0000-0000000003f0",
+                  "kind": {
+                    "kind": "content",
+                    "source": "00000000-0000-0000-0000-000000000001",
+                    "page_index": 8
+                  },
+                  "adjust": {
+                    "rotate": 0,
+                    "scale": {
+                      "kind": "none"
+                    },
+                    "offset": {
+                      "x": "0pt",
+                      "y": "0pt"
+                    },
+                    "anchor": "center",
+                    "trim_source": {
+                      "kind": "trim"
+                    },
+                    "bleed_source": {
+                      "kind": "from_bleed_box"
+                    },
+                    "mirror": false,
+                    "skip_output": false
+                  }
+                },
+                {
+                  "id": "00000000-0000-0000-0000-0000000003f1",
+                  "kind": {
+                    "kind": "content",
+                    "source": "00000000-0000-0000-0000-000000000001",
+                    "page_index": 9
+                  },
+                  "adjust": {
+                    "rotate": 0,
+                    "scale": {
+                      "kind": "none"
+                    },
+                    "offset": {
+                      "x": "0pt",
+                      "y": "0pt"
+                    },
+                    "anchor": "center",
+                    "trim_source": {
+                      "kind": "trim"
+                    },
+                    "bleed_source": {
+                      "kind": "from_bleed_box"
+                    },
+                    "mirror": false,
+                    "skip_output": false
+                  }
+                },
+                {
+                  "id": "00000000-0000-0000-0000-0000000003f2",
+                  "kind": {
+                    "kind": "content",
+                    "source": "00000000-0000-0000-0000-000000000001",
+                    "page_index": 10
+                  },
+                  "adjust": {
+                    "rotate": 0,
+                    "scale": {
+                      "kind": "none"
+                    },
+                    "offset": {
+                      "x": "0pt",
+                      "y": "0pt"
+                    },
+                    "anchor": "center",
+                    "trim_source": {
+                      "kind": "trim"
+                    },
+                    "bleed_source": {
+                      "kind": "from_bleed_box"
+                    },
+                    "mirror": false,
+                    "skip_output": false
+                  }
+                },
+                {
+                  "id": "00000000-0000-0000-0000-0000000003f3",
+                  "kind": {
+                    "kind": "content",
+                    "source": "00000000-0000-0000-0000-000000000001",
+                    "page_index": 11
+                  },
+                  "adjust": {
+                    "rotate": 0,
+                    "scale": {
+                      "kind": "none"
+                    },
+                    "offset": {
+                      "x": "0pt",
+                      "y": "0pt"
+                    },
+                    "anchor": "center",
+                    "trim_source": {
+                      "kind": "trim"
+                    },
+                    "bleed_source": {
+                      "kind": "from_bleed_box"
+                    },
+                    "mirror": false,
+                    "skip_output": false
+                  }
+                },
+                {
+                  "id": "00000000-0000-0000-0000-0000000003f4",
+                  "kind": {
+                    "kind": "content",
+                    "source": "00000000-0000-0000-0000-000000000001",
+                    "page_index": 12
+                  },
+                  "adjust": {
+                    "rotate": 0,
+                    "scale": {
+                      "kind": "none"
+                    },
+                    "offset": {
+                      "x": "0pt",
+                      "y": "0pt"
+                    },
+                    "anchor": "center",
+                    "trim_source": {
+                      "kind": "trim"
+                    },
+                    "bleed_source": {
+                      "kind": "from_bleed_box"
+                    },
+                    "mirror": false,
+                    "skip_output": false
+                  }
+                },
+                {
+                  "id": "00000000-0000-0000-0000-0000000003f5",
+                  "kind": {
+                    "kind": "content",
+                    "source": "00000000-0000-0000-0000-000000000001",
+                    "page_index": 13
+                  },
+                  "adjust": {
+                    "rotate": 0,
+                    "scale": {
+                      "kind": "none"
+                    },
+                    "offset": {
+                      "x": "0pt",
+                      "y": "0pt"
+                    },
+                    "anchor": "center",
+                    "trim_source": {
+                      "kind": "trim"
+                    },
+                    "bleed_source": {
+                      "kind": "from_bleed_box"
+                    },
+                    "mirror": false,
+                    "skip_output": false
+                  }
+                },
+                {
+                  "id": "00000000-0000-0000-0000-0000000003f6",
+                  "kind": {
+                    "kind": "content",
+                    "source": "00000000-0000-0000-0000-000000000001",
+                    "page_index": 14
+                  },
+                  "adjust": {
+                    "rotate": 0,
+                    "scale": {
+                      "kind": "none"
+                    },
+                    "offset": {
+                      "x": "0pt",
+                      "y": "0pt"
+                    },
+                    "anchor": "center",
+                    "trim_source": {
+                      "kind": "trim"
+                    },
+                    "bleed_source": {
+                      "kind": "from_bleed_box"
+                    },
+                    "mirror": false,
+                    "skip_output": false
+                  }
+                },
+                {
+                  "id": "00000000-0000-0000-0000-0000000003f7",
+                  "kind": {
+                    "kind": "content",
+                    "source": "00000000-0000-0000-0000-000000000001",
+                    "page_index": 15
+                  },
+                  "adjust": {
+                    "rotate": 0,
+                    "scale": {
+                      "kind": "none"
+                    },
+                    "offset": {
+                      "x": "0pt",
+                      "y": "0pt"
+                    },
+                    "anchor": "center",
+                    "trim_source": {
+                      "kind": "trim"
+                    },
+                    "bleed_source": {
+                      "kind": "from_bleed_box"
+                    },
+                    "mirror": false,
+                    "skip_output": false
+                  }
+                }
+              ],
+              "products": [
+                {
+                  "id": "00000000-0000-0000-0000-000000000002",
+                  "name": "Produkt",
+                  "kind": {
+                    "kind": "bound"
+                  },
+                  "finished_size": {
+                    "kind": "from_pages"
+                  },
+                  "binding": {
+                    "kind": "saddle_stitch",
+                    "lip": "0mm"
+                  },
+                  "reading_direction": "ltr",
+                  "spine": {
+                    "kind": "auto",
+                    "allowance": "0pt"
+                  },
+                  "parts": [
+                    {
+                      "id": "00000000-0000-0000-0000-000000000003",
+                      "name": "Inhalt",
+                      "kind": "body",
+                      "pages": [
+                        "00000000-0000-0000-0000-0000000003e8",
+                        "00000000-0000-0000-0000-0000000003e9",
+                        "00000000-0000-0000-0000-0000000003ea",
+                        "00000000-0000-0000-0000-0000000003eb",
+                        "00000000-0000-0000-0000-0000000003ec",
+                        "00000000-0000-0000-0000-0000000003ed",
+                        "00000000-0000-0000-0000-0000000003ee",
+                        "00000000-0000-0000-0000-0000000003ef",
+                        "00000000-0000-0000-0000-0000000003f0",
+                        "00000000-0000-0000-0000-0000000003f1",
+                        "00000000-0000-0000-0000-0000000003f2",
+                        "00000000-0000-0000-0000-0000000003f3",
+                        "00000000-0000-0000-0000-0000000003f4",
+                        "00000000-0000-0000-0000-0000000003f5",
+                        "00000000-0000-0000-0000-0000000003f6",
+                        "00000000-0000-0000-0000-0000000003f7"
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "layouts": [
+                {
+                  "id": "00000000-0000-0000-0000-000000000064",
+                  "name": "Layout 0",
+                  "parts": [
+                    "00000000-0000-0000-0000-000000000003"
+                  ],
+                  "sheet": {
+                    "orientation": "landscape",
+                    "sheet_size": {
+                      "kind": "fixed",
+                      "size": {
+                        "w": "700mm",
+                        "h": "500mm"
+                      }
+                    },
+                    "work_style": "work_and_back",
+                    "grain": "short",
+                    "gripper": "0pt",
+                    "side_lay": "left"
+                  },
+                  "generator": {
+                    "kind": "signature",
+                    "scheme": "fold.f8",
+                    "n_up": {
+                      "cols": 1,
+                      "rows": 1
+                    },
+                    "block_content": "successive",
+                    "collect": "inserting",
+                    "sheets_per_section": "auto",
+                    "signature_plan": {
+                      "kind": "auto"
+                    },
+                    "cell": {
+                      "trim_head": "3mm",
+                      "trim_foot": "4mm",
+                      "trim_face": "5mm",
+                      "spine": "0pt",
+                      "milling": "0pt",
+                      "lip": "0pt",
+                      "lip_side": "front",
+                      "bleed": {
+                        "source": {
+                          "kind": "from_page"
+                        }
+                      },
+                      "cut_gutter_h": "0pt",
+                      "cut_gutter_v": "0pt",
+                      "orientation_policy": "auto"
+                    }
+                  },
+                  "assignment": {
+                    "rules": []
+                  },
+                  "marks": [],
+                  "gutters": {
+                    "between_columns": "0pt",
+                    "between_rows": "0pt"
+                  },
+                  "creep": {
+                    "method": {
+                      "kind": "off"
+                    },
+                    "amount": {
+                      "kind": "from_paper",
+                      "factor": 1.0,
+                      "model": "linear"
+                    }
+                  },
+                  "alignment": {
+                    "kind": "center"
+                  },
+                  "overrides": []
+                }
+              ],
+              "mark_sets": [
+                "markset.standard"
+              ],
+              "output": {
+                "standard": "pdf_x4",
+                "file_name": "{job.name}.pdf",
+                "split": "single",
+                "marks_layer": true,
+                "separate_variable_data": false
+              },
+              "exports": {},
+              "overrides": {
+                "fold_schemes": {
+                  "fold.f8": {
+                    "id": "fold.f8",
+                    "name": "fold.f8",
+                    "pages": 8,
+                    "grid": {
+                      "cols": 2,
+                      "rows": 2
+                    },
+                    "folds": [
+                      {
+                        "axis": "h",
+                        "at": {
+                          "kind": "fraction",
+                          "value": 0.5
+                        },
+                        "direction": "under",
+                        "which": "second"
+                      },
+                      {
+                        "axis": "v",
+                        "at": {
+                          "kind": "fraction",
+                          "value": 0.5
+                        },
+                        "direction": "under",
+                        "which": "first"
+                      }
+                    ],
+                    "panels": []
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "sources"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "sources",
+            "sources": [
+              {
+                "id": "00000000-0000-0000-0000-000000000001",
+                "kind": "pdf",
+                "path_abs": "/test/source.pdf",
+                "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+                "size": 1,
+                "page_count": 16,
+                "status": "ok"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "pages",
+            "start": 0,
+            "count": 1000
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "pages",
+            "total": 16,
+            "start": 0,
+            "pages": [
+              {
+                "id": "00000000-0000-0000-0000-0000000003e8",
+                "kind": {
+                  "kind": "content",
+                  "source": "00000000-0000-0000-0000-000000000001",
+                  "page_index": 0
+                },
+                "adjust": {
+                  "rotate": 0,
+                  "scale": {
+                    "kind": "none"
+                  },
+                  "offset": {
+                    "x": "0pt",
+                    "y": "0pt"
+                  },
+                  "anchor": "center",
+                  "trim_source": {
+                    "kind": "trim"
+                  },
+                  "bleed_source": {
+                    "kind": "from_bleed_box"
+                  },
+                  "mirror": false,
+                  "skip_output": false
+                }
+              },
+              {
+                "id": "00000000-0000-0000-0000-0000000003e9",
+                "kind": {
+                  "kind": "content",
+                  "source": "00000000-0000-0000-0000-000000000001",
+                  "page_index": 1
+                },
+                "adjust": {
+                  "rotate": 0,
+                  "scale": {
+                    "kind": "none"
+                  },
+                  "offset": {
+                    "x": "0pt",
+                    "y": "0pt"
+                  },
+                  "anchor": "center",
+                  "trim_source": {
+                    "kind": "trim"
+                  },
+                  "bleed_source": {
+                    "kind": "from_bleed_box"
+                  },
+                  "mirror": false,
+                  "skip_output": false
+                }
+              },
+              {
+                "id": "00000000-0000-0000-0000-0000000003ea",
+                "kind": {
+                  "kind": "content",
+                  "source": "00000000-0000-0000-0000-000000000001",
+                  "page_index": 2
+                },
+                "adjust": {
+                  "rotate": 0,
+                  "scale": {
+                    "kind": "none"
+                  },
+                  "offset": {
+                    "x": "0pt",
+                    "y": "0pt"
+                  },
+                  "anchor": "center",
+                  "trim_source": {
+                    "kind": "trim"
+                  },
+                  "bleed_source": {
+                    "kind": "from_bleed_box"
+                  },
+                  "mirror": false,
+                  "skip_output": false
+                }
+              },
+              {
+                "id": "00000000-0000-0000-0000-0000000003eb",
+                "kind": {
+                  "kind": "content",
+                  "source": "00000000-0000-0000-0000-000000000001",
+                  "page_index": 3
+                },
+                "adjust": {
+                  "rotate": 0,
+                  "scale": {
+                    "kind": "none"
+                  },
+                  "offset": {
+                    "x": "0pt",
+                    "y": "0pt"
+                  },
+                  "anchor": "center",
+                  "trim_source": {
+                    "kind": "trim"
+                  },
+                  "bleed_source": {
+                    "kind": "from_bleed_box"
+                  },
+                  "mirror": false,
+                  "skip_output": false
+                }
+              },
+              {
+                "id": "00000000-0000-0000-0000-0000000003ec",
+                "kind": {
+                  "kind": "content",
+                  "source": "00000000-0000-0000-0000-000000000001",
+                  "page_index": 4
+                },
+                "adjust": {
+                  "rotate": 0,
+                  "scale": {
+                    "kind": "none"
+                  },
+                  "offset": {
+                    "x": "0pt",
+                    "y": "0pt"
+                  },
+                  "anchor": "center",
+                  "trim_source": {
+                    "kind": "trim"
+                  },
+                  "bleed_source": {
+                    "kind": "from_bleed_box"
+                  },
+                  "mirror": false,
+                  "skip_output": false
+                }
+              },
+              {
+                "id": "00000000-0000-0000-0000-0000000003ed",
+                "kind": {
+                  "kind": "content",
+                  "source": "00000000-0000-0000-0000-000000000001",
+                  "page_index": 5
+                },
+                "adjust": {
+                  "rotate": 0,
+                  "scale": {
+                    "kind": "none"
+                  },
+                  "offset": {
+                    "x": "0pt",
+                    "y": "0pt"
+                  },
+                  "anchor": "center",
+                  "trim_source": {
+                    "kind": "trim"
+                  },
+                  "bleed_source": {
+                    "kind": "from_bleed_box"
+                  },
+                  "mirror": false,
+                  "skip_output": false
+                }
+              },
+              {
+                "id": "00000000-0000-0000-0000-0000000003ee",
+                "kind": {
+                  "kind": "content",
+                  "source": "00000000-0000-0000-0000-000000000001",
+                  "page_index": 6
+                },
+                "adjust": {
+                  "rotate": 0,
+                  "scale": {
+                    "kind": "none"
+                  },
+                  "offset": {
+                    "x": "0pt",
+                    "y": "0pt"
+                  },
+                  "anchor": "center",
+                  "trim_source": {
+                    "kind": "trim"
+                  },
+                  "bleed_source": {
+                    "kind": "from_bleed_box"
+                  },
+                  "mirror": false,
+                  "skip_output": false
+                }
+              },
+              {
+                "id": "00000000-0000-0000-0000-0000000003ef",
+                "kind": {
+                  "kind": "content",
+                  "source": "00000000-0000-0000-0000-000000000001",
+                  "page_index": 7
+                },
+                "adjust": {
+                  "rotate": 0,
+                  "scale": {
+                    "kind": "none"
+                  },
+                  "offset": {
+                    "x": "0pt",
+                    "y": "0pt"
+                  },
+                  "anchor": "center",
+                  "trim_source": {
+                    "kind": "trim"
+                  },
+                  "bleed_source": {
+                    "kind": "from_bleed_box"
+                  },
+                  "mirror": false,
+                  "skip_output": false
+                }
+              },
+              {
+                "id": "00000000-0000-0000-0000-0000000003f0",
+                "kind": {
+                  "kind": "content",
+                  "source": "00000000-0000-0000-0000-000000000001",
+                  "page_index": 8
+                },
+                "adjust": {
+                  "rotate": 0,
+                  "scale": {
+                    "kind": "none"
+                  },
+                  "offset": {
+                    "x": "0pt",
+                    "y": "0pt"
+                  },
+                  "anchor": "center",
+                  "trim_source": {
+                    "kind": "trim"
+                  },
+                  "bleed_source": {
+                    "kind": "from_bleed_box"
+                  },
+                  "mirror": false,
+                  "skip_output": false
+                }
+              },
+              {
+                "id": "00000000-0000-0000-0000-0000000003f1",
+                "kind": {
+                  "kind": "content",
+                  "source": "00000000-0000-0000-0000-000000000001",
+                  "page_index": 9
+                },
+                "adjust": {
+                  "rotate": 0,
+                  "scale": {
+                    "kind": "none"
+                  },
+                  "offset": {
+                    "x": "0pt",
+                    "y": "0pt"
+                  },
+                  "anchor": "center",
+                  "trim_source": {
+                    "kind": "trim"
+                  },
+                  "bleed_source": {
+                    "kind": "from_bleed_box"
+                  },
+                  "mirror": false,
+                  "skip_output": false
+                }
+              },
+              {
+                "id": "00000000-0000-0000-0000-0000000003f2",
+                "kind": {
+                  "kind": "content",
+                  "source": "00000000-0000-0000-0000-000000000001",
+                  "page_index": 10
+                },
+                "adjust": {
+                  "rotate": 0,
+                  "scale": {
+                    "kind": "none"
+                  },
+                  "offset": {
+                    "x": "0pt",
+                    "y": "0pt"
+                  },
+                  "anchor": "center",
+                  "trim_source": {
+                    "kind": "trim"
+                  },
+                  "bleed_source": {
+                    "kind": "from_bleed_box"
+                  },
+                  "mirror": false,
+                  "skip_output": false
+                }
+              },
+              {
+                "id": "00000000-0000-0000-0000-0000000003f3",
+                "kind": {
+                  "kind": "content",
+                  "source": "00000000-0000-0000-0000-000000000001",
+                  "page_index": 11
+                },
+                "adjust": {
+                  "rotate": 0,
+                  "scale": {
+                    "kind": "none"
+                  },
+                  "offset": {
+                    "x": "0pt",
+                    "y": "0pt"
+                  },
+                  "anchor": "center",
+                  "trim_source": {
+                    "kind": "trim"
+                  },
+                  "bleed_source": {
+                    "kind": "from_bleed_box"
+                  },
+                  "mirror": false,
+                  "skip_output": false
+                }
+              },
+              {
+                "id": "00000000-0000-0000-0000-0000000003f4",
+                "kind": {
+                  "kind": "content",
+                  "source": "00000000-0000-0000-0000-000000000001",
+                  "page_index": 12
+                },
+                "adjust": {
+                  "rotate": 0,
+                  "scale": {
+                    "kind": "none"
+                  },
+                  "offset": {
+                    "x": "0pt",
+                    "y": "0pt"
+                  },
+                  "anchor": "center",
+                  "trim_source": {
+                    "kind": "trim"
+                  },
+                  "bleed_source": {
+                    "kind": "from_bleed_box"
+                  },
+                  "mirror": false,
+                  "skip_output": false
+                }
+              },
+              {
+                "id": "00000000-0000-0000-0000-0000000003f5",
+                "kind": {
+                  "kind": "content",
+                  "source": "00000000-0000-0000-0000-000000000001",
+                  "page_index": 13
+                },
+                "adjust": {
+                  "rotate": 0,
+                  "scale": {
+                    "kind": "none"
+                  },
+                  "offset": {
+                    "x": "0pt",
+                    "y": "0pt"
+                  },
+                  "anchor": "center",
+                  "trim_source": {
+                    "kind": "trim"
+                  },
+                  "bleed_source": {
+                    "kind": "from_bleed_box"
+                  },
+                  "mirror": false,
+                  "skip_output": false
+                }
+              },
+              {
+                "id": "00000000-0000-0000-0000-0000000003f6",
+                "kind": {
+                  "kind": "content",
+                  "source": "00000000-0000-0000-0000-000000000001",
+                  "page_index": 14
+                },
+                "adjust": {
+                  "rotate": 0,
+                  "scale": {
+                    "kind": "none"
+                  },
+                  "offset": {
+                    "x": "0pt",
+                    "y": "0pt"
+                  },
+                  "anchor": "center",
+                  "trim_source": {
+                    "kind": "trim"
+                  },
+                  "bleed_source": {
+                    "kind": "from_bleed_box"
+                  },
+                  "mirror": false,
+                  "skip_output": false
+                }
+              },
+              {
+                "id": "00000000-0000-0000-0000-0000000003f7",
+                "kind": {
+                  "kind": "content",
+                  "source": "00000000-0000-0000-0000-000000000001",
+                  "page_index": 15
+                },
+                "adjust": {
+                  "rotate": 0,
+                  "scale": {
+                    "kind": "none"
+                  },
+                  "offset": {
+                    "x": "0pt",
+                    "y": "0pt"
+                  },
+                  "anchor": "center",
+                  "trim_source": {
+                    "kind": "trim"
+                  },
+                  "bleed_source": {
+                    "kind": "from_bleed_box"
+                  },
+                  "mirror": false,
+                  "skip_output": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "products"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "products",
+            "products": [
+              {
+                "id": "00000000-0000-0000-0000-000000000002",
+                "name": "Produkt",
+                "kind": {
+                  "kind": "bound"
+                },
+                "finished_size": {
+                  "kind": "from_pages"
+                },
+                "binding": {
+                  "kind": "saddle_stitch",
+                  "lip": "0mm"
+                },
+                "reading_direction": "ltr",
+                "spine": {
+                  "kind": "auto",
+                  "allowance": "0pt"
+                },
+                "parts": [
+                  {
+                    "id": "00000000-0000-0000-0000-000000000003",
+                    "name": "Inhalt",
+                    "kind": "body",
+                    "pages": [
+                      "00000000-0000-0000-0000-0000000003e8",
+                      "00000000-0000-0000-0000-0000000003e9",
+                      "00000000-0000-0000-0000-0000000003ea",
+                      "00000000-0000-0000-0000-0000000003eb",
+                      "00000000-0000-0000-0000-0000000003ec",
+                      "00000000-0000-0000-0000-0000000003ed",
+                      "00000000-0000-0000-0000-0000000003ee",
+                      "00000000-0000-0000-0000-0000000003ef",
+                      "00000000-0000-0000-0000-0000000003f0",
+                      "00000000-0000-0000-0000-0000000003f1",
+                      "00000000-0000-0000-0000-0000000003f2",
+                      "00000000-0000-0000-0000-0000000003f3",
+                      "00000000-0000-0000-0000-0000000003f4",
+                      "00000000-0000-0000-0000-0000000003f5",
+                      "00000000-0000-0000-0000-0000000003f6",
+                      "00000000-0000-0000-0000-0000000003f7"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "issues"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "issues",
+            "issues": []
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "imposed"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "imposed",
+            "sheets": [
+              {
+                "id": {
+                  "layout": "00000000-0000-0000-0000-000000000064",
+                  "index": 0
+                },
+                "position": 0,
+                "part": "00000000-0000-0000-0000-000000000003",
+                "index_in_part": 0,
+                "copies": 1,
+                "run_length": 1,
+                "work_style": "work_and_back",
+                "paper_rect": {
+                  "x0": 0.0,
+                  "y0": 0.0,
+                  "x1": 1984.2519685039372,
+                  "y1": 1417.3228346456694
+                },
+                "back": true,
+                "yield_per_sheet": 1,
+                "variable": false,
+                "issues": [
+                  0,
+                  0,
+                  0
+                ]
+              },
+              {
+                "id": {
+                  "layout": "00000000-0000-0000-0000-000000000064",
+                  "index": 1
+                },
+                "position": 1,
+                "part": "00000000-0000-0000-0000-000000000003",
+                "index_in_part": 1,
+                "copies": 1,
+                "run_length": 1,
+                "work_style": "work_and_back",
+                "paper_rect": {
+                  "x0": 0.0,
+                  "y0": 0.0,
+                  "x1": 1984.2519685039372,
+                  "y1": 1417.3228346456694
+                },
+                "back": true,
+                "yield_per_sheet": 1,
+                "variable": false,
+                "issues": [
+                  0,
+                  0,
+                  0
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "sheet",
+            "layout": "00000000-0000-0000-0000-000000000064",
+            "index": 0
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "sheet",
+            "sheet": {
+              "id": {
+                "layout": "00000000-0000-0000-0000-000000000064",
+                "index": 0
+              },
+              "part": "00000000-0000-0000-0000-000000000003",
+              "index_in_part": 0,
+              "copies": 1,
+              "work_style": "work_and_back",
+              "paper_rect": {
+                "x0": 0.0,
+                "y0": 0.0,
+                "x1": 1984.2519685039372,
+                "y1": 1417.3228346456694
+              },
+              "printable_rect": {
+                "x0": 0.0,
+                "y0": 0.0,
+                "x1": 1984.2519685039372,
+                "y1": 1417.3228346456694
+              },
+              "form_rect": {
+                "x0": 558.4251968503937,
+                "y0": 93.54330708661416,
+                "x1": 1425.8267716535433,
+                "y1": 1323.7795275590552
+              },
+              "front": {
+                "placements": [
+                  {
+                    "slot": {
+                      "side": "front",
+                      "index": 0
+                    },
+                    "logical_page": "00000000-0000-0000-0000-0000000003f7",
+                    "source": {
+                      "source": "00000000-0000-0000-0000-000000000001",
+                      "page_index": 15
+                    },
+                    "folio": 16,
+                    "trim_rect": {
+                      "x0": 572.5984251968504,
+                      "y0": 104.88188976377953,
+                      "x1": 992.1259842519686,
+                      "y1": 700.1574803149607
+                    },
+                    "clip": [
+                      {
+                        "op": "move_to",
+                        "to": {
+                          "x": 564.0944881889764,
+                          "y": 96.37795275590551
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 992.1259842519686,
+                          "y": 96.37795275590551
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 992.1259842519686,
+                          "y": 708.6614173228347
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 564.0944881889764,
+                          "y": 708.6614173228347
+                        }
+                      },
+                      {
+                        "op": "close"
+                      }
+                    ],
+                    "ctm": {
+                      "a": 1.0,
+                      "b": 0.0,
+                      "c": 0.0,
+                      "d": 1.0,
+                      "e": 564.0944881889764,
+                      "f": 96.37795275590551
+                    },
+                    "creep_shift": {
+                      "x": 0.0,
+                      "y": 0.0
+                    },
+                    "is_override": false,
+                    "spine": "right"
+                  },
+                  {
+                    "slot": {
+                      "side": "front",
+                      "index": 1
+                    },
+                    "logical_page": "00000000-0000-0000-0000-0000000003e8",
+                    "source": {
+                      "source": "00000000-0000-0000-0000-000000000001",
+                      "page_index": 0
+                    },
+                    "folio": 1,
+                    "trim_rect": {
+                      "x0": 992.1259842519686,
+                      "y0": 104.88188976377953,
+                      "x1": 1411.6535433070867,
+                      "y1": 700.1574803149607
+                    },
+                    "clip": [
+                      {
+                        "op": "move_to",
+                        "to": {
+                          "x": 992.1259842519686,
+                          "y": 96.37795275590551
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 1420.1574803149606,
+                          "y": 96.37795275590551
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 1420.1574803149606,
+                          "y": 708.6614173228347
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 992.1259842519686,
+                          "y": 708.6614173228347
+                        }
+                      },
+                      {
+                        "op": "close"
+                      }
+                    ],
+                    "ctm": {
+                      "a": 1.0,
+                      "b": 0.0,
+                      "c": 0.0,
+                      "d": 1.0,
+                      "e": 983.6220472440946,
+                      "f": 96.37795275590551
+                    },
+                    "creep_shift": {
+                      "x": 0.0,
+                      "y": 0.0
+                    },
+                    "is_override": false,
+                    "spine": "left"
+                  },
+                  {
+                    "slot": {
+                      "side": "front",
+                      "index": 2
+                    },
+                    "logical_page": "00000000-0000-0000-0000-0000000003f4",
+                    "source": {
+                      "source": "00000000-0000-0000-0000-000000000001",
+                      "page_index": 12
+                    },
+                    "folio": 13,
+                    "trim_rect": {
+                      "x0": 572.5984251968504,
+                      "y0": 717.1653543307087,
+                      "x1": 992.1259842519686,
+                      "y1": 1312.4409448818901
+                    },
+                    "clip": [
+                      {
+                        "op": "move_to",
+                        "to": {
+                          "x": 564.0944881889764,
+                          "y": 708.6614173228347
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 992.1259842519686,
+                          "y": 708.6614173228347
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 992.1259842519686,
+                          "y": 1320.9448818897642
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 564.0944881889764,
+                          "y": 1320.9448818897642
+                        }
+                      },
+                      {
+                        "op": "close"
+                      }
+                    ],
+                    "ctm": {
+                      "a": -1.0,
+                      "b": 0.0,
+                      "c": 0.0,
+                      "d": -1.0,
+                      "e": 1000.6299212598426,
+                      "f": 1320.944881889764
+                    },
+                    "creep_shift": {
+                      "x": 0.0,
+                      "y": 0.0
+                    },
+                    "is_override": false,
+                    "head": 180,
+                    "spine": "right"
+                  },
+                  {
+                    "slot": {
+                      "side": "front",
+                      "index": 3
+                    },
+                    "logical_page": "00000000-0000-0000-0000-0000000003eb",
+                    "source": {
+                      "source": "00000000-0000-0000-0000-000000000001",
+                      "page_index": 3
+                    },
+                    "folio": 4,
+                    "trim_rect": {
+                      "x0": 992.1259842519686,
+                      "y0": 717.1653543307087,
+                      "x1": 1411.6535433070867,
+                      "y1": 1312.4409448818901
+                    },
+                    "clip": [
+                      {
+                        "op": "move_to",
+                        "to": {
+                          "x": 992.1259842519686,
+                          "y": 708.6614173228347
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 1420.1574803149608,
+                          "y": 708.6614173228347
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 1420.1574803149608,
+                          "y": 1320.9448818897642
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 992.1259842519686,
+                          "y": 1320.9448818897642
+                        }
+                      },
+                      {
+                        "op": "close"
+                      }
+                    ],
+                    "ctm": {
+                      "a": -1.0,
+                      "b": 0.0,
+                      "c": 0.0,
+                      "d": -1.0,
+                      "e": 1420.1574803149608,
+                      "f": 1320.944881889764
+                    },
+                    "creep_shift": {
+                      "x": 0.0,
+                      "y": 0.0
+                    },
+                    "is_override": false,
+                    "head": 180,
+                    "spine": "left"
+                  }
+                ],
+                "marks": [
+                  {
+                    "origin": {
+                      "kind": "set",
+                      "set": "markset.standard",
+                      "index": 0
+                    },
+                    "overprint": false,
+                    "above_content": true,
+                    "geom": {
+                      "kind": "path",
+                      "path": [
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 549.9212598425197,
+                            "y": 104.88189
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 564.0944881889764,
+                            "y": 104.88189
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 1420.1574803149608,
+                            "y": 104.88189
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 1434.3307086614175,
+                            "y": 104.88189
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 549.9212598425197,
+                            "y": 700.15748
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 564.0944881889764,
+                            "y": 700.15748
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 1420.1574803149608,
+                            "y": 700.15748
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 1434.3307086614175,
+                            "y": 700.15748
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 549.9212598425197,
+                            "y": 717.165354
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 564.0944881889764,
+                            "y": 717.165354
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 1420.1574803149608,
+                            "y": 717.165354
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 1434.3307086614175,
+                            "y": 717.165354
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 549.9212598425197,
+                            "y": 1312.440945
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 564.0944881889764,
+                            "y": 1312.440945
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 1420.1574803149608,
+                            "y": 1312.440945
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 1434.3307086614175,
+                            "y": 1312.440945
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 572.598425,
+                            "y": 82.20472440944881
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 572.598425,
+                            "y": 96.37795275590551
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 572.598425,
+                            "y": 1320.9448818897642
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 572.598425,
+                            "y": 1335.118110236221
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 992.125984,
+                            "y": 82.20472440944881
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 992.125984,
+                            "y": 96.37795175590551
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 992.125984,
+                            "y": 1320.9448828897644
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 992.125984,
+                            "y": 1335.118110236221
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 1411.653543,
+                            "y": 82.20472440944881
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 1411.653543,
+                            "y": 96.37795275590551
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 1411.653543,
+                            "y": 1320.9448818897642
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 1411.653543,
+                            "y": 1335.118110236221
+                          }
+                        }
+                      ],
+                      "stroke": {
+                        "width": 0.25
+                      },
+                      "fill": false,
+                      "color": {
+                        "kind": "registration"
+                      }
+                    },
+                    "crop": true,
+                    "bounds": {
+                      "x0": 549.7962598425197,
+                      "y0": 82.07972440944881,
+                      "x1": 1434.4557086614175,
+                      "y1": 1335.243110236221
+                    }
+                  },
+                  {
+                    "origin": {
+                      "kind": "set",
+                      "set": "markset.standard",
+                      "index": 1
+                    },
+                    "overprint": false,
+                    "above_content": true,
+                    "geom": {
+                      "kind": "path",
+                      "path": [
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 558.4251968503937,
+                            "y": 96.377953
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 564.0944881889764,
+                            "y": 96.377953
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 1420.1574803149606,
+                            "y": 96.377953
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 1425.8267716535433,
+                            "y": 96.377953
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 558.4251968503937,
+                            "y": 708.661417
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 564.0944871889764,
+                            "y": 708.661417
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 1420.1574813149607,
+                            "y": 708.661417
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 1425.8267716535436,
+                            "y": 708.661417
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 558.4251968503937,
+                            "y": 1320.944882
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 564.0944881889764,
+                            "y": 1320.944882
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 1420.1574803149608,
+                            "y": 1320.944882
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 1425.8267716535436,
+                            "y": 1320.944882
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 564.094488,
+                            "y": 90.70866141732283
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 564.094488,
+                            "y": 96.37795275590551
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 564.094488,
+                            "y": 1320.9448818897642
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 564.094488,
+                            "y": 1326.614173228347
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 992.125984,
+                            "y": 90.70866141732283
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 992.125984,
+                            "y": 96.37795175590551
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 992.125984,
+                            "y": 1320.9448828897644
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 992.125984,
+                            "y": 1326.614173228347
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 1420.15748,
+                            "y": 90.70866141732283
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 1420.15748,
+                            "y": 96.37795275590551
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 1420.15748,
+                            "y": 1320.9448818897642
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 1420.15748,
+                            "y": 1326.614173228347
+                          }
+                        }
+                      ],
+                      "stroke": {
+                        "width": 0.25
+                      },
+                      "fill": false,
+                      "color": {
+                        "kind": "registration"
+                      }
+                    },
+                    "bounds": {
+                      "x0": 558.3001968503937,
+                      "y0": 90.58366141732283,
+                      "x1": 1425.9517716535436,
+                      "y1": 1326.739173228347
+                    }
+                  },
+                  {
+                    "origin": {
+                      "kind": "set",
+                      "set": "markset.standard",
+                      "index": 2
+                    },
+                    "overprint": false,
+                    "above_content": true,
+                    "geom": {
+                      "kind": "path",
+                      "path": [
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 547.0866141732283,
+                            "y": 708.661417
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 558.4251968503937,
+                            "y": 708.661417
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 1425.8267716535433,
+                            "y": 708.661417
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 1437.1653543307086,
+                            "y": 708.661417
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 992.125984,
+                            "y": 82.2047244094488
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 992.125984,
+                            "y": 93.54330708661416
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 992.125984,
+                            "y": 1323.7795275590552
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 992.125984,
+                            "y": 1335.1181102362204
+                          }
+                        }
+                      ],
+                      "stroke": {
+                        "width": 0.25,
+                        "dash": [
+                          2.834645669291339,
+                          2.834645669291339
+                        ]
+                      },
+                      "fill": false,
+                      "color": {
+                        "kind": "registration"
+                      }
+                    },
+                    "bounds": {
+                      "x0": 546.9616141732283,
+                      "y0": 82.0797244094488,
+                      "x1": 1437.2903543307086,
+                      "y1": 1335.2431102362204
+                    }
+                  },
+                  {
+                    "origin": {
+                      "kind": "set",
+                      "set": "markset.standard",
+                      "index": 3
+                    },
+                    "overprint": false,
+                    "above_content": true,
+                    "geom": {
+                      "kind": "text",
+                      "runs": [
+                        {
+                          "text": "Broschüre A5, 16 Seiten · Inhalt · Bogen 1/2 · Vorderseite · 2026-06-09",
+                          "origin": {
+                            "x": 0.0,
+                            "y": 1.5
+                          }
+                        }
+                      ],
+                      "font": "Inter",
+                      "size": 6.0,
+                      "color": {
+                        "kind": "registration"
+                      },
+                      "ctm": {
+                        "a": 1.0,
+                        "b": 0.0,
+                        "c": 0.0,
+                        "d": 1.0,
+                        "e": 14.173228346456694,
+                        "f": 5.669291338582678
+                      }
+                    },
+                    "bounds": {
+                      "x0": 14.173228346456694,
+                      "y0": 5.669291338582678,
+                      "x1": 227.17322834645668,
+                      "y1": 11.669291338582678
+                    }
+                  }
+                ],
+                "cut_lines": [
+                  {
+                    "from": {
+                      "x": 572.5984251968504,
+                      "y": 104.88188976377953
+                    },
+                    "to": {
+                      "x": 1411.6535433070867,
+                      "y": 104.88188976377953
+                    }
+                  },
+                  {
+                    "from": {
+                      "x": 572.5984251968504,
+                      "y": 700.1574803149607
+                    },
+                    "to": {
+                      "x": 1411.6535433070867,
+                      "y": 700.1574803149607
+                    }
+                  },
+                  {
+                    "from": {
+                      "x": 572.5984251968504,
+                      "y": 717.1653543307087
+                    },
+                    "to": {
+                      "x": 1411.6535433070867,
+                      "y": 717.1653543307087
+                    }
+                  },
+                  {
+                    "from": {
+                      "x": 572.5984251968504,
+                      "y": 1312.4409448818901
+                    },
+                    "to": {
+                      "x": 1411.6535433070867,
+                      "y": 1312.4409448818901
+                    }
+                  },
+                  {
+                    "from": {
+                      "x": 572.5984251968504,
+                      "y": 104.88188976377953
+                    },
+                    "to": {
+                      "x": 572.5984251968504,
+                      "y": 700.1574803149607
+                    }
+                  },
+                  {
+                    "from": {
+                      "x": 572.5984251968504,
+                      "y": 717.1653543307087
+                    },
+                    "to": {
+                      "x": 572.5984251968504,
+                      "y": 1312.4409448818901
+                    }
+                  },
+                  {
+                    "from": {
+                      "x": 992.1259842519686,
+                      "y": 104.88188976377953
+                    },
+                    "to": {
+                      "x": 992.1259842519686,
+                      "y": 700.1574803149607
+                    }
+                  },
+                  {
+                    "from": {
+                      "x": 992.1259842519686,
+                      "y": 717.1653543307087
+                    },
+                    "to": {
+                      "x": 992.1259842519686,
+                      "y": 1312.4409448818901
+                    }
+                  },
+                  {
+                    "from": {
+                      "x": 1411.6535433070867,
+                      "y": 104.88188976377953
+                    },
+                    "to": {
+                      "x": 1411.6535433070867,
+                      "y": 700.1574803149607
+                    }
+                  },
+                  {
+                    "from": {
+                      "x": 1411.6535433070867,
+                      "y": 717.1653543307087
+                    },
+                    "to": {
+                      "x": 1411.6535433070867,
+                      "y": 1312.4409448818901
+                    }
+                  }
+                ],
+                "fold_lines": [
+                  {
+                    "line": {
+                      "from": {
+                        "x": 558.4251968503937,
+                        "y": 708.6614173228347
+                      },
+                      "to": {
+                        "x": 1425.8267716535433,
+                        "y": 708.6614173228347
+                      }
+                    },
+                    "direction": "under",
+                    "order": 1
+                  },
+                  {
+                    "line": {
+                      "from": {
+                        "x": 992.1259842519686,
+                        "y": 93.54330708661416
+                      },
+                      "to": {
+                        "x": 992.1259842519686,
+                        "y": 708.6614173228347
+                      }
+                    },
+                    "direction": "under",
+                    "order": 2
+                  },
+                  {
+                    "line": {
+                      "from": {
+                        "x": 992.1259842519686,
+                        "y": 708.6614173228347
+                      },
+                      "to": {
+                        "x": 992.1259842519686,
+                        "y": 1323.7795275590552
+                      }
+                    },
+                    "direction": "over",
+                    "order": 2
+                  }
+                ],
+                "labels": [
+                  {
+                    "text": "16",
+                    "at": {
+                      "x": 782.3622047244095,
+                      "y": 402.51968503937013
+                    },
+                    "rotation": 0,
+                    "kind": "folio"
+                  },
+                  {
+                    "text": "1",
+                    "at": {
+                      "x": 1201.8897637795276,
+                      "y": 402.51968503937013
+                    },
+                    "rotation": 0,
+                    "kind": "folio"
+                  },
+                  {
+                    "text": "13",
+                    "at": {
+                      "x": 782.3622047244095,
+                      "y": 1014.8031496062995
+                    },
+                    "rotation": 180,
+                    "kind": "folio"
+                  },
+                  {
+                    "text": "4",
+                    "at": {
+                      "x": 1201.8897637795276,
+                      "y": 1014.8031496062995
+                    },
+                    "rotation": 180,
+                    "kind": "folio"
+                  }
+                ]
+              },
+              "back": {
+                "placements": [
+                  {
+                    "slot": {
+                      "side": "back",
+                      "index": 0
+                    },
+                    "logical_page": "00000000-0000-0000-0000-0000000003f6",
+                    "source": {
+                      "source": "00000000-0000-0000-0000-000000000001",
+                      "page_index": 14
+                    },
+                    "folio": 15,
+                    "trim_rect": {
+                      "x0": 992.1259842519686,
+                      "y0": 104.88188976377953,
+                      "x1": 1411.6535433070867,
+                      "y1": 700.1574803149607
+                    },
+                    "clip": [
+                      {
+                        "op": "move_to",
+                        "to": {
+                          "x": 992.1259842519686,
+                          "y": 96.37795275590551
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 1420.1574803149606,
+                          "y": 96.37795275590551
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 1420.1574803149606,
+                          "y": 708.6614173228347
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 992.1259842519686,
+                          "y": 708.6614173228347
+                        }
+                      },
+                      {
+                        "op": "close"
+                      }
+                    ],
+                    "ctm": {
+                      "a": 1.0,
+                      "b": 0.0,
+                      "c": 0.0,
+                      "d": 1.0,
+                      "e": 983.6220472440946,
+                      "f": 96.37795275590551
+                    },
+                    "creep_shift": {
+                      "x": 0.0,
+                      "y": 0.0
+                    },
+                    "is_override": false,
+                    "spine": "left"
+                  },
+                  {
+                    "slot": {
+                      "side": "back",
+                      "index": 1
+                    },
+                    "logical_page": "00000000-0000-0000-0000-0000000003e9",
+                    "source": {
+                      "source": "00000000-0000-0000-0000-000000000001",
+                      "page_index": 1
+                    },
+                    "folio": 2,
+                    "trim_rect": {
+                      "x0": 572.5984251968505,
+                      "y0": 104.88188976377953,
+                      "x1": 992.1259842519686,
+                      "y1": 700.1574803149607
+                    },
+                    "clip": [
+                      {
+                        "op": "move_to",
+                        "to": {
+                          "x": 564.0944881889765,
+                          "y": 96.37795275590551
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 992.1259842519686,
+                          "y": 96.37795275590551
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 992.1259842519686,
+                          "y": 708.6614173228347
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 564.0944881889765,
+                          "y": 708.6614173228347
+                        }
+                      },
+                      {
+                        "op": "close"
+                      }
+                    ],
+                    "ctm": {
+                      "a": 1.0,
+                      "b": 0.0,
+                      "c": 0.0,
+                      "d": 1.0,
+                      "e": 564.0944881889765,
+                      "f": 96.37795275590551
+                    },
+                    "creep_shift": {
+                      "x": 0.0,
+                      "y": 0.0
+                    },
+                    "is_override": false,
+                    "spine": "right"
+                  },
+                  {
+                    "slot": {
+                      "side": "back",
+                      "index": 2
+                    },
+                    "logical_page": "00000000-0000-0000-0000-0000000003f5",
+                    "source": {
+                      "source": "00000000-0000-0000-0000-000000000001",
+                      "page_index": 13
+                    },
+                    "folio": 14,
+                    "trim_rect": {
+                      "x0": 992.1259842519686,
+                      "y0": 717.1653543307087,
+                      "x1": 1411.6535433070867,
+                      "y1": 1312.4409448818901
+                    },
+                    "clip": [
+                      {
+                        "op": "move_to",
+                        "to": {
+                          "x": 992.1259842519686,
+                          "y": 708.6614173228347
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 1420.1574803149608,
+                          "y": 708.6614173228347
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 1420.1574803149608,
+                          "y": 1320.9448818897642
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 992.1259842519686,
+                          "y": 1320.9448818897642
+                        }
+                      },
+                      {
+                        "op": "close"
+                      }
+                    ],
+                    "ctm": {
+                      "a": -1.0,
+                      "b": 0.0,
+                      "c": 0.0,
+                      "d": -1.0,
+                      "e": 1420.1574803149608,
+                      "f": 1320.944881889764
+                    },
+                    "creep_shift": {
+                      "x": 0.0,
+                      "y": 0.0
+                    },
+                    "is_override": false,
+                    "head": 180,
+                    "spine": "left"
+                  },
+                  {
+                    "slot": {
+                      "side": "back",
+                      "index": 3
+                    },
+                    "logical_page": "00000000-0000-0000-0000-0000000003ea",
+                    "source": {
+                      "source": "00000000-0000-0000-0000-000000000001",
+                      "page_index": 2
+                    },
+                    "folio": 3,
+                    "trim_rect": {
+                      "x0": 572.5984251968505,
+                      "y0": 717.1653543307087,
+                      "x1": 992.1259842519686,
+                      "y1": 1312.4409448818901
+                    },
+                    "clip": [
+                      {
+                        "op": "move_to",
+                        "to": {
+                          "x": 564.0944881889765,
+                          "y": 708.6614173228347
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 992.1259842519686,
+                          "y": 708.6614173228347
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 992.1259842519686,
+                          "y": 1320.9448818897642
+                        }
+                      },
+                      {
+                        "op": "line_to",
+                        "to": {
+                          "x": 564.0944881889765,
+                          "y": 1320.9448818897642
+                        }
+                      },
+                      {
+                        "op": "close"
+                      }
+                    ],
+                    "ctm": {
+                      "a": -1.0,
+                      "b": 0.0,
+                      "c": 0.0,
+                      "d": -1.0,
+                      "e": 1000.6299212598426,
+                      "f": 1320.944881889764
+                    },
+                    "creep_shift": {
+                      "x": 0.0,
+                      "y": 0.0
+                    },
+                    "is_override": false,
+                    "head": 180,
+                    "spine": "right"
+                  }
+                ],
+                "marks": [
+                  {
+                    "origin": {
+                      "kind": "set",
+                      "set": "markset.standard",
+                      "index": 0
+                    },
+                    "overprint": false,
+                    "above_content": true,
+                    "geom": {
+                      "kind": "path",
+                      "path": [
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 549.9212598425198,
+                            "y": 104.88189
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 564.0944881889765,
+                            "y": 104.88189
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 1420.1574803149608,
+                            "y": 104.88189
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 1434.3307086614175,
+                            "y": 104.88189
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 549.9212598425198,
+                            "y": 700.15748
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 564.0944881889765,
+                            "y": 700.15748
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 1420.1574803149608,
+                            "y": 700.15748
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 1434.3307086614175,
+                            "y": 700.15748
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 549.9212598425198,
+                            "y": 717.165354
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 564.0944881889765,
+                            "y": 717.165354
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 1420.1574803149608,
+                            "y": 717.165354
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 1434.3307086614175,
+                            "y": 717.165354
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 549.9212598425198,
+                            "y": 1312.440945
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 564.0944881889765,
+                            "y": 1312.440945
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 1420.1574803149608,
+                            "y": 1312.440945
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 1434.3307086614175,
+                            "y": 1312.440945
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 572.598425,
+                            "y": 82.20472440944881
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 572.598425,
+                            "y": 96.37795275590551
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 572.598425,
+                            "y": 1320.9448818897642
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 572.598425,
+                            "y": 1335.118110236221
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 992.125984,
+                            "y": 82.20472440944881
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 992.125984,
+                            "y": 96.37795175590551
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 992.125984,
+                            "y": 1320.9448828897644
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 992.125984,
+                            "y": 1335.118110236221
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 1411.653543,
+                            "y": 82.20472440944881
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 1411.653543,
+                            "y": 96.37795275590551
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 1411.653543,
+                            "y": 1320.9448818897642
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 1411.653543,
+                            "y": 1335.118110236221
+                          }
+                        }
+                      ],
+                      "stroke": {
+                        "width": 0.25
+                      },
+                      "fill": false,
+                      "color": {
+                        "kind": "registration"
+                      }
+                    },
+                    "crop": true,
+                    "bounds": {
+                      "x0": 549.7962598425198,
+                      "y0": 82.07972440944881,
+                      "x1": 1434.4557086614175,
+                      "y1": 1335.243110236221
+                    }
+                  },
+                  {
+                    "origin": {
+                      "kind": "set",
+                      "set": "markset.standard",
+                      "index": 1
+                    },
+                    "overprint": false,
+                    "above_content": true,
+                    "geom": {
+                      "kind": "path",
+                      "path": [
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 558.4251968503938,
+                            "y": 96.377953
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 564.0944881889765,
+                            "y": 96.377953
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 1420.1574803149606,
+                            "y": 96.377953
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 1425.8267716535433,
+                            "y": 96.377953
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 558.4251968503938,
+                            "y": 708.661417
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 564.0944871889765,
+                            "y": 708.661417
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 1420.1574813149607,
+                            "y": 708.661417
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 1425.8267716535436,
+                            "y": 708.661417
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 558.4251968503938,
+                            "y": 1320.944882
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 564.0944881889765,
+                            "y": 1320.944882
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 1420.1574803149608,
+                            "y": 1320.944882
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 1425.8267716535436,
+                            "y": 1320.944882
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 564.094488,
+                            "y": 90.70866141732283
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 564.094488,
+                            "y": 96.37795275590551
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 564.094488,
+                            "y": 1320.9448818897642
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 564.094488,
+                            "y": 1326.614173228347
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 992.125984,
+                            "y": 90.70866141732283
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 992.125984,
+                            "y": 96.37795175590551
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 992.125984,
+                            "y": 1320.9448828897644
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 992.125984,
+                            "y": 1326.614173228347
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 1420.15748,
+                            "y": 90.70866141732283
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 1420.15748,
+                            "y": 96.37795275590551
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 1420.15748,
+                            "y": 1320.9448818897642
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 1420.15748,
+                            "y": 1326.614173228347
+                          }
+                        }
+                      ],
+                      "stroke": {
+                        "width": 0.25
+                      },
+                      "fill": false,
+                      "color": {
+                        "kind": "registration"
+                      }
+                    },
+                    "bounds": {
+                      "x0": 558.3001968503938,
+                      "y0": 90.58366141732283,
+                      "x1": 1425.9517716535436,
+                      "y1": 1326.739173228347
+                    }
+                  },
+                  {
+                    "origin": {
+                      "kind": "set",
+                      "set": "markset.standard",
+                      "index": 2
+                    },
+                    "overprint": false,
+                    "above_content": true,
+                    "geom": {
+                      "kind": "path",
+                      "path": [
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 547.0866141732284,
+                            "y": 708.661417
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 558.4251968503938,
+                            "y": 708.661417
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 1425.8267716535433,
+                            "y": 708.661417
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 1437.1653543307086,
+                            "y": 708.661417
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 992.125984,
+                            "y": 82.2047244094488
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 992.125984,
+                            "y": 93.54330708661416
+                          }
+                        },
+                        {
+                          "op": "move_to",
+                          "to": {
+                            "x": 992.125984,
+                            "y": 1323.7795275590552
+                          }
+                        },
+                        {
+                          "op": "line_to",
+                          "to": {
+                            "x": 992.125984,
+                            "y": 1335.1181102362204
+                          }
+                        }
+                      ],
+                      "stroke": {
+                        "width": 0.25,
+                        "dash": [
+                          2.834645669291339,
+                          2.834645669291339
+                        ]
+                      },
+                      "fill": false,
+                      "color": {
+                        "kind": "registration"
+                      }
+                    },
+                    "bounds": {
+                      "x0": 546.9616141732284,
+                      "y0": 82.0797244094488,
+                      "x1": 1437.2903543307086,
+                      "y1": 1335.2431102362204
+                    }
+                  },
+                  {
+                    "origin": {
+                      "kind": "set",
+                      "set": "markset.standard",
+                      "index": 3
+                    },
+                    "overprint": false,
+                    "above_content": true,
+                    "geom": {
+                      "kind": "text",
+                      "runs": [
+                        {
+                          "text": "Broschüre A5, 16 Seiten · Inhalt · Bogen 1/2 · Rückseite · 2026-06-09",
+                          "origin": {
+                            "x": 0.0,
+                            "y": 1.5
+                          }
+                        }
+                      ],
+                      "font": "Inter",
+                      "size": 6.0,
+                      "color": {
+                        "kind": "registration"
+                      },
+                      "ctm": {
+                        "a": 1.0,
+                        "b": 0.0,
+                        "c": 0.0,
+                        "d": 1.0,
+                        "e": 14.173228346456694,
+                        "f": 5.669291338582678
+                      }
+                    },
+                    "bounds": {
+                      "x0": 14.173228346456694,
+                      "y0": 5.669291338582678,
+                      "x1": 221.17322834645668,
+                      "y1": 11.669291338582678
+                    }
+                  }
+                ],
+                "cut_lines": [
+                  {
+                    "from": {
+                      "x": 572.5984251968505,
+                      "y": 104.88188976377953
+                    },
+                    "to": {
+                      "x": 1411.6535433070867,
+                      "y": 104.88188976377953
+                    }
+                  },
+                  {
+                    "from": {
+                      "x": 572.5984251968505,
+                      "y": 700.1574803149607
+                    },
+                    "to": {
+                      "x": 1411.6535433070867,
+                      "y": 700.1574803149607
+                    }
+                  },
+                  {
+                    "from": {
+                      "x": 572.5984251968505,
+                      "y": 717.1653543307087
+                    },
+                    "to": {
+                      "x": 1411.6535433070867,
+                      "y": 717.1653543307087
+                    }
+                  },
+                  {
+                    "from": {
+                      "x": 572.5984251968505,
+                      "y": 1312.4409448818901
+                    },
+                    "to": {
+                      "x": 1411.6535433070867,
+                      "y": 1312.4409448818901
+                    }
+                  },
+                  {
+                    "from": {
+                      "x": 572.5984251968505,
+                      "y": 104.88188976377953
+                    },
+                    "to": {
+                      "x": 572.5984251968505,
+                      "y": 700.1574803149607
+                    }
+                  },
+                  {
+                    "from": {
+                      "x": 572.5984251968505,
+                      "y": 717.1653543307087
+                    },
+                    "to": {
+                      "x": 572.5984251968505,
+                      "y": 1312.4409448818901
+                    }
+                  },
+                  {
+                    "from": {
+                      "x": 992.1259842519686,
+                      "y": 104.88188976377953
+                    },
+                    "to": {
+                      "x": 992.1259842519686,
+                      "y": 700.1574803149607
+                    }
+                  },
+                  {
+                    "from": {
+                      "x": 992.1259842519686,
+                      "y": 717.1653543307087
+                    },
+                    "to": {
+                      "x": 992.1259842519686,
+                      "y": 1312.4409448818901
+                    }
+                  },
+                  {
+                    "from": {
+                      "x": 1411.6535433070867,
+                      "y": 104.88188976377953
+                    },
+                    "to": {
+                      "x": 1411.6535433070867,
+                      "y": 700.1574803149607
+                    }
+                  },
+                  {
+                    "from": {
+                      "x": 1411.6535433070867,
+                      "y": 717.1653543307087
+                    },
+                    "to": {
+                      "x": 1411.6535433070867,
+                      "y": 1312.4409448818901
+                    }
+                  }
+                ],
+                "fold_lines": [
+                  {
+                    "line": {
+                      "from": {
+                        "x": 1425.8267716535433,
+                        "y": 708.6614173228347
+                      },
+                      "to": {
+                        "x": 558.4251968503938,
+                        "y": 708.6614173228347
+                      }
+                    },
+                    "direction": "over",
+                    "order": 1
+                  },
+                  {
+                    "line": {
+                      "from": {
+                        "x": 992.1259842519686,
+                        "y": 93.54330708661416
+                      },
+                      "to": {
+                        "x": 992.1259842519686,
+                        "y": 708.6614173228347
+                      }
+                    },
+                    "direction": "over",
+                    "order": 2
+                  },
+                  {
+                    "line": {
+                      "from": {
+                        "x": 992.1259842519686,
+                        "y": 708.6614173228347
+                      },
+                      "to": {
+                        "x": 992.1259842519686,
+                        "y": 1323.7795275590552
+                      }
+                    },
+                    "direction": "under",
+                    "order": 2
+                  }
+                ],
+                "labels": [
+                  {
+                    "text": "15",
+                    "at": {
+                      "x": 1201.8897637795276,
+                      "y": 402.51968503937013
+                    },
+                    "rotation": 0,
+                    "kind": "folio"
+                  },
+                  {
+                    "text": "2",
+                    "at": {
+                      "x": 782.3622047244096,
+                      "y": 402.51968503937013
+                    },
+                    "rotation": 0,
+                    "kind": "folio"
+                  },
+                  {
+                    "text": "14",
+                    "at": {
+                      "x": 1201.8897637795276,
+                      "y": 1014.8031496062995
+                    },
+                    "rotation": 180,
+                    "kind": "folio"
+                  },
+                  {
+                    "text": "3",
+                    "at": {
+                      "x": 782.3622047244096,
+                      "y": 1014.8031496062995
+                    },
+                    "rotation": 180,
+                    "kind": "folio"
+                  }
+                ]
+              },
+              "yield_per_sheet": 1,
+              "run_length": 1
+            },
+            "issues": []
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "stats"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "stats",
+            "stats": {
+              "sheets": 2,
+              "plates": 4,
+              "sides": 4,
+              "utilization": 0.35520000000000007,
+              "waste_area": 3626775.1255502515,
+              "cuts": 8,
+              "blank_pages": 0,
+              "signatures": 2
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "signature_plan"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "signature_plan",
+            "signatures": [
+              {
+                "part": "00000000-0000-0000-0000-000000000003",
+                "index": 0,
+                "sheet": {
+                  "layout": "00000000-0000-0000-0000-000000000064",
+                  "index": 0
+                },
+                "fold_scheme": "fold.f8",
+                "pages": [
+                  "00000000-0000-0000-0000-0000000003e8",
+                  "00000000-0000-0000-0000-0000000003e9",
+                  "00000000-0000-0000-0000-0000000003ea",
+                  "00000000-0000-0000-0000-0000000003eb",
+                  "00000000-0000-0000-0000-0000000003f4",
+                  "00000000-0000-0000-0000-0000000003f5",
+                  "00000000-0000-0000-0000-0000000003f6",
+                  "00000000-0000-0000-0000-0000000003f7"
+                ],
+                "creep_range": [
+                  0.0,
+                  0.0
+                ]
+              },
+              {
+                "part": "00000000-0000-0000-0000-000000000003",
+                "index": 1,
+                "sheet": {
+                  "layout": "00000000-0000-0000-0000-000000000064",
+                  "index": 1
+                },
+                "fold_scheme": "fold.f8",
+                "pages": [
+                  "00000000-0000-0000-0000-0000000003ec",
+                  "00000000-0000-0000-0000-0000000003ed",
+                  "00000000-0000-0000-0000-0000000003ee",
+                  "00000000-0000-0000-0000-0000000003ef",
+                  "00000000-0000-0000-0000-0000000003f0",
+                  "00000000-0000-0000-0000-0000000003f1",
+                  "00000000-0000-0000-0000-0000000003f2",
+                  "00000000-0000-0000-0000-0000000003f3"
+                ],
+                "creep_range": [
+                  0.0,
+                  0.0
+                ]
+              }
+            ],
+            "spines": []
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "cut_plans"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "cut_plans",
+            "plans": [
+              {
+                "sheets": [
+                  {
+                    "layout": "00000000-0000-0000-0000-000000000064",
+                    "index": 0
+                  },
+                  {
+                    "layout": "00000000-0000-0000-0000-000000000064",
+                    "index": 1
+                  }
+                ],
+                "cuts": [
+                  {
+                    "number": 1,
+                    "line": {
+                      "from": {
+                        "x": 558.4251968503937,
+                        "y": 0.0
+                      },
+                      "to": {
+                        "x": 558.4251968503937,
+                        "y": 1417.3228346456694
+                      }
+                    },
+                    "measure": 1425.8267716535433,
+                    "turned": false,
+                    "waste": true
+                  },
+                  {
+                    "number": 2,
+                    "line": {
+                      "from": {
+                        "x": 1425.8267716535433,
+                        "y": 0.0
+                      },
+                      "to": {
+                        "x": 1425.8267716535433,
+                        "y": 1417.3228346456694
+                      }
+                    },
+                    "measure": 558.4251968503938,
+                    "turned": false,
+                    "waste": true
+                  },
+                  {
+                    "number": 3,
+                    "line": {
+                      "from": {
+                        "x": 558.4251968503937,
+                        "y": 93.54330708661416
+                      },
+                      "to": {
+                        "x": 1425.8267716535433,
+                        "y": 93.54330708661416
+                      }
+                    },
+                    "measure": 1323.7795275590552,
+                    "turned": true,
+                    "waste": true
+                  },
+                  {
+                    "number": 4,
+                    "line": {
+                      "from": {
+                        "x": 558.4251968503937,
+                        "y": 1323.7795275590552
+                      },
+                      "to": {
+                        "x": 1425.8267716535433,
+                        "y": 1323.7795275590552
+                      }
+                    },
+                    "measure": 93.54330708661428,
+                    "turned": false,
+                    "waste": true
+                  }
+                ],
+                "turns": 1
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "gang_plans"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "gang_plans",
+            "plans": []
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "history"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "history",
+            "items": [],
+            "cursor": 0,
+            "dropped": 0
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_settings"
+      },
+      "result": {
+        "Ok": {
+          "kind": "settings",
+          "settings": {
+            "theme": "dark",
+            "accent": {
+              "dark": "light_blue",
+              "light": "dark_blue"
+            },
+            "density": "standard",
+            "ui_scale": 1.0,
+            "units": "mm",
+            "keymap": "standard",
+            "ruler_origin": {
+              "box": "sheet",
+              "corner": "bottom_left"
+            },
+            "check_before_export": true,
+            "history_memory_mb": 256,
+            "render_cache_mb": 512,
+            "disk_cache_mb": 2048,
+            "update_check": false
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "dispatch",
+        "params": {
+          "doc": 1,
+          "command": {
+            "op": "set_property",
+            "path": {
+              "target": {
+                "kind": "job"
+              },
+              "pointer": "/meta/name"
+            },
+            "value": "Broschüre A5, Rückstich"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "done",
+          "revision": 2
+        }
+      },
+      "events": [
+        {
+          "event": "job_changed",
+          "doc": 1,
+          "job_id": "00000000-0000-0000-0000-000050000011",
+          "revision": 2,
+          "changes": {
+            "meta": true,
+            "sources": false,
+            "pages": [],
+            "page_order": false,
+            "products": false,
+            "layouts": [],
+            "layout_order": false,
+            "settings": false
+          }
+        },
+        {
+          "event": "imposed_changed",
+          "doc": 1,
+          "revision": 2,
+          "layouts": [
+            "00000000-0000-0000-0000-000000000064"
+          ],
+          "sheets": 2
+        }
+      ]
+    },
+    {
+      "request": {
+        "method": "update_view",
+        "params": {
+          "doc": 1,
+          "change": {
+            "kind": "select",
+            "items": [
+              {
+                "kind": "slot",
+                "layout": "00000000-0000-0000-0000-000000000064",
+                "sheet": 0,
+                "slot": {
+                  "side": "front",
+                  "index": 0
+                }
+              }
+            ],
+            "mode": "replace"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "view",
+          "view": {
+            "selection": [
+              {
+                "kind": "slot",
+                "layout": "00000000-0000-0000-0000-000000000064",
+                "sheet": 0,
+                "slot": {
+                  "side": "front",
+                  "index": 0
+                }
+              }
+            ],
+            "active_layout": "00000000-0000-0000-0000-000000000064",
+            "active_sheet": 0,
+            "active_side": "front",
+            "tool": "select"
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "view_changed",
+          "doc": 1,
+          "view": {
+            "selection": [
+              {
+                "kind": "slot",
+                "layout": "00000000-0000-0000-0000-000000000064",
+                "sheet": 0,
+                "slot": {
+                  "side": "front",
+                  "index": 0
+                }
+              }
+            ],
+            "active_layout": "00000000-0000-0000-0000-000000000064",
+            "active_sheet": 0,
+            "active_side": "front",
+            "tool": "select"
+          }
+        }
+      ]
+    },
+    {
+      "request": {
+        "method": "update_view",
+        "params": {
+          "doc": 1,
+          "change": {
+            "kind": "show",
+            "layout": "00000000-0000-0000-0000-000000000064",
+            "sheet": 1,
+            "side": "front"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "view",
+          "view": {
+            "selection": [
+              {
+                "kind": "slot",
+                "layout": "00000000-0000-0000-0000-000000000064",
+                "sheet": 0,
+                "slot": {
+                  "side": "front",
+                  "index": 0
+                }
+              }
+            ],
+            "active_layout": "00000000-0000-0000-0000-000000000064",
+            "active_sheet": 1,
+            "active_side": "front",
+            "tool": "select"
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "view_changed",
+          "doc": 1,
+          "view": {
+            "selection": [
+              {
+                "kind": "slot",
+                "layout": "00000000-0000-0000-0000-000000000064",
+                "sheet": 0,
+                "slot": {
+                  "side": "front",
+                  "index": 0
+                }
+              }
+            ],
+            "active_layout": "00000000-0000-0000-0000-000000000064",
+            "active_sheet": 1,
+            "active_side": "front",
+            "tool": "select"
+          }
+        }
+      ]
+    },
+    {
+      "request": {
+        "method": "update_view",
+        "params": {
+          "doc": 1,
+          "change": {
+            "kind": "flip_side"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "view",
+          "view": {
+            "selection": [
+              {
+                "kind": "slot",
+                "layout": "00000000-0000-0000-0000-000000000064",
+                "sheet": 0,
+                "slot": {
+                  "side": "front",
+                  "index": 0
+                }
+              }
+            ],
+            "active_layout": "00000000-0000-0000-0000-000000000064",
+            "active_sheet": 1,
+            "active_side": "back",
+            "tool": "select"
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "view_changed",
+          "doc": 1,
+          "view": {
+            "selection": [
+              {
+                "kind": "slot",
+                "layout": "00000000-0000-0000-0000-000000000064",
+                "sheet": 0,
+                "slot": {
+                  "side": "front",
+                  "index": 0
+                }
+              }
+            ],
+            "active_layout": "00000000-0000-0000-0000-000000000064",
+            "active_sheet": 1,
+            "active_side": "back",
+            "tool": "select"
+          }
+        }
+      ]
+    },
+    {
+      "request": {
+        "method": "update_view",
+        "params": {
+          "doc": 1,
+          "change": {
+            "kind": "step_sheet",
+            "delta": -1
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "view",
+          "view": {
+            "selection": [
+              {
+                "kind": "slot",
+                "layout": "00000000-0000-0000-0000-000000000064",
+                "sheet": 0,
+                "slot": {
+                  "side": "front",
+                  "index": 0
+                }
+              }
+            ],
+            "active_layout": "00000000-0000-0000-0000-000000000064",
+            "active_sheet": 0,
+            "active_side": "back",
+            "tool": "select"
+          }
+        }
+      },
+      "events": [
+        {
+          "event": "view_changed",
+          "doc": 1,
+          "view": {
+            "selection": [
+              {
+                "kind": "slot",
+                "layout": "00000000-0000-0000-0000-000000000064",
+                "sheet": 0,
+                "slot": {
+                  "side": "front",
+                  "index": 0
+                }
+              }
+            ],
+            "active_layout": "00000000-0000-0000-0000-000000000064",
+            "active_sheet": 0,
+            "active_side": "back",
+            "tool": "select"
+          }
+        }
+      ]
+    },
+    {
+      "request": {
+        "method": "begin_tx",
+        "params": {
+          "doc": 1,
+          "label": {
+            "key": "history-drag-gutter"
+          },
+          "if_revision": 2
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "done",
+          "revision": 2
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "dispatch",
+        "params": {
+          "doc": 1,
+          "command": {
+            "op": "set_property",
+            "path": {
+              "target": {
+                "kind": "layout",
+                "id": "00000000-0000-0000-0000-000000000064"
+              },
+              "pointer": "/generator/cell/spine"
+            },
+            "value": "1mm"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "done",
+          "revision": 3
+        }
+      },
+      "events": [
+        {
+          "event": "job_changed",
+          "doc": 1,
+          "job_id": "00000000-0000-0000-0000-000050000011",
+          "revision": 3,
+          "changes": {
+            "meta": false,
+            "sources": false,
+            "pages": [],
+            "page_order": false,
+            "products": false,
+            "layouts": [
+              "00000000-0000-0000-0000-000000000064"
+            ],
+            "layout_order": false,
+            "settings": false
+          }
+        },
+        {
+          "event": "imposed_changed",
+          "doc": 1,
+          "revision": 3,
+          "layouts": [
+            "00000000-0000-0000-0000-000000000064"
+          ],
+          "sheets": 2
+        }
+      ]
+    },
+    {
+      "request": {
+        "method": "dispatch",
+        "params": {
+          "doc": 1,
+          "command": {
+            "op": "set_property",
+            "path": {
+              "target": {
+                "kind": "layout",
+                "id": "00000000-0000-0000-0000-000000000064"
+              },
+              "pointer": "/generator/cell/spine"
+            },
+            "value": "2mm"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "done",
+          "revision": 4
+        }
+      },
+      "events": [
+        {
+          "event": "job_changed",
+          "doc": 1,
+          "job_id": "00000000-0000-0000-0000-000050000011",
+          "revision": 4,
+          "changes": {
+            "meta": false,
+            "sources": false,
+            "pages": [],
+            "page_order": false,
+            "products": false,
+            "layouts": [
+              "00000000-0000-0000-0000-000000000064"
+            ],
+            "layout_order": false,
+            "settings": false
+          }
+        },
+        {
+          "event": "imposed_changed",
+          "doc": 1,
+          "revision": 4,
+          "layouts": [
+            "00000000-0000-0000-0000-000000000064"
+          ],
+          "sheets": 2
+        }
+      ]
+    },
+    {
+      "request": {
+        "method": "commit_tx",
+        "params": {
+          "doc": 1
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "done",
+          "revision": 4
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "undo",
+        "params": {
+          "doc": 1
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "done",
+          "revision": 5
+        }
+      },
+      "events": [
+        {
+          "event": "job_changed",
+          "doc": 1,
+          "job_id": "00000000-0000-0000-0000-000050000011",
+          "revision": 5,
+          "changes": {
+            "meta": false,
+            "sources": false,
+            "pages": [],
+            "page_order": false,
+            "products": false,
+            "layouts": [
+              "00000000-0000-0000-0000-000000000064"
+            ],
+            "layout_order": false,
+            "settings": false
+          }
+        },
+        {
+          "event": "imposed_changed",
+          "doc": 1,
+          "revision": 5,
+          "layouts": [
+            "00000000-0000-0000-0000-000000000064"
+          ],
+          "sheets": 2
+        }
+      ]
+    },
+    {
+      "request": {
+        "method": "redo",
+        "params": {
+          "doc": 1
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "done",
+          "revision": 6
+        }
+      },
+      "events": [
+        {
+          "event": "job_changed",
+          "doc": 1,
+          "job_id": "00000000-0000-0000-0000-000050000011",
+          "revision": 6,
+          "changes": {
+            "meta": false,
+            "sources": false,
+            "pages": [],
+            "page_order": false,
+            "products": false,
+            "layouts": [
+              "00000000-0000-0000-0000-000000000064"
+            ],
+            "layout_order": false,
+            "settings": false
+          }
+        },
+        {
+          "event": "imposed_changed",
+          "doc": 1,
+          "revision": 6,
+          "layouts": [
+            "00000000-0000-0000-0000-000000000064"
+          ],
+          "sheets": 2
+        }
+      ]
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "history"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 6,
+          "data": {
+            "kind": "history",
+            "items": [
+              {
+                "label": {
+                  "key": "history-set-property",
+                  "args": {
+                    "field": "name",
+                    "value": "Broschüre A5, Rückstich"
+                  }
+                },
+                "commands": [
+                  {
+                    "op": "set_property",
+                    "path": {
+                      "target": {
+                        "kind": "job"
+                      },
+                      "pointer": "/meta/name"
+                    },
+                    "value": "Broschüre A5, Rückstich"
+                  }
+                ]
+              },
+              {
+                "label": {
+                  "key": "history-drag-gutter"
+                },
+                "commands": [
+                  {
+                    "op": "set_property",
+                    "path": {
+                      "target": {
+                        "kind": "layout",
+                        "id": "00000000-0000-0000-0000-000000000064"
+                      },
+                      "pointer": "/generator/cell/spine"
+                    },
+                    "value": "1mm"
+                  },
+                  {
+                    "op": "set_property",
+                    "path": {
+                      "target": {
+                        "kind": "layout",
+                        "id": "00000000-0000-0000-0000-000000000064"
+                      },
+                      "pointer": "/generator/cell/spine"
+                    },
+                    "value": "2mm"
+                  }
+                ]
+              }
+            ],
+            "cursor": 2,
+            "dropped": 0
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "replace_last",
+        "params": {
+          "doc": 1,
+          "commands": [
+            {
+              "op": "set_property",
+              "path": {
+                "target": {
+                  "kind": "layout",
+                  "id": "00000000-0000-0000-0000-000000000064"
+                },
+                "pointer": "/generator/cell/spine"
+              },
+              "value": "3mm"
+            }
+          ]
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "done",
+          "revision": 7
+        }
+      },
+      "events": [
+        {
+          "event": "job_changed",
+          "doc": 1,
+          "job_id": "00000000-0000-0000-0000-000050000011",
+          "revision": 7,
+          "changes": {
+            "meta": false,
+            "sources": false,
+            "pages": [],
+            "page_order": false,
+            "products": false,
+            "layouts": [
+              "00000000-0000-0000-0000-000000000064"
+            ],
+            "layout_order": false,
+            "settings": false
+          }
+        },
+        {
+          "event": "imposed_changed",
+          "doc": 1,
+          "revision": 7,
+          "layouts": [
+            "00000000-0000-0000-0000-000000000064"
+          ],
+          "sheets": 2
+        }
+      ]
+    },
+    {
+      "request": {
+        "method": "dispatch",
+        "params": {
+          "doc": 1,
+          "command": {
+            "op": "set_property",
+            "path": {
+              "target": {
+                "kind": "layout",
+                "id": "00000000-0000-0000-0000-000000000064"
+              },
+              "pointer": "/generator/cell/spine"
+            },
+            "value": "4mm"
+          },
+          "if_revision": 1
+        }
+      },
+      "result": {
+        "Err": {
+          "code": "stale",
+          "message": "the document is at revision 7, not 1"
+        }
+      }
+    }
+  ]
+}

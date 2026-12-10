@@ -1,0 +1,2029 @@
+{
+  "name": "empty",
+  "description": "Neuer Auftrag ohne Quellen, Seiten und Layouts",
+  "exchanges": [
+    {
+      "request": {
+        "method": "new",
+        "params": {
+          "name": "Unbenannt"
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "opened",
+          "doc": 1,
+          "revision": 1,
+          "read_only": false,
+          "issues": []
+        }
+      },
+      "events": [
+        {
+          "event": "document_opened",
+          "doc": 1
+        },
+        {
+          "event": "imposed_changed",
+          "doc": 1,
+          "revision": 1,
+          "layouts": [],
+          "sheets": 0
+        }
+      ]
+    },
+    {
+      "request": {
+        "method": "get_view",
+        "params": {
+          "doc": 1
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "view",
+          "view": {
+            "selection": [],
+            "active_sheet": 0,
+            "active_side": "front",
+            "tool": "select"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "meta"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "meta",
+            "meta": {
+              "name": "Unbenannt",
+              "customer": "",
+              "order_number": "",
+              "notes": "",
+              "tags": []
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "job"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "job",
+            "job": {
+              "schema_version": 1,
+              "id": "f35aa796-90e4-8644-aec9-14255bb19e19",
+              "meta": {
+                "name": "Unbenannt",
+                "customer": "",
+                "order_number": "",
+                "notes": "",
+                "tags": []
+              },
+              "sources": [],
+              "pages": [],
+              "products": [],
+              "layouts": [],
+              "mark_sets": [],
+              "output": {
+                "standard": "pdf_x4",
+                "file_name": "{job.name}.pdf",
+                "split": "single",
+                "marks_layer": true,
+                "separate_variable_data": false
+              },
+              "exports": {},
+              "overrides": {}
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "sources"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "sources",
+            "sources": []
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "pages",
+            "start": 0,
+            "count": 1000
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "pages",
+            "total": 0,
+            "start": 0,
+            "pages": []
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "products"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "products",
+            "products": []
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "issues"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "issues",
+            "issues": []
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "imposed"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "imposed",
+            "sheets": []
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "stats"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "stats",
+            "stats": {
+              "sheets": 0,
+              "plates": 0,
+              "sides": 0,
+              "utilization": 0.0,
+              "waste_area": 0.0,
+              "cuts": 0,
+              "blank_pages": 0,
+              "signatures": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "signature_plan"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "signature_plan",
+            "signatures": [],
+            "spines": []
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "cut_plans"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "cut_plans",
+            "plans": []
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "gang_plans"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "gang_plans",
+            "plans": []
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "history"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "history",
+            "items": [],
+            "cursor": 0,
+            "dropped": 0
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_settings"
+      },
+      "result": {
+        "Ok": {
+          "kind": "settings",
+          "settings": {
+            "theme": "dark",
+            "accent": {
+              "dark": "light_blue",
+              "light": "dark_blue"
+            },
+            "density": "standard",
+            "ui_scale": 1.0,
+            "units": "mm",
+            "keymap": "standard",
+            "ruler_origin": {
+              "box": "sheet",
+              "corner": "bottom_left"
+            },
+            "check_before_export": true,
+            "history_memory_mb": 256,
+            "render_cache_mb": 512,
+            "disk_cache_mb": 2048,
+            "update_check": false
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "list_documents"
+      },
+      "result": {
+        "Ok": {
+          "kind": "documents",
+          "documents": [
+            {
+              "doc": 1,
+              "job_id": "f35aa796-90e4-8644-aec9-14255bb19e19",
+              "name": "Unbenannt",
+              "dirty": true,
+              "read_only": false,
+              "revision": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "list_assets",
+        "params": {
+          "kind": "press"
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "assets",
+          "items": [
+            {
+              "reference": {
+                "kind": "press",
+                "id": "press.digital-33x48.3"
+              },
+              "layer": "builtin",
+              "name": "Digital 13 × 19 Zoll (33 × 48,3)",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "press",
+                "id": "press.digital-33x48.8"
+              },
+              "layer": "builtin",
+              "name": "Digital 33 × 48,8",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "press",
+                "id": "press.digital-33x70"
+              },
+              "layer": "builtin",
+              "name": "Digital 33 × 70",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "press",
+                "id": "press.digital-32x45"
+              },
+              "layer": "builtin",
+              "name": "Digital SRA3 32 × 45",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "press",
+                "id": "press.offset-50x70"
+              },
+              "layer": "builtin",
+              "name": "Offset 50 × 70",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "press",
+                "id": "press.offset-52x74"
+              },
+              "layer": "builtin",
+              "name": "Offset 52 × 74",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "press",
+                "id": "press.offset-52x74-perfector"
+              },
+              "layer": "builtin",
+              "name": "Offset 52 × 74 Schön- und Widerdruck (8 Werke)",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "press",
+                "id": "press.offset-64x90"
+              },
+              "layer": "builtin",
+              "name": "Offset 64 × 90",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "press",
+                "id": "press.offset-64x90-perfector"
+              },
+              "layer": "builtin",
+              "name": "Offset 64 × 90 Schön- und Widerdruck (8 Werke)",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "press",
+                "id": "press.offset-70x100"
+              },
+              "layer": "builtin",
+              "name": "Offset 70 × 100",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "press",
+                "id": "press.offset-70x100-perfector"
+              },
+              "layer": "builtin",
+              "name": "Offset 70 × 100 Schön- und Widerdruck (8 Werke)",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "press",
+                "id": "press.offset-72x102"
+              },
+              "layer": "builtin",
+              "name": "Offset 72 × 102",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "press",
+                "id": "press.offset-72x102-perfector"
+              },
+              "layer": "builtin",
+              "name": "Offset 72 × 102 Schön- und Widerdruck (8 Werke)",
+              "hidden": false,
+              "writable": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "list_assets",
+        "params": {
+          "kind": "paper"
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "assets",
+          "items": [
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.coated-100"
+              },
+              "layer": "builtin",
+              "name": "Bilderdruck gestrichen 100 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.coated-115"
+              },
+              "layer": "builtin",
+              "name": "Bilderdruck gestrichen 115 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.coated-120"
+              },
+              "layer": "builtin",
+              "name": "Bilderdruck gestrichen 120 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.coated-135"
+              },
+              "layer": "builtin",
+              "name": "Bilderdruck gestrichen 135 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.coated-150"
+              },
+              "layer": "builtin",
+              "name": "Bilderdruck gestrichen 150 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.coated-170"
+              },
+              "layer": "builtin",
+              "name": "Bilderdruck gestrichen 170 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.coated-200"
+              },
+              "layer": "builtin",
+              "name": "Bilderdruck gestrichen 200 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.coated-250"
+              },
+              "layer": "builtin",
+              "name": "Bilderdruck gestrichen 250 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.coated-300"
+              },
+              "layer": "builtin",
+              "name": "Bilderdruck gestrichen 300 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.coated-350"
+              },
+              "layer": "builtin",
+              "name": "Bilderdruck gestrichen 350 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.coated-80"
+              },
+              "layer": "builtin",
+              "name": "Bilderdruck gestrichen 80 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.coated-90"
+              },
+              "layer": "builtin",
+              "name": "Bilderdruck gestrichen 90 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.uncoated-100"
+              },
+              "layer": "builtin",
+              "name": "Naturpapier ungestrichen 100 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.uncoated-115"
+              },
+              "layer": "builtin",
+              "name": "Naturpapier ungestrichen 115 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.uncoated-120"
+              },
+              "layer": "builtin",
+              "name": "Naturpapier ungestrichen 120 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.uncoated-135"
+              },
+              "layer": "builtin",
+              "name": "Naturpapier ungestrichen 135 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.uncoated-150"
+              },
+              "layer": "builtin",
+              "name": "Naturpapier ungestrichen 150 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.uncoated-170"
+              },
+              "layer": "builtin",
+              "name": "Naturpapier ungestrichen 170 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.uncoated-200"
+              },
+              "layer": "builtin",
+              "name": "Naturpapier ungestrichen 200 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.uncoated-250"
+              },
+              "layer": "builtin",
+              "name": "Naturpapier ungestrichen 250 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.uncoated-300"
+              },
+              "layer": "builtin",
+              "name": "Naturpapier ungestrichen 300 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.uncoated-350"
+              },
+              "layer": "builtin",
+              "name": "Naturpapier ungestrichen 350 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.uncoated-80"
+              },
+              "layer": "builtin",
+              "name": "Naturpapier ungestrichen 80 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.uncoated-90"
+              },
+              "layer": "builtin",
+              "name": "Naturpapier ungestrichen 90 g/m²",
+              "hidden": false,
+              "writable": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "list_assets",
+        "params": {
+          "kind": "sheet_format"
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "assets",
+          "items": [
+            {
+              "reference": {
+                "kind": "sheet_format",
+                "id": "sheet.33x48.3"
+              },
+              "layer": "builtin",
+              "name": "13 × 19 Zoll (33 × 48,3 cm)",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "sheet_format",
+                "id": "sheet.50x70"
+              },
+              "layer": "builtin",
+              "name": "Bogen 50 × 70 cm",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "sheet_format",
+                "id": "sheet.52x74"
+              },
+              "layer": "builtin",
+              "name": "Bogen 52 × 74 cm",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "sheet_format",
+                "id": "sheet.63x88"
+              },
+              "layer": "builtin",
+              "name": "Bogen 63 × 88 cm",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "sheet_format",
+                "id": "sheet.64x90"
+              },
+              "layer": "builtin",
+              "name": "Bogen 64 × 90 cm",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "sheet_format",
+                "id": "sheet.70x100"
+              },
+              "layer": "builtin",
+              "name": "Bogen 70 × 100 cm",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "sheet_format",
+                "id": "sheet.72x102"
+              },
+              "layer": "builtin",
+              "name": "Bogen 72 × 102 cm",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "sheet_format",
+                "id": "sheet.33x48.8"
+              },
+              "layer": "builtin",
+              "name": "Digitalbogen 33 × 48,8 cm",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "sheet_format",
+                "id": "sheet.33x70"
+              },
+              "layer": "builtin",
+              "name": "Digitalbogen 33 × 70 cm",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "sheet_format",
+                "id": "sheet.32x45"
+              },
+              "layer": "builtin",
+              "name": "SRA3 32 × 45 cm",
+              "hidden": false,
+              "writable": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "list_assets",
+        "params": {
+          "kind": "fold_scheme"
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "assets",
+          "items": [
+            {
+              "reference": {
+                "kind": "fold_scheme",
+                "id": "fold.gate-8"
+              },
+              "layer": "builtin",
+              "name": "Altarfalz 8-seitig",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "fold_scheme",
+                "id": "fold.single-4"
+              },
+              "layer": "builtin",
+              "name": "Einbruch 4-seitig",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "fold_scheme",
+                "id": "fold.cross-16"
+              },
+              "layer": "builtin",
+              "name": "Kreuzfalz 16-seitig",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "fold_scheme",
+                "id": "fold.cross-32"
+              },
+              "layer": "builtin",
+              "name": "Kreuzfalz 32-seitig",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "fold_scheme",
+                "id": "fold.cross-8"
+              },
+              "layer": "builtin",
+              "name": "Kreuzfalz 8-seitig",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "fold_scheme",
+                "id": "fold.roll-6"
+              },
+              "layer": "builtin",
+              "name": "Wickelfalz 6-seitig",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "fold_scheme",
+                "id": "fold.roll-8"
+              },
+              "layer": "builtin",
+              "name": "Wickelfalz 8-seitig",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "fold_scheme",
+                "id": "fold.zigzag-6"
+              },
+              "layer": "builtin",
+              "name": "Zickzackfalz 6-seitig",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "fold_scheme",
+                "id": "fold.zigzag-8"
+              },
+              "layer": "builtin",
+              "name": "Zickzackfalz 8-seitig",
+              "hidden": false,
+              "writable": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "list_assets",
+        "params": {
+          "kind": "mark_def"
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "assets",
+          "items": [
+            {
+              "reference": {
+                "kind": "mark_def",
+                "id": "mark.bleed"
+              },
+              "layer": "builtin",
+              "name": "Beschnittmarken",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "mark_def",
+                "id": "mark.fold"
+              },
+              "layer": "builtin",
+              "name": "Falzmarken",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "mark_def",
+                "id": "mark.color-bar"
+              },
+              "layer": "builtin",
+              "name": "Farbkontrollstreifen",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "mark_def",
+                "id": "mark.collating"
+              },
+              "layer": "builtin",
+              "name": "Flattermarke",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "mark_def",
+                "id": "mark.gripper"
+              },
+              "layer": "builtin",
+              "name": "Greifermarke",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "mark_def",
+                "id": "mark.info-text"
+              },
+              "layer": "builtin",
+              "name": "Infozeile",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "mark_def",
+                "id": "mark.center"
+              },
+              "layer": "builtin",
+              "name": "Mittenmarke",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "mark_def",
+                "id": "mark.registration-left"
+              },
+              "layer": "builtin",
+              "name": "Passkreuz links",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "mark_def",
+                "id": "mark.registration-right"
+              },
+              "layer": "builtin",
+              "name": "Passkreuz rechts",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "mark_def",
+                "id": "mark.crop"
+              },
+              "layer": "builtin",
+              "name": "Schnittmarken",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "mark_def",
+                "id": "mark.side-lay"
+              },
+              "layer": "builtin",
+              "name": "Seitenmarke",
+              "hidden": false,
+              "writable": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "list_assets",
+        "params": {
+          "kind": "mark_set"
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "assets",
+          "items": [
+            {
+              "reference": {
+                "kind": "mark_set",
+                "id": "markset.digital"
+              },
+              "layer": "builtin",
+              "name": "Digital",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "mark_set",
+                "id": "markset.minimal"
+              },
+              "layer": "builtin",
+              "name": "Minimal",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "mark_set",
+                "id": "markset.offset"
+              },
+              "layer": "builtin",
+              "name": "Offset",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "mark_set",
+                "id": "markset.cutter.duplo"
+              },
+              "layer": "builtin",
+              "name": "Schneidesystem Duplo",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "mark_set",
+                "id": "markset.cutter.kongsberg"
+              },
+              "layer": "builtin",
+              "name": "Schneidesystem Kongsberg",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "mark_set",
+                "id": "markset.cutter.mimaki"
+              },
+              "layer": "builtin",
+              "name": "Schneidesystem Mimaki",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "mark_set",
+                "id": "markset.cutter.summa-opos"
+              },
+              "layer": "builtin",
+              "name": "Schneidesystem Summa OPOS",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "mark_set",
+                "id": "markset.cutter.zuend"
+              },
+              "layer": "builtin",
+              "name": "Schneidesystem Zünd",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "mark_set",
+                "id": "markset.cutter.generic"
+              },
+              "layer": "builtin",
+              "name": "Schneidesystem generisch",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "mark_set",
+                "id": "markset.standard"
+              },
+              "layer": "builtin",
+              "name": "Standard",
+              "hidden": false,
+              "writable": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "list_assets",
+        "params": {
+          "kind": "output_profile"
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "assets",
+          "items": [
+            {
+              "reference": {
+                "kind": "output_profile",
+                "id": "output.pdf-17"
+              },
+              "layer": "builtin",
+              "name": "PDF 1.7",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "output_profile",
+                "id": "output.pdf-x4"
+              },
+              "layer": "builtin",
+              "name": "PDF/X-4",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "output_profile",
+                "id": "output.proof"
+              },
+              "layer": "builtin",
+              "name": "Proof",
+              "hidden": false,
+              "writable": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "list_templates"
+      },
+      "result": {
+        "Ok": {
+          "kind": "templates",
+          "items": [
+            {
+              "id": "template.book-perfect",
+              "name": "Buch Klebebindung",
+              "layer": "builtin",
+              "parameters": [
+                {
+                  "name": "finished",
+                  "label": "Endformat",
+                  "kind": "choice",
+                  "default": {
+                    "h": "210mm",
+                    "w": "148mm"
+                  },
+                  "choices": [
+                    {
+                      "h": "148mm",
+                      "w": "105mm"
+                    },
+                    {
+                      "h": "210mm",
+                      "w": "148mm"
+                    },
+                    {
+                      "h": "297mm",
+                      "w": "210mm"
+                    },
+                    {
+                      "h": "210mm",
+                      "w": "99mm"
+                    },
+                    {
+                      "h": "55mm",
+                      "w": "85mm"
+                    },
+                    {
+                      "h": "105mm",
+                      "w": "74mm"
+                    }
+                  ],
+                  "bindings": [
+                    {
+                      "target": {
+                        "kind": "product",
+                        "id": "70000002-0000-4000-8000-000000000005"
+                      },
+                      "pointer": "/finished_size/size"
+                    }
+                  ]
+                },
+                {
+                  "name": "sheet",
+                  "label": "Druckbogen",
+                  "kind": "choice",
+                  "default": {
+                    "h": "900mm",
+                    "w": "640mm"
+                  },
+                  "choices": [
+                    {
+                      "h": "450mm",
+                      "w": "320mm"
+                    },
+                    {
+                      "h": "483mm",
+                      "w": "330mm"
+                    },
+                    {
+                      "h": "488mm",
+                      "w": "330mm"
+                    },
+                    {
+                      "h": "700mm",
+                      "w": "500mm"
+                    },
+                    {
+                      "h": "740mm",
+                      "w": "520mm"
+                    },
+                    {
+                      "h": "900mm",
+                      "w": "640mm"
+                    },
+                    {
+                      "h": "1000mm",
+                      "w": "700mm"
+                    },
+                    {
+                      "h": "1020mm",
+                      "w": "720mm"
+                    }
+                  ],
+                  "bindings": [
+                    {
+                      "target": {
+                        "kind": "layout",
+                        "id": "70000002-0000-4000-8000-000000000014"
+                      },
+                      "pointer": "/sheet/sheet_size/size"
+                    }
+                  ]
+                },
+                {
+                  "name": "bleed",
+                  "label": "Beschnitt",
+                  "kind": "length",
+                  "default": "3mm",
+                  "min": "0mm",
+                  "max": "10mm",
+                  "bindings": [
+                    {
+                      "target": {
+                        "kind": "layout",
+                        "id": "70000002-0000-4000-8000-000000000014"
+                      },
+                      "pointer": "/generator/cell/bleed/source/insets/left"
+                    },
+                    {
+                      "target": {
+                        "kind": "layout",
+                        "id": "70000002-0000-4000-8000-000000000014"
+                      },
+                      "pointer": "/generator/cell/bleed/source/insets/right"
+                    },
+                    {
+                      "target": {
+                        "kind": "layout",
+                        "id": "70000002-0000-4000-8000-000000000014"
+                      },
+                      "pointer": "/generator/cell/bleed/source/insets/top"
+                    },
+                    {
+                      "target": {
+                        "kind": "layout",
+                        "id": "70000002-0000-4000-8000-000000000014"
+                      },
+                      "pointer": "/generator/cell/bleed/source/insets/bottom"
+                    }
+                  ]
+                },
+                {
+                  "name": "marks",
+                  "label": "Markensatz",
+                  "kind": "asset",
+                  "default": "markset.offset",
+                  "bindings": [
+                    {
+                      "target": {
+                        "kind": "job"
+                      },
+                      "pointer": "/mark_sets/0"
+                    }
+                  ]
+                }
+              ],
+              "auto_layout": false
+            },
+            {
+              "id": "template.booklet-saddle",
+              "name": "Broschüre Rückstichheftung",
+              "layer": "builtin",
+              "parameters": [
+                {
+                  "name": "finished",
+                  "label": "Endformat",
+                  "kind": "choice",
+                  "default": {
+                    "h": "210mm",
+                    "w": "148mm"
+                  },
+                  "choices": [
+                    {
+                      "h": "148mm",
+                      "w": "105mm"
+                    },
+                    {
+                      "h": "210mm",
+                      "w": "148mm"
+                    },
+                    {
+                      "h": "297mm",
+                      "w": "210mm"
+                    },
+                    {
+                      "h": "210mm",
+                      "w": "99mm"
+                    },
+                    {
+                      "h": "55mm",
+                      "w": "85mm"
+                    },
+                    {
+                      "h": "105mm",
+                      "w": "74mm"
+                    }
+                  ],
+                  "bindings": [
+                    {
+                      "target": {
+                        "kind": "product",
+                        "id": "70000001-0000-4000-8000-000000000005"
+                      },
+                      "pointer": "/finished_size/size"
+                    }
+                  ]
+                },
+                {
+                  "name": "sheet",
+                  "label": "Druckbogen",
+                  "kind": "choice",
+                  "default": {
+                    "h": "450mm",
+                    "w": "320mm"
+                  },
+                  "choices": [
+                    {
+                      "h": "450mm",
+                      "w": "320mm"
+                    },
+                    {
+                      "h": "483mm",
+                      "w": "330mm"
+                    },
+                    {
+                      "h": "488mm",
+                      "w": "330mm"
+                    },
+                    {
+                      "h": "700mm",
+                      "w": "500mm"
+                    },
+                    {
+                      "h": "740mm",
+                      "w": "520mm"
+                    },
+                    {
+                      "h": "900mm",
+                      "w": "640mm"
+                    },
+                    {
+                      "h": "1000mm",
+                      "w": "700mm"
+                    },
+                    {
+                      "h": "1020mm",
+                      "w": "720mm"
+                    }
+                  ],
+                  "bindings": [
+                    {
+                      "target": {
+                        "kind": "layout",
+                        "id": "70000001-0000-4000-8000-000000000014"
+                      },
+                      "pointer": "/sheet/sheet_size/size"
+                    }
+                  ]
+                },
+                {
+                  "name": "bleed",
+                  "label": "Beschnitt",
+                  "kind": "length",
+                  "default": "3mm",
+                  "min": "0mm",
+                  "max": "10mm",
+                  "bindings": [
+                    {
+                      "target": {
+                        "kind": "layout",
+                        "id": "70000001-0000-4000-8000-000000000014"
+                      },
+                      "pointer": "/generator/cell/bleed/source/insets/left"
+                    },
+                    {
+                      "target": {
+                        "kind": "layout",
+                        "id": "70000001-0000-4000-8000-000000000014"
+                      },
+                      "pointer": "/generator/cell/bleed/source/insets/right"
+                    },
+                    {
+                      "target": {
+                        "kind": "layout",
+                        "id": "70000001-0000-4000-8000-000000000014"
+                      },
+                      "pointer": "/generator/cell/bleed/source/insets/top"
+                    },
+                    {
+                      "target": {
+                        "kind": "layout",
+                        "id": "70000001-0000-4000-8000-000000000014"
+                      },
+                      "pointer": "/generator/cell/bleed/source/insets/bottom"
+                    }
+                  ]
+                },
+                {
+                  "name": "marks",
+                  "label": "Markensatz",
+                  "kind": "asset",
+                  "default": "markset.digital",
+                  "bindings": [
+                    {
+                      "target": {
+                        "kind": "job"
+                      },
+                      "pointer": "/mark_sets/0"
+                    }
+                  ]
+                }
+              ],
+              "auto_layout": false
+            },
+            {
+              "id": "template.cut-stack",
+              "name": "Schneiden und Stapeln",
+              "layer": "builtin",
+              "parameters": [
+                {
+                  "name": "finished",
+                  "label": "Endformat",
+                  "kind": "choice",
+                  "default": {
+                    "h": "55mm",
+                    "w": "85mm"
+                  },
+                  "choices": [
+                    {
+                      "h": "148mm",
+                      "w": "105mm"
+                    },
+                    {
+                      "h": "210mm",
+                      "w": "148mm"
+                    },
+                    {
+                      "h": "297mm",
+                      "w": "210mm"
+                    },
+                    {
+                      "h": "210mm",
+                      "w": "99mm"
+                    },
+                    {
+                      "h": "55mm",
+                      "w": "85mm"
+                    },
+                    {
+                      "h": "105mm",
+                      "w": "74mm"
+                    }
+                  ],
+                  "bindings": [
+                    {
+                      "target": {
+                        "kind": "product",
+                        "id": "70000004-0000-4000-8000-000000000005"
+                      },
+                      "pointer": "/finished_size/size"
+                    },
+                    {
+                      "target": {
+                        "kind": "layout",
+                        "id": "70000004-0000-4000-8000-000000000014"
+                      },
+                      "pointer": "/generator/slot_size"
+                    }
+                  ]
+                },
+                {
+                  "name": "sheet",
+                  "label": "Druckbogen",
+                  "kind": "choice",
+                  "default": {
+                    "h": "450mm",
+                    "w": "320mm"
+                  },
+                  "choices": [
+                    {
+                      "h": "450mm",
+                      "w": "320mm"
+                    },
+                    {
+                      "h": "483mm",
+                      "w": "330mm"
+                    },
+                    {
+                      "h": "488mm",
+                      "w": "330mm"
+                    },
+                    {
+                      "h": "700mm",
+                      "w": "500mm"
+                    },
+                    {
+                      "h": "740mm",
+                      "w": "520mm"
+                    },
+                    {
+                      "h": "900mm",
+                      "w": "640mm"
+                    },
+                    {
+                      "h": "1000mm",
+                      "w": "700mm"
+                    },
+                    {
+                      "h": "1020mm",
+                      "w": "720mm"
+                    }
+                  ],
+                  "bindings": [
+                    {
+                      "target": {
+                        "kind": "layout",
+                        "id": "70000004-0000-4000-8000-000000000014"
+                      },
+                      "pointer": "/sheet/sheet_size/size"
+                    }
+                  ]
+                },
+                {
+                  "name": "cols",
+                  "label": "Spalten",
+                  "kind": "integer",
+                  "default": 3,
+                  "min": 1,
+                  "max": 20,
+                  "bindings": [
+                    {
+                      "target": {
+                        "kind": "layout",
+                        "id": "70000004-0000-4000-8000-000000000014"
+                      },
+                      "pointer": "/generator/cols"
+                    }
+                  ]
+                },
+                {
+                  "name": "rows",
+                  "label": "Reihen",
+                  "kind": "integer",
+                  "default": 6,
+                  "min": 1,
+                  "max": 40,
+                  "bindings": [
+                    {
+                      "target": {
+                        "kind": "layout",
+                        "id": "70000004-0000-4000-8000-000000000014"
+                      },
+                      "pointer": "/generator/rows"
+                    }
+                  ]
+                },
+                {
+                  "name": "marks",
+                  "label": "Markensatz",
+                  "kind": "asset",
+                  "default": "markset.cutter.generic",
+                  "bindings": [
+                    {
+                      "target": {
+                        "kind": "job"
+                      },
+                      "pointer": "/mark_sets/0"
+                    }
+                  ]
+                }
+              ],
+              "auto_layout": false
+            },
+            {
+              "id": "template.flat-nup",
+              "name": "Nutzen Step & Repeat",
+              "layer": "builtin",
+              "parameters": [
+                {
+                  "name": "finished",
+                  "label": "Endformat",
+                  "kind": "choice",
+                  "default": {
+                    "h": "55mm",
+                    "w": "85mm"
+                  },
+                  "choices": [
+                    {
+                      "h": "148mm",
+                      "w": "105mm"
+                    },
+                    {
+                      "h": "210mm",
+                      "w": "148mm"
+                    },
+                    {
+                      "h": "297mm",
+                      "w": "210mm"
+                    },
+                    {
+                      "h": "210mm",
+                      "w": "99mm"
+                    },
+                    {
+                      "h": "55mm",
+                      "w": "85mm"
+                    },
+                    {
+                      "h": "105mm",
+                      "w": "74mm"
+                    }
+                  ],
+                  "bindings": [
+                    {
+                      "target": {
+                        "kind": "product",
+                        "id": "70000003-0000-4000-8000-000000000005"
+                      },
+                      "pointer": "/finished_size/size"
+                    },
+                    {
+                      "target": {
+                        "kind": "layout",
+                        "id": "70000003-0000-4000-8000-000000000014"
+                      },
+                      "pointer": "/generator/slot_size"
+                    }
+                  ]
+                },
+                {
+                  "name": "sheet",
+                  "label": "Druckbogen",
+                  "kind": "choice",
+                  "default": {
+                    "h": "450mm",
+                    "w": "320mm"
+                  },
+                  "choices": [
+                    {
+                      "h": "450mm",
+                      "w": "320mm"
+                    },
+                    {
+                      "h": "483mm",
+                      "w": "330mm"
+                    },
+                    {
+                      "h": "488mm",
+                      "w": "330mm"
+                    },
+                    {
+                      "h": "700mm",
+                      "w": "500mm"
+                    },
+                    {
+                      "h": "740mm",
+                      "w": "520mm"
+                    },
+                    {
+                      "h": "900mm",
+                      "w": "640mm"
+                    },
+                    {
+                      "h": "1000mm",
+                      "w": "700mm"
+                    },
+                    {
+                      "h": "1020mm",
+                      "w": "720mm"
+                    }
+                  ],
+                  "bindings": [
+                    {
+                      "target": {
+                        "kind": "layout",
+                        "id": "70000003-0000-4000-8000-000000000014"
+                      },
+                      "pointer": "/sheet/sheet_size/size"
+                    }
+                  ]
+                },
+                {
+                  "name": "gap",
+                  "label": "Abstand zwischen den Nutzen",
+                  "kind": "length",
+                  "default": "6mm",
+                  "min": "0mm",
+                  "max": "50mm",
+                  "bindings": [
+                    {
+                      "target": {
+                        "kind": "layout",
+                        "id": "70000003-0000-4000-8000-000000000014"
+                      },
+                      "pointer": "/generator/spacing/h"
+                    },
+                    {
+                      "target": {
+                        "kind": "layout",
+                        "id": "70000003-0000-4000-8000-000000000014"
+                      },
+                      "pointer": "/generator/spacing/v"
+                    }
+                  ]
+                },
+                {
+                  "name": "marks",
+                  "label": "Markensatz",
+                  "kind": "asset",
+                  "default": "markset.digital",
+                  "bindings": [
+                    {
+                      "target": {
+                        "kind": "job"
+                      },
+                      "pointer": "/mark_sets/0"
+                    }
+                  ]
+                }
+              ],
+              "auto_layout": false
+            },
+            {
+              "id": "template.flyer-folded",
+              "name": "Falzflyer",
+              "layer": "builtin",
+              "parameters": [
+                {
+                  "name": "fold",
+                  "label": "Falzart",
+                  "kind": "asset",
+                  "default": "fold.zigzag-6",
+                  "bindings": [
+                    {
+                      "target": {
+                        "kind": "product",
+                        "id": "70000005-0000-4000-8000-000000000005"
+                      },
+                      "pointer": "/kind/fold"
+                    }
+                  ]
+                },
+                {
+                  "name": "sheet",
+                  "label": "Druckbogen",
+                  "kind": "choice",
+                  "default": {
+                    "h": "450mm",
+                    "w": "320mm"
+                  },
+                  "choices": [
+                    {
+                      "h": "450mm",
+                      "w": "320mm"
+                    },
+                    {
+                      "h": "483mm",
+                      "w": "330mm"
+                    },
+                    {
+                      "h": "488mm",
+                      "w": "330mm"
+                    },
+                    {
+                      "h": "700mm",
+                      "w": "500mm"
+                    },
+                    {
+                      "h": "740mm",
+                      "w": "520mm"
+                    },
+                    {
+                      "h": "900mm",
+                      "w": "640mm"
+                    },
+                    {
+                      "h": "1000mm",
+                      "w": "700mm"
+                    },
+                    {
+                      "h": "1020mm",
+                      "w": "720mm"
+                    }
+                  ],
+                  "bindings": [
+                    {
+                      "target": {
+                        "kind": "layout",
+                        "id": "70000005-0000-4000-8000-000000000014"
+                      },
+                      "pointer": "/sheet/sheet_size/size"
+                    }
+                  ]
+                },
+                {
+                  "name": "marks",
+                  "label": "Markensatz",
+                  "kind": "asset",
+                  "default": "markset.digital",
+                  "bindings": [
+                    {
+                      "target": {
+                        "kind": "job"
+                      },
+                      "pointer": "/mark_sets/0"
+                    }
+                  ]
+                }
+              ],
+              "auto_layout": false
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

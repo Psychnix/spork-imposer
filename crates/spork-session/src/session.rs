@@ -765,7 +765,10 @@ impl Session {
     /// Starts a task on its own thread with a frozen copy of what it needs (spec 8.1).
     fn start_task(&mut self, spec: TaskSpec) -> Result<TaskId, SessionError> {
         if let Some(doc) = spec.doc() {
-            self.document(doc)?;
+            let document = self.document(doc)?;
+            if spec.changes_job() && document.read_only() {
+                return Err(SessionError::ReadOnly);
+            }
         }
         if spec.is_export()
             && self
@@ -848,7 +851,21 @@ impl Session {
             }
             TaskSpec::Suggest { doc, request } => {
                 let job = Arc::clone(self.document(*doc)?.job());
-                let prepared = prepare(&job, &self.library, &mut self.analyses);
+                let mut prepared = prepare(&job, &self.library, &mut self.analyses);
+                // The planning chooses among every press, paper, sheet format and fold scheme
+                // of the library (as `spork suggest` does); presets the job embeds win.
+                for kind in [
+                    AssetKind::Press,
+                    AssetKind::Paper,
+                    AssetKind::SheetFormat,
+                    AssetKind::FoldScheme,
+                ] {
+                    for entry in self.library.list(kind) {
+                        if !prepared.embedded.overrides.contains(&entry.doc.asset_ref()) {
+                            prepared.embedded.overrides.insert(entry.doc.clone());
+                        }
+                    }
+                }
                 let context = (self.context)();
                 let request = request.clone();
                 Box::new(move |progress, _| {
@@ -1184,7 +1201,7 @@ impl Session {
             });
         }
         let document = self.document_mut(doc)?;
-        if changed.is_empty() || document.in_tx() {
+        if changed.is_empty() || document.in_tx() || document.read_only() {
             return Ok(Response::SourcesChecked {
                 revision: document.revision(),
                 sources,

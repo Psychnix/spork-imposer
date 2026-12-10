@@ -420,6 +420,43 @@ fn suggestions_come_from_a_task() {
 }
 
 #[test]
+fn suggestions_choose_among_the_whole_library() {
+    // A flyer without a layout names no press and no sheet; the planning still has the
+    // presses, papers, sheet formats and fold schemes of the library.
+    let fake = Arc::new(Fake::default());
+    let mut s = session(&fake);
+    let mut t = TestJob::new(2, (148.0, 210.0), 3.0);
+    t.job.products[0].kind = spork_model::job::ProductKind::Flat;
+    t.job.products[0].parts[0].paper = Some(spork_model::AssetId::new("paper.coated-135").unwrap());
+    for (id, meta) in &t.sources {
+        s.add_analysis(SourceAnalysis {
+            version: ANALYSIS_VERSION,
+            sha256: t.job.source(*id).unwrap().sha256.clone(),
+            size: 1,
+            meta: meta.clone(),
+            report: PreflightReport::default(),
+        });
+    }
+    assert!(t.job.layouts.is_empty());
+    let doc = open(&mut s, &t.job);
+    let task = start(
+        &mut s,
+        TaskSpec::Suggest {
+            doc,
+            request: Box::new(SuggestRequest::new(part_id(), layout_id(0))),
+        },
+    );
+    assert!(s.wait_for_tasks(Duration::from_secs(60)));
+    let events = s.take_events();
+    let TaskOutcome::Done { result, .. } = finished(&events, task) else {
+        panic!("{events:?}");
+    };
+    let result = result.as_ref().unwrap();
+    assert_eq!(result["status"], "ok", "{result}");
+    assert!(!result["list"].as_array().unwrap().is_empty());
+}
+
+#[test]
 fn a_template_makes_a_new_document() {
     let fake = Arc::new(Fake::default());
     let mut s = session(&fake);
