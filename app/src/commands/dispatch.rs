@@ -1,0 +1,770 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! From a call to what happens (spec `commands.md`): the session requests and the effects on the
+//! shell that a command causes. Only commands that need nothing but the view state and the
+//! settings are done here; the others say "not yet available" until the milestone that builds the
+//! panel, dialog or task they belong to (spec `commands.md` 3 to 12, column "Ausführung").
+//!
+//! The function is pure: it returns the actions and the caller sends them. A call of a command
+//! that is not available runs nothing.
+
+use spork_geom::Side;
+use spork_session::{
+    DocId, Request, RulerBox, RulerCorner, RulerOrigin, SelectMode, SelectScope, Settings, Similar,
+    Theme, Tool, Units, ViewChange, ViewState,
+};
+
+use super::condition::Facts;
+use super::invocation::Invocation;
+use super::lists::UI_SCALES;
+use super::registry::{self, CommandSpec};
+
+/// What the user has in focus; `Select all` and `Invert selection` depend on it
+/// (`commands.md` 4).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Focus {
+    /// The canvas: the slots of the sheet.
+    #[default]
+    Canvas,
+    /// The list of marks.
+    Marks,
+    /// The pages panel.
+    Pages,
+}
+
+/// What a call needs to know.
+#[derive(Clone, Copy, Debug)]
+pub struct Ctx<'a> {
+    /// The active document.
+    pub doc: Option<DocId>,
+    /// Its view state.
+    pub view: Option<&'a ViewState>,
+    /// The program settings.
+    pub settings: &'a Settings,
+    /// What has the focus.
+    pub focus: Focus,
+}
+
+/// What the shell does, besides requests to the session.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Effect {
+    /// Open the command palette.
+    OpenPalette,
+    /// Open the settings page, at a section.
+    OpenSettings(Option<&'static str>),
+    /// Show the active keymap as a page.
+    ShowShortcuts,
+}
+
+/// One step of a command.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Action {
+    /// A request to the session.
+    Request(Box<Request>),
+    /// Something the shell does.
+    Effect(Effect),
+}
+
+impl Action {
+    fn request(request: Request) -> Self {
+        Action::Request(Box::new(request))
+    }
+}
+
+/// Why a call did nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// No command has this id.
+    Unknown,
+    /// The command is registered, but its action comes with a later milestone.
+    NotYet,
+    /// A condition does not hold: the Fluent key of the reason.
+    Unavailable(&'static str),
+    /// The arguments are missing or wrong.
+    Arguments(&'static str),
+}
+
+impl Refusal {
+    /// The Fluent key of the text for the status line or a tooltip.
+    #[must_use]
+    pub fn why_key(&self) -> &'static str {
+        match self {
+            Refusal::Unknown | Refusal::NotYet => "cmd-why-not-yet",
+            Refusal::Unavailable(key) | Refusal::Arguments(key) => key,
+        }
+    }
+}
+
+/// The commands this module does. The test `only_the_listed_commands_run` keeps the list and the
+/// code in step.
+pub const IMPLEMENTED: &[&str] = &[
+    "edit.undo",
+    "edit.redo",
+    "edit.select_all",
+    "edit.select_none",
+    "edit.invert_selection",
+    "edit.select_similar.same_page",
+    "edit.select_similar.same_row",
+    "edit.select_similar.same_column",
+    "edit.select_similar.with_issues",
+    "edit.select_similar.overrides",
+    "edit.command_palette",
+    "edit.shortcuts",
+    "file.settings",
+    "help.shortcuts",
+    "sheet.next",
+    "sheet.previous",
+    "sheet.first",
+    "sheet.last",
+    "sheet.flip",
+    "view.side.front",
+    "view.side.back",
+    "tool.select",
+    "tool.hand",
+    "tool.zoom",
+    "tool.assign",
+    "tool.transform",
+    "tool.mark",
+    "tool.guide",
+    "tool.measure",
+    "tool.text",
+    "view.theme.dark",
+    "view.theme.light",
+    "view.theme.system",
+    "view.theme.high_contrast",
+    "view.units.mm",
+    "view.units.cm",
+    "view.units.in",
+    "view.units.pt",
+    "view.ruler_origin.sheet_bottom_left",
+    "view.ruler_origin.sheet_top_left",
+    "view.ruler_origin.plate_bottom_left",
+    "view.ruler_origin.plate_top_left",
+    "view.ruler_origin.printable_bottom_left",
+    "view.ruler_origin.printable_top_left",
+    "view.ui_scale",
+    "view.ui_scale.up",
+    "view.ui_scale.down",
+];
+
+/// Whether this module does the command.
+#[must_use]
+pub fn implemented(id: &str) -> bool {
+    IMPLEMENTED.contains(&id)
+}
+
+/// Whether the command can run now: `Err` carries the Fluent key of the reason.
+///
+/// # Errors
+/// The reason, as a Fluent key.
+pub fn status(spec: &CommandSpec, facts: &Facts) -> Result<(), &'static str> {
+    if !implemented(spec.target()) {
+        return Err("cmd-why-not-yet");
+    }
+    spec.availability(facts).map_err(|c| c.why())
+}
+
+/// Runs a call: checks that it is available and returns what to do.
+///
+/// # Errors
+/// Why nothing happens.
+pub fn run(call: &Invocation, ctx: &Ctx<'_>, facts: &Facts) -> Result<Vec<Action>, Refusal> {
+    let spec = registry::get(&call.id).ok_or(Refusal::Unknown)?;
+    let id = spec.target();
+    if !implemented(id) {
+        return Err(Refusal::NotYet);
+    }
+    spec.availability(facts)
+        .map_err(|c| Refusal::Unavailable(c.why()))?;
+    build(id, call, ctx)
+}
+
+fn build(id: &str, call: &Invocation, ctx: &Ctx<'_>) -> Result<Vec<Action>, Refusal> {
+    let doc = || ctx.doc.ok_or(Refusal::Unavailable("cmd-why-doc"));
+    let view = |change: ViewChange| -> Result<Vec<Action>, Refusal> {
+        Ok(vec![Action::request(Request::UpdateView {
+            doc: doc()?,
+            change,
+        })])
+    };
+    let scope = match ctx.focus {
+        Focus::Canvas => SelectScope::SlotsOfSheet,
+        Focus::Marks => SelectScope::MarksOfLayout,
+        Focus::Pages => SelectScope::Pages,
+    };
+    let settings = |change: &dyn Fn(&mut Settings)| {
+        let mut next = ctx.settings.clone();
+        change(&mut next);
+        vec![Action::request(Request::SetSettings {
+            settings: Box::new(next),
+        })]
+    };
+    let effect = |e: Effect| Ok(vec![Action::Effect(e)]);
+    match id {
+        "edit.undo" => Ok(vec![Action::request(Request::Undo { doc: doc()? })]),
+        "edit.redo" => Ok(vec![Action::request(Request::Redo { doc: doc()? })]),
+        "edit.select_all" => view(ViewChange::SelectAll { scope }),
+        "edit.select_none" => view(ViewChange::Select {
+            items: Vec::new(),
+            mode: SelectMode::Replace,
+        }),
+        "edit.invert_selection" => view(ViewChange::InvertSelection { scope }),
+        "edit.select_similar.same_page" => view(ViewChange::SelectSimilar {
+            to: Similar::SamePage,
+        }),
+        "edit.select_similar.same_row" => view(ViewChange::SelectSimilar {
+            to: Similar::SameRow,
+        }),
+        "edit.select_similar.same_column" => view(ViewChange::SelectSimilar {
+            to: Similar::SameColumn,
+        }),
+        "edit.select_similar.with_issues" => view(ViewChange::SelectSimilar {
+            to: Similar::WithIssues,
+        }),
+        "edit.select_similar.overrides" => view(ViewChange::SelectSimilar {
+            to: Similar::Overrides,
+        }),
+        "edit.command_palette" => effect(Effect::OpenPalette),
+        "file.settings" => effect(Effect::OpenSettings(None)),
+        "edit.shortcuts" => effect(Effect::OpenSettings(Some("shortcuts"))),
+        "help.shortcuts" => effect(Effect::ShowShortcuts),
+        "sheet.next" => view(ViewChange::StepSheet { delta: 1 }),
+        "sheet.previous" => view(ViewChange::StepSheet { delta: -1 }),
+        "sheet.first" => view(ViewChange::FirstSheet),
+        "sheet.last" => view(ViewChange::LastSheet),
+        "sheet.flip" => view(ViewChange::FlipSide),
+        "view.side.front" | "view.side.back" => {
+            let shown = ctx.view.ok_or(Refusal::Unavailable("cmd-why-layout"))?;
+            let layout = shown
+                .active_layout
+                .ok_or(Refusal::Unavailable("cmd-why-layout"))?;
+            let side = if id == "view.side.front" {
+                Side::Front
+            } else {
+                Side::Back
+            };
+            view(ViewChange::Show {
+                layout,
+                sheet: shown.active_sheet,
+                side,
+            })
+        }
+        "view.theme.dark" => Ok(settings(&|s| s.theme = Theme::Dark)),
+        "view.theme.light" => Ok(settings(&|s| s.theme = Theme::Light)),
+        "view.theme.system" => Ok(settings(&|s| s.theme = Theme::System)),
+        "view.theme.high_contrast" => Ok(settings(&|s| s.theme = Theme::HighContrast)),
+        "view.units.mm" => Ok(settings(&|s| s.units = Units::Mm)),
+        "view.units.cm" => Ok(settings(&|s| s.units = Units::Cm)),
+        "view.units.in" => Ok(settings(&|s| s.units = Units::In)),
+        "view.units.pt" => Ok(settings(&|s| s.units = Units::Pt)),
+        "view.ui_scale" => {
+            let scale = call
+                .num_arg("scale")
+                .ok_or(Refusal::Arguments("cmd-why-arguments"))?;
+            Ok(settings(&|s| s.ui_scale = scale))
+        }
+        "view.ui_scale.up" => Ok(settings(&|s| s.ui_scale = step_scale(s.ui_scale, 1))),
+        "view.ui_scale.down" => Ok(settings(&|s| s.ui_scale = step_scale(s.ui_scale, -1))),
+        _ if id.starts_with("view.ruler_origin.") => {
+            let origin = ruler_origin(&id["view.ruler_origin.".len()..])
+                .ok_or(Refusal::Arguments("cmd-why-arguments"))?;
+            Ok(settings(&|s| s.ruler_origin = origin))
+        }
+        _ if id.starts_with("tool.") => {
+            let tool = tool(&id["tool.".len()..]).ok_or(Refusal::Arguments("cmd-why-arguments"))?;
+            view(ViewChange::Tool { tool })
+        }
+        _ => Err(Refusal::NotYet),
+    }
+}
+
+fn tool(name: &str) -> Option<Tool> {
+    Some(match name {
+        "select" => Tool::Select,
+        "hand" => Tool::Hand,
+        "zoom" => Tool::Zoom,
+        "assign" => Tool::Assign,
+        "transform" => Tool::Transform,
+        "mark" => Tool::Mark,
+        "guide" => Tool::Guide,
+        "measure" => Tool::Measure,
+        "text" => Tool::Text,
+        _ => return None,
+    })
+}
+
+/// `sheet_bottom_left` and the like.
+fn ruler_origin(name: &str) -> Option<RulerOrigin> {
+    let (area, corner) = name.split_once('_')?;
+    Some(RulerOrigin {
+        area: match area {
+            "sheet" => RulerBox::Sheet,
+            "plate" => RulerBox::Plate,
+            "printable" => RulerBox::Printable,
+            _ => return None,
+        },
+        corner: match corner {
+            "bottom_left" => RulerCorner::BottomLeft,
+            "top_left" => RulerCorner::TopLeft,
+            _ => return None,
+        },
+    })
+}
+
+/// The next scale of the list above or below the current one; the ends stay.
+fn step_scale(current: f64, direction: i32) -> f64 {
+    let at = |i: usize| UI_SCALES[i];
+    if direction > 0 {
+        UI_SCALES
+            .iter()
+            .copied()
+            .find(|s| *s > current + 0.005)
+            .unwrap_or(at(UI_SCALES.len() - 1))
+    } else {
+        UI_SCALES
+            .iter()
+            .rev()
+            .copied()
+            .find(|s| *s < current - 0.005)
+            .unwrap_or(at(0))
+    }
+}
+
+/// The request that pins or unpins a call: `settings.pinned_commands` with the call added at the
+/// end or taken out.
+#[must_use]
+pub fn pin_request(settings: &Settings, call: &str, pinned: bool) -> Request {
+    let mut next = settings.clone();
+    next.pinned_commands.retain(|c| c != call);
+    if pinned {
+        next.pinned_commands.push(call.to_owned());
+    }
+    Request::SetSettings {
+        settings: Box::new(next),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use spork_i18n::Lang;
+    use spork_model::LayoutId;
+
+    use super::*;
+    use crate::commands::condition::{GenKind, Kind, Selection};
+    use crate::texts::Texts;
+
+    const LAYOUT: LayoutId = LayoutId(uuid::Uuid::from_u128(3));
+
+    fn everything() -> Facts {
+        Facts {
+            doc: true,
+            saved: true,
+            can_undo: true,
+            can_redo: true,
+            layout: true,
+            generator: Some(GenKind::Manual),
+            selection: Selection::with(&[(Kind::Slot, 1)]),
+            ..Facts::default()
+        }
+    }
+
+    fn view() -> ViewState {
+        ViewState {
+            active_layout: Some(LAYOUT),
+            active_sheet: 2,
+            ..ViewState::default()
+        }
+    }
+
+    fn requests(call: &Invocation, ctx: &Ctx<'_>, facts: &Facts) -> Vec<Request> {
+        run(call, ctx, facts)
+            .expect("the command runs")
+            .into_iter()
+            .map(|a| match a {
+                Action::Request(r) => *r,
+                Action::Effect(e) => panic!("effect {e:?}"),
+            })
+            .collect()
+    }
+
+    fn with<'a>(settings: &'a Settings, view: Option<&'a ViewState>) -> Ctx<'a> {
+        Ctx {
+            doc: Some(DocId(7)),
+            view,
+            settings,
+            focus: Focus::Canvas,
+        }
+    }
+
+    #[test]
+    fn undo_and_redo_go_to_the_document() {
+        let (settings, view) = (Settings::default(), view());
+        let ctx = with(&settings, Some(&view));
+        assert_eq!(
+            requests(&Invocation::new("edit.undo"), &ctx, &everything()),
+            [Request::Undo { doc: DocId(7) }]
+        );
+        assert_eq!(
+            requests(&Invocation::new("edit.redo"), &ctx, &everything()),
+            [Request::Redo { doc: DocId(7) }]
+        );
+    }
+
+    #[test]
+    fn selection_commands_follow_the_focus() {
+        let (settings, view) = (Settings::default(), view());
+        let mut ctx = with(&settings, Some(&view));
+        let select_all =
+            |ctx: &Ctx<'_>| requests(&Invocation::new("edit.select_all"), ctx, &everything());
+        let scope = |scope| {
+            [Request::UpdateView {
+                doc: DocId(7),
+                change: ViewChange::SelectAll { scope },
+            }]
+        };
+        assert_eq!(select_all(&ctx), scope(SelectScope::SlotsOfSheet));
+        ctx.focus = Focus::Marks;
+        assert_eq!(select_all(&ctx), scope(SelectScope::MarksOfLayout));
+        ctx.focus = Focus::Pages;
+        assert_eq!(select_all(&ctx), scope(SelectScope::Pages));
+        assert_eq!(
+            requests(&Invocation::new("edit.select_none"), &ctx, &everything()),
+            [Request::UpdateView {
+                doc: DocId(7),
+                change: ViewChange::Select {
+                    items: vec![],
+                    mode: SelectMode::Replace
+                },
+            }]
+        );
+        assert_eq!(
+            requests(
+                &Invocation::new("edit.select_similar.same_row"),
+                &ctx,
+                &everything()
+            ),
+            [Request::UpdateView {
+                doc: DocId(7),
+                change: ViewChange::SelectSimilar {
+                    to: Similar::SameRow
+                },
+            }]
+        );
+    }
+
+    #[test]
+    fn sheets_sides_and_tools_change_the_view_state() {
+        let (settings, shown) = (Settings::default(), view());
+        let ctx = with(&settings, Some(&shown));
+        let change = |id: &str| match requests(&Invocation::new(id), &ctx, &everything()).remove(0)
+        {
+            Request::UpdateView { doc, change } => {
+                assert_eq!(doc, DocId(7));
+                change
+            }
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(change("sheet.next"), ViewChange::StepSheet { delta: 1 });
+        assert_eq!(
+            change("sheet.previous"),
+            ViewChange::StepSheet { delta: -1 }
+        );
+        assert_eq!(change("sheet.first"), ViewChange::FirstSheet);
+        assert_eq!(change("sheet.last"), ViewChange::LastSheet);
+        assert_eq!(change("sheet.flip"), ViewChange::FlipSide);
+        assert_eq!(
+            change("view.side.back"),
+            ViewChange::Show {
+                layout: LAYOUT,
+                sheet: 2,
+                side: Side::Back
+            }
+        );
+        for (id, tool) in [
+            ("tool.select", Tool::Select),
+            ("tool.hand", Tool::Hand),
+            ("tool.zoom", Tool::Zoom),
+            ("tool.assign", Tool::Assign),
+            ("tool.transform", Tool::Transform),
+            ("tool.mark", Tool::Mark),
+            ("tool.guide", Tool::Guide),
+            ("tool.measure", Tool::Measure),
+            ("tool.text", Tool::Text),
+        ] {
+            assert_eq!(change(id), ViewChange::Tool { tool }, "{id}");
+        }
+    }
+
+    #[test]
+    fn a_settings_command_changes_only_its_field() {
+        let settings = Settings::default();
+        let ctx = with(&settings, None);
+        let next = |call: Invocation| match requests(&call, &ctx, &everything()).remove(0) {
+            Request::SetSettings { settings } => *settings,
+            other => panic!("{other:?}"),
+        };
+        let mut expected = settings.clone();
+        expected.theme = Theme::HighContrast;
+        assert_eq!(next(Invocation::new("view.theme.high_contrast")), expected);
+
+        let mut expected = settings.clone();
+        expected.units = Units::Pt;
+        assert_eq!(next(Invocation::new("view.units.pt")), expected);
+
+        let mut expected = settings.clone();
+        expected.ruler_origin = RulerOrigin {
+            area: RulerBox::Plate,
+            corner: RulerCorner::TopLeft,
+        };
+        assert_eq!(
+            next(Invocation::new("view.ruler_origin.plate_top_left")),
+            expected
+        );
+
+        let mut expected = settings.clone();
+        expected.ui_scale = 1.5;
+        assert_eq!(
+            next(Invocation::with(
+                "view.ui_scale",
+                serde_json::json!({"scale": 1.5})
+            )),
+            expected
+        );
+    }
+
+    #[test]
+    fn the_ui_scale_steps_along_the_list_and_stops_at_the_ends() {
+        assert!((step_scale(1.0, 1) - 1.1).abs() < 1e-9);
+        assert!((step_scale(1.0, -1) - 0.9).abs() < 1e-9);
+        assert!((step_scale(2.0, 1) - 2.0).abs() < 1e-9);
+        assert!((step_scale(0.8, -1) - 0.8).abs() < 1e-9);
+        assert!(
+            (step_scale(1.17, 1) - 1.25).abs() < 1e-9,
+            "from between two steps"
+        );
+        let settings = Settings {
+            ui_scale: 1.25,
+            ..Settings::default()
+        };
+        let ctx = with(&settings, None);
+        let Request::SetSettings { settings: next } =
+            requests(&Invocation::new("view.ui_scale.up"), &ctx, &everything()).remove(0)
+        else {
+            panic!()
+        };
+        assert!((next.ui_scale - 1.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_list_call_without_its_arguments_is_refused() {
+        let settings = Settings::default();
+        let ctx = with(&settings, None);
+        assert_eq!(
+            run(&Invocation::new("view.ui_scale"), &ctx, &everything()),
+            Err(Refusal::Arguments("cmd-why-arguments"))
+        );
+    }
+
+    #[test]
+    fn some_commands_open_something_in_the_shell() {
+        let settings = Settings::default();
+        let ctx = with(&settings, None);
+        let facts = Facts::default();
+        let effect = |id: &str| run(&Invocation::new(id), &ctx, &facts).unwrap();
+        assert_eq!(
+            effect("edit.command_palette"),
+            [Action::Effect(Effect::OpenPalette)]
+        );
+        assert_eq!(
+            effect("file.settings"),
+            [Action::Effect(Effect::OpenSettings(None))]
+        );
+        assert_eq!(
+            effect("edit.shortcuts"),
+            [Action::Effect(Effect::OpenSettings(Some("shortcuts")))]
+        );
+        assert_eq!(
+            effect("help.shortcuts"),
+            [Action::Effect(Effect::ShowShortcuts)]
+        );
+    }
+
+    #[test]
+    fn a_command_without_its_conditions_does_nothing_and_says_why() {
+        let (settings, shown) = (Settings::default(), view());
+        let mut ctx = with(&settings, Some(&shown));
+        ctx.doc = None;
+        assert_eq!(
+            run(&Invocation::new("edit.select_all"), &ctx, &Facts::default()),
+            Err(Refusal::Unavailable("cmd-why-doc"))
+        );
+        let ctx = with(&settings, Some(&shown));
+        let typing = Facts {
+            text_focus: true,
+            ..everything()
+        };
+        assert_eq!(
+            run(&Invocation::new("sheet.flip"), &ctx, &typing),
+            Err(Refusal::Unavailable("cmd-why-no-text-focus"))
+        );
+        assert_eq!(
+            run(
+                &Invocation::new("edit.undo"),
+                &ctx,
+                &Facts {
+                    can_undo: false,
+                    ..everything()
+                }
+            ),
+            Err(Refusal::Unavailable("cmd-why-can-undo"))
+        );
+    }
+
+    #[test]
+    fn only_the_listed_commands_run() {
+        let (settings, shown) = (Settings::default(), view());
+        let ctx = with(&settings, Some(&shown));
+        let facts = everything();
+        for spec in registry::all() {
+            let result = run(&Invocation::new(spec.id), &ctx, &facts);
+            if IMPLEMENTED.contains(&spec.id) {
+                assert!(
+                    matches!(result, Ok(_) | Err(Refusal::Arguments(_))),
+                    "{} is listed but gives {result:?}",
+                    spec.id
+                );
+            } else {
+                assert_eq!(result, Err(Refusal::NotYet), "{} is not listed", spec.id);
+            }
+        }
+        for id in IMPLEMENTED {
+            assert!(registry::get(id).is_some(), "{id} is no command");
+        }
+        // The menu says the same: greyed with the reason "not yet".
+        let export = registry::get("file.export").unwrap();
+        assert_eq!(status(export, &facts), Err("cmd-why-not-yet"));
+        let undo = registry::get("edit.undo").unwrap();
+        assert_eq!(status(undo, &facts), Ok(()));
+        assert_eq!(
+            status(
+                undo,
+                &Facts {
+                    can_undo: false,
+                    ..facts
+                }
+            ),
+            Err("cmd-why-can-undo")
+        );
+    }
+
+    /// Spec `commands.md` 15 no. 6: every condition has a command that is greyed with a reason.
+    #[test]
+    fn disabled_with_reason() {
+        let facts = Facts::default;
+        let doc = || Facts {
+            doc: true,
+            ..Facts::default()
+        };
+        let slots = |n| Facts {
+            layout: true,
+            generator: Some(GenKind::Manual),
+            selection: Selection::with(&[(Kind::Slot, n)]),
+            ..doc()
+        };
+        let cases: Vec<(&str, Facts, &str)> = vec![
+            ("file.save_as", facts(), "cmd-why-doc"),
+            (
+                "file.add_sources",
+                Facts {
+                    read_only: true,
+                    ..doc()
+                },
+                "cmd-why-writable",
+            ),
+            ("automation.copy_cli", doc(), "cmd-why-saved"),
+            ("edit.undo", doc(), "cmd-why-can-undo"),
+            ("edit.redo", doc(), "cmd-why-can-redo"),
+            (
+                "file.save",
+                Facts {
+                    tx_open: true,
+                    ..doc()
+                },
+                "cmd-why-no-tx",
+            ),
+            (
+                "file.export",
+                Facts {
+                    exporting: true,
+                    ..doc()
+                },
+                "cmd-why-no-export",
+            ),
+            ("edit.delete", doc(), "cmd-why-selection"),
+            ("pages.rotate.cw", doc(), "cmd-why-sel-page"),
+            ("file.replace_source", doc(), "cmd-why-sel1-source"),
+            ("job.duplicate_layout", doc(), "cmd-why-layout"),
+            (
+                "sheet.slots.insert_row",
+                Facts {
+                    layout: true,
+                    generator: Some(GenKind::Signature),
+                    ..doc()
+                },
+                "cmd-why-grid",
+            ),
+            ("job.data.fields", doc(), "cmd-why-data"),
+            (
+                "edit.paste",
+                Facts {
+                    layout: true,
+                    ..doc()
+                },
+                "cmd-why-clipboard",
+            ),
+            ("automation.service_stop", facts(), "cmd-why-service"),
+            ("view.mode.separations", doc(), "cmd-why-sep-worker"),
+            (
+                "sheet.flip",
+                Facts {
+                    text_focus: true,
+                    layout: true,
+                    ..doc()
+                },
+                "cmd-why-no-text-focus",
+            ),
+            ("sheet.align.left", slots(1), "cmd-why-slots-2"),
+            ("sheet.align.distribute_h", slots(2), "cmd-why-slots-3"),
+            ("sheet.slots.swap", slots(3), "cmd-why-slots-eq-2"),
+        ];
+        for lang in Lang::ALL {
+            let texts = Texts::new(lang);
+            for (id, facts, why) in &cases {
+                let spec = registry::get(id).unwrap();
+                let failing = spec.availability(facts).expect_err(id);
+                assert_eq!(failing.why(), *why, "{id}");
+                assert!(texts.has(why), "{lang}: {why} has no text");
+                assert!(!texts.get(why).trim().is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn pinning_adds_at_the_end_and_unpinning_takes_out() {
+        let settings = Settings {
+            pinned_commands: vec!["a".into(), "b".into()],
+            ..Settings::default()
+        };
+        let pinned = |r: Request| match r {
+            Request::SetSettings { settings } => settings.pinned_commands,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(pinned(pin_request(&settings, "c", true)), ["a", "b", "c"]);
+        assert_eq!(
+            pinned(pin_request(&settings, "a", true)),
+            ["b", "a"],
+            "pinned again moves to the end"
+        );
+        assert_eq!(pinned(pin_request(&settings, "a", false)), ["b"]);
+    }
+}
