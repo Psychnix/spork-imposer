@@ -3,8 +3,8 @@
 Type=Application
 Name=Spork Imposer (Testpaket)
 Name[en]=Spork Imposer (test package)
-Comment=Design-Prototyp und Spike-Programm zum Testen
-Comment[en]=Design prototype and spike program for testing
+Comment=Design-Prototyp, Viewer und Kommandozeile zum Testen
+Comment[en]=Design prototype, viewer and command line for testing
 Exec=spork-prototype
 Icon=spork-imposer
 Categories=Graphics;
