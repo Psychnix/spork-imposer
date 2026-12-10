@@ -54,7 +54,7 @@
 - **Auftragsaktionen rechts:**
   1. Suchfeld „Suchen oder Befehl …“ mit Kürzelanzeige: Klick oder Tippen öffnet die Befehlspalette mit dem Text (Abschnitt 7).
   2. Rückgängig, Wiederherstellen (`edit.undo`, `edit.redo`), Tooltip mit Verlaufstext des Schritts.
-  3. Prüf-Badge „⚠ 3“: Zahl der Fehler und Warnungen aus `issues` (Symbol des schwersten Schweregrads); Klick zeigt das Panel Prüfungen (`window.panel { panel: issues }`). Ohne Meldungen: „✓“ mit Text „Keine Prüfmeldungen“ im Tooltip.
+  3. Prüf-Badge „⚠ 2“: Zahl der Fehler und Warnungen aus `issues` (Symbol des schwersten Schweregrads); Klick zeigt das Panel Prüfungen (`window.panel { panel: issues }`). Ohne Meldungen: „✓“ mit Text „Keine Prüfmeldungen“ im Tooltip.
   4. „Exportieren ▸“ als Hauptschaltfläche: Hauptteil `file.export`, Pfeil öffnet ein Menü mit `file.export_profile`, `file.export_proof.*`, `file.export_data.*`. Während eines Exports zeigt die Schaltfläche Fortschritt und „Abbrechen“ (`cancel_task`).
 - Alle Auftragsaktionen gelten für das aktive Dokument. Ohne Dokument sind 2–4 ausgegraut.
 
@@ -275,6 +275,7 @@ Von links nach rechts; jedes Feld mit Symbol und Text, zugänglichem Namen und T
 - **Skalierung:** `ui_scale` × Systemfaktor über den Zoomfaktor von egui; Bilder und Symbole werden für den wirksamen Faktor gerastert (`resvg`), Kacheln nach Gerätepixeln.
 - **Schriften:** Inter (Oberfläche), Inter SemiBold als eigene Familie (ADR-0013), JetBrains Mono für Ausdrücke, Vorlagen und Dateinamen-Muster.
 - **Symbole:** Lucide (ISC) und eigene Fachpictogramme mit markierter Bogenecke (U10) als SVG unter `resources/icons/`, mit Herkunft und Lizenz in den Drittsoftware-Hinweisen.
+- **Zustandszeichen:** `✎`, `⬡` und `ⓘ` fehlen in Inter und JetBrains Mono. Die App zeichnet sie als Vektorsymbole in Textgröße (Strichstärke wie die Lucide-Symbole); `ƒ`, `↳`, `⚠`, `✓` und `●` kommen aus Inter. Der zugängliche Name nennt den Zustand in Worten, nie das Zeichen.
 - **Bewegung:** 120–180 ms für Ausklappen und Hover. egui fragt „Bewegung reduzieren“ nicht ab (ADR-0013); bis das geht, gibt es keine Bewegung über 180 ms und keine dauernde Animation außer unbestimmten Fortschrittsbalken.
 
 ### 12.2 Feldkomponenten (7.6)

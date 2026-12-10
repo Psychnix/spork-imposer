@@ -127,6 +127,7 @@ Gilt für die ausgewählten Seiten; bei ausgewählten Nutzen für deren Seiten. 
 | `pages.add` | Seiten hinzufügen… | – | `writable` | wie `file.add_sources`, mit `part` und `at` hinter der letzten ausgewählten Seite |
 | `pages.insert_blank` | Leerseite einfügen | `Strg+Shift+B` | `writable` | `add_pages { pages: [Leerseite], part, at }` hinter der letzten ausgewählten Seite, sonst am Ende des aktiven Teils |
 | `pages.replace` | Seite ersetzen durch… | – | `sel1(page)` | Seitenwahl (`PageRefField`, Quelle und Seite) → `set_property` Seite `/kind` = `content { source, page_index }`; „Datei hinzufügen…“ in der Seitenwahl startet erst `add_sources` (eigener Verlaufsschritt) |
+| `pages.move_to` | Verschieben nach… | – | `sel(page)` | Feld „Zielposition“ (1 bis Anzahl im Bezugsbereich, `panels-core.md` 3.4); ausgeführt wie das Umordnen im Panel Seiten (`panels-core.md` 3.5): Gruppierung „keine“ `move_pages { pages, to }`, „nach Teil“ `set_part_pages`; danach scrollt das Raster zum Ziel und fokussiert die erste verschobene Seite (U4) |
 | `pages.duplicate` | Duplizieren | – | `sel(page)` | `add_pages` mit Kopien (neue IDs) direkt hinter den Originalen, im selben Teil; `history-duplicate-pages` |
 | `pages.delete` | Löschen | – | `sel(page)` | `remove_pages { ids }` |
 | `pages.reverse` | Reihenfolge umkehren | – | `doc` | ausgewählte Seiten (sonst alle des aktiven Teils) in ihrem Teil umkehren: `set_part_pages`; `history-reverse-pages` |
@@ -154,7 +155,7 @@ Wirkt auf das aktive Layout (`active_layout`) und seine Bogeneinstellungen (`/sh
 | `sheet.slots.rotate { degrees }` | Nutzen ▸ drehen | – | `sel(slot)` | freie Montage: `rotation` der Slots; sonst `set_slot_override` mit `rotation`; `history-rotate-slots` |
 | `sheet.slots.swap` | Nutzen ▸ Seiten tauschen | – | genau zwei `slot` | `swap_slots` (**L1**) |
 | `sheet.slots.fit_to_page` | Nutzen ▸ Größe an Seite anpassen | – | `gen(manual) · sel(slot)` | `trim_rect` jedes Slots auf das Endformat seiner Seite (um die Mitte), `set_property` `/generator/slots` |
-| `sheet.align.<art>` | Ausrichten & Verteilen ▸ links, horizontal mittig, rechts, oben, vertikal mittig, unten, horizontal verteilen, vertikal verteilen | – | `gen(manual)` und mindestens zwei `slot` (verteilen: drei) | Bezug in den Werkzeugoptionen: Auswahl, Bogen oder druckbarer Bereich (`canvas.md` 6.2); `set_property` `/generator/slots`; `history-align-slots` |
+| `sheet.align.left` / `.center_h` / `.right` / `.top` / `.center_v` / `.bottom` / `.distribute_h` / `.distribute_v` | Ausrichten & Verteilen ▸ links, horizontal mittig, rechts, oben, vertikal mittig, unten, horizontal verteilen, vertikal verteilen | – | `gen(manual)` und mindestens zwei `slot` (verteilen: drei) | Bezug in den Werkzeugoptionen: Auswahl, Bogen oder druckbarer Bereich (`canvas.md` 6.2); `set_property` `/generator/slots`; `history-align-slots` |
 | `sheet.fold_scheme` | Falzschema… | – | `gen(signature)` | Arbeitsbereich Falzen, Falzschema-Editor mit dem Schema des Layouts |
 | `sheet.signature_plan` | Signaturplan… | – | `gen(signature)` | Arbeitsbereich Falzen, Signaturplan-Tabelle |
 | `sheet.creep` | Bundzuwachs… | – | `gen(signature)` | Arbeitsbereich Falzen, Bundzuwachs-Tabelle |
@@ -185,7 +186,7 @@ Ansichtsbefehle ändern nie den Auftrag. Was nur das Fenster betrifft, hält die
 | `view.overlay.<name>` / `view.overlay_preset.minimal` / `.standard` / `.all` | Anzeigen ▸ | – | `doc` | Einblendungen nach `canvas.md` 4; je Fenster, gespeichert im Arbeitsbereich-Zustand. Namen: `thumbnails`, `folios`, `bleed`, `dimensions`, `cut_lines`, `fold_lines`, `marks`, `printable`, `gripper`, `grain`, `creep`, `head`, `rulers`, `guides`, `grid`, `issues`, `navigator` |
 | `view.snap.guides` / `.slots` / `.paper` / `.centres` / `.printable` | Ausrichten an ▸ | – | `doc` | `SnapSettings` des Fensters umschalten |
 | `view.guides.show` / `view.guides.lock` / `view.guides.clear` | Hilfslinien ▸ anzeigen, sperren, alle löschen | – | `layout` | anzeigen: Alias von `view.overlay.guides`; sperren: `set_property` `/guides` mit `locked: true` für alle (erneut: alle entsperrt), `history-guide`; alle löschen: `/guides` = `[]` |
-| `view.ruler_origin.<box>_<corner>` | Lineal-Ursprung ▸ Bogen, Platte, druckbarer Bereich × unten links, oben links | – | `always` | `set_settings` mit `ruler_origin` |
+| `view.ruler_origin.sheet_bottom_left` / `.sheet_top_left` / `.plate_bottom_left` / `.plate_top_left` / `.printable_bottom_left` / `.printable_top_left` | Lineal-Ursprung ▸ Bogen, Platte, druckbarer Bereich, je unten links oder oben links | – | `always` | `set_settings` mit `ruler_origin` |
 | `view.theme.dark` / `.light` / `.system` / `.high_contrast` | Thema ▸ | – | `always` | `set_settings` mit `theme`; sofort wirksam (7.1 Nr. 14) |
 | `view.ui_scale { percent }` | UI-Skalierung ▸ 80, 90, 100, 110, 125, 150, 175, 200 % | `Strg+Alt+Plus` / `Strg+Alt+Minus` | `always` | `set_settings` mit `ui_scale` |
 | `view.focus_mode` | Fokusmodus | `Umschalt+Leertaste` | `no_text_focus` | Docks aus- und einblenden (`shell.md` 4.4) |

@@ -132,7 +132,7 @@ grenze  = zahl | "n" | "(" ausdruck ")" | grenze ("+" | "*" | "/") grenze
 |---|---|---|
 | Auswählen | Klick; `Strg` umschalten; `Umschalt` Spanne; Gummiband | `update_view select { items, mode }` |
 | Umordnen | Auswahl zwischen Kacheln ziehen | „keine“: `move_pages { pages, to }`, `to` = Poolposition vor der Zielkachel ohne die gezogenen Seiten. „Nach Teil“, gleicher Teil: `set_part_pages`. Anderer Teil: Transaktion `history-move-pages` mit `set_part_pages` für beide Teile. Andere Gruppierungen: gesperrt, Hinweis in der Statusleiste |
-| Verschieben nach … (`panel.pages.move_to`) | Kontextmenü, `Strg+Umschalt+M` | Inline „Zielposition“ (1 bis Anzahl im Bezugsbereich), dann wie Umordnen; Raster scrollt zum Ziel und fokussiert die erste verschobene Seite (U4) |
+| Verschieben nach … (`pages.move_to`, `commands.md` 6) | Kontextmenü, Menü Seiten; kein eigenes Kürzel, `Strg+Umschalt+M` gehört zu `marks.toggle_all` | Inline „Zielposition“ (1 bis Anzahl im Bezugsbereich), dann wie Umordnen; Raster scrollt zum Ziel und fokussiert die erste verschobene Seite (U4) |
 | Auf Nutzen ziehen | in den Canvas ziehen | `../canvas.md` 9 → L1 |
 | Kontextmenü Seiten | Kontextmenü | Befehle `pages.*` (`commands.md` 6) |
 | Seite zeigen | Doppelklick | L10: erster Treffer → `update_view show { layout, sheet, side }` und `select [slot]`; ohne Treffer Inspector-Tab Seite |
