@@ -114,8 +114,12 @@ struct RenderStart {
 }
 
 /// Starts the render worker in a thread of its own, before the window exists, so the tile
-/// service does not wait for the window (ADR-0013).
-fn start_render_worker(paths: Paths) -> Receiver<RenderStart> {
+/// service does not wait for the window (ADR-0013). When the answer is there, the window
+/// (once it exists, `context`) is woken, so a failure shows without another window event.
+fn start_render_worker(
+    paths: Paths,
+    context: Arc<OnceLock<egui::Context>>,
+) -> Receiver<RenderStart> {
     let (sender, receiver) = mpsc::channel();
     let spawned = thread::Builder::new()
         .name("render-worker-start".to_owned())
@@ -133,6 +137,11 @@ fn start_render_worker(paths: Paths) -> Receiver<RenderStart> {
                 end: Instant::now(),
                 worker,
             });
+            // After the send, so the frame that this wakes finds the answer. A window that
+            // does not exist yet collects the answer in its first frame.
+            if let Some(ctx) = context.get() {
+                ctx.request_repaint();
+            }
         });
     if let Err(error) = spawned {
         tracing::warn!("render worker thread did not start: {error}");
@@ -202,9 +211,8 @@ pub fn run(args: impl IntoIterator<Item = String>) -> ExitCode {
     };
     let paths = Paths::discover(args.pdf_worker, args.render_worker, args.pdfium);
     let config_dir = args.config_dir.or_else(dirs::config_dir);
-    let render = start_render_worker(paths.clone());
-
     let context = Arc::new(OnceLock::<egui::Context>::new());
+    let render = start_render_worker(paths.clone(), Arc::clone(&context));
     let mut connection = startup.measure(phase::SETTINGS, || {
         let waker = Arc::clone(&context);
         let mut connection = connect(&paths, config_dir.as_deref(), move || {
@@ -503,6 +511,38 @@ mod tests {
         let mut connection = Connection::new(Box::new(session), Instant::now());
         assert!(await_settings(&mut connection, Duration::from_secs(2)));
         assert!(connection.state().settings_generation > 0);
+    }
+
+    #[test]
+    fn the_window_is_woken_when_the_render_worker_answers() {
+        let ctx = egui::Context::default();
+        // A new context still wants a few frames; let it have them, so that a repaint
+        // request seen later comes from the worker thread.
+        for _ in 0..10 {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |_| {});
+            output.textures_delta.clear();
+            if !ctx.has_requested_repaint() {
+                break;
+            }
+        }
+        assert!(!ctx.has_requested_repaint(), "the context did not settle");
+        let context = Arc::new(OnceLock::new());
+        context.set(ctx.clone()).expect("empty");
+        let missing = Paths {
+            pdf_worker: PathBuf::from("no-such-spork"),
+            render_worker: PathBuf::from("no-such-render-worker"),
+            pdfium: None,
+        };
+        let receiver = start_render_worker(missing, context);
+        let answer = receiver
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the thread answers");
+        assert!(answer.worker.is_err(), "the program does not exist");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !ctx.has_requested_repaint() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert!(ctx.has_requested_repaint(), "no repaint was requested");
     }
 
     #[test]
