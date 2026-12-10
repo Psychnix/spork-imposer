@@ -10,6 +10,7 @@ pub mod lists;
 pub mod menu;
 pub mod menu_bar;
 pub mod palette;
+pub mod palette_ui;
 pub mod registry;
 mod table;
 
