@@ -4,7 +4,7 @@
 
 ## Aktuell
 - **Meilenstein:** M6b UI-Verträge, Canvas-Kern, Specs (Block A, **Opus**), begonnen 2026-12-09. Danach Halt an Abnahmepunkt 3.
-- **Gerade:** Session-RPC abschließen (Prüfung, Commit), danach Canvas-Kern `spork-canvas`.
+- **Gerade:** UI-Specs `docs/specs/ui/*.md`, danach MockSession-Aufnahmen, Hotfolder-Spec und Design-Prototyp.
 - **Blockiert:** nichts.
 - **M6b bisher:**
   - 2026-12-09 – Begonnen. M6a-Einzelheiten stehen in `docs/status-archive/2026-12-m6a.md`.
@@ -14,6 +14,8 @@
   - 2026-12-09 – Session-Thread `SessionHandle` (Antwort, dann ihre Ereignisse, dann eine Berechnung), `Recorder` und `MockSession` mit gemeinsamer Schnittstelle `SessionClient` (ADR-0024). 43 Tests.
   - 2026-12-09 – `check_sources` (ein Verlaufsschritt für geänderte Status), Bibliotheksanfragen (`list_assets` über alle Ebenen mit „verdeckt“, `get_asset`, `save_asset`, `delete_asset`, `list_templates`, `save_template`, Ereignis `library_changed`, danach neu rechnen) und Einstellungen (`settings.json`, unbekannte Felder bleiben, `settings_changed`). `spork-library`: `Library::entries`, `Library::delete`.
   - 2026-12-09 – Hintergrundaufgaben: `start_task`, `cancel_task`, `list_tasks`, `task_progress`, `task_finished`; Arten `add_sources`, `replace_source`, `new_from_template`, `suggest`, `export`, `export_data`, `export_proof`, `open_data` (mit Ausschnitt `records`). Worker über die Schnittstelle `Workers`; `ProcessWorkers` analysiert im PDF- und Render-Worker und exportiert über die CLI als Kindprozess, so gibt es nur eine Umsetzung der Ausgabe. Der Session-Thread wird von Aufgaben geweckt. Ende-zu-Ende-Test mit echten Prozessen in `spork-cli`.
+  - 2026-12-10 – JSON-Schema der Session-Nachrichten (`schema/session.schema.json`). Engine-Ausgabe für den Canvas: `Placement.head` und `spine`, `ImposedSheet.form_rect`, `PlacedMark.bounds`; Modell: `Layout.guides` (Hilfslinien, sperrbar, ohne Einfluss auf Berechnung und Cache-Schlüssel), `WorkStyle::back_transform`.
+  - 2026-12-10 – Canvas-Kern `spork-canvas` nach Spec `docs/specs/canvas.md`: Viewport und Anordnung der Bogenseiten (nebeneinander, durchscheinend, Übersicht), Lineale und Messen, Szene je Bogenseite mit Stegen, Treffertest, Fangen mit Ausrichthilfen, Stege als Layout-Parameter (Signatur, Step & Repeat, N-up, Schneiden & Stapeln) und Zustandsautomat für Gesten. Jede Geste mit Änderung ist eine Transaktion (`begin_tx` mit Revision, `dispatch` mit absoluten Werten, `commit_tx`) und damit ein Verlaufsschritt; `Esc` bricht ab. Verlaufstexte und Statusleisten-Hinweise DE/EN (`canvas.ftl`). 46 Tests, davon zwei gegen die echte Session. Die Fang-Einstellungen hält die App (Fensterzustand), nicht der Auftrag.
 
 ## Erledigt
 Einzelheiten zu M0 und M1: `docs/status-archive/2026-12-m0-m1.md`, zu M2: `docs/status-archive/2026-12-m2.md`, zu M3: `docs/status-archive/2026-12-m3.md`, zu M4: `docs/status-archive/2026-12-m4.md`, zu M5: `docs/status-archive/2026-12-m5.md`, zu M6a: `docs/status-archive/2026-12-m6a.md`.

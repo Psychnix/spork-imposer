@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Status bar hints of the canvas (spec canvas 8.3). Ids start with "canvas-hint-".
+
+canvas-hint-select = Click selects, drag moves, Shift adds, Ctrl toggles
+canvas-hint-slot = Drag moves the slot, Ctrl without snapping, arrow keys in small steps
+canvas-hint-gutter = Drag changes the gutter, Alt splits it between both sides
+canvas-hint-gutter-fixed = This gutter follows from other values; change it in the inspector
+canvas-hint-block = Drag moves the block on the sheet
+canvas-hint-mark = Drag moves the mark, its anchor stays
+canvas-hint-mark-inspector = This mark hangs on slots, spine or lines; move it in the inspector
+canvas-hint-guide = Drag moves the guide, drop it on a ruler to delete it
+canvas-hint-ruler = Drag into the sheet to add a guide
+canvas-hint-pan = Drag moves the view
+canvas-hint-zoom = Click zooms in, Alt+click zooms out, drag fits a rectangle
+canvas-hint-measure = Drag measures distance and angle
+canvas-hint-assign = Drag a slot onto another to swap their pages
+canvas-hint-assign-impossible = Pages cannot be assigned in this layout
+canvas-hint-stale = The job changed; the gesture was cancelled
+canvas-hint-failed = The last value is invalid and was not applied

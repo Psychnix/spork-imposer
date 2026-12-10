@@ -276,6 +276,12 @@ pub const LABEL_KEYS: &[&str] = &[
     "history-add-sources",
     "history-replace-source",
     "history-check-sources",
+    "history-move-slots",
+    "history-transform-slot",
+    "history-drag-gutter",
+    "history-move-block",
+    "history-move-mark",
+    "history-guide",
 ];
 
 fn short_value(value: &Value) -> String {

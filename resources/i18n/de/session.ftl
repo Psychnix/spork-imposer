@@ -52,6 +52,15 @@ history-add-sources =
 history-replace-source = Quelle ersetzt
 history-check-sources = Verknüpfungen geprüft
 
+## Gesten auf dem Canvas (Spec canvas 8.2)
+
+history-move-slots = Nutzen verschoben
+history-transform-slot = Nutzen verändert
+history-drag-gutter = Steg geändert
+history-move-block = Block verschoben
+history-move-mark = Marke verschoben
+history-guide = Hilfslinien geändert
+
 ## Fehler
 
 session-error-no-such-document = Das Dokument ist nicht geöffnet.

@@ -163,6 +163,16 @@
 | Bedienhilfen-Baum | Accessibility tree | Baum aus Rollen, Namen und Werten aller Bedienelemente, den Bildschirmleser und Oberflächentests lesen |
 | Immediate Mode | Immediate mode | Bauart eines GUI-Toolkits, das die Oberfläche in jedem Bild neu aus dem Programmzustand aufbaut (egui, ADR-0013) |
 | Einblendung | Overlay | Einzeln schaltbare Hilfsdarstellung im Canvas, z. B. Maße, Schnittlinien, Greiferrand (7.5) |
+| Canvas-Kern | Canvas core | Crate `spork-canvas` ohne Toolkit: Koordinaten, Szene, Treffertest, Fangen und Gesten; liefert Wirkungen, die die App ausführt (Spec `canvas`) |
+| Bogen-, Welt-, Bildschirmkoordinaten | Sheet, world, screen coordinates | Koordinaten im Canvas: auf dem Papier einer Bogenseite (pt), auf der Fläche mit allen angezeigten Seiten (pt), in logischen Pixeln der Canvas-Fläche |
+| Durchscheinend | See-through | Ansicht, die die Rückseite blass unter der Vorderseite zeigt, so wie sie nach Umschlagen oder Umstülpen liegt |
+| Treffertest | Hit test | Ermittelt, welches Element unter dem Zeiger liegt: Griff vor Marke, Hilfslinie, Steg, Nutzenblock, Nutzen und Bogen |
+| Griff | Handle | Ziehpunkt an Ecke oder Kantenmitte eines gewählten Nutzens der freien Montage; der Drehgriff liegt über der Oberkante |
+| Hilfslinie | Guide | Waagerechte oder senkrechte Linie eines Layouts, aus dem Lineal gezogen; Nutzen und Marken rasten an ihr ein; sperrbar; wirkt nicht auf die Ausgabe |
+| Fangen | Snapping | Einrasten einer gezogenen Kante oder Mitte an Hilfslinien, Nutzen, Papier, Mitten oder druckbarem Bereich innerhalb einer Toleranz in Pixeln; `Strg` schaltet es beim Ziehen ab |
+| Gummiband | Rubber band | Rechteck, das beim Ziehen auf freier Fläche Nutzen wählt |
+| Ziehschwelle | Drag threshold | Weg in Pixeln, ab dem ein Druck auf die Maustaste als Ziehen gilt und eine Transaktion beginnt; darunter ist es ein Klick |
+| Geste | Gesture | Ein Bedienvorgang im Canvas vom Drücken bis zum Loslassen; ändert er den Auftrag, ist er genau ein Schritt im Verlauf |
 | Kostenindex | Cost index | Relative Kosten einer Layout-Variante; 100 ist die günstigste der angezeigten Varianten (U7) |
 | Layout-Vorschlag | Layout suggestion | Von der Auto-Planung erzeugtes Layout für einen Teil, mit Kennzahlen, Kostenindex und Begründung (5.14) |
 | Kostengrundlage | Cost basis | Geld, wenn Papier- und Pressenpreise gepflegt sind, sonst normalisierte Punkte (5.14) |

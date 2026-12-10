@@ -4049,6 +4049,16 @@ dependencies = [
 [[package]]
 name = "spork-canvas"
 version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "spork-engine",
+ "spork-geom",
+ "spork-i18n",
+ "spork-library",
+ "spork-model",
+ "spork-session",
+ "uuid",
+]
 
 [[package]]
 name = "spork-cli"

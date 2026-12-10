@@ -52,6 +52,15 @@ history-add-sources =
 history-replace-source = Replaced source
 history-check-sources = Checked links
 
+## Canvas gestures (spec canvas 8.2)
+
+history-move-slots = Moved slots
+history-transform-slot = Transformed slot
+history-drag-gutter = Changed gutter
+history-move-block = Moved block
+history-move-mark = Moved mark
+history-guide = Changed guides
+
 ## Errors
 
 session-error-no-such-document = The document is not open.
