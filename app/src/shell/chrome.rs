@@ -20,7 +20,7 @@ use spork_i18n::Lang;
 use spork_model::Severity;
 use spork_session::{DocId, Request, Slice, SliceData, TaskId, ViewChange};
 
-use super::toasts::{Action, Kind, Toasts};
+use super::toasts::{self, Action, Kind, Toasts};
 use super::toolbar::OptionsHost;
 use super::{reveal, rows, statusbar, titlebar, toolbar};
 use crate::commands::condition::{Facts, WindowFacts};
@@ -351,7 +351,7 @@ impl Shell {
         self.want_slices();
         self.follow_tasks();
         self.follow_notices();
-        self.toasts.tick(ctx.input(|i| i.stable_dt));
+        self.toasts.tick(toasts::elapsed(&ctx));
         let facts = self.facts(&ctx);
         self.settle_tool(&facts);
 

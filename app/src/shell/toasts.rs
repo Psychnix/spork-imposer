@@ -102,6 +102,19 @@ pub struct Toasts {
     paused: Option<u64>,
 }
 
+/// The longest time one frame counts for a toast. A window that was hidden or a computer that
+/// slept must not use up the time of a message nobody saw.
+const MAX_STEP: f32 = 1.0;
+
+/// The time that passed since the previous frame, for the lifetime of toasts. `stable_dt` is
+/// not used: after a pause it is only the predicted frame time, and the repaint every 250 ms
+/// that keeps the toasts counting is not an immediate one, so each wake would count for about
+/// 16 ms.
+#[must_use]
+pub fn elapsed(ctx: &egui::Context) -> f32 {
+    ctx.input(|i| i.unstable_dt).clamp(0.0, MAX_STEP)
+}
+
 impl Toasts {
     /// Adds a toast. When more than [`MAX_SHOWN`] are there, the oldest one that goes by itself
     /// is dropped, else the oldest.
@@ -318,5 +331,28 @@ mod tests {
         assert_eq!(toasts.items().len(), 1);
         toasts.tick(5.0);
         assert_eq!(toasts.items().len(), 1);
+    }
+
+    #[test]
+    fn a_frame_after_a_pause_counts_the_time_that_really_passed() {
+        let ctx = egui::Context::default();
+        let frame = |time: f64| {
+            let input = egui::RawInput {
+                time: Some(time),
+                ..egui::RawInput::default()
+            };
+            ctx.run_ui(input, |_| {}).textures_delta.clear();
+        };
+        // A few frames let egui settle: it asks for an immediate repaint after the first ones.
+        for step in 0..5 {
+            frame(10.0 + f64::from(step) * 0.01);
+        }
+        // Woken by the timer 250 ms later: egui would hand out only the predicted frame time.
+        frame(10.29);
+        assert!(ctx.input(|i| i.stable_dt) < 0.05);
+        assert!((elapsed(&ctx) - 0.25).abs() < 1e-3);
+        // A long sleep counts for at most one second.
+        frame(500.0);
+        assert!((elapsed(&ctx) - MAX_STEP).abs() < 1e-6);
     }
 }
