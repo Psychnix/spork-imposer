@@ -482,7 +482,7 @@ impl Shell {
             if task.is_running() || !self.told.insert(task.id) {
                 continue;
             }
-            let kind = self.texts.get(&task_kind_key(&task.kind));
+            let kind = self.texts.get(&task_kind_key(&self.texts, &task.kind));
             match &task.status {
                 TaskStatus::Done { files, .. } if task.kind.starts_with("export") => {
                     let count = files.len().to_string();
@@ -668,7 +668,8 @@ impl Shell {
     }
 
     /// Makes the tool of the active document the select tool when it is not available any more
-    /// (`shell.md` 5).
+    /// (`shell.md` 5). The facts know the generator of the layout only when its slice has arrived,
+    /// so nothing is decided before that (see [`must_replace`]).
     fn settle_tool(&mut self, facts: &Facts) {
         let (Some(doc), Some(view)) = (
             self.active,
@@ -677,9 +678,12 @@ impl Shell {
             return;
         };
         let tool = view.tool;
+        let layout_pending = view
+            .active_layout
+            .is_some_and(|id| !self.layout_loaded(doc, id));
         if toolbar::available(tool, facts) {
             self.settled = None;
-        } else if self.settled != Some((doc, tool)) {
+        } else if must_replace(tool, facts, layout_pending) && self.settled != Some((doc, tool)) {
             self.settled = Some((doc, tool));
             self.connection.send(Request::UpdateView {
                 doc,
@@ -689,6 +693,32 @@ impl Shell {
             });
         }
     }
+
+    /// Whether the data of the active layout of `doc` has arrived (tests).
+    #[cfg(test)]
+    fn layout_data_of(&self, doc: DocId) -> bool {
+        self.connection
+            .state()
+            .view(doc)
+            .and_then(|v| v.active_layout)
+            .is_some_and(|id| self.layout_loaded(doc, id))
+    }
+
+    /// Whether the data of `layout` has arrived.
+    fn layout_loaded(&self, doc: DocId, layout: spork_model::LayoutId) -> bool {
+        self.connection
+            .state()
+            .store_of(doc)
+            .and_then(|store| store.get(&Slice::Layout { id: layout }))
+            .is_some_and(|entry| entry.data.is_some())
+    }
+}
+
+/// Whether the shell replaces `tool` by Select: the facts say the job cannot use it and they are
+/// complete. While the layout data is on its way the generator is unknown and a tool that needs
+/// one would look unusable, so the decision waits.
+fn must_replace(tool: spork_session::Tool, facts: &Facts, layout_pending: bool) -> bool {
+    !layout_pending && !toolbar::available(tool, facts)
 }
 
 /// The text of a failed request.
@@ -702,11 +732,12 @@ pub fn error_text(texts: &Texts, error: &spork_session::RpcError) -> String {
     }
 }
 
-/// The Fluent key of a task kind.
+/// The Fluent key of a task kind. Both languages have the same keys (the parity test of
+/// `spork-i18n` checks it), so the loaded texts decide.
 #[must_use]
-pub fn task_kind_key(kind: &str) -> String {
+pub fn task_kind_key(texts: &Texts, kind: &str) -> String {
     let key = format!("task-kind-{}", kind.replace('_', "-"));
-    if Texts::new(Lang::En).has(&key) {
+    if texts.has(&key) {
         key
     } else {
         "task-kind-other".to_owned()

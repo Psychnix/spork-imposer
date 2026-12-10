@@ -48,7 +48,7 @@ fn announcement(ui: &mut Ui, env: &Env<'_>) -> Option<String> {
         .find(|item| !before.contains(item))
         .and_then(|(task, phase)| {
             let task = env.state.tasks.get(*task)?;
-            let kind = env.texts.get(&task_kind_key(&task.kind));
+            let kind = env.texts.get(&task_kind_key(env.texts, &task.kind));
             Some(match phase {
                 0 => env.texts.fmt("ui-task-started", &[("kind", &kind)]),
                 1 => env.texts.fmt("ui-task-finished", &[("kind", &kind)]),
@@ -122,7 +122,7 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
 
 fn row(ui: &mut Ui, env: &Env<'_>, task: &Task, selected: &mut Option<TaskId>, out: &mut Vec<Out>) {
     let t = env.t;
-    let kind = env.texts.get(&task_kind_key(&task.kind));
+    let kind = env.texts.get(&task_kind_key(env.texts, &task.kind));
     let doc_name = task
         .doc
         .map(|d| env.name_of(d))

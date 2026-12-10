@@ -294,7 +294,7 @@ fn tasks_field(env: &Env<'_>) -> Field {
     let value = match (running, env.state.tasks.single_running()) {
         (0, _) => texts.get("ui-status-no-tasks"),
         (1, Some(task)) => {
-            let kind = texts.get(&super::chrome::task_kind_key(&task.kind));
+            let kind = texts.get(&super::chrome::task_kind_key(texts, &task.kind));
             match task.fraction() {
                 Some(f) => texts.fmt(
                     "ui-status-task",

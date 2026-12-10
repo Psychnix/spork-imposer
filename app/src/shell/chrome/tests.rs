@@ -10,7 +10,10 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
 use spork_i18n::Lang;
-use spork_session::{DocumentInfo, Exchange, MockSession, Recording, Response, TaskId, TaskSpec};
+use spork_session::{
+    DocId, DocumentInfo, Exchange, MockSession, Recording, Request, Response, Slice, SliceData,
+    TaskId, TaskSpec,
+};
 
 use super::*;
 
@@ -38,7 +41,10 @@ fn doc(n: u64, path: Option<&str>, dirty: bool, read_only: bool) -> Value {
 /// A shell on a recording of `fixtures/mock-session`, with these documents open. The recordings
 /// start after a job was opened, so the list of documents is added to them.
 fn shell_with(name: &str, docs: &[Value], lang: Lang) -> Shell {
-    let mut rec = recording(name);
+    shell_from(recording(name), docs, lang)
+}
+
+fn shell_from(mut rec: Recording, docs: &[Value], lang: Lang) -> Shell {
     rec.exchanges
         .retain(|e| !matches!(e.request, Request::ListDocuments | Request::ListTasks));
     let documents: Vec<DocumentInfo> = docs
@@ -58,6 +64,44 @@ fn shell_with(name: &str, docs: &[Value], lang: Lang) -> Shell {
     let mut connection = Connection::new(Box::new(MockSession::new(rec)), Instant::now());
     connection.bootstrap();
     Shell::new(connection, Texts::new(lang), None, Os::Linux)
+}
+
+/// The recording of `name` plus the answer for the layout slice of its first layout, which the
+/// recordings do not contain: it is taken from their job slice.
+fn recording_with_layout(name: &str) -> Recording {
+    let mut rec = recording(name);
+    let (revision, layout) = rec
+        .exchanges
+        .iter()
+        .find_map(|e| match &e.result {
+            Ok(Response::Slice {
+                revision,
+                data: SliceData::Job { job },
+            }) if e.request
+                == (Request::GetSlice {
+                    doc: DocId(1),
+                    slice: Slice::Job,
+                }) =>
+            {
+                Some((*revision, job.layouts.iter().next()?.clone()))
+            }
+            _ => None,
+        })
+        .expect("the job slice with a layout");
+    rec.exchanges.push(Exchange {
+        request: Request::GetSlice {
+            doc: DocId(1),
+            slice: Slice::Layout { id: layout.id },
+        },
+        result: Ok(Response::Slice {
+            revision,
+            data: SliceData::Layout {
+                layout: Box::new(layout),
+            },
+        }),
+        events: Vec::new(),
+    });
+    rec
 }
 
 fn booklet(lang: Lang) -> Shell {
@@ -218,9 +262,20 @@ fn a_tool_button_asks_the_session_to_change_the_tool() {
 
 #[test]
 fn a_tool_the_job_cannot_use_any_more_is_replaced_by_the_select_tool() {
-    let mut h = harness(booklet(Lang::En), wide());
+    // The layout data has to be there: the transform tool needs a manual layout, which the
+    // booklet has not.
+    let shell = shell_from(
+        recording_with_layout("booklet-saddle-16"),
+        &[doc(1, Some("/jobs/booklet.spork"), false, false)],
+        Lang::En,
+    );
+    let mut h = harness(shell, wide());
     let doc = h.state().active().expect("a document is active");
-    // The transform tool needs a manual layout, which the booklet has not.
+    assert!(
+        h.state().layout_data_of(doc),
+        "the layout slice has arrived"
+    );
+    assert!(h.state().toasts().is_empty(), "nothing failed so far");
     h.state_mut()
         .connection
         .state_mut()
@@ -237,6 +292,28 @@ fn a_tool_the_job_cannot_use_any_more_is_replaced_by_the_select_tool() {
         .iter()
         .any(|t| t.text == "This request is not part of the recording.");
     assert!(sent, "{:?}", h.state().toasts().items());
+}
+
+#[test]
+fn a_tool_stays_while_the_layout_data_has_not_arrived() {
+    // The standard recording has no layout slice, so the data never arrives: the shell cannot
+    // tell whether the tool is usable and leaves it alone (no request, no toast).
+    let mut h = harness(booklet(Lang::En), wide());
+    let doc = h.state().active().expect("a document is active");
+    assert!(!h.state().layout_data_of(doc));
+    h.state_mut()
+        .connection
+        .state_mut()
+        .views
+        .get_mut(&doc)
+        .expect("the view of the document")
+        .tool = spork_session::Tool::Transform;
+    h.run_steps(6);
+    assert!(
+        h.state().toasts().is_empty(),
+        "{:?}",
+        h.state().toasts().items()
+    );
 }
 
 #[test]
@@ -594,4 +671,43 @@ fn the_task_panel_lists_running_and_finished_tasks() {
         .click();
     h.run_steps(3);
     assert_eq!(h.state().connection.state().tasks.ordered().len(), 1);
+}
+
+#[test]
+fn a_tool_is_not_replaced_while_the_layout_data_is_on_its_way() {
+    use crate::commands::condition::GenKind;
+    use spork_session::Tool;
+    // The transform tool needs a manual layout. Without the layout data the generator is unknown
+    // and the tool only looks unusable.
+    let unknown = Facts {
+        doc: true,
+        layout: true,
+        ..Facts::default()
+    };
+    assert!(!must_replace(Tool::Transform, &unknown, true));
+    assert!(must_replace(Tool::Transform, &unknown, false));
+    // With the data the answer is the real one.
+    let manual = Facts {
+        generator: Some(GenKind::Manual),
+        ..unknown.clone()
+    };
+    assert!(!must_replace(Tool::Transform, &manual, false));
+    let stepped = Facts {
+        generator: Some(GenKind::StepRepeat),
+        ..unknown
+    };
+    assert!(must_replace(Tool::Transform, &stepped, false));
+    // A tool that needs no layout data is never replaced for the lack of it.
+    assert!(!must_replace(Tool::Select, &Facts::default(), true));
+}
+
+#[test]
+fn task_kinds_are_named_from_the_loaded_texts() {
+    let texts = Texts::new(Lang::De);
+    assert_eq!(task_kind_key(&texts, "export"), "task-kind-export");
+    assert_eq!(
+        task_kind_key(&texts, "add_sources"),
+        "task-kind-add-sources"
+    );
+    assert_eq!(task_kind_key(&texts, "no-such-kind"), "task-kind-other");
 }
