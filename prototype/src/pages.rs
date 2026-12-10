@@ -7,6 +7,7 @@ use egui::{
     WidgetInfo, pos2, vec2,
 };
 
+use crate::lang::tr;
 use crate::model::{Ctx, Severity};
 use crate::sample::{self, NO_BLEED_PAGE, PAGE_COUNT, ROTATED_PAGE, SOURCES};
 use crate::sheet_paint::text_on;
@@ -44,7 +45,7 @@ pub fn sources(ui: &mut Ui, _st: &mut State) {
                                     .font(tokens::semibold_font(size::MD)),
                             );
                             ui.label(
-                                egui::RichText::new(texts::SOURCE_OK)
+                                egui::RichText::new(texts::SOURCE_OK.s())
                                     .color(t.success)
                                     .size(size::SM),
                             );
@@ -62,10 +63,10 @@ pub fn sources(ui: &mut Ui, _st: &mut State) {
 fn badges(st: &State, page: u8) -> Vec<(Severity, &'static str)> {
     let mut out = Vec::new();
     if page == NO_BLEED_PAGE {
-        out.push((Severity::Warning, texts::BADGE_NO_BLEED));
+        out.push((Severity::Warning, texts::BADGE_NO_BLEED.s()));
     }
     if page == ROTATED_PAGE && st.fields.page32_rotated {
-        out.push((Severity::Info, texts::BADGE_ROTATED));
+        out.push((Severity::Info, texts::BADGE_ROTATED.s()));
     }
     out
 }
@@ -75,7 +76,7 @@ pub fn grid(ui: &mut Ui, st: &mut State) {
     let t = tokens::current(ui.ctx());
     ui.horizontal(|ui| {
         ui.add_space(8.0);
-        let label = ui.label(widgets::secondary(ui, texts::PREVIEW_SIZE));
+        let label = ui.label(widgets::secondary(ui, texts::PREVIEW_SIZE.s()));
         let slider = ui
             .add(
                 egui::Slider::new(&mut st.grid_size, 64.0..=180.0)
@@ -84,7 +85,7 @@ pub fn grid(ui: &mut Ui, st: &mut State) {
             )
             .labelled_by(label.id);
         slider.widget_info(|| {
-            let mut info = WidgetInfo::labeled(Role::Slider, true, texts::PREVIEW_SIZE);
+            let mut info = WidgetInfo::labeled(Role::Slider, true, texts::PREVIEW_SIZE.s());
             info.value = Some(f64::from(st.grid_size));
             info
         });
@@ -103,9 +104,10 @@ pub fn grid(ui: &mut Ui, st: &mut State) {
                 .spacing(vec2(gap, gap))
                 .min_col_width(w)
                 .show(ui, |ui| {
-                    for page in 1..=PAGE_COUNT {
+                    let order = st.page_order.clone();
+                    for (i, page) in order.into_iter().enumerate() {
                         page_card(ui, st, page, vec2(w, h), &t);
-                        if usize::from(page) % cols == 0 {
+                        if (i + 1) % cols == 0 {
                             ui.end_row();
                         }
                     }
@@ -131,6 +133,42 @@ fn page_card(ui: &mut Ui, st: &mut State, page: u8, dims: egui::Vec2, t: &Tokens
         tokens::semibold_font((dims.x * 0.42).clamp(20.0, 72.0)),
         ink,
     );
+    // File, source page and check status (U4); small tiles keep the number only.
+    if dims.x >= 96.0 {
+        let (file, src) = crate::sheet_paint::source_of(page);
+        let info = |text: String| painter.layout_no_wrap(text, FontId::proportional(size::XS), ink);
+        let short = file.trim_end_matches(".pdf");
+        let line1 = info(format!("{short} · {} {src}", tr("S.", "p.")));
+        let galley = if line1.size().x <= dims.x - 8.0 {
+            line1
+        } else {
+            info(format!("{} {src}", tr("S.", "p.")))
+        };
+        painter.galley(
+            pos2(
+                rect.center().x - galley.size().x / 2.0,
+                rect.top() + dims.y * 0.62,
+            ),
+            galley,
+            ink,
+        );
+        // With a check message the badge pill along the bottom edge is the status.
+        if bad.is_empty() {
+            let galley = painter.layout_no_wrap(
+                format!("✓ {}", tr("Prüfung ok", "Check ok")),
+                FontId::proportional(size::XS),
+                ink,
+            );
+            painter.galley(
+                pos2(
+                    rect.center().x - galley.size().x / 2.0,
+                    rect.top() + dims.y * 0.62 + 16.0,
+                ),
+                galley,
+                ink,
+            );
+        }
+    }
     // Head marker.
     let c = pos2(rect.center().x, rect.top() + 10.0);
     painter.add(egui::Shape::convex_polygon(
@@ -196,6 +234,13 @@ fn page_card(ui: &mut Ui, st: &mut State, page: u8, dims: egui::Vec2, t: &Tokens
     if response.clicked() {
         st.select_page(page);
     }
+    response.context_menu(|ui| {
+        if ui.button(tr("Verschieben nach …", "Move to …")).clicked() {
+            st.select_page(page);
+            st.cmds.push(crate::state::Cmd::OpenMoveDialog);
+            ui.close();
+        }
+    });
 }
 
 /// "Seitenvorschau": the selected page large, with trim and bleed.
@@ -240,12 +285,12 @@ pub fn preview(ui: &mut Ui, st: &mut State) {
         ui.add_space(12.0);
         ui.vertical(|ui| {
             ui.label(widgets::strong(texts::page_title(page), size::LG));
-            ui.label(widgets::secondary(ui, texts::PAGE_FORMAT_LINE));
+            ui.label(widgets::secondary(ui, texts::PAGE_FORMAT_LINE.s()));
             ui.label(widgets::secondary(
                 ui,
                 match sample::cell_of_page(sample::sheet_of_page(page), page) {
                     Some(c) => texts::cell_location(sample::sheet_of_page(page), c),
-                    None => texts::NOT_PLACED.to_owned(),
+                    None => texts::NOT_PLACED.s().to_owned(),
                 },
             ));
             for (severity, text) in badges(st, page) {
@@ -307,4 +352,58 @@ pub fn list(ui: &mut Ui, st: &mut State) {
                 }
             }
         });
+}
+
+/// The dialog "Move to …" (U4).
+pub fn move_dialog(ctx: &egui::Context, st: &mut State) {
+    let Some(mut dialog) = st.move_dialog.take() else {
+        return;
+    };
+    let mut keep = true;
+    let mut apply = false;
+    egui::Window::new(tr("Verschieben nach …", "Move to …"))
+        .id(egui::Id::unique("move-dialog"))
+        .collapsible(false)
+        .resizable(false)
+        .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
+        .show(ctx, |ui| {
+            ui.label(format!("{} {}", tr("Seite", "Page"), dialog.page));
+            ui.horizontal(|ui| {
+                ui.label(tr("Zielposition (1 bis 32)", "Target position (1 to 32)"));
+                let r = ui.add(egui::TextEdit::singleline(&mut dialog.target).desired_width(48.0));
+                r.widget_info(|| {
+                    let mut info = WidgetInfo::labeled(
+                        Role::TextInput,
+                        true,
+                        tr("Zielposition", "Target position"),
+                    );
+                    info.current_text_value = Some(dialog.target.clone());
+                    info
+                });
+                if !r.has_focus() && !dialog.focused {
+                    r.request_focus();
+                    dialog.focused = true;
+                }
+            });
+            ui.horizontal(|ui| {
+                if ui.button(tr("Verschieben", "Move")).clicked() {
+                    apply = true;
+                }
+                if ui.button(tr("Abbrechen", "Cancel")).clicked() {
+                    keep = false;
+                }
+            });
+        });
+    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        keep = false;
+    }
+    if apply && let Ok(n) = dialog.target.trim().parse::<usize>() {
+        let n = n.clamp(1, st.page_order.len());
+        st.page_order.retain(|p| *p != dialog.page);
+        st.page_order.insert(n - 1, dialog.page);
+        keep = false;
+    }
+    if keep {
+        st.move_dialog = Some(dialog);
+    }
 }

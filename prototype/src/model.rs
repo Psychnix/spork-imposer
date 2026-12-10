@@ -138,8 +138,10 @@ pub enum SideView {
     Front,
     /// Back only.
     Back,
-    /// Both next to each other.
-    Both,
+    /// Front and back next to each other at the same scale.
+    SideBySide,
+    /// The back shown faintly through the front.
+    SeeThrough,
 }
 
 /// One side of a sheet.

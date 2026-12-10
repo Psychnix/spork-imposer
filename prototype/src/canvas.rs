@@ -10,12 +10,14 @@ use egui::{
 
 use crate::geometry::{Geometry, Xform};
 use crate::icons::{self, Icon};
+use crate::lang::tr;
 use crate::model::{Ctx, Region, Side, SideView, Tool};
 use crate::sample::{SHEET_COUNT, SHEET_H, SHEET_W};
 use crate::sheet_paint::{self, Detail, SheetPaint};
 use crate::state::{Cmd, Dim, State};
 use crate::texts;
 use crate::tokens::{self, Tokens, size};
+use crate::view::{Overlay, ViewMode};
 use crate::widgets;
 
 const RULER: f32 = 20.0;
@@ -25,7 +27,7 @@ const MAX_ZOOM: f32 = 40.0;
 
 /// Content bounds (mm) for the shown sides.
 fn bounds(side: SideView) -> Rect {
-    let width = if side == SideView::Both {
+    let width = if side == SideView::SideBySide {
         2.0 * SHEET_W + SHEET_GAP
     } else {
         SHEET_W
@@ -36,9 +38,9 @@ fn bounds(side: SideView) -> Rect {
 /// The shown sides with their x offset in content coordinates.
 fn shown(side: SideView) -> Vec<(Side, f32)> {
     match side {
-        SideView::Front => vec![(Side::Front, 0.0)],
+        SideView::Front | SideView::SeeThrough => vec![(Side::Front, 0.0)],
         SideView::Back => vec![(Side::Back, 0.0)],
-        SideView::Both => vec![(Side::Front, 0.0), (Side::Back, SHEET_W + SHEET_GAP)],
+        SideView::SideBySide => vec![(Side::Front, 0.0), (Side::Back, SHEET_W + SHEET_GAP)],
     }
 }
 
@@ -160,12 +162,24 @@ pub fn show(ui: &mut Ui, st: &mut State) {
                 .map(|c| sheet_paint::position_of_cell(side, c)),
             hovered: hovered.filter(|h| h.0 == side).map(|h| h.1),
             marks,
+            overlays: st.overlays,
+            ghost: false,
         };
+        if st.canvas.side == SideView::SeeThrough {
+            let back = SheetPaint {
+                side: Side::Back,
+                selected: None,
+                hovered: None,
+                ghost: true,
+                ..p
+            };
+            sheet_paint::paint_sheet(&clipped, &back, &t);
+        }
         sheet_paint::paint_sheet(&clipped, &p, &t);
-        if st.canvas.side == SideView::Both {
+        if st.canvas.side == SideView::SideBySide {
             let label = match side {
-                Side::Front => texts::SIDE_FRONT_LONG,
-                Side::Back => texts::SIDE_BACK_LONG,
+                Side::Front => texts::SIDE_FRONT_LONG.s(),
+                Side::Back => texts::SIDE_BACK_LONG.s(),
             };
             clipped.text(
                 x.pt(pos2(0.0, -4.0)),
@@ -175,7 +189,9 @@ pub fn show(ui: &mut Ui, st: &mut State) {
                 Color32::WHITE,
             );
         }
-        clicked_chain |= dimension_chains(ui, st, &geo, x, side, &t, content);
+        if st.overlays.contains(Overlay::Dimensions) {
+            clicked_chain |= dimension_chains(ui, st, &geo, x, side, &t, content);
+        }
     }
 
     // Click selects.
@@ -204,9 +220,14 @@ pub fn show(ui: &mut Ui, st: &mut State) {
         }
     }
 
+    hover_card(ui, st, hovered, sheet_index, content);
     keyboard(ui, st, &response);
-    rulers(ui, st, rect, content, &t);
-    navigator(ui, st, content, &geo, &t);
+    if st.overlays.contains(Overlay::Rulers) {
+        rulers(ui, st, rect, content, &t);
+    }
+    if st.overlays.contains(Overlay::Navigator) {
+        navigator(ui, st, content, &geo, &t);
+    }
 
     st.canvas.zoom_percent = (st.canvas.zoom / (96.0 / 25.4) * 100.0).round() as u32;
     let selection_text = match (selection.cell, selection.ctx) {
@@ -214,10 +235,115 @@ pub fn show(ui: &mut Ui, st: &mut State) {
         _ => texts::sheet_description(sheet_index),
     };
     response.widget_info(|| {
-        let mut info = WidgetInfo::labeled(Role::Canvas, true, texts::PANEL_CANVAS);
+        let mut info = WidgetInfo::labeled(Role::Canvas, true, texts::PANEL_CANVAS.s());
         info.current_text_value = Some(selection_text.clone());
         info
     });
+}
+
+/// The hover card (`canvas.md` 8): appears after 500 ms of rest over a copy.
+fn hover_card(
+    ui: &mut Ui,
+    st: &mut State,
+    hovered: Option<(Side, usize)>,
+    sheet: usize,
+    content: Rect,
+) {
+    let pointer = ui.input(|i| i.pointer.hover_pos());
+    let tool_ok = matches!(
+        st.canvas.tool,
+        Tool::Select | Tool::Transform | Tool::Assign
+    );
+    let (Some((side, pos)), Some(pointer), true) = (hovered, pointer, tool_ok) else {
+        st.canvas.hover_since = None;
+        return;
+    };
+    let now = ui.input(|i| i.time);
+    let moved = ui.input(|i| i.pointer.delta().length() > 0.0 || i.pointer.any_down())
+        || ui.input(|i| {
+            i.events
+                .iter()
+                .any(|e| matches!(e, egui::Event::Key { pressed: true, .. }))
+        });
+    let since = match st.canvas.hover_since {
+        Some((time, at)) if !moved || at.distance(pointer) <= 4.0 => (time, at),
+        _ => (now, pointer),
+    };
+    st.canvas.hover_since = Some(since);
+    if now - since.0 < 0.5 {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(100));
+        return;
+    }
+    let t = tokens::current(ui.ctx());
+    let page = sheet_paint::page_at(sheet, side, pos);
+    let (file, src) = sheet_paint::source_of(page);
+    let missing = page == crate::sample::NO_BLEED_PAGE;
+    let side_name = match side {
+        Side::Front => texts::SIDE_FRONT_LONG.s(),
+        Side::Back => texts::SIDE_BACK_LONG.s(),
+    };
+    let rotation = if Geometry::rotated(pos) { 180 } else { 0 };
+    let mut lines = vec![
+        format!(
+            "{} {page} · {} {} · {side_name}",
+            tr("Seite", "Page"),
+            tr("Nutzen", "Copy"),
+            pos + 1
+        ),
+        format!("{file} {} {src} ✓", tr("S.", "p.")),
+        format!("{}: 148 × 210 mm", tr("Seitenformat", "Page size")),
+        format!(
+            "{}: 100 % ({})",
+            tr("Skalierung", "Scale"),
+            tr("keine", "none")
+        ),
+        format!("{}: {rotation}°", tr("Drehung", "Rotation")),
+        if missing {
+            format!(
+                "{}: {}",
+                tr("Anschnitt", "Bleed"),
+                tr("verfügbar 0 mm, genutzt 0 mm", "available 0 mm, used 0 mm")
+            )
+        } else {
+            format!(
+                "{}: {}",
+                tr("Anschnitt", "Bleed"),
+                tr("verfügbar 3 mm, genutzt 3 mm", "available 3 mm, used 3 mm")
+            )
+        },
+    ];
+    if sheet == 0 {
+        lines.push(format!(
+            "{}: {}",
+            tr("Bundzuwachs", "Creep"),
+            tr("0,4 mm", "0.4 mm")
+        ));
+    }
+    if missing {
+        lines.push(format!("⚠ {}", tr("Anschnitt fehlt", "Bleed is missing")));
+    }
+    let at = (pointer + vec2(14.0, 14.0)).min(content.max - vec2(250.0, 190.0));
+    egui::Area::new(egui::Id::unique("hover-card"))
+        .order(egui::Order::Tooltip)
+        .fixed_pos(at)
+        .interactable(false)
+        .show(ui.ctx(), |ui| {
+            egui::Frame::new()
+                .fill(t.surface_1)
+                .stroke(Stroke::new(1.0, t.border_strong))
+                .corner_radius(CornerRadius::same(tokens::radius::FIELD))
+                .inner_margin(egui::Margin::same(8))
+                .show(ui, |ui| {
+                    for (i, line) in lines.iter().enumerate() {
+                        if i == 0 {
+                            ui.label(widgets::strong(line, size::MD));
+                        } else {
+                            ui.label(RichText::new(line).size(size::SM).color(t.text_secondary));
+                        }
+                    }
+                });
+        });
 }
 
 fn zoom_at(st: &mut State, content: Rect, pointer: Pos2, factor: f32) {
@@ -236,49 +362,152 @@ fn header(ui: &mut Ui, st: &mut State) {
         .inner_margin(egui::Margin::symmetric(8, 3))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                let sheet = st.selection.sheet;
-                if ui
-                    .add(
-                        egui::Button::new(RichText::new("◂").monospace())
-                            .min_size(vec2(24.0, 22.0)),
-                    )
-                    .on_hover_text(texts::SHEET_PREVIOUS)
-                    .widget_info_name(texts::SHEET_PREVIOUS)
-                    .clicked()
-                {
-                    st.cmds.push(Cmd::StepSheet(-1));
-                }
-                ui.label(widgets::strong(texts::sheet_counter(sheet), size::MD));
-                if ui
-                    .add(
-                        egui::Button::new(RichText::new("▸").monospace())
-                            .min_size(vec2(24.0, 22.0)),
-                    )
-                    .on_hover_text(texts::SHEET_NEXT)
-                    .widget_info_name(texts::SHEET_NEXT)
-                    .clicked()
-                {
-                    st.cmds.push(Cmd::StepSheet(1));
-                }
-                ui.add_space(12.0);
+            ui.horizontal_wrapped(|ui| {
+                sheet_navigation(ui, st);
+                ui.add_space(8.0);
                 let current = match st.canvas.side {
                     SideView::Front => 0,
                     SideView::Back => 1,
-                    SideView::Both => 2,
+                    SideView::SideBySide => 2,
+                    SideView::SeeThrough => 3,
                 };
                 if let Some(i) = widgets::segmented(
                     ui,
-                    texts::SIDE_GROUP,
-                    &[texts::SIDE_FRONT, texts::SIDE_BACK, texts::SIDE_BOTH],
+                    texts::SIDE_GROUP.s(),
+                    &[
+                        texts::SIDE_FRONT.s(),
+                        texts::SIDE_BACK.s(),
+                        tr("nebeneinander", "Side by side"),
+                        tr("durchscheinend", "See-through"),
+                    ],
                     current,
                 ) {
                     st.cmds.push(Cmd::Side(
-                        [SideView::Front, SideView::Back, SideView::Both][i],
+                        [
+                            SideView::Front,
+                            SideView::Back,
+                            SideView::SideBySide,
+                            SideView::SeeThrough,
+                        ][i],
                     ));
                 }
+                ui.add_space(8.0);
+                egui::ComboBox::from_id_salt("view-mode")
+                    .selected_text(st.view_mode.name())
+                    .width(120.0)
+                    .show_ui(ui, |ui| {
+                        for mode in ViewMode::ALL {
+                            ui.selectable_value(&mut st.view_mode, mode, mode.name());
+                        }
+                    })
+                    .response
+                    .widget_info(|| {
+                        WidgetInfo::labeled(Role::ComboBox, true, tr("Ansichtsmodus", "View mode"))
+                    });
+                ui.add_space(8.0);
+                zoom_field(ui, st);
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new(format!(
+                        "{}: {}",
+                        tr("Einblendungen", "Overlays"),
+                        st.overlays.label()
+                    ))
+                    .size(size::SM)
+                    .color(t.text_secondary),
+                );
             });
         });
+}
+
+/// Previous, number field "Bogen n von N" and next (U5).
+fn sheet_navigation(ui: &mut Ui, st: &mut State) {
+    if ui
+        .add(egui::Button::new(RichText::new("◂").monospace()).min_size(vec2(24.0, 22.0)))
+        .on_hover_text(texts::SHEET_PREVIOUS.s())
+        .widget_info_name(texts::SHEET_PREVIOUS.s())
+        .clicked()
+    {
+        st.cmds.push(Cmd::StepSheet(-1));
+    }
+    ui.label(widgets::strong(tr("Bogen", "Sheet"), size::MD));
+    let id = ui.make_persistent_id("sheet-number");
+    let focused = ui.memory(|m| m.has_focus(id));
+    let mut text = if focused {
+        st.sheet_jump.clone()
+    } else {
+        (st.selection.sheet + 1).to_string()
+    };
+    let response = ui.add(
+        TextEdit::singleline(&mut text)
+            .id(id)
+            .desired_width(26.0)
+            .align(Align2::CENTER_CENTER),
+    );
+    response.widget_info(|| {
+        let mut info =
+            WidgetInfo::labeled(Role::TextInput, true, tr("Bogennummer", "Sheet number"));
+        info.current_text_value = Some(text.clone());
+        info
+    });
+    if response.gained_focus() {
+        st.sheet_jump = (st.selection.sheet + 1).to_string();
+    } else if response.changed() {
+        st.sheet_jump = text;
+    }
+    if response.lost_focus() {
+        if ui.input(|i| i.key_pressed(Key::Enter))
+            && let Ok(n) = st.sheet_jump.trim().parse::<usize>()
+        {
+            st.cmds.push(Cmd::SelectSheet(n.clamp(1, SHEET_COUNT) - 1));
+        }
+        st.sheet_jump.clear();
+    }
+    ui.label(RichText::new(format!("{} {SHEET_COUNT}", tr("von", "of"))).size(size::MD));
+    if ui
+        .add(egui::Button::new(RichText::new("▸").monospace()).min_size(vec2(24.0, 22.0)))
+        .on_hover_text(texts::SHEET_NEXT.s())
+        .widget_info_name(texts::SHEET_NEXT.s())
+        .clicked()
+    {
+        st.cmds.push(Cmd::StepSheet(1));
+    }
+}
+
+/// Zoom field in percent.
+fn zoom_field(ui: &mut Ui, st: &mut State) {
+    let id = ui.make_persistent_id("zoom-field");
+    let focused = ui.memory(|m| m.has_focus(id));
+    let mut text = if focused {
+        st.zoom_text.clone()
+    } else {
+        format!("{} %", st.canvas.zoom_percent)
+    };
+    let response = ui.add(
+        TextEdit::singleline(&mut text)
+            .id(id)
+            .desired_width(52.0)
+            .align(Align2::CENTER_CENTER),
+    );
+    response.widget_info(|| {
+        let mut info = WidgetInfo::labeled(Role::TextInput, true, tr("Zoom", "Zoom"));
+        info.current_text_value = Some(text.clone());
+        info
+    });
+    if response.gained_focus() {
+        st.zoom_text = st.canvas.zoom_percent.to_string();
+    } else if response.changed() {
+        st.zoom_text = text;
+    }
+    if response.lost_focus() {
+        let digits: String = st.zoom_text.chars().filter(char::is_ascii_digit).collect();
+        if ui.input(|i| i.key_pressed(Key::Enter))
+            && let Ok(percent) = digits.parse::<f32>()
+        {
+            st.zoom_step_to(percent.max(1.0) / 100.0 * crate::state::ZOOM_100);
+        }
+        st.zoom_text.clear();
+    }
 }
 
 /// Small extension: sets the accessible name of a button response.
@@ -451,8 +680,7 @@ fn rulers(ui: &Ui, st: &State, rect: Rect, content: Rect, t: &Tokens) {
 
 fn navigator(ui: &mut Ui, st: &mut State, content: Rect, geo: &Geometry, t: &Tokens) {
     let b = bounds(st.canvas.side);
-    let width = 132.0;
-    let height = (width * b.height() / b.width()).clamp(40.0, 100.0);
+    let (width, height) = (180.0, 120.0);
     let nav = Rect::from_min_size(
         pos2(
             content.right() - width - 12.0,
@@ -466,13 +694,14 @@ fn navigator(ui: &mut Ui, st: &mut State, content: Rect, geo: &Geometry, t: &Tok
     let id = ui.make_persistent_id("navigator");
     let response = ui
         .interact(nav, id, Sense::click_and_drag())
-        .on_hover_text(texts::NAVIGATOR_TIP);
-    response.widget_info(|| WidgetInfo::labeled(Role::Group, true, texts::NAVIGATOR));
+        .on_hover_text(texts::NAVIGATOR_TIP.s());
+    response.widget_info(|| WidgetInfo::labeled(Role::Group, true, texts::NAVIGATOR.s()));
     let painter = ui.painter();
     painter.rect_filled(
         nav,
         CornerRadius::same(tokens::radius::FIELD),
-        t.surface_1.gamma_multiply(0.92),
+        // Half transparent (canvas.md 10.1): the sheet below stays visible.
+        t.surface_1.gamma_multiply(0.6),
     );
     painter.rect_stroke(
         nav,
@@ -490,14 +719,18 @@ fn navigator(ui: &mut Ui, st: &mut State, content: Rect, geo: &Geometry, t: &Tok
             scale,
         };
         let sheet = x.rect(geo.sheet);
-        painter.rect_filled(sheet, CornerRadius::ZERO, t.paper);
+        painter.rect_filled(sheet, CornerRadius::ZERO, t.paper.gamma_multiply(0.5));
         for c in &geo.cells {
             let r = x.rect(*c);
-            painter.rect_filled(r, CornerRadius::ZERO, Color32::from_gray(205));
+            painter.rect_filled(
+                r,
+                CornerRadius::ZERO,
+                Color32::from_gray(205).gamma_multiply(0.45),
+            );
             painter.rect_stroke(
                 r,
                 CornerRadius::ZERO,
-                Stroke::new(1.0, Color32::from_gray(140)),
+                Stroke::new(1.0, Color32::from_gray(140).gamma_multiply(0.8)),
                 StrokeKind::Inside,
             );
         }
@@ -554,6 +787,12 @@ fn chains(geo: &Geometry) -> [Chain; 3] {
     ]
 }
 
+/// A dimension line segment with a white halo under the black line (U2).
+fn halo_segment(painter: &egui::Painter, pts: [Pos2; 2], stroke: Stroke) {
+    painter.line_segment(pts, Stroke::new(stroke.width + 2.0, Color32::WHITE));
+    painter.line_segment(pts, stroke);
+}
+
 /// Draws and handles the dimension chains of one sheet side. Returns whether one was clicked.
 fn dimension_chains(
     ui: &mut Ui,
@@ -565,7 +804,7 @@ fn dimension_chains(
     content: Rect,
 ) -> bool {
     let painter = ui.painter_at(content);
-    let color = t.canvas_selection;
+    let color = Color32::BLACK;
     let line = Stroke::new(1.0, color);
     let mut clicked = false;
     for chain in chains(geo) {
@@ -575,10 +814,11 @@ fn dimension_chains(
         // Extension lines and the dimension line with end ticks.
         if chain.vertical {
             let (y0, y1) = (a.y.min(b.y), a.y.max(b.y));
-            painter.line_segment([a, b], line);
+            halo_segment(&painter, [a, b], line);
             for y in [y0, y1] {
-                painter.line_segment([pos2(a.x - 4.0, y), pos2(a.x + 4.0, y)], line);
-                painter.line_segment(
+                halo_segment(&painter, [pos2(a.x - 4.0, y), pos2(a.x + 4.0, y)], line);
+                halo_segment(
+                    &painter,
                     [
                         pos2(a.x + 4.0, y),
                         pos2(x.pt(pos2(geo.block.min.x - 9.0, 0.0)).x, y),
@@ -588,10 +828,11 @@ fn dimension_chains(
             }
         } else {
             let (x0, x1) = (a.x.min(b.x), a.x.max(b.x));
-            painter.line_segment([a, b], line);
+            halo_segment(&painter, [a, b], line);
             for xx in [x0, x1] {
-                painter.line_segment([pos2(xx, a.y - 4.0), pos2(xx, a.y + 4.0)], line);
-                painter.line_segment(
+                halo_segment(&painter, [pos2(xx, a.y - 4.0), pos2(xx, a.y + 4.0)], line);
+                halo_segment(
+                    &painter,
                     [
                         pos2(xx, a.y - 4.0),
                         pos2(xx, x.pt(pos2(0.0, geo.block.max.y + 9.0)).y),
@@ -617,7 +858,11 @@ fn dimension_chains(
                 .as_ref()
                 .is_some_and(|(d, _)| *d == chain.dim);
         let label = pill_text(chain.dim, &value, st.canvas.zoom);
-        let galley = painter.layout_no_wrap(label.clone(), FontId::proportional(size::SM), color);
+        let galley = painter.layout_no_wrap(
+            label.clone(),
+            FontId::proportional(size::SM),
+            t.text_primary,
+        );
         let pill_w = galley.size().x + 14.0 + 16.0;
         let center = (a + b.to_vec2()) / 2.0;
         let pill = if chain.vertical {
@@ -685,32 +930,24 @@ fn dimension_chains(
             continue;
         }
         let hovered = response.hovered() || response.has_focus();
-        painter.rect_filled(
-            pill,
-            CornerRadius::same(9),
-            if hovered {
-                Color32::WHITE
-            } else {
-                Color32::from_white_alpha(235)
-            },
-        );
+        painter.rect_filled(pill, CornerRadius::same(9), t.surface_1);
         painter.rect_stroke(
             pill,
             CornerRadius::same(9),
-            Stroke::new(if hovered { 2.0 } else { 1.0 }, color),
+            Stroke::new(if hovered { 2.0 } else { 1.0 }, t.text_primary),
             StrokeKind::Inside,
         );
         painter.galley(
             pill.left_center() + vec2(8.0, -galley.size().y / 2.0),
             galley,
-            color,
+            t.text_primary,
         );
         if hovered {
             icons::paint(
                 &painter,
                 Icon::Pencil,
                 Rect::from_center_size(pill.right_center() - vec2(11.0, 0.0), Vec2::splat(13.0)),
-                color,
+                t.text_primary,
                 1.5,
             );
         }
@@ -722,7 +959,7 @@ fn dimension_chains(
 #[must_use]
 pub fn pointer_text(st: &State) -> String {
     st.canvas.hover_mm.map_or_else(
-        || texts::POINTER_NONE.to_owned(),
+        || texts::POINTER_NONE.s().to_owned(),
         |p| texts::pointer(p.x, p.y),
     )
 }

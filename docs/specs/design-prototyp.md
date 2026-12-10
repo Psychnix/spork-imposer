@@ -21,7 +21,7 @@ Abstände im 4-px-Raster: `space-1` 4 · `space-2` 8 · `space-3` 12 · `space-4
 
 Typografie (Inter): `text-xs` 11/16 · `text-sm` 12/16 (Feldbeschriftungen, Tabellen) · `text-md` 13/20 (Standard) · `text-lg` 15/22 (Panel-Überschriften) · `text-xl` 18/26 (Schnellstart-Überschriften). Gewichte 400 und 600.
 
-Farben nach der Gestaltungsrichtung „Neutrales Pult“ (`ui-vorschlaege.md`, Stand Abnahmepunkt 1). Der Prototyp zeigt noch die ersten, leicht bläulichen Werte; er wird in M6b angepasst.
+Farben nach der Gestaltungsrichtung „Neutrales Pult“ (`ui-vorschlaege.md`, Stand Abnahmepunkt 1). Der Prototyp zeigt seit M6b diese Werte (Abschnitt 11); die ersten, leicht bläulichen Werte sind ersetzt.
 
 | Token | Dunkel | Hell | Verwendung |
 |---|---|---|---|
@@ -76,7 +76,7 @@ Fokus: 2 px `accent`, 2 px Abstand, auf jedem bedienbaren Element sichtbar.
 ## 3 Fensteraufbau (7.2)
 Von oben nach unten:
 1. **Kopfzeile** (40 px): Menü (Datei, Bearbeiten, Auftrag, Seiten, Bogen, Marken, Ansicht, Fenster, Automatisierung, Hilfe; im Prototyp auf allen Systemen im Fenster). Menüeinträge öffnen echte Menüs mit den Befehlen des Prototyps; der Rest ist ausgegraut.
-2. **Tab-Zeile** (36 px): links Dokument-Tabs „Broschüre_A5.spork ●“ (geändert) und „Visitenkarten.spork“ und „+“; Mitte Arbeitsbereiche Start · Seiten · Ausschießen · Marken · Falzen · Ausgabe · Automatisierung; rechts Suchfeld „Suchen oder Befehl …  Strg+K“, Rückgängig/Wiederholen, Prüfungs-Badge „⚠ 3“, Schaltfläche „Exportieren ▸“ (primär).
+2. **Tab-Zeile** (36 px): links Dokument-Tabs „Broschüre_A5.spork ●“ (geändert) und „Visitenkarten.spork“ und „+“; Mitte Arbeitsbereiche Start · Seiten · Ausschießen · Marken · Falzen · Ausgabe · Automatisierung; rechts Suchfeld „Suchen oder Befehl …  Strg+K“, Rückgängig/Wiederholen, Prüfungs-Badge „⚠ 2“ (Fehler und Warnungen; der Hinweis zählt nicht mit), Schaltfläche „Exportieren ▸“ (primär).
 3. **Werkzeugoptionen** (32 px): Optionen des aktiven Werkzeugs, z. B. bei „Auswählen“: Ausrichten/Verteilen, Einrasten an/aus, Einheit „mm“.
 4. **Arbeitsfläche**: Werkzeugleiste links (40 px breit, vertikal: Auswählen V, Hand H, Zoom Z, Seite zuweisen A, Nutzen transformieren T, Marke M, Hilfslinie G, Messen I, Text X; Tooltip mit Name und Taste), dann linkes Dock, Canvas, rechtes Dock, darunter unteres Dock.
 5. **Statusleiste** (24 px): „Klicken: auswählen · Umschalt: hinzufügen“ · x/y in mm · Zoom 62 % · Bögen 2 · Nutzung 87 % · ⚠ 2 ⓘ 1 · Quellen ✓ · Hintergrundaufgaben: keine.
@@ -91,9 +91,10 @@ Ohne offenen Auftrag (Dokument-Tab „+“ oder Datei › Neu) zeigt Start links
 1. **Quelle:** Klick auf „Beispiel-PDF verwenden“ füllt „Broschuere_A5_innen.pdf · 32 Seiten · 148 × 210 mm · Anschnitt 3 mm · CMYK + 1 Sonderfarbe“ (Analyse läuft sichtbar 1 s mit Fortschritt).
 2. **Produkt:** „Was möchtest du produzieren?“ – Karten mit eigenem Pictogramm und Namen: Broschüre (Rückstich), Buch/Katalog (Klebebindung), Falzflyer, Visitenkarten/Nutzen, Etiketten/Sticker, Tickets nummeriert, Poster/Kacheln, Kalender, Sammelform, Freie Montage, Vorlage …. Vorausgewählt „Broschüre (Rückstich)“ mit Hinweis „aus Seitenzahl und Format vorgeschlagen“. Darunter vorausgefüllt Endformat, Seitenzahl, Bindung; Presse und Papier als Auswahl mit Favoriten oben.
 3. **Layout-Vorschläge:** drei Karten (7.4 „Layout-Vorschläge“), je mit Mini-Bogen, Kennzahlen und einem Satz Erklärung, z. B.
-   - „2 Bögen zu 16 Seiten, Schön- und Widerdruck (50 × 70)“ – Nutzung 87 % · 4 Formen · Kosten 100 % · „Passt auf die gewählte Presse; zwei ineinandergesteckte 16-Seiten-Bögen.“
-   - „4 Bögen zu 8 Seiten, Umschlagen (50 × 70)“ – Nutzung 87 % · 4 Formen · Kosten 108 % · „Gleich viele Formen, aber vier Falzbogen statt zwei: mehr Aufwand beim Falzen und Heften.“
-   - „1 Bogen zu 32 Seiten, Schön- und Widerdruck (70 × 100)“ – Nutzung 91 % · 2 Formen · Kosten 94 % · ⚠ „Braucht eine Presse 70 × 100; die gewählte Presse ist kleiner.“
+   - „2 Bögen zu 16 Seiten, Schön- und Widerdruck (50 × 70)“ – Nutzung 87 % · 4 Formen · Kostenindex 100 · „Passt auf die gewählte Presse; zwei ineinandergesteckte 16-Seiten-Bögen.“
+   - „4 Bögen zu 8 Seiten, Umschlagen (50 × 70)“ – Nutzung 87 % · 4 Formen · Kostenindex 108 · „Gleich viele Formen, aber vier Falzbogen statt zwei: mehr Aufwand beim Falzen und Heften.“
+   - „1 Bogen zu 16 Seiten und 2 Bögen zu 8 Seiten (50 × 70)“ – Nutzung 87 % · 4 Formen · Kostenindex 104 · „Ein 16-Seiten-Bogen im Schön- und Widerdruck, zwei 8-Seiten-Bögen im Umschlagen: drei Falzbogen.“
+   Alle drei erfüllen die harten Regeln (U7); eine Variante, die eine größere Presse bräuchte, erscheint nicht.
    „Übernehmen“ wechselt nach „Ausschießen“ mit dem Auftrag aus Abschnitt 6.
 
 ### 4.2 Seiten
@@ -106,7 +107,7 @@ Links „Quellen“ (zwei Dateien mit Status ✓, Seitenzahl, Format, Farben), M
 - **Unteres Dock:** „Bogenleiste“ mit zwei Bögen (Miniatur Vorder/Rück, Nummer, Badge ⚠ bei Bogen 2) und Tab „Aufgaben“ (leer).
 
 ### 4.4 Ausgabe
-Mitte „Ausgabevorschau“ mit fester Zeile „Vorschau: Geometrie exakt, Farben nur näherungsweise“ (7.1 Nr. 17). Rechts „Ausgabe“: Profil-Kopfzeile „PDF/X-4“ (⬡ aus Bibliothek), Abschnitte PDF-Optionen, Aufteilung, Dateinamen-Muster `{auftrag}_{bogen:02}_{seite}.pdf` in JetBrains Mono mit Live-Liste „Es werden 4 Dateien geschrieben: Broschuere_A5_01_V.pdf …“, Datenexporte (JDF, Schnittdaten, Bericht als Schalter), Zielordner. Unten Schaltfläche „Exportieren“ (zeigt im Prototyp nur eine Aufgabe mit Fortschritt in „Aufgaben“).
+Mitte „Ausgabevorschau“ mit fester Zeile „Geometrie exakt · Farbe näherungsweise“ (7.1 Nr. 17, U9) und dem Status „Vorschau wird aktualisiert“, solange eine Aufgabe läuft. Rechts „Ausgabe“: Profil-Kopfzeile „PDF/X-4“ (⬡ aus Bibliothek), Abschnitte PDF-Optionen, Aufteilung, Dateinamen-Muster `{auftrag}_{bogen:02}_{seite}.pdf` in JetBrains Mono mit Live-Liste „Es werden 4 Dateien geschrieben: Broschuere_A5_01_V.pdf …“, Datenexporte (JDF, Schnittdaten, Bericht als Schalter), Zielordner. Unten Schaltfläche „Exportieren“ (zeigt im Prototyp nur eine Aufgabe mit Fortschritt in „Aufgaben“).
 
 ## 5 Inspector (7.1 Nr. 4 und 5)
 - Kontext-Tabs: Auftrag · Teil · Layout · Bogen · Nutzen · Seite · Marke · Ausgabe. Aktiv ist der Tab zur Auswahl; die übrigen bleiben erreichbar.
@@ -177,3 +178,45 @@ Umgesetzt in `prototype/` (Programm `spork-prototype`), mit 32 Tests, darunter a
 - Die Reiter von `egui_dock` haben im Bedienhilfen-Baum keine Rolle „Tab“.
 - Die Schaltflächen für Einrasten und Ausrichten haben keine Funktion. Das Lineal folgt dem ersten Bogen.
 - Maßketten-Schilder können über den Bogenrand ragen. Bei 1.024 px Fensterbreite kann die Tab-Zeile abgeschnitten werden.
+
+## 11 Stand der Umsetzung (M6b)
+Der Prototyp folgt den UI-Spezifikationen aus M6b (`docs/specs/ui/`, `ui-vorschlaege.md`). Er hat 57 Tests: 12 Modultests (darunter CIEDE2000, WCAG-Kontraste und Statusfarben je Akzent), 28 Tests über den Bedienhilfen-Baum, 1 Screenshot-Test und 16 Bild-Snapshots.
+
+### 11.1 Was jeder Arbeitsbereich zeigt
+- **Start** (`start`): zuletzt geöffnete Dateien, Ablagefläche, Schnellstart in drei Schritten, rechts Bibliothek (Vorlagen, Marken, Markensätze), Beispielaufträge und Neuigkeiten.
+- **Seiten** (`pages`): Quellen, Raster großer Seitenkacheln mit Seitenzahl, Datei, Quellseite und Prüfstatus, Inspector, Prüfungen, Seitenvorschau.
+- **Ausschießen** (`impose`): Seitenliste und Struktur, Canvas mit Kopfzeile, Inspector, Prüfungen, Verlauf, Layout-Vorschläge, Bogenleiste und Aufgaben.
+- **Marken** (`marks`): Markenliste, Bibliothek, Canvas, Inspector und variable Daten. Die Inhalte sind statisch.
+- **Falzen** (`folding`): Falzschema-Katalog, Falzschema-Editor, 3D-Falzvorschau, Signaturplan und Bundzuwachs. Die Inhalte sind statisch.
+- **Ausgabe** (`output`): Ausgabevorschau, Ausgabe, senkrechte Bogenleiste, Schnittplan, Statistik und Aufgaben.
+- **Automatisierung** (`automation`): Hotfolder, Warteschlange, Protokoll, Regel-Editor und CLI-Befehlsgenerator. Die Inhalte sind statisch.
+- Jedes Panel hat im Bedienhilfen-Baum die Kennung `panel-<id>`.
+
+### 11.2 Sichtbare Anforderungen
+- **Tokens:** „Neutrales Pult“ mit zehn Akzentfarben und den Ausweichpaaren für Status (U11). Der Test prüft je Akzent und Thema ΔE00 ≥ 10 zu `accent` und `accent-fill`, ΔE00 ≥ 15 zwischen den Statusfarben und 4,5 : 1 gegen `surface-0` bis `surface-3`. Alle Werte der Spezifikation bestehen; es musste keiner geändert werden.
+- **U1:** Dokument-Tabs und Arbeitsbereiche sind zwei getrennt benannte Gruppen („Dokumente“, „Arbeitsbereiche“); rechts stehen Suche, Rückgängig, Wiederholen, Prüfungs-Badge und „Exportieren“.
+- **U2:** Maßlinien sind schwarz mit weißem Saum, die Beschriftung steht auf fester Fläche `surface-1`.
+- **U3:** Herkunftssymbol (24 × 24 px) an fester Stelle; `✎` heißt „<Feld> auf Automatik zurücksetzen“; Feldzustände überschrieben, Entwurf und ungültig; unter 280 px Dockbreite steht die Beschriftung über der Eingabe. Testfeld ist „Vorfalz“.
+- **U4:** Seitenkacheln mit Datei, Quellseite und Prüfstatus; „Verschieben nach …“ im Kontextmenü und im Menü Seiten.
+- **U5:** Bogenleiste mit „Alle“ und „Mit Prüfmeldungen“, Nummernfeld „Bogen n von N“ und Vor/Zurück; ein Sprung außerhalb des Filters schaltet auf „Alle“.
+- **U6:** Prüfungen mit Schweregrad, Text, Objektpfad, „Zur Stelle“ und „Beheben“.
+- **U7:** Karten mit Mini-Bogen, Nutzung, Formen, Kostenindex, Grund und „Layout übernehmen“.
+- **U8:** Jeder Treffer der Befehlspalette nennt seine Art, Felder zusätzlich den Objektpfad; alle Menübefehle sind auffindbar.
+- **U9:** feste Zeile „Geometrie exakt · Farbe näherungsweise“ und Status „Vorschau wird aktualisiert“.
+- **U10:** Pictogramme der Druckarten mit derselben asymmetrischen Bogenecke und der Wendeachse.
+- Canvas: Bogen-Nummernfeld, vier Seitenansichten, Einblendungen mit Linienformen und Farben aus `canvas.md` 4, Presets Minimal, Standard und Alle (sonst „Eigene“), Mini-Navigator 180 × 120 px, Hover-Karte nach 500 ms.
+- Menü: alle Befehle aus `commands.md` 3–12 mit Titeln in Deutsch und Englisch; ausgegraute Einträge nennen den Grund als Kurzhilfe.
+
+### 11.3 Tests
+- `tests/snapshot.rs`: je Arbeitsbereich ein Bild in Dunkel und Hell (1440 × 900), dazu `impose-coral-dark` und `impose-emerald-light`.
+- `tests/a11y_and_input.rs`: zwei benannte Tab-Gruppen; jede Befehls-ID aus `commands.md` 3–12 kommt genau einmal im Menü vor (Aliasse zählen einzeln); Tab erreicht Dokument-Tab, Arbeitsbereich, Prüfungs-Badge und „Exportieren“ bei 1024 × 640 und 200 %; der Bogenfilter zeigt genau die Bögen mit Meldungen; „Vorfalz“ mit `10mm + 2pt`; Panel-Kennungen; Befehlspalette.
+
+### 11.4 Abweichungen und Lücken
+- Die Umschaltung der Sprache gab es im Prototyp nicht. Sie ist neu (Einstellungen). Werte und Prüftexte des Beispielauftrags bleiben auch in Englisch deutsch.
+- „Kosten nicht berechenbar“ (U7) ist nicht zu sehen, weil alle drei Beispielvarianten Kosten haben.
+- Arbeitsbereiche schalten mit `Strg+Alt+1` bis `7` (`shell.md`). `Strg+1` ist Zoom 100 %.
+- Felder zeigen Längen auf 0,1 mm gerundet; der Prototyp speichert nur den gerundeten Wert (die Engine speichert den vollen).
+- Nur der Ansichtsmodus „Bogen“ zeichnet etwas Eigenes; die übrigen Modi schalten die Auswahl, zeigen aber dieselbe Bogenansicht. „Durchscheinend“ zeichnet die Rückseite mit 35 % ohne Spiegelung. Die Hover-Karte bleibt mit `Alt` nicht stehen.
+- Menüeinträge wirken nur bei Ansichtsmodi, Einblendungen, Presets, Thema, Oberflächengröße, Arbeitsbereichswechsel, Palette und Fokusmodus; die übrigen melden „im Prototyp ohne Funktion“.
+- Die Kartengruppe der Vorschläge hat keine eigene Rolle „Auswahlgruppe“; jede Karte ist eine Schaltfläche mit Auswahlzustand. Der Sprung auf 500 Bögen (U5) ist mit zwei Bögen nicht prüfbar.
+- Der Beispielauftrag hat nur zwei Bögen. Die Technikgrenze der Reiter von `egui_dock` (keine Rolle „Tab“) besteht fort.

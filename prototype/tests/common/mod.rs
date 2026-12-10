@@ -38,9 +38,35 @@ pub fn harness(
         )
 }
 
-/// The default harness: 1440 × 900, imposition workspace, dark.
+/// A harness with an explicit accent colour.
+pub fn harness_accent(
+    width: f32,
+    height: f32,
+    workspace: Workspace,
+    theme: Theme,
+    accent: spork_prototype::tokens::Accent,
+) -> Harness<'static, App> {
+    Harness::builder()
+        .with_size(Vec2::new(width, height))
+        .with_theme(match theme {
+            Theme::Dark => egui::Theme::Dark,
+            Theme::Light => egui::Theme::Light,
+        })
+        .with_context_setup(spork_prototype::fonts::install)
+        .with_accessibility_check(false)
+        .build_ui_state(
+            |ui, app: &mut App| {
+                app.logic(&ui.ctx().clone());
+                app.ui(ui);
+            },
+            App::with_accent(workspace, theme, accent),
+        )
+}
+
+/// The default harness: 1440 × 1100 (tall, so that the inspector fields are in view), imposition
+/// workspace, dark.
 pub fn default_harness() -> Harness<'static, App> {
-    let mut h = harness(1440.0, 900.0, Workspace::Impose, Theme::Dark);
+    let mut h = harness(1440.0, 1100.0, Workspace::Impose, Theme::Dark);
     h.run();
     h
 }

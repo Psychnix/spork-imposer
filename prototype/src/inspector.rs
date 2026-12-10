@@ -3,11 +3,12 @@
 //! The inspector (spec section 5): context tabs, path bar, sections, fields with provenance.
 
 use egui::{
-    Align, CornerRadius, FontId, Key, Layout, Rect, Response, RichText, Role, Sense, Stroke, Ui,
-    WidgetInfo, accesskit, vec2,
+    Align, CornerRadius, FontId, Key, Layout, Rect, Response, RichText, Role, Sense, Stroke,
+    StrokeKind, Ui, WidgetInfo, accesskit, vec2,
 };
 
 use crate::geometry::Geometry;
+use crate::lang::tr;
 use crate::model::{Ctx, FieldId, Prov};
 use crate::sample::{self, ADVANCED, CheckTarget, FIELDS, Kind};
 use crate::state::{Cmd, State, spec};
@@ -134,7 +135,7 @@ fn rows(st: &State) -> Vec<Row> {
                     "0°"
                 },
                 Prov::Inherited,
-                texts::SRC_LAYOUT,
+                texts::SRC_LAYOUT.s(),
             ));
             out.push(derived(
                 ctx,
@@ -158,7 +159,7 @@ fn rows(st: &State) -> Vec<Row> {
                 "Anschnitt",
                 st.fields.get((Ctx::Job, "Anschnitt")).committed.clone(),
                 Prov::Inherited,
-                texts::SRC_JOB,
+                texts::SRC_JOB.s(),
             ));
             if front == sample::NO_BLEED_PAGE || back == sample::NO_BLEED_PAGE {
                 out.push(warn_row(
@@ -166,7 +167,7 @@ fn rows(st: &State) -> Vec<Row> {
                         ctx,
                         "Anordnung",
                         "Quelle Anschnitt",
-                        texts::BLEED_MISSING,
+                        texts::BLEED_MISSING.s(),
                         Prov::Computed,
                         "",
                     ),
@@ -225,7 +226,7 @@ fn rows(st: &State) -> Vec<Row> {
                     "Anschnitt",
                     "3 mm",
                     Prov::Computed,
-                    texts::SRC_SOURCE,
+                    texts::SRC_SOURCE.s(),
                 ));
             }
             if page == sample::ROTATED_PAGE && st.fields.page32_rotated {
@@ -270,7 +271,7 @@ fn rows(st: &State) -> Vec<Row> {
                         "Anschnitt",
                         st.fields.get((Ctx::Job, "Anschnitt")).committed.clone(),
                         Prov::Inherited,
-                        texts::SRC_JOB,
+                        texts::SRC_JOB.s(),
                     ));
                 }
             }
@@ -326,7 +327,7 @@ fn context_tabs(ui: &mut Ui, st: &mut State) {
                 } else {
                     FontId::proportional(size::SM)
                 },
-                if active { t.accent } else { t.text_primary },
+                t.text_primary,
             );
             let (rect, response) =
                 ui.allocate_exact_size(vec2(galley.size().x + 16.0, 26.0), Sense::click());
@@ -335,9 +336,8 @@ fn context_tabs(ui: &mut Ui, st: &mut State) {
                 ui.painter()
                     .rect_filled(rect, CornerRadius::same(radius::FIELD), t.surface_3);
             }
-            let color = if active { t.accent } else { t.text_primary };
             ui.painter()
-                .galley(rect.center() - galley.size() / 2.0, galley, color);
+                .galley(rect.center() - galley.size() / 2.0, galley, t.text_primary);
             if active {
                 ui.painter().line_segment(
                     [
@@ -361,22 +361,22 @@ fn path_bar(ui: &mut Ui, st: &mut State) {
     let mut parts: Vec<(String, Ctx)> = vec![(sample::JOB_NAME.to_owned(), Ctx::Job)];
     match sel.ctx {
         Ctx::Job => {}
-        Ctx::Part => parts.push((texts::PART_NAME.to_owned(), Ctx::Part)),
-        Ctx::Layout => parts.push((texts::LAYOUT_NAME.to_owned(), Ctx::Layout)),
+        Ctx::Part => parts.push((texts::PART_NAME.s().to_owned(), Ctx::Part)),
+        Ctx::Layout => parts.push((texts::LAYOUT_NAME.s().to_owned(), Ctx::Layout)),
         Ctx::Sheet | Ctx::Mark => {
-            parts.push((texts::LAYOUT_NAME.to_owned(), Ctx::Layout));
+            parts.push((texts::LAYOUT_NAME.s().to_owned(), Ctx::Layout));
             parts.push((texts::sheet_title(sel.sheet), Ctx::Sheet));
             if sel.ctx == Ctx::Mark {
                 parts.push((texts::ctx_name(Ctx::Mark).to_owned(), Ctx::Mark));
             }
         }
         Ctx::Cell => {
-            parts.push((texts::LAYOUT_NAME.to_owned(), Ctx::Layout));
+            parts.push((texts::LAYOUT_NAME.s().to_owned(), Ctx::Layout));
             parts.push((format!("Bogen {sheet}"), Ctx::Sheet));
             parts.push((format!("Nutzen {}", sel.cell.unwrap_or(0) + 1), Ctx::Cell));
         }
         Ctx::Page => {
-            parts.push((texts::PART_NAME.to_owned(), Ctx::Part));
+            parts.push((texts::PART_NAME.s().to_owned(), Ctx::Part));
             parts.push((format!("Seite {}", sel.page), Ctx::Page));
         }
         Ctx::Output => parts.push((texts::ctx_name(Ctx::Output).to_owned(), Ctx::Output)),
@@ -397,14 +397,14 @@ fn path_bar(ui: &mut Ui, st: &mut State) {
                 let text = RichText::new(name).size(size::SM).color(if last {
                     t.text_primary
                 } else {
-                    t.accent
+                    t.text_secondary
                 });
                 let response = ui.add(egui::Label::new(text).sense(Sense::click()));
                 response.widget_info(|| {
                     WidgetInfo::labeled(
                         Role::Button,
                         true,
-                        format!("{} {name}", texts::PATH_PREFIX),
+                        format!("{} {name}", texts::PATH_PREFIX.s()),
                     )
                 });
                 if response.hovered() {
@@ -435,7 +435,7 @@ fn section_ui(ui: &mut Ui, st: &mut State, section: &'static str, rows: &[Row]) 
         let mut info = WidgetInfo::labeled(
             Role::Button,
             true,
-            format!("{} {section}", texts::SECTION_PREFIX),
+            format!("{} {section}", texts::SECTION_PREFIX.s()),
         );
         info.selected = Some(open);
         info
@@ -477,17 +477,17 @@ fn section_ui(ui: &mut Ui, st: &mut State, section: &'static str, rows: &[Row]) 
 
 fn legend(ui: &mut Ui, t: &tokens::Tokens) {
     ui.separator();
-    ui.label(widgets::strong(texts::LEGEND_TITLE, size::SM));
+    ui.label(widgets::strong(texts::LEGEND_TITLE.s(), size::SM));
     ui.add_space(2.0);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(4.0, 2.0);
-        for (prov, name) in texts::LEGEND {
+        for (prov, name) in texts::legend() {
             let (rect, response) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
             response.widget_info(|| {
                 WidgetInfo::labeled(
                     Role::Label,
                     true,
-                    format!("{} {name}", texts::LEGEND_PREFIX),
+                    format!("{} {name}", texts::LEGEND_PREFIX.s()),
                 )
             });
             widgets::paint_prov_glyph(ui.painter(), rect.center(), prov, t);
@@ -548,17 +548,29 @@ fn field_row(ui: &mut Ui, st: &mut State, row: &Row) {
     let tip = texts::prov_tooltip(info.prov, &info.source, &info.calc, info.warn);
     let mut input_response: Option<Response> = None;
     let mut label_id = None;
+    let display = texts::field_label(row.label);
+    // A narrow dock puts the label above the input (U3).
+    let narrow = ui.available_width() < 280.0;
+    let mut stacked_label = None;
+    if narrow {
+        let l = ui.add(egui::Label::new(widgets::secondary(ui, &display)).truncate());
+        stacked_label = Some(l.id);
+    }
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
-        let label = ui
-            .allocate_ui_with_layout(
+        let label_widget = if let Some(id) = stacked_label {
+            id
+        } else {
+            ui.allocate_ui_with_layout(
                 vec2(104.0, 24.0),
                 Layout::left_to_right(Align::Center),
-                |ui| ui.add(egui::Label::new(widgets::secondary(ui, row.label)).truncate()),
+                |ui| ui.add(egui::Label::new(widgets::secondary(ui, &display)).truncate()),
             )
-            .inner;
-        label_id = Some(label.id);
-        let symbol = widgets::provenance_symbol(ui, info.prov, &tip);
+            .inner
+            .id
+        };
+        label_id = Some(label_widget);
+        let symbol = widgets::provenance_symbol(ui, info.prov, &tip, &display);
         if symbol.clicked() {
             match info.prov {
                 Prov::Manual if info.rotation_reset => st.fields.reset_page_rotation(),
@@ -579,15 +591,31 @@ fn field_row(ui: &mut Ui, st: &mut State, row: &Row) {
             }
         }
         let width = ui.available_width().max(60.0);
-        input_response = Some(match info.kind {
-            Kind::Length if info.stateful => length_input(ui, st, id, width, label.id),
+        let response = match info.kind {
+            Kind::Length if info.stateful => length_input(ui, st, id, width, label_widget),
             Kind::Choice(options) if info.stateful => {
-                choice_input(ui, st, id, options, width, row.label)
+                choice_input(ui, st, id, options, width, &display)
             }
-            _ => readout(ui, &info.value, width, label.id, &t),
-        });
+            _ => readout(ui, &info.value, width, label_widget, &t),
+        };
+        // Field states (U3): invalid, draft, overridden; read out with the provenance.
+        let state = if info.stateful {
+            field_state(st, id, &response)
+        } else {
+            FieldState::Readable
+        };
+        paint_state(ui, &response, state, &t);
+        if info.prov == Prov::Manual {
+            ui.ctx().accesskit_node_builder(response.id, |n| {
+                n.set_description(tr("manuell überschrieben", "manually overridden"));
+            });
+        }
+        input_response = Some(response);
     });
     let _ = label_id;
+    if row.label == "Druckart" && info.stateful {
+        work_style_help(ui, st.fields.get(id).committed.as_str(), &t);
+    }
     if let Some(response) = &input_response
         && st.focus_field == Some(id)
     {
@@ -620,6 +648,119 @@ fn field_row(ui: &mut Ui, st: &mut State, row: &Row) {
             );
         });
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FieldState {
+    Readable,
+    Editable,
+    Draft,
+    Invalid,
+    Overridden,
+}
+
+fn field_state(st: &State, id: FieldId, response: &Response) -> FieldState {
+    let s = st.fields.get(id);
+    if s.error.is_some() {
+        FieldState::Invalid
+    } else if response.has_focus() && s.buffer != s.committed {
+        FieldState::Draft
+    } else if s.prov == Prov::Manual {
+        FieldState::Overridden
+    } else if spec(id).is_some_and(|f| matches!(f.kind, Kind::Readout)) {
+        FieldState::Readable
+    } else {
+        FieldState::Editable
+    }
+}
+
+/// Outline by state: invalid red, draft dashed, overridden in the accent colour.
+fn paint_state(ui: &Ui, response: &Response, state: FieldState, t: &tokens::Tokens) {
+    let rect = response.rect;
+    let painter = ui.painter();
+    match state {
+        FieldState::Invalid => {
+            painter.rect_stroke(
+                rect,
+                CornerRadius::same(radius::FIELD),
+                Stroke::new(2.0, t.danger),
+                StrokeKind::Inside,
+            );
+        }
+        FieldState::Draft => {
+            let pts = [
+                rect.left_top(),
+                rect.right_top(),
+                rect.right_bottom(),
+                rect.left_bottom(),
+                rect.left_top(),
+            ];
+            painter.extend(egui::Shape::dashed_line(
+                &pts,
+                Stroke::new(1.5, t.text_secondary),
+                4.0,
+                3.0,
+            ));
+        }
+        FieldState::Overridden => {
+            painter.line_segment(
+                [
+                    rect.left_top() + vec2(0.0, 2.0),
+                    rect.left_bottom() - vec2(0.0, 2.0),
+                ],
+                Stroke::new(3.0, t.accent),
+            );
+        }
+        FieldState::Readable | FieldState::Editable => {}
+    }
+}
+
+/// Axis of a work style for the pictogram: none, vertical (turn) or horizontal (tumble).
+fn work_style_axis(index: usize) -> Option<(bool, bool)> {
+    match index {
+        1 => Some((true, false)),
+        2 => Some((false, false)),
+        _ => None,
+    }
+}
+
+/// Short help for the chosen work style with its pictogram (U10): the same asymmetric sheet
+/// corner on all work styles, plus the turning axis where one applies.
+fn work_style_help(ui: &mut Ui, current: &str, t: &tokens::Tokens) {
+    let index = sample::PRINT_TYPES
+        .iter()
+        .position(|p| *p == current)
+        .unwrap_or(0);
+    let (text, name) = match index {
+        1 => (
+            tr(
+                "Umschlagen: Wendeachse senkrecht, Greifer bleibt, Anlage wechselt die Seite.",
+                "Work and turn: vertical turning axis, gripper edge stays, side lay changes sides.",
+            ),
+            tr("Umschlagen", "Work and turn"),
+        ),
+        2 => (
+            tr(
+                "Umstülpen: Wendeachse waagerecht, Anlage bleibt, Greifer wechselt.",
+                "Work and tumble: horizontal turning axis, side lay stays, gripper edge changes.",
+            ),
+            tr("Umstülpen", "Work and tumble"),
+        ),
+        _ => (
+            tr(
+                "Schön- und Widerdruck: eigene Platten, keine Wendeachse.",
+                "Sheetwise: separate plates, no turning axis.",
+            ),
+            tr("Schön- und Widerdruck", "Sheetwise"),
+        ),
+    };
+    ui.horizontal(|ui| {
+        ui.add_space(128.0);
+        let (rect, response) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::hover());
+        response.widget_info(|| WidgetInfo::labeled(Role::Image, true, name));
+        crate::domain::paint_sheet_pictogram(ui.painter(), rect, work_style_axis(index), t);
+        ui.add(egui::Label::new(RichText::new(text).size(size::XS).color(t.text_secondary)).wrap());
+    });
 }
 
 fn length_input(ui: &mut Ui, st: &mut State, id: FieldId, width: f32, label: egui::Id) -> Response {
@@ -667,10 +808,22 @@ fn choice_input(
         .selected_text(current.clone())
         .width(width - 14.0)
         .show_ui(ui, |ui| {
-            for option in options {
-                if ui.selectable_label(*option == current, *option).clicked() {
-                    chosen = Some(option);
-                }
+            for (i, option) in options.iter().enumerate() {
+                ui.horizontal(|ui| {
+                    if name == texts::field_label("Druckart") {
+                        let (rect, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
+                        let t = tokens::current(ui.ctx());
+                        crate::domain::paint_sheet_pictogram(
+                            ui.painter(),
+                            rect,
+                            work_style_axis(i),
+                            &t,
+                        );
+                    }
+                    if ui.selectable_label(*option == current, *option).clicked() {
+                        chosen = Some(option);
+                    }
+                });
             }
         });
     combo.response.widget_info(|| {
