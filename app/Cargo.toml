@@ -18,6 +18,7 @@ spork-geom.workspace = true
 spork-library.workspace = true
 spork-i18n.workspace = true
 uuid.workspace = true
+serde_json.workspace = true
 eframe = { version = "=0.38.0", default-features = false, features = ["accesskit", "wgpu", "wayland", "x11"] }
 egui = { version = "=0.38.0", default-features = false }
 

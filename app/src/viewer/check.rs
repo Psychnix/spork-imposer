@@ -8,10 +8,10 @@ use std::process::ExitCode;
 
 use spork_model::Severity;
 
-use crate::export;
-use crate::job;
-use crate::presets::Preset;
-use crate::workers::{self, Paths};
+use crate::viewer::export;
+use crate::viewer::job;
+use crate::viewer::presets::Preset;
+use crate::viewer::workers::{self, Paths};
 
 /// Runs the check on `pdf`.
 pub fn run(paths: &Paths, pdf: &Path) -> ExitCode {

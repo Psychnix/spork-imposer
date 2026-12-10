@@ -50,7 +50,7 @@ mod tests {
     /// The sources of the app, to find the message ids they use.
     const SOURCES: &[&str] = &[
         include_str!("app.rs"),
-        include_str!("main.rs"),
+        include_str!("mod.rs"),
         include_str!("presets.rs"),
         include_str!("sheet_view.rs"),
     ];

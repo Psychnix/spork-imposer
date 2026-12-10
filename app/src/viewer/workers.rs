@@ -10,7 +10,7 @@ use spork_ipc::Worker;
 use spork_model::analysis::SourceAnalysis;
 use spork_render::RenderWorker;
 
-use crate::job::Source;
+use crate::viewer::job::Source;
 
 /// Largest edge of a page thumbnail in pixels.
 pub const THUMB_EDGE: u32 = 512;
