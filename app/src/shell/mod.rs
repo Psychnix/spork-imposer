@@ -2,18 +2,19 @@
 
 //! The shell: the window of the application (`docs/specs/ui/shell.md`).
 //!
-//! This is the start of the shell. M7a gives it the session connection, the design, the
-//! start-up measurement and the window state; the chrome, docks and panels follow in M7b to
-//! M7e. Until the shell replaces the viewer as the default (M7d) it starts with
-//! `spork-app --shell`.
+//! M7a gave the shell the session connection, the design, the start-up measurement and the window
+//! state; M7b to M7d the commands, the chrome, the docks and workspaces and the windows of their
+//! own. It is what `spork-app` starts (since M7d); the viewer of M4 stays behind `--viewer`.
 //!
-//! Usage: `spork-app --shell [--startup-report <file>] [--config-dir <dir>] [--lang de|en]
+//! Usage: `spork-app [--startup-report <file>] [--config-dir <dir>] [--lang de|en]
 //! [--pdf-worker <spork>] [--worker <render-worker>] [--pdfium <library>]`.
 
+pub mod areas;
 pub mod chrome;
 pub mod dirs;
 pub mod reveal;
 pub mod rows;
+pub mod save_as;
 pub mod startup;
 pub mod statusbar;
 pub mod titlebar;
@@ -21,12 +22,13 @@ pub mod toasts;
 pub mod toolbar;
 pub mod widgets;
 pub mod window_state;
+pub mod windows;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -46,7 +48,7 @@ use chrome::Shell;
 use startup::{Startup, phase};
 use window_state::WindowState;
 
-/// Command line of the shell (without `--shell`).
+/// Command line of the shell.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Args {
     /// Where to write the start-up phases; the app closes after the first frame.
@@ -63,7 +65,7 @@ pub struct Args {
     pub pdfium: Option<PathBuf>,
 }
 
-const USAGE: &str = "Usage: spork-app --shell [--startup-report <file>] [--config-dir <dir>] \
+const USAGE: &str = "Usage: spork-app [--startup-report <file>] [--config-dir <dir>] \
 [--lang de|en] [--pdf-worker <spork>] [--worker <spork-render-worker>] [--pdfium <library>]";
 
 impl Args {
@@ -98,6 +100,33 @@ impl Args {
         }
         Ok(out)
     }
+}
+
+/// Whether a command line is for the viewer of M4 and not for the shell: `--viewer`, `--check`
+/// (the whole pipeline without a window), or a file that is named without an option (the shell
+/// opens jobs, not PDFs, until M9).
+#[must_use]
+pub fn belongs_to_viewer(args: &[String]) -> bool {
+    const WITH_VALUE: [&str; 6] = [
+        "--startup-report",
+        "--config-dir",
+        "--lang",
+        "--pdf-worker",
+        "--worker",
+        "--pdfium",
+    ];
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--viewer" | "--check" => return true,
+            option if WITH_VALUE.contains(&option) => {
+                args.next();
+            }
+            option if option.starts_with('-') => {}
+            _ => return true,
+        }
+    }
+    false
 }
 
 /// The language the settings ask for. `None` follows the system language (from the locale
@@ -240,7 +269,7 @@ fn connect(
     if let Some(dir) = config_dir {
         session = session.with_config_dir(dir);
     }
-    let client: Box<dyn SessionClient> = Box::new(SessionHandle::spawn(session, waker));
+    let client: Box<dyn SessionClient + Send> = Box::new(SessionHandle::spawn(session, waker));
     Connection::new(client, Instant::now())
 }
 
@@ -273,7 +302,7 @@ fn graphics() -> eframe::egui_wgpu::WgpuConfiguration {
     config
 }
 
-/// Runs the shell with its command line (without `--shell`).
+/// Runs the shell with its command line.
 pub fn run(args: impl IntoIterator<Item = String>) -> ExitCode {
     let mut startup = Startup::new();
     let args = match Args::parse(args) {
@@ -345,7 +374,12 @@ pub fn run(args: impl IntoIterator<Item = String>) -> ExitCode {
             design::sync(&cc.egui_ctx, &connection.state().settings);
             startup.finish(phase::FONTS, fonts_started, None);
             Ok(Box::new(ShellApp {
-                shell: Shell::new(connection, texts, config_dir.clone(), os),
+                shell: Arc::new(Mutex::new(Shell::new(
+                    connection,
+                    texts,
+                    config_dir.clone(),
+                    os,
+                ))),
                 startup,
                 report,
                 report_failed: failed,
@@ -374,7 +408,8 @@ pub fn run(args: impl IntoIterator<Item = String>) -> ExitCode {
 
 /// The application state of the shell window.
 struct ShellApp {
-    shell: Shell,
+    /// Shared with the callbacks of the windows of their own (deferred viewports, ADR-0013).
+    shell: Arc<Mutex<Shell>>,
     startup: Startup,
     report: Option<PathBuf>,
     report_failed: Arc<AtomicBool>,
@@ -392,6 +427,11 @@ struct ShellApp {
     window_dirty: bool,
     config_dir: Option<PathBuf>,
     saved: Instant,
+}
+
+/// The shell of the application. A callback that panicked leaves the data as it was.
+fn lock(shell: &Mutex<Shell>) -> MutexGuard<'_, Shell> {
+    shell.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl ShellApp {
@@ -438,6 +478,20 @@ impl ShellApp {
     }
 }
 
+/// Shows the windows of their own as deferred viewports: the window system calls each callback
+/// when the window needs a new frame, and the shell is shared with the main window (ADR-0013).
+/// A window that is left out of a frame is closed by the window system.
+fn show_windows(shell: &Arc<Mutex<Shell>>, ctx: &egui::Context) {
+    let plans = lock(shell).plans();
+    for plan in plans {
+        let shared = Arc::clone(shell);
+        let key = plan.key.clone();
+        ctx.show_viewport_deferred(plan.key.viewport(), plan.builder, move |ui, _class| {
+            lock(&shared).window_ui(ui, &key);
+        });
+    }
+}
+
 impl eframe::App for ShellApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
@@ -454,14 +508,20 @@ impl eframe::App for ShellApp {
         self.collect_render_worker(wait);
 
         // The work area: until the docks and the canvas arrive (M7d, M8) it says what is missing.
-        let has_document = self.shell.active().is_some();
-        let nothing = self.shell.texts().get("ui-no-document");
-        let render_problem = self.render_error.as_ref().map(|reason| {
-            self.shell
-                .texts()
-                .fmt("ui-render-worker-missing", &[("reason", reason)])
-        });
-        self.shell.ui(ui, &mut |ui, t| {
+        let (has_document, nothing, render_problem) = {
+            let shell = lock(&self.shell);
+            let render_problem = self.render_error.as_ref().map(|reason| {
+                shell
+                    .texts()
+                    .fmt("ui-render-worker-missing", &[("reason", reason)])
+            });
+            (
+                shell.active().is_some(),
+                shell.texts().get("ui-no-document"),
+                render_problem,
+            )
+        };
+        lock(&self.shell).ui(ui, &mut |ui, t| {
             ui.vertical_centered(|ui| {
                 ui.add_space(ui.available_height() / 3.0);
                 if !has_document {
@@ -472,6 +532,8 @@ impl eframe::App for ShellApp {
                 }
             });
         });
+
+        show_windows(&self.shell, &ctx);
 
         if !self.first_frame_done {
             self.first_frame_done = true;
@@ -488,6 +550,7 @@ impl eframe::App for ShellApp {
     }
 
     fn on_exit(&mut self) {
+        lock(&self.shell).save_workspaces();
         self.save_window_state(None, true);
     }
 }
@@ -500,6 +563,39 @@ mod tests {
 
     fn parse(args: &[&str]) -> Result<Args, String> {
         Args::parse(args.iter().map(|a| (*a).to_owned()))
+    }
+
+    fn viewer(args: &[&str]) -> bool {
+        belongs_to_viewer(&args.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn the_shell_starts_unless_the_viewer_is_asked_for_or_needed() {
+        assert!(!viewer(&[]));
+        assert!(!viewer(&["--shell"]));
+        assert!(!viewer(&[
+            "--lang",
+            "en",
+            "--config-dir",
+            "cfg",
+            "--startup-report",
+            "r.json"
+        ]));
+        assert!(!viewer(&[
+            "--pdf-worker",
+            "spork",
+            "--worker",
+            "rw",
+            "--pdfium",
+            "lib"
+        ]));
+        // What the value of an option looks like does not matter.
+        assert!(!viewer(&["--config-dir", "book.pdf"]));
+        assert!(viewer(&["--viewer"]));
+        assert!(viewer(&["--lang", "en", "--viewer"]));
+        assert!(viewer(&["--check", "book.pdf"]));
+        assert!(viewer(&["book.pdf"]));
+        assert!(viewer(&["--lang", "en", "book.pdf"]));
     }
 
     #[test]

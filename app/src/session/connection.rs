@@ -15,11 +15,11 @@ use super::state::State;
 use super::store::{Entry, Need};
 
 /// What happens with the answer to a request.
-pub type Callback = Box<dyn FnOnce(&mut State, Result<Response, RpcError>)>;
+pub type Callback = Box<dyn FnOnce(&mut State, Result<Response, RpcError>) + Send>;
 
 /// The app's side of the session.
 pub struct Connection {
-    client: Box<dyn SessionClient>,
+    client: Box<dyn SessionClient + Send>,
     pending: HashMap<RequestId, Callback>,
     state: State,
     now: Instant,
@@ -37,7 +37,7 @@ impl std::fmt::Debug for Connection {
 impl Connection {
     /// A connection on `client`, with the clock at `now`.
     #[must_use]
-    pub fn new(client: Box<dyn SessionClient>, now: Instant) -> Self {
+    pub fn new(client: Box<dyn SessionClient + Send>, now: Instant) -> Self {
         Self {
             client,
             pending: HashMap::new(),
@@ -76,7 +76,7 @@ impl Connection {
     pub fn request(
         &mut self,
         request: Request,
-        callback: impl FnOnce(&mut State, Result<Response, RpcError>) + 'static,
+        callback: impl FnOnce(&mut State, Result<Response, RpcError>) + Send + 'static,
     ) -> RequestId {
         let id = self.client.request(request);
         self.pending.insert(id, Box::new(callback));
@@ -216,9 +216,8 @@ fn apply_slice(
 
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
     use std::collections::VecDeque;
-    use std::rc::Rc;
+    use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
     use spork_model::job::JobMeta;
@@ -230,13 +229,13 @@ mod tests {
     /// A client that records what is sent and delivers what a test pushes.
     #[derive(Clone, Default)]
     struct Fake {
-        sent: Rc<RefCell<Vec<Request>>>,
-        inbox: Rc<RefCell<VecDeque<Message>>>,
+        sent: Arc<Mutex<Vec<Request>>>,
+        inbox: Arc<Mutex<VecDeque<Message>>>,
     }
 
     impl Fake {
         fn push(&self, message: Message) {
-            self.inbox.borrow_mut().push_back(message);
+            self.inbox.lock().unwrap().push_back(message);
         }
 
         fn event(&self, event: Event) {
@@ -249,23 +248,23 @@ mod tests {
         }
 
         fn sent(&self) -> Vec<Request> {
-            self.sent.borrow().clone()
+            self.sent.lock().unwrap().clone()
         }
 
         fn count(&self, pick: impl Fn(&Request) -> bool) -> usize {
-            self.sent.borrow().iter().filter(|r| pick(r)).count()
+            self.sent.lock().unwrap().iter().filter(|r| pick(r)).count()
         }
     }
 
     impl SessionClient for Fake {
         fn request(&self, request: Request) -> RequestId {
-            let mut sent = self.sent.borrow_mut();
+            let mut sent = self.sent.lock().unwrap();
             sent.push(request);
             RequestId(sent.len() as u64)
         }
 
         fn try_recv(&self) -> Option<Message> {
-            self.inbox.borrow_mut().pop_front()
+            self.inbox.lock().unwrap().pop_front()
         }
     }
 

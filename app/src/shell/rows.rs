@@ -13,11 +13,11 @@ use spork_session::{DocId, Slice, SliceData};
 use super::chrome::{Env, Out};
 use super::widgets::{self, Look};
 use crate::commands::invocation::Invocation;
-use crate::commands::lists::ListSource;
 use crate::design::icons::{self, Icon};
 use crate::design::tokens::{chrome, radius, size, space};
 use crate::design::{self, semibold_font};
-use crate::{panels, workspaces};
+use crate::panels::PanelId;
+use crate::workspaces::{self, Entry};
 
 /// Horizontal padding inside a tab.
 const PAD: f32 = 12.0;
@@ -386,7 +386,7 @@ fn badge(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     };
     let number = (counts.worry() > 0).then(|| counts.worry().to_string());
     let width = 28.0 + number.as_ref().map_or(0.0, |n| 8.0 + 8.0 * n.len() as f32);
-    let panel_exists = panels::IDS.contains(&"issues");
+    let panel_exists = PanelId::Issues.implemented();
     let (rect, response) = ui.allocate_exact_size(
         Vec2::new(width, CONTROL),
         if panel_exists {
@@ -473,11 +473,7 @@ fn export(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
 
 /// The workspace row: one tab per workspace and the workspace menu.
 pub fn workspaces(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
-    let lists = ListSource {
-        workspace: env.workspace,
-        panels: env.panels,
-        ..ListSource::new(&env.state.settings, env.texts)
-    };
+    let lists = env.lists();
     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
         ui.menu_button(env.texts.get("ui-workspace-menu"), |ui| {
             for item in lists.items("window.workspace") {
@@ -491,6 +487,23 @@ pub fn workspaces(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
                     ui.close();
                 }
             }
+            ui.separator();
+            for id in [
+                "window.workspace.save_as",
+                "window.workspace.reset",
+                "window.workspace.manage",
+            ] {
+                let status = env.status(id);
+                let button = ui.add_enabled(status.is_ok(), egui::Button::new(env.title(id)));
+                let button = match status {
+                    Ok(()) => button,
+                    Err(key) => button.on_disabled_hover_text(env.texts.get(key)),
+                };
+                if button.clicked() {
+                    out.push(Out::Run(Invocation::new(id)));
+                    ui.close();
+                }
+            }
         });
         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
             let label = env.texts.get("ui-workspaces");
@@ -501,23 +514,21 @@ pub fn workspaces(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
                 |ui| {
                     ui.spacing_mut().item_spacing.x = GAP;
                     let font = FontId::proportional(size::MD);
-                    let widths: Vec<f32> = workspaces::STANDARD
+                    let widths: Vec<f32> = env
+                        .workspaces
                         .iter()
                         .map(|w| {
-                            let title = env.texts.get(w.title);
                             ui.painter()
-                                .layout_no_wrap(title, font.clone(), Color32::WHITE)
+                                .layout_no_wrap(w.title.clone(), font.clone(), Color32::WHITE)
                                 .size()
                                 .x
                                 + 2.0 * PAD
                         })
                         .collect();
-                    let active = workspaces::STANDARD
-                        .iter()
-                        .position(|w| w.id == env.workspace);
+                    let active = env.workspaces.iter().position(|w| w.id == env.workspace);
                     // The others stay reachable in the workspace menu.
                     let shown = visible(&widths, active, ui.available_width());
-                    for (w, shown) in workspaces::STANDARD.iter().zip(shown) {
+                    for (w, shown) in env.workspaces.iter().zip(shown) {
                         if shown {
                             workspace_tab(ui, env, w, out);
                         }
@@ -528,8 +539,8 @@ pub fn workspaces(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     });
 }
 
-fn workspace_tab(ui: &mut Ui, env: &Env<'_>, w: &workspaces::Standard, out: &mut Vec<Out>) {
-    let title = env.texts.get(w.title);
+fn workspace_tab(ui: &mut Ui, env: &Env<'_>, w: &Entry, out: &mut Vec<Out>) {
+    let title = w.title.clone();
     let enabled = env.active.is_some() || w.id == workspaces::START;
     let selected = env.workspace == w.id;
     let font = if selected {

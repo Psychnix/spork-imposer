@@ -8,9 +8,9 @@ use serde_json::json;
 use spork_session::Settings;
 
 use super::invocation::ListItem;
-use crate::panels;
+use crate::panels::{self, PanelId};
 use crate::texts::Texts;
-use crate::workspaces;
+use crate::workspaces::Entry;
 
 /// The scales offered by `view.ui_scale` (`settings.ui_scale` allows 0.8 to 2.0).
 pub const UI_SCALES: [f64; 7] = [0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 2.0];
@@ -24,8 +24,10 @@ pub struct ListSource<'a> {
     pub texts: &'a Texts,
     /// The active workspace.
     pub workspace: &'a str,
+    /// The workspaces that can be chosen, in the order of the rows.
+    pub workspaces: &'a [Entry],
     /// The panels that are open.
-    pub panels: &'a [&'static str],
+    pub panels: &'a [PanelId],
 }
 
 impl<'a> ListSource<'a> {
@@ -36,6 +38,7 @@ impl<'a> ListSource<'a> {
             settings,
             texts,
             workspace: "",
+            workspaces: &[],
             panels: &[],
         }
     }
@@ -62,20 +65,21 @@ impl<'a> ListSource<'a> {
                     checked: (self.settings.ui_scale - scale).abs() < 0.005,
                 })
                 .collect(),
-            "window.workspace" => workspaces::STANDARD
+            "window.workspace" => self
+                .workspaces
                 .iter()
                 .map(|w| ListItem {
-                    label: self.texts.get(w.title),
+                    label: w.title.clone(),
                     args: json!({ "id": w.id }),
                     checked: self.workspace == w.id,
                 })
                 .collect(),
-            "window.panel" => panels::IDS
+            "window.panel" => panels::ALL
                 .iter()
-                .map(|id| ListItem {
-                    label: self.texts.get(&panels::title_key(id)),
+                .map(|(panel, id)| ListItem {
+                    label: self.texts.get(&panel.title_key()),
                     args: json!({ "panel": id }),
-                    checked: self.panels.contains(id),
+                    checked: self.panels.contains(panel),
                 })
                 .collect(),
             _ => Vec::new(),
@@ -142,20 +146,29 @@ mod tests {
     fn the_workspaces_and_panels_are_listed_with_the_active_ones_checked() {
         let settings = Settings::default();
         let texts = Texts::new(spork_i18n::Lang::De);
+        let entries: Vec<Entry> = crate::workspaces::STANDARD
+            .iter()
+            .map(|w| Entry {
+                id: w.id.to_owned(),
+                title: texts.get(w.title),
+            })
+            .collect();
         let src = ListSource {
             workspace: "impose",
-            panels: &["tasks"],
+            workspaces: &entries,
+            panels: &[PanelId::Tasks],
             ..ListSource::new(&settings, &texts)
         };
         let workspaces = src.items("window.workspace");
-        assert_eq!(workspaces.len(), workspaces::STANDARD.len());
+        assert_eq!(workspaces.len(), crate::workspaces::STANDARD.len());
         let on: Vec<_> = workspaces.iter().filter(|i| i.checked).collect();
         assert_eq!(on.len(), 1);
         assert_eq!(on[0].args["id"], "impose");
         assert_eq!(on[0].label, "Ausschießen");
         let panels = src.items("window.panel");
-        assert_eq!(panels.len(), panels::IDS.len());
-        assert!(panels[0].checked);
-        assert_eq!(panels[0].args["panel"], "tasks");
+        assert_eq!(panels.len(), panels::ALL.len(), "every panel is listed");
+        let open: Vec<_> = panels.iter().filter(|i| i.checked).collect();
+        assert_eq!(open.len(), 1);
+        assert_eq!(open[0].args["panel"], "tasks");
     }
 }

@@ -105,7 +105,7 @@ pub fn available(tool: Tool, facts: &Facts) -> bool {
 
 /// What a tool shows in the row of the tool options. Each tool that has options brings its own
 /// (`canvas.md` 6); the shell only gives it the row.
-pub trait ToolOptions: Debug {
+pub trait ToolOptions: Debug + Send {
     /// Draws the options. Anything that changes the job goes out as an [`Out`].
     fn ui(&mut self, ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>);
 }

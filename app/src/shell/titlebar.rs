@@ -14,7 +14,6 @@ use super::chrome::{Env, Out};
 use super::widgets::{self, Look};
 use crate::commands::dispatch;
 use crate::commands::invocation::Invocation;
-use crate::commands::lists::ListSource;
 use crate::commands::menu_bar::{self, MenuView};
 use crate::design::icons::Icon;
 use crate::design::tokens::{chrome, radius, space};
@@ -62,15 +61,12 @@ fn mark(ui: &mut Ui, env: &Env<'_>) {
 
 /// The menu bar. A command the user chose is returned.
 fn menu(ui: &mut Ui, env: &Env<'_>) -> Option<Invocation> {
-    let lists = ListSource {
-        workspace: env.workspace,
-        panels: env.panels,
-        ..ListSource::new(&env.state.settings, env.texts)
-    };
+    let lists = env.lists();
     let status = |spec: &crate::commands::CommandSpec| dispatch::status(spec, env.facts);
     let shortcut = |spec: &crate::commands::CommandSpec| env.keymap.label(spec.id, env.texts);
-    let checked =
-        |spec: &crate::commands::CommandSpec| dispatch::checked(spec, env.state, env.active);
+    let checked = |spec: &crate::commands::CommandSpec| {
+        dispatch::checked(spec, env.state, env.active, env.focus_mode)
+    };
     let items = |spec: &crate::commands::CommandSpec| lists.items(spec.id);
     let view = MenuView {
         texts: env.texts,

@@ -11,7 +11,7 @@
 //! [`super::rows`], [`super::toolbar`], [`super::statusbar`], [`crate::panels::tasks`]) only read
 //! an [`Env`] and return [`Out`]; they change nothing themselves.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -20,9 +20,11 @@ use spork_i18n::Lang;
 use spork_model::Severity;
 use spork_session::{DocId, Request, Slice, SliceData, TaskId, ViewChange};
 
+use super::areas::{self, Area, Areas, Found};
 use super::toasts::{self, Action, Kind, Toasts};
 use super::toolbar::OptionsHost;
-use super::{reveal, rows, statusbar, titlebar, toolbar};
+use super::windows::{self, Key, Second};
+use super::{reveal, rows, save_as, statusbar, titlebar, toolbar};
 use crate::commands::condition::{Facts, WindowFacts};
 use crate::commands::dispatch::{self, Ctx, Effect, Focus};
 use crate::commands::invocation::Invocation;
@@ -33,10 +35,12 @@ use crate::commands::palette_ui::{Event, Palette};
 use crate::commands::registry::{self, CommandSpec};
 use crate::design::tokens::{chrome, space};
 use crate::design::{self, Tokens};
-use crate::panels;
+use crate::panels::PanelId;
 use crate::session::{Connection, Notice, State, TaskStatus};
 use crate::texts::Texts;
-use crate::workspaces;
+use crate::workspaces::dock::{self, Action as DockAction};
+use crate::workspaces::model::Workspace;
+use crate::workspaces::{self, Entry, Note, Workspaces};
 
 /// What a part of the frame asks for. The shell runs it after the frame is drawn.
 #[derive(Clone, Debug, PartialEq)]
@@ -75,9 +79,13 @@ pub struct Env<'a> {
     /// The active document.
     pub active: Option<DocId>,
     /// The workspace of the active document, or the start workspace.
-    pub workspace: &'static str,
-    /// The panels that are open.
-    pub panels: &'a [&'static str],
+    pub workspace: &'a str,
+    /// The workspaces that can be chosen, in the order of the row.
+    pub workspaces: &'a [Entry],
+    /// The panels that are open (in the dock and in windows of their own).
+    pub panels: &'a [PanelId],
+    /// The focus mode is on: the docks are hidden.
+    pub focus_mode: bool,
     /// What the canvas reports for the status bar.
     pub canvas: &'a CanvasStatus,
     /// The system.
@@ -89,6 +97,17 @@ pub struct Env<'a> {
 }
 
 impl Env<'_> {
+    /// What the list commands (workspaces, panels, recent files …) are made from.
+    #[must_use]
+    pub fn lists(&self) -> ListSource<'_> {
+        ListSource {
+            workspace: self.workspace,
+            workspaces: self.workspaces,
+            panels: self.panels,
+            ..ListSource::new(&self.state.settings, self.texts)
+        }
+    }
+
     /// Whether the command can run now; `Err` carries the Fluent key of the reason.
     pub fn status(&self, id: &str) -> Result<(), &'static str> {
         match registry::get(id) {
@@ -219,8 +238,22 @@ pub struct Shell {
     tool_options: OptionsHost,
     active: Option<DocId>,
     tab_order: Vec<DocId>,
-    workspace_of: BTreeMap<DocId, &'static str>,
-    panels: Vec<&'static str>,
+    workspaces: Workspaces,
+    workspace_of: BTreeMap<DocId, String>,
+    focus_mode: bool,
+    /// The popover that asks for the name of a new workspace, while it is open.
+    save_as: Option<save_as::State>,
+    /// The areas of the last frame, for `F6`.
+    areas: Areas,
+    /// A widget that gets the keyboard focus as soon as it is on the screen.
+    pending_focus: Option<egui::Id>,
+    /// The further windows of the documents (`window.new`), with their own layouts.
+    second: Vec<Second>,
+    /// Where each window of its own opened. The window system is handed this place as long as the
+    /// window is open, so what the window reports later does not move it again.
+    opened: HashMap<Key, [f32; 4]>,
+    /// The tab of a window of its own that holds several panels.
+    window_tab: HashMap<Key, usize>,
     focus: Focus,
     custom_title: bool,
     /// Finished tasks the user has been told about.
@@ -239,6 +272,10 @@ impl Shell {
             Lang::De => Lang::En,
             Lang::En => Lang::De,
         });
+        let workspaces = match &config_dir {
+            Some(dir) => Workspaces::load(&dir.join("workspaces")),
+            None => Workspaces::standard_only(),
+        };
         Self {
             connection,
             canvas: CanvasStatus::default(),
@@ -254,8 +291,15 @@ impl Shell {
             tool_options: OptionsHost::default(),
             active: None,
             tab_order: Vec::new(),
+            workspaces,
             workspace_of: BTreeMap::new(),
-            panels: Vec::new(),
+            focus_mode: false,
+            save_as: None,
+            areas: Areas::default(),
+            pending_focus: None,
+            second: Vec::new(),
+            opened: HashMap::new(),
+            window_tab: HashMap::new(),
             focus: Focus::Canvas,
             custom_title: os != Os::Mac,
             told: HashSet::new(),
@@ -285,16 +329,48 @@ impl Shell {
 
     /// The workspace shown: the one of the active document, else the start workspace.
     #[must_use]
-    pub fn workspace(&self) -> &'static str {
+    pub fn workspace(&self) -> &str {
         self.active
-            .and_then(|doc| self.workspace_of.get(&doc).copied())
-            .unwrap_or(workspaces::START)
+            .and_then(|doc| self.workspace_of.get(&doc))
+            .filter(|id| self.workspaces.contains(id))
+            .map_or(workspaces::START, String::as_str)
     }
 
-    /// The panels that are open.
+    /// The panels that are open in the workspace shown (in the dock and in windows of their own).
     #[must_use]
-    pub fn open_panels(&self) -> &[&'static str] {
-        &self.panels
+    pub fn open_panels(&self) -> Vec<PanelId> {
+        self.workspaces
+            .get(self.workspace())
+            .map(Workspace::open_panels)
+            .unwrap_or_default()
+    }
+
+    /// The workspaces and their files.
+    #[must_use]
+    pub fn workspaces(&self) -> &Workspaces {
+        &self.workspaces
+    }
+
+    /// The workspaces and their files, for changing a layout.
+    pub fn workspaces_mut(&mut self) -> &mut Workspaces {
+        &mut self.workspaces
+    }
+
+    /// The focus mode is on.
+    #[must_use]
+    pub fn focus_mode(&self) -> bool {
+        self.focus_mode
+    }
+
+    /// The areas of the last frame, for the tests of `F6`.
+    #[must_use]
+    pub fn areas(&self) -> &Areas {
+        &self.areas
+    }
+
+    /// Writes the layouts that are still waiting (when the program ends).
+    pub fn save_workspaces(&mut self) {
+        self.workspaces.flush_all();
     }
 
     /// The toasts, for the tests.
@@ -341,16 +417,18 @@ impl Shell {
         self.run_with(ctx, call, &facts);
     }
 
-    /// One frame. `work` fills the work area (the canvas and the docks come with M7d and M8).
+    /// One frame. `work` draws the canvas, the panel that the workspace calls the main one.
     pub fn ui(&mut self, ui: &mut Ui, work: &mut dyn FnMut(&mut Ui, &Tokens)) {
         let ctx = ui.ctx().clone();
-        self.connection.pump(Instant::now());
+        let now = Instant::now();
+        self.connection.pump(now);
         design::sync(&ctx, &self.connection.state().settings);
         self.follow_settings();
         self.follow_documents();
         self.want_slices();
         self.follow_tasks();
         self.follow_notices();
+        self.follow_workspace_notes();
         self.toasts.tick(toasts::elapsed(&ctx));
         let facts = self.facts(&ctx);
         self.settle_tool(&facts);
@@ -364,7 +442,10 @@ impl Shell {
         }
 
         let t = design::current(&ctx);
-        {
+        let workspace_id = self.workspace().to_owned();
+        let entries = self.workspaces.entries(&self.texts);
+        let open = self.open_panels();
+        let drawn = {
             let env = Env {
                 texts: &self.texts,
                 t: &t,
@@ -372,28 +453,53 @@ impl Shell {
                 facts: &facts,
                 keymap: &self.keymap,
                 active: self.active,
-                workspace: self.workspace(),
-                panels: &self.panels,
+                workspace: &workspace_id,
+                workspaces: &entries,
+                panels: &open,
+                focus_mode: self.focus_mode,
                 canvas: &self.canvas,
                 os: self.os,
                 custom_title: self.custom_title,
                 hotfolder: self.hotfolder,
             };
-            draw(ui, &env, &mut out, &mut self.tool_options, work);
+            draw(
+                ui,
+                &env,
+                &mut out,
+                &mut self.tool_options,
+                self.workspaces.get_mut(&workspace_id),
+                work,
+            )
+        };
+        self.areas = drawn.areas;
+        if let Some(id) = self.pending_focus.take() {
+            ctx.memory_mut(|m| m.request_focus(id));
+        }
+        for action in drawn.actions {
+            self.dock_action(action, &workspace_id);
         }
         if let Some(then) = self.toasts.show(&ctx, &self.texts) {
             out.push(then);
         }
+        if let Some(found) = self.toasts.found() {
+            self.areas.push(found);
+        }
         self.palette_ui(&ctx, &facts, &mut out);
+        self.save_as_ui(&ctx, &t);
 
         for item in out {
             self.apply(&ctx, item, &facts);
+        }
+        self.workspaces.track(now);
+        if let Some(wait) = self.workspaces.flush(now) {
+            ctx.request_repaint_after(wait);
         }
         self.sync_title(&ctx);
         if self.custom_title {
             titlebar::resize_handles(&ctx);
         }
         if self.quit {
+            self.workspaces.flush_all();
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             self.quit = false;
         }
@@ -447,13 +553,18 @@ impl Shell {
             .collect();
         state.opened.retain(|d| !found.contains(d));
         for doc in found {
-            self.workspace_of.insert(doc, workspaces::DEFAULT);
+            self.workspace_of
+                .insert(doc, workspaces::DEFAULT.to_owned());
             self.active = Some(doc);
         }
         for doc in &docs {
-            self.workspace_of.entry(*doc).or_insert(workspaces::DEFAULT);
+            self.workspace_of
+                .entry(*doc)
+                .or_insert_with(|| workspaces::DEFAULT.to_owned());
         }
         self.workspace_of.retain(|d, _| docs.contains(d));
+        // The windows of a closed document close with it.
+        self.second.retain(|s| docs.contains(&s.doc));
         if self.active.is_none_or(|a| !docs.contains(&a)) {
             // The neighbour of the closed tab, else the first one.
             let at = self
@@ -525,12 +636,14 @@ impl Shell {
         if !self.palette.is_open() {
             return;
         }
+        let entries = self.workspaces.entries(&self.texts);
+        let open = self.open_panels();
         let state = self.connection.state();
         let status = |spec: &CommandSpec| dispatch::status(spec, facts);
-        let workspace = self.workspace();
         let lists = ListSource {
-            workspace,
-            panels: &self.panels,
+            workspace: self.workspace(),
+            workspaces: &entries,
+            panels: &open,
             ..ListSource::new(&state.settings, &self.texts)
         };
         let hits = command_hits(&HitEnv {
@@ -595,12 +708,14 @@ impl Shell {
     }
 
     fn run_with(&mut self, ctx: &Context, call: &Invocation, facts: &Facts) {
+        let entries = self.workspaces.entries(&self.texts);
         let state = self.connection.state();
         let view_ctx = Ctx {
             doc: self.active,
             view: self.active.and_then(|d| state.view(d)),
             settings: &state.settings,
             focus: self.focus,
+            workspaces: &entries,
         };
         match dispatch::run(call, &view_ctx, facts) {
             Ok(actions) => {
@@ -625,15 +740,52 @@ impl Shell {
         match effect {
             Effect::OpenPalette => self.palette.open(),
             Effect::Workspace(id) => {
-                if let Some(doc) = self.active {
+                if let Some(doc) = self.active
+                    && self.workspaces.contains(&id)
+                {
                     self.workspace_of.insert(doc, id);
                 }
             }
-            Effect::Panel(id) => {
-                if let Some(at) = self.panels.iter().position(|p| *p == id) {
-                    self.panels.remove(at);
-                } else {
-                    self.panels.push(id);
+            Effect::Panel(panel) => {
+                let id = self.workspace().to_owned();
+                if let Some(workspace) = self.workspaces.get_mut(&id) {
+                    dock::open(workspace, panel);
+                    // The tab takes the focus once it is drawn, in the next frame. The docks come
+                    // back for a panel that is asked for.
+                    self.pending_focus = dock::tab_id(workspace, panel);
+                    self.focus_mode = false;
+                }
+            }
+            Effect::FocusMode => self.focus_mode = !self.focus_mode,
+            Effect::SaveWorkspaceAs => {
+                let from = self.workspace().to_owned();
+                let name = self.workspaces.suggest_name(&from, &self.texts);
+                self.save_as = Some(save_as::State::new(from, name));
+            }
+            Effect::ResetWorkspace => {
+                let id = self.workspace().to_owned();
+                let title = self.workspace_title(&id);
+                self.workspaces.reset(&id);
+                let text = self
+                    .texts
+                    .fmt("ui-workspace-reset-done", &[("name", &title)]);
+                self.toasts.push(Kind::Info, text, None);
+            }
+            Effect::NewWindow => {
+                if let Some(doc) = self.active {
+                    let number = windows::next_number(
+                        self.second
+                            .iter()
+                            .filter(|s| s.doc == doc)
+                            .map(|s| s.number),
+                    );
+                    self.second.push(Second::new(doc, number));
+                }
+            }
+            Effect::FocusArea { forward } => {
+                let from = self.areas.current(ctx);
+                if let Some(found) = self.areas.step(from, forward) {
+                    ctx.memory_mut(|m| m.request_focus(found.focus));
                 }
             }
             Effect::Quit => self.quit = true,
@@ -641,8 +793,74 @@ impl Shell {
             Effect::OpenSettings(_) | Effect::ShowShortcuts => {
                 let text = self.texts.get("cmd-why-not-yet");
                 self.toasts.push(Kind::Info, text, None);
-                let _ = ctx;
             }
+        }
+    }
+
+    /// What a menu or button of a dock asked for.
+    fn dock_action(&mut self, action: DockAction, workspace: &str) {
+        if let DockAction::Help(_) = action {
+            // The manual comes with a later milestone.
+            let text = self.texts.get("cmd-why-not-yet");
+            self.toasts.push(Kind::Info, text, None);
+            return;
+        }
+        if let Some(workspace) = self.workspaces.get_mut(workspace) {
+            dock::apply(workspace, action);
+        }
+    }
+
+    /// The title of a workspace as the rows show it.
+    fn workspace_title(&self, id: &str) -> String {
+        self.workspaces.get(id).map_or_else(
+            || id.to_owned(),
+            |w| self.workspaces.title_of(w, &self.texts),
+        )
+    }
+
+    /// What happened to the workspace files becomes toasts (`shell.md` 4.1).
+    fn follow_workspace_notes(&mut self) {
+        for note in self.workspaces.take_notes() {
+            let text = match note {
+                Note::UnknownPanel(panel) => self
+                    .texts
+                    .fmt("ui-workspace-unknown-panel", &[("panel", &panel)]),
+                Note::Unreadable(id) => {
+                    let name = self.workspace_title(&id);
+                    self.texts
+                        .fmt("ui-workspace-unreadable", &[("name", &name)])
+                }
+                Note::SaveFailed(id) => {
+                    let name = self.workspace_title(&id);
+                    self.texts
+                        .fmt("ui-workspace-save-failed", &[("name", &name)])
+                }
+            };
+            self.toasts.push(Kind::Warning, text, None);
+        }
+    }
+
+    /// The popover that asks for the name of a new workspace.
+    fn save_as_ui(&mut self, ctx: &Context, t: &Tokens) {
+        let Some(state) = &mut self.save_as else {
+            return;
+        };
+        match save_as::show(ctx, &self.texts, t, state) {
+            Some(save_as::Event::Save) => {
+                let (from, name) = (state.from.clone(), state.name.clone());
+                self.save_as = None;
+                if let Some(id) = self.workspaces.save_as(&from, &name) {
+                    if let Some(doc) = self.active {
+                        self.workspace_of.insert(doc, id);
+                    }
+                    let text = self
+                        .texts
+                        .fmt("ui-workspace-saved-as", &[("name", name.trim())]);
+                    self.toasts.push(Kind::Success, text, None);
+                }
+            }
+            Some(save_as::Event::Cancel) => self.save_as = None,
+            None => {}
         }
     }
 
@@ -776,52 +994,73 @@ pub fn bar(fill: Color32) -> Frame {
         .inner_margin(Margin::symmetric(space::S2 as i8, 0))
 }
 
-/// Draws the panels around the work area in the order of `shell.md` 2.1.
+/// What drawing the frame found out.
+#[derive(Debug, Default)]
+struct Drawn {
+    /// The areas on the screen, for `F6`.
+    areas: Areas,
+    /// What the menus of the docks asked for.
+    actions: Vec<DockAction>,
+}
+
+/// Draws the panels around the work area in the order of `shell.md` 2.1: the rows on top, the
+/// status bar, the tool bar, and the dock of the workspace in the rest. In focus mode only the
+/// main panel of the workspace is drawn in the rest, and the tool options are left out.
 fn draw(
     ui: &mut Ui,
     env: &Env<'_>,
     out: &mut Vec<Out>,
     options: &mut OptionsHost,
+    workspace: Option<&mut Workspace>,
     work: &mut dyn FnMut(&mut Ui, &Tokens),
-) {
+) -> Drawn {
     let t = env.t;
+    let mut drawn = Drawn::default();
+    let areas = &mut drawn.areas;
+    let landmark = |ui: &mut Ui, area: Area| areas::landmark(ui, area, env.texts, t);
     egui::Panel::top("shell-title")
         .exact_size(chrome::HEADER)
         .resizable(false)
         .frame(bar(t.surface_1))
-        .show(ui, |ui| titlebar::show(ui, env, out));
+        .show(ui, |ui| {
+            areas.push(landmark(ui, Area::Title));
+            titlebar::show(ui, env, out);
+        });
     egui::Panel::top("shell-documents")
         .exact_size(chrome::DOC_ROW)
         .resizable(false)
         .frame(bar(t.surface_1))
-        .show(ui, |ui| rows::documents(ui, env, out));
+        .show(ui, |ui| {
+            areas.push(landmark(ui, Area::Documents));
+            rows::documents(ui, env, out);
+        });
     egui::Panel::top("shell-workspaces")
         .exact_size(chrome::WORKSPACE_ROW)
         .resizable(false)
         .frame(bar(t.surface_1))
-        .show(ui, |ui| rows::workspaces(ui, env, out));
-    egui::Panel::top("shell-tool-options")
-        .exact_size(chrome::TOOL_OPTIONS)
-        .resizable(false)
-        .frame(bar(t.surface_2))
-        .show(ui, |ui| toolbar::options(ui, env, options, out));
+        .show(ui, |ui| {
+            areas.push(landmark(ui, Area::Workspaces));
+            rows::workspaces(ui, env, out);
+        });
+    let tool_options = workspace.as_ref().is_none_or(|w| w.tool_options) && !env.focus_mode;
+    if tool_options {
+        egui::Panel::top("shell-tool-options")
+            .exact_size(chrome::TOOL_OPTIONS)
+            .resizable(false)
+            .frame(bar(t.surface_2))
+            .show(ui, |ui| {
+                areas.push(landmark(ui, Area::ToolOptions));
+                toolbar::options(ui, env, options, out);
+            });
+    }
     egui::Panel::bottom("shell-status")
         .exact_size(chrome::STATUS)
         .resizable(false)
         .frame(bar(t.surface_1))
-        .show(ui, |ui| statusbar::show(ui, env, out));
-    // Until the docks come with M7d the panel that is open sits above the status bar.
-    if env.panels.contains(&panels::tasks::ID) {
-        egui::Panel::bottom("shell-panel-tasks")
-            .exact_size(200.0)
-            .resizable(false)
-            .frame(
-                Frame::new()
-                    .fill(t.surface_1)
-                    .inner_margin(Margin::same(space::S2 as i8)),
-            )
-            .show(ui, |ui| panels::tasks::show(ui, env, out));
-    }
+        .show(ui, |ui| {
+            areas.push(landmark(ui, Area::Status));
+            statusbar::show(ui, env, out);
+        });
     egui::Panel::left("shell-toolbar")
         .exact_size(chrome::TOOLBAR)
         .resizable(false)
@@ -830,11 +1069,40 @@ fn draw(
                 .fill(t.surface_1)
                 .inner_margin(Margin::symmetric(4, space::S2 as i8)),
         )
-        .show(ui, |ui| toolbar::show(ui, env, out));
+        .show(ui, |ui| {
+            areas.push(landmark(ui, Area::Toolbar));
+            toolbar::show(ui, env, out);
+        });
+    let actions = &mut drawn.actions;
     egui::CentralPanel::default()
         .frame(Frame::new().fill(t.surface_0))
-        .show(ui, |ui| work(ui, t));
+        .show(ui, |ui| match workspace {
+            Some(workspace) if !env.focus_mode => {
+                let shown = dock::show(ui, workspace, env, true, work, out);
+                areas.extend(shown.leaves.iter().map(|leaf| Found {
+                    area: leaf.zone.into(),
+                    rect: leaf.rect,
+                    focus: leaf.focus,
+                }));
+                *actions = shown.actions;
+            }
+            Some(workspace) => {
+                areas.push(landmark(ui, Area::Main));
+                dock::body(ui, env, workspace.main, work, out);
+            }
+            None => {
+                areas.push(landmark(ui, Area::Main));
+                work(ui, t);
+            }
+        });
+    drawn
 }
 
+mod other_windows;
+pub use other_windows::Plan;
+#[cfg(test)]
+mod dock_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod window_tests;

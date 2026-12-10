@@ -8,6 +8,7 @@
 
 use egui::{Align2, Color32, Frame, Margin, RichText, Stroke, Vec2};
 
+use super::areas::{self, Area, Found};
 use super::chrome::Out;
 use super::widgets;
 use crate::design::icons::{self, Icon};
@@ -100,6 +101,8 @@ pub struct Toasts {
     next: u64,
     /// The pointer or the keyboard focus was on this toast in the last frame.
     paused: Option<u64>,
+    /// Where the messages are and the widget `F6` focuses; `None` while there are none.
+    found: Option<Found>,
 }
 
 /// The longest time one frame counts for a toast. A window that was hidden or a computer that
@@ -174,6 +177,12 @@ impl Toasts {
             .retain(|t| t.remaining.is_none_or(|left| left > 0.0));
     }
 
+    /// The place of the messages in the last frame, for the `F6` cycle.
+    #[must_use]
+    pub fn found(&self) -> Option<Found> {
+        self.found
+    }
+
     /// Marks which toast has the pointer or the focus; [`Self::tick`] reads it.
     pub fn pause(&mut self, id: Option<u64>) {
         self.paused = id;
@@ -181,6 +190,7 @@ impl Toasts {
 
     /// Draws the toasts. Returns what the button that was pressed in this frame does.
     pub fn show(&mut self, ctx: &egui::Context, texts: &Texts) -> Option<Out> {
+        self.found = None;
         if self.items.is_empty() {
             return None;
         }
@@ -188,6 +198,7 @@ impl Toasts {
         let mut chosen = None;
         let mut closed = None;
         let mut paused = None;
+        let mut found = None;
         egui::Area::new(egui::Id::unique("toasts"))
             .order(egui::Order::Foreground)
             .anchor(
@@ -253,7 +264,24 @@ impl Toasts {
                         paused = Some(toast.id);
                     }
                 }
+                // `F6` ends its round here. The landmark takes the focus only when `F6` asks:
+                // a toast does not take it by itself.
+                let rect = ui.min_rect();
+                let id = areas::landmark_id(Area::Toasts);
+                let landmark = ui.interact(rect, id, egui::Sense::focusable_noninteractive());
+                let label = texts.get(Area::Toasts.label_key());
+                landmark
+                    .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Region, true, &label));
+                if landmark.has_focus() {
+                    areas::ring(ui, rect, &t);
+                }
+                found = Some(Found {
+                    area: Area::Toasts,
+                    rect,
+                    focus: id,
+                });
             });
+        self.found = found;
         if let Some(id) = closed {
             self.dismiss(id);
         }

@@ -18,8 +18,9 @@ use super::condition::Facts;
 use super::invocation::Invocation;
 use super::lists::UI_SCALES;
 use super::registry::{self, Check, CommandSpec};
+use crate::panels::PanelId;
 use crate::session::State;
-use crate::{panels, workspaces};
+use crate::workspaces::{self, Entry};
 
 /// What the user has in focus; `Select all` and `Invert selection` depend on it
 /// (`commands.md` 4).
@@ -45,10 +46,12 @@ pub struct Ctx<'a> {
     pub settings: &'a Settings,
     /// What has the focus.
     pub focus: Focus,
+    /// The workspaces that can be chosen: the standard ones and those of the user.
+    pub workspaces: &'a [Entry],
 }
 
 /// What the shell does, besides requests to the session.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Effect {
     /// Open the command palette.
     OpenPalette,
@@ -56,10 +59,23 @@ pub enum Effect {
     OpenSettings(Option<&'static str>),
     /// Show the active keymap as a page.
     ShowShortcuts,
-    /// Switch to a standard workspace (by id).
-    Workspace(&'static str),
-    /// Show a panel, or hide it when it is open (by id).
-    Panel(&'static str),
+    /// Switch to a workspace (by id).
+    Workspace(String),
+    /// Show a panel: open it, or when it is open already, give it the focus.
+    Panel(PanelId),
+    /// Hide or show the docks (`shell.md` 4.4).
+    FocusMode,
+    /// Ask for the name of a new workspace made from the layout on the screen.
+    SaveWorkspaceAs,
+    /// Put the layout of the active workspace back to its default.
+    ResetWorkspace,
+    /// Open the canvas of the active document in a window of its own.
+    NewWindow,
+    /// Move the keyboard focus to the next or the previous area of the window.
+    FocusArea {
+        /// Towards the status bar (`F6`), else towards the title bar (`Shift+F6`).
+        forward: bool,
+    },
     /// Close the window; at the end of the program the app ends. (Asking about unsaved changes
     /// comes with saving, M8.)
     Quit,
@@ -156,7 +172,14 @@ pub const IMPLEMENTED: &[&str] = &[
     "view.ui_scale.up",
     "view.ui_scale.down",
     "window.workspace",
+    "window.workspace.save_as",
+    "window.workspace.reset",
+    "window.reset_layout",
     "window.panel",
+    "window.new",
+    "view.focus_mode",
+    "panel.focus_next",
+    "panel.focus_previous",
 ];
 
 /// Whether this module does the command.
@@ -245,24 +268,33 @@ fn build(id: &str, call: &Invocation, ctx: &Ctx<'_>) -> Result<Vec<Action>, Refu
             let id = call
                 .str_arg("id")
                 .ok_or(Refusal::Arguments("cmd-why-arguments"))?;
-            let workspace =
-                workspaces::standard(id).ok_or(Refusal::Arguments("cmd-why-arguments"))?;
+            let workspace = ctx
+                .workspaces
+                .iter()
+                .find(|w| w.id == id)
+                .ok_or(Refusal::Arguments("cmd-why-arguments"))?;
             // Without a job only the start workspace can be chosen (`shell.md` 2.5).
             if ctx.doc.is_none() && workspace.id != workspaces::START {
                 return Err(Refusal::Unavailable("cmd-why-doc"));
             }
-            effect(Effect::Workspace(workspace.id))
+            effect(Effect::Workspace(workspace.id.clone()))
         }
+        "window.workspace.save_as" => effect(Effect::SaveWorkspaceAs),
+        "window.workspace.reset" | "window.reset_layout" => effect(Effect::ResetWorkspace),
         "window.panel" => {
             let id = call
                 .str_arg("panel")
                 .ok_or(Refusal::Arguments("cmd-why-arguments"))?;
-            let panel = panels::IDS
-                .iter()
-                .find(|p| **p == id)
-                .ok_or(Refusal::NotYet)?;
+            let panel = PanelId::parse(id).ok_or(Refusal::Arguments("cmd-why-arguments"))?;
             effect(Effect::Panel(panel))
         }
+        "window.new" => {
+            doc()?;
+            effect(Effect::NewWindow)
+        }
+        "view.focus_mode" => effect(Effect::FocusMode),
+        "panel.focus_next" => effect(Effect::FocusArea { forward: true }),
+        "panel.focus_previous" => effect(Effect::FocusArea { forward: false }),
         "sheet.next" => view(ViewChange::StepSheet { delta: 1 }),
         "sheet.previous" => view(ViewChange::StepSheet { delta: -1 }),
         "sheet.first" => view(ViewChange::FirstSheet),
@@ -370,13 +402,20 @@ fn units(name: &str) -> Option<Units> {
 /// for list commands, whose items carry their own). A command whose state the app does not
 /// know yet is unchecked.
 #[must_use]
-pub fn checked(spec: &CommandSpec, state: &State, doc: Option<DocId>) -> Option<bool> {
+pub fn checked(
+    spec: &CommandSpec,
+    state: &State,
+    doc: Option<DocId>,
+    focus_mode: bool,
+) -> Option<bool> {
     if spec.check == Check::None || spec.list {
         return None;
     }
     let id = spec.id;
     let view = doc.and_then(|d| state.view(d));
-    let on = if let Some(name) = id.strip_prefix("tool.") {
+    let on = if id == "view.focus_mode" {
+        focus_mode
+    } else if let Some(name) = id.strip_prefix("tool.") {
         tool(name).zip(view).is_some_and(|(t, v)| v.tool == t)
     } else if let Some(name) = id.strip_prefix("view.side.") {
         let side = match name {
@@ -441,6 +480,17 @@ mod tests {
 
     const LAYOUT: LayoutId = LayoutId(uuid::Uuid::from_u128(3));
 
+    /// The standard workspaces, as the shell lists them.
+    static ENTRIES: std::sync::LazyLock<Vec<Entry>> = std::sync::LazyLock::new(|| {
+        workspaces::STANDARD
+            .iter()
+            .map(|w| Entry {
+                id: w.id.to_owned(),
+                title: w.title.to_owned(),
+            })
+            .collect()
+    });
+
     fn everything() -> Facts {
         Facts {
             doc: true,
@@ -479,6 +529,7 @@ mod tests {
             view,
             settings,
             focus: Focus::Canvas,
+            workspaces: &ENTRIES,
         }
     }
 
@@ -489,7 +540,7 @@ mod tests {
         let call = Invocation::with("window.workspace", serde_json::json!({ "id": "marks" }));
         assert_eq!(
             run(&call, &ctx, &everything()),
-            Ok(vec![Action::Effect(Effect::Workspace("marks"))])
+            Ok(vec![Action::Effect(Effect::Workspace("marks".into()))])
         );
         let unknown = Invocation::with("window.workspace", serde_json::json!({ "id": "mine" }));
         assert_eq!(
@@ -510,12 +561,13 @@ mod tests {
             view: None,
             settings: &settings,
             focus: Focus::Canvas,
+            workspaces: &ENTRIES,
         };
         let facts = Facts::default();
         let start = Invocation::with("window.workspace", serde_json::json!({ "id": "start" }));
         assert_eq!(
             run(&start, &ctx, &facts),
-            Ok(vec![Action::Effect(Effect::Workspace("start"))])
+            Ok(vec![Action::Effect(Effect::Workspace("start".into()))])
         );
         let impose = Invocation::with("window.workspace", serde_json::json!({ "id": "impose" }));
         assert_eq!(
@@ -525,22 +577,85 @@ mod tests {
     }
 
     #[test]
-    fn only_the_panels_that_exist_can_be_shown() {
+    fn a_panel_is_shown_by_its_id_and_an_unknown_one_is_refused() {
         let settings = Settings::default();
-        let ctx = Ctx {
-            doc: None,
-            view: None,
-            settings: &settings,
-            focus: Focus::Canvas,
-        };
+        let ctx = with(&settings, None);
         let facts = Facts::default();
-        let tasks = Invocation::with("window.panel", serde_json::json!({ "panel": "tasks" }));
+        for (id, panel) in [
+            ("tasks", PanelId::Tasks),
+            ("issues", PanelId::Issues),
+            ("page_preview", PanelId::PagePreview),
+        ] {
+            let call = Invocation::with("window.panel", serde_json::json!({ "panel": id }));
+            assert_eq!(
+                run(&call, &ctx, &facts),
+                Ok(vec![Action::Effect(Effect::Panel(panel))]),
+                "{id}"
+            );
+        }
+        let unknown = Invocation::with("window.panel", serde_json::json!({ "panel": "mine" }));
         assert_eq!(
-            run(&tasks, &ctx, &facts),
-            Ok(vec![Action::Effect(Effect::Panel("tasks"))])
+            run(&unknown, &ctx, &facts),
+            Err(Refusal::Arguments("cmd-why-arguments"))
         );
-        let issues = Invocation::with("window.panel", serde_json::json!({ "panel": "issues" }));
-        assert_eq!(run(&issues, &ctx, &facts), Err(Refusal::NotYet));
+    }
+
+    #[test]
+    fn the_window_commands_become_effects() {
+        let (settings, shown) = (Settings::default(), view());
+        let ctx = with(&settings, Some(&shown));
+        let effect = |id: &str| run(&Invocation::new(id), &ctx, &everything());
+        let only = |e: Effect| Ok(vec![Action::Effect(e)]);
+        assert_eq!(effect("view.focus_mode"), only(Effect::FocusMode));
+        assert_eq!(
+            effect("window.workspace.save_as"),
+            only(Effect::SaveWorkspaceAs)
+        );
+        assert_eq!(
+            effect("window.workspace.reset"),
+            only(Effect::ResetWorkspace)
+        );
+        assert_eq!(effect("window.reset_layout"), only(Effect::ResetWorkspace));
+        assert_eq!(effect("window.new"), only(Effect::NewWindow));
+        assert_eq!(
+            effect("panel.focus_next"),
+            only(Effect::FocusArea { forward: true })
+        );
+        assert_eq!(
+            effect("panel.focus_previous"),
+            only(Effect::FocusArea { forward: false })
+        );
+        // A second window shows a document: without one the command is refused.
+        let none = with(&settings, None);
+        let none = Ctx { doc: None, ..none };
+        assert_eq!(
+            run(&Invocation::new("window.new"), &none, &everything()),
+            Err(Refusal::Unavailable("cmd-why-doc"))
+        );
+    }
+
+    #[test]
+    fn a_workspace_of_the_user_can_be_chosen() {
+        let settings = Settings::default();
+        let mine = [Entry {
+            id: "user-1".into(),
+            title: "Mine".into(),
+        }];
+        let ctx = Ctx {
+            workspaces: &mine,
+            ..with(&settings, None)
+        };
+        let call = Invocation::with("window.workspace", serde_json::json!({ "id": "user-1" }));
+        assert_eq!(
+            run(&call, &ctx, &everything()),
+            Ok(vec![Action::Effect(Effect::Workspace("user-1".into()))])
+        );
+        let other = Invocation::with("window.workspace", serde_json::json!({ "id": "impose" }));
+        assert_eq!(
+            run(&other, &ctx, &everything()),
+            Err(Refusal::Arguments("cmd-why-arguments")),
+            "only the listed workspaces can be chosen"
+        );
     }
 
     #[test]
@@ -930,7 +1045,8 @@ mod tests {
                 ..ViewState::default()
             },
         );
-        let mark = |id: &str, doc: Option<DocId>| checked(registry::get(id).unwrap(), &state, doc);
+        let mark =
+            |id: &str, doc: Option<DocId>| checked(registry::get(id).unwrap(), &state, doc, false);
         assert_eq!(mark("tool.hand", Some(doc)), Some(true));
         assert_eq!(mark("tool.select", Some(doc)), Some(false));
         assert_eq!(mark("tool.hand", None), Some(false));
@@ -949,5 +1065,9 @@ mod tests {
         assert_eq!(mark("window.panel", None), None);
         // A switch the app does not know yet is off.
         assert_eq!(mark("view.overlay.folios", Some(doc)), Some(false));
+        // The focus mode is a switch of the window.
+        let spec = registry::get("view.focus_mode").unwrap();
+        assert_eq!(checked(spec, &state, None, true), Some(true));
+        assert_eq!(checked(spec, &state, None, false), Some(false));
     }
 }
