@@ -17,7 +17,7 @@ pub mod window_state;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
 use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -149,6 +149,70 @@ fn start_render_worker(
     receiver
 }
 
+/// How long a start-up report waits for the render worker before it records a failure.
+const RENDER_WAIT: Duration = Duration::from_secs(5);
+
+/// Where the render worker start-up stands.
+enum Render {
+    /// No answer yet.
+    Pending,
+    /// The worker runs.
+    Ready(RenderWorker),
+    /// The worker is not running; the reason is for the user and the report.
+    Failed(String),
+}
+
+/// Reads the answer of the render worker thread and records the phase `render-worker` for
+/// every outcome that is final: the worker answered, it failed, or the thread ended or did
+/// not answer within `wait`. Without `wait` it only looks (`Pending` while nothing is
+/// there). A phase that never ends must show in the report as a failed phase, not vanish.
+fn settle_render(
+    startup: &mut Startup,
+    receiver: &Receiver<RenderStart>,
+    wait: Option<Duration>,
+) -> Render {
+    let received = match wait {
+        Some(limit) => receiver.recv_timeout(limit),
+        None => receiver.try_recv().map_err(|e| match e {
+            TryRecvError::Empty => RecvTimeoutError::Timeout,
+            TryRecvError::Disconnected => RecvTimeoutError::Disconnected,
+        }),
+    };
+    let origin = startup.origin();
+    let fail = |startup: &mut Startup, reason: String| {
+        startup.record(
+            phase::RENDER_WORKER,
+            origin,
+            Instant::now(),
+            Some(reason.clone()),
+        );
+        Render::Failed(reason)
+    };
+    match received {
+        Ok(RenderStart { start, end, worker }) => match worker {
+            Ok(worker) => {
+                startup.record(phase::RENDER_WORKER, start, end, None);
+                Render::Ready(worker)
+            }
+            Err(reason) => {
+                startup.record(phase::RENDER_WORKER, start, end, Some(reason.clone()));
+                Render::Failed(reason)
+            }
+        },
+        Err(RecvTimeoutError::Timeout) => match wait {
+            None => Render::Pending,
+            Some(limit) => fail(
+                startup,
+                format!("no answer within {} s", limit.as_secs_f64()),
+            ),
+        },
+        Err(RecvTimeoutError::Disconnected) => fail(
+            startup,
+            "the start-up thread ended without an answer".to_owned(),
+        ),
+    }
+}
+
 /// The connection to a session that runs in a thread of its own. `waker` repaints the window
 /// when the session has news.
 fn connect(
@@ -275,6 +339,7 @@ pub fn run(args: impl IntoIterator<Item = String>) -> ExitCode {
                 render,
                 render_worker: None,
                 render_error: None,
+                render_settled: false,
                 first_frame: Instant::now(),
                 first_frame_done: false,
                 window,
@@ -306,6 +371,8 @@ struct ShellApp {
     render_worker: Option<RenderWorker>,
     /// Why the render worker is not running, for the user.
     render_error: Option<String>,
+    /// The start-up of the render worker has an outcome.
+    render_settled: bool,
     first_frame: Instant,
     first_frame_done: bool,
     window: WindowState,
@@ -316,30 +383,24 @@ struct ShellApp {
 }
 
 impl ShellApp {
-    /// Takes the answer of the render worker thread when it is there. With `wait`, waits for
-    /// it for a few seconds (the report must contain it).
-    fn collect_render_worker(&mut self, wait: bool) -> bool {
-        let received = if wait {
-            self.render.recv_timeout(Duration::from_secs(5)).ok()
-        } else {
-            self.render.try_recv().ok()
-        };
-        let Some(RenderStart { start, end, worker }) = received else {
-            return false;
-        };
-        match worker {
-            Ok(worker) => {
-                self.startup.record(phase::RENDER_WORKER, start, end, None);
+    /// Takes the outcome of the render worker start-up once it is final (see
+    /// [`settle_render`]). With `wait`, waits for it, because the report must contain it.
+    fn collect_render_worker(&mut self, wait: Option<Duration>) {
+        if self.render_settled {
+            return;
+        }
+        match settle_render(&mut self.startup, &self.render, wait) {
+            Render::Pending => {}
+            Render::Ready(worker) => {
                 self.render_worker = Some(worker);
+                self.render_settled = true;
             }
-            Err(reason) => {
+            Render::Failed(reason) => {
                 tracing::warn!("render worker: {reason}");
-                self.startup
-                    .record(phase::RENDER_WORKER, start, end, Some(reason.clone()));
                 self.render_error = Some(reason);
+                self.render_settled = true;
             }
         }
-        true
     }
 
     /// Writes the window state when it changed: at most once a second while the window moves,
@@ -376,11 +437,9 @@ impl eframe::App for ShellApp {
             self.window_dirty = true;
         }
         self.save_window_state(Some(&ctx), false);
-        if !self.first_frame_done {
-            self.collect_render_worker(self.report.is_some());
-        } else if self.render_worker.is_none() {
-            self.collect_render_worker(false);
-        }
+        // A report waits for the worker in the first frame; otherwise a frame only looks.
+        let wait = (!self.first_frame_done && self.report.is_some()).then_some(RENDER_WAIT);
+        self.collect_render_worker(wait);
 
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(t.surface_0))
@@ -543,6 +602,69 @@ mod tests {
             thread::sleep(Duration::from_millis(5));
         }
         assert!(ctx.has_requested_repaint(), "no repaint was requested");
+    }
+
+    fn report_phases(startup: &Startup) -> Vec<startup::Phase> {
+        startup.phases()
+    }
+
+    #[test]
+    fn a_render_worker_that_does_not_answer_is_a_failed_phase_in_the_report() {
+        let (_keep_open, receiver) = mpsc::channel::<RenderStart>();
+        let mut startup = Startup::new();
+        let outcome = settle_render(&mut startup, &receiver, Some(Duration::from_millis(30)));
+        assert!(matches!(outcome, Render::Failed(ref r) if r.contains("no answer")));
+        let phases = report_phases(&startup);
+        assert_eq!(phases.len(), 1);
+        assert_eq!(phases[0].name, "render-worker");
+        assert!(
+            phases[0]
+                .error
+                .as_deref()
+                .is_some_and(|e| e.contains("no answer"))
+        );
+    }
+
+    #[test]
+    fn a_thread_that_ended_without_an_answer_is_a_failed_phase_too() {
+        let (sender, receiver) = mpsc::channel::<RenderStart>();
+        drop(sender);
+        let mut startup = Startup::new();
+        // Looking is enough: a closed channel is final.
+        let outcome = settle_render(&mut startup, &receiver, None);
+        assert!(matches!(outcome, Render::Failed(_)));
+        assert_eq!(report_phases(&startup).len(), 1);
+        assert!(report_phases(&startup)[0].error.is_some());
+    }
+
+    #[test]
+    fn looking_at_a_worker_that_is_still_starting_records_nothing() {
+        let (_keep_open, receiver) = mpsc::channel::<RenderStart>();
+        let mut startup = Startup::new();
+        assert!(matches!(
+            settle_render(&mut startup, &receiver, None),
+            Render::Pending
+        ));
+        assert!(report_phases(&startup).is_empty());
+    }
+
+    #[test]
+    fn a_failed_start_keeps_its_own_times_and_reason() {
+        let (sender, receiver) = mpsc::channel();
+        let start = Instant::now();
+        sender
+            .send(RenderStart {
+                start,
+                end: start + Duration::from_millis(12),
+                worker: Err("no pdfium".to_owned()),
+            })
+            .expect("send");
+        let mut startup = Startup::from(start);
+        let outcome = settle_render(&mut startup, &receiver, None);
+        assert!(matches!(outcome, Render::Failed(ref r) if r == "no pdfium"));
+        let phase = &report_phases(&startup)[0];
+        assert!((phase.ms - 12.0).abs() < 1e-6, "{phase:?}");
+        assert_eq!(phase.error.as_deref(), Some("no pdfium"));
     }
 
     #[test]
