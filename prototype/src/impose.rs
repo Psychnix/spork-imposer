@@ -73,10 +73,10 @@ pub fn structure(ui: &mut Ui, st: &mut State) {
             if tree_row(ui, 0, &texts::tree_job(), sel.ctx == Ctx::Job).clicked() {
                 st.set_ctx(Ctx::Job);
             }
-            if tree_row(ui, 1, texts::TREE_PART, sel.ctx == Ctx::Part).clicked() {
+            if tree_row(ui, 1, texts::TREE_PART.s(), sel.ctx == Ctx::Part).clicked() {
                 st.set_ctx(Ctx::Part);
             }
-            if tree_row(ui, 2, texts::LAYOUT_NAME, sel.ctx == Ctx::Layout).clicked() {
+            if tree_row(ui, 2, texts::LAYOUT_NAME.s(), sel.ctx == Ctx::Layout).clicked() {
                 st.set_ctx(Ctx::Layout);
             }
             for sheet in 0..SHEET_COUNT {
@@ -113,7 +113,7 @@ pub fn checks(ui: &mut Ui, st: &mut State) {
         let (rect, response) =
             ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
         response.widget_info(|| WidgetInfo::labeled(Role::Button, true, text.clone()));
-        let response = response.on_hover_text(texts::CHECK_TIP);
+        let response = response.on_hover_text(texts::CHECK_TIP.s());
         if response.hovered() {
             ui.painter()
                 .rect_filled(rect, CornerRadius::same(radius::FIELD), t.surface_2);
@@ -216,9 +216,9 @@ pub fn sheet_bar(ui: &mut Ui, st: &mut State) {
                             origin + vec2(0.0, thumb_h + 3.0),
                             Align2::LEFT_TOP,
                             if side == Side::Front {
-                                texts::SIDE_FRONT
+                                texts::SIDE_FRONT.s()
                             } else {
-                                texts::SIDE_BACK
+                                texts::SIDE_BACK.s()
                             },
                             FontId::proportional(size::XS),
                             t.text_secondary,
@@ -240,13 +240,13 @@ pub fn tasks(ui: &mut Ui, st: &mut State) {
     let now = st.now;
     ui.add_space(4.0);
     if st.tasks.is_empty() && st.done_tasks == 0 {
-        ui.label(widgets::secondary(ui, texts::NO_TASKS));
+        ui.label(widgets::secondary(ui, texts::NO_TASKS.s()));
         return;
     }
     for task in &st.tasks {
         ui.horizontal(|ui| {
             let progress = task.progress(now);
-            ui.label(&task.title);
+            ui.label(&task.title());
             let bar = ui.add(
                 egui::ProgressBar::new(progress)
                     .desired_width(240.0)
@@ -255,7 +255,7 @@ pub fn tasks(ui: &mut Ui, st: &mut State) {
             );
             bar.widget_info(|| {
                 let mut info =
-                    WidgetInfo::labeled(Role::ProgressIndicator, true, task.title.clone());
+                    WidgetInfo::labeled(Role::ProgressIndicator, true, task.title());
                 info.value = Some(f64::from(progress) * 100.0);
                 info
             });
