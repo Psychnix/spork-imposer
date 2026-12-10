@@ -85,10 +85,10 @@ pub fn drop_zone(ui: &mut Ui, st: &mut State) {
     let t = tokens::current(ui.ctx());
     let hovering = ui.input(|i| !i.raw.hovered_files.is_empty());
     if ui.input(|i| !i.raw.dropped_files.is_empty()) {
-        st.notice = Some(texts::NOT_IN_PROTOTYPE.s().to_owned());
+        st.notice = Some(texts::NOT_IN_PROTOTYPE.to_owned());
     }
     let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click());
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, texts::DROP_TITLE.s()));
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, texts::DROP_TITLE));
     let inner = rect.shrink(8.0);
     let painter = ui.painter();
     let color = if hovering || response.hovered() {
@@ -124,19 +124,19 @@ pub fn drop_zone(ui: &mut Ui, st: &mut State) {
     painter.text(
         inner.center() + vec2(0.0, 14.0),
         Align2::CENTER_CENTER,
-        texts::DROP_TITLE.s(),
+        texts::DROP_TITLE,
         tokens::semibold_font(size::LG),
         t.text_primary,
     );
     painter.text(
         inner.center() + vec2(0.0, 36.0),
         Align2::CENTER_CENTER,
-        texts::DROP_HINT.s(),
+        texts::DROP_HINT,
         FontId::proportional(size::SM),
         t.text_secondary,
     );
     if response.clicked() {
-        st.notice = Some(texts::NOT_IN_PROTOTYPE.s().to_owned());
+        st.notice = Some(texts::NOT_IN_PROTOTYPE.to_owned());
     }
 }
 
@@ -144,7 +144,7 @@ fn step_bar(ui: &mut Ui, st: &mut State) {
     let t = tokens::current(ui.ctx());
     let done = st.quick.analysis == Analysis::Done;
     ui.horizontal(|ui| {
-        for (i, name) in texts::quick_steps().iter().enumerate() {
+        for (i, name) in texts::QUICK_STEPS.iter().enumerate() {
             let active = st.quick.step == i;
             let enabled = i == 0 || done;
             let label = format!("{} {name}", i + 1);
@@ -202,7 +202,7 @@ fn step_bar(ui: &mut Ui, st: &mut State) {
             if response.clicked() {
                 st.quick.step = i;
             }
-            if i + 1 < texts::quick_steps().len() {
+            if i + 1 < texts::QUICK_STEPS.len() {
                 icons::paint(
                     ui.painter(),
                     Icon::ChevronRight,
@@ -232,7 +232,7 @@ pub fn quick_start(ui: &mut Ui, st: &mut State) {
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.add_space(6.0);
-            ui.label(widgets::strong(texts::QUICK_TITLE.s(), size::XL));
+            ui.label(widgets::strong(texts::QUICK_TITLE, size::XL));
             ui.add_space(6.0);
             step_bar(ui, st);
             ui.add_space(12.0);
@@ -246,26 +246,26 @@ pub fn quick_start(ui: &mut Ui, st: &mut State) {
 
 fn step_source(ui: &mut Ui, st: &mut State) {
     let t = tokens::current(ui.ctx());
-    ui.label(widgets::strong(texts::STEP1_TITLE.s(), size::LG));
+    ui.label(widgets::strong(texts::STEP1_TITLE, size::LG));
     ui.add_space(4.0);
     match st.quick.analysis {
         Analysis::Idle => {
-            ui.label(widgets::secondary(ui, texts::STEP1_HINT.s()));
+            ui.label(widgets::secondary(ui, texts::STEP1_HINT));
             ui.add_space(6.0);
-            if widgets::primary_button(ui, texts::USE_SAMPLE.s()).clicked() {
+            if widgets::primary_button(ui, texts::USE_SAMPLE).clicked() {
                 st.quick.analysis = Analysis::Running(st.now);
             }
         }
         Analysis::Running(started) => {
             let progress = (((st.now - started) / ANALYSIS_SECONDS).clamp(0.0, 1.0)) as f32;
-            ui.label(texts::ANALYSING.s());
+            ui.label(texts::ANALYSING);
             let bar = ui.add(
                 egui::ProgressBar::new(progress)
                     .desired_width(320.0)
                     .animate(false),
             );
             bar.widget_info(|| {
-                let mut info = WidgetInfo::labeled(Role::ProgressIndicator, true, texts::ANALYSING.s());
+                let mut info = WidgetInfo::labeled(Role::ProgressIndicator, true, texts::ANALYSING);
                 info.value = Some(f64::from(progress) * 100.0);
                 info
             });
@@ -277,14 +277,14 @@ fn step_source(ui: &mut Ui, st: &mut State) {
                         .color(t.success)
                         .font(tokens::semibold_font(size::LG)),
                 );
-                ui.label(texts::SAMPLE_SUMMARY.s());
+                ui.label(texts::SAMPLE_SUMMARY);
             });
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                if widgets::primary_button(ui, texts::NEXT.s()).clicked() {
+                if widgets::primary_button(ui, texts::NEXT).clicked() {
                     st.quick.step = 1;
                 }
-                if ui.button(texts::CHOOSE_OTHER.s()).clicked() {
+                if ui.button(texts::CHOOSE_OTHER).clicked() {
                     st.quick.analysis = Analysis::Idle;
                 }
             });
@@ -294,7 +294,7 @@ fn step_source(ui: &mut Ui, st: &mut State) {
 
 fn step_product(ui: &mut Ui, st: &mut State) {
     let t = tokens::current(ui.ctx());
-    ui.label(widgets::strong(texts::STEP2_TITLE.s(), size::LG));
+    ui.label(widgets::strong(texts::STEP2_TITLE, size::LG));
     ui.add_space(6.0);
     let card_w = 148.0;
     let per_row = (((ui.available_width() + 8.0) / (card_w + 8.0)).floor() as usize).max(1);
@@ -329,31 +329,31 @@ fn step_product(ui: &mut Ui, st: &mut State) {
             let (rect, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
             icons::paint(ui.painter(), Icon::Info, rect, t.info, 1.5);
             ui.label(
-                RichText::new(texts::PRODUCT_SUGGESTED.s())
+                RichText::new(texts::PRODUCT_SUGGESTED)
                     .size(size::SM)
                     .color(t.info),
             );
         });
     }
     ui.add_space(8.0);
-    ui.label(widgets::strong(texts::DETAILS.s(), size::MD));
+    ui.label(widgets::strong(texts::DETAILS, size::MD));
     ui.add_space(4.0);
     egui::Grid::new("quick-details")
         .num_columns(2)
         .spacing(vec2(12.0, 6.0))
         .show(ui, |ui| {
-            text_field(ui, texts::FORMAT.s(), &mut st.quick.format);
-            text_field(ui, texts::PAGE_COUNT.s(), &mut st.quick.pages);
-            text_field(ui, texts::BINDING.s(), &mut st.quick.binding);
-            favourite_combo(ui, texts::PRESS.s(), &PRESSES, &mut st.quick.press);
-            favourite_combo(ui, texts::PAPER.s(), &PAPERS, &mut st.quick.paper);
+            text_field(ui, texts::FORMAT, &mut st.quick.format);
+            text_field(ui, texts::PAGE_COUNT, &mut st.quick.pages);
+            text_field(ui, texts::BINDING, &mut st.quick.binding);
+            favourite_combo(ui, texts::PRESS, &PRESSES, &mut st.quick.press);
+            favourite_combo(ui, texts::PAPER, &PAPERS, &mut st.quick.paper);
         });
     ui.add_space(12.0);
     ui.horizontal(|ui| {
-        if ui.button(texts::BACK.s()).clicked() {
+        if ui.button(texts::BACK).clicked() {
             st.quick.step = 0;
         }
-        if widgets::primary_button(ui, texts::NEXT.s()).clicked() {
+        if widgets::primary_button(ui, texts::NEXT).clicked() {
             st.quick.step = 2;
         }
     });
@@ -373,11 +373,11 @@ fn favourite_combo(ui: &mut Ui, label: &str, items: &[&str], index: &mut usize) 
         .selected_text(current.clone())
         .width(228.0)
         .show_ui(ui, |ui| {
-            ui.label(widgets::secondary(ui, texts::FAVOURITES.s()));
+            ui.label(widgets::secondary(ui, texts::FAVOURITES));
             for (i, item) in items.iter().enumerate() {
                 if i == sample::FAVOURITES {
                     ui.separator();
-                    ui.label(widgets::secondary(ui, texts::ALL_ITEMS.s()));
+                    ui.label(widgets::secondary(ui, texts::ALL_ITEMS));
                 }
                 ui.selectable_value(index, i, *item);
             }
@@ -409,7 +409,7 @@ fn product_icon(product: Product) -> Icon {
 
 fn step_layouts(ui: &mut Ui, st: &mut State) {
     let t = tokens::current(ui.ctx());
-    ui.label(widgets::strong(texts::STEP3_TITLE.s(), size::LG));
+    ui.label(widgets::strong(texts::STEP3_TITLE, size::LG));
     ui.add_space(6.0);
     let width = ((ui.available_width() - 16.0) / 3.0).clamp(200.0, 320.0);
     ui.horizontal_top(|ui| {
@@ -434,9 +434,9 @@ fn step_layouts(ui: &mut Ui, st: &mut State) {
                 ui.add_space(2.0);
                 ui.horizontal_wrapped(|ui| {
                     for (name, value) in [
-                        (texts::KPI_USAGE.s(), p.utilisation),
-                        (texts::KPI_FORMS.s(), p.forms),
-                        (texts::KPI_COST.s(), p.cost),
+                        (texts::KPI_USAGE, p.utilisation),
+                        (texts::KPI_FORMS, p.forms),
+                        (texts::KPI_COST, p.cost),
                     ] {
                         ui.label(
                             RichText::new(format!("{name} {value}"))
@@ -468,15 +468,12 @@ fn step_layouts(ui: &mut Ui, st: &mut State) {
     });
     ui.add_space(12.0);
     ui.horizontal(|ui| {
-        if ui.button(texts::BACK.s()).clicked() {
+        if ui.button(texts::BACK).clicked() {
             st.quick.step = 1;
         }
-        if widgets::primary_button(ui, texts::ADOPT.s()).clicked() {
+        if widgets::primary_button(ui, texts::ADOPT).clicked() {
             st.cmds.push(Cmd::Adopt);
         }
     });
     let _ = (Severity::Info, text_on(Color32::WHITE), pos2(0.0, 0.0));
 }
-
-/// The proposal cards (U7).
-pub fn proposal_cards(_ui: &mut Ui, _st: &mut State, _salt: &str, _width: f32) {}

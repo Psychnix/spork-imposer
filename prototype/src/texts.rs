@@ -7,7 +7,6 @@
 use egui::Key;
 
 use crate::icons::Icon;
-use crate::lang::{Tx, tr};
 use crate::model::{Ctx, Prov, Region, Tool, Workspace};
 use crate::palette::Group;
 use crate::panels::PanelId;
@@ -17,152 +16,151 @@ use crate::tokens::Theme;
 
 // --- Window and chrome -----------------------------------------------------------------------
 /// Window title.
-pub const WINDOW_TITLE: Tx = Tx::new("Spork Imposer – Design-Prototyp", "Spork Imposer – Design-Prototyp");
+pub const WINDOW_TITLE: &str = "Spork Imposer – Design-Prototyp";
 /// Tag at the right of the header.
-pub const PROTOTYPE_TAG: Tx = Tx::new("Design-Prototyp · Beispieldaten", "Design-Prototyp · Beispieldaten");
+pub const PROTOTYPE_TAG: &str = "Design-Prototyp · Beispieldaten";
 /// Document tabs.
 pub const DOC_TABS: [&str; 2] = ["Broschüre_A5.spork", "Visitenkarten.spork"];
 /// Name of the "+" tab.
-pub const NEW_TAB: Tx = Tx::new("Neuer Auftrag", "Neuer Auftrag");
+pub const NEW_TAB: &str = "Neuer Auftrag";
 /// Tooltip of the "+" tab.
-pub const NEW_TAB_TIP: Tx = Tx::new("Neuer Auftrag (Start und Schnellstart)", "Neuer Auftrag (Start und Schnellstart)");
+pub const NEW_TAB_TIP: &str = "Neuer Auftrag (Start und Schnellstart)";
 /// Search field placeholder.
-pub const SEARCH_PLACEHOLDER: Tx = Tx::new("Suchen oder Befehl …", "Suchen oder Befehl …");
+pub const SEARCH_PLACEHOLDER: &str = "Suchen oder Befehl …";
 /// Short placeholder for narrow windows.
-pub const SEARCH_SHORT: Tx = Tx::new("Suchen …", "Suchen …");
+pub const SEARCH_SHORT: &str = "Suchen …";
 /// Accessible name and tooltip of the search field.
-pub const PALETTE_OPEN: Tx = Tx::new("Befehlspalette öffnen", "Befehlspalette öffnen");
+pub const PALETTE_OPEN: &str = "Befehlspalette öffnen";
 /// Primary export button in the tab row.
-pub const EXPORT_BUTTON: Tx = Tx::new("Exportieren ▸", "Exportieren ▸");
+pub const EXPORT_BUTTON: &str = "Exportieren ▸";
 /// Export button in the output panel.
-pub const EXPORT: Tx = Tx::new("Exportieren", "Exportieren");
+pub const EXPORT: &str = "Exportieren";
 /// Tooltip of the checks badge.
-pub const CHECKS_BADGE_TIP: Tx = Tx::new("Prüfungen anzeigen", "Prüfungen anzeigen");
+pub const CHECKS_BADGE_TIP: &str = "Prüfungen anzeigen";
 /// Default status line.
-pub const STATUS_HINT: Tx = Tx::new("Klicken: auswählen · Umschalt: hinzufügen", "Klicken: auswählen · Umschalt: hinzufügen");
+pub const STATUS_HINT: &str = "Klicken: auswählen · Umschalt: hinzufügen";
 /// Pointer outside the sheet.
-pub const POINTER_NONE: Tx = Tx::new("x – y –", "x – y –");
+pub const POINTER_NONE: &str = "x – y –";
 /// Sources status.
-pub const SOURCES_OK: Tx = Tx::new("Quellen ✓", "Quellen ✓");
+pub const SOURCES_OK: &str = "Quellen ✓";
 /// No tasks.
-pub const TASKS_NONE: Tx = Tx::new("keine", "keine");
+pub const TASKS_NONE: &str = "keine";
 /// Shortcuts.
-pub const SC_PALETTE: Tx = Tx::new("Strg+K", "Strg+K");
+pub const SC_PALETTE: &str = "Strg+K";
 /// Shortcut export.
-pub const SC_EXPORT: Tx = Tx::new("Strg+E", "Strg+E");
+pub const SC_EXPORT: &str = "Strg+E";
 /// Shortcut undo.
-pub const SC_UNDO: Tx = Tx::new("Strg+Z", "Strg+Z");
+pub const SC_UNDO: &str = "Strg+Z";
 /// Shortcut redo.
-pub const SC_REDO: Tx = Tx::new("Strg+Umschalt+Z", "Strg+Umschalt+Z");
+pub const SC_REDO: &str = "Strg+Umschalt+Z";
 /// Shortcut zoom to fit.
-pub const SC_ZOOM_FIT: Tx = Tx::new("Strg+0", "Strg+0");
+pub const SC_ZOOM_FIT: &str = "Strg+0";
 /// Shortcut new.
-pub const SC_NEW: Tx = Tx::new("Strg+N", "Strg+N");
+pub const SC_NEW: &str = "Strg+N";
 /// Shortcut open.
-pub const SC_OPEN: Tx = Tx::new("Strg+O", "Strg+O");
+pub const SC_OPEN: &str = "Strg+O";
 /// Shortcut save.
-pub const SC_SAVE: Tx = Tx::new("Strg+S", "Strg+S");
+pub const SC_SAVE: &str = "Strg+S";
 /// Shortcuts of the workspaces.
-#[must_use]
-pub fn sc_workspace(i: usize) -> String {
-    crate::lang::shortcut(&format!("Ctrl+Alt+{}", i + 1))
-}
+pub const SC_WORKSPACES: [&str; 7] = [
+    "Strg+1", "Strg+2", "Strg+3", "Strg+4", "Strg+5", "Strg+6", "Strg+7",
+];
 
 // --- Menus -----------------------------------------------------------------------------------
 /// Menu names.
-pub const MENU_FILE: Tx = Tx::new("Datei", "Datei");
+pub const MENU_FILE: &str = "Datei";
 /// Menu.
-pub const MENU_EDIT: Tx = Tx::new("Bearbeiten", "Bearbeiten");
+pub const MENU_EDIT: &str = "Bearbeiten";
 /// Menu.
-pub const MENU_JOB: Tx = Tx::new("Auftrag", "Auftrag");
+pub const MENU_JOB: &str = "Auftrag";
 /// Menu.
-pub const MENU_PAGES: Tx = Tx::new("Seiten", "Seiten");
+pub const MENU_PAGES: &str = "Seiten";
 /// Menu.
-pub const MENU_SHEET: Tx = Tx::new("Bogen", "Bogen");
+pub const MENU_SHEET: &str = "Bogen";
 /// Menu.
-pub const MENU_MARKS: Tx = Tx::new("Marken", "Marken");
+pub const MENU_MARKS: &str = "Marken";
 /// Menu.
-pub const MENU_VIEW: Tx = Tx::new("Ansicht", "Ansicht");
+pub const MENU_VIEW: &str = "Ansicht";
 /// Menu.
-pub const MENU_WINDOW: Tx = Tx::new("Fenster", "Fenster");
+pub const MENU_WINDOW: &str = "Fenster";
 /// Menu.
-pub const MENU_AUTOMATION: Tx = Tx::new("Automatisierung", "Automatisierung");
+pub const MENU_AUTOMATION: &str = "Automatisierung";
 /// Menu.
-pub const MENU_HELP: Tx = Tx::new("Hilfe", "Hilfe");
+pub const MENU_HELP: &str = "Hilfe";
 /// Menu item.
-pub const MENU_OPEN_SAMPLE: Tx = Tx::new("Beispielauftrag öffnen", "Beispielauftrag öffnen");
+pub const MENU_OPEN_SAMPLE: &str = "Beispielauftrag öffnen";
 /// Menu item.
-pub const MENU_OPEN: Tx = Tx::new("Öffnen …", "Öffnen …");
+pub const MENU_OPEN: &str = "Öffnen …";
 /// Menu item.
-pub const MENU_SAVE: Tx = Tx::new("Speichern", "Speichern");
+pub const MENU_SAVE: &str = "Speichern";
 /// Menu item.
-pub const MENU_QUIT: Tx = Tx::new("Beenden", "Beenden");
+pub const MENU_QUIT: &str = "Beenden";
 /// Menu item.
-pub const MENU_CUT: Tx = Tx::new("Ausschneiden", "Ausschneiden");
+pub const MENU_CUT: &str = "Ausschneiden";
 /// Menu item.
-pub const MENU_COPY: Tx = Tx::new("Kopieren", "Kopieren");
+pub const MENU_COPY: &str = "Kopieren";
 /// Menu item.
-pub const MENU_PASTE: Tx = Tx::new("Einfügen", "Einfügen");
+pub const MENU_PASTE: &str = "Einfügen";
 /// Menu item.
-pub const MENU_JOB_PROPERTIES: Tx = Tx::new("Auftragseigenschaften …", "Auftragseigenschaften …");
+pub const MENU_JOB_PROPERTIES: &str = "Auftragseigenschaften …";
 /// Menu item.
-pub const MENU_ADD_SOURCE: Tx = Tx::new("Quelle hinzufügen …", "Quelle hinzufügen …");
+pub const MENU_ADD_SOURCE: &str = "Quelle hinzufügen …";
 /// Menu item.
-pub const MENU_ASSIGN: Tx = Tx::new("Seiten zuweisen …", "Seiten zuweisen …");
+pub const MENU_ASSIGN: &str = "Seiten zuweisen …";
 /// Menu item.
-pub const MENU_ROTATE: Tx = Tx::new("Seite drehen", "Seite drehen");
+pub const MENU_ROTATE: &str = "Seite drehen";
 /// Menu item.
-pub const MENU_ADD_SHEET: Tx = Tx::new("Bogen hinzufügen", "Bogen hinzufügen");
+pub const MENU_ADD_SHEET: &str = "Bogen hinzufügen";
 /// Menu item.
-pub const MENU_MARK_SET: Tx = Tx::new("Markensatz wählen …", "Markensatz wählen …");
+pub const MENU_MARK_SET: &str = "Markensatz wählen …";
 /// Menu item.
-pub const MENU_ADD_MARK: Tx = Tx::new("Marke hinzufügen", "Marke hinzufügen");
+pub const MENU_ADD_MARK: &str = "Marke hinzufügen";
 /// Menu item.
-pub const MENU_PALETTE: Tx = Tx::new("Befehlspalette", "Befehlspalette");
+pub const MENU_PALETTE: &str = "Befehlspalette";
 /// Menu item.
-pub const MENU_HOTFOLDER: Tx = Tx::new("Hotfolder einrichten …", "Hotfolder einrichten …");
+pub const MENU_HOTFOLDER: &str = "Hotfolder einrichten …";
 /// Menu item.
-pub const MENU_PROCESSES: Tx = Tx::new("Abläufe …", "Abläufe …");
+pub const MENU_PROCESSES: &str = "Abläufe …";
 /// Menu item.
-pub const MENU_MANUAL: Tx = Tx::new("Handbuch", "Handbuch");
+pub const MENU_MANUAL: &str = "Handbuch";
 /// Menu item.
-pub const MENU_ABOUT: Tx = Tx::new("Über Spork Imposer", "Über Spork Imposer");
+pub const MENU_ABOUT: &str = "Über Spork Imposer";
 
 // --- Commands --------------------------------------------------------------------------------
 /// Command.
-pub const CMD_EXPORT: Tx = Tx::new("Exportieren", "Exportieren");
+pub const CMD_EXPORT: &str = "Exportieren";
 /// Command.
-pub const CMD_UNDO: Tx = Tx::new("Rückgängig", "Rückgängig");
+pub const CMD_UNDO: &str = "Rückgängig";
 /// Command.
-pub const CMD_REDO: Tx = Tx::new("Wiederholen", "Wiederholen");
+pub const CMD_REDO: &str = "Wiederholen";
 /// Command.
-pub const CMD_ZOOM_FIT: Tx = Tx::new("Zoom einpassen", "Zoom einpassen");
+pub const CMD_ZOOM_FIT: &str = "Zoom einpassen";
 /// Command.
-pub const CMD_SIDE_FRONT: Tx = Tx::new("Vorderseite anzeigen", "Vorderseite anzeigen");
+pub const CMD_SIDE_FRONT: &str = "Vorderseite anzeigen";
 /// Command.
-pub const CMD_SIDE_BACK: Tx = Tx::new("Rückseite anzeigen", "Rückseite anzeigen");
+pub const CMD_SIDE_BACK: &str = "Rückseite anzeigen";
 /// Command.
-pub const CMD_SIDE_BOTH: Tx = Tx::new("Beide Seiten anzeigen", "Beide Seiten anzeigen");
+pub const CMD_SIDE_BOTH: &str = "Beide Seiten anzeigen";
 /// Command.
-pub const CMD_NEXT_SHEET: Tx = Tx::new("Nächster Bogen", "Nächster Bogen");
+pub const CMD_NEXT_SHEET: &str = "Nächster Bogen";
 /// Command.
-pub const CMD_PREVIOUS_SHEET: Tx = Tx::new("Vorheriger Bogen", "Vorheriger Bogen");
+pub const CMD_PREVIOUS_SHEET: &str = "Vorheriger Bogen";
 /// Command.
-pub const CMD_NEW: Tx = Tx::new("Neuer Auftrag", "Neuer Auftrag");
+pub const CMD_NEW: &str = "Neuer Auftrag";
 
 // --- Palette ---------------------------------------------------------------------------------
 /// Accessible name of the palette dialog.
-pub const PALETTE_NAME: Tx = Tx::new("Befehlspalette", "Befehlspalette");
+pub const PALETTE_NAME: &str = "Befehlspalette";
 /// Hint in the empty search field.
-pub const PALETTE_HINT: Tx = Tx::new("Befehl, Einstellung, Panel oder Bogen suchen …", "Befehl, Einstellung, Panel oder Bogen suchen …");
+pub const PALETTE_HINT: &str = "Befehl, Einstellung, Panel oder Bogen suchen …";
 /// Accessible name of the search field.
-pub const PALETTE_SEARCH: Tx = Tx::new("Befehl suchen", "Befehl suchen");
+pub const PALETTE_SEARCH: &str = "Befehl suchen";
 /// No hits.
-pub const PALETTE_EMPTY: Tx = Tx::new("Keine Treffer", "Keine Treffer");
+pub const PALETTE_EMPTY: &str = "Keine Treffer";
 /// Pin tooltip.
-pub const PIN: Tx = Tx::new("Anheften", "Anheften");
+pub const PIN: &str = "Anheften";
 /// Unpin tooltip.
-pub const UNPIN: Tx = Tx::new("Lösen", "Lösen");
+pub const UNPIN: &str = "Lösen";
 
 /// Accessible name of a pin button.
 #[must_use]
@@ -232,39 +230,20 @@ pub fn doc_tab_name(name: &str, changed: bool) -> String {
 #[must_use]
 pub fn panel_title(panel: PanelId) -> &'static str {
     match panel {
-        PanelId::Recent => tr("Zuletzt geöffnet", "Recently opened"),
-        PanelId::DropZone => tr("Datei ablegen", "Drop file"),
-        PanelId::QuickStart => tr("Schnellstart", "Quick start"),
-        PanelId::Library => tr("Bibliothek", "Library"),
-        PanelId::Examples => tr("Beispielaufträge", "Example jobs"),
-        PanelId::News => tr("Neuigkeiten", "News"),
-        PanelId::Sources => tr("Quellen", "Sources"),
-        PanelId::PageGrid | PanelId::PageList => tr("Seiten", "Pages"),
-        PanelId::Inspector => tr("Inspector", "Inspector"),
-        PanelId::Checks => tr("Prüfungen", "Checks"),
-        PanelId::History => tr("Verlauf", "History"),
-        PanelId::Suggestions => tr("Layout-Vorschläge", "Layout suggestions"),
-        PanelId::PagePreview => tr("Seitenvorschau", "Page preview"),
-        PanelId::Structure => tr("Struktur", "Structure"),
-        PanelId::Canvas => tr("Canvas", "Canvas"),
-        PanelId::SheetBar => tr("Bogenleiste", "Sheet strip"),
-        PanelId::Tasks => tr("Aufgaben", "Tasks"),
-        PanelId::MarkList => tr("Marken-Liste", "Marks list"),
-        PanelId::VariableData => tr("Variable Daten", "Variable data"),
-        PanelId::FoldEditor => tr("Falzschema-Editor", "Fold scheme editor"),
-        PanelId::FoldCatalog => tr("Falzschema-Katalog", "Fold scheme catalogue"),
-        PanelId::Fold3d => tr("3D-Falzvorschau", "3D fold preview"),
-        PanelId::SignaturePlan => tr("Signaturplan", "Signature plan"),
-        PanelId::Creep => tr("Bundzuwachs", "Creep"),
-        PanelId::OutputPreview => tr("Ausgabevorschau", "Output preview"),
-        PanelId::OutputPanel => tr("Ausgabe", "Output"),
-        PanelId::CutPlan => tr("Schnittplan", "Cut plan"),
-        PanelId::Stats => tr("Statistik & Kosten", "Statistics & cost"),
-        PanelId::Hotfolders => tr("Hotfolder", "Hotfolders"),
-        PanelId::RuleEditor => tr("Regel-Editor", "Rule editor"),
-        PanelId::Queue => tr("Warteschlange", "Queue"),
-        PanelId::Log => tr("Protokoll", "Log"),
-        PanelId::CliGenerator => tr("CLI-Befehlsgenerator", "CLI command generator"),
+        PanelId::Recent => "Zuletzt geöffnet",
+        PanelId::DropZone => "Datei ablegen",
+        PanelId::QuickStart => "Schnellstart",
+        PanelId::Sources => "Quellen",
+        PanelId::PageGrid | PanelId::PageList => "Seiten",
+        PanelId::Inspector => "Inspector",
+        PanelId::Checks => "Prüfungen",
+        PanelId::PagePreview => "Seitenvorschau",
+        PanelId::Structure => "Struktur",
+        PanelId::Canvas => "Canvas",
+        PanelId::SheetBar => "Bogenleiste",
+        PanelId::Tasks => "Aufgaben",
+        PanelId::OutputPreview => "Ausgabevorschau",
+        PanelId::OutputPanel => "Ausgabe",
     }
 }
 
@@ -272,53 +251,11 @@ pub fn panel_title(panel: PanelId) -> &'static str {
 #[must_use]
 pub fn panel_entry(panel: PanelId) -> String {
     match panel {
-        PanelId::PageGrid => tr("Seiten (Raster)", "Pages (grid)").to_owned(),
-        PanelId::PageList => tr("Seiten (kompakt)", "Pages (compact)").to_owned(),
-        PanelId::OutputPanel => tr("Ausgabe (Panel)", "Output (panel)").to_owned(),
+        PanelId::PageGrid => "Seiten (Raster)".to_owned(),
+        PanelId::PageList => "Seiten (kompakt)".to_owned(),
+        PanelId::OutputPanel => "Ausgabe (Panel)".to_owned(),
         other => panel_title(other).to_owned(),
     }
-}
-
-/// Label of an inspector field in the current language (the German label is the key).
-#[must_use]
-pub fn field_label(label: &str) -> String {
-    if crate::lang::get() == crate::lang::Lang::De {
-        return label.to_owned();
-    }
-    en_label(label).unwrap_or(label).to_owned()
-}
-
-/// English field and section labels.
-fn en_label(label: &str) -> Option<&'static str> {
-    Some(match label {
-        "Name" => "Name",
-        "Auftrag" => "Job",
-        "Endformat" => "Trim size",
-        "Seitenzahl" => "Page count",
-        "Bogenformat" => "Sheet format",
-        "Druckart" => "Work style",
-        "Greiferrand" => "Gripper margin",
-        "Ausrichtung" => "Alignment",
-        "Kopfsteg" => "Head gutter",
-        "Seitensteg" => "Side gutter",
-        "Bundsteg" => "Spine gutter",
-        "Anschnitt" => "Bleed",
-        "Nutzung" => "Utilisation",
-        "Bogenrotation" => "Sheet rotation",
-        "Passermarken" => "Registration marks",
-        "Länge" => "Length",
-        "Abstand zum Anschnitt" => "Distance to bleed",
-        "Bogen" => "Sheet",
-        "Anordnung" => "Arrangement",
-        "Kennzahlen" => "Key figures",
-        "Erweitert" => "Advanced",
-        "Teil" => "Part",
-        "Layout" => "Layout",
-        "Nutzen" => "Slot",
-        "Seite" => "Page",
-        "Marke" => "Mark",
-        _ => return None,
-    })
 }
 
 /// Accessible name of a keyboard region.
@@ -336,9 +273,9 @@ pub fn region_name(region: Region) -> &'static str {
 }
 
 /// Title of the empty states.
-pub const NOT_IN_PROTOTYPE_TITLE: Tx = Tx::new("Im Prototyp nicht enthalten", "Im Prototyp nicht enthalten");
+pub const NOT_IN_PROTOTYPE_TITLE: &str = "Im Prototyp nicht enthalten";
 /// Notice for functions that the prototype does not have.
-pub const NOT_IN_PROTOTYPE: Tx = Tx::new("Im Prototyp nicht enthalten.", "Im Prototyp nicht enthalten.");
+pub const NOT_IN_PROTOTYPE: &str = "Im Prototyp nicht enthalten.";
 
 /// One sentence about what an empty workspace is for.
 #[must_use]
@@ -416,29 +353,30 @@ pub fn tool_no_function(tool: Tool) -> String {
 }
 
 /// Tool options row in workspaces without tools.
-pub const NO_TOOL_OPTIONS: Tx = Tx::new("In diesem Arbeitsbereich gibt es keine Werkzeugoptionen.", "In diesem Arbeitsbereich gibt es keine Werkzeugoptionen.");
+pub const NO_TOOL_OPTIONS: &str = "In diesem Arbeitsbereich gibt es keine Werkzeugoptionen.";
 /// Tool options of the hand.
-pub const HAND_HINT: Tx = Tx::new("Ziehen verschiebt die Ansicht. Die Leertaste schaltet vorübergehend auf die Hand.", "Ziehen verschiebt die Ansicht. Die Leertaste schaltet vorübergehend auf die Hand.");
+pub const HAND_HINT: &str =
+    "Ziehen verschiebt die Ansicht. Die Leertaste schaltet vorübergehend auf die Hand.";
 /// Tool options of the zoom.
-pub const ZOOM_HINT: Tx = Tx::new("Klicken zoomt hinein, Umschalt+Klick hinaus. Das Mausrad zoomt immer.", "Klicken zoomt hinein, Umschalt+Klick hinaus. Das Mausrad zoomt immer.");
+pub const ZOOM_HINT: &str = "Klicken zoomt hinein, Umschalt+Klick hinaus. Das Mausrad zoomt immer.";
 /// Align left.
-pub const ALIGN_LEFT: Tx = Tx::new("Links ausrichten", "Links ausrichten");
+pub const ALIGN_LEFT: &str = "Links ausrichten";
 /// Align centre.
-pub const ALIGN_CENTER: Tx = Tx::new("Mittig ausrichten", "Mittig ausrichten");
+pub const ALIGN_CENTER: &str = "Mittig ausrichten";
 /// Distribute.
-pub const DISTRIBUTE: Tx = Tx::new("Gleichmäßig verteilen", "Gleichmäßig verteilen");
+pub const DISTRIBUTE: &str = "Gleichmäßig verteilen";
 /// Hint why the align buttons are off.
-pub const NEEDS_MULTI: Tx = Tx::new("Ausrichten und Verteilen brauchen mindestens zwei gewählte Nutzen.", "Ausrichten und Verteilen brauchen mindestens zwei gewählte Nutzen.");
+pub const NEEDS_MULTI: &str = "Ausrichten und Verteilen brauchen mindestens zwei gewählte Nutzen.";
 /// Snap toggle name.
-pub const SNAP: Tx = Tx::new("Einrasten", "Einrasten");
+pub const SNAP: &str = "Einrasten";
 /// Snap tooltip.
-pub const SNAP_TIP: Tx = Tx::new("Einrasten an Marken und Kanten ein- oder ausschalten", "Einrasten an Marken und Kanten ein- oder ausschalten");
+pub const SNAP_TIP: &str = "Einrasten an Marken und Kanten ein- oder ausschalten";
 /// Snap state.
-pub const SNAP_ON: Tx = Tx::new("Einrasten an", "Einrasten an");
+pub const SNAP_ON: &str = "Einrasten an";
 /// Snap state.
-pub const SNAP_OFF: Tx = Tx::new("Einrasten aus", "Einrasten aus");
+pub const SNAP_OFF: &str = "Einrasten aus";
 /// Unit label.
-pub const UNIT: Tx = Tx::new("Einheit", "Einheit");
+pub const UNIT: &str = "Einheit";
 /// Units.
 pub const UNITS: [&str; 4] = ["mm", "cm", "pt", "in"];
 
@@ -493,27 +431,27 @@ pub fn checks_badge_name(n: usize) -> String {
 
 // --- Canvas ----------------------------------------------------------------------------------
 /// Accessible name of the canvas.
-pub const PANEL_CANVAS: Tx = Tx::new("Canvas", "Canvas");
+pub const PANEL_CANVAS: &str = "Canvas";
 /// Previous sheet.
-pub const SHEET_PREVIOUS: Tx = Tx::new("Vorheriger Bogen", "Vorheriger Bogen");
+pub const SHEET_PREVIOUS: &str = "Vorheriger Bogen";
 /// Next sheet.
-pub const SHEET_NEXT: Tx = Tx::new("Nächster Bogen", "Nächster Bogen");
+pub const SHEET_NEXT: &str = "Nächster Bogen";
 /// Side switch group name.
-pub const SIDE_GROUP: Tx = Tx::new("Seite", "Seite");
+pub const SIDE_GROUP: &str = "Seite";
 /// Side names.
-pub const SIDE_FRONT: Tx = Tx::new("Vorder", "Vorder");
+pub const SIDE_FRONT: &str = "Vorder";
 /// Side names.
-pub const SIDE_BACK: Tx = Tx::new("Rück", "Rück");
+pub const SIDE_BACK: &str = "Rück";
 /// Side names.
-pub const SIDE_BOTH: Tx = Tx::new("Beide", "Beide");
+pub const SIDE_BOTH: &str = "Beide";
 /// Long side names.
-pub const SIDE_FRONT_LONG: Tx = Tx::new("Vorderseite", "Vorderseite");
+pub const SIDE_FRONT_LONG: &str = "Vorderseite";
 /// Long side names.
-pub const SIDE_BACK_LONG: Tx = Tx::new("Rückseite", "Rückseite");
+pub const SIDE_BACK_LONG: &str = "Rückseite";
 /// Navigator name.
-pub const NAVIGATOR: Tx = Tx::new("Mini-Navigator", "Mini-Navigator");
+pub const NAVIGATOR: &str = "Mini-Navigator";
 /// Navigator tooltip.
-pub const NAVIGATOR_TIP: Tx = Tx::new("Klicken oder ziehen setzt den Bildausschnitt", "Klicken oder ziehen setzt den Bildausschnitt");
+pub const NAVIGATOR_TIP: &str = "Klicken oder ziehen setzt den Bildausschnitt";
 
 /// "Bogen 2".
 #[must_use]
@@ -586,23 +524,23 @@ pub fn sheet_description(sheet: usize) -> String {
 
 // --- Structure, checks, tasks ----------------------------------------------------------------
 /// Layout name.
-pub const LAYOUT_NAME: Tx = Tx::new("Layout 1", "Layout 1");
+pub const LAYOUT_NAME: &str = "Layout 1";
 /// Part name.
-pub const PART_NAME: Tx = Tx::new("Teil „Inhalt“", "Teil „Inhalt“");
+pub const PART_NAME: &str = "Teil „Inhalt“";
 /// Structure tree part node.
-pub const TREE_PART: Tx = Tx::new("Teil „Inhalt“", "Teil „Inhalt“");
+pub const TREE_PART: &str = "Teil „Inhalt“";
 /// Hover text of a check.
-pub const CHECK_TIP: Tx = Tx::new("Klicken springt zur Stelle", "Klicken springt zur Stelle");
+pub const CHECK_TIP: &str = "Klicken springt zur Stelle";
 /// Severity name.
-pub const SEVERITY_WARNING: Tx = Tx::new("Warnung", "Warnung");
+pub const SEVERITY_WARNING: &str = "Warnung";
 /// Severity name.
-pub const SEVERITY_INFO: Tx = Tx::new("Hinweis", "Hinweis");
+pub const SEVERITY_INFO: &str = "Hinweis";
 /// No tasks.
-pub const NO_TASKS: Tx = Tx::new("Keine Aufgaben.", "Keine Aufgaben.");
+pub const NO_TASKS: &str = "Keine Aufgaben.";
 /// Spot colour notice.
-pub const SPOT_NOTICE: Tx = Tx::new("Sonderfarbe ‚HKS 43 K‘ steckt in Broschuere_A5_innen.pdf.", "Sonderfarbe ‚HKS 43 K‘ steckt in Broschuere_A5_innen.pdf.");
+pub const SPOT_NOTICE: &str = "Sonderfarbe ‚HKS 43 K‘ steckt in Broschuere_A5_innen.pdf.";
 /// Notice after adopting the sample job.
-pub const ADOPTED: Tx = Tx::new("Beispielauftrag übernommen.", "Beispielauftrag übernommen.");
+pub const ADOPTED: &str = "Beispielauftrag übernommen.";
 
 /// Job node of the tree.
 #[must_use]
@@ -655,17 +593,17 @@ pub fn sheet_bar_name(sheet: usize, warns: bool) -> String {
 
 // --- Pages -----------------------------------------------------------------------------------
 /// Source ok.
-pub const SOURCE_OK: Tx = Tx::new("Quelle ok", "Quelle ok");
+pub const SOURCE_OK: &str = "Quelle ok";
 /// Badge.
-pub const BADGE_NO_BLEED: Tx = Tx::new("Anschnitt fehlt", "Anschnitt fehlt");
+pub const BADGE_NO_BLEED: &str = "Anschnitt fehlt";
 /// Badge.
-pub const BADGE_ROTATED: Tx = Tx::new("gedreht", "gedreht");
+pub const BADGE_ROTATED: &str = "gedreht";
 /// Preview size slider.
-pub const PREVIEW_SIZE: Tx = Tx::new("Vorschaugröße", "Vorschaugröße");
+pub const PREVIEW_SIZE: &str = "Vorschaugröße";
 /// Page format line.
-pub const PAGE_FORMAT_LINE: Tx = Tx::new("148 × 210 mm, Anschnitt 3 mm", "148 × 210 mm, Anschnitt 3 mm");
+pub const PAGE_FORMAT_LINE: &str = "148 × 210 mm, Anschnitt 3 mm";
 /// Not placed.
-pub const NOT_PLACED: Tx = Tx::new("Nicht platziert", "Nicht platziert");
+pub const NOT_PLACED: &str = "Nicht platziert";
 
 /// Pages of a source.
 #[must_use]
@@ -704,47 +642,44 @@ pub fn page_preview_name(page: u8) -> String {
 
 // --- Inspector -------------------------------------------------------------------------------
 /// Source of inherited values.
-pub const SRC_JOB: Tx = Tx::new("dem Auftrag", "dem Auftrag");
+pub const SRC_JOB: &str = "dem Auftrag";
 /// Source of inherited values.
-pub const SRC_LAYOUT: Tx = Tx::new("dem Layout", "dem Layout");
+pub const SRC_LAYOUT: &str = "dem Layout";
 /// Source of inherited values.
-pub const SRC_SOURCE: Tx = Tx::new("der Quelle", "der Quelle");
+pub const SRC_SOURCE: &str = "der Quelle";
 /// Value of the missing bleed.
-pub const BLEED_MISSING: Tx = Tx::new("fehlt", "fehlt");
+pub const BLEED_MISSING: &str = "fehlt";
 /// Prefix of the accessible names of provenance symbols.
-pub const PROV_PREFIX: Tx = Tx::new("Herkunft:", "Herkunft:");
+pub const PROV_PREFIX: &str = "Herkunft:";
 /// Prefix of the accessible names of legend entries.
-pub const LEGEND_PREFIX: Tx = Tx::new("Legende:", "Legende:");
+pub const LEGEND_PREFIX: &str = "Legende:";
 /// Provenance names.
-pub const PROV_COMPUTED: Tx = Tx::new("berechnet", "berechnet");
+pub const PROV_COMPUTED: &str = "berechnet";
 /// Provenance names.
-pub const PROV_MANUAL: Tx = Tx::new("manuell überschrieben", "manuell überschrieben");
+pub const PROV_MANUAL: &str = "manuell überschrieben";
 /// Provenance names.
-pub const PROV_PRESET: Tx = Tx::new("aus Vorlage/Preset", "aus Vorlage/Preset");
+pub const PROV_PRESET: &str = "aus Vorlage/Preset";
 /// Provenance names.
-pub const PROV_INHERITED: Tx = Tx::new("geerbt", "geerbt");
+pub const PROV_INHERITED: &str = "geerbt";
 /// Provenance names.
-pub const PROV_WARNING: Tx = Tx::new("erzeugt Prüfmeldung", "erzeugt Prüfmeldung");
+pub const PROV_WARNING: &str = "erzeugt Prüfmeldung";
 /// Prefix of the accessible name of a path bar segment.
-pub const PATH_PREFIX: Tx = Tx::new("Pfad", "Pfad");
+pub const PATH_PREFIX: &str = "Pfad";
 /// Prefix of the accessible name of a section header.
-pub const SECTION_PREFIX: Tx = Tx::new("Sektion", "Sektion");
+pub const SECTION_PREFIX: &str = "Sektion";
 /// Legend heading.
-pub const LEGEND_TITLE: Tx = Tx::new("Herkunft der Werte", "Herkunft der Werte");
+pub const LEGEND_TITLE: &str = "Herkunft der Werte";
 /// Unknown choice.
-pub const UNKNOWN_CHOICE: Tx = Tx::new("Dieser Wert steht nicht zur Auswahl.", "Dieser Wert steht nicht zur Auswahl.");
+pub const UNKNOWN_CHOICE: &str = "Dieser Wert steht nicht zur Auswahl.";
 
 /// Legend entries.
-#[must_use]
-pub fn legend() -> [(Prov, &'static str); 5] {
-    [
-        (Prov::Computed, PROV_COMPUTED.s()),
-        (Prov::Manual, PROV_MANUAL.s()),
-        (Prov::Preset, PROV_PRESET.s()),
-        (Prov::Inherited, PROV_INHERITED.s()),
-        (Prov::Warning, PROV_WARNING.s()),
-    ]
-}
+pub const LEGEND: [(Prov, &str); 5] = [
+    (Prov::Computed, PROV_COMPUTED),
+    (Prov::Manual, PROV_MANUAL),
+    (Prov::Preset, PROV_PRESET),
+    (Prov::Inherited, PROV_INHERITED),
+    (Prov::Warning, PROV_WARNING),
+];
 
 /// Name of an inspector context tab.
 #[must_use]
@@ -805,48 +740,46 @@ pub fn source_note(prov: Prov, source: &str) -> String {
 
 // --- Output ----------------------------------------------------------------------------------
 /// Fixed preview line (spec 7.1 no. 17).
-pub const PREVIEW_NOTE: Tx = Tx::new("Vorschau: Geometrie exakt, Farben nur näherungsweise", "Vorschau: Geometrie exakt, Farben nur näherungsweise");
+pub const PREVIEW_NOTE: &str = "Vorschau: Geometrie exakt, Farben nur näherungsweise";
 /// Segmented control name.
-pub const PREVIEW_SHEET: Tx = Tx::new("Vorschau Bogen", "Vorschau Bogen");
+pub const PREVIEW_SHEET: &str = "Vorschau Bogen";
 /// Accessible name of the preview image.
-pub const PANEL_OUTPUT_PREVIEW_IMAGE: Tx = Tx::new("Bogenvorschau", "Bogenvorschau");
+pub const PANEL_OUTPUT_PREVIEW_IMAGE: &str = "Bogenvorschau";
 /// Profile.
-pub const PROFILE_NAME: Tx = Tx::new("PDF/X-4", "PDF/X-4");
+pub const PROFILE_NAME: &str = "PDF/X-4";
 /// Profile source.
-pub const PROFILE_SOURCE: Tx = Tx::new("Bibliothek: Ausgabeprofile", "Bibliothek: Ausgabeprofile");
+pub const PROFILE_SOURCE: &str = "Bibliothek: Ausgabeprofile";
 /// Section.
-pub const SEC_PDF: Tx = Tx::new("PDF-Optionen", "PDF-Optionen");
+pub const SEC_PDF: &str = "PDF-Optionen";
 /// Section.
-pub const SEC_SPLIT: Tx = Tx::new("Aufteilung", "Aufteilung");
+pub const SEC_SPLIT: &str = "Aufteilung";
 /// Section.
-pub const SEC_DATA: Tx = Tx::new("Datenexporte", "Datenexporte");
+pub const SEC_DATA: &str = "Datenexporte";
 /// Section.
-pub const SEC_TARGET: Tx = Tx::new("Zielordner", "Zielordner");
+pub const SEC_TARGET: &str = "Zielordner";
 /// Row.
-pub const PDF_VERSION: Tx = Tx::new("PDF-Version", "PDF-Version");
+pub const PDF_VERSION: &str = "PDF-Version";
 /// Row.
-pub const PDF_CONTENT: Tx = Tx::new("Seiteninhalt", "Seiteninhalt");
+pub const PDF_CONTENT: &str = "Seiteninhalt";
 /// Value.
-pub const PDF_CONTENT_VALUE: Tx = Tx::new("unverändert als Form-XObject", "unverändert als Form-XObject");
+pub const PDF_CONTENT_VALUE: &str = "unverändert als Form-XObject";
 /// Switch.
-pub const EMBED_MARKS: Tx = Tx::new("Marken einbetten", "Marken einbetten");
+pub const EMBED_MARKS: &str = "Marken einbetten";
 /// Row.
-pub const SPLIT_MODE: Tx = Tx::new("Aufteilung", "Aufteilung");
+pub const SPLIT_MODE: &str = "Aufteilung";
 /// Value.
-pub const SPLIT_VALUE: Tx = Tx::new("Eine Datei je Bogenseite", "Eine Datei je Bogenseite");
+pub const SPLIT_VALUE: &str = "Eine Datei je Bogenseite";
 /// Row.
-pub const PATTERN: Tx = Tx::new("Dateinamen-Muster", "Dateinamen-Muster");
+pub const PATTERN: &str = "Dateinamen-Muster";
 /// Warning.
-pub const PATTERN_COLLISION: Tx = Tx::new("Das Muster erzeugt gleiche Dateinamen; Dateien würden überschrieben.", "Das Muster erzeugt gleiche Dateinamen; Dateien würden überschrieben.");
+pub const PATTERN_COLLISION: &str =
+    "Das Muster erzeugt gleiche Dateinamen; Dateien würden überschrieben.";
 /// Data exports.
-#[must_use]
-pub fn data_exports() -> [&'static str; 3] {
-    ["JDF", tr("Schnittdaten", "Cut data"), tr("Bericht", "Report")]
-}
+pub const DATA_EXPORTS: [&str; 3] = ["JDF", "Schnittdaten", "Bericht"];
 /// Target folder name.
-pub const TARGET_FOLDER: Tx = Tx::new("Zielordner", "Zielordner");
+pub const TARGET_FOLDER: &str = "Zielordner";
 /// Button.
-pub const CHOOSE: Tx = Tx::new("Wählen …", "Wählen …");
+pub const CHOOSE: &str = "Wählen …";
 
 /// Live list heading.
 #[must_use]
@@ -860,66 +793,60 @@ pub fn files_written(n: usize) -> String {
 
 // --- Start and quick start -------------------------------------------------------------------
 /// Drop zone title.
-pub const DROP_TITLE: Tx = Tx::new("PDF hier ablegen oder Datei wählen", "PDF hier ablegen oder Datei wählen");
+pub const DROP_TITLE: &str = "PDF hier ablegen oder Datei wählen";
 /// Drop zone hint.
-pub const DROP_HINT: Tx = Tx::new("Die Quelle bleibt unverändert; Seiten werden nur platziert.", "Die Quelle bleibt unverändert; Seiten werden nur platziert.");
+pub const DROP_HINT: &str = "Die Quelle bleibt unverändert; Seiten werden nur platziert.";
 /// Quick start title.
-pub const QUICK_TITLE: Tx = Tx::new("Schnellstart", "Schnellstart");
+pub const QUICK_TITLE: &str = "Schnellstart";
 /// Step names.
-#[must_use]
-pub fn quick_steps() -> [&'static str; 3] {
-    [
-        tr("Quelle", "Source"),
-        tr("Produkt", "Product"),
-        tr("Layout-Vorschläge", "Layout suggestions"),
-    ]
-}
+pub const QUICK_STEPS: [&str; 3] = ["Quelle", "Produkt", "Layout-Vorschläge"];
 /// Step 1.
-pub const STEP1_TITLE: Tx = Tx::new("Welche Quelle soll ausgeschossen werden?", "Welche Quelle soll ausgeschossen werden?");
+pub const STEP1_TITLE: &str = "Welche Quelle soll ausgeschossen werden?";
 /// Step 1 hint.
-pub const STEP1_HINT: Tx = Tx::new("Lege oben ein PDF ab oder nimm das Beispiel.", "Lege oben ein PDF ab oder nimm das Beispiel.");
+pub const STEP1_HINT: &str = "Lege oben ein PDF ab oder nimm das Beispiel.";
 /// Button.
-pub const USE_SAMPLE: Tx = Tx::new("Beispiel-PDF verwenden", "Beispiel-PDF verwenden");
+pub const USE_SAMPLE: &str = "Beispiel-PDF verwenden";
 /// Analysis running.
-pub const ANALYSING: Tx = Tx::new("Analyse läuft …", "Analyse läuft …");
+pub const ANALYSING: &str = "Analyse läuft …";
 /// Analysis result.
-pub const SAMPLE_SUMMARY: Tx = Tx::new("Broschuere_A5_innen.pdf · 32 Seiten · 148 × 210 mm · Anschnitt 3 mm · CMYK + 1 Sonderfarbe", "Broschuere_A5_innen.pdf · 32 Seiten · 148 × 210 mm · Anschnitt 3 mm · CMYK + 1 Sonderfarbe");
+pub const SAMPLE_SUMMARY: &str =
+    "Broschuere_A5_innen.pdf · 32 Seiten · 148 × 210 mm · Anschnitt 3 mm · CMYK + 1 Sonderfarbe";
 /// Step 2.
-pub const STEP2_TITLE: Tx = Tx::new("Was möchtest du produzieren?", "Was möchtest du produzieren?");
+pub const STEP2_TITLE: &str = "Was möchtest du produzieren?";
 /// Hint below the products.
-pub const PRODUCT_SUGGESTED: Tx = Tx::new("aus Seitenzahl und Format vorgeschlagen", "aus Seitenzahl und Format vorgeschlagen");
+pub const PRODUCT_SUGGESTED: &str = "aus Seitenzahl und Format vorgeschlagen";
 /// Section.
-pub const DETAILS: Tx = Tx::new("Eckdaten", "Eckdaten");
+pub const DETAILS: &str = "Eckdaten";
 /// Field.
-pub const FORMAT: Tx = Tx::new("Endformat", "Endformat");
+pub const FORMAT: &str = "Endformat";
 /// Field.
-pub const PAGE_COUNT: Tx = Tx::new("Seitenzahl", "Seitenzahl");
+pub const PAGE_COUNT: &str = "Seitenzahl";
 /// Field.
-pub const BINDING: Tx = Tx::new("Bindung", "Bindung");
+pub const BINDING: &str = "Bindung";
 /// Field.
-pub const PRESS: Tx = Tx::new("Presse", "Presse");
+pub const PRESS: &str = "Presse";
 /// Field.
-pub const PAPER: Tx = Tx::new("Papier", "Papier");
+pub const PAPER: &str = "Papier";
 /// Combo heading.
-pub const FAVOURITES: Tx = Tx::new("Favoriten", "Favoriten");
+pub const FAVOURITES: &str = "Favoriten";
 /// Combo heading.
-pub const ALL_ITEMS: Tx = Tx::new("Alle", "Alle");
+pub const ALL_ITEMS: &str = "Alle";
 /// Step 3.
-pub const STEP3_TITLE: Tx = Tx::new("Layout-Vorschläge", "Layout-Vorschläge");
+pub const STEP3_TITLE: &str = "Layout-Vorschläge";
 /// KPI.
-pub const KPI_USAGE: Tx = Tx::new("Nutzung", "Nutzung");
+pub const KPI_USAGE: &str = "Nutzung";
 /// KPI.
-pub const KPI_FORMS: Tx = Tx::new("Formen:", "Formen:");
+pub const KPI_FORMS: &str = "Formen:";
 /// KPI.
-pub const KPI_COST: Tx = Tx::new("Kosten", "Kosten");
+pub const KPI_COST: &str = "Kosten";
 /// Button.
-pub const NEXT: Tx = Tx::new("Weiter ▸", "Weiter ▸");
+pub const NEXT: &str = "Weiter ▸";
 /// Button.
-pub const BACK: Tx = Tx::new("◂ Zurück", "◂ Zurück");
+pub const BACK: &str = "◂ Zurück";
 /// Button.
-pub const CHOOSE_OTHER: Tx = Tx::new("Andere Quelle", "Andere Quelle");
+pub const CHOOSE_OTHER: &str = "Andere Quelle";
 /// Button.
-pub const ADOPT: Tx = Tx::new("Übernehmen", "Übernehmen");
+pub const ADOPT: &str = "Übernehmen";
 
 /// Accessible name of a step tab.
 #[must_use]

@@ -8,7 +8,6 @@ use egui::{
     RichText, Role, Sense, Stroke, StrokeKind, TextEdit, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 
-use crate::lang::tr;
 use crate::geometry::{Geometry, Xform};
 use crate::icons::{self, Icon};
 use crate::model::{Ctx, Region, Side, SideView, Tool};
@@ -26,7 +25,7 @@ const MAX_ZOOM: f32 = 40.0;
 
 /// Content bounds (mm) for the shown sides.
 fn bounds(side: SideView) -> Rect {
-    let width = if side == SideView::SideBySide {
+    let width = if side == SideView::Both {
         2.0 * SHEET_W + SHEET_GAP
     } else {
         SHEET_W
@@ -37,9 +36,9 @@ fn bounds(side: SideView) -> Rect {
 /// The shown sides with their x offset in content coordinates.
 fn shown(side: SideView) -> Vec<(Side, f32)> {
     match side {
-        SideView::Front | SideView::SeeThrough => vec![(Side::Front, 0.0)],
+        SideView::Front => vec![(Side::Front, 0.0)],
         SideView::Back => vec![(Side::Back, 0.0)],
-        SideView::SideBySide => vec![(Side::Front, 0.0), (Side::Back, SHEET_W + SHEET_GAP)],
+        SideView::Both => vec![(Side::Front, 0.0), (Side::Back, SHEET_W + SHEET_GAP)],
     }
 }
 
@@ -163,10 +162,10 @@ pub fn show(ui: &mut Ui, st: &mut State) {
             marks,
         };
         sheet_paint::paint_sheet(&clipped, &p, &t);
-        if st.canvas.side == SideView::SideBySide {
+        if st.canvas.side == SideView::Both {
             let label = match side {
-                Side::Front => texts::SIDE_FRONT_LONG.s(),
-                Side::Back => texts::SIDE_BACK_LONG.s(),
+                Side::Front => texts::SIDE_FRONT_LONG,
+                Side::Back => texts::SIDE_BACK_LONG,
             };
             clipped.text(
                 x.pt(pos2(0.0, -4.0)),
@@ -215,7 +214,7 @@ pub fn show(ui: &mut Ui, st: &mut State) {
         _ => texts::sheet_description(sheet_index),
     };
     response.widget_info(|| {
-        let mut info = WidgetInfo::labeled(Role::Canvas, true, texts::PANEL_CANVAS.s());
+        let mut info = WidgetInfo::labeled(Role::Canvas, true, texts::PANEL_CANVAS);
         info.current_text_value = Some(selection_text.clone());
         info
     });
@@ -244,8 +243,8 @@ fn header(ui: &mut Ui, st: &mut State) {
                         egui::Button::new(RichText::new("◂").monospace())
                             .min_size(vec2(24.0, 22.0)),
                     )
-                    .on_hover_text(texts::SHEET_PREVIOUS.s())
-                    .widget_info_name(texts::SHEET_PREVIOUS.s())
+                    .on_hover_text(texts::SHEET_PREVIOUS)
+                    .widget_info_name(texts::SHEET_PREVIOUS)
                     .clicked()
                 {
                     st.cmds.push(Cmd::StepSheet(-1));
@@ -256,8 +255,8 @@ fn header(ui: &mut Ui, st: &mut State) {
                         egui::Button::new(RichText::new("▸").monospace())
                             .min_size(vec2(24.0, 22.0)),
                     )
-                    .on_hover_text(texts::SHEET_NEXT.s())
-                    .widget_info_name(texts::SHEET_NEXT.s())
+                    .on_hover_text(texts::SHEET_NEXT)
+                    .widget_info_name(texts::SHEET_NEXT)
                     .clicked()
                 {
                     st.cmds.push(Cmd::StepSheet(1));
@@ -266,27 +265,16 @@ fn header(ui: &mut Ui, st: &mut State) {
                 let current = match st.canvas.side {
                     SideView::Front => 0,
                     SideView::Back => 1,
-                    SideView::SideBySide => 2,
-                    SideView::SeeThrough => 3,
+                    SideView::Both => 2,
                 };
                 if let Some(i) = widgets::segmented(
                     ui,
-                    texts::SIDE_GROUP.s(),
-                    &[
-                        texts::SIDE_FRONT.s(),
-                        texts::SIDE_BACK.s(),
-                        texts::SIDE_BOTH.s(),
-                        tr("durchscheinend", "See-through"),
-                    ],
+                    texts::SIDE_GROUP,
+                    &[texts::SIDE_FRONT, texts::SIDE_BACK, texts::SIDE_BOTH],
                     current,
                 ) {
                     st.cmds.push(Cmd::Side(
-                        [
-                            SideView::Front,
-                            SideView::Back,
-                            SideView::SideBySide,
-                            SideView::SeeThrough,
-                        ][i],
+                        [SideView::Front, SideView::Back, SideView::Both][i],
                     ));
                 }
             });
@@ -478,8 +466,8 @@ fn navigator(ui: &mut Ui, st: &mut State, content: Rect, geo: &Geometry, t: &Tok
     let id = ui.make_persistent_id("navigator");
     let response = ui
         .interact(nav, id, Sense::click_and_drag())
-        .on_hover_text(texts::NAVIGATOR_TIP.s());
-    response.widget_info(|| WidgetInfo::labeled(Role::Group, true, texts::NAVIGATOR.s()));
+        .on_hover_text(texts::NAVIGATOR_TIP);
+    response.widget_info(|| WidgetInfo::labeled(Role::Group, true, texts::NAVIGATOR));
     let painter = ui.painter();
     painter.rect_filled(
         nav,
@@ -734,7 +722,7 @@ fn dimension_chains(
 #[must_use]
 pub fn pointer_text(st: &State) -> String {
     st.canvas.hover_mm.map_or_else(
-        || texts::POINTER_NONE.s().to_owned(),
+        || texts::POINTER_NONE.to_owned(),
         |p| texts::pointer(p.x, p.y),
     )
 }

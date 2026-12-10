@@ -39,8 +39,8 @@ pub fn severity_color(t: &Tokens, severity: Severity) -> Color32 {
 #[must_use]
 pub fn severity_name(severity: Severity) -> &'static str {
     match severity {
-        Severity::Warning => texts::SEVERITY_WARNING.s(),
-        Severity::Info => texts::SEVERITY_INFO.s(),
+        Severity::Warning => texts::SEVERITY_WARNING,
+        Severity::Info => texts::SEVERITY_INFO,
     }
 }
 
@@ -115,48 +115,11 @@ pub fn icon_button_sized(
 /// Primary button (accent fill).
 pub fn primary_button(ui: &mut Ui, text: &str) -> Response {
     let t = tokens::current(ui.ctx());
-    // Below 3:1 against the surface the button gets a 2 px outline in `accent` (spec section 2).
-    let stroke = if lowest_contrast(t.accent_fill, &t) < 3.0 {
-        Stroke::new(2.0, t.accent)
-    } else {
-        Stroke::NONE
-    };
     let button = egui::Button::new(RichText::new(text).color(t.on_accent))
-        .fill(t.accent_fill)
-        .stroke(stroke)
+        .fill(t.accent)
+        .stroke(Stroke::NONE)
         .min_size(vec2(0.0, 24.0));
     ui.add(button)
-}
-
-fn luminance(c: Color32) -> f32 {
-    let lin = |v: u8| {
-        let v = f32::from(v) / 255.0;
-        if v <= 0.04045 {
-            v / 12.92
-        } else {
-            ((v + 0.055) / 1.055).powf(2.4)
-        }
-    };
-    0.2126 * lin(c.r()) + 0.7152 * lin(c.g()) + 0.0722 * lin(c.b())
-}
-
-/// Lowest WCAG contrast of `c` against `surface-0` .. `surface-3`.
-#[must_use]
-pub fn lowest_contrast(c: Color32, t: &Tokens) -> f32 {
-    let lc = luminance(c);
-    [t.surface_0, t.surface_1, t.surface_2, t.surface_3]
-        .into_iter()
-        .map(|s| {
-            let ls = luminance(s);
-            (lc.max(ls) + 0.05) / (lc.min(ls) + 0.05)
-        })
-        .fold(f32::MAX, f32::min)
-}
-
-/// Fill colour for an "on" control: `accent-fill`, with the outline rule applied by the caller.
-#[must_use]
-pub fn on_fill(t: &Tokens) -> Color32 {
-    t.accent_fill
 }
 
 /// A switch with a label; returns true when toggled.
@@ -187,7 +150,7 @@ pub fn switch(ui: &mut Ui, label: &str, on: &mut bool) -> Response {
     let progress = ui.ctx().animate_bool_with_time(response.id, *on, 0.15);
     let track_rect =
         Rect::from_min_size(rect.min + vec2(0.0, (rect.height() - track.y) / 2.0), track);
-    let fill = if *on { t.accent_fill } else { t.surface_3 };
+    let fill = if *on { t.accent } else { t.surface_3 };
     ui.painter()
         .rect_filled(track_rect, CornerRadius::same(9), fill);
     ui.painter().rect_stroke(
@@ -247,7 +210,7 @@ pub fn segmented(ui: &mut Ui, group: &str, names: &[&str], selected: usize) -> O
                     },
                 };
                 let fill = if active {
-                    t.accent_fill
+                    t.accent
                 } else if response.hovered() {
                     t.surface_3
                 } else {
@@ -403,11 +366,11 @@ pub fn provenance_symbol(ui: &mut Ui, prov: Prov, tip: &str) -> Response {
     let t = tokens::current(ui.ctx());
     let (name, _) = match prov {
         Prov::None => ("", t.text_secondary),
-        Prov::Computed => (texts::PROV_COMPUTED.s(), t.text_secondary),
-        Prov::Manual => (texts::PROV_MANUAL.s(), t.accent),
-        Prov::Preset => (texts::PROV_PRESET.s(), t.info),
-        Prov::Inherited => (texts::PROV_INHERITED.s(), t.text_secondary),
-        Prov::Warning => (texts::PROV_WARNING.s(), t.warning),
+        Prov::Computed => (texts::PROV_COMPUTED, t.text_secondary),
+        Prov::Manual => (texts::PROV_MANUAL, t.accent),
+        Prov::Preset => (texts::PROV_PRESET, t.info),
+        Prov::Inherited => (texts::PROV_INHERITED, t.text_secondary),
+        Prov::Warning => (texts::PROV_WARNING, t.warning),
     };
     let sense = if matches!(prov, Prov::None | Prov::Computed) {
         Sense::focusable_noninteractive()
@@ -423,7 +386,7 @@ pub fn provenance_symbol(ui: &mut Ui, prov: Prov, tip: &str) -> Response {
         ui.label(strong(name, size::SM));
         ui.label(secondary(ui, tip));
     });
-    let label = format!("{} {name}", texts::PROV_PREFIX.s());
+    let label = format!("{} {name}", texts::PROV_PREFIX);
     let clickable = !matches!(prov, Prov::Computed);
     response.widget_info(|| {
         WidgetInfo::labeled(

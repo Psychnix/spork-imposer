@@ -3,20 +3,21 @@
 //! The application shell: header, tab row, tool options, tool bar, docks, status bar,
 //! shortcuts, F6 region cycling and command execution.
 
-use egui::{Color32, Frame, Key, Margin, Modifiers, Role, Stroke, Ui, WidgetInfo};
-use egui_dock::{DockArea, DockState, Style, TabViewer};
+use egui::{
+    Align, Align2, Color32, CornerRadius, FontId, Frame, Key, Layout, Margin, Modifiers, Rect,
+    RichText, Role, Sense, Stroke, Ui, UiBuilder, WidgetInfo, pos2, vec2,
+};
+use egui_dock::{DockArea, DockState, Style};
 
-use crate::icons::Icon;
-use crate::lang;
-use crate::menu;
+use crate::canvas;
+use crate::icons::{self, Icon};
 use crate::model::{Ctx, Region, Tool, Workspace};
 use crate::palette;
 use crate::panels::{self, PanelId, Viewer};
-use crate::sample::{self, CheckTarget};
-use crate::shell;
+use crate::sample::{self, CHECKS, CheckTarget};
 use crate::state::{Cmd, Fields, State};
 use crate::texts;
-use crate::tokens::{self, Accent, Theme, Tokens, chrome, space};
+use crate::tokens::{self, Theme, Tokens, chrome, radius, size, space};
 use crate::widgets;
 
 /// The whole prototype.
@@ -24,8 +25,8 @@ use crate::widgets;
 pub struct App {
     /// All state.
     pub st: State,
-    docks: Vec<DockState<PanelId>>,
-    applied_theme: Option<(Theme, Accent)>,
+    docks: Vec<Option<DockState<PanelId>>>,
+    applied_theme: Option<Theme>,
 }
 
 impl Default for App {
@@ -51,7 +52,6 @@ impl App {
         let mut app = Self::new();
         app.st.workspace = workspace;
         app.st.theme = theme;
-        app.st.doc_workspace[0] = workspace;
         if workspace == Workspace::Pages {
             app.st.select_page(app.st.selection.page);
         }
@@ -60,99 +60,78 @@ impl App {
 
     /// Before each frame: theme, clock, tasks.
     pub fn logic(&mut self, ctx: &egui::Context) {
-        let look = (self.st.theme, self.st.accent());
-        if self.applied_theme != Some(look) {
-            tokens::apply(ctx, look.0, look.1);
-            self.applied_theme = Some(look);
-        }
-        lang::set(self.st.lang);
-        let scale = self.st.ui_scale as f32 / 100.0;
-        if (ctx.zoom_factor() - scale).abs() > f32::EPSILON {
-            ctx.set_zoom_factor(scale);
+        if self.applied_theme != Some(self.st.theme) {
+            tokens::apply(ctx, self.st.theme);
+            self.applied_theme = Some(self.st.theme);
         }
         self.st.now = ctx.input(|i| i.time);
         let now = self.st.now;
-        let mut finished = 0;
-        for task in &mut self.st.tasks {
-            if !task.done && task.fixed.is_none() && task.progress(now) >= 1.0 {
-                task.done = true;
-                finished += 1;
-            }
-        }
-        self.st.done_tasks += finished;
-        // Running tasks first, the newest first; at most 50 are kept.
-        self.st.tasks.sort_by_key(|t| t.done);
-        self.st.tasks.truncate(50);
-        if self.st.tasks.iter().any(|t| t.running() && t.fixed.is_none()) {
+        let before = self.st.tasks.len();
+        self.st.tasks.retain(|t| t.progress(now) < 1.0);
+        self.st.done_tasks += (before - self.st.tasks.len()) as u32;
+        if !self.st.tasks.is_empty() {
             ctx.request_repaint();
-        }
-        if self.st.quit {
-            self.st.quit = false;
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-        }
-        if self.st.reset_layout {
-            self.st.reset_layout = false;
-            self.docks = Workspace::ALL.iter().map(|w| panels::layout(*w)).collect();
         }
     }
 
     /// One frame.
     pub fn ui(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
-        lang::set(self.st.lang);
         self.st.regions_prev = std::mem::take(&mut self.st.regions_now);
         self.shortcuts(&ctx);
         let t = tokens::current(&ctx);
-        let focus = self.st.focus_mode;
 
-        let bar = |fill| {
-            Frame::new()
-                .fill(fill)
-                .inner_margin(Margin::symmetric(8, 0))
-        };
-        if !focus {
-            egui::Panel::top("header")
-                .exact_size(chrome::HEADER)
-                .frame(bar(t.surface_0))
-                .show_separator_line(false)
-                .show(ui, |ui| shell::menu_row(ui, &mut self.st, &t));
-            egui::Panel::top("document-row")
-                .exact_size(chrome::DOC_ROW)
-                .frame(bar(t.surface_0))
-                .show_separator_line(false)
-                .show(ui, |ui| shell::document_row(ui, &mut self.st, &t));
-            egui::Panel::top("workspace-row")
-                .exact_size(chrome::WORKSPACE_ROW)
-                .frame(bar(t.surface_0))
-                .show_separator_line(false)
-                .show(ui, |ui| shell::workspace_row(ui, &mut self.st, &t));
-            egui::Panel::top("tool-options")
-                .exact_size(chrome::TOOL_OPTIONS)
-                .frame(bar(t.surface_1))
-                .show(ui, |ui| tool_options(ui, &mut self.st, &t));
-        }
+        egui::Panel::top("header")
+            .exact_size(chrome::HEADER)
+            .frame(
+                Frame::new()
+                    .fill(t.surface_0)
+                    .inner_margin(Margin::symmetric(8, 0)),
+            )
+            .show_separator_line(false)
+            .show(ui, |ui| header(ui, &mut self.st, &t));
+        egui::Panel::top("tab-row")
+            .exact_size(chrome::TAB_ROW)
+            .frame(
+                Frame::new()
+                    .fill(t.surface_0)
+                    .inner_margin(Margin::symmetric(8, 0)),
+            )
+            .show_separator_line(false)
+            .show(ui, |ui| tab_row(ui, &mut self.st, &t));
+        egui::Panel::top("tool-options")
+            .exact_size(chrome::TOOL_OPTIONS)
+            .frame(
+                Frame::new()
+                    .fill(t.surface_1)
+                    .inner_margin(Margin::symmetric(8, 0)),
+            )
+            .show(ui, |ui| tool_options(ui, &mut self.st, &t));
         egui::Panel::bottom("status")
             .exact_size(chrome::STATUS)
-            .frame(bar(t.surface_0))
-            .show(ui, |ui| shell::status_bar(ui, &mut self.st, &t));
-        if !focus {
-            egui::Panel::left("toolbar")
-                .exact_size(chrome::TOOLBAR)
-                .resizable(false)
-                .frame(
-                    Frame::new()
-                        .fill(t.surface_0)
-                        .inner_margin(Margin::symmetric(4, 4)),
-                )
-                .show(ui, |ui| shell::toolbar(ui, &mut self.st, &t));
-        }
+            .frame(
+                Frame::new()
+                    .fill(t.surface_0)
+                    .inner_margin(Margin::symmetric(8, 0)),
+            )
+            .show(ui, |ui| status_bar(ui, &mut self.st, &t));
+        let show_toolbar = matches!(
+            self.st.workspace,
+            Workspace::Impose | Workspace::Pages | Workspace::Output
+        );
+        egui::Panel::left("toolbar")
+            .exact_size(chrome::TOOLBAR)
+            .resizable(false)
+            .frame(
+                Frame::new()
+                    .fill(t.surface_0)
+                    .inner_margin(Margin::symmetric(4, 4)),
+            )
+            .show(ui, |ui| toolbar(ui, &mut self.st, &t, show_toolbar));
         egui::CentralPanel::default()
             .frame(Frame::new().fill(t.surface_0).inner_margin(Margin::same(0)))
             .show(ui, |ui| self.workspace_area(ui, &t));
 
-        shell::toasts(&ctx, &mut self.st);
-        shell::settings_window(&ctx, &mut self.st);
-        crate::pages::move_dialog(&ctx, &mut self.st);
         if let Some(cmd) = palette::show(&ctx, &mut self.st) {
             self.st.cmds.push(cmd);
         }
@@ -163,16 +142,14 @@ impl App {
 
     fn workspace_area(&mut self, ui: &mut Ui, t: &Tokens) {
         let ws = self.st.workspace;
-        if self.st.focus_mode {
-            // Focus mode hides the docks and shows only the main panel of the workspace.
-            let mut panel = panels::main_panel(ws);
-            Frame::new()
-                .fill(t.surface_1)
-                .show(ui, |ui| Viewer { st: &mut self.st }.ui(ui, &mut panel));
+        if ws.is_empty_state() {
+            empty_state(ui, ws, t);
             return;
         }
         let activate = self.st.activate.take();
-        let dock = &mut self.docks[ws.index()];
+        let Some(dock) = self.docks[ws.index()].as_mut() else {
+            return;
+        };
         if let Some(panel) = activate
             && let Some(path) = dock.find_tab(&panel)
         {
@@ -243,7 +220,6 @@ impl App {
         if f6 || f6_back {
             self.cycle_region(ctx, f6_back);
         }
-        // Workspaces: Ctrl+Alt+1 .. 7 (`shell.md` 4.2).
         for (i, ws) in Workspace::ALL.into_iter().enumerate() {
             let key = [
                 Key::Num1,
@@ -254,7 +230,7 @@ impl App {
                 Key::Num6,
                 Key::Num7,
             ][i];
-            if ctx.input_mut(|inp| inp.consume_key(Modifiers::COMMAND | Modifiers::ALT, key)) {
+            if ctx.input_mut(|inp| inp.consume_key(Modifiers::COMMAND, key)) {
                 self.st.cmds.push(Cmd::Workspace(ws));
             }
         }
@@ -264,39 +240,6 @@ impl App {
                 if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, key)) {
                     self.st.canvas.tool = tool;
                 }
-            }
-            // View modes `1` .. `7` and the sheet keys without a text focus.
-            for (i, mode) in crate::view::ViewMode::ALL.into_iter().enumerate() {
-                let key = [
-                    Key::Num1,
-                    Key::Num2,
-                    Key::Num3,
-                    Key::Num4,
-                    Key::Num5,
-                    Key::Num6,
-                    Key::Num7,
-                ][i];
-                if mode != crate::view::ViewMode::Separations
-                    && ctx.input_mut(|inp| inp.consume_key(Modifiers::NONE, key))
-                {
-                    self.st
-                        .cmds
-                        .push(Cmd::Menu(leak_mode_id(mode), 0));
-                }
-            }
-            for (key, id) in [
-                (Key::PageDown, "sheet.next"),
-                (Key::PageUp, "sheet.previous"),
-                (Key::Home, "sheet.first"),
-                (Key::End, "sheet.last"),
-                (Key::F, "sheet.flip"),
-            ] {
-                if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, key)) {
-                    self.st.cmds.push(Cmd::Menu(id, 0));
-                }
-            }
-            if ctx.input_mut(|i| i.consume_key(Modifiers::SHIFT, Key::Space)) {
-                self.st.cmds.push(Cmd::Menu("view.focus_mode", 0));
             }
             if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
                 self.st.shown_source = None;
@@ -351,30 +294,10 @@ impl App {
         match cmd {
             Cmd::Workspace(ws) => {
                 st.workspace = ws;
-                let doc = st.doc;
-                st.doc_workspace[doc] = ws;
                 if ws == Workspace::Pages && st.selection.ctx != Ctx::Page {
                     st.select_page(st.selection.page);
                 }
-                if ws == Workspace::Marks {
-                    st.selection.ctx = Ctx::Mark;
-                    st.library_tab = 1;
-                } else if ws == Workspace::Start {
-                    st.library_tab = 0;
-                }
                 st.canvas.fit = true;
-            }
-            Cmd::SwitchDoc(i) => {
-                st.doc = i;
-                st.workspace = st.doc_workspace[i];
-            }
-            Cmd::Menu(id, arg) => menu::run(st, id, arg),
-            Cmd::OpenMoveDialog => {
-                st.workspace = Workspace::Pages;
-                st.move_dialog = Some(crate::state::MoveDialog {
-                    page: st.selection.page,
-                    target: String::new(),
-                });
             }
             Cmd::ToggleTheme => st.theme = st.theme.toggled(),
             Cmd::Export => {
@@ -424,8 +347,6 @@ impl App {
                 st.select_sheet(next);
             }
             Cmd::NewJob => {
-                st.doc = 1;
-                st.doc_workspace[1] = Workspace::Start;
                 st.workspace = Workspace::Start;
                 st.quick = crate::state::QuickStart::default();
             }
@@ -434,7 +355,7 @@ impl App {
                 st.selection = crate::model::Selection::default();
                 st.workspace = Workspace::Impose;
                 st.canvas.fit = true;
-                st.notice = Some(texts::ADOPTED.s().to_owned());
+                st.notice = Some(texts::ADOPTED.to_owned());
             }
             Cmd::OpenRecent(i) => {
                 if i == 0 {
@@ -477,7 +398,7 @@ impl App {
             }
             CheckTarget::SpotColor => {
                 st.set_ctx(Ctx::Job);
-                st.notice = Some(texts::SPOT_NOTICE.s().to_owned());
+                st.notice = Some(texts::SPOT_NOTICE.to_owned());
             }
         }
     }
@@ -520,13 +441,359 @@ fn dock_style(style: &mut Style, t: &Tokens) {
     style.tab.hovered.outline_color = t.border;
 }
 
+fn landmark(ui: &mut Ui, st: &mut State, region: Region, rect: Rect) {
+    let id = egui::Id::unique(("landmark", region));
+    let response = ui.interact(rect, id, Sense::focusable_noninteractive());
+    response.widget_info(|| WidgetInfo::labeled(Role::Region, true, texts::region_name(region)));
+    st.regions_now.push((region, id));
+}
+
+fn menu_item(ui: &mut Ui, label: &str, shortcut: &str, enabled: bool) -> bool {
+    let mut button = egui::Button::new(label);
+    if !shortcut.is_empty() {
+        button = button.shortcut_text(shortcut);
+    }
+    let clicked = ui.add_enabled(enabled, button).clicked();
+    if clicked {
+        ui.close();
+    }
+    clicked
+}
+
+fn header(ui: &mut Ui, st: &mut State, t: &Tokens) {
+    landmark(ui, st, Region::Header, ui.max_rect());
+    ui.horizontal_centered(|ui| {
+        egui::MenuBar::new().ui(ui, |ui| {
+            ui.menu_button(texts::MENU_FILE, |ui| {
+                if menu_item(ui, texts::CMD_NEW, texts::SC_NEW, true) {
+                    st.cmds.push(Cmd::NewJob);
+                }
+                if menu_item(ui, texts::MENU_OPEN_SAMPLE, "", true) {
+                    st.cmds.push(Cmd::Adopt);
+                }
+                menu_item(ui, texts::MENU_OPEN, texts::SC_OPEN, false);
+                menu_item(ui, texts::MENU_SAVE, texts::SC_SAVE, false);
+                ui.separator();
+                if menu_item(ui, texts::CMD_EXPORT, texts::SC_EXPORT, true) {
+                    st.cmds.push(Cmd::Export);
+                }
+                ui.separator();
+                if menu_item(ui, texts::MENU_QUIT, "", true) {
+                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            });
+            ui.menu_button(texts::MENU_EDIT, |ui| {
+                if menu_item(ui, texts::CMD_UNDO, texts::SC_UNDO, st.fields.can_undo()) {
+                    st.cmds.push(Cmd::Undo);
+                }
+                if menu_item(ui, texts::CMD_REDO, texts::SC_REDO, st.fields.can_redo()) {
+                    st.cmds.push(Cmd::Redo);
+                }
+                ui.separator();
+                for name in [texts::MENU_CUT, texts::MENU_COPY, texts::MENU_PASTE] {
+                    menu_item(ui, name, "", false);
+                }
+            });
+            ui.menu_button(texts::MENU_JOB, |ui| {
+                for name in [texts::MENU_JOB_PROPERTIES, texts::MENU_ADD_SOURCE] {
+                    menu_item(ui, name, "", false);
+                }
+            });
+            ui.menu_button(texts::MENU_PAGES, |ui| {
+                for name in [texts::MENU_ASSIGN, texts::MENU_ROTATE] {
+                    menu_item(ui, name, "", false);
+                }
+            });
+            ui.menu_button(texts::MENU_SHEET, |ui| {
+                if menu_item(ui, texts::CMD_NEXT_SHEET, "", true) {
+                    st.cmds.push(Cmd::StepSheet(1));
+                }
+                if menu_item(ui, texts::CMD_PREVIOUS_SHEET, "", true) {
+                    st.cmds.push(Cmd::StepSheet(-1));
+                }
+                ui.separator();
+                for sheet in 0..sample::SHEET_COUNT {
+                    if menu_item(ui, &texts::sheet_title(sheet), "", true) {
+                        st.cmds.push(Cmd::SelectSheet(sheet));
+                    }
+                }
+                ui.separator();
+                menu_item(ui, texts::MENU_ADD_SHEET, "", false);
+            });
+            ui.menu_button(texts::MENU_MARKS, |ui| {
+                for name in [texts::MENU_MARK_SET, texts::MENU_ADD_MARK] {
+                    menu_item(ui, name, "", false);
+                }
+            });
+            ui.menu_button(texts::MENU_VIEW, |ui| {
+                if menu_item(ui, &texts::theme_title(st.theme), "", true) {
+                    st.cmds.push(Cmd::ToggleTheme);
+                }
+                if menu_item(ui, texts::CMD_ZOOM_FIT, texts::SC_ZOOM_FIT, true) {
+                    st.cmds.push(Cmd::ZoomFit);
+                }
+                ui.separator();
+                for (name, side) in [
+                    (texts::CMD_SIDE_FRONT, crate::model::SideView::Front),
+                    (texts::CMD_SIDE_BACK, crate::model::SideView::Back),
+                    (texts::CMD_SIDE_BOTH, crate::model::SideView::Both),
+                ] {
+                    if menu_item(ui, name, "", true) {
+                        st.cmds.push(Cmd::Side(side));
+                    }
+                }
+                ui.separator();
+                if menu_item(ui, texts::MENU_PALETTE, texts::SC_PALETTE, true) {
+                    st.cmds.push(Cmd::OpenPalette);
+                }
+            });
+            ui.menu_button(texts::MENU_WINDOW, |ui| {
+                for (i, ws) in Workspace::ALL.into_iter().enumerate() {
+                    if menu_item(ui, texts::workspace_name(ws), texts::SC_WORKSPACES[i], true) {
+                        st.cmds.push(Cmd::Workspace(ws));
+                    }
+                }
+                ui.separator();
+                for panel in [
+                    PanelId::Inspector,
+                    PanelId::Checks,
+                    PanelId::Structure,
+                    PanelId::SheetBar,
+                    PanelId::Tasks,
+                ] {
+                    if menu_item(ui, texts::panel_title(panel), "", true) {
+                        st.cmds.push(Cmd::ShowPanel(panel));
+                    }
+                }
+            });
+            ui.menu_button(texts::MENU_AUTOMATION, |ui| {
+                for name in [texts::MENU_HOTFOLDER, texts::MENU_PROCESSES] {
+                    menu_item(ui, name, "", false);
+                }
+            });
+            ui.menu_button(texts::MENU_HELP, |ui| {
+                for name in [texts::MENU_MANUAL, texts::MENU_ABOUT] {
+                    menu_item(ui, name, "", false);
+                }
+            });
+        });
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.label(
+                RichText::new(texts::PROTOTYPE_TAG)
+                    .size(size::SM)
+                    .color(t.text_secondary),
+            );
+        });
+    });
+}
+
+fn tab_row(ui: &mut Ui, st: &mut State, t: &Tokens) {
+    let width = ui.available_width();
+    let compact = width < 1300.0;
+    ui.horizontal_centered(|ui| {
+        ui.spacing_mut().item_spacing.x = space::S1;
+        // Document tabs.
+        for (i, name) in texts::DOC_TABS.iter().enumerate() {
+            let changed = i == 0;
+            let active = st.doc == i;
+            let label = if changed {
+                format!("{name} ●")
+            } else {
+                (*name).to_owned()
+            };
+            let galley = ui.painter().layout_no_wrap(
+                label.clone(),
+                FontId::proportional(size::MD),
+                if active {
+                    t.text_primary
+                } else {
+                    t.text_secondary
+                },
+            );
+            let (rect, response) =
+                ui.allocate_exact_size(vec2(galley.size().x + 24.0, 28.0), Sense::click());
+            let accessible = texts::doc_tab_name(name, changed);
+            response
+                .widget_info(|| WidgetInfo::selected(Role::Tab, true, active, accessible.clone()));
+            let fill = if active {
+                t.surface_1
+            } else if response.hovered() {
+                t.surface_2
+            } else {
+                Color32::TRANSPARENT
+            };
+            ui.painter().rect_filled(
+                rect,
+                CornerRadius {
+                    nw: 6,
+                    ne: 6,
+                    sw: 0,
+                    se: 0,
+                },
+                fill,
+            );
+            ui.painter().galley(
+                rect.center() - galley.size() / 2.0,
+                galley,
+                if active {
+                    t.text_primary
+                } else {
+                    t.text_secondary
+                },
+            );
+            if response.clicked() {
+                if i == 0 {
+                    st.doc = 0;
+                } else {
+                    st.notice = Some(texts::recent_not_loaded(name));
+                }
+            }
+        }
+        if widgets::icon_button(ui, Icon::Plus, texts::NEW_TAB, texts::NEW_TAB_TIP).clicked() {
+            st.cmds.push(Cmd::NewJob);
+        }
+        ui.add_space(if compact { space::S2 } else { space::S4 });
+        // Workspaces.
+        for ws in Workspace::ALL {
+            let active = st.workspace == ws;
+            let name = texts::workspace_name(ws);
+            let galley = ui.painter().layout_no_wrap(
+                name.to_owned(),
+                if active {
+                    tokens::semibold_font(size::MD)
+                } else {
+                    FontId::proportional(size::MD)
+                },
+                if active { t.accent } else { t.text_primary },
+            );
+            let pad = if compact { 14.0 } else { 20.0 };
+            let (rect, response) =
+                ui.allocate_exact_size(vec2(galley.size().x + pad, 30.0), Sense::click());
+            response.widget_info(|| {
+                WidgetInfo::selected(Role::Tab, true, active, texts::workspace_tab_name(name))
+            });
+            if response.hovered() && !active {
+                ui.painter()
+                    .rect_filled(rect, CornerRadius::same(radius::FIELD), t.surface_2);
+            }
+            ui.painter().galley(
+                rect.center() - galley.size() / 2.0,
+                galley,
+                if active { t.accent } else { t.text_primary },
+            );
+            if active {
+                ui.painter().line_segment(
+                    [
+                        rect.left_bottom() + vec2(4.0, -1.0),
+                        rect.right_bottom() + vec2(-4.0, -1.0),
+                    ],
+                    Stroke::new(2.0, t.accent),
+                );
+            }
+            if response.clicked() {
+                st.cmds.push(Cmd::Workspace(ws));
+            }
+        }
+        // Right side.
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if widgets::primary_button(ui, texts::EXPORT_BUTTON).clicked() {
+                st.cmds.push(Cmd::Export);
+            }
+            ui.add_space(space::S2);
+            let (w, warnings) = (
+                CHECKS
+                    .iter()
+                    .filter(|c| c.severity == crate::model::Severity::Warning)
+                    .count(),
+                CHECKS.len(),
+            );
+            let _ = w;
+            let badge_text = format!("⚠ {warnings}");
+            let badge = ui.add(
+                egui::Button::new(RichText::new(&badge_text).color(t.warning))
+                    .fill(t.surface_2)
+                    .min_size(vec2(0.0, 24.0)),
+            );
+            badge.widget_info(|| {
+                WidgetInfo::labeled(Role::Button, true, texts::checks_badge_name(warnings))
+            });
+            if badge.on_hover_text(texts::CHECKS_BADGE_TIP).clicked() {
+                st.cmds.push(Cmd::ShowPanel(PanelId::Checks));
+            }
+            ui.add_space(space::S2);
+            if widgets::icon_button(ui, Icon::Redo, texts::CMD_REDO, texts::CMD_REDO).clicked()
+                && st.fields.can_redo()
+            {
+                st.cmds.push(Cmd::Redo);
+            }
+            if widgets::icon_button(ui, Icon::Undo, texts::CMD_UNDO, texts::CMD_UNDO).clicked()
+                && st.fields.can_undo()
+            {
+                st.cmds.push(Cmd::Undo);
+            }
+            ui.add_space(space::S2);
+            search_button(ui, st, t, compact);
+        });
+    });
+}
+
+fn search_button(ui: &mut Ui, st: &mut State, t: &Tokens, compact: bool) {
+    let width = if compact { 150.0 } else { 240.0 };
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 26.0), Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, texts::PALETTE_OPEN));
+    let response = response.on_hover_text(texts::PALETTE_OPEN);
+    let fill = if response.hovered() {
+        t.surface_3
+    } else {
+        t.surface_2
+    };
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same(radius::FIELD), fill);
+    ui.painter().rect_stroke(
+        rect,
+        CornerRadius::same(radius::FIELD),
+        Stroke::new(1.0, t.border_strong),
+        egui::StrokeKind::Inside,
+    );
+    icons::paint(
+        ui.painter(),
+        Icon::Search,
+        Rect::from_center_size(rect.left_center() + vec2(14.0, 0.0), vec2(14.0, 14.0)),
+        t.text_secondary,
+        1.5,
+    );
+    ui.painter().text(
+        rect.left_center() + vec2(28.0, 0.0),
+        Align2::LEFT_CENTER,
+        if compact {
+            texts::SEARCH_SHORT
+        } else {
+            texts::SEARCH_PLACEHOLDER
+        },
+        FontId::proportional(size::SM),
+        t.text_secondary,
+    );
+    if !compact {
+        ui.painter().text(
+            rect.right_center() - vec2(8.0, 0.0),
+            Align2::RIGHT_CENTER,
+            texts::SC_PALETTE,
+            FontId::proportional(size::SM),
+            t.text_secondary,
+        );
+    }
+    if response.clicked() {
+        st.cmds.push(Cmd::OpenPalette);
+    }
+}
+
 fn tool_options(ui: &mut Ui, st: &mut State, t: &Tokens) {
     if !matches!(
         st.workspace,
         Workspace::Impose | Workspace::Pages | Workspace::Output
     ) {
         ui.horizontal_centered(|ui| {
-            ui.label(widgets::secondary(ui, texts::NO_TOOL_OPTIONS.s()));
+            ui.label(widgets::secondary(ui, texts::NO_TOOL_OPTIONS));
         });
         return;
     }
@@ -536,21 +803,21 @@ fn tool_options(ui: &mut Ui, st: &mut State, t: &Tokens) {
             Tool::Select => {
                 ui.add_enabled_ui(false, |ui| {
                     for (icon, name) in [
-                        (Icon::AlignLeft, texts::ALIGN_LEFT.s()),
-                        (Icon::AlignCenter, texts::ALIGN_CENTER.s()),
-                        (Icon::Distribute, texts::DISTRIBUTE.s()),
+                        (Icon::AlignLeft, texts::ALIGN_LEFT),
+                        (Icon::AlignCenter, texts::ALIGN_CENTER),
+                        (Icon::Distribute, texts::DISTRIBUTE),
                     ] {
-                        widgets::icon_button(ui, icon, name, texts::NEEDS_MULTI.s());
+                        widgets::icon_button(ui, icon, name, texts::NEEDS_MULTI);
                     }
                 });
-                ui.label(widgets::secondary(ui, texts::NEEDS_MULTI.s()));
+                ui.label(widgets::secondary(ui, texts::NEEDS_MULTI));
                 ui.separator();
                 let snap = widgets::icon_button_sized(
                     ui,
                     Icon::Snap,
                     16.0,
-                    texts::SNAP.s(),
-                    texts::SNAP_TIP.s(),
+                    texts::SNAP,
+                    texts::SNAP_TIP,
                     st.canvas.snap,
                 );
                 if snap.clicked() {
@@ -559,13 +826,13 @@ fn tool_options(ui: &mut Ui, st: &mut State, t: &Tokens) {
                 ui.label(widgets::secondary(
                     ui,
                     if st.canvas.snap {
-                        texts::SNAP_ON.s()
+                        texts::SNAP_ON
                     } else {
-                        texts::SNAP_OFF.s()
+                        texts::SNAP_OFF
                     },
                 ));
                 ui.separator();
-                let l = ui.label(widgets::secondary(ui, texts::UNIT.s()));
+                let l = ui.label(widgets::secondary(ui, texts::UNIT));
                 let current = texts::UNITS[st.canvas.unit];
                 let combo = egui::ComboBox::from_id_salt("unit")
                     .selected_text(current)
@@ -576,20 +843,20 @@ fn tool_options(ui: &mut Ui, st: &mut State, t: &Tokens) {
                         }
                     });
                 combo.response.widget_info(|| {
-                    let mut info = WidgetInfo::labeled(Role::ComboBox, true, texts::UNIT.s());
+                    let mut info = WidgetInfo::labeled(Role::ComboBox, true, texts::UNIT);
                     info.current_text_value = Some(current.to_owned());
                     info
                 });
                 let _ = l;
             }
             Tool::Zoom => {
-                if ui.button(texts::CMD_ZOOM_FIT.s()).clicked() {
+                if ui.button(texts::CMD_ZOOM_FIT).clicked() {
                     st.cmds.push(Cmd::ZoomFit);
                 }
-                ui.label(widgets::secondary(ui, texts::ZOOM_HINT.s()));
+                ui.label(widgets::secondary(ui, texts::ZOOM_HINT));
             }
             Tool::Hand => {
-                ui.label(widgets::secondary(ui, texts::HAND_HINT.s()));
+                ui.label(widgets::secondary(ui, texts::HAND_HINT));
             }
             other => {
                 ui.label(widgets::secondary(ui, texts::tool_no_function(other)));
@@ -599,15 +866,160 @@ fn tool_options(ui: &mut Ui, st: &mut State, t: &Tokens) {
     let _ = t;
 }
 
-
-fn leak_mode_id(mode: crate::view::ViewMode) -> &'static str {
-    match mode {
-        crate::view::ViewMode::Sheet => "view.mode.sheet",
-        crate::view::ViewMode::Overview => "view.mode.overview",
-        crate::view::ViewMode::Reader => "view.mode.reader",
-        crate::view::ViewMode::Scheme => "view.mode.scheme",
-        crate::view::ViewMode::OutputPreview => "view.mode.output_preview",
-        crate::view::ViewMode::Separations => "view.mode.separations",
-        crate::view::ViewMode::ThreeD => "view.mode.3d",
+fn toolbar(ui: &mut Ui, st: &mut State, t: &Tokens, visible: bool) {
+    landmark(ui, st, Region::Toolbar, ui.max_rect());
+    if !visible {
+        return;
     }
+    ui.vertical_centered(|ui| {
+        ui.spacing_mut().item_spacing.y = 2.0;
+        for tool in Tool::ALL {
+            let active = st.canvas.tool == tool;
+            let name = texts::tool_name(tool);
+            let tip = texts::tool_tip(tool);
+            let (rect, response) = ui.allocate_exact_size(vec2(32.0, 32.0), Sense::click());
+            let response = response.on_hover_text(tip);
+            response.widget_info(|| {
+                let mut info = WidgetInfo::selected(Role::Button, true, active, name);
+                info.selected = Some(active);
+                info
+            });
+            let fill = if active {
+                t.accent
+            } else if response.hovered() {
+                t.surface_3
+            } else {
+                Color32::TRANSPARENT
+            };
+            ui.painter()
+                .rect_filled(rect, CornerRadius::same(radius::FIELD), fill);
+            icons::paint(
+                ui.painter(),
+                texts::tool_icon(tool),
+                Rect::from_center_size(rect.center(), vec2(20.0, 20.0)),
+                if active { t.on_accent } else { t.text_primary },
+                1.5,
+            );
+            if response.clicked() {
+                st.canvas.tool = tool;
+            }
+        }
+    });
+}
+
+fn status_bar(ui: &mut Ui, st: &mut State, t: &Tokens) {
+    landmark(ui, st, Region::Status, ui.max_rect());
+    let text = |ui: &mut Ui, s: String| {
+        ui.label(RichText::new(s).size(size::SM).color(t.text_secondary));
+    };
+    ui.horizontal_centered(|ui| {
+        ui.spacing_mut().item_spacing.x = space::S4;
+        let message = st
+            .notice
+            .clone()
+            .unwrap_or_else(|| texts::STATUS_HINT.to_owned());
+        let hint = ui.add(
+            egui::Label::new(RichText::new(&message).size(size::SM).color(
+                if st.notice.is_some() {
+                    t.info
+                } else {
+                    t.text_secondary
+                },
+            ))
+            .truncate(),
+        );
+        hint.widget_info(|| WidgetInfo::labeled(Role::Label, true, message.clone()));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let tasks = if st.tasks.is_empty() {
+                texts::TASKS_NONE.to_owned()
+            } else {
+                texts::tasks_running(st.tasks.len())
+            };
+            text(ui, texts::background_tasks(&tasks));
+            text(ui, texts::SOURCES_OK.to_owned());
+            status_counts(ui, t);
+            text(ui, texts::status_usage(sample::UTILISATION));
+            text(ui, texts::status_sheets(sample::SHEET_COUNT));
+            text(ui, texts::status_zoom(st.canvas.zoom_percent));
+            let pointer = canvas::pointer_text(st);
+            let (rect, _) = ui.allocate_exact_size(vec2(150.0, 16.0), Sense::hover());
+            ui.painter().text(
+                rect.right_center(),
+                Align2::RIGHT_CENTER,
+                pointer,
+                FontId::proportional(size::SM),
+                t.text_secondary,
+            );
+        });
+    });
+}
+
+fn status_counts(ui: &mut Ui, t: &Tokens) {
+    let warnings = CHECKS
+        .iter()
+        .filter(|c| c.severity == crate::model::Severity::Warning)
+        .count();
+    let infos = CHECKS.len() - warnings;
+    let (rect, response) = ui.allocate_exact_size(vec2(64.0, 16.0), Sense::hover());
+    response.widget_info(|| {
+        WidgetInfo::labeled(
+            Role::Label,
+            true,
+            texts::status_counts_name(warnings, infos),
+        )
+    });
+    let font = FontId::proportional(size::SM);
+    let p = ui.painter();
+    p.text(
+        rect.left_center(),
+        Align2::LEFT_CENTER,
+        format!("⚠ {warnings}"),
+        font.clone(),
+        t.warning,
+    );
+    icons::paint(
+        p,
+        Icon::Info,
+        Rect::from_center_size(rect.left_center() + vec2(40.0, 0.0), vec2(14.0, 14.0)),
+        t.info,
+        1.5,
+    );
+    p.text(
+        rect.left_center() + vec2(50.0, 0.0),
+        Align2::LEFT_CENTER,
+        infos.to_string(),
+        font,
+        t.info,
+    );
+}
+
+fn empty_state(ui: &mut Ui, ws: Workspace, t: &Tokens) {
+    let rect = ui.max_rect();
+    ui.painter()
+        .rect_filled(rect, CornerRadius::ZERO, t.surface_1);
+    ui.ctx().accesskit_node_builder(ui.unique_id(), |n| {
+        n.set_role(Role::Group);
+        n.set_label(texts::workspace_name(ws));
+    });
+    let icon = match ws {
+        Workspace::Marks => Icon::Marks,
+        Workspace::Folds => Icon::Folds,
+        _ => Icon::Automation,
+    };
+    let mut inner = ui.new_child(
+        UiBuilder::new()
+            .max_rect(Rect::from_center_size(rect.center(), vec2(480.0, 220.0)))
+            .layout(Layout::top_down(Align::Center)),
+    );
+    let (icon_rect, _) = inner.allocate_exact_size(vec2(64.0, 64.0), Sense::hover());
+    icons::paint(inner.painter(), icon, icon_rect, t.text_secondary, 2.0);
+    inner.add_space(12.0);
+    inner.label(widgets::strong(texts::NOT_IN_PROTOTYPE_TITLE, size::XL));
+    inner.add_space(4.0);
+    inner.label(widgets::strong(texts::workspace_name(ws), size::LG));
+    inner.add_space(4.0);
+    inner.add(
+        egui::Label::new(RichText::new(texts::empty_purpose(ws)).color(t.text_secondary)).wrap(),
+    );
+    let _ = pos2(0.0, 0.0);
 }

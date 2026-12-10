@@ -49,7 +49,7 @@ pub struct Entry {
     /// Group.
     pub group: Group,
     /// Keyboard shortcut text.
-    pub shortcut: String,
+    pub shortcut: &'static str,
     /// Extra search words.
     pub keywords: &'static str,
     /// What happens.
@@ -59,7 +59,7 @@ pub struct Entry {
 fn entry(
     group: Group,
     title: &str,
-    shortcut: &str,
+    shortcut: &'static str,
     keywords: &'static str,
     cmd: Cmd,
 ) -> Entry {
@@ -67,7 +67,7 @@ fn entry(
         key: format!("{group:?}/{title}"),
         title: title.to_owned(),
         group,
-        shortcut: shortcut.to_owned(),
+        shortcut,
         keywords,
         cmd,
     }
@@ -80,71 +80,71 @@ pub fn entries(st: &State) -> Vec<Entry> {
     let mut out = vec![
         entry(
             Commands,
-            texts::CMD_EXPORT.s(),
-            texts::SC_EXPORT.s(),
+            texts::CMD_EXPORT,
+            texts::SC_EXPORT,
             "ausgeben pdf schreiben",
             Cmd::Export,
         ),
         entry(
             Commands,
-            texts::CMD_UNDO.s(),
-            texts::SC_UNDO.s(),
+            texts::CMD_UNDO,
+            texts::SC_UNDO,
             "zurück",
             Cmd::Undo,
         ),
         entry(
             Commands,
-            texts::CMD_REDO.s(),
-            texts::SC_REDO.s(),
+            texts::CMD_REDO,
+            texts::SC_REDO,
             "wiederherstellen",
             Cmd::Redo,
         ),
         entry(
             Commands,
-            texts::CMD_ZOOM_FIT.s(),
-            texts::SC_ZOOM_FIT.s(),
+            texts::CMD_ZOOM_FIT,
+            texts::SC_ZOOM_FIT,
             "ansicht einpassen",
             Cmd::ZoomFit,
         ),
         entry(
             Commands,
-            texts::CMD_SIDE_FRONT.s(),
+            texts::CMD_SIDE_FRONT,
             "",
             "ansicht",
             Cmd::Side(crate::model::SideView::Front),
         ),
         entry(
             Commands,
-            texts::CMD_SIDE_BACK.s(),
+            texts::CMD_SIDE_BACK,
             "",
             "ansicht",
             Cmd::Side(crate::model::SideView::Back),
         ),
         entry(
             Commands,
-            texts::CMD_SIDE_BOTH.s(),
+            texts::CMD_SIDE_BOTH,
             "",
             "ansicht",
-            Cmd::Side(crate::model::SideView::SideBySide),
+            Cmd::Side(crate::model::SideView::Both),
         ),
         entry(
             Commands,
-            texts::CMD_NEXT_SHEET.s(),
+            texts::CMD_NEXT_SHEET,
             "",
             "bogen weiter",
             Cmd::StepSheet(1),
         ),
         entry(
             Commands,
-            texts::CMD_PREVIOUS_SHEET.s(),
+            texts::CMD_PREVIOUS_SHEET,
             "",
             "bogen zurück",
             Cmd::StepSheet(-1),
         ),
         entry(
             Commands,
-            texts::CMD_NEW.s(),
-            texts::SC_NEW.s(),
+            texts::CMD_NEW,
+            texts::SC_NEW,
             "start schnellstart datei",
             Cmd::NewJob,
         ),
@@ -182,11 +182,10 @@ pub fn entries(st: &State) -> Vec<Entry> {
         ));
     }
     for (i, ws) in Workspace::ALL.into_iter().enumerate() {
-        let sc = texts::sc_workspace(i);
         out.push(entry(
             Workspaces,
             texts::workspace_name(ws),
-            &sc,
+            texts::SC_WORKSPACES[i],
             "arbeitsbereich",
             Cmd::Workspace(ws),
         ));
@@ -372,24 +371,24 @@ pub fn show(ctx: &egui::Context, st: &mut State) -> Option<Cmd> {
                     ui.set_width(WIDTH);
                     ui.ctx().accesskit_node_builder(ui.unique_id(), |n| {
                         n.set_role(Role::Dialog);
-                        n.set_label(texts::PALETTE_NAME.s());
+                        n.set_label(texts::PALETTE_NAME);
                     });
                     let mut query = std::mem::take(&mut st.palette.query);
                     let search = ui.add(
                         TextEdit::singleline(&mut query)
                             .id(Palette::search_id())
-                            .hint_text(texts::PALETTE_HINT.s())
+                            .hint_text(texts::PALETTE_HINT)
                             .font(egui::FontId::proportional(size::LG))
                             .desired_width(f32::INFINITY),
                     );
                     search.widget_info(|| {
                         let mut info =
-                            WidgetInfo::labeled(Role::TextInput, true, texts::PALETTE_SEARCH.s());
+                            WidgetInfo::labeled(Role::TextInput, true, texts::PALETTE_SEARCH);
                         info.current_text_value = Some(query.clone());
                         info
                     });
                     ui.ctx()
-                        .accesskit_node_builder(search.id, |n| n.set_label(texts::PALETTE_SEARCH.s()));
+                        .accesskit_node_builder(search.id, |n| n.set_label(texts::PALETTE_SEARCH));
                     st.palette.query = query;
                     if st.palette.just_opened {
                         search.request_focus();
@@ -402,7 +401,7 @@ pub fn show(ctx: &egui::Context, st: &mut State) -> Option<Cmd> {
                     st.palette.selected = st.palette.selected.min(hits.len().saturating_sub(1));
                     ui.add_space(6.0);
                     if hits.is_empty() {
-                        ui.label(widgets::secondary(ui, texts::PALETTE_EMPTY.s()));
+                        ui.label(widgets::secondary(ui, texts::PALETTE_EMPTY));
                     }
                     ScrollArea::vertical()
                         .max_height(ROW_HEIGHT * 11.0)
@@ -493,7 +492,7 @@ fn row(
             if pinned { Icon::PinFilled } else { Icon::Pin },
             14.0,
             &texts::pin_name(&e.title, pinned),
-            if pinned { texts::UNPIN.s() } else { texts::PIN.s() },
+            if pinned { texts::UNPIN } else { texts::PIN },
             pinned,
         );
         if pin.clicked() {
@@ -501,7 +500,7 @@ fn row(
         }
         if !e.shortcut.is_empty() {
             ui.label(
-                RichText::new(&e.shortcut)
+                RichText::new(e.shortcut)
                     .size(size::SM)
                     .color(t.text_secondary),
             );

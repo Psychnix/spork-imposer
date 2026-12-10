@@ -134,7 +134,7 @@ fn rows(st: &State) -> Vec<Row> {
                     "0°"
                 },
                 Prov::Inherited,
-                texts::SRC_LAYOUT.s(),
+                texts::SRC_LAYOUT,
             ));
             out.push(derived(
                 ctx,
@@ -158,7 +158,7 @@ fn rows(st: &State) -> Vec<Row> {
                 "Anschnitt",
                 st.fields.get((Ctx::Job, "Anschnitt")).committed.clone(),
                 Prov::Inherited,
-                texts::SRC_JOB.s(),
+                texts::SRC_JOB,
             ));
             if front == sample::NO_BLEED_PAGE || back == sample::NO_BLEED_PAGE {
                 out.push(warn_row(
@@ -166,7 +166,7 @@ fn rows(st: &State) -> Vec<Row> {
                         ctx,
                         "Anordnung",
                         "Quelle Anschnitt",
-                        texts::BLEED_MISSING.s(),
+                        texts::BLEED_MISSING,
                         Prov::Computed,
                         "",
                     ),
@@ -225,7 +225,7 @@ fn rows(st: &State) -> Vec<Row> {
                     "Anschnitt",
                     "3 mm",
                     Prov::Computed,
-                    texts::SRC_SOURCE.s(),
+                    texts::SRC_SOURCE,
                 ));
             }
             if page == sample::ROTATED_PAGE && st.fields.page32_rotated {
@@ -270,7 +270,7 @@ fn rows(st: &State) -> Vec<Row> {
                         "Anschnitt",
                         st.fields.get((Ctx::Job, "Anschnitt")).committed.clone(),
                         Prov::Inherited,
-                        texts::SRC_JOB.s(),
+                        texts::SRC_JOB,
                     ));
                 }
             }
@@ -361,22 +361,22 @@ fn path_bar(ui: &mut Ui, st: &mut State) {
     let mut parts: Vec<(String, Ctx)> = vec![(sample::JOB_NAME.to_owned(), Ctx::Job)];
     match sel.ctx {
         Ctx::Job => {}
-        Ctx::Part => parts.push((texts::PART_NAME.s().to_owned(), Ctx::Part)),
-        Ctx::Layout => parts.push((texts::LAYOUT_NAME.s().to_owned(), Ctx::Layout)),
+        Ctx::Part => parts.push((texts::PART_NAME.to_owned(), Ctx::Part)),
+        Ctx::Layout => parts.push((texts::LAYOUT_NAME.to_owned(), Ctx::Layout)),
         Ctx::Sheet | Ctx::Mark => {
-            parts.push((texts::LAYOUT_NAME.s().to_owned(), Ctx::Layout));
+            parts.push((texts::LAYOUT_NAME.to_owned(), Ctx::Layout));
             parts.push((texts::sheet_title(sel.sheet), Ctx::Sheet));
             if sel.ctx == Ctx::Mark {
                 parts.push((texts::ctx_name(Ctx::Mark).to_owned(), Ctx::Mark));
             }
         }
         Ctx::Cell => {
-            parts.push((texts::LAYOUT_NAME.s().to_owned(), Ctx::Layout));
+            parts.push((texts::LAYOUT_NAME.to_owned(), Ctx::Layout));
             parts.push((format!("Bogen {sheet}"), Ctx::Sheet));
             parts.push((format!("Nutzen {}", sel.cell.unwrap_or(0) + 1), Ctx::Cell));
         }
         Ctx::Page => {
-            parts.push((texts::PART_NAME.s().to_owned(), Ctx::Part));
+            parts.push((texts::PART_NAME.to_owned(), Ctx::Part));
             parts.push((format!("Seite {}", sel.page), Ctx::Page));
         }
         Ctx::Output => parts.push((texts::ctx_name(Ctx::Output).to_owned(), Ctx::Output)),
@@ -404,7 +404,7 @@ fn path_bar(ui: &mut Ui, st: &mut State) {
                     WidgetInfo::labeled(
                         Role::Button,
                         true,
-                        format!("{} {name}", texts::PATH_PREFIX.s()),
+                        format!("{} {name}", texts::PATH_PREFIX),
                     )
                 });
                 if response.hovered() {
@@ -435,7 +435,7 @@ fn section_ui(ui: &mut Ui, st: &mut State, section: &'static str, rows: &[Row]) 
         let mut info = WidgetInfo::labeled(
             Role::Button,
             true,
-            format!("{} {section}", texts::SECTION_PREFIX.s()),
+            format!("{} {section}", texts::SECTION_PREFIX),
         );
         info.selected = Some(open);
         info
@@ -477,17 +477,17 @@ fn section_ui(ui: &mut Ui, st: &mut State, section: &'static str, rows: &[Row]) 
 
 fn legend(ui: &mut Ui, t: &tokens::Tokens) {
     ui.separator();
-    ui.label(widgets::strong(texts::LEGEND_TITLE.s(), size::SM));
+    ui.label(widgets::strong(texts::LEGEND_TITLE, size::SM));
     ui.add_space(2.0);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(4.0, 2.0);
-        for (prov, name) in texts::legend() {
+        for (prov, name) in texts::LEGEND {
             let (rect, response) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
             response.widget_info(|| {
                 WidgetInfo::labeled(
                     Role::Label,
                     true,
-                    format!("{} {name}", texts::LEGEND_PREFIX.s()),
+                    format!("{} {name}", texts::LEGEND_PREFIX),
                 )
             });
             widgets::paint_prov_glyph(ui.painter(), rect.center(), prov, t);

@@ -44,7 +44,7 @@ pub fn sources(ui: &mut Ui, _st: &mut State) {
                                     .font(tokens::semibold_font(size::MD)),
                             );
                             ui.label(
-                                egui::RichText::new(texts::SOURCE_OK.s())
+                                egui::RichText::new(texts::SOURCE_OK)
                                     .color(t.success)
                                     .size(size::SM),
                             );
@@ -62,10 +62,10 @@ pub fn sources(ui: &mut Ui, _st: &mut State) {
 fn badges(st: &State, page: u8) -> Vec<(Severity, &'static str)> {
     let mut out = Vec::new();
     if page == NO_BLEED_PAGE {
-        out.push((Severity::Warning, texts::BADGE_NO_BLEED.s()));
+        out.push((Severity::Warning, texts::BADGE_NO_BLEED));
     }
     if page == ROTATED_PAGE && st.fields.page32_rotated {
-        out.push((Severity::Info, texts::BADGE_ROTATED.s()));
+        out.push((Severity::Info, texts::BADGE_ROTATED));
     }
     out
 }
@@ -75,7 +75,7 @@ pub fn grid(ui: &mut Ui, st: &mut State) {
     let t = tokens::current(ui.ctx());
     ui.horizontal(|ui| {
         ui.add_space(8.0);
-        let label = ui.label(widgets::secondary(ui, texts::PREVIEW_SIZE.s()));
+        let label = ui.label(widgets::secondary(ui, texts::PREVIEW_SIZE));
         let slider = ui
             .add(
                 egui::Slider::new(&mut st.grid_size, 64.0..=180.0)
@@ -84,7 +84,7 @@ pub fn grid(ui: &mut Ui, st: &mut State) {
             )
             .labelled_by(label.id);
         slider.widget_info(|| {
-            let mut info = WidgetInfo::labeled(Role::Slider, true, texts::PREVIEW_SIZE.s());
+            let mut info = WidgetInfo::labeled(Role::Slider, true, texts::PREVIEW_SIZE);
             info.value = Some(f64::from(st.grid_size));
             info
         });
@@ -240,12 +240,12 @@ pub fn preview(ui: &mut Ui, st: &mut State) {
         ui.add_space(12.0);
         ui.vertical(|ui| {
             ui.label(widgets::strong(texts::page_title(page), size::LG));
-            ui.label(widgets::secondary(ui, texts::PAGE_FORMAT_LINE.s()));
+            ui.label(widgets::secondary(ui, texts::PAGE_FORMAT_LINE));
             ui.label(widgets::secondary(
                 ui,
                 match sample::cell_of_page(sample::sheet_of_page(page), page) {
                     Some(c) => texts::cell_location(sample::sheet_of_page(page), c),
-                    None => texts::NOT_PLACED.s().to_owned(),
+                    None => texts::NOT_PLACED.to_owned(),
                 },
             ));
             for (severity, text) in badges(st, page) {
@@ -308,6 +308,3 @@ pub fn list(ui: &mut Ui, st: &mut State) {
             }
         });
 }
-
-/// The dialog "Move to …" (U4).
-pub fn move_dialog(_ctx: &egui::Context, _st: &mut State) {}
