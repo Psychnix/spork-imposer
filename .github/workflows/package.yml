@@ -195,6 +195,24 @@ jobs:
           "$spork" --no-user-library impose --template template.booklet-saddle "$pdf" -o smoke/
           ls -l smoke
           "./$PKG/spork-app$exe" --check "$pdf"
+      # The shell is what spork-app starts. It writes how long each start-up phase took and
+      # closes after the first frame (docs/specs/ui/shell.md 2.1). The runners have no graphics
+      # card, so the values are an upper bound; the file goes to the summary and into the package.
+      - name: Shell start-up report
+        timeout-minutes: 4
+        continue-on-error: ${{ runner.os != 'Linux' }}
+        run: |
+          exe=
+          if [ "$RUNNER_OS" = Windows ]; then exe=.exe; fi
+          report="$PWD/$PKG/startup-report.json"
+          mkdir -p startup-config
+          args=(--startup-report "$report" --config-dir "$PWD/startup-config" --lang en)
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a -s "-screen 0 1920x1080x24" "./$PKG/spork-app$exe" "${args[@]}"
+          else
+            "./$PKG/spork-app$exe" "${args[@]}"
+          fi
+          cat "$report"
       - name: Headless measurement, egui
         timeout-minutes: 4
         continue-on-error: ${{ runner.os != 'Linux' }}
@@ -220,6 +238,12 @@ jobs:
         if: always()
         run: |
           {
+            if [ -f "$PKG/startup-report.json" ]; then
+              echo "### Shell start-up ${{ matrix.name }} (runner without graphics card, upper bound)"
+              echo '```json'
+              cat "$PKG/startup-report.json"
+              echo '```'
+            fi
             echo "### Spike-Messung ${{ matrix.name }} (CI-Rechner ohne Grafikkarte, nur Untergrenze)"
             echo '```'
             cat bench-*.log 2>/dev/null | grep -E '^(SPIKE-RESULT|Erstes|Worker|Alle|Pan/Zoom)' || echo "keine Messwerte"
