@@ -131,7 +131,12 @@ impl WindowState {
 
     /// Takes over what the window reports. A maximised window keeps the geometry of the
     /// normal window. Returns whether the state changed.
-    pub fn update(&mut self, info: &ViewportInfo) -> bool {
+    ///
+    /// The window reports its rectangles in egui points, which the interface scale
+    /// (`zoom`, egui's zoom factor) stretches; the builder that restores them takes points
+    /// without it. They are converted here, so a window at 125 % keeps its size and place
+    /// from one start to the next.
+    pub fn update(&mut self, info: &ViewportInfo, zoom: f32) -> bool {
         let before = self.clone();
         let maximized = info.maximized.unwrap_or(false);
         let fullscreen = info.fullscreen.unwrap_or(false);
@@ -140,10 +145,12 @@ impl WindowState {
         if !maximized
             && !fullscreen
             && !minimized
+            && zoom.is_finite()
+            && zoom > 0.0
             && let (Some(inner), Some(outer)) = (info.inner_rect, info.outer_rect)
         {
-            let (x, y) = (outer.min.x, outer.min.y);
-            let (w, h) = (inner.width(), inner.height());
+            let (x, y) = (outer.min.x * zoom, outer.min.y * zoom);
+            let (w, h) = (inner.width() * zoom, inner.height() * zoom);
             if sane(x, -LIMIT, LIMIT).is_some()
                 && sane(y, -LIMIT, LIMIT).is_some()
                 && w >= MIN_SIZE[0]
@@ -252,26 +259,52 @@ mod tests {
     #[test]
     fn moving_and_resizing_updates_the_state() {
         let mut s = WindowState::default();
-        assert!(s.update(&info(100.0, 60.0, 1200.0, 800.0, false)));
+        assert!(s.update(&info(100.0, 60.0, 1200.0, 800.0, false), 1.0));
         assert_eq!((s.x, s.y), (Some(100.0), Some(60.0)));
         assert_eq!((s.width, s.height), (1200.0, 800.0));
-        assert!(!s.update(&info(100.0, 60.0, 1200.0, 800.0, false)));
+        assert!(!s.update(&info(100.0, 60.0, 1200.0, 800.0, false), 1.0));
     }
 
     #[test]
     fn a_maximised_window_keeps_the_geometry_of_the_normal_window() {
         let mut s = WindowState::default();
-        s.update(&info(100.0, 60.0, 1200.0, 800.0, false));
-        assert!(s.update(&info(0.0, 0.0, 1920.0, 1080.0, true)));
+        s.update(&info(100.0, 60.0, 1200.0, 800.0, false), 1.0);
+        assert!(s.update(&info(0.0, 0.0, 1920.0, 1080.0, true), 1.0));
         assert!(s.maximized);
         assert_eq!((s.x, s.y), (Some(100.0), Some(60.0)));
         assert_eq!((s.width, s.height), (1200.0, 800.0));
     }
 
     #[test]
+    fn the_interface_scale_is_taken_out_of_the_reported_geometry() {
+        // A 1440 x 900 window at 125 % reports 1152 x 720 points at (80, 48) -> (100, 60).
+        let mut s = WindowState::default();
+        s.update(&info(80.0, 48.0, 1152.0, 720.0, false), 1.25);
+        assert_eq!((s.width, s.height), (1440.0, 900.0));
+        assert_eq!((s.x, s.y), (Some(100.0), Some(60.0)));
+        // Restoring and reporting again gives the same state: nothing drifts.
+        let again = s.update(&info(80.0, 48.0, 1152.0, 720.0, false), 1.25);
+        assert!(!again);
+        // At 200 % the same window reports 720 x 450, below the minimum in points, but
+        // not in native size.
+        let mut big = WindowState::default();
+        big.update(&info(40.0, 30.0, 720.0, 450.0, false), 2.0);
+        assert_eq!((big.width, big.height), (1440.0, 900.0));
+        assert_eq!((big.x, big.y), (Some(80.0), Some(60.0)));
+    }
+
+    #[test]
+    fn a_zoom_that_is_no_number_changes_nothing() {
+        let mut s = WindowState::default();
+        assert!(!s.update(&info(10.0, 10.0, 1300.0, 800.0, false), f32::NAN));
+        assert!(!s.update(&info(10.0, 10.0, 1300.0, 800.0, false), 0.0));
+        assert_eq!(s, WindowState::default());
+    }
+
+    #[test]
     fn a_window_below_the_minimum_size_is_not_saved() {
         let mut s = WindowState::default();
-        s.update(&info(0.0, 0.0, 300.0, 200.0, false));
+        s.update(&info(0.0, 0.0, 300.0, 200.0, false), 1.0);
         assert_eq!((s.width, s.height), (DEFAULT_SIZE[0], DEFAULT_SIZE[1]));
     }
 }

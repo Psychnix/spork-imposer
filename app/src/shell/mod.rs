@@ -433,7 +433,10 @@ impl eframe::App for ShellApp {
         design::sync(&ctx, &self.connection.state().settings);
         let t = design::current(&ctx);
 
-        if self.window.update(&ctx.input(|i| i.viewport().clone())) {
+        if self
+            .window
+            .update(&ctx.input(|i| i.viewport().clone()), ctx.zoom_factor())
+        {
             self.window_dirty = true;
         }
         self.save_window_state(Some(&ctx), false);
