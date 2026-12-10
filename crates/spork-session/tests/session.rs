@@ -325,6 +325,109 @@ fn set_property_follows_the_file_format() {
     assert!(matches!(err, CommandError::InvalidValue { .. }));
 }
 
+fn set_job(pointer: &str, value: serde_json::Value) -> Command {
+    Command::SetProperty {
+        path: PropertyPath {
+            target: EntityPath::Job,
+            pointer: pointer.into(),
+        },
+        value,
+    }
+}
+
+#[test]
+fn set_property_sets_and_clears_the_data_source() {
+    let mut d = doc();
+    let changes = d
+        .dispatch(set_job(
+            "/data",
+            json!({"path_abs": "/daten/tickets.csv", "format": {"kind": "delimited"}}),
+        ))
+        .unwrap();
+    assert!(changes.settings);
+    assert!(changes.affects(&Slice::Records {
+        start: 0,
+        count: 10
+    }));
+    assert!(changes.affects(&Slice::Job));
+    assert!(!changes.affects(&Slice::Layout { id: id(50) }));
+    assert!(!changes.affects(&Slice::Stats), "follows imposed_changed");
+    assert_eq!(
+        d.job().data.as_ref().unwrap().path_abs,
+        "/daten/tickets.csv"
+    );
+    d.dispatch(set_job("/data/first", json!(3))).unwrap();
+    assert_eq!(d.job().data.as_ref().unwrap().first, 3);
+    let err = d
+        .dispatch(set_job("/data/first", json!("drei")))
+        .unwrap_err();
+    assert!(
+        matches!(
+            err,
+            SessionError::Command(CommandError::InvalidValue { .. })
+        ),
+        "{err:?}"
+    );
+    d.dispatch(set_job("/data", json!(null))).unwrap();
+    assert!(d.job().data.is_none());
+    d.undo().unwrap();
+    assert_eq!(d.job().data.as_ref().unwrap().first, 3);
+}
+
+#[test]
+fn set_property_edits_copies_of_library_assets() {
+    let mut d = doc();
+    let paper = json!({
+        "id": "job.paper-1",
+        "name": "Kopie",
+        "grain": "long",
+        "weight_gsm": 135.0,
+        "thickness": {"kind": "volume", "factor": 0.95},
+        "coating": "coated"
+    });
+    let changes = d
+        .dispatch(set_job("/overrides/papers/job.paper-1", paper.clone()))
+        .unwrap();
+    assert!(changes.settings);
+    let key = AssetId::new("job.paper-1").unwrap();
+    assert_eq!(d.job().overrides.papers[&key].name, "Kopie");
+    d.dispatch(set_job(
+        "/overrides/papers/job.paper-1/weight_gsm",
+        json!(150.0),
+    ))
+    .unwrap();
+    assert_eq!(d.job().overrides.papers[&key].weight_gsm, 150.0);
+
+    // A copy must sit under its own id, and the kinds are fixed.
+    let elsewhere = d.dispatch(set_job("/overrides/papers/job.paper-2", paper.clone()));
+    assert!(
+        matches!(
+            elsewhere,
+            Err(SessionError::Command(CommandError::InvalidValue { .. }))
+        ),
+        "{elsewhere:?}"
+    );
+    let renamed = d.dispatch(set_job("/overrides/papers/job.paper-1/id", json!("job.x")));
+    assert!(renamed.is_err(), "{renamed:?}");
+    let kind = d.dispatch(set_job("/overrides/paperz/job.paper-1", paper));
+    assert!(kind.is_err(), "{kind:?}");
+    let missing = d.dispatch(set_job("/overrides/papers/job.paper-9", json!(null)));
+    assert!(
+        matches!(
+            missing,
+            Err(SessionError::Command(CommandError::NotFound(_)))
+        ),
+        "{missing:?}"
+    );
+
+    d.dispatch(set_job("/overrides/papers/job.paper-1", json!(null)))
+        .unwrap();
+    assert!(d.job().overrides.papers.is_empty());
+    d.undo().unwrap();
+    assert_eq!(d.job().overrides.papers[&key].weight_gsm, 150.0);
+    assert!(validate(d.job()).is_empty(), "{:?}", validate(d.job()));
+}
+
 #[test]
 fn removing_cleans_references_and_the_view() {
     let mut d = doc();

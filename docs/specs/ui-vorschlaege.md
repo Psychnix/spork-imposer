@@ -63,10 +63,10 @@ In der Ansicht „Beide“ haben Vorder- und Rückseite denselben Maßstab und e
 
 ### U3 Herkunft und Zurücksetzen im Inspector (7.6) · mittel
 Das Herkunftssymbol steht in jeder Zeile an derselben Stelle zwischen Beschriftung und Eingabe. `✎` ist eine Schaltfläche (24 × 24 px) mit dem Namen „<Feld> auf Automatik zurücksetzen“. Eine Prüfmeldung zum Feld steht mit Symbol und Text unter dem Feld, getrennt vom Herkunftssymbol. Feldzustände: lesbar, bearbeitbar, Entwurf, ungültig, überschrieben. Bei schmalem Dock steht die Beschriftung über der Eingabe.
-- **Arbeitsschritt:** einen Steg überschreiben und zur Automatik zurückkehren.
-- **Eingabe:** im Feld „Kopfsteg“ `10mm + 2pt` eingeben, Enter, danach `✎` auslösen.
+- **Arbeitsschritt:** einen geerbten Wert überschreiben und zur Automatik zurückkehren.
+- **Eingabe:** im Layout eines Rückstich-Produkts im Feld „Vorfalz“ (`/generator/cell/lip`, sonst von der Bindung geerbt) `10mm + 2pt` eingeben, Enter, danach `✎` auslösen.
 - **Ergebnis:** Das Feld zeigt den gerundeten Wert und `✎`; die Engine speichert den vollen Wert. Zurücksetzen entfernt die Überschreibung und zeigt den wirksamen Wert mit seiner Herkunft (ƒ, ⬡ oder ↳).
-- **Abnahmetest:** Rückgängig stellt die Überschreibung wieder her. Ein ungültiger Ausdruck zeigt den Fehler am Feld, die Vorschau behält den letzten gültigen Wert, `Esc` verwirft den Entwurf. Der Bildschirmleser liest „Kopfsteg, 12 mm, manuell überschrieben“.
+- **Abnahmetest:** Rückgängig stellt die Überschreibung wieder her. Ein ungültiger Ausdruck zeigt den Fehler am Feld, die Vorschau behält den letzten gültigen Wert, `Esc` verwirft den Entwurf. Der Bildschirmleser liest „Vorfalz, 10,7 mm, manuell überschrieben“.
 
 ### U4 Seite im Auftrag und Quellseite unterscheiden (7.4 Seiten) · mittel
 Jede Kachel im Panel „Seiten“ zeigt groß die Seite im Auftrag, darunter Datei, Quellseite und Prüfstatus. Neuer Befehl „Verschieben nach …“ (Move to …) mit Zielposition, auch im Menü „Seiten“.

@@ -44,14 +44,15 @@ Jedes Panel hat dieselben Unterabschnitte, in dieser Reihenfolge:
 | **schreibgeschützt** | Dokument mit `read_only` geöffnet | alle Felder lesbar, nicht editierbar; Hinweisleiste „Schreibgeschützt geöffnet“ |
 
 ### 3.3 Änderungen am Auftrag
-- **Ein Bedienschritt, ein Verlaufsschritt.** Eine Aktion mit mehreren Befehlen sendet `begin_tx` mit Verlaufstext, die Befehle als `dispatch`, dann `commit_tx`. Eine Aktion mit genau einem Befehl sendet nur `dispatch`.
+- **Ein Bedienschritt, ein Verlaufsschritt.** Eine Aktion mit mehreren Befehlen sendet `begin_tx` mit Verlaufstext, die Befehle als `dispatch`, dann `commit_tx`. Eine Aktion mit genau einem Befehl sendet nur `dispatch`. Ausnahme: Nennt eine Panel-Spec für eine Aktion mit einem Befehl einen eigenen Verlaufstext, sendet die App `begin_tx` mit diesem Text, den Befehl und `commit_tx`.
 - **Revision:** Felder und Aktionen setzen `if_revision` auf die Revision des Ausschnitts, aus dem sie angezeigt wurden (bei Transaktionen im `begin_tx`). Bei `stale`: Feld zeigt den neuen Wert, Eingabe bleibt als Entwurf stehen, Hinweis „Der Auftrag hat sich geändert. Eingabe erneut bestätigen.“ (`ui-stale-input`).
 - **Werte, die Ziehen erzeugt** (Zahlenfeld am Label ziehen, Schieberegler), laufen wie Gesten: `begin_tx` beim Start, `dispatch` mit absoluten Werten, `commit_tx` beim Loslassen, `cancel_tx` bei `Esc`.
 - **Neue IDs** erzeugt die App als UUID v7 (`uuid`-Crate). Die Session prüft Eindeutigkeit (`duplicate`).
 - **Neue Verlaufstexte** stehen in `resources/i18n/<lang>/session.ftl` und in `LABEL_KEYS` (`crates/spork-session/src/command.rs`); der Test `every_label_and_error_has_a_text` prüft sie.
 
 ### 3.4 Texte
-- Alle sichtbaren Texte über Fluent (`spork-i18n`). Neue Dateien: `commands.ftl` (Befehle), `ui.ftl` (Shell, gemeinsame Texte), `panels.ftl` (Panels), `inspector.ftl` (Felder). Schlüssel nach Bereich: `cmd-…`, `ui-…` (Fehlertexte der App `ui-error-<name>`), `panel-<id>-…` (`PanelId` aus `shell.md` 3.2), `field-<entity>-<pointer>` (Pointer mit `-` statt `/`, z. B. `field-layout-generator-cell-spine`).
+- Alle sichtbaren Texte über Fluent (`spork-i18n`). Neue Dateien: `commands.ftl` (Befehle), `ui.ftl` (Shell, gemeinsame Texte), `panels.ftl` (Panels), `inspector.ftl` (Felder). Schlüssel nach Bereich: `cmd-…`, `ui-…` (Fehlertexte der App `ui-error-<name>`), `panel-<id>-…` (`PanelId` aus `shell.md` 3.2 unverändert, auch mit `_`, z. B. `panel-fold_editor-…`), `field-<entity>-<pointer>` (Pointer mit `-` statt `/`, z. B. `field-layout-generator-cell-spine`).
+- Gemeinsamer Text für Stellen, deren Anfrage noch fehlt (Lücken in `commands.md` 14, `panels-core.md` 1.3, `panels-domain.md` 1.4, `../engine-backlog.md`): Tooltip `ui-not-available` („In dieser Version noch nicht verfügbar“ / „Not available in this version yet“). Die Stelle ist ausgegraut, bleibt aber fokussierbar, damit der Bildschirmleser den Text liest.
 - UI-Begriffe nach dem Glossar (12.3). Ein neuer Fachbegriff kommt zuerst ins Glossar.
 - Zahlen, Maße und Daten nach Sprache formatiert (7.1 Nr. 16); Maße in der Einheit aus `settings.units`, bei `mm` mit einer Nachkommastelle, `cm` zwei, `in` drei, `pt` einer.
 

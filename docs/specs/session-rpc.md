@@ -40,6 +40,10 @@ Die Befehle aus M2 bleiben (`set_property`, `add_source`, `remove_source`, `add_
 | `apply_suggestion { suggestion }` | übernimmt einen Vorschlag der Auto-Planung (`spork_engine::suggest::apply`) | `history-apply-suggestion` |
 `replace_job` dient „Vorlage anwenden“: Der Client sendet `begin_tx` mit dem Verlaufstext `history-apply-template`, dann `replace_job`, dann `commit_tx`.
 
+**`set_property` auf dem Auftrag** erreicht `meta`, `output`, `exports`, `mark_sets`, `data` und `overrides`; andere Felder des Auftrags ändern die übrigen Befehle (`command-failed` mit `CommandError::NotAProperty`).
+- `/data` mit einer `DataSource` setzt die Datenquelle, `null` entfernt sie; `/data/...` ändert einzelne Felder. Die Datensätze liest danach erst `open_data` (Abschnitt 8).
+- `/overrides/<art>/<id>` mit dem Asset ohne Art-Hülle (z. B. einem `Paper`, so wie es in `job.overrides` steht) legt eine Kopie eines Presets im Auftrag an oder ersetzt sie; `null` entfernt sie (`NotFound`, wenn es sie nicht gibt). Arten: `presses`, `papers`, `sheet_formats`, `fold_schemes`, `mark_defs`, `mark_sets`, `output_profiles`. Eine Kopie steht immer unter ihrer eigenen ID; ein Wert mit anderer `id`, eine Änderung von `/overrides/<art>/<id>/id` oder eine unbekannte Art scheitern mit `InvalidValue`. Eine Kopie verdeckt das Preset der Bibliothek mit derselben ID (Plan 4.7).
+
 ### 4.3 Transaktionen und „Werte des letzten Schritts“
 Unverändert seit M2 (4.9): `begin_tx { label?, if_revision? }`, `commit_tx`, `cancel_tx`, `replace_last { commands, if_revision? }`. Während einer offenen Transaktion scheitern `undo`, `redo`, `goto_history`, `save` und `close` mit `tx-open`. Eine Transaktion gehört dem Client, der sie begonnen hat; schließt er die Verbindung, bricht die Session sie ab.
 
@@ -58,7 +62,7 @@ Unverändert seit M2 (4.9): `begin_tx { label?, if_revision? }`, `commit_tx`, `c
 | `records { start, count }` | Datensätze der Datenquelle (Feldnamen und Werte als Text), nur wenn sie geöffnet ist (Abschnitt 8) |
 
 ### 5.1 Was sich geändert hat
-- **`job_changed { doc, job_id, revision, changes }`** nennt in `changes` die betroffenen Teile des Auftrags (`meta`, `sources`, `pages`, `page_order`, `products`, `layouts`, `layout_order`, `settings`). `Changes::affects(&Slice)` sagt, ob ein Ausschnitt neu geholt werden muss. Abonnements führt der Client: Er hält die Liste seiner sichtbaren Ausschnitte und holt nach jedem Ereignis die betroffenen neu. Die Session führt keine Abonnements.
+- **`job_changed { doc, job_id, revision, changes }`** nennt in `changes` die betroffenen Teile des Auftrags (`meta`, `sources`, `pages`, `page_order`, `products`, `layouts`, `layout_order`, `settings`). `Changes::affects(&Slice)` sagt, ob ein Ausschnitt neu geholt werden muss: `job` bei jeder Änderung, `meta`, `sources`, `products` nach ihrem Feld, `pages` bei geänderten Seiten oder Reihenfolge, `layout { id }` wenn `layouts` die ID nennt, `records` bei `settings` (dazu gehört die Datenquelle), `history` immer; Ausschnitte der Engine nie, sie folgen `imposed_changed`. Abonnements führt der Client: Er hält die Liste seiner sichtbaren Ausschnitte und holt nach jedem Ereignis die betroffenen neu. Die Session führt keine Abonnements.
 - **`imposed_changed { doc, revision, layouts, sheets }`** folgt, sobald das Ergebnis der Engine für diese Revision fertig ist (Abschnitt 6). `layouts` nennt die Layouts, deren Bögen sich geändert haben können; `sheets` ist die neue Gesamtzahl der Bögen. Ausschnitte `imposed`, `sheet`, `stats`, `signature_plan`, `cut_plans`, `gang_plans` und `issues` holt der Client erst nach diesem Ereignis neu, nicht schon nach `job_changed`.
 - Ein Ausschnitt aus einer älteren Revision ist nie falsch, nur alt. Das Panel zeigt ihn weiter, bis der neue da ist; nach 300 ms ohne neuen Stand zeigt es den Hinweis „Vorschau wird aktualisiert“ (U9).
 

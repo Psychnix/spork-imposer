@@ -1149,7 +1149,7 @@
         },
         "settings": {
           "default": false,
-          "description": "Mark sets, output, exports and preset snapshots.",
+          "description": "Mark sets, data source, output, exports and preset snapshots.",
           "type": "boolean"
         },
         "sources": {

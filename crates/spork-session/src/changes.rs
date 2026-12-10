@@ -7,6 +7,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use spork_model::{Job, LayoutId, PageId};
 
+use crate::rpc::Slice;
+
 /// Changed slices of a job.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
@@ -25,7 +27,7 @@ pub struct Changes {
     pub layouts: Vec<LayoutId>,
     /// Order of the layouts.
     pub layout_order: bool,
-    /// Mark sets, output, exports and preset snapshots.
+    /// Mark sets, data source, output, exports and preset snapshots.
     pub settings: bool,
 }
 
@@ -80,9 +82,34 @@ impl Changes {
             layouts,
             layout_order,
             settings: old.mark_sets != new.mark_sets
+                || old.data != new.data
                 || old.output != new.output
                 || old.exports != new.exports
                 || old.overrides != new.overrides,
+        }
+    }
+
+    /// Whether a slice of the job must be fetched again after `job_changed` (spec 5.1). Slices
+    /// of the engine result never are: they follow `imposed_changed`. The history changes with
+    /// every step, also one that leaves the job as it was.
+    #[must_use]
+    pub fn affects(&self, slice: &Slice) -> bool {
+        match slice {
+            Slice::Job => !self.is_empty(),
+            Slice::Meta => self.meta,
+            Slice::Sources => self.sources,
+            Slice::Pages { .. } => !self.pages.is_empty() || self.page_order,
+            Slice::Products => self.products,
+            Slice::Layout { id } => self.layouts.contains(id),
+            Slice::History => true,
+            Slice::Records { .. } => self.settings,
+            Slice::Issues
+            | Slice::Imposed { .. }
+            | Slice::Sheet { .. }
+            | Slice::Stats
+            | Slice::SignaturePlan
+            | Slice::CutPlans
+            | Slice::GangPlans => false,
         }
     }
 }

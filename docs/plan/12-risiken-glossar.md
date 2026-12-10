@@ -180,7 +180,7 @@
 | Inline-Maß | Inline dimension | Bemaßung im Canvas, die sich per Doppelklick als Zahlenfeld bearbeiten lässt |
 | Mitschieben | Push neighbours | Option der freien Montage: angrenzende Nutzen weichen beim Verschieben aus, sodass keine Überlappung entsteht |
 | Raster-Griff | Grid handle | Griff am Blockrahmen eines Rasters; Ziehen fügt Spalten oder Zeilen hinzu oder entfernt sie |
-| Ausgabevorschau | Output preview | Bogen genau so gerendert, wie die Ausgabe-PDF ihn zeigt; die Farbe ist nicht verbindlich |
+| Ausgabevorschau | Output preview | Bogen genau so gerendert, wie die Ausgabe-PDF ihn zeigt: Geometrie exakt, Farbe nur näherungsweise (U9) |
 | Hauptfläche | Main area | Mittlere Zone des Fensters mit dem Hauptpanel des Arbeitsbereichs (Canvas, Ausgabevorschau, Seiten groß); lässt sich nicht schließen |
 | Fokusmodus | Focus mode | Blendet alle Docks aus, sodass nur die Hauptfläche bleibt; `Umschalt+Leertaste` schaltet um |
 | Eigenes Fenster (Popout) | Popout | Panel in einem eigenen Fenster des Systems; schließt man das Fenster, dockt das Panel an seiner letzten Stelle an |
@@ -263,3 +263,26 @@
 | Suchmuster | Finder pattern | Eines der drei Quadrate in den Ecken eines QR-Codes (oben links, oben rechts, unten links); ihre Lage zeigt die Drehung des Codes |
 | Ruhezone | Quiet zone | Heller Rand um einen Barcode oder QR-Code, den Lesegeräte brauchen |
 | Render-Vergleich | Render diff | Test, der eine gerenderte Seite mit einem gespeicherten Referenzbild vergleicht und nur Abweichungen über einer Toleranz meldet |
+| Seitenpool | Page pool | Alle logischen Seiten des Auftrags in ihrer Reihenfolge, unabhängig davon, auf welchem Layout sie stehen |
+| Seitenzuordnung | Page assignment | Regeln je Layout, welche Seiten des Pools in welcher Reihenfolge auf seine Nutzen kommen |
+| Rückenbreite | Spine width | Breite des Buchrückens; fest eingegeben oder automatisch aus Blattzahl und Papierdicke berechnet |
+| Klappen | Flaps | Nach innen gefalzte Verlängerungen eines Umschlags an Vorder- und Rückseite |
+| Lochrand | Hole margin | Abstand der Stanzlöcher von der Bindekante bei Spiral- und Wire-O-Bindung |
+| Ersatzauflösung | Fallback resolution | Auflösung in dpi für ein Bild, das selbst keine nennt; beim Hinzufügen der Quelle festgelegt, Standard 300 dpi |
+| Bogenleiste | Sheet strip | Leiste mit kleinen Vorschaubildern aller Bögen des Auftrags zum Blättern und Springen |
+| Schnellstart | Quick start | Panel, das in wenigen Schritten von der PDF-Datei über Produkt und Vorschlag zum Export führt |
+| Ablagefläche | Drop area | Fläche, auf die der Benutzer Dateien zieht, um sie zu öffnen oder hinzuzufügen |
+| Verdeckt (Asset) | Hidden (asset) | Ein Asset, dessen ID eine höhere Bibliotheksebene ebenfalls hat; wirksam ist das der höheren Ebene |
+| Planobogen | Flat sheet | Ungefalzter Bogen mit der Lage aller Seiten, wie sie das Falzschema vorgibt; auch der Teil eines Produkts, der ungefalzt bleibt |
+| Bibliotheksmarke | Library mark | Marke, die auf eine Markendefinition der Bibliothek verweist; Änderungen im Auftrag stehen als Abweichung darüber |
+| Inline-Marke | Inline mark | Marke, deren ganze Definition im Auftrag steht, ohne Verweis auf die Bibliothek |
+| Auftragskopie | Job copy | Kopie eines Presets der Bibliothek, die im Auftrag liegt und dort geändert wird; das Preset der Bibliothek bleibt unverändert |
+| Lage zum Inhalt | Stacking | Ob eine Marke über oder unter den platzierten Seiten liegt |
+| Datensatz-Navigator | Record navigator | Bedienelement „Datensatz n von N“ zum Blättern durch die Datensätze und Springen zu ihrem Nutzen |
+| Feldstatistik | Field statistics | Je Feld der Datenquelle kürzeste und längste Länge sowie die Zahl leerer und ungültiger Werte |
+| Kalibrier-Assistent | Calibration assistant | Geführter Ablauf der Duplex-Passerkorrektur: Testbogen drucken, Abweichungen messen, Korrektur berechnen |
+| Restabweichung | Residual | Abweichung, die nach der berechneten Passerkorrektur zwischen Vorder- und Rückseite bleibt |
+| Nullpunkt-Blatt | Zero leaf | Blatt einer Sammeleinheit, dessen Seiten der Bundzuwachs nicht verschiebt; die anderen werden relativ dazu verschoben |
+| Exportrevision | Export revision | Stand des Auftrags, aus dem ein Export erzeugt wird; spätere Änderungen fließen nicht mehr ein |
+| Dateiliste | File list | Vorschau der Dateien, die ein Export schreiben wird, mit Namen, Inhalt und Bögen |
+| Schnittbild | Cut diagram | Zeichnung eines Bogens mit den nummerierten Schnitten in ihrer Reihenfolge |

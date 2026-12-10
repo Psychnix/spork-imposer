@@ -18,3 +18,93 @@
 - **Erwartetes Ergebnis:** Jede `Surface` des `ImposedSheet` nennt die Kante des Greiferrands und die Seite der Anlage, wie sie auf dieser Bogenseite im Bogenkoordinatensystem liegen (neue Felder, z. B. `gripper_edge` und `side_lay_edge` vom Typ `spork_geom::Edge`). Die Werte folgen aus `sheet.side_lay` und der Druckart (`WorkStyle::back_transform`): wird der Bogen über die senkrechte Achse gewendet, wechselt die Anlage die Seite; über die waagerechte Achse (Umstülpen, Schön- und Widerdruckmaschine) wechselt die Greiferkante. Das Canvas zeichnet beides nur aus diesen Feldern; die App rechnet keine Druckart nach.
 - **Abnahmetest:** Je Druckart ein Engine-Test mit linker und rechter Anlage, der beide Kanten für Vorder- und Rückseite prüft; dazu ein Golden-Test, dessen JSON die neuen Felder enthält. Die Schema-Datei (`cargo xtask gen-schema`) ist aktualisiert.
 - **Übergang bis dahin:** Das Canvas zeigt die Anlage nur auf der Vorderseite aus `layout.sheet.side_lay` und den Greiferrand unten.
+
+### E2 – Falzschritte einzeln simulieren (`panels-domain.md` PD2)
+- **Status:** offen
+- **Braucht:** M10 (Falzschema-Editor, 3D-Falzvorschau, `panels-domain.md` 4 und 5).
+- **Arbeitsschritt:** Der Benutzer sieht im Falzschema-Editor den Planobogen und spielt die Falzfolge Schritt für Schritt ab.
+- **Eingabe:** ein `FoldScheme` und die Lage des Rückens.
+- **Erwartetes Ergebnis:** `Vec<FoldStep>` mit je Schritt der Falzlinie im Paket vor dem Schritt, den bewegten Zellen und der Richtung (Tal oder Berg); je Zelle nach dem Schritt ihre 2D-Lage, die oben liegende Seite und die Lagennummer. Ungültige Schemata geben denselben `FoldError` wie `simulate`.
+- **Abnahmetest:** Für jedes eingebaute Schema stimmt nach dem letzten Schritt die Lagennummer jeder Zelle mit `FoldCell.leaf` überein, Kopf und Bund mit `simulate`; bei `fold.cross-16` bewegt Schritt 1 genau die Hälfte der Zellen.
+- **Übergang bis dahin:** Der Editor zeigt nur den Endzustand aus `simulate`; die Animation ist ausgegraut (`ui-not-available`).
+
+### E3 – Datensätze vorab prüfen (PD4)
+- **Status:** offen
+- **Braucht:** M10 (Variable Daten, Datensatzprüfung, `panels-domain.md` 3.4).
+- **Arbeitsschritt:** Der Benutzer prüft vor dem Export, ob alle Datensätze in Felder und Barcodes passen.
+- **Eingabe:** ein Auftrag mit geöffneter Datenquelle und variablen Marken.
+- **Erwartetes Ergebnis:** je Feld die kürzeste und längste Länge sowie die Zahl leerer und ungültiger Werte; je variabler Barcode-Marke die Nummern der Datensätze, deren Inhalt die Symbologie nicht kodieren kann. Die Vorlagen werden dafür je Datensatz so ausgewertet wie bei der Komposition.
+- **Abnahmetest:** `fixtures/mock-session/data/tickets.csv` mit einer EAN-13-Marke und einem zusätzlichen Datensatz aus Buchstaben: genau dieser Datensatz wird gelistet; die Zahl leerer Werte stimmt.
+- **Übergang bis dahin:** Die Prüfung ist ausgegraut; Fehler zeigt erst der Export.
+
+### E4 – Datensatz zum Nutzen finden (PD5)
+- **Status:** offen
+- **Braucht:** M10 (Datensatz-Navigator, `panels-domain.md` 3.4).
+- **Arbeitsschritt:** Der Benutzer wählt einen Datensatz und springt zu dem Nutzen, auf dem er gedruckt wird.
+- **Eingabe:** Layout mit variablen Daten, Datensatznummer.
+- **Erwartetes Ergebnis:** `{ sheet, side, slot, piece }` oder `none`; `first` und `count` der Datenbindung werden beachtet.
+- **Abnahmetest:** In `vdp-tickets` liegt Datensatz 7 an der von Hand gerechneten Stelle; eine Nummer größer als `count` ergibt `none`.
+- **Übergang bis dahin:** Der Navigator zeigt den Datensatz, springt aber nicht.
+
+### E5 – Kennzahlen eines vorhandenen Layouts (PD8)
+- **Status:** offen
+- **Braucht:** M10 (Statistik und Kosten, `panels-domain.md` 12).
+- **Arbeitsschritt:** Der Benutzer vergleicht die Kosten des eigenen Layouts mit den Vorschlägen der Auto-Planung.
+- **Eingabe:** Auftrag, Layout, Kostenmodell.
+- **Erwartetes Ergebnis:** `SuggestFigures` und die Kostenaufschlüsselung, berechnet wie bei `suggest()` für denselben Kandidaten, mit Kostengrundlage.
+- **Abnahmetest:** Für `booklet-saddle-16` gleichen die Werte denen des passenden `suggest`-Kandidaten.
+- **Übergang bis dahin:** Das Panel zeigt die Statistik ohne Kosten.
+
+### E6 – Bundzuwachs je Tiefe ausgeben (PD9)
+- **Status:** offen
+- **Braucht:** M10 (Bundzuwachs-Tabelle, `panels-domain.md` 7).
+- **Arbeitsschritt:** Der Benutzer sieht je Sammeleinheit, um wie viel jedes Blatt verschoben wird.
+- **Eingabe:** ein Layout mit Falzbogen und Bundzuwachs.
+- **Erwartetes Ergebnis:** je Sammeleinheit Tiefe, Blatt, Blattdicke, Betrag je Tiefe und Verschiebung je Blatt.
+- **Abnahmetest:** In `sig-creep` gleichen die Beträge `creep::amount`; die Verschiebung am Nullpunkt-Blatt ist 0.
+- **Übergang bis dahin:** Die Tabelle zeigt nur die Einstellungen des Layouts.
+
+### E7 – Alle Dateiarten aus einem Auftragsstand (PD12)
+- **Status:** offen
+- **Braucht:** M10 (Ausgabe, U9, `panels-domain.md` 11).
+- **Arbeitsschritt:** Der Benutzer exportiert Druck-PDF, Schnittdaten und Auftragsdaten in einem Lauf.
+- **Eingabe:** ein Auftrag, dessen `ExportSettings` CIP3 PPF, Schnittdaten CSV, Schnittplan-PDF und XJDF-Paket einschalten.
+- **Erwartetes Ergebnis:** `ExportSettings` hat Felder für diese Arten (Schema mit Migration); `spork impose` schreibt sie aus demselben Auftragsstand wie das Druck-PDF.
+- **Abnahmetest:** Golden-Test: die Dateien gleichen denen von `spork export-data` für denselben Auftrag.
+- **Übergang bis dahin:** Diese Arten gibt es nur über „Daten exportieren“.
+
+### E8 – Ausgabelage mit freiem Winkel (PD13)
+- **Status:** offen
+- **Braucht:** M10 (Ausgabe, `panels-domain.md` 11.3).
+- **Arbeitsschritt:** Der Benutzer dreht die Ausgabeseite um einen beliebigen Winkel.
+- **Eingabe:** `orientation` mit einer Gradzahl.
+- **Erwartetes Ergebnis:** Die Ausgabeseite ist um den Winkel gedreht; ihre Boxen umschließen den gedrehten Bogen.
+- **Abnahmetest:** ein 30°-Fall mit dem QR-Orakel.
+- **Übergang bis dahin:** Das Feld bietet nur 0°, 90°, 180° und 270°.
+
+### E9 – Wirksame Werte je Layout (`panels-core.md` PC5)
+- **Status:** offen
+- **Braucht:** M9 (Inspector `ƒ`, Layout-Liste, `panels-core.md` 5.2.2 und 5.4).
+- **Arbeitsschritt:** Der Benutzer sieht im Inspector neben einem Feld mit `"auto"` (Zeilen, Spalten, Bögen je Sammeleinheit) oder der Drehung `auto_best` den Wert, den die Engine gewählt hat, und in der Layout-Liste die Seitenzahl jedes Layouts.
+- **Eingabe:** Ein Auftrag mit je einem Layout jeder Generatorart, deren Zahlen auf `"auto"` und deren Drehung auf `auto_best` stehen.
+- **Erwartetes Ergebnis:** `ImposedJob.layouts: Vec<ImposedLayoutInfo>` in Layout-Reihenfolge mit `layout`, `rows`, `cols`, `sheets_per_section`, `rotations` (je Nutzenzeile oder Nutzen, wie der Generator sie wählt) und `pages` (Zahl der logischen Seiten, die das Layout platziert). Felder, die eine Generatorart nicht kennt, sind `None`. Die Session gibt den Eintrag als Ausschnitt `layout_info { id }` weiter; das ist eine DTO-Ergänzung in Block B.
+- **Abnahmetest:** Je Generatorart ein Engine-Test: Trägt man die gemeldeten Werte fest ins Layout ein, entstehen dieselben Bögen mit denselben Platzierungen. Dazu ein Golden-Test mit den neuen Feldern; das Schema ist neu erzeugt.
+- **Übergang bis dahin:** Das Feld zeigt „automatisch“ mit `ƒ`, die Layout-Liste „–“ bei den Seiten.
+
+### E10 – Herkunft aus Vorlage (`panels-core.md` PC6)
+- **Status:** offen
+- **Braucht:** M9 (Inspector `⬡`, `panels-core.md` 5.2.3; Vorlage anwenden, L2).
+- **Arbeitsschritt:** Der Benutzer sieht im Inspector, welche Werte aus der Vorlage stammen, mit der der Auftrag angelegt wurde, und kann ein geändertes Feld auf den Wert der Vorlage zurücksetzen.
+- **Eingabe:** Ein Auftrag aus `new_from_template` oder `instantiate_template` mit Parametern; danach einzelne geänderte Felder.
+- **Erwartetes Ergebnis:** `JobMeta.template: Option<TemplateOrigin { id, bindings }>`, gesetzt von `spork_library::instantiate` (`bindings` = die Parameterwerte, mit denen die Vorlage ausgewertet wurde). Neues Feld mit Standard `None`; Dateien ohne das Feld laden unverändert, das Schema ist neu erzeugt. Die Session wertet die Vorlage mit denselben `bindings` erneut aus (L2) und vergleicht Feld für Feld; gleiche Werte tragen `⬡`.
+- **Abnahmetest:** `instantiate` mit Parametern setzt `template` mit genau diesen Werten; Speichern und Laden erhalten es; eine erneute Auswertung mit `bindings` ergibt denselben Auftrag (ohne neue IDs, `SeededIdGen`).
+- **Übergang bis dahin:** Kein Feld trägt „aus Vorlage“; der Inspector zeigt nur `ƒ`, `⬡` aus Preset und `↳`.
+
+### E11 – Schlagwörter in Assets (`panels-core.md` PC7)
+- **Status:** offen
+- **Braucht:** M9 (Bibliothek, `panels-core.md` 7).
+- **Arbeitsschritt:** Der Benutzer vergibt einem Asset Schlagwörter und filtert die Bibliothek danach.
+- **Eingabe:** Ein Asset jeder Art mit den Schlagwörtern „Hausformat“ und „Kunde A“.
+- **Erwartetes Ergebnis:** Jedes Asset hat `tags: Vec<String>` (Standard leer, beim Speichern sortiert und ohne Doppelte). Asset-Dateien ohne das Feld laden unverändert; das Schema ist neu erzeugt. Die Bibliotheksdaten v1 bleiben gültig. Der Filter `tag` in `list_assets` ist danach Session-Arbeit in Block B.
+- **Abnahmetest:** Speichern und Laden je Asset-Art erhalten die Schlagwörter in fester Reihenfolge; eine alte Asset-Datei ohne `tags` lädt mit leerer Liste; `cargo xtask gen-schema --check` ist grün.
+- **Übergang bis dahin:** Die Bibliothek filtert nur über den Suchtext (Name und ID).

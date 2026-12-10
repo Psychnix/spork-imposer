@@ -59,7 +59,7 @@ Bedingungen lassen sich mit `und` verknüpfen; die Tabellen schreiben `writable 
 | `file.export` | Exportieren | `Strg+E` | `doc · no_export` | Ablauf nach `panels-domain.md` 11.4: Prüfung vor dem Export, Ziel, dann `start_task export { doc, profile: job.output.profile, dir }` |
 | `file.export_profile { profile }` | Exportieren mit Profil ▸ | – | `doc · no_export` | Liste aus `list_assets { kind: output_profile }` → wie `file.export` mit diesem Profil |
 | `file.export_proof.reader` / `.scheme` / `.dummy` | Proof exportieren ▸ Leseexemplar, Ausschießmuster, Falzdummy | – | `doc · no_export` | Systemdialog „Speichern“ (PDF) → `start_task export_proof { doc, proof, file }` |
-| `file.export_data.jdf` / `.xjdf` / `.ppf` / `.cut_dxf` / `.cut_svg` / `.cut_csv` / `.report` | Daten exportieren ▸ JDF 1.7, XJDF 2.x, CIP3 PPF, Schnittdaten DXF/SVG/CSV, Auftragsbericht | – | `doc · no_export` | Systemdialog „Speichern“ → `start_task export_data { doc, formats: [<format>], dir: <datei> }`; Formate `jdf`, `xjdf` (Version aus `job.exports.jdf.version`), `ppf`, `cut_dxf`, `cut_svg`, `cut_csv`, `report` |
+| `file.export_data.jdf` / `.xjdf` / `.xjdf_zip` / `.ppf` / `.cut_dxf` / `.cut_svg` / `.cut_csv` / `.cut_plan` / `.report` / `.report_html` | Daten exportieren ▸ JDF 1.7, XJDF 2.x, XJDF-Paket, CIP3 PPF, Schnittdaten DXF/SVG/CSV, Schnittplan (PDF), Auftragsbericht (PDF, HTML) | – | `doc · no_export` | Systemdialog „Speichern“ → `start_task export_data { doc, formats: [<format>], dir: <datei> }`; Formate `jdf`, `xjdf` (Version aus `job.exports.jdf.version`), `xjdf_zip`, `ppf`, `cut_dxf`, `cut_svg`, `cut_csv`, `cut_plan`, `report`, `report_html` |
 | `file.settings` | Einstellungen | `Strg+,` | `always` | Einstellungsseite (`shell.md` 11); auf macOS im App-Menü |
 | `file.quit` | Beenden | `Strg+Q` | `always` | schließt alle Dokumente wie `file.close` (eine Rückfrage für alle ungespeicherten, mit Liste), beendet Worker und App; auf macOS im App-Menü |
 
@@ -158,7 +158,7 @@ Wirkt auf das aktive Layout (`active_layout`) und seine Bogeneinstellungen (`/sh
 | `sheet.fold_scheme` | Falzschema… | – | `gen(signature)` | Arbeitsbereich Falzen, Falzschema-Editor mit dem Schema des Layouts |
 | `sheet.signature_plan` | Signaturplan… | – | `gen(signature)` | Arbeitsbereich Falzen, Signaturplan-Tabelle |
 | `sheet.creep` | Bundzuwachs… | – | `gen(signature)` | Arbeitsbereich Falzen, Bundzuwachs-Tabelle |
-| `sheet.duplex_registration` | Duplex-Passerkorrektur… | – | `layout` | Panel Passer-Kalibrierung (`panels-domain.md` 13) |
+| `sheet.duplex_registration` | Duplex-Passerkorrektur… | – | `layout` | Panel Duplex-Passerkorrektur (`panels-domain.md` 13) |
 | `sheet.reset_overrides` | Überschreibungen zurücksetzen | – | `layout` | `clear_slot_overrides { layout, slots }`; `slots` = ausgewählte Nutzen, sonst alle |
 | `sheet.next` / `sheet.previous` | Nächster/Vorheriger Bogen | `Bild↓` / `Bild↑` | `layout` | `update_view step_sheet { delta: ±1 }` |
 | `sheet.first` / `sheet.last` | Erster/Letzter Bogen | `Pos1` / `Ende` | `layout · no_text_focus` | `update_view first_sheet` / `last_sheet` |
@@ -168,10 +168,10 @@ Wirkt auf das aktive Layout (`active_layout`) und seine Bogeneinstellungen (`/sh
 | ID | Eintrag | Kürzel | Verfügbar | Ausführung |
 |---|---|---|---|---|
 | `marks.apply_set { set }` | Markensatz anwenden ▸ | – | `writable` | Liste aus `list_assets { kind: mark_set }` → `set_property` Job `/mark_sets` (Satz angehängt; schon vorhanden: nichts) |
-| `marks.add.<art>` | Marke hinzufügen ▸ (Gruppen nach 7.7) | – | `layout` | `add_mark { layout, mark }` mit neuer ID; Definition nach `panels-domain.md` 2.4 (eingebaute Marke der Bibliothek oder Vorgabe inline); danach Marke ausgewählt, Inspector-Tab Marke. Arten: `crop`, `bleed`, `fold`, `collating`, `registration`, `center`, `side_lay`, `gripper`, `color_bar`, `sheet_info`, `text`, `numbering`, `barcode`, `shape`, `image`, `pdf`, `cutter_registration` |
+| `marks.add.<art>` | Marke hinzufügen ▸ (Gruppen nach 7.7) | – | `layout` | `add_mark { layout, mark }` mit neuer ID; Definition nach `panels-domain.md` 2.4 (eingebaute Marke der Bibliothek oder Vorgabe inline); bei `registration` zwei Instanzen in einer Transaktion (`history-add-marks`, `panels-domain.md` 2.4.1); danach Marke ausgewählt, Inspector-Tab Marke. Arten: `crop`, `bleed`, `fold`, `collating`, `registration`, `center`, `side_lay`, `gripper`, `color_bar`, `sheet_info`, `text`, `numbering`, `barcode`, `shape`, `image`, `pdf`, `cutter_registration` |
 | `marks.save_set` | Markensatz speichern… | – | `layout` | Seite „Markensatz speichern“ (ID, Name, Ebene; ausgewählte Marken, sonst alle des Layouts) → `save_asset { asset: mark_set, layer }` |
 | `marks.toggle_all` | Alle Marken ein/aus | `Strg+Shift+M` | `doc` | Alias von `view.overlay.marks` (Abschnitt 1; Anzeige, kein Verlaufsschritt) |
-| `marks.stacking.above` / `.below` | Über/unter dem Seiteninhalt anordnen | – | `sel(mark)` | `set_property` Marke `/overrides` mit `stacking` |
+| `marks.stacking.above` / `.below` | Über/unter dem Seiteninhalt anordnen | – | `sel(mark)` | Bibliotheksmarke: `set_property` Marke `/overrides` (ganzer Patch mit `stacking`); Inline-Marke: `/def/def/stacking` (`panels-domain.md` 2.4.2) |
 | `marks.library` | Marken-Bibliothek | – | `always` | Bibliothek zeigen, Tab Marken |
 
 ## 9. Ansicht (`view.*`)
@@ -240,7 +240,7 @@ Alle Hilfe-Befehle sind immer verfügbar.
 Werkzeuge stehen in der Palette unter „Werkzeug: …“.
 
 ## 14. Lücken der Session-Schnittstelle
-Diese Anfragen fehlen in M6b. Sie kommen im genannten Meilenstein in `spork-session` dazu, mit Spec-Abschnitt in `session-rpc.md`, Verlaufstexten DE/EN und Tests. `spork-session` gehört nicht zu den Crates, deren Semantik Block B nicht ändern darf; die Engine bleibt unberührt.
+Diese Anfragen fehlen in M6b. Sie kommen im genannten Meilenstein in `spork-session` dazu, mit Spec-Abschnitt in `session-rpc.md`, Verlaufstexten DE/EN und Tests. `spork-session` gehört nicht zu den Crates, deren Semantik Block B nicht ändern darf. Was Engine, Modell, Komposition oder Exporte brauchen, steht nicht hier, sondern als Anforderung in `../engine-backlog.md` (E1–E11).
 | Nr. | Anfrage | Wirkung | Meilenstein |
 |---|---|---|---|
 | L1 | `assign_pages { doc, layout, sheet, pages, targets, if_revision }`, `swap_slots { doc, layout, sheet, a, b, if_revision }` | Seiten zuweisen und tauschen nach `../canvas.md` Abschnitt 9; ein Verlaufsschritt (`history-assign-pages`, `history-swap-slots`) | M8 |
@@ -248,11 +248,15 @@ Diese Anfragen fehlen in M6b. Sie kommen im genannten Meilenstein in `spork-sess
 | L3 | Aufgabe `pack { doc, file, allow_missing }`; `open { …, unpack_to? }` liest `.sporkpack` | Paket mit Auftrag, Quellen, Datenquelle und eingebetteten Presets schreiben bzw. entpacken und öffnen (Zip-Slip-Schutz, `files.md` 5); neue Fehlercodes `pack-invalid`, `source-missing`, Arbeitsschritt `task-step-pack` | M11 |
 | L4 | `clear_caches { analysis }` | leert den Analyse-Cache der Session (die App leert ihren Kachel-Cache selbst) | M11 |
 | L5 | Anfragen an den Hotfolder-Dienst | `../hotfolder.md` | M12 |
-| L6 | Modul `spork_session::defaults` (kein RPC) | reine Funktionen `layout(kind, job, settings)`, `part(kind)`, `mark(kind)` mit den Vorgaben aus `panels-core.md` 5.5 und `panels-domain.md` 2.4; getestet | M9 |
+| L6 | Modul `spork_session::defaults` (kein RPC) | reine Funktionen `layout(&LayoutDefaults { kind, id, part, job, press, paper, trim })`, `part(kind, id)`, `mark(kind)` mit den Vorgaben aus `panels-core.md` 5.5 und `panels-domain.md` 2.4; getestet | M9 |
 | L7 | Wiederherstellung, Einstellungsfelder, Bibliothek neu laden, Assets importieren/exportieren, Quellen suchen und neu verknüpfen | `files.md` 1.3, Anforderungen A1–A8 | M11 |
 | L8 | Ausschnitt `analysis { source }` → `SourceMeta` und `PreflightReport` der Quelle | Seitenrahmen für Kacheln und Hover-Karte, Formate, Farben und Schriften im Quellen-Panel (`canvas.md` 2, 6) | M8 |
 | L9 | Aufgabe `preview_sheet { doc, layout, sheet }` → `done { files: [pdf] }`; dazu im CLI-Worker die Auswahl eines Bogens beim Komponieren (`impose --sheet N`) | Ausgabevorschau (`canvas.md` 2); die Semantik der Ausgabe bleibt unverändert | M8 |
-| L10 | `locate_page { doc, page }` → Liste von `(layout, sheet, side, slot)` | Doppelklick in der Leseansicht springt zum Nutzen; Hinweis „in Layout X“ im Seiten-Panel | M8 |
+| L10 | `locate_pages { doc, pages }` → je Seite die Liste ihrer Stellen `(layout, sheet, side, slot)`, aus `Placement.logical_page` des Engine-Ergebnisses; eine Anfrage für alle sichtbaren Seiten | Doppelklick in der Leseansicht springt zum Nutzen; Hinweis „in Layout X“ im Seiten-Panel | M8 |
+L11 (`set_property` auf Job `/data`) und PD1 (`/overrides`) sind in M6b erledigt (`../session-rpc.md` 4.2).
+
+Weitere Session-Lücken der Panels: PC1–PC4 und PC8 in `panels-core.md` 1.3, PD2–PD11 in `panels-domain.md` 1.4 (dort nur die Session-Anteile; Engine-Anteile stehen im Backlog). Sie gelten wie die Tabelle oben: Spec-Abschnitt in `session-rpc.md`, Verlaufstexte DE/EN, Tests.
+
 Neue Verlaufstexte aus dieser Spec: `history-cut-items`, `history-paste-items`, `history-duplicate-items`, `history-delete-items`, `history-duplicate-pages`, `history-reverse-pages`, `history-assign-part`, `history-grid-size`, `history-rotate-slots`, `history-align-slots`, `history-assign-pages`, `history-swap-slots`; aus `files.md`: `history-relink-sources`, `history-source-pages`.
 
 ## 15. Abnahmetests

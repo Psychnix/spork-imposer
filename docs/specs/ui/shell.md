@@ -278,7 +278,7 @@ Von links nach rechts; jedes Feld mit Symbol und Text, zugänglichem Namen und T
 - **Bewegung:** 120–180 ms für Ausklappen und Hover. egui fragt „Bewegung reduzieren“ nicht ab (ADR-0013); bis das geht, gibt es keine Bewegung über 180 ms und keine dauernde Animation außer unbestimmten Fortschrittsbalken.
 
 ### 12.2 Feldkomponenten (7.6)
-Ordner `app/src/inspector/fields/`. Gemeinsam für alle:
+Ordner `app/src/inspector/fields/`. Die einfachen Komponenten (`Text`, `TextArea`, `Select`, `Switch`, `Date`, `Tags`, `List`, `Asset`, `Range`) und welche Komponente jedes Feld nutzt, stehen in der Legende zu `panels-core.md` 5.3. Gemeinsam für alle:
 - **Zeile:** Beschriftung, Herkunftssymbol in fester Spalte (24 × 24 px; Bedeutung und Zurücksetzen: `panels-core.md` 5.2), Eingabe, Einheit; Meldungen der Prüfung unter dem Feld. Ist das Dock schmaler als 280 px, steht die Beschriftung über der Eingabe.
 - **Bindung:** `FieldBinding { entity: EntityPath, pointer, revision }`. Bestätigen (`Enter`, `Tab`, Fokusverlust) sendet `dispatch set_property { path, value }` mit `if_revision` (README 3.3). Ein ungültiger Entwurf bleibt stehen, die Vorschau behält den letzten gültigen Wert, `Esc` verwirft den Entwurf (U3).
 - **Gemischt:** Bei Mehrfachauswahl mit verschiedenen Werten zeigt das Feld „gemischt“ (`ui-mixed`, kursiv, `text-secondary`), Bildschirmleser-Wert „gemischt“. Eine Eingabe setzt den Wert für alle Objekte in einer Transaktion.
