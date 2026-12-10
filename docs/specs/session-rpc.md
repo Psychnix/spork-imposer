@@ -169,6 +169,7 @@ Fehler: `no-such-asset` (unbekannter Verweis), `read-only`, `changed-on-disk`, `
 | `recent_files` | zuletzt geöffnet, höchstens 20 | leer |
 | `pinned_commands` | angeheftete Befehle der Befehlspalette | leer |
 | `default_press`, `default_paper` | Vorbelegung aus der Bibliothek | keine |
+| `canvas_colors` (ab M8) | Farben der Canvas-Einblendungen, Name → `#rrggbb` (`ui/canvas.md` 4); fehlende Namen haben die Vorgabe | leer |
 Unbekannte Felder in `settings.json` bleiben beim Schreiben erhalten (neuere Version auf demselben Rechner). Ein Feld mit ungültigem Wert behält seinen Standard, ohne die anderen zu verwerfen. Geschrieben wird atomar. Ohne Konfigurationsordner (Tests) leben die Einstellungen nur im Speicher.
 
 ## 11. Client-Seite
