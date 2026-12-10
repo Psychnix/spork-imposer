@@ -5,6 +5,7 @@
 
 pub mod condition;
 pub mod invocation;
+pub mod keymap;
 pub mod lists;
 pub mod menu;
 pub mod menu_bar;

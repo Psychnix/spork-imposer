@@ -138,7 +138,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         &[],
         &[Condition::Doc, Condition::NoExport],
     ),
-    cmd("file.settings", File, &["Mod+"], &[Condition::Always]),
+    cmd("file.settings", File, &["Mod+,"], &[Condition::Always]),
     cmd("file.quit", File, &["Mod+Q"], &[Condition::Always]),
     cmd("edit.undo", Edit, &["Mod+Z"], &[Condition::CanUndo]),
     cmd(
