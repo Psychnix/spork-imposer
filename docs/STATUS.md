@@ -4,10 +4,11 @@
 
 ## Current
 - **Milestone:** M7 App shell and design system (Block B, **Sonnet**), started 2026-12-10, in five parts M7a–M7e (one PR each, `docs/plan/10-meilensteine.md`). M6b was accepted and merged (PR #8); the pre-release stays 0.1.0.
-- **Now:** M7a foundation (session client, design system, startup report). The walking-skeleton viewer (M4) stays reachable as `spork-app --viewer` and keeps `--check` for CI until the app can do what it does (M9); the new shell becomes the default with M7d.
+- **Now:** M7a is finished and in review (PR). Next: M7b commands (registry, menu tree, keymaps, palette). The walking-skeleton viewer (M4) stays reachable as `spork-app --viewer` and keeps `--check` for CI until the app can do what it does (M9). The shell starts with `spork-app --shell` and becomes the default with M7d (then the CI test package README and plan 9.5 change).
 - **Blocked:** –
 - **M7 so far:**
   - 2026-12-10 – Started. M6b details are in `docs/status-archive/2026-12-m6b.md`. Milestone split into M7a–M7e in the plan.
+  - 2026-12-10 – **M7a done:** `app/src/session/` (`Connection` over `SessionClient`, `SliceStore` with revision rules and eviction after 10 s, `TaskStore` with the last 50 finished tasks, tested against the recording `booklet-saddle-16`); `app/src/design/` (tokens of three looks – dark, light, high contrast –, ten accents with status fallback pairs, density 28/24 px, `ui_scale` as zoom factor, system theme followed live, fonts Inter, Inter SemiBold, JetBrains Mono; colour test over every accent and look: contrast, CIEDE2000, high contrast text ≥ 7 : 1 and edges ≥ 4.5 : 1); `app/src/shell/` (session in its own thread and settings awaited before the window, render worker started in parallel before the window, `--startup-report`, `window-state.json`, DirectX 12 on Windows); `ui.ftl` (DE/EN) with the shared reader `crate::texts::Texts`.
 
 ## Done
 Details on M0 and M1: `docs/status-archive/2026-12-m0-m1.md`, on M2: `docs/status-archive/2026-12-m2.md`, on M3: `docs/status-archive/2026-12-m3.md`, on M4: `docs/status-archive/2026-12-m4.md`, on M5: `docs/status-archive/2026-12-m5.md`, on M6a: `docs/status-archive/2026-12-m6a.md`, on M6b: `docs/status-archive/2026-12-m6b.md`.
@@ -50,10 +51,13 @@ Later:
 - Check dimensions and position of the bundled cutter profiles (`resources/library/marks/markset.cutter.*.json`, spec marks 7.14) against the manufacturers' documents. Today they are starting values from public information – before version 1.0.
 - `E_SOURCE_ENCRYPTED` is so far reported only by the CLI (since M6a). Hotfolder and app set the message with their commands (8.x, M7 ff.).
 - Screen reader, keyboard, dead keys and IME on real computers with `spike-egui` and the design prototype (checklist steps 9–18). The shell spec is done; the test on real computers belongs to acceptance point 3, at the latest before M7.
+- Start-up (M7a): `--startup-report` measures settings, render worker, window, fonts and first frame. The phase "first thumbnail" is added with the tile service (M8). Measured once in a debug build under Xvfb with software Vulkan: window visible at 381 ms. The 300 ms target belongs to the release build on the reference computer (ADR-0013); CI stores the values per system with M7d, when the shell is the default and CI can start it.
+- Window state (M7a): position, size and maximised state are restored; a saved position on a screen that is gone is left to the window system (it moves such a window back). Checking it against the real screen list needs winit's monitor list, which eframe does not give before the window exists – decide with the settings page (M7e) whether a reset ("centre window") is enough.
+- System language (M7a): `language = null` follows the locale variables (`LC_ALL`, `LC_MESSAGES`, `LANG`); on Windows these are usually unset, so it falls back to English until the settings page offers the choice (M7e) or a safe locale query is added.
 - Performance budgets (9.4): CI checks the budgets themselves today. Failing on more than 20 % regression needs stored reference values per runner type – with the app budgets (cold start, frame rate) in M7/M8.
 - **English gaps (ADR-0025),** each closed by the milestone that works on the area, all by M13:
   - names of the built-in library assets (presets, marks, mark sets, templates) are German only (`resources/library/`);
-  - hard-coded German start error of the viewer (`app/src/main.rs`);
+  - hard-coded German start error of the viewer (`app/src/viewer/mod.rs`);
   - UI specs give many labels only in German; the English text follows the glossary (M7–M11);
   - plan, specs and ADRs 0001–0024 are German; translated step by step (ADR-0025 point 2).
 - No. 8: confirm "GPL-3.0 or later" (before the first public release).

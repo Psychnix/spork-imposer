@@ -21,7 +21,7 @@
   2. Render-Worker starten, **bevor** das Fenster aufgebaut wird; der Kachel-Dienst wartet nicht auf das Fenster.
   3. Fenster und Grafik (unter Windows wgpu fest auf DirectX 12), Schriften (Inter, Inter SemiBold, JetBrains Mono, eingebettet).
   4. Erstes Bild, dann zuletzt offene Dokumente bzw. Arbeitsbereich Start.
-  - Jede Phase wird gemessen (`tracing`-Spans). Mit `spork-app --startup-report <datei>` schreibt die App die Phasen als JSON (`{ "phases": [{ "name", "ms" }] }`) und beendet sich nach dem ersten Bild. Ziele: Fenster sichtbar ≤ 300 ms, Render-Worker bereit ≤ 300 ms, erstes Vorschaubild ≤ 300 ms nach Start (Referenzrechner aus ADR-0013).
+  - Jede Phase wird gemessen (`tracing`-Spans). Mit `spork-app --startup-report <datei>` schreibt die App die Phasen als JSON (`{ "phases": [{ "name", "ms", "end_ms" }] }`; `ms` ist die Dauer, `end_ms` das Ende seit Prozessstart, bei einer gescheiterten Phase kommt `error` hinzu) und beendet sich nach dem ersten Bild; die Zielwerte unten sind Werte von `end_ms`. Die Phasen heißen `settings`, `render-worker`, `window`, `fonts`, `first-frame` (und mit dem Kachel-Dienst `first-thumbnail`). Solange die Shell nicht Standard ist (M7d), startet sie mit `spork-app --shell`; `--config-dir <ordner>` ersetzt den Konfigurationsordner, `--lang de|en` die Sprache. Ziele: Fenster sichtbar ≤ 300 ms, Render-Worker bereit ≤ 300 ms, erstes Vorschaubild ≤ 300 ms nach Start (Referenzrechner aus ADR-0013).
 
 ## 2. Fenster und Titelleiste
 ### 2.1 Aufbau (von oben nach unten)
