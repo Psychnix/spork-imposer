@@ -11,7 +11,7 @@ use spork_session::TaskId;
 use crate::design::semibold_font;
 use crate::design::tokens::{radius, size, space};
 use crate::session::{Task, TaskStatus};
-use crate::shell::chrome::{Env, Out, error_text, task_kind_key};
+use crate::shell::chrome::{Env, Out, claim_key, error_text, task_kind_key};
 
 /// The id of the panel.
 pub const ID: &str = "tasks";
@@ -183,13 +183,13 @@ fn row(ui: &mut Ui, env: &Env<'_>, task: &Task, selected: &mut Option<TaskId>, o
     if response.clicked() {
         *selected = Some(task.id);
     }
-    // Del cancels the selected task while it runs.
-    if is_selected
-        && task.is_running()
-        && (response.has_focus() || response.hovered())
-        && ui.input(|i| i.key_pressed(Key::Delete))
-    {
-        out.push(Out::Cancel(task.id));
+    // Del cancels the selected task while it runs. The panel claims the key, so the shortcut of
+    // the keymap (`edit.delete`) does not take it away first.
+    if is_selected && task.is_running() && (response.has_focus() || response.hovered()) {
+        claim_key(ui.ctx(), Key::Delete);
+        if ui.input(|i| i.key_pressed(Key::Delete)) {
+            out.push(Out::Cancel(task.id));
+        }
     }
 }
 

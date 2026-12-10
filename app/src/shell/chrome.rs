@@ -356,8 +356,9 @@ impl Shell {
         self.settle_tool(&facts);
 
         let mut out = Vec::new();
+        let claimed = take_claims(&ctx);
         if !self.palette.is_open()
-            && let Some(call) = self.keymap.poll(&ctx, facts.text_focus)
+            && let Some(call) = self.keymap.poll_except(&ctx, facts.text_focus, &claimed)
         {
             out.push(Out::Run(call));
         }
@@ -404,7 +405,9 @@ impl Shell {
             self.active,
             WindowFacts {
                 tx_open: false,
-                text_focus: ctx.egui_wants_keyboard_input(),
+                // The search field of the palette is no text of the job: with it open the
+                // commands of the palette stay as available as they are without it.
+                text_focus: !self.palette.is_open() && ctx.egui_wants_keyboard_input(),
                 clipboard: false,
                 service: self.hotfolder.is_some(),
                 sep_worker: false,
@@ -719,6 +722,28 @@ impl Shell {
 /// one would look unusable, so the decision waits.
 fn must_replace(tool: spork_session::Tool, facts: &Facts, layout_pending: bool) -> bool {
     !layout_pending && !toolbar::available(tool, facts)
+}
+
+/// Where the keys that panels handle themselves are kept between two frames.
+fn claims_id() -> egui::Id {
+    egui::Id::unique("shell-claimed-keys")
+}
+
+/// A panel calls this while it draws when it handles `key` itself (for example Delete on a
+/// selected task). The shortcuts of the next frame leave the key alone, so the panel sees it.
+pub fn claim_key(ctx: &Context, key: egui::Key) {
+    ctx.data_mut(|data| {
+        let keys = data.get_temp_mut_or_default::<Vec<egui::Key>>(claims_id());
+        if !keys.contains(&key) {
+            keys.push(key);
+        }
+    });
+}
+
+/// The keys the panels claimed in the frame before; the claims start over every frame.
+fn take_claims(ctx: &Context) -> Vec<egui::Key> {
+    ctx.data_mut(|data| data.remove_temp::<Vec<egui::Key>>(claims_id()))
+        .unwrap_or_default()
 }
 
 /// The text of a failed request.

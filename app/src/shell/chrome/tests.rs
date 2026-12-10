@@ -711,3 +711,66 @@ fn task_kinds_are_named_from_the_loaded_texts() {
     );
     assert_eq!(task_kind_key(&texts, "no-such-kind"), "task-kind-other");
 }
+
+#[test]
+fn delete_in_the_task_panel_cancels_the_selected_task_and_is_not_a_shortcut() {
+    let docs = [doc(1, Some("/jobs/booklet.spork"), false, false)];
+    let mut h = harness(shell_with("export", &docs, Lang::En), wide());
+    let spec: TaskSpec =
+        serde_json::from_value(json!({"kind": "export", "doc": 1, "dir": "/export/ausgabe"}))
+            .expect("a task");
+    {
+        let tasks = &mut h.state_mut().connection.state_mut().tasks;
+        tasks.started(TaskId(40), spec);
+        tasks.progress(TaskId(40), 45, 100, "task-step-export");
+    }
+    let ctx = h.ctx.clone();
+    h.state_mut().run(
+        &ctx,
+        &Invocation::with("window.panel", json!({ "panel": "tasks" })),
+    );
+    h.run_steps(4);
+    h.get_by_role_and_label(Role::ListItem, "Export, booklet")
+        .click();
+    h.run_steps(3);
+    h.key_press(egui::Key::Delete);
+    h.run_steps(4);
+    let texts: Vec<_> = h
+        .state()
+        .toasts()
+        .items()
+        .iter()
+        .map(|t| t.text.clone())
+        .collect();
+    // `cancel_task` is not in the recording, so the session says so: the panel got the key and
+    // sent the request. The shortcut `edit.delete` would have said "not yet available" instead.
+    assert!(
+        texts
+            .iter()
+            .any(|t| t == "This request is not part of the recording."),
+        "{texts:?}"
+    );
+    assert!(
+        !texts.contains(&Texts::new(Lang::En).get("cmd-why-not-yet")),
+        "{texts:?}"
+    );
+}
+
+#[test]
+fn the_search_field_of_the_palette_is_no_text_focus_for_its_commands() {
+    use crate::commands::{dispatch, registry};
+    let mut h = harness(booklet(Lang::En), wide());
+    h.state_mut().palette.open();
+    h.run_steps(4);
+    let ctx = h.ctx.clone();
+    assert!(
+        ctx.egui_wants_keyboard_input(),
+        "the search field has the focus"
+    );
+    let facts = h.state().facts(&ctx);
+    assert!(!facts.text_focus);
+    for id in ["tool.hand", "sheet.flip"] {
+        let spec = registry::get(id).expect("a command");
+        assert!(dispatch::status(spec, &facts).is_ok(), "{id}");
+    }
+}
