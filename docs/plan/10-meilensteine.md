@@ -123,7 +123,7 @@
   - [x] **Sonnet-taugliche UI-Spezifikationen** `docs/specs/ui/*.md`. Je Panel (7.4) und Arbeitsbereich: angezeigte Daten, aufgerufene Befehle, Zustände (leer, lädt, Fehler), Tastenkürzel, Abnahmetests. Je Menübefehl (7.7) der RPC-Aufruf. Diese Specs sind der Schlüssel für die günstige Sonnet-Umsetzung.
   - [x] MockSession-Fixtures: aufgezeichnete Antworten des Kerns für rund 20 Referenzaufträge.
   - [x] Hotfolder-Spezifikation auf Implementierungsniveau `docs/specs/hotfolder.md` (Zustandsautomat, Journal, Fehlerfälle, Tests).
-  - [ ] Design-Prototyp auf den Stand der Specs bringen (7.12).
+  - [x] Design-Prototyp auf den Stand der Specs bringen (7.12).
 - **Abnahme:** Vollständigkeits-Checkliste: jedes Panel, jeder Menübefehl, jede Geste hat eine Spec; Canvas-Kern-Tests grün.
 - **Halt (Abnahmepunkt 3):** Der Projektinhaber sieht Specs und Prototyp. Das ist die letzte günstige Gelegenheit für Änderungen an der Oberfläche. Auf Wunsch läuft hier ein zweites Fable-Review über die Specs.
 
