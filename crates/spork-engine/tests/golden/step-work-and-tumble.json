@@ -21,6 +21,12 @@
         "x1": 907.0866141732284,
         "y1": 1275.5905511811025
       },
+      "form_rect": {
+        "x0": 92.12598425196853,
+        "y0": 14.173228346456654,
+        "x1": 814.9606299212599,
+        "y1": 1261.4173228346458
+      },
       "front": {
         "placements": [
           {
@@ -853,7 +859,8 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "head": 180
           },
           {
             "slot": {
@@ -917,7 +924,8 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "head": 180
           },
           {
             "slot": {
@@ -981,7 +989,8 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "head": 180
           },
           {
             "slot": {
@@ -1045,7 +1054,8 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "head": 180
           },
           {
             "slot": {
@@ -1109,7 +1119,8 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "head": 180
           },
           {
             "slot": {
@@ -1173,7 +1184,8 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "head": 180
           },
           {
             "slot": {
@@ -1237,7 +1249,8 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "head": 180
           },
           {
             "slot": {
@@ -1301,7 +1314,8 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "head": 180
           },
           {
             "slot": {
@@ -1365,7 +1379,8 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "head": 180
           },
           {
             "slot": {
@@ -1429,7 +1444,8 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "head": 180
           },
           {
             "slot": {
@@ -1493,7 +1509,8 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "head": 180
           },
           {
             "slot": {
@@ -1557,7 +1574,8 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "head": 180
           }
         ],
         "marks": [],

@@ -125,6 +125,7 @@ fn sheet(index: u32, front: &[Cell<'_>], back: &[Cell<'_>], cols: usize) -> Impo
         paper_rect: paper,
         plate_rect: None,
         printable_rect: paper,
+        form_rect: None,
         front,
         back: back.map(|(surface, _)| surface),
         yield_per_sheet: 1,

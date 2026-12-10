@@ -1049,6 +1049,7 @@ impl ImposePlan {
             paper_rect: form.paper,
             plate_rect: form.plate,
             printable_rect: form.printable,
+            form_rect: Some(form.rect),
             front,
             back,
             yield_per_sheet: plan.yield_per_sheet,
@@ -1258,6 +1259,8 @@ impl ImposePlan {
             generated_bleed: None,
             creep_shift: Point::new(0.0, 0.0),
             is_override: slot.is_override,
+            head: slot.turn,
+            spine: slot.spine,
         };
         let Some(r) = fill.page.map(|p| &self.pages[p]) else {
             free_turn(&mut placement, slot);

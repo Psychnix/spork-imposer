@@ -5,7 +5,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use spork_expr::PageRange;
-use spork_geom::{Edge, Insets, Length, Point, Quadrant, Rotation, Side, Size, Transform};
+use spork_geom::{Edge, Insets, Length, Point, Quadrant, Rect, Rotation, Side, Size, Transform};
 
 use crate::common::{
     AssetId, Axis, Count, GangItemId, Grain, Grid, LayoutId, LengthRect, Orientation, PageId,
@@ -50,6 +50,10 @@ pub struct Layout {
     /// One piece per record of the job's data source (Spec VDP 3).
     #[serde(default, skip_serializing_if = "is_default")]
     pub variable_data: bool,
+    /// Guides on the sheets of the layout (plan 7.5). They help placing in the canvas, never
+    /// print and do not change the result of the engine.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub guides: Vec<Guide>,
 }
 
 impl Layout {
@@ -69,6 +73,7 @@ impl Layout {
             alignment: BlockAlignment::default(),
             overrides: Vec::new(),
             variable_data: false,
+            guides: Vec::new(),
         }
     }
 }
@@ -179,6 +184,19 @@ pub enum WorkStyle {
     Perfecting,
     /// One form, turned by 180° in the plane.
     WorkAndTwist,
+}
+
+impl WorkStyle {
+    /// Maps a point of the front onto the same point of the paper on the back, both sides seen
+    /// facing the viewer: the sheet turns over its vertical axis, or over its horizontal axis
+    /// when it is tumbled or printed on a perfecting press.
+    #[must_use]
+    pub fn back_transform(self, paper: Rect) -> Transform {
+        match self {
+            Self::Perfecting | Self::WorkAndTumble => Transform::mirror_y(paper.y0 + paper.y1),
+            _ => Transform::mirror_x(paper.x0 + paper.x1),
+        }
+    }
 }
 
 /// Plate of an offset press.
@@ -701,6 +719,30 @@ pub struct GutterSet {
     pub between_columns: Length,
     /// Gap between rows.
     pub between_rows: Length,
+}
+
+/// A guide line on the sheets of a layout, the same on front and back.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Guide {
+    /// Direction of the line.
+    pub orientation: GuideOrientation,
+    /// Distance from the left (vertical guides) or bottom (horizontal guides) edge of the
+    /// paper.
+    pub position: Length,
+    /// The line can neither be moved nor deleted in the canvas, nor is it hit.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub locked: bool,
+}
+
+/// Direction of a guide line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum GuideOrientation {
+    /// A vertical line at a fixed x.
+    Vertical,
+    /// A horizontal line at a fixed y.
+    Horizontal,
 }
 
 /// Where the block of slots sits in the printable area.

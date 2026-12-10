@@ -21,6 +21,12 @@
         "x1": 1984.2519685039372,
         "y1": 1417.3228346456694
       },
+      "form_rect": {
+        "x0": 107.7165354330707,
+        "y0": 93.54330708661416,
+        "x1": 1876.5354330708665,
+        "y1": 1323.7795275590552
+      },
       "front": {
         "placements": [
           {
@@ -85,7 +91,8 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "spine": "right"
           },
           {
             "slot": {
@@ -149,7 +156,8 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "spine": "left"
           },
           {
             "slot": {
@@ -213,7 +221,8 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "spine": "right"
           },
           {
             "slot": {
@@ -277,7 +286,8 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "spine": "left"
           },
           {
             "slot": {
@@ -341,7 +351,9 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "head": 180,
+            "spine": "right"
           },
           {
             "slot": {
@@ -405,7 +417,9 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "head": 180,
+            "spine": "left"
           },
           {
             "slot": {
@@ -469,7 +483,9 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "head": 180,
+            "spine": "right"
           },
           {
             "slot": {
@@ -533,7 +549,9 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "head": 180,
+            "spine": "left"
           }
         ],
         "marks": [],
@@ -1098,7 +1116,8 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "spine": "left"
           },
           {
             "slot": {
@@ -1162,7 +1181,8 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "spine": "right"
           },
           {
             "slot": {
@@ -1226,7 +1246,8 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "spine": "left"
           },
           {
             "slot": {
@@ -1290,7 +1311,8 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "spine": "right"
           },
           {
             "slot": {
@@ -1354,7 +1376,9 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "head": 180,
+            "spine": "left"
           },
           {
             "slot": {
@@ -1418,7 +1442,9 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "head": 180,
+            "spine": "right"
           },
           {
             "slot": {
@@ -1482,7 +1508,9 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "head": 180,
+            "spine": "left"
           },
           {
             "slot": {
@@ -1546,7 +1574,9 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "head": 180,
+            "spine": "right"
           }
         ],
         "marks": [],
@@ -2071,6 +2101,12 @@
         "x1": 1984.2519685039372,
         "y1": 1417.3228346456694
       },
+      "form_rect": {
+        "x0": 549.9212598425197,
+        "y0": 93.54330708661416,
+        "x1": 1434.3307086614175,
+        "y1": 1323.7795275590552
+      },
       "front": {
         "placements": [
           {
@@ -2135,7 +2171,8 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "spine": "right"
           },
           {
             "slot": {
@@ -2199,7 +2236,8 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "spine": "left"
           },
           {
             "slot": {
@@ -2263,7 +2301,9 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "head": 180,
+            "spine": "right"
           },
           {
             "slot": {
@@ -2327,7 +2367,9 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "head": 180,
+            "spine": "left"
           }
         ],
         "marks": [],
@@ -2640,7 +2682,8 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "spine": "left"
           },
           {
             "slot": {
@@ -2704,7 +2747,8 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "spine": "right"
           },
           {
             "slot": {
@@ -2768,7 +2812,9 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "head": 180,
+            "spine": "left"
           },
           {
             "slot": {
@@ -2832,7 +2878,9 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "head": 180,
+            "spine": "right"
           }
         ],
         "marks": [],
@@ -3105,6 +3153,12 @@
         "x1": 1984.2519685039372,
         "y1": 1417.3228346456694
       },
+      "form_rect": {
+        "x0": 549.9212598425197,
+        "y0": 401.10236220472444,
+        "x1": 1434.3307086614175,
+        "y1": 1016.2204724409451
+      },
       "front": {
         "placements": [
           {
@@ -3169,7 +3223,8 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "spine": "right"
           },
           {
             "slot": {
@@ -3233,7 +3288,8 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "spine": "left"
           }
         ],
         "marks": [],
@@ -3420,7 +3476,8 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "spine": "left"
           },
           {
             "slot": {
@@ -3484,7 +3541,8 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "spine": "right"
           }
         ],
         "marks": [],

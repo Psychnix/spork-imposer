@@ -59,7 +59,14 @@ impl KeyHasher {
 pub fn layout_key(job: &Job, id: LayoutId) -> Option<CacheKey> {
     let layout = job.layouts.iter().find(|l| l.id == id)?;
     let mut h = KeyHasher::new("spork-imposer layout cache v1");
-    h.add("layout", layout);
+    // Guides only help placing in the canvas: they do not change the result.
+    if layout.guides.is_empty() {
+        h.add("layout", layout);
+    } else {
+        let mut bare = layout.clone();
+        bare.guides.clear();
+        h.add("layout", &bare);
+    }
     h.add("meta", &job.meta);
     h.add("mark_sets", &job.mark_sets);
 

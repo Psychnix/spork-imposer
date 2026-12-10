@@ -1345,7 +1345,7 @@ impl<'a> Run<'a> {
                     ctm: ctm.then(t),
                 },
             };
-            let placed = self.placed(geom, clip);
+            let placed = self.placed(geom, clip, Some(bounds));
             self.out.push(placed);
         }
     }
@@ -1377,7 +1377,7 @@ impl<'a> Run<'a> {
         }
     }
 
-    fn placed(&self, geom: MarkGeom, clip: Option<Rect>) -> PlacedMark {
+    fn placed(&self, geom: MarkGeom, clip: Option<Rect>, bounds: Option<Rect>) -> PlacedMark {
         let def = &self.mark.def;
         PlacedMark {
             origin: self.mark.origin.clone(),
@@ -1389,6 +1389,7 @@ impl<'a> Run<'a> {
             geom,
             variable: self.mark.variable,
             crop: matches!(def.kind, MarkKind::Crop { .. }),
+            bounds,
         }
     }
 
@@ -1526,13 +1527,18 @@ impl<'a> Run<'a> {
             return;
         }
         let color = self.color();
+        let path = strokes::path(&kept);
+        let half = stroke.width / 2.0;
+        let bounds = path
+            .bounds()
+            .map(|r| Rect::new(r.x0 - half, r.y0 - half, r.x1 + half, r.y1 + half));
         let geom = MarkGeom::Path {
-            path: strokes::path(&kept),
+            path,
             stroke: Some(stroke),
             fill: false,
             color,
         };
-        let placed = self.placed(geom, None);
+        let placed = self.placed(geom, None, bounds);
         self.out.push(placed);
     }
 }

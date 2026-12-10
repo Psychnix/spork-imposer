@@ -7,7 +7,7 @@
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use spork_geom::{Insets, Point, Quadrant, Rect, Transform};
+use spork_geom::{Edge, Insets, Point, Quadrant, Rect, Transform};
 
 use crate::common::{AssetId, GangItemId, LayoutId, MarkId, PageId, PartId, ProductId, SourceId};
 use crate::issue::Issue;
@@ -142,6 +142,10 @@ pub struct ImposedSheet {
     pub plate_rect: Option<Rect>,
     /// Area the press can print.
     pub printable_rect: Rect,
+    /// The block of slots with its cell margins as placed on the paper; for work and turn or
+    /// work and tumble both halves. `None` for sheets that no form produced.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub form_rect: Option<Rect>,
     /// Front side.
     pub front: Surface,
     /// Back side; `None` when the back is printed with the front form (work and turn, simplex).
@@ -199,6 +203,21 @@ pub struct Placement {
     /// Whether a manual override changed the slot.
     #[serde(default)]
     pub is_override: bool,
+    /// The edge of the trim box the head of the page points to: `R0` up, `R90` right, `R180`
+    /// down, `R270` left. A freely turned slot gives `R0`; `ctm` holds its whole rotation.
+    #[serde(default, skip_serializing_if = "is_upright")]
+    pub head: Quadrant,
+    /// The edge of the trim box at the spine, for pages of signatures.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spine: Option<Edge>,
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde predicate signature"
+)]
+fn is_upright(head: &Quadrant) -> bool {
+    *head == Quadrant::R0
 }
 
 /// A page of a source document.
@@ -412,6 +431,10 @@ pub struct PlacedMark {
     /// A crop mark: it shows the trim of a piece.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub crop: bool,
+    /// Bounding box on the sheet of the whole mark at this position (all its drawings), before
+    /// the clip.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bounds: Option<Rect>,
 }
 
 /// Where a placed mark comes from.

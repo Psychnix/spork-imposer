@@ -190,6 +190,8 @@ pub(crate) struct Form {
     pub doubled: bool,
     /// What the guillotine cuts apart, if not the slots of the front (plan 5.20).
     pub pieces: Vec<Rect>,
+    /// The block with its cell margins on the paper, both halves of a doubled form.
+    pub rect: Rect,
 }
 
 /// Sheet settings with the press defaults filled in, in points.
@@ -298,12 +300,7 @@ impl Setup {
 
 /// Maps the front onto the back, both seen facing the viewer.
 pub(crate) fn back_transform(style: WorkStyle, paper: Rect) -> Transform {
-    match style {
-        WorkStyle::Perfecting | WorkStyle::WorkAndTumble => {
-            Transform::mirror_y(paper.y0 + paper.y1)
-        }
-        _ => Transform::mirror_x(paper.x0 + paper.x1),
-    }
+    style.back_transform(paper)
 }
 
 /// Head of a backing page seen turned over the horizontal axis, from its head seen turned over
@@ -442,6 +439,7 @@ pub(crate) fn build(block: &Block, setup: &Setup, overrides: &[SlotOverride]) ->
             back_folds,
             doubled,
             pieces,
+            rect: Rect::from_origin_size(origin, form_size),
         },
         fits,
     )

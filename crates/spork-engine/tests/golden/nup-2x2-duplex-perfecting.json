@@ -21,6 +21,12 @@
         "x1": 907.0866141732284,
         "y1": 1275.5905511811025
       },
+      "form_rect": {
+        "x0": 34.01574803149606,
+        "y0": 0.0,
+        "x1": 873.0708661417324,
+        "y1": 1190.5511811023623
+      },
       "front": {
         "placements": [
           {
@@ -447,7 +453,8 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "head": 180
           },
           {
             "slot": {
@@ -511,7 +518,8 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "head": 180
           },
           {
             "slot": {
@@ -575,7 +583,8 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "head": 180
           },
           {
             "slot": {
@@ -639,7 +648,8 @@
               "x": 0.0,
               "y": 0.0
             },
-            "is_override": false
+            "is_override": false,
+            "head": 180
           }
         ],
         "marks": [],

@@ -3990,6 +3990,44 @@
       ],
       "type": "object"
     },
+    "Guide": {
+      "additionalProperties": false,
+      "description": "A guide line on the sheets of a layout, the same on front and back.",
+      "properties": {
+        "locked": {
+          "description": "The line can neither be moved nor deleted in the canvas, nor is it hit.",
+          "type": "boolean"
+        },
+        "orientation": {
+          "$ref": "#/$defs/GuideOrientation",
+          "description": "Direction of the line."
+        },
+        "position": {
+          "$ref": "#/$defs/Length",
+          "description": "Distance from the left (vertical guides) or bottom (horizontal guides) edge of the\npaper."
+        }
+      },
+      "required": [
+        "orientation",
+        "position"
+      ],
+      "type": "object"
+    },
+    "GuideOrientation": {
+      "description": "Direction of a guide line.",
+      "oneOf": [
+        {
+          "const": "vertical",
+          "description": "A vertical line at a fixed x.",
+          "type": "string"
+        },
+        {
+          "const": "horizontal",
+          "description": "A horizontal line at a fixed y.",
+          "type": "string"
+        }
+      ]
+    },
     "GutterSet": {
       "additionalProperties": false,
       "description": "Gaps between blocks on the sheet.",
@@ -4064,6 +4102,17 @@
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
+        },
+        "form_rect": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Rect"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The block of slots with its cell margins as placed on the paper; for work and turn or\nwork and tumble both halves. `None` for sheets that no form produced."
         },
         "front": {
           "$ref": "#/$defs/Surface",
@@ -5107,6 +5156,13 @@
         "generator": {
           "$ref": "#/$defs/Generator",
           "description": "What produces the slots."
+        },
+        "guides": {
+          "description": "Guides on the sheets of the layout (plan 7.5). They help placing in the canvas, never\nprint and do not change the result of the engine.",
+          "items": {
+            "$ref": "#/$defs/Guide"
+          },
+          "type": "array"
         },
         "gutters": {
           "$ref": "#/$defs/GutterSet",
@@ -7811,6 +7867,17 @@
           "description": "Whether it is drawn above the page content.",
           "type": "boolean"
         },
+        "bounds": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Rect"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Bounding box on the sheet of the whole mark at this position (all its drawings), before\nthe clip."
+        },
         "clip": {
           "anyOf": [
             {
@@ -7905,6 +7972,10 @@
           ],
           "description": "Generated bleed, if any."
         },
+        "head": {
+          "$ref": "#/$defs/Quadrant",
+          "description": "The edge of the trim box the head of the page points to: `R0` up, `R90` right, `R180`\ndown, `R270` left. A freely turned slot gives `R0`; `ctm` holds its whole rotation."
+        },
         "is_override": {
           "default": false,
           "description": "Whether a manual override changed the slot.",
@@ -7935,6 +8006,17 @@
             }
           ],
           "description": "Source page; `None` for blanks and placeholders."
+        },
+        "spine": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Edge"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The edge of the trim box at the spine, for pages of signatures."
         },
         "trim_rect": {
           "$ref": "#/$defs/Rect",

@@ -60,6 +60,8 @@ fn sheet() -> ImposedSheet {
         generated_bleed: None,
         creep_shift: Point::default(),
         is_override: false,
+        head: Quadrant::R0,
+        spine: None,
     };
     ImposedSheet {
         id: SheetKey {
@@ -73,6 +75,7 @@ fn sheet() -> ImposedSheet {
         paper_rect: paper,
         plate_rect: None,
         printable_rect: paper,
+        form_rect: None,
         front: Surface {
             placements: vec![placement],
             ..Surface::default()
@@ -441,6 +444,8 @@ fn book_request(book: &Path, out: &Path) -> ComposeRequest {
                     generated_bleed: None,
                     creep_shift: Point::default(),
                     is_override: false,
+                    head: Quadrant::R0,
+                    spine: None,
                 }
             })
             .collect(),
@@ -459,6 +464,7 @@ fn book_request(book: &Path, out: &Path) -> ComposeRequest {
             paper_rect: paper,
             plate_rect: None,
             printable_rect: paper,
+            form_rect: None,
             front: side(Side::Front, 16 * n),
             back: Some(side(Side::Back, 16 * n + 8)),
             yield_per_sheet: 1,

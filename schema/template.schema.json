@@ -2398,6 +2398,44 @@
         "rows"
       ]
     },
+    "Guide": {
+      "description": "A guide line on the sheets of a layout, the same on front and back.",
+      "type": "object",
+      "properties": {
+        "locked": {
+          "description": "The line can neither be moved nor deleted in the canvas, nor is it hit.",
+          "type": "boolean"
+        },
+        "orientation": {
+          "description": "Direction of the line.",
+          "$ref": "#/$defs/GuideOrientation"
+        },
+        "position": {
+          "description": "Distance from the left (vertical guides) or bottom (horizontal guides) edge of the\npaper.",
+          "$ref": "#/$defs/Length"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "orientation",
+        "position"
+      ]
+    },
+    "GuideOrientation": {
+      "description": "Direction of a guide line.",
+      "oneOf": [
+        {
+          "description": "A vertical line at a fixed x.",
+          "type": "string",
+          "const": "vertical"
+        },
+        {
+          "description": "A horizontal line at a fixed y.",
+          "type": "string",
+          "const": "horizontal"
+        }
+      ]
+    },
     "GutterSet": {
       "description": "Gaps between blocks on the sheet.",
       "type": "object",
@@ -2806,6 +2844,13 @@
         "generator": {
           "description": "What produces the slots.",
           "$ref": "#/$defs/Generator"
+        },
+        "guides": {
+          "description": "Guides on the sheets of the layout (plan 7.5). They help placing in the canvas, never\nprint and do not change the result of the engine.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Guide"
+          }
         },
         "gutters": {
           "description": "Gaps between blocks.",

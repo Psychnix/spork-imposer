@@ -14,7 +14,9 @@ use spork_model::common::EntityPath;
 use spork_model::job::{
     CoverSource, PageAdjust, PageKind, PartKind, ProductKind, SourceKind, SourceStatus,
 };
-use spork_model::layout::{BackPattern, DuplexMode, FillLastSheet, NUpOrder};
+use spork_model::layout::{
+    BackPattern, DuplexMode, FillLastSheet, Guide, GuideOrientation, NUpOrder,
+};
 use spork_model::{
     Asset, AssetId, AssetKind, AssetRef, Generator, IssueCode, Job, Layout, LayoutId, LogicalPage,
     PageId, PartId, Product, ProductPart, PropertyPath, SeededIdGen, SourceDoc, SourceId, validate,
@@ -463,9 +465,19 @@ fn layout_keys_follow_their_inputs() {
     let mut src = job.clone();
     src.sources[0].sha256 = "f".repeat(64);
     assert_ne!(layout_key(&src, id(50)), Some(a));
-    let mut meta = job;
+    let mut meta = job.clone();
     meta.meta.name = "anders".into();
     assert_ne!(layout_key(&meta, id(50)), Some(a));
+
+    // Guides do not change the result.
+    let mut guided = job;
+    guided.layouts[0].guides.push(Guide {
+        orientation: GuideOrientation::Vertical,
+        position: Length::mm(20.0),
+        locked: false,
+    });
+    assert_eq!(guided.layouts[0].id, id(50));
+    assert_eq!(layout_key(&guided, id(50)), Some(a));
 }
 
 #[test]
