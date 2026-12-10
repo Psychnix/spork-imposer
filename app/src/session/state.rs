@@ -1,0 +1,143 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What the app knows of the session: open documents, view states, settings, slices and tasks
+//! (spec `shell.md` 13). Events and answers change it; panels only read it.
+
+use std::collections::{HashMap, HashSet, VecDeque};
+
+use spork_session::{DocId, DocumentInfo, Event, RpcError, Settings, ViewState};
+
+use super::store::SliceStore;
+use super::tasks::TaskStore;
+
+/// Something the user should be told, shown as a toast (`shell.md` 9.2).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Notice {
+    /// A request failed; the text is `session-error-<code>`.
+    Error(RpcError),
+}
+
+/// Everything the session told the app.
+#[derive(Debug, Default)]
+pub struct State {
+    /// Open documents, in tab order.
+    pub documents: Vec<DocumentInfo>,
+    /// View state of each document (selection, active sheet, tool).
+    pub views: HashMap<DocId, ViewState>,
+    /// Number of sheets of each document, from `imposed_changed`.
+    pub sheets: HashMap<DocId, u32>,
+    /// The program settings.
+    pub settings: Settings,
+    /// Counts `settings_changed`; windows compare it to know when to apply them again.
+    pub settings_generation: u64,
+    /// Counts `library_changed`; the palette and panels compare it to refresh their lists.
+    pub library_generation: u64,
+    /// Background tasks.
+    pub tasks: TaskStore,
+    /// Failed requests waiting to become toasts.
+    pub notices: VecDeque<Notice>,
+    /// Documents opened since the app last looked (it switches workspace for them).
+    pub opened: Vec<DocId>,
+    pub(super) stores: HashMap<DocId, SliceStore>,
+    pub(super) documents_stale: bool,
+    pub(super) documents_in_flight: bool,
+    pub(super) tasks_stale: bool,
+    pub(super) tasks_in_flight: bool,
+    pub(super) views_wanted: Vec<DocId>,
+    pub(super) views_requested: HashSet<DocId>,
+}
+
+impl State {
+    /// The slice store of `doc`, made on first use.
+    pub fn store(&mut self, doc: DocId) -> &mut SliceStore {
+        self.stores.entry(doc).or_default()
+    }
+
+    /// The slice store of `doc`, if one exists.
+    #[must_use]
+    pub fn store_of(&self, doc: DocId) -> Option<&SliceStore> {
+        self.stores.get(&doc)
+    }
+
+    /// The document with this number.
+    #[must_use]
+    pub fn document(&self, doc: DocId) -> Option<&DocumentInfo> {
+        self.documents.iter().find(|d| d.doc == doc)
+    }
+
+    /// The view state of `doc`.
+    #[must_use]
+    pub fn view(&self, doc: DocId) -> Option<&ViewState> {
+        self.views.get(&doc)
+    }
+
+    /// Records a failed request for the toast area.
+    pub fn report(&mut self, error: RpcError) {
+        self.notices.push_back(Notice::Error(error));
+    }
+
+    /// The new list of documents (answer to `list_documents`).
+    pub(super) fn set_documents(&mut self, documents: Vec<DocumentInfo>) {
+        for info in &documents {
+            if !self.views.contains_key(&info.doc) && self.views_requested.insert(info.doc) {
+                self.views_wanted.push(info.doc);
+            }
+        }
+        self.documents = documents;
+    }
+
+    /// Applies an event of the session.
+    pub(super) fn on_event(&mut self, event: Event) {
+        match event {
+            Event::JobChanged {
+                doc,
+                revision,
+                changes,
+                ..
+            } => {
+                self.store(doc).job_changed(revision, &changes);
+                self.documents_stale = true;
+            }
+            Event::ImposedChanged {
+                doc,
+                revision,
+                layouts,
+                sheets,
+            } => {
+                self.store(doc).imposed_changed(revision, &layouts);
+                self.sheets.insert(doc, sheets);
+            }
+            Event::ViewChanged { doc, view } => {
+                self.views.insert(doc, view);
+            }
+            Event::DocumentOpened { doc } => {
+                self.opened.push(doc);
+                self.documents_stale = true;
+                self.tasks_stale = true;
+                if self.views_requested.insert(doc) {
+                    self.views_wanted.push(doc);
+                }
+            }
+            Event::DocumentSaved { .. } => self.documents_stale = true,
+            Event::DocumentClosed { doc } => {
+                self.stores.remove(&doc);
+                self.views.remove(&doc);
+                self.sheets.remove(&doc);
+                self.views_requested.remove(&doc);
+                self.documents_stale = true;
+            }
+            Event::LibraryChanged { .. } => self.library_generation += 1,
+            Event::SettingsChanged { settings } => {
+                self.settings = *settings;
+                self.settings_generation += 1;
+            }
+            Event::TaskProgress {
+                task,
+                done,
+                total,
+                step,
+            } => self.tasks.progress(task, done, total, &step),
+            Event::TaskFinished { task, outcome } => self.tasks.finished(task, outcome),
+        }
+    }
+}

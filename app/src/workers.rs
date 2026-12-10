@@ -1,19 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Finding and starting the worker processes (ADR-0014): the PDF worker (`spork __worker pdf`)
-//! and the render worker with PDFium. The app never reads a foreign PDF itself.
+//! and the render worker with PDFium. The app never reads a foreign PDF itself. Shared by the
+//! shell and the viewer.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use spork_ipc::Worker;
-use spork_model::analysis::SourceAnalysis;
 use spork_render::RenderWorker;
-
-use crate::job::Source;
-
-/// Largest edge of a page thumbnail in pixels.
-pub const THUMB_EDGE: u32 = 512;
 
 /// Where the helper programs are.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -105,24 +100,4 @@ pub fn spawn_pdf_worker(paths: &Paths) -> Result<Worker, String> {
 pub fn spawn_render_worker(paths: &Paths) -> Result<RenderWorker, String> {
     RenderWorker::spawn(&paths.render_worker, paths.pdfium.as_deref())
         .map_err(|e| format!("{}: {e}", paths.render_worker.display()))
-}
-
-/// Analyses the structure of `path` in a PDF worker (no render worker: the structure is all
-/// the engine needs).
-///
-/// # Errors
-/// With a readable message.
-pub fn analyze(
-    paths: &Paths,
-    path: &Path,
-    progress: &mut dyn FnMut(u64, u64),
-) -> Result<Source, String> {
-    let mut worker = spawn_pdf_worker(paths)?;
-    let analysis: SourceAnalysis =
-        spork_session::analyze_in_workers(&mut worker, None, path, None, None, progress)
-            .map_err(|e| format!("{}: {e}", path.display()))?;
-    Ok(Source {
-        path: path.to_path_buf(),
-        analysis: std::sync::Arc::new(analysis),
-    })
 }

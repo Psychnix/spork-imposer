@@ -15,12 +15,12 @@ use spork_i18n::Lang;
 use spork_model::{ImposedJob, Severity};
 use spork_render::Image;
 
-use crate::export;
-use crate::job::{self, Source};
-use crate::presets::Preset;
-use crate::sheet_view::{self, Camera, PageImage, SideView, Thumbs};
-use crate::texts::Texts;
-use crate::workers::{self, Missing, Paths};
+use crate::viewer::export;
+use crate::viewer::job::{self, Source};
+use crate::viewer::presets::Preset;
+use crate::viewer::sheet_view::{self, Camera, PageImage, SideView, Thumbs};
+use crate::viewer::texts::Texts;
+use crate::viewer::workers::{self, Missing, Paths};
 
 /// Messages from the background threads.
 enum Msg {
@@ -701,7 +701,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use crate::job::synthetic_source;
+    use crate::viewer::job::synthetic_source;
 
     /// A viewer whose PDF worker exists (the test binary stands in) and that has no render
     /// worker, so no page images are requested.

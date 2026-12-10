@@ -133,6 +133,12 @@
 ### M7 – App-Shell & Designsystem `[SONNET]` · L
 - **Kontext-Einstieg:** `00-index`, `07-ui-ux` (7.1–7.3, 7.9), `07b-ui-canvas-inspector-menues` (7.7), `docs/specs/ui/shell.md`, `03-architektur` (3.4, 3.5).
 - **Aufgaben:** Startzeit nach ADR-0013 (Windows: DirectX 12 fest einstellen; Fensteraufbau und Render-Worker je unter 300 ms bringen, Worker vor dem Fenster starten; Ziel erstes Vorschaubild ≤ 300 ms); Session-Anbindung (Befehle, Ereignisse, Fensterzustand), native macOS-Menüleiste + eigene Titelleiste Win/Linux; Session-Client + UI-Zustand; Design-Tokens, Themes, Komponentenbibliothek inkl. aller Feldkomponenten (7.6) in der Komponenten-Galerie; Fluent-Integration; Befehlsregistry + Keymaps (2 Presets, Import/Export) + Befehlspalette (Befehle, Einstellungssuche, Panels, Bögen, Dateien) mit angehefteten Befehlen + Parameterschema der Befehle (4.9); Dock-Arbeitsbereiche (7 Standard), Persistenz, Popout, Fokusmodus; Statusleiste mit Hinweisen; Aufgaben-Center, Toasts; Einstellungsseite mit Suche.
+- **Teilmeilensteine (ein PR je Teil, festgelegt 2026-12-10):**
+  - [x] M7a Fundament: Session-Client mit `SliceStore` und `TaskStore`, Designsystem (Tokens, Themes, Dichte, Skalierung), Fluent-Texte der Shell, Startmessung `--startup-report`, Fensterzustand.
+  - [ ] M7b Befehle: Registry, Menübaum, Keymaps, Befehlspalette (Spec `shell.md` 2.3, 7, 8; `commands.md`).
+  - [ ] M7c Shell-Rahmen: Titelleiste, Dokument- und Arbeitsbereichszeile, Werkzeugleiste, Werkzeugoptionen, Statusleiste, Toasts, Panel Aufgaben.
+  - [ ] M7d Docks und Arbeitsbereiche: `egui_dock`, Panel-Registry, Speichern, Fokusmodus, Popout, zweites Fenster, `F6`-Zyklus.
+  - [ ] M7e Einstellungsseite, Feldkomponenten, Komponenten-Galerie, native macOS-Menüleiste, visuelle Baselines, Entfernen der Spikes (ADR-0013).
 - **Abnahme:** Visuelle Baselines Shell (Dunkel/Hell, DE/EN); alle Menübefehle aus 7.7 registriert und in der Befehlspalette; komplette Tastaturbedienung.
 
 ### M8 – Canvas `[SONNET]` · L

@@ -19,7 +19,7 @@ use spork_model::{
     ProductId, RenderContext, SourceId,
 };
 
-use crate::presets::{self, Preset};
+use crate::viewer::presets::{self, Preset};
 
 /// The id of the one source of the viewer.
 pub const SOURCE_ID: SourceId = SourceId(uuid::Uuid::from_u128(1));

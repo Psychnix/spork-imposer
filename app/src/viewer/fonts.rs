@@ -9,9 +9,9 @@ use std::sync::Arc;
 
 use egui::{Context, FontData, FontDefinitions, FontFamily};
 
-const INTER: &[u8] = include_bytes!("../../resources/fonts/inter/Inter-Regular.ttf");
+const INTER: &[u8] = include_bytes!("../../../resources/fonts/inter/Inter-Regular.ttf");
 const MONO: &[u8] =
-    include_bytes!("../../resources/fonts/jetbrains-mono/JetBrainsMono-Regular.ttf");
+    include_bytes!("../../../resources/fonts/jetbrains-mono/JetBrainsMono-Regular.ttf");
 
 /// Makes Inter the proportional and JetBrains Mono the monospace font, each with the
 /// other as fallback.

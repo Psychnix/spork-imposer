@@ -11,8 +11,8 @@ use spork_model::compose::{ComposeFile, ComposeRequest, ComposeSource, FileConte
 use spork_model::job::{RenderContext, SourceKind};
 use spork_model::output::OutputSettings;
 
-use crate::job::{SOURCE_ID, Source};
-use crate::workers::{self, Paths};
+use crate::viewer::job::{SOURCE_ID, Source};
+use crate::viewer::workers::{self, Paths};
 
 /// The request that writes every side of every sheet of `imposed` into one file `out`.
 #[must_use]
@@ -85,8 +85,8 @@ mod tests {
     use spork_geom::Side;
 
     use super::*;
-    use crate::job::{build, synthetic_source};
-    use crate::presets::Preset;
+    use crate::viewer::job::{build, synthetic_source};
+    use crate::viewer::presets::Preset;
 
     #[test]
     fn the_request_lists_every_side_of_every_sheet_once() {

@@ -1,7 +1,8 @@
 Spork Imposer – CI test package
 ===============================
 
-Every CI run builds this package so that the current state of a pull request
+This package is built after every merge to main and, on request (label
+"package" on the pull request), for a pull request, so that the current state
 can be tried out. It is not a release: file formats, commands and the user
 interface still change.
 

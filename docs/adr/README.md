@@ -37,3 +37,4 @@ This directory records the architecture decisions of the project: one short file
 | 0023 | [Job report without Typst](0023-auftragsbericht-ohne-typst.md) | Accepted |
 | 0024 | [Session client in the crate `spork-session`](0024-session-client-im-session-crate.md) | Accepted |
 | 0025 | [Documentation in English, user interface in German and English](0025-documentation-in-english.md) | Accepted |
+| 0026 | [CI scope per event](0026-ci-scope-per-event.md) | Accepted |
