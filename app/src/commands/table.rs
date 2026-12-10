@@ -889,7 +889,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         "tool.assign",
         Tool,
         &["A"],
-        &[Condition::Doc, Condition::NoTextFocus],
+        &[Condition::Layout, Condition::NoTextFocus],
     )
     .hidden()
     .radio("tool"),
@@ -897,7 +897,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         "tool.transform",
         Tool,
         &["T"],
-        &[Condition::Doc, Condition::NoTextFocus],
+        &[Condition::Gen(GenKind::Manual), Condition::NoTextFocus],
     )
     .hidden()
     .radio("tool"),
@@ -905,7 +905,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         "tool.mark",
         Tool,
         &["M"],
-        &[Condition::Doc, Condition::NoTextFocus],
+        &[Condition::Layout, Condition::NoTextFocus],
     )
     .hidden()
     .radio("tool"),
@@ -913,7 +913,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         "tool.guide",
         Tool,
         &["G"],
-        &[Condition::Doc, Condition::NoTextFocus],
+        &[Condition::Layout, Condition::NoTextFocus],
     )
     .hidden()
     .radio("tool"),
@@ -929,7 +929,7 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         "tool.text",
         Tool,
         &["X"],
-        &[Condition::Doc, Condition::NoTextFocus],
+        &[Condition::Layout, Condition::NoTextFocus],
     )
     .hidden()
     .radio("tool"),

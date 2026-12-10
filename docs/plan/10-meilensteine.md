@@ -136,7 +136,7 @@
 - **Teilmeilensteine (ein PR je Teil, festgelegt 2026-12-10):**
   - [x] M7a Fundament: Session-Client mit `SliceStore` und `TaskStore`, Designsystem (Tokens, Themes, Dichte, Skalierung), Fluent-Texte der Shell, Startmessung `--startup-report`, Fensterzustand.
   - [x] M7b Befehle: Registry, Menübaum, Keymaps, Befehlspalette (Spec `shell.md` 2.3, 7, 8; `commands.md`). Umgesetzt sind 47 Befehle ohne Dialog oder Panel; die übrigen folgen mit ihren Meilensteinen (STATUS, „Later“).
-  - [ ] M7c Shell-Rahmen: Titelleiste, Dokument- und Arbeitsbereichszeile, Werkzeugleiste, Werkzeugoptionen, Statusleiste, Toasts, Panel Aufgaben.
+  - [x] M7c Shell-Rahmen: Titelleiste, Dokument- und Arbeitsbereichszeile, Werkzeugleiste, Werkzeugoptionen, Statusleiste, Toasts, Panel Aufgaben. Das Panel Aufgaben sitzt bis zu den Docks (M7d) in einem Behelfsbereich unten; Einzelheiten in STATUS, „Later“.
   - [ ] M7d Docks und Arbeitsbereiche: `egui_dock`, Panel-Registry, Speichern, Fokusmodus, Popout, zweites Fenster, `F6`-Zyklus.
   - [ ] M7e Einstellungsseite, Feldkomponenten, Komponenten-Galerie, native macOS-Menüleiste, visuelle Baselines, Entfernen der Spikes (ADR-0013).
 - **Abnahme:** Visuelle Baselines Shell (Dunkel/Hell, DE/EN); alle Menübefehle aus 7.7 registriert und in der Befehlspalette; komplette Tastaturbedienung.

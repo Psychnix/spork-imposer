@@ -17,7 +17,9 @@ use spork_session::{
 use super::condition::Facts;
 use super::invocation::Invocation;
 use super::lists::UI_SCALES;
-use super::registry::{self, CommandSpec};
+use super::registry::{self, Check, CommandSpec};
+use crate::session::State;
+use crate::{panels, workspaces};
 
 /// What the user has in focus; `Select all` and `Invert selection` depend on it
 /// (`commands.md` 4).
@@ -54,6 +56,13 @@ pub enum Effect {
     OpenSettings(Option<&'static str>),
     /// Show the active keymap as a page.
     ShowShortcuts,
+    /// Switch to a standard workspace (by id).
+    Workspace(&'static str),
+    /// Show a panel, or hide it when it is open (by id).
+    Panel(&'static str),
+    /// Close the window; at the end of the program the app ends. (Asking about unsaved changes
+    /// comes with saving, M8.)
+    Quit,
 }
 
 /// One step of a command.
@@ -111,6 +120,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "edit.command_palette",
     "edit.shortcuts",
     "file.settings",
+    "file.quit",
     "help.shortcuts",
     "sheet.next",
     "sheet.previous",
@@ -145,6 +155,8 @@ pub const IMPLEMENTED: &[&str] = &[
     "view.ui_scale",
     "view.ui_scale.up",
     "view.ui_scale.down",
+    "window.workspace",
+    "window.panel",
 ];
 
 /// Whether this module does the command.
@@ -226,8 +238,31 @@ fn build(id: &str, call: &Invocation, ctx: &Ctx<'_>) -> Result<Vec<Action>, Refu
         }),
         "edit.command_palette" => effect(Effect::OpenPalette),
         "file.settings" => effect(Effect::OpenSettings(None)),
+        "file.quit" => effect(Effect::Quit),
         "edit.shortcuts" => effect(Effect::OpenSettings(Some("shortcuts"))),
         "help.shortcuts" => effect(Effect::ShowShortcuts),
+        "window.workspace" => {
+            let id = call
+                .str_arg("id")
+                .ok_or(Refusal::Arguments("cmd-why-arguments"))?;
+            let workspace =
+                workspaces::standard(id).ok_or(Refusal::Arguments("cmd-why-arguments"))?;
+            // Without a job only the start workspace can be chosen (`shell.md` 2.5).
+            if ctx.doc.is_none() && workspace.id != workspaces::START {
+                return Err(Refusal::Unavailable("cmd-why-doc"));
+            }
+            effect(Effect::Workspace(workspace.id))
+        }
+        "window.panel" => {
+            let id = call
+                .str_arg("panel")
+                .ok_or(Refusal::Arguments("cmd-why-arguments"))?;
+            let panel = panels::IDS
+                .iter()
+                .find(|p| **p == id)
+                .ok_or(Refusal::NotYet)?;
+            effect(Effect::Panel(panel))
+        }
         "sheet.next" => view(ViewChange::StepSheet { delta: 1 }),
         "sheet.previous" => view(ViewChange::StepSheet { delta: -1 }),
         "sheet.first" => view(ViewChange::FirstSheet),
@@ -309,6 +344,57 @@ fn ruler_origin(name: &str) -> Option<RulerOrigin> {
             _ => return None,
         },
     })
+}
+
+fn theme(name: &str) -> Option<Theme> {
+    Some(match name {
+        "dark" => Theme::Dark,
+        "light" => Theme::Light,
+        "system" => Theme::System,
+        "high_contrast" => Theme::HighContrast,
+        _ => return None,
+    })
+}
+
+fn units(name: &str) -> Option<Units> {
+    Some(match name {
+        "mm" => Units::Mm,
+        "cm" => Units::Cm,
+        "in" => Units::In,
+        "pt" => Units::Pt,
+        _ => return None,
+    })
+}
+
+/// The state of the check mark of a command in the menu: `None` for a command without one (and
+/// for list commands, whose items carry their own). A command whose state the app does not
+/// know yet is unchecked.
+#[must_use]
+pub fn checked(spec: &CommandSpec, state: &State, doc: Option<DocId>) -> Option<bool> {
+    if spec.check == Check::None || spec.list {
+        return None;
+    }
+    let id = spec.id;
+    let view = doc.and_then(|d| state.view(d));
+    let on = if let Some(name) = id.strip_prefix("tool.") {
+        tool(name).zip(view).is_some_and(|(t, v)| v.tool == t)
+    } else if let Some(name) = id.strip_prefix("view.side.") {
+        let side = match name {
+            "front" => Some(Side::Front),
+            "back" => Some(Side::Back),
+            _ => None,
+        };
+        side.zip(view).is_some_and(|(s, v)| v.active_side == s)
+    } else if let Some(name) = id.strip_prefix("view.theme.") {
+        theme(name).is_some_and(|t| state.settings.theme == t)
+    } else if let Some(name) = id.strip_prefix("view.units.") {
+        units(name).is_some_and(|u| state.settings.units == u)
+    } else if let Some(name) = id.strip_prefix("view.ruler_origin.") {
+        ruler_origin(name).is_some_and(|o| state.settings.ruler_origin == o)
+    } else {
+        false
+    };
+    Some(on)
 }
 
 /// The next scale of the list above or below the current one; the ends stay.
@@ -394,6 +480,67 @@ mod tests {
             settings,
             focus: Focus::Canvas,
         }
+    }
+
+    #[test]
+    fn a_workspace_is_chosen_by_its_id() {
+        let (settings, view) = (Settings::default(), view());
+        let ctx = with(&settings, Some(&view));
+        let call = Invocation::with("window.workspace", serde_json::json!({ "id": "marks" }));
+        assert_eq!(
+            run(&call, &ctx, &everything()),
+            Ok(vec![Action::Effect(Effect::Workspace("marks"))])
+        );
+        let unknown = Invocation::with("window.workspace", serde_json::json!({ "id": "mine" }));
+        assert_eq!(
+            run(&unknown, &ctx, &everything()),
+            Err(Refusal::Arguments("cmd-why-arguments"))
+        );
+        assert_eq!(
+            run(&Invocation::new("window.workspace"), &ctx, &everything()),
+            Err(Refusal::Arguments("cmd-why-arguments"))
+        );
+    }
+
+    #[test]
+    fn without_a_job_only_the_start_workspace_can_be_chosen() {
+        let settings = Settings::default();
+        let ctx = Ctx {
+            doc: None,
+            view: None,
+            settings: &settings,
+            focus: Focus::Canvas,
+        };
+        let facts = Facts::default();
+        let start = Invocation::with("window.workspace", serde_json::json!({ "id": "start" }));
+        assert_eq!(
+            run(&start, &ctx, &facts),
+            Ok(vec![Action::Effect(Effect::Workspace("start"))])
+        );
+        let impose = Invocation::with("window.workspace", serde_json::json!({ "id": "impose" }));
+        assert_eq!(
+            run(&impose, &ctx, &facts),
+            Err(Refusal::Unavailable("cmd-why-doc"))
+        );
+    }
+
+    #[test]
+    fn only_the_panels_that_exist_can_be_shown() {
+        let settings = Settings::default();
+        let ctx = Ctx {
+            doc: None,
+            view: None,
+            settings: &settings,
+            focus: Focus::Canvas,
+        };
+        let facts = Facts::default();
+        let tasks = Invocation::with("window.panel", serde_json::json!({ "panel": "tasks" }));
+        assert_eq!(
+            run(&tasks, &ctx, &facts),
+            Ok(vec![Action::Effect(Effect::Panel("tasks"))])
+        );
+        let issues = Invocation::with("window.panel", serde_json::json!({ "panel": "issues" }));
+        assert_eq!(run(&issues, &ctx, &facts), Err(Refusal::NotYet));
     }
 
     #[test]
@@ -579,6 +726,7 @@ mod tests {
             effect("file.settings"),
             [Action::Effect(Effect::OpenSettings(None))]
         );
+        assert_eq!(effect("file.quit"), [Action::Effect(Effect::Quit)]);
         assert_eq!(
             effect("edit.shortcuts"),
             [Action::Effect(Effect::OpenSettings(Some("shortcuts")))]
@@ -766,5 +914,40 @@ mod tests {
             "pinned again moves to the end"
         );
         assert_eq!(pinned(pin_request(&settings, "a", false)), ["b"]);
+    }
+
+    #[test]
+    fn the_check_marks_follow_the_view_and_the_settings() {
+        let mut state = State::default();
+        state.settings.theme = Theme::Light;
+        state.settings.units = Units::Cm;
+        let doc = DocId(1);
+        state.views.insert(
+            doc,
+            ViewState {
+                tool: Tool::Hand,
+                active_side: Side::Back,
+                ..ViewState::default()
+            },
+        );
+        let mark = |id: &str, doc: Option<DocId>| checked(registry::get(id).unwrap(), &state, doc);
+        assert_eq!(mark("tool.hand", Some(doc)), Some(true));
+        assert_eq!(mark("tool.select", Some(doc)), Some(false));
+        assert_eq!(mark("tool.hand", None), Some(false));
+        assert_eq!(mark("view.side.back", Some(doc)), Some(true));
+        assert_eq!(mark("view.side.front", Some(doc)), Some(false));
+        assert_eq!(mark("view.theme.light", None), Some(true));
+        assert_eq!(mark("view.theme.dark", None), Some(false));
+        assert_eq!(mark("view.units.cm", None), Some(true));
+        assert_eq!(
+            mark("view.ruler_origin.sheet_bottom_left", None),
+            Some(true)
+        );
+        assert_eq!(mark("view.ruler_origin.plate_top_left", None), Some(false));
+        // No mark at all, and the lists give their items the marks.
+        assert_eq!(mark("edit.undo", None), None);
+        assert_eq!(mark("window.panel", None), None);
+        // A switch the app does not know yet is off.
+        assert_eq!(mark("view.overlay.folios", Some(doc)), Some(false));
     }
 }

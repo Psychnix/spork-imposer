@@ -1,0 +1,784 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The frame of the shell window (`docs/specs/ui/shell.md` 2, 5, 6, 9): title bar, document
+//! row, workspace row, tool options, tool bar, status bar, toasts and the task panel around a
+//! work area that the caller fills.
+//!
+//! [`Shell`] owns what the frame needs (the session connection, the keymap, the palette, the
+//! toasts, the active document and the workspace of each document) and runs one frame in
+//! [`Shell::ui`]: take in what the session said, ask for the slices the frame shows, read the
+//! keys, draw, then run the commands that were chosen. The parts that draw ([`super::titlebar`],
+//! [`super::rows`], [`super::toolbar`], [`super::statusbar`], [`crate::panels::tasks`]) only read
+//! an [`Env`] and return [`Out`]; they change nothing themselves.
+
+use std::collections::{BTreeMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+use egui::{Color32, Context, Frame, Margin, Ui};
+use spork_i18n::Lang;
+use spork_model::Severity;
+use spork_session::{DocId, Request, Slice, SliceData, TaskId, ViewChange};
+
+use super::toasts::{Action, Kind, Toasts};
+use super::toolbar::OptionsHost;
+use super::{reveal, rows, statusbar, titlebar, toolbar};
+use crate::commands::condition::{Facts, WindowFacts};
+use crate::commands::dispatch::{self, Ctx, Effect, Focus};
+use crate::commands::invocation::Invocation;
+use crate::commands::keymap::{Keymap, Os, Preset};
+use crate::commands::lists::ListSource;
+use crate::commands::palette::{HitEnv, command_hits};
+use crate::commands::palette_ui::{Event, Palette};
+use crate::commands::registry::{self, CommandSpec};
+use crate::design::tokens::{chrome, space};
+use crate::design::{self, Tokens};
+use crate::panels;
+use crate::session::{Connection, Notice, State, TaskStatus};
+use crate::texts::Texts;
+use crate::workspaces;
+
+/// What a part of the frame asks for. The shell runs it after the frame is drawn.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Out {
+    /// Run a command.
+    Run(Invocation),
+    /// Open the command palette with this text in the search field.
+    Search(String),
+    /// Make this document the active one.
+    Activate(DocId),
+    /// Cancel a background task.
+    Cancel(TaskId),
+    /// Start a finished task again with the same specification.
+    Retry(TaskId),
+    /// Take the finished tasks out of the list.
+    ClearTasks,
+    /// Open a file with the program of the system.
+    Open(String),
+    /// Show a file in its folder.
+    Reveal(String),
+}
+
+/// What the parts of the frame may read.
+#[derive(Debug)]
+pub struct Env<'a> {
+    /// The texts of the interface.
+    pub texts: &'a Texts,
+    /// The colours.
+    pub t: &'a Tokens,
+    /// What the session told.
+    pub state: &'a State,
+    /// What commands depend on.
+    pub facts: &'a Facts,
+    /// The active keymap.
+    pub keymap: &'a Keymap,
+    /// The active document.
+    pub active: Option<DocId>,
+    /// The workspace of the active document, or the start workspace.
+    pub workspace: &'static str,
+    /// The panels that are open.
+    pub panels: &'a [&'static str],
+    /// What the canvas reports for the status bar.
+    pub canvas: &'a CanvasStatus,
+    /// The system.
+    pub os: Os,
+    /// The window has its own title bar (Windows, Linux).
+    pub custom_title: bool,
+    /// The hot folder service: `None` when none is set up.
+    pub hotfolder: Option<bool>,
+}
+
+impl Env<'_> {
+    /// Whether the command can run now; `Err` carries the Fluent key of the reason.
+    pub fn status(&self, id: &str) -> Result<(), &'static str> {
+        match registry::get(id) {
+            Some(spec) => dispatch::status(spec, self.facts),
+            None => Err("cmd-why-not-yet"),
+        }
+    }
+
+    /// The title of the command in the language of the interface.
+    #[must_use]
+    pub fn title(&self, id: &str) -> String {
+        registry::get(id).map_or_else(|| id.to_owned(), |spec| self.texts.get(&spec.title_key()))
+    }
+
+    /// Title and shortcut: "Undo (Ctrl+Z)".
+    #[must_use]
+    pub fn tip(&self, id: &str) -> String {
+        match self.keymap.label(id, self.texts) {
+            Some(keys) => format!("{} ({keys})", self.title(id)),
+            None => self.title(id),
+        }
+    }
+
+    /// The data of a slice of the active document, as far as the app holds it. The last data
+    /// stays while a newer one is on its way.
+    #[must_use]
+    pub fn slice(&self, slice: &Slice) -> Option<&SliceData> {
+        let doc = self.active?;
+        self.state.store_of(doc)?.get(slice)?.data.as_ref()
+    }
+
+    /// The findings of the active document by severity; `None` while they are not known.
+    #[must_use]
+    pub fn issue_counts(&self) -> Option<IssueCounts> {
+        let Some(SliceData::Issues { issues }) = self.slice(&Slice::Issues) else {
+            return None;
+        };
+        let mut counts = IssueCounts::default();
+        for issue in issues {
+            match issue.severity {
+                Severity::Error => counts.errors += 1,
+                Severity::Warning => counts.warnings += 1,
+                Severity::Info => counts.notes += 1,
+            }
+        }
+        Some(counts)
+    }
+
+    /// The export that runs for the active document.
+    #[must_use]
+    pub fn running_export(&self) -> Option<&crate::session::Task> {
+        let doc = self.active?;
+        self.state
+            .tasks
+            .ordered()
+            .into_iter()
+            .find(|t| t.is_running() && t.doc == Some(doc) && t.kind.starts_with("export"))
+    }
+
+    /// The name of the active document as the tab shows it.
+    #[must_use]
+    pub fn name_of(&self, doc: DocId) -> String {
+        self.state
+            .document(doc)
+            .map_or_else(String::new, |info| tab_name(info, self.texts))
+    }
+}
+
+/// How many findings of each severity.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct IssueCounts {
+    /// Errors.
+    pub errors: usize,
+    /// Warnings.
+    pub warnings: usize,
+    /// Notes.
+    pub notes: usize,
+}
+
+impl IssueCounts {
+    /// Errors and warnings: what the badge counts.
+    #[must_use]
+    pub fn worry(&self) -> usize {
+        self.errors + self.warnings
+    }
+}
+
+/// What the canvas tells the status bar; the canvas (M8) sets it. Until then the fields stay
+/// empty and the status bar leaves them out.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CanvasStatus {
+    /// What the mouse buttons do now.
+    pub hint: Option<String>,
+    /// The pointer position in the units of the settings.
+    pub cursor: Option<(f64, f64)>,
+    /// The zoom of the view, 1.0 is 100 %.
+    pub zoom: Option<f32>,
+}
+
+/// The name a tab shows: the file name without its extension, else "Untitled".
+#[must_use]
+pub fn tab_name(info: &spork_session::DocumentInfo, texts: &Texts) -> String {
+    info.path
+        .as_deref()
+        .and_then(|p| Path::new(p).file_stem())
+        .map(|s| s.to_string_lossy().into_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| texts.get("ui-untitled"))
+}
+
+/// The shell window.
+#[derive(Debug)]
+pub struct Shell {
+    /// The session.
+    pub connection: Connection,
+    /// What the canvas reports for the status bar.
+    pub canvas: CanvasStatus,
+    /// The hot folder service: `None` when none is set up (the field is hidden).
+    pub hotfolder: Option<bool>,
+    texts: Texts,
+    other: Texts,
+    keymap: Keymap,
+    keymap_generation: Option<u64>,
+    config_dir: Option<PathBuf>,
+    os: Os,
+    palette: Palette,
+    toasts: Toasts,
+    tool_options: OptionsHost,
+    active: Option<DocId>,
+    tab_order: Vec<DocId>,
+    workspace_of: BTreeMap<DocId, &'static str>,
+    panels: Vec<&'static str>,
+    focus: Focus,
+    custom_title: bool,
+    /// Finished tasks the user has been told about.
+    told: HashSet<TaskId>,
+    /// The tool the shell already asked to replace, so the request is sent once.
+    settled: Option<(DocId, spork_session::Tool)>,
+    title: String,
+    quit: bool,
+}
+
+impl Shell {
+    /// A shell around `connection`. `config_dir` holds `keymap.json` files.
+    #[must_use]
+    pub fn new(connection: Connection, texts: Texts, config_dir: Option<PathBuf>, os: Os) -> Self {
+        let other = Texts::new(match texts.lang() {
+            Lang::De => Lang::En,
+            Lang::En => Lang::De,
+        });
+        Self {
+            connection,
+            canvas: CanvasStatus::default(),
+            hotfolder: None,
+            texts,
+            other,
+            keymap: Keymap::preset(Preset::Standard, os),
+            keymap_generation: None,
+            config_dir,
+            os,
+            palette: Palette::default(),
+            toasts: Toasts::default(),
+            tool_options: OptionsHost::default(),
+            active: None,
+            tab_order: Vec::new(),
+            workspace_of: BTreeMap::new(),
+            panels: Vec::new(),
+            focus: Focus::Canvas,
+            custom_title: os != Os::Mac,
+            told: HashSet::new(),
+            settled: None,
+            title: String::new(),
+            quit: false,
+        }
+    }
+
+    /// The texts of the interface.
+    #[must_use]
+    pub fn texts(&self) -> &Texts {
+        &self.texts
+    }
+
+    /// The window has its own title bar (the viewport is made without decorations).
+    #[must_use]
+    pub fn custom_title(&self) -> bool {
+        self.custom_title
+    }
+
+    /// The active document.
+    #[must_use]
+    pub fn active(&self) -> Option<DocId> {
+        self.active
+    }
+
+    /// The workspace shown: the one of the active document, else the start workspace.
+    #[must_use]
+    pub fn workspace(&self) -> &'static str {
+        self.active
+            .and_then(|doc| self.workspace_of.get(&doc).copied())
+            .unwrap_or(workspaces::START)
+    }
+
+    /// The panels that are open.
+    #[must_use]
+    pub fn open_panels(&self) -> &[&'static str] {
+        &self.panels
+    }
+
+    /// The toasts, for the tests.
+    #[must_use]
+    pub fn toasts(&self) -> &Toasts {
+        &self.toasts
+    }
+
+    /// The palette, for the tests.
+    #[must_use]
+    pub fn palette(&self) -> &Palette {
+        &self.palette
+    }
+
+    /// The keymap in use.
+    #[must_use]
+    pub fn keymap(&self) -> &Keymap {
+        &self.keymap
+    }
+
+    /// The user asked to quit.
+    #[must_use]
+    pub fn quit_requested(&self) -> bool {
+        self.quit
+    }
+
+    /// Sets what a tool shows in the row of the tool options.
+    pub fn set_tool_options(
+        &mut self,
+        tool: spork_session::Tool,
+        options: Box<dyn toolbar::ToolOptions>,
+    ) {
+        self.tool_options.set(tool, options);
+    }
+
+    /// Shows a toast (panels and workers use this for their hints).
+    pub fn toast(&mut self, kind: Kind, text: impl Into<String>, action: Option<Action>) {
+        self.toasts.push(kind, text, action);
+    }
+
+    /// Runs a command as if the user had chosen it.
+    pub fn run(&mut self, ctx: &Context, call: &Invocation) {
+        let facts = self.facts(ctx);
+        self.run_with(ctx, call, &facts);
+    }
+
+    /// One frame. `work` fills the work area (the canvas and the docks come with M7d and M8).
+    pub fn ui(&mut self, ui: &mut Ui, work: &mut dyn FnMut(&mut Ui, &Tokens)) {
+        let ctx = ui.ctx().clone();
+        self.connection.pump(Instant::now());
+        design::sync(&ctx, &self.connection.state().settings);
+        self.follow_settings();
+        self.follow_documents();
+        self.want_slices();
+        self.follow_tasks();
+        self.follow_notices();
+        self.toasts.tick(ctx.input(|i| i.stable_dt));
+        let facts = self.facts(&ctx);
+        self.settle_tool(&facts);
+
+        let mut out = Vec::new();
+        if !self.palette.is_open()
+            && let Some(call) = self.keymap.poll(&ctx, facts.text_focus)
+        {
+            out.push(Out::Run(call));
+        }
+
+        let t = design::current(&ctx);
+        {
+            let env = Env {
+                texts: &self.texts,
+                t: &t,
+                state: self.connection.state(),
+                facts: &facts,
+                keymap: &self.keymap,
+                active: self.active,
+                workspace: self.workspace(),
+                panels: &self.panels,
+                canvas: &self.canvas,
+                os: self.os,
+                custom_title: self.custom_title,
+                hotfolder: self.hotfolder,
+            };
+            draw(ui, &env, &mut out, &mut self.tool_options, work);
+        }
+        if let Some(then) = self.toasts.show(&ctx, &self.texts) {
+            out.push(then);
+        }
+        self.palette_ui(&ctx, &facts, &mut out);
+
+        for item in out {
+            self.apply(&ctx, item, &facts);
+        }
+        self.sync_title(&ctx);
+        if self.custom_title {
+            titlebar::resize_handles(&ctx);
+        }
+        if self.quit {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            self.quit = false;
+        }
+    }
+
+    fn facts(&self, ctx: &Context) -> Facts {
+        Facts::from_state(
+            self.connection.state(),
+            self.active,
+            WindowFacts {
+                tx_open: false,
+                text_focus: ctx.egui_wants_keyboard_input(),
+                clipboard: false,
+                service: self.hotfolder.is_some(),
+                sep_worker: false,
+            },
+        )
+    }
+
+    /// The keymap follows the settings.
+    fn follow_settings(&mut self) {
+        let generation = self.connection.state().settings_generation;
+        if self.keymap_generation == Some(generation) {
+            return;
+        }
+        self.keymap_generation = Some(generation);
+        let Some(dir) = self.config_dir.clone() else {
+            return;
+        };
+        let setting = self.connection.state().settings.keymap.clone();
+        let (keymap, note) = Keymap::from_settings(&setting, &dir, self.os);
+        self.keymap = keymap;
+        if let Some(note) = note {
+            tracing::warn!("keymap: {note}");
+            self.toasts
+                .push(Kind::Warning, self.texts.get("ui-keymap-failed"), None);
+        }
+    }
+
+    /// The active document, and the workspace of each, follow the list of documents.
+    fn follow_documents(&mut self) {
+        let state = self.connection.state_mut();
+        let docs: Vec<DocId> = state.documents.iter().map(|d| d.doc).collect();
+        let found: Vec<DocId> = state
+            .opened
+            .iter()
+            .copied()
+            .filter(|d| docs.contains(d))
+            .collect();
+        state.opened.retain(|d| !found.contains(d));
+        for doc in found {
+            self.workspace_of.insert(doc, workspaces::DEFAULT);
+            self.active = Some(doc);
+        }
+        for doc in &docs {
+            self.workspace_of.entry(*doc).or_insert(workspaces::DEFAULT);
+        }
+        self.workspace_of.retain(|d, _| docs.contains(d));
+        if self.active.is_none_or(|a| !docs.contains(&a)) {
+            // The neighbour of the closed tab, else the first one.
+            let at = self
+                .active
+                .and_then(|a| self.tab_order.iter().position(|d| *d == a))
+                .unwrap_or(0);
+            self.active = docs.get(at.min(docs.len().saturating_sub(1))).copied();
+        }
+        self.tab_order = docs;
+    }
+
+    /// The frame shows the history (undo), the active layout, the findings and the figures.
+    fn want_slices(&mut self) {
+        let Some(doc) = self.active else { return };
+        for slice in Facts::slices_needed(self.connection.state(), doc) {
+            self.connection.want(doc, &slice);
+        }
+        for slice in [Slice::Issues, Slice::Stats, Slice::Sources] {
+            self.connection.want(doc, &slice);
+        }
+    }
+
+    /// A finished export becomes a toast; so does a failed task. A task that started and ended
+    /// between two frames is told as well.
+    fn follow_tasks(&mut self) {
+        let mut toasts = Vec::new();
+        let state = self.connection.state();
+        for task in state.tasks.ordered() {
+            if task.is_running() || !self.told.insert(task.id) {
+                continue;
+            }
+            let kind = self.texts.get(&task_kind_key(&task.kind));
+            match &task.status {
+                TaskStatus::Done { files, .. } if task.kind.starts_with("export") => {
+                    let count = files.len().to_string();
+                    let text = self.texts.fmt("ui-task-files", &[("count", &count)]);
+                    let action = files.first().map(|file| Action {
+                        label: self.texts.get("ui-toast-open-folder"),
+                        then: Out::Reveal(file.clone()),
+                    });
+                    toasts.push((Kind::Success, format!("{kind}: {text}"), action));
+                }
+                TaskStatus::Failed(error) => {
+                    let text = format!("{kind}: {}", error_text(&self.texts, error));
+                    toasts.push((Kind::Error, text, None));
+                }
+                _ => {}
+            }
+        }
+        for (kind, text, action) in toasts {
+            self.toasts.push(kind, text, action);
+        }
+    }
+
+    /// Failed requests become toasts (`commands.md` 1).
+    fn follow_notices(&mut self) {
+        let notices: Vec<Notice> = self.connection.state_mut().notices.drain(..).collect();
+        for notice in notices {
+            match notice {
+                Notice::Error(error) => {
+                    let text = error_text(&self.texts, &error);
+                    self.toasts.push(Kind::Error, text, None);
+                }
+            }
+        }
+    }
+
+    fn palette_ui(&mut self, ctx: &Context, facts: &Facts, out: &mut Vec<Out>) {
+        if !self.palette.is_open() {
+            return;
+        }
+        let state = self.connection.state();
+        let status = |spec: &CommandSpec| dispatch::status(spec, facts);
+        let workspace = self.workspace();
+        let lists = ListSource {
+            workspace,
+            panels: &self.panels,
+            ..ListSource::new(&state.settings, &self.texts)
+        };
+        let hits = command_hits(&HitEnv {
+            texts: &self.texts,
+            other: &self.other,
+            keymap: &self.keymap,
+            status: &status,
+            lists,
+        });
+        let pinned = state.settings.pinned_commands.clone();
+        let settings = state.settings.clone();
+        for event in self.palette.show(ctx, &hits, &pinned, &self.texts) {
+            match event {
+                Event::Run(call) => out.push(Out::Run(call)),
+                Event::Pin(call) => {
+                    let request = dispatch::pin_request(&settings, &call, true);
+                    self.connection.send(request);
+                }
+                Event::Unpin(call) => {
+                    let request = dispatch::pin_request(&settings, &call, false);
+                    self.connection.send(request);
+                }
+            }
+        }
+    }
+
+    fn apply(&mut self, ctx: &Context, item: Out, facts: &Facts) {
+        match item {
+            Out::Run(call) => self.run_with(ctx, &call, facts),
+            Out::Search(text) => self.palette.open_with(&text),
+            Out::Activate(doc) => {
+                if self.tab_order.contains(&doc) {
+                    self.active = Some(doc);
+                }
+            }
+            Out::Cancel(task) => {
+                self.connection.send(Request::CancelTask { task });
+            }
+            Out::Retry(task) => {
+                let spec = self
+                    .connection
+                    .state()
+                    .tasks
+                    .get(task)
+                    .and_then(|t| t.spec.clone());
+                if let Some(spec) = spec {
+                    self.connection.start_task(spec);
+                }
+            }
+            Out::ClearTasks => self.connection.state_mut().tasks.clear_finished(),
+            Out::Open(path) => self.open_file(&path, false),
+            Out::Reveal(path) => self.open_file(&path, true),
+        }
+    }
+
+    fn open_file(&mut self, path: &str, reveal: bool) {
+        if let Err(error) = reveal::start(self.os, Path::new(path), reveal) {
+            tracing::warn!("{path}: {error}");
+            let text = self.texts.fmt("ui-open-failed", &[("path", path)]);
+            self.toasts.push(Kind::Error, text, None);
+        }
+    }
+
+    fn run_with(&mut self, ctx: &Context, call: &Invocation, facts: &Facts) {
+        let state = self.connection.state();
+        let view_ctx = Ctx {
+            doc: self.active,
+            view: self.active.and_then(|d| state.view(d)),
+            settings: &state.settings,
+            focus: self.focus,
+        };
+        match dispatch::run(call, &view_ctx, facts) {
+            Ok(actions) => {
+                self.palette.note_run(call.to_text());
+                for action in actions {
+                    match action {
+                        dispatch::Action::Request(request) => {
+                            self.connection.send(*request);
+                        }
+                        dispatch::Action::Effect(effect) => self.effect(ctx, effect),
+                    }
+                }
+            }
+            Err(refusal) => {
+                let text = self.texts.get(refusal.why_key());
+                self.toasts.push(Kind::Info, text, None);
+            }
+        }
+    }
+
+    fn effect(&mut self, ctx: &Context, effect: Effect) {
+        match effect {
+            Effect::OpenPalette => self.palette.open(),
+            Effect::Workspace(id) => {
+                if let Some(doc) = self.active {
+                    self.workspace_of.insert(doc, id);
+                }
+            }
+            Effect::Panel(id) => {
+                if let Some(at) = self.panels.iter().position(|p| *p == id) {
+                    self.panels.remove(at);
+                } else {
+                    self.panels.push(id);
+                }
+            }
+            Effect::Quit => self.quit = true,
+            // The settings page and the shortcuts page come with M7e.
+            Effect::OpenSettings(_) | Effect::ShowShortcuts => {
+                let text = self.texts.get("cmd-why-not-yet");
+                self.toasts.push(Kind::Info, text, None);
+                let _ = ctx;
+            }
+        }
+    }
+
+    /// The window title follows the active document.
+    fn sync_title(&mut self, ctx: &Context) {
+        let app = self.texts.get("ui-app-title");
+        let title = match self
+            .active
+            .and_then(|d| self.connection.state().document(d))
+        {
+            Some(info) => {
+                let name = tab_name(info, &self.texts);
+                let name = if info.dirty {
+                    format!("{name} •")
+                } else {
+                    name
+                };
+                self.texts.fmt("ui-window-title", &[("name", &name)])
+            }
+            None => app,
+        };
+        if title != self.title {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.title = title;
+        }
+    }
+
+    /// Makes the tool of the active document the select tool when it is not available any more
+    /// (`shell.md` 5).
+    fn settle_tool(&mut self, facts: &Facts) {
+        let (Some(doc), Some(view)) = (
+            self.active,
+            self.active.and_then(|d| self.connection.state().view(d)),
+        ) else {
+            return;
+        };
+        let tool = view.tool;
+        if toolbar::available(tool, facts) {
+            self.settled = None;
+        } else if self.settled != Some((doc, tool)) {
+            self.settled = Some((doc, tool));
+            self.connection.send(Request::UpdateView {
+                doc,
+                change: ViewChange::Tool {
+                    tool: spork_session::Tool::Select,
+                },
+            });
+        }
+    }
+}
+
+/// The text of a failed request.
+#[must_use]
+pub fn error_text(texts: &Texts, error: &spork_session::RpcError) -> String {
+    let key = format!("session-error-{}", error.code);
+    if texts.has(&key) {
+        texts.get(&key)
+    } else {
+        error.message.clone()
+    }
+}
+
+/// The Fluent key of a task kind.
+#[must_use]
+pub fn task_kind_key(kind: &str) -> String {
+    let key = format!("task-kind-{}", kind.replace('_', "-"));
+    if Texts::new(Lang::En).has(&key) {
+        key
+    } else {
+        "task-kind-other".to_owned()
+    }
+}
+
+/// The frame of a row: a fill and the horizontal margin.
+pub fn bar(fill: Color32) -> Frame {
+    Frame::new()
+        .fill(fill)
+        .inner_margin(Margin::symmetric(space::S2 as i8, 0))
+}
+
+/// Draws the panels around the work area in the order of `shell.md` 2.1.
+fn draw(
+    ui: &mut Ui,
+    env: &Env<'_>,
+    out: &mut Vec<Out>,
+    options: &mut OptionsHost,
+    work: &mut dyn FnMut(&mut Ui, &Tokens),
+) {
+    let t = env.t;
+    egui::Panel::top("shell-title")
+        .exact_size(chrome::HEADER)
+        .resizable(false)
+        .frame(bar(t.surface_1))
+        .show(ui, |ui| titlebar::show(ui, env, out));
+    egui::Panel::top("shell-documents")
+        .exact_size(chrome::DOC_ROW)
+        .resizable(false)
+        .frame(bar(t.surface_1))
+        .show(ui, |ui| rows::documents(ui, env, out));
+    egui::Panel::top("shell-workspaces")
+        .exact_size(chrome::WORKSPACE_ROW)
+        .resizable(false)
+        .frame(bar(t.surface_1))
+        .show(ui, |ui| rows::workspaces(ui, env, out));
+    egui::Panel::top("shell-tool-options")
+        .exact_size(chrome::TOOL_OPTIONS)
+        .resizable(false)
+        .frame(bar(t.surface_2))
+        .show(ui, |ui| toolbar::options(ui, env, options, out));
+    egui::Panel::bottom("shell-status")
+        .exact_size(chrome::STATUS)
+        .resizable(false)
+        .frame(bar(t.surface_1))
+        .show(ui, |ui| statusbar::show(ui, env, out));
+    // Until the docks come with M7d the panel that is open sits above the status bar.
+    if env.panels.contains(&panels::tasks::ID) {
+        egui::Panel::bottom("shell-panel-tasks")
+            .exact_size(200.0)
+            .resizable(false)
+            .frame(
+                Frame::new()
+                    .fill(t.surface_1)
+                    .inner_margin(Margin::same(space::S2 as i8)),
+            )
+            .show(ui, |ui| panels::tasks::show(ui, env, out));
+    }
+    egui::Panel::left("shell-toolbar")
+        .exact_size(chrome::TOOLBAR)
+        .resizable(false)
+        .frame(
+            Frame::new()
+                .fill(t.surface_1)
+                .inner_margin(Margin::symmetric(4, space::S2 as i8)),
+        )
+        .show(ui, |ui| toolbar::show(ui, env, out));
+    egui::CentralPanel::default()
+        .frame(Frame::new().fill(t.surface_0))
+        .show(ui, |ui| work(ui, t));
+}
+
+#[cfg(test)]
+mod tests;

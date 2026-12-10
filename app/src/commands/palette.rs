@@ -532,7 +532,7 @@ mod tests {
             other: &other,
             keymap: &keymap,
             status,
-            lists: ListSource { settings },
+            lists: ListSource::new(settings, &texts),
         })
     }
 

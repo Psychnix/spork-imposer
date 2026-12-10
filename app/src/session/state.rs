@@ -124,6 +124,7 @@ impl State {
                 self.views.remove(&doc);
                 self.sheets.remove(&doc);
                 self.views_requested.remove(&doc);
+                self.opened.retain(|d| *d != doc);
                 self.documents_stale = true;
             }
             Event::LibraryChanged { .. } => self.library_generation += 1,
