@@ -146,6 +146,23 @@ impl Chord {
         shift_ok && modifiers.alt == chord.alt && primary == chord.primary && ctrl == chord.ctrl
     }
 
+    /// Whether one key press can be both chords. This is `matches` seen from the chords: the
+    /// plus key ignores Shift and also answers to the equals key, so `Mod+Plus` overlaps
+    /// `Mod+Shift+Plus` and `Mod+Equals`, although the chords differ.
+    #[must_use]
+    pub fn overlaps(self, other: Self, os: Os) -> bool {
+        let (a, b) = (self.norm(os), other.norm(os));
+        let plus = a.key == Key::Plus || b.key == Key::Plus;
+        let keys = a.key == b.key
+            || (plus
+                && matches!(
+                    (a.key, b.key),
+                    (Key::Plus | Key::Equals, Key::Plus | Key::Equals)
+                ));
+        keys && (plus || a.shift == b.shift)
+            && (a.primary, a.ctrl, a.alt) == (b.primary, b.ctrl, b.alt)
+    }
+
     /// The text shown: "Strg+Umschalt+K" (German), "Ctrl+Shift+K" (English), "⇧⌘K" (macOS).
     #[must_use]
     pub fn display(self, os: Os, texts: &Texts) -> String {
@@ -438,35 +455,42 @@ impl Keymap {
     /// The call that already uses `chord`, other than `except`.
     #[must_use]
     pub fn conflict(&self, chord: Chord, except: &str) -> Option<&str> {
-        let chord = chord.norm(self.os);
         self.map
             .iter()
             .filter(|(call, _)| call.as_str() != except)
-            .find(|(_, chords)| chords.iter().any(|c| c.norm(self.os) == chord))
+            .find(|(_, chords)| chords.iter().any(|c| c.overlaps(chord, self.os)))
             .map(|(call, _)| call.as_str())
     }
 
-    /// All chords used by more than one call. Every shortcut is one global area for now;
-    /// panel and canvas scopes come with their milestones.
+    /// All chords that more than one call answers to, also when the chords differ but one key
+    /// press fits both (`Chord::overlaps`). Every shortcut is one global area for now; panel and
+    /// canvas scopes come with their milestones.
     #[must_use]
     pub fn conflicts(&self) -> Vec<Conflict> {
-        let mut by_chord: BTreeMap<Chord, BTreeSet<&str>> = BTreeMap::new();
-        for (call, chords) in &self.map {
-            for chord in chords {
-                by_chord
-                    .entry(chord.norm(self.os))
-                    .or_default()
-                    .insert(call.as_str());
+        let all: BTreeSet<Chord> = self
+            .map
+            .values()
+            .flatten()
+            .map(|chord| chord.norm(self.os))
+            .collect();
+        let mut seen: BTreeSet<BTreeSet<&str>> = BTreeSet::new();
+        let mut out = Vec::new();
+        for chord in all {
+            let calls: BTreeSet<&str> = self
+                .map
+                .iter()
+                .filter(|(_, chords)| chords.iter().any(|c| c.overlaps(chord, self.os)))
+                .map(|(call, _)| call.as_str())
+                .collect();
+            // One collision of the same calls is reported once, under its first chord.
+            if calls.len() > 1 && seen.insert(calls.clone()) {
+                out.push(Conflict {
+                    chord,
+                    calls: calls.into_iter().map(str::to_owned).collect(),
+                });
             }
         }
-        by_chord
-            .into_iter()
-            .filter(|(_, calls)| calls.len() > 1)
-            .map(|(chord, calls)| Conflict {
-                chord,
-                calls: calls.into_iter().map(str::to_owned).collect(),
-            })
-            .collect()
+        out
     }
 
     /// The call of a key press. `text_focus`: a field has the keyboard, which keeps the keys it
@@ -944,6 +968,45 @@ mod tests {
             run("Mod+Alt+3", Key::Num3, false).unwrap(),
             r#"window.workspace?{"id":"impose"}"#
         );
+    }
+
+    /// What `resolve` treats as one key press is one conflict, not two chords.
+    #[test]
+    fn chords_that_one_key_press_fits_are_a_conflict() {
+        let mut keymap = Keymap::preset(Preset::Standard, Os::Linux);
+        keymap.set("view.zoom_in", vec![chord("Mod+Plus")]).unwrap();
+        keymap
+            .set("view.zoom_out", vec![chord("Mod+Shift+Plus")])
+            .unwrap();
+        assert_eq!(
+            keymap.conflict(chord("Mod+Shift+Plus"), "view.zoom_in"),
+            Some("view.zoom_out")
+        );
+        let conflicts = keymap.conflicts();
+        assert_eq!(conflicts.len(), 1, "{conflicts:?}");
+        assert_eq!(conflicts[0].calls, ["view.zoom_in", "view.zoom_out"]);
+
+        keymap
+            .set("view.zoom_out", vec![chord("Mod+Equals")])
+            .unwrap();
+        assert_eq!(keymap.conflicts().len(), 1, "plus against equals");
+        keymap
+            .set("view.zoom_out", vec![chord("Mod+Shift+Equals")])
+            .unwrap();
+        assert_eq!(keymap.conflicts().len(), 1, "plus against shifted equals");
+        keymap
+            .set("view.zoom_out", vec![chord("Mod+Minus")])
+            .unwrap();
+        assert!(keymap.conflicts().is_empty(), "{:?}", keymap.conflicts());
+    }
+
+    #[test]
+    fn chords_of_other_keys_do_not_overlap() {
+        let os = Os::Linux;
+        assert!(!chord("Mod+Equals").overlaps(chord("Mod+Shift+Equals"), os));
+        assert!(!chord("Mod+Plus").overlaps(chord("Mod+Alt+Plus"), os));
+        assert!(!chord("Mod+Plus").overlaps(chord("Mod+K"), os));
+        assert!(chord("Mod+Plus").overlaps(chord("Mod+Plus"), os));
     }
 
     #[test]
