@@ -774,3 +774,94 @@ fn the_search_field_of_the_palette_is_no_text_focus_for_its_commands() {
         assert!(dispatch::status(spec, &facts).is_ok(), "{id}");
     }
 }
+
+/// Scrolls the low task panel down with the mouse wheel: its list is taller than the panel.
+fn wheel_down(h: &mut Harness<'static, Shell>) {
+    h.hover_at(egui::pos2(300.0, 800.0));
+    h.run_steps(1);
+    h.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -300.0),
+        modifiers: egui::Modifiers::NONE,
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+    });
+    h.run_steps(3);
+}
+
+#[test]
+fn every_file_of_a_task_can_be_reached_in_the_task_panel() {
+    let docs = [doc(1, Some("/jobs/booklet.spork"), false, false)];
+    let mut h = harness(shell_with("export", &docs, Lang::En), wide());
+    let spec: TaskSpec =
+        serde_json::from_value(json!({"kind": "export", "doc": 1, "dir": "/export/ausgabe"}))
+            .expect("a task");
+    {
+        let tasks = &mut h.state_mut().connection.state_mut().tasks;
+        tasks.started(TaskId(50), spec);
+        tasks.finished(
+            TaskId(50),
+            spork_session::TaskOutcome::Done {
+                files: (1..=5)
+                    .map(|n| format!("/export/ausgabe/bogen-{n}.pdf"))
+                    .collect(),
+                issues: Vec::new(),
+                result: None,
+            },
+        );
+    }
+    let ctx = h.ctx.clone();
+    h.state_mut().run(
+        &ctx,
+        &Invocation::with("window.panel", json!({ "panel": "tasks" })),
+    );
+    h.run_steps(4);
+    let opens =
+        |h: &Harness<'static, Shell>| h.query_all_by_role_and_label(Role::Button, "Open").count();
+    // The list starts with three files and says how many there are.
+    h.get_by_label("5 files");
+    assert_eq!(opens(&h), 3);
+    h.get_by_label("bogen-3.pdf");
+    assert!(h.query_by_label("bogen-4.pdf").is_none());
+    wheel_down(&mut h);
+    h.get_by_role_and_label(Role::Button, "Show all 5 files")
+        .click();
+    h.run_steps(3);
+    assert_eq!(opens(&h), 5);
+    h.get_by_label("bogen-5.pdf");
+    wheel_down(&mut h);
+    h.get_by_role_and_label(Role::Button, "Show fewer").click();
+    h.run_steps(3);
+    assert_eq!(opens(&h), 3);
+}
+
+#[test]
+fn the_buttons_in_a_task_row_get_their_clicks() {
+    let docs = [doc(1, Some("/jobs/booklet.spork"), false, false)];
+    let mut h = harness(shell_with("export", &docs, Lang::En), wide());
+    let spec: TaskSpec =
+        serde_json::from_value(json!({"kind": "export", "doc": 1, "dir": "/export/ausgabe"}))
+            .expect("a task");
+    {
+        let tasks = &mut h.state_mut().connection.state_mut().tasks;
+        tasks.started(TaskId(60), spec);
+        tasks.progress(TaskId(60), 20, 100, "task-step-export");
+    }
+    let ctx = h.ctx.clone();
+    h.state_mut().run(
+        &ctx,
+        &Invocation::with("window.panel", json!({ "panel": "tasks" })),
+    );
+    h.run_steps(4);
+    // The "Cancel" of the row, not the one of the status bar ("Cancel export").
+    h.get_by_role_and_label(Role::Button, "Cancel").click();
+    h.run_steps(4);
+    // `cancel_task` is not in the recording: its answer shows the button got the click.
+    let sent = h
+        .state()
+        .toasts()
+        .items()
+        .iter()
+        .any(|t| t.text == "This request is not part of the recording.");
+    assert!(sent, "{:?}", h.state().toasts().items());
+}

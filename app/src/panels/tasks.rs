@@ -141,43 +141,53 @@ fn row(ui: &mut Ui, env: &Env<'_>, task: &Task, selected: &mut Option<TaskId>, o
         ))
         .corner_radius(radius::CARD)
         .inner_margin(Margin::same(space::S2 as i8));
-    let shown = frame.show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.horizontal(|ui| {
-            ui.label(
-                egui::RichText::new(&kind)
-                    .font(semibold_font(size::MD))
-                    .color(t.text_primary),
-            );
-            ui.label(egui::RichText::new(&doc_name).color(t.text_secondary));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if task.is_running() {
-                    let cancel = env.texts.get("ui-task-cancel");
-                    if ui.button(&cancel).clicked() {
-                        out.push(Out::Cancel(task.id));
+    // The row senses clicks as a whole, but is registered before its buttons, so these keep
+    // their own clicks (`ui.interact` after the content would lie on top of them).
+    let scope = ui.scope_builder(
+        egui::UiBuilder::new()
+            .id_salt(("task", task.id.0))
+            .sense(Sense::click()),
+        |ui| {
+            frame.show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new(&kind)
+                            .font(semibold_font(size::MD))
+                            .color(t.text_primary),
+                    );
+                    ui.label(egui::RichText::new(&doc_name).color(t.text_secondary));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if task.is_running() {
+                            let cancel = env.texts.get("ui-task-cancel");
+                            if ui.button(&cancel).clicked() {
+                                out.push(Out::Cancel(task.id));
+                            }
+                        }
+                    });
+                });
+                match &task.status {
+                    TaskStatus::Running => running(ui, env, task),
+                    TaskStatus::Done { files, .. } => done(ui, env, task.id, files, out),
+                    TaskStatus::Failed(error) => {
+                        ui.horizontal(|ui| {
+                            ui.colored_label(t.danger, env.texts.get("ui-task-failed"));
+                            ui.label(error_text(env.texts, error));
+                            if task.spec.is_some()
+                                && ui.button(env.texts.get("ui-task-retry")).clicked()
+                            {
+                                out.push(Out::Retry(task.id));
+                            }
+                        });
+                    }
+                    TaskStatus::Cancelled => {
+                        ui.colored_label(t.text_secondary, env.texts.get("ui-task-cancelled"));
                     }
                 }
-            });
-        });
-        match &task.status {
-            TaskStatus::Running => running(ui, env, task),
-            TaskStatus::Done { files, .. } => done(ui, env, files, out),
-            TaskStatus::Failed(error) => {
-                ui.horizontal(|ui| {
-                    ui.colored_label(t.danger, env.texts.get("ui-task-failed"));
-                    ui.label(error_text(env.texts, error));
-                    if task.spec.is_some() && ui.button(env.texts.get("ui-task-retry")).clicked() {
-                        out.push(Out::Retry(task.id));
-                    }
-                });
-            }
-            TaskStatus::Cancelled => {
-                ui.colored_label(t.text_secondary, env.texts.get("ui-task-cancelled"));
-            }
-        }
-    });
-    let id = egui::Id::unique(("task", task.id.0));
-    let response = ui.interact(shown.response.rect, id, Sense::click());
+            })
+        },
+    );
+    let response = scope.response;
     let name = format!("{kind}, {doc_name}");
     response.widget_info(|| WidgetInfo::selected(Role::ListItem, true, is_selected, &name));
     if response.clicked() {
@@ -216,7 +226,7 @@ fn running(ui: &mut Ui, env: &Env<'_>, task: &Task) {
     });
 }
 
-fn done(ui: &mut Ui, env: &Env<'_>, files: &[String], out: &mut Vec<Out>) {
+fn done(ui: &mut Ui, env: &Env<'_>, task: TaskId, files: &[String], out: &mut Vec<Out>) {
     ui.colored_label(env.t.success, env.texts.get("ui-task-done"));
     if files.is_empty() {
         return;
@@ -226,7 +236,11 @@ fn done(ui: &mut Ui, env: &Env<'_>, files: &[String], out: &mut Vec<Out>) {
         egui::RichText::new(env.texts.fmt("ui-task-files", &[("count", &count)]))
             .color(env.t.text_secondary),
     );
-    for file in files.iter().take(FILES_SHOWN) {
+    // A long list starts compact; the button below shows every file.
+    let key = egui::Id::unique(("task-files", task.0));
+    let all = files.len() <= FILES_SHOWN || ui.data(|d| d.get_temp::<bool>(key)).unwrap_or(false);
+    let shown = if all { files.len() } else { FILES_SHOWN };
+    for file in files.iter().take(shown) {
         ui.horizontal(|ui| {
             let name = std::path::Path::new(file)
                 .file_name()
@@ -242,5 +256,15 @@ fn done(ui: &mut Ui, env: &Env<'_>, files: &[String], out: &mut Vec<Out>) {
                 out.push(Out::Reveal(file.clone()));
             }
         });
+    }
+    if files.len() > FILES_SHOWN {
+        let label = if all {
+            env.texts.get("ui-task-files-fewer")
+        } else {
+            env.texts.fmt("ui-task-files-all", &[("count", &count)])
+        };
+        if ui.small_button(label).clicked() {
+            ui.data_mut(|d| d.insert_temp(key, !all));
+        }
     }
 }
