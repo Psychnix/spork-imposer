@@ -9,7 +9,7 @@ use serde_json::{Map, Number, Value};
 
 use super::invocation::Invocation;
 use super::palette::{Hit, HitKind, Query, search};
-use super::registry::{ParamKind, ParamSpec};
+use super::registry::{ParamKind, ParamSpec, get};
 use spork_session::Density;
 
 use crate::design::tokens::{row_height, space};
@@ -66,6 +66,8 @@ impl Palette {
         self.mode = Mode::List;
         self.focus = true;
         self.scroll_y = 0.0;
+        // The list keeps its scroll offset between openings unless it is set again.
+        self.follow = true;
     }
 
     /// Opens the palette with a text in the search field (typing into the field of the document row).
@@ -94,6 +96,16 @@ impl Palette {
 
     /// Notes that a call ran, from the palette or from anywhere else.
     pub fn note_run(&mut self, key: String) {
+        // A command that asks for a value is one hit whatever the value: it is remembered by its
+        // id, like the hit it came from.
+        let key = match Invocation::parse(&key) {
+            Some(call)
+                if call.args.is_some() && get(&call.id).is_some_and(|c| !c.params.is_empty()) =>
+            {
+                call.id
+            }
+            _ => key,
+        };
         self.recents.retain(|r| *r != key);
         self.recents.insert(0, key);
         self.recents.truncate(RECENTS);
@@ -224,6 +236,8 @@ impl Palette {
         if response.changed() {
             self.selected = 0;
             self.scroll_y = 0.0;
+            // The first hit must be in view, also when the list was scrolled down before.
+            self.follow = true;
         }
 
         let order = search(
@@ -701,6 +715,70 @@ mod tests {
                 json!({"percent": 87.5})
             ))]
         );
+    }
+
+    /// The hit of a command with a value is found again by the call that ran with the value.
+    #[test]
+    fn a_command_run_with_a_value_is_a_recent_of_its_hit() {
+        let mut h = open(Lang::En, &[], &|_| Ok(()));
+        type_in(&mut h, "percent");
+        h.key_press(Key::Enter);
+        h.run();
+        h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+        h.run();
+        type_in(&mut h, "87,5");
+        h.key_press(Key::Enter);
+        h.run();
+        assert_eq!(h.state().palette.recents(), ["pages.scale.percent"]);
+        let state = h.state();
+        let shown = search(
+            &state.hits,
+            &Query {
+                text: "",
+                pinned: &[],
+                recents: state.palette.recents(),
+            },
+        );
+        let ids: Vec<_> = shown
+            .iter()
+            .map(|&i| state.hits[i].call.id.as_str())
+            .collect();
+        assert_eq!(ids, ["pages.scale.percent"], "the empty query lists it");
+    }
+
+    #[test]
+    fn a_new_query_shows_the_first_hit_also_when_the_list_was_scrolled() {
+        let mut h = open(Lang::En, &[], &|_| Ok(()));
+        type_in(&mut h, "s");
+        for _ in 0..20 {
+            h.key_press(Key::ArrowDown);
+            h.run();
+        }
+        assert!(
+            h.state().palette.scroll_y > 0.0,
+            "the list is scrolled down"
+        );
+        // The same hits, a different text: the field changes, the offset must follow.
+        type_in(&mut h, " ");
+        assert_eq!(h.state().palette.selected, 0);
+        assert_eq!(h.state().palette.scroll_y, 0.0);
+    }
+
+    #[test]
+    fn opening_again_starts_at_the_top() {
+        let mut h = open(Lang::En, &[], &|_| Ok(()));
+        type_in(&mut h, "s");
+        for _ in 0..20 {
+            h.key_press(Key::ArrowDown);
+            h.run();
+        }
+        assert!(h.state().palette.scroll_y > 0.0);
+        h.key_press(Key::Escape);
+        h.run();
+        h.state_mut().palette.open_with("s");
+        h.run();
+        h.run();
+        assert_eq!(h.state().palette.scroll_y, 0.0);
     }
 
     #[test]
