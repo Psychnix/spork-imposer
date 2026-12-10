@@ -22,6 +22,7 @@ License GPL-3.0-or-later. Platforms Windows, macOS and Linux. The binding featur
 - Every source file starts with `SPDX-License-Identifier: GPL-3.0-or-later`. The only exception is `crates/spork-sep-worker` with AGPL-3.0-or-later.
 - Commits follow Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`, `ci:`).
 - One PR per milestone or partial milestone. Update `docs/STATUS.md` after every completed task.
+- Every push repeats the CI (ADR-0026): check locally first, collect review findings and fix them together, push once per round. The test package is built after merges and for PRs with the label `package`.
 - Architecture decisions live in `docs/adr/`. Deviations from the plan need an ADR and an entry in STATUS under "Deviations".
 - New domain terms go into the glossary first (`docs/plan/12-risiken-glossar.md` section 12.3, DE/EN, short explanation); UI terms follow the glossary.
 - A wish is written down as a requirement before it enters the catalog, a spec or the backlog: work step, input, expected result, acceptance test.
