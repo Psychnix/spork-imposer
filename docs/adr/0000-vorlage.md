@@ -1,22 +1,22 @@
-# ADR-NNNN: Titel
+# ADR-NNNN: Title
 
 ## Status
-<!-- Vorgeschlagen | Vorläufig | Akzeptiert | Abgelöst durch ADR-NNNN -->
+<!-- Proposed | Provisional | Accepted | Superseded by ADR-NNNN -->
 
-## Datum
-JJJJ-MM-TT
+## Date
+YYYY-MM-DD
 
-## Kontext
-<!-- Ausgangslage und treibende Kräfte. -->
+## Context
+<!-- Situation and driving forces. -->
 
-## Entscheidung
-<!-- Was wird entschieden? -->
+## Decision
+<!-- What is decided? -->
 
-## Konsequenzen
-<!-- Folgen, positiv wie negativ. -->
+## Consequences
+<!-- Effects, positive and negative. -->
 
-## Alternativen/Fallback
-<!-- Verworfene Alternativen; Fallback, falls die Entscheidung nicht trägt. -->
+## Alternatives/Fallback
+<!-- Rejected alternatives; fallback if the decision does not hold. -->
 
-## Verweise
-<!-- Relative Links auf Plankapitel, andere ADRs, Issues. -->
+## References
+<!-- Relative links to plan chapters, other ADRs, issues. -->

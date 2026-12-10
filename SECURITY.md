@@ -1,33 +1,3 @@
-# Sicherheitsrichtlinie
-
-## Sicherheitslücken melden
-Bitte melde Sicherheitslücken **nicht** in öffentlichen Issues, Discussions oder Pull Requests.
-
-Melde sie privat über GitHub: Reiter **Security** → **Report a vulnerability**, direkt unter <https://github.com/Psychnix/spork-imposer/security/advisories/new>. Die Meldung sehen nur die Betreuer des Projekts.
-
-Hilfreich sind:
-- die betroffene Komponente (Desktop-App, Kommandozeile, Hotfolder-Dienst, Worker) und die Version oder der Commit;
-- das Betriebssystem;
-- Schritte zum Nachvollziehen, bei Bedarf mit Beispieldatei. Bitte nur Dateien schicken, die du weitergeben darfst, und keine echten Kundendaten;
-- die Auswirkung, soweit bekannt.
-
-## Was uns besonders interessiert
-Spork Imposer liest fremde PDF-, Bild- und Auftragsdateien und läuft als Hotfolder-Dienst unbeaufsichtigt. Besonders wichtig sind deshalb:
-- Speicherfehler oder Codeausführung beim Lesen präparierter Dateien;
-- Lesen oder Schreiben außerhalb der eingerichteten Ordner;
-- Netzwerkzugriffe, die niemand eingerichtet hat, und Zugangsdaten oder persönliche Daten in Logs und Diagnosepaketen.
-
-Lücken in mitgelieferten Bibliotheken (zum Beispiel PDFium, qpdf, zlib, libjpeg, libzint) melde bitte auch beim jeweiligen Projekt. Hier zählt, welche Version wir ausliefern.
-
-## Ablauf
-- Spork Imposer wird derzeit von einer Person betreut. Der Eingang wird so bald wie möglich bestätigt.
-- Die Lücke wird im privaten Advisory besprochen und behoben. Danach wird das Advisory veröffentlicht. Auf Wunsch wirst du dort als Finder genannt.
-
-## Unterstützte Versionen
-Es gibt noch kein Release. Bis dahin wird nur der aktuelle Stand von `main` korrigiert. Ab dem ersten Release steht hier, welche Versionen Korrekturen bekommen.
-
----
-
 # Security policy
 
 ## Reporting a vulnerability

@@ -21,7 +21,7 @@ Wir bauen **Spork Imposer**, ein Open-Source-Programm zum Ausschießen (Impositi
 | Prozessisolation | Fremde PDFs werden nur in Kindprozessen gelesen; Export läuft über die CLI | Review 1 (ADR-014) |
 | Schnittstelle Kern ↔ UI | Session-RPC ohne festen Transport | Review 1 (ADR-015) |
 | Auftragsmodell | Auftrag › Produkt › Teil; die Produkt-Ebene bleibt bei einem Produkt unsichtbar | Review 1 (4.3) |
-| Sprache | Doku/Plan Deutsch; Code, Bezeichner, Commits Englisch | Plan |
+| Sprache | Doku, Plan, Specs, PRs Englisch ab 2026-12-10, deutsche Dateien werden schrittweise übersetzt; Code, Bezeichner, Commits Englisch; Oberfläche Deutsch (Referenz) und Englisch als umschaltbares Sprachpaket | Benutzer (ADR-025) |
 
 ## 0.2a Nicht-Ziele
 Spork Imposer ist kein RIP und kein Farbserver: Es wandelt keine Farben um und rastert nichts. Es ist kein PDF-Editor und kein Voll-Preflight; es repariert keine Kundendaten. Es ist keine Druckerei-Verwaltung und kein Webshop, bietet diesen aber Schnittstellen. Die Vorschau ist kein Proof.

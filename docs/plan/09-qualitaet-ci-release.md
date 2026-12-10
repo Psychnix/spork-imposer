@@ -64,7 +64,7 @@
 - **Lizenz-Policy (`deny.toml`):** erlaubt MIT, Apache-2.0, BSD-2/3, ISC, Zlib, MPL-2.0, LGPL-2.1+/3, GPL-3.0, Unicode-3.0, OFL-1.1 (Fonts), BSL-1.0, IJG (libjpeg, ADR-018); **AGPL-3.0 nur** im Crate `spork-sep-worker`; verboten: GPL-2.0-only, nicht-kommerzielle und quellverfügbare Lizenzen, SSPL, proprietär, CIP4-Lizenz.
 
 ## 9.6 Definition of Done (jede Aufgabe)
-Tests grün inkl. neuer Tests · keine neuen Warnungen · DE+EN-Strings (Fluent) · Doku/Handbuch-Abschnitt aktualisiert (bei Benutzerfunktionen) · Barrierefreiheit (Tastatur, Fokus, Labels) bei UI · Befehl in Registry (Menü/Befehlspalette) bei Aktionen · `docs/STATUS.md` aktualisiert · Commit-Message nach Conventional Commits.
+Tests grün inkl. neuer Tests · keine neuen Warnungen · DE+EN-Strings (Fluent; neue sichtbare Texte immer in beiden Sprachen, bekannte englische Lücken schließt der Meilenstein, der den Bereich bearbeitet, ADR-0025) · Doku auf Englisch (ADR-0025) · Doku/Handbuch-Abschnitt aktualisiert (bei Benutzerfunktionen) · Barrierefreiheit (Tastatur, Fokus, Labels) bei UI · Befehl in Registry (Menü/Befehlspalette) bei Aktionen · `docs/STATUS.md` aktualisiert · Commit-Message nach Conventional Commits.
 
 ## 9.7 Releases & Versionierung
 - SemVer für App; `schema_version` für Jobdateien unabhängig (Migrationen); Ziel-Kadenz nach 1.0: Minor alle 6–8 Wochen, Patch bei Bedarf; Kanäle stable/beta.
