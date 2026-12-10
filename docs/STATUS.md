@@ -5,7 +5,7 @@
 ## Aktuell
 - **Meilenstein:** M6b UI-Verträge, Canvas-Kern, Specs (Block A, **Opus**), begonnen 2026-12-09. Danach Halt an Abnahmepunkt 3.
 - **Gerade:** Design-Prototyp auf Spec-Stand bringen (7.12), danach Abnahme M6b. PR #8 ist offen und wächst bis zum Abnahmepunkt 3.
-- **Blockiert:** nichts.
+- **Blockiert:** Design-Prototyp (7.12) wartet auf das Sonnet-Kontingent; der Sonnet-Agent hat mitten in Schritt 4 (Canvas) aufgehört und läuft nach dem 12.12., 13:00 UTC weiter. Sein Zwischenstand liegt unveröffentlicht im Arbeitsbaum. Alle anderen M6b-Aufgaben sind erledigt.
 - **M6b bisher:**
   - 2026-12-09 – Begonnen. M6a-Einzelheiten stehen in `docs/status-archive/2026-12-m6a.md`.
   - 2026-12-09 – Spec `docs/specs/session-rpc.md` (Nachrichten, Revisionen, Ausschnitte, Ansichtszustand, Aufgaben, Bibliothek, Einstellungen, Fehlercodes, Abnahmetests).
