@@ -173,6 +173,36 @@
 | Gummiband | Rubber band | Rechteck, das beim Ziehen auf freier Fläche Nutzen wählt |
 | Ziehschwelle | Drag threshold | Weg in Pixeln, ab dem ein Druck auf die Maustaste als Ziehen gilt und eine Transaktion beginnt; darunter ist es ein Klick |
 | Geste | Gesture | Ein Bedienvorgang im Canvas vom Drücken bis zum Loslassen; ändert er den Auftrag, ist er genau ein Schritt im Verlauf |
+| Kachel-Dienst | Tile service | Teil der App, der Seitenbilder in Detailstufen und Kacheln direkt bei den Render-Workern anfordert, zwischenspeichert und als GPU-Texturen bereitstellt; Pixel gehen nie durch die Session |
+| Detailstufe | Level of detail (LOD) | Auflösungsstufe eines Seitenbilds: 128, 512 oder 2048 px längste Kante, darüber Kacheln von 512 px |
+| Hover-Karte | Hover card | Kleine Karte mit den Daten eines Nutzens oder einer Marke, die nach kurzer Ruhe des Zeigers erscheint |
+| Mini-Navigator | Mini navigator | Verkleinerte Übersicht der angezeigten Bogenseiten mit dem sichtbaren Ausschnitt, unten rechts im Canvas |
+| Inline-Maß | Inline dimension | Bemaßung im Canvas, die sich per Doppelklick als Zahlenfeld bearbeiten lässt |
+| Mitschieben | Push neighbours | Option der freien Montage: angrenzende Nutzen weichen beim Verschieben aus, sodass keine Überlappung entsteht |
+| Raster-Griff | Grid handle | Griff am Blockrahmen eines Rasters; Ziehen fügt Spalten oder Zeilen hinzu oder entfernt sie |
+| Ausgabevorschau | Output preview | Bogen genau so gerendert, wie die Ausgabe-PDF ihn zeigt; die Farbe ist nicht verbindlich |
+| Hauptfläche | Main area | Mittlere Zone des Fensters mit dem Hauptpanel des Arbeitsbereichs (Canvas, Ausgabevorschau, Seiten groß); lässt sich nicht schließen |
+| Fokusmodus | Focus mode | Blendet alle Docks aus, sodass nur die Hauptfläche bleibt; `Umschalt+Leertaste` schaltet um |
+| Eigenes Fenster (Popout) | Popout | Panel in einem eigenen Fenster des Systems; schließt man das Fenster, dockt das Panel an seiner letzten Stelle an |
+| Keymap | Keymap | Zuordnung von Tastenkürzeln zu Befehlen: Preset „Standard“, Preset „Ohne Einzeltasten“ oder eine eigene Datei |
+| Toast | Toast | Kurze Meldung unten rechts über der Statusleiste; Information und Erfolg verschwinden nach einigen Sekunden, Fehler bleiben bis zum Schließen |
+| Aufgaben-Center | Task center | Panel mit allen Hintergrundaufgaben (Analyse, Export, Vorschläge …) mit Fortschritt, Abbrechen und Ergebnis |
+| Komponenten-Galerie | Component gallery | Entwicklerprogramm, das jeden Baustein der Oberfläche in allen Zuständen, Themen und Skalierungen zeigt; Grundlage der Bild-Snapshots |
+| Wiederherstellungsdatei | Recovery file | Regelmäßig geschriebene Kopie eines Auftrags mit ungespeicherten Änderungen; nach einem Absturz bietet die App sie beim Start an |
+| Paket | Package | Datei `.sporkpack` mit Auftrag, Quellen, Datenquelle und eingebetteten Vorgaben, zum Weitergeben oder Archivieren |
+| Diagnosepaket | Diagnostic package | Zip mit Version, System, Protokollen und Einstellungen für eine Fehlermeldung; ohne Auftragsinhalte, Zugangsdaten und Umgebungsvariablen |
+| Hilfe-Anker | Help anchor | Kennung eines Panels, einer Sektion oder eines Felds, mit der `F1` die passende Stelle im Handbuch öffnet |
+| Einzelinstanz | Single instance | Je Benutzer läuft eine App; eine zweite übergibt ihre Dateien an die erste und endet |
+| Erst-Start | First run | Seite beim ersten Programmstart mit Sprache, Einheiten, Thema, Tastenkürzeln, Standard-Presse und -Papier |
+| Hotfolder | Hot folder | Überwachter Eingangsordner: abgelegte Dateien werden nach einer Vorlage ohne Bedienung ausgeschossen und exportiert (Dienst `spork-hotfolderd`) |
+| Sidecar-Datei | Sidecar file | `<name>.spork.json` neben einer Eingangsdatei mit Parametern für diesen einen Auftrag; kann keine Aktionen auslösen |
+| Dateinamen-Variable | Filename variable | Benannte Gruppe eines regulären Ausdrucks auf den Dateinamen, die einen Vorlagenparameter setzt, z. B. die Auflage aus `flyer_5000.pdf` |
+| Dateigruppe | File group | Mehrere Eingangsdateien, die ein Hotfolder zu einem Auftrag zusammenfasst |
+| Stabilitätserkennung | Stability detection | Prüfung, ob eine Eingangsdatei fertig geschrieben ist: Größe und Änderungszeit bleiben über mehrere Prüfungen gleich |
+| Journal | Journal | Datei des Hotfolder-Dienstes, die jeden Eingang mit seinem Zustand führt; nach einem Absturz läuft Unterbrochenes erneut, Fertiges nie doppelt |
+| Nachaktion | Post action | Vom Administrator eingetragener Schritt nach einem Auftrag: Ausgaben kopieren oder verschieben, ein Programm starten oder einen Webhook senden |
+| Verkettung | Chaining | Ein Hotfolder legt seine Ausgabe in den Eingangsordner eines anderen; Kreise sind verboten |
+| Infobereich | Notification area | Bereich der Task- bzw. Menüleiste mit Statussymbolen; dort zeigt `spork-hotfolderd tray` den Zustand des Dienstes |
 | Kostenindex | Cost index | Relative Kosten einer Layout-Variante; 100 ist die günstigste der angezeigten Varianten (U7) |
 | Layout-Vorschlag | Layout suggestion | Von der Auto-Planung erzeugtes Layout für einen Teil, mit Kennzahlen, Kostenindex und Begründung (5.14) |
 | Kostengrundlage | Cost basis | Geld, wenn Papier- und Pressenpreise gepflegt sind, sonst normalisierte Punkte (5.14) |
