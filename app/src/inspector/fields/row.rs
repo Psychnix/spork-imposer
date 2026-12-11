@@ -114,6 +114,8 @@ pub struct Row<'a> {
     pub message: Option<&'a Message>,
     /// The label can be dragged to change the value (the number field).
     pub drag_label: bool,
+    /// How many lines tall the input is (0 and 1: one line; more for a text area).
+    pub lines: u8,
 }
 
 /// What the row gives back besides the result of the input.
@@ -136,7 +138,8 @@ pub fn row<R>(
     input: impl FnOnce(&mut Ui, &Response) -> R,
 ) -> RowOut<R> {
     let appearance = design::current_appearance(ui.ctx());
-    let height = design::row_height(appearance.density);
+    let height = design::row_height(appearance.density) * f32::from(spec.lines.max(1));
+    let tall = spec.lines > 1;
     let narrow = ui.available_width() < NARROW;
     let mut origin = None;
     let mut label = None;
@@ -144,26 +147,27 @@ pub fn row<R>(
     ui.vertical(|ui| {
         if narrow {
             label = Some(label_cell(ui, spec, height));
-            ui.horizontal(|ui| {
+            horizontal(ui, tall, |ui| {
                 origin = origin_cell(ui, ctx, spec);
                 let width = (ui.available_width() - unit_width(spec)).max(40.0);
-                inner = Some(input_cell(ui, width, height, label.as_ref(), input));
+                inner = Some(input_cell(ui, width, height, tall, label.as_ref(), input));
                 unit_cell(ui, spec);
             });
         } else {
-            ui.horizontal(|ui| {
+            horizontal(ui, tall, |ui| {
                 let label_width = (ui.available_width() * 0.38).clamp(80.0, 160.0);
+                let align = if tall { Align::Min } else { Align::Center };
                 label = Some(
                     ui.allocate_ui_with_layout(
                         Vec2::new(label_width, height),
-                        Layout::left_to_right(Align::Center),
+                        Layout::left_to_right(align),
                         |ui| label_cell(ui, spec, height),
                     )
                     .inner,
                 );
                 origin = origin_cell(ui, ctx, spec);
                 let width = (ui.available_width() - unit_width(spec)).max(40.0);
-                inner = Some(input_cell(ui, width, height, label.as_ref(), input));
+                inner = Some(input_cell(ui, width, height, tall, label.as_ref(), input));
                 unit_cell(ui, spec);
             });
         }
@@ -175,6 +179,29 @@ pub fn row<R>(
         inner: inner.expect("the input was drawn"),
         label: label.expect("the label was drawn"),
         origin,
+    }
+}
+
+/// The ring round a custom-drawn field that has the keyboard focus.
+pub fn focus_ring(ui: &Ui, response: &Response, rect: egui::Rect) {
+    if response.has_focus() {
+        let t = design::current(ui.ctx());
+        let width = design::current_appearance(ui.ctx()).look.focus_width();
+        ui.painter().rect_stroke(
+            rect.shrink(width * 0.5),
+            design::radius::FIELD,
+            egui::Stroke::new(width, t.accent),
+            egui::StrokeKind::Inside,
+        );
+    }
+}
+
+/// A horizontal line whose cells sit at the top when the input is tall.
+fn horizontal<R>(ui: &mut Ui, tall: bool, add: impl FnOnce(&mut Ui) -> R) -> R {
+    if tall {
+        ui.horizontal_top(add).inner
+    } else {
+        ui.horizontal(add).inner
     }
 }
 
@@ -269,6 +296,7 @@ fn input_cell<R>(
     ui: &mut Ui,
     width: f32,
     height: f32,
+    tall: bool,
     label: Option<&Response>,
     input: impl FnOnce(&mut Ui, &Response) -> R,
 ) -> R {
@@ -276,7 +304,7 @@ fn input_cell<R>(
     let label = label.unwrap_or(&none);
     ui.allocate_ui_with_layout(
         Vec2::new(width, height),
-        Layout::left_to_right(Align::Center),
+        Layout::left_to_right(if tall { Align::Min } else { Align::Center }),
         |ui| input(ui, label),
     )
     .inner

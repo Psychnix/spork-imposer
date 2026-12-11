@@ -15,6 +15,7 @@ spork-ipc = { path = "../crates/spork-ipc" }
 spork-render = { path = "../crates/spork-render" }
 spork-model.workspace = true
 spork-geom.workspace = true
+spork-expr.workspace = true
 spork-library.workspace = true
 spork-i18n.workspace = true
 uuid.workspace = true
