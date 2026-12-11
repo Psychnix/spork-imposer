@@ -15,6 +15,7 @@ pub mod navigator;
 pub mod overview;
 pub mod pages;
 pub mod paint;
+pub mod preview;
 pub mod reader;
 pub mod rulers;
 pub mod scenes;
@@ -54,6 +55,8 @@ pub struct Canvas {
     pub overview: overview::State,
     /// The reader view: its list of spreads and the sources the pages on the screen need.
     pub reader: reader::State,
+    /// The output preview: the PDF of the sheet the session wrote and how its pages lie.
+    pub preview: preview::State,
     /// The page images of this window, made with the first sheet.
     tiles: Option<TileService>,
     /// What is typed into the fields of the header line.
@@ -79,12 +82,13 @@ impl Canvas {
     }
 
     /// How the world lies on the surface in the mode the window is in: the grid of the overview,
-    /// the list of spreads of the reader or the sheet.
+    /// the list of spreads of the reader, the pages of the output preview or the sheet.
     #[must_use]
     pub fn current_viewport(&self) -> Option<&Viewport> {
         match self.view.mode {
             Mode::Overview => self.overview.viewport(),
             Mode::Reader => self.reader.viewport(),
+            Mode::OutputPreview => self.preview.viewport(),
             _ => self.viewport.as_ref(),
         }
     }
@@ -94,6 +98,7 @@ impl Canvas {
         match self.view.mode {
             Mode::Overview => self.overview.viewport_mut(),
             Mode::Reader => self.reader.viewport_mut(),
+            Mode::OutputPreview => self.preview.viewport_mut(),
             _ => self.viewport.as_mut(),
         }
     }

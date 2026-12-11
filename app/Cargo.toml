@@ -28,6 +28,7 @@ serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 zstd.workspace = true
+sha2.workspace = true
 eframe = { version = "=0.38.0", default-features = false, features = ["accesskit", "wgpu", "wayland", "x11"] }
 egui = { version = "=0.38.0", default-features = false }
 egui_dock = { version = "=0.23.0", default-features = false, features = ["serde"] }

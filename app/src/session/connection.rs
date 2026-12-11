@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use spork_session::{
     DocId, Message, Request, RequestId, Response, RpcError, SessionClient, Slice, SliceData,
-    TaskSpec,
+    TaskId, TaskSpec,
 };
 
 use super::state::State;
@@ -94,13 +94,26 @@ impl Connection {
 
     /// Starts a background task and records it in the task list when the session accepts it.
     pub fn start_task(&mut self, spec: TaskSpec) -> RequestId {
+        self.start_task_then(spec, |_| {})
+    }
+
+    /// The same; `then` gets the number of the task once the session has accepted it, in a later
+    /// [`Self::pump`], for a caller that follows the task.
+    pub fn start_task_then(
+        &mut self,
+        spec: TaskSpec,
+        then: impl FnOnce(TaskId) + Send + 'static,
+    ) -> RequestId {
         let spec_for_store = spec.clone();
         self.request(
             Request::StartTask {
                 task: Box::new(spec),
             },
             move |state, result| match result {
-                Ok(Response::TaskStarted { task }) => state.tasks.started(task, spec_for_store),
+                Ok(Response::TaskStarted { task }) => {
+                    state.tasks.started(task, spec_for_store);
+                    then(task);
+                }
                 Ok(_) => {}
                 Err(error) => state.report(error),
             },

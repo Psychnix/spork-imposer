@@ -407,3 +407,90 @@ fn the_reader_asks_for_no_sheet_and_the_sources_of_the_pages_on_the_screen() {
         "{wanted:?}"
     );
 }
+
+/// The booklet with the answers to one `preview_sheet` of its first sheet: the task starts as
+/// number 9 and finishes with a PDF that does not exist (no worker renders it in a test).
+fn booklet_with_a_preview() -> (spork_session::Recording, spork_model::LayoutId) {
+    use spork_session::{Event, Exchange, Response, TaskId, TaskOutcome, TaskSpec};
+
+    let mut rec = recording_with_layout("booklet-saddle-16");
+    let layout = rec
+        .exchanges
+        .iter()
+        .find_map(|e| match &e.result {
+            Ok(Response::View { view }) => view.active_layout,
+            _ => None,
+        })
+        .expect("the view of the booklet");
+    rec.exchanges.push(Exchange {
+        request: Request::StartTask {
+            task: Box::new(TaskSpec::PreviewSheet {
+                doc: DocId(1),
+                layout,
+                sheet: 0,
+            }),
+        },
+        result: Ok(Response::TaskStarted { task: TaskId(9) }),
+        events: vec![Event::TaskFinished {
+            task: TaskId(9),
+            outcome: TaskOutcome::Done {
+                files: vec!["/nowhere/spork-preview-test/1/booklet.pdf".to_owned()],
+                issues: Vec::new(),
+                result: None,
+            },
+        }],
+    });
+    (rec, layout)
+}
+
+fn previews_started(probe: &Probe) -> usize {
+    probe
+        .requests()
+        .iter()
+        .filter(|r| {
+            matches!(
+                r,
+                Request::StartTask { task }
+                    if matches!(**task, TaskSpec::PreviewSheet { .. })
+            )
+        })
+        .count()
+}
+
+#[test]
+fn the_output_preview_starts_one_task_for_the_sheet_and_keeps_its_result() {
+    let (rec, layout) = booklet_with_a_preview();
+    let (mut h, probe) = rig_on(rec, Lang::En, Settings::default());
+    h.run_steps(6);
+    // Sheet mode asks for no preview.
+    assert_eq!(previews_started(&probe), 0, "{:?}", probe.requests());
+    probe.clear();
+
+    window(&mut h).view.mode = canvas::Mode::OutputPreview;
+    h.run_steps(10);
+    assert_eq!(previews_started(&probe), 1, "{:?}", probe.requests());
+    let preview = &window(&mut h).preview;
+    let output = preview.output().expect("the task has finished");
+    assert_eq!((output.want.layout, output.want.sheet), (layout, 0));
+    assert!(output.path.ends_with("booklet.pdf"));
+    assert!(!preview.is_refreshing() && !preview.has_failed());
+
+    // Leaving the mode and coming back asks for nothing again: the sheet has not changed.
+    window(&mut h).view.mode = canvas::Mode::Sheet;
+    h.run_steps(4);
+    window(&mut h).view.mode = canvas::Mode::OutputPreview;
+    h.run_steps(6);
+    assert_eq!(previews_started(&probe), 1, "{:?}", probe.requests());
+    // The pages of the sources are of no use here: the preview asks for no analysis.
+    assert!(
+        !probe.requests().iter().any(|r| matches!(
+            r,
+            Request::GetSlice {
+                slice: Slice::Analysis { .. },
+                ..
+            }
+        )),
+        "{:?}",
+        probe.requests()
+    );
+}

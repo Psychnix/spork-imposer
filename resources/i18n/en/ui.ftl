@@ -205,3 +205,4 @@ ui-accent-turquoise = Turquoise
 ui-accent-violet = Violet
 ui-accent-emerald = Emerald
 ui-accent-coral = Coral
+ui-refreshing = Preview is being updated

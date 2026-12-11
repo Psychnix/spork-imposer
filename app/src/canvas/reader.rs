@@ -9,7 +9,7 @@
 
 use std::collections::HashMap;
 
-use egui::{Align2, Color32, FontId, Mesh, Pos2, Response, Shape, Stroke, Ui};
+use egui::{Align2, FontId, Pos2, Response, Stroke, Ui};
 use spork_canvas::{ScreenPoint, ScreenSize, Viewport};
 use spork_geom::{Point, Rect};
 use spork_model::job::{LogicalPage, PageKind, ProductPart, ReadingDirection};
@@ -454,7 +454,7 @@ pub fn show(
         });
         asked.push((page.entry.id, frame.visible.len() - 1));
     }
-    let drawings = surface::tiles(&mut canvas.tiles, ui.ctx(), env)
+    let drawings = surface::tiles(&mut canvas.tiles, ui.ctx(), env.render, env.settings)
         .map(|service: &mut TileService| {
             let drawings = service.frame(&frame);
             status.images_unavailable = service.unavailable().is_some();
@@ -536,26 +536,7 @@ fn paint_page(
     if let Some(drawing) = drawing
         && !drawing.pieces.is_empty()
     {
-        let clip = painter.with_clip_rect(screen.intersect(painter.clip_rect()));
-        for piece in &drawing.pieces {
-            let (r, uv) = (piece.region, piece.uv);
-            let at = |fx: f64, fy: f64| {
-                Pos2::new(
-                    screen.min.x + fx as f32 * screen.width(),
-                    screen.min.y + fy as f32 * screen.height(),
-                )
-            };
-            let mut mesh = Mesh::with_texture(piece.texture);
-            mesh.add_rect_with_uv(
-                egui::Rect::from_min_max(at(r.x0, r.y0), at(r.x1, r.y1)),
-                egui::Rect::from_min_max(
-                    Pos2::new(uv.x0 as f32, uv.y0 as f32),
-                    Pos2::new(uv.x1 as f32, uv.y1 as f32),
-                ),
-                Color32::WHITE,
-            );
-            clip.add(Shape::mesh(mesh));
-        }
+        surface::pieces(painter, screen, drawing);
     } else {
         painter.rect_filled(screen, 0.0, t.paper);
         let note = match (drawing.map(|d| &d.status), page.entry.page) {

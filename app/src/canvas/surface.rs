@@ -20,13 +20,14 @@ use super::navigator::{self, Item, Kind};
 use super::overview;
 use super::pages::{self, Pages};
 use super::paint::{self, Ctx, Scheme, SideData};
+use super::preview;
 use super::reader;
 use super::rulers::{self, Rulers};
 use super::scenes::{self, Loaded};
 use super::window::{Mode, Overlay, Zoom};
 use crate::design::tokens::Tokens;
 use crate::render::pool::Backend;
-use crate::render::service::{Limits, TileService};
+use crate::render::service::{Drawing, Limits, TileService};
 use crate::session::SliceStore;
 use crate::texts::Texts;
 
@@ -177,7 +178,12 @@ pub(super) fn centred(ui: &Ui, area: egui::Rect, text: &str, tokens: &Tokens) {
 }
 
 /// Runs the zoom command that waits.
-fn zoom(viewport: &mut Viewport, command: Zoom, arrangement: &Arrangement, selection: &[Rect]) {
+pub(super) fn zoom(
+    viewport: &mut Viewport,
+    command: Zoom,
+    arrangement: &Arrangement,
+    selection: &[Rect],
+) {
     let centre = viewport.size.center();
     match command {
         Zoom::In => viewport.step_in(centre),
@@ -224,6 +230,30 @@ fn limits_of(settings: &Settings) -> Limits {
     Limits {
         ram_mb: settings.render_cache_mb as usize,
         disk_mb: u64::from(settings.disk_cache_mb),
+    }
+}
+
+/// Draws the pieces of a page image into the rectangle the page has on the screen.
+pub(super) fn pieces(painter: &egui::Painter, screen: egui::Rect, drawing: &Drawing) {
+    let clip = painter.with_clip_rect(screen.intersect(painter.clip_rect()));
+    for piece in &drawing.pieces {
+        let (r, uv) = (piece.region, piece.uv);
+        let at = |fx: f64, fy: f64| {
+            Pos2::new(
+                screen.min.x + fx as f32 * screen.width(),
+                screen.min.y + fy as f32 * screen.height(),
+            )
+        };
+        let mut mesh = egui::Mesh::with_texture(piece.texture);
+        mesh.add_rect_with_uv(
+            egui::Rect::from_min_max(at(r.x0, r.y0), at(r.x1, r.y1)),
+            egui::Rect::from_min_max(
+                Pos2::new(uv.x0 as f32, uv.y0 as f32),
+                Pos2::new(uv.x1 as f32, uv.y1 as f32),
+            ),
+            egui::Color32::WHITE,
+        );
+        clip.add(egui::Shape::mesh(mesh));
     }
 }
 
@@ -305,6 +335,7 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks) ->
     match canvas.view.mode {
         Mode::Overview => return overview::show(ui, full, &response, env, canvas, asks),
         Mode::Reader => return reader::show(ui, full, &response, env, canvas, asks),
+        Mode::OutputPreview => return preview::show(ui, full, &response, env, canvas),
         _ => {}
     }
     let mut status = Status::default();

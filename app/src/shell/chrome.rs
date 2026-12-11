@@ -18,7 +18,9 @@ use std::time::Instant;
 use egui::{Color32, Context, Frame, Margin, Ui, ViewportId};
 use spork_i18n::Lang;
 use spork_model::{AssetKind, Severity};
-use spork_session::{DocId, Request, Response, Settings, Slice, SliceData, TaskId, ViewChange};
+use spork_session::{
+    DocId, Request, Response, Settings, Slice, SliceData, TaskId, TaskSpec, ViewChange,
+};
 
 use super::areas::{self, Area, Areas, Found};
 use super::toasts::{self, Action, Kind, Toasts};
@@ -825,6 +827,7 @@ impl Shell {
             self.connection.want(doc, &slice);
         }
         self.want_canvas_slices(doc);
+        self.drive_preview(doc);
     }
 
     /// What the canvas of the window needs for the sheet it shows: the layout, the sheet, the
@@ -848,6 +851,8 @@ impl Shell {
         let mut slices = canvas::scenes::slices_for(view, mode);
         if own_slices {
             slices.extend(asked);
+        } else if mode == canvas::Mode::OutputPreview {
+            // The pages come from the PDF of the preview, not from the sources.
         } else if let Some(store) = state.store_of(doc)
             && let Some(loaded) = canvas::scenes::load(store, view)
         {
@@ -855,6 +860,38 @@ impl Shell {
         }
         for slice in slices {
             self.connection.want(doc, &slice);
+        }
+    }
+
+    /// The output preview of the window: starts the task for the sheet that is shown, cancels
+    /// the one that is outdated and takes in the one that has finished (spec `canvas.md` 2).
+    fn drive_preview(&mut self, doc: DocId) {
+        let state = self.connection.state();
+        let wanted = state.view(doc).and_then(|view| {
+            let store = state.store_of(doc)?;
+            canvas::preview::wanted(store, view)
+        });
+        let canvas = self.canvases.entry((self.scope.clone(), doc)).or_default();
+        let in_mode = canvas.view.mode == canvas::Mode::OutputPreview;
+        if !in_mode && !canvas.preview.is_running() {
+            return;
+        }
+        let state = self.connection.state();
+        let todo = canvas.preview.drive(wanted.filter(|_| in_mode), |id| {
+            state.tasks.get(id).map(|task| task.status.clone())
+        });
+        for task in todo.cancel {
+            self.connection.send(Request::CancelTask { task });
+        }
+        if let Some((want, slot)) = todo.start {
+            self.connection.start_task_then(
+                TaskSpec::PreviewSheet {
+                    doc,
+                    layout: want.layout,
+                    sheet: want.sheet,
+                },
+                move |id| slot.set(id),
+            );
         }
     }
 

@@ -62,3 +62,5 @@ canvas-preset-standard = Standard
 canvas-preset-all = Alle
 canvas-preset-custom = Eigene
 canvas-header-part = { $part } · { $layout }
+canvas-preview-accuracy = Geometrie exakt · Farbe näherungsweise
+canvas-preview-failed = Vorschau nicht verfügbar
