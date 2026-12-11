@@ -1102,7 +1102,17 @@ impl Gesture {
                     snap_rect(*bounds, dx, dy, targets, tol)
                 };
                 let base = keys.first().map_or(Point::new(0.0, 0.0), |k| {
-                    start_offset(overrides, *k, defs, ctx.is_manual())
+                    let start = start_offset(overrides, *k, defs, ctx.is_manual());
+                    if copies.is_empty() {
+                        start
+                    } else {
+                        // A copy starts where its original is shown.
+                        let shift = overrides
+                            .iter()
+                            .find(|o| o.slot == *k)
+                            .map_or(Point::new(0.0, 0.0), |o| o.offset.to_pt());
+                        Point::new(start.x + shift.x, start.y + shift.y)
+                    }
                 });
                 let mx = if snapped.x.is_some() {
                     snapped.dx
@@ -1158,7 +1168,13 @@ impl Gesture {
                             if let Some(def) =
                                 usize::try_from(k.index).ok().and_then(|i| defs.get(i))
                             {
-                                let mut copy = def.clone();
+                                // The copy has a new index, so it takes the slot as the sheet
+                                // shows it: its override is baked into the definition.
+                                let mut copy = shown_def(
+                                    def,
+                                    overrides.iter().find(|o| o.slot == *k),
+                                    ctx.unit(),
+                                );
                                 copy.id = *id;
                                 let r = pt_rect(copy.trim_rect).translate(mx, my);
                                 copy.trim_rect = length_rect(r, ctx.unit());
@@ -1654,6 +1670,19 @@ fn distinct(values: impl Iterator<Item = f64>) -> Vec<f64> {
     v
 }
 
+/// The slots of the work half: all of them, except on a form for work and turn (tumble), where
+/// the turned half follows the work half across the axis the sheet turns about, the paper's
+/// vertical (horizontal) centre line. The work half is the one at the low x (y) side.
+fn work_half(style: WorkStyle, scene: &Scene) -> Vec<&SlotView> {
+    let low = |s: &SlotView| match style {
+        WorkStyle::WorkAndTurn => s.trim.center().x < (scene.paper.x0 + scene.paper.x1) / 2.0,
+        _ => s.trim.center().y < (scene.paper.y0 + scene.paper.y1) / 2.0,
+    };
+    let doubled = scene.side == Side::Front
+        && matches!(style, WorkStyle::WorkAndTurn | WorkStyle::WorkAndTumble);
+    scene.slots.iter().filter(|s| !doubled || low(s)).collect()
+}
+
 /// The drag of a grid grip: number of columns (rows) now and the distance that adds one.
 fn grid_drag(ctx: &Context<'_>, scene: &Scene, edge: GridEdge) -> Drag {
     let Some(form) = scene.form else {
@@ -1661,14 +1690,17 @@ fn grid_drag(ctx: &Context<'_>, scene: &Scene, edge: GridEdge) -> Drag {
     };
     let columns = edge == GridEdge::Columns;
     let coord = |s: &SlotView| if columns { s.trim.x0 } else { s.trim.y0 };
+    // The generator counts the work half only; the turned half of a doubled form is no part
+    // of its columns and rows.
+    let half = work_half(ctx.layout.sheet.work_style, scene);
     // Slots with an override of their own (shifted, turned) say nothing about the grid: the
     // pitch and the size come from the slots the generator placed alone.
-    let plain: Vec<&SlotView> = scene.slots.iter().filter(|s| !s.is_override).collect();
+    let plain: Vec<&SlotView> = half.iter().copied().filter(|s| !s.is_override).collect();
     let seen = distinct(plain.iter().map(|s| coord(s)));
     let size = plain
         .first()
         .copied()
-        .or(scene.slots.first())
+        .or(half.first().copied())
         .map_or(0.0, |s| {
             if columns {
                 s.trim.width()
@@ -1728,7 +1760,7 @@ fn grid_drag(ctx: &Context<'_>, scene: &Scene, edge: GridEdge) -> Drag {
     // slot a little does not make a column of its own.
     let count = fixed
         .unwrap_or_else(|| {
-            let all = distinct(scene.slots.iter().map(coord));
+            let all = distinct(half.iter().map(|s| coord(s)));
             let mut n = 0_u32;
             let mut last = f64::NEG_INFINITY;
             for v in all {
@@ -1802,6 +1834,40 @@ fn start_offset(overrides: &[SlotOverride], key: SlotKey, defs: &[SlotDef], manu
         .iter()
         .find(|o| o.slot == key)
         .map_or(Point::new(0.0, 0.0), |o| o.offset.to_pt())
+}
+
+/// The definition of a manual slot as the sheet shows it: the override of the slot (shift,
+/// replacement rotation) applied the way the engine applies it, so that a copy, which has an
+/// index of its own and no override, looks the same.
+fn shown_def(def: &SlotDef, over: Option<&SlotOverride>, unit: Unit) -> SlotDef {
+    let Some(o) = over else {
+        return def.clone();
+    };
+    let mut out = def.clone();
+    let d = o.offset.to_pt();
+    let mut trim = pt_rect(def.trim_rect).translate(d.x, d.y);
+    let turn = match def.rotation {
+        Rotation::Quadrant(q) => q,
+        Rotation::Free(_) => Quadrant::R0,
+    };
+    if let Some(rotation) = o.rotation {
+        // The slot turns about its centre and takes the page's proportions again.
+        let page = turn.inverse().rotate_size(trim.size());
+        let size = match rotation {
+            Rotation::Quadrant(q) => q.rotate_size(page),
+            Rotation::Free(_) => page,
+        };
+        let c = trim.center();
+        trim = Rect::new(
+            c.x - size.w / 2.0,
+            c.y - size.h / 2.0,
+            c.x + size.w / 2.0,
+            c.y + size.h / 2.0,
+        );
+        out.rotation = rotation;
+    }
+    out.trim_rect = length_rect(trim, unit);
+    out
 }
 
 /// A rectangle resized by a grip: the opposite side stays, Shift keeps the proportions at
