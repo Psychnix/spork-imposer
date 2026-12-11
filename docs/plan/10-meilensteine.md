@@ -139,7 +139,7 @@
   - [x] M7c Shell-Rahmen: Titelleiste, Dokument- und Arbeitsbereichszeile, Werkzeugleiste, Werkzeugoptionen, Statusleiste, Toasts, Panel Aufgaben. Das Panel Aufgaben sitzt bis zu den Docks (M7d) in einem Behelfsbereich unten; Einzelheiten in STATUS, „Later“.
   - [x] M7d Docks und Arbeitsbereiche: `egui_dock`, Panel-Registry, Speichern, Fokusmodus, Popout, zweites Fenster, `F6`-Zyklus. Die Shell ist ab hier der Standardstart von `spork-app`; was bewusst später folgt, steht in STATUS, „Later“.
   - [x] M7e Feldkomponenten, Komponenten-Galerie (`spork-gallery`, Bild-Snapshots je Komponente und Look), Einstellungsseite mit Tastenkürzeln und Verwaltung der Arbeitsbereiche (Bild-Snapshots je Gruppe). Abnahmetests 8 bis 10 aus `shell.md` 14; Abweichungen und Offenes in STATUS, „Later“.
-  - [ ] M7f native macOS-Menüleiste (`muda`), visuelle Baselines der Shell, Entfernen der Spikes (ADR-0013). Aus M7e herausgelöst am 2026-12-11, weil ein PR sonst zu groß wird; Abnahmetests 1 und 2 aus `shell.md` 14 gehören hierher.
+  - [x] M7f native macOS-Menüleiste (`muda`, aus denselben Menüdaten wie die egui-Leiste, Baumvergleich als Test), visuelle Baselines der Shell (36 Bilder), Entfernen der Spikes (ADR-0013). Aus M7e herausgelöst am 2026-12-11, weil ein PR sonst zu groß wird; Abnahmetests 1 und 2 aus `shell.md` 14. Die native Leiste ist übersetzt und geprüft (CI-Läufer macOS), aber noch nicht auf einem echten Mac gelaufen (STATUS, „Later“).
 - **Abnahme:** Visuelle Baselines Shell (Dunkel/Hell, DE/EN); alle Menübefehle aus 7.7 registriert und in der Befehlspalette; komplette Tastaturbedienung.
 
 ### M8 – Canvas `[SONNET]` · L

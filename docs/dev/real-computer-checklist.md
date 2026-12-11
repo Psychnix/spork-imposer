@@ -19,7 +19,7 @@ For the project owner (Windows 10) and Mac testers. The CI computers have no gra
 | 5 | Change the system scale (Windows: display 150 % or 200 %; Mac: a Retina monitor or "Scaled") and restart | Text is sharp, the layout is tidy | Anything odd |
 | 6 | Move a panel to another dock, close the application, start it again | The same arrangement comes back | – |
 | 7 | Window → New window; drag a document tab to the second monitor if there is one | The second window follows the first | Delay, errors |
-| 8 | macOS only: look at the menu bar of the system | The application menu "Spork Imposer" (About, Settings, Services, Hide, Quit) and the menus File to Help; entries that cannot run are greyed out; the shortcuts show next to the entries | Anything missing or doubled |
+| 8 | macOS only: look at the menu bar of the system, then use it: File → Open recent, View → Theme, Window → a workspace; switch the language in the settings; type in a field of the settings and press `⌘C`, `⌘V`, `⌘Z` | The window has no title row of its own. The application menu "Spork Imposer" comes first (About, Settings `⌘,`, Services, Hide, Hide Others, Show All, Quit `⌘Q`), then File to Help; Window lists the open windows. Entries that cannot run are greyed out, check marks follow the state of the job (none is left behind when a command fails), the texts change with the language at once. Shortcuts show only for Settings and Quit; every other key still works through the keymap of the shell, and in a text field `⌘C`, `⌘V` and `⌘Z` act on the text | Anything missing or doubled, a key the menu takes from a field |
 
 ## Screen reader
 - **Windows:** Narrator with `Ctrl+Win+Enter`; NVDA as well if you have it.
