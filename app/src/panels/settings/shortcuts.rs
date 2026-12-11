@@ -343,12 +343,14 @@ fn one(
                 &[("command", &entry.title), ("keys", &shown)],
             );
             response.widget_info(|| WidgetInfo::selected(Role::Button, true, capturing, &name));
-            if response.clicked() {
+            // While recording, the keys are the shortcut: Enter and Space also activate a focused
+            // button, and that must not start the recording again instead of being recorded.
+            if capturing {
+                record(ui, cx, st, edit, call, &response);
+            } else if response.clicked() {
                 st.capture = Some(call.to_owned());
                 st.conflict = None;
                 st.refused = None;
-            } else if capturing {
-                record(ui, cx, st, edit, call, &response);
             }
         });
         cell(ui, RESET, line, |ui| {

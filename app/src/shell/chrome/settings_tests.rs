@@ -575,6 +575,34 @@ fn a_recorded_shortcut_is_written_to_keymap_json_and_named_in_the_settings() {
 }
 
 #[test]
+fn enter_and_space_can_be_recorded_as_a_shortcut() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut h, _probe) = rig_in(Lang::En, Settings::default(), true, Some(dir.path()));
+    shortcuts(&mut h, "focus mode");
+    let mut cell = "Focus mode: Shift+Space".to_owned();
+    for (key, text) in [
+        (egui::Key::Space, "Ctrl+Space"),
+        (egui::Key::Enter, "Ctrl+Enter"),
+    ] {
+        // The keyboard starts the recording: the focused cell takes Enter as a click.
+        h.get_by_role_and_label(Role::Button, &cell).focus();
+        h.run_steps(2);
+        h.key_press(egui::Key::Enter);
+        h.run_steps(4);
+        h.get_by_role_and_label(Role::Button, "Focus mode: Press a key combination …");
+        // Both keys also activate the focused cell; while recording they are the shortcut.
+        h.key_press_modifiers(ctrl(), key);
+        h.run_steps(4);
+        cell = format!("Focus mode: {text}");
+        h.get_by_role_and_label(Role::Button, &cell);
+        assert_eq!(
+            h.state().keymap().chords("view.focus_mode"),
+            [chord(&text.replace("Ctrl", "Mod"))]
+        );
+    }
+}
+
+#[test]
 fn while_a_shortcut_is_recorded_no_command_runs() {
     let dir = tempfile::tempdir().unwrap();
     let (mut h, probe) = rig_in(Lang::En, Settings::default(), true, Some(dir.path()));
