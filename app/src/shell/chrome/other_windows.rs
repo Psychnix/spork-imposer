@@ -112,10 +112,16 @@ impl Shell {
         let t = design::current(&ctx);
         self.overlays_ui(&ctx, &t, &facts, &mut out);
         self.focus_pending(&ctx);
+        let asked = !out.is_empty();
         for item in out {
             self.apply(&ctx, item, &facts);
         }
         self.leave_window(key, before);
+        if asked {
+            // The main window takes over what a command changed (a new window, a quit, a toast, a
+            // workspace): it is not woken by anything in this window.
+            ctx.request_repaint_of(ViewportId::ROOT);
+        }
     }
 
     /// What is run in a further window of a document is run on that document, and what a command

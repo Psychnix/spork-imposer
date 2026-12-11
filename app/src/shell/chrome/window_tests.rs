@@ -600,6 +600,42 @@ fn every_frame_of_the_main_window_asks_the_windows_of_their_own_for_one() {
 }
 
 #[test]
+fn a_command_in_a_window_of_its_own_wakes_the_main_window() {
+    use std::time::Duration;
+
+    let mut shell = framed(Lang::En);
+    let key = popout(&mut shell, PanelId::History);
+    let ctx = Context::default();
+    // A frame of the window of the popout in which Shift+Space is pressed.
+    let frame = |shell: &mut Shell, events: Vec<egui::Event>| {
+        let viewport = key.viewport();
+        let mut input = egui::RawInput {
+            viewport_id: viewport,
+            events,
+            ..egui::RawInput::default()
+        };
+        input.viewports.insert(viewport, ViewportInfo::default());
+        let mut output = ctx.run_ui(input, |ui| shell.window_ui(ui, &key));
+        output.textures_delta.clear();
+        output.viewport_output[&ViewportId::ROOT].repaint_delay
+    };
+    assert_ne!(
+        frame(&mut shell, Vec::new()),
+        Duration::ZERO,
+        "nothing was asked"
+    );
+    let press = egui::Event::Key {
+        key: egui::Key::Space,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::SHIFT,
+    };
+    assert_eq!(frame(&mut shell, vec![press]), Duration::ZERO);
+    assert!(shell.focus_mode(), "the command ran");
+}
+
+#[test]
 fn the_keys_a_panel_claims_belong_to_its_window() {
     let ctx = Context::default();
     let other = ViewportId::from_hash_of("another window");
