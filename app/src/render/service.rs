@@ -321,9 +321,20 @@ impl TileService {
             .chain(&frame.neighbours)
             .chain(&frame.panel)
         {
-            self.sources
-                .entry(page.source.clone())
-                .or_insert_with(|| (page.path.clone(), page.password.clone()));
+            // The newest page info wins: a corrected password or a file that moved (same
+            // checksum, other place) has to reach the next request.
+            match self.sources.get_mut(&page.source) {
+                Some(known) if known.0 != page.path || known.1 != page.password => {
+                    *known = (page.path.clone(), page.password.clone());
+                }
+                Some(_) => {}
+                None => {
+                    self.sources.insert(
+                        page.source.clone(),
+                        (page.path.clone(), page.password.clone()),
+                    );
+                }
+            }
         }
         let (drawings, in_use) = self.draw(frame);
         self.order(frame);
@@ -939,6 +950,43 @@ mod tests {
             "a view that does not change renders nothing more"
         );
         assert!(!service.busy());
+    }
+
+    #[test]
+    fn a_corrected_password_and_a_moved_file_reach_the_worker() {
+        let dir = tempfile::tempdir().expect("dir");
+        let log = Arc::new(Log::default());
+        *log.password_needed.lock().unwrap() = Some("secret".to_owned());
+        let mut service = service(&log, dir.path(), 1, limits());
+        let wrong = Arc::new(PageInfo {
+            password: Some("wrong".to_owned()),
+            ..(*page('a', 0)).clone()
+        });
+        let drawings = settle(&mut service, &one(&wrong, 1.0));
+        assert!(drawings[0].pieces.is_empty());
+        assert!(matches!(drawings[0].status, Status::Failed(_)));
+        // The file is the same (same checksum), but the right password came with the next
+        // page info, and the sources were checked.
+        service.sources_checked();
+        let right = Arc::new(PageInfo {
+            password: Some("secret".to_owned()),
+            ..(*wrong).clone()
+        });
+        let drawings = settle(&mut service, &one(&right, 1.0));
+        assert!(
+            !drawings[0].pieces.is_empty(),
+            "opened with the new password"
+        );
+        // The same file moved: the next page info names the new place.
+        let moved = Arc::new(PageInfo {
+            path: PathBuf::from("moved.pdf"),
+            index: 1,
+            ..(*right).clone()
+        });
+        let drawings = settle(&mut service, &one(&moved, 1.0));
+        assert!(!drawings[0].pieces.is_empty());
+        let opened = log.opened.lock().unwrap().clone();
+        assert_eq!(opened.last().map(String::as_str), Some("moved.pdf"));
     }
 
     #[test]

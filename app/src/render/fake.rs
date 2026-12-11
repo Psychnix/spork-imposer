@@ -31,6 +31,8 @@ pub struct Log {
     pub refuse: Mutex<BTreeSet<u32>>,
     /// The next start fails with this message.
     pub cannot_start: Mutex<Option<String>>,
+    /// Opening a document is refused unless it comes with this password.
+    pub password_needed: Mutex<Option<String>>,
 }
 
 /// The backend of fake processes.
@@ -77,12 +79,17 @@ fn image(width: u32, height: u32) -> Image {
 }
 
 impl Process for Proc {
-    fn open(&mut self, path: &Path, _: Option<&str>) -> Result<DocId, ProcessError> {
+    fn open(&mut self, path: &Path, password: Option<&str>) -> Result<DocId, ProcessError> {
         self.log
             .opened
             .lock()
             .unwrap()
             .push(path.display().to_string());
+        if let Some(needed) = self.log.password_needed.lock().unwrap().as_deref()
+            && password != Some(needed)
+        {
+            return Err(ProcessError::Refused("the password is wrong".to_owned()));
+        }
         self.next += 1;
         Ok(DocId(self.next))
     }

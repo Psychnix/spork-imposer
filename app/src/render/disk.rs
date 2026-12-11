@@ -325,6 +325,8 @@ impl DiskCache {
         let index = fs::read(self.root.join("index.json"))
             .ok()
             .and_then(|bytes| serde_json::from_slice::<IndexFile>(&bytes).ok());
+        // Whether the folders were walked already, so they are not walked a second time.
+        let mut scanned = false;
         let mut found: Vec<(TileKey, u64, u64)> = match index {
             Some(file) if file.protocol == PROTOCOL_VERSION => file
                 .entries
@@ -341,12 +343,16 @@ impl DiskCache {
                 self.lock().dirty = true;
                 return;
             }
-            None => self.scan(),
+            None => {
+                scanned = true;
+                self.scan()
+            }
         };
         // Files the index does not know (written after it was saved, or after a crash) count
-        // too, otherwise they would stay on the disk for ever.
-        let known: HashSet<TileKey> = found.iter().map(|(key, _, _)| key.clone()).collect();
-        if !known.is_empty() {
+        // too, otherwise they would stay on the disk for ever. This holds for an index that
+        // lists nothing as well: it is what is left after everything expired.
+        if !scanned {
+            let known: HashSet<TileKey> = found.iter().map(|(key, _, _)| key.clone()).collect();
             found.extend(
                 self.scan()
                     .into_iter()
@@ -576,6 +582,30 @@ mod tests {
         drop(cache);
         let again = DiskCache::open(dir.path(), 8 * MB, unix_now());
         assert!(again.contains(&key(0)) && again.contains(&key(1)));
+        assert_eq!(again.get(&key(1)).expect("stored").rgba, noise(2, 64));
+    }
+
+    #[test]
+    fn an_image_written_after_an_empty_index_is_found_in_the_next_run() {
+        let dir = tempfile::tempdir().expect("dir");
+        // What the cache leaves behind when everything in it expired and nothing was added
+        // before the next index was saved.
+        let first = DiskCache::open(dir.path(), 8 * MB, 1000);
+        first.put(&key(0), 4, 4, &noise(1, 64));
+        first.save_index();
+        drop(first);
+        let later = unix_now() + 31 * 24 * 3600;
+        let empty = DiskCache::open(dir.path(), 8 * MB, later);
+        assert!(empty.is_empty());
+        empty.save_index();
+        let saved = fs::read(dir.path().join("tiles/index.json")).expect("index");
+        let file: IndexFile = serde_json::from_slice(&saved).expect("json");
+        assert!(file.entries.is_empty());
+        // An image arrives, then the process dies before the index is saved again.
+        empty.put(&key(1), 4, 4, &noise(2, 64));
+        drop(empty);
+        let again = DiskCache::open(dir.path(), 8 * MB, unix_now());
+        assert!(again.contains(&key(1)));
         assert_eq!(again.get(&key(1)).expect("stored").rgba, noise(2, 64));
     }
 
