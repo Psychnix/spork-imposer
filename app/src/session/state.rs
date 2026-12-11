@@ -6,7 +6,9 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use spork_model::AssetKind;
-use spork_session::{AssetInfo, DocId, DocumentInfo, Event, RpcError, Settings, ViewState};
+use spork_session::{
+    AssetInfo, DocId, DocumentInfo, Event, Request, RpcError, Settings, ViewState,
+};
 
 use super::store::SliceStore;
 use super::tasks::TaskStore;
@@ -50,10 +52,20 @@ pub struct State {
     pub(super) tasks_stale: bool,
     pub(super) tasks_in_flight: bool,
     pub(super) views_wanted: Vec<DocId>,
+    /// Requests an answer calls for; the connection sends them in its next [`pump`].
+    ///
+    /// [`pump`]: super::Connection::pump
+    pub(super) followups: Vec<Request>,
     pub(super) views_requested: HashSet<DocId>,
 }
 
 impl State {
+    /// Asks for `request` once the answer that called for it is dealt with. A failure of the
+    /// request becomes a toast.
+    pub fn follow_with(&mut self, request: Request) {
+        self.followups.push(request);
+    }
+
     /// The slice store of `doc`, made on first use.
     pub fn store(&mut self, doc: DocId) -> &mut SliceStore {
         self.stores.entry(doc).or_default()

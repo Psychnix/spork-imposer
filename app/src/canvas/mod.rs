@@ -15,6 +15,7 @@ pub mod navigator;
 pub mod overview;
 pub mod pages;
 pub mod paint;
+pub mod reader;
 pub mod rulers;
 pub mod scenes;
 pub mod surface;
@@ -24,6 +25,7 @@ pub mod window;
 
 use spork_canvas::Viewport;
 use spork_model::LayoutId;
+use spork_session::Slice;
 
 pub use header::Asks;
 pub use host::Host;
@@ -50,6 +52,8 @@ pub struct Canvas {
     fitted: Option<(LayoutId, Pair)>,
     /// The overview: its grid, its scenes and the sheets its cells need.
     pub overview: overview::State,
+    /// The reader view: its list of spreads and the sources the pages on the screen need.
+    pub reader: reader::State,
     /// The page images of this window, made with the first sheet.
     tiles: Option<TileService>,
     /// What is typed into the fields of the header line.
@@ -63,23 +67,34 @@ impl Canvas {
         Self::default()
     }
 
-    /// How the world lies on the surface in the mode the window is in: the grid of the overview
-    /// or the sheet.
+    /// The slices the mode asks for besides those of [`scenes::slices_for`]: the sheets of the
+    /// cells of the overview that are on the screen, the sources of the pages of the reader.
+    #[must_use]
+    pub fn wanted_by_the_mode(&self) -> &[Slice] {
+        match self.view.mode {
+            Mode::Overview => &self.overview.wanted,
+            Mode::Reader => &self.reader.wanted,
+            _ => &[],
+        }
+    }
+
+    /// How the world lies on the surface in the mode the window is in: the grid of the overview,
+    /// the list of spreads of the reader or the sheet.
     #[must_use]
     pub fn current_viewport(&self) -> Option<&Viewport> {
-        if self.view.mode == Mode::Overview {
-            self.overview.viewport()
-        } else {
-            self.viewport.as_ref()
+        match self.view.mode {
+            Mode::Overview => self.overview.viewport(),
+            Mode::Reader => self.reader.viewport(),
+            _ => self.viewport.as_ref(),
         }
     }
 
     /// The same, to change it.
     pub fn current_viewport_mut(&mut self) -> Option<&mut Viewport> {
-        if self.view.mode == Mode::Overview {
-            self.overview.viewport_mut()
-        } else {
-            self.viewport.as_mut()
+        match self.view.mode {
+            Mode::Overview => self.overview.viewport_mut(),
+            Mode::Reader => self.reader.viewport_mut(),
+            _ => self.viewport.as_mut(),
         }
     }
 

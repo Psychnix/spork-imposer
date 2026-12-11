@@ -51,8 +51,8 @@ impl Rig {
         if let Some(view) = self.connection.state().view(doc).cloned() {
             let mode = self.canvas.view.mode;
             let mut wanted = canvas::scenes::slices_for(&view, mode);
-            if mode == Mode::Overview {
-                wanted.extend(self.canvas.overview.wanted.iter().cloned());
+            if matches!(mode, Mode::Overview | Mode::Reader) {
+                wanted.extend(self.canvas.wanted_by_the_mode().iter().cloned());
             } else if let Some(loaded) = self
                 .connection
                 .state()
@@ -304,4 +304,15 @@ fn the_overview_shows_every_sheet_with_its_number() {
             .count()
             <= canvas::overview::MAX_CELLS
     );
+}
+
+#[test]
+fn the_reader_shows_the_pages_as_spreads() {
+    let mut h = harness("booklet-saddle-16", nothing, true);
+    change(&mut h, Change::Mode(Mode::Reader));
+    check(&mut h, "mode-reader", false);
+    // Zoomed out, the spreads follow each other: 1 | 2 3 | 4 5 …
+    change(&mut h, Change::Zoom(canvas::Zoom::Out));
+    change(&mut h, Change::Zoom(canvas::Zoom::Out));
+    check(&mut h, "mode-reader-zoomed-out", false);
 }

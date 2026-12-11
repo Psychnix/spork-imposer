@@ -182,6 +182,9 @@ impl Connection {
                 }
             });
         }
+        for request in std::mem::take(&mut self.state.followups) {
+            self.send(request);
+        }
         for doc in std::mem::take(&mut self.state.views_wanted) {
             self.request(
                 Request::GetView { doc },

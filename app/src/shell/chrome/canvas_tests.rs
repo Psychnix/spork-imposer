@@ -277,3 +277,133 @@ fn a_click_on_a_cell_shows_its_sheet_and_a_double_click_also_opens_sheet_mode() 
         probe.requests()
     );
 }
+
+/// The booklet with an answer to `locate_pages` for its first page: it sits on the back of the
+/// second sheet. Returns the recording, that page and the layout.
+fn booklet_that_locates_its_first_page() -> (spork_session::Recording, spork_model::PageId) {
+    use spork_geom::Side;
+    use spork_model::layout::SlotKey;
+    use spork_session::{Exchange, PageLocations, PagePlace, SliceData};
+
+    let mut rec = recording("booklet-saddle-16");
+    let page = rec
+        .exchanges
+        .iter()
+        .find_map(|e| match &e.result {
+            Ok(Response::Slice {
+                data: SliceData::Pages { pages, .. },
+                ..
+            }) => pages.first().map(|p| p.id),
+            _ => None,
+        })
+        .expect("the pages of the booklet");
+    let layout = rec
+        .exchanges
+        .iter()
+        .find_map(|e| match &e.result {
+            Ok(Response::View { view }) => view.active_layout,
+            _ => None,
+        })
+        .expect("the view of the booklet");
+    rec.exchanges.push(Exchange {
+        request: Request::LocatePages {
+            doc: DocId(1),
+            pages: vec![page],
+        },
+        result: Ok(Response::PageLocations {
+            revision: 1,
+            pages: vec![PageLocations {
+                page,
+                places: vec![PagePlace {
+                    layout,
+                    sheet: 1,
+                    slot: SlotKey {
+                        side: Side::Back,
+                        index: 2,
+                    },
+                }],
+            }],
+        }),
+        events: Vec::new(),
+    });
+    (rec, page)
+}
+
+#[test]
+fn a_click_on_a_page_of_the_reader_selects_it_and_a_double_click_shows_its_sheet() {
+    let (rec, page) = booklet_that_locates_its_first_page();
+    let (mut h, probe) = rig_on(rec, Lang::En, Settings::default());
+    h.run_steps(6);
+    window(&mut h).view.mode = canvas::Mode::Reader;
+    h.run_steps(8);
+    let at = window(&mut h)
+        .reader
+        .page_rect(page)
+        .expect("page 1 is on the screen")
+        .center();
+
+    // One click selects the page and nothing else happens.
+    probe.clear();
+    click_at(&mut h, at, false);
+    let selects = Request::UpdateView {
+        doc: DocId(1),
+        change: ViewChange::Select {
+            items: vec![spork_session::SelectionItem::Page { id: page }],
+            mode: spork_session::SelectMode::Replace,
+        },
+    };
+    assert!(
+        probe.requests().contains(&selects),
+        "{:?}",
+        probe.requests()
+    );
+    assert_eq!(window(&mut h).view.mode, canvas::Mode::Reader);
+
+    // A double click asks where the page is and shows that sheet, in sheet mode.
+    probe.clear();
+    click_at(&mut h, at, true);
+    let locates = Request::LocatePages {
+        doc: DocId(1),
+        pages: vec![page],
+    };
+    assert!(
+        probe.requests().contains(&locates),
+        "{:?}",
+        probe.requests()
+    );
+    let shows = probe.requests().into_iter().any(|r| {
+        matches!(
+            r,
+            Request::UpdateView {
+                change: ViewChange::Show {
+                    sheet: 1,
+                    side: spork_geom::Side::Back,
+                    ..
+                },
+                ..
+            }
+        )
+    });
+    assert!(shows, "{:?}", probe.requests());
+    assert_eq!(window(&mut h).view.mode, canvas::Mode::Sheet);
+}
+
+#[test]
+fn the_reader_asks_for_no_sheet_and_the_sources_of_the_pages_on_the_screen() {
+    let (mut h, probe) = rig_on(
+        recording("booklet-saddle-16"),
+        Lang::En,
+        Settings::default(),
+    );
+    h.run_steps(6);
+    probe.clear();
+    window(&mut h).view.mode = canvas::Mode::Reader;
+    h.run_steps(8);
+    assert!(sheets_asked(&probe).is_empty(), "{:?}", probe.requests());
+    let wanted = &window(&mut h).reader.wanted;
+    assert!(wanted.contains(&Slice::Sources), "{wanted:?}");
+    assert!(
+        wanted.iter().any(|s| matches!(s, Slice::Analysis { .. })),
+        "{wanted:?}"
+    );
+}

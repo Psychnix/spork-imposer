@@ -20,6 +20,7 @@ use super::navigator::{self, Item, Kind};
 use super::overview;
 use super::pages::{self, Pages};
 use super::paint::{self, Ctx, Scheme, SideData};
+use super::reader;
 use super::rulers::{self, Rulers};
 use super::scenes::{self, Loaded};
 use super::window::{Mode, Overlay, Zoom};
@@ -301,8 +302,10 @@ fn navigator_items(canvas: &Canvas, loaded: &Loaded<'_>, sides: &[(Panel, &Surfa
 pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks) -> Status {
     let (full, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
     ui.painter().rect_filled(full, 0.0, env.tokens.canvas_bg);
-    if canvas.view.mode == Mode::Overview {
-        return overview::show(ui, full, &response, env, canvas, asks);
+    match canvas.view.mode {
+        Mode::Overview => return overview::show(ui, full, &response, env, canvas, asks),
+        Mode::Reader => return reader::show(ui, full, &response, env, canvas, asks),
+        _ => {}
     }
     let mut status = Status::default();
     if !canvas.view.mode.shows_a_sheet() {

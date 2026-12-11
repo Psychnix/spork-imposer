@@ -53,6 +53,9 @@ pub enum Out {
     Run(Invocation),
     /// Send a request to the session.
     Request(Box<Request>),
+    /// Show the sheet a page is placed on: asks the session where it is (`locate_pages`) and
+    /// shows the first place.
+    Locate(DocId, spork_model::PageId),
     /// Open the command palette with this text in the search field.
     Search(String),
     /// Make this document the active one.
@@ -188,6 +191,11 @@ pub(super) fn asked(asks: canvas::Asks, out: &mut Vec<Out>) {
         asks.requests
             .into_iter()
             .map(|request| Out::Request(Box::new(request))),
+    );
+    out.extend(
+        asks.locate
+            .into_iter()
+            .map(|(doc, page)| Out::Locate(doc, page)),
     );
 }
 
@@ -825,18 +833,21 @@ impl Shell {
     fn want_canvas_slices(&mut self, doc: DocId) {
         let canvas = self.canvas_of(doc);
         let mode = canvas.view.mode;
-        if !mode.shows_a_sheet() && mode != canvas::Mode::Overview {
+        let shows_a_sheet = mode.shows_a_sheet();
+        let own_slices = matches!(mode, canvas::Mode::Overview | canvas::Mode::Reader);
+        if !shows_a_sheet && !own_slices {
             return;
         }
-        // The cells of the overview that are on the screen, as the last frame drew them.
-        let cells = canvas.overview.wanted.clone();
+        // What the mode asked for in the last frame: the cells of the overview that are on the
+        // screen, the sources of the pages of the reader.
+        let asked = canvas.wanted_by_the_mode().to_vec();
         let state = self.connection.state();
         let Some(view) = state.view(doc) else {
             return;
         };
         let mut slices = canvas::scenes::slices_for(view, mode);
-        if mode == canvas::Mode::Overview {
-            slices.extend(cells);
+        if own_slices {
+            slices.extend(asked);
         } else if let Some(store) = state.store_of(doc)
             && let Some(loaded) = canvas::scenes::load(store, view)
         {
@@ -986,6 +997,7 @@ impl Shell {
                     self.connection.start_task(spec);
                 }
             }
+            Out::Locate(doc, page) => self.locate_page(doc, page),
             Out::ClearTasks => self.connection.state_mut().tasks.clear_finished(),
             Out::Open(path) => self.open_file(&path, false),
             Out::Reveal(path) => self.open_file(&path, true),
@@ -1011,6 +1023,34 @@ impl Shell {
                 }
             }
         }
+    }
+
+    /// Shows the first sheet a page is placed on, with the side it is on. A page no layout places
+    /// leaves the view as it is.
+    fn locate_page(&mut self, doc: DocId, page: spork_model::PageId) {
+        self.connection.request(
+            Request::LocatePages {
+                doc,
+                pages: vec![page],
+            },
+            move |state, result| match result {
+                Ok(Response::PageLocations { pages, .. }) => {
+                    let place = pages.iter().flat_map(|p| p.places.first()).next();
+                    if let Some(place) = place {
+                        state.follow_with(Request::UpdateView {
+                            doc,
+                            change: ViewChange::Show {
+                                layout: place.layout,
+                                sheet: place.sheet,
+                                side: place.slot.side,
+                            },
+                        });
+                    }
+                }
+                Ok(_) => {}
+                Err(error) => state.report(error),
+            },
+        );
     }
 
     /// A change from the management of the workspaces.

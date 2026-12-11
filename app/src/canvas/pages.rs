@@ -121,7 +121,7 @@ impl<'a> Pages<'a> {
     }
 
     /// The request for a page of a PDF source that exists and can be read.
-    fn info(&mut self, page: SourcePage) -> Option<Arc<PageInfo>> {
+    pub(super) fn info(&mut self, page: SourcePage) -> Option<Arc<PageInfo>> {
         if let Some(info) = self.infos.get(&(page.source, page.page_index)) {
             return Some(Arc::clone(info));
         }

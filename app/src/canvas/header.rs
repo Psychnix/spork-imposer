@@ -45,6 +45,8 @@ pub struct Asks {
     pub calls: Vec<Invocation>,
     /// Requests to the session.
     pub requests: Vec<Request>,
+    /// Pages to show the sheet of (`locate_pages`, then `update_view show`).
+    pub locate: Vec<(DocId, spork_model::PageId)>,
 }
 
 /// The text a field holds while it is edited; `None` shows the value of the view.

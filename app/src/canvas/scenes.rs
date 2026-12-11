@@ -28,7 +28,11 @@ pub const fn pool() -> Slice {
 #[must_use]
 pub fn slices_for(view: &ViewState, mode: Mode) -> Vec<Slice> {
     let Some(layout) = view.active_layout else {
-        return vec![Slice::Products];
+        return if mode == Mode::Reader {
+            vec![Slice::Products, pool()]
+        } else {
+            vec![Slice::Products]
+        };
     };
     if mode == Mode::Overview {
         // The cells ask for their own sheets (`overview::State::wanted`).
@@ -36,6 +40,16 @@ pub fn slices_for(view: &ViewState, mode: Mode) -> Vec<Slice> {
             Slice::Layout { id: layout },
             Slice::Imposed { layout: None },
             Slice::Products,
+        ];
+    }
+    if mode == Mode::Reader {
+        // The pages come from the products and the pool; the sources of the pages on the
+        // screen are asked for by the reader (`reader::State::wanted`).
+        return vec![
+            Slice::Layout { id: layout },
+            Slice::Imposed { layout: None },
+            Slice::Products,
+            pool(),
         ];
     }
     let mut slices = vec![
@@ -240,6 +254,20 @@ mod tests {
         let mut scheme = sheet;
         scheme.push(pool());
         assert_eq!(slices_for(&view, Mode::Scheme), scheme);
+        // The reader asks for no sheet either: it reads the products and the pool of pages.
+        assert_eq!(
+            slices_for(&view, Mode::Reader),
+            vec![
+                Slice::Layout { id: layout },
+                Slice::Imposed { layout: None },
+                Slice::Products,
+                pool(),
+            ]
+        );
+        assert_eq!(
+            slices_for(&ViewState::default(), Mode::Reader),
+            vec![Slice::Products, pool()]
+        );
         // The overview asks for no sheet of its own: only the cells that are on the screen do.
         assert_eq!(
             slices_for(&view, Mode::Overview),
