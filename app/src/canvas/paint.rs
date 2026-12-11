@@ -21,6 +21,7 @@ use spork_model::layout::{GuideOrientation, Layout, SlotKey};
 use spork_model::marks::{FoldDirection, MarkColor};
 use spork_model::{Issue, SourceId};
 
+use super::clip;
 use super::colours::Colours;
 use super::window::{Overlay, Overlays};
 use crate::design::tokens::Tokens;
@@ -415,6 +416,16 @@ impl Geo<'_> {
         out
     }
 
+    /// The outline of a clip on the screen, when it is a convex polygon that the rectangle of its
+    /// bounds does not stand for: the clip of a page that is turned freely.
+    fn clip_outline(&self, path: &Path) -> Option<Vec<Pos2>> {
+        let mut flat = self.flatten(path);
+        if flat.len() != 1 {
+            return None;
+        }
+        clip::outline(&flat.remove(0))
+    }
+
     /// Page images, or the wireframe when `thumbnails` is off (spec 4.1).
     fn content(&self, data: &SideData<'_>) {
         let images = self.ctx.overlays.contains(Overlay::Thumbnails);
@@ -473,8 +484,18 @@ impl Geo<'_> {
                 .ctx
                 .painter
                 .with_clip_rect(clip.intersect(self.ctx.painter.clip_rect()));
+            // The painter cuts at a rectangle. A page that is turned freely has a clip that turns
+            // with it, and the output cuts at that, so the meshes are cut at its outline.
+            let outline = self.clip_outline(&placement.clip);
             for piece in &drawing.pieces {
-                painter.add(Shape::mesh(self.piece(placement, &image, piece)));
+                let mesh = self.piece(placement, &image, piece);
+                let mesh = match &outline {
+                    Some(outline) => clip::cut_mesh(&mesh, outline),
+                    None => Some(mesh),
+                };
+                if let Some(mesh) = mesh {
+                    painter.add(Shape::mesh(mesh));
+                }
             }
             return;
         }
@@ -1168,6 +1189,105 @@ mod tests {
         let mut off = Setup::new("booklet-saddle-16", Overlays::NONE);
         off.drawings = vec![Some(drawing.clone()), None, None, None];
         assert_eq!(off.draw().meshes(), 0);
+    }
+
+    /// The area of the triangles of a mesh.
+    fn area(mesh: &Mesh) -> f32 {
+        mesh.indices
+            .chunks(3)
+            .map(|t| {
+                let [a, b, c] = [t[0], t[1], t[2]].map(|i| mesh.vertices[i as usize].pos);
+                ((b - a).x * (c - a).y - (b - a).y * (c - a).x).abs() / 2.0
+            })
+            .sum()
+    }
+
+    /// Whether `p` is inside or on the edge of a convex polygon, with `slack` screen points.
+    fn inside(polygon: &[Pos2], p: Pos2, slack: f32) -> bool {
+        // Which way the polygon runs, from the sign of its signed area.
+        let sign = polygon
+            .iter()
+            .zip(polygon.iter().cycle().skip(1))
+            .map(|(a, b)| a.x * b.y - b.x * a.y)
+            .sum::<f32>()
+            .signum();
+        polygon
+            .iter()
+            .zip(polygon.iter().cycle().skip(1))
+            .all(|(a, b)| {
+                let (e, d) = (*b - *a, p - *a);
+                let length = e.length().max(f32::EPSILON);
+                sign * (e.x * d.y - e.y * d.x) / length >= -slack
+            })
+    }
+
+    #[test]
+    fn a_page_is_cut_at_the_turned_clip_of_its_placement_and_not_at_its_bounds() {
+        // A page that is turned freely has a clip that is a rectangle turned with it. The image
+        // covers all of it, so only the clip can cut the image.
+        let (store, view) = crate::canvas::testing::store_of("booklet-saddle-16");
+        let loaded = crate::canvas::scenes::load(&store, &view).unwrap();
+        let ctm = loaded.sheet.front.placements[0].ctm;
+        let image = ctm.apply_rect(Rect::new(0.0, 0.0, 100.0, 100.0));
+        let (c, half) = (image.center(), image.width().min(image.height()) * 0.3);
+        let turn = Transform::translate(-c.x, -c.y)
+            .then(Transform::rotate_cw(30.0))
+            .then(Transform::translate(c.x, c.y));
+        let clip =
+            Path::rect(Rect::new(c.x - half, c.y - half, c.x + half, c.y + half)).transformed(turn);
+        let corners: Vec<Point> = clip
+            .0
+            .iter()
+            .filter_map(|seg| match seg {
+                PathSeg::MoveTo { to } | PathSeg::LineTo { to } => Some(*to),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(corners.len(), 4);
+
+        let mut setup = Setup::new("booklet-saddle-16", only(Overlay::Thumbnails));
+        let drawing = Drawing {
+            pieces: vec![Piece {
+                texture: TextureId::Managed(7),
+                region: Region::WHOLE,
+                uv: Region::WHOLE,
+                level: 1,
+            }],
+            status: Status::Loading,
+        };
+        setup.drawings = vec![Some(drawing), None, None, None];
+        setup.clip = Some((0, clip));
+        let drawn = setup.draw();
+
+        let outline: Vec<Pos2> = corners.iter().map(|p| drawn.screen(*p)).collect();
+        // The helper tells the inside from the outside.
+        assert!(inside(&outline, drawn.screen(c), 0.0));
+        assert!(!inside(
+            &outline,
+            drawn.screen(Point::new(c.x + 2.0 * half, c.y)),
+            0.0
+        ));
+        let meshes = drawn.textured();
+        assert_eq!(meshes.len(), 1);
+        let mesh = &meshes[0];
+        for v in &mesh.vertices {
+            assert!(
+                inside(&outline, v.pos, 0.05),
+                "{:?} is outside {outline:?}",
+                v.pos
+            );
+        }
+        // The page shows where the clip lets it, all of it and no more.
+        let expected = {
+            let a = (outline[1] - outline[0]).length();
+            let b = (outline[2] - outline[1]).length();
+            a * b
+        };
+        assert!(
+            (area(mesh) - expected).abs() < expected * 0.01,
+            "{} is not {expected}",
+            area(mesh)
+        );
     }
 
     #[test]

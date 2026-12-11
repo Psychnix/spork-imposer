@@ -88,6 +88,10 @@ pub(crate) fn store_with(
 pub(crate) struct Drawn {
     /// The shapes in the order they were added.
     pub shapes: Vec<Shape>,
+    /// The viewport the side was drawn with.
+    viewport: Viewport,
+    /// Where the side lies in the world.
+    panel: Panel,
 }
 
 /// How a side is drawn in a test.
@@ -108,6 +112,8 @@ pub(crate) struct Setup<'a> {
     pub missing: bool,
     /// A gripper margin for the sheet, which none of the recordings has.
     pub gripper: Option<Length>,
+    /// A clip path for one placement of the side, as a page that is turned freely has one.
+    pub clip: Option<(usize, spork_model::imposed::Path)>,
 }
 
 impl<'a> Setup<'a> {
@@ -122,6 +128,7 @@ impl<'a> Setup<'a> {
             drawings: Vec::new(),
             missing: false,
             gripper: None,
+            clip: None,
         }
     }
 
@@ -136,10 +143,15 @@ impl<'a> Setup<'a> {
         let mut scenes = Scenes::default();
         scenes.update(&loaded);
         let scene = scenes.scene(self.side).expect("the side exists");
-        let surface = match self.side {
+        let mut surface = match self.side {
             Side::Front => &loaded.sheet.front,
             Side::Back => loaded.sheet.back.as_ref().expect("a back"),
-        };
+        }
+        .clone();
+        if let Some((i, clip)) = &self.clip {
+            surface.placements[*i].clip = clip.clone();
+        }
+        let surface = &surface;
         let tokens = tokens::tokens(Look::Light, tokens::default_accent(Look::Light));
         let colours = Colours::default();
         let texts = Texts::new(Lang::De);
@@ -165,18 +177,21 @@ impl<'a> Setup<'a> {
             .collect();
         let names = |_: spork_model::SourceId| Some("Brosch\u{fc}re.pdf".to_owned());
         let mut shapes = Vec::new();
+        let size = ScreenSize::new(800.0, 600.0);
+        let mut viewport = Viewport::new(size);
+        let arrangement = Arrangement::new(
+            loaded.sheet.paper_rect,
+            loaded.sheet.work_style,
+            loaded.sheet.back.is_some(),
+            SideMode::Front,
+            size,
+            24.0,
+        );
+        viewport.fit(arrangement.bounds, 24.0);
+        let mut panel = arrangement.panels[0];
+        panel.faded = self.faded;
+        let panel: Panel = panel;
         let mut output = ectx.run_ui(egui::RawInput::default(), |ui| {
-            let size = ScreenSize::new(800.0, 600.0);
-            let mut viewport = Viewport::new(size);
-            let arrangement = Arrangement::new(
-                loaded.sheet.paper_rect,
-                loaded.sheet.work_style,
-                loaded.sheet.back.is_some(),
-                SideMode::Front,
-                size,
-                24.0,
-            );
-            viewport.fit(arrangement.bounds, 24.0);
             let ctx = Ctx {
                 painter: ui.painter(),
                 viewport,
@@ -188,9 +203,6 @@ impl<'a> Setup<'a> {
                 decimal: DecimalStyle::Point,
                 texts: &texts,
             };
-            let mut panel = arrangement.panels[0];
-            panel.faded = self.faded;
-            let panel: Panel = panel;
             paint::side(
                 &ctx,
                 &SideData {
@@ -211,7 +223,11 @@ impl<'a> Setup<'a> {
         for clipped in std::mem::take(&mut output.shapes) {
             shapes.push(clipped.shape);
         }
-        Drawn { shapes }
+        Drawn {
+            shapes,
+            viewport,
+            panel,
+        }
     }
 }
 
@@ -268,6 +284,30 @@ impl Drawn {
             count(shape, colour, &mut n);
         }
         n
+    }
+
+    /// Where a point of the sheet is on the screen.
+    pub(crate) fn screen(&self, p: spork_geom::Point) -> egui::Pos2 {
+        let s = self.viewport.to_screen(self.panel.to_world(p));
+        egui::Pos2::new(s.x as f32, s.y as f32)
+    }
+
+    /// The meshes with a texture (page image pieces), as they were drawn.
+    pub(crate) fn textured(&self) -> Vec<egui::epaint::Mesh> {
+        fn walk(shape: &Shape, out: &mut Vec<egui::epaint::Mesh>) {
+            match shape {
+                Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+                Shape::Mesh(m) if m.texture_id != egui::TextureId::Managed(0) => {
+                    out.push(egui::epaint::Mesh::clone(m));
+                }
+                _ => {}
+            }
+        }
+        let mut out = Vec::new();
+        for shape in &self.shapes {
+            walk(shape, &mut out);
+        }
+        out
     }
 
     /// How many meshes with a texture (page image pieces) there are.

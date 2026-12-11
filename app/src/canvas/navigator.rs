@@ -121,13 +121,15 @@ pub fn input(ui: &Ui, area: Rect, viewport: &mut Viewport, bounds: World) -> boo
     let map = Map::new(frame, content);
 
     if response.dragged() {
-        // The frame follows the pointer by the same distance in the world.
+        // The frame follows the pointer by the same distance in the world. `pan_by` moves the
+        // content, so the pan goes against the frame on both axes (the world has y up, the
+        // navigator has y down, and the pan has y down as well).
         let d = response.drag_delta();
         let zoom = viewport.zoom;
         let scale = f64::from(map.scale).max(f64::EPSILON);
         viewport.pan_by(
             -f64::from(d.x) / scale * zoom,
-            f64::from(d.y) / scale * zoom,
+            -f64::from(d.y) / scale * zoom,
         );
     } else if response.clicked()
         && let Some(p) = response.interact_pointer_pos()
@@ -349,5 +351,35 @@ mod tests {
         let after = centre_of(&viewport);
         assert!(after.x > before.x + 100.0, "{before:?} -> {after:?}");
         assert!((after.y - before.y).abs() < 1.0, "{before:?} -> {after:?}");
+    }
+
+    #[test]
+    fn dragging_down_moves_the_frame_down_in_the_world_and_up_moves_it_up() {
+        let area = Rect::from_min_size(pos2(0.0, 0.0), vec2(800.0, 600.0));
+        let at = place(area).center();
+        for (by, lower) in [(12.0, true), (-12.0, false)] {
+            let mut viewport = viewport();
+            let before = centre_of(&viewport);
+            let to = at + vec2(0.0, by);
+            operate(
+                &mut viewport,
+                vec![
+                    vec![egui::Event::PointerMoved(at)],
+                    vec![egui::Event::PointerMoved(at)],
+                    vec![button(at, true)],
+                    vec![egui::Event::PointerMoved(to)],
+                    vec![egui::Event::PointerMoved(to)],
+                    vec![button(to, false)],
+                ],
+            );
+            let after = centre_of(&viewport);
+            // The world has y up: the frame under a pointer that goes down is lower in it.
+            if lower {
+                assert!(after.y < before.y - 100.0, "{before:?} -> {after:?}");
+            } else {
+                assert!(after.y > before.y + 100.0, "{before:?} -> {after:?}");
+            }
+            assert!((after.x - before.x).abs() < 1.0, "{before:?} -> {after:?}");
+        }
     }
 }
