@@ -99,6 +99,10 @@ pub struct Shown {
     pub actions: Vec<Action>,
     /// The groups of the main surface, in the order of the tree.
     pub leaves: Vec<Leaf>,
+    /// The layout changed in this frame while the user did nothing: the dock fitted it to the size
+    /// of the window (its own minimum sizes and those of `clamp_splits`). The fingerprints from
+    /// and to. That is no change of the user, so it is not saved (`Workspaces::accept`).
+    pub fitted: Option<(u64, u64)>,
 }
 
 /// Where in the tree a group is, seen from the main surface.
@@ -670,6 +674,7 @@ pub fn show(
         })
         .collect();
     let mut dock_ui = ui.new_child(surface());
+    let before = workspace.fingerprint();
     DockArea::new(&mut workspace.dock)
         .id(area_id(&layout))
         .style(style)
@@ -684,8 +689,32 @@ pub fn show(
     let actions = viewer.actions;
     clamp_splits(workspace);
     name_and_move_splitters(&ctx, workspace, env.texts, &candidates);
+    // What the dock changes while the mouse, the touch screen and the keyboard are quiet is the
+    // dock fitting itself to the window, as in the first frame or when the window is made smaller.
+    let after = workspace.fingerprint();
+    let fitted = (after != before && !ctx.input(touched)).then_some((before, after));
     let leaves = leaves(workspace);
-    Shown { actions, leaves }
+    Shown {
+        actions,
+        leaves,
+        fitted,
+    }
+}
+
+/// Whether the user pressed, released or dragged something, or used a key, in this frame.
+fn touched(input: &egui::InputState) -> bool {
+    input.pointer.any_down()
+        || input.pointer.any_pressed()
+        || input.pointer.any_released()
+        || input.events.iter().any(|event| {
+            matches!(
+                event,
+                egui::Event::Key { .. }
+                    | egui::Event::Text(_)
+                    | egui::Event::PointerButton { .. }
+                    | egui::Event::Touch { .. }
+            )
+        })
 }
 
 /// A separator of the main surface.

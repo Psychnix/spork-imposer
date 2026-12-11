@@ -334,6 +334,49 @@ fn a_layout_change_comes_back_after_a_restart() {
 }
 
 #[test]
+fn fitting_the_dock_to_a_small_window_does_not_write_over_an_unreadable_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("workspaces");
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("impose.json");
+    std::fs::write(&file, "{ not a workspace").unwrap();
+    let docs = [doc(1, Some("/jobs/booklet.spork"), false, false)];
+    let shell = shell_in(
+        recording("booklet-saddle-16"),
+        &docs,
+        Lang::En,
+        Some(dir.path()),
+    );
+    let loaded = shell.workspaces().get("impose").unwrap().fingerprint();
+    let mut h = harness(shell, Vec2::new(760.0, 600.0));
+    let fitted = h.state().workspaces().get("impose").unwrap().fingerprint();
+    assert_ne!(
+        loaded, fitted,
+        "the dock made the layout fit the small window"
+    );
+    // A long time later nothing is written: the user changed nothing.
+    let later = Instant::now() + std::time::Duration::from_secs(10);
+    h.state_mut().workspaces_mut().flush(later);
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        "{ not a workspace",
+        "the file the user may still want to repair is kept"
+    );
+    // A change of the user is saved, also in this window.
+    {
+        let workspace = h.state_mut().workspaces_mut().get_mut("impose").unwrap();
+        dock::close(workspace, PanelId::Inspector);
+    }
+    h.run_steps(3);
+    h.state_mut().workspaces_mut().flush(later);
+    assert_ne!(
+        std::fs::read_to_string(&file).unwrap(),
+        "{ not a workspace",
+        "now the layout is the user's"
+    );
+}
+
+#[test]
 fn reset_puts_the_layout_back_and_deletes_the_file_of_a_standard_workspace() {
     let dir = tempfile::tempdir().unwrap();
     let docs = [doc(1, Some("/jobs/booklet.spork"), false, false)];

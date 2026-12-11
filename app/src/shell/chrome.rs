@@ -475,6 +475,9 @@ impl Shell {
             )
         };
         self.areas = drawn.areas;
+        if let Some((from, to)) = drawn.fitted {
+            self.workspaces.accept(&workspace_id, from, to);
+        }
         self.focus_pending(&ctx);
         for action in drawn.actions {
             self.dock_action(action, &workspace_id);
@@ -1092,6 +1095,8 @@ struct Drawn {
     areas: Areas,
     /// What the menus of the docks asked for.
     actions: Vec<DockAction>,
+    /// The dock changed its layout only to fit the window: no change of the user.
+    fitted: Option<(u64, u64)>,
 }
 
 /// Draws the panels around the work area in the order of `shell.md` 2.1: the rows on top, the
@@ -1164,7 +1169,7 @@ fn draw(
             areas.push(landmark(ui, Area::Toolbar));
             toolbar::show(ui, env, out);
         });
-    let actions = &mut drawn.actions;
+    let (actions, fitted) = (&mut drawn.actions, &mut drawn.fitted);
     egui::CentralPanel::default()
         .frame(Frame::new().fill(t.surface_0))
         .show(ui, |ui| match workspace {
@@ -1176,6 +1181,7 @@ fn draw(
                     focus: leaf.focus,
                 }));
                 *actions = shown.actions;
+                *fitted = shown.fitted;
             }
             Some(workspace) => {
                 areas.push(landmark(ui, Area::Main));

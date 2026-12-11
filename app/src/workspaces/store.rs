@@ -225,6 +225,18 @@ impl Workspaces {
         }
     }
 
+    /// The dock fitted the layout of a workspace to the size of the window (`from` and `to` are
+    /// its fingerprints before and after): that is no change of the user, so it is not saved.
+    /// When anything else changed the layout since the last look, the fitted layout is saved
+    /// with it.
+    pub fn accept(&mut self, id: &str, from: u64, to: u64) {
+        if let Some(seen) = self.seen.get_mut(id)
+            && *seen == from
+        {
+            *seen = to;
+        }
+    }
+
     /// Writes the layouts whose second is over. Returns how long until the next one is due, so
     /// the shell can ask for a frame then.
     pub fn flush(&mut self, now: Instant) -> Option<Duration> {
