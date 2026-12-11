@@ -389,7 +389,38 @@ impl Shell {
         }
         self.opened.remove(key);
         self.window_tab.remove(key);
+        self.prune_canvases();
         self.overlay_follows_windows();
+    }
+
+    /// Forgets the canvases of windows and documents that are gone. A canvas holds the tile
+    /// service of its window (worker processes, cached textures), which lives as long as the
+    /// canvas does.
+    pub(super) fn prune_canvases(&mut self) {
+        let docs: Vec<spork_session::DocId> = self
+            .connection
+            .state()
+            .documents
+            .iter()
+            .map(|d| d.doc)
+            .collect();
+        let exists = |shell: &Self, key: &Key| match key {
+            Key::Popout { workspace, panel } => shell.workspaces.get(workspace).is_some_and(|w| {
+                w.windows
+                    .iter()
+                    .any(|window| window.panels.first() == Some(panel))
+            }),
+            Key::Second { .. } => shell.second.iter().any(|s| s.key() == *key),
+        };
+        let kept: Vec<(Option<Key>, spork_session::DocId)> = self
+            .canvases
+            .keys()
+            .filter(|(scope, doc)| {
+                docs.contains(doc) && scope.as_ref().is_none_or(|key| exists(self, key))
+            })
+            .cloned()
+            .collect();
+        self.canvases.retain(|key, _| kept.contains(key));
     }
 
     /// The palette and the popover go back to the main window when the window they were shown in

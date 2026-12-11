@@ -795,6 +795,7 @@ impl Shell {
         self.workspace_of.retain(|d, _| docs.contains(d));
         // The windows of a closed document close with it.
         self.second.retain(|s| docs.contains(&s.doc));
+        self.prune_canvases();
         if self.active.is_none_or(|a| !docs.contains(&a)) {
             // The neighbour of the closed tab, else the first one.
             let at = self

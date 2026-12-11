@@ -104,16 +104,10 @@ pub fn centre_on(viewport: &mut Viewport, at: Point) {
     viewport.pan_by(middle.x - now.x, middle.y - now.y);
 }
 
-/// Draws the navigator and moves the viewport by what is done with it. Returns whether the
-/// pointer is over it, so that the surface leaves the wheel alone.
-pub fn show(
-    ui: &Ui,
-    tokens: &Tokens,
-    area: Rect,
-    viewport: &mut Viewport,
-    bounds: World,
-    items: &[Item],
-) -> bool {
+/// Handles what is done with the navigator: a click, a drag or the wheel over it moves the
+/// viewport. Returns whether the pointer is over it, so that the surface leaves the wheel alone.
+/// It is drawn by [`paint`], after the sheet, so that it lies over it.
+pub fn input(ui: &Ui, area: Rect, viewport: &mut Viewport, bounds: World) -> bool {
     if !wanted(viewport, bounds, area) {
         return false;
     }
@@ -151,8 +145,23 @@ pub fn show(
             viewport.scroll_zoom(f64::from(scroll), centre);
         }
     }
+    response.hovered()
+}
 
-    // Draw after the changes, so that the frame is where the surface will be.
+/// Draws the navigator. This comes after the sheet is drawn, so that the navigator lies over it,
+/// and with the viewport the sheet was drawn with, so that the frame is where the surface is.
+pub fn paint(
+    ui: &Ui,
+    tokens: &Tokens,
+    area: Rect,
+    viewport: &Viewport,
+    bounds: World,
+    items: &[Item],
+) {
+    if !wanted(viewport, bounds, area) {
+        return;
+    }
+    let frame = place(area);
     let content = bounds.union(viewport.visible());
     let map = Map::new(frame, content);
     let painter = ui.painter_at(frame);
@@ -188,7 +197,6 @@ pub fn show(
         Stroke::new(1.5, tokens.accent),
         StrokeKind::Inside,
     );
-    response.hovered()
 }
 
 #[cfg(test)]
@@ -256,13 +264,14 @@ mod tests {
         let area = Rect::from_min_size(pos2(0.0, 0.0), vec2(800.0, 600.0));
         let bounds = World::new(-5000.0, -5000.0, 5000.0, 5000.0);
         for events in frames {
-            let input = egui::RawInput {
+            let raw = egui::RawInput {
                 screen_rect: Some(area),
                 events,
                 ..Default::default()
             };
-            let mut output = ctx.run_ui(input, |ui| {
-                show(ui, &tokens, area, viewport, bounds, &[]);
+            let mut output = ctx.run_ui(raw, |ui| {
+                input(ui, area, viewport, bounds);
+                paint(ui, &tokens, area, viewport, bounds, &[]);
             });
             // The textures of the fonts are not uploaded in a test.
             output.textures_delta.clear();

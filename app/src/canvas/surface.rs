@@ -239,24 +239,44 @@ fn tiles<'a>(
     slot.as_mut()
 }
 
+/// A rectangle of a side, in the world: where the panel of that side shows it.
+fn world_rect(panel: &Panel, r: Rect) -> Rect {
+    let (a, b) = (
+        panel.to_world(Point::new(r.x0, r.y0)),
+        panel.to_world(Point::new(r.x1, r.y1)),
+    );
+    Rect::new(a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y))
+}
+
+/// The trim boxes of the selected slots of `side`, in the world: the arrangement puts the panel
+/// of the back beside or below the front, so a slot of the back is not where its sheet
+/// coordinates say.
+fn selection_in_world(
+    canvas: &Canvas,
+    side: Side,
+    arrangement: &Arrangement,
+    keys: &[spork_model::layout::SlotKey],
+) -> Vec<Rect> {
+    let (Some(panel), Some(scene)) = (arrangement.panel(side), canvas.scenes.scene(side)) else {
+        return Vec::new();
+    };
+    keys.iter()
+        .filter_map(|key| scene.slot(*key))
+        .map(|slot| world_rect(panel, slot.trim))
+        .collect()
+}
+
 /// The rectangles the navigator draws: each paper and its slots, in the world.
 fn navigator_items(canvas: &Canvas, loaded: &Loaded<'_>, sides: &[(Panel, &Surface)]) -> Vec<Item> {
-    let to_world = |panel: &Panel, r: Rect| {
-        let (a, b) = (
-            panel.to_world(Point::new(r.x0, r.y0)),
-            panel.to_world(Point::new(r.x1, r.y1)),
-        );
-        Rect::new(a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y))
-    };
     let mut items = Vec::new();
     for (panel, _) in sides {
         items.push(Item {
-            rect: to_world(panel, loaded.sheet.paper_rect),
+            rect: world_rect(panel, loaded.sheet.paper_rect),
             kind: Kind::Paper,
         });
         if let Some(scene) = canvas.scenes.scene(panel.side) {
             items.extend(scene.slots.iter().map(|slot| Item {
-                rect: to_world(panel, slot.trim),
+                rect: world_rect(panel, slot.trim),
                 kind: Kind::Slot,
             }));
         }
@@ -317,29 +337,19 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas) -> Status {
         viewport.pan_by(dx, dy);
     }
     if let Some(command) = canvas.pending_zoom.take() {
-        let selected: Vec<Rect> = selected_slots(env.view, &loaded)
-            .into_iter()
-            .filter_map(|key| {
-                canvas
-                    .scenes
-                    .scene(active)
-                    .and_then(|s| s.slot(key))
-                    .map(|s| s.trim)
-            })
-            .collect();
+        let selected = selection_in_world(
+            canvas,
+            active,
+            &arrangement,
+            &selected_slots(env.view, &loaded),
+        );
         zoom(&mut viewport, command, &arrangement, &selected);
     }
-    // The navigator comes first: it takes the wheel and the pointer where it is.
-    let items = navigator_items(canvas, &loaded, &sides);
-    let over_navigator = canvas.view.overlays.contains(Overlay::Navigator)
-        && navigator::show(
-            ui,
-            env.tokens,
-            area,
-            &mut viewport,
-            arrangement.bounds,
-            &items,
-        );
+    // The navigator takes the wheel and the pointer where it is, so its input comes first. It is
+    // drawn after the sheet, over it.
+    let navigator_on = canvas.view.overlays.contains(Overlay::Navigator);
+    let over_navigator =
+        navigator_on && navigator::input(ui, area, &mut viewport, arrangement.bounds);
     if !over_navigator {
         navigate(ui, &response, &mut viewport, area.min);
     }
@@ -391,6 +401,11 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas) -> Status {
                 selection: &selection,
             },
         );
+    }
+
+    if navigator_on {
+        let items = navigator_items(canvas, &loaded, &sides);
+        navigator::paint(ui, env.tokens, area, &viewport, arrangement.bounds, &items);
     }
 
     status.zoom = Some((viewport.percent() / 100.0) as f32);
@@ -447,6 +462,36 @@ mod tests {
             transform: Transform::IDENTITY,
             faded,
         }
+    }
+
+    #[test]
+    fn the_selection_is_zoomed_to_where_the_panel_of_its_side_shows_it() {
+        let (store, view) = crate::canvas::testing::store_of("booklet-saddle-16");
+        let loaded = scenes::load(&store, &view).unwrap();
+        let mut canvas = Canvas::new();
+        canvas.scenes.update(&loaded);
+        // The back lies beside the front, so its slots are not where their sheet coordinates say.
+        let arrangement = Arrangement::new(
+            loaded.sheet.paper_rect,
+            loaded.sheet.work_style,
+            true,
+            SideMode::SideBySide,
+            ScreenSize::new(800.0, 600.0),
+            MARGIN,
+        );
+        let key = canvas.scenes.scene(Side::Back).unwrap().slots[0].key;
+        let selected = selection_in_world(&canvas, Side::Back, &arrangement, &[key]);
+        let back = arrangement.panel(Side::Back).expect("the back");
+        let back_paper = back.transform.apply_rect(loaded.sheet.paper_rect);
+        assert_eq!(selected.len(), 1);
+        assert!(
+            back_paper.contains_rect(selected[0]),
+            "{:?} is not on {back_paper:?}",
+            selected[0]
+        );
+        let front = arrangement.panel(Side::Front).expect("the front");
+        let front_paper = front.transform.apply_rect(loaded.sheet.paper_rect);
+        assert!(!front_paper.contains_rect(selected[0]));
     }
 
     #[test]

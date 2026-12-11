@@ -20,7 +20,7 @@ use common::{booklet_document, recording, snapshot};
 use egui::Vec2;
 use egui_kittest::Harness;
 use spork_app::canvas::colours::Colours;
-use spork_app::canvas::{self, Asks, Canvas, Change, Host, Pair, Preset, Render};
+use spork_app::canvas::{self, Asks, Canvas, Change, Host, Pair, Preset, Render, Zoom};
 use spork_app::design;
 use spork_app::session::Connection;
 use spork_app::texts::Texts;
@@ -222,6 +222,48 @@ fn cut_fold_and_gripper_tell_apart_in_shades_of_grey() {
     let mut h = harness("booklet-saddle-16", with_gripper, true);
     change(&mut h, Change::Preset(Preset::Standard));
     check(&mut h, "overlays-standard-grey", true);
+}
+
+/// The rectangles drawn, in the order they were added, with their fill.
+fn filled_rects(h: &Harness<'static, Rig>) -> Vec<(egui::Rect, egui::Color32)> {
+    fn walk(shape: &egui::Shape, out: &mut Vec<(egui::Rect, egui::Color32)>) {
+        match shape {
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, out)),
+            egui::Shape::Rect(r) => out.push((r.rect, r.fill)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for clipped in &h.output().shapes {
+        walk(&clipped.shape, &mut out);
+    }
+    out
+}
+
+#[test]
+fn the_navigator_is_drawn_over_the_sheet() {
+    let mut h = harness("booklet-saddle-16", nothing, true);
+    // Zoomed in, the sheet reaches the corner where the navigator sits.
+    for _ in 0..3 {
+        change(&mut h, Change::Zoom(Zoom::In));
+    }
+    let tokens = design::current(&h.ctx);
+    let rects = filled_rects(&h);
+    let navigator = rects
+        .iter()
+        .rposition(|(rect, fill)| {
+            rect.size() == canvas::navigator::SIZE && *fill == tokens.surface_1.gamma_multiply(0.85)
+        })
+        .expect("the navigator is shown when the sheet is zoomed in");
+    let corner = rects[navigator].0.center();
+    let paper = rects
+        .iter()
+        .rposition(|(rect, fill)| *fill == tokens.paper && rect.contains(corner))
+        .expect("the sheet lies under the navigator");
+    assert!(
+        navigator > paper,
+        "the navigator ({navigator}) is painted after the paper ({paper})"
+    );
 }
 
 #[test]
