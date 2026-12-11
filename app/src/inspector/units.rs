@@ -398,14 +398,22 @@ impl Parser<'_> {
         }
         // A fraction written without spaces (`1/8 in`) is one number, so the unit applies to
         // the whole fraction.
+        // The denominator is read whole, with its decimals: `1000/2,5` is 400 and `10/0,5` is 20.
         let rest = &self.src[self.pos..];
-        if rest.starts_with('/') && rest[1..].starts_with(|c: char| c.is_ascii_digit()) {
-            let digits = rest[1..].chars().take_while(char::is_ascii_digit).count();
-            let denominator: f64 = rest[1..=digits].parse().unwrap_or(0.0);
+        if let Some(after) = rest.strip_prefix('/')
+            && after.starts_with(|c: char| c.is_ascii_digit())
+            && let Some((denominator, used)) = spork_geom::scan_number(after, self.style)
+        {
             if denominator == 0.0 {
                 return Err(self.error(ErrorKind::DivisionByZero));
             }
-            self.pos += 1 + digits;
+            self.pos += 1 + used;
+            if self
+                .peek()
+                .is_some_and(|c| self.style.is_decimal_separator(c))
+            {
+                return Err(self.error(ErrorKind::BadNumber));
+            }
             return Ok(value / denominator);
         }
         Ok(value)
@@ -464,6 +472,24 @@ mod tests {
         assert!((mm("20 mm / 2") - 10.0).abs() < 1e-9);
         // The example of the spec.
         assert!((mm("210mm/2 - 3") - 102.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_fraction_without_spaces_takes_the_whole_decimal_denominator() {
+        assert!((mm("1000/2,5") - 400.0).abs() < 1e-9);
+        assert!((mm("10/0,5") - 20.0).abs() < 1e-9);
+        assert!((mm("1/8,0 in") - 3.175).abs() < 1e-9);
+        let point = |input: &str| {
+            let length = parse_length(input, POINT, Unit::Mm).expect(input);
+            Unit::Mm.from_pt(length.to_pt())
+        };
+        assert!((point("1000/2.5") - 400.0).abs() < 1e-9);
+        assert!((point("10/0.5") - 20.0).abs() < 1e-9);
+        // The same as with spaces around the slash, and a real zero is still refused.
+        assert!((point("10 / 0.5") - 20.0).abs() < 1e-9);
+        assert!(parse_length("10/0", POINT, Unit::Mm).is_err());
+        assert!(parse_length("10/0.0", POINT, Unit::Mm).is_err());
+        assert!(parse_length("1/2.5.5", POINT, Unit::Mm).is_err());
     }
 
     #[test]
