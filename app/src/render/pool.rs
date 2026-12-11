@@ -17,7 +17,7 @@ use egui::ColorImage;
 use spork_render::{DocId, Image, RenderWorker};
 
 use super::disk::DiskCache;
-use super::key::TileKey;
+use super::key::{Sha, TileKey};
 use super::level;
 use crate::workers::{Paths, spawn_render_worker};
 
@@ -337,6 +337,8 @@ impl Drop for Pool {
 /// A document open in the process.
 struct Open {
     path: PathBuf,
+    /// The contents it was opened with: a file replaced at the same path is another document.
+    source: Sha,
     doc: DocId,
     used: u64,
 }
@@ -418,11 +420,17 @@ impl Worker {
     /// ago when too many are open).
     fn document(&mut self, job: &Job) -> Result<DocId, Attempt> {
         self.clock += 1;
-        if let Some(open) = self.open.iter_mut().find(|o| o.path == job.path) {
-            open.used = self.clock;
-            return Ok(open.doc);
-        }
         let process = self.process.as_mut().ok_or(Attempt::Dead)?;
+        if let Some(at) = self.open.iter().position(|o| o.path == job.path) {
+            if self.open[at].source == job.key.source {
+                self.open[at].used = self.clock;
+                return Ok(self.open[at].doc);
+            }
+            // The file at this path has other contents now; the handle still shows the old
+            // ones, so it is closed and the file opened again.
+            let stale = self.open.remove(at);
+            process.close(stale.doc)?;
+        }
         if self.open.len() >= self.max_open
             && let Some(oldest) = (0..self.open.len()).min_by_key(|&i| self.open[i].used)
         {
@@ -432,6 +440,7 @@ impl Worker {
         let doc = process.open(&job.path, job.password.as_deref())?;
         self.open.push(Open {
             path: job.path.clone(),
+            source: job.key.source.clone(),
             doc,
             used: self.clock,
         });
@@ -613,6 +622,33 @@ mod tests {
         pool.submit(job("b.pdf", 9, 1, 0, 0));
         answers(&mut pool, 1);
         assert_eq!(log.opened.lock().unwrap().len(), 4);
+    }
+
+    #[test]
+    fn a_file_replaced_at_the_same_path_is_opened_again() {
+        let dir = tempfile::tempdir().expect("dir");
+        let log = Arc::new(Log::default());
+        let mut pool = pool(&log, 0, dir.path(), 1, MAX_OPEN);
+        pool.submit(job("a.pdf", 0, 1, 0, 0));
+        answers(&mut pool, 1);
+        // Same path, other contents: the handle of the old file shows the old pages.
+        let mut replaced = job("a.pdf", 0, 1, 0, 0);
+        replaced.key = TileKey::new(Sha::new(&"cd".repeat(32)).expect("sha"), 0, 1, 0, 0);
+        pool.submit(replaced.clone());
+        answers(&mut pool, 1);
+        assert_eq!(*log.opened.lock().unwrap(), ["a.pdf", "a.pdf"]);
+        assert_eq!(
+            log.closed.lock().unwrap().len(),
+            1,
+            "the old handle is closed"
+        );
+        // The new file stays open for the next request.
+        pool.submit(Job {
+            key: TileKey::new(replaced.key.source.clone(), 1, 1, 0, 0),
+            ..replaced
+        });
+        answers(&mut pool, 1);
+        assert_eq!(log.opened.lock().unwrap().len(), 2);
     }
 
     #[test]

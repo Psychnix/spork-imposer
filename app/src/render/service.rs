@@ -379,6 +379,11 @@ impl TileService {
             let texture = self.ctx.load_texture(name, image, TextureOptions::LINEAR);
             self.ram.insert(key, texture, bytes);
         }
+        // What is left goes out in the next frame. Every worker may be done already, and then
+        // nothing else would wake the interface.
+        if !self.incoming.is_empty() {
+            self.ctx.request_repaint();
+        }
     }
 
     /// The size of the page image of `level`: as reported by a worker, else computed.
@@ -530,24 +535,34 @@ impl TileService {
             for visible in &frame.visible {
                 let page = &*visible.page;
                 let wanted = level::level_for(visible.needed_edge);
+                let tiles = if wanted > 0 {
+                    self.tiles(page, wanted, visible.region)
+                } else {
+                    Vec::new()
+                };
+                // The smallest image is the stand-in until the needed ones are there. When they
+                // all are, it is not asked for again: under memory pressure it is the first to
+                // go, and asking for it would never end.
+                let covered = !tiles.is_empty()
+                    && tiles
+                        .iter()
+                        .all(|&(col, row)| !self.missing(&Self::key(page, wanted, col, row)));
                 let base = Self::key(page, 0, 0, 0);
-                if self.missing(&base) {
+                if !covered && self.missing(&base) {
                     wants.push(Want {
                         key: base,
                         class: Class::MissingBase,
                         distance: visible.distance,
                     });
                 }
-                if wanted > 0 {
-                    for (col, row) in self.tiles(page, wanted, visible.region) {
-                        let key = Self::key(page, wanted, col, row);
-                        if self.missing(&key) {
-                            wants.push(Want {
-                                key,
-                                class: Class::Needed,
-                                distance: visible.distance,
-                            });
-                        }
+                for (col, row) in tiles {
+                    let key = Self::key(page, wanted, col, row);
+                    if self.missing(&key) {
+                        wants.push(Want {
+                            key,
+                            class: Class::Needed,
+                            distance: visible.distance,
+                        });
                     }
                 }
             }
@@ -600,7 +615,7 @@ impl Drop for TileService {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::Ordering;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::super::fake::{Fake, Log};
     use super::*;
@@ -885,6 +900,83 @@ mod tests {
         service.frame(&one(&b, 0.25));
         let held: HashSet<u32> = service.ram.entries_pages().into_iter().collect();
         assert_eq!(held, HashSet::from([1]));
+    }
+
+    #[test]
+    fn a_still_view_asks_for_nothing_when_the_needed_images_cover_it() {
+        let dir = tempfile::tempdir().expect("dir");
+        let log = Arc::new(Log::default());
+        // No room for anything the frame does not draw: the level 0 image of the page goes
+        // as soon as the needed level is there.
+        let mut service = service(
+            &log,
+            dir.path(),
+            1,
+            Limits {
+                ram_mb: 0,
+                disk_mb: 0,
+            },
+        );
+        let a = page('a', 0);
+        let frame = one(&a, 1.0);
+        let start = Instant::now();
+        while service.frame(&frame)[0].pieces.first().map(|p| p.level) != Some(2) {
+            assert!(start.elapsed() < Duration::from_secs(10), "hangs");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        for _ in 0..20 {
+            service.frame(&frame);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let rendered = log.rendered.lock().unwrap().len();
+        for _ in 0..20 {
+            service.frame(&frame);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(
+            log.rendered.lock().unwrap().len(),
+            rendered,
+            "a view that does not change renders nothing more"
+        );
+        assert!(!service.busy());
+    }
+
+    #[test]
+    fn images_left_over_after_the_budget_ask_for_another_frame() {
+        let dir = tempfile::tempdir().expect("dir");
+        let log = Arc::new(Log::default());
+        let repaints = Arc::new(AtomicUsize::new(0));
+        let ctx = Context::default();
+        {
+            let repaints = repaints.clone();
+            ctx.set_request_repaint_callback(move |_| {
+                repaints.fetch_add(1, Ordering::SeqCst);
+            });
+        }
+        let mut service = TileService::new(
+            &ctx,
+            &(Arc::new(Fake(log.clone())) as Arc<dyn Backend>),
+            dir.path(),
+            limits(),
+            1,
+        );
+        for i in 0..3 {
+            let image = ColorImage::filled([1024, 768], egui::Color32::WHITE);
+            service
+                .incoming
+                .push_back((TileKey::new(sha('a'), i, 0, 0, 0), image));
+        }
+        service.frame(&Frame::default());
+        assert_eq!(service.textures(), 2);
+        assert!(
+            repaints.load(Ordering::SeqCst) > 0,
+            "one image is left; nothing else would wake the interface"
+        );
+        // The last one goes out and nothing is left to ask for.
+        let before = repaints.load(Ordering::SeqCst);
+        service.frame(&Frame::default());
+        assert_eq!(service.textures(), 3);
+        assert_eq!(repaints.load(Ordering::SeqCst), before);
     }
 
     #[test]
