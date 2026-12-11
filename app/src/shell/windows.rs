@@ -69,7 +69,9 @@ impl Second {
         Self {
             doc,
             number,
-            layout: defaults::canvas_only(&format!("window-{number}")),
+            // The id of the layout names the dock to egui: the document is part of it, so two
+            // documents with a "window 2" each do not share what egui keeps for a dock.
+            layout: defaults::canvas_only(&format!("window-{}-{number}", doc.0)),
             focus_mode: false,
         }
     }
@@ -170,6 +172,14 @@ mod tests {
         assert_eq!(next_number([2]), 3);
         assert_eq!(next_number([2, 3, 5]), 4);
         assert_eq!(next_number([3]), 2, "a closed window 2 is free again");
+    }
+
+    #[test]
+    fn two_documents_with_a_window_2_have_layouts_with_ids_of_their_own() {
+        let a = Second::new(DocId(1), 2).layout.id;
+        let b = Second::new(DocId(2), 2).layout.id;
+        assert_ne!(a, b);
+        assert_ne!(a, Second::new(DocId(1), 3).layout.id);
     }
 
     #[test]

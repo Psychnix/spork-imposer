@@ -578,6 +578,28 @@ fn the_palette_does_not_wait_in_a_window_that_is_not_shown_any_more() {
 }
 
 #[test]
+fn every_frame_of_the_main_window_asks_the_windows_of_their_own_for_one() {
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    let mut shell = framed(Lang::En);
+    let key = popout(&mut shell, PanelId::History);
+    let shell = Arc::new(Mutex::new(shell));
+    let ctx = Context::default();
+    // Without a window system egui draws a viewport as a window inside the frame.
+    ctx.set_embed_viewports(false);
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        crate::shell::show_windows(&shell, ui.ctx());
+    });
+    output.textures_delta.clear();
+    let window = output
+        .viewport_output
+        .get(&key.viewport())
+        .expect("the window is shown");
+    assert_eq!(window.repaint_delay, Duration::ZERO);
+}
+
+#[test]
 fn the_keys_a_panel_claims_belong_to_its_window() {
     let ctx = Context::default();
     let other = ViewportId::from_hash_of("another window");

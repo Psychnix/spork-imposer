@@ -481,14 +481,20 @@ impl ShellApp {
 /// Shows the windows of their own as deferred viewports: the window system calls each callback
 /// when the window needs a new frame, and the shell is shared with the main window (ADR-0013).
 /// A window that is left out of a frame is closed by the window system.
+///
+/// The session is pumped in the frames of the main window, which the session wakes. A window of
+/// its own is not woken by it, so each frame of the main window asks the windows for one too: a
+/// popped-out panel shows the same state as the main window (`shell.md` 10).
 fn show_windows(shell: &Arc<Mutex<Shell>>, ctx: &egui::Context) {
     let plans = lock(shell).plans();
     for plan in plans {
         let shared = Arc::clone(shell);
         let key = plan.key.clone();
-        ctx.show_viewport_deferred(plan.key.viewport(), plan.builder, move |ui, _class| {
+        let viewport = plan.key.viewport();
+        ctx.show_viewport_deferred(viewport, plan.builder, move |ui, _class| {
             lock(&shared).window_ui(ui, &key);
         });
+        ctx.request_repaint_of(viewport);
     }
 }
 
