@@ -820,18 +820,24 @@ impl Shell {
     }
 
     /// What the canvas of the window needs for the sheet it shows: the layout, the sheet, the
-    /// products and, for the pages on it, the sources and their analyses.
+    /// products and, for the pages on it, the sources and their analyses; in the overview, the
+    /// list of sheets and the sheets of the cells that are on the screen.
     fn want_canvas_slices(&mut self, doc: DocId) {
-        let mode = self.canvas_of(doc).view.mode;
-        if !mode.shows_a_sheet() {
+        let canvas = self.canvas_of(doc);
+        let mode = canvas.view.mode;
+        if !mode.shows_a_sheet() && mode != canvas::Mode::Overview {
             return;
         }
+        // The cells of the overview that are on the screen, as the last frame drew them.
+        let cells = canvas.overview.wanted.clone();
         let state = self.connection.state();
         let Some(view) = state.view(doc) else {
             return;
         };
         let mut slices = canvas::scenes::slices_for(view, mode);
-        if let Some(store) = state.store_of(doc)
+        if mode == canvas::Mode::Overview {
+            slices.extend(cells);
+        } else if let Some(store) = state.store_of(doc)
             && let Some(loaded) = canvas::scenes::load(store, view)
         {
             slices.extend(canvas::pages::slices_for(&loaded));

@@ -15,7 +15,9 @@ use spork_session::{DocId, SelectionItem, Settings, Slice, SliceData, ViewState}
 
 use super::Canvas;
 use super::colours::Colours;
+use super::header::Asks;
 use super::navigator::{self, Item, Kind};
+use super::overview;
 use super::pages::{self, Pages};
 use super::paint::{self, Ctx, Scheme, SideData};
 use super::rulers::{self, Rulers};
@@ -163,7 +165,7 @@ fn selected_slots(view: &ViewState, loaded: &Loaded<'_>) -> Vec<spork_model::lay
 }
 
 /// A short text in the middle of the area.
-fn centred(ui: &Ui, area: egui::Rect, text: &str, tokens: &Tokens) {
+pub(super) fn centred(ui: &Ui, area: egui::Rect, text: &str, tokens: &Tokens) {
     ui.painter().text(
         area.center(),
         Align2::CENTER_CENTER,
@@ -190,7 +192,7 @@ fn zoom(viewport: &mut Viewport, command: Zoom, arrangement: &Arrangement, selec
 
 /// The input that moves the viewport: wheel and pinch zoom about the pointer, scrolling and the
 /// middle button pan (spec 3).
-fn navigate(ui: &Ui, response: &egui::Response, viewport: &mut Viewport, origin: Pos2) {
+pub(super) fn navigate(ui: &Ui, response: &egui::Response, viewport: &mut Viewport, origin: Pos2) {
     let at = |p: Pos2| ScreenPoint::new(f64::from(p.x - origin.x), f64::from(p.y - origin.y));
     if response.hovered() {
         let (scroll, pinch, ctrl, pointer) = ui.input(|i| {
@@ -226,7 +228,7 @@ fn limits_of(settings: &Settings) -> Limits {
 
 /// The tile service of the window, made when the first sheet is drawn and kept at the cache
 /// sizes of the settings from then on (a change in the settings reaches it in the next frame).
-fn tiles<'a>(
+pub(super) fn tiles<'a>(
     slot: &'a mut Option<TileService>,
     ctx: &egui::Context,
     render: &Render,
@@ -296,9 +298,12 @@ fn navigator_items(canvas: &Canvas, loaded: &Loaded<'_>, sides: &[(Panel, &Surfa
 }
 
 /// Draws the surface into the rest of `ui` and returns what the status bar shows.
-pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas) -> Status {
+pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks) -> Status {
     let (full, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
     ui.painter().rect_filled(full, 0.0, env.tokens.canvas_bg);
+    if canvas.view.mode == Mode::Overview {
+        return overview::show(ui, full, &response, env, canvas, asks);
+    }
     let mut status = Status::default();
     if !canvas.view.mode.shows_a_sheet() {
         // The other modes come with M8e.
@@ -431,7 +436,7 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas) -> Status {
             &paint_ctx,
             &SideData {
                 sheet: loaded.sheet,
-                layout: loaded.layout,
+                layout: Some(loaded.layout),
                 surface,
                 scene,
                 panel: *panel,
@@ -575,7 +580,7 @@ mod tests {
                 ..Default::default()
             };
             let mut output = ctx.run_ui(raw, |ui| {
-                show(ui, &env, canvas);
+                show(ui, &env, canvas, &mut Asks::default());
             });
             // The textures of the fonts are not uploaded in a test.
             output.textures_delta.clear();

@@ -10,7 +10,7 @@ use spork_i18n::Lang;
 use spork_session::{DocId, Request, Settings, ViewChange};
 
 use super::settings_tests::{Probe, click, rig, rig_on};
-use super::tests::{doc, harness, recording_with_layout, shell_from, wide};
+use super::tests::{doc, harness, recording, recording_with_layout, shell_from, wide};
 use super::*;
 
 /// The shell of the booklet with a few frames behind it, so that the slices are there.
@@ -138,4 +138,142 @@ fn the_imposition_pattern_reads_the_pages_and_asks_for_no_images() {
         slice: canvas::scenes::pool(),
     };
     assert!(probe.requests().contains(&pool), "{:?}", probe.requests());
+}
+
+/// The window of the first document, to look at or to change.
+fn window<'a>(h: &'a mut Harness<'static, Shell>) -> &'a mut Canvas {
+    h.state_mut()
+        .canvases
+        .get_mut(&(None, DocId(1)))
+        .expect("a canvas")
+}
+
+/// The numbers of the sheets that were asked for, with their layout.
+fn sheets_asked(probe: &Probe) -> Vec<u32> {
+    let mut asked: Vec<u32> = probe
+        .requests()
+        .into_iter()
+        .filter_map(|r| match r {
+            Request::GetSlice {
+                slice: Slice::Sheet { index, .. },
+                ..
+            } => Some(index),
+            _ => None,
+        })
+        .collect();
+    asked.sort_unstable();
+    asked.dedup();
+    asked
+}
+
+/// A click of the primary button at `at`; with `twice` two clicks in a row, which egui counts as
+/// a double click (or, after an earlier click, as a triple one). The harness takes a quarter of a
+/// second for each frame and a press and a release never share one, so the time that makes two
+/// clicks a double click is widened.
+fn click_at(h: &mut Harness<'static, Shell>, at: egui::Pos2, twice: bool) {
+    h.ctx
+        .options_mut(|o| o.input_options.max_double_click_delay = 2.0);
+    h.event(egui::Event::PointerMoved(at));
+    h.run_steps(2);
+    for _ in 0..if twice { 2 } else { 1 } {
+        for pressed in [true, false] {
+            h.event(egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            });
+        }
+    }
+    h.run_steps(4);
+}
+
+#[test]
+fn the_overview_asks_only_for_the_sheets_on_the_screen() {
+    let (mut h, probe) = rig_on(recording("large-500-sheets"), Lang::En, Settings::default());
+    h.run_steps(6);
+    probe.clear();
+    window(&mut h).view.mode = canvas::Mode::Overview;
+    h.run_steps(8);
+    // The first rows of 500 sheets: a few sheets, nowhere near all of them.
+    let asked = sheets_asked(&probe);
+    assert!(
+        (1..=canvas::overview::MAX_CELLS).contains(&asked.len()),
+        "{asked:?}"
+    );
+    assert!(asked.iter().all(|index| *index < 64), "{asked:?}");
+    assert!(
+        window(&mut h).overview.wanted.len() <= canvas::overview::MAX_CELLS + 8,
+        "sheets and the analyses of their sources"
+    );
+
+    // Scrolled to the end, the last sheets are asked for, still a few at a time.
+    probe.clear();
+    if let Some(viewport) = window(&mut h).overview.viewport_mut() {
+        viewport.pan_by(0.0, -1.0e9);
+    }
+    h.run_steps(8);
+    let asked = sheets_asked(&probe);
+    assert!(asked.contains(&499), "{asked:?}");
+    assert!(asked.len() <= canvas::overview::MAX_CELLS, "{asked:?}");
+    assert!(asked.iter().all(|index| *index > 400), "{asked:?}");
+}
+
+#[test]
+fn a_click_on_a_cell_shows_its_sheet_and_a_double_click_also_opens_sheet_mode() {
+    let (mut h, probe) = rig_on(recording("large-500-sheets"), Lang::En, Settings::default());
+    h.run_steps(6);
+    window(&mut h).view.mode = canvas::Mode::Overview;
+    h.run_steps(8);
+    let shows = |probe: &Probe, wanted: u32| {
+        probe.requests().iter().any(|r| {
+            matches!(
+                r,
+                Request::UpdateView {
+                    doc: DocId(1),
+                    change: ViewChange::Show {
+                        sheet,
+                        side: spork_geom::Side::Front,
+                        ..
+                    },
+                } if *sheet == wanted
+            )
+        })
+    };
+
+    // One click: the sheet is shown, the window stays an overview.
+    let cell = window(&mut h).overview.cell_rect(1).expect("a cell");
+    probe.clear();
+    click_at(&mut h, cell.center(), false);
+    assert!(shows(&probe, 1), "{:?}", probe.requests());
+    assert_eq!(window(&mut h).view.mode, canvas::Mode::Overview);
+
+    // A double click does the same and goes to sheet mode.
+    let cell = window(&mut h).overview.cell_rect(2).expect("a cell");
+    probe.clear();
+    click_at(&mut h, cell.center(), true);
+    assert!(shows(&probe, 2), "{:?}", probe.requests());
+    assert_eq!(window(&mut h).view.mode, canvas::Mode::Sheet);
+
+    // The gap between two cells is not a cell.
+    window(&mut h).view.mode = canvas::Mode::Overview;
+    h.run_steps(6);
+    let (a, b) = (
+        window(&mut h).overview.cell_rect(0).expect("a cell"),
+        window(&mut h).overview.cell_rect(1).expect("a cell"),
+    );
+    probe.clear();
+    click_at(
+        &mut h,
+        egui::pos2(f32::midpoint(a.max.x, b.min.x), a.center().y),
+        false,
+    );
+    assert!(
+        !probe
+            .requests()
+            .iter()
+            .any(|r| matches!(r, Request::UpdateView { .. })),
+        "{:?}",
+        probe.requests()
+    );
 }

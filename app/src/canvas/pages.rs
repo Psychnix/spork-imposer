@@ -27,8 +27,14 @@ use crate::session::SliceStore;
 /// its analysis (page boxes).
 #[must_use]
 pub fn slices_for(loaded: &Loaded<'_>) -> Vec<Slice> {
+    slices_of(std::iter::once(&loaded.sheet.front).chain(loaded.sheet.back.as_ref()))
+}
+
+/// The same for any sides: the sources and the analysis of each source used on one of them.
+#[must_use]
+pub fn slices_of<'a>(surfaces: impl IntoIterator<Item = &'a Surface>) -> Vec<Slice> {
     let mut sources: Vec<SourceId> = Vec::new();
-    for surface in std::iter::once(&loaded.sheet.front).chain(loaded.sheet.back.as_ref()) {
+    for surface in surfaces {
         for placement in &surface.placements {
             if let Some(page) = placement.source
                 && !sources.contains(&page.source)
@@ -51,22 +57,28 @@ pub struct Pages<'a> {
 }
 
 impl<'a> Pages<'a> {
-    /// What the store holds about the sources.
+    /// What the store holds about the sources of the sheet that is shown.
     #[must_use]
     pub fn new(store: &'a SliceStore, loaded: &Loaded<'_>) -> Self {
+        Self::of(store, &slices_for(loaded))
+    }
+
+    /// What the store holds about the sources among `slices` (from [`slices_of`]).
+    #[must_use]
+    pub fn of(store: &'a SliceStore, slices: &[Slice]) -> Self {
         let sources = match store.get(&Slice::Sources).and_then(|e| e.data.as_ref()) {
             Some(SliceData::Sources { sources }) => sources.as_slice(),
             _ => &[],
         };
         let mut metas = HashMap::new();
-        for slice in slices_for(loaded) {
+        for slice in slices {
             let Slice::Analysis { source } = slice else {
                 continue;
             };
-            if let Some(entry) = store.get(&Slice::Analysis { source })
+            if let Some(entry) = store.get(slice)
                 && let Some(SliceData::Analysis { meta, .. }) = &entry.data
             {
-                metas.insert(source, &**meta);
+                metas.insert(*source, &**meta);
             }
         }
         Self {

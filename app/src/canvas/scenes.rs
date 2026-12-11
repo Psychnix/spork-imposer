@@ -23,13 +23,21 @@ pub const fn pool() -> Slice {
     }
 }
 
-/// The slices a window in a mode that shows one sheet asks for (spec 2, rows "Bogen" and
-/// "Ausschießmuster").
+/// The slices a window asks for in a mode that shows one sheet (spec 2, rows "Bogen",
+/// "Ausschießmuster" and "Ausgabevorschau") or the list of all of them ("Übersicht").
 #[must_use]
 pub fn slices_for(view: &ViewState, mode: Mode) -> Vec<Slice> {
     let Some(layout) = view.active_layout else {
         return vec![Slice::Products];
     };
+    if mode == Mode::Overview {
+        // The cells ask for their own sheets (`overview::State::wanted`).
+        return vec![
+            Slice::Layout { id: layout },
+            Slice::Imposed { layout: None },
+            Slice::Products,
+        ];
+    }
     let mut slices = vec![
         Slice::Layout { id: layout },
         Slice::Sheet {
@@ -232,6 +240,15 @@ mod tests {
         let mut scheme = sheet;
         scheme.push(pool());
         assert_eq!(slices_for(&view, Mode::Scheme), scheme);
+        // The overview asks for no sheet of its own: only the cells that are on the screen do.
+        assert_eq!(
+            slices_for(&view, Mode::Overview),
+            vec![
+                Slice::Layout { id: layout },
+                Slice::Imposed { layout: None },
+                Slice::Products,
+            ]
+        );
     }
 
     #[test]

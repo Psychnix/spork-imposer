@@ -21,6 +21,28 @@ use crate::design::tokens::{self, Look};
 use crate::session::{Entry, SliceStore};
 use crate::texts::Texts;
 
+/// An entry of the sheet list: sheet `index` of one layout, on the paper of the sheet it shows.
+pub(crate) fn summary(index: u32) -> spork_session::SheetSummary {
+    spork_session::SheetSummary {
+        id: spork_model::SheetKey {
+            layout: spork_model::LayoutId(uuid::Uuid::from_u128(100)),
+            index,
+        },
+        position: index,
+        part: None,
+        index_in_part: index,
+        copies: 1,
+        run_length: 1,
+        work_style: spork_model::layout::WorkStyle::default(),
+        paper_rect: Rect::new(0.0, 0.0, 400.0, 300.0),
+        plate_rect: None,
+        back: false,
+        yield_per_sheet: 1,
+        variable: false,
+        issues: [0; 3],
+    }
+}
+
 /// A recording of `fixtures/mock-session`.
 pub(crate) fn recording(name: &str) -> Recording {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -274,7 +296,7 @@ impl<'a> Setup<'a> {
                 &ctx,
                 &SideData {
                     sheet: loaded.sheet,
-                    layout: loaded.layout,
+                    layout: Some(loaded.layout),
                     surface,
                     scene,
                     panel,

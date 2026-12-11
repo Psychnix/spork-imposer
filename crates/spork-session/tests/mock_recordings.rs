@@ -994,6 +994,11 @@ fn booklet_saddle_16() {
         sheet: 1,
         side: Side::Front,
     });
+    // The second sheet, as the overview and the sheet list of a window ask for it.
+    rig.slice(Slice::Sheet {
+        layout: l0,
+        index: 1,
+    });
     rig.view(ViewChange::FlipSide);
     rig.view(ViewChange::StepSheet { delta: -1 });
     // A drag on the spine gutter: one step of the history.

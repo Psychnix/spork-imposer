@@ -36,6 +36,7 @@ canvas-mode-reader = Reader spreads
 canvas-mode-scheme = Scheme
 canvas-mode-output-preview = Output preview
 canvas-mode-separations = Separations
+canvas-overview-cell = { $number } · { $part }
 
 # Header line of the canvas (spec canvas 1).
 canvas-header-sheet = Sheet

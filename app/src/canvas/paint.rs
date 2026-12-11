@@ -131,8 +131,9 @@ pub enum Shown<'a> {
 pub struct SideData<'a> {
     /// The sheet.
     pub sheet: &'a ImposedSheet,
-    /// The layout of the sheet.
-    pub layout: &'a Layout,
+    /// The layout of the sheet; `None` where only the pages are drawn (the overview), which
+    /// leaves out what comes from the layout: gripper, grain and guides.
+    pub layout: Option<&'a Layout>,
     /// The side.
     pub surface: &'a Surface,
     /// Its scene.
@@ -229,6 +230,36 @@ fn corners(r: Rect) -> [Point; 4] {
         Point::new(r.x1, r.y1),
         Point::new(r.x0, r.y1),
     ]
+}
+
+/// Rounded counters of the findings by severity (errors, warnings, information) from `anchor`:
+/// growing to the right when `left`, else to the left. A severity without findings is left out.
+pub fn counters(painter: &Painter, tokens: &Tokens, anchor: Pos2, left: bool, counts: [usize; 3]) {
+    let mut x = anchor.x;
+    for (n, colour) in counts
+        .into_iter()
+        .zip([tokens.danger, tokens.warning, tokens.info])
+    {
+        if n == 0 {
+            continue;
+        }
+        let label = n.to_string();
+        let w = 14.0 + 6.0 * label.len() as f32;
+        let rect = if left {
+            egui::Rect::from_min_size(Pos2::new(x, anchor.y), egui::vec2(w, 14.0))
+        } else {
+            egui::Rect::from_min_size(Pos2::new(x - w, anchor.y), egui::vec2(w, 14.0))
+        };
+        painter.rect_filled(rect, 7.0, colour);
+        painter.text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            label,
+            FontId::proportional(10.0),
+            tokens.on_accent,
+        );
+        x = if left { x + w + 2.0 } else { x - w - 2.0 };
+    }
 }
 
 /// Sheet space to the screen for one side.
@@ -893,7 +924,8 @@ impl Geo<'_> {
     /// of the side lay on the front. Work and tumble turns the sheet about its horizontal axis,
     /// so the form keeps the margin at the head as well (the engine reserves it there too).
     fn gripper(&self, data: &SideData<'_>) {
-        let length = data.layout.sheet.gripper.to_pt();
+        let Some(layout) = data.layout else { return };
+        let length = layout.sheet.gripper.to_pt();
         if length <= 0.0 {
             return;
         }
@@ -905,7 +937,7 @@ impl Geo<'_> {
             (paper.y0 + length).min(paper.y1),
         );
         let mut strips = vec![foot];
-        if data.layout.sheet.work_style == WorkStyle::WorkAndTumble {
+        if layout.sheet.work_style == WorkStyle::WorkAndTumble {
             strips.push(Rect::new(
                 paper.x0,
                 (paper.y1 - length).max(paper.y0),
@@ -924,7 +956,7 @@ impl Geo<'_> {
             );
         }
         if data.panel.side == Side::Front {
-            self.side_lay(paper, foot, data.layout.sheet.side_lay);
+            self.side_lay(paper, foot, layout.sheet.side_lay);
         }
     }
 
@@ -948,9 +980,10 @@ impl Geo<'_> {
 
     /// The arrow along the grain in the centre of the paper (spec 4.1): 24 px.
     fn grain(&self, data: &SideData<'_>) {
+        let Some(layout) = data.layout else { return };
         let paper = data.scene.paper;
         let long_is_wide = paper.width() >= paper.height();
-        let along_x = match data.layout.sheet.grain {
+        let along_x = match layout.sheet.grain {
             Grain::Long => long_is_wide,
             Grain::Short => !long_is_wide,
         };
@@ -1148,7 +1181,6 @@ impl Geo<'_> {
     /// page, and for the sheet itself at the top left of the paper (spec 4.1).
     fn badges(&self, data: &SideData<'_>) {
         use spork_model::issue::{IssueLoc, Severity};
-        let t = self.ctx.tokens;
         let count = |matches: &dyn Fn(&IssueLoc) -> bool, severity: Severity| {
             data.issues
                 .iter()
@@ -1156,35 +1188,11 @@ impl Geo<'_> {
                 .count()
         };
         let badges = |anchor: Pos2, left: bool, matches: &dyn Fn(&IssueLoc) -> bool| {
-            let mut x = anchor.x;
-            for (severity, colour) in [
-                (Severity::Error, t.danger),
-                (Severity::Warning, t.warning),
-                (Severity::Info, t.info),
-            ] {
-                let n = count(matches, severity);
-                if n == 0 {
-                    continue;
-                }
-                let label = n.to_string();
-                let w = 14.0 + 6.0 * label.len() as f32;
-                let rect = if left {
-                    egui::Rect::from_min_size(Pos2::new(x, anchor.y), egui::vec2(w, 14.0))
-                } else {
-                    egui::Rect::from_min_size(Pos2::new(x - w, anchor.y), egui::vec2(w, 14.0))
-                };
-                self.ctx.painter.rect_filled(rect, 7.0, colour);
-                self.ctx.painter.text(
-                    rect.center(),
-                    Align2::CENTER_CENTER,
-                    label,
-                    FontId::proportional(10.0),
-                    t.on_accent,
-                );
-                x = if left { x + w + 2.0 } else { x - w - 2.0 };
-            }
+            let counts = [Severity::Error, Severity::Warning, Severity::Info]
+                .map(|severity| count(matches, severity));
+            counters(self.ctx.painter, self.ctx.tokens, anchor, left, counts);
         };
-        let layout = data.layout.id;
+        let layout = data.sheet.id.layout;
         let index = data.sheet.id.index;
         let paper = self.rect(data.scene.paper);
         badges(
@@ -1208,10 +1216,11 @@ impl Geo<'_> {
 
     /// Guides on this side; locked ones dashed (spec 4.1).
     fn guides(&self, data: &SideData<'_>) {
+        let Some(layout) = data.layout else { return };
         let stroke = self.stroke(1.0, self.ctx.colours.guide);
         let paper = data.scene.paper;
         for view in &data.scene.guides {
-            let Some(guide) = data.layout.guides.get(view.index) else {
+            let Some(guide) = layout.guides.get(view.index) else {
                 continue;
             };
             let line = match view.orientation {

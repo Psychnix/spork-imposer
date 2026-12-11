@@ -36,6 +36,7 @@ canvas-mode-reader = Leseprobe
 canvas-mode-scheme = Schema
 canvas-mode-output-preview = Ausgabevorschau
 canvas-mode-separations = Separationen
+canvas-overview-cell = { $number } · { $part }
 
 # Kopfzeile des Canvas (Spec Canvas 1).
 canvas-header-sheet = Bogen

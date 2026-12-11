@@ -49,8 +49,11 @@ impl Rig {
         self.connection.pump(Instant::now());
         design::sync(ui.ctx(), &self.connection.state().settings);
         if let Some(view) = self.connection.state().view(doc).cloned() {
-            let mut wanted = canvas::scenes::slices_for(&view, self.canvas.view.mode);
-            if let Some(loaded) = self
+            let mode = self.canvas.view.mode;
+            let mut wanted = canvas::scenes::slices_for(&view, mode);
+            if mode == Mode::Overview {
+                wanted.extend(self.canvas.overview.wanted.iter().cloned());
+            } else if let Some(loaded) = self
                 .connection
                 .state()
                 .store_of(doc)
@@ -285,4 +288,20 @@ fn the_imposition_pattern_of_a_template_and_of_a_job() {
     let mut h = harness("booklet-saddle-16", nothing, true);
     change(&mut h, Change::Mode(Mode::Scheme));
     check(&mut h, "mode-scheme-job", false);
+}
+
+#[test]
+fn the_overview_shows_every_sheet_with_its_number() {
+    let mut h = harness("booklet-saddle-16", nothing, true);
+    change(&mut h, Change::Mode(Mode::Overview));
+    check(&mut h, "mode-overview", false);
+    // Only the sheets that are on the screen were asked for: all of the two.
+    let wanted = &h.state().canvas.overview.wanted;
+    assert!(
+        wanted
+            .iter()
+            .filter(|s| matches!(s, spork_session::Slice::Sheet { .. }))
+            .count()
+            <= canvas::overview::MAX_CELLS
+    );
 }
