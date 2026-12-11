@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use egui::{Color32, Shape};
 use spork_canvas::{Arrangement, Panel, ScreenSize, SideMode, Viewport};
-use spork_geom::{DecimalStyle, Side, Unit};
+use spork_geom::{DecimalStyle, Length, Side, Unit};
 use spork_i18n::Lang;
 use spork_model::layout::SlotKey;
 use spork_session::{Recording, Request, Response, Slice, SliceData, ViewState};
@@ -32,6 +32,14 @@ pub(crate) fn recording(name: &str) -> Recording {
 /// The slices of a recording in a store, and the view that shows its first sheet. The recordings
 /// hold no `layout` slice; it is taken from the job slice, the way the session answers it.
 pub(crate) fn store_of(name: &str) -> (SliceStore, ViewState) {
+    store_with(name, |_| {})
+}
+
+/// Like [`store_of`], with `patch` applied to each layout before it is answered.
+pub(crate) fn store_with(
+    name: &str,
+    patch: impl Fn(&mut spork_model::layout::Layout),
+) -> (SliceStore, ViewState) {
     let mut store = SliceStore::new();
     let mut view = ViewState::default();
     let now = Instant::now();
@@ -58,6 +66,8 @@ pub(crate) fn store_of(name: &str) -> (SliceStore, ViewState) {
         // An answer older than the highest revision seen is dropped, so the layouts come with it.
         let revision = store.highest_revision();
         for layout in &job.layouts {
+            let mut layout = layout.clone();
+            patch(&mut layout);
             let slice = Slice::Layout { id: layout.id };
             store.want(&slice, now);
             store.apply(
@@ -65,7 +75,7 @@ pub(crate) fn store_of(name: &str) -> (SliceStore, ViewState) {
                 Ok((
                     revision,
                     SliceData::Layout {
-                        layout: Box::new(layout.clone()),
+                        layout: Box::new(layout),
                     },
                 )),
             );
@@ -96,6 +106,8 @@ pub(crate) struct Setup<'a> {
     pub drawings: Vec<Option<crate::render::service::Drawing>>,
     /// The files of all sources are missing.
     pub missing: bool,
+    /// A gripper margin for the sheet, which none of the recordings has.
+    pub gripper: Option<Length>,
 }
 
 impl<'a> Setup<'a> {
@@ -109,12 +121,17 @@ impl<'a> Setup<'a> {
             selection: Vec::new(),
             drawings: Vec::new(),
             missing: false,
+            gripper: None,
         }
     }
 
     /// Draws the side into an egui context and returns what was added.
     pub(crate) fn draw(&self) -> Drawn {
-        let (store, view) = store_of(self.name);
+        let (store, view) = store_with(self.name, |layout| {
+            if let Some(gripper) = self.gripper {
+                layout.sheet.gripper = gripper;
+            }
+        });
         let loaded = scenes::load(&store, &view).expect("the recording has a sheet");
         let mut scenes = Scenes::default();
         scenes.update(&loaded);
@@ -211,6 +228,46 @@ impl Drawn {
     /// Whether a shape of `colour` was drawn.
     pub(crate) fn has(&self, colour: Color32) -> bool {
         self.colours().contains(&colour)
+    }
+
+    /// The strokes of `colour`: the points of each line segment and each path.
+    pub(crate) fn strokes(&self, colour: Color32) -> Vec<Vec<egui::Pos2>> {
+        fn walk(shape: &Shape, colour: Color32, out: &mut Vec<Vec<egui::Pos2>>) {
+            match shape {
+                Shape::Vec(v) => v.iter().for_each(|s| walk(s, colour, out)),
+                Shape::LineSegment { points, stroke } if stroke.color == colour => {
+                    out.push(points.to_vec());
+                }
+                Shape::Path(p)
+                    if matches!(p.stroke.color, egui::epaint::ColorMode::Solid(c) if c == colour)
+                        && p.fill == Color32::TRANSPARENT =>
+                {
+                    out.push(p.points.clone());
+                }
+                _ => {}
+            }
+        }
+        let mut out = Vec::new();
+        for shape in &self.shapes {
+            walk(shape, colour, &mut out);
+        }
+        out
+    }
+
+    /// How many rectangles are filled with `colour`.
+    pub(crate) fn fills(&self, colour: Color32) -> usize {
+        fn count(shape: &Shape, colour: Color32, n: &mut usize) {
+            match shape {
+                Shape::Vec(v) => v.iter().for_each(|s| count(s, colour, n)),
+                Shape::Rect(r) if r.fill == colour => *n += 1,
+                _ => {}
+            }
+        }
+        let mut n = 0;
+        for shape in &self.shapes {
+            count(shape, colour, &mut n);
+        }
+        n
     }
 
     /// How many meshes with a texture (page image pieces) there are.

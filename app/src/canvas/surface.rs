@@ -139,6 +139,14 @@ fn sides<'a>(
     (arrangement, surfaces)
 }
 
+/// The order the sides are painted in. A faint side (the back seen through the front) comes last,
+/// over the front: the page images have a white ground and would hide it from underneath.
+fn paint_order(sides: &[(Panel, &Surface)]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..sides.len()).collect();
+    order.sort_by_key(|&index| sides[index].0.faded);
+    order
+}
+
 /// The selected slots on the sheet that is shown.
 fn selected_slots(view: &ViewState, loaded: &Loaded<'_>) -> Vec<spork_model::layout::SlotKey> {
     view.selection
@@ -364,7 +372,8 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas) -> Status {
         decimal: DecimalStyle::Point,
         texts: env.texts,
     };
-    for (index, (panel, surface)) in sides.iter().enumerate() {
+    for index in paint_order(&sides) {
+        let (panel, surface) = &sides[index];
         let Some(scene) = canvas.scenes.scene(panel.side) else {
             continue;
         };
@@ -424,4 +433,38 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas) -> Status {
     }
     canvas.viewport = Some(viewport);
     status
+}
+
+#[cfg(test)]
+mod tests {
+    use spork_geom::Transform;
+
+    use super::*;
+
+    fn panel(side: Side, faded: bool) -> Panel {
+        Panel {
+            side,
+            transform: Transform::IDENTITY,
+            faded,
+        }
+    }
+
+    #[test]
+    fn the_faint_back_is_painted_over_the_front() {
+        let (store, view) = crate::canvas::testing::store_of("booklet-saddle-16");
+        let loaded = scenes::load(&store, &view).unwrap();
+        let surface = &loaded.sheet.front;
+        // The arrangement lists the faint back first, as the side under the front.
+        let see_through = [
+            (panel(Side::Back, true), surface),
+            (panel(Side::Front, false), surface),
+        ];
+        assert_eq!(paint_order(&see_through), [1, 0]);
+        // Sides that are not faint keep their order.
+        let beside = [
+            (panel(Side::Front, false), surface),
+            (panel(Side::Back, false), surface),
+        ];
+        assert_eq!(paint_order(&beside), [0, 1]);
+    }
 }

@@ -101,15 +101,17 @@ pub struct SideData<'a> {
     pub selection: &'a [SlotKey],
 }
 
-/// Draws one side. A faint side (the back seen through the front) leaves out folios, badges and
-/// the selection.
+/// Draws one side. A faint side (the back seen through the front) is painted over the front: it
+/// leaves out the paper, which would veil the front, and the folios, badges and the selection.
 pub fn side(ctx: &Ctx<'_>, data: &SideData<'_>) {
     let g = Geo {
         ctx,
         panel: data.panel,
         alpha: if data.panel.faded { SEE_THROUGH } else { 1.0 },
     };
-    g.paper(data.scene);
+    if !data.panel.faded {
+        g.paper(data.scene);
+    }
     if ctx.overlays.contains(Overlay::Grid) {
         g.grid(data.scene);
     }
@@ -476,8 +478,10 @@ impl Geo<'_> {
             }
             return;
         }
-        // The placeholder: paper, a thin frame, the folio.
-        self.ctx.painter.rect_filled(trim, 0.0, self.fade(t.paper));
+        // The placeholder: paper, a thin frame, the folio. A faint side has no paper of its own.
+        if self.alpha >= 1.0 {
+            self.ctx.painter.rect_filled(trim, 0.0, t.paper);
+        }
         self.ctx.painter.rect_stroke(
             trim,
             0.0,
@@ -1048,6 +1052,45 @@ mod tests {
     }
 
     #[test]
+    fn cut_fold_and_gripper_differ_in_form_and_not_only_in_colour() {
+        // On a black-and-white print the colours are gone (spec 15, test 5): the cut line is
+        // one solid stroke, the fold line is made of short dashes, the gripper is hatched at 45°.
+        let c = Colours::default();
+        let mut overlays = Overlays::NONE;
+        for overlay in [Overlay::CutLines, Overlay::FoldLines, Overlay::Gripper] {
+            overlays.set(overlay, true);
+        }
+        let mut setup = Setup::new("booklet-saddle-16", overlays);
+        setup.gripper = Some(Length::mm(12.0));
+        let drawn = setup.draw();
+        let length =
+            |points: &[Pos2]| -> f32 { points.windows(2).map(|w| (w[1] - w[0]).length()).sum() };
+
+        let cut = drawn.strokes(c.cut);
+        assert!(
+            cut.iter().any(|line| length(line) > 150.0),
+            "a solid cut line along the sheet: {cut:?}"
+        );
+
+        let fold = drawn.strokes(c.fold);
+        assert!(fold.len() > 10, "{} dashes", fold.len());
+        assert!(
+            fold.iter().all(|dash| length(dash) <= 6.5),
+            "no dash is longer than 6 px: {fold:?}"
+        );
+
+        let hatch = drawn.strokes(c.gripper.gamma_multiply(0.30));
+        assert!(hatch.len() > 10, "{} hatch lines", hatch.len());
+        assert!(
+            hatch.iter().all(|line| {
+                let d = line[1] - line[0];
+                (d.x.abs() - d.y.abs()).abs() < 0.5
+            }),
+            "every hatch line is at 45°: {hatch:?}"
+        );
+    }
+
+    #[test]
     fn the_back_is_drawn_like_the_front() {
         let mut setup = Setup::new("booklet-saddle-16", Overlays::preset(Preset::Standard));
         setup.side = Side::Back;
@@ -1057,7 +1100,7 @@ mod tests {
     }
 
     #[test]
-    fn a_faint_side_leaves_out_folios_badges_and_selection() {
+    fn a_faint_side_leaves_out_paper_folios_badges_and_selection() {
         let standard = Overlays::preset(Preset::Standard);
         let full = Setup::new("booklet-saddle-16", standard).draw();
         assert!(!full.texts().is_empty());
@@ -1075,9 +1118,12 @@ mod tests {
             "{:?}",
             full.texts()
         );
-        // The faint paper has 35 % opacity.
-        assert!(!faint.has(tokens().paper));
-        assert!(faint.has(tokens().paper.gamma_multiply(SEE_THROUGH)));
+        // The faint side has no paper: over the front it would veil it.
+        let paper = tokens().paper;
+        assert!(full.fills(paper) > 0);
+        assert_eq!(faint.fills(paper), 0);
+        assert_eq!(faint.fills(paper.gamma_multiply(SEE_THROUGH)), 0);
+        assert!(faint.has(Colours::default().cut.gamma_multiply(SEE_THROUGH)));
     }
 
     #[test]
