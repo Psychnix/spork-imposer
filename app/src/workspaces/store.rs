@@ -294,12 +294,7 @@ impl Workspaces {
     }
 
     fn path(&self, id: &str) -> Option<PathBuf> {
-        // The id becomes a file name: only the characters of the ids we make.
-        let plain = !id.is_empty()
-            && id
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
-        plain
+        is_file_id(id)
             .then(|| self.dir.as_ref().map(|d| d.join(format!("{id}.json"))))
             .flatten()
     }
@@ -583,7 +578,8 @@ impl Workspaces {
         for panel in findings.unknown {
             self.notes.push(Note::UnknownPanel(panel));
         }
-        if workspace.id.is_empty() || self.contains(&workspace.id) {
+        // An id that cannot be a file name would be kept now and lost at the next start.
+        if !is_file_id(&workspace.id) || self.contains(&workspace.id) {
             let title = self.title_of(&workspace, texts);
             workspace.name = Some(format!("{title} {suffix}"));
             workspace.id = format!("user-{}", uuid::Uuid::now_v7());
@@ -608,6 +604,16 @@ impl Workspaces {
     pub fn standard_ids() -> Vec<&'static str> {
         STANDARD.iter().map(|w| w.id).collect()
     }
+}
+
+/// Whether the id can be the name of the file of a workspace. It becomes a file name, so only the
+/// characters of the ids we make are allowed, and it must not be the file of the order.
+fn is_file_id(id: &str) -> bool {
+    !id.is_empty()
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        && format!("{id}.json") != ORDER_FILE
 }
 
 fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
@@ -1040,5 +1046,28 @@ mod tests {
         assert!(workspaces.path("a/b").is_none());
         assert!(workspaces.path("").is_none());
         assert!(workspaces.path("user-0192").is_some());
+        assert!(workspaces.path("order").is_none(), "that is the order file");
+    }
+
+    #[test]
+    fn an_imported_id_that_cannot_be_a_file_name_is_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut workspaces = Workspaces::load(dir.path());
+        let id = workspaces.save_as("impose", "Mine").unwrap();
+        let text = workspaces.export(&id).unwrap();
+        let mut kept = Vec::new();
+        for bad in ["order", "my workspace", "a/b", "dü"] {
+            let text = text.replace(&format!("\"{id}\""), &format!("\"{bad}\""));
+            assert!(text.contains(bad), "the id was set to {bad}");
+            let copy = workspaces.import(&text, "(imported)", &texts()).unwrap();
+            assert!(copy.starts_with("user-"), "{bad} -> {copy}");
+            kept.push(copy);
+        }
+        // All of them are there after a restart, and the order file is still the order.
+        let again = Workspaces::load(dir.path());
+        for copy in &kept {
+            assert!(again.get(copy).is_some(), "{copy} was lost");
+        }
+        assert_eq!(again.visible_ids(), workspaces.visible_ids());
     }
 }
