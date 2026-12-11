@@ -9,12 +9,14 @@
 //! - **Order** (signatures, n-up in sequence, cut and stack, step and repeat in sequence): the
 //!   page of a slot follows from the order of the pages of the part. Swapping exchanges the two
 //!   pages in the part; assigning a page of the part swaps it with the page of the target, a
-//!   page that is not in the part is inserted before it.
+//!   page that is not in the part is inserted before it. A layout that names no part takes the
+//!   parts of all products. A page range or size rule, or a fixed back page, takes pages by
+//!   other means than the order: not possible.
 //! - **Matrix** (step and repeat with a matrix, one page per row or column, or the same page
 //!   everywhere): the pattern is a matrix of positions that holds for every sheet. Swapping
 //!   exchanges two cells, assigning copies the cell of a page of this sheet into the target.
 //!   The grid comes from fixed row and column counts; automatic counts need a sheet whose front
-//!   slots are all in place and form a rectangle. A cyclic last sheet cannot be written as a
+//!   slots are all in place, form a rectangle and the form is not turned. A cyclic last sheet cannot be written as a
 //!   matrix, and a copy must keep the largest entry (the pages a sheet takes).
 //! - **Free montage**: the `content` of the slot.
 //! - **Gang forms, tiles, variable data**: not possible.
@@ -22,7 +24,9 @@
 use serde_json::{Value, json};
 use spork_geom::Side;
 use spork_model::common::EntityPath;
-use spork_model::layout::{BackPattern, FillLastSheet, Pattern, SlotContent, SlotDef, SlotKey};
+use spork_model::layout::{
+    AssignRule, BackPattern, FillLastSheet, Pattern, SlotContent, SlotDef, SlotKey, WorkStyle,
+};
 use spork_model::{
     Count, Generator, ImposedSheet, Job, Layout, LayoutId, PageId, PartId, PropertyPath,
 };
@@ -51,6 +55,10 @@ pub enum Impossible {
     /// The largest entry of the matrix sets how many pages a sheet takes; the drop would
     /// remove its last cell.
     PageGroup,
+    /// The layout takes its pages by a rule (range or size), not by the order of its parts.
+    PageRule,
+    /// The back page of the layout is fixed and not part of the sequence of the fronts.
+    FixedBack,
     /// The slots of a free montage are on the front.
     ManualBack,
 }
@@ -69,6 +77,8 @@ impl Impossible {
             Self::UnknownGrid => "the grid of the slots is not regular",
             Self::CyclicFill => "a cyclic last sheet cannot be written as a matrix",
             Self::PageGroup => "the drop would change how many pages a sheet takes",
+            Self::PageRule => "the layout takes its pages by a rule, not by the order of its parts",
+            Self::FixedBack => "the back page of this layout is fixed and not part of the order",
             Self::ManualBack => "the slots of a free montage are on the front",
         }
     }
@@ -146,6 +156,10 @@ pub fn swap_slots(
             let (Some(pa), Some(pb)) = (pa, pb) else {
                 return Err(Impossible::EmptySlot);
             };
+            by_order(layout)?;
+            if fixed_back(layout).is_some_and(|fixed| fixed == pa || fixed == pb) {
+                return Err(Impossible::FixedBack);
+            }
             order_swap(job, layout, pa, pb)
         }
         Mode::Matrix => matrix_swap(layout, sheet, a, b)?,
@@ -179,16 +193,50 @@ pub fn assign_pages(
 
 // --- order ---------------------------------------------------------------------------------
 
-/// The pages of the parts of a layout, in the order of the layout's parts.
+/// The pages of the parts of a layout, in the order of its parts. A layout that names no part
+/// takes the parts of all products, as the engine does.
 fn parts_of(job: &Job, layout: &Layout) -> Vec<(PartId, Vec<PageId>)> {
-    layout
-        .parts
-        .iter()
+    let ids: Vec<PartId> = if layout.parts.is_empty() {
+        job.products
+            .iter()
+            .flat_map(|product| product.parts.iter().map(|part| part.id))
+            .collect()
+    } else {
+        layout.parts.clone()
+    };
+    ids.into_iter()
         .filter_map(|id| {
-            job.part(*id)
-                .map(|(_, part)| (*id, part.pages.iter().copied().collect()))
+            job.part(id)
+                .map(|(_, part)| (id, part.pages.iter().copied().collect()))
         })
         .collect()
+}
+
+/// The order of the parts says which pages a layout takes only when no rule picks them.
+fn by_order(layout: &Layout) -> Result<(), Impossible> {
+    let by_rule = layout.assignment.rules.iter().any(|rule| {
+        matches!(
+            rule,
+            AssignRule::PageRange { .. } | AssignRule::PageSize { .. }
+        )
+    });
+    if by_rule {
+        Err(Impossible::PageRule)
+    } else {
+        Ok(())
+    }
+}
+
+/// The back page every sheet of a sequence shows, which is not part of the sequence of the
+/// fronts.
+fn fixed_back(layout: &Layout) -> Option<PageId> {
+    match &layout.generator {
+        Generator::StepRepeat {
+            back: BackPattern::SamePage { page },
+            ..
+        } => Some(*page),
+        _ => None,
+    }
 }
 
 /// One `set_part_pages` for every part whose pages differ from the job.
@@ -222,15 +270,20 @@ fn order_assign(
     sheet: &ImposedSheet,
     pairs: &[(PageId, SlotKey)],
 ) -> Result<Vec<Command>, Impossible> {
+    by_order(layout)?;
+    let fixed = fixed_back(layout);
     let mut parts = parts_of(job, layout);
     // A slot is a place in its part and stays that place however the pages move, so every
     // target is found before the first page moves: a page dropped earlier in the same batch
     // may be the page of a later target.
     let mut targets = Vec::with_capacity(pairs.len());
-    for (_, target) in pairs {
+    for (page, target) in pairs {
         let Some(at) = page_at(sheet, *target)? else {
             return Err(Impossible::EmptySlot);
         };
+        if fixed.is_some_and(|fixed| fixed == at || fixed == *page) {
+            return Err(Impossible::FixedBack);
+        }
         let Some(part) = parts.iter().position(|(_, pages)| pages.contains(&at)) else {
             return Err(Impossible::EmptySlot);
         };
@@ -353,7 +406,7 @@ fn grid_of(sheet: &ImposedSheet) -> Option<(usize, usize)> {
 
 /// Rows and columns of the grid of the layout. Fixed counts are the grid; automatic counts
 /// follow from the sheet, which says so only while no slot of the front is moved, turned or
-/// hidden (the placements of such a sheet no longer form the grid).
+/// hidden and the form is not turned (the placements of such a sheet no longer form the grid).
 fn grid_dims(layout: &Layout, sheet: &ImposedSheet) -> Option<(usize, usize)> {
     let Generator::StepRepeat { rows, cols, .. } = &layout.generator else {
         return None;
@@ -362,8 +415,18 @@ fn grid_dims(layout: &Layout, sheet: &ImposedSheet) -> Option<(usize, usize)> {
         let at_least_one = |n: &u32| usize::try_from((*n).max(1)).ok();
         return Some((at_least_one(r)?, at_least_one(c)?));
     }
+    // A turned form prints its work cells and their backing cells on the front: twice the
+    // slots the generator has.
+    let doubled = matches!(
+        sheet.work_style,
+        WorkStyle::WorkAndTurn | WorkStyle::WorkAndTumble
+    );
     let moved = layout.overrides.iter().any(|o| o.slot.side == Side::Front);
-    if moved { None } else { grid_of(sheet) }
+    if moved || doubled {
+        None
+    } else {
+        grid_of(sheet)
+    }
 }
 
 /// The matrix the pattern of the layout stands for.

@@ -15,8 +15,8 @@ use spork_model::analysis::{ANALYSIS_VERSION, PreflightReport, SourceAnalysis};
 use spork_model::common::{LengthRect, SlotId};
 use spork_model::job::{LogicalPage, PageAdjust, PageKind};
 use spork_model::layout::{
-    BackPattern, DuplexMode, FillLastSheet, Generator, NUpOrder, Pattern, SlotContent, SlotDef,
-    SlotKey, SlotOverride, SlotRotation, WorkStyle,
+    AssignRule, BackPattern, DuplexMode, FillLastSheet, Generator, NUpOrder, Pattern, SlotContent,
+    SlotDef, SlotKey, SlotOverride, SlotRotation, WorkStyle,
 };
 use spork_model::{Count, ImposedSheet, PageId, RenderContext};
 use spork_session::{Command, DocId, Identity, Request, Response, Session, Slice, SliceData};
@@ -456,16 +456,24 @@ fn rows() -> TestJob {
 }
 
 fn rows_of(pages: usize, rows: Count, cols: Count, fill: FillLastSheet) -> TestJob {
-    step_job(pages, rows, cols, fill, Pattern::PerRow, Default::default())
+    let (front, rotation) = (Pattern::PerRow, Default::default());
+    step_job(
+        pages,
+        (rows, cols),
+        (front, BackPattern::None),
+        rotation,
+        fill,
+        WorkStyle::Simplex,
+    )
 }
 
 fn step_job(
     pages: usize,
-    rows: Count,
-    cols: Count,
-    fill: FillLastSheet,
-    front: Pattern,
+    (rows, cols): (Count, Count),
+    (front, back): (Pattern, BackPattern),
     rotation: SlotRotation,
+    fill: FillLastSheet,
+    style: WorkStyle,
 ) -> TestJob {
     TestJob::new(pages, (90.0, 50.0), 3.0).layout(
         Generator::StepRepeat {
@@ -477,11 +485,11 @@ fn step_job(
             row_heights: None,
             col_widths: None,
             front,
-            back: BackPattern::None,
+            back,
             fill_last_sheet: fill,
         },
         (320.0, 450.0),
-        WorkStyle::Simplex,
+        style,
     )
 }
 
@@ -667,13 +675,16 @@ fn a_drop_that_changes_how_many_pages_a_sheet_takes_is_refused() {
     let cells = vec![vec![Some(1), Some(2)]];
     let t = step_job(
         4,
-        Count::Fixed(1),
-        Count::Fixed(2),
-        FillLastSheet::Blank,
-        Pattern::Matrix {
-            cells: cells.clone(),
-        },
+        (Count::Fixed(1), Count::Fixed(2)),
+        (
+            Pattern::Matrix {
+                cells: cells.clone(),
+            },
+            BackPattern::None,
+        ),
         Default::default(),
+        FillLastSheet::Blank,
+        WorkStyle::Simplex,
     );
     let (mut s, doc) = open(&t);
     let r0 = revision(&s, doc);
@@ -719,13 +730,13 @@ fn rows_of_different_lengths_are_not_a_grid() {
     // second (turned) six. Nine slots are no 3 x 3 grid.
     let t = step_job(
         4,
-        Count::Fixed(2),
-        Count::Auto,
-        FillLastSheet::Blank,
-        Pattern::PerRow,
+        (Count::Fixed(2), Count::Auto),
+        (Pattern::PerRow, BackPattern::None),
         SlotRotation::PerRow {
             rotations: vec![Quadrant::R0, Quadrant::R90],
         },
+        FillLastSheet::Blank,
+        WorkStyle::Simplex,
     );
     let (mut s, doc) = open(&t);
     let shown = pages_of(&mut s, doc, 0, 0);
@@ -746,4 +757,133 @@ fn rows_of_different_lengths_are_not_a_grid() {
         "assign-impossible"
     );
     assert_eq!(revision(&s, doc), r0, "nothing changed");
+}
+
+#[test]
+fn a_layout_that_names_no_part_takes_the_pages_of_all_parts() {
+    // As in the engine: without parts, a layout takes the pages of every part of the job.
+    let mut t = sequence();
+    t.last_layout().parts.clear();
+    let (mut s, doc) = open(&t);
+    let shown = pages_of(&mut s, doc, 0, 0);
+    assert_eq!(shown.iter().flatten().count(), 4, "the sheet shows pages");
+    let before = part_pages(&s, doc);
+    let (a, c) = (shown[0].unwrap(), shown[2].unwrap());
+    swap(&mut s, doc, 0, front(0), front(2)).unwrap();
+    let after = part_pages(&s, doc);
+    let at = |pages: &[PageId], p: PageId| pages.iter().position(|x| *x == p).unwrap();
+    assert_eq!(at(&after, a), at(&before, c));
+    assert_eq!(at(&after, c), at(&before, a));
+
+    assign(&mut s, doc, 0, vec![page_id(6)], vec![front(1)]).unwrap();
+    s.settle();
+    assert_eq!(pages_of(&mut s, doc, 0, 0)[1], Some(page_id(6)));
+}
+
+#[test]
+fn a_layout_that_takes_its_pages_by_rule_leaves_the_order_alone() {
+    // A size rule filters the pages of the part; an edit of the order could not say which
+    // pages the layout then takes.
+    let mut t = sequence();
+    t.last_layout().assignment.rules.push(AssignRule::PageSize {
+        size: Size::new(mm(90.0), mm(50.0)),
+        tolerance: mm(1.0),
+    });
+    let (mut s, doc) = open(&t);
+    let r0 = revision(&s, doc);
+    assert_eq!(
+        swap(&mut s, doc, 0, front(0), front(2)).unwrap_err().code,
+        "assign-impossible"
+    );
+    assert_eq!(
+        assign(&mut s, doc, 0, vec![page_id(6)], vec![front(1)])
+            .unwrap_err()
+            .code,
+        "assign-impossible"
+    );
+    assert_eq!(revision(&s, doc), r0, "nothing changed");
+}
+
+#[test]
+fn the_fixed_back_page_of_a_sequence_cannot_be_moved_by_order() {
+    // Page 1 is the back of every sheet and is not part of the front sequence: the part order
+    // cannot move it.
+    let t = step_job(
+        4,
+        (Count::Fixed(1), Count::Fixed(2)),
+        (
+            Pattern::Sequence { copies_per_page: 1 },
+            BackPattern::SamePage { page: page_id(1) },
+        ),
+        Default::default(),
+        FillLastSheet::Blank,
+        WorkStyle::WorkAndBack,
+    );
+    let (mut s, doc) = open(&t);
+    let shown = pages_of(&mut s, doc, 0, 0);
+    assert_eq!(shown.len(), 2);
+    let r0 = revision(&s, doc);
+    let back = SlotKey {
+        side: Side::Back,
+        index: 0,
+    };
+    assert_eq!(
+        swap(&mut s, doc, 0, front(0), back).unwrap_err().code,
+        "assign-impossible"
+    );
+    assert_eq!(
+        assign(&mut s, doc, 0, vec![page_id(1)], vec![front(0)])
+            .unwrap_err()
+            .code,
+        "assign-impossible"
+    );
+    assert_eq!(
+        assign(&mut s, doc, 0, vec![page_id(2)], vec![back])
+            .unwrap_err()
+            .code,
+        "assign-impossible"
+    );
+    assert_eq!(revision(&s, doc), r0, "nothing changed");
+
+    // The other pages of the sequence still move.
+    swap(&mut s, doc, 0, front(0), front(1)).unwrap();
+}
+
+#[test]
+fn automatic_counts_on_a_turned_form_do_not_tell_the_grid() {
+    // Work and turn doubles the slots of the front: one row of automatic columns shows its
+    // work cells and their backing cells, twice as many as the generator has.
+    let t = step_job(
+        4,
+        (Count::Fixed(1), Count::Auto),
+        (Pattern::PerCol, BackPattern::None),
+        Default::default(),
+        FillLastSheet::Blank,
+        WorkStyle::WorkAndTurn,
+    );
+    let (mut s, doc) = open(&t);
+    let r0 = revision(&s, doc);
+    assert_eq!(
+        swap(&mut s, doc, 0, front(0), front(1)).unwrap_err().code,
+        "assign-impossible"
+    );
+    assert_eq!(revision(&s, doc), r0, "nothing changed");
+
+    // Fixed counts name the work cells; a drop onto a backing cell is refused.
+    let t = step_job(
+        4,
+        (Count::Fixed(1), Count::Fixed(2)),
+        (Pattern::PerCol, BackPattern::None),
+        Default::default(),
+        FillLastSheet::Blank,
+        WorkStyle::WorkAndTurn,
+    );
+    let (mut s, doc) = open(&t);
+    swap(&mut s, doc, 0, front(0), front(1)).unwrap();
+    assert_eq!(
+        assign(&mut s, doc, 0, vec![page_id(0)], vec![front(3)])
+            .unwrap_err()
+            .code,
+        "assign-impossible"
+    );
 }
