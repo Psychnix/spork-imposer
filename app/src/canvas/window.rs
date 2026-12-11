@@ -1,0 +1,576 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What one window of the canvas owns (spec `canvas.md` 12, second row): the view mode, the
+//! side mode that goes beyond front and back, the overlays, the snap switches. The session owns
+//! the rest of the view (selection, active sheet and side, tool); zoom and position live in the
+//! viewport of the window ([`super::Canvas`]).
+//!
+//! The commands `view.mode.*`, `view.overlay.*`, `view.overlay_preset.*`, `view.side.*`,
+//! `view.snap.*` and `view.zoom_*` change this state ([`Change`]); the menus read it back for
+//! their check marks.
+
+use spork_canvas::SideMode;
+use spork_canvas::snap::SnapSettings;
+use spork_geom::Side;
+
+/// What the canvas shows (spec 2, `view.mode.<name>`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Mode {
+    /// The active sheet.
+    #[default]
+    Sheet,
+    /// All sheets as a grid.
+    Overview,
+    /// The pages in reading order.
+    Reader,
+    /// The sheet as a wireframe with page numbers.
+    Scheme,
+    /// The sheet as the output file shows it.
+    OutputPreview,
+    /// Placeholder until the separation worker exists.
+    Separations,
+}
+
+impl Mode {
+    /// All modes; the key `1` to `6` of each is its position plus one.
+    pub const ALL: [Self; 6] = [
+        Self::Sheet,
+        Self::Overview,
+        Self::Reader,
+        Self::Scheme,
+        Self::OutputPreview,
+        Self::Separations,
+    ];
+
+    /// The word of `view.mode.<name>`.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Sheet => "sheet",
+            Self::Overview => "overview",
+            Self::Reader => "reader",
+            Self::Scheme => "scheme",
+            Self::OutputPreview => "output_preview",
+            Self::Separations => "separations",
+        }
+    }
+
+    /// The mode a command word names.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|m| m.name() == name)
+    }
+
+    /// The Fluent key of the mode in the header's list.
+    #[must_use]
+    pub fn text_key(self) -> String {
+        format!("canvas-mode-{}", self.name().replace('_', "-"))
+    }
+
+    /// The modes that show one sheet and so have sides, rulers and gestures.
+    #[must_use]
+    pub const fn shows_a_sheet(self) -> bool {
+        matches!(self, Self::Sheet | Self::Scheme | Self::OutputPreview)
+    }
+}
+
+/// Which sides are shown beyond "the active side" (`view.side.side_by_side`,
+/// `view.side.see_through`; spec 12 first bullet).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Pair {
+    /// One side: the active side of the session.
+    #[default]
+    Single,
+    /// Front and back at the same scale.
+    SideBySide,
+    /// The front with the back faintly behind it.
+    SeeThrough,
+}
+
+impl Pair {
+    /// The side mode of the canvas core for the side the session shows.
+    #[must_use]
+    pub const fn side_mode(self, active: Side) -> SideMode {
+        match (self, active) {
+            (Self::SideBySide, _) => SideMode::SideBySide,
+            (Self::SeeThrough, _) => SideMode::SeeThrough,
+            (Self::Single, Side::Front) => SideMode::Front,
+            (Self::Single, Side::Back) => SideMode::Back,
+        }
+    }
+}
+
+/// One overlay (spec 4.1, `view.overlay.<name>`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Overlay {
+    /// Page images; off is the wireframe.
+    Thumbnails,
+    /// Folio and source page at the foot of each slot.
+    Folios,
+    /// Outline of the bleed.
+    Bleed,
+    /// Dimensions of gutters, margins and selected slots.
+    Dimensions,
+    /// Cut lines.
+    CutLines,
+    /// Fold lines.
+    FoldLines,
+    /// Marks.
+    Marks,
+    /// Printable area and plate.
+    Printable,
+    /// Gripper margin.
+    Gripper,
+    /// Grain arrow.
+    Grain,
+    /// Creep arrows.
+    Creep,
+    /// Head triangle.
+    Head,
+    /// Rulers.
+    Rulers,
+    /// Guides.
+    Guides,
+    /// Grid over the paper.
+    Grid,
+    /// Check badges.
+    Issues,
+    /// Mini navigator.
+    Navigator,
+}
+
+impl Overlay {
+    /// All overlays in the order of the table in spec 4.1.
+    pub const ALL: [Self; 17] = [
+        Self::Thumbnails,
+        Self::Folios,
+        Self::Bleed,
+        Self::Dimensions,
+        Self::CutLines,
+        Self::FoldLines,
+        Self::Marks,
+        Self::Printable,
+        Self::Gripper,
+        Self::Grain,
+        Self::Creep,
+        Self::Head,
+        Self::Rulers,
+        Self::Guides,
+        Self::Grid,
+        Self::Issues,
+        Self::Navigator,
+    ];
+
+    /// The word of `view.overlay.<name>`.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Thumbnails => "thumbnails",
+            Self::Folios => "folios",
+            Self::Bleed => "bleed",
+            Self::Dimensions => "dimensions",
+            Self::CutLines => "cut_lines",
+            Self::FoldLines => "fold_lines",
+            Self::Marks => "marks",
+            Self::Printable => "printable",
+            Self::Gripper => "gripper",
+            Self::Grain => "grain",
+            Self::Creep => "creep",
+            Self::Head => "head",
+            Self::Rulers => "rulers",
+            Self::Guides => "guides",
+            Self::Grid => "grid",
+            Self::Issues => "issues",
+            Self::Navigator => "navigator",
+        }
+    }
+
+    /// The overlay a command word names.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|o| o.name() == name)
+    }
+
+    const fn bit(self) -> u32 {
+        1 << (self as u32)
+    }
+}
+
+/// A set of overlays.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Overlays(u32);
+
+impl Overlays {
+    /// No overlay.
+    pub const NONE: Self = Self(0);
+
+    /// The overlays of a preset (spec 4.2).
+    #[must_use]
+    pub fn preset(preset: Preset) -> Self {
+        use Overlay::{
+            Bleed, CutLines, Dimensions, FoldLines, Folios, Gripper, Guides, Head, Issues, Marks,
+            Navigator, Printable, Rulers, Thumbnails,
+        };
+        let minimal = [Thumbnails, Marks, Guides, Rulers];
+        let standard = [
+            Folios, Bleed, CutLines, FoldLines, Printable, Gripper, Head, Issues, Dimensions,
+            Navigator,
+        ];
+        match preset {
+            Preset::Minimal => minimal.into_iter().collect(),
+            Preset::Standard => minimal.into_iter().chain(standard).collect(),
+            Preset::All => Overlay::ALL.into_iter().collect(),
+        }
+    }
+
+    /// Whether `overlay` is in the set.
+    #[must_use]
+    pub const fn contains(self, overlay: Overlay) -> bool {
+        self.0 & overlay.bit() != 0
+    }
+
+    /// Puts `overlay` in or takes it out.
+    pub fn set(&mut self, overlay: Overlay, on: bool) {
+        if on {
+            self.0 |= overlay.bit();
+        } else {
+            self.0 &= !overlay.bit();
+        }
+    }
+
+    /// Switches `overlay`.
+    pub fn toggle(&mut self, overlay: Overlay) {
+        self.0 ^= overlay.bit();
+    }
+
+    /// The preset this set equals, if any (spec 4.2: otherwise the header says "Own").
+    #[must_use]
+    pub fn matching_preset(self) -> Option<Preset> {
+        Preset::ALL.into_iter().find(|&p| Self::preset(p) == self)
+    }
+}
+
+impl FromIterator<Overlay> for Overlays {
+    fn from_iter<T: IntoIterator<Item = Overlay>>(iter: T) -> Self {
+        let mut set = Self::NONE;
+        for overlay in iter {
+            set.set(overlay, true);
+        }
+        set
+    }
+}
+
+/// A preset of overlays (spec 4.2, `view.overlay_preset.<name>`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Preset {
+    /// Thumbnails, marks, guides, rulers.
+    Minimal,
+    /// The default.
+    Standard,
+    /// Everything.
+    All,
+}
+
+impl Preset {
+    /// The presets in the order of the list.
+    pub const ALL: [Self; 3] = [Self::Minimal, Self::Standard, Self::All];
+
+    /// The word of `view.overlay_preset.<name>`.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Minimal => "minimal",
+            Self::Standard => "standard",
+            Self::All => "all",
+        }
+    }
+
+    /// The preset a command word names.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|p| p.name() == name)
+    }
+}
+
+/// A snap switch (`view.snap.<name>`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Snap {
+    /// Guides.
+    Guides,
+    /// Trim and bleed edges of other slots.
+    Slots,
+    /// Paper edges.
+    Paper,
+    /// Centres.
+    Centres,
+    /// The printable area.
+    Printable,
+}
+
+impl Snap {
+    /// The switch a command word names.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "guides" => Some(Self::Guides),
+            "slots" => Some(Self::Slots),
+            "paper" => Some(Self::Paper),
+            "centres" => Some(Self::Centres),
+            "printable" => Some(Self::Printable),
+            _ => None,
+        }
+    }
+}
+
+/// A zoom command (`view.zoom_*`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Zoom {
+    /// The next step in.
+    In,
+    /// The next step out.
+    Out,
+    /// Fit the whole arrangement.
+    Fit,
+    /// 100 %.
+    Actual,
+    /// Fit the selection.
+    Selection,
+}
+
+/// What a `view.*` command asks of the window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Change {
+    /// Show another view mode.
+    Mode(Mode),
+    /// Switch one overlay.
+    Overlay(Overlay),
+    /// Take the overlays of a preset.
+    Preset(Preset),
+    /// Switch between one side and the pair: the same pair again goes back to one side.
+    Pair(Pair),
+    /// Show one side again (front or back chosen).
+    Single,
+    /// Switch a snap target.
+    Snap(Snap),
+    /// Change the zoom.
+    Zoom(Zoom),
+}
+
+/// The state of one canvas window.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WindowView {
+    /// View mode.
+    pub mode: Mode,
+    /// Sides beyond the active one.
+    pub pair: Pair,
+    /// Overlays.
+    pub overlays: Overlays,
+    /// Snap targets and tolerance.
+    pub snap: SnapSettings,
+    /// Slots in the way give way (spec 6.1); off by default.
+    pub push_neighbours: bool,
+}
+
+impl Default for WindowView {
+    fn default() -> Self {
+        Self {
+            mode: Mode::Sheet,
+            pair: Pair::Single,
+            overlays: Overlays::preset(Preset::Standard),
+            snap: SnapSettings::default(),
+            push_neighbours: false,
+        }
+    }
+}
+
+impl WindowView {
+    /// Applies a change that is not about the zoom (the zoom lives in the viewport).
+    pub fn apply(&mut self, change: Change) {
+        match change {
+            Change::Mode(mode) => self.mode = mode,
+            Change::Overlay(overlay) => self.overlays.toggle(overlay),
+            Change::Preset(preset) => self.overlays = Overlays::preset(preset),
+            Change::Pair(pair) => {
+                self.pair = if self.pair == pair {
+                    Pair::Single
+                } else {
+                    pair
+                };
+            }
+            Change::Single => self.pair = Pair::Single,
+            Change::Snap(snap) => {
+                let flag = match snap {
+                    Snap::Guides => &mut self.snap.guides,
+                    Snap::Slots => &mut self.snap.slots,
+                    Snap::Paper => &mut self.snap.paper,
+                    Snap::Centres => &mut self.snap.centres,
+                    Snap::Printable => &mut self.snap.printable,
+                };
+                *flag = !*flag;
+            }
+            Change::Zoom(_) => {}
+        }
+    }
+
+    /// Whether the check mark of a `view.*` command is on (`id` is the command that runs, so
+    /// the alias targets, not the aliases). `None` for a command without a window state.
+    #[must_use]
+    pub fn checked(&self, id: &str, active: Side) -> Option<bool> {
+        if let Some(name) = id.strip_prefix("view.mode.") {
+            return Mode::from_name(name).map(|m| self.mode == m);
+        }
+        if let Some(name) = id.strip_prefix("view.overlay.") {
+            return Overlay::from_name(name).map(|o| self.overlays.contains(o));
+        }
+        if let Some(name) = id.strip_prefix("view.snap.") {
+            return Snap::from_name(name).map(|s| match s {
+                Snap::Guides => self.snap.guides,
+                Snap::Slots => self.snap.slots,
+                Snap::Paper => self.snap.paper,
+                Snap::Centres => self.snap.centres,
+                Snap::Printable => self.snap.printable,
+            });
+        }
+        match id {
+            "view.side.front" => Some(self.pair == Pair::Single && active == Side::Front),
+            "view.side.back" => Some(self.pair == Pair::Single && active == Side::Back),
+            "view.side.side_by_side" => Some(self.pair == Pair::SideBySide),
+            "view.side.see_through" => Some(self.pair == Pair::SeeThrough),
+            _ => None,
+        }
+    }
+}
+
+/// The change a `view.*` command makes to the window, by the id of the command that runs.
+#[must_use]
+pub fn change_of(id: &str) -> Option<Change> {
+    if let Some(name) = id.strip_prefix("view.mode.") {
+        return Mode::from_name(name).map(Change::Mode);
+    }
+    if let Some(name) = id.strip_prefix("view.overlay_preset.") {
+        return Preset::from_name(name).map(Change::Preset);
+    }
+    if let Some(name) = id.strip_prefix("view.overlay.") {
+        return Overlay::from_name(name).map(Change::Overlay);
+    }
+    if let Some(name) = id.strip_prefix("view.snap.") {
+        return Snap::from_name(name).map(Change::Snap);
+    }
+    match id {
+        "view.side.side_by_side" => Some(Change::Pair(Pair::SideBySide)),
+        "view.side.see_through" => Some(Change::Pair(Pair::SeeThrough)),
+        "view.zoom_in" => Some(Change::Zoom(Zoom::In)),
+        "view.zoom_out" => Some(Change::Zoom(Zoom::Out)),
+        "view.zoom_fit" => Some(Change::Zoom(Zoom::Fit)),
+        "view.zoom_100" => Some(Change::Zoom(Zoom::Actual)),
+        "view.zoom_selection" => Some(Change::Zoom(Zoom::Selection)),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_standard_preset_is_the_default_and_the_others_nest() {
+        let view = WindowView::default();
+        assert_eq!(view.overlays.matching_preset(), Some(Preset::Standard));
+        let minimal = Overlays::preset(Preset::Minimal);
+        let standard = Overlays::preset(Preset::Standard);
+        let all = Overlays::preset(Preset::All);
+        for overlay in Overlay::ALL {
+            assert!(!minimal.contains(overlay) || standard.contains(overlay));
+            assert!(all.contains(overlay));
+        }
+        // Standard lists every overlay of spec 4.2 and leaves out exactly grain, creep, grid.
+        let left_out: Vec<_> = Overlay::ALL
+            .into_iter()
+            .filter(|o| !standard.contains(*o))
+            .collect();
+        assert_eq!(left_out, [Overlay::Grain, Overlay::Creep, Overlay::Grid]);
+        assert_eq!(minimal.matching_preset(), Some(Preset::Minimal));
+        assert_eq!(all.matching_preset(), Some(Preset::All));
+    }
+
+    #[test]
+    fn a_state_that_equals_no_preset_is_called_own() {
+        let mut view = WindowView::default();
+        view.apply(Change::Overlay(Overlay::Grid));
+        assert_eq!(view.overlays.matching_preset(), None);
+        view.apply(Change::Overlay(Overlay::Grid));
+        assert_eq!(view.overlays.matching_preset(), Some(Preset::Standard));
+    }
+
+    #[test]
+    fn names_round_trip() {
+        for mode in Mode::ALL {
+            assert_eq!(Mode::from_name(mode.name()), Some(mode));
+        }
+        for overlay in Overlay::ALL {
+            assert_eq!(Overlay::from_name(overlay.name()), Some(overlay));
+        }
+        for preset in Preset::ALL {
+            assert_eq!(Preset::from_name(preset.name()), Some(preset));
+        }
+        assert_eq!(Mode::from_name("3d"), None, "3D is no mode of the canvas");
+        assert_eq!(Mode::OutputPreview.text_key(), "canvas-mode-output-preview");
+    }
+
+    #[test]
+    fn the_pair_of_sides_toggles_and_front_or_back_end_it() {
+        let mut view = WindowView::default();
+        view.apply(Change::Pair(Pair::SideBySide));
+        assert_eq!(view.pair.side_mode(Side::Front), SideMode::SideBySide);
+        view.apply(Change::Pair(Pair::SeeThrough));
+        assert_eq!(view.pair, Pair::SeeThrough);
+        view.apply(Change::Pair(Pair::SeeThrough));
+        assert_eq!(view.pair, Pair::Single);
+        view.apply(Change::Pair(Pair::SideBySide));
+        view.apply(Change::Single);
+        assert_eq!(view.pair.side_mode(Side::Back), SideMode::Back);
+        assert_eq!(view.pair.side_mode(Side::Front), SideMode::Front);
+    }
+
+    #[test]
+    fn snap_switches_flip_one_target_each() {
+        let mut view = WindowView::default();
+        view.apply(Change::Snap(Snap::Paper));
+        assert!(!view.snap.paper && view.snap.guides && view.snap.slots);
+        view.apply(Change::Snap(Snap::Paper));
+        assert!(view.snap.paper);
+    }
+
+    #[test]
+    fn commands_map_to_changes_and_back_to_check_marks() {
+        let view = WindowView::default();
+        for (id, change) in [
+            ("view.mode.scheme", Change::Mode(Mode::Scheme)),
+            ("view.overlay.cut_lines", Change::Overlay(Overlay::CutLines)),
+            ("view.overlay_preset.all", Change::Preset(Preset::All)),
+            ("view.snap.centres", Change::Snap(Snap::Centres)),
+            ("view.side.see_through", Change::Pair(Pair::SeeThrough)),
+            ("view.zoom_selection", Change::Zoom(Zoom::Selection)),
+        ] {
+            assert_eq!(change_of(id), Some(change), "{id}");
+        }
+        assert_eq!(change_of("view.mode.3d"), None);
+        assert_eq!(view.checked("view.mode.sheet", Side::Front), Some(true));
+        assert_eq!(view.checked("view.mode.overview", Side::Front), Some(false));
+        assert_eq!(view.checked("view.overlay.folios", Side::Front), Some(true));
+        assert_eq!(view.checked("view.overlay.grid", Side::Front), Some(false));
+        assert_eq!(view.checked("view.snap.guides", Side::Front), Some(true));
+        assert_eq!(view.checked("view.side.front", Side::Front), Some(true));
+        assert_eq!(view.checked("view.side.back", Side::Front), Some(false));
+        assert_eq!(view.checked("view.zoom_in", Side::Front), None);
+    }
+
+    #[test]
+    fn only_three_modes_show_a_sheet() {
+        let sheets: Vec<_> = Mode::ALL
+            .into_iter()
+            .filter(|m| m.shows_a_sheet())
+            .collect();
+        assert_eq!(sheets, [Mode::Sheet, Mode::Scheme, Mode::OutputPreview]);
+    }
+}

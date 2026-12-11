@@ -6,6 +6,7 @@
 //! the program. The job state lives in the session and nowhere else: every part of the
 //! interface talks to it through [`session`].
 
+pub mod canvas;
 pub mod commands;
 pub mod design;
 pub mod gallery;

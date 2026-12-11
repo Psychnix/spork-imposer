@@ -4082,6 +4082,7 @@ dependencies = [
  "muda",
  "serde",
  "serde_json",
+ "spork-canvas",
  "spork-engine",
  "spork-expr",
  "spork-geom",

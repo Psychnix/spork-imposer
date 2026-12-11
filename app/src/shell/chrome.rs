@@ -25,6 +25,7 @@ use super::toasts::{self, Action, Kind, Toasts};
 use super::toolbar::OptionsHost;
 use super::windows::{self, Key, Second};
 use super::{reveal, rows, save_as, statusbar, titlebar, toolbar};
+use crate::canvas::{Canvas, WindowView};
 use crate::commands::condition::{Facts, WindowFacts};
 use crate::commands::dispatch::{self, Ctx, Effect, Focus};
 use crate::commands::invocation::Invocation;
@@ -298,6 +299,8 @@ pub struct CanvasStatus {
     pub cursor: Option<(f64, f64)>,
     /// The zoom of the view, 1.0 is 100 %.
     pub zoom: Option<f32>,
+    /// What the window of the active document shows: the menus read their check marks here.
+    pub view: WindowView,
 }
 
 /// The name a tab shows: the file name without its extension, else "Untitled".
@@ -360,6 +363,9 @@ pub struct Shell {
     /// The tab of a window of its own that holds several panels.
     window_tab: HashMap<Key, usize>,
     focus: Focus,
+    /// The canvas of each window and document (spec `canvas.md` 12): the main window has the
+    /// key `None`.
+    canvases: HashMap<(Option<Key>, DocId), Canvas>,
     custom_title: bool,
     /// The menu bar of the system is in use, and what it exchanges with the shell.
     native: NativeBar,
@@ -413,6 +419,7 @@ impl Shell {
             opened: HashMap::new(),
             window_tab: HashMap::new(),
             focus: Focus::Canvas,
+            canvases: HashMap::new(),
             custom_title: os != Os::Mac,
             native: NativeBar::default(),
             told: HashSet::new(),
@@ -573,6 +580,7 @@ impl Shell {
         self.follow_notices();
         self.follow_workspace_notes();
         self.toasts.tick(toasts::elapsed(&ctx));
+        self.sync_canvas_view();
         let facts = self.facts(&ctx);
         self.settle_tool(&facts);
 
@@ -1081,6 +1089,11 @@ impl Shell {
                 }
             }
             Effect::Panel(panel) => self.show_panel(ctx, panel),
+            Effect::Canvas(change) => {
+                if let Some(doc) = self.active {
+                    self.canvas_of(doc).apply(change);
+                }
+            }
             Effect::FocusMode => match self.second_in_scope() {
                 // Each window has its own focus mode (`shell.md` 10).
                 Some(second) => second.focus_mode = !second.focus_mode,
@@ -1137,6 +1150,20 @@ impl Shell {
     }
 
     /// The further window of a document whose frame is being worked on, if it is one.
+    /// The canvas of the window in scope for `doc`, made on first use.
+    fn canvas_of(&mut self, doc: DocId) -> &mut Canvas {
+        self.canvases.entry((self.scope.clone(), doc)).or_default()
+    }
+
+    /// Tells the menus what the window of the active document shows.
+    fn sync_canvas_view(&mut self) {
+        let view = self
+            .active
+            .map(|doc| self.canvas_of(doc).view)
+            .unwrap_or_default();
+        self.canvas.view = view;
+    }
+
     fn second_in_scope(&mut self) -> Option<&mut Second> {
         let key = self.scope.clone()?;
         self.second.iter_mut().find(|s| s.key() == key)

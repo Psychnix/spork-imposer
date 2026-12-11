@@ -99,6 +99,7 @@ impl Shell {
         }
         self.remember_place(&ctx, key);
         let before = self.enter_window(key);
+        self.sync_canvas_view();
         let facts = self.facts(&ctx);
         let mut out = Vec::new();
         self.shortcut(&ctx, &facts, &mut out);

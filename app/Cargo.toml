@@ -17,6 +17,7 @@ spork-engine = { path = "../crates/spork-engine" }
 spork-session = { path = "../crates/spork-session" }
 spork-ipc = { path = "../crates/spork-ipc" }
 spork-render = { path = "../crates/spork-render" }
+spork-canvas = { path = "../crates/spork-canvas" }
 spork-model.workspace = true
 spork-geom.workspace = true
 spork-expr.workspace = true

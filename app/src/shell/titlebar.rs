@@ -72,7 +72,13 @@ fn with_view<R>(env: &Env<'_>, run: impl FnOnce(&MenuView<'_>) -> R) -> R {
             .map(|chord| menu_model::accelerator(*chord))
     };
     let checked = |spec: &crate::commands::CommandSpec| {
-        dispatch::checked(spec, env.state, env.active, env.focus_mode)
+        dispatch::checked(
+            spec,
+            env.state,
+            env.active,
+            env.focus_mode,
+            &env.canvas.view,
+        )
     };
     let items = |spec: &crate::commands::CommandSpec| lists.items(spec.id);
     run(&MenuView {
