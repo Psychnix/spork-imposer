@@ -5,9 +5,20 @@
 use std::path::Path;
 use std::time::Instant;
 
+use egui::{Color32, Shape};
+use spork_canvas::{Arrangement, Panel, ScreenSize, SideMode, Viewport};
+use spork_geom::{DecimalStyle, Side, Unit};
+use spork_i18n::Lang;
+use spork_model::layout::SlotKey;
 use spork_session::{Recording, Request, Response, Slice, SliceData, ViewState};
 
+use super::colours::Colours;
+use super::paint::{self, Ctx, Shown, SideData};
+use super::scenes::{self, Scenes};
+use super::window::Overlays;
+use crate::design::tokens::{self, Look};
 use crate::session::{Entry, SliceStore};
+use crate::texts::Texts;
 
 /// A recording of `fixtures/mock-session`.
 pub(crate) fn recording(name: &str) -> Recording {
@@ -61,4 +72,202 @@ pub(crate) fn store_of(name: &str) -> (SliceStore, ViewState) {
         }
     }
     (store, view)
+}
+
+/// What a drawn side looks like in shapes.
+pub(crate) struct Drawn {
+    /// The shapes in the order they were added.
+    pub shapes: Vec<Shape>,
+}
+
+/// How a side is drawn in a test.
+pub(crate) struct Setup<'a> {
+    /// The recording.
+    pub name: &'a str,
+    /// Overlays.
+    pub overlays: Overlays,
+    /// Which side.
+    pub side: Side,
+    /// The side is drawn faint.
+    pub faded: bool,
+    /// Selected slots.
+    pub selection: Vec<SlotKey>,
+    /// A drawing for each placement of the side, if any.
+    pub drawings: Vec<Option<crate::render::service::Drawing>>,
+    /// The files of all sources are missing.
+    pub missing: bool,
+}
+
+impl<'a> Setup<'a> {
+    /// The front of `name` with the overlays of `overlays`.
+    pub(crate) fn new(name: &'a str, overlays: Overlays) -> Self {
+        Self {
+            name,
+            overlays,
+            side: Side::Front,
+            faded: false,
+            selection: Vec::new(),
+            drawings: Vec::new(),
+            missing: false,
+        }
+    }
+
+    /// Draws the side into an egui context and returns what was added.
+    pub(crate) fn draw(&self) -> Drawn {
+        let (store, view) = store_of(self.name);
+        let loaded = scenes::load(&store, &view).expect("the recording has a sheet");
+        let mut scenes = Scenes::default();
+        scenes.update(&loaded);
+        let scene = scenes.scene(self.side).expect("the side exists");
+        let surface = match self.side {
+            Side::Front => &loaded.sheet.front,
+            Side::Back => loaded.sheet.back.as_ref().expect("a back"),
+        };
+        let tokens = tokens::tokens(Look::Light, tokens::default_accent(Look::Light));
+        let colours = Colours::default();
+        let texts = Texts::new(Lang::De);
+        let ectx = egui::Context::default();
+        crate::design::fonts::install(&ectx);
+        let shown: Vec<Option<Shown<'_>>> = surface
+            .placements
+            .iter()
+            .enumerate()
+            .map(|(i, _)| {
+                if self.missing {
+                    return Some(Shown::Missing);
+                }
+                let drawing = self.drawings.get(i).and_then(Option::as_ref)?;
+                Some(Shown::Image {
+                    drawing,
+                    image: paint::PageImage {
+                        rect: spork_geom::Rect::new(0.0, 0.0, 100.0, 100.0),
+                        to_raw: spork_geom::Transform::IDENTITY,
+                    },
+                })
+            })
+            .collect();
+        let names = |_: spork_model::SourceId| Some("Brosch\u{fc}re.pdf".to_owned());
+        let mut shapes = Vec::new();
+        let mut output = ectx.run_ui(egui::RawInput::default(), |ui| {
+            let size = ScreenSize::new(800.0, 600.0);
+            let mut viewport = Viewport::new(size);
+            let arrangement = Arrangement::new(
+                loaded.sheet.paper_rect,
+                loaded.sheet.work_style,
+                loaded.sheet.back.is_some(),
+                SideMode::Front,
+                size,
+                24.0,
+            );
+            viewport.fit(arrangement.bounds, 24.0);
+            let ctx = Ctx {
+                painter: ui.painter(),
+                viewport,
+                origin: egui::Pos2::ZERO,
+                tokens: &tokens,
+                colours: &colours,
+                overlays: self.overlays,
+                unit: Unit::Mm,
+                decimal: DecimalStyle::Point,
+                texts: &texts,
+            };
+            let mut panel = arrangement.panels[0];
+            panel.faded = self.faded;
+            let panel: Panel = panel;
+            paint::side(
+                &ctx,
+                &SideData {
+                    sheet: loaded.sheet,
+                    layout: loaded.layout,
+                    surface,
+                    scene,
+                    panel,
+                    issues: loaded.issues,
+                    names: &names,
+                    shown: &shown,
+                    selection: &self.selection,
+                },
+            );
+        });
+        // The textures of the fonts are not uploaded in a test.
+        output.textures_delta.clear();
+        for clipped in std::mem::take(&mut output.shapes) {
+            shapes.push(clipped.shape);
+        }
+        Drawn { shapes }
+    }
+}
+
+impl Drawn {
+    /// Every stroke or fill colour of every shape, flattened.
+    pub(crate) fn colours(&self) -> Vec<Color32> {
+        let mut out = Vec::new();
+        for shape in &self.shapes {
+            collect(shape, &mut out);
+        }
+        out
+    }
+
+    /// Whether a shape of `colour` was drawn.
+    pub(crate) fn has(&self, colour: Color32) -> bool {
+        self.colours().contains(&colour)
+    }
+
+    /// How many meshes with a texture (page image pieces) there are.
+    pub(crate) fn meshes(&self) -> usize {
+        let mut n = 0;
+        for shape in &self.shapes {
+            count_meshes(shape, &mut n);
+        }
+        n
+    }
+
+    /// The texts drawn, in order.
+    pub(crate) fn texts(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for shape in &self.shapes {
+            collect_texts(shape, &mut out);
+        }
+        out
+    }
+}
+
+fn collect(shape: &Shape, out: &mut Vec<Color32>) {
+    match shape {
+        Shape::Vec(v) => v.iter().for_each(|s| collect(s, out)),
+        Shape::LineSegment { stroke, .. } => out.push(stroke.color),
+        Shape::Path(p) => {
+            out.push(p.fill);
+            if let egui::epaint::ColorMode::Solid(c) = p.stroke.color {
+                out.push(c);
+            }
+        }
+        Shape::Rect(r) => {
+            out.push(r.fill);
+            out.push(r.stroke.color);
+        }
+        Shape::Circle(c) => {
+            out.push(c.fill);
+            out.push(c.stroke.color);
+        }
+        Shape::Mesh(m) => out.extend(m.vertices.iter().map(|v| v.color)),
+        _ => {}
+    }
+}
+
+fn count_meshes(shape: &Shape, n: &mut usize) {
+    match shape {
+        Shape::Vec(v) => v.iter().for_each(|s| count_meshes(s, n)),
+        // The text of the fonts is on texture 0; the images of pages are on others.
+        Shape::Mesh(m) if m.texture_id != egui::TextureId::Managed(0) => *n += 1,
+        _ => {}
+    }
+}
+
+fn collect_texts(shape: &Shape, out: &mut Vec<String>) {
+    match shape {
+        Shape::Vec(v) => v.iter().for_each(|s| collect_texts(s, out)),
+        Shape::Text(t) => out.push(t.galley.text().to_owned()),
+        _ => {}
+    }
 }

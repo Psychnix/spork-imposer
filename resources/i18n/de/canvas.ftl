@@ -24,3 +24,6 @@ canvas-placeholder = Platzhalter
 canvas-source-missing = Quelle fehlt
 canvas-render-failed = Seite { $page } von { $file } konnte nicht gerendert werden
 canvas-render-unavailable = Seitenbilder nicht verfügbar
+
+# Folio und Quellseite am Fuß eines Nutzens (Spec canvas 4.1).
+canvas-folio-source = { $folio } · { $file } S. { $page }

@@ -24,3 +24,6 @@ canvas-placeholder = Placeholder
 canvas-source-missing = Source missing
 canvas-render-failed = Page { $page } of { $file } could not be rendered
 canvas-render-unavailable = Page images unavailable
+
+# Folio and source page at the foot of a page (spec canvas 4.1).
+canvas-folio-source = { $folio } · { $file } p. { $page }

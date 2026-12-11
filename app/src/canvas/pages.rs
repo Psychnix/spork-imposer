@@ -1,0 +1,492 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The pages of a sheet as the tile service needs them (spec `canvas.md` 3.2): which page of
+//! which file each placement shows, how large its image must be on the screen and which part of
+//! it is visible. The result of a frame is mapped back to the placements for the painter.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use spork_canvas::{Panel, Viewport};
+use spork_geom::{Point, Rect};
+use spork_model::SourceId;
+use spork_model::analysis::SourceMeta;
+use spork_model::imposed::{Placement, SourcePage, Surface};
+use spork_model::job::{SourceDoc, SourceKind, SourceStatus};
+use spork_session::{Slice, SliceData};
+
+use super::paint::{PageImage, Shown};
+use super::scenes::Loaded;
+use crate::render::key::Sha;
+use crate::render::level;
+use crate::render::service::{Drawing, Frame, PageInfo, Region, Visible};
+use crate::session::SliceStore;
+
+/// The slices a window needs besides the sheet: the sources and, for each source on the sheet,
+/// its analysis (page boxes).
+#[must_use]
+pub fn slices_for(loaded: &Loaded<'_>) -> Vec<Slice> {
+    let mut sources: Vec<SourceId> = Vec::new();
+    for surface in std::iter::once(&loaded.sheet.front).chain(loaded.sheet.back.as_ref()) {
+        for placement in &surface.placements {
+            if let Some(page) = placement.source
+                && !sources.contains(&page.source)
+            {
+                sources.push(page.source);
+            }
+        }
+    }
+    std::iter::once(Slice::Sources)
+        .chain(sources.into_iter().map(|source| Slice::Analysis { source }))
+        .collect()
+}
+
+/// The files and the page boxes of the sources on the sheet.
+#[derive(Debug)]
+pub struct Pages<'a> {
+    sources: &'a [SourceDoc],
+    metas: HashMap<SourceId, &'a SourceMeta>,
+    infos: HashMap<(SourceId, u32), Arc<PageInfo>>,
+}
+
+impl<'a> Pages<'a> {
+    /// What the store holds about the sources.
+    #[must_use]
+    pub fn new(store: &'a SliceStore, loaded: &Loaded<'_>) -> Self {
+        let sources = match store.get(&Slice::Sources).and_then(|e| e.data.as_ref()) {
+            Some(SliceData::Sources { sources }) => sources.as_slice(),
+            _ => &[],
+        };
+        let mut metas = HashMap::new();
+        for slice in slices_for(loaded) {
+            let Slice::Analysis { source } = slice else {
+                continue;
+            };
+            if let Some(entry) = store.get(&Slice::Analysis { source })
+                && let Some(SliceData::Analysis { meta, .. }) = &entry.data
+            {
+                metas.insert(source, &**meta);
+            }
+        }
+        Self {
+            sources,
+            metas,
+            infos: HashMap::new(),
+        }
+    }
+
+    /// The file of a source.
+    #[must_use]
+    pub fn source(&self, id: SourceId) -> Option<&'a SourceDoc> {
+        self.sources.iter().find(|s| s.id == id)
+    }
+
+    /// The name of the file of a source, for the labels.
+    #[must_use]
+    pub fn file_name(&self, id: SourceId) -> Option<String> {
+        let doc = self.source(id)?;
+        let path = doc.path_rel.as_deref().unwrap_or(&doc.path_abs);
+        std::path::Path::new(path)
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+    }
+
+    /// Where the image of a source page lies, once its analysis is there.
+    #[must_use]
+    pub fn image(&self, page: SourcePage) -> Option<PageImage> {
+        let meta = self.metas.get(&page.source)?;
+        let boxes = meta.pages.get(page.page_index as usize)?.boxes;
+        let effective = boxes.effective();
+        Some(PageImage {
+            rect: effective.crop,
+            // `effective` only uses a positive user unit, so the inverse exists.
+            to_raw: effective
+                .to_page
+                .inverse()
+                .unwrap_or(spork_geom::Transform::IDENTITY),
+        })
+    }
+
+    /// The request for a page of a PDF source that exists and can be read.
+    fn info(&mut self, page: SourcePage) -> Option<Arc<PageInfo>> {
+        if let Some(info) = self.infos.get(&(page.source, page.page_index)) {
+            return Some(Arc::clone(info));
+        }
+        let doc = self.source(page.source)?;
+        if doc.kind != SourceKind::Pdf || doc.status == SourceStatus::Missing {
+            return None;
+        }
+        let image = self.image(page)?;
+        let info = Arc::new(PageInfo {
+            source: Sha::new(&doc.sha256)?,
+            path: doc.path_abs.clone().into(),
+            // The password comes from the keychain and is added by the session client (M12).
+            password: None,
+            index: page.page_index,
+            size_pt: (image.rect.width() as f32, image.rect.height() as f32),
+        });
+        self.infos
+            .insert((page.source, page.page_index), Arc::clone(&info));
+        Some(info)
+    }
+
+    /// Whether the file of a placement's source is missing.
+    fn missing(&self, placement: &Placement) -> bool {
+        placement
+            .source
+            .and_then(|page| self.source(page.source))
+            .is_some_and(|doc| doc.status == SourceStatus::Missing)
+    }
+}
+
+/// Which placement a visible page of the frame belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct At {
+    /// Index of the side in the list of panels.
+    pub side: usize,
+    /// Index in `surface.placements`.
+    pub placement: usize,
+}
+
+/// What a window asks of the tile service in one frame.
+#[derive(Clone, Debug, Default)]
+pub struct Wanted {
+    /// The pages on the screen.
+    pub frame: Frame,
+    /// For each entry of `frame.visible`, its placement.
+    pub at: Vec<At>,
+}
+
+/// The part of the page image that is on the screen, from the top left in fractions; `None`
+/// when none is.
+fn visible_region(to_world: spork_geom::Transform, rect: Rect, visible: Rect) -> Option<Region> {
+    let inverse = to_world.inverse()?;
+    let r = inverse.apply_rect(visible);
+    let (w, h) = (rect.width(), rect.height());
+    if w <= 0.0 || h <= 0.0 {
+        return None;
+    }
+    let region = Region {
+        x0: ((r.x0 - rect.x0) / w).max(0.0),
+        y0: ((rect.y1 - r.y1) / h).max(0.0),
+        x1: ((r.x1 - rect.x0) / w).min(1.0),
+        y1: ((rect.y1 - r.y0) / h).min(1.0),
+    };
+    (region.x1 > region.x0 && region.y1 > region.y0).then_some(region)
+}
+
+/// The pages of `sides` that are on the screen, with the size each needs. A page that is out of
+/// view or whose analysis has not arrived is left out.
+#[must_use]
+pub fn wanted(
+    pages: &mut Pages<'_>,
+    sides: &[(Panel, &Surface)],
+    viewport: &Viewport,
+    pixels_per_point: f32,
+) -> Wanted {
+    let mut out = Wanted::default();
+    let visible = viewport.visible();
+    let centre = viewport.size.center();
+    for (side, (panel, surface)) in sides.iter().enumerate() {
+        for (index, placement) in surface.placements.iter().enumerate() {
+            let Some(source) = placement.source else {
+                continue;
+            };
+            let Some(info) = pages.info(source) else {
+                continue;
+            };
+            let Some(image) = pages.image(source) else {
+                continue;
+            };
+            let to_world = image.to_raw.then(placement.ctm).then(panel.transform);
+            let Some(region) = visible_region(to_world, image.rect, visible) else {
+                continue;
+            };
+            let origin = to_world.apply(Point::new(image.rect.x0, image.rect.y0));
+            let along_x = to_world.apply(Point::new(image.rect.x0 + 1.0, image.rect.y0));
+            let scale = (along_x.x - origin.x).hypot(along_x.y - origin.y);
+            let longest = f64::from(info.size_pt.0.max(info.size_pt.1));
+            let needed =
+                level::needed_edge(longest, scale, viewport.zoom, f64::from(pixels_per_point));
+            let middle = to_world.apply(image.rect.center());
+            let on_screen = viewport.to_screen(middle);
+            out.frame.visible.push(Visible {
+                page: info,
+                needed_edge: needed,
+                region,
+                distance: on_screen.distance(centre),
+            });
+            out.at.push(At {
+                side,
+                placement: index,
+            });
+        }
+    }
+    out
+}
+
+/// What each placement of each side shows, from the answer of the tile service for `wanted`
+/// (`drawings` in the order of `wanted.frame.visible`).
+#[must_use]
+pub fn shown<'a>(
+    pages: &Pages<'_>,
+    sides: &[(Panel, &Surface)],
+    wanted: &Wanted,
+    drawings: &'a [Drawing],
+) -> Vec<Vec<Option<Shown<'a>>>> {
+    let mut out: Vec<Vec<Option<Shown<'a>>>> = sides
+        .iter()
+        .map(|(_, surface)| vec![None; surface.placements.len()])
+        .collect();
+    for (side, (_, surface)) in sides.iter().enumerate() {
+        for (index, placement) in surface.placements.iter().enumerate() {
+            if pages.missing(placement) {
+                out[side][index] = Some(Shown::Missing);
+            }
+        }
+    }
+    for (at, drawing) in wanted.at.iter().zip(drawings) {
+        let Some(placement) = sides
+            .get(at.side)
+            .and_then(|(_, s)| s.placements.get(at.placement))
+        else {
+            continue;
+        };
+        let Some(image) = placement.source.and_then(|page| pages.image(page)) else {
+            continue;
+        };
+        out[at.side][at.placement] = Some(Shown::Image { drawing, image });
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use spork_canvas::{Arrangement, ScreenSize, SideMode};
+    use spork_geom::PageBoxes;
+    use spork_model::analysis::PageMeta;
+    use spork_session::ViewState;
+
+    use super::*;
+    use crate::canvas::scenes;
+    use crate::canvas::testing::store_of;
+    use crate::render::service::Status;
+
+    /// The booklet with the analysis of its one source: 16 pages of A5.
+    fn booklet() -> (SliceStore, ViewState) {
+        let (mut store, view) = store_of("booklet-saddle-16");
+        let source = match store.get(&Slice::Sources).and_then(|e| e.data.as_ref()) {
+            Some(SliceData::Sources { sources }) => sources[0].id,
+            _ => panic!("sources"),
+        };
+        let a5 = Rect::new(0.0, 0.0, 419.53, 595.28);
+        let meta = SourceMeta {
+            pdf_version: "1.7".into(),
+            pages: (0..16)
+                .map(|_| PageMeta {
+                    boxes: PageBoxes::media_only(a5),
+                    spot_colors: Vec::new(),
+                    objects: None,
+                })
+                .collect(),
+            spot_colors: Vec::new(),
+            spot_alternates: Vec::new(),
+            image: None,
+        };
+        let slice = Slice::Analysis { source };
+        store.want(&slice, std::time::Instant::now());
+        let revision = store.highest_revision();
+        store.apply(
+            &slice,
+            Ok((
+                revision,
+                SliceData::Analysis {
+                    source,
+                    meta: Box::new(meta),
+                    report: Box::default(),
+                },
+            )),
+        );
+        (store, view)
+    }
+
+    fn setup() -> (SliceStore, ViewState, Viewport) {
+        let (store, view) = booklet();
+        let loaded = scenes::load(&store, &view).unwrap();
+        let size = ScreenSize::new(800.0, 600.0);
+        let arrangement = Arrangement::new(
+            loaded.sheet.paper_rect,
+            loaded.sheet.work_style,
+            true,
+            SideMode::Front,
+            size,
+            24.0,
+        );
+        let mut viewport = Viewport::new(size);
+        viewport.fit(arrangement.bounds, 24.0);
+        (store, view, viewport)
+    }
+
+    #[test]
+    fn a_window_also_asks_for_the_sources_and_their_analyses() {
+        let (store, view) = booklet();
+        let loaded = scenes::load(&store, &view).unwrap();
+        let slices = slices_for(&loaded);
+        assert_eq!(slices[0], Slice::Sources);
+        assert_eq!(slices.len(), 2, "one source on the sheet: {slices:?}");
+        assert!(matches!(slices[1], Slice::Analysis { .. }));
+    }
+
+    #[test]
+    fn every_page_on_the_screen_is_asked_for_once_with_the_edge_it_needs() {
+        let (store, view, viewport) = setup();
+        let loaded = scenes::load(&store, &view).unwrap();
+        let mut pages = Pages::new(&store, &loaded);
+        let panel = Panel {
+            side: spork_geom::Side::Front,
+            transform: spork_geom::Transform::IDENTITY,
+            faded: false,
+        };
+        let sides = [(panel, &loaded.sheet.front)];
+        let wanted = wanted(&mut pages, &sides, &viewport, 1.0);
+        assert_eq!(wanted.frame.visible.len(), 4);
+        assert_eq!(wanted.at.len(), 4);
+        // The sheet is fitted to 800 × 600 px, so an A5 page is a few hundred pixels long.
+        for visible in &wanted.frame.visible {
+            assert!(
+                (100.0..800.0).contains(&visible.needed_edge),
+                "{}",
+                visible.needed_edge
+            );
+            assert_eq!(visible.region, Region::WHOLE);
+        }
+        // Twice the screen factor, twice the edge.
+        let twice = super::wanted(&mut pages, &sides, &viewport, 2.0);
+        let first = wanted.frame.visible[0].needed_edge;
+        assert!((twice.frame.visible[0].needed_edge - 2.0 * first).abs() < 1e-6);
+    }
+
+    #[test]
+    fn zooming_in_asks_for_a_larger_edge_and_only_the_visible_part() {
+        let (store, view, mut viewport) = setup();
+        let loaded = scenes::load(&store, &view).unwrap();
+        let mut pages = Pages::new(&store, &loaded);
+        let panel = Panel {
+            side: spork_geom::Side::Front,
+            transform: spork_geom::Transform::IDENTITY,
+            faded: false,
+        };
+        let sides = [(panel, &loaded.sheet.front)];
+        let before = wanted(&mut pages, &sides, &viewport, 1.0);
+        let anchor = viewport.size.center();
+        viewport.zoom_at(viewport.zoom * 8.0, anchor);
+        let after = wanted(&mut pages, &sides, &viewport, 1.0);
+        assert!(after.frame.visible.len() <= before.frame.visible.len());
+        let page = &after.frame.visible[0];
+        assert!(page.needed_edge > before.frame.visible[0].needed_edge * 4.0);
+        // The middle of the sheet is zoomed in on: every page is cut at an edge.
+        assert!(
+            after
+                .frame
+                .visible
+                .iter()
+                .all(|v| v.region != Region::WHOLE),
+            "{:?}",
+            after
+                .frame
+                .visible
+                .iter()
+                .map(|v| v.region)
+                .collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn a_page_without_analysis_or_with_a_missing_file_is_not_asked_for() {
+        let (store, view) = store_of("booklet-saddle-16");
+        let loaded = scenes::load(&store, &view).unwrap();
+        let mut pages = Pages::new(&store, &loaded);
+        let panel = Panel {
+            side: spork_geom::Side::Front,
+            transform: spork_geom::Transform::IDENTITY,
+            faded: false,
+        };
+        let sides = [(panel, &loaded.sheet.front)];
+        let (_, _, viewport) = setup();
+        // The recording has no analysis: nothing to ask, nothing to show yet.
+        let none = wanted(&mut pages, &sides, &viewport, 1.0);
+        assert!(none.frame.visible.is_empty());
+        let drawings: Vec<Drawing> = Vec::new();
+        let shown = shown(&pages, &sides, &none, &drawings);
+        assert!(shown[0].iter().all(Option::is_none));
+    }
+
+    #[test]
+    fn the_answer_of_the_service_goes_back_to_the_right_placement() {
+        let (store, view, viewport) = setup();
+        let loaded = scenes::load(&store, &view).unwrap();
+        let mut pages = Pages::new(&store, &loaded);
+        let panel = Panel {
+            side: spork_geom::Side::Front,
+            transform: spork_geom::Transform::IDENTITY,
+            faded: false,
+        };
+        let sides = [(panel, &loaded.sheet.front)];
+        let asked = wanted(&mut pages, &sides, &viewport, 1.0);
+        let drawings: Vec<Drawing> = (0..asked.at.len())
+            .map(|i| Drawing {
+                pieces: Vec::new(),
+                status: if i == 2 {
+                    Status::Failed(crate::render::pool::Failure::Crashed)
+                } else {
+                    Status::Loading
+                },
+            })
+            .collect();
+        let shown = shown(&pages, &sides, &asked, &drawings);
+        for (i, at) in asked.at.iter().enumerate() {
+            match shown[at.side][at.placement] {
+                Some(Shown::Image { drawing, .. }) => assert_eq!(drawing, &drawings[i]),
+                other => panic!("{other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_missing_file_is_shown_as_missing_and_never_asked_for() {
+        let (mut store, view, viewport) = setup();
+        let sources = match store.get(&Slice::Sources).and_then(|e| e.data.clone()) {
+            Some(SliceData::Sources { mut sources }) => {
+                sources[0].status = SourceStatus::Missing;
+                sources
+            }
+            _ => panic!("sources"),
+        };
+        let revision = store.highest_revision();
+        store.apply(
+            &Slice::Sources,
+            Ok((revision, SliceData::Sources { sources })),
+        );
+        let loaded = scenes::load(&store, &view).unwrap();
+        let mut pages = Pages::new(&store, &loaded);
+        let panel = Panel {
+            side: spork_geom::Side::Front,
+            transform: spork_geom::Transform::IDENTITY,
+            faded: false,
+        };
+        let sides = [(panel, &loaded.sheet.front)];
+        let asked = wanted(&mut pages, &sides, &viewport, 1.0);
+        assert!(asked.frame.visible.is_empty());
+        let shown = shown(&pages, &sides, &asked, &[]);
+        assert!(shown[0].iter().all(|s| matches!(s, Some(Shown::Missing))));
+    }
+
+    #[test]
+    fn the_file_name_is_the_last_part_of_the_path() {
+        let (store, view) = booklet();
+        let loaded = scenes::load(&store, &view).unwrap();
+        let pages = Pages::new(&store, &loaded);
+        let id = pages.sources[0].id;
+        assert_eq!(pages.file_name(id).as_deref(), Some("source.pdf"));
+    }
+}
