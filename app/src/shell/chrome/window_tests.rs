@@ -287,6 +287,184 @@ fn windows_doc() -> DocId {
     DocId(1)
 }
 
+/// The window of `key` in a harness that reports the viewport of the window, as the window system
+/// does, so what depends on the viewport behaves as it does in the application.
+fn own_window(shell: Shell, key: Key) -> Harness<'static, Shell> {
+    let viewport = key.viewport();
+    let mut h = Harness::builder()
+        .with_size(vec2(520.0, 420.0))
+        .with_context_setup(design::fonts::install)
+        .build_ui_state(
+            move |ui, shell: &mut Shell| shell.window_ui(ui, &key),
+            shell,
+        );
+    h.input_mut().viewport_id = viewport;
+    h.input_mut().viewports.entry(viewport).or_default();
+    h.run_steps(6);
+    h
+}
+
+/// What a keyboard reports on Linux: Ctrl, which egui also counts as the command key.
+fn ctrl() -> egui::Modifiers {
+    egui::Modifiers {
+        ctrl: true,
+        command: true,
+        ..egui::Modifiers::NONE
+    }
+}
+
+fn two_documents() -> Shell {
+    let docs = [
+        doc(1, Some("/jobs/booklet.spork"), false, false),
+        doc(2, Some("/jobs/second.spork"), false, false),
+    ];
+    harness(
+        shell_in(recording("booklet-saddle-16"), &docs, Lang::En, None),
+        wide(),
+    )
+    .into_state()
+}
+
+/// The text fields on the screen.
+fn fields(h: &Harness<'static, Shell>) -> usize {
+    h.query_all_by_role(Role::TextInput).count()
+}
+
+#[test]
+fn the_shortcuts_work_in_a_popout() {
+    let mut shell = framed(Lang::En);
+    let key = popout(&mut shell, PanelId::History);
+    let mut h = own_window(shell, key);
+    assert!(!h.state().focus_mode());
+    // `view.focus_mode` is Shift+Space.
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::Space);
+    h.run_steps(3);
+    assert!(h.state().focus_mode());
+}
+
+#[test]
+fn a_shortcut_in_a_further_window_acts_on_the_document_of_that_window() {
+    let mut shell = two_documents();
+    assert_eq!(shell.active(), Some(DocId(1)));
+    shell.second.push(Second::new(DocId(2), 2));
+    let key = Key::Second {
+        doc: DocId(2),
+        number: 2,
+    };
+    let mut h = own_window(shell, key);
+    // `window.workspace` "marks" is Ctrl+Alt+4.
+    let modifiers = egui::Modifiers {
+        alt: true,
+        ..ctrl()
+    };
+    h.key_press_modifiers(modifiers, egui::Key::Num4);
+    h.run_steps(3);
+    let shell = h.state();
+    assert_eq!(
+        shell.workspace_of.get(&DocId(2)).map(String::as_str),
+        Some("marks")
+    );
+    assert_eq!(
+        shell.workspace_of.get(&DocId(1)).map(String::as_str),
+        Some(workspaces::DEFAULT),
+        "the document of the main window is left alone"
+    );
+    assert_eq!(shell.active(), Some(DocId(1)), "and so is its tab");
+}
+
+#[test]
+fn the_palette_opens_in_the_window_that_asked_for_it() {
+    let mut shell = framed(Lang::En);
+    let key = popout(&mut shell, PanelId::History);
+    let mut h = own_window(shell, key.clone());
+    let without = fields(&h);
+    h.key_press_modifiers(ctrl(), egui::Key::K);
+    h.run_steps(4);
+    assert!(h.state().palette().is_open());
+    assert_eq!(h.state().overlay, key.viewport());
+    assert_eq!(fields(&h), without + 1, "the search field of the palette");
+    // Escape closes it there.
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    assert!(!h.state().palette().is_open());
+    assert_eq!(fields(&h), without);
+}
+
+#[test]
+fn the_main_window_leaves_the_palette_to_the_window_that_has_it() {
+    let mut shell = framed(Lang::En);
+    let key = popout(&mut shell, PanelId::History);
+    let mut h = harness(shell, wide());
+    let without = fields(&h);
+    h.state_mut().palette.open();
+    h.state_mut().overlay = key.viewport();
+    h.run_steps(4);
+    assert_eq!(fields(&h), without, "the palette is in the other window");
+    h.state_mut().overlay = ViewportId::ROOT;
+    h.run_steps(4);
+    assert_eq!(fields(&h), without + 1);
+}
+
+#[test]
+fn the_palette_comes_back_to_the_main_window_with_the_window_it_was_in() {
+    let mut shell = framed(Lang::En);
+    let key = popout(&mut shell, PanelId::History);
+    let mut h = own_window(shell, key.clone());
+    h.key_press_modifiers(ctrl(), egui::Key::K);
+    h.run_steps(3);
+    assert_eq!(h.state().overlay, key.viewport());
+    h.input_mut()
+        .viewports
+        .entry(key.viewport())
+        .or_default()
+        .events
+        .push(ViewportEvent::Close);
+    h.run_steps(2);
+    assert_eq!(h.state().overlay, ViewportId::ROOT);
+    assert!(
+        h.state().palette().is_open(),
+        "it stays open, in the main window"
+    );
+}
+
+#[test]
+fn the_palette_does_not_wait_in_a_window_that_is_not_shown_any_more() {
+    let mut shell = framed(Lang::En);
+    popout(&mut shell, PanelId::History);
+    // The window of a popout of another workspace, which is not shown.
+    let gone = Key::Popout {
+        workspace: "marks".to_owned(),
+        panel: PanelId::History,
+    };
+    shell.overlay = gone.viewport();
+    shell.palette.open();
+    shell.plans();
+    assert_eq!(shell.overlay, ViewportId::ROOT);
+}
+
+#[test]
+fn the_keys_a_panel_claims_belong_to_its_window() {
+    let ctx = Context::default();
+    let other = ViewportId::from_hash_of("another window");
+    let frame = |viewport: ViewportId, run: &mut dyn FnMut(&Context)| {
+        let mut input = egui::RawInput {
+            viewport_id: viewport,
+            ..egui::RawInput::default()
+        };
+        input.viewports.insert(viewport, ViewportInfo::default());
+        // Nothing of the frame is drawn: the textures it made are dropped on purpose.
+        ctx.run_ui(input, |ui| run(ui.ctx())).textures_delta.clear();
+    };
+    frame(ViewportId::ROOT, &mut |ctx| {
+        claim_key(ctx, egui::Key::Delete);
+    });
+    let mut seen = Vec::new();
+    frame(other, &mut |ctx| seen = take_claims(ctx));
+    assert!(seen.is_empty(), "{seen:?}");
+    frame(ViewportId::ROOT, &mut |ctx| seen = take_claims(ctx));
+    assert_eq!(seen, [egui::Key::Delete]);
+}
+
 #[test]
 fn further_windows_are_numbered_and_a_closed_number_is_free_again() {
     let mut h = harness(booklet(Lang::En), wide());

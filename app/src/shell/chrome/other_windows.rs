@@ -82,6 +82,8 @@ impl Shell {
             .retain(|key, _| wanted.iter().any(|(k, ..)| k == key));
         self.window_tab
             .retain(|key, _| wanted.iter().any(|(k, ..)| k == key));
+        // A window that went away with its workspace takes nothing with it.
+        self.overlay_follows_windows();
         plans
     }
 
@@ -95,8 +97,14 @@ impl Shell {
             return;
         }
         self.remember_place(&ctx, key);
+        // What is run in a further window of a document is run on that document.
+        let before = self.active;
+        if let Key::Second { doc, .. } = key {
+            self.active = Some(*doc);
+        }
         let facts = self.facts(&ctx);
         let mut out = Vec::new();
+        self.shortcut(&ctx, &facts, &mut out);
         match key {
             Key::Popout { workspace, panel } => {
                 self.popout_ui(ui, key, workspace, *panel, &facts, &mut out);
@@ -105,8 +113,16 @@ impl Shell {
                 self.second_ui(ui, *doc, *number, &facts, &mut out);
             }
         }
+        let t = design::current(&ctx);
+        self.overlays_ui(&ctx, &t, &facts, &mut out);
         for item in out {
             self.apply(&ctx, item, &facts);
+        }
+        // A command that chose another document (the tab of the main window) stays chosen.
+        if let Key::Second { doc, .. } = key
+            && self.active == Some(*doc)
+        {
+            self.active = before;
         }
     }
 
@@ -256,6 +272,37 @@ impl Shell {
         }
         self.opened.remove(key);
         self.window_tab.remove(key);
+        self.overlay_follows_windows();
+    }
+
+    /// The palette and the popover go back to the main window when the window they were shown in
+    /// is gone, so they are never open without being drawn.
+    fn overlay_follows_windows(&mut self) {
+        if self.overlay != ViewportId::ROOT
+            && !self
+                .wanted_keys()
+                .iter()
+                .any(|key| key.viewport() == self.overlay)
+        {
+            self.overlay = ViewportId::ROOT;
+        }
+    }
+
+    /// The windows of their own that are to be shown: the popouts of the workspace that is shown
+    /// and the further windows of the documents.
+    fn wanted_keys(&self) -> Vec<Key> {
+        let shown = self.workspace();
+        let popouts = self
+            .workspaces
+            .get(shown)
+            .into_iter()
+            .flat_map(|w| &w.windows)
+            .filter_map(|window| window.panels.first())
+            .map(|panel| Key::Popout {
+                workspace: shown.to_owned(),
+                panel: *panel,
+            });
+        popouts.chain(self.second.iter().map(Second::key)).collect()
     }
 
     /// Keeps where a popout is, so the next start opens it there.

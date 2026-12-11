@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use egui::{Color32, Context, Frame, Margin, Ui};
+use egui::{Color32, Context, Frame, Margin, Ui, ViewportId};
 use spork_i18n::Lang;
 use spork_model::Severity;
 use spork_session::{DocId, Request, Slice, SliceData, TaskId, ViewChange};
@@ -243,6 +243,8 @@ pub struct Shell {
     focus_mode: bool,
     /// The popover that asks for the name of a new workspace, while it is open.
     save_as: Option<save_as::State>,
+    /// The window the palette and the popover are shown in: the one a command asked for them in.
+    overlay: ViewportId,
     /// The areas of the last frame, for `F6`.
     areas: Areas,
     /// A widget that gets the keyboard focus as soon as it is on the screen.
@@ -295,6 +297,7 @@ impl Shell {
             workspace_of: BTreeMap::new(),
             focus_mode: false,
             save_as: None,
+            overlay: ViewportId::ROOT,
             areas: Areas::default(),
             pending_focus: None,
             second: Vec::new(),
@@ -434,12 +437,7 @@ impl Shell {
         self.settle_tool(&facts);
 
         let mut out = Vec::new();
-        let claimed = take_claims(&ctx);
-        if !self.palette.is_open()
-            && let Some(call) = self.keymap.poll_except(&ctx, facts.text_focus, &claimed)
-        {
-            out.push(Out::Run(call));
-        }
+        self.shortcut(&ctx, &facts, &mut out);
 
         let t = design::current(&ctx);
         let workspace_id = self.workspace().to_owned();
@@ -484,8 +482,7 @@ impl Shell {
         if let Some(found) = self.toasts.found() {
             self.areas.push(found);
         }
-        self.palette_ui(&ctx, &facts, &mut out);
-        self.save_as_ui(&ctx, &t);
+        self.overlays_ui(&ctx, &t, &facts, &mut out);
 
         for item in out {
             self.apply(&ctx, item, &facts);
@@ -632,6 +629,25 @@ impl Shell {
         }
     }
 
+    /// The shortcut pressed in this window becomes a command to run. The window that has the
+    /// keyboard focus gets the key presses, so every window of the shell looks for them itself.
+    fn shortcut(&self, ctx: &Context, facts: &Facts, out: &mut Vec<Out>) {
+        let claimed = take_claims(ctx);
+        if !self.palette.is_open()
+            && let Some(call) = self.keymap.poll_except(ctx, facts.text_focus, &claimed)
+        {
+            out.push(Out::Run(call));
+        }
+    }
+
+    /// The palette and the popover of the workspace name, in the window that asked for them.
+    fn overlays_ui(&mut self, ctx: &Context, t: &Tokens, facts: &Facts, out: &mut Vec<Out>) {
+        if self.overlay == ctx.viewport_id() {
+            self.palette_ui(ctx, facts, out);
+            self.save_as_ui(ctx, t);
+        }
+    }
+
     fn palette_ui(&mut self, ctx: &Context, facts: &Facts, out: &mut Vec<Out>) {
         if !self.palette.is_open() {
             return;
@@ -673,7 +689,10 @@ impl Shell {
     fn apply(&mut self, ctx: &Context, item: Out, facts: &Facts) {
         match item {
             Out::Run(call) => self.run_with(ctx, &call, facts),
-            Out::Search(text) => self.palette.open_with(&text),
+            Out::Search(text) => {
+                self.palette.open_with(&text);
+                self.show_overlays_in(ctx);
+            }
             Out::Activate(doc) => {
                 if self.tab_order.contains(&doc) {
                     self.active = Some(doc);
@@ -738,7 +757,10 @@ impl Shell {
 
     fn effect(&mut self, ctx: &Context, effect: Effect) {
         match effect {
-            Effect::OpenPalette => self.palette.open(),
+            Effect::OpenPalette => {
+                self.palette.open();
+                self.show_overlays_in(ctx);
+            }
             Effect::Workspace(id) => {
                 if let Some(doc) = self.active
                     && self.workspaces.contains(&id)
@@ -761,6 +783,7 @@ impl Shell {
                 let from = self.workspace().to_owned();
                 let name = self.workspaces.suggest_name(&from, &self.texts);
                 self.save_as = Some(save_as::State::new(from, name));
+                self.show_overlays_in(ctx);
             }
             Effect::ResetWorkspace => {
                 let id = self.workspace().to_owned();
@@ -782,6 +805,8 @@ impl Shell {
                     self.second.push(Second::new(doc, number));
                 }
             }
+            // The areas are those of the main window; a window of its own has none to cycle yet.
+            Effect::FocusArea { .. } if ctx.viewport_id() != ViewportId::ROOT => {}
             Effect::FocusArea { forward } => {
                 let from = self.areas.current(ctx);
                 if let Some(found) = self.areas.step(from, forward) {
@@ -795,6 +820,12 @@ impl Shell {
                 self.toasts.push(Kind::Info, text, None);
             }
         }
+    }
+
+    /// The palette and the popover are drawn in the window of `ctx` from now on.
+    fn show_overlays_in(&mut self, ctx: &Context) {
+        self.overlay = ctx.viewport_id();
+        ctx.request_repaint();
     }
 
     /// What a menu or button of a dock asked for.
@@ -943,15 +974,18 @@ fn must_replace(tool: spork_session::Tool, facts: &Facts, layout_pending: bool) 
 }
 
 /// Where the keys that panels handle themselves are kept between two frames.
-fn claims_id() -> egui::Id {
-    egui::Id::unique("shell-claimed-keys")
+fn claims_id(ctx: &Context) -> egui::Id {
+    // Each window has its own: the keys of one window are not the keys of another.
+    egui::Id::unique(("shell-claimed-keys", ctx.viewport_id()))
 }
 
 /// A panel calls this while it draws when it handles `key` itself (for example Delete on a
 /// selected task). The shortcuts of the next frame leave the key alone, so the panel sees it.
 pub fn claim_key(ctx: &Context, key: egui::Key) {
+    // The id is made before the lock on the data is taken: the context locks itself for it.
+    let id = claims_id(ctx);
     ctx.data_mut(|data| {
-        let keys = data.get_temp_mut_or_default::<Vec<egui::Key>>(claims_id());
+        let keys = data.get_temp_mut_or_default::<Vec<egui::Key>>(id);
         if !keys.contains(&key) {
             keys.push(key);
         }
@@ -960,7 +994,8 @@ pub fn claim_key(ctx: &Context, key: egui::Key) {
 
 /// The keys the panels claimed in the frame before; the claims start over every frame.
 fn take_claims(ctx: &Context) -> Vec<egui::Key> {
-    ctx.data_mut(|data| data.remove_temp::<Vec<egui::Key>>(claims_id()))
+    let id = claims_id(ctx);
+    ctx.data_mut(|data| data.remove_temp::<Vec<egui::Key>>(id))
         .unwrap_or_default()
 }
 
