@@ -30,6 +30,7 @@ use crate::commands::dispatch::{self, Ctx, Effect, Focus};
 use crate::commands::invocation::Invocation;
 use crate::commands::keymap::{Keymap, Os, Preset};
 use crate::commands::lists::ListSource;
+use crate::commands::menu_model::Native;
 use crate::commands::palette::{HitEnv, command_hits};
 use crate::commands::palette_ui::{Event, Palette};
 use crate::commands::registry::{self, CommandSpec};
@@ -151,8 +152,22 @@ pub struct Env<'a> {
     pub os: Os,
     /// The window has its own title bar (Windows, Linux).
     pub custom_title: bool,
+    /// The system draws the menu bar (macOS): the title row is left out.
+    pub native_menu: bool,
     /// The hot folder service: `None` when none is set up.
     pub hotfolder: Option<bool>,
+}
+
+/// What the shell and the menu bar of the system exchange (the bar itself is outside the shell:
+/// it belongs to the thread of the window).
+#[derive(Debug, Default)]
+struct NativeBar {
+    /// The system draws the menu bar.
+    on: bool,
+    /// The menus of the last frame.
+    model: Option<Native>,
+    /// Commands chosen in the menu bar, not run yet.
+    calls: Vec<Invocation>,
 }
 
 impl Env<'_> {
@@ -327,6 +342,8 @@ pub struct Shell {
     window_tab: HashMap<Key, usize>,
     focus: Focus,
     custom_title: bool,
+    /// The menu bar of the system is in use, and what it exchanges with the shell.
+    native: NativeBar,
     /// Finished tasks the user has been told about.
     told: HashSet<TaskId>,
     /// The tool the shell already asked to replace, so the request is sent once.
@@ -378,6 +395,7 @@ impl Shell {
             window_tab: HashMap::new(),
             focus: Focus::Canvas,
             custom_title: os != Os::Mac,
+            native: NativeBar::default(),
             told: HashSet::new(),
             settled: None,
             title: String::new(),
@@ -395,6 +413,26 @@ impl Shell {
     #[must_use]
     pub fn custom_title(&self) -> bool {
         self.custom_title
+    }
+
+    /// Tells the shell whether the system draws the menu bar (macOS): then the shell leaves the
+    /// title row out and hands the menus over as data ([`Shell::take_native_menus`]).
+    pub fn set_native_menu(&mut self, on: bool) {
+        self.native.on = on;
+        if !on {
+            self.native.model = None;
+        }
+    }
+
+    /// The menus of the last frame for the menu bar of the system; `None` when the system does
+    /// not draw it or nothing was drawn since the last call.
+    pub fn take_native_menus(&mut self) -> Option<Native> {
+        self.native.model.take()
+    }
+
+    /// Commands the user chose in the menu bar of the system; they run in the next frame.
+    pub fn run_native(&mut self, calls: impl IntoIterator<Item = Invocation>) {
+        self.native.calls.extend(calls);
     }
 
     /// The active document.
@@ -511,6 +549,7 @@ impl Shell {
 
         let mut out = Vec::new();
         self.shortcut(&ctx, &facts, &mut out);
+        out.extend(self.native.calls.drain(..).map(Out::Run));
 
         let t = design::current(&ctx);
         let workspace_id = self.workspace().to_owned();
@@ -533,8 +572,12 @@ impl Shell {
                 canvas: &self.canvas,
                 os: self.os,
                 custom_title: self.custom_title,
+                native_menu: self.native.on,
                 hotfolder: self.hotfolder,
             };
+            if self.native.on {
+                self.native.model = Some(titlebar::native_menus(&env));
+            }
             draw(
                 ui,
                 &env,
@@ -1385,14 +1428,17 @@ fn draw(
     let mut drawn = Drawn::default();
     let areas = &mut drawn.areas;
     let landmark = |ui: &mut Ui, area: Area| areas::landmark(ui, area, env.texts, t);
-    egui::Panel::top("shell-title")
-        .exact_size(chrome::HEADER)
-        .resizable(false)
-        .frame(bar(t.surface_1))
-        .show(ui, |ui| {
-            areas.push(landmark(ui, Area::Title));
-            titlebar::show(ui, env, out);
-        });
+    // With the menu bar of the system there is no title row (`shell.md` 2.3).
+    if !env.native_menu {
+        egui::Panel::top("shell-title")
+            .exact_size(chrome::HEADER)
+            .resizable(false)
+            .frame(bar(t.surface_1))
+            .show(ui, |ui| {
+                areas.push(landmark(ui, Area::Title));
+                titlebar::show(ui, env, out);
+            });
+    }
     egui::Panel::top("shell-documents")
         .exact_size(chrome::DOC_ROW)
         .resizable(false)

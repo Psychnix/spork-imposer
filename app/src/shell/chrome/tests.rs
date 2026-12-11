@@ -16,6 +16,7 @@ use spork_session::{
 };
 
 use super::*;
+use crate::commands::menu_model::{CommandItem, Item};
 
 pub(super) fn recording(name: &str) -> Recording {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -920,4 +921,116 @@ fn the_buttons_in_a_task_row_get_their_clicks() {
         .iter()
         .any(|t| t.text == "This request is not part of the recording.");
     assert!(sent, "{:?}", h.state().toasts().items());
+}
+
+/// The menus of the frame, as the menu bar of the system takes them.
+fn native_menus(h: &mut Harness<'static, Shell>) -> Native {
+    h.run_steps(2);
+    h.state_mut()
+        .take_native_menus()
+        .expect("the shell hands its menus over")
+}
+
+#[test]
+fn without_a_menu_bar_of_the_system_the_window_has_a_title_row_and_keeps_its_menus() {
+    let mut h = harness(booklet(Lang::En), wide());
+    assert!(h.state().areas().present().contains(&Area::Title));
+    h.run_steps(2);
+    assert!(h.state_mut().take_native_menus().is_none());
+}
+
+#[test]
+fn with_the_menu_bar_of_the_system_the_title_row_is_left_out() {
+    let mut shell = booklet(Lang::En);
+    shell.set_native_menu(true);
+    let h = harness(shell, wide());
+    let areas = h.state().areas().present();
+    assert!(!areas.contains(&Area::Title), "{areas:?}");
+    assert!(areas.contains(&Area::Documents), "{areas:?}");
+    // The egui menu bar is not drawn either.
+    assert!(h.query_by_label("File").is_none());
+}
+
+#[test]
+fn the_window_draws_its_own_menu_bar_again_when_the_system_cannot() {
+    let mut shell = booklet(Lang::En);
+    shell.set_native_menu(true);
+    let mut h = harness(shell, wide());
+    assert!(!h.state().areas().present().contains(&Area::Title));
+    h.state_mut().set_native_menu(false);
+    h.run_steps(3);
+    assert!(h.state().areas().present().contains(&Area::Title));
+    h.get_by_role_and_label(Role::Button, "File");
+}
+
+#[test]
+fn the_shell_hands_over_the_menus_of_the_job_with_what_can_run() {
+    let mut shell = booklet(Lang::En);
+    shell.set_native_menu(true);
+    let mut h = harness(shell, wide());
+    let menus = native_menus(&mut h);
+    let titles: Vec<_> = menus.menus.iter().map(|m| m.title.as_str()).collect();
+    assert_eq!(titles.first(), Some(&"File"));
+    assert_eq!(titles.last(), Some(&"Help"));
+    let app: Vec<_> = menus.app.iter().map(|c| c.id).collect();
+    assert_eq!(app, ["help.about", "file.settings", "file.quit"]);
+    let quit = menus.app.iter().find(|c| c.id == "file.quit").unwrap();
+    assert!(quit.enabled);
+    // The chord of the keymap is what the application menu shows and what its item reads.
+    assert_eq!(quit.shortcut.as_deref(), Some("Ctrl+Q"));
+    assert_eq!(quit.accelerator.as_deref(), Some("Cmd+Q"));
+    let about = menus.app.iter().find(|c| c.id == "help.about").unwrap();
+    assert_eq!(about.accelerator, None);
+}
+
+#[test]
+fn the_menus_follow_the_state_of_the_job() {
+    // With a document the job menu has what a start without a document greys out.
+    let enabled = |shell: Shell| {
+        let mut shell = shell;
+        shell.set_native_menu(true);
+        let mut h = harness(shell, wide());
+        let menus = native_menus(&mut h);
+        let mut found = Vec::new();
+        for top in &menus.menus {
+            collect_commands(&top.items, &mut found);
+        }
+        found
+            .into_iter()
+            .filter(|c| c.enabled)
+            .map(|c| c.id)
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    let with = enabled(booklet(Lang::En));
+    let without = enabled(nothing(Lang::En));
+    assert!(with.len() > without.len(), "{with:?} {without:?}");
+    assert!(with.contains("sheet.flip"), "{with:?}");
+    assert!(!without.contains("sheet.flip"), "{without:?}");
+}
+
+fn collect_commands<'a>(items: &'a [Item], out: &mut Vec<&'a CommandItem>) {
+    for item in items {
+        match item {
+            Item::Command(c) => out.push(c),
+            Item::Submenu { items, .. } => collect_commands(items, out),
+            Item::Placeholder(_) | Item::Separator => {}
+        }
+    }
+}
+
+#[test]
+fn a_command_chosen_in_the_menu_bar_of_the_system_runs_in_the_next_frame() {
+    let mut shell = booklet(Lang::En);
+    shell.set_native_menu(true);
+    let mut h = harness(shell, wide());
+    assert_eq!(workspace_toggled(&h, "Impose"), Some(Toggled::True));
+    h.state_mut().run_native([Invocation::with(
+        "window.workspace",
+        json!({ "id": "marks" }),
+    )]);
+    h.run_steps(3);
+    assert_eq!(workspace_toggled(&h, "Marks"), Some(Toggled::True));
+    // It ran once.
+    h.run_steps(3);
+    assert_eq!(workspace_toggled(&h, "Marks"), Some(Toggled::True));
 }

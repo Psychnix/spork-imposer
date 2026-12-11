@@ -107,6 +107,7 @@ fn harness(settings: Settings, group: Group) -> Harness<'static, Page> {
                     canvas: &canvas,
                     os: Os::Linux,
                     custom_title: false,
+                    native_menu: false,
                     hotfolder: None,
                 };
                 let mut out = Vec::new();

@@ -2,8 +2,8 @@
 
 //! The title bar (`docs/specs/ui/shell.md` 2.1 to 2.3): application mark, the menu bar built
 //! from the menu tree, a drag area and, where the window has no system decoration (Windows,
-//! Linux), the window buttons. On macOS the menu bar stays in this row until the native menu
-//! comes with M7e.
+//! Linux), the window buttons. macOS has no title row when the system draws the menu bar
+//! ([`native_menus`], `shell.md` 2.3); where it cannot, the bar stays in this row.
 
 use egui::{
     Align, CursorIcon, Layout, Pos2, Rect, Sense, Ui, Vec2, ViewportCommand,
@@ -15,6 +15,7 @@ use super::widgets::{self, Look};
 use crate::commands::dispatch;
 use crate::commands::invocation::Invocation;
 use crate::commands::menu_bar::{self, MenuView};
+use crate::commands::menu_model::{self, Native};
 use crate::design::icons::Icon;
 use crate::design::tokens::{chrome, radius, space};
 
@@ -59,29 +60,49 @@ fn mark(ui: &mut Ui, env: &Env<'_>) {
     ui.add_space(space::S2);
 }
 
-/// The menu bar. A command the user chose is returned.
-fn menu(ui: &mut Ui, env: &Env<'_>) -> Option<Invocation> {
+/// Builds what the menus read from the state of the shell and hands it to `run`.
+fn with_view<R>(env: &Env<'_>, run: impl FnOnce(&MenuView<'_>) -> R) -> R {
     let lists = env.lists();
     let status = |spec: &crate::commands::CommandSpec| dispatch::status(spec, env.facts);
     let shortcut = |spec: &crate::commands::CommandSpec| env.keymap.label(spec.id, env.texts);
+    let accelerator = |spec: &crate::commands::CommandSpec| {
+        env.keymap
+            .chords(spec.id)
+            .first()
+            .map(|chord| menu_model::accelerator(*chord))
+    };
     let checked = |spec: &crate::commands::CommandSpec| {
         dispatch::checked(spec, env.state, env.active, env.focus_mode)
     };
     let items = |spec: &crate::commands::CommandSpec| lists.items(spec.id);
-    let view = MenuView {
+    run(&MenuView {
         texts: env.texts,
         status: &status,
         shortcut: &shortcut,
+        accelerator: &accelerator,
         checked: &checked,
         items: &items,
         skip: &[],
-    };
-    // The bar needs room for its titles; without it the whole menu sits under one button.
-    if menu_bar::width(ui, &view) + MENU_RESERVE > ui.available_width() {
-        menu_bar::show_collapsed(ui, &view, &env.texts.get("ui-menu"))
-    } else {
-        menu_bar::show(ui, &view)
-    }
+    })
+}
+
+/// The menu bar. A command the user chose is returned.
+fn menu(ui: &mut Ui, env: &Env<'_>) -> Option<Invocation> {
+    with_view(env, |view| {
+        // The bar needs room for its titles; without it the whole menu sits under one button.
+        if menu_bar::width(ui, view) + MENU_RESERVE > ui.available_width() {
+            menu_bar::show_collapsed(ui, view, &env.texts.get("ui-menu"))
+        } else {
+            menu_bar::show(ui, view)
+        }
+    })
+}
+
+/// The menus for the menu bar of the system (macOS), from the same state and the same tree as
+/// the bar of the window.
+#[must_use]
+pub fn native_menus(env: &Env<'_>) -> Native {
+    with_view(env, menu_model::native)
 }
 
 /// The free part of the title bar moves the window; a double click maximises it.

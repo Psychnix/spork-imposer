@@ -206,6 +206,7 @@ impl Shell {
                 canvas: &self.canvas,
                 os: self.os,
                 custom_title: false,
+                native_menu: false,
                 hotfolder: self.hotfolder,
             };
             egui::CentralPanel::default()
@@ -271,6 +272,7 @@ impl Shell {
                 canvas: &self.canvas,
                 os: self.os,
                 custom_title: false,
+                native_menu: false,
                 hotfolder: self.hotfolder,
             };
             let mut actions = Vec::new();

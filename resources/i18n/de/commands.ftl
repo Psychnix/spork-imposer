@@ -576,6 +576,12 @@ menu-help = Hilfe
 menu-tool = Werkzeug
 menu-canvas = Canvas
 
+# Einträge des Programmmenüs von macOS, die das System ausführt
+menu-app-services = Dienste
+menu-app-hide = Spork Imposer ausblenden
+menu-app-hide-others = Andere ausblenden
+menu-app-show-all = Alle einblenden
+
 # Untermenüs ohne eigenen Befehl
 menu-export-proof = Proof exportieren
 menu-export-data = Daten exportieren
