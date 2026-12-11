@@ -38,6 +38,8 @@ pub(super) struct State {
     search: String,
     /// The command whose shortcut is being recorded.
     capture: Option<String>,
+    /// Whether the section was drawn in this frame; the page clears it for the next one.
+    seen: bool,
     /// A recorded shortcut that another command has.
     conflict: Option<Conflict>,
     /// A recorded shortcut the system keeps, with the command it was meant for.
@@ -46,6 +48,16 @@ pub(super) struct State {
     path: String,
     /// What the last export or import said.
     note: Option<Note>,
+}
+
+impl State {
+    /// The end of a frame of the page: a recording does not outlive the table, whose keys are only
+    /// its own while it shows.
+    pub(super) fn frame_done(&mut self) {
+        if !std::mem::take(&mut self.seen) {
+            self.capture = None;
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -99,6 +111,7 @@ pub(super) fn show(ui: &mut Ui, cx: &mut Cx<'_, '_>) {
         return;
     }
     let mut st = std::mem::take(&mut cx.sections.shortcuts);
+    st.seen = true;
     let mut edit = None;
     preset(ui, cx, &mut edit);
     ui.add_space(space::S2);
@@ -351,6 +364,8 @@ fn one(
                 st.capture = Some(call.to_owned());
                 st.conflict = None;
                 st.refused = None;
+                // The cell owns the keyboard while it records: whatever is used next takes it away.
+                response.request_focus();
             }
         });
         cell(ui, RESET, line, |ui| {
@@ -438,9 +453,10 @@ fn record(
     response: &egui::Response,
 ) {
     let os = cx.env.os;
-    if response.lost_focus() {
-        // Somewhere else was clicked.
+    if !response.has_focus() {
+        // Somewhere else was used, or the cell was not drawn for a frame.
         st.capture = None;
+        ui.ctx().request_repaint();
         return;
     }
     // Tab, the arrows and Esc are shortcuts too: the field keeps them.
@@ -492,6 +508,11 @@ fn record(
         } else {
             *edit = Some(Edit::Set(call.to_owned(), chord));
         }
+    }
+    if st.capture.is_none() {
+        // The shell keeps the keys of a field that has the keyboard: the new shortcut would not
+        // work while the cell holds on to it.
+        response.surrender_focus();
     }
 }
 

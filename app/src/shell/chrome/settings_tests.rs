@@ -603,6 +603,46 @@ fn enter_and_space_can_be_recorded_as_a_shortcut() {
 }
 
 #[test]
+fn a_recording_ends_when_another_group_is_shown() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut h, _probe) = rig_in(Lang::En, Settings::default(), true, Some(dir.path()));
+    shortcuts(&mut h, "focus mode");
+    let before = h.state().keymap().chords("view.focus_mode").to_vec();
+    click(&mut h, Role::Button, "Focus mode: Shift+Space");
+    h.get_by_role_and_label(Role::Button, "Focus mode: Press a key combination …");
+    group(&mut h, "Groups", "General");
+    group(&mut h, "Groups", "Keyboard shortcuts");
+    // The cell is not recording any more: the keys that follow are not its shortcut.
+    h.get_by_role_and_label(Role::Button, "Focus mode: Shift+Space");
+    h.key_press_modifiers(ctrl(), egui::Key::K);
+    h.run_steps(4);
+    assert_eq!(
+        h.state().keymap().chords("view.focus_mode"),
+        before.as_slice()
+    );
+}
+
+#[test]
+fn clicking_another_field_ends_the_recording() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut h, _probe) = rig_in(Lang::En, Settings::default(), true, Some(dir.path()));
+    shortcuts(&mut h, "focus mode");
+    let before = h.state().keymap().chords("view.focus_mode").to_vec();
+    click(&mut h, Role::Button, "Focus mode: Shift+Space");
+    h.get_by_role_and_label(Role::Button, "Focus mode: Press a key combination …");
+    h.get_by_role_and_label(Role::TextInput, "Search commands")
+        .focus();
+    h.run_steps(4);
+    h.get_by_role_and_label(Role::Button, "Focus mode: Shift+Space");
+    h.key_press(egui::Key::X);
+    h.run_steps(4);
+    assert_eq!(
+        h.state().keymap().chords("view.focus_mode"),
+        before.as_slice()
+    );
+}
+
+#[test]
 fn while_a_shortcut_is_recorded_no_command_runs() {
     let dir = tempfile::tempdir().unwrap();
     let (mut h, probe) = rig_in(Lang::En, Settings::default(), true, Some(dir.path()));

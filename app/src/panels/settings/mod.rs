@@ -443,6 +443,7 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
         ui.add_space(space::S2);
         body(ui, &mut cx, *group);
     }
+    cx.sections.shortcuts.frame_done();
     let changed = cx.settings != base;
     if changed {
         let settings = cx.settings.clone();
