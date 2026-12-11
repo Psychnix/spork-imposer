@@ -9,14 +9,14 @@ mod common;
 use std::sync::Arc;
 
 use common::{TestJob, layout_id, page_id};
-use spork_geom::{Length, Quadrant, Rotation, Side, Size};
+use spork_geom::{Length, Point, Quadrant, Rotation, Side, Size};
 use spork_library::Library;
 use spork_model::analysis::{ANALYSIS_VERSION, PreflightReport, SourceAnalysis};
 use spork_model::common::{LengthRect, SlotId};
 use spork_model::job::{LogicalPage, PageAdjust, PageKind};
 use spork_model::layout::{
     BackPattern, DuplexMode, FillLastSheet, Generator, NUpOrder, Pattern, SlotContent, SlotDef,
-    SlotKey, WorkStyle,
+    SlotKey, SlotOverride, WorkStyle,
 };
 use spork_model::{Count, ImposedSheet, PageId, RenderContext};
 use spork_session::{Command, DocId, Identity, Request, Response, Session, Slice, SliceData};
@@ -452,10 +452,14 @@ fn free_montage_swaps_and_sets_the_content_of_slots() {
 }
 
 fn rows() -> TestJob {
-    TestJob::new(4, (90.0, 50.0), 3.0).layout(
+    rows_of(4, Count::Fixed(2), Count::Fixed(2), FillLastSheet::Blank)
+}
+
+fn rows_of(pages: usize, rows: Count, cols: Count, fill: FillLastSheet) -> TestJob {
+    TestJob::new(pages, (90.0, 50.0), 3.0).layout(
         Generator::StepRepeat {
-            rows: Count::Fixed(2),
-            cols: Count::Fixed(2),
+            rows,
+            cols,
             slot_size: Size::new(mm(90.0), mm(50.0)),
             rotation: Default::default(),
             spacing: Default::default(),
@@ -463,11 +467,29 @@ fn rows() -> TestJob {
             col_widths: None,
             front: Pattern::PerRow,
             back: BackPattern::None,
-            fill_last_sheet: FillLastSheet::Blank,
+            fill_last_sheet: fill,
         },
         (320.0, 450.0),
         WorkStyle::Simplex,
     )
+}
+
+fn set_override(s: &mut Session, doc: DocId, index: u32, offset: (f64, f64), hidden: bool) {
+    s.handle(Request::Dispatch {
+        doc,
+        command: Command::SetSlotOverride {
+            layout: layout_id(0),
+            value: SlotOverride {
+                slot: front(index),
+                offset: Point::new(mm(offset.0), mm(offset.1)),
+                rotation: None,
+                hidden,
+            },
+        },
+        if_revision: None,
+    })
+    .unwrap();
+    s.settle();
 }
 
 fn front_pattern(s: &Session, doc: DocId) -> Pattern {
@@ -534,4 +556,96 @@ fn a_matrix_drop_on_a_slot_the_sheet_does_not_have_is_refused() {
         assert_eq!(refused.code, "assign-impossible");
     }
     assert_eq!(revision(&s, doc), r0, "nothing changed");
+}
+
+#[test]
+fn a_moved_or_hidden_slot_does_not_change_the_grid_of_a_matrix() {
+    // Slot 0 moved up: the placements no longer form the 2 x 2 grid the generator has.
+    let (mut s, doc) = open(&rows());
+    set_override(&mut s, doc, 0, (0.0, 5.0), false);
+    swap(&mut s, doc, 0, front(0), front(2)).unwrap();
+    assert_eq!(
+        front_pattern(&s, doc),
+        Pattern::Matrix {
+            cells: vec![vec![Some(2), Some(1)], vec![Some(1), Some(2)]]
+        }
+    );
+
+    // Slot 3 hidden: the sheet has three placements, the grid still has four cells.
+    let (mut s, doc) = open(&rows());
+    set_override(&mut s, doc, 3, (0.0, 0.0), true);
+    swap(&mut s, doc, 0, front(0), front(2)).unwrap();
+    assert_eq!(
+        front_pattern(&s, doc),
+        Pattern::Matrix {
+            cells: vec![vec![Some(2), Some(1)], vec![Some(1), Some(2)]]
+        }
+    );
+    // Page 1 is where the second row's entry is now (slot 0); dropped on slot 1 it is copied.
+    assign(&mut s, doc, 0, vec![page_id(1)], vec![front(1)]).unwrap();
+    assert_eq!(
+        front_pattern(&s, doc),
+        Pattern::Matrix {
+            cells: vec![vec![Some(2), Some(2)], vec![Some(1), Some(2)]]
+        }
+    );
+}
+
+#[test]
+fn automatic_counts_with_moved_slots_leave_the_grid_unknown() {
+    let t = rows_of(4, Count::Auto, Count::Auto, FillLastSheet::Blank);
+    let (mut s, doc) = open(&t);
+    let r0 = revision(&s, doc);
+    // The sheet tells the grid while nothing is moved.
+    swap(&mut s, doc, 0, front(0), front(3)).unwrap();
+    assert!(revision(&s, doc) > r0, "the swap went through");
+    s.handle(Request::Undo { doc }).unwrap();
+
+    // With a moved slot it cannot: refuse instead of guessing.
+    set_override(&mut s, doc, 0, (0.0, 5.0), false);
+    let r1 = revision(&s, doc);
+    assert_eq!(
+        swap(&mut s, doc, 0, front(0), front(3)).unwrap_err().code,
+        "assign-impossible"
+    );
+    assert_eq!(
+        assign(&mut s, doc, 0, vec![page_id(1)], vec![front(0)])
+            .unwrap_err()
+            .code,
+        "assign-impossible"
+    );
+    assert_eq!(revision(&s, doc), r1, "nothing changed");
+}
+
+#[test]
+fn a_cyclic_last_sheet_cannot_be_written_as_a_matrix() {
+    // Three pages, one per row: the last sheet repeats page 0 in its second row when the fill
+    // is cyclic, which a matrix cannot say.
+    let (mut s, doc) = open(&rows_of(
+        3,
+        Count::Fixed(2),
+        Count::Fixed(2),
+        FillLastSheet::Cycle,
+    ));
+    let r0 = revision(&s, doc);
+    assert_eq!(
+        swap(&mut s, doc, 0, front(0), front(2)).unwrap_err().code,
+        "assign-impossible"
+    );
+    assert_eq!(
+        assign(&mut s, doc, 0, vec![page_id(1)], vec![front(0)])
+            .unwrap_err()
+            .code,
+        "assign-impossible"
+    );
+    assert_eq!(revision(&s, doc), r0, "nothing changed");
+
+    // Left blank, the same layout takes the matrix: nothing printed is lost.
+    let (mut s, doc) = open(&rows_of(
+        3,
+        Count::Fixed(2),
+        Count::Fixed(2),
+        FillLastSheet::Blank,
+    ));
+    swap(&mut s, doc, 0, front(0), front(2)).unwrap();
 }

@@ -13,14 +13,18 @@
 //! - **Matrix** (step and repeat with a matrix, one page per row or column, or the same page
 //!   everywhere): the pattern is a matrix of positions that holds for every sheet. Swapping
 //!   exchanges two cells, assigning copies the cell of a page of this sheet into the target.
+//!   The grid comes from fixed row and column counts; automatic counts need a sheet whose front
+//!   slots are all in place. A cyclic last sheet cannot be written as a matrix.
 //! - **Free montage**: the `content` of the slot.
 //! - **Gang forms, tiles, variable data**: not possible.
 
 use serde_json::{Value, json};
 use spork_geom::Side;
 use spork_model::common::EntityPath;
-use spork_model::layout::{BackPattern, Pattern, SlotContent, SlotDef, SlotKey};
-use spork_model::{Generator, ImposedSheet, Job, Layout, LayoutId, PageId, PartId, PropertyPath};
+use spork_model::layout::{BackPattern, FillLastSheet, Pattern, SlotContent, SlotDef, SlotKey};
+use spork_model::{
+    Count, Generator, ImposedSheet, Job, Layout, LayoutId, PageId, PartId, PropertyPath,
+};
 
 use crate::command::{Command, Label};
 
@@ -41,6 +45,8 @@ pub enum Impossible {
     PageNotOnSheet,
     /// The cells of the matrix cannot be told from the slots.
     UnknownGrid,
+    /// The cyclic last sheet repeats pages that a matrix cannot say.
+    CyclicFill,
     /// The slots of a free montage are on the front.
     ManualBack,
 }
@@ -57,6 +63,7 @@ impl Impossible {
             Self::BackSide => "the back of this layout follows from its front",
             Self::PageNotOnSheet => "the page is not on this sheet",
             Self::UnknownGrid => "the grid of the slots is not regular",
+            Self::CyclicFill => "a cyclic last sheet cannot be written as a matrix",
             Self::ManualBack => "the slots of a free montage are on the front",
         }
     }
@@ -306,6 +313,8 @@ fn manual_assign(layout: &Layout, pairs: &[(PageId, SlotKey)]) -> Result<Vec<Com
 type Cells = Vec<Vec<Option<u32>>>;
 
 /// Rows and columns of the regular grid the front slots form, row by row from the top left.
+///
+/// Only a sheet whose slots all sit where the generator put them tells the grid.
 fn grid_of(sheet: &ImposedSheet) -> Option<(usize, usize)> {
     let front = &sheet.front.placements;
     let first = front.iter().find(|p| p.slot.index == 0)?;
@@ -315,6 +324,21 @@ fn grid_of(sheet: &ImposedSheet) -> Option<(usize, usize)> {
         .filter(|p| (p.trim_rect.y1 - top).abs() < 0.5)
         .count();
     (cols > 0 && front.len().is_multiple_of(cols)).then_some((front.len() / cols, cols))
+}
+
+/// Rows and columns of the grid of the layout. Fixed counts are the grid; automatic counts
+/// follow from the sheet, which says so only while no slot of the front is moved, turned or
+/// hidden (the placements of such a sheet no longer form the grid).
+fn grid_dims(layout: &Layout, sheet: &ImposedSheet) -> Option<(usize, usize)> {
+    let Generator::StepRepeat { rows, cols, .. } = &layout.generator else {
+        return None;
+    };
+    if let (Count::Fixed(r), Count::Fixed(c)) = (rows, cols) {
+        let at_least_one = |n: &u32| usize::try_from((*n).max(1)).ok();
+        return Some((at_least_one(r)?, at_least_one(c)?));
+    }
+    let moved = layout.overrides.iter().any(|o| o.slot.side == Side::Front);
+    if moved { None } else { grid_of(sheet) }
 }
 
 /// The matrix the pattern of the layout stands for.
@@ -366,13 +390,26 @@ fn grid_and_cells(
     layout: &Layout,
     sheet: &ImposedSheet,
 ) -> Result<(usize, usize, Cells), Impossible> {
-    // A back that is not derived from the front pairs could not follow a matrix.
-    if let Generator::StepRepeat { back, .. } = &layout.generator
-        && matches!(back, BackPattern::Matrix { .. })
+    if let Generator::StepRepeat {
+        front,
+        back,
+        fill_last_sheet,
+        ..
+    } = &layout.generator
     {
-        return Err(Impossible::BackSide);
+        // A back that is not derived from the front pairs could not follow a matrix.
+        if matches!(back, BackPattern::Matrix { .. }) {
+            return Err(Impossible::BackSide);
+        }
+        // A matrix leaves the places of the units behind the last one empty; the cycle of a
+        // last sheet that is not full would be lost.
+        if *fill_last_sheet == FillLastSheet::Cycle
+            && matches!(front, Pattern::PerRow | Pattern::PerCol)
+        {
+            return Err(Impossible::CyclicFill);
+        }
     }
-    let (rows, cols) = grid_of(sheet).ok_or(Impossible::UnknownGrid)?;
+    let (rows, cols) = grid_dims(layout, sheet).ok_or(Impossible::UnknownGrid)?;
     let cells = cells_of(layout, rows, cols).ok_or(Impossible::UnknownGrid)?;
     Ok((rows, cols, cells))
 }
