@@ -8,6 +8,10 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[[bin]]
+name = "spork-gallery"
+path = "gallery/main.rs"
+
 [dependencies]
 spork-engine = { path = "../crates/spork-engine" }
 spork-session = { path = "../crates/spork-session" }
@@ -15,6 +19,7 @@ spork-ipc = { path = "../crates/spork-ipc" }
 spork-render = { path = "../crates/spork-render" }
 spork-model.workspace = true
 spork-geom.workspace = true
+spork-expr.workspace = true
 spork-library.workspace = true
 spork-i18n.workspace = true
 uuid.workspace = true
@@ -26,7 +31,7 @@ egui = { version = "=0.38.0", default-features = false }
 egui_dock = { version = "=0.23.0", default-features = false, features = ["serde"] }
 
 [dev-dependencies]
-egui_kittest = { version = "=0.38.0" }
+egui_kittest = { version = "=0.38.0", features = ["snapshot", "wgpu"] }
 tempfile.workspace = true
 
 [lints]

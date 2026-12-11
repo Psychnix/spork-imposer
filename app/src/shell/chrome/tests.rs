@@ -11,8 +11,8 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
 use spork_i18n::Lang;
 use spork_session::{
-    DocId, DocumentInfo, Exchange, MockSession, Recording, Request, Response, Slice, SliceData,
-    TaskId, TaskSpec,
+    DocId, DocumentInfo, Exchange, MockSession, Recording, Request, Response, SessionClient, Slice,
+    SliceData, TaskId, TaskSpec,
 };
 
 use super::*;
@@ -49,12 +49,13 @@ fn shell_from(rec: Recording, docs: &[Value], lang: Lang) -> Shell {
 }
 
 /// The same with a configuration folder, where the workspaces are kept.
-pub(super) fn shell_in(
-    mut rec: Recording,
-    docs: &[Value],
-    lang: Lang,
-    config: Option<&Path>,
-) -> Shell {
+pub(super) fn shell_in(rec: Recording, docs: &[Value], lang: Lang, config: Option<&Path>) -> Shell {
+    let client = MockSession::new(with_lists(rec, docs));
+    shell_on(Box::new(client), lang, config)
+}
+
+/// `rec` with the list of documents and the list of tasks the shell asks for at the start.
+pub(super) fn with_lists(mut rec: Recording, docs: &[Value]) -> Recording {
     rec.exchanges
         .retain(|e| !matches!(e.request, Request::ListDocuments | Request::ListTasks));
     let documents: Vec<DocumentInfo> = docs
@@ -71,7 +72,16 @@ pub(super) fn shell_in(
         result: Ok(Response::Tasks { items: Vec::new() }),
         events: Vec::new(),
     });
-    let mut connection = Connection::new(Box::new(MockSession::new(rec)), Instant::now());
+    rec
+}
+
+/// A shell on any client of the session.
+pub(super) fn shell_on(
+    client: Box<dyn SessionClient + Send>,
+    lang: Lang,
+    config: Option<&Path>,
+) -> Shell {
+    let mut connection = Connection::new(client, Instant::now());
     connection.bootstrap();
     Shell::new(
         connection,
@@ -117,6 +127,11 @@ fn recording_with_layout(name: &str) -> Recording {
         events: Vec::new(),
     });
     rec
+}
+
+/// The recording of the booklet.
+pub(super) fn booklet_recording() -> Recording {
+    recording("booklet-saddle-16")
 }
 
 pub(super) fn booklet(lang: Lang) -> Shell {

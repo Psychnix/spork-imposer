@@ -187,6 +187,7 @@ impl Shell {
             .min(panels.len() - 1);
         let t = design::current(ui.ctx());
         let entries = self.workspaces.entries(&self.texts);
+        let managed = self.workspaces.listed(&self.texts);
         let open = self.open_panels();
         let mut chosen = at;
         {
@@ -199,6 +200,7 @@ impl Shell {
                 active: self.active,
                 workspace,
                 workspaces: &entries,
+                managed: &managed,
                 panels: &open,
                 focus_mode: false,
                 canvas: &self.canvas,
@@ -250,6 +252,7 @@ impl Shell {
         let focus_mode = self.second[at].focus_mode;
         let t = design::current(ui.ctx());
         let entries = self.workspaces.entries(&self.texts);
+        let managed = self.workspaces.listed(&self.texts);
         let open = layout.open_panels();
         let id = layout.id.clone();
         let actions = {
@@ -262,6 +265,7 @@ impl Shell {
                 active: Some(doc),
                 workspace: &id,
                 workspaces: &entries,
+                managed: &managed,
                 panels: &open,
                 focus_mode,
                 canvas: &self.canvas,

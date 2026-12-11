@@ -174,6 +174,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "window.workspace",
     "window.workspace.save_as",
     "window.workspace.reset",
+    "window.workspace.manage",
     "window.reset_layout",
     "window.panel",
     "window.new",
@@ -263,6 +264,7 @@ fn build(id: &str, call: &Invocation, ctx: &Ctx<'_>) -> Result<Vec<Action>, Refu
         "file.settings" => effect(Effect::OpenSettings(None)),
         "file.quit" => effect(Effect::Quit),
         "edit.shortcuts" => effect(Effect::OpenSettings(Some("shortcuts"))),
+        "window.workspace.manage" => effect(Effect::OpenSettings(Some("workspaces"))),
         "help.shortcuts" => effect(Effect::ShowShortcuts),
         "window.workspace" => {
             let id = call
@@ -845,6 +847,10 @@ mod tests {
         assert_eq!(
             effect("edit.shortcuts"),
             [Action::Effect(Effect::OpenSettings(Some("shortcuts")))]
+        );
+        assert_eq!(
+            effect("window.workspace.manage"),
+            [Action::Effect(Effect::OpenSettings(Some("workspaces")))]
         );
         assert_eq!(
             effect("help.shortcuts"),

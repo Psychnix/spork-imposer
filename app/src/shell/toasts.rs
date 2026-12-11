@@ -122,6 +122,18 @@ impl Toasts {
     /// Adds a toast. When more than [`MAX_SHOWN`] are there, the oldest one that goes by itself
     /// is dropped, else the oldest.
     pub fn push(&mut self, kind: Kind, text: impl Into<String>, action: Option<Action>) -> u64 {
+        self.push_for(kind, text, action, LIFETIME)
+    }
+
+    /// Adds a toast that stays `seconds` when its kind goes by itself (the "Undo" of a deleted
+    /// workspace stays ten).
+    pub fn push_for(
+        &mut self,
+        kind: Kind,
+        text: impl Into<String>,
+        action: Option<Action>,
+        seconds: f32,
+    ) -> u64 {
         self.next += 1;
         let id = self.next;
         let text = text.into();
@@ -133,7 +145,7 @@ impl Toasts {
             kind,
             text,
             action,
-            remaining: kind.expires().then_some(LIFETIME),
+            remaining: kind.expires().then_some(seconds),
         });
         while self.items.len() > MAX_SHOWN {
             let at = self
@@ -304,6 +316,18 @@ mod tests {
         toasts.push(Kind::Success, "b", None);
         toasts.tick(5.9);
         assert_eq!(toasts.items().len(), 2);
+        toasts.tick(0.2);
+        assert!(toasts.is_empty());
+    }
+
+    #[test]
+    fn a_toast_can_ask_for_more_time() {
+        let mut toasts = Toasts::default();
+        toasts.push_for(Kind::Info, "undo", None, 10.0);
+        toasts.push(Kind::Info, "plain", None);
+        toasts.tick(9.9);
+        let texts: Vec<_> = toasts.items().iter().map(|t| t.text.as_str()).collect();
+        assert_eq!(texts, ["undo"]);
         toasts.tick(0.2);
         assert!(toasts.is_empty());
     }

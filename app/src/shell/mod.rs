@@ -328,6 +328,7 @@ pub fn run(args: impl IntoIterator<Item = String>) -> ExitCode {
         }
         connection
     });
+    let forced_language = args.lang.is_some();
     let lang = args
         .lang
         .unwrap_or_else(|| language_of(&connection.state().settings, |n| std::env::var(n).ok()));
@@ -374,12 +375,10 @@ pub fn run(args: impl IntoIterator<Item = String>) -> ExitCode {
             design::sync(&cc.egui_ctx, &connection.state().settings);
             startup.finish(phase::FONTS, fonts_started, None);
             Ok(Box::new(ShellApp {
-                shell: Arc::new(Mutex::new(Shell::new(
-                    connection,
-                    texts,
-                    config_dir.clone(),
-                    os,
-                ))),
+                shell: Arc::new(Mutex::new(
+                    Shell::new(connection, texts, config_dir.clone(), os)
+                        .with_forced_language(forced_language),
+                )),
                 startup,
                 report,
                 report_failed: failed,

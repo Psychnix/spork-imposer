@@ -3,6 +3,7 @@
 //! Texts of the user interface: Fluent messages from `resources/i18n/<lang>/*.ftl`, read
 //! through `spork-i18n`. German is the reference language, English a complete language pack.
 
+use spork_expr::ExprError;
 use spork_i18n::{I18n, Lang};
 use spork_model::Issue;
 
@@ -46,6 +47,12 @@ impl Texts {
     #[must_use]
     pub fn has(&self, id: &str) -> bool {
         self.i18n.has(self.lang, id)
+    }
+
+    /// The text of an error in an expression, text template or page range.
+    #[must_use]
+    pub fn expr_error(&self, error: &ExprError) -> String {
+        self.i18n.expr_error(self.lang, error)
     }
 
     /// The text of a finding.

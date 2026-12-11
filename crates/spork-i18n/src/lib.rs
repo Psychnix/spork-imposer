@@ -118,6 +118,21 @@ pub const FILES: &[(Lang, &str, &str)] = &[
         include_str!("../../../resources/i18n/de/commands.ftl"),
     ),
     (
+        Lang::De,
+        "inspector.ftl",
+        include_str!("../../../resources/i18n/de/inspector.ftl"),
+    ),
+    (
+        Lang::De,
+        "gallery.ftl",
+        include_str!("../../../resources/i18n/de/gallery.ftl"),
+    ),
+    (
+        Lang::De,
+        "settings.ftl",
+        include_str!("../../../resources/i18n/de/settings.ftl"),
+    ),
+    (
         Lang::En,
         "issues.ftl",
         include_str!("../../../resources/i18n/en/issues.ftl"),
@@ -166,6 +181,21 @@ pub const FILES: &[(Lang, &str, &str)] = &[
         Lang::En,
         "commands.ftl",
         include_str!("../../../resources/i18n/en/commands.ftl"),
+    ),
+    (
+        Lang::En,
+        "inspector.ftl",
+        include_str!("../../../resources/i18n/en/inspector.ftl"),
+    ),
+    (
+        Lang::En,
+        "gallery.ftl",
+        include_str!("../../../resources/i18n/en/gallery.ftl"),
+    ),
+    (
+        Lang::En,
+        "settings.ftl",
+        include_str!("../../../resources/i18n/en/settings.ftl"),
     ),
 ];
 

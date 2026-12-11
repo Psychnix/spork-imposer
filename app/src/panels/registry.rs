@@ -166,12 +166,12 @@ impl PanelId {
         match self {
             Sources | Pages | Structure | Recent | Marks | Hotfolders => Zone::Left,
             Inspector | Library | Issues | History | Suggestions | Examples | News | Fold3d
-            | Gang | Tiling | Output | Registration | RuleEditor | Settings | Shortcuts => {
-                Zone::Right
-            }
+            | Gang | Tiling | Output | Registration | RuleEditor | Shortcuts => Zone::Right,
             PagePreview | SheetStrip | VariableData | SignaturePlan | Creep | CutPlan | Stats
             | Separations | Tasks | Log | CliGenerator => Zone::Bottom,
-            Canvas | Quickstart | DropArea | FoldEditor | OutputPreview | Queue => Zone::Main,
+            Canvas | Quickstart | DropArea | FoldEditor | OutputPreview | Queue | Settings => {
+                Zone::Main
+            }
         }
     }
 
@@ -196,7 +196,7 @@ impl PanelId {
     /// builds them (M9, M10, M12).
     #[must_use]
     pub fn implemented(self) -> bool {
-        matches!(self, PanelId::Tasks)
+        matches!(self, PanelId::Tasks | PanelId::Settings)
     }
 }
 
