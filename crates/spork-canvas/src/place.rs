@@ -9,13 +9,13 @@
 
 use serde_json::{Map, Value};
 use spork_geom::{Anchor9, Length, Point, Rect, Side};
-use spork_model::layout::{BlockAlignment, Guide, GuideOrientation};
+use spork_model::layout::{BlockAlignment, Generator, Guide, GuideOrientation};
 use spork_model::marks::{AnchorAt, MarkAnchor, MarkDefRef, MarkInstance};
 use spork_model::{EntityPath, LayoutId, MarkId, PropertyPath};
 use spork_session::{Command, DocId, Label, Request, SelectMode, SelectionItem};
 
 use crate::arrange::Panel;
-use crate::gesture::{Context, Effect, inward};
+use crate::gesture::{Context, Effect, Hint, inward};
 use crate::scene::Scene;
 use crate::viewport::ScreenPoint;
 
@@ -303,6 +303,31 @@ pub fn align_block(ctx: &Context<'_>, alignment: BlockAlignment) -> Vec<Effect> 
         }),
         Effect::Request(Request::CommitTx { doc: ctx.doc }),
     ]
+}
+
+/// The two selected slots of one side swap their pages (`sheet.slots.swap`, spec `ui/canvas` 11:
+/// the command for what the tool Assign does by dragging). Nothing happens unless exactly two
+/// slots of the sheet shown are selected; a ganged or tiled sheet has no pages to swap.
+#[must_use]
+pub fn swap_selected(ctx: &Context<'_>) -> Vec<Effect> {
+    let on = |side| ctx.selected_slots(side);
+    let (front, back) = (on(Side::Front), on(Side::Back));
+    let [a, b] = match (front.as_slice(), back.as_slice()) {
+        ([a, b], []) | ([], [a, b]) => [*a, *b],
+        _ => return Vec::new(),
+    };
+    if matches!(
+        ctx.layout.generator,
+        Generator::Gang { .. } | Generator::Tiling { .. }
+    ) {
+        return vec![Effect::Hint(Hint::AssignImpossible)];
+    }
+    vec![Effect::Swap {
+        layout: ctx.layout.id,
+        sheet: ctx.sheet,
+        a,
+        b,
+    }]
 }
 
 #[cfg(test)]

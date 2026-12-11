@@ -18,7 +18,7 @@ use super::condition::Facts;
 use super::invocation::Invocation;
 use super::lists::UI_SCALES;
 use super::registry::{self, Check, CommandSpec};
-use crate::canvas::window::{Change, WindowView, change_of, item_change};
+use crate::canvas::window::{Change, ItemOp, WindowView, change_of, item_change};
 use crate::panels::PanelId;
 use crate::session::State;
 use crate::workspaces::{self, Entry};
@@ -231,6 +231,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "canvas.block.align.gripper",
     "canvas.block.align.side_lay",
     "canvas.edit_value",
+    "sheet.slots.swap",
 ];
 
 /// Whether this module does the command.
@@ -378,6 +379,8 @@ fn build(id: &str, call: &Invocation, ctx: &Ctx<'_>) -> Result<Vec<Action>, Refu
         _ if change_of(id).is_some() => {
             effect(Effect::Canvas(change_of(id).ok_or(Refusal::Unknown)?))
         }
+        // The two selected slots swap their pages: the canvas judges the selection itself.
+        "sheet.slots.swap" => effect(Effect::Canvas(Change::Item(ItemOp::SwapSlots))),
         // The commands of the context menus name the item they were opened on.
         _ if id.starts_with("canvas.") => effect(Effect::Canvas(
             item_change(id, call.args.as_ref()).ok_or(Refusal::Arguments("cmd-why-arguments"))?,
@@ -1037,8 +1040,18 @@ mod tests {
         let (settings, shown) = (Settings::default(), view());
         let ctx = with(&settings, Some(&shown));
         let facts = everything();
+        // The one command that asks for exactly two slots is judged with two selected.
+        let two = Facts {
+            selection: Selection::with(&[(Kind::Slot, 2)]),
+            ..everything()
+        };
         for spec in registry::all() {
-            let result = run(&Invocation::new(spec.id), &ctx, &facts);
+            let facts = if spec.id == "sheet.slots.swap" {
+                &two
+            } else {
+                &facts
+            };
+            let result = run(&Invocation::new(spec.id), &ctx, facts);
             // An alias does what its target does.
             if IMPLEMENTED.contains(&spec.target()) {
                 assert!(

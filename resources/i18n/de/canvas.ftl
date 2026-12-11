@@ -179,3 +179,6 @@ canvas-menu-edit-value = Maß eingeben …
 canvas-menu-gutters-inspector = Stege im Inspector
 canvas-menu-block-inspector = Blockausrichtung im Inspector
 canvas-menu-units = Einheit
+
+# Ablegen auf dem Bogen (`ui/canvas` 11)
+canvas-drop-files = Dateien ablegen, um sie dem Auftrag hinzuzufügen

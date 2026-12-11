@@ -24,40 +24,40 @@ use super::*;
 use crate::canvas::context_menu::Target;
 use crate::commands::menu_model::Item;
 
-fn shown(name: &str) -> (Harness<'static, Shell>, Probe) {
+pub(super) fn shown(name: &str) -> (Harness<'static, Shell>, Probe) {
     let (mut h, probe) = rig_on(recording_with_layout(name), Lang::En, Settings::default());
     h.run_steps(8);
     probe.clear();
     (h, probe)
 }
 
-fn canvas<'a>(h: &'a Harness<'static, Shell>) -> &'a Canvas {
+pub(super) fn canvas<'a>(h: &'a Harness<'static, Shell>) -> &'a Canvas {
     h.state().canvases.get(&(None, DocId(1))).expect("a canvas")
 }
 
-fn at(h: &Harness<'static, Shell>, p: Point) -> Pos2 {
+pub(super) fn at(h: &Harness<'static, Shell>, p: Point) -> Pos2 {
     let canvas = canvas(h);
     let area = canvas.area.expect("the surface was drawn");
     let s = canvas.viewport.expect("a viewport").to_screen(p);
     Pos2::new(area.min.x + s.x as f32, area.min.y + s.y as f32)
 }
 
-fn scene<'a>(h: &'a Harness<'static, Shell>) -> &'a spork_canvas::Scene {
+pub(super) fn scene<'a>(h: &'a Harness<'static, Shell>) -> &'a spork_canvas::Scene {
     canvas(h).scenes.scene(Side::Front).expect("the front")
 }
 
-fn centre_of_slot(h: &Harness<'static, Shell>, index: usize) -> Pos2 {
+pub(super) fn centre_of_slot(h: &Harness<'static, Shell>, index: usize) -> Pos2 {
     at(h, scene(h).slots[index].trim.center())
 }
 
-fn key(index: u32) -> SlotKey {
+pub(super) fn key(index: u32) -> SlotKey {
     SlotKey {
         side: Side::Front,
         index,
     }
 }
 
-fn layout_id(h: &Harness<'static, Shell>) -> spork_model::LayoutId {
+pub(super) fn layout_id(h: &Harness<'static, Shell>) -> spork_model::LayoutId {
     h.state()
         .connection
         .state()
@@ -66,7 +66,7 @@ fn layout_id(h: &Harness<'static, Shell>) -> spork_model::LayoutId {
         .expect("a layout")
 }
 
-fn slot_item(h: &Harness<'static, Shell>, index: u32) -> SelectionItem {
+pub(super) fn slot_item(h: &Harness<'static, Shell>, index: u32) -> SelectionItem {
     SelectionItem::Slot {
         layout: layout_id(h),
         sheet: 0,
@@ -101,7 +101,7 @@ fn right_click(h: &mut Harness<'static, Shell>, pos: Pos2) {
 }
 
 /// The session says which items are selected.
-fn select(h: &mut Harness<'static, Shell>, probe: &Probe, items: Vec<SelectionItem>) {
+pub(super) fn select(h: &mut Harness<'static, Shell>, probe: &Probe, items: Vec<SelectionItem>) {
     let mut view: ViewState = h
         .state()
         .connection
@@ -115,7 +115,7 @@ fn select(h: &mut Harness<'static, Shell>, probe: &Probe, items: Vec<SelectionIt
 }
 
 /// A point where the hit test finds nothing but the paper.
-fn a_point_of_the_paper(h: &Harness<'static, Shell>) -> Point {
+pub(super) fn a_point_of_the_paper(h: &Harness<'static, Shell>) -> Point {
     let zoom = canvas(h).viewport.expect("a viewport").zoom;
     let scene = scene(h);
     let paper = scene.paper;

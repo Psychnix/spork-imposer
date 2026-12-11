@@ -233,6 +233,14 @@ pub enum Preview {
         /// Rectangle.
         rect: Rect,
     },
+    /// The slots that pages dragged over the sheet would go to, in the order they get them
+    /// (spec `ui/canvas` 11).
+    DropTargets {
+        /// Side.
+        side: Side,
+        /// Trim boxes of the target slots in sheet space, in drop order.
+        slots: Vec<Rect>,
+    },
 }
 
 /// What a gesture step asks the app to do.

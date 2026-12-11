@@ -887,6 +887,15 @@ pub(super) fn step(f: &Frame<'_>, canvas: &mut Canvas, viewport: &mut Viewport, 
     let mut effects = canvas.menu.frame(f, &ctx, &mut input, &canvas.view, asks);
     effects.extend(canvas.dimensions.frame(f, &ctx, on, &mut input));
     effects.extend(canvas.gestures.run(&ctx, &input, &placing));
+    // What a panel drags over the sheet, and the files of the system: after the gestures, so
+    // that their hint is the one the status bar shows.
+    effects.extend(canvas.drops.frame(
+        f,
+        &ctx,
+        &canvas.view.tools,
+        canvas.gestures.is_active(),
+        asks,
+    ));
     for item in pending {
         effects.extend(match item {
             Pending::Guide(orientation, position) => guide_at_ruler(f, &ctx, orientation, position),
@@ -896,6 +905,7 @@ pub(super) fn step(f: &Frame<'_>, canvas: &mut Canvas, viewport: &mut Viewport, 
                 ItemOp::LockGuide(index) => place::lock_guide(&ctx, index),
                 ItemOp::DeleteGuide(index) => place::delete_guide(&ctx, index),
                 ItemOp::AlignBlock(align) => place::align_block(&ctx, alignment(align)),
+                ItemOp::SwapSlots => place::swap_selected(&ctx),
                 ItemOp::EditValue(side, kind) => {
                     canvas.dimensions.open(side, kind);
                     Vec::new()
@@ -917,6 +927,9 @@ pub(super) fn step(f: &Frame<'_>, canvas: &mut Canvas, viewport: &mut Viewport, 
             canvas.gestures.is_active(),
             input.mods.alt,
         ));
+    }
+    if let Some(icon) = canvas.drops.cursor() {
+        f.ui.ctx().set_cursor_icon(icon);
     }
     if canvas.gestures.is_active() {
         f.ui.ctx().request_repaint();

@@ -17,6 +17,7 @@ use spork_session::{DocId, SelectionItem, Settings, Slice, SliceData, Tool, View
 
 use super::Canvas;
 use super::colours::Colours;
+use super::drops;
 use super::gestures::{self, Frame};
 use super::header::Asks;
 use super::interaction::{self, Grips};
@@ -611,6 +612,10 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks) ->
             loaded.sheet.paper_rect,
             canvas.view.tools.measure_unit.unwrap_or(env.settings.units),
         );
+    }
+
+    if canvas.drops.files_over() {
+        drops::paint_files(&paint_ctx, area);
     }
 
     if navigator_on {

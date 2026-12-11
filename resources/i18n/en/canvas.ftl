@@ -179,3 +179,6 @@ canvas-menu-edit-value = Enter a dimension …
 canvas-menu-gutters-inspector = Gutters in the inspector
 canvas-menu-block-inspector = Block alignment in the inspector
 canvas-menu-units = Unit
+
+# Drops on the sheet (`ui/canvas` 11)
+canvas-drop-files = Drop the files to add them to the job

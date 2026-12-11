@@ -376,6 +376,8 @@ pub enum ItemOp {
     AlignBlock(Align),
     /// Open the field of a dimension (`canvas.edit_value`).
     EditValue(Side, Kind),
+    /// The two selected slots swap their pages (`sheet.slots.swap`).
+    SwapSlots,
 }
 
 /// What a `view.*` command asks of the window.
@@ -614,6 +616,7 @@ pub fn item_change(id: &str, args: Option<&Value>) -> Option<Change> {
         "canvas.block.align.center" => ItemOp::AlignBlock(Align::Center),
         "canvas.block.align.gripper" => ItemOp::AlignBlock(Align::Gripper),
         "canvas.block.align.side_lay" => ItemOp::AlignBlock(Align::SideLay),
+        "sheet.slots.swap" => ItemOp::SwapSlots,
         "canvas.edit_value" => {
             let side = match text("side")? {
                 "front" => Side::Front,
@@ -685,6 +688,10 @@ mod tests {
         assert_eq!(
             item_change("canvas.block.align.side_lay", None),
             Some(Change::Item(ItemOp::AlignBlock(Align::SideLay)))
+        );
+        assert_eq!(
+            item_change("sheet.slots.swap", None),
+            Some(Change::Item(ItemOp::SwapSlots))
         );
         assert_eq!(item_change("view.zoom_in", None), None);
     }

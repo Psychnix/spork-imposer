@@ -153,7 +153,7 @@
   - [x] M8d Rahmen des Canvas `app/src/canvas/`: Fensterzustand (Ansichtsmodus, Seitenmodus, Zoom, Einblendungen, Fangen), Szenen aus den Ausschnitten `sheet` und `layout`, Modus Bogen mit allen Einblendungen, Kopfzeile, Lineale, Mini-Navigator, Statusleiste, Befehle `view.*`; Abnahmetests 1 (Bogen) und 5.
   - [x] M8e Übrige Ansichtsmodi (Übersicht, Leseansicht, Ausschießmuster, Ausgabevorschau, Separationen als Platzhalter, 3D über Taste 7) und die dafür nötigen Aufnahmen in `fixtures/mock-session/`; Abnahmetests 1 bis 3.
   - [x] M8f Werkzeuge und Gesten: Effekte ausführen, Transaktionen und `refused`, Werkzeugoptionen, Fangen und Ausrichthilfen, Marke, Text, Hilfslinie, Messen, Zoom, Hand; Abnahmetests 6 bis 9.
-  - [ ] M8g Inline-Maße, Hover-Karte, Kontextmenüs, Ablegen von Seiten, Dateien und Assets; Abnahmetests 10 bis 14. In vier Schritten (wie M7f von M7e): M8g-1 Inline-Maße (Test 10), M8g-2 Hover-Karte (Test 13) und M8g-3 Kontextmenüs (Test 14) sind fertig; M8g-4 Ablegen und Tauschen (Tests 11 und 12) folgt.
+  - [x] M8g Inline-Maße, Hover-Karte, Kontextmenüs, Ablegen von Seiten, Dateien und Assets; Abnahmetests 10 bis 14. In vier Schritten (wie M7f von M7e): M8g-1 Inline-Maße (Test 10), M8g-2 Hover-Karte (Test 13), M8g-3 Kontextmenüs (Test 14) und M8g-4 Ablegen und Tauschen (Tests 11 und 12).
   - [ ] M8h Tastatur und Bedienhilfen-Baum, mehrere Fenster und `workspace-state`, Schreibschutz, Benchmark `app/benches/canvas.rs` mit CI-Budgets; Abnahmetests 15 bis 18.
 - **Abnahme:** Performance-Budget (9.4); jede Geste = genau ein Undo-Schritt; Interaktionstests über die Testschnittstelle des Toolkits mit MockSession.
 

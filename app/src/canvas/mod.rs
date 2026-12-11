@@ -11,6 +11,7 @@ pub mod clip;
 pub mod colours;
 pub mod context_menu;
 pub mod dimensions;
+pub mod drops;
 pub mod fill;
 pub mod gestures;
 pub mod header;
@@ -78,6 +79,8 @@ pub struct Canvas {
     pub card: card::State,
     /// The context menu over the sheet or a ruler.
     pub menu: context_menu::State,
+    /// What is dropped on the sheet: pages, files, assets.
+    pub drops: drops::State,
     /// What the tool options and the guide commands asked for and the next frame does, because
     /// only a frame knows the sheet.
     pub pending: Vec<gestures::Pending>,

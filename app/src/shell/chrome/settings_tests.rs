@@ -10,8 +10,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 use egui::{Modifiers, Role};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
+use spork_geom::{Length, Size};
 use spork_i18n::Lang;
-use spork_model::{AssetId, AssetKind, AssetRef};
+use spork_model::library::SheetFormat;
+use spork_model::{Asset, AssetId, AssetKind, AssetRef};
 use spork_session::{
     AssetInfo, Event, LibraryLayer, Message, MockSession, Recording, Request, RequestId, Response,
     SessionClient, Settings, Theme, Units, ViewChange,
@@ -265,6 +267,23 @@ impl SessionClient for Tap {
                     id,
                     result: Ok(Response::Assets {
                         items: self.presses.clone(),
+                    }),
+                });
+                id
+            }
+            // A sheet format of the library: the library of the recordings has none.
+            Request::GetAsset { reference } if reference.kind == AssetKind::SheetFormat => {
+                let id = self.id();
+                let size = Size::new(Length::mm(520.0), Length::mm(720.0));
+                self.push(Message::Response {
+                    id,
+                    result: Ok(Response::Asset {
+                        asset: Box::new(Asset::SheetFormat(SheetFormat {
+                            id: reference.id,
+                            name: "B2".to_owned(),
+                            size,
+                        })),
+                        layer: LibraryLayer::Builtin,
                     }),
                 });
                 id

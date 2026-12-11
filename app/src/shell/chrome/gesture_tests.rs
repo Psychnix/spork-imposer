@@ -78,7 +78,7 @@ fn release(h: &mut Harness<'static, Shell>, pos: Pos2, modifiers: Modifiers) {
 }
 
 /// Presses at `from` and drags to `to` in `steps` frames.
-fn drag(h: &mut Harness<'static, Shell>, from: Pos2, to: Pos2, steps: u32) {
+pub(super) fn drag(h: &mut Harness<'static, Shell>, from: Pos2, to: Pos2, steps: u32) {
     drag_with(h, from, to, steps, Modifiers::NONE);
 }
 
@@ -109,7 +109,7 @@ fn steps(probe: &Probe) -> Vec<&'static str> {
 }
 
 /// The commands the dispatches of the log carried.
-fn commands(probe: &Probe) -> Vec<Command> {
+pub(super) fn commands(probe: &Probe) -> Vec<Command> {
     probe
         .requests()
         .into_iter()
@@ -362,7 +362,7 @@ fn a_slot_of_a_generated_layout_moves_by_an_override() {
 // --- The tools (spec `canvas.md` 5 and 15, tests 8 and 9) --------------------------------------
 
 /// The session announces another tool, as it does when a tool button is pressed.
-fn use_tool(h: &mut Harness<'static, Shell>, probe: &Probe, tool: spork_session::Tool) {
+pub(super) fn use_tool(h: &mut Harness<'static, Shell>, probe: &Probe, tool: spork_session::Tool) {
     let mut view = h
         .state()
         .connection
