@@ -64,3 +64,4 @@ canvas-preset-custom = Eigene
 canvas-header-part = { $part } · { $layout }
 canvas-preview-accuracy = Geometrie exakt · Farbe näherungsweise
 canvas-preview-failed = Vorschau nicht verfügbar
+canvas-separations-unavailable = Separationen brauchen den optionalen Separations-Worker

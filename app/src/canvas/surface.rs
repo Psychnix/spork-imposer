@@ -173,7 +173,7 @@ pub(super) fn centred(ui: &Ui, area: egui::Rect, text: &str, tokens: &Tokens) {
         Align2::CENTER_CENTER,
         text,
         FontId::proportional(14.0),
-        tokens.text_secondary,
+        tokens.text_primary,
     );
 }
 
@@ -339,12 +339,12 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks) ->
         _ => {}
     }
     let mut status = Status::default();
-    if !canvas.view.mode.shows_a_sheet() {
-        // The other modes come with M8e.
+    if canvas.view.mode == Mode::Separations {
+        // The separations come with the optional worker (M14); until then the surface says so.
         centred(
             ui,
             full,
-            &env.texts.get(&canvas.view.mode.text_key()),
+            &env.texts.get("canvas-separations-unavailable"),
             env.tokens,
         );
         return status;

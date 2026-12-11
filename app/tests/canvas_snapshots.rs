@@ -356,3 +356,12 @@ fn the_output_preview_shows_the_pages_of_the_file_and_the_notice() {
     h.run_steps(4);
     check(&mut h, "mode-output-preview-refreshing", false);
 }
+
+#[test]
+fn the_separations_mode_says_what_it_needs() {
+    // Until the optional worker exists (M14) the surface holds only the note.
+    let mut h = harness("booklet-saddle-16", nothing, true);
+    change(&mut h, Change::Mode(Mode::Separations));
+    check(&mut h, "mode-separations", false);
+    assert_eq!(h.state().asked, Asks::default());
+}

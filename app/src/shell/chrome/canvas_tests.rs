@@ -494,3 +494,50 @@ fn the_output_preview_starts_one_task_for_the_sheet_and_keeps_its_result() {
         probe.requests()
     );
 }
+
+#[test]
+fn the_keys_of_the_modes_switch_the_window_and_wait_for_text_fields() {
+    use canvas::Mode;
+    let (mut h, _) = shown();
+    // Without a field in focus, 2 is the overview and 5 the output preview.
+    h.key_press(Key::Num2);
+    h.run_steps(3);
+    assert_eq!(window(&mut h).view.mode, Mode::Overview);
+    h.key_press(Key::Num5);
+    h.run_steps(3);
+    assert_eq!(window(&mut h).view.mode, Mode::OutputPreview);
+
+    // With the sheet number field in focus the digits belong to the field.
+    window(&mut h).view.mode = Mode::Sheet;
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::TextInput, "Sheet").click();
+    h.run_steps(3);
+    for key in [Key::Num2, Key::Num3, Key::Num5, Key::Num7] {
+        h.key_press(key);
+        h.run_steps(2);
+    }
+    assert_eq!(window(&mut h).view.mode, Mode::Sheet);
+}
+
+#[test]
+fn key_7_opens_the_3d_panel_and_leaves_the_canvas_as_it_is() {
+    use crate::panels::PanelId;
+    let (mut h, _) = shown();
+    assert!(!h.state().open_panels().contains(&PanelId::Fold3d));
+    h.key_press(Key::Num7);
+    h.run_steps(4);
+    assert_eq!(window(&mut h).view.mode, canvas::Mode::Sheet);
+    assert!(
+        h.state().open_panels().contains(&PanelId::Fold3d),
+        "{:?}",
+        h.state().open_panels()
+    );
+}
+
+#[test]
+fn key_6_is_refused_while_there_is_no_separations_worker() {
+    let (mut h, _) = shown();
+    h.key_press(Key::Num6);
+    h.run_steps(4);
+    assert_eq!(window(&mut h).view.mode, canvas::Mode::Sheet);
+}
