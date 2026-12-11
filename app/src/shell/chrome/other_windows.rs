@@ -97,14 +97,7 @@ impl Shell {
             return;
         }
         self.remember_place(&ctx, key);
-        // What is run in a further window of a document is run on that document.
-        let before = self.active;
-        if let Key::Second { doc, .. } = key {
-            self.active = Some(*doc);
-            // The main window asks for the slices of its own document only: this one needs the
-            // history and the layout of its document to tell what Undo and Redo can do.
-            self.want_slices();
-        }
+        let before = self.enter_window(key);
         let facts = self.facts(&ctx);
         let mut out = Vec::new();
         self.shortcut(&ctx, &facts, &mut out);
@@ -118,15 +111,48 @@ impl Shell {
         }
         let t = design::current(&ctx);
         self.overlays_ui(&ctx, &t, &facts, &mut out);
+        self.focus_pending(&ctx);
         for item in out {
             self.apply(&ctx, item, &facts);
         }
+        self.leave_window(key, before);
+    }
+
+    /// What is run in a further window of a document is run on that document, and what a command
+    /// changes in "the window" is changed in this one. Returns the document to go back to.
+    fn enter_window(&mut self, key: &Key) -> Option<spork_session::DocId> {
+        self.scope = Some(key.clone());
+        let before = self.active;
+        if let Key::Second { doc, .. } = key {
+            self.active = Some(*doc);
+            // The main window asks for the slices of its own document only: this one needs the
+            // history and the layout of its document to tell what Undo and Redo can do.
+            self.want_slices();
+        }
+        before
+    }
+
+    fn leave_window(&mut self, key: &Key, before: Option<spork_session::DocId>) {
+        self.scope = None;
         // A command that chose another document (the tab of the main window) stays chosen.
         if let Key::Second { doc, .. } = key
             && self.active == Some(*doc)
         {
             self.active = before;
         }
+    }
+
+    /// Runs a command as if it had been chosen in the window `key`.
+    #[cfg(test)]
+    pub(super) fn run_in(
+        &mut self,
+        ctx: &Context,
+        key: &Key,
+        call: &crate::commands::invocation::Invocation,
+    ) {
+        let before = self.enter_window(key);
+        self.run(ctx, call);
+        self.leave_window(key, before);
     }
 
     fn popout_ui(
@@ -215,6 +241,7 @@ impl Shell {
         // The layout is worked on as a copy and put back: the environment of the frame reads
         // the shell while the dock changes the layout.
         let mut layout = self.second[at].layout.clone();
+        let focus_mode = self.second[at].focus_mode;
         let t = design::current(ui.ctx());
         let entries = self.workspaces.entries(&self.texts);
         let open = layout.open_panels();
@@ -230,7 +257,7 @@ impl Shell {
                 workspace: &id,
                 workspaces: &entries,
                 panels: &open,
-                focus_mode: false,
+                focus_mode,
                 canvas: &self.canvas,
                 os: self.os,
                 custom_title: false,
@@ -240,7 +267,13 @@ impl Shell {
             egui::CentralPanel::default()
                 .frame(Frame::new().fill(t.surface_0))
                 .show(ui, |ui| {
-                    actions = dock::show(ui, &mut layout, &env, false, &mut no_canvas, out).actions;
+                    if focus_mode {
+                        // The canvas alone, as in the main window.
+                        dock::body(ui, &env, layout.main, &mut no_canvas, out);
+                    } else {
+                        actions =
+                            dock::show(ui, &mut layout, &env, false, &mut no_canvas, out).actions;
+                    }
                 });
             actions
         };

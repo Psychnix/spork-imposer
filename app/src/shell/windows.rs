@@ -58,6 +58,8 @@ pub struct Second {
     pub number: u32,
     /// The layout of the window.
     pub layout: Workspace,
+    /// The window shows its canvas alone (`view.focus_mode`); each window has its own.
+    pub focus_mode: bool,
 }
 
 impl Second {
@@ -68,6 +70,7 @@ impl Second {
             doc,
             number,
             layout: defaults::canvas_only(&format!("window-{number}")),
+            focus_mode: false,
         }
     }
 

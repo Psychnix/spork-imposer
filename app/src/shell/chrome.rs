@@ -247,8 +247,12 @@ pub struct Shell {
     overlay: ViewportId,
     /// The areas of the last frame, for `F6`.
     areas: Areas,
-    /// A widget that gets the keyboard focus as soon as it is on the screen.
-    pending_focus: Option<egui::Id>,
+    /// A widget that gets the keyboard focus as soon as it is on the screen, and the window it is
+    /// in.
+    pending_focus: Option<(ViewportId, egui::Id)>,
+    /// The window of its own whose frame is being worked on: what a command changes in "the
+    /// window" (its layout, its focus mode) is changed there. `None` for the main window.
+    scope: Option<Key>,
     /// The further windows of the documents (`window.new`), with their own layouts.
     second: Vec<Second>,
     /// Where each window of its own opened. The window system is handed this place as long as the
@@ -300,6 +304,7 @@ impl Shell {
             overlay: ViewportId::ROOT,
             areas: Areas::default(),
             pending_focus: None,
+            scope: None,
             second: Vec::new(),
             opened: HashMap::new(),
             window_tab: HashMap::new(),
@@ -470,9 +475,7 @@ impl Shell {
             )
         };
         self.areas = drawn.areas;
-        if let Some(id) = self.pending_focus.take() {
-            ctx.memory_mut(|m| m.request_focus(id));
-        }
+        self.focus_pending(&ctx);
         for action in drawn.actions {
             self.dock_action(action, &workspace_id);
         }
@@ -768,17 +771,12 @@ impl Shell {
                     self.workspace_of.insert(doc, id);
                 }
             }
-            Effect::Panel(panel) => {
-                let id = self.workspace().to_owned();
-                if let Some(workspace) = self.workspaces.get_mut(&id) {
-                    dock::open(workspace, panel);
-                    // The tab takes the focus once it is drawn, in the next frame. The docks come
-                    // back for a panel that is asked for.
-                    self.pending_focus = dock::tab_id(workspace, panel);
-                    self.focus_mode = false;
-                }
-            }
-            Effect::FocusMode => self.focus_mode = !self.focus_mode,
+            Effect::Panel(panel) => self.show_panel(ctx, panel),
+            Effect::FocusMode => match self.second_in_scope() {
+                // Each window has its own focus mode (`shell.md` 10).
+                Some(second) => second.focus_mode = !second.focus_mode,
+                None => self.focus_mode = !self.focus_mode,
+            },
             Effect::SaveWorkspaceAs => {
                 let from = self.workspace().to_owned();
                 let name = self.workspaces.suggest_name(&from, &self.texts);
@@ -820,6 +818,64 @@ impl Shell {
                 self.toasts.push(Kind::Info, text, None);
             }
         }
+    }
+
+    /// The further window of a document whose frame is being worked on, if it is one.
+    fn second_in_scope(&mut self) -> Option<&mut Second> {
+        let key = self.scope.clone()?;
+        self.second.iter_mut().find(|s| s.key() == key)
+    }
+
+    /// A widget that was asked for gets the keyboard focus, in the window it is in.
+    fn focus_pending(&mut self, ctx: &Context) {
+        if let Some((window, id)) = self.pending_focus
+            && window == ctx.viewport_id()
+        {
+            self.pending_focus = None;
+            ctx.memory_mut(|m| m.request_focus(id));
+        }
+    }
+
+    /// `window.panel`: shows a panel and gives it the keyboard focus. In a further window of a
+    /// document it opens in the layout of that window. A panel that is in a window of its own
+    /// comes to the front there; any other opens in the dock of the workspace of the document.
+    fn show_panel(&mut self, ctx: &Context, panel: PanelId) {
+        if let Some(key) = self.scope.clone()
+            && let Key::Second { .. } = key
+        {
+            if let Some(second) = self.second.iter_mut().find(|s| s.key() == key) {
+                dock::open(&mut second.layout, panel);
+                second.focus_mode = false;
+                // The tab takes the focus once it is drawn, in the next frame.
+                self.pending_focus =
+                    dock::tab_id(&second.layout, panel).map(|id| (ctx.viewport_id(), id));
+                ctx.request_repaint();
+            }
+            return;
+        }
+        let id = self.workspace().to_owned();
+        let Some(workspace) = self.workspaces.get_mut(&id) else {
+            return;
+        };
+        if let Some(at) = dock::window_of(workspace, panel) {
+            let window = &workspace.windows[at];
+            let key = Key::Popout {
+                workspace: id,
+                panel: window.panels[0],
+            };
+            let tab = window.panels.iter().position(|p| *p == panel).unwrap_or(0);
+            self.window_tab.insert(key.clone(), tab);
+            let viewport = key.viewport();
+            ctx.send_viewport_cmd_to(viewport, egui::ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd_to(viewport, egui::ViewportCommand::Focus);
+            return;
+        }
+        dock::open(workspace, panel);
+        // The tab takes the focus once it is drawn, in the next frame. The docks come back for a
+        // panel that is asked for.
+        self.pending_focus = dock::tab_id(workspace, panel).map(|id| (ViewportId::ROOT, id));
+        self.focus_mode = false;
+        ctx.request_repaint_of(ViewportId::ROOT);
     }
 
     /// The palette and the popover are drawn in the window of `ctx` from now on.

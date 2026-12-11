@@ -105,7 +105,7 @@ fn a_popout_is_not_in_the_dock_any_more_but_still_open() {
     // The Tasks panel is a tab of the bottom dock no more, and `window.panel` does not add a copy.
     assert_eq!(h.query_all_by_role_and_label(Role::Tab, "Tasks").count(), 0);
     assert!(h.state().open_panels().contains(&PanelId::Tasks));
-    run_with(&mut h, "window.panel", json!({ "id": "tasks" }));
+    run_with(&mut h, "window.panel", json!({ "panel": "tasks" }));
     assert_eq!(h.query_all_by_role_and_label(Role::Tab, "Tasks").count(), 0);
     assert_eq!(h.state_mut().plans().len(), 1);
     assert_eq!(h.state_mut().plans()[0].key, key);
@@ -370,6 +370,116 @@ fn a_shortcut_in_a_further_window_acts_on_the_document_of_that_window() {
         "the document of the main window is left alone"
     );
     assert_eq!(shell.active(), Some(DocId(1)), "and so is its tab");
+}
+
+#[test]
+fn the_focus_mode_of_a_further_window_is_its_own() {
+    let mut shell = framed(Lang::En);
+    shell.second.push(Second::new(DocId(1), 2));
+    dock::open(&mut shell.second[0].layout, PanelId::History);
+    let key = Key::Second {
+        doc: DocId(1),
+        number: 2,
+    };
+    let mut h = own_window(shell, key);
+    let tabs =
+        |h: &Harness<'static, Shell>| h.query_all_by_role_and_label(Role::Tab, "History").count();
+    assert!(tabs(&h) > 0, "the panel that was added to the window");
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::Space);
+    h.run_steps(3);
+    assert!(h.state().second_windows()[0].focus_mode);
+    assert!(
+        !h.state().focus_mode(),
+        "the main window is not in focus mode"
+    );
+    assert_eq!(tabs(&h), 0, "the window shows its canvas alone");
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::Space);
+    h.run_steps(3);
+    assert!(!h.state().second_windows()[0].focus_mode);
+    assert!(tabs(&h) > 0);
+}
+
+#[test]
+fn a_panel_that_is_asked_for_in_a_further_window_opens_in_that_window() {
+    let mut shell = framed(Lang::En);
+    // A panel the workspace of the document does not show.
+    let panel = crate::panels::registry::ALL
+        .iter()
+        .map(|(panel, _)| *panel)
+        .find(|panel| *panel != PanelId::Canvas && !shell.open_panels().contains(panel))
+        .expect("a panel that is not open");
+    shell.second.push(Second::new(DocId(1), 2));
+    let key = Key::Second {
+        doc: DocId(1),
+        number: 2,
+    };
+    let mut h = own_window(shell, key.clone());
+    h.state_mut().second[0].focus_mode = true;
+    let ctx = h.ctx.clone();
+    let call = Invocation::with("window.panel", json!({ "panel": panel.as_str() }));
+    h.state_mut().run_in(&ctx, &key, &call);
+    h.run_steps(4);
+    assert!(
+        h.state().second_windows()[0]
+            .layout
+            .open_panels()
+            .contains(&panel)
+    );
+    assert!(
+        !h.state().second_windows()[0].focus_mode,
+        "the docks come back for a panel that is asked for"
+    );
+    let title = Texts::new(Lang::En).get(&panel.title_key());
+    assert!(h.query_all_by_role_and_label(Role::Tab, &title).count() > 0);
+    assert!(
+        !h.state().open_panels().contains(&panel),
+        "the workspace of the document is left alone"
+    );
+}
+
+#[test]
+fn a_panel_in_a_popout_comes_to_the_front_of_its_window() {
+    let mut shell = framed(Lang::En);
+    popout(&mut shell, PanelId::History);
+    shell.workspaces_mut().get_mut("impose").unwrap().windows[0]
+        .panels
+        .push(PanelId::Issues);
+    let key = Key::Popout {
+        workspace: "impose".to_owned(),
+        panel: PanelId::History,
+    };
+    let ctx = Context::default();
+    // Without a window system egui draws a viewport as a window inside the frame.
+    ctx.set_embed_viewports(false);
+    let call = Invocation::with("window.panel", json!({ "panel": PanelId::Issues.as_str() }));
+    let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+        // The window is shown in this frame, as the application does; else it is dropped.
+        ui.ctx().show_viewport_deferred(
+            key.viewport(),
+            egui::ViewportBuilder::default(),
+            |_, _| {},
+        );
+        shell.run(ui.ctx(), &call);
+    });
+    output.textures_delta.clear();
+    assert_eq!(shell.window_tab.get(&key), Some(&1), "the tab of the panel");
+    let commands = &output
+        .viewport_output
+        .get(&key.viewport())
+        .expect("the window")
+        .commands;
+    assert!(
+        commands
+            .iter()
+            .any(|c| matches!(c, egui::ViewportCommand::Minimized(false))),
+        "{commands:?}"
+    );
+    assert!(
+        commands
+            .iter()
+            .any(|c| matches!(c, egui::ViewportCommand::Focus)),
+        "{commands:?}"
+    );
 }
 
 #[test]

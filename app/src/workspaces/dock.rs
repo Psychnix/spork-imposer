@@ -197,10 +197,19 @@ pub fn open(workspace: &mut Workspace, panel: PanelId) {
             .set_focused_node_and_surface(path.node_path());
         return;
     }
-    if workspace.windows.iter().any(|w| w.panels.contains(&panel)) {
+    if window_of(workspace, panel).is_some() {
         return;
     }
     place(workspace, panel, panel.home());
+}
+
+/// The window of its own (an index of `workspace.windows`) that holds `panel`.
+#[must_use]
+pub fn window_of(workspace: &Workspace, panel: PanelId) -> Option<usize> {
+    workspace
+        .windows
+        .iter()
+        .position(|w| w.panels.contains(&panel))
 }
 
 /// Puts a panel that is not open yet at a side of the main surface.
