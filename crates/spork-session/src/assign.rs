@@ -211,22 +211,33 @@ fn order_assign(
     pairs: &[(PageId, SlotKey)],
 ) -> Result<Vec<Command>, Impossible> {
     let mut parts = parts_of(job, layout);
-    for (page, target) in pairs {
+    // A slot is a place in its part and stays that place however the pages move, so every
+    // target is found before the first page moves: a page dropped earlier in the same batch
+    // may be the page of a later target.
+    let mut targets = Vec::with_capacity(pairs.len());
+    for (_, target) in pairs {
         let Some(at) = page_at(sheet, *target)? else {
             return Err(Impossible::EmptySlot);
         };
-        if at == *page {
-            continue;
-        }
         let Some(part) = parts.iter().position(|(_, pages)| pages.contains(&at)) else {
             return Err(Impossible::EmptySlot);
         };
+        let index = parts[part].1.iter().position(|p| *p == at).unwrap_or(0);
+        targets.push((part, index));
+    }
+    for (i, (page, _)) in pairs.iter().enumerate() {
+        let (part, at) = targets[i];
         let pages = &mut parts[part].1;
-        let target_at = pages.iter().position(|p| *p == at).unwrap_or(0);
         if let Some(from) = pages.iter().position(|p| p == page) {
-            pages.swap(from, target_at);
+            pages.swap(from, at);
         } else {
-            pages.insert(target_at, *page);
+            pages.insert(at, *page);
+            // The pages behind the new one moved up by one place.
+            for (later_part, later_at) in &mut targets[i + 1..] {
+                if *later_part == part && *later_at >= at {
+                    *later_at += 1;
+                }
+            }
         }
     }
     Ok(changed_parts(job, parts))
@@ -338,12 +349,15 @@ fn matrix_command(layout: &Layout, cells: &Cells) -> Command {
     )
 }
 
-/// The cell of a front slot.
-fn cell_of(key: SlotKey, cols: usize) -> Result<(usize, usize), Impossible> {
+/// The cell of a front slot of a grid of `rows` and `cols`.
+fn cell_of(key: SlotKey, rows: usize, cols: usize) -> Result<(usize, usize), Impossible> {
     if key.side != Side::Front {
         return Err(Impossible::BackSide);
     }
     let i = key.index as usize;
+    if i >= rows * cols {
+        return Err(Impossible::NoSuchSlot);
+    }
     Ok((i / cols, i % cols))
 }
 
@@ -369,8 +383,8 @@ fn matrix_swap(
     a: SlotKey,
     b: SlotKey,
 ) -> Result<Vec<Command>, Impossible> {
-    let (_, cols, mut cells) = grid_and_cells(layout, sheet)?;
-    let ((ra, ca), (rb, cb)) = (cell_of(a, cols)?, cell_of(b, cols)?);
+    let (rows, cols, mut cells) = grid_and_cells(layout, sheet)?;
+    let ((ra, ca), (rb, cb)) = (cell_of(a, rows, cols)?, cell_of(b, rows, cols)?);
     let (ea, eb) = (cells[ra][ca], cells[rb][cb]);
     if ea == eb {
         return Ok(Vec::new());
@@ -385,10 +399,10 @@ fn matrix_assign(
     sheet: &ImposedSheet,
     pairs: &[(PageId, SlotKey)],
 ) -> Result<Vec<Command>, Impossible> {
-    let (_, cols, mut cells) = grid_and_cells(layout, sheet)?;
+    let (rows, cols, mut cells) = grid_and_cells(layout, sheet)?;
     let before = cells.clone();
     for (page, target) in pairs {
-        let (rt, ct) = cell_of(*target, cols)?;
+        let (rt, ct) = cell_of(*target, rows, cols)?;
         // The page must be shown by a cell of this sheet; the target then shows what that cell
         // shows.
         let from = sheet
@@ -397,7 +411,7 @@ fn matrix_assign(
             .iter()
             .find(|p| p.logical_page == Some(*page))
             .ok_or(Impossible::PageNotOnSheet)?;
-        let (rs, cs) = cell_of(from.slot, cols)?;
+        let (rs, cs) = cell_of(from.slot, rows, cols)?;
         cells[rt][ct] = before[rs][cs];
     }
     if cells == before {

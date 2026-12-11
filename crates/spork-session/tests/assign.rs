@@ -282,6 +282,43 @@ fn several_pages_go_to_the_targets_in_order_and_the_rest_is_ignored() {
 }
 
 #[test]
+fn pages_that_are_also_targets_land_in_the_slots_they_were_asked_for() {
+    let (mut s, doc) = open(&sequence());
+    let shown = pages_of(&mut s, doc, 0, 0);
+    let (a, b, c) = (shown[0].unwrap(), shown[1].unwrap(), shown[2].unwrap());
+    // Pages b and c move one slot up: b into slot 0, c into slot 1. The page b that sits in
+    // slot 1 is also the page of an earlier assignment; the second target must still be slot 1.
+    assign(&mut s, doc, 0, vec![b, c], vec![front(0), front(1)]).unwrap();
+    s.settle();
+    let now = pages_of(&mut s, doc, 0, 0);
+    assert_eq!(now[0], Some(b));
+    assert_eq!(now[1], Some(c));
+    // The page they pushed out is still on the sheet, and no page was lost.
+    assert_eq!(now[2], Some(a));
+    assert_eq!(part_pages(&s, doc).len(), 8);
+
+    // The same with a page from another sheet in the chain: 4 into slot 1, then 1 (the page
+    // that was in slot 1 before) into slot 3.
+    let (mut s, doc) = open(&sequence());
+    let shown = pages_of(&mut s, doc, 0, 0);
+    let (b, d) = (shown[1].unwrap(), shown[3].unwrap());
+    assign(
+        &mut s,
+        doc,
+        0,
+        vec![page_id(4), b],
+        vec![front(1), front(3)],
+    )
+    .unwrap();
+    s.settle();
+    let now = pages_of(&mut s, doc, 0, 0);
+    assert_eq!(now[1], Some(page_id(4)));
+    assert_eq!(now[3], Some(b));
+    assert!(part_pages(&s, doc).contains(&d), "no page was lost");
+    assert_eq!(part_pages(&s, doc).len(), 8);
+}
+
+#[test]
 fn a_slot_that_shows_no_page_or_does_not_exist_takes_nothing() {
     // Seven pages 2 x 2: the last slot of sheet 1 is blank.
     let t =
@@ -483,4 +520,18 @@ fn a_matrix_follows_the_cells_not_the_pages() {
             .code,
         "assign-impossible"
     );
+}
+
+#[test]
+fn a_matrix_drop_on_a_slot_the_sheet_does_not_have_is_refused() {
+    let (mut s, doc) = open(&rows());
+    let r0 = revision(&s, doc);
+    // A 2 x 2 grid has the slots 0 to 3; 99 does not exist, and neither does 4.
+    for index in [4, 99] {
+        let refused = assign(&mut s, doc, 0, vec![page_id(1)], vec![front(index)]).unwrap_err();
+        assert_eq!(refused.code, "assign-impossible");
+        let refused = swap(&mut s, doc, 0, front(0), front(index)).unwrap_err();
+        assert_eq!(refused.code, "assign-impossible");
+    }
+    assert_eq!(revision(&s, doc), r0, "nothing changed");
 }
