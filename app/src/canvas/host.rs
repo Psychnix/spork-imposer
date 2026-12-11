@@ -10,7 +10,9 @@ use spork_session::DocId;
 use super::Canvas;
 use super::colours::Colours;
 use super::header::{self, Asks};
-use super::surface::{self, Env, Render, Status};
+use super::surface::{self, Commands, Env, Render, Status};
+use crate::commands::Facts;
+use crate::commands::keymap::Keymap;
 use crate::design::Tokens;
 use crate::session::State;
 use crate::texts::Texts;
@@ -33,6 +35,10 @@ pub struct Host<'a> {
     pub render: &'a Render,
     /// Colours of the overlays.
     pub colours: &'a Colours,
+    /// What decides which commands are available (the context menus show only those).
+    pub facts: &'a Facts,
+    /// The keys of the commands, shown in the context menus.
+    pub keymap: &'a Keymap,
     /// What the surface told the status bar; set by [`Host::show`].
     pub status: Option<Status>,
     /// What the header line asks the shell to do; filled by [`Host::show`].
@@ -61,6 +67,11 @@ impl Host<'_> {
             settings: &self.state.settings,
             render: self.render,
             colours: self.colours,
+            commands: Commands {
+                facts: self.facts,
+                keymap: self.keymap,
+                state: self.state,
+            },
         };
         let asks = header::show(ui, &env, canvas);
         self.asks.calls.extend(asks.calls);

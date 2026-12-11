@@ -168,3 +168,14 @@ canvas-card-anchor-slot = slot
 canvas-card-anchor-spine = spine of the signature
 canvas-card-anchor-fold = fold line
 canvas-card-anchor-cut = cut line
+
+# Context menus (`ui/canvas` 9)
+canvas-menu-label = Context menu
+canvas-menu-properties = Properties
+canvas-menu-guide-lock = Lock this guide
+canvas-menu-guide-unlock = Unlock this guide
+canvas-menu-guide-delete = Delete this guide
+canvas-menu-edit-value = Enter a dimension …
+canvas-menu-gutters-inspector = Gutters in the inspector
+canvas-menu-block-inspector = Block alignment in the inspector
+canvas-menu-units = Unit

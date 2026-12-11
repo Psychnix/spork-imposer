@@ -21,6 +21,8 @@ use egui::Vec2;
 use egui_kittest::Harness;
 use spork_app::canvas::colours::Colours;
 use spork_app::canvas::{self, Asks, Canvas, Change, Host, Mode, Pair, Preset, Render, Zoom};
+use spork_app::commands::keymap::{Keymap, Os, Preset as KeyPreset};
+use spork_app::commands::{Facts, WindowFacts};
 use spork_app::design;
 use spork_app::session::Connection;
 use spork_app::texts::Texts;
@@ -40,6 +42,7 @@ struct Rig {
     texts: Texts,
     render: Render,
     colours: Colours,
+    keymap: Keymap,
     /// What the header line asked for, over all frames.
     asked: Asks,
 }
@@ -82,6 +85,7 @@ impl Rig {
             }
         }
         let tokens = design::current(ui.ctx());
+        let facts = Facts::from_state(self.connection.state(), Some(doc), WindowFacts::default());
         let mut host = Host {
             canvas: Some(&mut self.canvas),
             doc: Some(doc),
@@ -89,6 +93,8 @@ impl Rig {
             texts: &self.texts,
             render: &self.render,
             colours: &self.colours,
+            facts: &facts,
+            keymap: &self.keymap,
             status: None,
             asks: Asks::default(),
         };
@@ -124,6 +130,7 @@ fn harness(
             cache_dir: std::env::temp_dir().join("spork-imposer-canvas-snapshots"),
         },
         colours: Colours::default(),
+        keymap: Keymap::preset(KeyPreset::Standard, Os::Linux),
         asked: Asks::default(),
     };
     let mut h = Harness::builder()

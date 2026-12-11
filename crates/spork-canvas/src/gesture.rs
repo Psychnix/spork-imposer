@@ -410,7 +410,7 @@ impl Context<'_> {
             )
     }
 
-    fn hit_options(&self, side: Side) -> HitOptions {
+    pub(crate) fn hit_options(&self, side: Side) -> HitOptions {
         HitOptions {
             px: self.px(),
             tolerance_px: crate::hit::TOLERANCE_PX,

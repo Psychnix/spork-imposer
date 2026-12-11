@@ -9,7 +9,9 @@
 //! `view.snap.*` and `view.zoom_*` change this state ([`Change`]); the menus read it back for
 //! their check marks.
 
+use serde_json::{Value, json};
 use spork_canvas::SideMode;
+use spork_canvas::dimension::{Edge, Kind};
 use spork_canvas::place::Reference;
 use spork_canvas::snap::SnapSettings;
 use spork_geom::{Length, Side};
@@ -351,6 +353,31 @@ pub enum GuideOp {
     Clear,
 }
 
+/// Where the context menu of the block puts the block (spec `ui/canvas` 9).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Align {
+    /// In the middle of the printable area.
+    Center,
+    /// At the gripper edge.
+    Gripper,
+    /// At the side lay.
+    SideLay,
+}
+
+/// What a command of a context menu does: it names the item the menu was opened on, so it needs
+/// the sheet, and the canvas does it with its next frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ItemOp {
+    /// Lock the guide with this index, or unlock it when it is locked.
+    LockGuide(usize),
+    /// Delete the guide with this index.
+    DeleteGuide(usize),
+    /// Put the block of slots there.
+    AlignBlock(Align),
+    /// Open the field of a dimension (`canvas.edit_value`).
+    EditValue(Side, Kind),
+}
+
 /// What a `view.*` command asks of the window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Change {
@@ -370,6 +397,8 @@ pub enum Change {
     Zoom(Zoom),
     /// Do something to all guides of the layout.
     Guides(GuideOp),
+    /// Do something to the item a context menu was opened on.
+    Item(ItemOp),
 }
 
 /// The snap tolerance the field takes, in pixels (spec 6.1).
@@ -505,7 +534,7 @@ impl WindowView {
                 };
                 *flag = !*flag;
             }
-            Change::Zoom(_) | Change::Guides(_) => {}
+            Change::Zoom(_) | Change::Guides(_) | Change::Item(_) => {}
         }
     }
 
@@ -567,9 +596,128 @@ pub fn change_of(id: &str) -> Option<Change> {
     }
 }
 
+/// The change a call of a context-menu command asks for: the commands that name the item they
+/// work on in their arguments (`guide`, `side` with `kind` and `index` or `edge`). `None` for
+/// every other command and for arguments that are missing or wrong.
+#[must_use]
+pub fn item_change(id: &str, args: Option<&Value>) -> Option<Change> {
+    let number = |name: &str| {
+        args?
+            .get(name)?
+            .as_u64()
+            .and_then(|n| usize::try_from(n).ok())
+    };
+    let text = |name: &str| args?.get(name)?.as_str();
+    let op = match id {
+        "canvas.guide.lock" => ItemOp::LockGuide(number("guide")?),
+        "canvas.guide.delete" => ItemOp::DeleteGuide(number("guide")?),
+        "canvas.block.align.center" => ItemOp::AlignBlock(Align::Center),
+        "canvas.block.align.gripper" => ItemOp::AlignBlock(Align::Gripper),
+        "canvas.block.align.side_lay" => ItemOp::AlignBlock(Align::SideLay),
+        "canvas.edit_value" => {
+            let side = match text("side")? {
+                "front" => Side::Front,
+                "back" => Side::Back,
+                _ => return None,
+            };
+            let kind = match text("kind")? {
+                "gutter" => Kind::Gutter(number("index")?),
+                "margin" => Kind::Margin(match text("edge")? {
+                    "left" => Edge::Left,
+                    "right" => Edge::Right,
+                    "bottom" => Edge::Bottom,
+                    "top" => Edge::Top,
+                    _ => return None,
+                }),
+                _ => return None,
+            };
+            ItemOp::EditValue(side, kind)
+        }
+        _ => return None,
+    };
+    Some(Change::Item(op))
+}
+
+/// The arguments of `canvas.edit_value` for a dimension of a side: the way back of
+/// [`item_change`]. `None` for the dimensions that are no gutter and no margin.
+#[must_use]
+pub fn edit_value_args(side: Side, kind: Kind) -> Option<Value> {
+    let side = match side {
+        Side::Front => "front",
+        Side::Back => "back",
+    };
+    Some(match kind {
+        Kind::Gutter(index) => json!({ "side": side, "kind": "gutter", "index": index }),
+        Kind::Margin(edge) => {
+            let edge = match edge {
+                Edge::Left => "left",
+                Edge::Right => "right",
+                Edge::Bottom => "bottom",
+                Edge::Top => "top",
+            };
+            json!({ "side": side, "kind": "margin", "edge": edge })
+        }
+        Kind::Width(_) | Kind::Height(_) => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_commands_of_a_context_menu_read_the_item_from_their_arguments() {
+        let guide = json!({ "guide": 2 });
+        assert_eq!(
+            item_change("canvas.guide.lock", Some(&guide)),
+            Some(Change::Item(ItemOp::LockGuide(2)))
+        );
+        assert_eq!(
+            item_change("canvas.guide.delete", Some(&guide)),
+            Some(Change::Item(ItemOp::DeleteGuide(2)))
+        );
+        // Without the guide there is nothing to lock.
+        assert_eq!(item_change("canvas.guide.lock", None), None);
+        assert_eq!(
+            item_change("canvas.guide.lock", Some(&json!({ "guide": -1 }))),
+            None
+        );
+        assert_eq!(
+            item_change("canvas.block.align.side_lay", None),
+            Some(Change::Item(ItemOp::AlignBlock(Align::SideLay)))
+        );
+        assert_eq!(item_change("view.zoom_in", None), None);
+    }
+
+    #[test]
+    fn the_arguments_of_edit_value_make_the_dimension_again() {
+        for (side, kind) in [
+            (Side::Front, Kind::Gutter(3)),
+            (Side::Back, Kind::Margin(Edge::Left)),
+            (Side::Front, Kind::Margin(Edge::Top)),
+        ] {
+            let args = edit_value_args(side, kind).expect("arguments");
+            assert_eq!(
+                item_change("canvas.edit_value", Some(&args)),
+                Some(Change::Item(ItemOp::EditValue(side, kind)))
+            );
+        }
+        // A size of a slot is typed on its label, not asked for through the menu.
+        assert_eq!(
+            edit_value_args(
+                Side::Front,
+                Kind::Width(spork_model::layout::SlotKey {
+                    side: Side::Front,
+                    index: 0
+                })
+            ),
+            None
+        );
+        assert_eq!(
+            item_change("canvas.edit_value", Some(&json!({ "side": "front" }))),
+            None
+        );
+    }
 
     #[test]
     fn the_standard_preset_is_the_default_and_the_others_nest() {

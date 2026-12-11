@@ -168,3 +168,14 @@ canvas-card-anchor-slot = Nutzen
 canvas-card-anchor-spine = Bund der Signatur
 canvas-card-anchor-fold = Falz
 canvas-card-anchor-cut = Schnittlinie
+
+# Kontextmenüs (`ui/canvas` 9)
+canvas-menu-label = Kontextmenü
+canvas-menu-properties = Eigenschaften
+canvas-menu-guide-lock = Diese Linie sperren
+canvas-menu-guide-unlock = Diese Linie entsperren
+canvas-menu-guide-delete = Diese Linie löschen
+canvas-menu-edit-value = Maß eingeben …
+canvas-menu-gutters-inspector = Stege im Inspector
+canvas-menu-block-inspector = Blockausrichtung im Inspector
+canvas-menu-units = Einheit

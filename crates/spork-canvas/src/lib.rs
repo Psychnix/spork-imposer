@@ -9,6 +9,7 @@ pub mod dimension;
 pub mod gesture;
 pub mod gutter;
 pub mod hit;
+pub mod menu;
 pub mod payload;
 pub mod place;
 pub mod push;

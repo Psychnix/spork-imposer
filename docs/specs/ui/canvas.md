@@ -208,6 +208,8 @@ Rechtsklick (macOS auch `Ctrl`+Klick, Tastatur `Umschalt+F10` / Menütaste auf d
 | `Block` | `canvas.block.align.center` / `.gripper` / `.side_lay` (`set_property` `/alignment` = `{ kind }`, `history-move-block`) · `canvas.edit_value` · „Blockausrichtung im Inspector“ |
 | `Sheet` (Papier, leerer Raum) | `edit.paste` · `edit.select_all` · Druckart ▸ (`sheet.work_style.*`) · Bogenformat ▸ (`sheet.format`) · `sheet.orientation` · Hilfslinien ▸ (`view.guides.*`) · Ausrichten an ▸ (`view.snap.*`) · Zoom ▸ (`view.zoom_*`) |
 | Lineal | Lineal-Ursprung ▸ (`view.ruler_origin.*`) · Einheit ▸ (`view.units.mm` / `.cm` / `.in` / `.pt`, `set_settings` mit `units`) |
+Umsetzung (M8g-3): Die Einträge sind die Befehle der Registry mit Titel, Taste und Verfügbarkeit der Menüleiste. Befehle, deren Bedingungen nicht gelten, fehlen; Befehle, die es gibt und die noch nicht laufen, stehen ausgegraut mit dem Grund „noch nicht verfügbar“ im Menü, damit es von Anfang an seine Form hat. Die Befehle von „Seiten“ (`pages.*`) beurteilt das Menü eines Nutzens nach den Seiten in den gewählten Nutzen. Befehle, die den Treffer brauchen (`canvas.guide.*`, `canvas.edit_value`), tragen ihn als Argument. Eine gesperrte Linie trifft das Menü (zum Entsperren), ziehen lässt sie sich nicht; löschen lässt sie sich erst entsperrt. Das Menü öffnet sich mit der zweiten Maustaste; `Umschalt+F10` und die Menütaste folgen mit M8h. Ein Wechsel von Bogen, Layout oder Revision schließt das Menü.
+
 Neue Befehle dieser Spec (ohne Menüeintrag, `commands.md` 13): `canvas.guide.lock`, `canvas.guide.delete` (beide `set_property` `/guides`, `history-guide`), `canvas.block.align.*`, `canvas.edit_value`, `view.units.*`.
 
 ## 10. Navigation

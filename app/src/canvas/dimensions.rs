@@ -129,6 +129,13 @@ impl State {
         self.wanted = Some((side, kind));
     }
 
+    /// Whether a dimension was asked for or is being typed into: the labels are there then even
+    /// when the overlay is off.
+    #[must_use]
+    pub fn wants(&self) -> bool {
+        self.wanted.is_some() || self.editor.is_some()
+    }
+
     /// Forgets the labels (the surface does not show a sheet).
     pub fn clear(&mut self) {
         self.labels.clear();

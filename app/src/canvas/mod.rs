@@ -9,6 +9,7 @@ pub mod bleed;
 pub mod card;
 pub mod clip;
 pub mod colours;
+pub mod context_menu;
 pub mod dimensions;
 pub mod fill;
 pub mod gestures;
@@ -37,7 +38,8 @@ pub use header::Asks;
 pub use host::Host;
 pub use surface::{Render, Status};
 pub use window::{
-    Change, Edit, GuideOp, Mode, Overlay, Overlays, Pair, Preset, Snap, Tools, WindowView, Zoom,
+    Align, Change, Edit, GuideOp, ItemOp, Mode, Overlay, Overlays, Pair, Preset, Snap, Tools,
+    WindowView, Zoom,
 };
 
 use crate::render::service::TileService;
@@ -74,6 +76,8 @@ pub struct Canvas {
     pub dimensions: dimensions::State,
     /// The hover card over a slot or a mark.
     pub card: card::State,
+    /// The context menu over the sheet or a ruler.
+    pub menu: context_menu::State,
     /// What the tool options and the guide commands asked for and the next frame does, because
     /// only a frame knows the sheet.
     pub pending: Vec<gestures::Pending>,
@@ -130,6 +134,7 @@ impl Canvas {
         match change {
             Change::Zoom(zoom) => self.pending_zoom = Some(zoom),
             Change::Guides(op) => self.pending.push(gestures::Pending::Guides(op)),
+            Change::Item(op) => self.pending.push(gestures::Pending::Item(op)),
             other => self.view.apply(other),
         }
     }

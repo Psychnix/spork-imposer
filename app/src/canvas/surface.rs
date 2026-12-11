@@ -29,10 +29,11 @@ use super::reader;
 use super::rulers::{self, Rulers};
 use super::scenes::{self, Loaded};
 use super::window::{Mode, Overlay, Zoom};
+use crate::commands::{Facts, keymap::Keymap};
 use crate::design::tokens::Tokens;
 use crate::render::pool::Backend;
 use crate::render::service::{Drawing, Limits, Region, TileService};
-use crate::session::SliceStore;
+use crate::session::{SliceStore, State};
 use crate::texts::Texts;
 
 /// Space kept free around the sheet when it is fitted, in logical pixels (spec 3).
@@ -78,6 +79,24 @@ pub struct Env<'a> {
     pub render: &'a Render,
     /// Colours of the overlays.
     pub colours: &'a Colours,
+    /// What the context menus read of the command system.
+    pub commands: Commands<'a>,
+}
+
+/// What the context menus read of the command system: which commands are available now, their
+/// keys and the state of their check marks.
+#[allow(
+    missing_debug_implementations,
+    reason = "borrows the state of the shell"
+)]
+#[derive(Clone, Copy)]
+pub struct Commands<'a> {
+    /// What the conditions of the commands are decided by.
+    pub facts: &'a Facts,
+    /// The keys of the commands.
+    pub keymap: &'a Keymap,
+    /// The state of the session.
+    pub state: &'a State,
 }
 
 impl Env<'_> {
@@ -646,6 +665,8 @@ mod tests {
     use spork_geom::Transform;
 
     use super::*;
+    use crate::commands::WindowFacts;
+    use crate::commands::keymap::{Os, Preset as KeyPreset};
     use crate::render::fake::{Fake, Log};
 
     fn panel(side: Side, faded: bool) -> Panel {
@@ -706,6 +727,9 @@ mod tests {
         let texts = Texts::new(spork_i18n::Lang::De);
         let colours = Colours::default();
         let settings = Settings::default();
+        let state = State::default();
+        let facts = Facts::from_state(&state, Some(DocId(1)), WindowFacts::default());
+        let keymap = Keymap::preset(KeyPreset::Standard, Os::Linux);
         let env = Env {
             doc: DocId(1),
             texts: &texts,
@@ -715,6 +739,11 @@ mod tests {
             settings: &settings,
             render: &render,
             colours: &colours,
+            commands: Commands {
+                facts: &facts,
+                keymap: &keymap,
+                state: &state,
+            },
         };
         let ctx = egui::Context::default();
         crate::design::fonts::install(&ctx);

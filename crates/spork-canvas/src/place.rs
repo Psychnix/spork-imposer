@@ -8,8 +8,8 @@
 //! that part's point and the offset the distance from it to the click, pointing inward.
 
 use serde_json::{Map, Value};
-use spork_geom::{Anchor9, Length, Point, Rect};
-use spork_model::layout::{Guide, GuideOrientation};
+use spork_geom::{Anchor9, Length, Point, Rect, Side};
+use spork_model::layout::{BlockAlignment, Guide, GuideOrientation};
 use spork_model::marks::{AnchorAt, MarkAnchor, MarkDefRef, MarkInstance};
 use spork_model::{EntityPath, LayoutId, MarkId, PropertyPath};
 use spork_session::{Command, DocId, Label, Request, SelectMode, SelectionItem};
@@ -252,6 +252,56 @@ pub fn guide_requests(
             if_revision: Some(revision),
         },
         Request::CommitTx { doc },
+    ]
+}
+
+/// The guide with this index locked, or unlocked again when it was locked, in one step of the
+/// history. Nothing happens for an index the layout does not have.
+#[must_use]
+pub fn lock_guide(ctx: &Context<'_>, index: usize) -> Vec<Effect> {
+    let mut guides = ctx.layout.guides.clone();
+    let Some(guide) = guides.get_mut(index) else {
+        return Vec::new();
+    };
+    guide.locked = !guide.locked;
+    set_guides(ctx, &guides)
+}
+
+/// The guide with this index deleted, in one step of the history. A locked guide cannot be
+/// deleted (it is unlocked first), and an index the layout does not have names nothing.
+#[must_use]
+pub fn delete_guide(ctx: &Context<'_>, index: usize) -> Vec<Effect> {
+    let mut guides = ctx.layout.guides.clone();
+    if guides.get(index).is_none_or(|g| g.locked) {
+        return Vec::new();
+    }
+    guides.remove(index);
+    set_guides(ctx, &guides)
+}
+
+/// The block of slots put where `alignment` says (centred, at the gripper, at the side lay),
+/// in one step of the history. Nothing happens where the block cannot be moved (spec 8.2) or
+/// already sits there.
+#[must_use]
+pub fn align_block(ctx: &Context<'_>, alignment: BlockAlignment) -> Vec<Effect> {
+    if !ctx.block_movable(Side::Front) || ctx.layout.alignment == alignment {
+        return Vec::new();
+    }
+    vec![
+        Effect::Request(Request::BeginTx {
+            doc: ctx.doc,
+            label: Some(Label::new("history-move-block")),
+            if_revision: Some(ctx.revision),
+        }),
+        Effect::Request(Request::Dispatch {
+            doc: ctx.doc,
+            command: ctx.layout_property(
+                "/alignment",
+                serde_json::to_value(alignment).unwrap_or(Value::Null),
+            ),
+            if_revision: Some(ctx.revision),
+        }),
+        Effect::Request(Request::CommitTx { doc: ctx.doc }),
     ]
 }
 

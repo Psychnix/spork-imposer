@@ -664,6 +664,8 @@ impl Shell {
             texts: &self.texts,
             render: &self.render,
             colours: &self.colours,
+            facts: &facts,
+            keymap: &self.keymap,
             status: None,
             asks: canvas::Asks::default(),
         };
@@ -1838,6 +1840,8 @@ mod dimension_tests;
 mod dock_tests;
 #[cfg(test)]
 mod gesture_tests;
+#[cfg(test)]
+mod menu_tests;
 #[cfg(test)]
 mod settings_tests;
 #[cfg(test)]
