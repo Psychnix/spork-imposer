@@ -14,10 +14,10 @@ use spork_engine::{ImposePlan, Input, MonoMeasure, Records};
 use spork_geom::Rect;
 use spork_library::{Library, embed_snapshots};
 use spork_model::analysis::{CheckOptions, SourceAnalysis, SourceMeta};
-use spork_model::layout::WorkStyle;
+use spork_model::layout::{SlotKey, WorkStyle};
 use spork_model::{
-    ImposedSheet, Issue, IssueLoc, Job, LayoutId, PartId, RenderContext, Severity, SheetKey,
-    SourceId,
+    ImposedSheet, Issue, IssueLoc, Job, LayoutId, PageId, PartId, RenderContext, Severity,
+    SheetKey, SourceId,
 };
 
 use crate::analysis::AnalysisCache;
@@ -64,6 +64,30 @@ pub struct SheetSummary {
     pub issues: [u32; 3],
 }
 
+/// Where a logical page sits on a sheet (request `locate_pages`).
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(deny_unknown_fields)]
+pub struct PagePlace {
+    /// Layout.
+    pub layout: LayoutId,
+    /// Sheet index in the layout.
+    pub sheet: u32,
+    /// Slot with its side.
+    pub slot: SlotKey,
+}
+
+/// The places of one logical page, in output order, front before back.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PageLocations {
+    /// The page.
+    pub page: PageId,
+    /// Where it is placed; empty when no layout places it.
+    pub places: Vec<PagePlace>,
+}
+
 /// The engine result of one revision.
 pub(crate) struct Computed {
     /// Revision it belongs to.
@@ -80,6 +104,8 @@ pub(crate) struct Computed {
     placed: VecDeque<(usize, Placed)>,
     /// All findings, once every sheet was placed.
     all_issues: Option<Arc<Vec<Issue>>>,
+    /// Places of every placed page, once every sheet was placed.
+    places: Option<Arc<BTreeMap<PageId, Vec<PagePlace>>>>,
 }
 
 impl Computed {
@@ -126,6 +152,43 @@ impl Computed {
         let all = Arc::new(sorted(all));
         self.all_issues = Some(all.clone());
         all
+    }
+
+    /// The places of `pages`, in the order asked for. The first call places every sheet; the
+    /// table then stays until the next revision.
+    pub fn locate(&mut self, pages: &[PageId]) -> Vec<PageLocations> {
+        let table = if let Some(table) = &self.places {
+            table.clone()
+        } else {
+            let mut table: BTreeMap<PageId, Vec<PagePlace>> = BTreeMap::new();
+            for i in 0..self.plan.len() {
+                let Some((sheet, _)) = self.plan.sheet(i) else {
+                    continue;
+                };
+                let surfaces = [Some(&sheet.front), sheet.back.as_ref()];
+                for surface in surfaces.into_iter().flatten() {
+                    for placement in &surface.placements {
+                        if let Some(page) = placement.logical_page {
+                            table.entry(page).or_default().push(PagePlace {
+                                layout: sheet.id.layout,
+                                sheet: sheet.id.index,
+                                slot: placement.slot,
+                            });
+                        }
+                    }
+                }
+            }
+            let table = Arc::new(table);
+            self.places = Some(table.clone());
+            table
+        };
+        pages
+            .iter()
+            .map(|page| PageLocations {
+                page: *page,
+                places: table.get(page).cloned().unwrap_or_default(),
+            })
+            .collect()
     }
 
     /// The sheet list, `layout` only if given.
@@ -261,6 +324,38 @@ impl EngineState {
                 .is_some_and(|c| c.revision == revision)
     }
 
+    /// Sheet `index` of `layout` as the engine would place it for `job`, which is not the job
+    /// of the document: nothing of the state changes. The imposition runs for the whole job.
+    pub fn place(
+        &self,
+        job: &Job,
+        library: &Library,
+        analyses: &mut AnalysisCache,
+        records: Option<Arc<dyn Records>>,
+        layout: LayoutId,
+        index: u32,
+    ) -> Option<ImposedSheet> {
+        let Prepared {
+            embedded, metas, ..
+        } = prepare(job, library, analyses);
+        let plan = spork_engine::plan(&Input {
+            job: &embedded,
+            sources: &metas,
+            library: &embedded.overrides,
+            context: &self.context,
+            measure: Arc::new(MonoMeasure),
+            mark_files: &BTreeMap::new(),
+            records,
+        });
+        let at = (0..plan.len())
+            .filter(|i| {
+                plan.head(*i)
+                    .is_some_and(|head| head.outline.id.layout == layout)
+            })
+            .nth(usize::try_from(index).ok()?)?;
+        plan.sheet(at).map(|(sheet, _)| sheet)
+    }
+
     /// Computes the result of `job` at `revision` if it is not current. Returns the layouts
     /// whose fingerprint changed, `None` if nothing was computed.
     pub fn compute(
@@ -337,6 +432,7 @@ impl EngineState {
             ranges,
             placed: VecDeque::new(),
             all_issues: None,
+            places: None,
         });
         Some(changed)
     }

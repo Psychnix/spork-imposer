@@ -16,7 +16,7 @@ use spork_model::common::EntityPath;
 use spork_model::layout::{
     DuplexMode, FillLastSheet, Generator, NUpOrder, SheetSizeSpec, WorkStyle,
 };
-use spork_model::{PropertyPath, RenderContext};
+use spork_model::{PageId, PropertyPath, RenderContext, SourceId};
 use spork_session::{
     Command, DocId, Event, Identity, Request, Response, SelectMode, SelectScope, SelectionItem,
     Session, Similar, Slice, SliceData, Tool, ViewChange,
@@ -628,6 +628,16 @@ fn new_requests_survive_json() {
             doc,
             slice: Slice::Imposed { layout: None },
         },
+        Request::GetSlice {
+            doc,
+            slice: Slice::Analysis {
+                source: SourceId(uuid::Uuid::from_u128(5)),
+            },
+        },
+        Request::LocatePages {
+            doc,
+            pages: vec![page_id(1), page_id(2)],
+        },
     ] {
         let json = serde_json::to_string(&request).unwrap();
         let back: Request = serde_json::from_str(&json).unwrap();
@@ -650,7 +660,7 @@ fn commands_for_the_user_interface() {
     use spork_model::marks::MarkInstance;
 
     let (mut s, doc) = open(&cards());
-    let pool = |s: &mut Session| -> Vec<spork_model::PageId> {
+    let pool = |s: &mut Session| -> Vec<PageId> {
         let (_, SliceData::Pages { pages, .. }) =
             slice(s, doc, Slice::Pages { start: 0, count: 5 })
         else {
@@ -1187,4 +1197,133 @@ fn settings_are_kept_in_the_configuration_folder() {
     let again = Session::new(Arc::new(Library::builtin()), Identity::default())
         .with_config_dir(config.path());
     assert_eq!(again.settings(), &**settings);
+}
+
+#[test]
+fn the_analysis_slice_gives_what_the_cache_holds_for_the_file() {
+    let t = cards();
+    let (mut s, doc) = open(&t);
+    let (&source, meta) = t.sources.iter().next().unwrap();
+    let (_, data) = slice(&mut s, doc, Slice::Analysis { source });
+    let SliceData::Analysis {
+        source: got,
+        meta: got_meta,
+        report,
+    } = data
+    else {
+        panic!("no analysis");
+    };
+    assert_eq!(got, source);
+    assert_eq!(*got_meta, *meta);
+    assert_eq!(*report, PreflightReport::default());
+    // Pages carry their boxes: the frames of the tiles and of the hover card.
+    assert!(!got_meta.pages.is_empty());
+
+    // A source whose file was never analysed has no analysis; one the job lacks is unknown.
+    let fresh: SourceId = SourceId(uuid::Uuid::from_u128(0xfeed));
+    let mut added = t.job.source(source).unwrap().clone();
+    added.id = fresh;
+    added.sha256 = "ab".repeat(32);
+    s.handle(dispatch(doc, Command::AddSource { source: added }))
+        .unwrap();
+    let error = s
+        .handle(Request::GetSlice {
+            doc,
+            slice: Slice::Analysis { source: fresh },
+        })
+        .unwrap_err();
+    assert_eq!(error.code, "no-analysis");
+    let error = s
+        .handle(Request::GetSlice {
+            doc,
+            slice: Slice::Analysis {
+                source: SourceId(uuid::Uuid::from_u128(0xbeef)),
+            },
+        })
+        .unwrap_err();
+    assert_eq!(error.code, "command-failed");
+}
+
+#[test]
+fn the_analysis_slice_is_fetched_again_after_a_change_of_the_sources_only() {
+    let slice = Slice::Analysis {
+        source: SourceId(uuid::Uuid::from_u128(1)),
+    };
+    let (mut s, doc) = open(&cards());
+    s.handle(dispatch(doc, rename("Andere"))).unwrap();
+    let events = s.take_events();
+    let affected = events.iter().any(|event| match event {
+        Event::JobChanged { changes, .. } => changes.affects(&slice),
+        _ => false,
+    });
+    assert!(!affected, "a rename does not change an analysis");
+}
+
+#[test]
+fn pages_are_located_on_every_sheet_that_places_them() {
+    let t = cards();
+    let (mut s, doc) = open(&t);
+    let known = page_id(3);
+    let second = page_id(25);
+    let unknown = PageId(uuid::Uuid::from_u128(0xdead));
+    let Response::PageLocations { revision, pages } = s
+        .handle(Request::LocatePages {
+            doc,
+            pages: vec![known, unknown, second],
+        })
+        .unwrap()
+    else {
+        panic!("no locations");
+    };
+    assert_eq!(revision, self::revision(&s, doc));
+    assert_eq!(
+        pages.iter().map(|p| p.page).collect::<Vec<_>>(),
+        vec![known, unknown, second],
+        "the order asked for is kept"
+    );
+    assert!(pages[1].places.is_empty(), "no layout places this page");
+
+    // Every place names a placement of the page in the sheet the engine gives.
+    for entry in [&pages[0], &pages[2]] {
+        assert!(!entry.places.is_empty(), "{:?} is placed", entry.page);
+        for place in &entry.places {
+            let (_, SliceData::Sheet { sheet, .. }) = slice(
+                &mut s,
+                doc,
+                Slice::Sheet {
+                    layout: place.layout,
+                    index: place.sheet,
+                },
+            ) else {
+                panic!("no sheet");
+            };
+            let surface = match place.slot.side {
+                Side::Front => &sheet.front,
+                Side::Back => sheet.back.as_ref().expect("a back"),
+            };
+            let at = surface
+                .placements
+                .iter()
+                .find(|p| p.slot == place.slot)
+                .expect("the slot exists");
+            assert_eq!(at.logical_page, Some(entry.page));
+        }
+    }
+    // The first product sits on layout 0, the second on layout 1.
+    assert!(pages[0].places.iter().all(|p| p.layout == layout_id(0)));
+    assert!(pages[2].places.iter().all(|p| p.layout == layout_id(1)));
+
+    // The table follows the job: after removing the page it is no longer placed.
+    s.handle(dispatch(doc, Command::RemovePages { ids: vec![known] }))
+        .unwrap();
+    let Response::PageLocations { pages, .. } = s
+        .handle(Request::LocatePages {
+            doc,
+            pages: vec![known],
+        })
+        .unwrap()
+    else {
+        panic!("no locations");
+    };
+    assert!(pages[0].places.is_empty());
 }

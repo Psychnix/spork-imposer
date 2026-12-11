@@ -6,20 +6,21 @@
 
 use serde::{Deserialize, Serialize};
 use spork_library::Layer;
+use spork_model::analysis::{PreflightReport, SourceMeta};
 use spork_model::imposed::{CutPlan, GangPlan, SigInfo, SpineInfo};
 use spork_model::job::JobMeta;
 use spork_model::job::SourceStatus;
-use spork_model::layout::Layout;
+use spork_model::layout::{Layout, SlotKey};
 use spork_model::library::TemplateParameter;
 use spork_model::{
     Asset, AssetId, AssetKind, AssetRef, ImposedSheet, Issue, JobId, JobStats, LayoutId,
-    LogicalPage, Product, SourceDoc, SourceId,
+    LogicalPage, PageId, Product, SourceDoc, SourceId,
 };
 
 use crate::changes::Changes;
 use crate::command::{Command, Label};
 use crate::document::DocId;
-use crate::engine::SheetSummary;
+use crate::engine::{PageLocations, SheetSummary};
 use crate::history::HistoryItem;
 use crate::lock::LockInfo;
 use crate::settings::Settings;
@@ -128,6 +129,48 @@ pub enum Request {
         doc: DocId,
         /// Position, 0 before the first step.
         position: usize,
+    },
+    /// Puts pages on slots of a sheet: the pages in order onto the targets in order, in one
+    /// step of the history (spec `canvas` 9). Pages left over are ignored. Fails with
+    /// `assign-impossible` for gang forms, tiles, variable data and slots that show no page.
+    AssignPages {
+        /// Document.
+        doc: DocId,
+        /// Layout.
+        layout: LayoutId,
+        /// Sheet index in the layout.
+        sheet: u32,
+        /// Pages in drop order.
+        pages: Vec<PageId>,
+        /// Target slots in selection order.
+        targets: Vec<SlotKey>,
+        /// Fails with `stale` unless the document is at this revision.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        if_revision: Option<u64>,
+    },
+    /// Swaps what two slots of a sheet show, in one step of the history (spec `canvas` 9).
+    SwapSlots {
+        /// Document.
+        doc: DocId,
+        /// Layout.
+        layout: LayoutId,
+        /// Sheet index in the layout.
+        sheet: u32,
+        /// One slot.
+        a: SlotKey,
+        /// The other slot.
+        b: SlotKey,
+        /// Fails with `stale` unless the document is at this revision.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        if_revision: Option<u64>,
+    },
+    /// Asks where logical pages sit on the sheets (spec 5.2): one request for all pages in
+    /// view. Pages that no layout places get an empty list.
+    LocatePages {
+        /// Document.
+        doc: DocId,
+        /// Pages.
+        pages: Vec<PageId>,
     },
     /// Returns the history.
     GetHistory {
@@ -286,6 +329,13 @@ pub enum Slice {
     GangPlans,
     /// The history.
     History,
+    /// What the analysis found out about one source: page frames, formats, colours and fonts
+    /// (spec 5). The source must have been analysed; the cache of the session holds the
+    /// result under the file's hash.
+    Analysis {
+        /// Source.
+        source: SourceId,
+    },
     /// Records of the data source; needs `open_data` first (spec 5).
     Records {
         /// First record, from 0.
@@ -399,6 +449,15 @@ pub enum SliceData {
         /// Steps dropped because of the limits.
         dropped: usize,
     },
+    /// The analysis of a source.
+    Analysis {
+        /// Source.
+        source: SourceId,
+        /// What the engine needs: pages with their boxes, spot colours, image data.
+        meta: Box<SourceMeta>,
+        /// What the source checks need: fonts, colours, layers, encryption.
+        report: Box<PreflightReport>,
+    },
     /// Records of the data source.
     Records {
         /// Field names.
@@ -490,6 +549,13 @@ pub enum Response {
         revision: u64,
         /// Findings.
         issues: Vec<Issue>,
+    },
+    /// Where the pages asked for are placed, in the order asked for.
+    PageLocations {
+        /// Revision of the engine result.
+        revision: u64,
+        /// One entry per page.
+        pages: Vec<PageLocations>,
     },
     /// The view state.
     View {

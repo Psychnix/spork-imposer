@@ -122,6 +122,25 @@
         }
       ]
     },
+    "AnnotationInfo": {
+      "additionalProperties": false,
+      "description": "An annotation of a page.",
+      "properties": {
+        "kind": {
+          "description": "`/Subtype`, e.g. `\"Link\"`, `\"Widget\"`, `\"Stamp\"`.",
+          "type": "string"
+        },
+        "printable": {
+          "description": "Print flag set and hidden flag not set.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "kind",
+        "printable"
+      ],
+      "type": "object"
+    },
     "Asset": {
       "description": "A library asset.",
       "oneOf": [
@@ -1190,6 +1209,71 @@
         }
       ]
     },
+    "ColorFamily": {
+      "description": "Kind of colour space, as far as the checks need it.",
+      "oneOf": [
+        {
+          "const": "device_gray",
+          "description": "`DeviceGray`.",
+          "type": "string"
+        },
+        {
+          "const": "device_rgb",
+          "description": "`DeviceRGB`.",
+          "type": "string"
+        },
+        {
+          "const": "device_cmyk",
+          "description": "`DeviceCMYK`.",
+          "type": "string"
+        },
+        {
+          "const": "cal_gray",
+          "description": "`CalGray`.",
+          "type": "string"
+        },
+        {
+          "const": "cal_rgb",
+          "description": "`CalRGB`.",
+          "type": "string"
+        },
+        {
+          "const": "lab",
+          "description": "`Lab`.",
+          "type": "string"
+        },
+        {
+          "const": "icc_gray",
+          "description": "`ICCBased` with one component.",
+          "type": "string"
+        },
+        {
+          "const": "icc_rgb",
+          "description": "`ICCBased` with three components.",
+          "type": "string"
+        },
+        {
+          "const": "icc_cmyk",
+          "description": "`ICCBased` with four components.",
+          "type": "string"
+        },
+        {
+          "const": "separation",
+          "description": "`Separation` (spot colour, `All` or `None`).",
+          "type": "string"
+        },
+        {
+          "const": "device_n",
+          "description": "`DeviceN`.",
+          "type": "string"
+        },
+        {
+          "const": "other",
+          "description": "Anything else, or a space that could not be read.",
+          "type": "string"
+        }
+      ]
+    },
     "ColorIntent": {
       "additionalProperties": false,
       "description": "Number of colours on front and back, e.g. 4/4, 4/0, 4/1.",
@@ -1212,6 +1296,31 @@
       "required": [
         "front",
         "back"
+      ],
+      "type": "object"
+    },
+    "ColorUse": {
+      "additionalProperties": false,
+      "description": "Colour spaces used on a page.",
+      "properties": {
+        "families": {
+          "description": "Families in use, sorted.",
+          "items": {
+            "$ref": "#/$defs/ColorFamily"
+          },
+          "type": "array"
+        },
+        "spots": {
+          "description": "Spot colours from `Separation` and `DeviceN` spaces, sorted by name, each definition\nonce.",
+          "items": {
+            "$ref": "#/$defs/SpotColor"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "families",
+        "spots"
       ],
       "type": "object"
     },
@@ -2576,6 +2685,20 @@
         }
       ]
     },
+    "Encryption": {
+      "additionalProperties": false,
+      "description": "How a file is encrypted.",
+      "properties": {
+        "user_password": {
+          "description": "Opening needed a user password (otherwise only an owner password restricts use).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "user_password"
+      ],
+      "type": "object"
+    },
     "EntityPath": {
       "description": "The entity a property path starts at (template parameters, `SetProperty`).",
       "oneOf": [
@@ -3355,6 +3478,45 @@
       ],
       "type": "object"
     },
+    "FontInfo": {
+      "additionalProperties": false,
+      "description": "A font used on the pages.",
+      "properties": {
+        "embedded": {
+          "description": "The font program is in the file (Type 3 fonts always count as embedded).",
+          "type": "boolean"
+        },
+        "kind": {
+          "description": "`/Subtype`, e.g. `\"Type0\"`, `\"TrueType\"`, `\"Type1\"`, `\"Type3\"`.",
+          "type": "string"
+        },
+        "name": {
+          "description": "`/BaseFont` without a subset prefix (`ABCDEF+`); for Type 3 fonts `/Name` or empty.",
+          "type": "string"
+        },
+        "pages": {
+          "description": "Pages that use the font, from 0, ascending.",
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "subset": {
+          "description": "Only the used glyphs are embedded (name with subset prefix).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "embedded",
+        "subset",
+        "pages"
+      ],
+      "type": "object"
+    },
     "FormSource": {
       "description": "Content of a form mark.",
       "oneOf": [
@@ -4079,6 +4241,178 @@
       "required": [
         "label",
         "commands"
+      ],
+      "type": "object"
+    },
+    "IccInfo": {
+      "additionalProperties": false,
+      "description": "Header data of an embedded ICC profile.",
+      "properties": {
+        "color_space": {
+          "description": "Data colour space of the header, e.g. `\"CMYK\"`.",
+          "type": "string"
+        },
+        "components": {
+          "description": "Number of components from the stream dictionary (`/N`).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "description": {
+          "description": "Profile description (`desc` tag); empty if the profile has none that can be read.",
+          "type": "string"
+        },
+        "hash": {
+          "description": "BLAKE3 of the decoded profile bytes, lowercase hex.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "description",
+        "color_space",
+        "components",
+        "hash"
+      ],
+      "type": "object"
+    },
+    "ImageColor": {
+      "description": "Colour model of an image source.",
+      "oneOf": [
+        {
+          "const": "gray",
+          "description": "One component.",
+          "type": "string"
+        },
+        {
+          "const": "rgb",
+          "description": "Three components.",
+          "type": "string"
+        },
+        {
+          "const": "cmyk",
+          "description": "Four components.",
+          "type": "string"
+        }
+      ]
+    },
+    "ImageFormat": {
+      "description": "File format of an image source.",
+      "oneOf": [
+        {
+          "const": "jpeg",
+          "description": "JPEG, embedded unchanged.",
+          "type": "string"
+        },
+        {
+          "const": "png",
+          "description": "PNG.",
+          "type": "string"
+        },
+        {
+          "const": "tiff",
+          "description": "TIFF (first image).",
+          "type": "string"
+        }
+      ]
+    },
+    "ImageSource": {
+      "additionalProperties": false,
+      "description": "A raster image used as a source.",
+      "properties": {
+        "alpha": {
+          "description": "The image has transparency (an alpha channel or a colour key).",
+          "type": "boolean"
+        },
+        "bits": {
+          "description": "Bits per colour component as embedded.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "color": {
+          "$ref": "#/$defs/ImageColor",
+          "description": "Colour model of the pixels."
+        },
+        "dpi": {
+          "description": "Resolution that gives the page size, horizontal and vertical as shown, in pixels per inch.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "dpi_from_file": {
+          "description": "False if the file names no usable resolution and the fallback was used.",
+          "type": "boolean"
+        },
+        "format": {
+          "$ref": "#/$defs/ImageFormat",
+          "description": "File format."
+        },
+        "height_px": {
+          "description": "Height in pixels as shown.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "icc": {
+          "description": "An embedded ICC profile was carried over.",
+          "type": "boolean"
+        },
+        "width_px": {
+          "description": "Width in pixels as shown, after the file's orientation tag is applied.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "format",
+        "width_px",
+        "height_px",
+        "dpi",
+        "dpi_from_file",
+        "bits",
+        "color",
+        "alpha",
+        "icc"
+      ],
+      "type": "object"
+    },
+    "ImageUse": {
+      "additionalProperties": false,
+      "description": "An image placed on a page.",
+      "properties": {
+        "bounds": {
+          "$ref": "#/$defs/Rect",
+          "description": "Where the image lies, in PDF user space."
+        },
+        "height_px": {
+          "description": "Height in pixels.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ppi": {
+          "description": "Effective resolution: the lower of both directions, in pixels per inch.",
+          "format": "double",
+          "type": "number"
+        },
+        "width_px": {
+          "description": "Width in pixels.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "bounds",
+        "width_px",
+        "height_px",
+        "ppi"
       ],
       "type": "object"
     },
@@ -5120,6 +5454,25 @@
           "type": "string"
         }
       ]
+    },
+    "LayerInfo": {
+      "additionalProperties": false,
+      "description": "A layer (optional content group).",
+      "properties": {
+        "name": {
+          "description": "Name as shown to the user.",
+          "type": "string"
+        },
+        "visible": {
+          "description": "Visible in the default configuration.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "visible"
+      ],
+      "type": "object"
     },
     "Layout": {
       "additionalProperties": false,
@@ -7010,6 +7363,51 @@
         }
       ]
     },
+    "OutputIntentInfo": {
+      "additionalProperties": false,
+      "description": "An output intent of the document.",
+      "properties": {
+        "condition": {
+          "description": "`/OutputCondition`.",
+          "type": "string"
+        },
+        "condition_identifier": {
+          "description": "`/OutputConditionIdentifier`.",
+          "type": "string"
+        },
+        "info": {
+          "description": "`/Info`.",
+          "type": "string"
+        },
+        "profile": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IccInfo"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The embedded ICC profile (`/DestOutputProfile`), if any."
+        },
+        "registry": {
+          "description": "`/RegistryName`.",
+          "type": "string"
+        },
+        "subtype": {
+          "description": "`/S`, e.g. `\"GTS_PDFX\"`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "subtype",
+        "condition_identifier",
+        "condition",
+        "registry",
+        "info"
+      ],
+      "type": "object"
+    },
     "OutputMedia": {
       "description": "What the MediaBox of an output page covers.",
       "oneOf": [
@@ -7265,6 +7663,74 @@
       },
       "type": "object"
     },
+    "PageBoxes": {
+      "description": "The boxes of a PDF page as they are in the file, in default user space units.",
+      "properties": {
+        "art": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Rect"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`/ArtBox`, if present."
+        },
+        "bleed": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Rect"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`/BleedBox`, if present."
+        },
+        "crop": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Rect"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`/CropBox`, if present."
+        },
+        "media": {
+          "$ref": "#/$defs/Rect",
+          "description": "`/MediaBox`."
+        },
+        "rotate": {
+          "$ref": "#/$defs/Quadrant",
+          "default": 0,
+          "description": "`/Rotate`, clockwise."
+        },
+        "trim": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Rect"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`/TrimBox`, if present."
+        },
+        "user_unit": {
+          "default": 1.0,
+          "description": "`/UserUnit` (points per user space unit, default 1).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "media"
+      ],
+      "type": "object"
+    },
     "PageId": {
       "description": "Identifies a logical page.",
       "format": "uuid",
@@ -7334,6 +7800,115 @@
         }
       ]
     },
+    "PageLocations": {
+      "additionalProperties": false,
+      "description": "The places of one logical page, in output order, front before back.",
+      "properties": {
+        "page": {
+          "$ref": "#/$defs/PageId",
+          "description": "The page."
+        },
+        "places": {
+          "description": "Where it is placed; empty when no layout places it.",
+          "items": {
+            "$ref": "#/$defs/PagePlace"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "page",
+        "places"
+      ],
+      "type": "object"
+    },
+    "PageMeta": {
+      "additionalProperties": false,
+      "description": "What the engine needs to know about one page.",
+      "properties": {
+        "boxes": {
+          "$ref": "#/$defs/PageBoxes",
+          "description": "Page boxes with inherited values applied, in PDF user space."
+        },
+        "objects": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PageObjects"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Object level from the render worker; `None` if it did not run."
+        },
+        "spot_colors": {
+          "description": "Spot colours used on the page, sorted by name.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "boxes",
+        "spot_colors"
+      ],
+      "type": "object"
+    },
+    "PageObjects": {
+      "additionalProperties": false,
+      "description": "Object level of a page (render worker).",
+      "properties": {
+        "content": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Rect"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Rectangle around all page objects in PDF user space; `None` for a page without objects\n(a blank page)."
+        },
+        "images": {
+          "description": "Images placed on the page, in drawing order.",
+          "items": {
+            "$ref": "#/$defs/ImageUse"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "images"
+      ],
+      "type": "object"
+    },
+    "PagePlace": {
+      "additionalProperties": false,
+      "description": "Where a logical page sits on a sheet (request `locate_pages`).",
+      "properties": {
+        "layout": {
+          "$ref": "#/$defs/LayoutId",
+          "description": "Layout."
+        },
+        "sheet": {
+          "description": "Sheet index in the layout.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "slot": {
+          "$ref": "#/$defs/SlotKey",
+          "description": "Slot with its side."
+        }
+      },
+      "required": [
+        "layout",
+        "sheet",
+        "slot"
+      ],
+      "type": "object"
+    },
     "PageRange": {
       "description": "Page range: \"1-8, 13\", \"even\", \"odd\", \"1-n/2\", \"(n-1)-n\", \"1-n:4\"; n is the last page.",
       "examples": [
@@ -7343,6 +7918,43 @@
         "1-n:4"
       ],
       "type": "string"
+    },
+    "PageReport": {
+      "additionalProperties": false,
+      "description": "Findings for one page.",
+      "properties": {
+        "annotations": {
+          "description": "Annotations of the page, in file order.",
+          "items": {
+            "$ref": "#/$defs/AnnotationInfo"
+          },
+          "type": "array"
+        },
+        "colors": {
+          "$ref": "#/$defs/ColorUse",
+          "description": "Colour spaces in use."
+        },
+        "group": {
+          "description": "The page has a transparency group (`/Group /S /Transparency`).",
+          "type": "boolean"
+        },
+        "overprint": {
+          "description": "An object overprints (`/OP` or `/op` true).",
+          "type": "boolean"
+        },
+        "transparency": {
+          "description": "Something on the page uses transparency: soft masks, constant alpha below 1, blend\nmodes other than normal, transparency groups of forms.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "colors",
+        "group",
+        "transparency",
+        "overprint",
+        "annotations"
+      ],
+      "type": "object"
     },
     "PanelWidth": {
       "description": "Width of a panel.",
@@ -8120,6 +8732,73 @@
       "required": [
         "x",
         "y"
+      ],
+      "type": "object"
+    },
+    "PreflightReport": {
+      "additionalProperties": false,
+      "description": "Findings of the analysis for the source checks.",
+      "properties": {
+        "encryption": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Encryption"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Encryption, if the file is encrypted."
+        },
+        "fonts": {
+          "description": "Fonts used on the pages, sorted by name.",
+          "items": {
+            "$ref": "#/$defs/FontInfo"
+          },
+          "type": "array"
+        },
+        "layers": {
+          "description": "Layers (optional content groups), in file order.",
+          "items": {
+            "$ref": "#/$defs/LayerInfo"
+          },
+          "type": "array"
+        },
+        "output_intents": {
+          "description": "Output intents of the document catalog, in file order.",
+          "items": {
+            "$ref": "#/$defs/OutputIntentInfo"
+          },
+          "type": "array"
+        },
+        "pages": {
+          "description": "One entry per page, in the order of the file.",
+          "items": {
+            "$ref": "#/$defs/PageReport"
+          },
+          "type": "array"
+        },
+        "pdfx_version": {
+          "description": "Value of `GTS_PDFXVersion` in the document information, e.g. `\"PDF/X-4\"`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "repairs": {
+          "description": "What the PDF parser had to repair, as it reported it.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "output_intents",
+        "layers",
+        "fonts",
+        "pages",
+        "repairs"
       ],
       "type": "object"
     },
@@ -9247,6 +9926,160 @@
           "type": "object"
         },
         {
+          "description": "Puts pages on slots of a sheet: the pages in order onto the targets in order, in one\nstep of the history (spec `canvas` 9). Pages left over are ignored. Fails with\n`assign-impossible` for gang forms, tiles, variable data and slots that show no page.",
+          "properties": {
+            "method": {
+              "const": "assign_pages",
+              "type": "string"
+            },
+            "params": {
+              "properties": {
+                "doc": {
+                  "$ref": "#/$defs/DocId",
+                  "description": "Document."
+                },
+                "if_revision": {
+                  "description": "Fails with `stale` unless the document is at this revision.",
+                  "format": "uint64",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "layout": {
+                  "$ref": "#/$defs/LayoutId",
+                  "description": "Layout."
+                },
+                "pages": {
+                  "description": "Pages in drop order.",
+                  "items": {
+                    "$ref": "#/$defs/PageId"
+                  },
+                  "type": "array"
+                },
+                "sheet": {
+                  "description": "Sheet index in the layout.",
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "targets": {
+                  "description": "Target slots in selection order.",
+                  "items": {
+                    "$ref": "#/$defs/SlotKey"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "doc",
+                "layout",
+                "sheet",
+                "pages",
+                "targets"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Swaps what two slots of a sheet show, in one step of the history (spec `canvas` 9).",
+          "properties": {
+            "method": {
+              "const": "swap_slots",
+              "type": "string"
+            },
+            "params": {
+              "properties": {
+                "a": {
+                  "$ref": "#/$defs/SlotKey",
+                  "description": "One slot."
+                },
+                "b": {
+                  "$ref": "#/$defs/SlotKey",
+                  "description": "The other slot."
+                },
+                "doc": {
+                  "$ref": "#/$defs/DocId",
+                  "description": "Document."
+                },
+                "if_revision": {
+                  "description": "Fails with `stale` unless the document is at this revision.",
+                  "format": "uint64",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "layout": {
+                  "$ref": "#/$defs/LayoutId",
+                  "description": "Layout."
+                },
+                "sheet": {
+                  "description": "Sheet index in the layout.",
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "doc",
+                "layout",
+                "sheet",
+                "a",
+                "b"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Asks where logical pages sit on the sheets (spec 5.2): one request for all pages in\nview. Pages that no layout places get an empty list.",
+          "properties": {
+            "method": {
+              "const": "locate_pages",
+              "type": "string"
+            },
+            "params": {
+              "properties": {
+                "doc": {
+                  "$ref": "#/$defs/DocId",
+                  "description": "Document."
+                },
+                "pages": {
+                  "description": "Pages.",
+                  "items": {
+                    "$ref": "#/$defs/PageId"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "doc",
+                "pages"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Returns the history.",
           "properties": {
             "method": {
@@ -9950,6 +10783,34 @@
             "kind",
             "revision",
             "issues"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Where the pages asked for are placed, in the order asked for.",
+          "properties": {
+            "kind": {
+              "const": "page_locations",
+              "type": "string"
+            },
+            "pages": {
+              "description": "One entry per page.",
+              "items": {
+                "$ref": "#/$defs/PageLocations"
+              },
+              "type": "array"
+            },
+            "revision": {
+              "description": "Revision of the engine result.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "revision",
+            "pages"
           ],
           "type": "object"
         },
@@ -11737,6 +12598,25 @@
         },
         {
           "additionalProperties": false,
+          "description": "What the analysis found out about one source: page frames, formats, colours and fonts\n(spec 5). The source must have been analysed; the cache of the session holds the\nresult under the file's hash.",
+          "properties": {
+            "kind": {
+              "const": "analysis",
+              "type": "string"
+            },
+            "source": {
+              "$ref": "#/$defs/SourceId",
+              "description": "Source."
+            }
+          },
+          "required": [
+            "kind",
+            "source"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "Records of the data source; needs `open_data` first (spec 5).",
           "properties": {
             "count": {
@@ -12088,6 +12968,34 @@
             "items",
             "cursor",
             "dropped"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The analysis of a source.",
+          "properties": {
+            "kind": {
+              "const": "analysis",
+              "type": "string"
+            },
+            "meta": {
+              "$ref": "#/$defs/SourceMeta",
+              "description": "What the engine needs: pages with their boxes, spot colours, image data."
+            },
+            "report": {
+              "$ref": "#/$defs/PreflightReport",
+              "description": "What the source checks need: fonts, colours, layers, encryption."
+            },
+            "source": {
+              "$ref": "#/$defs/SourceId",
+              "description": "Source."
+            }
+          },
+          "required": [
+            "kind",
+            "source",
+            "meta",
+            "report"
           ],
           "type": "object"
         },
@@ -12577,6 +13485,54 @@
         }
       ]
     },
+    "SourceMeta": {
+      "additionalProperties": false,
+      "description": "What the engine needs to know about a source.",
+      "properties": {
+        "image": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ImageSource"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Set if the source is a raster image wrapped into a one-page PDF (plan 6.1)."
+        },
+        "pages": {
+          "description": "One entry per page, in the order of the file.",
+          "items": {
+            "$ref": "#/$defs/PageMeta"
+          },
+          "type": "array"
+        },
+        "pdf_version": {
+          "description": "PDF version of the file, e.g. `\"1.7\"`.",
+          "type": "string"
+        },
+        "spot_alternates": {
+          "description": "CMYK alternates of the spot colours whose full tint the file gives in CMYK, sorted by\nname, each name once (the first definition); for colour bars (spec `engine-marken` 7.12).",
+          "items": {
+            "$ref": "#/$defs/SpotAlternate"
+          },
+          "type": "array"
+        },
+        "spot_colors": {
+          "description": "Spot colours of all pages, sorted by name, each name once.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "pdf_version",
+        "pages",
+        "spot_colors"
+      ],
+      "type": "object"
+    },
     "SourcePage": {
       "additionalProperties": false,
       "description": "A page of a source document.",
@@ -12833,6 +13789,61 @@
           "type": "object"
         }
       ]
+    },
+    "SpotAlternate": {
+      "additionalProperties": false,
+      "description": "The CMYK alternate of a spot colour's full tint.",
+      "properties": {
+        "cmyk": {
+          "description": "Cyan, magenta, yellow and black, each 0 to 1.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "name": {
+          "description": "Colorant name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "cmyk"
+      ],
+      "type": "object"
+    },
+    "SpotColor": {
+      "additionalProperties": false,
+      "description": "A spot colour as defined in the file.",
+      "properties": {
+        "alternate": {
+          "$ref": "#/$defs/ColorFamily",
+          "description": "Family of the alternate space."
+        },
+        "full_tint": {
+          "description": "Alternate colour of the full tint, if the tint transform gives it directly (an\nexponential function); four decimals.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Colorant name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "alternate"
+      ],
+      "type": "object"
     },
     "SpreadHalf": {
       "description": "Half of a reader spread.",
@@ -13857,6 +14868,37 @@
           "required": [
             "kind",
             "doc"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Composes one sheet as a PDF for the output preview (spec `canvas` 2): the pages of the\nsheet as the output of the job would hold them, in a folder of the session that is\nemptied when the session ends. The output stays as it is; a preview writes no exports.",
+          "properties": {
+            "doc": {
+              "$ref": "#/$defs/DocId",
+              "description": "Document."
+            },
+            "kind": {
+              "const": "preview_sheet",
+              "type": "string"
+            },
+            "layout": {
+              "$ref": "#/$defs/LayoutId",
+              "description": "Layout."
+            },
+            "sheet": {
+              "description": "Sheet index in the layout.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "doc",
+            "layout",
+            "sheet"
           ],
           "type": "object"
         }

@@ -21,7 +21,7 @@ use serde_json::Value;
 use spork_ipc::Worker;
 use spork_model::analysis::SourceAnalysis;
 use spork_model::suggest::SuggestRequest;
-use spork_model::{AssetId, Issue, Job, PartId, RenderContext, SourceId, to_file_string};
+use spork_model::{AssetId, Issue, Job, LayoutId, PartId, RenderContext, SourceId, to_file_string};
 use spork_render::RenderWorker;
 
 use crate::analysis::{AnalysisError, analyze_in_workers};
@@ -191,6 +191,17 @@ pub enum TaskSpec {
         /// Document.
         doc: DocId,
     },
+    /// Composes one sheet as a PDF for the output preview (spec `canvas` 2): the pages of the
+    /// sheet as the output of the job would hold them, in a folder of the session that is
+    /// emptied when the session ends. The output stays as it is; a preview writes no exports.
+    PreviewSheet {
+        /// Document.
+        doc: DocId,
+        /// Layout.
+        layout: LayoutId,
+        /// Sheet index in the layout.
+        sheet: u32,
+    },
 }
 
 impl TaskSpec {
@@ -204,7 +215,8 @@ impl TaskSpec {
             | Self::Export { doc, .. }
             | Self::ExportData { doc, .. }
             | Self::ExportProof { doc, .. }
-            | Self::OpenData { doc } => Some(*doc),
+            | Self::OpenData { doc }
+            | Self::PreviewSheet { doc, .. } => Some(*doc),
             Self::NewFromTemplate { .. } => None,
         }
     }
@@ -236,6 +248,7 @@ impl TaskSpec {
             Self::ExportData { .. } => "export_data",
             Self::ExportProof { .. } => "export_proof",
             Self::OpenData { .. } => "open_data",
+            Self::PreviewSheet { .. } => "preview_sheet",
         }
     }
 }
@@ -310,6 +323,8 @@ pub enum ExportKind {
     Data(Vec<DataExport>),
     /// A proof.
     Proof(Proof),
+    /// The PDF pages of one sheet, the sheet at this position (from 0) in output order.
+    Sheet(u32),
 }
 
 /// An export for [`Workers::export`].
@@ -436,6 +451,7 @@ impl Workers for ProcessWorkers {
                 args.push("export-data".into());
                 args.push(proof.flag().into());
             }
+            ExportKind::Sheet(_) => args.push("impose".into()),
         }
         args.push(job_file.into_os_string());
         let output = export.output.clone().or_else(|| {
@@ -455,6 +471,15 @@ impl Workers for ProcessWorkers {
         args.push("--output".into());
         args.push(output.into_os_string());
         args.extend(["--json", "--no-user-library"].map(OsString::from));
+        if let ExportKind::Sheet(position) = export.kind {
+            // The program counts sheets from 1; a preview replaces its own earlier file.
+            args.extend([
+                "--sheet".into(),
+                (u64::from(position) + 1).to_string().into(),
+                "--on-conflict".into(),
+                "overwrite".into(),
+            ]);
+        }
         if let Some(language) = export.language {
             args.push("--lang".into());
             args.push(

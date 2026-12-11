@@ -1,0 +1,11 @@
+{
+  "exit_code": 2,
+  "stdout": {
+    "command": "impose",
+    "error": "the job has 1 sheet(s); --sheet 99 is too large",
+    "exit_code": 2,
+    "files": [],
+    "issues": [],
+    "ok": false
+  }
+}

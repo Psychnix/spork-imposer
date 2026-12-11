@@ -142,6 +142,35 @@ fn a_job_from_a_template_is_analysed_and_exported_by_the_workers() {
     );
     let written = files(&proof);
     assert!(std::fs::read(&written[0]).unwrap().starts_with(b"%PDF-"));
+
+    // One sheet for a preview: a PDF in a folder of the session, no job exports, no history
+    // step. Every preview gets a folder of its own.
+    let history = s.document(doc).unwrap().history().len();
+    let layout = s.document(doc).unwrap().job().layouts[0].id;
+    let (first, _) = run(
+        &mut s,
+        TaskSpec::PreviewSheet {
+            doc,
+            layout,
+            sheet: 0,
+        },
+    );
+    let first = files(&first);
+    assert_eq!(first.len(), 1, "{first:?}");
+    assert!(std::fs::read(&first[0]).unwrap().starts_with(b"%PDF-"));
+    let (second, _) = run(
+        &mut s,
+        TaskSpec::PreviewSheet {
+            doc,
+            layout,
+            sheet: 0,
+        },
+    );
+    let second = files(&second);
+    assert_ne!(first[0].parent(), second[0].parent());
+    assert_eq!(s.document(doc).unwrap().history().len(), history);
+    drop(s);
+    assert!(!first[0].exists(), "the previews go with the session");
 }
 
 #[test]

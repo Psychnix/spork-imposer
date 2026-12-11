@@ -250,10 +250,27 @@ pub fn streams(prepared: &Prepared) -> bool {
     prepared.records.is_some() && prepared.job.layouts.iter().any(|l| l.variable_data)
 }
 
+/// The files of the output reduced to the pages of sheet `only` (job order, from 0): files
+/// without a page of it drop out, and the pages refer to the one sheet kept.
+fn restrict(files: Vec<PlannedFile>, only: usize) -> Vec<PlannedFile> {
+    files
+        .into_iter()
+        .filter_map(|mut file| {
+            file.pages.retain(|page| page.sheet as usize == only);
+            for page in &mut file.pages {
+                page.sheet = 0;
+            }
+            (!file.pages.is_empty()).then_some(file)
+        })
+        .collect()
+}
+
 /// Composes the PDFs.
 ///
 /// `imposed` is the whole imposition for ordinary jobs and `None` for variable data, whose
-/// sheets are made one at a time while the files are written.
+/// sheets are made one at a time while the files are written. With `only_sheet` (from 0, in
+/// job order: the layouts one after the other, whatever `sheet_order` does to the files) only
+/// the pages of that sheet are written, as the preview of a sheet; it needs `imposed`.
 ///
 /// # Errors
 /// Exit code 3 when a file cannot be written, 2 for a source that needs a password, 4 for the
@@ -265,8 +282,30 @@ pub fn write_pdfs(
     imposed: Option<&ImposedJob>,
     out: Option<&Path>,
     conflict: Conflict,
+    only_sheet: Option<usize>,
 ) -> Result<Written, Failure> {
-    let files = plan_files(prepared, planned);
+    let mut files = plan_files(prepared, planned);
+    // The one sheet of a preview, as the whole imposition of a job of one sheet.
+    let single: Option<ImposedJob> = match (only_sheet, imposed) {
+        (Some(n), Some(all)) => {
+            let sheet = all
+                .sheets
+                .get(n)
+                .ok_or_else(|| Failure::input(format!("the job has no sheet {}", n + 1)))?;
+            files = restrict(files, n);
+            Some(ImposedJob {
+                sheets: vec![sheet.clone()],
+                ..ImposedJob::default()
+            })
+        }
+        (Some(_), None) => {
+            return Err(Failure::input(
+                "a single sheet cannot be written with variable data",
+            ));
+        }
+        (None, _) => None,
+    };
+    let imposed = single.as_ref().or(imposed);
     if files.is_empty() {
         return Ok(Written::default());
     }

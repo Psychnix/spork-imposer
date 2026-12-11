@@ -244,17 +244,18 @@ Werkzeuge stehen in der Palette unter „Werkzeug: …“.
 Diese Anfragen fehlen in M6b. Sie kommen im genannten Meilenstein in `spork-session` dazu, mit Spec-Abschnitt in `session-rpc.md`, Verlaufstexten DE/EN und Tests. `spork-session` gehört nicht zu den Crates, deren Semantik Block B nicht ändern darf. Was Engine, Modell, Komposition oder Exporte brauchen, steht nicht hier, sondern als Anforderung in `../engine-backlog.md` (E1–E11).
 | Nr. | Anfrage | Wirkung | Meilenstein |
 |---|---|---|---|
-| L1 | `assign_pages { doc, layout, sheet, pages, targets, if_revision }`, `swap_slots { doc, layout, sheet, a, b, if_revision }` | Seiten zuweisen und tauschen nach `../canvas.md` Abschnitt 9; ein Verlaufsschritt (`history-assign-pages`, `history-swap-slots`) | M8 |
+| L1 | `assign_pages { doc, layout, sheet, pages, targets, if_revision }`, `swap_slots { doc, layout, sheet, a, b, if_revision }` | Seiten zuweisen und tauschen nach `../canvas.md` Abschnitt 9; ein Verlaufsschritt (`history-assign-pages`, `history-swap-slots`) | M8b (erledigt) |
 | L2 | `instantiate_template { doc, template, params }` → `job { job }` | wendet eine Vorlage auf Quellen und Seiten des offenen Auftrags an (`spork_library::instantiate` mit den Analysen der Session); ändert nichts, der Client übernimmt mit `replace_job` | M9 |
 | L3 | Aufgabe `pack { doc, file, allow_missing }`; `open { …, unpack_to? }` liest `.sporkpack` | Paket mit Auftrag, Quellen, Datenquelle und eingebetteten Presets schreiben bzw. entpacken und öffnen (Zip-Slip-Schutz, `files.md` 5); neue Fehlercodes `pack-invalid`, `source-missing`, Arbeitsschritt `task-step-pack` | M11 |
 | L4 | `clear_caches { analysis }` | leert den Analyse-Cache der Session (die App leert ihren Kachel-Cache selbst) | M11 |
 | L5 | Anfragen an den Hotfolder-Dienst | `../hotfolder.md` | M12 |
 | L6 | Modul `spork_session::defaults` (kein RPC) | reine Funktionen `layout(&LayoutDefaults { kind, id, part, job, press, paper, trim })`, `part(kind, id)`, `mark(kind)` mit den Vorgaben aus `panels-core.md` 5.5 und `panels-domain.md` 2.4; getestet | M9 |
 | L7 | Wiederherstellung, Einstellungsfelder, Bibliothek neu laden, Assets importieren/exportieren, Quellen suchen und neu verknüpfen | `files.md` 1.3, Anforderungen A1–A8 | M11 |
-| L8 | Ausschnitt `analysis { source }` → `SourceMeta` und `PreflightReport` der Quelle | Seitenrahmen für Kacheln und Hover-Karte, Formate, Farben und Schriften im Quellen-Panel (`canvas.md` 2, 6) | M8 |
-| L9 | Aufgabe `preview_sheet { doc, layout, sheet }` → `done { files: [pdf] }`; dazu im CLI-Worker die Auswahl eines Bogens beim Komponieren (`impose --sheet N`) | Ausgabevorschau (`canvas.md` 2); die Semantik der Ausgabe bleibt unverändert | M8 |
-| L10 | `locate_pages { doc, pages }` → je Seite die Liste ihrer Stellen `(layout, sheet, side, slot)`, aus `Placement.logical_page` des Engine-Ergebnisses; eine Anfrage für alle sichtbaren Seiten | Doppelklick in der Leseansicht springt zum Nutzen; Hinweis „in Layout X“ im Seiten-Panel | M8 |
+| L8 | Ausschnitt `analysis { source }` → `SourceMeta` und `PreflightReport` der Quelle | Seitenrahmen für Kacheln und Hover-Karte, Formate, Farben und Schriften im Quellen-Panel (`canvas.md` 2, 6) | M8b (erledigt) |
+| L9 | Aufgabe `preview_sheet { doc, layout, sheet }` → `done { files: [pdf] }`; dazu im CLI-Worker die Auswahl eines Bogens beim Komponieren (`impose --sheet N`) | Ausgabevorschau (`canvas.md` 2); die Semantik der Ausgabe bleibt unverändert | M8b (erledigt) |
+| L10 | `locate_pages { doc, pages }` → je Seite die Liste ihrer Stellen `(layout, sheet, side, slot)`, aus `Placement.logical_page` des Engine-Ergebnisses; eine Anfrage für alle sichtbaren Seiten | Doppelklick in der Leseansicht springt zum Nutzen; Hinweis „in Layout X“ im Seiten-Panel | M8b (erledigt) |
 L11 (`set_property` auf Job `/data`) und PD1 (`/overrides`) sind in M6b erledigt (`../session-rpc.md` 4.2).
+L1, L8, L9 und L10 sind in M8b erledigt: `../session-rpc.md` 4.2a (Zuweisen und Tauschen), 5 (`analysis`), 5.2 (Seiten finden) und 8.2 (`preview_sheet`), `../cli.md` (`impose --sheet N`).
 
 Weitere Session-Lücken der Panels: PC1–PC4 und PC8 in `panels-core.md` 1.3, PD2–PD11 in `panels-domain.md` 1.4 (dort nur die Session-Anteile; Engine-Anteile stehen im Backlog). Sie gelten wie die Tabelle oben: Spec-Abschnitt in `session-rpc.md`, Verlaufstexte DE/EN, Tests.
 

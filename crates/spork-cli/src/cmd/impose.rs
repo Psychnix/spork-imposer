@@ -66,6 +66,11 @@ pub struct ImposeArgs {
     /// What to do with output files that exist (default: the setting of the job).
     #[arg(long = "on-conflict", value_enum, value_name = "MODE")]
     pub on_conflict: Option<ConflictArg>,
+    /// Write only the pages of sheet N (counted from 1 over the sheets of the job, layout after
+    /// layout; the order of the sheets in the files does not change the number) and none of the
+    /// exports of the job, for a preview. Not with variable data.
+    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..))]
+    pub sheet: Option<u32>,
 }
 
 /// Arguments of `spork export-data`.
@@ -153,6 +158,23 @@ pub fn run(ctx: &Ctx, args: &ImposeArgs) -> Result<Outcome, Failure> {
     if has_errors(&issues) {
         return Err(Failure::check(issues));
     }
+    let only_sheet = match args.sheet {
+        None => None,
+        Some(_) if streamed => {
+            return Err(Failure::input("--sheet cannot be used with variable data"));
+        }
+        Some(n) => {
+            let n = (n - 1) as usize;
+            let count = planned.plan.len();
+            if n >= count {
+                return Err(Failure::input(format!(
+                    "the job has {count} sheet(s); --sheet {} is too large",
+                    n + 1
+                )));
+            }
+            Some(n)
+        }
+    };
     let written = write_pdfs(
         ctx,
         &prepared,
@@ -160,6 +182,7 @@ pub fn run(ctx: &Ctx, args: &ImposeArgs) -> Result<Outcome, Failure> {
         imposed.as_ref(),
         args.output.as_deref(),
         conflict,
+        only_sheet,
     )?;
     let mut outcome = Outcome {
         stats: Some(planned.plan.stats()),
@@ -168,8 +191,8 @@ pub fn run(ctx: &Ctx, args: &ImposeArgs) -> Result<Outcome, Failure> {
     outcome.issues = dedup_issues(issues.into_iter().chain(written.issues.iter().cloned()));
     outcome.files = written.files.iter().map(|f| f.report.clone()).collect();
 
-    // Step 8: the exports the job switches on.
-    if job_exports_enabled(&prepared.job) {
+    // Step 8: the exports the job switches on; a preview of one sheet writes none.
+    if only_sheet.is_none() && job_exports_enabled(&prepared.job) {
         let imposed = imposed.unwrap_or_else(|| planned.plan.impose());
         let out_dir = written
             .files
@@ -273,6 +296,7 @@ pub fn run_export_data(ctx: &Ctx, args: &ExportDataArgs) -> Result<Outcome, Fail
             Some(&imposed),
             Some(&folder),
             Conflict::of(prepared.job.output.on_conflict),
+            None,
         )?
     } else {
         Written::default()

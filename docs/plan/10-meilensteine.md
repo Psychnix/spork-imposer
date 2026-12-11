@@ -148,7 +148,7 @@
 - **↳ Opus-Eskalation:** wenn das 60-fps-Budget nach zwei Optimierungsrunden verfehlt wird.
 - **Teilmeilensteine (ein PR je Teil, festgelegt 2026-12-11 nach Bestandsaufnahme von Kern, App, Render-Protokoll und Session):**
   - [x] M8a Kern-Erweiterungen in `spork-canvas` nach `ui/canvas.md` 5.3 (Duplizieren durch Ziehen, Mitschieben, Raster-Griffe, `GutterTarget::commands_for_width`), `DragPayload`, Verlaufstexte `history-duplicate-items` und `history-grid-size`. Keine App-Änderung.
-  - [ ] M8b Session-Lücken L1 (`assign_pages`, `swap_slots`), L8 (Ausschnitt `analysis`), L10 (`locate_pages`) und L9 (Aufgabe `preview_sheet`, `impose --sheet N` im CLI-Worker) mit Spec-Abschnitten in `session-rpc.md`, Verlaufstexten DE/EN, Schema und Tests.
+  - [x] M8b Session-Lücken L1 (`assign_pages`, `swap_slots`), L8 (Ausschnitt `analysis`), L10 (`locate_pages`) und L9 (Aufgabe `preview_sheet`, `impose --sheet N` im CLI-Worker) mit Spec-Abschnitten in `session-rpc.md`, Verlaufstexten DE/EN, Schema und Tests.
   - [ ] M8c Render-Protokoll Version 3 mit `Tile`, Kachel-Dienst `app/src/render/` (Pool, Stufen, RAM- und Platten-Cache, Warteschlange, Fehler und Platzhalter), Abnahmetest 4.
   - [ ] M8d Rahmen des Canvas `app/src/canvas/`: Fensterzustand (Ansichtsmodus, Seitenmodus, Zoom, Einblendungen, Fangen), Szenen aus den Ausschnitten `sheet` und `layout`, Modus Bogen mit allen Einblendungen, Kopfzeile, Lineale, Mini-Navigator, Statusleiste, Befehle `view.*`; Abnahmetests 1 (Bogen) und 5.
   - [ ] M8e Übrige Ansichtsmodi (Übersicht, Leseansicht, Ausschießmuster, Ausgabevorschau, Separationen, 3D) und die dafür nötigen Aufnahmen in `fixtures/mock-session/`; Abnahmetests 1 bis 3.

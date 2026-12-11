@@ -606,3 +606,115 @@ fn the_session_thread_reports_tasks_without_being_asked() {
         ]
     );
 }
+
+/// A session with the analysis of the job's source, so the engine places its sheets.
+fn analysed(fake: &Arc<Fake>, t: &TestJob) -> (Session, DocId) {
+    let mut s = session(fake);
+    for (id, meta) in &t.sources {
+        s.add_analysis(SourceAnalysis {
+            version: ANALYSIS_VERSION,
+            sha256: t.job.source(*id).unwrap().sha256.clone(),
+            size: 1,
+            meta: meta.clone(),
+            report: PreflightReport::default(),
+        });
+    }
+    let doc = open(&mut s, &t.job);
+    (s, doc)
+}
+
+#[test]
+fn a_sheet_preview_is_written_by_the_workers_into_a_folder_of_the_session() {
+    let fake = Arc::new(Fake::default());
+    let t = job();
+    let (mut s, doc) = analysed(&fake, &t);
+
+    // The second of the two sheets: position 1 in output order.
+    let task = start(
+        &mut s,
+        TaskSpec::PreviewSheet {
+            doc,
+            layout: layout_id(0),
+            sheet: 1,
+        },
+    );
+    assert!(s.wait_for_tasks(Duration::from_secs(10)));
+    let events = s.take_events();
+    assert!(matches!(
+        finished(&events, task),
+        TaskOutcome::Done { files, .. } if files == &vec!["out/job.pdf".to_owned()]
+    ));
+    let first = {
+        let seen = fake.exports.lock().unwrap();
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0].0, ExportKind::Sheet(1));
+        seen[0].1.clone().expect("a folder")
+    };
+    assert!(first.is_dir(), "{}", first.display());
+    assert!(first.ancestors().any(|a| {
+        a.file_name()
+            .is_some_and(|n| n.to_string_lossy().starts_with("spork-preview-"))
+    }));
+
+    // Every preview has a folder of its own, so a later one cannot replace a file in use.
+    let task = start(
+        &mut s,
+        TaskSpec::PreviewSheet {
+            doc,
+            layout: layout_id(0),
+            sheet: 0,
+        },
+    );
+    assert!(s.wait_for_tasks(Duration::from_secs(10)));
+    let _ = finished(&s.take_events(), task);
+    let second = fake.exports.lock().unwrap()[1].1.clone().unwrap();
+    assert_ne!(first, second);
+    assert_eq!(fake.exports.lock().unwrap()[1].0, ExportKind::Sheet(0));
+
+    // A sheet the layout does not have is refused when the task starts.
+    let err = s
+        .handle(Request::StartTask {
+            task: Box::new(TaskSpec::PreviewSheet {
+                doc,
+                layout: layout_id(0),
+                sheet: 9,
+            }),
+        })
+        .unwrap_err();
+    assert_eq!(err.code, "no-such-sheet");
+
+    // The folder goes with the session.
+    drop(s);
+    assert!(!first.exists());
+    assert!(!second.exists());
+}
+
+#[test]
+fn a_preview_does_not_wait_for_an_export() {
+    let fake = Arc::new(Fake::default());
+    let t = job();
+    let (mut s, doc) = analysed(&fake, &t);
+    // Exports of a document run one at a time; a preview is no export.
+    fake.hold.store(true, Ordering::SeqCst);
+    let export = start(
+        &mut s,
+        TaskSpec::Export {
+            doc,
+            profile: None,
+            dir: Some("out".into()),
+        },
+    );
+    let preview = s
+        .handle(Request::StartTask {
+            task: Box::new(TaskSpec::PreviewSheet {
+                doc,
+                layout: layout_id(0),
+                sheet: 0,
+            }),
+        })
+        .expect("a preview starts while an export runs");
+    assert!(matches!(preview, Response::TaskStarted { .. }));
+    fake.hold.store(false, Ordering::SeqCst);
+    s.handle(Request::CancelTask { task: export }).ok();
+    assert!(s.wait_for_tasks(Duration::from_secs(10)));
+}

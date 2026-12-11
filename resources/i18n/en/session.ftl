@@ -62,6 +62,12 @@ history-move-mark = Moved mark
 history-guide = Changed guides
 history-duplicate-items = Duplicated slots
 history-grid-size = Changed grid
+history-assign-pages =
+    { $count ->
+        [one] Assigned 1 page
+       *[other] Assigned { $count } pages
+    }
+history-swap-slots = Swapped slots
 
 ## Errors
 
@@ -79,6 +85,8 @@ session-error-locked = The job is open elsewhere.
 session-error-io = The file cannot be read or written.
 session-error-stale = The job has changed in the meantime. Please repeat the input on the new state.
 session-error-no-such-sheet = This sheet no longer exists.
+session-error-no-analysis = This source has not been analysed yet.
+session-error-assign-impossible = Pages cannot be assigned or swapped here.
 session-error-busy = An export of this job is already running.
 session-error-no-such-task = This task is no longer running.
 session-error-worker-crashed = A helper process crashed. Please try again.

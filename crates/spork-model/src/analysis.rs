@@ -14,6 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::io::{self, Read};
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use spork_geom::{PageBoxes, Rect};
@@ -61,7 +62,7 @@ pub fn is_sha256_hex(text: &str) -> bool {
 }
 
 /// Everything the analysis found out about one source file.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SourceAnalysis {
     /// [`ANALYSIS_VERSION`] of the analysis that made this result.
@@ -77,7 +78,7 @@ pub struct SourceAnalysis {
 }
 
 /// What the engine needs to know about a source.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SourceMeta {
     /// PDF version of the file, e.g. `"1.7"`.
@@ -96,7 +97,7 @@ pub struct SourceMeta {
 }
 
 /// A raster image used as a source.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ImageSource {
     /// File format.
@@ -120,7 +121,7 @@ pub struct ImageSource {
 }
 
 /// File format of an image source.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ImageFormat {
     /// JPEG, embedded unchanged.
@@ -132,7 +133,7 @@ pub enum ImageFormat {
 }
 
 /// Colour model of an image source.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ImageColor {
     /// One component.
@@ -144,7 +145,7 @@ pub enum ImageColor {
 }
 
 /// What the engine needs to know about one page.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PageMeta {
     /// Page boxes with inherited values applied, in PDF user space.
@@ -156,7 +157,7 @@ pub struct PageMeta {
 }
 
 /// Object level of a page (render worker).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PageObjects {
     /// Rectangle around all page objects in PDF user space; `None` for a page without objects
@@ -175,7 +176,7 @@ impl PageObjects {
 }
 
 /// An image placed on a page.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ImageUse {
     /// Where the image lies, in PDF user space.
@@ -189,7 +190,7 @@ pub struct ImageUse {
 }
 
 /// Findings of the analysis for the source checks.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PreflightReport {
     /// Encryption, if the file is encrypted.
@@ -209,7 +210,7 @@ pub struct PreflightReport {
 }
 
 /// How a file is encrypted.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Encryption {
     /// Opening needed a user password (otherwise only an owner password restricts use).
@@ -221,7 +222,7 @@ pub struct Encryption {
 pub const PDFX_INTENT: &str = "GTS_PDFX";
 
 /// An output intent of the document.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OutputIntentInfo {
     /// `/S`, e.g. `"GTS_PDFX"`.
@@ -258,7 +259,7 @@ impl OutputIntentInfo {
 }
 
 /// Header data of an embedded ICC profile.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IccInfo {
     /// Profile description (`desc` tag); empty if the profile has none that can be read.
@@ -272,7 +273,7 @@ pub struct IccInfo {
 }
 
 /// A layer (optional content group).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LayerInfo {
     /// Name as shown to the user.
@@ -282,7 +283,7 @@ pub struct LayerInfo {
 }
 
 /// A font used on the pages.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FontInfo {
     /// `/BaseFont` without a subset prefix (`ABCDEF+`); for Type 3 fonts `/Name` or empty.
@@ -298,7 +299,7 @@ pub struct FontInfo {
 }
 
 /// Findings for one page.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PageReport {
     /// Colour spaces in use.
@@ -315,7 +316,7 @@ pub struct PageReport {
 }
 
 /// Colour spaces used on a page.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ColorUse {
     /// Families in use, sorted.
@@ -334,7 +335,9 @@ impl ColorUse {
 }
 
 /// Kind of colour space, as far as the checks need it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ColorFamily {
     /// `DeviceGray`.
@@ -372,7 +375,7 @@ impl ColorFamily {
 }
 
 /// The CMYK alternate of a spot colour's full tint.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SpotAlternate {
     /// Colorant name.
@@ -382,7 +385,7 @@ pub struct SpotAlternate {
 }
 
 /// A spot colour as defined in the file.
-#[derive(Clone, Debug, PartialEq, PartialOrd, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, PartialOrd, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SpotColor {
     /// Colorant name.
@@ -415,7 +418,7 @@ impl SpotColor {
 }
 
 /// An annotation of a page.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AnnotationInfo {
     /// `/Subtype`, e.g. `"Link"`, `"Widget"`, `"Stamp"`.
