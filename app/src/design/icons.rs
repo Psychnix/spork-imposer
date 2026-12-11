@@ -59,11 +59,21 @@ pub enum Icon {
     Search,
     /// Unsaved changes, and a state light.
     Dot,
+    /// Field origin: set by hand (`✎`, `panels-core.md` 5.2).
+    Pencil,
+    /// Field origin: from a preset (`⬡`).
+    Hexagon,
+    /// Linked values (the chain of `LinkedInsets`).
+    Chain,
+    /// Values that are set one by one.
+    ChainBroken,
+    /// Swap width and height.
+    Swap,
 }
 
 impl Icon {
     /// Every icon, for the gallery and the tests.
-    pub const ALL: [Icon; 24] = [
+    pub const ALL: [Icon; 29] = [
         Icon::Minimize,
         Icon::Maximize,
         Icon::Restore,
@@ -88,6 +98,11 @@ impl Icon {
         Icon::Lock,
         Icon::Search,
         Icon::Dot,
+        Icon::Pencil,
+        Icon::Hexagon,
+        Icon::Chain,
+        Icon::ChainBroken,
+        Icon::Swap,
     ];
 }
 
@@ -257,6 +272,44 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, colour: Color32) {
         }
         Icon::Dot => {
             painter.circle_filled(at(0.5, 0.5), side * 0.2, colour);
+        }
+        Icon::Pencil => {
+            poly(
+                &[
+                    (0.2, 0.8),
+                    (0.24, 0.62),
+                    (0.66, 0.2),
+                    (0.8, 0.34),
+                    (0.38, 0.76),
+                ],
+                true,
+            );
+            line((0.58, 0.28), (0.72, 0.42));
+        }
+        Icon::Hexagon => poly(
+            &[
+                (0.5, 0.12),
+                (0.83, 0.31),
+                (0.83, 0.69),
+                (0.5, 0.88),
+                (0.17, 0.69),
+                (0.17, 0.31),
+            ],
+            true,
+        ),
+        Icon::Chain => {
+            outline((0.1, 0.36), (0.52, 0.64), 4);
+            outline((0.48, 0.36), (0.9, 0.64), 4);
+        }
+        Icon::ChainBroken => {
+            outline((0.08, 0.36), (0.42, 0.64), 4);
+            outline((0.58, 0.36), (0.92, 0.64), 4);
+        }
+        Icon::Swap => {
+            line((0.15, 0.36), (0.85, 0.36));
+            poly(&[(0.7, 0.2), (0.86, 0.36), (0.7, 0.52)], false);
+            line((0.85, 0.66), (0.15, 0.66));
+            poly(&[(0.3, 0.5), (0.14, 0.66), (0.3, 0.82)], false);
         }
     }
 }

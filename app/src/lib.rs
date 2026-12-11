@@ -8,6 +8,7 @@
 
 pub mod commands;
 pub mod design;
+pub mod inspector;
 pub mod panels;
 pub mod session;
 pub mod shell;
