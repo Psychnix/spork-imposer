@@ -9,7 +9,7 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use spork_i18n::Lang;
 use spork_session::{DocId, Request, Settings, ViewChange};
 
-use super::settings_tests::{Probe, click, rig};
+use super::settings_tests::{Probe, click, rig, rig_on};
 use super::tests::{doc, harness, recording_with_layout, shell_from, wide};
 use super::*;
 
@@ -111,4 +111,31 @@ fn the_status_bar_says_when_page_images_cannot_be_shown() {
             .next()
             .is_some()
     );
+}
+
+#[test]
+fn the_imposition_pattern_reads_the_pages_and_asks_for_no_images() {
+    let (mut h, probe) = rig_on(
+        recording_with_layout("booklet-saddle-16"),
+        Lang::En,
+        Settings::default(),
+    );
+    h.run_steps(6);
+    probe.clear();
+    // In sheet mode the tests have no workers, so the status bar says no images can be shown.
+    assert!(h.state().canvas.images_unavailable);
+    h.state_mut()
+        .canvases
+        .get_mut(&(None, DocId(1)))
+        .expect("a canvas")
+        .view
+        .mode = canvas::Mode::Scheme;
+    h.run_steps(6);
+    // The pattern is drawn from the sheet and the pages alone: nothing of it needs images.
+    assert!(!h.state().canvas.images_unavailable);
+    let pool = Request::GetSlice {
+        doc: DocId(1),
+        slice: canvas::scenes::pool(),
+    };
+    assert!(probe.requests().contains(&pool), "{:?}", probe.requests());
 }

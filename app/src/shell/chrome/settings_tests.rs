@@ -13,7 +13,7 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use spork_i18n::Lang;
 use spork_model::{AssetId, AssetKind, AssetRef};
 use spork_session::{
-    AssetInfo, Event, LibraryLayer, Message, MockSession, Request, RequestId, Response,
+    AssetInfo, Event, LibraryLayer, Message, MockSession, Recording, Request, RequestId, Response,
     SessionClient, Settings, Theme, Units,
 };
 
@@ -239,12 +239,31 @@ fn rig_in(
     docs: bool,
     config: Option<&Path>,
 ) -> (Harness<'static, Shell>, Probe) {
+    on(booklet_recording(), lang, settings, docs, config)
+}
+
+/// The shell of a recording, with the booklet open or not.
+pub(super) fn rig_on(
+    rec: Recording,
+    lang: Lang,
+    settings: Settings,
+) -> (Harness<'static, Shell>, Probe) {
+    on(rec, lang, settings, true, None)
+}
+
+fn on(
+    rec: Recording,
+    lang: Lang,
+    settings: Settings,
+    docs: bool,
+    config: Option<&Path>,
+) -> (Harness<'static, Shell>, Probe) {
     let docs: Vec<_> = if docs {
         vec![doc(1, Some("/jobs/booklet.spork"), false, false)]
     } else {
         Vec::new()
     };
-    let rec = with_lists(booklet_recording(), &docs);
+    let rec = with_lists(rec, &docs);
     let (tap, probe) = Tap::new(MockSession::new(rec), settings);
     let shell = shell_on(Box::new(tap), lang, config);
     (harness(shell, wide()), probe)

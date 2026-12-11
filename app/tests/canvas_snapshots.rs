@@ -20,7 +20,7 @@ use common::{booklet_document, recording, snapshot};
 use egui::Vec2;
 use egui_kittest::Harness;
 use spork_app::canvas::colours::Colours;
-use spork_app::canvas::{self, Asks, Canvas, Change, Host, Pair, Preset, Render, Zoom};
+use spork_app::canvas::{self, Asks, Canvas, Change, Host, Mode, Pair, Preset, Render, Zoom};
 use spork_app::design;
 use spork_app::session::Connection;
 use spork_app::texts::Texts;
@@ -49,7 +49,7 @@ impl Rig {
         self.connection.pump(Instant::now());
         design::sync(ui.ctx(), &self.connection.state().settings);
         if let Some(view) = self.connection.state().view(doc).cloned() {
-            let mut wanted = canvas::scenes::slices_for(&view);
+            let mut wanted = canvas::scenes::slices_for(&view, self.canvas.view.mode);
             if let Some(loaded) = self
                 .connection
                 .state()
@@ -273,4 +273,16 @@ fn the_dark_look_draws_the_same_sheet() {
         assert!(!common::require(), "no renderer: {reason}");
         println!("SKIPPED: {reason}");
     }
+}
+
+#[test]
+fn the_imposition_pattern_of_a_template_and_of_a_job() {
+    // A template holds placeholders only: the pattern counts the pages open, "n" for the last.
+    let mut h = harness("template-booklet-16", nothing, true);
+    change(&mut h, Change::Mode(Mode::Scheme));
+    check(&mut h, "mode-scheme-template", false);
+    // A job with files: the numbers of the pages, in the same wireframe.
+    let mut h = harness("booklet-saddle-16", nothing, true);
+    change(&mut h, Change::Mode(Mode::Scheme));
+    check(&mut h, "mode-scheme-job", false);
 }

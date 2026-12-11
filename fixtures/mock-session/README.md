@@ -47,6 +47,7 @@ Der Test `crates/spork-session/tests/mock_recordings.rs` baut die Aufträge, öf
 | `export` | Die Broschüre, Worker durch Attrappe ersetzt | `start_task export`, `export_data` (JDF), `export_proof` (Leseprobe), je mit `task_finished`; `list_tasks` |
 | `suggestions` | Flyer ohne Layout (Auflage 2.000, 4/4, Bilderdruck 135 g/m² aus der Bibliothek) | `start_task suggest` (Teil, neues Layout); `dispatch apply_suggestion` mit dem ersten Vorschlag; `imposed` |
 | `library` | Vierfach-Auftrag, Benutzerordner der Bibliothek im temporären Ordner | `list_assets` mit `query`; `get_asset`; `save_asset` (Benutzerebene); `list_assets`; `delete_asset` (eingebaut: `read-only`, Benutzer: gelöscht); `get_asset` unbekannt (`no-such-asset`); `save_template`; `list_templates` |
+| `template-booklet-16` | Vorlage der A5-Broschüre: 16 Platzhalterseiten, keine Quellen, Rückstichheftung | Basisablauf (für das Ausschießmuster mit „n“, `canvas.md` 2) |
 
 ## Grenzen der Aufnahmen
 

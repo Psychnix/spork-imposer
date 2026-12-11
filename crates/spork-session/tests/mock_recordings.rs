@@ -1029,6 +1029,30 @@ fn booklet_saddle_16() {
     rig.finish();
 }
 
+/// The brochure as a template: 16 placeholders of A5 and no files at all.
+fn template_brochure() -> TestJob {
+    let mut t = brochure();
+    let size = Size::new(mm(A5.0), mm(A5.1));
+    for i in 0..t.job.pages.len() {
+        t.job.pages[i].kind = PageKind::Placeholder { size };
+    }
+    t.job.sources = Default::default();
+    t.sources.clear();
+    named(t, "Vorlage Broschüre A5, 16 Seiten")
+}
+
+#[test]
+fn template_booklet_16() {
+    let t = template_brochure();
+    let mut rig = rig(
+        "template-booklet-16",
+        "Vorlage einer A5-Broschüre mit 16 Platzhalterseiten und ohne Dateien (Ausschießmuster mit n)",
+        &t,
+    );
+    rig.base(first_layout(&t));
+    rig.finish();
+}
+
 #[test]
 fn book_perfect_cover() {
     let t = book();

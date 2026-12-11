@@ -6,18 +6,31 @@
 
 use spork_canvas::Scene;
 use spork_geom::Side;
+use spork_model::job::PageKind;
 use spork_model::{ImposedSheet, Issue, Layout, LayoutId, Product};
 use spork_session::{Slice, SliceData, ViewState};
 
+use super::window::Mode;
 use crate::session::SliceStore;
 
-/// The slices a window in a mode that shows one sheet asks for (spec 2, row "Bogen").
+/// The part of the page pool the imposition pattern reads to tell a template of placeholders
+/// from a job with files.
 #[must_use]
-pub fn slices_for(view: &ViewState) -> Vec<Slice> {
+pub const fn pool() -> Slice {
+    Slice::Pages {
+        start: 0,
+        count: 1000,
+    }
+}
+
+/// The slices a window in a mode that shows one sheet asks for (spec 2, rows "Bogen" and
+/// "Ausschießmuster").
+#[must_use]
+pub fn slices_for(view: &ViewState, mode: Mode) -> Vec<Slice> {
     let Some(layout) = view.active_layout else {
         return vec![Slice::Products];
     };
-    vec![
+    let mut slices = vec![
         Slice::Layout { id: layout },
         Slice::Sheet {
             layout,
@@ -25,7 +38,41 @@ pub fn slices_for(view: &ViewState) -> Vec<Slice> {
         },
         Slice::Imposed { layout: None },
         Slice::Products,
-    ]
+    ];
+    if mode == Mode::Scheme {
+        slices.push(pool());
+    }
+    slices
+}
+
+/// The number of pages of the part the sheet belongs to, when that part consists of placeholders
+/// only (a template without files): its pages are then numbered "f" in the first half and "n",
+/// "n−1", … in the second (spec 2). Blank pages count neither way; a page that is not in the
+/// pool part the window has loaded makes the answer `None`.
+#[must_use]
+pub fn open_pages(store: &SliceStore, loaded: &Loaded<'_>) -> Option<u32> {
+    let Some(SliceData::Pages { pages, .. }) = store.get(&pool())?.data.as_ref() else {
+        return None;
+    };
+    let first = std::iter::once(&loaded.sheet.front)
+        .chain(loaded.sheet.back.as_ref())
+        .flat_map(|surface| surface.placements.iter())
+        .find_map(|placement| placement.logical_page)?;
+    let part = loaded
+        .products
+        .iter()
+        .flat_map(|product| product.parts.iter())
+        .find(|part| part.pages.iter().any(|page| *page == first))?;
+    let kinds: std::collections::HashMap<_, _> = pages.iter().map(|p| (p.id, &p.kind)).collect();
+    let mut placeholders = 0_u32;
+    for id in &part.pages {
+        match kinds.get(id)? {
+            PageKind::Placeholder { .. } => placeholders += 1,
+            PageKind::Blank => {}
+            PageKind::Content { .. } => return None,
+        }
+    }
+    (placeholders > 0).then(|| u32::try_from(part.pages.len()).unwrap_or(u32::MAX))
 }
 
 /// What the store holds for the sheet that is shown.
@@ -170,16 +217,31 @@ mod tests {
     fn a_window_asks_for_the_layout_the_sheet_and_the_products() {
         let (_, view) = store_of("booklet-saddle-16");
         let layout = view.active_layout.expect("the booklet has a layout");
+        let sheet = vec![
+            Slice::Layout { id: layout },
+            Slice::Sheet { layout, index: 0 },
+            Slice::Imposed { layout: None },
+            Slice::Products,
+        ];
+        assert_eq!(slices_for(&view, Mode::Sheet), sheet);
         assert_eq!(
-            slices_for(&view),
-            vec![
-                Slice::Layout { id: layout },
-                Slice::Sheet { layout, index: 0 },
-                Slice::Imposed { layout: None },
-                Slice::Products,
-            ]
+            slices_for(&ViewState::default(), Mode::Sheet),
+            vec![Slice::Products]
         );
-        assert_eq!(slices_for(&ViewState::default()), vec![Slice::Products]);
+        // The imposition pattern also reads the pages, to tell a template from a job with files.
+        let mut scheme = sheet;
+        scheme.push(pool());
+        assert_eq!(slices_for(&view, Mode::Scheme), scheme);
+    }
+
+    #[test]
+    fn a_template_of_placeholders_is_numbered_open_and_a_job_with_files_is_not() {
+        let (store, view) = store_of("template-booklet-16");
+        let loaded = load(&store, &view).expect("the template has a sheet");
+        assert_eq!(open_pages(&store, &loaded), Some(16));
+        let (store, view) = store_of("booklet-saddle-16");
+        let loaded = load(&store, &view).expect("the booklet has a sheet");
+        assert_eq!(open_pages(&store, &loaded), None);
     }
 
     #[test]

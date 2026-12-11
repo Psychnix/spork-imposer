@@ -822,14 +822,15 @@ impl Shell {
     /// What the canvas of the window needs for the sheet it shows: the layout, the sheet, the
     /// products and, for the pages on it, the sources and their analyses.
     fn want_canvas_slices(&mut self, doc: DocId) {
-        if !self.canvas_of(doc).view.mode.shows_a_sheet() {
+        let mode = self.canvas_of(doc).view.mode;
+        if !mode.shows_a_sheet() {
             return;
         }
         let state = self.connection.state();
         let Some(view) = state.view(doc) else {
             return;
         };
-        let mut slices = canvas::scenes::slices_for(view);
+        let mut slices = canvas::scenes::slices_for(view, mode);
         if let Some(store) = state.store_of(doc)
             && let Some(loaded) = canvas::scenes::load(store, view)
         {

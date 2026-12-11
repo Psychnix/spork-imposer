@@ -17,10 +17,10 @@ use super::Canvas;
 use super::colours::Colours;
 use super::navigator::{self, Item, Kind};
 use super::pages::{self, Pages};
-use super::paint::{self, Ctx, SideData};
+use super::paint::{self, Ctx, Scheme, SideData};
 use super::rulers::{self, Rulers};
 use super::scenes::{self, Loaded};
-use super::window::{Overlay, Zoom};
+use super::window::{Mode, Overlay, Zoom};
 use crate::design::tokens::Tokens;
 use crate::render::pool::Backend;
 use crate::render::service::{Limits, TileService};
@@ -367,11 +367,14 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas) -> Status {
 
     let ppp = ui.ctx().pixels_per_point();
     let mut pages = Pages::new(env.store, &loaded);
-    // Page images are only asked for while they are shown: with the thumbnails off the sheet draws
-    // wireframes, and no worker should render, upload or cache a page nobody sees. A service that
-    // exists gets an empty frame, so that it drops what it has not rendered yet; none is started
-    // for it.
-    let images = canvas.view.overlays.contains(Overlay::Thumbnails);
+    // The imposition pattern draws no page images: no tiles are asked for. Page images are only
+    // asked for while they are shown: with the thumbnails off the sheet draws wireframes, and no
+    // worker should render, upload or cache a page nobody sees. A service that exists gets an
+    // empty frame, so that it drops what it has not rendered yet; none is started for it.
+    let scheme = (canvas.view.mode == Mode::Scheme).then(|| Scheme {
+        open_pages: scenes::open_pages(env.store, &loaded),
+    });
+    let images = scheme.is_none() && canvas.view.overlays.contains(Overlay::Thumbnails);
     let wanted = if images {
         pages::wanted(&mut pages, &sides, &viewport, ppp)
     } else {
@@ -385,15 +388,26 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas) -> Status {
     let drawings = service
         .map(|service| {
             let drawings = service.frame(&wanted.frame);
-            status.images_unavailable = service.unavailable().is_some();
+            if scheme.is_none() {
+                status.images_unavailable = service.unavailable().is_some();
+            }
             drawings
         })
         .unwrap_or_default();
-    status.images_unavailable |= env.render.backend.is_none();
+    if scheme.is_none() {
+        status.images_unavailable |= env.render.backend.is_none();
+    }
     let shown = pages::shown(&pages, &sides, &wanted, &drawings);
 
     let selection = selected_slots(env.view, &loaded);
     let unit = ruler::unit_of(env.settings.units);
+    let mut overlays = canvas.view.overlays;
+    if scheme.is_some() {
+        // The pattern is the cuts, the folds and where the heads point.
+        for overlay in [Overlay::CutLines, Overlay::FoldLines, Overlay::Head] {
+            overlays.set(overlay, true);
+        }
+    }
     let painter = ui.painter_at(area);
     let names = |id| pages.file_name(id);
     let paint_ctx = Ctx {
@@ -402,10 +416,11 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas) -> Status {
         origin: area.min,
         tokens: env.tokens,
         colours: env.colours,
-        overlays: canvas.view.overlays,
+        overlays,
         unit,
         decimal: DecimalStyle::Point,
         texts: env.texts,
+        scheme,
     };
     for index in paint_order(&sides) {
         let (panel, surface) = &sides[index];
