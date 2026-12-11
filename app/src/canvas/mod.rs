@@ -6,6 +6,7 @@
 //! the parts around the surface (header, rulers, navigator).
 
 pub mod bleed;
+pub mod card;
 pub mod clip;
 pub mod colours;
 pub mod dimensions;
@@ -71,6 +72,8 @@ pub struct Canvas {
     pub gestures: gestures::Driver,
     /// The dimensions over the sheet and the editor that is open on one.
     pub dimensions: dimensions::State,
+    /// The hover card over a slot or a mark.
+    pub card: card::State,
     /// What the tool options and the guide commands asked for and the next frame does, because
     /// only a frame knows the sheet.
     pub pending: Vec<gestures::Pending>,

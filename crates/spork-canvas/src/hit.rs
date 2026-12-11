@@ -164,10 +164,6 @@ pub fn inside(r: Rect, p: Point) -> bool {
     p.x >= r.x0 && p.x <= r.x1 && p.y >= r.y0 && p.y <= r.y1
 }
 
-fn grow(r: Rect, by: f64) -> Rect {
-    Rect::new(r.x0 - by, r.y0 - by, r.x1 + by, r.y1 + by)
-}
-
 /// Distance from `p` to the border of `r`.
 fn border_distance(r: Rect, p: Point) -> f64 {
     let dx = (r.x0 - p.x).max(p.x - r.x1).max(0.0);
@@ -209,11 +205,7 @@ pub fn hit(scene: &Scene, p: Point, opts: &HitOptions) -> Option<ItemId> {
     }
     // 2. Marks.
     if opts.marks
-        && let Some(m) = scene
-            .marks
-            .iter()
-            .rev()
-            .find(|m| inside(grow(m.bounds, tol), p))
+        && let Some(m) = scene.marks.iter().rev().find(|m| m.hit_by(p, tol))
     {
         return Some(ItemId::Mark(m.index));
     }

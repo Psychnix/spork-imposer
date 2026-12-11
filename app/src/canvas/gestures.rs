@@ -794,6 +794,7 @@ pub(super) fn layout_guides(env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks)
 pub(super) fn step(f: &Frame<'_>, canvas: &mut Canvas, viewport: &mut Viewport, asks: &mut Asks) {
     if canvas.view.mode != Mode::Sheet {
         canvas.dimensions.clear();
+        canvas.card.clear();
         return;
     }
     let mut input = Input::read(f.ui, f.full, f.area, f.free);
@@ -854,6 +855,10 @@ pub(super) fn step(f: &Frame<'_>, canvas: &mut Canvas, viewport: &mut Viewport, 
     canvas
         .gestures
         .apply(effects, &ctx, input.time, viewport, asks);
+    // The card of what the pointer rests on; it gives way to a gesture and to the editor.
+    canvas
+        .card
+        .frame(f, &ctx, &input, canvas.gestures.is_active());
     if input.hover.is_some() || canvas.gestures.is_active() {
         f.ui.ctx().set_cursor_icon(cursor(
             canvas.gestures.hint(),

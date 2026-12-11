@@ -512,3 +512,58 @@ fn a_dimension_under_the_pointer_and_the_field_that_opens_on_it() {
     h.run_steps(3);
     check(&mut h, "dimension-editor-invalid", false);
 }
+
+#[test]
+fn the_card_over_a_slot_and_over_a_mark() {
+    use spork_geom::Side;
+    // A slot of the booklet: its page, file, scale, bleed and rotation after half a second.
+    let mut h = harness("booklet-saddle-16", nothing, true);
+    let slot = h
+        .state()
+        .canvas
+        .scenes
+        .scene(Side::Front)
+        .expect("the front")
+        .slots[1]
+        .trim
+        .center();
+    let at = screen(&h, slot);
+    pointer(&mut h, at, None);
+    h.run_steps(2);
+    assert!(h.state().canvas.card.is_shown());
+    // A new area is measured in its first frame and shows in the next.
+    h.run_steps(2);
+    use egui_kittest::kittest::Queryable;
+    assert!(h.query_by_label_contains("Nutzen 2").is_some());
+    check(&mut h, "card-slot", false);
+    // A mark has a short card: what it is and what it hangs on.
+    let mut h = harness("marks-custom", nothing, true);
+    let zoom = h.state().canvas.viewport.expect("a viewport").zoom;
+    let at = {
+        let scene = h
+            .state()
+            .canvas
+            .scenes
+            .scene(Side::Front)
+            .expect("the front");
+        scene
+            .marks
+            .iter()
+            .filter_map(|m| {
+                let centre = m.bounds.center();
+                let opts = spork_canvas::hit::HitOptions::at_zoom(zoom);
+                (spork_canvas::hit::hit(scene, centre, &opts)
+                    == Some(spork_canvas::hit::ItemId::Mark(m.index)))
+                .then(|| screen(&h, centre))
+            })
+            .find(|p| !h.state().canvas.dimensions.covers(*p))
+            .expect("a mark that the pointer can reach")
+    };
+    pointer(&mut h, at, None);
+    h.run_steps(2);
+    assert!(h.state().canvas.card.is_shown());
+    h.run_steps(2);
+    let first = h.state().canvas.card.lines()[0].text.clone();
+    assert!(h.query_by_label(&first).is_some(), "{first}");
+    check(&mut h, "card-mark", false);
+}

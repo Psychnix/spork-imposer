@@ -392,14 +392,14 @@ impl State {
 }
 
 /// The decimal style of the language.
-fn style_of(texts: &Texts) -> DecimalStyle {
+pub(super) fn style_of(texts: &Texts) -> DecimalStyle {
     match texts.lang() {
         Lang::De => DecimalStyle::Comma,
         Lang::En => DecimalStyle::Point,
     }
 }
 
-fn unit_text(unit: Unit) -> &'static str {
+pub(super) fn unit_text(unit: Unit) -> &'static str {
     use spork_session::Units;
     unit_label(match unit {
         Unit::Cm => Units::Cm,

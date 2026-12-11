@@ -10,7 +10,7 @@ use std::sync::Arc;
 use spork_canvas::{Panel, Viewport};
 use spork_geom::{Point, Rect};
 use spork_model::SourceId;
-use spork_model::analysis::SourceMeta;
+use spork_model::analysis::{PageMeta, SourceMeta};
 use spork_model::imposed::{Placement, SourcePage, Surface};
 use spork_model::job::{BoxChoice, PageAdjust, SourceDoc, SourceKind, SourceStatus, SpreadHalf};
 use spork_session::{Slice, SliceData};
@@ -102,6 +102,15 @@ impl<'a> Pages<'a> {
         std::path::Path::new(path)
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
+    }
+
+    /// What the analysis says about a source page, once it is there.
+    #[must_use]
+    pub fn page_meta(&self, page: SourcePage) -> Option<&'a PageMeta> {
+        self.metas
+            .get(&page.source)?
+            .pages
+            .get(page.page_index as usize)
     }
 
     /// Where the image of a source page lies, once its analysis is there.
