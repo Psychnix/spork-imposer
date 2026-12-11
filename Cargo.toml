@@ -66,6 +66,8 @@ csv = "1.4"
 encoding_rs = "0.8"
 calamine = { version = "0.40", default-features = false }
 tempfile = "3"
+# Disk cache of the tile service (app); libzstd is built with cc like the other C libraries (ADR-0018).
+zstd = { version = "0.14", default-features = false }
 # QR decoding for the test oracle (plan 9.1); tests only.
 rxing = { version = "0.9", default-features = false, features = ["decoders", "qrcode", "encoding_rs"] }
 spork-geom = { path = "crates/spork-geom" }
