@@ -5,6 +5,7 @@
 //! holds the state a window owns, the scenes built from the session's slices, the drawing and
 //! the parts around the surface (header, rulers, navigator).
 
+pub mod access;
 pub mod bleed;
 pub mod card;
 pub mod clip;
@@ -81,6 +82,8 @@ pub struct Canvas {
     pub menu: context_menu::State,
     /// What is dropped on the sheet: pages, files, assets.
     pub drops: drops::State,
+    /// The nodes of the accessibility tree and the keys that work on them.
+    pub access: access::State,
     /// What the tool options and the guide commands asked for and the next frame does, because
     /// only a frame knows the sheet.
     pub pending: Vec<gestures::Pending>,

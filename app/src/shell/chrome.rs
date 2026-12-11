@@ -758,7 +758,14 @@ impl Shell {
                 tx_open: false,
                 // The search field of the palette is no text of the job: with it open in this
                 // window the commands of the palette stay as available as they are without it.
-                text_focus: !self.palette_here(ctx) && ctx.egui_wants_keyboard_input(),
+                // The surface of a canvas takes no text: the keys of the commands go on working
+                // after a click on it. A node of its tree keeps its keys, like a field.
+                text_focus: !self.palette_here(ctx)
+                    && ctx.egui_wants_keyboard_input()
+                    && !self
+                        .canvases
+                        .values()
+                        .any(|c| c.access.surface_focused(ctx)),
                 clipboard: false,
                 service: self.hotfolder.is_some(),
                 sep_worker: false,
@@ -1841,6 +1848,8 @@ fn draw(
 mod assets;
 mod other_windows;
 pub use other_windows::Plan;
+#[cfg(test)]
+mod access_tests;
 #[cfg(test)]
 mod canvas_tests;
 #[cfg(test)]

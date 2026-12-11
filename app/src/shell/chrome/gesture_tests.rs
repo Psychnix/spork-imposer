@@ -131,7 +131,7 @@ fn label_of_begin(probe: &Probe) -> Option<Label> {
 }
 
 /// The `pointer` of the property a command sets.
-fn pointer_of(command: &Command) -> &str {
+pub(super) fn pointer_of(command: &Command) -> &str {
     match command {
         Command::SetProperty { path, .. } => &path.pointer,
         other => panic!("{other:?}"),

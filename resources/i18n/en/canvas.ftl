@@ -183,3 +183,15 @@ canvas-menu-units = Unit
 
 # Drops on the sheet (`ui/canvas` 11)
 canvas-drop-files = Drop the files to add them to the job
+
+# Accessibility tree and keyboard of the surface (`ui/canvas` 14)
+canvas-access-surface = Sheet { $sheet } of { $total }, { $side }, { $caption }
+canvas-access-surface-unplaced = { $side }, { $caption }
+canvas-access-slot = Slot { $slot }
+canvas-access-page = Page { $folio }
+canvas-access-blank = blank
+canvas-access-source = { $file } page { $page }
+canvas-access-sheet = Sheet { $sheet } { $side }
+canvas-access-mark = Mark: { $name }
+canvas-access-dimensions = Dimensions
+canvas-access-dimension = { $name }: { $value }

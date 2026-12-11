@@ -16,6 +16,7 @@ use spork_model::layout::{Generator, SlotKey};
 use spork_session::{DocId, SelectionItem, Settings, Slice, SliceData, Tool, ViewState};
 
 use super::Canvas;
+use super::access;
 use super::colours::Colours;
 use super::drops;
 use super::gestures::{self, Frame};
@@ -626,6 +627,33 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks) ->
     if canvas.drops.files_over() {
         drops::paint_files(&paint_ctx, area);
     }
+    // A press on the sheet gives it the keyboard: the arrow keys then move the selection. A
+    // field that has the keyboard (the editor of a dimension that this frame opened) keeps it.
+    if (response.clicked() || response.drag_started())
+        && ui
+            .ctx()
+            .memory(egui::Memory::focused)
+            .is_none_or(|id| canvas.access.owns(id))
+    {
+        response.request_focus();
+    }
+    // The nodes of the accessibility tree and the ring of the keyboard focus come last: they
+    // sense nothing, and `Tab` visits them in the order they are made in.
+    canvas.access.show(
+        ui,
+        &access::Tree {
+            env,
+            loaded: &loaded,
+            sides: &sides,
+            scenes: &canvas.scenes,
+            labels: canvas.dimensions.labels(),
+            pages: &pages,
+            viewport: &viewport,
+            selection: &selection,
+            area,
+            surface: response.id,
+        },
+    );
 
     if navigator_on {
         let items = navigator_items(canvas, &loaded, &sides);

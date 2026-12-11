@@ -183,3 +183,15 @@ canvas-menu-units = Einheit
 
 # Ablegen auf dem Bogen (`ui/canvas` 11)
 canvas-drop-files = Dateien ablegen, um sie dem Auftrag hinzuzufügen
+
+# Zugriffsbaum und Tastatur der Fläche (`ui/canvas` 14)
+canvas-access-surface = Bogen { $sheet } von { $total }, { $side }, { $caption }
+canvas-access-surface-unplaced = { $side }, { $caption }
+canvas-access-slot = Nutzen { $slot }
+canvas-access-page = Seite { $folio }
+canvas-access-blank = leer
+canvas-access-source = { $file } Seite { $page }
+canvas-access-sheet = Bogen { $sheet } { $side }
+canvas-access-mark = Marke: { $name }
+canvas-access-dimensions = Maße
+canvas-access-dimension = { $name }: { $value }

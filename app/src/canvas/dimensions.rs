@@ -481,7 +481,7 @@ fn distance_to_line(p: Pos2, a: Pos2, b: Pos2) -> f32 {
 }
 
 /// The Fluent message of what the editor edits.
-fn caption(kind: Kind) -> &'static str {
+pub(super) fn caption(kind: Kind) -> &'static str {
     match kind {
         Kind::Gutter(_) => "canvas-dimension-gutter",
         Kind::Margin(Edge::Left) => "canvas-dimension-margin-left",
