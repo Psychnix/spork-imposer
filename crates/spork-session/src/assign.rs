@@ -22,6 +22,11 @@
 //!   matrix, and a copy must keep the largest entry (the pages a sheet takes).
 //! - **Free montage**: the `content` of the slot.
 //! - **Gang forms, tiles, variable data**: not possible.
+//!
+//! Whatever the mode, the session places the sheet again from the changed job and asks
+//! [`kept`] whether every slot shows what the action asked for. Cut and stack takes the stack
+//! height from the number of pages and signatures from their plan, so a page that joins a
+//! part may land on another sheet: not possible.
 
 use serde_json::{Value, json};
 use spork_geom::Side;
@@ -65,6 +70,9 @@ pub enum Impossible {
     UnevenCopies,
     /// The drop asks two pages for one place, or one page for two places.
     Conflict,
+    /// The sheet would not show what the drop asked for: the generator takes the pages from
+    /// their places in a way the change cannot keep (cut and stack, signatures).
+    NotKept,
     /// The slots of a free montage are on the front.
     ManualBack,
 }
@@ -87,13 +95,55 @@ impl Impossible {
             Self::FixedBack => "the back page of this layout is fixed and not part of the order",
             Self::UnevenCopies => "pages with different copy counts do not follow the order",
             Self::Conflict => "the drop asks two pages for one place or one page for two places",
+            Self::NotKept => "the sheet would not show the pages where they were dropped",
             Self::ManualBack => "the slots of a free montage are on the front",
         }
     }
 }
 
-/// The commands of one action and its history text. No commands means nothing changes.
-pub type Plan = (Label, Vec<Command>);
+/// One action: its history text, its commands and what the slots of the sheet show once they
+/// are done. No commands means nothing changes.
+#[derive(Debug)]
+pub struct Plan {
+    /// History text.
+    pub label: Label,
+    /// The commands, one step of the history.
+    pub commands: Vec<Command>,
+    /// The page each of these slots must show afterwards (`None` for a slot without a page).
+    pub expect: Vec<(SlotKey, Option<PageId>)>,
+}
+
+impl Plan {
+    fn new(label: Label, commands: Vec<Command>, expect: Vec<(SlotKey, Option<PageId>)>) -> Self {
+        Self {
+            label,
+            commands,
+            expect,
+        }
+    }
+}
+
+/// Whether the sheet that follows from the commands shows what the plan expects. The order of
+/// the pages of a part does not tell the places on its own: a cut and stack layout takes the
+/// stack height from the number of pages, signatures from their plan. Only the engine knows,
+/// so the session places the sheet again from the changed job and asks here.
+///
+/// # Errors
+/// [`Impossible::NotKept`] when the sheet is gone or a slot shows another page.
+pub fn kept(sheet: Option<&ImposedSheet>, plan: &Plan) -> Result<(), Impossible> {
+    let Some(sheet) = sheet else {
+        return Err(Impossible::NotKept);
+    };
+    if plan
+        .expect
+        .iter()
+        .all(|(key, page)| page_at(sheet, *key).is_ok_and(|shown| shown == *page))
+    {
+        Ok(())
+    } else {
+        Err(Impossible::NotKept)
+    }
+}
 
 /// How the pages of the layout reach its slots.
 enum Mode {
@@ -157,7 +207,7 @@ pub fn swap_slots(
     let mode = mode_of(layout)?;
     let (pa, pb) = (page_at(sheet, a)?, page_at(sheet, b)?);
     if a == b {
-        return Ok((label, Vec::new()));
+        return Ok(Plan::new(label, Vec::new(), Vec::new()));
     }
     let commands = match mode {
         Mode::Order => {
@@ -173,7 +223,7 @@ pub fn swap_slots(
         Mode::Matrix => matrix_swap(layout, sheet, a, b)?,
         Mode::Manual => manual_swap(layout, a, b)?,
     };
-    Ok((label, commands))
+    Ok(Plan::new(label, commands, vec![(a, pb), (b, pa)]))
 }
 
 /// Assigns `pages` to `targets` in order; pages left over are ignored (spec `canvas` 9).
@@ -196,7 +246,11 @@ pub fn assign_pages(
         Mode::Matrix => matrix_assign(layout, sheet, &pairs)?,
         Mode::Manual => manual_assign(layout, &pairs)?,
     };
-    Ok((label, commands))
+    let expect = pairs
+        .iter()
+        .map(|(page, key)| (*key, Some(*page)))
+        .collect();
+    Ok(Plan::new(label, commands, expect))
 }
 
 // --- order ---------------------------------------------------------------------------------

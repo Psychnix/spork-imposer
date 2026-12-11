@@ -31,7 +31,7 @@ use spork_model::{
 use uuid::Uuid;
 
 use crate::analysis::AnalysisCache;
-use crate::assign;
+use crate::assign::{self, Plan};
 use crate::changes::Changes;
 use crate::command::{Command, CommandError, Label};
 use crate::document::{DocId, Document, OpenMode, SessionError};
@@ -1279,7 +1279,7 @@ impl Session {
         doc: DocId,
         layout: LayoutId,
         sheet: u32,
-        plan: impl FnOnce(&Job, &Layout, &ImposedSheet) -> Result<assign::Plan, assign::Impossible>,
+        plan: impl FnOnce(&Job, &Layout, &ImposedSheet) -> Result<Plan, assign::Impossible>,
     ) -> Result<Response, SessionError> {
         self.document(doc)?;
         self.ensure(doc);
@@ -1299,20 +1299,40 @@ impl Session {
                 index: sheet,
             })?
         };
-        let document = self.document_mut(doc)?;
-        let old = Arc::clone(document.job());
+        let old = Arc::clone(self.document(doc)?.job());
         let target = old
             .layouts
             .iter()
             .find(|l| l.id == layout)
             .ok_or_else(|| CommandError::NotFound(format!("layout {layout}")))?;
-        let (label, commands) =
-            plan(&old, target, &placed.0).map_err(SessionError::AssignImpossible)?;
-        if commands.is_empty() {
+        let plan = plan(&old, target, &placed.0).map_err(SessionError::AssignImpossible)?;
+        if plan.commands.is_empty() {
             return Ok(Response::Done {
-                revision: document.revision(),
+                revision: self.document(doc)?.revision(),
             });
         }
+        // The sheet after the change must show what was asked for.
+        let mut changed = (*old).clone();
+        for command in &plan.commands {
+            command.apply(&mut changed)?;
+        }
+        let shown = self.engines.get(&doc).and_then(|engine| {
+            engine.place(
+                &changed,
+                &self.library,
+                &mut self.analyses,
+                self.records
+                    .get(&doc)
+                    .map(|r| Arc::clone(r) as Arc<dyn Records>),
+                layout,
+                sheet,
+            )
+        });
+        assign::kept(shown.as_ref(), &plan).map_err(SessionError::AssignImpossible)?;
+        let Plan {
+            label, commands, ..
+        } = plan;
+        let document = self.document_mut(doc)?;
         document.begin_tx(Some(label))?;
         for command in commands {
             if let Err(e) = document.dispatch(command) {

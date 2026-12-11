@@ -324,6 +324,38 @@ impl EngineState {
                 .is_some_and(|c| c.revision == revision)
     }
 
+    /// Sheet `index` of `layout` as the engine would place it for `job`, which is not the job
+    /// of the document: nothing of the state changes. The imposition runs for the whole job.
+    pub fn place(
+        &self,
+        job: &Job,
+        library: &Library,
+        analyses: &mut AnalysisCache,
+        records: Option<Arc<dyn Records>>,
+        layout: LayoutId,
+        index: u32,
+    ) -> Option<ImposedSheet> {
+        let Prepared {
+            embedded, metas, ..
+        } = prepare(job, library, analyses);
+        let plan = spork_engine::plan(&Input {
+            job: &embedded,
+            sources: &metas,
+            library: &embedded.overrides,
+            context: &self.context,
+            measure: Arc::new(MonoMeasure),
+            mark_files: &BTreeMap::new(),
+            records,
+        });
+        let at = (0..plan.len())
+            .filter(|i| {
+                plan.head(*i)
+                    .is_some_and(|head| head.outline.id.layout == layout)
+            })
+            .nth(usize::try_from(index).ok()?)?;
+        plan.sheet(at).map(|(sheet, _)| sheet)
+    }
+
     /// Computes the result of `job` at `revision` if it is not current. Returns the layouts
     /// whose fingerprint changed, `None` if nothing was computed.
     pub fn compute(

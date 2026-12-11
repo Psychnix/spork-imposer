@@ -12,11 +12,11 @@ use common::{TestJob, layout_id, page_id};
 use spork_geom::{Length, Point, Quadrant, Rotation, Side, Size};
 use spork_library::Library;
 use spork_model::analysis::{ANALYSIS_VERSION, PreflightReport, SourceAnalysis};
-use spork_model::common::{LengthRect, SlotId};
+use spork_model::common::{Axis, LengthRect, SlotId};
 use spork_model::job::{LogicalPage, PageAdjust, PageKind};
 use spork_model::layout::{
-    AssignRule, BackPattern, DuplexMode, FillLastSheet, Generator, NUpOrder, Pattern, SlotContent,
-    SlotDef, SlotKey, SlotOverride, SlotRotation, WorkStyle,
+    AssignRule, BackPattern, BlankSlots, DuplexMode, FillLastSheet, Generator, NUpOrder, Pattern,
+    SlotContent, SlotDef, SlotKey, SlotOverride, SlotRotation, StackOrder, WorkStyle,
 };
 use spork_model::{Count, ImposedSheet, PageId, RenderContext};
 use spork_session::{Command, DocId, Identity, Request, Response, Session, Slice, SliceData};
@@ -470,6 +470,58 @@ fn pages_with_different_copy_counts_do_not_follow_the_order_of_the_part() {
     s.settle();
     let now = pages_of(&mut s, doc, 0, 0);
     assert_eq!(now, vec![shown[2], shown[2], shown[0], shown[0]]);
+}
+
+fn cut_stack(rows: u32, cols: u32) -> Generator {
+    Generator::CutStack {
+        rows,
+        cols,
+        slot_size: Size::new(mm(90.0), mm(50.0)),
+        stack_order: StackOrder::RowMajor,
+        max_stack: None,
+        blank_slots: BlankSlots::AtEnd,
+        duplex: false,
+        copies: 1,
+        items_per_slot: 1,
+        sequential_lanes: 0,
+        lane_axis: Axis::Rows,
+    }
+}
+
+#[test]
+fn a_drop_that_the_sheet_would_not_show_is_refused() {
+    // Cut and stack: four pages in two slots make stacks of two. Sheet 0 shows pages 0 and 2.
+    // A fifth page in the second slot makes stacks of three, so slot 1 of sheet 0 would show
+    // page 3 and the dropped page would be on another sheet.
+    let t = TestJob::new(4, (90.0, 50.0), 3.0).layout(
+        cut_stack(1, 2),
+        (320.0, 450.0),
+        WorkStyle::Simplex,
+    );
+    let (mut s, doc) = open(&t);
+    let x = extra(1);
+    add_blank_pages(&mut s, doc, &[x]);
+    let shown = pages_of(&mut s, doc, 0, 0);
+    assert_eq!(shown, vec![Some(page_id(0)), Some(page_id(2))]);
+    let r0 = revision(&s, doc);
+    assert_eq!(
+        assign(&mut s, doc, 0, vec![x], vec![front(1)])
+            .unwrap_err()
+            .code,
+        "assign-impossible"
+    );
+    assert_eq!(revision(&s, doc), r0, "nothing changed");
+
+    // The length stays the same when a page of the part moves: the slots hold.
+    swap(&mut s, doc, 0, front(0), front(1)).unwrap();
+    s.settle();
+    assert_eq!(
+        pages_of(&mut s, doc, 0, 0),
+        vec![Some(page_id(2)), Some(page_id(0))]
+    );
+    assign(&mut s, doc, 0, vec![page_id(3)], vec![front(0)]).unwrap();
+    s.settle();
+    assert_eq!(pages_of(&mut s, doc, 0, 0)[0], Some(page_id(3)));
 }
 
 #[test]
