@@ -101,6 +101,15 @@ pub struct Commands<'a> {
 }
 
 impl Env<'_> {
+    /// Whether the job of the window was opened read-only: what would change it is not sent.
+    #[must_use]
+    pub fn read_only(&self) -> bool {
+        self.commands
+            .state
+            .document(self.doc)
+            .is_some_and(|info| info.read_only)
+    }
+
     /// The name of the layout the view shows, once its slice is there.
     #[must_use]
     pub fn layout_name(&self) -> Option<String> {

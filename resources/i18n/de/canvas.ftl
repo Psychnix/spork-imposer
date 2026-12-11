@@ -15,6 +15,7 @@ canvas-hint-zoom = Klicken vergrößert, Alt+Klicken verkleinert, Aufziehen pass
 canvas-hint-measure = Ziehen misst Abstand und Winkel
 canvas-hint-assign = Nutzen auf Nutzen ziehen tauscht die Seiten
 canvas-hint-assign-impossible = In diesem Layout lassen sich Seiten nicht zuweisen
+canvas-hint-read-only = Der Auftrag ist schreibgeschützt – es wird nichts geändert
 canvas-hint-grid = Griff ziehen fügt Spalten oder Zeilen hinzu oder entfernt sie
 canvas-hint-stale = Der Auftrag hat sich geändert; die Geste wurde abgebrochen
 canvas-hint-failed = Der letzte Wert ist ungültig und wurde nicht übernommen

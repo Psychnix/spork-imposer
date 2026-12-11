@@ -29,12 +29,12 @@ fn canvas<'a>(h: &'a Harness<'static, Shell>) -> &'a Canvas {
 }
 
 /// The labels the last frame placed.
-fn labels(h: &Harness<'static, Shell>) -> Vec<canvas::dimensions::Label> {
+pub(super) fn labels(h: &Harness<'static, Shell>) -> Vec<canvas::dimensions::Label> {
     canvas(h).dimensions.labels().to_vec()
 }
 
 /// The first label that satisfies `want`.
-fn find(
+pub(super) fn find(
     h: &Harness<'static, Shell>,
     want: impl Fn(&canvas::dimensions::Label) -> bool,
 ) -> canvas::dimensions::Label {
@@ -45,7 +45,7 @@ fn find(
 }
 
 /// Both clicks of a double click in one frame, which the toolkit counts as one.
-fn double_click(h: &mut Harness<'static, Shell>, pos: Pos2) {
+pub(super) fn double_click(h: &mut Harness<'static, Shell>, pos: Pos2) {
     h.event(Event::PointerMoved(pos));
     h.step();
     for pressed in [true, false, true, false] {
@@ -59,7 +59,7 @@ fn double_click(h: &mut Harness<'static, Shell>, pos: Pos2) {
     h.run_steps(3);
 }
 
-fn gutter_across(l: &canvas::dimensions::Label, h: &Harness<'static, Shell>) -> bool {
+pub(super) fn gutter_across(l: &canvas::dimensions::Label, h: &Harness<'static, Shell>) -> bool {
     let Kind::Gutter(i) = l.dimension.kind else {
         return false;
     };

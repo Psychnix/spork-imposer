@@ -537,7 +537,9 @@ impl Driver {
                     }
                     self.preview = Some(preview);
                 }
-                Effect::Hint(hint @ (Hint::Stale | Hint::Failed | Hint::AssignImpossible)) => {
+                Effect::Hint(
+                    hint @ (Hint::Stale | Hint::Failed | Hint::AssignImpossible | Hint::ReadOnly),
+                ) => {
                     self.notice = Some((hint, now + NOTICE_SECONDS));
                 }
                 Effect::Hint(hint) => self.hint = Some(hint),
@@ -884,6 +886,7 @@ pub(super) fn step(f: &Frame<'_>, canvas: &mut Canvas, viewport: &mut Viewport, 
         push_neighbours: canvas.view.push_neighbours,
         marks_shown: canvas.view.overlays.contains(Overlay::Marks),
         guides_shown: canvas.view.overlays.contains(Overlay::Guides),
+        read_only: f.env.read_only(),
     };
     // The dimensions lie over the sheet: they take the presses on their labels and, while one is
     // typed into, all input; what is typed goes out as one step.
@@ -967,9 +970,9 @@ fn cursor(hint: Option<Hint>, tool: Tool, active: bool, alt: bool) -> CursorIcon
         _ => match hint {
             Some(Hint::Gutter | Hint::Grid) => CursorIcon::Move,
             Some(Hint::Ruler | Hint::Guide) => CursorIcon::Crosshair,
-            Some(Hint::GutterFixed | Hint::MarkInspector | Hint::AssignImpossible) => {
-                CursorIcon::NotAllowed
-            }
+            Some(
+                Hint::GutterFixed | Hint::MarkInspector | Hint::AssignImpossible | Hint::ReadOnly,
+            ) => CursorIcon::NotAllowed,
             _ => CursorIcon::Default,
         },
     }

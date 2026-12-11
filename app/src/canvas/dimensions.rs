@@ -195,6 +195,7 @@ impl State {
             self.last_click = (!double).then_some(click);
         }
         let clicked = click.map(|(_, at)| at);
+        let mut effects = Vec::new();
         if self.editor.is_none() {
             let label = match (wanted, double.then_some(clicked).flatten()) {
                 (Some((side, kind)), _) => self
@@ -207,7 +208,11 @@ impl State {
                     .find(|l| l.rect.contains(at) && l.dimension.editable),
                 (None, None) => None,
             };
-            if let Some(label) = label {
+            if label.is_some() && ctx.read_only {
+                // The value cannot be typed into: the field does not open and the status bar
+                // says why.
+                effects.push(Effect::Hint(Hint::ReadOnly));
+            } else if let Some(label) = label {
                 self.editor = Some(Editor {
                     side: label.side,
                     kind: label.dimension.kind,
@@ -224,10 +229,14 @@ impl State {
         }
         // What the pointer does on a label is not a gesture of the sheet.
         input.block(|p| self.covers(screen(f.area, p)));
-        if self.labels.iter().any(|l| l.over && l.dimension.editable) && self.editor.is_none() {
+        if self.labels.iter().any(|l| l.over && l.dimension.editable)
+            && self.editor.is_none()
+            && !ctx.read_only
+        {
             f.ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
         }
-        self.run_editor(f, ctx, unit, style, input)
+        effects.extend(self.run_editor(f, ctx, unit, style, input));
+        effects
     }
 
     /// The labels of the sides that are shown, the ones that fit. The one a command asked for
