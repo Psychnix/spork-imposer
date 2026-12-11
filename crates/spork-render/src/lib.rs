@@ -14,7 +14,8 @@ use std::path::Path;
 use std::process::{Command, ExitStatus};
 
 pub use protocol::{
-    Bounds, DocId, Image, ImageInfo, MAX_IMAGE_BYTES, PROTOCOL, PageObjects, Request, Response,
+    Bounds, DocId, Image, ImageInfo, MAX_IMAGE_BYTES, MAX_TILE_EDGE, PROTOCOL, PageObjects,
+    Request, Response, TILE_SIZE, page_image_size, tile_grid,
 };
 
 /// Errors seen by the parent of a render worker.
@@ -123,6 +124,37 @@ impl RenderWorker {
         })? {
             Response::Image(image) => Ok(image),
             _ => Err(Error::Unexpected("Thumbnail")),
+        }
+    }
+
+    /// Renders tile `(col, row)` of page `page` (from 0) of `doc` from the page image whose
+    /// longest edge is `edge` pixels (at most [`MAX_TILE_EDGE`]). Returns the tile and the
+    /// size of the whole page image.
+    ///
+    /// # Errors
+    /// If the page does not exist, the edge is out of range, the tile lies outside the page
+    /// image, or the worker exited.
+    pub fn tile(
+        &mut self,
+        doc: DocId,
+        page: u32,
+        edge: u32,
+        col: u32,
+        row: u32,
+    ) -> Result<(Image, (u32, u32))> {
+        match self.request(&Request::Tile {
+            doc,
+            page,
+            edge,
+            col,
+            row,
+        })? {
+            Response::Tile {
+                image,
+                full_width,
+                full_height,
+            } => Ok((image, (full_width, full_height))),
+            _ => Err(Error::Unexpected("Tile")),
         }
     }
 
