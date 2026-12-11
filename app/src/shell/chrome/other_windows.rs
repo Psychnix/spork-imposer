@@ -12,6 +12,7 @@ use egui::{Context, Frame, Margin, Ui, ViewportBuilder, ViewportId};
 use super::{Env, Out, Shell, tab_name};
 use crate::design::{self, Tokens, space};
 use crate::panels::PanelId;
+use crate::shell::titlebar;
 use crate::shell::windows::{self, Key, Second};
 use crate::workspaces::dock::{self, Action as DockAction};
 
@@ -101,6 +102,12 @@ impl Shell {
         let facts = self.facts(&ctx);
         let mut out = Vec::new();
         self.shortcut(&ctx, &facts, &mut out);
+        if ctx.input(|i| i.focused) {
+            self.native.focus = Some(key.clone());
+        }
+        if self.native.focus.as_ref() == Some(key) {
+            out.extend(self.native.calls.drain(..).map(Out::Run));
+        }
         match key {
             Key::Popout { workspace, panel } => {
                 self.popout_ui(ui, key, workspace, *panel, &facts, &mut out);
@@ -190,6 +197,7 @@ impl Shell {
         let managed = self.workspaces.listed(&self.texts);
         let open = self.open_panels();
         let mut chosen = at;
+        let mut menus_changed = false;
         {
             let env = Env {
                 texts: &self.texts,
@@ -206,8 +214,12 @@ impl Shell {
                 canvas: &self.canvas,
                 os: self.os,
                 custom_title: false,
+                native_menu: false,
                 hotfolder: self.hotfolder,
             };
+            if self.native.on && self.native.focus.as_ref() == Some(key) {
+                menus_changed = self.native.publish(titlebar::native_menus(&env));
+            }
             egui::CentralPanel::default()
                 .frame(
                     Frame::new()
@@ -232,6 +244,10 @@ impl Shell {
         if chosen != at {
             self.window_tab.insert(key.clone(), chosen);
         }
+        if menus_changed {
+            // The main window hands the menus to the bar of the system.
+            ui.ctx().request_repaint_of(ViewportId::ROOT);
+        }
     }
 
     fn second_ui(
@@ -255,6 +271,7 @@ impl Shell {
         let managed = self.workspaces.listed(&self.texts);
         let open = layout.open_panels();
         let id = layout.id.clone();
+        let mut menus_changed = false;
         let actions = {
             let env = Env {
                 texts: &self.texts,
@@ -271,8 +288,12 @@ impl Shell {
                 canvas: &self.canvas,
                 os: self.os,
                 custom_title: false,
+                native_menu: false,
                 hotfolder: self.hotfolder,
             };
+            if self.native.on && self.native.focus.as_ref() == Some(&key) {
+                menus_changed = self.native.publish(titlebar::native_menus(&env));
+            }
             let mut actions = Vec::new();
             egui::CentralPanel::default()
                 .frame(Frame::new().fill(t.surface_0))
@@ -297,6 +318,10 @@ impl Shell {
         }
         if let Some(slot) = self.second.get_mut(at) {
             slot.layout = layout;
+        }
+        if menus_changed {
+            // The main window hands the menus to the bar of the system.
+            ui.ctx().request_repaint_of(ViewportId::ROOT);
         }
     }
 
@@ -324,6 +349,12 @@ impl Shell {
     /// The palette and the popover go back to the main window when the window they were shown in
     /// is gone, so they are never open without being drawn.
     fn overlay_follows_windows(&mut self) {
+        // The menu bar of the system goes back to the main window as well.
+        if let Some(key) = &self.native.focus
+            && !self.wanted_keys().contains(key)
+        {
+            self.native.focus = None;
+        }
         if self.overlay != ViewportId::ROOT
             && !self
                 .wanted_keys()

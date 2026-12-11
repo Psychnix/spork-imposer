@@ -12,6 +12,7 @@
 pub mod areas;
 pub mod chrome;
 pub mod dirs;
+pub mod native_menu;
 pub mod reveal;
 pub mod rows;
 pub mod save_as;
@@ -45,6 +46,7 @@ use crate::session::Connection;
 use crate::texts::Texts;
 use crate::workers::{self, Paths};
 use chrome::Shell;
+use native_menu::NativeMenu;
 use startup::{Startup, phase};
 use window_state::WindowState;
 
@@ -374,11 +376,14 @@ pub fn run(args: impl IntoIterator<Item = String>) -> ExitCode {
             design::fonts::install(&cc.egui_ctx);
             design::sync(&cc.egui_ctx, &connection.state().settings);
             startup.finish(phase::FONTS, fonts_started, None);
+            // The system draws the menu bar where it can (macOS).
+            let native_menu = NativeMenu::install(&cc.egui_ctx);
+            let mut shell = Shell::new(connection, texts, config_dir.clone(), os)
+                .with_forced_language(forced_language);
+            shell.set_native_menu(native_menu.is_some());
             Ok(Box::new(ShellApp {
-                shell: Arc::new(Mutex::new(
-                    Shell::new(connection, texts, config_dir.clone(), os)
-                        .with_forced_language(forced_language),
-                )),
+                shell: Arc::new(Mutex::new(shell)),
+                native_menu,
                 startup,
                 report,
                 report_failed: failed,
@@ -409,6 +414,9 @@ pub fn run(args: impl IntoIterator<Item = String>) -> ExitCode {
 struct ShellApp {
     /// Shared with the callbacks of the windows of their own (deferred viewports, ADR-0013).
     shell: Arc<Mutex<Shell>>,
+    /// The menu bar of the system, where there is one (it belongs to the thread of the window,
+    /// so it is not in the shell).
+    native_menu: Option<NativeMenu>,
     startup: Startup,
     report: Option<PathBuf>,
     report_failed: Arc<AtomicBool>,
@@ -434,6 +442,34 @@ fn lock(shell: &Mutex<Shell>) -> MutexGuard<'_, Shell> {
 }
 
 impl ShellApp {
+    /// What the user chose in the menu bar of the system runs in the frame that follows.
+    fn native_menu_calls(&mut self, ctx: &egui::Context) {
+        let Some(menu) = self.native_menu.as_mut() else {
+            return;
+        };
+        let calls = menu.take_calls();
+        if !calls.is_empty() {
+            lock(&self.shell).run_native(ctx, calls);
+        }
+    }
+
+    /// The menu bar of the system shows the menus of the frame. If it cannot, the window draws
+    /// its own menu bar from the next frame on.
+    fn native_menu_show(&mut self) {
+        let Some(menu) = self.native_menu.as_mut() else {
+            return;
+        };
+        let mut shell = lock(&self.shell);
+        let Some(menus) = shell.take_native_menus() else {
+            return;
+        };
+        if !menu.show(&menus) {
+            shell.set_native_menu(false);
+            drop(shell);
+            self.native_menu = None;
+        }
+    }
+
     /// Takes the outcome of the render worker start-up once it is final (see
     /// [`settle_render`]). With `wait`, waits for it, because the report must contain it.
     fn collect_render_worker(&mut self, wait: Option<Duration>) {
@@ -526,6 +562,7 @@ impl eframe::App for ShellApp {
                 render_problem,
             )
         };
+        self.native_menu_calls(&ctx);
         lock(&self.shell).ui(ui, &mut |ui, t| {
             ui.vertical_centered(|ui| {
                 ui.add_space(ui.available_height() / 3.0);
@@ -538,6 +575,7 @@ impl eframe::App for ShellApp {
             });
         });
 
+        self.native_menu_show();
         show_windows(&self.shell, &ctx);
 
         if !self.first_frame_done {

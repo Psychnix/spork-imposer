@@ -34,7 +34,7 @@
   - [x] In beiden Kandidaten zeigt die Bogenansicht 64 Thumbnails mit Pan und Zoom, Kacheln als GPU-Texturen. **Kachel-Weg messen** (Worker → Textur): fps und Zeit bis zum ersten Bild.
     - Linux wird hier gemessen.
     - Für Windows und macOS baut die CI ein Spike-Programm, das seine Messwerte selbst anzeigt; der Projektinhaber startet es auf echten Rechnern. CI-Runner haben keine Grafikkarte, ihre Werte gelten nur als Untergrenze.
-    - Ergebnis: Werte aus Cloud-Umgebung und CI in ADR-0013; Werte echter Rechner über `spikes/PRUEFLISTE.md`.
+    - Ergebnis: Werte aus Cloud-Umgebung und CI in ADR-0013; Werte echter Rechner über `spikes/PRUEFLISTE.md` (seit M7f `docs/dev/real-computer-checklist.md`).
   - [x] **Toolkit-Spike (ADR-013):** In beiden Kandidaten derselbe Mini-Prototyp: Docking mit 3 Panels, Bogenansicht (oben), ein `NumberField` mit Einheiten-Ausdruck, Befehlspalette, zweites Fenster mit gespiegeltem Session-Zustand (3.3). Dazu prüfen: Screenreader (Narrator/NVDA, VoiceOver, Orca) liest Panel-Titel, Feldname und Wert; Texteingabe mit IME und Dead Keys; HiDPI 100–200 %; Lizenz (ADR-0017). Ergebnis → ADR-013.
     - Ergebnis: egui, entschieden vom Projektinhaber am Abnahmepunkt 1 (ADR-0013); der Slint-Spike ist entfernt. Bildschirmleser, Tastatur, IME und HiDPI auf echten Rechnern prüft der Projektinhaber mit `spike-egui` und dem Design-Prototyp vor der Shell-Spec in M6b (Prüfliste).
   - [x] **Test-Spike:** Testschnittstelle der Kandidaten (Abfragen über den Bedienhilfen-Baum, Bild-Snapshots) in der CI auf allen drei Systemen (9.1). Ergebnis: Beide laufen auf allen drei Systemen; alle Bild-Snapshots stimmen dort mit den Linux-Vorlagen überein (ADR-0013).
@@ -139,7 +139,7 @@
   - [x] M7c Shell-Rahmen: Titelleiste, Dokument- und Arbeitsbereichszeile, Werkzeugleiste, Werkzeugoptionen, Statusleiste, Toasts, Panel Aufgaben. Das Panel Aufgaben sitzt bis zu den Docks (M7d) in einem Behelfsbereich unten; Einzelheiten in STATUS, „Later“.
   - [x] M7d Docks und Arbeitsbereiche: `egui_dock`, Panel-Registry, Speichern, Fokusmodus, Popout, zweites Fenster, `F6`-Zyklus. Die Shell ist ab hier der Standardstart von `spork-app`; was bewusst später folgt, steht in STATUS, „Later“.
   - [x] M7e Feldkomponenten, Komponenten-Galerie (`spork-gallery`, Bild-Snapshots je Komponente und Look), Einstellungsseite mit Tastenkürzeln und Verwaltung der Arbeitsbereiche (Bild-Snapshots je Gruppe). Abnahmetests 8 bis 10 aus `shell.md` 14; Abweichungen und Offenes in STATUS, „Later“.
-  - [ ] M7f native macOS-Menüleiste (`muda`), visuelle Baselines der Shell, Entfernen der Spikes (ADR-0013). Aus M7e herausgelöst am 2026-12-11, weil ein PR sonst zu groß wird; Abnahmetests 1 und 2 aus `shell.md` 14 gehören hierher.
+  - [x] M7f native macOS-Menüleiste (`muda`, aus denselben Menüdaten wie die egui-Leiste, Baumvergleich als Test), visuelle Baselines der Shell (36 Bilder), Entfernen der Spikes (ADR-0013). Aus M7e herausgelöst am 2026-12-11, weil ein PR sonst zu groß wird; Abnahmetests 1 und 2 aus `shell.md` 14. Die native Leiste ist übersetzt und geprüft (CI-Läufer macOS), aber noch nicht auf einem echten Mac gelaufen (STATUS, „Later“).
 - **Abnahme:** Visuelle Baselines Shell (Dunkel/Hell, DE/EN); alle Menübefehle aus 7.7 registriert und in der Befehlspalette; komplette Tastaturbedienung.
 
 ### M8 – Canvas `[SONNET]` · L

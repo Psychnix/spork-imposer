@@ -140,7 +140,7 @@ Die CI prüft die glibc-Untergrenze bei jedem Lauf (Job `spike`, „Minimum syst
 - Die Schaltflächen von `egui_dock` haben englische Namen („Close tab“); sie werden über dessen Übersetzungen auf Fluent umgestellt.
 - Bild-Snapshots brauchen einen wgpu-Adapter. Die CI installiert unter Linux Mesa lavapipe; unter Windows und macOS warnt eine Abweichung vorerst nur. Im Lauf `c0e2e46` stimmten alle Snapshots (beide Spikes und der Design-Prototyp) auf allen drei Systemen mit den Linux-Vorlagen überein; die mitgelieferten Schriften machen das möglich. Ab M7 werden Abweichungen deshalb auf allen Systemen zum Fehler.
 - **Startzeit ist eine Aufgabe für M7:** Das Ziel „erstes Vorschaubild nach höchstens 300 ms“ gilt für die App weiter. Unter Windows wird DirectX 12 fest eingestellt (gemessen, siehe oben). Fensteraufbau und Render-Worker brauchen je rund 400 bzw. 350 ms und müssen beide schneller werden: die Phasen bis zum ersten Bild einzeln messen (Prozessstart, Fenster, Grafik, Schriften), den Render-Worker vor dem Fenster starten und klären, warum er auf echten Windows-Rechnern Hunderte Millisekunden bis „bereit“ braucht (im Testjob der Windows-CI 13 ms).
-- `spikes/toolkit-slint` ist mit der Entscheidung entfernt worden; die Messwerte oben bleiben als Beleg. `spikes/toolkit-egui` und `spikes/spike-core` bleiben bis M7 als Vorlage für `app/`.
+- `spikes/toolkit-slint` ist mit der Entscheidung entfernt worden; die Messwerte oben bleiben als Beleg. `spikes/toolkit-egui` und `spikes/spike-core` blieben bis M7 als Vorlage für `app/` und sind mit M7f entfernt worden: die Einheiten-Rechnung lebt in `app/src/inspector/units.rs` (der Design-Prototyp hat eine eigene Kopie in `prototype/src/units.rs`), der Rest steht in der Git-Historie (bis `bd8d0fe`).
 
 ## Alternativen/Fallback
 - **Slint:** kommt wieder in Frage, wenn egui später an Kriterium 1, 3 oder 5 scheitert und Slint dort besteht. Der Spike-Code steht in der Git-Historie (bis `76b07c4`). Dann gilt: Lizenz der ausgelieferten App GPL-3.0-only (Entscheidung des Projektinhabers), Docking selbst bauen, Renderer-Frage (OpenGL, Skia oder Software) neu bewerten.
@@ -153,4 +153,4 @@ Die CI prüft die glibc-Untergrenze bei jedem Lauf (Job `spike`, „Minimum syst
 - [09-qualitaet-ci-release.md](../plan/09-qualitaet-ci-release.md) (9.1)
 - [10-meilensteine.md](../plan/10-meilensteine.md) (M1, Entscheidungstor)
 - [12-risiken-glossar.md](../plan/12-risiken-glossar.md) (R24)
-- `spikes/README.md`, `spikes/PRUEFLISTE.md`
+- `docs/dev/real-computer-checklist.md` (Nachfolger von `spikes/PRUEFLISTE.md`; `spikes/README.md` und die Spikes selbst bis `bd8d0fe` in der Git-Historie)
