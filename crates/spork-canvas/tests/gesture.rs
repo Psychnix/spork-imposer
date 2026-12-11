@@ -5,6 +5,7 @@
 
 mod support;
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -1282,6 +1283,91 @@ fn a_grip_drag_takes_the_height_of_each_row_from_its_rotation() {
     assert_eq!(rows_after(&f, next * 0.4), n);
 }
 
+/// A grid of A6 slots whose rows are turned upright and across in turn: 105 and 148 mm wide, so
+/// the columns of the rows are 111 and 154 mm apart (6 mm between them).
+fn columns_of_rows_turned_in_turn(rows: Count, cols: Count) -> TestJob {
+    let mut t = rows_turned_in_turn(rows);
+    if let Generator::StepRepeat { cols: c, .. } = &mut t.last_layout().generator {
+        *c = cols;
+    }
+    t
+}
+
+fn columns_after(f: &Fixture, along: f64) -> u32 {
+    let from = grip_of(f, GridEdge::Columns);
+    let to = shifted(f, from, mm(along), 0.0);
+    let out = drag(
+        f,
+        &mut Gesture::new(),
+        from,
+        (to.x - from.x, to.y - from.y),
+        4,
+        NONE,
+    );
+    counts(&out).last().map_or(0, |(_, n)| *n)
+}
+
+#[test]
+fn a_column_grip_takes_the_width_of_the_widest_row_from_the_rotations() {
+    // Two rows, an upright one (111 mm per column) and a turned one (154 mm). The sheet grows by
+    // the widest row, so the next column needs 154 mm, and 180 mm outwards is one more column,
+    // not two.
+    let f = Fixture::new(columns_of_rows_turned_in_turn(
+        Count::Fixed(2),
+        Count::Fixed(2),
+    ));
+    assert_eq!(columns_after(&f, 70.0), 2, "less than half of 154 mm");
+    assert_eq!(columns_after(&f, 90.0), 3, "past half of the widest column");
+    assert_eq!(columns_after(&f, 180.0), 3);
+    assert_eq!(columns_after(&f, 240.0), 4);
+
+    // Removing: the last column of the widest row goes at 77 mm.
+    let f = Fixture::new(columns_of_rows_turned_in_turn(
+        Count::Fixed(2),
+        Count::Fixed(3),
+    ));
+    assert_eq!(columns_after(&f, -70.0), 3);
+    assert_eq!(columns_after(&f, -90.0), 2);
+
+    // With one row only the upright row is there: 111 mm per column.
+    let f = Fixture::new(columns_of_rows_turned_in_turn(
+        Count::Fixed(1),
+        Count::Fixed(2),
+    ));
+    assert_eq!(columns_after(&f, 40.0), 2);
+    assert_eq!(columns_after(&f, 70.0), 3);
+}
+
+#[test]
+fn the_automatic_count_of_a_column_grip_is_that_of_the_fullest_row() {
+    // Slots of 40 × 200 mm, the rows upright and across in turn: the columns of the first row are
+    // 46 mm apart, those of the second 206 mm. The widest pitch must not hold the columns of
+    // the narrow row together: the grid has as many columns as its fullest row.
+    let mut t = columns_of_rows_turned_in_turn(Count::Fixed(2), Count::Auto);
+    let layout = t.last_layout();
+    if let Generator::StepRepeat { slot_size, .. } = &mut layout.generator {
+        *slot_size = spork_geom::Size::new(Length::mm(40.0), Length::mm(200.0));
+    }
+    layout.sheet.sheet_size = spork_model::layout::SheetSizeSpec::Fixed {
+        size: spork_geom::Size::new(Length::mm(700.0), Length::mm(450.0)),
+    };
+    let f = Fixture::new(t);
+    let mut per_row: BTreeMap<i64, u32> = BTreeMap::new();
+    for slot in &f.scene().slots {
+        *per_row
+            .entry((slot.trim.y0 * 100.0).round() as i64)
+            .or_default() += 1;
+    }
+    let counts_of_rows: Vec<u32> = per_row.values().copied().collect();
+    let fullest = counts_of_rows.iter().copied().max().expect("slots");
+    assert_eq!(counts_of_rows.len(), 2, "{per_row:?}");
+    assert!(
+        fullest >= 5 && counts_of_rows.iter().any(|n| *n < fullest),
+        "{per_row:?}"
+    );
+    assert_eq!(columns_after(&f, 20.0), fullest, "less than half a column");
+}
+
 #[test]
 fn the_automatic_count_of_a_grip_drag_counts_the_work_half_of_a_doubled_form_only() {
     // The turned half is part of the scene too, but the generator's count is the work half's.
@@ -1545,6 +1631,74 @@ fn the_turned_half_of_a_manual_form_has_no_slots_to_move_or_to_copy() {
             slot: key(4)
         }]
     );
+}
+
+#[test]
+fn a_copy_leaves_the_overrides_of_the_turned_half_with_their_slots() {
+    // Work and turn: the turned half is numbered after the defined slots, so a copy that comes
+    // after them takes the place of the first slot of that half. Its overrides go up by the
+    // number of copies, and the copy gets none.
+    let mut t = manual_row();
+    let layout = t.last_layout();
+    layout.sheet.work_style = WorkStyle::WorkAndTurn;
+    let over = |slot: SlotKey, mm: f64, hidden: bool| SlotOverride {
+        slot,
+        offset: Point::new(Length::mm(mm), Length::mm(0.0)),
+        rotation: None,
+        hidden,
+    };
+    let back = SlotKey {
+        side: Side::Back,
+        index: 4,
+    };
+    layout.overrides = vec![
+        over(key(1), 5.0, false),
+        over(key(4), 0.0, true),
+        over(key(5), 3.0, false),
+        over(back, 0.0, true),
+    ];
+    let (mut s, doc) = open(&t);
+    let mut f = Fixture::new(t);
+    f.revision = s.document(doc).expect("doc").revision();
+    let id = f.job.job.layouts[0].id;
+    f.selection = vec![SelectionItem::Slot {
+        layout: id,
+        sheet: 0,
+        slot: key(1),
+    }];
+    f.new_ids = (0..4)
+        .map(|i| SlotId(uuid::Uuid::from_u128(0x7000 + i)))
+        .collect();
+    let at = centre_of(&f, 1);
+    let out = drag(&f, &mut Gesture::new(), at, (40.0, 0.0), 4, ALT_CTRL);
+
+    // Every movement sends the slots and then the overrides that follow them.
+    let sent = commands(&out);
+    let [.., slots, overrides] = sent.as_slice() else {
+        panic!("{sent:?}");
+    };
+    assert_eq!(slots_of(slots).len(), 5);
+    let moved = overrides_of(overrides);
+    let at_of =
+        |list: &[SlotOverride], slot: SlotKey| list.iter().find(|o| o.slot == slot).cloned();
+    assert_eq!(moved.len(), 4);
+    assert!(at_of(&moved, key(4)).is_none(), "the copy has no override");
+    assert!(at_of(&moved, key(5)).is_some_and(|o| o.hidden), "was 4");
+    assert!(
+        at_of(&moved, key(6)).is_some_and(|o| o.offset.x.to_pt() > 0.0 && !o.hidden),
+        "was 5"
+    );
+    assert!(at_of(&moved, key(1)).is_some(), "the work half stays");
+    assert!(at_of(&moved, back).is_some(), "the back stays");
+
+    // The same in a real session, one undo step.
+    let steps = s.document(doc).expect("doc").history().len();
+    run(&mut s, doc, &out);
+    s.settle();
+    let d = s.document(doc).expect("doc");
+    assert_eq!(d.history().len(), steps + 1);
+    let stored: Vec<SlotOverride> = d.job().layouts[0].overrides.clone();
+    assert_eq!(stored, moved);
 }
 
 #[test]

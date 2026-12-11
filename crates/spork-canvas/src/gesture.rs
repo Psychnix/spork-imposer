@@ -633,10 +633,10 @@ enum State {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Gesture {
     state: State,
-    /// The command of the newest movement, not sent yet.
-    pending: Option<Command>,
-    /// The command sent last in this gesture.
-    sent: Option<Command>,
+    /// The commands of the newest movement, not sent yet: usually one.
+    pending: Vec<Command>,
+    /// The commands sent last in this gesture.
+    sent: Vec<Command>,
 }
 
 impl Default for Gesture {
@@ -651,8 +651,8 @@ impl Gesture {
     pub fn new() -> Self {
         Self {
             state: State::Idle,
-            pending: None,
-            sent: None,
+            pending: Vec::new(),
+            sent: Vec::new(),
         }
     }
 
@@ -1042,7 +1042,7 @@ impl Gesture {
                 drag,
                 tx: label.is_some(),
             };
-            self.sent = None;
+            self.sent.clear();
         }
         let State::Dragging {
             panel, start, drag, ..
@@ -1130,6 +1130,8 @@ impl Gesture {
                 } else {
                     ctx.round(base.y + snapped.dy) - base.y
                 };
+                // The overrides that have to follow the copies (see `after_append`).
+                let mut remapped: Option<Vec<SlotOverride>> = None;
                 let command = if ctx.is_manual() {
                     let mut list = defs.clone();
                     if copies.is_empty() {
@@ -1187,6 +1189,12 @@ impl Gesture {
                                 list.push(copy);
                             }
                         }
+                        remapped = after_append(
+                            overrides,
+                            ctx.layout.sheet.work_style,
+                            defs.len(),
+                            list.len() - defs.len(),
+                        );
                     }
                     ctx.layout_property(
                         "/generator/slots",
@@ -1221,7 +1229,13 @@ impl Gesture {
                     lines: snapped.lines,
                     gaps: gaps(moved, others),
                 }));
-                self.pending = Some(command);
+                self.pending = vec![command];
+                if let Some(list) = remapped {
+                    self.pending.push(ctx.layout_property(
+                        "/overrides",
+                        serde_json::to_value(&list).unwrap_or(Value::Null),
+                    ));
+                }
             }
             Drag::Grid {
                 edge,
@@ -1242,7 +1256,7 @@ impl Gesture {
                 } else {
                     "/generator/rows"
                 };
-                self.pending = Some(ctx.layout_property(pointer, Value::from(new)));
+                self.pending = vec![ctx.layout_property(pointer, Value::from(new))];
             }
             Drag::Handle {
                 index,
@@ -1269,10 +1283,10 @@ impl Gesture {
                     );
                     def.trim_rect = length_rect(r, ctx.unit());
                 }
-                self.pending = Some(ctx.layout_property(
+                self.pending = vec![ctx.layout_property(
                     &format!("/generator/slots/{index}"),
                     serde_json::to_value(&def).unwrap_or(Value::Null),
-                ));
+                )];
             }
             Drag::Gutter {
                 target,
@@ -1287,7 +1301,7 @@ impl Gesture {
                 };
                 let commands =
                     target.commands(*grab, mods.alt, delta, ctx.unit(), |v| ctx.round(v));
-                self.pending = match (commands.len(), cell) {
+                let command = match (commands.len(), cell) {
                     (1, _) => commands.into_iter().next(),
                     (_, Some(cell)) => {
                         // Two fields of the cell: one command on the whole cell.
@@ -1304,6 +1318,7 @@ impl Gesture {
                     }
                     _ => None,
                 };
+                self.pending = command.into_iter().collect();
             }
             Drag::Block {
                 start: offset,
@@ -1323,10 +1338,10 @@ impl Gesture {
                 let alignment = BlockAlignment::Offset {
                     offset: Point::new(ctx.length(x), ctx.length(y)),
                 };
-                self.pending = Some(ctx.layout_property(
+                self.pending = vec![ctx.layout_property(
                     "/alignment",
                     serde_json::to_value(alignment).unwrap_or(Value::Null),
-                ));
+                )];
             }
             Drag::Mark {
                 id,
@@ -1348,7 +1363,7 @@ impl Gesture {
                     "anchor".to_owned(),
                     serde_json::to_value(with_box_anchor(anchor, at)).unwrap_or(Value::Null),
                 );
-                self.pending = Some(Command::SetProperty {
+                self.pending = vec![Command::SetProperty {
                     path: PropertyPath {
                         target: EntityPath::Mark {
                             layout: ctx.layout.id,
@@ -1357,7 +1372,7 @@ impl Gesture {
                         pointer: "/overrides".to_owned(),
                     },
                     value: Value::Object(map),
-                });
+                }];
             }
             Drag::Guide {
                 index,
@@ -1409,10 +1424,10 @@ impl Gesture {
                     orientation: *orientation,
                     at: (!off).then_some(value),
                 }));
-                self.pending = Some(ctx.layout_property(
+                self.pending = vec![ctx.layout_property(
                     "/guides",
                     serde_json::to_value(&list).unwrap_or(Value::Null),
-                ));
+                )];
             }
         }
         out
@@ -1420,18 +1435,21 @@ impl Gesture {
 
     /// Sends the newest movement: at most one `dispatch` per frame of the app.
     pub fn flush(&mut self, ctx: &Context<'_>) -> Vec<Effect> {
-        let Some(command) = self.pending.take() else {
-            return Vec::new();
-        };
-        if self.sent.as_ref() == Some(&command) || !self.in_transaction() {
+        let commands = std::mem::take(&mut self.pending);
+        if commands.is_empty() || self.sent == commands || !self.in_transaction() {
             return Vec::new();
         }
-        self.sent = Some(command.clone());
-        vec![Effect::Request(Request::Dispatch {
-            doc: ctx.doc,
-            command,
-            if_revision: None,
-        })]
+        self.sent.clone_from(&commands);
+        commands
+            .into_iter()
+            .map(|command| {
+                Effect::Request(Request::Dispatch {
+                    doc: ctx.doc,
+                    command,
+                    if_revision: None,
+                })
+            })
+            .collect()
     }
 
     /// The button goes up at `at`.
@@ -1494,8 +1512,8 @@ impl Gesture {
                 }
             }
         }
-        self.pending = None;
-        self.sent = None;
+        self.pending.clear();
+        self.sent.clear();
         out
     }
 
@@ -1508,8 +1526,8 @@ impl Gesture {
         let tx = self.in_transaction();
         let active = self.is_active();
         self.state = State::Idle;
-        self.pending = None;
-        self.sent = None;
+        self.pending.clear();
+        self.sent.clear();
         let mut out = Vec::new();
         if tx {
             out.push(Effect::Request(Request::CancelTx { doc: ctx.doc }));
@@ -1542,7 +1560,7 @@ impl Gesture {
                 out
             }
             Request::Dispatch { .. } => {
-                self.sent = None;
+                self.sent.clear();
                 vec![Effect::Hint(Hint::Failed)]
             }
             _ => Vec::new(),
@@ -1843,6 +1861,7 @@ fn grid_drag(ctx: &Context<'_>, scene: &Scene, edge: GridEdge) -> Drag {
     if let Generator::StepRepeat {
         slot_size,
         rotation,
+        rows: row_count,
         spacing: Spacing::Gutters { h, v },
         col_widths,
         row_heights,
@@ -1879,6 +1898,26 @@ fn grid_drag(ctx: &Context<'_>, scene: &Scene, edge: GridEdge) -> Drag {
                     default: step,
                 };
             }
+            // Rows turned in turn are of different widths too, and the sheet is as wide as its
+            // widest row: a column more adds the width of the widest row that is there. The
+            // first two coordinates are those of different rows and say nothing.
+            SlotRotation::PerRow { rotations } if columns => {
+                let used = match row_count {
+                    Count::Fixed(n) => usize::try_from((*n).max(1)).unwrap_or(usize::MAX),
+                    Count::Auto => usize::MAX,
+                };
+                let widest = rotations
+                    .iter()
+                    .take(used)
+                    .map(|t| across(*t))
+                    .reduce(f64::max)
+                    .unwrap_or_else(|| across(Quadrant::R0));
+                pitches = Pitches {
+                    listed,
+                    turned: Vec::new(),
+                    default: widest,
+                };
+            }
             _ => {
                 if let (Some(_), Some(first)) = (list, first) {
                     let turn = match rotation {
@@ -1904,8 +1943,29 @@ fn grid_drag(ctx: &Context<'_>, scene: &Scene, edge: GridEdge) -> Drag {
     // Two columns (rows) are apart by at least the smallest pitch: rows of different heights
     // must not be taken for one.
     let floor = pitches.smallest();
+    let per_row = matches!(
+        &ctx.layout.generator,
+        Generator::StepRepeat {
+            rotation: SlotRotation::PerRow { .. },
+            ..
+        }
+    );
     let count = fixed
         .unwrap_or_else(|| {
+            if columns && per_row {
+                // Each row has as many columns as fit its own width: the grid has as many as
+                // its fullest row, not as many as there are distinct places across all rows.
+                return distinct(half.iter().map(|s| s.trim.y0))
+                    .into_iter()
+                    .map(|y| {
+                        half.iter()
+                            .filter(|s| (s.trim.y0 - y).abs() <= 0.01)
+                            .count()
+                    })
+                    .max()
+                    .and_then(|n| u32::try_from(n).ok())
+                    .unwrap_or(1);
+            }
             let all = distinct(half.iter().map(|s| coord(s)));
             let mut n = 0_u32;
             let mut last = f64::NEG_INFINITY;
@@ -1980,6 +2040,41 @@ fn start_offset(overrides: &[SlotOverride], key: SlotKey, defs: &[SlotDef], manu
         .iter()
         .find(|o| o.slot == key)
         .map_or(Point::new(0.0, 0.0), |o| o.offset.to_pt())
+}
+
+/// The overrides after `added` slot definitions were appended to the `defined` ones of a manual
+/// layout. On a form for work and turn (tumble) the turned half is numbered after the defined
+/// slots, so appending moves it up: an override of a slot of that half goes along with its slot
+/// and does not fall on a copy. `None` when no override has to move.
+fn after_append(
+    overrides: &[SlotOverride],
+    style: WorkStyle,
+    defined: usize,
+    added: usize,
+) -> Option<Vec<SlotOverride>> {
+    let turned_half = matches!(style, WorkStyle::WorkAndTurn | WorkStyle::WorkAndTumble);
+    let (Ok(defined), Ok(added)) = (u32::try_from(defined), u32::try_from(added)) else {
+        return None;
+    };
+    if !turned_half || added == 0 {
+        return None;
+    }
+    let moves = |o: &SlotOverride| o.slot.side == Side::Front && o.slot.index >= defined;
+    if !overrides.iter().any(moves) {
+        return None;
+    }
+    Some(
+        overrides
+            .iter()
+            .map(|o| {
+                let mut o = *o;
+                if moves(&o) {
+                    o.slot.index = o.slot.index.saturating_add(added);
+                }
+                o
+            })
+            .collect(),
+    )
 }
 
 /// The definition of a manual slot as the sheet shows it: the override of the slot (shift,
