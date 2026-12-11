@@ -16,7 +16,7 @@ pub mod text;
 
 pub use choice::{
     Anchor9Field, AssetField, AssetItem, Choice, Segment, Segmented, Select, Switch,
-    anchor_name_key,
+    anchor_name_key, combo,
 };
 pub use color::{ColorEvent, ColorField, Kind as ColorKind, swatch};
 pub use group::{GroupEvent, How, LinkedInsets, PointField, SizeField};

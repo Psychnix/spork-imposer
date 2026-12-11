@@ -17,8 +17,8 @@ use std::time::Instant;
 
 use egui::{Color32, Context, Frame, Margin, Ui, ViewportId};
 use spork_i18n::Lang;
-use spork_model::Severity;
-use spork_session::{DocId, Request, Slice, SliceData, TaskId, ViewChange};
+use spork_model::{AssetKind, Severity};
+use spork_session::{DocId, Request, Response, Settings, Slice, SliceData, TaskId, ViewChange};
 
 use super::areas::{self, Area, Areas, Found};
 use super::toasts::{self, Action, Kind, Toasts};
@@ -35,7 +35,7 @@ use crate::commands::palette_ui::{Event, Palette};
 use crate::commands::registry::{self, CommandSpec};
 use crate::design::tokens::{chrome, space};
 use crate::design::{self, Tokens};
-use crate::panels::PanelId;
+use crate::panels::{PanelId, settings};
 use crate::session::{Connection, Notice, State, TaskStatus};
 use crate::texts::Texts;
 use crate::workspaces::dock::{self, Action as DockAction};
@@ -61,6 +61,19 @@ pub enum Out {
     Open(String),
     /// Show a file in its folder.
     Reveal(String),
+    /// Replace the program settings (`set_settings`); each change on the settings page sends it
+    /// at once.
+    SetSettings(Box<Settings>),
+    /// Ask the session for the assets of a kind (`list_assets`).
+    LoadAssets(AssetKind),
+    /// Use this keymap from now on. With `file` it is also written to `keymap.json` in the
+    /// configuration folder (`shell.md` 8.2); the page puts `{ file }` into the settings.
+    SetKeymap {
+        /// The keymap.
+        keymap: Box<Keymap>,
+        /// Whether it is kept in the file.
+        file: bool,
+    },
 }
 
 /// What the parts of the frame may read.
@@ -231,6 +244,10 @@ pub struct Shell {
     other: Texts,
     keymap: Keymap,
     keymap_generation: Option<u64>,
+    /// The language setting the texts were made for; the texts change when it does.
+    language_setting: Option<Option<spork_session::Language>>,
+    /// A language given on the command line wins over the setting.
+    forced_language: bool,
     config_dir: Option<PathBuf>,
     os: Os,
     palette: Palette,
@@ -290,6 +307,8 @@ impl Shell {
             other,
             keymap: Keymap::preset(Preset::Standard, os),
             keymap_generation: None,
+            language_setting: None,
+            forced_language: false,
             config_dir,
             os,
             palette: Palette::default(),
@@ -524,6 +543,31 @@ impl Shell {
         )
     }
 
+    /// The language of the command line stays, whatever the settings say.
+    #[must_use]
+    pub fn with_forced_language(mut self, forced: bool) -> Self {
+        self.forced_language = forced;
+        self
+    }
+
+    /// The texts follow the language setting when it changes (`shell.md` 11: the language takes
+    /// effect in the next frame, in every window).
+    fn follow_language(&mut self) {
+        let language = self.connection.state().settings.language;
+        let before = self.language_setting.replace(language);
+        if self.forced_language || before.is_none_or(|b| b == language) {
+            return;
+        }
+        let lang = super::language_of(&self.connection.state().settings, |n| std::env::var(n).ok());
+        if lang != self.texts.lang() {
+            self.other = Texts::new(match lang {
+                Lang::De => Lang::En,
+                Lang::En => Lang::De,
+            });
+            self.texts = Texts::new(lang);
+        }
+    }
+
     /// The keymap follows the settings.
     fn follow_settings(&mut self) {
         let generation = self.connection.state().settings_generation;
@@ -531,6 +575,7 @@ impl Shell {
             return;
         }
         self.keymap_generation = Some(generation);
+        self.follow_language();
         let Some(dir) = self.config_dir.clone() else {
             return;
         };
@@ -639,7 +684,9 @@ impl Shell {
     /// keyboard focus gets the key presses, so every window of the shell looks for them itself.
     fn shortcut(&self, ctx: &Context, facts: &Facts, out: &mut Vec<Out>) {
         let claimed = take_claims(ctx);
-        if !self.palette_here(ctx)
+        let all = take_claim_all(ctx);
+        if !all
+            && !self.palette_here(ctx)
             && let Some(call) = self.keymap.poll_except(ctx, facts.text_focus, &claimed)
         {
             out.push(Out::Run(call));
@@ -727,7 +774,46 @@ impl Shell {
             Out::ClearTasks => self.connection.state_mut().tasks.clear_finished(),
             Out::Open(path) => self.open_file(&path, false),
             Out::Reveal(path) => self.open_file(&path, true),
+            Out::SetSettings(settings) => {
+                self.connection.send(Request::SetSettings { settings });
+            }
+            Out::SetKeymap { keymap, file } => self.set_keymap(*keymap, file),
+            Out::LoadAssets(kind) => {
+                if self.connection.state_mut().want_assets(kind) {
+                    self.connection.request(
+                        Request::ListAssets {
+                            kind,
+                            query: None,
+                            layer: None,
+                        },
+                        move |state, result| match result {
+                            Ok(Response::Assets { items }) => state.set_assets(kind, items),
+                            Ok(_) => {}
+                            Err(error) => state.report(error),
+                        },
+                    );
+                }
+            }
         }
+    }
+
+    /// Uses `keymap` and, when it is an own one, writes it where the settings name it.
+    fn set_keymap(&mut self, keymap: Keymap, file: bool) {
+        if file {
+            let written = self
+                .config_dir
+                .as_deref()
+                .ok_or_else(|| "no folder".to_owned())
+                .and_then(|dir| {
+                    write_text(&dir.join(KEYMAP_FILE), &keymap.to_file()).map_err(|e| e.to_string())
+                });
+            if let Err(error) = written {
+                tracing::warn!("{KEYMAP_FILE}: {error}");
+                self.toasts
+                    .push(Kind::Warning, self.texts.get("ui-keymap-not-saved"), None);
+            }
+        }
+        self.keymap = keymap;
     }
 
     fn open_file(&mut self, path: &str, reveal: bool) {
@@ -821,8 +907,15 @@ impl Shell {
                 }
             }
             Effect::Quit => self.quit = true,
-            // The settings page and the shortcuts page come with M7e.
-            Effect::OpenSettings(_) | Effect::ShowShortcuts => {
+            Effect::OpenSettings(section) => {
+                let group = section
+                    .and_then(settings::Group::parse)
+                    .unwrap_or(settings::Group::General);
+                settings::goto(ctx, group, "");
+                self.show_panel(ctx, PanelId::Settings);
+            }
+            // The page of the active keymap comes with the shortcuts section of the settings.
+            Effect::ShowShortcuts => {
                 let text = self.texts.get("cmd-why-not-yet");
                 self.toasts.push(Kind::Info, text, None);
             }
@@ -1038,6 +1131,20 @@ fn must_replace(tool: spork_session::Tool, facts: &Facts, layout_pending: bool) 
     !layout_pending && !toolbar::available(tool, facts)
 }
 
+/// The file of the own keymap in the configuration folder; the settings name it with
+/// `{ file }` (`shell.md` 8.2).
+pub const KEYMAP_FILE: &str = "keymap.json";
+
+/// Writes `text` through a temporary file, so a crash leaves the old file.
+fn write_text(path: &Path, text: &str) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let temporary = path.with_extension("json.tmp");
+    std::fs::write(&temporary, text)?;
+    std::fs::rename(&temporary, path)
+}
+
 /// Where the keys that panels handle themselves are kept between two frames.
 fn claims_id(ctx: &Context) -> egui::Id {
     // Each window has its own: the keys of one window are not the keys of another.
@@ -1055,6 +1162,24 @@ pub fn claim_key(ctx: &Context, key: egui::Key) {
             keys.push(key);
         }
     });
+}
+
+/// A panel calls this while it draws when it takes every key press (a field that records a
+/// shortcut). The shortcuts of the next frame leave all keys alone.
+pub fn claim_all_keys(ctx: &Context) {
+    let id = claims_all_id(ctx);
+    ctx.data_mut(|data| data.insert_temp(id, true));
+}
+
+fn claims_all_id(ctx: &Context) -> egui::Id {
+    egui::Id::unique(("shell-claimed-all-keys", ctx.viewport_id()))
+}
+
+/// Whether a panel took every key in the frame before.
+fn take_claim_all(ctx: &Context) -> bool {
+    let id = claims_all_id(ctx);
+    ctx.data_mut(|data| data.remove_temp::<bool>(id))
+        .unwrap_or(false)
 }
 
 /// The keys the panels claimed in the frame before; the claims start over every frame.
@@ -1205,6 +1330,8 @@ mod other_windows;
 pub use other_windows::Plan;
 #[cfg(test)]
 mod dock_tests;
+#[cfg(test)]
+mod settings_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

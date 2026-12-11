@@ -127,6 +127,7 @@ task-kind-export-proof = Probedruck exportieren
 task-kind-open-data = Daten öffnen
 task-kind-other = Aufgabe
 ui-keymap-failed = Die Tastenbelegung konnte nicht gelesen werden. Es gilt die Standardbelegung.
+ui-keymap-not-saved = Die Tastenbelegung konnte nicht gespeichert werden. Sie gilt nur, bis das Programm endet.
 ui-open-failed = Konnte nicht geöffnet werden: { $path }
 ui-tool-select = Auswählen
 ui-tool-hand = Hand

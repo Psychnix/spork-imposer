@@ -5,7 +5,8 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
-use spork_session::{DocId, DocumentInfo, Event, RpcError, Settings, ViewState};
+use spork_model::AssetKind;
+use spork_session::{AssetInfo, DocId, DocumentInfo, Event, RpcError, Settings, ViewState};
 
 use super::store::SliceStore;
 use super::tasks::TaskStore;
@@ -32,6 +33,11 @@ pub struct State {
     pub settings_generation: u64,
     /// Counts `library_changed`; the palette and panels compare it to refresh their lists.
     pub library_generation: u64,
+    /// Assets of the library by kind, as far as a panel asked for them (`list_assets`); a
+    /// `library_changed` empties it so the next look asks again.
+    pub assets: HashMap<AssetKind, Vec<AssetInfo>>,
+    /// The kinds whose list is on its way.
+    pub(super) assets_requested: HashSet<AssetKind>,
     /// Background tasks.
     pub tasks: TaskStore,
     /// Failed requests waiting to become toasts.
@@ -69,6 +75,24 @@ impl State {
     #[must_use]
     pub fn view(&self, doc: DocId) -> Option<&ViewState> {
         self.views.get(&doc)
+    }
+
+    /// The assets of a kind: the list when it is there; else `None`, and the kind is marked as
+    /// wanted (the caller of [`State::want_assets`] sends the request).
+    #[must_use]
+    pub fn assets_of(&self, kind: AssetKind) -> Option<&[AssetInfo]> {
+        self.assets.get(&kind).map(Vec::as_slice)
+    }
+
+    /// Whether the list of `kind` has to be asked for; marks it as on its way.
+    pub fn want_assets(&mut self, kind: AssetKind) -> bool {
+        !self.assets.contains_key(&kind) && self.assets_requested.insert(kind)
+    }
+
+    /// The answer to `list_assets`.
+    pub fn set_assets(&mut self, kind: AssetKind, items: Vec<AssetInfo>) {
+        self.assets_requested.remove(&kind);
+        self.assets.insert(kind, items);
     }
 
     /// Records a failed request for the toast area.
@@ -127,7 +151,11 @@ impl State {
                 self.opened.retain(|d| *d != doc);
                 self.documents_stale = true;
             }
-            Event::LibraryChanged { .. } => self.library_generation += 1,
+            Event::LibraryChanged { .. } => {
+                self.library_generation += 1;
+                self.assets.clear();
+                self.assets_requested.clear();
+            }
             Event::SettingsChanged { settings } => {
                 self.settings = *settings;
                 self.settings_generation += 1;

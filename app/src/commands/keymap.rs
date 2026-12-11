@@ -88,6 +88,25 @@ impl Chord {
         Some(chord)
     }
 
+    /// The chord of a key press. `None` when the notation of the files has no word for the key,
+    /// so what comes back can always be written to a keymap file and read again.
+    #[must_use]
+    pub fn from_press(os: Os, modifiers: &Modifiers, key: Key) -> Option<Self> {
+        let (primary, ctrl) = if os == Os::Mac {
+            (modifiers.mac_cmd, modifiers.ctrl)
+        } else {
+            (modifiers.ctrl, false)
+        };
+        let chord = Chord {
+            primary,
+            ctrl,
+            shift: modifiers.shift,
+            alt: modifiers.alt,
+            key,
+        };
+        (Chord::parse(&chord.to_text()) == Some(chord)).then_some(chord)
+    }
+
     /// The notation of the files.
     #[must_use]
     pub fn to_text(self) -> String {
