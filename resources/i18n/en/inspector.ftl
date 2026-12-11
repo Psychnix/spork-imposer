@@ -36,3 +36,31 @@ field-anchor-bottom = Bottom centre
 field-anchor-bottom-right = Bottom right
 field-asset-none = (nothing selected)
 field-asset-favourites = Favourites
+
+field-chain = Link values
+field-swap = Swap width and height
+field-add = Add
+field-remove = Remove { $item }
+field-tag-new = New …
+field-item-up = Move { $item } up
+field-item-down = Move { $item } down
+
+field-color-registration = Registration
+field-color-process = CMYK
+field-color-spot = Spot colour
+field-color-per-separation = Per separation
+field-color-white = White
+field-color-tint = Tint
+field-color-spot-name = Name
+field-color-alt = Alternate { $channel }
+field-color-swatch = Swatch (approximation)
+
+field-page-source = Source
+field-page-number = Page
+field-page-thumbnail = Page { $page }
+field-preset-none = No preset
+field-preset-changed = (changed)
+field-preset-menu = Preset
+field-preset-save = Save as preset …
+field-preset-reset = Reset to preset
+field-preset-update = Update preset

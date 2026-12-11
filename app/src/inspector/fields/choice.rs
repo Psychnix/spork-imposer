@@ -116,7 +116,7 @@ impl<'a> Choice<'a> {
 
 /// Draws a combo box with `entries`; returns the index picked this frame. A read-only box shows
 /// the text and does not open.
-fn combo(
+pub(super) fn combo(
     ui: &mut Ui,
     id: egui::Id,
     label: &Response,

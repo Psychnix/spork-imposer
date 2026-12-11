@@ -23,6 +23,8 @@ pub enum Icon {
     Plus,
     /// Opens a menu.
     ChevronDown,
+    /// Moves up.
+    ChevronUp,
     /// Tool: select.
     Select,
     /// Tool: hand.
@@ -73,13 +75,14 @@ pub enum Icon {
 
 impl Icon {
     /// Every icon, for the gallery and the tests.
-    pub const ALL: [Icon; 29] = [
+    pub const ALL: [Icon; 30] = [
         Icon::Minimize,
         Icon::Maximize,
         Icon::Restore,
         Icon::Close,
         Icon::Plus,
         Icon::ChevronDown,
+        Icon::ChevronUp,
         Icon::Select,
         Icon::Hand,
         Icon::Zoom,
@@ -160,6 +163,7 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, colour: Color32) {
             line((0.2, 0.5), (0.8, 0.5));
         }
         Icon::ChevronDown => poly(&[(0.28, 0.4), (0.5, 0.62), (0.72, 0.4)], false),
+        Icon::ChevronUp => poly(&[(0.28, 0.6), (0.5, 0.38), (0.72, 0.6)], false),
         Icon::Select => poly(
             &[
                 (0.28, 0.1),
