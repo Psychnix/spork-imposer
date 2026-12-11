@@ -206,8 +206,8 @@ struct Built {
 #[derive(Clone, Debug, Default)]
 pub struct Scenes {
     built: Option<Built>,
-    front: Option<Scene>,
-    back: Option<Scene>,
+    /// The front first, then the back if the sheet has one.
+    list: Vec<Scene>,
     builds: u32,
 }
 
@@ -225,8 +225,10 @@ impl Scenes {
             return false;
         }
         let guides = &loaded.layout.guides;
-        self.front = Scene::build(loaded.sheet, Side::Front, guides);
-        self.back = Scene::build(loaded.sheet, Side::Back, guides);
+        self.list = [Side::Front, Side::Back]
+            .into_iter()
+            .filter_map(|side| Scene::build(loaded.sheet, side, guides))
+            .collect();
         self.built = Some(now);
         self.builds += 1;
         true
@@ -240,16 +242,19 @@ impl Scenes {
     /// The scene of a side, if the sheet has one.
     #[must_use]
     pub fn scene(&self, side: Side) -> Option<&Scene> {
-        match side {
-            Side::Front => self.front.as_ref(),
-            Side::Back => self.back.as_ref(),
-        }
+        self.list.iter().find(|scene| scene.side == side)
+    }
+
+    /// The scenes of the sheet, the front first: what a gesture reads.
+    #[must_use]
+    pub fn all(&self) -> &[Scene] {
+        &self.list
     }
 
     /// Whether the sheet has a back of its own.
     #[must_use]
     pub fn has_back(&self) -> bool {
-        self.back.is_some()
+        self.scene(Side::Back).is_some()
     }
 
     /// How often the scenes were built; the test that the frames do not rebuild them reads it.

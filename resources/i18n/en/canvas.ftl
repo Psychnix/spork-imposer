@@ -18,6 +18,9 @@ canvas-hint-assign-impossible = Pages cannot be assigned in this layout
 canvas-hint-grid = Drag the grip to add or remove columns or rows
 canvas-hint-stale = The job changed; the gesture was cancelled
 canvas-hint-failed = The last value is invalid and was not applied
+canvas-hint-place-mark = Click places a mark where the pointer is, anchored to the ninth you click in
+canvas-hint-place-text = Click places a text where the pointer is, anchored to the ninth you click in
+canvas-hint-place-guide = Drag from the sheet to add a guide; Shift turns its direction; a click adds one at the pointer
 
 # Placeholders and errors of the tile service (spec canvas 3.5).
 canvas-placeholder = Placeholder
@@ -65,3 +68,52 @@ canvas-header-part = { $part } · { $layout }
 canvas-preview-accuracy = Geometry exact · colour approximate
 canvas-preview-failed = Preview unavailable
 canvas-separations-unavailable = Separations need the optional separations worker
+
+# Tool options (spec canvas 6).
+canvas-options-hand = Hold the space bar to switch to the hand temporarily
+canvas-options-assign = Drag pages from the pages panel onto slots; a slot dropped on a slot swaps them
+canvas-snap-guides = Guides
+canvas-snap-slots = Slots
+canvas-snap-paper = Paper
+canvas-snap-centres = Centres
+canvas-snap-printable = Printable area
+canvas-snap-tolerance = Tolerance (px)
+canvas-push-neighbours = Push neighbours
+canvas-selection-count = Selected slots: { $count }
+canvas-zoom-actual = 100 %
+canvas-reference = Anchor to
+canvas-reference-sheet = Sheet
+canvas-reference-plate = Plate
+canvas-reference-printable = Printable area
+canvas-reference-block = Block
+canvas-mark-kind = Mark kind
+canvas-text = Text
+canvas-text-size = Size (pt)
+canvas-guide-direction = Direction
+canvas-guide-vertical = Vertical
+canvas-guide-horizontal = Horizontal
+canvas-guide-position = Position ({ $unit })
+canvas-guide-add = Add
+canvas-guide-invalid = Not a length
+canvas-guide-lock = Lock all
+canvas-guide-clear = Delete all
+canvas-measure-unit = Unit
+canvas-measure-reading = dx { $dx } · dy { $dy } · length { $length } · angle { $angle }° ({ $unit })
+canvas-measure-copy = Copy
+canvas-measure-none = Drag on the sheet to measure
+
+# The kinds of marks the mark tool offers (spec panels-domain 2.4.1).
+mark-kind-crop = Crop marks
+mark-kind-bleed = Bleed marks
+mark-kind-fold = Fold marks
+mark-kind-collating = Collating marks
+mark-kind-registration = Registration marks
+mark-kind-center = Centre marks
+mark-kind-side_lay = Side lay marks
+mark-kind-gripper = Gripper marks
+mark-kind-color_bar = Colour bar
+mark-kind-sheet_info = Sheet info line
+mark-kind-text = Text
+mark-kind-numbering = Numbering
+mark-kind-barcode = Barcode / QR code
+mark-kind-shape = Shape

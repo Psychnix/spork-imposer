@@ -1,0 +1,697 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The gestures of a window (spec `canvas.md` 5 and 15, tests 6 and 7): the pointer and the
+//! keys of the surface go to the state machine of the core, and what it asks for is run here.
+//!
+//! The core knows nothing of the toolkit. [`Input`] is what a frame read of the toolkit; the
+//! [`Driver`] feeds it to the gesture and keeps what the next frame draws (the preview, the
+//! hint). Requests that open or change a transaction are sent so that a refusal comes back to
+//! the gesture (`stale`, `tx-open`, an invalid value): [`Refusals`] is the way back.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use egui::{CursorIcon, Event, PointerButton, Pos2, Rect, Ui};
+use serde_json::{Map, Value};
+use spork_canvas::gesture::{
+    Button, Context, Effect, Gesture, Hint, Key, Modifiers, Preview, effective_anchor,
+};
+use spork_canvas::place::{self, Reference};
+use spork_canvas::ruler::{Ruler, unit_of};
+use spork_canvas::{Arrangement, ScreenPoint, Viewport};
+use spork_geom::{Length, Point};
+use spork_model::job::Binding;
+use spork_model::layout::{Guide, GuideOrientation, Layout};
+use spork_model::marks::{MarkAnchor, MarkDefRef};
+use spork_model::{MarkId, Product, SlotId};
+use spork_session::defaults;
+use spork_session::{Request, RpcError, Tool};
+
+use super::Canvas;
+use super::header::Asks;
+use super::scenes::Loaded;
+use super::surface::{Env, selected_slots};
+use super::window::{GuideOp, Mode};
+
+/// What the session refused of the requests of a gesture, until the next frame takes it.
+#[derive(Clone, Debug, Default)]
+pub struct Refusals(Arc<Mutex<Vec<(Request, RpcError)>>>);
+
+impl PartialEq for Refusals {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Refusals {
+    /// Notes that `request` was refused (called when the answer arrives).
+    pub fn push(&self, request: Request, error: RpcError) {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((request, error));
+    }
+
+    fn take(&self) -> Vec<(Request, RpcError)> {
+        std::mem::take(&mut *self.0.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+}
+
+/// A request of a gesture whose refusal goes back to it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tracked {
+    /// The request.
+    pub request: Request,
+    /// Where a refusal is noted.
+    pub refusals: Refusals,
+}
+
+/// One thing the pointer did in a frame, in screen pixels of the surface.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Pointer {
+    /// A button went down.
+    Press(ScreenPoint, Button),
+    /// The pointer moved.
+    Move(ScreenPoint),
+    /// The button went up.
+    Release(ScreenPoint),
+    /// A button went down on a ruler: the top ruler makes a horizontal, the left a vertical
+    /// guide.
+    Ruler(ScreenPoint, GuideOrientation),
+}
+
+/// What the tool options and the guide commands asked for: the next frame does it, because only a
+/// frame knows the sheet.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Pending {
+    /// A guide at this ruler coordinate (the position field of the tool Guide).
+    Guide(GuideOrientation, Length),
+    /// A command on all guides of the layout.
+    Guides(GuideOp),
+}
+
+/// What a click or a press of the tool in use makes besides selecting (spec 5.2).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Placing {
+    /// The tool places nothing.
+    Nothing,
+    /// A click adds a mark. The definition is missing when the text of the tool is not valid.
+    Mark {
+        /// The definition the new mark starts from.
+        def: Option<MarkDefRef>,
+        /// What the instance starts with besides its anchor.
+        overrides: Map<String, Value>,
+        /// The box the anchor lies in.
+        reference: Reference,
+        /// The id of the new mark.
+        id: MarkId,
+    },
+    /// A press starts a guide of this direction; `Shift` turns it.
+    Guide(GuideOrientation),
+}
+
+/// How far the pointer may move between press and release and still be a click, in pixels.
+const CLICK_PX: f64 = 4.0;
+
+/// What a frame read of the toolkit.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Input {
+    /// Presses, moves and releases in the order they happened.
+    pub pointer: Vec<Pointer>,
+    /// Where the pointer rests over the surface, if it does.
+    pub hover: Option<ScreenPoint>,
+    /// The modifier keys.
+    pub mods: Modifiers,
+    /// The escape key went down.
+    pub escape: bool,
+    /// The time of the frame in seconds.
+    pub time: f64,
+    /// The space bar is held and no field wants the keys: the hand tool while it is held.
+    pub space: bool,
+}
+
+/// The modifier keys as the core knows them (`ctrl` is `⌘` on macOS).
+#[must_use]
+pub fn modifiers(m: egui::Modifiers) -> Modifiers {
+    Modifiers {
+        shift: m.shift,
+        ctrl: m.command,
+        alt: m.alt,
+    }
+}
+
+impl Input {
+    /// Reads the frame. `area` is the surface on the screen and `full` the surface with its
+    /// rulers; a press counts only where `free` says the pointer is not over something that lies
+    /// on top of it (the navigator).
+    #[must_use]
+    pub fn read(ui: &Ui, full: Rect, area: Rect, free: bool) -> Self {
+        let at =
+            |p: Pos2| ScreenPoint::new(f64::from(p.x - area.min.x), f64::from(p.y - area.min.y));
+        ui.input(|i| {
+            let mut pointer = Vec::new();
+            for event in &i.events {
+                match event {
+                    Event::PointerButton {
+                        pos,
+                        button,
+                        pressed: true,
+                        ..
+                    } if free && area.contains(*pos) => {
+                        // The middle button pans the view with every tool: the surface does
+                        // that for all view modes, the same way.
+                        if *button == PointerButton::Primary {
+                            pointer.push(Pointer::Press(at(*pos), Button::Primary));
+                        }
+                    }
+                    Event::PointerButton {
+                        pos,
+                        button: PointerButton::Primary,
+                        pressed: true,
+                        ..
+                    } if free && full.contains(*pos) => {
+                        if pos.y < area.min.y && pos.x >= area.min.x {
+                            pointer.push(Pointer::Ruler(at(*pos), GuideOrientation::Horizontal));
+                        } else if pos.x < area.min.x && pos.y >= area.min.y {
+                            pointer.push(Pointer::Ruler(at(*pos), GuideOrientation::Vertical));
+                        }
+                    }
+                    Event::PointerButton {
+                        pos,
+                        pressed: false,
+                        ..
+                    } => pointer.push(Pointer::Release(at(*pos))),
+                    Event::PointerMoved(pos) => pointer.push(Pointer::Move(at(*pos))),
+                    _ => {}
+                }
+            }
+            Self {
+                pointer,
+                hover: i
+                    .pointer
+                    .hover_pos()
+                    .filter(|p| free && area.contains(*p))
+                    .map(at),
+                mods: modifiers(i.modifiers),
+                escape: i.key_pressed(egui::Key::Escape),
+                time: i.time,
+                space: i.key_down(egui::Key::Space),
+            }
+        })
+    }
+}
+
+/// The gestures of one canvas window.
+#[derive(Debug, Default)]
+pub struct Driver {
+    gesture: Gesture,
+    refusals: Refusals,
+    /// What is drawn over the sheet while the gesture runs.
+    preview: Option<Preview>,
+    /// What the status bar says.
+    hint: Option<Hint>,
+    /// The tool the running gesture started with: another one ends it.
+    started_with: Option<Tool>,
+    /// Where the pointer was when the hint was last chosen by hovering.
+    hovered: Option<ScreenPoint>,
+    /// The running gesture is the hand of the space bar: it goes on when the key is let go.
+    temporary: bool,
+    /// What the session or the situation refused, shown for a few seconds over the hover hint.
+    notice: Option<(Hint, f64)>,
+    /// Where a click of a tool that places something went down.
+    click: Option<ScreenPoint>,
+    /// The last measurement, which stays until the next one.
+    measure: Option<spork_canvas::Measure>,
+}
+
+/// How long a notice (`stale`, a refused value, nothing to assign here) stays in the status bar.
+const NOTICE_SECONDS: f64 = 4.0;
+
+impl Driver {
+    /// What is drawn over the sheet while a gesture runs.
+    #[must_use]
+    pub fn preview(&self) -> Option<&Preview> {
+        self.preview.as_ref()
+    }
+
+    /// The hint for the status bar: a notice while it lasts, else what the pointer is over.
+    #[must_use]
+    pub fn hint(&self) -> Option<Hint> {
+        self.notice.map(|(hint, _)| hint).or(self.hint)
+    }
+
+    /// Until when a notice is shown, to wake the frame that takes it away.
+    #[must_use]
+    pub fn notice_until(&self) -> Option<f64> {
+        self.notice.map(|(_, until)| until)
+    }
+
+    /// The last measurement of the tool Measure.
+    #[must_use]
+    pub fn measure(&self) -> Option<spork_canvas::Measure> {
+        self.measure
+    }
+
+    /// Whether a press or drag is running.
+    #[must_use]
+    pub fn is_active(&self) -> bool {
+        self.gesture.is_active() || self.click.is_some()
+    }
+
+    /// Whether a transaction is open.
+    #[must_use]
+    pub fn in_transaction(&self) -> bool {
+        self.gesture.in_transaction()
+    }
+
+    /// Where a refusal of a request of a gesture is noted.
+    #[must_use]
+    pub fn refusals(&self) -> Refusals {
+        self.refusals.clone()
+    }
+
+    /// The tool the next frame works with: the one of the view, the hand while the space bar is
+    /// held, and the hand until its gesture ends once it has started that way.
+    #[must_use]
+    pub fn effective_tool(&self, view: Tool, space: bool) -> Tool {
+        if (self.is_active() && self.temporary) || (!self.is_active() && space) {
+            Tool::Hand
+        } else {
+            view
+        }
+    }
+
+    /// Feeds one frame to the gesture and returns what it asks for. `placing` is what a click of
+    /// the tool in use places.
+    pub fn run(&mut self, ctx: &Context<'_>, input: &Input, placing: &Placing) -> Vec<Effect> {
+        let mut out = Vec::new();
+        if self.notice.is_some_and(|(_, until)| input.time >= until) {
+            self.notice = None;
+        }
+        for (request, error) in self.refusals.take() {
+            out.extend(self.gesture.refused(ctx, &request, &error));
+        }
+        // Another tool ends the gesture that is running (core 8.1 no. 5).
+        if self.started_with != Some(ctx.tool) {
+            self.click = None;
+            if self.gesture.is_active() {
+                out.extend(self.gesture.cancel(ctx));
+            }
+        }
+        for event in &input.pointer {
+            match *event {
+                Pointer::Press(at, button) => {
+                    self.started_with = Some(ctx.tool);
+                    self.temporary = input.space && ctx.tool == Tool::Hand;
+                    self.click = None;
+                    match (placing, button) {
+                        (Placing::Mark { .. }, Button::Primary) => {
+                            out.extend(self.gesture.cancel(ctx));
+                            self.click = Some(at);
+                        }
+                        (Placing::Guide(orientation), Button::Primary) => {
+                            let orientation = if input.mods.shift {
+                                turned(*orientation)
+                            } else {
+                                *orientation
+                            };
+                            out.extend(self.gesture.press_ruler(ctx, at, orientation));
+                        }
+                        _ => out.extend(self.gesture.press(ctx, at, button, input.mods)),
+                    }
+                }
+                Pointer::Move(at) if self.gesture.is_active() => {
+                    out.extend(self.gesture.drag(ctx, at, input.mods));
+                }
+                Pointer::Release(at) if self.gesture.is_active() => {
+                    out.extend(self.gesture.release(ctx, at, input.mods));
+                }
+                Pointer::Release(at) if self.click.is_some() => {
+                    out.extend(self.release_click(ctx, at, placing));
+                }
+                Pointer::Ruler(at, orientation) => {
+                    self.started_with = Some(ctx.tool);
+                    self.click = None;
+                    out.extend(self.gesture.press_ruler(ctx, at, orientation));
+                }
+                Pointer::Move(_) | Pointer::Release(_) => {}
+            }
+        }
+        if input.escape {
+            self.click = None;
+            out.extend(self.gesture.key(ctx, Key::Escape, input.mods));
+        }
+        out.extend(self.gesture.flush(ctx));
+        if !self.is_active() && input.hover != self.hovered {
+            self.hovered = input.hover;
+            match input.hover {
+                Some(at) => out.push(Effect::Hint(Gesture::hover(ctx, at))),
+                None => self.hint = None,
+            }
+        }
+        out
+    }
+
+    /// The button of a placing tool went up: a click that did not move places the mark.
+    fn release_click(
+        &mut self,
+        ctx: &Context<'_>,
+        at: ScreenPoint,
+        placing: &Placing,
+    ) -> Vec<Effect> {
+        let Some(from) = self.click.take() else {
+            return Vec::new();
+        };
+        if (at.x - from.x).hypot(at.y - from.y) > CLICK_PX {
+            return Vec::new();
+        }
+        match placing {
+            Placing::Mark {
+                def: Some(def),
+                overrides,
+                reference,
+                id,
+            } => place::click_mark(ctx, from, *reference, def.clone(), *id, overrides.clone()),
+            Placing::Mark { def: None, .. } => vec![Effect::Hint(Hint::Failed)],
+            _ => Vec::new(),
+        }
+    }
+
+    /// Runs what the gesture asked for: its requests are sent in order and a refusal comes back
+    /// to the gesture; the viewport is changed in place.
+    pub fn apply(
+        &mut self,
+        effects: Vec<Effect>,
+        ctx: &Context<'_>,
+        now: f64,
+        viewport: &mut Viewport,
+        asks: &mut Asks,
+    ) {
+        for effect in effects {
+            match effect {
+                // Every request of a gesture goes out in the order it was made: a step may
+                // add a mark and then select it, or end with a commit in the frame that began it.
+                // A refusal of any of them is told to the gesture.
+                Effect::Request(request) => asks.tracked.push(Tracked {
+                    request,
+                    refusals: self.refusals.clone(),
+                }),
+                Effect::Viewport(v) => *viewport = v,
+                Effect::Preview(Preview::Clear) => self.preview = None,
+                Effect::Preview(preview) => {
+                    if let Preview::Measure { measure, .. } = &preview {
+                        self.measure = Some(*measure);
+                    }
+                    self.preview = Some(preview);
+                }
+                Effect::Hint(hint @ (Hint::Stale | Hint::Failed | Hint::AssignImpossible)) => {
+                    self.notice = Some((hint, now + NOTICE_SECONDS));
+                }
+                Effect::Hint(hint) => self.hint = Some(hint),
+                Effect::Assign {
+                    layout,
+                    sheet,
+                    pages,
+                    targets,
+                } => asks.requests.push(Request::AssignPages {
+                    doc: ctx.doc,
+                    layout,
+                    sheet,
+                    pages,
+                    targets,
+                    if_revision: Some(ctx.revision),
+                }),
+                Effect::Swap {
+                    layout,
+                    sheet,
+                    a,
+                    b,
+                } => asks.requests.push(Request::SwapSlots {
+                    doc: ctx.doc,
+                    layout,
+                    sheet,
+                    a,
+                    b,
+                    if_revision: Some(ctx.revision),
+                }),
+            }
+        }
+    }
+
+    /// Forgets what a gesture left: the document or the sheet changed under it.
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+}
+
+/// The other direction.
+fn turned(orientation: GuideOrientation) -> GuideOrientation {
+    match orientation {
+        GuideOrientation::Vertical => GuideOrientation::Horizontal,
+        GuideOrientation::Horizontal => GuideOrientation::Vertical,
+    }
+}
+
+/// What a frame of the surface hands to the gestures.
+#[allow(
+    missing_debug_implementations,
+    reason = "borrows the state of the frame"
+)]
+pub(super) struct Frame<'a> {
+    /// The surface of the frame.
+    pub ui: &'a Ui,
+    /// What the surface reads of the application.
+    pub env: &'a Env<'a>,
+    /// The sheet that is shown.
+    pub loaded: &'a Loaded<'a>,
+    /// Where the sides of the sheet lie.
+    pub arrangement: &'a Arrangement,
+    /// The surface with its rulers.
+    pub full: Rect,
+    /// The surface without them.
+    pub area: Rect,
+    /// The pointer is not over something that lies on top of the surface.
+    pub free: bool,
+}
+
+/// The effective anchors of the marks of a layout. A mark from the library has none here: the
+/// canvas does not hold its definition, so it moves in the inspector only.
+#[must_use]
+pub fn mark_anchors(layout: &Layout) -> BTreeMap<MarkId, MarkAnchor> {
+    layout
+        .marks
+        .iter()
+        .filter_map(|mark| match &mark.def {
+            MarkDefRef::Inline { def } => {
+                Some((mark.id, effective_anchor(&def.anchor, &mark.overrides)))
+            }
+            MarkDefRef::Library { .. } => None,
+        })
+        .collect()
+}
+
+/// The binding of the product the layout places, which decides which gutters move.
+fn binding_of(layout: &Layout, products: &[Product]) -> Binding {
+    products
+        .iter()
+        .find(|product| {
+            product
+                .parts
+                .iter()
+                .any(|part| layout.parts.contains(&part.id))
+        })
+        .map(|product| product.binding)
+        .unwrap_or_default()
+}
+
+/// What a click of `tool` places, from the options of the window.
+fn placing(tool: Tool, tools: &super::window::Tools) -> Placing {
+    let mark = |def: Option<MarkDefRef>, per_side: bool| {
+        let mut overrides = Map::new();
+        if per_side {
+            // A kind that counts once per slot has no slot to hang on when it is anchored to a
+            // box of the sheet: it counts once per side there.
+            overrides.insert(
+                "repeat".to_owned(),
+                serde_json::json!({ "kind": "per_side" }),
+            );
+        }
+        Placing::Mark {
+            def,
+            overrides,
+            reference: tools.reference,
+            id: MarkId::from(uuid::Uuid::now_v7()),
+        }
+    };
+    match tool {
+        Tool::Mark => mark(Some(defaults::mark(tools.mark)), tools.mark.per_slot()),
+        Tool::Text => mark(defaults::text(&tools.text, tools.text_size), false),
+        Tool::Guide => Placing::Guide(tools.guide),
+        _ => Placing::Nothing,
+    }
+}
+
+/// A guide at `position` in the ruler coordinates the settings choose.
+fn guide_at_ruler(
+    f: &Frame<'_>,
+    ctx: &Context<'_>,
+    orientation: GuideOrientation,
+    position: Length,
+) -> Vec<Effect> {
+    let ruler = Ruler::new(f.loaded.sheet, f.env.settings.ruler_origin);
+    let r = position.to_pt();
+    let at = ruler.to_sheet(Point::new(r, r));
+    let paper = f.loaded.sheet.paper_rect;
+    let from_edge = match orientation {
+        GuideOrientation::Vertical => at.x - paper.x0,
+        GuideOrientation::Horizontal => at.y - paper.y0,
+    };
+    // The sums above leave dust in the last places of a value the user typed.
+    let clean = (from_edge * 1e6).round() / 1e6;
+    place::add_guide(
+        ctx,
+        orientation,
+        Length::from_pt_in(clean, unit_of(f.env.settings.units)),
+    )
+}
+
+/// All guides of the layout locked (or unlocked again when all are locked) or deleted.
+fn guides_of_layout(ctx: &Context<'_>, op: GuideOp) -> Vec<Effect> {
+    let mut guides: Vec<Guide> = ctx.layout.guides.clone();
+    match op {
+        GuideOp::Lock => {
+            let lock = guides.iter().any(|g| !g.locked);
+            for guide in &mut guides {
+                guide.locked = lock;
+            }
+        }
+        GuideOp::Clear => guides.clear(),
+    }
+    if guides == ctx.layout.guides {
+        return Vec::new();
+    }
+    place::set_guides(ctx, &guides)
+}
+
+/// The pointer on the surface of the sheet: the gestures of the tool run, what they ask for is
+/// sent and the cursor follows the hint.
+pub(super) fn step(f: &Frame<'_>, canvas: &mut Canvas, viewport: &mut Viewport, asks: &mut Asks) {
+    if canvas.view.mode != Mode::Sheet {
+        canvas.pending.clear();
+        return;
+    }
+    let input = Input::read(f.ui, f.full, f.area, f.free);
+    let base = f.env.view.tool;
+    let tool = canvas
+        .gestures
+        .effective_tool(base, input.space && !f.ui.ctx().egui_wants_keyboard_input());
+    let frozen = *viewport;
+    let anchors = mark_anchors(f.loaded.layout);
+    // Ids for the copies `Alt` drags off: one per selected slot, and one for the slot the press
+    // itself selects.
+    let ids: Vec<SlotId> = (0..=selected_slots(f.env.view, f.loaded).len())
+        .map(|_| SlotId::from(uuid::Uuid::now_v7()))
+        .collect();
+    let placing = placing(tool, &canvas.view.tools);
+    // The tool Measure has a unit of its own; everything else reads the unit of the settings.
+    let units = match tool {
+        Tool::Measure => canvas
+            .view
+            .tools
+            .measure_unit
+            .unwrap_or(f.env.settings.units),
+        _ => f.env.settings.units,
+    };
+    let pending = std::mem::take(&mut canvas.pending);
+    let ctx = Context {
+        doc: f.env.doc,
+        revision: f.loaded.revision(),
+        layout: f.loaded.layout,
+        binding: binding_of(f.loaded.layout, f.loaded.products),
+        sheet: f.loaded.sheet.id.index,
+        scenes: canvas.scenes.all(),
+        arrangement: f.arrangement,
+        viewport: &frozen,
+        selection: &f.env.view.selection,
+        tool,
+        units,
+        snap: canvas.view.snap,
+        mark_anchors: &anchors,
+        new_slot_ids: &ids,
+        push_neighbours: canvas.view.push_neighbours,
+    };
+    let mut effects = canvas.gestures.run(&ctx, &input, &placing);
+    for item in pending {
+        effects.extend(match item {
+            Pending::Guide(orientation, position) => guide_at_ruler(f, &ctx, orientation, position),
+            Pending::Guides(op) => guides_of_layout(&ctx, op),
+        });
+    }
+    canvas
+        .gestures
+        .apply(effects, &ctx, input.time, viewport, asks);
+    if input.hover.is_some() || canvas.gestures.is_active() {
+        f.ui.ctx().set_cursor_icon(cursor(
+            canvas.gestures.hint(),
+            tool,
+            canvas.gestures.is_active(),
+            input.mods.alt,
+        ));
+    }
+    if canvas.gestures.is_active() {
+        f.ui.ctx().request_repaint();
+    }
+    if let Some(until) = canvas.gestures.notice_until() {
+        f.ui.ctx()
+            .request_repaint_after(std::time::Duration::from_secs_f64(
+                (until - input.time).max(0.0),
+            ));
+    }
+}
+
+/// The pointer the tool and the hint ask for (spec 5.1, column "Zeiger").
+fn cursor(hint: Option<Hint>, tool: Tool, active: bool, alt: bool) -> CursorIcon {
+    match tool {
+        Tool::Hand if active => CursorIcon::Grabbing,
+        Tool::Hand => CursorIcon::Grab,
+        Tool::Zoom if alt => CursorIcon::ZoomOut,
+        Tool::Zoom => CursorIcon::ZoomIn,
+        Tool::Measure | Tool::Mark | Tool::Guide => CursorIcon::Crosshair,
+        Tool::Text => CursorIcon::Text,
+        _ => match hint {
+            Some(Hint::Gutter | Hint::Grid) => CursorIcon::Move,
+            Some(Hint::Ruler | Hint::Guide) => CursorIcon::Crosshair,
+            Some(Hint::GutterFixed | Hint::MarkInspector | Hint::AssignImpossible) => {
+                CursorIcon::NotAllowed
+            }
+            _ => CursorIcon::Default,
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use spork_session::DocId;
+
+    #[test]
+    fn refusals_are_taken_once() {
+        let refusals = Refusals::default();
+        let error = RpcError {
+            code: "stale".into(),
+            message: String::new(),
+            holder: None,
+        };
+        refusals.push(Request::CommitTx { doc: DocId(1) }, error);
+        assert_eq!(refusals.take().len(), 1);
+        assert!(refusals.take().is_empty());
+    }
+
+    #[test]
+    fn two_handles_to_the_same_place_are_equal() {
+        let a = Refusals::default();
+        assert_eq!(a, a.clone());
+        assert_ne!(a, Refusals::default());
+    }
+}

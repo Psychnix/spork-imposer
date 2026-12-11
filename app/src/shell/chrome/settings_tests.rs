@@ -14,7 +14,7 @@ use spork_i18n::Lang;
 use spork_model::{AssetId, AssetKind, AssetRef};
 use spork_session::{
     AssetInfo, Event, LibraryLayer, Message, MockSession, Recording, Request, RequestId, Response,
-    SessionClient, Settings, Theme, Units,
+    SessionClient, Settings, Theme, Units, ViewChange,
 };
 
 use crate::commands::keymap::{Chord, Keymap, Os, Preset};
@@ -35,6 +35,8 @@ struct Tap {
     hold: Arc<AtomicBool>,
     held: Arc<Mutex<VecDeque<(RequestId, Settings)>>>,
     presses: Vec<AssetInfo>,
+    /// While set, `begin_tx` is refused with `stale`.
+    stale: Arc<AtomicBool>,
 }
 
 /// What a test keeps of the session after the shell took it.
@@ -44,9 +46,25 @@ pub(super) struct Probe {
     hold: Arc<AtomicBool>,
     held: Arc<Mutex<VecDeque<(RequestId, Settings)>>>,
     queue: Arc<Mutex<VecDeque<Message>>>,
+    stale: Arc<AtomicBool>,
 }
 
 impl Probe {
+    /// From now on `begin_tx` is refused with `stale`, as when the job changed under a gesture.
+    pub(super) fn refuse_begin_tx(&self) {
+        self.stale.store(true, Ordering::SeqCst);
+    }
+
+    /// The session says the view changed.
+    pub(super) fn view_changed(&self, doc: DocId, view: spork_session::ViewState) {
+        self.queue
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push_back(Message::Event {
+                event: Event::ViewChanged { doc, view },
+            });
+    }
+
     pub(super) fn requests(&self) -> Vec<Request> {
         self.log
             .lock()
@@ -119,7 +137,9 @@ impl Tap {
         let hold = Arc::new(AtomicBool::new(false));
         let held = Arc::new(Mutex::new(VecDeque::new()));
         let queue = Arc::new(Mutex::new(VecDeque::new()));
+        let stale = Arc::new(AtomicBool::new(false));
         let probe = Probe {
+            stale: Arc::clone(&stale),
             log: Arc::clone(&log),
             settings: Arc::clone(&settings),
             hold: Arc::clone(&hold),
@@ -145,6 +165,7 @@ impl Tap {
             hold,
             held,
             presses,
+            stale,
         };
         (tap, probe)
     }
@@ -210,6 +231,36 @@ impl SessionClient for Tap {
                     result: Ok(Response::Assets {
                         items: self.presses.clone(),
                     }),
+                });
+                id
+            }
+            Request::BeginTx { .. } if self.stale.load(Ordering::SeqCst) => {
+                let id = self.id();
+                self.push(Message::Response {
+                    id,
+                    result: Err(spork_session::RpcError {
+                        code: "stale".into(),
+                        message: "the job changed".into(),
+                        holder: None,
+                    }),
+                });
+                id
+            }
+            // What a gesture sends: the session would do it; the tests read the log.
+            Request::BeginTx { .. }
+            | Request::Dispatch { .. }
+            | Request::CommitTx { .. }
+            | Request::CancelTx { .. }
+            | Request::AssignPages { .. }
+            | Request::SwapSlots { .. }
+            | Request::UpdateView {
+                change: ViewChange::Select { .. },
+                ..
+            } => {
+                let id = self.id();
+                self.push(Message::Response {
+                    id,
+                    result: Ok(Response::Done { revision: 1 }),
                 });
                 id
             }

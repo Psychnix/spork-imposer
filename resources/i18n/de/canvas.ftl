@@ -18,6 +18,9 @@ canvas-hint-assign-impossible = In diesem Layout lassen sich Seiten nicht zuweis
 canvas-hint-grid = Griff ziehen fügt Spalten oder Zeilen hinzu oder entfernt sie
 canvas-hint-stale = Der Auftrag hat sich geändert; die Geste wurde abgebrochen
 canvas-hint-failed = Der letzte Wert ist ungültig und wurde nicht übernommen
+canvas-hint-place-mark = Klick setzt eine Marke an den Zeiger, verankert im angeklickten Neuntel
+canvas-hint-place-text = Klick setzt einen Text an den Zeiger, verankert im angeklickten Neuntel
+canvas-hint-place-guide = Aus dem Bogen ziehen legt eine Hilfslinie an, Umschalt dreht die Richtung; ein Klick setzt eine an den Zeiger
 
 # Platzhalter und Fehler des Kachel-Dienstes (Spec canvas 3.5).
 canvas-placeholder = Platzhalter
@@ -65,3 +68,52 @@ canvas-header-part = { $part } · { $layout }
 canvas-preview-accuracy = Geometrie exakt · Farbe näherungsweise
 canvas-preview-failed = Vorschau nicht verfügbar
 canvas-separations-unavailable = Separationen brauchen den optionalen Separations-Worker
+
+# Werkzeugoptionen (Spec canvas 6).
+canvas-options-hand = Leertaste gedrückt halten wechselt vorübergehend zur Hand
+canvas-options-assign = Seiten aus dem Seiten-Panel auf Nutzen ziehen; Nutzen auf Nutzen tauscht
+canvas-snap-guides = Hilfslinien
+canvas-snap-slots = Nutzen
+canvas-snap-paper = Papier
+canvas-snap-centres = Mitten
+canvas-snap-printable = Druckbarer Bereich
+canvas-snap-tolerance = Toleranz (px)
+canvas-push-neighbours = Mitschieben
+canvas-selection-count = Ausgewählte Nutzen: { $count }
+canvas-zoom-actual = 100 %
+canvas-reference = Anker an
+canvas-reference-sheet = Bogen
+canvas-reference-plate = Platte
+canvas-reference-printable = Druckbarer Bereich
+canvas-reference-block = Block
+canvas-mark-kind = Markenart
+canvas-text = Text
+canvas-text-size = Größe (pt)
+canvas-guide-direction = Richtung
+canvas-guide-vertical = Senkrecht
+canvas-guide-horizontal = Waagerecht
+canvas-guide-position = Position ({ $unit })
+canvas-guide-add = Hinzufügen
+canvas-guide-invalid = Keine Länge
+canvas-guide-lock = Alle sperren
+canvas-guide-clear = Alle löschen
+canvas-measure-unit = Einheit
+canvas-measure-reading = dx { $dx } · dy { $dy } · Länge { $length } · Winkel { $angle }° ({ $unit })
+canvas-measure-copy = Kopieren
+canvas-measure-none = Auf dem Bogen ziehen, um zu messen
+
+# Die Markenarten des Werkzeugs Marke (Spec panels-domain 2.4.1).
+mark-kind-crop = Schnittmarken
+mark-kind-bleed = Anschnittmarken
+mark-kind-fold = Falzmarken
+mark-kind-collating = Flattermarken
+mark-kind-registration = Passkreuze
+mark-kind-center = Mittenmarken
+mark-kind-side_lay = Seitenmarken
+mark-kind-gripper = Greifermarken
+mark-kind-color_bar = Farbkontrollstreifen
+mark-kind-sheet_info = Bogenbeschriftung
+mark-kind-text = Text
+mark-kind-numbering = Nummerierung
+mark-kind-barcode = Barcode / QR-Code
+mark-kind-shape = Form

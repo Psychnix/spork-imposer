@@ -26,7 +26,9 @@ use spork_app::session::Connection;
 use spork_app::texts::Texts;
 use spork_geom::Length;
 use spork_i18n::Lang;
-use spork_session::{DocId, MockSession, Request, Response, Settings, SliceData, Theme};
+use spork_session::{
+    DocId, MockSession, Request, Response, SelectionItem, Settings, SliceData, Theme,
+};
 
 /// The size of the canvas, in points.
 const SIZE: Vec2 = Vec2::new(1000.0, 700.0);
@@ -366,4 +368,102 @@ fn the_separations_mode_says_what_it_needs() {
     change(&mut h, Change::Mode(Mode::Separations));
     check(&mut h, "mode-separations", false);
     assert_eq!(h.state().asked, Asks::default());
+}
+
+/// Selects the first two slots of the front, as the session would after a click.
+fn with_two_slots_selected(rec: &mut spork_session::Recording) {
+    for exchange in &mut rec.exchanges {
+        if let (Request::GetView { .. }, Ok(Response::View { view })) =
+            (&exchange.request, &mut exchange.result)
+        {
+            let layout = view.active_layout.expect("a layout");
+            let sheet = view.active_sheet;
+            view.selection = (0..2)
+                .map(|index| SelectionItem::Slot {
+                    layout,
+                    sheet,
+                    slot: spork_model::layout::SlotKey {
+                        side: spork_geom::Side::Front,
+                        index,
+                    },
+                })
+                .collect();
+        }
+    }
+}
+
+/// Where a point of the front of the sheet lies on the screen.
+fn screen(h: &Harness<'static, Rig>, p: spork_geom::Point) -> egui::Pos2 {
+    let canvas = &h.state().canvas;
+    let area = canvas.area.expect("the surface was drawn");
+    let s = canvas.viewport.expect("a viewport").to_screen(p);
+    egui::Pos2::new(area.min.x + s.x as f32, area.min.y + s.y as f32)
+}
+
+fn pointer(h: &mut Harness<'static, Rig>, pos: egui::Pos2, down: Option<bool>) {
+    h.event(egui::Event::PointerMoved(pos));
+    h.step();
+    if let Some(pressed) = down {
+        h.event(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.step();
+    }
+}
+
+#[test]
+fn the_grips_of_the_selected_slots_and_of_the_block() {
+    // Free montage: handles on the corners and edges of the selected slots, and the one to turn.
+    let mut h = harness("manual-free", with_two_slots_selected, true);
+    check(&mut h, "grips-slots", false);
+    // A grid: a grip on the right and one on the upper edge of the block add columns and rows.
+    let mut h = harness("cards-step-repeat", nothing, true);
+    check(&mut h, "grips-block", false);
+}
+
+#[test]
+fn what_a_running_gesture_draws_over_the_sheet() {
+    use spork_geom::Point;
+    // A rubber band over the free part of the sheet.
+    let mut h = harness("manual-free", nothing, true);
+    let paper = h
+        .state()
+        .canvas
+        .scenes
+        .scene(spork_geom::Side::Front)
+        .expect("front")
+        .paper;
+    let from = screen(&h, Point::new(paper.x0 + 10.0, paper.y1 - 10.0));
+    let to = screen(&h, Point::new(paper.x0 + 250.0, paper.y1 - 220.0));
+    pointer(&mut h, from, Some(true));
+    for k in 1..=3 {
+        pointer(&mut h, from + (to - from) * (k as f32 / 3.0), None);
+    }
+    check(&mut h, "gesture-rubber-band", false);
+    pointer(&mut h, to, Some(false));
+
+    // A slot on its way: the alignment lines to its neighbours and the distances.
+    let mut h = harness("manual-free", nothing, true);
+    let slot = h
+        .state()
+        .canvas
+        .scenes
+        .scene(spork_geom::Side::Front)
+        .expect("front")
+        .slots[0]
+        .trim
+        .center();
+    let from = screen(&h, slot);
+    pointer(&mut h, from, Some(true));
+    for k in 1..=3 {
+        pointer(
+            &mut h,
+            from + egui::vec2(14.0 * k as f32, 6.0 * k as f32),
+            None,
+        );
+    }
+    check(&mut h, "gesture-slot-drag", false);
 }

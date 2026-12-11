@@ -1,0 +1,760 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The gestures of the canvas in the shell (spec `canvas.md` 15, tests 6 and 7): a press, drags
+//! over several frames and a release against the session send one transaction with absolute
+//! values; `Esc` cancels it and a refused `begin_tx` ends the gesture with the hint `stale`.
+
+use egui::{Event, Modifiers, PointerButton, Pos2};
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
+use spork_canvas::hit::GridEdge;
+use spork_geom::{Point, Side};
+use spork_i18n::Lang;
+use spork_session::{
+    Command, DocId, Label, Recording, Request, Response, Settings, SliceData, ViewChange,
+};
+
+use super::settings_tests::{Probe, rig_on};
+use super::tests::recording_with_layout;
+use super::*;
+
+/// The shell of a recording with a few frames behind it, and the log cleared.
+fn shown(name: &str) -> (Harness<'static, Shell>, Probe) {
+    let (mut h, probe) = rig_on(recording_with_layout(name), Lang::En, Settings::default());
+    h.run_steps(8);
+    probe.clear();
+    (h, probe)
+}
+
+fn canvas<'a>(h: &'a Harness<'static, Shell>) -> &'a Canvas {
+    h.state().canvases.get(&(None, DocId(1))).expect("a canvas")
+}
+
+/// Where a point of the front of the sheet lies on the screen (one side shown).
+fn at(h: &Harness<'static, Shell>, p: Point) -> Pos2 {
+    let canvas = canvas(h);
+    let area = canvas.area.expect("the surface was drawn");
+    let s = canvas.viewport.expect("a viewport").to_screen(p);
+    Pos2::new(area.min.x + s.x as f32, area.min.y + s.y as f32)
+}
+
+fn centre_of_slot(h: &Harness<'static, Shell>, index: usize) -> Pos2 {
+    let scene = canvas(h).scenes.scene(Side::Front).expect("the front");
+    at(h, scene.slots[index].trim.center())
+}
+
+fn press(h: &mut Harness<'static, Shell>, pos: Pos2, modifiers: Modifiers) {
+    h.event_modifiers(Event::PointerMoved(pos), modifiers);
+    h.step();
+    h.event_modifiers(
+        Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed: true,
+            modifiers,
+        },
+        modifiers,
+    );
+    h.step();
+}
+
+fn drag_to(h: &mut Harness<'static, Shell>, pos: Pos2, modifiers: Modifiers) {
+    h.event_modifiers(Event::PointerMoved(pos), modifiers);
+    h.step();
+}
+
+fn release(h: &mut Harness<'static, Shell>, pos: Pos2, modifiers: Modifiers) {
+    h.event_modifiers(
+        Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed: false,
+            modifiers,
+        },
+        modifiers,
+    );
+    h.step();
+    h.run_steps(2);
+}
+
+/// Presses at `from` and drags to `to` in `steps` frames.
+fn drag(h: &mut Harness<'static, Shell>, from: Pos2, to: Pos2, steps: u32) {
+    drag_with(h, from, to, steps, Modifiers::NONE);
+}
+
+fn drag_with(h: &mut Harness<'static, Shell>, from: Pos2, to: Pos2, steps: u32, m: Modifiers) {
+    press(h, from, m);
+    for i in 1..=steps {
+        let k = i as f32 / steps as f32;
+        drag_to(h, from + (to - from) * k, m);
+    }
+    release(h, to, m);
+}
+
+/// The kinds of requests a gesture sent, in order: the selection, the transaction and what it
+/// holds. Anything else keeps its name.
+fn steps(probe: &Probe) -> Vec<&'static str> {
+    probe
+        .requests()
+        .iter()
+        .map(|request| match request {
+            Request::UpdateView { .. } => "select",
+            Request::BeginTx { .. } => "begin",
+            Request::Dispatch { .. } => "dispatch",
+            Request::CommitTx { .. } => "commit",
+            Request::CancelTx { .. } => "cancel",
+            _ => "other",
+        })
+        .collect()
+}
+
+/// The commands the dispatches of the log carried.
+fn commands(probe: &Probe) -> Vec<Command> {
+    probe
+        .requests()
+        .into_iter()
+        .filter_map(|request| match request {
+            Request::Dispatch { command, .. } => Some(command),
+            _ => None,
+        })
+        .collect()
+}
+
+fn label_of_begin(probe: &Probe) -> Option<Label> {
+    probe
+        .requests()
+        .into_iter()
+        .find_map(|request| match request {
+            Request::BeginTx { label, .. } => label,
+            _ => None,
+        })
+}
+
+/// The `pointer` of the property a command sets.
+fn pointer_of(command: &Command) -> &str {
+    match command {
+        Command::SetProperty { path, .. } => &path.pointer,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_drag_of_a_slot_is_one_transaction_with_absolute_values() {
+    let (mut h, probe) = shown("manual-free");
+    let from = centre_of_slot(&h, 0);
+    drag(&mut h, from, from + egui::vec2(60.0, 0.0), 4);
+    // The press selects the slot, then exactly one transaction: begin, the newest movement of
+    // each frame, commit.
+    let steps = steps(&probe);
+    assert_eq!(steps.first(), Some(&"select"), "{steps:?}");
+    assert_eq!(steps.iter().filter(|s| **s == "begin").count(), 1);
+    assert_eq!(steps.last(), Some(&"commit"));
+    assert!(
+        steps.iter().filter(|s| **s == "dispatch").count() >= 2,
+        "{steps:?}"
+    );
+    assert!(!steps.contains(&"cancel"));
+    assert_eq!(
+        label_of_begin(&probe),
+        Some(Label::new("history-move-slots"))
+    );
+    // The begin names the revision the scene came from; the dispatches inside need none.
+    for request in probe.requests() {
+        match request {
+            Request::BeginTx { if_revision, .. } => assert!(if_revision.is_some()),
+            Request::Dispatch { if_revision, .. } => assert_eq!(if_revision, None),
+            _ => {}
+        }
+    }
+    // Every dispatch holds the whole list of slots, with the values for the total movement.
+    let commands = commands(&probe);
+    assert!(commands.iter().all(|c| pointer_of(c) == "/generator/slots"));
+    assert_ne!(commands.first(), commands.last());
+}
+
+#[test]
+fn escape_cancels_the_transaction_and_commits_nothing() {
+    let (mut h, probe) = shown("manual-free");
+    let from = centre_of_slot(&h, 0);
+    press(&mut h, from, Modifiers::NONE);
+    drag_to(&mut h, from + egui::vec2(20.0, 0.0), Modifiers::NONE);
+    drag_to(&mut h, from + egui::vec2(40.0, 0.0), Modifiers::NONE);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    // The button comes up afterwards: nothing more happens.
+    release(&mut h, from + egui::vec2(40.0, 0.0), Modifiers::NONE);
+    let steps = steps(&probe);
+    assert_eq!(
+        steps.iter().filter(|s| **s == "begin").count(),
+        1,
+        "{steps:?}"
+    );
+    assert_eq!(
+        steps.iter().filter(|s| **s == "cancel").count(),
+        1,
+        "{steps:?}"
+    );
+    assert!(!steps.contains(&"commit"), "{steps:?}");
+}
+
+#[test]
+fn a_drag_with_alt_leaves_the_slot_and_moves_a_copy() {
+    let (mut h, probe) = shown("manual-free");
+    let from = centre_of_slot(&h, 0);
+    drag_with(
+        &mut h,
+        from,
+        from + egui::vec2(80.0, 0.0),
+        2,
+        Modifiers::ALT,
+    );
+    assert_eq!(
+        label_of_begin(&probe),
+        Some(Label::new("history-duplicate-items")),
+        "{:?}",
+        probe.requests()
+    );
+    let steps = steps(&probe);
+    // The commit ends the transaction; then the copies are selected.
+    assert_eq!(steps.iter().rev().nth(1), Some(&"commit"), "{steps:?}");
+    assert_eq!(steps.last(), Some(&"select"));
+}
+
+#[test]
+fn a_refused_begin_ends_the_gesture_and_the_status_bar_says_stale() {
+    let (mut h, probe) = shown("manual-free");
+    probe.refuse_begin_tx();
+    let from = centre_of_slot(&h, 0);
+    press(&mut h, from, Modifiers::NONE);
+    drag_to(&mut h, from + egui::vec2(20.0, 0.0), Modifiers::NONE);
+    drag_to(&mut h, from + egui::vec2(40.0, 0.0), Modifiers::NONE);
+    h.run_steps(3);
+    release(&mut h, from + egui::vec2(40.0, 0.0), Modifiers::NONE);
+    h.run_steps(2);
+    let steps = steps(&probe);
+    // The session refused the begin: the gesture ends without a cancel and sends nothing more.
+    assert!(!steps.contains(&"cancel"), "{steps:?}");
+    assert!(!steps.contains(&"commit"), "{steps:?}");
+    assert!(
+        h.query_all_by_label_contains("The job changed; the gesture was cancelled")
+            .next()
+            .is_some()
+    );
+}
+
+fn scene<'a>(h: &'a Harness<'static, Shell>) -> &'a spork_canvas::Scene {
+    canvas(h).scenes.scene(Side::Front).expect("the front")
+}
+
+#[test]
+fn a_gutter_drag_changes_the_spacing_in_one_step() {
+    let (mut h, probe) = shown("cards-step-repeat");
+    let gutter = scene(&h)
+        .gutters
+        .iter()
+        .find(|g| g.orientation == spork_model::layout::GuideOrientation::Vertical)
+        .expect("a gutter between the columns")
+        .rect;
+    let from = at(&h, gutter.center());
+    drag(&mut h, from, from + egui::vec2(24.0, 0.0), 3);
+    let steps = steps(&probe);
+    assert_eq!(steps.first(), Some(&"begin"), "{steps:?}");
+    assert_eq!(steps.last(), Some(&"commit"), "{steps:?}");
+    assert_eq!(
+        label_of_begin(&probe),
+        Some(Label::new("history-drag-gutter"))
+    );
+    assert!(
+        commands(&probe)
+            .iter()
+            .all(|c| pointer_of(c).starts_with("/generator/spacing")),
+        "{:?}",
+        commands(&probe)
+    );
+}
+
+#[test]
+fn a_grid_grip_adds_a_column_in_one_step() {
+    let (mut h, probe) = shown("cards-step-repeat");
+    let form = scene(&h).form.expect("the block frame");
+    let grip = at(&h, GridEdge::Columns.position(form));
+    // One card (90 mm and a gutter) outward is far more than the pointer moves in a frame.
+    drag(&mut h, grip, grip + egui::vec2(200.0, 0.0), 4);
+    assert_eq!(
+        label_of_begin(&probe),
+        Some(Label::new("history-grid-size"))
+    );
+    let commands = commands(&probe);
+    assert!(!commands.is_empty());
+    assert!(commands.iter().all(|c| pointer_of(c) == "/generator/cols"));
+    assert_eq!(steps(&probe).last(), Some(&"commit"));
+}
+
+#[test]
+fn a_rubber_band_selects_without_a_transaction() {
+    let (mut h, probe) = shown("cards-step-repeat");
+    let paper = scene(&h).paper;
+    let from = at(&h, Point::new(paper.x0 + 1.0, paper.y1 - 1.0));
+    let to = at(&h, Point::new(paper.x1 - 1.0, paper.y0 + 1.0));
+    drag(&mut h, from, to, 3);
+    let requests = probe.requests();
+    assert!(
+        requests
+            .iter()
+            .all(|r| matches!(r, Request::UpdateView { .. })),
+        "{requests:?}"
+    );
+    let Some(Request::UpdateView {
+        change: ViewChange::Select { items, .. },
+        ..
+    }) = requests.last()
+    else {
+        panic!("{requests:?}");
+    };
+    assert_eq!(items.len(), scene(&h).slots.len());
+}
+
+fn hover(h: &mut Harness<'static, Shell>, pos: Pos2) {
+    h.event(Event::PointerMoved(pos));
+    h.run_steps(2);
+}
+
+#[test]
+fn a_mark_with_a_box_anchor_moves_in_one_step() {
+    let (mut h, probe) = shown("marks-custom");
+    let centres: Vec<Point> = scene(&h).marks.iter().map(|m| m.bounds.center()).collect();
+    // Find the mark the pointer says it can move: its hint is "Drag moves the mark".
+    let mut found = None;
+    for centre in centres {
+        let pos = at(&h, centre);
+        hover(&mut h, pos);
+        if h.state().canvas.hint.as_deref() == Some("Drag moves the mark, its anchor stays") {
+            found = Some(pos);
+            break;
+        }
+    }
+    let from = found.expect("a mark that can be moved");
+    probe.clear();
+    drag(&mut h, from, from + egui::vec2(30.0, -20.0), 3);
+    let steps = steps(&probe);
+    assert!(steps.contains(&"begin"), "{steps:?}");
+    assert_eq!(steps.last(), Some(&"commit"), "{steps:?}");
+    assert_eq!(
+        label_of_begin(&probe),
+        Some(Label::new("history-move-mark"))
+    );
+}
+
+#[test]
+fn a_slot_of_a_generated_layout_moves_by_an_override() {
+    let (mut h, probe) = shown("step-overrides");
+    let from = centre_of_slot(&h, 0);
+    drag(&mut h, from, from + egui::vec2(30.0, 10.0), 3);
+    assert_eq!(steps(&probe).last(), Some(&"commit"), "{:?}", steps(&probe));
+    let commands = commands(&probe);
+    assert!(!commands.is_empty());
+    assert!(
+        commands.iter().all(|c| pointer_of(c) == "/overrides"),
+        "{commands:?}"
+    );
+}
+
+// --- The tools (spec `canvas.md` 5 and 15, tests 8 and 9) --------------------------------------
+
+/// The session announces another tool, as it does when a tool button is pressed.
+fn use_tool(h: &mut Harness<'static, Shell>, probe: &Probe, tool: spork_session::Tool) {
+    let mut view = h
+        .state()
+        .connection
+        .state()
+        .view(DocId(1))
+        .expect("a view")
+        .clone();
+    view.tool = tool;
+    probe.view_changed(DocId(1), view);
+    h.run_steps(4);
+    probe.clear();
+}
+
+fn paper_of(h: &Harness<'static, Shell>) -> spork_geom::Rect {
+    canvas(h)
+        .scenes
+        .scene(Side::Front)
+        .expect("the front")
+        .paper
+}
+
+fn edit(h: &mut Harness<'static, Shell>, edit: canvas::Edit) {
+    h.state_mut().canvas_of(DocId(1)).edit(edit);
+    h.run_steps(2);
+}
+
+/// The `AddMark` of the log.
+fn added_mark(probe: &Probe) -> spork_model::marks::MarkInstance {
+    let found: Vec<_> = commands(probe)
+        .into_iter()
+        .filter_map(|c| match c {
+            Command::AddMark { mark, .. } => Some(mark),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(found.len(), 1, "{:?}", probe.requests());
+    found.into_iter().next().expect("one mark")
+}
+
+fn anchor_of(mark: &spork_model::marks::MarkInstance) -> spork_model::marks::MarkAnchor {
+    serde_json::from_value(mark.overrides["anchor"].clone()).expect("an anchor in the overrides")
+}
+
+#[test]
+fn a_click_with_the_mark_tool_in_the_upper_right_ninth_adds_a_mark_anchored_at_the_corner() {
+    use spork_geom::Anchor9;
+    use spork_model::marks::MarkAnchor;
+    let (mut h, probe) = shown("manual-free");
+    use_tool(&mut h, &probe, spork_session::Tool::Mark);
+    let paper = paper_of(&h);
+    // 20 pt inside the right edge and 20 pt below the top edge of the paper.
+    let click = at(&h, Point::new(paper.x1 - 20.0, paper.y1 - 20.0));
+    press(&mut h, click, Modifiers::NONE);
+    release(&mut h, click, Modifiers::NONE);
+    // One command in one step of the history, then the new mark is selected.
+    assert_eq!(
+        steps(&probe),
+        ["dispatch", "select"],
+        "{:?}",
+        probe.requests()
+    );
+    let Some(Request::Dispatch { if_revision, .. }) = probe.requests().into_iter().next() else {
+        panic!("{:?}", probe.requests());
+    };
+    assert!(if_revision.is_some(), "a stale sheet is refused");
+    let mark = added_mark(&probe);
+    let MarkAnchor::Sheet(at) = anchor_of(&mark) else {
+        panic!("{:?}", mark.overrides);
+    };
+    assert_eq!(at.anchor, Anchor9::TopRight);
+    // The offset points inward.
+    assert!(
+        at.offset.x.to_pt() > 0.0 && at.offset.y.to_pt() > 0.0,
+        "{at:?}"
+    );
+    assert!((at.offset.x.to_pt() - 20.0).abs() < 3.0, "{at:?}");
+    assert!((at.offset.y.to_pt() - 20.0).abs() < 3.0, "{at:?}");
+    // The kind of the options (registration marks) is the library mark.
+    assert!(matches!(
+        mark.def,
+        spork_model::marks::MarkDefRef::Library { .. }
+    ));
+    let Some(Request::UpdateView {
+        change: ViewChange::Select { items, .. },
+        ..
+    }) = probe.requests().into_iter().last()
+    else {
+        panic!("{:?}", probe.requests());
+    };
+    assert_eq!(items.len(), 1);
+}
+
+#[test]
+fn a_press_that_moves_with_the_mark_tool_places_nothing() {
+    let (mut h, probe) = shown("manual-free");
+    use_tool(&mut h, &probe, spork_session::Tool::Mark);
+    let paper = paper_of(&h);
+    let from = at(&h, Point::new(paper.x1 - 20.0, paper.y1 - 20.0));
+    drag(&mut h, from, from - egui::vec2(60.0, 30.0), 3);
+    assert!(probe.requests().is_empty(), "{:?}", probe.requests());
+}
+
+#[test]
+fn the_text_tool_adds_a_text_mark_with_the_text_and_size_of_its_options() {
+    use spork_model::marks::{MarkDefRef, MarkKind};
+    let (mut h, probe) = shown("manual-free");
+    use_tool(&mut h, &probe, spork_session::Tool::Text);
+    edit(&mut h, canvas::Edit::Text("Proof {sheet.index}".into()));
+    edit(&mut h, canvas::Edit::TextSize(11.0));
+    edit(
+        &mut h,
+        canvas::Edit::Reference(spork_canvas::place::Reference::PrintableArea),
+    );
+    let paper = paper_of(&h);
+    let click = at(&h, Point::new(paper.x0 + 40.0, paper.y0 + 40.0));
+    press(&mut h, click, Modifiers::NONE);
+    release(&mut h, click, Modifiers::NONE);
+    let mark = added_mark(&probe);
+    let MarkDefRef::Inline { def } = &mark.def else {
+        panic!("{:?}", mark.def);
+    };
+    let MarkKind::Text { template, size, .. } = &def.kind else {
+        panic!("{:?}", def.kind);
+    };
+    assert_eq!(template.source(), "Proof {sheet.index}");
+    assert!((size.to_pt() - 11.0).abs() < 1e-9);
+    assert!(matches!(
+        anchor_of(&mark),
+        spork_model::marks::MarkAnchor::PrintableArea(_)
+    ));
+}
+
+#[test]
+fn a_text_that_does_not_parse_places_nothing_and_the_status_bar_says_so() {
+    let (mut h, probe) = shown("manual-free");
+    use_tool(&mut h, &probe, spork_session::Tool::Text);
+    edit(&mut h, canvas::Edit::Text("{job.name".into()));
+    let paper = paper_of(&h);
+    let click = at(&h, Point::new(paper.x0 + 40.0, paper.y0 + 40.0));
+    press(&mut h, click, Modifiers::NONE);
+    release(&mut h, click, Modifiers::NONE);
+    assert!(probe.requests().is_empty(), "{:?}", probe.requests());
+    assert_eq!(
+        h.state().canvas.hint.as_deref(),
+        Some("The last value is invalid and was not applied")
+    );
+}
+
+/// The guides of the log: the value of the last `/guides` command.
+fn guides_sent(probe: &Probe) -> Vec<spork_model::layout::Guide> {
+    let command = commands(probe).into_iter().last().expect("a command");
+    let Command::SetProperty { path, value } = command else {
+        panic!("{command:?}");
+    };
+    assert_eq!(path.pointer, "/guides");
+    serde_json::from_value(value).expect("guides")
+}
+
+/// One transaction with the label of the guides: begin, the commands, commit.
+fn guide_steps(probe: &Probe) {
+    let steps = steps(probe);
+    assert_eq!(steps.first(), Some(&"begin"), "{:?}", probe.requests());
+    assert_eq!(steps.last(), Some(&"commit"), "{:?}", probe.requests());
+    assert_eq!(steps.iter().filter(|s| **s == "begin").count(), 1);
+    assert!(steps.iter().filter(|s| **s == "dispatch").count() >= 1);
+    assert_eq!(label_of_begin(probe), Some(Label::new("history-guide")));
+}
+
+#[test]
+fn a_guide_is_added_from_the_ruler() {
+    use spork_model::layout::GuideOrientation;
+    let (mut h, probe) = shown("manual-free");
+    let area = canvas(&h).area.expect("the surface");
+    // The left ruler lies left of the surface: dragging out of it makes a vertical guide.
+    let from = Pos2::new(area.min.x - 8.0, area.center().y);
+    let to = at(
+        &h,
+        Point::new(paper_of(&h).x0 + 150.0, paper_of(&h).center().y),
+    );
+    drag(&mut h, from, to, 3);
+    guide_steps(&probe);
+    let guides = guides_sent(&probe);
+    assert_eq!(guides.len(), 3, "the two that exist and the new one");
+    assert_eq!(guides[2].orientation, GuideOrientation::Vertical);
+    // The value is rounded to the grid of the zoom, a few millimetres at most.
+    assert!(
+        (guides[2].position.to_pt() - 150.0).abs() < 15.0,
+        "{:?}",
+        guides[2]
+    );
+}
+
+#[test]
+fn the_guide_tool_drags_a_guide_out_of_the_sheet_and_shift_turns_it() {
+    use spork_model::layout::GuideOrientation;
+    let (mut h, probe) = shown("manual-free");
+    use_tool(&mut h, &probe, spork_session::Tool::Guide);
+    let paper = paper_of(&h);
+    let from = at(&h, Point::new(paper.x0 + 20.0, paper.y1 - 10.0));
+    let to = at(&h, Point::new(paper.x0 + 120.0, paper.y1 - 10.0));
+    drag(&mut h, from, to, 3);
+    guide_steps(&probe);
+    let guides = guides_sent(&probe);
+    let new = guides.last().expect("the new guide");
+    assert_eq!(new.orientation, GuideOrientation::Vertical);
+    assert!((new.position.to_pt() - 120.0).abs() < 15.0, "{new:?}");
+
+    probe.clear();
+    let from = at(&h, Point::new(paper.x0 + 20.0, paper.y1 - 10.0));
+    let to = at(&h, Point::new(paper.x0 + 20.0, paper.y1 - 110.0));
+    drag_with(&mut h, from, to, 3, Modifiers::SHIFT);
+    guide_steps(&probe);
+    let guides = guides_sent(&probe);
+    assert_eq!(
+        guides.last().map(|g| g.orientation),
+        Some(GuideOrientation::Horizontal)
+    );
+}
+
+#[test]
+fn a_click_with_the_guide_tool_makes_a_guide_at_the_pointer() {
+    let (mut h, probe) = shown("manual-free");
+    use_tool(&mut h, &probe, spork_session::Tool::Guide);
+    let paper = paper_of(&h);
+    let click = at(&h, Point::new(paper.x0 + 200.0, paper.y1 - 10.0));
+    press(&mut h, click, Modifiers::NONE);
+    release(&mut h, click, Modifiers::NONE);
+    guide_steps(&probe);
+    let guides = guides_sent(&probe);
+    assert_eq!(guides.len(), 3);
+    assert!(
+        (guides[2].position.to_pt() - 200.0).abs() < 3.0,
+        "{:?}",
+        guides[2]
+    );
+}
+
+#[test]
+fn the_position_field_adds_a_guide_in_ruler_coordinates() {
+    let (mut h, probe) = shown("manual-free");
+    use_tool(&mut h, &probe, spork_session::Tool::Guide);
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Position (mm)")
+        .focus();
+    h.run_steps(1);
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Position (mm)")
+        .type_text("50");
+    h.run_steps(2);
+    h.get_by_label("Add").click();
+    h.run_steps(4);
+    guide_steps(&probe);
+    let guides = guides_sent(&probe);
+    assert_eq!(guides.len(), 3);
+    // The ruler starts at the bottom left corner of the sheet, so 50 mm is 50 mm from the left.
+    assert!(
+        (guides[2].position.to_pt() - spork_geom::Length::mm(50.0).to_pt()).abs() < 1e-3,
+        "{:?}",
+        guides[2]
+    );
+}
+
+#[test]
+fn a_position_that_is_no_length_adds_nothing() {
+    let (mut h, probe) = shown("manual-free");
+    use_tool(&mut h, &probe, spork_session::Tool::Guide);
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Position (mm)")
+        .focus();
+    h.run_steps(1);
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Position (mm)")
+        .type_text("abc");
+    h.run_steps(2);
+    h.get_by_label("Add").click();
+    h.run_steps(4);
+    assert!(probe.requests().is_empty(), "{:?}", probe.requests());
+    assert!(h.query_by_label("Not a length").is_some());
+}
+
+#[test]
+fn lock_all_and_delete_all_change_the_guides_in_one_step() {
+    let (mut h, probe) = shown("manual-free");
+    use_tool(&mut h, &probe, spork_session::Tool::Guide);
+    h.get_by_label("Lock all").click();
+    h.run_steps(4);
+    guide_steps(&probe);
+    assert!(guides_sent(&probe).iter().all(|g| g.locked));
+    probe.clear();
+    h.get_by_label("Delete all").click();
+    h.run_steps(4);
+    guide_steps(&probe);
+    assert!(guides_sent(&probe).is_empty());
+}
+
+/// The recording of `manual-free` with all guides of its layout locked or not.
+fn guides_locked(locked: bool) -> Recording {
+    let mut rec = recording_with_layout("manual-free");
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::Layout { layout },
+            ..
+        }) = &mut exchange.result
+        {
+            for guide in &mut layout.guides {
+                guide.locked = locked;
+            }
+        }
+    }
+    rec
+}
+
+#[test]
+fn a_locked_guide_cannot_be_dragged() {
+    // The same drag on the vertical guide at 115 mm, near the top edge where no slot lies.
+    for (locked, begins) in [(false, true), (true, false)] {
+        let (mut h, probe) = rig_on(guides_locked(locked), Lang::En, Settings::default());
+        h.run_steps(8);
+        probe.clear();
+        let paper = paper_of(&h);
+        let x = spork_geom::Length::mm(115.0).to_pt();
+        let from = at(&h, Point::new(paper.x0 + x, paper.y1 - 4.0));
+        drag(&mut h, from, from + egui::vec2(-40.0, 0.0), 3);
+        assert_eq!(
+            steps(&probe).contains(&"begin"),
+            begins,
+            "locked: {locked}: {:?}",
+            probe.requests()
+        );
+    }
+}
+
+#[test]
+fn the_hand_pans_and_sends_nothing() {
+    let (mut h, probe) = shown("manual-free");
+    use_tool(&mut h, &probe, spork_session::Tool::Hand);
+    let before = canvas(&h).viewport.expect("a viewport");
+    let from = centre_of_slot(&h, 0);
+    drag(&mut h, from, from + egui::vec2(50.0, 20.0), 3);
+    let after = canvas(&h).viewport.expect("a viewport");
+    assert_ne!(before.pan, after.pan);
+    assert!(probe.requests().is_empty(), "{:?}", probe.requests());
+}
+
+#[test]
+fn the_space_bar_is_the_hand_for_one_gesture_whatever_the_tool() {
+    let (mut h, probe) = shown("manual-free");
+    let before = canvas(&h).viewport.expect("a viewport");
+    let from = centre_of_slot(&h, 0);
+    h.event(Event::Key {
+        key: egui::Key::Space,
+        physical_key: Some(egui::Key::Space),
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    });
+    h.step();
+    drag(&mut h, from, from + egui::vec2(50.0, 20.0), 3);
+    let after = canvas(&h).viewport.expect("a viewport");
+    assert_ne!(before.pan, after.pan);
+    // The slot under the pointer was not selected or moved.
+    assert!(probe.requests().is_empty(), "{:?}", probe.requests());
+}
+
+#[test]
+fn the_zoom_tool_zooms_in_on_a_click_and_out_with_alt() {
+    let (mut h, probe) = shown("manual-free");
+    use_tool(&mut h, &probe, spork_session::Tool::Zoom);
+    let z0 = canvas(&h).viewport.expect("a viewport").zoom;
+    let click = centre_of_slot(&h, 0);
+    press(&mut h, click, Modifiers::NONE);
+    release(&mut h, click, Modifiers::NONE);
+    let z1 = canvas(&h).viewport.expect("a viewport").zoom;
+    assert!(z1 > z0, "{z0} {z1}");
+    press(&mut h, click, Modifiers::ALT);
+    release(&mut h, click, Modifiers::ALT);
+    let z2 = canvas(&h).viewport.expect("a viewport").zoom;
+    assert!(z2 < z1, "{z1} {z2}");
+    assert!(probe.requests().is_empty(), "{:?}", probe.requests());
+}
+
+#[test]
+fn the_measure_tool_shows_the_distance_and_sends_nothing() {
+    let (mut h, probe) = shown("manual-free");
+    use_tool(&mut h, &probe, spork_session::Tool::Measure);
+    let paper = paper_of(&h);
+    let from = at(&h, Point::new(paper.x0 + 100.0, paper.y0 + 100.0));
+    let to = at(
+        &h,
+        Point::new(paper.x0 + 100.0 + 2.834_645_67 * 50.0, paper.y0 + 100.0),
+    );
+    drag(&mut h, from, to, 3);
+    let measure = h.state().canvas.measure.expect("a measurement");
+    // About 50 mm across (the ends may snap to something near).
+    assert!((measure.dx.abs() - 50.0).abs() < 5.0, "{measure:?}");
+    assert!(probe.requests().is_empty(), "{:?}", probe.requests());
+    // The options show it in the unit of the window.
+    assert!(h.query_by_label_contains("length").is_some());
+}

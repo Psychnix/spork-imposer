@@ -222,6 +222,8 @@ pub const IMPLEMENTED: &[&str] = &[
     "view.zoom_out",
     "view.zoom_fit",
     "view.zoom_100",
+    "view.guides.lock",
+    "view.guides.clear",
     "view.zoom_selection",
 ];
 

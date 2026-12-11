@@ -55,6 +55,10 @@ pub enum Out {
     Run(Invocation),
     /// Send a request to the session.
     Request(Box<Request>),
+    /// Send a request of a gesture: when the session refuses it, the gesture is told.
+    Tracked(Box<canvas::gestures::Tracked>),
+    /// Change what an option of a tool holds in the window of the active document.
+    Window(canvas::Edit),
     /// Show the sheet a page is placed on: asks the session where it is (`locate_pages`) and
     /// shows the first place.
     Locate(DocId, spork_model::PageId),
@@ -194,6 +198,7 @@ pub(super) fn asked(asks: canvas::Asks, out: &mut Vec<Out>) {
             .into_iter()
             .map(|request| Out::Request(Box::new(request))),
     );
+    out.extend(asks.tracked.into_iter().map(|t| Out::Tracked(Box::new(t))));
     out.extend(
         asks.locate
             .into_iter()
@@ -324,6 +329,8 @@ pub struct CanvasStatus {
     pub zoom: Option<f32>,
     /// What the window of the active document shows: the menus read their check marks here.
     pub view: WindowView,
+    /// The last measurement of the tool Measure in that window.
+    pub measure: Option<spork_canvas::Measure>,
     /// Page images cannot be shown: no render worker or no PDFium (`canvas-render-unavailable`).
     pub images_unavailable: bool,
 }
@@ -433,7 +440,11 @@ impl Shell {
             os,
             palette: Palette::default(),
             toasts: Toasts::default(),
-            tool_options: OptionsHost::default(),
+            tool_options: {
+                let mut host = OptionsHost::default();
+                canvas::options::install(&mut host);
+                host
+            },
             active: None,
             tab_order: Vec::new(),
             workspaces,
@@ -684,6 +695,11 @@ impl Shell {
         asked(std::mem::take(&mut host.asks), &mut out);
         self.canvas.cursor = status.as_ref().and_then(|s| s.cursor);
         self.canvas.zoom = status.as_ref().and_then(|s| s.zoom);
+        self.canvas.hint = status
+            .as_ref()
+            .and_then(|s| s.hint)
+            .map(|hint| self.texts.get(hint.key()));
+        self.canvas.measure = status.as_ref().and_then(|s| s.measure);
         self.canvas.images_unavailable = status.is_some_and(|s| s.images_unavailable);
         self.areas = drawn.areas;
         if let Some((from, to)) = drawn.fitted {
@@ -1042,6 +1058,20 @@ impl Shell {
             Out::Request(request) => {
                 self.connection.send(*request);
             }
+            Out::Tracked(tracked) => {
+                let canvas::gestures::Tracked { request, refusals } = *tracked;
+                let sent = request.clone();
+                self.connection.request(request, move |_, result| {
+                    if let Err(error) = result {
+                        refusals.push(sent, error);
+                    }
+                });
+            }
+            Out::Window(edit) => {
+                if let Some(doc) = self.active {
+                    self.canvas_of(doc).edit(edit);
+                }
+            }
             Out::Search(text) => {
                 self.palette.open_with(&text);
                 self.show_overlays_in(ctx);
@@ -1346,7 +1376,7 @@ impl Shell {
     fn sync_canvas_view(&mut self) {
         let view = self
             .active
-            .map(|doc| self.canvas_of(doc).view)
+            .map(|doc| self.canvas_of(doc).view.clone())
             .unwrap_or_default();
         self.canvas.view = view;
     }
@@ -1766,6 +1796,8 @@ pub use other_windows::Plan;
 mod canvas_tests;
 #[cfg(test)]
 mod dock_tests;
+#[cfg(test)]
+mod gesture_tests;
 #[cfg(test)]
 mod settings_tests;
 #[cfg(test)]

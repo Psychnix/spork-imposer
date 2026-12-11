@@ -45,6 +45,8 @@ pub struct Asks {
     pub calls: Vec<Invocation>,
     /// Requests to the session.
     pub requests: Vec<Request>,
+    /// Requests of a gesture: their refusal goes back to it.
+    pub tracked: Vec<super::gestures::Tracked>,
     /// Pages to show the sheet of (`locate_pages`, then `update_view show`).
     pub locate: Vec<(DocId, spork_model::PageId)>,
 }
