@@ -17,7 +17,7 @@ use spork_session::{
 
 use super::*;
 
-fn recording(name: &str) -> Recording {
+pub(super) fn recording(name: &str) -> Recording {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../fixtures/mock-session")
         .join(format!("{name}.json"));
@@ -26,7 +26,7 @@ fn recording(name: &str) -> Recording {
 }
 
 /// A document of the list of documents.
-fn doc(n: u64, path: Option<&str>, dirty: bool, read_only: bool) -> Value {
+pub(super) fn doc(n: u64, path: Option<&str>, dirty: bool, read_only: bool) -> Value {
     json!({
         "doc": n,
         "job_id": "00000000-0000-0000-0000-000050000009",
@@ -44,7 +44,17 @@ fn shell_with(name: &str, docs: &[Value], lang: Lang) -> Shell {
     shell_from(recording(name), docs, lang)
 }
 
-fn shell_from(mut rec: Recording, docs: &[Value], lang: Lang) -> Shell {
+fn shell_from(rec: Recording, docs: &[Value], lang: Lang) -> Shell {
+    shell_in(rec, docs, lang, None)
+}
+
+/// The same with a configuration folder, where the workspaces are kept.
+pub(super) fn shell_in(
+    mut rec: Recording,
+    docs: &[Value],
+    lang: Lang,
+    config: Option<&Path>,
+) -> Shell {
     rec.exchanges
         .retain(|e| !matches!(e.request, Request::ListDocuments | Request::ListTasks));
     let documents: Vec<DocumentInfo> = docs
@@ -63,7 +73,12 @@ fn shell_from(mut rec: Recording, docs: &[Value], lang: Lang) -> Shell {
     });
     let mut connection = Connection::new(Box::new(MockSession::new(rec)), Instant::now());
     connection.bootstrap();
-    Shell::new(connection, Texts::new(lang), None, Os::Linux)
+    Shell::new(
+        connection,
+        Texts::new(lang),
+        config.map(Path::to_path_buf),
+        Os::Linux,
+    )
 }
 
 /// The recording of `name` plus the answer for the layout slice of its first layout, which the
@@ -104,7 +119,7 @@ fn recording_with_layout(name: &str) -> Recording {
     rec
 }
 
-fn booklet(lang: Lang) -> Shell {
+pub(super) fn booklet(lang: Lang) -> Shell {
     shell_with(
         "booklet-saddle-16",
         &[doc(1, Some("/jobs/booklet.spork"), false, false)],
@@ -113,11 +128,11 @@ fn booklet(lang: Lang) -> Shell {
 }
 
 /// A session without documents.
-fn nothing(lang: Lang) -> Shell {
+pub(super) fn nothing(lang: Lang) -> Shell {
     shell_with("empty", &[], lang)
 }
 
-fn harness(shell: Shell, size: Vec2) -> Harness<'static, Shell> {
+pub(super) fn harness(shell: Shell, size: Vec2) -> Harness<'static, Shell> {
     let mut h = Harness::builder()
         .with_size(size)
         .with_context_setup(design::fonts::install)
@@ -126,12 +141,30 @@ fn harness(shell: Shell, size: Vec2) -> Harness<'static, Shell> {
     h
 }
 
-fn wide() -> Vec2 {
+pub(super) fn wide() -> Vec2 {
     Vec2::new(1440.0, 900.0)
 }
 
-fn toggled(h: &Harness<'static, Shell>, role: Role, label: &str) -> Option<Toggled> {
+pub(super) fn toggled(h: &Harness<'static, Shell>, role: Role, label: &str) -> Option<Toggled> {
     h.get_by_role_and_label(role, label)
+        .accesskit_node()
+        .toggled()
+}
+
+/// The tab list of the workspaces: the docks have tabs of their own, with the names of panels
+/// that are also the names of workspaces ("Pages", "Marks", "Output").
+pub(super) fn workspace_list<'h>(h: &'h Harness<'static, Shell>) -> egui_kittest::Node<'h> {
+    let name = match h.state().texts().lang() {
+        Lang::De => "Arbeitsbereiche",
+        Lang::En => "Workspaces",
+    };
+    h.get_by_role_and_label(Role::TabList, name)
+}
+
+/// Whether the tab of a workspace is the selected one.
+pub(super) fn workspace_toggled(h: &Harness<'static, Shell>, label: &str) -> Option<Toggled> {
+    workspace_list(h)
+        .get_by_role_and_label(Role::Tab, label)
         .accesskit_node()
         .toggled()
 }
@@ -139,25 +172,29 @@ fn toggled(h: &Harness<'static, Shell>, role: Role, label: &str) -> Option<Toggl
 #[test]
 fn without_a_document_only_the_start_workspace_can_be_chosen() {
     let h = harness(nothing(Lang::En), wide());
-    let tabs = h.query_all_by_role(Role::Tab).collect::<Vec<_>>();
+    let list = workspace_list(&h);
+    let tabs = list.query_all_by_role(Role::Tab).collect::<Vec<_>>();
     assert_eq!(tabs.len(), 7, "seven workspaces and no document");
     for tab in &tabs {
         let node = tab.accesskit_node();
         let label = node.label().unwrap_or_default();
         assert_eq!(node.is_disabled(), label != "Start", "{label}");
     }
-    assert_eq!(toggled(&h, Role::Tab, "Start"), Some(Toggled::True));
+    assert_eq!(workspace_toggled(&h, "Start"), Some(Toggled::True));
     assert_eq!(h.state().active(), None);
 }
 
 #[test]
 fn a_document_gets_a_tab_and_opens_in_the_impose_workspace() {
     let h = harness(booklet(Lang::En), wide());
-    assert_eq!(toggled(&h, Role::Tab, "Impose"), Some(Toggled::True));
-    assert_eq!(toggled(&h, Role::Tab, "Start"), Some(Toggled::False));
+    assert_eq!(workspace_toggled(&h, "Impose"), Some(Toggled::True));
+    assert_eq!(workspace_toggled(&h, "Start"), Some(Toggled::False));
     // The name is the file name without its extension; one tab besides the seven workspaces.
     assert_eq!(toggled(&h, Role::Tab, "booklet"), Some(Toggled::True));
-    assert_eq!(h.query_all_by_role(Role::Tab).count(), 8);
+    assert_eq!(workspace_list(&h).query_all_by_role(Role::Tab).count(), 7);
+    let jobs = h.state().texts().get("ui-documents");
+    let jobs = h.get_by_role_and_label(Role::TabList, &jobs);
+    assert_eq!(jobs.query_all_by_role(Role::Tab).count(), 1);
 }
 
 #[test]
@@ -185,20 +222,20 @@ fn every_document_keeps_its_own_workspace() {
         &Invocation::with("window.workspace", json!({ "id": "marks" })),
     );
     h.run_steps(3);
-    assert_eq!(toggled(&h, Role::Tab, "Marks"), Some(Toggled::True));
+    assert_eq!(workspace_toggled(&h, "Marks"), Some(Toggled::True));
     h.get_by_role_and_label(Role::Tab, "two").click();
     h.run_steps(3);
     assert_eq!(h.state().active(), Some(DocId(2)));
-    assert_eq!(toggled(&h, Role::Tab, "Impose"), Some(Toggled::True));
+    assert_eq!(workspace_toggled(&h, "Impose"), Some(Toggled::True));
     h.get_by_role_and_label(Role::Tab, "one").click();
     h.run_steps(3);
-    assert_eq!(toggled(&h, Role::Tab, "Marks"), Some(Toggled::True));
+    assert_eq!(workspace_toggled(&h, "Marks"), Some(Toggled::True));
 }
 
 #[test]
 fn the_german_interface_uses_the_german_names() {
     let h = harness(booklet(Lang::De), wide());
-    assert_eq!(toggled(&h, Role::Tab, "Ausschießen"), Some(Toggled::True));
+    assert_eq!(workspace_toggled(&h, "Ausschießen"), Some(Toggled::True));
     h.get_by_role_and_label(Role::Button, "Rückgängig");
 }
 
@@ -792,7 +829,11 @@ fn wheel_down(h: &mut Harness<'static, Shell>) {
 #[test]
 fn every_file_of_a_task_can_be_reached_in_the_task_panel() {
     let docs = [doc(1, Some("/jobs/booklet.spork"), false, false)];
-    let mut h = harness(shell_with("export", &docs, Lang::En), wide());
+    // The bottom dock takes a share of the height: a tall window shows the five rows.
+    let mut h = harness(
+        shell_with("export", &docs, Lang::En),
+        Vec2::new(1440.0, 2400.0),
+    );
     let spec: TaskSpec =
         serde_json::from_value(json!({"kind": "export", "doc": 1, "dir": "/export/ausgabe"}))
             .expect("a task");

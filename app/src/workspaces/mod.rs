@@ -1,7 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The workspaces of the shell (spec `shell.md` 4). M7c knows the seven standard workspaces by
-//! id and title; their dock layouts, saving, resetting and managing come with M7d.
+//! The workspaces of the shell (spec `shell.md` 3 and 4): the standard workspaces and their dock
+//! layouts ([`defaults`]), the file format ([`model`]), the files of the user ([`store`]) and the
+//! dock itself ([`dock`]).
+
+pub mod defaults;
+pub mod dock;
+pub mod model;
+pub mod store;
+
+pub use store::{Entry, Note, Workspaces};
 
 /// A standard workspace.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

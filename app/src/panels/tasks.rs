@@ -8,6 +8,7 @@
 use egui::{Frame, Key, Margin, Role, Sense, Stroke, Ui, WidgetInfo};
 use spork_session::TaskId;
 
+use super::PanelId;
 use crate::design::semibold_font;
 use crate::design::tokens::{radius, size, space};
 use crate::session::{Task, TaskStatus};
@@ -66,7 +67,7 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     let t = env.t;
     ui.horizontal(|ui| {
         ui.label(
-            egui::RichText::new(env.texts.get("panel-tasks"))
+            egui::RichText::new(env.texts.get(&PanelId::Tasks.title_key()))
                 .font(semibold_font(size::LG))
                 .color(t.text_primary),
         );

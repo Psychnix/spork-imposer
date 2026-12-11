@@ -13,7 +13,7 @@ use super::chrome::{Env, Out};
 use crate::commands::invocation::Invocation;
 use crate::design::icons::{self, Icon};
 use crate::design::tokens::{chrome, radius, size, space};
-use crate::panels;
+use crate::panels::{self, PanelId};
 
 /// Width of the icon of a field and the gap after it.
 const ICON: f32 = 14.0;
@@ -209,8 +209,8 @@ fn fields(env: &Env<'_>) -> Vec<Field> {
                 full: parts.clone(),
                 short: parts,
                 name,
-                click: panels::IDS
-                    .contains(&"issues")
+                click: PanelId::Issues
+                    .implemented()
                     .then(|| Invocation::with("window.panel", json!({ "panel": "issues" }))),
             });
         }
@@ -377,12 +377,19 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
                     draw(ui, env, field, parts, &font, out);
                 }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    if let Some(hint) = &env.canvas.hint {
+                    // While the docks are hidden the way back is what the hint says.
+                    let (hint, colour) = if env.focus_mode {
+                        (
+                            Some(env.texts.get("ui-focus-mode-hint")),
+                            env.t.text_primary,
+                        )
+                    } else {
+                        (env.canvas.hint.clone(), env.t.text_secondary)
+                    };
+                    if let Some(hint) = hint {
                         ui.add(
                             egui::Label::new(
-                                egui::RichText::new(hint)
-                                    .font(font.clone())
-                                    .color(env.t.text_secondary),
+                                egui::RichText::new(hint).font(font.clone()).color(colour),
                             )
                             .truncate(),
                         );

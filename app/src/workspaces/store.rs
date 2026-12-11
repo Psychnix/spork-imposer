@@ -1,0 +1,658 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! All workspaces of the user (spec `shell.md` 4): the seven standard ones, the ones the user
+//! saved, their order, and the files in `<config>/workspaces/`.
+//!
+//! A change of a layout is written one second after the last change, through a temporary file.
+//! A file that cannot be read is ignored and never overwritten before the user changes that
+//! workspace.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+
+use super::dock;
+use super::model::{ReadError, Workspace};
+use super::{STANDARD, defaults, standard};
+use crate::texts::Texts;
+
+/// How long after the last change a layout is written.
+pub const SAVE_DELAY: Duration = Duration::from_secs(1);
+
+/// The file with the order and the hidden workspaces.
+const ORDER_FILE: &str = "order.json";
+
+/// A workspace as the rows, menus and the palette list it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Entry {
+    /// The id.
+    pub id: String,
+    /// The title in the language of the interface.
+    pub title: String,
+}
+
+/// Something the user should be told about what happened to the files.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Note {
+    /// Panels that no longer exist were removed from a workspace.
+    UnknownPanel(String),
+    /// A file could not be read; the standard layout holds.
+    Unreadable(String),
+    /// A file could not be written.
+    SaveFailed(String),
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct OrderFile {
+    #[serde(default)]
+    order: Vec<String>,
+    #[serde(default)]
+    hidden: Vec<String>,
+}
+
+/// The workspaces and their files.
+#[derive(Debug)]
+pub struct Workspaces {
+    dir: Option<PathBuf>,
+    items: Vec<Workspace>,
+    order: Vec<String>,
+    hidden: Vec<String>,
+    /// The fingerprint of every workspace when it was last seen, to find changes.
+    seen: BTreeMap<String, u64>,
+    /// Workspaces whose layout changed, and when.
+    dirty: BTreeMap<String, Instant>,
+    notes: Vec<Note>,
+}
+
+impl Workspaces {
+    /// The standard workspaces only, without a folder: nothing is read or written.
+    #[must_use]
+    pub fn standard_only() -> Self {
+        Self::from_items(None, defaults::all(), OrderFile::default(), Vec::new())
+    }
+
+    /// The workspaces in `dir` (`<config>/workspaces`): the standard ones, with the changes of
+    /// the user from their files, and the workspaces of the user.
+    #[must_use]
+    pub fn load(dir: &Path) -> Self {
+        let mut notes = Vec::new();
+        let mut items = defaults::all();
+        let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
+            .map(|entries| {
+                entries
+                    .filter_map(Result::ok)
+                    .map(|e| e.path())
+                    .filter(|p| {
+                        p.extension().is_some_and(|e| e == "json")
+                            && p.file_name().is_some_and(|n| n != ORDER_FILE)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        files.sort();
+        for path in files {
+            let name = path
+                .file_name()
+                .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+            let read = std::fs::read_to_string(&path)
+                .map_err(|e| ReadError::Unreadable(e.to_string()))
+                .and_then(|text| Workspace::from_json(&text));
+            match read {
+                Ok((mut workspace, findings)) => {
+                    for panel in findings.unknown {
+                        notes.push(Note::UnknownPanel(panel));
+                    }
+                    if let Some(slot) = items.iter_mut().find(|w| w.id == workspace.id) {
+                        // A standard workspace keeps its compiled main panel and the layout to
+                        // go back to; the file holds the user's change.
+                        if slot.builtin {
+                            workspace.builtin = true;
+                            workspace.name = None;
+                            workspace.main = slot.main;
+                            workspace.default_dock = slot.default_dock.clone();
+                            super::model::normalize(&mut workspace.dock, workspace.main);
+                        }
+                        *slot = workspace;
+                    } else if !workspace.id.is_empty() {
+                        workspace.builtin = false;
+                        items.push(workspace);
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!("workspace {name}: {error:?}");
+                    notes.push(Note::Unreadable(name));
+                }
+            }
+        }
+        let order = std::fs::read_to_string(dir.join(ORDER_FILE))
+            .ok()
+            .and_then(|text| serde_json::from_str::<OrderFile>(&text).ok())
+            .unwrap_or_default();
+        Self::from_items(Some(dir.to_owned()), items, order, notes)
+    }
+
+    fn from_items(
+        dir: Option<PathBuf>,
+        items: Vec<Workspace>,
+        order: OrderFile,
+        notes: Vec<Note>,
+    ) -> Self {
+        let seen = items
+            .iter()
+            .map(|w| (w.id.clone(), w.fingerprint()))
+            .collect();
+        Self {
+            dir,
+            items,
+            order: order.order,
+            hidden: order.hidden,
+            seen,
+            dirty: BTreeMap::new(),
+            notes,
+        }
+    }
+
+    /// The visible workspaces in the order of the user: first the ones in `order.json` that
+    /// exist, then the others in the order of loading.
+    #[must_use]
+    pub fn entries(&self, texts: &Texts) -> Vec<Entry> {
+        let mut ids: Vec<&str> = Vec::new();
+        for id in &self.order {
+            if self.contains(id) && !ids.contains(&id.as_str()) {
+                ids.push(id);
+            }
+        }
+        for workspace in &self.items {
+            if !ids.contains(&workspace.id.as_str()) {
+                ids.push(&workspace.id);
+            }
+        }
+        ids.into_iter()
+            .filter(|id| !self.hidden.iter().any(|h| h == id))
+            .filter_map(|id| {
+                let workspace = self.get(id)?;
+                Some(Entry {
+                    id: workspace.id.clone(),
+                    title: self.title_of(workspace, texts),
+                })
+            })
+            .collect()
+    }
+
+    /// The title of a workspace: the name the user gave it, or the text of a standard one.
+    #[must_use]
+    pub fn title_of(&self, workspace: &Workspace, texts: &Texts) -> String {
+        match (&workspace.name, standard(&workspace.id)) {
+            (Some(name), _) => name.clone(),
+            (None, Some(standard)) => texts.get(standard.title),
+            (None, None) => workspace.id.clone(),
+        }
+    }
+
+    /// The workspace with this id.
+    #[must_use]
+    pub fn get(&self, id: &str) -> Option<&Workspace> {
+        self.items.iter().find(|w| w.id == id)
+    }
+
+    /// The workspace with this id, for changing its layout.
+    pub fn get_mut(&mut self, id: &str) -> Option<&mut Workspace> {
+        self.items.iter_mut().find(|w| w.id == id)
+    }
+
+    /// Whether a workspace has this id.
+    #[must_use]
+    pub fn contains(&self, id: &str) -> bool {
+        self.get(id).is_some()
+    }
+
+    /// The things to tell the user, once.
+    pub fn take_notes(&mut self) -> Vec<Note> {
+        std::mem::take(&mut self.notes)
+    }
+
+    /// Looks for layouts that changed since the last look and starts their one second. Call it
+    /// once a frame.
+    pub fn track(&mut self, now: Instant) {
+        for workspace in &self.items {
+            let print = workspace.fingerprint();
+            let before = self.seen.insert(workspace.id.clone(), print);
+            if before != Some(print) {
+                self.dirty.insert(workspace.id.clone(), now);
+            }
+        }
+    }
+
+    /// The dock fitted the layout of a workspace to the size of the window (`from` and `to` are
+    /// its fingerprints before and after): that is no change of the user, so it is not saved.
+    /// When anything else changed the layout since the last look, the fitted layout is saved
+    /// with it.
+    pub fn accept(&mut self, id: &str, from: u64, to: u64) {
+        if let Some(seen) = self.seen.get_mut(id)
+            && *seen == from
+        {
+            *seen = to;
+        }
+    }
+
+    /// Writes the layouts whose second is over. Returns how long until the next one is due, so
+    /// the shell can ask for a frame then.
+    pub fn flush(&mut self, now: Instant) -> Option<Duration> {
+        let due: Vec<String> = self
+            .dirty
+            .iter()
+            .filter(|(_, at)| now.saturating_duration_since(**at) >= SAVE_DELAY)
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in due {
+            self.dirty.remove(&id);
+            self.write(&id);
+        }
+        self.dirty
+            .values()
+            .map(|at| SAVE_DELAY.saturating_sub(now.saturating_duration_since(*at)))
+            .min()
+    }
+
+    /// Writes everything that is still waiting (when the program ends).
+    pub fn flush_all(&mut self) {
+        let ids: Vec<String> = std::mem::take(&mut self.dirty).into_keys().collect();
+        for id in ids {
+            self.write(&id);
+        }
+    }
+
+    fn path(&self, id: &str) -> Option<PathBuf> {
+        // The id becomes a file name: only the characters of the ids we make.
+        let plain = !id.is_empty()
+            && id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+        plain
+            .then(|| self.dir.as_ref().map(|d| d.join(format!("{id}.json"))))
+            .flatten()
+    }
+
+    fn write(&mut self, id: &str) {
+        let (Some(path), Some(workspace)) = (self.path(id), self.get(id)) else {
+            return;
+        };
+        let text = workspace.to_json();
+        if let Err(error) = write_atomic(&path, &text) {
+            tracing::warn!("workspace {id}: {error}");
+            self.notes.push(Note::SaveFailed(id.to_owned()));
+        }
+    }
+
+    /// A name for a copy of the workspace `from`: "<name> 2", then 3 and so on.
+    #[must_use]
+    pub fn suggest_name(&self, from: &str, texts: &Texts) -> String {
+        let base = self
+            .get(from)
+            .map_or_else(|| from.to_owned(), |w| self.title_of(w, texts));
+        let titles: Vec<String> = self.entries(texts).into_iter().map(|e| e.title).collect();
+        (2..)
+            .map(|n| format!("{base} {n}"))
+            .find(|name| !titles.contains(name))
+            .unwrap_or(base)
+    }
+
+    /// Saves the layout of `from` as a workspace of its own named `name`, with a new id. The
+    /// layout becomes its layout to go back to. Returns the new id.
+    pub fn save_as(&mut self, from: &str, name: &str) -> Option<String> {
+        let name = name.trim();
+        if name.is_empty() {
+            return None;
+        }
+        let source = self.get(from)?;
+        let id = format!("user-{}", uuid::Uuid::now_v7());
+        let copy = Workspace {
+            id: id.clone(),
+            name: Some(name.to_owned()),
+            builtin: false,
+            main: source.main,
+            dock: source.dock.clone(),
+            // A panel that is in a window now is part of the layout to go back to, or "Reset"
+            // would close it for good.
+            default_dock: dock::with_windows_docked(source),
+            windows: source.windows.clone(),
+            tool_options: source.tool_options,
+        };
+        self.seen.insert(id.clone(), copy.fingerprint());
+        self.items.push(copy);
+        self.order = self.visible_ids();
+        self.order.push(id.clone());
+        self.write(&id);
+        self.write_order();
+        Some(id)
+    }
+
+    /// Puts a workspace back to its layout to go back to. The popouts close; the file of a
+    /// standard workspace is deleted.
+    pub fn reset(&mut self, id: &str) {
+        let Some(workspace) = self.get_mut(id) else {
+            return;
+        };
+        workspace.dock = workspace.default_dock.clone();
+        workspace.windows.clear();
+        workspace.tool_options = true;
+        let (builtin, print) = (workspace.builtin, workspace.fingerprint());
+        self.seen.insert(id.to_owned(), print);
+        if builtin {
+            self.dirty.remove(id);
+            if let Some(path) = self.path(id) {
+                match std::fs::remove_file(&path) {
+                    Ok(()) => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => {
+                        tracing::warn!("workspace {id}: {e}");
+                        self.notes.push(Note::SaveFailed(id.to_owned()));
+                    }
+                }
+            }
+        } else {
+            self.write(id);
+            self.dirty.remove(id);
+        }
+    }
+
+    fn visible_ids(&self) -> Vec<String> {
+        let mut ids: Vec<String> = self
+            .order
+            .iter()
+            .filter(|id| self.contains(id))
+            .cloned()
+            .collect();
+        for workspace in &self.items {
+            if !ids.contains(&workspace.id) {
+                ids.push(workspace.id.clone());
+            }
+        }
+        ids
+    }
+
+    /// Sets the order and the hidden workspaces and writes `order.json`.
+    pub fn set_order(&mut self, order: Vec<String>, hidden: Vec<String>) {
+        self.order = order;
+        self.hidden = hidden;
+        self.write_order();
+    }
+
+    fn write_order(&mut self) {
+        let Some(dir) = self.dir.clone() else {
+            return;
+        };
+        let file = OrderFile {
+            order: self.order.clone(),
+            hidden: self.hidden.clone(),
+        };
+        let mut text = serde_json::to_string_pretty(&file).expect("plain data");
+        text.push('\n');
+        if let Err(error) = write_atomic(&dir.join(ORDER_FILE), &text) {
+            tracing::warn!("{ORDER_FILE}: {error}");
+            self.notes.push(Note::SaveFailed(ORDER_FILE.to_owned()));
+        }
+    }
+
+    /// The ids of the standard workspaces, for the tests.
+    #[must_use]
+    pub fn standard_ids() -> Vec<&'static str> {
+        STANDARD.iter().map(|w| w.id).collect()
+    }
+}
+
+fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let temporary = path.with_extension("json.tmp");
+    std::fs::write(&temporary, text)?;
+    std::fs::rename(&temporary, path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::panels::PanelId;
+    use spork_i18n::Lang;
+
+    fn texts() -> Texts {
+        Texts::new(Lang::En)
+    }
+
+    fn start() -> Instant {
+        Instant::now()
+    }
+
+    #[test]
+    fn without_files_the_seven_standard_workspaces_hold() {
+        let workspaces = Workspaces::standard_only();
+        let entries = workspaces.entries(&texts());
+        let ids: Vec<_> = entries.iter().map(|e| e.id.as_str()).collect();
+        assert_eq!(ids, Workspaces::standard_ids());
+        assert_eq!(entries[2].title, "Impose");
+    }
+
+    #[test]
+    fn a_change_is_written_one_second_after_the_last_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut workspaces = Workspaces::load(dir.path());
+        let t0 = start();
+        workspaces.track(t0);
+        assert_eq!(workspaces.flush(t0), None, "nothing changed yet");
+        workspaces
+            .get_mut("impose")
+            .unwrap()
+            .dock
+            .retain_tabs(|p| *p != PanelId::Tasks);
+        workspaces.track(t0);
+        let wait = workspaces.flush(t0 + Duration::from_millis(300)).unwrap();
+        assert!(
+            wait <= Duration::from_millis(700) && wait > Duration::ZERO,
+            "{wait:?}"
+        );
+        assert!(!dir.path().join("impose.json").exists());
+        // A second change restarts the second.
+        workspaces
+            .get_mut("impose")
+            .unwrap()
+            .dock
+            .retain_tabs(|p| *p != PanelId::History);
+        workspaces.track(t0 + Duration::from_millis(900));
+        assert!(workspaces.flush(t0 + Duration::from_millis(1100)).is_some());
+        assert!(!dir.path().join("impose.json").exists());
+        assert_eq!(workspaces.flush(t0 + Duration::from_millis(2000)), None);
+        assert!(dir.path().join("impose.json").exists());
+        assert!(!dir.path().join("impose.json.tmp").exists());
+    }
+
+    #[test]
+    fn the_layout_comes_back_after_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut workspaces = Workspaces::load(dir.path());
+        workspaces
+            .get_mut("impose")
+            .unwrap()
+            .dock
+            .retain_tabs(|p| *p != PanelId::Structure);
+        workspaces.track(start());
+        workspaces.flush_all();
+        let again = Workspaces::load(dir.path());
+        let open = again.get("impose").unwrap().open_panels();
+        assert!(!open.contains(&PanelId::Structure));
+        assert!(open.contains(&PanelId::Pages));
+        // The layout to go back to is still the compiled one.
+        let mut back = again;
+        back.reset("impose");
+        assert!(
+            back.get("impose")
+                .unwrap()
+                .open_panels()
+                .contains(&PanelId::Structure)
+        );
+        assert!(
+            !dir.path().join("impose.json").exists(),
+            "the file of a standard workspace goes"
+        );
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_ignored_and_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("marks.json"), "{ not a workspace").unwrap();
+        let mut workspaces = Workspaces::load(dir.path());
+        assert_eq!(
+            workspaces.take_notes(),
+            vec![Note::Unreadable("marks.json".to_owned())]
+        );
+        assert!(
+            workspaces
+                .get("marks")
+                .unwrap()
+                .open_panels()
+                .contains(&PanelId::Marks)
+        );
+        workspaces.track(start());
+        workspaces.flush_all();
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("marks.json")).unwrap(),
+            "{ not a workspace",
+            "nothing changed, so nothing is written over it"
+        );
+    }
+
+    #[test]
+    fn an_unknown_panel_is_removed_and_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut original = Workspaces::load(dir.path());
+        original
+            .get_mut("pages")
+            .unwrap()
+            .dock
+            .retain_tabs(|p| *p != PanelId::Issues);
+        original.track(start());
+        original.flush_all();
+        let path = dir.path().join("pages.json");
+        let text = std::fs::read_to_string(&path)
+            .unwrap()
+            .replace("\"sources\"", "\"old_panel\"");
+        std::fs::write(&path, text).unwrap();
+        let mut again = Workspaces::load(dir.path());
+        assert_eq!(
+            again.take_notes(),
+            vec![Note::UnknownPanel("old_panel".to_owned())]
+        );
+        assert!(
+            !again
+                .get("pages")
+                .unwrap()
+                .open_panels()
+                .contains(&PanelId::Sources)
+        );
+    }
+
+    #[test]
+    fn save_as_makes_a_workspace_of_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut workspaces = Workspaces::load(dir.path());
+        let texts = texts();
+        assert_eq!(workspaces.suggest_name("impose", &texts), "Impose 2");
+        let id = workspaces.save_as("impose", "My layout").unwrap();
+        assert!(id.starts_with("user-"));
+        let entries = workspaces.entries(&texts);
+        assert_eq!(entries.last().unwrap().title, "My layout");
+        assert_eq!(workspaces.suggest_name("impose", &texts), "Impose 2");
+        assert!(dir.path().join(format!("{id}.json")).exists());
+        assert!(dir.path().join("order.json").exists());
+        // It survives a restart, with its layout to go back to.
+        let again = Workspaces::load(dir.path());
+        let copy = again.get(&id).unwrap();
+        assert!(!copy.builtin);
+        assert_eq!(copy.name.as_deref(), Some("My layout"));
+        assert_eq!(
+            copy.fingerprint(),
+            workspaces.get(&id).unwrap().fingerprint()
+        );
+        assert_eq!(again.entries(&texts).last().unwrap().id, id);
+        assert_eq!(workspaces.save_as("impose", "   "), None);
+        assert_eq!(workspaces.save_as("nope", "x"), None);
+    }
+
+    #[test]
+    fn reset_of_a_workspace_of_the_user_goes_back_to_the_saved_layout() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut workspaces = Workspaces::load(dir.path());
+        let id = workspaces.save_as("impose", "Mine").unwrap();
+        workspaces
+            .get_mut(&id)
+            .unwrap()
+            .dock
+            .retain_tabs(|p| *p != PanelId::Inspector);
+        workspaces.reset(&id);
+        let open = workspaces.get(&id).unwrap().open_panels();
+        assert!(open.contains(&PanelId::Inspector));
+        assert!(dir.path().join(format!("{id}.json")).exists());
+    }
+
+    #[test]
+    fn a_panel_in_a_window_when_the_workspace_is_saved_survives_a_reset() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut workspaces = Workspaces::load(dir.path());
+        dock::apply(
+            workspaces.get_mut("impose").unwrap(),
+            dock::Action::Popout(PanelId::Tasks),
+        );
+        let id = workspaces.save_as("impose", "Mine").unwrap();
+        let copy = workspaces.get(&id).unwrap();
+        // The copy still shows the panel in its window, and goes back to it as a tab.
+        assert_eq!(copy.windows.len(), 1);
+        assert!(
+            copy.default_dock
+                .main_surface()
+                .find_tab(&PanelId::Tasks)
+                .is_some()
+        );
+        workspaces.reset(&id);
+        let copy = workspaces.get(&id).unwrap();
+        assert!(copy.windows.is_empty());
+        assert!(copy.open_panels().contains(&PanelId::Tasks));
+        assert!(copy.dock.main_surface().find_tab(&PanelId::Tasks).is_some());
+        // What was written is the whole layout too.
+        let again = Workspaces::load(dir.path());
+        assert!(
+            again
+                .get(&id)
+                .unwrap()
+                .open_panels()
+                .contains(&PanelId::Tasks)
+        );
+    }
+
+    #[test]
+    fn order_and_hidden_workspaces_are_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut workspaces = Workspaces::load(dir.path());
+        let mut order = Workspaces::standard_ids()
+            .iter()
+            .map(|s| (*s).to_owned())
+            .collect::<Vec<_>>();
+        order.reverse();
+        workspaces.set_order(order, vec!["start".to_owned()]);
+        let again = Workspaces::load(dir.path());
+        let ids: Vec<_> = again.entries(&texts()).into_iter().map(|e| e.id).collect();
+        assert_eq!(ids.first().map(String::as_str), Some("automation"));
+        assert!(!ids.contains(&"start".to_owned()));
+        assert_eq!(ids.len(), 6);
+    }
+
+    #[test]
+    fn an_id_never_leaves_the_folder() {
+        let workspaces = Workspaces::load(tempfile::tempdir().unwrap().path());
+        assert!(workspaces.path("../x").is_none());
+        assert!(workspaces.path("a/b").is_none());
+        assert!(workspaces.path("").is_none());
+        assert!(workspaces.path("user-0192").is_some());
+    }
+}
