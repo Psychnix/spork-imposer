@@ -44,6 +44,20 @@ Die Befehle aus M2 bleiben (`set_property`, `add_source`, `remove_source`, `add_
 - `/data` mit einer `DataSource` setzt die Datenquelle, `null` entfernt sie; `/data/...` ändert einzelne Felder. Die Datensätze liest danach erst `open_data` (Abschnitt 8).
 - `/overrides/<art>/<id>` mit dem Asset ohne Art-Hülle (z. B. einem `Paper`, so wie es in `job.overrides` steht) legt eine Kopie eines Presets im Auftrag an oder ersetzt sie; `null` entfernt sie (`NotFound`, wenn es sie nicht gibt). Arten: `presses`, `papers`, `sheet_formats`, `fold_schemes`, `mark_defs`, `mark_sets`, `output_profiles`. Eine Kopie steht immer unter ihrer eigenen ID; ein Wert mit anderer `id`, eine Änderung von `/overrides/<art>/<id>/id` oder eine unbekannte Art scheitern mit `InvalidValue`. Eine Kopie verdeckt das Preset der Bibliothek mit derselben ID (Plan 4.7).
 
+### 4.2a Zuweisen und Tauschen
+Zwei Anfragen setzen die Gesten `Assign` und `Swap` des Canvas (`../canvas.md` 9) um. Beide lesen den Bogen aus dem Ergebnis der Engine (`Placement.logical_page`), planen daraus Befehle und wenden sie in einer Transaktion an: **ein Verlaufsschritt**, auch wenn mehrere Befehle nötig sind (die Revision wächst dabei je Befehl, wie in jeder Transaktion). Antwort `done { revision }`; ändert sich nichts (derselbe Nutzen, gleiche Seiten), bleibt die Revision und es entsteht kein Schritt. Beide nehmen `if_revision` (`stale`).
+- **`assign_pages { doc, layout, sheet, pages, targets, if_revision? }`** (`history-assign-pages`, Argument `count`): die Seiten der Reihe nach auf die Ziele der Reihe nach; überzählige Seiten und Ziele ohne Seite bleiben unberücksichtigt.
+- **`swap_slots { doc, layout, sheet, a, b, if_revision? }`** (`history-swap-slots`): vertauscht, was zwei Nutzen zeigen.
+
+| Layout | Tauschen | Zuweisen |
+|---|---|---|
+| Signaturen, n-fach fortlaufend, Schneiden und Stapeln, Raster mit `sequence` | die beiden Seiten tauschen in `part.pages` (`set_part_pages` je betroffenem Teil des Layouts) | eine Seite aus dem Teil tauscht mit der Seite des Ziels; eine Seite, die nicht im Teil ist, wird vor die Seite des Ziels eingefügt |
+| Raster mit `matrix`, `same_page`, `per_row`, `per_col` | die beiden Zellen der Matrix tauschen; die anderen Muster werden vorher in die Matrix umgewandelt, die dasselbe zeigt (`/generator/front`) | die Zelle des Ziels bekommt den Eintrag der Zelle, die die Seite auf diesem Bogen zeigt; die Matrix gilt für jeden Bogen. Eine Seite, die der Bogen nicht zeigt, geht nicht |
+| Freie Montage | `content` der beiden Nutzen tauschen | `content` des Ziels wird `page` |
+| Sammelformen, Kacheln, variable Daten | – | – |
+
+Es scheitert mit **`assign-impossible`** (Fluent `session-error-assign-impossible`; die technische Meldung nennt den Grund), wenn das Layout es nicht zulässt (Sammelform, Kacheln, variable Daten), der Bogen den Nutzen nicht hat, der Nutzen keine Seite zeigt (Vakat, leer) oder bei Matrix-Layouts und freier Montage die Rückseite gemeint ist; mit `no-such-sheet`, wenn der Bogen fehlt. Die Statusleiste zeigt dann `canvas-hint-assign-impossible`. Nichts ändert sich.
+
 ### 4.3 Transaktionen und „Werte des letzten Schritts“
 Unverändert seit M2 (4.9): `begin_tx { label?, if_revision? }`, `commit_tx`, `cancel_tx`, `replace_last { commands, if_revision? }`. Während einer offenen Transaktion scheitern `undo`, `redo`, `goto_history`, `save` und `close` mit `tx-open`. Eine Transaktion gehört dem Client, der sie begonnen hat; schließt er die Verbindung, bricht die Session sie ab.
 
@@ -60,13 +74,17 @@ Unverändert seit M2 (4.9): `begin_tx { label?, if_revision? }`, `commit_tx`, `c
 | `gang_plans` | Ergebnisse der Sammelformen |
 | `history` | wie `get_history`; als Ausschnitt, damit das Verlauf-Panel denselben Weg nimmt |
 | `records { start, count }` | Datensätze der Datenquelle (Feldnamen und Werte als Text), nur wenn sie geöffnet ist (Abschnitt 8) |
+| `analysis { source }` | `analysis { source, meta, report }`: `SourceMeta` (Seiten mit Boxen, Sonderfarben, Bildangaben) und `PreflightReport` (Schriften, Farben, Ebenen, Verschlüsselung) der Quelle, aus dem Analyse-Cache der Session unter der SHA-256 der Datei. Für Seitenrahmen der Kacheln, die Hover-Karte und das Quellen-Panel. Kennt der Auftrag die Quelle nicht, scheitert die Anfrage mit `command-failed`, wurde die Datei noch nicht analysiert, mit `no-analysis`. Der Ausschnitt gehört zum Auftrag, nicht zum Ergebnis der Engine: er wird nach `job_changed` mit `sources` neu geholt |
 
 ### 5.1 Was sich geändert hat
-- **`job_changed { doc, job_id, revision, changes }`** nennt in `changes` die betroffenen Teile des Auftrags (`meta`, `sources`, `pages`, `page_order`, `products`, `layouts`, `layout_order`, `settings`). `Changes::affects(&Slice)` sagt, ob ein Ausschnitt neu geholt werden muss: `job` bei jeder Änderung, `meta`, `sources`, `products` nach ihrem Feld, `pages` bei geänderten Seiten oder Reihenfolge, `layout { id }` wenn `layouts` die ID nennt, `records` bei `settings` (dazu gehört die Datenquelle), `history` immer; Ausschnitte der Engine nie, sie folgen `imposed_changed`. Abonnements führt der Client: Er hält die Liste seiner sichtbaren Ausschnitte und holt nach jedem Ereignis die betroffenen neu. Die Session führt keine Abonnements.
+- **`job_changed { doc, job_id, revision, changes }`** nennt in `changes` die betroffenen Teile des Auftrags (`meta`, `sources`, `pages`, `page_order`, `products`, `layouts`, `layout_order`, `settings`). `Changes::affects(&Slice)` sagt, ob ein Ausschnitt neu geholt werden muss: `job` bei jeder Änderung, `meta`, `sources` (auch `analysis`), `products` nach ihrem Feld, `pages` bei geänderten Seiten oder Reihenfolge, `layout { id }` wenn `layouts` die ID nennt, `records` bei `settings` (dazu gehört die Datenquelle), `history` immer; Ausschnitte der Engine nie, sie folgen `imposed_changed`. Abonnements führt der Client: Er hält die Liste seiner sichtbaren Ausschnitte und holt nach jedem Ereignis die betroffenen neu. Die Session führt keine Abonnements.
 - **`imposed_changed { doc, revision, layouts, sheets }`** folgt, sobald das Ergebnis der Engine für diese Revision fertig ist (Abschnitt 6). `layouts` nennt die Layouts, deren Bögen sich geändert haben können; `sheets` ist die neue Gesamtzahl der Bögen. Ausschnitte `imposed`, `sheet`, `stats`, `signature_plan`, `cut_plans`, `gang_plans` und `issues` holt der Client erst nach diesem Ereignis neu, nicht schon nach `job_changed`.
 - Ein Ausschnitt aus einer älteren Revision ist nie falsch, nur alt. Das Panel zeigt ihn weiter, bis der neue da ist; nach 300 ms ohne neuen Stand zeigt es den Hinweis „Vorschau wird aktualisiert“ (U9).
 
-### 5.2 Große Aufträge
+### 5.2 Seiten finden
+`locate_pages { doc, pages }` → `page_locations { revision, pages }` fragt für alle sichtbaren Seiten auf einmal, wo sie stehen: je Seite in der gefragten Reihenfolge `{ page, places }` mit `places` = Liste von `{ layout, sheet, slot }` (`sheet` ist der Index im Layout, `slot` der `SlotKey` mit der Seite des Bogens), in Ausgabereihenfolge, Vorderseite vor Rückseite. Die Orte stammen aus `Placement.logical_page` des Ergebnisses der Engine; Seiten, die kein Layout setzt, haben eine leere Liste. Die Session legt die Tabelle beim ersten Aufruf je Revision an (jeder Bogen wird einmal gesetzt, wie bei `issues`) und beantwortet weitere Anfragen derselben Revision daraus. Doppelklick in der Leseansicht springt damit zum ersten Nutzen, das Seiten-Panel zeigt „in Layout X“.
+
+### 5.3 Große Aufträge
 `pages` und `records` liefern höchstens 1.000 Einträge je Anfrage, `imposed` höchstens 5.000 Bögen; mehr verlangt mehrere Anfragen (`start`, `count`). Der Client fordert nur Sichtbares an (virtualisierte Listen).
 
 ## 6. Ergebnis der Engine
@@ -135,6 +153,7 @@ Die Reihenfolge der neuen Auswahl: Bogen, Seite, Nutzen-Index aufsteigend.
 | `export { doc, profile?, dir? }` | `spork impose` als Kindprozess | `files`, `issues`; ohne `dir` neben der Auftragsdatei, ein ungespeicherter Auftrag braucht `dir` (`no-path`) |
 | `export_data { doc, formats, dir }` | `spork export-data` mit den Schaltern der Formate (`jdf`, `xjdf`, `xjdf_zip`, `ppf`, `cut_csv`, `cut_dxf`, `cut_svg`, `cut_plan`, `report`, `report_html`); bei einem Format ist `dir` die Datei | `files` |
 | `export_proof { doc, proof, file }` | `spork export-data --proof-reader|--proof-scheme|--proof-dummy` | `files` |
+| `preview_sheet { doc, layout, sheet }` | `spork impose --sheet N` als Kindprozess für genau einen Bogen (`N` ist die Position des Bogens in der Ausgabe, 1-basiert; die Session ordnet `(layout, sheet)` zu); schreibt nur die PDF, keine Auftragsexporte; Aufträge mit variablen Daten bleiben ausgenommen (die CLI meldet Code 2) | `files` = die eine PDF in einem Ordner der Session (`spork-preview-*`), je Vorschau ein eigener Unterordner; die Ordner entfernt die Session beim Beenden. Ein fehlender Bogen scheitert beim Start mit `no-such-sheet`. Keine Verlaufsänderung, kein Export (`busy` gilt nicht) |
 | `open_data { doc }` | öffnet die Datenquelle des Auftrags (`spork_data::DataSet`); ohne Datenquelle beim Start `no-data` | Ausschnitt `records` verfügbar, die Engine rechnet mit den Datensätzen neu; `result` = `{ fields, records }` |
 - Ein Export schreibt alle Dateien aus einem Auftragsstand (U9). Läuft für ein Dokument schon ein Export (`export`, `export_data`, `export_proof`), scheitert ein zweiter mit `busy`.
 - Für Exporte schreibt die Session den eingefrorenen Auftrag mit eingebetteten Presets, aufgelösten Quell- und Datenpfaden und, falls angegeben, den Einstellungen des Ausgabeprofils in einen temporären Ordner und ruft die CLI mit `--json --no-user-library`, `SOURCE_DATE_EPOCH` aus dem `RenderContext` des Exports, `--user`/`--host` und `--lang` aus den Einstellungen auf. So gibt es genau eine Umsetzung der Ausgabe, und `spork-pdf` bleibt aus der App (ADR-0014).
@@ -186,7 +205,7 @@ Unbekannte Felder in `settings.json` bleiben beim Schreiben erhalten (neuere Ver
 - Aufgezeichnet wird mit festen IDs (`SeededIdGen`) und festem `RenderContext`, damit die Aufzeichnungen auf allen Systemen gleich sind.
 
 ## 12. Fehlercodes
-`no-such-document`, `command-failed`, `tx-open`, `no-tx`, `no-last-step`, `read-only`, `no-path`, `changed-on-disk`, `unsaved`, `load-failed`, `locked`, `io`, neu: `stale` (Revision passt nicht), `busy` (Export läuft schon), `no-such-task`, `no-such-sheet`, `worker-crashed`, `not-recorded` (nur MockSession), `no-such-asset`, `name-taken`, `no-workers`, `no-data`, `template-failed`, `task-failed`, `password-required`. Für jeden Code gibt es `session-error-<code>` in DE und EN.
+`no-such-document`, `command-failed`, `tx-open`, `no-tx`, `no-last-step`, `read-only`, `no-path`, `changed-on-disk`, `unsaved`, `load-failed`, `locked`, `io`, neu: `stale` (Revision passt nicht), `busy` (Export läuft schon), `no-such-task`, `no-such-sheet`, `no-analysis`, `assign-impossible`, `worker-crashed`, `not-recorded` (nur MockSession), `no-such-asset`, `name-taken`, `no-workers`, `no-data`, `template-failed`, `task-failed`, `password-required`. Für jeden Code gibt es `session-error-<code>` in DE und EN.
 
 ## 13. Abnahmetests
 1. **Revision:** Folge aus Befehlen, Transaktion, Undo, Redo, Sprung, Abbruch; nach jedem Schritt ist die Revision um genau 1 gewachsen, wenn sich der Auftrag geändert hat, sonst gleich.

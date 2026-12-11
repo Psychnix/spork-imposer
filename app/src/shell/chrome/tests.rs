@@ -762,6 +762,10 @@ fn task_kinds_are_named_from_the_loaded_texts() {
         task_kind_key(&texts, "add_sources"),
         "task-kind-add-sources"
     );
+    assert_eq!(
+        task_kind_key(&texts, "preview_sheet"),
+        "task-kind-preview-sheet"
+    );
     assert_eq!(task_kind_key(&texts, "no-such-kind"), "task-kind-other");
 }
 

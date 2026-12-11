@@ -125,6 +125,7 @@ task-kind-suggest = Vorschläge berechnen
 task-kind-export-data = Daten exportieren
 task-kind-export-proof = Probedruck exportieren
 task-kind-open-data = Daten öffnen
+task-kind-preview-sheet = Bogenvorschau erzeugen
 task-kind-other = Aufgabe
 ui-keymap-failed = Die Tastenbelegung konnte nicht gelesen werden. Es gilt die Standardbelegung.
 ui-keymap-not-saved = Die Tastenbelegung konnte nicht gespeichert werden. Sie gilt nur, bis das Programm endet.

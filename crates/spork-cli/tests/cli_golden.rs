@@ -399,6 +399,74 @@ fn impose_job() {
 }
 
 #[test]
+fn impose_one_sheet_for_a_preview() {
+    golden(
+        &Case::new(
+            "impose-sheet",
+            &[
+                "--json",
+                "impose",
+                "job.spork",
+                "--sheet",
+                "1",
+                "-o",
+                "out/",
+            ],
+        )
+        .setup(booklet_job()),
+    );
+}
+
+#[test]
+fn impose_a_sheet_the_job_does_not_have_is_exit_code_2() {
+    golden(
+        &Case::new(
+            "impose-sheet-too-large",
+            &[
+                "--json",
+                "impose",
+                "job.spork",
+                "--sheet",
+                "99",
+                "-o",
+                "out/",
+            ],
+        )
+        .setup(booklet_job())
+        .code(2),
+    );
+}
+
+#[test]
+fn impose_the_third_of_many_sheets_for_a_preview() {
+    golden(
+        &Case::new(
+            "impose-sheet-of-many",
+            &[
+                "--json",
+                "impose",
+                "job.spork",
+                "--sheet",
+                "3",
+                "-o",
+                "out/",
+            ],
+        )
+        .setup(vec![
+            Step::Fixture("book-1024.pdf", "src.pdf"),
+            Step::Run(&[
+                "template",
+                "apply",
+                "template.booklet-saddle",
+                "src.pdf",
+                "-o",
+                "job.spork",
+            ]),
+        ]),
+    );
+}
+
+#[test]
 fn impose_template_with_set() {
     golden(
         &Case::new(

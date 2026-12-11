@@ -8,6 +8,7 @@
 //! become one undo step. The [`Session`] holds several documents and answers [`Request`]s.
 
 mod analysis;
+pub mod assign;
 mod cache;
 mod changes;
 mod client;
@@ -33,7 +34,7 @@ pub use client::{
 };
 pub use command::{Command, CommandError, LABEL_KEYS, Label, SpreadSplit};
 pub use document::{DocId, Document, OpenMode, Opened, Saved, SessionError};
-pub use engine::SheetSummary;
+pub use engine::{PageLocations, PagePlace, SheetSummary};
 pub use history::{History, HistoryItem, HistoryLimits};
 pub use lock::{JobLock, LockError, LockInfo};
 pub use output::{OutputError, compose_in_worker, compose_stream_in_worker};

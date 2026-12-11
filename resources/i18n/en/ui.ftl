@@ -125,6 +125,7 @@ task-kind-suggest = Compute suggestions
 task-kind-export-data = Export data
 task-kind-export-proof = Export proof
 task-kind-open-data = Open data
+task-kind-preview-sheet = Create sheet preview
 task-kind-other = Task
 ui-keymap-failed = The keymap file could not be read. The standard keymap is used.
 ui-keymap-not-saved = The keymap could not be saved. It only counts until the program ends.

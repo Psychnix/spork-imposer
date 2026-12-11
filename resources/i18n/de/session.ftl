@@ -62,6 +62,12 @@ history-move-mark = Marke verschoben
 history-guide = Hilfslinien geändert
 history-duplicate-items = Nutzen dupliziert
 history-grid-size = Raster geändert
+history-assign-pages =
+    { $count ->
+        [one] 1 Seite zugewiesen
+       *[other] { $count } Seiten zugewiesen
+    }
+history-swap-slots = Nutzen getauscht
 
 ## Fehler
 
@@ -79,6 +85,8 @@ session-error-locked = Der Auftrag ist an anderer Stelle geöffnet.
 session-error-io = Die Datei kann nicht gelesen oder geschrieben werden.
 session-error-stale = Der Auftrag wurde inzwischen geändert. Bitte die Eingabe am neuen Stand wiederholen.
 session-error-no-such-sheet = Diesen Bogen gibt es nicht mehr.
+session-error-no-analysis = Die Quelle wurde noch nicht analysiert.
+session-error-assign-impossible = Hier lassen sich Seiten nicht zuweisen oder tauschen.
 session-error-busy = Für diesen Auftrag läuft schon ein Export.
 session-error-no-such-task = Diese Aufgabe läuft nicht mehr.
 session-error-worker-crashed = Ein Hilfsprozess ist abgestürzt. Bitte erneut versuchen.

@@ -21,7 +21,7 @@
 Bei mehreren Ursachen gilt die höchste Nummer unter 4 vor 4 nur, wenn kein interner Fehler auftrat.
 
 ## 3 Befehle
-### `spork impose <job.spork | --template T> [inputs…] [-o OUT] [--set k=v …] [--profile P] [--data FILE] [--json]`
+### `spork impose <job.spork | --template T> [inputs…] [-o OUT] [--set k=v …] [--profile P] [--data FILE] [--sheet N] [--json]`
 1. Auftrag laden (`load_job`, Migration) **oder** Vorlage `T` (ID oder Pfad zu `*.spork-template`) instanziieren (Abschnitt 5).
 2. Eingaben: Mit Auftrag ersetzen die Positionsargumente die Quellen der Reihe nach (Anzahl muss passen, sonst Code 2); ohne sie gelten die Pfade im Auftrag (relativ zur Auftragsdatei). Mit Vorlage verteilt deren `input_mapping` die Eingaben auf die Teile.
 3. Jede Quelle analysieren (`analyze_with`), `SourceDoc` aktualisieren (SHA-256, Seitenzahl). Verschlüsselt ohne Passwort → `E_SOURCE_ENCRYPTED`, Code 2. Passwörter nur über `--password-file <datei>` (Zeilen `<dateiname><TAB><passwort>`), nie als Argument.
@@ -30,6 +30,7 @@ Bei mehreren Ursachen gilt die höchste Nummer unter 4 vor 4 nur, wenn kein inte
 6. Planen (`spork_engine::plan`), Meldungen sammeln. Bei Fehlern keine Ausgabe, Code 1.
 7. Ausgabe planen (`plan_output`), Dateinamen aus `OutputSettings.file_name` rendern (Abschnitt 6), komponieren (`compose` bzw. `compose_stream` bei VDP). `-o` ist eine Datei, wenn genau eine Datei entsteht, sonst ein Ordner. Ohne `-o` neben den Auftrag bzw. die erste Eingabe.
 8. Exporte aus `job.exports` (JDF, CIP3, Schnittdaten, Bericht) mitschreiben, wenn dort eingeschaltet, in den Ordner der PDFs. Die Namen kommen aus den Dateinamen-Vorlagen der Einstellungen (Abschnitt 6) mit dem Schlüssel der ersten PDF. CIP3 und SVG schreiben je Bogen bzw. Bogenseite eine Datei; sie nehmen den Namen ohne Endung als Stamm (`<stamm>-L1-S1.ppf`, `<stamm>-L1-S1-front.svg`). Ein Bericht mit der Endung `.html` oder `.htm` wird HTML, sonst PDF. Schnittdaten `pdf_layer` sind keine Datei: Die Komposition zeichnet die Schnittlinien auf eine eigene Ebene der PDF.
+9. `--sheet N` (1-basiert, Position in der Ausgabe) schreibt nur den Bogen `N` als eigene PDF und lässt die Auftragsexporte weg; die Bytes des Bogens sind dieselben wie bei der vollen Ausgabe. Mit variablen Daten ist der Schalter nicht erlaubt, und ein Bogen jenseits der Anzahl ist ein Eingabefehler (Code 2). Die Sitzung nutzt ihn für die Bogenvorschau (`preview_sheet`, Session-RPC 8.2).
 
 ### `spork info <file.pdf…> [--json]`
 Analyse je Datei: Seitenzahl, PDF-Version, Boxen je Seite (bei gleichen Boxen zusammengefasst), Farbräume und Sonderfarben, Schriften (eingebettet/Teilmenge), PDF/X-Version und OutputIntent, Verschlüsselung, Reparaturen, dazu die Meldungen aus `SourceAnalysis::issues`. Code 1 bei Fehler-Meldungen.

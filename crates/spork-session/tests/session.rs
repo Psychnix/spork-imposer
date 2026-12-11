@@ -1080,6 +1080,7 @@ fn every_label_and_error_has_a_text() {
             layout: LayoutId(Uuid::nil()),
             index: 0,
         },
+        SessionError::NoAnalysis(id(1)),
         SessionError::NoSuchAsset("paper.x".into()),
         SessionError::Busy,
         SessionError::NoSuchTask(1),

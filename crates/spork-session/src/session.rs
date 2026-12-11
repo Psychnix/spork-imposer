@@ -16,7 +16,9 @@ use spork_library::{InputFile, instantiate};
 use spork_model::data::DataSource;
 use spork_model::job::{PageAdjust, PageKind, SourceKind};
 use spork_model::suggest::Suggestions;
-use spork_model::{Asset, AssetRef, LogicalPage, PageId, SeededIdGen, SourceId};
+use spork_model::{
+    Asset, AssetRef, ImposedSheet, Layout, LayoutId, LogicalPage, PageId, SeededIdGen, SourceId,
+};
 
 use spork_geom::Side;
 use spork_library::{Layer, Library};
@@ -29,6 +31,7 @@ use spork_model::{
 use uuid::Uuid;
 
 use crate::analysis::AnalysisCache;
+use crate::assign;
 use crate::changes::Changes;
 use crate::command::{Command, CommandError, Label};
 use crate::document::{DocId, Document, OpenMode, SessionError};
@@ -79,6 +82,10 @@ pub struct Session {
     docs: BTreeMap<DocId, Document>,
     engines: BTreeMap<DocId, EngineState>,
     analyses: AnalysisCache,
+    /// Folder of the preview files; removed with the session.
+    previews: Option<tempfile::TempDir>,
+    /// Previews made so far.
+    preview_count: u64,
     context: ContextSource,
     next_doc: u64,
     events: Vec<Event>,
@@ -153,6 +160,8 @@ impl Session {
             docs: BTreeMap::new(),
             engines: BTreeMap::new(),
             analyses: AnalysisCache::in_memory(),
+            previews: None,
+            preview_count: 0,
             context: Box::new(move || RenderContext {
                 now: SystemTime::now()
                     .duration_since(UNIX_EPOCH)
@@ -601,6 +610,45 @@ impl Session {
                     revision: self.changed(doc, changes)?,
                 }
             }
+            Request::AssignPages {
+                doc,
+                layout,
+                sheet,
+                pages,
+                targets,
+                if_revision,
+            } => {
+                self.check_revision(doc, if_revision)?;
+                self.plan_and_apply(doc, layout, sheet, |job, layout, sheet| {
+                    assign::assign_pages(job, layout, sheet, &pages, &targets)
+                })?
+            }
+            Request::SwapSlots {
+                doc,
+                layout,
+                sheet,
+                a,
+                b,
+                if_revision,
+            } => {
+                self.check_revision(doc, if_revision)?;
+                self.plan_and_apply(doc, layout, sheet, |job, layout, sheet| {
+                    assign::swap_slots(job, layout, sheet, a, b)
+                })?
+            }
+            Request::LocatePages { doc, pages } => {
+                let revision = self.document(doc)?.revision();
+                self.ensure(doc);
+                let computed = self
+                    .engines
+                    .get_mut(&doc)
+                    .and_then(|e| e.computed.as_mut())
+                    .ok_or(SessionError::NoSuchDocument(doc))?;
+                Response::PageLocations {
+                    revision,
+                    pages: computed.locate(&pages),
+                }
+            }
             Request::GetHistory { doc } => {
                 let history = self.document(doc)?.history();
                 Response::History {
@@ -616,6 +664,8 @@ impl Session {
                     self.imposed_slice(doc, &slice)?
                 } else if let Slice::Records { start, count } = slice {
                     self.records_slice(doc, start, count)?
+                } else if let Slice::Analysis { source } = slice {
+                    self.analysis_slice(doc, source)?
                 } else if slice == Slice::History {
                     let history = self.document(doc)?.history();
                     SliceData::History {
@@ -912,6 +962,32 @@ impl Session {
                     self.export_job(*doc, ExportKind::Proof(*proof), Some(file.as_str()))?;
                 export_work(self.workers()?, job, export)
             }
+            TaskSpec::PreviewSheet { doc, layout, sheet } => {
+                self.document(*doc)?;
+                self.ensure(*doc);
+                let position = self
+                    .engines
+                    .get_mut(doc)
+                    .and_then(|e| e.computed.as_mut())
+                    .ok_or(SessionError::NoSuchDocument(*doc))?
+                    .position(*layout, *sheet)
+                    .and_then(|p| u32::try_from(p).ok())
+                    .ok_or(SessionError::NoSuchSheet {
+                        layout: *layout,
+                        index: *sheet,
+                    })?;
+                let job = self.frozen_job(*doc)?;
+                let dir = self.preview_dir().map_err(|path| SessionError::Io {
+                    source: std::io::Error::other("no folder for the preview"),
+                    path,
+                })?;
+                let export = self.export_job(
+                    *doc,
+                    ExportKind::Sheet(position),
+                    Some(dir.display().to_string().as_str()),
+                )?;
+                export_work(self.workers()?, job, export)
+            }
             TaskSpec::OpenData { doc } => {
                 let document = self.document(*doc)?;
                 let data = document.job().data.clone().ok_or(SessionError::NoData)?;
@@ -930,6 +1006,25 @@ impl Session {
                 })
             }
         })
+    }
+
+    /// A new empty folder for the files of one preview. All of them live in one folder of the
+    /// session that is removed when the session ends. On failure the folder that could not be
+    /// made.
+    fn preview_dir(&mut self) -> Result<PathBuf, PathBuf> {
+        if self.previews.is_none() {
+            let root = tempfile::Builder::new()
+                .prefix("spork-preview-")
+                .tempdir()
+                .map_err(|_| std::env::temp_dir())?;
+            self.previews = Some(root);
+        }
+        let root = self.previews.as_ref().map(tempfile::TempDir::path);
+        let root = root.ok_or_else(std::env::temp_dir)?;
+        self.preview_count += 1;
+        let dir = root.join(self.preview_count.to_string());
+        std::fs::create_dir_all(&dir).map_err(|_| dir.clone())?;
+        Ok(dir)
     }
 
     /// The job as the export sees it: presets embedded, source and data paths resolved.
@@ -1154,6 +1249,82 @@ impl Session {
         document.commit_tx()?;
         let changes = Changes::between(&old, document.job());
         self.changed(doc, Some(changes))
+    }
+
+    /// The analysis of a source from the cache, found by the hash of its file.
+    fn analysis_slice(&mut self, doc: DocId, source: SourceId) -> Result<SliceData, SessionError> {
+        let sha256 = self
+            .document(doc)?
+            .job()
+            .sources
+            .iter()
+            .find(|s| s.id == source)
+            .map(|s| s.sha256.clone())
+            .ok_or_else(|| CommandError::NotFound(format!("source {source}")))?;
+        let analysis = self
+            .analyses
+            .get(&sha256)
+            .ok_or(SessionError::NoAnalysis(source))?;
+        Ok(SliceData::Analysis {
+            source,
+            meta: Box::new(analysis.meta.clone()),
+            report: Box::new(analysis.report.clone()),
+        })
+    }
+
+    /// Plans an action on one sheet from the engine result and applies its commands as one
+    /// step of the history. With nothing to change, the revision stays.
+    fn plan_and_apply(
+        &mut self,
+        doc: DocId,
+        layout: LayoutId,
+        sheet: u32,
+        plan: impl FnOnce(&Job, &Layout, &ImposedSheet) -> Result<assign::Plan, assign::Impossible>,
+    ) -> Result<Response, SessionError> {
+        self.document(doc)?;
+        self.ensure(doc);
+        let no_sheet = SessionError::NoSuchSheet {
+            layout,
+            index: sheet,
+        };
+        let placed = {
+            let computed = self
+                .engines
+                .get_mut(&doc)
+                .and_then(|e| e.computed.as_mut())
+                .ok_or(SessionError::NoSuchDocument(doc))?;
+            let i = computed.position(layout, sheet).ok_or(no_sheet)?;
+            computed.sheet(i).ok_or(SessionError::NoSuchSheet {
+                layout,
+                index: sheet,
+            })?
+        };
+        let document = self.document_mut(doc)?;
+        let old = Arc::clone(document.job());
+        let target = old
+            .layouts
+            .iter()
+            .find(|l| l.id == layout)
+            .ok_or_else(|| CommandError::NotFound(format!("layout {layout}")))?;
+        let (label, commands) =
+            plan(&old, target, &placed.0).map_err(SessionError::AssignImpossible)?;
+        if commands.is_empty() {
+            return Ok(Response::Done {
+                revision: document.revision(),
+            });
+        }
+        document.begin_tx(Some(label))?;
+        for command in commands {
+            if let Err(e) = document.dispatch(command) {
+                let _ = document.cancel_tx();
+                return Err(e);
+            }
+        }
+        document.commit_tx()?;
+        let changes = Changes::between(&old, document.job());
+        Ok(Response::Done {
+            revision: self.changed(doc, Some(changes))?,
+        })
     }
 
     fn records_slice(&self, doc: DocId, start: u64, count: u32) -> Result<SliceData, SessionError> {
@@ -1443,10 +1614,7 @@ fn active_sheet(
 }
 
 /// The placements of the side shown of the active sheet.
-fn shown_placements(
-    view: &ViewState,
-    sheet: &spork_model::ImposedSheet,
-) -> Vec<spork_model::Placement> {
+fn shown_placements(view: &ViewState, sheet: &ImposedSheet) -> Vec<spork_model::Placement> {
     match view.active_side {
         Side::Front => sheet.front.placements.clone(),
         Side::Back => sheet
@@ -1457,7 +1625,7 @@ fn shown_placements(
     }
 }
 
-fn slot_item(sheet: &spork_model::ImposedSheet, p: &spork_model::Placement) -> SelectionItem {
+fn slot_item(sheet: &ImposedSheet, p: &spork_model::Placement) -> SelectionItem {
     SelectionItem::Slot {
         layout: sheet.id.layout,
         sheet: sheet.id.index,

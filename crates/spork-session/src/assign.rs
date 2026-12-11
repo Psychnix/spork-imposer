@@ -1,0 +1,425 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Assigning pages to slots and swapping slots (spec `canvas` 9, `ui/commands` 14 L1).
+//!
+//! The canvas core knows the target and the source of a drop; this module turns that into
+//! commands, from the sheet the engine placed. How a page gets to a slot depends on the
+//! generator:
+//!
+//! - **Order** (signatures, n-up in sequence, cut and stack, step and repeat in sequence): the
+//!   page of a slot follows from the order of the pages of the part. Swapping exchanges the two
+//!   pages in the part; assigning a page of the part swaps it with the page of the target, a
+//!   page that is not in the part is inserted before it.
+//! - **Matrix** (step and repeat with a matrix, one page per row or column, or the same page
+//!   everywhere): the pattern is a matrix of positions that holds for every sheet. Swapping
+//!   exchanges two cells, assigning copies the cell of a page of this sheet into the target.
+//! - **Free montage**: the `content` of the slot.
+//! - **Gang forms, tiles, variable data**: not possible.
+
+use serde_json::{Value, json};
+use spork_geom::Side;
+use spork_model::common::EntityPath;
+use spork_model::layout::{BackPattern, Pattern, SlotContent, SlotDef, SlotKey};
+use spork_model::{Generator, ImposedSheet, Job, Layout, LayoutId, PageId, PartId, PropertyPath};
+
+use crate::command::{Command, Label};
+
+/// Why pages cannot be assigned or slots swapped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Impossible {
+    /// Gang forms and tiles take their pages from their own rules.
+    GangOrTiling,
+    /// Every piece of the layout takes its own record.
+    VariableData,
+    /// The sheet has no such slot.
+    NoSuchSlot,
+    /// The slot shows no page of the job (blank or empty).
+    EmptySlot,
+    /// The back of a layout with a matrix is derived from the front.
+    BackSide,
+    /// The page of a matrix layout must be one the sheet shows.
+    PageNotOnSheet,
+    /// The cells of the matrix cannot be told from the slots.
+    UnknownGrid,
+    /// The slots of a free montage are on the front.
+    ManualBack,
+}
+
+impl Impossible {
+    /// A short English reason for the technical message.
+    #[must_use]
+    pub fn reason(self) -> &'static str {
+        match self {
+            Self::GangOrTiling => "gang forms and tiles take their pages from their own rules",
+            Self::VariableData => "every piece of a variable-data layout takes its own record",
+            Self::NoSuchSlot => "the sheet has no such slot",
+            Self::EmptySlot => "the slot shows no page",
+            Self::BackSide => "the back of this layout follows from its front",
+            Self::PageNotOnSheet => "the page is not on this sheet",
+            Self::UnknownGrid => "the grid of the slots is not regular",
+            Self::ManualBack => "the slots of a free montage are on the front",
+        }
+    }
+}
+
+/// The commands of one action and its history text. No commands means nothing changes.
+pub type Plan = (Label, Vec<Command>);
+
+/// How the pages of the layout reach its slots.
+enum Mode {
+    Order,
+    Matrix,
+    Manual,
+}
+
+fn mode_of(layout: &Layout) -> Result<Mode, Impossible> {
+    if layout.variable_data {
+        return Err(Impossible::VariableData);
+    }
+    Ok(match &layout.generator {
+        Generator::Gang { .. } | Generator::Tiling { .. } => return Err(Impossible::GangOrTiling),
+        Generator::Manual { .. } => Mode::Manual,
+        Generator::StepRepeat { front, .. } => match front {
+            Pattern::Sequence { .. } => Mode::Order,
+            Pattern::SamePage | Pattern::PerRow | Pattern::PerCol | Pattern::Matrix { .. } => {
+                Mode::Matrix
+            }
+        },
+        _ => Mode::Order,
+    })
+}
+
+/// The page at a slot of the sheet: `Err` if the sheet has no such slot, `Ok(None)` if the slot
+/// shows no page.
+fn page_at(sheet: &ImposedSheet, key: SlotKey) -> Result<Option<PageId>, Impossible> {
+    let surface = match key.side {
+        Side::Front => Some(&sheet.front),
+        Side::Back => sheet.back.as_ref(),
+    };
+    surface
+        .and_then(|s| s.placements.iter().find(|p| p.slot == key))
+        .map(|p| p.logical_page)
+        .ok_or(Impossible::NoSuchSlot)
+}
+
+fn property(layout: LayoutId, pointer: &str, value: Value) -> Command {
+    Command::SetProperty {
+        path: PropertyPath {
+            target: EntityPath::Layout { id: layout },
+            pointer: pointer.to_owned(),
+        },
+        value,
+    }
+}
+
+/// Swaps slot `a` and slot `b` of a sheet.
+///
+/// # Errors
+/// [`Impossible`] when the layout or the slots do not allow it.
+pub fn swap_slots(
+    job: &Job,
+    layout: &Layout,
+    sheet: &ImposedSheet,
+    a: SlotKey,
+    b: SlotKey,
+) -> Result<Plan, Impossible> {
+    let label = Label::new("history-swap-slots");
+    let mode = mode_of(layout)?;
+    let (pa, pb) = (page_at(sheet, a)?, page_at(sheet, b)?);
+    if a == b {
+        return Ok((label, Vec::new()));
+    }
+    let commands = match mode {
+        Mode::Order => {
+            let (Some(pa), Some(pb)) = (pa, pb) else {
+                return Err(Impossible::EmptySlot);
+            };
+            order_swap(job, layout, pa, pb)
+        }
+        Mode::Matrix => matrix_swap(layout, sheet, a, b)?,
+        Mode::Manual => manual_swap(layout, a, b)?,
+    };
+    Ok((label, commands))
+}
+
+/// Assigns `pages` to `targets` in order; pages left over are ignored (spec `canvas` 9).
+///
+/// # Errors
+/// [`Impossible`] when the layout or a target does not allow it. Nothing is assigned then.
+pub fn assign_pages(
+    job: &Job,
+    layout: &Layout,
+    sheet: &ImposedSheet,
+    pages: &[PageId],
+    targets: &[SlotKey],
+) -> Result<Plan, Impossible> {
+    let mode = mode_of(layout)?;
+    let pairs: Vec<(PageId, SlotKey)> =
+        pages.iter().copied().zip(targets.iter().copied()).collect();
+    let label = Label::new("history-assign-pages").arg("count", pairs.len());
+    let commands = match mode {
+        Mode::Order => order_assign(job, layout, sheet, &pairs)?,
+        Mode::Matrix => matrix_assign(layout, sheet, &pairs)?,
+        Mode::Manual => manual_assign(layout, &pairs)?,
+    };
+    Ok((label, commands))
+}
+
+// --- order ---------------------------------------------------------------------------------
+
+/// The pages of the parts of a layout, in the order of the layout's parts.
+fn parts_of(job: &Job, layout: &Layout) -> Vec<(PartId, Vec<PageId>)> {
+    layout
+        .parts
+        .iter()
+        .filter_map(|id| {
+            job.part(*id)
+                .map(|(_, part)| (*id, part.pages.iter().copied().collect()))
+        })
+        .collect()
+}
+
+/// One `set_part_pages` for every part whose pages differ from the job.
+fn changed_parts(job: &Job, now: Vec<(PartId, Vec<PageId>)>) -> Vec<Command> {
+    now.into_iter()
+        .filter(|(id, pages)| {
+            job.part(*id)
+                .is_some_and(|(_, part)| part.pages.iter().ne(pages.iter()))
+        })
+        .map(|(part, pages)| Command::SetPartPages { part, pages })
+        .collect()
+}
+
+fn order_swap(job: &Job, layout: &Layout, pa: PageId, pb: PageId) -> Vec<Command> {
+    let mut parts = parts_of(job, layout);
+    for (_, pages) in &mut parts {
+        for page in pages.iter_mut() {
+            if *page == pa {
+                *page = pb;
+            } else if *page == pb {
+                *page = pa;
+            }
+        }
+    }
+    changed_parts(job, parts)
+}
+
+fn order_assign(
+    job: &Job,
+    layout: &Layout,
+    sheet: &ImposedSheet,
+    pairs: &[(PageId, SlotKey)],
+) -> Result<Vec<Command>, Impossible> {
+    let mut parts = parts_of(job, layout);
+    for (page, target) in pairs {
+        let Some(at) = page_at(sheet, *target)? else {
+            return Err(Impossible::EmptySlot);
+        };
+        if at == *page {
+            continue;
+        }
+        let Some(part) = parts.iter().position(|(_, pages)| pages.contains(&at)) else {
+            return Err(Impossible::EmptySlot);
+        };
+        let pages = &mut parts[part].1;
+        let target_at = pages.iter().position(|p| *p == at).unwrap_or(0);
+        if let Some(from) = pages.iter().position(|p| p == page) {
+            pages.swap(from, target_at);
+        } else {
+            pages.insert(target_at, *page);
+        }
+    }
+    Ok(changed_parts(job, parts))
+}
+
+// --- free montage --------------------------------------------------------------------------
+
+fn manual_slots(layout: &Layout) -> &[SlotDef] {
+    match &layout.generator {
+        Generator::Manual { slots } => slots,
+        _ => &[],
+    }
+}
+
+fn manual_index(layout: &Layout, key: SlotKey) -> Result<usize, Impossible> {
+    if key.side != Side::Front {
+        return Err(Impossible::ManualBack);
+    }
+    let i = key.index as usize;
+    if i < manual_slots(layout).len() {
+        Ok(i)
+    } else {
+        Err(Impossible::NoSuchSlot)
+    }
+}
+
+fn content_command(layout: &Layout, i: usize, content: SlotContent) -> Command {
+    property(
+        layout.id,
+        &format!("/generator/slots/{i}/content"),
+        // A plain enum of numbers and ids always serializes.
+        serde_json::to_value(content).unwrap_or(Value::Null),
+    )
+}
+
+fn manual_swap(layout: &Layout, a: SlotKey, b: SlotKey) -> Result<Vec<Command>, Impossible> {
+    let (ia, ib) = (manual_index(layout, a)?, manual_index(layout, b)?);
+    let slots = manual_slots(layout);
+    let (ca, cb) = (slots[ia].content, slots[ib].content);
+    if ca == cb {
+        return Ok(Vec::new());
+    }
+    Ok(vec![
+        content_command(layout, ia, cb),
+        content_command(layout, ib, ca),
+    ])
+}
+
+fn manual_assign(layout: &Layout, pairs: &[(PageId, SlotKey)]) -> Result<Vec<Command>, Impossible> {
+    let mut commands = Vec::new();
+    for (page, target) in pairs {
+        let i = manual_index(layout, *target)?;
+        if manual_slots(layout)[i].content != (SlotContent::Page { page: *page }) {
+            commands.push(content_command(
+                layout,
+                i,
+                SlotContent::Page { page: *page },
+            ));
+        }
+    }
+    Ok(commands)
+}
+
+// --- matrix --------------------------------------------------------------------------------
+
+type Cells = Vec<Vec<Option<u32>>>;
+
+/// Rows and columns of the regular grid the front slots form, row by row from the top left.
+fn grid_of(sheet: &ImposedSheet) -> Option<(usize, usize)> {
+    let front = &sheet.front.placements;
+    let first = front.iter().find(|p| p.slot.index == 0)?;
+    let top = first.trim_rect.y1;
+    let cols = front
+        .iter()
+        .filter(|p| (p.trim_rect.y1 - top).abs() < 0.5)
+        .count();
+    (cols > 0 && front.len().is_multiple_of(cols)).then_some((front.len() / cols, cols))
+}
+
+/// The matrix the pattern of the layout stands for.
+fn cells_of(layout: &Layout, rows: usize, cols: usize) -> Option<Cells> {
+    let Generator::StepRepeat { front, .. } = &layout.generator else {
+        return None;
+    };
+    let entry = |r: usize, c: usize| -> Option<u32> {
+        match front {
+            Pattern::SamePage => Some(1),
+            Pattern::PerRow => u32::try_from(r + 1).ok(),
+            Pattern::PerCol => u32::try_from(c + 1).ok(),
+            Pattern::Sequence { .. } | Pattern::Matrix { .. } => None,
+        }
+    };
+    if let Pattern::Matrix { cells } = front {
+        let regular = cells.len() == rows && cells.iter().all(|row| row.len() == cols);
+        return regular.then(|| cells.clone());
+    }
+    Some(
+        (0..rows)
+            .map(|r| (0..cols).map(|c| entry(r, c)).collect())
+            .collect(),
+    )
+}
+
+fn matrix_command(layout: &Layout, cells: &Cells) -> Command {
+    property(
+        layout.id,
+        "/generator/front",
+        json!({ "kind": "matrix", "cells": cells }),
+    )
+}
+
+/// The cell of a front slot.
+fn cell_of(key: SlotKey, cols: usize) -> Result<(usize, usize), Impossible> {
+    if key.side != Side::Front {
+        return Err(Impossible::BackSide);
+    }
+    let i = key.index as usize;
+    Ok((i / cols, i % cols))
+}
+
+/// Rows and columns of the grid and its matrix.
+fn grid_and_cells(
+    layout: &Layout,
+    sheet: &ImposedSheet,
+) -> Result<(usize, usize, Cells), Impossible> {
+    // A back that is not derived from the front pairs could not follow a matrix.
+    if let Generator::StepRepeat { back, .. } = &layout.generator
+        && matches!(back, BackPattern::Matrix { .. })
+    {
+        return Err(Impossible::BackSide);
+    }
+    let (rows, cols) = grid_of(sheet).ok_or(Impossible::UnknownGrid)?;
+    let cells = cells_of(layout, rows, cols).ok_or(Impossible::UnknownGrid)?;
+    Ok((rows, cols, cells))
+}
+
+fn matrix_swap(
+    layout: &Layout,
+    sheet: &ImposedSheet,
+    a: SlotKey,
+    b: SlotKey,
+) -> Result<Vec<Command>, Impossible> {
+    let (_, cols, mut cells) = grid_and_cells(layout, sheet)?;
+    let ((ra, ca), (rb, cb)) = (cell_of(a, cols)?, cell_of(b, cols)?);
+    let (ea, eb) = (cells[ra][ca], cells[rb][cb]);
+    if ea == eb {
+        return Ok(Vec::new());
+    }
+    cells[ra][ca] = eb;
+    cells[rb][cb] = ea;
+    Ok(vec![matrix_command(layout, &cells)])
+}
+
+fn matrix_assign(
+    layout: &Layout,
+    sheet: &ImposedSheet,
+    pairs: &[(PageId, SlotKey)],
+) -> Result<Vec<Command>, Impossible> {
+    let (_, cols, mut cells) = grid_and_cells(layout, sheet)?;
+    let before = cells.clone();
+    for (page, target) in pairs {
+        let (rt, ct) = cell_of(*target, cols)?;
+        // The page must be shown by a cell of this sheet; the target then shows what that cell
+        // shows.
+        let from = sheet
+            .front
+            .placements
+            .iter()
+            .find(|p| p.logical_page == Some(*page))
+            .ok_or(Impossible::PageNotOnSheet)?;
+        let (rs, cs) = cell_of(from.slot, cols)?;
+        cells[rt][ct] = before[rs][cs];
+    }
+    if cells == before {
+        return Ok(Vec::new());
+    }
+    Ok(vec![matrix_command(layout, &cells)])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use spork_model::layout::Generator;
+
+    #[test]
+    fn variable_data_and_gang_forms_take_no_pages() {
+        let mut layout = Layout::new(
+            LayoutId::from(uuid::Uuid::from_u128(1)),
+            "L",
+            Generator::Manual { slots: Vec::new() },
+        );
+        assert!(matches!(mode_of(&layout), Ok(Mode::Manual)));
+        layout.variable_data = true;
+        assert_eq!(mode_of(&layout).err(), Some(Impossible::VariableData));
+    }
+}

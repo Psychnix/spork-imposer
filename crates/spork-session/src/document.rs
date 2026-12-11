@@ -89,6 +89,12 @@ pub enum SessionError {
         /// Sheet index.
         index: u32,
     },
+    /// The source has no analysis in the cache of the session.
+    #[error("source {0} has not been analysed")]
+    NoAnalysis(spork_model::SourceId),
+    /// Pages cannot be assigned or slots swapped here (spec `canvas` 9).
+    #[error("{}", .0.reason())]
+    AssignImpossible(crate::assign::Impossible),
     /// An export of the document is running (spec 8.2).
     #[error("an export of the document is running")]
     Busy,
@@ -136,6 +142,8 @@ impl SessionError {
             SessionError::Unsaved => "unsaved",
             SessionError::Stale { .. } => "stale",
             SessionError::NoSuchSheet { .. } => "no-such-sheet",
+            SessionError::NoAnalysis(_) => "no-analysis",
+            SessionError::AssignImpossible(_) => "assign-impossible",
             SessionError::Load(_) => "load-failed",
             SessionError::Busy => "busy",
             SessionError::NoSuchTask(_) => "no-such-task",

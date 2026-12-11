@@ -235,6 +235,7 @@ impl Workers for FakeWorkers {
         let files = match &export.kind {
             ExportKind::Output => vec![format!("{output}/bogen.pdf")],
             ExportKind::Data(_) | ExportKind::Proof(_) => vec![output],
+            ExportKind::Sheet(position) => vec![format!("{output}/sheet-{position}.pdf")],
         };
         Ok(Exported {
             files,
