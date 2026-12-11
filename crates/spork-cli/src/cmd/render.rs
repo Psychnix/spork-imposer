@@ -37,7 +37,7 @@ pub struct RenderArgs {
     /// A job file, or a PDF whose page is rendered.
     #[arg(value_name = "JOB|PDF")]
     pub input: PathBuf,
-    /// Sheet of a job, from 1 over all layouts in output order.
+    /// Sheet of a job, from 1 over the sheets of all layouts, one layout after the other.
     #[arg(long, value_name = "N", default_value_t = 1)]
     pub sheet: usize,
     /// Side of the sheet.

@@ -250,7 +250,7 @@ pub fn streams(prepared: &Prepared) -> bool {
     prepared.records.is_some() && prepared.job.layouts.iter().any(|l| l.variable_data)
 }
 
-/// The files of the output reduced to the pages of sheet `only` (output order, from 0): files
+/// The files of the output reduced to the pages of sheet `only` (job order, from 0): files
 /// without a page of it drop out, and the pages refer to the one sheet kept.
 fn restrict(files: Vec<PlannedFile>, only: usize) -> Vec<PlannedFile> {
     files
@@ -269,8 +269,8 @@ fn restrict(files: Vec<PlannedFile>, only: usize) -> Vec<PlannedFile> {
 ///
 /// `imposed` is the whole imposition for ordinary jobs and `None` for variable data, whose
 /// sheets are made one at a time while the files are written. With `only_sheet` (from 0, in
-/// output order) only the pages of that sheet are written, as the preview of a sheet; it
-/// needs `imposed`.
+/// job order: the layouts one after the other, whatever `sheet_order` does to the files) only
+/// the pages of that sheet are written, as the preview of a sheet; it needs `imposed`.
 ///
 /// # Errors
 /// Exit code 3 when a file cannot be written, 2 for a source that needs a password, 4 for the

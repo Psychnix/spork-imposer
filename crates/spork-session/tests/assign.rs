@@ -16,7 +16,7 @@ use spork_model::common::{LengthRect, SlotId};
 use spork_model::job::{LogicalPage, PageAdjust, PageKind};
 use spork_model::layout::{
     BackPattern, DuplexMode, FillLastSheet, Generator, NUpOrder, Pattern, SlotContent, SlotDef,
-    SlotKey, SlotOverride, WorkStyle,
+    SlotKey, SlotOverride, SlotRotation, WorkStyle,
 };
 use spork_model::{Count, ImposedSheet, PageId, RenderContext};
 use spork_session::{Command, DocId, Identity, Request, Response, Session, Slice, SliceData};
@@ -456,16 +456,27 @@ fn rows() -> TestJob {
 }
 
 fn rows_of(pages: usize, rows: Count, cols: Count, fill: FillLastSheet) -> TestJob {
+    step_job(pages, rows, cols, fill, Pattern::PerRow, Default::default())
+}
+
+fn step_job(
+    pages: usize,
+    rows: Count,
+    cols: Count,
+    fill: FillLastSheet,
+    front: Pattern,
+    rotation: SlotRotation,
+) -> TestJob {
     TestJob::new(pages, (90.0, 50.0), 3.0).layout(
         Generator::StepRepeat {
             rows,
             cols,
             slot_size: Size::new(mm(90.0), mm(50.0)),
-            rotation: Default::default(),
+            rotation,
             spacing: Default::default(),
             row_heights: None,
             col_widths: None,
-            front: Pattern::PerRow,
+            front,
             back: BackPattern::None,
             fill_last_sheet: fill,
         },
@@ -648,4 +659,91 @@ fn a_cyclic_last_sheet_cannot_be_written_as_a_matrix() {
         FillLastSheet::Blank,
     ));
     swap(&mut s, doc, 0, front(0), front(2)).unwrap();
+}
+
+#[test]
+fn a_drop_that_changes_how_many_pages_a_sheet_takes_is_refused() {
+    // [[1, 2]]: a sheet takes two pages; sheet 0 shows pages 0 and 1, sheet 1 pages 2 and 3.
+    let cells = vec![vec![Some(1), Some(2)]];
+    let t = step_job(
+        4,
+        Count::Fixed(1),
+        Count::Fixed(2),
+        FillLastSheet::Blank,
+        Pattern::Matrix {
+            cells: cells.clone(),
+        },
+        Default::default(),
+    );
+    let (mut s, doc) = open(&t);
+    let r0 = revision(&s, doc);
+    // Page 2 on the second slot of sheet 1 would make the matrix [[1, 1]]: a sheet then takes
+    // one page, and sheet 1 would show page 1 twice instead of pages 2 and 2.
+    let refused = s
+        .handle(Request::AssignPages {
+            doc,
+            layout: layout_id(0),
+            sheet: 1,
+            pages: vec![page_id(2)],
+            targets: vec![front(1)],
+            if_revision: None,
+        })
+        .unwrap_err();
+    assert_eq!(refused.code, "assign-impossible");
+    assert_eq!(front_pattern(&s, doc), Pattern::Matrix { cells });
+    assert_eq!(revision(&s, doc), r0, "nothing changed");
+
+    // The largest entry stays: page 1 (entry 2) on the first slot gives [[2, 2]].
+    assign(&mut s, doc, 0, vec![page_id(1)], vec![front(0)]).unwrap();
+    assert_eq!(
+        front_pattern(&s, doc),
+        Pattern::Matrix {
+            cells: vec![vec![Some(2), Some(2)]]
+        }
+    );
+
+    // A swap keeps every entry and always goes through.
+    let (mut s, doc) = open(&t);
+    swap(&mut s, doc, 0, front(0), front(1)).unwrap();
+    assert_eq!(
+        front_pattern(&s, doc),
+        Pattern::Matrix {
+            cells: vec![vec![Some(2), Some(1)]]
+        }
+    );
+}
+
+#[test]
+fn rows_of_different_lengths_are_not_a_grid() {
+    // Automatic columns count per row: the first row (not turned) takes three slots, the
+    // second (turned) six. Nine slots are no 3 x 3 grid.
+    let t = step_job(
+        4,
+        Count::Fixed(2),
+        Count::Auto,
+        FillLastSheet::Blank,
+        Pattern::PerRow,
+        SlotRotation::PerRow {
+            rotations: vec![Quadrant::R0, Quadrant::R90],
+        },
+    );
+    let (mut s, doc) = open(&t);
+    let shown = pages_of(&mut s, doc, 0, 0);
+    assert_eq!(
+        shown.len(),
+        9,
+        "three slots in the first row, six in the second"
+    );
+    let r0 = revision(&s, doc);
+    assert_eq!(
+        swap(&mut s, doc, 0, front(0), front(3)).unwrap_err().code,
+        "assign-impossible"
+    );
+    assert_eq!(
+        assign(&mut s, doc, 0, vec![page_id(1)], vec![front(0)])
+            .unwrap_err()
+            .code,
+        "assign-impossible"
+    );
+    assert_eq!(revision(&s, doc), r0, "nothing changed");
 }

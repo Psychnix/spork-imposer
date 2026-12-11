@@ -14,7 +14,8 @@
 //!   everywhere): the pattern is a matrix of positions that holds for every sheet. Swapping
 //!   exchanges two cells, assigning copies the cell of a page of this sheet into the target.
 //!   The grid comes from fixed row and column counts; automatic counts need a sheet whose front
-//!   slots are all in place. A cyclic last sheet cannot be written as a matrix.
+//!   slots are all in place and form a rectangle. A cyclic last sheet cannot be written as a
+//!   matrix, and a copy must keep the largest entry (the pages a sheet takes).
 //! - **Free montage**: the `content` of the slot.
 //! - **Gang forms, tiles, variable data**: not possible.
 
@@ -47,6 +48,9 @@ pub enum Impossible {
     UnknownGrid,
     /// The cyclic last sheet repeats pages that a matrix cannot say.
     CyclicFill,
+    /// The largest entry of the matrix sets how many pages a sheet takes; the drop would
+    /// remove its last cell.
+    PageGroup,
     /// The slots of a free montage are on the front.
     ManualBack,
 }
@@ -64,6 +68,7 @@ impl Impossible {
             Self::PageNotOnSheet => "the page is not on this sheet",
             Self::UnknownGrid => "the grid of the slots is not regular",
             Self::CyclicFill => "a cyclic last sheet cannot be written as a matrix",
+            Self::PageGroup => "the drop would change how many pages a sheet takes",
             Self::ManualBack => "the slots of a free montage are on the front",
         }
     }
@@ -312,18 +317,38 @@ fn manual_assign(layout: &Layout, pairs: &[(PageId, SlotKey)]) -> Result<Vec<Com
 
 type Cells = Vec<Vec<Option<u32>>>;
 
-/// Rows and columns of the regular grid the front slots form, row by row from the top left.
-///
-/// Only a sheet whose slots all sit where the generator put them tells the grid.
+/// Rows and columns of the regular grid the front slots form, row by row from the top left:
+/// the slots are numbered without a gap, every row has the same number of them, they share
+/// the top edge of their row, and the rows go down the sheet.
 fn grid_of(sheet: &ImposedSheet) -> Option<(usize, usize)> {
-    let front = &sheet.front.placements;
-    let first = front.iter().find(|p| p.slot.index == 0)?;
-    let top = first.trim_rect.y1;
+    let mut front: Vec<_> = sheet.front.placements.iter().collect();
+    front.sort_by_key(|p| p.slot.index);
+    if front
+        .iter()
+        .enumerate()
+        .any(|(i, p)| usize::try_from(p.slot.index) != Ok(i))
+    {
+        return None;
+    }
+    let top = front.first()?.trim_rect.y1;
     let cols = front
         .iter()
         .filter(|p| (p.trim_rect.y1 - top).abs() < 0.5)
         .count();
-    (cols > 0 && front.len().is_multiple_of(cols)).then_some((front.len() / cols, cols))
+    if cols == 0 || !front.len().is_multiple_of(cols) {
+        return None;
+    }
+    let tops: Vec<f64> = front
+        .chunks(cols)
+        .map(|row| {
+            let top = row[0].trim_rect.y1;
+            row.iter()
+                .all(|p| (p.trim_rect.y1 - top).abs() < 0.5)
+                .then_some(top)
+        })
+        .collect::<Option<_>>()?;
+    let going_down = tops.windows(2).all(|pair| pair[1] < pair[0] - 0.5);
+    going_down.then_some((front.len() / cols, cols))
 }
 
 /// Rows and columns of the grid of the layout. Fixed counts are the grid; automatic counts
@@ -454,7 +479,18 @@ fn matrix_assign(
     if cells == before {
         return Ok(Vec::new());
     }
+    // The largest entry is the number of pages a sheet takes. A copy that removes its last
+    // cell would regroup the pages of every sheet, so the requested page would not be where
+    // it was dropped.
+    if largest(&cells) != largest(&before) {
+        return Err(Impossible::PageGroup);
+    }
     Ok(vec![matrix_command(layout, &cells)])
+}
+
+/// The largest entry of a matrix.
+fn largest(cells: &Cells) -> u32 {
+    cells.iter().flatten().flatten().copied().max().unwrap_or(0)
 }
 
 #[cfg(test)]

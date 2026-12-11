@@ -66,7 +66,8 @@ pub struct ImposeArgs {
     /// What to do with output files that exist (default: the setting of the job).
     #[arg(long = "on-conflict", value_enum, value_name = "MODE")]
     pub on_conflict: Option<ConflictArg>,
-    /// Write only the pages of sheet N (counted from 1 in output order) and none of the
+    /// Write only the pages of sheet N (counted from 1 over the sheets of the job, layout after
+    /// layout; the order of the sheets in the files does not change the number) and none of the
     /// exports of the job, for a preview. Not with variable data.
     #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..))]
     pub sheet: Option<u32>,

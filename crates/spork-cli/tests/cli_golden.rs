@@ -467,6 +467,74 @@ fn impose_the_third_of_many_sheets_for_a_preview() {
 }
 
 #[test]
+fn impose_sheet_counts_the_sheets_of_the_job_whatever_the_order_in_the_files() {
+    let Some(source) = fixture("book-1024.pdf") else {
+        return;
+    };
+    let dir = temp_dir("impose-sheet-descending");
+    fs::copy(source, dir.join("src.pdf")).expect("copy the source");
+    let made = run_in(
+        &dir,
+        &[
+            "template",
+            "apply",
+            "template.booklet-saddle",
+            "src.pdf",
+            "-o",
+            "job.spork",
+        ],
+    );
+    assert!(made.status.success(), "{made:?}");
+
+    // The bytes of the preview of sheet 3.
+    let preview = |folder: &str| {
+        let out = run_in(&dir, &["impose", "job.spork", "--sheet", "3", "-o", folder]);
+        assert!(out.status.success(), "{out:?}");
+        let file = fs::read_dir(dir.join(folder))
+            .expect("the output folder")
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .find(|path| path.extension().is_some_and(|e| e == "pdf"))
+            .expect("one PDF");
+        fs::read(file).expect("read the PDF")
+    };
+    let ascending = preview("ascending/");
+
+    // Sheets last first in the files: the number of the sheet stays the sheet of the job.
+    let text = fs::read_to_string(dir.join("job.spork")).expect("read the job");
+    assert_eq!(text.matches("\"output\": {").count(), 1);
+    fs::write(
+        dir.join("job.spork"),
+        text.replace(
+            "\"output\": {",
+            "\"output\": {\n    \"sheet_order\": \"descending\",",
+        ),
+    )
+    .expect("write the job");
+    let descending = preview("descending/");
+    // The identifiers follow from the job, and the job changed; the rest is the sheet.
+    assert_eq!(without_ids(&ascending), without_ids(&descending));
+}
+
+/// A PDF with the identifiers blanked that follow from the job (the document and instance
+/// ids of the metadata and the trailer id); the lengths stay, so the offsets stay.
+fn without_ids(pdf: &[u8]) -> Vec<u8> {
+    fn blank_after(pdf: &mut [u8], marker: &[u8], more: impl Fn(u8) -> bool) {
+        let mut from = 0;
+        while let Some(found) = pdf[from..].windows(marker.len()).position(|w| w == marker) {
+            let start = from + found + marker.len();
+            let len = pdf[start..].iter().take_while(|b| more(**b)).count();
+            pdf[start..start + len].fill(b'#');
+            from = start + len;
+        }
+    }
+    let mut out = pdf.to_vec();
+    blank_after(&mut out, b"uuid:", |b| b.is_ascii_hexdigit() || b == b'-');
+    blank_after(&mut out, b"/ID [", |b| b != b']');
+    out
+}
+
+#[test]
 fn impose_template_with_set() {
     golden(
         &Case::new(
