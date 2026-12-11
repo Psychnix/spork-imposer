@@ -373,6 +373,31 @@ fn a_shortcut_in_a_further_window_acts_on_the_document_of_that_window() {
 }
 
 #[test]
+fn a_further_window_asks_for_the_slices_of_its_own_document() {
+    let mut shell = two_documents();
+    assert_eq!(shell.active(), Some(DocId(1)));
+    let history = |shell: &Shell| {
+        shell
+            .connection
+            .state()
+            .store_of(DocId(2))
+            .is_some_and(|store| store.get(&Slice::History).is_some())
+    };
+    assert!(!history(&shell), "the main window shows the first document");
+    shell.second.push(Second::new(DocId(2), 2));
+    let key = Key::Second {
+        doc: DocId(2),
+        number: 2,
+    };
+    let h = own_window(shell, key);
+    assert!(
+        history(h.state()),
+        "so that Undo and Redo of this one are known"
+    );
+    assert_eq!(h.state().active(), Some(DocId(1)));
+}
+
+#[test]
 fn the_palette_opens_in_the_window_that_asked_for_it() {
     let mut shell = framed(Lang::En);
     let key = popout(&mut shell, PanelId::History);

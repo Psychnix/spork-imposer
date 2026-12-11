@@ -101,6 +101,9 @@ impl Shell {
         let before = self.active;
         if let Key::Second { doc, .. } = key {
             self.active = Some(*doc);
+            // The main window asks for the slices of its own document only: this one needs the
+            // history and the layout of its document to tell what Undo and Redo can do.
+            self.want_slices();
         }
         let facts = self.facts(&ctx);
         let mut out = Vec::new();
