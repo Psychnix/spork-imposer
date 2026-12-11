@@ -1141,6 +1141,87 @@ fn a_shifted_slot_does_not_change_the_pitch_or_the_automatic_count_of_a_grip_dra
 }
 
 #[test]
+fn a_grip_drag_follows_the_widths_and_heights_of_the_columns_and_rows() {
+    // The first two columns are 16 mm apart, the others 111 mm (a slot and a gutter): the
+    // distance of the first two says nothing about the ones that are added or removed.
+    {
+        let count = Count::Fixed(2);
+        let mut t = grid_2x2();
+        if let Generator::StepRepeat {
+            cols,
+            rows,
+            col_widths,
+            row_heights,
+            ..
+        } = &mut t.last_layout().generator
+        {
+            (*cols, *rows) = (count, count);
+            *col_widths = Some(vec![Length::mm(10.0), Length::mm(105.0)]);
+            *row_heights = Some(vec![Length::mm(20.0), Length::mm(148.0)]);
+        }
+        let f = Fixture::new(t);
+        for (edge, along, pointer) in [
+            (GridEdge::Columns, (mm(111.0), 0.0), "/generator/cols"),
+            (GridEdge::Rows, (0.0, mm(156.0)), "/generator/rows"),
+        ] {
+            let from = grip_of(&f, edge);
+            let to = shifted(&f, from, along.0, along.1);
+            let out = drag(
+                &f,
+                &mut Gesture::new(),
+                from,
+                (to.x - from.x, to.y - from.y),
+                4,
+                NONE,
+            );
+            let sent = commands(&out);
+            assert_eq!(
+                grid_value(sent.last().expect("a command"), pointer),
+                3,
+                "{count:?} {edge:?}: one more, not seven"
+            );
+        }
+    }
+
+    // Removing: the third column (row) is the one that goes first.
+    let mut t = grid_2x2();
+    if let Generator::StepRepeat {
+        cols,
+        rows,
+        col_widths,
+        row_heights,
+        ..
+    } = &mut t.last_layout().generator
+    {
+        (*cols, *rows) = (Count::Fixed(3), Count::Fixed(3));
+        *col_widths = Some(vec![Length::mm(10.0), Length::mm(105.0)]);
+        *row_heights = Some(vec![Length::mm(20.0), Length::mm(148.0)]);
+    }
+    let f = Fixture::new(t);
+    for (edge, along, pointer) in [
+        (GridEdge::Columns, (-mm(111.0), 0.0), "/generator/cols"),
+        (GridEdge::Rows, (0.0, -mm(156.0)), "/generator/rows"),
+    ] {
+        let from = grip_of(&f, edge);
+        let to = shifted(&f, from, along.0, along.1);
+        let out = drag(
+            &f,
+            &mut Gesture::new(),
+            from,
+            (to.x - from.x, to.y - from.y),
+            4,
+            NONE,
+        );
+        let sent = commands(&out);
+        assert_eq!(
+            grid_value(sent.last().expect("a command"), pointer),
+            2,
+            "{edge:?}"
+        );
+    }
+}
+
+#[test]
 fn the_automatic_count_of_a_grip_drag_counts_the_work_half_of_a_doubled_form_only() {
     // The turned half is part of the scene too, but the generator's count is the work half's.
     for (style, edge, along, pointer) in [

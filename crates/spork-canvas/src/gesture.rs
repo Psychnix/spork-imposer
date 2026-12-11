@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
-use spork_geom::{Anchor9, Length, Point, Quadrant, Rect, Rotation, Side, Unit};
+use spork_geom::{Anchor9, Length, Point, Quadrant, Rect, Rotation, Side, Size, Unit};
 use spork_model::common::{
     Count, EntityPath, LayoutId, LengthRect, MarkId, PageId, PropertyPath, SlotId,
 };
@@ -16,7 +16,7 @@ use spork_model::imposed::{Line, MarkOrigin};
 use spork_model::job::Binding;
 use spork_model::layout::{
     BlockAlignment, Generator, Guide, GuideOrientation, Layout, SheetSizeSpec, SlotDef, SlotKey,
-    SlotOverride, Spacing, WorkStyle,
+    SlotOverride, SlotRotation, Spacing, WorkStyle,
 };
 use spork_model::marks::{AnchorAt, MarkAnchor};
 use spork_session::{
@@ -557,8 +557,8 @@ enum Drag {
         edge: GridEdge,
         /// Number of columns (rows) at the start.
         count: u32,
-        /// Distance from one column (row) to the next, in points.
-        step: f64,
+        /// The distances that add or remove a column (row).
+        pitches: Pitches,
         /// The block frame at the start.
         form: Rect,
     },
@@ -1220,14 +1220,11 @@ impl Gesture {
             Drag::Grid {
                 edge,
                 count,
-                step,
+                pitches,
                 form,
             } => {
                 let across = if *edge == GridEdge::Columns { dx } else { dy };
-                let moved = (across / *step).round();
-                let new = (f64::from(*count) + moved).clamp(1.0, f64::from(u32::MAX));
-                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-                let new = new as u32;
+                let new = pitches.count_after(*count, across);
                 out.push(Effect::Preview(Preview::Count {
                     side: panel.side,
                     edge: *edge,
@@ -1683,7 +1680,66 @@ fn work_half(style: WorkStyle, scene: &Scene) -> Vec<&SlotView> {
     scene.slots.iter().filter(|s| !doubled || low(s)).collect()
 }
 
-/// The drag of a grid grip: number of columns (rows) now and the distance that adds one.
+/// The most columns (rows) a grip drag asks for.
+const MAX_GRID_COUNT: u32 = 100_000;
+
+/// The distance from each column (row) of a grid to the next, cell size and gutter together:
+/// listed per index, and `default` past the list, as the generator takes the slot size for a
+/// column (row) without a width (height) of its own.
+#[derive(Clone, Debug, PartialEq)]
+struct Pitches {
+    listed: Vec<f64>,
+    default: f64,
+}
+
+impl Pitches {
+    /// Every column (row) the same.
+    fn uniform(step: f64) -> Self {
+        Self {
+            listed: Vec::new(),
+            default: step,
+        }
+    }
+
+    /// The distance from column (row) `index` to the next; never below one point.
+    fn at(&self, index: u32) -> f64 {
+        usize::try_from(index)
+            .ok()
+            .and_then(|i| self.listed.get(i))
+            .copied()
+            .unwrap_or(self.default)
+            .max(1.0)
+    }
+
+    /// The count after the grip moved `across` points outwards: the last column (row) is added
+    /// or removed once the pointer passed half of its distance, and so on for the next ones.
+    fn count_after(&self, count: u32, across: f64) -> u32 {
+        let mut now = count.max(1);
+        let mut travelled = 0.0;
+        if across >= 0.0 {
+            while now < MAX_GRID_COUNT {
+                let pitch = self.at(now);
+                if across < travelled + pitch / 2.0 {
+                    break;
+                }
+                travelled += pitch;
+                now += 1;
+            }
+        } else {
+            while now > 1 {
+                let pitch = self.at(now - 1);
+                if -across < travelled + pitch / 2.0 {
+                    break;
+                }
+                travelled += pitch;
+                now -= 1;
+            }
+        }
+        now
+    }
+}
+
+/// The drag of a grid grip: number of columns (rows) now and the distances that add one.
 fn grid_drag(ctx: &Context<'_>, scene: &Scene, edge: GridEdge) -> Drag {
     let Some(form) = scene.form else {
         return Drag::Inert;
@@ -1756,6 +1812,37 @@ fn grid_drag(ctx: &Context<'_>, scene: &Scene, edge: GridEdge) -> Drag {
     if step <= 0.0 {
         return Drag::Inert;
     }
+    let mut pitches = Pitches::uniform(step);
+    // Columns (rows) of their own width (height) have a pitch each: the first two coordinates
+    // say nothing about the others. The generator takes the gutter and the slot size, turned
+    // as the slots are, for a column (row) that has none.
+    if let Generator::StepRepeat {
+        slot_size,
+        rotation,
+        spacing: Spacing::Gutters { h, v },
+        col_widths,
+        row_heights,
+        ..
+    } = &ctx.layout.generator
+    {
+        let (list, gap) = if columns {
+            (col_widths, h.to_pt())
+        } else {
+            (row_heights, v.to_pt())
+        };
+        let first = plain.first().copied().or(half.first().copied());
+        if let (Some(list), Some(first)) = (list, first) {
+            let turn = match rotation {
+                SlotRotation::Fixed { rotation } => *rotation,
+                _ => first.head,
+            };
+            let slot = turn.rotate_size(Size::new(slot_size.w.to_pt(), slot_size.h.to_pt()));
+            pitches = Pitches {
+                listed: list.iter().map(|size| size.to_pt() + gap).collect(),
+                default: gap + if columns { slot.w } else { slot.h },
+            };
+        }
+    }
     // Automatic count: the columns (rows) the slots stand in, an override that only shifts a
     // slot a little does not make a column of its own.
     let count = fixed
@@ -1775,7 +1862,7 @@ fn grid_drag(ctx: &Context<'_>, scene: &Scene, edge: GridEdge) -> Drag {
     Drag::Grid {
         edge,
         count,
-        step,
+        pitches,
         form,
     }
 }
