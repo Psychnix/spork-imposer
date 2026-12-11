@@ -26,12 +26,16 @@ fn mm(v: f64) -> Length {
 }
 
 fn nup(rows: u32, cols: u32) -> Generator {
+    nup_copies(rows, cols, 1)
+}
+
+fn nup_copies(rows: u32, cols: u32, copies_per_page: u32) -> Generator {
     Generator::NUpSequential {
         rows,
         cols,
         slot_size: Size::new(mm(90.0), mm(50.0)),
         order: NUpOrder::ZRow,
-        copies_per_page: 1,
+        copies_per_page,
         fill_last_sheet: FillLastSheet::Blank,
         duplex_mode: DuplexMode::Off,
     }
@@ -316,6 +320,156 @@ fn pages_that_are_also_targets_land_in_the_slots_they_were_asked_for() {
     assert_eq!(now[3], Some(b));
     assert!(part_pages(&s, doc).contains(&d), "no page was lost");
     assert_eq!(part_pages(&s, doc).len(), 8);
+}
+
+/// Blank pages that are in the job but in no part.
+fn add_blank_pages(s: &mut Session, doc: DocId, ids: &[PageId]) {
+    s.handle(Request::Dispatch {
+        doc,
+        command: Command::AddPages {
+            pages: ids
+                .iter()
+                .map(|id| LogicalPage {
+                    id: *id,
+                    kind: PageKind::Blank,
+                    label: None,
+                    adjust: PageAdjust::default(),
+                })
+                .collect(),
+            part: None,
+            at: None,
+        },
+        if_revision: None,
+    })
+    .unwrap();
+    s.settle();
+}
+
+fn extra(n: u128) -> PageId {
+    PageId(uuid::Uuid::from_u128(0xE00 + n))
+}
+
+#[test]
+fn several_pages_outside_the_part_land_in_the_slots_they_were_asked_for() {
+    let (mut s, doc) = open(&sequence());
+    let (x, y) = (extra(1), extra(2));
+    add_blank_pages(&mut s, doc, &[x, y]);
+    let before = pages_of(&mut s, doc, 0, 0);
+    // Two new pages for slot 0 and slot 1: both slots show the page that was asked for, the
+    // pages they displaced follow.
+    assign(&mut s, doc, 0, vec![x, y], vec![front(0), front(1)]).unwrap();
+    s.settle();
+    let now = pages_of(&mut s, doc, 0, 0);
+    assert_eq!(now, vec![Some(x), Some(y), before[0], before[1]]);
+    assert_eq!(part_pages(&s, doc).len(), 10);
+
+    // Against the order of the slots, with a gap between them.
+    let (mut s, doc) = open(&sequence());
+    add_blank_pages(&mut s, doc, &[x, y]);
+    let before = pages_of(&mut s, doc, 0, 0);
+    assign(&mut s, doc, 0, vec![x, y], vec![front(2), front(0)]).unwrap();
+    s.settle();
+    let now = pages_of(&mut s, doc, 0, 0);
+    assert_eq!(now, vec![Some(y), before[0], Some(x), before[1]]);
+
+    // A new page together with one of the part, whatever the order of the two.
+    for (pages, targets) in [
+        (vec![x, page_id(5)], vec![front(0), front(1)]),
+        (vec![page_id(5), x], vec![front(1), front(0)]),
+        (vec![page_id(5), x], vec![front(0), front(3)]),
+    ] {
+        let (mut s, doc) = open(&sequence());
+        add_blank_pages(&mut s, doc, &[x]);
+        assign(&mut s, doc, 0, pages.clone(), targets.clone()).unwrap();
+        s.settle();
+        let now = pages_of(&mut s, doc, 0, 0);
+        for (page, target) in pages.iter().zip(&targets) {
+            assert_eq!(now[target.index as usize], Some(*page), "{pages:?}");
+        }
+        assert_eq!(part_pages(&s, doc).len(), 9);
+    }
+}
+
+#[test]
+fn a_drop_that_asks_two_pages_for_one_place_is_refused() {
+    let (mut s, doc) = open(&sequence());
+    let (x, y) = (extra(1), extra(2));
+    add_blank_pages(&mut s, doc, &[x, y]);
+    let r0 = revision(&s, doc);
+    // Two pages for one slot, one page for two slots.
+    for (pages, targets) in [
+        (vec![x, y], vec![front(1), front(1)]),
+        (vec![x, x], vec![front(0), front(1)]),
+        (vec![page_id(5), page_id(5)], vec![front(0), front(1)]),
+    ] {
+        assert_eq!(
+            assign(&mut s, doc, 0, pages, targets).unwrap_err().code,
+            "assign-impossible"
+        );
+    }
+    assert_eq!(revision(&s, doc), r0, "nothing changed");
+}
+
+#[test]
+fn pages_with_different_copy_counts_do_not_follow_the_order_of_the_part() {
+    // Three pages 2 x 2, the second one three times: the sheet shows A B B B.
+    let mut t =
+        TestJob::new(3, (90.0, 50.0), 3.0).layout(nup(2, 2), (320.0, 450.0), WorkStyle::Simplex);
+    for page in &mut t.job.pages {
+        if page.id == page_id(1) {
+            page.adjust.copies = Some(3);
+        }
+    }
+    let (mut s, doc) = open(&t);
+    let shown = pages_of(&mut s, doc, 0, 0);
+    assert_eq!(shown[1], shown[3]);
+    let r0 = revision(&s, doc);
+    // The part cannot say that slot 2 shows A and slot 0 shows B.
+    assert_eq!(
+        swap(&mut s, doc, 0, front(0), front(2)).unwrap_err().code,
+        "assign-impossible"
+    );
+    assert_eq!(
+        assign(&mut s, doc, 0, vec![page_id(2)], vec![front(2)])
+            .unwrap_err()
+            .code,
+        "assign-impossible"
+    );
+    assert_eq!(revision(&s, doc), r0, "nothing changed");
+
+    // The same for a sequence of step and repeat.
+    let mut t = step_job(
+        3,
+        (Count::Fixed(2), Count::Fixed(2)),
+        (Pattern::Sequence { copies_per_page: 1 }, BackPattern::None),
+        Default::default(),
+        FillLastSheet::Blank,
+        WorkStyle::Simplex,
+    );
+    for page in &mut t.job.pages {
+        if page.id == page_id(0) {
+            page.adjust.copies = Some(2);
+        }
+    }
+    let (mut s, doc) = open(&t);
+    assert_eq!(
+        swap(&mut s, doc, 0, front(1), front(2)).unwrap_err().code,
+        "assign-impossible"
+    );
+
+    // Every page the same number of times: the slots are places of the order as before, and
+    // the copies of a page go along with it.
+    let t = TestJob::new(3, (90.0, 50.0), 3.0).layout(
+        nup_copies(2, 2, 2),
+        (320.0, 450.0),
+        WorkStyle::Simplex,
+    );
+    let (mut s, doc) = open(&t);
+    let shown = pages_of(&mut s, doc, 0, 0);
+    swap(&mut s, doc, 0, front(0), front(2)).unwrap();
+    s.settle();
+    let now = pages_of(&mut s, doc, 0, 0);
+    assert_eq!(now, vec![shown[2], shown[2], shown[0], shown[0]]);
 }
 
 #[test]

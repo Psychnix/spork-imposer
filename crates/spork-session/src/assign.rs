@@ -9,9 +9,11 @@
 //! - **Order** (signatures, n-up in sequence, cut and stack, step and repeat in sequence): the
 //!   page of a slot follows from the order of the pages of the part. Swapping exchanges the two
 //!   pages in the part; assigning a page of the part swaps it with the page of the target, a
-//!   page that is not in the part is inserted before it. A layout that names no part takes the
-//!   parts of all products. A page range or size rule, or a fixed back page, takes pages by
-//!   other means than the order: not possible.
+//!   page that is not in the part is inserted at its place. Every page of a drop lands on the
+//!   place of its slot. A layout that names no part takes the parts of all products. A page
+//!   range or size rule, or a fixed back page, takes pages by other means than the order, and
+//!   pages repeated a different number of times shift the slots: not possible. With equal copy
+//!   counts the copies of a page go along with it.
 //! - **Matrix** (step and repeat with a matrix, one page per row or column, or the same page
 //!   everywhere): the pattern is a matrix of positions that holds for every sheet. Swapping
 //!   exchanges two cells, assigning copies the cell of a page of this sheet into the target.
@@ -59,6 +61,10 @@ pub enum Impossible {
     PageRule,
     /// The back page of the layout is fixed and not part of the sequence of the fronts.
     FixedBack,
+    /// Pages repeated a different number of times do not follow the order of the part.
+    UnevenCopies,
+    /// The drop asks two pages for one place, or one page for two places.
+    Conflict,
     /// The slots of a free montage are on the front.
     ManualBack,
 }
@@ -79,6 +85,8 @@ impl Impossible {
             Self::PageGroup => "the drop would change how many pages a sheet takes",
             Self::PageRule => "the layout takes its pages by a rule, not by the order of its parts",
             Self::FixedBack => "the back page of this layout is fixed and not part of the order",
+            Self::UnevenCopies => "pages with different copy counts do not follow the order",
+            Self::Conflict => "the drop asks two pages for one place or one page for two places",
             Self::ManualBack => "the slots of a free montage are on the front",
         }
     }
@@ -160,7 +168,7 @@ pub fn swap_slots(
             if fixed_back(layout).is_some_and(|fixed| fixed == pa || fixed == pb) {
                 return Err(Impossible::FixedBack);
             }
-            order_swap(job, layout, pa, pb)
+            order_swap(job, layout, pa, pb)?
         }
         Mode::Matrix => matrix_swap(layout, sheet, a, b)?,
         Mode::Manual => manual_swap(layout, a, b)?,
@@ -239,6 +247,49 @@ fn fixed_back(layout: &Layout) -> Option<PageId> {
     }
 }
 
+/// How often the layout repeats a page, if its pattern repeats pages by the page.
+fn default_copies(layout: &Layout) -> Option<u32> {
+    match &layout.generator {
+        Generator::NUpSequential {
+            copies_per_page, ..
+        }
+        | Generator::StepRepeat {
+            front: Pattern::Sequence { copies_per_page },
+            ..
+        } => Some((*copies_per_page).max(1)),
+        _ => None,
+    }
+}
+
+/// Pages that are repeated a different number of times do not sit at the place their order
+/// says: a slot is no longer a place in the order of the part. `more` are pages that are about
+/// to join the parts.
+fn even_copies(
+    job: &Job,
+    layout: &Layout,
+    parts: &[(PartId, Vec<PageId>)],
+    more: impl IntoIterator<Item = PageId>,
+) -> Result<(), Impossible> {
+    let Some(default) = default_copies(layout) else {
+        return Ok(());
+    };
+    let mut counts = parts
+        .iter()
+        .flat_map(|(_, pages)| pages.iter().copied())
+        .chain(more)
+        .map(|id| {
+            job.page(id)
+                .and_then(|page| page.adjust.copies)
+                .unwrap_or(default)
+        });
+    let first = counts.next();
+    if counts.all(|n| Some(n) == first) {
+        Ok(())
+    } else {
+        Err(Impossible::UnevenCopies)
+    }
+}
+
 /// One `set_part_pages` for every part whose pages differ from the job.
 fn changed_parts(job: &Job, now: Vec<(PartId, Vec<PageId>)>) -> Vec<Command> {
     now.into_iter()
@@ -250,8 +301,14 @@ fn changed_parts(job: &Job, now: Vec<(PartId, Vec<PageId>)>) -> Vec<Command> {
         .collect()
 }
 
-fn order_swap(job: &Job, layout: &Layout, pa: PageId, pb: PageId) -> Vec<Command> {
+fn order_swap(
+    job: &Job,
+    layout: &Layout,
+    pa: PageId,
+    pb: PageId,
+) -> Result<Vec<Command>, Impossible> {
     let mut parts = parts_of(job, layout);
+    even_copies(job, layout, &parts, [pa, pb])?;
     for (_, pages) in &mut parts {
         for page in pages.iter_mut() {
             if *page == pa {
@@ -261,7 +318,7 @@ fn order_swap(job: &Job, layout: &Layout, pa: PageId, pb: PageId) -> Vec<Command
             }
         }
     }
-    changed_parts(job, parts)
+    Ok(changed_parts(job, parts))
 }
 
 fn order_assign(
@@ -273,10 +330,10 @@ fn order_assign(
     by_order(layout)?;
     let fixed = fixed_back(layout);
     let mut parts = parts_of(job, layout);
-    // A slot is a place in its part and stays that place however the pages move, so every
-    // target is found before the first page moves: a page dropped earlier in the same batch
-    // may be the page of a later target.
-    let mut targets = Vec::with_capacity(pairs.len());
+    even_copies(job, layout, &parts, pairs.iter().map(|(page, _)| *page))?;
+    // A slot is a place in the order of its part. When the drop is done, every page is to sit
+    // at the place of its target, so all places are found before the first page moves.
+    let mut places: Vec<(usize, usize, PageId)> = Vec::with_capacity(pairs.len());
     for (page, target) in pairs {
         let Some(at) = page_at(sheet, *target)? else {
             return Err(Impossible::EmptySlot);
@@ -288,21 +345,31 @@ fn order_assign(
             return Err(Impossible::EmptySlot);
         };
         let index = parts[part].1.iter().position(|p| *p == at).unwrap_or(0);
-        targets.push((part, index));
+        // One place takes one page and one page takes one place.
+        if places.iter().any(|(other_part, other, other_page)| {
+            (*other_part == part && *other == index) || other_page == page
+        }) {
+            return Err(Impossible::Conflict);
+        }
+        places.push((part, index, *page));
     }
-    for (i, (page, _)) in pairs.iter().enumerate() {
-        let (part, at) = targets[i];
+    // Pages that are not in the part come in first, from the front to the back: each lands on
+    // its own place and the pages behind it move up.
+    let mut inserts: Vec<(usize, usize, PageId)> = places
+        .iter()
+        .filter(|(part, _, page)| !parts[*part].1.contains(page))
+        .copied()
+        .collect();
+    inserts.sort_by_key(|(part, at, _)| (*part, *at));
+    for (part, at, page) in inserts {
+        parts[part].1.insert(at, page);
+    }
+    // Pages of the part change places with the pages of their targets. No place is a place of
+    // another drop, so a page that has found its place never moves again.
+    for (part, at, page) in places {
         let pages = &mut parts[part].1;
-        if let Some(from) = pages.iter().position(|p| p == page) {
+        if let Some(from) = pages.iter().position(|p| *p == page) {
             pages.swap(from, at);
-        } else {
-            pages.insert(at, *page);
-            // The pages behind the new one moved up by one place.
-            for (later_part, later_at) in &mut targets[i + 1..] {
-                if *later_part == part && *later_at >= at {
-                    *later_at += 1;
-                }
-            }
         }
     }
     Ok(changed_parts(job, parts))
