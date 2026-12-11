@@ -26,6 +26,7 @@ pub mod paint;
 pub mod preview;
 pub mod reader;
 pub mod rulers;
+pub mod saved;
 pub mod scenes;
 pub mod surface;
 #[cfg(test)]
@@ -62,6 +63,9 @@ pub struct Canvas {
     pub viewport: Option<Viewport>,
     /// The layout and side arrangement the viewport was last fitted to; another one fits again.
     fitted: Option<(LayoutId, Pair)>,
+    /// Where the sheet lay when the window was closed the last time (`saved`): the first sheet
+    /// of that layout is put there instead of being fitted.
+    restore: Option<saved::Place>,
     /// The overview: its grid, its scenes and the sheets its cells need.
     pub overview: overview::State,
     /// The reader view: its list of spreads and the sources the pages on the screen need.

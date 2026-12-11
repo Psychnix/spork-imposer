@@ -1,0 +1,256 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What the app keeps of each document between two runs, apart from the job itself
+//! (`workspace-state/<job-id>.json` in the data folder; `session-rpc.md` 4.9 and 7.1, spec
+//! `canvas.md` 12). The canvas windows keep their part under `canvas`, by window: `main` and
+//! `window-<n>` for the further windows of the document. The file is read when a window of the
+//! document is first drawn and written when the document closes and when the program ends.
+//!
+//! The file holds the values of the windows and the id of the layout the place of the sheet
+//! belongs to, nothing of the content of the job. Other parts of the app add their own keys to
+//! the same file; what is not ours is kept as it was. A file that is missing or cannot be read
+//! gives the defaults, and the next write replaces it.
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
+
+use serde_json::{Map, Value};
+use spork_model::JobId;
+use spork_session::{DocId, DocumentInfo};
+
+use super::windows::Key;
+use crate::canvas::Canvas;
+use crate::canvas::saved::Saved;
+use crate::workspaces::store::write_atomic;
+
+/// The folder in the data folder of the user.
+pub const FOLDER: &str = "workspace-state";
+
+/// The version of the file; a file of a later version is read as far as it is understood.
+const VERSION: u64 = 1;
+/// The key of the canvas windows in the file.
+const CANVAS: &str = "canvas";
+
+/// The canvas of each window and document: the main window has the key `None`.
+pub type Canvases = HashMap<(Option<Key>, DocId), Canvas>;
+
+/// The name of a window in the file; popouts are not kept (their layout is not either).
+fn name_of(scope: Option<&Key>) -> Option<String> {
+    match scope {
+        None => Some("main".to_owned()),
+        Some(Key::Second { number, .. }) => Some(format!("window-{number}")),
+        Some(Key::Popout { .. }) => None,
+    }
+}
+
+/// The files of the open documents.
+#[derive(Debug, Default)]
+pub struct ViewStates {
+    /// The folder of the files; `None` keeps nothing (no data folder, or a measuring run).
+    dir: Option<PathBuf>,
+    /// The job of each open document: the file is named after it.
+    jobs: BTreeMap<DocId, JobId>,
+    /// The files that were read, by document.
+    files: BTreeMap<DocId, Map<String, Value>>,
+}
+
+impl ViewStates {
+    /// The files in `dir`.
+    #[must_use]
+    pub fn new(dir: Option<PathBuf>) -> Self {
+        Self {
+            dir,
+            ..Self::default()
+        }
+    }
+
+    /// Follows the list of documents: a document that is not in it any more is written and its
+    /// canvases are dropped; new ones are noted.
+    pub fn follow(&mut self, documents: &[DocumentInfo], canvases: &mut Canvases) {
+        let closed: Vec<DocId> = self
+            .jobs
+            .keys()
+            .copied()
+            .filter(|doc| !documents.iter().any(|d| d.doc == *doc))
+            .collect();
+        for doc in closed {
+            self.save(doc, canvases);
+            canvases.retain(|(_, d), _| *d != doc);
+            self.jobs.remove(&doc);
+            self.files.remove(&doc);
+        }
+        for info in documents {
+            self.jobs.insert(info.doc, info.job_id);
+        }
+    }
+
+    /// The canvas of the window `scope` for `doc`; a window that is new for the document gets
+    /// what its file kept.
+    pub fn canvas<'a>(
+        &mut self,
+        canvases: &'a mut Canvases,
+        scope: &Option<Key>,
+        doc: DocId,
+    ) -> &'a mut Canvas {
+        canvases
+            .entry((scope.clone(), doc))
+            .or_insert_with(|| self.fresh(scope.as_ref(), doc))
+    }
+
+    fn fresh(&mut self, scope: Option<&Key>, doc: DocId) -> Canvas {
+        let mut canvas = Canvas::new();
+        if let Some(saved) = name_of(scope).and_then(|name| self.window(doc, &name)) {
+            saved.apply(&mut canvas);
+        }
+        canvas
+    }
+
+    /// What the file of `doc` kept of the window `name`.
+    fn window(&mut self, doc: DocId, name: &str) -> Option<Saved> {
+        let value = self.file(doc)?.get(CANVAS)?.get(name)?.clone();
+        match serde_json::from_value(value) {
+            Ok(saved) => Some(saved),
+            Err(error) => {
+                tracing::warn!("workspace-state: the window {name} is not valid: {error}");
+                None
+            }
+        }
+    }
+
+    /// The file of `doc`, read on first use; `None` while the document or the folder is not
+    /// known. A file that is not a JSON object is an empty one.
+    fn file(&mut self, doc: DocId) -> Option<&mut Map<String, Value>> {
+        let (dir, job) = (self.dir.as_ref()?, self.jobs.get(&doc)?);
+        let path = dir.join(format!("{job}.json"));
+        Some(self.files.entry(doc).or_insert_with(|| {
+            match std::fs::read_to_string(&path) {
+                Ok(text) => match serde_json::from_str(&text) {
+                    Ok(Value::Object(map)) => map,
+                    Ok(_) | Err(_) => {
+                        tracing::warn!(
+                            "{}: not a valid state file, defaults are used",
+                            path.display()
+                        );
+                        Map::new()
+                    }
+                },
+                // No file is the usual case: the document was never open here.
+                Err(_) => Map::new(),
+            }
+        }))
+    }
+
+    /// Writes the windows of `doc`; the keys of the file that are not the canvas windows stay,
+    /// and so do the windows that were not open in this run.
+    pub fn save(&mut self, doc: DocId, canvases: &Canvases) {
+        let windows: Vec<(String, Saved)> = canvases
+            .iter()
+            .filter(|((_, d), _)| *d == doc)
+            .filter_map(|((scope, _), canvas)| Some((name_of(scope.as_ref())?, Saved::of(canvas))))
+            .collect();
+        if windows.is_empty() {
+            return;
+        }
+        let Some(dir) = self.dir.clone() else { return };
+        let Some(job) = self.jobs.get(&doc).copied() else {
+            return;
+        };
+        let Some(file) = self.file(doc) else { return };
+        file.insert("version".to_owned(), VERSION.into());
+        let mut kept = match file.remove(CANVAS) {
+            Some(Value::Object(map)) => map,
+            _ => Map::new(),
+        };
+        for (name, saved) in windows {
+            if let Ok(value) = serde_json::to_value(saved) {
+                kept.insert(name, value);
+            }
+        }
+        file.insert(CANVAS.to_owned(), Value::Object(kept));
+        let path = dir.join(format!("{job}.json"));
+        let mut text = serde_json::to_string_pretty(&Value::Object(file.clone()))
+            .unwrap_or_else(|_| "{}".to_owned());
+        text.push('\n');
+        if let Err(error) = write_atomic(&path, &text) {
+            tracing::warn!("{}: {error}", path.display());
+        }
+    }
+
+    /// Writes the files of all open documents (the program ends).
+    pub fn save_all(&mut self, canvases: &Canvases) {
+        let docs: Vec<DocId> = self.jobs.keys().copied().collect();
+        for doc in docs {
+            self.save(doc, canvases);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::canvas::{Change, Preset, WindowView};
+    use crate::panels::PanelId;
+
+    fn info() -> DocumentInfo {
+        serde_json::from_value(json!({
+            "doc": 1,
+            "job_id": "00000000-0000-0000-0000-000000000001",
+            "name": "Job",
+            "path": null,
+            "dirty": false,
+            "read_only": false,
+            "revision": 1,
+        }))
+        .expect("a document")
+    }
+
+    #[test]
+    fn only_the_windows_of_a_document_have_a_name() {
+        assert_eq!(name_of(None).as_deref(), Some("main"));
+        let second = Key::Second {
+            doc: DocId(1),
+            number: 3,
+        };
+        assert_eq!(name_of(Some(&second)).as_deref(), Some("window-3"));
+        let popout = Key::Popout {
+            workspace: "impose".to_owned(),
+            panel: PanelId::History,
+        };
+        assert_eq!(name_of(Some(&popout)), None);
+    }
+
+    #[test]
+    fn without_a_folder_nothing_is_kept_and_a_closed_document_takes_its_canvases_along() {
+        let mut states = ViewStates::default();
+        let mut canvases = Canvases::new();
+        states.follow(&[info()], &mut canvases);
+        states
+            .canvas(&mut canvases, &None, DocId(1))
+            .apply(Change::Preset(Preset::All));
+        states.save(DocId(1), &canvases);
+        states.follow(&[], &mut canvases);
+        assert!(canvases.is_empty());
+        states.follow(&[info()], &mut canvases);
+        assert_eq!(
+            states.canvas(&mut canvases, &None, DocId(1)).view,
+            WindowView::default()
+        );
+    }
+
+    #[test]
+    fn a_document_that_the_shell_does_not_know_yet_has_no_file() {
+        let data = tempfile::tempdir().expect("a folder");
+        let mut states = ViewStates::new(Some(data.path().to_path_buf()));
+        let mut canvases = Canvases::new();
+        // The canvas is drawn before the list of documents named the job: defaults, no file.
+        let canvas = states.canvas(&mut canvases, &None, DocId(1));
+        assert_eq!(canvas.view, WindowView::default());
+        states.save(DocId(1), &canvases);
+        assert_eq!(
+            std::fs::read_dir(data.path()).expect("the folder").count(),
+            0
+        );
+    }
+}

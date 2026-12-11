@@ -454,6 +454,15 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks) ->
         v.fit(arrangement.bounds, MARGIN);
         v
     });
+    // The first sheet of a window that was saved lies where it lay; a place of another layout or
+    // side mode is no use and is dropped (spec 12).
+    if canvas.fitted.is_none()
+        && let Some(place) = canvas.restore.take()
+        && place.belongs_to(key.0, key.1)
+    {
+        place.put(&mut viewport, size);
+        canvas.fitted = Some(key);
+    }
     if canvas.fitted != Some(key) {
         viewport.size = size;
         viewport.fit(arrangement.bounds, MARGIN);

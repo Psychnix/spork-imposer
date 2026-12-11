@@ -204,7 +204,10 @@ impl Shell {
         let mut menus_changed = false;
         {
             let doc = self.active;
-            let canvas = doc.map(|doc| self.canvases.entry((self.scope.clone(), doc)).or_default());
+            let canvas = doc.map(|doc| {
+                self.view_states
+                    .canvas(&mut self.canvases, &self.scope, doc)
+            });
             let mut host = Host {
                 canvas,
                 doc,
@@ -298,7 +301,9 @@ impl Shell {
         let id = layout.id.clone();
         let mut menus_changed = false;
         let actions = {
-            let canvas = self.canvases.entry((self.scope.clone(), doc)).or_default();
+            let canvas = self
+                .view_states
+                .canvas(&mut self.canvases, &self.scope, doc);
             let mut host = Host {
                 canvas: Some(canvas),
                 doc: Some(doc),

@@ -25,6 +25,7 @@ use spork_session::{
 use super::areas::{self, Area, Areas, Found};
 use super::toasts::{self, Action, Kind, Toasts};
 use super::toolbar::OptionsHost;
+use super::view_states::{Canvases, ViewStates};
 use super::windows::{self, Key, Second};
 use super::{reveal, rows, save_as, statusbar, titlebar, toolbar};
 use crate::canvas::colours::Colours;
@@ -403,11 +404,13 @@ pub struct Shell {
     focus: Focus,
     /// The canvas of each window and document (spec `canvas.md` 12): the main window has the
     /// key `None`.
-    canvases: HashMap<(Option<Key>, DocId), Canvas>,
+    canvases: Canvases,
     /// The gestures of canvases that were dropped (their window closed) while they held a
     /// transaction open or waited for the answer to its begin: they stay until the session has
     /// answered and what they held back (the cancel) is sent.
     retired: Vec<canvas::gestures::Driver>,
+    /// What the windows of the documents keep between two runs (`workspace-state`).
+    view_states: ViewStates,
     /// The tile service of the application: workers and disk cache.
     render: Render,
     /// Colours of the overlays.
@@ -471,6 +474,7 @@ impl Shell {
             focus: Focus::Canvas,
             canvases: HashMap::new(),
             retired: Vec::new(),
+            view_states: ViewStates::default(),
             render: Render {
                 backend: None,
                 cache_dir: std::env::temp_dir().join("spork-imposer"),
@@ -579,9 +583,19 @@ impl Shell {
         &self.areas
     }
 
-    /// Writes the layouts that are still waiting (when the program ends).
+    /// Writes the layouts that are still waiting and the state of the windows of the open
+    /// documents (when the program ends).
     pub fn save_workspaces(&mut self) {
         self.workspaces.flush_all();
+        self.view_states.save_all(&self.canvases);
+    }
+
+    /// The folder `workspace-state` is kept in (the data folder of the user): the canvas windows
+    /// find their values there when a document opens and leave them there when it closes.
+    #[must_use]
+    pub fn with_data_dir(mut self, dir: Option<PathBuf>) -> Self {
+        self.view_states = ViewStates::new(dir.map(|d| d.join(super::view_states::FOLDER)));
+        self
     }
 
     /// The toasts, for the tests.
@@ -662,7 +676,10 @@ impl Shell {
         let managed = self.workspaces.listed(&self.texts);
         let open = self.open_panels();
         let doc = self.active;
-        let canvas = doc.map(|doc| self.canvases.entry((self.scope.clone(), doc)).or_default());
+        let canvas = doc.map(|doc| {
+            self.view_states
+                .canvas(&mut self.canvases, &self.scope, doc)
+        });
         let mut host = Host {
             canvas,
             doc,
@@ -744,7 +761,7 @@ impl Shell {
             titlebar::resize_handles(&ctx);
         }
         if self.quit {
-            self.workspaces.flush_all();
+            self.save_workspaces();
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             self.quit = false;
         }
@@ -841,7 +858,9 @@ impl Shell {
                 .or_insert_with(|| workspaces::DEFAULT.to_owned());
         }
         self.workspace_of.retain(|d, _| docs.contains(d));
-        // The windows of a closed document close with it.
+        // The windows of a closed document close with it; what they showed is written.
+        self.view_states
+            .follow(&state.documents, &mut self.canvases);
         self.second.retain(|s| docs.contains(&s.doc));
         self.prune_canvases();
         if self.active.is_none_or(|a| !docs.contains(&a)) {
@@ -916,7 +935,9 @@ impl Shell {
             let store = state.store_of(doc)?;
             canvas::preview::wanted(store, view)
         });
-        let canvas = self.canvases.entry((self.scope.clone(), doc)).or_default();
+        let canvas = self
+            .view_states
+            .canvas(&mut self.canvases, &self.scope, doc);
         let in_mode = canvas.view.mode == canvas::Mode::OutputPreview;
         if !in_mode && !canvas.preview.is_running() {
             return;
@@ -1424,7 +1445,8 @@ impl Shell {
     /// The further window of a document whose frame is being worked on, if it is one.
     /// The canvas of the window in scope for `doc`, made on first use.
     fn canvas_of(&mut self, doc: DocId) -> &mut Canvas {
-        self.canvases.entry((self.scope.clone(), doc)).or_default()
+        self.view_states
+            .canvas(&mut self.canvases, &self.scope, doc)
     }
 
     /// Tells the menus what the window of the active document shows.
@@ -1868,6 +1890,8 @@ mod menu_tests;
 mod read_only_tests;
 #[cfg(test)]
 mod settings_tests;
+#[cfg(test)]
+mod state_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

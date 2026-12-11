@@ -94,6 +94,24 @@ pub enum Pair {
 }
 
 impl Pair {
+    /// The word the saved state of a window uses (`view.side.<name>` for the two pairs).
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Single => "single",
+            Self::SideBySide => "side_by_side",
+            Self::SeeThrough => "see_through",
+        }
+    }
+
+    /// The pair a saved word names.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        [Self::Single, Self::SideBySide, Self::SeeThrough]
+            .into_iter()
+            .find(|p| p.name() == name)
+    }
+
     /// The side mode of the canvas core for the side the session shows.
     #[must_use]
     pub const fn side_mode(self, active: Side) -> SideMode {

@@ -6,8 +6,8 @@
 //! state; M7b to M7d the commands, the chrome, the docks and workspaces and the windows of their
 //! own. It is what `spork-app` starts (since M7d); the viewer of M4 stays behind `--viewer`.
 //!
-//! Usage: `spork-app [--startup-report <file>] [--config-dir <dir>] [--lang de|en]
-//! [--pdf-worker <spork>] [--worker <render-worker>] [--pdfium <library>]`.
+//! Usage: `spork-app [--startup-report <file>] [--config-dir <dir>] [--data-dir <dir>]
+//! [--lang de|en] [--pdf-worker <spork>] [--worker <render-worker>] [--pdfium <library>]`.
 
 pub mod areas;
 pub mod chrome;
@@ -21,6 +21,7 @@ pub mod statusbar;
 pub mod titlebar;
 pub mod toasts;
 pub mod toolbar;
+pub mod view_states;
 pub mod widgets;
 pub mod window_state;
 pub mod windows;
@@ -57,6 +58,8 @@ pub struct Args {
     pub startup_report: Option<PathBuf>,
     /// Configuration folder instead of the one of the system.
     pub config_dir: Option<PathBuf>,
+    /// Data folder instead of the one of the system.
+    pub data_dir: Option<PathBuf>,
     /// Language instead of the one of the settings.
     pub lang: Option<Lang>,
     /// The `spork` executable.
@@ -68,7 +71,7 @@ pub struct Args {
 }
 
 const USAGE: &str = "Usage: spork-app [--startup-report <file>] [--config-dir <dir>] \
-[--lang de|en] [--pdf-worker <spork>] [--worker <spork-render-worker>] [--pdfium <library>]";
+[--data-dir <dir>] [--lang de|en] [--pdf-worker <spork>] [--worker <spork-render-worker>] [--pdfium <library>]";
 
 impl Args {
     /// Parses the command line.
@@ -86,6 +89,7 @@ impl Args {
             match arg.as_str() {
                 "--startup-report" => out.startup_report = Some(PathBuf::from(value()?)),
                 "--config-dir" => out.config_dir = Some(PathBuf::from(value()?)),
+                "--data-dir" => out.data_dir = Some(PathBuf::from(value()?)),
                 "--lang" => {
                     let tag = value()?;
                     out.lang = Some(
@@ -109,9 +113,10 @@ impl Args {
 /// opens jobs, not PDFs, until M9).
 #[must_use]
 pub fn belongs_to_viewer(args: &[String]) -> bool {
-    const WITH_VALUE: [&str; 6] = [
+    const WITH_VALUE: [&str; 7] = [
         "--startup-report",
         "--config-dir",
+        "--data-dir",
         "--lang",
         "--pdf-worker",
         "--worker",
@@ -316,6 +321,12 @@ pub fn run(args: impl IntoIterator<Item = String>) -> ExitCode {
     };
     let paths = Paths::discover(args.pdf_worker, args.render_worker, args.pdfium);
     let config_dir = args.config_dir.or_else(dirs::config_dir);
+    // Measuring runs leave what the user keeps alone (the state of the windows of documents too).
+    let data_dir = if args.startup_report.is_some() {
+        None
+    } else {
+        args.data_dir.or_else(dirs::data_dir)
+    };
     let context = Arc::new(OnceLock::<egui::Context>::new());
     let render = start_render_worker(paths.clone(), Arc::clone(&context));
     let mut connection = startup.measure(phase::SETTINGS, || {
@@ -387,6 +398,7 @@ pub fn run(args: impl IntoIterator<Item = String>) -> ExitCode {
             // The system draws the menu bar where it can (macOS).
             let native_menu = NativeMenu::install(&cc.egui_ctx);
             let mut shell = Shell::new(connection, texts, config_dir.clone(), os)
+                .with_data_dir(data_dir)
                 .with_forced_language(forced_language);
             shell.set_native_menu(native_menu.is_some());
             shell.set_render(render_setup);
@@ -657,6 +669,8 @@ mod tests {
             "r.json",
             "--config-dir",
             "cfg",
+            "--data-dir",
+            "data",
             "--lang",
             "en",
             "--worker",
@@ -669,6 +683,7 @@ mod tests {
         .expect("valid");
         assert_eq!(args.startup_report, Some(PathBuf::from("r.json")));
         assert_eq!(args.config_dir, Some(PathBuf::from("cfg")));
+        assert_eq!(args.data_dir, Some(PathBuf::from("data")));
         assert_eq!(args.lang, Some(Lang::En));
         assert_eq!(args.render_worker, Some(PathBuf::from("rw")));
         assert_eq!(args.pdfium, Some(PathBuf::from("lib")));
