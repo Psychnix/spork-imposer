@@ -2,7 +2,9 @@
 
 //! Protocol of the render worker `spork-render-worker` (frames from `spork-ipc`).
 //!
-//! M1 carries what the thumbnail spike needs. Tiles for the sheet view follow in M8.
+//! Version 2 carries thumbnails and page objects. Version 3 (M8c) adds [`Request::Tile`]: a
+//! square piece of a page image that is too large to render whole, for the zoom levels of the
+//! sheet view (spec `ui/canvas` 3.2).
 
 use serde::{Deserialize, Serialize};
 use spork_ipc::Protocol;
@@ -10,13 +12,44 @@ use spork_ipc::Protocol;
 /// Protocol name and version of the render worker.
 pub const PROTOCOL: Protocol = Protocol {
     name: "render",
-    version: 2,
+    version: 3,
 };
 
 /// Largest RGBA payload of one [`Image`]: a frame is at most [`spork_ipc::MAX_FRAME_LEN`],
 /// minus headroom for the rest of the response. Larger thumbnails are refused with
 /// [`Response::Failed`] instead of ending the worker.
 pub const MAX_IMAGE_BYTES: usize = spork_ipc::MAX_FRAME_LEN - 64 * 1024;
+
+/// Edge length of a tile in pixels; tiles at the right and bottom border are smaller.
+pub const TILE_SIZE: u32 = 512;
+
+/// Largest longest edge of a page image that can be cut into tiles (level 6 of the sheet view:
+/// 2048 · 2^4 pixels).
+pub const MAX_TILE_EDGE: u32 = 32_768;
+
+/// Size in pixels of the page image whose longest edge is `edge`, for a page of
+/// `width` × `height` points, as the worker renders it for [`Request::Tile`]: the scale is
+/// `edge / longest side`, each side is rounded to whole pixels, and none is smaller than one.
+///
+/// The worker and the tile service of the app both compute the grid with this function.
+#[must_use]
+pub fn page_image_size(width: f32, height: f32, edge: u32) -> (u32, u32) {
+    let edge = f32::from(u16::try_from(edge).unwrap_or(u16::MAX));
+    let scale = (edge / width).min(edge / height);
+    let side = |points: f32| {
+        // Rounded and at least 1; the value is small and positive, so the cast is exact.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let px = (points * scale).round().max(1.0) as u32;
+        px
+    };
+    (side(width), side(height))
+}
+
+/// Number of tile columns and rows of a page image of `size` pixels.
+#[must_use]
+pub const fn tile_grid(size: (u32, u32)) -> (u32, u32) {
+    (size.0.div_ceil(TILE_SIZE), size.1.div_ceil(TILE_SIZE))
+}
 
 /// Handle of a document opened in the worker. Valid until [`Request::Close`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -83,6 +116,24 @@ pub enum Request {
         /// Largest height in pixels.
         max_height: u32,
     },
+    /// Renders one tile of a page image whose longest edge is `edge` pixels (at most
+    /// [`MAX_TILE_EDGE`]): the page is scaled so that its longest side is exactly `edge`
+    /// pixels (see [`page_image_size`]) and cut into squares of [`TILE_SIZE`] pixels, counted
+    /// from the top left. Tiles at the right and bottom border are smaller. The pixels equal
+    /// those of a thumbnail of the same size, up to one step per channel. Only the tile is
+    /// rendered, so a very large image costs no more memory than a small one.
+    Tile {
+        /// Document from [`Response::Opened`].
+        doc: DocId,
+        /// Page index from 0.
+        page: u32,
+        /// Longest edge of the whole page image in pixels.
+        edge: u32,
+        /// Tile column from 0.
+        col: u32,
+        /// Tile row from 0.
+        row: u32,
+    },
     /// Analyses the page objects of a page: content area and placed images.
     Objects {
         /// Document from [`Response::Opened`].
@@ -111,6 +162,15 @@ pub enum Response {
     },
     /// Answer to [`Request::Thumbnail`].
     Image(Image),
+    /// Answer to [`Request::Tile`].
+    Tile {
+        /// The tile.
+        image: Image,
+        /// Width of the whole page image in pixels.
+        full_width: u32,
+        /// Height of the whole page image in pixels.
+        full_height: u32,
+    },
     /// Answer to [`Request::Objects`].
     Objects(PageObjects),
     /// Answer to [`Request::Close`].
@@ -211,6 +271,47 @@ mod tests {
         spork_ipc::write_frame(&mut buf, &empty).unwrap();
         let back: Response = spork_ipc::read_frame(&mut buf.as_slice()).unwrap().unwrap();
         assert_eq!(back, empty);
+    }
+
+    #[test]
+    fn the_page_image_has_the_longest_edge_asked_for() {
+        // A4 in points: 595.28 × 841.89.
+        assert_eq!(page_image_size(595.28, 841.89, 4096), (2896, 4096));
+        assert_eq!(page_image_size(841.89, 595.28, 4096), (4096, 2896));
+        // Square pages and tiny ones keep at least one pixel per side.
+        assert_eq!(page_image_size(100.0, 100.0, 512), (512, 512));
+        assert_eq!(page_image_size(1000.0, 0.1, 512), (512, 1));
+        assert_eq!(tile_grid((2896, 4096)), (6, 8));
+        assert_eq!(tile_grid((512, 1)), (1, 1));
+        assert_eq!(tile_grid((513, 1024)), (2, 2));
+    }
+
+    #[test]
+    fn a_tile_request_and_its_answer_round_trip() {
+        let request = Request::Tile {
+            doc: DocId(3),
+            page: 7,
+            edge: 4096,
+            col: 2,
+            row: 5,
+        };
+        let mut buf = Vec::new();
+        spork_ipc::write_frame(&mut buf, &request).unwrap();
+        let back: Request = spork_ipc::read_frame(&mut buf.as_slice()).unwrap().unwrap();
+        assert_eq!(back, request);
+        let answer = Response::Tile {
+            image: Image {
+                width: 1,
+                height: 1,
+                rgba: vec![1, 2, 3, 4],
+            },
+            full_width: 2896,
+            full_height: 4096,
+        };
+        buf.clear();
+        spork_ipc::write_frame(&mut buf, &answer).unwrap();
+        let back: Response = spork_ipc::read_frame(&mut buf.as_slice()).unwrap().unwrap();
+        assert_eq!(back, answer);
     }
 
     #[test]

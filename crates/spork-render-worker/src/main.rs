@@ -12,12 +12,13 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use pdfium_render::prelude::{
-    PdfDocument, PdfMatrix, PdfPageIndex, PdfPageObject, PdfPageObjectCommon, PdfPageObjectsCommon,
-    PdfRenderConfig, Pdfium,
+    PdfBitmap, PdfBitmapFormat, PdfDocument, PdfMatrix, PdfPageIndex, PdfPageObject,
+    PdfPageObjectCommon, PdfPageObjectsCommon, PdfRenderConfig, Pdfium,
 };
 use spork_ipc::Reply;
 use spork_render::{
-    Bounds, DocId, Image, ImageInfo, MAX_IMAGE_BYTES, PROTOCOL, PageObjects, Request, Response,
+    Bounds, DocId, Image, ImageInfo, MAX_IMAGE_BYTES, MAX_TILE_EDGE, PROTOCOL, PageObjects,
+    Request, Response, TILE_SIZE, page_image_size, tile_grid,
 };
 
 /// Largest accepted thumbnail edge in pixels.
@@ -120,6 +121,22 @@ impl<'a> Documents<'a> {
             } => {
                 let document = self.document(doc)?;
                 thumbnail(document, page, max_width, max_height).map(Response::Image)
+            }
+            Request::Tile {
+                doc,
+                page,
+                edge,
+                col,
+                row,
+            } => {
+                let document = self.document(doc)?;
+                tile(document, page, edge, col, row).map(|(image, (full_width, full_height))| {
+                    Response::Tile {
+                        image,
+                        full_width,
+                        full_height,
+                    }
+                })
             }
             Request::Objects { doc, page } => {
                 let document = self.document(doc)?;
@@ -357,6 +374,56 @@ fn thumbnail(
         height,
         rgba,
     })
+}
+
+/// Renders tile `(col, row)` of the page image whose longest edge is `edge_px`.
+///
+/// The whole page image is never allocated: PDFium draws the page at its full size into a
+/// bitmap of the size of the tile, shifted so that the tile lies at the origin.
+fn tile(
+    document: &PdfDocument<'_>,
+    page: u32,
+    edge_px: u32,
+    col: u32,
+    row: u32,
+) -> Result<(Image, (u32, u32)), String> {
+    if !(1..=MAX_TILE_EDGE).contains(&edge_px) {
+        return Err(format!("tile edge {edge_px} outside 1…{MAX_TILE_EDGE}"));
+    }
+    let pdf_page = get_page(document, page)?;
+    let (width, height) = (pdf_page.width().value, pdf_page.height().value);
+    if !(width > 0.0 && height > 0.0) {
+        return Err(format!("page {page} has no area"));
+    }
+    let (full_w, full_h) = page_image_size(width, height, edge_px);
+    let (cols, rows) = tile_grid((full_w, full_h));
+    if col >= cols || row >= rows {
+        return Err(format!(
+            "tile ({col}, {row}) outside the {cols} × {rows} tiles of page {page}"
+        ));
+    }
+    let (x0, y0) = (col * TILE_SIZE, row * TILE_SIZE);
+    let (tile_w, tile_h) = ((full_w - x0).min(TILE_SIZE), (full_h - y0).min(TILE_SIZE));
+    let mut bitmap = PdfBitmap::empty(pixels(tile_w), pixels(tile_h), PdfBitmapFormat::default())
+        .map_err(|e| format!("page {page}: {e}"))?;
+    let config = PdfRenderConfig::new()
+        .set_fixed_size(pixels(full_w), pixels(full_h))
+        .set_origin(-pixels(x0), -pixels(y0));
+    pdf_page
+        .render_into_bitmap_with_config(&mut bitmap, &config)
+        .map_err(|e| format!("page {page}: {e}"))?;
+    let rgba = bitmap.as_rgba_bytes();
+    if rgba.len() != tile_w as usize * tile_h as usize * 4 {
+        return Err(format!("page {page}: unexpected bitmap layout"));
+    }
+    Ok((
+        Image {
+            width: tile_w,
+            height: tile_h,
+            rgba,
+        },
+        (full_w, full_h),
+    ))
 }
 
 /// [`MAX_IMAGE_BYTES`] as `f64` (exact: below 2^53).

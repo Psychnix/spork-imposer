@@ -11,6 +11,7 @@ pub mod design;
 pub mod gallery;
 pub mod inspector;
 pub mod panels;
+pub mod render;
 pub mod session;
 pub mod shell;
 pub mod texts;

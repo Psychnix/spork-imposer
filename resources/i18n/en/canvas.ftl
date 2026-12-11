@@ -18,3 +18,9 @@ canvas-hint-assign-impossible = Pages cannot be assigned in this layout
 canvas-hint-grid = Drag the grip to add or remove columns or rows
 canvas-hint-stale = The job changed; the gesture was cancelled
 canvas-hint-failed = The last value is invalid and was not applied
+
+# Placeholders and errors of the tile service (spec canvas 3.5).
+canvas-placeholder = Placeholder
+canvas-source-missing = Source missing
+canvas-render-failed = Page { $page } of { $file } could not be rendered
+canvas-render-unavailable = Page images unavailable

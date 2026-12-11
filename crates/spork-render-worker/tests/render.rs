@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use spork_render::{Error, Image, RenderWorker};
+use spork_render::{Error, Image, MAX_TILE_EDGE, RenderWorker, TILE_SIZE, tile_grid};
 
 fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -129,6 +129,118 @@ fn errors_are_reported_and_the_worker_survives() {
         Err(Error::Failed(_))
     ));
     worker.ping().expect("still alive");
+}
+
+/// The tile `(col, row)` of a whole image of `full`: a copy of that part.
+fn crop(full: &Image, col: u32, row: u32) -> Image {
+    let (x0, y0) = (col * TILE_SIZE, row * TILE_SIZE);
+    let width = (full.width - x0).min(TILE_SIZE);
+    let height = (full.height - y0).min(TILE_SIZE);
+    let mut rgba = Vec::with_capacity(width as usize * height as usize * 4);
+    for y in 0..height {
+        let start = ((y0 + y) as usize * full.width as usize + x0 as usize) * 4;
+        rgba.extend_from_slice(&full.rgba[start..start + width as usize * 4]);
+    }
+    Image {
+        width,
+        height,
+        rgba,
+    }
+}
+
+/// The largest difference of one channel between two images of the same size.
+fn max_difference(a: &Image, b: &Image) -> u8 {
+    assert_eq!((a.width, a.height), (b.width, b.height));
+    a.rgba
+        .iter()
+        .zip(&b.rgba)
+        .map(|(x, y)| x.abs_diff(*y))
+        .max()
+        .unwrap_or(0)
+}
+
+#[test]
+fn tiles_are_pieces_of_the_thumbnail_of_the_same_size() {
+    let Some(mut worker) = spawn() else { return };
+    let dir = temp_dir("render-tiles");
+    let source = dir.join("source.pdf");
+    spork_qpdf::spike::write_bleed_source(&source).expect("source");
+    let doc = worker.open(&source, None).expect("open");
+
+    // A5 plus bleed is 154 × 216 mm, so 1024 px is 730 × 1024: two columns and two rows, the
+    // right column narrower than 512.
+    for page in 0..doc.pages {
+        let whole = worker
+            .thumbnail(doc.doc, page, 1024, 1024)
+            .expect("thumbnail");
+        assert_eq!(whole.height, 1024);
+        let mut size = None;
+        for (col, row) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            let (tile, full) = worker.tile(doc.doc, page, 1024, col, row).expect("tile");
+            assert_eq!(*size.get_or_insert(full), full);
+            assert_eq!(full, (whole.width, whole.height), "page {page}");
+            let part = crop(&whole, col, row);
+            assert_eq!((tile.width, tile.height), (part.width, part.height));
+            assert_eq!(
+                tile.rgba.len(),
+                tile.width as usize * tile.height as usize * 4
+            );
+            let difference = max_difference(&tile, &part);
+            assert!(
+                difference <= 1,
+                "page {page} tile ({col}, {row}) differs by {difference}"
+            );
+        }
+        assert_eq!(tile_grid(size.expect("size")), (2, 2));
+    }
+    // The right column is what is left of 730 px.
+    let (right, _) = worker.tile(doc.doc, 0, 1024, 1, 0).expect("tile");
+    assert_eq!((right.width, right.height), (730 - 512, 512));
+}
+
+#[test]
+fn a_very_large_page_image_costs_no_more_than_its_tile() {
+    let Some(mut worker) = spawn() else { return };
+    let dir = temp_dir("render-tiles-large");
+    let source = dir.join("source.pdf");
+    spork_qpdf::spike::write_bleed_source(&source).expect("source");
+    let doc = worker.open(&source, None).expect("open");
+    // 32768 px is level 6: 23 000 × 32 768 pixels, far more than a frame could carry whole.
+    let (tile, full) = worker
+        .tile(doc.doc, 0, MAX_TILE_EDGE, 20, 30)
+        .expect("tile");
+    assert_eq!(full.1, MAX_TILE_EDGE);
+    assert!(tile.width <= TILE_SIZE && tile.height <= TILE_SIZE);
+    // The bleed lies outside the trim box and is magenta, the trim area white; the tile in
+    // the corner of the page image shows the bleed.
+    let (corner, _) = worker.tile(doc.doc, 0, MAX_TILE_EDGE, 0, 0).expect("tile");
+    let pixel = corner.pixel(1, 1).expect("pixel");
+    assert!(is_magenta(pixel), "{pixel:?}");
+}
+
+#[test]
+fn tile_requests_that_do_not_fit_are_refused_and_the_worker_survives() {
+    let Some(mut worker) = spawn() else { return };
+    let dir = temp_dir("render-tiles-errors");
+    let source = dir.join("source.pdf");
+    spork_qpdf::spike::write_bleed_source(&source).expect("source");
+    let doc = worker.open(&source, None).expect("open");
+    for (page, edge, col, row) in [
+        (0, 1024, 2, 0),
+        (0, 1024, 0, 2),
+        (0, 0, 0, 0),
+        (0, MAX_TILE_EDGE + 1, 0, 0),
+        (9, 1024, 0, 0),
+    ] {
+        assert!(
+            matches!(
+                worker.tile(doc.doc, page, edge, col, row),
+                Err(Error::Failed(_))
+            ),
+            "{page} {edge} {col} {row}"
+        );
+    }
+    worker.tile(doc.doc, 0, 1024, 1, 1).expect("still alive");
 }
 
 #[test]
