@@ -1,0 +1,288 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The dimensions over the sheet in the shell (spec `canvas.md` 15, test 10): a double click on a
+//! label opens the field, a typed sum goes out as one step, and what has no command cannot be
+//! typed into.
+
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, Role};
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
+use spork_canvas::dimension::{Edge, Kind};
+use spork_i18n::Lang;
+use spork_model::layout::GuideOrientation;
+use spork_session::{Command, DocId, Label, Request, Settings};
+
+use super::settings_tests::{Probe, rig_on};
+use super::tests::recording_with_layout;
+use super::*;
+
+fn shown(name: &str) -> (Harness<'static, Shell>, Probe) {
+    let (mut h, probe) = rig_on(recording_with_layout(name), Lang::En, Settings::default());
+    h.run_steps(8);
+    probe.clear();
+    (h, probe)
+}
+
+fn canvas<'a>(h: &'a Harness<'static, Shell>) -> &'a Canvas {
+    h.state().canvases.get(&(None, DocId(1))).expect("a canvas")
+}
+
+/// The labels the last frame placed.
+fn labels(h: &Harness<'static, Shell>) -> Vec<canvas::dimensions::Label> {
+    canvas(h).dimensions.labels().to_vec()
+}
+
+/// The first label that satisfies `want`.
+fn find(
+    h: &Harness<'static, Shell>,
+    want: impl Fn(&canvas::dimensions::Label) -> bool,
+) -> canvas::dimensions::Label {
+    labels(h)
+        .into_iter()
+        .find(|l| want(l))
+        .unwrap_or_else(|| panic!("no such label in {:?}", labels(h)))
+}
+
+/// Both clicks of a double click in one frame, which the toolkit counts as one.
+fn double_click(h: &mut Harness<'static, Shell>, pos: Pos2) {
+    h.event(Event::PointerMoved(pos));
+    h.step();
+    for pressed in [true, false, true, false] {
+        h.event(Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+    }
+    h.run_steps(3);
+}
+
+fn gutter_across(l: &canvas::dimensions::Label, h: &Harness<'static, Shell>) -> bool {
+    let Kind::Gutter(i) = l.dimension.kind else {
+        return false;
+    };
+    canvas(h)
+        .scenes
+        .scene(l.side)
+        .is_some_and(|s| s.gutters[i].orientation == GuideOrientation::Vertical)
+}
+
+fn type_in(h: &mut Harness<'static, Shell>, field: &str, text: &str) {
+    h.get_by_role_and_label(Role::TextInput, field).focus();
+    h.run();
+    h.get_by_role_and_label(Role::TextInput, field)
+        .type_text(text);
+    h.run();
+}
+
+fn dispatches(probe: &Probe) -> Vec<Command> {
+    probe
+        .requests()
+        .into_iter()
+        .filter_map(|r| match r {
+            Request::Dispatch { command, .. } => Some(command),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_sum_typed_into_a_gutter_goes_out_as_one_step() {
+    let (mut h, probe) = shown("cards-step-repeat");
+    let gutter = find(&h, |l| {
+        matches!(l.dimension.kind, Kind::Gutter(_)) && gutter_across(l, &h)
+    });
+    assert!(gutter.dimension.editable);
+    double_click(&mut h, gutter.rect.center());
+    assert!(canvas(&h).dimensions.is_editing(), "{:?}", labels(&h));
+    // The double click on a label is no gesture of the sheet.
+    assert!(probe.requests().is_empty(), "{:?}", probe.requests());
+    type_in(&mut h, "Gutter", "4mm+1");
+    h.key_press(Key::Enter);
+    h.run_steps(3);
+    assert!(!canvas(&h).dimensions.is_editing());
+
+    let requests = probe.requests();
+    let kinds: Vec<&str> = requests
+        .iter()
+        .map(|r| match r {
+            Request::BeginTx { .. } => "begin",
+            Request::Dispatch { .. } => "dispatch",
+            Request::CommitTx { .. } => "commit",
+            _ => "other",
+        })
+        .collect();
+    assert_eq!(kinds, ["begin", "dispatch", "commit"], "{requests:?}");
+    let revision = match &requests[0] {
+        Request::BeginTx {
+            label, if_revision, ..
+        } => {
+            assert_eq!(label, &Some(Label::new("history-drag-gutter")));
+            *if_revision
+        }
+        other => panic!("{other:?}"),
+    };
+    assert!(revision.is_some());
+    // The command that follows holds on to the same sheet.
+    let Request::Dispatch { if_revision, .. } = &requests[1] else {
+        panic!("{requests:?}");
+    };
+    assert_eq!(*if_revision, revision);
+    let Command::SetProperty { path, value } = &dispatches(&probe)[0] else {
+        panic!("{:?}", dispatches(&probe));
+    };
+    assert_eq!(path.pointer, "/generator/spacing/h");
+    let pt = serde_json::from_value::<spork_geom::Length>(value.clone())
+        .expect("a length")
+        .to_pt();
+    assert!(
+        (pt - spork_geom::Unit::Mm.to_pt(5.0)).abs() < 1e-6,
+        "{value}"
+    );
+}
+
+#[test]
+fn leaving_the_field_confirms_the_value() {
+    let (mut h, probe) = shown("cards-step-repeat");
+    let gutter = find(&h, |l| {
+        matches!(l.dimension.kind, Kind::Gutter(_)) && gutter_across(l, &h)
+    });
+    double_click(&mut h, gutter.rect.center());
+    type_in(&mut h, "Gutter", "3");
+    h.key_press(Key::Tab);
+    h.run_steps(3);
+    assert!(!canvas(&h).dimensions.is_editing());
+    let commands = dispatches(&probe);
+    assert_eq!(commands.len(), 1, "{commands:?}");
+    let Command::SetProperty { path, .. } = &commands[0] else {
+        panic!("{commands:?}");
+    };
+    assert_eq!(path.pointer, "/generator/spacing/h");
+}
+
+#[test]
+fn a_draft_that_was_not_changed_sends_nothing() {
+    let (mut h, probe) = shown("cards-step-repeat");
+    let gutter = find(&h, |l| matches!(l.dimension.kind, Kind::Gutter(_)));
+    double_click(&mut h, gutter.rect.center());
+    h.key_press(Key::Enter);
+    h.run_steps(3);
+    assert!(!canvas(&h).dimensions.is_editing());
+    assert!(probe.requests().is_empty(), "{:?}", probe.requests());
+}
+
+#[test]
+fn escape_throws_the_draft_away_and_sends_nothing() {
+    let (mut h, probe) = shown("cards-step-repeat");
+    let gutter = find(&h, |l| matches!(l.dimension.kind, Kind::Gutter(_)));
+    double_click(&mut h, gutter.rect.center());
+    assert!(canvas(&h).dimensions.is_editing());
+    type_in(&mut h, "Gutter", "9");
+    h.key_press(Key::Escape);
+    h.run_steps(3);
+    assert!(!canvas(&h).dimensions.is_editing());
+    assert!(probe.requests().is_empty(), "{:?}", probe.requests());
+}
+
+#[test]
+fn a_value_that_cannot_be_used_stays_as_a_draft_with_its_message() {
+    let (mut h, probe) = shown("cards-step-repeat");
+    let gutter = find(&h, |l| matches!(l.dimension.kind, Kind::Gutter(_)));
+    double_click(&mut h, gutter.rect.center());
+    type_in(&mut h, "Gutter", "-3");
+    h.key_press(Key::Enter);
+    h.run_steps(3);
+    // Still open, the text unchanged, the reason under it; nothing was sent.
+    assert!(canvas(&h).dimensions.is_editing());
+    assert_eq!(
+        h.get_by_role_and_label(Role::TextInput, "Gutter")
+            .value()
+            .as_deref(),
+        Some("-3")
+    );
+    assert!(
+        h.query_by_label("Value outside the allowed range")
+            .is_some(),
+        "no message"
+    );
+    assert!(probe.requests().is_empty(), "{:?}", probe.requests());
+    // Unreadable text is refused the same way.
+    h.get_by_role_and_label(Role::TextInput, "Gutter").focus();
+    h.run();
+    h.get_by_role_and_label(Role::TextInput, "Gutter")
+        .type_text("abc");
+    h.key_press(Key::Enter);
+    h.run_steps(3);
+    assert!(canvas(&h).dimensions.is_editing());
+    assert!(probe.requests().is_empty(), "{:?}", probe.requests());
+    // Esc ends it.
+    h.key_press(Key::Escape);
+    h.run_steps(3);
+    assert!(!canvas(&h).dimensions.is_editing());
+}
+
+#[test]
+fn a_gutter_without_a_command_has_no_field() {
+    // Free montage has no spacing field: its gutters are measured but cannot be typed into.
+    let (mut h, probe) = shown("manual-free");
+    let fixed = labels(&h)
+        .into_iter()
+        .find(|l| matches!(l.dimension.kind, Kind::Gutter(_)));
+    let Some(fixed) = fixed else {
+        panic!("the recording has no gutter: {:?}", labels(&h));
+    };
+    assert!(!fixed.dimension.editable);
+    double_click(&mut h, fixed.rect.center());
+    assert!(!canvas(&h).dimensions.is_editing());
+    assert!(probe.requests().is_empty(), "{:?}", probe.requests());
+}
+
+#[test]
+fn a_margin_of_a_block_that_cannot_move_is_not_editable() {
+    // A ganged form is built by the engine: the block does not move by a typed margin.
+    let (mut h, probe) = shown("gang-mixed");
+    let margin = labels(&h)
+        .into_iter()
+        .find(|l| matches!(l.dimension.kind, Kind::Margin(_)));
+    let Some(margin) = margin else {
+        panic!("the recording shows no margin: {:?}", labels(&h));
+    };
+    assert!(!margin.dimension.editable);
+    double_click(&mut h, margin.rect.center());
+    assert!(!canvas(&h).dimensions.is_editing());
+    assert!(probe.requests().is_empty(), "{:?}", probe.requests());
+}
+
+#[test]
+fn a_margin_of_a_grid_can_be_typed_into() {
+    let (mut h, probe) = shown("cards-step-repeat");
+    let margin = find(&h, |l| l.dimension.kind == Kind::Margin(Edge::Left));
+    assert!(margin.dimension.editable);
+    double_click(&mut h, margin.rect.center());
+    assert!(canvas(&h).dimensions.is_editing());
+    type_in(&mut h, "Left margin", "20");
+    h.key_press(Key::Enter);
+    h.run_steps(3);
+    let commands = dispatches(&probe);
+    assert_eq!(commands.len(), 1, "{commands:?}");
+    let Command::SetProperty { path, .. } = &commands[0] else {
+        panic!("{commands:?}");
+    };
+    assert_eq!(path.pointer, "/alignment");
+}
+
+#[test]
+fn the_switch_of_the_overlay_hides_the_labels() {
+    let (mut h, _probe) = shown("cards-step-repeat");
+    assert!(!labels(&h).is_empty());
+    h.state_mut()
+        .canvases
+        .get_mut(&(None, DocId(1)))
+        .expect("a canvas")
+        .view
+        .overlays
+        .set(canvas::Overlay::Dimensions, false);
+    h.run_steps(2);
+    assert!(labels(&h).is_empty());
+}

@@ -5,6 +5,7 @@
 //! app draws and feeds input events.
 
 pub mod arrange;
+pub mod dimension;
 pub mod gesture;
 pub mod gutter;
 pub mod hit;

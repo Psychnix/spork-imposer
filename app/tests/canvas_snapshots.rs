@@ -467,3 +467,48 @@ fn what_a_running_gesture_draws_over_the_sheet() {
     }
     check(&mut h, "gesture-slot-drag", false);
 }
+
+/// The label of the first dimension that `want` accepts, as it lies on the screen.
+fn label_where(
+    h: &Harness<'static, Rig>,
+    want: impl Fn(&canvas::dimensions::Label) -> bool,
+) -> canvas::dimensions::Label {
+    h.state()
+        .canvas
+        .dimensions
+        .labels()
+        .iter()
+        .find(|l| want(l))
+        .cloned()
+        .expect("such a dimension")
+}
+
+#[test]
+fn a_dimension_under_the_pointer_and_the_field_that_opens_on_it() {
+    use egui_kittest::kittest::Queryable;
+    use spork_canvas::dimension::{Edge, Kind};
+    let mut h = harness("cards-step-repeat", nothing, true);
+    // Over the label of an editable margin: the pencil.
+    let margin = label_where(&h, |l| l.dimension.kind == Kind::Margin(Edge::Left));
+    pointer(&mut h, margin.rect.center(), None);
+    h.run_steps(2);
+    check(&mut h, "dimension-pencil", false);
+    // A double click opens the field with the value selected.
+    for pressed in [true, false, true, false] {
+        h.event(egui::Event::PointerButton {
+            pos: margin.rect.center(),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+    }
+    h.run_steps(4);
+    assert!(h.state().canvas.dimensions.is_editing());
+    check(&mut h, "dimension-editor", false);
+    // A value that cannot be used stays, with its reason under the field.
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Rand links")
+        .type_text("-4");
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    check(&mut h, "dimension-editor-invalid", false);
+}

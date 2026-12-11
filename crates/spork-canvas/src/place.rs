@@ -213,7 +213,9 @@ pub fn add_guide(
     set_guides(ctx, &guides)
 }
 
-/// The guides of the layout replaced by `guides`, in one step of the history.
+/// The guides of the layout replaced by `guides`, in one step of the history. The `dispatch`
+/// has the revision of the `begin_tx`: when that was refused as stale, so is this, and the
+/// guides are not written over a change that was not seen.
 #[must_use]
 pub fn set_guides(ctx: &Context<'_>, guides: &[Guide]) -> Vec<Effect> {
     guide_requests(ctx.doc, ctx.revision, ctx.layout.id, guides)
@@ -247,7 +249,7 @@ pub fn guide_requests(
                 },
                 value: serde_json::to_value(guides).unwrap_or(Value::Null),
             },
-            if_revision: None,
+            if_revision: Some(revision),
         },
         Request::CommitTx { doc },
     ]
@@ -285,7 +287,7 @@ mod tests {
         else {
             panic!("{dispatch:?}");
         };
-        assert_eq!((*doc, *if_revision), (DocId(3), None));
+        assert_eq!((*doc, *if_revision), (DocId(3), Some(12)));
         assert_eq!(path.target, EntityPath::Layout { id: layout });
         assert_eq!(path.pointer, "/guides");
         assert_eq!(

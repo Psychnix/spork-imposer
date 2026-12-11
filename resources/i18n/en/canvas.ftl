@@ -117,3 +117,12 @@ mark-kind-text = Text
 mark-kind-numbering = Numbering
 mark-kind-barcode = Barcode / QR code
 mark-kind-shape = Shape
+
+# Dimensions over the sheet (spec canvas 7): what the field of a typed dimension is about.
+canvas-dimension-gutter = Gutter
+canvas-dimension-margin-left = Left margin
+canvas-dimension-margin-right = Right margin
+canvas-dimension-margin-bottom = Bottom margin
+canvas-dimension-margin-top = Top margin
+canvas-dimension-width = Width of the slot
+canvas-dimension-height = Height of the slot

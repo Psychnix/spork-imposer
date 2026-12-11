@@ -117,3 +117,12 @@ mark-kind-text = Text
 mark-kind-numbering = Nummerierung
 mark-kind-barcode = Barcode / QR-Code
 mark-kind-shape = Form
+
+# Dimensions over the sheet (spec canvas 7): what the field of a typed dimension is about.
+canvas-dimension-gutter = Steg
+canvas-dimension-margin-left = Rand links
+canvas-dimension-margin-right = Rand rechts
+canvas-dimension-margin-bottom = Rand unten
+canvas-dimension-margin-top = Rand oben
+canvas-dimension-width = Breite des Nutzens
+canvas-dimension-height = Höhe des Nutzens

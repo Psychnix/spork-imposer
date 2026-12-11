@@ -1831,6 +1831,8 @@ pub use other_windows::Plan;
 #[cfg(test)]
 mod canvas_tests;
 #[cfg(test)]
+mod dimension_tests;
+#[cfg(test)]
 mod dock_tests;
 #[cfg(test)]
 mod gesture_tests;

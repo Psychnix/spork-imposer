@@ -241,6 +241,28 @@ impl Input {
     }
 }
 
+impl Input {
+    /// Takes away the presses that begin where `covers` says something lies on top of the sheet
+    /// (a dimension label), and the hover there. `covers` gets points of the surface.
+    pub fn block(&mut self, covers: impl Fn(ScreenPoint) -> bool) {
+        self.pointer.retain(|event| match event {
+            Pointer::Press(at, _) | Pointer::Ruler(at, _) => !covers(*at),
+            Pointer::Move(_) | Pointer::Release(_) | Pointer::Lost => true,
+        });
+        if self.hover.is_some_and(covers) {
+            self.hover = None;
+        }
+    }
+
+    /// Takes away everything the pointer and the escape key did: something that lies on top of
+    /// the sheet has the input (an editor that is open).
+    pub fn block_all(&mut self) {
+        self.pointer.clear();
+        self.hover = None;
+        self.escape = false;
+    }
+}
+
 /// The gestures of one canvas window.
 #[derive(Debug, Default)]
 pub struct Driver {
@@ -771,9 +793,10 @@ pub(super) fn layout_guides(env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks)
 /// sent and the cursor follows the hint.
 pub(super) fn step(f: &Frame<'_>, canvas: &mut Canvas, viewport: &mut Viewport, asks: &mut Asks) {
     if canvas.view.mode != Mode::Sheet {
+        canvas.dimensions.clear();
         return;
     }
-    let input = Input::read(f.ui, f.full, f.area, f.free);
+    let mut input = Input::read(f.ui, f.full, f.area, f.free);
     let base = f.env.view.tool;
     let tool = canvas
         .gestures
@@ -815,7 +838,12 @@ pub(super) fn step(f: &Frame<'_>, canvas: &mut Canvas, viewport: &mut Viewport, 
         marks_shown: canvas.view.overlays.contains(Overlay::Marks),
         guides_shown: canvas.view.overlays.contains(Overlay::Guides),
     };
-    let mut effects = canvas.gestures.run(&ctx, &input, &placing);
+    // The dimensions lie over the sheet: they take the presses on their labels and, while one is
+    // typed into, all input; what is typed goes out as one step.
+    // The labels step aside while a gesture runs: it draws its own distances.
+    let on = canvas.view.overlays.contains(Overlay::Dimensions) && !canvas.gestures.is_active();
+    let mut effects = canvas.dimensions.frame(f, &ctx, on, &mut input);
+    effects.extend(canvas.gestures.run(&ctx, &input, &placing));
     for item in pending {
         effects.extend(match item {
             Pending::Guide(orientation, position) => guide_at_ruler(f, &ctx, orientation, position),

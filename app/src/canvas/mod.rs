@@ -8,6 +8,7 @@
 pub mod bleed;
 pub mod clip;
 pub mod colours;
+pub mod dimensions;
 pub mod fill;
 pub mod gestures;
 pub mod header;
@@ -68,6 +69,8 @@ pub struct Canvas {
     typing: header::Typing,
     /// The gesture that runs on the sheet and what it left to draw.
     pub gestures: gestures::Driver,
+    /// The dimensions over the sheet and the editor that is open on one.
+    pub dimensions: dimensions::State,
     /// What the tool options and the guide commands asked for and the next frame does, because
     /// only a frame knows the sheet.
     pub pending: Vec<gestures::Pending>,

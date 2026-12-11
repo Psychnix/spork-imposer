@@ -549,6 +549,10 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks) ->
         );
     }
 
+    // The dimensions of the sheet lie over the page images, under the grips.
+    if canvas.view.overlays.contains(Overlay::Dimensions) {
+        canvas.dimensions.paint(&paint_ctx);
+    }
     // Grips of the selection and the block, then the preview of the gesture that runs.
     if matches!(env.view.tool, Tool::Select | Tool::Transform)
         && let Some((panel, _)) = sides
