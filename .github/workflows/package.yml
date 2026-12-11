@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Test package: the command line, the viewer, the design prototype and the toolkit spike for four
+# Test package: the command line, the application, the design prototype and the helper programs for four
 # targets, plus the Linux AppImage (plan 9.5). It is built after every merge to main, on a pull
 # request with the label "package", and by hand ("Run workflow" or `gh workflow run package.yml
 # --ref <branch>`). It is not part of the required checks. ADR-0026.
@@ -61,7 +61,7 @@ jobs:
           mkdir notices
           # program:manifest folder
           for entry in spork:crates/spork-cli spork-render-worker:crates/spork-render-worker \
-            spork-app:app spork-prototype:prototype spike-egui:spikes/toolkit-egui; do
+            spork-app:app spork-prototype:prototype; do
             cargo about generate --locked --fail --manifest-path "${entry#*:}/Cargo.toml" \
               packaging/cli/about.hbs > "notices/DRITTSOFTWARE-${entry%%:*}.html"
           done
@@ -73,9 +73,9 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Test package: the command line, the viewer, the design prototype and the toolkit spike.
-  spike:
-    name: Toolkit spike package (${{ matrix.name }})
+  # Test package: the command line, the application, the design prototype and the helper programs.
+  package:
+    name: Test package (${{ matrix.name }})
     needs: notices
     # Runs on main and by hand always; on a pull request only with the label "package". Adding any
     # other label does not start a build.
@@ -96,7 +96,7 @@ jobs:
           - { name: macos-x64, os: macos-latest, target: x86_64-apple-darwin, pdfium: mac-x64, lib: lib/libpdfium.dylib }
     env:
       MACOSX_DEPLOYMENT_TARGET: "13.0"
-      PKG: spike-${{ matrix.name }}
+      PKG: spork-test-${{ matrix.name }}
       BIN: target/${{ matrix.target }}/release
     steps:
       - uses: actions/checkout@v4
@@ -107,7 +107,7 @@ jobs:
           rustc -V
       - uses: Swatinem/rust-cache@v2
         with:
-          key: spike-${{ matrix.target }}
+          key: package-${{ matrix.target }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: System packages (Linux)
         if: runner.os == 'Linux'
@@ -118,7 +118,7 @@ jobs:
       - name: Build release binaries
         run: |
           cargo build --release --locked --target ${{ matrix.target }} \
-            -p spork-cli -p spork-app -p spork-render-worker -p spork-prototype -p toolkit-egui
+            -p spork-cli -p spork-app -p spork-render-worker -p spork-prototype
       - name: Fetch PDFium (pinned, checksum-verified)
         run: cargo xtask fetch-pdfium --platform ${{ matrix.pdfium }}
       - name: Test PDF
@@ -134,13 +134,14 @@ jobs:
           src="vendor/pdfium/${{ matrix.pdfium }}"
           mkdir -p "$PKG"
           # Every program finds the render worker, PDFium and spork next to itself.
-          for bin in spork spork-app spork-render-worker spork-prototype spike-egui; do
+          for bin in spork spork-app spork-render-worker spork-prototype; do
             cp "$BIN/$bin$exe" "$PKG/"
           done
           cp "$src/${{ matrix.lib }}" "$PKG/"
           cp packaging/test/README.txt notices/DRITTSOFTWARE-*.html "$PKG/"
           packaging/licenses.sh "$PKG" "$src"
-          cp fixtures/generated/book-1024.pdf spikes/PRUEFLISTE.md "$PKG/"
+          cp docs/dev/real-computer-checklist.md "$PKG/CHECKLIST.md"
+          cp fixtures/generated/book-1024.pdf "$PKG/"
           ls -l "$PKG" "$PKG/lizenzen"
       # Test AppImage for Linux testers (owner's wish, 2026-12-07); pulled forward from release.yml (M13).
       - name: AppImage (Linux)
@@ -160,7 +161,7 @@ jobs:
             echo '```'
             case "$RUNNER_OS" in
               Linux)
-                for bin in spork spork-app spork-render-worker spork-prototype spike-egui libpdfium.so; do
+                for bin in spork spork-app spork-render-worker spork-prototype libpdfium.so; do
                   # Highest glibc version a binary hard-requires (weak entries do not stop it from loading).
                   need=$(readelf -V "$PKG/$bin" | grep -E 'Name: GLIBC_[0-9.]+ +Flags: none' \
                     | grep -oE 'GLIBC_[0-9.]+' | sort -V | tail -1)
@@ -168,7 +169,7 @@ jobs:
                   echo "  needs: $(readelf -d "$PKG/$bin" | grep -oE 'NEEDED.*\[[^]]+\]' | grep -oE '\[[^]]+\]' | tr -d '[]' | tr '\n' ' ')"
                 done ;;
               macOS)
-                for bin in spork spork-app spork-render-worker spork-prototype spike-egui libpdfium.dylib; do
+                for bin in spork spork-app spork-render-worker spork-prototype libpdfium.dylib; do
                   echo "$bin: $(vtool -show-build "$PKG/$bin" | grep -E 'minos|platform' | tr -s ' ' | tr '\n' ' ')"
                 done ;;
               Windows)
@@ -213,25 +214,12 @@ jobs:
             "./$PKG/spork-app$exe" "${args[@]}"
           fi
           cat "$report"
-      - name: Headless measurement, egui
-        timeout-minutes: 4
-        continue-on-error: ${{ runner.os != 'Linux' }}
-        run: |
-          if [ "$RUNNER_OS" = Linux ]; then
-            xvfb-run -a -s "-screen 0 1920x1080x24" "./$PKG/spike-egui" --bench 2>&1 | tee bench-egui.log
-          else
-            "./$PKG/spike-egui" --bench 2>&1 | tee bench-egui.log
-          fi
-          grep -q '^SPIKE-RESULT' bench-egui.log
-      # Starts the spike, the command line and the viewer from inside the AppImage; unpacking
-      # first needs no FUSE on the runner.
+      # Starts the command line and the viewer from inside the AppImage; unpacking first needs no
+      # FUSE on the runner.
       - name: AppImage starts (Linux)
         if: matrix.name == 'linux-x64'
         timeout-minutes: 4
         run: |
-          xvfb-run -a -s "-screen 0 1920x1080x24" appimage/*.AppImage --appimage-extract-and-run \
-            spike-egui --bench --seconds 1 2>&1 | tee appimage-start.log
-          grep -q '^SPIKE-RESULT' appimage-start.log
           appimage/*.AppImage --appimage-extract-and-run spork --version
           appimage/*.AppImage --appimage-extract-and-run spork-app --check "$PWD/fixtures/generated/book-1024.pdf"
       - name: Measurements to job summary
@@ -244,10 +232,6 @@ jobs:
               cat "$PKG/startup-report.json"
               echo '```'
             fi
-            echo "### Spike-Messung ${{ matrix.name }} (CI-Rechner ohne Grafikkarte, nur Untergrenze)"
-            echo '```'
-            cat bench-*.log 2>/dev/null | grep -E '^(SPIKE-RESULT|Erstes|Worker|Alle|Pan/Zoom)' || echo "keine Messwerte"
-            echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       # The artifact is a zip file, which loses the executable bit; the tarball inside keeps it.
       - name: Pack (Linux, macOS)
@@ -266,7 +250,7 @@ jobs:
         if: matrix.name == 'linux-x64'
         uses: actions/upload-artifact@v4
         with:
-          name: spike-linux-x64-appimage
+          name: spork-test-linux-x64-appimage
           path: appimage/*.AppImage
           if-no-files-found: error
           retention-days: 30

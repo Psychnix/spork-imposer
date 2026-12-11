@@ -23,7 +23,6 @@ spork-app            The application window: title bar and menus, document
                      imposed sheets, export the PDF (a plain window).
 spork-prototype      The design prototype: the planned user interface with
                      fixed example data. It does not read or write files.
-spike-egui           The toolkit benchmark of milestone 1 (PRUEFLISTE.md).
 spork-render-worker  Helper program for previews, started by spork and
                      spork-app.
 pdfium (library)     PDF rendering for the helper program.
@@ -31,9 +30,9 @@ pdfium (library)     PDF rendering for the helper program.
 Keep all files in one folder: spork-app and spork find the helper program,
 PDFium and each other next to themselves.
 
-Also included: book-1024.pdf (test PDF), PRUEFLISTE.md (checklist of the
-toolkit benchmark, German), DRITTSOFTWARE-<program>.html (the Rust libraries
-in each program) and lizenzen/ (license texts).
+Also included: book-1024.pdf (test PDF), CHECKLIST.md (what to try on a real
+computer: keyboard, screen reader, text entry, scaling), DRITTSOFTWARE-<program>.html
+(the Rust libraries in each program) and lizenzen/ (license texts).
 
 
 Try it
@@ -70,7 +69,6 @@ the first argument starts that program instead:
   ./Spork-Imposer-Test-*.AppImage spork-app --viewer /path/to/file.pdf
   ./Spork-Imposer-Test-*.AppImage spork-app --check /path/to/file.pdf
   ./Spork-Imposer-Test-*.AppImage spork --help
-  ./Spork-Imposer-Test-*.AppImage spike-egui
 If FUSE is missing, put --appimage-extract-and-run before the program name.
 This file and the license texts are inside the AppImage under
 usr/share/doc/spork-imposer/.

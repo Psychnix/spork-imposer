@@ -34,7 +34,7 @@
   - [x] In beiden Kandidaten zeigt die Bogenansicht 64 Thumbnails mit Pan und Zoom, Kacheln als GPU-Texturen. **Kachel-Weg messen** (Worker → Textur): fps und Zeit bis zum ersten Bild.
     - Linux wird hier gemessen.
     - Für Windows und macOS baut die CI ein Spike-Programm, das seine Messwerte selbst anzeigt; der Projektinhaber startet es auf echten Rechnern. CI-Runner haben keine Grafikkarte, ihre Werte gelten nur als Untergrenze.
-    - Ergebnis: Werte aus Cloud-Umgebung und CI in ADR-0013; Werte echter Rechner über `spikes/PRUEFLISTE.md`.
+    - Ergebnis: Werte aus Cloud-Umgebung und CI in ADR-0013; Werte echter Rechner über `spikes/PRUEFLISTE.md` (seit M7f `docs/dev/real-computer-checklist.md`).
   - [x] **Toolkit-Spike (ADR-013):** In beiden Kandidaten derselbe Mini-Prototyp: Docking mit 3 Panels, Bogenansicht (oben), ein `NumberField` mit Einheiten-Ausdruck, Befehlspalette, zweites Fenster mit gespiegeltem Session-Zustand (3.3). Dazu prüfen: Screenreader (Narrator/NVDA, VoiceOver, Orca) liest Panel-Titel, Feldname und Wert; Texteingabe mit IME und Dead Keys; HiDPI 100–200 %; Lizenz (ADR-0017). Ergebnis → ADR-013.
     - Ergebnis: egui, entschieden vom Projektinhaber am Abnahmepunkt 1 (ADR-0013); der Slint-Spike ist entfernt. Bildschirmleser, Tastatur, IME und HiDPI auf echten Rechnern prüft der Projektinhaber mit `spike-egui` und dem Design-Prototyp vor der Shell-Spec in M6b (Prüfliste).
   - [x] **Test-Spike:** Testschnittstelle der Kandidaten (Abfragen über den Bedienhilfen-Baum, Bild-Snapshots) in der CI auf allen drei Systemen (9.1). Ergebnis: Beide laufen auf allen drei Systemen; alle Bild-Snapshots stimmen dort mit den Linux-Vorlagen überein (ADR-0013).

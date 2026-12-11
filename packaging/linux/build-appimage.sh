@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Builds the Linux test AppImage from the assembled test package of the CI job "spike".
+# Builds the Linux test AppImage from the assembled test package of the CI job "package".
 #   build-appimage.sh <package dir> <tools dir> <output file>
 # <tools dir> comes from fetch-appimage-tools.sh. Nothing is downloaded here.
 set -euo pipefail
@@ -17,12 +17,12 @@ doc="$appdir/usr/share/doc/spork-imposer"
 
 # The programs look for the render worker, PDFium, spork and the test PDF next to themselves.
 mkdir -p "$appdir/usr/bin" "$doc"
-for file in spork spork-app spork-render-worker spork-prototype spike-egui libpdfium.so \
+for file in spork spork-app spork-render-worker spork-prototype libpdfium.so \
   book-1024.pdf; do
   cp "$pkg/$file" "$appdir/usr/bin/"
 done
 cp -r "$pkg/lizenzen" "$doc/"
-cp "$pkg/README.txt" "$pkg/PRUEFLISTE.md" "$pkg"/DRITTSOFTWARE-*.html "$doc/"
+cp "$pkg/README.txt" "$pkg/CHECKLIST.md" "$pkg"/DRITTSOFTWARE-*.html "$doc/"
 mkdir -p "$doc/lizenzen/appimage-laufzeit"
 cp "$tools"/lizenzen/* "$doc/lizenzen/appimage-laufzeit/"
 

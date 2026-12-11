@@ -4,8 +4,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::units::{PT_PER_MM, Unit, eval_length, format_length};
 use egui::{Pos2, Vec2};
-use spike_core::units::{PT_PER_MM, Unit, eval_length, format_length};
 
 use crate::geometry::{self, Geometry};
 use crate::lang::{Lang, tr};

@@ -6,7 +6,7 @@
 here=$(dirname "$(readlink -f "$0")")
 bin="$here/usr/bin"
 case "${1:-}" in
-  spork | spork-app | spork-render-worker | spork-prototype | spike-egui)
+  spork | spork-app | spork-render-worker | spork-prototype)
     program=$1
     shift
     exec "$bin/$program" "$@"

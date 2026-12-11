@@ -4014,13 +4014,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "spike-core"
-version = "0.1.0"
-dependencies = [
- "spork-render",
-]
-
-[[package]]
 name = "spin"
 version = "0.9.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4269,7 +4262,6 @@ dependencies = [
  "egui",
  "egui_dock",
  "egui_kittest",
- "spike-core",
 ]
 
 [[package]]
@@ -4553,18 +4545,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0bb28d6e049a9766c3bd91a8326e6179f5b132dec87906bb97018ef7a2f3431a"
 dependencies = [
  "winnow",
-]
-
-[[package]]
-name = "toolkit-egui"
-version = "0.1.0"
-dependencies = [
- "eframe",
- "egui",
- "egui_dock",
- "egui_kittest",
- "spike-core",
- "spork-render",
 ]
 
 [[package]]
