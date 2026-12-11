@@ -20,7 +20,7 @@ use spork_model::analysis::{ANALYSIS_VERSION, PreflightReport, SourceAnalysis};
 use spork_model::common::{Count, EntityPath, MarkId, SlotId};
 use spork_model::imposed::MarkOrigin;
 use spork_model::layout::{
-    Generator, Guide, GuideOrientation, SlotDef, SlotKey, SlotOverride, WorkStyle,
+    Generator, Guide, GuideOrientation, SlotDef, SlotKey, SlotOverride, SlotRotation, WorkStyle,
 };
 use spork_model::marks::{AnchorAt, MarkAnchor};
 use spork_model::{RenderContext, to_file_string};
@@ -1219,6 +1219,67 @@ fn a_grip_drag_follows_the_widths_and_heights_of_the_columns_and_rows() {
             "{edge:?}"
         );
     }
+}
+
+/// A grid of A6 slots whose rows are turned upright and across in turn: 148 and 105 mm high,
+/// so the rows are 156 and 113 mm apart (8 mm between them).
+fn rows_turned_in_turn(rows: Count) -> TestJob {
+    let mut t = grid_2x2();
+    if let Generator::StepRepeat {
+        rows: r, rotation, ..
+    } = &mut t.last_layout().generator
+    {
+        *r = rows;
+        *rotation = SlotRotation::PerRow {
+            rotations: vec![Quadrant::R0, Quadrant::R90],
+        };
+    }
+    t
+}
+
+fn rows_after(f: &Fixture, along: f64) -> u32 {
+    let from = grip_of(f, GridEdge::Rows);
+    let to = shifted(f, from, 0.0, mm(along));
+    let out = drag(
+        f,
+        &mut Gesture::new(),
+        from,
+        (to.x - from.x, to.y - from.y),
+        4,
+        NONE,
+    );
+    counts(&out).last().map_or(0, |(_, n)| *n)
+}
+
+#[test]
+fn a_grip_drag_takes_the_height_of_each_row_from_its_rotation() {
+    // Two rows, an upright one and a turned one. The next rows need 156 mm (upright) and then
+    // 113 mm (turned), not 113 mm each: 180 mm outwards is one more row, not two.
+    let f = Fixture::new(rows_turned_in_turn(Count::Fixed(2)));
+    assert_eq!(rows_after(&f, 70.0), 2, "less than half of the next row");
+    assert_eq!(rows_after(&f, 90.0), 3, "past half of the 156 mm row");
+    assert_eq!(
+        rows_after(&f, 180.0),
+        3,
+        "the turned row after it needs 156 + 57 mm"
+    );
+    assert_eq!(rows_after(&f, 215.0), 4);
+
+    // Removing: the third row, an upright one, goes at 78 mm, not at 57 mm.
+    let f = Fixture::new(rows_turned_in_turn(Count::Fixed(3)));
+    assert_eq!(rows_after(&f, -70.0), 3);
+    assert_eq!(rows_after(&f, -90.0), 2);
+
+    // The same for an automatic count, which the sheet gives: one more row is the pitch of the
+    // row that would come next.
+    let f = Fixture::new(rows_turned_in_turn(Count::Auto));
+    let mut ys: Vec<f64> = f.scene().slots.iter().map(|s| s.trim.y0).collect();
+    ys.sort_by(f64::total_cmp);
+    ys.dedup_by(|a, b| (*a - *b).abs() < 0.01);
+    let n = u32::try_from(ys.len()).expect("a few rows");
+    let next = if n % 2 == 0 { 156.0 } else { 113.0 };
+    assert_eq!(rows_after(&f, next), n + 1);
+    assert_eq!(rows_after(&f, next * 0.4), n);
 }
 
 #[test]

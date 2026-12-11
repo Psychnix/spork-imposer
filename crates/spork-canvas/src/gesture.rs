@@ -1690,11 +1690,13 @@ fn work_half(style: WorkStyle, scene: &Scene) -> Vec<&SlotView> {
 const MAX_GRID_COUNT: u32 = 100_000;
 
 /// The distance from each column (row) of a grid to the next, cell size and gutter together:
-/// listed per index, and `default` past the list, as the generator takes the slot size for a
-/// column (row) without a width (height) of its own.
+/// listed per index; past the list the rotations of the rows (`turned`, repeated) say it, as
+/// the generator takes the slot turned as that row is for a row without a height of its own;
+/// without rotations `default` is the slot size for a column (row) that has none.
 #[derive(Clone, Debug, PartialEq)]
 struct Pitches {
     listed: Vec<f64>,
+    turned: Vec<f64>,
     default: f64,
 }
 
@@ -1703,17 +1705,33 @@ impl Pitches {
     fn uniform(step: f64) -> Self {
         Self {
             listed: Vec::new(),
+            turned: Vec::new(),
             default: step,
         }
     }
 
     /// The distance from column (row) `index` to the next; never below one point.
     fn at(&self, index: u32) -> f64 {
-        usize::try_from(index)
-            .ok()
-            .and_then(|i| self.listed.get(i))
+        let i = usize::try_from(index).unwrap_or(usize::MAX);
+        self.listed
+            .get(i)
             .copied()
+            .or_else(|| {
+                // `%` by the length of a list that is not empty.
+                (!self.turned.is_empty()).then(|| self.turned[i % self.turned.len()])
+            })
             .unwrap_or(self.default)
+            .max(1.0)
+    }
+
+    /// The smallest distance there is: what keeps two columns (rows) apart when they are
+    /// counted from the sheet.
+    fn smallest(&self) -> f64 {
+        self.listed
+            .iter()
+            .chain(&self.turned)
+            .copied()
+            .fold(self.default, f64::min)
             .max(1.0)
     }
 
@@ -1836,17 +1854,44 @@ fn grid_drag(ctx: &Context<'_>, scene: &Scene, edge: GridEdge) -> Drag {
         } else {
             (row_heights, v.to_pt())
         };
+        let slot = Size::new(slot_size.w.to_pt(), slot_size.h.to_pt());
+        let across = |turn: Quadrant| {
+            let s = turn.rotate_size(slot);
+            gap + if columns { s.w } else { s.h }
+        };
+        let listed: Vec<f64> = list
+            .iter()
+            .flat_map(|sizes| sizes.iter())
+            .map(|size| size.to_pt() + gap)
+            .collect();
         let first = plain.first().copied().or(half.first().copied());
-        if let (Some(list), Some(first)) = (list, first) {
-            let turn = match rotation {
-                SlotRotation::Fixed { rotation } => *rotation,
-                _ => first.head,
-            };
-            let slot = turn.rotate_size(Size::new(slot_size.w.to_pt(), slot_size.h.to_pt()));
-            pitches = Pitches {
-                listed: list.iter().map(|size| size.to_pt() + gap).collect(),
-                default: gap + if columns { slot.w } else { slot.h },
-            };
+        match rotation {
+            // Each row is turned as the list says, and a row without a height of its own is as
+            // high as the slot turned that way: the rows are not one pitch apart.
+            SlotRotation::PerRow { rotations } if !columns => {
+                let mut turned: Vec<f64> = rotations.iter().map(|t| across(*t)).collect();
+                if turned.is_empty() {
+                    turned.push(across(Quadrant::R0));
+                }
+                pitches = Pitches {
+                    listed,
+                    turned,
+                    default: step,
+                };
+            }
+            _ => {
+                if let (Some(_), Some(first)) = (list, first) {
+                    let turn = match rotation {
+                        SlotRotation::Fixed { rotation } => *rotation,
+                        _ => first.head,
+                    };
+                    pitches = Pitches {
+                        listed,
+                        turned: Vec::new(),
+                        default: across(turn),
+                    };
+                }
+            }
         }
     }
     // Automatic count: the columns (rows) the slots stand in, an override that only shifts a
@@ -1856,13 +1901,16 @@ fn grid_drag(ctx: &Context<'_>, scene: &Scene, edge: GridEdge) -> Drag {
     if fixed.is_none() && ctx.layout.overrides.iter().any(|o| o.hidden) {
         return Drag::Inert;
     }
+    // Two columns (rows) are apart by at least the smallest pitch: rows of different heights
+    // must not be taken for one.
+    let floor = pitches.smallest();
     let count = fixed
         .unwrap_or_else(|| {
             let all = distinct(half.iter().map(|s| coord(s)));
             let mut n = 0_u32;
             let mut last = f64::NEG_INFINITY;
             for v in all {
-                if v - last > step / 2.0 {
+                if v - last > floor / 2.0 {
                     n = n.saturating_add(1);
                     last = v;
                 }
