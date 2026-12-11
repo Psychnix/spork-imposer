@@ -788,3 +788,110 @@ fn closing_a_further_window_forgets_its_layout() {
     assert!(h.state().second_windows().is_empty());
     assert!(h.state_mut().plans().is_empty());
 }
+
+fn marks() -> Invocation {
+    Invocation::with("window.workspace", serde_json::json!({ "id": "marks" }))
+}
+
+/// A further window of the second document that has the focus, with the menu bar of the system
+/// on.
+fn focused_second_window() -> (Harness<'static, Shell>, Key) {
+    let mut shell = two_documents();
+    shell.second.push(Second::new(DocId(2), 2));
+    shell.set_native_menu(true);
+    let key = Key::Second {
+        doc: DocId(2),
+        number: 2,
+    };
+    let mut h = own_window(shell, key.clone());
+    h.input_mut().focused = true;
+    h.run_steps(3);
+    (h, key)
+}
+
+#[test]
+fn the_window_that_has_the_focus_owns_the_menu_bar_of_the_system() {
+    let (mut h, key) = focused_second_window();
+    assert_eq!(h.state().native.focus, Some(key), "it took the focus over");
+    assert!(
+        h.state_mut().take_native_menus().is_some(),
+        "and it hands over its menus"
+    );
+}
+
+#[test]
+fn a_window_without_the_focus_leaves_the_menu_bar_of_the_system_alone() {
+    let (mut h, _) = focused_second_window();
+    h.input_mut().focused = false;
+    h.state_mut().native.focus = None;
+    h.state_mut().take_native_menus();
+    h.run_steps(3);
+    assert_eq!(
+        h.state().native.focus,
+        None,
+        "it did not take the focus over"
+    );
+    assert!(
+        h.state_mut().take_native_menus().is_none(),
+        "and it hands over no menus"
+    );
+}
+
+#[test]
+fn a_command_of_the_menu_bar_of_the_system_runs_in_the_window_that_has_the_focus() {
+    let (mut h, _) = focused_second_window();
+    let ctx = h.ctx.clone();
+    h.state_mut().run_native(&ctx, [marks()]);
+    h.run_steps(3);
+    let shell = h.state();
+    assert_eq!(
+        shell.workspace_of.get(&DocId(2)).map(String::as_str),
+        Some("marks"),
+        "the document of the window that has the focus"
+    );
+    assert_eq!(
+        shell.workspace_of.get(&DocId(1)).map(String::as_str),
+        Some(workspaces::DEFAULT),
+        "the document of the main window is left alone"
+    );
+    assert!(shell.native.calls.is_empty(), "and it ran once");
+}
+
+#[test]
+fn the_main_window_leaves_the_commands_of_the_menu_bar_to_the_window_that_has_the_focus() {
+    let mut shell = two_documents();
+    shell.set_native_menu(true);
+    shell.second.push(Second::new(DocId(2), 2));
+    let mut h = harness(shell, wide());
+    // The main window does not have the focus: the other window has it.
+    h.input_mut().focused = false;
+    h.state_mut().native.focus = Some(Key::Second {
+        doc: DocId(2),
+        number: 2,
+    });
+    h.state_mut().take_native_menus();
+    let ctx = h.ctx.clone();
+    h.state_mut().run_native(&ctx, [marks()]);
+    h.run_steps(4);
+    let shell = h.state();
+    assert_eq!(shell.native.calls.len(), 1, "it waits for the other window");
+    assert_eq!(
+        shell.workspace_of.get(&DocId(1)).map(String::as_str),
+        Some(workspaces::DEFAULT)
+    );
+    assert!(
+        h.state_mut().take_native_menus().is_none(),
+        "the menus are the ones of the other window"
+    );
+}
+
+#[test]
+fn the_menu_bar_of_the_system_goes_back_to_the_main_window_with_the_window_that_closes() {
+    let (mut h, key) = focused_second_window();
+    h.state_mut().close_window(&key);
+    assert_eq!(h.state().native.focus, None);
+    // The command that was waiting runs in the main window now.
+    let ctx = h.ctx.clone();
+    h.state_mut().run_native(&ctx, [marks()]);
+    assert_eq!(h.state().native.calls.len(), 1);
+}

@@ -112,6 +112,8 @@ fn shell(with_booklet: bool, look: Look) -> Shell {
     };
     let mut connection = Connection::new(Box::new(MockSession::new(rec)), Instant::now());
     connection.bootstrap();
+    // The answer to `GetSettings` is still on its way and would replace the look chosen here.
+    connection.pump(Instant::now());
     connection.state_mut().settings = Settings {
         theme: if look.light {
             Theme::Light
@@ -150,15 +152,27 @@ fn choose_workspace(h: &mut Harness<'static, Shell>, id: &str) {
     assert_eq!(h.state().workspace(), id);
 }
 
+/// The mean of the colour channels over all pixels of `rgba` (four bytes each), 0 to 255.
+fn mean_brightness(rgba: &[u8]) -> f64 {
+    let (pixels, _) = rgba.as_chunks::<4>();
+    let sum: u64 = pixels
+        .iter()
+        .map(|p| u64::from(p[0]) + u64::from(p[1]) + u64::from(p[2]))
+        .sum();
+    sum as f64 / (rgba.len() / 4 * 3) as f64
+}
+
 /// Renders the shell and compares it with the baseline. Returns the reason when there is no
 /// renderer.
-fn check(h: &mut Harness<'static, Shell>, name: &str) -> Result<(), String> {
+fn check(h: &mut Harness<'static, Shell>, name: &str, light: bool) -> Result<(), String> {
     // Creating the wgpu renderer panics when there is no adapter.
     let image = match catch_unwind(AssertUnwindSafe(|| h.render())) {
         Ok(Ok(image)) => image,
         Ok(Err(reason)) => return Err(reason),
         Err(_) => return Err("no wgpu adapter available".to_owned()),
     };
+    // The image has the look that its name says (a light image once came out dark).
+    assert_eq!(mean_brightness(image.as_raw()) > 127.0, light, "{name}");
     let name = format!("shell-{name}");
     let options = SnapshotOptions::new().threshold(0.6).max_failed_pixels(600);
     match try_image_snapshot_options(&image, &name, &options) {
@@ -206,7 +220,7 @@ fn all(look: Look) {
     choose_workspace(&mut h, "impose");
     cases.push((format!("impose-booklet-200-{}", look.name()), h));
     for (name, mut h) in cases {
-        if let Err(reason) = check(&mut h, &name) {
+        if let Err(reason) = check(&mut h, &name, look.light) {
             assert!(!require(), "no renderer for the image snapshot: {reason}");
             println!("SKIPPED: {reason}");
             return;

@@ -443,13 +443,13 @@ fn lock(shell: &Mutex<Shell>) -> MutexGuard<'_, Shell> {
 
 impl ShellApp {
     /// What the user chose in the menu bar of the system runs in the frame that follows.
-    fn native_menu_calls(&mut self) {
+    fn native_menu_calls(&mut self, ctx: &egui::Context) {
         let Some(menu) = self.native_menu.as_mut() else {
             return;
         };
         let calls = menu.take_calls();
         if !calls.is_empty() {
-            lock(&self.shell).run_native(calls);
+            lock(&self.shell).run_native(ctx, calls);
         }
     }
 
@@ -562,7 +562,7 @@ impl eframe::App for ShellApp {
                 render_problem,
             )
         };
-        self.native_menu_calls();
+        self.native_menu_calls(&ctx);
         lock(&self.shell).ui(ui, &mut |ui, t| {
             ui.vertical_centered(|ui| {
                 ui.add_space(ui.available_height() / 3.0);

@@ -160,14 +160,33 @@ pub struct Env<'a> {
 
 /// What the shell and the menu bar of the system exchange (the bar itself is outside the shell:
 /// it belongs to the thread of the window).
+///
+/// The bar is the application's, but what it shows and runs is the window's that has the focus:
+/// that window builds the menus and runs what the user chose (`shell.md` 11).
 #[derive(Debug, Default)]
 struct NativeBar {
     /// The system draws the menu bar.
     on: bool,
-    /// The menus of the last frame.
+    /// The window of its own that had the focus last; `None` for the main window.
+    focus: Option<Key>,
+    /// The menus handed over last, so that only a change is handed over again.
+    published: Option<Native>,
+    /// The menus to hand over.
     model: Option<Native>,
     /// Commands chosen in the menu bar, not run yet.
     calls: Vec<Invocation>,
+}
+
+impl NativeBar {
+    /// Hands `menus` over when they differ from the ones handed over last. `true` then.
+    fn publish(&mut self, menus: Native) -> bool {
+        if self.published.as_ref() == Some(&menus) {
+            return false;
+        }
+        self.published = Some(menus.clone());
+        self.model = Some(menus);
+        true
+    }
 }
 
 impl Env<'_> {
@@ -419,6 +438,7 @@ impl Shell {
     /// title row out and hands the menus over as data ([`Shell::take_native_menus`]).
     pub fn set_native_menu(&mut self, on: bool) {
         self.native.on = on;
+        self.native.published = None;
         if !on {
             self.native.model = None;
         }
@@ -430,9 +450,18 @@ impl Shell {
         self.native.model.take()
     }
 
-    /// Commands the user chose in the menu bar of the system; they run in the next frame.
-    pub fn run_native(&mut self, calls: impl IntoIterator<Item = Invocation>) {
+    /// Commands the user chose in the menu bar of the system. They run in the next frame of the
+    /// window that has the focus, which is asked for one; the menus are handed over again after
+    /// them, so a check mark that the system flipped is set from the state of the job.
+    pub fn run_native(&mut self, ctx: &Context, calls: impl IntoIterator<Item = Invocation>) {
         self.native.calls.extend(calls);
+        self.native.published = None;
+        let window = self
+            .native
+            .focus
+            .as_ref()
+            .map_or(ViewportId::ROOT, Key::viewport);
+        ctx.request_repaint_of(window);
     }
 
     /// The active document.
@@ -549,7 +578,12 @@ impl Shell {
 
         let mut out = Vec::new();
         self.shortcut(&ctx, &facts, &mut out);
-        out.extend(self.native.calls.drain(..).map(Out::Run));
+        if ctx.input(|i| i.focused) {
+            self.native.focus = None;
+        }
+        if self.native.focus.is_none() {
+            out.extend(self.native.calls.drain(..).map(Out::Run));
+        }
 
         let t = design::current(&ctx);
         let workspace_id = self.workspace().to_owned();
@@ -575,8 +609,8 @@ impl Shell {
                 native_menu: self.native.on,
                 hotfolder: self.hotfolder,
             };
-            if self.native.on {
-                self.native.model = Some(titlebar::native_menus(&env));
+            if self.native.on && self.native.focus.is_none() {
+                self.native.publish(titlebar::native_menus(&env));
             }
             draw(
                 ui,

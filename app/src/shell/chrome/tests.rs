@@ -1024,10 +1024,14 @@ fn a_command_chosen_in_the_menu_bar_of_the_system_runs_in_the_next_frame() {
     shell.set_native_menu(true);
     let mut h = harness(shell, wide());
     assert_eq!(workspace_toggled(&h, "Impose"), Some(Toggled::True));
-    h.state_mut().run_native([Invocation::with(
-        "window.workspace",
-        json!({ "id": "marks" }),
-    )]);
+    let ctx = h.ctx.clone();
+    h.state_mut().run_native(
+        &ctx,
+        [Invocation::with(
+            "window.workspace",
+            json!({ "id": "marks" }),
+        )],
+    );
     h.run_steps(3);
     assert_eq!(workspace_toggled(&h, "Marks"), Some(Toggled::True));
     // It ran once.
