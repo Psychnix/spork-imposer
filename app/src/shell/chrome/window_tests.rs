@@ -526,6 +526,77 @@ fn the_palette_opens_in_the_window_that_asked_for_it() {
 }
 
 #[test]
+fn a_palette_in_the_main_window_leaves_the_shortcuts_of_another_window_alone() {
+    let mut shell = framed(Lang::En);
+    let key = popout(&mut shell, PanelId::History);
+    shell.palette.open();
+    assert_eq!(shell.overlay, ViewportId::ROOT);
+    let mut h = own_window(shell, key);
+    assert!(!h.state().focus_mode());
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::Space);
+    h.run_steps(3);
+    assert!(
+        h.state().focus_mode(),
+        "the shortcut works in the window that does not show the palette"
+    );
+    assert!(
+        h.state().palette().is_open(),
+        "the palette stays where it is"
+    );
+}
+
+#[test]
+fn a_palette_in_a_window_holds_back_the_shortcuts_of_that_window() {
+    let mut shell = framed(Lang::En);
+    let key = popout(&mut shell, PanelId::History);
+    shell.palette.open();
+    shell.overlay = key.viewport();
+    let mut h = own_window(shell, key);
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::Space);
+    h.run_steps(3);
+    assert!(
+        !h.state().focus_mode(),
+        "the keys belong to the search field of the palette"
+    );
+}
+
+#[test]
+fn the_search_field_of_the_palette_is_no_text_focus_only_in_its_own_window() {
+    let mut shell = framed(Lang::En);
+    let key = popout(&mut shell, PanelId::History);
+    // The palette is in the main window; the window of the popout has a text field of its own
+    // with the keyboard focus.
+    shell.palette.open();
+    let ctx = Context::default();
+    let text_focus = |shell: &mut Shell| {
+        let viewport = key.viewport();
+        let mut input = egui::RawInput {
+            viewport_id: viewport,
+            ..egui::RawInput::default()
+        };
+        input.viewports.insert(viewport, ViewportInfo::default());
+        let mut seen = None;
+        let mut output = ctx.run_ui(input, |ui| {
+            ui.ctx()
+                .memory_mut(|memory| memory.request_focus(egui::Id::unique("a text field")));
+            assert!(ui.ctx().egui_wants_keyboard_input());
+            seen = Some(shell.facts(ui.ctx()).text_focus);
+        });
+        output.textures_delta.clear();
+        seen.expect("a frame ran")
+    };
+    assert!(
+        text_focus(&mut shell),
+        "the text field of this window is text"
+    );
+    shell.overlay = key.viewport();
+    assert!(
+        !text_focus(&mut shell),
+        "what has the focus in the window of the palette is its search field"
+    );
+}
+
+#[test]
 fn the_main_window_leaves_the_palette_to_the_window_that_has_it() {
     let mut shell = framed(Lang::En);
     let key = popout(&mut shell, PanelId::History);

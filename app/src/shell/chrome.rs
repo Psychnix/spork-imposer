@@ -514,9 +514,9 @@ impl Shell {
             self.active,
             WindowFacts {
                 tx_open: false,
-                // The search field of the palette is no text of the job: with it open the
-                // commands of the palette stay as available as they are without it.
-                text_focus: !self.palette.is_open() && ctx.egui_wants_keyboard_input(),
+                // The search field of the palette is no text of the job: with it open in this
+                // window the commands of the palette stay as available as they are without it.
+                text_focus: !self.palette_here(ctx) && ctx.egui_wants_keyboard_input(),
                 clipboard: false,
                 service: self.hotfolder.is_some(),
                 sep_worker: false,
@@ -639,11 +639,17 @@ impl Shell {
     /// keyboard focus gets the key presses, so every window of the shell looks for them itself.
     fn shortcut(&self, ctx: &Context, facts: &Facts, out: &mut Vec<Out>) {
         let claimed = take_claims(ctx);
-        if !self.palette.is_open()
+        if !self.palette_here(ctx)
             && let Some(call) = self.keymap.poll_except(ctx, facts.text_focus, &claimed)
         {
             out.push(Out::Run(call));
         }
+    }
+
+    /// Whether the palette is open in the window of `ctx`. The palette is in one window at a time:
+    /// the other windows of the shell keep their shortcuts and their text focus.
+    fn palette_here(&self, ctx: &Context) -> bool {
+        self.palette.is_open() && self.overlay == ctx.viewport_id()
     }
 
     /// The palette and the popover of the workspace name, in the window that asked for them.
