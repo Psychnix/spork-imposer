@@ -27,7 +27,8 @@ use spork_app::shell::chrome::Shell;
 use spork_app::texts::Texts;
 use spork_i18n::Lang;
 use spork_session::{
-    DocumentInfo, Exchange, MockSession, Recording, Request, Response, Settings, Theme,
+    DocId, DocumentInfo, Exchange, MockSession, Recording, Request, Response, Settings, Slice,
+    SliceData, Theme,
 };
 
 /// The standard workspaces, in the order of their keys.
@@ -46,7 +47,8 @@ fn require() -> bool {
 }
 
 /// The recording `name` with the list of documents and the (empty) list of tasks the shell asks
-/// for at the start; the recordings begin after a job was opened.
+/// for at the start; the recordings begin after a job was opened. The canvas asks for the layout
+/// of the sheet it draws, which the recordings do not hold; it is taken from the job slice.
 fn recording(name: &str, docs: &[Value]) -> Recording {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../fixtures/mock-session")
@@ -55,6 +57,7 @@ fn recording(name: &str, docs: &[Value]) -> Recording {
     let mut rec: Recording = serde_json::from_str(&text).expect("a recording");
     rec.exchanges
         .retain(|e| !matches!(e.request, Request::ListDocuments | Request::ListTasks));
+    add_layout_slice(&mut rec);
     let documents: Vec<DocumentInfo> = docs
         .iter()
         .map(|d| serde_json::from_value(d.clone()).expect("a document"))
@@ -70,6 +73,36 @@ fn recording(name: &str, docs: &[Value]) -> Recording {
         events: Vec::new(),
     });
     rec
+}
+
+/// The first layout of the job slice of document 1, answered as the `layout` slice.
+fn add_layout_slice(rec: &mut Recording) {
+    let job = Request::GetSlice {
+        doc: DocId(1),
+        slice: Slice::Job,
+    };
+    let Some((revision, layout)) = rec.exchanges.iter().find_map(|e| match &e.result {
+        Ok(Response::Slice {
+            revision,
+            data: SliceData::Job { job: data },
+        }) if e.request == job => Some((*revision, data.layouts.iter().next()?.clone())),
+        _ => None,
+    }) else {
+        return;
+    };
+    rec.exchanges.push(Exchange {
+        request: Request::GetSlice {
+            doc: DocId(1),
+            slice: Slice::Layout { id: layout.id },
+        },
+        result: Ok(Response::Slice {
+            revision,
+            data: SliceData::Layout {
+                layout: Box::new(layout),
+            },
+        }),
+        events: Vec::new(),
+    });
 }
 
 fn booklet_document() -> Value {

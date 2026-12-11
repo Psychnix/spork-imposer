@@ -27,3 +27,12 @@ canvas-render-unavailable = Page images unavailable
 
 # Folio and source page at the foot of a page (spec canvas 4.1).
 canvas-folio-source = { $folio } · { $file } p. { $page }
+
+# Modes of the surface and the empty state (spec canvas 2).
+canvas-no-sheet = No sheet to show
+canvas-mode-sheet = Sheet
+canvas-mode-overview = Overview
+canvas-mode-reader = Reader spreads
+canvas-mode-scheme = Scheme
+canvas-mode-output-preview = Output preview
+canvas-mode-separations = Separations

@@ -25,7 +25,8 @@ use super::toasts::{self, Action, Kind, Toasts};
 use super::toolbar::OptionsHost;
 use super::windows::{self, Key, Second};
 use super::{reveal, rows, save_as, statusbar, titlebar, toolbar};
-use crate::canvas::{Canvas, WindowView};
+use crate::canvas::colours::Colours;
+use crate::canvas::{self, Canvas, Host, Render, WindowView};
 use crate::commands::condition::{Facts, WindowFacts};
 use crate::commands::dispatch::{self, Ctx, Effect, Focus};
 use crate::commands::invocation::Invocation;
@@ -301,6 +302,8 @@ pub struct CanvasStatus {
     pub zoom: Option<f32>,
     /// What the window of the active document shows: the menus read their check marks here.
     pub view: WindowView,
+    /// Page images cannot be shown: no render worker or no PDFium (`canvas-render-unavailable`).
+    pub images_unavailable: bool,
 }
 
 /// The name a tab shows: the file name without its extension, else "Untitled".
@@ -366,6 +369,10 @@ pub struct Shell {
     /// The canvas of each window and document (spec `canvas.md` 12): the main window has the
     /// key `None`.
     canvases: HashMap<(Option<Key>, DocId), Canvas>,
+    /// The tile service of the application: workers and disk cache.
+    render: Render,
+    /// Colours of the overlays.
+    colours: Colours,
     custom_title: bool,
     /// The menu bar of the system is in use, and what it exchanges with the shell.
     native: NativeBar,
@@ -420,6 +427,11 @@ impl Shell {
             window_tab: HashMap::new(),
             focus: Focus::Canvas,
             canvases: HashMap::new(),
+            render: Render {
+                backend: None,
+                cache_dir: std::env::temp_dir().join("spork-imposer"),
+            },
+            colours: Colours::default(),
             custom_title: os != Os::Mac,
             native: NativeBar::default(),
             told: HashSet::new(),
@@ -439,6 +451,11 @@ impl Shell {
     #[must_use]
     pub fn custom_title(&self) -> bool {
         self.custom_title
+    }
+
+    /// Tells the shell where the page images come from and where their cache lives.
+    pub fn set_render(&mut self, render: Render) {
+        self.render = render;
     }
 
     /// Tells the shell whether the system draws the menu bar (macOS): then the shell leaves the
@@ -598,6 +615,17 @@ impl Shell {
         let entries = self.workspaces.entries(&self.texts);
         let managed = self.workspaces.listed(&self.texts);
         let open = self.open_panels();
+        let doc = self.active;
+        let canvas = doc.map(|doc| self.canvases.entry((self.scope.clone(), doc)).or_default());
+        let mut host = Host {
+            canvas,
+            doc,
+            state: self.connection.state(),
+            texts: &self.texts,
+            render: &self.render,
+            colours: &self.colours,
+            status: None,
+        };
         let drawn = {
             let env = Env {
                 texts: &self.texts,
@@ -626,9 +654,13 @@ impl Shell {
                 &mut out,
                 &mut self.tool_options,
                 self.workspaces.get_mut(&workspace_id),
-                work,
+                &mut |ui, t| host.show(ui, t, work),
             )
         };
+        let status = host.status.take();
+        self.canvas.cursor = status.as_ref().and_then(|s| s.cursor);
+        self.canvas.zoom = status.as_ref().and_then(|s| s.zoom);
+        self.canvas.images_unavailable = status.is_some_and(|s| s.images_unavailable);
         self.areas = drawn.areas;
         if let Some((from, to)) = drawn.fitted {
             self.workspaces.accept(&workspace_id, from, to);
@@ -767,6 +799,28 @@ impl Shell {
             self.connection.want(doc, &slice);
         }
         for slice in [Slice::Issues, Slice::Stats, Slice::Sources] {
+            self.connection.want(doc, &slice);
+        }
+        self.want_canvas_slices(doc);
+    }
+
+    /// What the canvas of the window needs for the sheet it shows: the layout, the sheet, the
+    /// products and, for the pages on it, the sources and their analyses.
+    fn want_canvas_slices(&mut self, doc: DocId) {
+        if !self.canvas_of(doc).view.mode.shows_a_sheet() {
+            return;
+        }
+        let state = self.connection.state();
+        let Some(view) = state.view(doc) else {
+            return;
+        };
+        let mut slices = canvas::scenes::slices_for(view);
+        if let Some(store) = state.store_of(doc)
+            && let Some(loaded) = canvas::scenes::load(store, view)
+        {
+            slices.extend(canvas::pages::slices_for(&loaded));
+        }
+        for slice in slices {
             self.connection.want(doc, &slice);
         }
     }

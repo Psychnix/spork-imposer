@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The folders of the user: configuration (`settings.json`, `window-state.json`, workspaces)
-//! and data (library, view state of documents).
+//! The folders of the user: configuration (`settings.json`, `window-state.json`, workspaces),
+//! data (library, view state of documents) and cache (page images).
 //!
-//! Both are `<base>/spork-imposer`. The base is `$XDG_CONFIG_HOME` or `~/.config` and
-//! `$XDG_DATA_HOME` or `~/.local/share` (Linux), `~/Library/Application Support` (macOS), or
-//! `%APPDATA%` (Windows), like the user library of the command line program.
+//! Each is `<base>/spork-imposer`. The base is `$XDG_CONFIG_HOME` or `~/.config`,
+//! `$XDG_DATA_HOME` or `~/.local/share` and `$XDG_CACHE_HOME` or `~/.cache` (Linux),
+//! `~/Library/Application Support` and `~/Library/Caches` (macOS), or `%APPDATA%` and
+//! `%LOCALAPPDATA%` (Windows), like the user library of the command line program.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -42,6 +43,8 @@ pub enum Kind {
     Config,
     /// Library and document state.
     Data,
+    /// Page images that can be made again.
+    Cache,
 }
 
 /// The folder for `kind`, from the environment variable lookup `var`; `None` when the home
@@ -53,14 +56,26 @@ pub fn resolve(
 ) -> Option<PathBuf> {
     let var = |name: &str| var(name).filter(|v| !v.is_empty()).map(PathBuf::from);
     let base = match family {
-        Family::Windows => var("APPDATA")?,
-        Family::Mac => var("HOME")?.join("Library").join("Application Support"),
+        Family::Windows => match kind {
+            Kind::Cache => var("LOCALAPPDATA")?,
+            Kind::Config | Kind::Data => var("APPDATA")?,
+        },
+        Family::Mac => {
+            let library = var("HOME")?.join("Library");
+            match kind {
+                Kind::Cache => library.join("Caches"),
+                Kind::Config | Kind::Data => library.join("Application Support"),
+            }
+        }
         Family::Unix => match kind {
             Kind::Config => {
                 var("XDG_CONFIG_HOME").or_else(|| var("HOME").map(|h| h.join(".config")))?
             }
             Kind::Data => var("XDG_DATA_HOME")
                 .or_else(|| var("HOME").map(|h| h.join(".local").join("share")))?,
+            Kind::Cache => {
+                var("XDG_CACHE_HOME").or_else(|| var("HOME").map(|h| h.join(".cache")))?
+            }
         },
     };
     Some(base.join("spork-imposer"))
@@ -70,6 +85,14 @@ pub fn resolve(
 #[must_use]
 pub fn config_dir() -> Option<PathBuf> {
     resolve(Family::current(), Kind::Config, |name| {
+        std::env::var_os(name)
+    })
+}
+
+/// The cache folder of this system.
+#[must_use]
+pub fn cache_dir() -> Option<PathBuf> {
+    resolve(Family::current(), Kind::Cache, |name| {
         std::env::var_os(name)
     })
 }
@@ -103,6 +126,15 @@ mod tests {
             resolve(Family::Unix, Kind::Data, &home),
             Some(PathBuf::from("/home/u/.local/share/spork-imposer"))
         );
+        assert_eq!(
+            resolve(Family::Unix, Kind::Cache, &home),
+            Some(PathBuf::from("/home/u/.cache/spork-imposer"))
+        );
+        let cache = env(&[("XDG_CACHE_HOME", "/x/cache"), ("HOME", "/home/u")]);
+        assert_eq!(
+            resolve(Family::Unix, Kind::Cache, cache),
+            Some(PathBuf::from("/x/cache/spork-imposer"))
+        );
         let empty = env(&[("XDG_CONFIG_HOME", ""), ("HOME", "/home/u")]);
         assert_eq!(
             resolve(Family::Unix, Kind::Config, empty),
@@ -119,10 +151,21 @@ mod tests {
                 "/Users/u/Library/Application Support/spork-imposer"
             ))
         );
-        let win = env(&[("APPDATA", "C:/Users/u/AppData/Roaming")]);
         assert_eq!(
-            resolve(Family::Windows, Kind::Data, win),
+            resolve(Family::Mac, Kind::Cache, &mac),
+            Some(PathBuf::from("/Users/u/Library/Caches/spork-imposer"))
+        );
+        let win = env(&[
+            ("APPDATA", "C:/Users/u/AppData/Roaming"),
+            ("LOCALAPPDATA", "C:/Users/u/AppData/Local"),
+        ]);
+        assert_eq!(
+            resolve(Family::Windows, Kind::Data, &win),
             Some(PathBuf::from("C:/Users/u/AppData/Roaming/spork-imposer"))
+        );
+        assert_eq!(
+            resolve(Family::Windows, Kind::Cache, &win),
+            Some(PathBuf::from("C:/Users/u/AppData/Local/spork-imposer"))
         );
     }
 

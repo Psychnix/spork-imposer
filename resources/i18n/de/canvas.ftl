@@ -27,3 +27,12 @@ canvas-render-unavailable = Seitenbilder nicht verfügbar
 
 # Folio und Quellseite am Fuß eines Nutzens (Spec canvas 4.1).
 canvas-folio-source = { $folio } · { $file } S. { $page }
+
+# Betriebsarten der Fläche und leerer Zustand (Spec canvas 2).
+canvas-no-sheet = Kein Bogen zu zeigen
+canvas-mode-sheet = Bogen
+canvas-mode-overview = Übersicht
+canvas-mode-reader = Leseprobe
+canvas-mode-scheme = Schema
+canvas-mode-output-preview = Ausgabevorschau
+canvas-mode-separations = Separationen

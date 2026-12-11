@@ -10,6 +10,7 @@
 use egui::{Context, Frame, Margin, Ui, ViewportBuilder, ViewportId};
 
 use super::{Env, Out, Shell, tab_name};
+use crate::canvas::Host;
 use crate::design::{self, Tokens, space};
 use crate::panels::PanelId;
 use crate::shell::titlebar;
@@ -25,7 +26,7 @@ pub struct Plan {
     pub builder: ViewportBuilder,
 }
 
-/// The canvas of a window of its own. It comes with M8; until then the work area stays empty.
+/// What a window of its own shows in the work area where there is no sheet to draw.
 fn no_canvas(_ui: &mut Ui, _t: &Tokens) {}
 
 impl Shell {
@@ -200,6 +201,17 @@ impl Shell {
         let mut chosen = at;
         let mut menus_changed = false;
         {
+            let doc = self.active;
+            let canvas = doc.map(|doc| self.canvases.entry((self.scope.clone(), doc)).or_default());
+            let mut host = Host {
+                canvas,
+                doc,
+                state: self.connection.state(),
+                texts: &self.texts,
+                render: &self.render,
+                colours: &self.colours,
+                status: None,
+            };
             let env = Env {
                 texts: &self.texts,
                 t: &t,
@@ -239,7 +251,13 @@ impl Shell {
                         });
                         ui.separator();
                     }
-                    dock::body(ui, &env, panels[at], &mut no_canvas, out);
+                    dock::body(
+                        ui,
+                        &env,
+                        panels[at],
+                        &mut |ui, t| host.show(ui, t, &mut no_canvas),
+                        out,
+                    );
                 });
         }
         if chosen != at {
@@ -274,6 +292,16 @@ impl Shell {
         let id = layout.id.clone();
         let mut menus_changed = false;
         let actions = {
+            let canvas = self.canvases.entry((self.scope.clone(), doc)).or_default();
+            let mut host = Host {
+                canvas: Some(canvas),
+                doc: Some(doc),
+                state: self.connection.state(),
+                texts: &self.texts,
+                render: &self.render,
+                colours: &self.colours,
+                status: None,
+            };
             let env = Env {
                 texts: &self.texts,
                 t: &t,
@@ -301,10 +329,23 @@ impl Shell {
                 .show(ui, |ui| {
                     if focus_mode {
                         // The canvas alone, as in the main window.
-                        dock::body(ui, &env, layout.main, &mut no_canvas, out);
+                        dock::body(
+                            ui,
+                            &env,
+                            layout.main,
+                            &mut |ui, t| host.show(ui, t, &mut no_canvas),
+                            out,
+                        );
                     } else {
-                        actions =
-                            dock::show(ui, &mut layout, &env, false, &mut no_canvas, out).actions;
+                        actions = dock::show(
+                            ui,
+                            &mut layout,
+                            &env,
+                            false,
+                            &mut |ui, t| host.show(ui, t, &mut no_canvas),
+                            out,
+                        )
+                        .actions;
                     }
                 });
             actions

@@ -1,0 +1,337 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The surface of the canvas in a window: the area the sheet is drawn on, its viewport, and the
+//! input that moves it (spec `canvas.md` 1 and 2). Header, rulers and navigator are drawn around
+//! it by the caller; gestures on the sheet belong to the tools (M8f).
+
+use std::sync::Arc;
+
+use egui::{Align2, FontId, Pos2, Sense, Ui};
+use spork_canvas::{Arrangement, Panel, ScreenPoint, ScreenSize, SideMode, Viewport, ruler};
+use spork_geom::{DecimalStyle, Point, Rect, Side};
+use spork_model::imposed::Surface;
+use spork_session::{SelectionItem, Settings, ViewState};
+
+use super::Canvas;
+use super::colours::Colours;
+use super::pages::{self, Pages};
+use super::paint::{self, Ctx, SideData};
+use super::scenes::{self, Loaded};
+use super::window::Zoom;
+use crate::design::tokens::Tokens;
+use crate::render::pool::Backend;
+use crate::render::service::{Limits, TileService};
+use crate::session::SliceStore;
+use crate::texts::Texts;
+
+/// Space kept free around the sheet when it is fitted, in logical pixels (spec 3).
+pub const MARGIN: f64 = 24.0;
+
+/// The tile service of the application: how to start workers and where the disk cache lives.
+#[derive(Clone)]
+pub struct Render {
+    /// The workers; `None` when there are none (the images show placeholders).
+    pub backend: Option<Arc<dyn Backend>>,
+    /// The folder of the disk cache.
+    pub cache_dir: std::path::PathBuf,
+}
+
+impl std::fmt::Debug for Render {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Render")
+            .field("backend", &self.backend.is_some())
+            .field("cache_dir", &self.cache_dir)
+            .finish()
+    }
+}
+
+/// What the surface reads of the application in a frame.
+#[allow(
+    missing_debug_implementations,
+    reason = "borrows the state of the session"
+)]
+pub struct Env<'a> {
+    /// Texts of the language.
+    pub texts: &'a Texts,
+    /// Colours of the look.
+    pub tokens: &'a Tokens,
+    /// The slices of the document.
+    pub store: &'a SliceStore,
+    /// What the session says the view is.
+    pub view: &'a ViewState,
+    /// The settings.
+    pub settings: &'a Settings,
+    /// The tile service of the application.
+    pub render: &'a Render,
+    /// Colours of the overlays.
+    pub colours: &'a Colours,
+}
+
+/// What the surface tells the status bar.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Status {
+    /// The pointer on the sheet in the display unit (x, y).
+    pub cursor: Option<(f64, f64)>,
+    /// The zoom, 1.0 is 100 %.
+    pub zoom: Option<f32>,
+    /// Page images cannot be shown (`canvas-render-unavailable`).
+    pub images_unavailable: bool,
+}
+
+/// The sides the mode shows, with their panels.
+fn sides<'a>(
+    canvas: &Canvas,
+    loaded: &'a Loaded<'_>,
+    active: Side,
+    area: ScreenSize,
+) -> (Arrangement, Vec<(Panel, &'a Surface)>) {
+    let has_back = canvas.scenes.has_back();
+    let mode: SideMode = canvas.view.pair.side_mode(active);
+    let arrangement = Arrangement::new(
+        loaded.sheet.paper_rect,
+        loaded.sheet.work_style,
+        has_back,
+        mode,
+        area,
+        MARGIN,
+    );
+    let surfaces = arrangement
+        .panels
+        .iter()
+        .filter_map(|panel| {
+            let surface = match panel.side {
+                Side::Front => Some(&loaded.sheet.front),
+                Side::Back => loaded.sheet.back.as_ref(),
+            }?;
+            Some((*panel, surface))
+        })
+        .collect();
+    (arrangement, surfaces)
+}
+
+/// The selected slots on the sheet that is shown.
+fn selected_slots(view: &ViewState, loaded: &Loaded<'_>) -> Vec<spork_model::layout::SlotKey> {
+    view.selection
+        .iter()
+        .filter_map(|item| match item {
+            SelectionItem::Slot {
+                layout,
+                sheet,
+                slot,
+            } if *layout == loaded.layout.id && *sheet == loaded.sheet.id.index => Some(*slot),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A short text in the middle of the area.
+fn centred(ui: &Ui, area: egui::Rect, text: &str, tokens: &Tokens) {
+    ui.painter().text(
+        area.center(),
+        Align2::CENTER_CENTER,
+        text,
+        FontId::proportional(14.0),
+        tokens.text_secondary,
+    );
+}
+
+/// Runs the zoom command that waits.
+fn zoom(viewport: &mut Viewport, command: Zoom, arrangement: &Arrangement, selection: &[Rect]) {
+    let centre = viewport.size.center();
+    match command {
+        Zoom::In => viewport.step_in(centre),
+        Zoom::Out => viewport.step_out(centre),
+        Zoom::Actual => viewport.actual_size(),
+        Zoom::Fit => viewport.fit(arrangement.bounds, MARGIN),
+        Zoom::Selection => {
+            let bounds = selection.iter().copied().reduce(Rect::union);
+            viewport.fit(bounds.unwrap_or(arrangement.bounds), MARGIN);
+        }
+    }
+}
+
+/// The input that moves the viewport: wheel and pinch zoom about the pointer, scrolling and the
+/// middle button pan (spec 3).
+fn navigate(ui: &Ui, response: &egui::Response, viewport: &mut Viewport, origin: Pos2) {
+    let at = |p: Pos2| ScreenPoint::new(f64::from(p.x - origin.x), f64::from(p.y - origin.y));
+    if response.hovered() {
+        let (scroll, pinch, ctrl, pointer) = ui.input(|i| {
+            (
+                i.smooth_scroll_delta,
+                i.zoom_delta(),
+                i.modifiers.command,
+                i.pointer.hover_pos(),
+            )
+        });
+        let anchor = pointer.map_or_else(|| viewport.size.center(), at);
+        if (pinch - 1.0).abs() > f32::EPSILON {
+            viewport.zoom_by(f64::from(pinch), anchor);
+        } else if ctrl {
+            viewport.scroll_zoom(f64::from(scroll.y), anchor);
+        } else if scroll != egui::Vec2::ZERO {
+            viewport.pan_by(f64::from(scroll.x), f64::from(scroll.y));
+        }
+    }
+    if response.dragged_by(egui::PointerButton::Middle) {
+        let d = response.drag_delta();
+        viewport.pan_by(f64::from(d.x), f64::from(d.y));
+    }
+}
+
+/// The tile service of the window, made when the first sheet is drawn.
+fn tiles<'a>(
+    slot: &'a mut Option<TileService>,
+    ctx: &egui::Context,
+    env: &Env<'_>,
+) -> Option<&'a mut TileService> {
+    if slot.is_none() {
+        let backend = env.render.backend.as_ref()?;
+        let limits = Limits {
+            ram_mb: env.settings.render_cache_mb as usize,
+            disk_mb: u64::from(env.settings.disk_cache_mb),
+        };
+        *slot = Some(TileService::new(
+            ctx,
+            backend,
+            &env.render.cache_dir,
+            limits,
+            TileService::default_workers(),
+        ));
+    }
+    slot.as_mut()
+}
+
+/// Draws the surface into the rest of `ui` and returns what the status bar shows.
+pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas) -> Status {
+    let (area, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+    ui.painter().rect_filled(area, 0.0, env.tokens.canvas_bg);
+    let mut status = Status::default();
+    if !canvas.view.mode.shows_a_sheet() {
+        // The other modes come with M8e.
+        centred(
+            ui,
+            area,
+            &env.texts.get(&canvas.view.mode.text_key()),
+            env.tokens,
+        );
+        return status;
+    }
+    let Some(loaded) = scenes::load(env.store, env.view) else {
+        centred(ui, area, &env.texts.get("canvas-no-sheet"), env.tokens);
+        return status;
+    };
+    canvas.scenes.update(&loaded);
+    let size = ScreenSize::new(f64::from(area.width()), f64::from(area.height()));
+    let active = env.view.active_side;
+    let (arrangement, sides) = sides(canvas, &loaded, active, size);
+    if sides.is_empty() {
+        centred(ui, area, &env.texts.get("canvas-no-sheet"), env.tokens);
+        return status;
+    }
+
+    // The viewport follows the size of the area; a sheet that was not shown before, or one of
+    // another layout, is fitted.
+    let key = (loaded.layout.id, canvas.view.pair);
+    let mut viewport = canvas.viewport.take().unwrap_or_else(|| {
+        let mut v = Viewport::new(size);
+        v.fit(arrangement.bounds, MARGIN);
+        v
+    });
+    if canvas.fitted != Some(key) {
+        viewport.size = size;
+        viewport.fit(arrangement.bounds, MARGIN);
+        canvas.fitted = Some(key);
+    } else if viewport.size != size {
+        // Keep the centre of the view where it was when the area changes.
+        let (dx, dy) = (
+            (size.w - viewport.size.w) / 2.0,
+            (size.h - viewport.size.h) / 2.0,
+        );
+        viewport.size = size;
+        viewport.pan_by(dx, dy);
+    }
+    if let Some(command) = canvas.pending_zoom.take() {
+        let selected: Vec<Rect> = selected_slots(env.view, &loaded)
+            .into_iter()
+            .filter_map(|key| {
+                canvas
+                    .scenes
+                    .scene(active)
+                    .and_then(|s| s.slot(key))
+                    .map(|s| s.trim)
+            })
+            .collect();
+        zoom(&mut viewport, command, &arrangement, &selected);
+    }
+    navigate(ui, &response, &mut viewport, area.min);
+
+    let ppp = ui.ctx().pixels_per_point();
+    let mut pages = Pages::new(env.store, &loaded);
+    let wanted = pages::wanted(&mut pages, &sides, &viewport, ppp);
+    let drawings = tiles(&mut canvas.tiles, ui.ctx(), env)
+        .map(|service| {
+            let drawings = service.frame(&wanted.frame);
+            status.images_unavailable = service.unavailable().is_some();
+            drawings
+        })
+        .unwrap_or_default();
+    status.images_unavailable |= env.render.backend.is_none();
+    let shown = pages::shown(&pages, &sides, &wanted, &drawings);
+
+    let selection = selected_slots(env.view, &loaded);
+    let unit = ruler::unit_of(env.settings.units);
+    let painter = ui.painter_at(area);
+    let names = |id| pages.file_name(id);
+    let paint_ctx = Ctx {
+        painter: &painter,
+        viewport,
+        origin: area.min,
+        tokens: env.tokens,
+        colours: env.colours,
+        overlays: canvas.view.overlays,
+        unit,
+        decimal: DecimalStyle::Point,
+        texts: env.texts,
+    };
+    for (index, (panel, surface)) in sides.iter().enumerate() {
+        let Some(scene) = canvas.scenes.scene(panel.side) else {
+            continue;
+        };
+        paint::side(
+            &paint_ctx,
+            &SideData {
+                sheet: loaded.sheet,
+                layout: loaded.layout,
+                surface,
+                scene,
+                panel: *panel,
+                issues: loaded.issues,
+                names: &names,
+                shown: &shown[index],
+                selection: &selection,
+            },
+        );
+    }
+
+    status.zoom = Some((viewport.percent() / 100.0) as f32);
+    if let Some(pointer) = response.hover_pos() {
+        let world = viewport.to_world(ScreenPoint::new(
+            f64::from(pointer.x - area.min.x),
+            f64::from(pointer.y - area.min.y),
+        ));
+        let panel = arrangement
+            .panel_at(world, loaded.sheet.paper_rect)
+            .or_else(|| arrangement.panels.first());
+        if let Some(panel) = panel {
+            let on_sheet: Point = panel.to_sheet(world);
+            let r = ruler::Ruler::new(loaded.sheet, env.settings.ruler_origin).to_ruler(on_sheet);
+            status.cursor = Some((unit.from_pt(r.x), unit.from_pt(r.y)));
+        }
+    }
+    if canvas.tiles.as_ref().is_some_and(TileService::busy) {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(50));
+    }
+    canvas.viewport = Some(viewport);
+    status
+}
