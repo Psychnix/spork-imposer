@@ -14,6 +14,7 @@ pub mod tokens;
 
 pub use appearance::{Appearance, apply, current, current_appearance, sync};
 pub use tokens::{
-    ACCENTS, AccentColours, Look, Status, Tokens, base_status, chrome, effective_status, padding,
-    radius, row_height, semibold, semibold_font, size, space,
+    ACCENTS, AccentColours, Look, Status, Tokens, accent_name_key, base_status, chrome,
+    density_name_key, effective_status, padding, radius, row_height, semibold, semibold_font, size,
+    space,
 };

@@ -149,7 +149,7 @@ pub fn row<R>(
             label = Some(label_cell(ui, spec, height));
             horizontal(ui, tall, |ui| {
                 origin = origin_cell(ui, ctx, spec);
-                let width = (ui.available_width() - unit_width(spec)).max(40.0);
+                let width = (ui.available_width() - unit_width(ui, spec)).max(40.0);
                 inner = Some(input_cell(ui, width, height, tall, label.as_ref(), input));
                 unit_cell(ui, spec);
             });
@@ -161,12 +161,16 @@ pub fn row<R>(
                     ui.allocate_ui_with_layout(
                         Vec2::new(label_width, height),
                         Layout::left_to_right(align),
-                        |ui| label_cell(ui, spec, height),
+                        |ui| {
+                            // The column keeps its width: the inputs of all rows start together.
+                            ui.set_min_size(Vec2::new(label_width, height));
+                            label_cell(ui, spec, height)
+                        },
                     )
                     .inner,
                 );
                 origin = origin_cell(ui, ctx, spec);
-                let width = (ui.available_width() - unit_width(spec)).max(40.0);
+                let width = (ui.available_width() - unit_width(ui, spec)).max(40.0);
                 inner = Some(input_cell(ui, width, height, tall, label.as_ref(), input));
                 unit_cell(ui, spec);
             });
@@ -284,12 +288,18 @@ fn origin_cell(ui: &mut Ui, ctx: &Ctx<'_>, spec: &Row<'_>) -> Option<Response> {
     Some(response.on_hover_text(hint))
 }
 
-fn unit_width(spec: &Row<'_>) -> f32 {
-    if spec.unit.is_some() {
-        space::S6 + space::S2
-    } else {
-        0.0
-    }
+/// What the unit takes behind the input: the gap and the text, at least a fixed column so the
+/// inputs of rows with different units end together.
+fn unit_width(ui: &Ui, spec: &Row<'_>) -> f32 {
+    let Some(unit) = spec.unit else {
+        return 0.0;
+    };
+    let text = ui.painter().layout_no_wrap(
+        unit.to_owned(),
+        egui::FontId::proportional(size::SM),
+        egui::Color32::PLACEHOLDER,
+    );
+    (ui.spacing().item_spacing.x + text.size().x.ceil()).max(space::S6 + space::S2)
 }
 
 fn input_cell<R>(
@@ -300,8 +310,14 @@ fn input_cell<R>(
     label: Option<&Response>,
     input: impl FnOnce(&mut Ui, &Response) -> R,
 ) -> R {
-    let none = ui.label("");
-    let label = label.unwrap_or(&none);
+    let none;
+    let label = match label {
+        Some(label) => label,
+        None => {
+            none = ui.label("");
+            &none
+        }
+    };
     ui.allocate_ui_with_layout(
         Vec2::new(width, height),
         Layout::left_to_right(if tall { Align::Min } else { Align::Center }),

@@ -206,7 +206,9 @@ impl<'a> ListField<'a> {
         ui.horizontal(|ui| {
             ui.add_space(space::S6);
             if !self.read_only {
-                let width = (ui.available_width() - 3.0 * (chrome::TARGET + space::S1)).max(60.0);
+                // Three buttons with a small gap, and the gap between the input and them.
+                let buttons = 3.0 * chrome::TARGET + 2.0 * space::S1 + ui.spacing().item_spacing.x;
+                let width = (ui.available_width() - buttons).max(60.0);
                 let response = ui.add_sized(
                     [
                         width,

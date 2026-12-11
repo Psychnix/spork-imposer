@@ -55,6 +55,16 @@ impl Look {
     /// All looks.
     pub const ALL: [Self; 3] = [Self::Dark, Self::Light, Self::HighContrast];
 
+    /// The Fluent message of the name of the look (`ui.ftl`).
+    #[must_use]
+    pub fn name_key(self) -> &'static str {
+        match self {
+            Self::Dark => "ui-look-dark",
+            Self::Light => "ui-look-light",
+            Self::HighContrast => "ui-look-contrast",
+        }
+    }
+
     /// The accent that the settings keep for this look (high contrast uses the dark one).
     #[must_use]
     pub fn accent_of(self, accents: spork_session::Accents) -> Accent {
@@ -192,6 +202,32 @@ pub struct Tokens {
 
 const fn rgb(hex: u32) -> Color32 {
     Color32::from_rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
+}
+
+/// The Fluent message of the name of an accent (`ui.ftl`).
+#[must_use]
+pub fn accent_name_key(accent: Accent) -> &'static str {
+    match accent {
+        Accent::Lime => "ui-accent-lime",
+        Accent::Orange => "ui-accent-orange",
+        Accent::LightBlue => "ui-accent-light-blue",
+        Accent::DarkBlue => "ui-accent-dark-blue",
+        Accent::Pink => "ui-accent-pink",
+        Accent::Ochre => "ui-accent-ochre",
+        Accent::Turquoise => "ui-accent-turquoise",
+        Accent::Violet => "ui-accent-violet",
+        Accent::Emerald => "ui-accent-emerald",
+        Accent::Coral => "ui-accent-coral",
+    }
+}
+
+/// The Fluent message of the name of a density (`ui.ftl`).
+#[must_use]
+pub fn density_name_key(density: Density) -> &'static str {
+    match density {
+        Density::Standard => "ui-density-standard",
+        Density::Compact => "ui-density-compact",
+    }
 }
 
 /// The ten accents in the order of the spec table.

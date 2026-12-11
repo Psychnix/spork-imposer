@@ -39,4 +39,6 @@ mod number_tests;
 #[cfg(test)]
 mod refs_tests;
 #[cfg(test)]
+mod row_tests;
+#[cfg(test)]
 mod text_tests;
