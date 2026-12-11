@@ -1134,43 +1134,51 @@ impl Gesture {
                 let mut remapped: Option<Vec<SlotOverride>> = None;
                 let command = if ctx.is_manual() {
                     let mut list = defs.clone();
-                    if copies.is_empty() {
-                        // Slots in the way give way, each by its own shift.
-                        let shifts = if *push {
-                            let roles: Vec<Role> = trims
-                                .iter()
-                                .map(|(k, _)| {
-                                    if keys.contains(k) {
-                                        Role::Moving
-                                    } else {
-                                        Role::Free
-                                    }
-                                })
-                                .collect();
-                            let rects: Vec<Rect> = trims.iter().map(|(_, r)| *r).collect();
-                            push_neighbours(&rects, &roles, mx, my, *gap)
-                        } else {
-                            trims
-                                .iter()
-                                .map(|(k, _)| {
-                                    if keys.contains(k) {
-                                        (mx, my)
-                                    } else {
-                                        (0.0, 0.0)
-                                    }
-                                })
-                                .collect()
-                        };
-                        for ((k, _), (sx, sy)) in trims.iter().zip(shifts) {
-                            if (sx != 0.0 || sy != 0.0)
-                                && let Some(def) =
-                                    usize::try_from(k.index).ok().and_then(|i| list.get_mut(i))
-                            {
-                                let r = pt_rect(def.trim_rect).translate(sx, sy);
-                                def.trim_rect = length_rect(r, ctx.unit());
+                    // Slots in the way give way, each by its own shift. Copies dragged off push
+                    // as moved slots do; the originals they come from stay where they are and
+                    // are never pushed.
+                    let shifts: Vec<(f64, f64)> = if *push {
+                        let mut roles: Vec<Role> = trims
+                            .iter()
+                            .map(|(k, _)| match (keys.contains(k), copies.is_empty()) {
+                                (true, true) => Role::Moving,
+                                (true, false) => Role::Fixed,
+                                (false, _) => Role::Free,
+                            })
+                            .collect();
+                        let mut rects: Vec<Rect> = trims.iter().map(|(_, r)| *r).collect();
+                        // A copy starts where its original is shown.
+                        for k in keys.iter().take(copies.len()) {
+                            if let Some((_, r)) = trims.iter().find(|(t, _)| t == k) {
+                                rects.push(*r);
+                                roles.push(Role::Moving);
                             }
                         }
+                        push_neighbours(&rects, &roles, mx, my, *gap)
+                    } else if copies.is_empty() {
+                        trims
+                            .iter()
+                            .map(|(k, _)| {
+                                if keys.contains(k) {
+                                    (mx, my)
+                                } else {
+                                    (0.0, 0.0)
+                                }
+                            })
+                            .collect()
                     } else {
+                        Vec::new()
+                    };
+                    for ((k, _), (sx, sy)) in trims.iter().zip(shifts) {
+                        if (sx != 0.0 || sy != 0.0)
+                            && let Some(def) =
+                                usize::try_from(k.index).ok().and_then(|i| list.get_mut(i))
+                        {
+                            let r = pt_rect(def.trim_rect).translate(sx, sy);
+                            def.trim_rect = length_rect(r, ctx.unit());
+                        }
+                    }
+                    if !copies.is_empty() {
                         // The originals stay; the copies come after them, moved.
                         for (k, id) in keys.iter().zip(copies.iter()) {
                             if let Some(def) =

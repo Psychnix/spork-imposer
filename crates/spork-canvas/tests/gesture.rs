@@ -979,6 +979,51 @@ fn the_option_pushes_the_slots_in_the_way_in_the_same_command() {
     assert_eq!(list[2], before[2]);
 }
 
+#[test]
+fn copies_dragged_off_push_the_slots_in_their_way_and_the_originals_stay() {
+    let mut f = manual(&[0]);
+    f.push = true;
+    let Generator::Manual { slots: before } = f.job.job.layouts[0].generator.clone() else {
+        panic!("manual");
+    };
+    let at = centre_of(&f, 0);
+    let to = shifted(&f, at, mm(50.0), 0.0);
+    let go = |f: &Fixture| {
+        let out = drag(
+            f,
+            &mut Gesture::new(),
+            at,
+            (to.x - at.x, to.y - at.y),
+            5,
+            ALT_CTRL,
+        );
+        assert_eq!(
+            begin_label(&out).as_deref(),
+            Some("history-duplicate-items")
+        );
+        slots_of(commands(&out).last().expect("a command"))
+    };
+    let list = go(&f);
+    assert_eq!(list.len(), 5);
+    // The original stays; the copy is 50 mm further, and the slots in its way give way with
+    // 6 mm between the columns kept: the next one after the copy, the third after that one.
+    assert_eq!(list[0], before[0]);
+    let copy = &list[4];
+    assert!((left(copy) - left(&before[0]) - mm(50.0)).abs() < 0.5);
+    let gap = mm(6.0);
+    assert!((left(&list[1]) - (copy.trim_rect.x1.to_pt() + gap)).abs() < 0.5);
+    let b_right = list[1].trim_rect.x1.to_pt();
+    assert!((left(&list[2]) - (b_right + gap)).abs() < 0.5);
+    // The slot above the row is not in the way.
+    assert_eq!(list[3], before[3]);
+
+    // Without the option the copy lands on them, as before.
+    f.push = false;
+    let list = go(&f);
+    assert_eq!(list[1], before[1]);
+    assert_eq!(list[2], before[2]);
+}
+
 // --- Grid grips
 
 fn grip_of(f: &Fixture, edge: GridEdge) -> ScreenPoint {
