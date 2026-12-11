@@ -21,7 +21,8 @@ use spork_model::analysis::{ANALYSIS_VERSION, PreflightReport, SourceAnalysis};
 use spork_model::common::{Count, EntityPath, MarkId, SlotId};
 use spork_model::imposed::MarkOrigin;
 use spork_model::layout::{
-    Generator, Guide, GuideOrientation, SlotDef, SlotKey, SlotOverride, SlotRotation, WorkStyle,
+    Generator, Guide, GuideOrientation, SlotDef, SlotKey, SlotOverride, SlotRotation, Spacing,
+    WorkStyle,
 };
 use spork_model::marks::{AnchorAt, MarkAnchor};
 use spork_model::{RenderContext, to_file_string};
@@ -1366,6 +1367,91 @@ fn the_automatic_count_of_a_column_grip_is_that_of_the_fullest_row() {
         "{per_row:?}"
     );
     assert_eq!(columns_after(&f, 20.0), fullest, "less than half a column");
+}
+
+/// A6 slots on a pitch of 111 × 156 mm, the first 10 mm from the top left corner of 320 × 450 mm,
+/// with the heights of the rows and the widths of the columns given (`None` is the slot size).
+fn pitched(rows: Count, cols: Count, heights: Option<&[f64]>, widths: Option<&[f64]>) -> TestJob {
+    let list = |v: Option<&[f64]>| v.map(|v| v.iter().map(|h| Length::mm(*h)).collect());
+    let mut t = grid_2x2();
+    if let Generator::StepRepeat {
+        rows: r,
+        cols: c,
+        spacing,
+        row_heights,
+        col_widths,
+        ..
+    } = &mut t.last_layout().generator
+    {
+        (*r, *c) = (rows, cols);
+        *spacing = Spacing::Pitch {
+            x: Length::mm(111.0),
+            y: Length::mm(156.0),
+            origin: Point::new(Length::mm(10.0), Length::mm(10.0)),
+        };
+        *row_heights = list(heights);
+        *col_widths = list(widths);
+    }
+    t
+}
+
+#[test]
+fn a_pitched_grid_keeps_its_pitch_when_the_rows_differ_in_height() {
+    // Rows of 148 and 105 mm on a pitch of 156 mm: their bottoms are 113 mm apart, but the next
+    // row starts 156 mm below the last one whatever its height. 180 mm outwards is one more row.
+    let f = Fixture::new(pitched(
+        Count::Fixed(2),
+        Count::Fixed(2),
+        Some(&[148.0, 105.0]),
+        None,
+    ));
+    assert_eq!(rows_after(&f, 70.0), 2, "less than half a pitch");
+    assert_eq!(rows_after(&f, 90.0), 3, "past half of 156 mm");
+    assert_eq!(rows_after(&f, 180.0), 3, "a pitch and a bit, not two rows");
+    assert_eq!(rows_after(&f, 240.0), 4);
+
+    // Removing: the third row goes at 78 mm.
+    let f = Fixture::new(pitched(
+        Count::Fixed(3),
+        Count::Fixed(2),
+        Some(&[148.0, 105.0]),
+        None,
+    ));
+    assert_eq!(rows_after(&f, -70.0), 3);
+    assert_eq!(rows_after(&f, -90.0), 2);
+}
+
+#[test]
+fn a_pitched_grid_keeps_its_pitch_when_the_columns_differ_in_width() {
+    // Columns of 105 and 30 mm on a pitch of 111 mm.
+    let f = Fixture::new(pitched(
+        Count::Fixed(2),
+        Count::Fixed(2),
+        None,
+        Some(&[105.0, 30.0]),
+    ));
+    assert_eq!(columns_after(&f, 40.0), 2, "less than half a pitch");
+    assert_eq!(columns_after(&f, 70.0), 3, "past half of 111 mm");
+    assert_eq!(columns_after(&f, 130.0), 3);
+    assert_eq!(columns_after(&f, 170.0), 4);
+}
+
+#[test]
+fn the_automatic_row_count_of_a_pitched_grid_counts_the_rows_by_their_tops() {
+    // Rows of 148 and 30 mm: the bottom of the second is 38 mm from the bottom of the first, but
+    // its top is a whole pitch below the first top. Two rows on the sheet, 156 mm apart.
+    let f = Fixture::new(pitched(
+        Count::Auto,
+        Count::Fixed(2),
+        Some(&[148.0, 30.0]),
+        None,
+    ));
+    let mut tops: Vec<f64> = f.scene().slots.iter().map(|s| s.trim.y1).collect();
+    tops.sort_by(f64::total_cmp);
+    tops.dedup_by(|a, b| (*a - *b).abs() < 0.01);
+    assert_eq!(tops.len(), 2, "{tops:?}");
+    assert_eq!(rows_after(&f, 70.0), 2, "less than half a pitch");
+    assert_eq!(rows_after(&f, 90.0), 3, "past half of 156 mm");
 }
 
 #[test]

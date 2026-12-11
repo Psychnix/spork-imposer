@@ -1787,7 +1787,22 @@ fn grid_drag(ctx: &Context<'_>, scene: &Scene, edge: GridEdge) -> Drag {
         return Drag::Inert;
     };
     let columns = edge == GridEdge::Columns;
-    let coord = |s: &SlotView| if columns { s.trim.x0 } else { s.trim.y0 };
+    // A pitched grid sets each row (column) by the pitch from the top (left) edge of the first,
+    // whatever the height (width) of the cells: the top of a row and the left edge of a column
+    // are the places that are a pitch apart, the bottom of a row is not (rows of different
+    // heights have bottoms that are neither the pitch nor a constant apart).
+    let pitched = matches!(
+        &ctx.layout.generator,
+        Generator::StepRepeat {
+            spacing: Spacing::Pitch { .. },
+            ..
+        }
+    );
+    let coord = |s: &SlotView| match (columns, pitched) {
+        (true, _) => s.trim.x0,
+        (false, true) => s.trim.y1,
+        (false, false) => s.trim.y0,
+    };
     // The generator counts the work half only; the turned half of a doubled form is no part
     // of its columns and rows.
     let half = work_half(ctx.layout.sheet.work_style, scene);
@@ -1846,9 +1861,10 @@ fn grid_drag(ctx: &Context<'_>, scene: &Scene, edge: GridEdge) -> Drag {
         }
         _ => return Drag::Inert,
     };
-    // With two or more columns (rows) the real pitch is on the sheet.
+    // With two or more columns (rows) the real pitch is on the sheet, except for a pitched grid,
+    // where the pitch is the one that was set (the slots say it only when the cells are alike).
     let step = match seen.as_slice() {
-        [a, b, ..] => b - a,
+        [a, b, ..] if !pitched => b - a,
         _ => step,
     };
     if step <= 0.0 {
