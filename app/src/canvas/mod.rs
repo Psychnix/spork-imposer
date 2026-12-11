@@ -5,6 +5,9 @@
 //! holds the state a window owns, the scenes built from the session's slices, the drawing and
 //! the parts around the surface (header, rulers, navigator).
 
+pub mod scenes;
+#[cfg(test)]
+pub(crate) mod testing;
 pub mod window;
 
 pub use window::{Change, Mode, Overlay, Overlays, Pair, Preset, Snap, WindowView, Zoom};
