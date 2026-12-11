@@ -78,16 +78,31 @@ pub fn valid_date(text: &str) -> bool {
     (1..=days).contains(&day)
 }
 
-/// The variable paths of `text` that are not in `known`, in source order.
+/// The variable paths of the template `text` that are not in `known`, in source order. A text
+/// that is no template has none to name.
 #[must_use]
 pub fn unknown_variables(text: &str, known: &[&str]) -> Vec<String> {
-    let paths: Vec<String> = if let Ok(template) = Template::parse(text) {
-        template.variables().iter().map(|p| p.join(".")).collect()
-    } else if let Ok(expression) = Expression::parse(text) {
-        expression.variables().iter().map(|p| p.join(".")).collect()
-    } else {
+    let Ok(template) = Template::parse(text) else {
         return Vec::new();
     };
+    unknown_of(template.variables().iter().map(|p| p.join(".")), known)
+}
+
+/// The same for the expression `text`. It is read as an expression and never as a template: a
+/// text without braces is a valid template (all literal text), so it would show no variables.
+#[must_use]
+pub fn unknown_expression_variables(
+    text: &str,
+    style: spork_geom::DecimalStyle,
+    known: &[&str],
+) -> Vec<String> {
+    let Ok(expression) = Expression::parse_with(text, style) else {
+        return Vec::new();
+    };
+    unknown_of(expression.variables().iter().map(|p| p.join(".")), known)
+}
+
+fn unknown_of(paths: impl Iterator<Item = String>, known: &[&str]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for path in paths {
         if !known.contains(&path.as_str()) && !out.contains(&path) {
@@ -220,7 +235,10 @@ impl<'a> TextField<'a> {
         if self.variables.is_empty() {
             return None;
         }
-        let unknown = unknown_variables(text, self.variables);
+        let unknown = match self.kind {
+            TextKind::Expression => unknown_expression_variables(text, ctx.style, self.variables),
+            _ => unknown_variables(text, self.variables),
+        };
         let first = unknown.first()?;
         Some(Message {
             level: Level::Warning,
@@ -583,6 +601,20 @@ mod tests {
         );
         // A text that does not parse has no variables to name.
         assert!(unknown_variables("{sheet", &known).is_empty());
+    }
+
+    #[test]
+    fn the_variables_of_an_expression_are_read_as_an_expression() {
+        let known = ["sheet.index", "job.name"];
+        let style = spork_geom::DecimalStyle::Point;
+        // Without braces the text is a valid template too, but its words are variables here.
+        assert_eq!(
+            unknown_expression_variables("sheet.count + 1", style, &known),
+            ["sheet.count"]
+        );
+        assert!(unknown_expression_variables("sheet.index + 1", style, &known).is_empty());
+        assert!(unknown_expression_variables("1 +", style, &known).is_empty());
+        assert!(unknown_variables("sheet.count + 1", &known).is_empty());
     }
 
     #[test]

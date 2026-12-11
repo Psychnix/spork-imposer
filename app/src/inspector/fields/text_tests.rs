@@ -222,6 +222,25 @@ fn an_unknown_variable_warns_but_is_confirmed() {
 }
 
 #[test]
+fn an_unknown_variable_of_an_expression_warns_too() {
+    let mut h = probe(TextKind::Expression, Some(""), Lang::En);
+    // No braces: as a template this is plain text, as an expression it names a variable.
+    type_in(&mut h, "sheet.count + 1");
+    h.run_steps(2);
+    h.get_by_label("Unknown variable “sheet.count”");
+    h.key_press(Key::Enter);
+    h.run_steps(2);
+    assert_eq!(h.state().log, [commit("sheet.count + 1")]);
+    // A known one does not warn.
+    type_in(&mut h, "sheet.index + 1");
+    h.run_steps(2);
+    assert!(
+        h.query_by_label_contains("Unknown variable").is_none(),
+        "sheet.index is known"
+    );
+}
+
+#[test]
 fn the_variable_list_opens_after_a_brace_and_inserts_with_the_keys() {
     let mut h = probe(TextKind::Template, Some(""), Lang::En);
     type_in(&mut h, "Sheet {sheet.");
