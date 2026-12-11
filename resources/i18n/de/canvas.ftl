@@ -18,3 +18,9 @@ canvas-hint-assign-impossible = In diesem Layout lassen sich Seiten nicht zuweis
 canvas-hint-grid = Griff ziehen fügt Spalten oder Zeilen hinzu oder entfernt sie
 canvas-hint-stale = Der Auftrag hat sich geändert; die Geste wurde abgebrochen
 canvas-hint-failed = Der letzte Wert ist ungültig und wurde nicht übernommen
+
+# Platzhalter und Fehler des Kachel-Dienstes (Spec canvas 3.5).
+canvas-placeholder = Platzhalter
+canvas-source-missing = Quelle fehlt
+canvas-render-failed = Seite { $page } von { $file } konnte nicht gerendert werden
+canvas-render-unavailable = Seitenbilder nicht verfügbar

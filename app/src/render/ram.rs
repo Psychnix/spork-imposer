@@ -54,6 +54,12 @@ impl<V> RamCache<V> {
         self.entries.len()
     }
 
+    /// The pages of the keys held, for tests.
+    #[cfg(test)]
+    pub(crate) fn entries_pages(&self) -> Vec<u32> {
+        self.entries.keys().map(|k| k.page).collect()
+    }
+
     /// Whether the cache is empty.
     #[must_use]
     pub fn is_empty(&self) -> bool {

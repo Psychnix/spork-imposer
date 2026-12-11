@@ -7,7 +7,11 @@
 //! their own tests.
 
 pub mod disk;
+#[cfg(test)]
+mod fake;
 pub mod key;
 pub mod level;
+pub mod pool;
 pub mod queue;
 pub mod ram;
+pub mod service;

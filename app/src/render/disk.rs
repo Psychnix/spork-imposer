@@ -8,7 +8,7 @@
 //! when it is missing or of another protocol version. Files that were not used for 30 days are
 //! deleted when the cache is opened, and the oldest ones are dropped when the limit is passed.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -343,6 +343,16 @@ impl DiskCache {
             }
             None => self.scan(),
         };
+        // Files the index does not know (written after it was saved, or after a crash) count
+        // too, otherwise they would stay on the disk for ever.
+        let known: HashSet<TileKey> = found.iter().map(|(key, _, _)| key.clone()).collect();
+        if !known.is_empty() {
+            found.extend(
+                self.scan()
+                    .into_iter()
+                    .filter(|(key, _, _)| !known.contains(key)),
+            );
+        }
         found.sort_by_key(|(_, _, used)| *used);
         let mut state = self.lock();
         let mut doomed = Vec::new();
@@ -554,6 +564,19 @@ mod tests {
         let again = DiskCache::open(dir.path(), 8 * MB, unix_now());
         assert_eq!(again.len(), 2);
         assert_eq!(again.bytes(), cache.bytes());
+    }
+
+    #[test]
+    fn an_image_written_after_the_index_is_found_in_the_next_run() {
+        let dir = tempfile::tempdir().expect("dir");
+        let cache = DiskCache::open(dir.path(), 8 * MB, 1000);
+        cache.put(&key(0), 4, 4, &noise(1, 64));
+        cache.save_index();
+        cache.put(&key(1), 4, 4, &noise(2, 64));
+        drop(cache);
+        let again = DiskCache::open(dir.path(), 8 * MB, unix_now());
+        assert!(again.contains(&key(0)) && again.contains(&key(1)));
+        assert_eq!(again.get(&key(1)).expect("stored").rgba, noise(2, 64));
     }
 
     #[test]
