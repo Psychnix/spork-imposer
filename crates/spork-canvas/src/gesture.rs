@@ -28,7 +28,7 @@ use crate::gutter::{Grab, GutterTarget, gutter_target};
 use crate::hit::{GridEdge, Handle, HitOptions, ItemId, hit, inside, touched_slots};
 use crate::push::{Role, push_neighbours};
 use crate::ruler::{Measure, measure, round_pt, rounding_step, unit_of};
-use crate::scene::Scene;
+use crate::scene::{Scene, SlotView};
 use crate::snap::{Gap, SnapSettings, Targets, gaps, snap_point, snap_rect, targets};
 use crate::viewport::{ScreenPoint, Viewport};
 
@@ -1660,19 +1660,22 @@ fn grid_drag(ctx: &Context<'_>, scene: &Scene, edge: GridEdge) -> Drag {
         return Drag::Inert;
     };
     let columns = edge == GridEdge::Columns;
-    let seen = distinct(
-        scene
-            .slots
-            .iter()
-            .map(|s| if columns { s.trim.x0 } else { s.trim.y0 }),
-    );
-    let size = scene.slots.first().map_or(0.0, |s| {
-        if columns {
-            s.trim.width()
-        } else {
-            s.trim.height()
-        }
-    });
+    let coord = |s: &SlotView| if columns { s.trim.x0 } else { s.trim.y0 };
+    // Slots with an override of their own (shifted, turned) say nothing about the grid: the
+    // pitch and the size come from the slots the generator placed alone.
+    let plain: Vec<&SlotView> = scene.slots.iter().filter(|s| !s.is_override).collect();
+    let seen = distinct(plain.iter().map(|s| coord(s)));
+    let size = plain
+        .first()
+        .copied()
+        .or(scene.slots.first())
+        .map_or(0.0, |s| {
+            if columns {
+                s.trim.width()
+            } else {
+                s.trim.height()
+            }
+        });
     let gutter = |pt: f64| size + pt;
     let (fixed, step) = match &ctx.layout.generator {
         Generator::StepRepeat {
@@ -1718,12 +1721,25 @@ fn grid_drag(ctx: &Context<'_>, scene: &Scene, edge: GridEdge) -> Drag {
         [a, b, ..] => b - a,
         _ => step,
     };
-    let count = fixed
-        .unwrap_or_else(|| u32::try_from(seen.len()).unwrap_or(u32::MAX))
-        .max(1);
     if step <= 0.0 {
         return Drag::Inert;
     }
+    // Automatic count: the columns (rows) the slots stand in, an override that only shifts a
+    // slot a little does not make a column of its own.
+    let count = fixed
+        .unwrap_or_else(|| {
+            let all = distinct(scene.slots.iter().map(coord));
+            let mut n = 0_u32;
+            let mut last = f64::NEG_INFINITY;
+            for v in all {
+                if v - last > step / 2.0 {
+                    n = n.saturating_add(1);
+                    last = v;
+                }
+            }
+            n
+        })
+        .max(1);
     Drag::Grid {
         edge,
         count,

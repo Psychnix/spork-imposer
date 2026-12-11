@@ -30,8 +30,8 @@ pub enum Role {
 ///
 /// `rects` are the trimmed rectangles on the sheet at the start, `gap` is the gutter between
 /// columns and between rows that must stay free. The main axis is the one with the larger
-/// movement (x on a tie); only slots whose centre lies ahead of the pusher in its direction are
-/// pushed, so slots behind it are left alone.
+/// movement (x on a tie); only slots whose centre lay ahead of the pusher in its direction at
+/// the start are pushed, so slots behind it are left alone however far the pusher goes.
 #[must_use]
 pub fn push_neighbours(
     rects: &[Rect],
@@ -70,10 +70,13 @@ pub fn push_neighbours(
             if !overlaps {
                 continue;
             }
+            // Ahead or behind is decided at the start, so a mover that has reached or passed
+            // the centre of a slot still pushes it on.
+            let (sa, sb) = (rects[m], rects[j]);
             let ahead = if horizontal {
-                (b.center().x - a.center().x) * dir > 0.0
+                (sb.center().x - sa.center().x) * dir > 0.0
             } else {
-                (b.center().y - a.center().y) * dir > 0.0
+                (sb.center().y - sa.center().y) * dir > 0.0
             };
             if !ahead {
                 continue;

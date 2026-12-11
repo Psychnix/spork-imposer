@@ -891,6 +891,24 @@ fn slots_behind_the_mover_and_fixed_slots_stay() {
 }
 
 #[test]
+fn a_mover_that_reaches_or_passes_a_slot_still_pushes_it_on() {
+    use Role::{Free, Moving};
+    // 100 pt puts the mover exactly over the second slot, their centres coincide.
+    let s = push_neighbours(&row(), &[Moving, Free, Free, Free], 100.0, 0.0, (6.0, 8.0));
+    assert!((s[1].0 - 96.0).abs() < 1e-9, "{s:?}");
+    assert!((s[2].0 - 92.0).abs() < 1e-9, "{s:?}");
+    // Further than that the whole row goes along, with the gutter kept.
+    let s = push_neighbours(&row(), &[Moving, Free, Free, Free], 180.0, 0.0, (6.0, 8.0));
+    assert!((s[1].0 - 176.0).abs() < 1e-9, "{s:?}");
+    assert!((s[2].0 - 172.0).abs() < 1e-9, "{s:?}");
+    // The slot above the row is not in the way at any distance.
+    assert_eq!(s[3], (0.0, 0.0));
+    // What was behind at the start stays behind, however far the mover goes back.
+    let s = push_neighbours(&row(), &[Free, Free, Moving, Free], 400.0, 0.0, (6.0, 8.0));
+    assert_eq!((s[0], s[1]), ((0.0, 0.0), (0.0, 0.0)));
+}
+
+#[test]
 fn the_larger_movement_decides_the_axis_and_the_direction() {
     use Role::{Free, Moving};
     // Moving the lower middle slot up (the larger part of the movement) pushes the one above.
@@ -1067,6 +1085,56 @@ fn dragging_a_grip_by_one_slot_and_gutter_adds_a_column_or_a_row() {
             3
         );
         assert_eq!(counts(&out).last(), Some(&(GridEdge::Rows, 3)));
+    }
+}
+
+#[test]
+fn a_shifted_slot_does_not_change_the_pitch_or_the_automatic_count_of_a_grip_drag() {
+    for count in [Count::Fixed(2), Count::Auto] {
+        let mut t = grid_2x2();
+        let layout = t.last_layout();
+        if let Generator::StepRepeat { cols, rows, .. } = &mut layout.generator {
+            (*cols, *rows) = (count, count);
+        }
+        // A slot of the left column is shifted by one point, a slot of the top row by one
+        // point up.
+        layout.overrides = vec![
+            SlotOverride {
+                slot: key(2),
+                offset: Point::new(Length::pt(1.0), Length::pt(0.0)),
+                rotation: None,
+                hidden: false,
+            },
+            SlotOverride {
+                slot: key(1),
+                offset: Point::new(Length::pt(0.0), Length::pt(1.0)),
+                rotation: None,
+                hidden: false,
+            },
+        ];
+        let f = Fixture::new(t);
+        assert!(f.scene().slots.iter().any(|s| s.is_override));
+        for (edge, along, pointer, shift) in [
+            (GridEdge::Columns, (mm(111.0), 0.0), "/generator/cols", 3),
+            (GridEdge::Rows, (0.0, mm(156.0)), "/generator/rows", 3),
+        ] {
+            let from = grip_of(&f, edge);
+            let to = shifted(&f, from, along.0, along.1);
+            let out = drag(
+                &f,
+                &mut Gesture::new(),
+                from,
+                (to.x - from.x, to.y - from.y),
+                4,
+                NONE,
+            );
+            let sent = commands(&out);
+            assert_eq!(
+                grid_value(sent.last().expect("a command"), pointer),
+                shift,
+                "{count:?} {edge:?}"
+            );
+        }
     }
 }
 
