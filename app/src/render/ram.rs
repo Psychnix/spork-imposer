@@ -48,6 +48,18 @@ impl<V> RamCache<V> {
         self.bytes
     }
 
+    /// The limit in bytes.
+    #[must_use]
+    pub fn limit(&self) -> usize {
+        self.limit
+    }
+
+    /// Bytes of the entry `key`, if it is held.
+    #[must_use]
+    pub fn bytes_of(&self, key: &TileKey) -> Option<usize> {
+        self.entries.get(key).map(|e| e.bytes)
+    }
+
     /// Number of entries.
     #[must_use]
     pub fn len(&self) -> usize {

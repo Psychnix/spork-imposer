@@ -336,8 +336,8 @@ impl TileService {
                 }
             }
         }
-        let (drawings, in_use) = self.draw(frame);
-        self.order(frame);
+        let (drawings, mut in_use) = self.draw(frame);
+        self.order(frame, &mut in_use);
         self.dispatch();
         self.ram.evict(&in_use);
         if self.last_index_save.elapsed() >= INDEX_EVERY {
@@ -540,7 +540,10 @@ impl TileService {
             && !self.failed.contains_key(&(key.source.clone(), key.page))
     }
 
-    fn order(&mut self, frame: &Frame) {
+    /// Queues what the frame needs. Prefetched images that fit in the room the drawn ones leave
+    /// are added to `keep`; the others are not asked for, since they would be dropped right
+    /// after their upload and asked for again in the next frame.
+    fn order(&mut self, frame: &Frame, keep: &mut HashSet<TileKey>) {
         let mut wants = Vec::new();
         if self.unavailable.is_none() {
             for visible in &frame.visible {
@@ -577,13 +580,26 @@ impl TileService {
                     }
                 }
             }
+            let drawn: usize = keep.iter().filter_map(|k| self.ram.bytes_of(k)).sum();
+            let mut room = self.ram.limit().saturating_sub(drawn);
             for (pages, level, class) in [
                 (&frame.neighbours, 0, Class::Neighbour),
                 (&frame.panel, 1, Class::Panel),
             ] {
                 for page in pages {
                     let key = Self::key(page, level, 0, 0);
-                    if self.missing(&key) {
+                    let (width, height) = self.size_of(page, level);
+                    let bytes = self
+                        .ram
+                        .bytes_of(&key)
+                        .unwrap_or(width as usize * height as usize * 4);
+                    if bytes > room {
+                        continue;
+                    }
+                    room -= bytes;
+                    if self.ram.contains(&key) {
+                        keep.insert(key);
+                    } else if self.missing(&key) {
                         wants.push(Want {
                             key,
                             class,
@@ -987,6 +1003,104 @@ mod tests {
         assert!(!drawings[0].pieces.is_empty());
         let opened = log.opened.lock().unwrap().clone();
         assert_eq!(opened.last().map(String::as_str), Some("moved.pdf"));
+    }
+
+    #[test]
+    fn prefetch_that_cannot_stay_in_memory_is_not_asked_for_again() {
+        let dir = tempfile::tempdir().expect("dir");
+        let log = Arc::new(Log::default());
+        // What the frame draws fills the memory, so an image fetched ahead of time would be
+        // dropped right after its upload and asked for in the next frame.
+        let mut service = service(
+            &log,
+            dir.path(),
+            1,
+            Limits {
+                ram_mb: 0,
+                disk_mb: 0,
+            },
+        );
+        let (a, b, c) = (page('a', 0), page('b', 0), page('c', 0));
+        let frame = Frame {
+            visible: vec![visible(&a, 1.0, 0.0)],
+            neighbours: vec![b],
+            panel: vec![c],
+        };
+        let start = Instant::now();
+        while service.frame(&frame)[0].pieces.first().map(|p| p.level) != Some(2) {
+            assert!(start.elapsed() < Duration::from_secs(10), "hangs");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        for _ in 0..30 {
+            service.frame(&frame);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let rendered = log.rendered.lock().unwrap().len();
+        for _ in 0..30 {
+            service.frame(&frame);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(
+            log.rendered.lock().unwrap().len(),
+            rendered,
+            "a view that does not change renders nothing more"
+        );
+        assert!(!service.busy());
+    }
+
+    #[test]
+    fn prefetch_stops_where_the_memory_is_full() {
+        let dir = tempfile::tempdir().expect("dir");
+        let log = Arc::new(Log::default());
+        log.full_size.store(true, Ordering::SeqCst);
+        // 1 MB: the page on the screen (level 1, about 0.7 MB) leaves room for six of the
+        // smallest images (47 KB each), not for eight.
+        let mut service = service(
+            &log,
+            dir.path(),
+            1,
+            Limits {
+                ram_mb: 1,
+                disk_mb: 0,
+            },
+        );
+        let a = page('a', 0);
+        let neighbours: Vec<_> = ('1'..='8').map(|d| page(d, 0)).collect();
+        let frame = Frame {
+            visible: vec![visible(&a, 0.25, 0.0)],
+            neighbours,
+            panel: Vec::new(),
+        };
+        let start = Instant::now();
+        loop {
+            service.frame(&frame);
+            if !service.busy() {
+                break;
+            }
+            assert!(start.elapsed() < Duration::from_secs(10), "hangs");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        for _ in 0..30 {
+            service.frame(&frame);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let rendered = log.rendered.lock().unwrap().len();
+        for _ in 0..30 {
+            service.frame(&frame);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(
+            log.rendered.lock().unwrap().len(),
+            rendered,
+            "a view that does not change renders nothing more"
+        );
+        assert!(!service.busy());
+        // What fits was fetched: the page and six neighbours (the base of the page as well).
+        assert!(
+            service.texture_bytes() <= 1024 * 1024,
+            "{}",
+            service.texture_bytes()
+        );
     }
 
     #[test]

@@ -6,9 +6,9 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use spork_render::{DocId, Image};
+use spork_render::{DocId, Image, page_image_size};
 
 use super::pool::{Backend, Process, ProcessError};
 
@@ -33,6 +33,9 @@ pub struct Log {
     pub cannot_start: Mutex<Option<String>>,
     /// Opening a document is refused unless it comes with this password.
     pub password_needed: Mutex<Option<String>>,
+    /// Whole images have the size of an A4 page image of their level, not a few pixels, so
+    /// that they weigh what the real ones do.
+    pub full_size: AtomicBool,
 }
 
 /// The backend of fake processes.
@@ -97,6 +100,10 @@ impl Process for Proc {
     fn whole(&mut self, _: DocId, page: u32, edge: u32) -> Result<Image, ProcessError> {
         self.check(page)?;
         self.log.rendered.lock().unwrap().push((page, edge, 0, 0));
+        if self.log.full_size.load(Ordering::SeqCst) {
+            let (width, height) = page_image_size(595.28, 841.89, edge);
+            return Ok(image(width, height));
+        }
         Ok(image(edge.min(8), 4))
     }
 
