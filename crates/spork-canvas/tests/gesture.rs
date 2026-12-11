@@ -1874,3 +1874,161 @@ fn a_grip_leaves_the_automatic_count_alone_when_cells_are_hidden() {
         }
     }
 }
+
+// --- Placing with a click (spec `ui/canvas` 5.2) ---------------------------------------------
+
+fn text_mark() -> spork_model::marks::MarkDefRef {
+    spork_session::defaults::mark(spork_session::defaults::Art::Text)
+}
+
+#[test]
+fn a_click_in_the_upper_right_ninth_anchors_the_mark_at_the_top_right_corner() {
+    use spork_canvas::place::{Reference, anchor_at};
+    let mut f = Fixture::new(grid_2x2());
+    f.tool = spork_session::Tool::Mark;
+    let printable = f.scene().printable;
+    // 12 pt left of the right edge and 20 pt below the top edge of the printable area.
+    let click = Point::new(printable.x1 - 12.0, printable.y1 - 20.0);
+    let ctx = f.ctx();
+    let id = MarkId::from(uuid::Uuid::from_u128(77));
+    let out = spork_canvas::place::click_mark(
+        &ctx,
+        f.screen(click),
+        Reference::PrintableArea,
+        text_mark(),
+        id,
+        serde_json::Map::new(),
+    );
+    let r = requests(&out);
+    let [
+        Request::Dispatch {
+            command: Command::AddMark { layout, mark },
+            if_revision,
+            ..
+        },
+        Request::UpdateView {
+            change: ViewChange::Select { items, .. },
+            ..
+        },
+    ] = r.as_slice()
+    else {
+        panic!("{r:?}");
+    };
+    assert_eq!(*if_revision, Some(7), "a stale sheet is refused");
+    assert_eq!(*layout, f.job.job.layouts[0].id);
+    assert_eq!(mark.id, id);
+    assert!(mark.enabled);
+    assert_eq!(
+        items,
+        &[SelectionItem::Mark {
+            layout: *layout,
+            id
+        }]
+    );
+    let anchor: MarkAnchor =
+        serde_json::from_value(mark.overrides["anchor"].clone()).expect("an anchor");
+    let MarkAnchor::PrintableArea(at) = anchor else {
+        panic!("{anchor:?}");
+    };
+    assert_eq!(at.anchor, Anchor9::TopRight);
+    // The offset points inward: positive towards the middle of the box, both ways.
+    let (x, y) = (at.offset.x.to_pt(), at.offset.y.to_pt());
+    let step = 1.0 / f.viewport.zoom;
+    assert!(x > 0.0 && y > 0.0, "{x} {y}");
+    assert!((x - 12.0).abs() <= 2.0 * step.max(1.0), "{x}");
+    assert!((y - 20.0).abs() <= 2.0 * step.max(1.0), "{y}");
+    // The same function that the click uses gives the same anchor.
+    assert_eq!(
+        anchor_at(&ctx, f.scene(), Reference::PrintableArea, click),
+        Some(anchor)
+    );
+}
+
+#[test]
+fn the_reference_decides_the_box_and_a_missing_one_places_nothing() {
+    use spork_canvas::place::{Reference, anchor_at};
+    let f = Fixture::new(grid_2x2());
+    let ctx = f.ctx();
+    let scene = f.scene();
+    let p = scene.paper.center();
+    assert!(matches!(
+        anchor_at(&ctx, scene, Reference::Sheet, p),
+        Some(MarkAnchor::Sheet(AnchorAt {
+            anchor: Anchor9::Center,
+            ..
+        }))
+    ));
+    if scene.form.is_some() {
+        assert!(matches!(
+            anchor_at(&ctx, scene, Reference::Block, p),
+            Some(MarkAnchor::LayoutBlock(_))
+        ));
+    }
+    if scene.plate.is_none() {
+        assert_eq!(anchor_at(&ctx, scene, Reference::Plate, p), None);
+        let out = spork_canvas::place::click_mark(
+            &ctx,
+            f.screen(p),
+            Reference::Plate,
+            text_mark(),
+            MarkId::from(uuid::Uuid::from_u128(1)),
+            serde_json::Map::new(),
+        );
+        assert!(out.is_empty());
+    }
+}
+
+#[test]
+fn a_click_beside_the_sheet_places_nothing() {
+    use spork_canvas::place::Reference;
+    let f = Fixture::new(grid_2x2());
+    let ctx = f.ctx();
+    let out = spork_canvas::place::click_mark(
+        &ctx,
+        ScreenPoint::new(-30.0, -30.0),
+        Reference::Sheet,
+        text_mark(),
+        MarkId::from(uuid::Uuid::from_u128(1)),
+        serde_json::Map::new(),
+    );
+    assert!(out.is_empty());
+}
+
+#[test]
+fn the_guide_tool_makes_a_guide_at_a_click_in_one_step() {
+    let mut f = Fixture::new(grid_2x2());
+    f.tool = spork_session::Tool::Guide;
+    let paper = f.scene().paper;
+    let at = f.screen(Point::new(paper.x0 + 150.0, paper.center().y));
+    let ctx = f.ctx();
+    let mut g = Gesture::new();
+    let mut out = g.press_ruler(&ctx, at, GuideOrientation::Vertical);
+    out.extend(g.release(&ctx, at, NONE));
+    let r = requests(&out);
+    assert_eq!(
+        r.first(),
+        Some(&Request::BeginTx {
+            doc: DocId(1),
+            label: Some(Label::new("history-guide")),
+            if_revision: Some(7),
+        })
+    );
+    assert_eq!(r.last(), Some(&Request::CommitTx { doc: DocId(1) }));
+    let guides = guides_of(commands(&out).last().expect("guides"));
+    assert_eq!(guides.len(), 1);
+    assert_eq!(guides[0].orientation, GuideOrientation::Vertical);
+    assert!((guides[0].position.to_pt() - 150.0).abs() <= 2.0 / f.viewport.zoom.min(1.0));
+    // No selection change came with it.
+    assert!(!r.iter().any(|r| matches!(r, Request::UpdateView { .. })));
+}
+
+#[test]
+fn a_ruler_click_without_the_guide_tool_makes_no_guide() {
+    let f = Fixture::new(grid_2x2());
+    let ctx = f.ctx();
+    let at = f.screen(f.scene().paper.center());
+    let mut g = Gesture::new();
+    let mut out = g.press_ruler(&ctx, at, GuideOrientation::Vertical);
+    out.extend(g.release(&ctx, at, NONE));
+    assert!(commands(&out).is_empty());
+}

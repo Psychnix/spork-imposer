@@ -9,6 +9,7 @@ pub mod gesture;
 pub mod gutter;
 pub mod hit;
 pub mod payload;
+pub mod place;
 pub mod push;
 pub mod ruler;
 pub mod scene;

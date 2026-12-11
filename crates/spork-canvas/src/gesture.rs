@@ -114,11 +114,17 @@ pub enum Hint {
     AssignImpossible,
     /// Drag the grip to add or remove columns or rows.
     Grid,
+    /// Mark tool: a click places a mark.
+    PlaceMark,
+    /// Text tool: a click places a text.
+    PlaceText,
+    /// Guide tool: drag out a guide.
+    PlaceGuide,
 }
 
 impl Hint {
     /// Every hint.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 20] = [
         Self::Select,
         Self::Slot,
         Self::Gutter,
@@ -136,6 +142,9 @@ impl Hint {
         Self::Failed,
         Self::AssignImpossible,
         Self::Grid,
+        Self::PlaceMark,
+        Self::PlaceText,
+        Self::PlaceGuide,
     ];
 
     /// The Fluent id.
@@ -159,6 +168,9 @@ impl Hint {
             Self::Failed => "canvas-hint-failed",
             Self::AssignImpossible => "canvas-hint-assign-impossible",
             Self::Grid => "canvas-hint-grid",
+            Self::PlaceMark => "canvas-hint-place-mark",
+            Self::PlaceText => "canvas-hint-place-text",
+            Self::PlaceGuide => "canvas-hint-place-guide",
         }
     }
 }
@@ -301,12 +313,12 @@ impl Context<'_> {
         self.viewport.px(1.0)
     }
 
-    fn scene(&self, side: Side) -> Option<&Scene> {
+    pub(crate) fn scene(&self, side: Side) -> Option<&Scene> {
         self.scenes.iter().find(|s| s.side == side)
     }
 
     /// The side and sheet point under a screen point.
-    fn locate(&self, at: ScreenPoint) -> Option<(Panel, Point)> {
+    pub(crate) fn locate(&self, at: ScreenPoint) -> Option<(Panel, Point)> {
         let world = self.viewport.to_world(at);
         let paper = self.scenes.first()?.paper;
         let panel = *self.arrangement.panel_at(world, paper)?;
@@ -387,7 +399,7 @@ impl Context<'_> {
         }
     }
 
-    fn round(&self, pt: f64) -> f64 {
+    pub(crate) fn round(&self, pt: f64) -> f64 {
         round_pt(
             pt,
             rounding_step(self.viewport.zoom, self.unit()),
@@ -395,7 +407,7 @@ impl Context<'_> {
         )
     }
 
-    fn length(&self, pt: f64) -> Length {
+    pub(crate) fn length(&self, pt: f64) -> Length {
         Length::from_pt_in(pt, self.unit())
     }
 
@@ -407,14 +419,14 @@ impl Context<'_> {
         }
     }
 
-    fn select(&self, items: Vec<SelectionItem>, mode: SelectMode) -> Effect {
+    pub(crate) fn select(&self, items: Vec<SelectionItem>, mode: SelectMode) -> Effect {
         Effect::Request(Request::UpdateView {
             doc: self.doc,
             change: ViewChange::Select { items, mode },
         })
     }
 
-    fn layout_property(&self, pointer: &str, value: Value) -> Command {
+    pub(crate) fn layout_property(&self, pointer: &str, value: Value) -> Command {
         Command::SetProperty {
             path: PropertyPath {
                 target: EntityPath::Layout { id: self.layout.id },
@@ -676,6 +688,9 @@ impl Gesture {
             Tool::Zoom => return Hint::Zoom,
             Tool::Measure => return Hint::Measure,
             Tool::Assign => return Hint::Assign,
+            Tool::Mark => return Hint::PlaceMark,
+            Tool::Text => return Hint::PlaceText,
+            Tool::Guide => return Hint::PlaceGuide,
             _ => {}
         }
         let Some((panel, p)) = ctx.locate(at) else {
@@ -1569,7 +1584,11 @@ impl Gesture {
             }
             Request::Dispatch { .. } => {
                 self.sent.clear();
-                vec![Effect::Hint(Hint::Failed)]
+                vec![Effect::Hint(if error.code == "stale" {
+                    Hint::Stale
+                } else {
+                    Hint::Failed
+                })]
             }
             _ => Vec::new(),
         }
@@ -2199,6 +2218,15 @@ fn click(
     mods: Modifiers,
 ) -> Vec<Effect> {
     let mode = select_mode(mods);
+    if ctx.tool == Tool::Guide
+        && let Drag::Guide {
+            index: None,
+            orientation,
+            ..
+        } = drag
+    {
+        return crate::place::click_guide(ctx, panel, start, *orientation);
+    }
     match drag {
         Drag::Zoom => {
             let mut v = *ctx.viewport;

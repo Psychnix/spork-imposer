@@ -9,6 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+spork-expr.workspace = true
 spork-geom.workspace = true
 spork-ipc = { path = "../spork-ipc" }
 spork-render = { path = "../spork-render" }
