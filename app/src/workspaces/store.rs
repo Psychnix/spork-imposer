@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
+use super::dock;
 use super::model::{ReadError, Workspace};
 use super::{STANDARD, defaults, standard};
 use crate::texts::Texts;
@@ -301,7 +302,9 @@ impl Workspaces {
             builtin: false,
             main: source.main,
             dock: source.dock.clone(),
-            default_dock: source.dock.clone(),
+            // A panel that is in a window now is part of the layout to go back to, or "Reset"
+            // would close it for good.
+            default_dock: dock::with_windows_docked(source),
             windows: source.windows.clone(),
             tool_options: source.tool_options,
         };
@@ -579,6 +582,40 @@ mod tests {
         let open = workspaces.get(&id).unwrap().open_panels();
         assert!(open.contains(&PanelId::Inspector));
         assert!(dir.path().join(format!("{id}.json")).exists());
+    }
+
+    #[test]
+    fn a_panel_in_a_window_when_the_workspace_is_saved_survives_a_reset() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut workspaces = Workspaces::load(dir.path());
+        dock::apply(
+            workspaces.get_mut("impose").unwrap(),
+            dock::Action::Popout(PanelId::Tasks),
+        );
+        let id = workspaces.save_as("impose", "Mine").unwrap();
+        let copy = workspaces.get(&id).unwrap();
+        // The copy still shows the panel in its window, and goes back to it as a tab.
+        assert_eq!(copy.windows.len(), 1);
+        assert!(
+            copy.default_dock
+                .main_surface()
+                .find_tab(&PanelId::Tasks)
+                .is_some()
+        );
+        workspaces.reset(&id);
+        let copy = workspaces.get(&id).unwrap();
+        assert!(copy.windows.is_empty());
+        assert!(copy.open_panels().contains(&PanelId::Tasks));
+        assert!(copy.dock.main_surface().find_tab(&PanelId::Tasks).is_some());
+        // What was written is the whole layout too.
+        let again = Workspaces::load(dir.path());
+        assert!(
+            again
+                .get(&id)
+                .unwrap()
+                .open_panels()
+                .contains(&PanelId::Tasks)
+        );
     }
 
     #[test]

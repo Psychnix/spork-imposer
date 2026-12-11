@@ -259,6 +259,17 @@ pub fn dock_back(workspace: &mut Workspace, at: usize) {
     }
 }
 
+/// The layout of `workspace` with the panels of its windows docked back where they came from:
+/// what a layout to go back to has to hold, so that "Reset" does not lose them.
+#[must_use]
+pub fn with_windows_docked(workspace: &Workspace) -> DockState<PanelId> {
+    let mut copy = workspace.clone();
+    while !copy.windows.is_empty() {
+        dock_back(&mut copy, 0);
+    }
+    copy.dock
+}
+
 /// Does what a menu or button of the dock asked for. `Help` is the caller's.
 pub fn apply(workspace: &mut Workspace, action: Action) {
     match action {
@@ -319,68 +330,88 @@ pub fn apply(workspace: &mut Workspace, action: Action) {
     }
 }
 
+/// The nodes from `main` up to the root of the main surface (as array indices).
+fn path_up(main: Option<NodeIndex>) -> Vec<usize> {
+    let mut chain = Vec::new();
+    if let Some(main) = main {
+        let mut n = main.0;
+        chain.push(n);
+        while n > 0 {
+            n = (n - 1) / 2;
+            chain.push(n);
+        }
+    }
+    chain
+}
+
+/// The least width (`horizontal`) or height that the part of the layout at `node` needs
+/// (`shell.md` 3.1): the main panel its minimum, every other group its own, and a split whose
+/// halves lie along the measured direction needs both halves, so a separator further out leaves
+/// room for every dock behind it.
+fn min_extent(tree: &Tree<PanelId>, node: NodeIndex, horizontal: bool, main_path: &[usize]) -> f32 {
+    if node.0 >= tree.len() {
+        return 0.0;
+    }
+    match &tree[node] {
+        Node::Empty => 0.0,
+        Node::Leaf(_) if tree[node].is_collapsed() => 0.0,
+        Node::Leaf(_) => match (horizontal, main_path.contains(&node.0)) {
+            (true, true) => MAIN_MIN_WIDTH,
+            (true, false) => DOCK_MIN_WIDTH,
+            (false, true) => MAIN_MIN_HEIGHT,
+            (false, false) => BOTTOM_MIN_HEIGHT,
+        },
+        Node::Horizontal(_) | Node::Vertical(_) => {
+            let along = matches!(&tree[node], Node::Horizontal(_)) == horizontal;
+            let first = min_extent(tree, NodeIndex(node.0 * 2 + 1), horizontal, main_path);
+            let second = min_extent(tree, NodeIndex(node.0 * 2 + 2), horizontal, main_path);
+            if along {
+                first + second
+            } else {
+                first.max(second)
+            }
+        }
+    }
+}
+
 /// Keeps every dock and the main surface at least as big as `shell.md` 3.1 wants, as far as the
 /// window is big enough for it.
 pub fn clamp_splits(workspace: &mut Workspace) {
     let Some(main) = main_leaf(workspace) else {
         return;
     };
+    let path = path_up(Some(main));
     let tree = workspace.dock.main_surface_mut();
-    let mut path = vec![main.0];
-    let mut n = main.0;
-    while n > 0 {
-        n = (n - 1) / 2;
-        path.push(n);
-    }
     for i in 0..tree.len() {
         let node = NodeIndex(i);
         let (left, right) = (NodeIndex(i * 2 + 1), NodeIndex(i * 2 + 2));
-        let horizontal = matches!(tree[node], Node::Horizontal(_));
-        let vertical = matches!(tree[node], Node::Vertical(_));
-        if !horizontal && !vertical {
-            continue;
-        }
+        let horizontal = match &tree[node] {
+            Node::Horizontal(_) => true,
+            Node::Vertical(_) => false,
+            _ => continue,
+        };
         if left.0 >= tree.len() || right.0 >= tree.len() {
             continue;
         }
         if tree[left].is_collapsed() || tree[right].is_collapsed() {
             continue;
         }
-        let holds_main = |child: NodeIndex| path.contains(&child.0);
-        let (min_a, min_b, total) = match &tree[node] {
-            Node::Horizontal(split) => (
-                if holds_main(left) {
-                    MAIN_MIN_WIDTH
-                } else {
-                    DOCK_MIN_WIDTH
-                },
-                if holds_main(right) {
-                    MAIN_MIN_WIDTH
-                } else {
-                    DOCK_MIN_WIDTH
-                },
-                split.rect.width(),
-            ),
-            Node::Vertical(split) => (
-                if holds_main(left) {
-                    MAIN_MIN_HEIGHT
-                } else {
-                    BOTTOM_MIN_HEIGHT
-                },
-                if holds_main(right) {
-                    MAIN_MIN_HEIGHT
-                } else {
-                    BOTTOM_MIN_HEIGHT
-                },
-                split.rect.height(),
-            ),
-            _ => continue,
-        };
-        if !total.is_finite() || total < min_a + min_b {
-            continue;
-        }
+        let min_a = min_extent(tree, left, horizontal, &path);
+        let min_b = min_extent(tree, right, horizontal, &path);
         if let Node::Horizontal(split) | Node::Vertical(split) = &mut tree[node] {
-            split.fraction = split.fraction.clamp(min_a / total, 1.0 - min_b / total);
+            let total = if horizontal {
+                split.rect.width()
+            } else {
+                split.rect.height()
+            };
+            if !total.is_finite() || total < min_a + min_b {
+                continue;
+            }
+            // The rounding of the divisions must not turn a window that is exactly big enough
+            // into one that is too small (`clamp` would panic).
+            let low = min_a / total;
+            let high = ((total - min_b) / total).max(low);
+            split.fraction = split.fraction.clamp(low, high);
         }
     }
 }
@@ -783,25 +814,9 @@ fn move_splitter(
         (Key::ArrowUp, Key::ArrowDown)
     };
     let (first, second) = (NodeIndex(node.0 * 2 + 1), NodeIndex(node.0 * 2 + 2));
-    let main_path = {
-        let mut chain = Vec::new();
-        if let Some(main) = main {
-            let mut n = main.0;
-            chain.push(n);
-            while n > 0 {
-                n = (n - 1) / 2;
-                chain.push(n);
-            }
-        }
-        chain
-    };
-    let min = |child: NodeIndex| match (horizontal, main_path.contains(&child.0)) {
-        (true, true) => MAIN_MIN_WIDTH,
-        (true, false) => DOCK_MIN_WIDTH,
-        (false, true) => MAIN_MIN_HEIGHT,
-        (false, false) => BOTTOM_MIN_HEIGHT,
-    };
-    let (min_first, min_second) = (min(first), min(second));
+    let main_path = path_up(main);
+    let min_first = min_extent(tree, first, horizontal, &main_path);
+    let min_second = min_extent(tree, second, horizontal, &main_path);
     let (Node::Horizontal(split) | Node::Vertical(split)) = &mut tree[node] else {
         return;
     };
@@ -872,6 +887,8 @@ pub const SEPARATOR_ROLE: Role = Role::Splitter;
 
 #[cfg(test)]
 mod tests {
+    use egui::{Pos2, pos2, vec2};
+
     use super::*;
     use crate::workspaces::defaults;
 
@@ -982,6 +999,107 @@ mod tests {
         close(&mut w, PanelId::History);
         assert!(w.windows.is_empty());
         assert!(!w.open_panels().contains(&PanelId::History));
+    }
+
+    /// Gives every split the rectangle its place in `area` has, as `egui_dock` does when it
+    /// draws, and collects the rectangles of the groups.
+    fn lay_out(
+        tree: &mut Tree<PanelId>,
+        node: NodeIndex,
+        area: Rect,
+        groups: &mut Vec<(NodeIndex, Rect)>,
+    ) {
+        if node.0 >= tree.len() {
+            return;
+        }
+        let (first, second) = match &mut tree[node] {
+            Node::Horizontal(split) => {
+                split.rect = area;
+                let x = area.min.x + area.width() * split.fraction;
+                (
+                    Rect::from_min_max(area.min, pos2(x, area.max.y)),
+                    Rect::from_min_max(pos2(x, area.min.y), area.max),
+                )
+            }
+            Node::Vertical(split) => {
+                split.rect = area;
+                let y = area.min.y + area.height() * split.fraction;
+                (
+                    Rect::from_min_max(area.min, pos2(area.max.x, y)),
+                    Rect::from_min_max(pos2(area.min.x, y), area.max),
+                )
+            }
+            Node::Leaf(_) => {
+                groups.push((node, area));
+                return;
+            }
+            Node::Empty => return,
+        };
+        lay_out(tree, NodeIndex(node.0 * 2 + 1), first, groups);
+        lay_out(tree, NodeIndex(node.0 * 2 + 2), second, groups);
+    }
+
+    /// The widths of the groups of the left dock, the canvas and the right dock after the layout
+    /// was laid out in a window of `width`.
+    fn settled_widths(w: &mut Workspace, width: f32) -> (f32, f32, f32) {
+        let area = Rect::from_min_size(Pos2::ZERO, vec2(width, 700.0));
+        // Every frame draws the rectangles of the frame before; a few frames settle the layout.
+        for _ in 0..4 {
+            lay_out(
+                w.dock.main_surface_mut(),
+                NodeIndex::root(),
+                area,
+                &mut Vec::new(),
+            );
+            clamp_splits(w);
+        }
+        let mut groups = Vec::new();
+        lay_out(
+            w.dock.main_surface_mut(),
+            NodeIndex::root(),
+            area,
+            &mut groups,
+        );
+        let tree = w.dock.main_surface();
+        let size = |panel| {
+            let (node, _) = tree.find_tab(&panel).unwrap();
+            groups.iter().find(|(n, _)| *n == node).unwrap().1.width()
+        };
+        (
+            size(PanelId::Pages),
+            size(PanelId::Canvas),
+            size(PanelId::Inspector),
+        )
+    }
+
+    #[test]
+    fn the_outer_separator_leaves_room_for_every_dock_behind_it() {
+        let mut w = impose();
+        // The left dock is dragged as far to the right as it goes.
+        match &mut w.dock.main_surface_mut()[NodeIndex::root()] {
+            Node::Horizontal(split) => split.fraction = 0.95,
+            other => panic!("{other:?}"),
+        }
+        let (left, main, right) = settled_widths(&mut w, 1440.0);
+        assert!(left >= DOCK_MIN_WIDTH - 0.5, "left dock {left}");
+        assert!(main >= MAIN_MIN_WIDTH - 0.5, "canvas {main}");
+        assert!(right >= DOCK_MIN_WIDTH - 0.5, "right dock {right}");
+    }
+
+    #[test]
+    fn the_inner_separator_keeps_the_canvas_wide_enough_too() {
+        let mut w = impose();
+        // The right dock is dragged as far to the left as it goes, and the left dock to the right.
+        let tree = w.dock.main_surface_mut();
+        for node in 0..tree.len() {
+            if let Node::Horizontal(split) = &mut tree[NodeIndex(node)] {
+                split.fraction = if node == 0 { 0.9 } else { 0.01 };
+            }
+        }
+        let (left, main, right) = settled_widths(&mut w, 1440.0);
+        assert!(left >= DOCK_MIN_WIDTH - 0.5, "left dock {left}");
+        assert!(main >= MAIN_MIN_WIDTH - 0.5, "canvas {main}");
+        assert!(right >= DOCK_MIN_WIDTH - 0.5, "right dock {right}");
     }
 
     #[test]
