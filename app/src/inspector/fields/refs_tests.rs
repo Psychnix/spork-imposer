@@ -8,6 +8,8 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use spork_i18n::Lang;
 
 use super::choice::AssetItem;
+use super::group::How;
+use super::number::DragPhase;
 use super::refs::{PageDrag, PageRefEvent, PageRefField, PresetEvent, PresetHeader};
 use super::row::{Ctx, Row};
 use crate::texts::Texts;
@@ -39,7 +41,7 @@ fn page_ref(sources: &[&'static str]) -> Harness<'static, PageState> {
                 {
                     match event {
                         PageRefEvent::Source(i) => s.source = Some(i),
-                        PageRefEvent::Page(p) => s.page = Some(p),
+                        PageRefEvent::Page { page, .. } => s.page = Some(page),
                         PageRefEvent::Dropped(d) => {
                             s.source = Some(d.source);
                             s.page = Some(d.page);
@@ -75,7 +77,80 @@ fn a_source_and_a_page_number_are_picked() {
     h.run();
     h.key_press(Key::Enter);
     h.run_steps(2);
-    assert_eq!(h.state().log[1], PageRefEvent::Page(7));
+    assert_eq!(
+        h.state().log[1],
+        PageRefEvent::Page {
+            page: 7,
+            how: How::Commit
+        }
+    );
+}
+
+#[test]
+fn an_arrow_key_steps_the_page_and_reports_it() {
+    let mut h = page_ref(&["Inhalt.pdf"]);
+    h.get_by_role_and_label(Role::TextInput, "Seite").focus();
+    h.run();
+    h.key_press(Key::ArrowUp);
+    h.run();
+    h.key_press(Key::ArrowUp);
+    h.run();
+    assert_eq!(
+        h.state().log,
+        [
+            PageRefEvent::Page {
+                page: 4,
+                how: How::Step {
+                    replace_last: false
+                }
+            },
+            PageRefEvent::Page {
+                page: 5,
+                how: How::Step { replace_last: true }
+            },
+        ]
+    );
+    // Enter afterwards does not take the page back to the old value.
+    h.key_press(Key::Enter);
+    h.run_steps(2);
+    assert_eq!(h.state().page, Some(5));
+}
+
+#[test]
+fn dragging_the_label_of_the_page_reports_the_pages() {
+    let mut h = page_ref(&["Inhalt.pdf"]);
+    let from = h
+        .get_by_role_and_label(Role::Label, "Seite")
+        .rect()
+        .center();
+    h.drag_at(from);
+    h.run();
+    h.hover_at(from + vec2(30.0, 0.0));
+    h.run();
+    h.drop_at(from + vec2(30.0, 0.0));
+    h.run();
+    let log = &h.state().log;
+    assert!(
+        matches!(
+            log.last(),
+            Some(PageRefEvent::Page {
+                how: How::Drag(DragPhase::End),
+                ..
+            })
+        ),
+        "{log:?}"
+    );
+    assert!(
+        log.iter().any(|e| matches!(
+            e,
+            PageRefEvent::Page {
+                how: How::Drag(DragPhase::Move),
+                ..
+            }
+        )),
+        "{log:?}"
+    );
+    assert_ne!(h.state().page, Some(3), "the page moved with the drag");
 }
 
 #[test]

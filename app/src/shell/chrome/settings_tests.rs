@@ -29,11 +29,11 @@ struct Tap {
     inner: MockSession,
     log: Arc<Mutex<Vec<Request>>>,
     settings: Arc<Mutex<Settings>>,
-    queue: Mutex<VecDeque<Message>>,
+    queue: Arc<Mutex<VecDeque<Message>>>,
     next: Mutex<u64>,
     /// While set, `set_settings` is noted but not answered.
     hold: Arc<AtomicBool>,
-    held: Mutex<Vec<Settings>>,
+    held: Arc<Mutex<VecDeque<(RequestId, Settings)>>>,
     presses: Vec<AssetInfo>,
 }
 
@@ -42,6 +42,8 @@ struct Probe {
     log: Arc<Mutex<Vec<Request>>>,
     settings: Arc<Mutex<Settings>>,
     hold: Arc<AtomicBool>,
+    held: Arc<Mutex<VecDeque<(RequestId, Settings)>>>,
+    queue: Arc<Mutex<VecDeque<Message>>>,
 }
 
 impl Probe {
@@ -84,6 +86,30 @@ impl Probe {
     fn hold(&self, on: bool) {
         self.hold.store(on, Ordering::SeqCst);
     }
+
+    /// The session answers the oldest request it was holding back: the response and the event.
+    fn answer_next(&self) {
+        let held = self
+            .held
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_front();
+        let Some((id, settings)) = held else {
+            return;
+        };
+        let mut queue = self.queue.lock().unwrap_or_else(PoisonError::into_inner);
+        queue.push_back(Message::Response {
+            id,
+            result: Ok(Response::Settings {
+                settings: Box::new(settings.clone()),
+            }),
+        });
+        queue.push_back(Message::Event {
+            event: Event::SettingsChanged {
+                settings: Box::new(settings),
+            },
+        });
+    }
 }
 
 impl Tap {
@@ -91,10 +117,14 @@ impl Tap {
         let log = Arc::new(Mutex::new(Vec::new()));
         let settings = Arc::new(Mutex::new(settings));
         let hold = Arc::new(AtomicBool::new(false));
+        let held = Arc::new(Mutex::new(VecDeque::new()));
+        let queue = Arc::new(Mutex::new(VecDeque::new()));
         let probe = Probe {
             log: Arc::clone(&log),
             settings: Arc::clone(&settings),
             hold: Arc::clone(&hold),
+            held: Arc::clone(&held),
+            queue: Arc::clone(&queue),
         };
         let presses = ["offset-a", "digital-b"]
             .into_iter()
@@ -110,10 +140,10 @@ impl Tap {
             inner,
             log,
             settings,
-            queue: Mutex::new(VecDeque::new()),
+            queue,
             next: Mutex::new(1_000_000),
             hold,
-            held: Mutex::new(Vec::new()),
+            held,
             presses,
         };
         (tap, probe)
@@ -152,11 +182,12 @@ impl SessionClient for Tap {
             Request::SetSettings { settings } => {
                 let id = self.id();
                 *self.settings.lock().unwrap_or_else(PoisonError::into_inner) = (*settings).clone();
-                self.held
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .push((*settings).clone());
-                if !self.hold.load(Ordering::SeqCst) {
+                if self.hold.load(Ordering::SeqCst) {
+                    self.held
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .push_back((id, (*settings).clone()));
+                } else {
                     self.push(Message::Response {
                         id,
                         result: Ok(Response::Settings {
@@ -306,6 +337,28 @@ fn two_changes_before_the_answer_both_arrive() {
         .accesskit_node()
         .toggled();
     assert_eq!(selected, Some(egui::accesskit::Toggled::True));
+    probe.hold(false);
+}
+
+#[test]
+fn the_answer_to_an_earlier_change_does_not_hide_a_later_one() {
+    let (mut h, probe) = rig(Lang::En, Settings::default(), false);
+    open(&mut h);
+    probe.hold(true);
+    click(&mut h, Role::RadioButton, "pt");
+    click(&mut h, Role::Switch, "Check before export");
+    // The answer to the first change arrives; the second one is still on its way.
+    probe.answer_next();
+    h.run_steps(1);
+    click(&mut h, Role::RadioButton, "cm");
+    let last = probe.last();
+    assert_eq!(probe.sent().len(), 3);
+    assert_eq!(last.units, Units::Cm);
+    assert_ne!(
+        last.check_before_export,
+        Settings::default().check_before_export,
+        "the second change is still in it"
+    );
     probe.hold(false);
 }
 

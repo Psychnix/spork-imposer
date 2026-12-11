@@ -570,7 +570,7 @@ fn page_ref(ui: &mut Ui, ctx: &Ctx<'_>, v: &mut Values, sample: &Sample) {
         .show(ui, ctx, &spec);
         match event {
             Some(PageRefEvent::Source(i)) => v.page_source = i,
-            Some(PageRefEvent::Page(p)) => v.page = p,
+            Some(PageRefEvent::Page { page, .. }) => v.page = page,
             Some(PageRefEvent::Dropped(d)) => {
                 v.page_source = d.source;
                 v.page = d.page;

@@ -300,11 +300,22 @@ struct Page {
 /// What was sent and not answered yet.
 #[derive(Clone, Debug)]
 struct Pending {
+    /// What was sent last: all the changes so far.
     settings: Settings,
-    /// The generation of `settings_changed` when it was sent.
+    /// The generation of `settings_changed` before the first change that is not answered yet.
     generation: u64,
-    /// When, in seconds of the frame clock.
+    /// How many changes were sent since then. Every answer raises the generation by one, so the
+    /// page keeps showing `settings` until all of them are answered.
+    sent: u64,
+    /// When the last one was sent, in seconds of the frame clock.
     at: f64,
+}
+
+impl Pending {
+    /// Whether a change is still on its way.
+    fn waiting(&self, generation: u64, now: f64) -> bool {
+        generation.saturating_sub(self.generation) < self.sent && now - self.at < PENDING
+    }
 }
 
 /// Where the page is asked to open at.
@@ -393,7 +404,7 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     let now = ui.input(|i| i.time);
     let generation = env.state.settings_generation;
     let base = match &page.pending {
-        Some(p) if p.generation == generation && now - p.at < PENDING => p.settings.clone(),
+        Some(p) if p.waiting(generation, now) => p.settings.clone(),
         _ => env.state.settings.clone(),
     };
     let Page {
@@ -436,9 +447,16 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     if changed {
         let settings = cx.settings.clone();
         cx.out.push(Out::SetSettings(Box::new(settings.clone())));
+        // A change while others are not answered yet joins them: the answer to the first one is
+        // not the answer to this one.
+        let (first, sent) = match pending.as_ref().filter(|p| p.waiting(generation, now)) {
+            Some(p) => (p.generation, p.sent + 1),
+            None => (generation, 1),
+        };
         *pending = Some(Pending {
             settings,
-            generation,
+            generation: first,
+            sent,
             at: now,
         });
         ui.ctx().request_repaint();

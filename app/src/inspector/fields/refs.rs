@@ -6,6 +6,7 @@
 use egui::{Button, Frame, Id, Label, RichText, Role, Sense, Stroke, Ui, Vec2, WidgetInfo, vec2};
 
 use super::choice::{AssetItem, Choice, Select};
+use super::group::How;
 use super::number::{Event as NumberEvent, NumberField, NumberKind, Value};
 use super::row::{Ctx, Row};
 use crate::design::icons::{self, Icon};
@@ -25,8 +26,15 @@ pub struct PageDrag {
 pub enum PageRefEvent {
     /// Another source was picked (the page stays).
     Source(usize),
-    /// Another page number was confirmed.
-    Page(u32),
+    /// The page number changed: confirmed, stepped with an arrow key or dragged on the label
+    /// (`how` tells which, as for the other fields; a drag also reports its start, end and
+    /// cancel with the value of that moment).
+    Page {
+        /// The page, counted from 1.
+        page: u32,
+        /// How it changed.
+        how: How,
+    },
     /// A page was dropped on the field; it sets source and page.
     Dropped(PageDrag),
 }
@@ -121,15 +129,29 @@ impl<'a> PageRefField<'a> {
             };
             let max = f64::from(self.page_count.unwrap_or(9999).max(1));
             let value = self.page.map(|p| Value::Number(f64::from(p)));
-            if let Some(NumberEvent::Commit(Value::Number(n))) =
-                NumberField::new(id.with("page"), NumberKind::integer(1.0, max), value)
-                    .read_only(self.read_only)
-                    .show(ui, ctx, &row_spec)
-            {
-                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-                {
-                    event = Some(PageRefEvent::Page(n.round() as u32));
+            let number = NumberField::new(id.with("page"), NumberKind::integer(1.0, max), value)
+                .read_only(self.read_only)
+                .show(ui, ctx, &row_spec);
+            if let Some(
+                NumberEvent::Commit(Value::Number(n))
+                | NumberEvent::Step {
+                    value: Value::Number(n),
+                    ..
                 }
+                | NumberEvent::Drag {
+                    value: Value::Number(n),
+                    ..
+                },
+            ) = number
+            {
+                let how = match number {
+                    Some(NumberEvent::Step { replace_last, .. }) => How::Step { replace_last },
+                    Some(NumberEvent::Drag { phase, .. }) => How::Drag(phase),
+                    _ => How::Commit,
+                };
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                let page = n.round() as u32;
+                event = Some(PageRefEvent::Page { page, how });
             }
             ui.horizontal(|ui| {
                 ui.add_space(space::S6 + space::S2);
