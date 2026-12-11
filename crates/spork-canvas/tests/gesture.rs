@@ -1413,3 +1413,118 @@ fn a_grid_drag_is_one_undo_step_with_a_real_session() {
         before
     );
 }
+
+#[test]
+fn the_turned_half_of_a_manual_form_has_no_slots_to_move_or_to_copy() {
+    // Work and turn: the slots after the four of the layout are the turned copies. They are
+    // generated, so a drag that starts on one opens no transaction and writes no slot list; in a
+    // mixed selection only the defined slots go along.
+    let mut t = manual_row();
+    t.last_layout().sheet.work_style = WorkStyle::WorkAndTurn;
+    let mut f = Fixture::new(t);
+    let layout = f.job.job.layouts[0].id;
+    let defined = 4;
+    let turned: Vec<u32> = f
+        .scene()
+        .slots
+        .iter()
+        .map(|s| s.key.index)
+        .filter(|&i| i >= defined)
+        .collect();
+    assert!(!turned.is_empty(), "the scene holds the turned half");
+    f.new_ids = (0..8)
+        .map(|i| SlotId(uuid::Uuid::from_u128(0x7000 + i)))
+        .collect();
+    let select = |f: &mut Fixture, list: &[u32]| {
+        f.selection = list
+            .iter()
+            .map(|&i| SelectionItem::Slot {
+                layout,
+                sheet: 0,
+                slot: key(i),
+            })
+            .collect();
+    };
+
+    for mods in [ALT_CTRL, NONE] {
+        select(&mut f, &[turned[0]]);
+        let at = centre_of(&f, turned[0]);
+        let out = drag(&f, &mut Gesture::new(), at, (40.0, 0.0), 4, mods);
+        assert!(
+            requests(&out)
+                .iter()
+                .all(|r| !matches!(r, Request::BeginTx { .. } | Request::Dispatch { .. })),
+            "{mods:?}: {:?}",
+            requests(&out)
+        );
+    }
+
+    // A defined slot and a turned one: one copy, and the selection afterwards names it only.
+    select(&mut f, &[1, turned[0]]);
+    let at = centre_of(&f, 1);
+    let out = drag(&f, &mut Gesture::new(), at, (40.0, 0.0), 4, ALT_CTRL);
+    let list = slots_of(commands(&out).last().expect("a command"));
+    assert_eq!(list.len(), 5);
+    let selected: Vec<SelectionItem> = requests(&out)
+        .into_iter()
+        .filter_map(|r| match r {
+            Request::UpdateView {
+                change: ViewChange::Select { items, .. },
+                ..
+            } => Some(items),
+            _ => None,
+        })
+        .last()
+        .expect("the copies are selected");
+    assert_eq!(
+        selected,
+        [SelectionItem::Slot {
+            layout,
+            sheet: 0,
+            slot: key(4)
+        }]
+    );
+}
+
+#[test]
+fn a_grip_leaves_the_automatic_count_alone_when_cells_are_hidden() {
+    // A column that is hidden entirely is not on the sheet, so the count the generator made
+    // cannot be read from it: the drag would write a count that is too small.
+    for hidden in [false, true] {
+        let mut t = grid_2x2();
+        let layout = t.last_layout();
+        if let Generator::StepRepeat { cols, rows, .. } = &mut layout.generator {
+            (*cols, *rows) = (Count::Auto, Count::Auto);
+        }
+        if hidden {
+            layout.overrides = [1, 3]
+                .map(|i| SlotOverride {
+                    slot: key(i),
+                    offset: Point::new(Length::pt(0.0), Length::pt(0.0)),
+                    rotation: None,
+                    hidden: true,
+                })
+                .to_vec();
+        }
+        let f = Fixture::new(t);
+        let from = grip_of(&f, GridEdge::Columns);
+        let to = shifted(&f, from, mm(111.0), 0.0);
+        let out = drag(
+            &f,
+            &mut Gesture::new(),
+            from,
+            (to.x - from.x, to.y - from.y),
+            4,
+            NONE,
+        );
+        let sent = commands(&out);
+        if hidden {
+            assert!(sent.is_empty(), "{sent:?}");
+        } else {
+            assert_eq!(
+                grid_value(sent.last().expect("a command"), "/generator/cols"),
+                3
+            );
+        }
+    }
+}

@@ -897,7 +897,13 @@ impl Gesture {
                     };
                 }
                 keys.retain(|k| scene.slot(*k).is_some());
-                if ctx.is_manual() && panel.side != Side::Front {
+                if ctx.is_manual() {
+                    // The turned half of a doubled form is generated from the slots of the work
+                    // half: its slots have no definition of their own to move or to copy.
+                    let defined = ctx.manual_slots().len();
+                    keys.retain(|k| usize::try_from(k.index).is_ok_and(|i| i < defined));
+                }
+                if keys.is_empty() || (ctx.is_manual() && panel.side != Side::Front) {
                     Drag::Inert
                 } else {
                     let bounds = keys
@@ -1844,7 +1850,12 @@ fn grid_drag(ctx: &Context<'_>, scene: &Scene, edge: GridEdge) -> Drag {
         }
     }
     // Automatic count: the columns (rows) the slots stand in, an override that only shifts a
-    // slot a little does not make a column of its own.
+    // slot a little does not make a column of its own. A hidden slot is not on the sheet, so
+    // with one the columns (rows) that are all hidden cannot be counted: the grip then leaves
+    // the count alone (set it in the layout).
+    if fixed.is_none() && ctx.layout.overrides.iter().any(|o| o.hidden) {
+        return Drag::Inert;
+    }
     let count = fixed
         .unwrap_or_else(|| {
             let all = distinct(half.iter().map(|s| coord(s)));
