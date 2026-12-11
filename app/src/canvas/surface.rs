@@ -142,6 +142,9 @@ pub struct Status {
     pub cursor: Option<(f64, f64)>,
     /// The zoom, 1.0 is 100 %.
     pub zoom: Option<f32>,
+    /// The revision of the sheet on the screen: the frame that shows a change has the new one
+    /// (the benchmark of spec `canvas.md` 13 waits for it).
+    pub sheet_revision: Option<u64>,
     /// Page images cannot be shown (`canvas-render-unavailable`).
     pub images_unavailable: bool,
     /// The last measurement of the tool Measure.
@@ -670,6 +673,7 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks) ->
     }
 
     status.zoom = Some((viewport.percent() / 100.0) as f32);
+    status.sheet_revision = Some(loaded.sheet_revision);
     let pointer = response.hover_pos().filter(|p| area.contains(*p));
     let mut ruler_panel = arrangement
         .panel(active)

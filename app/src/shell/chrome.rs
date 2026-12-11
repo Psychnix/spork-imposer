@@ -334,6 +334,8 @@ pub struct CanvasStatus {
     pub cursor: Option<(f64, f64)>,
     /// The zoom of the view, 1.0 is 100 %.
     pub zoom: Option<f32>,
+    /// The revision of the sheet the canvas has on the screen.
+    pub sheet_revision: Option<u64>,
     /// What the window of the active document shows: the menus read their check marks here.
     pub view: WindowView,
     /// The last measurement of the tool Measure in that window.
@@ -727,6 +729,7 @@ impl Shell {
         asked(std::mem::take(&mut host.asks), &mut out);
         self.canvas.cursor = status.as_ref().and_then(|s| s.cursor);
         self.canvas.zoom = status.as_ref().and_then(|s| s.zoom);
+        self.canvas.sheet_revision = status.as_ref().and_then(|s| s.sheet_revision);
         self.canvas.hint = status
             .as_ref()
             .and_then(|s| s.hint)
