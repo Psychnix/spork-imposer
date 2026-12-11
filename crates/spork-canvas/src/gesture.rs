@@ -9,12 +9,14 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
 use spork_geom::{Anchor9, Length, Point, Quadrant, Rect, Rotation, Side, Unit};
-use spork_model::common::{EntityPath, LayoutId, LengthRect, MarkId, PageId, PropertyPath};
+use spork_model::common::{
+    Count, EntityPath, LayoutId, LengthRect, MarkId, PageId, PropertyPath, SlotId,
+};
 use spork_model::imposed::{Line, MarkOrigin};
 use spork_model::job::Binding;
 use spork_model::layout::{
     BlockAlignment, Generator, Guide, GuideOrientation, Layout, SheetSizeSpec, SlotDef, SlotKey,
-    SlotOverride, WorkStyle,
+    SlotOverride, Spacing, WorkStyle,
 };
 use spork_model::marks::{AnchorAt, MarkAnchor};
 use spork_session::{
@@ -23,7 +25,8 @@ use spork_session::{
 
 use crate::arrange::{Arrangement, Panel};
 use crate::gutter::{Grab, GutterTarget, gutter_target};
-use crate::hit::{Handle, HitOptions, ItemId, hit, inside, touched_slots};
+use crate::hit::{GridEdge, Handle, HitOptions, ItemId, hit, inside, touched_slots};
+use crate::push::{Role, push_neighbours};
 use crate::ruler::{Measure, measure, round_pt, rounding_step, unit_of};
 use crate::scene::Scene;
 use crate::snap::{Gap, SnapSettings, Targets, gaps, snap_point, snap_rect, targets};
@@ -109,11 +112,13 @@ pub enum Hint {
     Failed,
     /// Nothing can be assigned here.
     AssignImpossible,
+    /// Drag the grip to add or remove columns or rows.
+    Grid,
 }
 
 impl Hint {
     /// Every hint.
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::Select,
         Self::Slot,
         Self::Gutter,
@@ -130,6 +135,7 @@ impl Hint {
         Self::Stale,
         Self::Failed,
         Self::AssignImpossible,
+        Self::Grid,
     ];
 
     /// The Fluent id.
@@ -152,6 +158,7 @@ impl Hint {
             Self::Stale => "canvas-hint-stale",
             Self::Failed => "canvas-hint-failed",
             Self::AssignImpossible => "canvas-hint-assign-impossible",
+            Self::Grid => "canvas-hint-grid",
         }
     }
 }
@@ -194,6 +201,17 @@ pub enum Preview {
         to: Point,
         /// Values in the display unit.
         measure: Measure,
+    },
+    /// The new number of columns or rows at its grip while the grip is dragged.
+    Count {
+        /// Side.
+        side: Side,
+        /// The grip.
+        edge: GridEdge,
+        /// Where the grip sits in sheet space.
+        at: Point,
+        /// Number of columns (rows) the drag would give.
+        count: u32,
     },
     /// Zoom rectangle in world space.
     Zoom {
@@ -267,6 +285,11 @@ pub struct Context<'a> {
     pub snap: SnapSettings,
     /// Effective anchors of the layout's marks (definition with its overrides).
     pub mark_anchors: &'a BTreeMap<MarkId, MarkAnchor>,
+    /// Ids for the copies that `Alt` drags off: as many as slots are selected (the core makes
+    /// no ids). With fewer, `Alt` moves like a plain drag.
+    pub new_slot_ids: &'a [SlotId],
+    /// Push slots that stand in the way of moved slots of free montage (tool option).
+    pub push_neighbours: bool,
 }
 
 impl Context<'_> {
@@ -330,10 +353,23 @@ impl Context<'_> {
             )
     }
 
+    /// Whether the block frame of `side` shows its grid grips (spec `ui/canvas` 5.3 no. 3).
+    fn grid_handles(&self, side: Side) -> bool {
+        side == Side::Front
+            && matches!(self.tool, Tool::Select | Tool::Transform)
+            && matches!(
+                self.layout.generator,
+                Generator::StepRepeat { .. }
+                    | Generator::CutStack { .. }
+                    | Generator::NUpSequential { .. }
+            )
+    }
+
     fn hit_options(&self, side: Side) -> HitOptions {
         HitOptions {
             px: self.px(),
             tolerance_px: crate::hit::TOLERANCE_PX,
+            grid_handles: self.grid_handles(side),
             handles: if self.is_manual() && matches!(self.tool, Tool::Select | Tool::Transform) {
                 self.selected_slots(side)
             } else {
@@ -508,6 +544,23 @@ enum Drag {
         others: Vec<Rect>,
         overrides: Vec<SlotOverride>,
         defs: Vec<SlotDef>,
+        /// Every slot of the side with its trim at the start (free montage: pushing).
+        trims: Vec<(SlotKey, Rect)>,
+        /// Gutters the pushed slots keep to the moved ones (between columns, between rows).
+        gap: (f64, f64),
+        /// Whether the slots in the way are pushed.
+        push: bool,
+        /// Ids of the copies when `Alt` dragged them off; empty for a plain move.
+        copies: Vec<SlotId>,
+    },
+    Grid {
+        edge: GridEdge,
+        /// Number of columns (rows) at the start.
+        count: u32,
+        /// Distance from one column (row) to the next, in points.
+        step: f64,
+        /// The block frame at the start.
+        form: Rect,
     },
     Handle {
         index: usize,
@@ -633,6 +686,7 @@ impl Gesture {
         };
         match hit(scene, p, &ctx.hit_options(panel.side)) {
             Some(ItemId::Handle(..)) => Hint::Slot,
+            Some(ItemId::GridHandle(_)) => Hint::Grid,
             Some(ItemId::Mark(i)) => match mark_anchor(ctx, scene, i) {
                 Some((_, a)) if box_anchor(&a).is_some() => Hint::Mark,
                 _ => Hint::MarkInspector,
@@ -860,6 +914,13 @@ impl Gesture {
                             .filter(|s| !keys.contains(&s.key))
                             .map(|s| s.trim)
                             .collect(),
+                        trims: scene.slots.iter().map(|s| (s.key, s.trim)).collect(),
+                        gap: (
+                            ctx.layout.gutters.between_columns.to_pt(),
+                            ctx.layout.gutters.between_rows.to_pt(),
+                        ),
+                        push: ctx.push_neighbours && ctx.is_manual(),
+                        copies: Vec::new(),
                         keys,
                         bounds,
                         overrides: ctx.layout.overrides.clone(),
@@ -867,6 +928,7 @@ impl Gesture {
                     }
                 }
             }
+            Some(ItemId::GridHandle(edge)) => grid_drag(ctx, scene, edge),
             Some(ItemId::Sheet) | None => Drag::RubberBand {
                 mode: select_mode(mods),
             },
@@ -938,9 +1000,22 @@ impl Gesture {
             if from.distance(at) <= DRAG_THRESHOLD_PX {
                 return out;
             }
-            let (panel, start, drag, revision) = (*panel, *start, drag.clone(), *revision);
+            let (panel, start, mut drag, revision) = (*panel, *start, drag.clone(), *revision);
+            // `Alt` at the start of the drag leaves the slots of free montage where they are
+            // and drags copies (spec `ui/canvas` 5.3 no. 1).
+            if let Drag::Slots { keys, copies, .. } = &mut drag
+                && mods.alt
+                && ctx.is_manual()
+                && panel.side == Side::Front
+                && !keys.is_empty()
+                && ctx.new_slot_ids.len() >= keys.len()
+            {
+                *copies = ctx.new_slot_ids[..keys.len()].to_vec();
+            }
             let label = match &drag {
+                Drag::Slots { copies, .. } if !copies.is_empty() => Some("history-duplicate-items"),
                 Drag::Slots { .. } => Some("history-move-slots"),
+                Drag::Grid { .. } => Some("history-grid-size"),
                 Drag::Handle { .. } => Some("history-transform-slot"),
                 Drag::Gutter { .. } => Some("history-drag-gutter"),
                 Drag::Block { .. } => Some("history-move-block"),
@@ -1015,6 +1090,10 @@ impl Gesture {
                 others,
                 overrides,
                 defs,
+                trims,
+                gap,
+                push,
+                copies,
             } => {
                 let tol = ctx.snap.tolerance_px * ctx.px();
                 let snapped = if mods.ctrl {
@@ -1037,12 +1116,54 @@ impl Gesture {
                 };
                 let command = if ctx.is_manual() {
                     let mut list = defs.clone();
-                    for k in keys.iter() {
-                        if let Some(def) =
-                            usize::try_from(k.index).ok().and_then(|i| list.get_mut(i))
-                        {
-                            let r = pt_rect(def.trim_rect).translate(mx, my);
-                            def.trim_rect = length_rect(r, ctx.unit());
+                    if copies.is_empty() {
+                        // Slots in the way give way, each by its own shift.
+                        let shifts = if *push {
+                            let roles: Vec<Role> = trims
+                                .iter()
+                                .map(|(k, _)| {
+                                    if keys.contains(k) {
+                                        Role::Moving
+                                    } else {
+                                        Role::Free
+                                    }
+                                })
+                                .collect();
+                            let rects: Vec<Rect> = trims.iter().map(|(_, r)| *r).collect();
+                            push_neighbours(&rects, &roles, mx, my, *gap)
+                        } else {
+                            trims
+                                .iter()
+                                .map(|(k, _)| {
+                                    if keys.contains(k) {
+                                        (mx, my)
+                                    } else {
+                                        (0.0, 0.0)
+                                    }
+                                })
+                                .collect()
+                        };
+                        for ((k, _), (sx, sy)) in trims.iter().zip(shifts) {
+                            if (sx != 0.0 || sy != 0.0)
+                                && let Some(def) =
+                                    usize::try_from(k.index).ok().and_then(|i| list.get_mut(i))
+                            {
+                                let r = pt_rect(def.trim_rect).translate(sx, sy);
+                                def.trim_rect = length_rect(r, ctx.unit());
+                            }
+                        }
+                    } else {
+                        // The originals stay; the copies come after them, moved.
+                        for (k, id) in keys.iter().zip(copies.iter()) {
+                            if let Some(def) =
+                                usize::try_from(k.index).ok().and_then(|i| defs.get(i))
+                            {
+                                let mut copy = def.clone();
+                                copy.id = *id;
+                                let r = pt_rect(copy.trim_rect).translate(mx, my);
+                                copy.trim_rect = length_rect(r, ctx.unit());
+                                list.push(copy);
+                            }
                         }
                     }
                     ctx.layout_property(
@@ -1079,6 +1200,30 @@ impl Gesture {
                     gaps: gaps(moved, others),
                 }));
                 self.pending = Some(command);
+            }
+            Drag::Grid {
+                edge,
+                count,
+                step,
+                form,
+            } => {
+                let across = if *edge == GridEdge::Columns { dx } else { dy };
+                let moved = (across / *step).round();
+                let new = (f64::from(*count) + moved).clamp(1.0, f64::from(u32::MAX));
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                let new = new as u32;
+                out.push(Effect::Preview(Preview::Count {
+                    side: panel.side,
+                    edge: *edge,
+                    at: edge.position(*form),
+                    count: new,
+                }));
+                let pointer = if *edge == GridEdge::Columns {
+                    "/generator/cols"
+                } else {
+                    "/generator/rows"
+                };
+                self.pending = Some(ctx.layout_property(pointer, Value::from(new)));
             }
             Drag::Handle {
                 index,
@@ -1309,6 +1454,21 @@ impl Gesture {
                     self.state = State::Idle;
                     out.push(Effect::Request(Request::CommitTx { doc: ctx.doc }));
                     out.push(Effect::Preview(Preview::Clear));
+                    // The copies that were dragged off are selected afterwards.
+                    if let Drag::Slots { copies, defs, .. } = &drag
+                        && !copies.is_empty()
+                    {
+                        let items = (0..copies.len())
+                            .filter_map(|i| u32::try_from(defs.len() + i).ok())
+                            .map(|index| {
+                                ctx.slot_item(SlotKey {
+                                    side: Side::Front,
+                                    index,
+                                })
+                            })
+                            .collect();
+                        out.push(ctx.select(items, SelectMode::Replace));
+                    }
                 } else {
                     let p = panel.to_sheet(ctx.viewport.to_world(at));
                     out.extend(finish(ctx, panel, start, p, &drag, mods));
@@ -1483,6 +1643,92 @@ fn mark_anchor(ctx: &Context<'_>, scene: &Scene, i: usize) -> Option<(MarkId, Ma
             Some((id, *ctx.mark_anchors.get(&id)?))
         }
         _ => None,
+    }
+}
+
+/// Distinct values of `values` that differ by more than a hundredth of a point, ascending.
+fn distinct(values: impl Iterator<Item = f64>) -> Vec<f64> {
+    let mut v: Vec<f64> = values.collect();
+    v.sort_by(f64::total_cmp);
+    v.dedup_by(|a, b| (*a - *b).abs() <= 0.01);
+    v
+}
+
+/// The drag of a grid grip: number of columns (rows) now and the distance that adds one.
+fn grid_drag(ctx: &Context<'_>, scene: &Scene, edge: GridEdge) -> Drag {
+    let Some(form) = scene.form else {
+        return Drag::Inert;
+    };
+    let columns = edge == GridEdge::Columns;
+    let seen = distinct(
+        scene
+            .slots
+            .iter()
+            .map(|s| if columns { s.trim.x0 } else { s.trim.y0 }),
+    );
+    let size = scene.slots.first().map_or(0.0, |s| {
+        if columns {
+            s.trim.width()
+        } else {
+            s.trim.height()
+        }
+    });
+    let gutter = |pt: f64| size + pt;
+    let (fixed, step) = match &ctx.layout.generator {
+        Generator::StepRepeat {
+            rows,
+            cols,
+            spacing,
+            ..
+        } => {
+            let count = if columns { *cols } else { *rows };
+            let step = match spacing {
+                Spacing::Gutters { h, v } => gutter(if columns { h.to_pt() } else { v.to_pt() }),
+                Spacing::Pitch { x, y, .. } => {
+                    if columns {
+                        x.to_pt()
+                    } else {
+                        y.to_pt()
+                    }
+                }
+            };
+            (
+                match count {
+                    Count::Fixed(n) => Some(n),
+                    Count::Auto => None,
+                },
+                step,
+            )
+        }
+        Generator::CutStack { rows, cols, .. } | Generator::NUpSequential { rows, cols, .. } => {
+            let gap = if columns {
+                ctx.layout.gutters.between_columns
+            } else {
+                ctx.layout.gutters.between_rows
+            };
+            (
+                Some(if columns { *cols } else { *rows }),
+                gutter(gap.to_pt()),
+            )
+        }
+        _ => return Drag::Inert,
+    };
+    // With two or more columns (rows) the real pitch is on the sheet.
+    let step = match seen.as_slice() {
+        [a, b, ..] => b - a,
+        _ => step,
+    };
+    let count = fixed
+        .unwrap_or_else(|| u32::try_from(seen.len()).unwrap_or(u32::MAX))
+        .max(1);
+    if step <= 0.0 {
+        return Drag::Inert;
+    }
+    Drag::Grid {
+        edge,
+        count,
+        step,
+        form,
     }
 }
 

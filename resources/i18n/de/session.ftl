@@ -60,6 +60,8 @@ history-drag-gutter = Steg geändert
 history-move-block = Block verschoben
 history-move-mark = Marke verschoben
 history-guide = Hilfslinien geändert
+history-duplicate-items = Nutzen dupliziert
+history-grid-size = Raster geändert
 
 ## Fehler
 

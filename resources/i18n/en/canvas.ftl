@@ -15,5 +15,6 @@ canvas-hint-zoom = Click zooms in, Alt+click zooms out, drag fits a rectangle
 canvas-hint-measure = Drag measures distance and angle
 canvas-hint-assign = Drag a slot onto another to swap their pages
 canvas-hint-assign-impossible = Pages cannot be assigned in this layout
+canvas-hint-grid = Drag the grip to add or remove columns or rows
 canvas-hint-stale = The job changed; the gesture was cancelled
 canvas-hint-failed = The last value is invalid and was not applied

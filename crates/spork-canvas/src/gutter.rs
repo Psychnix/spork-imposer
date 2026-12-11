@@ -37,6 +37,8 @@ pub enum Grab {
 pub struct GutterTarget {
     /// Layout of the fields.
     pub layout: LayoutId,
+    /// Width of the gutter in the scene, in points.
+    pub width: f64,
     /// Fields when the low half is grabbed.
     pub low: Vec<Param>,
     /// Fields when the high half is grabbed.
@@ -81,6 +83,14 @@ impl GutterTarget {
                 }
             })
             .collect()
+    }
+
+    /// The commands that give the gutter the absolute `width` (points): the inline dimension of
+    /// spec `ui/canvas` 7. Both sides move by half each when their roles differ (`Alt` of the
+    /// drag), nothing is rounded, and no field goes below zero.
+    #[must_use]
+    pub fn commands_for_width(&self, width: f64, unit: Unit) -> Vec<Command> {
+        self.commands(Grab::Low, true, width - self.width, unit, |v| v)
     }
 }
 
@@ -175,9 +185,10 @@ fn param(pointer: &str, factor: f64, start: Length) -> Param {
     }
 }
 
-fn single(layout: LayoutId, p: Param) -> GutterTarget {
+fn single(layout: LayoutId, width: f64, p: Param) -> GutterTarget {
     GutterTarget {
         layout,
+        width,
         low: vec![p.clone()],
         high: vec![p.clone()],
         split: vec![p],
@@ -208,10 +219,11 @@ pub fn gutter_target(
                 let (hp, hk, hs) = cell_field(cell, high);
                 if low == high {
                     // Both edges take the same field: it counts twice.
-                    return Some(single(id, param(lp, 1.0 / (2.0 * lk), ls)));
+                    return Some(single(id, width, param(lp, 1.0 / (2.0 * lk), ls)));
                 }
                 Some(GutterTarget {
                     layout: id,
+                    width,
                     low: vec![param(lp, 1.0 / lk, ls)],
                     high: vec![param(hp, 1.0 / hk, hs)],
                     split: vec![param(lp, 0.5 / lk, ls), param(hp, 0.5 / hk, hs)],
@@ -223,7 +235,7 @@ pub fn gutter_target(
                     ("/generator/cell/cut_gutter_h", cell.cut_gutter_h)
                 };
                 m.fits(low, high, gap.to_pt(), width)
-                    .then(|| single(id, param(pointer, 1.0, gap)))
+                    .then(|| single(id, width, param(pointer, 1.0, gap)))
             }
         }
         Generator::StepRepeat { spacing, .. } => {
@@ -239,7 +251,8 @@ pub fn gutter_target(
                     }
                 }
             };
-            ((predicted - width).abs() <= EPS).then(|| single(id, param(pointer, 1.0, value)))
+            ((predicted - width).abs() <= EPS)
+                .then(|| single(id, width, param(pointer, 1.0, value)))
         }
         Generator::NUpSequential { .. } | Generator::CutStack { .. } => {
             let (pointer, value) = if vertical {
@@ -247,7 +260,8 @@ pub fn gutter_target(
             } else {
                 ("/gutters/between_rows", layout.gutters.between_rows)
             };
-            ((value.to_pt() - width).abs() <= EPS).then(|| single(id, param(pointer, 1.0, value)))
+            ((value.to_pt() - width).abs() <= EPS)
+                .then(|| single(id, width, param(pointer, 1.0, value)))
         }
         Generator::Gang { .. } | Generator::Tiling { .. } | Generator::Manual { .. } => None,
     }

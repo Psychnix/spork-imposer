@@ -282,6 +282,8 @@ pub const LABEL_KEYS: &[&str] = &[
     "history-move-block",
     "history-move-mark",
     "history-guide",
+    "history-duplicate-items",
+    "history-grid-size",
 ];
 
 fn short_value(value: &Value) -> String {

@@ -8,6 +8,8 @@ pub mod arrange;
 pub mod gesture;
 pub mod gutter;
 pub mod hit;
+pub mod payload;
+pub mod push;
 pub mod ruler;
 pub mod scene;
 pub mod snap;
