@@ -51,6 +51,8 @@ use crate::workspaces::{self, Entry, Note, Workspaces};
 pub enum Out {
     /// Run a command.
     Run(Invocation),
+    /// Send a request to the session.
+    Request(Box<Request>),
     /// Open the command palette with this text in the search field.
     Search(String),
     /// Make this document the active one.
@@ -177,6 +179,16 @@ struct NativeBar {
     model: Option<Native>,
     /// Commands chosen in the menu bar, not run yet.
     calls: Vec<Invocation>,
+}
+
+/// Turns what the header line of a canvas asked for into what the shell runs after the frame.
+pub(super) fn asked(asks: canvas::Asks, out: &mut Vec<Out>) {
+    out.extend(asks.calls.into_iter().map(Out::Run));
+    out.extend(
+        asks.requests
+            .into_iter()
+            .map(|request| Out::Request(Box::new(request))),
+    );
 }
 
 impl NativeBar {
@@ -625,6 +637,7 @@ impl Shell {
             render: &self.render,
             colours: &self.colours,
             status: None,
+            asks: canvas::Asks::default(),
         };
         let drawn = {
             let env = Env {
@@ -658,6 +671,7 @@ impl Shell {
             )
         };
         let status = host.status.take();
+        asked(std::mem::take(&mut host.asks), &mut out);
         self.canvas.cursor = status.as_ref().and_then(|s| s.cursor);
         self.canvas.zoom = status.as_ref().and_then(|s| s.zoom);
         self.canvas.images_unavailable = status.is_some_and(|s| s.images_unavailable);
@@ -938,6 +952,9 @@ impl Shell {
     fn apply(&mut self, ctx: &Context, item: Out, facts: &Facts) {
         match item {
             Out::Run(call) => self.run_with(ctx, &call, facts),
+            Out::Request(request) => {
+                self.connection.send(*request);
+            }
             Out::Search(text) => {
                 self.palette.open_with(&text);
                 self.show_overlays_in(ctx);
@@ -1629,6 +1646,8 @@ fn draw(
 
 mod other_windows;
 pub use other_windows::Plan;
+#[cfg(test)]
+mod canvas_tests;
 #[cfg(test)]
 mod dock_tests;
 #[cfg(test)]

@@ -6,9 +6,12 @@
 //! the parts around the surface (header, rulers, navigator).
 
 pub mod colours;
+pub mod header;
 pub mod host;
+pub mod navigator;
 pub mod pages;
 pub mod paint;
+pub mod rulers;
 pub mod scenes;
 pub mod surface;
 #[cfg(test)]
@@ -18,6 +21,7 @@ pub mod window;
 use spork_canvas::Viewport;
 use spork_model::LayoutId;
 
+pub use header::Asks;
 pub use host::Host;
 pub use surface::{Render, Status};
 pub use window::{Change, Mode, Overlay, Overlays, Pair, Preset, Snap, WindowView, Zoom};
@@ -42,6 +46,8 @@ pub struct Canvas {
     fitted: Option<(LayoutId, Pair)>,
     /// The page images of this window, made with the first sheet.
     tiles: Option<TileService>,
+    /// What is typed into the fields of the header line.
+    typing: header::Typing,
 }
 
 impl Canvas {

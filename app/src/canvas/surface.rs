@@ -9,15 +9,18 @@ use std::sync::Arc;
 use egui::{Align2, FontId, Pos2, Sense, Ui};
 use spork_canvas::{Arrangement, Panel, ScreenPoint, ScreenSize, SideMode, Viewport, ruler};
 use spork_geom::{DecimalStyle, Point, Rect, Side};
+use spork_model::Product;
 use spork_model::imposed::Surface;
-use spork_session::{SelectionItem, Settings, ViewState};
+use spork_session::{DocId, SelectionItem, Settings, Slice, SliceData, ViewState};
 
 use super::Canvas;
 use super::colours::Colours;
+use super::navigator::{self, Item, Kind};
 use super::pages::{self, Pages};
 use super::paint::{self, Ctx, SideData};
+use super::rulers::{self, Rulers};
 use super::scenes::{self, Loaded};
-use super::window::Zoom;
+use super::window::{Overlay, Zoom};
 use crate::design::tokens::Tokens;
 use crate::render::pool::Backend;
 use crate::render::service::{Limits, TileService};
@@ -51,6 +54,8 @@ impl std::fmt::Debug for Render {
     reason = "borrows the state of the session"
 )]
 pub struct Env<'a> {
+    /// The document.
+    pub doc: DocId,
     /// Texts of the language.
     pub texts: &'a Texts,
     /// Colours of the look.
@@ -65,6 +70,31 @@ pub struct Env<'a> {
     pub render: &'a Render,
     /// Colours of the overlays.
     pub colours: &'a Colours,
+}
+
+impl Env<'_> {
+    /// The name of the layout the view shows, once its slice is there.
+    #[must_use]
+    pub fn layout_name(&self) -> Option<String> {
+        let id = self.view.active_layout?;
+        match &self.store.get(&Slice::Layout { id })?.data {
+            Some(SliceData::Layout { layout }) => Some(layout.name.clone()),
+            _ => None,
+        }
+    }
+
+    /// The products of the job, once their slice is there.
+    #[must_use]
+    pub fn products(&self) -> &[Product] {
+        match self
+            .store
+            .get(&Slice::Products)
+            .and_then(|e| e.data.as_ref())
+        {
+            Some(SliceData::Products { products }) => products,
+            _ => &[],
+        }
+    }
 }
 
 /// What the surface tells the status bar.
@@ -201,31 +231,59 @@ fn tiles<'a>(
     slot.as_mut()
 }
 
+/// The rectangles the navigator draws: each paper and its slots, in the world.
+fn navigator_items(canvas: &Canvas, loaded: &Loaded<'_>, sides: &[(Panel, &Surface)]) -> Vec<Item> {
+    let to_world = |panel: &Panel, r: Rect| {
+        let (a, b) = (
+            panel.to_world(Point::new(r.x0, r.y0)),
+            panel.to_world(Point::new(r.x1, r.y1)),
+        );
+        Rect::new(a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y))
+    };
+    let mut items = Vec::new();
+    for (panel, _) in sides {
+        items.push(Item {
+            rect: to_world(panel, loaded.sheet.paper_rect),
+            kind: Kind::Paper,
+        });
+        if let Some(scene) = canvas.scenes.scene(panel.side) {
+            items.extend(scene.slots.iter().map(|slot| Item {
+                rect: to_world(panel, slot.trim),
+                kind: Kind::Slot,
+            }));
+        }
+    }
+    items
+}
+
 /// Draws the surface into the rest of `ui` and returns what the status bar shows.
 pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas) -> Status {
-    let (area, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
-    ui.painter().rect_filled(area, 0.0, env.tokens.canvas_bg);
+    let (full, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+    ui.painter().rect_filled(full, 0.0, env.tokens.canvas_bg);
     let mut status = Status::default();
     if !canvas.view.mode.shows_a_sheet() {
         // The other modes come with M8e.
         centred(
             ui,
-            area,
+            full,
             &env.texts.get(&canvas.view.mode.text_key()),
             env.tokens,
         );
         return status;
     }
     let Some(loaded) = scenes::load(env.store, env.view) else {
-        centred(ui, area, &env.texts.get("canvas-no-sheet"), env.tokens);
+        centred(ui, full, &env.texts.get("canvas-no-sheet"), env.tokens);
         return status;
     };
     canvas.scenes.update(&loaded);
+    // The rulers take the top and the left edge; the sheet lives in what is left.
+    let rulers_on = canvas.view.overlays.contains(Overlay::Rulers);
+    let area = if rulers_on { rulers::inner(full) } else { full };
     let size = ScreenSize::new(f64::from(area.width()), f64::from(area.height()));
     let active = env.view.active_side;
     let (arrangement, sides) = sides(canvas, &loaded, active, size);
     if sides.is_empty() {
-        centred(ui, area, &env.texts.get("canvas-no-sheet"), env.tokens);
+        centred(ui, full, &env.texts.get("canvas-no-sheet"), env.tokens);
         return status;
     }
 
@@ -263,7 +321,20 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas) -> Status {
             .collect();
         zoom(&mut viewport, command, &arrangement, &selected);
     }
-    navigate(ui, &response, &mut viewport, area.min);
+    // The navigator comes first: it takes the wheel and the pointer where it is.
+    let items = navigator_items(canvas, &loaded, &sides);
+    let over_navigator = canvas.view.overlays.contains(Overlay::Navigator)
+        && navigator::show(
+            ui,
+            env.tokens,
+            area,
+            &mut viewport,
+            arrangement.bounds,
+            &items,
+        );
+    if !over_navigator {
+        navigate(ui, &response, &mut viewport, area.min);
+    }
 
     let ppp = ui.ctx().pixels_per_point();
     let mut pages = Pages::new(env.store, &loaded);
@@ -314,19 +385,38 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas) -> Status {
     }
 
     status.zoom = Some((viewport.percent() / 100.0) as f32);
-    if let Some(pointer) = response.hover_pos() {
+    let pointer = response.hover_pos().filter(|p| area.contains(*p));
+    let mut ruler_panel = arrangement
+        .panel(active)
+        .or_else(|| arrangement.panels.first());
+    if let Some(pointer) = pointer {
         let world = viewport.to_world(ScreenPoint::new(
             f64::from(pointer.x - area.min.x),
             f64::from(pointer.y - area.min.y),
         ));
+        // With the sides next to each other the ruler is the one of the side under the pointer.
         let panel = arrangement
             .panel_at(world, loaded.sheet.paper_rect)
-            .or_else(|| arrangement.panels.first());
+            .or(ruler_panel);
         if let Some(panel) = panel {
             let on_sheet: Point = panel.to_sheet(world);
             let r = ruler::Ruler::new(loaded.sheet, env.settings.ruler_origin).to_ruler(on_sheet);
             status.cursor = Some((unit.from_pt(r.x), unit.from_pt(r.y)));
+            ruler_panel = Some(panel);
         }
+    }
+    if rulers_on && let Some(panel) = ruler_panel {
+        rulers::draw(&Rulers {
+            painter: ui.painter(),
+            area: full,
+            viewport: &viewport,
+            ruler: ruler::Ruler::new(loaded.sheet, env.settings.ruler_origin),
+            panel: *panel,
+            unit,
+            pointer,
+            tokens: env.tokens,
+            lang: env.texts.lang(),
+        });
     }
     if canvas.tiles.as_ref().is_some_and(TileService::busy) {
         ui.ctx()

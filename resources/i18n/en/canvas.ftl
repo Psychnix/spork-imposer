@@ -36,3 +36,26 @@ canvas-mode-reader = Reader spreads
 canvas-mode-scheme = Scheme
 canvas-mode-output-preview = Output preview
 canvas-mode-separations = Separations
+
+# Header line of the canvas (spec canvas 1).
+canvas-header-sheet = Sheet
+canvas-header-sheet-previous = Previous sheet
+canvas-header-sheet-next = Next sheet
+canvas-header-sheet-number = Sheet number; Enter shows it
+canvas-header-total = / { $total }
+canvas-header-sides = Sides
+canvas-side-front = Front
+canvas-side-back = Back
+canvas-side-side-by-side = Side by side
+canvas-side-see-through = See-through
+canvas-header-mode = View mode
+canvas-header-zoom = Zoom in percent; Enter applies it
+canvas-header-zoom-list = Zoom steps
+canvas-zoom-fit = Fit
+canvas-zoom-selection = Fit selection
+canvas-header-preset = Overlays
+canvas-preset-minimal = Minimal
+canvas-preset-standard = Standard
+canvas-preset-all = All
+canvas-preset-custom = Custom
+canvas-header-part = { $part } · { $layout }

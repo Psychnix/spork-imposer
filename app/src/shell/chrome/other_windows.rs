@@ -211,6 +211,7 @@ impl Shell {
                 render: &self.render,
                 colours: &self.colours,
                 status: None,
+                asks: crate::canvas::Asks::default(),
             };
             let env = Env {
                 texts: &self.texts,
@@ -259,6 +260,7 @@ impl Shell {
                         out,
                     );
                 });
+            super::asked(std::mem::take(&mut host.asks), out);
         }
         if chosen != at {
             self.window_tab.insert(key.clone(), chosen);
@@ -301,6 +303,7 @@ impl Shell {
                 render: &self.render,
                 colours: &self.colours,
                 status: None,
+                asks: crate::canvas::Asks::default(),
             };
             let env = Env {
                 texts: &self.texts,
@@ -348,6 +351,7 @@ impl Shell {
                         .actions;
                     }
                 });
+            super::asked(std::mem::take(&mut host.asks), out);
             actions
         };
         for action in actions {

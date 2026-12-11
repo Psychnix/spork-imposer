@@ -23,9 +23,7 @@ pub fn slices_for(view: &ViewState) -> Vec<Slice> {
             layout,
             index: view.active_sheet,
         },
-        Slice::Imposed {
-            layout: Some(layout),
-        },
+        Slice::Imposed { layout: None },
         Slice::Products,
     ]
 }
@@ -177,9 +175,7 @@ mod tests {
             vec![
                 Slice::Layout { id: layout },
                 Slice::Sheet { layout, index: 0 },
-                Slice::Imposed {
-                    layout: Some(layout)
-                },
+                Slice::Imposed { layout: None },
                 Slice::Products,
             ]
         );

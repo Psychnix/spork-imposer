@@ -45,7 +45,7 @@ fn shell_with(name: &str, docs: &[Value], lang: Lang) -> Shell {
     shell_from(recording(name), docs, lang)
 }
 
-fn shell_from(rec: Recording, docs: &[Value], lang: Lang) -> Shell {
+pub(super) fn shell_from(rec: Recording, docs: &[Value], lang: Lang) -> Shell {
     shell_in(rec, docs, lang, None)
 }
 
@@ -94,7 +94,7 @@ pub(super) fn shell_on(
 
 /// The recording of `name` plus the answer for the layout slice of its first layout, which the
 /// recordings do not contain: it is taken from their job slice.
-fn recording_with_layout(name: &str) -> Recording {
+pub(super) fn recording_with_layout(name: &str) -> Recording {
     let mut rec = recording(name);
     let (revision, layout) = rec
         .exchanges

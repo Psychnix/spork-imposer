@@ -9,6 +9,7 @@ use spork_session::DocId;
 
 use super::Canvas;
 use super::colours::Colours;
+use super::header::{self, Asks};
 use super::surface::{self, Env, Render, Status};
 use crate::design::Tokens;
 use crate::session::State;
@@ -34,6 +35,8 @@ pub struct Host<'a> {
     pub colours: &'a Colours,
     /// What the surface told the status bar; set by [`Host::show`].
     pub status: Option<Status>,
+    /// What the header line asks the shell to do; filled by [`Host::show`].
+    pub asks: Asks,
 }
 
 impl Host<'_> {
@@ -49,6 +52,7 @@ impl Host<'_> {
             return;
         };
         let env = Env {
+            doc,
             texts: self.texts,
             tokens: t,
             store,
@@ -57,6 +61,9 @@ impl Host<'_> {
             render: self.render,
             colours: self.colours,
         };
+        let asks = header::show(ui, &env, canvas);
+        self.asks.calls.extend(asks.calls);
+        self.asks.requests.extend(asks.requests);
         self.status = Some(surface::show(ui, &env, canvas));
     }
 }
