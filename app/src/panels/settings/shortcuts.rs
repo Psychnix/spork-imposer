@@ -7,13 +7,14 @@
 
 use std::collections::HashMap;
 
+use egui::scroll_area::ScrollBarVisibility;
 use egui::{
-    Align, Button, Event, EventFilter, Key, Label, Layout, Rect, RichText, Role, ScrollArea,
-    TextEdit, Ui, WidgetInfo, pos2, vec2,
+    Button, Event, EventFilter, Key, Label, Rect, RichText, Role, ScrollArea, TextEdit, Ui,
+    WidgetInfo, pos2, vec2,
 };
 use spork_session::Keymap as Setting;
 
-use super::{Cx, Field};
+use super::{Cx, Field, cell, table_width};
 use crate::commands::keymap::{Chord, Keymap, Preset, reserved};
 use crate::commands::palette::fold;
 use crate::commands::registry;
@@ -252,19 +253,18 @@ fn table(ui: &mut Ui, cx: &mut Cx<'_, '_>, st: &mut State, edit: &mut Option<Edi
             shared.entry(call.clone()).or_default().extend(others);
         }
     }
+    let gap = ui.spacing().item_spacing.x;
+    let middle = (table_width(ui) - MENU - CHORD - RESET - 3.0 * gap).max(60.0);
+    let head = |text: String| RichText::new(text).size(size::SM).color(t.text_secondary);
     ui.horizontal(|ui| {
-        let head = |text: String| RichText::new(text).size(size::SM).color(t.text_secondary);
-        ui.add_sized(
-            [MENU, 0.0],
-            Label::new(head(texts.get("settings-shortcut-menu"))),
-        );
-        ui.label(head(texts.get("settings-shortcut-command")));
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.add_space(RESET + ui.spacing().item_spacing.x);
-            ui.add_sized(
-                [CHORD, 0.0],
-                Label::new(head(texts.get("settings-shortcut-keys"))),
-            );
+        cell(ui, MENU, 0.0, |ui| {
+            ui.label(head(texts.get("settings-shortcut-menu")));
+        });
+        cell(ui, middle, 0.0, |ui| {
+            ui.label(head(texts.get("settings-shortcut-command")));
+        });
+        cell(ui, CHORD, 0.0, |ui| {
+            ui.label(head(texts.get("settings-shortcut-keys")));
         });
     });
     let line = design::row_height(design::current_appearance(ui.ctx()).density);
@@ -272,6 +272,7 @@ fn table(ui: &mut Ui, cx: &mut Cx<'_, '_>, st: &mut State, edit: &mut Option<Edi
         .id_salt("settings-shortcut-rows")
         .max_height(HEIGHT)
         .auto_shrink([false, true])
+        .scroll_bar_visibility(ScrollBarVisibility::AlwaysVisible)
         .show(ui, |ui| {
             for entry in shown {
                 let others = shared
@@ -320,26 +321,21 @@ fn one(
     }
     let chords = chords_text(cx, call);
     let own = cx.env.keymap.chords(call) != Keymap::preset(cx.env.keymap.base(), os).chords(call);
-    ui.allocate_ui_with_layout(
-        vec2(ui.available_width(), line),
-        Layout::left_to_right(Align::Center),
-        |ui| {
-            ui.add_sized(
-                [MENU, line],
-                Label::new(RichText::new(&entry.menu).color(t.text_secondary)).truncate(),
-            );
-            let title_width =
-                (ui.available_width() - CHORD - RESET - 2.0 * ui.spacing().item_spacing.x)
-                    .max(60.0);
-            ui.add_sized(
-                [title_width, line],
-                Label::new(RichText::new(&entry.title)).truncate(),
-            );
-            let shown = if capturing {
-                texts.get("settings-shortcut-press")
-            } else {
-                chords.clone()
-            };
+    let gap = ui.spacing().item_spacing.x;
+    let middle = (ui.available_width() - MENU - CHORD - RESET - 3.0 * gap).max(60.0);
+    ui.horizontal(|ui| {
+        cell(ui, MENU, line, |ui| {
+            ui.add(Label::new(RichText::new(&entry.menu).color(t.text_secondary)).truncate());
+        });
+        cell(ui, middle, line, |ui| {
+            ui.add(Label::new(RichText::new(&entry.title)).truncate());
+        });
+        let shown = if capturing {
+            texts.get("settings-shortcut-press")
+        } else {
+            chords.clone()
+        };
+        cell(ui, CHORD, line, |ui| {
             let button = Button::selectable(capturing, shown.clone()).min_size(vec2(CHORD, line));
             let response = ui.add_sized([CHORD, line], button);
             let name = texts.fmt(
@@ -354,6 +350,8 @@ fn one(
             } else if capturing {
                 record(ui, cx, st, edit, call, &response);
             }
+        });
+        cell(ui, RESET, line, |ui| {
             if own || entry.unknown {
                 let reset = ui.add_sized(
                     [RESET, line],
@@ -364,11 +362,9 @@ fn one(
                 if reset.clicked() {
                     *edit = Some(Edit::Reset(call.to_owned()));
                 }
-            } else {
-                ui.add_space(RESET);
             }
-        },
-    );
+        });
+    });
     if let Some(conflict) = conflict {
         let other = titles
             .get(conflict.other.as_str())

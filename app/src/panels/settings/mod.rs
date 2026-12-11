@@ -15,6 +15,7 @@ mod general;
 mod memory;
 mod shortcuts;
 mod updates;
+mod workspaces;
 
 use egui::{Align, Button, Context, Id, Key, Layout, RichText, ScrollArea, TextEdit, Ui, vec2};
 use spork_session::Settings;
@@ -283,6 +284,8 @@ struct Sections {
     pub severity_search: String,
     /// The table of shortcuts.
     pub shortcuts: shortcuts::State,
+    /// The management of the workspaces.
+    pub workspaces: workspaces::State,
 }
 
 /// What the page keeps between frames.
@@ -309,6 +312,27 @@ struct Pending {
 struct Goto {
     group: Group,
     search: String,
+}
+
+/// A cell of a table row: `width` by `height`, its content from the left and centred in height.
+/// The content cannot widen the cell, so the columns of the head and of every row stay under each
+/// other.
+fn cell(ui: &mut Ui, width: f32, height: f32, add: impl FnOnce(&mut Ui)) {
+    ui.allocate_ui_with_layout(
+        vec2(width, height),
+        Layout::left_to_right(Align::Center),
+        |ui| {
+            ui.set_min_size(vec2(width, height));
+            ui.set_max_width(width);
+            add(ui);
+        },
+    );
+}
+
+/// The width a table has for its columns: what is free, less the room a scroll bar takes. The
+/// tables always show their bar, so head and rows agree.
+fn table_width(ui: &Ui) -> f32 {
+    ui.available_width() - ui.spacing().scroll.allocated_width()
 }
 
 fn page_id() -> Id {
@@ -542,15 +566,9 @@ fn group_view(ui: &mut Ui, cx: &mut Cx<'_, '_>, group: Group) {
         Group::Updates => updates::show_updates(ui, cx),
         Group::Backup => updates::show_backup(ui, cx),
         Group::Shortcuts => shortcuts::show(ui, cx),
-        Group::Workspaces => later(ui, cx),
+        Group::Workspaces => workspaces::show(ui, cx),
     }
     ui.add_space(space::S4);
-}
-
-/// The sections that come in the next step.
-fn later(ui: &mut Ui, cx: &Cx<'_, '_>) {
-    let t = cx.env.t;
-    ui.label(RichText::new(cx.env.texts.get("ui-panel-later")).color(t.text_secondary));
 }
 
 /// A whole number from a value of a number field; what is not a number or below zero gives 0.

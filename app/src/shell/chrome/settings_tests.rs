@@ -777,3 +777,208 @@ fn a_shortcut_two_commands_share_is_named_in_both_rows() {
     click(&mut h, Role::Button, "Import keymap");
     h.get_by_label("This shortcut is also used by: Save.");
 }
+
+// The group "Workspaces" (`shell.md` 4.3).
+
+fn entry_titles(h: &Harness<'static, Shell>) -> Vec<String> {
+    let texts = h.state().texts();
+    h.state()
+        .workspaces()
+        .entries(texts)
+        .into_iter()
+        .map(|e| e.title)
+        .collect()
+}
+
+fn manage(h: &mut Harness<'static, Shell>) {
+    open(h);
+    group(h, "Groups", "Workspaces");
+}
+
+fn disabled(h: &Harness<'static, Shell>, label: &str) -> bool {
+    h.get_by_role_and_label(Role::Button, label)
+        .accesskit_node()
+        .is_disabled()
+}
+
+#[test]
+fn the_list_has_every_workspace_and_the_arrows_change_the_row() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut h, _) = rig_in(Lang::En, Settings::default(), false, Some(dir.path()));
+    manage(&mut h);
+    for title in [
+        "Start",
+        "Pages",
+        "Impose",
+        "Marks",
+        "Folding",
+        "Output",
+        "Automation",
+    ] {
+        h.get_by_role_and_label(Role::Button, &format!("Move down: {title}"));
+    }
+    assert!(disabled(&h, "Move up: Start"), "the first one cannot go up");
+    assert!(
+        disabled(&h, "Move down: Automation"),
+        "the last one cannot go down"
+    );
+    click(&mut h, Role::Button, "Move down: Pages");
+    assert_eq!(&entry_titles(&h)[..3], ["Start", "Impose", "Pages"]);
+    click(&mut h, Role::Button, "Move up: Pages");
+    assert_eq!(&entry_titles(&h)[..3], ["Start", "Pages", "Impose"]);
+    // It is kept for the next start.
+    assert!(dir.path().join("workspaces/order.json").exists());
+}
+
+#[test]
+fn a_standard_workspace_can_be_hidden_and_shown_but_not_the_start_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut h, _) = rig_in(Lang::En, Settings::default(), false, Some(dir.path()));
+    manage(&mut h);
+    assert!(disabled(&h, "Hide: Start"));
+    assert!(
+        disabled(&h, "Rename: Marks"),
+        "a standard workspace keeps its name"
+    );
+    click(&mut h, Role::Button, "Hide: Marks");
+    assert!(!entry_titles(&h).contains(&"Marks".to_owned()));
+    // The list still has it, marked.
+    h.get_by_label("Marks (hidden)");
+    click(&mut h, Role::Button, "Show: Marks");
+    assert!(entry_titles(&h).contains(&"Marks".to_owned()));
+}
+
+#[test]
+fn a_workspace_of_the_user_is_renamed_copied_and_deleted_with_undo() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut h, _) = rig_in(Lang::En, Settings::default(), false, Some(dir.path()));
+    let id = h
+        .state_mut()
+        .workspaces_mut()
+        .save_as("impose", "Mine")
+        .unwrap();
+    manage(&mut h);
+    assert!(!disabled(&h, "Delete: Mine"));
+
+    // Rename: Enter keeps the name.
+    click(&mut h, Role::Button, "Rename: Mine");
+    h.run_steps(2);
+    h.key_press_modifiers(ctrl(), egui::Key::A);
+    h.get_by_role_and_label(Role::TextInput, "New name for Mine")
+        .type_text("Yours");
+    h.key_press(egui::Key::Enter);
+    h.run_steps(4);
+    assert_eq!(entry_titles(&h).last().map(String::as_str), Some("Yours"));
+
+    // Copy: right behind it, with a number.
+    click(&mut h, Role::Button, "Duplicate: Yours");
+    assert_eq!(&entry_titles(&h)[7..], ["Yours", "Yours 2"]);
+
+    // Delete: it goes at once, the toast offers "Undo".
+    click(&mut h, Role::Button, "Delete: Yours");
+    assert_eq!(&entry_titles(&h)[7..], ["Yours 2"]);
+    assert!(!h.state().workspaces().contains(&id));
+    h.get_by_label("Workspace “Yours” deleted.");
+    // "Undo" brings it back in its place.
+    click(&mut h, Role::Button, "Undo deletion");
+    assert_eq!(&entry_titles(&h)[7..], ["Yours", "Yours 2"]);
+    assert!(h.state().workspaces().contains(&id));
+}
+
+#[test]
+fn the_commands_open_the_page_at_their_group() {
+    let (mut h, _) = rig(Lang::En, Settings::default(), false);
+    let ctx = h.ctx.clone();
+    h.state_mut().run(&ctx, &Invocation::new("edit.shortcuts"));
+    h.run_steps(6);
+    h.get_by_role_and_label(Role::TextInput, "Search commands");
+    h.state_mut()
+        .run(&ctx, &Invocation::new("window.workspace.manage"));
+    h.run_steps(6);
+    h.get_by_role_and_label(Role::Button, "Move down: Start");
+    h.state_mut().run(&ctx, &Invocation::new("file.settings"));
+    h.run_steps(6);
+    h.get_by_role_and_label(Role::ComboBox, "Language");
+}
+
+#[test]
+fn escape_leaves_the_name_as_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut h, _) = rig_in(Lang::En, Settings::default(), false, Some(dir.path()));
+    h.state_mut()
+        .workspaces_mut()
+        .save_as("impose", "Mine")
+        .unwrap();
+    manage(&mut h);
+    click(&mut h, Role::Button, "Rename: Mine");
+    h.run_steps(2);
+    h.key_press_modifiers(ctrl(), egui::Key::A);
+    h.get_by_role_and_label(Role::TextInput, "New name for Mine")
+        .type_text("Other");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(4);
+    assert_eq!(entry_titles(&h).last().map(String::as_str), Some("Mine"));
+    h.get_by_role_and_label(Role::Button, "Rename: Mine");
+}
+
+#[test]
+fn an_exported_workspace_is_imported_with_the_suffix_and_the_same_layout() {
+    let dir = tempfile::tempdir().unwrap();
+    let place = tempfile::tempdir().unwrap();
+    let file = place.path().join("mine.json");
+    let (mut h, _) = rig_in(Lang::En, Settings::default(), false, Some(dir.path()));
+    let id = h
+        .state_mut()
+        .workspaces_mut()
+        .save_as("impose", "Mine")
+        .unwrap();
+    h.state_mut()
+        .workspaces_mut()
+        .get_mut(&id)
+        .unwrap()
+        .dock
+        .retain_tabs(|p| *p != PanelId::Tasks);
+    manage(&mut h);
+    h.get_by_role_and_label(Role::TextInput, "File").focus();
+    h.get_by_role_and_label(Role::TextInput, "File")
+        .type_text(file.to_str().unwrap());
+    h.run_steps(3);
+    click(&mut h, Role::Button, "Export: Mine");
+    assert!(file.exists());
+    h.get_by_label(&format!("Workspace written to {}.", file.display()));
+
+    click(&mut h, Role::Button, "Import workspace");
+    assert_eq!(
+        entry_titles(&h).last().map(String::as_str),
+        Some("Mine (imported)")
+    );
+    h.get_by_label("Workspace “Mine (imported)” imported.");
+    let list = h.state().workspaces().listed(h.state().texts());
+    let copy = list.last().unwrap();
+    assert_ne!(copy.id, id);
+    assert_eq!(
+        h.state().workspaces().get(&copy.id).unwrap().open_panels(),
+        h.state().workspaces().get(&id).unwrap().open_panels()
+    );
+}
+
+#[test]
+fn a_file_that_is_no_workspace_says_so_in_a_toast() {
+    let dir = tempfile::tempdir().unwrap();
+    let place = tempfile::tempdir().unwrap();
+    let file = place.path().join("no.json");
+    std::fs::write(&file, "{ not a workspace").unwrap();
+    let (mut h, _) = rig_in(Lang::En, Settings::default(), false, Some(dir.path()));
+    manage(&mut h);
+    h.get_by_role_and_label(Role::TextInput, "File").focus();
+    h.get_by_role_and_label(Role::TextInput, "File")
+        .type_text(file.to_str().unwrap());
+    h.run_steps(3);
+    click(&mut h, Role::Button, "Import workspace");
+    assert!(
+        h.query_all_by_label_contains("The workspace could not be read")
+            .next()
+            .is_some()
+    );
+    assert_eq!(entry_titles(&h).len(), 7);
+}
