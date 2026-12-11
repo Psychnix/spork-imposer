@@ -62,11 +62,37 @@ impl Handle {
     }
 }
 
+/// The edge of the block frame that carries a grid grip (spec `ui/canvas` 5.3 no. 3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum GridEdge {
+    /// Right edge, middle: adds or removes a column.
+    Columns,
+    /// Top edge, middle: adds or removes a row.
+    Rows,
+}
+
+impl GridEdge {
+    /// Both grips in drawing order.
+    pub const ALL: [Self; 2] = [Self::Columns, Self::Rows];
+
+    /// Where the grip sits on the block frame `form`.
+    #[must_use]
+    pub fn position(self, form: Rect) -> Point {
+        let c = form.center();
+        match self {
+            Self::Columns => Point::new(form.x1, c.y),
+            Self::Rows => Point::new(c.x, form.y1),
+        }
+    }
+}
+
 /// What lies under a point.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ItemId {
     /// A grip of a selected slot.
     Handle(SlotKey, Handle),
+    /// A grid grip on the frame of the block.
+    GridHandle(GridEdge),
     /// A mark, by index in `surface.marks`.
     Mark(usize),
     /// A guide, by index in `layout.guides`.
@@ -101,6 +127,8 @@ pub struct HitOptions {
     pub handles: Vec<SlotKey>,
     /// The block can be moved (spec 8.2).
     pub block_movable: bool,
+    /// The block frame shows its grid grips (grid generators, spec `ui/canvas` 5.3 no. 3).
+    pub grid_handles: bool,
     /// Indices of guides that are locked.
     pub locked_guides: Vec<usize>,
 }
@@ -114,6 +142,7 @@ impl HitOptions {
             tolerance_px: TOLERANCE_PX,
             handles: Vec::new(),
             block_movable: false,
+            grid_handles: false,
             locked_guides: Vec::new(),
         }
     }
@@ -159,6 +188,16 @@ pub fn hit(scene: &Scene, p: Point, opts: &HitOptions) -> Option<ItemId> {
             let at = handle.position(slot.trim, ROTATE_LIFT_PX * opts.px);
             if (at.x - p.x).abs() <= grip && (at.y - p.y).abs() <= grip {
                 return Some(ItemId::Handle(key, *handle));
+            }
+        }
+    }
+    if opts.grid_handles
+        && let Some(form) = scene.form
+    {
+        for edge in GridEdge::ALL.iter().rev() {
+            let at = edge.position(form);
+            if (at.x - p.x).abs() <= grip && (at.y - p.y).abs() <= grip {
+                return Some(ItemId::GridHandle(*edge));
             }
         }
     }

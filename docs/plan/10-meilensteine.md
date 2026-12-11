@@ -146,6 +146,15 @@
 - **Kontext-Einstieg:** `00-index`, `07b-ui-canvas-inspector-menues` (7.5), `docs/specs/ui/canvas.md`, `03-architektur` (3.5).
 - **Aufgaben:** Baut auf dem Canvas-Kern aus M6b auf (Koordinaten, Treffertest, Snapping und Gesten sind dort fertig und getestet). Renderer & Kachel-Pipeline (LOD), Ansichtsmodi, alle Overlays, Werkzeuge (Auswahl, Hand, Zoom, Zuweisen, Transformieren, Hilfslinie, Messen, Marke/Text), Snapping + Ausrichthilfen mit Abstandsanzeige, Inline-Maße, Ziehen von Stegen/Rändern als Transaktionen, Hover-Karte, Kontextmenüs.
 - **↳ Opus-Eskalation:** wenn das 60-fps-Budget nach zwei Optimierungsrunden verfehlt wird.
+- **Teilmeilensteine (ein PR je Teil, festgelegt 2026-12-11 nach Bestandsaufnahme von Kern, App, Render-Protokoll und Session):**
+  - [x] M8a Kern-Erweiterungen in `spork-canvas` nach `ui/canvas.md` 5.3 (Duplizieren durch Ziehen, Mitschieben, Raster-Griffe, `GutterTarget::commands_for_width`), `DragPayload`, Verlaufstexte `history-duplicate-items` und `history-grid-size`. Keine App-Änderung.
+  - [ ] M8b Session-Lücken L1 (`assign_pages`, `swap_slots`), L8 (Ausschnitt `analysis`), L10 (`locate_pages`) und L9 (Aufgabe `preview_sheet`, `impose --sheet N` im CLI-Worker) mit Spec-Abschnitten in `session-rpc.md`, Verlaufstexten DE/EN, Schema und Tests.
+  - [ ] M8c Render-Protokoll Version 3 mit `Tile`, Kachel-Dienst `app/src/render/` (Pool, Stufen, RAM- und Platten-Cache, Warteschlange, Fehler und Platzhalter), Abnahmetest 4.
+  - [ ] M8d Rahmen des Canvas `app/src/canvas/`: Fensterzustand (Ansichtsmodus, Seitenmodus, Zoom, Einblendungen, Fangen), Szenen aus den Ausschnitten `sheet` und `layout`, Modus Bogen mit allen Einblendungen, Kopfzeile, Lineale, Mini-Navigator, Statusleiste, Befehle `view.*`; Abnahmetests 1 (Bogen) und 5.
+  - [ ] M8e Übrige Ansichtsmodi (Übersicht, Leseansicht, Ausschießmuster, Ausgabevorschau, Separationen, 3D) und die dafür nötigen Aufnahmen in `fixtures/mock-session/`; Abnahmetests 1 bis 3.
+  - [ ] M8f Werkzeuge und Gesten: Effekte ausführen, Transaktionen und `refused`, Werkzeugoptionen, Fangen und Ausrichthilfen, Marke, Text, Hilfslinie, Messen, Zoom, Hand; Abnahmetests 6 bis 9.
+  - [ ] M8g Inline-Maße, Hover-Karte, Kontextmenüs, Ablegen von Seiten, Dateien und Assets; Abnahmetests 10 bis 14.
+  - [ ] M8h Tastatur und Bedienhilfen-Baum, mehrere Fenster und `workspace-state`, Schreibschutz, Benchmark `app/benches/canvas.rs` mit CI-Budgets; Abnahmetests 15 bis 18.
 - **Abnahme:** Performance-Budget (9.4); jede Geste = genau ein Undo-Schritt; Interaktionstests über die Testschnittstelle des Toolkits mit MockSession.
 
 ### M9 – Kern-Panels & Schnellstart `[SONNET]` · L

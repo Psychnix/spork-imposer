@@ -5,19 +5,25 @@
 
 mod support;
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use serde_json::Value;
 use spork_canvas::Scene;
-use spork_canvas::gesture::{Button, Effect, Gesture, Hint, Key, Modifiers};
+use spork_canvas::gesture::{Button, Effect, Gesture, Hint, Key, Modifiers, Preview};
+use spork_canvas::hit::{GridEdge, HitOptions, ItemId, hit};
+use spork_canvas::push::{Role, push_neighbours};
 use spork_canvas::scene::MarkView;
 use spork_canvas::viewport::ScreenPoint;
-use spork_geom::{Anchor9, Length, Point, Rect, Side};
+use spork_geom::{Anchor9, Length, Point, Quadrant, Rect, Rotation, Side};
 use spork_library::Library;
 use spork_model::analysis::{ANALYSIS_VERSION, PreflightReport, SourceAnalysis};
-use spork_model::common::{EntityPath, MarkId};
+use spork_model::common::{Count, EntityPath, MarkId, SlotId};
 use spork_model::imposed::MarkOrigin;
-use spork_model::layout::{Guide, GuideOrientation, SlotOverride};
+use spork_model::layout::{
+    Generator, Guide, GuideOrientation, SlotDef, SlotKey, SlotOverride, SlotRotation, Spacing,
+    WorkStyle,
+};
 use spork_model::marks::{AnchorAt, MarkAnchor};
 use spork_model::{RenderContext, to_file_string};
 use spork_session::{
@@ -25,7 +31,7 @@ use spork_session::{
     ViewChange,
 };
 use support::common::{MM, TestJob};
-use support::{Fixture, grid_2x2};
+use support::{Fixture, grid_2x2, manual_row};
 
 const NONE: Modifiers = Modifiers {
     shift: false,
@@ -637,4 +643,1234 @@ fn grips_resize_against_the_opposite_side() {
     let tiny = resize(r, Handle::BottomLeft, 500.0, 500.0, false);
     assert!((tiny.width() - 1.0).abs() < 1e-9 && (tiny.height() - 1.0).abs() < 1e-9);
     assert_eq!((tiny.x1, tiny.y1), (100.0, 50.0));
+}
+
+// --- 5.3 Extensions of the core (spec `ui/canvas`) ---------------------------------------------
+
+const ALT: Modifiers = Modifiers {
+    shift: false,
+    ctrl: false,
+    alt: true,
+};
+
+/// Alt and Control: drag copies and without snapping.
+const ALT_CTRL: Modifiers = Modifiers {
+    shift: false,
+    ctrl: true,
+    alt: true,
+};
+
+fn key(index: u32) -> SlotKey {
+    SlotKey {
+        side: Side::Front,
+        index,
+    }
+}
+
+fn mm(v: f64) -> f64 {
+    v * MM
+}
+
+/// Free montage with the first `selected` slots selected and ids for four copies.
+fn manual(selected: &[u32]) -> Fixture {
+    let mut f = Fixture::new(manual_row());
+    let layout = f.job.job.layouts[0].id;
+    f.selection = selected
+        .iter()
+        .map(|&i| SelectionItem::Slot {
+            layout,
+            sheet: 0,
+            slot: key(i),
+        })
+        .collect();
+    f.new_ids = (0..4)
+        .map(|i| SlotId(uuid::Uuid::from_u128(0x7000 + i)))
+        .collect();
+    f
+}
+
+fn centre_of(f: &Fixture, index: u32) -> ScreenPoint {
+    f.screen(f.scene().slot(key(index)).expect("slot").trim.center())
+}
+
+/// The screen point `(dx, dy)` points (sheet space, y up) away from `at`.
+fn shifted(f: &Fixture, at: ScreenPoint, dx: f64, dy: f64) -> ScreenPoint {
+    let p = f.viewport.to_world(at);
+    f.viewport.to_screen(Point::new(p.x + dx, p.y + dy))
+}
+
+fn slots_of(command: &Command) -> Vec<SlotDef> {
+    let Command::SetProperty { path, value } = command else {
+        panic!("{command:?}");
+    };
+    assert_eq!(path.pointer, "/generator/slots");
+    serde_json::from_value(value.clone()).expect("slots")
+}
+
+fn begin_label(effects: &[Effect]) -> Option<String> {
+    requests(effects).into_iter().find_map(|r| match r {
+        Request::BeginTx { label, .. } => label.map(|l| l.key),
+        _ => None,
+    })
+}
+
+fn left(def: &SlotDef) -> f64 {
+    def.trim_rect.x0.to_pt()
+}
+
+#[test]
+fn alt_drags_a_copy_of_the_selected_slots_and_selects_the_copies() {
+    let f = manual(&[0, 2]);
+    let before = f.job.job.layouts[0].generator.clone();
+    let Generator::Manual { slots: before } = before else {
+        panic!("manual");
+    };
+    let at = centre_of(&f, 0);
+    let to = shifted(&f, at, mm(30.0), mm(20.0));
+    let mut g = Gesture::new();
+    let out = drag(&f, &mut g, at, (to.x - at.x, to.y - at.y), 5, ALT_CTRL);
+    assert_eq!(
+        begin_label(&out).as_deref(),
+        Some("history-duplicate-items")
+    );
+    let sent = commands(&out);
+    let list = slots_of(sent.last().expect("a command"));
+    // The originals stay, the copies follow with the ids the app gave, moved by the drag.
+    assert_eq!(list.len(), 6);
+    assert_eq!(list[..4], before[..]);
+    assert_eq!(list[4].id, f.new_ids[0]);
+    assert_eq!(list[5].id, f.new_ids[1]);
+    assert_eq!(list[4].content, before[0].content);
+    assert!((left(&list[4]) - left(&before[0]) - mm(30.0)).abs() < 0.5);
+    assert!((left(&list[5]) - left(&before[2]) - mm(30.0)).abs() < 0.5);
+    assert!((list[4].trim_rect.y0.to_pt() - before[0].trim_rect.y0.to_pt() - mm(20.0)).abs() < 0.5);
+    // One transaction; afterwards the copies are selected.
+    let r = requests(&out);
+    assert_eq!(
+        r.iter()
+            .filter(|r| matches!(r, Request::CommitTx { .. }))
+            .count(),
+        1
+    );
+    let layout = f.job.job.layouts[0].id;
+    let last = r.last().expect("a request");
+    assert_eq!(
+        last,
+        &Request::UpdateView {
+            doc: DocId(1),
+            change: ViewChange::Select {
+                items: vec![
+                    SelectionItem::Slot {
+                        layout,
+                        sheet: 0,
+                        slot: key(4),
+                    },
+                    SelectionItem::Slot {
+                        layout,
+                        sheet: 0,
+                        slot: key(5),
+                    },
+                ],
+                mode: SelectMode::Replace,
+            },
+        }
+    );
+}
+
+#[test]
+fn without_ids_for_every_copy_alt_moves_like_a_plain_drag() {
+    let mut f = manual(&[0, 2]);
+    f.new_ids.truncate(1);
+    let at = centre_of(&f, 0);
+    let out = drag(&f, &mut Gesture::new(), at, (40.0, 0.0), 4, ALT_CTRL);
+    assert_eq!(begin_label(&out).as_deref(), Some("history-move-slots"));
+    let list = slots_of(commands(&out).last().expect("a command"));
+    assert_eq!(list.len(), 4);
+    // No selection follows.
+    assert!(
+        !requests(&out)
+            .iter()
+            .any(|r| matches!(r, Request::UpdateView { .. }))
+    );
+}
+
+#[test]
+fn alt_does_not_copy_generated_slots() {
+    let mut f = Fixture::new(grid_2x2());
+    f.new_ids = vec![SlotId(uuid::Uuid::from_u128(0x7000))];
+    let at = slot_centre(&f, 0);
+    let out = drag(&f, &mut Gesture::new(), at, (40.0, 0.0), 4, ALT);
+    assert_eq!(begin_label(&out).as_deref(), Some("history-move-slots"));
+    assert_eq!(
+        overrides_of(commands(&out).last().expect("a command")).len(),
+        1
+    );
+}
+
+#[test]
+fn the_copies_come_from_a_real_session_in_one_undo_step() {
+    let t = manual_row();
+    let (mut s, doc) = open(&t);
+    let before = to_file_string(&**s.document(doc).expect("doc").job());
+    let steps = s.document(doc).expect("doc").history().len();
+    let mut f = manual(&[1]);
+    f.revision = s.document(doc).expect("doc").revision();
+    let at = centre_of(&f, 1);
+    let to = shifted(&f, at, mm(0.0), mm(60.0));
+    let out = drag(
+        &f,
+        &mut Gesture::new(),
+        at,
+        (to.x - at.x, to.y - at.y),
+        6,
+        ALT_CTRL,
+    );
+    run(&mut s, doc, &out);
+    s.settle();
+    let d = s.document(doc).expect("doc");
+    assert_eq!(d.history().len(), steps + 1);
+    let Generator::Manual { slots } = &d.job().layouts[0].generator else {
+        panic!("manual");
+    };
+    assert_eq!(slots.len(), 5);
+    let layout = d.job().layouts[0].id;
+    // The copy is selected.
+    let Ok(Response::View { view }) = s.handle(Request::GetView { doc }) else {
+        panic!("view");
+    };
+    assert!(view.selection.contains(&SelectionItem::Slot {
+        layout,
+        sheet: 0,
+        slot: key(4),
+    }));
+    s.handle(Request::Undo { doc }).expect("undo");
+    assert_eq!(
+        to_file_string(&**s.document(doc).expect("doc").job()),
+        before
+    );
+}
+
+// --- Push neighbours
+
+fn row() -> Vec<Rect> {
+    vec![
+        Rect::new(0.0, 0.0, 90.0, 50.0),
+        Rect::new(100.0, 0.0, 190.0, 50.0),
+        Rect::new(200.0, 0.0, 290.0, 50.0),
+        Rect::new(100.0, 90.0, 190.0, 140.0),
+    ]
+}
+
+#[test]
+fn a_pushed_slot_pushes_the_next_one_and_keeps_the_gutter() {
+    use Role::{Free, Moving};
+    let shifts = push_neighbours(&row(), &[Moving, Free, Free, Free], 50.0, 0.0, (6.0, 8.0));
+    // The mover ends at x = 140; the second slot starts 6 pt after it and ends at 236; the third
+    // starts 6 pt after that. The slot above is further than the row gutter: it stays.
+    assert_eq!(shifts[0], (50.0, 0.0));
+    assert!((shifts[1].0 - 46.0).abs() < 1e-9 && shifts[1].1 == 0.0);
+    assert!((shifts[2].0 - 42.0).abs() < 1e-9);
+    assert_eq!(shifts[3], (0.0, 0.0));
+}
+
+#[test]
+fn slots_behind_the_mover_and_fixed_slots_stay() {
+    use Role::{Fixed, Free, Moving};
+    // Moving the middle one right pushes the right one only.
+    let s = push_neighbours(&row(), &[Free, Moving, Free, Free], 60.0, 0.0, (6.0, 8.0));
+    assert_eq!(s[0], (0.0, 0.0));
+    // The middle slot ends at 250; the right one starts 6 pt after it.
+    assert!((s[2].0 - 56.0).abs() < 1e-9, "{s:?}");
+    // A fixed slot is never pushed, and the chain stops at it.
+    let s = push_neighbours(&row(), &[Moving, Free, Fixed, Free], 50.0, 0.0, (6.0, 8.0));
+    assert!((s[1].0 - 46.0).abs() < 1e-9);
+    assert_eq!(s[2], (0.0, 0.0));
+    // Staying out of the gutter pushes nothing; entering it pushes by the overlap only.
+    let s = push_neighbours(&row(), &[Moving, Free, Free, Free], 3.0, 0.0, (6.0, 8.0));
+    assert_eq!(s[1], (0.0, 0.0));
+    let s = push_neighbours(&row(), &[Moving, Free, Free, Free], 5.0, 0.0, (6.0, 8.0));
+    assert!((s[1].0 - 1.0).abs() < 1e-9, "{s:?}");
+    let s = push_neighbours(&row(), &[Moving, Free, Free, Free], 0.0, 0.0, (6.0, 8.0));
+    assert!(s.iter().all(|v| *v == (0.0, 0.0)));
+}
+
+#[test]
+fn a_mover_that_reaches_or_passes_a_slot_still_pushes_it_on() {
+    use Role::{Free, Moving};
+    // 100 pt puts the mover exactly over the second slot, their centres coincide.
+    let s = push_neighbours(&row(), &[Moving, Free, Free, Free], 100.0, 0.0, (6.0, 8.0));
+    assert!((s[1].0 - 96.0).abs() < 1e-9, "{s:?}");
+    assert!((s[2].0 - 92.0).abs() < 1e-9, "{s:?}");
+    // Further than that the whole row goes along, with the gutter kept.
+    let s = push_neighbours(&row(), &[Moving, Free, Free, Free], 180.0, 0.0, (6.0, 8.0));
+    assert!((s[1].0 - 176.0).abs() < 1e-9, "{s:?}");
+    assert!((s[2].0 - 172.0).abs() < 1e-9, "{s:?}");
+    // The slot above the row is not in the way at any distance.
+    assert_eq!(s[3], (0.0, 0.0));
+    // What was behind at the start stays behind, however far the mover goes back.
+    let s = push_neighbours(&row(), &[Free, Free, Moving, Free], 400.0, 0.0, (6.0, 8.0));
+    assert_eq!((s[0], s[1]), ((0.0, 0.0), (0.0, 0.0)));
+}
+
+#[test]
+fn the_larger_movement_decides_the_axis_and_the_direction() {
+    use Role::{Free, Moving};
+    // Moving the lower middle slot up (the larger part of the movement) pushes the one above.
+    let s = push_neighbours(&row(), &[Free, Moving, Free, Free], 3.0, 45.0, (6.0, 8.0));
+    assert_eq!(s[3].0, 0.0);
+    assert!((s[3].1 - 13.0).abs() < 1e-9, "{s:?}");
+    // Moving left pushes to the left.
+    let s = push_neighbours(&row(), &[Free, Free, Moving, Free], -60.0, 0.0, (6.0, 8.0));
+    // The right slot now starts at 140; the middle one ends 6 pt before it (at 134), and the
+    // left one ends 6 pt before the middle one starts (at 38).
+    assert!((s[1].0 + 56.0).abs() < 1e-9, "{s:?}");
+    assert!((s[0].0 + 52.0).abs() < 1e-9, "{s:?}");
+}
+
+#[test]
+fn the_option_pushes_the_slots_in_the_way_in_the_same_command() {
+    let mut f = manual(&[0]);
+    f.push = true;
+    let layout = f.job.job.layouts[0].clone();
+    let Generator::Manual { slots: before } = &layout.generator else {
+        panic!("manual");
+    };
+    let at = centre_of(&f, 0);
+    let to = shifted(&f, at, mm(50.0), 0.0);
+    let out = drag(
+        &f,
+        &mut Gesture::new(),
+        at,
+        (to.x - at.x, to.y - at.y),
+        5,
+        CTRL,
+    );
+    assert_eq!(begin_label(&out).as_deref(), Some("history-move-slots"));
+    let sent = commands(&out);
+    let list = slots_of(sent.last().expect("a command"));
+    // 6 mm between the columns stay free; the slot above and the others stay.
+    let gap = mm(6.0);
+    let moved = |i: usize| left(&list[i]) - left(&before[i]);
+    assert!((moved(0) - mm(50.0)).abs() < 0.5, "{}", moved(0));
+    let a_right = list[0].trim_rect.x1.to_pt();
+    assert!((left(&list[1]) - (a_right + gap)).abs() < 0.5);
+    let b_right = list[1].trim_rect.x1.to_pt();
+    assert!((left(&list[2]) - (b_right + gap)).abs() < 0.5);
+    assert_eq!(list[3], before[3]);
+    // One command carries everything.
+    assert_eq!(
+        sent.iter()
+            .filter(|c| matches!(c, Command::SetProperty { .. }))
+            .count(),
+        sent.len()
+    );
+    // Without the option only the dragged slot moves.
+    f.push = false;
+    let out = drag(
+        &f,
+        &mut Gesture::new(),
+        at,
+        (to.x - at.x, to.y - at.y),
+        5,
+        CTRL,
+    );
+    let list = slots_of(commands(&out).last().expect("a command"));
+    assert_eq!(list[1], before[1]);
+    assert_eq!(list[2], before[2]);
+}
+
+#[test]
+fn copies_dragged_off_push_the_slots_in_their_way_and_the_originals_stay() {
+    let mut f = manual(&[0]);
+    f.push = true;
+    let Generator::Manual { slots: before } = f.job.job.layouts[0].generator.clone() else {
+        panic!("manual");
+    };
+    let at = centre_of(&f, 0);
+    let to = shifted(&f, at, mm(50.0), 0.0);
+    let go = |f: &Fixture| {
+        let out = drag(
+            f,
+            &mut Gesture::new(),
+            at,
+            (to.x - at.x, to.y - at.y),
+            5,
+            ALT_CTRL,
+        );
+        assert_eq!(
+            begin_label(&out).as_deref(),
+            Some("history-duplicate-items")
+        );
+        slots_of(commands(&out).last().expect("a command"))
+    };
+    let list = go(&f);
+    assert_eq!(list.len(), 5);
+    // The original stays; the copy is 50 mm further, and the slots in its way give way with
+    // 6 mm between the columns kept: the next one after the copy, the third after that one.
+    assert_eq!(list[0], before[0]);
+    let copy = &list[4];
+    assert!((left(copy) - left(&before[0]) - mm(50.0)).abs() < 0.5);
+    let gap = mm(6.0);
+    assert!((left(&list[1]) - (copy.trim_rect.x1.to_pt() + gap)).abs() < 0.5);
+    let b_right = list[1].trim_rect.x1.to_pt();
+    assert!((left(&list[2]) - (b_right + gap)).abs() < 0.5);
+    // The slot above the row is not in the way.
+    assert_eq!(list[3], before[3]);
+
+    // Without the option the copy lands on them, as before.
+    f.push = false;
+    let list = go(&f);
+    assert_eq!(list[1], before[1]);
+    assert_eq!(list[2], before[2]);
+}
+
+// --- Grid grips
+
+fn grip_of(f: &Fixture, edge: GridEdge) -> ScreenPoint {
+    f.screen(edge.position(f.scene().form.expect("a block frame")))
+}
+
+#[test]
+fn grid_generators_show_a_grip_on_the_right_and_top_edge_of_the_block() {
+    let f = Fixture::new(grid_2x2());
+    let form = f.scene().form.expect("form");
+    let opts = HitOptions {
+        grid_handles: true,
+        ..HitOptions::at_zoom(f.viewport.zoom)
+    };
+    for edge in GridEdge::ALL {
+        assert_eq!(
+            hit(f.scene(), edge.position(form), &opts),
+            Some(ItemId::GridHandle(edge))
+        );
+        // Without the option the edge is not a grip.
+        assert_ne!(
+            hit(
+                f.scene(),
+                edge.position(form),
+                &HitOptions::at_zoom(f.viewport.zoom)
+            ),
+            Some(ItemId::GridHandle(edge))
+        );
+    }
+    // The hint says so; a layout without a grid has no grips.
+    let ctx = f.ctx();
+    assert_eq!(
+        Gesture::hover(&ctx, grip_of(&f, GridEdge::Columns)),
+        Hint::Grid
+    );
+    let m = manual(&[]);
+    assert!(
+        m.scene().form.is_none()
+            || !matches!(m.ctx().layout.generator, Generator::StepRepeat { .. })
+    );
+}
+
+fn counts(effects: &[Effect]) -> Vec<(GridEdge, u32)> {
+    effects
+        .iter()
+        .filter_map(|e| match e {
+            Effect::Preview(Preview::Count { edge, count, .. }) => Some((*edge, *count)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn grid_value(command: &Command, pointer: &str) -> u32 {
+    let Command::SetProperty { path, value } = command else {
+        panic!("{command:?}");
+    };
+    assert_eq!(path.pointer, pointer);
+    u32::try_from(value.as_u64().expect("a number")).expect("u32")
+}
+
+#[test]
+fn dragging_a_grip_by_one_slot_and_gutter_adds_a_column_or_a_row() {
+    for count in [Count::Fixed(2), Count::Auto] {
+        let mut t = grid_2x2();
+        if let Generator::StepRepeat { cols, rows, .. } = &mut t.last_layout().generator {
+            (*cols, *rows) = (count, count);
+        }
+        let f = Fixture::new(t);
+        // One column is a slot of 105 mm and 6 mm between the columns.
+        let from = grip_of(&f, GridEdge::Columns);
+        let to = shifted(&f, from, mm(111.0), 0.0);
+        let out = drag(
+            &f,
+            &mut Gesture::new(),
+            from,
+            (to.x - from.x, to.y - from.y),
+            4,
+            NONE,
+        );
+        assert_eq!(begin_label(&out).as_deref(), Some("history-grid-size"));
+        let sent = commands(&out);
+        assert_eq!(
+            grid_value(sent.last().expect("a command"), "/generator/cols"),
+            3
+        );
+        assert_eq!(counts(&out).last(), Some(&(GridEdge::Columns, 3)));
+        let r = requests(&out);
+        assert_eq!(
+            r.iter()
+                .filter(|r| matches!(r, Request::CommitTx { .. }))
+                .count(),
+            1
+        );
+        // A row is a slot of 148 mm and 8 mm between the rows; the top edge grows upwards.
+        let from = grip_of(&f, GridEdge::Rows);
+        let to = shifted(&f, from, 0.0, mm(156.0));
+        let out = drag(
+            &f,
+            &mut Gesture::new(),
+            from,
+            (to.x - from.x, to.y - from.y),
+            4,
+            NONE,
+        );
+        let sent = commands(&out);
+        assert_eq!(
+            grid_value(sent.last().expect("a command"), "/generator/rows"),
+            3
+        );
+        assert_eq!(counts(&out).last(), Some(&(GridEdge::Rows, 3)));
+    }
+}
+
+#[test]
+fn a_shifted_slot_does_not_change_the_pitch_or_the_automatic_count_of_a_grip_drag() {
+    for count in [Count::Fixed(2), Count::Auto] {
+        let mut t = grid_2x2();
+        let layout = t.last_layout();
+        if let Generator::StepRepeat { cols, rows, .. } = &mut layout.generator {
+            (*cols, *rows) = (count, count);
+        }
+        // A slot of the left column is shifted by one point, a slot of the top row by one
+        // point up.
+        layout.overrides = vec![
+            SlotOverride {
+                slot: key(2),
+                offset: Point::new(Length::pt(1.0), Length::pt(0.0)),
+                rotation: None,
+                hidden: false,
+            },
+            SlotOverride {
+                slot: key(1),
+                offset: Point::new(Length::pt(0.0), Length::pt(1.0)),
+                rotation: None,
+                hidden: false,
+            },
+        ];
+        let f = Fixture::new(t);
+        assert!(f.scene().slots.iter().any(|s| s.is_override));
+        for (edge, along, pointer, shift) in [
+            (GridEdge::Columns, (mm(111.0), 0.0), "/generator/cols", 3),
+            (GridEdge::Rows, (0.0, mm(156.0)), "/generator/rows", 3),
+        ] {
+            let from = grip_of(&f, edge);
+            let to = shifted(&f, from, along.0, along.1);
+            let out = drag(
+                &f,
+                &mut Gesture::new(),
+                from,
+                (to.x - from.x, to.y - from.y),
+                4,
+                NONE,
+            );
+            let sent = commands(&out);
+            assert_eq!(
+                grid_value(sent.last().expect("a command"), pointer),
+                shift,
+                "{count:?} {edge:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_grip_drag_follows_the_widths_and_heights_of_the_columns_and_rows() {
+    // The first two columns are 16 mm apart, the others 111 mm (a slot and a gutter): the
+    // distance of the first two says nothing about the ones that are added or removed.
+    {
+        let count = Count::Fixed(2);
+        let mut t = grid_2x2();
+        if let Generator::StepRepeat {
+            cols,
+            rows,
+            col_widths,
+            row_heights,
+            ..
+        } = &mut t.last_layout().generator
+        {
+            (*cols, *rows) = (count, count);
+            *col_widths = Some(vec![Length::mm(10.0), Length::mm(105.0)]);
+            *row_heights = Some(vec![Length::mm(20.0), Length::mm(148.0)]);
+        }
+        let f = Fixture::new(t);
+        for (edge, along, pointer) in [
+            (GridEdge::Columns, (mm(111.0), 0.0), "/generator/cols"),
+            (GridEdge::Rows, (0.0, mm(156.0)), "/generator/rows"),
+        ] {
+            let from = grip_of(&f, edge);
+            let to = shifted(&f, from, along.0, along.1);
+            let out = drag(
+                &f,
+                &mut Gesture::new(),
+                from,
+                (to.x - from.x, to.y - from.y),
+                4,
+                NONE,
+            );
+            let sent = commands(&out);
+            assert_eq!(
+                grid_value(sent.last().expect("a command"), pointer),
+                3,
+                "{count:?} {edge:?}: one more, not seven"
+            );
+        }
+    }
+
+    // Removing: the third column (row) is the one that goes first.
+    let mut t = grid_2x2();
+    if let Generator::StepRepeat {
+        cols,
+        rows,
+        col_widths,
+        row_heights,
+        ..
+    } = &mut t.last_layout().generator
+    {
+        (*cols, *rows) = (Count::Fixed(3), Count::Fixed(3));
+        *col_widths = Some(vec![Length::mm(10.0), Length::mm(105.0)]);
+        *row_heights = Some(vec![Length::mm(20.0), Length::mm(148.0)]);
+    }
+    let f = Fixture::new(t);
+    for (edge, along, pointer) in [
+        (GridEdge::Columns, (-mm(111.0), 0.0), "/generator/cols"),
+        (GridEdge::Rows, (0.0, -mm(156.0)), "/generator/rows"),
+    ] {
+        let from = grip_of(&f, edge);
+        let to = shifted(&f, from, along.0, along.1);
+        let out = drag(
+            &f,
+            &mut Gesture::new(),
+            from,
+            (to.x - from.x, to.y - from.y),
+            4,
+            NONE,
+        );
+        let sent = commands(&out);
+        assert_eq!(
+            grid_value(sent.last().expect("a command"), pointer),
+            2,
+            "{edge:?}"
+        );
+    }
+}
+
+/// A grid of A6 slots whose rows are turned upright and across in turn: 148 and 105 mm high,
+/// so the rows are 156 and 113 mm apart (8 mm between them).
+fn rows_turned_in_turn(rows: Count) -> TestJob {
+    let mut t = grid_2x2();
+    if let Generator::StepRepeat {
+        rows: r, rotation, ..
+    } = &mut t.last_layout().generator
+    {
+        *r = rows;
+        *rotation = SlotRotation::PerRow {
+            rotations: vec![Quadrant::R0, Quadrant::R90],
+        };
+    }
+    t
+}
+
+fn rows_after(f: &Fixture, along: f64) -> u32 {
+    let from = grip_of(f, GridEdge::Rows);
+    let to = shifted(f, from, 0.0, mm(along));
+    let out = drag(
+        f,
+        &mut Gesture::new(),
+        from,
+        (to.x - from.x, to.y - from.y),
+        4,
+        NONE,
+    );
+    counts(&out).last().map_or(0, |(_, n)| *n)
+}
+
+#[test]
+fn a_grip_drag_takes_the_height_of_each_row_from_its_rotation() {
+    // Two rows, an upright one and a turned one. The next rows need 156 mm (upright) and then
+    // 113 mm (turned), not 113 mm each: 180 mm outwards is one more row, not two.
+    let f = Fixture::new(rows_turned_in_turn(Count::Fixed(2)));
+    assert_eq!(rows_after(&f, 70.0), 2, "less than half of the next row");
+    assert_eq!(rows_after(&f, 90.0), 3, "past half of the 156 mm row");
+    assert_eq!(
+        rows_after(&f, 180.0),
+        3,
+        "the turned row after it needs 156 + 57 mm"
+    );
+    assert_eq!(rows_after(&f, 215.0), 4);
+
+    // Removing: the third row, an upright one, goes at 78 mm, not at 57 mm.
+    let f = Fixture::new(rows_turned_in_turn(Count::Fixed(3)));
+    assert_eq!(rows_after(&f, -70.0), 3);
+    assert_eq!(rows_after(&f, -90.0), 2);
+
+    // The same for an automatic count, which the sheet gives: one more row is the pitch of the
+    // row that would come next.
+    let f = Fixture::new(rows_turned_in_turn(Count::Auto));
+    let mut ys: Vec<f64> = f.scene().slots.iter().map(|s| s.trim.y0).collect();
+    ys.sort_by(f64::total_cmp);
+    ys.dedup_by(|a, b| (*a - *b).abs() < 0.01);
+    let n = u32::try_from(ys.len()).expect("a few rows");
+    let next = if n % 2 == 0 { 156.0 } else { 113.0 };
+    assert_eq!(rows_after(&f, next), n + 1);
+    assert_eq!(rows_after(&f, next * 0.4), n);
+}
+
+/// A grid of A6 slots whose rows are turned upright and across in turn: 105 and 148 mm wide, so
+/// the columns of the rows are 111 and 154 mm apart (6 mm between them).
+fn columns_of_rows_turned_in_turn(rows: Count, cols: Count) -> TestJob {
+    let mut t = rows_turned_in_turn(rows);
+    if let Generator::StepRepeat { cols: c, .. } = &mut t.last_layout().generator {
+        *c = cols;
+    }
+    t
+}
+
+fn columns_after(f: &Fixture, along: f64) -> u32 {
+    let from = grip_of(f, GridEdge::Columns);
+    let to = shifted(f, from, mm(along), 0.0);
+    let out = drag(
+        f,
+        &mut Gesture::new(),
+        from,
+        (to.x - from.x, to.y - from.y),
+        4,
+        NONE,
+    );
+    counts(&out).last().map_or(0, |(_, n)| *n)
+}
+
+#[test]
+fn a_column_grip_takes_the_width_of_the_widest_row_from_the_rotations() {
+    // Two rows, an upright one (111 mm per column) and a turned one (154 mm). The sheet grows by
+    // the widest row, so the next column needs 154 mm, and 180 mm outwards is one more column,
+    // not two.
+    let f = Fixture::new(columns_of_rows_turned_in_turn(
+        Count::Fixed(2),
+        Count::Fixed(2),
+    ));
+    assert_eq!(columns_after(&f, 70.0), 2, "less than half of 154 mm");
+    assert_eq!(columns_after(&f, 90.0), 3, "past half of the widest column");
+    assert_eq!(columns_after(&f, 180.0), 3);
+    assert_eq!(columns_after(&f, 240.0), 4);
+
+    // Removing: the last column of the widest row goes at 77 mm.
+    let f = Fixture::new(columns_of_rows_turned_in_turn(
+        Count::Fixed(2),
+        Count::Fixed(3),
+    ));
+    assert_eq!(columns_after(&f, -70.0), 3);
+    assert_eq!(columns_after(&f, -90.0), 2);
+
+    // With one row only the upright row is there: 111 mm per column.
+    let f = Fixture::new(columns_of_rows_turned_in_turn(
+        Count::Fixed(1),
+        Count::Fixed(2),
+    ));
+    assert_eq!(columns_after(&f, 40.0), 2);
+    assert_eq!(columns_after(&f, 70.0), 3);
+}
+
+#[test]
+fn the_automatic_count_of_a_column_grip_is_that_of_the_fullest_row() {
+    // Slots of 40 × 200 mm, the rows upright and across in turn: the columns of the first row are
+    // 46 mm apart, those of the second 206 mm. The widest pitch must not hold the columns of
+    // the narrow row together: the grid has as many columns as its fullest row.
+    let mut t = columns_of_rows_turned_in_turn(Count::Fixed(2), Count::Auto);
+    let layout = t.last_layout();
+    if let Generator::StepRepeat { slot_size, .. } = &mut layout.generator {
+        *slot_size = spork_geom::Size::new(Length::mm(40.0), Length::mm(200.0));
+    }
+    layout.sheet.sheet_size = spork_model::layout::SheetSizeSpec::Fixed {
+        size: spork_geom::Size::new(Length::mm(700.0), Length::mm(450.0)),
+    };
+    let f = Fixture::new(t);
+    let mut per_row: BTreeMap<i64, u32> = BTreeMap::new();
+    for slot in &f.scene().slots {
+        *per_row
+            .entry((slot.trim.y0 * 100.0).round() as i64)
+            .or_default() += 1;
+    }
+    let counts_of_rows: Vec<u32> = per_row.values().copied().collect();
+    let fullest = counts_of_rows.iter().copied().max().expect("slots");
+    assert_eq!(counts_of_rows.len(), 2, "{per_row:?}");
+    assert!(
+        fullest >= 5 && counts_of_rows.iter().any(|n| *n < fullest),
+        "{per_row:?}"
+    );
+    assert_eq!(columns_after(&f, 20.0), fullest, "less than half a column");
+}
+
+/// A6 slots on a pitch of 111 × 156 mm, the first 10 mm from the top left corner of 320 × 450 mm,
+/// with the heights of the rows and the widths of the columns given (`None` is the slot size).
+fn pitched(rows: Count, cols: Count, heights: Option<&[f64]>, widths: Option<&[f64]>) -> TestJob {
+    let list = |v: Option<&[f64]>| v.map(|v| v.iter().map(|h| Length::mm(*h)).collect());
+    let mut t = grid_2x2();
+    if let Generator::StepRepeat {
+        rows: r,
+        cols: c,
+        spacing,
+        row_heights,
+        col_widths,
+        ..
+    } = &mut t.last_layout().generator
+    {
+        (*r, *c) = (rows, cols);
+        *spacing = Spacing::Pitch {
+            x: Length::mm(111.0),
+            y: Length::mm(156.0),
+            origin: Point::new(Length::mm(10.0), Length::mm(10.0)),
+        };
+        *row_heights = list(heights);
+        *col_widths = list(widths);
+    }
+    t
+}
+
+#[test]
+fn a_pitched_grid_keeps_its_pitch_when_the_rows_differ_in_height() {
+    // Rows of 148 and 105 mm on a pitch of 156 mm: their bottoms are 113 mm apart, but the next
+    // row starts 156 mm below the last one whatever its height. 180 mm outwards is one more row.
+    let f = Fixture::new(pitched(
+        Count::Fixed(2),
+        Count::Fixed(2),
+        Some(&[148.0, 105.0]),
+        None,
+    ));
+    assert_eq!(rows_after(&f, 70.0), 2, "less than half a pitch");
+    assert_eq!(rows_after(&f, 90.0), 3, "past half of 156 mm");
+    assert_eq!(rows_after(&f, 180.0), 3, "a pitch and a bit, not two rows");
+    assert_eq!(rows_after(&f, 240.0), 4);
+
+    // Removing: the third row goes at 78 mm.
+    let f = Fixture::new(pitched(
+        Count::Fixed(3),
+        Count::Fixed(2),
+        Some(&[148.0, 105.0]),
+        None,
+    ));
+    assert_eq!(rows_after(&f, -70.0), 3);
+    assert_eq!(rows_after(&f, -90.0), 2);
+}
+
+#[test]
+fn a_pitched_grid_keeps_its_pitch_when_the_columns_differ_in_width() {
+    // Columns of 105 and 30 mm on a pitch of 111 mm.
+    let f = Fixture::new(pitched(
+        Count::Fixed(2),
+        Count::Fixed(2),
+        None,
+        Some(&[105.0, 30.0]),
+    ));
+    assert_eq!(columns_after(&f, 40.0), 2, "less than half a pitch");
+    assert_eq!(columns_after(&f, 70.0), 3, "past half of 111 mm");
+    assert_eq!(columns_after(&f, 130.0), 3);
+    assert_eq!(columns_after(&f, 170.0), 4);
+}
+
+#[test]
+fn the_automatic_row_count_of_a_pitched_grid_counts_the_rows_by_their_tops() {
+    // Rows of 148 and 30 mm: the bottom of the second is 38 mm from the bottom of the first, but
+    // its top is a whole pitch below the first top. Two rows on the sheet, 156 mm apart.
+    let f = Fixture::new(pitched(
+        Count::Auto,
+        Count::Fixed(2),
+        Some(&[148.0, 30.0]),
+        None,
+    ));
+    let mut tops: Vec<f64> = f.scene().slots.iter().map(|s| s.trim.y1).collect();
+    tops.sort_by(f64::total_cmp);
+    tops.dedup_by(|a, b| (*a - *b).abs() < 0.01);
+    assert_eq!(tops.len(), 2, "{tops:?}");
+    assert_eq!(rows_after(&f, 70.0), 2, "less than half a pitch");
+    assert_eq!(rows_after(&f, 90.0), 3, "past half of 156 mm");
+}
+
+#[test]
+fn the_automatic_count_of_a_grip_drag_counts_the_work_half_of_a_doubled_form_only() {
+    // The turned half is part of the scene too, but the generator's count is the work half's.
+    for (style, edge, along, pointer) in [
+        (
+            WorkStyle::WorkAndTurn,
+            GridEdge::Columns,
+            (mm(111.0), 0.0),
+            "/generator/cols",
+        ),
+        (
+            WorkStyle::WorkAndTumble,
+            GridEdge::Rows,
+            (0.0, mm(156.0)),
+            "/generator/rows",
+        ),
+    ] {
+        let mut t = grid_2x2();
+        let layout = t.last_layout();
+        layout.sheet.work_style = style;
+        if let Generator::StepRepeat { cols, rows, .. } = &mut layout.generator {
+            (*cols, *rows) = (Count::Auto, Count::Auto);
+        }
+        let f = Fixture::new(t);
+        // One work column (row) and its turned copy: twice the slots across the axis.
+        let along_axis = |s: &spork_canvas::scene::SlotView| match edge {
+            GridEdge::Columns => s.trim.x0,
+            GridEdge::Rows => s.trim.y0,
+        };
+        let mut positions: Vec<f64> = f.scene().slots.iter().map(along_axis).collect();
+        positions.sort_by(f64::total_cmp);
+        positions.dedup_by(|a, b| (*a - *b).abs() < 0.01);
+        assert_eq!(positions.len(), 2, "{style:?}: work half and turned half");
+        let from = grip_of(&f, edge);
+        let to = shifted(&f, from, along.0, along.1);
+        let out = drag(
+            &f,
+            &mut Gesture::new(),
+            from,
+            (to.x - from.x, to.y - from.y),
+            4,
+            NONE,
+        );
+        let sent = commands(&out);
+        assert_eq!(
+            grid_value(sent.last().expect("a command"), pointer),
+            2,
+            "{style:?}"
+        );
+    }
+}
+
+#[test]
+fn a_copy_of_a_shifted_or_turned_manual_slot_looks_like_the_slot_does() {
+    let mut t = manual_row();
+    t.last_layout().overrides = vec![
+        SlotOverride {
+            slot: key(1),
+            offset: Point::new(Length::mm(5.0), Length::mm(2.0)),
+            rotation: None,
+            hidden: false,
+        },
+        SlotOverride {
+            slot: key(2),
+            offset: Point::new(Length::mm(0.0), Length::mm(0.0)),
+            rotation: Some(Rotation::Quadrant(Quadrant::R90)),
+            hidden: false,
+        },
+    ];
+    let mut f = Fixture::new(t);
+    let layout = f.job.job.layouts[0].id;
+    f.selection = [1, 2]
+        .iter()
+        .map(|&i| SelectionItem::Slot {
+            layout,
+            sheet: 0,
+            slot: key(i),
+        })
+        .collect();
+    f.new_ids = (0..4)
+        .map(|i| SlotId(uuid::Uuid::from_u128(0x7000 + i)))
+        .collect();
+    // What the sheet shows, in points.
+    let shown: Vec<Rect> = [1, 2]
+        .iter()
+        .map(|&i| f.scene().slot(key(i)).expect("slot").trim)
+        .collect();
+    let at = centre_of(&f, 1);
+    let out = drag(&f, &mut Gesture::new(), at, (40.0, 0.0), 4, ALT_CTRL);
+    let list = slots_of(commands(&out).last().expect("a command"));
+    assert_eq!(list.len(), 6);
+    // The originals stay as they were, with their overrides left in the layout.
+    let Generator::Manual { slots: before } = f.job.job.layouts[0].generator.clone() else {
+        panic!("manual");
+    };
+    assert_eq!(list[..4], before[..]);
+    // Each copy is the shown slot moved by the same distance, with the shown rotation.
+    let moved = (list[4].trim_rect.x0.to_pt() - shown[0].x0).abs();
+    assert!(moved > 0.0);
+    let dx = list[4].trim_rect.x0.to_pt() - shown[0].x0;
+    for (copy, shown) in list[4..].iter().zip(&shown) {
+        let r = copy.trim_rect.to_pt();
+        assert!(
+            (r.x0 - shown.x0 - dx).abs() < 0.01
+                && (r.y0 - shown.y0).abs() < 0.01
+                && (r.width() - shown.width()).abs() < 0.01
+                && (r.height() - shown.height()).abs() < 0.01,
+            "{r:?} against {shown:?} moved by {dx}"
+        );
+    }
+    assert_eq!(list[4].rotation, Rotation::Quadrant(Quadrant::R0));
+    assert_eq!(list[5].rotation, Rotation::Quadrant(Quadrant::R90));
+}
+
+#[test]
+fn dragging_a_grip_inwards_removes_one_but_never_the_last() {
+    let f = Fixture::new(grid_2x2());
+    let from = grip_of(&f, GridEdge::Columns);
+    let one = shifted(&f, from, -mm(111.0), 0.0);
+    let out = drag(
+        &f,
+        &mut Gesture::new(),
+        from,
+        (one.x - from.x, one.y - from.y),
+        4,
+        NONE,
+    );
+    assert_eq!(
+        grid_value(commands(&out).last().expect("a command"), "/generator/cols"),
+        1
+    );
+    let far = shifted(&f, from, -mm(500.0), 0.0);
+    let out = drag(
+        &f,
+        &mut Gesture::new(),
+        from,
+        (far.x - from.x, far.y - from.y),
+        4,
+        NONE,
+    );
+    assert_eq!(
+        grid_value(commands(&out).last().expect("a command"), "/generator/cols"),
+        1
+    );
+    // Less than half a step changes nothing in the count.
+    let near = shifted(&f, from, mm(40.0), 0.0);
+    let out = drag(
+        &f,
+        &mut Gesture::new(),
+        from,
+        (near.x - from.x, near.y - from.y),
+        4,
+        NONE,
+    );
+    assert_eq!(
+        grid_value(commands(&out).last().expect("a command"), "/generator/cols"),
+        2
+    );
+}
+
+#[test]
+fn a_grid_drag_is_one_undo_step_with_a_real_session() {
+    let t = grid_2x2();
+    let (mut s, doc) = open(&t);
+    let before = to_file_string(&**s.document(doc).expect("doc").job());
+    let steps = s.document(doc).expect("doc").history().len();
+    let mut f = Fixture::new(t);
+    f.revision = s.document(doc).expect("doc").revision();
+    let from = grip_of(&f, GridEdge::Rows);
+    let to = shifted(&f, from, 0.0, mm(156.0));
+    let out = drag(
+        &f,
+        &mut Gesture::new(),
+        from,
+        (to.x - from.x, to.y - from.y),
+        6,
+        NONE,
+    );
+    run(&mut s, doc, &out);
+    s.settle();
+    let d = s.document(doc).expect("doc");
+    assert_eq!(d.history().len(), steps + 1);
+    let Generator::StepRepeat { rows, .. } = &d.job().layouts[0].generator else {
+        panic!("step and repeat");
+    };
+    assert_eq!(*rows, Count::Fixed(3));
+    s.handle(Request::Undo { doc }).expect("undo");
+    assert_eq!(
+        to_file_string(&**s.document(doc).expect("doc").job()),
+        before
+    );
+}
+
+#[test]
+fn the_turned_half_of_a_manual_form_has_no_slots_to_move_or_to_copy() {
+    // Work and turn: the slots after the four of the layout are the turned copies. They are
+    // generated, so a drag that starts on one opens no transaction and writes no slot list; in a
+    // mixed selection only the defined slots go along.
+    let mut t = manual_row();
+    t.last_layout().sheet.work_style = WorkStyle::WorkAndTurn;
+    let mut f = Fixture::new(t);
+    let layout = f.job.job.layouts[0].id;
+    let defined = 4;
+    let turned: Vec<u32> = f
+        .scene()
+        .slots
+        .iter()
+        .map(|s| s.key.index)
+        .filter(|&i| i >= defined)
+        .collect();
+    assert!(!turned.is_empty(), "the scene holds the turned half");
+    f.new_ids = (0..8)
+        .map(|i| SlotId(uuid::Uuid::from_u128(0x7000 + i)))
+        .collect();
+    let select = |f: &mut Fixture, list: &[u32]| {
+        f.selection = list
+            .iter()
+            .map(|&i| SelectionItem::Slot {
+                layout,
+                sheet: 0,
+                slot: key(i),
+            })
+            .collect();
+    };
+
+    for mods in [ALT_CTRL, NONE] {
+        select(&mut f, &[turned[0]]);
+        let at = centre_of(&f, turned[0]);
+        let out = drag(&f, &mut Gesture::new(), at, (40.0, 0.0), 4, mods);
+        assert!(
+            requests(&out)
+                .iter()
+                .all(|r| !matches!(r, Request::BeginTx { .. } | Request::Dispatch { .. })),
+            "{mods:?}: {:?}",
+            requests(&out)
+        );
+    }
+
+    // A defined slot and a turned one: one copy, and the selection afterwards names it only.
+    select(&mut f, &[1, turned[0]]);
+    let at = centre_of(&f, 1);
+    let out = drag(&f, &mut Gesture::new(), at, (40.0, 0.0), 4, ALT_CTRL);
+    let list = slots_of(commands(&out).last().expect("a command"));
+    assert_eq!(list.len(), 5);
+    let selected: Vec<SelectionItem> = requests(&out)
+        .into_iter()
+        .filter_map(|r| match r {
+            Request::UpdateView {
+                change: ViewChange::Select { items, .. },
+                ..
+            } => Some(items),
+            _ => None,
+        })
+        .last()
+        .expect("the copies are selected");
+    assert_eq!(
+        selected,
+        [SelectionItem::Slot {
+            layout,
+            sheet: 0,
+            slot: key(4)
+        }]
+    );
+}
+
+#[test]
+fn a_copy_leaves_the_overrides_of_the_turned_half_with_their_slots() {
+    // Work and turn: the turned half is numbered after the defined slots, so a copy that comes
+    // after them takes the place of the first slot of that half. Its overrides go up by the
+    // number of copies, and the copy gets none.
+    let mut t = manual_row();
+    let layout = t.last_layout();
+    layout.sheet.work_style = WorkStyle::WorkAndTurn;
+    let over = |slot: SlotKey, mm: f64, hidden: bool| SlotOverride {
+        slot,
+        offset: Point::new(Length::mm(mm), Length::mm(0.0)),
+        rotation: None,
+        hidden,
+    };
+    let back = SlotKey {
+        side: Side::Back,
+        index: 4,
+    };
+    layout.overrides = vec![
+        over(key(1), 5.0, false),
+        over(key(4), 0.0, true),
+        over(key(5), 3.0, false),
+        over(back, 0.0, true),
+    ];
+    let (mut s, doc) = open(&t);
+    let mut f = Fixture::new(t);
+    f.revision = s.document(doc).expect("doc").revision();
+    let id = f.job.job.layouts[0].id;
+    f.selection = vec![SelectionItem::Slot {
+        layout: id,
+        sheet: 0,
+        slot: key(1),
+    }];
+    f.new_ids = (0..4)
+        .map(|i| SlotId(uuid::Uuid::from_u128(0x7000 + i)))
+        .collect();
+    let at = centre_of(&f, 1);
+    let out = drag(&f, &mut Gesture::new(), at, (40.0, 0.0), 4, ALT_CTRL);
+
+    // Every movement sends the slots and then the overrides that follow them.
+    let sent = commands(&out);
+    let [.., slots, overrides] = sent.as_slice() else {
+        panic!("{sent:?}");
+    };
+    assert_eq!(slots_of(slots).len(), 5);
+    let moved = overrides_of(overrides);
+    let at_of =
+        |list: &[SlotOverride], slot: SlotKey| list.iter().find(|o| o.slot == slot).cloned();
+    assert_eq!(moved.len(), 4);
+    assert!(at_of(&moved, key(4)).is_none(), "the copy has no override");
+    assert!(at_of(&moved, key(5)).is_some_and(|o| o.hidden), "was 4");
+    assert!(
+        at_of(&moved, key(6)).is_some_and(|o| o.offset.x.to_pt() > 0.0 && !o.hidden),
+        "was 5"
+    );
+    assert!(at_of(&moved, key(1)).is_some(), "the work half stays");
+    assert!(at_of(&moved, back).is_some(), "the back stays");
+
+    // The same in a real session, one undo step.
+    let steps = s.document(doc).expect("doc").history().len();
+    run(&mut s, doc, &out);
+    s.settle();
+    let d = s.document(doc).expect("doc");
+    assert_eq!(d.history().len(), steps + 1);
+    let stored: Vec<SlotOverride> = d.job().layouts[0].overrides.clone();
+    assert_eq!(stored, moved);
+}
+
+#[test]
+fn a_grip_leaves_the_automatic_count_alone_when_cells_are_hidden() {
+    // A column that is hidden entirely is not on the sheet, so the count the generator made
+    // cannot be read from it: the drag would write a count that is too small.
+    for hidden in [false, true] {
+        let mut t = grid_2x2();
+        let layout = t.last_layout();
+        if let Generator::StepRepeat { cols, rows, .. } = &mut layout.generator {
+            (*cols, *rows) = (Count::Auto, Count::Auto);
+        }
+        if hidden {
+            layout.overrides = [1, 3]
+                .map(|i| SlotOverride {
+                    slot: key(i),
+                    offset: Point::new(Length::pt(0.0), Length::pt(0.0)),
+                    rotation: None,
+                    hidden: true,
+                })
+                .to_vec();
+        }
+        let f = Fixture::new(t);
+        let from = grip_of(&f, GridEdge::Columns);
+        let to = shifted(&f, from, mm(111.0), 0.0);
+        let out = drag(
+            &f,
+            &mut Gesture::new(),
+            from,
+            (to.x - from.x, to.y - from.y),
+            4,
+            NONE,
+        );
+        let sent = commands(&out);
+        if hidden {
+            assert!(sent.is_empty(), "{sent:?}");
+        } else {
+            assert_eq!(
+                grid_value(sent.last().expect("a command"), "/generator/cols"),
+                3
+            );
+        }
+    }
 }

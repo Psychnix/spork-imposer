@@ -170,6 +170,106 @@ fn gutter_commands_are_absolute_and_never_negative() {
     assert!(close(value(-100.0 * MM).to_pt(), 0.0));
 }
 
+/// The commands for an absolute width, as `(pointer, value in points)`.
+fn width_fields(target: &spork_canvas::GutterTarget, width: f64) -> Vec<(String, f64)> {
+    target
+        .commands_for_width(width, Unit::Mm)
+        .into_iter()
+        .map(|c| {
+            let Command::SetProperty { path, value } = c else {
+                panic!("{c:?}");
+            };
+            let length = serde_json::from_value::<Length>(value).expect("length");
+            (path.pointer, length.to_pt())
+        })
+        .collect()
+}
+
+#[test]
+fn an_absolute_width_writes_the_fields_of_every_gutter_row() {
+    // Every row of the table in spec 6.3 that the two fixtures contain: a gutter that already
+    // has the width leaves its fields as they are, and a wider one raises each field by its
+    // factor times the change; no field goes below zero; nothing is rounded.
+    for t in [grid_2x2(), sig_16()] {
+        let scene = front_scene(&t);
+        let layout = &t.job.layouts[0];
+        let mut rows = std::collections::BTreeSet::new();
+        for g in &scene.gutters {
+            let Some(target) = gutter_target(layout, Binding::None, g, &scene.slots) else {
+                continue;
+            };
+            assert!(close(target.width, g.width()));
+            let same = width_fields(&target, g.width());
+            let split = target.params(Grab::Low, true);
+            assert_eq!(same.len(), split.len());
+            for ((pointer, pt), param) in same.iter().zip(split) {
+                assert_eq!(pointer, &param.pointer);
+                assert!(close(*pt, param.start.to_pt()), "{pointer}: {pt}");
+                rows.insert(pointer.clone());
+            }
+            let wider = width_fields(&target, g.width() + 2.0 * MM);
+            for ((pointer, pt), param) in wider.iter().zip(split) {
+                assert!(
+                    close(*pt, param.start.to_pt() + param.factor * 2.0 * MM),
+                    "{pointer}"
+                );
+            }
+            // The fields never go below zero.
+            for (pointer, pt) in width_fields(&target, 0.0 - 1000.0 * MM) {
+                assert!(close(pt, 0.0), "{pointer}: {pt}");
+            }
+        }
+        assert!(!rows.is_empty());
+        if t.job.layouts[0].name == "Layout 0" && rows.contains("/generator/spacing/h") {
+            // The grid: 6 mm between the columns becomes 4 mm.
+            let g = scene
+                .gutters
+                .iter()
+                .find(|g| g.orientation == GuideOrientation::Vertical)
+                .expect("vertical");
+            let target = gutter_target(layout, Binding::None, g, &scene.slots).expect("target");
+            let fields = width_fields(&target, 4.0 * MM);
+            assert_eq!(fields.len(), 1);
+            assert_eq!(fields[0].0, "/generator/spacing/h");
+            assert!(close(fields[0].1, 4.0 * MM));
+        }
+        if rows.contains("/generator/cell/spine") {
+            for pointer in [
+                "/generator/cell/spine",
+                "/generator/cell/trim_face",
+                "/generator/cell/cut_gutter_h",
+            ] {
+                assert!(rows.contains(pointer), "{rows:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn an_absolute_width_moves_both_sides_by_half_each_when_their_roles_differ() {
+    let t = sig_16();
+    let scene = front_scene(&t);
+    let layout = &t.job.layouts[0];
+    // A folded gutter between a head (3 mm) and a foot (4 mm), 7 mm wide.
+    let mut g = scene
+        .gutters
+        .iter()
+        .find(|g| g.folded && g.low_role == Some(EdgeRole::Head))
+        .expect("head gutter")
+        .clone();
+    g.high_role = Some(EdgeRole::Foot);
+    g.rect.y1 = g.rect.y0 + 7.0 * MM;
+    let target = gutter_target(layout, Binding::None, &g, &scene.slots).expect("draggable");
+    // 9 mm: 1 mm more on each side.
+    let fields = width_fields(&target, 9.0 * MM);
+    assert_eq!(
+        fields.iter().map(|(p, _)| p.as_str()).collect::<Vec<_>>(),
+        ["/generator/cell/trim_head", "/generator/cell/trim_foot"]
+    );
+    assert!(close(fields[0].1, 4.0 * MM), "{fields:?}");
+    assert!(close(fields[1].1, 5.0 * MM), "{fields:?}");
+}
+
 #[test]
 fn signature_gutters_know_spine_head_face_and_cut() {
     let t = sig_16();

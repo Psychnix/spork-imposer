@@ -60,6 +60,8 @@ history-drag-gutter = Changed gutter
 history-move-block = Moved block
 history-move-mark = Moved mark
 history-guide = Changed guides
+history-duplicate-items = Duplicated slots
+history-grid-size = Changed grid
 
 ## Errors
 
