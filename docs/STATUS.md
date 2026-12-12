@@ -3,8 +3,8 @@
 > At most about 3,000 tokens. Older entries move to `docs/status-archive/` (files up to M6a are German, newer ones English). Update after every completed task.
 
 ## Current
-- **Milestone:** M8 Canvas (Block B, **Sonnet**) is finished: M8a to M8h are merged (PR #15 to #22) and the acceptance is recorded under "Done". Details: `docs/status-archive/2026-12-m8.md`. The pre-release stays 0.1.0.
-- **Now:** M8 is closed. Next is M9 (core panels and quick start, Block B, Sonnet; `docs/plan/10-meilensteine.md`). There is no hold point before M9. The walking-skeleton viewer (M4) stays reachable as `spork-app --viewer` (also started by `--check` and by a PDF named on the command line) until the app can do what it does (M9).
+- **Milestone:** M9 Core panels and quick start (Block B, **Sonnet**), started 2026-12-12. M8 is finished and merged (PR #15 to #23; details `docs/status-archive/2026-12-m8.md`). M9 is cut into eight parts M9a to M9h, one PR each (`docs/plan/10-meilensteine.md`). The pre-release stays 0.1.0.
+- **Now:** M9a (session and core for the panels: `instantiate_template`, the layout defaults, `split_layout_by_size`, `favorite_assets`, passwords of protected sources, `preview_suggestion`, `HitOptions.locked`, the recording additions of `panels-core.md` 13.2). Of the 15 core panels none is built yet (only `tasks` and `settings` are); `app/src/inspector/` holds the field components only; the pages panel that produces the `DragPayload` comes with M9b. The walking-skeleton viewer (M4) stays reachable as `spork-app --viewer` (also started by `--check` and by a PDF named on the command line) until the app can do what it does (M9).
 - **Blocked:** –
 
 ## Done
