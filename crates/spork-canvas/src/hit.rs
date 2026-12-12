@@ -2,10 +2,12 @@
 
 //! Hit test of a scene (spec `canvas` 6.2).
 
+use std::collections::BTreeSet;
+
 use spork_geom::{Point, Rect};
 use spork_model::layout::{GuideOrientation, SlotKey};
 
-use crate::scene::Scene;
+use crate::scene::{Scene, SlotView};
 
 /// A grip of a selected slot of free montage.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -131,6 +133,10 @@ pub struct HitOptions {
     pub grid_handles: bool,
     /// Indices of guides that are locked.
     pub locked_guides: Vec<usize>,
+    /// Slots and marks that are locked (spec `ui/panels-core` 6.4): the canvas does not hit them
+    /// (what lies under them is hit instead) and shows no grips for a locked slot. The selection
+    /// through the structure panel and the keyboard is not a hit and stays possible.
+    pub locked: BTreeSet<ItemId>,
     /// The marks are drawn: what is not drawn cannot be touched.
     pub marks: bool,
     /// The guides are drawn.
@@ -148,6 +154,7 @@ impl HitOptions {
             block_movable: false,
             grid_handles: false,
             locked_guides: Vec::new(),
+            locked: BTreeSet::new(),
             marks: true,
             guides: true,
         }
@@ -183,6 +190,9 @@ pub fn hit(scene: &Scene, p: Point, opts: &HitOptions) -> Option<ItemId> {
     // 1. Grips.
     let grip = HANDLE_PX / 2.0 * opts.px + tol;
     for &key in opts.handles.iter().rev() {
+        if opts.locked.contains(&ItemId::Slot(key)) {
+            continue;
+        }
         let Some(slot) = scene.slot(key) else {
             continue;
         };
@@ -205,7 +215,11 @@ pub fn hit(scene: &Scene, p: Point, opts: &HitOptions) -> Option<ItemId> {
     }
     // 2. Marks.
     if opts.marks
-        && let Some(m) = scene.marks.iter().rev().find(|m| m.hit_by(p, tol))
+        && let Some(m) = scene
+            .marks
+            .iter()
+            .rev()
+            .find(|m| !opts.locked.contains(&ItemId::Mark(m.index)) && m.hit_by(p, tol))
     {
         return Some(ItemId::Mark(m.index));
     }
@@ -248,10 +262,23 @@ pub fn hit(scene: &Scene, p: Point, opts: &HitOptions) -> Option<ItemId> {
         return Some(ItemId::Block);
     }
     // 6. Slots: trim first, then bleed.
-    if let Some(s) = scene.slots.iter().rev().find(|s| inside(s.trim, p)) {
+    let free = |s: &&SlotView| !opts.locked.contains(&ItemId::Slot(s.key));
+    if let Some(s) = scene
+        .slots
+        .iter()
+        .rev()
+        .filter(free)
+        .find(|s| inside(s.trim, p))
+    {
         return Some(ItemId::Slot(s.key));
     }
-    if let Some(s) = scene.slots.iter().rev().find(|s| inside(s.bleed, p)) {
+    if let Some(s) = scene
+        .slots
+        .iter()
+        .rev()
+        .filter(free)
+        .find(|s| inside(s.bleed, p))
+    {
         return Some(ItemId::Slot(s.key));
     }
     // 7. Paper.
