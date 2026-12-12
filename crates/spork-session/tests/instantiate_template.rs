@@ -14,6 +14,7 @@ use common::TestJob;
 use spork_geom::{Length, Size};
 use spork_library::Library;
 use spork_model::analysis::{ANALYSIS_VERSION, PreflightReport, SourceAnalysis};
+use spork_model::job::PageKind;
 use spork_model::layout::Generator;
 use spork_model::{AssetId, Job, RenderContext};
 use spork_session::{Command, DocId, Identity, Request, Response, Session};
@@ -230,4 +231,101 @@ fn unknown_templates_values_and_unanalysed_sources_are_refused() {
             .code,
         "no-analysis"
     );
+}
+
+/// The work done on the pages of the open document before a template is applied.
+fn worked_on() -> (Session, DocId, TestJob) {
+    let t = eight_pages();
+    let (mut s, doc) = open(&t, true);
+    let tx = |s: &mut Session, command: Command| {
+        s.handle(Request::Dispatch {
+            doc,
+            command,
+            if_revision: None,
+        })
+        .unwrap();
+    };
+    // Page 3 is deleted, page 5 turned and labelled, a blank sits after page 6.
+    tx(
+        &mut s,
+        Command::RemovePages {
+            ids: vec![common::page_id(2)],
+        },
+    );
+    let page = |n: usize, pointer: &str, value: serde_json::Value| Command::SetProperty {
+        path: spork_model::common::PropertyPath {
+            target: spork_model::common::EntityPath::Page {
+                id: common::page_id(n),
+            },
+            pointer: pointer.to_owned(),
+        },
+        value,
+    };
+    tx(&mut s, page(4, "/adjust/rotate", serde_json::json!(90)));
+    tx(&mut s, page(4, "/label", serde_json::json!("Umschlag")));
+    let blank = spork_model::job::LogicalPage {
+        id: common::page_id(99),
+        kind: PageKind::Blank,
+        label: None,
+        adjust: spork_model::job::PageAdjust::default(),
+    };
+    tx(
+        &mut s,
+        Command::AddPages {
+            pages: vec![blank],
+            part: Some(common::part_id()),
+            at: Some(6),
+        },
+    );
+    s.settle();
+    s.take_events();
+    (s, doc, t)
+}
+
+#[test]
+fn deleted_pages_blanks_and_adjustments_of_the_document_stay_when_a_template_is_applied() {
+    let (mut s, doc, _t) = worked_on();
+    let before = Arc::clone(s.document(doc).unwrap().job());
+    let job = apply(&mut s, doc, "template.flat-nup", &[]).unwrap();
+
+    // The pages are the ones of the document: seven of the source and the blank.
+    assert_eq!(job.pages.len(), 8, "{:?}", job.pages);
+    assert_eq!(
+        job.pages.iter().map(|p| p.id).collect::<Vec<_>>(),
+        before.pages.iter().map(|p| p.id).collect::<Vec<_>>()
+    );
+    assert!(
+        job.pages.iter().all(|p| p.id != common::page_id(2)),
+        "the deleted page does not come back"
+    );
+    let turned = job
+        .pages
+        .iter()
+        .find(|p| p.id == common::page_id(4))
+        .unwrap();
+    assert_eq!(turned.label.as_deref(), Some("Umschlag"));
+    assert_ne!(turned.adjust, spork_model::job::PageAdjust::default());
+    // The parts of the template hold them in the order of the document.
+    let in_parts: Vec<_> = job
+        .products
+        .iter()
+        .flat_map(|p| p.parts.iter())
+        .flat_map(|p| p.pages.iter().copied())
+        .collect();
+    assert_eq!(
+        in_parts,
+        before.products[0].parts[0]
+            .pages
+            .iter()
+            .copied()
+            .collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn the_sources_of_the_document_keep_their_ids_when_a_template_is_applied() {
+    let (mut s, doc, _t) = worked_on();
+    let before = Arc::clone(s.document(doc).unwrap().job());
+    let job = apply(&mut s, doc, "template.flat-nup", &[]).unwrap();
+    assert_eq!(job.sources, before.sources);
 }

@@ -27,6 +27,7 @@ use spork_session::{
 };
 
 const PASSWORD: &str = "geheim-4711";
+const OTHER: &str = "anderes-0815";
 
 /// Workers that know a plain file and two files that need `PASSWORD`; they note what they
 /// were given.
@@ -78,7 +79,10 @@ impl Workers for Fake {
             "locked.pdf" | "locked2.pdf" if given.as_deref() == Some(PASSWORD) => {
                 Ok(analysis_of(&name, true))
             }
-            "locked.pdf" | "locked2.pdf" => Err(task_error("password-required", name)),
+            "other.pdf" if given.as_deref() == Some(OTHER) => Ok(analysis_of(&name, true)),
+            "locked.pdf" | "locked2.pdf" | "other.pdf" => {
+                Err(task_error("password-required", name))
+            }
             _ => Err(task_error("task-failed", format!("{name}: not found"))),
         }
     }
@@ -364,6 +368,11 @@ fn replacing_a_source_takes_a_new_password_or_the_one_held_for_it() {
         &("locked2.pdf".to_owned(), Some(PASSWORD.to_owned()))
     );
     assert_eq!(last_source(&s, doc).password, Some(SecretRef::Session));
+    assert_eq!(
+        exported_with(&mut s, &fake, doc),
+        BTreeMap::from([(id, PASSWORD.to_owned())]),
+        "the file that took over the held password is exported with it"
+    );
 
     // A file that needs none drops the reference.
     let (outcome, _) = run(&mut s, replace(doc, id, "a.pdf", None));
@@ -506,4 +515,104 @@ fn a_key_store_that_refuses_fails_the_task_and_changes_nothing() {
     assert_eq!(failed_code(&outcome), "secret-store");
     assert_eq!(s.document(doc).unwrap().job().sources.len(), sources);
     assert_eq!(s.document(doc).unwrap().history().items().len(), steps);
+}
+
+#[test]
+fn undo_and_redo_of_a_replaced_source_bring_back_the_password_that_belongs_to_each_file() {
+    let fake = Arc::new(Fake::default());
+    let mut s = session(&fake);
+    let doc = open(&mut s);
+    let (outcome, _) = run(
+        &mut s,
+        add(doc, "locked.pdf", Some(PASSWORD), Remember::Session),
+    );
+    done(&outcome);
+    let id = last_source(&s, doc).id;
+
+    // A file with another password replaces it; the session holds both texts.
+    let (outcome, _) = run(&mut s, replace(doc, id, "other.pdf", Some(OTHER)));
+    done(&outcome);
+    assert_eq!(
+        exported_with(&mut s, &fake, doc),
+        BTreeMap::from([(id, OTHER.to_owned())])
+    );
+
+    // Undo restores the old file and its reference: the old text has to come with it.
+    s.handle(Request::Undo { doc }).unwrap();
+    assert_eq!(
+        s.document(doc)
+            .unwrap()
+            .job()
+            .source(id)
+            .unwrap()
+            .path_abs
+            .rsplit('/')
+            .next(),
+        Some("locked.pdf")
+    );
+    assert_eq!(
+        exported_with(&mut s, &fake, doc),
+        BTreeMap::from([(id, PASSWORD.to_owned())]),
+        "undo: the export of the restored file gets its own password"
+    );
+    s.handle(Request::Redo { doc }).unwrap();
+    assert_eq!(
+        exported_with(&mut s, &fake, doc),
+        BTreeMap::from([(id, OTHER.to_owned())]),
+        "redo: and the replacing file its own"
+    );
+}
+
+#[test]
+fn a_protected_source_keeps_its_password_when_a_template_is_applied() {
+    let fake = Arc::new(Fake::default());
+    let mut s = session(&fake);
+    let doc = open(&mut s);
+    // The source the test job starts with is known to the session, as a template needs.
+    let mut own = analysis_of("source.pdf", false);
+    own.sha256 = "0".repeat(64);
+    s.add_analysis(own);
+    let (outcome, _) = run(
+        &mut s,
+        add(doc, "locked.pdf", Some(PASSWORD), Remember::Session),
+    );
+    done(&outcome);
+    let id = last_source(&s, doc).id;
+
+    let Response::Job { job } = s
+        .handle(Request::InstantiateTemplate {
+            doc,
+            template: spork_model::AssetId::new("template.flat-nup").unwrap(),
+            params: BTreeMap::new(),
+        })
+        .unwrap()
+    else {
+        panic!("not a job");
+    };
+    // The client adopts the job as one step.
+    s.handle(Request::BeginTx {
+        doc,
+        label: None,
+        if_revision: None,
+    })
+    .unwrap();
+    s.handle(Request::Dispatch {
+        doc,
+        command: Command::ReplaceJob { job },
+        if_revision: None,
+    })
+    .unwrap();
+    s.handle(Request::CommitTx { doc }).unwrap();
+
+    let source = s.document(doc).unwrap().job().source(id).cloned();
+    assert_eq!(
+        source.and_then(|s| s.password),
+        Some(SecretRef::Session),
+        "the source has its id and its reference"
+    );
+    assert_eq!(
+        exported_with(&mut s, &fake, doc),
+        BTreeMap::from([(id, PASSWORD.to_owned())]),
+        "the export of the adopted job opens the file"
+    );
 }

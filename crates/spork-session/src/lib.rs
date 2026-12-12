@@ -26,6 +26,7 @@ mod secrets;
 mod session;
 mod settings;
 mod tasks;
+mod template_job;
 mod view;
 
 pub use analysis::{AnalysisCache, AnalysisError, analyze_in_workers};

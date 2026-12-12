@@ -50,6 +50,7 @@ use crate::tasks::{
     Cancel, ExportJob, ExportKind, Exported, TaskId, TaskInfo, TaskOutcome, TaskSpec, Throttle,
     Workers, task_error,
 };
+use crate::template_job::keep_content;
 use crate::view::{self, SelectScope, SelectionItem, Similar, ViewChange, ViewState};
 
 /// Ids for interactive work: UUID v7 (time-ordered, random). Templates and the command line
@@ -98,9 +99,11 @@ pub struct Session {
     task_updates: (Sender<TaskUpdate>, Receiver<TaskUpdate>),
     task_waker: Option<TaskWaker>,
     records: BTreeMap<DocId, Arc<DataSet>>,
-    /// Passwords of protected sources that were entered for the session (plan 4.9). They
-    /// are never part of a job, an event, a log or a diagnostic package.
-    secrets: BTreeMap<(DocId, SourceId), Secret>,
+    /// Passwords of protected sources that were entered for the session (plan 4.9), by
+    /// document, source and the hash of the file they open. The hash keeps the text of a
+    /// replaced file where undo finds it again. They are never part of a job, an event, a
+    /// log or a diagnostic package.
+    secrets: BTreeMap<(DocId, SourceId, String), Secret>,
     secret_store: Option<Arc<dyn SecretStore>>,
 }
 
@@ -547,7 +550,7 @@ impl Session {
                 self.docs.remove(&doc);
                 self.engines.remove(&doc);
                 self.records.remove(&doc);
-                self.secrets.retain(|(d, _), _| *d != doc);
+                self.secrets.retain(|(d, _, _), _| *d != doc);
                 let tasks: Vec<TaskId> = self
                     .tasks
                     .iter()
@@ -1178,7 +1181,10 @@ impl Session {
     /// The password the session or the key store holds for a source of a document.
     fn stored_password(&self, doc: DocId, source: &SourceDoc) -> Option<Secret> {
         match source.password.as_ref()? {
-            SecretRef::Session => self.secrets.get(&(doc, source.id)).cloned(),
+            SecretRef::Session => self
+                .secrets
+                .get(&(doc, source.id, source.sha256.clone()))
+                .cloned(),
             SecretRef::Keyring { service, account } => self
                 .secret_store
                 .as_ref()?
@@ -1201,7 +1207,8 @@ impl Session {
     ) -> Result<SecretRef, SessionError> {
         match remember {
             Remember::Session => {
-                self.secrets.insert((doc, source), secret.clone());
+                self.secrets
+                    .insert((doc, source, sha256.to_owned()), secret.clone());
                 Ok(SecretRef::Session)
             }
             Remember::Keyring => {
@@ -1341,6 +1348,18 @@ impl Session {
                     return Err(SessionError::NoSuchAsset(source.to_string()));
                 };
                 let new = source_doc(*source, &path, &analysis);
+                // Without a password given now, the analysis used the one held for the old
+                // file; the new file is held under it as well, and the old file keeps its own
+                // text for undo.
+                if password.is_none()
+                    && needs_password(&analysis)
+                    && let Some(old) = self.document(*doc)?.job().source(*source).cloned()
+                    && old.password == Some(SecretRef::Session)
+                    && let Some(held) = self.stored_password(*doc, &old)
+                {
+                    self.secrets
+                        .insert((*doc, *source, analysis.sha256.clone()), held);
+                }
                 // A password given now is kept as asked; without one, a file that needs a
                 // password keeps the place of the old one and any other file drops it.
                 let kept =
@@ -1437,6 +1456,7 @@ impl Session {
     }
 
     /// Runs commands as one step of the history and reports the change.
+    /// Applies `commands` as one step of the history of `doc`, and answers with its revision.
     fn apply_step(
         &mut self,
         doc: DocId,
@@ -1478,11 +1498,10 @@ impl Session {
         })
     }
 
-    /// Plans an action on one sheet from the engine result and applies its commands as one
-    /// step of the history. With nothing to change, the revision stays.
     /// The job a template makes of the sources and pages of `doc` (L2). The document stays as
-    /// it is; the result has its id and keeps its descriptive data unless a value of the
-    /// template wrote it.
+    /// it is; the result has its id, keeps its descriptive data unless a value of the
+    /// template wrote it, and keeps its sources (with their password references) and its
+    /// pages (deleted ones stay deleted, adjustments and labels stay).
     fn instantiate_template(
         &mut self,
         doc: DocId,
@@ -1511,6 +1530,7 @@ impl Session {
             .map_err(|e| SessionError::Template(e.to_string()))?;
         job.id = old.id;
         keep_meta(&mut job.meta, &template.job.meta, &old.meta);
+        keep_content(&mut job, &old);
         Ok(job)
     }
 
@@ -2441,14 +2461,16 @@ mod tests {
         };
         let (a, b) = (open(&mut s), open(&mut s));
         let source = SourceId(Uuid::from_u128(1));
-        s.secrets.insert((a, source), Secret::new("eins"));
-        s.secrets.insert((b, source), Secret::new("zwei"));
+        s.secrets
+            .insert((a, source, "x".repeat(64)), Secret::new("eins"));
+        s.secrets
+            .insert((b, source, "x".repeat(64)), Secret::new("zwei"));
         s.handle(Request::Close {
             doc: a,
             discard: true,
         })
         .unwrap();
         assert_eq!(s.secrets.len(), 1);
-        assert_eq!(s.secrets[&(b, source)].expose(), "zwei");
+        assert_eq!(s.secrets[&(b, source, "x".repeat(64))].expose(), "zwei");
     }
 }
