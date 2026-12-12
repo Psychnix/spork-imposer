@@ -88,6 +88,8 @@ pub(crate) fn store_with(
 pub(crate) struct Drawn {
     /// The shapes in the order they were added.
     pub shapes: Vec<Shape>,
+    /// The rectangle each of `shapes` is cut at on the screen.
+    clips: Vec<egui::Rect>,
     /// The viewport the side was drawn with.
     viewport: Viewport,
     /// Where the side lies in the world.
@@ -242,11 +244,14 @@ impl<'a> Setup<'a> {
         });
         // The textures of the fonts are not uploaded in a test.
         output.textures_delta.clear();
+        let mut clips = Vec::new();
         for clipped in std::mem::take(&mut output.shapes) {
+            clips.push(clipped.clip_rect);
             shapes.push(clipped.shape);
         }
         Drawn {
             shapes,
+            clips,
             viewport,
             panel,
         }
@@ -268,42 +273,99 @@ impl Drawn {
         self.colours().contains(&colour)
     }
 
+    fn strokes_of(shape: &Shape, colour: Color32, out: &mut Vec<Vec<egui::Pos2>>) {
+        match shape {
+            Shape::Vec(v) => v.iter().for_each(|s| Self::strokes_of(s, colour, out)),
+            Shape::LineSegment { points, stroke } if stroke.color == colour => {
+                out.push(points.to_vec());
+            }
+            Shape::Path(p)
+                if matches!(p.stroke.color, egui::epaint::ColorMode::Solid(c) if c == colour)
+                    && p.fill == Color32::TRANSPARENT =>
+            {
+                out.push(p.points.clone());
+            }
+            _ => {}
+        }
+    }
+
     /// The strokes of `colour`: the points of each line segment and each path.
     pub(crate) fn strokes(&self, colour: Color32) -> Vec<Vec<egui::Pos2>> {
-        fn walk(shape: &Shape, colour: Color32, out: &mut Vec<Vec<egui::Pos2>>) {
-            match shape {
-                Shape::Vec(v) => v.iter().for_each(|s| walk(s, colour, out)),
-                Shape::LineSegment { points, stroke } if stroke.color == colour => {
-                    out.push(points.to_vec());
-                }
-                Shape::Path(p)
-                    if matches!(p.stroke.color, egui::epaint::ColorMode::Solid(c) if c == colour)
-                        && p.fill == Color32::TRANSPARENT =>
-                {
-                    out.push(p.points.clone());
-                }
-                _ => {}
-            }
-        }
         let mut out = Vec::new();
         for shape in &self.shapes {
-            walk(shape, colour, &mut out);
+            Self::strokes_of(shape, colour, &mut out);
         }
         out
     }
 
+    fn polygons_of(shape: &Shape, colour: Color32, out: &mut Vec<Vec<egui::Pos2>>) {
+        match shape {
+            Shape::Vec(v) => v.iter().for_each(|s| Self::polygons_of(s, colour, out)),
+            Shape::Path(p) if p.fill == colour && p.closed => out.push(p.points.clone()),
+            _ => {}
+        }
+    }
+
     /// The polygons filled with `colour` and not stroked: the points of each.
     pub(crate) fn polygons(&self, colour: Color32) -> Vec<Vec<egui::Pos2>> {
-        fn walk(shape: &Shape, colour: Color32, out: &mut Vec<Vec<egui::Pos2>>) {
-            match shape {
-                Shape::Vec(v) => v.iter().for_each(|s| walk(s, colour, out)),
-                Shape::Path(p) if p.fill == colour && p.closed => out.push(p.points.clone()),
-                _ => {}
-            }
-        }
         let mut out = Vec::new();
         for shape in &self.shapes {
-            walk(shape, colour, &mut out);
+            Self::polygons_of(shape, colour, &mut out);
+        }
+        out
+    }
+
+    /// The text shapes of the drawing, whole.
+    pub(crate) fn text_shapes(&self) -> Vec<egui::epaint::TextShape> {
+        let mut out = Vec::new();
+        for shape in &self.shapes {
+            Self::texts_of(shape, &mut out);
+        }
+        out
+    }
+
+    /// The rectangles the text written in `colour` is cut at.
+    pub(crate) fn clipped_texts(&self, colour: Color32) -> Vec<egui::Rect> {
+        let mut out = Vec::new();
+        for (shape, clip) in self.shapes.iter().zip(&self.clips) {
+            let mut found = Vec::new();
+            Self::texts_of(shape, &mut found);
+            out.extend(
+                found
+                    .into_iter()
+                    .filter(|t| t.galley.job.sections[0].format.color == colour)
+                    .map(|_| *clip),
+            );
+        }
+        out
+    }
+
+    fn texts_of(shape: &Shape, out: &mut Vec<egui::epaint::TextShape>) {
+        match shape {
+            Shape::Vec(v) => v.iter().for_each(|s| Self::texts_of(s, out)),
+            Shape::Text(t) => out.push(t.clone()),
+            _ => {}
+        }
+    }
+
+    /// The polygons filled with `colour`, each with the rectangle it is cut at.
+    pub(crate) fn clipped_polygons(&self, colour: Color32) -> Vec<(Vec<egui::Pos2>, egui::Rect)> {
+        let mut out = Vec::new();
+        for (shape, clip) in self.shapes.iter().zip(&self.clips) {
+            let mut found = Vec::new();
+            Self::polygons_of(shape, colour, &mut found);
+            out.extend(found.into_iter().map(|points| (points, *clip)));
+        }
+        out
+    }
+
+    /// The strokes of `colour`, each with the rectangle it is cut at.
+    pub(crate) fn clipped_strokes(&self, colour: Color32) -> Vec<(Vec<egui::Pos2>, egui::Rect)> {
+        let mut out = Vec::new();
+        for (shape, clip) in self.shapes.iter().zip(&self.clips) {
+            let mut found = Vec::new();
+            Self::strokes_of(shape, colour, &mut found);
+            out.extend(found.into_iter().map(|points| (points, *clip)));
         }
         out
     }

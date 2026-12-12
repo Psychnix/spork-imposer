@@ -9,13 +9,13 @@
 //! cut and fold lines, head, creep, folios, badges, guides, selection. Dimensions, handles and
 //! the preview of the core belong to the gestures (M8f, M8g) and come on top.
 
-use egui::epaint::{Mesh, Vertex};
-use egui::{Align2, Color32, FontId, Painter, Pos2, Shape, Stroke};
+use egui::epaint::{Mesh, TextShape, Vertex};
+use egui::{Align2, Color32, FontFamily, FontId, Painter, Pos2, Shape, Stroke};
 use spork_canvas::{Panel, Scene, SlotView, Viewport, ruler};
 use spork_geom::{DecimalStyle, Length, Point, Quadrant, Rect, Side, Transform, Unit};
 use spork_model::common::{Grain, SideLay};
 use spork_model::imposed::{
-    FoldLine, ImposedSheet, Line, MarkGeom, Path, PathSeg, PlacedMark, Placement, Surface,
+    FoldLine, ImposedSheet, Line, MarkGeom, Path, PathSeg, PlacedMark, Placement, Surface, TextRun,
 };
 use spork_model::layout::{GuideOrientation, Layout, SlotKey, WorkStyle};
 use spork_model::marks::{FoldDirection, MarkColor};
@@ -31,6 +31,9 @@ use crate::texts::Texts;
 
 /// Opacity of the back seen through the front (spec 4.3).
 pub const SEE_THROUGH: f32 = 0.35;
+
+/// The smallest size in pixels at which the lines of a text mark are written.
+const MIN_TEXT_PX: f32 = 4.0;
 
 /// What every layer of a window needs.
 #[allow(missing_debug_implementations, reason = "holds the painter")]
@@ -311,6 +314,15 @@ impl Geo<'_> {
     }
 
     fn mark(&self, mark: &PlacedMark) {
+        // The output cuts a mark at its clip, the printable area where the mark reaches beyond
+        // it; the geometry itself is whole.
+        let painter = match mark.clip {
+            Some(clip) => self
+                .ctx
+                .painter
+                .with_clip_rect(self.rect(clip).intersect(self.ctx.painter.clip_rect())),
+            None => self.ctx.painter.clone(),
+        };
         match &mark.geom {
             MarkGeom::Path {
                 path,
@@ -328,10 +340,10 @@ impl Geo<'_> {
                     .max(0.75) as f32;
                 for points in self.flatten(path) {
                     if *fill && points.len() >= 3 {
-                        self.add(Shape::convex_polygon(points.clone(), colour, Stroke::NONE));
+                        painter.add(Shape::convex_polygon(points.clone(), colour, Stroke::NONE));
                     }
                     if stroke.is_some() || !*fill {
-                        self.add(Shape::line(points, Stroke::new(width, colour)));
+                        painter.add(Shape::line(points, Stroke::new(width, colour)));
                     }
                 }
             }
@@ -347,12 +359,62 @@ impl Geo<'_> {
                 // The modules are in the space of the barcode, as the output draws them.
                 for points in self.flatten(&modules.transformed(*ctm)) {
                     if points.len() >= 3 {
-                        self.add(Shape::convex_polygon(points, colour, Stroke::NONE));
+                        painter.add(Shape::convex_polygon(points, colour, Stroke::NONE));
                     }
                 }
             }
-            MarkGeom::Text { .. } | MarkGeom::Form { .. } => {}
+            MarkGeom::Text {
+                runs,
+                font,
+                size,
+                color,
+                ctm,
+            } => {
+                let Some(colour) = self.mark_colour(color) else {
+                    return;
+                };
+                for run in runs.iter().filter(|r| !r.text.is_empty()) {
+                    self.text_run(&painter, run, font, *size, *ctm, colour);
+                }
+            }
+            MarkGeom::Form { .. } => {}
         }
+    }
+
+    /// One line of a text mark, written on its baseline in the size and direction its transform
+    /// gives the text space. The mark names a bundled font; the preview has Inter and JetBrains
+    /// Mono, and Inter (the font of the output by default) for any other.
+    fn text_run(
+        &self,
+        painter: &Painter,
+        run: &TextRun,
+        font: &str,
+        size: f64,
+        ctm: Transform,
+        colour: Color32,
+    ) {
+        let start = self.pos(ctm.apply(run.origin));
+        let along = self.pos(ctm.apply(Point::new(run.origin.x + 1.0, run.origin.y)));
+        let step = along - start;
+        let px = size as f32 * step.length();
+        // A line too small to read is a smudge, and every line costs a layout.
+        if !px.is_finite() || px < MIN_TEXT_PX {
+            return;
+        }
+        let family = if font.eq_ignore_ascii_case("JetBrains Mono") {
+            FontFamily::Monospace
+        } else {
+            FontFamily::Proportional
+        };
+        let galley = painter.layout_no_wrap(run.text.clone(), FontId::new(px, family), colour);
+        // The shape turns about its top left corner; the baseline lies below it.
+        let down = galley.rows.first().map_or(0.0, |row| {
+            row.pos.y + row.row.glyphs.first().map_or(0.0, |g| g.pos.y)
+        });
+        let angle = step.y.atan2(step.x);
+        let (sin, cos) = angle.sin_cos();
+        let top_left = start - egui::vec2(-sin * down, cos * down);
+        painter.add(TextShape::new(top_left, galley, colour).with_angle(angle));
     }
 
     /// A mark colour on the screen; `Registration` is the register colour of the look.
@@ -1487,15 +1549,9 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_barcode_is_drawn_where_its_transform_puts_the_modules() {
-        // The modules are in the space of the barcode; its `ctm` brings them to the sheet.
-        let ctm = Transform::scale(2.0, 3.0)
-            .then(Transform::rotate_cw(30.0))
-            .then(Transform::translate(150.0, 90.0));
-        let modules = Rect::new(0.0, 0.0, 10.0, 6.0);
-        let mut setup = Setup::new("booklet-saddle-16", only(Overlay::Marks));
-        setup.marks = vec![PlacedMark {
+    /// A mark of a test, drawn in black.
+    fn mark_of(geom: MarkGeom, clip: Option<Rect>) -> PlacedMark {
+        PlacedMark {
             origin: spork_model::imposed::MarkOrigin::Tiling {
                 layout: spork_model::LayoutId(uuid::Uuid::from_u128(1)),
             },
@@ -1503,26 +1559,51 @@ mod tests {
             overprint: false,
             above_content: true,
             knockout: None,
-            clip: None,
-            geom: MarkGeom::Barcode {
-                modules: Path::rect(modules),
-                text: Vec::new(),
-                text_size: None,
-                color: MarkColor::Process {
-                    c: 0.0,
-                    m: 0.0,
-                    y: 0.0,
-                    k: 1.0,
-                },
-                ctm,
-            },
+            clip,
+            geom,
             variable: false,
             crop: false,
             bounds: None,
-        }];
-        let drawn = setup.draw();
-        let black = Color32::from_rgb(0, 0, 0);
-        let polygons = drawn.polygons(black);
+        }
+    }
+
+    /// A colour no mark of a recording has, so the marks of a test can be told apart.
+    fn test_ink() -> MarkColor {
+        MarkColor::Process {
+            c: 0.3,
+            m: 0.0,
+            y: 0.7,
+            k: 0.0,
+        }
+    }
+
+    /// `test_ink` on the screen.
+    const TEST_INK: Color32 = Color32::from_rgb(178, 255, 76);
+
+    fn with_marks(marks: Vec<PlacedMark>) -> crate::canvas::testing::Drawn {
+        let mut setup = Setup::new("booklet-saddle-16", only(Overlay::Marks));
+        setup.marks = marks;
+        setup.draw()
+    }
+
+    #[test]
+    fn a_barcode_is_drawn_where_its_transform_puts_the_modules() {
+        // The modules are in the space of the barcode; its `ctm` brings them to the sheet.
+        let ctm = Transform::scale(2.0, 3.0)
+            .then(Transform::rotate_cw(30.0))
+            .then(Transform::translate(150.0, 90.0));
+        let modules = Rect::new(0.0, 0.0, 10.0, 6.0);
+        let drawn = with_marks(vec![mark_of(
+            MarkGeom::Barcode {
+                modules: Path::rect(modules),
+                text: Vec::new(),
+                text_size: None,
+                color: test_ink(),
+                ctm,
+            },
+            None,
+        )]);
+        let polygons = drawn.polygons(TEST_INK);
         assert_eq!(polygons.len(), 1, "{polygons:?}");
         let wanted: Vec<Pos2> = [
             Point::new(modules.x0, modules.y0),
@@ -1540,6 +1621,209 @@ mod tests {
                 polygons[0]
             );
         }
+    }
+
+    #[test]
+    fn a_mark_is_cut_at_the_clip_the_output_cuts_it_at() {
+        // A mark that reaches beyond the printable area keeps its whole geometry; the output
+        // cuts it at the clip of the mark, and so does the preview.
+        let clip = Rect::new(120.0, 100.0, 140.0, 130.0);
+        let marks = vec![
+            mark_of(
+                MarkGeom::Path {
+                    path: Path::rect(Rect::new(100.0, 90.0, 160.0, 140.0)),
+                    stroke: None,
+                    fill: true,
+                    color: test_ink(),
+                },
+                Some(clip),
+            ),
+            mark_of(
+                MarkGeom::Barcode {
+                    modules: Path::rect(Rect::new(0.0, 0.0, 60.0, 50.0)),
+                    text: Vec::new(),
+                    text_size: None,
+                    color: test_ink(),
+                    ctm: Transform::translate(100.0, 90.0),
+                },
+                Some(clip),
+            ),
+            mark_of(
+                MarkGeom::Path {
+                    path: Path(vec![
+                        PathSeg::MoveTo {
+                            to: Point::new(100.0, 90.0),
+                        },
+                        PathSeg::LineTo {
+                            to: Point::new(160.0, 140.0),
+                        },
+                    ]),
+                    stroke: Some(spork_model::imposed::Stroke {
+                        width: 1.0,
+                        dash: Vec::new(),
+                    }),
+                    fill: false,
+                    color: test_ink(),
+                },
+                Some(clip),
+            ),
+        ];
+        let drawn = with_marks(marks);
+        let mut cuts = drawn.clipped_polygons(TEST_INK);
+        cuts.extend(drawn.clipped_strokes(TEST_INK));
+        assert_eq!(cuts.len(), 3, "{cuts:?}");
+        let (a, b) = (
+            drawn.screen(Point::new(clip.x0, clip.y0)),
+            drawn.screen(Point::new(clip.x1, clip.y1)),
+        );
+        let wanted = egui::Rect::from_two_pos(a, b);
+        for (points, cut) in &cuts {
+            assert!(
+                (cut.min - wanted.min).abs().max_elem() < 0.05
+                    && (cut.max - wanted.max).abs().max_elem() < 0.05,
+                "{points:?} is cut at {cut:?}, not at {wanted:?}"
+            );
+        }
+        // A mark without a clip is only cut at the screen.
+        let whole = with_marks(vec![mark_of(
+            MarkGeom::Path {
+                path: Path::rect(Rect::new(100.0, 90.0, 160.0, 140.0)),
+                stroke: None,
+                fill: true,
+                color: test_ink(),
+            },
+            None,
+        )]);
+        let cuts = whole.clipped_polygons(TEST_INK);
+        assert_eq!(cuts.len(), 1);
+        assert!(cuts[0].1.contains_rect(wanted), "{:?}", cuts[0]);
+    }
+
+    #[test]
+    fn a_text_mark_is_written_on_its_baseline_in_the_size_and_direction_of_its_transform() {
+        use spork_model::imposed::TextRun;
+
+        // Large enough to be written at the zoom of the test sheet.
+        let size = 24.0;
+        let text_mark = |ctm: Transform, clip: Option<Rect>| {
+            mark_of(
+                MarkGeom::Text {
+                    runs: vec![
+                        TextRun {
+                            text: "Job 42 \u{2022} Brosch\u{fc}re".into(),
+                            origin: Point::new(3.0, 4.0),
+                        },
+                        TextRun {
+                            text: "second line".into(),
+                            origin: Point::new(3.0, -6.0),
+                        },
+                    ],
+                    font: "Inter".into(),
+                    size,
+                    color: test_ink(),
+                    ctm,
+                },
+                clip,
+            )
+        };
+        // Where the baseline of a text shape starts on the screen: the shape turns about its
+        // top left corner, and the baseline lies below it.
+        let baseline_start = |t: &TextShape| {
+            let row = &t.galley.rows[0];
+            let down = row.pos.y + row.row.glyphs[0].pos.y;
+            let (sin, cos) = t.angle.sin_cos();
+            t.pos + egui::vec2(-sin * down, cos * down)
+        };
+        let ink = |texts: Vec<TextShape>| {
+            texts
+                .into_iter()
+                .filter(|t| t.galley.job.sections[0].format.color == TEST_INK)
+                .collect::<Vec<_>>()
+        };
+
+        // Upright: the lines are where the runs say, in the size of the text on the screen.
+        let ctm = Transform::translate(200.0, 150.0);
+        let drawn = with_marks(vec![text_mark(ctm, None)]);
+        let texts = ink(drawn.text_shapes());
+        assert_eq!(texts.len(), 2, "{:?}", drawn.texts());
+        assert_eq!(texts[0].galley.text(), "Job 42 \u{2022} Brosch\u{fc}re");
+        for (text, origin) in texts
+            .iter()
+            .zip([Point::new(3.0, 4.0), Point::new(3.0, -6.0)])
+        {
+            let wanted = drawn.screen(ctm.apply(origin));
+            let at = baseline_start(text);
+            assert!(
+                at.distance(wanted) < 0.6,
+                "baseline starts at {at:?}, not at {wanted:?}"
+            );
+            assert!(text.angle.abs() < 1e-6, "{}", text.angle);
+        }
+        let font = texts[0].galley.job.sections[0].format.font_id.size;
+        let zoom = drawn.screen(Point::new(1.0, 0.0)).x - drawn.screen(Point::new(0.0, 0.0)).x;
+        assert!(
+            (font - size as f32 * zoom).abs() < 0.01,
+            "{font} is not {size} points at {zoom} pixels each"
+        );
+
+        // Turned a quarter: the text reads upwards, the baseline starts at the turned origin.
+        let turned = Transform::rotate_cw(-90.0).then(Transform::translate(200.0, 150.0));
+        let drawn = with_marks(vec![text_mark(turned, None)]);
+        let texts = ink(drawn.text_shapes());
+        assert_eq!(texts.len(), 2);
+        let (start, along) = (
+            drawn.screen(turned.apply(Point::new(3.0, 4.0))),
+            drawn.screen(turned.apply(Point::new(4.0, 4.0))),
+        );
+        let direction = (along - start).normalized();
+        assert!(
+            (egui::vec2(texts[0].angle.cos(), texts[0].angle.sin()) - direction).length() < 1e-4,
+            "{} does not run along {direction:?}",
+            texts[0].angle
+        );
+        assert!(baseline_start(&texts[0]).distance(start) < 0.6);
+
+        // The output cuts the text at the clip of its mark.
+        let clip = Rect::new(205.0, 140.0, 215.0, 160.0);
+        let drawn = with_marks(vec![text_mark(ctm, Some(clip))]);
+        let texts = ink(drawn.text_shapes());
+        assert_eq!(texts.len(), 2);
+        let wanted = egui::Rect::from_two_pos(
+            drawn.screen(Point::new(clip.x0, clip.y0)),
+            drawn.screen(Point::new(clip.x1, clip.y1)),
+        );
+        let cuts = drawn.clipped_texts(TEST_INK);
+        assert!(
+            cuts.iter()
+                .all(|c| (c.min - wanted.min).abs().max_elem() < 0.05
+                    && (c.max - wanted.max).abs().max_elem() < 0.05),
+            "{cuts:?} are not cut at {wanted:?}"
+        );
+    }
+
+    #[test]
+    fn a_line_of_a_text_mark_too_small_to_read_is_not_written() {
+        use spork_model::imposed::TextRun;
+
+        let drawn = with_marks(vec![mark_of(
+            MarkGeom::Text {
+                runs: vec![TextRun {
+                    text: "tiny".into(),
+                    origin: Point::new(0.0, 0.0),
+                }],
+                font: "Inter".into(),
+                size: 2.0,
+                color: test_ink(),
+                ctm: Transform::translate(200.0, 150.0),
+            },
+            None,
+        )]);
+        assert!(
+            drawn
+                .text_shapes()
+                .iter()
+                .all(|t| t.galley.job.sections[0].format.color != TEST_INK)
+        );
     }
 
     #[test]
