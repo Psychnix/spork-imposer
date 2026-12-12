@@ -324,6 +324,28 @@ impl Drawn {
         out
     }
 
+    /// The solid meshes of `colour` (fills of more than one convex polygon), whole.
+    pub(crate) fn solid_meshes(&self, colour: Color32) -> Vec<egui::epaint::Mesh> {
+        fn walk(shape: &Shape, colour: Color32, out: &mut Vec<egui::epaint::Mesh>) {
+            match shape {
+                Shape::Vec(v) => v.iter().for_each(|s| walk(s, colour, out)),
+                Shape::Mesh(m)
+                    if m.texture_id == egui::TextureId::Managed(0)
+                        && !m.is_empty()
+                        && m.vertices.iter().all(|v| v.color == colour) =>
+                {
+                    out.push(egui::epaint::Mesh::clone(m));
+                }
+                _ => {}
+            }
+        }
+        let mut out = Vec::new();
+        for shape in &self.shapes {
+            walk(shape, colour, &mut out);
+        }
+        out
+    }
+
     /// The rectangles the text written in `colour` is cut at.
     pub(crate) fn clipped_texts(&self, colour: Color32) -> Vec<egui::Rect> {
         let mut out = Vec::new();

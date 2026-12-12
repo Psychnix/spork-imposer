@@ -8,6 +8,7 @@
 pub mod bleed;
 pub mod clip;
 pub mod colours;
+pub mod fill;
 pub mod header;
 pub mod host;
 pub mod navigator;

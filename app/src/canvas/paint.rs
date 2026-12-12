@@ -24,6 +24,7 @@ use spork_model::{Issue, SourceId};
 use super::bleed;
 use super::clip;
 use super::colours::Colours;
+use super::fill;
 use super::window::{Overlay, Overlays};
 use crate::design::tokens::Tokens;
 use crate::render::service::{Drawing, Piece, Status};
@@ -338,11 +339,12 @@ impl Geo<'_> {
                     .map_or(0.5, |s| s.width)
                     .mul_add(f64::from(self.scale()), 0.0)
                     .max(0.75) as f32;
-                for points in self.flatten(path) {
-                    if *fill && points.len() >= 3 {
-                        painter.add(Shape::convex_polygon(points.clone(), colour, Stroke::NONE));
-                    }
-                    if stroke.is_some() || !*fill {
+                let contours = self.flatten(path);
+                if *fill {
+                    painter.extend(fill::shapes(&contours, colour));
+                }
+                if stroke.is_some() || !*fill {
+                    for points in contours {
                         painter.add(Shape::line(points, Stroke::new(width, colour)));
                     }
                 }
@@ -357,11 +359,10 @@ impl Geo<'_> {
                     return;
                 };
                 // The modules are in the space of the barcode, as the output draws them.
-                for points in self.flatten(&modules.transformed(*ctm)) {
-                    if points.len() >= 3 {
-                        painter.add(Shape::convex_polygon(points, colour, Stroke::NONE));
-                    }
-                }
+                painter.extend(fill::shapes(
+                    &self.flatten(&modules.transformed(*ctm)),
+                    colour,
+                ));
             }
             MarkGeom::Text {
                 runs,
@@ -1620,6 +1621,80 @@ mod tests {
                 "{corner:?} is not a corner of {:?}",
                 polygons[0]
             );
+        }
+    }
+
+    /// Whether a point lies in a triangle of one of the meshes.
+    fn covered(meshes: &[Mesh], p: Pos2) -> bool {
+        meshes.iter().any(|mesh| {
+            mesh.indices.chunks(3).any(|t| {
+                let [a, b, c] = [t[0], t[1], t[2]].map(|i| mesh.vertices[i as usize].pos);
+                let side = |u: Pos2, v: Pos2| (v - u).x * (p - u).y - (v - u).y * (p - u).x;
+                let (x, y, z) = (side(a, b), side(b, c), side(c, a));
+                (x >= 0.0 && y >= 0.0 && z >= 0.0) || (x <= 0.0 && y <= 0.0 && z <= 0.0)
+            })
+        })
+    }
+
+    /// A ring as the engine draws one for the finder of a MaxiCode: the outline and, running the
+    /// other way round, the hole in it.
+    fn ring(outer: Rect, hole: Rect) -> Path {
+        let mut segs = Path::rect(outer).0;
+        let [x0, y0, x1, y1] = [hole.x0, hole.y0, hole.x1, hole.y1];
+        segs.extend([
+            PathSeg::MoveTo {
+                to: Point::new(x0, y0),
+            },
+            PathSeg::LineTo {
+                to: Point::new(x0, y1),
+            },
+            PathSeg::LineTo {
+                to: Point::new(x1, y1),
+            },
+            PathSeg::LineTo {
+                to: Point::new(x1, y0),
+            },
+            PathSeg::Close,
+        ]);
+        Path(segs)
+    }
+
+    #[test]
+    fn a_contour_that_runs_the_other_way_round_is_a_hole_in_barcodes_and_filled_paths() {
+        let outer = Rect::new(100.0, 100.0, 200.0, 200.0);
+        let hole = Rect::new(130.0, 130.0, 170.0, 170.0);
+        let ctm = Transform::translate(30.0, 20.0);
+        let marks = vec![
+            mark_of(
+                MarkGeom::Barcode {
+                    modules: ring(outer, hole),
+                    text: Vec::new(),
+                    text_size: None,
+                    color: test_ink(),
+                    ctm: Transform::IDENTITY,
+                },
+                None,
+            ),
+            // The same with a filled path, which the output fills with the same rule.
+            mark_of(
+                MarkGeom::Path {
+                    path: ring(outer, hole).transformed(ctm),
+                    stroke: None,
+                    fill: true,
+                    color: test_ink(),
+                },
+                None,
+            ),
+        ];
+        let drawn = with_marks(marks);
+        let meshes = drawn.solid_meshes(TEST_INK);
+        assert_eq!(meshes.len(), 2, "{} fills", meshes.len());
+        let (barcode, path) = (&meshes[..1], &meshes[1..]);
+        for (meshes, shift) in [(barcode, (0.0, 0.0)), (path, (30.0, 20.0))] {
+            let at = |x: f64, y: f64| drawn.screen(Point::new(x + shift.0, y + shift.1));
+            assert!(covered(meshes, at(110.0, 150.0)), "the ring is filled");
+            assert!(covered(meshes, at(150.0, 110.0)), "the ring is filled");
+            assert!(!covered(meshes, at(150.0, 150.0)), "the hole is open");
         }
     }
 
