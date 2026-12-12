@@ -361,3 +361,86 @@ fn a_further_window_keeps_its_own_state_in_the_file() {
         Overlays::preset(Preset::Standard)
     );
 }
+
+// Review of the several windows (PR #22), round 1.
+
+#[test]
+fn what_a_further_window_showed_is_kept_when_it_is_closed_before_the_document() {
+    let data = tempfile::tempdir().expect("a folder");
+    let (mut h, _probe) = rig_with_data(recording_with_layout("nup-2x2-duplex"), data.path());
+    h.run_steps(8);
+    run(&mut h, "window.new");
+    let key = h.state().second_windows()[0].key();
+    let mut w = window(h.into_state(), key.clone());
+    w.state_mut()
+        .canvases
+        .get_mut(&(Some(key.clone()), DocId(1)))
+        .unwrap()
+        .apply(Change::Preset(Preset::All));
+    w.run_steps(2);
+    let mut h = harness(w.into_state(), wide());
+    h.run_steps(2);
+    // The window goes first, the document after it.
+    h.state_mut().close_window(&key);
+    h.run_steps(2);
+    assert!(
+        !h.state()
+            .canvases
+            .contains_key(&(Some(key.clone()), DocId(1))),
+        "the canvas of a closed window is dropped"
+    );
+    let docs = close_document(&mut h);
+    let file = read(data.path());
+    assert_eq!(
+        overlays_in(&file["canvas"]["window-2"]).len(),
+        Overlay::ALL.len(),
+        "what the window showed is in the file: {file}"
+    );
+
+    // And a window of the same name that opens next time has it.
+    reopen(&mut h, docs);
+    run(&mut h, "window.new");
+    let key = h.state().second_windows()[0].key();
+    assert_eq!(
+        key,
+        WindowKey::Second {
+            doc: DocId(1),
+            number: 2
+        }
+    );
+    let w = window(h.into_state(), key.clone());
+    assert_eq!(
+        canvas_of(&w, &key).view.overlays,
+        Overlays::preset(Preset::All)
+    );
+}
+
+#[test]
+fn what_a_further_window_showed_is_written_when_the_program_ends_after_it_was_closed() {
+    let data = tempfile::tempdir().expect("a folder");
+    let (mut h, _probe) = rig_with_data(recording_with_layout("nup-2x2-duplex"), data.path());
+    h.run_steps(8);
+    run(&mut h, "window.new");
+    let key = h.state().second_windows()[0].key();
+    let mut w = window(h.into_state(), key.clone());
+    w.state_mut()
+        .canvases
+        .get_mut(&(Some(key.clone()), DocId(1)))
+        .unwrap()
+        .apply(Change::Preset(Preset::Minimal));
+    w.run_steps(2);
+    let mut h = harness(w.into_state(), wide());
+    h.run_steps(2);
+    h.state_mut().close_window(&key);
+    h.run_steps(2);
+    h.state_mut().save_workspaces();
+    let file = read(data.path());
+    assert_eq!(
+        overlays_in(&file["canvas"]["window-2"]).len(),
+        Overlay::ALL
+            .iter()
+            .filter(|o| Overlays::preset(Preset::Minimal).contains(**o))
+            .count(),
+        "{file}"
+    );
+}

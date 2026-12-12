@@ -1647,15 +1647,25 @@ impl Gesture {
         if self.is_active() {
             return Vec::new();
         }
-        let side = ctx
+        // What is selected on the sides that are shown moves: with the sides side by side the
+        // selection may be on either of them (or on both), not only on the one drawn last. A
+        // manual layout has the front only.
+        let mut sides: Vec<Side> = ctx
             .arrangement
             .panels
             .iter()
-            .rev()
-            .find(|p| !p.faded)
-            .map_or(Side::Front, |p| p.side);
-        let keys = ctx.selected_slots(side);
-        if keys.is_empty() || (ctx.is_manual() && side != Side::Front) {
+            .filter(|p| !p.faded)
+            .map(|p| p.side)
+            .collect();
+        if sides.is_empty() {
+            sides.push(Side::Front);
+        }
+        let keys: Vec<SlotKey> = sides
+            .into_iter()
+            .filter(|side| !ctx.is_manual() || *side == Side::Front)
+            .flat_map(|side| ctx.selected_slots(side))
+            .collect();
+        if keys.is_empty() {
             return Vec::new();
         }
         if ctx.read_only {

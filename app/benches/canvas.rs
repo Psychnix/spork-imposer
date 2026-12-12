@@ -40,7 +40,8 @@ use std::time::{Duration, Instant};
 
 use egui::{Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, Pos2, TouchPhase, vec2};
 use egui_kittest::Harness;
-use spork_app::canvas::Render;
+use spork_app::canvas::{Overlays, Preset, Render};
+use spork_app::commands::invocation::Invocation;
 use spork_app::commands::keymap::Os;
 use spork_app::design;
 use spork_app::render::pool::{Backend, Process, ProcessError};
@@ -496,13 +497,28 @@ fn ms(d: Duration) -> f64 {
 
 /// Frames until the page images and the first scenes are there.
 fn warm_up(h: &mut Harness<'static, Shell>) {
-    for _ in 0..60 {
+    // The window of the document is there after a few frames; it starts with the standard
+    // overlays, and the budgets are for all of them (grid, grain, creep and the rest).
+    for _ in 0..10 {
+        h.step();
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    let ctx = h.ctx.clone();
+    h.state_mut()
+        .run(&ctx, &Invocation::new("view.overlay_preset.all"));
+    for _ in 0..50 {
         h.step();
         std::thread::sleep(Duration::from_millis(4));
     }
     assert!(
         h.state().canvas.zoom.is_some(),
         "the canvas did not draw the sheet"
+    );
+    // The budgets are for the heaviest sheet: a window that shows less would be a lighter run.
+    assert_eq!(
+        h.state().canvas.view.overlays,
+        Overlays::preset(Preset::All),
+        "the window does not show every overlay"
     );
 }
 

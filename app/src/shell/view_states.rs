@@ -11,7 +11,7 @@
 //! the same file; what is not ours is kept as it was. A file that is missing or cannot be read
 //! gives the defaults, and the next write replaces it.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 
 use serde_json::{Map, Value};
@@ -52,6 +52,8 @@ pub struct ViewStates {
     jobs: BTreeMap<DocId, JobId>,
     /// The files that were read, by document.
     files: BTreeMap<DocId, Map<String, Value>>,
+    /// The documents whose file holds what a closed window showed and that is not written yet.
+    kept: BTreeSet<DocId>,
 }
 
 impl ViewStates {
@@ -78,6 +80,7 @@ impl ViewStates {
             canvases.retain(|(_, d), _| *d != doc);
             self.jobs.remove(&doc);
             self.files.remove(&doc);
+            self.kept.remove(&doc);
         }
         for info in documents {
             self.jobs.insert(info.doc, info.job_id);
@@ -140,15 +143,34 @@ impl ViewStates {
         }))
     }
 
+    /// Notes what the window `scope` of `doc` showed, as it is closed while the document stays
+    /// open: its canvas is dropped with it, so the next write (`save`) could not find it. A
+    /// window of the same name that opens later finds it as well.
+    pub fn keep(&mut self, doc: DocId, scope: Option<&Key>, canvas: &Canvas) {
+        let Some(name) = name_of(scope) else { return };
+        let Ok(value) = serde_json::to_value(Saved::of(canvas)) else {
+            return;
+        };
+        let Some(file) = self.file(doc) else { return };
+        let mut windows = match file.remove(CANVAS) {
+            Some(Value::Object(map)) => map,
+            _ => Map::new(),
+        };
+        windows.insert(name, value);
+        file.insert(CANVAS.to_owned(), Value::Object(windows));
+        self.kept.insert(doc);
+    }
+
     /// Writes the windows of `doc`; the keys of the file that are not the canvas windows stay,
-    /// and so do the windows that were not open in this run.
+    /// and so do the windows that were not open in this run, and the ones that were closed
+    /// (`keep`).
     pub fn save(&mut self, doc: DocId, canvases: &Canvases) {
         let windows: Vec<(String, Saved)> = canvases
             .iter()
             .filter(|((_, d), _)| *d == doc)
             .filter_map(|((scope, _), canvas)| Some((name_of(scope.as_ref())?, Saved::of(canvas))))
             .collect();
-        if windows.is_empty() {
+        if windows.is_empty() && !self.kept.contains(&doc) {
             return;
         }
         let Some(dir) = self.dir.clone() else { return };
@@ -174,6 +196,7 @@ impl ViewStates {
         if let Err(error) = write_atomic(&path, &text) {
             tracing::warn!("{}: {error}", path.display());
         }
+        self.kept.remove(&doc);
     }
 
     /// Writes the files of all open documents (the program ends).
