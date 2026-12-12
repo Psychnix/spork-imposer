@@ -516,3 +516,61 @@ fn nothing_is_dropped_into_a_running_gesture() {
     assert!(assigned(&probe).is_empty());
     DragAndDrop::clear_payload(&h.ctx);
 }
+
+#[test]
+fn files_dropped_on_an_open_menu_do_not_reach_the_sheet() {
+    // A menu lies over the sheet: the file that is dropped on it is not meant for the sheet.
+    let (mut h, probe) = shown("nup-2x2-duplex");
+    let items = vec![slot_item(&h, 0)];
+    select(&mut h, &probe, items);
+    let pos = centre_of_slot(&h, 0);
+    h.event(Event::PointerMoved(pos));
+    h.step();
+    for pressed in [true, false] {
+        h.event(Event::PointerButton {
+            pos,
+            button: PointerButton::Secondary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+        h.step();
+    }
+    h.run_steps(2);
+    assert!(canvas(&h).menu.is_open());
+    probe.clear();
+    let over_the_menu = pos + egui::vec2(12.0, 12.0);
+    h.event(Event::PointerMoved(over_the_menu));
+    h.run_steps(2);
+    drop_files(&mut h, &["/in/a.pdf"]);
+    assert!(started(&probe).is_empty(), "{:?}", started(&probe));
+    assert!(!canvas(&h).drops.files_over(), "no frame is drawn either");
+}
+
+#[test]
+fn files_dropped_on_the_open_field_of_a_dimension_do_not_reach_the_sheet() {
+    let (mut h, probe) = shown("nup-2x2-duplex");
+    h.run_steps(2);
+    let label = canvas(&h)
+        .dimensions
+        .labels()
+        .iter()
+        .find(|l| l.dimension.editable)
+        .expect("an editable dimension")
+        .clone();
+    h.state_mut()
+        .canvases
+        .get_mut(&(None, DocId(1)))
+        .expect("a canvas")
+        .dimensions
+        .open(label.side, label.dimension.kind);
+    h.run_steps(3);
+    assert!(canvas(&h).dimensions.is_editing());
+    probe.clear();
+    // Under the label the field comes up.
+    let over_the_field = label.rect.left_bottom() + egui::vec2(8.0, 10.0);
+    h.event(Event::PointerMoved(over_the_field));
+    h.run_steps(2);
+    drop_files(&mut h, &["/in/a.pdf"]);
+    assert!(started(&probe).is_empty(), "{:?}", started(&probe));
+    assert!(!canvas(&h).drops.files_over());
+}

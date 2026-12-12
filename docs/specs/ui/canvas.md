@@ -172,14 +172,14 @@ Einheit (mm, cm, in, pt; Vorgabe `settings.units`, je Fenster), Anzeige dx, dy, 
 Feld Text (Vorgabe `{job.name}`, Ausdruckssyntax der Markentexte mit Autovervollständigung nach `{`), Schriftgröße in pt (Vorgabe 8), Anker-Referenz wie 6.5.
 
 ## 7. Maße und Inline-Bearbeitung
-- **Was bemaßt wird** (Einblendung `dimensions`): jeder Steg der angezeigten Seite (Breite, mittig im Steg; schmale Stege mit Beschriftung daneben), die vier Ränder zwischen Blockrahmen und Papier (wenn `form_rect` da ist) und bei ausgewählten Nutzen Breite × Höhe des Endformats. Beschriftung in der Anzeigeeinheit (README 3.4), höchstens eine Beschriftung je 40 px; überlappende werden ausgeblendet, die des Hover-Elements bleibt.
+- **Was bemaßt wird** (Einblendung `dimensions`): jeder Steg der angezeigten Seite (Breite, mittig im Steg; schmale Stege mit Beschriftung daneben), die vier Ränder zwischen Blockrahmen und Papier (wenn `form_rect` da ist) und bei ausgewählten Nutzen Breite × Höhe des Endformats. Beschriftung in der Anzeigeeinheit (README 3.4), höchstens eine Beschriftung je 40 px; überlappende werden ausgeblendet, die des Hover-Elements bleibt, und ebenso die, deren Feld ein Befehl öffnen will („Wert bearbeiten“ im Kontextmenü): sie wird auch gesetzt, wenn sie sonst ausgeblendet würde.
 - **Bearbeitbar** ist ein Maß, wenn es einen Befehl dafür gibt; beim Überfahren erscheint ein Stift-Symbol, der Zeiger wird zur Hand mit Stift. Doppelklick (oder `Enter` auf einem fokussierten Maß) öffnet an der Stelle ein `NumberField` (`shell.md` 12) mit dem aktuellen Wert und Einheiten-Mathe („3mm+2“, „0.25in“). `Enter` sendet einen `dispatch` mit `if_revision`, `Esc` verwirft, Fokusverlust bestätigt.
 
 | Maß | Befehl | nicht bearbeitbar, wenn |
 |---|---|---|
 | Steg | wie „Steg ziehen“ (Kern 6.3) mit der eingegebenen Breite, bei verschiedenen Rollen beidseitig (5.3 Nr. 4); Verlaufstext `history-drag-gutter` | Steg ohne Ziel (`gutter-fixed`) |
 | Rand links/rechts/unten/oben | `/alignment` = `offset`; links: `offset.x = paper.x0 + m − printable.x0`, rechts: `offset.x = paper.x1 − m − Blockbreite − printable.x0`, unten/oben entsprechend in y; die andere Achse bleibt aus dem aktuellen `form_rect`; `history-move-block` | Block nicht verschiebbar (Kern 8.2 „Block ziehen“) |
-| Nutzengröße | freie Montage: `trim_rect` mit fester linker unterer Ecke, `/generator/slots/<i>`, `history-transform-slot`; Raster, n-fach, Schneiden und Stapeln: `/generator/slot_size/w` bzw. `/h` | Signatur (Größe aus dem Endformat), Sammelform, Kacheln, gedrehte Nutzen der freien Montage |
+| Nutzengröße | freie Montage: `trim_rect` mit fester linker unterer Ecke, `/generator/slots/<i>`, `history-transform-slot`; Raster, n-fach, Schneiden und Stapeln: `/generator/slot_size/w` bzw. `/h`; setzt der Override eines Nutzens eine Vierteldrehung, ersetzt sie die Drehung des Generators und die gezeigte Breite ist das andere Feld (bei der freien Montage die andere Seite des Rechtecks) | Signatur (Größe aus dem Endformat), Sammelform, Kacheln, gedrehte Nutzen der freien Montage, Nutzen mit einem Override um einen freien Winkel (die Fläche zeigt das Hüllrechteck, kein Feld hält es) |
 - Ein ungültiger Wert (negativ, Ausdruck nicht lesbar) bleibt als Entwurf mit rotem Rahmen und Text unter dem Feld; gesendet wird nichts.
 
 ## 8. Hover-Karte

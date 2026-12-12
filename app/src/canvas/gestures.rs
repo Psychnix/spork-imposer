@@ -178,6 +178,15 @@ pub fn modifiers(m: egui::Modifiers) -> Modifiers {
     }
 }
 
+/// Says whether the surface of `ui` owns the pointer at a point of the screen. Something that
+/// lies over it (the list of a drop-down, a window, a menu, a field) takes the pointer where it
+/// is, and what happens there is not meant for the sheet.
+pub(super) fn owns_pointer(ui: &Ui) -> impl Fn(Pos2) -> bool + use<> {
+    let layer = ui.layer_id();
+    let ctx = ui.ctx().clone();
+    move |pos: Pos2| ctx.layer_id_at(pos).is_none_or(|top| top == layer)
+}
+
 impl Input {
     /// Reads the frame. `area` is the surface on the screen and `full` the surface with its
     /// rulers; a press counts only where `free` says the pointer is not over something that lies
@@ -189,9 +198,7 @@ impl Input {
         // Something that lies over the surface (the list of a drop-down, a window) owns the
         // pointer where it is: a press there is not meant for the sheet. The release of a
         // gesture that is running is not asked for this.
-        let layer = ui.layer_id();
-        let ctx = ui.ctx().clone();
-        let mine = move |pos: Pos2| ctx.layer_id_at(pos).is_none_or(|top| top == layer);
+        let mine = owns_pointer(ui);
         let (events, hover, mods, escape, time, space) = ui.input(|i| {
             (
                 i.events.clone(),

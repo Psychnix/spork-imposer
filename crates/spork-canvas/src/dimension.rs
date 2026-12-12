@@ -67,8 +67,9 @@ pub struct Dimension {
 
 /// The field of a generator that holds the size a slot shows.
 enum Field {
-    /// The definition of a slot of free montage.
-    Manual(usize),
+    /// The definition of a slot of free montage; `true` where the slot is turned a quarter and
+    /// shows the other side of its rectangle as its width.
+    Manual(usize, bool),
     /// `/generator/slot_size/<w|h>`.
     Size(&'static str),
 }
@@ -82,13 +83,28 @@ fn swaps(turn: Quadrant) -> bool {
 /// of the generator sets it alone: signatures take the size from the final format, ganged and
 /// tiled forms have their own, free montage has no field for a turned slot, and a column or
 /// row that has a width or height of its own has no say from the slot size.
+///
+/// The override of a slot can turn it: a quarter turn replaces the rotation of the generator and
+/// swaps what is shown (so the width is the other field), and a free angle shows the bounding box
+/// of the turned slot, which no field holds.
 fn slot_field(ctx: &Context<'_>, side: Side, slot: &SlotView, width: bool) -> Option<Field> {
+    let turned_by_override = match ctx
+        .layout
+        .overrides
+        .iter()
+        .find(|o| o.slot == slot.key)
+        .and_then(|o| o.rotation)
+    {
+        Some(Rotation::Free(_)) => return None,
+        Some(Rotation::Quadrant(turn)) => Some(turn),
+        None => None,
+    };
     match &ctx.layout.generator {
         Generator::Manual { slots } => {
             let index = usize::try_from(slot.key.index).ok()?;
             let def = slots.get(index)?;
             (side == Side::Front && def.rotation == Rotation::Quadrant(Quadrant::R0))
-                .then_some(Field::Manual(index))
+                .then_some(Field::Manual(index, turned_by_override.is_some_and(swaps)))
         }
         Generator::StepRepeat {
             slot_size,
@@ -101,10 +117,11 @@ fn slot_field(ctx: &Context<'_>, side: Side, slot: &SlotView, width: bool) -> Op
                 return None;
             }
             let (w, h) = (slot_size.w.to_pt(), slot_size.h.to_pt());
-            let turned = match rotation {
-                SlotRotation::Fixed { rotation } => swaps(*rotation),
+            let turned = match (turned_by_override, rotation) {
+                (Some(turn), _) => swaps(turn),
+                (None, SlotRotation::Fixed { rotation }) => swaps(*rotation),
                 // The rotation of the slot is not in the generator: it shows in the size.
-                _ => {
+                (None, _) => {
                     if (w - h).abs() <= 2.0 * NEAR {
                         return None;
                     }
@@ -121,7 +138,8 @@ fn slot_field(ctx: &Context<'_>, side: Side, slot: &SlotView, width: bool) -> Op
             Some(Field::Size(if width != turned { "w" } else { "h" }))
         }
         Generator::CutStack { .. } | Generator::NUpSequential { .. } => {
-            Some(Field::Size(if width { "w" } else { "h" }))
+            let turned = turned_by_override.is_some_and(swaps);
+            Some(Field::Size(if width != turned { "w" } else { "h" }))
         }
         _ => None,
     }
@@ -284,10 +302,10 @@ pub fn command(
             let width = matches!(kind, Kind::Width(_));
             let slot = scene.slot(key)?;
             let command = match slot_field(ctx, side, slot, width)? {
-                Field::Manual(index) => {
+                Field::Manual(index, turned) => {
                     let mut def = ctx.manual_slots().get(index)?.clone();
                     // The lower left corner stays where it is.
-                    if width {
+                    if width != turned {
                         def.trim_rect.x1 =
                             Length::from_pt_in(def.trim_rect.x0.to_pt() + value, ctx.unit());
                     } else {

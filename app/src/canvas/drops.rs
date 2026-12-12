@@ -21,7 +21,7 @@ use spork_model::marks::MarkDefRef;
 use spork_model::{AssetKind, AssetRef, MarkId};
 use spork_session::{TaskSpec, Tool};
 
-use super::gestures::Frame;
+use super::gestures::{Frame, owns_pointer};
 use super::header::{Asks, AssetDrop};
 use super::paint::Ctx;
 use super::window::Tools;
@@ -111,9 +111,10 @@ impl State {
             )
         });
         // Only what ends over the surface itself is a drop on the sheet: not over the rulers,
-        // and not over what lies on top of it.
+        // and not over what lies on top of it (the navigator, a menu, the field of a dimension).
+        let mine = owns_pointer(f.ui);
         let at = pointer
-            .filter(|p| f.free && !busy && f.area.contains(*p))
+            .filter(|p| f.free && !busy && f.area.contains(*p) && mine(*p))
             .map(|p| {
                 ScreenPoint::new(f64::from(p.x - f.area.min.x), f64::from(p.y - f.area.min.y))
             });

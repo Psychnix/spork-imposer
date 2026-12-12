@@ -286,3 +286,52 @@ fn the_switch_of_the_overlay_hides_the_labels() {
     h.run_steps(2);
     assert!(labels(&h).is_empty());
 }
+
+#[test]
+fn a_dimension_asked_for_by_a_menu_opens_even_when_its_label_was_left_out_for_room() {
+    let (mut h, _probe) = shown("cards-step-repeat");
+    // Zoomed far out the labels crowd each other and only some of them are placed.
+    {
+        let canvas = h
+            .state_mut()
+            .canvases
+            .get_mut(&(None, DocId(1)))
+            .expect("a canvas");
+        canvas.viewport.as_mut().expect("a viewport").zoom *= 0.2;
+    }
+    h.run_steps(3);
+    let side = spork_geom::Side::Front;
+    let gutters = canvas(&h)
+        .scenes
+        .scene(side)
+        .expect("a scene")
+        .gutters
+        .len();
+    let kept = labels(&h);
+    let left_out: Vec<Kind> = (0..gutters)
+        .map(Kind::Gutter)
+        .filter(|kind| !kept.iter().any(|l| l.dimension.kind == *kind))
+        .collect();
+    assert!(
+        !left_out.is_empty(),
+        "the zoom leaves some labels out: {kept:?}"
+    );
+    for kind in left_out {
+        h.state_mut()
+            .canvases
+            .get_mut(&(None, DocId(1)))
+            .expect("a canvas")
+            .dimensions
+            .open(side, kind);
+        h.run_steps(2);
+        assert_eq!(
+            canvas(&h).dimensions.editing(),
+            Some((side, kind)),
+            "the field of a dimension that a menu asked for opens"
+        );
+        // Close it again for the next one.
+        h.key_press(Key::Escape);
+        h.run_steps(2);
+        assert!(!canvas(&h).dimensions.is_editing());
+    }
+}

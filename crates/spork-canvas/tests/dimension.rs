@@ -9,7 +9,9 @@ use spork_canvas::dimension::{Dimension, Edge, Kind, dimensions, edit};
 use spork_canvas::gesture::{Effect, Hint};
 use spork_geom::{Length, Side};
 use spork_model::common::Count;
-use spork_model::layout::{Generator, GuideOrientation, SlotKey, SlotRotation, WorkStyle};
+use spork_model::layout::{
+    Generator, GuideOrientation, SlotKey, SlotOverride, SlotRotation, WorkStyle,
+};
 use spork_session::{Command, Request, SelectionItem};
 use support::common::MM;
 use support::{Fixture, grid_2x2, manual_row, sig_16};
@@ -366,4 +368,117 @@ fn a_signature_takes_the_size_of_its_slots_from_the_final_format() {
     select(&mut f, &[0]);
     assert!(!find(&f, Kind::Width(key(0))).editable);
     assert!(!find(&f, Kind::Height(key(0))).editable);
+}
+
+fn turn_slot(job: &mut support::common::TestJob, index: u32, rotation: spork_geom::Rotation) {
+    job.last_layout().overrides.push(SlotOverride {
+        slot: key(index),
+        offset: Default::default(),
+        rotation: Some(rotation),
+        hidden: false,
+    });
+}
+
+#[test]
+fn a_grid_slot_that_an_override_turned_a_quarter_edits_the_field_its_shown_width_comes_from() {
+    // The generator does not turn the slots, the override of slot 0 does: the width that is
+    // shown is the height of the slot size.
+    let mut t = grid_2x2();
+    turn_slot(
+        &mut t,
+        0,
+        spork_geom::Rotation::Quadrant(spork_geom::Quadrant::R90),
+    );
+    let mut f = Fixture::new(t);
+    select(&mut f, &[0, 1]);
+    let shown = find(&f, Kind::Width(key(0)));
+    assert!((shown.value - mm(148.0)).abs() < 0.01, "{shown:?}");
+    let out = edit(&f.ctx(), Side::Front, Kind::Width(key(0)), mm(150.0));
+    assert_eq!(
+        set(&the_step(&out, "history-transform-slot")).0,
+        "/generator/slot_size/h"
+    );
+    let out = edit(&f.ctx(), Side::Front, Kind::Height(key(0)), mm(100.0));
+    assert_eq!(
+        set(&the_step(&out, "history-transform-slot")).0,
+        "/generator/slot_size/w"
+    );
+    // The slot next to it is not turned and keeps its fields.
+    let out = edit(&f.ctx(), Side::Front, Kind::Width(key(1)), mm(100.0));
+    assert_eq!(
+        set(&the_step(&out, "history-transform-slot")).0,
+        "/generator/slot_size/w"
+    );
+}
+
+#[test]
+fn a_quarter_turn_override_on_a_slot_of_a_turned_grid_turns_it_back() {
+    // The override replaces the rotation of the generator: slot 0 stands upright again.
+    let mut t = grid_2x2();
+    if let Generator::StepRepeat { rotation, .. } = &mut t.last_layout().generator {
+        *rotation = SlotRotation::Fixed {
+            rotation: spork_geom::Quadrant::R90,
+        };
+    }
+    turn_slot(
+        &mut t,
+        0,
+        spork_geom::Rotation::Quadrant(spork_geom::Quadrant::R0),
+    );
+    let mut f = Fixture::new(t);
+    select(&mut f, &[0, 1]);
+    let out = edit(&f.ctx(), Side::Front, Kind::Width(key(0)), mm(100.0));
+    assert_eq!(
+        set(&the_step(&out, "history-transform-slot")).0,
+        "/generator/slot_size/w"
+    );
+    let out = edit(&f.ctx(), Side::Front, Kind::Width(key(1)), mm(150.0));
+    assert_eq!(
+        set(&the_step(&out, "history-transform-slot")).0,
+        "/generator/slot_size/h"
+    );
+}
+
+#[test]
+fn a_slot_of_free_montage_that_an_override_turned_writes_the_other_side_of_its_rectangle() {
+    let mut t = manual_row();
+    turn_slot(
+        &mut t,
+        1,
+        spork_geom::Rotation::Quadrant(spork_geom::Quadrant::R90),
+    );
+    let mut f = Fixture::new(t);
+    select(&mut f, &[1]);
+    // 90 × 50 mm turned about its centre: 50 wide and 90 high on the sheet.
+    let shown = find(&f, Kind::Width(key(1)));
+    assert!((shown.value - mm(50.0)).abs() < 0.01, "{shown:?}");
+    let out = edit(&f.ctx(), Side::Front, Kind::Width(key(1)), mm(55.0));
+    let command = the_step(&out, "history-transform-slot");
+    let (pointer, value) = set(&command);
+    assert_eq!(pointer, "/generator/slots/1");
+    // The height of the rectangle grows; its width stays.
+    assert!((length_of(&value["trim_rect"]["y1"]) - mm(65.0)).abs() < 0.01);
+    assert!((length_of(&value["trim_rect"]["x1"]) - mm(200.0)).abs() < 0.01);
+}
+
+#[test]
+fn a_slot_that_an_override_turned_by_a_free_angle_has_no_size_to_type() {
+    // The scene holds the bounding box of the turned slot: no field of the generator is it.
+    let mut t = grid_2x2();
+    turn_slot(&mut t, 0, spork_geom::Rotation::Free(30.0));
+    let mut f = Fixture::new(t);
+    select(&mut f, &[0, 1]);
+    assert!(!find(&f, Kind::Width(key(0))).editable);
+    assert!(!find(&f, Kind::Height(key(0))).editable);
+    assert!(find(&f, Kind::Width(key(1))).editable);
+    assert_eq!(
+        edit(&f.ctx(), Side::Front, Kind::Width(key(0)), mm(100.0)),
+        vec![Effect::Hint(Hint::Failed)]
+    );
+
+    let mut t = manual_row();
+    turn_slot(&mut t, 1, spork_geom::Rotation::Free(30.0));
+    let mut f = Fixture::new(t);
+    select(&mut f, &[1]);
+    assert!(!find(&f, Kind::Width(key(1))).editable);
 }

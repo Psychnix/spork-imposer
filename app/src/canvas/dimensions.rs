@@ -167,10 +167,10 @@ impl State {
         let unit = unit_of(f.env.settings.units);
         let style = style_of(f.env.texts);
         let hover = input.hover.map(|p| screen(f.area, p));
-        let found = self.place(f, ctx, unit, style, hover);
-        self.labels = found;
         // A dimension a command asked for, or a double click on a label that can be typed into.
         let wanted = self.wanted.take();
+        let found = self.place(f, ctx, unit, style, hover, wanted);
+        self.labels = found;
         let click = f.ui.input(|i| {
             i.pointer
                 .primary_clicked()
@@ -223,7 +223,9 @@ impl State {
         self.run_editor(f, ctx, unit, style, input)
     }
 
-    /// The labels of the sides that are shown, the ones that fit.
+    /// The labels of the sides that are shown, the ones that fit. The one a command asked for
+    /// (`wanted`) is placed whether it fits or not: its field has to open where the command
+    /// pointed to it.
     fn place(
         &self,
         f: &Frame<'_>,
@@ -231,10 +233,11 @@ impl State {
         unit: Unit,
         style: DecimalStyle,
         hover: Option<Pos2>,
+        wanted: Option<(Side, Kind)>,
     ) -> Vec<Label> {
         let painter = f.ui.painter();
         let colour = f.env.tokens.text_primary;
-        let mut all: Vec<(bool, Label)> = Vec::new();
+        let mut all: Vec<((bool, bool), Label)> = Vec::new();
         for panel in f.arrangement.panels.iter().filter(|p| !p.faded) {
             for dimension in dimension::dimensions(ctx, panel.side) {
                 let line = [
@@ -244,10 +247,12 @@ impl State {
                 // Nothing of it on the surface. A gutter of no width stays: it is the one a
                 // value is typed into first.
                 let span = line[0].distance(line[1]);
-                if !f
-                    .area
-                    .expand(40.0)
-                    .intersects(Rect::from_two_pos(line[0], line[1]))
+                let asked = wanted == Some((panel.side, dimension.kind));
+                if !asked
+                    && !f
+                        .area
+                        .expand(40.0)
+                        .intersects(Rect::from_two_pos(line[0], line[1]))
                 {
                     continue;
                 }
@@ -278,7 +283,7 @@ impl State {
                 });
                 let over = hover.is_some_and(|h| rect.contains(h));
                 all.push((
-                    near,
+                    (asked, near),
                     Label {
                         dimension,
                         side: panel.side,
@@ -291,15 +296,16 @@ impl State {
                 ));
             }
         }
-        // The one the pointer is at stays; then the order the core lists them in.
-        all.sort_by_key(|(near, _)| !near);
+        // The one a command asked for and the one the pointer is at stay; then the order the core
+        // lists them in.
+        all.sort_by_key(|(rank, _)| (!rank.0, !rank.1));
         let mut kept: Vec<Label> = Vec::new();
-        for (_, label) in all {
+        for ((asked, _), label) in all {
             let fits = kept.iter().all(|k| {
                 k.rect.center().distance(label.rect.center()) >= SPACING_PX
                     && !k.rect.expand(2.0).intersects(label.rect)
             });
-            if fits {
+            if asked || fits {
                 kept.push(label);
             }
         }
