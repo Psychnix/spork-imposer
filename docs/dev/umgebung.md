@@ -47,6 +47,11 @@ cargo xtask gen-fixtures --only book-1024
 cargo nextest run -p spork-cli -p spork-render-worker --run-ignored only -E 'test(/^measure_/)' --no-capture
 ```
 
+Der Canvas-Benchmark (Pan, Zoom, Bildlauf der Übersicht, `dispatch` bis Bild; 64 Nutzen, 200 Marken) ist ein eigenes Programm und prüft seine Budgets selbst; ein Wert über dem Budget beendet es mit Fehler:
+```bash
+cargo bench -p spork-app --bench canvas --profile measure
+```
+
 Der Beispielsatz für Abnahmepunkt 2 entsteht nur auf Aufruf. Er enthält ein ausgeschossenes PDF je Funktion von M5, eine `LIESMICH.md` mit Prüfhinweisen und liegt danach in `target/tmp/beispiele-m5/`:
 ```bash
 cargo xtask gen-fixtures

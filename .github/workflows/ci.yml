@@ -184,6 +184,19 @@ jobs:
             grep -A1 '^engine,' measure-engine.log || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Canvas budgets (pan, zoom, overview scroll, dispatch to frame; 64 slots, 200 marks)
+        if: needs.changes.outputs.code == 'true'
+        run: |
+          # The figures go to the summary also when one is over its budget (the step then fails).
+          status=0
+          cargo bench --locked -p spork-app --bench canvas --profile measure 2>&1 | tee measure-canvas.log || status=$?
+          {
+            echo "### Canvas ${{ matrix.os }}"
+            echo '```'
+            grep -E '^(pan|zoom|overview|dispatch|canvas)' measure-canvas.log || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit $status
       - name: Upload spike PDFs
         if: needs.changes.outputs.code == 'true'
         uses: actions/upload-artifact@v4

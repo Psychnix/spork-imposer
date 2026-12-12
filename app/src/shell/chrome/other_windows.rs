@@ -204,7 +204,10 @@ impl Shell {
         let mut menus_changed = false;
         {
             let doc = self.active;
-            let canvas = doc.map(|doc| self.canvases.entry((self.scope.clone(), doc)).or_default());
+            let canvas = doc.map(|doc| {
+                self.view_states
+                    .canvas(&mut self.canvases, &self.scope, doc)
+            });
             let mut host = Host {
                 canvas,
                 doc,
@@ -298,7 +301,9 @@ impl Shell {
         let id = layout.id.clone();
         let mut menus_changed = false;
         let actions = {
-            let canvas = self.canvases.entry((self.scope.clone(), doc)).or_default();
+            let canvas = self
+                .view_states
+                .canvas(&mut self.canvases, &self.scope, doc);
             let mut host = Host {
                 canvas: Some(canvas),
                 doc: Some(doc),
@@ -500,10 +505,17 @@ impl Shell {
             .collect();
         for key in gone {
             // A document that is gone took its transactions with it.
-            if docs.contains(&key.1) {
+            let open = docs.contains(&key.1);
+            if open {
                 self.retire_gestures(&key);
             }
-            self.canvases.remove(&key);
+            // A window that closes while its document stays leaves what it showed in the state
+            // of the document (a document that closes wrote it before: `follow`).
+            if let Some(canvas) = self.canvases.remove(&key)
+                && open
+            {
+                self.view_states.keep(key.1, key.0.as_ref(), &canvas);
+            }
         }
     }
 

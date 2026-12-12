@@ -89,6 +89,12 @@ pub fn config_dir() -> Option<PathBuf> {
     })
 }
 
+/// The data folder of this system.
+#[must_use]
+pub fn data_dir() -> Option<PathBuf> {
+    resolve(Family::current(), Kind::Data, |name| std::env::var_os(name))
+}
+
 /// The cache folder of this system.
 #[must_use]
 pub fn cache_dir() -> Option<PathBuf> {

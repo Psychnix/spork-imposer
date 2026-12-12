@@ -255,7 +255,7 @@ impl egui::DroppedFile for File {
     }
 }
 
-fn drop_files(h: &mut Harness<'static, Shell>, paths: &[&str]) {
+pub(super) fn drop_files(h: &mut Harness<'static, Shell>, paths: &[&str]) {
     let raw = h.input_mut();
     raw.dropped_files = paths
         .iter()

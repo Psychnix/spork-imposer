@@ -173,7 +173,7 @@ fn enabled(h: &Harness<'static, Shell>, id: &str) -> Option<bool> {
 }
 
 /// The selections the log asked for.
-fn selections(probe: &Probe) -> Vec<(Vec<SelectionItem>, SelectMode)> {
+pub(super) fn selections(probe: &Probe) -> Vec<(Vec<SelectionItem>, SelectMode)> {
     probe
         .requests()
         .into_iter()

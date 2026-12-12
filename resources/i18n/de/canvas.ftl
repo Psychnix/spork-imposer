@@ -15,6 +15,7 @@ canvas-hint-zoom = Klicken vergrößert, Alt+Klicken verkleinert, Aufziehen pass
 canvas-hint-measure = Ziehen misst Abstand und Winkel
 canvas-hint-assign = Nutzen auf Nutzen ziehen tauscht die Seiten
 canvas-hint-assign-impossible = In diesem Layout lassen sich Seiten nicht zuweisen
+canvas-hint-read-only = Der Auftrag ist schreibgeschützt – es wird nichts geändert
 canvas-hint-grid = Griff ziehen fügt Spalten oder Zeilen hinzu oder entfernt sie
 canvas-hint-stale = Der Auftrag hat sich geändert; die Geste wurde abgebrochen
 canvas-hint-failed = Der letzte Wert ist ungültig und wurde nicht übernommen
@@ -182,3 +183,15 @@ canvas-menu-units = Einheit
 
 # Ablegen auf dem Bogen (`ui/canvas` 11)
 canvas-drop-files = Dateien ablegen, um sie dem Auftrag hinzuzufügen
+
+# Zugriffsbaum und Tastatur der Fläche (`ui/canvas` 14)
+canvas-access-surface = Bogen { $sheet } von { $total }, { $side }, { $caption }
+canvas-access-surface-unplaced = { $side }, { $caption }
+canvas-access-slot = Nutzen { $slot }
+canvas-access-page = Seite { $folio }
+canvas-access-blank = leer
+canvas-access-source = { $file } Seite { $page }
+canvas-access-sheet = Bogen { $sheet } { $side }
+canvas-access-mark = Marke: { $name }
+canvas-access-dimensions = Maße
+canvas-access-dimension = { $name }: { $value }

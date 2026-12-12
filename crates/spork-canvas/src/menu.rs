@@ -69,6 +69,40 @@ pub fn open(ctx: &Context<'_>, at: ScreenPoint) -> Opened {
     }
 }
 
+/// The menu of an item that is named and not looked for: the keyboard opens the menu of the slot
+/// or mark that has the focus, and a guide that crosses its middle, or a slot that lies over it,
+/// must not take its place the way it takes the pointer. A mark that is not drawn, or an item
+/// that is not on the sheet any more, opens nothing.
+#[must_use]
+pub fn open_item(ctx: &Context<'_>, side: Side, item: ItemId) -> Opened {
+    let Some(scene) = ctx.scene(side) else {
+        return nothing(side);
+    };
+    let there = match item {
+        ItemId::Slot(key) => scene.slots.iter().any(|slot| slot.key == key),
+        ItemId::Mark(index) => ctx.marks_shown && scene.marks.iter().any(|m| m.index == index),
+        _ => false,
+    };
+    if !there {
+        return nothing(side);
+    }
+    let wanted = selection_item(ctx, scene, item);
+    let select = wanted.filter(|it| !ctx.selection.contains(it));
+    let effects = select
+        .iter()
+        .map(|it| ctx.select(vec![*it], SelectMode::Replace))
+        .collect();
+    Opened {
+        side,
+        item,
+        select,
+        effects,
+        // A slot and a mark offer no dimension to type into.
+        value: None,
+        movable: ctx.block_movable(side),
+    }
+}
+
 fn nothing(side: Side) -> Opened {
     Opened {
         side,

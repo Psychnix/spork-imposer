@@ -12,6 +12,11 @@ publish.workspace = true
 name = "spork-gallery"
 path = "gallery/main.rs"
 
+[[bench]]
+name = "canvas"
+path = "benches/canvas.rs"
+harness = false
+
 [dependencies]
 spork-engine = { path = "../crates/spork-engine" }
 spork-session = { path = "../crates/spork-session" }

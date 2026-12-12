@@ -540,8 +540,9 @@ fn the_card_over_a_slot_and_over_a_mark() {
     assert!(h.state().canvas.card.is_shown());
     // A new area is measured in its first frame and shows in the next.
     h.run_steps(2);
-    use egui_kittest::kittest::Queryable;
-    assert!(h.query_by_label_contains("Nutzen 2").is_some());
+    use egui_kittest::kittest::{NodeT, Queryable};
+    // (The node of the slot in the accessibility tree is named "Nutzen 2, …".)
+    assert!(h.query_by_label_contains("Nutzen 2 \u{b7}").is_some());
     check(&mut h, "card-slot", false);
     // A mark has a short card: what it is and what it hangs on.
     let mut h = harness("marks-custom", nothing, true);
@@ -571,6 +572,12 @@ fn the_card_over_a_slot_and_over_a_mark() {
     assert!(h.state().canvas.card.is_shown());
     h.run_steps(2);
     let first = h.state().canvas.card.lines()[0].text.clone();
-    assert!(h.query_by_label(&first).is_some(), "{first}");
+    // The mark has a node in the accessibility tree that may be named alike: the card is the
+    // one that is a text.
+    assert!(
+        h.query_all_by_label(&first)
+            .any(|node| node.accesskit_node().role() == egui::accesskit::Role::Label),
+        "{first}"
+    );
     check(&mut h, "card-mark", false);
 }

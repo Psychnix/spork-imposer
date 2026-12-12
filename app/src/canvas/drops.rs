@@ -13,7 +13,7 @@ use std::path::Path;
 
 use egui::{Align2, CursorIcon, DragAndDrop, FontId, Stroke, StrokeKind};
 use serde_json::{Map, json};
-use spork_canvas::gesture::{Context, Effect, Gesture, Preview};
+use spork_canvas::gesture::{Context, Effect, Gesture, Hint, Preview};
 use spork_canvas::payload::DragPayload;
 use spork_canvas::place;
 use spork_canvas::viewport::ScreenPoint;
@@ -119,17 +119,20 @@ impl State {
                 ScreenPoint::new(f64::from(p.x - f.area.min.x), f64::from(p.y - f.area.min.y))
             });
         self.files_over = hovered > 0 && at.is_some();
+        let mut out = Vec::new();
         if at.is_some() {
-            files(ctx, &dropped, asks);
+            out.extend(files(ctx, &dropped, asks));
         }
         let carried = DragAndDrop::payload::<DragPayload>(f.ui.ctx());
         let (Some(payload), Some(at)) = (carried, at) else {
-            return self.unmark();
+            out.extend(self.unmark());
+            return out;
         };
-        match payload.as_ref() {
+        out.extend(match payload.as_ref() {
             DragPayload::Pages(pages) => self.pages(f, ctx, pages, at, released),
             DragPayload::Asset(asset) => self.asset(f, ctx, tools, asset, at, released, asks),
-        }
+        });
+        out
     }
 
     /// Takes the preview of the targets down when it is up.
@@ -220,6 +223,11 @@ impl State {
             return out;
         }
         DragAndDrop::clear_payload(f.ui.ctx());
+        // Nothing of the library is put into a job that is read-only.
+        if ctx.read_only && asset.kind != AssetKind::MarkDef {
+            out.push(Effect::Hint(Hint::ReadOnly));
+            return out;
+        }
         match asset.kind {
             // A mark definition goes where it is dropped, as a click of the tool Mark would.
             AssetKind::MarkDef => out.extend(place::click_mark(
@@ -248,13 +256,16 @@ impl State {
 /// are added to the job with the first part of the layout (`add_sources`). The task puts the
 /// pages in a part only when it is told which, and only the pages of a part reach the
 /// imposition of a layout; a layout without parts leaves them in the pool of the job.
-fn files(ctx: &Context<'_>, paths: &[String], asks: &mut Asks) {
+fn files(ctx: &Context<'_>, paths: &[String], asks: &mut Asks) -> Vec<Effect> {
     let sources: Vec<String> = paths
         .iter()
         .filter(|path| FileKind::of(path) == FileKind::Source)
         .cloned()
         .collect();
-    if !sources.is_empty() {
+    let mut out = Vec::new();
+    if !sources.is_empty() && ctx.read_only {
+        out.push(Effect::Hint(Hint::ReadOnly));
+    } else if !sources.is_empty() {
         asks.tasks.push(TaskSpec::AddSources {
             doc: ctx.doc,
             files: sources,
@@ -269,6 +280,7 @@ fn files(ctx: &Context<'_>, paths: &[String], asks: &mut Asks) {
         asks.calls
             .push(Invocation::with("file.open", json!({ "path": path })));
     }
+    out
 }
 
 /// The frame and the words over the surface while files are held over it.

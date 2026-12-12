@@ -2185,3 +2185,68 @@ fn a_guide_that_is_not_drawn_does_not_take_the_press_from_the_slot_under_it() {
         "{sent:?}"
     );
 }
+
+// Review of the keyboard route (PR #22), round 1.
+
+/// The slot `index` of the scene of `side` as the selection holds it.
+fn selected(f: &Fixture, side: Side, index: usize) -> SelectionItem {
+    let scene = f
+        .scenes
+        .iter()
+        .find(|s| s.side == side)
+        .expect("the scene of the side");
+    SelectionItem::Slot {
+        layout: f.job.job.layouts[0].id,
+        sheet: 0,
+        slot: scene.slots[index].key,
+    }
+}
+
+fn arrow(f: &Fixture, key: Key) -> Vec<SlotOverride> {
+    let out = Gesture::new().key(&f.ctx(), key, NONE);
+    let sent = commands(&out);
+    let [command] = sent.as_slice() else {
+        panic!("{out:?}");
+    };
+    overrides_of(command)
+}
+
+#[test]
+fn arrow_keys_move_a_front_selection_with_the_sides_side_by_side() {
+    let mut f = both_sides();
+    assert_eq!(f.arrangement.panels.len(), 2, "both sides are shown");
+    f.selection = vec![selected(&f, Side::Front, 0)];
+    let moved = arrow(&f, Key::Right);
+    assert_eq!(moved.len(), 1);
+    assert_eq!(moved[0].slot.side, Side::Front);
+    assert!((moved[0].offset.x.to_pt() - 0.1 * MM).abs() < 1e-9);
+}
+
+#[test]
+fn arrow_keys_move_a_back_selection_with_the_sides_side_by_side() {
+    let mut f = both_sides();
+    f.selection = vec![selected(&f, Side::Back, 0)];
+    let moved = arrow(&f, Key::Right);
+    assert_eq!(moved.len(), 1);
+    assert_eq!(moved[0].slot.side, Side::Back);
+}
+
+#[test]
+fn arrow_keys_move_the_selection_of_both_sides_that_are_shown() {
+    let mut f = both_sides();
+    f.selection = vec![selected(&f, Side::Front, 1), selected(&f, Side::Back, 2)];
+    let moved = arrow(&f, Key::Up);
+    let mut sides: Vec<Side> = moved.iter().map(|o| o.slot.side).collect();
+    sides.sort_by_key(|s| matches!(s, Side::Back));
+    assert_eq!(sides, [Side::Front, Side::Back], "{moved:?}");
+}
+
+#[test]
+fn arrow_keys_leave_a_selection_on_a_side_that_is_not_shown() {
+    // The back is faded away (see-through shows the front on top): its selection is not what the
+    // keys move.
+    let mut f = both_sides();
+    f.arrangement.panels.retain(|p| p.side == Side::Front);
+    f.selection = vec![selected(&f, Side::Back, 0)];
+    assert!(Gesture::new().key(&f.ctx(), Key::Right, NONE).is_empty());
+}

@@ -112,6 +112,8 @@ pub enum Hint {
     Failed,
     /// Nothing can be assigned here.
     AssignImpossible,
+    /// The job was opened read-only: what was asked for changes nothing.
+    ReadOnly,
     /// Drag the grip to add or remove columns or rows.
     Grid,
     /// Mark tool: a click places a mark.
@@ -124,7 +126,7 @@ pub enum Hint {
 
 impl Hint {
     /// Every hint.
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::Select,
         Self::Slot,
         Self::Gutter,
@@ -141,6 +143,7 @@ impl Hint {
         Self::Stale,
         Self::Failed,
         Self::AssignImpossible,
+        Self::ReadOnly,
         Self::Grid,
         Self::PlaceMark,
         Self::PlaceText,
@@ -167,6 +170,7 @@ impl Hint {
             Self::Stale => "canvas-hint-stale",
             Self::Failed => "canvas-hint-failed",
             Self::AssignImpossible => "canvas-hint-assign-impossible",
+            Self::ReadOnly => "canvas-hint-read-only",
             Self::Grid => "canvas-hint-grid",
             Self::PlaceMark => "canvas-hint-place-mark",
             Self::PlaceText => "canvas-hint-place-text",
@@ -318,6 +322,9 @@ pub struct Context<'a> {
     pub marks_shown: bool,
     /// The guides are drawn; the same holds for them.
     pub guides_shown: bool,
+    /// The job was opened read-only: selecting, panning and measuring work, everything that
+    /// would change the job answers with [`Hint::ReadOnly`] and sends nothing.
+    pub read_only: bool,
 }
 
 impl Context<'_> {
@@ -1088,6 +1095,14 @@ impl Gesture {
                 Drag::Guide { .. } => Some("history-guide"),
                 _ => None,
             };
+            // A drag that would change the job does not start: the pointer goes on without
+            // moving anything and the status bar says why.
+            let (label, drag) = if ctx.read_only && label.is_some() {
+                out.push(Effect::Hint(Hint::ReadOnly));
+                (None, Drag::Inert)
+            } else {
+                (label, drag)
+            };
             if let Some(label) = label {
                 out.push(Effect::Request(Request::BeginTx {
                     doc: ctx.doc,
@@ -1632,16 +1647,29 @@ impl Gesture {
         if self.is_active() {
             return Vec::new();
         }
-        let side = ctx
+        // What is selected on the sides that are shown moves: with the sides side by side the
+        // selection may be on either of them (or on both), not only on the one drawn last. A
+        // manual layout has the front only.
+        let mut sides: Vec<Side> = ctx
             .arrangement
             .panels
             .iter()
-            .rev()
-            .find(|p| !p.faded)
-            .map_or(Side::Front, |p| p.side);
-        let keys = ctx.selected_slots(side);
-        if keys.is_empty() || (ctx.is_manual() && side != Side::Front) {
+            .filter(|p| !p.faded)
+            .map(|p| p.side)
+            .collect();
+        if sides.is_empty() {
+            sides.push(Side::Front);
+        }
+        let keys: Vec<SlotKey> = sides
+            .into_iter()
+            .filter(|side| !ctx.is_manual() || *side == Side::Front)
+            .flat_map(|side| ctx.selected_slots(side))
+            .collect();
+        if keys.is_empty() {
             return Vec::new();
+        }
+        if ctx.read_only {
+            return vec![Effect::Hint(Hint::ReadOnly)];
         }
         let step = match ctx.units {
             Units::Mm | Units::Cm => Length::mm(0.1).to_pt(),
@@ -1712,6 +1740,9 @@ impl Gesture {
             Generator::Gang { .. } | Generator::Tiling { .. }
         ) {
             return vec![Effect::Hint(Hint::AssignImpossible)];
+        }
+        if ctx.read_only {
+            return vec![Effect::Hint(Hint::ReadOnly)];
         }
         let selected = ctx.selected_slots(panel.side);
         let targets = if selected.contains(&slot) {
@@ -2355,6 +2386,8 @@ fn finish(
                     Generator::Gang { .. } | Generator::Tiling { .. }
                 ) {
                     out.push(Effect::Hint(Hint::AssignImpossible));
+                } else if ctx.read_only {
+                    out.push(Effect::Hint(Hint::ReadOnly));
                 } else {
                     out.push(Effect::Swap {
                         layout: ctx.layout.id,

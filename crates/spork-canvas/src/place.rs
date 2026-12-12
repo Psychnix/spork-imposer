@@ -146,6 +146,9 @@ pub fn click_mark(
     else {
         return Vec::new();
     };
+    if ctx.read_only {
+        return vec![Effect::Hint(Hint::ReadOnly)];
+    }
     let mut overrides = overrides;
     overrides.insert(
         "anchor".to_owned(),
@@ -218,6 +221,9 @@ pub fn add_guide(
 /// guides are not written over a change that was not seen.
 #[must_use]
 pub fn set_guides(ctx: &Context<'_>, guides: &[Guide]) -> Vec<Effect> {
+    if ctx.read_only {
+        return vec![Effect::Hint(Hint::ReadOnly)];
+    }
     guide_requests(ctx.doc, ctx.revision, ctx.layout.id, guides)
         .into_iter()
         .map(Effect::Request)
@@ -287,6 +293,9 @@ pub fn align_block(ctx: &Context<'_>, alignment: BlockAlignment) -> Vec<Effect> 
     if !ctx.block_movable(Side::Front) || ctx.layout.alignment == alignment {
         return Vec::new();
     }
+    if ctx.read_only {
+        return vec![Effect::Hint(Hint::ReadOnly)];
+    }
     vec![
         Effect::Request(Request::BeginTx {
             doc: ctx.doc,
@@ -321,6 +330,9 @@ pub fn swap_selected(ctx: &Context<'_>) -> Vec<Effect> {
         Generator::Gang { .. } | Generator::Tiling { .. }
     ) {
         return vec![Effect::Hint(Hint::AssignImpossible)];
+    }
+    if ctx.read_only {
+        return vec![Effect::Hint(Hint::ReadOnly)];
     }
     vec![Effect::Swap {
         layout: ctx.layout.id,

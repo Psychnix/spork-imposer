@@ -8,7 +8,7 @@ mod support;
 use spork_canvas::dimension::{Edge, Kind};
 use spork_canvas::gesture::Effect;
 use spork_canvas::hit::ItemId;
-use spork_canvas::menu::open;
+use spork_canvas::menu::{open, open_item};
 use spork_canvas::place::{align_block, delete_guide, lock_guide};
 use spork_canvas::viewport::ScreenPoint;
 use spork_geom::{Length, Point, Rect, Side};
@@ -310,4 +310,52 @@ fn a_block_that_cannot_move_is_not_aligned() {
     // the layout does not hold, the block cannot move (spec 8.2).
     let f = Fixture::new(manual_row());
     assert!(align_block(&f.ctx(), BlockAlignment::Center).is_empty());
+}
+
+#[test]
+fn the_menu_of_a_named_slot_is_the_slot_whatever_lies_over_its_middle() {
+    let probe = Fixture::new(grid_2x2());
+    let slot = probe.scene().slot(key(1)).expect("a slot").trim;
+    let middle = slot.center();
+    let across = (middle.x - probe.scene().paper.x0) / MM;
+    let mut f = with_guides(vec![guide(across, false)]);
+    f.selection = vec![slot_item(&f, 0)];
+    // A press at the middle finds the guide that crosses it ...
+    let by_point = open(&f.ctx(), centre_of(&f, 1));
+    assert_eq!(by_point.item, ItemId::Guide(0));
+    assert_eq!(by_point.select, None);
+    // ... the item that is named is the slot, and it replaces the selection like a click does.
+    let named = open_item(&f.ctx(), Side::Front, ItemId::Slot(key(1)));
+    assert_eq!(named.item, ItemId::Slot(key(1)));
+    assert_eq!(named.side, Side::Front);
+    assert_eq!(named.select, Some(slot_item(&f, 1)));
+    assert_eq!(
+        selected(&named.effects),
+        Some((vec![slot_item(&f, 1)], SelectMode::Replace))
+    );
+    // A slot that is in the selection already keeps the selection it is in.
+    f.selection = vec![slot_item(&f, 0), slot_item(&f, 1)];
+    let kept = open_item(&f.ctx(), Side::Front, ItemId::Slot(key(1)));
+    assert_eq!(kept.item, ItemId::Slot(key(1)));
+    assert_eq!(kept.select, None);
+    assert!(kept.effects.is_empty());
+}
+
+#[test]
+fn the_menu_of_an_item_that_is_not_on_the_sheet_opens_nothing() {
+    let f = Fixture::new(grid_2x2());
+    for item in [
+        ItemId::Slot(key(99)),
+        ItemId::Mark(99),
+        ItemId::Guide(0),
+        ItemId::Sheet,
+    ] {
+        let opened = open_item(&f.ctx(), Side::Front, item);
+        assert_eq!(opened.item, ItemId::Sheet, "{item:?}");
+        assert_eq!(opened.select, None, "{item:?}");
+        assert!(opened.effects.is_empty(), "{item:?}");
+    }
+    // No scene for the Back of a one-sided sheet.
+    let opened = open_item(&f.ctx(), Side::Back, ItemId::Slot(key(0)));
+    assert_eq!(opened.item, ItemId::Sheet);
 }
