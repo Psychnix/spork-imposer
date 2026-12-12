@@ -69,6 +69,7 @@ impl Shell {
             );
             wanted.push((second.key(), windows::SECOND_RECT, title));
         }
+        self.retire_unscheduled_gestures(&wanted);
         let plans = wanted
             .iter()
             .map(|(key, rect, title)| {
@@ -409,6 +410,27 @@ impl Shell {
             self.retired.push(std::mem::take(&mut canvas.gestures));
         }
         self.send_asks(asks);
+    }
+
+    /// A window that the plans do not schedule runs no frame, so its own frame cannot take in the
+    /// answers its gesture waits for or end the transaction it holds open: the popout of a
+    /// workspace that is not shown any more is such a window. Its canvas stays (the workspace
+    /// still has the window), its gesture ends here.
+    fn retire_unscheduled_gestures(&mut self, scheduled: &[(Key, [f32; 4], String)]) {
+        let hidden: Vec<_> = self
+            .canvases
+            .iter()
+            .filter(|((scope, _), canvas)| {
+                scope
+                    .as_ref()
+                    .is_some_and(|key| !scheduled.iter().any(|(k, ..)| k == key))
+                    && !canvas.gestures.is_quiet()
+            })
+            .map(|(key, _)| key.clone())
+            .collect();
+        for key in hidden {
+            self.retire_gestures(&key);
+        }
     }
 
     /// What the canvases of the window in scope were doing ends when nothing draws them any more.

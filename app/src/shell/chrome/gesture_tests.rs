@@ -1169,6 +1169,45 @@ fn a_window_whose_canvas_was_not_drawn_in_its_last_frame_ends_its_gesture() {
     assert!(!shell.canvases[&(Some(key), DocId(1))].gestures.is_active());
 }
 
+#[test]
+fn a_popout_that_a_workspace_switch_hides_ends_the_gesture_of_its_canvas() {
+    // The popouts of the workspace that is shown are the windows the application runs; one of
+    // another workspace runs no frame, so its own frame cannot take in what its gesture waits for.
+    let (mut h, probe) = shown("manual-free");
+    let from = centre_of_slot(&h, 0);
+    press(&mut h, from, Modifiers::NONE);
+    drag_to(&mut h, from + egui::vec2(20.0, 0.0), Modifiers::NONE);
+    drag_to(&mut h, from + egui::vec2(40.0, 0.0), Modifiers::NONE);
+    h.run_steps(2);
+    assert!(steps(&probe).contains(&"begin"), "{:?}", steps(&probe));
+    // The canvas of the drag is the one of a pop-out of the canvas panel in the workspace Pages
+    // (the canvas is the main panel of Impose and cannot be popped out there).
+    let shell = h.state_mut();
+    let workspace = shell
+        .workspaces_mut()
+        .get_mut("pages")
+        .expect("a workspace");
+    dock::apply(workspace, DockAction::Popout(PanelId::Canvas));
+    let key = Key::Popout {
+        workspace: "pages".to_owned(),
+        panel: PanelId::Canvas,
+    };
+    let canvas = shell.canvases.remove(&(None, DocId(1))).expect("a canvas");
+    shell.canvases.insert((Some(key.clone()), DocId(1)), canvas);
+    // While its workspace is shown, the window is scheduled and runs its own frames.
+    shell.workspace_of.insert(DocId(1), "pages".to_owned());
+    assert!(shell.plans().iter().any(|plan| plan.key == key));
+    assert!(!steps(&probe).contains(&"cancel"), "{:?}", probe.requests());
+    // Another workspace is shown: the window is not scheduled any more.
+    shell.workspace_of.insert(DocId(1), "impose".to_owned());
+    assert!(shell.plans().iter().all(|plan| plan.key != key));
+    let sent = steps(&probe);
+    assert_eq!(sent.last(), Some(&"cancel"), "{sent:?}");
+    // The canvas stays (its workspace still has the window) and is let go.
+    let canvas = &shell.canvases[&(Some(key), DocId(1))];
+    assert!(!canvas.gestures.is_active() && !canvas.gestures.in_transaction());
+}
+
 /// Whether the canvas of the main window for the first document still has a gesture running.
 fn canvases_of_the_first_are_busy(h: &Harness<'static, Shell>) -> bool {
     let gestures = &canvas(h).gestures;
