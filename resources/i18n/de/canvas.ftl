@@ -24,3 +24,38 @@ canvas-placeholder = Platzhalter
 canvas-source-missing = Quelle fehlt
 canvas-render-failed = Seite { $page } von { $file } konnte nicht gerendert werden
 canvas-render-unavailable = Seitenbilder nicht verfügbar
+
+# Folio und Quellseite am Fuß eines Nutzens (Spec canvas 4.1).
+canvas-folio-source = { $folio } · { $file } S. { $page }
+
+# Betriebsarten der Fläche und leerer Zustand (Spec canvas 2).
+canvas-no-sheet = Kein Bogen zu zeigen
+canvas-mode-sheet = Bogen
+canvas-mode-overview = Übersicht
+canvas-mode-reader = Leseprobe
+canvas-mode-scheme = Schema
+canvas-mode-output-preview = Ausgabevorschau
+canvas-mode-separations = Separationen
+
+# Kopfzeile des Canvas (Spec Canvas 1).
+canvas-header-sheet = Bogen
+canvas-header-sheet-previous = Vorheriger Bogen
+canvas-header-sheet-next = Nächster Bogen
+canvas-header-sheet-number = Bogennummer; Eingabe zeigt den Bogen
+canvas-header-total = / { $total }
+canvas-header-sides = Seiten
+canvas-side-front = Vorder
+canvas-side-back = Rück
+canvas-side-side-by-side = Nebeneinander
+canvas-side-see-through = Durchscheinend
+canvas-header-mode = Ansichtsmodus
+canvas-header-zoom = Zoom in Prozent; Eingabe wendet ihn an
+canvas-header-zoom-list = Zoomstufen
+canvas-zoom-fit = Einpassen
+canvas-zoom-selection = Auswahl einpassen
+canvas-header-preset = Einblendungen
+canvas-preset-minimal = Minimal
+canvas-preset-standard = Standard
+canvas-preset-all = Alle
+canvas-preset-custom = Eigene
+canvas-header-part = { $part } · { $layout }

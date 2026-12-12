@@ -25,6 +25,8 @@ use super::toasts::{self, Action, Kind, Toasts};
 use super::toolbar::OptionsHost;
 use super::windows::{self, Key, Second};
 use super::{reveal, rows, save_as, statusbar, titlebar, toolbar};
+use crate::canvas::colours::Colours;
+use crate::canvas::{self, Canvas, Host, Render, WindowView};
 use crate::commands::condition::{Facts, WindowFacts};
 use crate::commands::dispatch::{self, Ctx, Effect, Focus};
 use crate::commands::invocation::Invocation;
@@ -49,6 +51,8 @@ use crate::workspaces::{self, Entry, Note, Workspaces};
 pub enum Out {
     /// Run a command.
     Run(Invocation),
+    /// Send a request to the session.
+    Request(Box<Request>),
     /// Open the command palette with this text in the search field.
     Search(String),
     /// Make this document the active one.
@@ -177,6 +181,16 @@ struct NativeBar {
     calls: Vec<Invocation>,
 }
 
+/// Turns what the header line of a canvas asked for into what the shell runs after the frame.
+pub(super) fn asked(asks: canvas::Asks, out: &mut Vec<Out>) {
+    out.extend(asks.calls.into_iter().map(Out::Run));
+    out.extend(
+        asks.requests
+            .into_iter()
+            .map(|request| Out::Request(Box::new(request))),
+    );
+}
+
 impl NativeBar {
     /// Hands `menus` over when they differ from the ones handed over last. `true` then.
     fn publish(&mut self, menus: Native) -> bool {
@@ -298,6 +312,10 @@ pub struct CanvasStatus {
     pub cursor: Option<(f64, f64)>,
     /// The zoom of the view, 1.0 is 100 %.
     pub zoom: Option<f32>,
+    /// What the window of the active document shows: the menus read their check marks here.
+    pub view: WindowView,
+    /// Page images cannot be shown: no render worker or no PDFium (`canvas-render-unavailable`).
+    pub images_unavailable: bool,
 }
 
 /// The name a tab shows: the file name without its extension, else "Untitled".
@@ -360,6 +378,13 @@ pub struct Shell {
     /// The tab of a window of its own that holds several panels.
     window_tab: HashMap<Key, usize>,
     focus: Focus,
+    /// The canvas of each window and document (spec `canvas.md` 12): the main window has the
+    /// key `None`.
+    canvases: HashMap<(Option<Key>, DocId), Canvas>,
+    /// The tile service of the application: workers and disk cache.
+    render: Render,
+    /// Colours of the overlays.
+    colours: Colours,
     custom_title: bool,
     /// The menu bar of the system is in use, and what it exchanges with the shell.
     native: NativeBar,
@@ -413,6 +438,12 @@ impl Shell {
             opened: HashMap::new(),
             window_tab: HashMap::new(),
             focus: Focus::Canvas,
+            canvases: HashMap::new(),
+            render: Render {
+                backend: None,
+                cache_dir: std::env::temp_dir().join("spork-imposer"),
+            },
+            colours: Colours::default(),
             custom_title: os != Os::Mac,
             native: NativeBar::default(),
             told: HashSet::new(),
@@ -432,6 +463,11 @@ impl Shell {
     #[must_use]
     pub fn custom_title(&self) -> bool {
         self.custom_title
+    }
+
+    /// Tells the shell where the page images come from and where their cache lives.
+    pub fn set_render(&mut self, render: Render) {
+        self.render = render;
     }
 
     /// Tells the shell whether the system draws the menu bar (macOS): then the shell leaves the
@@ -573,6 +609,7 @@ impl Shell {
         self.follow_notices();
         self.follow_workspace_notes();
         self.toasts.tick(toasts::elapsed(&ctx));
+        self.sync_canvas_view();
         let facts = self.facts(&ctx);
         self.settle_tool(&facts);
 
@@ -590,6 +627,18 @@ impl Shell {
         let entries = self.workspaces.entries(&self.texts);
         let managed = self.workspaces.listed(&self.texts);
         let open = self.open_panels();
+        let doc = self.active;
+        let canvas = doc.map(|doc| self.canvases.entry((self.scope.clone(), doc)).or_default());
+        let mut host = Host {
+            canvas,
+            doc,
+            state: self.connection.state(),
+            texts: &self.texts,
+            render: &self.render,
+            colours: &self.colours,
+            status: None,
+            asks: canvas::Asks::default(),
+        };
         let drawn = {
             let env = Env {
                 texts: &self.texts,
@@ -618,9 +667,14 @@ impl Shell {
                 &mut out,
                 &mut self.tool_options,
                 self.workspaces.get_mut(&workspace_id),
-                work,
+                &mut |ui, t| host.show(ui, t, work),
             )
         };
+        let status = host.status.take();
+        asked(std::mem::take(&mut host.asks), &mut out);
+        self.canvas.cursor = status.as_ref().and_then(|s| s.cursor);
+        self.canvas.zoom = status.as_ref().and_then(|s| s.zoom);
+        self.canvas.images_unavailable = status.is_some_and(|s| s.images_unavailable);
         self.areas = drawn.areas;
         if let Some((from, to)) = drawn.fitted {
             self.workspaces.accept(&workspace_id, from, to);
@@ -741,6 +795,7 @@ impl Shell {
         self.workspace_of.retain(|d, _| docs.contains(d));
         // The windows of a closed document close with it.
         self.second.retain(|s| docs.contains(&s.doc));
+        self.prune_canvases();
         if self.active.is_none_or(|a| !docs.contains(&a)) {
             // The neighbour of the closed tab, else the first one.
             let at = self
@@ -759,6 +814,28 @@ impl Shell {
             self.connection.want(doc, &slice);
         }
         for slice in [Slice::Issues, Slice::Stats, Slice::Sources] {
+            self.connection.want(doc, &slice);
+        }
+        self.want_canvas_slices(doc);
+    }
+
+    /// What the canvas of the window needs for the sheet it shows: the layout, the sheet, the
+    /// products and, for the pages on it, the sources and their analyses.
+    fn want_canvas_slices(&mut self, doc: DocId) {
+        if !self.canvas_of(doc).view.mode.shows_a_sheet() {
+            return;
+        }
+        let state = self.connection.state();
+        let Some(view) = state.view(doc) else {
+            return;
+        };
+        let mut slices = canvas::scenes::slices_for(view);
+        if let Some(store) = state.store_of(doc)
+            && let Some(loaded) = canvas::scenes::load(store, view)
+        {
+            slices.extend(canvas::pages::slices_for(&loaded));
+        }
+        for slice in slices {
             self.connection.want(doc, &slice);
         }
     }
@@ -876,6 +953,9 @@ impl Shell {
     fn apply(&mut self, ctx: &Context, item: Out, facts: &Facts) {
         match item {
             Out::Run(call) => self.run_with(ctx, &call, facts),
+            Out::Request(request) => {
+                self.connection.send(*request);
+            }
             Out::Search(text) => {
                 self.palette.open_with(&text);
                 self.show_overlays_in(ctx);
@@ -1081,6 +1161,11 @@ impl Shell {
                 }
             }
             Effect::Panel(panel) => self.show_panel(ctx, panel),
+            Effect::Canvas(change) => {
+                if let Some(doc) = self.active {
+                    self.canvas_of(doc).apply(change);
+                }
+            }
             Effect::FocusMode => match self.second_in_scope() {
                 // Each window has its own focus mode (`shell.md` 10).
                 Some(second) => second.focus_mode = !second.focus_mode,
@@ -1137,6 +1222,20 @@ impl Shell {
     }
 
     /// The further window of a document whose frame is being worked on, if it is one.
+    /// The canvas of the window in scope for `doc`, made on first use.
+    fn canvas_of(&mut self, doc: DocId) -> &mut Canvas {
+        self.canvases.entry((self.scope.clone(), doc)).or_default()
+    }
+
+    /// Tells the menus what the window of the active document shows.
+    fn sync_canvas_view(&mut self) {
+        let view = self
+            .active
+            .map(|doc| self.canvas_of(doc).view)
+            .unwrap_or_default();
+        self.canvas.view = view;
+    }
+
     fn second_in_scope(&mut self) -> Option<&mut Second> {
         let key = self.scope.clone()?;
         self.second.iter_mut().find(|s| s.key() == key)
@@ -1548,6 +1647,8 @@ fn draw(
 
 mod other_windows;
 pub use other_windows::Plan;
+#[cfg(test)]
+mod canvas_tests;
 #[cfg(test)]
 mod dock_tests;
 #[cfg(test)]

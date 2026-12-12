@@ -175,6 +175,8 @@ pub struct TileService {
     unreported: Vec<(PageKey, Failure)>,
     unavailable: Option<String>,
     last_index_save: Instant,
+    /// The sizes of the caches now.
+    limits: Limits,
 }
 
 impl std::fmt::Debug for TileService {
@@ -240,6 +242,7 @@ impl TileService {
             unreported: Vec::new(),
             unavailable: None,
             last_index_save: Instant::now(),
+            limits,
         }
     }
 
@@ -259,8 +262,16 @@ impl TileService {
         self.unavailable.as_deref()
     }
 
-    /// Changes the sizes of the caches.
+    /// The sizes of the caches now.
+    #[must_use]
+    pub fn limits(&self) -> Limits {
+        self.limits
+    }
+
+    /// Changes the sizes of the caches. Memory above the new size goes with the next frame (what
+    /// is on the screen stays), the disk is trimmed at once, and `0` switches it off.
     pub fn set_limits(&mut self, limits: Limits) {
+        self.limits = limits;
         self.ram.set_limit(limits.ram_mb * 1024 * 1024);
         self.disk.set_limit(limits.disk_mb * 1024 * 1024);
     }
@@ -696,6 +707,31 @@ mod tests {
             ram_mb: 64,
             disk_mb: 0,
         }
+    }
+
+    #[test]
+    fn new_limits_reach_the_caches_of_a_service_that_exists() {
+        let dir = tempfile::tempdir().expect("dir");
+        let log = Arc::new(Log::default());
+        let mut service = service(
+            &log,
+            dir.path(),
+            1,
+            Limits {
+                ram_mb: 64,
+                disk_mb: 4,
+            },
+        );
+        assert_eq!(service.limits().disk_mb, 4);
+        assert!(!service.disk.is_off());
+        let smaller = Limits {
+            ram_mb: 16,
+            disk_mb: 0,
+        };
+        service.set_limits(smaller);
+        assert_eq!(service.limits(), smaller);
+        assert_eq!(service.ram.limit(), 16 * 1024 * 1024);
+        assert!(service.disk.is_off());
     }
 
     /// Runs frames until nothing is rendered or waiting, and returns the last drawings.

@@ -1,0 +1,276 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Image snapshots of the canvas (`docs/specs/ui/canvas.md` 15, tests 1 and 5): the sheet of
+//! `booklet-saddle-16` in all four side modes, and the overlays of each preset with the
+//! recordings that show what only they have (`sig-creep` for the creep, `marks-custom` for
+//! marks below and above the content). The canvas is drawn on its own, without the frame of the
+//! shell, so the images stay as they are when the frame changes. It runs on recordings of the
+//! session; nothing here talks to an engine or a worker, so the pages show their placeholders.
+//!
+//! The overlays of the standard preset are also compared in shades of grey: cut line, fold line
+//! and gripper margin must tell apart on a black-and-white print.
+//!
+//! Policy via `SPORK_SNAPSHOTS`: see `common`.
+
+mod common;
+
+use std::time::Instant;
+
+use common::{booklet_document, recording, snapshot};
+use egui::Vec2;
+use egui_kittest::Harness;
+use spork_app::canvas::colours::Colours;
+use spork_app::canvas::{self, Asks, Canvas, Change, Host, Pair, Preset, Render, Zoom};
+use spork_app::design;
+use spork_app::session::Connection;
+use spork_app::texts::Texts;
+use spork_geom::Length;
+use spork_i18n::Lang;
+use spork_session::{DocId, MockSession, Request, Response, Settings, SliceData, Theme};
+
+/// The size of the canvas, in points.
+const SIZE: Vec2 = Vec2::new(1000.0, 700.0);
+
+/// The canvas of one document and what it needs of the session.
+struct Rig {
+    connection: Connection,
+    canvas: Canvas,
+    texts: Texts,
+    render: Render,
+    colours: Colours,
+    /// What the header line asked for, over all frames.
+    asked: Asks,
+}
+
+impl Rig {
+    /// One frame: the answers of the session, the slices the canvas wants, the canvas.
+    fn frame(&mut self, ui: &mut egui::Ui) {
+        let doc = DocId(1);
+        self.connection.pump(Instant::now());
+        design::sync(ui.ctx(), &self.connection.state().settings);
+        if let Some(view) = self.connection.state().view(doc).cloned() {
+            let mut wanted = canvas::scenes::slices_for(&view);
+            if let Some(loaded) = self
+                .connection
+                .state()
+                .store_of(doc)
+                .and_then(|store| canvas::scenes::load(store, &view))
+            {
+                wanted.extend(canvas::pages::slices_for(&loaded));
+            }
+            for slice in wanted {
+                self.connection.want(doc, &slice);
+            }
+        }
+        let tokens = design::current(ui.ctx());
+        let mut host = Host {
+            canvas: Some(&mut self.canvas),
+            doc: Some(doc),
+            state: self.connection.state(),
+            texts: &self.texts,
+            render: &self.render,
+            colours: &self.colours,
+            status: None,
+            asks: Asks::default(),
+        };
+        host.show(ui, &tokens, &mut |_, _| {});
+        self.asked.calls.append(&mut host.asks.calls);
+        self.asked.requests.append(&mut host.asks.requests);
+    }
+}
+
+/// The canvas on the recording `name`. `patch` changes the recording first.
+fn harness(
+    name: &str,
+    patch: impl FnOnce(&mut spork_session::Recording),
+    light: bool,
+) -> Harness<'static, Rig> {
+    let mut rec = recording(name, &[booklet_document()]);
+    patch(&mut rec);
+    let mut connection = Connection::new(Box::new(MockSession::new(rec)), Instant::now());
+    connection.bootstrap();
+    // The answer to `GetSettings` is still on its way and would replace the look chosen here.
+    connection.pump(Instant::now());
+    connection.state_mut().settings = Settings {
+        theme: if light { Theme::Light } else { Theme::Dark },
+        ..Settings::default()
+    };
+    let rig = Rig {
+        connection,
+        canvas: Canvas::new(),
+        texts: Texts::new(Lang::De),
+        // No workers: the pages show their placeholders, which is what the images hold still.
+        render: Render {
+            backend: None,
+            cache_dir: std::env::temp_dir().join("spork-imposer-canvas-snapshots"),
+        },
+        colours: Colours::default(),
+        asked: Asks::default(),
+    };
+    let mut h = Harness::builder()
+        .with_size(SIZE)
+        .with_theme(if light {
+            egui::Theme::Light
+        } else {
+            egui::Theme::Dark
+        })
+        .with_context_setup(design::fonts::install)
+        .build_ui_state(|ui, rig: &mut Rig| rig.frame(ui), rig);
+    h.run_steps(12);
+    h
+}
+
+/// Shows the back of the active sheet, as if the user had switched to it.
+fn on_the_back(rec: &mut spork_session::Recording) {
+    for exchange in &mut rec.exchanges {
+        if let (Request::GetView { .. }, Ok(Response::View { view })) =
+            (&exchange.request, &mut exchange.result)
+        {
+            view.active_side = spork_geom::Side::Back;
+        }
+    }
+}
+
+fn nothing(_: &mut spork_session::Recording) {}
+
+/// Gives the sheet a gripper margin of 12 mm, which none of the recordings has: the margin is
+/// hatched and the side lay gets its arrow.
+fn with_gripper(rec: &mut spork_session::Recording) {
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::Layout { layout },
+            ..
+        }) = &mut exchange.result
+        {
+            layout.sheet.gripper = Length::mm(12.0);
+        }
+    }
+}
+
+/// Takes the picture; without a renderer the test says so and ends (or fails with `require`).
+fn check(h: &mut Harness<'static, Rig>, name: &str, grey: bool) {
+    if let Err(reason) = snapshot(h, &format!("canvas-{name}"), true, grey) {
+        assert!(
+            !common::require(),
+            "no renderer for the image snapshot: {reason}"
+        );
+        println!("SKIPPED: {reason}");
+    }
+}
+
+/// Runs a `view.*` change of the window and lets the frames follow.
+fn change(h: &mut Harness<'static, Rig>, change: Change) {
+    h.state_mut().canvas.apply(change);
+    h.run_steps(6);
+}
+
+#[test]
+fn the_sheet_in_all_four_side_modes() {
+    // Front: the active side of the session.
+    let mut h = harness("booklet-saddle-16", nothing, true);
+    assert!(h.state().canvas.scenes.has_back(), "the booklet has a back");
+    check(&mut h, "sheet-front", false);
+
+    // Back: the session shows the other side.
+    let mut h = harness("booklet-saddle-16", on_the_back, true);
+    check(&mut h, "sheet-back", false);
+
+    // Front and back next to each other, at the same scale.
+    let mut h = harness("booklet-saddle-16", nothing, true);
+    change(&mut h, Change::Pair(Pair::SideBySide));
+    check(&mut h, "sheet-side-by-side", false);
+
+    // The back faintly behind the front.
+    let mut h = harness("booklet-saddle-16", nothing, true);
+    change(&mut h, Change::Pair(Pair::SeeThrough));
+    check(&mut h, "sheet-see-through", false);
+
+    // Nothing of this asks the session for anything: the pictures come from the window state.
+    assert_eq!(h.state().asked, Asks::default());
+}
+
+#[test]
+fn the_overlays_of_each_preset() {
+    for (preset, name) in [
+        (Preset::Minimal, "minimal"),
+        (Preset::Standard, "standard"),
+        (Preset::All, "all"),
+    ] {
+        let mut h = harness("booklet-saddle-16", nothing, true);
+        change(&mut h, Change::Preset(preset));
+        check(&mut h, &format!("overlays-{name}"), false);
+    }
+}
+
+#[test]
+fn the_overlays_that_only_some_jobs_have() {
+    // The creep of a signature: arrows and values where pages are shifted. The standard preset
+    // leaves them out.
+    let mut h = harness("sig-creep", nothing, true);
+    change(&mut h, Change::Preset(Preset::All));
+    check(&mut h, "overlays-creep", false);
+    // Marks below and above the content.
+    let mut h = harness("marks-custom", nothing, true);
+    check(&mut h, "overlays-marks", false);
+    // The gripper margin with the arrow of the side lay.
+    let mut h = harness("booklet-saddle-16", with_gripper, true);
+    check(&mut h, "overlays-gripper", false);
+}
+
+#[test]
+fn cut_fold_and_gripper_tell_apart_in_shades_of_grey() {
+    let mut h = harness("booklet-saddle-16", with_gripper, true);
+    change(&mut h, Change::Preset(Preset::Standard));
+    check(&mut h, "overlays-standard-grey", true);
+}
+
+/// The rectangles drawn, in the order they were added, with their fill.
+fn filled_rects(h: &Harness<'static, Rig>) -> Vec<(egui::Rect, egui::Color32)> {
+    fn walk(shape: &egui::Shape, out: &mut Vec<(egui::Rect, egui::Color32)>) {
+        match shape {
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, out)),
+            egui::Shape::Rect(r) => out.push((r.rect, r.fill)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for clipped in &h.output().shapes {
+        walk(&clipped.shape, &mut out);
+    }
+    out
+}
+
+#[test]
+fn the_navigator_is_drawn_over_the_sheet() {
+    let mut h = harness("booklet-saddle-16", nothing, true);
+    // Zoomed in, the sheet reaches the corner where the navigator sits.
+    for _ in 0..3 {
+        change(&mut h, Change::Zoom(Zoom::In));
+    }
+    let tokens = design::current(&h.ctx);
+    let rects = filled_rects(&h);
+    let navigator = rects
+        .iter()
+        .rposition(|(rect, fill)| {
+            rect.size() == canvas::navigator::SIZE && *fill == tokens.surface_1.gamma_multiply(0.85)
+        })
+        .expect("the navigator is shown when the sheet is zoomed in");
+    let corner = rects[navigator].0.center();
+    let paper = rects
+        .iter()
+        .rposition(|(rect, fill)| *fill == tokens.paper && rect.contains(corner))
+        .expect("the sheet lies under the navigator");
+    assert!(
+        navigator > paper,
+        "the navigator ({navigator}) is painted after the paper ({paper})"
+    );
+}
+
+#[test]
+fn the_dark_look_draws_the_same_sheet() {
+    let mut h = harness("booklet-saddle-16", nothing, false);
+    if let Err(reason) = snapshot(&mut h, "canvas-sheet-front-dark", false, false) {
+        assert!(!common::require(), "no renderer: {reason}");
+        println!("SKIPPED: {reason}");
+    }
+}

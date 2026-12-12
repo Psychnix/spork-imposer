@@ -10,6 +10,7 @@
 use egui::{Context, Frame, Margin, Ui, ViewportBuilder, ViewportId};
 
 use super::{Env, Out, Shell, tab_name};
+use crate::canvas::Host;
 use crate::design::{self, Tokens, space};
 use crate::panels::PanelId;
 use crate::shell::titlebar;
@@ -25,7 +26,7 @@ pub struct Plan {
     pub builder: ViewportBuilder,
 }
 
-/// The canvas of a window of its own. It comes with M8; until then the work area stays empty.
+/// What a window of its own shows in the work area where there is no sheet to draw.
 fn no_canvas(_ui: &mut Ui, _t: &Tokens) {}
 
 impl Shell {
@@ -99,6 +100,7 @@ impl Shell {
         }
         self.remember_place(&ctx, key);
         let before = self.enter_window(key);
+        self.sync_canvas_view();
         let facts = self.facts(&ctx);
         let mut out = Vec::new();
         self.shortcut(&ctx, &facts, &mut out);
@@ -199,6 +201,18 @@ impl Shell {
         let mut chosen = at;
         let mut menus_changed = false;
         {
+            let doc = self.active;
+            let canvas = doc.map(|doc| self.canvases.entry((self.scope.clone(), doc)).or_default());
+            let mut host = Host {
+                canvas,
+                doc,
+                state: self.connection.state(),
+                texts: &self.texts,
+                render: &self.render,
+                colours: &self.colours,
+                status: None,
+                asks: crate::canvas::Asks::default(),
+            };
             let env = Env {
                 texts: &self.texts,
                 t: &t,
@@ -238,8 +252,15 @@ impl Shell {
                         });
                         ui.separator();
                     }
-                    dock::body(ui, &env, panels[at], &mut no_canvas, out);
+                    dock::body(
+                        ui,
+                        &env,
+                        panels[at],
+                        &mut |ui, t| host.show(ui, t, &mut no_canvas),
+                        out,
+                    );
                 });
+            super::asked(std::mem::take(&mut host.asks), out);
         }
         if chosen != at {
             self.window_tab.insert(key.clone(), chosen);
@@ -273,6 +294,17 @@ impl Shell {
         let id = layout.id.clone();
         let mut menus_changed = false;
         let actions = {
+            let canvas = self.canvases.entry((self.scope.clone(), doc)).or_default();
+            let mut host = Host {
+                canvas: Some(canvas),
+                doc: Some(doc),
+                state: self.connection.state(),
+                texts: &self.texts,
+                render: &self.render,
+                colours: &self.colours,
+                status: None,
+                asks: crate::canvas::Asks::default(),
+            };
             let env = Env {
                 texts: &self.texts,
                 t: &t,
@@ -300,12 +332,26 @@ impl Shell {
                 .show(ui, |ui| {
                     if focus_mode {
                         // The canvas alone, as in the main window.
-                        dock::body(ui, &env, layout.main, &mut no_canvas, out);
+                        dock::body(
+                            ui,
+                            &env,
+                            layout.main,
+                            &mut |ui, t| host.show(ui, t, &mut no_canvas),
+                            out,
+                        );
                     } else {
-                        actions =
-                            dock::show(ui, &mut layout, &env, false, &mut no_canvas, out).actions;
+                        actions = dock::show(
+                            ui,
+                            &mut layout,
+                            &env,
+                            false,
+                            &mut |ui, t| host.show(ui, t, &mut no_canvas),
+                            out,
+                        )
+                        .actions;
                     }
                 });
+            super::asked(std::mem::take(&mut host.asks), out);
             actions
         };
         for action in actions {
@@ -343,7 +389,38 @@ impl Shell {
         }
         self.opened.remove(key);
         self.window_tab.remove(key);
+        self.prune_canvases();
         self.overlay_follows_windows();
+    }
+
+    /// Forgets the canvases of windows and documents that are gone. A canvas holds the tile
+    /// service of its window (worker processes, cached textures), which lives as long as the
+    /// canvas does.
+    pub(super) fn prune_canvases(&mut self) {
+        let docs: Vec<spork_session::DocId> = self
+            .connection
+            .state()
+            .documents
+            .iter()
+            .map(|d| d.doc)
+            .collect();
+        let exists = |shell: &Self, key: &Key| match key {
+            Key::Popout { workspace, panel } => shell.workspaces.get(workspace).is_some_and(|w| {
+                w.windows
+                    .iter()
+                    .any(|window| window.panels.first() == Some(panel))
+            }),
+            Key::Second { .. } => shell.second.iter().any(|s| s.key() == *key),
+        };
+        let kept: Vec<(Option<Key>, spork_session::DocId)> = self
+            .canvases
+            .keys()
+            .filter(|(scope, doc)| {
+                docs.contains(doc) && scope.as_ref().is_none_or(|key| exists(self, key))
+            })
+            .cloned()
+            .collect();
+        self.canvases.retain(|key, _| kept.contains(key));
     }
 
     /// The palette and the popover go back to the main window when the window they were shown in

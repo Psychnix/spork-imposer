@@ -45,7 +45,7 @@ fn shell_with(name: &str, docs: &[Value], lang: Lang) -> Shell {
     shell_from(recording(name), docs, lang)
 }
 
-fn shell_from(rec: Recording, docs: &[Value], lang: Lang) -> Shell {
+pub(super) fn shell_from(rec: Recording, docs: &[Value], lang: Lang) -> Shell {
     shell_in(rec, docs, lang, None)
 }
 
@@ -94,7 +94,7 @@ pub(super) fn shell_on(
 
 /// The recording of `name` plus the answer for the layout slice of its first layout, which the
 /// recordings do not contain: it is taken from their job slice.
-fn recording_with_layout(name: &str) -> Recording {
+pub(super) fn recording_with_layout(name: &str) -> Recording {
     let mut rec = recording(name);
     let (revision, layout) = rec
         .exchanges
@@ -1041,4 +1041,55 @@ fn a_command_chosen_in_the_menu_bar_of_the_system_runs_in_the_next_frame() {
     // It ran once.
     h.run_steps(3);
     assert_eq!(workspace_toggled(&h, "Marks"), Some(Toggled::True));
+}
+
+#[test]
+fn the_canvas_draws_the_sheet_of_the_active_document() {
+    let shell = shell_from(
+        recording_with_layout("booklet-saddle-16"),
+        &[doc(1, Some("/jobs/booklet.spork"), false, false)],
+        Lang::En,
+    );
+    let h = harness(shell, wide());
+    let shell = h.state();
+    assert_eq!(shell.active(), Some(DocId(1)));
+    let canvas = shell
+        .canvases
+        .get(&(None, DocId(1)))
+        .expect("the window has a canvas for the document");
+    // The scenes were built once, not in every frame.
+    assert_eq!(canvas.scenes.builds(), 1);
+    assert!(
+        canvas.viewport.is_some(),
+        "the sheet is fitted into the area"
+    );
+    // The status bar shows the zoom of the view.
+    let zoom = shell.canvas.zoom.expect("a zoom");
+    assert!((0.05..8.0).contains(&zoom), "{zoom}");
+}
+
+#[test]
+fn a_zoom_command_moves_the_viewport_of_the_window_that_got_it() {
+    let shell = shell_from(
+        recording_with_layout("booklet-saddle-16"),
+        &[doc(1, Some("/jobs/booklet.spork"), false, false)],
+        Lang::En,
+    );
+    let mut h = harness(shell, wide());
+    let before = h.state().canvas.zoom.unwrap();
+    h.state_mut()
+        .canvases
+        .get_mut(&(None, DocId(1)))
+        .unwrap()
+        .apply(canvas::Change::Zoom(canvas::Zoom::In));
+    h.run_steps(2);
+    let after = h.state().canvas.zoom.unwrap();
+    assert!(after > before, "{before} -> {after}");
+    h.state_mut()
+        .canvases
+        .get_mut(&(None, DocId(1)))
+        .unwrap()
+        .apply(canvas::Change::Zoom(canvas::Zoom::Fit));
+    h.run_steps(2);
+    assert!((h.state().canvas.zoom.unwrap() - before).abs() < 1e-3);
 }

@@ -789,6 +789,49 @@ fn closing_a_further_window_forgets_its_layout() {
     assert!(h.state_mut().plans().is_empty());
 }
 
+#[test]
+fn closing_a_further_window_forgets_its_canvas() {
+    let mut shell = framed(Lang::En);
+    shell.second.push(Second::new(windows_doc(), 2));
+    let key = Key::Second {
+        doc: windows_doc(),
+        number: 2,
+    };
+    let mut h = window(shell, key.clone());
+    let own = (Some(key.clone()), windows_doc());
+    assert!(h.state().canvases.contains_key(&own), "the window made it");
+    h.state_mut().close_window(&key);
+    // The canvas holds the tile service of the window: its workers and its textures.
+    assert!(!h.state().canvases.contains_key(&own));
+}
+
+#[test]
+fn the_canvases_of_a_closed_document_are_dropped() {
+    let mut h = harness(booklet(Lang::En), wide());
+    h.run_steps(2);
+    // Canvases of a document that is not open (any more), in the main window and in a further
+    // one.
+    let gone = DocId(99);
+    let key = Key::Second {
+        doc: gone,
+        number: 2,
+    };
+    h.state_mut().canvases.insert((None, gone), Canvas::new());
+    h.state_mut()
+        .canvases
+        .insert((Some(key), gone), Canvas::new());
+    h.run_steps(2);
+    let canvases = &h.state().canvases;
+    assert!(
+        !canvases.keys().any(|(_, doc)| *doc == gone),
+        "{canvases:?}"
+    );
+    assert!(
+        canvases.contains_key(&(None, windows_doc())),
+        "the open document keeps its canvas"
+    );
+}
+
 fn marks() -> Invocation {
     Invocation::with("window.workspace", serde_json::json!({ "id": "marks" }))
 }
@@ -894,4 +937,41 @@ fn the_menu_bar_of_the_system_goes_back_to_the_main_window_with_the_window_that_
     let ctx = h.ctx.clone();
     h.state_mut().run_native(&ctx, [marks()]);
     assert_eq!(h.state().native.calls.len(), 1);
+}
+
+#[test]
+fn the_canvas_state_belongs_to_the_window_that_changed_it() {
+    use crate::canvas::{Mode, Overlay};
+    let mut shell = framed(Lang::En);
+    shell.second.push(Second::new(DocId(1), 2));
+    let key = Key::Second {
+        doc: DocId(1),
+        number: 2,
+    };
+    let mut h = own_window(shell, key.clone());
+    // Key 4 is `view.mode.scheme`, pressed in the further window; a command run outside of a
+    // window frame belongs to the main window.
+    h.key_press(egui::Key::Num4);
+    h.run_steps(3);
+    let ctx = h.ctx.clone();
+    h.state_mut()
+        .run(&ctx, &Invocation::with("view.overlay.grid", json!({})));
+    let own = h
+        .state()
+        .canvases
+        .get(&(Some(key), DocId(1)))
+        .expect("the canvas of the further window");
+    assert_eq!(own.view.mode, Mode::Scheme);
+    assert!(!own.view.overlays.contains(Overlay::Grid));
+    let main = h
+        .state()
+        .canvases
+        .get(&(None, DocId(1)))
+        .expect("the canvas of the main window");
+    assert_eq!(
+        main.view.mode,
+        Mode::Sheet,
+        "the main window keeps its mode"
+    );
+    assert!(main.view.overlays.contains(Overlay::Grid));
 }

@@ -18,6 +18,7 @@ use super::condition::Facts;
 use super::invocation::Invocation;
 use super::lists::UI_SCALES;
 use super::registry::{self, Check, CommandSpec};
+use crate::canvas::window::{Change, WindowView, change_of};
 use crate::panels::PanelId;
 use crate::session::State;
 use crate::workspaces::{self, Entry};
@@ -71,6 +72,8 @@ pub enum Effect {
     ResetWorkspace,
     /// Open the canvas of the active document in a window of its own.
     NewWindow,
+    /// Change what the canvas window shows (view mode, overlays, snap, zoom; `canvas.md` 12).
+    Canvas(Change),
     /// Move the keyboard focus to the next or the previous area of the window.
     FocusArea {
         /// Towards the status bar (`F6`), else towards the title bar (`Shift+F6`).
@@ -181,6 +184,45 @@ pub const IMPLEMENTED: &[&str] = &[
     "view.focus_mode",
     "panel.focus_next",
     "panel.focus_previous",
+    "view.mode.sheet",
+    "view.mode.overview",
+    "view.mode.reader",
+    "view.mode.scheme",
+    "view.mode.output_preview",
+    "view.mode.separations",
+    "view.mode.3d",
+    "view.overlay.thumbnails",
+    "view.overlay.folios",
+    "view.overlay.bleed",
+    "view.overlay.dimensions",
+    "view.overlay.cut_lines",
+    "view.overlay.fold_lines",
+    "view.overlay.marks",
+    "view.overlay.printable",
+    "view.overlay.gripper",
+    "view.overlay.grain",
+    "view.overlay.creep",
+    "view.overlay.head",
+    "view.overlay.rulers",
+    "view.overlay.guides",
+    "view.overlay.grid",
+    "view.overlay.issues",
+    "view.overlay.navigator",
+    "view.overlay_preset.minimal",
+    "view.overlay_preset.standard",
+    "view.overlay_preset.all",
+    "view.snap.guides",
+    "view.snap.slots",
+    "view.snap.paper",
+    "view.snap.centres",
+    "view.snap.printable",
+    "view.side.side_by_side",
+    "view.side.see_through",
+    "view.zoom_in",
+    "view.zoom_out",
+    "view.zoom_fit",
+    "view.zoom_100",
+    "view.zoom_selection",
 ];
 
 /// Whether this module does the command.
@@ -312,11 +354,21 @@ fn build(id: &str, call: &Invocation, ctx: &Ctx<'_>) -> Result<Vec<Action>, Refu
             } else {
                 Side::Back
             };
-            view(ViewChange::Show {
-                layout,
-                sheet: shown.active_sheet,
-                side,
-            })
+            Ok(vec![
+                Action::request(Request::UpdateView {
+                    doc: doc()?,
+                    change: ViewChange::Show {
+                        layout,
+                        sheet: shown.active_sheet,
+                        side,
+                    },
+                }),
+                Action::Effect(Effect::Canvas(Change::Single)),
+            ])
+        }
+        "view.mode.3d" => effect(Effect::Panel(PanelId::Fold3d)),
+        _ if change_of(id).is_some() => {
+            effect(Effect::Canvas(change_of(id).ok_or(Refusal::Unknown)?))
         }
         "view.theme.dark" => Ok(settings(&|s| s.theme = Theme::Dark)),
         "view.theme.light" => Ok(settings(&|s| s.theme = Theme::Light)),
@@ -409,23 +461,23 @@ pub fn checked(
     state: &State,
     doc: Option<DocId>,
     focus_mode: bool,
+    window: &WindowView,
 ) -> Option<bool> {
     if spec.check == Check::None || spec.list {
         return None;
     }
-    let id = spec.id;
+    // An alias shows the state of the command it runs (`marks.toggle_all`, `view.guides.show`).
+    let id = spec.target();
     let view = doc.and_then(|d| state.view(d));
     let on = if id == "view.focus_mode" {
         focus_mode
     } else if let Some(name) = id.strip_prefix("tool.") {
         tool(name).zip(view).is_some_and(|(t, v)| v.tool == t)
-    } else if let Some(name) = id.strip_prefix("view.side.") {
-        let side = match name {
-            "front" => Some(Side::Front),
-            "back" => Some(Side::Back),
-            _ => None,
-        };
-        side.zip(view).is_some_and(|(s, v)| v.active_side == s)
+    } else if let Some(active) = view.map(|v| v.active_side)
+        && let Some(on) = window.checked(id, active)
+    {
+        // What the window owns: view mode, side pair, overlays and snap switches.
+        on
     } else if let Some(name) = id.strip_prefix("view.theme.") {
         theme(name).is_some_and(|t| state.settings.theme == t)
     } else if let Some(name) = id.strip_prefix("view.units.") {
@@ -502,6 +554,7 @@ mod tests {
             layout: true,
             generator: Some(GenKind::Manual),
             selection: Selection::with(&[(Kind::Slot, 1)]),
+            sep_worker: true,
             ..Facts::default()
         }
     }
@@ -736,13 +789,21 @@ mod tests {
         assert_eq!(change("sheet.first"), ViewChange::FirstSheet);
         assert_eq!(change("sheet.last"), ViewChange::LastSheet);
         assert_eq!(change("sheet.flip"), ViewChange::FlipSide);
+        // Choosing a side shows it in the session and ends a pair of sides in the window.
+        let back = run(&Invocation::new("view.side.back"), &ctx, &everything()).unwrap();
         assert_eq!(
-            change("view.side.back"),
-            ViewChange::Show {
-                layout: LAYOUT,
-                sheet: 2,
-                side: Side::Back
-            }
+            back,
+            vec![
+                Action::request(Request::UpdateView {
+                    doc: DocId(7),
+                    change: ViewChange::Show {
+                        layout: LAYOUT,
+                        sheet: 2,
+                        side: Side::Back
+                    },
+                }),
+                Action::Effect(Effect::Canvas(Change::Single)),
+            ]
         );
         for (id, tool) in [
             ("tool.select", Tool::Select),
@@ -757,6 +818,43 @@ mod tests {
         ] {
             assert_eq!(change(id), ViewChange::Tool { tool }, "{id}");
         }
+    }
+
+    #[test]
+    fn the_commands_of_the_window_become_effects_for_the_canvas() {
+        use crate::canvas::{Mode, Overlay, Pair, Preset, Snap, Zoom};
+        let (settings, shown) = (Settings::default(), view());
+        let ctx = with(&settings, Some(&shown));
+        let effect = |id: &str| {
+            let mut actions = run(&Invocation::new(id), &ctx, &everything()).expect(id);
+            assert_eq!(actions.len(), 1, "{id}");
+            match actions.remove(0) {
+                Action::Effect(e) => e,
+                other => panic!("{id}: {other:?}"),
+            }
+        };
+        for (id, change) in [
+            ("view.mode.overview", Change::Mode(Mode::Overview)),
+            (
+                "view.mode.output_preview",
+                Change::Mode(Mode::OutputPreview),
+            ),
+            ("view.overlay.grain", Change::Overlay(Overlay::Grain)),
+            // The aliases run the switch they point to.
+            ("marks.toggle_all", Change::Overlay(Overlay::Marks)),
+            ("view.guides.show", Change::Overlay(Overlay::Guides)),
+            (
+                "view.overlay_preset.minimal",
+                Change::Preset(Preset::Minimal),
+            ),
+            ("view.snap.printable", Change::Snap(Snap::Printable)),
+            ("view.side.side_by_side", Change::Pair(Pair::SideBySide)),
+            ("view.zoom_fit", Change::Zoom(Zoom::Fit)),
+        ] {
+            assert_eq!(effect(id), Effect::Canvas(change), "{id}");
+        }
+        // Key 7 opens the panel of the 3D fold preview instead of changing the canvas.
+        assert_eq!(effect("view.mode.3d"), Effect::Panel(PanelId::Fold3d));
     }
 
     #[test]
@@ -896,7 +994,8 @@ mod tests {
         let facts = everything();
         for spec in registry::all() {
             let result = run(&Invocation::new(spec.id), &ctx, &facts);
-            if IMPLEMENTED.contains(&spec.id) {
+            // An alias does what its target does.
+            if IMPLEMENTED.contains(&spec.target()) {
                 assert!(
                     matches!(result, Ok(_) | Err(Refusal::Arguments(_))),
                     "{} is listed but gives {result:?}",
@@ -1051,8 +1150,15 @@ mod tests {
                 ..ViewState::default()
             },
         );
-        let mark =
-            |id: &str, doc: Option<DocId>| checked(registry::get(id).unwrap(), &state, doc, false);
+        let mark = |id: &str, doc: Option<DocId>| {
+            checked(
+                registry::get(id).unwrap(),
+                &state,
+                doc,
+                false,
+                &WindowView::default(),
+            )
+        };
         assert_eq!(mark("tool.hand", Some(doc)), Some(true));
         assert_eq!(mark("tool.select", Some(doc)), Some(false));
         assert_eq!(mark("tool.hand", None), Some(false));
@@ -1069,11 +1175,23 @@ mod tests {
         // No mark at all, and the lists give their items the marks.
         assert_eq!(mark("edit.undo", None), None);
         assert_eq!(mark("window.panel", None), None);
-        // A switch the app does not know yet is off.
-        assert_eq!(mark("view.overlay.folios", Some(doc)), Some(false));
+        // What the window owns: the standard preset shows folios, not the grid; an alias shows
+        // the state of the command it runs.
+        assert_eq!(mark("view.overlay.folios", Some(doc)), Some(true));
+        assert_eq!(mark("view.overlay.grid", Some(doc)), Some(false));
+        assert_eq!(mark("marks.toggle_all", Some(doc)), Some(true));
+        assert_eq!(mark("view.guides.show", Some(doc)), Some(true));
+        assert_eq!(mark("view.mode.sheet", Some(doc)), Some(true));
+        assert_eq!(mark("view.snap.slots", Some(doc)), Some(true));
         // The focus mode is a switch of the window.
         let spec = registry::get("view.focus_mode").unwrap();
-        assert_eq!(checked(spec, &state, None, true), Some(true));
-        assert_eq!(checked(spec, &state, None, false), Some(false));
+        assert_eq!(
+            checked(spec, &state, None, true, &WindowView::default()),
+            Some(true)
+        );
+        assert_eq!(
+            checked(spec, &state, None, false, &WindowView::default()),
+            Some(false)
+        );
     }
 }

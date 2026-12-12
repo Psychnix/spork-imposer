@@ -24,3 +24,38 @@ canvas-placeholder = Placeholder
 canvas-source-missing = Source missing
 canvas-render-failed = Page { $page } of { $file } could not be rendered
 canvas-render-unavailable = Page images unavailable
+
+# Folio and source page at the foot of a page (spec canvas 4.1).
+canvas-folio-source = { $folio } · { $file } p. { $page }
+
+# Modes of the surface and the empty state (spec canvas 2).
+canvas-no-sheet = No sheet to show
+canvas-mode-sheet = Sheet
+canvas-mode-overview = Overview
+canvas-mode-reader = Reader spreads
+canvas-mode-scheme = Scheme
+canvas-mode-output-preview = Output preview
+canvas-mode-separations = Separations
+
+# Header line of the canvas (spec canvas 1).
+canvas-header-sheet = Sheet
+canvas-header-sheet-previous = Previous sheet
+canvas-header-sheet-next = Next sheet
+canvas-header-sheet-number = Sheet number; Enter shows it
+canvas-header-total = / { $total }
+canvas-header-sides = Sides
+canvas-side-front = Front
+canvas-side-back = Back
+canvas-side-side-by-side = Side by side
+canvas-side-see-through = See-through
+canvas-header-mode = View mode
+canvas-header-zoom = Zoom in percent; Enter applies it
+canvas-header-zoom-list = Zoom steps
+canvas-zoom-fit = Fit
+canvas-zoom-selection = Fit selection
+canvas-header-preset = Overlays
+canvas-preset-minimal = Minimal
+canvas-preset-standard = Standard
+canvas-preset-all = All
+canvas-preset-custom = Custom
+canvas-header-part = { $part } · { $layout }

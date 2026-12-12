@@ -135,6 +135,20 @@ fn fields(env: &Env<'_>) -> Vec<Field> {
                 click: None,
             });
         }
+        if env.canvas.images_unavailable {
+            let name = texts.get("canvas-render-unavailable");
+            let parts = vec![
+                Part::Icon(Icon::Warning, t.warning),
+                Part::Text(name.clone()),
+            ];
+            out.push(Field {
+                id: "images",
+                full: parts.clone(),
+                short: vec![Part::Icon(Icon::Warning, t.warning)],
+                name,
+                click: None,
+            });
+        }
         let sheets = env
             .active
             .and_then(|d| env.state.sheets.get(&d).copied())

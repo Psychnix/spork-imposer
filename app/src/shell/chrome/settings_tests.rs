@@ -38,7 +38,7 @@ struct Tap {
 }
 
 /// What a test keeps of the session after the shell took it.
-struct Probe {
+pub(super) struct Probe {
     log: Arc<Mutex<Vec<Request>>>,
     settings: Arc<Mutex<Settings>>,
     hold: Arc<AtomicBool>,
@@ -47,7 +47,7 @@ struct Probe {
 }
 
 impl Probe {
-    fn requests(&self) -> Vec<Request> {
+    pub(super) fn requests(&self) -> Vec<Request> {
         self.log
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -65,7 +65,7 @@ impl Probe {
             .collect()
     }
 
-    fn clear(&self) {
+    pub(super) fn clear(&self) {
         self.log
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -228,7 +228,7 @@ impl SessionClient for Tap {
 }
 
 /// The shell of the booklet on a [`Tap`] with these settings, the window at the usual size.
-fn rig(lang: Lang, settings: Settings, docs: bool) -> (Harness<'static, Shell>, Probe) {
+pub(super) fn rig(lang: Lang, settings: Settings, docs: bool) -> (Harness<'static, Shell>, Probe) {
     rig_in(lang, settings, docs, None)
 }
 
@@ -257,7 +257,7 @@ fn open(h: &mut Harness<'static, Shell>) {
     h.run_steps(6);
 }
 
-fn click(h: &mut Harness<'static, Shell>, role: Role, label: &str) {
+pub(super) fn click(h: &mut Harness<'static, Shell>, role: Role, label: &str) {
     h.get_by_role_and_label(role, label).click();
     h.run_steps(4);
 }

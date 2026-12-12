@@ -1,0 +1,263 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The scenes of the sheet a window shows, built from the session's slices (spec `canvas.md` 1
+//! and 13). A scene is built once per revision of the sheet and the layout and is only drawn
+//! from then on; while a newer revision loads, the old data stays on the screen.
+
+use spork_canvas::Scene;
+use spork_geom::Side;
+use spork_model::{ImposedSheet, Issue, Layout, LayoutId, Product};
+use spork_session::{Slice, SliceData, ViewState};
+
+use crate::session::SliceStore;
+
+/// The slices a window in a mode that shows one sheet asks for (spec 2, row "Bogen").
+#[must_use]
+pub fn slices_for(view: &ViewState) -> Vec<Slice> {
+    let Some(layout) = view.active_layout else {
+        return vec![Slice::Products];
+    };
+    vec![
+        Slice::Layout { id: layout },
+        Slice::Sheet {
+            layout,
+            index: view.active_sheet,
+        },
+        Slice::Imposed { layout: None },
+        Slice::Products,
+    ]
+}
+
+/// What the store holds for the sheet that is shown.
+#[derive(Clone, Copy, Debug)]
+pub struct Loaded<'a> {
+    /// The layout.
+    pub layout: &'a Layout,
+    /// The sheet.
+    pub sheet: &'a ImposedSheet,
+    /// The findings that name the sheet or a slot on it.
+    pub issues: &'a [Issue],
+    /// The products, once they are there.
+    pub products: &'a [Product],
+    /// Revision of the layout.
+    pub layout_revision: u64,
+    /// Revision of the sheet.
+    pub sheet_revision: u64,
+}
+
+impl Loaded<'_> {
+    /// The revision a gesture on these scenes must name: the smaller of the two, so a gesture on
+    /// an old state ends with `stale` instead of wrong values (spec 1, "Context füllen").
+    #[must_use]
+    pub fn revision(&self) -> u64 {
+        self.layout_revision.min(self.sheet_revision)
+    }
+}
+
+/// The layout and the sheet of the view, if both are in the store. The data of a slice that is
+/// out of date counts: it is what the screen shows until the new one arrives.
+#[must_use]
+pub fn load<'a>(store: &'a SliceStore, view: &ViewState) -> Option<Loaded<'a>> {
+    let layout_id = view.active_layout?;
+    let layout = store.get(&Slice::Layout { id: layout_id })?;
+    let sheet = store.get(&Slice::Sheet {
+        layout: layout_id,
+        index: view.active_sheet,
+    })?;
+    let Some(SliceData::Layout {
+        layout: shown_layout,
+    }) = &layout.data
+    else {
+        return None;
+    };
+    let Some(SliceData::Sheet {
+        sheet: shown_sheet,
+        issues,
+    }) = &sheet.data
+    else {
+        return None;
+    };
+    let products = match store.get(&Slice::Products).and_then(|e| e.data.as_ref()) {
+        Some(SliceData::Products { products }) => products.as_slice(),
+        _ => &[],
+    };
+    Some(Loaded {
+        layout: shown_layout,
+        sheet: shown_sheet,
+        issues,
+        products,
+        layout_revision: layout.revision,
+        sheet_revision: sheet.revision,
+    })
+}
+
+/// What a set of scenes was built from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Built {
+    layout: LayoutId,
+    index: u32,
+    layout_revision: u64,
+    sheet_revision: u64,
+}
+
+/// The front and back scene of the shown sheet.
+#[derive(Clone, Debug, Default)]
+pub struct Scenes {
+    built: Option<Built>,
+    front: Option<Scene>,
+    back: Option<Scene>,
+    builds: u32,
+}
+
+impl Scenes {
+    /// Brings the scenes up to date with `loaded`; they are built again only when the layout, the
+    /// sheet or one of the revisions changed. Returns whether they were built.
+    pub fn update(&mut self, loaded: &Loaded<'_>) -> bool {
+        let now = Built {
+            layout: loaded.layout.id,
+            index: loaded.sheet.id.index,
+            layout_revision: loaded.layout_revision,
+            sheet_revision: loaded.sheet_revision,
+        };
+        if self.built == Some(now) {
+            return false;
+        }
+        let guides = &loaded.layout.guides;
+        self.front = Scene::build(loaded.sheet, Side::Front, guides);
+        self.back = Scene::build(loaded.sheet, Side::Back, guides);
+        self.built = Some(now);
+        self.builds += 1;
+        true
+    }
+
+    /// Forgets the scenes (another document or no sheet).
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    /// The scene of a side, if the sheet has one.
+    #[must_use]
+    pub fn scene(&self, side: Side) -> Option<&Scene> {
+        match side {
+            Side::Front => self.front.as_ref(),
+            Side::Back => self.back.as_ref(),
+        }
+    }
+
+    /// Whether the sheet has a back of its own.
+    #[must_use]
+    pub fn has_back(&self) -> bool {
+        self.back.is_some()
+    }
+
+    /// How often the scenes were built; the test that the frames do not rebuild them reads it.
+    #[must_use]
+    pub fn builds(&self) -> u32 {
+        self.builds
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use spork_session::{SliceData, ViewState};
+
+    use super::*;
+    use crate::canvas::testing::store_of;
+
+    #[test]
+    fn a_window_asks_for_the_layout_the_sheet_and_the_products() {
+        let (_, view) = store_of("booklet-saddle-16");
+        let layout = view.active_layout.expect("the booklet has a layout");
+        assert_eq!(
+            slices_for(&view),
+            vec![
+                Slice::Layout { id: layout },
+                Slice::Sheet { layout, index: 0 },
+                Slice::Imposed { layout: None },
+                Slice::Products,
+            ]
+        );
+        assert_eq!(slices_for(&ViewState::default()), vec![Slice::Products]);
+    }
+
+    #[test]
+    fn nothing_is_loaded_without_a_layout_and_a_sheet() {
+        let (store, view) = store_of("empty");
+        assert!(load(&store, &view).is_none());
+        let (store, view) = store_of("booklet-saddle-16");
+        let loaded = load(&store, &view).expect("layout and sheet are there");
+        assert_eq!(loaded.layout.id, view.active_layout.unwrap());
+        assert_eq!(loaded.sheet.id.index, 0);
+        assert!(!loaded.products.is_empty());
+
+        let mut bare = SliceStore::new();
+        bare.want(&Slice::Products, Instant::now());
+        assert!(load(&bare, &view).is_none());
+    }
+
+    #[test]
+    fn the_scenes_are_built_once_per_revision() {
+        let (store, view) = store_of("booklet-saddle-16");
+        let loaded = load(&store, &view).unwrap();
+        let mut scenes = Scenes::default();
+        assert!(scenes.scene(Side::Front).is_none());
+        assert!(scenes.update(&loaded));
+        assert!(!scenes.update(&loaded));
+        assert!(!scenes.update(&loaded));
+        assert_eq!(scenes.builds(), 1);
+        assert!(scenes.scene(Side::Front).is_some());
+        assert!(scenes.has_back());
+    }
+
+    #[test]
+    fn a_new_revision_a_new_sheet_or_a_cleared_window_builds_again() {
+        let (store, view) = store_of("booklet-saddle-16");
+        let loaded = load(&store, &view).unwrap();
+        let mut scenes = Scenes::default();
+        scenes.update(&loaded);
+
+        let newer = Loaded {
+            sheet_revision: loaded.sheet_revision + 1,
+            ..loaded
+        };
+        assert!(scenes.update(&newer));
+        let newer = Loaded {
+            layout_revision: loaded.layout_revision + 1,
+            ..newer
+        };
+        assert!(scenes.update(&newer));
+        assert_eq!(scenes.builds(), 3);
+
+        scenes.clear();
+        assert!(scenes.scene(Side::Front).is_none());
+        assert!(scenes.update(&newer));
+        assert_eq!(scenes.builds(), 1);
+    }
+
+    #[test]
+    fn a_gesture_names_the_older_of_the_two_revisions() {
+        let (store, view) = store_of("booklet-saddle-16");
+        let loaded = load(&store, &view).unwrap();
+        let mixed = Loaded {
+            layout_revision: 7,
+            sheet_revision: 5,
+            ..loaded
+        };
+        assert_eq!(mixed.revision(), 5);
+    }
+
+    #[test]
+    fn the_old_data_stays_while_a_slice_is_out_of_date() {
+        let (mut store, view) = store_of("booklet-saddle-16");
+        let layout = view.active_layout.unwrap();
+        let sheet = Slice::Sheet { layout, index: 0 };
+        // The engine announces a new imposition: the sheet is out of date until it is fetched.
+        store.imposed_changed(99, &[layout]);
+        let entry = store.get(&sheet).expect("the sheet");
+        assert_eq!(entry.state, crate::session::SliceState::Stale);
+        assert!(matches!(entry.data, Some(SliceData::Sheet { .. })));
+        assert!(load(&store, &view).is_some());
+    }
+}

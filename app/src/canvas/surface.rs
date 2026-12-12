@@ -1,0 +1,657 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The surface of the canvas in a window: the area the sheet is drawn on, its viewport, and the
+//! input that moves it (spec `canvas.md` 1 and 2). Header, rulers and navigator are drawn around
+//! it by the caller; gestures on the sheet belong to the tools (M8f).
+
+use std::sync::Arc;
+
+use egui::{Align2, FontId, Pos2, Sense, Ui};
+use spork_canvas::{Arrangement, Panel, ScreenPoint, ScreenSize, SideMode, Viewport, ruler};
+use spork_geom::{DecimalStyle, Point, Rect, Side};
+use spork_model::Product;
+use spork_model::imposed::Surface;
+use spork_session::{DocId, SelectionItem, Settings, Slice, SliceData, ViewState};
+
+use super::Canvas;
+use super::colours::Colours;
+use super::navigator::{self, Item, Kind};
+use super::pages::{self, Pages};
+use super::paint::{self, Ctx, SideData};
+use super::rulers::{self, Rulers};
+use super::scenes::{self, Loaded};
+use super::window::{Overlay, Zoom};
+use crate::design::tokens::Tokens;
+use crate::render::pool::Backend;
+use crate::render::service::{Limits, TileService};
+use crate::session::SliceStore;
+use crate::texts::Texts;
+
+/// Space kept free around the sheet when it is fitted, in logical pixels (spec 3).
+pub const MARGIN: f64 = 24.0;
+
+/// The tile service of the application: how to start workers and where the disk cache lives.
+#[derive(Clone)]
+pub struct Render {
+    /// The workers; `None` when there are none (the images show placeholders).
+    pub backend: Option<Arc<dyn Backend>>,
+    /// The folder of the disk cache.
+    pub cache_dir: std::path::PathBuf,
+}
+
+impl std::fmt::Debug for Render {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Render")
+            .field("backend", &self.backend.is_some())
+            .field("cache_dir", &self.cache_dir)
+            .finish()
+    }
+}
+
+/// What the surface reads of the application in a frame.
+#[allow(
+    missing_debug_implementations,
+    reason = "borrows the state of the session"
+)]
+pub struct Env<'a> {
+    /// The document.
+    pub doc: DocId,
+    /// Texts of the language.
+    pub texts: &'a Texts,
+    /// Colours of the look.
+    pub tokens: &'a Tokens,
+    /// The slices of the document.
+    pub store: &'a SliceStore,
+    /// What the session says the view is.
+    pub view: &'a ViewState,
+    /// The settings.
+    pub settings: &'a Settings,
+    /// The tile service of the application.
+    pub render: &'a Render,
+    /// Colours of the overlays.
+    pub colours: &'a Colours,
+}
+
+impl Env<'_> {
+    /// The name of the layout the view shows, once its slice is there.
+    #[must_use]
+    pub fn layout_name(&self) -> Option<String> {
+        let id = self.view.active_layout?;
+        match &self.store.get(&Slice::Layout { id })?.data {
+            Some(SliceData::Layout { layout }) => Some(layout.name.clone()),
+            _ => None,
+        }
+    }
+
+    /// The products of the job, once their slice is there.
+    #[must_use]
+    pub fn products(&self) -> &[Product] {
+        match self
+            .store
+            .get(&Slice::Products)
+            .and_then(|e| e.data.as_ref())
+        {
+            Some(SliceData::Products { products }) => products,
+            _ => &[],
+        }
+    }
+}
+
+/// What the surface tells the status bar.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Status {
+    /// The pointer on the sheet in the display unit (x, y).
+    pub cursor: Option<(f64, f64)>,
+    /// The zoom, 1.0 is 100 %.
+    pub zoom: Option<f32>,
+    /// Page images cannot be shown (`canvas-render-unavailable`).
+    pub images_unavailable: bool,
+}
+
+/// The sides the mode shows, with their panels.
+fn sides<'a>(
+    canvas: &Canvas,
+    loaded: &'a Loaded<'_>,
+    active: Side,
+    area: ScreenSize,
+) -> (Arrangement, Vec<(Panel, &'a Surface)>) {
+    let has_back = canvas.scenes.has_back();
+    let mode: SideMode = canvas.view.pair.side_mode(active);
+    let arrangement = Arrangement::new(
+        loaded.sheet.paper_rect,
+        loaded.sheet.work_style,
+        has_back,
+        mode,
+        area,
+        MARGIN,
+    );
+    let surfaces = arrangement
+        .panels
+        .iter()
+        .filter_map(|panel| {
+            let surface = match panel.side {
+                Side::Front => Some(&loaded.sheet.front),
+                Side::Back => loaded.sheet.back.as_ref(),
+            }?;
+            Some((*panel, surface))
+        })
+        .collect();
+    (arrangement, surfaces)
+}
+
+/// The order the sides are painted in. A faint side (the back seen through the front) comes last,
+/// over the front: the page images have a white ground and would hide it from underneath.
+fn paint_order(sides: &[(Panel, &Surface)]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..sides.len()).collect();
+    order.sort_by_key(|&index| sides[index].0.faded);
+    order
+}
+
+/// The selected slots on the sheet that is shown.
+fn selected_slots(view: &ViewState, loaded: &Loaded<'_>) -> Vec<spork_model::layout::SlotKey> {
+    view.selection
+        .iter()
+        .filter_map(|item| match item {
+            SelectionItem::Slot {
+                layout,
+                sheet,
+                slot,
+            } if *layout == loaded.layout.id && *sheet == loaded.sheet.id.index => Some(*slot),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A short text in the middle of the area.
+fn centred(ui: &Ui, area: egui::Rect, text: &str, tokens: &Tokens) {
+    ui.painter().text(
+        area.center(),
+        Align2::CENTER_CENTER,
+        text,
+        FontId::proportional(14.0),
+        tokens.text_secondary,
+    );
+}
+
+/// Runs the zoom command that waits.
+fn zoom(viewport: &mut Viewport, command: Zoom, arrangement: &Arrangement, selection: &[Rect]) {
+    let centre = viewport.size.center();
+    match command {
+        Zoom::In => viewport.step_in(centre),
+        Zoom::Out => viewport.step_out(centre),
+        Zoom::Actual => viewport.actual_size(),
+        Zoom::Fit => viewport.fit(arrangement.bounds, MARGIN),
+        Zoom::Selection => {
+            let bounds = selection.iter().copied().reduce(Rect::union);
+            viewport.fit(bounds.unwrap_or(arrangement.bounds), MARGIN);
+        }
+    }
+}
+
+/// The input that moves the viewport: wheel and pinch zoom about the pointer, scrolling and the
+/// middle button pan (spec 3).
+fn navigate(ui: &Ui, response: &egui::Response, viewport: &mut Viewport, origin: Pos2) {
+    let at = |p: Pos2| ScreenPoint::new(f64::from(p.x - origin.x), f64::from(p.y - origin.y));
+    if response.hovered() {
+        let (scroll, pinch, ctrl, pointer) = ui.input(|i| {
+            (
+                i.smooth_scroll_delta,
+                i.zoom_delta(),
+                i.modifiers.command,
+                i.pointer.hover_pos(),
+            )
+        });
+        let anchor = pointer.map_or_else(|| viewport.size.center(), at);
+        if (pinch - 1.0).abs() > f32::EPSILON {
+            viewport.zoom_by(f64::from(pinch), anchor);
+        } else if ctrl {
+            viewport.scroll_zoom(f64::from(scroll.y), anchor);
+        } else if scroll != egui::Vec2::ZERO {
+            viewport.pan_by(f64::from(scroll.x), f64::from(scroll.y));
+        }
+    }
+    if response.dragged_by(egui::PointerButton::Middle) {
+        let d = response.drag_delta();
+        viewport.pan_by(f64::from(d.x), f64::from(d.y));
+    }
+}
+
+/// The sizes of the caches the settings ask for.
+fn limits_of(settings: &Settings) -> Limits {
+    Limits {
+        ram_mb: settings.render_cache_mb as usize,
+        disk_mb: u64::from(settings.disk_cache_mb),
+    }
+}
+
+/// The tile service of the window, made when the first sheet is drawn and kept at the cache
+/// sizes of the settings from then on (a change in the settings reaches it in the next frame).
+fn tiles<'a>(
+    slot: &'a mut Option<TileService>,
+    ctx: &egui::Context,
+    render: &Render,
+    settings: &Settings,
+) -> Option<&'a mut TileService> {
+    if slot.is_none() {
+        let backend = render.backend.as_ref()?;
+        *slot = Some(TileService::new(
+            ctx,
+            backend,
+            &render.cache_dir,
+            limits_of(settings),
+            TileService::default_workers(),
+        ));
+    }
+    let service = slot.as_mut()?;
+    let limits = limits_of(settings);
+    if service.limits() != limits {
+        service.set_limits(limits);
+    }
+    Some(service)
+}
+
+/// A rectangle of a side, in the world: where the panel of that side shows it.
+fn world_rect(panel: &Panel, r: Rect) -> Rect {
+    let (a, b) = (
+        panel.to_world(Point::new(r.x0, r.y0)),
+        panel.to_world(Point::new(r.x1, r.y1)),
+    );
+    Rect::new(a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y))
+}
+
+/// The trim boxes of the selected slots of `side`, in the world: the arrangement puts the panel
+/// of the back beside or below the front, so a slot of the back is not where its sheet
+/// coordinates say.
+fn selection_in_world(
+    canvas: &Canvas,
+    side: Side,
+    arrangement: &Arrangement,
+    keys: &[spork_model::layout::SlotKey],
+) -> Vec<Rect> {
+    let (Some(panel), Some(scene)) = (arrangement.panel(side), canvas.scenes.scene(side)) else {
+        return Vec::new();
+    };
+    keys.iter()
+        .filter_map(|key| scene.slot(*key))
+        .map(|slot| world_rect(panel, slot.trim))
+        .collect()
+}
+
+/// The rectangles the navigator draws: each paper and its slots, in the world.
+fn navigator_items(canvas: &Canvas, loaded: &Loaded<'_>, sides: &[(Panel, &Surface)]) -> Vec<Item> {
+    let mut items = Vec::new();
+    for (panel, _) in sides {
+        items.push(Item {
+            rect: world_rect(panel, loaded.sheet.paper_rect),
+            kind: Kind::Paper,
+        });
+        if let Some(scene) = canvas.scenes.scene(panel.side) {
+            items.extend(scene.slots.iter().map(|slot| Item {
+                rect: world_rect(panel, slot.trim),
+                kind: Kind::Slot,
+            }));
+        }
+    }
+    items
+}
+
+/// Draws the surface into the rest of `ui` and returns what the status bar shows.
+pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas) -> Status {
+    let (full, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+    ui.painter().rect_filled(full, 0.0, env.tokens.canvas_bg);
+    let mut status = Status::default();
+    if !canvas.view.mode.shows_a_sheet() {
+        // The other modes come with M8e.
+        centred(
+            ui,
+            full,
+            &env.texts.get(&canvas.view.mode.text_key()),
+            env.tokens,
+        );
+        return status;
+    }
+    let Some(loaded) = scenes::load(env.store, env.view) else {
+        centred(ui, full, &env.texts.get("canvas-no-sheet"), env.tokens);
+        return status;
+    };
+    canvas.scenes.update(&loaded);
+    // The rulers take the top and the left edge; the sheet lives in what is left.
+    let rulers_on = canvas.view.overlays.contains(Overlay::Rulers);
+    let area = if rulers_on { rulers::inner(full) } else { full };
+    let size = ScreenSize::new(f64::from(area.width()), f64::from(area.height()));
+    let active = env.view.active_side;
+    let (arrangement, sides) = sides(canvas, &loaded, active, size);
+    if sides.is_empty() {
+        centred(ui, full, &env.texts.get("canvas-no-sheet"), env.tokens);
+        return status;
+    }
+
+    // The viewport follows the size of the area; a sheet that was not shown before, or one of
+    // another layout, is fitted.
+    let key = (loaded.layout.id, canvas.view.pair);
+    let mut viewport = canvas.viewport.take().unwrap_or_else(|| {
+        let mut v = Viewport::new(size);
+        v.fit(arrangement.bounds, MARGIN);
+        v
+    });
+    if canvas.fitted != Some(key) {
+        viewport.size = size;
+        viewport.fit(arrangement.bounds, MARGIN);
+        canvas.fitted = Some(key);
+    } else if viewport.size != size {
+        // Keep the centre of the view where it was when the area changes.
+        let (dx, dy) = (
+            (size.w - viewport.size.w) / 2.0,
+            (size.h - viewport.size.h) / 2.0,
+        );
+        viewport.size = size;
+        viewport.pan_by(dx, dy);
+    }
+    if let Some(command) = canvas.pending_zoom.take() {
+        let selected = selection_in_world(
+            canvas,
+            active,
+            &arrangement,
+            &selected_slots(env.view, &loaded),
+        );
+        zoom(&mut viewport, command, &arrangement, &selected);
+    }
+    // The navigator takes the wheel and the pointer where it is, so its input comes first. It is
+    // drawn after the sheet, over it.
+    let navigator_on = canvas.view.overlays.contains(Overlay::Navigator);
+    let over_navigator =
+        navigator_on && navigator::input(ui, area, &mut viewport, arrangement.bounds);
+    if !over_navigator {
+        navigate(ui, &response, &mut viewport, area.min);
+    }
+
+    let ppp = ui.ctx().pixels_per_point();
+    let mut pages = Pages::new(env.store, &loaded);
+    // Page images are only asked for while they are shown: with the thumbnails off the sheet draws
+    // wireframes, and no worker should render, upload or cache a page nobody sees. A service that
+    // exists gets an empty frame, so that it drops what it has not rendered yet; none is started
+    // for it.
+    let images = canvas.view.overlays.contains(Overlay::Thumbnails);
+    let wanted = if images {
+        pages::wanted(&mut pages, &sides, &viewport, ppp)
+    } else {
+        pages::Wanted::default()
+    };
+    let service = if images || canvas.tiles.is_some() {
+        tiles(&mut canvas.tiles, ui.ctx(), env.render, env.settings)
+    } else {
+        None
+    };
+    let drawings = service
+        .map(|service| {
+            let drawings = service.frame(&wanted.frame);
+            status.images_unavailable = service.unavailable().is_some();
+            drawings
+        })
+        .unwrap_or_default();
+    status.images_unavailable |= env.render.backend.is_none();
+    let shown = pages::shown(&pages, &sides, &wanted, &drawings);
+
+    let selection = selected_slots(env.view, &loaded);
+    let unit = ruler::unit_of(env.settings.units);
+    let painter = ui.painter_at(area);
+    let names = |id| pages.file_name(id);
+    let paint_ctx = Ctx {
+        painter: &painter,
+        viewport,
+        origin: area.min,
+        tokens: env.tokens,
+        colours: env.colours,
+        overlays: canvas.view.overlays,
+        unit,
+        decimal: DecimalStyle::Point,
+        texts: env.texts,
+    };
+    for index in paint_order(&sides) {
+        let (panel, surface) = &sides[index];
+        let Some(scene) = canvas.scenes.scene(panel.side) else {
+            continue;
+        };
+        paint::side(
+            &paint_ctx,
+            &SideData {
+                sheet: loaded.sheet,
+                layout: loaded.layout,
+                surface,
+                scene,
+                panel: *panel,
+                issues: loaded.issues,
+                names: &names,
+                shown: &shown[index],
+                selection: &selection,
+            },
+        );
+    }
+
+    if navigator_on {
+        let items = navigator_items(canvas, &loaded, &sides);
+        navigator::paint(ui, env.tokens, area, &viewport, arrangement.bounds, &items);
+    }
+
+    status.zoom = Some((viewport.percent() / 100.0) as f32);
+    let pointer = response.hover_pos().filter(|p| area.contains(*p));
+    let mut ruler_panel = arrangement
+        .panel(active)
+        .or_else(|| arrangement.panels.first());
+    if let Some(pointer) = pointer {
+        let world = viewport.to_world(ScreenPoint::new(
+            f64::from(pointer.x - area.min.x),
+            f64::from(pointer.y - area.min.y),
+        ));
+        // With the sides next to each other the ruler is the one of the side under the pointer.
+        let panel = arrangement
+            .panel_at(world, loaded.sheet.paper_rect)
+            .or(ruler_panel);
+        if let Some(panel) = panel {
+            let on_sheet: Point = panel.to_sheet(world);
+            let r = ruler::Ruler::new(loaded.sheet, env.settings.ruler_origin).to_ruler(on_sheet);
+            status.cursor = Some((unit.from_pt(r.x), unit.from_pt(r.y)));
+            ruler_panel = Some(panel);
+        }
+    }
+    if rulers_on && let Some(panel) = ruler_panel {
+        rulers::draw(&Rulers {
+            painter: ui.painter(),
+            area: full,
+            viewport: &viewport,
+            ruler: ruler::Ruler::new(loaded.sheet, env.settings.ruler_origin),
+            panel: *panel,
+            unit,
+            pointer,
+            tokens: env.tokens,
+            lang: env.texts.lang(),
+        });
+    }
+    if canvas.tiles.as_ref().is_some_and(TileService::busy) {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(50));
+    }
+    canvas.viewport = Some(viewport);
+    status
+}
+
+#[cfg(test)]
+mod tests {
+    use spork_geom::Transform;
+
+    use super::*;
+    use crate::render::fake::{Fake, Log};
+
+    fn panel(side: Side, faded: bool) -> Panel {
+        Panel {
+            side,
+            transform: Transform::IDENTITY,
+            faded,
+        }
+    }
+
+    #[test]
+    fn a_tile_service_that_exists_follows_the_cache_sizes_of_the_settings() {
+        let dir = tempfile::tempdir().expect("dir");
+        let render = Render {
+            backend: Some(Arc::new(Fake(Arc::new(Log::default())))),
+            cache_dir: dir.path().to_owned(),
+        };
+        let ctx = egui::Context::default();
+        let mut settings = Settings::default();
+        let mut slot = None;
+        let made = tiles(&mut slot, &ctx, &render, &settings)
+            .expect("a service")
+            .limits();
+        assert_eq!(made, limits_of(&settings));
+        assert!(made.disk_mb > 0);
+        // A change in the settings reaches the service of a canvas that has drawn already.
+        settings.render_cache_mb = 64;
+        settings.disk_cache_mb = 0;
+        let changed = tiles(&mut slot, &ctx, &render, &settings)
+            .expect("the same service")
+            .limits();
+        assert_eq!(
+            changed,
+            Limits {
+                ram_mb: 64,
+                disk_mb: 0
+            }
+        );
+    }
+
+    /// Draws the sheet of the booklet on workers that only log what they are asked to render,
+    /// one frame every few milliseconds until `done` says enough or `wait` has passed.
+    fn draw_booklet(
+        canvas: &mut Canvas,
+        log: &Arc<Log>,
+        wait: std::time::Duration,
+        done: impl Fn(&Log) -> bool,
+    ) {
+        use crate::design::tokens::{self, Look};
+
+        let dir = tempfile::tempdir().expect("dir");
+        let (store, view) = crate::canvas::testing::booklet();
+        let render = Render {
+            backend: Some(Arc::new(Fake(log.clone()))),
+            cache_dir: dir.path().to_owned(),
+        };
+        let tokens = tokens::tokens(Look::Light, tokens::default_accent(Look::Light));
+        let texts = Texts::new(spork_i18n::Lang::De);
+        let colours = Colours::default();
+        let settings = Settings::default();
+        let env = Env {
+            doc: DocId(1),
+            texts: &texts,
+            tokens: &tokens,
+            store: &store,
+            view: &view,
+            settings: &settings,
+            render: &render,
+            colours: &colours,
+        };
+        let ctx = egui::Context::default();
+        crate::design::fonts::install(&ctx);
+        let area = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(800.0, 600.0));
+        let start = std::time::Instant::now();
+        while start.elapsed() < wait {
+            let raw = egui::RawInput {
+                screen_rect: Some(area),
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(raw, |ui| {
+                show(ui, &env, canvas);
+            });
+            // The textures of the fonts are not uploaded in a test.
+            output.textures_delta.clear();
+            if done(log) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn page_images_are_asked_for_only_while_the_thumbnails_are_shown() {
+        use std::time::Duration;
+
+        use crate::canvas::window::Change;
+
+        // With the thumbnails on, the pages on the screen are rendered.
+        let log = Arc::new(Log::default());
+        let mut canvas = Canvas::new();
+        assert!(canvas.view.overlays.contains(Overlay::Thumbnails));
+        draw_booklet(&mut canvas, &log, Duration::from_secs(5), |log| {
+            !log.rendered.lock().unwrap().is_empty()
+        });
+        assert!(
+            !log.rendered.lock().unwrap().is_empty(),
+            "the pages are rendered"
+        );
+        assert!(canvas.tiles.is_some());
+
+        // With them off the sheet shows wireframes: nothing is rendered, and no worker is
+        // started for a service that has no use yet.
+        let log = Arc::new(Log::default());
+        let mut canvas = Canvas::new();
+        canvas.apply(Change::Overlay(Overlay::Thumbnails));
+        assert!(!canvas.view.overlays.contains(Overlay::Thumbnails));
+        // The fake workers answer at once, so a request would show within these frames.
+        draw_booklet(&mut canvas, &log, Duration::from_millis(250), |_| false);
+        assert!(
+            log.rendered.lock().unwrap().is_empty(),
+            "no page is rendered"
+        );
+        assert_eq!(log.started.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert!(canvas.tiles.is_none(), "no service is made for images");
+    }
+
+    #[test]
+    fn the_selection_is_zoomed_to_where_the_panel_of_its_side_shows_it() {
+        let (store, view) = crate::canvas::testing::store_of("booklet-saddle-16");
+        let loaded = scenes::load(&store, &view).unwrap();
+        let mut canvas = Canvas::new();
+        canvas.scenes.update(&loaded);
+        // The back lies beside the front, so its slots are not where their sheet coordinates say.
+        let arrangement = Arrangement::new(
+            loaded.sheet.paper_rect,
+            loaded.sheet.work_style,
+            true,
+            SideMode::SideBySide,
+            ScreenSize::new(800.0, 600.0),
+            MARGIN,
+        );
+        let key = canvas.scenes.scene(Side::Back).unwrap().slots[0].key;
+        let selected = selection_in_world(&canvas, Side::Back, &arrangement, &[key]);
+        let back = arrangement.panel(Side::Back).expect("the back");
+        let back_paper = back.transform.apply_rect(loaded.sheet.paper_rect);
+        assert_eq!(selected.len(), 1);
+        assert!(
+            back_paper.contains_rect(selected[0]),
+            "{:?} is not on {back_paper:?}",
+            selected[0]
+        );
+        let front = arrangement.panel(Side::Front).expect("the front");
+        let front_paper = front.transform.apply_rect(loaded.sheet.paper_rect);
+        assert!(!front_paper.contains_rect(selected[0]));
+    }
+
+    #[test]
+    fn the_faint_back_is_painted_over_the_front() {
+        let (store, view) = crate::canvas::testing::store_of("booklet-saddle-16");
+        let loaded = scenes::load(&store, &view).unwrap();
+        let surface = &loaded.sheet.front;
+        // The arrangement lists the faint back first, as the side under the front.
+        let see_through = [
+            (panel(Side::Back, true), surface),
+            (panel(Side::Front, false), surface),
+        ];
+        assert_eq!(paint_order(&see_through), [1, 0]);
+        // Sides that are not faint keep their order.
+        let beside = [
+            (panel(Side::Front, false), surface),
+            (panel(Side::Back, false), surface),
+        ];
+        assert_eq!(paint_order(&beside), [0, 1]);
+    }
+}

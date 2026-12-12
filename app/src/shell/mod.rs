@@ -362,6 +362,14 @@ pub fn run(args: impl IntoIterator<Item = String>) -> ExitCode {
         wgpu_options: graphics(),
         ..eframe::NativeOptions::default()
     };
+    // The page images of the canvas: workers started on demand, cache in the cache folder of
+    // the user (spec `canvas.md` 3.3).
+    let render_setup = crate::canvas::Render {
+        backend: Some(Arc::new(crate::render::pool::ProcessBackend::new(
+            paths.clone(),
+        ))),
+        cache_dir: dirs::cache_dir().unwrap_or_else(|| std::env::temp_dir().join("spork-imposer")),
+    };
     let report_failed = Arc::new(AtomicBool::new(false));
     let failed = Arc::clone(&report_failed);
     let window_started = Instant::now();
@@ -381,6 +389,7 @@ pub fn run(args: impl IntoIterator<Item = String>) -> ExitCode {
             let mut shell = Shell::new(connection, texts, config_dir.clone(), os)
                 .with_forced_language(forced_language);
             shell.set_native_menu(native_menu.is_some());
+            shell.set_render(render_setup);
             Ok(Box::new(ShellApp {
                 shell: Arc::new(Mutex::new(shell)),
                 native_menu,

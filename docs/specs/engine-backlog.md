@@ -108,3 +108,12 @@
 - **Erwartetes Ergebnis:** Jedes Asset hat `tags: Vec<String>` (Standard leer, beim Speichern sortiert und ohne Doppelte). Asset-Dateien ohne das Feld laden unverändert; das Schema ist neu erzeugt. Die Bibliotheksdaten v1 bleiben gültig. Der Filter `tag` in `list_assets` ist danach Session-Arbeit in Block B.
 - **Abnahmetest:** Speichern und Laden je Asset-Art erhalten die Schlagwörter in fester Reihenfolge; eine alte Asset-Datei ohne `tags` lädt mit leerer Liste; `cargo xtask gen-schema --check` ist grün.
 - **Übergang bis dahin:** Die Bibliothek filtert nur über den Suchtext (Name und ID).
+
+### E12 – Ebenen des erzeugten Anschnitts aus der Engine
+- **Status:** offen
+- **Braucht:** M8 (Canvas, `ui/canvas.md` 3.5); spätestens bei der nächsten Änderung der Anschnitt-Regeln in `spork-pdf`.
+- **Arbeitsschritt:** Der Benutzer sieht im Bogenmodus die Seite mit ihrem erzeugten Anschnitt (Spiegeln, Strecken), so wie die Ausgabe sie zeichnet.
+- **Eingabe:** Eine Platzierung mit `generated_bleed` in den Modi Spiegeln und Strecken, auch mit `frame` bei freiem Winkel.
+- **Erwartetes Ergebnis:** `BleedGen` nennt die Ebenen, aus denen die Ausgabe die Seite zeichnet: je Ebene das Rechteck im Rahmen und die Abbildung der Quellseite auf den Bogen (neues Feld mit Standard leer, z. B. `layers: Vec<BleedLayer { area: Rect, map: Transform }>`). `spork-pdf` (`draw_placement`) und das Canvas lesen dieselben Werte; eine Stelle kennt `STRETCH_STRIP` und die Spiegelung.
+- **Abnahmetest:** Je Modus und mit `frame` ein Engine-Test, dessen Ebenen genau die Streifen und Abbildungen ergeben, die `draw_placement` bisher selbst bildet; ein Golden-Test mit den neuen Feldern; `cargo xtask gen-schema --check` ist grün.
+- **Übergang bis dahin:** Das Canvas bildet die Ebenen in `app/src/canvas/bleed.rs` nach den Regeln von `draw_placement` nach; die Tests dort prüfen, was die Abbildungen bedeuten (Spiegelung an der Kante, Strecken des äußeren Millimeters, Lage im Rahmen).
