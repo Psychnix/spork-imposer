@@ -124,7 +124,8 @@ pub enum TaskSpec {
         doc: DocId,
         /// Files.
         files: Vec<String>,
-        /// Part for the pages; the first part when missing.
+        /// Part for the pages; when missing the pages only join the pool of the job and no
+        /// layout places them.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         part: Option<PartId>,
         /// Position in the part; the end when missing.

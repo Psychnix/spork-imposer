@@ -14657,7 +14657,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Part for the pages; the first part when missing."
+              "description": "Part for the pages; when missing the pages only join the pool of the job and no\nlayout places them."
             }
           },
           "required": [

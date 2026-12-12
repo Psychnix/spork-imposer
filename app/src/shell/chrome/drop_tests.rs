@@ -13,16 +13,18 @@ use egui_kittest::Harness;
 use spork_canvas::gesture::{Hint, Preview};
 use spork_canvas::payload::DragPayload;
 use spork_geom::Side;
+use spork_i18n::Lang;
 use spork_model::layout::SlotKey;
-use spork_model::{AssetId, AssetKind, AssetRef, PageId};
-use spork_session::{Command, DocId, Request, TaskSpec, Tool};
+use spork_model::{AssetId, AssetKind, AssetRef, PageId, PartId};
+use spork_session::{Command, DocId, Request, Response, Settings, SliceData, TaskSpec, Tool};
 use uuid::Uuid;
 
 use super::gesture_tests::{commands, drag, use_tool};
 use super::menu_tests::{
     a_point_of_the_paper, at, canvas, centre_of_slot, key, scene, select, shown, slot_item,
 };
-use super::settings_tests::Probe;
+use super::settings_tests::{Probe, rig_on};
+use super::tests::recording_with_layout;
 use super::*;
 
 fn pages(n: u128) -> Vec<PageId> {
@@ -288,10 +290,56 @@ fn pdfs_and_images_dropped_on_the_sheet_are_added_to_the_job() {
         } => {
             assert_eq!(*doc, DocId(1));
             assert_eq!(files, &["/in/a.pdf", "/in/Photo.PNG"]);
-            assert_eq!((*part, *at), (None, None), "the first part, at the end");
+            assert_eq!(*at, None, "at the end");
+            assert!(part.is_some(), "the pages go to a part of the layout");
         }
         other => panic!("{other:?}"),
     }
+}
+
+/// The recording of `name` where the layout places `parts`.
+fn shown_with_parts(name: &str, parts: &[PartId]) -> (Harness<'static, Shell>, Probe) {
+    let mut rec = recording_with_layout(name);
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::Layout { layout },
+            ..
+        }) = &mut exchange.result
+        {
+            layout.parts = parts.to_vec();
+        }
+    }
+    let (mut h, probe) = rig_on(rec, Lang::En, Settings::default());
+    h.run_steps(8);
+    probe.clear();
+    (h, probe)
+}
+
+/// The part every source dropped on the sheet is added to.
+fn part_of_the_drop(h: &mut Harness<'static, Shell>, probe: &Probe) -> Option<PartId> {
+    h.event(Event::PointerMoved(centre_of_slot(h, 0)));
+    h.run_steps(2);
+    drop_files(h, &["/in/a.pdf"]);
+    match started(probe).as_slice() {
+        [TaskSpec::AddSources { part, .. }] => *part,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn files_dropped_on_the_sheet_are_added_to_the_first_part_of_its_layout() {
+    let parts = [
+        PartId::from(Uuid::from_u128(0xA1)),
+        PartId::from(Uuid::from_u128(0xA2)),
+    ];
+    let (mut h, probe) = shown_with_parts("nup-2x2-duplex", &parts);
+    assert_eq!(part_of_the_drop(&mut h, &probe), Some(parts[0]));
+}
+
+#[test]
+fn files_dropped_on_a_layout_without_parts_leave_the_part_to_the_session() {
+    let (mut h, probe) = shown_with_parts("nup-2x2-duplex", &[]);
+    assert_eq!(part_of_the_drop(&mut h, &probe), None);
 }
 
 #[test]

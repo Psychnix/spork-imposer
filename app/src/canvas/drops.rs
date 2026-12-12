@@ -245,7 +245,9 @@ impl State {
 }
 
 /// Files of the system dropped on the surface: the documents are opened, the PDFs and images
-/// are added to the job with the first part of the layout (`add_sources`).
+/// are added to the job with the first part of the layout (`add_sources`). The task puts the
+/// pages in a part only when it is told which, and only the pages of a part reach the
+/// imposition of a layout; a layout without parts leaves them in the pool of the job.
 fn files(ctx: &Context<'_>, paths: &[String], asks: &mut Asks) {
     let sources: Vec<String> = paths
         .iter()
@@ -256,7 +258,7 @@ fn files(ctx: &Context<'_>, paths: &[String], asks: &mut Asks) {
         asks.tasks.push(TaskSpec::AddSources {
             doc: ctx.doc,
             files: sources,
-            part: None,
+            part: ctx.layout.parts.first().copied(),
             at: None,
         });
     }
