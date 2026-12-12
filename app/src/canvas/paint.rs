@@ -36,6 +36,10 @@ pub const SEE_THROUGH: f32 = 0.35;
 /// The smallest size in pixels at which the lines of a text mark are written.
 const MIN_TEXT_PX: f32 = 4.0;
 
+/// The shortest length in pixels of one round of a dash pattern that is drawn as dashes; a
+/// finer one is a solid line to the eye, and drawing it would make a shape for every pixel.
+const MIN_DASH_PERIOD_PX: f32 = 1.0;
+
 /// The font of the text of a barcode, and of every mark that names none the preview has.
 const DEFAULT_FONT: &str = "Inter";
 
@@ -363,8 +367,20 @@ impl Geo<'_> {
                     painter.extend(fill::shapes(&contours, colour));
                 }
                 if stroke.is_some() || !*fill {
+                    let dashes = stroke.as_ref().and_then(|s| self.dashes(&s.dash));
                     for points in contours {
-                        painter.add(Shape::line(points, Stroke::new(width, colour)));
+                        let line = Stroke::new(width, colour);
+                        match &dashes {
+                            // The pattern starts again on each sub-path, as in the output.
+                            Some((on, off)) => {
+                                painter.extend(Shape::dashed_line_with_offset(
+                                    &points, line, on, off, 0.0,
+                                ));
+                            }
+                            None => {
+                                painter.add(Shape::line(points, line));
+                            }
+                        }
                     }
                 }
             }
@@ -494,6 +510,31 @@ impl Geo<'_> {
             });
         }
         out
+    }
+
+    /// The dash pattern of a stroke on the screen as the lengths of the dashes and of the gaps
+    /// after them, in pixels; `None` for a line that is drawn solid. The output writes the
+    /// pattern as `[on off ...] 0 d` in points of the sheet, and an odd pattern runs twice, the
+    /// second time with on and off exchanged. A pattern the output cannot use (a negative
+    /// length, or no length at all) and one that is finer than a pixel are solid lines.
+    fn dashes(&self, pattern: &[f64]) -> Option<(Vec<f32>, Vec<f32>)> {
+        if pattern.is_empty() || pattern.iter().any(|d| !d.is_finite() || *d < 0.0) {
+            return None;
+        }
+        let scale = f64::from(self.scale());
+        let round = if pattern.len() % 2 == 1 { 2 } else { 1 };
+        let lengths: Vec<f32> = pattern
+            .iter()
+            .cycle()
+            .take(pattern.len() * round)
+            .map(|d| (d * scale) as f32)
+            .collect();
+        if lengths.iter().sum::<f32>() < MIN_DASH_PERIOD_PX {
+            return None;
+        }
+        let on = lengths.iter().step_by(2).copied().collect();
+        let off = lengths.iter().skip(1).step_by(2).copied().collect();
+        Some((on, off))
     }
 
     /// A mark colour on the screen; `Registration` is the register colour of the look.
@@ -1869,6 +1910,64 @@ mod tests {
                 .iter()
                 .any(|s| matches!(s, Shape::Rect(r) if r.rect.width() < 100.0 && near(r.rect))),
         );
+    }
+
+    #[test]
+    fn a_dashed_stroke_is_painted_with_the_dashes_the_output_writes_for_it() {
+        // The output writes the pattern as `[on off ...] 0 d` in points of the sheet, and an
+        // odd pattern runs twice, the second time with on and off exchanged.
+        let line = |dash: Vec<f64>| {
+            with_marks(vec![mark_of(
+                MarkGeom::Path {
+                    path: Path(vec![
+                        PathSeg::MoveTo {
+                            to: Point::new(100.0, 100.0),
+                        },
+                        PathSeg::LineTo {
+                            to: Point::new(200.0, 100.0),
+                        },
+                    ]),
+                    stroke: Some(spork_model::imposed::Stroke { width: 1.0, dash }),
+                    fill: false,
+                    color: test_ink(),
+                },
+                None,
+            )])
+        };
+        // Where `at` points along the line are on the screen.
+        let along = |drawn: &crate::canvas::testing::Drawn, at: f64| {
+            drawn.screen(Point::new(100.0 + at, 100.0)).x
+        };
+        let dashes_of = |drawn: &crate::canvas::testing::Drawn, wanted: &[(f64, f64)]| {
+            let strokes = drawn.strokes(TEST_INK);
+            assert!(strokes.len() >= wanted.len(), "{strokes:?}");
+            for (stroke, (from, to)) in strokes.iter().zip(wanted) {
+                assert_eq!(stroke.len(), 2, "{stroke:?}");
+                assert!(
+                    (stroke[0].x - along(drawn, *from)).abs() < 0.05
+                        && (stroke[1].x - along(drawn, *to)).abs() < 0.05,
+                    "{stroke:?} is not the dash from {from} to {to}"
+                );
+            }
+            strokes.len()
+        };
+
+        // Ten points on and five off along a hundred: seven dashes, the last one at the end.
+        let ten_five: Vec<(f64, f64)> = (0..7)
+            .map(|i| (15.0 * f64::from(i), 15.0 * f64::from(i) + 10.0))
+            .collect();
+        assert_eq!(dashes_of(&line(vec![10.0, 5.0]), &ten_five), 7);
+
+        // On 6, off 2, on 4, then off 6, on 2, off 4 for the second round.
+        let odd = line(vec![6.0, 2.0, 4.0]);
+        dashes_of(&odd, &[(0.0, 6.0), (8.0, 12.0), (18.0, 20.0), (24.0, 30.0)]);
+
+        // No pattern, one the output cannot use and one finer than a pixel are a solid line.
+        for dash in [vec![], vec![0.0, 0.0], vec![-1.0, 2.0], vec![0.1, 0.1]] {
+            let strokes = line(dash.clone()).strokes(TEST_INK);
+            assert_eq!(strokes.len(), 1, "{dash:?}: {strokes:?}");
+            assert_eq!(strokes[0].len(), 2, "{dash:?}");
+        }
     }
 
     #[test]
