@@ -144,7 +144,23 @@ fn slot_field(ctx: &Context<'_>, side: Side, slot: &SlotView, width: bool) -> Op
             row_heights,
             ..
         } => {
-            if (if width { col_widths } else { row_heights }).is_some() {
+            // The list that fixes the size the slot shows: the width of its column for the width,
+            // the height of its row for the height. An override that turns the slot the other way
+            // than the generator does shows the other axis of its cell, so that it is read from
+            // the other list; where the rotation of the generator is not the same for every slot
+            // the axis is not known, and a list leaves nothing to type into.
+            let across = match (turned_by_override, rotation) {
+                (Some(turn), SlotRotation::Fixed { rotation }) => swaps(turn) != swaps(*rotation),
+                (Some(_), _) if col_widths.is_some() || row_heights.is_some() => return None,
+                _ => false,
+            };
+            if (if width != across {
+                col_widths
+            } else {
+                row_heights
+            })
+            .is_some()
+            {
                 return None;
             }
             let (w, h) = (slot_size.w.to_pt(), slot_size.h.to_pt());

@@ -652,3 +652,52 @@ fn the_menu_has_texts_in_german_too() {
     h.get_by_label("Diese Linie löschen");
     h.get_by_label("Diese Linie sperren");
 }
+
+#[test]
+fn a_right_click_during_a_drag_opens_no_menu_and_the_drag_ends_with_its_release() {
+    // The menu takes every pointer event while it is up: one that came up under a drag would
+    // swallow its release, and the drag would go on with no button held.
+    let (mut h, _probe) = shown("manual-free");
+    let from = centre_of_slot(&h, 0);
+    h.event(Event::PointerMoved(from));
+    h.step();
+    h.event(Event::PointerButton {
+        pos: from,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
+    h.step();
+    for i in 1..=3 {
+        h.event(Event::PointerMoved(from + egui::vec2(8.0 * i as f32, 0.0)));
+        h.step();
+    }
+    assert!(canvas(&h).gestures.is_active(), "the drag runs");
+    // The secondary button goes down and up under it.
+    let there = from + egui::vec2(30.0, 0.0);
+    for pressed in [true, false] {
+        h.event(Event::PointerButton {
+            pos: there,
+            button: PointerButton::Secondary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+        h.step();
+    }
+    assert!(!menu(&h).is_open(), "no menu opens under a drag");
+    assert!(canvas(&h).gestures.is_active(), "the drag goes on");
+    // The primary button goes up: the drag ends.
+    h.event(Event::PointerButton {
+        pos: there,
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    h.run_steps(3);
+    assert!(!canvas(&h).gestures.is_active(), "the release ended it");
+    // A right click after it opens the menu as before.
+    let pos = centre_of_slot(&h, 1);
+    right_click(&mut h, pos);
+    h.run_steps(2);
+    assert!(menu(&h).is_open());
+}

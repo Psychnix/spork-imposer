@@ -619,3 +619,90 @@ fn the_turned_half_of_a_doubled_form_follows_the_turn_of_the_slot_it_repeats() {
         "/generator/slot_size/w"
     );
 }
+
+// Review of the dimensions (PR #21), round 3.
+
+fn list_columns(t: &mut support::common::TestJob, widths: &[f64]) {
+    if let Generator::StepRepeat { col_widths, .. } = &mut t.last_layout().generator {
+        *col_widths = Some(widths.iter().map(|w| Length::mm(*w)).collect());
+    }
+}
+
+#[test]
+fn a_quarter_turn_override_reads_the_list_of_the_other_axis_for_the_size_it_shows() {
+    // The columns have widths of their own, the rows have not. Slot 0 is turned a quarter by its
+    // override: it shows the height of its cell (a row, which the slot size gives) as its width
+    // and the width of its column (listed) as its height.
+    let mut t = grid_2x2();
+    list_columns(&mut t, &[105.0, 105.0]);
+    turn_slot(
+        &mut t,
+        0,
+        spork_geom::Rotation::Quadrant(spork_geom::Quadrant::R90),
+    );
+    let mut f = Fixture::new(t);
+    select(&mut f, &[0, 1]);
+    let width = find(&f, Kind::Width(key(0)));
+    assert!((width.value - mm(148.0)).abs() < 0.01, "{width:?}");
+    assert!(width.editable, "{width:?}");
+    assert_eq!(
+        written_field(&f, Side::Front, Kind::Width(key(0)), mm(150.0)),
+        "/generator/slot_size/h"
+    );
+    // The column fixes the height it shows: typing there would change nothing.
+    let height = find(&f, Kind::Height(key(0)));
+    assert!((height.value - mm(105.0)).abs() < 0.01, "{height:?}");
+    assert!(!height.editable, "{height:?}");
+    // The slot next to it is not turned: its width is the listed one, its height is free.
+    assert!(!find(&f, Kind::Width(key(1))).editable);
+    assert!(find(&f, Kind::Height(key(1))).editable);
+}
+
+#[test]
+fn an_override_that_turns_like_the_generator_keeps_the_list_of_the_axis_it_shows() {
+    // The generator and the override both turn a quarter: the cell is what the page shows, so the
+    // listed column width is the width of the slot.
+    let mut t = grid_2x2();
+    if let Generator::StepRepeat { rotation, .. } = &mut t.last_layout().generator {
+        *rotation = SlotRotation::Fixed {
+            rotation: spork_geom::Quadrant::R90,
+        };
+    }
+    list_columns(&mut t, &[148.0, 148.0]);
+    turn_slot(
+        &mut t,
+        0,
+        spork_geom::Rotation::Quadrant(spork_geom::Quadrant::R90),
+    );
+    let mut f = Fixture::new(t);
+    select(&mut f, &[0]);
+    let width = find(&f, Kind::Width(key(0)));
+    assert!((width.value - mm(148.0)).abs() < 0.01, "{width:?}");
+    assert!(!width.editable, "{width:?}");
+    assert!(find(&f, Kind::Height(key(0))).editable);
+    assert_eq!(
+        written_field(&f, Side::Front, Kind::Height(key(0)), mm(100.0)),
+        "/generator/slot_size/w"
+    );
+}
+
+#[test]
+fn a_quarter_turn_override_of_a_grid_whose_rotation_is_not_known_has_no_size_to_type_where_sizes_are_listed()
+ {
+    // With the rotation chosen by the engine the axis that a turned slot reads is not known, so
+    // that nothing is offered that could change nothing or change other slots.
+    let mut t = grid_2x2();
+    if let Generator::StepRepeat { rotation, .. } = &mut t.last_layout().generator {
+        *rotation = SlotRotation::AutoBest;
+    }
+    list_columns(&mut t, &[105.0, 105.0]);
+    turn_slot(
+        &mut t,
+        0,
+        spork_geom::Rotation::Quadrant(spork_geom::Quadrant::R90),
+    );
+    let mut f = Fixture::new(t);
+    select(&mut f, &[0]);
+    assert!(!find(&f, Kind::Width(key(0))).editable);
+    assert!(!find(&f, Kind::Height(key(0))).editable);
+}

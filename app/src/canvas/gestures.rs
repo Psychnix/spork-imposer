@@ -890,7 +890,13 @@ pub(super) fn step(f: &Frame<'_>, canvas: &mut Canvas, viewport: &mut Viewport, 
     // The labels step aside while a gesture runs: it draws its own distances.
     let on = (canvas.view.overlays.contains(Overlay::Dimensions) || canvas.dimensions.wants())
         && !canvas.gestures.is_active();
-    // The context menu takes the pointer while it is up, and selects what it was opened on.
+    // The context menu takes the pointer while it is up, and selects what it was opened on. A
+    // press of the secondary button under a gesture asks for nothing: a menu that came up then
+    // would take the release of the gesture (`block_all`), and the gesture would go on with no
+    // button held.
+    if canvas.gestures.is_active() {
+        input.secondary = None;
+    }
     let mut effects = canvas.menu.frame(f, &ctx, &mut input, &canvas.view, asks);
     effects.extend(canvas.dimensions.frame(f, &ctx, on, &mut input));
     effects.extend(canvas.gestures.run(&ctx, &input, &placing));
