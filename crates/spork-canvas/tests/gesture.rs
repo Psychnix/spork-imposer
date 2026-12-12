@@ -2032,3 +2032,82 @@ fn a_ruler_click_without_the_guide_tool_makes_no_guide() {
     out.extend(g.release(&ctx, at, NONE));
     assert!(commands(&out).is_empty());
 }
+
+// Review of the tool Guide (PR #20), round 3.
+
+/// The front and the back of a sheet side by side (or one below the other, as the canvas
+/// decides), with the scenes of both.
+fn both_sides() -> Fixture {
+    let mut f = Fixture::new(support::sig_16());
+    let sheet = support::first_sheet(&f.job);
+    let guides = f.job.job.layouts[0].guides.clone();
+    f.scenes = vec![
+        Scene::build(&sheet, Side::Front, &guides).expect("front"),
+        Scene::build(&sheet, Side::Back, &guides).expect("back"),
+    ];
+    let size = spork_canvas::viewport::ScreenSize::new(1200.0, 900.0);
+    f.arrangement = spork_canvas::arrange::Arrangement::new(
+        f.scenes[0].paper,
+        WorkStyle::WorkAndBack,
+        true,
+        spork_canvas::arrange::SideMode::SideBySide,
+        size,
+        24.0,
+    );
+    f.viewport.fit(f.arrangement.bounds, 24.0);
+    f.tool = spork_session::Tool::Guide;
+    f
+}
+
+#[test]
+fn the_guide_tool_places_a_guide_at_the_click_on_the_side_that_was_clicked() {
+    let f = both_sides();
+    assert_eq!(f.arrangement.panels.len(), 2, "both sides are shown");
+    let back = f.arrangement.panels[1];
+    // The guide runs across the direction the back is moved in.
+    let orientation = if back.transform.apply(Point::new(0.0, 0.0)).x.abs() > 1e-6 {
+        GuideOrientation::Vertical
+    } else {
+        GuideOrientation::Horizontal
+    };
+    let paper = f.scenes[0].paper;
+    let inside = Point::new(paper.x0 + 40.0, paper.y0 + 40.0);
+    for panel in f.arrangement.panels.clone() {
+        let at = f.viewport.to_screen(panel.to_world(inside));
+        let ctx = f.ctx();
+        let mut g = Gesture::new();
+        let mut out = g.press_ruler(&ctx, at, orientation);
+        out.extend(g.release(&ctx, at, NONE));
+        let guides = guides_of(commands(&out).last().expect("a guide"));
+        assert_eq!(guides.len(), 1, "{:?}", panel.side);
+        // 40 pt from the edge of the paper, on whichever side was clicked.
+        assert!(
+            (guides[0].position.to_pt() - 40.0).abs() <= 2.0 / f.viewport.zoom.min(1.0),
+            "{:?}: {:?}",
+            panel.side,
+            guides[0]
+        );
+    }
+}
+
+#[test]
+fn a_guide_dragged_out_of_the_ruler_belongs_to_the_side_nearest_to_it() {
+    let f = both_sides();
+    let paper = f.scenes[0].paper;
+    // Dragged out of the left ruler (left of the front) into the front.
+    let target = f.screen(Point::new(paper.x0 + 40.0, paper.center().y));
+    let from = ScreenPoint::new(-10.0, target.y);
+    let ctx = f.ctx();
+    let mut g = Gesture::new();
+    let mut out = g.press_ruler(&ctx, from, GuideOrientation::Vertical);
+    out.extend(g.drag(&ctx, target, CTRL));
+    out.extend(g.flush(&ctx));
+    out.extend(g.release(&ctx, target, CTRL));
+    let guides = guides_of(commands(&out).last().expect("a guide"));
+    assert_eq!(guides.len(), 1);
+    assert!(
+        (guides[0].position.to_pt() - 40.0).abs() <= 2.0 / f.viewport.zoom.min(1.0),
+        "{:?}",
+        guides[0]
+    );
+}

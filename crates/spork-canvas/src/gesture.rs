@@ -325,6 +325,31 @@ impl Context<'_> {
         Some((panel, panel.to_sheet(world)))
     }
 
+    /// The panel a guide started at `world` belongs to: the one under the point or, off every
+    /// paper (on a ruler), the nearest. Its coordinates are those of the guide.
+    fn guide_panel(&self, world: Point) -> Panel {
+        let shown = || self.arrangement.panels.iter().filter(|panel| !panel.faded);
+        if let Some(paper) = self.scenes.first().map(|scene| scene.paper) {
+            if let Some(panel) = self.arrangement.panel_at(world, paper) {
+                return *panel;
+            }
+            let distance = |panel: &Panel| {
+                let r = panel.transform.apply_rect(paper);
+                let dx = (r.x0 - world.x).max(world.x - r.x1).max(0.0);
+                let dy = (r.y0 - world.y).max(world.y - r.y1).max(0.0);
+                dx.hypot(dy)
+            };
+            if let Some(panel) = shown().min_by(|a, b| distance(a).total_cmp(&distance(b))) {
+                return *panel;
+            }
+        }
+        Panel {
+            side: Side::Front,
+            transform: spork_geom::Transform::default(),
+            faded: false,
+        }
+    }
+
     fn selected_slots(&self, side: Side) -> Vec<SlotKey> {
         self.selection
             .iter()
@@ -958,8 +983,9 @@ impl Gesture {
         out
     }
 
-    /// The pointer starts a guide on a ruler: the top ruler makes a horizontal, the left a
-    /// vertical guide.
+    /// The pointer starts a guide: on a ruler (the top ruler makes a horizontal, the left a
+    /// vertical guide) or with the tool Guide on the sheet. The guide belongs to the side under
+    /// the pointer; from a ruler, which lies beside the sides, to the nearest one.
     pub fn press_ruler(
         &mut self,
         ctx: &Context<'_>,
@@ -968,18 +994,7 @@ impl Gesture {
     ) -> Vec<Effect> {
         let mut out = self.abandon(ctx);
         let world = ctx.viewport.to_world(at);
-        let panel = ctx
-            .arrangement
-            .panels
-            .iter()
-            .rev()
-            .find(|p| !p.faded)
-            .copied()
-            .unwrap_or(Panel {
-                side: Side::Front,
-                transform: spork_geom::Transform::default(),
-                faded: false,
-            });
+        let panel = ctx.guide_panel(world);
         let p = panel.to_sheet(world);
         let Some(scene) = ctx.scene(panel.side) else {
             return out;
