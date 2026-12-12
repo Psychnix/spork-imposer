@@ -4,6 +4,8 @@
 //! The app calls [`crate::Session::handle`] in-process; socket and REST adapters serialize the
 //! same types as JSON.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use spork_library::Layer;
 use spork_model::analysis::{PreflightReport, SourceMeta};
@@ -255,6 +257,22 @@ pub enum Request {
         reference: AssetRef,
         /// Layer.
         layer: LibraryLayer,
+    },
+    /// Applies a template to the sources and pages of the open document (`commands` 14 L2) and
+    /// answers with the resulting job; the document does not change. The job has the id of the
+    /// document, so the client adopts it with `ReplaceJob` inside a transaction labelled
+    /// `history-apply-template`. The name, customer, order number, notes, due date and tags stay
+    /// as they are unless a value of the template writes them. Fails with `no-such-asset` for an
+    /// unknown template, `template-failed` for a value that does not fit and `no-analysis`
+    /// when a source of the document has not been analysed.
+    InstantiateTemplate {
+        /// Document.
+        doc: DocId,
+        /// Template.
+        template: AssetId,
+        /// Values by parameter name, as typed.
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        params: BTreeMap<String, String>,
     },
     /// Job templates.
     ListTemplates,
@@ -600,6 +618,11 @@ pub enum Response {
     AssetSaved {
         /// File.
         path: String,
+    },
+    /// A job: the answer to `InstantiateTemplate`.
+    Job {
+        /// The job.
+        job: Box<spork_model::Job>,
     },
     /// Job templates.
     Templates {

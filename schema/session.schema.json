@@ -10449,6 +10449,44 @@
           "type": "object"
         },
         {
+          "description": "Applies a template to the sources and pages of the open document (`commands` 14 L2) and\nanswers with the resulting job; the document does not change. The job has the id of the\ndocument, so the client adopts it with `ReplaceJob` inside a transaction labelled\n`history-apply-template`. The name, customer, order number, notes, due date and tags stay\nas they are unless a value of the template writes them. Fails with `no-such-asset` for an\nunknown template, `template-failed` for a value that does not fit and `no-analysis`\nwhen a source of the document has not been analysed.",
+          "properties": {
+            "method": {
+              "const": "instantiate_template",
+              "type": "string"
+            },
+            "params": {
+              "properties": {
+                "doc": {
+                  "$ref": "#/$defs/DocId",
+                  "description": "Document."
+                },
+                "params": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "description": "Values by parameter name, as typed.",
+                  "type": "object"
+                },
+                "template": {
+                  "$ref": "#/$defs/AssetId",
+                  "description": "Template."
+                }
+              },
+              "required": [
+                "doc",
+                "template"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Job templates.",
           "properties": {
             "method": {
@@ -10972,6 +11010,24 @@
           "required": [
             "kind",
             "path"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A job: the answer to `InstantiateTemplate`.",
+          "properties": {
+            "job": {
+              "$ref": "#/$defs/Job",
+              "description": "The job."
+            },
+            "kind": {
+              "const": "job",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "job"
           ],
           "type": "object"
         },

@@ -24,7 +24,7 @@ use spork_model::{
 use spork_geom::Side;
 use spork_library::{Layer, Library};
 use spork_model::analysis::{SourceAnalysis, sha256_of};
-use spork_model::job::{SourceDoc, SourceStatus};
+use spork_model::job::{JobMeta, SourceDoc, SourceStatus};
 use spork_model::library::{JobTemplate, TemplateParameter};
 use spork_model::{
     AssetId, AssetKind, EntityPath, IdGen, Job, PropertyPath, RenderContext, validate,
@@ -638,6 +638,14 @@ impl Session {
                 self.plan_and_apply(doc, layout, sheet, |job, layout, sheet| {
                     assign::swap_slots(job, layout, sheet, a, b)
                 })?
+            }
+            Request::InstantiateTemplate {
+                doc,
+                template,
+                params,
+            } => {
+                let job = self.instantiate_template(doc, &template, &params)?;
+                Response::Job { job: Box::new(job) }
             }
             Request::SplitLayoutBySize {
                 doc,
@@ -1312,6 +1320,40 @@ impl Session {
 
     /// Plans an action on one sheet from the engine result and applies its commands as one
     /// step of the history. With nothing to change, the revision stays.
+    /// The job a template makes of the sources and pages of `doc` (L2). The document stays as
+    /// it is; the result has its id and keeps its descriptive data unless a value of the
+    /// template wrote it.
+    fn instantiate_template(
+        &mut self,
+        doc: DocId,
+        template: &AssetId,
+        params: &BTreeMap<String, String>,
+    ) -> Result<Job, SessionError> {
+        let old = Arc::clone(self.document(doc)?.job());
+        let template = self
+            .library
+            .template(template)
+            .ok_or_else(|| SessionError::NoSuchAsset(template.to_string()))?
+            .doc
+            .clone();
+        let mut seed = String::new();
+        let mut inputs = Vec::new();
+        for source in &old.sources {
+            let analysis = self
+                .analyses
+                .get(&source.sha256)
+                .ok_or(SessionError::NoAnalysis(source.id))?;
+            seed.push_str(&source.sha256);
+            inputs.push(input_of(source, &analysis));
+        }
+        let mut ids = SeededIdGen::new(template.id.as_str(), seed.as_bytes());
+        let mut job = instantiate(&template, params, &inputs, &mut ids, &self.library)
+            .map_err(|e| SessionError::Template(e.to_string()))?;
+        job.id = old.id;
+        keep_meta(&mut job.meta, &template.job.meta, &old.meta);
+        Ok(job)
+    }
+
     /// Replaces `layout` by one layout per trimmed size of its pages (PC1), as one step.
     fn split_layout_by_size(
         &mut self,
@@ -2058,6 +2100,52 @@ fn source_doc(id: SourceId, path: &Path, analysis: &SourceAnalysis) -> SourceDoc
     }
 }
 
+/// A source of the job as an incoming file of a template, from its analysis.
+fn input_of(source: &SourceDoc, analysis: &SourceAnalysis) -> InputFile {
+    InputFile {
+        name: source
+            .path_abs
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or(&source.path_abs)
+            .to_owned(),
+        path: source.path_abs.clone(),
+        kind: source.kind,
+        sha256: source.sha256.clone(),
+        size: source.size,
+        mtime: source.mtime,
+        pages: analysis
+            .meta
+            .pages
+            .iter()
+            .map(|page| {
+                let trim = page.boxes.effective().trim.size();
+                Size::new(Length::pt(trim.w), Length::pt(trim.h))
+            })
+            .collect(),
+    }
+}
+
+/// The descriptive data of the open job stays where the template left its own untouched: a
+/// field that differs from the template's was written by a value of the template.
+fn keep_meta(made: &mut JobMeta, template: &JobMeta, old: &JobMeta) {
+    fn keep<T: Clone + PartialEq>(made: &mut T, template: &T, old: &T) {
+        if made == template {
+            made.clone_from(old);
+        }
+    }
+    keep(&mut made.name, &template.name, &old.name);
+    keep(&mut made.customer, &template.customer, &old.customer);
+    keep(
+        &mut made.order_number,
+        &template.order_number,
+        &old.order_number,
+    );
+    keep(&mut made.notes, &template.notes, &old.notes);
+    keep(&mut made.due_date, &template.due_date, &old.due_date);
+    keep(&mut made.tags, &template.tags, &old.tags);
+}
+
 /// An analysed file for a template.
 fn input_file(path: &Path, analysis: &SourceAnalysis) -> InputFile {
     let source = source_doc(SourceId(Uuid::nil()), path, analysis);
@@ -2091,4 +2179,32 @@ fn data_file(data: &DataSource, base: Option<&Path>) -> PathBuf {
         }
     }
     PathBuf::from(&data.path_abs)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_field_the_template_wrote_wins_and_the_others_keep_the_open_job() {
+        let template = JobMeta {
+            name: "Vorlage".to_owned(),
+            ..JobMeta::default()
+        };
+        let old = JobMeta {
+            name: "Mein Auftrag".to_owned(),
+            customer: "Kundin".to_owned(),
+            tags: vec!["eilig".to_owned()],
+            ..JobMeta::default()
+        };
+        // A value of the template wrote the customer; the name is still the template's own.
+        let mut made = JobMeta {
+            customer: "Aus dem Parameter".to_owned(),
+            ..template.clone()
+        };
+        keep_meta(&mut made, &template, &old);
+        assert_eq!(made.name, "Mein Auftrag");
+        assert_eq!(made.customer, "Aus dem Parameter");
+        assert_eq!(made.tags, ["eilig"]);
+    }
 }
