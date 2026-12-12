@@ -16,7 +16,7 @@ use spork_library::{InputFile, instantiate};
 use spork_model::data::DataSource;
 use spork_model::job::{PageAdjust, PageKind, SourceKind};
 use spork_model::output::OutputMedia;
-use spork_model::suggest::Suggestions;
+use spork_model::suggest::{Suggestion, Suggestions};
 use spork_model::{
     Asset, AssetRef, ImposedSheet, Layout, LayoutId, LogicalPage, PageId, SeededIdGen, SourceId,
 };
@@ -647,6 +647,9 @@ impl Session {
                 let job = self.instantiate_template(doc, &template, &params)?;
                 Response::Job { job: Box::new(job) }
             }
+            Request::PreviewSuggestion { doc, suggestion } => Response::Sheet {
+                sheet: Box::new(self.preview_suggestion(doc, &suggestion)?),
+            },
             Request::SplitLayoutBySize {
                 doc,
                 layout,
@@ -1352,6 +1355,35 @@ impl Session {
         job.id = old.id;
         keep_meta(&mut job.meta, &template.job.meta, &old.meta);
         Ok(job)
+    }
+
+    /// The first sheet of the layout `suggestion` would add, imposed from a copy of the job
+    /// (PC8). The document stays as it is.
+    fn preview_suggestion(
+        &mut self,
+        doc: DocId,
+        suggestion: &Suggestion,
+    ) -> Result<ImposedSheet, SessionError> {
+        let mut copy = (**self.document(doc)?.job()).clone();
+        spork_engine::suggest::apply(&mut copy, suggestion);
+        self.ensure(doc);
+        let layout = suggestion.layout.id;
+        let engine = self
+            .engines
+            .get(&doc)
+            .ok_or(SessionError::NoSuchDocument(doc))?;
+        engine
+            .place(
+                &copy,
+                &self.library,
+                &mut self.analyses,
+                self.records
+                    .get(&doc)
+                    .map(|r| Arc::clone(r) as Arc<dyn Records>),
+                layout,
+                0,
+            )
+            .ok_or(SessionError::NoSuchSheet { layout, index: 0 })
     }
 
     /// Replaces `layout` by one layout per trimmed size of its pages (PC1), as one step.

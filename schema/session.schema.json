@@ -10046,6 +10046,37 @@
           "type": "object"
         },
         {
+          "description": "The first sheet a suggestion of the auto-planning would give (`panels-core` 1.3 PC8): the\nsuggestion is applied to a copy of the job and only the new layout is imposed. The\ndocument does not change. Fails with `no-such-sheet` when the layout gets no sheet.",
+          "properties": {
+            "method": {
+              "const": "preview_suggestion",
+              "type": "string"
+            },
+            "params": {
+              "properties": {
+                "doc": {
+                  "$ref": "#/$defs/DocId",
+                  "description": "Document."
+                },
+                "suggestion": {
+                  "$ref": "#/$defs/Suggestion",
+                  "description": "The suggestion."
+                }
+              },
+              "required": [
+                "doc",
+                "suggestion"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Replaces a layout by one layout per trimmed size of its pages, in one step of the history\n(`panels-core` 1.3 PC1): the first keeps the layout's identity and place, the others\nfollow right behind it. Each takes the pages of its size by a `page_size` rule. Fails\nwith `nothing-to-split` when the pages have a single size.",
           "properties": {
             "method": {
@@ -11010,6 +11041,24 @@
           "required": [
             "kind",
             "path"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "One sheet: the answer to `PreviewSuggestion`.",
+          "properties": {
+            "kind": {
+              "const": "sheet",
+              "type": "string"
+            },
+            "sheet": {
+              "$ref": "#/$defs/ImposedSheet",
+              "description": "The sheet."
+            }
+          },
+          "required": [
+            "kind",
+            "sheet"
           ],
           "type": "object"
         },

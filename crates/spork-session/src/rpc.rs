@@ -166,6 +166,15 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         if_revision: Option<u64>,
     },
+    /// The first sheet a suggestion of the auto-planning would give (`panels-core` 1.3 PC8): the
+    /// suggestion is applied to a copy of the job and only the new layout is imposed. The
+    /// document does not change. Fails with `no-such-sheet` when the layout gets no sheet.
+    PreviewSuggestion {
+        /// Document.
+        doc: DocId,
+        /// The suggestion.
+        suggestion: Box<spork_model::suggest::Suggestion>,
+    },
     /// Replaces a layout by one layout per trimmed size of its pages, in one step of the history
     /// (`panels-core` 1.3 PC1): the first keeps the layout's identity and place, the others
     /// follow right behind it. Each takes the pages of its size by a `page_size` rule. Fails
@@ -618,6 +627,11 @@ pub enum Response {
     AssetSaved {
         /// File.
         path: String,
+    },
+    /// One sheet: the answer to `PreviewSuggestion`.
+    Sheet {
+        /// The sheet.
+        sheet: Box<ImposedSheet>,
     },
     /// A job: the answer to `InstantiateTemplate`.
     Job {
