@@ -835,6 +835,63 @@ fn leaving_the_sheet_in_a_drag_cancels_the_transaction() {
 }
 
 #[test]
+fn a_click_whose_begin_is_not_answered_yet_still_ends_its_transaction_off_the_sheet() {
+    // The guide of a click is one begin, one dispatch and one commit in a single frame; the last
+    // two wait for the answer to the first. When the view leaves the sheet before the answer is
+    // in, the sheet no longer runs the gestures, and the transaction must not stay open.
+    for mode in [canvas::Mode::Scheme, canvas::Mode::Overview] {
+        let (mut h, probe) = shown("manual-free");
+        use_tool(&mut h, &probe, spork_session::Tool::Guide);
+        probe.clear();
+        let paper = paper_of(&h);
+        let click = at(&h, Point::new(paper.x0 + 200.0, paper.y1 - 10.0));
+        press(&mut h, click, Modifiers::NONE);
+        h.event(Event::PointerButton {
+            pos: click,
+            button: PointerButton::Primary,
+            pressed: false,
+            modifiers: Modifiers::NONE,
+        });
+        h.step();
+        assert_eq!(steps(&probe), ["begin"], "{mode:?}: the rest waits");
+        h.state_mut()
+            .canvas_of(DocId(1))
+            .apply(canvas::Change::Mode(mode));
+        h.run_steps(3);
+        // (The change of the mode itself is a request, too; it is not what is asked here.)
+        let sent: Vec<_> = steps(&probe)
+            .into_iter()
+            .filter(|s| *s != "other")
+            .collect();
+        assert_eq!(sent, ["begin", "dispatch", "commit"], "{mode:?}");
+    }
+}
+
+#[test]
+fn a_drag_whose_begin_is_not_answered_yet_is_cancelled_when_the_view_leaves_the_sheet() {
+    let (mut h, probe) = shown("manual-free");
+    let from = centre_of_slot(&h, 0);
+    press(&mut h, from, Modifiers::NONE);
+    // One event, one frame: the begin goes out in it and its answer is not in yet.
+    h.event(Event::PointerMoved(from + egui::vec2(20.0, 0.0)));
+    h.step();
+    assert!(steps(&probe).contains(&"begin"), "{:?}", steps(&probe));
+    // The cancel has to wait for the answer, and still go.
+    h.state_mut()
+        .canvas_of(DocId(1))
+        .apply(canvas::Change::Mode(canvas::Mode::Scheme));
+    h.run_steps(3);
+    let sent: Vec<_> = steps(&probe)
+        .into_iter()
+        .filter(|s| *s != "other")
+        .collect();
+    assert!(sent.contains(&"begin"), "{sent:?}");
+    assert_eq!(sent.last(), Some(&"cancel"), "{sent:?}");
+    assert!(!sent.contains(&"commit"), "{sent:?}");
+    assert!(!canvas(&h).gestures.is_active());
+}
+
+#[test]
 fn choosing_from_a_list_that_lies_over_the_sheet_places_nothing() {
     use egui_kittest::kittest::NodeT;
     let (mut h, probe) = shown("manual-free");

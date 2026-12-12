@@ -556,6 +556,17 @@ impl Driver {
         }
     }
 
+    /// Takes in the answers to the requests of a gesture while the sheet does not run the
+    /// gestures (another view mode): what waited for the begin of a transaction goes out, so the
+    /// transaction is closed or cancelled and not left open until the sheet comes back. Nothing
+    /// is active then, so a refusal has no gesture to tell.
+    pub fn drain(&mut self, asks: &mut Asks) {
+        let (released, _) = self.settle();
+        for request in released {
+            self.route(request, asks);
+        }
+    }
+
     /// The window shows `shown` (the layout and the sheet of the view, whether or not they are in
     /// the store yet). A gesture that started on another one ends and its transaction is
     /// cancelled: it still holds what it took from the first, and would write it into the second.

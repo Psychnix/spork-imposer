@@ -369,8 +369,10 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks) ->
     let (full, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
     ui.painter().rect_filled(full, 0.0, env.tokens.canvas_bg);
     if canvas.view.mode != Mode::Sheet {
-        // A gesture that was running when the mode changed ends with it.
+        // A gesture that was running when the mode changed ends with it, and what it still
+        // waited for goes out: nothing else takes in the answers while the sheet is not shown.
         canvas.gestures.abandon(env.doc, asks);
+        canvas.gestures.drain(asks);
     } else {
         // So does one that started on another layout or sheet than the one the view shows now.
         let shown = env
