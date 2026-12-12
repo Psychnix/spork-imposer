@@ -510,8 +510,20 @@ impl Geo<'_> {
                 .register
                 .gamma_multiply(tint.clamp(0.0, 1.0) as f32),
             MarkColor::Process { c, m, y, k } => cmyk(*c, *m, *y, *k),
-            MarkColor::Spot { alt_cmyk, .. } => {
-                cmyk(alt_cmyk[0], alt_cmyk[1], alt_cmyk[2], alt_cmyk[3])
+            // The output prints a spot colour as a separation that runs in a straight line from
+            // no ink to the alternate, so the tint scales every channel of the alternate.
+            MarkColor::Spot { alt_cmyk, tint, .. } => {
+                let tint = if tint.is_finite() {
+                    tint.clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                cmyk(
+                    alt_cmyk[0] * tint,
+                    alt_cmyk[1] * tint,
+                    alt_cmyk[2] * tint,
+                    alt_cmyk[3] * tint,
+                )
             }
             MarkColor::PerSeparation => self.ctx.tokens.text_secondary,
             // The output paints white as no ink, which clears what lies below it; where the side
@@ -1891,6 +1903,48 @@ mod tests {
                 .is_empty()
         );
         assert!(setup.draw().polygons(tokens().paper).is_empty());
+    }
+
+    #[test]
+    fn a_spot_colour_is_painted_at_its_tint_the_way_the_output_prints_it() {
+        // The output prints a spot colour as a separation whose alternate runs in a straight line
+        // from no ink to the alternate colour, so the tint scales every channel of the alternate.
+        // The steps of a colour bar (25, 50 and 75 percent) differ only in that tint.
+        let spot = |alt_cmyk, tint| MarkColor::Spot {
+            name: "Signal red".into(),
+            alt_cmyk,
+            tint,
+        };
+        // Whether the one mark of `colour` is painted in `wanted` on the screen.
+        let painted_as = |colour: MarkColor, wanted: Color32| {
+            let drawn = with_marks(vec![mark_of(
+                MarkGeom::Path {
+                    path: Path::rect(Rect::new(100.0, 90.0, 160.0, 140.0)),
+                    stroke: None,
+                    fill: true,
+                    color: colour,
+                },
+                None,
+            )]);
+            let corner = drawn.screen(Point::new(100.0, 90.0));
+            let polygons = drawn.polygons(wanted);
+            polygons.len() == 1 && polygons[0].iter().any(|p| p.distance(corner) < 0.05)
+        };
+        // Magenta at half strength is half of the way to white.
+        assert!(painted_as(
+            spot([0.0, 1.0, 0.0, 0.0], 0.5),
+            Color32::from_rgb(255, 127, 255)
+        ));
+        // Black at a quarter: every channel of the alternate is scaled, the black one too.
+        assert!(painted_as(
+            spot([0.0, 0.0, 0.0, 1.0], 0.25),
+            Color32::from_rgb(191, 191, 191)
+        ));
+        // The full tint is the alternate colour itself.
+        assert!(painted_as(
+            spot([0.0, 1.0, 0.0, 0.0], 1.0),
+            Color32::from_rgb(255, 0, 255)
+        ));
     }
 
     #[test]
