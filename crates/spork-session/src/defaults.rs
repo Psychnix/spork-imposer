@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The marks a new instance starts from (`docs/specs/ui/panels-domain.md` 2.4.1): the kinds that
-//! have a mark in the library point to it, the others get a definition inside the job.
-//!
-//! The canvas tools and the panels add marks the same way, so the definitions live here.
+//! What new things start from. The marks (`docs/specs/ui/panels-domain.md` 2.4.1): the kinds that
+//! have a mark in the library point to it, the others get a definition inside the job. The
+//! canvas tools and the panels add marks the same way, so the definitions live here. Layouts,
+//! parts and products (`docs/specs/ui/panels-core.md` 5.5) are in [`layouts`].
 
 use serde_json::json;
 use spork_expr::Template;
 use spork_model::AssetId;
 use spork_model::marks::{MarkDef, MarkDefRef, MarkKind};
+
+mod layouts;
+
+pub use layouts::{LayoutDefaults, LayoutKind, layout, part, part_name_key, product};
 
 /// A kind of mark that can be added without a file: image, PDF and cutter marks need a choice
 /// first and are not listed.

@@ -206,3 +206,19 @@ ui-accent-violet = Violett
 ui-accent-emerald = Smaragd
 ui-accent-coral = Koralle
 ui-refreshing = Vorschau wird aktualisiert
+
+## Neue Layouts und Teile (Name, auf den die laufende Nummer folgt)
+
+ui-layout-name-signature = Falzbogen
+ui-layout-name-step-repeat = Nutzen
+ui-layout-name-cut-stack = Schneiden & Stapeln
+ui-layout-name-n-up-sequential = N-up
+ui-layout-name-gang = Sammelform
+ui-layout-name-tiling = Kacheln
+ui-layout-name-manual = Freie Montage
+ui-part-name-cover = Umschlag
+ui-part-name-body = Inhalt
+ui-part-name-insert = Beilage
+ui-part-name-jacket = Schutzumschlag
+ui-part-name-flat = Planobogen
+ui-part-name-custom = Teil

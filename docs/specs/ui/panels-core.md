@@ -458,7 +458,7 @@ Daten: `sheet { layout, index: sheet }` → `Placement` mit diesem `slot`.
 
 ### 5.5 Vorgaben für neue Layouts und Teile (L6)
 Reine Funktionen in `spork_session::defaults`, ohne Zufall und Systemzeit:
-`layout(&LayoutDefaults { kind, id, part: Option<PartId>, job: &Job, press: Option<&Press>, paper: Option<&Paper>, trim: Option<Size<Length>> }) -> Layout` und `part(kind, id) -> ProductPart`. Die App holt Presse und Papier aus `settings.default_press`/`default_paper` mit `get_asset`, `trim` ist das Endformat der ersten Seite des Teils (L8), IDs erzeugt sie nach README 3.3.
+`layout(&LayoutDefaults { kind, id, part: Option<PartId>, job: &Job, press: Option<&Press>, paper: Option<&Paper>, trim: Option<Size<Length>>, base_name: &str }) -> Layout`, `part(kind, id, name) -> ProductPart` und `product(part_kind, id, job) -> Product`. Die App holt Presse und Papier aus `settings.default_press`/`default_paper` mit `get_asset`, `trim` ist das Endformat der ersten Seite des Teils (L8), IDs erzeugt sie nach README 3.3. Die Funktionen kennen keine Sprache: die App übersetzt `LayoutKind::name_key()` bzw. `part_name_key(kind)` und reicht den Text als `base_name` und `name` herein (ein Verlaufseintrag trägt ebenso nur den Schlüssel). `LayoutKind` ist `signature`, `step_repeat`, `cut_stack`, `n_up_sequential`, `gang`, `tiling`, `manual`; die Fluent-Schlüssel schreiben die Arten mit Bindestrich (`ui-layout-name-step-repeat`).
 
 #### 5.5.1 Alle Layouts
 | Feld | Vorgabe |

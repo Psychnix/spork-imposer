@@ -206,3 +206,19 @@ ui-accent-violet = Violet
 ui-accent-emerald = Emerald
 ui-accent-coral = Coral
 ui-refreshing = Preview is being updated
+
+## New layouts and parts (name followed by the running number)
+
+ui-layout-name-signature = Signature
+ui-layout-name-step-repeat = Step & repeat
+ui-layout-name-cut-stack = Cut & stack
+ui-layout-name-n-up-sequential = N-up
+ui-layout-name-gang = Gang run
+ui-layout-name-tiling = Tiles
+ui-layout-name-manual = Free layout
+ui-part-name-cover = Cover
+ui-part-name-body = Body
+ui-part-name-insert = Insert
+ui-part-name-jacket = Dust jacket
+ui-part-name-flat = Flat sheet
+ui-part-name-custom = Part
