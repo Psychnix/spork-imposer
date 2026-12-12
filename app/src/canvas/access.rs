@@ -21,6 +21,7 @@ use egui::{
 };
 use spork_canvas::dimension::Kind;
 use spork_canvas::gesture::{self, Context, Effect, Key, Modifiers};
+use spork_canvas::hit::ItemId;
 use spork_canvas::{Panel, ScreenPoint, Viewport};
 use spork_geom::{Point, Side};
 use spork_model::imposed::{MarkOrigin, Surface};
@@ -247,7 +248,7 @@ impl State {
                     point: rect.center(),
                 });
             }
-            for mark in &scene.marks {
+            for mark in scene.marks.iter().filter(|_| t.marks) {
                 let id = t.surface.with(("mark", back, mark.index));
                 let rect = screen_rect(panel, t.viewport, t.area.min, mark.bounds);
                 // A mark that is drawn as separate pieces is hit on a piece, not between them.
@@ -364,6 +365,8 @@ pub(super) struct Tree<'a> {
     pub viewport: &'a Viewport,
     /// The slots that are selected on the sheet.
     pub selection: &'a [SlotKey],
+    /// Whether the marks are shown. A mark that is not drawn is not hit, so it has no node.
+    pub marks: bool,
     /// Where the surface is on the screen.
     pub area: Rect,
     /// The widget of the surface.
@@ -501,6 +504,9 @@ fn select(ctx: &Context<'_>, node: Node, mods: Modifiers) -> Option<Effect> {
             slot,
         },
         Node::Mark(side, index) => {
+            if !ctx.marks_shown {
+                return None;
+            }
             let scene = ctx.scenes.iter().find(|scene| scene.side == side)?;
             match scene.marks.iter().find(|m| m.index == index)?.origin {
                 MarkOrigin::Instance { layout, id } if layout == ctx.layout.id => {
@@ -524,10 +530,25 @@ fn select(ctx: &Context<'_>, node: Node, mods: Modifiers) -> Option<Effect> {
 /// surface. In pixels of the surface.
 fn menu_at(f: &Frame<'_>, entry: Option<Entry>) -> Secondary {
     let at = entry.map_or_else(|| f.area.center(), |e| e.point);
-    Secondary::Surface(ScreenPoint::new(
+    let at = ScreenPoint::new(
         f64::from(at.x - f.area.min.x),
         f64::from(at.y - f.area.min.y),
-    ))
+    );
+    // A slot or mark in focus is the item of its menu, whatever lies over its middle; the point
+    // only says where the menu opens. The rest (a dimension, the surface) is found by the point.
+    match entry.map(|e| e.node) {
+        Some(Node::Slot(side, slot)) => Secondary::Item {
+            at,
+            side,
+            item: ItemId::Slot(slot),
+        },
+        Some(Node::Mark(side, index)) => Secondary::Item {
+            at,
+            side,
+            item: ItemId::Mark(index),
+        },
+        _ => Secondary::Surface(at),
+    }
 }
 
 /// How far the view moves for `rect` to lie on `area`: nothing when it does, else just enough,

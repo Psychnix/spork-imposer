@@ -128,16 +128,20 @@ impl State {
     ) -> Vec<Effect> {
         let mut effects = Vec::new();
         if let Some(secondary) = input.secondary.take() {
-            let (at, target, selects) = match secondary {
-                Secondary::Surface(at) => {
-                    let Opened {
-                        side,
-                        item,
-                        select,
-                        effects: select_effects,
-                        value,
-                        movable,
-                    } = menu::open(ctx, at);
+            let (at, opened) = match secondary {
+                Secondary::Surface(at) => (at, Some(menu::open(ctx, at))),
+                Secondary::Item { at, side, item } => (at, Some(menu::open_item(ctx, side, item))),
+                Secondary::Ruler(at) => (at, None),
+            };
+            let (target, selects) = match opened {
+                Some(Opened {
+                    side,
+                    item,
+                    select,
+                    effects: select_effects,
+                    value,
+                    movable,
+                }) => {
                     effects = select_effects;
                     let target = Target::Item {
                         side,
@@ -145,9 +149,9 @@ impl State {
                         value,
                         movable,
                     };
-                    (at, target, select)
+                    (target, select)
                 }
-                Secondary::Ruler(at) => (at, Target::Ruler, None),
+                None => (Target::Ruler, None),
             };
             self.serial += 1;
             self.open = Some(Open {

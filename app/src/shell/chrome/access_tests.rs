@@ -16,7 +16,9 @@ use spork_session::{Request, Settings};
 
 use super::dimension_tests::find;
 use super::gesture_tests::{commands, drag, pointer_of};
-use super::menu_tests::{canvas, centre_of_slot, key, select, selections, shown, slot_item};
+use super::menu_tests::{
+    canvas, centre_of_slot, key, layout_id, scene, select, selections, shown, slot_item,
+};
 use super::settings_tests::{Probe, rig_on, rig_read_only};
 use super::tests::recording_with_layout;
 use super::*;
@@ -380,4 +382,110 @@ fn the_imposition_pattern_has_no_nodes_that_nothing_operates() {
         .apply(canvas::Change::Mode(canvas::Mode::Sheet));
     h.run_steps(4);
     assert!(!labels(&h, Role::ListItem).is_empty());
+}
+
+// Review of the keyboard route (PR #22), round 3.
+
+/// The session answers the layout again, one revision later, with `guide` added: another window
+/// drew a guide.
+fn add_guide(h: &mut Harness<'static, Shell>, guide: spork_model::layout::Guide) {
+    let layout = layout_id(h);
+    let store = h.state_mut().connection.state_mut().store(DocId(1));
+    let again: Vec<_> = store
+        .entries()
+        .iter()
+        .filter(|e| match &e.slice {
+            Slice::Layout { id } => *id == layout,
+            Slice::Sheet { layout: id, .. } => *id == layout,
+            _ => false,
+        })
+        .filter_map(|e| Some((e.slice.clone(), e.revision + 1, e.data.clone()?)))
+        .collect();
+    for (slice, revision, mut data) in again {
+        if let SliceData::Layout { layout } = &mut data {
+            layout.guides.push(guide);
+        }
+        store.apply(&slice, Ok((revision, data)));
+    }
+    h.run_steps(3);
+}
+
+#[test]
+fn the_menu_key_opens_the_menu_of_the_slot_in_focus_though_a_guide_crosses_its_centre() {
+    let (mut h, probe) = shown("nup-2x2-duplex");
+    let centre = scene(&h)
+        .slots
+        .iter()
+        .find(|slot| slot.key == key(1))
+        .expect("slot 2")
+        .trim
+        .center();
+    let paper = scene(&h).paper;
+    add_guide(
+        &mut h,
+        spork_model::layout::Guide {
+            orientation: spork_model::layout::GuideOrientation::Vertical,
+            position: spork_geom::Length::pt(centre.x - paper.x0),
+            locked: false,
+        },
+    );
+    // A right click on the centre finds the guide, not the slot: the keys must not.
+    assert!(
+        matches!(hit_at(&h, centre), Some(ItemId::Guide(_)),),
+        "the guide covers the centre of the slot"
+    );
+    focus_slot(&mut h, 2);
+    probe.clear();
+    press(&mut h, Modifiers::NONE, Key::Menu);
+    // The menu is about the slot in focus: it selects that slot and nothing else.
+    let selected = selections(&probe);
+    assert_eq!(selected.len(), 1, "{selected:?}");
+    assert_eq!(selected[0].0, vec![slot_item(&h, 1)]);
+    let item = slot_item(&h, 1);
+    select(&mut h, &probe, vec![item]);
+    assert!(
+        matches!(
+            canvas(&h).menu.target(),
+            Some(Target::Item {
+                item: ItemId::Slot(slot),
+                ..
+            }) if slot == key(1)
+        ),
+        "{:?}",
+        canvas(&h).menu.target()
+    );
+}
+
+#[test]
+fn the_marks_have_no_nodes_while_their_overlay_is_off() {
+    let (mut h, _probe) = shown("marks-custom");
+    let marks = |h: &Harness<'static, Shell>| {
+        labels(h, Role::ListItem)
+            .into_iter()
+            .filter(|label| !label.starts_with("Slot "))
+            .count()
+    };
+    assert!(marks(&h) > 0, "the marks are nodes while they are shown");
+    h.state_mut()
+        .canvases
+        .get_mut(&(None, DocId(1)))
+        .unwrap()
+        .apply(canvas::Change::Overlay(canvas::Overlay::Marks));
+    h.run_steps(4);
+    assert_eq!(marks(&h), 0, "{:?}", labels(&h, Role::ListItem));
+    // `Tab` walks the slots and then leaves the surface: no mark takes the focus.
+    focus_slot(&mut h, 1);
+    for _ in 0..40 {
+        press(&mut h, Modifiers::NONE, Key::Tab);
+        assert!(
+            !matches!(focused(&h), Some(Node::Mark(..))),
+            "{:?}",
+            focused(&h)
+        );
+    }
+}
+
+/// What lies at `p` of the sheet as a right click finds it.
+fn hit_at(h: &Harness<'static, Shell>, p: spork_geom::Point) -> Option<ItemId> {
+    spork_canvas::hit::hit(scene(h), p, &spork_canvas::hit::HitOptions::at_zoom(1.0))
 }

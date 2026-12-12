@@ -666,6 +666,7 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks) ->
                 pages: &pages,
                 viewport: &viewport,
                 selection: &selection,
+                marks: canvas.view.overlays.contains(Overlay::Marks),
                 area,
                 surface: response.id,
             },

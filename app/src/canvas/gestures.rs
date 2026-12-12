@@ -16,10 +16,11 @@ use serde_json::{Map, Value};
 use spork_canvas::gesture::{
     Button, Context, Effect, Gesture, Hint, Key, Modifiers, Preview, effective_anchor,
 };
+use spork_canvas::hit::ItemId;
 use spork_canvas::place::{self, Reference};
 use spork_canvas::ruler::{Ruler, unit_of};
 use spork_canvas::{Arrangement, ScreenPoint, Viewport};
-use spork_geom::{Length, Point};
+use spork_geom::{Length, Point, Side};
 use spork_model::job::Binding;
 use spork_model::layout::{BlockAlignment, Guide, GuideOrientation, Layout};
 use spork_model::marks::{MarkAnchor, MarkDefRef};
@@ -110,6 +111,16 @@ pub enum Pointer {
 pub enum Secondary {
     /// On the sheet or the empty space around it.
     Surface(ScreenPoint),
+    /// On an item that is named (the keyboard: the slot or mark in focus), not looked for at the
+    /// point; the point is where the menu opens.
+    Item {
+        /// Where the menu opens.
+        at: ScreenPoint,
+        /// The side the item is on.
+        side: Side,
+        /// The item.
+        item: ItemId,
+    },
     /// On one of the rulers.
     Ruler(ScreenPoint),
 }
