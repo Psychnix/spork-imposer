@@ -2428,7 +2428,7 @@ mod tests {
     #[test]
     fn closing_a_document_forgets_its_session_passwords_and_only_those() {
         let mut s = Session::new(Arc::new(Library::builtin()), Identity::default());
-        let mut open = |s: &mut Session| {
+        let open = |s: &mut Session| {
             let Response::Opened { doc, .. } = s
                 .handle(Request::New {
                     name: String::new(),
