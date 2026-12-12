@@ -36,6 +36,18 @@ pub const SEE_THROUGH: f32 = 0.35;
 /// The smallest size in pixels at which the lines of a text mark are written.
 const MIN_TEXT_PX: f32 = 4.0;
 
+/// The font of the text of a barcode, and of every mark that names none the preview has.
+const DEFAULT_FONT: &str = "Inter";
+
+/// The size of the text under a barcode, in points of the barcode space, when it gives none.
+const BARCODE_TEXT_SIZE: f64 = 8.0;
+
+/// A line of text of a mark: the shape to draw and the box it covers on the sheet.
+struct Written {
+    shape: TextShape,
+    bounds: Rect,
+}
+
 /// What every layer of a window needs.
 #[allow(missing_debug_implementations, reason = "holds the painter")]
 pub struct Ctx<'a> {
@@ -334,6 +346,13 @@ impl Geo<'_> {
                 let Some(colour) = self.mark_colour(color) else {
                     return;
                 };
+                let half = stroke.as_ref().map_or(0.0, |s| s.width / 2.0);
+                self.knockout(
+                    &painter,
+                    mark,
+                    path.bounds()
+                        .map(|r| Rect::new(r.x0 - half, r.y0 - half, r.x1 + half, r.y1 + half)),
+                );
                 let width = stroke
                     .as_ref()
                     .map_or(0.5, |s| s.width)
@@ -351,18 +370,36 @@ impl Geo<'_> {
             }
             MarkGeom::Barcode {
                 modules,
+                text,
+                text_size,
                 color,
                 ctm,
-                ..
             } => {
                 let Some(colour) = self.mark_colour(color) else {
                     return;
                 };
-                // The modules are in the space of the barcode, as the output draws them.
+                // The modules and the text under them are in the space of the barcode, as the
+                // output draws them.
+                let lines = self.lines(
+                    &painter,
+                    text,
+                    DEFAULT_FONT,
+                    text_size.unwrap_or(BARCODE_TEXT_SIZE),
+                    *ctm,
+                    colour,
+                );
+                let bounds = lines
+                    .iter()
+                    .map(|l| l.bounds)
+                    .fold(modules.bounds().map(|r| ctm.apply_rect(r)), |all, b| {
+                        Some(all.map_or(b, |a| a.union(b)))
+                    });
+                self.knockout(&painter, mark, bounds);
                 painter.extend(fill::shapes(
                     &self.flatten(&modules.transformed(*ctm)),
                     colour,
                 ));
+                painter.extend(lines.into_iter().map(|l| Shape::Text(l.shape)));
             }
             MarkGeom::Text {
                 runs,
@@ -374,48 +411,89 @@ impl Geo<'_> {
                 let Some(colour) = self.mark_colour(color) else {
                     return;
                 };
-                for run in runs.iter().filter(|r| !r.text.is_empty()) {
-                    self.text_run(&painter, run, font, *size, *ctm, colour);
-                }
+                let lines = self.lines(&painter, runs, font, *size, *ctm, colour);
+                let bounds = lines.iter().map(|l| l.bounds).reduce(Rect::union);
+                self.knockout(&painter, mark, bounds);
+                painter.extend(lines.into_iter().map(|l| Shape::Text(l.shape)));
             }
             MarkGeom::Form { .. } => {}
         }
     }
 
-    /// One line of a text mark, written on its baseline in the size and direction its transform
+    /// Before it paints a mark, the output clears the area of the mark, grown by the knockout
+    /// margin of the mark, to paper white (cut at the clip of the mark, like the mark). A faint
+    /// side has no paper of its own to clear to.
+    fn knockout(&self, painter: &Painter, mark: &PlacedMark, bounds: Option<Rect>) {
+        let (Some(margin), Some(bounds)) = (mark.knockout, bounds) else {
+            return;
+        };
+        if self.alpha < 1.0 {
+            return;
+        }
+        let by = margin.max(0.0);
+        let grown = Rect::new(
+            bounds.x0 - by,
+            bounds.y0 - by,
+            bounds.x1 + by,
+            bounds.y1 + by,
+        );
+        painter.rect_filled(self.rect(grown), 0.0, self.ctx.tokens.paper);
+    }
+
+    /// The lines of a text, each written on its baseline in the size and direction its transform
     /// gives the text space. The mark names a bundled font; the preview has Inter and JetBrains
-    /// Mono, and Inter (the font of the output by default) for any other.
-    fn text_run(
+    /// Mono, and Inter (the font of the output by default) for any other. A line too small to
+    /// read is left out: it would be a smudge, and every line costs a layout.
+    fn lines(
         &self,
         painter: &Painter,
-        run: &TextRun,
+        runs: &[TextRun],
         font: &str,
         size: f64,
         ctm: Transform,
         colour: Color32,
-    ) {
-        let start = self.pos(ctm.apply(run.origin));
-        let along = self.pos(ctm.apply(Point::new(run.origin.x + 1.0, run.origin.y)));
-        let step = along - start;
-        let px = size as f32 * step.length();
-        // A line too small to read is a smudge, and every line costs a layout.
-        if !px.is_finite() || px < MIN_TEXT_PX {
-            return;
-        }
+    ) -> Vec<Written> {
         let family = if font.eq_ignore_ascii_case("JetBrains Mono") {
             FontFamily::Monospace
         } else {
             FontFamily::Proportional
         };
-        let galley = painter.layout_no_wrap(run.text.clone(), FontId::new(px, family), colour);
-        // The shape turns about its top left corner; the baseline lies below it.
-        let down = galley.rows.first().map_or(0.0, |row| {
-            row.pos.y + row.row.glyphs.first().map_or(0.0, |g| g.pos.y)
-        });
-        let angle = step.y.atan2(step.x);
-        let (sin, cos) = angle.sin_cos();
-        let top_left = start - egui::vec2(-sin * down, cos * down);
-        painter.add(TextShape::new(top_left, galley, colour).with_angle(angle));
+        let mut out = Vec::new();
+        for run in runs.iter().filter(|r| !r.text.is_empty()) {
+            let start = self.pos(ctm.apply(run.origin));
+            let along = self.pos(ctm.apply(Point::new(run.origin.x + 1.0, run.origin.y)));
+            let step = along - start;
+            let per_unit = step.length();
+            let px = size as f32 * per_unit;
+            if !px.is_finite() || px < MIN_TEXT_PX {
+                continue;
+            }
+            let galley =
+                painter.layout_no_wrap(run.text.clone(), FontId::new(px, family.clone()), colour);
+            // The shape turns about its top left corner; the baseline lies below it.
+            let down = galley.rows.first().map_or(0.0, |row| {
+                row.pos.y + row.row.glyphs.first().map_or(0.0, |g| g.pos.y)
+            });
+            let angle = step.y.atan2(step.x);
+            let (sin, cos) = angle.sin_cos();
+            let top_left = start - egui::vec2(-sin * down, cos * down);
+            // The box of the line in the text space, from the baseline down to the descent and
+            // up to the ascent, and where it lies on the sheet.
+            let (width, height) = (galley.size().x, galley.size().y);
+            let (x, y) = (run.origin.x, run.origin.y);
+            let per_unit = f64::from(per_unit);
+            let bounds = ctm.apply_rect(Rect::new(
+                x,
+                y - f64::from(height - down) / per_unit,
+                x + f64::from(width) / per_unit,
+                y + f64::from(down) / per_unit,
+            ));
+            out.push(Written {
+                shape: TextShape::new(top_left, galley, colour).with_angle(angle),
+                bounds,
+            });
+        }
+        out
     }
 
     /// A mark colour on the screen; `Registration` is the register colour of the look.
@@ -436,7 +514,9 @@ impl Geo<'_> {
                 cmyk(alt_cmyk[0], alt_cmyk[1], alt_cmyk[2], alt_cmyk[3])
             }
             MarkColor::PerSeparation => self.ctx.tokens.text_secondary,
-            MarkColor::White => return None,
+            // The output paints white as no ink, which clears what lies below it; where the side
+            // has no paper of its own there is nothing to clear to.
+            MarkColor::White => return (self.alpha >= 1.0).then_some(self.ctx.tokens.paper),
         };
         Some(self.fade(colour))
     }
@@ -1696,6 +1776,152 @@ mod tests {
             assert!(covered(meshes, at(150.0, 110.0)), "the ring is filled");
             assert!(!covered(meshes, at(150.0, 150.0)), "the hole is open");
         }
+    }
+
+    #[test]
+    fn a_mark_with_a_knockout_clears_its_area_to_paper_before_it_is_painted() {
+        let geom = || MarkGeom::Path {
+            path: Path::rect(Rect::new(100.0, 90.0, 160.0, 140.0)),
+            stroke: Some(spork_model::imposed::Stroke {
+                width: 4.0,
+                dash: Vec::new(),
+            }),
+            fill: true,
+            color: test_ink(),
+        };
+        // The box of the mark with half the width of the line, grown by the margin.
+        let cleared = Rect::new(
+            100.0 - 2.0 - 5.0,
+            90.0 - 2.0 - 5.0,
+            160.0 + 7.0,
+            140.0 + 7.0,
+        );
+        let clip = Rect::new(0.0, 0.0, 150.0, 200.0);
+        let mut marked = mark_of(geom(), Some(clip));
+        marked.knockout = Some(5.0);
+        let drawn = with_marks(vec![marked]);
+        let paper = tokens().paper;
+        let wanted = egui::Rect::from_two_pos(
+            drawn.screen(Point::new(cleared.x0, cleared.y0)),
+            drawn.screen(Point::new(cleared.x1, cleared.y1)),
+        );
+        let near = |r: egui::Rect| {
+            (r.min - wanted.min).abs().max_elem() < 0.05
+                && (r.max - wanted.max).abs().max_elem() < 0.05
+        };
+        let at = drawn
+            .shapes
+            .iter()
+            .position(|s| matches!(s, Shape::Rect(r) if r.fill == paper && near(r.rect)))
+            .expect("the area is cleared to paper");
+        // It is cut at the clip of the mark, and the mark is painted over it.
+        let cut = drawn
+            .clipped_rects(paper)
+            .into_iter()
+            .find(|(r, _)| near(*r));
+        let clip_on_screen = egui::Rect::from_two_pos(
+            drawn.screen(Point::new(clip.x0, clip.y0)),
+            drawn.screen(Point::new(clip.x1, clip.y1)),
+        );
+        let (_, cut) = cut.expect("the clearing has a clip");
+        assert!(
+            (cut.min - clip_on_screen.min).abs().max_elem() < 0.05
+                && (cut.max - clip_on_screen.max).abs().max_elem() < 0.05,
+            "{cut:?} is not {clip_on_screen:?}"
+        );
+        let painted = drawn
+            .shapes
+            .iter()
+            .position(|s| matches!(s, Shape::Path(p) if p.fill == TEST_INK))
+            .expect("the mark is painted");
+        assert!(at < painted, "the clearing comes first");
+
+        // No margin, nothing cleared.
+        let plain = with_marks(vec![mark_of(geom(), None)]);
+        assert!(
+            !plain
+                .shapes
+                .iter()
+                .any(|s| matches!(s, Shape::Rect(r) if r.fill == paper && near(r.rect))),
+        );
+        // A faint side has no paper of its own.
+        let mut setup = Setup::new("booklet-saddle-16", only(Overlay::Marks));
+        let mut marked = mark_of(geom(), None);
+        marked.knockout = Some(5.0);
+        setup.marks = vec![marked];
+        setup.faded = true;
+        let faint = setup.draw();
+        assert!(
+            !faint
+                .shapes
+                .iter()
+                .any(|s| matches!(s, Shape::Rect(r) if r.rect.width() < 100.0 && near(r.rect))),
+        );
+    }
+
+    #[test]
+    fn a_white_mark_is_painted_in_paper_and_clears_what_lies_below() {
+        let rect = Rect::new(100.0, 90.0, 160.0, 140.0);
+        let white = |above| {
+            let mut marked = mark_of(
+                MarkGeom::Path {
+                    path: Path::rect(rect),
+                    stroke: None,
+                    fill: true,
+                    color: MarkColor::White,
+                },
+                None,
+            );
+            marked.above_content = above;
+            marked
+        };
+        let drawn = with_marks(vec![white(true)]);
+        let polygons = drawn.polygons(tokens().paper);
+        assert_eq!(polygons.len(), 1, "{polygons:?}");
+        let corner = drawn.screen(Point::new(rect.x0, rect.y0));
+        assert!(polygons[0].iter().any(|p| p.distance(corner) < 0.05));
+        // A faint side has no paper of its own: nothing to clear.
+        let mut setup = Setup::new("booklet-saddle-16", only(Overlay::Marks));
+        setup.marks = vec![white(true)];
+        setup.faded = true;
+        assert!(
+            setup
+                .draw()
+                .polygons(tokens().paper.gamma_multiply(0.5))
+                .is_empty()
+        );
+        assert!(setup.draw().polygons(tokens().paper).is_empty());
+    }
+
+    #[test]
+    fn the_text_of_a_barcode_is_written_under_its_modules_in_the_space_of_the_barcode() {
+        use spork_model::imposed::TextRun;
+
+        let ctm = Transform::scale(3.0, 3.0).then(Transform::translate(150.0, 90.0));
+        let drawn = with_marks(vec![mark_of(
+            MarkGeom::Barcode {
+                modules: Path::rect(Rect::new(0.0, 10.0, 40.0, 30.0)),
+                text: vec![TextRun {
+                    text: "4012345678901".into(),
+                    origin: Point::new(2.0, 2.0),
+                }],
+                text_size: Some(6.0),
+                color: test_ink(),
+                ctm,
+            },
+            None,
+        )]);
+        let texts: Vec<_> = drawn
+            .text_shapes()
+            .into_iter()
+            .filter(|t| t.galley.job.sections[0].format.color == TEST_INK)
+            .collect();
+        assert_eq!(texts.len(), 1, "{:?}", drawn.texts());
+        assert_eq!(texts[0].galley.text(), "4012345678901");
+        // 6 points of the barcode space, three times larger on the sheet.
+        let zoom = drawn.screen(Point::new(1.0, 0.0)).x - drawn.screen(Point::new(0.0, 0.0)).x;
+        let font = texts[0].galley.job.sections[0].format.font_id.size;
+        assert!((font - 18.0 * zoom).abs() < 0.01, "{font}");
     }
 
     #[test]

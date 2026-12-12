@@ -346,6 +346,27 @@ impl Drawn {
         out
     }
 
+    /// The rectangles filled with `colour`, each with the rectangle it is cut at.
+    pub(crate) fn clipped_rects(&self, colour: Color32) -> Vec<(egui::Rect, egui::Rect)> {
+        fn walk(
+            shape: &Shape,
+            colour: Color32,
+            clip: egui::Rect,
+            out: &mut Vec<(egui::Rect, egui::Rect)>,
+        ) {
+            match shape {
+                Shape::Vec(v) => v.iter().for_each(|s| walk(s, colour, clip, out)),
+                Shape::Rect(r) if r.fill == colour => out.push((r.rect, clip)),
+                _ => {}
+            }
+        }
+        let mut out = Vec::new();
+        for (shape, clip) in self.shapes.iter().zip(&self.clips) {
+            walk(shape, colour, *clip, &mut out);
+        }
+        out
+    }
+
     /// The rectangles the text written in `colour` is cut at.
     pub(crate) fn clipped_texts(&self, colour: Color32) -> Vec<egui::Rect> {
         let mut out = Vec::new();
