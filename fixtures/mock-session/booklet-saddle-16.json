@@ -6373,6 +6373,60 @@
                 "kind": "layout",
                 "id": "00000000-0000-0000-0000-000000000064"
               },
+              "pointer": "/generator/cell/lip"
+            },
+            "value": "3mm"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "done",
+          "revision": 8
+        }
+      },
+      "events": [
+        {
+          "event": "job_changed",
+          "doc": 1,
+          "job_id": "00000000-0000-0000-0000-000050000011",
+          "revision": 8,
+          "changes": {
+            "meta": false,
+            "sources": false,
+            "pages": [],
+            "page_order": false,
+            "products": false,
+            "layouts": [
+              "00000000-0000-0000-0000-000000000064"
+            ],
+            "layout_order": false,
+            "settings": false
+          }
+        },
+        {
+          "event": "imposed_changed",
+          "doc": 1,
+          "revision": 8,
+          "layouts": [
+            "00000000-0000-0000-0000-000000000064"
+          ],
+          "sheets": 2
+        }
+      ]
+    },
+    {
+      "request": {
+        "method": "dispatch",
+        "params": {
+          "doc": 1,
+          "command": {
+            "op": "set_property",
+            "path": {
+              "target": {
+                "kind": "layout",
+                "id": "00000000-0000-0000-0000-000000000064"
+              },
               "pointer": "/generator/cell/spine"
             },
             "value": "4mm"
@@ -6383,7 +6437,7 @@
       "result": {
         "Err": {
           "code": "stale",
-          "message": "the document is at revision 7, not 1"
+          "message": "the document is at revision 8, not 1"
         }
       }
     }

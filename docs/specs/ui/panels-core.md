@@ -833,9 +833,9 @@ Der Bogen bleibt in jeder Standardgröße ganz sichtbar (7.1 Nr. 1); unter 1280 
 5. U4–U7 mit den Tests 3.10 Nr. 3, 4.8 Nr. 1, 8.8 Nr. 2, 10.6.
 
 ### 13.2 Ergänzungen der Aufnahmen (M9)
-- `large-500-sheets`: Meldungen genau auf den Bögen 3, 217 (eine Warnung) und 497 (für 4.8 Nr. 1).
-- `issues`: eine Warnung mit Ort `slot` auf der Rückseite von Bogen 3 (für 8.8 Nr. 2) und `locate_pages` für eine Seite mit `W_BLEED_MISSING` (sobald L10 da ist).
-- `booklet-saddle-16`: `set_property /generator/cell/lip` für Test 13.1 Nr. 3.
+- `large-500-sheets`: Meldungen genau auf den Bögen 3, 217 (eine Warnung) und 497 (für 4.8 Nr. 1); kommt mit M9c.
+- `issues`: eine Warnung mit Ort `slot` auf der Rückseite von Bogen 3 (für 8.8 Nr. 2; kommt mit M9c) und `locate_pages` für eine Seite mit `W_BLEED_MISSING` (erledigt in M9a).
+- `booklet-saddle-16`: `set_property /generator/cell/lip` für Test 13.1 Nr. 3 (erledigt in M9a).
 
 ## 14. Anforderungen an Engine und Modell
 Diese Punkte baut Block B nicht selbst; sie stehen als Anforderungen (Arbeitsschritt, Eingabe, erwartetes Ergebnis, Abnahmetest) in `docs/specs/engine-backlog.md` unter E9–E11. Der Vorschaubogen eines Vorschlags (PC8) braucht keine Engine-Änderung und steht deshalb in 1.3.

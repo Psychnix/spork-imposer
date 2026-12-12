@@ -25,7 +25,7 @@ Der Test `crates/spork-session/tests/mock_recordings.rs` baut die Aufträge, öf
 | Name | Referenzauftrag | Anfragen (kurz) |
 |---|---|---|
 | `empty` | Neuer Auftrag „Unbenannt“ ohne Quellen, Seiten und Layouts | `new`, Basisablauf ohne `sheet` (kein Layout), `list_documents`, `list_assets` je Art, `list_templates` |
-| `booklet-saddle-16` | A5-Broschüre, Rückstichheftung, 16 Seiten, Schön- und Widerdruck, Markensatz Standard | `set_property /meta/name`; `update_view` select (Nutzen), show, flip_side, step_sheet; Geste `begin_tx` (`history-drag-gutter`, `if_revision`) mit zwei `dispatch` von `/generator/cell/spine` und `commit_tx`; `undo`, `redo`, `history`; `replace_last`; `dispatch` mit veralteter `if_revision` (Fehler `stale`) |
+| `booklet-saddle-16` | A5-Broschüre, Rückstichheftung, 16 Seiten, Schön- und Widerdruck, Markensatz Standard | `set_property /meta/name`; `update_view` select (Nutzen), show, flip_side, step_sheet; Geste `begin_tx` (`history-drag-gutter`, `if_revision`) mit zwei `dispatch` von `/generator/cell/spine` und `commit_tx`; `undo`, `redo`, `history`; `replace_last`; `dispatch` mit veralteter `if_revision` (Fehler `stale`); `set_property /generator/cell/lip` |
 | `book-perfect-cover` | Klebebindung, 128 Seiten in 16er-Signaturen, Umschlag aus vier Einzelseiten, Rückenbreite aus dem Papier | `set_property` Auflage (`/quantity`) und Papier des Inhalts (`/paper`); `signature_plan` erneut |
 | `cards-step-repeat` | Visitenkarten 85 × 55 im Step-and-Repeat auf SRA3, je eine Seite für Vorder- und Rückseite | `set_property /generator/rows` und `/generator/cols`; `update_view` select, `select_similar same_row`, `same_column` |
 | `step-overrides` | Step-and-Repeat 2 × 2 mit verschobenem, gedrehtem und ausgeblendetem Nutzen | `select_similar overrides`; `clear_slot_overrides` für einen Nutzen, dann für alle |
@@ -40,7 +40,7 @@ Der Test `crates/spork-session/tests/mock_recordings.rs` baut die Aufträge, öf
 | `marks-custom` | 2 × 2 Nutzen mit Markensatz Offset und eigenen Marken (Text, Passkreuz) | `add_mark` (Strichcode); `set_property` auf `/overrides` einer Marke (Ankerversatz); `remove_mark`; `update_view` select (Marke) |
 | `vdp-tickets` | Nummerierte Eintrittskarten im Cut-and-Stack, Datenquelle mit 20 Datensätzen | `start_task open_data`; `records {0, 20}`; `imposed`; `issues` (die Meldung zur Datenquelle verschwindet) |
 | `spreads-split` | Vier Seiten, zwei davon Doppelseiten | `split_spreads` für zwei Seiten; `pages` erneut |
-| `issues` | Fehlende Quelle, RGB-Bild ohne Auflösung, niedrige effektive Auflösung, fehlender Beschnitt | `validate`; `issues`; `check_sources` (setzt den Status der Quellen als Verlaufsschritt) |
+| `issues` | Fehlende Quelle, RGB-Bild ohne Auflösung, niedrige effektive Auflösung, fehlender Beschnitt | `validate`; `issues`; `check_sources` (setzt den Status der Quellen als Verlaufsschritt); `locate_pages` für eine Seite mit Beschnittwarnung |
 | `large-500-sheets` | 2.000 Seiten, 2 × 2 einseitig, 500 Bögen | Basisablauf mit 60 Seiten und ohne `job`; `pages` ab 1000 und ab 1940; `sheet` 250 und 499 |
 | `duplex-registration` | Digitaler Duplexauftrag, Step-and-Repeat 3 × 3, Rückseite mit Passerkorrektur | `set_property /sheet/back_registration` |
 | `read-only` | Die Broschüre schreibgeschützt geöffnet | `list_documents` (`read_only`); `dispatch`, `undo` und `save` scheitern mit `read-only` |

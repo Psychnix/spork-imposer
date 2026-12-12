@@ -286,3 +286,5 @@
 | Exportrevision | Export revision | Stand des Auftrags, aus dem ein Export erzeugt wird; spätere Änderungen fließen nicht mehr ein |
 | Dateiliste | File list | Vorschau der Dateien, die ein Export schreiben wird, mit Namen, Inhalt und Bögen |
 | Schnittbild | Cut diagram | Zeichnung eines Bogens mit den nummerierten Schnitten in ihrer Reihenfolge |
+| Schlüsselbund | Key store | Der Speicher des Betriebssystems für Kennwörter; dort kann Spork Imposer das Passwort einer geschützten Quelle ablegen, im Auftrag steht nur der Verweis |
+| Geschützte Quelle | Protected source | PDF-Datei, die sich nur mit einem Passwort öffnen lässt; das Passwort gilt für die Sitzung oder liegt im Schlüsselbund, nie im Auftrag |
