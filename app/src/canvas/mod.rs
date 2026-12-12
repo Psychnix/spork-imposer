@@ -5,6 +5,7 @@
 //! holds the state a window owns, the scenes built from the session's slices, the drawing and
 //! the parts around the surface (header, rulers, navigator).
 
+pub mod bleed;
 pub mod clip;
 pub mod colours;
 pub mod header;

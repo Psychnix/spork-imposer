@@ -114,21 +114,27 @@ pub fn cut(subject: &[Vertex], outline: &[Pos2]) -> Vec<Vertex> {
     result
 }
 
+/// The mesh of the convex `polygon` (its vertices in order) as a fan of triangles, or `None`
+/// when it has no area to draw.
+#[must_use]
+pub fn fan(texture: egui::TextureId, polygon: Vec<Vertex>) -> Option<Mesh> {
+    if polygon.len() < 3 {
+        return None;
+    }
+    let count = u32::try_from(polygon.len()).ok()?;
+    let mut mesh = Mesh::with_texture(texture);
+    mesh.vertices = polygon;
+    for i in 1..count - 1 {
+        mesh.indices.extend([0, i, i + 1]);
+    }
+    Some(mesh)
+}
+
 /// `mesh` of one convex polygon (its vertices in order, as the painter builds a piece) cut at
 /// `outline`, or `None` when none of it is inside.
 #[must_use]
 pub fn cut_mesh(mesh: &Mesh, outline: &[Pos2]) -> Option<Mesh> {
-    let polygon = cut(&mesh.vertices, outline);
-    if polygon.len() < 3 {
-        return None;
-    }
-    let mut out = Mesh::with_texture(mesh.texture_id);
-    let count = u32::try_from(polygon.len()).ok()?;
-    out.vertices = polygon;
-    for i in 1..count - 1 {
-        out.indices.extend([0, i, i + 1]);
-    }
-    Some(out)
+    fan(mesh.texture_id, cut(&mesh.vertices, outline))
 }
 
 #[cfg(test)]

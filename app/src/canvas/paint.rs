@@ -17,10 +17,12 @@ use spork_model::common::{Grain, SideLay};
 use spork_model::imposed::{
     FoldLine, ImposedSheet, Line, MarkGeom, Path, PathSeg, PlacedMark, Placement, Surface,
 };
-use spork_model::layout::{GuideOrientation, Layout, SlotKey};
+use spork_model::job::BleedMode;
+use spork_model::layout::{GuideOrientation, Layout, SlotKey, WorkStyle};
 use spork_model::marks::{FoldDirection, MarkColor};
 use spork_model::{Issue, SourceId};
 
+use super::bleed;
 use super::clip;
 use super::colours::Colours;
 use super::window::{Overlay, Overlays};
@@ -416,6 +418,26 @@ impl Geo<'_> {
         out
     }
 
+    /// How the page is drawn: each way the image goes to the sheet and the part of the screen it
+    /// may show (`None` for all of what the clip lets through). A page with generated bleed is
+    /// drawn as in the output: cut at the trim and, again, as mirrored or stretched copies in the
+    /// strips around it.
+    fn layers(&self, placement: &Placement) -> Vec<(Transform, Option<Vec<Pos2>>)> {
+        let Some(bleed) = placement
+            .generated_bleed
+            .filter(|g| g.mode != BleedMode::Scale)
+        else {
+            return vec![(placement.ctm, None)];
+        };
+        bleed::layers(placement, bleed)
+            .into_iter()
+            .map(|layer| {
+                let area = layer.area.iter().map(|p| self.pos(*p)).collect();
+                (layer.transform, Some(area))
+            })
+            .collect()
+    }
+
     /// The outline of a clip on the screen, when it is a convex polygon that the rectangle of its
     /// bounds does not stand for: the clip of a page that is turned freely.
     fn clip_outline(&self, path: &Path) -> Option<Vec<Pos2>> {
@@ -484,17 +506,22 @@ impl Geo<'_> {
                 .ctx
                 .painter
                 .with_clip_rect(clip.intersect(self.ctx.painter.clip_rect()));
+            let layers = self.layers(placement);
             // The painter cuts at a rectangle. A page that is turned freely has a clip that turns
             // with it, and the output cuts at that, so the meshes are cut at its outline.
             let outline = self.clip_outline(&placement.clip);
             for piece in &drawing.pieces {
-                let mesh = self.piece(placement, &image, piece);
-                let mesh = match &outline {
-                    Some(outline) => clip::cut_mesh(&mesh, outline),
-                    None => Some(mesh),
-                };
-                if let Some(mesh) = mesh {
-                    painter.add(Shape::mesh(mesh));
+                for (ctm, area) in &layers {
+                    let mut polygon = self.piece(*ctm, &image, piece).vertices;
+                    if let Some(area) = area {
+                        polygon = clip::cut(&polygon, area);
+                    }
+                    if let Some(outline) = &outline {
+                        polygon = clip::cut(&polygon, outline);
+                    }
+                    if let Some(mesh) = clip::fan(piece.texture, polygon) {
+                        painter.add(Shape::mesh(mesh));
+                    }
                 }
             }
             return;
@@ -541,10 +568,10 @@ impl Geo<'_> {
         }
     }
 
-    /// The mesh of one piece: the corners of its part of the page image through the CTM of the
-    /// placement.
-    fn piece(&self, placement: &Placement, image: &PageImage, piece: &Piece) -> Mesh {
-        let to_screen = image.to_raw.then(placement.ctm);
+    /// The mesh of one piece: the corners of its part of the page image through `ctm`, which
+    /// takes the page to the sheet (the CTM of the placement, or that of a layer of its bleed).
+    fn piece(&self, ctm: Transform, image: &PageImage, piece: &Piece) -> Mesh {
+        let to_screen = image.to_raw.then(ctm);
         // From the top left of the image, as the pieces say it.
         let rect = image.rect;
         let at = |fx: f64, fy: f64| {
@@ -628,29 +655,41 @@ impl Geo<'_> {
     }
 
     /// The gripper margin along the foot of the side (spec 4.1): hatched at 30 % with the arrow
-    /// of the side lay on the front.
+    /// of the side lay on the front. Work and tumble turns the sheet about its horizontal axis,
+    /// so the form keeps the margin at the head as well (the engine reserves it there too).
     fn gripper(&self, data: &SideData<'_>) {
         let length = data.layout.sheet.gripper.to_pt();
         if length <= 0.0 {
             return;
         }
         let paper = data.scene.paper;
-        let strip = Rect::new(
+        let foot = Rect::new(
             paper.x0,
             paper.y0,
             paper.x1,
             (paper.y0 + length).min(paper.y1),
         );
-        let area = self.rect(strip);
-        self.hatch(area, self.ctx.colours.gripper, 0.30);
-        self.ctx.painter.rect_stroke(
-            area,
-            0.0,
-            self.stroke(1.0, self.ctx.colours.gripper.gamma_multiply(0.6)),
-            egui::StrokeKind::Middle,
-        );
+        let mut strips = vec![foot];
+        if data.layout.sheet.work_style == WorkStyle::WorkAndTumble {
+            strips.push(Rect::new(
+                paper.x0,
+                (paper.y1 - length).max(paper.y0),
+                paper.x1,
+                paper.y1,
+            ));
+        }
+        for strip in strips {
+            let area = self.rect(strip);
+            self.hatch(area, self.ctx.colours.gripper, 0.30);
+            self.ctx.painter.rect_stroke(
+                area,
+                0.0,
+                self.stroke(1.0, self.ctx.colours.gripper.gamma_multiply(0.6)),
+                egui::StrokeKind::Middle,
+            );
+        }
         if data.panel.side == Side::Front {
-            self.side_lay(paper, strip, data.layout.sheet.side_lay);
+            self.side_lay(paper, foot, data.layout.sheet.side_lay);
         }
     }
 
@@ -1109,6 +1148,121 @@ mod tests {
             }),
             "every hatch line is at 45°: {hatch:?}"
         );
+    }
+
+    #[test]
+    fn generated_bleed_is_drawn_as_mirrored_copies_and_the_page_is_cut_at_the_trim() {
+        use spork_geom::Insets;
+        use spork_model::imposed::BleedGen;
+        use spork_model::job::BleedMode;
+        let (store, view) = crate::canvas::testing::store_of("booklet-saddle-16");
+        let loaded = crate::canvas::scenes::load(&store, &view).unwrap();
+        let placement = &loaded.sheet.front.placements[0];
+        let (ctm, trim) = (placement.ctm, placement.trim_rect);
+        let b = Length::mm(3.0).to_pt();
+        let full = Rect::new(trim.x0 - b, trim.y0 - b, trim.x1 + b, trim.y1 + b);
+        let mut setup = Setup::new("booklet-saddle-16", only(Overlay::Thumbnails));
+        setup.drawings = vec![
+            Some(Drawing {
+                pieces: vec![Piece {
+                    texture: TextureId::Managed(7),
+                    region: Region::WHOLE,
+                    uv: Region::WHOLE,
+                    level: 1,
+                }],
+                status: Status::Loading,
+            }),
+            None,
+            None,
+            None,
+        ];
+        // The image shows exactly the trim box of the page, and the clip is the trim with the
+        // bleed: what lies beyond the trim can only come from the generated bleed.
+        let page = ctm.inverse().unwrap().apply_rect(trim);
+        setup.image = Some(page);
+        setup.clip = Some((0, Path::rect(full)));
+        setup.generated = Some((
+            0,
+            BleedGen {
+                mode: BleedMode::Mirror,
+                insets: Insets {
+                    left: b,
+                    right: b,
+                    top: b,
+                    bottom: b,
+                },
+                frame: None,
+            },
+        ));
+        let drawn = setup.draw();
+        let meshes = drawn.textured();
+        // The page and the eight strips around it, which fill the bleed box without a gap.
+        assert_eq!(meshes.len(), 9);
+        let corner = |x: f64, y: f64| drawn.screen(Point::new(x, y));
+        let outer = egui::Rect::from_two_pos(corner(full.x0, full.y0), corner(full.x1, full.y1));
+        let total: f32 = meshes.iter().map(area).sum();
+        assert!(
+            (total - outer.width() * outer.height()).abs() < total * 0.01,
+            "{total} is not {}",
+            outer.width() * outer.height()
+        );
+        // Each point of a copy shows the page where the output shows it: the mirror image of the
+        // point across the trim edges it lies beyond.
+        let mirror = |v: f64, low: f64, high: f64| {
+            if v < low {
+                2.0 * low - v
+            } else if v > high {
+                2.0 * high - v
+            } else {
+                v
+            }
+        };
+        for mesh in &meshes {
+            for v in &mesh.vertices {
+                assert!(outer.expand(0.05).contains(v.pos), "{:?}", v.pos);
+                let at = drawn.sheet(v.pos);
+                let shown = ctm.apply(Point::new(
+                    page.x0 + f64::from(v.uv.x) * page.width(),
+                    page.y1 - f64::from(v.uv.y) * page.height(),
+                ));
+                let want = Point::new(
+                    mirror(at.x, trim.x0, trim.x1),
+                    mirror(at.y, trim.y0, trim.y1),
+                );
+                assert!(
+                    (shown.x - want.x).abs() < 0.05 && (shown.y - want.y).abs() < 0.05,
+                    "at {at:?} the page shows {shown:?}, not {want:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn work_and_tumble_has_a_gripper_margin_at_the_foot_and_at_the_head() {
+        use spork_model::layout::WorkStyle;
+        let c = Colours::default();
+        let (store, view) = crate::canvas::testing::store_of("booklet-saddle-16");
+        let paper = crate::canvas::scenes::load(&store, &view)
+            .unwrap()
+            .sheet
+            .paper_rect;
+        let hatched = |style: Option<WorkStyle>| {
+            let mut setup = Setup::new("booklet-saddle-16", only(Overlay::Gripper));
+            setup.gripper = Some(Length::mm(12.0));
+            setup.work_style = style;
+            let drawn = setup.draw();
+            // The hatching of the strip at the foot lies in the lowest 12 mm of the paper on the
+            // screen, that of the strip at the head in the highest 12 mm.
+            let length = Length::mm(12.0).to_pt();
+            let foot = drawn.screen(Point::new(paper.x0, paper.y0 + length)).y;
+            let head = drawn.screen(Point::new(paper.x0, paper.y1 - length)).y;
+            let lines = drawn.strokes(c.gripper.gamma_multiply(0.30));
+            let at_foot = lines.iter().any(|l| l.iter().all(|p| p.y >= foot - 0.5));
+            let at_head = lines.iter().any(|l| l.iter().all(|p| p.y <= head + 0.5));
+            (at_foot, at_head)
+        };
+        assert_eq!(hatched(Some(WorkStyle::WorkAndTurn)), (true, false));
+        assert_eq!(hatched(Some(WorkStyle::WorkAndTumble)), (true, true));
     }
 
     #[test]

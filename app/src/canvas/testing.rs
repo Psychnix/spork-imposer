@@ -114,6 +114,13 @@ pub(crate) struct Setup<'a> {
     pub gripper: Option<Length>,
     /// A clip path for one placement of the side, as a page that is turned freely has one.
     pub clip: Option<(usize, spork_model::imposed::Path)>,
+    /// A work style for the layout, which the recordings give as they are.
+    pub work_style: Option<spork_model::layout::WorkStyle>,
+    /// Generated bleed for one placement of the side.
+    pub generated: Option<(usize, spork_model::imposed::BleedGen)>,
+    /// The area the page images show, in the coordinates of the page; the whole of a square of
+    /// 100 points at the origin when not given.
+    pub image: Option<spork_geom::Rect>,
 }
 
 impl<'a> Setup<'a> {
@@ -129,6 +136,9 @@ impl<'a> Setup<'a> {
             missing: false,
             gripper: None,
             clip: None,
+            work_style: None,
+            generated: None,
+            image: None,
         }
     }
 
@@ -137,6 +147,9 @@ impl<'a> Setup<'a> {
         let (store, view) = store_with(self.name, |layout| {
             if let Some(gripper) = self.gripper {
                 layout.sheet.gripper = gripper;
+            }
+            if let Some(work_style) = self.work_style {
+                layout.sheet.work_style = work_style;
             }
         });
         let loaded = scenes::load(&store, &view).expect("the recording has a sheet");
@@ -150,6 +163,9 @@ impl<'a> Setup<'a> {
         .clone();
         if let Some((i, clip)) = &self.clip {
             surface.placements[*i].clip = clip.clone();
+        }
+        if let Some((i, bleed)) = &self.generated {
+            surface.placements[*i].generated_bleed = Some(*bleed);
         }
         let surface = &surface;
         let tokens = tokens::tokens(Look::Light, tokens::default_accent(Look::Light));
@@ -169,7 +185,9 @@ impl<'a> Setup<'a> {
                 Some(Shown::Image {
                     drawing,
                     image: paint::PageImage {
-                        rect: spork_geom::Rect::new(0.0, 0.0, 100.0, 100.0),
+                        rect: self
+                            .image
+                            .unwrap_or_else(|| spork_geom::Rect::new(0.0, 0.0, 100.0, 100.0)),
                         to_raw: spork_geom::Transform::IDENTITY,
                     },
                 })
@@ -290,6 +308,19 @@ impl Drawn {
     pub(crate) fn screen(&self, p: spork_geom::Point) -> egui::Pos2 {
         let s = self.viewport.to_screen(self.panel.to_world(p));
         egui::Pos2::new(s.x as f32, s.y as f32)
+    }
+
+    /// Where a point of the screen is on the sheet.
+    pub(crate) fn sheet(&self, p: egui::Pos2) -> spork_geom::Point {
+        let world = self.viewport.to_world(spork_canvas::ScreenPoint::new(
+            f64::from(p.x),
+            f64::from(p.y),
+        ));
+        self.panel
+            .transform
+            .inverse()
+            .expect("a panel can be turned back")
+            .apply(world)
     }
 
     /// The meshes with a texture (page image pieces), as they were drawn.
