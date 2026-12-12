@@ -349,3 +349,35 @@ fn in_a_read_only_job_the_keys_select_but_move_nothing() {
         Some(spork_canvas::gesture::Hint::ReadOnly)
     );
 }
+
+// Review of the keyboard route (PR #22), round 2.
+
+#[test]
+fn the_imposition_pattern_has_no_nodes_that_nothing_operates() {
+    let (mut h, _probe) = shown("nup-2x2-duplex");
+    assert!(!labels(&h, Role::ListItem).is_empty(), "the sheet has them");
+    h.state_mut()
+        .canvases
+        .get_mut(&(None, DocId(1)))
+        .unwrap()
+        .apply(canvas::Change::Mode(canvas::Mode::Scheme));
+    h.run_steps(4);
+    // The keys of the nodes run in sheet mode only: a node in the pattern would take the focus
+    // and then do nothing (`Space` selects nothing, the menu key opens nothing).
+    assert!(
+        labels(&h, Role::ListItem).is_empty(),
+        "{:?}",
+        labels(&h, Role::ListItem)
+    );
+    // `Tab` finds nothing to stop at on the surface.
+    press(&mut h, Modifiers::NONE, Key::Tab);
+    assert_eq!(focused(&h), None);
+    // And the sheet has them again when it is shown again.
+    h.state_mut()
+        .canvases
+        .get_mut(&(None, DocId(1)))
+        .unwrap()
+        .apply(canvas::Change::Mode(canvas::Mode::Sheet));
+    h.run_steps(4);
+    assert!(!labels(&h, Role::ListItem).is_empty());
+}

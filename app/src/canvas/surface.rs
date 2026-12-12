@@ -650,22 +650,27 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks) ->
         response.request_focus();
     }
     // The nodes of the accessibility tree and the ring of the keyboard focus come last: they
-    // sense nothing, and `Tab` visits them in the order they are made in.
-    canvas.access.show(
-        ui,
-        &access::Tree {
-            env,
-            loaded: &loaded,
-            sides: &sides,
-            scenes: &canvas.scenes,
-            labels: canvas.dimensions.labels(),
-            pages: &pages,
-            viewport: &viewport,
-            selection: &selection,
-            area,
-            surface: response.id,
-        },
-    );
+    // sense nothing, and `Tab` visits them in the order they are made in. Their keys run with the
+    // gestures, on the sheet only (`gestures::step` forgets the nodes in the other modes): the
+    // imposition pattern, which this function draws as well, has none, or `Tab` would stop at
+    // nodes that do nothing.
+    if canvas.view.mode == Mode::Sheet {
+        canvas.access.show(
+            ui,
+            &access::Tree {
+                env,
+                loaded: &loaded,
+                sides: &sides,
+                scenes: &canvas.scenes,
+                labels: canvas.dimensions.labels(),
+                pages: &pages,
+                viewport: &viewport,
+                selection: &selection,
+                area,
+                surface: response.id,
+            },
+        );
+    }
 
     if navigator_on {
         let items = navigator_items(canvas, &loaded, &sides);
