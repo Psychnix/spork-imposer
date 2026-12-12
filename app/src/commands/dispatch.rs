@@ -18,7 +18,7 @@ use super::condition::Facts;
 use super::invocation::Invocation;
 use super::lists::UI_SCALES;
 use super::registry::{self, Check, CommandSpec};
-use crate::canvas::window::{Change, WindowView, change_of};
+use crate::canvas::window::{Change, ItemOp, WindowView, change_of, item_change};
 use crate::panels::PanelId;
 use crate::session::State;
 use crate::workspaces::{self, Entry};
@@ -225,6 +225,13 @@ pub const IMPLEMENTED: &[&str] = &[
     "view.guides.lock",
     "view.guides.clear",
     "view.zoom_selection",
+    "canvas.guide.lock",
+    "canvas.guide.delete",
+    "canvas.block.align.center",
+    "canvas.block.align.gripper",
+    "canvas.block.align.side_lay",
+    "canvas.edit_value",
+    "sheet.slots.swap",
 ];
 
 /// Whether this module does the command.
@@ -372,6 +379,12 @@ fn build(id: &str, call: &Invocation, ctx: &Ctx<'_>) -> Result<Vec<Action>, Refu
         _ if change_of(id).is_some() => {
             effect(Effect::Canvas(change_of(id).ok_or(Refusal::Unknown)?))
         }
+        // The two selected slots swap their pages: the canvas judges the selection itself.
+        "sheet.slots.swap" => effect(Effect::Canvas(Change::Item(ItemOp::SwapSlots))),
+        // The commands of the context menus name the item they were opened on.
+        _ if id.starts_with("canvas.") => effect(Effect::Canvas(
+            item_change(id, call.args.as_ref()).ok_or(Refusal::Arguments("cmd-why-arguments"))?,
+        )),
         "view.theme.dark" => Ok(settings(&|s| s.theme = Theme::Dark)),
         "view.theme.light" => Ok(settings(&|s| s.theme = Theme::Light)),
         "view.theme.system" => Ok(settings(&|s| s.theme = Theme::System)),
@@ -860,6 +873,39 @@ mod tests {
     }
 
     #[test]
+    fn the_commands_of_a_context_menu_need_the_item_they_work_on() {
+        use crate::canvas::{Align, ItemOp};
+        let (settings, shown) = (Settings::default(), view());
+        let ctx = with(&settings, Some(&shown));
+        let facts = everything();
+        let change = |call: &Invocation| match run(call, &ctx, &facts).as_deref() {
+            Ok([Action::Effect(Effect::Canvas(change))]) => Ok(*change),
+            Ok(other) => panic!("{other:?}"),
+            Err(refusal) => Err(refusal.clone()),
+        };
+        assert_eq!(
+            change(&Invocation::with(
+                "canvas.guide.delete",
+                serde_json::json!({ "guide": 1 })
+            )),
+            Ok(Change::Item(ItemOp::DeleteGuide(1)))
+        );
+        assert_eq!(
+            change(&Invocation::new("canvas.block.align.gripper")),
+            Ok(Change::Item(ItemOp::AlignBlock(Align::Gripper)))
+        );
+        // A palette call without the guide has nothing to lock.
+        assert_eq!(
+            change(&Invocation::new("canvas.guide.lock")),
+            Err(Refusal::Arguments("cmd-why-arguments"))
+        );
+        assert_eq!(
+            change(&Invocation::new("canvas.edit_value")),
+            Err(Refusal::Arguments("cmd-why-arguments"))
+        );
+    }
+
+    #[test]
     fn a_settings_command_changes_only_its_field() {
         let settings = Settings::default();
         let ctx = with(&settings, None);
@@ -994,8 +1040,18 @@ mod tests {
         let (settings, shown) = (Settings::default(), view());
         let ctx = with(&settings, Some(&shown));
         let facts = everything();
+        // The one command that asks for exactly two slots is judged with two selected.
+        let two = Facts {
+            selection: Selection::with(&[(Kind::Slot, 2)]),
+            ..everything()
+        };
         for spec in registry::all() {
-            let result = run(&Invocation::new(spec.id), &ctx, &facts);
+            let facts = if spec.id == "sheet.slots.swap" {
+                &two
+            } else {
+                &facts
+            };
+            let result = run(&Invocation::new(spec.id), &ctx, facts);
             // An alias does what its target does.
             if IMPLEMENTED.contains(&spec.target()) {
                 assert!(

@@ -62,6 +62,10 @@ pub enum Out {
     /// Show the sheet a page is placed on: asks the session where it is (`locate_pages`) and
     /// shows the first place.
     Locate(DocId, spork_model::PageId),
+    /// Start a background task (files dropped on the sheet).
+    Task(Box<TaskSpec>),
+    /// An asset of the library was dropped on the sheet.
+    Asset(canvas::header::AssetDrop),
     /// Open the command palette with this text in the search field.
     Search(String),
     /// Make this document the active one.
@@ -204,6 +208,8 @@ pub(super) fn asked(asks: canvas::Asks, out: &mut Vec<Out>) {
             .into_iter()
             .map(|(doc, page)| Out::Locate(doc, page)),
     );
+    out.extend(asks.tasks.into_iter().map(|spec| Out::Task(Box::new(spec))));
+    out.extend(asks.assets.into_iter().map(Out::Asset));
 }
 
 impl NativeBar {
@@ -664,6 +670,8 @@ impl Shell {
             texts: &self.texts,
             render: &self.render,
             colours: &self.colours,
+            facts: &facts,
+            keymap: &self.keymap,
             status: None,
             asks: canvas::Asks::default(),
         };
@@ -1132,6 +1140,10 @@ impl Shell {
                 }
             }
             Out::Locate(doc, page) => self.locate_page(doc, page),
+            Out::Task(spec) => {
+                self.connection.start_task(*spec);
+            }
+            Out::Asset(drop) => self.apply_asset(drop),
             Out::ClearTasks => self.connection.state_mut().tasks.clear_finished(),
             Out::Open(path) => self.open_file(&path, false),
             Out::Reveal(path) => self.open_file(&path, true),
@@ -1826,14 +1838,23 @@ fn draw(
     drawn
 }
 
+mod assets;
 mod other_windows;
 pub use other_windows::Plan;
 #[cfg(test)]
 mod canvas_tests;
 #[cfg(test)]
+mod card_tests;
+#[cfg(test)]
+mod dimension_tests;
+#[cfg(test)]
 mod dock_tests;
 #[cfg(test)]
+mod drop_tests;
+#[cfg(test)]
 mod gesture_tests;
+#[cfg(test)]
+mod menu_tests;
 #[cfg(test)]
 mod settings_tests;
 #[cfg(test)]

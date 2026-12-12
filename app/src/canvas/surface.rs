@@ -17,6 +17,7 @@ use spork_session::{DocId, SelectionItem, Settings, Slice, SliceData, Tool, View
 
 use super::Canvas;
 use super::colours::Colours;
+use super::drops;
 use super::gestures::{self, Frame};
 use super::header::Asks;
 use super::interaction::{self, Grips};
@@ -29,10 +30,11 @@ use super::reader;
 use super::rulers::{self, Rulers};
 use super::scenes::{self, Loaded};
 use super::window::{Mode, Overlay, Zoom};
+use crate::commands::{Facts, keymap::Keymap};
 use crate::design::tokens::Tokens;
 use crate::render::pool::Backend;
 use crate::render::service::{Drawing, Limits, Region, TileService};
-use crate::session::SliceStore;
+use crate::session::{SliceStore, State};
 use crate::texts::Texts;
 
 /// Space kept free around the sheet when it is fitted, in logical pixels (spec 3).
@@ -78,6 +80,24 @@ pub struct Env<'a> {
     pub render: &'a Render,
     /// Colours of the overlays.
     pub colours: &'a Colours,
+    /// What the context menus read of the command system.
+    pub commands: Commands<'a>,
+}
+
+/// What the context menus read of the command system: which commands are available now, their
+/// keys and the state of their check marks.
+#[allow(
+    missing_debug_implementations,
+    reason = "borrows the state of the shell"
+)]
+#[derive(Clone, Copy)]
+pub struct Commands<'a> {
+    /// What the conditions of the commands are decided by.
+    pub facts: &'a Facts,
+    /// The keys of the commands.
+    pub keymap: &'a Keymap,
+    /// The state of the session.
+    pub state: &'a State,
 }
 
 impl Env<'_> {
@@ -549,6 +569,10 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks) ->
         );
     }
 
+    // The dimensions of the sheet lie over the page images, under the grips.
+    if canvas.view.overlays.contains(Overlay::Dimensions) {
+        canvas.dimensions.paint(&paint_ctx);
+    }
     // Grips of the selection and the block, then the preview of the gesture that runs.
     if matches!(env.view.tool, Tool::Select | Tool::Transform)
         && let Some((panel, _)) = sides
@@ -588,6 +612,10 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks) ->
             loaded.sheet.paper_rect,
             canvas.view.tools.measure_unit.unwrap_or(env.settings.units),
         );
+    }
+
+    if canvas.drops.files_over() {
+        drops::paint_files(&paint_ctx, area);
     }
 
     if navigator_on {
@@ -642,6 +670,8 @@ mod tests {
     use spork_geom::Transform;
 
     use super::*;
+    use crate::commands::WindowFacts;
+    use crate::commands::keymap::{Os, Preset as KeyPreset};
     use crate::render::fake::{Fake, Log};
 
     fn panel(side: Side, faded: bool) -> Panel {
@@ -702,6 +732,9 @@ mod tests {
         let texts = Texts::new(spork_i18n::Lang::De);
         let colours = Colours::default();
         let settings = Settings::default();
+        let state = State::default();
+        let facts = Facts::from_state(&state, Some(DocId(1)), WindowFacts::default());
+        let keymap = Keymap::preset(KeyPreset::Standard, Os::Linux);
         let env = Env {
             doc: DocId(1),
             texts: &texts,
@@ -711,6 +744,11 @@ mod tests {
             settings: &settings,
             render: &render,
             colours: &colours,
+            commands: Commands {
+                facts: &facts,
+                keymap: &keymap,
+                state: &state,
+            },
         };
         let ctx = egui::Context::default();
         crate::design::fonts::install(&ctx);

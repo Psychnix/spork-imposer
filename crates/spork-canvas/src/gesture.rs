@@ -233,6 +233,14 @@ pub enum Preview {
         /// Rectangle.
         rect: Rect,
     },
+    /// The slots that pages dragged over the sheet would go to, in the order they get them
+    /// (spec `ui/canvas` 11).
+    DropTargets {
+        /// Side.
+        side: Side,
+        /// Trim boxes of the target slots in sheet space, in drop order.
+        slots: Vec<Rect>,
+    },
 }
 
 /// What a gesture step asks the app to do.
@@ -313,7 +321,7 @@ pub struct Context<'a> {
 }
 
 impl Context<'_> {
-    fn unit(&self) -> Unit {
+    pub(crate) fn unit(&self) -> Unit {
         unit_of(self.units)
     }
 
@@ -358,7 +366,7 @@ impl Context<'_> {
         }
     }
 
-    fn selected_slots(&self, side: Side) -> Vec<SlotKey> {
+    pub(crate) fn selected_slots(&self, side: Side) -> Vec<SlotKey> {
         self.selection
             .iter()
             .filter_map(|item| match *item {
@@ -374,11 +382,11 @@ impl Context<'_> {
             .collect()
     }
 
-    fn is_manual(&self) -> bool {
+    pub(crate) fn is_manual(&self) -> bool {
         matches!(self.layout.generator, Generator::Manual { .. })
     }
 
-    fn manual_slots(&self) -> &[SlotDef] {
+    pub(crate) fn manual_slots(&self) -> &[SlotDef] {
         match &self.layout.generator {
             Generator::Manual { slots } => slots,
             _ => &[],
@@ -386,7 +394,7 @@ impl Context<'_> {
     }
 
     /// Whether the block of the front can be moved (spec 8.2).
-    fn block_movable(&self, side: Side) -> bool {
+    pub(crate) fn block_movable(&self, side: Side) -> bool {
         side == Side::Front
             && matches!(self.layout.sheet.sheet_size, SheetSizeSpec::Fixed { .. })
             && matches!(
@@ -410,7 +418,18 @@ impl Context<'_> {
             )
     }
 
-    fn hit_options(&self, side: Side) -> HitOptions {
+    /// Options for finding what lies under a point that nothing is pressed on (a drop, the end of
+    /// a swap): what is not drawn cannot be touched, so a hidden mark or guide leaves the slot
+    /// under it to the lookup.
+    pub(crate) fn drawn_hit_options(&self) -> HitOptions {
+        HitOptions {
+            marks: self.marks_shown,
+            guides: self.guides_shown,
+            ..HitOptions::at_zoom(self.viewport.zoom)
+        }
+    }
+
+    pub(crate) fn hit_options(&self, side: Side) -> HitOptions {
         HitOptions {
             px: self.px(),
             tolerance_px: crate::hit::TOLERANCE_PX,
@@ -1349,24 +1368,9 @@ impl Gesture {
                 };
                 let commands =
                     target.commands(*grab, mods.alt, delta, ctx.unit(), |v| ctx.round(v));
-                let command = match (commands.len(), cell) {
-                    (1, _) => commands.into_iter().next(),
-                    (_, Some(cell)) => {
-                        // Two fields of the cell: one command on the whole cell.
-                        let mut cell = cell.clone();
-                        for c in commands {
-                            if let Command::SetProperty { path, value } = c
-                                && let Some(field) = path.pointer.strip_prefix("/generator/cell/")
-                                && let Value::Object(map) = &mut cell
-                            {
-                                map.insert(field.to_owned(), value);
-                            }
-                        }
-                        Some(ctx.layout_property("/generator/cell", cell))
-                    }
-                    _ => None,
-                };
-                self.pending = command.into_iter().collect();
+                self.pending = crate::gutter::one_command(ctx, cell.as_ref(), commands)
+                    .into_iter()
+                    .collect();
             }
             Drag::Block {
                 start: offset,
@@ -1700,8 +1704,7 @@ impl Gesture {
         let Some(scene) = ctx.scene(panel.side) else {
             return Vec::new();
         };
-        let Some(ItemId::Slot(slot)) = hit(scene, p, &HitOptions::at_zoom(ctx.viewport.zoom))
-        else {
+        let Some(ItemId::Slot(slot)) = hit(scene, p, &ctx.drawn_hit_options()) else {
             return Vec::new();
         };
         if matches!(
@@ -2344,8 +2347,7 @@ fn finish(
         }
         Drag::Swap { slot } => {
             if let Some(scene) = ctx.scene(panel.side)
-                && let Some(ItemId::Slot(b)) =
-                    hit(scene, end, &HitOptions::at_zoom(ctx.viewport.zoom))
+                && let Some(ItemId::Slot(b)) = hit(scene, end, &ctx.drawn_hit_options())
                 && b != *slot
             {
                 if matches!(

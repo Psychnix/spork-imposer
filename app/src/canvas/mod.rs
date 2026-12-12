@@ -6,8 +6,12 @@
 //! the parts around the surface (header, rulers, navigator).
 
 pub mod bleed;
+pub mod card;
 pub mod clip;
 pub mod colours;
+pub mod context_menu;
+pub mod dimensions;
+pub mod drops;
 pub mod fill;
 pub mod gestures;
 pub mod header;
@@ -35,7 +39,8 @@ pub use header::Asks;
 pub use host::Host;
 pub use surface::{Render, Status};
 pub use window::{
-    Change, Edit, GuideOp, Mode, Overlay, Overlays, Pair, Preset, Snap, Tools, WindowView, Zoom,
+    Align, Change, Edit, GuideOp, ItemOp, Mode, Overlay, Overlays, Pair, Preset, Snap, Tools,
+    WindowView, Zoom,
 };
 
 use crate::render::service::TileService;
@@ -68,6 +73,14 @@ pub struct Canvas {
     typing: header::Typing,
     /// The gesture that runs on the sheet and what it left to draw.
     pub gestures: gestures::Driver,
+    /// The dimensions over the sheet and the editor that is open on one.
+    pub dimensions: dimensions::State,
+    /// The hover card over a slot or a mark.
+    pub card: card::State,
+    /// The context menu over the sheet or a ruler.
+    pub menu: context_menu::State,
+    /// What is dropped on the sheet: pages, files, assets.
+    pub drops: drops::State,
     /// What the tool options and the guide commands asked for and the next frame does, because
     /// only a frame knows the sheet.
     pub pending: Vec<gestures::Pending>,
@@ -124,6 +137,7 @@ impl Canvas {
         match change {
             Change::Zoom(zoom) => self.pending_zoom = Some(zoom),
             Change::Guides(op) => self.pending.push(gestures::Pending::Guides(op)),
+            Change::Item(op) => self.pending.push(gestures::Pending::Item(op)),
             other => self.view.apply(other),
         }
     }

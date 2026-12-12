@@ -8,14 +8,14 @@
 //! that part's point and the offset the distance from it to the click, pointing inward.
 
 use serde_json::{Map, Value};
-use spork_geom::{Anchor9, Length, Point, Rect};
-use spork_model::layout::{Guide, GuideOrientation};
+use spork_geom::{Anchor9, Length, Point, Rect, Side};
+use spork_model::layout::{BlockAlignment, Generator, Guide, GuideOrientation};
 use spork_model::marks::{AnchorAt, MarkAnchor, MarkDefRef, MarkInstance};
 use spork_model::{EntityPath, LayoutId, MarkId, PropertyPath};
 use spork_session::{Command, DocId, Label, Request, SelectMode, SelectionItem};
 
 use crate::arrange::Panel;
-use crate::gesture::{Context, Effect, inward};
+use crate::gesture::{Context, Effect, Hint, inward};
 use crate::scene::Scene;
 use crate::viewport::ScreenPoint;
 
@@ -213,7 +213,9 @@ pub fn add_guide(
     set_guides(ctx, &guides)
 }
 
-/// The guides of the layout replaced by `guides`, in one step of the history.
+/// The guides of the layout replaced by `guides`, in one step of the history. The `dispatch`
+/// has the revision of the `begin_tx`: when that was refused as stale, so is this, and the
+/// guides are not written over a change that was not seen.
 #[must_use]
 pub fn set_guides(ctx: &Context<'_>, guides: &[Guide]) -> Vec<Effect> {
     guide_requests(ctx.doc, ctx.revision, ctx.layout.id, guides)
@@ -247,10 +249,85 @@ pub fn guide_requests(
                 },
                 value: serde_json::to_value(guides).unwrap_or(Value::Null),
             },
-            if_revision: None,
+            if_revision: Some(revision),
         },
         Request::CommitTx { doc },
     ]
+}
+
+/// The guide with this index locked, or unlocked again when it was locked, in one step of the
+/// history. Nothing happens for an index the layout does not have.
+#[must_use]
+pub fn lock_guide(ctx: &Context<'_>, index: usize) -> Vec<Effect> {
+    let mut guides = ctx.layout.guides.clone();
+    let Some(guide) = guides.get_mut(index) else {
+        return Vec::new();
+    };
+    guide.locked = !guide.locked;
+    set_guides(ctx, &guides)
+}
+
+/// The guide with this index deleted, in one step of the history. A locked guide cannot be
+/// deleted (it is unlocked first), and an index the layout does not have names nothing.
+#[must_use]
+pub fn delete_guide(ctx: &Context<'_>, index: usize) -> Vec<Effect> {
+    let mut guides = ctx.layout.guides.clone();
+    if guides.get(index).is_none_or(|g| g.locked) {
+        return Vec::new();
+    }
+    guides.remove(index);
+    set_guides(ctx, &guides)
+}
+
+/// The block of slots put where `alignment` says (centred, at the gripper, at the side lay),
+/// in one step of the history. Nothing happens where the block cannot be moved (spec 8.2) or
+/// already sits there.
+#[must_use]
+pub fn align_block(ctx: &Context<'_>, alignment: BlockAlignment) -> Vec<Effect> {
+    if !ctx.block_movable(Side::Front) || ctx.layout.alignment == alignment {
+        return Vec::new();
+    }
+    vec![
+        Effect::Request(Request::BeginTx {
+            doc: ctx.doc,
+            label: Some(Label::new("history-move-block")),
+            if_revision: Some(ctx.revision),
+        }),
+        Effect::Request(Request::Dispatch {
+            doc: ctx.doc,
+            command: ctx.layout_property(
+                "/alignment",
+                serde_json::to_value(alignment).unwrap_or(Value::Null),
+            ),
+            if_revision: Some(ctx.revision),
+        }),
+        Effect::Request(Request::CommitTx { doc: ctx.doc }),
+    ]
+}
+
+/// The two selected slots of one side swap their pages (`sheet.slots.swap`, spec `ui/canvas` 11:
+/// the command for what the tool Assign does by dragging). Nothing happens unless exactly two
+/// slots of the sheet shown are selected; a ganged or tiled sheet has no pages to swap.
+#[must_use]
+pub fn swap_selected(ctx: &Context<'_>) -> Vec<Effect> {
+    let on = |side| ctx.selected_slots(side);
+    let (front, back) = (on(Side::Front), on(Side::Back));
+    let [a, b] = match (front.as_slice(), back.as_slice()) {
+        ([a, b], []) | ([], [a, b]) => [*a, *b],
+        _ => return Vec::new(),
+    };
+    if matches!(
+        ctx.layout.generator,
+        Generator::Gang { .. } | Generator::Tiling { .. }
+    ) {
+        return vec![Effect::Hint(Hint::AssignImpossible)];
+    }
+    vec![Effect::Swap {
+        layout: ctx.layout.id,
+        sheet: ctx.sheet,
+        a,
+        b,
+    }]
 }
 
 #[cfg(test)]
@@ -285,7 +362,7 @@ mod tests {
         else {
             panic!("{dispatch:?}");
         };
-        assert_eq!((*doc, *if_revision), (DocId(3), None));
+        assert_eq!((*doc, *if_revision), (DocId(3), Some(12)));
         assert_eq!(path.target, EntityPath::Layout { id: layout });
         assert_eq!(path.pointer, "/guides");
         assert_eq!(

@@ -250,7 +250,7 @@ pub fn command_ids(items: &[Item], out: &mut Vec<&'static str>) {
     }
 }
 
-fn entry(id: &str, view: &MenuView<'_>) -> Option<CommandItem> {
+pub(crate) fn entry(id: &str, view: &MenuView<'_>) -> Option<CommandItem> {
     let spec = registry::get(id)?;
     let status = (view.status)(spec);
     Some(CommandItem {

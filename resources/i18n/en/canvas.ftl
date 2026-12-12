@@ -117,3 +117,68 @@ mark-kind-text = Text
 mark-kind-numbering = Numbering
 mark-kind-barcode = Barcode / QR code
 mark-kind-shape = Shape
+
+# Dimensions over the sheet (spec canvas 7): what the field of a typed dimension is about.
+canvas-dimension-gutter = Gutter
+canvas-dimension-margin-left = Left margin
+canvas-dimension-margin-right = Right margin
+canvas-dimension-margin-bottom = Bottom margin
+canvas-dimension-margin-top = Top margin
+canvas-dimension-width = Width of the slot
+canvas-dimension-height = Height of the slot
+
+# The marks the mark tool does not offer but the card names (spec canvas 8).
+mark-kind-image = Image
+mark-kind-pdf = PDF mark
+mark-kind-cutter_registration = Registration marks for cutters
+
+# Hover card over a slot or a mark (spec canvas 8).
+canvas-card-side-front = Front
+canvas-card-side-back = Back
+canvas-card-slot = Page { $folio } · Slot { $slot } · { $side }
+canvas-card-slot-blank = Slot { $slot } · { $side }
+canvas-card-source = { $file } · page { $page }
+canvas-card-source-unknown = File unknown
+canvas-card-format = Trim size of the source: { $page }
+canvas-card-format-slot = Trim size of the source: { $page } · in the slot: { $slot }
+canvas-card-scale = Scale { $percent }%
+canvas-card-rotation = Rotation { $degrees }°
+canvas-card-bleed = Bleed: available { $available } · used { $used }
+canvas-card-bleed-used = Bleed: used { $used }
+canvas-card-bleed-generated = Bleed generated ({ $mode }): { $used }
+canvas-card-bleed-mirror = mirroring
+canvas-card-bleed-stretch = stretching
+canvas-card-bleed-scale = enlarging
+canvas-card-edges = left { $left } · right { $right } · bottom { $bottom } · top { $top } { $unit }
+canvas-card-creep = Creep: { $shift }
+canvas-card-override = Position by hand
+canvas-card-more = … and { $count } more
+canvas-card-mark = { $name } · { $kind }
+canvas-card-mark-plain = Mark
+canvas-card-mark-library = Mark from the library
+canvas-card-mark-tiling = Alignment mark of the poster
+canvas-card-mark-test = Mark of the registration test
+canvas-card-mark-set = From a mark set
+canvas-card-anchor = Anchored to: { $anchor }
+canvas-card-anchor-sheet = sheet
+canvas-card-anchor-plate = plate
+canvas-card-anchor-printable = printable area
+canvas-card-anchor-block = block of pages
+canvas-card-anchor-slot = slot
+canvas-card-anchor-spine = spine of the signature
+canvas-card-anchor-fold = fold line
+canvas-card-anchor-cut = cut line
+
+# Context menus (`ui/canvas` 9)
+canvas-menu-label = Context menu
+canvas-menu-properties = Properties
+canvas-menu-guide-lock = Lock this guide
+canvas-menu-guide-unlock = Unlock this guide
+canvas-menu-guide-delete = Delete this guide
+canvas-menu-edit-value = Enter a dimension …
+canvas-menu-gutters-inspector = Gutters in the inspector
+canvas-menu-block-inspector = Block alignment in the inspector
+canvas-menu-units = Unit
+
+# Drops on the sheet (`ui/canvas` 11)
+canvas-drop-files = Drop the files to add them to the job

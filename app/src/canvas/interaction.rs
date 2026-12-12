@@ -204,6 +204,25 @@ pub fn preview(
                 &count.to_string(),
             );
         }
+        Preview::DropTargets { side, slots } => {
+            let Some(panel) = panel(*side) else { return };
+            for (n, slot) in slots.iter().enumerate() {
+                let screen = rect(ctx, panel, *slot);
+                ctx.painter
+                    .rect_filled(screen, 0.0, accent.gamma_multiply(0.18));
+                ctx.painter
+                    .rect_stroke(screen, 0.0, Stroke::new(2.0, accent), StrokeKind::Inside);
+                // With several targets the numbers say which page goes where.
+                if slots.len() > 1 {
+                    chip(
+                        ctx,
+                        screen.center(),
+                        Align2::CENTER_CENTER,
+                        &(n + 1).to_string(),
+                    );
+                }
+            }
+        }
         Preview::Zoom { rect: world } => {
             let (a, b) = ctx.viewport.rect_to_screen(*world);
             let r = egui::Rect::from_two_pos(

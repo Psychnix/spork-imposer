@@ -78,7 +78,7 @@ fn release(h: &mut Harness<'static, Shell>, pos: Pos2, modifiers: Modifiers) {
 }
 
 /// Presses at `from` and drags to `to` in `steps` frames.
-fn drag(h: &mut Harness<'static, Shell>, from: Pos2, to: Pos2, steps: u32) {
+pub(super) fn drag(h: &mut Harness<'static, Shell>, from: Pos2, to: Pos2, steps: u32) {
     drag_with(h, from, to, steps, Modifiers::NONE);
 }
 
@@ -109,7 +109,7 @@ fn steps(probe: &Probe) -> Vec<&'static str> {
 }
 
 /// The commands the dispatches of the log carried.
-fn commands(probe: &Probe) -> Vec<Command> {
+pub(super) fn commands(probe: &Probe) -> Vec<Command> {
     probe
         .requests()
         .into_iter()
@@ -362,7 +362,7 @@ fn a_slot_of_a_generated_layout_moves_by_an_override() {
 // --- The tools (spec `canvas.md` 5 and 15, tests 8 and 9) --------------------------------------
 
 /// The session announces another tool, as it does when a tool button is pressed.
-fn use_tool(h: &mut Harness<'static, Shell>, probe: &Probe, tool: spork_session::Tool) {
+pub(super) fn use_tool(h: &mut Harness<'static, Shell>, probe: &Probe, tool: spork_session::Tool) {
     let mut view = h
         .state()
         .connection
@@ -1378,7 +1378,7 @@ fn named_revision(probe: &Probe) -> Option<u64> {
 
 /// The job is edited somewhere else, in a way that leaves the layout and its sheet alone (the
 /// title), and the engine says nothing came out differently. The session is at `revision` then.
-fn edit_elsewhere(h: &mut Harness<'static, Shell>, probe: &Probe, revision: u64) {
+pub(super) fn edit_elsewhere(h: &mut Harness<'static, Shell>, probe: &Probe, revision: u64) {
     probe.job_changed(
         DocId(1),
         revision,
@@ -1560,7 +1560,7 @@ fn a_held_slot_is_let_go_when_the_other_sheet_is_not_there_yet() {
 // --- What is not drawn is not touched, and only the primary button ends a gesture (round 6) ----
 
 /// `manual-free` with a vertical guide through the middle of the first slot.
-fn with_guide_through_the_first_slot() -> Recording {
+pub(super) fn with_guide_through_the_first_slot() -> Recording {
     let mut rec = recording_with_layout("manual-free");
     let layout = rec
         .exchanges

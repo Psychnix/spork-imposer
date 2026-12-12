@@ -49,6 +49,21 @@ pub struct Asks {
     pub tracked: Vec<super::gestures::Tracked>,
     /// Pages to show the sheet of (`locate_pages`, then `update_view show`).
     pub locate: Vec<(DocId, spork_model::PageId)>,
+    /// Background tasks to start (files dropped on the sheet).
+    pub tasks: Vec<spork_session::TaskSpec>,
+    /// Assets of the library dropped on the sheet, to be applied.
+    pub assets: Vec<AssetDrop>,
+}
+
+/// An asset of the library dropped on the sheet of a layout.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AssetDrop {
+    /// Document.
+    pub doc: DocId,
+    /// The layout that was shown.
+    pub layout: spork_model::LayoutId,
+    /// The asset.
+    pub asset: spork_model::AssetRef,
 }
 
 /// The text a field holds while it is edited; `None` shows the value of the view.

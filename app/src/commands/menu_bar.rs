@@ -56,7 +56,7 @@ pub fn width(ui: &egui::Ui, view: &MenuView<'_>) -> f32 {
     total
 }
 
-fn draw(ui: &mut egui::Ui, lines: &[Item], chosen: &mut Option<Invocation>) {
+pub(crate) fn draw(ui: &mut egui::Ui, lines: &[Item], chosen: &mut Option<Invocation>) {
     for line in lines {
         match line {
             Item::Separator => {

@@ -48,7 +48,7 @@ Stand M6b. Grundlage: Plan 7.5 (Canvas), 3.5 (Oberflächen-Architektur), Spec `s
 | Nutzen | `Slot(SlotKey)` | Endformat (`trim_rect`, bei freier Drehung dessen Hülle), Anschnitt (Hülle von `clip`), Kopf (`head`), Bund (`spine`) |
 | Griff eines ausgewählten Nutzens der freien Montage | `Handle(SlotKey, Griff)` | vier Ecken, vier Kantenmitten, Drehgriff 20 px über der Oberkante |
 | Schnitt-, Falzlinie | – | Strecke (nur gezeichnet) |
-| Marke | `Mark(i)` (Index in `surface.marks`) | Hülle (`PlacedMark.bounds`, sonst aus der Geometrie geschätzt) |
+| Marke | `Mark(i)` (Index in `surface.marks`) | Hülle (`PlacedMark.bounds`, sonst aus der Geometrie geschätzt); bei Pfadmarken aus mehreren Teilpfaden die Hüllen der Teilpfade (`MarkView.parts`) |
 | Steg | `Gutter(i)` (Index in `scene.gutters`) | Rechteck zwischen zwei Nutzenreihen (6.3) |
 | Hilfslinie | `Guide(i)` (Index in `layout.guides`) | Gerade über das Papier |
 
@@ -57,7 +57,7 @@ Beschriftungen (`labels`) sind nicht treffbar.
 ### 6.2 Treffertest
 `hit(scene, punkt, toleranz)` liefert das oberste Element nach Rang, bei gleichem Rang das zuletzt gezeichnete:
 1. Griffe der Auswahl (freie Montage; Quadrat von 6 px plus Toleranz),
-2. Marken (Hülle plus Toleranz),
+2. Marken (Hülle plus Toleranz; eine Marke aus mehreren getrennten Teilen, etwa alle Schnittmarken eines Blocks, trifft nur an ihren Teilen: `MarkView.parts` hält die Hülle je Teilpfad, sonst gilt die Hülle),
 3. Hilfslinien (Abstand ≤ Toleranz, gesperrte nie),
 4. Stege (Fläche, bei schmalen Stegen auf `2 × Toleranz` verbreitert),
 5. Blockrahmen (Abstand zur Kante ≤ Toleranz, nur wenn der Block verschoben werden kann),
@@ -141,14 +141,14 @@ Der Kern erkennt Ziel und Quelle. Die Session setzt `Assign` und `Swap` in Befeh
 Für den Canvas trägt das Ergebnis der Engine (M6b ergänzt):
 - `Placement.head` (Kopfkante, `R0` = oben) und `Placement.spine` (Bundkante bei Signaturen): für Stegrollen, Kopf-Markierung und Hover-Karte.
 - `ImposedSheet.form_rect`: der Block mit seinen Zellrändern, bei Umschlagen und Umstülpen beide Hälften: für „Block ziehen“.
-- `PlacedMark.bounds`: die Hülle der Marke, wie die Engine sie gesetzt hat; für den Treffertest.
+- `PlacedMark.bounds`: die Hülle der Marke, wie die Engine sie gesetzt hat; für den Treffertest und die Auswahlmarkierung. Eine Marke aus mehreren getrennten Teilen (alle Schnittmarken eines Blocks sind eine Marke) hat eine Hülle, die den ganzen Block deckt; der Treffertest nimmt deshalb die Teilpfade (`Scene::build` zerlegt den Pfad).
 - `Layout.guides` (`orientation`, `position` ab der linken bzw. unteren Papierkante, `locked`). Hilfslinien gelten für Vorder- und Rückseite, ändern den Fingerabdruck des Layouts nicht (`layout_key`) und die Engine rechnet sie nicht.
 
 ## 11. Abnahmetests (`crates/spork-canvas/tests`: `geometry.rs` 1–3, `scene.rs` 4–6, `gesture.rs` 7–8)
 1. **Viewport:** `to_world(to_screen(p)) = p`; Zoom um einen Punkt hält ihn fest; Einpassen zeigt das Rechteck mit Rand mittig; Grenzen und Stufen; `clamp_pan`.
 2. **Anordnung:** nebeneinander auf breiter, untereinander auf schmaler Fläche; durchscheinend bildet eine Ecke der Rückseite auf die richtige Ecke der Vorderseite ab (Umschlagen, Umstülpen).
 3. **Lineale:** Ursprung je Kasten und Ecke; Teilung in mm und Zoll bei mehreren Zoomstufen (Abstand ≥ 50 px, kleinster solcher Schritt).
-4. **Treffer:** Rangfolge Marke vor Hilfslinie vor Steg vor Nutzen vor Papier; Toleranz in Pixeln bei 25 % und 400 %; Anschnitt trifft den Nutzen; gesperrte Hilfslinie trifft nicht.
+4. **Treffer:** Rangfolge Marke vor Hilfslinie vor Steg vor Nutzen vor Papier; Toleranz in Pixeln bei 25 % und 400 %; Anschnitt trifft den Nutzen; gesperrte Hilfslinie trifft nicht; eine Marke aus getrennten Teilen trifft nur an den Teilen, nicht in der leeren Mitte ihrer Hülle.
 5. **Stege:** 2×2-Raster ergibt einen senkrechten und einen waagerechten Steg mit Ziel `spacing.h/v`; zwei 16-seitige Signaturen übereinander: Bund, Kopf, Vorderschnitt und Schnittsteg mit richtigem Pfad und Faktor; verschiedene Rollen ändern die gegriffene Seite oder mit `Alt` beide; Steg mit abweichender Breite und freie Montage sind nicht ziehbar.
 6. **Fangen:** x und y getrennt; Gleichstand nach Rangfolge; Toleranz in Pixeln; `Strg` schaltet ab; Rundung ungefangener Werte; Abstände zu Nachbarn.
 7. **Gesten:** Klick öffnet keine Transaktion; Ziehen sendet `begin_tx` mit Revision, `dispatch` mit absoluten Werten, `commit_tx`; `Esc` sendet `cancel_tx`; abgelehntes `begin_tx` beendet die Geste; Gesamtergebnis unabhängig von der Zahl der Zwischenschritte; Steg nie negativ; Marke nach innen, andere Anker nur im Inspector; Hilfslinie anlegen, verschieben, löschen; Gummiband mit Modifier; Pfeiltasten; Hand und Zoom ändern nur den Viewport; Tauschen; Griffe; jeder Hinweis hat einen Text in beiden Sprachen.

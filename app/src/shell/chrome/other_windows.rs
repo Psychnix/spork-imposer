@@ -212,6 +212,8 @@ impl Shell {
                 texts: &self.texts,
                 render: &self.render,
                 colours: &self.colours,
+                facts,
+                keymap: &self.keymap,
                 status: None,
                 asks: crate::canvas::Asks::default(),
             };
@@ -304,6 +306,8 @@ impl Shell {
                 texts: &self.texts,
                 render: &self.render,
                 colours: &self.colours,
+                facts,
+                keymap: &self.keymap,
                 status: None,
                 asks: crate::canvas::Asks::default(),
             };

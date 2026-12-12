@@ -10,6 +10,7 @@ use spork_model::layout::{Generator, GuideOrientation, Layout, Spacing, StripCel
 use spork_model::{ImposedSheet, Job};
 use spork_session::Command;
 
+use crate::gesture::Context;
 use crate::scene::{EPS, EdgeRole, Gutter, SlotView};
 
 /// One layout field a gutter drag changes: `value = start + factor·Δ`.
@@ -91,6 +92,33 @@ impl GutterTarget {
     #[must_use]
     pub fn commands_for_width(&self, width: f64, unit: Unit) -> Vec<Command> {
         self.commands(Grab::Low, true, width - self.width, unit, |v| v)
+    }
+}
+
+/// The commands of a gutter as one: a single field is its own command; the two fields of a
+/// cell become one command on the whole `cell` (the value it has now), so that a change is never
+/// half written. `None` when they cannot be joined.
+#[must_use]
+pub(crate) fn one_command(
+    ctx: &Context<'_>,
+    cell: Option<&Value>,
+    commands: Vec<Command>,
+) -> Option<Command> {
+    match (commands.len(), cell) {
+        (1, _) => commands.into_iter().next(),
+        (_, Some(cell)) => {
+            let mut cell = cell.clone();
+            for c in commands {
+                if let Command::SetProperty { path, value } = c
+                    && let Some(field) = path.pointer.strip_prefix("/generator/cell/")
+                    && let Value::Object(map) = &mut cell
+                {
+                    map.insert(field.to_owned(), value);
+                }
+            }
+            Some(ctx.layout_property("/generator/cell", cell))
+        }
+        _ => None,
     }
 }
 

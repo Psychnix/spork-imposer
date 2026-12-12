@@ -117,3 +117,68 @@ mark-kind-text = Text
 mark-kind-numbering = Nummerierung
 mark-kind-barcode = Barcode / QR-Code
 mark-kind-shape = Form
+
+# Dimensions over the sheet (spec canvas 7): what the field of a typed dimension is about.
+canvas-dimension-gutter = Steg
+canvas-dimension-margin-left = Rand links
+canvas-dimension-margin-right = Rand rechts
+canvas-dimension-margin-bottom = Rand unten
+canvas-dimension-margin-top = Rand oben
+canvas-dimension-width = Breite des Nutzens
+canvas-dimension-height = Höhe des Nutzens
+
+# Die Marken, die das Werkzeug Marke nicht anbietet, aber die Karte nennt (Spec canvas 8).
+mark-kind-image = Bild
+mark-kind-pdf = PDF-Marke
+mark-kind-cutter_registration = Passermarken für Schneidesysteme
+
+# Hover-Karte über einem Nutzen oder einer Marke (Spec canvas 8).
+canvas-card-side-front = Vorderseite
+canvas-card-side-back = Rückseite
+canvas-card-slot = Seite { $folio } · Nutzen { $slot } · { $side }
+canvas-card-slot-blank = Nutzen { $slot } · { $side }
+canvas-card-source = { $file } · Seite { $page }
+canvas-card-source-unknown = Datei unbekannt
+canvas-card-format = Endformat der Quelle: { $page }
+canvas-card-format-slot = Endformat der Quelle: { $page } · im Nutzen: { $slot }
+canvas-card-scale = Maßstab { $percent } %
+canvas-card-rotation = Drehung { $degrees }°
+canvas-card-bleed = Anschnitt: vorhanden { $available } · genutzt { $used }
+canvas-card-bleed-used = Anschnitt: genutzt { $used }
+canvas-card-bleed-generated = Anschnitt erzeugt ({ $mode }): { $used }
+canvas-card-bleed-mirror = Spiegelung
+canvas-card-bleed-stretch = Dehnung
+canvas-card-bleed-scale = Vergrößerung
+canvas-card-edges = links { $left } · rechts { $right } · unten { $bottom } · oben { $top } { $unit }
+canvas-card-creep = Bundzuwachs: { $shift }
+canvas-card-override = Position von Hand
+canvas-card-more = … und { $count } weitere
+canvas-card-mark = { $name } · { $kind }
+canvas-card-mark-plain = Marke
+canvas-card-mark-library = Marke aus der Bibliothek
+canvas-card-mark-tiling = Ausrichtungsmarke des Plakats
+canvas-card-mark-test = Marke des Passertests
+canvas-card-mark-set = Aus einem Markensatz
+canvas-card-anchor = Verankert: { $anchor }
+canvas-card-anchor-sheet = Bogen
+canvas-card-anchor-plate = Platte
+canvas-card-anchor-printable = Druckbereich
+canvas-card-anchor-block = Nutzenblock
+canvas-card-anchor-slot = Nutzen
+canvas-card-anchor-spine = Bund der Signatur
+canvas-card-anchor-fold = Falz
+canvas-card-anchor-cut = Schnittlinie
+
+# Kontextmenüs (`ui/canvas` 9)
+canvas-menu-label = Kontextmenü
+canvas-menu-properties = Eigenschaften
+canvas-menu-guide-lock = Diese Linie sperren
+canvas-menu-guide-unlock = Diese Linie entsperren
+canvas-menu-guide-delete = Diese Linie löschen
+canvas-menu-edit-value = Maß eingeben …
+canvas-menu-gutters-inspector = Stege im Inspector
+canvas-menu-block-inspector = Blockausrichtung im Inspector
+canvas-menu-units = Einheit
+
+# Ablegen auf dem Bogen (`ui/canvas` 11)
+canvas-drop-files = Dateien ablegen, um sie dem Auftrag hinzuzufügen

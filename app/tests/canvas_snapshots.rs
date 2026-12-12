@@ -21,6 +21,8 @@ use egui::Vec2;
 use egui_kittest::Harness;
 use spork_app::canvas::colours::Colours;
 use spork_app::canvas::{self, Asks, Canvas, Change, Host, Mode, Pair, Preset, Render, Zoom};
+use spork_app::commands::keymap::{Keymap, Os, Preset as KeyPreset};
+use spork_app::commands::{Facts, WindowFacts};
 use spork_app::design;
 use spork_app::session::Connection;
 use spork_app::texts::Texts;
@@ -40,6 +42,7 @@ struct Rig {
     texts: Texts,
     render: Render,
     colours: Colours,
+    keymap: Keymap,
     /// What the header line asked for, over all frames.
     asked: Asks,
 }
@@ -82,6 +85,7 @@ impl Rig {
             }
         }
         let tokens = design::current(ui.ctx());
+        let facts = Facts::from_state(self.connection.state(), Some(doc), WindowFacts::default());
         let mut host = Host {
             canvas: Some(&mut self.canvas),
             doc: Some(doc),
@@ -89,6 +93,8 @@ impl Rig {
             texts: &self.texts,
             render: &self.render,
             colours: &self.colours,
+            facts: &facts,
+            keymap: &self.keymap,
             status: None,
             asks: Asks::default(),
         };
@@ -124,6 +130,7 @@ fn harness(
             cache_dir: std::env::temp_dir().join("spork-imposer-canvas-snapshots"),
         },
         colours: Colours::default(),
+        keymap: Keymap::preset(KeyPreset::Standard, Os::Linux),
         asked: Asks::default(),
     };
     let mut h = Harness::builder()
@@ -466,4 +473,104 @@ fn what_a_running_gesture_draws_over_the_sheet() {
         );
     }
     check(&mut h, "gesture-slot-drag", false);
+}
+
+/// The label of the first dimension that `want` accepts, as it lies on the screen.
+fn label_where(
+    h: &Harness<'static, Rig>,
+    want: impl Fn(&canvas::dimensions::Label) -> bool,
+) -> canvas::dimensions::Label {
+    h.state()
+        .canvas
+        .dimensions
+        .labels()
+        .iter()
+        .find(|l| want(l))
+        .cloned()
+        .expect("such a dimension")
+}
+
+#[test]
+fn a_dimension_under_the_pointer_and_the_field_that_opens_on_it() {
+    use egui_kittest::kittest::Queryable;
+    use spork_canvas::dimension::{Edge, Kind};
+    let mut h = harness("cards-step-repeat", nothing, true);
+    // Over the label of an editable margin: the pencil.
+    let margin = label_where(&h, |l| l.dimension.kind == Kind::Margin(Edge::Left));
+    pointer(&mut h, margin.rect.center(), None);
+    h.run_steps(2);
+    check(&mut h, "dimension-pencil", false);
+    // A double click opens the field with the value selected.
+    for pressed in [true, false, true, false] {
+        h.event(egui::Event::PointerButton {
+            pos: margin.rect.center(),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+    }
+    h.run_steps(4);
+    assert!(h.state().canvas.dimensions.is_editing());
+    check(&mut h, "dimension-editor", false);
+    // A value that cannot be used stays, with its reason under the field.
+    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Rand links")
+        .type_text("-4");
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+    check(&mut h, "dimension-editor-invalid", false);
+}
+
+#[test]
+fn the_card_over_a_slot_and_over_a_mark() {
+    use spork_geom::Side;
+    // A slot of the booklet: its page, file, scale, bleed and rotation after half a second.
+    let mut h = harness("booklet-saddle-16", nothing, true);
+    let slot = h
+        .state()
+        .canvas
+        .scenes
+        .scene(Side::Front)
+        .expect("the front")
+        .slots[1]
+        .trim
+        .center();
+    let at = screen(&h, slot);
+    pointer(&mut h, at, None);
+    h.run_steps(2);
+    assert!(h.state().canvas.card.is_shown());
+    // A new area is measured in its first frame and shows in the next.
+    h.run_steps(2);
+    use egui_kittest::kittest::Queryable;
+    assert!(h.query_by_label_contains("Nutzen 2").is_some());
+    check(&mut h, "card-slot", false);
+    // A mark has a short card: what it is and what it hangs on.
+    let mut h = harness("marks-custom", nothing, true);
+    let zoom = h.state().canvas.viewport.expect("a viewport").zoom;
+    let at = {
+        let scene = h
+            .state()
+            .canvas
+            .scenes
+            .scene(Side::Front)
+            .expect("the front");
+        scene
+            .marks
+            .iter()
+            .filter_map(|m| {
+                let centre = m.bounds.center();
+                let opts = spork_canvas::hit::HitOptions::at_zoom(zoom);
+                (spork_canvas::hit::hit(scene, centre, &opts)
+                    == Some(spork_canvas::hit::ItemId::Mark(m.index)))
+                .then(|| screen(&h, centre))
+            })
+            .find(|p| !h.state().canvas.dimensions.covers(*p))
+            .expect("a mark that the pointer can reach")
+    };
+    pointer(&mut h, at, None);
+    h.run_steps(2);
+    assert!(h.state().canvas.card.is_shown());
+    h.run_steps(2);
+    let first = h.state().canvas.card.lines()[0].text.clone();
+    assert!(h.query_by_label(&first).is_some(), "{first}");
+    check(&mut h, "card-mark", false);
 }

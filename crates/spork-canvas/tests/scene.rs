@@ -4,6 +4,7 @@
 
 mod support;
 
+use spork_canvas::Scene;
 use spork_canvas::gutter::{Grab, gutter_target};
 use spork_canvas::hit::{HitOptions, ItemId, hit, touched_slots};
 use spork_canvas::scene::{EdgeRole, GuideView, MarkView};
@@ -11,12 +12,13 @@ use spork_canvas::snap::{
     Feature, SnapSettings, Target, TargetKind, Targets, gaps, snap_point, snap_rect, targets,
 };
 use spork_geom::{Edge, Length, Point, Rect, Side, Unit};
-use spork_model::imposed::MarkOrigin;
+use spork_model::imposed::{MarkGeom, MarkOrigin, Path, PlacedMark, Stroke};
 use spork_model::job::Binding;
 use spork_model::layout::{GuideOrientation, SlotKey};
+use spork_model::marks::MarkColor;
 use spork_session::Command;
 use support::common::MM;
-use support::{front_scene, grid_2x2, sig_16};
+use support::{first_sheet, front_scene, grid_2x2, sig_16};
 
 fn close(a: f64, b: f64) -> bool {
     (a - b).abs() < 1e-6
@@ -77,8 +79,58 @@ fn ranks_mark_over_guide_over_gutter_over_slot_over_paper() {
         index: 3,
         origin: MarkOrigin::RegistrationTest,
         bounds: Rect::new(c.x - 5.0, c.y - 5.0, c.x + 5.0, c.y + 5.0),
+        parts: Vec::new(),
     });
     assert_eq!(hit(&scene, c, &opts), Some(ItemId::Mark(3)));
+}
+
+/// A mark whose drawing is several separate pieces (the crop marks of a whole block are one
+/// mark) is hit at its pieces, not in the empty space its bounding box holds.
+#[test]
+fn a_mark_of_separate_pieces_is_hit_only_at_the_pieces() {
+    let t = grid_2x2();
+    let mut sheet = first_sheet(&t);
+    let paper = sheet.paper_rect;
+    let near = Point::new(paper.x0 + 20.0, paper.y0 + 20.0);
+    let far = Point::new(paper.x1 - 20.0, paper.y1 - 20.0);
+    let mut path = Path::line(near, Point::new(near.x + 10.0, near.y));
+    path.0
+        .extend(Path::line(far, Point::new(far.x - 10.0, far.y)).0);
+    let mark = PlacedMark {
+        origin: MarkOrigin::RegistrationTest,
+        layer: None,
+        overprint: false,
+        above_content: false,
+        knockout: None,
+        clip: None,
+        geom: MarkGeom::Path {
+            path,
+            stroke: Some(Stroke {
+                width: 1.0,
+                dash: Vec::new(),
+            }),
+            fill: false,
+            color: MarkColor::Registration { tint: 1.0 },
+        },
+        variable: false,
+        crop: true,
+        // The engine gives the box around all pieces.
+        bounds: Some(Rect::new(near.x, near.y, far.x, far.y)),
+    };
+    sheet.front.marks.push(mark);
+    let scene = Scene::build(&sheet, Side::Front, &t.job.layouts[0].guides).expect("front");
+    let opts = HitOptions::at_zoom(1.0);
+    let slot = scene.slots[0].clone();
+    let middle = slot.trim.center();
+    assert_eq!(
+        hit(&scene, middle, &opts),
+        Some(ItemId::Slot(slot.key)),
+        "the empty middle of the box belongs to the slot"
+    );
+    let on_piece = Point::new(near.x + 5.0, near.y);
+    assert_eq!(hit(&scene, on_piece, &opts), Some(ItemId::Mark(0)));
+    let on_far_piece = Point::new(far.x - 5.0, far.y);
+    assert_eq!(hit(&scene, on_far_piece, &opts), Some(ItemId::Mark(0)));
 }
 
 #[test]
@@ -95,6 +147,7 @@ fn marks_and_guides_that_are_not_drawn_cannot_be_hit() {
         index: 3,
         origin: MarkOrigin::RegistrationTest,
         bounds: Rect::new(c.x - 5.0, c.y - 5.0, c.x + 5.0, c.y + 5.0),
+        parts: Vec::new(),
     });
     let shown = HitOptions::at_zoom(natural());
     assert_eq!(hit(&scene, c, &shown), Some(ItemId::Mark(3)));

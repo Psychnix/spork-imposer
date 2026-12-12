@@ -21,7 +21,7 @@ use spork_canvas::ruler::{Ruler, unit_of};
 use spork_canvas::{Arrangement, ScreenPoint, Viewport};
 use spork_geom::{Length, Point};
 use spork_model::job::Binding;
-use spork_model::layout::{Guide, GuideOrientation, Layout};
+use spork_model::layout::{BlockAlignment, Guide, GuideOrientation, Layout};
 use spork_model::marks::{MarkAnchor, MarkDefRef};
 use spork_model::{LayoutId, MarkId, Product, SlotId};
 use spork_session::defaults;
@@ -31,7 +31,7 @@ use super::Canvas;
 use super::header::Asks;
 use super::scenes::Loaded;
 use super::surface::{Env, selected_slots};
-use super::window::{GuideOp, Mode, Overlay};
+use super::window::{Align, GuideOp, ItemOp, Mode, Overlay};
 
 /// What the session answered to the requests of a gesture that matter to it, until the next
 /// frame takes it: a refusal of any request, and the acceptance of a `begin_tx`.
@@ -104,6 +104,16 @@ pub enum Pointer {
     Ruler(ScreenPoint, GuideOrientation),
 }
 
+/// A press of the secondary button, which asks for a context menu (spec `ui/canvas` 9). The
+/// system turns `Ctrl`+click on macOS into this press, so there is no second way to read.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Secondary {
+    /// On the sheet or the empty space around it.
+    Surface(ScreenPoint),
+    /// On one of the rulers.
+    Ruler(ScreenPoint),
+}
+
 /// What the tool options and the guide commands asked for: the next frame does it, because only a
 /// frame knows the sheet.
 #[derive(Clone, Debug, PartialEq)]
@@ -112,6 +122,8 @@ pub enum Pending {
     Guide(GuideOrientation, Length),
     /// A command on all guides of the layout.
     Guides(GuideOp),
+    /// A command of a context menu on the item it was opened on.
+    Item(ItemOp),
 }
 
 /// What a click or a press of the tool in use makes besides selecting (spec 5.2).
@@ -152,6 +164,8 @@ pub struct Input {
     pub time: f64,
     /// The space bar is held and no field wants the keys: the hand tool while it is held.
     pub space: bool,
+    /// The secondary button went down: the last press of the frame asks for a menu.
+    pub secondary: Option<Secondary>,
 }
 
 /// The modifier keys as the core knows them (`ctrl` is `⌘` on macOS).
@@ -162,6 +176,15 @@ pub fn modifiers(m: egui::Modifiers) -> Modifiers {
         ctrl: m.command,
         alt: m.alt,
     }
+}
+
+/// Says whether the surface of `ui` owns the pointer at a point of the screen. Something that
+/// lies over it (the list of a drop-down, a window, a menu, a field) takes the pointer where it
+/// is, and what happens there is not meant for the sheet.
+pub(super) fn owns_pointer(ui: &Ui) -> impl Fn(Pos2) -> bool + use<> {
+    let layer = ui.layer_id();
+    let ctx = ui.ctx().clone();
+    move |pos: Pos2| ctx.layer_id_at(pos).is_none_or(|top| top == layer)
 }
 
 impl Input {
@@ -175,9 +198,7 @@ impl Input {
         // Something that lies over the surface (the list of a drop-down, a window) owns the
         // pointer where it is: a press there is not meant for the sheet. The release of a
         // gesture that is running is not asked for this.
-        let layer = ui.layer_id();
-        let ctx = ui.ctx().clone();
-        let mine = move |pos: Pos2| ctx.layer_id_at(pos).is_none_or(|top| top == layer);
+        let mine = owns_pointer(ui);
         let (events, hover, mods, escape, time, space) = ui.input(|i| {
             (
                 i.events.clone(),
@@ -189,8 +210,21 @@ impl Input {
             )
         });
         let mut pointer = Vec::new();
+        let mut secondary = None;
         for event in &events {
             match event {
+                Event::PointerButton {
+                    pos,
+                    button: PointerButton::Secondary,
+                    pressed: true,
+                    ..
+                } if free && full.contains(*pos) && mine(*pos) => {
+                    secondary = Some(if area.contains(*pos) {
+                        Secondary::Surface(at(*pos))
+                    } else {
+                        Secondary::Ruler(at(*pos))
+                    });
+                }
                 Event::PointerButton {
                     pos,
                     button,
@@ -237,7 +271,31 @@ impl Input {
             escape,
             time,
             space,
+            secondary,
         }
+    }
+}
+
+impl Input {
+    /// Takes away the presses that begin where `covers` says something lies on top of the sheet
+    /// (a dimension label), and the hover there. `covers` gets points of the surface.
+    pub fn block(&mut self, covers: impl Fn(ScreenPoint) -> bool) {
+        self.pointer.retain(|event| match event {
+            Pointer::Press(at, _) | Pointer::Ruler(at, _) => !covers(*at),
+            Pointer::Move(_) | Pointer::Release(_) | Pointer::Lost => true,
+        });
+        if self.hover.is_some_and(covers) {
+            self.hover = None;
+        }
+    }
+
+    /// Takes away everything the pointer and the escape key did: something that lies on top of
+    /// the sheet has the input (an editor that is open).
+    pub fn block_all(&mut self) {
+        self.pointer.clear();
+        self.hover = None;
+        self.escape = false;
+        self.secondary = None;
     }
 }
 
@@ -617,6 +675,15 @@ impl Driver {
     }
 }
 
+/// Where the block goes for an entry of its menu.
+fn alignment(align: Align) -> BlockAlignment {
+    match align {
+        Align::Center => BlockAlignment::Center,
+        Align::Gripper => BlockAlignment::Gripper,
+        Align::SideLay => BlockAlignment::SideLay,
+    }
+}
+
 /// The other direction.
 fn turned(orientation: GuideOrientation) -> GuideOrientation {
     match orientation {
@@ -771,9 +838,12 @@ pub(super) fn layout_guides(env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks)
 /// sent and the cursor follows the hint.
 pub(super) fn step(f: &Frame<'_>, canvas: &mut Canvas, viewport: &mut Viewport, asks: &mut Asks) {
     if canvas.view.mode != Mode::Sheet {
+        canvas.dimensions.clear();
+        canvas.card.clear();
+        canvas.menu.clear();
         return;
     }
-    let input = Input::read(f.ui, f.full, f.area, f.free);
+    let mut input = Input::read(f.ui, f.full, f.area, f.free);
     let base = f.env.view.tool;
     let tool = canvas
         .gestures
@@ -815,17 +885,54 @@ pub(super) fn step(f: &Frame<'_>, canvas: &mut Canvas, viewport: &mut Viewport, 
         marks_shown: canvas.view.overlays.contains(Overlay::Marks),
         guides_shown: canvas.view.overlays.contains(Overlay::Guides),
     };
-    let mut effects = canvas.gestures.run(&ctx, &input, &placing);
+    // The dimensions lie over the sheet: they take the presses on their labels and, while one is
+    // typed into, all input; what is typed goes out as one step.
+    // The labels step aside while a gesture runs: it draws its own distances.
+    let on = (canvas.view.overlays.contains(Overlay::Dimensions) || canvas.dimensions.wants())
+        && !canvas.gestures.is_active();
+    // The context menu takes the pointer while it is up, and selects what it was opened on. A
+    // press of the secondary button under a gesture asks for nothing: a menu that came up then
+    // would take the release of the gesture (`block_all`), and the gesture would go on with no
+    // button held.
+    if canvas.gestures.is_active() {
+        input.secondary = None;
+    }
+    let mut effects = canvas.menu.frame(f, &ctx, &mut input, &canvas.view, asks);
+    effects.extend(canvas.dimensions.frame(f, &ctx, on, &mut input));
+    effects.extend(canvas.gestures.run(&ctx, &input, &placing));
+    // What a panel drags over the sheet, and the files of the system: after the gestures, so
+    // that their hint is the one the status bar shows.
+    effects.extend(canvas.drops.frame(
+        f,
+        &ctx,
+        &canvas.view.tools,
+        canvas.gestures.is_active(),
+        asks,
+    ));
     for item in pending {
         effects.extend(match item {
             Pending::Guide(orientation, position) => guide_at_ruler(f, &ctx, orientation, position),
             // The commands on all guides went out before the frame (`layout_guides`).
             Pending::Guides(_) => Vec::new(),
+            Pending::Item(op) => match op {
+                ItemOp::LockGuide(index) => place::lock_guide(&ctx, index),
+                ItemOp::DeleteGuide(index) => place::delete_guide(&ctx, index),
+                ItemOp::AlignBlock(align) => place::align_block(&ctx, alignment(align)),
+                ItemOp::SwapSlots => place::swap_selected(&ctx),
+                ItemOp::EditValue(side, kind) => {
+                    canvas.dimensions.open(side, kind);
+                    Vec::new()
+                }
+            },
         });
     }
     canvas
         .gestures
         .apply(effects, &ctx, input.time, viewport, asks);
+    // The card of what the pointer rests on; it gives way to a gesture and to the editor.
+    canvas
+        .card
+        .frame(f, &ctx, &input, canvas.gestures.is_active());
     if input.hover.is_some() || canvas.gestures.is_active() {
         f.ui.ctx().set_cursor_icon(cursor(
             canvas.gestures.hint(),
@@ -833,6 +940,9 @@ pub(super) fn step(f: &Frame<'_>, canvas: &mut Canvas, viewport: &mut Viewport, 
             canvas.gestures.is_active(),
             input.mods.alt,
         ));
+    }
+    if let Some(icon) = canvas.drops.cursor() {
+        f.ui.ctx().set_cursor_icon(icon);
     }
     if canvas.gestures.is_active() {
         f.ui.ctx().request_repaint();

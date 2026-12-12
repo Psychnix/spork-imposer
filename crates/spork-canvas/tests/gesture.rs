@@ -279,6 +279,7 @@ fn with_mark(f: &mut Fixture, anchor: Anchor9) -> (MarkId, ScreenPoint) {
             id,
         },
         bounds,
+        parts: Vec::new(),
     });
     f.marks.insert(
         id,

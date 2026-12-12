@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 
 use spork_geom::{Edge, Point, Quadrant, Rect, Side};
-use spork_model::imposed::{Line, MarkGeom, MarkOrigin, PlacedMark, Surface};
+use spork_model::imposed::{Line, MarkGeom, MarkOrigin, PathSeg, PlacedMark, Surface};
 use spork_model::layout::{Guide, GuideOrientation, SlotKey};
 use spork_model::{ImposedSheet, PageId};
 
@@ -44,6 +44,29 @@ pub struct MarkView {
     pub origin: MarkOrigin,
     /// Bounding box on the sheet.
     pub bounds: Rect,
+    /// The boxes the drawing is hit in: one per subpath of a path mark, grown by half the stroke
+    /// width. A mark that is drawn as several separate pieces (the crop marks of a whole block
+    /// are one mark) must not be hit in the empty space between them, which `bounds` holds.
+    /// Empty when `bounds` is the whole of it.
+    pub parts: Vec<Rect>,
+}
+
+impl MarkView {
+    /// Whether a point of the sheet is on the mark, within `tolerance` of its drawing.
+    #[must_use]
+    pub fn hit_by(&self, p: Point, tolerance: f64) -> bool {
+        let near = |r: &Rect| {
+            p.x >= r.x0 - tolerance
+                && p.x <= r.x1 + tolerance
+                && p.y >= r.y0 - tolerance
+                && p.y <= r.y1 + tolerance
+        };
+        if self.parts.is_empty() {
+            near(&self.bounds)
+        } else {
+            self.parts.iter().any(near)
+        }
+    }
 }
 
 /// A guide line on this side.
@@ -162,6 +185,7 @@ impl Scene {
                     index,
                     origin: m.origin.clone(),
                     bounds: mark_bounds(m)?,
+                    parts: mark_parts(m),
                 })
             })
             .collect();
@@ -212,6 +236,44 @@ impl Scene {
 fn quarter_turned(t: spork_geom::Transform) -> bool {
     let small = |v: f64| v.abs() < 1e-9;
     (small(t.b) && small(t.c)) || (small(t.a) && small(t.d))
+}
+
+/// The boxes of the separate pieces of a path mark, each grown by half the stroke width; empty
+/// when the mark has one piece or is no path.
+fn mark_parts(m: &PlacedMark) -> Vec<Rect> {
+    let MarkGeom::Path { path, stroke, .. } = &m.geom else {
+        return Vec::new();
+    };
+    let half = stroke.as_ref().map_or(0.0, |s| s.width / 2.0);
+    let mut parts: Vec<Rect> = Vec::new();
+    let mut open: Option<Rect> = None;
+    let add = |open: &mut Option<Rect>, p: Point| {
+        let dot = Rect::new(p.x, p.y, p.x, p.y);
+        *open = Some(open.map_or(dot, |r| r.union(dot)));
+    };
+    for seg in &path.0 {
+        match *seg {
+            PathSeg::MoveTo { to } => {
+                parts.extend(open.take());
+                add(&mut open, to);
+            }
+            PathSeg::LineTo { to } => add(&mut open, to),
+            PathSeg::CurveTo { c1, c2, to } => {
+                add(&mut open, c1);
+                add(&mut open, c2);
+                add(&mut open, to);
+            }
+            PathSeg::Close => {}
+        }
+    }
+    parts.extend(open);
+    if parts.len() < 2 {
+        return Vec::new();
+    }
+    parts
+        .into_iter()
+        .map(|r| Rect::new(r.x0 - half, r.y0 - half, r.x1 + half, r.y1 + half))
+        .collect()
 }
 
 /// Bounding box of a placed mark: the one the engine gives, else of its geometry (text by an
