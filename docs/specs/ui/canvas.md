@@ -166,7 +166,7 @@ Markenart (Liste mit den Arten aus `commands.md` 8, `marks.add.*`, Vorgabe die z
 Eine Hilfslinie gehört zur Seite unter dem Zeiger (bei „nebeneinander“ die angeklickte Vorder- oder Rückseite), vom Lineal aus zur nächsten Seite; ihre Position ist die im Koordinatensystem dieser Seite, und ihre Vorschau beim Ziehen (`Preview::Guide { side, .. }`) liegt auf der Seite, auf der die Geste begann. Ausrichtung (senkrecht | waagerecht), Feld Position (Linealkoordinate, Kern 5) mit Schaltfläche „Hinzufügen“ (sendet `/guides` mit der neuen Linie; Weg ohne Ziehen), Schaltflächen „Alle sperren“ (`view.guides.lock`) und „Alle löschen“ (`view.guides.clear`).
 
 ### 6.7 Messen
-Einheit (mm, cm, in, pt; Vorgabe `settings.units`, je Fenster), Anzeige dx, dy, Länge, Winkel der letzten Messung mit Schaltfläche „Kopieren“ (Text in der Einheit, Dezimaltrenner der Sprache). Die Messung trägt die Einheit mit, in der sie gezogen wurde (`Measure::unit`); ändert sich die Einheit des Werkzeugs oder der Einstellungen danach, zeigt und kopiert die App dieselbe Strecke umgerechnet (25,4 mm sind 1 in).
+Einheit (mm, cm, in, pt; Vorgabe `settings.units`, je Fenster), Anzeige dx, dy, Länge, Winkel der letzten Messung mit Schaltfläche „Kopieren“ (Text in der Einheit, Dezimaltrenner der Sprache). Die Messung trägt die Einheit mit, in der sie gezogen wurde (`Measure::unit`); ändert sich die Einheit des Werkzeugs oder der Einstellungen danach, zeigt und kopiert die App dieselbe Strecke umgerechnet (25,4 mm sind 1 in), in der Zeile der Werkzeugoptionen ebenso wie im Chip auf dem Bogen.
 
 ### 6.8 Text
 Feld Text (Vorgabe `{job.name}`, Ausdruckssyntax der Markentexte mit Autovervollständigung nach `{`), Schriftgröße in pt (Vorgabe 8), Anker-Referenz wie 6.5.

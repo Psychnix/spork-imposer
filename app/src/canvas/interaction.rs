@@ -8,9 +8,11 @@
 use egui::{Align2, Color32, FontId, Pos2, Shape, Stroke, StrokeKind, Vec2};
 use spork_canvas::gesture::Preview;
 use spork_canvas::hit::{GridEdge, HANDLE_PX, Handle, ROTATE_LIFT_PX};
-use spork_canvas::{Arrangement, Panel};
+use spork_canvas::ruler::unit_of;
+use spork_canvas::{Arrangement, Measure, Panel};
 use spork_geom::{Point, Rect, Side};
 use spork_model::layout::{GuideOrientation, SlotKey};
+use spork_session::Units;
 
 use super::paint::Ctx;
 use crate::design::tokens::Tokens;
@@ -102,13 +104,28 @@ pub fn grips(ctx: &Ctx<'_>, grips: &Grips<'_>, slot_rect: &dyn Fn(SlotKey) -> Op
     }
 }
 
+/// The measurement as the chip on the sheet says it, in `unit`. The measurement was taken in the
+/// unit of the tool at that time; the unit shown now may be another one, and the distance has to
+/// stay the same.
+fn measure_text(measure: &Measure, unit: Units) -> String {
+    let measure = measure.in_unit(unit_of(unit));
+    format!(
+        "{:.2} {} (\u{394}x {:.2}, \u{394}y {:.2}, {:.1}\u{b0})",
+        measure.length,
+        super::options::unit_label(unit),
+        measure.dx,
+        measure.dy,
+        measure.angle
+    )
+}
+
 /// The preview of the gesture that runs. `paper` is the paper of the side the guides run over.
 pub fn preview(
     ctx: &Ctx<'_>,
     arrangement: &Arrangement,
     preview: &Preview,
     paper: Rect,
-    unit: &str,
+    unit: Units,
 ) {
     let panel = |side: Side| arrangement.panel(side).copied();
     let accent = ctx.tokens.canvas_selection;
@@ -170,10 +187,7 @@ pub fn preview(
             for end in [a, b] {
                 ctx.painter.circle_filled(end, 3.0, accent);
             }
-            let text = format!(
-                "{:.2} {unit}  (\u{394}x {:.2}, \u{394}y {:.2}, {:.1}\u{b0})",
-                measure.length, measure.dx, measure.dy, measure.angle
-            );
+            let text = measure_text(measure, unit);
             chip(ctx, b + Vec2::new(8.0, -8.0), Align2::LEFT_BOTTOM, &text);
         }
         Preview::Count {
@@ -200,5 +214,36 @@ pub fn preview(
             ctx.painter
                 .rect_stroke(r, 0.0, Stroke::new(1.0, accent), StrokeKind::Inside);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use spork_canvas::ruler::measure;
+    use spork_geom::{Point, Unit};
+
+    use super::*;
+
+    #[test]
+    fn the_chip_says_the_distance_in_the_unit_that_is_chosen_now() {
+        // 25.4 mm across and 12.7 mm up, measured in millimetres.
+        let taken = measure(
+            Point::new(0.0, 0.0),
+            Point::new(Unit::Mm.to_pt(25.4), Unit::Mm.to_pt(12.7)),
+            Unit::Mm,
+        );
+        assert_eq!(
+            measure_text(&taken, Units::Mm),
+            "28.40 mm (\u{394}x 25.40, \u{394}y 12.70, 26.6\u{b0})"
+        );
+        // The unit of the tool changed afterwards: the same distance, said in inches.
+        assert_eq!(
+            measure_text(&taken, Units::In),
+            "1.12 in (\u{394}x 1.00, \u{394}y 0.50, 26.6\u{b0})"
+        );
+        assert_eq!(
+            measure_text(&taken, Units::Cm),
+            "2.84 cm (\u{394}x 2.54, \u{394}y 1.27, 26.6\u{b0})"
+        );
     }
 }

@@ -21,7 +21,6 @@ use super::gestures::{self, Frame};
 use super::header::Asks;
 use super::interaction::{self, Grips};
 use super::navigator::{self, Item, Kind};
-use super::options;
 use super::overview;
 use super::pages::{self, Pages};
 use super::paint::{self, Ctx, Scheme, SideData};
@@ -587,7 +586,7 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks) ->
             &arrangement,
             preview,
             loaded.sheet.paper_rect,
-            options::unit_label(canvas.view.tools.measure_unit.unwrap_or(env.settings.units)),
+            canvas.view.tools.measure_unit.unwrap_or(env.settings.units),
         );
     }
 
