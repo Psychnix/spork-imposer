@@ -337,6 +337,16 @@ pub(super) fn rig_on(
     on(rec, lang, settings, true, None)
 }
 
+/// The same as [`rig_on`] with these documents open (the recording has the data of the first).
+pub(super) fn rig_on_docs(
+    rec: Recording,
+    lang: Lang,
+    settings: Settings,
+    docs: &[serde_json::Value],
+) -> (Harness<'static, Shell>, Probe) {
+    on_docs(rec, lang, settings, docs, None)
+}
+
 fn on(
     rec: Recording,
     lang: Lang,
@@ -349,7 +359,17 @@ fn on(
     } else {
         Vec::new()
     };
-    let rec = with_lists(rec, &docs);
+    on_docs(rec, lang, settings, &docs, config)
+}
+
+fn on_docs(
+    rec: Recording,
+    lang: Lang,
+    settings: Settings,
+    docs: &[serde_json::Value],
+    config: Option<&Path>,
+) -> (Harness<'static, Shell>, Probe) {
+    let rec = with_lists(rec, docs);
     let (tap, probe) = Tap::new(MockSession::new(rec), settings);
     let shell = shell_on(Box::new(tap), lang, config);
     (harness(shell, wide()), probe)

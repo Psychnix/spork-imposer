@@ -631,6 +631,7 @@ impl Shell {
         design::sync(&ctx, &self.connection.state().settings);
         self.follow_settings();
         self.follow_documents();
+        self.retire_hidden_gestures();
         self.want_slices();
         self.follow_tasks();
         self.follow_notices();

@@ -14,8 +14,8 @@ use spork_session::{
     Command, DocId, Label, Recording, Request, Response, Settings, SliceData, ViewChange,
 };
 
-use super::settings_tests::{Probe, rig_on};
-use super::tests::recording_with_layout;
+use super::settings_tests::{Probe, rig_on, rig_on_docs};
+use super::tests::{doc, recording_with_layout};
 use super::*;
 
 /// The shell of a recording with a few frames behind it, and the log cleared.
@@ -922,6 +922,77 @@ fn closing_the_window_of_a_drag_cancels_its_transaction() {
         assert_eq!(sent.last(), Some(&"cancel"), "{unanswered}: {sent:?}");
         assert!(!sent.contains(&"commit"), "{unanswered}: {sent:?}");
     }
+}
+
+#[test]
+fn switching_to_another_document_ends_the_gesture_of_the_one_that_is_left() {
+    // The main window draws the canvas of the active document only, so nothing else would take
+    // in what the gesture of another one waits for or holds open.
+    let docs = [
+        doc(1, Some("/jobs/booklet.spork"), false, false),
+        doc(2, Some("/jobs/other.spork"), false, false),
+    ];
+    // `click`: a guide click whose begin is not answered yet; else a drag, with the begin
+    // answered or not.
+    for (click, unanswered) in [(true, true), (false, false), (false, true)] {
+        let (mut h, probe) = rig_on_docs(
+            recording_with_layout("manual-free"),
+            Lang::En,
+            Settings::default(),
+            &docs,
+        );
+        h.run_steps(8);
+        let tool = if click {
+            spork_session::Tool::Guide
+        } else {
+            spork_session::Tool::Select
+        };
+        use_tool(&mut h, &probe, tool);
+        probe.clear();
+        if click {
+            let paper = paper_of(&h);
+            let at = at(&h, Point::new(paper.x0 + 200.0, paper.y1 - 10.0));
+            press(&mut h, at, Modifiers::NONE);
+            h.event(Event::PointerButton {
+                pos: at,
+                button: PointerButton::Primary,
+                pressed: false,
+                modifiers: Modifiers::NONE,
+            });
+            h.step();
+        } else {
+            let from = centre_of_slot(&h, 0);
+            press(&mut h, from, Modifiers::NONE);
+            if unanswered {
+                h.event(Event::PointerMoved(from + egui::vec2(20.0, 0.0)));
+                h.step();
+            } else {
+                drag_to(&mut h, from + egui::vec2(20.0, 0.0), Modifiers::NONE);
+                drag_to(&mut h, from + egui::vec2(40.0, 0.0), Modifiers::NONE);
+                h.run_steps(2);
+            }
+        }
+        assert!(steps(&probe).contains(&"begin"), "{:?}", steps(&probe));
+        // The second tab is chosen.
+        h.state_mut().active = Some(DocId(2));
+        h.run_steps(4);
+        let sent: Vec<_> = steps(&probe)
+            .into_iter()
+            .filter(|s| *s != "other")
+            .collect();
+        let ended = if click { "commit" } else { "cancel" };
+        assert_eq!(sent.last(), Some(&ended), "{click} {unanswered}: {sent:?}");
+        assert!(
+            !canvases_of_the_first_are_busy(&h),
+            "{click} {unanswered}: the gesture is let go"
+        );
+    }
+}
+
+/// Whether the canvas of the main window for the first document still has a gesture running.
+fn canvases_of_the_first_are_busy(h: &Harness<'static, Shell>) -> bool {
+    let gestures = &canvas(h).gestures;
+    gestures.is_active() || gestures.in_transaction() || !gestures.is_settled()
 }
 
 #[test]

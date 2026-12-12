@@ -556,6 +556,12 @@ impl Driver {
         }
     }
 
+    /// Whether the driver has nothing running, nothing open and nothing held back.
+    #[must_use]
+    pub fn is_quiet(&self) -> bool {
+        !self.is_active() && !self.in_transaction() && self.is_settled()
+    }
+
     /// Whether nothing waits for the answer to a `begin_tx` any more: no request is held back.
     #[must_use]
     pub fn is_settled(&self) -> bool {

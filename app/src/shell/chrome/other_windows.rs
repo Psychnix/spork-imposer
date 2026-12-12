@@ -393,6 +393,39 @@ impl Shell {
         self.overlay_follows_windows();
     }
 
+    /// Ends the gesture of a canvas that is not drawn any more (its window closed, its document
+    /// not the shown one): its transaction would stay open for the session, which blocks save
+    /// and undo, and what it holds back would wait for a frame that does not come. The gesture is
+    /// abandoned and its cancel sent; one that still waits for the answer to its begin is kept in
+    /// `retired` until the answer is in.
+    pub(super) fn retire_gestures(&mut self, key: &(Option<Key>, spork_session::DocId)) {
+        let Some(canvas) = self.canvases.get_mut(key) else {
+            return;
+        };
+        let mut asks = crate::canvas::Asks::default();
+        canvas.gestures.abandon(key.1, &mut asks);
+        if !canvas.gestures.is_settled() {
+            self.retired.push(std::mem::take(&mut canvas.gestures));
+        }
+        self.send_asks(asks);
+    }
+
+    /// The main window draws the canvas of the active document only: what the others were doing
+    /// ends when their tab is left.
+    pub(super) fn retire_hidden_gestures(&mut self) {
+        let hidden: Vec<_> = self
+            .canvases
+            .iter()
+            .filter(|((scope, doc), canvas)| {
+                scope.is_none() && Some(*doc) != self.active && !canvas.gestures.is_quiet()
+            })
+            .map(|(key, _)| key.clone())
+            .collect();
+        for key in hidden {
+            self.retire_gestures(&key);
+        }
+    }
+
     /// Forgets the canvases of windows and documents that are gone. A canvas holds the tile
     /// service of its window (worker processes, cached textures), which lives as long as the
     /// canvas does.
@@ -427,20 +460,11 @@ impl Shell {
             .cloned()
             .collect();
         for key in gone {
-            let Some(mut canvas) = self.canvases.remove(&key) else {
-                continue;
-            };
-            // A gesture of a window that is closed while the document stays open ends its
-            // transaction: the session would keep it open (no save, no undo) for good. A
-            // document that is gone took its transactions with it.
+            // A document that is gone took its transactions with it.
             if docs.contains(&key.1) {
-                let mut asks = crate::canvas::Asks::default();
-                canvas.gestures.abandon(key.1, &mut asks);
-                self.send_asks(asks);
-                if !canvas.gestures.is_settled() {
-                    self.retired.push(std::mem::take(&mut canvas.gestures));
-                }
+                self.retire_gestures(&key);
             }
+            self.canvases.remove(&key);
         }
     }
 
