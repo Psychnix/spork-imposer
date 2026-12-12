@@ -15,6 +15,7 @@ use spork_model::imposed::{Placement, SourcePage, Surface};
 use spork_model::job::{SourceDoc, SourceKind, SourceStatus};
 use spork_session::{Slice, SliceData};
 
+use super::bleed;
 use super::paint::{PageImage, Shown};
 use super::scenes::Loaded;
 use crate::render::key::Sha;
@@ -175,6 +176,41 @@ fn visible_region(to_world: spork_geom::Transform, rect: Rect, visible: Rect) ->
     (region.x1 > region.x0 && region.y1 > region.y0).then_some(region)
 }
 
+/// The part of the page image that is on the screen through any drawing of the page (see
+/// [`bleed::drawn`]); a drawing that shows a strip of the sheet only counts for what lies in it.
+fn visible_in_layers(
+    placement: &Placement,
+    panel: &Panel,
+    image: PageImage,
+    visible: Rect,
+) -> Option<Region> {
+    bleed::drawn(placement)
+        .into_iter()
+        .filter_map(|(ctm, area)| {
+            let seen = match area {
+                Some(corners) => {
+                    let world = corners.map(|p| panel.transform.apply(p));
+                    let (min, max) = world.iter().fold((world[0], world[0]), |(lo, hi), p| {
+                        (
+                            Point::new(lo.x.min(p.x), lo.y.min(p.y)),
+                            Point::new(hi.x.max(p.x), hi.y.max(p.y)),
+                        )
+                    });
+                    visible.intersect(Rect::new(min.x, min.y, max.x, max.y))?
+                }
+                None => visible,
+            };
+            let to_world = image.to_raw.then(ctm).then(panel.transform);
+            visible_region(to_world, image.rect, seen)
+        })
+        .reduce(|a, b| Region {
+            x0: a.x0.min(b.x0),
+            y0: a.y0.min(b.y0),
+            x1: a.x1.max(b.x1),
+            y1: a.y1.max(b.y1),
+        })
+}
+
 /// The pages of `sides` that are on the screen, with the size each needs. A page that is out of
 /// view or whose analysis has not arrived is left out.
 #[must_use]
@@ -199,7 +235,9 @@ pub fn wanted(
                 continue;
             };
             let to_world = image.to_raw.then(placement.ctm).then(panel.transform);
-            let Some(region) = visible_region(to_world, image.rect, visible) else {
+            // The page is drawn once for the placement and, with generated bleed, again in each
+            // strip around it: the part of the image any of them shows is on the screen.
+            let Some(region) = visible_in_layers(placement, panel, image, visible) else {
                 continue;
             };
             let origin = to_world.apply(Point::new(image.rect.x0, image.rect.y0));
@@ -479,6 +517,74 @@ mod tests {
         assert!(asked.frame.visible.is_empty());
         let shown = shown(&pages, &sides, &asked, &[]);
         assert!(shown[0].iter().all(|s| matches!(s, Some(Shown::Missing))));
+    }
+
+    #[test]
+    fn a_view_that_lies_in_a_strip_of_generated_bleed_still_asks_for_the_page() {
+        use spork_geom::Insets;
+        use spork_model::imposed::BleedGen;
+        use spork_model::job::BleedMode;
+
+        let (store, view, mut viewport) = setup();
+        let loaded = scenes::load(&store, &view).unwrap();
+        let mut pages = Pages::new(&store, &loaded);
+        let panel = Panel {
+            side: spork_geom::Side::Front,
+            transform: spork_geom::Transform::IDENTITY,
+            faded: false,
+        };
+        let mut surface = loaded.sheet.front.clone();
+        // The trim is where the image of the page lies: the recording has a bit of margin.
+        let trim = surface.placements[0]
+            .ctm
+            .apply_rect(Rect::new(0.0, 0.0, 419.53, 595.28));
+        surface.placements[0].trim_rect = trim;
+        surface.placements[0].generated_bleed = Some(BleedGen {
+            mode: BleedMode::Mirror,
+            insets: Insets {
+                left: 10.0,
+                right: 10.0,
+                top: 10.0,
+                bottom: 10.0,
+            },
+            frame: None,
+        });
+        // A few points of the left strip, next to the middle of the page: no part of the page
+        // itself is on the screen, only what the output draws in the strip.
+        let y = trim.center().y;
+        viewport.fit(
+            Rect::new(trim.x0 - 8.0, y - 3.0, trim.x0 - 2.0, y + 3.0),
+            0.0,
+        );
+        assert!(viewport.visible().x1 < trim.x0);
+
+        let plain = [(panel, &loaded.sheet.front)];
+        let without = wanted(&mut pages, &plain, &viewport, 1.0);
+        assert!(
+            without.at.iter().all(|a| a.placement != 0),
+            "a page without bleed is out of view"
+        );
+
+        let sides = [(panel, &surface)];
+        let asked = wanted(&mut pages, &sides, &viewport, 1.0);
+        let i = asked
+            .at
+            .iter()
+            .position(|a| a.placement == 0)
+            .expect("the strip shows the page, mirrored");
+        let region = asked.frame.visible[i].region;
+        // The strip mirrors the left edge of the page: what is that far outside the trim shows
+        // what is that far inside it, at the middle of the height.
+        let (width, seen) = (trim.width(), viewport.visible());
+        assert!(
+            (region.x0 - (trim.x0 - seen.x1) / width).abs() < 1e-6,
+            "{region:?}"
+        );
+        assert!(
+            (region.x1 - (trim.x0 - seen.x0) / width).abs() < 1e-6,
+            "{region:?}"
+        );
+        assert!(region.y0 > 0.3 && region.y1 < 0.7, "{region:?}");
     }
 
     #[test]

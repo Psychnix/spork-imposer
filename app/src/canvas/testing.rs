@@ -121,6 +121,8 @@ pub(crate) struct Setup<'a> {
     /// The area the page images show, in the coordinates of the page; the whole of a square of
     /// 100 points at the origin when not given.
     pub image: Option<spork_geom::Rect>,
+    /// Marks added to the side.
+    pub marks: Vec<spork_model::imposed::PlacedMark>,
 }
 
 impl<'a> Setup<'a> {
@@ -139,6 +141,7 @@ impl<'a> Setup<'a> {
             work_style: None,
             generated: None,
             image: None,
+            marks: Vec::new(),
         }
     }
 
@@ -167,6 +170,7 @@ impl<'a> Setup<'a> {
         if let Some((i, bleed)) = &self.generated {
             surface.placements[*i].generated_bleed = Some(*bleed);
         }
+        surface.marks.extend(self.marks.iter().cloned());
         let surface = &surface;
         let tokens = tokens::tokens(Look::Light, tokens::default_accent(Look::Light));
         let colours = Colours::default();
@@ -278,6 +282,22 @@ impl Drawn {
                 {
                     out.push(p.points.clone());
                 }
+                _ => {}
+            }
+        }
+        let mut out = Vec::new();
+        for shape in &self.shapes {
+            walk(shape, colour, &mut out);
+        }
+        out
+    }
+
+    /// The polygons filled with `colour` and not stroked: the points of each.
+    pub(crate) fn polygons(&self, colour: Color32) -> Vec<Vec<egui::Pos2>> {
+        fn walk(shape: &Shape, colour: Color32, out: &mut Vec<Vec<egui::Pos2>>) {
+            match shape {
+                Shape::Vec(v) => v.iter().for_each(|s| walk(s, colour, out)),
+                Shape::Path(p) if p.fill == colour && p.closed => out.push(p.points.clone()),
                 _ => {}
             }
         }

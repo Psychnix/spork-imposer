@@ -17,7 +17,6 @@ use spork_model::common::{Grain, SideLay};
 use spork_model::imposed::{
     FoldLine, ImposedSheet, Line, MarkGeom, Path, PathSeg, PlacedMark, Placement, Surface,
 };
-use spork_model::job::BleedMode;
 use spork_model::layout::{GuideOrientation, Layout, SlotKey, WorkStyle};
 use spork_model::marks::{FoldDirection, MarkColor};
 use spork_model::{Issue, SourceId};
@@ -336,11 +335,17 @@ impl Geo<'_> {
                     }
                 }
             }
-            MarkGeom::Barcode { modules, color, .. } => {
+            MarkGeom::Barcode {
+                modules,
+                color,
+                ctm,
+                ..
+            } => {
                 let Some(colour) = self.mark_colour(color) else {
                     return;
                 };
-                for points in self.flatten(modules) {
+                // The modules are in the space of the barcode, as the output draws them.
+                for points in self.flatten(&modules.transformed(*ctm)) {
                     if points.len() >= 3 {
                         self.add(Shape::convex_polygon(points, colour, Stroke::NONE));
                     }
@@ -423,17 +428,13 @@ impl Geo<'_> {
     /// drawn as in the output: cut at the trim and, again, as mirrored or stretched copies in the
     /// strips around it.
     fn layers(&self, placement: &Placement) -> Vec<(Transform, Option<Vec<Pos2>>)> {
-        let Some(bleed) = placement
-            .generated_bleed
-            .filter(|g| g.mode != BleedMode::Scale)
-        else {
-            return vec![(placement.ctm, None)];
-        };
-        bleed::layers(placement, bleed)
+        bleed::drawn(placement)
             .into_iter()
-            .map(|layer| {
-                let area = layer.area.iter().map(|p| self.pos(*p)).collect();
-                (layer.transform, Some(area))
+            .map(|(ctm, area)| {
+                (
+                    ctm,
+                    area.map(|corners| corners.iter().map(|p| self.pos(*p)).collect()),
+                )
             })
             .collect()
     }
@@ -1484,6 +1485,61 @@ mod tests {
             "{:?}",
             drawn.texts()
         );
+    }
+
+    #[test]
+    fn a_barcode_is_drawn_where_its_transform_puts_the_modules() {
+        // The modules are in the space of the barcode; its `ctm` brings them to the sheet.
+        let ctm = Transform::scale(2.0, 3.0)
+            .then(Transform::rotate_cw(30.0))
+            .then(Transform::translate(150.0, 90.0));
+        let modules = Rect::new(0.0, 0.0, 10.0, 6.0);
+        let mut setup = Setup::new("booklet-saddle-16", only(Overlay::Marks));
+        setup.marks = vec![PlacedMark {
+            origin: spork_model::imposed::MarkOrigin::Tiling {
+                layout: spork_model::LayoutId(uuid::Uuid::from_u128(1)),
+            },
+            layer: None,
+            overprint: false,
+            above_content: true,
+            knockout: None,
+            clip: None,
+            geom: MarkGeom::Barcode {
+                modules: Path::rect(modules),
+                text: Vec::new(),
+                text_size: None,
+                color: MarkColor::Process {
+                    c: 0.0,
+                    m: 0.0,
+                    y: 0.0,
+                    k: 1.0,
+                },
+                ctm,
+            },
+            variable: false,
+            crop: false,
+            bounds: None,
+        }];
+        let drawn = setup.draw();
+        let black = Color32::from_rgb(0, 0, 0);
+        let polygons = drawn.polygons(black);
+        assert_eq!(polygons.len(), 1, "{polygons:?}");
+        let wanted: Vec<Pos2> = [
+            Point::new(modules.x0, modules.y0),
+            Point::new(modules.x1, modules.y0),
+            Point::new(modules.x1, modules.y1),
+            Point::new(modules.x0, modules.y1),
+        ]
+        .iter()
+        .map(|p| drawn.screen(ctm.apply(*p)))
+        .collect();
+        for corner in &wanted {
+            assert!(
+                polygons[0].iter().any(|p| p.distance(*corner) < 0.05),
+                "{corner:?} is not a corner of {:?}",
+                polygons[0]
+            );
+        }
     }
 
     #[test]
