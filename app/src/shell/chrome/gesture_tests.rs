@@ -1075,6 +1075,100 @@ fn switching_to_another_document_ends_the_gesture_of_the_one_that_is_left() {
     }
 }
 
+#[test]
+fn a_workspace_without_the_canvas_ends_the_gesture_that_was_running_on_it() {
+    // The workspace Pages has no canvas panel: nothing draws the surface, so nothing else takes
+    // in what the gesture waits for or holds open.
+    // `click`: a guide click whose begin is not answered yet; else a drag, with the begin
+    // answered or not.
+    for (click, unanswered) in [(true, true), (false, false), (false, true)] {
+        let (mut h, probe) = shown("manual-free");
+        let tool = if click {
+            spork_session::Tool::Guide
+        } else {
+            spork_session::Tool::Select
+        };
+        use_tool(&mut h, &probe, tool);
+        if click {
+            let paper = paper_of(&h);
+            let at = at(&h, Point::new(paper.x0 + 200.0, paper.y1 - 10.0));
+            press(&mut h, at, Modifiers::NONE);
+            h.event(Event::PointerButton {
+                pos: at,
+                button: PointerButton::Primary,
+                pressed: false,
+                modifiers: Modifiers::NONE,
+            });
+            h.step();
+        } else {
+            let from = centre_of_slot(&h, 0);
+            press(&mut h, from, Modifiers::NONE);
+            if unanswered {
+                h.event(Event::PointerMoved(from + egui::vec2(20.0, 0.0)));
+                h.step();
+            } else {
+                drag_to(&mut h, from + egui::vec2(20.0, 0.0), Modifiers::NONE);
+                drag_to(&mut h, from + egui::vec2(40.0, 0.0), Modifiers::NONE);
+                h.run_steps(2);
+            }
+        }
+        assert!(steps(&probe).contains(&"begin"), "{:?}", steps(&probe));
+        h.state_mut()
+            .workspace_of
+            .insert(DocId(1), "pages".to_owned());
+        h.run_steps(4);
+        let sent: Vec<_> = steps(&probe)
+            .into_iter()
+            .filter(|s| *s != "other")
+            .collect();
+        let ended = if click { "commit" } else { "cancel" };
+        assert_eq!(sent.last(), Some(&ended), "{click} {unanswered}: {sent:?}");
+        assert!(
+            !canvases_of_the_first_are_busy(&h),
+            "{click} {unanswered}: the gesture is let go"
+        );
+        // The workspace with the canvas comes back: nothing of the old gesture goes on.
+        probe.clear();
+        h.state_mut()
+            .workspace_of
+            .insert(DocId(1), "impose".to_owned());
+        h.run_steps(4);
+        assert!(probe.requests().is_empty(), "{:?}", probe.requests());
+    }
+}
+
+#[test]
+fn a_window_whose_canvas_was_not_drawn_in_its_last_frame_ends_its_gesture() {
+    // The same holds for a window of its own whose canvas panel is hidden (another tab of a
+    // popout, a closed panel): the frame of that window is what finds out.
+    let (mut h, probe) = shown("manual-free");
+    let from = centre_of_slot(&h, 0);
+    press(&mut h, from, Modifiers::NONE);
+    drag_to(&mut h, from + egui::vec2(20.0, 0.0), Modifiers::NONE);
+    drag_to(&mut h, from + egui::vec2(40.0, 0.0), Modifiers::NONE);
+    h.run_steps(2);
+    assert!(steps(&probe).contains(&"begin"), "{:?}", steps(&probe));
+    let key = Key::Second {
+        doc: DocId(1),
+        number: 2,
+    };
+    let shell = h.state_mut();
+    let mut canvas = shell.canvases.remove(&(None, DocId(1))).expect("a canvas");
+    canvas.drawn = false;
+    shell.canvases.insert((Some(key.clone()), DocId(1)), canvas);
+    // The frame of the main window leaves the canvas of another window alone.
+    shell.retire_hidden_gestures();
+    assert!(!steps(&probe).contains(&"cancel"), "{:?}", probe.requests());
+    // The frame of the window it belongs to does not (no frame is run in between: the shell
+    // would drop the canvas of a window that is not there).
+    shell.scope = Some(key.clone());
+    shell.retire_hidden_gestures();
+    shell.scope = None;
+    let sent = steps(&probe);
+    assert_eq!(sent.last(), Some(&"cancel"), "{sent:?}");
+    assert!(!shell.canvases[&(Some(key), DocId(1))].gestures.is_active());
+}
+
 /// Whether the canvas of the main window for the first document still has a gesture running.
 fn canvases_of_the_first_are_busy(h: &Harness<'static, Shell>) -> bool {
     let gestures = &canvas(h).gestures;

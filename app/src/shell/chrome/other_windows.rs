@@ -100,6 +100,7 @@ impl Shell {
         }
         self.remember_place(&ctx, key);
         let before = self.enter_window(key);
+        self.retire_hidden_gestures();
         self.sync_canvas_view();
         let facts = self.facts(&ctx);
         let mut out = Vec::new();
@@ -410,19 +411,31 @@ impl Shell {
         self.send_asks(asks);
     }
 
-    /// The main window draws the canvas of the active document only: what the others were doing
-    /// ends when their tab is left.
+    /// What the canvases of the window in scope were doing ends when nothing draws them any more.
+    /// Only a drawn canvas takes in the answers its gesture waits for, so the gesture of one that
+    /// the last frame of the window did not draw (another workspace without the canvas panel,
+    /// another tab of a pop-out, a closed panel), or that belongs to a document the main window
+    /// does not show, is abandoned and settled where it can still be (`retire_gestures`).
     pub(super) fn retire_hidden_gestures(&mut self) {
+        let scope = self.scope.clone();
         let hidden: Vec<_> = self
             .canvases
             .iter()
-            .filter(|((scope, doc), canvas)| {
-                scope.is_none() && Some(*doc) != self.active && !canvas.gestures.is_quiet()
+            .filter(|((canvas_scope, doc), canvas)| {
+                *canvas_scope == scope
+                    && (!canvas.drawn || (scope.is_none() && Some(*doc) != self.active))
+                    && !canvas.gestures.is_quiet()
             })
             .map(|(key, _)| key.clone())
             .collect();
         for key in hidden {
             self.retire_gestures(&key);
+        }
+        // The frame that follows says again which of them it draws.
+        for ((canvas_scope, _), canvas) in &mut self.canvases {
+            if *canvas_scope == scope {
+                canvas.drawn = false;
+            }
         }
     }
 

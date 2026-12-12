@@ -73,6 +73,10 @@ pub struct Canvas {
     pub pending: Vec<gestures::Pending>,
     /// Where the surface was drawn in the last frame (the tests and the pop-ups read it).
     pub area: Option<egui::Rect>,
+    /// Whether the window drew the surface since its shell last looked: a window whose
+    /// workspace or tab shows something else draws no canvas, and nothing then takes in the
+    /// answers its gesture waits for.
+    pub drawn: bool,
 }
 
 impl Canvas {

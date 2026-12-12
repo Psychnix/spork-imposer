@@ -47,6 +47,7 @@ impl Host<'_> {
             fallback(ui, t);
             return;
         };
+        canvas.drawn = true;
         let (Some(store), Some(view)) = (self.state.store_of(doc), self.state.view(doc)) else {
             fallback(ui, t);
             return;
