@@ -43,6 +43,10 @@ pub struct State {
     pub wanted: Vec<Slice>,
     /// Where each page was drawn last, on the screen, for the tests and the gestures to come.
     pages: Vec<(PageId, egui::Rect)>,
+    /// The sizes of the pages that were known once (see [`known_size`]).
+    sizes: HashMap<PageId, (f64, f64)>,
+    /// The metrics of the list in the last frame.
+    metrics: Option<Metrics>,
 }
 
 impl State {
@@ -50,6 +54,14 @@ impl State {
     #[must_use]
     pub fn viewport(&self) -> Option<&Viewport> {
         self.viewport.as_ref()
+    }
+
+    /// Takes the metrics of this frame: the list was laid out with the ones of the last frame, so
+    /// a change keeps the middle of the surface where it is (see [`rescale`]).
+    fn follow(&mut self, viewport: &mut Viewport, metrics: Metrics) {
+        if let Some(old) = self.metrics.replace(metrics) {
+            rescale(viewport, old, metrics);
+        }
     }
 
     /// The same, to change it.
@@ -162,6 +174,26 @@ fn size_of(pages: &Pages<'_>, page: &LogicalPage) -> Option<(f64, f64)> {
     }
 }
 
+/// The size of a page, as [`size_of`] says it while its analysis is in the store; a size once
+/// known is kept in `kept` and still told when the analysis is gone (the store drops what no
+/// window asks for after a while), so the place of a page does not change with it.
+fn known_size(
+    pages: &Pages<'_>,
+    kept: &mut HashMap<PageId, (f64, f64)>,
+    page: &LogicalPage,
+) -> Option<(f64, f64)> {
+    match size_of(pages, page) {
+        Some(size) => {
+            // A placeholder always has its size, and a blank page has none to keep.
+            if matches!(page.kind, PageKind::Content { .. }) && kept.get(&page.id) != Some(&size) {
+                kept.insert(page.id, size);
+            }
+            Some(size)
+        }
+        None => kept.get(&page.id).copied(),
+    }
+}
+
 /// The page of the pool, by id.
 fn pool_of(store: &SliceStore) -> HashMap<PageId, &LogicalPage> {
     scenes::pool_pages(store)
@@ -229,9 +261,9 @@ fn fit_in(place: Rect, size: Option<(f64, f64)>) -> Rect {
 
 /// Gives every page of `laid` the rectangle of its own shape in its place; `size` tells the size
 /// of a page in points.
-fn fit_pages(laid: &mut [Laid<'_>], size: impl Fn(&LogicalPage) -> Option<(f64, f64)>) {
+fn fit_pages(laid: &mut [Laid<'_>], mut size: impl FnMut(&LogicalPage) -> Option<(f64, f64)>) {
     for page in laid {
-        page.shown = fit_in(page.rect, page.entry.page.and_then(&size));
+        page.shown = fit_in(page.rect, page.entry.page.and_then(&mut size));
     }
 }
 
@@ -308,6 +340,23 @@ fn settle(viewport: &mut Viewport, metrics: Metrics, total: f64) {
     };
 }
 
+/// Keeps what is at the middle of the surface where it is when the pages change size: the list
+/// is the old one stretched (every height is a multiple of the height of a page), so the point
+/// of the old list at the middle is the same point of the new one, in the new units.
+fn rescale(viewport: &mut Viewport, old: Metrics, new: Metrics) {
+    if old == new || old.width <= 0.0 || old.height <= 0.0 {
+        return;
+    }
+    let centre = viewport.size.center();
+    let world = viewport.to_world(centre);
+    let moved = Point::new(
+        world.x * new.width / old.width,
+        world.y * new.height / old.height,
+    );
+    let at = viewport.to_screen(moved);
+    viewport.pan_by(centre.x - at.x, centre.y - at.y);
+}
+
 /// What the zoom commands do in the reader: the steps as in the sheet, and "fit" goes back to
 /// the first spread whole.
 fn zoom(viewport: &mut Viewport, command: Zoom, metrics: Metrics) {
@@ -379,7 +428,7 @@ pub fn show(
     let mut pages = Pages::of(env.store, &analyses(&known));
     let (w, h) = pool
         .values()
-        .filter_map(|page| size_of(&pages, page))
+        .filter_map(|page| known_size(&pages, &mut canvas.reader.sizes, page))
         .fold((0.0_f64, 0.0_f64), |(w, h), (pw, ph)| {
             (w.max(pw), h.max(ph))
         });
@@ -402,6 +451,8 @@ pub fn show(
         .take()
         .unwrap_or_else(|| fresh(size, metrics));
     viewport.size = size;
+    // Pages of another size (an analysis came) stretch the list: what is at the middle stays.
+    canvas.reader.follow(&mut viewport, metrics);
     if let Some(command) = canvas.pending_zoom.take() {
         zoom(&mut viewport, command, metrics);
     }
@@ -410,7 +461,9 @@ pub fn show(
     settle(&mut viewport, metrics, total);
 
     let (mut laid, headings) = lay_out(&rows, metrics, viewport.visible());
-    fit_pages(&mut laid, |page| size_of(&pages, page));
+    fit_pages(&mut laid, |page| {
+        known_size(&pages, &mut canvas.reader.sizes, page)
+    });
     // The sources the pages on the screen need are asked for with their analyses.
     let visible_sources = sources_of(&laid);
     canvas.reader.wanted = analyses(&visible_sources);
@@ -903,6 +956,122 @@ mod tests {
                 y1: 1.0
             }
         );
+    }
+
+    #[test]
+    fn the_middle_of_the_list_stays_on_its_spread_when_the_pages_change_size() {
+        let (store, products) = booklet();
+        let pool = pool_of(&store);
+        let rows = rows(&products, &pool);
+        let everything = Rect::new(-1000.0, -1.0e9, 1000.0, 1.0e9);
+        // The pages under the middle of the surface, and how far down the list that is in pages.
+        let middle = |viewport: &Viewport, metrics: Metrics| {
+            let world = viewport.to_world(viewport.size.center());
+            let (all, _) = lay_out(&rows, metrics, everything);
+            let mut numbers: Vec<usize> = all
+                .iter()
+                .filter(|p| p.rect.y0 <= world.y && world.y <= p.rect.y1)
+                .map(|p| p.entry.number)
+                .collect();
+            numbers.sort_unstable();
+            (numbers, world.y / metrics.height)
+        };
+
+        let old = Metrics {
+            width: 100.0,
+            height: 200.0,
+        };
+        let size = ScreenSize::new(800.0, 600.0);
+        let mut viewport = fresh(size, old);
+        // Read down to the spread of pages 8 and 9.
+        let (all, _) = lay_out(&rows, old, everything);
+        let target = all
+            .iter()
+            .find(|p| p.entry.number == 8)
+            .unwrap()
+            .rect
+            .center();
+        let at = viewport.to_screen(target);
+        viewport.pan_by(size.w / 2.0 - at.x, size.h / 2.0 - at.y);
+        settle(&mut viewport, old, old.total(&rows));
+        let (before, depth) = middle(&viewport, old);
+        assert_eq!(before, [8, 9]);
+
+        // Another source with larger pages is analysed, then pages that are smaller than the
+        // first ones are, then the analysis of the larger ones is gone from the store again.
+        let mut current = old;
+        for next in [
+            Metrics {
+                width: 150.0,
+                height: 400.0,
+            },
+            Metrics {
+                width: 60.0,
+                height: 80.0,
+            },
+            old,
+        ] {
+            rescale(&mut viewport, current, next);
+            settle(&mut viewport, next, next.total(&rows));
+            let (after, now) = middle(&viewport, next);
+            assert_eq!(after, before, "{next:?}");
+            assert!((now - depth).abs() < 1e-6, "{next:?}: {depth} -> {now}");
+            current = next;
+        }
+    }
+
+    #[test]
+    fn the_state_keeps_the_middle_from_one_frame_to_the_next() {
+        let (store, products) = booklet();
+        let pool = pool_of(&store);
+        let rows = rows(&products, &pool);
+        let old = Metrics {
+            width: 100.0,
+            height: 200.0,
+        };
+        let size = ScreenSize::new(800.0, 600.0);
+        let mut viewport = fresh(size, old);
+        viewport.pan_by(0.0, -700.0);
+        settle(&mut viewport, old, old.total(&rows));
+        let mut state = State::default();
+        // The first frame has nothing to compare with.
+        state.follow(&mut viewport, old);
+        let before = viewport.to_world(size.center()).y / old.height;
+        // The next one has pages twice as tall.
+        let new = Metrics {
+            width: 100.0,
+            height: 400.0,
+        };
+        state.follow(&mut viewport, new);
+        settle(&mut viewport, new, new.total(&rows));
+        let after = viewport.to_world(size.center()).y / new.height;
+        assert!((after - before).abs() < 1e-9, "{before} -> {after}");
+        // The same metrics change nothing.
+        let pan = viewport.pan;
+        state.follow(&mut viewport, new);
+        assert_eq!(viewport.pan, pan);
+    }
+
+    #[test]
+    fn a_size_that_was_known_is_still_told_when_the_analysis_is_gone() {
+        let (analysed, _) = crate::canvas::testing::booklet();
+        let (bare, products) = booklet();
+        let pool = pool_of(&bare);
+        let page = pool[&products[0].parts[0].pages[0]];
+        let source = source_of(std::slice::from_ref(page));
+        let mut kept = HashMap::new();
+
+        // Without an analysis and without the memory of one, the size is not known.
+        let without = Pages::of(&bare, &[Slice::Sources, Slice::Analysis { source }]);
+        assert_eq!(known_size(&without, &mut kept, page), None);
+
+        // The analysis comes: the size is told and remembered.
+        let with = Pages::of(&analysed, &[Slice::Sources, Slice::Analysis { source }]);
+        let size = known_size(&with, &mut kept, page).expect("the size of A5");
+        assert!((size.0 - 419.53).abs() < 1e-6 && (size.1 - 595.28).abs() < 1e-6);
+
+        // The store drops the analysis: the size stays.
+        assert_eq!(known_size(&without, &mut kept, page), Some(size));
     }
 
     #[test]
