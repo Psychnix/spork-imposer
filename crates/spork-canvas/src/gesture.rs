@@ -196,8 +196,11 @@ pub enum Preview {
         /// Distances to neighbours.
         gaps: Vec<Gap>,
     },
-    /// A guide being placed or moved; `None` when dropping deletes it.
+    /// A guide being placed or moved in sheet space of `side`, the side where the gesture
+    /// started; `at` is `None` when dropping deletes it.
     Guide {
+        /// Side.
+        side: Side,
         /// Direction.
         orientation: GuideOrientation,
         /// x or y in sheet space.
@@ -1459,6 +1462,7 @@ impl Gesture {
                     (None, true) => {}
                 }
                 out.push(Effect::Preview(Preview::Guide {
+                    side: panel.side,
                     orientation: *orientation,
                     at: (!off).then_some(value),
                 }));

@@ -34,6 +34,10 @@ pub struct Entry {
     pub slice: Slice,
     /// Revision of the data; 0 while there is none.
     pub revision: u64,
+    /// The newest revision the data is known to be unchanged at: `revision` when it came, then
+    /// every later revision whose event left the slice alone. A gesture names this one, not
+    /// `revision`, so that edits elsewhere do not make every later gesture `stale`.
+    pub valid_at: u64,
     /// The data, the old one while `state` is [`SliceState::Stale`].
     pub data: Option<SliceData>,
     /// State.
@@ -108,6 +112,7 @@ impl SliceStore {
         self.entries.push(Entry {
             slice: slice.clone(),
             revision: 0,
+            valid_at: 0,
             data: None,
             state: SliceState::Loading,
             in_flight: true,
@@ -144,6 +149,7 @@ impl SliceStore {
                 }
                 self.highest = revision;
                 entry.revision = revision;
+                entry.valid_at = revision;
                 entry.data = Some(data);
                 entry.state = SliceState::Fresh;
             }
@@ -160,6 +166,10 @@ impl SliceStore {
         for entry in &mut self.entries {
             if changes.affects(&entry.slice) {
                 entry.mark_stale();
+            } else if !entry.slice.is_imposed() {
+                // The change does not touch it: what it shows holds at the new revision too.
+                // What the engine made waits for `imposed_changed`: the engine may not be done.
+                entry.still_valid_at(revision);
             }
         }
     }
@@ -184,6 +194,9 @@ impl SliceStore {
             };
             if hit {
                 entry.mark_stale();
+            } else {
+                // The engine says the sheets of this layout came out the same.
+                entry.still_valid_at(revision);
             }
         }
     }
@@ -198,6 +211,13 @@ impl SliceStore {
 }
 
 impl Entry {
+    /// The data are known to be right at `revision` as well.
+    fn still_valid_at(&mut self, revision: u64) {
+        if self.state == SliceState::Fresh {
+            self.valid_at = self.valid_at.max(revision);
+        }
+    }
+
     fn mark_stale(&mut self) {
         match self.state {
             SliceState::Fresh | SliceState::Error(_) => self.state = SliceState::Stale,
@@ -392,6 +412,79 @@ mod tests {
         store.imposed_changed(2, &[b]);
         assert_eq!(store.get(&sheet_a).unwrap().state, SliceState::Fresh);
         assert_eq!(store.get(&sheet_b).unwrap().state, SliceState::Stale);
+    }
+
+    /// Brings a slice into the store as if its answer for `revision` had come.
+    fn fresh(store: &mut SliceStore, slice: &Slice, data: SliceData, revision: u64) {
+        store.want(slice, Instant::now());
+        store.apply(slice, Ok((revision, data)));
+    }
+
+    #[test]
+    fn a_change_that_leaves_a_slice_alone_moves_the_revision_it_is_valid_at() {
+        let mut store = SliceStore::new();
+        fresh(&mut store, &Slice::Meta, meta(), 1);
+        // The pages were reordered: not what the meta data is made of.
+        store.job_changed(
+            2,
+            &Changes {
+                page_order: true,
+                ..Changes::default()
+            },
+        );
+        let entry = store.get(&Slice::Meta).unwrap();
+        assert_eq!(entry.state, SliceState::Fresh);
+        assert_eq!(entry.revision, 1, "the data are those of revision 1");
+        assert_eq!(entry.valid_at, 2, "and still the ones of revision 2");
+        // A change that does touch it leaves the old date: the data are not known to be right.
+        store.job_changed(
+            3,
+            &Changes {
+                meta: true,
+                ..Changes::default()
+            },
+        );
+        let entry = store.get(&Slice::Meta).unwrap();
+        assert_eq!(entry.state, SliceState::Stale);
+        assert_eq!(entry.valid_at, 2);
+        store.want(&Slice::Meta, Instant::now());
+        store.apply(&Slice::Meta, Ok((3, meta())));
+        assert_eq!(store.get(&Slice::Meta).unwrap().valid_at, 3);
+    }
+
+    #[test]
+    fn what_the_engine_made_is_valid_at_a_revision_only_once_the_engine_says_so() {
+        let mut store = SliceStore::new();
+        let (a, b) = (layout(1), layout(2));
+        let data = || SliceData::Imposed { sheets: Vec::new() };
+        let imposed = |layout| Slice::Imposed {
+            layout: Some(layout),
+        };
+        for layout in [a, b] {
+            fresh(&mut store, &imposed(layout), data(), 1);
+        }
+        // The job changed but the engine is not done: its output may still change.
+        store.job_changed(
+            2,
+            &Changes {
+                page_order: true,
+                ..Changes::default()
+            },
+        );
+        for layout in [a, b] {
+            assert_eq!(store.get(&imposed(layout)).unwrap().valid_at, 1);
+        }
+        // The engine is done and names `b` only: `a` came out the same at revision 2.
+        store.imposed_changed(2, &[b]);
+        assert_eq!(store.get(&imposed(a)).unwrap().valid_at, 2);
+        assert_eq!(store.get(&imposed(a)).unwrap().state, SliceState::Fresh);
+        let hit = store.get(&imposed(b)).unwrap();
+        assert_eq!(hit.state, SliceState::Stale);
+        assert_eq!(hit.valid_at, 1);
+        // An empty list: nothing came out differently.
+        store.imposed_changed(3, &[]);
+        assert_eq!(store.get(&imposed(a)).unwrap().valid_at, 3);
+        assert_eq!(store.get(&imposed(b)).unwrap().valid_at, 1, "still stale");
     }
 
     #[test]

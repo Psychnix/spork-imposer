@@ -65,6 +65,41 @@ impl Probe {
             });
     }
 
+    /// The session says the job changed at `revision`.
+    pub(super) fn job_changed(&self, doc: DocId, revision: u64, changes: spork_session::Changes) {
+        self.queue
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push_back(Message::Event {
+                event: Event::JobChanged {
+                    doc,
+                    job_id: spork_model::JobId(uuid::Uuid::from_u128(1)),
+                    revision,
+                    changes,
+                },
+            });
+    }
+
+    /// The session says the engine is done with `revision`; `layouts` came out differently.
+    pub(super) fn imposed_changed(
+        &self,
+        doc: DocId,
+        revision: u64,
+        layouts: Vec<spork_model::LayoutId>,
+    ) {
+        self.queue
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push_back(Message::Event {
+                event: Event::ImposedChanged {
+                    doc,
+                    revision,
+                    layouts,
+                    sheets: 1,
+                },
+            });
+    }
+
     pub(super) fn requests(&self) -> Vec<Request> {
         self.log
             .lock()

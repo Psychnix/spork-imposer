@@ -137,11 +137,13 @@ pub fn preview(
                 chip(ctx, a.lerp(b, 0.5), Align2::CENTER_CENTER, &text);
             }
         }
-        Preview::Guide { orientation, at } => {
+        Preview::Guide {
+            side,
+            orientation,
+            at,
+        } => {
             let Some(at) = at else { return };
-            let Some(panel) = arrangement.panels.iter().rev().find(|p| !p.faded).copied() else {
-                return;
-            };
+            let Some(panel) = panel(*side) else { return };
             let (from, to) = match orientation {
                 GuideOrientation::Vertical => {
                     (Point::new(*at, paper.y0), Point::new(*at, paper.y1))

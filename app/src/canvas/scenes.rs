@@ -145,14 +145,20 @@ pub struct Loaded<'a> {
     pub layout_revision: u64,
     /// Revision of the sheet.
     pub sheet_revision: u64,
+    /// The newest revision the layout is known to be right at.
+    pub layout_valid: u64,
+    /// The newest revision the sheet is known to be right at.
+    pub sheet_valid: u64,
 }
 
 impl Loaded<'_> {
-    /// The revision a gesture on these scenes must name: the smaller of the two, so a gesture on
-    /// an old state ends with `stale` instead of wrong values (spec 1, "Context füllen").
+    /// The revision a gesture on these scenes must name: the newest at which both are known to
+    /// be right, the smaller of the two. A gesture on an old state ends with `stale` instead of
+    /// wrong values; an edit that left both alone (the title, the order of other pages) does
+    /// not hold the revision back (spec 1, "Context füllen").
     #[must_use]
     pub fn revision(&self) -> u64 {
-        self.layout_revision.min(self.sheet_revision)
+        self.layout_valid.min(self.sheet_valid)
     }
 }
 
@@ -190,6 +196,8 @@ pub fn load<'a>(store: &'a SliceStore, view: &ViewState) -> Option<Loaded<'a>> {
         products,
         layout_revision: layout.revision,
         sheet_revision: sheet.revision,
+        layout_valid: layout.valid_at,
+        sheet_valid: sheet.valid_at,
     })
 }
 
@@ -270,7 +278,7 @@ mod tests {
 
     use spork_model::PageId;
     use spork_model::job::{LogicalPage, PageAdjust};
-    use spork_session::{SliceData, ViewState};
+    use spork_session::{Changes, SliceData, ViewState};
 
     use super::*;
     use crate::canvas::testing::store_of;
@@ -456,11 +464,55 @@ mod tests {
         let (store, view) = store_of("booklet-saddle-16");
         let loaded = load(&store, &view).unwrap();
         let mixed = Loaded {
-            layout_revision: 7,
-            sheet_revision: 5,
+            layout_valid: 7,
+            sheet_valid: 5,
             ..loaded
         };
         assert_eq!(mixed.revision(), 5);
+    }
+
+    #[test]
+    fn an_edit_elsewhere_moves_the_revision_a_gesture_names_without_building_the_scenes_again() {
+        let (mut store, view) = store_of("booklet-saddle-16");
+        let layout = view.active_layout.unwrap();
+        let mut scenes = Scenes::default();
+        let first = load(&store, &view).unwrap();
+        scenes.update(&first);
+        let (before, layout_revision, sheet_revision) = (
+            first.revision(),
+            first.layout_revision,
+            first.sheet_revision,
+        );
+        let after = before + 1;
+
+        // The title changed: the layout and its sheet are as they were.
+        store.job_changed(
+            after,
+            &Changes {
+                meta: true,
+                ..Changes::default()
+            },
+        );
+        // The engine has not said so yet: its sheet may still differ.
+        assert_eq!(load(&store, &view).unwrap().revision(), before);
+        store.imposed_changed(after, &[]);
+        let loaded = load(&store, &view).unwrap();
+        assert_eq!(loaded.revision(), after, "the next gesture names it");
+        assert_eq!(loaded.layout_revision, layout_revision);
+        assert_eq!(loaded.sheet_revision, sheet_revision);
+        assert!(!scenes.update(&loaded), "the scenes are those of before");
+
+        // An edit of this layout: its data are those of the old revision until the new ones come.
+        let newest = after + 1;
+        store.job_changed(
+            newest,
+            &Changes {
+                layouts: vec![layout],
+                ..Changes::default()
+            },
+        );
+        store.imposed_changed(newest, &[layout]);
+        assert_eq!(load(&store, &view).unwrap().revision(), after);
     }
 
     #[test]

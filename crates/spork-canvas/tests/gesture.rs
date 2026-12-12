@@ -2111,3 +2111,41 @@ fn a_guide_dragged_out_of_the_ruler_belongs_to_the_side_nearest_to_it() {
         guides[0]
     );
 }
+
+// Review of the tool Guide (PR #20), round 4.
+
+/// The sides that the previews of a gesture are drawn on.
+fn guide_preview_sides(effects: &[Effect]) -> Vec<Side> {
+    effects
+        .iter()
+        .filter_map(|e| match e {
+            Effect::Preview(Preview::Guide { side, .. }) => Some(*side),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_preview_of_a_guide_is_drawn_on_the_side_where_the_gesture_started() {
+    let f = both_sides();
+    let paper = f.scenes[0].paper;
+    let inside = Point::new(paper.x0 + 40.0, paper.y0 + 40.0);
+    for panel in f.arrangement.panels.clone() {
+        let at = f.viewport.to_screen(panel.to_world(inside));
+        let to = f
+            .viewport
+            .to_screen(panel.to_world(Point::new(paper.x0 + 60.0, paper.y0 + 60.0)));
+        let ctx = f.ctx();
+        let mut g = Gesture::new();
+        let mut out = g.press_ruler(&ctx, at, GuideOrientation::Vertical);
+        out.extend(g.drag(&ctx, to, CTRL));
+        out.extend(g.flush(&ctx));
+        let sides = guide_preview_sides(&out);
+        assert!(!sides.is_empty(), "{:?}: no preview", panel.side);
+        assert!(
+            sides.iter().all(|s| *s == panel.side),
+            "{:?}: {sides:?}",
+            panel.side
+        );
+    }
+}

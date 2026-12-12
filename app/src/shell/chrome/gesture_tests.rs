@@ -953,3 +953,72 @@ fn losing_the_focus_in_a_drag_cancels_the_transaction() {
     h.run_steps(2);
     assert!(probe.requests().is_empty(), "{:?}", probe.requests());
 }
+
+// --- The revision a gesture names (review of PR #20, round 4) ----------------------------------
+
+/// The revision the first request of the gesture that asks for one names.
+fn named_revision(probe: &Probe) -> Option<u64> {
+    probe
+        .requests()
+        .into_iter()
+        .find_map(|request| match request {
+            Request::BeginTx { if_revision, .. } | Request::Dispatch { if_revision, .. } => {
+                if_revision
+            }
+            _ => None,
+        })
+}
+
+/// The job is edited somewhere else, in a way that leaves the layout and its sheet alone (the
+/// title), and the engine says nothing came out differently. The session is at `revision` then.
+fn edit_elsewhere(h: &mut Harness<'static, Shell>, probe: &Probe, revision: u64) {
+    probe.job_changed(
+        DocId(1),
+        revision,
+        spork_session::Changes {
+            meta: true,
+            ..spork_session::Changes::default()
+        },
+    );
+    probe.imposed_changed(DocId(1), revision, Vec::new());
+    h.run_steps(4);
+    probe.clear();
+}
+
+#[test]
+fn a_drag_after_an_edit_elsewhere_names_the_revision_the_session_is_at() {
+    let (mut h, probe) = shown("manual-free");
+    let from = centre_of_slot(&h, 0);
+    drag(&mut h, from, from + egui::vec2(40.0, 0.0), 3);
+    let before = named_revision(&probe).expect("the begin names the revision it was made from");
+    probe.clear();
+    edit_elsewhere(&mut h, &probe, before + 1);
+    drag(&mut h, from, from + egui::vec2(40.0, 0.0), 3);
+    assert_eq!(
+        named_revision(&probe),
+        Some(before + 1),
+        "a revision behind the session is refused as stale: {:?}",
+        probe.requests()
+    );
+}
+
+#[test]
+fn a_click_with_the_mark_tool_after_an_edit_elsewhere_names_the_revision_the_session_is_at() {
+    let (mut h, probe) = shown("manual-free");
+    use_tool(&mut h, &probe, spork_session::Tool::Mark);
+    let paper = paper_of(&h);
+    let click = at(&h, Point::new(paper.x1 - 20.0, paper.y1 - 20.0));
+    press(&mut h, click, Modifiers::NONE);
+    release(&mut h, click, Modifiers::NONE);
+    let before = named_revision(&probe).expect("the dispatch names the revision");
+    probe.clear();
+    edit_elsewhere(&mut h, &probe, before + 1);
+    press(&mut h, click, Modifiers::NONE);
+    release(&mut h, click, Modifiers::NONE);
+    assert_eq!(
+        named_revision(&probe),
+        Some(before + 1),
+        "{:?}",
+        probe.requests()
+    );
+}
