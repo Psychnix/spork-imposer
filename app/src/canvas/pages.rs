@@ -301,52 +301,12 @@ pub fn shown<'a>(
 #[cfg(test)]
 mod tests {
     use spork_canvas::{Arrangement, ScreenSize, SideMode};
-    use spork_geom::PageBoxes;
-    use spork_model::analysis::PageMeta;
     use spork_session::ViewState;
 
     use super::*;
     use crate::canvas::scenes;
-    use crate::canvas::testing::store_of;
+    use crate::canvas::testing::{booklet, store_of};
     use crate::render::service::Status;
-
-    /// The booklet with the analysis of its one source: 16 pages of A5.
-    fn booklet() -> (SliceStore, ViewState) {
-        let (mut store, view) = store_of("booklet-saddle-16");
-        let source = match store.get(&Slice::Sources).and_then(|e| e.data.as_ref()) {
-            Some(SliceData::Sources { sources }) => sources[0].id,
-            _ => panic!("sources"),
-        };
-        let a5 = Rect::new(0.0, 0.0, 419.53, 595.28);
-        let meta = SourceMeta {
-            pdf_version: "1.7".into(),
-            pages: (0..16)
-                .map(|_| PageMeta {
-                    boxes: PageBoxes::media_only(a5),
-                    spot_colors: Vec::new(),
-                    objects: None,
-                })
-                .collect(),
-            spot_colors: Vec::new(),
-            spot_alternates: Vec::new(),
-            image: None,
-        };
-        let slice = Slice::Analysis { source };
-        store.want(&slice, std::time::Instant::now());
-        let revision = store.highest_revision();
-        store.apply(
-            &slice,
-            Ok((
-                revision,
-                SliceData::Analysis {
-                    source,
-                    meta: Box::new(meta),
-                    report: Box::default(),
-                },
-            )),
-        );
-        (store, view)
-    }
 
     fn setup() -> (SliceStore, ViewState, Viewport) {
         let (store, view) = booklet();

@@ -7,8 +7,9 @@ use std::time::Instant;
 
 use egui::{Color32, Shape};
 use spork_canvas::{Arrangement, Panel, ScreenSize, SideMode, Viewport};
-use spork_geom::{DecimalStyle, Length, Side, Unit};
+use spork_geom::{DecimalStyle, Length, PageBoxes, Rect, Side, Unit};
 use spork_i18n::Lang;
+use spork_model::analysis::{PageMeta, SourceMeta};
 use spork_model::layout::SlotKey;
 use spork_session::{Recording, Request, Response, Slice, SliceData, ViewState};
 
@@ -84,6 +85,44 @@ pub(crate) fn store_with(
     (store, view)
 }
 
+/// The booklet with the analysis of its one source: 16 pages of A5.
+pub(crate) fn booklet() -> (SliceStore, ViewState) {
+    let (mut store, view) = store_of("booklet-saddle-16");
+    let source = match store.get(&Slice::Sources).and_then(|e| e.data.as_ref()) {
+        Some(SliceData::Sources { sources }) => sources[0].id,
+        _ => panic!("sources"),
+    };
+    let a5 = Rect::new(0.0, 0.0, 419.53, 595.28);
+    let meta = SourceMeta {
+        pdf_version: "1.7".into(),
+        pages: (0..16)
+            .map(|_| PageMeta {
+                boxes: PageBoxes::media_only(a5),
+                spot_colors: Vec::new(),
+                objects: None,
+            })
+            .collect(),
+        spot_colors: Vec::new(),
+        spot_alternates: Vec::new(),
+        image: None,
+    };
+    let slice = Slice::Analysis { source };
+    store.want(&slice, Instant::now());
+    let revision = store.highest_revision();
+    store.apply(
+        &slice,
+        Ok((
+            revision,
+            SliceData::Analysis {
+                source,
+                meta: Box::new(meta),
+                report: Box::default(),
+            },
+        )),
+    );
+    (store, view)
+}
+
 /// What a drawn side looks like in shapes.
 pub(crate) struct Drawn {
     /// The shapes in the order they were added.
@@ -122,7 +161,7 @@ pub(crate) struct Setup<'a> {
     pub generated: Option<(usize, spork_model::imposed::BleedGen)>,
     /// The area the page images show, in the coordinates of the page; the whole of a square of
     /// 100 points at the origin when not given.
-    pub image: Option<spork_geom::Rect>,
+    pub image: Option<Rect>,
     /// Marks added to the side.
     pub marks: Vec<spork_model::imposed::PlacedMark>,
 }
@@ -193,7 +232,7 @@ impl<'a> Setup<'a> {
                     image: paint::PageImage {
                         rect: self
                             .image
-                            .unwrap_or_else(|| spork_geom::Rect::new(0.0, 0.0, 100.0, 100.0)),
+                            .unwrap_or_else(|| Rect::new(0.0, 0.0, 100.0, 100.0)),
                         to_raw: spork_geom::Transform::IDENTITY,
                     },
                 })

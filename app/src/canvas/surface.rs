@@ -367,8 +367,22 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas) -> Status {
 
     let ppp = ui.ctx().pixels_per_point();
     let mut pages = Pages::new(env.store, &loaded);
-    let wanted = pages::wanted(&mut pages, &sides, &viewport, ppp);
-    let drawings = tiles(&mut canvas.tiles, ui.ctx(), env.render, env.settings)
+    // Page images are only asked for while they are shown: with the thumbnails off the sheet draws
+    // wireframes, and no worker should render, upload or cache a page nobody sees. A service that
+    // exists gets an empty frame, so that it drops what it has not rendered yet; none is started
+    // for it.
+    let images = canvas.view.overlays.contains(Overlay::Thumbnails);
+    let wanted = if images {
+        pages::wanted(&mut pages, &sides, &viewport, ppp)
+    } else {
+        pages::Wanted::default()
+    };
+    let service = if images || canvas.tiles.is_some() {
+        tiles(&mut canvas.tiles, ui.ctx(), env.render, env.settings)
+    } else {
+        None
+    };
+    let drawings = service
         .map(|service| {
             let drawings = service.frame(&wanted.frame);
             status.images_unavailable = service.unavailable().is_some();
@@ -504,6 +518,92 @@ mod tests {
                 disk_mb: 0
             }
         );
+    }
+
+    /// Draws the sheet of the booklet on workers that only log what they are asked to render,
+    /// one frame every few milliseconds until `done` says enough or `wait` has passed.
+    fn draw_booklet(
+        canvas: &mut Canvas,
+        log: &Arc<Log>,
+        wait: std::time::Duration,
+        done: impl Fn(&Log) -> bool,
+    ) {
+        use crate::design::tokens::{self, Look};
+
+        let dir = tempfile::tempdir().expect("dir");
+        let (store, view) = crate::canvas::testing::booklet();
+        let render = Render {
+            backend: Some(Arc::new(Fake(log.clone()))),
+            cache_dir: dir.path().to_owned(),
+        };
+        let tokens = tokens::tokens(Look::Light, tokens::default_accent(Look::Light));
+        let texts = Texts::new(spork_i18n::Lang::De);
+        let colours = Colours::default();
+        let settings = Settings::default();
+        let env = Env {
+            doc: DocId(1),
+            texts: &texts,
+            tokens: &tokens,
+            store: &store,
+            view: &view,
+            settings: &settings,
+            render: &render,
+            colours: &colours,
+        };
+        let ctx = egui::Context::default();
+        crate::design::fonts::install(&ctx);
+        let area = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(800.0, 600.0));
+        let start = std::time::Instant::now();
+        while start.elapsed() < wait {
+            let raw = egui::RawInput {
+                screen_rect: Some(area),
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(raw, |ui| {
+                show(ui, &env, canvas);
+            });
+            // The textures of the fonts are not uploaded in a test.
+            output.textures_delta.clear();
+            if done(log) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn page_images_are_asked_for_only_while_the_thumbnails_are_shown() {
+        use std::time::Duration;
+
+        use crate::canvas::window::Change;
+
+        // With the thumbnails on, the pages on the screen are rendered.
+        let log = Arc::new(Log::default());
+        let mut canvas = Canvas::new();
+        assert!(canvas.view.overlays.contains(Overlay::Thumbnails));
+        draw_booklet(&mut canvas, &log, Duration::from_secs(5), |log| {
+            !log.rendered.lock().unwrap().is_empty()
+        });
+        assert!(
+            !log.rendered.lock().unwrap().is_empty(),
+            "the pages are rendered"
+        );
+        assert!(canvas.tiles.is_some());
+
+        // With them off the sheet shows wireframes: nothing is rendered, and no worker is
+        // started for a service that has no use yet.
+        let log = Arc::new(Log::default());
+        let mut canvas = Canvas::new();
+        canvas.apply(Change::Overlay(Overlay::Thumbnails));
+        assert!(!canvas.view.overlays.contains(Overlay::Thumbnails));
+        // The fake workers answer at once, so a request would show within these frames.
+        draw_booklet(&mut canvas, &log, Duration::from_millis(250), |_| false);
+        assert!(
+            log.rendered.lock().unwrap().is_empty(),
+            "no page is rendered"
+        );
+        assert_eq!(log.started.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert!(canvas.tiles.is_none(), "no service is made for images");
     }
 
     #[test]

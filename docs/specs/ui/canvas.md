@@ -78,7 +78,7 @@ Jede Einblendung ist ein Befehl `view.overlay.<name>` (Menü Ansicht › Anzeige
 
 | `<name>` | Inhalt | Quelle | Form (Token) |
 |---|---|---|---|
-| `thumbnails` | Seitenbilder; aus = Drahtgitter (Endformat-Rahmen, Folio groß) | Kacheln | – |
+| `thumbnails` | Seitenbilder; aus = Drahtgitter (Endformat-Rahmen, Folio groß); nur solange sie an sind, werden Kacheln beim Dienst angefragt (aus: ein leerer Frame an einen bestehenden Dienst, damit er Unfertiges verwirft, und kein neuer Dienst) | Kacheln | – |
 | `folios` | Folio und Quellseite („12 · Broschüre.pdf S. 14“) unten im Endformat; `Surface.labels` | `Placement.folio`, `source`, `labels` | Text auf fester Fläche `surface-1` |
 | `bleed` | Umriss des Anschnitts | `Placement.clip` | gepunktet 1 px, `canvas-overlay-bleed` |
 | `dimensions` | Maße der Stege, Ränder und der Größe ausgewählter Nutzen (Abschnitt 7) | Szene (`gutters`), `form_rect`, `paper_rect` | Maßlinie 1 px mit Pfeilen, Saum weiß/schwarz (U2), Beschriftung auf `surface-1` |
