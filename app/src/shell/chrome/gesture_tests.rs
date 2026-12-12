@@ -1378,7 +1378,7 @@ fn named_revision(probe: &Probe) -> Option<u64> {
 
 /// The job is edited somewhere else, in a way that leaves the layout and its sheet alone (the
 /// title), and the engine says nothing came out differently. The session is at `revision` then.
-fn edit_elsewhere(h: &mut Harness<'static, Shell>, probe: &Probe, revision: u64) {
+pub(super) fn edit_elsewhere(h: &mut Harness<'static, Shell>, probe: &Probe, revision: u64) {
     probe.job_changed(
         DocId(1),
         revision,

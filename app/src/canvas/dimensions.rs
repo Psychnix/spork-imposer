@@ -74,6 +74,12 @@ struct Editor {
     /// The sheet the dimension was opened on: another one closes the editor.
     layout: LayoutId,
     sheet: u32,
+    /// The revisions of the layout and of the sheet the draft was typed on. A request names the
+    /// newest revision the data is known to be right at, which an edit elsewhere moves on; so
+    /// it cannot tell a layout that changed under the draft from one that did not, and the
+    /// draft would be sent against values it knows nothing of. Another read of the data closes
+    /// the editor.
+    data: (u64, u64),
     /// Where the editor lies (the lower left corner of the label it came from).
     at: Pos2,
     /// What stands in the field.
@@ -207,6 +213,7 @@ impl State {
                     kind: label.dimension.kind,
                     layout: ctx.layout.id,
                     sheet: ctx.sheet,
+                    data: (f.loaded.layout_revision, f.loaded.sheet_revision),
                     at: label.rect.left_bottom() + Vec2::new(0.0, 2.0),
                     draft: field_text(label.dimension.value, unit, style),
                     base: field_text(label.dimension.value, unit, style),
@@ -325,9 +332,10 @@ impl State {
             return Vec::new();
         };
         // The editor lives while its dimension does: another sheet, a layout that changed under
-        // it or a selection that moved on close it.
+        // it (another window, an undo) or a selection that moved on close it.
         let alive = editor.layout == ctx.layout.id
             && editor.sheet == ctx.sheet
+            && editor.data == (f.loaded.layout_revision, f.loaded.sheet_revision)
             && dimension::dimensions(ctx, editor.side)
                 .iter()
                 .any(|d| d.kind == editor.kind && d.editable);

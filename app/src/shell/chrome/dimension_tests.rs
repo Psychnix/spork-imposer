@@ -10,8 +10,9 @@ use egui_kittest::kittest::Queryable;
 use spork_canvas::dimension::{Edge, Kind};
 use spork_i18n::Lang;
 use spork_model::layout::GuideOrientation;
-use spork_session::{Command, DocId, Label, Request, Settings};
+use spork_session::{Command, DocId, Label, Request, Settings, Slice};
 
+use super::gesture_tests::edit_elsewhere;
 use super::settings_tests::{Probe, rig_on};
 use super::tests::recording_with_layout;
 use super::*;
@@ -370,4 +371,93 @@ fn a_slot_size_of_zero_stays_as_a_draft_with_its_message() {
     h.key_press(Key::Escape);
     h.run_steps(3);
     assert!(!canvas(&h).dimensions.is_editing());
+}
+
+fn layout_revision(h: &Harness<'static, Shell>, layout: spork_model::LayoutId) -> u64 {
+    h.state()
+        .connection
+        .state()
+        .store_of(DocId(1))
+        .and_then(|store| store.get(&Slice::Layout { id: layout }))
+        .map(|entry| entry.revision)
+        .expect("the layout slice")
+}
+
+/// The session answers the slices of `layout` and of its sheet again, one revision later, with
+/// the data they had: another window changed the layout and the shell read it again.
+fn read_again(h: &mut Harness<'static, Shell>, layout: spork_model::LayoutId) {
+    let store = h.state_mut().connection.state_mut().store(DocId(1));
+    let again: Vec<_> = store
+        .entries()
+        .iter()
+        .filter(|e| match &e.slice {
+            Slice::Layout { id } => *id == layout,
+            Slice::Sheet { layout: id, .. } => *id == layout,
+            _ => false,
+        })
+        .filter_map(|e| Some((e.slice.clone(), e.revision + 1, e.data.clone()?)))
+        .collect();
+    assert_eq!(again.len(), 2, "the layout and its sheet");
+    for (slice, revision, data) in again {
+        store.apply(&slice, Ok((revision, data)));
+    }
+    h.run_steps(3);
+}
+
+/// A gutter of `cards-step-repeat` with a draft typed into it.
+fn drafted() -> (Harness<'static, Shell>, Probe, spork_model::LayoutId) {
+    let (mut h, probe) = shown("cards-step-repeat");
+    let layout = h
+        .state()
+        .connection
+        .state()
+        .view(DocId(1))
+        .and_then(|view| view.active_layout)
+        .expect("a layout is shown");
+    let gutter = find(&h, |l| {
+        matches!(l.dimension.kind, Kind::Gutter(_)) && gutter_across(l, &h)
+    });
+    double_click(&mut h, gutter.rect.center());
+    assert!(canvas(&h).dimensions.is_editing(), "{:?}", labels(&h));
+    type_in(&mut h, "Gutter", "4mm");
+    (h, probe, layout)
+}
+
+#[test]
+fn a_draft_does_not_outlive_a_change_of_the_layout_it_was_typed_on() {
+    let (mut h, probe, layout) = drafted();
+    let before = layout_revision(&h, layout);
+    // Another window changes the layout while the field is open.
+    read_again(&mut h, layout);
+    assert_eq!(
+        layout_revision(&h, layout),
+        before + 1,
+        "the change arrived"
+    );
+    probe.clear();
+    h.key_press(Key::Enter);
+    h.run_steps(3);
+    assert!(
+        dispatches(&probe).is_empty(),
+        "the draft was sent against the changed layout: {:?}",
+        probe.requests()
+    );
+    assert!(!canvas(&h).dimensions.is_editing());
+}
+
+#[test]
+fn a_change_elsewhere_leaves_the_draft_and_its_value_goes_out() {
+    let (mut h, probe, layout) = drafted();
+    let before = layout_revision(&h, layout);
+    // The title changes: the layout and its sheet are as they were.
+    edit_elsewhere(&mut h, &probe, before + 1);
+    assert_eq!(
+        layout_revision(&h, layout),
+        before,
+        "the layout was not read again"
+    );
+    assert!(canvas(&h).dimensions.is_editing());
+    h.key_press(Key::Enter);
+    h.run_steps(3);
+    assert!(!dispatches(&probe).is_empty(), "{:?}", probe.requests());
 }

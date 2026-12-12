@@ -16,7 +16,9 @@ use spork_geom::Side;
 use spork_i18n::Lang;
 use spork_model::layout::SlotKey;
 use spork_model::{AssetId, AssetKind, AssetRef, PageId, PartId};
-use spork_session::{Command, DocId, Request, Response, Settings, SliceData, TaskSpec, Tool};
+use spork_session::{
+    Command, DocId, Request, Response, Settings, Slice, SliceData, TaskSpec, Tool,
+};
 use uuid::Uuid;
 
 use super::gesture_tests::{commands, drag, use_tool};
@@ -509,6 +511,41 @@ fn a_mark_set_dropped_on_the_sheet_is_appended_to_those_of_the_job() {
         let again = drop_asset(&mut h, &probe, asset(AssetKind::MarkSet, &had));
         assert!(again.is_empty(), "{again:?}");
     }
+}
+
+#[test]
+fn a_mark_set_is_appended_to_the_list_the_job_had_when_it_was_read() {
+    // Another drop, another window or an undo between the read and the write would otherwise
+    // lose what it added: the list is a copy of the one that was read.
+    let (mut h, probe) = shown("nup-2x2-duplex");
+    let read_at = recording_with_layout("nup-2x2-duplex")
+        .exchanges
+        .iter()
+        .find_map(|e| match (&e.request, &e.result) {
+            (
+                Request::GetSlice {
+                    slice: Slice::Job, ..
+                },
+                Ok(Response::Slice { revision, .. }),
+            ) => Some(*revision),
+            _ => None,
+        })
+        .expect("the job slice");
+    let sent = drop_asset(&mut h, &probe, asset(AssetKind::MarkSet, "extra-set"));
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    let revisions: Vec<Option<u64>> = probe
+        .requests()
+        .into_iter()
+        .filter_map(|request| match request {
+            Request::Dispatch { if_revision, .. } => Some(if_revision),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        revisions,
+        [Some(read_at)],
+        "the write names the revision of the read, so a change in between is refused as stale"
+    );
 }
 
 #[test]

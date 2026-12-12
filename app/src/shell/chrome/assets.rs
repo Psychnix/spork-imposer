@@ -11,9 +11,17 @@ use spork_session::{Command, DocId, Request, Response, Slice, SliceData};
 use super::Shell;
 use crate::canvas::header::AssetDrop;
 
-/// `SetProperty` on `pointer` of `target`, without a revision to hold: the drop acts on what the
-/// job is when the answer arrives.
-fn set(doc: DocId, target: EntityPath, pointer: &str, value: Value) -> Request {
+/// `SetProperty` on `pointer` of `target`. A value that stands for itself (a press, a paper, a
+/// size) holds no revision: the drop acts on what the job is when it arrives. One that was made
+/// from what the job held (a list with an addition) names the revision it read, so that a change
+/// in between is refused as stale and cannot be lost under the copy.
+fn set(
+    doc: DocId,
+    target: EntityPath,
+    pointer: &str,
+    value: Value,
+    if_revision: Option<u64>,
+) -> Request {
     Request::Dispatch {
         doc,
         command: Command::SetProperty {
@@ -23,7 +31,7 @@ fn set(doc: DocId, target: EntityPath, pointer: &str, value: Value) -> Request {
             },
             value,
         },
-        if_revision: None,
+        if_revision,
     }
 }
 
@@ -37,9 +45,11 @@ fn direct(drop: &AssetDrop) -> Option<Request> {
     let id = id_value(&drop.asset.id);
     let layout = EntityPath::Layout { id: drop.layout };
     match drop.asset.kind {
-        AssetKind::Press => Some(set(drop.doc, layout, "/sheet/press", id)),
-        AssetKind::Paper => Some(set(drop.doc, layout, "/sheet/paper", id)),
-        AssetKind::OutputProfile => Some(set(drop.doc, EntityPath::Job, "/output/profile", id)),
+        AssetKind::Press => Some(set(drop.doc, layout, "/sheet/press", id, None)),
+        AssetKind::Paper => Some(set(drop.doc, layout, "/sheet/paper", id, None)),
+        AssetKind::OutputProfile => {
+            Some(set(drop.doc, EntityPath::Job, "/output/profile", id, None))
+        }
         AssetKind::SheetFormat
         | AssetKind::MarkSet
         | AssetKind::MarkDef
@@ -55,7 +65,8 @@ fn fixed_size(size: &impl serde::Serialize) -> Value {
 impl Shell {
     /// Applies an asset dropped on the sheet of `drop.layout`: a press, a paper or an output
     /// profile is put in place at once; a sheet format is asked for first, because its size is
-    /// not in the list; a mark set is appended to those of the job unless the job has it.
+    /// not in the list; a mark set is appended to those of the job unless the job has it, and the list that
+    /// goes out names the revision it was read at.
     pub(super) fn apply_asset(&mut self, drop: AssetDrop) {
         if let Some(request) = direct(&drop) {
             self.connection.send(request);
@@ -72,8 +83,8 @@ impl Shell {
                     },
                     move |state, result| match result {
                         Ok(Response::Slice {
+                            revision,
                             data: SliceData::Job { job },
-                            ..
                         }) => {
                             if job.mark_sets.contains(&id) {
                                 return;
@@ -81,7 +92,13 @@ impl Shell {
                             let mut sets = job.mark_sets.clone();
                             sets.push(id);
                             let sets = serde_json::to_value(&sets).unwrap_or(Value::Null);
-                            state.follow_with(set(doc, EntityPath::Job, "/mark_sets", sets));
+                            state.follow_with(set(
+                                doc,
+                                EntityPath::Job,
+                                "/mark_sets",
+                                sets,
+                                Some(revision),
+                            ));
                         }
                         Ok(_) => {}
                         Err(error) => state.report(error),
@@ -99,6 +116,7 @@ impl Shell {
                                     EntityPath::Layout { id: layout },
                                     "/sheet/sheet_size",
                                     fixed_size(&format.size),
+                                    None,
                                 ));
                             }
                         }
