@@ -867,3 +867,89 @@ fn a_measurement_keeps_its_length_when_the_unit_of_the_tool_changes() {
     );
     assert!(h.query_all_by_label_contains("(in)").next().is_some());
 }
+
+// Review of the gestures (PR #20), round 2.
+
+#[test]
+fn the_mark_list_offers_only_the_kinds_that_hang_on_a_box() {
+    let (mut h, probe) = shown("manual-free");
+    use_tool(&mut h, &probe, spork_session::Tool::Mark);
+    h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Mark kind")
+        .click();
+    h.run_steps(3);
+    let listed = |h: &Harness<'static, Shell>, label: &str| h.query_all_by_label(label).count() > 0;
+    for kept in [
+        "Gripper marks",
+        "Centre marks",
+        "Colour bar",
+        "Text",
+        "Shape",
+    ] {
+        assert!(listed(&h, kept), "{kept} hangs on a box");
+    }
+    // Their definitions hang on the corners of a slot, on a fold line, on the spine of a
+    // signature or count the slots: a click on the sheet cannot give them that.
+    for dropped in [
+        "Crop marks",
+        "Bleed marks",
+        "Fold marks",
+        "Collating marks",
+        "Numbering",
+    ] {
+        assert!(!listed(&h, dropped), "{dropped} does not hang on a box");
+    }
+}
+
+#[test]
+fn a_kind_that_needs_another_anchor_does_not_become_the_mark_of_the_tool() {
+    use spork_session::defaults::Art;
+    let (mut h, probe) = shown("manual-free");
+    use_tool(&mut h, &probe, spork_session::Tool::Mark);
+    for art in [
+        Art::Crop,
+        Art::Bleed,
+        Art::Fold,
+        Art::Collating,
+        Art::Numbering,
+    ] {
+        edit(&mut h, canvas::Edit::Mark(art));
+        assert_eq!(canvas(&h).view.tools.mark, Art::Registration, "{art:?}");
+    }
+    let paper = paper_of(&h);
+    let click = at(&h, Point::new(paper.x1 - 20.0, paper.y1 - 20.0));
+    press(&mut h, click, Modifiers::NONE);
+    release(&mut h, click, Modifiers::NONE);
+    let mark = added_mark(&probe);
+    assert!(
+        matches!(
+            &mark.def,
+            spork_model::marks::MarkDefRef::Library { id } if id.as_str().starts_with("mark.registration")
+        ),
+        "{:?}",
+        mark.def
+    );
+}
+
+#[test]
+fn losing_the_focus_in_a_drag_cancels_the_transaction() {
+    let (mut h, probe) = shown("manual-free");
+    let from = centre_of_slot(&h, 0);
+    press(&mut h, from, Modifiers::NONE);
+    drag_to(&mut h, from + egui::vec2(20.0, 0.0), Modifiers::NONE);
+    drag_to(&mut h, from + egui::vec2(40.0, 0.0), Modifiers::NONE);
+    h.run_steps(2);
+    assert!(steps(&probe).contains(&"begin"), "{:?}", steps(&probe));
+    // The window loses the focus while the button is down and goes up outside of it: no
+    // release reaches the surface.
+    h.event(Event::WindowFocused(false));
+    h.run_steps(3);
+    assert!(steps(&probe).contains(&"cancel"), "{:?}", steps(&probe));
+    assert!(!canvas(&h).gestures.is_active());
+    // Back in the window the pointer moves with no button held: nothing is dragged.
+    h.event(Event::WindowFocused(true));
+    h.run_steps(2);
+    probe.clear();
+    drag_to(&mut h, from + egui::vec2(80.0, 0.0), Modifiers::NONE);
+    h.run_steps(2);
+    assert!(probe.requests().is_empty(), "{:?}", probe.requests());
+}

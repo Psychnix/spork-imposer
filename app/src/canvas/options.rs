@@ -205,7 +205,10 @@ impl ToolOptions for Marking {
             egui::ComboBox::from_id_salt("canvas-mark-kind")
                 .selected_text(name(current))
                 .show_ui(ui, |ui| {
-                    for art in Art::ALL {
+                    // The kinds that hang on something else than a box of the sheet (the
+                    // corners of a slot, a fold line, the spine of a signature) are added from
+                    // the panel: a click on the sheet cannot give them their anchor.
+                    for art in Art::ALL.into_iter().filter(|art| art.on_a_box()) {
                         if ui.selectable_label(art == current, name(art)).clicked() {
                             out.push(Out::Window(Edit::Mark(art)));
                         }

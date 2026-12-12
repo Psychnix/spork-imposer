@@ -15,7 +15,7 @@
 | `SnapSettings`, `snap_rect`, `gaps` (Kern 7) | Schalter im Menü und in den Werkzeugoptionen, gespeichert je Fenster |
 
 - **Wirkungen ausführen** (in der Reihenfolge, in der der Kern sie liefert, im selben Bild):
-  - `Effect::Request(r)` → an die Session (`SessionClient::request`). Antwortet die Session mit einem Fehler auf `begin_tx`, ruft die App `Gesture::refused(ctx, &request, &error)` und führt dessen Wirkungen aus; bei `dispatch` ebenso. Was eine Geste nach einem `begin_tx` verlangt (`dispatch`, `commit_tx`, `cancel_tx`), geht erst hinaus, wenn die Session das `begin_tx` angenommen hat (die App hält es bis dahin zurück, in der Reihenfolge); wird es abgelehnt, verwirft sie es, damit eine veraltete Geste den Auftrag nicht außerhalb einer Transaktion ändert.
+  - `Effect::Request(r)` → an die Session (`SessionClient::request`). Antwortet die Session mit einem Fehler auf `begin_tx`, ruft die App `Gesture::refused(ctx, &request, &error)` und führt dessen Wirkungen aus; bei `dispatch` ebenso. Was eine Geste nach einem `begin_tx` verlangt (`dispatch`, `commit_tx`, `cancel_tx`), geht erst hinaus, wenn die Session das `begin_tx` angenommen hat (die App hält es bis dahin zurück, in der Reihenfolge); wird es abgelehnt, verwirft sie es, damit eine veraltete Geste den Auftrag nicht außerhalb einer Transaktion ändert. Verliert das Fenster den Fokus, während eine Geste läuft (`Event::WindowFocused(false)`; ein Loslassen außerhalb des Fensters erreicht die Fläche nicht), bricht die App sie ab wie mit Esc (`Gesture::cancel`, also `cancel_tx` bei offener Transaktion); danach bewegt der Zeiger ohne gehaltene Taste nichts.
   - `Effect::Viewport(v)` → Viewport des Fensters ersetzen, neu zeichnen.
   - `Effect::Preview(p)` → als flüchtige Ebene über der Szene zeichnen; `Preview::Clear` löscht sie. Vorschauen ändern nie den Auftrag.
   - `Effect::Hint(h)` → Statusleiste.
@@ -160,7 +160,7 @@ Zoomstufe (Liste der Stufen, Kern 3), Schaltflächen Einpassen, 100 %, Auswahl (
 Hinweis „Seiten aus dem Seiten-Panel auf Nutzen ziehen; Nutzen auf Nutzen tauscht.“ Bei Sammelform und Kacheln stattdessen der Text von `assign-impossible`.
 
 ### 6.5 Marke
-Markenart (Liste mit den Arten aus `commands.md` 8, `marks.add.*`, Vorgabe die zuletzt benutzte, sonst `registration`), Anker-Referenz (Bogen, Platte, druckbarer Bereich, Block; Vorgabe Bogen).
+Markenart (Liste mit den Arten aus `commands.md` 8, `marks.add.*`, Vorgabe die zuletzt benutzte, sonst `registration`), Anker-Referenz (Bogen, Platte, druckbarer Bereich, Block; Vorgabe Bogen). Die Liste führt nur Arten, die an einem Rechteck des Bogens hängen können (`Art::on_a_box`): Schnitt-, Anschnitt-, Falz- und Sammelmarken hängen an den Ecken eines Nutzens, an einer Falzlinie oder am Rücken einer Signatur, die Nummerierung zählt je Nutzen; die Engine meldet sie an einem Rechteck als ungültig (`E_INVALID_VALUE`), ein Klick auf den Bogen kann ihnen ihren Anker nicht geben. Sie kommen aus dem Marken-Panel (`marks.add.*`) mit dem Anker ihrer Definition.
 
 ### 6.6 Hilfslinie
 Ausrichtung (senkrecht | waagerecht), Feld Position (Linealkoordinate, Kern 5) mit Schaltfläche „Hinzufügen“ (sendet `/guides` mit der neuen Linie; Weg ohne Ziehen), Schaltflächen „Alle sperren“ (`view.guides.lock`) und „Alle löschen“ (`view.guides.clear`).

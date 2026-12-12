@@ -96,6 +96,9 @@ pub enum Pointer {
     Move(ScreenPoint),
     /// The button went up.
     Release(ScreenPoint),
+    /// The window lost the focus: a button that is held may go up outside of it with no release
+    /// reaching the surface, so what is running ends.
+    Lost,
     /// A button went down on a ruler: the top ruler makes a horizontal, the left a vertical
     /// guide.
     Ruler(ScreenPoint, GuideOrientation),
@@ -218,6 +221,7 @@ impl Input {
                     ..
                 } => pointer.push(Pointer::Release(at(*pos))),
                 Event::PointerMoved(pos) => pointer.push(Pointer::Move(at(*pos))),
+                Event::WindowFocused(false) => pointer.push(Pointer::Lost),
                 _ => {}
             }
         }
@@ -374,6 +378,11 @@ impl Driver {
                     self.started_with = Some(ctx.tool);
                     self.click = None;
                     out.extend(self.gesture.press_ruler(ctx, at, orientation));
+                }
+                Pointer::Lost => {
+                    self.click = None;
+                    self.temporary = false;
+                    out.extend(self.gesture.cancel(ctx));
                 }
                 Pointer::Move(_) | Pointer::Release(_) => {}
             }
@@ -600,26 +609,15 @@ fn binding_of(layout: &Layout, products: &[Product]) -> Binding {
 
 /// What a click of `tool` places, from the options of the window.
 fn placing(tool: Tool, tools: &super::window::Tools) -> Placing {
-    let mark = |def: Option<MarkDefRef>, per_side: bool| {
-        let mut overrides = Map::new();
-        if per_side {
-            // A kind that counts once per slot has no slot to hang on when it is anchored to a
-            // box of the sheet: it counts once per side there.
-            overrides.insert(
-                "repeat".to_owned(),
-                serde_json::json!({ "kind": "per_side" }),
-            );
-        }
-        Placing::Mark {
-            def,
-            overrides,
-            reference: tools.reference,
-            id: MarkId::from(uuid::Uuid::now_v7()),
-        }
+    let mark = |def: Option<MarkDefRef>| Placing::Mark {
+        def,
+        overrides: Map::new(),
+        reference: tools.reference,
+        id: MarkId::from(uuid::Uuid::now_v7()),
     };
     match tool {
-        Tool::Mark => mark(Some(defaults::mark(tools.mark)), tools.mark.per_slot()),
-        Tool::Text => mark(defaults::text(&tools.text, tools.text_size), false),
+        Tool::Mark => mark(Some(defaults::mark(tools.mark))),
+        Tool::Text => mark(defaults::text(&tools.text, tools.text_size)),
         Tool::Guide => Placing::Guide(tools.guide),
         _ => Placing::Nothing,
     }

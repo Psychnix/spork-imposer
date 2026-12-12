@@ -108,11 +108,23 @@ impl Art {
         }
     }
 
-    /// Whether the definition counts once per slot: its anchor is a point of the slot. A mark
-    /// that is anchored to a box of the sheet instead needs `repeat` per side.
+    /// Whether the definition counts once per slot: its anchor is a point of the slot.
     #[must_use]
     pub fn per_slot(self) -> bool {
         self == Self::Numbering
+    }
+
+    /// Whether a mark of this kind can hang on a box of the sheet (paper, plate, printable
+    /// area, block), which is all a click on the sheet can give it. The others hang on
+    /// something else, and the engine reports a mark on a box as invalid: the corners of a slot
+    /// (crop, bleed), a fold line (fold), the spine of a signature (collating) or the counter
+    /// of a slot (numbering). They are added from the panel with their own anchor.
+    #[must_use]
+    pub fn on_a_box(self) -> bool {
+        !matches!(
+            self,
+            Self::Crop | Self::Bleed | Self::Fold | Self::Collating | Self::Numbering
+        )
     }
 }
 
@@ -237,7 +249,7 @@ mod tests {
     use super::*;
 
     use spork_library::Library;
-    use spork_model::library::{AssetKind, AssetRef};
+    use spork_model::library::{Asset, AssetKind, AssetRef};
 
     #[test]
     fn every_default_parses_and_names_its_kind() {
@@ -289,6 +301,34 @@ mod tests {
             def.repeat,
             spork_model::marks::RepeatRule::PerSlot
         ));
+    }
+
+    #[test]
+    fn the_kinds_on_a_box_are_those_whose_definition_hangs_on_one() {
+        use spork_model::marks::MarkAnchor;
+        let library = Library::builtin();
+        for art in Art::ALL {
+            for def in marks(art) {
+                let anchor = match def {
+                    MarkDefRef::Inline { def } => def.anchor,
+                    MarkDefRef::Library { id } => {
+                        let found = library.get(&AssetRef::new(AssetKind::MarkDef, id.clone()));
+                        let Some(Asset::MarkDef(def)) = found else {
+                            panic!("{} is a mark of the library", id.as_str());
+                        };
+                        def.anchor
+                    }
+                };
+                let boxed = matches!(
+                    anchor,
+                    MarkAnchor::Sheet(_)
+                        | MarkAnchor::Plate(_)
+                        | MarkAnchor::PrintableArea(_)
+                        | MarkAnchor::LayoutBlock(_)
+                );
+                assert_eq!(art.on_a_box(), boxed, "{}", art.id());
+            }
+        }
     }
 
     #[test]

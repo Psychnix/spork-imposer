@@ -466,7 +466,9 @@ impl WindowView {
     #[must_use]
     pub fn edit(&mut self, edit: Edit) -> Option<Length> {
         match edit {
-            Edit::Mark(art) => self.tools.mark = art,
+            // Only a kind that can hang on a box of the sheet is placed by a click.
+            Edit::Mark(art) if art.on_a_box() => self.tools.mark = art,
+            Edit::Mark(_) => {}
             Edit::Reference(reference) => self.tools.reference = reference,
             Edit::Text(text) => self.tools.text = text,
             Edit::TextSize(size) => self.tools.text_size = size,
