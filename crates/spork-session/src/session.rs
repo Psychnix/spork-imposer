@@ -24,7 +24,7 @@ use spork_model::{
 use spork_geom::Side;
 use spork_library::{Layer, Library};
 use spork_model::analysis::{SourceAnalysis, sha256_of};
-use spork_model::job::{JobMeta, SourceDoc, SourceStatus};
+use spork_model::job::{JobMeta, SecretRef, SourceDoc, SourceStatus};
 use spork_model::library::{JobTemplate, TemplateParameter};
 use spork_model::{
     AssetId, AssetKind, EntityPath, IdGen, Job, PropertyPath, RenderContext, validate,
@@ -44,6 +44,7 @@ use crate::rpc::{
     AssetInfo, DocumentInfo, Event, LibraryLayer, Request, Response, RpcError, Slice, SliceData,
     SourceCheck, TemplateInfo,
 };
+use crate::secrets::{Remember, Secret, SecretStore, keyring_ref};
 use crate::settings::{SETTINGS_FILE, Settings, SettingsStore};
 use crate::tasks::{
     Cancel, ExportJob, ExportKind, Exported, TaskId, TaskInfo, TaskOutcome, TaskSpec, Throttle,
@@ -97,6 +98,10 @@ pub struct Session {
     task_updates: (Sender<TaskUpdate>, Receiver<TaskUpdate>),
     task_waker: Option<TaskWaker>,
     records: BTreeMap<DocId, Arc<DataSet>>,
+    /// Passwords of protected sources that were entered for the session (plan 4.9). They
+    /// are never part of a job, an event, a log or a diagnostic package.
+    secrets: BTreeMap<(DocId, SourceId), Secret>,
+    secret_store: Option<Arc<dyn SecretStore>>,
 }
 
 /// Called from a task's thread when it has news for the session thread.
@@ -182,6 +187,8 @@ impl Session {
             task_updates: mpsc::channel(),
             task_waker: None,
             records: BTreeMap::new(),
+            secrets: BTreeMap::new(),
+            secret_store: None,
         }
     }
 
@@ -233,6 +240,14 @@ impl Session {
     #[must_use]
     pub fn with_workers(mut self, workers: Arc<dyn Workers>) -> Self {
         self.workers = Some(workers);
+        self
+    }
+
+    /// Uses the key store of the operating system for passwords that are to be remembered
+    /// there (`Remember::Keyring`). Without one, such a request is refused.
+    #[must_use]
+    pub fn with_secret_store(mut self, store: Arc<dyn SecretStore>) -> Self {
+        self.secret_store = Some(store);
         self
     }
 
@@ -532,6 +547,7 @@ impl Session {
                 self.docs.remove(&doc);
                 self.engines.remove(&doc);
                 self.records.remove(&doc);
+                self.secrets.retain(|(d, _), _| *d != doc);
                 let tasks: Vec<TaskId> = self
                     .tasks
                     .iter()
@@ -905,21 +921,53 @@ impl Session {
     /// The work of a task, with everything it reads copied now.
     fn work(&mut self, spec: &TaskSpec) -> Result<Work, SessionError> {
         Ok(match spec {
-            TaskSpec::AddSources { files, .. } | TaskSpec::NewFromTemplate { files, .. } => {
-                if let TaskSpec::NewFromTemplate { template, .. } = spec
-                    && self.library.template(template).is_none()
-                {
+            TaskSpec::AddSources {
+                files,
+                passwords,
+                remember,
+                ..
+            } => {
+                self.check_remember(*remember, !passwords.is_empty())?;
+                analyse_files(
+                    self.workers()?,
+                    files.iter().map(PathBuf::from).collect(),
+                    absolute_passwords(passwords),
+                )
+            }
+            TaskSpec::NewFromTemplate {
+                files, template, ..
+            } => {
+                if self.library.template(template).is_none() {
                     return Err(SessionError::NoSuchAsset(template.to_string()));
                 }
-                analyse_files(self.workers()?, files.iter().map(PathBuf::from).collect())
+                analyse_files(
+                    self.workers()?,
+                    files.iter().map(PathBuf::from).collect(),
+                    BTreeMap::new(),
+                )
             }
-            TaskSpec::ReplaceSource { doc, source, file } => {
-                if self.document(*doc)?.job().source(*source).is_none() {
+            TaskSpec::ReplaceSource {
+                doc,
+                source,
+                file,
+                password,
+                remember,
+            } => {
+                self.check_remember(*remember, password.is_some())?;
+                let Some(known) = self.document(*doc)?.job().source(*source) else {
                     return Err(SessionError::Command(CommandError::NotFound(format!(
                         "source {source}"
                     ))));
-                }
-                analyse_files(self.workers()?, vec![PathBuf::from(file)])
+                };
+                // Without a new password, the one held for the source is tried.
+                let password = password
+                    .clone()
+                    .or_else(|| self.stored_password(*doc, known));
+                let file = PathBuf::from(file);
+                let passwords = password
+                    .map(|p| BTreeMap::from([(absolute(&file), p)]))
+                    .unwrap_or_default();
+                analyse_files(self.workers()?, vec![file], passwords)
             }
             TaskSpec::Suggest { doc, request } => {
                 let job = Arc::clone(self.document(*doc)?.job());
@@ -1102,6 +1150,12 @@ impl Session {
         if output.is_none() && job_file.is_none() {
             return Err(SessionError::NoPath);
         }
+        let passwords = document
+            .job()
+            .sources
+            .iter()
+            .filter_map(|source| Some((source.id, self.stored_password(doc, source)?)))
+            .collect();
         Ok(ExportJob {
             kind,
             output: output.map(PathBuf::from),
@@ -1109,7 +1163,61 @@ impl Session {
             // A fresh time for every export (spec 6.3).
             context: (self.context)(),
             language: self.settings.get().language,
+            passwords,
         })
+    }
+
+    /// Refuses to remember in the key store when the program has none.
+    fn check_remember(&self, remember: Remember, has_password: bool) -> Result<(), SessionError> {
+        if has_password && remember == Remember::Keyring && self.secret_store.is_none() {
+            return Err(SessionError::NoSecretStore);
+        }
+        Ok(())
+    }
+
+    /// The password the session or the key store holds for a source of a document.
+    fn stored_password(&self, doc: DocId, source: &SourceDoc) -> Option<Secret> {
+        match source.password.as_ref()? {
+            SecretRef::Session => self.secrets.get(&(doc, source.id)).cloned(),
+            SecretRef::Keyring { service, account } => self
+                .secret_store
+                .as_ref()?
+                .get(service, account)
+                .ok()
+                .flatten(),
+            // Only the hotfolder service reads variables.
+            SecretRef::EnvVar { .. } => None,
+        }
+    }
+
+    /// Keeps a password where `remember` says and names that place for the job.
+    fn keep_password(
+        &mut self,
+        doc: DocId,
+        source: SourceId,
+        sha256: &str,
+        secret: &Secret,
+        remember: Remember,
+    ) -> Result<SecretRef, SessionError> {
+        match remember {
+            Remember::Session => {
+                self.secrets.insert((doc, source), secret.clone());
+                Ok(SecretRef::Session)
+            }
+            Remember::Keyring => {
+                let store = self
+                    .secret_store
+                    .clone()
+                    .ok_or(SessionError::NoSecretStore)?;
+                let entry = keyring_ref(sha256);
+                if let SecretRef::Keyring { service, account } = &entry {
+                    store
+                        .set(service, account, secret)
+                        .map_err(|e| SessionError::SecretStore(e.0))?;
+                }
+                Ok(entry)
+            }
+        }
     }
 
     fn apply_update(&mut self, update: TaskUpdate) {
@@ -1160,7 +1268,18 @@ impl Session {
             result: Some(result),
         };
         Ok(match (spec, result) {
-            (TaskSpec::AddSources { doc, part, at, .. }, TaskResult::Analysed(found)) => {
+            (
+                TaskSpec::AddSources {
+                    doc,
+                    part,
+                    at,
+                    passwords,
+                    remember,
+                    ..
+                },
+                TaskResult::Analysed(found),
+            ) => {
+                let passwords = absolute_passwords(passwords);
                 let mut sources = Vec::new();
                 let mut pages = Vec::new();
                 for (path, analysis) in &found {
@@ -1176,7 +1295,19 @@ impl Session {
                             adjust: PageAdjust::default(),
                         });
                     }
-                    sources.push(source_doc(id, path, analysis));
+                    let mut source = source_doc(id, path, analysis);
+                    if let Some(secret) = passwords.get(path)
+                        && needs_password(analysis)
+                    {
+                        source.password = Some(self.keep_password(
+                            *doc,
+                            id,
+                            &analysis.sha256,
+                            secret,
+                            *remember,
+                        )?);
+                    }
+                    sources.push(source);
                 }
                 for (_, analysis) in found {
                     self.add_analysis(analysis);
@@ -1196,11 +1327,30 @@ impl Session {
                 self.apply_step(*doc, label, commands)?;
                 done(serde_json::json!({ "sources": ids, "pages": count }))
             }
-            (TaskSpec::ReplaceSource { doc, source, .. }, TaskResult::Analysed(mut found)) => {
+            (
+                TaskSpec::ReplaceSource {
+                    doc,
+                    source,
+                    password,
+                    remember,
+                    ..
+                },
+                TaskResult::Analysed(mut found),
+            ) => {
                 let Some((path, analysis)) = found.pop() else {
                     return Err(SessionError::NoSuchAsset(source.to_string()));
                 };
                 let new = source_doc(*source, &path, &analysis);
+                // A password given now is kept as asked; without one, a file that needs a
+                // password keeps the place of the old one and any other file drops it.
+                let kept =
+                    match password {
+                        Some(secret) if needs_password(&analysis) => Some(Some(
+                            self.keep_password(*doc, *source, &analysis.sha256, secret, *remember)?,
+                        )),
+                        _ if needs_password(&analysis) => None,
+                        _ => Some(None),
+                    };
                 self.add_analysis(analysis);
                 let set = |pointer: &str, value: Value| Command::SetProperty {
                     path: PropertyPath {
@@ -1222,6 +1372,13 @@ impl Session {
                         serde_json::to_value(SourceStatus::Ok).unwrap_or_default(),
                     ),
                 ];
+                let mut commands = commands;
+                if let Some(reference) = kept {
+                    commands.push(set(
+                        "/password",
+                        serde_json::to_value(reference).unwrap_or_default(),
+                    ));
+                }
                 self.apply_step(*doc, Label::new("history-replace-source"), commands)?;
                 done(serde_json::json!({ "source": source, "pages": new.page_count }))
             }
@@ -2074,8 +2231,35 @@ fn template_of(
 /// Most records of one `records` slice (spec 5.2).
 const MAX_RECORDS: u32 = 1_000;
 
-/// Analyses files one after another; progress counts files, 1,000 steps each.
-fn analyse_files(workers: Arc<dyn Workers>, files: Vec<PathBuf>) -> Work {
+/// A path made absolute, as the analysis names the files it reads.
+fn absolute(path: &Path) -> PathBuf {
+    std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// Passwords by file path as given, by absolute path.
+fn absolute_passwords(passwords: &BTreeMap<String, Secret>) -> BTreeMap<PathBuf, Secret> {
+    passwords
+        .iter()
+        .map(|(file, secret)| (absolute(Path::new(file)), secret.clone()))
+        .collect()
+}
+
+/// Whether opening the file needed a password; only then the session keeps one.
+fn needs_password(analysis: &SourceAnalysis) -> bool {
+    analysis
+        .report
+        .encryption
+        .as_ref()
+        .is_some_and(|e| e.user_password)
+}
+
+/// Analyses files one after another; progress counts files, 1,000 steps each. A file with an
+/// entry in `passwords` (by absolute path) is opened with it.
+fn analyse_files(
+    workers: Arc<dyn Workers>,
+    files: Vec<PathBuf>,
+    passwords: BTreeMap<PathBuf, Secret>,
+) -> Work {
     Box::new(move |progress, cancel| {
         let total = files.len() as u64 * 1_000;
         let mut found = Vec::new();
@@ -2083,10 +2267,11 @@ fn analyse_files(workers: Arc<dyn Workers>, files: Vec<PathBuf>) -> Work {
             if cancel.is_cancelled() {
                 return Err(task_error("cancelled", "cancelled"));
             }
-            let file = std::path::absolute(&file).unwrap_or(file);
+            let file = absolute(&file);
             let base = i as u64 * 1_000;
             progress(base, total, "task-step-analyze");
-            let analysis = workers.analyze(&file, None, &mut |done, all| {
+            let password = passwords.get(&file);
+            let analysis = workers.analyze(&file, password, None, &mut |done, all| {
                 let part = (done.min(all) * 1_000).checked_div(all).unwrap_or(0);
                 progress(base + part, total, "task-step-analyze");
             })?;
@@ -2238,5 +2423,32 @@ mod tests {
         assert_eq!(made.name, "Mein Auftrag");
         assert_eq!(made.customer, "Aus dem Parameter");
         assert_eq!(made.tags, ["eilig"]);
+    }
+
+    #[test]
+    fn closing_a_document_forgets_its_session_passwords_and_only_those() {
+        let mut s = Session::new(Arc::new(Library::builtin()), Identity::default());
+        let mut open = |s: &mut Session| {
+            let Response::Opened { doc, .. } = s
+                .handle(Request::New {
+                    name: String::new(),
+                })
+                .unwrap()
+            else {
+                panic!("not opened");
+            };
+            doc
+        };
+        let (a, b) = (open(&mut s), open(&mut s));
+        let source = SourceId(Uuid::from_u128(1));
+        s.secrets.insert((a, source), Secret::new("eins"));
+        s.secrets.insert((b, source), Secret::new("zwei"));
+        s.handle(Request::Close {
+            doc: a,
+            discard: true,
+        })
+        .unwrap();
+        assert_eq!(s.secrets.len(), 1);
+        assert_eq!(s.secrets[&(b, source)].expose(), "zwei");
     }
 }

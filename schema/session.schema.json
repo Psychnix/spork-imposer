@@ -9375,6 +9375,21 @@
         }
       ]
     },
+    "Remember": {
+      "description": "Where the session keeps a password it was given.",
+      "oneOf": [
+        {
+          "const": "session",
+          "description": "Until the document is closed; the job names `SecretRef::Session`.",
+          "type": "string"
+        },
+        {
+          "const": "keyring",
+          "description": "In the key store of the operating system; the job names `SecretRef::Keyring`. Needs a\n[`SecretStore`] (`Session::with_secret_store`).",
+          "type": "string"
+        }
+      ]
+    },
     "RepeatRule": {
       "description": "How often a mark is placed.",
       "oneOf": [
@@ -11375,6 +11390,10 @@
           "type": "object"
         }
       ]
+    },
+    "Secret": {
+      "description": "A password. `Debug` shows `Secret(***)`; the text is read with [`Secret::expose`] where a\nworker needs it.",
+      "type": "string"
     },
     "SecretRef": {
       "description": "Where a password is kept.",
@@ -14810,6 +14829,17 @@
                 }
               ],
               "description": "Part for the pages; when missing the pages only join the pool of the job and no\nlayout places them."
+            },
+            "passwords": {
+              "additionalProperties": {
+                "$ref": "#/$defs/Secret"
+              },
+              "description": "Passwords of protected files, by the path as given in `files`. A password the\nfile does not need is dropped; the job never holds one (plan 4.9).",
+              "type": "object"
+            },
+            "remember": {
+              "$ref": "#/$defs/Remember",
+              "description": "Where the session keeps the passwords."
             }
           },
           "required": [
@@ -14834,6 +14864,21 @@
             "kind": {
               "const": "replace_source",
               "type": "string"
+            },
+            "password": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Secret"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Password of the new file; when missing, the one the session or the key store\nholds for the source is used."
+            },
+            "remember": {
+              "$ref": "#/$defs/Remember",
+              "description": "Where the session keeps the password."
             },
             "source": {
               "$ref": "#/$defs/SourceId",

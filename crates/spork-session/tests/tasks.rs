@@ -22,8 +22,8 @@ use spork_model::suggest::SuggestRequest;
 use spork_model::{Job, RenderContext};
 use spork_session::{
     Cancel, Command, DocId, Event, ExportJob, ExportKind, Exported, Identity, Message, Proof,
-    Request, Response, RpcError, Session, SessionClient, SessionHandle, Slice, SliceData, TaskId,
-    TaskOutcome, TaskSpec, Workers, task_error,
+    Request, Response, RpcError, Secret, Session, SessionClient, SessionHandle, Slice, SliceData,
+    TaskId, TaskOutcome, TaskSpec, Workers, task_error,
 };
 
 /// Workers that know a few files by name and write nothing.
@@ -53,6 +53,7 @@ impl Workers for Fake {
     fn analyze(
         &self,
         file: &Path,
+        _password: Option<&Secret>,
         _fallback_dpi: Option<u32>,
         progress: &mut dyn FnMut(u64, u64),
     ) -> Result<SourceAnalysis, RpcError> {
@@ -173,6 +174,8 @@ fn adding_sources_is_one_step_of_the_history() {
             files: vec!["in/a.pdf".into(), "in/b.pdf".into()],
             part: Some(part_id()),
             at: None,
+            passwords: Default::default(),
+            remember: Default::default(),
         },
     );
     assert!(s.wait_for_tasks(Duration::from_secs(10)));
@@ -224,6 +227,8 @@ fn a_failed_task_changes_nothing() {
             files: vec!["a.pdf".into(), "locked.pdf".into()],
             part: None,
             at: None,
+            passwords: Default::default(),
+            remember: Default::default(),
         },
     );
     assert!(s.wait_for_tasks(Duration::from_secs(10)));
@@ -249,6 +254,8 @@ fn replacing_a_source_keeps_its_id() {
             doc,
             source,
             file: "b.pdf".into(),
+            password: None,
+            remember: Default::default(),
         },
     );
     assert!(s.wait_for_tasks(Duration::from_secs(10)));
@@ -391,6 +398,8 @@ fn tasks_that_read_files_need_workers() {
                 files: vec!["a.pdf".into()],
                 part: None,
                 at: None,
+                passwords: Default::default(),
+                remember: Default::default(),
             }),
         })
         .unwrap_err();
@@ -651,6 +660,8 @@ fn the_session_thread_reports_tasks_without_being_asked() {
             files: vec!["a.pdf".into()],
             part: None,
             at: None,
+            passwords: Default::default(),
+            remember: Default::default(),
         }),
     });
     let mut kinds = Vec::new();

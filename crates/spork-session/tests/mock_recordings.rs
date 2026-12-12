@@ -212,6 +212,7 @@ impl Workers for FakeWorkers {
     fn analyze(
         &self,
         file: &Path,
+        _password: Option<&spork_session::Secret>,
         _fallback_dpi: Option<u32>,
         _progress: &mut dyn FnMut(u64, u64),
     ) -> Result<SourceAnalysis, RpcError> {

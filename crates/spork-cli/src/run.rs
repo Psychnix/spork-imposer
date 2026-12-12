@@ -341,8 +341,20 @@ pub fn apply_profile(job: &mut Job, library: &Library, id: &str) -> Result<(), F
 // ---------------------------------------------------------------------------------------------
 // Sources
 
+/// Reads the password file; `-` reads the standard input, so a program that starts the
+/// command line program can pass passwords without a file.
+///
+/// # Errors
+/// Exit code 2 for a file that cannot be read or a line without a tab.
 pub fn read_passwords(path: &Path) -> Result<BTreeMap<String, String>, Failure> {
-    let text = read_text(path, "password file")?;
+    let text = if path == Path::new("-") {
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut std::io::stdin().lock(), &mut text)
+            .map_err(|e| Failure::input(format!("cannot read the passwords from stdin: {e}")))?;
+        text
+    } else {
+        read_text(path, "password file")?
+    };
     let mut map = BTreeMap::new();
     for line in text.lines().filter(|l| !l.trim().is_empty()) {
         let Some((name, password)) = line.split_once('\t') else {

@@ -10,10 +10,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use spork_library::Library;
+use spork_model::job::SecretRef;
 use spork_model::{AssetId, RenderContext};
 use spork_session::{
-    DataExport, DocId, Event, Identity, ProcessWorkers, Proof, Request, Response, Session, TaskId,
-    TaskOutcome, TaskSpec, Workers,
+    DataExport, DocId, Event, Identity, ProcessWorkers, Proof, Remember, Request, Response, Secret,
+    Session, TaskId, TaskOutcome, TaskSpec, Workers,
 };
 
 fn fixture(name: &str) -> PathBuf {
@@ -99,6 +100,8 @@ fn a_job_from_a_template_is_analysed_and_exported_by_the_workers() {
             files: vec![fixture("a5-bleed3.pdf").display().to_string()],
             part: None,
             at: None,
+            passwords: Default::default(),
+            remember: Default::default(),
         },
     );
     assert!(matches!(added, TaskOutcome::Done { .. }), "{added:?}");
@@ -191,10 +194,125 @@ fn a_missing_file_fails_the_task() {
             files: vec!["/nicht/da.pdf".into()],
             part: None,
             at: None,
+            passwords: Default::default(),
+            remember: Default::default(),
         },
     );
     let TaskOutcome::Failed { error } = failed else {
         panic!("{failed:?}");
     };
     assert_eq!(error.code, "task-failed");
+}
+
+/// A job from a template and an encrypted copy of a fixture with this password.
+fn job_and_locked(s: &mut Session, dir: &Path, password: &str) -> (DocId, String) {
+    let (done, _) = run(
+        s,
+        TaskSpec::NewFromTemplate {
+            template: AssetId::new("template.flat-nup").unwrap(),
+            params: BTreeMap::new(),
+            files: vec![fixture("a5-bleed3.pdf").display().to_string()],
+        },
+    );
+    let TaskOutcome::Done { result, .. } = &done else {
+        panic!("{done:?}");
+    };
+    let doc: DocId = serde_json::from_value(result.as_ref().unwrap()["doc"].clone()).unwrap();
+    let locked = dir.join("gesperrt.pdf");
+    spork_qpdf::write_encrypted_copy(&fixture("a5-bleed3.pdf"), &locked, password, "owner")
+        .expect("encrypt");
+    (doc, locked.display().to_string())
+}
+
+#[test]
+fn an_encrypted_source_is_added_with_its_password_and_exported_with_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = session();
+    let (doc, locked) = job_and_locked(&mut s, dir.path(), "geheim");
+    let spec = |password: Option<&str>| TaskSpec::AddSources {
+        doc,
+        files: vec![locked.clone()],
+        part: None,
+        at: None,
+        passwords: password
+            .map(|p| BTreeMap::from([(locked.clone(), Secret::new(p))]))
+            .unwrap_or_default(),
+        remember: Remember::Session,
+    };
+
+    // Without the password the file is refused; so is a wrong one.
+    for password in [None, Some("falsch")] {
+        let (outcome, _) = run(&mut s, spec(password));
+        let TaskOutcome::Failed { error } = outcome else {
+            panic!("{outcome:?}");
+        };
+        assert_eq!(error.code, "password-required");
+    }
+    let sources = s.document(doc).unwrap().job().sources.len();
+
+    let (added, _) = run(&mut s, spec(Some("geheim")));
+    assert!(matches!(added, TaskOutcome::Done { .. }), "{added:?}");
+    let job = s.document(doc).unwrap().job().as_ref().clone();
+    assert_eq!(job.sources.len(), sources + 1);
+    assert_eq!(
+        job.sources.last().unwrap().password,
+        Some(SecretRef::Session)
+    );
+    assert!(!spork_model::to_file_string(&job).contains("geheim"));
+
+    // The export reads the encrypted source: the program gets the password on its standard
+    // input.
+    let out = tempfile::tempdir().unwrap();
+    let (exported, _) = run(
+        &mut s,
+        TaskSpec::Export {
+            doc,
+            profile: None,
+            dir: Some(out.path().display().to_string()),
+        },
+    );
+    let written = files(&exported);
+    assert!(!written.is_empty());
+    for file in &written {
+        assert!(std::fs::read(file).unwrap().starts_with(b"%PDF-"));
+    }
+    // Nothing of it stays in the folder of the export.
+    for entry in std::fs::read_dir(out.path()).unwrap() {
+        let bytes = std::fs::read(entry.unwrap().path()).unwrap();
+        assert!(!bytes.windows(6).any(|w| w == b"geheim"));
+    }
+}
+
+#[test]
+fn a_password_with_a_line_break_cannot_go_to_the_export_and_is_not_named() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = session();
+    let password = "ein\nzwei";
+    let (doc, locked) = job_and_locked(&mut s, dir.path(), password);
+    let (added, _) = run(
+        &mut s,
+        TaskSpec::AddSources {
+            doc,
+            files: vec![locked.clone()],
+            part: None,
+            at: None,
+            passwords: BTreeMap::from([(locked, Secret::new(password))]),
+            remember: Remember::Session,
+        },
+    );
+    assert!(matches!(added, TaskOutcome::Done { .. }), "{added:?}");
+    let out = tempfile::tempdir().unwrap();
+    let (exported, _) = run(
+        &mut s,
+        TaskSpec::Export {
+            doc,
+            profile: None,
+            dir: Some(out.path().display().to_string()),
+        },
+    );
+    let TaskOutcome::Failed { error } = exported else {
+        panic!("{exported:?}");
+    };
+    assert_eq!(error.code, "task-failed");
+    assert!(!error.message.contains("zwei"), "{}", error.message);
 }

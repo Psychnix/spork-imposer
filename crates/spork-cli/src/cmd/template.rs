@@ -46,7 +46,7 @@ pub struct ApplyArgs {
     /// Output profile (library id) to take the output settings from.
     #[arg(long, value_name = "ID")]
     pub profile: Option<String>,
-    /// File with lines `<file name><TAB><password>` for encrypted inputs.
+    /// File with lines `<file name><TAB><password>` for encrypted inputs; `-` reads the lines from the standard input.
     #[arg(long = "password-file", value_name = "FILE")]
     pub password_file: Option<PathBuf>,
 }

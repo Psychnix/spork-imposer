@@ -22,6 +22,7 @@ mod output;
 mod pointer;
 mod rpc;
 mod schema;
+mod secrets;
 mod session;
 mod settings;
 mod tasks;
@@ -44,6 +45,7 @@ pub use rpc::{
     SourceCheck, TemplateInfo,
 };
 pub use schema::session_schema;
+pub use secrets::{KEYRING_SERVICE, Remember, Secret, SecretError, SecretStore, keyring_ref};
 pub use session::{ContextSource, Identity, InteractiveIdGen, Session, TaskWaker};
 pub use settings::{
     Accent, Accents, Density, Keymap, Language, RECENT_FILES, RulerBox, RulerCorner, RulerOrigin,

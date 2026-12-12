@@ -60,7 +60,7 @@ pub struct ImposeArgs {
     /// Data file (CSV or spreadsheet) for variable data; replaces the data of the job.
     #[arg(long, value_name = "FILE")]
     pub data: Option<PathBuf>,
-    /// File with lines `<file name><TAB><password>` for encrypted sources.
+    /// File with lines `<file name><TAB><password>` for encrypted sources; `-` reads the lines from the standard input.
     #[arg(long = "password-file", value_name = "FILE")]
     pub password_file: Option<PathBuf>,
     /// What to do with output files that exist (default: the setting of the job).
@@ -91,7 +91,7 @@ pub struct ExportDataArgs {
     /// Data file for variable data.
     #[arg(long, value_name = "FILE")]
     pub data: Option<PathBuf>,
-    /// File with lines `<file name><TAB><password>` for encrypted sources.
+    /// File with lines `<file name><TAB><password>` for encrypted sources; `-` reads the lines from the standard input.
     #[arg(long = "password-file", value_name = "FILE")]
     pub password_file: Option<PathBuf>,
 }
