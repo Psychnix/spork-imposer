@@ -36,7 +36,7 @@ Fehlt eine Anfrage, zeigt das Panel die Stelle ausgegraut mit Tooltip `ui-not-av
 | L7 | `files.md` A5 (`import_asset`, `export_asset`), A6/A7 (Quellen suchen, neu verknüpfen) | 2.4, 7.6 | Session, M11 |
 | L8 | Ausschnitt `analysis { source }` | 2, 3, 5.3, 11 | Session, M8 |
 | L10 | `locate_pages { doc, pages }` | Badge „in Layout X“, Sprung zur Seite (3, 8.4) | Session, M8 |
-| PC1 | Befehl `split_layout_by_size { layout }` über `spork_engine::sizes::split_by_size`: ersetzt das Layout durch je eines je Endformat (Regel `page_size`, Toleranz 1 mm), Verlaufstext `history-split-by-size` | Beheben `I_MIXED_PAGE_SIZES` (8.5), 5.4 | Session, M9 |
+| PC1 | Anfrage `split_layout_by_size { doc, layout, if_revision? }` (`session-rpc.md` 4.2a) über `spork_engine::sizes::split_by_size`: ersetzt das Layout durch je eines je Endformat (Regel `page_size`, Toleranz 0,5 mm wie in der Engine), Verlaufstext `history-split-by-size`; eine Anfrage statt eines Befehls, weil die Gruppen die Analysen der Quellen brauchen | Beheben `I_MIXED_PAGE_SIZES` (8.5), 5.4 | Session, M9 |
 | PC2 | Einstellungsfeld `favorite_assets: Vec<AssetRef>` | Favoriten (7) | Session, M9 |
 | PC3 | Passwort einer geschützten Quelle: `add_sources`/`replace_source` nehmen je Datei `password?`; die Session merkt es als `SecretRef::Session` oder auf Wunsch im Schlüsselbund (`SecretRef::Keyring`), nie im Auftrag, Log oder Diagnosepaket | `E_SOURCE_ENCRYPTED`, `password-required` (2.4) | Session, M9 |
 | PC4 | `HitOptions.locked: BTreeSet<ItemId>` im Treffertest | Sperre (6.4) | `spork-canvas`, M9 |

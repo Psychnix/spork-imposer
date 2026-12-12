@@ -10046,6 +10046,46 @@
           "type": "object"
         },
         {
+          "description": "Replaces a layout by one layout per trimmed size of its pages, in one step of the history\n(`panels-core` 1.3 PC1): the first keeps the layout's identity and place, the others\nfollow right behind it. Each takes the pages of its size by a `page_size` rule. Fails\nwith `nothing-to-split` when the pages have a single size.",
+          "properties": {
+            "method": {
+              "const": "split_layout_by_size",
+              "type": "string"
+            },
+            "params": {
+              "properties": {
+                "doc": {
+                  "$ref": "#/$defs/DocId",
+                  "description": "Document."
+                },
+                "if_revision": {
+                  "description": "Fails with `stale` unless the document is at this revision.",
+                  "format": "uint64",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "layout": {
+                  "$ref": "#/$defs/LayoutId",
+                  "description": "Layout."
+                }
+              },
+              "required": [
+                "doc",
+                "layout"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Asks where logical pages sit on the sheets (spec 5.2): one request for all pages in\nview. Pages that no layout places get an empty list.",
           "properties": {
             "method": {

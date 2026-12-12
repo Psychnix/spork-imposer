@@ -164,6 +164,19 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         if_revision: Option<u64>,
     },
+    /// Replaces a layout by one layout per trimmed size of its pages, in one step of the history
+    /// (`panels-core` 1.3 PC1): the first keeps the layout's identity and place, the others
+    /// follow right behind it. Each takes the pages of its size by a `page_size` rule. Fails
+    /// with `nothing-to-split` when the pages have a single size.
+    SplitLayoutBySize {
+        /// Document.
+        doc: DocId,
+        /// Layout.
+        layout: LayoutId,
+        /// Fails with `stale` unless the document is at this revision.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        if_revision: Option<u64>,
+    },
     /// Asks where logical pages sit on the sheets (spec 5.2): one request for all pages in
     /// view. Pages that no layout places get an empty list.
     LocatePages {

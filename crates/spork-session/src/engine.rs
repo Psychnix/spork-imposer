@@ -16,8 +16,8 @@ use spork_library::{Library, embed_snapshots};
 use spork_model::analysis::{CheckOptions, SourceAnalysis, SourceMeta};
 use spork_model::layout::{SlotKey, WorkStyle};
 use spork_model::{
-    ImposedSheet, Issue, IssueLoc, Job, LayoutId, PageId, PartId, RenderContext, Severity,
-    SheetKey, SourceId,
+    IdGen, ImposedSheet, Issue, IssueLoc, Job, Layout, LayoutId, PageId, PartId, RenderContext,
+    Severity, SheetKey, SourceId,
 };
 
 use crate::analysis::AnalysisCache;
@@ -354,6 +354,42 @@ impl EngineState {
             })
             .nth(usize::try_from(index).ok()?)?;
         plan.sheet(at).map(|(sheet, _)| sheet)
+    }
+
+    /// The layouts `layout` splits into when its pages are grouped by trimmed size
+    /// (`spork_engine::sizes::split_by_size`), or `None` when it has a single size or is
+    /// missing. The first keeps the identity of `layout`.
+    pub fn split_by_size(
+        &self,
+        job: &Job,
+        library: &Library,
+        analyses: &mut AnalysisCache,
+        records: Option<Arc<dyn Records>>,
+        layout: LayoutId,
+        ids: &mut (dyn IdGen + Send),
+    ) -> Option<Vec<Layout>> {
+        struct Ids<'a>(&'a mut (dyn IdGen + Send));
+        impl IdGen for Ids<'_> {
+            fn next_uuid(&mut self) -> uuid::Uuid {
+                self.0.next_uuid()
+            }
+        }
+        let Prepared {
+            embedded, metas, ..
+        } = prepare(job, library, analyses);
+        spork_engine::sizes::split_by_size(
+            &Input {
+                job: &embedded,
+                sources: &metas,
+                library: &embedded.overrides,
+                context: &self.context,
+                measure: Arc::new(MonoMeasure),
+                mark_files: &BTreeMap::new(),
+                records,
+            },
+            layout,
+            &mut Ids(ids),
+        )
     }
 
     /// Computes the result of `job` at `revision` if it is not current. Returns the layouts

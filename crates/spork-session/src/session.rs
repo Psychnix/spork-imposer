@@ -639,6 +639,14 @@ impl Session {
                     assign::swap_slots(job, layout, sheet, a, b)
                 })?
             }
+            Request::SplitLayoutBySize {
+                doc,
+                layout,
+                if_revision,
+            } => {
+                self.check_revision(doc, if_revision)?;
+                self.split_layout_by_size(doc, layout)?
+            }
             Request::LocatePages { doc, pages } => {
                 let revision = self.document(doc)?.revision();
                 self.ensure(doc);
@@ -1304,6 +1312,61 @@ impl Session {
 
     /// Plans an action on one sheet from the engine result and applies its commands as one
     /// step of the history. With nothing to change, the revision stays.
+    /// Replaces `layout` by one layout per trimmed size of its pages (PC1), as one step.
+    fn split_layout_by_size(
+        &mut self,
+        doc: DocId,
+        layout: LayoutId,
+    ) -> Result<Response, SessionError> {
+        let old = Arc::clone(self.document(doc)?.job());
+        let at = old
+            .layouts
+            .iter()
+            .position(|l| l.id == layout)
+            .ok_or_else(|| CommandError::NotFound(format!("layout {layout}")))?;
+        self.ensure(doc);
+        let split = {
+            let engine = self
+                .engines
+                .get(&doc)
+                .ok_or(SessionError::NoSuchDocument(doc))?;
+            engine.split_by_size(
+                &old,
+                &self.library,
+                &mut self.analyses,
+                self.records
+                    .get(&doc)
+                    .map(|r| Arc::clone(r) as Arc<dyn Records>),
+                layout,
+                &mut *self.ids,
+            )
+        }
+        .ok_or(SessionError::NothingToSplit(layout))?;
+        let document = self.document_mut(doc)?;
+        document.begin_tx(Some(Label::new("history-split-by-size")))?;
+        let mut commands = vec![Command::RemoveLayout { id: layout }];
+        commands.extend(
+            split
+                .into_iter()
+                .zip(0u32..)
+                .map(|(l, i)| Command::AddLayout {
+                    layout: Box::new(l),
+                    at: u32::try_from(at).ok().map(|at| at + i),
+                }),
+        );
+        for command in commands {
+            if let Err(e) = document.dispatch(command) {
+                let _ = document.cancel_tx();
+                return Err(e);
+            }
+        }
+        document.commit_tx()?;
+        let changes = Changes::between(&old, document.job());
+        Ok(Response::Done {
+            revision: self.changed(doc, Some(changes))?,
+        })
+    }
+
     fn plan_and_apply(
         &mut self,
         doc: DocId,
