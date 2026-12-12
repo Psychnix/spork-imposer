@@ -704,6 +704,33 @@ fn the_hand_pans_and_sends_nothing() {
 }
 
 #[test]
+fn moves_that_arrive_in_one_frame_pan_as_far_as_the_same_moves_in_separate_frames() {
+    // A fast pointer delivers several moves per frame; each one adds its own step to the view.
+    let pan_after = |one_frame: bool| {
+        let (mut h, probe) = shown("manual-free");
+        use_tool(&mut h, &probe, spork_session::Tool::Hand);
+        let from = centre_of_slot(&h, 0);
+        press(&mut h, from, Modifiers::NONE);
+        let (a, b) = (from + egui::vec2(8.0, 3.0), from + egui::vec2(16.0, 6.0));
+        if one_frame {
+            // `step` runs one frame per queued event; these two belong to the same frame.
+            h.input_mut().events.push(Event::PointerMoved(a));
+            h.input_mut().events.push(Event::PointerMoved(b));
+            h.step();
+        } else {
+            drag_to(&mut h, a, Modifiers::NONE);
+            drag_to(&mut h, b, Modifiers::NONE);
+        }
+        let pan = canvas(&h).viewport.expect("a viewport").pan;
+        release(&mut h, b, Modifiers::NONE);
+        pan
+    };
+    let separate = pan_after(false);
+    let together = pan_after(true);
+    assert_eq!(together, separate);
+}
+
+#[test]
 fn the_space_bar_is_the_hand_for_one_gesture_whatever_the_tool() {
     let (mut h, probe) = shown("manual-free");
     let before = canvas(&h).viewport.expect("a viewport");

@@ -350,7 +350,16 @@ impl Driver {
                 out.extend(self.gesture.cancel(ctx));
             }
         }
+        // The view a step of the gesture changed (the hand moves it) is the one the next event of
+        // the same frame works from: a pointer that reports several moves per frame pans by all
+        // of them, not by the last one.
+        let mut view = *ctx.viewport;
         for event in &input.pointer {
+            let ctx = &Context {
+                viewport: &view,
+                ..*ctx
+            };
+            let first = out.len();
             match *event {
                 Pointer::Press(at, button) => {
                     self.started_with = Some(ctx.tool);
@@ -395,7 +404,17 @@ impl Driver {
                 }
                 Pointer::Move(_) | Pointer::Release(_) => {}
             }
+            if let Some(v) = out[first..].iter().rev().find_map(|effect| match effect {
+                Effect::Viewport(v) => Some(*v),
+                _ => None,
+            }) {
+                view = v;
+            }
         }
+        let ctx = &Context {
+            viewport: &view,
+            ..*ctx
+        };
         if input.escape {
             self.click = None;
             out.extend(self.gesture.key(ctx, Key::Escape, input.mods));
