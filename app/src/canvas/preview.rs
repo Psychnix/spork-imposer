@@ -310,6 +310,23 @@ fn page_of(side: Side) -> u32 {
     u32::from(side == Side::Back)
 }
 
+/// The shape of the pages as the worker reported it, asked for a page that is on the screen:
+/// the sides of a sheet have one size, but only a page that was rendered is known, and with the
+/// back alone on the screen that is the back and not the front. `known` answers for the page of
+/// the file with that number.
+fn shape_of(
+    mode: SideMode,
+    sides: u32,
+    known: impl Fn(u32) -> Option<(u32, u32)>,
+) -> Option<(u32, u32)> {
+    let (front, back) = (page_of(Side::Front), page_of(Side::Back));
+    match (mode, sides > 1) {
+        (SideMode::Back, true) => known(back),
+        (SideMode::SideBySide | SideMode::SeeThrough, true) => known(front).or_else(|| known(back)),
+        _ => known(front),
+    }
+}
+
 /// Draws the output preview into `full` and returns what the status bar shows.
 pub fn show(
     ui: &mut Ui,
@@ -366,9 +383,17 @@ fn pages(
             size_pt,
         })
     };
-    let guess = info(0, (paper.width() as f32, paper.height() as f32));
-    let shape = surface::tiles(&mut canvas.tiles, ui.ctx(), env.render, env.settings)
-        .and_then(|service| service.page_shape(&guess));
+    let mode = match canvas.view.pair.side_mode(env.view.active_side) {
+        SideMode::SeeThrough => SideMode::SideBySide,
+        other => other,
+    };
+    let guess = (paper.width() as f32, paper.height() as f32);
+    let shape =
+        surface::tiles(&mut canvas.tiles, ui.ctx(), env.render, env.settings).and_then(|service| {
+            shape_of(mode, output.want.sides, |index| {
+                service.page_shape(&info(index, guess))
+            })
+        });
     let (width, height) = match shape {
         Some((w, h)) if w >= h => (longest, longest * f64::from(h) / f64::from(w)),
         Some((w, h)) => (longest * f64::from(w) / f64::from(h), longest),
@@ -377,10 +402,6 @@ fn pages(
     let page = Rect::new(0.0, 0.0, width, height);
     let size_pt = (width as f32, height as f32);
 
-    let mode = match canvas.view.pair.side_mode(env.view.active_side) {
-        SideMode::SeeThrough => SideMode::SideBySide,
-        other => other,
-    };
     let arrangement = Arrangement::new(
         page,
         loaded.sheet.work_style,
@@ -644,6 +665,23 @@ mod tests {
         assert!(state.is_running());
         state.drive(Some(want(1, 5)), |_| Some(done("/tmp/b/2.pdf")));
         assert!(!state.is_running());
+    }
+
+    #[test]
+    fn the_shape_is_asked_for_the_page_that_is_on_the_screen() {
+        // Only page `n` of the file has been rendered.
+        let only = |n: u32| move |index: u32| (index == n).then_some((300, 200));
+        // The back alone: its shape is known once the back is rendered, whatever the front did.
+        assert_eq!(shape_of(SideMode::Back, 2, only(1)), Some((300, 200)));
+        assert_eq!(shape_of(SideMode::Back, 2, only(0)), None);
+        // The front alone, and a sheet with a front only.
+        assert_eq!(shape_of(SideMode::Front, 2, only(0)), Some((300, 200)));
+        assert_eq!(shape_of(SideMode::Front, 2, only(1)), None);
+        assert_eq!(shape_of(SideMode::Back, 1, only(0)), Some((300, 200)));
+        // Both: either one tells.
+        assert_eq!(shape_of(SideMode::SideBySide, 2, only(0)), Some((300, 200)));
+        assert_eq!(shape_of(SideMode::SideBySide, 2, only(1)), Some((300, 200)));
+        assert_eq!(shape_of(SideMode::SideBySide, 2, |_| None), None);
     }
 
     #[test]

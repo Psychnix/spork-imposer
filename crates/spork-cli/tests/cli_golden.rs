@@ -516,6 +516,72 @@ fn impose_sheet_counts_the_sheets_of_the_job_whatever_the_order_in_the_files() {
     assert_eq!(without_ids(&ascending), without_ids(&descending));
 }
 
+#[test]
+fn impose_sheet_is_one_pdf_with_the_front_first_whatever_the_split_and_the_order() {
+    let Some(source) = fixture("book-1024.pdf") else {
+        return;
+    };
+    let dir = temp_dir("impose-sheet-split");
+    fs::copy(source, dir.join("src.pdf")).expect("copy the source");
+    let made = run_in(
+        &dir,
+        &[
+            "template",
+            "apply",
+            "template.booklet-saddle",
+            "src.pdf",
+            "-o",
+            "job.spork",
+        ],
+    );
+    assert!(made.status.success(), "{made:?}");
+
+    // Every PDF a preview of sheet 2 writes, by name.
+    let preview = |folder: &str| {
+        let out = run_in(&dir, &["impose", "job.spork", "--sheet", "2", "-o", folder]);
+        assert!(out.status.success(), "{out:?}");
+        let mut files: Vec<_> = fs::read_dir(dir.join(folder))
+            .expect("the output folder")
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().is_some_and(|e| e == "pdf"))
+            .collect();
+        files.sort();
+        files
+            .iter()
+            .map(|file| without_ids(&fs::read(file).expect("read the PDF")))
+            .collect::<Vec<_>>()
+    };
+    let plain = preview("plain/");
+    assert_eq!(plain.len(), 1);
+
+    // The preview of a sheet is the one file the session hands to the window, front and back
+    // in this order: the split and the order of the files of the job do not touch it.
+    let text = fs::read_to_string(dir.join("job.spork")).expect("read the job");
+    assert_eq!(text.matches("\"output\": {").count(), 1);
+    assert_eq!(text.matches("\"split\": \"single\"").count(), 1);
+    assert!(
+        !text.contains("\"sheet_order\""),
+        "the job sets no order yet"
+    );
+    for (n, (from, to)) in [
+        ("\"split\": \"single\"", "\"split\": \"per_side\""),
+        ("\"split\": \"single\"", "\"split\": \"fronts_and_backs\""),
+        (
+            "\"output\": {",
+            "\"output\": {\n    \"sheet_order\": \"backs_first\",",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        fs::write(dir.join("job.spork"), text.replace(from, to)).expect("write the job");
+        let found = preview(&format!("out-{n}/"));
+        assert_eq!(found.len(), 1, "{to}: {} PDFs", found.len());
+        assert!(found[0] == plain[0], "{to}: not the same bytes");
+    }
+}
+
 /// A PDF with the identifiers blanked that follow from the job (the document and instance
 /// ids of the metadata and the trailer id); the lengths stay, so the offsets stay.
 fn without_ids(pdf: &[u8]) -> Vec<u8> {
