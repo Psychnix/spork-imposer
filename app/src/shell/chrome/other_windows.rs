@@ -420,7 +420,28 @@ impl Shell {
             })
             .cloned()
             .collect();
-        self.canvases.retain(|key, _| kept.contains(key));
+        let gone: Vec<_> = self
+            .canvases
+            .keys()
+            .filter(|key| !kept.contains(key))
+            .cloned()
+            .collect();
+        for key in gone {
+            let Some(mut canvas) = self.canvases.remove(&key) else {
+                continue;
+            };
+            // A gesture of a window that is closed while the document stays open ends its
+            // transaction: the session would keep it open (no save, no undo) for good. A
+            // document that is gone took its transactions with it.
+            if docs.contains(&key.1) {
+                let mut asks = crate::canvas::Asks::default();
+                canvas.gestures.abandon(key.1, &mut asks);
+                self.send_asks(asks);
+                if !canvas.gestures.is_settled() {
+                    self.retired.push(std::mem::take(&mut canvas.gestures));
+                }
+            }
+        }
     }
 
     /// The palette and the popover go back to the main window when the window they were shown in

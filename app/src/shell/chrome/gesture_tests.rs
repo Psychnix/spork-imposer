@@ -892,6 +892,39 @@ fn a_drag_whose_begin_is_not_answered_yet_is_cancelled_when_the_view_leaves_the_
 }
 
 #[test]
+fn closing_the_window_of_a_drag_cancels_its_transaction() {
+    // The canvas of a window that is closed goes with it; what its gesture holds open must not.
+    // `unanswered`: the begin of the drag has not been answered when the window closes.
+    for unanswered in [false, true] {
+        let (mut h, probe) = shown("manual-free");
+        let from = centre_of_slot(&h, 0);
+        press(&mut h, from, Modifiers::NONE);
+        if unanswered {
+            h.event(Event::PointerMoved(from + egui::vec2(20.0, 0.0)));
+            h.step();
+        } else {
+            drag_to(&mut h, from + egui::vec2(20.0, 0.0), Modifiers::NONE);
+            drag_to(&mut h, from + egui::vec2(40.0, 0.0), Modifiers::NONE);
+            h.run_steps(2);
+        }
+        assert!(steps(&probe).contains(&"begin"), "{:?}", steps(&probe));
+        // The canvas of the drag is the one of a window that is not there any more.
+        let shell = h.state_mut();
+        let canvas = shell.canvases.remove(&(None, DocId(1))).expect("a canvas");
+        let gone = Key::Second {
+            doc: DocId(1),
+            number: 2,
+        };
+        shell.canvases.insert((Some(gone), DocId(1)), canvas);
+        shell.prune_canvases();
+        h.run_steps(3);
+        let sent = steps(&probe);
+        assert_eq!(sent.last(), Some(&"cancel"), "{unanswered}: {sent:?}");
+        assert!(!sent.contains(&"commit"), "{unanswered}: {sent:?}");
+    }
+}
+
+#[test]
 fn choosing_from_a_list_that_lies_over_the_sheet_places_nothing() {
     use egui_kittest::kittest::NodeT;
     let (mut h, probe) = shown("manual-free");

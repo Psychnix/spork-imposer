@@ -556,6 +556,12 @@ impl Driver {
         }
     }
 
+    /// Whether nothing waits for the answer to a `begin_tx` any more: no request is held back.
+    #[must_use]
+    pub fn is_settled(&self) -> bool {
+        !self.awaiting_begin && self.held.is_empty()
+    }
+
     /// Takes in the answers to the requests of a gesture while the sheet does not run the
     /// gestures (another view mode): what waited for the begin of a transaction goes out, so the
     /// transaction is closed or cancelled and not left open until the sheet comes back. Nothing

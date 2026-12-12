@@ -398,6 +398,10 @@ pub struct Shell {
     /// The canvas of each window and document (spec `canvas.md` 12): the main window has the
     /// key `None`.
     canvases: HashMap<(Option<Key>, DocId), Canvas>,
+    /// The gestures of canvases that were dropped (their window closed) while they held a
+    /// transaction open or waited for the answer to its begin: they stay until the session has
+    /// answered and what they held back (the cancel) is sent.
+    retired: Vec<canvas::gestures::Driver>,
     /// The tile service of the application: workers and disk cache.
     render: Render,
     /// Colours of the overlays.
@@ -460,6 +464,7 @@ impl Shell {
             window_tab: HashMap::new(),
             focus: Focus::Canvas,
             canvases: HashMap::new(),
+            retired: Vec::new(),
             render: Render {
                 backend: None,
                 cache_dir: std::env::temp_dir().join("spork-imposer"),
@@ -622,6 +627,7 @@ impl Shell {
         let ctx = ui.ctx().clone();
         let now = Instant::now();
         self.connection.pump(now);
+        self.settle_retired();
         design::sync(&ctx, &self.connection.state().settings);
         self.follow_settings();
         self.follow_documents();
@@ -1052,21 +1058,50 @@ impl Shell {
         }
     }
 
+    /// Sends a request of a gesture; the answer goes back to the gesture.
+    fn send_tracked(&mut self, tracked: canvas::gestures::Tracked) {
+        let canvas::gestures::Tracked { request, refusals } = tracked;
+        let sent = request.clone();
+        self.connection
+            .request(request, move |_, result| match result {
+                Ok(_) => refusals.accept(&sent),
+                Err(error) => refusals.push(sent, error),
+            });
+    }
+
+    /// Takes the answers in for the gestures of dropped canvases and sends what they held back;
+    /// a gesture that has nothing left to wait for is forgotten.
+    fn settle_retired(&mut self) {
+        if self.retired.is_empty() {
+            return;
+        }
+        let mut asks = canvas::Asks::default();
+        let mut retired = std::mem::take(&mut self.retired);
+        retired.retain_mut(|driver| {
+            driver.drain(&mut asks);
+            !driver.is_settled()
+        });
+        self.retired = retired;
+        self.send_asks(asks);
+    }
+
+    /// Sends the requests of a gesture that no frame is running.
+    fn send_asks(&mut self, asks: canvas::Asks) {
+        for request in asks.requests {
+            self.connection.send(request);
+        }
+        for tracked in asks.tracked {
+            self.send_tracked(tracked);
+        }
+    }
+
     fn apply(&mut self, ctx: &Context, item: Out, facts: &Facts) {
         match item {
             Out::Run(call) => self.run_with(ctx, &call, facts),
             Out::Request(request) => {
                 self.connection.send(*request);
             }
-            Out::Tracked(tracked) => {
-                let canvas::gestures::Tracked { request, refusals } = *tracked;
-                let sent = request.clone();
-                self.connection
-                    .request(request, move |_, result| match result {
-                        Ok(_) => refusals.accept(&sent),
-                        Err(error) => refusals.push(sent, error),
-                    });
-            }
+            Out::Tracked(tracked) => self.send_tracked(*tracked),
             Out::Window(edit) => {
                 if let Some(doc) = self.active {
                     self.canvas_of(doc).edit(edit);
