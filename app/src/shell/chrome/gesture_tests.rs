@@ -1022,3 +1022,130 @@ fn a_click_with_the_mark_tool_after_an_edit_elsewhere_names_the_revision_the_ses
         probe.requests()
     );
 }
+
+// --- A gesture belongs to the sheet it started on (review of PR #20, round 5) ------------------
+
+/// The recording of `manual-free` with a second manual layout that looks the same: its slices
+/// are those of the first with the other id.
+fn with_second_layout() -> (Recording, spork_model::LayoutId) {
+    use spork_session::Exchange;
+    let second = spork_model::LayoutId(uuid::Uuid::from_u128(0x65));
+    let mut rec = recording_with_layout("manual-free");
+    let copies: Vec<Exchange> = rec
+        .exchanges
+        .iter()
+        .filter_map(|e| {
+            let mut copy = e.clone();
+            match (&mut copy.request, &mut copy.result) {
+                (
+                    Request::GetSlice {
+                        slice: Slice::Layout { id },
+                        ..
+                    },
+                    Ok(Response::Slice {
+                        data: SliceData::Layout { layout },
+                        ..
+                    }),
+                ) => {
+                    *id = second;
+                    layout.id = second;
+                }
+                (
+                    Request::GetSlice {
+                        slice: Slice::Sheet { layout: id, .. },
+                        ..
+                    },
+                    Ok(Response::Slice {
+                        data: SliceData::Sheet { sheet, .. },
+                        ..
+                    }),
+                ) => {
+                    *id = second;
+                    sheet.id.layout = second;
+                }
+                _ => return None,
+            }
+            Some(copy)
+        })
+        .collect();
+    assert_eq!(copies.len(), 2, "the layout and its sheet");
+    rec.exchanges.extend(copies);
+    (rec, second)
+}
+
+/// The session says another layout (or sheet) is shown.
+fn show_instead(
+    h: &mut Harness<'static, Shell>,
+    probe: &Probe,
+    layout: Option<spork_model::LayoutId>,
+    sheet: u32,
+) {
+    let mut view = h
+        .state()
+        .connection
+        .state()
+        .view(DocId(1))
+        .expect("a view")
+        .clone();
+    if layout.is_some() {
+        view.active_layout = layout;
+    }
+    view.active_sheet = sheet;
+    probe.view_changed(DocId(1), view);
+    h.run_steps(4);
+}
+
+/// A slot of the first layout is held and dragged; returns where it is held.
+fn hold_a_slot(h: &mut Harness<'static, Shell>) -> Pos2 {
+    let from = centre_of_slot(h, 0);
+    press(h, from, Modifiers::NONE);
+    drag_to(h, from + egui::vec2(20.0, 0.0), Modifiers::NONE);
+    drag_to(h, from + egui::vec2(40.0, 0.0), Modifiers::NONE);
+    h.run_steps(2);
+    from
+}
+
+#[test]
+fn a_held_slot_is_let_go_when_the_window_shows_another_layout() {
+    let (rec, second) = with_second_layout();
+    let (mut h, probe) = rig_on(rec, Lang::En, Settings::default());
+    h.run_steps(8);
+    probe.clear();
+    let first = canvas(&h).scenes.all().len();
+    assert!(first > 0);
+    let from = hold_a_slot(&mut h);
+    assert!(steps(&probe).contains(&"begin"), "{:?}", steps(&probe));
+    // PageDown across the border of two layouts, with the button still down.
+    show_instead(&mut h, &probe, Some(second), 0);
+    probe.clear();
+    h.run_steps(3);
+    assert!(!canvas(&h).gestures.is_active());
+    // What was sent from the moment the other layout was shown: the transaction ends, and
+    // nothing of the first layout's slots is written into the second.
+    let after = steps(&probe);
+    assert!(!after.contains(&"dispatch"), "{:?}", probe.requests());
+    assert!(!after.contains(&"commit"), "{:?}", probe.requests());
+    drag_to(&mut h, from + egui::vec2(60.0, 0.0), Modifiers::NONE);
+    release(&mut h, from + egui::vec2(60.0, 0.0), Modifiers::NONE);
+    let requests = probe.requests();
+    assert!(
+        requests.iter().all(|r| match r {
+            Request::Dispatch { command, .. } =>
+                !format!("{command:?}").contains(&format!("{second:?}")),
+            Request::CommitTx { .. } => false,
+            _ => true,
+        }),
+        "{requests:?}"
+    );
+}
+
+#[test]
+fn a_held_slot_is_let_go_when_the_other_sheet_is_not_there_yet() {
+    let (mut h, probe) = shown("manual-free");
+    hold_a_slot(&mut h);
+    assert!(steps(&probe).contains(&"begin"), "{:?}", steps(&probe));
+    // The next sheet is asked for but has not come: the surface shows no sheet at all.
+    show_instead(&mut h, &probe, None, 1);
+    assert!(steps(&probe).contains(&"cancel"), "{:?}", steps(&probe));
+    assert!(!canvas(&h).gestures.is_active());
+}

@@ -23,7 +23,7 @@ use spork_geom::{Length, Point};
 use spork_model::job::Binding;
 use spork_model::layout::{Guide, GuideOrientation, Layout};
 use spork_model::marks::{MarkAnchor, MarkDefRef};
-use spork_model::{MarkId, Product, SlotId};
+use spork_model::{LayoutId, MarkId, Product, SlotId};
 use spork_session::defaults;
 use spork_session::{DocId, Request, RpcError, Tool};
 
@@ -249,6 +249,10 @@ pub struct Driver {
     hint: Option<Hint>,
     /// The tool the running gesture started with: another one ends it.
     started_with: Option<Tool>,
+    /// The layout and the sheet the running gesture started on. What it holds (the slots of that
+    /// layout, the overrides of its marks) belongs to them: it ends when the window shows
+    /// another, as `PageDown` makes it do under a held button.
+    origin: Option<(LayoutId, u32)>,
     /// Where the pointer was when the hint was last chosen by hovering.
     hovered: Option<ScreenPoint>,
     /// The running gesture is the hand of the space bar: it goes on when the key is let go.
@@ -347,6 +351,7 @@ impl Driver {
             match *event {
                 Pointer::Press(at, button) => {
                     self.started_with = Some(ctx.tool);
+                    self.origin = Some((ctx.layout.id, ctx.sheet));
                     self.temporary = input.space && ctx.tool == Tool::Hand;
                     self.click = None;
                     match (placing, button) {
@@ -376,6 +381,7 @@ impl Driver {
                 }
                 Pointer::Ruler(at, orientation) => {
                     self.started_with = Some(ctx.tool);
+                    self.origin = Some((ctx.layout.id, ctx.sheet));
                     self.click = None;
                     out.extend(self.gesture.press_ruler(ctx, at, orientation));
                 }
@@ -522,8 +528,18 @@ impl Driver {
             self.gesture = Gesture::default();
             self.preview = None;
             self.started_with = None;
+            self.origin = None;
             self.click = None;
             self.temporary = false;
+        }
+    }
+
+    /// The window shows `shown` (the layout and the sheet of the view, whether or not they are in
+    /// the store yet). A gesture that started on another one ends and its transaction is
+    /// cancelled: it still holds what it took from the first, and would write it into the second.
+    pub fn keep_to(&mut self, doc: DocId, shown: Option<(LayoutId, u32)>, asks: &mut Asks) {
+        if self.is_active() && self.origin != shown {
+            self.abandon(doc, asks);
         }
     }
 

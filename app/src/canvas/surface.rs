@@ -371,6 +371,13 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks) ->
     if canvas.view.mode != Mode::Sheet {
         // A gesture that was running when the mode changed ends with it.
         canvas.gestures.abandon(env.doc, asks);
+    } else {
+        // So does one that started on another layout or sheet than the one the view shows now.
+        let shown = env
+            .view
+            .active_layout
+            .map(|layout| (layout, env.view.active_sheet));
+        canvas.gestures.keep_to(env.doc, shown, asks);
     }
     match canvas.view.mode {
         Mode::Overview => return overview::show(ui, full, &response, env, canvas, asks),
