@@ -328,6 +328,26 @@ mod tests {
     }
 
     #[test]
+    fn a_change_of_the_job_settings_reaches_the_store_of_the_document() {
+        let (mut conn, fake, t0) = connect();
+        let settings = |revision| Event::JobChanged {
+            doc: DocId(1),
+            job_id: spork_model::JobId(uuid::Uuid::from_u128(1)),
+            revision,
+            changes: Changes {
+                settings: true,
+                ..Changes::default()
+            },
+        };
+        fake.event(changed(1, 1));
+        fake.event(settings(2));
+        fake.event(settings(3));
+        conn.pump(t0);
+        let store = conn.state().store_of(DocId(1)).expect("the store");
+        assert_eq!(store.settings_epoch(), 2);
+    }
+
+    #[test]
     fn the_start_asks_for_settings_documents_and_tasks_once_each() {
         let (mut conn, fake, t0) = connect();
         conn.bootstrap();

@@ -38,6 +38,9 @@ pub struct Want {
     pub revision: u64,
     /// Pages of the preview: 2 with a back.
     pub sides: u32,
+    /// How often the settings of the job changed: the output settings turn and size the pages
+    /// without a change of the layout, so the revision of the sheet does not tell.
+    pub settings: u64,
 }
 
 /// What the window needs a preview of, once the sheet it shows has arrived.
@@ -49,6 +52,7 @@ pub fn wanted(store: &SliceStore, view: &ViewState) -> Option<Want> {
         sheet: loaded.sheet.id.index,
         revision: loaded.sheet_revision,
         sides: 1 + u32::from(loaded.sheet.back.is_some()),
+        settings: store.settings_epoch(),
     })
 }
 
@@ -539,6 +543,7 @@ mod tests {
             sheet,
             revision,
             sides: 2,
+            settings: 0,
         }
     }
 
@@ -682,6 +687,43 @@ mod tests {
         assert_eq!(shape_of(SideMode::SideBySide, 2, only(0)), Some((300, 200)));
         assert_eq!(shape_of(SideMode::SideBySide, 2, only(1)), Some((300, 200)));
         assert_eq!(shape_of(SideMode::SideBySide, 2, |_| None), None);
+    }
+
+    #[test]
+    fn a_change_of_the_job_settings_asks_for_a_new_preview() {
+        use spork_session::Changes;
+        let (mut store, view) = crate::canvas::testing::store_of("booklet-saddle-16");
+        let before = wanted(&store, &view).expect("the sheet is there");
+        // The pages and the meta data are in the key of the layout: the revision of the sheet
+        // tells, and the settings are not touched.
+        store.job_changed(
+            store.highest_revision() + 1,
+            &Changes {
+                meta: true,
+                ..Changes::default()
+            },
+        );
+        assert_eq!(wanted(&store, &view), Some(before));
+        // The output settings turn and size the pages of the file without a change of any
+        // layout: only the settings tell that the preview is out of date.
+        store.job_changed(
+            store.highest_revision() + 1,
+            &Changes {
+                settings: true,
+                ..Changes::default()
+            },
+        );
+        let after = wanted(&store, &view).expect("the sheet is there");
+        assert_ne!(after, before);
+        assert_eq!((after.layout, after.sheet), (before.layout, before.sheet));
+        // The preview of the old settings is replaced by one for the new.
+        let mut state = State::default();
+        let (started, slot) = state.drive(Some(before), |_| None).start.expect("a start");
+        assert_eq!(started, before);
+        slot.set(TaskId(1));
+        state.drive(Some(before), |_| Some(done("/tmp/a/1.pdf")));
+        let todo = state.drive(Some(after), |_| None);
+        assert_eq!(todo.start.map(|(want, _)| want), Some(after));
     }
 
     #[test]

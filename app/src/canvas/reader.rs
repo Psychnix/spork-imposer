@@ -195,11 +195,41 @@ impl Metrics {
     }
 }
 
-/// A page of the list in the world, with the rectangle it fills.
+/// A page of the list in the world: its place, and the rectangle the page itself fills in it.
 #[derive(Clone, Copy, Debug)]
 struct Laid<'a> {
     entry: Entry<'a>,
+    /// The place of the page, as large as the largest page.
     rect: Rect,
+    /// The page: the place for a page of the shape of the largest one, else the page in its own
+    /// shape in the middle of the place (set by [`fit_pages`]).
+    shown: Rect,
+}
+
+/// The largest rectangle of the shape of a page of `size` points in the middle of `place`: the
+/// place itself for a page of unknown size. Every page has the place of the largest one, so
+/// another shape would be stretched to it.
+fn fit_in(place: Rect, size: Option<(f64, f64)>) -> Rect {
+    let Some((w, h)) = size.filter(|&(w, h)| w > 0.0 && h > 0.0) else {
+        return place;
+    };
+    let scale = (place.width() / w).min(place.height() / h);
+    let (width, height) = (w * scale, h * scale);
+    let middle = place.center();
+    Rect::new(
+        middle.x - width / 2.0,
+        middle.y - height / 2.0,
+        middle.x + width / 2.0,
+        middle.y + height / 2.0,
+    )
+}
+
+/// Gives every page of `laid` the rectangle of its own shape in its place; `size` tells the size
+/// of a page in points.
+fn fit_pages(laid: &mut [Laid<'_>], size: impl Fn(&LogicalPage) -> Option<(f64, f64)>) {
+    for page in laid {
+        page.shown = fit_in(page.rect, page.entry.page.and_then(&size));
+    }
 }
 
 /// What is on the screen: the pages with their rectangles and the headings with the top of their
@@ -220,9 +250,11 @@ fn lay_out<'a>(
                 Row::Spread { left, right } => {
                     for (entry, x0) in [(left, -metrics.width), (right, 0.0)] {
                         if let Some(entry) = entry {
+                            let rect = Rect::new(x0, y0, x0 + metrics.width, y1);
                             laid.push(Laid {
                                 entry: *entry,
-                                rect: Rect::new(x0, y0, x0 + metrics.width, y1),
+                                rect,
+                                shown: rect,
                             });
                         }
                     }
@@ -374,12 +406,13 @@ pub fn show(
     let total = metrics.total(&rows);
     settle(&mut viewport, metrics, total);
 
-    let (laid, headings) = lay_out(&rows, metrics, viewport.visible());
+    let (mut laid, headings) = lay_out(&rows, metrics, viewport.visible());
+    fit_pages(&mut laid, |page| size_of(&pages, &page.kind));
     // The sources the pages on the screen need are asked for with their analyses.
     let visible_sources = sources_of(&laid);
     canvas.reader.wanted = analyses(&visible_sources);
 
-    let screen_of = |page: &Laid<'_>| on_screen(&viewport, full.min, page.rect);
+    let screen_of = |page: &Laid<'_>| on_screen(&viewport, full.min, page.shown);
     let hovered = response
         .hover_pos()
         .filter(|p| full.contains(*p))
@@ -632,6 +665,26 @@ mod tests {
         assert_eq!(spreads[1], (2, 3));
         assert_eq!(spreads[7], (14, 15));
         assert_eq!(spreads[8], (16, 0));
+    }
+
+    #[test]
+    fn a_page_fills_its_place_in_its_own_shape() {
+        let place = Rect::new(0.0, 0.0, 600.0, 600.0);
+        // A wide page has the whole width and half the height, in the middle of its place.
+        assert_eq!(
+            fit_in(place, Some((600.0, 300.0))),
+            Rect::new(0.0, 150.0, 600.0, 450.0)
+        );
+        // A tall one the whole height and half the width.
+        assert_eq!(
+            fit_in(place, Some((300.0, 600.0))),
+            Rect::new(150.0, 0.0, 450.0, 600.0)
+        );
+        // A page of the shape of its place, whatever its size, fills it.
+        assert_eq!(fit_in(place, Some((60.0, 60.0))), place);
+        // Without a size, or with an empty one, the place is all there is.
+        assert_eq!(fit_in(place, None), place);
+        assert_eq!(fit_in(place, Some((0.0, 10.0))), place);
     }
 
     #[test]

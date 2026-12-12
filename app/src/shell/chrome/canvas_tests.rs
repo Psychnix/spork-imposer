@@ -389,6 +389,47 @@ fn a_click_on_a_page_of_the_reader_selects_it_and_a_double_click_shows_its_sheet
 }
 
 #[test]
+fn a_page_of_another_shape_keeps_its_shape_in_the_reader() {
+    use spork_geom::{Length, Size};
+    use spork_model::job::PageKind;
+    use spork_session::SliceData;
+
+    // The first page of the booklet is a wide placeholder and the second a tall one (the sizes
+    // of the other pages are not known in the test), so the place every page has, the one of
+    // the largest, is as tall as it is wide and the wide page is shorter than its place.
+    let mut rec = recording("booklet-saddle-16");
+    let mut wide = None;
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::Pages { pages, .. },
+            ..
+        }) = &mut exchange.result
+        {
+            for (page, (w, h)) in pages.iter_mut().zip([(600.0, 300.0), (300.0, 600.0)]) {
+                page.kind = PageKind::Placeholder {
+                    size: Size::new(Length::pt(w), Length::pt(h)),
+                };
+                wide.get_or_insert(page.id);
+            }
+        }
+    }
+    let wide = wide.expect("the pages of the booklet");
+    let (mut h, _) = rig_on(rec, Lang::En, Settings::default());
+    h.run_steps(6);
+    window(&mut h).view.mode = canvas::Mode::Reader;
+    h.run_steps(8);
+    let rect = window(&mut h)
+        .reader
+        .page_rect(wide)
+        .expect("page 1 is on the screen");
+    let shape = rect.width() / rect.height();
+    assert!(
+        (shape - 2.0).abs() < 0.02,
+        "the wide page is {shape:.2} times as wide as tall: {rect:?}"
+    );
+}
+
+#[test]
 fn the_reader_asks_for_no_sheet_and_the_sources_of_the_pages_on_the_screen() {
     let (mut h, probe) = rig_on(
         recording("booklet-saddle-16"),
