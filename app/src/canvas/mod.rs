@@ -9,9 +9,12 @@ pub mod bleed;
 pub mod clip;
 pub mod colours;
 pub mod fill;
+pub mod gestures;
 pub mod header;
 pub mod host;
+pub mod interaction;
 pub mod navigator;
+pub mod options;
 pub mod overview;
 pub mod pages;
 pub mod paint;
@@ -31,7 +34,9 @@ use spork_session::Slice;
 pub use header::Asks;
 pub use host::Host;
 pub use surface::{Render, Status};
-pub use window::{Change, Mode, Overlay, Overlays, Pair, Preset, Snap, WindowView, Zoom};
+pub use window::{
+    Change, Edit, GuideOp, Mode, Overlay, Overlays, Pair, Preset, Snap, Tools, WindowView, Zoom,
+};
 
 use crate::render::service::TileService;
 use scenes::Scenes;
@@ -61,6 +66,17 @@ pub struct Canvas {
     tiles: Option<TileService>,
     /// What is typed into the fields of the header line.
     typing: header::Typing,
+    /// The gesture that runs on the sheet and what it left to draw.
+    pub gestures: gestures::Driver,
+    /// What the tool options and the guide commands asked for and the next frame does, because
+    /// only a frame knows the sheet.
+    pub pending: Vec<gestures::Pending>,
+    /// Where the surface was drawn in the last frame (the tests and the pop-ups read it).
+    pub area: Option<egui::Rect>,
+    /// Whether the window drew the surface since its shell last looked: a window whose
+    /// workspace or tab shows something else draws no canvas, and nothing then takes in the
+    /// answers its gesture waits for.
+    pub drawn: bool,
 }
 
 impl Canvas {
@@ -107,7 +123,17 @@ impl Canvas {
     pub fn apply(&mut self, change: Change) {
         match change {
             Change::Zoom(zoom) => self.pending_zoom = Some(zoom),
+            Change::Guides(op) => self.pending.push(gestures::Pending::Guides(op)),
             other => self.view.apply(other),
+        }
+    }
+
+    /// Applies what an option of a tool asked.
+    pub fn edit(&mut self, edit: Edit) {
+        if let Some(position) = self.view.edit(edit) {
+            let orientation = self.view.tools.guide;
+            self.pending
+                .push(gestures::Pending::Guide(orientation, position));
         }
     }
 }

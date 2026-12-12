@@ -1609,3 +1609,68 @@ fn back_only_slots_are_numbered() {
         job.issues
     );
 }
+
+/// What the canvas relies on when a click hangs a mark on a box of the sheet: the kinds whose
+/// definition needs a slot (crop, bleed, numbering), a fold line or the spine of a signature
+/// (fold, collating) cannot be drawn there, and say so with an issue at the mark.
+#[test]
+fn kinds_that_need_another_anchor_say_so_under_a_box_anchor() {
+    let mut t = TestJob::new(1, (90.0, 50.0), 0.0).layout(
+        grid(1, 1, (90.0, 50.0), 0.0, Quadrant::R0),
+        (200.0, 150.0),
+        WorkStyle::Simplex,
+    );
+    let on_a_box = |kind: serde_json::Value| {
+        json!({
+            "id": "test.boxed", "name": "boxed",
+            "kind": kind,
+            "anchor": {
+                "kind": "printable_area", "anchor": "center",
+                "offset": { "x": "0mm", "y": "0mm" }
+            },
+            "repeat": { "kind": "per_side" }
+        })
+    };
+    let kinds = [
+        (
+            "crop",
+            json!({ "kind": "crop", "length": "5mm", "offset": "3mm", "width": "0.25pt" }),
+        ),
+        (
+            "bleed",
+            json!({ "kind": "bleed", "length": "2mm", "offset": "0mm", "width": "0.25pt" }),
+        ),
+        (
+            "fold",
+            json!({ "kind": "fold", "length": "4mm", "width": "0.25pt", "dash": "1mm" }),
+        ),
+        (
+            "collating",
+            json!({ "kind": "collating", "w": "3mm", "h": "6mm", "step": "6mm" }),
+        ),
+        (
+            "numbering",
+            json!({
+                "kind": "numbering", "start": 1, "digits": 3, "font": "Inter", "size": "8pt"
+            }),
+        ),
+        // The control: a kind that hangs on a box draws without a word.
+        (
+            "registration",
+            json!({ "kind": "registration", "size": "5mm" }),
+        ),
+    ];
+    let ids: Vec<(&str, MarkId)> = kinds
+        .iter()
+        .enumerate()
+        .map(|(n, (name, kind))| (*name, add(&mut t, 20 + n as u128, on_a_box(kind.clone()))))
+        .collect();
+    let job = t.impose();
+    for (name, mark) in ids {
+        let said = job.issues.iter().any(|issue| {
+            issue.code == IssueCode::InvalidValue
+                && matches!(issue.location, IssueLoc::Mark { id, .. } if id == mark)
+        });
+        assert_eq!(said, name != "registration", "{name}: {:?}", job.issues);
+    }
+}

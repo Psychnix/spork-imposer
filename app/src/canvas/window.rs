@@ -10,8 +10,12 @@
 //! their check marks.
 
 use spork_canvas::SideMode;
+use spork_canvas::place::Reference;
 use spork_canvas::snap::SnapSettings;
-use spork_geom::Side;
+use spork_geom::{Length, Side};
+use spork_model::layout::GuideOrientation;
+use spork_session::Units;
+use spork_session::defaults::Art;
 
 /// What the canvas shows (spec 2, `view.mode.<name>`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -337,6 +341,16 @@ pub enum Zoom {
     Selection,
 }
 
+/// What the commands on the guides of the layout do (they need the sheet, so the canvas does
+/// them with its next frame).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GuideOp {
+    /// Lock all guides, or unlock them when all are locked already.
+    Lock,
+    /// Delete all guides that are not locked.
+    Clear,
+}
+
 /// What a `view.*` command asks of the window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Change {
@@ -354,10 +368,70 @@ pub enum Change {
     Snap(Snap),
     /// Change the zoom.
     Zoom(Zoom),
+    /// Do something to all guides of the layout.
+    Guides(GuideOp),
+}
+
+/// The snap tolerance the field takes, in pixels (spec 6.1).
+pub const TOLERANCE: (f64, f64) = (2.0, 20.0);
+
+/// What the options of the tools hold (spec 6): the values belong to the window.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tools {
+    /// The kind of mark the tool Mark places (6.5).
+    pub mark: Art,
+    /// The box the marks of the tools Mark and Text hang on (6.5, 6.8).
+    pub reference: Reference,
+    /// The text the tool Text places (6.8).
+    pub text: String,
+    /// Its size in points (6.8).
+    pub text_size: f64,
+    /// The direction of the guides of the tool Guide: a press gives this one, with `Shift` the
+    /// other (6.6).
+    pub guide: GuideOrientation,
+    /// The unit of the tool Measure; the unit of the settings while there is none (6.7).
+    pub measure_unit: Option<Units>,
+}
+
+impl Default for Tools {
+    fn default() -> Self {
+        Self {
+            mark: Art::Registration,
+            reference: Reference::Sheet,
+            text: "{job.name}".to_owned(),
+            text_size: 8.0,
+            guide: GuideOrientation::Vertical,
+            measure_unit: None,
+        }
+    }
+}
+
+/// What the options of the tools ask the window for.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Edit {
+    /// The kind of mark of the tool Mark.
+    Mark(Art),
+    /// The box of the marks.
+    Reference(Reference),
+    /// The text of the tool Text.
+    Text(String),
+    /// The size of that text in points.
+    TextSize(f64),
+    /// The direction of the guides.
+    Guide(GuideOrientation),
+    /// The unit of the tool Measure.
+    MeasureUnit(Option<Units>),
+    /// The tolerance of the snapping in pixels.
+    Tolerance(f64),
+    /// Slots in the way give way.
+    PushNeighbours(bool),
+    /// Add a guide at this ruler coordinate: the canvas does it with its next frame, which
+    /// knows the sheet.
+    AddGuide(Length),
 }
 
 /// The state of one canvas window.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct WindowView {
     /// View mode.
     pub mode: Mode,
@@ -369,6 +443,8 @@ pub struct WindowView {
     pub snap: SnapSettings,
     /// Slots in the way give way (spec 6.1); off by default.
     pub push_neighbours: bool,
+    /// What the options of the tools hold.
+    pub tools: Tools,
 }
 
 impl Default for WindowView {
@@ -379,11 +455,32 @@ impl Default for WindowView {
             overlays: Overlays::preset(Preset::Standard),
             snap: SnapSettings::default(),
             push_neighbours: false,
+            tools: Tools::default(),
         }
     }
 }
 
 impl WindowView {
+    /// Applies what an option of a tool asks for. A guide to add is not the window's to make:
+    /// it is handed back to the caller.
+    #[must_use]
+    pub fn edit(&mut self, edit: Edit) -> Option<Length> {
+        match edit {
+            // Only a kind that can hang on a box of the sheet is placed by a click.
+            Edit::Mark(art) if art.on_a_box() => self.tools.mark = art,
+            Edit::Mark(_) => {}
+            Edit::Reference(reference) => self.tools.reference = reference,
+            Edit::Text(text) => self.tools.text = text,
+            Edit::TextSize(size) => self.tools.text_size = size,
+            Edit::Guide(orientation) => self.tools.guide = orientation,
+            Edit::MeasureUnit(unit) => self.tools.measure_unit = unit,
+            Edit::Tolerance(px) => self.snap.tolerance_px = px.clamp(TOLERANCE.0, TOLERANCE.1),
+            Edit::PushNeighbours(on) => self.push_neighbours = on,
+            Edit::AddGuide(position) => return Some(position),
+        }
+        None
+    }
+
     /// Applies a change that is not about the zoom (the zoom lives in the viewport).
     pub fn apply(&mut self, change: Change) {
         match change {
@@ -408,7 +505,7 @@ impl WindowView {
                 };
                 *flag = !*flag;
             }
-            Change::Zoom(_) => {}
+            Change::Zoom(_) | Change::Guides(_) => {}
         }
     }
 
@@ -464,6 +561,8 @@ pub fn change_of(id: &str) -> Option<Change> {
         "view.zoom_fit" => Some(Change::Zoom(Zoom::Fit)),
         "view.zoom_100" => Some(Change::Zoom(Zoom::Actual)),
         "view.zoom_selection" => Some(Change::Zoom(Zoom::Selection)),
+        "view.guides.lock" => Some(Change::Guides(GuideOp::Lock)),
+        "view.guides.clear" => Some(Change::Guides(GuideOp::Clear)),
         _ => None,
     }
 }

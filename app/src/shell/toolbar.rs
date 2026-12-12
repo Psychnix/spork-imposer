@@ -224,9 +224,16 @@ pub fn options(ui: &mut Ui, env: &Env<'_>, host: &mut OptionsHost, out: &mut Vec
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 units_menu(ui, env, out);
+                // What does not fit next to the unit scrolls, so a narrow window or a large text
+                // never runs the options into the menu. The bar floats over the row: one that
+                // takes room would cut the controls.
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     if let Some(options) = active_tool(env).and_then(|t| host.of(t)) {
-                        options.ui(ui, env, out);
+                        ui.spacing_mut().scroll = egui::style::ScrollStyle::floating();
+                        egui::ScrollArea::horizontal()
+                            .id_salt("tool-options")
+                            .auto_shrink([true, false])
+                            .show(ui, |ui| options.ui(ui, env, out));
                     }
                 });
             });

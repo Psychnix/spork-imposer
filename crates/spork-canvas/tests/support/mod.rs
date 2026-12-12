@@ -180,6 +180,10 @@ pub struct Fixture {
     pub new_ids: Vec<SlotId>,
     /// The option "push neighbours".
     pub push: bool,
+    /// The marks are drawn.
+    pub marks_shown: bool,
+    /// The guides are drawn.
+    pub guides_shown: bool,
 }
 
 impl Fixture {
@@ -208,6 +212,8 @@ impl Fixture {
             revision: 7,
             new_ids: Vec::new(),
             push: false,
+            marks_shown: true,
+            guides_shown: true,
         }
     }
 
@@ -228,6 +234,8 @@ impl Fixture {
             mark_anchors: &self.marks,
             new_slot_ids: &self.new_ids,
             push_neighbours: self.push,
+            marks_shown: self.marks_shown,
+            guides_shown: self.guides_shown,
         }
     }
 

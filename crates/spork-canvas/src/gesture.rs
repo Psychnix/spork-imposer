@@ -114,11 +114,17 @@ pub enum Hint {
     AssignImpossible,
     /// Drag the grip to add or remove columns or rows.
     Grid,
+    /// Mark tool: a click places a mark.
+    PlaceMark,
+    /// Text tool: a click places a text.
+    PlaceText,
+    /// Guide tool: drag out a guide.
+    PlaceGuide,
 }
 
 impl Hint {
     /// Every hint.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 20] = [
         Self::Select,
         Self::Slot,
         Self::Gutter,
@@ -136,6 +142,9 @@ impl Hint {
         Self::Failed,
         Self::AssignImpossible,
         Self::Grid,
+        Self::PlaceMark,
+        Self::PlaceText,
+        Self::PlaceGuide,
     ];
 
     /// The Fluent id.
@@ -159,6 +168,9 @@ impl Hint {
             Self::Failed => "canvas-hint-failed",
             Self::AssignImpossible => "canvas-hint-assign-impossible",
             Self::Grid => "canvas-hint-grid",
+            Self::PlaceMark => "canvas-hint-place-mark",
+            Self::PlaceText => "canvas-hint-place-text",
+            Self::PlaceGuide => "canvas-hint-place-guide",
         }
     }
 }
@@ -184,8 +196,11 @@ pub enum Preview {
         /// Distances to neighbours.
         gaps: Vec<Gap>,
     },
-    /// A guide being placed or moved; `None` when dropping deletes it.
+    /// A guide being placed or moved in sheet space of `side`, the side where the gesture
+    /// started; `at` is `None` when dropping deletes it.
     Guide {
+        /// Side.
+        side: Side,
         /// Direction.
         orientation: GuideOrientation,
         /// x or y in sheet space.
@@ -290,6 +305,11 @@ pub struct Context<'a> {
     pub new_slot_ids: &'a [SlotId],
     /// Push slots that stand in the way of moved slots of free montage (tool option).
     pub push_neighbours: bool,
+    /// The marks are drawn. A mark that is not drawn cannot be hit, so it does not take a press
+    /// from the slot under it.
+    pub marks_shown: bool,
+    /// The guides are drawn; the same holds for them.
+    pub guides_shown: bool,
 }
 
 impl Context<'_> {
@@ -301,16 +321,41 @@ impl Context<'_> {
         self.viewport.px(1.0)
     }
 
-    fn scene(&self, side: Side) -> Option<&Scene> {
+    pub(crate) fn scene(&self, side: Side) -> Option<&Scene> {
         self.scenes.iter().find(|s| s.side == side)
     }
 
     /// The side and sheet point under a screen point.
-    fn locate(&self, at: ScreenPoint) -> Option<(Panel, Point)> {
+    pub(crate) fn locate(&self, at: ScreenPoint) -> Option<(Panel, Point)> {
         let world = self.viewport.to_world(at);
         let paper = self.scenes.first()?.paper;
         let panel = *self.arrangement.panel_at(world, paper)?;
         Some((panel, panel.to_sheet(world)))
+    }
+
+    /// The panel a guide started at `world` belongs to: the one under the point or, off every
+    /// paper (on a ruler), the nearest. Its coordinates are those of the guide.
+    fn guide_panel(&self, world: Point) -> Panel {
+        let shown = || self.arrangement.panels.iter().filter(|panel| !panel.faded);
+        if let Some(paper) = self.scenes.first().map(|scene| scene.paper) {
+            if let Some(panel) = self.arrangement.panel_at(world, paper) {
+                return *panel;
+            }
+            let distance = |panel: &Panel| {
+                let r = panel.transform.apply_rect(paper);
+                let dx = (r.x0 - world.x).max(world.x - r.x1).max(0.0);
+                let dy = (r.y0 - world.y).max(world.y - r.y1).max(0.0);
+                dx.hypot(dy)
+            };
+            if let Some(panel) = shown().min_by(|a, b| distance(a).total_cmp(&distance(b))) {
+                return *panel;
+            }
+        }
+        Panel {
+            side: Side::Front,
+            transform: spork_geom::Transform::default(),
+            faded: false,
+        }
     }
 
     fn selected_slots(&self, side: Side) -> Vec<SlotKey> {
@@ -384,10 +429,12 @@ impl Context<'_> {
                 .filter(|(_, g)| g.locked)
                 .map(|(i, _)| i)
                 .collect(),
+            marks: self.marks_shown,
+            guides: self.guides_shown,
         }
     }
 
-    fn round(&self, pt: f64) -> f64 {
+    pub(crate) fn round(&self, pt: f64) -> f64 {
         round_pt(
             pt,
             rounding_step(self.viewport.zoom, self.unit()),
@@ -395,7 +442,7 @@ impl Context<'_> {
         )
     }
 
-    fn length(&self, pt: f64) -> Length {
+    pub(crate) fn length(&self, pt: f64) -> Length {
         Length::from_pt_in(pt, self.unit())
     }
 
@@ -407,14 +454,14 @@ impl Context<'_> {
         }
     }
 
-    fn select(&self, items: Vec<SelectionItem>, mode: SelectMode) -> Effect {
+    pub(crate) fn select(&self, items: Vec<SelectionItem>, mode: SelectMode) -> Effect {
         Effect::Request(Request::UpdateView {
             doc: self.doc,
             change: ViewChange::Select { items, mode },
         })
     }
 
-    fn layout_property(&self, pointer: &str, value: Value) -> Command {
+    pub(crate) fn layout_property(&self, pointer: &str, value: Value) -> Command {
         Command::SetProperty {
             path: PropertyPath {
                 target: EntityPath::Layout { id: self.layout.id },
@@ -676,6 +723,9 @@ impl Gesture {
             Tool::Zoom => return Hint::Zoom,
             Tool::Measure => return Hint::Measure,
             Tool::Assign => return Hint::Assign,
+            Tool::Mark => return Hint::PlaceMark,
+            Tool::Text => return Hint::PlaceText,
+            Tool::Guide => return Hint::PlaceGuide,
             _ => {}
         }
         let Some((panel, p)) = ctx.locate(at) else {
@@ -943,8 +993,9 @@ impl Gesture {
         out
     }
 
-    /// The pointer starts a guide on a ruler: the top ruler makes a horizontal, the left a
-    /// vertical guide.
+    /// The pointer starts a guide: on a ruler (the top ruler makes a horizontal, the left a
+    /// vertical guide) or with the tool Guide on the sheet. The guide belongs to the side under
+    /// the pointer; from a ruler, which lies beside the sides, to the nearest one.
     pub fn press_ruler(
         &mut self,
         ctx: &Context<'_>,
@@ -953,18 +1004,7 @@ impl Gesture {
     ) -> Vec<Effect> {
         let mut out = self.abandon(ctx);
         let world = ctx.viewport.to_world(at);
-        let panel = ctx
-            .arrangement
-            .panels
-            .iter()
-            .rev()
-            .find(|p| !p.faded)
-            .copied()
-            .unwrap_or(Panel {
-                side: Side::Front,
-                transform: spork_geom::Transform::default(),
-                faded: false,
-            });
+        let panel = ctx.guide_panel(world);
         let p = panel.to_sheet(world);
         let Some(scene) = ctx.scene(panel.side) else {
             return out;
@@ -1429,6 +1469,7 @@ impl Gesture {
                     (None, true) => {}
                 }
                 out.push(Effect::Preview(Preview::Guide {
+                    side: panel.side,
                     orientation: *orientation,
                     at: (!off).then_some(value),
                 }));
@@ -1569,7 +1610,11 @@ impl Gesture {
             }
             Request::Dispatch { .. } => {
                 self.sent.clear();
-                vec![Effect::Hint(Hint::Failed)]
+                vec![Effect::Hint(if error.code == "stale" {
+                    Hint::Stale
+                } else {
+                    Hint::Failed
+                })]
             }
             _ => Vec::new(),
         }
@@ -2199,6 +2244,15 @@ fn click(
     mods: Modifiers,
 ) -> Vec<Effect> {
     let mode = select_mode(mods);
+    if ctx.tool == Tool::Guide
+        && let Drag::Guide {
+            index: None,
+            orientation,
+            ..
+        } = drag
+    {
+        return crate::place::click_guide(ctx, panel, start, *orientation);
+    }
     match drag {
         Drag::Zoom => {
             let mut v = *ctx.viewport;

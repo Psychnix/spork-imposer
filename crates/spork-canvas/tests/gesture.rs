@@ -1874,3 +1874,313 @@ fn a_grip_leaves_the_automatic_count_alone_when_cells_are_hidden() {
         }
     }
 }
+
+// --- Placing with a click (spec `ui/canvas` 5.2) ---------------------------------------------
+
+fn text_mark() -> spork_model::marks::MarkDefRef {
+    spork_session::defaults::mark(spork_session::defaults::Art::Text)
+}
+
+#[test]
+fn a_click_in_the_upper_right_ninth_anchors_the_mark_at_the_top_right_corner() {
+    use spork_canvas::place::{Reference, anchor_at};
+    let mut f = Fixture::new(grid_2x2());
+    f.tool = spork_session::Tool::Mark;
+    let printable = f.scene().printable;
+    // 12 pt left of the right edge and 20 pt below the top edge of the printable area.
+    let click = Point::new(printable.x1 - 12.0, printable.y1 - 20.0);
+    let ctx = f.ctx();
+    let id = MarkId::from(uuid::Uuid::from_u128(77));
+    let out = spork_canvas::place::click_mark(
+        &ctx,
+        f.screen(click),
+        Reference::PrintableArea,
+        text_mark(),
+        id,
+        serde_json::Map::new(),
+    );
+    let r = requests(&out);
+    let [
+        Request::Dispatch {
+            command: Command::AddMark { layout, mark },
+            if_revision,
+            ..
+        },
+        Request::UpdateView {
+            change: ViewChange::Select { items, .. },
+            ..
+        },
+    ] = r.as_slice()
+    else {
+        panic!("{r:?}");
+    };
+    assert_eq!(*if_revision, Some(7), "a stale sheet is refused");
+    assert_eq!(*layout, f.job.job.layouts[0].id);
+    assert_eq!(mark.id, id);
+    assert!(mark.enabled);
+    assert_eq!(
+        items,
+        &[SelectionItem::Mark {
+            layout: *layout,
+            id
+        }]
+    );
+    let anchor: MarkAnchor =
+        serde_json::from_value(mark.overrides["anchor"].clone()).expect("an anchor");
+    let MarkAnchor::PrintableArea(at) = anchor else {
+        panic!("{anchor:?}");
+    };
+    assert_eq!(at.anchor, Anchor9::TopRight);
+    // The offset points inward: positive towards the middle of the box, both ways.
+    let (x, y) = (at.offset.x.to_pt(), at.offset.y.to_pt());
+    let step = 1.0 / f.viewport.zoom;
+    assert!(x > 0.0 && y > 0.0, "{x} {y}");
+    assert!((x - 12.0).abs() <= 2.0 * step.max(1.0), "{x}");
+    assert!((y - 20.0).abs() <= 2.0 * step.max(1.0), "{y}");
+    // The same function that the click uses gives the same anchor.
+    assert_eq!(
+        anchor_at(&ctx, f.scene(), Reference::PrintableArea, click),
+        Some(anchor)
+    );
+}
+
+#[test]
+fn the_reference_decides_the_box_and_a_missing_one_places_nothing() {
+    use spork_canvas::place::{Reference, anchor_at};
+    let f = Fixture::new(grid_2x2());
+    let ctx = f.ctx();
+    let scene = f.scene();
+    let p = scene.paper.center();
+    assert!(matches!(
+        anchor_at(&ctx, scene, Reference::Sheet, p),
+        Some(MarkAnchor::Sheet(AnchorAt {
+            anchor: Anchor9::Center,
+            ..
+        }))
+    ));
+    if scene.form.is_some() {
+        assert!(matches!(
+            anchor_at(&ctx, scene, Reference::Block, p),
+            Some(MarkAnchor::LayoutBlock(_))
+        ));
+    }
+    if scene.plate.is_none() {
+        assert_eq!(anchor_at(&ctx, scene, Reference::Plate, p), None);
+        let out = spork_canvas::place::click_mark(
+            &ctx,
+            f.screen(p),
+            Reference::Plate,
+            text_mark(),
+            MarkId::from(uuid::Uuid::from_u128(1)),
+            serde_json::Map::new(),
+        );
+        assert!(out.is_empty());
+    }
+}
+
+#[test]
+fn a_click_beside_the_sheet_places_nothing() {
+    use spork_canvas::place::Reference;
+    let f = Fixture::new(grid_2x2());
+    let ctx = f.ctx();
+    let out = spork_canvas::place::click_mark(
+        &ctx,
+        ScreenPoint::new(-30.0, -30.0),
+        Reference::Sheet,
+        text_mark(),
+        MarkId::from(uuid::Uuid::from_u128(1)),
+        serde_json::Map::new(),
+    );
+    assert!(out.is_empty());
+}
+
+#[test]
+fn the_guide_tool_makes_a_guide_at_a_click_in_one_step() {
+    let mut f = Fixture::new(grid_2x2());
+    f.tool = spork_session::Tool::Guide;
+    let paper = f.scene().paper;
+    let at = f.screen(Point::new(paper.x0 + 150.0, paper.center().y));
+    let ctx = f.ctx();
+    let mut g = Gesture::new();
+    let mut out = g.press_ruler(&ctx, at, GuideOrientation::Vertical);
+    out.extend(g.release(&ctx, at, NONE));
+    let r = requests(&out);
+    assert_eq!(
+        r.first(),
+        Some(&Request::BeginTx {
+            doc: DocId(1),
+            label: Some(Label::new("history-guide")),
+            if_revision: Some(7),
+        })
+    );
+    assert_eq!(r.last(), Some(&Request::CommitTx { doc: DocId(1) }));
+    let guides = guides_of(commands(&out).last().expect("guides"));
+    assert_eq!(guides.len(), 1);
+    assert_eq!(guides[0].orientation, GuideOrientation::Vertical);
+    assert!((guides[0].position.to_pt() - 150.0).abs() <= 2.0 / f.viewport.zoom.min(1.0));
+    // No selection change came with it.
+    assert!(!r.iter().any(|r| matches!(r, Request::UpdateView { .. })));
+}
+
+#[test]
+fn a_ruler_click_without_the_guide_tool_makes_no_guide() {
+    let f = Fixture::new(grid_2x2());
+    let ctx = f.ctx();
+    let at = f.screen(f.scene().paper.center());
+    let mut g = Gesture::new();
+    let mut out = g.press_ruler(&ctx, at, GuideOrientation::Vertical);
+    out.extend(g.release(&ctx, at, NONE));
+    assert!(commands(&out).is_empty());
+}
+
+// Review of the tool Guide (PR #20), round 3.
+
+/// The front and the back of a sheet side by side (or one below the other, as the canvas
+/// decides), with the scenes of both.
+fn both_sides() -> Fixture {
+    let mut f = Fixture::new(support::sig_16());
+    let sheet = support::first_sheet(&f.job);
+    let guides = f.job.job.layouts[0].guides.clone();
+    f.scenes = vec![
+        Scene::build(&sheet, Side::Front, &guides).expect("front"),
+        Scene::build(&sheet, Side::Back, &guides).expect("back"),
+    ];
+    let size = spork_canvas::viewport::ScreenSize::new(1200.0, 900.0);
+    f.arrangement = spork_canvas::arrange::Arrangement::new(
+        f.scenes[0].paper,
+        WorkStyle::WorkAndBack,
+        true,
+        spork_canvas::arrange::SideMode::SideBySide,
+        size,
+        24.0,
+    );
+    f.viewport.fit(f.arrangement.bounds, 24.0);
+    f.tool = spork_session::Tool::Guide;
+    f
+}
+
+#[test]
+fn the_guide_tool_places_a_guide_at_the_click_on_the_side_that_was_clicked() {
+    let f = both_sides();
+    assert_eq!(f.arrangement.panels.len(), 2, "both sides are shown");
+    let back = f.arrangement.panels[1];
+    // The guide runs across the direction the back is moved in.
+    let orientation = if back.transform.apply(Point::new(0.0, 0.0)).x.abs() > 1e-6 {
+        GuideOrientation::Vertical
+    } else {
+        GuideOrientation::Horizontal
+    };
+    let paper = f.scenes[0].paper;
+    let inside = Point::new(paper.x0 + 40.0, paper.y0 + 40.0);
+    for panel in f.arrangement.panels.clone() {
+        let at = f.viewport.to_screen(panel.to_world(inside));
+        let ctx = f.ctx();
+        let mut g = Gesture::new();
+        let mut out = g.press_ruler(&ctx, at, orientation);
+        out.extend(g.release(&ctx, at, NONE));
+        let guides = guides_of(commands(&out).last().expect("a guide"));
+        assert_eq!(guides.len(), 1, "{:?}", panel.side);
+        // 40 pt from the edge of the paper, on whichever side was clicked.
+        assert!(
+            (guides[0].position.to_pt() - 40.0).abs() <= 2.0 / f.viewport.zoom.min(1.0),
+            "{:?}: {:?}",
+            panel.side,
+            guides[0]
+        );
+    }
+}
+
+#[test]
+fn a_guide_dragged_out_of_the_ruler_belongs_to_the_side_nearest_to_it() {
+    let f = both_sides();
+    let paper = f.scenes[0].paper;
+    // Dragged out of the left ruler (left of the front) into the front.
+    let target = f.screen(Point::new(paper.x0 + 40.0, paper.center().y));
+    let from = ScreenPoint::new(-10.0, target.y);
+    let ctx = f.ctx();
+    let mut g = Gesture::new();
+    let mut out = g.press_ruler(&ctx, from, GuideOrientation::Vertical);
+    out.extend(g.drag(&ctx, target, CTRL));
+    out.extend(g.flush(&ctx));
+    out.extend(g.release(&ctx, target, CTRL));
+    let guides = guides_of(commands(&out).last().expect("a guide"));
+    assert_eq!(guides.len(), 1);
+    assert!(
+        (guides[0].position.to_pt() - 40.0).abs() <= 2.0 / f.viewport.zoom.min(1.0),
+        "{:?}",
+        guides[0]
+    );
+}
+
+// Review of the tool Guide (PR #20), round 4.
+
+/// The sides that the previews of a gesture are drawn on.
+fn guide_preview_sides(effects: &[Effect]) -> Vec<Side> {
+    effects
+        .iter()
+        .filter_map(|e| match e {
+            Effect::Preview(Preview::Guide { side, .. }) => Some(*side),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_preview_of_a_guide_is_drawn_on_the_side_where_the_gesture_started() {
+    let f = both_sides();
+    let paper = f.scenes[0].paper;
+    let inside = Point::new(paper.x0 + 40.0, paper.y0 + 40.0);
+    for panel in f.arrangement.panels.clone() {
+        let at = f.viewport.to_screen(panel.to_world(inside));
+        let to = f
+            .viewport
+            .to_screen(panel.to_world(Point::new(paper.x0 + 60.0, paper.y0 + 60.0)));
+        let ctx = f.ctx();
+        let mut g = Gesture::new();
+        let mut out = g.press_ruler(&ctx, at, GuideOrientation::Vertical);
+        out.extend(g.drag(&ctx, to, CTRL));
+        out.extend(g.flush(&ctx));
+        let sides = guide_preview_sides(&out);
+        assert!(!sides.is_empty(), "{:?}: no preview", panel.side);
+        assert!(
+            sides.iter().all(|s| *s == panel.side),
+            "{:?}: {sides:?}",
+            panel.side
+        );
+    }
+}
+
+// Review of the gestures (PR #20), round 6.
+
+#[test]
+fn a_guide_that_is_not_drawn_does_not_take_the_press_from_the_slot_under_it() {
+    let mut f = Fixture::new(manual_row());
+    let c = f.scene().slots[0].trim.center();
+    f.job.job.layouts[0].guides = vec![Guide {
+        orientation: GuideOrientation::Vertical,
+        position: Length::pt(c.x - f.scene().paper.x0),
+        locked: false,
+    }];
+    let sheet = support::first_sheet(&f.job);
+    f.scenes =
+        vec![Scene::build(&sheet, Side::Front, &f.job.job.layouts[0].guides).expect("front")];
+    let at = slot_centre(&f, 0);
+    // Drawn, the guide is what a press there takes (and what the status bar announces).
+    assert_eq!(Gesture::hover(&f.ctx(), at), Hint::Guide);
+    let out = drag(&f, &mut Gesture::new(), at, (30.0, 0.0), 2, NONE);
+    let moved = guides_of(commands(&out).last().expect("the guide moves"));
+    assert_eq!(moved.len(), 1);
+    // Not drawn, the slot is: the press selects it and the drag moves it, not the guide.
+    f.guides_shown = false;
+    assert_ne!(Gesture::hover(&f.ctx(), at), Hint::Guide);
+    let out = drag(&f, &mut Gesture::new(), at, (30.0, 0.0), 2, NONE);
+    let sent = commands(&out);
+    assert!(!sent.is_empty());
+    assert!(
+        sent.iter().all(|command| matches!(
+            command,
+            Command::SetProperty { path, .. } if path.pointer == "/generator/slots"
+        )),
+        "{sent:?}"
+    );
+}

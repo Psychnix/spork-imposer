@@ -7,15 +7,19 @@
 use std::sync::Arc;
 
 use egui::{Align2, FontId, Pos2, Sense, Ui};
+use spork_canvas::gesture::Hint;
 use spork_canvas::{Arrangement, Panel, ScreenPoint, ScreenSize, SideMode, Viewport, ruler};
 use spork_geom::{DecimalStyle, Point, Rect, Side};
 use spork_model::Product;
 use spork_model::imposed::Surface;
-use spork_session::{DocId, SelectionItem, Settings, Slice, SliceData, ViewState};
+use spork_model::layout::{Generator, SlotKey};
+use spork_session::{DocId, SelectionItem, Settings, Slice, SliceData, Tool, ViewState};
 
 use super::Canvas;
 use super::colours::Colours;
+use super::gestures::{self, Frame};
 use super::header::Asks;
+use super::interaction::{self, Grips};
 use super::navigator::{self, Item, Kind};
 use super::overview;
 use super::pages::{self, Pages};
@@ -110,6 +114,10 @@ pub struct Status {
     pub zoom: Option<f32>,
     /// Page images cannot be shown (`canvas-render-unavailable`).
     pub images_unavailable: bool,
+    /// The last measurement of the tool Measure.
+    pub measure: Option<spork_canvas::Measure>,
+    /// What the mouse buttons do now (spec 8.3).
+    pub hint: Option<Hint>,
 }
 
 /// The sides the mode shows, with their panels.
@@ -152,7 +160,7 @@ fn paint_order(sides: &[(Panel, &Surface)]) -> Vec<usize> {
 }
 
 /// The selected slots on the sheet that is shown.
-fn selected_slots(view: &ViewState, loaded: &Loaded<'_>) -> Vec<spork_model::layout::SlotKey> {
+pub(super) fn selected_slots(view: &ViewState, loaded: &Loaded<'_>) -> Vec<SlotKey> {
     view.selection
         .iter()
         .filter_map(|item| match item {
@@ -326,7 +334,7 @@ fn selection_in_world(
     canvas: &Canvas,
     side: Side,
     arrangement: &Arrangement,
-    keys: &[spork_model::layout::SlotKey],
+    keys: &[SlotKey],
 ) -> Vec<Rect> {
     let (Some(panel), Some(scene)) = (arrangement.panel(side), canvas.scenes.scene(side)) else {
         return Vec::new();
@@ -359,6 +367,21 @@ fn navigator_items(canvas: &Canvas, loaded: &Loaded<'_>, sides: &[(Panel, &Surfa
 pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks) -> Status {
     let (full, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
     ui.painter().rect_filled(full, 0.0, env.tokens.canvas_bg);
+    if canvas.view.mode != Mode::Sheet {
+        // A gesture that was running when the mode changed ends with it, and what it still
+        // waited for goes out: nothing else takes in the answers while the sheet is not shown.
+        canvas.gestures.abandon(env.doc, asks);
+        canvas.gestures.drain(asks);
+    } else {
+        // So does one that started on another layout or sheet than the one the view shows now.
+        let shown = env
+            .view
+            .active_layout
+            .map(|layout| (layout, env.view.active_sheet));
+        canvas.gestures.keep_to(env.doc, shown, asks);
+    }
+    // After a gesture that ended with the view, so that what it still sends goes first.
+    gestures::layout_guides(env, canvas, asks);
     match canvas.view.mode {
         Mode::Overview => return overview::show(ui, full, &response, env, canvas, asks),
         Mode::Reader => return reader::show(ui, full, &response, env, canvas, asks),
@@ -384,6 +407,7 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks) ->
     // The rulers take the top and the left edge; the sheet lives in what is left.
     let rulers_on = canvas.view.overlays.contains(Overlay::Rulers);
     let area = if rulers_on { rulers::inner(full) } else { full };
+    canvas.area = Some(area);
     let size = ScreenSize::new(f64::from(area.width()), f64::from(area.height()));
     let active = env.view.active_side;
     let (arrangement, sides) = sides(canvas, &loaded, active, size);
@@ -430,6 +454,22 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks) ->
     if !over_navigator {
         navigate(ui, &response, &mut viewport, area.min);
     }
+    gestures::step(
+        &Frame {
+            ui,
+            env,
+            loaded: &loaded,
+            arrangement: &arrangement,
+            full,
+            area,
+            free: !over_navigator,
+        },
+        canvas,
+        &mut viewport,
+        asks,
+    );
+    status.hint = canvas.gestures.hint();
+    status.measure = canvas.gestures.measure();
 
     let ppp = ui.ctx().pixels_per_point();
     let mut pages = Pages::new(env.store, &loaded);
@@ -506,6 +546,47 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks) ->
                 shown: &shown[index],
                 selection: &selection,
             },
+        );
+    }
+
+    // Grips of the selection and the block, then the preview of the gesture that runs.
+    if matches!(env.view.tool, Tool::Select | Tool::Transform)
+        && let Some((panel, _)) = sides
+            .iter()
+            .find(|(panel, _)| panel.side == Side::Front && !panel.faded)
+        && let Some(scene) = canvas.scenes.scene(Side::Front)
+    {
+        let manual = matches!(loaded.layout.generator, Generator::Manual { .. });
+        let slots: Vec<SlotKey> = selection
+            .iter()
+            .filter(|key| manual && key.side == Side::Front)
+            .copied()
+            .collect();
+        let grid = matches!(
+            loaded.layout.generator,
+            Generator::StepRepeat { .. }
+                | Generator::CutStack { .. }
+                | Generator::NUpSequential { .. }
+        )
+        .then_some(scene.form)
+        .flatten();
+        interaction::grips(
+            &paint_ctx,
+            &Grips {
+                panel: *panel,
+                slots: &slots,
+                grid,
+            },
+            &|key| scene.slot(key).map(|slot| slot.trim),
+        );
+    }
+    if let Some(preview) = canvas.gestures.preview() {
+        interaction::preview(
+            &paint_ctx,
+            &arrangement,
+            preview,
+            loaded.sheet.paper_rect,
+            canvas.view.tools.measure_unit.unwrap_or(env.settings.units),
         );
     }
 

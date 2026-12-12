@@ -14,7 +14,7 @@ use spork_i18n::Lang;
 use spork_model::{AssetId, AssetKind, AssetRef};
 use spork_session::{
     AssetInfo, Event, LibraryLayer, Message, MockSession, Recording, Request, RequestId, Response,
-    SessionClient, Settings, Theme, Units,
+    SessionClient, Settings, Theme, Units, ViewChange,
 };
 
 use crate::commands::keymap::{Chord, Keymap, Os, Preset};
@@ -35,6 +35,8 @@ struct Tap {
     hold: Arc<AtomicBool>,
     held: Arc<Mutex<VecDeque<(RequestId, Settings)>>>,
     presses: Vec<AssetInfo>,
+    /// While set, `begin_tx` is refused with `stale`.
+    stale: Arc<AtomicBool>,
 }
 
 /// What a test keeps of the session after the shell took it.
@@ -44,9 +46,60 @@ pub(super) struct Probe {
     hold: Arc<AtomicBool>,
     held: Arc<Mutex<VecDeque<(RequestId, Settings)>>>,
     queue: Arc<Mutex<VecDeque<Message>>>,
+    stale: Arc<AtomicBool>,
 }
 
 impl Probe {
+    /// From now on `begin_tx` is refused with `stale`, as when the job changed under a gesture.
+    pub(super) fn refuse_begin_tx(&self) {
+        self.stale.store(true, Ordering::SeqCst);
+    }
+
+    /// The session says the view changed.
+    pub(super) fn view_changed(&self, doc: DocId, view: spork_session::ViewState) {
+        self.queue
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push_back(Message::Event {
+                event: Event::ViewChanged { doc, view },
+            });
+    }
+
+    /// The session says the job changed at `revision`.
+    pub(super) fn job_changed(&self, doc: DocId, revision: u64, changes: spork_session::Changes) {
+        self.queue
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push_back(Message::Event {
+                event: Event::JobChanged {
+                    doc,
+                    job_id: spork_model::JobId(uuid::Uuid::from_u128(1)),
+                    revision,
+                    changes,
+                },
+            });
+    }
+
+    /// The session says the engine is done with `revision`; `layouts` came out differently.
+    pub(super) fn imposed_changed(
+        &self,
+        doc: DocId,
+        revision: u64,
+        layouts: Vec<spork_model::LayoutId>,
+    ) {
+        self.queue
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push_back(Message::Event {
+                event: Event::ImposedChanged {
+                    doc,
+                    revision,
+                    layouts,
+                    sheets: 1,
+                },
+            });
+    }
+
     pub(super) fn requests(&self) -> Vec<Request> {
         self.log
             .lock()
@@ -119,7 +172,9 @@ impl Tap {
         let hold = Arc::new(AtomicBool::new(false));
         let held = Arc::new(Mutex::new(VecDeque::new()));
         let queue = Arc::new(Mutex::new(VecDeque::new()));
+        let stale = Arc::new(AtomicBool::new(false));
         let probe = Probe {
+            stale: Arc::clone(&stale),
             log: Arc::clone(&log),
             settings: Arc::clone(&settings),
             hold: Arc::clone(&hold),
@@ -145,6 +200,7 @@ impl Tap {
             hold,
             held,
             presses,
+            stale,
         };
         (tap, probe)
     }
@@ -213,6 +269,36 @@ impl SessionClient for Tap {
                 });
                 id
             }
+            Request::BeginTx { .. } if self.stale.load(Ordering::SeqCst) => {
+                let id = self.id();
+                self.push(Message::Response {
+                    id,
+                    result: Err(spork_session::RpcError {
+                        code: "stale".into(),
+                        message: "the job changed".into(),
+                        holder: None,
+                    }),
+                });
+                id
+            }
+            // What a gesture sends: the session would do it; the tests read the log.
+            Request::BeginTx { .. }
+            | Request::Dispatch { .. }
+            | Request::CommitTx { .. }
+            | Request::CancelTx { .. }
+            | Request::AssignPages { .. }
+            | Request::SwapSlots { .. }
+            | Request::UpdateView {
+                change: ViewChange::Select { .. },
+                ..
+            } => {
+                let id = self.id();
+                self.push(Message::Response {
+                    id,
+                    result: Ok(Response::Done { revision: 1 }),
+                });
+                id
+            }
             other => self.inner.request(other),
         }
     }
@@ -251,6 +337,16 @@ pub(super) fn rig_on(
     on(rec, lang, settings, true, None)
 }
 
+/// The same as [`rig_on`] with these documents open (the recording has the data of the first).
+pub(super) fn rig_on_docs(
+    rec: Recording,
+    lang: Lang,
+    settings: Settings,
+    docs: &[serde_json::Value],
+) -> (Harness<'static, Shell>, Probe) {
+    on_docs(rec, lang, settings, docs, None)
+}
+
 fn on(
     rec: Recording,
     lang: Lang,
@@ -263,7 +359,17 @@ fn on(
     } else {
         Vec::new()
     };
-    let rec = with_lists(rec, &docs);
+    on_docs(rec, lang, settings, &docs, config)
+}
+
+fn on_docs(
+    rec: Recording,
+    lang: Lang,
+    settings: Settings,
+    docs: &[serde_json::Value],
+    config: Option<&Path>,
+) -> (Harness<'static, Shell>, Probe) {
+    let rec = with_lists(rec, docs);
     let (tap, probe) = Tap::new(MockSession::new(rec), settings);
     let shell = shell_on(Box::new(tap), lang, config);
     (harness(shell, wide()), probe)

@@ -13,6 +13,7 @@ mod cache;
 mod changes;
 mod client;
 mod command;
+pub mod defaults;
 mod document;
 mod engine;
 mod history;

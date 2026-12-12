@@ -359,4 +359,12 @@ fn rounding_and_measuring() {
     );
     assert!(close(m.dx, 30.0) && close(m.dy, 40.0) && close(m.length, 50.0));
     assert!(close(m.angle, 53.130_102_354_155_98));
+    // The same distance in other units: the numbers follow the unit, the angle does not.
+    let inches = m.in_unit(Unit::In);
+    assert_eq!(inches.unit, Unit::In);
+    assert!(close(inches.dx, 30.0 / 25.4) && close(inches.dy, 40.0 / 25.4));
+    assert!(close(inches.length, 50.0 / 25.4));
+    assert!(close(inches.angle, m.angle));
+    let back = inches.in_unit(Unit::Mm);
+    assert!(close(back.length, 50.0) && close(back.dx, 30.0));
 }

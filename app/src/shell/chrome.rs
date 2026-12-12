@@ -55,6 +55,10 @@ pub enum Out {
     Run(Invocation),
     /// Send a request to the session.
     Request(Box<Request>),
+    /// Send a request of a gesture: when the session refuses it, the gesture is told.
+    Tracked(Box<canvas::gestures::Tracked>),
+    /// Change what an option of a tool holds in the window of the active document.
+    Window(canvas::Edit),
     /// Show the sheet a page is placed on: asks the session where it is (`locate_pages`) and
     /// shows the first place.
     Locate(DocId, spork_model::PageId),
@@ -194,6 +198,7 @@ pub(super) fn asked(asks: canvas::Asks, out: &mut Vec<Out>) {
             .into_iter()
             .map(|request| Out::Request(Box::new(request))),
     );
+    out.extend(asks.tracked.into_iter().map(|t| Out::Tracked(Box::new(t))));
     out.extend(
         asks.locate
             .into_iter()
@@ -324,6 +329,8 @@ pub struct CanvasStatus {
     pub zoom: Option<f32>,
     /// What the window of the active document shows: the menus read their check marks here.
     pub view: WindowView,
+    /// The last measurement of the tool Measure in that window.
+    pub measure: Option<spork_canvas::Measure>,
     /// Page images cannot be shown: no render worker or no PDFium (`canvas-render-unavailable`).
     pub images_unavailable: bool,
 }
@@ -391,6 +398,10 @@ pub struct Shell {
     /// The canvas of each window and document (spec `canvas.md` 12): the main window has the
     /// key `None`.
     canvases: HashMap<(Option<Key>, DocId), Canvas>,
+    /// The gestures of canvases that were dropped (their window closed) while they held a
+    /// transaction open or waited for the answer to its begin: they stay until the session has
+    /// answered and what they held back (the cancel) is sent.
+    retired: Vec<canvas::gestures::Driver>,
     /// The tile service of the application: workers and disk cache.
     render: Render,
     /// Colours of the overlays.
@@ -433,7 +444,11 @@ impl Shell {
             os,
             palette: Palette::default(),
             toasts: Toasts::default(),
-            tool_options: OptionsHost::default(),
+            tool_options: {
+                let mut host = OptionsHost::default();
+                canvas::options::install(&mut host);
+                host
+            },
             active: None,
             tab_order: Vec::new(),
             workspaces,
@@ -449,6 +464,7 @@ impl Shell {
             window_tab: HashMap::new(),
             focus: Focus::Canvas,
             canvases: HashMap::new(),
+            retired: Vec::new(),
             render: Render {
                 backend: None,
                 cache_dir: std::env::temp_dir().join("spork-imposer"),
@@ -611,9 +627,11 @@ impl Shell {
         let ctx = ui.ctx().clone();
         let now = Instant::now();
         self.connection.pump(now);
+        self.settle_retired();
         design::sync(&ctx, &self.connection.state().settings);
         self.follow_settings();
         self.follow_documents();
+        self.retire_hidden_gestures();
         self.want_slices();
         self.follow_tasks();
         self.follow_notices();
@@ -684,6 +702,11 @@ impl Shell {
         asked(std::mem::take(&mut host.asks), &mut out);
         self.canvas.cursor = status.as_ref().and_then(|s| s.cursor);
         self.canvas.zoom = status.as_ref().and_then(|s| s.zoom);
+        self.canvas.hint = status
+            .as_ref()
+            .and_then(|s| s.hint)
+            .map(|hint| self.texts.get(hint.key()));
+        self.canvas.measure = status.as_ref().and_then(|s| s.measure);
         self.canvas.images_unavailable = status.is_some_and(|s| s.images_unavailable);
         self.areas = drawn.areas;
         if let Some((from, to)) = drawn.fitted {
@@ -1036,11 +1059,54 @@ impl Shell {
         }
     }
 
+    /// Sends a request of a gesture; the answer goes back to the gesture.
+    fn send_tracked(&mut self, tracked: canvas::gestures::Tracked) {
+        let canvas::gestures::Tracked { request, refusals } = tracked;
+        let sent = request.clone();
+        self.connection
+            .request(request, move |_, result| match result {
+                Ok(_) => refusals.accept(&sent),
+                Err(error) => refusals.push(sent, error),
+            });
+    }
+
+    /// Takes the answers in for the gestures of dropped canvases and sends what they held back;
+    /// a gesture that has nothing left to wait for is forgotten.
+    fn settle_retired(&mut self) {
+        if self.retired.is_empty() {
+            return;
+        }
+        let mut asks = canvas::Asks::default();
+        let mut retired = std::mem::take(&mut self.retired);
+        retired.retain_mut(|driver| {
+            driver.drain(&mut asks);
+            !driver.is_settled()
+        });
+        self.retired = retired;
+        self.send_asks(asks);
+    }
+
+    /// Sends the requests of a gesture that no frame is running.
+    fn send_asks(&mut self, asks: canvas::Asks) {
+        for request in asks.requests {
+            self.connection.send(request);
+        }
+        for tracked in asks.tracked {
+            self.send_tracked(tracked);
+        }
+    }
+
     fn apply(&mut self, ctx: &Context, item: Out, facts: &Facts) {
         match item {
             Out::Run(call) => self.run_with(ctx, &call, facts),
             Out::Request(request) => {
                 self.connection.send(*request);
+            }
+            Out::Tracked(tracked) => self.send_tracked(*tracked),
+            Out::Window(edit) => {
+                if let Some(doc) = self.active {
+                    self.canvas_of(doc).edit(edit);
+                }
             }
             Out::Search(text) => {
                 self.palette.open_with(&text);
@@ -1346,7 +1412,7 @@ impl Shell {
     fn sync_canvas_view(&mut self) {
         let view = self
             .active
-            .map(|doc| self.canvas_of(doc).view)
+            .map(|doc| self.canvas_of(doc).view.clone())
             .unwrap_or_default();
         self.canvas.view = view;
     }
@@ -1766,6 +1832,8 @@ pub use other_windows::Plan;
 mod canvas_tests;
 #[cfg(test)]
 mod dock_tests;
+#[cfg(test)]
+mod gesture_tests;
 #[cfg(test)]
 mod settings_tests;
 #[cfg(test)]

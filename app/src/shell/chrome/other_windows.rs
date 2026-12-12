@@ -69,6 +69,7 @@ impl Shell {
             );
             wanted.push((second.key(), windows::SECOND_RECT, title));
         }
+        self.retire_unscheduled_gestures(&wanted);
         let plans = wanted
             .iter()
             .map(|(key, rect, title)| {
@@ -100,6 +101,7 @@ impl Shell {
         }
         self.remember_place(&ctx, key);
         let before = self.enter_window(key);
+        self.retire_hidden_gestures();
         self.sync_canvas_view();
         let facts = self.facts(&ctx);
         let mut out = Vec::new();
@@ -393,6 +395,72 @@ impl Shell {
         self.overlay_follows_windows();
     }
 
+    /// Ends the gesture of a canvas that is not drawn any more (its window closed, its document
+    /// not the shown one): its transaction would stay open for the session, which blocks save
+    /// and undo, and what it holds back would wait for a frame that does not come. The gesture is
+    /// abandoned and its cancel sent; one that still waits for the answer to its begin is kept in
+    /// `retired` until the answer is in.
+    pub(super) fn retire_gestures(&mut self, key: &(Option<Key>, spork_session::DocId)) {
+        let Some(canvas) = self.canvases.get_mut(key) else {
+            return;
+        };
+        let mut asks = crate::canvas::Asks::default();
+        canvas.gestures.abandon(key.1, &mut asks);
+        if !canvas.gestures.is_settled() {
+            self.retired.push(std::mem::take(&mut canvas.gestures));
+        }
+        self.send_asks(asks);
+    }
+
+    /// A window that the plans do not schedule runs no frame, so its own frame cannot take in the
+    /// answers its gesture waits for or end the transaction it holds open: the popout of a
+    /// workspace that is not shown any more is such a window. Its canvas stays (the workspace
+    /// still has the window), its gesture ends here.
+    fn retire_unscheduled_gestures(&mut self, scheduled: &[(Key, [f32; 4], String)]) {
+        let hidden: Vec<_> = self
+            .canvases
+            .iter()
+            .filter(|((scope, _), canvas)| {
+                scope
+                    .as_ref()
+                    .is_some_and(|key| !scheduled.iter().any(|(k, ..)| k == key))
+                    && !canvas.gestures.is_quiet()
+            })
+            .map(|(key, _)| key.clone())
+            .collect();
+        for key in hidden {
+            self.retire_gestures(&key);
+        }
+    }
+
+    /// What the canvases of the window in scope were doing ends when nothing draws them any more.
+    /// Only a drawn canvas takes in the answers its gesture waits for, so the gesture of one that
+    /// the last frame of the window did not draw (another workspace without the canvas panel,
+    /// another tab of a pop-out, a closed panel), or that belongs to a document the main window
+    /// does not show, is abandoned and settled where it can still be (`retire_gestures`).
+    pub(super) fn retire_hidden_gestures(&mut self) {
+        let scope = self.scope.clone();
+        let hidden: Vec<_> = self
+            .canvases
+            .iter()
+            .filter(|((canvas_scope, doc), canvas)| {
+                *canvas_scope == scope
+                    && (!canvas.drawn || (scope.is_none() && Some(*doc) != self.active))
+                    && !canvas.gestures.is_quiet()
+            })
+            .map(|(key, _)| key.clone())
+            .collect();
+        for key in hidden {
+            self.retire_gestures(&key);
+        }
+        // The frame that follows says again which of them it draws.
+        for ((canvas_scope, _), canvas) in &mut self.canvases {
+            if *canvas_scope == scope {
+                canvas.drawn = false;
+            }
+        }
+    }
+
     /// Forgets the canvases of windows and documents that are gone. A canvas holds the tile
     /// service of its window (worker processes, cached textures), which lives as long as the
     /// canvas does.
@@ -420,7 +488,19 @@ impl Shell {
             })
             .cloned()
             .collect();
-        self.canvases.retain(|key, _| kept.contains(key));
+        let gone: Vec<_> = self
+            .canvases
+            .keys()
+            .filter(|key| !kept.contains(key))
+            .cloned()
+            .collect();
+        for key in gone {
+            // A document that is gone took its transactions with it.
+            if docs.contains(&key.1) {
+                self.retire_gestures(&key);
+            }
+            self.canvases.remove(&key);
+        }
     }
 
     /// The palette and the popover go back to the main window when the window they were shown in
