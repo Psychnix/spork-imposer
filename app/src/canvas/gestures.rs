@@ -25,7 +25,7 @@ use spork_model::layout::{Guide, GuideOrientation, Layout};
 use spork_model::marks::{MarkAnchor, MarkDefRef};
 use spork_model::{LayoutId, MarkId, Product, SlotId};
 use spork_session::defaults;
-use spork_session::{DocId, Request, RpcError, Tool};
+use spork_session::{DocId, Request, RpcError, Slice, SliceData, Tool};
 
 use super::Canvas;
 use super::header::Asks;
@@ -588,6 +588,15 @@ impl Driver {
         }
     }
 
+    /// Sends requests that do not come from a gesture (a command on the guides of the layout)
+    /// in the order of the gesture's own: after what it still waits for, and each transaction
+    /// after the answer to its begin.
+    pub fn send(&mut self, requests: Vec<Request>, asks: &mut Asks) {
+        for request in requests {
+            self.route(request, asks);
+        }
+    }
+
     /// Sends a request of a gesture, or holds it back until the session has answered the begin of
     /// the transaction it belongs to.
     fn route(&mut self, request: Request, asks: &mut Asks) {
@@ -708,9 +717,10 @@ fn guide_at_ruler(
     )
 }
 
-/// All guides of the layout locked (or unlocked again when all are locked) or deleted.
-fn guides_of_layout(ctx: &Context<'_>, op: GuideOp) -> Vec<Effect> {
-    let mut guides: Vec<Guide> = ctx.layout.guides.clone();
+/// All guides of the layout locked (or unlocked again when all are locked) or deleted: the
+/// requests for it, none if nothing would change.
+fn guides_of_layout(doc: DocId, revision: u64, layout: &Layout, op: GuideOp) -> Vec<Request> {
+    let mut guides: Vec<Guide> = layout.guides.clone();
     match op {
         GuideOp::Lock => {
             let lock = guides.iter().any(|g| !g.locked);
@@ -720,17 +730,47 @@ fn guides_of_layout(ctx: &Context<'_>, op: GuideOp) -> Vec<Effect> {
         }
         GuideOp::Clear => guides.clear(),
     }
-    if guides == ctx.layout.guides {
+    if guides == layout.guides {
         return Vec::new();
     }
-    place::set_guides(ctx, &guides)
+    place::guide_requests(doc, revision, layout.id, &guides)
+}
+
+/// The commands on all guides of the layout that the window was asked for. They concern the
+/// layout, not the sheet, so they go out in every view mode and not only where the sheet runs
+/// the gestures; what else was asked for a ruler position needs the sheet and does not outlast
+/// the view that shows it. A layout that is not in the store yet keeps them waiting.
+pub(super) fn layout_guides(env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks) {
+    if canvas.view.mode != Mode::Sheet {
+        canvas
+            .pending
+            .retain(|item| matches!(item, Pending::Guides(_)));
+    }
+    let Some(id) = env.view.active_layout else {
+        return;
+    };
+    let Some(entry) = env.store.get(&Slice::Layout { id }) else {
+        return;
+    };
+    let Some(SliceData::Layout { layout }) = &entry.data else {
+        return;
+    };
+    let (ops, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut canvas.pending)
+        .into_iter()
+        .partition(|item| matches!(item, Pending::Guides(_)));
+    canvas.pending = rest;
+    for item in ops {
+        if let Pending::Guides(op) = item {
+            let requests = guides_of_layout(env.doc, entry.valid_at, layout, op);
+            canvas.gestures.send(requests, asks);
+        }
+    }
 }
 
 /// The pointer on the surface of the sheet: the gestures of the tool run, what they ask for is
 /// sent and the cursor follows the hint.
 pub(super) fn step(f: &Frame<'_>, canvas: &mut Canvas, viewport: &mut Viewport, asks: &mut Asks) {
     if canvas.view.mode != Mode::Sheet {
-        canvas.pending.clear();
         return;
     }
     let input = Input::read(f.ui, f.full, f.area, f.free);
@@ -779,7 +819,8 @@ pub(super) fn step(f: &Frame<'_>, canvas: &mut Canvas, viewport: &mut Viewport, 
     for item in pending {
         effects.extend(match item {
             Pending::Guide(orientation, position) => guide_at_ruler(f, &ctx, orientation, position),
-            Pending::Guides(op) => guides_of_layout(&ctx, op),
+            // The commands on all guides went out before the frame (`layout_guides`).
+            Pending::Guides(_) => Vec::new(),
         });
     }
     canvas

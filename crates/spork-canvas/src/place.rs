@@ -9,10 +9,10 @@
 
 use serde_json::{Map, Value};
 use spork_geom::{Anchor9, Length, Point, Rect};
-use spork_model::MarkId;
 use spork_model::layout::{Guide, GuideOrientation};
 use spork_model::marks::{AnchorAt, MarkAnchor, MarkDefRef, MarkInstance};
-use spork_session::{Command, Label, Request, SelectMode, SelectionItem};
+use spork_model::{EntityPath, LayoutId, MarkId, PropertyPath};
+use spork_session::{Command, DocId, Label, Request, SelectMode, SelectionItem};
 
 use crate::arrange::Panel;
 use crate::gesture::{Context, Effect, inward};
@@ -216,27 +216,84 @@ pub fn add_guide(
 /// The guides of the layout replaced by `guides`, in one step of the history.
 #[must_use]
 pub fn set_guides(ctx: &Context<'_>, guides: &[Guide]) -> Vec<Effect> {
+    guide_requests(ctx.doc, ctx.revision, ctx.layout.id, guides)
+        .into_iter()
+        .map(Effect::Request)
+        .collect()
+}
+
+/// The requests that replace the guides of `layout` by `guides` in one step of the history.
+/// They concern the layout alone, not a sheet or a side, so a view that shows no sheet can send
+/// them as well; `revision` is the one the guides were read at.
+#[must_use]
+pub fn guide_requests(
+    doc: DocId,
+    revision: u64,
+    layout: LayoutId,
+    guides: &[Guide],
+) -> Vec<Request> {
     vec![
-        Effect::Request(Request::BeginTx {
-            doc: ctx.doc,
+        Request::BeginTx {
+            doc,
             label: Some(Label::new("history-guide")),
-            if_revision: Some(ctx.revision),
-        }),
-        Effect::Request(Request::Dispatch {
-            doc: ctx.doc,
-            command: ctx.layout_property(
-                "/guides",
-                serde_json::to_value(guides).unwrap_or(Value::Null),
-            ),
+            if_revision: Some(revision),
+        },
+        Request::Dispatch {
+            doc,
+            command: Command::SetProperty {
+                path: PropertyPath {
+                    target: EntityPath::Layout { id: layout },
+                    pointer: "/guides".to_owned(),
+                },
+                value: serde_json::to_value(guides).unwrap_or(Value::Null),
+            },
             if_revision: None,
-        }),
-        Effect::Request(Request::CommitTx { doc: ctx.doc }),
+        },
+        Request::CommitTx { doc },
     ]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_guides_of_a_layout_are_set_in_one_transaction_that_names_the_layout() {
+        let layout = LayoutId::from(uuid::Uuid::from_u128(7));
+        let guides = [Guide {
+            orientation: GuideOrientation::Vertical,
+            position: Length::mm(115.0),
+            locked: true,
+        }];
+        let requests = guide_requests(DocId(3), 12, layout, &guides);
+        let [begin, dispatch, commit] = requests.as_slice() else {
+            panic!("{requests:?}");
+        };
+        assert_eq!(
+            begin,
+            &Request::BeginTx {
+                doc: DocId(3),
+                label: Some(Label::new("history-guide")),
+                if_revision: Some(12),
+            }
+        );
+        let Request::Dispatch {
+            doc,
+            command: Command::SetProperty { path, value },
+            if_revision,
+        } = dispatch
+        else {
+            panic!("{dispatch:?}");
+        };
+        assert_eq!((*doc, *if_revision), (DocId(3), None));
+        assert_eq!(path.target, EntityPath::Layout { id: layout });
+        assert_eq!(path.pointer, "/guides");
+        assert_eq!(
+            serde_json::from_value::<Vec<Guide>>(value.clone()).expect("guides"),
+            guides
+        );
+        assert_eq!(commit, &Request::CommitTx { doc: DocId(3) });
+    }
 
     #[test]
     fn the_ninth_follows_the_thirds_with_the_top_row_up() {

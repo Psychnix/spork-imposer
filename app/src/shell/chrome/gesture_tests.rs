@@ -654,6 +654,92 @@ fn lock_all_and_delete_all_change_the_guides_in_one_step() {
     assert!(guides_sent(&probe).is_empty());
 }
 
+#[test]
+fn lock_all_and_delete_all_work_in_every_view_mode() {
+    // The guides belong to the layout, not to the sheet: the commands on all of them do not wait
+    // for the sheet to be shown.
+    for mode in [
+        canvas::Mode::Scheme,
+        canvas::Mode::Overview,
+        canvas::Mode::Reader,
+        canvas::Mode::OutputPreview,
+        canvas::Mode::Separations,
+    ] {
+        for op in [canvas::GuideOp::Lock, canvas::GuideOp::Clear] {
+            let (mut h, probe) = shown("manual-free");
+            h.state_mut()
+                .canvas_of(DocId(1))
+                .apply(canvas::Change::Mode(mode));
+            h.run_steps(4);
+            probe.clear();
+            h.state_mut()
+                .canvas_of(DocId(1))
+                .apply(canvas::Change::Guides(op));
+            h.run_steps(4);
+            // (A view mode may ask the session for other things; they are not what is asked here.)
+            let sent: Vec<_> = steps(&probe)
+                .into_iter()
+                .filter(|s| *s != "other")
+                .collect();
+            assert_eq!(sent, ["begin", "dispatch", "commit"], "{mode:?} {op:?}");
+            assert_eq!(label_of_begin(&probe), Some(Label::new("history-guide")));
+            let guides = guides_sent(&probe);
+            match op {
+                canvas::GuideOp::Lock => {
+                    assert!(
+                        !guides.is_empty() && guides.iter().all(|g| g.locked),
+                        "{mode:?}"
+                    );
+                }
+                canvas::GuideOp::Clear => assert!(guides.is_empty(), "{mode:?}"),
+            }
+            assert!(
+                canvas(&h).pending.is_empty(),
+                "{mode:?}: nothing stays queued"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_guide_asked_for_at_a_ruler_position_off_the_sheet_is_not_made_when_the_sheet_returns() {
+    // The position is a coordinate on the sheet's ruler; where no sheet is shown there is none to
+    // measure it on, and the request does not wait for the view to come back.
+    use spork_model::layout::GuideOrientation;
+    for mode in [
+        canvas::Mode::Scheme,
+        canvas::Mode::Overview,
+        canvas::Mode::Reader,
+        canvas::Mode::OutputPreview,
+        canvas::Mode::Separations,
+    ] {
+        let (mut h, probe) = shown("manual-free");
+        h.state_mut()
+            .canvas_of(DocId(1))
+            .apply(canvas::Change::Mode(mode));
+        h.run_steps(4);
+        h.state_mut()
+            .canvas_of(DocId(1))
+            .pending
+            .push(canvas::gestures::Pending::Guide(
+                GuideOrientation::Vertical,
+                spork_geom::Length::mm(40.0),
+            ));
+        h.run_steps(4);
+        h.state_mut()
+            .canvas_of(DocId(1))
+            .apply(canvas::Change::Mode(canvas::Mode::Sheet));
+        probe.clear();
+        h.run_steps(6);
+        assert!(
+            !steps(&probe).contains(&"begin"),
+            "{mode:?}: {:?}",
+            probe.requests()
+        );
+        assert!(canvas(&h).pending.is_empty(), "{mode:?}");
+    }
+}
+
 /// The recording of `manual-free` with all guides of its layout locked or not.
 fn guides_locked(locked: bool) -> Recording {
     let mut rec = recording_with_layout("manual-free");
