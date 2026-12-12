@@ -2149,3 +2149,38 @@ fn the_preview_of_a_guide_is_drawn_on_the_side_where_the_gesture_started() {
         );
     }
 }
+
+// Review of the gestures (PR #20), round 6.
+
+#[test]
+fn a_guide_that_is_not_drawn_does_not_take_the_press_from_the_slot_under_it() {
+    let mut f = Fixture::new(manual_row());
+    let c = f.scene().slots[0].trim.center();
+    f.job.job.layouts[0].guides = vec![Guide {
+        orientation: GuideOrientation::Vertical,
+        position: Length::pt(c.x - f.scene().paper.x0),
+        locked: false,
+    }];
+    let sheet = support::first_sheet(&f.job);
+    f.scenes =
+        vec![Scene::build(&sheet, Side::Front, &f.job.job.layouts[0].guides).expect("front")];
+    let at = slot_centre(&f, 0);
+    // Drawn, the guide is what a press there takes (and what the status bar announces).
+    assert_eq!(Gesture::hover(&f.ctx(), at), Hint::Guide);
+    let out = drag(&f, &mut Gesture::new(), at, (30.0, 0.0), 2, NONE);
+    let moved = guides_of(commands(&out).last().expect("the guide moves"));
+    assert_eq!(moved.len(), 1);
+    // Not drawn, the slot is: the press selects it and the drag moves it, not the guide.
+    f.guides_shown = false;
+    assert_ne!(Gesture::hover(&f.ctx(), at), Hint::Guide);
+    let out = drag(&f, &mut Gesture::new(), at, (30.0, 0.0), 2, NONE);
+    let sent = commands(&out);
+    assert!(!sent.is_empty());
+    assert!(
+        sent.iter().all(|command| matches!(
+            command,
+            Command::SetProperty { path, .. } if path.pointer == "/generator/slots"
+        )),
+        "{sent:?}"
+    );
+}

@@ -1149,3 +1149,114 @@ fn a_held_slot_is_let_go_when_the_other_sheet_is_not_there_yet() {
     assert!(steps(&probe).contains(&"cancel"), "{:?}", steps(&probe));
     assert!(!canvas(&h).gestures.is_active());
 }
+
+// --- What is not drawn is not touched, and only the primary button ends a gesture (round 6) ----
+
+/// `manual-free` with a vertical guide through the middle of the first slot.
+fn with_guide_through_the_first_slot() -> Recording {
+    let mut rec = recording_with_layout("manual-free");
+    let layout = rec
+        .exchanges
+        .iter_mut()
+        .find_map(|e| match (&e.request, &mut e.result) {
+            (
+                Request::GetSlice {
+                    slice: Slice::Layout { .. },
+                    ..
+                },
+                Ok(Response::Slice {
+                    data: SliceData::Layout { layout },
+                    ..
+                }),
+            ) => Some(layout),
+            _ => None,
+        })
+        .expect("the layout slice");
+    let slot = match &layout.generator {
+        spork_model::layout::Generator::Manual { slots } => slots[0].trim_rect,
+        other => panic!("{other:?}"),
+    };
+    layout.guides = vec![spork_model::layout::Guide {
+        orientation: spork_model::layout::GuideOrientation::Vertical,
+        position: spork_geom::Length::pt((slot.x0.to_pt() + slot.x1.to_pt()) / 2.0),
+        locked: false,
+    }];
+    rec
+}
+
+#[test]
+fn a_guide_that_is_hidden_does_not_take_the_drag_from_the_slot_under_it() {
+    let (mut h, probe) = rig_on(
+        with_guide_through_the_first_slot(),
+        Lang::En,
+        Settings::default(),
+    );
+    h.run_steps(8);
+    probe.clear();
+    assert!(
+        canvas(&h)
+            .view
+            .overlays
+            .contains(canvas::window::Overlay::Guides),
+        "the guides are drawn to begin with"
+    );
+    let from = centre_of_slot(&h, 0);
+    drag(&mut h, from, from + egui::vec2(0.0, 30.0), 3);
+    assert_eq!(
+        label_of_begin(&probe),
+        Some(Label::new("history-guide")),
+        "a guide that is drawn is what the press takes: {:?}",
+        steps(&probe)
+    );
+    probe.clear();
+    h.state_mut()
+        .canvases
+        .get_mut(&(None, DocId(1)))
+        .expect("a canvas")
+        .view
+        .overlays
+        .set(canvas::window::Overlay::Guides, false);
+    h.run_steps(2);
+    probe.clear();
+    drag(&mut h, from, from + egui::vec2(0.0, 30.0), 3);
+    assert_eq!(
+        label_of_begin(&probe),
+        Some(Label::new("history-move-slots")),
+        "a guide that is not drawn leaves the slot to the press: {:?}",
+        steps(&probe)
+    );
+}
+
+#[test]
+fn the_middle_button_going_up_under_a_drag_does_not_end_it() {
+    let (mut h, probe) = shown("manual-free");
+    let from = centre_of_slot(&h, 0);
+    press(&mut h, from, Modifiers::NONE);
+    drag_to(&mut h, from + egui::vec2(20.0, 0.0), Modifiers::NONE);
+    drag_to(&mut h, from + egui::vec2(40.0, 0.0), Modifiers::NONE);
+    h.run_steps(2);
+    assert!(steps(&probe).contains(&"begin"), "{:?}", steps(&probe));
+    // The middle button pans; it goes down and up while the primary one is still held.
+    let here = from + egui::vec2(40.0, 0.0);
+    for pressed in [true, false] {
+        h.event(Event::PointerButton {
+            pos: here,
+            button: PointerButton::Middle,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+        h.step();
+    }
+    h.run_steps(2);
+    assert!(
+        !steps(&probe).contains(&"commit"),
+        "the drag goes on: {:?}",
+        steps(&probe)
+    );
+    assert!(canvas(&h).gestures.is_active());
+    // The drag still follows the pointer and ends with the primary button.
+    drag_to(&mut h, from + egui::vec2(60.0, 0.0), Modifiers::NONE);
+    release(&mut h, from + egui::vec2(60.0, 0.0), Modifiers::NONE);
+    assert_eq!(steps(&probe).last(), Some(&"commit"), "{:?}", steps(&probe));
+    assert_eq!(steps(&probe).iter().filter(|s| **s == "commit").count(), 1);
+}

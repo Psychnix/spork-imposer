@@ -82,6 +82,36 @@ fn ranks_mark_over_guide_over_gutter_over_slot_over_paper() {
 }
 
 #[test]
+fn marks_and_guides_that_are_not_drawn_cannot_be_hit() {
+    let mut scene = front_scene(&grid_2x2());
+    let slot = scene.slots[0].clone();
+    let c = slot.trim.center();
+    scene.guides.push(GuideView {
+        index: 0,
+        orientation: GuideOrientation::Vertical,
+        at: c.x,
+    });
+    scene.marks.push(MarkView {
+        index: 3,
+        origin: MarkOrigin::RegistrationTest,
+        bounds: Rect::new(c.x - 5.0, c.y - 5.0, c.x + 5.0, c.y + 5.0),
+    });
+    let shown = HitOptions::at_zoom(natural());
+    assert_eq!(hit(&scene, c, &shown), Some(ItemId::Mark(3)));
+    // Without the marks the guide is next; without both the slot under them is hit.
+    let no_marks = HitOptions {
+        marks: false,
+        ..shown.clone()
+    };
+    assert_eq!(hit(&scene, c, &no_marks), Some(ItemId::Guide(0)));
+    let neither = HitOptions {
+        guides: false,
+        ..no_marks
+    };
+    assert_eq!(hit(&scene, c, &neither), Some(ItemId::Slot(slot.key)));
+}
+
+#[test]
 fn tolerance_is_in_screen_pixels() {
     let mut scene = front_scene(&grid_2x2());
     let c = scene.slots[0].trim.center();

@@ -31,7 +31,7 @@ use super::Canvas;
 use super::header::Asks;
 use super::scenes::Loaded;
 use super::surface::{Env, selected_slots};
-use super::window::{GuideOp, Mode};
+use super::window::{GuideOp, Mode, Overlay};
 
 /// What the session answered to the requests of a gesture that matter to it, until the next
 /// frame takes it: a refusal of any request, and the acceptance of a `begin_tx`.
@@ -215,8 +215,11 @@ impl Input {
                         pointer.push(Pointer::Ruler(at(*pos), GuideOrientation::Vertical));
                     }
                 }
+                // Only the button that started a gesture ends it: the middle button, which pans,
+                // goes up under a drag of the primary one without ending it.
                 Event::PointerButton {
                     pos,
+                    button: PointerButton::Primary,
                     pressed: false,
                     ..
                 } => pointer.push(Pointer::Release(at(*pos))),
@@ -727,6 +730,8 @@ pub(super) fn step(f: &Frame<'_>, canvas: &mut Canvas, viewport: &mut Viewport, 
         mark_anchors: &anchors,
         new_slot_ids: &ids,
         push_neighbours: canvas.view.push_neighbours,
+        marks_shown: canvas.view.overlays.contains(Overlay::Marks),
+        guides_shown: canvas.view.overlays.contains(Overlay::Guides),
     };
     let mut effects = canvas.gestures.run(&ctx, &input, &placing);
     for item in pending {

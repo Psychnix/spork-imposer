@@ -305,6 +305,11 @@ pub struct Context<'a> {
     pub new_slot_ids: &'a [SlotId],
     /// Push slots that stand in the way of moved slots of free montage (tool option).
     pub push_neighbours: bool,
+    /// The marks are drawn. A mark that is not drawn cannot be hit, so it does not take a press
+    /// from the slot under it.
+    pub marks_shown: bool,
+    /// The guides are drawn; the same holds for them.
+    pub guides_shown: bool,
 }
 
 impl Context<'_> {
@@ -424,6 +429,8 @@ impl Context<'_> {
                 .filter(|(_, g)| g.locked)
                 .map(|(i, _)| i)
                 .collect(),
+            marks: self.marks_shown,
+            guides: self.guides_shown,
         }
     }
 

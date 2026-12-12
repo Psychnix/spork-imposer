@@ -131,6 +131,10 @@ pub struct HitOptions {
     pub grid_handles: bool,
     /// Indices of guides that are locked.
     pub locked_guides: Vec<usize>,
+    /// The marks are drawn: what is not drawn cannot be touched.
+    pub marks: bool,
+    /// The guides are drawn.
+    pub guides: bool,
 }
 
 impl HitOptions {
@@ -144,6 +148,8 @@ impl HitOptions {
             block_movable: false,
             grid_handles: false,
             locked_guides: Vec::new(),
+            marks: true,
+            guides: true,
         }
     }
 
@@ -202,22 +208,25 @@ pub fn hit(scene: &Scene, p: Point, opts: &HitOptions) -> Option<ItemId> {
         }
     }
     // 2. Marks.
-    if let Some(m) = scene
-        .marks
-        .iter()
-        .rev()
-        .find(|m| inside(grow(m.bounds, tol), p))
+    if opts.marks
+        && let Some(m) = scene
+            .marks
+            .iter()
+            .rev()
+            .find(|m| inside(grow(m.bounds, tol), p))
     {
         return Some(ItemId::Mark(m.index));
     }
     // 3. Guides.
-    if let Some(g) = scene.guides.iter().rev().find(|g| {
-        !opts.locked_guides.contains(&g.index)
-            && match g.orientation {
-                GuideOrientation::Vertical => (p.x - g.at).abs() <= tol,
-                GuideOrientation::Horizontal => (p.y - g.at).abs() <= tol,
-            }
-    }) {
+    if opts.guides
+        && let Some(g) = scene.guides.iter().rev().find(|g| {
+            !opts.locked_guides.contains(&g.index)
+                && match g.orientation {
+                    GuideOrientation::Vertical => (p.x - g.at).abs() <= tol,
+                    GuideOrientation::Horizontal => (p.y - g.at).abs() <= tol,
+                }
+        })
+    {
         return Some(ItemId::Guide(g.index));
     }
     // 4. Gutters, narrow ones widened to twice the tolerance.
