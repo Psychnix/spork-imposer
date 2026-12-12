@@ -15,6 +15,7 @@ canvas-hint-zoom = Click zooms in, Alt+click zooms out, drag fits a rectangle
 canvas-hint-measure = Drag measures distance and angle
 canvas-hint-assign = Drag a slot onto another to swap their pages
 canvas-hint-assign-impossible = Pages cannot be assigned in this layout
+canvas-hint-read-only = The job is read-only – nothing is changed
 canvas-hint-grid = Drag the grip to add or remove columns or rows
 canvas-hint-stale = The job changed; the gesture was cancelled
 canvas-hint-failed = The last value is invalid and was not applied
@@ -182,3 +183,15 @@ canvas-menu-units = Unit
 
 # Drops on the sheet (`ui/canvas` 11)
 canvas-drop-files = Drop the files to add them to the job
+
+# Accessibility tree and keyboard of the surface (`ui/canvas` 14)
+canvas-access-surface = Sheet { $sheet } of { $total }, { $side }, { $caption }
+canvas-access-surface-unplaced = { $side }, { $caption }
+canvas-access-slot = Slot { $slot }
+canvas-access-page = Page { $folio }
+canvas-access-blank = blank
+canvas-access-source = { $file } page { $page }
+canvas-access-sheet = Sheet { $sheet } { $side }
+canvas-access-mark = Mark: { $name }
+canvas-access-dimensions = Dimensions
+canvas-access-dimension = { $name }: { $value }

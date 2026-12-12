@@ -394,6 +394,25 @@ fn on_docs(
     (harness(shell, wide()), probe)
 }
 
+/// The shell of a recording with the booklet open and a data folder, where `workspace-state` is
+/// kept.
+pub(super) fn rig_with_data(rec: Recording, data: &Path) -> (Harness<'static, Shell>, Probe) {
+    let docs = vec![doc(1, Some("/jobs/booklet.spork"), false, false)];
+    let rec = with_lists(rec, &docs);
+    let (tap, probe) = Tap::new(MockSession::new(rec), Settings::default());
+    let shell = shell_on(Box::new(tap), Lang::En, None).with_data_dir(Some(data.to_path_buf()));
+    (harness(shell, wide()), probe)
+}
+
+/// The shell of a recording whose job was opened read-only.
+pub(super) fn rig_read_only(rec: Recording) -> (Harness<'static, Shell>, Probe) {
+    let docs = vec![doc(1, Some("/jobs/booklet.spork"), false, true)];
+    let rec = with_lists(rec, &docs);
+    let (tap, probe) = Tap::new(MockSession::new(rec), Settings::default());
+    let shell = shell_on(Box::new(tap), Lang::En, None);
+    (harness(shell, wide()), probe)
+}
+
 /// Opens the page, as the menu "File > Settings" does.
 fn open(h: &mut Harness<'static, Shell>) {
     let ctx = h.ctx.clone();

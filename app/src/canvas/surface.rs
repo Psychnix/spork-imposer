@@ -16,6 +16,7 @@ use spork_model::layout::{Generator, SlotKey};
 use spork_session::{DocId, SelectionItem, Settings, Slice, SliceData, Tool, ViewState};
 
 use super::Canvas;
+use super::access;
 use super::colours::Colours;
 use super::drops;
 use super::gestures::{self, Frame};
@@ -101,6 +102,15 @@ pub struct Commands<'a> {
 }
 
 impl Env<'_> {
+    /// Whether the job of the window was opened read-only: what would change it is not sent.
+    #[must_use]
+    pub fn read_only(&self) -> bool {
+        self.commands
+            .state
+            .document(self.doc)
+            .is_some_and(|info| info.read_only)
+    }
+
     /// The name of the layout the view shows, once its slice is there.
     #[must_use]
     pub fn layout_name(&self) -> Option<String> {
@@ -132,6 +142,9 @@ pub struct Status {
     pub cursor: Option<(f64, f64)>,
     /// The zoom, 1.0 is 100 %.
     pub zoom: Option<f32>,
+    /// The revision of the sheet on the screen: the frame that shows a change has the new one
+    /// (the benchmark of spec `canvas.md` 13 waits for it).
+    pub sheet_revision: Option<u64>,
     /// Page images cannot be shown (`canvas-render-unavailable`).
     pub images_unavailable: bool,
     /// The last measurement of the tool Measure.
@@ -401,7 +414,7 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks) ->
         canvas.gestures.keep_to(env.doc, shown, asks);
     }
     // After a gesture that ended with the view, so that what it still sends goes first.
-    gestures::layout_guides(env, canvas, asks);
+    gestures::layout_guides(env, canvas, asks, ui.input(|i| i.time));
     match canvas.view.mode {
         Mode::Overview => return overview::show(ui, full, &response, env, canvas, asks),
         Mode::Reader => return reader::show(ui, full, &response, env, canvas, asks),
@@ -444,6 +457,15 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks) ->
         v.fit(arrangement.bounds, MARGIN);
         v
     });
+    // The first sheet of a window that was saved lies where it lay; a place of another layout or
+    // side mode is no use and is dropped (spec 12).
+    if canvas.fitted.is_none()
+        && let Some(place) = canvas.restore.take()
+        && place.belongs_to(key.0, key.1)
+    {
+        place.put(&mut viewport, size);
+        canvas.fitted = Some(key);
+    }
     if canvas.fitted != Some(key) {
         viewport.size = size;
         viewport.fit(arrangement.bounds, MARGIN);
@@ -617,6 +639,33 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks) ->
     if canvas.drops.files_over() {
         drops::paint_files(&paint_ctx, area);
     }
+    // A press on the sheet gives it the keyboard: the arrow keys then move the selection. A
+    // field that has the keyboard (the editor of a dimension that this frame opened) keeps it.
+    if (response.clicked() || response.drag_started())
+        && ui
+            .ctx()
+            .memory(egui::Memory::focused)
+            .is_none_or(|id| canvas.access.owns(id))
+    {
+        response.request_focus();
+    }
+    // The nodes of the accessibility tree and the ring of the keyboard focus come last: they
+    // sense nothing, and `Tab` visits them in the order they are made in.
+    canvas.access.show(
+        ui,
+        &access::Tree {
+            env,
+            loaded: &loaded,
+            sides: &sides,
+            scenes: &canvas.scenes,
+            labels: canvas.dimensions.labels(),
+            pages: &pages,
+            viewport: &viewport,
+            selection: &selection,
+            area,
+            surface: response.id,
+        },
+    );
 
     if navigator_on {
         let items = navigator_items(canvas, &loaded, &sides);
@@ -624,6 +673,7 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks) ->
     }
 
     status.zoom = Some((viewport.percent() / 100.0) as f32);
+    status.sheet_revision = Some(loaded.sheet_revision);
     let pointer = response.hover_pos().filter(|p| area.contains(*p));
     let mut ruler_panel = arrangement
         .panel(active)

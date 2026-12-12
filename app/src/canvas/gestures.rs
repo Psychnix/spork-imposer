@@ -360,6 +360,11 @@ impl Driver {
         self.measure
     }
 
+    /// An arrow key of the keyboard: it moves the selection the way the core says.
+    pub fn arrow(&mut self, ctx: &Context<'_>, key: Key, mods: Modifiers) -> Vec<Effect> {
+        self.gesture.key(ctx, key, mods)
+    }
+
     /// Whether a press or drag is running.
     #[must_use]
     pub fn is_active(&self) -> bool {
@@ -513,6 +518,12 @@ impl Driver {
         }
     }
 
+    /// Tells the status bar for a while why nothing happened: a refusal, or a command that was
+    /// turned away before it reached a gesture.
+    pub fn notify(&mut self, hint: Hint, now: f64) {
+        self.notice = Some((hint, now + NOTICE_SECONDS));
+    }
+
     /// Runs what the gesture asked for: its requests are sent in order and a refusal comes back
     /// to the gesture; the viewport is changed in place.
     pub fn apply(
@@ -537,9 +548,9 @@ impl Driver {
                     }
                     self.preview = Some(preview);
                 }
-                Effect::Hint(hint @ (Hint::Stale | Hint::Failed | Hint::AssignImpossible)) => {
-                    self.notice = Some((hint, now + NOTICE_SECONDS));
-                }
+                Effect::Hint(
+                    hint @ (Hint::Stale | Hint::Failed | Hint::AssignImpossible | Hint::ReadOnly),
+                ) => self.notify(hint, now),
                 Effect::Hint(hint) => self.hint = Some(hint),
                 Effect::Assign {
                     layout,
@@ -807,7 +818,7 @@ fn guides_of_layout(doc: DocId, revision: u64, layout: &Layout, op: GuideOp) -> 
 /// layout, not the sheet, so they go out in every view mode and not only where the sheet runs
 /// the gestures; what else was asked for a ruler position needs the sheet and does not outlast
 /// the view that shows it. A layout that is not in the store yet keeps them waiting.
-pub(super) fn layout_guides(env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks) {
+pub(super) fn layout_guides(env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks, now: f64) {
     if canvas.view.mode != Mode::Sheet {
         canvas
             .pending
@@ -828,6 +839,12 @@ pub(super) fn layout_guides(env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks)
     canvas.pending = rest;
     for item in ops {
         if let Pending::Guides(op) = item {
+            // A job that cannot change takes no command on its guides, in any view mode: the
+            // gestures and `place::set_guides` refuse the same way.
+            if env.read_only() {
+                canvas.gestures.notify(Hint::ReadOnly, now);
+                continue;
+            }
             let requests = guides_of_layout(env.doc, entry.valid_at, layout, op);
             canvas.gestures.send(requests, asks);
         }
@@ -841,13 +858,18 @@ pub(super) fn step(f: &Frame<'_>, canvas: &mut Canvas, viewport: &mut Viewport, 
         canvas.dimensions.clear();
         canvas.card.clear();
         canvas.menu.clear();
+        canvas.access.clear();
         return;
     }
     let mut input = Input::read(f.ui, f.full, f.area, f.free);
     let base = f.env.view.tool;
+    // The space bar is the hand while no field and no node of the tree wants it; the surface
+    // itself, which a click gave the focus, does not.
+    let keys_free =
+        !f.ui.ctx().egui_wants_keyboard_input() || canvas.access.surface_focused(f.ui.ctx());
     let tool = canvas
         .gestures
-        .effective_tool(base, input.space && !f.ui.ctx().egui_wants_keyboard_input());
+        .effective_tool(base, input.space && keys_free);
     let frozen = *viewport;
     let anchors = mark_anchors(f.loaded.layout);
     // Ids for the copies `Alt` drags off: one per selected slot, and one for the slot the press
@@ -884,22 +906,37 @@ pub(super) fn step(f: &Frame<'_>, canvas: &mut Canvas, viewport: &mut Viewport, 
         push_neighbours: canvas.view.push_neighbours,
         marks_shown: canvas.view.overlays.contains(Overlay::Marks),
         guides_shown: canvas.view.overlays.contains(Overlay::Guides),
+        read_only: f.env.read_only(),
     };
     // The dimensions lie over the sheet: they take the presses on their labels and, while one is
     // typed into, all input; what is typed goes out as one step.
     // The labels step aside while a gesture runs: it draws its own distances.
     let on = (canvas.view.overlays.contains(Overlay::Dimensions) || canvas.dimensions.wants())
         && !canvas.gestures.is_active();
+    // The keys of the surface and its nodes: Space selects, the arrow keys move the selection,
+    // Enter opens a dimension, and the menu key asks for the context menu (which reads the
+    // input after this).
+    let typed = canvas.access.keys(f, &ctx, &mut input);
+    if let Some((side, kind)) = typed.edit {
+        canvas.dimensions.open(side, kind);
+    }
+    if typed.reveal != egui::Vec2::ZERO {
+        viewport.pan_by(f64::from(typed.reveal.x), f64::from(typed.reveal.y));
+    }
     // The context menu takes the pointer while it is up, and selects what it was opened on. A
-    // press of the secondary button under a gesture asks for nothing: a menu that came up then
-    // would take the release of the gesture (`block_all`), and the gesture would go on with no
-    // button held.
+    // request for it under a gesture (a press of the secondary button, or the menu key) asks for
+    // nothing: a menu that came up then would take the release of the gesture (`block_all`), and
+    // the gesture would go on with no button held.
     if canvas.gestures.is_active() {
         input.secondary = None;
     }
-    let mut effects = canvas.menu.frame(f, &ctx, &mut input, &canvas.view, asks);
+    let mut effects = typed.effects;
+    effects.extend(canvas.menu.frame(f, &ctx, &mut input, &canvas.view, asks));
     effects.extend(canvas.dimensions.frame(f, &ctx, on, &mut input));
     effects.extend(canvas.gestures.run(&ctx, &input, &placing));
+    for (key, mods) in typed.arrows {
+        effects.extend(canvas.gestures.arrow(&ctx, key, mods));
+    }
     // What a panel drags over the sheet, and the files of the system: after the gestures, so
     // that their hint is the one the status bar shows.
     effects.extend(canvas.drops.frame(
@@ -967,9 +1004,9 @@ fn cursor(hint: Option<Hint>, tool: Tool, active: bool, alt: bool) -> CursorIcon
         _ => match hint {
             Some(Hint::Gutter | Hint::Grid) => CursorIcon::Move,
             Some(Hint::Ruler | Hint::Guide) => CursorIcon::Crosshair,
-            Some(Hint::GutterFixed | Hint::MarkInspector | Hint::AssignImpossible) => {
-                CursorIcon::NotAllowed
-            }
+            Some(
+                Hint::GutterFixed | Hint::MarkInspector | Hint::AssignImpossible | Hint::ReadOnly,
+            ) => CursorIcon::NotAllowed,
             _ => CursorIcon::Default,
         },
     }

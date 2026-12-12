@@ -5,6 +5,7 @@
 //! holds the state a window owns, the scenes built from the session's slices, the drawing and
 //! the parts around the surface (header, rulers, navigator).
 
+pub mod access;
 pub mod bleed;
 pub mod card;
 pub mod clip;
@@ -25,6 +26,7 @@ pub mod paint;
 pub mod preview;
 pub mod reader;
 pub mod rulers;
+pub mod saved;
 pub mod scenes;
 pub mod surface;
 #[cfg(test)]
@@ -61,6 +63,9 @@ pub struct Canvas {
     pub viewport: Option<Viewport>,
     /// The layout and side arrangement the viewport was last fitted to; another one fits again.
     fitted: Option<(LayoutId, Pair)>,
+    /// Where the sheet lay when the window was closed the last time (`saved`): the first sheet
+    /// of that layout is put there instead of being fitted.
+    restore: Option<saved::Place>,
     /// The overview: its grid, its scenes and the sheets its cells need.
     pub overview: overview::State,
     /// The reader view: its list of spreads and the sources the pages on the screen need.
@@ -81,6 +86,8 @@ pub struct Canvas {
     pub menu: context_menu::State,
     /// What is dropped on the sheet: pages, files, assets.
     pub drops: drops::State,
+    /// The nodes of the accessibility tree and the keys that work on them.
+    pub access: access::State,
     /// What the tool options and the guide commands asked for and the next frame does, because
     /// only a frame knows the sheet.
     pub pending: Vec<gestures::Pending>,

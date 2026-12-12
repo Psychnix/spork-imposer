@@ -327,7 +327,7 @@ fn bleed_line(f: &Facts<'_>, placement: &Placement, available: Option<Insets>) -
 }
 
 /// The findings of a slot: up to three with their symbol, then how many more there are.
-fn issue_lines(f: &Facts<'_>, slot: SlotKey) -> Vec<Line> {
+pub(super) fn issue_lines(f: &Facts<'_>, slot: SlotKey) -> Vec<Line> {
     let (layout, index) = (f.sheet.id.layout, f.sheet.id.index);
     let mine: Vec<&Issue> = f
         .issues
@@ -362,22 +362,28 @@ fn issue_lines(f: &Facts<'_>, slot: SlotKey) -> Vec<Line> {
     lines
 }
 
+/// The definition of a mark of the layout. A mark from the library or a mark set has none here
+/// (the window does not hold the assets).
+pub(super) fn inline_def<'a>(
+    f: &'a Facts<'_>,
+    mark: &PlacedMark,
+) -> Option<&'a spork_model::marks::MarkDef> {
+    match &mark.origin {
+        MarkOrigin::Instance { id, .. } => f.layout.marks.iter().find(|m| m.id == *id),
+        _ => None,
+    }
+    .and_then(|instance| match &instance.def {
+        MarkDefRef::Inline { def } => Some(&**def),
+        MarkDefRef::Library { .. } => None,
+    })
+}
+
 /// The short card of a mark: its name and kind and its anchor, or where it comes from when the
 /// window does not hold its definition.
 #[must_use]
 pub fn mark_lines(f: &Facts<'_>, mark: &PlacedMark) -> Vec<Line> {
     let texts = f.texts;
-    // The definition is in the layout for a mark of the layout. A mark from the library or a
-    // mark set has none here (the window does not hold the assets).
-    let def = match &mark.origin {
-        MarkOrigin::Instance { id, .. } => f.layout.marks.iter().find(|m| m.id == *id),
-        _ => None,
-    }
-    .and_then(|instance| match &instance.def {
-        MarkDefRef::Inline { def } => Some(def),
-        MarkDefRef::Library { .. } => None,
-    });
-    if let Some(def) = def {
+    if let Some(def) = inline_def(f, mark) {
         return vec![
             line(
                 LineKind::Mark,

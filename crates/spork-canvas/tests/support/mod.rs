@@ -184,6 +184,8 @@ pub struct Fixture {
     pub marks_shown: bool,
     /// The guides are drawn.
     pub guides_shown: bool,
+    /// The job was opened read-only.
+    pub read_only: bool,
 }
 
 impl Fixture {
@@ -214,6 +216,7 @@ impl Fixture {
             push: false,
             marks_shown: true,
             guides_shown: true,
+            read_only: false,
         }
     }
 
@@ -236,6 +239,7 @@ impl Fixture {
             push_neighbours: self.push,
             marks_shown: self.marks_shown,
             guides_shown: self.guides_shown,
+            read_only: self.read_only,
         }
     }
 
