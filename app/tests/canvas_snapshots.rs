@@ -63,7 +63,9 @@ impl Rig {
                 if let Some(want) = want
                     && self.canvas.preview.output().is_none()
                 {
-                    self.canvas.preview.deliver(want, "/nowhere/preview.pdf");
+                    self.canvas
+                        .preview
+                        .deliver(want, "/nowhere/preview.pdf", None);
                 }
             } else if let Some(loaded) = self
                 .connection

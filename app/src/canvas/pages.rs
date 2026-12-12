@@ -12,7 +12,7 @@ use spork_geom::{Point, Rect};
 use spork_model::SourceId;
 use spork_model::analysis::SourceMeta;
 use spork_model::imposed::{Placement, SourcePage, Surface};
-use spork_model::job::{SourceDoc, SourceKind, SourceStatus};
+use spork_model::job::{BoxChoice, PageAdjust, SourceDoc, SourceKind, SourceStatus, SpreadHalf};
 use spork_session::{Slice, SliceData};
 
 use super::bleed;
@@ -120,6 +120,49 @@ impl<'a> Pages<'a> {
         })
     }
 
+    /// The part of the image of a source page that a logical page with `adjust` shows: all of
+    /// it, or one half of it for the half of a split spread (`pages.split_spreads`). The image
+    /// is cut at the middle of the trimmed page, the way the engine cuts the trim for the
+    /// imposition (`PageFrame::of_source`); what lies beyond the trim stays
+    /// with its half.
+    #[must_use]
+    pub fn part(&self, page: SourcePage, adjust: &PageAdjust) -> Option<Part> {
+        let meta = self.metas.get(&page.source)?;
+        let boxes = meta.pages.get(page.page_index as usize)?.boxes;
+        let effective = boxes.effective();
+        let image = effective.crop;
+        let (w, h) = (image.width(), image.height());
+        if w <= 0.0 || h <= 0.0 {
+            return None;
+        }
+        let (x0, x1) = match adjust.spread_half {
+            None => (image.x0, image.x1),
+            Some(half) => {
+                let trim = match &adjust.trim_source {
+                    BoxChoice::Trim => effective.trim,
+                    BoxChoice::Crop => effective.crop,
+                    BoxChoice::Media => effective.media,
+                    BoxChoice::Art => effective.art,
+                    BoxChoice::Custom { rect } => rect.to_pt(),
+                };
+                let middle = ((trim.x0 + trim.x1) / 2.0).clamp(image.x0, image.x1);
+                match half {
+                    SpreadHalf::Left => (image.x0, middle),
+                    SpreadHalf::Right => (middle, image.x1),
+                }
+            }
+        };
+        (x1 > x0).then(|| Part {
+            size: (x1 - x0, h),
+            of: Region {
+                x0: (x0 - image.x0) / w,
+                y0: 0.0,
+                x1: (x1 - image.x0) / w,
+                y1: 1.0,
+            },
+        })
+    }
+
     /// The request for a page of a PDF source that exists and can be read.
     pub(super) fn info(&mut self, page: SourcePage) -> Option<Arc<PageInfo>> {
         if let Some(info) = self.infos.get(&(page.source, page.page_index)) {
@@ -150,6 +193,15 @@ impl<'a> Pages<'a> {
             .and_then(|page| self.source(page.source))
             .is_some_and(|doc| doc.status == SourceStatus::Missing)
     }
+}
+
+/// The part of the image of a source page a logical page shows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Part {
+    /// The size of the part, in points.
+    pub size: (f64, f64),
+    /// The part, in fractions of the whole image from its top left.
+    pub of: Region,
 }
 
 /// Which placement a visible page of the frame belongs to.
@@ -409,6 +461,50 @@ mod tests {
                 .map(|v| v.region)
                 .collect::<Vec<_>>()
         );
+    }
+
+    #[test]
+    fn half_of_a_spread_shows_half_of_the_image() {
+        use spork_model::job::SpreadHalf;
+
+        let (store, view) = booklet();
+        let loaded = scenes::load(&store, &view).unwrap();
+        let pages = Pages::new(&store, &loaded);
+        let page = loaded.sheet.front.placements[0].source.unwrap();
+        let whole = pages.part(page, &PageAdjust::default()).unwrap();
+        assert_eq!(whole.of, Region::WHOLE);
+        assert!((whole.size.0 - 419.53).abs() < 1e-6 && (whole.size.1 - 595.28).abs() < 1e-6);
+
+        let half = |side| {
+            let adjust = PageAdjust {
+                spread_half: Some(side),
+                ..PageAdjust::default()
+            };
+            pages.part(page, &adjust).unwrap()
+        };
+        // The page has no trim box of its own: the middle of the page is the cut.
+        let (left, right) = (half(SpreadHalf::Left), half(SpreadHalf::Right));
+        assert_eq!(
+            left.of,
+            Region {
+                x0: 0.0,
+                y0: 0.0,
+                x1: 0.5,
+                y1: 1.0
+            }
+        );
+        assert_eq!(
+            right.of,
+            Region {
+                x0: 0.5,
+                y0: 0.0,
+                x1: 1.0,
+                y1: 1.0
+            }
+        );
+        assert!((left.size.0 - 419.53 / 2.0).abs() < 1e-6, "{:?}", left.size);
+        assert!((left.size.1 - 595.28).abs() < 1e-6);
+        assert_eq!(left.size, right.size);
     }
 
     #[test]

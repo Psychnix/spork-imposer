@@ -111,6 +111,9 @@ pub struct Output {
     pub path: PathBuf,
     /// Names the PDF for the tile service.
     pub key: Sha,
+    /// The size of its pages in points, as the session says (the paper or the plate, before a
+    /// turn of the page); `None` when it did not.
+    pub media: Option<(f64, f64)>,
 }
 
 /// What the shell does after [`State::drive`].
@@ -180,11 +183,12 @@ impl State {
     }
 
     /// A preview for `want` is there: the PDF in `file`.
-    pub fn deliver(&mut self, want: Want, file: &str) {
+    pub fn deliver(&mut self, want: Want, file: &str, result: Option<&serde_json::Value>) {
         self.output = Some(Output {
             want,
             path: file.into(),
             key: key_of(Path::new(file)),
+            media: result.and_then(media_of),
         });
         self.refreshing = false;
         self.failed = false;
@@ -209,9 +213,9 @@ impl State {
             {
                 match status {
                     TaskStatus::Running => {}
-                    TaskStatus::Done { files, .. } => {
+                    TaskStatus::Done { files, result, .. } => {
                         match (self.requested, files.first()) {
-                            (Some(want), Some(file)) => self.deliver(want, file),
+                            (Some(want), Some(file)) => self.deliver(want, file, result.as_ref()),
                             _ => self.give_up(true),
                         }
                         self.running = None;
@@ -349,6 +353,27 @@ pub fn show(
     status
 }
 
+/// The size of the pages the session says a finished preview has (`{"media": {"w", "h"}}`, in
+/// points); `None` for anything else, also for a size that is not positive.
+fn media_of(result: &serde_json::Value) -> Option<(f64, f64)> {
+    let media = result.get("media")?;
+    let (w, h) = (media.get("w")?.as_f64()?, media.get("h")?.as_f64()?);
+    (w > 0.0 && h > 0.0).then_some((w, h))
+}
+
+/// The size of an output page in the world, in points: of the shape the page has once it is
+/// known, as long as the longest edge of the media of the file (the paper, or the plate when the
+/// output is made for it). Without the media the paper stands in.
+fn page_size(paper: Rect, media: Option<(f64, f64)>, shape: Option<(u32, u32)>) -> (f64, f64) {
+    let (across, down) = media.unwrap_or((paper.width(), paper.height()));
+    let longest = across.max(down);
+    match shape {
+        Some((w, h)) if w >= h => (longest, longest * f64::from(h) / f64::from(w)),
+        Some((w, h)) => (longest * f64::from(w) / f64::from(h), longest),
+        None => (across, down),
+    }
+}
+
 /// The pages of the output.
 fn pages(
     ui: &mut Ui,
@@ -377,7 +402,6 @@ fn pages(
 
     // The pages have the size of the paper unless the worker has said otherwise.
     let paper = loaded.sheet.paper_rect;
-    let longest = paper.width().max(paper.height());
     let info = |index: u32, size_pt: (f32, f32)| {
         Arc::new(PageInfo {
             source: output.key.clone(),
@@ -391,18 +415,15 @@ fn pages(
         SideMode::SeeThrough => SideMode::SideBySide,
         other => other,
     };
-    let guess = (paper.width() as f32, paper.height() as f32);
+    let (across, down) = output.media.unwrap_or((paper.width(), paper.height()));
+    let guess = (across as f32, down as f32);
     let shape =
         surface::tiles(&mut canvas.tiles, ui.ctx(), env.render, env.settings).and_then(|service| {
             shape_of(mode, output.want.sides, |index| {
                 service.page_shape(&info(index, guess))
             })
         });
-    let (width, height) = match shape {
-        Some((w, h)) if w >= h => (longest, longest * f64::from(h) / f64::from(w)),
-        Some((w, h)) => (longest * f64::from(w) / f64::from(h), longest),
-        None => (paper.width(), paper.height()),
-    };
+    let (width, height) = page_size(paper, output.media, shape);
     let page = Rect::new(0.0, 0.0, width, height);
     let size_pt = (width as f32, height as f32);
 
@@ -553,6 +574,51 @@ mod tests {
             issues: Vec::new(),
             result: None,
         }
+    }
+
+    #[test]
+    fn the_size_of_the_page_comes_with_the_finished_preview() {
+        let finished = |result: Option<serde_json::Value>| {
+            let mut state = State::default();
+            let (first, slot) = state.drive(Some(want(0, 5)), |_| None).start.unwrap();
+            slot.set(TaskId(1));
+            state.drive(Some(first), |_| {
+                Some(TaskStatus::Done {
+                    files: vec!["/tmp/a/1.pdf".to_owned()],
+                    issues: Vec::new(),
+                    result: result.clone(),
+                })
+            });
+            state.output().expect("a result").media
+        };
+        assert_eq!(
+            finished(Some(
+                serde_json::json!({"media": {"w": 2000.5, "h": 1400.0}})
+            )),
+            Some((2000.5, 1400.0))
+        );
+        // A session that says nothing, or something else, leaves the paper to be used.
+        assert_eq!(finished(None), None);
+        assert_eq!(finished(Some(serde_json::json!({"media": {"w": 5}}))), None);
+        assert_eq!(
+            finished(Some(serde_json::json!({"media": {"w": 0, "h": 9}}))),
+            None
+        );
+    }
+
+    #[test]
+    fn the_page_is_as_large_as_the_media_the_file_has() {
+        let paper = Rect::new(0.0, 0.0, 1800.0, 1200.0);
+        let plate = Some((2000.0, 1500.0));
+        // Of the shape the page has, as long as the longest edge of the media: the plate is
+        // larger than the paper, so its page is.
+        assert_eq!(page_size(paper, plate, Some((4, 3))), (2000.0, 1500.0));
+        assert_eq!(page_size(paper, plate, Some((3, 4))), (1500.0, 2000.0));
+        // Without the media of the file, the paper tells the scale.
+        assert_eq!(page_size(paper, None, Some((3, 2))), (1800.0, 1200.0));
+        // The shape is not known yet: the media itself, else the paper.
+        assert_eq!(page_size(paper, plate, None), (2000.0, 1500.0));
+        assert_eq!(page_size(paper, None, None), (1800.0, 1200.0));
     }
 
     #[test]

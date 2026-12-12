@@ -15,6 +15,7 @@ use spork_geom::{Length, Size};
 use spork_library::{InputFile, instantiate};
 use spork_model::data::DataSource;
 use spork_model::job::{PageAdjust, PageKind, SourceKind};
+use spork_model::output::OutputMedia;
 use spork_model::suggest::Suggestions;
 use spork_model::{
     Asset, AssetRef, ImposedSheet, Layout, LayoutId, LogicalPage, PageId, SeededIdGen, SourceId,
@@ -129,6 +130,8 @@ enum TaskResult {
     Analysed(Vec<(PathBuf, SourceAnalysis)>),
     Suggested(Box<Suggestions>),
     Exported(Exported),
+    /// The files of a sheet preview, with the size of the page they show, in points.
+    Previewed(Exported, (f64, f64)),
     Data(Arc<DataSet>),
 }
 
@@ -977,6 +980,24 @@ impl Session {
                         index: *sheet,
                     })?;
                 let job = self.frozen_job(*doc)?;
+                // The page of the file is the paper or the plate, as the job's output says.
+                let media = self
+                    .engines
+                    .get_mut(doc)
+                    .and_then(|e| e.computed.as_mut())
+                    .and_then(|c| c.sheet(position as usize))
+                    .map(|placed| {
+                        let sheet = &placed.0;
+                        let media = match (job.output.media, sheet.plate_rect) {
+                            (OutputMedia::Plate, Some(plate)) => plate,
+                            _ => sheet.paper_rect,
+                        };
+                        (media.width(), media.height())
+                    })
+                    .ok_or(SessionError::NoSuchSheet {
+                        layout: *layout,
+                        index: *sheet,
+                    })?;
                 let dir = self.preview_dir().map_err(|path| SessionError::Io {
                     source: std::io::Error::other("no folder for the preview"),
                     path,
@@ -986,7 +1007,11 @@ impl Session {
                     ExportKind::Sheet(position),
                     Some(dir.display().to_string().as_str()),
                 )?;
-                export_work(self.workers()?, job, export)
+                let work = export_work(self.workers()?, job, export);
+                Box::new(move |progress, cancel| match work(progress, cancel)? {
+                    TaskResult::Exported(exported) => Ok(TaskResult::Previewed(exported, media)),
+                    other => Ok(other),
+                })
             }
             TaskSpec::OpenData { doc } => {
                 let document = self.document(*doc)?;
@@ -1217,6 +1242,11 @@ impl Session {
                 files: exported.files,
                 issues: exported.issues,
                 result: None,
+            },
+            (_, TaskResult::Previewed(exported, (w, h))) => TaskOutcome::Done {
+                files: exported.files,
+                issues: exported.issues,
+                result: Some(serde_json::json!({ "media": { "w": w, "h": h } })),
             },
             (TaskSpec::OpenData { doc }, TaskResult::Data(set)) => {
                 let result = serde_json::json!({ "fields": set.fields(), "records": set.len() });

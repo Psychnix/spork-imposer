@@ -16,7 +16,8 @@ use spork_geom::{Length, Size};
 use spork_library::Library;
 use spork_model::analysis::{ANALYSIS_VERSION, PreflightReport, SourceAnalysis, sha256_of};
 use spork_model::data::{DataFormat, DataSource};
-use spork_model::layout::{DuplexMode, FillLastSheet, Generator, NUpOrder, WorkStyle};
+use spork_model::layout::{DuplexMode, FillLastSheet, Generator, NUpOrder, PlateSetup, WorkStyle};
+use spork_model::output::OutputMedia;
 use spork_model::suggest::SuggestRequest;
 use spork_model::{Job, RenderContext};
 use spork_session::{
@@ -687,6 +688,70 @@ fn a_sheet_preview_is_written_by_the_workers_into_a_folder_of_the_session() {
     drop(s);
     assert!(!first.exists());
     assert!(!second.exists());
+}
+
+/// The size the preview of sheet 0 says its page has, in points.
+fn media_of_the_preview(s: &mut Session, doc: DocId) -> (f64, f64) {
+    let task = start(
+        s,
+        TaskSpec::PreviewSheet {
+            doc,
+            layout: layout_id(0),
+            sheet: 0,
+        },
+    );
+    assert!(s.wait_for_tasks(Duration::from_secs(10)));
+    let events = s.take_events();
+    let TaskOutcome::Done {
+        result: Some(result),
+        ..
+    } = finished(&events, task)
+    else {
+        panic!(
+            "a preview says the size of its page: {:?}",
+            finished(&events, task)
+        );
+    };
+    let size = &result["media"];
+    (size["w"].as_f64().unwrap(), size["h"].as_f64().unwrap())
+}
+
+#[test]
+fn a_sheet_preview_says_how_large_its_page_is() {
+    let mm = 72.0 / 25.4;
+    let fake = Arc::new(Fake::default());
+
+    // On the paper, the page is the paper: 640 × 450 mm.
+    let mut t = job();
+    t.last_layout().sheet.plate = Some(PlateSetup {
+        size: Size::new(Length::mm(700.0), Length::mm(500.0)),
+        sheet_offset: Length::ZERO,
+    });
+    let (mut s, doc) = analysed(&fake, &t);
+    let (w, h) = media_of_the_preview(&mut s, doc);
+    assert!(
+        (w - 640.0 * mm).abs() < 0.01 && (h - 450.0 * mm).abs() < 0.01,
+        "{w} × {h}"
+    );
+
+    // On the plate, which is larger than the paper here, the page is the plate: 700 × 500 mm.
+    t.job.output.media = OutputMedia::Plate;
+    let (mut s, doc) = analysed(&fake, &t);
+    let (w, h) = media_of_the_preview(&mut s, doc);
+    assert!(
+        (w - 700.0 * mm).abs() < 0.01 && (h - 500.0 * mm).abs() < 0.01,
+        "{w} × {h}"
+    );
+
+    // Without a plate the page is the paper whatever the media says.
+    let mut t = job();
+    t.job.output.media = OutputMedia::Plate;
+    let (mut s, doc) = analysed(&fake, &t);
+    let (w, h) = media_of_the_preview(&mut s, doc);
+    assert!(
+        (w - 640.0 * mm).abs() < 0.01 && (h - 450.0 * mm).abs() < 0.01,
+        "{w} × {h}"
+    );
 }
 
 #[test]

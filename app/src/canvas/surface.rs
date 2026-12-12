@@ -27,7 +27,7 @@ use super::scenes::{self, Loaded};
 use super::window::{Mode, Overlay, Zoom};
 use crate::design::tokens::Tokens;
 use crate::render::pool::Backend;
-use crate::render::service::{Drawing, Limits, TileService};
+use crate::render::service::{Drawing, Limits, Region, TileService};
 use crate::session::SliceStore;
 use crate::texts::Texts;
 
@@ -235,13 +235,25 @@ fn limits_of(settings: &Settings) -> Limits {
 
 /// Draws the pieces of a page image into the rectangle the page has on the screen.
 pub(super) fn pieces(painter: &egui::Painter, screen: egui::Rect, drawing: &Drawing) {
+    pieces_of_part(painter, screen, Region::WHOLE, drawing);
+}
+
+/// Draws the pieces of a page image of which only `part` is shown (the half of a split spread)
+/// into `screen`, the rectangle that part has on the screen.
+pub(super) fn pieces_of_part(
+    painter: &egui::Painter,
+    screen: egui::Rect,
+    part: Region,
+    drawing: &Drawing,
+) {
+    let whole = whole_of(screen, part);
     let clip = painter.with_clip_rect(screen.intersect(painter.clip_rect()));
     for piece in &drawing.pieces {
         let (r, uv) = (piece.region, piece.uv);
         let at = |fx: f64, fy: f64| {
             Pos2::new(
-                screen.min.x + fx as f32 * screen.width(),
-                screen.min.y + fy as f32 * screen.height(),
+                whole.min.x + fx as f32 * whole.width(),
+                whole.min.y + fy as f32 * whole.height(),
             )
         };
         let mut mesh = egui::Mesh::with_texture(piece.texture);
@@ -255,6 +267,21 @@ pub(super) fn pieces(painter: &egui::Painter, screen: egui::Rect, drawing: &Draw
         );
         clip.add(egui::Shape::mesh(mesh));
     }
+}
+
+/// Where the whole image of a page lies when `part` of it fills `screen`.
+fn whole_of(screen: egui::Rect, part: Region) -> egui::Rect {
+    let (width, height) = (
+        f64::from(screen.width()) / (part.x1 - part.x0),
+        f64::from(screen.height()) / (part.y1 - part.y0),
+    );
+    egui::Rect::from_min_size(
+        Pos2::new(
+            screen.min.x - (part.x0 * width) as f32,
+            screen.min.y - (part.y0 * height) as f32,
+        ),
+        egui::vec2(width as f32, height as f32),
+    )
 }
 
 /// The tile service of the window, made when the first sheet is drawn and kept at the cache
@@ -707,5 +734,33 @@ mod tests {
             (panel(Side::Back, false), surface),
         ];
         assert_eq!(paint_order(&beside), [0, 1]);
+    }
+
+    #[test]
+    fn the_half_of_an_image_fills_its_rectangle_and_the_whole_image_reaches_beyond_it() {
+        let screen = egui::Rect::from_min_size(Pos2::new(10.0, 20.0), egui::vec2(100.0, 200.0));
+        let half = |x0, x1| {
+            whole_of(
+                screen,
+                Region {
+                    x0,
+                    y0: 0.0,
+                    x1,
+                    y1: 1.0,
+                },
+            )
+        };
+        // The whole image of a page is the page itself.
+        assert_eq!(half(0.0, 1.0), screen);
+        // The left half: the image goes on to the right of the rectangle, twice as wide.
+        assert_eq!(
+            half(0.0, 0.5),
+            egui::Rect::from_min_size(Pos2::new(10.0, 20.0), egui::vec2(200.0, 200.0))
+        );
+        // The right half: the image starts a rectangle's width to the left.
+        assert_eq!(
+            half(0.5, 1.0),
+            egui::Rect::from_min_size(Pos2::new(-90.0, 20.0), egui::vec2(200.0, 200.0))
+        );
     }
 }

@@ -145,14 +145,17 @@ fn spreads<'a>(
 }
 
 /// The size of the page a kind stands for, when it is known.
-fn size_of(pages: &Pages<'_>, kind: &PageKind) -> Option<(f64, f64)> {
-    match kind {
+fn size_of(pages: &Pages<'_>, page: &LogicalPage) -> Option<(f64, f64)> {
+    match &page.kind {
         PageKind::Content { source, page_index } => {
-            let image = pages.image(spork_model::imposed::SourcePage {
-                source: *source,
-                page_index: *page_index,
-            })?;
-            Some((image.rect.width(), image.rect.height()))
+            let part = pages.part(
+                spork_model::imposed::SourcePage {
+                    source: *source,
+                    page_index: *page_index,
+                },
+                &page.adjust,
+            )?;
+            Some(part.size)
         }
         PageKind::Placeholder { size } => Some((size.w.to_pt(), size.h.to_pt())),
         PageKind::Blank => None,
@@ -376,7 +379,7 @@ pub fn show(
     let mut pages = Pages::of(env.store, &analyses(&known));
     let (w, h) = pool
         .values()
-        .filter_map(|page| size_of(&pages, &page.kind))
+        .filter_map(|page| size_of(&pages, page))
         .fold((0.0_f64, 0.0_f64), |(w, h), (pw, ph)| {
             (w.max(pw), h.max(ph))
         });
@@ -407,7 +410,7 @@ pub fn show(
     settle(&mut viewport, metrics, total);
 
     let (mut laid, headings) = lay_out(&rows, metrics, viewport.visible());
-    fit_pages(&mut laid, |page| size_of(&pages, &page.kind));
+    fit_pages(&mut laid, |page| size_of(&pages, page));
     // The sources the pages on the screen need are asked for with their analyses.
     let visible_sources = sources_of(&laid);
     canvas.reader.wanted = analyses(&visible_sources);
@@ -452,35 +455,7 @@ pub fn show(
 
     // The page images: each page of the screen with the size it has there.
     let ppp = ui.ctx().pixels_per_point();
-    let mut frame = Frame::default();
-    let mut asked: Vec<(PageId, usize)> = Vec::new();
-    let centre = viewport.size.center();
-    for page in &laid {
-        let Some(LogicalPage {
-            kind: PageKind::Content { source, page_index },
-            ..
-        }) = page.entry.page
-        else {
-            continue;
-        };
-        let source_page = spork_model::imposed::SourcePage {
-            source: *source,
-            page_index: *page_index,
-        };
-        let Some(info) = pages.info(source_page) else {
-            continue;
-        };
-        let screen = screen_of(page);
-        let longest = f64::from(screen.width().max(screen.height())) * f64::from(ppp);
-        let middle = viewport.to_screen(page.rect.center());
-        frame.visible.push(Visible {
-            page: info,
-            needed_edge: longest.max(level::edge(0).into()),
-            region: Region::WHOLE,
-            distance: middle.distance(centre),
-        });
-        asked.push((page.entry.id, frame.visible.len() - 1));
-    }
+    let (frame, asked) = ask_for_pages(&laid, &mut pages, &viewport, full, ppp);
     let drawings = surface::tiles(&mut canvas.tiles, ui.ctx(), env.render, env.settings)
         .map(|service: &mut TileService| {
             let drawings = service.frame(&frame);
@@ -513,11 +488,10 @@ pub fn show(
     }
     for page in &laid {
         let screen = screen_of(page);
-        let drawing = asked
-            .iter()
-            .find(|(id, _)| *id == page.entry.id)
-            .and_then(|(_, i)| drawings.get(*i));
-        paint_page(&painter, env, page, screen, drawing);
+        let ask = asked.iter().find(|a| a.id == page.entry.id);
+        let drawing = ask.and_then(|a| drawings.get(a.at));
+        let part = ask.map_or(Region::WHOLE, |a| a.part);
+        paint_page(&painter, env, page, screen, drawing, part);
         if selected.contains(&page.entry.id) {
             painter.rect_stroke(
                 screen.expand(2.0),
@@ -545,6 +519,95 @@ pub fn show(
     status
 }
 
+/// What the pages on the screen ask of the tile service, and for each page its entry of the
+/// frame and the part of its image it shows.
+fn ask_for_pages(
+    laid: &[Laid<'_>],
+    pages: &mut Pages<'_>,
+    viewport: &Viewport,
+    full: egui::Rect,
+    ppp: f32,
+) -> (Frame, Vec<Asked>) {
+    let mut frame = Frame::default();
+    let mut asked = Vec::new();
+    let centre = viewport.size.center();
+    for page in laid {
+        let Some(LogicalPage {
+            kind: PageKind::Content { source, page_index },
+            adjust,
+            ..
+        }) = page.entry.page
+        else {
+            continue;
+        };
+        let source_page = spork_model::imposed::SourcePage {
+            source: *source,
+            page_index: *page_index,
+        };
+        let Some(info) = pages.info(source_page) else {
+            continue;
+        };
+        let part = pages
+            .part(source_page, adjust)
+            .map_or(Region::WHOLE, |part| part.of);
+        let screen = on_screen(viewport, full.min, page.shown);
+        let Some((region, edge)) = visible_part(screen, full, part, ppp) else {
+            continue;
+        };
+        let middle = viewport.to_screen(page.rect.center());
+        frame.visible.push(Visible {
+            page: info,
+            needed_edge: edge.max(level::edge(0).into()),
+            region,
+            distance: middle.distance(centre),
+        });
+        asked.push(Asked {
+            id: page.entry.id,
+            at: frame.visible.len() - 1,
+            part,
+        });
+    }
+    (frame, asked)
+}
+
+/// A page of the screen that was asked for.
+#[derive(Clone, Copy, Debug)]
+struct Asked {
+    /// The entry of the page.
+    id: PageId,
+    /// Its place in the frame.
+    at: usize,
+    /// The part of its image the page shows, in fractions of the image.
+    part: Region,
+}
+
+/// What a page asks for: the part of its image that lies on the surface, in fractions of the
+/// whole image, and the longest edge the whole image has at this size, in pixels. `screen` is
+/// where `part` of the image is drawn. `None` when no part of the page is on the surface.
+fn visible_part(
+    screen: egui::Rect,
+    surface: egui::Rect,
+    part: Region,
+    ppp: f32,
+) -> Option<(Region, f64)> {
+    let seen = screen.intersect(surface);
+    let (w, h) = (screen.width(), screen.height());
+    if seen.width() <= 0.0 || seen.height() <= 0.0 || w <= 0.0 || h <= 0.0 {
+        return None;
+    }
+    let (across, down) = (part.x1 - part.x0, part.y1 - part.y0);
+    let at = |p: Pos2| {
+        (
+            part.x0 + f64::from((p.x - screen.min.x) / w) * across,
+            part.y0 + f64::from((p.y - screen.min.y) / h) * down,
+        )
+    };
+    let (x0, y0) = at(seen.min);
+    let (x1, y1) = at(seen.max);
+    let whole = (f64::from(w) / across).max(f64::from(h) / down);
+    Some((Region { x0, y0, x1, y1 }, whole * f64::from(ppp)))
+}
+
 /// One page: its image where there is one, else paper with the number, and the number at the
 /// foot of the page.
 fn paint_page(
@@ -553,6 +616,7 @@ fn paint_page(
     page: &Laid<'_>,
     screen: egui::Rect,
     drawing: Option<&crate::render::service::Drawing>,
+    part: Region,
 ) {
     let t = env.tokens;
     let label = page
@@ -563,7 +627,7 @@ fn paint_page(
     if let Some(drawing) = drawing
         && !drawing.pieces.is_empty()
     {
-        surface::pieces(painter, screen, drawing);
+        surface::pieces_of_part(painter, screen, part, drawing);
     } else {
         painter.rect_filled(screen, 0.0, t.paper);
         let note = match (drawing.map(|d| &d.status), page.entry.page) {
@@ -685,6 +749,160 @@ mod tests {
         // Without a size, or with an empty one, the place is all there is.
         assert_eq!(fit_in(place, None), place);
         assert_eq!(fit_in(place, Some((0.0, 10.0))), place);
+    }
+
+    /// The pages of the first spreads of the booklet on a surface of 800 × 600 at `zoom` times
+    /// the view that shows the first spread whole, centred on the surface, with `patch` applied
+    /// to the page of the pool first: what each page asks of the tile service, by number.
+    fn asked_by_number(
+        patch: impl Fn(usize, &mut LogicalPage),
+        zoom: f64,
+    ) -> Vec<(usize, Region, f64, Rect)> {
+        // The booklet with the analysis of its source: the sizes of its pages are known.
+        let (store, _) = crate::canvas::testing::booklet();
+        let Some(SliceData::Products { products }) =
+            store.get(&Slice::Products).and_then(|e| e.data.clone())
+        else {
+            panic!("products")
+        };
+        let mut owned: Vec<LogicalPage> = pool_of(&store).values().map(|p| (*p).clone()).collect();
+        for (i, id) in products[0].parts[0].pages.iter().enumerate() {
+            if let Some(page) = owned.iter_mut().find(|p| p.id == *id) {
+                patch(i + 1, page);
+            }
+        }
+        let pool: HashMap<PageId, &LogicalPage> = owned.iter().map(|p| (p.id, p)).collect();
+        let rows = rows(&products, &pool);
+        let sources = [
+            Slice::Sources,
+            Slice::Analysis {
+                source: source_of(&owned),
+            },
+        ];
+        let mut pages = Pages::of(&store, &sources);
+        let metrics = Metrics {
+            width: 419.53,
+            height: 595.28,
+        };
+        let full = egui::Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let size = ScreenSize::new(800.0, 600.0);
+        let mut viewport = fresh(size, metrics);
+        settle(&mut viewport, metrics, metrics.total(&rows));
+        if zoom > 1.0 {
+            // Zoomed in on the middle of page 1.
+            let (all, _) = lay_out(&rows, metrics, Rect::new(-1000.0, -1.0e9, 1000.0, 1.0e9));
+            let target = all
+                .iter()
+                .find(|p| p.entry.number == 1)
+                .unwrap()
+                .rect
+                .center();
+            viewport.zoom_at(viewport.zoom * zoom, size.center());
+            let at = viewport.to_screen(target);
+            viewport.pan_by(size.w / 2.0 - at.x, size.h / 2.0 - at.y);
+        }
+        let (mut laid, _) = lay_out(&rows, metrics, viewport.visible());
+        fit_pages(&mut laid, |page| size_of(&pages, page));
+        let (frame, asked) = ask_for_pages(&laid, &mut pages, &viewport, full, 1.0);
+        asked
+            .iter()
+            .map(|ask| {
+                let page = laid.iter().find(|p| p.entry.id == ask.id).unwrap();
+                (
+                    page.entry.number,
+                    frame.visible[ask.at].region,
+                    frame.visible[ask.at].needed_edge,
+                    page.shown,
+                )
+            })
+            .collect()
+    }
+
+    fn source_of(pages: &[LogicalPage]) -> SourceId {
+        pages
+            .iter()
+            .find_map(|p| match p.kind {
+                PageKind::Content { source, .. } => Some(source),
+                _ => None,
+            })
+            .expect("a page of a source")
+    }
+
+    #[test]
+    fn a_page_that_is_zoomed_into_asks_for_the_visible_part_only() {
+        // The whole spread is on the surface: every page is asked for whole.
+        for (number, region, _, _) in asked_by_number(|_, _| {}, 1.0) {
+            assert_eq!(region, Region::WHOLE, "page {number}");
+        }
+        // Zoomed in, the pages reach beyond the surface: each asks for the part on it.
+        let asked = asked_by_number(|_, _| {}, 6.0);
+        assert!(!asked.is_empty());
+        for (number, region, _, _) in &asked {
+            assert_ne!(*region, Region::WHOLE, "page {number}");
+            assert!(
+                (0.0..=1.0).contains(&region.x0)
+                    && (0.0..=1.0).contains(&region.x1)
+                    && (0.0..=1.0).contains(&region.y0)
+                    && (0.0..=1.0).contains(&region.y1)
+                    && region.x0 < region.x1
+                    && region.y0 < region.y1,
+                "page {number}: {region:?}"
+            );
+        }
+        // The edge is the one of the whole page at this zoom, as the part is cut from it.
+        let before = asked_by_number(|_, _| {}, 1.0);
+        let (first, after) = (before[0].2, asked[0].2);
+        assert!((after / first - 6.0).abs() < 0.01, "{first} -> {after}");
+    }
+
+    #[test]
+    fn half_of_a_split_spread_shows_its_half_of_the_image() {
+        use spork_model::job::SpreadHalf;
+
+        // Page 1 is the left half of its source page.
+        let left = asked_by_number(
+            |number, page| {
+                if number == 1 {
+                    page.adjust.spread_half = Some(SpreadHalf::Left);
+                }
+            },
+            1.0,
+        );
+        let (_, region, _, shown) = left.iter().find(|a| a.0 == 1).copied().unwrap();
+        assert_eq!(
+            region,
+            Region {
+                x0: 0.0,
+                y0: 0.0,
+                x1: 0.5,
+                y1: 1.0
+            }
+        );
+        // The half is as wide as half an A5 page is, in the shape of that.
+        let shape = shown.width() / shown.height();
+        assert!(
+            (shape - 0.5 * 419.53 / 595.28).abs() < 1e-3,
+            "{shape:.3}: {shown:?}"
+        );
+
+        let right = asked_by_number(
+            |number, page| {
+                if number == 1 {
+                    page.adjust.spread_half = Some(SpreadHalf::Right);
+                }
+            },
+            1.0,
+        );
+        let (_, region, _, _) = right.iter().find(|a| a.0 == 1).copied().unwrap();
+        assert_eq!(
+            region,
+            Region {
+                x0: 0.5,
+                y0: 0.0,
+                x1: 1.0,
+                y1: 1.0
+            }
+        );
     }
 
     #[test]

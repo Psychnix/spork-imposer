@@ -477,7 +477,8 @@ fn booklet_with_a_preview() -> (spork_session::Recording, spork_model::LayoutId)
             outcome: TaskOutcome::Done {
                 files: vec!["/nowhere/spork-preview-test/1/booklet.pdf".to_owned()],
                 issues: Vec::new(),
-                result: None,
+                // The size of the pages of the file, as the session says it.
+                result: Some(serde_json::json!({"media": {"w": 2000.0, "h": 1500.0}})),
             },
         }],
     });
@@ -514,6 +515,7 @@ fn the_output_preview_starts_one_task_for_the_sheet_and_keeps_its_result() {
     let output = preview.output().expect("the task has finished");
     assert_eq!((output.want.layout, output.want.sheet), (layout, 0));
     assert!(output.path.ends_with("booklet.pdf"));
+    assert_eq!(output.media, Some((2000.0, 1500.0)));
     assert!(!preview.is_refreshing() && !preview.has_failed());
 
     // Leaving the mode and coming back asks for nothing again: the sheet has not changed.
