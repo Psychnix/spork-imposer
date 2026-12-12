@@ -538,11 +538,14 @@ impl State {
         let world = ctx.viewport.to_world(screen);
         let panel = f.arrangement.panel_at(world, f.loaded.sheet.paper_rect)?;
         let scene = ctx.scenes.iter().find(|scene| scene.side == panel.side)?;
-        let found = hit::hit(
-            scene,
-            panel.to_sheet(world),
-            &HitOptions::at_zoom(ctx.viewport.zoom),
-        )?;
+        // What is not drawn cannot be rested on: a hidden mark or guide leaves the card to the
+        // slot under it, as it leaves it the press.
+        let opts = HitOptions {
+            marks: ctx.marks_shown,
+            guides: ctx.guides_shown,
+            ..HitOptions::at_zoom(ctx.viewport.zoom)
+        };
+        let found = hit::hit(scene, panel.to_sheet(world), &opts)?;
         match found {
             ItemId::Slot(key) | ItemId::Handle(key, _) => Some(Target::Slot(panel.side, key)),
             ItemId::Mark(index) => Some(Target::Mark(panel.side, index)),

@@ -79,6 +79,43 @@ fn swaps(turn: Quadrant) -> bool {
     turn.rotate_size(Size::new(1.0, 2.0)).w > 1.5
 }
 
+/// The rotation that decides the shape of the slot `key` where an override sets one: its own
+/// override, else the one of the slot it repeats. `form::backing` takes the slots of the back, and
+/// the turned half of a doubled form (work and turn, work and tumble), from the front slots after
+/// their overrides, so a front slot that an override turned shows its turned size on every copy
+/// that has no override of its own (an override of the copy replaces it).
+fn override_rotation(ctx: &Context<'_>, key: SlotKey) -> Option<Rotation> {
+    let of = |key: SlotKey| {
+        ctx.layout
+            .overrides
+            .iter()
+            .rev()
+            .filter(|o| o.slot == key)
+            .find_map(|o| o.rotation)
+    };
+    of(key).or_else(|| {
+        let index = match key.side {
+            Side::Back => key.index,
+            Side::Front => {
+                let doubled = matches!(
+                    ctx.layout.sheet.work_style,
+                    WorkStyle::WorkAndTurn | WorkStyle::WorkAndTumble
+                );
+                // The copies are numbered after the slots of the block.
+                let block = u32::try_from(ctx.scene(Side::Front)?.slots.len() / 2).ok()?;
+                if !doubled || block == 0 {
+                    return None;
+                }
+                key.index.checked_sub(block)?
+            }
+        };
+        of(SlotKey {
+            side: Side::Front,
+            index,
+        })
+    })
+}
+
 /// The field that gives the displayed `width` (else height) of `slot`, or `None` where nothing
 /// of the generator sets it alone: signatures take the size from the final format, ganged and
 /// tiled forms have their own, free montage has no field for a turned slot, and a column or
@@ -88,13 +125,7 @@ fn swaps(turn: Quadrant) -> bool {
 /// swaps what is shown (so the width is the other field), and a free angle shows the bounding box
 /// of the turned slot, which no field holds.
 fn slot_field(ctx: &Context<'_>, side: Side, slot: &SlotView, width: bool) -> Option<Field> {
-    let turned_by_override = match ctx
-        .layout
-        .overrides
-        .iter()
-        .find(|o| o.slot == slot.key)
-        .and_then(|o| o.rotation)
-    {
+    let turned_by_override = match override_rotation(ctx, slot.key) {
         Some(Rotation::Free(_)) => return None,
         Some(Rotation::Quadrant(turn)) => Some(turn),
         None => None,

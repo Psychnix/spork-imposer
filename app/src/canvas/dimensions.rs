@@ -14,7 +14,7 @@ use egui::{
     TextEdit, Ui, Vec2,
 };
 use spork_canvas::dimension::{self, Dimension, Edge, Kind};
-use spork_canvas::gesture::{Context, Effect};
+use spork_canvas::gesture::{Context, Effect, Hint};
 use spork_canvas::ruler::unit_of;
 use spork_canvas::{Panel, ScreenPoint};
 use spork_geom::{DecimalStyle, Length, Side, Unit};
@@ -342,11 +342,22 @@ impl State {
             return Vec::new();
         };
         let (side, kind) = (editor.side, editor.kind);
-        self.editor = None;
-        match done {
+        let effects = match done {
             Done::Close => Vec::new(),
-            Done::Value(pt) => dimension::edit(ctx, side, kind, pt),
-        }
+            Done::Value(pt) => {
+                let effects = dimension::edit(ctx, side, kind, pt);
+                // A value that reads as a length but that this dimension cannot have (a slot of
+                // no size, a gutter wider than its fields allow) stays as a draft with its
+                // message, as an unreadable one does, and does not end in a bare failure.
+                if matches!(effects.as_slice(), [Effect::Hint(Hint::Failed)]) {
+                    editor.error = Some(InputError::OutOfRange);
+                    return Vec::new();
+                }
+                effects
+            }
+        };
+        self.editor = None;
+        effects
     }
 
     /// Draws the lines and the labels.

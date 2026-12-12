@@ -21,7 +21,11 @@ fn mm(v: f64) -> f64 {
 }
 
 fn find(f: &Fixture, kind: Kind) -> Dimension {
-    dimensions(&f.ctx(), Side::Front)
+    find_on(f, Side::Front, kind)
+}
+
+fn find_on(f: &Fixture, side: Side, kind: Kind) -> Dimension {
+    dimensions(&f.ctx(), side)
         .into_iter()
         .find(|d| d.kind == kind)
         .unwrap_or_else(|| panic!("no dimension {kind:?}"))
@@ -481,4 +485,137 @@ fn a_slot_that_an_override_turned_by_a_free_angle_has_no_size_to_type() {
     let mut f = Fixture::new(t);
     select(&mut f, &[1]);
     assert!(!find(&f, Kind::Width(key(1))).editable);
+}
+
+fn select_keys(f: &mut Fixture, keys: &[SlotKey]) {
+    let layout = f.job.job.layouts[0].id;
+    f.selection = keys
+        .iter()
+        .map(|&slot| SelectionItem::Slot {
+            layout,
+            sheet: 0,
+            slot,
+        })
+        .collect();
+}
+
+fn back_key(index: u32) -> SlotKey {
+    SlotKey {
+        side: Side::Back,
+        index,
+    }
+}
+
+/// A job with the back of its first sheet in the scenes too.
+fn with_back(mut f: Fixture) -> Fixture {
+    let sheet = support::first_sheet(&f.job);
+    let guides = f.job.job.layouts[0].guides.clone();
+    f.scenes.push(
+        spork_canvas::scene::Scene::build(&sheet, Side::Back, &guides).expect("the back scene"),
+    );
+    f
+}
+
+fn written_field(f: &Fixture, side: Side, kind: Kind, value: f64) -> String {
+    let out = edit(&f.ctx(), side, kind, value);
+    set(&the_step(&out, "history-transform-slot")).0.to_owned()
+}
+
+#[test]
+fn the_back_of_a_slot_that_an_override_turned_follows_the_turn_of_the_front() {
+    // `form::backing` takes the shape of a back slot from the front slot it backs, an override
+    // of the front slot included: the back of slot 0 shows the turned size as well.
+    let mut t = grid_2x2();
+    t.last_layout().sheet.work_style = WorkStyle::WorkAndBack;
+    turn_slot(
+        &mut t,
+        0,
+        spork_geom::Rotation::Quadrant(spork_geom::Quadrant::R90),
+    );
+    let mut f = with_back(Fixture::new(t));
+    select_keys(&mut f, &[back_key(0), back_key(1)]);
+    let shown = find_on(&f, Side::Back, Kind::Width(back_key(0)));
+    assert!((shown.value - mm(148.0)).abs() < 0.01, "{shown:?}");
+    assert_eq!(
+        written_field(&f, Side::Back, Kind::Width(back_key(0)), mm(150.0)),
+        "/generator/slot_size/h"
+    );
+    assert_eq!(
+        written_field(&f, Side::Back, Kind::Height(back_key(0)), mm(100.0)),
+        "/generator/slot_size/w"
+    );
+    // The back of the slot next to it is not turned.
+    assert_eq!(
+        written_field(&f, Side::Back, Kind::Width(back_key(1)), mm(100.0)),
+        "/generator/slot_size/w"
+    );
+}
+
+#[test]
+fn an_override_of_the_back_slot_replaces_the_turn_it_takes_from_the_front() {
+    let mut t = grid_2x2();
+    t.last_layout().sheet.work_style = WorkStyle::WorkAndBack;
+    // The front of slot 0 is turned, its back is turned back; slot 1 is turned on the back only.
+    turn_slot(
+        &mut t,
+        0,
+        spork_geom::Rotation::Quadrant(spork_geom::Quadrant::R90),
+    );
+    t.last_layout().overrides.push(SlotOverride {
+        slot: back_key(0),
+        offset: Default::default(),
+        rotation: Some(spork_geom::Rotation::Quadrant(spork_geom::Quadrant::R0)),
+        hidden: false,
+    });
+    t.last_layout().overrides.push(SlotOverride {
+        slot: back_key(1),
+        offset: Default::default(),
+        rotation: Some(spork_geom::Rotation::Quadrant(spork_geom::Quadrant::R90)),
+        hidden: false,
+    });
+    let mut f = with_back(Fixture::new(t));
+    select_keys(&mut f, &[back_key(0), back_key(1)]);
+    assert_eq!(
+        written_field(&f, Side::Back, Kind::Width(back_key(0)), mm(100.0)),
+        "/generator/slot_size/w"
+    );
+    assert_eq!(
+        written_field(&f, Side::Back, Kind::Width(back_key(1)), mm(150.0)),
+        "/generator/slot_size/h"
+    );
+}
+
+#[test]
+fn a_back_slot_of_a_front_slot_turned_by_a_free_angle_has_no_size_to_type() {
+    let mut t = grid_2x2();
+    t.last_layout().sheet.work_style = WorkStyle::WorkAndBack;
+    turn_slot(&mut t, 0, spork_geom::Rotation::Free(30.0));
+    let mut f = with_back(Fixture::new(t));
+    select_keys(&mut f, &[back_key(0), back_key(1)]);
+    assert!(!find_on(&f, Side::Back, Kind::Width(back_key(0))).editable);
+    assert!(find_on(&f, Side::Back, Kind::Width(back_key(1))).editable);
+}
+
+#[test]
+fn the_turned_half_of_a_doubled_form_follows_the_turn_of_the_slot_it_repeats() {
+    // Work and turn prints the block twice on the sheet: slots 4 to 7 are the turned copies of
+    // slots 0 to 3 and show the size that an override gave the slot they copy.
+    let mut t = grid_2x2();
+    t.last_layout().sheet.work_style = WorkStyle::WorkAndTurn;
+    turn_slot(
+        &mut t,
+        0,
+        spork_geom::Rotation::Quadrant(spork_geom::Quadrant::R90),
+    );
+    let mut f = Fixture::new(t);
+    assert_eq!(f.scene().slots.len(), 8);
+    select_keys(&mut f, &[key(0), key(1), key(4), key(5)]);
+    assert_eq!(
+        written_field(&f, Side::Front, Kind::Width(key(4)), mm(150.0)),
+        "/generator/slot_size/h"
+    );
+    assert_eq!(
+        written_field(&f, Side::Front, Kind::Width(key(5)), mm(100.0)),
+        "/generator/slot_size/w"
+    );
 }

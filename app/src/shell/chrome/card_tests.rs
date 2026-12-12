@@ -12,6 +12,7 @@ use spork_geom::Side;
 use spork_i18n::Lang;
 use spork_session::{DocId, Settings, Tool};
 
+use super::gesture_tests::with_guide_through_the_first_slot;
 use super::settings_tests::{Probe, rig_on};
 use super::tests::recording_with_layout;
 use super::*;
@@ -217,6 +218,71 @@ fn a_mark_has_a_short_card() {
     assert_eq!(
         card(&h).lines()[0].kind,
         LineKind::Mark,
+        "{:?}",
+        card(&h).lines()
+    );
+}
+
+fn hide(h: &mut Harness<'static, Shell>, overlay: canvas::window::Overlay) {
+    h.state_mut()
+        .canvases
+        .get_mut(&(None, DocId(1)))
+        .expect("a canvas")
+        .view
+        .overlays
+        .set(overlay, false);
+    h.run_steps(2);
+}
+
+#[test]
+fn a_mark_that_is_not_drawn_has_no_card() {
+    let (mut h, _probe) = shown("marks-custom");
+    let zoom = canvas(&h).viewport.expect("a viewport").zoom;
+    let (at, index) = {
+        let scene = canvas(&h).scenes.scene(Side::Front).expect("the front");
+        scene
+            .marks
+            .iter()
+            .filter_map(|m| {
+                let centre = m.bounds.center();
+                (hit::hit(scene, centre, &HitOptions::at_zoom(zoom)) == Some(ItemId::Mark(m.index)))
+                    .then(|| (on_screen(&h, centre), m.index))
+            })
+            .find(|(p, _)| !canvas(&h).dimensions.covers(*p))
+            .expect("a mark that the pointer can reach")
+    };
+    hide(&mut h, canvas::window::Overlay::Marks);
+    move_to(&mut h, at);
+    h.run_steps(4);
+    assert!(
+        !card(&h).lines().iter().any(|l| l.kind == LineKind::Mark),
+        "mark {index} is not drawn, so it has no card: {:?}",
+        card(&h).lines()
+    );
+}
+
+#[test]
+fn a_guide_that_is_not_drawn_leaves_the_card_to_the_slot_under_it() {
+    let (mut h, _probe) = rig_on(
+        with_guide_through_the_first_slot(),
+        Lang::En,
+        Settings::default(),
+    );
+    h.run_steps(8);
+    let at = centre_of_slot(&h, 0);
+    move_to(&mut h, at);
+    h.run_steps(4);
+    assert!(
+        !card(&h).is_shown(),
+        "a guide that is drawn is what the pointer is on, and a guide has no card"
+    );
+    hide(&mut h, canvas::window::Overlay::Guides);
+    move_to(&mut h, at + egui::vec2(1.0, 1.0));
+    h.run_steps(4);
+    assert!(card(&h).is_shown());
+    assert_eq!(
+        card(&h).lines()[0].kind,
+        LineKind::Slot,
         "{:?}",
         card(&h).lines()
     );

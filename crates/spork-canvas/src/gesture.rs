@@ -418,6 +418,17 @@ impl Context<'_> {
             )
     }
 
+    /// Options for finding what lies under a point that nothing is pressed on (a drop, the end of
+    /// a swap): what is not drawn cannot be touched, so a hidden mark or guide leaves the slot
+    /// under it to the lookup.
+    pub(crate) fn drawn_hit_options(&self) -> HitOptions {
+        HitOptions {
+            marks: self.marks_shown,
+            guides: self.guides_shown,
+            ..HitOptions::at_zoom(self.viewport.zoom)
+        }
+    }
+
     pub(crate) fn hit_options(&self, side: Side) -> HitOptions {
         HitOptions {
             px: self.px(),
@@ -1693,8 +1704,7 @@ impl Gesture {
         let Some(scene) = ctx.scene(panel.side) else {
             return Vec::new();
         };
-        let Some(ItemId::Slot(slot)) = hit(scene, p, &HitOptions::at_zoom(ctx.viewport.zoom))
-        else {
+        let Some(ItemId::Slot(slot)) = hit(scene, p, &ctx.drawn_hit_options()) else {
             return Vec::new();
         };
         if matches!(
@@ -2337,8 +2347,7 @@ fn finish(
         }
         Drag::Swap { slot } => {
             if let Some(scene) = ctx.scene(panel.side)
-                && let Some(ItemId::Slot(b)) =
-                    hit(scene, end, &HitOptions::at_zoom(ctx.viewport.zoom))
+                && let Some(ItemId::Slot(b)) = hit(scene, end, &ctx.drawn_hit_options())
                 && b != *slot
             {
                 if matches!(

@@ -335,3 +335,39 @@ fn a_dimension_asked_for_by_a_menu_opens_even_when_its_label_was_left_out_for_ro
         assert!(!canvas(&h).dimensions.is_editing());
     }
 }
+
+#[test]
+fn a_slot_size_of_zero_stays_as_a_draft_with_its_message() {
+    // A slot cannot have no size: `command` refuses it. The field must not close on it and
+    // leave only a failure behind, as it does not for a negative value.
+    let (mut h, probe) = shown("cards-step-repeat");
+    let item = menu_tests::slot_item(&h, 0);
+    menu_tests::select(&mut h, &probe, vec![item]);
+    let width = find(&h, |l| matches!(l.dimension.kind, Kind::Width(_)));
+    assert!(width.dimension.editable, "{width:?}");
+    double_click(&mut h, width.rect.center());
+    assert!(canvas(&h).dimensions.is_editing());
+    type_in(&mut h, "Width of the slot", "0");
+    h.key_press(Key::Enter);
+    h.run_steps(3);
+    assert!(
+        canvas(&h).dimensions.is_editing(),
+        "the draft was thrown away"
+    );
+    assert_eq!(
+        h.get_by_role_and_label(Role::TextInput, "Width of the slot")
+            .value()
+            .as_deref(),
+        Some("0")
+    );
+    assert!(
+        h.query_by_label("Value outside the allowed range")
+            .is_some(),
+        "no message"
+    );
+    assert!(probe.requests().is_empty(), "{:?}", probe.requests());
+    // Esc ends it.
+    h.key_press(Key::Escape);
+    h.run_steps(3);
+    assert!(!canvas(&h).dimensions.is_editing());
+}

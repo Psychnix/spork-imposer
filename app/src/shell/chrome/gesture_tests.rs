@@ -1560,7 +1560,7 @@ fn a_held_slot_is_let_go_when_the_other_sheet_is_not_there_yet() {
 // --- What is not drawn is not touched, and only the primary button ends a gesture (round 6) ----
 
 /// `manual-free` with a vertical guide through the middle of the first slot.
-fn with_guide_through_the_first_slot() -> Recording {
+pub(super) fn with_guide_through_the_first_slot() -> Recording {
     let mut rec = recording_with_layout("manual-free");
     let layout = rec
         .exchanges

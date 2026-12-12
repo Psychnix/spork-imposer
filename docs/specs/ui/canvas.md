@@ -179,8 +179,8 @@ Feld Text (Vorgabe `{job.name}`, Ausdruckssyntax der Markentexte mit Autovervoll
 |---|---|---|
 | Steg | wie „Steg ziehen“ (Kern 6.3) mit der eingegebenen Breite, bei verschiedenen Rollen beidseitig (5.3 Nr. 4); Verlaufstext `history-drag-gutter` | Steg ohne Ziel (`gutter-fixed`) |
 | Rand links/rechts/unten/oben | `/alignment` = `offset`; links: `offset.x = paper.x0 + m − printable.x0`, rechts: `offset.x = paper.x1 − m − Blockbreite − printable.x0`, unten/oben entsprechend in y; die andere Achse bleibt aus dem aktuellen `form_rect`; `history-move-block` | Block nicht verschiebbar (Kern 8.2 „Block ziehen“) |
-| Nutzengröße | freie Montage: `trim_rect` mit fester linker unterer Ecke, `/generator/slots/<i>`, `history-transform-slot`; Raster, n-fach, Schneiden und Stapeln: `/generator/slot_size/w` bzw. `/h`; setzt der Override eines Nutzens eine Vierteldrehung, ersetzt sie die Drehung des Generators und die gezeigte Breite ist das andere Feld (bei der freien Montage die andere Seite des Rechtecks) | Signatur (Größe aus dem Endformat), Sammelform, Kacheln, gedrehte Nutzen der freien Montage, Nutzen mit einem Override um einen freien Winkel (die Fläche zeigt das Hüllrechteck, kein Feld hält es) |
-- Ein ungültiger Wert (negativ, Ausdruck nicht lesbar) bleibt als Entwurf mit rotem Rahmen und Text unter dem Feld; gesendet wird nichts.
+| Nutzengröße | freie Montage: `trim_rect` mit fester linker unterer Ecke, `/generator/slots/<i>`, `history-transform-slot`; Raster, n-fach, Schneiden und Stapeln: `/generator/slot_size/w` bzw. `/h`; setzt der Override eines Nutzens eine Vierteldrehung, ersetzt sie die Drehung des Generators und die gezeigte Breite ist das andere Feld (bei der freien Montage die andere Seite des Rechtecks); die Rückseite und die gedrehte Hälfte einer Sammelform (Umschlagen, Umstülpen) nehmen die Form des Nutzens, den sie wiederholen, nach dessen Override, es sei denn, ein eigener Override ersetzt sie | Signatur (Größe aus dem Endformat), Sammelform, Kacheln, gedrehte Nutzen der freien Montage, Nutzen mit einem Override um einen freien Winkel (die Fläche zeigt das Hüllrechteck, kein Feld hält es) |
+- Ein ungültiger Wert (negativ, Ausdruck nicht lesbar, und einer, den die Bemaßung nicht haben kann, wie die Größe 0 eines Nutzens) bleibt als Entwurf mit rotem Rahmen und Text unter dem Feld; gesendet wird nichts.
 
 ## 8. Hover-Karte
 - Erscheint nach 500 ms Ruhe über einem Nutzen (Werkzeug Auswählen, Transformieren, Zuweisen), verschwindet beim Bewegen über 4 px, bei Tastendruck und beim Drücken. Lage rechts unter dem Zeiger, innerhalb der Fläche. Mit `Alt` gedrückt bleibt sie stehen (Text auswählbar).
@@ -195,6 +195,7 @@ Feld Text (Vorgabe `{job.name}`, Ausdruckssyntax der Markentexte mit Autovervoll
   8. Überschrieben: „Position von Hand“ bei `is_override`.
   9. Prüfmeldungen des Nutzens (Symbol + Text, höchstens drei, dann „und n weitere“).
 - Auf Marken eine kurze Karte: Name und Art der Marke, Anker, „aus Markensatz X“ bei `MarkOrigin::Set`.
+- Was nicht gezeichnet wird, trägt keine Karte: eine ausgeblendete Marke oder Hilfslinie bestimmt nicht, worüber der Zeiger ruht, sondern lässt den Nutzen darunter zu; ebenso beim Ablegen von Seiten und beim Tauschen von Nutzen.
 
 ## 9. Kontextmenüs
 Rechtsklick (macOS auch `Ctrl`+Klick, Tastatur `Umschalt+F10` / Menütaste auf dem fokussierten Element) macht erst den Treffertest; ist das Ziel nicht ausgewählt, wird es allein ausgewählt. Das Menü zeigt nur verfügbare Befehle.
