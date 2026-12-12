@@ -828,6 +828,7 @@ impl Shell {
         }
         self.want_canvas_slices(doc);
         self.drive_preview(doc);
+        self.take_in_other_previews(doc);
     }
 
     /// What the canvas of the window needs for the sheet it shows: the layout, the sheet, the
@@ -901,6 +902,27 @@ impl Shell {
                     None => slot.refuse(),
                 },
             );
+        }
+    }
+
+    /// The previews of the other documents of this window that are still running: a window drives
+    /// the preview of the document it shows, but the task of another one may finish while that is
+    /// not shown, and the list of the tasks can be cleared before the document is shown again,
+    /// which would leave its preview waiting for a task that is gone. Starts nothing.
+    fn take_in_other_previews(&mut self, shown: DocId) {
+        let state = self.connection.state();
+        let mut cancel = Vec::new();
+        for ((scope, doc), canvas) in &mut self.canvases {
+            if *scope != self.scope || *doc == shown || !canvas.preview.is_running() {
+                continue;
+            }
+            let todo = canvas.preview.drive(None, |id| {
+                state.tasks.get(id).map(|task| task.status.clone())
+            });
+            cancel.extend(todo.cancel);
+        }
+        for task in cancel {
+            self.connection.send(Request::CancelTask { task });
         }
     }
 

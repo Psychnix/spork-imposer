@@ -539,6 +539,38 @@ fn the_output_preview_starts_one_task_for_the_sheet_and_keeps_its_result() {
 }
 
 #[test]
+fn a_preview_that_finishes_while_another_document_is_shown_is_taken_in() {
+    let (rec, layout) = booklet_with_a_preview();
+    let docs = [
+        doc(1, Some("/jobs/booklet.spork"), false, false),
+        doc(2, Some("/jobs/other.spork"), false, false),
+    ];
+    let mut h = harness(shell_from(rec, &docs, Lang::En), wide());
+    h.run_steps(6);
+    window(&mut h).view.mode = canvas::Mode::OutputPreview;
+    // The frame starts the preview of the first document ...
+    h.step();
+    assert!(window(&mut h).preview.is_running());
+    // ... and the second one is shown before it has finished.
+    h.state_mut().active = Some(DocId(2));
+    h.run_steps(6);
+    assert!(
+        h.state().connection.state().tasks.running() == 0
+            && h.state().connection.state().tasks.ordered().len() == 1,
+        "the task has finished"
+    );
+    // The list of the tasks is cleared, as the tasks panel does.
+    h.state_mut().connection.state_mut().tasks.clear_finished();
+    h.state_mut().active = Some(DocId(1));
+    h.run_steps(6);
+    // The preview of the first document did not wait for the task that is gone.
+    let preview = &window(&mut h).preview;
+    let output = preview.output().expect("the preview has been taken in");
+    assert_eq!((output.want.layout, output.want.sheet), (layout, 0));
+    assert!(!preview.is_refreshing() && !preview.is_running());
+}
+
+#[test]
 fn a_preview_the_session_refuses_to_start_shows_as_failed_and_not_as_updating() {
     use spork_session::{Exchange, RpcError};
 
