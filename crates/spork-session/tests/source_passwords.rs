@@ -539,16 +539,18 @@ fn undo_and_redo_of_a_replaced_source_bring_back_the_password_that_belongs_to_ea
 
     // Undo restores the old file and its reference: the old text has to come with it.
     s.handle(Request::Undo { doc }).unwrap();
+    let restored = s
+        .document(doc)
+        .unwrap()
+        .job()
+        .source(id)
+        .unwrap()
+        .path_abs
+        .clone();
     assert_eq!(
-        s.document(doc)
-            .unwrap()
-            .job()
-            .source(id)
-            .unwrap()
-            .path_abs
-            .rsplit('/')
-            .next(),
-        Some("locked.pdf")
+        Path::new(&restored).file_name().and_then(|n| n.to_str()),
+        Some("locked.pdf"),
+        "{restored}"
     );
     assert_eq!(
         exported_with(&mut s, &fake, doc),
