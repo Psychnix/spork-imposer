@@ -11543,6 +11543,13 @@
           "minimum": 0,
           "type": "integer"
         },
+        "favorite_assets": {
+          "description": "Library assets the user marked as favourites, in the order they were marked.",
+          "items": {
+            "$ref": "#/$defs/AssetRef"
+          },
+          "type": "array"
+        },
         "history_max_steps": {
           "description": "Most steps of the history; `None` means no limit.",
           "format": "uint32",

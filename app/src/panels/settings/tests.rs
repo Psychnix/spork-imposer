@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 
 use spork_i18n::Lang;
+use spork_model::library::{AssetKind, AssetRef};
 use spork_model::{AssetId, IssueCode};
 use spork_session::{
     Accent, Accents, Density, Keymap, Language, RulerBox, RulerCorner, RulerOrigin, Settings,
@@ -46,6 +47,10 @@ fn changed() -> Settings {
         pinned_commands: vec!["file.save".to_owned()],
         default_press: Some(AssetId::new("press-a").expect("an id")),
         default_paper: Some(AssetId::new("paper-a").expect("an id")),
+        favorite_assets: vec![AssetRef::new(
+            AssetKind::Paper,
+            AssetId::new("paper-a").expect("an id"),
+        )],
     }
 }
 
