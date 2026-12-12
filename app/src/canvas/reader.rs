@@ -14,7 +14,7 @@ use spork_canvas::{ScreenPoint, ScreenSize, Viewport};
 use spork_geom::{Point, Rect};
 use spork_model::job::{LogicalPage, PageKind, ProductPart, ReadingDirection};
 use spork_model::{PageId, Product, SourceId};
-use spork_session::{SelectMode, SelectionItem, Slice, SliceData, ViewChange};
+use spork_session::{SelectMode, SelectionItem, Slice, ViewChange};
 
 use super::Canvas;
 use super::header::Asks;
@@ -161,13 +161,7 @@ fn size_of(pages: &Pages<'_>, kind: &PageKind) -> Option<(f64, f64)> {
 
 /// The page of the pool, by id.
 fn pool_of(store: &SliceStore) -> HashMap<PageId, &LogicalPage> {
-    match store
-        .get(&scenes::pool())
-        .and_then(|entry| entry.data.as_ref())
-    {
-        Some(SliceData::Pages { pages, .. }) => pages.iter().map(|p| (p.id, p)).collect(),
-        _ => HashMap::new(),
-    }
+    scenes::pool_pages(store)
 }
 
 /// The metrics of the list in the world: every page the size of the largest one, row heights and
@@ -600,6 +594,7 @@ fn paint_page(
 mod tests {
     use super::*;
     use crate::canvas::testing::store_of;
+    use spork_session::SliceData;
 
     /// The products of the booklet recording.
     fn booklet() -> (SliceStore, Vec<Product>) {

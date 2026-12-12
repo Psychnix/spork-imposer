@@ -849,6 +849,12 @@ impl Shell {
             return;
         };
         let mut slices = canvas::scenes::slices_for(view, mode);
+        if matches!(mode, canvas::Mode::Reader | canvas::Mode::Scheme)
+            && let Some(store) = state.store_of(doc)
+        {
+            // The first part of the pool says how many pages there are; the rest follows.
+            slices.extend(canvas::scenes::pool_slices(store));
+        }
         if own_slices {
             slices.extend(asked);
         } else if mode == canvas::Mode::OutputPreview {
@@ -890,7 +896,10 @@ impl Shell {
                     layout: want.layout,
                     sheet: want.sheet,
                 },
-                move |id| slot.set(id),
+                move |id| match id {
+                    Some(id) => slot.set(id),
+                    None => slot.refuse(),
+                },
             );
         }
     }

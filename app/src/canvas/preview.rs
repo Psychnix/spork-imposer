@@ -52,21 +52,49 @@ pub fn wanted(store: &SliceStore, view: &ViewState) -> Option<Want> {
     })
 }
 
-/// Where the number of a task arrives that is started in the background: the answer of the
-/// session comes in a later frame.
+/// What the session said to the start of a task.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Answer {
+    /// Not yet: the answer comes in a later frame.
+    #[default]
+    Pending,
+    /// The session accepted the task.
+    Task(TaskId),
+    /// The session refused it (no workers, say): there is no task.
+    Refused,
+}
+
+/// Where the answer of the session arrives to a task that is started in the background: it comes
+/// in a later frame.
 #[derive(Clone, Debug, Default)]
-pub struct Slot(Arc<Mutex<Option<TaskId>>>);
+pub struct Slot(Arc<Mutex<Answer>>);
 
 impl Slot {
     /// The session accepted the task.
     pub fn set(&self, id: TaskId) {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(id);
+        self.put(Answer::Task(id));
+    }
+
+    /// The session refused the task: there is nothing to follow.
+    pub fn refuse(&self) {
+        self.put(Answer::Refused);
+    }
+
+    fn put(&self, answer: Answer) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = answer;
+    }
+
+    fn answer(&self) -> Answer {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The task, once the session has accepted it.
     #[must_use]
     pub fn get(&self) -> Option<TaskId> {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        match self.answer() {
+            Answer::Task(id) => Some(id),
+            Answer::Pending | Answer::Refused => None,
+        }
     }
 }
 
@@ -167,26 +195,31 @@ impl State {
         status: impl Fn(TaskId) -> Option<TaskStatus>,
     ) -> Todo {
         let mut todo = Todo::default();
-        if let Some(slot) = &self.running
-            && let Some(id) = slot.get()
-            && let Some(status) = status(id)
-        {
-            match status {
-                TaskStatus::Running => {}
-                TaskStatus::Done { files, .. } => {
-                    match (self.requested, files.first()) {
-                        (Some(want), Some(file)) => self.deliver(want, file),
-                        _ => self.give_up(true),
+        if let Some(slot) = &self.running {
+            if slot.answer() == Answer::Refused {
+                // No task was made, so no status will ever come.
+                self.give_up(true);
+                self.running = None;
+            } else if let Some(id) = slot.get()
+                && let Some(status) = status(id)
+            {
+                match status {
+                    TaskStatus::Running => {}
+                    TaskStatus::Done { files, .. } => {
+                        match (self.requested, files.first()) {
+                            (Some(want), Some(file)) => self.deliver(want, file),
+                            _ => self.give_up(true),
+                        }
+                        self.running = None;
                     }
-                    self.running = None;
-                }
-                TaskStatus::Failed(_) => {
-                    self.give_up(true);
-                    self.running = None;
-                }
-                TaskStatus::Cancelled => {
-                    self.give_up(false);
-                    self.running = None;
+                    TaskStatus::Failed(_) => {
+                        self.give_up(true);
+                        self.running = None;
+                    }
+                    TaskStatus::Cancelled => {
+                        self.give_up(false);
+                        self.running = None;
+                    }
                 }
             }
         }
@@ -202,12 +235,13 @@ impl State {
             todo.start = Some((want, slot));
         }
         // A task whose number came after it was replaced is cancelled now.
-        self.superseded.retain(|slot| match slot.get() {
-            Some(id) => {
+        self.superseded.retain(|slot| match slot.answer() {
+            Answer::Task(id) => {
                 todo.cancel.push(id);
                 false
             }
-            None => true,
+            Answer::Refused => false,
+            Answer::Pending => true,
         });
         todo
     }
@@ -580,6 +614,36 @@ mod tests {
         assert!(state.drive(Some(want(0, 5)), |_| None).start.is_none());
         assert!(state.drive(Some(want(0, 6)), |_| None).start.is_some());
         assert!(!state.has_failed());
+    }
+
+    #[test]
+    fn a_task_the_session_refuses_ends_the_wait_and_counts_as_a_failed_preview() {
+        let mut state = State::default();
+        let (_, slot) = state.drive(Some(want(0, 5)), |_| None).start.unwrap();
+        assert!(state.is_refreshing() && state.is_running());
+        // `NoWorkers` and the like: no number will ever come.
+        slot.refuse();
+        assert!(state.drive(Some(want(0, 5)), |_| None).start.is_none());
+        assert!(state.has_failed() && !state.is_refreshing() && !state.is_running());
+        // The wish changes: the next preview starts as after any failure.
+        assert!(state.drive(Some(want(0, 6)), |_| None).start.is_some());
+        assert!(!state.has_failed() && state.is_refreshing());
+    }
+
+    #[test]
+    fn a_replaced_task_that_the_session_refuses_is_forgotten() {
+        let mut state = State::default();
+        let (_, first) = state.drive(Some(want(0, 5)), |_| None).start.unwrap();
+        let (_, second) = state.drive(Some(want(1, 5)), |_| None).start.unwrap();
+        assert!(state.is_running());
+        first.refuse();
+        second.set(TaskId(2));
+        let todo = state.drive(Some(want(1, 5)), |_| Some(TaskStatus::Running));
+        // Nothing is left to cancel for the refused one, and the second keeps running.
+        assert!(todo.cancel.is_empty() && todo.start.is_none());
+        assert!(state.is_running());
+        state.drive(Some(want(1, 5)), |_| Some(done("/tmp/b/2.pdf")));
+        assert!(!state.is_running());
     }
 
     #[test]

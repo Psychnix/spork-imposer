@@ -496,6 +496,49 @@ fn the_output_preview_starts_one_task_for_the_sheet_and_keeps_its_result() {
 }
 
 #[test]
+fn a_preview_the_session_refuses_to_start_shows_as_failed_and_not_as_updating() {
+    use spork_session::{Exchange, RpcError};
+
+    let mut rec = recording_with_layout("booklet-saddle-16");
+    let layout = rec
+        .exchanges
+        .iter()
+        .find_map(|e| match &e.result {
+            Ok(Response::View { view }) => view.active_layout,
+            _ => None,
+        })
+        .expect("the view of the booklet");
+    // The session has no workers: it refuses the task before it has a number.
+    rec.exchanges.push(Exchange {
+        request: Request::StartTask {
+            task: Box::new(TaskSpec::PreviewSheet {
+                doc: DocId(1),
+                layout,
+                sheet: 0,
+            }),
+        },
+        result: Err(RpcError {
+            code: "no-workers".into(),
+            message: String::new(),
+            holder: None,
+        }),
+        events: Vec::new(),
+    });
+    let (mut h, probe) = rig_on(rec, Lang::En, Settings::default());
+    h.run_steps(6);
+    probe.clear();
+    window(&mut h).view.mode = canvas::Mode::OutputPreview;
+    h.run_steps(10);
+    assert_eq!(previews_started(&probe), 1, "{:?}", probe.requests());
+    let preview = &window(&mut h).preview;
+    assert!(preview.has_failed());
+    assert!(!preview.is_refreshing() && !preview.is_running());
+    // It is not tried again every frame: the wish has not changed.
+    h.run_steps(6);
+    assert_eq!(previews_started(&probe), 1, "{:?}", probe.requests());
+}
+
+#[test]
 fn the_keys_of_the_modes_switch_the_window_and_wait_for_text_fields() {
     use canvas::Mode;
     let (mut h, _) = shown();
@@ -540,4 +583,43 @@ fn key_6_is_refused_while_there_is_no_separations_worker() {
     h.key_press(Key::Num6);
     h.run_steps(4);
     assert_eq!(window(&mut h).view.mode, canvas::Mode::Sheet);
+}
+
+#[test]
+fn the_reader_and_the_pattern_ask_for_the_rest_of_a_large_pool_of_pages() {
+    let mut rec = recording_with_layout("booklet-saddle-16");
+    // The job has 2500 pages; the recording answers the first thousand of them.
+    for exchange in &mut rec.exchanges {
+        if exchange.request
+            == (Request::GetSlice {
+                doc: DocId(1),
+                slice: canvas::scenes::pool(),
+            })
+            && let Ok(Response::Slice {
+                data: SliceData::Pages { total, .. },
+                ..
+            }) = &mut exchange.result
+        {
+            *total = 2_500;
+        }
+    }
+    let rest = |start| Request::GetSlice {
+        doc: DocId(1),
+        slice: Slice::Pages {
+            start,
+            count: canvas::scenes::POOL_CHUNK,
+        },
+    };
+    for mode in [canvas::Mode::Reader, canvas::Mode::Scheme] {
+        let (mut h, probe) = rig_on(rec.clone(), Lang::En, Settings::default());
+        h.run_steps(6);
+        // Sheet mode reads no pool at all.
+        assert!(!probe.requests().contains(&rest(1_000)));
+        window(&mut h).view.mode = mode;
+        h.run_steps(8);
+        let asked = probe.requests();
+        assert!(asked.contains(&rest(1_000)), "{mode:?}: {asked:?}");
+        assert!(asked.contains(&rest(2_000)), "{mode:?}");
+        assert!(!asked.contains(&rest(3_000)), "{mode:?}");
+    }
 }

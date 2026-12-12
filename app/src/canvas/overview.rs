@@ -95,13 +95,22 @@ fn fresh(size: ScreenSize, cell: Size, count: usize) -> Viewport {
     viewport
 }
 
-/// Puts the grid back where it belongs: it is as wide as the surface, so there is nothing to
-/// scroll sideways, and it cannot be pushed past its first or its last row.
+/// Puts the grid back where it belongs: it cannot be pushed past its first or its last row, and
+/// not past its left or its right edge. The grid is as wide as the surface unless a single cell
+/// is wider than that; only then is there something to scroll sideways.
 fn settle(viewport: &mut Viewport, grid: &Overview) {
-    let height = grid.bounds().height() * viewport.zoom;
-    let top = MARGIN;
-    let bottom = viewport.size.h - MARGIN - height;
-    viewport.pan.x = MARGIN;
+    let bounds = grid.bounds();
+    let (width, height) = (
+        bounds.width() * viewport.zoom,
+        bounds.height() * viewport.zoom,
+    );
+    let (left, right) = (MARGIN, viewport.size.w - MARGIN - width);
+    viewport.pan.x = if right >= left {
+        left
+    } else {
+        viewport.pan.x.clamp(right, left)
+    };
+    let (top, bottom) = (MARGIN, viewport.size.h - MARGIN - height);
     viewport.pan.y = if bottom >= top {
         top
     } else {
@@ -521,6 +530,43 @@ mod tests {
         settle(&mut viewport, &grid);
         let end = viewport.pan.y + grid.bounds().height() * viewport.zoom;
         assert!((end - (size.h - MARGIN)).abs() < 1e-6, "{end}");
+    }
+
+    #[test]
+    fn a_cell_wider_than_the_surface_can_be_panned_sideways_to_its_edges() {
+        let size = ScreenSize::new(1000.0, 700.0);
+        let list = sheets(3, a3());
+        let mut viewport = fresh(size, grid_of(&list, &Viewport::new(size)).cell, list.len());
+        // Zoomed in until one cell is wider than the surface: the grid has one column left.
+        viewport.zoom_at(viewport.zoom * 6.0, ScreenPoint::new(0.0, 0.0));
+        let grid = grid_of(&list, &viewport);
+        let width = grid.bounds().width() * viewport.zoom;
+        assert_eq!(grid.columns, 1);
+        assert!(width > size.w, "{width}");
+        // The grid starts at the margin, the way the overview left it before the zoom.
+        viewport.pan.x = MARGIN;
+        settle(&mut viewport, &grid);
+        assert_eq!(viewport.pan.x, MARGIN);
+        // A pan to the left stays where it was put.
+        viewport.pan_by(-300.0, 0.0);
+        settle(&mut viewport, &grid);
+        assert!(
+            (viewport.pan.x - (MARGIN - 300.0)).abs() < 1e-9,
+            "{}",
+            viewport.pan.x
+        );
+        // Far to the left: the right edge of the cell ends a margin before the right edge.
+        viewport.pan_by(-1.0e9, 0.0);
+        settle(&mut viewport, &grid);
+        assert!(
+            (viewport.pan.x + width - (size.w - MARGIN)).abs() < 1e-6,
+            "{}",
+            viewport.pan.x
+        );
+        // Far to the right: the left edge is back at the margin.
+        viewport.pan_by(1.0e9, 0.0);
+        settle(&mut viewport, &grid);
+        assert_eq!(viewport.pan.x, MARGIN);
     }
 
     #[test]
