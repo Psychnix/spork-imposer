@@ -414,7 +414,7 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks) ->
         canvas.gestures.keep_to(env.doc, shown, asks);
     }
     // After a gesture that ended with the view, so that what it still sends goes first.
-    gestures::layout_guides(env, canvas, asks);
+    gestures::layout_guides(env, canvas, asks, ui.input(|i| i.time));
     match canvas.view.mode {
         Mode::Overview => return overview::show(ui, full, &response, env, canvas, asks),
         Mode::Reader => return reader::show(ui, full, &response, env, canvas, asks),

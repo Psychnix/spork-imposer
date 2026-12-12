@@ -518,6 +518,12 @@ impl Driver {
         }
     }
 
+    /// Tells the status bar for a while why nothing happened: a refusal, or a command that was
+    /// turned away before it reached a gesture.
+    pub fn notify(&mut self, hint: Hint, now: f64) {
+        self.notice = Some((hint, now + NOTICE_SECONDS));
+    }
+
     /// Runs what the gesture asked for: its requests are sent in order and a refusal comes back
     /// to the gesture; the viewport is changed in place.
     pub fn apply(
@@ -544,9 +550,7 @@ impl Driver {
                 }
                 Effect::Hint(
                     hint @ (Hint::Stale | Hint::Failed | Hint::AssignImpossible | Hint::ReadOnly),
-                ) => {
-                    self.notice = Some((hint, now + NOTICE_SECONDS));
-                }
+                ) => self.notify(hint, now),
                 Effect::Hint(hint) => self.hint = Some(hint),
                 Effect::Assign {
                     layout,
@@ -814,7 +818,7 @@ fn guides_of_layout(doc: DocId, revision: u64, layout: &Layout, op: GuideOp) -> 
 /// layout, not the sheet, so they go out in every view mode and not only where the sheet runs
 /// the gestures; what else was asked for a ruler position needs the sheet and does not outlast
 /// the view that shows it. A layout that is not in the store yet keeps them waiting.
-pub(super) fn layout_guides(env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks) {
+pub(super) fn layout_guides(env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks, now: f64) {
     if canvas.view.mode != Mode::Sheet {
         canvas
             .pending
@@ -835,6 +839,12 @@ pub(super) fn layout_guides(env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks)
     canvas.pending = rest;
     for item in ops {
         if let Pending::Guides(op) = item {
+            // A job that cannot change takes no command on its guides, in any view mode: the
+            // gestures and `place::set_guides` refuse the same way.
+            if env.read_only() {
+                canvas.gestures.notify(Hint::ReadOnly, now);
+                continue;
+            }
             let requests = guides_of_layout(env.doc, entry.valid_at, layout, op);
             canvas.gestures.send(requests, asks);
         }

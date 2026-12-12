@@ -278,6 +278,6 @@ Interaktionstests über `egui_kittest` mit `MockSession` (Aufnahmen in `fixtures
 13. **Hover-Karte:** in `spreads-split` und `issues` alle Zeilen 1–9 vorhanden, wo Daten da sind; erscheint nach 500 ms, nicht während einer Geste.
 14. **Kontextmenüs:** je `ItemId` die Liste aus Abschnitt 9; nicht verfügbare Befehle fehlen; Rechtsklick auf einen nicht ausgewählten Nutzen wählt ihn allein aus.
 15. **Mehrere Fenster:** zwei Fenster, Auswahl im einen erscheint im anderen; Zoom, Modus und Einblendungen bleiben je Fenster verschieden; `workspace-state` übersteht Schließen und Öffnen.
-16. **Schreibgeschützt:** `read-only` – Gesten, Inline-Maße und Ablegen senden nichts; Hinweis in der Statusleiste.
+16. **Schreibgeschützt:** `read-only` – Gesten, Inline-Maße und Ablegen senden nichts, ebenso die Befehle auf alle Hilfslinien (alle sperren, alle löschen; in jeder Ansicht); Hinweis in der Statusleiste.
 17. **Barrierefreiheit:** Baum mit Namen nach Abschnitt 14 für `nup-2x2-duplex`; Auswählen und Verschieben eines Nutzens nur mit der Tastatur ergibt dieselben Anfragen wie mit der Maus.
 18. **Leistung:** Benchmark aus Abschnitt 13 innerhalb der Budgets auf den CI-Runnern; Eingabe-bis-Bild < 50 ms. (M8h-4: Schritt „Canvas budgets“ der CI, Zahlen in der Zusammenfassung des Laufs.)

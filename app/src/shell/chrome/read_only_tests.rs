@@ -189,3 +189,42 @@ fn drops_of_pages_assets_and_files_send_nothing() {
     assert!(!changes(&probe), "{:?}", probe.requests());
     assert_eq!(hint(&h), Some(Hint::ReadOnly));
 }
+
+#[test]
+fn the_commands_on_all_guides_send_nothing_to_a_job_that_cannot_change() {
+    // They concern the layout and go out in every view mode, so they have their own way to the
+    // session; it holds the same gate as the gestures.
+    for mode in [
+        canvas::Mode::Sheet,
+        canvas::Mode::Scheme,
+        canvas::Mode::Overview,
+    ] {
+        for op in [canvas::GuideOp::Lock, canvas::GuideOp::Clear] {
+            let (mut h, probe) = shown("manual-free");
+            h.state_mut()
+                .canvas_of(DocId(1))
+                .apply(canvas::Change::Mode(mode));
+            h.run_steps(4);
+            probe.clear();
+            h.state_mut()
+                .canvas_of(DocId(1))
+                .apply(canvas::Change::Guides(op));
+            h.run_steps(4);
+            assert!(!changes(&probe), "{mode:?} {op:?}: {:?}", probe.requests());
+            assert!(
+                canvas(&h).pending.is_empty(),
+                "{mode:?} {op:?}: the command is answered, not kept waiting"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_status_bar_says_why_the_commands_on_all_guides_did_nothing() {
+    let (mut h, _probe) = shown("manual-free");
+    h.state_mut()
+        .canvas_of(DocId(1))
+        .apply(canvas::Change::Guides(canvas::GuideOp::Clear));
+    h.run_steps(4);
+    assert_eq!(hint(&h), Some(Hint::ReadOnly));
+}
