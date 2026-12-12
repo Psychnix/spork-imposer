@@ -15,7 +15,7 @@
 | `SnapSettings`, `snap_rect`, `gaps` (Kern 7) | Schalter im Menü und in den Werkzeugoptionen, gespeichert je Fenster |
 
 - **Wirkungen ausführen** (in der Reihenfolge, in der der Kern sie liefert, im selben Bild):
-  - `Effect::Request(r)` → an die Session (`SessionClient::request`). Antwortet die Session mit einem Fehler auf `begin_tx`, ruft die App `Gesture::refused(ctx, &request, &error)` und führt dessen Wirkungen aus; bei `dispatch` ebenso.
+  - `Effect::Request(r)` → an die Session (`SessionClient::request`). Antwortet die Session mit einem Fehler auf `begin_tx`, ruft die App `Gesture::refused(ctx, &request, &error)` und führt dessen Wirkungen aus; bei `dispatch` ebenso. Was eine Geste nach einem `begin_tx` verlangt (`dispatch`, `commit_tx`, `cancel_tx`), geht erst hinaus, wenn die Session das `begin_tx` angenommen hat (die App hält es bis dahin zurück, in der Reihenfolge); wird es abgelehnt, verwirft sie es, damit eine veraltete Geste den Auftrag nicht außerhalb einer Transaktion ändert.
   - `Effect::Viewport(v)` → Viewport des Fensters ersetzen, neu zeichnen.
   - `Effect::Preview(p)` → als flüchtige Ebene über der Szene zeichnen; `Preview::Clear` löscht sie. Vorschauen ändern nie den Auftrag.
   - `Effect::Hint(h)` → Statusleiste.
@@ -129,7 +129,7 @@ Werkzeuge stehen in der Werkzeugleiste (`shell.md` 5) und sind Befehle `tool.*` 
 | Hilfslinie `G` | Fadenkreuz | Ziehen auf der Fläche legt eine Hilfslinie an (5.2) | 6.6 |
 | Messen `I` | Fadenkreuz | Kern 5 „Messen“ | 6.7 |
 | Text `X` | Textcursor | Klick legt eine Textmarke an (5.2) | 6.8 |
-Werkzeugwechsel während einer Geste bricht sie ab (Kern 8.1 Nr. 5). Nicht verfügbare Werkzeuge (Transformieren ohne freie Montage, Zuweisen bei Sammelform und Kacheln) bleiben wählbar; die Statusleiste nennt den Grund beim Überfahren.
+Werkzeugwechsel während einer Geste bricht sie ab (Kern 8.1 Nr. 5); ebenso ein Wechsel des Ansichtsmodus (die App sendet `cancel_tx`, wenn die Geste eine Transaktion offen hält). Ein Drücken zählt nur dort, wo die Fläche den Zeiger hat: liegt ein Fenster oder die Liste eines Auswahlfelds darüber, gehört es nicht dem Bogen (das Loslassen einer laufenden Geste gilt überall). Nicht verfügbare Werkzeuge (Transformieren ohne freie Montage, Zuweisen bei Sammelform und Kacheln) bleiben wählbar; die Statusleiste nennt den Grund beim Überfahren.
 
 ### 5.2 Anlegen mit Marke, Text und Hilfslinie
 - **Marke und Text:** Ein Klick ohne Ziehen auf eine nicht blasse Bogenseite sendet `add_mark { layout, mark }` mit neuer ID (Verlaufstext `history-add-mark`). Definition: Markenart aus den Werkzeugoptionen, Vorgaben nach `panels-domain.md` 2.4; Text-Werkzeug: Art `text` mit dem Text aus den Werkzeugoptionen. Anker: Referenz aus den Werkzeugoptionen (Bogen, Platte, druckbarer Bereich, Block); der Ankerpunkt ist der des Neuntels des Referenzrechtecks, in dem der Klick liegt; `offset` ist der Abstand vom Ankerpunkt zum Klickpunkt, nach innen gerichtet (Kern 8.2 „Marke ziehen“, `inward`), gefangen nach Kern 7. Der Anker steht in `overrides.anchor`. Danach ist die Marke ausgewählt; das Text-Werkzeug fokussiert im Inspector das Feld Text-Template.
@@ -166,7 +166,7 @@ Markenart (Liste mit den Arten aus `commands.md` 8, `marks.add.*`, Vorgabe die z
 Ausrichtung (senkrecht | waagerecht), Feld Position (Linealkoordinate, Kern 5) mit Schaltfläche „Hinzufügen“ (sendet `/guides` mit der neuen Linie; Weg ohne Ziehen), Schaltflächen „Alle sperren“ (`view.guides.lock`) und „Alle löschen“ (`view.guides.clear`).
 
 ### 6.7 Messen
-Einheit (mm, cm, in, pt; Vorgabe `settings.units`, je Fenster), Anzeige dx, dy, Länge, Winkel der letzten Messung mit Schaltfläche „Kopieren“ (Text in der Einheit, Dezimaltrenner der Sprache).
+Einheit (mm, cm, in, pt; Vorgabe `settings.units`, je Fenster), Anzeige dx, dy, Länge, Winkel der letzten Messung mit Schaltfläche „Kopieren“ (Text in der Einheit, Dezimaltrenner der Sprache). Die Messung trägt die Einheit mit, in der sie gezogen wurde (`Measure::unit`); ändert sich die Einheit des Werkzeugs oder der Einstellungen danach, zeigt und kopiert die App dieselbe Strecke umgerechnet (25,4 mm sind 1 in).
 
 ### 6.8 Text
 Feld Text (Vorgabe `{job.name}`, Ausdruckssyntax der Markentexte mit Autovervollständigung nach `{`), Schriftgröße in pt (Vorgabe 8), Anker-Referenz wie 6.5.

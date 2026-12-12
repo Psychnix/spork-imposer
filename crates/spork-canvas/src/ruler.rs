@@ -177,6 +177,8 @@ pub fn round_pt(pt: f64, step: f64, unit: Unit) -> f64 {
 /// A measured distance in display units.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Measure {
+    /// The unit the distances below are in.
+    pub unit: Unit,
     /// Horizontal distance.
     pub dx: f64,
     /// Vertical distance, up positive.
@@ -187,12 +189,28 @@ pub struct Measure {
     pub angle: f64,
 }
 
+impl Measure {
+    /// The same distance said in `unit` (the angle stays as it is).
+    #[must_use]
+    pub fn in_unit(&self, unit: Unit) -> Self {
+        let scale = pt_per_unit(self.unit) / pt_per_unit(unit);
+        Self {
+            unit,
+            dx: self.dx * scale,
+            dy: self.dy * scale,
+            length: self.length * scale,
+            angle: self.angle,
+        }
+    }
+}
+
 /// The distance from `a` to `b` (sheet points) in `unit`.
 #[must_use]
 pub fn measure(a: Point, b: Point, unit: Unit) -> Measure {
     let per = pt_per_unit(unit);
     let (dx, dy) = ((b.x - a.x) / per, (b.y - a.y) / per);
     Measure {
+        unit,
         dx,
         dy,
         length: dx.hypot(dy),

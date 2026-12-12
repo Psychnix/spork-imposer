@@ -758,3 +758,112 @@ fn the_measure_tool_shows_the_distance_and_sends_nothing() {
     // The options show it in the unit of the window.
     assert!(h.query_by_label_contains("length").is_some());
 }
+
+// --- Review of the gestures (PR #20) -------------------------------------------------------
+
+#[test]
+fn nothing_follows_a_begin_until_the_session_has_accepted_it() {
+    let (mut h, probe) = shown("manual-free");
+    probe.refuse_begin_tx();
+    let from = centre_of_slot(&h, 0);
+    press(&mut h, from, Modifiers::NONE);
+    drag_to(&mut h, from + egui::vec2(20.0, 0.0), Modifiers::NONE);
+    drag_to(&mut h, from + egui::vec2(40.0, 0.0), Modifiers::NONE);
+    h.run_steps(3);
+    release(&mut h, from + egui::vec2(40.0, 0.0), Modifiers::NONE);
+    h.run_steps(2);
+    // The session refused the begin: what the drag would have changed never reaches it, or the
+    // job would change outside of any transaction (and under somebody else's).
+    let steps = steps(&probe);
+    assert!(!steps.contains(&"dispatch"), "{steps:?}");
+    assert!(!steps.contains(&"commit"), "{steps:?}");
+}
+
+#[test]
+fn leaving_the_sheet_in_a_drag_cancels_the_transaction() {
+    let (mut h, probe) = shown("manual-free");
+    let from = centre_of_slot(&h, 0);
+    press(&mut h, from, Modifiers::NONE);
+    drag_to(&mut h, from + egui::vec2(20.0, 0.0), Modifiers::NONE);
+    drag_to(&mut h, from + egui::vec2(40.0, 0.0), Modifiers::NONE);
+    h.run_steps(2);
+    assert!(steps(&probe).contains(&"begin"), "{:?}", steps(&probe));
+    // The key `4` shows the scheme while the button is still down.
+    h.state_mut()
+        .canvas_of(DocId(1))
+        .apply(canvas::Change::Mode(canvas::Mode::Scheme));
+    h.run_steps(3);
+    assert!(steps(&probe).contains(&"cancel"), "{:?}", steps(&probe));
+    assert!(!canvas(&h).gestures.is_active());
+    // The button goes up over the scheme and the sheet comes back: the old drag does not go on.
+    release(&mut h, from + egui::vec2(40.0, 0.0), Modifiers::NONE);
+    h.state_mut()
+        .canvas_of(DocId(1))
+        .apply(canvas::Change::Mode(canvas::Mode::Sheet));
+    h.run_steps(3);
+    probe.clear();
+    drag_to(&mut h, from + egui::vec2(80.0, 0.0), Modifiers::NONE);
+    h.run_steps(2);
+    assert!(probe.requests().is_empty(), "{:?}", probe.requests());
+}
+
+#[test]
+fn choosing_from_a_list_that_lies_over_the_sheet_places_nothing() {
+    use egui_kittest::kittest::NodeT;
+    let (mut h, probe) = shown("manual-free");
+    use_tool(&mut h, &probe, spork_session::Tool::Mark);
+    let area = canvas(&h).area.expect("the surface was drawn");
+    // The list of the sides drops from the header over the sheet.
+    h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Sides")
+        .click();
+    h.run_steps(3);
+    let entry = h
+        .query_all_by_role(egui::accesskit::Role::Button)
+        .filter_map(|n| n.accesskit_node().raw_bounds())
+        .map(|r| Pos2::new(((r.x0 + r.x1) / 2.0) as f32, ((r.y0 + r.y1) / 2.0) as f32))
+        .rfind(|p| area.contains(*p) && p.x < 700.0)
+        .expect("an entry of the list lies over the sheet");
+    probe.clear();
+    press(&mut h, entry, Modifiers::NONE);
+    release(&mut h, entry, Modifiers::NONE);
+    assert!(
+        commands(&probe)
+            .iter()
+            .all(|c| !matches!(c, Command::AddMark { .. })),
+        "{:?}",
+        probe.requests()
+    );
+}
+
+#[test]
+fn a_measurement_keeps_its_length_when_the_unit_of_the_tool_changes() {
+    let (mut h, probe) = shown("manual-free");
+    use_tool(&mut h, &probe, spork_session::Tool::Measure);
+    edit(
+        &mut h,
+        canvas::Edit::MeasureUnit(Some(spork_session::Units::Mm)),
+    );
+    let paper = paper_of(&h);
+    // 72 pt are 25.4 mm.
+    let from = at(&h, Point::new(paper.x0 + 100.0, paper.y0 + 100.0));
+    let to = at(&h, Point::new(paper.x0 + 172.0, paper.y0 + 100.0));
+    drag_with(&mut h, from, to, 3, Modifiers::ALT);
+    h.run_steps(2);
+    assert!(
+        h.query_all_by_label_contains("length 25.4 ·")
+            .next()
+            .is_some(),
+        "the reading is 25.4 mm"
+    );
+    assert!(h.query_all_by_label_contains("(mm)").next().is_some());
+    edit(
+        &mut h,
+        canvas::Edit::MeasureUnit(Some(spork_session::Units::In)),
+    );
+    // The distance is the same, now said in inches: one inch, not 25.4 of them.
+    assert!(
+        h.query_all_by_label_contains("length 1 ·").next().is_some(),
+        "the reading says one inch"
+    );
+    assert!(h.query_all_by_label_contains("(in)").next().is_some());
+}

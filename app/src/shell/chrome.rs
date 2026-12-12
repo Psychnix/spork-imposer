@@ -1061,11 +1061,11 @@ impl Shell {
             Out::Tracked(tracked) => {
                 let canvas::gestures::Tracked { request, refusals } = *tracked;
                 let sent = request.clone();
-                self.connection.request(request, move |_, result| {
-                    if let Err(error) = result {
-                        refusals.push(sent, error);
-                    }
-                });
+                self.connection
+                    .request(request, move |_, result| match result {
+                        Ok(_) => refusals.accept(&sent),
+                        Err(error) => refusals.push(sent, error),
+                    });
             }
             Out::Window(edit) => {
                 if let Some(doc) = self.active {

@@ -335,6 +335,9 @@ struct Measuring;
 /// The last measurement as one line.
 #[must_use]
 pub fn reading(env: &Env<'_>, measure: &Measure, unit: Units) -> String {
+    // The measurement was taken in the unit of the tool at that time; the unit shown now may be
+    // another one, and the distance has to stay the same.
+    let measure = &measure.in_unit(spork_canvas::ruler::unit_of(unit));
     let style = style_of(env);
     let number = |v: f64| crate::inspector::units::display_number(v, 2, style);
     env.texts.fmt(

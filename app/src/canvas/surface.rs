@@ -368,6 +368,10 @@ fn navigator_items(canvas: &Canvas, loaded: &Loaded<'_>, sides: &[(Panel, &Surfa
 pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks) -> Status {
     let (full, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
     ui.painter().rect_filled(full, 0.0, env.tokens.canvas_bg);
+    if canvas.view.mode != Mode::Sheet {
+        // A gesture that was running when the mode changed ends with it.
+        canvas.gestures.abandon(env.doc, asks);
+    }
     match canvas.view.mode {
         Mode::Overview => return overview::show(ui, full, &response, env, canvas, asks),
         Mode::Reader => return reader::show(ui, full, &response, env, canvas, asks),

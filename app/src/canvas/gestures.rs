@@ -25,7 +25,7 @@ use spork_model::layout::{Guide, GuideOrientation, Layout};
 use spork_model::marks::{MarkAnchor, MarkDefRef};
 use spork_model::{MarkId, Product, SlotId};
 use spork_session::defaults;
-use spork_session::{Request, RpcError, Tool};
+use spork_session::{DocId, Request, RpcError, Tool};
 
 use super::Canvas;
 use super::header::Asks;
@@ -33,9 +33,19 @@ use super::scenes::Loaded;
 use super::surface::{Env, selected_slots};
 use super::window::{GuideOp, Mode};
 
-/// What the session refused of the requests of a gesture, until the next frame takes it.
+/// What the session answered to the requests of a gesture that matter to it, until the next
+/// frame takes it: a refusal of any request, and the acceptance of a `begin_tx`.
 #[derive(Clone, Debug, Default)]
-pub struct Refusals(Arc<Mutex<Vec<(Request, RpcError)>>>);
+pub struct Refusals(Arc<Mutex<Vec<Answer>>>);
+
+/// One answer of the session to a request of a gesture.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Answer {
+    /// The session refused the request.
+    Refused(Box<(Request, RpcError)>),
+    /// The session accepted this `begin_tx`: what the gesture sent after it may go out.
+    Begun,
+}
 
 impl PartialEq for Refusals {
     fn eq(&self, other: &Self) -> bool {
@@ -46,13 +56,24 @@ impl PartialEq for Refusals {
 impl Refusals {
     /// Notes that `request` was refused (called when the answer arrives).
     pub fn push(&self, request: Request, error: RpcError) {
+        self.note(Answer::Refused(Box::new((request, error))));
+    }
+
+    /// Notes that `request` was accepted: only the beginning of a transaction matters.
+    pub fn accept(&self, request: &Request) {
+        if matches!(request, Request::BeginTx { .. }) {
+            self.note(Answer::Begun);
+        }
+    }
+
+    fn note(&self, answer: Answer) {
         self.0
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .push((request, error));
+            .push(answer);
     }
 
-    fn take(&self) -> Vec<(Request, RpcError)> {
+    fn take(&self) -> Vec<Answer> {
         std::mem::take(&mut *self.0.lock().unwrap_or_else(PoisonError::into_inner))
     }
 }
@@ -148,56 +169,68 @@ impl Input {
     pub fn read(ui: &Ui, full: Rect, area: Rect, free: bool) -> Self {
         let at =
             |p: Pos2| ScreenPoint::new(f64::from(p.x - area.min.x), f64::from(p.y - area.min.y));
-        ui.input(|i| {
-            let mut pointer = Vec::new();
-            for event in &i.events {
-                match event {
-                    Event::PointerButton {
-                        pos,
-                        button,
-                        pressed: true,
-                        ..
-                    } if free && area.contains(*pos) => {
-                        // The middle button pans the view with every tool: the surface does
-                        // that for all view modes, the same way.
-                        if *button == PointerButton::Primary {
-                            pointer.push(Pointer::Press(at(*pos), Button::Primary));
-                        }
+        // Something that lies over the surface (the list of a drop-down, a window) owns the
+        // pointer where it is: a press there is not meant for the sheet. The release of a
+        // gesture that is running is not asked for this.
+        let layer = ui.layer_id();
+        let ctx = ui.ctx().clone();
+        let mine = move |pos: Pos2| ctx.layer_id_at(pos).is_none_or(|top| top == layer);
+        let (events, hover, mods, escape, time, space) = ui.input(|i| {
+            (
+                i.events.clone(),
+                i.pointer.hover_pos(),
+                modifiers(i.modifiers),
+                i.key_pressed(egui::Key::Escape),
+                i.time,
+                i.key_down(egui::Key::Space),
+            )
+        });
+        let mut pointer = Vec::new();
+        for event in &events {
+            match event {
+                Event::PointerButton {
+                    pos,
+                    button,
+                    pressed: true,
+                    ..
+                } if free && area.contains(*pos) && mine(*pos) => {
+                    // The middle button pans the view with every tool: the surface does that
+                    // for all view modes, the same way.
+                    if *button == PointerButton::Primary {
+                        pointer.push(Pointer::Press(at(*pos), Button::Primary));
                     }
-                    Event::PointerButton {
-                        pos,
-                        button: PointerButton::Primary,
-                        pressed: true,
-                        ..
-                    } if free && full.contains(*pos) => {
-                        if pos.y < area.min.y && pos.x >= area.min.x {
-                            pointer.push(Pointer::Ruler(at(*pos), GuideOrientation::Horizontal));
-                        } else if pos.x < area.min.x && pos.y >= area.min.y {
-                            pointer.push(Pointer::Ruler(at(*pos), GuideOrientation::Vertical));
-                        }
-                    }
-                    Event::PointerButton {
-                        pos,
-                        pressed: false,
-                        ..
-                    } => pointer.push(Pointer::Release(at(*pos))),
-                    Event::PointerMoved(pos) => pointer.push(Pointer::Move(at(*pos))),
-                    _ => {}
                 }
+                Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed: true,
+                    ..
+                } if free && full.contains(*pos) && mine(*pos) => {
+                    if pos.y < area.min.y && pos.x >= area.min.x {
+                        pointer.push(Pointer::Ruler(at(*pos), GuideOrientation::Horizontal));
+                    } else if pos.x < area.min.x && pos.y >= area.min.y {
+                        pointer.push(Pointer::Ruler(at(*pos), GuideOrientation::Vertical));
+                    }
+                }
+                Event::PointerButton {
+                    pos,
+                    pressed: false,
+                    ..
+                } => pointer.push(Pointer::Release(at(*pos))),
+                Event::PointerMoved(pos) => pointer.push(Pointer::Move(at(*pos))),
+                _ => {}
             }
-            Self {
-                pointer,
-                hover: i
-                    .pointer
-                    .hover_pos()
-                    .filter(|p| free && area.contains(*p))
-                    .map(at),
-                mods: modifiers(i.modifiers),
-                escape: i.key_pressed(egui::Key::Escape),
-                time: i.time,
-                space: i.key_down(egui::Key::Space),
-            }
-        })
+        }
+        Self {
+            pointer,
+            hover: hover
+                .filter(|p| free && area.contains(*p) && mine(*p))
+                .map(at),
+            mods,
+            escape,
+            time,
+            space,
+        }
     }
 }
 
@@ -222,6 +255,12 @@ pub struct Driver {
     click: Option<ScreenPoint>,
     /// The last measurement, which stays until the next one.
     measure: Option<spork_canvas::Measure>,
+    /// A `begin_tx` was sent and the session has not answered yet: nothing that belongs to the
+    /// transaction may go out before it has (a refused begin would let it change the job outside
+    /// of any transaction, or inside somebody else's).
+    awaiting_begin: bool,
+    /// What the gesture asked for meanwhile, in the order it asked.
+    held: Vec<Request>,
 }
 
 /// How long a notice (`stale`, a refused value, nothing to assign here) stays in the status bar.
@@ -288,7 +327,9 @@ impl Driver {
         if self.notice.is_some_and(|(_, until)| input.time >= until) {
             self.notice = None;
         }
-        for (request, error) in self.refusals.take() {
+        let (released, refused) = self.settle();
+        out.extend(released.into_iter().map(Effect::Request));
+        for (request, error) in refused {
             out.extend(self.gesture.refused(ctx, &request, &error));
         }
         // Another tool ends the gesture that is running (core 8.1 no. 5).
@@ -392,10 +433,7 @@ impl Driver {
                 // Every request of a gesture goes out in the order it was made: a step may
                 // add a mark and then select it, or end with a commit in the frame that began it.
                 // A refusal of any of them is told to the gesture.
-                Effect::Request(request) => asks.tracked.push(Tracked {
-                    request,
-                    refusals: self.refusals.clone(),
-                }),
+                Effect::Request(request) => self.route(request, asks),
                 Effect::Viewport(v) => *viewport = v,
                 Effect::Preview(Preview::Clear) => self.preview = None,
                 Effect::Preview(preview) => {
@@ -436,6 +474,62 @@ impl Driver {
                 }),
             }
         }
+    }
+
+    /// Takes in what the session answered: the requests that were held back for an accepted
+    /// begin (they go out in order; a second begin among them holds back what follows it in
+    /// turn), and the refusals, which the gesture hears of. A refused begin drops what was held.
+    fn settle(&mut self) -> (Vec<Request>, Vec<(Request, RpcError)>) {
+        let (mut released, mut refused) = (Vec::new(), Vec::new());
+        for answer in self.refusals.take() {
+            match answer {
+                Answer::Begun => {
+                    self.awaiting_begin = false;
+                    released.extend(std::mem::take(&mut self.held));
+                }
+                Answer::Refused(refusal) => {
+                    let (request, error) = *refusal;
+                    if matches!(request, Request::BeginTx { .. }) {
+                        self.awaiting_begin = false;
+                        self.held.clear();
+                        released.clear();
+                    }
+                    refused.push((request, error));
+                }
+            }
+        }
+        (released, refused)
+    }
+
+    /// The sheet is not what the window shows any more (another view mode): the gesture on it
+    /// ends, and the transaction it holds open is cancelled, so that a release over something
+    /// else cannot leave it open and a return to the sheet cannot take the drag up again.
+    pub fn abandon(&mut self, doc: DocId, asks: &mut Asks) {
+        if self.gesture.in_transaction() {
+            // After whatever waits for the answer to its begin, so that the order holds.
+            self.route(Request::CancelTx { doc }, asks);
+        }
+        if self.gesture.is_active() || self.click.is_some() {
+            self.gesture = Gesture::default();
+            self.preview = None;
+            self.started_with = None;
+            self.click = None;
+            self.temporary = false;
+        }
+    }
+
+    /// Sends a request of a gesture, or holds it back until the session has answered the begin of
+    /// the transaction it belongs to.
+    fn route(&mut self, request: Request, asks: &mut Asks) {
+        if self.awaiting_begin {
+            self.held.push(request);
+            return;
+        }
+        self.awaiting_begin = matches!(request, Request::BeginTx { .. });
+        asks.tracked.push(Tracked {
+            request,
+            refusals: self.refusals.clone(),
+        });
     }
 
     /// Forgets what a gesture left: the document or the sheet changed under it.
@@ -684,8 +778,90 @@ mod tests {
             holder: None,
         };
         refusals.push(Request::CommitTx { doc: DocId(1) }, error);
-        assert_eq!(refusals.take().len(), 1);
+        refusals.accept(&Request::BeginTx {
+            doc: DocId(1),
+            label: None,
+            if_revision: None,
+        });
+        // Only the begin of a transaction is told when it is accepted.
+        refusals.accept(&Request::CommitTx { doc: DocId(1) });
+        assert_eq!(refusals.take().len(), 2);
         assert!(refusals.take().is_empty());
+    }
+
+    fn begin() -> Request {
+        Request::BeginTx {
+            doc: DocId(1),
+            label: None,
+            if_revision: None,
+        }
+    }
+
+    fn commit() -> Request {
+        Request::CommitTx { doc: DocId(1) }
+    }
+
+    fn stale() -> RpcError {
+        RpcError {
+            code: "stale".into(),
+            message: String::new(),
+            holder: None,
+        }
+    }
+
+    fn sent(asks: &Asks) -> Vec<Request> {
+        asks.tracked.iter().map(|t| t.request.clone()).collect()
+    }
+
+    #[test]
+    fn what_follows_a_begin_waits_for_its_answer() {
+        let mut driver = Driver::default();
+        let mut asks = Asks::default();
+        driver.route(begin(), &mut asks);
+        driver.route(commit(), &mut asks);
+        driver.route(commit(), &mut asks);
+        assert_eq!(sent(&asks), [begin()], "only the begin goes out");
+        // Nothing is answered yet.
+        assert_eq!(driver.settle(), (Vec::new(), Vec::new()));
+        // The session accepts the begin: what waited goes out, in order.
+        driver.refusals.accept(&begin());
+        assert_eq!(driver.settle(), (vec![commit(), commit()], Vec::new()));
+        driver.route(commit(), &mut asks);
+        assert_eq!(sent(&asks), [begin(), commit()], "nothing waits any longer");
+    }
+
+    #[test]
+    fn a_refused_begin_drops_what_waited_for_it() {
+        let mut driver = Driver::default();
+        let mut asks = Asks::default();
+        driver.route(begin(), &mut asks);
+        driver.route(commit(), &mut asks);
+        driver.refusals.push(begin(), stale());
+        let (released, refused) = driver.settle();
+        assert!(released.is_empty(), "{released:?}");
+        assert_eq!(refused, [(begin(), stale())]);
+        // The way is free for the next gesture.
+        driver.route(begin(), &mut asks);
+        assert_eq!(sent(&asks), [begin(), begin()]);
+    }
+
+    #[test]
+    fn a_second_begin_among_the_held_requests_holds_back_what_follows_it() {
+        let mut driver = Driver::default();
+        let mut asks = Asks::default();
+        for request in [begin(), commit(), begin(), commit()] {
+            driver.route(request, &mut asks);
+        }
+        driver.refusals.accept(&begin());
+        let (released, _) = driver.settle();
+        // The frame that takes them in sends them again, one after the other.
+        for request in released {
+            driver.route(request, &mut asks);
+        }
+        assert_eq!(sent(&asks), [begin(), commit(), begin()]);
+        driver.refusals.accept(&begin());
+        let (released, _) = driver.settle();
+        assert_eq!(released, [commit()]);
     }
 
     #[test]
