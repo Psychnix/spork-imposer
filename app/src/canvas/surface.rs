@@ -216,27 +216,38 @@ fn navigate(ui: &Ui, response: &egui::Response, viewport: &mut Viewport, origin:
     }
 }
 
-/// The tile service of the window, made when the first sheet is drawn.
+/// The sizes of the caches the settings ask for.
+fn limits_of(settings: &Settings) -> Limits {
+    Limits {
+        ram_mb: settings.render_cache_mb as usize,
+        disk_mb: u64::from(settings.disk_cache_mb),
+    }
+}
+
+/// The tile service of the window, made when the first sheet is drawn and kept at the cache
+/// sizes of the settings from then on (a change in the settings reaches it in the next frame).
 fn tiles<'a>(
     slot: &'a mut Option<TileService>,
     ctx: &egui::Context,
-    env: &Env<'_>,
+    render: &Render,
+    settings: &Settings,
 ) -> Option<&'a mut TileService> {
     if slot.is_none() {
-        let backend = env.render.backend.as_ref()?;
-        let limits = Limits {
-            ram_mb: env.settings.render_cache_mb as usize,
-            disk_mb: u64::from(env.settings.disk_cache_mb),
-        };
+        let backend = render.backend.as_ref()?;
         *slot = Some(TileService::new(
             ctx,
             backend,
-            &env.render.cache_dir,
-            limits,
+            &render.cache_dir,
+            limits_of(settings),
             TileService::default_workers(),
         ));
     }
-    slot.as_mut()
+    let service = slot.as_mut()?;
+    let limits = limits_of(settings);
+    if service.limits() != limits {
+        service.set_limits(limits);
+    }
+    Some(service)
 }
 
 /// A rectangle of a side, in the world: where the panel of that side shows it.
@@ -357,7 +368,7 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas) -> Status {
     let ppp = ui.ctx().pixels_per_point();
     let mut pages = Pages::new(env.store, &loaded);
     let wanted = pages::wanted(&mut pages, &sides, &viewport, ppp);
-    let drawings = tiles(&mut canvas.tiles, ui.ctx(), env)
+    let drawings = tiles(&mut canvas.tiles, ui.ctx(), env.render, env.settings)
         .map(|service| {
             let drawings = service.frame(&wanted.frame);
             status.images_unavailable = service.unavailable().is_some();
@@ -455,6 +466,7 @@ mod tests {
     use spork_geom::Transform;
 
     use super::*;
+    use crate::render::fake::{Fake, Log};
 
     fn panel(side: Side, faded: bool) -> Panel {
         Panel {
@@ -462,6 +474,36 @@ mod tests {
             transform: Transform::IDENTITY,
             faded,
         }
+    }
+
+    #[test]
+    fn a_tile_service_that_exists_follows_the_cache_sizes_of_the_settings() {
+        let dir = tempfile::tempdir().expect("dir");
+        let render = Render {
+            backend: Some(Arc::new(Fake(Arc::new(Log::default())))),
+            cache_dir: dir.path().to_owned(),
+        };
+        let ctx = egui::Context::default();
+        let mut settings = Settings::default();
+        let mut slot = None;
+        let made = tiles(&mut slot, &ctx, &render, &settings)
+            .expect("a service")
+            .limits();
+        assert_eq!(made, limits_of(&settings));
+        assert!(made.disk_mb > 0);
+        // A change in the settings reaches the service of a canvas that has drawn already.
+        settings.render_cache_mb = 64;
+        settings.disk_cache_mb = 0;
+        let changed = tiles(&mut slot, &ctx, &render, &settings)
+            .expect("the same service")
+            .limits();
+        assert_eq!(
+            changed,
+            Limits {
+                ram_mb: 64,
+                disk_mb: 0
+            }
+        );
     }
 
     #[test]

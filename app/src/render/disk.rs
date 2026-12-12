@@ -145,20 +145,28 @@ impl DiskCache {
     }
 
     /// Changes the limit and drops the oldest images above it; `0` empties and switches off.
+    /// A cache that was off and is switched on reads what the folder holds, as one that is
+    /// opened with a limit does.
     pub fn set_limit(&self, limit_bytes: u64) {
-        let doomed = {
+        let (was_off, doomed) = {
             let mut state = self.lock();
+            let was_off = state.limit == 0;
             state.limit = limit_bytes;
             state.dirty = true;
-            if limit_bytes == 0 {
+            let doomed = if limit_bytes == 0 {
                 state.bytes = 0;
                 state.entries.drain().map(|(k, _)| k).collect()
             } else {
                 Self::evict(&mut state, None)
-            }
+            };
+            (was_off, doomed)
         };
         for key in doomed {
             let _ = fs::remove_file(self.path(&key));
+        }
+        if was_off && limit_bytes > 0 {
+            let _ = fs::create_dir_all(&self.root);
+            self.load(unix_now());
         }
     }
 
@@ -674,6 +682,30 @@ mod tests {
         cache.clear();
         assert!(cache.is_empty());
         assert!(!dir.path().join("tiles/ab").join(&sha).exists());
+    }
+
+    #[test]
+    fn a_cache_that_was_off_finds_its_images_when_it_is_switched_on() {
+        let dir = tempfile::tempdir().expect("dir");
+        let first = DiskCache::open(dir.path(), 4 * MB, 1000);
+        for page in 0..3 {
+            first.put(&key(page), 300, 250, &noise(page.into(), 300_000));
+        }
+        first.save_index();
+        let bytes = first.bytes();
+        // Opened with the cache off, nothing is known of the folder.
+        let cache = DiskCache::open(dir.path(), 0, 1000);
+        assert!(cache.is_off() && cache.is_empty());
+        cache.set_limit(4 * MB);
+        assert!(!cache.is_off());
+        assert_eq!(cache.len(), 3);
+        assert_eq!(cache.bytes(), bytes);
+        assert!(cache.contains(&key(0)) && cache.contains(&key(2)));
+        // What is put now counts against the limit with what was found: the oldest goes.
+        cache.set_limit(bytes);
+        cache.put(&key(9), 300, 250, &noise(9, 300_000));
+        assert!(cache.contains(&key(9)) && !cache.contains(&key(0)));
+        assert!(cache.len() <= 3, "{}", cache.len());
     }
 
     #[test]

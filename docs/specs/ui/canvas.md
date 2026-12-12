@@ -57,7 +57,7 @@ Ansichtsmodus und Seitenmodus gehören dem Fenster (Abschnitt 12). Tasten `1`–
 ### 3.3 Cache
 - **Schlüssel:** (SHA-256 der Datei, Seitenindex, Stufe, Kachel `(col, row)` oder ganz, Protokollversion). Weitere Optionen gibt es in 1.0 nicht; Anmerkungen rendert der Worker nur mit Druck-Flag.
 - **RAM:** LRU über die Bytes der GPU-Texturen, Grenze `settings.render_cache_mb` (Standard 512). Texturen sichtbarer Nutzen werden nie verdrängt.
-- **Platte:** zstd-komprimiertes RGBA unter `<cache>/tiles/<sha256[0..2]>/<sha256>/<seite>-<stufe>-<col>-<row>.zst`, Grenze `settings.disk_cache_mb` (Standard 2048, `0` = aus). Verdrängt wird nach letzter Benutzung (Index-Datei `tiles/index.json`, geschrieben beim Beenden und alle 60 s); Einträge älter als 30 Tage löscht der Dienst beim Start (3.6 Datenschutz). „Cache leeren“ löscht RAM und Platte (`files.md` 10).
+- **Platte:** zstd-komprimiertes RGBA unter `<cache>/tiles/<sha256[0..2]>/<sha256>/<seite>-<stufe>-<col>-<row>.zst`, Grenze `settings.disk_cache_mb` (Standard 2048, `0` = aus). Verdrängt wird nach letzter Benutzung (Index-Datei `tiles/index.json`, geschrieben beim Beenden und alle 60 s); Einträge älter als 30 Tage löscht der Dienst beim Start (3.6 Datenschutz). „Cache leeren“ löscht RAM und Platte (`files.md` 10). Eine geänderte Grenze erreicht auch Dienste, die schon laufen (im nächsten Frame): RAM über der neuen Grenze fällt dann, sichtbare Texturen bleiben; die Platte wird sofort gekürzt, `0` leert und schaltet sie ab, und beim Wiedereinschalten wird der Ordner neu gelesen.
 - Eine geänderte Quelle (`check_sources` meldet `changed`, neue SHA-256) ergibt neue Schlüssel; die alten altern aus.
 
 ### 3.4 Reihenfolge und Abbruch

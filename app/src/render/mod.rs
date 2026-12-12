@@ -8,7 +8,7 @@
 
 pub mod disk;
 #[cfg(test)]
-mod fake;
+pub(crate) mod fake;
 pub mod key;
 pub mod level;
 pub mod pool;
