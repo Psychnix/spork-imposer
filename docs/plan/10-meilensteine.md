@@ -155,7 +155,7 @@
   - [x] M8f Werkzeuge und Gesten: Effekte ausführen, Transaktionen und `refused`, Werkzeugoptionen, Fangen und Ausrichthilfen, Marke, Text, Hilfslinie, Messen, Zoom, Hand; Abnahmetests 6 bis 9.
   - [x] M8g Inline-Maße, Hover-Karte, Kontextmenüs, Ablegen von Seiten, Dateien und Assets; Abnahmetests 10 bis 14. In vier Schritten (wie M7f von M7e): M8g-1 Inline-Maße (Test 10), M8g-2 Hover-Karte (Test 13), M8g-3 Kontextmenüs (Test 14) und M8g-4 Ablegen und Tauschen (Tests 11 und 12).
   - [x] M8h Tastatur und Bedienhilfen-Baum, mehrere Fenster und `workspace-state`, Schreibschutz, Benchmark `app/benches/canvas.rs` mit CI-Budgets; Abnahmetests 15 bis 18.
-- **Abnahme:** Performance-Budget (9.4); jede Geste = genau ein Undo-Schritt; Interaktionstests über die Testschnittstelle des Toolkits mit MockSession.
+- **Abnahme:** Performance-Budget (9.4); jede Geste = genau ein Undo-Schritt; Interaktionstests über die Testschnittstelle des Toolkits mit MockSession. Erfüllt am 2026-12-12: alle 18 Abnahmetests aus `docs/specs/ui/canvas.md` 15 (Test 6: jede Geste ein Verlaufsschritt); die Budgets misst der CI-Schritt „Canvas budgets“ auf Ubuntu, macOS und Windows, Zahlen in STATUS.
 
 ### M9 – Kern-Panels & Schnellstart `[SONNET]` · L
 - **Kontext-Einstieg:** `00-index`, `07-ui-ux` (7.4, 7.8), `07b-ui-canvas-inspector-menues` (7.6), `docs/specs/ui/panels-core.md`.
