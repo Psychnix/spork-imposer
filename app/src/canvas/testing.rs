@@ -21,6 +21,28 @@ use crate::design::tokens::{self, Look};
 use crate::session::{Entry, SliceStore};
 use crate::texts::Texts;
 
+/// An entry of the sheet list: sheet `index` of one layout, on the paper of the sheet it shows.
+pub(crate) fn summary(index: u32) -> spork_session::SheetSummary {
+    spork_session::SheetSummary {
+        id: spork_model::SheetKey {
+            layout: spork_model::LayoutId(uuid::Uuid::from_u128(100)),
+            index,
+        },
+        position: index,
+        part: None,
+        index_in_part: index,
+        copies: 1,
+        run_length: 1,
+        work_style: spork_model::layout::WorkStyle::default(),
+        paper_rect: Rect::new(0.0, 0.0, 400.0, 300.0),
+        plate_rect: None,
+        back: false,
+        yield_per_sheet: 1,
+        variable: false,
+        issues: [0; 3],
+    }
+}
+
 /// A recording of `fixtures/mock-session`.
 pub(crate) fn recording(name: &str) -> Recording {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -164,6 +186,8 @@ pub(crate) struct Setup<'a> {
     pub image: Option<Rect>,
     /// Marks added to the side.
     pub marks: Vec<spork_model::imposed::PlacedMark>,
+    /// Draws the imposition pattern.
+    pub scheme: Option<paint::Scheme>,
 }
 
 impl<'a> Setup<'a> {
@@ -183,6 +207,7 @@ impl<'a> Setup<'a> {
             generated: None,
             image: None,
             marks: Vec::new(),
+            scheme: None,
         }
     }
 
@@ -265,12 +290,13 @@ impl<'a> Setup<'a> {
                 unit: Unit::Mm,
                 decimal: DecimalStyle::Point,
                 texts: &texts,
+                scheme: self.scheme,
             };
             paint::side(
                 &ctx,
                 &SideData {
                     sheet: loaded.sheet,
-                    layout: loaded.layout,
+                    layout: Some(loaded.layout),
                     surface,
                     scene,
                     panel,
@@ -512,6 +538,30 @@ impl Drawn {
             count_meshes(shape, &mut n);
         }
         n
+    }
+
+    /// The texts drawn with the font size of each, in order.
+    pub(crate) fn text_sizes(&self) -> Vec<(String, f32)> {
+        fn walk(shape: &Shape, out: &mut Vec<(String, f32)>) {
+            match shape {
+                Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+                Shape::Text(t) => {
+                    let size = t
+                        .galley
+                        .job
+                        .sections
+                        .first()
+                        .map_or(0.0, |section| section.format.font_id.size);
+                    out.push((t.galley.text().to_owned(), size));
+                }
+                _ => {}
+            }
+        }
+        let mut out = Vec::new();
+        for shape in &self.shapes {
+            walk(shape, &mut out);
+        }
+        out
     }
 
     /// The texts drawn, in order.

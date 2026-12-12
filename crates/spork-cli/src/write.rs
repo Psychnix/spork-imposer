@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use spork_engine::output::{PlannedFile, file_name, plan_output, press_output};
 use spork_model::compose::{ComposeFile, ComposeRequest, ComposeSource};
-use spork_model::output::{CutDataFormat, FileConflict};
+use spork_model::output::{CutDataFormat, FileConflict, SheetOrder, SplitMode};
 use spork_model::{ImposedJob, Issue};
 use spork_pdf::compose::{ComposeError, compose, compose_stream};
 
@@ -244,6 +244,22 @@ pub fn plan_files(prepared: &Prepared, planned: &Planned) -> Vec<PlannedFile> {
     })
 }
 
+/// The file of the preview of one sheet: one file with the front and then the back, whatever
+/// the job says about splitting its output into files or ordering the sides. The window that
+/// shows the preview reads the front as page 1 and the back as page 2 of the one file it is
+/// given. The pages themselves (turns, registration) are those of the full output.
+fn plan_sheet_files(prepared: &Prepared, planned: &Planned) -> Vec<PlannedFile> {
+    let settings = spork_model::output::OutputSettings {
+        split: SplitMode::Single,
+        sheet_order: SheetOrder::Ascending,
+        separate_variable_data: false,
+        ..prepared.job.output.clone()
+    };
+    plan_output(&planned.plan.outlines(), &settings, &|s| {
+        press_output(&prepared.job, &prepared.job.overrides, s.id.layout)
+    })
+}
+
 /// Whether the job's records go through the streaming output (spec `vdp` 8).
 #[must_use]
 pub fn streams(prepared: &Prepared) -> bool {
@@ -270,7 +286,8 @@ fn restrict(files: Vec<PlannedFile>, only: usize) -> Vec<PlannedFile> {
 /// `imposed` is the whole imposition for ordinary jobs and `None` for variable data, whose
 /// sheets are made one at a time while the files are written. With `only_sheet` (from 0, in
 /// job order: the layouts one after the other, whatever `sheet_order` does to the files) only
-/// the pages of that sheet are written, as the preview of a sheet; it needs `imposed`.
+/// the pages of that sheet are written, as the preview of a sheet, in one file with the front
+/// first whatever the split of the job; it needs `imposed`.
 ///
 /// # Errors
 /// Exit code 3 when a file cannot be written, 2 for a source that needs a password, 4 for the
@@ -284,7 +301,11 @@ pub fn write_pdfs(
     conflict: Conflict,
     only_sheet: Option<usize>,
 ) -> Result<Written, Failure> {
-    let mut files = plan_files(prepared, planned);
+    let mut files = if only_sheet.is_some() {
+        plan_sheet_files(prepared, planned)
+    } else {
+        plan_files(prepared, planned)
+    };
     // The one sheet of a preview, as the whole imposition of a job of one sheet.
     let single: Option<ImposedJob> = match (only_sheet, imposed) {
         (Some(n), Some(all)) => {

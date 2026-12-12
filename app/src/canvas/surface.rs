@@ -15,15 +15,19 @@ use spork_session::{DocId, SelectionItem, Settings, Slice, SliceData, ViewState}
 
 use super::Canvas;
 use super::colours::Colours;
+use super::header::Asks;
 use super::navigator::{self, Item, Kind};
+use super::overview;
 use super::pages::{self, Pages};
-use super::paint::{self, Ctx, SideData};
+use super::paint::{self, Ctx, Scheme, SideData};
+use super::preview;
+use super::reader;
 use super::rulers::{self, Rulers};
 use super::scenes::{self, Loaded};
-use super::window::{Overlay, Zoom};
+use super::window::{Mode, Overlay, Zoom};
 use crate::design::tokens::Tokens;
 use crate::render::pool::Backend;
-use crate::render::service::{Limits, TileService};
+use crate::render::service::{Drawing, Limits, Region, TileService};
 use crate::session::SliceStore;
 use crate::texts::Texts;
 
@@ -163,18 +167,23 @@ fn selected_slots(view: &ViewState, loaded: &Loaded<'_>) -> Vec<spork_model::lay
 }
 
 /// A short text in the middle of the area.
-fn centred(ui: &Ui, area: egui::Rect, text: &str, tokens: &Tokens) {
+pub(super) fn centred(ui: &Ui, area: egui::Rect, text: &str, tokens: &Tokens) {
     ui.painter().text(
         area.center(),
         Align2::CENTER_CENTER,
         text,
         FontId::proportional(14.0),
-        tokens.text_secondary,
+        tokens.text_primary,
     );
 }
 
 /// Runs the zoom command that waits.
-fn zoom(viewport: &mut Viewport, command: Zoom, arrangement: &Arrangement, selection: &[Rect]) {
+pub(super) fn zoom(
+    viewport: &mut Viewport,
+    command: Zoom,
+    arrangement: &Arrangement,
+    selection: &[Rect],
+) {
     let centre = viewport.size.center();
     match command {
         Zoom::In => viewport.step_in(centre),
@@ -190,7 +199,7 @@ fn zoom(viewport: &mut Viewport, command: Zoom, arrangement: &Arrangement, selec
 
 /// The input that moves the viewport: wheel and pinch zoom about the pointer, scrolling and the
 /// middle button pan (spec 3).
-fn navigate(ui: &Ui, response: &egui::Response, viewport: &mut Viewport, origin: Pos2) {
+pub(super) fn navigate(ui: &Ui, response: &egui::Response, viewport: &mut Viewport, origin: Pos2) {
     let at = |p: Pos2| ScreenPoint::new(f64::from(p.x - origin.x), f64::from(p.y - origin.y));
     if response.hovered() {
         let (scroll, pinch, ctrl, pointer) = ui.input(|i| {
@@ -224,9 +233,60 @@ fn limits_of(settings: &Settings) -> Limits {
     }
 }
 
+/// Draws the pieces of a page image into the rectangle the page has on the screen.
+pub(super) fn pieces(painter: &egui::Painter, screen: egui::Rect, drawing: &Drawing) {
+    pieces_of_part(painter, screen, Region::WHOLE, drawing);
+}
+
+/// Draws the pieces of a page image of which only `part` is shown (the half of a split spread)
+/// into `screen`, the rectangle that part has on the screen.
+pub(super) fn pieces_of_part(
+    painter: &egui::Painter,
+    screen: egui::Rect,
+    part: Region,
+    drawing: &Drawing,
+) {
+    let whole = whole_of(screen, part);
+    let clip = painter.with_clip_rect(screen.intersect(painter.clip_rect()));
+    for piece in &drawing.pieces {
+        let (r, uv) = (piece.region, piece.uv);
+        let at = |fx: f64, fy: f64| {
+            Pos2::new(
+                whole.min.x + fx as f32 * whole.width(),
+                whole.min.y + fy as f32 * whole.height(),
+            )
+        };
+        let mut mesh = egui::Mesh::with_texture(piece.texture);
+        mesh.add_rect_with_uv(
+            egui::Rect::from_min_max(at(r.x0, r.y0), at(r.x1, r.y1)),
+            egui::Rect::from_min_max(
+                Pos2::new(uv.x0 as f32, uv.y0 as f32),
+                Pos2::new(uv.x1 as f32, uv.y1 as f32),
+            ),
+            egui::Color32::WHITE,
+        );
+        clip.add(egui::Shape::mesh(mesh));
+    }
+}
+
+/// Where the whole image of a page lies when `part` of it fills `screen`.
+fn whole_of(screen: egui::Rect, part: Region) -> egui::Rect {
+    let (width, height) = (
+        f64::from(screen.width()) / (part.x1 - part.x0),
+        f64::from(screen.height()) / (part.y1 - part.y0),
+    );
+    egui::Rect::from_min_size(
+        Pos2::new(
+            screen.min.x - (part.x0 * width) as f32,
+            screen.min.y - (part.y0 * height) as f32,
+        ),
+        egui::vec2(width as f32, height as f32),
+    )
+}
+
 /// The tile service of the window, made when the first sheet is drawn and kept at the cache
 /// sizes of the settings from then on (a change in the settings reaches it in the next frame).
-fn tiles<'a>(
+pub(super) fn tiles<'a>(
     slot: &'a mut Option<TileService>,
     ctx: &egui::Context,
     render: &Render,
@@ -296,16 +356,22 @@ fn navigator_items(canvas: &Canvas, loaded: &Loaded<'_>, sides: &[(Panel, &Surfa
 }
 
 /// Draws the surface into the rest of `ui` and returns what the status bar shows.
-pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas) -> Status {
+pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks) -> Status {
     let (full, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
     ui.painter().rect_filled(full, 0.0, env.tokens.canvas_bg);
+    match canvas.view.mode {
+        Mode::Overview => return overview::show(ui, full, &response, env, canvas, asks),
+        Mode::Reader => return reader::show(ui, full, &response, env, canvas, asks),
+        Mode::OutputPreview => return preview::show(ui, full, &response, env, canvas),
+        _ => {}
+    }
     let mut status = Status::default();
-    if !canvas.view.mode.shows_a_sheet() {
-        // The other modes come with M8e.
+    if canvas.view.mode == Mode::Separations {
+        // The separations come with the optional worker (M14); until then the surface says so.
         centred(
             ui,
             full,
-            &env.texts.get(&canvas.view.mode.text_key()),
+            &env.texts.get("canvas-separations-unavailable"),
             env.tokens,
         );
         return status;
@@ -367,11 +433,14 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas) -> Status {
 
     let ppp = ui.ctx().pixels_per_point();
     let mut pages = Pages::new(env.store, &loaded);
-    // Page images are only asked for while they are shown: with the thumbnails off the sheet draws
-    // wireframes, and no worker should render, upload or cache a page nobody sees. A service that
-    // exists gets an empty frame, so that it drops what it has not rendered yet; none is started
-    // for it.
-    let images = canvas.view.overlays.contains(Overlay::Thumbnails);
+    // The imposition pattern draws no page images: no tiles are asked for. Page images are only
+    // asked for while they are shown: with the thumbnails off the sheet draws wireframes, and no
+    // worker should render, upload or cache a page nobody sees. A service that exists gets an
+    // empty frame, so that it drops what it has not rendered yet; none is started for it.
+    let scheme = (canvas.view.mode == Mode::Scheme).then(|| Scheme {
+        open_pages: scenes::open_pages(env.store, &loaded),
+    });
+    let images = scheme.is_none() && canvas.view.overlays.contains(Overlay::Thumbnails);
     let wanted = if images {
         pages::wanted(&mut pages, &sides, &viewport, ppp)
     } else {
@@ -385,15 +454,26 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas) -> Status {
     let drawings = service
         .map(|service| {
             let drawings = service.frame(&wanted.frame);
-            status.images_unavailable = service.unavailable().is_some();
+            if scheme.is_none() {
+                status.images_unavailable = service.unavailable().is_some();
+            }
             drawings
         })
         .unwrap_or_default();
-    status.images_unavailable |= env.render.backend.is_none();
+    if scheme.is_none() {
+        status.images_unavailable |= env.render.backend.is_none();
+    }
     let shown = pages::shown(&pages, &sides, &wanted, &drawings);
 
     let selection = selected_slots(env.view, &loaded);
     let unit = ruler::unit_of(env.settings.units);
+    let mut overlays = canvas.view.overlays;
+    if scheme.is_some() {
+        // The pattern is the cuts, the folds and where the heads point.
+        for overlay in [Overlay::CutLines, Overlay::FoldLines, Overlay::Head] {
+            overlays.set(overlay, true);
+        }
+    }
     let painter = ui.painter_at(area);
     let names = |id| pages.file_name(id);
     let paint_ctx = Ctx {
@@ -402,10 +482,11 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas) -> Status {
         origin: area.min,
         tokens: env.tokens,
         colours: env.colours,
-        overlays: canvas.view.overlays,
+        overlays,
         unit,
         decimal: DecimalStyle::Point,
         texts: env.texts,
+        scheme,
     };
     for index in paint_order(&sides) {
         let (panel, surface) = &sides[index];
@@ -416,7 +497,7 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas) -> Status {
             &paint_ctx,
             &SideData {
                 sheet: loaded.sheet,
-                layout: loaded.layout,
+                layout: Some(loaded.layout),
                 surface,
                 scene,
                 panel: *panel,
@@ -560,7 +641,7 @@ mod tests {
                 ..Default::default()
             };
             let mut output = ctx.run_ui(raw, |ui| {
-                show(ui, &env, canvas);
+                show(ui, &env, canvas, &mut Asks::default());
             });
             // The textures of the fonts are not uploaded in a test.
             output.textures_delta.clear();
@@ -653,5 +734,33 @@ mod tests {
             (panel(Side::Back, false), surface),
         ];
         assert_eq!(paint_order(&beside), [0, 1]);
+    }
+
+    #[test]
+    fn the_half_of_an_image_fills_its_rectangle_and_the_whole_image_reaches_beyond_it() {
+        let screen = egui::Rect::from_min_size(Pos2::new(10.0, 20.0), egui::vec2(100.0, 200.0));
+        let half = |x0, x1| {
+            whole_of(
+                screen,
+                Region {
+                    x0,
+                    y0: 0.0,
+                    x1,
+                    y1: 1.0,
+                },
+            )
+        };
+        // The whole image of a page is the page itself.
+        assert_eq!(half(0.0, 1.0), screen);
+        // The left half: the image goes on to the right of the rectangle, twice as wide.
+        assert_eq!(
+            half(0.0, 0.5),
+            egui::Rect::from_min_size(Pos2::new(10.0, 20.0), egui::vec2(200.0, 200.0))
+        );
+        // The right half: the image starts a rectangle's width to the left.
+        assert_eq!(
+            half(0.5, 1.0),
+            egui::Rect::from_min_size(Pos2::new(-90.0, 20.0), egui::vec2(200.0, 200.0))
+        );
     }
 }

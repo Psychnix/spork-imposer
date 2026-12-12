@@ -9,6 +9,7 @@ use egui::{
     Align, Align2, Button, ComboBox, Key, Layout, Rect, RichText, TextEdit, Ui, UiBuilder, pos2,
     vec2,
 };
+use spork_canvas::Viewport;
 use spork_canvas::viewport::{MAX_PERCENT, MIN_PERCENT, ZOOM_STEPS};
 use spork_model::Product;
 use spork_session::{DocId, Request, SheetSummary, Slice, SliceData, ViewChange, ViewState};
@@ -44,6 +45,8 @@ pub struct Asks {
     pub calls: Vec<Invocation>,
     /// Requests to the session.
     pub requests: Vec<Request>,
+    /// Pages to show the sheet of (`locate_pages`, then `update_view show`).
+    pub locate: Vec<(DocId, spork_model::PageId)>,
 }
 
 /// The text a field holds while it is edited; `None` shows the value of the view.
@@ -153,7 +156,7 @@ fn percent_text(percent: f64, lang: spork_i18n::Lang) -> String {
 
 /// Sets the zoom of the window to `percent`, about the middle of the surface.
 fn set_zoom(canvas: &mut Canvas, percent: f64) {
-    if let Some(viewport) = canvas.viewport.as_mut() {
+    if let Some(viewport) = canvas.current_viewport_mut() {
         let centre = viewport.size.center();
         viewport.zoom_at(viewport.natural_zoom() * percent / 100.0, centre);
     }
@@ -377,7 +380,7 @@ fn right(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks) {
             .on_hover_text(texts.get("canvas-header-zoom-list"));
         // The unit sits between the field and the list, so it is added first.
         let unit = ui.label(RichText::new("%").color(env.tokens.text_secondary));
-        let percent = canvas.viewport.map(|v| v.percent());
+        let percent = canvas.current_viewport().map(Viewport::percent);
         let shown = percent.map_or_else(String::new, |p| number(p.round(), 0, lang));
         let mut text = canvas.typing.zoom.clone().unwrap_or_else(|| shown.clone());
         let field = ui

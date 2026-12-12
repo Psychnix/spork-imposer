@@ -12,8 +12,11 @@ pub mod fill;
 pub mod header;
 pub mod host;
 pub mod navigator;
+pub mod overview;
 pub mod pages;
 pub mod paint;
+pub mod preview;
+pub mod reader;
 pub mod rulers;
 pub mod scenes;
 pub mod surface;
@@ -23,6 +26,7 @@ pub mod window;
 
 use spork_canvas::Viewport;
 use spork_model::LayoutId;
+use spork_session::Slice;
 
 pub use header::Asks;
 pub use host::Host;
@@ -47,6 +51,12 @@ pub struct Canvas {
     pub viewport: Option<Viewport>,
     /// The layout and side arrangement the viewport was last fitted to; another one fits again.
     fitted: Option<(LayoutId, Pair)>,
+    /// The overview: its grid, its scenes and the sheets its cells need.
+    pub overview: overview::State,
+    /// The reader view: its list of spreads and the sources the pages on the screen need.
+    pub reader: reader::State,
+    /// The output preview: the PDF of the sheet the session wrote and how its pages lie.
+    pub preview: preview::State,
     /// The page images of this window, made with the first sheet.
     tiles: Option<TileService>,
     /// What is typed into the fields of the header line.
@@ -58,6 +68,39 @@ impl Canvas {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The slices the mode asks for besides those of [`scenes::slices_for`]: the sheets of the
+    /// cells of the overview that are on the screen, the sources of the pages of the reader.
+    #[must_use]
+    pub fn wanted_by_the_mode(&self) -> &[Slice] {
+        match self.view.mode {
+            Mode::Overview => &self.overview.wanted,
+            Mode::Reader => &self.reader.wanted,
+            _ => &[],
+        }
+    }
+
+    /// How the world lies on the surface in the mode the window is in: the grid of the overview,
+    /// the list of spreads of the reader, the pages of the output preview or the sheet.
+    #[must_use]
+    pub fn current_viewport(&self) -> Option<&Viewport> {
+        match self.view.mode {
+            Mode::Overview => self.overview.viewport(),
+            Mode::Reader => self.reader.viewport(),
+            Mode::OutputPreview => self.preview.viewport(),
+            _ => self.viewport.as_ref(),
+        }
+    }
+
+    /// The same, to change it.
+    pub fn current_viewport_mut(&mut self) -> Option<&mut Viewport> {
+        match self.view.mode {
+            Mode::Overview => self.overview.viewport_mut(),
+            Mode::Reader => self.reader.viewport_mut(),
+            Mode::OutputPreview => self.preview.viewport_mut(),
+            _ => self.viewport.as_mut(),
+        }
     }
 
     /// Applies what a `view.*` command asked.

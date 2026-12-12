@@ -18,7 +18,9 @@ use std::time::Instant;
 use egui::{Color32, Context, Frame, Margin, Ui, ViewportId};
 use spork_i18n::Lang;
 use spork_model::{AssetKind, Severity};
-use spork_session::{DocId, Request, Response, Settings, Slice, SliceData, TaskId, ViewChange};
+use spork_session::{
+    DocId, Request, Response, Settings, Slice, SliceData, TaskId, TaskSpec, ViewChange,
+};
 
 use super::areas::{self, Area, Areas, Found};
 use super::toasts::{self, Action, Kind, Toasts};
@@ -53,6 +55,9 @@ pub enum Out {
     Run(Invocation),
     /// Send a request to the session.
     Request(Box<Request>),
+    /// Show the sheet a page is placed on: asks the session where it is (`locate_pages`) and
+    /// shows the first place.
+    Locate(DocId, spork_model::PageId),
     /// Open the command palette with this text in the search field.
     Search(String),
     /// Make this document the active one.
@@ -188,6 +193,11 @@ pub(super) fn asked(asks: canvas::Asks, out: &mut Vec<Out>) {
         asks.requests
             .into_iter()
             .map(|request| Out::Request(Box::new(request))),
+    );
+    out.extend(
+        asks.locate
+            .into_iter()
+            .map(|(doc, page)| Out::Locate(doc, page)),
     );
 }
 
@@ -817,26 +827,102 @@ impl Shell {
             self.connection.want(doc, &slice);
         }
         self.want_canvas_slices(doc);
+        self.drive_preview(doc);
+        self.take_in_other_previews(doc);
     }
 
     /// What the canvas of the window needs for the sheet it shows: the layout, the sheet, the
-    /// products and, for the pages on it, the sources and their analyses.
+    /// products and, for the pages on it, the sources and their analyses; in the overview, the
+    /// list of sheets and the sheets of the cells that are on the screen.
     fn want_canvas_slices(&mut self, doc: DocId) {
-        if !self.canvas_of(doc).view.mode.shows_a_sheet() {
+        let canvas = self.canvas_of(doc);
+        let mode = canvas.view.mode;
+        let shows_a_sheet = mode.shows_a_sheet();
+        let own_slices = matches!(mode, canvas::Mode::Overview | canvas::Mode::Reader);
+        if !shows_a_sheet && !own_slices {
             return;
         }
+        // What the mode asked for in the last frame: the cells of the overview that are on the
+        // screen, the sources of the pages of the reader.
+        let asked = canvas.wanted_by_the_mode().to_vec();
         let state = self.connection.state();
         let Some(view) = state.view(doc) else {
             return;
         };
-        let mut slices = canvas::scenes::slices_for(view);
-        if let Some(store) = state.store_of(doc)
+        let mut slices = canvas::scenes::slices_for(view, mode);
+        if matches!(mode, canvas::Mode::Reader | canvas::Mode::Scheme)
+            && let Some(store) = state.store_of(doc)
+        {
+            // The first part of the pool says how many pages there are; the rest follows.
+            slices.extend(canvas::scenes::pool_slices(store));
+        }
+        if own_slices {
+            slices.extend(asked);
+        } else if mode == canvas::Mode::OutputPreview {
+            // The pages come from the PDF of the preview, not from the sources.
+        } else if let Some(store) = state.store_of(doc)
             && let Some(loaded) = canvas::scenes::load(store, view)
         {
             slices.extend(canvas::pages::slices_for(&loaded));
         }
         for slice in slices {
             self.connection.want(doc, &slice);
+        }
+    }
+
+    /// The output preview of the window: starts the task for the sheet that is shown, cancels
+    /// the one that is outdated and takes in the one that has finished (spec `canvas.md` 2).
+    fn drive_preview(&mut self, doc: DocId) {
+        let state = self.connection.state();
+        let wanted = state.view(doc).and_then(|view| {
+            let store = state.store_of(doc)?;
+            canvas::preview::wanted(store, view)
+        });
+        let canvas = self.canvases.entry((self.scope.clone(), doc)).or_default();
+        let in_mode = canvas.view.mode == canvas::Mode::OutputPreview;
+        if !in_mode && !canvas.preview.is_running() {
+            return;
+        }
+        let state = self.connection.state();
+        let todo = canvas.preview.drive(wanted.filter(|_| in_mode), |id| {
+            state.tasks.get(id).map(|task| task.status.clone())
+        });
+        for task in todo.cancel {
+            self.connection.send(Request::CancelTask { task });
+        }
+        if let Some((want, slot)) = todo.start {
+            self.connection.start_task_then(
+                TaskSpec::PreviewSheet {
+                    doc,
+                    layout: want.layout,
+                    sheet: want.sheet,
+                },
+                move |id| match id {
+                    Some(id) => slot.set(id),
+                    None => slot.refuse(),
+                },
+            );
+        }
+    }
+
+    /// The previews of the other documents of this window that are still running: a window drives
+    /// the preview of the document it shows, but the task of another one may finish while that is
+    /// not shown, and the list of the tasks can be cleared before the document is shown again,
+    /// which would leave its preview waiting for a task that is gone. Starts nothing.
+    fn take_in_other_previews(&mut self, shown: DocId) {
+        let state = self.connection.state();
+        let mut cancel = Vec::new();
+        for ((scope, doc), canvas) in &mut self.canvases {
+            if *scope != self.scope || *doc == shown || !canvas.preview.is_running() {
+                continue;
+            }
+            let todo = canvas.preview.drive(None, |id| {
+                state.tasks.get(id).map(|task| task.status.clone())
+            });
+            cancel.extend(todo.cancel);
+        }
+        for task in cancel {
+            self.connection.send(Request::CancelTask { task });
         }
     }
 
@@ -979,6 +1065,7 @@ impl Shell {
                     self.connection.start_task(spec);
                 }
             }
+            Out::Locate(doc, page) => self.locate_page(doc, page),
             Out::ClearTasks => self.connection.state_mut().tasks.clear_finished(),
             Out::Open(path) => self.open_file(&path, false),
             Out::Reveal(path) => self.open_file(&path, true),
@@ -1004,6 +1091,34 @@ impl Shell {
                 }
             }
         }
+    }
+
+    /// Shows the first sheet a page is placed on, with the side it is on. A page no layout places
+    /// leaves the view as it is.
+    fn locate_page(&mut self, doc: DocId, page: spork_model::PageId) {
+        self.connection.request(
+            Request::LocatePages {
+                doc,
+                pages: vec![page],
+            },
+            move |state, result| match result {
+                Ok(Response::PageLocations { pages, .. }) => {
+                    let place = pages.iter().flat_map(|p| p.places.first()).next();
+                    if let Some(place) = place {
+                        state.follow_with(Request::UpdateView {
+                            doc,
+                            change: ViewChange::Show {
+                                layout: place.layout,
+                                sheet: place.sheet,
+                                side: place.slot.side,
+                            },
+                        });
+                    }
+                }
+                Ok(_) => {}
+                Err(error) => state.report(error),
+            },
+        );
     }
 
     /// A change from the management of the workspaces.

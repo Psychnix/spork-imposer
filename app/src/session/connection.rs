@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use spork_session::{
     DocId, Message, Request, RequestId, Response, RpcError, SessionClient, Slice, SliceData,
-    TaskSpec,
+    TaskId, TaskSpec,
 };
 
 use super::state::State;
@@ -94,15 +94,32 @@ impl Connection {
 
     /// Starts a background task and records it in the task list when the session accepts it.
     pub fn start_task(&mut self, spec: TaskSpec) -> RequestId {
+        self.start_task_then(spec, |_| {})
+    }
+
+    /// The same; `then` hears of the answer in a later [`Self::pump`]: the number of the task
+    /// once the session has accepted it, `None` when it refused (the refusal is reported as well).
+    /// For a caller that follows the task and has to know when there is nothing to follow.
+    pub fn start_task_then(
+        &mut self,
+        spec: TaskSpec,
+        then: impl FnOnce(Option<TaskId>) + Send + 'static,
+    ) -> RequestId {
         let spec_for_store = spec.clone();
         self.request(
             Request::StartTask {
                 task: Box::new(spec),
             },
             move |state, result| match result {
-                Ok(Response::TaskStarted { task }) => state.tasks.started(task, spec_for_store),
+                Ok(Response::TaskStarted { task }) => {
+                    state.tasks.started(task, spec_for_store);
+                    then(Some(task));
+                }
                 Ok(_) => {}
-                Err(error) => state.report(error),
+                Err(error) => {
+                    state.report(error);
+                    then(None);
+                }
             },
         )
     }
@@ -181,6 +198,9 @@ impl Connection {
                     Err(error) => state.report(error),
                 }
             });
+        }
+        for request in std::mem::take(&mut self.state.followups) {
+            self.send(request);
         }
         for doc in std::mem::take(&mut self.state.views_wanted) {
             self.request(
@@ -305,6 +325,26 @@ mod tests {
                 ..Changes::default()
             },
         }
+    }
+
+    #[test]
+    fn a_change_of_the_job_settings_reaches_the_store_of_the_document() {
+        let (mut conn, fake, t0) = connect();
+        let settings = |revision| Event::JobChanged {
+            doc: DocId(1),
+            job_id: spork_model::JobId(uuid::Uuid::from_u128(1)),
+            revision,
+            changes: Changes {
+                settings: true,
+                ..Changes::default()
+            },
+        };
+        fake.event(changed(1, 1));
+        fake.event(settings(2));
+        fake.event(settings(3));
+        conn.pump(t0);
+        let store = conn.state().store_of(DocId(1)).expect("the store");
+        assert_eq!(store.settings_epoch(), 2);
     }
 
     #[test]
@@ -503,6 +543,42 @@ mod tests {
         let task = conn.state().tasks.get(TaskId(9)).expect("task");
         assert_eq!(task.kind, "export");
         assert_eq!(task.fraction(), Some(0.5));
+        assert_eq!(conn.state().tasks.running(), 1);
+    }
+
+    #[test]
+    fn a_caller_hears_whether_the_session_took_its_task() {
+        let (mut conn, fake, t0) = connect();
+        let spec = || TaskSpec::Export {
+            doc: DocId(1),
+            profile: None,
+            dir: None,
+        };
+        let heard = Arc::new(Mutex::new(Vec::new()));
+        let (taken, refused) = (heard.clone(), heard.clone());
+        let first = conn.start_task_then(spec(), move |task| {
+            taken.lock().unwrap().push(("first", task));
+        });
+        let second = conn.start_task_then(spec(), move |task| {
+            refused.lock().unwrap().push(("second", task));
+        });
+        fake.answer(first, Ok(Response::TaskStarted { task: TaskId(4) }));
+        fake.answer(
+            second,
+            Err(RpcError {
+                code: "no-workers".into(),
+                message: String::new(),
+                holder: None,
+            }),
+        );
+        conn.pump(t0);
+        // The refusal is told as well, so that the caller does not wait for a task that is not
+        // there, and it still becomes a toast.
+        assert_eq!(
+            *heard.lock().unwrap(),
+            [("first", Some(TaskId(4))), ("second", None)]
+        );
+        assert_eq!(conn.state().notices.len(), 1);
         assert_eq!(conn.state().tasks.running(), 1);
     }
 

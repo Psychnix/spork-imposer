@@ -73,6 +73,32 @@ pub struct Ctx<'a> {
     pub decimal: DecimalStyle,
     /// Texts of the language.
     pub texts: &'a Texts,
+    /// The imposition pattern: wireframes without page images and large page numbers; `None`
+    /// in the other modes.
+    pub scheme: Option<Scheme>,
+}
+
+/// How the pages are labelled in the imposition pattern (spec 2): the folio at 40 % of the
+/// height of the slot. A part that consists of placeholders only has no fixed number of pages
+/// yet: the first half shows "f", the second "n", "n−1", … counted back from the last page.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Scheme {
+    /// The number of pages of the part when it consists of placeholders only.
+    pub open_pages: Option<u32>,
+}
+
+impl Scheme {
+    /// The text of page `folio`.
+    #[must_use]
+    pub fn label(self, folio: u32) -> String {
+        match self.open_pages {
+            Some(total) if folio > total.div_ceil(2) => match total.saturating_sub(folio) {
+                0 => "n".to_owned(),
+                back => format!("n\u{2212}{back}"),
+            },
+            _ => folio.to_string(),
+        }
+    }
 }
 
 /// The image of one source page: the area it shows and how it leads to the user space of the
@@ -105,8 +131,9 @@ pub enum Shown<'a> {
 pub struct SideData<'a> {
     /// The sheet.
     pub sheet: &'a ImposedSheet,
-    /// The layout of the sheet.
-    pub layout: &'a Layout,
+    /// The layout of the sheet; `None` where only the pages are drawn (the overview), which
+    /// leaves out what comes from the layout: gripper, grain and guides.
+    pub layout: Option<&'a Layout>,
     /// The side.
     pub surface: &'a Surface,
     /// Its scene.
@@ -203,6 +230,36 @@ fn corners(r: Rect) -> [Point; 4] {
         Point::new(r.x1, r.y1),
         Point::new(r.x0, r.y1),
     ]
+}
+
+/// Rounded counters of the findings by severity (errors, warnings, information) from `anchor`:
+/// growing to the right when `left`, else to the left. A severity without findings is left out.
+pub fn counters(painter: &Painter, tokens: &Tokens, anchor: Pos2, left: bool, counts: [usize; 3]) {
+    let mut x = anchor.x;
+    for (n, colour) in counts
+        .into_iter()
+        .zip([tokens.danger, tokens.warning, tokens.info])
+    {
+        if n == 0 {
+            continue;
+        }
+        let label = n.to_string();
+        let w = 14.0 + 6.0 * label.len() as f32;
+        let rect = if left {
+            egui::Rect::from_min_size(Pos2::new(x, anchor.y), egui::vec2(w, 14.0))
+        } else {
+            egui::Rect::from_min_size(Pos2::new(x - w, anchor.y), egui::vec2(w, 14.0))
+        };
+        painter.rect_filled(rect, 7.0, colour);
+        painter.text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            label,
+            FontId::proportional(10.0),
+            tokens.on_accent,
+        );
+        x = if left { x + w + 2.0 } else { x - w - 2.0 };
+    }
 }
 
 /// Sheet space to the screen for one side.
@@ -647,7 +704,7 @@ impl Geo<'_> {
 
     /// Page images, or the wireframe when `thumbnails` is off (spec 4.1).
     fn content(&self, data: &SideData<'_>) {
-        let images = self.ctx.overlays.contains(Overlay::Thumbnails);
+        let images = self.ctx.overlays.contains(Overlay::Thumbnails) && self.ctx.scheme.is_none();
         for (i, placement) in data.surface.placements.iter().enumerate() {
             let shown = data.shown.get(i).copied().flatten();
             if images {
@@ -666,11 +723,23 @@ impl Geo<'_> {
         if trim.width().min(trim.height()) < 16.0 {
             return;
         }
-        let size = (trim.width().min(trim.height()) * 0.28).clamp(10.0, 64.0);
+        let (size, text) = match self.ctx.scheme {
+            Some(scheme) => {
+                let text = scheme.label(folio);
+                // 40 % of the height, but never wider than the slot.
+                let letters = text.chars().count().max(1) as f32;
+                let size = (trim.height() * 0.4).min(trim.width() * 0.9 / (letters * 0.6));
+                (size.clamp(10.0, 160.0), text)
+            }
+            None => (
+                (trim.width().min(trim.height()) * 0.28).clamp(10.0, 64.0),
+                folio.to_string(),
+            ),
+        };
         self.ctx.painter.text(
             trim.center(),
             Align2::CENTER_CENTER,
-            folio.to_string(),
+            text,
             FontId::proportional(size),
             self.fade(self.ctx.tokens.text_secondary),
         );
@@ -855,7 +924,8 @@ impl Geo<'_> {
     /// of the side lay on the front. Work and tumble turns the sheet about its horizontal axis,
     /// so the form keeps the margin at the head as well (the engine reserves it there too).
     fn gripper(&self, data: &SideData<'_>) {
-        let length = data.layout.sheet.gripper.to_pt();
+        let Some(layout) = data.layout else { return };
+        let length = layout.sheet.gripper.to_pt();
         if length <= 0.0 {
             return;
         }
@@ -867,7 +937,7 @@ impl Geo<'_> {
             (paper.y0 + length).min(paper.y1),
         );
         let mut strips = vec![foot];
-        if data.layout.sheet.work_style == WorkStyle::WorkAndTumble {
+        if layout.sheet.work_style == WorkStyle::WorkAndTumble {
             strips.push(Rect::new(
                 paper.x0,
                 (paper.y1 - length).max(paper.y0),
@@ -886,7 +956,7 @@ impl Geo<'_> {
             );
         }
         if data.panel.side == Side::Front {
-            self.side_lay(paper, foot, data.layout.sheet.side_lay);
+            self.side_lay(paper, foot, layout.sheet.side_lay);
         }
     }
 
@@ -910,9 +980,10 @@ impl Geo<'_> {
 
     /// The arrow along the grain in the centre of the paper (spec 4.1): 24 px.
     fn grain(&self, data: &SideData<'_>) {
+        let Some(layout) = data.layout else { return };
         let paper = data.scene.paper;
         let long_is_wide = paper.width() >= paper.height();
-        let along_x = match data.layout.sheet.grain {
+        let along_x = match layout.sheet.grain {
             Grain::Long => long_is_wide,
             Grain::Short => !long_is_wide,
         };
@@ -1110,7 +1181,6 @@ impl Geo<'_> {
     /// page, and for the sheet itself at the top left of the paper (spec 4.1).
     fn badges(&self, data: &SideData<'_>) {
         use spork_model::issue::{IssueLoc, Severity};
-        let t = self.ctx.tokens;
         let count = |matches: &dyn Fn(&IssueLoc) -> bool, severity: Severity| {
             data.issues
                 .iter()
@@ -1118,35 +1188,11 @@ impl Geo<'_> {
                 .count()
         };
         let badges = |anchor: Pos2, left: bool, matches: &dyn Fn(&IssueLoc) -> bool| {
-            let mut x = anchor.x;
-            for (severity, colour) in [
-                (Severity::Error, t.danger),
-                (Severity::Warning, t.warning),
-                (Severity::Info, t.info),
-            ] {
-                let n = count(matches, severity);
-                if n == 0 {
-                    continue;
-                }
-                let label = n.to_string();
-                let w = 14.0 + 6.0 * label.len() as f32;
-                let rect = if left {
-                    egui::Rect::from_min_size(Pos2::new(x, anchor.y), egui::vec2(w, 14.0))
-                } else {
-                    egui::Rect::from_min_size(Pos2::new(x - w, anchor.y), egui::vec2(w, 14.0))
-                };
-                self.ctx.painter.rect_filled(rect, 7.0, colour);
-                self.ctx.painter.text(
-                    rect.center(),
-                    Align2::CENTER_CENTER,
-                    label,
-                    FontId::proportional(10.0),
-                    t.on_accent,
-                );
-                x = if left { x + w + 2.0 } else { x - w - 2.0 };
-            }
+            let counts = [Severity::Error, Severity::Warning, Severity::Info]
+                .map(|severity| count(matches, severity));
+            counters(self.ctx.painter, self.ctx.tokens, anchor, left, counts);
         };
-        let layout = data.layout.id;
+        let layout = data.sheet.id.layout;
         let index = data.sheet.id.index;
         let paper = self.rect(data.scene.paper);
         badges(
@@ -1170,10 +1216,11 @@ impl Geo<'_> {
 
     /// Guides on this side; locked ones dashed (spec 4.1).
     fn guides(&self, data: &SideData<'_>) {
+        let Some(layout) = data.layout else { return };
         let stroke = self.stroke(1.0, self.ctx.colours.guide);
         let paper = data.scene.paper;
         for view in &data.scene.guides {
-            let Some(guide) = data.layout.guides.get(view.index) else {
+            let Some(guide) = layout.guides.get(view.index) else {
                 continue;
             };
             let line = match view.orientation {
@@ -1460,6 +1507,81 @@ mod tests {
         };
         assert_eq!(hatched(Some(WorkStyle::WorkAndTurn)), (true, false));
         assert_eq!(hatched(Some(WorkStyle::WorkAndTumble)), (true, true));
+    }
+
+    #[test]
+    fn a_template_is_numbered_open_in_the_imposition_pattern() {
+        let mut setup = Setup::new("booklet-saddle-16", Overlays::NONE);
+        setup.scheme = Some(Scheme {
+            open_pages: Some(16),
+        });
+        let texts = setup.draw().texts();
+        // The sheet has 13, 4, 16 and 1: the second half of a 16-page part counts back.
+        for label in ["1", "4", "n\u{2212}3", "n"] {
+            assert!(texts.iter().any(|t| t == label), "{label}: {texts:?}");
+        }
+        assert!(!texts.iter().any(|t| t == "13" || t == "16"), "{texts:?}");
+        // A job with files shows its folios.
+        let mut setup = Setup::new("booklet-saddle-16", Overlays::NONE);
+        setup.scheme = Some(Scheme::default());
+        let texts = setup.draw().texts();
+        assert!(texts.iter().any(|t| t == "13"), "{texts:?}");
+    }
+
+    #[test]
+    fn the_pattern_labels_count_back_from_the_last_page() {
+        let open = |total| Scheme {
+            open_pages: Some(total),
+        };
+        let labels: Vec<String> = (1..=16).map(|f| open(16).label(f)).collect();
+        assert_eq!(labels[..8], ["1", "2", "3", "4", "5", "6", "7", "8"]);
+        assert_eq!(labels[8], "n\u{2212}7");
+        assert_eq!(labels[14], "n\u{2212}1");
+        assert_eq!(labels[15], "n");
+        // An odd count gives the middle page to the first half.
+        let odd: Vec<String> = (1..=5).map(|f| open(5).label(f)).collect();
+        assert_eq!(odd, ["1", "2", "3", "n\u{2212}1", "n"]);
+        assert_eq!(Scheme::default().label(13), "13");
+    }
+
+    #[test]
+    fn the_pattern_draws_no_page_images_and_the_folio_at_forty_percent_of_the_slot() {
+        let mut setup = Setup::new("booklet-saddle-16", Overlays::preset(Preset::Minimal));
+        setup.scheme = Some(Scheme::default());
+        let drawn = setup.draw();
+        assert_eq!(drawn.meshes(), 0);
+        // No white placeholder paper over the sheet: the pages are frames.
+        assert_eq!(
+            drawn.fills(tokens().paper),
+            1,
+            "only the paper of the sheet"
+        );
+        // The folio is 40 % of the slot high; the test fits the sheet into 800 × 600 px.
+        let (store, view) = crate::canvas::testing::store_of("booklet-saddle-16");
+        let loaded = crate::canvas::scenes::load(&store, &view).unwrap();
+        let size = spork_canvas::ScreenSize::new(800.0, 600.0);
+        let arrangement = spork_canvas::Arrangement::new(
+            loaded.sheet.paper_rect,
+            loaded.sheet.work_style,
+            true,
+            spork_canvas::SideMode::Front,
+            size,
+            24.0,
+        );
+        let mut viewport = Viewport::new(size);
+        viewport.fit(arrangement.bounds, 24.0);
+        let placement = &loaded.sheet.front.placements[0];
+        let wanted = placement.trim_rect.height() * viewport.zoom * 0.4;
+        let folio = placement.folio.unwrap().to_string();
+        let sizes = drawn.text_sizes();
+        let (_, shown) = sizes
+            .iter()
+            .find(|(text, _)| *text == folio)
+            .unwrap_or_else(|| panic!("folio {folio}: {sizes:?}"));
+        assert!(
+            (f64::from(*shown) - wanted).abs() < 1.0,
+            "{shown} px, wanted {wanted}"
+        );
     }
 
     #[test]

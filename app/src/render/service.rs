@@ -256,6 +256,19 @@ impl TileService {
         )
     }
 
+    /// The size in pixels of a page image a worker has reported, of the smallest level that is
+    /// known: the shape of the page as it is really rendered.
+    #[must_use]
+    pub fn page_shape(&self, page: &PageInfo) -> Option<(u32, u32)> {
+        (0..=level::MAX_LEVEL)
+            .find_map(|level| {
+                self.grids
+                    .get(&(page.source.clone(), page.index, level))
+                    .copied()
+            })
+            .filter(|(w, h)| *w > 0 && *h > 0)
+    }
+
     /// Why nothing can be rendered, when that is so (the status bar shows it for good).
     #[must_use]
     pub fn unavailable(&self) -> Option<&str> {

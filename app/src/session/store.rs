@@ -67,6 +67,8 @@ pub struct SliceStore {
     entries: Vec<Entry>,
     /// Highest revision seen in an event or an answer.
     highest: u64,
+    /// How often a `job_changed` named the settings (output, mark sets, data, exports, presets).
+    settings_epoch: u64,
 }
 
 impl SliceStore {
@@ -80,6 +82,15 @@ impl SliceStore {
     #[must_use]
     pub fn highest_revision(&self) -> u64 {
         self.highest
+    }
+
+    /// How often the settings of the job changed since the store was made. The output of the
+    /// job follows them without the layouts changing (orientation, turn of the back, media), so
+    /// what is made from the whole job, a preview, asks for this number as well as for the
+    /// revision of its sheet.
+    #[must_use]
+    pub fn settings_epoch(&self) -> u64 {
+        self.settings_epoch
     }
 
     /// A panel wants `slice` in this frame. Returns whether to fetch it.
@@ -143,6 +154,9 @@ impl SliceStore {
     /// `job_changed`: slices the change touches become out of date.
     pub fn job_changed(&mut self, revision: u64, changes: &Changes) {
         self.highest = self.highest.max(revision);
+        if changes.settings {
+            self.settings_epoch += 1;
+        }
         for entry in &mut self.entries {
             if changes.affects(&entry.slice) {
                 entry.mark_stale();
@@ -284,6 +298,29 @@ mod tests {
         assert_eq!(store.want(&Slice::Meta, t0), Need::Fetch, "asks again");
         store.apply(&Slice::Meta, Ok((5, meta())));
         assert_eq!(store.get(&Slice::Meta).unwrap().revision, 5);
+    }
+
+    #[test]
+    fn a_change_of_the_settings_is_counted_and_other_changes_are_not() {
+        let mut store = SliceStore::new();
+        assert_eq!(store.settings_epoch(), 0);
+        store.job_changed(
+            2,
+            &Changes {
+                meta: true,
+                products: true,
+                ..Changes::default()
+            },
+        );
+        assert_eq!(store.settings_epoch(), 0);
+        let settings = Changes {
+            settings: true,
+            ..Changes::default()
+        };
+        store.job_changed(3, &settings);
+        assert_eq!(store.settings_epoch(), 1);
+        store.job_changed(4, &settings);
+        assert_eq!(store.settings_epoch(), 2);
     }
 
     #[test]

@@ -20,7 +20,7 @@ use common::{booklet_document, recording, snapshot};
 use egui::Vec2;
 use egui_kittest::Harness;
 use spork_app::canvas::colours::Colours;
-use spork_app::canvas::{self, Asks, Canvas, Change, Host, Pair, Preset, Render, Zoom};
+use spork_app::canvas::{self, Asks, Canvas, Change, Host, Mode, Pair, Preset, Render, Zoom};
 use spork_app::design;
 use spork_app::session::Connection;
 use spork_app::texts::Texts;
@@ -49,8 +49,25 @@ impl Rig {
         self.connection.pump(Instant::now());
         design::sync(ui.ctx(), &self.connection.state().settings);
         if let Some(view) = self.connection.state().view(doc).cloned() {
-            let mut wanted = canvas::scenes::slices_for(&view);
-            if let Some(loaded) = self
+            let mode = self.canvas.view.mode;
+            let mut wanted = canvas::scenes::slices_for(&view, mode);
+            if matches!(mode, Mode::Overview | Mode::Reader) {
+                wanted.extend(self.canvas.wanted_by_the_mode().iter().cloned());
+            } else if mode == Mode::OutputPreview {
+                // The session wrote the PDF of the sheet; no worker renders it here.
+                let want = self
+                    .connection
+                    .state()
+                    .store_of(doc)
+                    .and_then(|store| canvas::preview::wanted(store, &view));
+                if let Some(want) = want
+                    && self.canvas.preview.output().is_none()
+                {
+                    self.canvas
+                        .preview
+                        .deliver(want, "/nowhere/preview.pdf", None);
+                }
+            } else if let Some(loaded) = self
                 .connection
                 .state()
                 .store_of(doc)
@@ -273,4 +290,80 @@ fn the_dark_look_draws_the_same_sheet() {
         assert!(!common::require(), "no renderer: {reason}");
         println!("SKIPPED: {reason}");
     }
+}
+
+#[test]
+fn the_imposition_pattern_of_a_template_and_of_a_job() {
+    // A template holds placeholders only: the pattern counts the pages open, "n" for the last.
+    let mut h = harness("template-booklet-16", nothing, true);
+    change(&mut h, Change::Mode(Mode::Scheme));
+    check(&mut h, "mode-scheme-template", false);
+    // A job with files: the numbers of the pages, in the same wireframe.
+    let mut h = harness("booklet-saddle-16", nothing, true);
+    change(&mut h, Change::Mode(Mode::Scheme));
+    check(&mut h, "mode-scheme-job", false);
+}
+
+#[test]
+fn the_overview_shows_every_sheet_with_its_number() {
+    let mut h = harness("booklet-saddle-16", nothing, true);
+    change(&mut h, Change::Mode(Mode::Overview));
+    check(&mut h, "mode-overview", false);
+    // Only the sheets that are on the screen were asked for: all of the two.
+    let wanted = &h.state().canvas.overview.wanted;
+    assert!(
+        wanted
+            .iter()
+            .filter(|s| matches!(s, spork_session::Slice::Sheet { .. }))
+            .count()
+            <= canvas::overview::MAX_CELLS
+    );
+}
+
+#[test]
+fn the_reader_shows_the_pages_as_spreads() {
+    let mut h = harness("booklet-saddle-16", nothing, true);
+    change(&mut h, Change::Mode(Mode::Reader));
+    check(&mut h, "mode-reader", false);
+    // Zoomed out, the spreads follow each other: 1 | 2 3 | 4 5 …
+    change(&mut h, Change::Zoom(Zoom::Out));
+    change(&mut h, Change::Zoom(Zoom::Out));
+    check(&mut h, "mode-reader-zoomed-out", false);
+}
+
+#[test]
+fn the_output_preview_shows_the_pages_of_the_file_and_the_notice() {
+    // The pages as the output file holds them, with the fixed notice at the top left. No worker
+    // renders the PDF here, so the pages show their placeholders.
+    let mut h = harness("booklet-saddle-16", nothing, true);
+    change(&mut h, Change::Mode(Mode::OutputPreview));
+    check(&mut h, "mode-output-preview", false);
+
+    // Both sides next to each other, and the note that a newer preview is on its way: the old
+    // image stays under it.
+    change(&mut h, Change::Pair(Pair::SideBySide));
+    let output = h
+        .state()
+        .canvas
+        .preview
+        .output()
+        .expect("a preview")
+        .clone();
+    let newer = canvas::preview::Want {
+        revision: output.want.revision + 1,
+        ..output.want
+    };
+    let todo = h.state_mut().canvas.preview.drive(Some(newer), |_| None);
+    assert!(todo.start.is_some());
+    h.run_steps(4);
+    check(&mut h, "mode-output-preview-refreshing", false);
+}
+
+#[test]
+fn the_separations_mode_says_what_it_needs() {
+    // Until the optional worker exists (M14) the surface holds only the note.
+    let mut h = harness("booklet-saddle-16", nothing, true);
+    change(&mut h, Change::Mode(Mode::Separations));
+    check(&mut h, "mode-separations", false);
+    assert_eq!(h.state().asked, Asks::default());
 }

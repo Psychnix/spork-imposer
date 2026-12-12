@@ -64,6 +64,6 @@ impl Host<'_> {
         let asks = header::show(ui, &env, canvas);
         self.asks.calls.extend(asks.calls);
         self.asks.requests.extend(asks.requests);
-        self.status = Some(surface::show(ui, &env, canvas));
+        self.status = Some(surface::show(ui, &env, canvas, &mut self.asks));
     }
 }
