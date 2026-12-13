@@ -1051,6 +1051,56 @@ fn a_blank_in_front_does_not_change_the_fixed_size() {
 }
 
 #[test]
+fn the_fixed_size_of_a_bound_product_is_the_size_of_its_body_and_not_of_its_cover() {
+    // One page in the body and several in the cover, which has the size of the open sheet: counted
+    // together the cover would win, but the engine takes the closed size from the body.
+    let body = spork_geom::Size::new(spork_geom::Length::mm(100.0), spork_geom::Length::mm(150.0));
+    let open = spork_geom::Size::new(spork_geom::Length::mm(300.0), spork_geom::Length::mm(220.0));
+    let mut rec = with_products(recording("book-perfect-cover"), |products| {
+        let pages = products[0]["parts"][0]["pages"]
+            .as_array_mut()
+            .expect("pages");
+        pages.truncate(1);
+    });
+    let (body_pages, cover_pages): (Vec<_>, Vec<_>) = rec
+        .exchanges
+        .iter()
+        .find_map(|exchange| match &exchange.result {
+            Ok(Response::Slice {
+                data: SliceData::Products { products },
+                ..
+            }) => Some((
+                products[0].parts[0].pages.iter().copied().collect(),
+                products[0].parts[1].pages.iter().copied().collect(),
+            )),
+            _ => None,
+        })
+        .expect("the products");
+    assert!(
+        cover_pages.len() > 1,
+        "more pages in the cover than in the body"
+    );
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::Pages { pages, .. },
+            ..
+        }) = &mut exchange.result
+        {
+            for page in pages.iter_mut() {
+                if body_pages.contains(&page.id) {
+                    page.kind = spork_model::job::PageKind::Placeholder { size: body };
+                } else if cover_pages.contains(&page.id) {
+                    page.kind = spork_model::job::PageKind::Placeholder { size: open };
+                }
+            }
+        }
+    }
+    let written = fixed_size_written(rec).expect("a write");
+    assert!((points(&written["size"]["w"]) - 100.0 / 25.4 * 72.0).abs() < 0.05);
+    assert!((points(&written["size"]["h"]) - 150.0 / 25.4 * 72.0).abs() < 0.05);
+}
+
+#[test]
 fn the_fixed_size_of_a_placeholder_page_is_the_size_of_the_placeholder() {
     let size = spork_geom::Size::new(spork_geom::Length::mm(100.0), spork_geom::Length::mm(150.0));
     let written = fixed_size_written(placeholder_first(recording("booklet-saddle-16"), size))

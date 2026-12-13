@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use spork_engine::page::PageFrame;
 use spork_geom::{Length, Size};
-use spork_model::job::{PageAdjust, PageKind, Product, ProductKind};
+use spork_model::job::{PageAdjust, PageKind, PartKind, Product, ProductKind, ProductPart};
 use spork_model::marks::{FoldScheme, PanelWidth};
 use spork_model::{AssetId, LogicalPage, PageId, SourceId};
 use spork_session::SliceData;
@@ -52,8 +52,11 @@ impl Pages<'_> {
     }
 }
 
-/// The pages of `product` in the loaded part of the pool. A page that is not in the pool at all
-/// (the pool is complete) is a missing page, which has no size.
+/// The pages of `product` the size comes from, in the loaded part of the pool. These are the
+/// pages of its body: a cover or a jacket is bound around the body and has the size of the open
+/// sheet, and the engine takes the closed size from the body. A product that has nothing else
+/// than covers and jackets takes their pages. A page that is not in the pool at all (the pool is
+/// complete) is a missing page, which has no size.
 pub(super) fn pages_of<'a>(product: &Product, pool: &Pool<'a>) -> Pages<'a> {
     let by_id: HashMap<PageId, (usize, &'a LogicalPage)> = pool
         .pages
@@ -63,9 +66,12 @@ pub(super) fn pages_of<'a>(product: &Product, pool: &Pool<'a>) -> Pages<'a> {
         .collect();
     let mut unplaced = false;
     let mut last = 0;
+    let is_wrap = |part: &ProductPart| matches!(part.kind, PartKind::Cover | PartKind::Jacket);
+    let has_body = product.parts.iter().any(|part| !is_wrap(part));
     let list = product
         .parts
         .iter()
+        .filter(|part| !has_body || !is_wrap(part))
         .flat_map(|part| part.pages.iter())
         .filter_map(|id| match by_id.get(id) {
             Some(&(at, page)) => {
