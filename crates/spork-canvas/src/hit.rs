@@ -285,12 +285,14 @@ pub fn hit(scene: &Scene, p: Point, opts: &HitOptions) -> Option<ItemId> {
     inside(scene.paper, p).then_some(ItemId::Sheet)
 }
 
-/// The slots whose trim touches `rect`, in drawing order (rubber band, spec 6.2).
+/// The slots whose trim touches `rect`, in drawing order (rubber band, spec 6.2). A locked slot
+/// (`HitOptions::locked`) is not touched, as it is not hit.
 #[must_use]
-pub fn touched_slots(scene: &Scene, rect: Rect) -> Vec<SlotKey> {
+pub fn touched_slots(scene: &Scene, rect: Rect, locked: &BTreeSet<ItemId>) -> Vec<SlotKey> {
     scene
         .slots
         .iter()
+        .filter(|s| !locked.contains(&ItemId::Slot(s.key)))
         .filter(|s| {
             s.trim.x0 <= rect.x1
                 && rect.x0 <= s.trim.x1

@@ -8,7 +8,7 @@
 //! the size and the findings of every sheet. The overview only navigates: a click shows the
 //! sheet, a double click shows it in sheet mode.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use egui::{FontId, Pos2, Response, Stroke, Ui};
 use spork_canvas::{Overview, Panel, Scene, ScreenPoint, ScreenSize, Viewport};
@@ -386,6 +386,7 @@ pub fn show(
                         names: &names,
                         shown: &shown[drawn],
                         selection: &[],
+                        hidden: &BTreeSet::new(),
                     },
                 );
                 drawn += 1;

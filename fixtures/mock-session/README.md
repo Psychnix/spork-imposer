@@ -41,7 +41,7 @@ Der Test `crates/spork-session/tests/mock_recordings.rs` baut die Aufträge, öf
 | `vdp-tickets` | Nummerierte Eintrittskarten im Cut-and-Stack, Datenquelle mit 20 Datensätzen | `start_task open_data`; `records {0, 20}`; `imposed`; `issues` (die Meldung zur Datenquelle verschwindet) |
 | `spreads-split` | Vier Seiten, zwei davon Doppelseiten | `split_spreads` für zwei Seiten; `pages` erneut |
 | `issues` | Fehlende Quelle, RGB-Bild ohne Auflösung, niedrige effektive Auflösung, fehlender Beschnitt | `validate`; `issues`; `check_sources` (setzt den Status der Quellen als Verlaufsschritt); `locate_pages` für eine Seite mit Beschnittwarnung |
-| `large-500-sheets` | 2.000 Seiten, 2 × 2 einseitig, 500 Bögen | Basisablauf mit 60 Seiten und ohne `job`; `pages` ab 1000 und ab 1940; `sheet` 250 und 499 |
+| `large-500-sheets` | 2.000 Seiten, 2 × 2 einseitig, 500 Bögen; ein Markensatz mit einer Marke, die nur auf den Bögen 3, 217 und 497 gilt und außerhalb des druckbaren Bereichs liegt (je Bogen eine Warnung `W_MARK_CLIPPED` mit Ort `sheet`) | Basisablauf mit 60 Seiten und ohne `job`; `pages` ab 1000 und ab 1940; `sheet` 250 und 499 |
 | `duplex-registration` | Digitaler Duplexauftrag, Step-and-Repeat 3 × 3, Rückseite mit Passerkorrektur | `set_property /sheet/back_registration` |
 | `read-only` | Die Broschüre schreibgeschützt geöffnet | `list_documents` (`read_only`); `dispatch`, `undo` und `save` scheitern mit `read-only` |
 | `export` | Die Broschüre, Worker durch Attrappe ersetzt | `start_task export`, `export_data` (JDF), `export_proof` (Leseprobe), je mit `task_finished`; `list_tasks` |

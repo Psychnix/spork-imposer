@@ -95,6 +95,7 @@ impl Rig {
             colours: &self.colours,
             facts: &facts,
             keymap: &self.keymap,
+            flags: canvas::flags::Flags::none(),
             status: None,
             asks: Asks::default(),
         };

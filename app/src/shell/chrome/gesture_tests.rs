@@ -93,6 +93,10 @@ fn drag_with(h: &mut Harness<'static, Shell>, from: Pos2, to: Pos2, steps: u32, 
 
 /// The kinds of requests a gesture sent, in order: the selection, the transaction and what it
 /// holds. Anything else keeps its name.
+fn steps_of(probe: &Probe) -> Vec<&'static str> {
+    steps(probe)
+}
+
 fn steps(probe: &Probe) -> Vec<&'static str> {
     probe
         .requests()
@@ -170,6 +174,72 @@ fn a_drag_of_a_slot_is_one_transaction_with_absolute_values() {
     let commands = commands(&probe);
     assert!(commands.iter().all(|c| pointer_of(c) == "/generator/slots"));
     assert_ne!(commands.first(), commands.last());
+}
+
+#[test]
+fn a_locked_layout_takes_no_press_and_no_drag_and_a_free_one_does() {
+    use crate::canvas::flags::{Edit, Flag, Item};
+    let (mut h, probe) = shown("manual-free");
+    let layout = h
+        .state()
+        .connection
+        .state()
+        .view(DocId(1))
+        .and_then(|view| view.active_layout)
+        .expect("a layout");
+    let lock = |h: &mut Harness<'static, Shell>, on: bool| {
+        h.state_mut().view_states.edit(&Edit {
+            doc: DocId(1),
+            flag: Flag::Locked,
+            item: Item::Layout { layout },
+            on,
+        });
+        h.run_steps(3);
+    };
+    lock(&mut h, true);
+    let from = centre_of_slot(&h, 0);
+    drag(&mut h, from, from + egui::vec2(60.0, 0.0), 4);
+    let steps = steps_of(&probe);
+    assert!(
+        !steps.contains(&"begin") && !steps.contains(&"dispatch"),
+        "a locked slot is not moved: {steps:?}"
+    );
+    let selected_a_slot = probe.requests().iter().any(|request| {
+        matches!(
+            request,
+            Request::UpdateView {
+                change: ViewChange::Select { items, .. },
+                ..
+            } if items.iter().any(|item| matches!(item, spork_session::SelectionItem::Slot { .. }))
+        )
+    });
+    assert!(!selected_a_slot, "{:?}", probe.requests());
+    // Unlocked, the same drag is one transaction.
+    lock(&mut h, false);
+    probe.clear();
+    drag(&mut h, from, from + egui::vec2(60.0, 0.0), 4);
+    assert_eq!(
+        steps_of(&probe).iter().filter(|s| **s == "begin").count(),
+        1
+    );
+}
+
+#[test]
+fn while_a_drag_holds_a_transaction_open_the_facts_say_so() {
+    let (mut h, _probe) = shown("manual-free");
+    let ctx = h.ctx.clone();
+    assert!(!h.state().facts(&ctx).tx_open);
+    let from = centre_of_slot(&h, 0);
+    press(&mut h, from, Modifiers::NONE);
+    drag_to(&mut h, from + egui::vec2(20.0, 0.0), Modifiers::NONE);
+    drag_to(&mut h, from + egui::vec2(40.0, 0.0), Modifiers::NONE);
+    let facts = h.state().facts(&ctx);
+    assert!(facts.tx_open, "the drag has begun a transaction");
+    // What edits waits for it: the commands of the history and the panel of the history.
+    let undo = registry::get("edit.undo").expect("a command");
+    assert!(undo.availability(&facts).is_err());
+    release(&mut h, from + egui::vec2(40.0, 0.0), Modifiers::NONE);
+    assert!(!h.state().facts(&ctx).tx_open, "the commit ended it");
 }
 
 #[test]

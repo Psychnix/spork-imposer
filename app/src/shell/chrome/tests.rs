@@ -130,6 +130,50 @@ pub(super) fn recording_with_layout(name: &str) -> Recording {
     rec
 }
 
+/// `recording` with the `layout` slice of every layout of the job slice (the recordings keep the
+/// one the canvas asks for, if any): what the structure panel asks for.
+pub(super) fn recording_with_layouts(name: &str) -> Recording {
+    let mut rec = recording(name);
+    let (revision, layouts) = rec
+        .exchanges
+        .iter()
+        .find_map(|e| match &e.result {
+            Ok(Response::Slice {
+                revision,
+                data: SliceData::Job { job },
+            }) if e.request
+                == (Request::GetSlice {
+                    doc: DocId(1),
+                    slice: Slice::Job,
+                }) =>
+            {
+                Some((*revision, job.layouts.iter().cloned().collect::<Vec<_>>()))
+            }
+            _ => None,
+        })
+        .expect("the job slice with layouts");
+    for layout in layouts {
+        let request = Request::GetSlice {
+            doc: DocId(1),
+            slice: Slice::Layout { id: layout.id },
+        };
+        if rec.exchanges.iter().any(|e| e.request == request) {
+            continue;
+        }
+        rec.exchanges.push(Exchange {
+            request,
+            result: Ok(Response::Slice {
+                revision,
+                data: SliceData::Layout {
+                    layout: Box::new(layout),
+                },
+            }),
+            events: Vec::new(),
+        });
+    }
+    rec
+}
+
 /// The recording of the booklet.
 pub(super) fn booklet_recording() -> Recording {
     recording("booklet-saddle-16")

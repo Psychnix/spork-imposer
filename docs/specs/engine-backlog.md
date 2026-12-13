@@ -117,3 +117,12 @@
 - **Erwartetes Ergebnis:** `BleedGen` nennt die Ebenen, aus denen die Ausgabe die Seite zeichnet: je Ebene das Rechteck im Rahmen und die Abbildung der Quellseite auf den Bogen (neues Feld mit Standard leer, z. B. `layers: Vec<BleedLayer { area: Rect, map: Transform }>`). `spork-pdf` (`draw_placement`) und das Canvas lesen dieselben Werte; eine Stelle kennt `STRETCH_STRIP` und die Spiegelung.
 - **Abnahmetest:** Je Modus und mit `frame` ein Engine-Test, dessen Ebenen genau die Streifen und Abbildungen ergeben, die `draw_placement` bisher selbst bildet; ein Golden-Test mit den neuen Feldern; `cargo xtask gen-schema --check` ist grün.
 - **Übergang bis dahin:** Das Canvas bildet die Ebenen in `app/src/canvas/bleed.rs` nach den Regeln von `draw_placement` nach; die Tests dort prüfen, was die Abbildungen bedeuten (Spiegelung an der Kante, Strecken des äußeren Millimeters, Lage im Rahmen).
+
+### E13 – Meldungen mit Ort auf der Rückseite jedes Bogens (`panels-core.md` 13.2)
+- **Status:** offen
+- **Braucht:** M9f (Prüfungen, Aufnahme `issues`, `panels-core.md` 8 und 13.2); die Bogenleiste (M9c) zeigt die Meldung dann ohne Änderung.
+- **Arbeitsschritt:** Der Benutzer sieht in der Bogenleiste und im Panel Prüfungen eine Warnung auf der Rückseite von Bogen 3 und springt dorthin.
+- **Eingabe:** Ein Auftrag mit mehreren Bögen, dessen Seite in einem Nutzen auf der Rückseite eines späteren Bogens eine Meldung auslöst (zum Beispiel ein Seitenformat, das nicht in den Nutzen passt).
+- **Erwartetes Ergebnis:** `Finding.location` nennt für Meldungen, die an einer Platzierung hängen, den Bogen und die Seite (`sheet`, `side`, `slot`), auf der die Platzierung liegt, nicht nur den ersten Bogen eines Formenblocks.
+- **Abnahmetest:** Ein Engine-Test mit einem Auftrag über mindestens vier Bögen, dessen Meldung auf der Rückseite von Bogen 3 liegt: `location` nennt Bogen 3, Rückseite und den Nutzen; ein Golden-Test mit den Feldern; das Schema ist neu erzeugt.
+- **Übergang bis dahin:** Die Aufnahme `issues` enthält die Warnung auf der Rückseite von Bogen 3 nicht; die Bogenleiste zeigt Meldungen auf den Bögen, die der Ausschnitt `issues` ortet (`large-500-sheets`: Bögen 3, 217 und 497).

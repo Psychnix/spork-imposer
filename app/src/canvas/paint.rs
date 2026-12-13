@@ -9,8 +9,11 @@
 //! cut and fold lines, head, creep, folios, badges, guides, selection. Dimensions, handles and
 //! the preview of the core belong to the gestures (M8f, M8g) and come on top.
 
+use std::collections::BTreeSet;
+
 use egui::epaint::{Mesh, TextShape, Vertex};
 use egui::{Align2, Color32, FontFamily, FontId, Painter, Pos2, Shape, Stroke};
+use spork_canvas::hit::ItemId;
 use spork_canvas::{Panel, Scene, SlotView, Viewport, ruler};
 use spork_geom::{DecimalStyle, Length, Point, Quadrant, Rect, Side, Transform, Unit};
 use spork_model::common::{Grain, SideLay};
@@ -25,6 +28,7 @@ use super::bleed;
 use super::clip;
 use super::colours::Colours;
 use super::fill;
+use super::flags::HIDDEN_ALPHA;
 use super::window::{Overlay, Overlays};
 use crate::design::tokens::Tokens;
 use crate::render::service::{Drawing, Piece, Status};
@@ -148,6 +152,9 @@ pub struct SideData<'a> {
     pub shown: &'a [Option<Shown<'a>>],
     /// Selected slots.
     pub selection: &'a [SlotKey],
+    /// The slots and marks the user hid (by key and by index on the surface): they are drawn at
+    /// 15 % opacity, the engine and the output are not touched.
+    pub hidden: &'a BTreeSet<ItemId>,
 }
 
 /// Draws one side. A faint side (the back seen through the front) is painted over the front: it
@@ -165,14 +172,14 @@ pub fn side(ctx: &Ctx<'_>, data: &SideData<'_>) {
         g.grid(data.scene);
     }
     if ctx.overlays.contains(Overlay::Marks) {
-        g.marks(data.surface, false);
+        g.marks(data, false);
     }
     g.content(data);
     if ctx.overlays.contains(Overlay::Bleed) {
         g.bleed(data.surface);
     }
     if ctx.overlays.contains(Overlay::Marks) {
-        g.marks(data.surface, true);
+        g.marks(data, true);
     }
     if ctx.overlays.contains(Overlay::Printable) {
         g.printable(data.scene);
@@ -381,9 +388,26 @@ impl Geo<'_> {
 
     /// Marks below or above the content as vectors (spec 4.1 `marks`); white parts are not
     /// drawn.
-    fn marks(&self, surface: &Surface, above: bool) {
-        for mark in surface.marks.iter().filter(|m| m.above_content == above) {
-            self.mark(mark);
+    fn marks(&self, data: &SideData<'_>, above: bool) {
+        for (index, mark) in data.surface.marks.iter().enumerate() {
+            if mark.above_content != above {
+                continue;
+            }
+            self.dimmed(data.hidden.contains(&ItemId::Mark(index)))
+                .mark(mark);
+        }
+    }
+
+    /// The same geometry at the opacity of a hidden item when `hidden`.
+    fn dimmed(&self, hidden: bool) -> Self {
+        Self {
+            ctx: self.ctx,
+            panel: self.panel,
+            alpha: if hidden {
+                self.alpha * HIDDEN_ALPHA
+            } else {
+                self.alpha
+            },
         }
     }
 
@@ -707,10 +731,11 @@ impl Geo<'_> {
         let images = self.ctx.overlays.contains(Overlay::Thumbnails) && self.ctx.scheme.is_none();
         for (i, placement) in data.surface.placements.iter().enumerate() {
             let shown = data.shown.get(i).copied().flatten();
+            let g = self.dimmed(data.hidden.contains(&ItemId::Slot(placement.slot)));
             if images {
-                self.page(data, placement, shown);
+                g.page(data, placement, shown);
             } else {
-                self.wireframe(placement);
+                g.wireframe(placement);
             }
         }
     }
@@ -1291,6 +1316,27 @@ mod tests {
         let mut o = Overlays::NONE;
         o.set(overlay, true);
         o
+    }
+
+    #[test]
+    fn a_hidden_slot_is_drawn_at_the_opacity_of_a_hidden_item_and_the_others_are_not() {
+        let t = tokens();
+        let frame = |drawn: &crate::canvas::testing::Drawn, colour: Color32| {
+            drawn.colours().iter().filter(|c| **c == colour).count()
+        };
+        let dim = t.border_strong.gamma_multiply(HIDDEN_ALPHA);
+        let plain = Setup::new("booklet-saddle-16", Overlays::NONE).draw();
+        let all = frame(&plain, t.border_strong);
+        assert!(all >= 4, "a frame for each of the slots: {all}");
+        assert_eq!(frame(&plain, dim), 0);
+        let mut setup = Setup::new("booklet-saddle-16", Overlays::NONE);
+        setup.hidden.insert(ItemId::Slot(SlotKey {
+            side: Side::Front,
+            index: 0,
+        }));
+        let drawn = setup.draw();
+        assert_eq!(frame(&drawn, t.border_strong), all - 1);
+        assert_eq!(frame(&drawn, dim), 1);
     }
 
     #[test]

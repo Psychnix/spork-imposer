@@ -188,6 +188,8 @@ pub(crate) struct Setup<'a> {
     pub marks: Vec<spork_model::imposed::PlacedMark>,
     /// Draws the imposition pattern.
     pub scheme: Option<paint::Scheme>,
+    /// Items of the side the user hid.
+    pub hidden: std::collections::BTreeSet<spork_canvas::hit::ItemId>,
 }
 
 impl<'a> Setup<'a> {
@@ -208,6 +210,7 @@ impl<'a> Setup<'a> {
             image: None,
             marks: Vec::new(),
             scheme: None,
+            hidden: std::collections::BTreeSet::new(),
         }
     }
 
@@ -303,6 +306,7 @@ impl<'a> Setup<'a> {
                     issues: loaded.issues,
                     names: &names,
                     shown: &shown,
+                    hidden: &self.hidden,
                     selection: &self.selection,
                 },
             );

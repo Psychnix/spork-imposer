@@ -145,6 +145,38 @@ fn a_click_selects_and_opens_no_transaction() {
 }
 
 #[test]
+fn a_locked_slot_takes_no_press_and_no_drag() {
+    let mut f = Fixture::new(grid_2x2());
+    let key = f.scene().slots[0].key;
+    f.locked.insert((Side::Front, ItemId::Slot(key)));
+    let mut g = Gesture::new();
+    let out = drag(&f, &mut g, slot_centre(&f, 0), (80.0, 0.0), 4, CTRL);
+    let r = requests(&out);
+    assert!(
+        !r.iter()
+            .any(|r| matches!(r, Request::BeginTx { .. } | Request::Dispatch { .. })),
+        "{r:?}"
+    );
+    // The press does not select the slot either: it found the paper under it.
+    assert!(
+        !r.iter().any(|r| matches!(
+            r,
+            Request::UpdateView {
+                change: ViewChange::Select { items, .. },
+                ..
+            } if items.iter().any(|i| matches!(i, SelectionItem::Slot { slot, .. } if *slot == key))
+        )),
+        "{r:?}"
+    );
+    // The same press on the slot next to it still moves that one.
+    let other = f.scene().slots[1].key;
+    let out = drag(&f, &mut g, slot_centre(&f, 1), (80.0, 0.0), 4, CTRL);
+    let moved = commands(&out);
+    assert!(!moved.is_empty());
+    assert_ne!(other, key);
+}
+
+#[test]
 fn a_drag_runs_in_one_transaction_with_absolute_values() {
     let f = Fixture::new(grid_2x2());
     let mut g = Gesture::new();

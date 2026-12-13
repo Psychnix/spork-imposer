@@ -82,12 +82,13 @@ fn close(h: &mut Harness<'static, Shell>) {
 #[test]
 fn a_popout_is_a_window_with_the_panel_and_a_title() {
     let mut shell = framed(Lang::En);
-    let key = popout(&mut shell, PanelId::History);
+    // A panel that is not built yet shows its title and the note about the later milestone.
+    let key = popout(&mut shell, PanelId::Library);
     let plans = shell.plans();
     assert_eq!(plans.len(), 1);
     assert_eq!(
         title_of(plan_of(&plans, &key)).as_deref(),
-        Some("History – Spork Imposer")
+        Some("Library – Spork Imposer")
     );
     let h = window(shell, key);
     h.get_by_label("This panel comes with a later milestone.");
@@ -238,22 +239,22 @@ fn the_place_of_a_popout_is_part_of_the_layout_that_is_saved() {
 #[test]
 fn a_window_with_several_panels_has_a_tab_for_each() {
     let mut shell = framed(Lang::En);
-    popout(&mut shell, PanelId::History);
+    popout(&mut shell, PanelId::Library);
     shell.workspaces_mut().get_mut("impose").unwrap().windows[0]
         .panels
         .push(PanelId::Issues);
     let key = Key::Popout {
         workspace: "impose".to_owned(),
-        panel: PanelId::History,
+        panel: PanelId::Library,
     };
     let mut h = window(shell, key);
-    // The tab and the body of the first panel.
-    assert_eq!(h.query_all_by_label("History").count(), 2);
+    // The tab and the body of the first panel (the panels not built yet show their title).
+    assert_eq!(h.query_all_by_label("Library").count(), 2);
     assert_eq!(h.query_all_by_label("Findings").count(), 1);
     h.query_all_by_label("Findings").next().unwrap().click();
     h.run_steps(3);
     assert_eq!(h.query_all_by_label("Findings").count(), 2);
-    assert_eq!(h.query_all_by_label("History").count(), 1);
+    assert_eq!(h.query_all_by_label("Library").count(), 1);
 }
 
 #[test]

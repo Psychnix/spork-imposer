@@ -322,6 +322,10 @@ pub struct Context<'a> {
     pub marks_shown: bool,
     /// The guides are drawn; the same holds for them.
     pub guides_shown: bool,
+    /// Slots and marks the user locked (spec `ui/panels-core` 6.4), by side: a locked item is not
+    /// hit, so the press goes to what lies under it, and it shows no grips. The marks are the
+    /// indices in `surface.marks` of the side.
+    pub locked: &'a BTreeSet<(Side, ItemId)>,
     /// The job was opened read-only: selecting, panning and measuring work, everything that
     /// would change the job answers with [`Hint::ReadOnly`] and sends nothing.
     pub read_only: bool,
@@ -455,7 +459,12 @@ impl Context<'_> {
                 .filter(|(_, g)| g.locked)
                 .map(|(i, _)| i)
                 .collect(),
-            locked: BTreeSet::new(),
+            locked: self
+                .locked
+                .iter()
+                .filter(|(s, _)| *s == side)
+                .map(|(_, item)| *item)
+                .collect(),
             marks: self.marks_shown,
             guides: self.guides_shown,
         }
@@ -2360,7 +2369,7 @@ fn finish(
             );
             let slots = ctx
                 .scene(panel.side)
-                .map(|s| touched_slots(s, rect))
+                .map(|s| touched_slots(s, rect, &ctx.hit_options(panel.side).locked))
                 .unwrap_or_default();
             if !(slots.is_empty() && *mode != SelectMode::Replace) {
                 out.push(ctx.select(slots.into_iter().map(|k| ctx.slot_item(k)).collect(), *mode));

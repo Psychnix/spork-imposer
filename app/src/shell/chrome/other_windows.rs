@@ -217,6 +217,7 @@ impl Shell {
                 colours: &self.colours,
                 facts,
                 keymap: &self.keymap,
+                flags: self.view_states.flags(doc),
                 status: None,
                 asks: crate::canvas::Asks::default(),
             };
@@ -239,6 +240,8 @@ impl Shell {
                 hotfolder: self.hotfolder,
                 render: &self.render,
                 thumbs: &self.thumbs,
+                flags: self.view_states.flags(doc),
+                last_step: doc.and_then(|d| self.last_steps.get(&d)),
             };
             if self.native.on && self.native.focus.as_ref() == Some(key) {
                 menus_changed = self.native.publish(titlebar::native_menus(&env));
@@ -315,6 +318,7 @@ impl Shell {
                 colours: &self.colours,
                 facts,
                 keymap: &self.keymap,
+                flags: self.view_states.flags(Some(doc)),
                 status: None,
                 asks: crate::canvas::Asks::default(),
             };
@@ -337,6 +341,8 @@ impl Shell {
                 hotfolder: self.hotfolder,
                 render: &self.render,
                 thumbs: &self.thumbs,
+                flags: self.view_states.flags(Some(doc)),
+                last_step: self.last_steps.get(&doc),
             };
             if self.native.on && self.native.focus.as_ref() == Some(&key) {
                 menus_changed = self.native.publish(titlebar::native_menus(&env));
