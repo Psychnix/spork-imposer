@@ -19,7 +19,7 @@ use spork_session::{
 use super::pages_panel_tests::{large, large_with, page_id};
 use super::preview_panel_tests::analysed;
 use super::settings_tests::{Probe, rig_in_workspace_without, rig_on, rig_read_only};
-use super::tests::{recording, toggled};
+use super::tests::{recording, recording_with_layouts, toggled};
 use super::*;
 
 /// The shell of a recording on the workspace "Impose" with the inspector in front.
@@ -704,6 +704,44 @@ fn on_the_part_tab(rec: Recording, id: u128) -> (Harness<'static, Shell>, Probe)
     h.run_steps(4);
     select(&mut h, &probe, vec![SelectionItem::Part { id: part(id) }]);
     (h, probe)
+}
+
+/// `rec` with every layout slice changed by `edit`.
+fn with_layouts(mut rec: Recording, edit: impl Fn(&mut spork_model::Layout)) -> Recording {
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::Layout { layout },
+            ..
+        }) = &mut exchange.result
+        {
+            edit(layout);
+        }
+    }
+    rec
+}
+
+#[test]
+fn a_layout_that_names_no_part_gives_the_paper_to_a_part_without_one() {
+    // A layout without parts takes every part (`spork-engine::spine`), so its paper is the one
+    // the part is printed on, and the part tab says so.
+    let rec = with_layouts(recording_with_layouts("booklet-saddle-16"), |layout| {
+        layout.parts.clear();
+        layout.sheet.paper = serde_json::from_value(json!("paper.coated-135")).ok();
+    });
+    let (h, _probe) = on_the_part_tab(rec, 3);
+    assert!(has(&h, "Inherited"), "the paper comes from the layout");
+}
+
+#[test]
+fn a_layout_without_a_paper_gives_nothing_to_a_part() {
+    let rec = with_layouts(recording_with_layouts("booklet-saddle-16"), |layout| {
+        layout.sheet.paper = None;
+    });
+    let (h, _probe) = on_the_part_tab(rec, 3);
+    assert!(
+        !has(&h, "Inherited"),
+        "a layout without a paper sets no stock"
+    );
 }
 
 #[test]

@@ -33,7 +33,7 @@ use spork_session::{
 use self::fields::{Entity, Field, Kind};
 use self::finished::{Pages, Scheme, pages_of, scheme_of, size_of_pages};
 use self::model::{Crumb, Input, Link, Objects, PageLabel, Tab};
-use self::origin::{Extra, LayoutPaper, Source};
+use self::origin::{Extra, Source};
 use self::rows::{Draw, Edit, Lists, One};
 use super::frame;
 use crate::canvas::gestures::{Answer, Refusals, Tracked};
@@ -465,18 +465,7 @@ fn extra_of(
         _ => None,
     });
     let layout_of_part = objects.parts.first().and_then(|&part| {
-        layouts
-            .iter()
-            .filter_map(|&id| layout_of(store, id))
-            .find(|layout| layout.parts.contains(&part))
-            .map(|layout| LayoutPaper {
-                name: layout.name.clone(),
-                paper: layout
-                    .sheet
-                    .paper
-                    .as_ref()
-                    .map(|paper| paper.as_str().to_owned()),
-            })
+        origin::layout_paper(layouts.iter().filter_map(|&id| layout_of(store, id)), part)
     });
     let (size_from_pages, size_pending) = match (product, pages) {
         (Some(product), Some(pages)) => size_of_pages(store, product, pages, scheme),

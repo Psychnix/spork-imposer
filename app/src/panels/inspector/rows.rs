@@ -430,7 +430,7 @@ fn draw(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, label: &str, spec: &Row<'_>) -
                 .extra
                 .layout_of_part
                 .as_ref()
-                .and_then(|layout| layout.paper.as_deref())
+                .map(|layout| layout.paper.as_str())
                 .filter(|_| matches!(one.source, Source::FromLayout { .. }));
             let current = own.or(inherited).unwrap_or_default();
             let picked = AssetField::new(salt, &list, Some(current))

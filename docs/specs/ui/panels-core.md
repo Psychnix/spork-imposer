@@ -260,7 +260,7 @@ Das Modell hält die automatische Form; der Wert kommt aus der Engine oder der A
 | Feld | geerbt von | Tooltip |
 |---|---|---|
 | Layout › Teile leer | alle Teile | „Alle Teile (vom Auftrag)“ |
-| Teil › Papier `null` | `/sheet/paper` des ersten Layouts mit diesem Teil | „Vom Layout <Name>“ |
+| Teil › Papier `null` | `/sheet/paper` des ersten Layouts, das diesen Teil enthält (ohne Teile: alle Teile) und ein Papier setzt, wie die Engine es für die Rückenbreite wählt | „Vom Layout <Name>“ |
 | Layout › Fräsrand = 0 (`perfect_bound`), Vorfalz = 0 (`saddle_stitch`) | `/binding/milling` bzw. `/binding/lip` des Produkts | „Von der Bindung“ |
 | Nutzen › Anschnitt, Schnittmarken-Ecken, Drehung ohne Überschreibung | Layout | „Vom Layout“ |
 | Nutzen › Ausrichtung, Skalierung der Seite | logische Seite | „Von Seite <p>“ |

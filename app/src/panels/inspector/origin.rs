@@ -7,6 +7,7 @@
 
 use serde_json::Value;
 use spork_geom::{Length, Size};
+use spork_model::{Layout, PartId};
 
 use super::fields::Entity;
 
@@ -82,17 +83,35 @@ pub struct Extra {
     pub size_pending: bool,
     /// The name of the fold scheme the product points to, when the library knows it.
     pub fold_name: Option<String>,
-    /// The first layout of the part: its name, and the paper of its sheet.
+    /// The layout the part takes its paper from (`layout_paper`).
     pub layout_of_part: Option<LayoutPaper>,
 }
 
-/// A layout that holds a part, and the paper of its sheet.
+/// A layout that holds a part and sets a paper, and that paper.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LayoutPaper {
     /// The name of the layout.
     pub name: String,
     /// The id of the paper in `/sheet/paper`.
-    pub paper: Option<String>,
+    pub paper: String,
+}
+
+/// The layout a part takes its paper from when it names none: the first layout, in the order of
+/// the job, that holds the part (a layout that names no part holds every part) and sets a paper
+/// (`spork-engine::spine`, which prints on the paper this names).
+#[must_use]
+pub fn layout_paper<'a>(
+    layouts: impl IntoIterator<Item = &'a Layout>,
+    part: PartId,
+) -> Option<LayoutPaper> {
+    layouts.into_iter().find_map(|layout| {
+        let holds = layout.parts.is_empty() || layout.parts.contains(&part);
+        let paper = layout.sheet.paper.as_ref()?;
+        holds.then(|| LayoutPaper {
+            name: layout.name.clone(),
+            paper: paper.as_str().to_owned(),
+        })
+    })
 }
 
 fn kind_of<'a>(value: &'a Value, pointer: &str) -> Option<&'a str> {
@@ -216,7 +235,7 @@ mod tests {
         let extra = Extra {
             layout_of_part: Some(LayoutPaper {
                 name: "Layout A".to_owned(),
-                paper: Some("paper.coated-135".to_owned()),
+                paper: "paper.coated-135".to_owned(),
             }),
             ..Extra::default()
         };
@@ -234,6 +253,61 @@ mod tests {
         ));
         let own = json!({ "paper": "paper.coated-135" });
         assert_eq!(source(Entity::Part, "/paper", &own, &extra), Source::None);
+    }
+
+    fn layout(n: u128, parts: &[u128], paper: Option<&str>) -> Layout {
+        let mut layout = Layout::new(
+            uuid::Uuid::from_u128(n).into(),
+            format!("Layout {n}"),
+            spork_model::Generator::Manual { slots: Vec::new() },
+        );
+        layout.parts = parts
+            .iter()
+            .map(|&part| uuid::Uuid::from_u128(part).into())
+            .collect();
+        layout.sheet.paper = paper.and_then(|id| serde_json::from_value(json!(id)).ok());
+        layout
+    }
+
+    fn part(n: u128) -> PartId {
+        uuid::Uuid::from_u128(n).into()
+    }
+
+    fn named(layout: Option<LayoutPaper>) -> Option<(String, String)> {
+        layout.map(|layout| (layout.name, layout.paper))
+    }
+
+    #[test]
+    fn a_layout_that_names_no_part_holds_every_part() {
+        let layouts = [layout(1, &[], Some("paper.coated-135"))];
+        assert_eq!(
+            named(layout_paper(&layouts, part(7))),
+            Some(("Layout 1".to_owned(), "paper.coated-135".to_owned()))
+        );
+    }
+
+    #[test]
+    fn a_layout_without_a_paper_does_not_stand_in_for_a_later_one() {
+        // The engine takes the first layout that holds the part and sets a paper.
+        let layouts = [
+            layout(1, &[7], None),
+            layout(2, &[8], Some("paper.uncoated-80")),
+            layout(3, &[], Some("paper.coated-135")),
+            layout(4, &[7], Some("paper.silk-150")),
+        ];
+        assert_eq!(
+            named(layout_paper(&layouts, part(7))),
+            Some(("Layout 3".to_owned(), "paper.coated-135".to_owned()))
+        );
+        assert_eq!(
+            named(layout_paper(&layouts[..2], part(7))),
+            None,
+            "no layout of the part sets a paper"
+        );
+        assert_eq!(
+            named(layout_paper(&layouts[..2], part(8))),
+            Some(("Layout 2".to_owned(), "paper.uncoated-80".to_owned()))
+        );
     }
 
     #[test]
