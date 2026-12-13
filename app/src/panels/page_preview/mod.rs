@@ -121,6 +121,20 @@ enum Shown<'a> {
     EmptySlot { size: (f64, f64) },
 }
 
+/// The chunks of the pool the preview wants besides the first one, given what the lookup of its
+/// page found: all of them while the page is not found, then the one that holds the page, so
+/// that the store does not let it go while the page is shown.
+fn pool_slices(found: Lookup<'_>) -> Vec<Slice> {
+    match found {
+        Lookup::Loading { total } if total > 0 => {
+            // The page is somewhere in the pool: all of it, in chunks.
+            model::wanted_chunks(total, true, (0, 0), 0)
+        }
+        Lookup::Found { index, .. } => model::chunk_slices(index, index, index + 1),
+        Lookup::Loading { .. } | Lookup::Gone => Vec::new(),
+    }
+}
+
 /// Draws the panel.
 pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     let Some(doc) = env.active else {
@@ -165,11 +179,8 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
         }
     };
     let found = page_id.map(|page| model::find_page(store, page));
-    if let Some(Lookup::Loading { total }) = found
-        && total > 0
-    {
-        // The page is somewhere in the pool: all of it, in chunks.
-        wanted.extend(model::wanted_chunks(total, true, (0, 0), 0));
+    if let Some(found) = found {
+        wanted.extend(pool_slices(found));
     }
     let shown = match (found, empty) {
         (Some(Lookup::Found { index, page }), _) => Shown::Page {
@@ -536,5 +547,39 @@ mod tests {
         assert_eq!(subject_of(&selection), Some(Subject::Page(page(4))));
         assert_eq!(subject_of(&selection[..1]), None);
         assert_eq!(subject_of(&[]), None);
+    }
+
+    #[test]
+    fn the_chunk_of_the_shown_page_stays_wanted_and_a_missing_page_asks_for_the_whole_pool() {
+        let page = LogicalPage {
+            id: PageId(uuid::Uuid::from_u128(1)),
+            kind: PageKind::Blank,
+            label: None,
+            adjust: spork_model::job::PageAdjust::default(),
+        };
+        let chunk = |start: u32| Slice::Pages {
+            start,
+            count: scenes::POOL_CHUNK,
+        };
+        // Found in the second chunk: that chunk, no other.
+        let found = Lookup::Found {
+            index: 1500,
+            page: &page,
+        };
+        assert_eq!(pool_slices(found), vec![chunk(1000)]);
+        // Found at the very start: the first one.
+        let found = Lookup::Found {
+            index: 0,
+            page: &page,
+        };
+        assert_eq!(pool_slices(found), vec![chunk(0)]);
+        // Not found yet in a pool of 2,500 pages: all three chunks.
+        let wanted = pool_slices(Lookup::Loading { total: 2500 });
+        for start in [0, 1000, 2000] {
+            assert!(wanted.contains(&chunk(start)), "{wanted:?}");
+        }
+        // Nothing to ask for when the size is not known, or the page is not in the job.
+        assert!(pool_slices(Lookup::Loading { total: 0 }).is_empty());
+        assert!(pool_slices(Lookup::Gone).is_empty());
     }
 }

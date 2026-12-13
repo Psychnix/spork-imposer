@@ -202,11 +202,28 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     } else {
         Grouping::Part
     });
+    let selection: HashSet<PageId> = env
+        .state
+        .view(doc)
+        .map(|view| {
+            view.selection
+                .iter()
+                .filter_map(|item| match item {
+                    SelectionItem::Page { id } => Some(*id),
+                    _ => None,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    // A selection can reach pages that are not loaded ("select all" in a long pool): what is done
+    // with it (moving, dragging) needs them all, in the order of the pool.
+    let pending = !model.complete && selection.iter().any(|id| model.index_of(*id).is_none());
     // Everything but the plain pool needs all pages; the plain pool only what is in view.
     let everything = grouping != Grouping::None
         || local.filter != Filter::All
         || !local.range.trim().is_empty()
-        || local.move_to.is_some();
+        || local.move_to.is_some()
+        || pending;
     wanted.extend(model::wanted_chunks(
         model.total,
         everything,
@@ -221,19 +238,6 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     }
     frame::want(&ctx, doc, wanted);
 
-    let selection: HashSet<PageId> = env
-        .state
-        .view(doc)
-        .map(|view| {
-            view.selection
-                .iter()
-                .filter_map(|item| match item {
-                    SelectionItem::Page { id } => Some(*id),
-                    _ => None,
-                })
-                .collect()
-        })
-        .unwrap_or_default();
     let writable = frame::writable(env);
     let reference = model.reference(grouping, local.focus);
     let reference_part = (grouping == Grouping::Part)
@@ -283,6 +287,7 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
         &reference,
         reference_part,
         &selected_in_order,
+        pending,
         &mut local,
         out,
     );
@@ -320,6 +325,7 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
             reference_part,
             slots: &slots,
             selected: &selected_in_order,
+            pending,
             writable,
         };
         body(
@@ -658,6 +664,7 @@ fn move_bar(
     reference: &[Option<PageId>],
     part: Option<PartId>,
     selected: &[PageId],
+    pending: bool,
     local: &mut Local,
     out: &mut Vec<Out>,
 ) {
@@ -690,7 +697,9 @@ fn move_bar(
             cancel = true;
         }
     });
-    if apply {
+    if apply && selection_pending(ui.ctx(), pending, &mut local.hint) {
+        // The field stays: the same entry goes through once the pages are there.
+    } else if apply {
         let to = text.trim().parse::<usize>().ok();
         match to {
             Some(to) if (1..=reference.len()).contains(&to) && !selected.is_empty() => {
@@ -745,6 +754,15 @@ fn send_plan(
     }
 }
 
+/// Whether to wait with what is done with the selection: a hint tells the user when it is not
+/// known in full yet.
+fn selection_pending(ctx: &Context, pending: bool, hint: &mut Option<(&'static str, f64)>) -> bool {
+    if pending {
+        *hint = Some(("panel-pages-loading-hint", ctx.input(|i| i.time)));
+    }
+    pending
+}
+
 /// What sends `commands`: one at once, several as a transaction that goes on after the session
 /// has accepted its beginning, so that a refused begin (the job changed since the lists were
 /// read) leaves the job as it is.
@@ -789,6 +807,9 @@ struct Shape<'a> {
     slots: &'a [Option<PageId>],
     /// The selected pages among them, in the order of the display.
     selected: &'a [PageId],
+    /// The selection reaches pages that are not loaded yet: it is not known in full, so nothing
+    /// is done with it until it is.
+    pending: bool,
     writable: bool,
 }
 
@@ -1111,6 +1132,9 @@ fn body(
             Act::Double(page) => out.push(Out::Locate(doc, page)),
             Act::Drag(page) => {
                 let pages = if selection.contains(&page) {
+                    if selection_pending(&ctx, shape.pending, &mut local.hint) {
+                        continue;
+                    }
                     shape.selected.to_vec()
                 } else {
                     select(doc, &[page], SelectMode::Replace, out);
@@ -1726,6 +1750,17 @@ fn keys(
         .or(local.focus_at)
         .map_or(0, |at| at.min(last));
     let here = slots[current];
+    // Alt + arrow up or down: the selection moves by one position. This comes
+    // first: a key with `Alt` held also matches the plain arrow of the walk below.
+    let step = ui.input_mut(|i| {
+        if i.consume_key(Modifiers::ALT, Key::ArrowUp) {
+            Some(-1_isize)
+        } else if i.consume_key(Modifiers::ALT, Key::ArrowDown) {
+            Some(1)
+        } else {
+            None
+        }
+    });
     let page = (cols * 4).max(1);
     let shift = Modifiers::SHIFT;
     let mut target: Option<(usize, bool)> = None;
@@ -1774,18 +1809,9 @@ fn keys(
     if find {
         local.range_focus = true;
     }
-    // Alt + arrow up or down: the selection moves by one position.
-    let step = ui.input_mut(|i| {
-        if i.consume_key(Modifiers::ALT, Key::ArrowUp) {
-            Some(-1_isize)
-        } else if i.consume_key(Modifiers::ALT, Key::ArrowDown) {
-            Some(1)
-        } else {
-            None
-        }
-    });
     if let Some(step) = step
         && shape.writable
+        && !selection_pending(ui.ctx(), shape.pending, &mut local.hint)
         && let Some(first) = shape.selected.first().copied()
         && let Some(position) = shape.reference.iter().position(|id| *id == Some(first))
     {
@@ -1846,6 +1872,7 @@ mod tests {
             reference_part: None,
             slots,
             selected: &[],
+            pending: false,
             writable: true,
         }
     }

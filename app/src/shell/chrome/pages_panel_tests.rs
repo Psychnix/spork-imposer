@@ -34,8 +34,14 @@ fn tiles(h: &Harness<'static, Shell>) -> Vec<String> {
 /// The recording of the large job with the two chunks of the pool the panel asks for: the
 /// fixture holds only windows of 60 pages.
 fn large() -> Recording {
+    large_with(&[0, 1000])
+}
+
+/// The large job with only the chunks of the pool that start at `starts`; the session answers
+/// a request for any other with an error, so that chunk never comes.
+fn large_with(starts: &[u32]) -> Recording {
     let mut rec = recording("large-500-sheets");
-    for start in [0_u32, 1000] {
+    for &start in starts {
         rec.exchanges.push(Exchange {
             request: Request::GetSlice {
                 doc: DocId(1),
@@ -397,4 +403,123 @@ fn a_chain_whose_begin_is_refused_changes_nothing_and_the_refusal_is_reported() 
             .is_some(),
         "the refusal is shown to the user"
     );
+}
+
+/// Page 11 and a page of the second chunk of the pool, which the plain pool does not load: what
+/// "select all" holds in a job of 2,000 pages while only the first chunk is in view.
+fn far_selection() -> Vec<SelectionItem> {
+    vec![
+        SelectionItem::Page { id: nth(11) },
+        SelectionItem::Page { id: nth(1500) },
+    ]
+}
+
+/// The large job as the plain list of its pages: without products there are no parts, so the
+/// panel shows the pool as it is and loads only what is in view. `starts` are the chunks of the
+/// pool the session can deliver.
+fn plain_pool(starts: &[u32]) -> Recording {
+    let mut rec = large_with(starts);
+    rec.exchanges.retain(|exchange| {
+        !matches!(
+            exchange.request,
+            Request::GetSlice {
+                slice: Slice::Products,
+                ..
+            }
+        )
+    });
+    rec
+}
+
+/// The plain pool with the far selection made, the first chunk only in view.
+fn far_selected(rec: Recording) -> (Harness<'static, Shell>, Probe) {
+    let (mut h, probe) = rig_on(rec, Lang::En, Settings::default());
+    open_pages(&mut h);
+    h.run_steps(8);
+    assert!(
+        !pool_requests(&probe)
+            .iter()
+            .any(|(start, _)| *start == 1000),
+        "the second chunk is not wanted before the selection reaches it: {:?}",
+        pool_requests(&probe)
+    );
+    h.get_by_label_contains("Page 11 in the job").click();
+    h.run_steps(2);
+    select(&mut h, &probe, far_selection());
+    h.run_steps(6);
+    (h, probe)
+}
+
+#[test]
+fn a_selection_that_reaches_pages_not_loaded_loads_them_and_the_keys_move_all_of_it() {
+    let (mut h, probe) = far_selected(plain_pool(&[0, 1000]));
+    assert!(
+        pool_requests(&probe)
+            .iter()
+            .any(|(start, _)| *start == 1000),
+        "{:?}",
+        pool_requests(&probe)
+    );
+    probe.clear();
+    h.key_press_modifiers(Modifiers::ALT, Key::ArrowDown);
+    h.run_steps(4);
+    // Page 11 one place on, the far page after it: both moved, in the order of the display. (The
+    // key also gets to the move: `Alt` held does not make it the plain arrow of the walk.)
+    assert_eq!(
+        dispatched(&probe),
+        vec![Command::MovePages {
+            pages: vec![nth(11), nth(1500)],
+            to: 11
+        }]
+    );
+}
+
+#[test]
+fn a_drag_of_the_selection_carries_the_pages_that_were_not_loaded_when_it_was_made() {
+    let (mut h, probe) = far_selected(plain_pool(&[0, 1000]));
+    let third = h.get_by_label_contains("Page 11 in the job").rect();
+    let first = h.get_by_label_contains("Page 1 in the job").rect();
+    probe.clear();
+    h.hover_at(third.center());
+    h.run_steps(2);
+    h.drag_at(third.center());
+    h.run_steps(2);
+    h.hover_at(first.center());
+    h.run_steps(2);
+    h.hover_at(first.left_center() + egui::vec2(6.0, 0.0));
+    h.run_steps(2);
+    h.drop_at(first.left_center() + egui::vec2(6.0, 0.0));
+    h.run_steps(4);
+    assert_eq!(
+        dispatched(&probe),
+        vec![Command::MovePages {
+            pages: vec![nth(11), nth(1500)],
+            to: 0
+        }]
+    );
+}
+
+#[test]
+fn while_pages_of_the_selection_are_not_loaded_nothing_moves_and_the_panel_says_so() {
+    // The second chunk never comes: the selection stays incomplete.
+    let (mut h, probe) = far_selected(plain_pool(&[0]));
+    probe.clear();
+    h.key_press_modifiers(Modifiers::ALT, Key::ArrowDown);
+    h.run_steps(4);
+    assert_eq!(dispatched(&probe), Vec::new());
+    h.get_by_label_contains("not fully loaded yet");
+    // A drag does not start either: it would carry only the pages that are there.
+    let third = h.get_by_label_contains("Page 11 in the job").rect();
+    let first = h.get_by_label_contains("Page 1 in the job").rect();
+    h.hover_at(third.center());
+    h.run_steps(2);
+    h.drag_at(third.center());
+    h.run_steps(2);
+    h.hover_at(first.center());
+    h.run_steps(2);
+    h.hover_at(first.left_center() + egui::vec2(6.0, 0.0));
+    h.run_steps(2);
+    h.drop_at(first.left_center() + egui::vec2(6.0, 0.0));
+    h.run_steps(4);
+    assert_eq!(dispatched(&probe), Vec::new());
 }
