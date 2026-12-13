@@ -26,7 +26,7 @@ use crate::canvas::header;
 use crate::canvas::paint;
 use crate::design::icons::{self, Icon};
 use crate::design::tokens::space;
-use crate::session::{SliceState, SliceStore};
+use crate::session::SliceStore;
 use crate::shell::chrome::{Env, Out, claim_key};
 use crate::texts::Texts;
 
@@ -99,32 +99,6 @@ fn note(ui: &mut Ui, env: &Env<'_>, key: &str) {
     });
 }
 
-/// The open sheets to ask for in this frame: every one the store has (asking for it again costs
-/// nothing), and at most `limit` of those that need a request (not there yet, or out of date and
-/// not under way), in the order of the tree. What is left over comes in a later frame, when the
-/// ones before it are under way, so no open sheet stays without its slice.
-fn sheets_to_ask(
-    store: &SliceStore,
-    open: impl IntoIterator<Item = Slice>,
-    limit: usize,
-) -> Vec<Slice> {
-    let mut budget = limit;
-    let mut asked = Vec::new();
-    for slice in open {
-        let needs_a_request = store
-            .get(&slice)
-            .is_none_or(|e| e.state == SliceState::Stale && !e.in_flight());
-        if needs_a_request {
-            if budget == 0 {
-                continue;
-            }
-            budget -= 1;
-        }
-        asked.push(slice);
-    }
-    asked
-}
-
 /// The panel.
 pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     let Some(doc) = env.active else {
@@ -164,7 +138,7 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     frame::want(
         &ctx,
         doc,
-        sheets_to_ask(store, open_sheets, MAX_OPEN_SHEETS),
+        frame::within_budget(store, open_sheets, MAX_OPEN_SHEETS),
     );
 
     let products = products_of(store);
@@ -602,7 +576,9 @@ fn list(ui: &mut Ui, env: &Env<'_>, cx: &Cx<'_>, local: &mut Local, out: &mut Ve
         && let Some(at) = model::position(cx.rows, node)
     {
         let height = ui.available_height();
-        let top = (at as f32 * ROW_H - (height - ROW_H) / 2.0).max(0.0);
+        // `show_rows` places a row at its height plus the spacing between rows.
+        let stride = ROW_H + ui.spacing().item_spacing.y;
+        let top = (at as f32 * stride - (height - ROW_H) / 2.0).max(0.0);
         area = area.vertical_scroll_offset(top);
         local.reveal = None;
     }
@@ -919,56 +895,5 @@ fn menu(ui: &mut Ui, env: &Env<'_>, cx: &Cx<'_>, row: &Row, local: &mut Local, o
             out,
         );
         frame::command_menu_item(ui, env, "job.delete_layout", "cmd-job-delete-layout", out);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::time::Instant;
-
-    use super::*;
-
-    fn sheet(layout: LayoutId, index: u32) -> Slice {
-        Slice::Sheet { layout, index }
-    }
-
-    #[test]
-    fn open_sheets_beyond_the_limit_are_asked_for_when_the_first_ones_are_under_way() {
-        let layout = LayoutId::from(uuid::Uuid::from_u128(1));
-        let open: Vec<Slice> = (0..40).map(|i| sheet(layout, i)).collect();
-        let mut store = SliceStore::new();
-        // The first frame asks for the first four of them only.
-        let first = sheets_to_ask(&store, open.clone(), 4);
-        assert_eq!(first, open[..4].to_vec());
-        for slice in &first {
-            store.want(slice, Instant::now());
-        }
-        // The next frame skips the four under way and takes the next four, and so on: no sheet
-        // stays without a request, however many are open.
-        let mut seen = first;
-        for _ in 0..9 {
-            let next = sheets_to_ask(&store, open.clone(), 4);
-            for slice in &next {
-                if !seen.contains(slice) {
-                    store.want(slice, Instant::now());
-                    seen.push(slice.clone());
-                }
-            }
-        }
-        assert_eq!(seen.len(), 40);
-    }
-
-    #[test]
-    fn a_loaded_sheet_beyond_the_limit_is_still_wanted_and_does_not_use_up_the_budget() {
-        let layout = LayoutId::from(uuid::Uuid::from_u128(1));
-        let open: Vec<Slice> = (0..6).map(|i| sheet(layout, i)).collect();
-        let mut store = SliceStore::new();
-        // The first three are loaded; the limit is one request.
-        for slice in &open[..3] {
-            store.want(slice, Instant::now());
-            store.apply(slice, Ok((1, SliceData::Issues { issues: Vec::new() })));
-        }
-        let asked = sheets_to_ask(&store, open.clone(), 1);
-        assert_eq!(asked, open[..4].to_vec());
     }
 }

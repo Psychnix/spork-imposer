@@ -12,8 +12,8 @@ use spork_geom::Side;
 use spork_i18n::Lang;
 use spork_model::{EntityPath, LayoutId, PropertyPath};
 use spork_session::{
-    Command, DocId, Recording, Request, SelectMode, SelectionItem, Settings, Slice, SliceData,
-    ViewChange,
+    Command, DocId, Exchange, Recording, Request, Response, SelectMode, SelectionItem, Settings,
+    Slice, SliceData, ViewChange,
 };
 
 use super::settings_tests::{Probe, rig_on, rig_with_data};
@@ -311,6 +311,61 @@ fn the_keys_move_open_close_and_jump_through_the_tree() {
         ),
         "{:?}",
         changes(&probe)
+    );
+}
+
+/// The recording with 500 sheets and a layout for them (the recording has none of its own): the
+/// layout of another job, given the id the sheets belong to, and no parts, so it hangs below
+/// "Shared".
+fn long_job() -> Recording {
+    let mut rec = recording("large-500-sheets");
+    let donor = recording_with_layouts("book-perfect-cover");
+    let (revision, mut layout) = donor
+        .exchanges
+        .iter()
+        .find_map(|e| match &e.result {
+            Ok(Response::Slice {
+                revision,
+                data: SliceData::Layout { layout },
+            }) => Some((*revision, (**layout).clone())),
+            _ => None,
+        })
+        .expect("a layout");
+    layout.id = LayoutId::from(uuid::Uuid::from_u128(0x64));
+    layout.parts.clear();
+    rec.exchanges.push(Exchange {
+        request: Request::GetSlice {
+            doc: DocId(1),
+            slice: Slice::Layout { id: layout.id },
+        },
+        result: Ok(Response::Slice {
+            revision,
+            data: SliceData::Layout {
+                layout: Box::new(layout),
+            },
+        }),
+        events: Vec::new(),
+    });
+    rec
+}
+
+#[test]
+fn end_in_a_long_tree_scrolls_to_the_last_row_and_focuses_it() {
+    // The scroll offset of the reveal has to count the spacing between the rows, as the list
+    // does: with 500 sheets in the tree a row is lost by a few pixels each, and the target would
+    // lie far outside the rows that are drawn.
+    let (mut h, _probe) = on_structure(long_job());
+    focus(&mut h, "Job");
+    press(&mut h, Key::End);
+    h.run_steps(4);
+    let focused: Vec<String> = h
+        .query_all_by_role(Role::TreeItem)
+        .filter(|node| node.accesskit_node().is_focused())
+        .filter_map(|node| node.accesskit_node().label())
+        .collect();
+    assert!(
+        focused.iter().any(|name| name.starts_with("Sheet 500")),
+        "{focused:?}"
     );
 }
 

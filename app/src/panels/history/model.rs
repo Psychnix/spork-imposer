@@ -250,8 +250,11 @@ pub fn items(commands: &[Command]) -> Vec<Item> {
                     }
                 }
                 if last != i {
-                    // Show the field at the place of the last setting.
+                    // The field is one for all of them: the last setting is the one it writes,
+                    // and the settings in between are taken in as well, so that none of them
+                    // gives a field of its own.
                     dropped.push(last);
+                    dropped.extend(repeats.iter().copied().filter(|&r| r != i));
                 }
                 let value = match commands.get(last) {
                     Some(Command::SetProperty { value, .. }) => {
@@ -451,6 +454,13 @@ mod tests {
         set(layout(), "/generator/cell/spine", json!(mm))
     }
 
+    /// The number of fields and of text lines.
+    fn items_of(commands: &[Command]) -> (usize, usize) {
+        let shown = items(commands);
+        let fields = shown.iter().filter(|i| matches!(i, Item::Field(_))).count();
+        (fields, shown.len() - fields)
+    }
+
     fn field(item: &Item) -> &Field {
         match item {
             Item::Field(f) => f,
@@ -514,6 +524,29 @@ mod tests {
         // of the drag does).
         let next = change(&commands, f, &Value::Length(Length::mm(3.0))).unwrap();
         assert_eq!(next, vec![spine("3mm")]);
+    }
+
+    #[test]
+    fn a_property_set_three_times_in_a_step_is_still_one_field() {
+        // A drag keeps every setting in its step: the ones in between are not fields of their
+        // own, and the change leaves one command.
+        let commands = [spine("1mm"), spine("2mm"), spine("3mm")];
+        let items = items(&commands);
+        assert_eq!(items.len(), 1, "{items:?}");
+        let f = field(&items[0]);
+        assert_eq!(f.value, Some(Value::Length(Length::mm(3.0))));
+        let next = change(&commands, f, &Value::Length(Length::mm(4.0))).unwrap();
+        assert_eq!(next, vec![spine("4mm")]);
+        // Four settings with another property in between, which does not touch the spine.
+        let more = [
+            spine("1mm"),
+            set(layout(), "/name", json!("A")),
+            spine("2mm"),
+            spine("3mm"),
+            spine("4mm"),
+        ];
+        let shown = items_of(&more);
+        assert_eq!(shown, (2, 0), "one spine field and one name field");
     }
 
     #[test]

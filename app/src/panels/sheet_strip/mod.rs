@@ -41,9 +41,10 @@ const PAD: f32 = 4.0;
 const HEADER_W: f32 = 132.0;
 /// Height of the line below the thumbnails (number, copies, state).
 const LABEL_H: f32 = 20.0;
-/// The most sheets whose slice is asked for at the same time: the ones in view are few, and
-/// this keeps a very wide window from asking for hundreds.
-const MAX_ASKED: usize = 32;
+/// The most sheets whose slice is asked for for the first time in one frame: the ones in view are
+/// few, and this keeps a very wide window from asking for hundreds at once. The tests make it
+/// small, so that the strip of a test window runs into it.
+const MAX_ASKED: usize = if cfg!(test) { 4 } else { 32 };
 
 /// What the panel keeps between frames, for each document.
 #[derive(Clone, Debug, Default)]
@@ -935,12 +936,10 @@ fn thumbnails(ui: &Ui, env: &Env<'_>, cx: &Cx<'_>, visible: &[Visible], geo: Geo
         let summary = &cx.sheets[shown.index];
         let (front, back) = geo.cells(shown.rect);
         let loaded = sheet_of(store, summary.id);
-        if asked.len() < MAX_ASKED {
-            asked.push(Slice::Sheet {
-                layout: summary.id.layout,
-                index: summary.id.index,
-            });
-        }
+        asked.push(Slice::Sheet {
+            layout: summary.id.layout,
+            index: summary.id.index,
+        });
         let kind = back_of(summary);
         for (cell, side) in [(Some(front), Side::Front), (back, Side::Back)] {
             let Some(cell) = cell else { continue };
@@ -1000,6 +999,9 @@ fn thumbnails(ui: &Ui, env: &Env<'_>, cx: &Cx<'_>, visible: &[Visible], geo: Geo
         })
         .collect();
     let needed = pages::slices_of(surfaces.iter().copied());
+    // Of the sheets in view only the ones that need a request count against the limit, so that a
+    // window that shows more than the limit loads them all over a few frames.
+    let mut asked = frame::within_budget(store, asked, MAX_ASKED);
     asked.extend(needed.iter().cloned());
     frame::want(ctx, cx.doc, asked);
 

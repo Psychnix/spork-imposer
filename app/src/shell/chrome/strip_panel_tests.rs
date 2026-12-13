@@ -273,6 +273,31 @@ fn only_the_sheets_in_view_are_asked_for() {
 }
 
 #[test]
+fn every_sheet_in_view_is_asked_for_even_when_more_are_in_view_than_one_frame_may_ask() {
+    // The limit of requests per frame is 4 in the tests: the sheets in view beyond the first
+    // four have to come in the frames after it, not never.
+    let (mut h, probe) = on_impose(recording("large-500-sheets"));
+    h.run_steps(20);
+    let in_view: Vec<u32> = sheets(&h)
+        .iter()
+        .filter_map(|name| name.strip_prefix("Sheet "))
+        .filter_map(|rest| rest.split(' ').next()?.parse::<u32>().ok())
+        .map(|number| number - 1)
+        .collect();
+    assert!(
+        in_view.len() > 4,
+        "the test needs more sheets in view: {in_view:?}"
+    );
+    let asked = asked(&probe);
+    for index in &in_view {
+        assert!(
+            asked.contains(index),
+            "sheet {index} was not asked for: {asked:?}"
+        );
+    }
+}
+
+#[test]
 fn the_names_and_headers_are_german_in_the_german_interface() {
     let (mut h, _probe) = rig_on(recording("large-500-sheets"), Lang::De, Settings::default());
     let ctx = h.ctx.clone();
