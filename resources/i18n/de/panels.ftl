@@ -1,0 +1,166 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Panels der Kerngruppe (docs/specs/ui/panels-core.md): Quellen, Seiten, Seitenvorschau.
+# Schlüssel: panel-<id>-… (die Titel stehen in ui.ftl).
+
+# --- Quellen (2) ---
+panel-sources-summary =
+    { $sources ->
+        [one] 1 Quelle
+       *[other] { $sources } Quellen
+    } · { $pages ->
+        [one] 1 Seite
+       *[other] { $pages } Seiten
+    }
+panel-sources-summary-missing-one = · { $count } fehlt
+panel-sources-summary-missing-other = · { $count } fehlen
+panel-sources-summary-changed = · { $count } geändert
+panel-sources-empty = Noch keine Quellen. PDF oder Bild hier ablegen oder Quellen hinzufügen.
+panel-sources-add = Quellen hinzufügen
+panel-sources-check = Verknüpfungen prüfen
+panel-sources-col-status = Zustand
+panel-sources-col-file = Datei
+panel-sources-col-kind = Art
+panel-sources-col-pages = Seiten
+panel-sources-col-sizes = Formate
+panel-sources-col-colours = Farben
+panel-sources-col-pdfx = PDF/X
+panel-sources-col-fonts = Schriften
+panel-sources-col-issues = Meldungen
+panel-sources-status-ok = ✓ ok
+panel-sources-status-missing = ✗ fehlt
+panel-sources-status-changed = ↻ geändert
+panel-sources-kind-pdf = PDF
+panel-sources-kind-image = Bild { $format }, { $width } × { $height } px, { $dpi } dpi
+panel-sources-kind-image-fallback = Bild { $format }, { $width } × { $height } px, { $dpi } dpi (Ersatz)
+panel-sources-size-count = { $size } ({ $count })
+panel-sources-colour-cmyk = CMYK
+panel-sources-colour-rgb = RGB
+panel-sources-colour-gray = Grau
+panel-sources-colour-lab = Lab
+panel-sources-colour-devicen = DeviceN
+panel-sources-colour-other = andere
+panel-sources-no-analysis = Wird analysiert …
+panel-sources-unavailable = –
+panel-sources-fonts-unembedded = ⚠ { $count }
+panel-sources-fonts-tooltip = Nicht eingebettet: { $names }
+panel-sources-fonts-ok = ✓
+panel-sources-pdfx-tooltip = Ausgabebedingung: { $condition }
+panel-sources-issues-error = ✗ { $count }
+panel-sources-issues-warning = ⚠ { $count }
+panel-sources-issues-info = • { $count }
+panel-sources-issues-none = –
+panel-sources-tooltip-path = Pfad: { $path }
+panel-sources-tooltip-relative = Relativ: { $path }
+panel-sources-tooltip-size = Größe: { $size }
+panel-sources-row-name = { $file }, { $state }, { $pages } Seiten, { $issues }
+panel-sources-row-issues-none = keine Meldungen
+panel-sources-row-issues-some = { $count } Meldungen
+panel-sources-details = Erweitert
+panel-sources-detail-dpi = Ersatzauflösung
+panel-sources-detail-dpi-hint = 300 dpi, wenn leer
+panel-sources-detail-layers = Ebenen
+panel-sources-detail-repairs = Reparaturen
+panel-sources-detail-encryption = Verschlüsselung
+panel-sources-encrypted-user = Passwort zum Öffnen
+panel-sources-encrypted-owner = Nur Einschränkungen
+panel-sources-encrypted-none = Keine
+panel-sources-menu-show-pages = Seiten zeigen
+panel-sources-menu-relink = Neu verknüpfen …
+panel-sources-menu-reload = Neu laden
+panel-sources-menu-replace = Ersetzen …
+panel-sources-menu-reveal = In Ordner zeigen
+panel-sources-menu-open = In Standard-Anwendung öffnen
+panel-sources-menu-remove = Entfernen
+panel-sources-relink-label = Neue Datei für { $file }
+panel-sources-relink-hint = Pfad der Datei
+panel-sources-relink-apply = Verknüpfen
+panel-sources-relink-cancel = Abbrechen
+panel-sources-password-label = Passwort für { $file }
+panel-sources-password-remember = Im Schlüsselbund merken
+panel-sources-password-apply = Öffnen
+panel-sources-analysing = Analyse läuft
+panel-sources-cancel = Abbrechen
+
+panel-pages-loading = Seiten werden geladen …
+panel-pages-loading-hint = Die Seiten sind noch nicht ganz geladen. Gleich noch einmal versuchen.
+panel-pages-locked = Umordnen geht nur ohne Gruppierung oder nach Teil.
+panel-pages-grid = Raster
+panel-pages-list = Liste
+panel-pages-size = Vorschaugröße
+panel-pages-group = Gruppierung
+panel-pages-group-none = Keine
+panel-pages-group-part = Nach Teil
+panel-pages-group-source = Nach Quelle
+panel-pages-group-format = Nach Format
+panel-pages-filter = Filter
+panel-pages-filter-all = Alle
+panel-pages-filter-unused = Ungenutzt
+panel-pages-filter-findings = Mit Prüfmeldung
+panel-pages-filter-source = Quelle
+panel-pages-filter-format = Format
+panel-pages-filter-empty = Keine Seiten für diesen Filter.
+panel-pages-filter-reset = Filter zurücksetzen
+panel-pages-empty = Noch keine Seiten. PDF hier ablegen oder Seiten hinzufügen.
+panel-pages-range = Bereich
+panel-pages-range-hint = Bereich, z. B. 1-8, gerade, 1, n
+panel-pages-range-count = { $count } Seiten
+panel-pages-range-error = Stelle { $from }–{ $to }: { $message }
+panel-pages-cancel = Abbrechen
+panel-pages-drag = { $count } Seiten
+panel-pages-group-title-one = { $name } · { $count } Seite
+panel-pages-group-title-other = { $name } · { $count } Seiten
+panel-pages-group-no-part = Ohne Teil
+panel-pages-group-no-file = Vakat und Platzhalter
+panel-pages-group-no-format = Format unbekannt
+panel-pages-tile-source = { $file } · S. { $page }
+panel-pages-tile-blank = Vakat
+panel-pages-tile-placeholder = Platzhalter { $size }
+panel-pages-tile-name-loading = Seite { $number } im Auftrag, wird geladen
+panel-pages-tile-name-content = Seite { $number } im Auftrag, Quellseite { $page } aus { $file }
+panel-pages-tile-name-blank = Seite { $number } im Auftrag, Vakat
+panel-pages-tile-name-placeholder = Seite { $number } im Auftrag, Platzhalter
+panel-pages-tile-finding-error = , Fehler: { $text }
+panel-pages-tile-finding-warning = , Warnung: { $text }
+panel-pages-tile-finding-info = , Hinweis: { $text }
+panel-pages-badge-blank = Vakat
+panel-pages-badge-placeholder = Platzhalter
+panel-pages-badge-no-bleed = kein Anschnitt
+panel-pages-badge-bleed-generated = Anschnitt erzeugt
+panel-pages-badge-rotated = gedreht
+panel-pages-badge-mirrored = gespiegelt
+panel-pages-badge-scaled = skaliert
+panel-pages-badge-spread-half = Doppelseitenhälfte
+panel-pages-badge-copies = { $count } Kopien
+panel-pages-badge-not-output = nicht ausgeben
+panel-pages-badge-unused = ungenutzt
+panel-pages-menu-show = Seite zeigen
+panel-pages-menu-select = Auswählen
+panel-pages-menu-move-to = Verschieben nach …
+panel-pages-select-even = Gerade Seiten
+panel-pages-select-odd = Ungerade Seiten
+panel-pages-select-first-half = Erste Hälfte
+panel-pages-select-second-half = Zweite Hälfte
+panel-pages-select-ends = Erste und letzte Seite
+panel-pages-select-every = Jede … Seite
+panel-pages-select-go = Auswählen
+panel-pages-move-to = Zielposition
+panel-pages-move-to-field = Zielposition (1–{ $count })
+panel-pages-move-to-go = Verschieben
+
+# Seitenvorschau (Spec panels-core.md 3.9)
+panel-preview-empty = Seite wählen, um sie hier zu sehen.
+panel-preview-loading = Die Seite wird geladen …
+panel-preview-gone = Die Seite gehört nicht mehr zum Auftrag.
+panel-preview-no-image = Seitenbild nicht verfügbar
+panel-preview-name = Seite { $number }, { $format }
+panel-preview-name-blank = Vakat { $number }
+panel-preview-name-placeholder = Platzhalter { $number }, { $format }
+panel-preview-name-empty-slot = Leerer Nutzen, { $format }
+panel-preview-box-media = MediaBox
+panel-preview-box-crop = CropBox
+panel-preview-box-bleed = BleedBox
+panel-preview-box-trim = TrimBox
+panel-preview-box-content = Inhaltsbereich
+panel-preview-box-size = { $box }: { $size }
+panel-preview-box-not-set = Die Datei legt diese Box nicht fest.
+panel-preview-open-inspector = Doppelklick: Seitenrahmen im Inspector

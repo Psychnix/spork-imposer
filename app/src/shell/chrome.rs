@@ -41,6 +41,7 @@ use crate::commands::palette_ui::{Event, Palette};
 use crate::commands::registry::{self, CommandSpec};
 use crate::design::tokens::{chrome, space};
 use crate::design::{self, Tokens};
+use crate::panels::frame::{self, Thumbs};
 use crate::panels::{PanelId, settings};
 use crate::session::{Connection, Notice, State, TaskStatus};
 use crate::texts::Texts;
@@ -58,6 +59,10 @@ pub enum Out {
     Request(Box<Request>),
     /// Send a request of a gesture: when the session refuses it, the gesture is told.
     Tracked(Box<canvas::gestures::Tracked>),
+    /// Send requests that belong together, the first of them a `begin_tx`: the others go out
+    /// when the session has accepted it, and are dropped when it refused (a refused begin would
+    /// let them change the job outside of the transaction). The refusal is reported.
+    Chain(Vec<Request>),
     /// Change what an option of a tool holds in the window of the active document.
     Window(canvas::Edit),
     /// Show the sheet a page is placed on: asks the session where it is (`locate_pages`) and
@@ -174,6 +179,10 @@ pub struct Env<'a> {
     pub native_menu: bool,
     /// The hot folder service: `None` when none is set up.
     pub hotfolder: Option<bool>,
+    /// Where the page images come from (the thumbnails of the panels need it).
+    pub render: &'a Render,
+    /// The thumbnails of the panels.
+    pub thumbs: &'a Thumbs,
 }
 
 /// What the shell and the menu bar of the system exchange (the bar itself is outside the shell:
@@ -415,6 +424,8 @@ pub struct Shell {
     view_states: ViewStates,
     /// The tile service of the application: workers and disk cache.
     render: Render,
+    /// The tile service of the panels.
+    thumbs: Thumbs,
     /// Colours of the overlays.
     colours: Colours,
     custom_title: bool,
@@ -481,6 +492,7 @@ impl Shell {
                 backend: None,
                 cache_dir: std::env::temp_dir().join("spork-imposer"),
             },
+            thumbs: Thumbs::default(),
             colours: Colours::default(),
             custom_title: os != Os::Mac,
             native: NativeBar::default(),
@@ -654,7 +666,7 @@ impl Shell {
         self.follow_settings();
         self.follow_documents();
         self.retire_hidden_gestures();
-        self.want_slices();
+        self.want_slices(&ctx);
         self.follow_tasks();
         self.follow_notices();
         self.follow_workspace_notes();
@@ -712,6 +724,8 @@ impl Shell {
                 custom_title: self.custom_title,
                 native_menu: self.native.on,
                 hotfolder: self.hotfolder,
+                render: &self.render,
+                thumbs: &self.thumbs,
             };
             if self.native.on && self.native.focus.is_none() {
                 self.native.publish(titlebar::native_menus(&env));
@@ -878,12 +892,16 @@ impl Shell {
     }
 
     /// The frame shows the history (undo), the active layout, the findings and the figures.
-    fn want_slices(&mut self) {
+    fn want_slices(&mut self, ctx: &Context) {
         let Some(doc) = self.active else { return };
         for slice in Facts::slices_needed(self.connection.state(), doc) {
             self.connection.want(doc, &slice);
         }
         for slice in [Slice::Issues, Slice::Stats, Slice::Sources] {
+            self.connection.want(doc, &slice);
+        }
+        // What the panels asked for while they were drawn.
+        for slice in frame::take_wanted(ctx, doc) {
             self.connection.want(doc, &slice);
         }
         self.want_canvas_slices(doc);
@@ -1109,6 +1127,24 @@ impl Shell {
             });
     }
 
+    /// Sends the first of `requests`, a `begin_tx`, and the others once the session has accepted
+    /// it. A refusal drops them and is reported like the refusal of any other request.
+    fn send_chain(&mut self, mut requests: Vec<Request>) {
+        if requests.is_empty() {
+            return;
+        }
+        let first = requests.remove(0);
+        self.connection
+            .request(first, move |state, result| match result {
+                Ok(_) => {
+                    for request in requests {
+                        state.follow_with(request);
+                    }
+                }
+                Err(error) => state.report(error),
+            });
+    }
+
     /// Takes the answers in for the gestures of dropped canvases and sends what they held back;
     /// a gesture that has nothing left to wait for is forgotten.
     fn settle_retired(&mut self) {
@@ -1142,6 +1178,7 @@ impl Shell {
                 self.connection.send(*request);
             }
             Out::Tracked(tracked) => self.send_tracked(*tracked),
+            Out::Chain(requests) => self.send_chain(requests),
             Out::Window(edit) => {
                 if let Some(doc) = self.active {
                     self.canvas_of(doc).edit(edit);
@@ -1349,7 +1386,11 @@ impl Shell {
             doc: self.active,
             view: self.active.and_then(|d| state.view(d)),
             settings: &state.settings,
-            focus: self.focus,
+            focus: if frame::pages_focused(ctx) {
+                Focus::Pages
+            } else {
+                self.focus
+            },
             workspaces: &entries,
         };
         match dispatch::run(call, &view_ctx, facts) {
@@ -1880,6 +1921,8 @@ mod canvas_tests;
 #[cfg(test)]
 mod card_tests;
 #[cfg(test)]
+mod core_panel_tests;
+#[cfg(test)]
 mod dimension_tests;
 #[cfg(test)]
 mod dock_tests;
@@ -1889,6 +1932,10 @@ mod drop_tests;
 mod gesture_tests;
 #[cfg(test)]
 mod menu_tests;
+#[cfg(test)]
+mod pages_panel_tests;
+#[cfg(test)]
+mod preview_panel_tests;
 #[cfg(test)]
 mod read_only_tests;
 #[cfg(test)]

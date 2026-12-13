@@ -1,0 +1,166 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Panels of the core group (docs/specs/ui/panels-core.md): Sources, Pages, Page preview.
+# Keys: panel-<id>-… (the titles are in ui.ftl).
+
+# --- Sources (2) ---
+panel-sources-summary =
+    { $sources ->
+        [one] 1 source
+       *[other] { $sources } sources
+    } · { $pages ->
+        [one] 1 page
+       *[other] { $pages } pages
+    }
+panel-sources-summary-missing-one = · { $count } missing
+panel-sources-summary-missing-other = · { $count } missing
+panel-sources-summary-changed = · { $count } changed
+panel-sources-empty = No sources yet. Drop a PDF or an image here or add sources.
+panel-sources-add = Add sources
+panel-sources-check = Check links
+panel-sources-col-status = State
+panel-sources-col-file = File
+panel-sources-col-kind = Kind
+panel-sources-col-pages = Pages
+panel-sources-col-sizes = Sizes
+panel-sources-col-colours = Colours
+panel-sources-col-pdfx = PDF/X
+panel-sources-col-fonts = Fonts
+panel-sources-col-issues = Findings
+panel-sources-status-ok = ✓ ok
+panel-sources-status-missing = ✗ missing
+panel-sources-status-changed = ↻ changed
+panel-sources-kind-pdf = PDF
+panel-sources-kind-image = Image { $format }, { $width } × { $height } px, { $dpi } dpi
+panel-sources-kind-image-fallback = Image { $format }, { $width } × { $height } px, { $dpi } dpi (fallback)
+panel-sources-size-count = { $size } ({ $count })
+panel-sources-colour-cmyk = CMYK
+panel-sources-colour-rgb = RGB
+panel-sources-colour-gray = Gray
+panel-sources-colour-lab = Lab
+panel-sources-colour-devicen = DeviceN
+panel-sources-colour-other = other
+panel-sources-no-analysis = Analysing …
+panel-sources-unavailable = –
+panel-sources-fonts-unembedded = ⚠ { $count }
+panel-sources-fonts-tooltip = Not embedded: { $names }
+panel-sources-fonts-ok = ✓
+panel-sources-pdfx-tooltip = Output condition: { $condition }
+panel-sources-issues-error = ✗ { $count }
+panel-sources-issues-warning = ⚠ { $count }
+panel-sources-issues-info = • { $count }
+panel-sources-issues-none = –
+panel-sources-tooltip-path = Path: { $path }
+panel-sources-tooltip-relative = Relative: { $path }
+panel-sources-tooltip-size = Size: { $size }
+panel-sources-row-name = { $file }, { $state }, { $pages } pages, { $issues }
+panel-sources-row-issues-none = no findings
+panel-sources-row-issues-some = { $count } findings
+panel-sources-details = Advanced
+panel-sources-detail-dpi = Fallback resolution
+panel-sources-detail-dpi-hint = 300 dpi when empty
+panel-sources-detail-layers = Layers
+panel-sources-detail-repairs = Repairs
+panel-sources-detail-encryption = Encryption
+panel-sources-encrypted-user = Password to open
+panel-sources-encrypted-owner = Restrictions only
+panel-sources-encrypted-none = None
+panel-sources-menu-show-pages = Show pages
+panel-sources-menu-relink = Relink …
+panel-sources-menu-reload = Reload
+panel-sources-menu-replace = Replace …
+panel-sources-menu-reveal = Show in folder
+panel-sources-menu-open = Open in default application
+panel-sources-menu-remove = Remove
+panel-sources-relink-label = New file for { $file }
+panel-sources-relink-hint = Path of the file
+panel-sources-relink-apply = Relink
+panel-sources-relink-cancel = Cancel
+panel-sources-password-label = Password for { $file }
+panel-sources-password-remember = Remember in the key store
+panel-sources-password-apply = Open
+panel-sources-analysing = Analysis running
+panel-sources-cancel = Cancel
+
+panel-pages-loading = Loading pages …
+panel-pages-loading-hint = The pages are not fully loaded yet. Try again in a moment.
+panel-pages-locked = Pages can only be reordered without grouping or grouped by part.
+panel-pages-grid = Grid
+panel-pages-list = List
+panel-pages-size = Preview size
+panel-pages-group = Group by
+panel-pages-group-none = None
+panel-pages-group-part = By part
+panel-pages-group-source = By source
+panel-pages-group-format = By format
+panel-pages-filter = Filter
+panel-pages-filter-all = All
+panel-pages-filter-unused = Unused
+panel-pages-filter-findings = With findings
+panel-pages-filter-source = Source
+panel-pages-filter-format = Format
+panel-pages-filter-empty = No pages for this filter.
+panel-pages-filter-reset = Reset filter
+panel-pages-empty = No pages yet. Drop a PDF here or add pages.
+panel-pages-range = Range
+panel-pages-range-hint = Range, e.g. 1-8, even, 1, n
+panel-pages-range-count = { $count } pages
+panel-pages-range-error = At { $from }–{ $to }: { $message }
+panel-pages-cancel = Cancel
+panel-pages-drag = { $count } pages
+panel-pages-group-title-one = { $name } · { $count } page
+panel-pages-group-title-other = { $name } · { $count } pages
+panel-pages-group-no-part = No part
+panel-pages-group-no-file = Blank pages and placeholders
+panel-pages-group-no-format = Format unknown
+panel-pages-tile-source = { $file } · p. { $page }
+panel-pages-tile-blank = Blank
+panel-pages-tile-placeholder = Placeholder { $size }
+panel-pages-tile-name-loading = Page { $number } in the job, loading
+panel-pages-tile-name-content = Page { $number } in the job, source page { $page } from { $file }
+panel-pages-tile-name-blank = Page { $number } in the job, blank
+panel-pages-tile-name-placeholder = Page { $number } in the job, placeholder
+panel-pages-tile-finding-error = , error: { $text }
+panel-pages-tile-finding-warning = , warning: { $text }
+panel-pages-tile-finding-info = , note: { $text }
+panel-pages-badge-blank = blank
+panel-pages-badge-placeholder = placeholder
+panel-pages-badge-no-bleed = no bleed
+panel-pages-badge-bleed-generated = bleed generated
+panel-pages-badge-rotated = rotated
+panel-pages-badge-mirrored = mirrored
+panel-pages-badge-scaled = scaled
+panel-pages-badge-spread-half = spread half
+panel-pages-badge-copies = { $count } copies
+panel-pages-badge-not-output = not output
+panel-pages-badge-unused = unused
+panel-pages-menu-show = Show page
+panel-pages-menu-select = Select
+panel-pages-menu-move-to = Move to …
+panel-pages-select-even = Even pages
+panel-pages-select-odd = Odd pages
+panel-pages-select-first-half = First half
+panel-pages-select-second-half = Second half
+panel-pages-select-ends = First and last page
+panel-pages-select-every = Every … page
+panel-pages-select-go = Select
+panel-pages-move-to = Target position
+panel-pages-move-to-field = Target position (1–{ $count })
+panel-pages-move-to-go = Move
+
+# Page preview (spec panels-core.md 3.9)
+panel-preview-empty = Select a page to see it here.
+panel-preview-loading = Loading the page …
+panel-preview-gone = The page is no longer in the job.
+panel-preview-no-image = Page image unavailable
+panel-preview-name = Page { $number }, { $format }
+panel-preview-name-blank = Blank page { $number }
+panel-preview-name-placeholder = Placeholder page { $number }, { $format }
+panel-preview-name-empty-slot = Empty slot, { $format }
+panel-preview-box-media = MediaBox
+panel-preview-box-crop = CropBox
+panel-preview-box-bleed = BleedBox
+panel-preview-box-trim = TrimBox
+panel-preview-box-content = Content area
+panel-preview-box-size = { $box }: { $size }
+panel-preview-box-not-set = The file does not define this box.
+panel-preview-open-inspector = Double-click: page boxes in the Inspector

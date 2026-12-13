@@ -30,21 +30,28 @@ fn framed(lang: Lang) -> Shell {
 
 /// The popout of a panel of the impose workspace.
 fn popout(shell: &mut Shell, panel: PanelId) -> Key {
-    let workspace = shell
-        .workspaces_mut()
-        .get_mut("impose")
-        .expect("the workspace");
+    popout_of(shell, "impose", panel)
+}
+
+/// The popout of a panel of the workspace `id`.
+pub(super) fn popout_of(shell: &mut Shell, id: &str, panel: PanelId) -> Key {
+    let workspace = shell.workspaces_mut().get_mut(id).expect("the workspace");
     dock::apply(workspace, DockAction::Popout(panel));
     Key::Popout {
-        workspace: "impose".to_owned(),
+        workspace: id.to_owned(),
         panel,
     }
 }
 
 /// The window of `key` in a harness of its own.
 fn window(shell: Shell, key: Key) -> Harness<'static, Shell> {
+    window_of(shell, key, vec2(520.0, 420.0))
+}
+
+/// The window of `key` in a harness of its own, `size` large.
+pub(super) fn window_of(shell: Shell, key: Key, size: egui::Vec2) -> Harness<'static, Shell> {
     let mut h = Harness::builder()
-        .with_size(vec2(520.0, 420.0))
+        .with_size(size)
         .with_context_setup(design::fonts::install)
         .build_ui_state(
             move |ui, shell: &mut Shell| shell.window_ui(ui, &key),

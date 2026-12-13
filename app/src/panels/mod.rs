@@ -4,8 +4,12 @@
 //! them ([`registry`]); the tasks panel and the settings page belong to M7, the others come with M9, M10 and M12 and
 //! show a note until then.
 
+pub mod frame;
+pub mod page_preview;
+pub mod pages;
 pub mod registry;
 pub mod settings;
+pub mod sources;
 pub mod tasks;
 
 pub use registry::{ALL, PanelId, Zone};

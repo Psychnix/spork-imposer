@@ -196,7 +196,14 @@ impl PanelId {
     /// builds them (M9, M10, M12).
     #[must_use]
     pub fn implemented(self) -> bool {
-        matches!(self, PanelId::Tasks | PanelId::Settings)
+        matches!(
+            self,
+            PanelId::Tasks
+                | PanelId::Settings
+                | PanelId::Sources
+                | PanelId::Pages
+                | PanelId::PagePreview
+        )
     }
 }
 
