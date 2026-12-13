@@ -63,6 +63,16 @@ struct Local {
     /// A span with `Shift` that reaches pages that are not loaded yet: it selects them all when
     /// they have arrived.
     span: Option<PendingSpan>,
+    /// A selection by numbers (a preset, the range field) that waits for pages that are not
+    /// loaded yet.
+    pick: Option<PendingPick>,
+    /// A move with the keys to a page that is not loaded yet.
+    go: Option<PendingGo>,
+    /// The position of the page with the focus when it was last seen: all there is of it when its
+    /// chunk is not loaded any more.
+    focus_at: Option<usize>,
+    /// A position the next frame scrolls to, for a page that is not loaded yet.
+    reveal_at: Option<usize>,
     /// The page with the keyboard focus.
     focus: Option<PageId>,
     /// The page with `focus` takes the focus in the next frame it is drawn.
@@ -94,6 +104,10 @@ impl Default for Local {
             anchor: None,
             anchor_at: None,
             span: None,
+            pick: None,
+            go: None,
+            focus_at: None,
+            reveal_at: None,
             focus: None,
             refocus: false,
             reveal: None,
@@ -115,6 +129,33 @@ struct PendingSpan {
     last: usize,
     /// What the positions mean: they hold only while the display stays as it was.
     view: (Grouping, Filter, String),
+}
+
+/// A selection by numbers waiting for the pages that are not loaded yet.
+#[derive(Clone, Debug)]
+struct PendingPick {
+    numbers: Vec<u32>,
+    mode: SelectMode,
+    view: (Grouping, Filter, String),
+}
+
+/// A move with the keys to a position whose page is not loaded yet.
+#[derive(Clone, Debug)]
+struct PendingGo {
+    /// The position in the display.
+    at: usize,
+    /// With `Shift`: the span from the anchor reaches it.
+    extend: bool,
+    /// The page the move started on: where a span starts when there is no anchor.
+    from: Option<PageId>,
+    view: (Grouping, Filter, String),
+}
+
+/// Whatever waits for pages is dropped when the user selects or moves in another way.
+fn settle(local: &mut Local) {
+    local.span = None;
+    local.pick = None;
+    local.go = None;
 }
 
 fn view_key(grouping: Grouping, local: &Local) -> (Grouping, Filter, String) {
@@ -174,6 +215,9 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     if let Some(span) = &local.span {
         wanted.extend(model::chunk_slices(span.first, span.last, model.total));
     }
+    if let Some(go) = &local.go {
+        wanted.extend(model::chunk_slices(go.at, go.at, model.total));
+    }
     frame::want(&ctx, doc, wanted);
 
     let selection: HashSet<PageId> = env
@@ -199,8 +243,11 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
         u32::try_from(reference.len()).unwrap_or(u32::MAX),
     );
 
+    resolve_pick(doc, &reference, grouping, &mut local, out);
     header(ui, env, &model, grouping, &mut local, out);
-    range_row(ui, env, doc, &reference, &reading, &mut local, out);
+    range_row(
+        ui, env, doc, grouping, &reference, &reading, &mut local, out,
+    );
 
     let groups = model.groups(grouping, local.filter);
     let shown: Vec<&Group> = groups
@@ -216,6 +263,10 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
         .flat_map(|group| group.items.iter().map(|item| item.id))
         .collect();
     resolve_span(doc, &slots, grouping, &mut local, out);
+    resolve_go(doc, &slots, grouping, &mut local, out);
+    if let Some(at) = local.focus.and_then(|id| position_of(&slots, id)) {
+        local.focus_at = Some(at);
+    }
     let selected_in_order: Vec<PageId> = order
         .iter()
         .copied()
@@ -266,7 +317,6 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
             grouping,
             reference: &reference,
             reference_part,
-            order: &order,
             slots: &slots,
             selected: &selected_in_order,
             writable,
@@ -453,10 +503,12 @@ fn format_text(env: &Env<'_>, format: model::Format) -> String {
 
 // --- range field ----------------------------------------------------------------------------
 
+#[allow(clippy::too_many_arguments)]
 fn range_row(
     ui: &mut Ui,
     env: &Env<'_>,
     doc: DocId,
+    grouping: Grouping,
     reference: &[Option<PageId>],
     reading: &Reading,
     local: &mut Local,
@@ -489,7 +541,7 @@ fn range_row(
                 SelectMode::Replace
             };
             if let Reading::Numbers(numbers) = reading {
-                select_numbers(doc, reference, numbers, mode, out);
+                pick_numbers(doc, reference, numbers, mode, grouping, local, out);
             }
         }
     });
@@ -505,6 +557,61 @@ fn range_row(
                 ],
             ),
         );
+    }
+}
+
+/// Selects the pages at `numbers` (positions in `reference` from 1), in that order. When some of
+/// the pages are not loaded yet, nothing is selected before they are: the selection waits for
+/// them, so that it holds all of its pages or none.
+fn pick_numbers(
+    doc: DocId,
+    reference: &[Option<PageId>],
+    numbers: &[u32],
+    mode: SelectMode,
+    grouping: Grouping,
+    local: &mut Local,
+    out: &mut Vec<Out>,
+) {
+    settle(local);
+    if all_loaded(reference, numbers) {
+        select_numbers(doc, reference, numbers, mode, out);
+    } else {
+        local.pick = Some(PendingPick {
+            numbers: numbers.to_vec(),
+            mode,
+            view: view_key(grouping, local),
+        });
+    }
+}
+
+/// Whether the page of every number is there; a number without a position has no page to wait
+/// for.
+fn all_loaded(reference: &[Option<PageId>], numbers: &[u32]) -> bool {
+    numbers.iter().all(|&number| {
+        (number as usize)
+            .checked_sub(1)
+            .and_then(|at| reference.get(at))
+            .is_none_or(Option::is_some)
+    })
+}
+
+/// Takes in a selection that waited for pages, once they are all there; drops it when the display
+/// is not the one it was made for.
+fn resolve_pick(
+    doc: DocId,
+    reference: &[Option<PageId>],
+    grouping: Grouping,
+    local: &mut Local,
+    out: &mut Vec<Out>,
+) {
+    let Some(pending) = local.pick.clone() else {
+        return;
+    };
+    if pending.view != view_key(grouping, local) {
+        local.pick = None;
+    } else if all_loaded(reference, &pending.numbers) {
+        local.pick = None;
+        select_numbers(doc, reference, &pending.numbers, pending.mode, out);
     }
 }
 
@@ -673,8 +780,6 @@ struct Shape<'a> {
     grouping: Grouping,
     reference: &'a [Option<PageId>],
     reference_part: Option<PartId>,
-    /// All pages shown that are loaded, in the order of the display.
-    order: &'a [PageId],
     /// All positions of the display: the page, or `None` where it is not loaded.
     slots: &'a [Option<PageId>],
     /// The selected pages among them, in the order of the display.
@@ -732,6 +837,17 @@ fn body(
             {
                 let at = geometry.tile_rect(g, k).translate(origin.to_vec2());
                 ui.scroll_to_rect(at, centre.then_some(Align::Center));
+            }
+            // A page that is not loaded yet: its place is there all the same.
+            if let Some(mut at) = local.reveal_at.take() {
+                for (g, len) in lens.iter().enumerate() {
+                    if at < *len {
+                        let rect = geometry.tile_rect(g, at).translate(origin.to_vec2());
+                        ui.scroll_to_rect(rect, None);
+                        break;
+                    }
+                    at -= len;
+                }
             }
 
             // Which tiles are in view, and their pictures.
@@ -995,15 +1111,15 @@ fn body(
                     select(doc, &[page], SelectMode::Replace, out);
                     vec![page]
                 };
-                local.span = None;
-                set_anchor(local, shape, page);
+                settle(local);
+                set_anchor(local, shape.slots, page);
                 frame::start_drag(&ctx, DragPayload::Pages(pages));
             }
             Act::Secondary(page) => {
                 if !selection.contains(&page) {
-                    local.span = None;
+                    settle(local);
                     select(doc, &[page], SelectMode::Replace, out);
-                    set_anchor(local, shape, page);
+                    set_anchor(local, shape.slots, page);
                 }
                 local.focus = Some(page);
             }
@@ -1282,29 +1398,29 @@ fn click(
     let _ = selection;
     local.focus = Some(page);
     if modifiers.command {
-        local.span = None;
+        settle(local);
         select(doc, &[page], SelectMode::Toggle, out);
-        set_anchor(local, shape, page);
+        set_anchor(local, shape.slots, page);
     } else if modifiers.shift {
         let from = local
             .anchor
             .or(shape.selected.first().copied())
             .unwrap_or(page);
-        extend(doc, shape, from, page, local, out);
+        extend(doc, shape.slots, shape.grouping, from, page, local, out);
         if local.anchor.is_none() {
-            set_anchor(local, shape, from);
+            set_anchor(local, shape.slots, from);
         }
     } else {
-        local.span = None;
+        settle(local);
         select(doc, &[page], SelectMode::Replace, out);
-        set_anchor(local, shape, page);
+        set_anchor(local, shape.slots, page);
     }
 }
 
 /// The page where a span with `Shift` starts.
-fn set_anchor(local: &mut Local, shape: &Shape<'_>, page: PageId) {
+fn set_anchor(local: &mut Local, slots: &[Option<PageId>], page: PageId) {
     local.anchor = Some(page);
-    local.anchor_at = position_of(shape.slots, page);
+    local.anchor_at = position_of(slots, page);
 }
 
 fn position_of(slots: &[Option<PageId>], page: PageId) -> Option<usize> {
@@ -1316,29 +1432,29 @@ fn position_of(slots: &[Option<PageId>], page: PageId) -> Option<usize> {
 /// them or none.
 fn extend(
     doc: DocId,
-    shape: &Shape<'_>,
+    slots: &[Option<PageId>],
+    grouping: Grouping,
     from: PageId,
     to: PageId,
     local: &mut Local,
     out: &mut Vec<Out>,
 ) {
+    settle(local);
     let from_at =
-        position_of(shape.slots, from).or(local.anchor_at.filter(|_| local.anchor == Some(from)));
-    let (Some(from_at), Some(to_at)) = (from_at, position_of(shape.slots, to)) else {
-        local.span = None;
+        position_of(slots, from).or(local.anchor_at.filter(|_| local.anchor == Some(from)));
+    let (Some(from_at), Some(to_at)) = (from_at, position_of(slots, to)) else {
         select(doc, &[to], SelectMode::Replace, out);
         return;
     };
-    match model::span_between(shape.slots, from_at, to_at) {
+    match model::span_between(slots, from_at, to_at) {
         Span::Pages(pages) => {
-            local.span = None;
             select(doc, &pages, SelectMode::Replace, out);
         }
         Span::Loading { first, last } => {
             local.span = Some(PendingSpan {
                 first,
                 last,
-                view: view_key(shape.grouping, local),
+                view: view_key(grouping, local),
             });
         }
     }
@@ -1392,7 +1508,15 @@ fn menu(
                     &text,
                     u32::try_from(shape.reference.len()).unwrap_or(u32::MAX),
                 ) {
-                    select_numbers(doc, shape.reference, &numbers, SelectMode::Replace, out);
+                    pick_numbers(
+                        doc,
+                        shape.reference,
+                        &numbers,
+                        SelectMode::Replace,
+                        shape.grouping,
+                        local,
+                        out,
+                    );
                 }
                 ui.close();
             }
@@ -1445,7 +1569,15 @@ fn menu(
                     &text,
                     u32::try_from(shape.reference.len()).unwrap_or(u32::MAX),
                 ) {
-                    select_numbers(doc, shape.reference, &numbers, SelectMode::Replace, out);
+                    pick_numbers(
+                        doc,
+                        shape.reference,
+                        &numbers,
+                        SelectMode::Replace,
+                        shape.grouping,
+                        local,
+                        out,
+                    );
                 }
                 ui.close();
             }
@@ -1475,6 +1607,94 @@ fn menu(
     }
 }
 
+/// Moves the focus to the position `to` of the display. When the page there is not loaded, the
+/// panel scrolls to the position and goes on when the page has arrived; with `Shift` the span
+/// from the anchor reaches it then.
+fn go_to(
+    doc: DocId,
+    shape: &Shape<'_>,
+    to: usize,
+    from: Option<PageId>,
+    extend_span: bool,
+    local: &mut Local,
+    out: &mut Vec<Out>,
+) {
+    match shape.slots.get(to).copied().flatten() {
+        Some(page) => {
+            local.go = None;
+            arrive(
+                doc,
+                shape.slots,
+                shape.grouping,
+                page,
+                from,
+                extend_span,
+                local,
+                out,
+            );
+        }
+        None => {
+            settle(local);
+            local.go = Some(PendingGo {
+                at: to,
+                extend: extend_span,
+                from,
+                view: view_key(shape.grouping, local),
+            });
+            local.reveal_at = Some(to);
+        }
+    }
+}
+
+/// The focus is on `page`, and with `Shift` the span from the anchor (or from `from`) reaches it.
+#[allow(clippy::too_many_arguments)]
+fn arrive(
+    doc: DocId,
+    slots: &[Option<PageId>],
+    grouping: Grouping,
+    page: PageId,
+    from: Option<PageId>,
+    extend_span: bool,
+    local: &mut Local,
+    out: &mut Vec<Out>,
+) {
+    local.focus = Some(page);
+    local.focus_at = position_of(slots, page);
+    local.refocus = true;
+    local.reveal = Some((page, false));
+    match local.anchor.or(from) {
+        Some(start) if extend_span => {
+            extend(doc, slots, grouping, start, page, local, out);
+            if local.anchor.is_none() {
+                set_anchor(local, slots, start);
+            }
+        }
+        _ => settle(local),
+    }
+}
+
+/// Goes on with a move to a page that was not loaded, once it is; drops it when the display is
+/// not the one it was made for.
+fn resolve_go(
+    doc: DocId,
+    slots: &[Option<PageId>],
+    grouping: Grouping,
+    local: &mut Local,
+    out: &mut Vec<Out>,
+) {
+    let Some(go) = local.go.clone() else {
+        return;
+    };
+    if go.view != view_key(grouping, local) || go.at >= slots.len() {
+        local.go = None;
+        return;
+    }
+    if let Some(page) = slots[go.at] {
+        local.go = None;
+        arrive(doc, slots, grouping, page, go.from, go.extend, local, out);
+    }
+}
+
 /// The keys of the tiles (spec 3.7): arrows move the focus, `Shift` extends the selection,
 /// `Space` toggles, `Alt`+arrows move the selection, `Ctrl+F` goes to the range field. `Ctrl+A`
 /// and `Del` are the commands of the shell, which it applies to pages while this panel has the
@@ -1490,15 +1710,17 @@ fn keys(
     local: &mut Local,
     out: &mut Vec<Out>,
 ) {
-    let order = shape.order;
-    if order.is_empty() {
+    let slots = shape.slots;
+    if slots.is_empty() {
         return;
     }
+    let last = slots.len() - 1;
     let current = local
         .focus
-        .and_then(|id| order.iter().position(|p| *p == id))
-        .unwrap_or(0);
-    let last = order.len() - 1;
+        .and_then(|id| position_of(slots, id))
+        .or(local.focus_at)
+        .map_or(0, |at| at.min(last));
+    let here = slots[current];
     let page = (cols * 4).max(1);
     let shift = Modifiers::SHIFT;
     let mut target: Option<(usize, bool)> = None;
@@ -1527,19 +1749,7 @@ fn keys(
         }
     });
     if let Some((to, extend_span)) = target {
-        let page = order[to];
-        local.focus = Some(page);
-        local.refocus = true;
-        local.reveal = Some((page, false));
-        if extend_span {
-            let from = local.anchor.unwrap_or(order[current]);
-            extend(doc, shape, from, page, local, out);
-            if local.anchor.is_none() {
-                set_anchor(local, shape, from);
-            }
-        } else {
-            local.span = None;
-        }
+        go_to(doc, shape, to, here, extend_span, local, out);
     }
     let (space, enter, find) = ui.input_mut(|i| {
         (
@@ -1548,13 +1758,13 @@ fn keys(
             i.consume_key(Modifiers::COMMAND, Key::F),
         )
     });
-    if space {
-        local.span = None;
-        select(doc, &[order[current]], SelectMode::Toggle, out);
-        set_anchor(local, shape, order[current]);
+    if space && let Some(page) = here {
+        settle(local);
+        select(doc, &[page], SelectMode::Toggle, out);
+        set_anchor(local, shape.slots, page);
     }
-    if enter {
-        out.push(Out::Locate(doc, order[current]));
+    if enter && let Some(page) = here {
+        out.push(Out::Locate(doc, page));
     }
     if find {
         local.range_focus = true;
@@ -1624,12 +1834,11 @@ mod tests {
             .collect()
     }
 
-    fn shape<'a>(order: &'a [PageId], slots: &'a [Option<PageId>]) -> Shape<'a> {
+    fn shape(slots: &[Option<PageId>]) -> Shape<'_> {
         Shape {
             grouping: Grouping::None,
             reference: slots,
             reference_part: None,
-            order,
             slots,
             selected: &[],
             writable: true,
@@ -1654,10 +1863,9 @@ mod tests {
         let mut out = Vec::new();
 
         // Only the ends are loaded: p2 and p3 are in a chunk that has not arrived.
-        let order = [p1, p4];
         let slots = [Some(p1), None, None, Some(p4)];
-        let shape = shape(&order, &slots);
-        set_anchor(&mut local, &shape, p1);
+        let shape = shape(&slots);
+        set_anchor(&mut local, &slots, p1);
         click(
             doc,
             &shape,
@@ -1690,10 +1898,9 @@ mod tests {
         let (p1, p4) = (id(1), id(4));
         let mut local = Local::default();
         let mut out = Vec::new();
-        let order = [p1, p4];
         let slots = [Some(p1), None, None, Some(p4)];
-        let shape = shape(&order, &slots);
-        set_anchor(&mut local, &shape, p1);
+        let shape = shape(&slots);
+        set_anchor(&mut local, &slots, p1);
         click(
             doc,
             &shape,
@@ -1721,15 +1928,13 @@ mod tests {
 
         // The anchor was the first page; its chunk is gone, the pages from 2 on are loaded.
         let full = [Some(p1), Some(p2), Some(p3), Some(p4)];
-        let order_full = [p1, p2, p3, p4];
-        set_anchor(&mut local, &shape(&order_full, &full), p1);
+        set_anchor(&mut local, &full, p1);
         assert_eq!(local.anchor_at, Some(0));
 
         let slots = [None, Some(p2), Some(p3), Some(p4)];
-        let order = [p2, p3, p4];
         click(
             doc,
-            &shape(&order, &slots),
+            &shape(&slots),
             &HashSet::new(),
             p3,
             Modifiers::SHIFT,
@@ -1742,5 +1947,237 @@ mod tests {
         resolve_span(doc, &full, Grouping::None, &mut local, &mut out);
         let taken = selections(&out);
         assert_eq!(chosen(&taken[0].0), vec![p1, p2, p3]);
+    }
+
+    #[test]
+    fn a_selection_by_numbers_waits_for_pages_that_are_not_loaded_and_then_takes_all_of_them() {
+        let doc = DocId(1);
+        let (p1, p4) = (id(1), id(4));
+        let mut local = Local::default();
+        let mut out = Vec::new();
+
+        // "First and last" of four pages while the last one is not loaded yet.
+        let reference = [Some(p1), None, None, None];
+        pick_numbers(
+            doc,
+            &reference,
+            &[1, 4],
+            SelectMode::Replace,
+            Grouping::None,
+            &mut local,
+            &mut out,
+        );
+        assert!(
+            selections(&out).is_empty(),
+            "not the first page alone while the last one is missing"
+        );
+        assert!(local.pick.is_some());
+        resolve_pick(doc, &reference, Grouping::None, &mut local, &mut out);
+        assert!(selections(&out).is_empty(), "still waiting");
+
+        // The last page arrives.
+        let reference = [Some(p1), None, None, Some(p4)];
+        resolve_pick(doc, &reference, Grouping::None, &mut local, &mut out);
+        let taken = selections(&out);
+        assert_eq!(taken.len(), 1);
+        assert_eq!(taken[0].1, SelectMode::Replace);
+        assert_eq!(chosen(&taken[0].0), vec![p1, p4]);
+        assert!(local.pick.is_none());
+    }
+
+    #[test]
+    fn a_selection_by_numbers_keeps_its_mode_while_it_waits() {
+        let doc = DocId(1);
+        let (p1, p3) = (id(1), id(3));
+        let mut local = Local::default();
+        let mut out = Vec::new();
+        pick_numbers(
+            doc,
+            &[Some(p1), None, None],
+            &[1, 3],
+            SelectMode::Add,
+            Grouping::None,
+            &mut local,
+            &mut out,
+        );
+        resolve_pick(
+            doc,
+            &[Some(p1), None, Some(p3)],
+            Grouping::None,
+            &mut local,
+            &mut out,
+        );
+        let taken = selections(&out);
+        assert_eq!(taken.len(), 1);
+        assert_eq!(taken[0].1, SelectMode::Add);
+    }
+
+    #[test]
+    fn a_selection_by_numbers_that_waits_is_dropped_when_the_display_changes() {
+        let doc = DocId(1);
+        let mut local = Local::default();
+        let mut out = Vec::new();
+        local.range = "1,3".to_owned();
+        pick_numbers(
+            doc,
+            &[Some(id(1)), None, None],
+            &[1, 3],
+            SelectMode::Replace,
+            Grouping::None,
+            &mut local,
+            &mut out,
+        );
+        assert!(local.pick.is_some());
+
+        local.range = "1".to_owned();
+        resolve_pick(
+            doc,
+            &[Some(id(1)), Some(id(2)), Some(id(3))],
+            Grouping::None,
+            &mut local,
+            &mut out,
+        );
+        assert!(local.pick.is_none());
+        assert!(selections(&out).is_empty());
+    }
+
+    #[test]
+    fn a_number_without_a_position_does_not_hold_a_selection_back() {
+        let doc = DocId(1);
+        let p1 = id(1);
+        let mut local = Local::default();
+        let mut out = Vec::new();
+        pick_numbers(
+            doc,
+            &[Some(p1), Some(id(2))],
+            &[1, 9],
+            SelectMode::Replace,
+            Grouping::None,
+            &mut local,
+            &mut out,
+        );
+        let taken = selections(&out);
+        assert_eq!(taken.len(), 1);
+        assert_eq!(chosen(&taken[0].0), vec![p1]);
+        assert!(local.pick.is_none());
+    }
+
+    #[test]
+    fn a_key_move_goes_to_the_end_of_the_display_and_waits_for_the_page_there() {
+        let doc = DocId(1);
+        let (p1, p6) = (id(1), id(6));
+        let mut local = Local::default();
+        let mut out = Vec::new();
+
+        // Six pages, only the first is loaded: End goes to position 5, not to the last page there is.
+        let slots = [Some(p1), None, None, None, None, None];
+        go_to(
+            doc,
+            &shape(&slots),
+            5,
+            Some(p1),
+            false,
+            &mut local,
+            &mut out,
+        );
+        assert_eq!(
+            local.focus, None,
+            "the focus does not jump to a page near it"
+        );
+        let go = local.go.clone().expect("the move waits");
+        assert_eq!(go.at, 5);
+        assert_eq!(local.reveal_at, Some(5), "the panel scrolls to the place");
+
+        // Still not there.
+        resolve_go(doc, &slots, Grouping::None, &mut local, &mut out);
+        assert!(local.go.is_some());
+        assert_eq!(local.focus, None);
+
+        // The page arrives: the focus goes there.
+        let slots = [Some(p1), None, None, None, None, Some(p6)];
+        resolve_go(doc, &slots, Grouping::None, &mut local, &mut out);
+        assert_eq!(local.focus, Some(p6));
+        assert_eq!(local.focus_at, Some(5));
+        assert!(local.refocus);
+        assert!(local.go.is_none());
+        assert!(selections(&out).is_empty(), "a plain move selects nothing");
+    }
+
+    #[test]
+    fn a_key_move_by_one_row_does_not_jump_over_pages_that_are_not_loaded() {
+        let doc = DocId(1);
+        let (p1, p4) = (id(1), id(4));
+        let mut local = Local::default();
+        let mut out = Vec::new();
+        // The pages between were evicted: one step on is position 1, not the next page that is loaded.
+        let slots = [Some(p1), None, None, Some(p4)];
+        go_to(
+            doc,
+            &shape(&slots),
+            1,
+            Some(p1),
+            false,
+            &mut local,
+            &mut out,
+        );
+        assert_eq!(local.focus, None);
+        assert_eq!(local.go.as_ref().map(|go| go.at), Some(1));
+    }
+
+    #[test]
+    fn a_key_move_with_shift_to_a_page_that_arrives_later_takes_the_span_from_the_anchor() {
+        let doc = DocId(1);
+        let (p1, p2, p3) = (id(1), id(2), id(3));
+        let mut local = Local::default();
+        let mut out = Vec::new();
+        let loaded = [Some(p1), Some(p2), None];
+        set_anchor(&mut local, &loaded, p1);
+        go_to(
+            doc,
+            &shape(&loaded),
+            2,
+            Some(p1),
+            true,
+            &mut local,
+            &mut out,
+        );
+        assert!(selections(&out).is_empty());
+
+        let slots = [Some(p1), Some(p2), Some(p3)];
+        resolve_go(doc, &slots, Grouping::None, &mut local, &mut out);
+        let taken = selections(&out);
+        assert_eq!(taken.len(), 1);
+        assert_eq!(chosen(&taken[0].0), vec![p1, p2, p3]);
+        assert_eq!(local.focus, Some(p3));
+    }
+
+    #[test]
+    fn a_key_move_that_waits_is_dropped_when_the_display_changes() {
+        let doc = DocId(1);
+        let p1 = id(1);
+        let mut local = Local::default();
+        let mut out = Vec::new();
+        let slots = [Some(p1), None, None];
+        go_to(
+            doc,
+            &shape(&slots),
+            2,
+            Some(p1),
+            false,
+            &mut local,
+            &mut out,
+        );
+        assert!(local.go.is_some());
+
+        local.filter = Filter::Unused;
+        resolve_go(
+            doc,
+            &[Some(p1), Some(id(2)), Some(id(3))],
+            Grouping::None,
+            &mut local,
+            &mut out,
+        );
+        assert!(local.go.is_none());
+        assert_eq!(local.focus, None);
     }
 }
