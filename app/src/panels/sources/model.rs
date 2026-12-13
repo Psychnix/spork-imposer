@@ -6,7 +6,7 @@
 use spork_model::analysis::{ColorFamily, ImageFormat, PreflightReport, SourceMeta};
 use spork_model::common::SourceId;
 use spork_model::job::{SourceKind, SourceStatus};
-use spork_model::{IssueLoc, Severity, SourceDoc};
+use spork_model::{Severity, SourceDoc};
 use spork_session::{Slice, SliceData};
 
 use crate::session::SliceStore;
@@ -200,7 +200,7 @@ pub fn table(store: &SliceStore) -> Table {
                 && analysis.is_none_or(|entry| entry.data.is_none() && entry.in_flight());
             let mut findings = Findings::default();
             for issue in issues {
-                if matches!(&issue.location, IssueLoc::Source { id } if *id == doc.id) {
+                if crate::panels::frame::source_of_issue(&issue.location) == Some(doc.id) {
                     match issue.severity {
                         Severity::Error => findings.errors += 1,
                         Severity::Warning => findings.warnings += 1,

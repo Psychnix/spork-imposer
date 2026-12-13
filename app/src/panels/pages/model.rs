@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 
 use spork_model::common::SourceId;
 use spork_model::job::{BleedChoice, PageKind, ScaleMode};
-use spork_model::{Issue, IssueCode, IssueLoc, LogicalPage, PageId, PartId, Severity, SourceDoc};
+use spork_model::{Issue, IssueCode, LogicalPage, PageId, PartId, Severity, SourceDoc};
 use spork_session::{Command, Slice, SliceData};
 
 use crate::canvas::pages::Pages;
@@ -184,7 +184,7 @@ impl<'a> Model<'a> {
             store.get(&Slice::Issues).and_then(|e| e.data.as_ref())
         {
             for issue in issues {
-                let IssueLoc::Page { id } = &issue.location else {
+                let Some(id) = &crate::panels::frame::page_of_issue(&issue.location) else {
                     continue;
                 };
                 if issue.code == IssueCode::PageUnused {
@@ -1242,5 +1242,68 @@ mod tests {
             }]
         );
         assert!(chunk_slices(0, 10, 0).is_empty());
+    }
+
+    /// A store that holds the pool of `pages` and these issues.
+    fn store_with(pages: Vec<LogicalPage>, issues: Vec<Issue>) -> SliceStore {
+        let now = std::time::Instant::now();
+        let mut store = SliceStore::default();
+        let pool = scenes::pool();
+        store.want(&pool, now);
+        store.apply(
+            &pool,
+            Ok((
+                1,
+                SliceData::Pages {
+                    total: u32::try_from(pages.len()).unwrap_or(u32::MAX),
+                    start: 0,
+                    pages,
+                },
+            )),
+        );
+        store.want(&Slice::Issues, now);
+        store.apply(&Slice::Issues, Ok((1, SliceData::Issues { issues })));
+        store
+    }
+
+    #[test]
+    fn an_error_about_a_property_of_a_page_counts_as_a_finding_of_the_page() {
+        use spork_model::IssueLoc;
+        use spork_model::common::{EntityPath, PropertyPath};
+        // What validation says about an invalid scale: located at the field of the page.
+        let at_field = Issue::new(
+            IssueCode::InvalidValue,
+            IssueLoc::Field {
+                path: PropertyPath {
+                    target: EntityPath::Page { id: id(2) },
+                    pointer: "/adjust/scale/x".into(),
+                },
+            },
+        );
+        let at_page = Issue::new(IssueCode::PageUnused, IssueLoc::Page { id: id(1) });
+        // A field of something else is not a finding of a page.
+        let elsewhere = Issue::new(
+            IssueCode::InvalidValue,
+            IssueLoc::Field {
+                path: PropertyPath {
+                    target: EntityPath::Job,
+                    pointer: "/output/split/sheets/count".into(),
+                },
+            },
+        );
+        let store = store_with(vec![page(1), page(2)], vec![at_field, at_page, elsewhere]);
+        let model = Model::of(&store).expect("a model");
+        assert_eq!(model.findings(id(2)).errors, 1);
+        assert_eq!(model.findings(id(2)).total(), 1);
+        assert!(model.top_issue(id(2)).is_some());
+        assert_eq!(model.findings(id(1)).total(), 1);
+        assert!(model.is_unused(id(1)));
+        // The filter "with findings" keeps both pages.
+        let shown: Vec<_> = model
+            .groups(Grouping::None, Filter::Findings)
+            .iter()
+            .flat_map(|group| group.items.iter().filter_map(|item| item.id))
+            .collect();
+        assert_eq!(shown, vec![id(1), id(2)]);
     }
 }

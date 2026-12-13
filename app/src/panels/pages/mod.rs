@@ -896,18 +896,21 @@ fn body(
             let mut asks: Vec<Visible> = Vec::new();
             let mut ask_of: Vec<Option<usize>> = Vec::with_capacity(cards.len());
             for &(g, k) in &cards {
-                let info = shown[g].items[k]
-                    .id
-                    .and_then(|id| model.page(id))
-                    .and_then(|page| match &page.kind {
-                        PageKind::Content { source, page_index } => model.pages.info(SourcePage {
-                            source: *source,
-                            page_index: *page_index,
-                        }),
-                        _ => None,
-                    });
+                let page = shown[g].items[k].id.and_then(|id| model.page(id));
+                let info = page.and_then(|page| match &page.kind {
+                    PageKind::Content { source, page_index } => model.pages.info(SourcePage {
+                        source: *source,
+                        page_index: *page_index,
+                    }),
+                    _ => None,
+                });
+                // A half of a split spread asks for its half, at the edge that makes the half
+                // `edge` long.
+                let (region, widen) = page
+                    .and_then(|page| shown_part(model, page))
+                    .map_or((Region::WHOLE, 1.0), |shown| (shown.of, shown.widen));
                 ask_of.push(info.map(|info: std::sync::Arc<PageInfo>| {
-                    asks.push(frame::thumb(info, edge));
+                    asks.push(frame::thumb(info, edge * widen, region));
                     asks.len() - 1
                 }));
             }
@@ -1251,6 +1254,59 @@ fn paint_header(ui: &Ui, env: &Env<'_>, at: Rect, g: usize, group: &Group, model
 
 // --- tiles -------------------------------------------------------------------------------------
 
+/// The part of the image of a source page that a page of the job shows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ShownPart {
+    /// In points.
+    pub(crate) size: (f64, f64),
+    /// In fractions of the whole image.
+    pub(crate) of: Region,
+    /// How many times longer the longest edge of the whole image is than the one of the part.
+    pub(crate) widen: f64,
+}
+
+/// What of its source image a page shows (`None` for a page without content or while there is no
+/// analysis): all of it, or one half for the half of a split spread.
+pub(crate) fn shown_part(model: &Model<'_>, page: &spork_model::LogicalPage) -> Option<ShownPart> {
+    let PageKind::Content { source, page_index } = &page.kind else {
+        return None;
+    };
+    let sp = SourcePage {
+        source: *source,
+        page_index: *page_index,
+    };
+    let part = model.pages.part(sp, &page.adjust)?;
+    let image = model.pages.image(sp)?;
+    let whole = image.rect.width().max(image.rect.height());
+    let edge = part.size.0.max(part.size.1);
+    Some(ShownPart {
+        size: part.size,
+        of: part.of,
+        widen: if edge > 0.0 { whole / edge } else { 1.0 },
+    })
+}
+
+/// `trim`, a region of the whole image, as a region of `part` of it; `None` when it covers all of
+/// the part, or none of it.
+fn trim_within(trim: Region, part: Region) -> Option<Region> {
+    let (w, h) = (part.x1 - part.x0, part.y1 - part.y0);
+    if w <= 0.0 || h <= 0.0 {
+        return None;
+    }
+    let region = Region {
+        x0: ((trim.x0 - part.x0) / w).clamp(0.0, 1.0),
+        y0: ((trim.y0 - part.y0) / h).clamp(0.0, 1.0),
+        x1: ((trim.x1 - part.x0) / w).clamp(0.0, 1.0),
+        y1: ((trim.y1 - part.y0) / h).clamp(0.0, 1.0),
+    };
+    let empty = region.x1 <= region.x0 || region.y1 <= region.y0;
+    let all = region.x0 <= 1e-6
+        && region.y0 <= 1e-6
+        && region.x1 >= 1.0 - 1e-6
+        && region.y1 >= 1.0 - 1e-6;
+    (!empty && !all).then_some(region)
+}
+
 fn card_of<'a>(
     env: &Env<'_>,
     model: &Model<'_>,
@@ -1271,6 +1327,7 @@ fn card_of<'a>(
             size: (595.0, 842.0),
             rotate: spork_geom::Quadrant::R0,
             mirror: false,
+            part: Region::WHOLE,
             trim: None,
             drawing: None,
             blank: false,
@@ -1278,6 +1335,7 @@ fn card_of<'a>(
         };
     };
     let mut size = (595.0_f32, 842.0_f32);
+    let mut part = Region::WHOLE;
     let mut trim = None;
     let line = match &page.kind {
         PageKind::Content { source, page_index } => {
@@ -1287,6 +1345,10 @@ fn card_of<'a>(
             };
             if let Some(image) = model.pages.image(sp) {
                 size = (image.rect.width() as f32, image.rect.height() as f32);
+            }
+            if let Some(shown) = shown_part(model, page) {
+                size = (shown.size.0 as f32, shown.size.1 as f32);
+                part = shown.of;
             }
             if let Some(meta) = model.pages.page_meta(sp) {
                 let boxes = meta.boxes.effective();
@@ -1299,6 +1361,10 @@ fn card_of<'a>(
                         x1: (cut.x1 - crop.x0) / w,
                         y1: (crop.y1 - cut.y0) / h,
                     });
+                }
+                // A half shows the part of the trim that lies in it.
+                if part != Region::WHOLE {
+                    trim = trim.and_then(|trim| trim_within(trim, part));
                 }
             }
             texts.fmt(
@@ -1343,6 +1409,7 @@ fn card_of<'a>(
         size,
         rotate: page.adjust.rotate,
         mirror: page.adjust.mirror,
+        part,
         trim,
         drawing,
         blank: matches!(page.kind, PageKind::Blank),
@@ -1844,6 +1911,52 @@ fn keys(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_trim_of_a_spread_shows_in_each_half_as_far_as_it_reaches_into_it() {
+        let whole = |x0, x1| Region {
+            x0,
+            y0: 0.05,
+            x1,
+            y1: 0.95,
+        };
+        let left = Region {
+            x0: 0.0,
+            y0: 0.0,
+            x1: 0.5,
+            y1: 1.0,
+        };
+        let right = Region {
+            x0: 0.5,
+            y0: 0.0,
+            x1: 1.0,
+            y1: 1.0,
+        };
+        let trim = whole(0.1, 0.9);
+        let near = |a: Region, b: Region| {
+            [(a.x0, b.x0), (a.y0, b.y0), (a.x1, b.x1), (a.y1, b.y1)]
+                .iter()
+                .all(|(x, y)| (x - y).abs() < 1e-9)
+        };
+        let in_left = trim_within(trim, left).expect("the trim reaches into the left half");
+        assert!(near(in_left, whole(0.2, 1.0)), "{in_left:?}");
+        let in_right = trim_within(trim, right).expect("and into the right half");
+        assert!(near(in_right, whole(0.0, 0.8)), "{in_right:?}");
+        // A trim that covers the half, or lies in the other one, draws nothing.
+        assert_eq!(
+            trim_within(
+                Region {
+                    x0: 0.0,
+                    y0: 0.0,
+                    x1: 0.6,
+                    y1: 1.0
+                },
+                left
+            ),
+            None
+        );
+        assert_eq!(trim_within(whole(0.6, 0.9), left), None);
+    }
 
     fn id(n: u128) -> PageId {
         PageId(uuid::Uuid::from_u128(n))

@@ -523,3 +523,57 @@ fn while_pages_of_the_selection_are_not_loaded_nothing_moves_and_the_panel_says_
     h.run_steps(4);
     assert_eq!(dispatched(&probe), Vec::new());
 }
+
+#[test]
+fn the_two_halves_of_a_split_spread_show_their_own_half_of_the_source_image() {
+    use crate::panels::pages::model::Model;
+    use crate::panels::pages::shown_part;
+    use crate::render::service::Region;
+    let mut rec = preview_panel_tests::analysed(recording("spreads-split"));
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::Pages { pages, .. },
+            ..
+        }) = &mut exchange.result
+        {
+            for (page, half) in pages.iter_mut().zip([SpreadHalf::Left, SpreadHalf::Right]) {
+                page.adjust.spread_half = Some(half);
+            }
+        }
+    }
+    let (mut h, _probe) = on_pages(rec);
+    h.run_steps(6);
+    let store = h
+        .state()
+        .connection
+        .state()
+        .store_of(DocId(1))
+        .expect("the store of the job");
+    let model = Model::of(store).expect("the pool is there");
+    let part_of = |n: u128| {
+        let page = model.page(nth(n)).expect("the page is loaded");
+        shown_part(&model, page).expect("the analysis of the source is there")
+    };
+    let (left, right) = (part_of(1), part_of(2));
+    let near = |a: Region, b: [f64; 4]| {
+        [(a.x0, b[0]), (a.y0, b[1]), (a.x1, b[2]), (a.y1, b[3])]
+            .iter()
+            .all(|(x, y)| (x - y).abs() < 1e-9)
+    };
+    assert!(near(left.of, [0.0, 0.0, 0.5, 1.0]), "{:?}", left.of);
+    assert!(near(right.of, [0.5, 0.0, 1.0, 1.0]), "{:?}", right.of);
+    // The halves are half as wide as the page and as high; asking for the picture of a half
+    // takes the edge the whole image would need to make the half as long as the tile wants.
+    assert!((left.size.0 - right.size.0).abs() < 1e-6 && (left.size.1 - right.size.1).abs() < 1e-6);
+    let whole = part_of(3);
+    assert_eq!(whole.of, Region::WHOLE);
+    assert!(
+        (left.size.0 * 2.0 - whole.size.0).abs() < 1e-6,
+        "{left:?} {whole:?}"
+    );
+    assert!((left.size.1 - whole.size.1).abs() < 1e-6);
+    assert!(
+        (left.widen * left.size.0.max(left.size.1) - whole.size.0.max(whole.size.1)).abs() < 1e-6,
+        "{left:?} {whole:?}"
+    );
+}

@@ -227,6 +227,9 @@ pub struct Card<'a> {
     pub rotate: Quadrant,
     /// The page is mirrored.
     pub mirror: bool,
+    /// The part of the source page image the page shows: all of it, or one half for the half of
+    /// a split spread. `size`, `trim` and `drawing` are the ones of this part.
+    pub part: Region,
     /// The trimmed page as part of the picture.
     pub trim: Option<Region>,
     /// What the tile service has of the picture.
@@ -386,7 +389,7 @@ fn paint_page(ui: &Ui, t: &Tokens, area: Rect, card: &Card<'_>) {
     };
     painter.rect_filled(shown, 0.0, face);
     if let Some(drawing) = card.drawing {
-        pieces(painter, shown, card.rotate, card.mirror, drawing);
+        pieces(painter, shown, card.rotate, card.mirror, card.part, drawing);
         if let Status::Failed(_) = drawing.status {
             painter.text(
                 shown.center(),
@@ -458,12 +461,24 @@ fn place(shown: Rect, rotate: Quadrant, mirror: bool, fx: f64, fy: f64) -> Pos2 
     )
 }
 
-/// Draws the pieces of a picture into `shown`, turned and mirrored.
+/// Where the point (`fx`, `fy`), in fractions of the whole picture, lies in `part` of it, in
+/// fractions of that part: the pieces of a half are placed so that the half fills the tile.
+fn within(part: Region, fx: f64, fy: f64) -> (f64, f64) {
+    let (w, h) = (part.x1 - part.x0, part.y1 - part.y0);
+    if w <= 0.0 || h <= 0.0 {
+        return (fx, fy);
+    }
+    ((fx - part.x0) / w, (fy - part.y0) / h)
+}
+
+/// Draws the pieces of a picture into `shown`, turned and mirrored; `part` of the picture is
+/// what fills `shown` (the whole of it with `Region::WHOLE`), what lies outside is clipped.
 pub(crate) fn pieces(
     painter: &egui::Painter,
     shown: Rect,
     rotate: Quadrant,
     mirror: bool,
+    part: Region,
     drawing: &Drawing,
 ) {
     let clip = painter.with_clip_rect(shown.intersect(painter.clip_rect()));
@@ -477,6 +492,7 @@ pub(crate) fn pieces(
         ];
         let mut mesh = Mesh::with_texture(piece.texture);
         for (fx, fy, u, v) in corners {
+            let (fx, fy) = within(part, fx, fy);
             mesh.vertices.push(Vertex {
                 pos: place(shown, rotate, mirror, fx, fy),
                 uv: Pos2::new(u as f32, v as f32),
@@ -550,6 +566,31 @@ fn elided(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_pieces_of_a_half_are_placed_so_that_the_half_fills_the_tile() {
+        let left = Region {
+            x0: 0.0,
+            y0: 0.0,
+            x1: 0.5,
+            y1: 1.0,
+        };
+        let right = Region {
+            x0: 0.5,
+            y0: 0.0,
+            x1: 1.0,
+            y1: 1.0,
+        };
+        // The middle of the left half is the middle of the tile; so is the one of the right half.
+        assert_eq!(within(left, 0.25, 0.5), (0.5, 0.5));
+        assert_eq!(within(right, 0.75, 0.5), (0.5, 0.5));
+        // The edges of the half are the edges of the tile; the other half lies outside.
+        assert_eq!(within(right, 0.5, 0.0), (0.0, 0.0));
+        assert_eq!(within(right, 1.0, 1.0), (1.0, 1.0));
+        assert_eq!(within(left, 1.0, 0.5), (2.0, 0.5));
+        // The whole picture stays as it is.
+        assert_eq!(within(Region::WHOLE, 0.3, 0.7), (0.3, 0.7));
+    }
 
     #[test]
     fn tiles_fill_the_rows_from_the_left_and_the_groups_follow_each_other() {

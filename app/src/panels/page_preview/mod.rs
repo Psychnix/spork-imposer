@@ -24,7 +24,7 @@ use crate::canvas::colours::Colours;
 use crate::canvas::pages::Pages;
 use crate::canvas::scenes;
 use crate::design::tokens::{size, space};
-use crate::render::service::PageInfo;
+use crate::render::service::{PageInfo, Region};
 use crate::shell::chrome::{Env, Out};
 
 /// The edge of a page picture, as a fraction of the size of the panel, below which it is not
@@ -439,7 +439,7 @@ fn paint_picture(
                 ui.ctx(),
                 env.render,
                 &env.state.settings,
-                vec![frame::thumb(info, edge)],
+                vec![frame::thumb(info, edge, Region::WHOLE)],
             )
             .into_iter()
             .next()
@@ -447,7 +447,14 @@ fn paint_picture(
     painter.rect_filled(picture, 0.0, Color32::WHITE);
     match drawing {
         Some(drawing) if !drawing.pieces.is_empty() => {
-            view::pieces(&painter, picture, spork_geom::Quadrant::R0, false, &drawing);
+            view::pieces(
+                &painter,
+                picture,
+                spork_geom::Quadrant::R0,
+                false,
+                Region::WHOLE,
+                &drawing,
+            );
         }
         _ => {
             painter.rect_filled(picture, 0.0, env.t.surface_3);

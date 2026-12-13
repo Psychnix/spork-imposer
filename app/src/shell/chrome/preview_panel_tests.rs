@@ -31,7 +31,7 @@ fn pictures(h: &Harness<'static, Shell>) -> Vec<String> {
 
 /// The booklet with the analysis of its source: 16 pages of A5 with a 3 mm bleed box and a trim
 /// box, no crop box, and a content area that reaches into the bleed.
-fn analysed(mut rec: Recording) -> Recording {
+pub(super) fn analysed(mut rec: Recording) -> Recording {
     let source = rec
         .exchanges
         .iter()

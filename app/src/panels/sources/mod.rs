@@ -952,7 +952,7 @@ fn encrypted_by_issue(env: &Env<'_>, doc: DocId, source: SourceId) -> bool {
     {
         Some(SliceData::Issues { issues }) => issues.iter().any(|issue| {
             issue.code == IssueCode::SourceEncrypted
-                && matches!(&issue.location, spork_model::IssueLoc::Source { id } if *id == source)
+                && frame::source_of_issue(&issue.location) == Some(source)
         }),
         _ => false,
     }

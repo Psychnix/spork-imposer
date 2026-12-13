@@ -16,7 +16,8 @@ use egui::{Context, DragAndDrop, Id, Pos2, Rect, Ui};
 use spork_canvas::payload::DragPayload;
 use spork_geom::{DecimalStyle, Length, Unit};
 use spork_i18n::Lang;
-use spork_model::PartId;
+use spork_model::common::{EntityPath, PropertyPath, SourceId};
+use spork_model::{IssueLoc, PageId, PartId};
 use spork_session::{DocId, Settings, Slice, SliceData, Units};
 
 use crate::canvas::options::unit_label;
@@ -43,6 +44,39 @@ const THUMB_DIR: &str = "panels";
 /// The id of the list of wanted slices of a document.
 fn wanted_id(doc: DocId) -> Id {
     Id::unique(("panel-wanted-slices", doc.0))
+}
+
+/// The page an issue is about: the issue of the page itself, or one about a property of it (an
+/// invalid scale or number of copies is located at the field, not at the page).
+#[must_use]
+pub fn page_of_issue(location: &IssueLoc) -> Option<PageId> {
+    match location {
+        IssueLoc::Page { id }
+        | IssueLoc::Field {
+            path:
+                PropertyPath {
+                    target: EntityPath::Page { id },
+                    ..
+                },
+        } => Some(*id),
+        _ => None,
+    }
+}
+
+/// The source an issue is about, as [`page_of_issue`] for pages.
+#[must_use]
+pub fn source_of_issue(location: &IssueLoc) -> Option<SourceId> {
+    match location {
+        IssueLoc::Source { id }
+        | IssueLoc::Field {
+            path:
+                PropertyPath {
+                    target: EntityPath::Source { id },
+                    ..
+                },
+        } => Some(*id),
+        _ => None,
+    }
 }
 
 /// A panel wants `slices` for `doc` in this frame. Asking twice is harmless.
@@ -169,14 +203,14 @@ pub fn size_text(env: &Env<'_>, w: f64, h: f64) -> String {
     )
 }
 
-/// A page the thumbnails ask for, with the longest edge it needs on the screen in physical
-/// pixels.
+/// A page the thumbnails ask for, with the longest edge the whole of its image needs on the
+/// screen in physical pixels, and the part of it that is shown.
 #[must_use]
-pub fn thumb(page: Arc<PageInfo>, edge: f64) -> Visible {
+pub fn thumb(page: Arc<PageInfo>, edge: f64, region: Region) -> Visible {
     Visible {
         page,
         needed_edge: edge,
-        region: Region::WHOLE,
+        region,
         distance: 0.0,
     }
 }
@@ -341,4 +375,41 @@ pub fn pages_focused(ctx: &Context) -> bool {
     let now = ctx.cumulative_pass_nr();
     ctx.data(|data| data.get_temp::<u64>(Id::unique("pages-panel-focus")))
         .is_some_and(|seen| now.saturating_sub(seen) <= 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn issues_about_a_field_of_a_page_or_a_source_are_about_that_page_or_source() {
+        let page = PageId(uuid::Uuid::from_u128(1));
+        let source = SourceId(uuid::Uuid::from_u128(2));
+        let field = |target| IssueLoc::Field {
+            path: PropertyPath {
+                target,
+                pointer: "/x".into(),
+            },
+        };
+        assert_eq!(page_of_issue(&IssueLoc::Page { id: page }), Some(page));
+        assert_eq!(
+            page_of_issue(&field(EntityPath::Page { id: page })),
+            Some(page)
+        );
+        assert_eq!(
+            page_of_issue(&field(EntityPath::Source { id: source })),
+            None
+        );
+        assert_eq!(page_of_issue(&IssueLoc::Source { id: source }), None);
+        assert_eq!(
+            source_of_issue(&IssueLoc::Source { id: source }),
+            Some(source)
+        );
+        assert_eq!(
+            source_of_issue(&field(EntityPath::Source { id: source })),
+            Some(source)
+        );
+        assert_eq!(source_of_issue(&field(EntityPath::Page { id: page })), None);
+        assert_eq!(source_of_issue(&IssueLoc::Job), None);
+    }
 }
