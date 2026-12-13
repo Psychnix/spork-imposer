@@ -647,6 +647,53 @@ fn custom_colours_stay_in_edit_mode_when_the_numbers_match_a_preset() {
 }
 
 #[test]
+fn custom_colours_can_be_chosen_while_the_selected_parts_have_different_colours() {
+    // Two parts with colours of their own: "Custom" makes them the same, from the first one,
+    // so that the two inputs have a value to show. Without a write the choice would change
+    // nothing and the inputs would never come.
+    let rec = with_products(two_covers(), |products| {
+        let parts = products[0]["parts"].as_array_mut().expect("parts");
+        parts[1]["colors"] = json!({ "front": 4, "back": 4 });
+        parts[2]["colors"] = json!({ "front": 1, "back": 1 });
+    });
+    let (mut h, probe) = on_the_part_tab(rec, 4);
+    select(
+        &mut h,
+        &probe,
+        vec![
+            SelectionItem::Part { id: part(0x14) },
+            SelectionItem::Part { id: part(4) },
+        ],
+    );
+    probe.clear();
+    h.get_by_role_and_label(Role::ComboBox, "Colours").click();
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::Button, "Custom")
+        .click_accesskit();
+    h.run_steps(4);
+    let writes: Vec<(EntityPath, String, Value)> = dispatched(&probe)
+        .into_iter()
+        .filter_map(|(command, _)| match command {
+            Command::SetProperty { path, value } => Some((path.target, path.pointer, value)),
+            _ => None,
+        })
+        .collect();
+    let same = json!({ "front": 4, "back": 4 });
+    assert_eq!(
+        writes,
+        vec![
+            (
+                EntityPath::Part { id: part(0x14) },
+                "/colors".to_owned(),
+                same.clone()
+            ),
+            (EntityPath::Part { id: part(4) }, "/colors".to_owned(), same),
+        ],
+        "both parts take the colours of the first one"
+    );
+}
+
+#[test]
 fn the_inside_page_of_a_cover_spread_can_be_cleared() {
     let rec = with_products(recording("book-perfect-cover"), |products| {
         let cover = &mut products[0]["parts"][1];
@@ -754,6 +801,44 @@ fn the_fixed_size_is_not_written_while_the_first_page_is_not_found() {
     assert_eq!(
         fixed_size_written(first_page_beyond_the_first_chunk(&[0])),
         None
+    );
+}
+
+#[test]
+fn the_pages_a_size_comes_from_stay_wanted_after_they_are_loaded() {
+    // The first page of the product lies in the second chunk of the pool. The chunk is not asked
+    // for once the page is found, and the session keeps it only for a while: when the pages
+    // change, the chunk has to be asked for again, or the size is read from old pages.
+    // Without the Pages panel, which asks for chunks of its own.
+    let (mut h, probe) = open_inspector(rig_in_workspace_without(
+        first_page_beyond_the_first_chunk(&[0, 1000]),
+        "impose",
+        &[PanelId::Pages],
+    ));
+    h.set_size(egui::vec2(1440.0, 2400.0));
+    h.run_steps(8);
+    probe.clear();
+    probe.job_changed(
+        DocId(1),
+        2,
+        spork_session::Changes {
+            page_order: true,
+            ..spork_session::Changes::default()
+        },
+    );
+    h.run_steps(6);
+    let asked = probe.requests().iter().any(|request| {
+        matches!(
+            request,
+            Request::GetSlice {
+                slice: Slice::Pages { start: 1000, .. },
+                ..
+            }
+        )
+    });
+    assert!(
+        asked,
+        "the chunk with the pages of the product is refreshed"
     );
 }
 

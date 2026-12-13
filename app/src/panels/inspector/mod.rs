@@ -288,18 +288,26 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     let pages = selected
         .filter(|_| matches!(tab, Tab::Job | Tab::Product))
         .map(|product| pages_of(product, &pool));
-    if tab == Tab::Part || pages.as_ref().is_some_and(|pages| pages.unplaced) {
-        // A range names pages all over the pool, and the pages of a product can be in any
-        // chunk: the chunks come one after the other until what is looked for is there.
-        wanted.extend(frame::within_budget(
-            store,
-            (1..pool.total.div_ceil(POOL)).map(|chunk| Slice::Pages {
-                start: chunk * POOL,
-                count: POOL,
-            }),
-            MAX_POOL_REQUESTS,
-        ));
-    }
+    // A range names pages all over the pool, and the pages of a product can be in any chunk:
+    // the chunks come one after the other until what is looked for is there. Once it is, the
+    // chunks that hold pages of the product stay wanted: the store forgets a slice nobody wants
+    // and does not refresh it, and the size comes from those pages.
+    let chunks = pool.total.div_ceil(POOL);
+    let upto = if tab == Tab::Part || pages.as_ref().is_some_and(|pages| pages.unplaced) {
+        chunks
+    } else {
+        pages
+            .as_ref()
+            .map_or(0, |pages| (pages.last_chunk + 1).min(chunks))
+    };
+    wanted.extend(frame::within_budget(
+        store,
+        (1..upto).map(|chunk| Slice::Pages {
+            start: chunk * POOL,
+            count: POOL,
+        }),
+        MAX_POOL_REQUESTS,
+    ));
     if let Some(pages) = &pages {
         wanted.extend(frame::within_budget(
             store,

@@ -541,15 +541,20 @@ fn colors(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, spec: &Row<'_>) -> Option<Ed
         && Some(picked) != selected
     {
         // "Custom" keeps the numbers the part has (a usual combination too) and shows the two
-        // inputs for them; a part without colours starts at 4/4.
+        // inputs for them; a part without colours starts at 4/4. Parts with different colours
+        // take the colours of the first one, so that the inputs have one value to show.
         ui.data_mut(|data| data.insert_temp(editing, picked == COLORS.len()));
         edit = match picked {
             i if i < COLORS.len() => Some(Edit::Set(
                 json!({ "front": COLORS[i].0, "back": COLORS[i].1 }),
             )),
-            i if i == COLORS.len() => value
-                .is_null()
-                .then(|| Edit::Set(json!({ "front": 4, "back": 4 }))),
+            i if i == COLORS.len() => {
+                if value.is_null() {
+                    Some(Edit::Set(json!({ "front": 4, "back": 4 })))
+                } else {
+                    one.mixed.then(|| Edit::Set(value.clone()))
+                }
+            }
             _ => Some(Edit::Set(Value::Null)),
         };
     }

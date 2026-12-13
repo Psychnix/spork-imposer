@@ -12,7 +12,7 @@ use spork_model::marks::{FoldScheme, PanelWidth};
 use spork_model::{AssetId, LogicalPage, PageId, SourceId};
 use spork_session::SliceData;
 
-use super::Pool;
+use super::{POOL, Pool};
 use crate::session::{SliceState, SliceStore, State};
 use spork_session::Slice;
 
@@ -31,6 +31,10 @@ pub(super) struct Pages<'a> {
     pub list: Vec<Page<'a>>,
     /// Some page of the product is not in the chunks of the pool that are loaded.
     pub unplaced: bool,
+    /// The last chunk of the pool a page of the product was found in (0 for the first). The
+    /// chunks up to it stay wanted, so that they are refreshed when the pages change and are
+    /// not forgotten by the store.
+    pub last_chunk: u32,
 }
 
 impl Pages<'_> {
@@ -51,28 +55,40 @@ impl Pages<'_> {
 /// The pages of `product` in the loaded part of the pool. A page that is not in the pool at all
 /// (the pool is complete) is a missing page, which has no size.
 pub(super) fn pages_of<'a>(product: &Product, pool: &Pool<'a>) -> Pages<'a> {
-    let by_id: HashMap<PageId, &'a LogicalPage> =
-        pool.pages.iter().map(|&page| (page.id, page)).collect();
+    let by_id: HashMap<PageId, (usize, &'a LogicalPage)> = pool
+        .pages
+        .iter()
+        .enumerate()
+        .map(|(at, &page)| (page.id, (at, page)))
+        .collect();
     let mut unplaced = false;
+    let mut last = 0;
     let list = product
         .parts
         .iter()
         .flat_map(|part| part.pages.iter())
         .filter_map(|id| match by_id.get(id) {
-            Some(page) => Some(match page.kind {
-                PageKind::Content { source, page_index } => {
-                    Page::Content(source, page_index, &page.adjust)
-                }
-                PageKind::Placeholder { size } => Page::Placeholder(size),
-                PageKind::Blank => Page::Blank,
-            }),
+            Some(&(at, page)) => {
+                last = last.max(at);
+                Some(match page.kind {
+                    PageKind::Content { source, page_index } => {
+                        Page::Content(source, page_index, &page.adjust)
+                    }
+                    PageKind::Placeholder { size } => Page::Placeholder(size),
+                    PageKind::Blank => Page::Blank,
+                })
+            }
             None => {
                 unplaced |= !pool.complete();
                 None
             }
         })
         .collect();
-    Pages { list, unplaced }
+    Pages {
+        list,
+        unplaced,
+        last_chunk: u32::try_from(last).map_or(0, |at| at / POOL),
+    }
 }
 
 /// The fold scheme of a folded product, as far as the app knows it.
