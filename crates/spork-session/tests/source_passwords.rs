@@ -21,9 +21,9 @@ use spork_model::job::SecretRef;
 use spork_model::layout::{DuplexMode, FillLastSheet, Generator, NUpOrder, WorkStyle};
 use spork_model::{Job, RenderContext, SourceId};
 use spork_session::{
-    Cancel, Command, DocId, Event, ExportJob, Exported, Identity, KEYRING_SERVICE, Remember,
-    Request, Response, RpcError, Secret, SecretError, SecretStore, Session, TaskOutcome, TaskSpec,
-    Workers, task_error,
+    Cancel, Command, DocId, Event, ExportJob, Exported, Identity, KEYRING_SERVICE, Message,
+    MockSession, Recorder, Remember, Request, Response, RpcError, Secret, SecretError, SecretStore,
+    Session, SessionClient, TaskOutcome, TaskSpec, Workers, task_error,
 };
 
 const PASSWORD: &str = "geheim-4711";
@@ -617,4 +617,45 @@ fn a_protected_source_keeps_its_password_when_a_template_is_applied() {
         BTreeMap::from([(id, PASSWORD.to_owned())]),
         "the export of the adopted job opens the file"
     );
+}
+
+#[test]
+fn a_recording_keeps_no_password_and_still_answers_the_request_that_had_one() {
+    let fake = Arc::new(Fake::default());
+    let mut rec = Recorder::new(session(&fake), "protected", "");
+    let Response::Opened { doc, .. } = rec
+        .send(Request::New {
+            name: String::new(),
+        })
+        .unwrap()
+    else {
+        panic!("not opened");
+    };
+    let add_request = Request::StartTask {
+        task: Box::new(add(doc, "locked.pdf", Some(PASSWORD), Remember::Session)),
+    };
+    rec.send(add_request.clone()).unwrap();
+    let source = last_source(rec.session_mut(), doc).id;
+    let replace_request = Request::StartTask {
+        task: Box::new(replace(doc, source, "locked2.pdf", Some(PASSWORD))),
+    };
+    rec.send(replace_request.clone()).unwrap();
+    let recording = rec.finish();
+
+    // The text is in no part of the recording, in neither form of it.
+    let json = serde_json::to_string(&recording).unwrap();
+    assert!(!json.contains(PASSWORD), "the recording holds the password");
+    assert!(!format!("{recording:?}").contains(PASSWORD));
+
+    // A replay with the same requests, passwords included, still finds the exchanges.
+    let mock = MockSession::new(recording);
+    for request in [add_request, replace_request] {
+        let id = mock.request(request);
+        let Some(Message::Response { id: got, result }) = mock.try_recv() else {
+            panic!("no answer");
+        };
+        assert_eq!(got, id);
+        assert!(result.is_ok(), "not found in the recording: {result:?}");
+        while mock.try_recv().is_some() {}
+    }
 }

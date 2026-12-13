@@ -237,6 +237,26 @@ impl TaskSpec {
         }
     }
 
+    /// The task as it may be written down (a recording, a report): the passwords are
+    /// replaced by [`Secret::redacted`], everything else stays.
+    #[must_use]
+    pub fn without_secrets(&self) -> Self {
+        let mut spec = self.clone();
+        match &mut spec {
+            Self::AddSources { passwords, .. } => {
+                for secret in passwords.values_mut() {
+                    *secret = Secret::redacted();
+                }
+            }
+            Self::ReplaceSource {
+                password: Some(secret),
+                ..
+            } => *secret = Secret::redacted(),
+            _ => {}
+        }
+        spec
+    }
+
     /// Whether the task changes the job of its document when it finishes.
     #[must_use]
     pub fn changes_job(&self) -> bool {

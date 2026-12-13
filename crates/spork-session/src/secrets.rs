@@ -29,6 +29,13 @@ impl Secret {
         Self(text.into())
     }
 
+    /// A stand-in for a secret that is written down: a recording, a log, a report. It opens
+    /// nothing, and every secret of the same request looks the same.
+    #[must_use]
+    pub fn redacted() -> Self {
+        Self("***".to_owned())
+    }
+
     /// The text. Use it only to hand it to a worker; never log it.
     #[must_use]
     pub fn expose(&self) -> &str {

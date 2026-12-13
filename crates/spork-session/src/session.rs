@@ -1529,7 +1529,7 @@ impl Session {
         let mut job = instantiate(&template, params, &inputs, &mut ids, &self.library)
             .map_err(|e| SessionError::Template(e.to_string()))?;
         job.id = old.id;
-        keep_meta(&mut job.meta, &template.job.meta, &old.meta);
+        keep_meta(&mut job.meta, &template.parameters, &old.meta);
         keep_content(&mut job, &old);
         Ok(job)
     }
@@ -2363,24 +2363,46 @@ fn input_of(source: &SourceDoc, analysis: &SourceAnalysis) -> InputFile {
     }
 }
 
-/// The descriptive data of the open job stays where the template left its own untouched: a
-/// field that differs from the template's was written by a value of the template.
-fn keep_meta(made: &mut JobMeta, template: &JobMeta, old: &JobMeta) {
-    fn keep<T: Clone + PartialEq>(made: &mut T, template: &T, old: &T) {
-        if made == template {
-            made.clone_from(old);
-        }
+/// The descriptive data of the open job stays unless a parameter of the template is bound to
+/// the field: the template then writes it, even with a value equal to its own.
+fn keep_meta(made: &mut JobMeta, parameters: &[TemplateParameter], old: &JobMeta) {
+    // The fields a parameter writes: `/meta/<field>` of the job, or the whole of `/meta`, of
+    // the job, or an empty pointer.
+    let bound = |field: &str| {
+        parameters
+            .iter()
+            .flat_map(|p| &p.bindings)
+            .any(|path| path.target == EntityPath::Job && binds_meta_field(&path.pointer, field))
+    };
+    if !bound("name") {
+        made.name.clone_from(&old.name);
     }
-    keep(&mut made.name, &template.name, &old.name);
-    keep(&mut made.customer, &template.customer, &old.customer);
-    keep(
-        &mut made.order_number,
-        &template.order_number,
-        &old.order_number,
-    );
-    keep(&mut made.notes, &template.notes, &old.notes);
-    keep(&mut made.due_date, &template.due_date, &old.due_date);
-    keep(&mut made.tags, &template.tags, &old.tags);
+    if !bound("customer") {
+        made.customer.clone_from(&old.customer);
+    }
+    if !bound("order_number") {
+        made.order_number.clone_from(&old.order_number);
+    }
+    if !bound("notes") {
+        made.notes.clone_from(&old.notes);
+    }
+    if !bound("due_date") {
+        made.due_date.clone_from(&old.due_date);
+    }
+    if !bound("tags") {
+        made.tags.clone_from(&old.tags);
+    }
+}
+
+/// Whether a JSON pointer of the job writes the descriptive field `field`: the pointer of the
+/// field itself or inside it, or one above it (`/meta`, the whole job).
+fn binds_meta_field(pointer: &str, field: &str) -> bool {
+    if pointer.is_empty() || pointer == "/meta" {
+        return true;
+    }
+    pointer
+        .strip_prefix("/meta/")
+        .is_some_and(|rest| rest.split('/').next() == Some(field))
 }
 
 /// An analysed file for a template.
@@ -2423,10 +2445,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_field_the_template_wrote_wins_and_the_others_keep_the_open_job() {
-        let template = JobMeta {
-            name: "Vorlage".to_owned(),
-            ..JobMeta::default()
+    fn only_a_field_a_parameter_is_bound_to_comes_from_the_template() {
+        use spork_model::library::ParamKind;
+        let parameter = |pointer: &str| TemplateParameter {
+            name: "p".to_owned(),
+            label: "p".to_owned(),
+            kind: ParamKind::Text,
+            default: serde_json::json!(""),
+            min: None,
+            max: None,
+            choices: Vec::new(),
+            bindings: vec![PropertyPath {
+                target: EntityPath::Job,
+                pointer: pointer.to_owned(),
+            }],
         };
         let old = JobMeta {
             name: "Mein Auftrag".to_owned(),
@@ -2434,15 +2466,22 @@ mod tests {
             tags: vec!["eilig".to_owned()],
             ..JobMeta::default()
         };
-        // A value of the template wrote the customer; the name is still the template's own.
+        // The template writes the customer, even where its value equals the template's own.
         let mut made = JobMeta {
-            customer: "Aus dem Parameter".to_owned(),
-            ..template.clone()
+            name: "Vorlage".to_owned(),
+            ..JobMeta::default()
         };
-        keep_meta(&mut made, &template, &old);
+        keep_meta(&mut made, &[parameter("/meta/customer")], &old);
         assert_eq!(made.name, "Mein Auftrag");
-        assert_eq!(made.customer, "Aus dem Parameter");
+        assert_eq!(made.customer, "");
         assert_eq!(made.tags, ["eilig"]);
+        // A pointer into a tag, the whole of the meta data and an empty pointer bind as well.
+        assert!(binds_meta_field("/meta/tags/0", "tags"));
+        assert!(!binds_meta_field("/meta/tags/0", "notes"));
+        assert!(binds_meta_field("/meta", "notes"));
+        assert!(binds_meta_field("", "notes"));
+        assert!(!binds_meta_field("/meta/customers", "customer"));
+        assert!(!binds_meta_field("/output/media", "name"));
     }
 
     #[test]

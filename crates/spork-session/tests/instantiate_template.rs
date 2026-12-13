@@ -20,8 +20,12 @@ use spork_model::{AssetId, Job, RenderContext};
 use spork_session::{Command, DocId, Identity, Request, Response, Session};
 
 fn open(t: &TestJob, analysed: bool) -> (Session, DocId) {
-    let mut s = Session::new(Arc::new(Library::builtin()), Identity::default())
-        .with_context(RenderContext::default);
+    open_in(t, analysed, Library::builtin())
+}
+
+fn open_in(t: &TestJob, analysed: bool, library: Library) -> (Session, DocId) {
+    let mut s =
+        Session::new(Arc::new(library), Identity::default()).with_context(RenderContext::default);
     if analysed {
         for (id, meta) in &t.sources {
             let sha = t.job.source(*id).unwrap().sha256.clone();
@@ -328,4 +332,60 @@ fn the_sources_of_the_document_keep_their_ids_when_a_template_is_applied() {
     let before = Arc::clone(s.document(doc).unwrap().job());
     let job = apply(&mut s, doc, "template.flat-nup", &[]).unwrap();
     assert_eq!(job.sources, before.sources);
+}
+
+#[test]
+fn a_value_of_the_template_for_a_meta_field_writes_it_even_when_it_equals_the_templates_own() {
+    let user = tempfile::tempdir().unwrap();
+    let library = Library::load(&spork_library::LibraryDirs {
+        team: Vec::new(),
+        user: Some(user.path().to_owned()),
+    });
+    let t = eight_pages();
+    let (mut s, doc) = open_in(&t, true, library);
+    let customer = |s: &mut Session, value: &str| {
+        s.handle(Request::Dispatch {
+            doc,
+            command: Command::SetProperty {
+                path: spork_model::common::PropertyPath {
+                    target: spork_model::common::EntityPath::Job,
+                    pointer: "/meta/customer".to_owned(),
+                },
+                value: serde_json::json!(value),
+            },
+            if_revision: None,
+        })
+        .unwrap();
+    };
+    // A template whose customer is empty and that asks for the customer by a value.
+    customer(&mut s, "");
+    s.handle(Request::SaveTemplate {
+        doc,
+        id: template("template.kunde"),
+        name: "Kunde".into(),
+        parameters: vec![spork_model::library::TemplateParameter {
+            name: "customer".into(),
+            label: "Kunde".into(),
+            kind: spork_model::library::ParamKind::Text,
+            default: serde_json::json!(""),
+            min: None,
+            max: None,
+            choices: Vec::new(),
+            bindings: vec![spork_model::common::PropertyPath {
+                target: spork_model::common::EntityPath::Job,
+                pointer: "/meta/customer".to_owned(),
+            }],
+        }],
+        layer: spork_session::LibraryLayer::User,
+    })
+    .unwrap();
+    customer(&mut s, "Kundin");
+
+    // The value clears the customer, although it is the one the template has.
+    let job = apply(&mut s, doc, "template.kunde", &[("customer", "")]).unwrap();
+    assert_eq!(job.meta.customer, "");
+    // A field no value of the template binds stays.
+    assert_eq!(job.meta.name, "Mein Auftrag");
+    let job = apply(&mut s, doc, "template.kunde", &[("customer", "Neu AG")]).unwrap();
+    assert_eq!(job.meta.customer, "Neu AG");
 }

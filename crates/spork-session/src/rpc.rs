@@ -385,6 +385,21 @@ pub enum Slice {
     },
 }
 
+impl Request {
+    /// The request as it may be written down (a recording, a report): the passwords of a task
+    /// are replaced by [`Secret::redacted`](crate::Secret::redacted). Live requests keep
+    /// their text; only what is stored or compared goes through this.
+    #[must_use]
+    pub fn without_secrets(&self) -> Self {
+        match self {
+            Self::StartTask { task } => Self::StartTask {
+                task: Box::new(task.without_secrets()),
+            },
+            other => other.clone(),
+        }
+    }
+}
+
 impl Slice {
     /// Whether the slice comes from the engine result: it is fetched again after
     /// `imposed_changed`, not after `job_changed` (spec 5.1).
