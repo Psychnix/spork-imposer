@@ -14,7 +14,7 @@ use spork_model::IssueLoc;
 use spork_session::{Recording, Request, Response, Settings, Slice, SliceData, ViewChange};
 
 use super::settings_tests::{Probe, rig_on};
-use super::tests::{recording, recording_with_layout};
+use super::tests::{recording, recording_with_layout, recording_with_layouts};
 use super::*;
 
 /// The shell of a recording on the workspace "Impose", which has the strip at its foot.
@@ -341,6 +341,40 @@ fn a_group_is_headed_by_its_part_and_the_number_of_its_sheets() {
         names.iter().any(|name| name.starts_with("Inhalt · ")),
         "{names:?}"
     );
+}
+
+#[test]
+fn the_headers_of_groups_by_layout_name_every_layout_without_another_panel_loading_it() {
+    // The canvas asks only for the layout it shows, and the structure panel is a background tab
+    // of the workspace: the strip asks for the layouts of its headers itself.
+    let (mut h, probe) = on_impose(recording_with_layouts("book-perfect-cover"));
+    h.run_steps(6);
+    h.get_by_role_and_label(Role::Button, "By layout").click();
+    h.run_steps(8);
+    let asked_layouts = probe
+        .requests()
+        .into_iter()
+        .filter(|request| {
+            matches!(
+                request,
+                Request::GetSlice {
+                    slice: Slice::Layout { .. },
+                    ..
+                }
+            )
+        })
+        .count();
+    assert!(
+        asked_layouts >= 2,
+        "the layouts were asked for: {asked_layouts}"
+    );
+    let names = headers(&h);
+    for name in ["Layout 0", "Layout 1"] {
+        assert!(
+            names.iter().any(|header| header.starts_with(name)),
+            "{name} is missing in {names:?}"
+        );
+    }
 }
 
 #[test]

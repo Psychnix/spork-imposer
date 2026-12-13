@@ -1035,6 +1035,46 @@ fn the_option_pushes_the_slots_in_the_way_in_the_same_command() {
 }
 
 #[test]
+fn a_locked_slot_in_the_way_is_not_pushed_and_does_not_push() {
+    // The lock keeps the slot where it is also when another one is dragged toward it with the
+    // option "push neighbours": the slot behind it is not reached through it either.
+    let mut f = manual(&[0]);
+    f.push = true;
+    f.locked.insert((Side::Front, ItemId::Slot(key(1))));
+    let Generator::Manual { slots: before } = f.job.job.layouts[0].generator.clone() else {
+        panic!("manual");
+    };
+    let at = centre_of(&f, 0);
+    let to = shifted(&f, at, mm(60.0), 0.0);
+    let out = drag(
+        &f,
+        &mut Gesture::new(),
+        at,
+        (to.x - at.x, to.y - at.y),
+        5,
+        CTRL,
+    );
+    let list = slots_of(commands(&out).last().expect("a command"));
+    assert!((left(&list[0]) - left(&before[0]) - mm(60.0)).abs() < 0.5);
+    assert_eq!(list[1], before[1], "the locked slot stays");
+    // Only the chain through the locked slot would reach the one behind it.
+    assert_eq!(list[2], before[2], "nothing reaches the slot behind it");
+    // Unlocked, the same drag pushes both.
+    f.locked.clear();
+    let out = drag(
+        &f,
+        &mut Gesture::new(),
+        at,
+        (to.x - at.x, to.y - at.y),
+        5,
+        CTRL,
+    );
+    let list = slots_of(commands(&out).last().expect("a command"));
+    assert_ne!(list[1], before[1]);
+    assert_ne!(list[2], before[2]);
+}
+
+#[test]
 fn copies_dragged_off_push_the_slots_in_their_way_and_the_originals_stay() {
     let mut f = manual(&[0]);
     f.push = true;

@@ -46,6 +46,9 @@ const LABEL_H: f32 = 20.0;
 /// small, so that the strip of a test window runs into it.
 const MAX_ASKED: usize = if cfg!(test) { 4 } else { 32 };
 
+/// The most layouts the headers of the groups ask for in one frame.
+const MAX_LAYOUTS: usize = 32;
+
 /// What the panel keeps between frames, for each document.
 #[derive(Clone, Debug, Default)]
 struct Local {
@@ -347,6 +350,17 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     let geo = Geo::new(sheets, &shown, local.size);
     let groups = model::groups(sheets, &shown, local.grouping);
     let headers = local.grouping != Grouping::None;
+    if headers {
+        // The names in the headers come from the layouts: no other panel has to have them.
+        let mut layouts: Vec<spork_model::LayoutId> = Vec::new();
+        for layout in groups.iter().filter_map(|g| g.layout) {
+            if !layouts.contains(&layout) {
+                layouts.push(layout);
+            }
+        }
+        let wanted = layouts.into_iter().map(|id| Slice::Layout { id });
+        frame::want(&ctx, doc, frame::within_budget(store, wanted, MAX_LAYOUTS));
+    }
     // The sheet to bring into view: asked for (a jump, a key) or changed elsewhere. Its group is
     // opened first, because the cell of a sheet in a folded group is not drawn and the request
     // would wait for it for ever.

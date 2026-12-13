@@ -638,6 +638,8 @@ enum Drag {
         gap: (f64, f64),
         /// Whether the slots in the way are pushed.
         push: bool,
+        /// The locked slots that are not dragged: they stay and are never pushed.
+        locked: Vec<SlotKey>,
         /// Ids of the copies when `Alt` dragged them off; empty for a plain move.
         copies: Vec<SlotId>,
     },
@@ -1020,6 +1022,12 @@ impl Gesture {
                             ctx.layout.gutters.between_rows.to_pt(),
                         ),
                         push: ctx.push_neighbours && ctx.is_manual(),
+                        locked: scene
+                            .slots
+                            .iter()
+                            .map(|s| s.key)
+                            .filter(|k| ctx.locked.contains(&(panel.side, ItemId::Slot(*k))))
+                            .collect(),
                         copies: Vec::new(),
                         keys,
                         bounds,
@@ -1191,6 +1199,7 @@ impl Gesture {
                 trims,
                 gap,
                 push,
+                locked,
                 copies,
             } => {
                 let tol = ctx.snap.tolerance_px * ctx.px();
@@ -1235,6 +1244,7 @@ impl Gesture {
                             .map(|(k, _)| match (keys.contains(k), copies.is_empty()) {
                                 (true, true) => Role::Moving,
                                 (true, false) => Role::Fixed,
+                                (false, _) if locked.contains(k) => Role::Fixed,
                                 (false, _) => Role::Free,
                             })
                             .collect();
