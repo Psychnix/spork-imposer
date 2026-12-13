@@ -113,10 +113,14 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     let mut wanted = vec![
         Slice::Meta,
         Slice::Products,
+        Slice::Layouts,
         Slice::Imposed { layout: None },
         Slice::Issues,
     ];
-    let mut layout_ids: Vec<LayoutId> = Vec::new();
+    // The layouts of the job come first, also those without a sheet; the layouts of the sheets
+    // follow for a list that has not arrived or is older than the sheets.
+    let layout_order = layout_order_of(store);
+    let mut layout_ids: Vec<LayoutId> = layout_order.to_vec();
     for sheet in sheets {
         if !layout_ids.contains(&sheet.id.layout) {
             layout_ids.push(sheet.id.layout);
@@ -152,6 +156,7 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
         job: job_name(store),
         products,
         sheets,
+        layout_order,
         layouts,
         loaded: &loaded,
         issues,
@@ -227,6 +232,16 @@ fn products_of(store: &SliceStore) -> &[spork_model::Product] {
         .and_then(|entry| entry.data.as_ref())
     {
         Some(SliceData::Products { products }) => products,
+        _ => &[],
+    }
+}
+
+fn layout_order_of(store: &SliceStore) -> &[LayoutId] {
+    match store
+        .get(&Slice::Layouts)
+        .and_then(|entry| entry.data.as_ref())
+    {
+        Some(SliceData::Layouts { layouts }) => layouts,
         _ => &[],
     }
 }

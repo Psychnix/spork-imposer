@@ -6,6 +6,7 @@ mod support;
 
 use spork_canvas::Scene;
 use spork_canvas::gesture::{Button, Effect, Gesture, Modifiers};
+use spork_canvas::hit::ItemId;
 use spork_canvas::place::swap_selected;
 use spork_canvas::viewport::ScreenPoint;
 use spork_geom::{Length, Side};
@@ -148,6 +149,59 @@ fn a_slot_dragged_to_one_that_a_guide_that_is_not_drawn_crosses_is_swapped_with_
             a: key(0),
             b: key(3),
         }),
+        "{out:?}"
+    );
+}
+
+fn lock(f: &mut Fixture, index: u32) {
+    f.locked.insert((Side::Front, ItemId::Slot(key(index))));
+}
+
+#[test]
+fn pages_dropped_on_a_locked_slot_go_nowhere() {
+    // A locked slot cannot be hit, a drop included: what lies under the pointer is the paper.
+    let mut f = Fixture::new(grid_2x2());
+    lock(&mut f, 3);
+    assert!(Gesture::drop_pages(&f.ctx(), centre(&f, 3), pages(1)).is_empty());
+    // The slot next to it still takes the pages.
+    let out = Gesture::drop_pages(&f.ctx(), centre(&f, 2), pages(1));
+    let (_, targets) = assigned(&out).expect("an assignment");
+    assert_eq!(targets, [key(2)]);
+}
+
+#[test]
+fn a_locked_slot_of_the_selection_gets_no_pages_when_the_others_are_dropped_on() {
+    // The selection (made in the Structure panel or with the keyboard) may name a locked slot,
+    // but the pages go only to the slots that are not locked.
+    let mut f = Fixture::new(grid_2x2());
+    select(&mut f, &[3, 0, 2]);
+    lock(&mut f, 2);
+    let out = Gesture::drop_pages(&f.ctx(), centre(&f, 0), pages(2));
+    let (_, targets) = assigned(&out).expect("an assignment");
+    assert_eq!(targets, [key(3), key(0)]);
+}
+
+#[test]
+fn a_slot_dragged_onto_a_locked_one_is_not_swapped_with_it() {
+    let mut f = Fixture::new(grid_2x2());
+    f.tool = Tool::Assign;
+    lock(&mut f, 3);
+    let ctx = f.ctx();
+    let (a, b) = (centre(&f, 0), centre(&f, 3));
+    let mut g = Gesture::new();
+    let mut out = g.press(&ctx, a, Button::Primary, Modifiers::default());
+    for k in 1..=3 {
+        let t = f64::from(k) / 3.0;
+        out.extend(g.drag(
+            &ctx,
+            ScreenPoint::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t),
+            Modifiers::default(),
+        ));
+        out.extend(g.flush(&ctx));
+    }
+    out.extend(g.release(&ctx, b, Modifiers::default()));
+    assert!(
+        !out.iter().any(|e| matches!(e, Effect::Swap { .. })),
         "{out:?}"
     );
 }

@@ -427,6 +427,7 @@ impl Rig {
                 count: pages,
             },
             Slice::Products,
+            Slice::Layouts,
             Slice::Issues,
             Slice::Imposed { layout: None },
         ]);

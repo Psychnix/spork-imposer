@@ -17,7 +17,7 @@ Der Test `crates/spork-session/tests/mock_recordings.rs` baut die Aufträge, öf
 - **Pfade:** Aufnahmen enthalten keine Pfade dieses Rechners. Die Ordner der Testläufe (temporäre Ordner, der Ordner `fixtures/`) werden vor dem Vergleich durch `/fixtures` ersetzt, zum Beispiel `/fixtures/mock-session/data/tickets.csv` und `/fixtures/papers/paper.coated-135.json`. Ausgaben der Export-Aufnahme laufen über feste, erfundene Pfade (`/export/…`); eine Attrappe der Worker schreibt nichts.
 - **Presets:** Die Aufträge nutzen eingebaute Bibliothekseinträge (Papiere, Pressen, Falzschema `fold.roll-6`, Markensätze). Nur Falzschemas für Signaturen und ein Testpapier sind im Auftrag eingebettet.
 - **Größe:** jede Datei unter 1 MB. `large-500-sheets` enthält die Bogenliste (500 Bögen), je 60 Seiten und drei Bögen, nicht den ganzen Auftrag.
-- **Basisablauf:** Jede Aufnahme beginnt mit `get_view`, `get_slice` für `meta`, `job`, `sources`, `pages {0, 1000}`, `products`, `issues`, `imposed`, `sheet` (erstes Layout, Bogen 0), `stats`, `signature_plan`, `cut_plans`, `gang_plans`, `history` und `get_settings`. Abweichungen stehen in der Tabelle.
+- **Basisablauf:** Jede Aufnahme beginnt mit `get_view`, `get_slice` für `meta`, `job`, `sources`, `pages {0, 1000}`, `products`, `layouts`, `issues`, `imposed`, `sheet` (erstes Layout, Bogen 0), `stats`, `signature_plan`, `cut_plans`, `gang_plans`, `history` und `get_settings`. Abweichungen stehen in der Tabelle.
 - **Datenquelle:** `data/tickets.csv` (20 erfundene Datensätze, Trennzeichen `;`) gehört zu `vdp-tickets`; sie ist eigenes Material ohne Fremdquelle.
 
 ## Aufnahmen

@@ -349,6 +349,69 @@ fn long_job() -> Recording {
     rec
 }
 
+/// The book with a second layout that came out without a sheet: the layout list of the job names
+/// it and its slice is there, but no sheet belongs to it.
+fn job_with_a_layout_without_sheets() -> Recording {
+    let mut rec = recording_with_layouts("book-perfect-cover");
+    let spare = LayoutId::from(uuid::Uuid::from_u128(0x2A0));
+    let (revision, mut layout) = rec
+        .exchanges
+        .iter()
+        .find_map(|e| match &e.result {
+            Ok(Response::Slice {
+                revision,
+                data: SliceData::Layout { layout },
+            }) => Some((*revision, (**layout).clone())),
+            _ => None,
+        })
+        .expect("a layout");
+    layout.id = spare;
+    layout.name = "Spare".to_owned();
+    layout.parts.clear();
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::Layouts { layouts },
+            ..
+        }) = &mut exchange.result
+        {
+            layouts.push(spare);
+        }
+    }
+    rec.exchanges.push(Exchange {
+        request: Request::GetSlice {
+            doc: DocId(1),
+            slice: Slice::Layout { id: spare },
+        },
+        result: Ok(Response::Slice {
+            revision,
+            data: SliceData::Layout {
+                layout: Box::new(layout),
+            },
+        }),
+        events: Vec::new(),
+    });
+    rec
+}
+
+#[test]
+fn a_layout_without_sheets_has_its_row_in_the_tree() {
+    // A layout that came out without a sheet (the sheet size is too small, say) is the one the
+    // user has to find and change: the tree takes the layouts from the layout list of the job, not
+    // from the sheets.
+    let (h, _probe) = on_structure(job_with_a_layout_without_sheets());
+    let names = rows(&h);
+    let spare = names
+        .iter()
+        .position(|name| name.contains("Spare"))
+        .unwrap_or_else(|| panic!("no row of the layout without sheets in {names:?}"));
+    assert!(names[spare].starts_with("Layout"), "{names:?}");
+    let shared = names
+        .iter()
+        .position(|name| name == "Layouts for several parts")
+        .unwrap_or_else(|| panic!("{names:?}"));
+    assert!(shared < spare, "{names:?}");
+}
+
 #[test]
 fn end_in_a_long_tree_scrolls_to_the_last_row_and_focuses_it() {
     // The scroll offset of the reveal has to count the spacing between the rows, as the list

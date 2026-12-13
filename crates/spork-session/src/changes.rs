@@ -101,6 +101,7 @@ impl Changes {
             Slice::Pages { .. } => !self.pages.is_empty() || self.page_order,
             Slice::Products => self.products,
             Slice::Layout { id } => self.layouts.contains(id),
+            Slice::Layouts => !self.layouts.is_empty() || self.layout_order,
             Slice::History => true,
             Slice::Records { .. } => self.settings,
             Slice::Issues

@@ -226,6 +226,9 @@ pub struct Input<'a> {
     pub products: &'a [Product],
     /// The sheets in output order.
     pub sheets: &'a [SheetSummary],
+    /// All layouts of the job in job order, also those that came out without a sheet; empty as
+    /// long as the list has not arrived (the layouts of the sheets stand then).
+    pub layout_order: &'a [LayoutId],
     /// The layouts that are loaded.
     pub layouts: BTreeMap<LayoutId, &'a Layout>,
     /// The sheet of a layout, when its slice is loaded.
@@ -298,7 +301,7 @@ struct Homes {
 
 impl Homes {
     fn of(input: &Input<'_>) -> Self {
-        let mut order: Vec<LayoutId> = Vec::new();
+        let mut order: Vec<LayoutId> = input.layout_order.to_vec();
         for sheet in input.sheets {
             if !order.contains(&sheet.id.layout) {
                 order.push(sheet.id.layout);

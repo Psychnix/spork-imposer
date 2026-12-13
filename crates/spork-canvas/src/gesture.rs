@@ -431,13 +431,23 @@ impl Context<'_> {
 
     /// Options for finding what lies under a point that nothing is pressed on (a drop, the end of
     /// a swap): what is not drawn cannot be touched, so a hidden mark or guide leaves the slot
-    /// under it to the lookup.
-    pub(crate) fn drawn_hit_options(&self) -> HitOptions {
+    /// under it to the lookup, and a locked slot of `side` cannot be hit either.
+    pub(crate) fn drawn_hit_options(&self, side: Side) -> HitOptions {
         HitOptions {
+            locked: self.locked_items(side),
             marks: self.marks_shown,
             guides: self.guides_shown,
             ..HitOptions::at_zoom(self.viewport.zoom)
         }
+    }
+
+    /// The locked items of `side`.
+    fn locked_items(&self, side: Side) -> BTreeSet<ItemId> {
+        self.locked
+            .iter()
+            .filter(|(s, _)| *s == side)
+            .map(|(_, item)| *item)
+            .collect()
     }
 
     pub(crate) fn hit_options(&self, side: Side) -> HitOptions {
@@ -459,12 +469,7 @@ impl Context<'_> {
                 .filter(|(_, g)| g.locked)
                 .map(|(i, _)| i)
                 .collect(),
-            locked: self
-                .locked
-                .iter()
-                .filter(|(s, _)| *s == side)
-                .map(|(_, item)| *item)
-                .collect(),
+            locked: self.locked_items(side),
             marks: self.marks_shown,
             guides: self.guides_shown,
         }
@@ -1745,7 +1750,7 @@ impl Gesture {
         let Some(scene) = ctx.scene(panel.side) else {
             return Vec::new();
         };
-        let Some(ItemId::Slot(slot)) = hit(scene, p, &ctx.drawn_hit_options()) else {
+        let Some(ItemId::Slot(slot)) = hit(scene, p, &ctx.drawn_hit_options(panel.side)) else {
             return Vec::new();
         };
         if matches!(
@@ -1757,7 +1762,8 @@ impl Gesture {
         if ctx.read_only {
             return vec![Effect::Hint(Hint::ReadOnly)];
         }
-        let selected = ctx.selected_slots(panel.side);
+        let mut selected = ctx.selected_slots(panel.side);
+        selected.retain(|k| !ctx.locked.contains(&(panel.side, ItemId::Slot(*k))));
         let targets = if selected.contains(&slot) {
             selected
         } else {
@@ -2391,7 +2397,7 @@ fn finish(
         }
         Drag::Swap { slot } => {
             if let Some(scene) = ctx.scene(panel.side)
-                && let Some(ItemId::Slot(b)) = hit(scene, end, &ctx.drawn_hit_options())
+                && let Some(ItemId::Slot(b)) = hit(scene, end, &ctx.drawn_hit_options(panel.side))
                 && b != *slot
             {
                 if matches!(

@@ -12634,6 +12634,20 @@
         },
         {
           "additionalProperties": false,
+          "description": "The ids of all layouts in job order, also those without a sheet.",
+          "properties": {
+            "kind": {
+              "const": "layouts",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "All findings (spec 5).",
           "properties": {
             "kind": {
@@ -12947,6 +12961,27 @@
           "required": [
             "kind",
             "layout"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The layouts in job order.",
+          "properties": {
+            "kind": {
+              "const": "layouts",
+              "type": "string"
+            },
+            "layouts": {
+              "description": "Ids of the layouts.",
+              "items": {
+                "$ref": "#/$defs/LayoutId"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "layouts"
           ],
           "type": "object"
         },
