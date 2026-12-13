@@ -336,6 +336,51 @@ fn on_the_product_tab(rec: Recording) -> (Harness<'static, Shell>, Probe) {
     (h, probe)
 }
 
+/// The product tab of a head-bound product with a hole margin of 10 mm.
+fn on_a_head_bound_product(binding: &Value) -> (Harness<'static, Shell>, Probe) {
+    let rec = with_products(two_products_with_a_fixed_spine(), |products| {
+        products[0]["binding"] = binding.clone();
+    });
+    on_the_product_tab(rec)
+}
+
+#[test]
+fn the_hole_margin_of_a_head_binding_can_be_cleared() {
+    // The hole margin is optional with a head binding: empty is `null`, which the number field
+    // cannot type, so a button of its own takes it away.
+    let (mut h, probe) = on_a_head_bound_product(
+        &json!({ "kind": "head_bind", "back": "rotated180", "hole_margin": "10mm" }),
+    );
+    probe.clear();
+    h.get_by_role_and_label(Role::Button, "Clear the value")
+        .click();
+    h.run_steps(4);
+    assert_eq!(
+        dispatched(&probe),
+        vec![(
+            set_property(
+                EntityPath::Product {
+                    id: spork_model::ProductId::from(uuid::Uuid::from_u128(2)),
+                },
+                "/binding/hole_margin",
+                Value::Null
+            ),
+            Some(1)
+        )]
+    );
+}
+
+#[test]
+fn the_hole_margin_of_a_spiral_cannot_be_cleared() {
+    // A spiral needs its hole margin: there is nothing to take away.
+    let (h, _probe) = on_a_head_bound_product(&json!({ "kind": "spiral", "hole_margin": "8mm" }));
+    assert!(
+        h.query_by_role_and_label(Role::Button, "Clear the value")
+            .is_none()
+    );
+    assert!(has(&h, "Hole margin"));
+}
+
 #[test]
 fn a_fixed_spine_has_a_pencil_that_sends_the_automatic_value() {
     let product = EntityPath::Product {
@@ -641,8 +686,8 @@ fn the_fixed_size_of_a_folded_product_is_the_closed_size() {
     assert!((points(&folded["size"]["h"]) - points(&flat["size"]["h"])).abs() < 0.01);
 }
 
-/// `rec` with a placeholder of `size` as the first page of the first product.
-fn placeholder_first(mut rec: Recording, size: spork_geom::Size<spork_geom::Length>) -> Recording {
+/// `rec` with a page of `kind` as the first page of the first product.
+fn first_page_as(mut rec: Recording, kind: &spork_model::job::PageKind) -> Recording {
     let first = rec
         .exchanges
         .iter()
@@ -661,11 +706,47 @@ fn placeholder_first(mut rec: Recording, size: spork_geom::Size<spork_geom::Leng
         }) = &mut exchange.result
         {
             for page in pages.iter_mut().filter(|page| page.id == first) {
-                page.kind = spork_model::job::PageKind::Placeholder { size };
+                page.kind = kind.clone();
             }
         }
     }
     rec
+}
+
+/// `rec` with a placeholder of `size` as the first page of the first product.
+fn placeholder_first(rec: Recording, size: spork_geom::Size<spork_geom::Length>) -> Recording {
+    first_page_as(rec, &spork_model::job::PageKind::Placeholder { size })
+}
+
+#[test]
+fn the_fixed_size_is_the_size_most_pages_have_and_not_the_one_of_the_first() {
+    // One small placeholder in front of the pages of the source: the engine imposes with the
+    // size most of the pages share, so the fixed size is theirs.
+    let usual = fixed_size_written(analysed(recording("booklet-saddle-16"))).expect("a write");
+    let small = spork_geom::Size::new(spork_geom::Length::mm(100.0), spork_geom::Length::mm(150.0));
+    let with_one_small = fixed_size_written(placeholder_first(
+        analysed(recording("booklet-saddle-16")),
+        small,
+    ))
+    .expect("a write");
+    assert_eq!(with_one_small, usual);
+}
+
+#[test]
+fn a_blank_in_front_does_not_change_the_fixed_size() {
+    // A blank has no size: the first page that has one counts, and the usual size of a sheet of
+    // paper must not stand in for it.
+    let usual = fixed_size_written(analysed(recording("booklet-saddle-16"))).expect("a write");
+    let after_a_blank = fixed_size_written(first_page_as(
+        analysed(recording("booklet-saddle-16")),
+        &spork_model::job::PageKind::Blank,
+    ))
+    .expect("a write");
+    assert_eq!(after_a_blank, usual);
+    assert!(
+        (points(&usual["size"]["w"]) - 210.0 / 25.4 * 72.0).abs() > 1.0,
+        "the recording must not have the fallback size, or the test shows nothing"
+    );
 }
 
 #[test]

@@ -3,45 +3,76 @@
 //! The finished size of a product from its first page (`docs/specs/ui/panels-core.md` 5.3.2):
 //! the page as the engine places it, and for a folded product one panel of the open sheet.
 
+use std::collections::{HashMap, HashSet};
+
 use spork_engine::page::PageFrame;
 use spork_geom::{Length, Size};
 use spork_model::job::{PageAdjust, PageKind, Product, ProductKind};
 use spork_model::marks::{FoldScheme, PanelWidth};
-use spork_model::{AssetId, SourceId};
+use spork_model::{AssetId, LogicalPage, PageId, SourceId};
 use spork_session::SliceData;
 
 use super::Pool;
 use crate::session::{SliceState, SliceStore, State};
 use spork_session::Slice;
 
-/// Where the first page of a product is.
-pub(super) enum First<'a> {
-    /// The product has no page, or its first page is not a page of a source (a blank).
-    Nothing,
+/// One page of a product, as far as its size is concerned.
+pub(super) enum Page<'a> {
     /// A page of a source, with what the product changed on it.
     Content(SourceId, u32, &'a PageAdjust),
     /// A placeholder, which has the size it was given.
     Placeholder(Size<Length>),
-    /// The page is not in the chunks of the pool that are loaded.
-    Unplaced,
+    /// A blank, which has no size of its own.
+    Blank,
 }
 
-/// The first page of `product` in the loaded part of the pool.
-pub(super) fn first_page_of<'a>(product: &Product, pool: &Pool<'a>) -> First<'a> {
-    let Some(first) = product.parts.iter().find_map(|part| part.pages.front()) else {
-        return First::Nothing;
-    };
-    match pool.pages.iter().find(|page| page.id == *first) {
-        Some(page) => match page.kind {
-            PageKind::Content { source, page_index } => {
-                First::Content(source, page_index, &page.adjust)
-            }
-            PageKind::Placeholder { size } => First::Placeholder(size),
-            PageKind::Blank => First::Nothing,
-        },
-        None if pool.complete() => First::Nothing,
-        None => First::Unplaced,
+/// The pages of a product in the loaded part of the pool, in the order of its parts.
+pub(super) struct Pages<'a> {
+    pub list: Vec<Page<'a>>,
+    /// Some page of the product is not in the chunks of the pool that are loaded.
+    pub unplaced: bool,
+}
+
+impl Pages<'_> {
+    /// The sources the content pages come from, each once, in the order of first use.
+    pub fn sources(&self) -> Vec<SourceId> {
+        let mut seen = HashSet::new();
+        self.list
+            .iter()
+            .filter_map(|page| match page {
+                Page::Content(source, ..) => Some(*source),
+                _ => None,
+            })
+            .filter(|source| seen.insert(*source))
+            .collect()
     }
+}
+
+/// The pages of `product` in the loaded part of the pool. A page that is not in the pool at all
+/// (the pool is complete) is a missing page, which has no size.
+pub(super) fn pages_of<'a>(product: &Product, pool: &Pool<'a>) -> Pages<'a> {
+    let by_id: HashMap<PageId, &'a LogicalPage> =
+        pool.pages.iter().map(|&page| (page.id, page)).collect();
+    let mut unplaced = false;
+    let list = product
+        .parts
+        .iter()
+        .flat_map(|part| part.pages.iter())
+        .filter_map(|id| match by_id.get(id) {
+            Some(page) => Some(match page.kind {
+                PageKind::Content { source, page_index } => {
+                    Page::Content(source, page_index, &page.adjust)
+                }
+                PageKind::Placeholder { size } => Page::Placeholder(size),
+                PageKind::Blank => Page::Blank,
+            }),
+            None => {
+                unplaced |= !pool.complete();
+                None
+            }
+        })
+        .collect();
+    Pages { list, unplaced }
 }
 
 /// The fold scheme of a folded product, as far as the app knows it.
@@ -83,32 +114,45 @@ pub(super) fn scheme_of<'a>(
     }
 }
 
-/// The size of the first page of a product, and whether it is still on its way (the page, its
-/// analysis or the fold scheme is not loaded yet). The page is framed as the engine frames a
-/// source page: with its `/Rotate`, the user unit and what the product changed on it.
-pub(super) fn size_of_first_page(
+/// The size the engine takes for a product without a fixed size, and whether it is still on its
+/// way (a page, the analysis of a source or the fold scheme is not loaded yet). Every page is
+/// framed as the engine frames a source page: with its `/Rotate`, the user unit and what the
+/// product changed on it. The size is the one most pages share (see [`common_size`]), blanks and
+/// pages the session could not give have none, and for a folded product it is one panel of the
+/// open sheet.
+pub(super) fn size_of_pages(
     store: &SliceStore,
     product: &Product,
-    pool: &Pool<'_>,
+    pages: &Pages<'_>,
     scheme: Scheme<'_>,
 ) -> (Option<Size<Length>>, bool) {
-    let open = match first_page_of(product, pool) {
-        First::Nothing => return (None, false),
-        First::Unplaced => return (None, true),
-        First::Placeholder(size) => (size.w.to_pt(), size.h.to_pt()),
-        First::Content(source, index, adjust) => {
-            let Some(entry) = store.get(&Slice::Analysis { source }) else {
-                return (None, true);
-            };
-            let Some(SliceData::Analysis { meta, .. }) = entry.data.as_ref() else {
-                return (None, !matches!(entry.state, SliceState::Error(_)));
-            };
-            let Some(page) = meta.pages.get(index as usize) else {
-                return (None, false);
-            };
-            let size = PageFrame::of_source(&page.boxes, adjust).trim.size();
-            (size.w, size.h)
+    let mut sizes: Vec<(f64, f64)> = Vec::new();
+    let mut pending = pages.unplaced;
+    for page in &pages.list {
+        match page {
+            Page::Blank => {}
+            Page::Placeholder(size) => sizes.push((size.w.to_pt(), size.h.to_pt())),
+            Page::Content(source, index, adjust) => {
+                let Some(entry) = store.get(&Slice::Analysis { source: *source }) else {
+                    pending = true;
+                    continue;
+                };
+                let Some(SliceData::Analysis { meta, .. }) = entry.data.as_ref() else {
+                    pending |= !matches!(entry.state, SliceState::Error(_));
+                    continue;
+                };
+                if let Some(page) = meta.pages.get(*index as usize) {
+                    let size = PageFrame::of_source(&page.boxes, adjust).trim.size();
+                    sizes.push((size.w, size.h));
+                }
+            }
         }
+    }
+    if pending {
+        return (None, true);
+    }
+    let Some(open) = common_size(&sizes) else {
+        return (None, false);
     };
     let (w, h) = match (&product.kind, scheme) {
         (ProductKind::Folded { .. }, Scheme::Loading) => return (None, true),
@@ -117,6 +161,37 @@ pub(super) fn size_of_first_page(
         _ => open,
     };
     (Some(Size::new(Length::pt(w), Length::pt(h))), false)
+}
+
+/// The size most of `sizes` (points) share, the first one on a tie: the rule of the engine
+/// (`pipeline::common_size`), which counts the sizes that differ by less than 0.01 pt as one.
+/// Equal sizes are counted once and for all, so that a product with thousands of pages of the
+/// same size costs no more than one with a few.
+fn common_size(sizes: &[(f64, f64)]) -> Option<(f64, f64)> {
+    let same = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).abs() < 0.01 && (a.1 - b.1).abs() < 0.01;
+    let mut distinct: Vec<((f64, f64), usize)> = Vec::new();
+    let mut at: HashMap<(u64, u64), usize> = HashMap::new();
+    for &size in sizes {
+        let slot = *at
+            .entry((size.0.to_bits(), size.1.to_bits()))
+            .or_insert_with(|| {
+                distinct.push((size, 0));
+                distinct.len() - 1
+            });
+        distinct[slot].1 += 1;
+    }
+    let mut best: Option<((f64, f64), usize)> = None;
+    for &(a, _) in &distinct {
+        let n: usize = distinct
+            .iter()
+            .filter(|&&(b, _)| same(a, b))
+            .map(|&(_, count)| count)
+            .sum();
+        if best.is_none_or(|(_, m)| n > m) {
+            best = Some((a, n));
+        }
+    }
+    best.map(|(size, _)| size)
 }
 
 /// The closed size of a folded product whose pages are the open sheet `open` (points): the
@@ -169,6 +244,27 @@ mod tests {
             spine_fold_index: None,
             jdf_name: None,
         }
+    }
+
+    #[test]
+    fn the_size_most_pages_share_wins_and_the_first_wins_a_tie() {
+        let a = (300.0, 400.0);
+        let b = (200.0, 300.0);
+        assert_eq!(common_size(&[]), None);
+        assert_eq!(common_size(&[a, b, b]), Some(b));
+        assert_eq!(common_size(&[a, b]), Some(a));
+        assert_eq!(common_size(&[b, a, a, b]), Some(b));
+    }
+
+    #[test]
+    fn sizes_less_than_a_hundredth_of_a_point_apart_count_as_one() {
+        let a = (300.0, 400.0);
+        let near = (300.004, 400.0);
+        let b = (200.0, 300.0);
+        // `near` and `a` are two against one `b`, whichever comes first.
+        assert_eq!(common_size(&[b, a, near]), Some(a));
+        assert_eq!(common_size(&[b, near, a]), Some(near));
+        assert_eq!(common_size(&[a, (300.02, 400.0), b]), Some(a));
     }
 
     #[test]

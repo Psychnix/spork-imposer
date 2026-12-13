@@ -275,15 +275,27 @@ fn draw(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, label: &str, spec: &Row<'_>) -
                 ListEvent::Commit(tags) => Some(Edit::Set(json!(tags))),
             }
         }
-        Kind::Length => {
+        Kind::Length | Kind::OptionalLength => {
             let shown = (!mixed)
                 .then(|| length_of(value))
                 .flatten()
                 .map(Number::Length);
             let event = NumberField::new(salt, NumberKind::Length(d.unit), shown)
                 .read_only(ro)
-                .show(ui, &d.fx, spec)?;
-            match event {
+                .show(ui, &d.fx, spec);
+            // The number field has no empty input: an optional length that is set is taken away
+            // with a button of its own.
+            if matches!(one.field.kind, Kind::OptionalLength)
+                && !ro
+                && !mixed
+                && !value.is_null()
+                && ui
+                    .small_button(texts.get("inspector-length-clear"))
+                    .clicked()
+            {
+                return Some(Edit::Set(Value::Null));
+            }
+            match event? {
                 NumberEvent::Commit(Number::Length(l))
                 | NumberEvent::Step {
                     value: Number::Length(l),

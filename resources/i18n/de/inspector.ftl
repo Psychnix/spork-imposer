@@ -72,6 +72,7 @@ inspector-computed-unknown = noch nicht berechnet
 inspector-from-fold-scheme = Vom Falzschema { $name }
 inspector-from-layout = Vom Layout { $name }
 inspector-page-clear = Seite entfernen
+inspector-length-clear = Wert entfernen
 
 field-job-meta-name = Name
 field-job-meta-customer = Kunde

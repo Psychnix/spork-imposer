@@ -30,7 +30,7 @@ use spork_session::{
 };
 
 use self::fields::{Entity, Field, Kind};
-use self::finished::{First, Scheme, first_page_of, scheme_of, size_of_first_page};
+use self::finished::{Pages, Scheme, pages_of, scheme_of, size_of_pages};
 use self::model::{Crumb, Input, Link, Objects, PageLabel, Tab};
 use self::origin::{Extra, LayoutPaper, Source};
 use self::rows::{Draw, Edit, Lists, One};
@@ -52,6 +52,9 @@ const MAX_LAYOUTS: usize = 32;
 const POOL: u32 = 1000;
 /// The most chunks of the pool that are asked for at the same time.
 const MAX_POOL_REQUESTS: usize = 4;
+/// The most analyses of sources that are asked for at the same time (the size of a product comes
+/// from the pages of all its sources).
+const MAX_ANALYSES: usize = 8;
 
 /// What the panel keeps between frames, for each document.
 #[derive(Clone, Debug, Default)]
@@ -277,9 +280,13 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
         wanted.push(Slice::Job);
     }
     let pool = pool_of(store);
-    let first = selected.map(|product| first_page_of(product, &pool));
-    if tab == Tab::Part || matches!(first, Some(First::Unplaced)) {
-        // A range names pages all over the pool, and the first page of a product can be in any
+    // The size the engine takes for a product comes from all its pages: the fields of the job
+    // and product tabs show it.
+    let pages = selected
+        .filter(|_| matches!(tab, Tab::Job | Tab::Product))
+        .map(|product| pages_of(product, &pool));
+    if tab == Tab::Part || pages.as_ref().is_some_and(|pages| pages.unplaced) {
+        // A range names pages all over the pool, and the pages of a product can be in any
         // chunk: the chunks come one after the other until what is looked for is there.
         wanted.extend(frame::within_budget(
             store,
@@ -290,8 +297,15 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
             MAX_POOL_REQUESTS,
         ));
     }
-    if let Some(First::Content(source, ..)) = first {
-        wanted.push(Slice::Analysis { source });
+    if let Some(pages) = &pages {
+        wanted.extend(frame::within_budget(
+            store,
+            pages
+                .sources()
+                .into_iter()
+                .map(|source| Slice::Analysis { source }),
+            MAX_ANALYSES,
+        ));
     }
     let (scheme, ask) = fold.map_or((Scheme::NotFolded, None), |fold| {
         scheme_of(env.state, store, fold)
@@ -312,7 +326,15 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
         folds: folded && matches!(tab, Tab::Job | Tab::Product),
     };
     let lists = lists_of(env, out, pool.ids(), pool.total, needs);
-    let extra = extra_of(env, store, &objects, products, &pool, scheme, &layouts);
+    let extra = extra_of(
+        env,
+        store,
+        &objects,
+        products,
+        pages.as_ref(),
+        scheme,
+        &layouts,
+    );
     let draw = Draw {
         fx: Ctx::new(env.texts),
         unit: frame::display_unit(&env.state.settings),
@@ -411,7 +433,7 @@ fn extra_of(
     store: &SliceStore,
     objects: &Objects,
     products: &[Product],
-    pool: &Pool<'_>,
+    pages: Option<&Pages<'_>>,
     scheme: Scheme<'_>,
     layouts: &[LayoutId],
 ) -> Extra {
@@ -441,9 +463,10 @@ fn extra_of(
                     .map(|paper| paper.as_str().to_owned()),
             })
     });
-    let (size_from_pages, size_pending) = product.map_or((None, false), |p| {
-        size_of_first_page(store, p, pool, scheme)
-    });
+    let (size_from_pages, size_pending) = match (product, pages) {
+        (Some(product), Some(pages)) => size_of_pages(store, product, pages, scheme),
+        _ => (None, false),
+    };
     Extra {
         spine: product.and_then(|p| spine_of(store, p.id)),
         size_from_pages,

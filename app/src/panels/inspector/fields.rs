@@ -70,6 +70,9 @@ pub enum Kind {
     Tags,
     /// A length with the unit of the program.
     Length,
+    /// A length that can be left out: a button next to the field sends `null`, as the number
+    /// field has no empty input.
+    OptionalLength,
     /// A whole number from `min` up; with `optional` an empty field sends `null`.
     Integer {
         /// The smallest value.
@@ -116,7 +119,7 @@ pub enum Shown {
     SaddleStitch,
     /// The binding is perfect binding.
     PerfectBound,
-    /// The binding is a spiral or Wire-O, or a head binding.
+    /// The binding is a spiral or Wire-O (a head binding has an optional hole margin of its own).
     HoleMargin,
     /// The binding is a head binding.
     HeadBind,
@@ -325,6 +328,7 @@ pub const PRODUCT: &[Field] = &[
     f("/binding/lip", "binding", Kind::Length).when(Shown::SaddleStitch),
     f("/binding/milling", "binding", Kind::Length).when(Shown::PerfectBound),
     f("/binding/hole_margin", "binding", Kind::Length).when(Shown::HoleMargin),
+    f("/binding/hole_margin", "binding", Kind::OptionalLength).when(Shown::HeadBind),
     f(
         "/binding/back",
         "binding",
@@ -457,7 +461,7 @@ pub fn is_shown(field: &Field, value: &Value) -> bool {
         Shown::Folded => tag(value, "/kind").as_deref() == Some("folded"),
         Shown::SaddleStitch => binding.as_deref() == Some("saddle_stitch"),
         Shown::PerfectBound => binding.as_deref() == Some("perfect_bound"),
-        Shown::HoleMargin => matches!(binding.as_deref(), Some("spiral" | "wire_o" | "head_bind")),
+        Shown::HoleMargin => matches!(binding.as_deref(), Some("spiral" | "wire_o")),
         Shown::HeadBind => binding.as_deref() == Some("head_bind"),
         Shown::SpineAuto => spine.as_deref() == Some("auto"),
         Shown::SpineFixed => spine.as_deref() == Some("fixed"),

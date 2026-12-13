@@ -244,7 +244,7 @@ Das Modell hält die automatische Form; der Wert kommt aus der Engine oder der A
 |---|---|---|
 | Rückenbreite `auto` | berechnete Breite | `signature_plan.spines[].computed` |
 | Bogenformat `from_layout` | Papierformat des aktiven Bogens | `SheetSummary.paper_rect` |
-| Endformat `from_pages` | Endformat der ersten Seite des Produkts | L8 |
+| Endformat `from_pages` | Endformat der Seiten des Produkts, so wie die Engine es nimmt: die Größe, die die meisten Seiten teilen, bei Gleichstand die der ersten (Leerseiten zählen nicht) | L8 |
 | Signaturplan `auto` | genutzte Schemata („2 × fold.cross-16, 1 × fold.cross-8“) | `signature_plan.signatures[].fold_scheme` |
 | `"auto"`-Zahlen, Drehung `auto_best` | gewählte Zahl bzw. Drehung | PC5; bis dahin „automatisch“ |
 | Nutzen: Lage, Drehung, Kopf, Bund, Bundzuwachs, erzeugter Anschnitt | aus der Platzierung (schreibgeschützt außer Freie Montage) | `sheet` → `Placement` |

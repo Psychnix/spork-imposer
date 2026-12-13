@@ -361,6 +361,7 @@ fn values(entity: Entity, field: &Field, context: &Context) -> Vec<Value> {
         Kind::Date => vec![json!("2026-12-31"), Value::Null],
         Kind::Tags => vec![json!(["rush", "repeat"])],
         Kind::Length => vec![json!("9mm")],
+        Kind::OptionalLength => vec![json!("9mm"), Value::Null],
         Kind::Integer { optional, .. } => {
             let mut values = vec![json!(500)];
             if optional {

@@ -72,6 +72,7 @@ inspector-computed-unknown = not computed yet
 inspector-from-fold-scheme = From the fold scheme { $name }
 inspector-from-layout = From layout { $name }
 inspector-page-clear = Clear the page
+inspector-length-clear = Clear the value
 
 field-job-meta-name = Name
 field-job-meta-customer = Customer
