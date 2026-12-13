@@ -17,14 +17,14 @@ use super::tests::recording;
 use super::*;
 
 /// The shell of a recording on the workspace "Pages", which holds the three panels.
-fn on_pages(rec: Recording) -> (Harness<'static, Shell>, Probe) {
+pub(super) fn on_pages(rec: Recording) -> (Harness<'static, Shell>, Probe) {
     let (mut h, probe) = rig_on(rec, Lang::En, Settings::default());
     open_pages(&mut h);
     probe.clear();
     (h, probe)
 }
 
-fn open_pages(h: &mut Harness<'static, Shell>) {
+pub(super) fn open_pages(h: &mut Harness<'static, Shell>) {
     let ctx = h.ctx.clone();
     h.state_mut().run(
         &ctx,
@@ -35,7 +35,7 @@ fn open_pages(h: &mut Harness<'static, Shell>) {
 
 /// Two clicks in a row at `at`; the harness takes a quarter of a second for each frame, so the
 /// time that makes two clicks a double click is widened.
-fn double_click(h: &mut Harness<'static, Shell>, at: Pos2) {
+pub(super) fn double_click(h: &mut Harness<'static, Shell>, at: Pos2) {
     h.ctx
         .options_mut(|o| o.input_options.max_double_click_delay = 2.0);
     h.event(Event::PointerMoved(at));
@@ -53,11 +53,11 @@ fn double_click(h: &mut Harness<'static, Shell>, at: Pos2) {
     h.run_steps(4);
 }
 
-fn source(n: u128) -> SourceId {
+pub(super) fn source(n: u128) -> SourceId {
     SourceId(uuid::Uuid::from_u128(n))
 }
 
-fn started(probe: &Probe) -> Vec<TaskSpec> {
+pub(super) fn started(probe: &Probe) -> Vec<TaskSpec> {
     probe
         .requests()
         .into_iter()

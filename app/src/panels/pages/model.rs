@@ -567,6 +567,28 @@ pub fn chunk_slices(first: usize, last: usize, total: usize) -> Vec<Slice> {
         .collect()
 }
 
+/// The slices of the pool the panel asks for. A grouping, a filter, a range expression and
+/// "Move to …" need every page (`everything`); the plain pool only the chunks around the
+/// positions in view, and always the first chunk, which says how many pages there are.
+#[must_use]
+pub fn wanted_chunks(
+    total: usize,
+    everything: bool,
+    visible: (usize, usize),
+    lookahead: usize,
+) -> Vec<Slice> {
+    if everything {
+        return chunk_slices(0, total.saturating_sub(1), total);
+    }
+    let (first, last) = visible;
+    let mut slices = chunk_slices(first.saturating_sub(lookahead), last + lookahead, total);
+    let head = scenes::pool();
+    if !slices.contains(&head) {
+        slices.insert(0, head);
+    }
+    slices
+}
+
 /// Where dragged pages are dropped: in a group, before a page or at its end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Target<'a> {
@@ -1028,6 +1050,32 @@ mod tests {
         assert_eq!(groups[1].title, Title::NoPart);
         assert_eq!(groups[1].items.len(), 4);
         assert_eq!(groups[1].items[0].number, 1);
+    }
+
+    #[test]
+    fn the_plain_pool_asks_for_the_chunks_in_view_and_everything_else_for_all_of_them() {
+        // Far down a pool of 2,000: the second chunk and, for the size, the first.
+        let near_end = wanted_chunks(2_000, false, (1_900, 1_990), 400);
+        assert!(near_end.contains(&Slice::Pages {
+            start: 1000,
+            count: 1000
+        }));
+        assert!(near_end.contains(&scenes::pool()));
+        // At the top: the first chunk only, the second one is not in reach.
+        assert_eq!(
+            wanted_chunks(2_000, false, (0, 30), 400),
+            vec![Slice::Pages {
+                start: 0,
+                count: 1000
+            }]
+        );
+        assert_eq!(wanted_chunks(2_000, true, (0, 30), 400).len(), 2);
+        for slice in wanted_chunks(5_500, true, (0, 0), 0) {
+            let Slice::Pages { count, .. } = slice else {
+                panic!("{slice:?}")
+            };
+            assert!(count <= 1000);
+        }
     }
 
     #[test]

@@ -1910,6 +1910,8 @@ mod gesture_tests;
 #[cfg(test)]
 mod menu_tests;
 #[cfg(test)]
+mod pages_panel_tests;
+#[cfg(test)]
 mod read_only_tests;
 #[cfg(test)]
 mod settings_tests;

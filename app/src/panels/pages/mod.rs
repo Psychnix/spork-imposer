@@ -28,7 +28,7 @@ use spork_session::{
     DocId, Label, Remember, Request, SelectMode, SelectionItem, Slice, TaskSpec, ViewChange,
 };
 
-use self::model::{Filter, Group, Grouping, Model, Plan, Target, Title, chunk_slices};
+use self::model::{Filter, Group, Grouping, Model, Plan, Target, Title};
 use self::range::Reading;
 use self::view::{Card, Check, Geometry, Marking};
 use super::frame;
@@ -143,18 +143,12 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
         || local.filter != Filter::All
         || !local.range.trim().is_empty()
         || local.move_to.is_some();
-    if everything {
-        wanted.extend(chunk_slices(0, model.total.saturating_sub(1), model.total));
-    } else {
-        let (first, last) = local.visible;
-        wanted.extend(chunk_slices(
-            first.saturating_sub(LOOKAHEAD),
-            last + LOOKAHEAD,
-            model.total,
-        ));
-        // The first chunk tells how many pages there are.
-        wanted.push(scenes::pool());
-    }
+    wanted.extend(model::wanted_chunks(
+        model.total,
+        everything,
+        local.visible,
+        LOOKAHEAD,
+    ));
     frame::want(&ctx, doc, wanted);
 
     let selection: HashSet<PageId> = env
@@ -323,8 +317,7 @@ fn header(
                     .text(texts.get("panel-pages-size")),
             );
         }
-        ui.label(texts.get("panel-pages-group"));
-        egui::ComboBox::from_id_salt("pages-grouping")
+        egui::ComboBox::new("pages-grouping", texts.get("panel-pages-group"))
             .selected_text(texts.get(grouping_key(grouping)))
             .show_ui(ui, |ui| {
                 for choice in [
@@ -761,7 +754,7 @@ fn body(
                 if headers[g] {
                     let at = geometry.header_rect(g).translate(origin.to_vec2());
                     if at.intersects(area) {
-                        paint_header(ui, env, at, shown[g], model);
+                        paint_header(ui, env, at, g, shown[g], model);
                     }
                 }
             }
@@ -789,6 +782,11 @@ fn body(
                 if local.focus == Some(id) && local.refocus {
                     response.request_focus();
                     local.refocus = false;
+                }
+                // A click gives the tile the keyboard focus, a mouse does not do that by itself.
+                if response.clicked() || response.secondary_clicked() || response.drag_started() {
+                    response.request_focus();
+                    local.focus = Some(id);
                 }
                 if response.gained_focus() {
                     local.focus = Some(id);
@@ -1036,7 +1034,7 @@ fn find(shown: &[&Group], page: PageId) -> Option<(usize, usize)> {
     })
 }
 
-fn paint_header(ui: &Ui, env: &Env<'_>, at: Rect, group: &Group, model: &Model<'_>) {
+fn paint_header(ui: &Ui, env: &Env<'_>, at: Rect, g: usize, group: &Group, model: &Model<'_>) {
     let texts = env.texts;
     let name = match &group.title {
         Title::Plain => return,
@@ -1063,10 +1061,16 @@ fn paint_header(ui: &Ui, env: &Env<'_>, at: Rect, group: &Group, model: &Model<'
         "panel-pages-group-title-other"
     };
     let text = texts.fmt(key, &[("name", &name), ("count", &group.size.to_string())]);
+    let node = ui.interact(
+        at,
+        ui.make_persistent_id(("pages-header", g)),
+        Sense::hover(),
+    );
+    node.widget_info(|| WidgetInfo::labeled(Role::Heading, true, &text));
     ui.painter().text(
         at.left_center() + Vec2::new(space::S1, 0.0),
         egui::Align2::LEFT_CENTER,
-        text,
+        &text,
         egui::FontId::proportional(crate::design::tokens::size::MD),
         env.t.text_primary,
     );
