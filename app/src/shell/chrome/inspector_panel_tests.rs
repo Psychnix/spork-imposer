@@ -1005,6 +1005,79 @@ fn a_cover_change_on_several_parts_keeps_what_each_one_has() {
 }
 
 #[test]
+fn the_pages_of_a_cover_spread_are_not_offered_while_another_cover_has_single_pages() {
+    // Outside and inside only exist on a cover with a spread: written to a cover with single
+    // pages they would fail to read back, and the other cover would already be changed.
+    let (mut h, probe) = on_the_part_tab(two_covers(), 4);
+    assert!(
+        has(&h, "Outside") && has(&h, "Inside"),
+        "the spread cover alone shows its two pages"
+    );
+    select(
+        &mut h,
+        &probe,
+        vec![
+            SelectionItem::Part { id: part(4) },
+            SelectionItem::Part { id: part(0x14) },
+        ],
+    );
+    assert!(
+        !has(&h, "Outside") && !has(&h, "Inside"),
+        "a cover with single pages in the selection hides them"
+    );
+    select(
+        &mut h,
+        &probe,
+        vec![
+            SelectionItem::Part { id: part(0x14) },
+            SelectionItem::Part { id: part(4) },
+        ],
+    );
+    assert!(
+        !has(&h, "Outside") && !has(&h, "Inside"),
+        "whichever cover comes first"
+    );
+}
+
+#[test]
+fn dragging_the_label_of_a_custom_colour_count_writes_the_count_at_the_end() {
+    let rec = with_products(recording("booklet-saddle-16"), |products| {
+        products[0]["parts"][0]["colors"] = json!({ "front": 4, "back": 1 });
+    });
+    let (mut h, probe) = on_the_part_tab(rec, 3);
+    h.get_by_role_and_label(Role::ComboBox, "Colours").click();
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::Button, "Custom")
+        .click_accesskit();
+    h.run_steps(4);
+    probe.clear();
+    let from = h
+        .get_by_role_and_label(Role::Label, "Front")
+        .rect()
+        .center();
+    h.drag_at(from);
+    h.run();
+    h.hover_at(from + egui::vec2(8.0, 0.0));
+    h.run();
+    h.hover_at(from + egui::vec2(20.0, 0.0));
+    h.run();
+    h.drop_at(from + egui::vec2(20.0, 0.0));
+    h.run_steps(4);
+    let written: Vec<Value> = dispatched(&probe)
+        .into_iter()
+        .filter_map(|(command, _)| match command {
+            Command::SetProperty { path, value } if path.pointer == "/colors" => Some(value),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        written,
+        vec![json!({ "front": 9, "back": 1 })],
+        "the end of the drag writes the count once"
+    );
+}
+
+#[test]
 fn a_spread_cover_on_several_parts_waits_for_the_part_without_pages() {
     let empty = with_products(two_covers(), |products| {
         products[0]["parts"][1]["pages"] = json!([]);

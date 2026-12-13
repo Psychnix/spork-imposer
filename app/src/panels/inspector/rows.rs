@@ -570,6 +570,10 @@ fn colors(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, spec: &Row<'_>) -> Option<Ed
                 | NumberEvent::Step {
                     value: Number::Number(n),
                     ..
+                }
+                | NumberEvent::Drag {
+                    phase: crate::inspector::fields::DragPhase::End,
+                    value: Number::Number(n),
                 },
             ) = NumberField::new(
                 salt,

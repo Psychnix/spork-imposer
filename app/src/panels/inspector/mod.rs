@@ -798,11 +798,16 @@ impl Panel<'_> {
     // Sections and fields
     // -----------------------------------------------------------------------------------------
 
-    /// The fields of `entity` that show for the first of `targets`.
+    /// The fields of `entity` that show for every one of `targets`: a field that one of them
+    /// cannot take would fail its write after the others took it.
     fn shown<'f>(&self, entity: Entity, targets: &[&Target]) -> Vec<&'f Field> {
         fields::of(entity)
             .iter()
-            .filter(|field| fields::is_shown(field, &targets[0].json))
+            .filter(|field| {
+                targets
+                    .iter()
+                    .all(|target| fields::is_shown(field, &target.json))
+            })
             .collect()
     }
 
