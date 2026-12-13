@@ -271,6 +271,8 @@ fn files(ctx: &Context<'_>, paths: &[String], asks: &mut Asks) -> Vec<Effect> {
             files: sources,
             part: ctx.layout.parts.first().copied(),
             at: None,
+            passwords: Default::default(),
+            remember: Default::default(),
         });
     }
     for path in paths

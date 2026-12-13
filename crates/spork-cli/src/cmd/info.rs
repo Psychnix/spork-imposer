@@ -19,7 +19,7 @@ pub struct InfoArgs {
     /// PDF files or images.
     #[arg(value_name = "FILE", required = true)]
     pub files: Vec<PathBuf>,
-    /// File with lines `<file name><TAB><password>` for encrypted files.
+    /// File with lines `<file name><TAB><password>` for encrypted files; `-` reads the lines from the standard input.
     #[arg(long = "password-file", value_name = "FILE")]
     pub password_file: Option<PathBuf>,
 }

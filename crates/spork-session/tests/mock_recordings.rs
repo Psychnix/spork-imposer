@@ -212,6 +212,7 @@ impl Workers for FakeWorkers {
     fn analyze(
         &self,
         file: &Path,
+        _password: Option<&spork_session::Secret>,
         _fallback_dpi: Option<u32>,
         _progress: &mut dyn FnMut(u64, u64),
     ) -> Result<SourceAnalysis, RpcError> {
@@ -1023,6 +1024,8 @@ fn booklet_saddle_16() {
         )],
         if_revision: None,
     });
+    // The lip of the signature, set from the inspector (panel spec 13.1 test 3).
+    rig.set(layout(0), "/generator/cell/lip", json!("3mm"));
     rig.fail(
         Request::Dispatch {
             doc,
@@ -1721,6 +1724,12 @@ fn issues() {
         slice: Slice::Issues,
     });
     rig.ok(Request::CheckSources { doc });
+    // Where pages with a bleed warning sit: the page list asks once for all pages in view
+    // (panel spec 8.4).
+    rig.ok(Request::LocatePages {
+        doc,
+        pages: vec![page_id(0), page_id(102)],
+    });
     rig.finish();
 }
 

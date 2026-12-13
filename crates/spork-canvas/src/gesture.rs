@@ -5,7 +5,7 @@
 //! The gesture remembers everything it changes at its start and sends absolute values for the
 //! total movement, so repeated or lost pointer events never change the result.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Map, Value};
 use spork_geom::{Anchor9, Length, Point, Quadrant, Rect, Rotation, Side, Size, Unit};
@@ -455,6 +455,7 @@ impl Context<'_> {
                 .filter(|(_, g)| g.locked)
                 .map(|(i, _)| i)
                 .collect(),
+            locked: BTreeSet::new(),
             marks: self.marks_shown,
             guides: self.guides_shown,
         }

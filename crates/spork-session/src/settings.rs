@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use spork_model::AssetId;
+use spork_model::library::AssetRef;
 
 /// Language of the user interface.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -231,6 +232,9 @@ pub struct Settings {
     /// Paper preselected for new jobs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default_paper: Option<AssetId>,
+    /// Library assets the user marked as favourites, in the order they were marked.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub favorite_assets: Vec<AssetRef>,
 }
 
 /// Most entries of [`Settings::recent_files`].
@@ -258,6 +262,7 @@ impl Default for Settings {
             pinned_commands: Vec::new(),
             default_press: None,
             default_paper: None,
+            favorite_assets: Vec::new(),
         }
     }
 }
@@ -361,7 +366,7 @@ fn read(object: serde_json::Map<String, Value>) -> (Settings, serde_json::Map<St
 }
 
 /// Fields left out of the JSON when empty, so not in the defaults' object.
-const OPTIONAL: [&str; 7] = [
+const OPTIONAL: [&str; 8] = [
     "language",
     "severity_overrides",
     "history_max_steps",
@@ -369,6 +374,7 @@ const OPTIONAL: [&str; 7] = [
     "pinned_commands",
     "default_press",
     "default_paper",
+    "favorite_assets",
 ];
 
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -413,5 +419,45 @@ mod tests {
         assert_eq!(value["future"]["a"], 1);
         assert_eq!(value["units"], "pt");
         assert_eq!(SettingsStore::load(dir.path()).get(), store.get());
+    }
+
+    #[test]
+    fn favourite_assets_are_kept_in_order_and_a_bad_entry_drops_only_the_list() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join(SETTINGS_FILE),
+            r#"{"theme": "light", "favorite_assets": [
+                {"kind": "paper", "id": "paper.coated-135"},
+                {"kind": "press", "id": "press.digital-32x45"}]}"#,
+        )
+        .unwrap();
+        let mut store = SettingsStore::load(dir.path());
+        let ids: Vec<_> = store
+            .get()
+            .favorite_assets
+            .iter()
+            .map(|r| r.id.as_str().to_owned())
+            .collect();
+        assert_eq!(ids, ["paper.coated-135", "press.digital-32x45"]);
+        // Written back as they are, and an empty list leaves the file again.
+        let mut settings = store.get().clone();
+        store.set(settings.clone()).unwrap();
+        let text = fs::read_to_string(dir.path().join(SETTINGS_FILE)).unwrap();
+        assert_eq!(SettingsStore::load(dir.path()).get(), store.get());
+        assert!(text.contains("favorite_assets"));
+        settings.favorite_assets.clear();
+        store.set(settings).unwrap();
+        let text = fs::read_to_string(dir.path().join(SETTINGS_FILE)).unwrap();
+        assert!(!text.contains("favorite_assets"));
+
+        // A list with a broken entry falls back to empty without touching the other fields.
+        fs::write(
+            dir.path().join(SETTINGS_FILE),
+            r#"{"theme": "light", "favorite_assets": [{"kind": "paper"}]}"#,
+        )
+        .unwrap();
+        let store = SettingsStore::load(dir.path());
+        assert!(store.get().favorite_assets.is_empty());
+        assert_eq!(store.get().theme, Theme::Light);
     }
 }

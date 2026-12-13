@@ -4,6 +4,8 @@
 //! The app calls [`crate::Session::handle`] in-process; socket and REST adapters serialize the
 //! same types as JSON.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use spork_library::Layer;
 use spork_model::analysis::{PreflightReport, SourceMeta};
@@ -164,6 +166,28 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         if_revision: Option<u64>,
     },
+    /// The first sheet a suggestion of the auto-planning would give (`panels-core` 1.3 PC8): the
+    /// suggestion is applied to a copy of the job and only the new layout is imposed. The
+    /// document does not change. Fails with `no-such-sheet` when the layout gets no sheet.
+    PreviewSuggestion {
+        /// Document.
+        doc: DocId,
+        /// The suggestion.
+        suggestion: Box<spork_model::suggest::Suggestion>,
+    },
+    /// Replaces a layout by one layout per trimmed size of its pages, in one step of the history
+    /// (`panels-core` 1.3 PC1): the first keeps the layout's identity and place, the others
+    /// follow right behind it. Each takes the pages of its size by a `page_size` rule. Fails
+    /// with `nothing-to-split` when the pages have a single size.
+    SplitLayoutBySize {
+        /// Document.
+        doc: DocId,
+        /// Layout.
+        layout: LayoutId,
+        /// Fails with `stale` unless the document is at this revision.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        if_revision: Option<u64>,
+    },
     /// Asks where logical pages sit on the sheets (spec 5.2): one request for all pages in
     /// view. Pages that no layout places get an empty list.
     LocatePages {
@@ -242,6 +266,22 @@ pub enum Request {
         reference: AssetRef,
         /// Layer.
         layer: LibraryLayer,
+    },
+    /// Applies a template to the sources and pages of the open document (`commands` 14 L2) and
+    /// answers with the resulting job; the document does not change. The job has the id of the
+    /// document, so the client adopts it with `ReplaceJob` inside a transaction labelled
+    /// `history-apply-template`. The name, customer, order number, notes, due date and tags stay
+    /// as they are unless a value of the template writes them. Fails with `no-such-asset` for an
+    /// unknown template, `template-failed` for a value that does not fit and `no-analysis`
+    /// when a source of the document has not been analysed.
+    InstantiateTemplate {
+        /// Document.
+        doc: DocId,
+        /// Template.
+        template: AssetId,
+        /// Values by parameter name, as typed.
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        params: BTreeMap<String, String>,
     },
     /// Job templates.
     ListTemplates,
@@ -343,6 +383,21 @@ pub enum Slice {
         /// Most records, at most 1,000.
         count: u32,
     },
+}
+
+impl Request {
+    /// The request as it may be written down (a recording, a report): the passwords of a task
+    /// are replaced by [`Secret::redacted`](crate::Secret::redacted). Live requests keep
+    /// their text; only what is stored or compared goes through this.
+    #[must_use]
+    pub fn without_secrets(&self) -> Self {
+        match self {
+            Self::StartTask { task } => Self::StartTask {
+                task: Box::new(task.without_secrets()),
+            },
+            other => other.clone(),
+        }
+    }
 }
 
 impl Slice {
@@ -587,6 +642,16 @@ pub enum Response {
     AssetSaved {
         /// File.
         path: String,
+    },
+    /// One sheet: the answer to `PreviewSuggestion`.
+    Sheet {
+        /// The sheet.
+        sheet: Box<ImposedSheet>,
+    },
+    /// A job: the answer to `InstantiateTemplate`.
+    Job {
+        /// The job.
+        job: Box<spork_model::Job>,
     },
     /// Job templates.
     Templates {

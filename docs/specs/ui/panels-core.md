@@ -36,9 +36,9 @@ Fehlt eine Anfrage, zeigt das Panel die Stelle ausgegraut mit Tooltip `ui-not-av
 | L7 | `files.md` A5 (`import_asset`, `export_asset`), A6/A7 (Quellen suchen, neu verknüpfen) | 2.4, 7.6 | Session, M11 |
 | L8 | Ausschnitt `analysis { source }` | 2, 3, 5.3, 11 | Session, M8 |
 | L10 | `locate_pages { doc, pages }` | Badge „in Layout X“, Sprung zur Seite (3, 8.4) | Session, M8 |
-| PC1 | Befehl `split_layout_by_size { layout }` über `spork_engine::sizes::split_by_size`: ersetzt das Layout durch je eines je Endformat (Regel `page_size`, Toleranz 1 mm), Verlaufstext `history-split-by-size` | Beheben `I_MIXED_PAGE_SIZES` (8.5), 5.4 | Session, M9 |
+| PC1 | Anfrage `split_layout_by_size { doc, layout, if_revision? }` (`session-rpc.md` 4.2a) über `spork_engine::sizes::split_by_size`: ersetzt das Layout durch je eines je Endformat (Regel `page_size`, Toleranz 0,5 mm wie in der Engine), Verlaufstext `history-split-by-size`; eine Anfrage statt eines Befehls, weil die Gruppen die Analysen der Quellen brauchen | Beheben `I_MIXED_PAGE_SIZES` (8.5), 5.4 | Session, M9 |
 | PC2 | Einstellungsfeld `favorite_assets: Vec<AssetRef>` | Favoriten (7) | Session, M9 |
-| PC3 | Passwort einer geschützten Quelle: `add_sources`/`replace_source` nehmen je Datei `password?`; die Session merkt es als `SecretRef::Session` oder auf Wunsch im Schlüsselbund (`SecretRef::Keyring`), nie im Auftrag, Log oder Diagnosepaket | `E_SOURCE_ENCRYPTED`, `password-required` (2.4) | Session, M9 |
+| PC3 | Passwort einer geschützten Quelle: `add_sources { passwords?, remember? }` und `replace_source { password?, remember? }` (`session-rpc.md` 8.2); die Session merkt es als `SecretRef::Session` oder auf Wunsch (`remember: keyring`) im Schlüsselbund (`SecretRef::Keyring`), den die App als `SecretStore` liefert, nie im Auftrag, Log oder Diagnosepaket; Exporte geben es der CLI über die Standardeingabe | `E_SOURCE_ENCRYPTED`, `password-required` (2.4) | Session, M9 |
 | PC4 | `HitOptions.locked: BTreeSet<ItemId>` im Treffertest | Sperre (6.4) | `spork-canvas`, M9 |
 | PC8 | `preview_suggestion { doc, suggestion }` → `sheet { ImposedSheet }`: wendet den Vorschlag auf eine Kopie des Auftrags an (`spork_engine::suggest::apply`), schießt nur das neue Layout aus und gibt seinen ersten Bogen; der Auftrag bleibt unverändert | Mini-Bogen der Karten (10.3) | Session, M9 |
 | PC5–PC7 | Engine- und Modellangaben | 5.2, 5.4, 7 | Abschnitt 14, `../engine-backlog.md` E9–E11 |
@@ -458,7 +458,7 @@ Daten: `sheet { layout, index: sheet }` → `Placement` mit diesem `slot`.
 
 ### 5.5 Vorgaben für neue Layouts und Teile (L6)
 Reine Funktionen in `spork_session::defaults`, ohne Zufall und Systemzeit:
-`layout(&LayoutDefaults { kind, id, part: Option<PartId>, job: &Job, press: Option<&Press>, paper: Option<&Paper>, trim: Option<Size<Length>> }) -> Layout` und `part(kind, id) -> ProductPart`. Die App holt Presse und Papier aus `settings.default_press`/`default_paper` mit `get_asset`, `trim` ist das Endformat der ersten Seite des Teils (L8), IDs erzeugt sie nach README 3.3.
+`layout(&LayoutDefaults { kind, id, part: Option<PartId>, job: &Job, press: Option<&Press>, paper: Option<&Paper>, trim: Option<Size<Length>>, base_name: &str }) -> Layout`, `part(kind, id, name) -> ProductPart` und `product(part_kind, id, job) -> Product`. Die App holt Presse und Papier aus `settings.default_press`/`default_paper` mit `get_asset`, `trim` ist das Endformat der ersten Seite des Teils (L8), IDs erzeugt sie nach README 3.3. Die Funktionen kennen keine Sprache: die App übersetzt `LayoutKind::name_key()` bzw. `part_name_key(kind)` und reicht den Text als `base_name` und `name` herein (ein Verlaufseintrag trägt ebenso nur den Schlüssel). `LayoutKind` ist `signature`, `step_repeat`, `cut_stack`, `n_up_sequential`, `gang`, `tiling`, `manual`; die Fluent-Schlüssel schreiben die Arten mit Bindestrich (`ui-layout-name-step-repeat`).
 
 #### 5.5.1 Alle Layouts
 | Feld | Vorgabe |
@@ -833,9 +833,9 @@ Der Bogen bleibt in jeder Standardgröße ganz sichtbar (7.1 Nr. 1); unter 1280 
 5. U4–U7 mit den Tests 3.10 Nr. 3, 4.8 Nr. 1, 8.8 Nr. 2, 10.6.
 
 ### 13.2 Ergänzungen der Aufnahmen (M9)
-- `large-500-sheets`: Meldungen genau auf den Bögen 3, 217 (eine Warnung) und 497 (für 4.8 Nr. 1).
-- `issues`: eine Warnung mit Ort `slot` auf der Rückseite von Bogen 3 (für 8.8 Nr. 2) und `locate_pages` für eine Seite mit `W_BLEED_MISSING` (sobald L10 da ist).
-- `booklet-saddle-16`: `set_property /generator/cell/lip` für Test 13.1 Nr. 3.
+- `large-500-sheets`: Meldungen genau auf den Bögen 3, 217 (eine Warnung) und 497 (für 4.8 Nr. 1); kommt mit M9c.
+- `issues`: eine Warnung mit Ort `slot` auf der Rückseite von Bogen 3 (für 8.8 Nr. 2; kommt mit M9c) und `locate_pages` für eine Seite mit `W_BLEED_MISSING` (erledigt in M9a).
+- `booklet-saddle-16`: `set_property /generator/cell/lip` für Test 13.1 Nr. 3 (erledigt in M9a).
 
 ## 14. Anforderungen an Engine und Modell
 Diese Punkte baut Block B nicht selbst; sie stehen als Anforderungen (Arbeitsschritt, Eingabe, erwartetes Ergebnis, Abnahmetest) in `docs/specs/engine-backlog.md` unter E9–E11. Der Vorschaubogen eines Vorschlags (PC8) braucht keine Engine-Änderung und steht deshalb in 1.3.

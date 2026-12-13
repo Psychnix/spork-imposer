@@ -27,6 +27,7 @@ use spork_render::RenderWorker;
 use crate::analysis::{AnalysisError, analyze_in_workers};
 use crate::document::DocId;
 use crate::rpc::RpcError;
+use crate::secrets::{Remember, Secret};
 use crate::settings::Language;
 
 /// Id of a running task, unique in the session.
@@ -131,6 +132,13 @@ pub enum TaskSpec {
         /// Position in the part; the end when missing.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         at: Option<u32>,
+        /// Passwords of protected files, by the path as given in `files`. A password the
+        /// file does not need is dropped; the job never holds one (plan 4.9).
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        passwords: BTreeMap<String, Secret>,
+        /// Where the session keeps the passwords.
+        #[serde(default, skip_serializing_if = "Remember::is_session")]
+        remember: Remember,
     },
     /// Analyses a file and puts it in place of a source.
     ReplaceSource {
@@ -140,6 +148,13 @@ pub enum TaskSpec {
         source: SourceId,
         /// New file.
         file: String,
+        /// Password of the new file; when missing, the one the session or the key store
+        /// holds for the source is used.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        password: Option<Secret>,
+        /// Where the session keeps the password.
+        #[serde(default, skip_serializing_if = "Remember::is_session")]
+        remember: Remember,
     },
     /// Makes a new document from a template and files.
     NewFromTemplate {
@@ -220,6 +235,26 @@ impl TaskSpec {
             | Self::PreviewSheet { doc, .. } => Some(*doc),
             Self::NewFromTemplate { .. } => None,
         }
+    }
+
+    /// The task as it may be written down (a recording, a report): the passwords are
+    /// replaced by [`Secret::redacted`], everything else stays.
+    #[must_use]
+    pub fn without_secrets(&self) -> Self {
+        let mut spec = self.clone();
+        match &mut spec {
+            Self::AddSources { passwords, .. } => {
+                for secret in passwords.values_mut() {
+                    *secret = Secret::redacted();
+                }
+            }
+            Self::ReplaceSource {
+                password: Some(secret),
+                ..
+            } => *secret = Secret::redacted(),
+            _ => {}
+        }
+        spec
     }
 
     /// Whether the task changes the job of its document when it finishes.
@@ -341,6 +376,10 @@ pub struct ExportJob {
     pub context: RenderContext,
     /// Language of texts in reports; the command line program's choice when missing.
     pub language: Option<Language>,
+    /// Passwords of protected sources that the session or the key store holds. They go to
+    /// the command line program through its standard input, never into a file or an
+    /// argument.
+    pub passwords: BTreeMap<SourceId, Secret>,
 }
 
 /// What an export wrote.
@@ -363,6 +402,7 @@ pub trait Workers: Send + Sync {
     fn analyze(
         &self,
         file: &Path,
+        password: Option<&Secret>,
         fallback_dpi: Option<u32>,
         progress: &mut dyn FnMut(u64, u64),
     ) -> Result<SourceAnalysis, RpcError>;
@@ -401,6 +441,7 @@ impl Workers for ProcessWorkers {
     fn analyze(
         &self,
         file: &Path,
+        password: Option<&Secret>,
         fallback_dpi: Option<u32>,
         progress: &mut dyn FnMut(u64, u64),
     ) -> Result<SourceAnalysis, RpcError> {
@@ -419,7 +460,7 @@ impl Workers for ProcessWorkers {
             &mut pdf,
             render.as_mut(),
             file,
-            None,
+            password.map(Secret::expose),
             fallback_dpi,
             progress,
         );
@@ -472,6 +513,11 @@ impl Workers for ProcessWorkers {
         args.push("--output".into());
         args.push(output.into_os_string());
         args.extend(["--json", "--no-user-library"].map(OsString::from));
+        let passwords = password_lines(job, &export.passwords)?;
+        if passwords.is_some() {
+            // The standard input carries them; no file and no argument holds a password.
+            args.extend(["--password-file".into(), "-".into()]);
+        }
         if let ExportKind::Sheet(position) = export.kind {
             // The program counts sheets from 1; a preview replaces its own earlier file.
             args.extend([
@@ -501,20 +547,67 @@ impl Workers for ProcessWorkers {
         command
             .args(&args)
             .env("SOURCE_DATE_EPOCH", export.context.now.to_string())
-            .stdin(Stdio::null())
+            .stdin(if passwords.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
-        run_cli(command, cancel)
+        run_cli(command, passwords, cancel)
     }
+}
+
+/// The lines `<path><TAB><password>` of the password file format (spec `cli` 4), for the
+/// sources of `job` that have a password; `None` without any.
+///
+/// # Errors
+/// `task-failed` for a path or password the format cannot hold (a line break; a tab in the
+/// path). The message never names a password.
+fn password_lines(
+    job: &Job,
+    passwords: &BTreeMap<SourceId, Secret>,
+) -> Result<Option<String>, RpcError> {
+    let mut text = String::new();
+    for source in &job.sources {
+        let Some(secret) = passwords.get(&source.id) else {
+            continue;
+        };
+        let line = secret.expose();
+        if line.contains(['\n', '\r']) || source.path_abs.contains(['\n', '\r', '\t']) {
+            return Err(task_error(
+                "task-failed",
+                format!(
+                    "the password of {} cannot be passed to the export: it has a line break",
+                    source.path_abs
+                ),
+            ));
+        }
+        text.push_str(&source.path_abs);
+        text.push('\t');
+        text.push_str(line);
+        text.push('\n');
+    }
+    Ok((!text.is_empty()).then_some(text))
 }
 
 /// Runs the command line program and reads its JSON answer (spec `cli` 4). Cancelling ends
 /// the program; it writes every file through a temporary file, so destinations stay as they
 /// were.
-fn run_cli(mut command: Process, cancel: &Cancel) -> Result<Exported, RpcError> {
+fn run_cli(
+    mut command: Process,
+    stdin: Option<String>,
+    cancel: &Cancel,
+) -> Result<Exported, RpcError> {
     let mut child = command
         .spawn()
         .map_err(|e| task_error("worker-crashed", e.to_string()))?;
+    if let (Some(text), Some(mut pipe)) = (stdin, child.stdin.take()) {
+        // On a thread, so a program that ends before it reads cannot block the task.
+        std::thread::spawn(move || {
+            let _ = std::io::Write::write_all(&mut pipe, text.as_bytes());
+        });
+    }
     let mut stdout = child.stdout.take();
     let reader = std::thread::spawn(move || {
         let mut text = String::new();

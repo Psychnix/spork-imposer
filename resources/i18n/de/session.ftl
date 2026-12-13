@@ -68,6 +68,7 @@ history-assign-pages =
        *[other] { $count } Seiten zugewiesen
     }
 history-swap-slots = Nutzen getauscht
+history-split-by-size = Layout je Format aufgeteilt
 
 ## Fehler
 
@@ -87,6 +88,9 @@ session-error-stale = Der Auftrag wurde inzwischen geändert. Bitte die Eingabe 
 session-error-no-such-sheet = Diesen Bogen gibt es nicht mehr.
 session-error-no-analysis = Die Quelle wurde noch nicht analysiert.
 session-error-assign-impossible = Hier lassen sich Seiten nicht zuweisen oder tauschen.
+session-error-nothing-to-split = Die Seiten dieses Layouts haben nur ein Format.
+session-error-no-secret-store = Es gibt keinen Schlüsselbund für Passwörter.
+session-error-secret-store = Der Schlüsselbund hat das Passwort abgelehnt.
 session-error-busy = Für diesen Auftrag läuft schon ein Export.
 session-error-no-such-task = Diese Aufgabe läuft nicht mehr.
 session-error-worker-crashed = Ein Hilfsprozess ist abgestürzt. Bitte erneut versuchen.

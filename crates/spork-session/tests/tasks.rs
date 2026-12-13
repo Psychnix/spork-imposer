@@ -22,8 +22,8 @@ use spork_model::suggest::SuggestRequest;
 use spork_model::{Job, RenderContext};
 use spork_session::{
     Cancel, Command, DocId, Event, ExportJob, ExportKind, Exported, Identity, Message, Proof,
-    Request, Response, RpcError, Session, SessionClient, SessionHandle, Slice, SliceData, TaskId,
-    TaskOutcome, TaskSpec, Workers, task_error,
+    Request, Response, RpcError, Secret, Session, SessionClient, SessionHandle, Slice, SliceData,
+    TaskId, TaskOutcome, TaskSpec, Workers, task_error,
 };
 
 /// Workers that know a few files by name and write nothing.
@@ -53,6 +53,7 @@ impl Workers for Fake {
     fn analyze(
         &self,
         file: &Path,
+        _password: Option<&Secret>,
         _fallback_dpi: Option<u32>,
         progress: &mut dyn FnMut(u64, u64),
     ) -> Result<SourceAnalysis, RpcError> {
@@ -173,6 +174,8 @@ fn adding_sources_is_one_step_of_the_history() {
             files: vec!["in/a.pdf".into(), "in/b.pdf".into()],
             part: Some(part_id()),
             at: None,
+            passwords: Default::default(),
+            remember: Default::default(),
         },
     );
     assert!(s.wait_for_tasks(Duration::from_secs(10)));
@@ -224,6 +227,8 @@ fn a_failed_task_changes_nothing() {
             files: vec!["a.pdf".into(), "locked.pdf".into()],
             part: None,
             at: None,
+            passwords: Default::default(),
+            remember: Default::default(),
         },
     );
     assert!(s.wait_for_tasks(Duration::from_secs(10)));
@@ -249,6 +254,8 @@ fn replacing_a_source_keeps_its_id() {
             doc,
             source,
             file: "b.pdf".into(),
+            password: None,
+            remember: Default::default(),
         },
     );
     assert!(s.wait_for_tasks(Duration::from_secs(10)));
@@ -391,6 +398,8 @@ fn tasks_that_read_files_need_workers() {
                 files: vec!["a.pdf".into()],
                 part: None,
                 at: None,
+                passwords: Default::default(),
+                remember: Default::default(),
             }),
         })
         .unwrap_err();
@@ -455,6 +464,79 @@ fn suggestions_choose_among_the_whole_library() {
     let result = result.as_ref().unwrap();
     assert_eq!(result["status"], "ok", "{result}");
     assert!(!result["list"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn a_suggestion_is_previewed_on_a_copy_of_the_job() {
+    // The mini sheet of a suggestion card (`panels-core` 10.3): the first sheet of the layout
+    // the suggestion would add, while the job stays as it is.
+    let fake = Arc::new(Fake::default());
+    let mut s = session(&fake);
+    let mut t = TestJob::new(2, (148.0, 210.0), 3.0);
+    t.job.products[0].kind = spork_model::job::ProductKind::Flat;
+    t.job.products[0].parts[0].paper = Some(spork_model::AssetId::new("paper.coated-135").unwrap());
+    for (id, meta) in &t.sources {
+        s.add_analysis(SourceAnalysis {
+            version: ANALYSIS_VERSION,
+            sha256: t.job.source(*id).unwrap().sha256.clone(),
+            size: 1,
+            meta: meta.clone(),
+            report: PreflightReport::default(),
+        });
+    }
+    let doc = open(&mut s, &t.job);
+    let task = start(
+        &mut s,
+        TaskSpec::Suggest {
+            doc,
+            request: Box::new(SuggestRequest::new(part_id(), layout_id(0))),
+        },
+    );
+    assert!(s.wait_for_tasks(Duration::from_secs(60)));
+    let events = s.take_events();
+    let TaskOutcome::Done { result, .. } = finished(&events, task) else {
+        panic!("{events:?}");
+    };
+    let suggestions: spork_model::suggest::Suggestions =
+        serde_json::from_value(result.clone().unwrap()).unwrap();
+    let suggestion = suggestions.list[0].clone();
+    let before = Arc::clone(s.document(doc).unwrap().job());
+    let revision = s.document(doc).unwrap().revision();
+    let steps = s.document(doc).unwrap().history().items().len();
+
+    let Response::Sheet { sheet } = s
+        .handle(Request::PreviewSuggestion {
+            doc,
+            suggestion: Box::new(suggestion.clone()),
+        })
+        .unwrap()
+    else {
+        panic!("not a sheet");
+    };
+    assert_eq!(sheet.id.layout, suggestion.layout.id);
+    assert_eq!(sheet.id.index, 0);
+    assert!(
+        sheet
+            .front
+            .placements
+            .iter()
+            .any(|p| p.logical_page.is_some()),
+        "the sheet shows pages of the job"
+    );
+    // Nothing of the document changed.
+    let document = s.document(doc).unwrap();
+    assert_eq!(document.revision(), revision);
+    assert_eq!(**document.job(), *before);
+    assert!(document.job().layouts.is_empty());
+    assert_eq!(document.history().items().len(), steps);
+
+    let missing = s
+        .handle(Request::PreviewSuggestion {
+            doc: DocId(9_999),
+            suggestion: Box::new(suggestion),
+        })
+        .unwrap_err();
+    assert_eq!(missing.code, "no-such-document");
 }
 
 #[test]
@@ -578,6 +660,8 @@ fn the_session_thread_reports_tasks_without_being_asked() {
             files: vec!["a.pdf".into()],
             part: None,
             at: None,
+            passwords: Default::default(),
+            remember: Default::default(),
         }),
     });
     let mut kinds = Vec::new();

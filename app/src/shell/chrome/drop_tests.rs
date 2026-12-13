@@ -289,6 +289,7 @@ fn pdfs_and_images_dropped_on_the_sheet_are_added_to_the_job() {
             files,
             part,
             at,
+            ..
         } => {
             assert_eq!(*doc, DocId(1));
             assert_eq!(files, &["/in/a.pdf", "/in/Photo.PNG"]);

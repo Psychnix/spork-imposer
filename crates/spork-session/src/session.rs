@@ -16,7 +16,7 @@ use spork_library::{InputFile, instantiate};
 use spork_model::data::DataSource;
 use spork_model::job::{PageAdjust, PageKind, SourceKind};
 use spork_model::output::OutputMedia;
-use spork_model::suggest::Suggestions;
+use spork_model::suggest::{Suggestion, Suggestions};
 use spork_model::{
     Asset, AssetRef, ImposedSheet, Layout, LayoutId, LogicalPage, PageId, SeededIdGen, SourceId,
 };
@@ -24,7 +24,7 @@ use spork_model::{
 use spork_geom::Side;
 use spork_library::{Layer, Library};
 use spork_model::analysis::{SourceAnalysis, sha256_of};
-use spork_model::job::{SourceDoc, SourceStatus};
+use spork_model::job::{JobMeta, SecretRef, SourceDoc, SourceStatus};
 use spork_model::library::{JobTemplate, TemplateParameter};
 use spork_model::{
     AssetId, AssetKind, EntityPath, IdGen, Job, PropertyPath, RenderContext, validate,
@@ -44,11 +44,13 @@ use crate::rpc::{
     AssetInfo, DocumentInfo, Event, LibraryLayer, Request, Response, RpcError, Slice, SliceData,
     SourceCheck, TemplateInfo,
 };
+use crate::secrets::{Remember, Secret, SecretStore, keyring_ref};
 use crate::settings::{SETTINGS_FILE, Settings, SettingsStore};
 use crate::tasks::{
     Cancel, ExportJob, ExportKind, Exported, TaskId, TaskInfo, TaskOutcome, TaskSpec, Throttle,
     Workers, task_error,
 };
+use crate::template_job::keep_content;
 use crate::view::{self, SelectScope, SelectionItem, Similar, ViewChange, ViewState};
 
 /// Ids for interactive work: UUID v7 (time-ordered, random). Templates and the command line
@@ -97,6 +99,12 @@ pub struct Session {
     task_updates: (Sender<TaskUpdate>, Receiver<TaskUpdate>),
     task_waker: Option<TaskWaker>,
     records: BTreeMap<DocId, Arc<DataSet>>,
+    /// Passwords of protected sources that were entered for the session (plan 4.9), by
+    /// document, source and the hash of the file they open. The hash keeps the text of a
+    /// replaced file where undo finds it again. They are never part of a job, an event, a
+    /// log or a diagnostic package.
+    secrets: BTreeMap<(DocId, SourceId, String), Secret>,
+    secret_store: Option<Arc<dyn SecretStore>>,
 }
 
 /// Called from a task's thread when it has news for the session thread.
@@ -182,6 +190,8 @@ impl Session {
             task_updates: mpsc::channel(),
             task_waker: None,
             records: BTreeMap::new(),
+            secrets: BTreeMap::new(),
+            secret_store: None,
         }
     }
 
@@ -233,6 +243,14 @@ impl Session {
     #[must_use]
     pub fn with_workers(mut self, workers: Arc<dyn Workers>) -> Self {
         self.workers = Some(workers);
+        self
+    }
+
+    /// Uses the key store of the operating system for passwords that are to be remembered
+    /// there (`Remember::Keyring`). Without one, such a request is refused.
+    #[must_use]
+    pub fn with_secret_store(mut self, store: Arc<dyn SecretStore>) -> Self {
+        self.secret_store = Some(store);
         self
     }
 
@@ -532,6 +550,7 @@ impl Session {
                 self.docs.remove(&doc);
                 self.engines.remove(&doc);
                 self.records.remove(&doc);
+                self.secrets.retain(|(d, _, _), _| *d != doc);
                 let tasks: Vec<TaskId> = self
                     .tasks
                     .iter()
@@ -638,6 +657,25 @@ impl Session {
                 self.plan_and_apply(doc, layout, sheet, |job, layout, sheet| {
                     assign::swap_slots(job, layout, sheet, a, b)
                 })?
+            }
+            Request::InstantiateTemplate {
+                doc,
+                template,
+                params,
+            } => {
+                let job = self.instantiate_template(doc, &template, &params)?;
+                Response::Job { job: Box::new(job) }
+            }
+            Request::PreviewSuggestion { doc, suggestion } => Response::Sheet {
+                sheet: Box::new(self.preview_suggestion(doc, &suggestion)?),
+            },
+            Request::SplitLayoutBySize {
+                doc,
+                layout,
+                if_revision,
+            } => {
+                self.check_revision(doc, if_revision)?;
+                self.split_layout_by_size(doc, layout)?
             }
             Request::LocatePages { doc, pages } => {
                 let revision = self.document(doc)?.revision();
@@ -886,21 +924,53 @@ impl Session {
     /// The work of a task, with everything it reads copied now.
     fn work(&mut self, spec: &TaskSpec) -> Result<Work, SessionError> {
         Ok(match spec {
-            TaskSpec::AddSources { files, .. } | TaskSpec::NewFromTemplate { files, .. } => {
-                if let TaskSpec::NewFromTemplate { template, .. } = spec
-                    && self.library.template(template).is_none()
-                {
+            TaskSpec::AddSources {
+                files,
+                passwords,
+                remember,
+                ..
+            } => {
+                self.check_remember(*remember, !passwords.is_empty())?;
+                analyse_files(
+                    self.workers()?,
+                    files.iter().map(PathBuf::from).collect(),
+                    absolute_passwords(passwords),
+                )
+            }
+            TaskSpec::NewFromTemplate {
+                files, template, ..
+            } => {
+                if self.library.template(template).is_none() {
                     return Err(SessionError::NoSuchAsset(template.to_string()));
                 }
-                analyse_files(self.workers()?, files.iter().map(PathBuf::from).collect())
+                analyse_files(
+                    self.workers()?,
+                    files.iter().map(PathBuf::from).collect(),
+                    BTreeMap::new(),
+                )
             }
-            TaskSpec::ReplaceSource { doc, source, file } => {
-                if self.document(*doc)?.job().source(*source).is_none() {
+            TaskSpec::ReplaceSource {
+                doc,
+                source,
+                file,
+                password,
+                remember,
+            } => {
+                self.check_remember(*remember, password.is_some())?;
+                let Some(known) = self.document(*doc)?.job().source(*source) else {
                     return Err(SessionError::Command(CommandError::NotFound(format!(
                         "source {source}"
                     ))));
-                }
-                analyse_files(self.workers()?, vec![PathBuf::from(file)])
+                };
+                // Without a new password, the one held for the source is tried.
+                let password = password
+                    .clone()
+                    .or_else(|| self.stored_password(*doc, known));
+                let file = PathBuf::from(file);
+                let passwords = password
+                    .map(|p| BTreeMap::from([(absolute(&file), p)]))
+                    .unwrap_or_default();
+                analyse_files(self.workers()?, vec![file], passwords)
             }
             TaskSpec::Suggest { doc, request } => {
                 let job = Arc::clone(self.document(*doc)?.job());
@@ -1083,6 +1153,12 @@ impl Session {
         if output.is_none() && job_file.is_none() {
             return Err(SessionError::NoPath);
         }
+        let passwords = document
+            .job()
+            .sources
+            .iter()
+            .filter_map(|source| Some((source.id, self.stored_password(doc, source)?)))
+            .collect();
         Ok(ExportJob {
             kind,
             output: output.map(PathBuf::from),
@@ -1090,7 +1166,65 @@ impl Session {
             // A fresh time for every export (spec 6.3).
             context: (self.context)(),
             language: self.settings.get().language,
+            passwords,
         })
+    }
+
+    /// Refuses to remember in the key store when the program has none.
+    fn check_remember(&self, remember: Remember, has_password: bool) -> Result<(), SessionError> {
+        if has_password && remember == Remember::Keyring && self.secret_store.is_none() {
+            return Err(SessionError::NoSecretStore);
+        }
+        Ok(())
+    }
+
+    /// The password the session or the key store holds for a source of a document.
+    fn stored_password(&self, doc: DocId, source: &SourceDoc) -> Option<Secret> {
+        match source.password.as_ref()? {
+            SecretRef::Session => self
+                .secrets
+                .get(&(doc, source.id, source.sha256.clone()))
+                .cloned(),
+            SecretRef::Keyring { service, account } => self
+                .secret_store
+                .as_ref()?
+                .get(service, account)
+                .ok()
+                .flatten(),
+            // Only the hotfolder service reads variables.
+            SecretRef::EnvVar { .. } => None,
+        }
+    }
+
+    /// Keeps a password where `remember` says and names that place for the job.
+    fn keep_password(
+        &mut self,
+        doc: DocId,
+        source: SourceId,
+        sha256: &str,
+        secret: &Secret,
+        remember: Remember,
+    ) -> Result<SecretRef, SessionError> {
+        match remember {
+            Remember::Session => {
+                self.secrets
+                    .insert((doc, source, sha256.to_owned()), secret.clone());
+                Ok(SecretRef::Session)
+            }
+            Remember::Keyring => {
+                let store = self
+                    .secret_store
+                    .clone()
+                    .ok_or(SessionError::NoSecretStore)?;
+                let entry = keyring_ref(sha256);
+                if let SecretRef::Keyring { service, account } = &entry {
+                    store
+                        .set(service, account, secret)
+                        .map_err(|e| SessionError::SecretStore(e.0))?;
+                }
+                Ok(entry)
+            }
+        }
     }
 
     fn apply_update(&mut self, update: TaskUpdate) {
@@ -1141,7 +1275,18 @@ impl Session {
             result: Some(result),
         };
         Ok(match (spec, result) {
-            (TaskSpec::AddSources { doc, part, at, .. }, TaskResult::Analysed(found)) => {
+            (
+                TaskSpec::AddSources {
+                    doc,
+                    part,
+                    at,
+                    passwords,
+                    remember,
+                    ..
+                },
+                TaskResult::Analysed(found),
+            ) => {
+                let passwords = absolute_passwords(passwords);
                 let mut sources = Vec::new();
                 let mut pages = Vec::new();
                 for (path, analysis) in &found {
@@ -1157,7 +1302,19 @@ impl Session {
                             adjust: PageAdjust::default(),
                         });
                     }
-                    sources.push(source_doc(id, path, analysis));
+                    let mut source = source_doc(id, path, analysis);
+                    if let Some(secret) = passwords.get(path)
+                        && needs_password(analysis)
+                    {
+                        source.password = Some(self.keep_password(
+                            *doc,
+                            id,
+                            &analysis.sha256,
+                            secret,
+                            *remember,
+                        )?);
+                    }
+                    sources.push(source);
                 }
                 for (_, analysis) in found {
                     self.add_analysis(analysis);
@@ -1177,11 +1334,42 @@ impl Session {
                 self.apply_step(*doc, label, commands)?;
                 done(serde_json::json!({ "sources": ids, "pages": count }))
             }
-            (TaskSpec::ReplaceSource { doc, source, .. }, TaskResult::Analysed(mut found)) => {
+            (
+                TaskSpec::ReplaceSource {
+                    doc,
+                    source,
+                    password,
+                    remember,
+                    ..
+                },
+                TaskResult::Analysed(mut found),
+            ) => {
                 let Some((path, analysis)) = found.pop() else {
                     return Err(SessionError::NoSuchAsset(source.to_string()));
                 };
                 let new = source_doc(*source, &path, &analysis);
+                // Without a password given now, the analysis used the one held for the old
+                // file; the new file is held under it as well, and the old file keeps its own
+                // text for undo.
+                if password.is_none()
+                    && needs_password(&analysis)
+                    && let Some(old) = self.document(*doc)?.job().source(*source).cloned()
+                    && old.password == Some(SecretRef::Session)
+                    && let Some(held) = self.stored_password(*doc, &old)
+                {
+                    self.secrets
+                        .insert((*doc, *source, analysis.sha256.clone()), held);
+                }
+                // A password given now is kept as asked; without one, a file that needs a
+                // password keeps the place of the old one and any other file drops it.
+                let kept =
+                    match password {
+                        Some(secret) if needs_password(&analysis) => Some(Some(
+                            self.keep_password(*doc, *source, &analysis.sha256, secret, *remember)?,
+                        )),
+                        _ if needs_password(&analysis) => None,
+                        _ => Some(None),
+                    };
                 self.add_analysis(analysis);
                 let set = |pointer: &str, value: Value| Command::SetProperty {
                     path: PropertyPath {
@@ -1203,6 +1391,13 @@ impl Session {
                         serde_json::to_value(SourceStatus::Ok).unwrap_or_default(),
                     ),
                 ];
+                let mut commands = commands;
+                if let Some(reference) = kept {
+                    commands.push(set(
+                        "/password",
+                        serde_json::to_value(reference).unwrap_or_default(),
+                    ));
+                }
                 self.apply_step(*doc, Label::new("history-replace-source"), commands)?;
                 done(serde_json::json!({ "source": source, "pages": new.page_count }))
             }
@@ -1261,6 +1456,7 @@ impl Session {
     }
 
     /// Runs commands as one step of the history and reports the change.
+    /// Applies `commands` as one step of the history of `doc`, and answers with its revision.
     fn apply_step(
         &mut self,
         doc: DocId,
@@ -1302,8 +1498,126 @@ impl Session {
         })
     }
 
-    /// Plans an action on one sheet from the engine result and applies its commands as one
-    /// step of the history. With nothing to change, the revision stays.
+    /// The job a template makes of the sources and pages of `doc` (L2). The document stays as
+    /// it is; the result has its id, keeps its descriptive data unless a value of the
+    /// template wrote it, and keeps its sources (with their password references) and its
+    /// pages (deleted ones stay deleted, adjustments and labels stay).
+    fn instantiate_template(
+        &mut self,
+        doc: DocId,
+        template: &AssetId,
+        params: &BTreeMap<String, String>,
+    ) -> Result<Job, SessionError> {
+        let old = Arc::clone(self.document(doc)?.job());
+        let template = self
+            .library
+            .template(template)
+            .ok_or_else(|| SessionError::NoSuchAsset(template.to_string()))?
+            .doc
+            .clone();
+        let mut seed = String::new();
+        let mut inputs = Vec::new();
+        for source in &old.sources {
+            let analysis = self
+                .analyses
+                .get(&source.sha256)
+                .ok_or(SessionError::NoAnalysis(source.id))?;
+            seed.push_str(&source.sha256);
+            inputs.push(input_of(source, &analysis));
+        }
+        let mut ids = SeededIdGen::new(template.id.as_str(), seed.as_bytes());
+        let mut job = instantiate(&template, params, &inputs, &mut ids, &self.library)
+            .map_err(|e| SessionError::Template(e.to_string()))?;
+        job.id = old.id;
+        keep_meta(&mut job.meta, &template.parameters, &old.meta);
+        keep_content(&mut job, &old);
+        Ok(job)
+    }
+
+    /// The first sheet of the layout `suggestion` would add, imposed from a copy of the job
+    /// (PC8). The document stays as it is.
+    fn preview_suggestion(
+        &mut self,
+        doc: DocId,
+        suggestion: &Suggestion,
+    ) -> Result<ImposedSheet, SessionError> {
+        let mut copy = (**self.document(doc)?.job()).clone();
+        spork_engine::suggest::apply(&mut copy, suggestion);
+        self.ensure(doc);
+        let layout = suggestion.layout.id;
+        let engine = self
+            .engines
+            .get(&doc)
+            .ok_or(SessionError::NoSuchDocument(doc))?;
+        engine
+            .place(
+                &copy,
+                &self.library,
+                &mut self.analyses,
+                self.records
+                    .get(&doc)
+                    .map(|r| Arc::clone(r) as Arc<dyn Records>),
+                layout,
+                0,
+            )
+            .ok_or(SessionError::NoSuchSheet { layout, index: 0 })
+    }
+
+    /// Replaces `layout` by one layout per trimmed size of its pages (PC1), as one step.
+    fn split_layout_by_size(
+        &mut self,
+        doc: DocId,
+        layout: LayoutId,
+    ) -> Result<Response, SessionError> {
+        let old = Arc::clone(self.document(doc)?.job());
+        let at = old
+            .layouts
+            .iter()
+            .position(|l| l.id == layout)
+            .ok_or_else(|| CommandError::NotFound(format!("layout {layout}")))?;
+        self.ensure(doc);
+        let split = {
+            let engine = self
+                .engines
+                .get(&doc)
+                .ok_or(SessionError::NoSuchDocument(doc))?;
+            engine.split_by_size(
+                &old,
+                &self.library,
+                &mut self.analyses,
+                self.records
+                    .get(&doc)
+                    .map(|r| Arc::clone(r) as Arc<dyn Records>),
+                layout,
+                &mut *self.ids,
+            )
+        }
+        .ok_or(SessionError::NothingToSplit(layout))?;
+        let document = self.document_mut(doc)?;
+        document.begin_tx(Some(Label::new("history-split-by-size")))?;
+        let mut commands = vec![Command::RemoveLayout { id: layout }];
+        commands.extend(
+            split
+                .into_iter()
+                .zip(0u32..)
+                .map(|(l, i)| Command::AddLayout {
+                    layout: Box::new(l),
+                    at: u32::try_from(at).ok().map(|at| at + i),
+                }),
+        );
+        for command in commands {
+            if let Err(e) = document.dispatch(command) {
+                let _ = document.cancel_tx();
+                return Err(e);
+            }
+        }
+        document.commit_tx()?;
+        let changes = Changes::between(&old, document.job());
+        Ok(Response::Done {
+            revision: self.changed(doc, Some(changes))?,
+        })
+    }
+
     fn plan_and_apply(
         &mut self,
         doc: DocId,
@@ -1937,8 +2251,35 @@ fn template_of(
 /// Most records of one `records` slice (spec 5.2).
 const MAX_RECORDS: u32 = 1_000;
 
-/// Analyses files one after another; progress counts files, 1,000 steps each.
-fn analyse_files(workers: Arc<dyn Workers>, files: Vec<PathBuf>) -> Work {
+/// A path made absolute, as the analysis names the files it reads.
+fn absolute(path: &Path) -> PathBuf {
+    std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// Passwords by file path as given, by absolute path.
+fn absolute_passwords(passwords: &BTreeMap<String, Secret>) -> BTreeMap<PathBuf, Secret> {
+    passwords
+        .iter()
+        .map(|(file, secret)| (absolute(Path::new(file)), secret.clone()))
+        .collect()
+}
+
+/// Whether opening the file needed a password; only then the session keeps one.
+fn needs_password(analysis: &SourceAnalysis) -> bool {
+    analysis
+        .report
+        .encryption
+        .as_ref()
+        .is_some_and(|e| e.user_password)
+}
+
+/// Analyses files one after another; progress counts files, 1,000 steps each. A file with an
+/// entry in `passwords` (by absolute path) is opened with it.
+fn analyse_files(
+    workers: Arc<dyn Workers>,
+    files: Vec<PathBuf>,
+    passwords: BTreeMap<PathBuf, Secret>,
+) -> Work {
     Box::new(move |progress, cancel| {
         let total = files.len() as u64 * 1_000;
         let mut found = Vec::new();
@@ -1946,10 +2287,11 @@ fn analyse_files(workers: Arc<dyn Workers>, files: Vec<PathBuf>) -> Work {
             if cancel.is_cancelled() {
                 return Err(task_error("cancelled", "cancelled"));
             }
-            let file = std::path::absolute(&file).unwrap_or(file);
+            let file = absolute(&file);
             let base = i as u64 * 1_000;
             progress(base, total, "task-step-analyze");
-            let analysis = workers.analyze(&file, None, &mut |done, all| {
+            let password = passwords.get(&file);
+            let analysis = workers.analyze(&file, password, None, &mut |done, all| {
                 let part = (done.min(all) * 1_000).checked_div(all).unwrap_or(0);
                 progress(base + part, total, "task-step-analyze");
             })?;
@@ -1995,6 +2337,74 @@ fn source_doc(id: SourceId, path: &Path, analysis: &SourceAnalysis) -> SourceDoc
     }
 }
 
+/// A source of the job as an incoming file of a template, from its analysis.
+fn input_of(source: &SourceDoc, analysis: &SourceAnalysis) -> InputFile {
+    InputFile {
+        name: source
+            .path_abs
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or(&source.path_abs)
+            .to_owned(),
+        path: source.path_abs.clone(),
+        kind: source.kind,
+        sha256: source.sha256.clone(),
+        size: source.size,
+        mtime: source.mtime,
+        pages: analysis
+            .meta
+            .pages
+            .iter()
+            .map(|page| {
+                let trim = page.boxes.effective().trim.size();
+                Size::new(Length::pt(trim.w), Length::pt(trim.h))
+            })
+            .collect(),
+    }
+}
+
+/// The descriptive data of the open job stays unless a parameter of the template is bound to
+/// the field: the template then writes it, even with a value equal to its own.
+fn keep_meta(made: &mut JobMeta, parameters: &[TemplateParameter], old: &JobMeta) {
+    // The fields a parameter writes: `/meta/<field>` of the job, or the whole of `/meta`, of
+    // the job, or an empty pointer.
+    let bound = |field: &str| {
+        parameters
+            .iter()
+            .flat_map(|p| &p.bindings)
+            .any(|path| path.target == EntityPath::Job && binds_meta_field(&path.pointer, field))
+    };
+    if !bound("name") {
+        made.name.clone_from(&old.name);
+    }
+    if !bound("customer") {
+        made.customer.clone_from(&old.customer);
+    }
+    if !bound("order_number") {
+        made.order_number.clone_from(&old.order_number);
+    }
+    if !bound("notes") {
+        made.notes.clone_from(&old.notes);
+    }
+    if !bound("due_date") {
+        made.due_date.clone_from(&old.due_date);
+    }
+    if !bound("tags") {
+        made.tags.clone_from(&old.tags);
+    }
+}
+
+/// Whether a JSON pointer of the job writes the descriptive field `field`: the pointer of the
+/// field itself or inside it, or one above it (`/meta`, the whole job).
+fn binds_meta_field(pointer: &str, field: &str) -> bool {
+    if pointer.is_empty() || pointer == "/meta" {
+        return true;
+    }
+    pointer
+        .strip_prefix("/meta/")
+        .is_some_and(|rest| rest.split('/').next() == Some(field))
+}
+
 /// An analysed file for a template.
 fn input_file(path: &Path, analysis: &SourceAnalysis) -> InputFile {
     let source = source_doc(SourceId(Uuid::nil()), path, analysis);
@@ -2028,4 +2438,78 @@ fn data_file(data: &DataSource, base: Option<&Path>) -> PathBuf {
         }
     }
     PathBuf::from(&data.path_abs)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_field_a_parameter_is_bound_to_comes_from_the_template() {
+        use spork_model::library::ParamKind;
+        let parameter = |pointer: &str| TemplateParameter {
+            name: "p".to_owned(),
+            label: "p".to_owned(),
+            kind: ParamKind::Text,
+            default: serde_json::json!(""),
+            min: None,
+            max: None,
+            choices: Vec::new(),
+            bindings: vec![PropertyPath {
+                target: EntityPath::Job,
+                pointer: pointer.to_owned(),
+            }],
+        };
+        let old = JobMeta {
+            name: "Mein Auftrag".to_owned(),
+            customer: "Kundin".to_owned(),
+            tags: vec!["eilig".to_owned()],
+            ..JobMeta::default()
+        };
+        // The template writes the customer, even where its value equals the template's own.
+        let mut made = JobMeta {
+            name: "Vorlage".to_owned(),
+            ..JobMeta::default()
+        };
+        keep_meta(&mut made, &[parameter("/meta/customer")], &old);
+        assert_eq!(made.name, "Mein Auftrag");
+        assert_eq!(made.customer, "");
+        assert_eq!(made.tags, ["eilig"]);
+        // A pointer into a tag, the whole of the meta data and an empty pointer bind as well.
+        assert!(binds_meta_field("/meta/tags/0", "tags"));
+        assert!(!binds_meta_field("/meta/tags/0", "notes"));
+        assert!(binds_meta_field("/meta", "notes"));
+        assert!(binds_meta_field("", "notes"));
+        assert!(!binds_meta_field("/meta/customers", "customer"));
+        assert!(!binds_meta_field("/output/media", "name"));
+    }
+
+    #[test]
+    fn closing_a_document_forgets_its_session_passwords_and_only_those() {
+        let mut s = Session::new(Arc::new(Library::builtin()), Identity::default());
+        let open = |s: &mut Session| {
+            let Response::Opened { doc, .. } = s
+                .handle(Request::New {
+                    name: String::new(),
+                })
+                .unwrap()
+            else {
+                panic!("not opened");
+            };
+            doc
+        };
+        let (a, b) = (open(&mut s), open(&mut s));
+        let source = SourceId(Uuid::from_u128(1));
+        s.secrets
+            .insert((a, source, "x".repeat(64)), Secret::new("eins"));
+        s.secrets
+            .insert((b, source, "x".repeat(64)), Secret::new("zwei"));
+        s.handle(Request::Close {
+            doc: a,
+            discard: true,
+        })
+        .unwrap();
+        assert_eq!(s.secrets.len(), 1);
+        assert_eq!(s.secrets[&(b, source, "x".repeat(64))].expose(), "zwei");
+    }
 }

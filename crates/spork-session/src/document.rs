@@ -95,6 +95,15 @@ pub enum SessionError {
     /// Pages cannot be assigned or slots swapped here (spec `canvas` 9).
     #[error("{}", .0.reason())]
     AssignImpossible(crate::assign::Impossible),
+    /// The pages of the layout have a single size, or the layout takes no pages.
+    #[error("layout {0} has nothing to split by size")]
+    NothingToSplit(spork_model::LayoutId),
+    /// A password was to go to the key store, but the program has none.
+    #[error("there is no key store for passwords")]
+    NoSecretStore,
+    /// The key store refused a password.
+    #[error("the key store failed: {0}")]
+    SecretStore(String),
     /// An export of the document is running (spec 8.2).
     #[error("an export of the document is running")]
     Busy,
@@ -144,6 +153,9 @@ impl SessionError {
             SessionError::NoSuchSheet { .. } => "no-such-sheet",
             SessionError::NoAnalysis(_) => "no-analysis",
             SessionError::AssignImpossible(_) => "assign-impossible",
+            SessionError::NothingToSplit(_) => "nothing-to-split",
+            SessionError::NoSecretStore => "no-secret-store",
+            SessionError::SecretStore(_) => "secret-store",
             SessionError::Load(_) => "load-failed",
             SessionError::Busy => "busy",
             SessionError::NoSuchTask(_) => "no-such-task",

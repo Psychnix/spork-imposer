@@ -68,6 +68,7 @@ history-assign-pages =
        *[other] Assigned { $count } pages
     }
 history-swap-slots = Swapped slots
+history-split-by-size = Layout split by size
 
 ## Errors
 
@@ -87,6 +88,9 @@ session-error-stale = The job has changed in the meantime. Please repeat the inp
 session-error-no-such-sheet = This sheet no longer exists.
 session-error-no-analysis = This source has not been analysed yet.
 session-error-assign-impossible = Pages cannot be assigned or swapped here.
+session-error-nothing-to-split = The pages of this layout have a single size.
+session-error-no-secret-store = There is no key store for passwords.
+session-error-secret-store = The key store refused the password.
 session-error-busy = An export of this job is already running.
 session-error-no-such-task = This task is no longer running.
 session-error-worker-crashed = A helper process crashed. Please try again.

@@ -24,7 +24,7 @@ Bei mehreren Ursachen gilt die höchste Nummer unter 4 vor 4 nur, wenn kein inte
 ### `spork impose <job.spork | --template T> [inputs…] [-o OUT] [--set k=v …] [--profile P] [--data FILE] [--sheet N] [--json]`
 1. Auftrag laden (`load_job`, Migration) **oder** Vorlage `T` (ID oder Pfad zu `*.spork-template`) instanziieren (Abschnitt 5).
 2. Eingaben: Mit Auftrag ersetzen die Positionsargumente die Quellen der Reihe nach (Anzahl muss passen, sonst Code 2); ohne sie gelten die Pfade im Auftrag (relativ zur Auftragsdatei). Mit Vorlage verteilt deren `input_mapping` die Eingaben auf die Teile.
-3. Jede Quelle analysieren (`analyze_with`), `SourceDoc` aktualisieren (SHA-256, Seitenzahl). Verschlüsselt ohne Passwort → `E_SOURCE_ENCRYPTED`, Code 2. Passwörter nur über `--password-file <datei>` (Zeilen `<dateiname><TAB><passwort>`), nie als Argument.
+3. Jede Quelle analysieren (`analyze_with`), `SourceDoc` aktualisieren (SHA-256, Seitenzahl). Verschlüsselt ohne Passwort → `E_SOURCE_ENCRYPTED`, Code 2. Passwörter nur über `--password-file <datei>` (Zeilen `<dateiname><TAB><passwort>`, der Dateiname oder der volle Pfad der Quelle), nie als Argument; `--password-file -` liest die Zeilen von der Standardeingabe, so gibt die Session Passwörter weiter, ohne eine Datei zu schreiben (ein Passwort kann dann keinen Zeilenumbruch enthalten).
 4. VDP: `--data` ersetzt `job.data`; sonst wird `job.data` geöffnet, wenn gesetzt (`spork_data::DataSet`).
 5. `--profile P` setzt das Ausgabeprofil (Asset-ID) vor `--set`. Danach `--set` auf den Auftrag (Abschnitt 5).
 6. Planen (`spork_engine::plan`), Meldungen sammeln. Bei Fehlern keine Ausgabe, Code 1.

@@ -52,7 +52,7 @@ pub struct RenderArgs {
     /// The PNG file.
     #[arg(short, long, value_name = "FILE")]
     pub output: PathBuf,
-    /// File with lines `<file name><TAB><password>` for encrypted files.
+    /// File with lines `<file name><TAB><password>` for encrypted files; `-` reads the lines from the standard input.
     #[arg(long = "password-file", value_name = "FILE")]
     pub password_file: Option<PathBuf>,
 }

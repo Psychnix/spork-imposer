@@ -234,7 +234,9 @@ impl Recorder {
     /// # Errors
     /// The error of the request; it is recorded as well.
     pub fn send(&mut self, request: Request) -> Result<Response, RpcError> {
-        let result = self.session.handle(request.clone());
+        // A recording is a file; it never holds a password.
+        let recorded = request.without_secrets();
+        let result = self.session.handle(request);
         // Tasks run to their end; their progress depends on timing and is not recorded.
         self.session.wait_for_tasks(Duration::from_secs(600));
         self.session.settle();
@@ -245,7 +247,7 @@ impl Recorder {
             .filter(|e| !matches!(e, Event::TaskProgress { .. }))
             .collect();
         self.recording.exchanges.push(Exchange {
-            request,
+            request: recorded,
             result: result.clone(),
             events,
         });
@@ -381,5 +383,6 @@ fn canonical(request: &Request) -> String {
             other => other,
         }
     }
-    sort(serde_json::to_value(request).unwrap_or(Value::Null)).to_string()
+    // The recorded requests hold no passwords, so the ones asked for do not count either.
+    sort(serde_json::to_value(request.without_secrets()).unwrap_or(Value::Null)).to_string()
 }

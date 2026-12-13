@@ -6,7 +6,7 @@ mod support;
 
 use spork_canvas::Scene;
 use spork_canvas::gutter::{Grab, gutter_target};
-use spork_canvas::hit::{HitOptions, ItemId, hit, touched_slots};
+use spork_canvas::hit::{Handle, HitOptions, ItemId, ROTATE_LIFT_PX, hit, touched_slots};
 use spork_canvas::scene::{EdgeRole, GuideView, MarkView};
 use spork_canvas::snap::{
     Feature, SnapSettings, Target, TargetKind, Targets, gaps, snap_point, snap_rect, targets,
@@ -82,6 +82,50 @@ fn ranks_mark_over_guide_over_gutter_over_slot_over_paper() {
         parts: Vec::new(),
     });
     assert_eq!(hit(&scene, c, &opts), Some(ItemId::Mark(3)));
+}
+
+/// A locked slot or mark (spec `ui/panels-core` 6.4) is not hit: the press goes to what lies
+/// under it, and a locked slot shows no grips.
+#[test]
+fn a_locked_slot_or_mark_is_not_hit_and_leaves_what_lies_under_it() {
+    let mut scene = front_scene(&grid_2x2());
+    let slot = scene.slots[0].clone();
+    let other = scene.slots[1].clone();
+    let c = slot.trim.center();
+    let mut opts = HitOptions::at_zoom(natural());
+    assert_eq!(hit(&scene, c, &opts), Some(ItemId::Slot(slot.key)));
+    // A locked slot lets the press through to the paper, trim and bleed; the others stay.
+    opts.locked.insert(ItemId::Slot(slot.key));
+    assert_eq!(hit(&scene, c, &opts), Some(ItemId::Sheet));
+    let in_bleed = Point::new(slot.trim.x0 - 1.0, c.y);
+    assert_ne!(hit(&scene, in_bleed, &opts), Some(ItemId::Slot(slot.key)));
+    assert_eq!(
+        hit(&scene, other.trim.center(), &opts),
+        Some(ItemId::Slot(other.key))
+    );
+    // A locked slot shows no grips; an unlocked one does.
+    let corner = Handle::ALL[0].position(slot.trim, ROTATE_LIFT_PX * opts.px);
+    opts.handles = vec![slot.key];
+    assert!(!matches!(
+        hit(&scene, corner, &opts),
+        Some(ItemId::Handle(..))
+    ));
+    opts.locked.clear();
+    assert!(matches!(
+        hit(&scene, corner, &opts),
+        Some(ItemId::Handle(key, _)) if key == slot.key
+    ));
+    // A locked mark leaves the slot under it to the press.
+    scene.marks.push(MarkView {
+        index: 3,
+        origin: MarkOrigin::RegistrationTest,
+        bounds: Rect::new(c.x - 5.0, c.y - 5.0, c.x + 5.0, c.y + 5.0),
+        parts: Vec::new(),
+    });
+    let mut opts = HitOptions::at_zoom(natural());
+    assert_eq!(hit(&scene, c, &opts), Some(ItemId::Mark(3)));
+    opts.locked.insert(ItemId::Mark(3));
+    assert_eq!(hit(&scene, c, &opts), Some(ItemId::Slot(slot.key)));
 }
 
 /// A mark whose drawing is several separate pieces (the crop marks of a whole block are one
