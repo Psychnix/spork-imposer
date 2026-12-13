@@ -5,13 +5,13 @@
 
 use spork_engine::page::PageFrame;
 use spork_geom::{Length, Size};
-use spork_model::SourceId;
 use spork_model::job::{PageAdjust, PageKind, Product, ProductKind};
 use spork_model::marks::{FoldScheme, PanelWidth};
+use spork_model::{AssetId, SourceId};
 use spork_session::SliceData;
 
 use super::Pool;
-use crate::session::{SliceState, SliceStore};
+use crate::session::{SliceState, SliceStore, State};
 use spork_session::Slice;
 
 /// Where the first page of a product is.
@@ -20,6 +20,8 @@ pub(super) enum First<'a> {
     Nothing,
     /// A page of a source, with what the product changed on it.
     Content(SourceId, u32, &'a PageAdjust),
+    /// A placeholder, which has the size it was given.
+    Placeholder(Size<Length>),
     /// The page is not in the chunks of the pool that are loaded.
     Unplaced,
 }
@@ -34,7 +36,8 @@ pub(super) fn first_page_of<'a>(product: &Product, pool: &Pool<'a>) -> First<'a>
             PageKind::Content { source, page_index } => {
                 First::Content(source, page_index, &page.adjust)
             }
-            _ => First::Nothing,
+            PageKind::Placeholder { size } => First::Placeholder(size),
+            PageKind::Blank => First::Nothing,
         },
         None if pool.complete() => First::Nothing,
         None => First::Unplaced,
@@ -54,6 +57,32 @@ pub(super) enum Scheme<'a> {
     Known(&'a FoldScheme),
 }
 
+/// The fold scheme `fold` of a job: the copy the job carries comes first, as the engine imposes
+/// with it, and the library is the fallback. The second part is the scheme to ask the library
+/// for.
+pub(super) fn scheme_of<'a>(
+    state: &'a State,
+    store: &'a SliceStore,
+    fold: &AssetId,
+) -> (Scheme<'a>, Option<AssetId>) {
+    let job = store.get(&Slice::Job);
+    match job.and_then(|entry| entry.data.as_ref()) {
+        Some(SliceData::Job { job }) => {
+            if let Some(scheme) = job.overrides.fold_schemes.get(fold) {
+                return (Scheme::Known(scheme), None);
+            }
+        }
+        // The job did not come: the library is all there is.
+        _ if job.is_some_and(|entry| matches!(entry.state, SliceState::Error(_))) => {}
+        _ => return (Scheme::Loading, None),
+    }
+    match state.fold_scheme(fold) {
+        None => (Scheme::Loading, Some(fold.clone())),
+        Some(None) => (Scheme::Missing, None),
+        Some(Some(scheme)) => (Scheme::Known(scheme), None),
+    }
+}
+
 /// The size of the first page of a product, and whether it is still on its way (the page, its
 /// analysis or the fold scheme is not loaded yet). The page is framed as the engine frames a
 /// source page: with its `/Rotate`, the user unit and what the product changed on it.
@@ -63,28 +92,29 @@ pub(super) fn size_of_first_page(
     pool: &Pool<'_>,
     scheme: Scheme<'_>,
 ) -> (Option<Size<Length>>, bool) {
-    let (source, index, adjust) = match first_page_of(product, pool) {
+    let open = match first_page_of(product, pool) {
         First::Nothing => return (None, false),
         First::Unplaced => return (None, true),
-        First::Content(source, index, adjust) => (source, index, adjust),
+        First::Placeholder(size) => (size.w.to_pt(), size.h.to_pt()),
+        First::Content(source, index, adjust) => {
+            let Some(entry) = store.get(&Slice::Analysis { source }) else {
+                return (None, true);
+            };
+            let Some(SliceData::Analysis { meta, .. }) = entry.data.as_ref() else {
+                return (None, !matches!(entry.state, SliceState::Error(_)));
+            };
+            let Some(page) = meta.pages.get(index as usize) else {
+                return (None, false);
+            };
+            let size = PageFrame::of_source(&page.boxes, adjust).trim.size();
+            (size.w, size.h)
+        }
     };
-    let Some(entry) = store.get(&Slice::Analysis { source }) else {
-        return (None, true);
-    };
-    let Some(SliceData::Analysis { meta, .. }) = entry.data.as_ref() else {
-        return (None, !matches!(entry.state, SliceState::Error(_)));
-    };
-    let Some(page) = meta.pages.get(index as usize) else {
-        return (None, false);
-    };
-    let page = PageFrame::of_source(&page.boxes, adjust).trim.size();
     let (w, h) = match (&product.kind, scheme) {
         (ProductKind::Folded { .. }, Scheme::Loading) => return (None, true),
         (ProductKind::Folded { .. }, Scheme::Missing) => return (None, false),
-        (ProductKind::Folded { .. }, Scheme::Known(scheme)) => {
-            closed_size(scheme, (page.w, page.h))
-        }
-        _ => (page.w, page.h),
+        (ProductKind::Folded { .. }, Scheme::Known(scheme)) => closed_size(scheme, open),
+        _ => open,
     };
     (Some(Size::new(Length::pt(w), Length::pt(h))), false)
 }

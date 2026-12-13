@@ -18,7 +18,7 @@ use spork_session::{
 
 use super::pages_panel_tests::{large, large_with, page_id};
 use super::preview_panel_tests::analysed;
-use super::settings_tests::{Probe, rig_on, rig_read_only};
+use super::settings_tests::{Probe, rig_in_workspace_without, rig_on, rig_read_only};
 use super::tests::{recording, toggled};
 use super::*;
 
@@ -639,6 +639,106 @@ fn the_fixed_size_of_a_folded_product_is_the_closed_size() {
     .expect("a write");
     assert!((points(&folded["size"]["w"]) - points(&flat["size"]["w"]) / 3.0).abs() < 0.01);
     assert!((points(&folded["size"]["h"]) - points(&flat["size"]["h"])).abs() < 0.01);
+}
+
+/// `rec` with a placeholder of `size` as the first page of the first product.
+fn placeholder_first(mut rec: Recording, size: spork_geom::Size<spork_geom::Length>) -> Recording {
+    let first = rec
+        .exchanges
+        .iter()
+        .find_map(|exchange| match &exchange.result {
+            Ok(Response::Slice {
+                data: SliceData::Products { products },
+                ..
+            }) => products[0].parts[0].pages.front().copied(),
+            _ => None,
+        })
+        .expect("a first page");
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::Pages { pages, .. },
+            ..
+        }) = &mut exchange.result
+        {
+            for page in pages.iter_mut().filter(|page| page.id == first) {
+                page.kind = spork_model::job::PageKind::Placeholder { size };
+            }
+        }
+    }
+    rec
+}
+
+#[test]
+fn the_fixed_size_of_a_placeholder_page_is_the_size_of_the_placeholder() {
+    let size = spork_geom::Size::new(spork_geom::Length::mm(100.0), spork_geom::Length::mm(150.0));
+    let written = fixed_size_written(placeholder_first(recording("booklet-saddle-16"), size))
+        .expect("a write");
+    assert!((points(&written["size"]["w"]) - 100.0 / 25.4 * 72.0).abs() < 0.05);
+    assert!((points(&written["size"]["h"]) - 150.0 / 25.4 * 72.0).abs() < 0.05);
+}
+
+/// A fold scheme of three panels in a row, or of two.
+fn fold_scheme(cols: u32) -> spork_model::marks::FoldScheme {
+    spork_model::marks::FoldScheme {
+        id: spork_model::AssetId::new("fold.test-three").expect("an id"),
+        name: "Test".to_owned(),
+        pages: 6,
+        grid: spork_model::common::Grid { cols, rows: 1 },
+        folds: Vec::new(),
+        panels: Vec::new(),
+        spine_fold_index: None,
+        jdf_name: None,
+    }
+}
+
+#[test]
+fn the_fixed_size_of_a_folded_product_takes_the_scheme_the_job_carries() {
+    // The job has its own copy of the scheme (two panels); the library has three. The engine
+    // imposes with the copy of the job, so the closed size is half of the open one.
+    let mut rec = analysed(recording("booklet-saddle-16"));
+    let mut found = false;
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::Job { job },
+            ..
+        }) = &mut exchange.result
+        {
+            let scheme = fold_scheme(2);
+            job.overrides.fold_schemes.insert(scheme.id.clone(), scheme);
+            found = true;
+        }
+    }
+    assert!(found, "the recording has the job");
+    let flat = fixed_size_written(analysed(recording("booklet-saddle-16"))).expect("a write");
+    let folded = fixed_size_written(with_products(rec, |products| {
+        products[0]["kind"] = json!({ "kind": "folded", "fold": "fold.test-three" });
+    }))
+    .expect("a write");
+    assert!((points(&folded["size"]["w"]) - points(&flat["size"]["w"]) / 2.0).abs() < 0.01);
+}
+
+#[test]
+fn a_range_keeps_the_pages_a_part_repeats() {
+    // A page that the part names twice stays there when the range is typed again.
+    let rec = with_products(recording("booklet-saddle-16"), |products| {
+        let pages = products[0]["parts"][0]["pages"].clone();
+        products[0]["parts"][0]["pages"] = json!([pages[0], pages[1], pages[0]]);
+    });
+    // Without the Pages panel, which lists a repeated page twice under one widget id.
+    let (mut h, probe) = open_inspector(rig_in_workspace_without(rec, "impose", &[PanelId::Pages]));
+    h.set_size(egui::vec2(1440.0, 2400.0));
+    h.run_steps(4);
+    select(&mut h, &probe, vec![SelectionItem::Part { id: part(3) }]);
+    h.run_steps(6);
+    probe.clear();
+    type_into_input(&mut h, Some(Role::TextInput), "Pages", "1, 2, 1");
+    let sent = dispatched(&probe);
+    let [(Command::SetPartPages { pages, .. }, _)] = sent.as_slice() else {
+        panic!("one write expected, got {sent:?}");
+    };
+    assert_eq!(pages.len(), 3, "{pages:?}");
+    assert_eq!(pages[0], pages[2]);
+    assert_ne!(pages[0], pages[1]);
 }
 
 /// The book with a cover without a specification (`…0014`) and one that is a spread (`…0004`)

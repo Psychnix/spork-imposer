@@ -471,9 +471,14 @@ fn draw(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, label: &str, spec: &Row<'_>) -
             let reading = range::read(&typed, d.lists.pool_total);
             match reading {
                 Reading::Empty => Some(Edit::Pages(Vec::new())),
-                Reading::Numbers(numbers) => Some(Edit::Pages(range::pick(&numbers, |n| {
-                    d.lists.pool.get(n.checked_sub(1)? as usize).copied()
-                }))),
+                // A part lists its pages in reading order and may name a page twice: every
+                // number of the range stays, unlike a selection (`range::pick`).
+                Reading::Numbers(numbers) => Some(Edit::Pages(
+                    numbers
+                        .iter()
+                        .filter_map(|&n| d.lists.pool.get(n.checked_sub(1)? as usize).copied())
+                        .collect(),
+                )),
                 Reading::Error(error) => Some(Edit::Invalid(texts.expr_error(&error))),
             }
         }

@@ -30,7 +30,7 @@ use spork_session::{
 };
 
 use self::fields::{Entity, Field, Kind};
-use self::finished::{First, Scheme, first_page_of, size_of_first_page};
+use self::finished::{First, Scheme, first_page_of, scheme_of, size_of_first_page};
 use self::model::{Crumb, Input, Link, Objects, PageLabel, Tab};
 use self::origin::{Extra, LayoutPaper, Source};
 use self::rows::{Draw, Edit, Lists, One};
@@ -265,13 +265,18 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
         layouts.iter().map(|&id| Slice::Layout { id }),
         MAX_LAYOUTS,
     ));
-    if tab == Tab::Job {
-        wanted.push(Slice::Job);
-    }
-    let pool = pool_of(store);
     let selected = objects
         .product
         .and_then(|id| products.iter().find(|p| p.id == id));
+    let fold = selected.and_then(|product| match &product.kind {
+        spork_model::job::ProductKind::Folded { fold } => Some(fold),
+        _ => None,
+    });
+    // The job carries copies of the fold schemes it uses, and the closed size follows them.
+    if tab == Tab::Job || fold.is_some() {
+        wanted.push(Slice::Job);
+    }
+    let pool = pool_of(store);
     let first = selected.map(|product| first_page_of(product, &pool));
     if tab == Tab::Part || matches!(first, Some(First::Unplaced)) {
         // A range names pages all over the pool, and the first page of a product can be in any
@@ -288,11 +293,11 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     if let Some(First::Content(source, ..)) = first {
         wanted.push(Slice::Analysis { source });
     }
-    if let Some(spork_model::job::ProductKind::Folded { fold }) = selected.map(|p| &p.kind)
-        && env.state.fold_scheme(fold).is_none()
-    {
-        // The closed size of the pages comes from the scheme.
-        out.push(Out::LoadFoldScheme(fold.clone()));
+    let (scheme, ask) = fold.map_or((Scheme::NotFolded, None), |fold| {
+        scheme_of(env.state, store, fold)
+    });
+    if let Some(id) = ask {
+        out.push(Out::LoadFoldScheme(id));
     }
     frame::want(&ctx, doc, wanted);
     // The lists a field picks from are asked for when the tab shows such a field.
@@ -307,7 +312,7 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
         folds: folded && matches!(tab, Tab::Job | Tab::Product),
     };
     let lists = lists_of(env, out, pool.ids(), pool.total, needs);
-    let extra = extra_of(env, store, &objects, products, &pool, &layouts);
+    let extra = extra_of(env, store, &objects, products, &pool, scheme, &layouts);
     let draw = Draw {
         fx: Ctx::new(env.texts),
         unit: frame::display_unit(&env.state.settings),
@@ -407,6 +412,7 @@ fn extra_of(
     objects: &Objects,
     products: &[Product],
     pool: &Pool<'_>,
+    scheme: Scheme<'_>,
     layouts: &[LayoutId],
 ) -> Extra {
     let product = objects
@@ -435,14 +441,6 @@ fn extra_of(
                     .map(|paper| paper.as_str().to_owned()),
             })
     });
-    let scheme = match product.map(|p| &p.kind) {
-        Some(spork_model::job::ProductKind::Folded { fold }) => match env.state.fold_scheme(fold) {
-            None => Scheme::Loading,
-            Some(None) => Scheme::Missing,
-            Some(Some(scheme)) => Scheme::Known(scheme),
-        },
-        _ => Scheme::NotFolded,
-    };
     let (size_from_pages, size_pending) = product.map_or((None, false), |p| {
         size_of_first_page(store, p, pool, scheme)
     });
