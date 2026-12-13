@@ -616,7 +616,8 @@ pub fn chunk_slices(first: usize, last: usize, total: usize) -> Vec<Slice> {
 
 /// The slices of the pool the panel asks for. A grouping, a filter, a range expression and
 /// "Move to …" need every page (`everything`); the plain pool only the chunks around the
-/// positions in view, and always the first chunk, which says how many pages there are.
+/// positions in view. Both always hold the first chunk, which says how many pages there are:
+/// pages added to an empty pool show up at once.
 #[must_use]
 pub fn wanted_chunks(
     total: usize,
@@ -624,16 +625,46 @@ pub fn wanted_chunks(
     visible: (usize, usize),
     lookahead: usize,
 ) -> Vec<Slice> {
-    if everything {
-        return chunk_slices(0, total.saturating_sub(1), total);
-    }
-    let (first, last) = visible;
-    let mut slices = chunk_slices(first.saturating_sub(lookahead), last + lookahead, total);
+    let mut slices = if everything {
+        chunk_slices(0, total.saturating_sub(1), total)
+    } else {
+        let (first, last) = visible;
+        chunk_slices(first.saturating_sub(lookahead), last + lookahead, total)
+    };
     let head = scenes::pool();
     if !slices.contains(&head) {
         slices.insert(0, head);
     }
     slices
+}
+
+/// What a span of the display holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Span {
+    /// The pages from one end to the other, in the order of the display.
+    Pages(Vec<PageId>),
+    /// Some of the positions are not loaded: the range to ask for. A span never leaves them out.
+    Loading {
+        /// The first position of the span.
+        first: usize,
+        /// The last position of the span.
+        last: usize,
+    },
+}
+
+/// The span between the positions `from` and `to` (in either order) of the display, whose
+/// pages are `slots`: `None` where a page is not loaded.
+#[must_use]
+pub fn span_between(slots: &[Option<PageId>], from: usize, to: usize) -> Span {
+    let Some(end) = slots.len().checked_sub(1) else {
+        return Span::Pages(Vec::new());
+    };
+    let (first, last) = (from.min(to).min(end), from.max(to).min(end));
+    let range = &slots[first..=last];
+    if range.iter().any(Option::is_none) {
+        return Span::Loading { first, last };
+    }
+    Span::Pages(range.iter().flatten().copied().collect())
 }
 
 /// Where dragged pages are dropped: in a group, before a page or at its end.
@@ -822,6 +853,10 @@ pub fn plan_move_to(
     part: Option<PartId>,
     to: usize,
 ) -> Plan {
+    // The other groupings do not reorder, here as little as with a drag (spec 3.5).
+    if matches!(grouping, Grouping::Source | Grouping::Format) {
+        return Plan::Locked;
+    }
     let moving: HashSet<PageId> = moved.iter().copied().collect();
     let rest: Vec<Option<PageId>> = reference
         .iter()
@@ -1080,6 +1115,60 @@ mod tests {
         // The last position puts it at the end.
         let end = plan_move_to(&model, Grouping::None, &[id(3)], &reference, None, 20);
         assert_eq!(moves(&end), vec![(vec![3], 19)]);
+    }
+
+    #[test]
+    fn a_move_to_a_position_is_locked_where_a_drag_is_locked() {
+        let (store, pages, parts) = rig(20, &[]);
+        let model = model(&store, &pages, parts);
+        let reference: Vec<Option<PageId>> = (1..=20).map(|n| Some(id(n))).collect();
+        for grouping in [Grouping::Source, Grouping::Format] {
+            let plan = plan_move_to(&model, grouping, &[id(17)], &reference, None, 5);
+            assert_eq!(plan, Plan::Locked, "{grouping:?}");
+        }
+    }
+
+    #[test]
+    fn an_empty_pool_still_asks_for_its_first_chunk() {
+        // Whatever the display needs, the panel keeps the header of the pool in view: pages
+        // that are added to an empty pool show up at once.
+        for everything in [false, true] {
+            assert_eq!(
+                wanted_chunks(0, everything, (0, 0), 0),
+                vec![scenes::pool()],
+                "everything: {everything}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_span_holds_the_pages_between_two_positions_in_either_direction() {
+        let slots: Vec<Option<PageId>> = (1..=6).map(|n| Some(id(n))).collect();
+        let pages = |first: usize, last: usize| {
+            (first..=last)
+                .map(|n| id(n as u128 + 1))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(span_between(&slots, 1, 3), Span::Pages(pages(1, 3)));
+        assert_eq!(span_between(&slots, 4, 2), Span::Pages(pages(2, 4)));
+        assert_eq!(span_between(&slots, 5, 5), Span::Pages(pages(5, 5)));
+        assert_eq!(span_between(&[], 0, 0), Span::Pages(Vec::new()));
+    }
+
+    #[test]
+    fn a_span_over_pages_that_are_not_loaded_waits_for_them_instead_of_leaving_them_out() {
+        let mut slots: Vec<Option<PageId>> = (1..=6).map(|n| Some(id(n))).collect();
+        slots[2] = None;
+        slots[3] = None;
+        // From the first page to the last, either way round: the gap in the middle is named.
+        for (from, to) in [(0, 5), (5, 0)] {
+            assert_eq!(
+                span_between(&slots, from, to),
+                Span::Loading { first: 0, last: 5 }
+            );
+        }
+        // A span that stays on the loaded side is complete.
+        assert_eq!(span_between(&slots, 0, 1), Span::Pages(vec![id(1), id(2)]));
     }
 
     #[test]

@@ -28,7 +28,7 @@ use spork_session::{
     DocId, Label, Remember, Request, SelectMode, SelectionItem, Slice, TaskSpec, ViewChange,
 };
 
-use self::model::{Filter, Group, Grouping, Model, Plan, Target, Title};
+use self::model::{Filter, Group, Grouping, Model, Plan, Span, Target, Title};
 use self::range::Reading;
 use self::view::{Card, Check, Geometry, Marking};
 use super::frame;
@@ -57,6 +57,12 @@ struct Local {
     range: String,
     /// The page where a span with `Shift` starts.
     anchor: Option<PageId>,
+    /// Its position in the display when it was set: all there is of it when the chunk of the
+    /// page is not loaded any more.
+    anchor_at: Option<usize>,
+    /// A span with `Shift` that reaches pages that are not loaded yet: it selects them all when
+    /// they have arrived.
+    span: Option<PendingSpan>,
     /// The page with the keyboard focus.
     focus: Option<PageId>,
     /// The page with `focus` takes the focus in the next frame it is drawn.
@@ -86,6 +92,8 @@ impl Default for Local {
             filter: Filter::All,
             range: String::new(),
             anchor: None,
+            anchor_at: None,
+            span: None,
             focus: None,
             refocus: false,
             reveal: None,
@@ -97,6 +105,20 @@ impl Default for Local {
             range_focus: false,
         }
     }
+}
+
+/// A span waiting for the chunks of the pool that hold its pages.
+#[derive(Clone, Debug)]
+struct PendingSpan {
+    /// The positions in the display.
+    first: usize,
+    last: usize,
+    /// What the positions mean: they hold only while the display stays as it was.
+    view: (Grouping, Filter, String),
+}
+
+fn view_key(grouping: Grouping, local: &Local) -> (Grouping, Filter, String) {
+    (grouping, local.filter, local.range.clone())
 }
 
 fn local_id(doc: DocId) -> Id {
@@ -149,6 +171,9 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
         local.visible,
         LOOKAHEAD,
     ));
+    if let Some(span) = &local.span {
+        wanted.extend(model::chunk_slices(span.first, span.last, model.total));
+    }
     frame::want(&ctx, doc, wanted);
 
     let selection: HashSet<PageId> = env
@@ -186,6 +211,11 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
         .iter()
         .flat_map(|group| group.items.iter().filter_map(|item| item.id))
         .collect();
+    let slots: Vec<Option<PageId>> = shown
+        .iter()
+        .flat_map(|group| group.items.iter().map(|item| item.id))
+        .collect();
+    resolve_span(doc, &slots, grouping, &mut local, out);
     let selected_in_order: Vec<PageId> = order
         .iter()
         .copied()
@@ -237,6 +267,7 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
             reference: &reference,
             reference_part,
             order: &order,
+            slots: &slots,
             selected: &selected_in_order,
             writable,
         };
@@ -642,8 +673,10 @@ struct Shape<'a> {
     grouping: Grouping,
     reference: &'a [Option<PageId>],
     reference_part: Option<PartId>,
-    /// All pages shown, in the order of the display.
+    /// All pages shown that are loaded, in the order of the display.
     order: &'a [PageId],
+    /// All positions of the display: the page, or `None` where it is not loaded.
+    slots: &'a [Option<PageId>],
     /// The selected pages among them, in the order of the display.
     selected: &'a [PageId],
     writable: bool,
@@ -962,13 +995,15 @@ fn body(
                     select(doc, &[page], SelectMode::Replace, out);
                     vec![page]
                 };
-                local.anchor = Some(page);
+                local.span = None;
+                set_anchor(local, shape, page);
                 frame::start_drag(&ctx, DragPayload::Pages(pages));
             }
             Act::Secondary(page) => {
                 if !selection.contains(&page) {
+                    local.span = None;
                     select(doc, &[page], SelectMode::Replace, out);
-                    local.anchor = Some(page);
+                    set_anchor(local, shape, page);
                 }
                 local.focus = Some(page);
             }
@@ -1247,35 +1282,88 @@ fn click(
     let _ = selection;
     local.focus = Some(page);
     if modifiers.command {
+        local.span = None;
         select(doc, &[page], SelectMode::Toggle, out);
-        local.anchor = Some(page);
+        set_anchor(local, shape, page);
     } else if modifiers.shift {
         let from = local
             .anchor
             .or(shape.selected.first().copied())
             .unwrap_or(page);
-        select(
-            doc,
-            &span(shape.order, from, page),
-            SelectMode::Replace,
-            out,
-        );
-        local.anchor.get_or_insert(from);
+        extend(doc, shape, from, page, local, out);
+        if local.anchor.is_none() {
+            set_anchor(local, shape, from);
+        }
     } else {
+        local.span = None;
         select(doc, &[page], SelectMode::Replace, out);
-        local.anchor = Some(page);
+        set_anchor(local, shape, page);
     }
 }
 
-/// The pages from `a` to `b` in `order`, in either direction.
-fn span(order: &[PageId], a: PageId, b: PageId) -> Vec<PageId> {
-    let (Some(i), Some(j)) = (
-        order.iter().position(|id| *id == a),
-        order.iter().position(|id| *id == b),
-    ) else {
-        return vec![b];
+/// The page where a span with `Shift` starts.
+fn set_anchor(local: &mut Local, shape: &Shape<'_>, page: PageId) {
+    local.anchor = Some(page);
+    local.anchor_at = position_of(shape.slots, page);
+}
+
+fn position_of(slots: &[Option<PageId>], page: PageId) -> Option<usize> {
+    slots.iter().position(|slot| *slot == Some(page))
+}
+
+/// Selects the pages from `from` to `to` in the display. A span holds every page between the
+/// two, loaded or not: when some are not loaded, the span waits for them and selects all of
+/// them or none.
+fn extend(
+    doc: DocId,
+    shape: &Shape<'_>,
+    from: PageId,
+    to: PageId,
+    local: &mut Local,
+    out: &mut Vec<Out>,
+) {
+    let from_at =
+        position_of(shape.slots, from).or(local.anchor_at.filter(|_| local.anchor == Some(from)));
+    let (Some(from_at), Some(to_at)) = (from_at, position_of(shape.slots, to)) else {
+        local.span = None;
+        select(doc, &[to], SelectMode::Replace, out);
+        return;
     };
-    order[i.min(j)..=i.max(j)].to_vec()
+    match model::span_between(shape.slots, from_at, to_at) {
+        Span::Pages(pages) => {
+            local.span = None;
+            select(doc, &pages, SelectMode::Replace, out);
+        }
+        Span::Loading { first, last } => {
+            local.span = Some(PendingSpan {
+                first,
+                last,
+                view: view_key(shape.grouping, local),
+            });
+        }
+    }
+}
+
+/// Takes in a span that waited for pages, once they are all there; drops it when the display
+/// is not the one it was made for.
+fn resolve_span(
+    doc: DocId,
+    slots: &[Option<PageId>],
+    grouping: Grouping,
+    local: &mut Local,
+    out: &mut Vec<Out>,
+) {
+    let Some(pending) = local.span.clone() else {
+        return;
+    };
+    if pending.view != view_key(grouping, local) {
+        local.span = None;
+        return;
+    }
+    if let Span::Pages(pages) = model::span_between(slots, pending.first, pending.last) {
+        local.span = None;
+        select(doc, &pages, SelectMode::Replace, out);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1438,15 +1526,19 @@ fn keys(
             }
         }
     });
-    if let Some((to, extend)) = target {
+    if let Some((to, extend_span)) = target {
         let page = order[to];
         local.focus = Some(page);
         local.refocus = true;
         local.reveal = Some((page, false));
-        if extend {
+        if extend_span {
             let from = local.anchor.unwrap_or(order[current]);
-            select(doc, &span(order, from, page), SelectMode::Replace, out);
-            local.anchor.get_or_insert(from);
+            extend(doc, shape, from, page, local, out);
+            if local.anchor.is_none() {
+                set_anchor(local, shape, from);
+            }
+        } else {
+            local.span = None;
         }
     }
     let (space, enter, find) = ui.input_mut(|i| {
@@ -1457,8 +1549,9 @@ fn keys(
         )
     });
     if space {
+        local.span = None;
         select(doc, &[order[current]], SelectMode::Toggle, out);
-        local.anchor = Some(order[current]);
+        set_anchor(local, shape, order[current]);
     }
     if enter {
         out.push(Out::Locate(doc, order[current]));
@@ -1504,5 +1597,150 @@ fn keys(
             local.refocus = true;
             local.reveal = Some((first, false));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn id(n: u128) -> PageId {
+        PageId(uuid::Uuid::from_u128(n))
+    }
+
+    /// The selections the panel asked for, in order.
+    fn selections(out: &[Out]) -> Vec<(Vec<SelectionItem>, SelectMode)> {
+        out.iter()
+            .filter_map(|effect| match effect {
+                Out::Request(request) => match &**request {
+                    Request::UpdateView {
+                        change: ViewChange::Select { items, mode },
+                        ..
+                    } => Some((items.clone(), *mode)),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn shape<'a>(order: &'a [PageId], slots: &'a [Option<PageId>]) -> Shape<'a> {
+        Shape {
+            grouping: Grouping::None,
+            reference: slots,
+            reference_part: None,
+            order,
+            slots,
+            selected: &[],
+            writable: true,
+        }
+    }
+
+    fn chosen(items: &[SelectionItem]) -> Vec<PageId> {
+        items
+            .iter()
+            .filter_map(|item| match item {
+                SelectionItem::Page { id } => Some(*id),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_span_over_pages_that_are_not_loaded_waits_and_then_takes_all_of_them() {
+        let doc = DocId(1);
+        let (p1, p2, p3, p4) = (id(1), id(2), id(3), id(4));
+        let mut local = Local::default();
+        let mut out = Vec::new();
+
+        // Only the ends are loaded: p2 and p3 are in a chunk that has not arrived.
+        let order = [p1, p4];
+        let slots = [Some(p1), None, None, Some(p4)];
+        let shape = shape(&order, &slots);
+        set_anchor(&mut local, &shape, p1);
+        click(
+            doc,
+            &shape,
+            &HashSet::new(),
+            p4,
+            Modifiers::SHIFT,
+            &mut local,
+            &mut out,
+        );
+        assert!(
+            selections(&out).is_empty(),
+            "no selection of only the two ends"
+        );
+        let pending = local.span.clone().expect("the span waits");
+        assert_eq!((pending.first, pending.last), (0, 3));
+
+        // The pages arrive.
+        let slots = [Some(p1), Some(p2), Some(p3), Some(p4)];
+        resolve_span(doc, &slots, Grouping::None, &mut local, &mut out);
+        let taken = selections(&out);
+        assert_eq!(taken.len(), 1);
+        assert_eq!(taken[0].1, SelectMode::Replace);
+        assert_eq!(chosen(&taken[0].0), vec![p1, p2, p3, p4]);
+        assert!(local.span.is_none());
+    }
+
+    #[test]
+    fn a_span_that_waits_is_dropped_when_the_display_changes() {
+        let doc = DocId(1);
+        let (p1, p4) = (id(1), id(4));
+        let mut local = Local::default();
+        let mut out = Vec::new();
+        let order = [p1, p4];
+        let slots = [Some(p1), None, None, Some(p4)];
+        let shape = shape(&order, &slots);
+        set_anchor(&mut local, &shape, p1);
+        click(
+            doc,
+            &shape,
+            &HashSet::new(),
+            p4,
+            Modifiers::SHIFT,
+            &mut local,
+            &mut out,
+        );
+        assert!(local.span.is_some());
+
+        local.filter = Filter::Unused;
+        let all = [Some(p1), Some(id(2)), Some(id(3)), Some(p4)];
+        resolve_span(doc, &all, Grouping::None, &mut local, &mut out);
+        assert!(local.span.is_none());
+        assert!(selections(&out).is_empty());
+    }
+
+    #[test]
+    fn a_span_from_a_page_that_left_the_loaded_chunks_starts_where_it_was() {
+        let doc = DocId(1);
+        let (p1, p2, p3, p4) = (id(1), id(2), id(3), id(4));
+        let mut local = Local::default();
+        let mut out = Vec::new();
+
+        // The anchor was the first page; its chunk is gone, the pages from 2 on are loaded.
+        let full = [Some(p1), Some(p2), Some(p3), Some(p4)];
+        let order_full = [p1, p2, p3, p4];
+        set_anchor(&mut local, &shape(&order_full, &full), p1);
+        assert_eq!(local.anchor_at, Some(0));
+
+        let slots = [None, Some(p2), Some(p3), Some(p4)];
+        let order = [p2, p3, p4];
+        click(
+            doc,
+            &shape(&order, &slots),
+            &HashSet::new(),
+            p3,
+            Modifiers::SHIFT,
+            &mut local,
+            &mut out,
+        );
+        assert!(selections(&out).is_empty(), "p1 is not loaded: wait");
+        assert_eq!(local.span.as_ref().map(|s| (s.first, s.last)), Some((0, 2)));
+
+        resolve_span(doc, &full, Grouping::None, &mut local, &mut out);
+        let taken = selections(&out);
+        assert_eq!(chosen(&taken[0].0), vec![p1, p2, p3]);
     }
 }
