@@ -349,6 +349,35 @@ fn a_folded_group_shows_only_its_header_and_opens_again() {
 }
 
 #[test]
+fn a_jump_to_a_sheet_of_a_folded_group_opens_the_group_and_focuses_the_sheet() {
+    let (mut h, _probe) = on_impose(recording("book-perfect-cover"));
+    h.run_steps(6);
+    h.get_by_role_and_label(Role::Button, "By part").click();
+    h.run_steps(4);
+    let header = headers(&h).into_iter().next().expect("a header");
+    h.get_by_role_and_label(Role::Button, &header).click();
+    h.run_steps(4);
+    assert!(
+        sheets(&h)[0].starts_with("Sheet 2 of 9"),
+        "the cover is folded away: {:?}",
+        sheets(&h)
+    );
+    // Sheet 1 lies in the folded group: the jump opens the group instead of waiting for a cell
+    // that is not drawn.
+    jump_to(&mut h, "1");
+    let focused = h
+        .query_all_by_role(Role::ListBoxOption)
+        .filter(|node| node.accesskit_node().is_focused())
+        .filter_map(|node| node.accesskit_node().label())
+        .collect::<Vec<_>>();
+    assert!(
+        focused.iter().any(|name| name.starts_with("Sheet 1 of 9")),
+        "{focused:?} of {:?}",
+        sheets(&h)
+    );
+}
+
+#[test]
 fn without_a_filter_the_page_keys_change_the_view_as_the_sheet_commands_do() {
     let (mut h, probe) = on_impose(recording_with_layout("booklet-saddle-16"));
     h.run_steps(6);

@@ -26,7 +26,7 @@ use crate::canvas::header;
 use crate::canvas::paint;
 use crate::design::icons::{self, Icon};
 use crate::design::tokens::space;
-use crate::session::SliceStore;
+use crate::session::{SliceState, SliceStore};
 use crate::shell::chrome::{Env, Out, claim_key};
 use crate::texts::Texts;
 
@@ -99,6 +99,32 @@ fn note(ui: &mut Ui, env: &Env<'_>, key: &str) {
     });
 }
 
+/// The open sheets to ask for in this frame: every one the store has (asking for it again costs
+/// nothing), and at most `limit` of those that need a request (not there yet, or out of date and
+/// not under way), in the order of the tree. What is left over comes in a later frame, when the
+/// ones before it are under way, so no open sheet stays without its slice.
+fn sheets_to_ask(
+    store: &SliceStore,
+    open: impl IntoIterator<Item = Slice>,
+    limit: usize,
+) -> Vec<Slice> {
+    let mut budget = limit;
+    let mut asked = Vec::new();
+    for slice in open {
+        let needs_a_request = store
+            .get(&slice)
+            .is_none_or(|e| e.state == SliceState::Stale && !e.in_flight());
+        if needs_a_request {
+            if budget == 0 {
+                continue;
+            }
+            budget -= 1;
+        }
+        asked.push(slice);
+    }
+    asked
+}
+
 /// The panel.
 pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     let Some(doc) = env.active else {
@@ -128,18 +154,18 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     let id = local_id(doc);
     let mut local: Local = ctx.data(|d| d.get_temp(id)).unwrap_or_default();
     // The sheets that are open are asked for, as far as they have a layout.
-    let open_sheets = local
-        .opened
-        .iter()
-        .filter_map(|node| match node {
-            Node::Sheet { layout, index } => Some(Slice::Sheet {
-                layout: *layout,
-                index: *index,
-            }),
-            _ => None,
-        })
-        .take(MAX_OPEN_SHEETS);
-    frame::want(&ctx, doc, open_sheets);
+    let open_sheets = local.opened.iter().filter_map(|node| match node {
+        Node::Sheet { layout, index } => Some(Slice::Sheet {
+            layout: *layout,
+            index: *index,
+        }),
+        _ => None,
+    });
+    frame::want(
+        &ctx,
+        doc,
+        sheets_to_ask(store, open_sheets, MAX_OPEN_SHEETS),
+    );
 
     let products = products_of(store);
     let layouts = layout_ids
@@ -893,5 +919,56 @@ fn menu(ui: &mut Ui, env: &Env<'_>, cx: &Cx<'_>, row: &Row, local: &mut Local, o
             out,
         );
         frame::command_menu_item(ui, env, "job.delete_layout", "cmd-job-delete-layout", out);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use super::*;
+
+    fn sheet(layout: LayoutId, index: u32) -> Slice {
+        Slice::Sheet { layout, index }
+    }
+
+    #[test]
+    fn open_sheets_beyond_the_limit_are_asked_for_when_the_first_ones_are_under_way() {
+        let layout = LayoutId::from(uuid::Uuid::from_u128(1));
+        let open: Vec<Slice> = (0..40).map(|i| sheet(layout, i)).collect();
+        let mut store = SliceStore::new();
+        // The first frame asks for the first four of them only.
+        let first = sheets_to_ask(&store, open.clone(), 4);
+        assert_eq!(first, open[..4].to_vec());
+        for slice in &first {
+            store.want(slice, Instant::now());
+        }
+        // The next frame skips the four under way and takes the next four, and so on: no sheet
+        // stays without a request, however many are open.
+        let mut seen = first;
+        for _ in 0..9 {
+            let next = sheets_to_ask(&store, open.clone(), 4);
+            for slice in &next {
+                if !seen.contains(slice) {
+                    store.want(slice, Instant::now());
+                    seen.push(slice.clone());
+                }
+            }
+        }
+        assert_eq!(seen.len(), 40);
+    }
+
+    #[test]
+    fn a_loaded_sheet_beyond_the_limit_is_still_wanted_and_does_not_use_up_the_budget() {
+        let layout = LayoutId::from(uuid::Uuid::from_u128(1));
+        let open: Vec<Slice> = (0..6).map(|i| sheet(layout, i)).collect();
+        let mut store = SliceStore::new();
+        // The first three are loaded; the limit is one request.
+        for slice in &open[..3] {
+            store.want(slice, Instant::now());
+            store.apply(slice, Ok((1, SliceData::Issues { issues: Vec::new() })));
+        }
+        let asked = sheets_to_ask(&store, open.clone(), 1);
+        assert_eq!(asked, open[..4].to_vec());
     }
 }

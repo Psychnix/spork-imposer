@@ -346,14 +346,20 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     let geo = Geo::new(sheets, &shown, local.size);
     let groups = model::groups(sheets, &shown, local.grouping);
     let headers = local.grouping != Grouping::None;
+    // The sheet to bring into view: asked for (a jump, a key) or changed elsewhere. Its group is
+    // opened first, because the cell of a sheet in a folded group is not drawn and the request
+    // would wait for it for ever.
+    let focus_target = local.reveal.filter(|index| shown.contains(index));
+    if let Some(place) = focus_target.and_then(|index| shown.iter().position(|&i| i == index))
+        && let Some(group) = groups.iter().find(|g| g.members.contains(&place))
+    {
+        local.collapsed.retain(|key| *key != group.key);
+    }
     let (cells, width) = plan(&groups, headers, &local.collapsed, geo.item_w());
     let names = Names {
         store,
         texts: env.texts,
     };
-
-    // The sheet to bring into view: asked for (a jump, a key) or changed elsewhere.
-    let focus_target = local.reveal.filter(|index| shown.contains(index));
     let mut revealed = false;
     let target = focus_target.or_else(|| {
         if local.seen_active == active {

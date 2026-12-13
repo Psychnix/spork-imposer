@@ -983,6 +983,9 @@ impl Gesture {
                     };
                 }
                 keys.retain(|k| scene.slot(*k).is_some());
+                // The selection may name a slot the user locked (made in the Structure panel or
+                // with the keyboard): locked slots are not dragged along.
+                keys.retain(|k| !ctx.locked.contains(&(panel.side, ItemId::Slot(*k))));
                 if ctx.is_manual() {
                     // The turned half of a doubled form is generated from the slots of the work
                     // half: its slots have no definition of their own to move or to copy.
