@@ -960,29 +960,10 @@ fn line(ui: &mut Ui, env: &Env<'_>, key: &str, value: &str) {
 
 /// Files dropped on the panel are added to the job (`add_sources`).
 fn drop_files(ui: &Ui, env: &Env<'_>, doc: DocId, area: Rect, out: &mut Vec<Out>) {
-    let (over, files) = ui.input(|i| {
-        (
-            i.pointer
-                .hover_pos()
-                .or_else(|| i.pointer.latest_pos())
-                .is_some_and(|p| area.contains(p)),
-            i.raw
-                .dropped_files
-                .iter()
-                .map(|file| file.path().to_string_lossy().into_owned())
-                .collect::<Vec<_>>(),
-        )
-    });
-    if files.is_empty() || !over {
+    let Some((sources, _)) = frame::dropped_sources(ui, area) else {
         return;
-    }
-    let sources: Vec<String> = files
-        .into_iter()
-        .filter(|path| {
-            crate::canvas::drops::FileKind::of(path) == crate::canvas::drops::FileKind::Source
-        })
-        .collect();
-    if sources.is_empty() || !frame::writable(env) {
+    };
+    if !frame::writable(env) {
         return;
     }
     out.push(Out::Task(Box::new(TaskSpec::AddSources {

@@ -12,7 +12,7 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use egui::{Context, DragAndDrop, Id, Ui};
+use egui::{Context, DragAndDrop, Id, Pos2, Rect, Ui};
 use spork_canvas::payload::DragPayload;
 use spork_geom::{DecimalStyle, Length, Unit};
 use spork_i18n::Lang;
@@ -289,4 +289,43 @@ pub fn first_part(env: &Env<'_>, doc: DocId) -> Option<PartId> {
         SliceData::Layout { layout } => layout.parts.first().copied(),
         _ => None,
     }
+}
+
+/// The files of a kind the job takes (PDF and images) that were dropped on `area` in this frame,
+/// with the place of the pointer. `None` when nothing was dropped there.
+#[must_use]
+pub fn dropped_sources(ui: &Ui, area: Rect) -> Option<(Vec<String>, Pos2)> {
+    let (at, files) = ui.input(|i| {
+        (
+            i.pointer.hover_pos().or_else(|| i.pointer.latest_pos()),
+            i.raw
+                .dropped_files
+                .iter()
+                .map(|file| file.path().to_string_lossy().into_owned())
+                .collect::<Vec<_>>(),
+        )
+    });
+    let at = at.filter(|p| area.contains(*p))?;
+    let sources: Vec<String> = files
+        .into_iter()
+        .filter(|path| {
+            crate::canvas::drops::FileKind::of(path) == crate::canvas::drops::FileKind::Source
+        })
+        .collect();
+    (!sources.is_empty()).then_some((sources, at))
+}
+
+/// The Pages panel has the keyboard focus in this frame: `edit.select_all` and the like then
+/// work on pages (spec `commands.md` 4).
+pub fn mark_pages_focus(ctx: &Context) {
+    let now = ctx.cumulative_pass_nr();
+    ctx.data_mut(|data| data.insert_temp(Id::unique("pages-panel-focus"), now));
+}
+
+/// Whether the Pages panel had the keyboard focus in this or the last frame.
+#[must_use]
+pub fn pages_focused(ctx: &Context) -> bool {
+    let now = ctx.cumulative_pass_nr();
+    ctx.data(|data| data.get_temp::<u64>(Id::unique("pages-panel-focus")))
+        .is_some_and(|seen| now.saturating_sub(seen) <= 1)
 }

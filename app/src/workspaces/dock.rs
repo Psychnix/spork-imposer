@@ -616,6 +616,7 @@ pub fn body(
         PanelId::Tasks => panels::tasks::show(ui, env, out),
         PanelId::Settings => panels::settings::show(ui, env, out),
         PanelId::Sources => panels::sources::show(ui, env, out),
+        PanelId::Pages => panels::pages::show(ui, env, out),
         PanelId::DropArea if env.active.is_none() => {
             ui.centered_and_justified(|ui| {
                 ui.label(

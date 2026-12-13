@@ -1363,7 +1363,11 @@ impl Shell {
             doc: self.active,
             view: self.active.and_then(|d| state.view(d)),
             settings: &state.settings,
-            focus: self.focus,
+            focus: if frame::pages_focused(ctx) {
+                Focus::Pages
+            } else {
+                self.focus
+            },
             workspaces: &entries,
         };
         match dispatch::run(call, &view_ctx, facts) {
