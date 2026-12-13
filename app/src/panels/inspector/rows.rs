@@ -195,7 +195,7 @@ fn chosen(field: &Field, option: &Opt, extra: &Extra) -> Value {
             }
         }
         ("/spine", "fixed") => {
-            if let Some(width) = extra.spine {
+            if let Some(width) = extra.spine_width {
                 value = json!({ "kind": "fixed", "width": width });
             }
         }

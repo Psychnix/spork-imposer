@@ -575,6 +575,54 @@ fn an_automatic_spine_has_no_pencil_but_the_computed_symbol() {
 }
 
 #[test]
+fn an_automatic_spine_that_becomes_fixed_keeps_the_width_with_its_allowance() {
+    // The computed width is leaves times thickness, and the width the cover is built with adds
+    // the allowance: "Fixed" must keep the second one.
+    let rec = with_products(two_products_with_a_fixed_spine(), |products| {
+        products[0]["spine"] = json!({ "kind": "auto", "allowance": "1mm" });
+    });
+    let (widths, computeds): (Vec<f64>, Vec<f64>) = rec
+        .exchanges
+        .iter()
+        .filter_map(|exchange| match &exchange.result {
+            Ok(Response::Slice {
+                data: SliceData::SignaturePlan { spines, .. },
+                ..
+            }) => spines.first().and_then(|s| Some((s.width?, s.computed?))),
+            _ => None,
+        })
+        .unzip();
+    assert!(
+        widths
+            .iter()
+            .zip(&computeds)
+            .all(|(w, c)| (w - c).abs() > 1.0),
+        "the recording must have an allowance, or the test shows nothing"
+    );
+    let (mut h, probe) = on_the_product_tab(rec);
+    probe.clear();
+    // The size has a "Fixed" too, above the spine; the spine's lies beyond the right edge of
+    // the window, so it is operated by its accessibility action.
+    h.query_all_by_role_and_label(Role::RadioButton, "Fixed")
+        .nth(1)
+        .expect("the spine has a Fixed")
+        .click_accesskit();
+    h.run_steps(4);
+    let written = dispatched(&probe)
+        .into_iter()
+        .find_map(|(command, _)| match command {
+            Command::SetProperty { path, value } if path.pointer == "/spine" => Some(value),
+            _ => None,
+        })
+        .expect("a write");
+    let width = points(&written["width"]);
+    assert!(
+        widths.iter().any(|w| (w - width).abs() < 0.05),
+        "{width} is none of {widths:?}"
+    );
+}
+
+#[test]
 fn a_job_that_cannot_be_changed_has_no_pencil_that_sends() {
     let (mut h, probe) = open_inspector(rig_read_only(two_products_with_a_fixed_spine()));
     h.set_size(egui::vec2(1440.0, 2400.0));

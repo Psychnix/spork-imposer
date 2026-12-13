@@ -179,19 +179,22 @@ fn pool_of(store: &SliceStore) -> Pool<'_> {
     }
 }
 
-/// The spine width the engine computed for a product.
-fn spine_of(store: &SliceStore, product: ProductId) -> Option<Length> {
-    match store
+/// The spine of a product as the engine worked it out: the width computed from the papers
+/// (leaves times thickness), and the width the cover is built with (that plus the allowance, or
+/// the fixed width).
+fn spine_of(store: &SliceStore, product: ProductId) -> (Option<Length>, Option<Length>) {
+    let Some(SliceData::SignaturePlan { spines, .. }) = store
         .get(&Slice::SignaturePlan)
-        .and_then(|entry| entry.data.as_ref())?
-    {
-        SliceData::SignaturePlan { spines, .. } => spines
-            .iter()
-            .find(|spine| spine.product == product)
-            .and_then(|spine| spine.computed)
-            .map(Length::pt),
-        _ => None,
-    }
+        .and_then(|entry| entry.data.as_ref())
+    else {
+        return (None, None);
+    };
+    spines
+        .iter()
+        .find(|spine| spine.product == product)
+        .map_or((None, None), |spine| {
+            (spine.computed.map(Length::pt), spine.width.map(Length::pt))
+        })
 }
 
 /// Everything one frame of the panel works with.
@@ -479,8 +482,10 @@ fn extra_of(
         (Some(product), Some(pages)) => size_of_pages(store, product, pages, scheme),
         _ => (None, false),
     };
+    let (spine, spine_width) = product.map_or((None, None), |p| spine_of(store, p.id));
     Extra {
-        spine: product.and_then(|p| spine_of(store, p.id)),
+        spine,
+        spine_width,
         size_from_pages,
         size_pending,
         fold_name,

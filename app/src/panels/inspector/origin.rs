@@ -71,8 +71,11 @@ pub enum Source {
 /// What the rules need besides the value of the field.
 #[derive(Clone, Debug, Default)]
 pub struct Extra {
-    /// The spine width the program computed for the product.
+    /// The spine width the program computed for the product, from the papers (what `ƒ` shows).
     pub spine: Option<Length>,
+    /// The spine width the cover is built with: the computed one plus the allowance, or the
+    /// fixed one. A spine that goes to "fixed" keeps this one.
+    pub spine_width: Option<Length>,
     /// The finished size of the first page of the product.
     pub size_from_pages: Option<Size<Length>>,
     /// The size is not known yet: the first page or its analysis is still on its way.
