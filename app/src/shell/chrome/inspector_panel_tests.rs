@@ -187,6 +187,114 @@ fn the_job_tab_has_the_job_data_the_single_product_and_its_parts() {
     assert!(has(&h, "Inhalt · Body · 16 pages"));
 }
 
+/// Picks `kind` (its name in the menu) from the menu "Add part".
+fn add_part_of_kind(h: &mut Harness<'static, Shell>, kind: &str) {
+    // A tall window, so that the list of parts is in view.
+    h.set_size(egui::vec2(1440.0, 2400.0));
+    h.run_steps(4);
+    h.get_by_role_and_label(Role::Button, "Add part").click();
+    h.run_steps(4);
+    h.get_by_role_and_label(Role::Button, kind).click();
+    h.run_steps(4);
+}
+
+/// The requests the panel sent that change the job: transactions and commands.
+fn changes_sent(probe: &Probe) -> Vec<Request> {
+    probe
+        .requests()
+        .into_iter()
+        .filter(|request| {
+            matches!(
+                request,
+                Request::BeginTx { .. } | Request::Dispatch { .. } | Request::CommitTx { .. }
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_part_that_is_added_goes_to_the_product_of_the_job() {
+    let (mut h, probe) = on_inspector(recording("booklet-saddle-16"));
+    probe.clear();
+    add_part_of_kind(&mut h, "Dust jacket");
+    let sent = changes_sent(&probe);
+    let [
+        Request::Dispatch {
+            command: Command::AddPart { product, part },
+            ..
+        },
+    ] = sent.as_slice()
+    else {
+        panic!("one add_part was expected: {sent:?}");
+    };
+    assert_eq!(
+        *product,
+        spork_model::ProductId::from(uuid::Uuid::from_u128(2))
+    );
+    assert_eq!(part.kind, spork_model::job::PartKind::Jacket);
+    assert_eq!(part.name, "Dust jacket");
+    assert!(part.pages.is_empty());
+    assert!(
+        part.cover
+            .as_ref()
+            .is_some_and(|cover| cover.flaps.is_some()),
+        "a dust jacket starts with flaps"
+    );
+}
+
+#[test]
+fn a_part_added_to_a_job_without_a_product_comes_with_a_product_in_one_transaction() {
+    let rec = with_products(recording("booklet-saddle-16"), |products| {
+        *products = json!([]);
+    });
+    let (mut h, probe) = on_inspector(rec);
+    probe.clear();
+    add_part_of_kind(&mut h, "Flat sheet");
+    let sent = changes_sent(&probe);
+    let [
+        Request::BeginTx {
+            label: Some(label), ..
+        },
+        Request::Dispatch {
+            command: Command::AddProduct { product },
+            ..
+        },
+        Request::Dispatch {
+            command:
+                Command::AddPart {
+                    product: owner,
+                    part,
+                },
+            ..
+        },
+        Request::CommitTx { .. },
+    ] = sent.as_slice()
+    else {
+        panic!("a transaction with a product and a part was expected: {sent:?}");
+    };
+    assert_eq!(label.key, "history-add-part");
+    assert_eq!(*owner, product.id, "the part goes to the new product");
+    assert_eq!(product.kind, spork_model::job::ProductKind::Flat);
+    assert_eq!(product.binding, spork_model::job::Binding::None);
+    assert_eq!(part.kind, spork_model::job::PartKind::Flat);
+    assert_eq!(part.name, "Flat sheet");
+}
+
+#[test]
+fn a_part_cannot_be_added_while_several_products_leave_the_choice_open() {
+    // Two products and nothing selected: the part would have no product to go to.
+    let (mut h, probe) = on_inspector(two_products_with_a_fixed_spine());
+    h.set_size(egui::vec2(1440.0, 2400.0));
+    // No sheet shown and nothing selected: the part of a sheet would name its product.
+    probe.view_changed(DocId(1), ViewState::default());
+    h.run_steps(6);
+    assert!(
+        h.get_by_role_and_label(Role::Button, "Add part")
+            .accesskit_node()
+            .is_disabled()
+    );
+}
+
 #[test]
 fn the_tabs_without_an_object_are_grey_and_the_others_can_be_used() {
     let (h, _probe) = on_inspector(recording("booklet-saddle-16"));

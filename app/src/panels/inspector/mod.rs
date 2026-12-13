@@ -20,13 +20,14 @@ use std::collections::BTreeMap;
 use egui::{CollapsingHeader, Label, RichText, Role, ScrollArea, Sense, Ui, WidgetInfo};
 use serde_json::{Value, json};
 use spork_geom::{Length, Size};
+use spork_model::job::{Job, JobMeta, PartKind};
 use spork_model::{
-    AssetKind, EntityPath, Issue, LayoutId, PageId, PartId, Product, ProductId, PropertyPath,
-    Severity,
+    AssetKind, EntityPath, Issue, JobId, LayoutId, PageId, PartId, Product, ProductId,
+    PropertyPath, Severity,
 };
 use spork_session::{
     Command, DocId, Label as HistoryLabel, Request, SelectMode, SelectionItem, Slice, SliceData,
-    ViewChange,
+    ViewChange, defaults,
 };
 
 use self::fields::{Entity, Field, Kind};
@@ -1230,20 +1231,84 @@ impl Panel<'_> {
                     }
                 }
                 let add = texts.get("panel-inspector-part-add");
-                ui.add_enabled_ui(!read_only, |ui| {
+                // The part goes to the product of the selection, or to the only one; a job
+                // without a product gets one for it. With several products and none picked
+                // there is no way to tell.
+                let can_add = !read_only
+                    && (self.objects.product.is_some()
+                        || (self.products.is_empty() && meta_of(self.store).is_some()));
+                let menu = ui.add_enabled_ui(can_add, |ui| {
                     ui.menu_button(add, |ui| {
-                        for kind in ["cover", "body", "insert", "jacket", "flat"] {
-                            let name = texts.get(&format!("field-part-kind-{kind}"));
+                        for kind in [
+                            PartKind::Cover,
+                            PartKind::Body,
+                            PartKind::Insert,
+                            PartKind::Jacket,
+                            PartKind::Flat,
+                        ] {
+                            let name = texts.get(defaults::part_name_key(kind));
                             if ui.button(name).clicked() {
-                                self.out.push(Out::Run(Invocation::new(&format!(
-                                    "job.add_part.{kind}"
-                                ))));
+                                self.add_part(kind);
                                 ui.close();
                             }
                         }
-                    });
+                    })
                 });
+                if !read_only && !can_add {
+                    menu.inner
+                        .response
+                        .on_disabled_hover_text(texts.get("panel-inspector-part-add-pick"));
+                }
             });
+    }
+
+    /// Adds a part of `kind` (`commands.md` `job.add_part.*`) to the product of the selection,
+    /// else to the only one; a job without a product gets one first, in the same step.
+    fn add_part(&mut self, kind: PartKind) {
+        let name = self.env.texts.get(defaults::part_name_key(kind));
+        let part = defaults::part(kind, PartId::from(uuid::Uuid::now_v7()), &name);
+        let doc = self.doc;
+        let dispatch = |command| Request::Dispatch {
+            doc,
+            command,
+            if_revision: None,
+        };
+        if let Some(product) = self.objects.product {
+            let command = Command::AddPart { product, part };
+            self.out.push(Out::Request(Box::new(dispatch(command))));
+            return;
+        }
+        let Some(meta) = meta_of(self.store) else {
+            return;
+        };
+        // The new product is named after the job: only its name is read.
+        let mut job = Job::new(JobId(uuid::Uuid::now_v7()));
+        job.meta = meta.clone();
+        let product = defaults::product(kind, ProductId::from(uuid::Uuid::now_v7()), &job);
+        let label = HistoryLabel::new("history-add-part").arg("name", &part.name);
+        let part = Command::AddPart {
+            product: product.id,
+            part,
+        };
+        self.out.push(Out::Chain(vec![
+            Request::BeginTx {
+                doc,
+                label: Some(label),
+                if_revision: None,
+            },
+            // The product has to be in the job before the part is.
+            dispatch(Command::AddProduct { product }),
+            dispatch(part),
+            Request::CommitTx { doc },
+        ]));
+    }
+}
+
+/// The descriptive data of the job.
+fn meta_of(store: &SliceStore) -> Option<&JobMeta> {
+    match store.get(&Slice::Meta)?.data.as_ref()? {
+        SliceData::Meta { meta } => Some(meta),
+        _ => None,
     }
 }
 

@@ -323,4 +323,5 @@ panel-inspector-data-open = Open variable data
 panel-inspector-part-row = { $name } · { $kind } · { $pages } pages
 panel-inspector-part-remove = Remove part { $name }
 panel-inspector-part-add = Add part
+panel-inspector-part-add-pick = Select a product first
 panel-inspector-cover-needs-pages = The part has no pages yet; add pages first.
