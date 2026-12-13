@@ -11,6 +11,7 @@
 mod outlines;
 
 use egui::{Align2, Color32, FontId, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo};
+use spork_geom::Quadrant;
 use spork_model::imposed::SourcePage;
 use spork_model::job::PageKind;
 use spork_model::{LogicalPage, PageId};
@@ -30,6 +31,9 @@ use crate::shell::chrome::{Env, Out};
 /// The edge of a page picture, as a fraction of the size of the panel, below which it is not
 /// worth drawing.
 const MIN_EDGE: f32 = 24.0;
+
+/// The size a blank page is drawn in when no slot gives it one: A4, in points.
+const BLANK_SIZE: (f64, f64) = (595.0, 842.0);
 
 /// What the panel keeps between frames: which outlines are shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -160,8 +164,8 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
 
     // What the subject is: a page of the pool, directly or by way of a slot.
     let mut wanted = vec![Slice::Sources, scenes::pool()];
-    let (page_id, empty) = match subject {
-        Subject::Page(page) => (Some(page), None),
+    let (page_id, empty, slot_size) = match subject {
+        Subject::Page(page) => (Some(page), None, None),
         Subject::Slot {
             layout,
             sheet,
@@ -172,9 +176,9 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
                 index: sheet,
             });
             match placed(store, layout, sheet, slot) {
-                Placed::Page(page) => (Some(page), None),
-                Placed::Empty(size) => (None, Some(size)),
-                Placed::Loading => (None, None),
+                Placed::Page(page, size) => (Some(page), None, Some(size)),
+                Placed::Empty(size) => (None, Some(size), None),
+                Placed::Loading => (None, None, None),
             }
         }
     };
@@ -246,7 +250,9 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
                     env.texts
                         .fmt("panel-preview-name-blank", &[("number", &number_text)]),
                     Face::Blank {
-                        size: (595.0, 842.0),
+                        // In a slot the blank page has the size of the slot; picked from the pool
+                        // it has none, so it shows as a sheet of the usual size.
+                        size: slot_size.unwrap_or(BLANK_SIZE),
                     },
                 ),
                 PageKind::Placeholder { size } => {
@@ -336,7 +342,7 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     let media_size = match (&face, &outlines) {
         (Face::Content, Some(o)) => o.media_size(),
         (Face::Blank { size } | Face::Placeholder { size }, _) => *size,
-        (Face::Content, None) => (595.0, 842.0),
+        (Face::Content, None) => BLANK_SIZE,
     };
     let page = view::fit(area, media_size.0 as f32, media_size.1 as f32);
     let painter = ui.painter_at(area);
@@ -450,7 +456,7 @@ fn paint_picture(
             view::pieces(
                 &painter,
                 picture,
-                spork_geom::Quadrant::R0,
+                Quadrant::R0,
                 false,
                 Region::WHOLE,
                 &drawing,
@@ -503,8 +509,9 @@ fn paint_outline(painter: &egui::Painter, kind: Kind, rect: Rect, colour: Color3
 enum Placed {
     /// The sheet is not there yet.
     Loading,
-    /// A page of the job.
-    Page(PageId),
+    /// A page of the job, and the size of the slot it fills as the page itself stands (its head
+    /// up), in points.
+    Page(PageId, (f64, f64)),
     /// Nothing; the size of the slot.
     Empty((f64, f64)),
 }
@@ -528,9 +535,14 @@ fn placed(
     let surfaces = std::iter::once(&sheet.front).chain(sheet.back.as_ref());
     for surface in surfaces {
         if let Some(placement) = surface.placements.iter().find(|p| p.slot == slot) {
+            let (w, h) = (placement.trim_rect.width(), placement.trim_rect.height());
             return match placement.logical_page {
-                Some(page) => Placed::Page(page),
-                None => Placed::Empty((placement.trim_rect.width(), placement.trim_rect.height())),
+                // A page whose head points to a side stands on its side in the slot.
+                Some(page) if matches!(placement.head, Quadrant::R90 | Quadrant::R270) => {
+                    Placed::Page(page, (h, w))
+                }
+                Some(page) => Placed::Page(page, (w, h)),
+                None => Placed::Empty((w, h)),
             };
         }
     }

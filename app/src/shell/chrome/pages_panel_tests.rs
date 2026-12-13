@@ -577,3 +577,52 @@ fn the_two_halves_of_a_split_spread_show_their_own_half_of_the_source_image() {
         "{left:?} {whole:?}"
     );
 }
+
+#[test]
+fn the_format_of_a_page_is_the_size_of_the_page_as_it_is_placed() {
+    use crate::panels::pages::model::{Format, Model};
+    use spork_geom::Quadrant;
+    use spork_model::job::BoxChoice;
+    let mut rec = preview_panel_tests::analysed(recording("spreads-split"));
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::Pages { pages, .. },
+            ..
+        }) = &mut exchange.result
+        {
+            // 1: as it is; 2: cut at the media box; 3: turned; 4: the left half of a spread.
+            pages[1].adjust.trim_source = BoxChoice::Media;
+            pages[2].adjust.rotate = Quadrant::R90;
+            pages[3].adjust.spread_half = Some(SpreadHalf::Left);
+        }
+    }
+    let (mut h, _probe) = on_pages(rec);
+    h.run_steps(6);
+    let store = h
+        .state()
+        .connection
+        .state()
+        .store_of(DocId(1))
+        .expect("the store of the job");
+    let model = Model::of(store).expect("the pool is there");
+    let format = |n: u128| {
+        let page = model.page(nth(n)).expect("the page is loaded");
+        model
+            .format_of(page)
+            .expect("the analysis of the source is there")
+    };
+    // The analysed source: a trim box of 419.53 × 595.28 pt inside a media box that reaches
+    // 17.008 pt further on every side (453.546 × 629.296 pt).
+    assert_eq!(format(1), Format(4195, 5953));
+    assert_eq!(format(2), Format(4535, 6293), "the media box is the trim");
+    assert_eq!(
+        format(3),
+        Format(5953, 4195),
+        "a page turned by a quarter is turned"
+    );
+    assert_eq!(
+        format(4),
+        Format(2098, 5953),
+        "a half of the spread is half as wide"
+    );
+}

@@ -3,7 +3,7 @@
 //! Tests of the panel "Page preview" in the shell (`docs/specs/ui/panels-core.md` 3.9): what it
 //! shows for the selected page or slot, and the switches of the outlines.
 
-use egui::Role;
+use egui::{Color32, Role};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use spork_geom::{PageBoxes, Rect};
@@ -229,5 +229,115 @@ fn the_page_in_a_selected_slot_is_shown() {
         [format!("Page {number}, 148 × 210 mm")],
         "{:?}",
         probe.requests()
+    );
+}
+
+/// The booklet whose front slot 0 holds a blank page: the page of the slot is blank, and the
+/// slot is `trim` wide and high on the sheet with its head to `head`.
+fn blank_in_slot_zero(trim: (f64, f64), head: spork_geom::Quadrant) -> Recording {
+    let mut rec = analysed(recording_with_layout("booklet-saddle-16"));
+    let mut blank = None;
+    for exchange in &mut rec.exchanges {
+        let Request::GetSlice {
+            slice: Slice::Sheet { index: 0, .. },
+            ..
+        } = &exchange.request
+        else {
+            continue;
+        };
+        if let Ok(Response::Slice {
+            data: SliceData::Sheet { sheet, .. },
+            ..
+        }) = &mut exchange.result
+        {
+            let placement = &mut sheet.front.placements[0];
+            placement.trim_rect = Rect::new(0.0, 0.0, trim.0, trim.1);
+            placement.head = head;
+            blank = placement.logical_page;
+        }
+    }
+    let blank = blank.expect("a page in slot 0");
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::Pages { pages, .. },
+            ..
+        }) = &mut exchange.result
+        {
+            for page in pages.iter_mut().filter(|p| p.id == blank) {
+                page.kind = PageKind::Blank;
+            }
+        }
+    }
+    rec
+}
+
+/// The sizes of the white rectangles drawn: the sheet of paper of a blank page is one.
+fn white_rects(h: &Harness<'static, Shell>) -> Vec<(f32, f32)> {
+    fn collect(shape: &egui::Shape, out: &mut Vec<(f32, f32)>) {
+        match shape {
+            egui::Shape::Rect(r) if r.fill == Color32::WHITE => {
+                out.push((r.rect.width(), r.rect.height()));
+            }
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| collect(s, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for clipped in &h.output().shapes {
+        collect(&clipped.shape, &mut out);
+    }
+    out
+}
+
+/// The shape of the page the panel draws for the page or slot picked: the width over the height
+/// of the one white rectangle that has `aspect`, within a hair; `None` when there is none.
+fn drawn_with_aspect(h: &Harness<'static, Shell>, aspect: f32) -> Option<(f32, f32)> {
+    white_rects(h)
+        .into_iter()
+        .find(|(w, h)| (w / h - aspect).abs() < 0.01)
+}
+
+#[test]
+fn a_blank_page_in_a_slot_is_as_large_as_the_slot() {
+    // A slot of 300 × 100 pt: the blank page is drawn three times as wide as high, not in the
+    // shape of an A4 sheet, which a blank page picked from the pool has.
+    let (mut h, probe) = on_pages(blank_in_slot_zero((300.0, 100.0), spork_geom::Quadrant::R0));
+    h.run_steps(6);
+    let slot = slot_item(&h, 0);
+    select(&mut h, &probe, vec![slot]);
+    h.run_steps(8);
+    assert!(
+        pictures(&h)[0].starts_with("Blank page"),
+        "{:?}",
+        pictures(&h)
+    );
+    assert!(
+        drawn_with_aspect(&h, 3.0).is_some(),
+        "{:?}",
+        white_rects(&h)
+    );
+}
+
+#[test]
+fn a_blank_page_whose_head_points_sideways_stands_on_its_side_in_the_slot() {
+    // The slot is 300 pt wide and 100 pt high on the sheet, and the page in it lies on its side:
+    // the page itself is 100 pt wide and 300 pt high.
+    let (mut h, probe) = on_pages(blank_in_slot_zero(
+        (300.0, 100.0),
+        spork_geom::Quadrant::R90,
+    ));
+    h.run_steps(6);
+    let slot = slot_item(&h, 0);
+    select(&mut h, &probe, vec![slot]);
+    h.run_steps(8);
+    assert!(
+        drawn_with_aspect(&h, 1.0 / 3.0).is_some(),
+        "{:?}",
+        white_rects(&h)
+    );
+    assert!(
+        drawn_with_aspect(&h, 3.0).is_none(),
+        "{:?}",
+        white_rects(&h)
     );
 }

@@ -260,7 +260,8 @@ impl<'a> Model<'a> {
         self.unused.contains(&id)
     }
 
-    /// The trimmed size of a page; `None` for a blank page and while there is no analysis.
+    /// The trimmed size of a page as it is placed (the chosen trim box, the half of a split spread and
+    /// the page's own turn applied); `None` for a blank page and while there is no analysis.
     #[must_use]
     pub fn format_of(&self, page: &LogicalPage) -> Option<Format> {
         match &page.kind {
@@ -269,7 +270,9 @@ impl<'a> Model<'a> {
                     source: *source,
                     page_index: *page_index,
                 })?;
-                let trim = meta.boxes.effective().trim;
+                // The size the page has as it is placed: the box chosen as the trim, the half of
+                // a spread, and the quarter turn, the way the engine frames it.
+                let trim = spork_engine::page::PageFrame::of_source(&meta.boxes, &page.adjust).trim;
                 Some(Format(
                     (trim.width() * 10.0).round() as i64,
                     (trim.height() * 10.0).round() as i64,
