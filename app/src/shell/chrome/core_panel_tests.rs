@@ -3,18 +3,24 @@
 //! Tests of the panels of the core group in the shell (`docs/specs/ui/panels-core.md` 2 and 3):
 //! what they show of a recording and what they send to the session.
 
-use egui::{Event, Modifiers, PointerButton, Pos2, Role};
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, Role};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::json;
 use spork_i18n::Lang;
 use spork_model::common::SourceId;
-use spork_session::{Recording, Request, Settings, TaskSpec};
+use spork_model::{Issue, IssueCode, IssueLoc};
+use spork_session::{
+    Exchange, Recording, Request, Response, SelectionItem, Settings, Slice, SliceData, TaskSpec,
+};
 
 use super::drop_tests::drop_files;
+use super::menu_tests::selections;
 use super::settings_tests::{Probe, rig_on, rig_read_only};
 use super::tests::recording;
 use super::*;
+use crate::panels::PanelId;
+use crate::workspaces::dock;
 
 /// The shell of a recording on the workspace "Pages", which holds the three panels.
 pub(super) fn on_pages(rec: Recording) -> (Harness<'static, Shell>, Probe) {
@@ -146,5 +152,114 @@ fn in_a_read_only_job_adding_replacing_and_removing_are_greyed_but_showing_in_th
         !h.get_by_label("Show in folder")
             .accesskit_node()
             .is_disabled()
+    );
+}
+
+/// The accessible names of the rows of the sources table, in the order of the table.
+fn row_names(h: &Harness<'static, Shell>) -> Vec<String> {
+    h.query_all_by_role(Role::Row)
+        .filter_map(|node| node.accesskit_node().label())
+        .collect()
+}
+
+#[test]
+fn the_arrow_keys_walk_down_the_rows_of_the_table_and_the_focus_goes_with_them() {
+    let (mut h, probe) = on_pages(recording("issues"));
+    let names = row_names(&h);
+    assert_eq!(names.len(), 3, "{names:?}");
+    h.get_by_role_and_label(Role::Row, &names[0]).focus();
+    h.run_steps(2);
+    probe.clear();
+    for _ in 0..2 {
+        h.key_press(Key::ArrowDown);
+        h.run_steps(3);
+    }
+    let picked: Vec<Vec<SelectionItem>> = selections(&probe)
+        .into_iter()
+        .map(|(items, _)| items)
+        .collect();
+    assert_eq!(
+        picked,
+        vec![
+            vec![SelectionItem::Source { id: source(0x14) }],
+            vec![SelectionItem::Source { id: source(0x15) }],
+        ],
+        "the second key press goes on from the row the first one reached"
+    );
+}
+
+/// The recording of the job with the findings, in which two of the three sources are protected.
+fn two_protected() -> Recording {
+    let mut rec = recording("issues");
+    for exchange in &mut rec.exchanges {
+        let Exchange {
+            request:
+                Request::GetSlice {
+                    slice: Slice::Issues,
+                    ..
+                },
+            result:
+                Ok(Response::Slice {
+                    data: SliceData::Issues { issues },
+                    ..
+                }),
+            ..
+        } = exchange
+        else {
+            continue;
+        };
+        for id in [0x14, 0x15] {
+            issues.push(Issue::new(
+                IssueCode::SourceEncrypted,
+                IssueLoc::Source { id: source(id) },
+            ));
+        }
+    }
+    rec
+}
+
+#[test]
+fn what_is_typed_into_the_password_field_stays_when_two_sources_are_protected() {
+    let (mut h, _) = on_pages(two_protected());
+    // The first protected source of the table is asked first.
+    let field = || (Role::PasswordInput, "Password for fehlt.pdf");
+    h.get_by_role_and_label(field().0, field().1).focus();
+    h.run_steps(2);
+    h.get_by_role_and_label(field().0, field().1)
+        .type_text("abc");
+    h.run_steps(4);
+    assert!(
+        !h.get_by_role_and_label(Role::Button, "Open")
+            .accesskit_node()
+            .is_disabled(),
+        "the text is still there: the button that sends it is enabled"
+    );
+}
+
+#[test]
+fn showing_the_pages_of_a_source_opens_the_pages_panel_when_it_is_not_there() {
+    let (mut h, _) = rig_on(recording("issues"), Lang::En, Settings::default());
+    let ctx = h.ctx.clone();
+    h.state_mut().run(
+        &ctx,
+        &Invocation::with("window.workspace", json!({ "id": "impose" })),
+    );
+    h.run_steps(10);
+    {
+        let workspace = h.state_mut().workspaces_mut().get_mut("impose").unwrap();
+        dock::close(workspace, PanelId::Pages);
+        dock::open(workspace, PanelId::Sources);
+    }
+    h.run_steps(4);
+    assert!(!h.state().open_panels().contains(&PanelId::Pages));
+    let name = row_names(&h)
+        .into_iter()
+        .find(|name| name.starts_with("source.pdf"))
+        .expect("the row of the file that is there");
+    let at = h.get_by_role_and_label(Role::Row, &name).rect().center();
+    double_click(&mut h, at);
+    assert!(
+        h.state().open_panels().contains(&PanelId::Pages),
+        "the pages of the source are shown, so the panel that shows them is there"
     );
 }

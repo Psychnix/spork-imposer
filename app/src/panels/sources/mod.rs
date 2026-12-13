@@ -13,6 +13,7 @@ use egui::{
     Align2, Color32, FontId, Id, Key, Modifiers, Pos2, Rect, Role, Sense, Stroke, StrokeKind, Ui,
     Vec2, WidgetInfo,
 };
+use serde_json::json;
 use spork_model::common::SourceId;
 use spork_model::job::SourceStatus;
 use spork_model::{IssueCode, Severity};
@@ -22,6 +23,7 @@ use spork_session::{
 
 use self::model::{Brief, Row, Table};
 use super::frame;
+use crate::commands::invocation::Invocation;
 use crate::design::tokens::{radius, size, space};
 use crate::shell::chrome::{Env, Out};
 
@@ -211,22 +213,41 @@ fn grid(
     });
     let mut focused: Option<usize> = None;
     let mut asked: Vec<(usize, Interaction)> = Vec::new();
+    // The rows are registered under these ids: the keys ask for the focus of the row they move
+    // to by the same id.
+    let ids: Vec<Id> = table
+        .rows
+        .iter()
+        .map(|row| row_id(ui, doc, row.doc.id))
+        .collect();
     egui::ScrollArea::vertical()
         .auto_shrink([false, true])
         .max_height(ui.available_height().max(ROW_HEIGHT * 3.0))
         .show(ui, |ui| {
             for (index, row) in table.rows.iter().enumerate() {
                 let selected = selection.contains(&row.doc.id);
-                let (rect, response) = ui.allocate_exact_size(
+                let (rect, _) = ui.allocate_exact_size(
                     Vec2::new(ui.available_width().max(width), ROW_HEIGHT),
-                    Sense::click(),
+                    Sense::hover(),
                 );
+                let response = ui.interact(rect, ids[index], Sense::click());
                 let cols = columns(rect, total);
                 paint_row(ui, env, rect, &cols, row, selected, response.has_focus());
                 let name = row_name(env, row);
                 response.widget_info(|| WidgetInfo::selected(Role::Row, true, selected, &name));
                 if response.has_focus() {
                     focused = Some(index);
+                    // The up and down keys walk the rows here: the focus does not take a step
+                    // of its own on them besides.
+                    ui.memory_mut(|m| {
+                        m.set_focus_lock_filter(
+                            response.id,
+                            egui::EventFilter {
+                                vertical_arrows: true,
+                                ..egui::EventFilter::default()
+                            },
+                        );
+                    });
                 }
                 tooltip(&response, env, row);
                 if response.clicked() {
@@ -609,7 +630,7 @@ fn open_row(
             local.relink = Some((row.doc.id, String::new()));
         }
         SourceStatus::Changed => reload(env, doc, row, out),
-        SourceStatus::Ok => show_pages(ctx, doc, row.doc.id),
+        SourceStatus::Ok => show_pages(ctx, doc, row.doc.id, out),
     }
 }
 
@@ -627,8 +648,14 @@ fn reload(env: &Env<'_>, doc: DocId, row: &Row, out: &mut Vec<Out>) {
     })));
 }
 
-fn show_pages(ctx: &egui::Context, doc: DocId, source: SourceId) {
+/// The Pages panel shows only the pages of the source, and it is brought up if it is not in
+/// view (closed, or behind another tab).
+fn show_pages(ctx: &egui::Context, doc: DocId, source: SourceId, out: &mut Vec<Out>) {
     super::pages::show_source(ctx, doc, source);
+    out.push(Out::Run(Invocation::with(
+        "window.panel",
+        json!({ "panel": "pages" }),
+    )));
 }
 
 /// The context menu of a row.
@@ -637,7 +664,7 @@ fn menu(ui: &mut Ui, env: &Env<'_>, doc: DocId, row: &Row, local: &mut Local, ou
         .button(env.texts.get("panel-sources-menu-show-pages"))
         .clicked()
     {
-        show_pages(ui.ctx(), doc, row.doc.id);
+        show_pages(ui.ctx(), doc, row.doc.id, out);
         ui.close();
     }
     let writable = frame::writable(env);
@@ -744,7 +771,7 @@ fn keys(
         ui.ctx().memory_mut(|m| m.request_focus(id));
     }
     if enter {
-        show_pages(ui.ctx(), doc, table.rows[index].doc.id);
+        show_pages(ui.ctx(), doc, table.rows[index].doc.id, out);
     }
 }
 
@@ -761,22 +788,30 @@ fn editors(
     local: &mut Local,
     out: &mut Vec<Out>,
 ) {
-    // A source the analysis found protected asks for its password (spec 2.4).
-    for row in &table.rows {
-        let asked = row
-            .brief
-            .is_none()
-            .then_some(())
-            .is_some_and(|()| row.findings.errors > 0)
-            && encrypted_by_issue(env, doc, row.doc.id);
-        if asked
-            && local
-                .password
-                .as_ref()
-                .is_none_or(|(id, ..)| *id != row.doc.id)
-        {
-            local.password = Some((row.doc.id, String::new(), false));
-        }
+    // A source the analysis found protected asks for its password (spec 2.4). One editor is open
+    // at a time: it stays while its source asks, and the next protected source takes its place
+    // when this one is handled.
+    let protected: Vec<SourceId> = table
+        .rows
+        .iter()
+        .filter(|row| {
+            row.brief.is_none()
+                && row.findings.errors > 0
+                && encrypted_by_issue(env, doc, row.doc.id)
+        })
+        .map(|row| row.doc.id)
+        .collect();
+    if local
+        .password
+        .as_ref()
+        .is_some_and(|(id, ..)| !protected.contains(id))
+    {
+        local.password = None;
+    }
+    if local.password.is_none()
+        && let Some(first) = protected.first()
+    {
+        local.password = Some((*first, String::new(), false));
     }
     if let Some((source, text)) = local.relink.clone() {
         let Some(row) = table.row(source) else {
