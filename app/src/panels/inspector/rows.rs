@@ -348,8 +348,10 @@ fn draw(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, label: &str, spec: &Row<'_>) -
             } else {
                 selected_of(options, matching, value)
             };
+            // "Fixed" keeps the size the pages have: it waits until that is known.
+            let waiting = one.field.pointer == "/finished_size" && d.extra.size_pending;
             let picked = Segmented::new(salt, &segments, selected)
-                .read_only(ro)
+                .read_only(ro || waiting)
                 .show(ui, &d.fx, spec)?;
             if Some(picked) == selected {
                 return None;

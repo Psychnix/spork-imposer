@@ -17,6 +17,7 @@ use spork_session::{
 };
 
 use super::pages_panel_tests::{large, large_with, page_id};
+use super::preview_panel_tests::analysed;
 use super::settings_tests::{Probe, rig_on, rig_read_only};
 use super::tests::{recording, toggled};
 use super::*;
@@ -525,4 +526,146 @@ fn the_pages_of_a_part_cannot_be_replaced_while_the_pool_is_incomplete() {
     probe.clear();
     type_into_input(&mut h, Some(Role::TextInput), "Pages", "990-1010");
     assert!(dispatched(&probe).is_empty(), "{:?}", dispatched(&probe));
+}
+
+/// What a click on "Fixed" of the finished size writes into the product.
+fn fixed_size_written(rec: Recording) -> Option<Value> {
+    let (mut h, probe) = on_inspector(rec);
+    // A tall window, so that the row is in view.
+    h.set_size(egui::vec2(1440.0, 2400.0));
+    h.run_steps(8);
+    probe.clear();
+    // The spine has a "Fixed" too, below the size.
+    h.query_all_by_role_and_label(Role::RadioButton, "Fixed")
+        .next()
+        .expect("the size has a Fixed")
+        .click();
+    h.run_steps(4);
+    dispatched(&probe)
+        .into_iter()
+        .find_map(|(command, _)| match command {
+            Command::SetProperty { path, value } if path.pointer == "/finished_size" => Some(value),
+            _ => None,
+        })
+}
+
+/// The large job with the analysis of its source (a page for each of the 2000) and the pages of
+/// its product turned, so that the first one lies at position 1500 of the pool.
+fn first_page_beyond_the_first_chunk(starts: &[u32]) -> Recording {
+    let mut rec = analysed(large_with(starts));
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::Analysis { meta, .. },
+            ..
+        }) = &mut exchange.result
+        {
+            meta.pages = vec![meta.pages[0].clone(); 2000];
+        }
+    }
+    with_products(rec, |products| {
+        let pages = products[0]["parts"][0]["pages"]
+            .as_array_mut()
+            .expect("pages");
+        pages.rotate_left(1500);
+    })
+}
+
+#[test]
+fn the_fixed_size_keeps_the_size_of_a_first_page_beyond_the_first_thousand() {
+    // The size is read from the first page of the product wherever it lies in the pool.
+    let usual = fixed_size_written(analysed(recording("booklet-saddle-16"))).expect("a write");
+    let far = fixed_size_written(first_page_beyond_the_first_chunk(&[0, 1000])).expect("a write");
+    assert_eq!(far, usual);
+}
+
+#[test]
+fn the_fixed_size_is_not_written_while_the_first_page_is_not_found() {
+    // The chunk that holds the first page never comes: the size is unknown, and the usual size
+    // of a sheet of paper must not stand in for it.
+    assert_eq!(
+        fixed_size_written(first_page_beyond_the_first_chunk(&[0])),
+        None
+    );
+}
+
+/// The book with a cover without a specification (`…0014`) and one that is a spread (`…0004`)
+/// that has its inside page set, in this order.
+fn two_covers() -> Recording {
+    with_products(recording("book-perfect-cover"), |products| {
+        let parts = products[0]["parts"].as_array_mut().expect("parts");
+        let mut spread = parts[1].clone();
+        let pages = spread["pages"].clone();
+        spread["cover"]["source"] =
+            json!({ "kind": "spread", "outside": pages[0], "inside": pages[1] });
+        let mut plain = parts[1].clone();
+        plain["id"] = json!(part(0x14).to_string());
+        plain["name"] = json!("Umschlag 2");
+        plain["cover"] = Value::Null;
+        parts[1] = plain;
+        parts.push(spread);
+    })
+}
+
+#[test]
+fn a_cover_change_on_several_parts_keeps_what_each_one_has() {
+    let (mut h, probe) = on_the_part_tab(two_covers(), 4);
+    select(
+        &mut h,
+        &probe,
+        vec![
+            SelectionItem::Part { id: part(0x14) },
+            SelectionItem::Part { id: part(4) },
+        ],
+    );
+    probe.clear();
+    h.get_by_role_and_label(Role::Switch, "Flaps").click();
+    h.run_steps(4);
+    let flaps = json!({ "front": "80mm", "back": "80mm" });
+    let writes: Vec<(EntityPath, String, Value)> = dispatched(&probe)
+        .into_iter()
+        .filter_map(|(command, _)| match command {
+            Command::SetProperty { path, value } => Some((path.target, path.pointer, value)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        writes,
+        vec![
+            (
+                EntityPath::Part { id: part(0x14) },
+                "/cover".to_owned(),
+                json!({ "source": { "kind": "single_pages" }, "flaps": flaps })
+            ),
+            (
+                EntityPath::Part { id: part(4) },
+                "/cover/flaps".to_owned(),
+                flaps
+            ),
+        ],
+        "the part with a spread keeps its source"
+    );
+}
+
+#[test]
+fn a_spread_cover_on_several_parts_waits_for_the_part_without_pages() {
+    let empty = with_products(two_covers(), |products| {
+        products[0]["parts"][1]["pages"] = json!([]);
+    });
+    let (mut h, probe) = on_the_part_tab(empty, 4);
+    select(
+        &mut h,
+        &probe,
+        vec![
+            SelectionItem::Part { id: part(0x14) },
+            SelectionItem::Part { id: part(4) },
+        ],
+    );
+    probe.clear();
+    h.get_by_role_and_label(Role::RadioButton, "Spread").click();
+    h.run_steps(4);
+    assert!(
+        dispatched(&probe).is_empty(),
+        "nothing is written while one part cannot name its first page"
+    );
+    assert!(has(&h, "The part has no pages yet; add pages first."));
 }

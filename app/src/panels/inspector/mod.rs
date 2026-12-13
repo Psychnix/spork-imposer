@@ -39,7 +39,7 @@ use crate::commands::invocation::Invocation;
 use crate::design::icons::{self, Icon};
 use crate::design::tokens::{size, space};
 use crate::inspector::fields::{AssetItem, Ctx, Level, Message};
-use crate::session::SliceStore;
+use crate::session::{SliceState, SliceStore};
 use crate::shell::chrome::{Env, Out, error_text};
 use crate::texts::Texts;
 
@@ -122,37 +122,52 @@ fn layout_of(store: &SliceStore, id: LayoutId) -> Option<&spork_model::Layout> {
     }
 }
 
-/// The ids of the pages of the pool, in order, from the chunks that are loaded (up to the first
-/// one that is missing).
-fn pool_ids(store: &SliceStore) -> Vec<PageId> {
-    let (first, total) = pool_of(store);
-    let mut ids: Vec<_> = first.iter().map(|page| page.id).collect();
-    for chunk in 1..total.div_ceil(POOL) {
-        match store
-            .get(&Slice::Pages {
-                start: chunk * POOL,
-                count: POOL,
-            })
-            .and_then(|entry| entry.data.as_ref())
-        {
-            Some(SliceData::Pages { pages, .. }) => ids.extend(pages.iter().map(|page| page.id)),
-            _ => break,
-        }
-    }
-    ids
+/// The pages of the pool from the chunks that are loaded (up to the first one that is missing),
+/// and the number of all pages.
+struct Pool<'a> {
+    pages: Vec<&'a spork_model::LogicalPage>,
+    total: u32,
+    /// The first chunk is there: `total` is known.
+    started: bool,
 }
 
-/// The pages of the pool as far as they are loaded, and the number of all pages.
-fn pool_of(store: &SliceStore) -> (&[spork_model::LogicalPage], u32) {
-    match store
-        .get(&Slice::Pages {
-            start: 0,
-            count: POOL,
-        })
+impl Pool<'_> {
+    /// Whether every page of the pool is loaded.
+    fn complete(&self) -> bool {
+        self.started && self.pages.len() >= self.total as usize
+    }
+
+    fn ids(&self) -> Vec<PageId> {
+        self.pages.iter().map(|page| page.id).collect()
+    }
+}
+
+fn pool_of(store: &SliceStore) -> Pool<'_> {
+    let chunk = |start: u32| match store
+        .get(&Slice::Pages { start, count: POOL })
         .and_then(|entry| entry.data.as_ref())
     {
-        Some(SliceData::Pages { total, pages, .. }) => (pages, *total),
-        _ => (&[], 0),
+        Some(SliceData::Pages { total, pages, .. }) => Some((*total, pages)),
+        _ => None,
+    };
+    let Some((total, first)) = chunk(0) else {
+        return Pool {
+            pages: Vec::new(),
+            total: 0,
+            started: false,
+        };
+    };
+    let mut pages: Vec<_> = first.iter().collect();
+    for at in 1..total.div_ceil(POOL) {
+        match chunk(at * POOL) {
+            Some((_, more)) => pages.extend(more.iter()),
+            None => break,
+        }
+    }
+    Pool {
+        pages,
+        total,
+        started: true,
     }
 }
 
@@ -171,38 +186,63 @@ fn spine_of(store: &SliceStore, product: ProductId) -> Option<Length> {
     }
 }
 
-/// The source of the first page of a product, for the size of its pages.
-fn first_source(
-    product: &Product,
-    pages: &[spork_model::LogicalPage],
-) -> Option<(spork_model::SourceId, u32)> {
-    let first = product.parts.iter().find_map(|part| part.pages.front())?;
-    match pages.iter().find(|page| page.id == *first)?.kind {
-        spork_model::job::PageKind::Content { source, page_index } => Some((source, page_index)),
-        _ => None,
+/// Where the first page of a product is.
+enum First {
+    /// The product has no page, or its first page is not a page of a source (a blank).
+    Nothing,
+    /// A page of a source.
+    Content(spork_model::SourceId, u32),
+    /// The page is not in the chunks of the pool that are loaded.
+    Unplaced,
+}
+
+fn first_page_of(product: &Product, pool: &Pool<'_>) -> First {
+    let Some(first) = product.parts.iter().find_map(|part| part.pages.front()) else {
+        return First::Nothing;
+    };
+    match pool.pages.iter().find(|page| page.id == *first) {
+        Some(page) => match page.kind {
+            spork_model::job::PageKind::Content { source, page_index } => {
+                First::Content(source, page_index)
+            }
+            _ => First::Nothing,
+        },
+        None if pool.complete() => First::Nothing,
+        None => First::Unplaced,
     }
 }
 
-/// The size of the first page of a product, from the analysis of its source.
+/// The size of the first page of a product, from the analysis of its source, and whether it is
+/// still on its way (the page or the analysis is not loaded yet).
 fn size_of_first_page(
     store: &SliceStore,
     product: &Product,
-    pages: &[spork_model::LogicalPage],
-) -> Option<Size<Length>> {
-    let (source, index) = first_source(product, pages)?;
-    let Some(SliceData::Analysis { meta, .. }) = store
-        .get(&Slice::Analysis { source })
-        .and_then(|entry| entry.data.as_ref())
-    else {
-        return None;
+    pool: &Pool<'_>,
+) -> (Option<Size<Length>>, bool) {
+    let (source, index) = match first_page_of(product, pool) {
+        First::Nothing => return (None, false),
+        First::Unplaced => return (None, true),
+        First::Content(source, index) => (source, index),
     };
-    let boxes = meta.pages.get(index as usize)?.boxes;
+    let Some(entry) = store.get(&Slice::Analysis { source }) else {
+        return (None, true);
+    };
+    let Some(SliceData::Analysis { meta, .. }) = entry.data.as_ref() else {
+        return (None, !matches!(entry.state, SliceState::Error(_)));
+    };
+    let Some(page) = meta.pages.get(index as usize) else {
+        return (None, false);
+    };
+    let boxes = page.boxes;
     let area = boxes.trim.or(boxes.crop).unwrap_or(boxes.media);
     let unit = boxes.user_unit;
-    Some(Size::new(
-        Length::pt(area.width() * unit),
-        Length::pt(area.height() * unit),
-    ))
+    (
+        Some(Size::new(
+            Length::pt(area.width() * unit),
+            Length::pt(area.height() * unit),
+        )),
+        false,
+    )
 }
 
 /// Everything one frame of the panel works with.
@@ -216,6 +256,13 @@ struct Panel<'a> {
     objects: Objects,
     local: &'a mut Local,
     out: &'a mut Vec<Out>,
+}
+
+/// One write: the value for the property of one object.
+struct Write<'a> {
+    target: &'a Target,
+    pointer: String,
+    value: Value,
 }
 
 /// The panel.
@@ -278,23 +325,24 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     if tab == Tab::Job {
         wanted.push(Slice::Job);
     }
-    let (pool, pool_total) = pool_of(store);
-    if tab == Tab::Part {
-        // A range names pages all over the pool: the part tab reads every chunk of it.
+    let pool = pool_of(store);
+    let selected = objects
+        .product
+        .and_then(|id| products.iter().find(|p| p.id == id));
+    let first = selected.map(|product| first_page_of(product, &pool));
+    if tab == Tab::Part || matches!(first, Some(First::Unplaced)) {
+        // A range names pages all over the pool, and the first page of a product can be in any
+        // chunk: the chunks come one after the other until what is looked for is there.
         wanted.extend(frame::within_budget(
             store,
-            (1..pool_total.div_ceil(POOL)).map(|chunk| Slice::Pages {
+            (1..pool.total.div_ceil(POOL)).map(|chunk| Slice::Pages {
                 start: chunk * POOL,
                 count: POOL,
             }),
             MAX_POOL_REQUESTS,
         ));
     }
-    if let Some(product) = objects
-        .product
-        .and_then(|id| products.iter().find(|p| p.id == id))
-        && let Some((source, _)) = first_source(product, pool)
-    {
+    if let Some(First::Content(source, _)) = first {
         wanted.push(Slice::Analysis { source });
     }
     frame::want(&ctx, doc, wanted);
@@ -309,8 +357,8 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
         papers: tab == Tab::Part,
         folds: folded && matches!(tab, Tab::Job | Tab::Product),
     };
-    let lists = lists_of(env, out, pool_ids(store), pool_total, needs);
-    let extra = extra_of(env, store, &objects, products, pool, &layouts);
+    let lists = lists_of(env, out, pool.ids(), pool.total, needs);
+    let extra = extra_of(env, store, &objects, products, &pool, &layouts);
     let draw = Draw {
         fx: Ctx::new(env.texts),
         unit: frame::display_unit(&env.state.settings),
@@ -409,7 +457,7 @@ fn extra_of(
     store: &SliceStore,
     objects: &Objects,
     products: &[Product],
-    pool: &[spork_model::LogicalPage],
+    pool: &Pool<'_>,
     layouts: &[LayoutId],
 ) -> Extra {
     let product = objects
@@ -438,9 +486,12 @@ fn extra_of(
                     .map(|paper| paper.as_str().to_owned()),
             })
     });
+    let (size_from_pages, size_pending) =
+        product.map_or((None, false), |p| size_of_first_page(store, p, pool));
     Extra {
         spine: product.and_then(|p| spine_of(store, p.id)),
-        size_from_pages: product.and_then(|p| size_of_first_page(store, p, pool)),
+        size_from_pages,
+        size_pending,
         fold_name,
         layout_of_part,
     }
@@ -974,16 +1025,35 @@ impl Panel<'_> {
                 self.local.errors.insert(key.clone(), text);
             }
             Edit::Set(value) => {
-                let Some(value) = self.complete(entity, field, targets, value) else {
-                    return;
-                };
-                let (pointer, value) = self.cover_written(targets[0], field.pointer, value);
+                // Each part gets what is its own: a cover that switches to a spread names the
+                // first page of that part, and the first input into a cover that a part has
+                // not got writes the whole cover of that part.
+                let mut writes = Vec::with_capacity(targets.len());
+                for &target in targets {
+                    let Some(own) = self.complete(field, target, key, value.clone()) else {
+                        return;
+                    };
+                    let (pointer, own) = Self::cover_written(target, field.pointer, own);
+                    writes.push(Write {
+                        target,
+                        pointer,
+                        value: own,
+                    });
+                }
                 self.local.errors.remove(key);
-                self.set(entity, field, targets, &pointer, &value);
+                self.set(entity, field, &writes, &value);
             }
             Edit::Reset(reset) => {
                 self.local.errors.remove(key);
-                self.set(entity, field, targets, reset.pointer, &reset.value());
+                let writes: Vec<Write<'_>> = targets
+                    .iter()
+                    .map(|&target| Write {
+                        target,
+                        pointer: reset.pointer.to_owned(),
+                        value: reset.value(),
+                    })
+                    .collect();
+                self.set(entity, field, &writes, &reset.value());
             }
             Edit::Pages(pages) => {
                 self.local.errors.remove(key);
@@ -992,31 +1062,27 @@ impl Panel<'_> {
         }
     }
 
-    /// The value as it is written: a cover that switches to a spread names the first page of
-    /// the part.
+    /// The value as it is written to one part: a cover that switches to a spread names the first
+    /// page of that part. A part without pages gets the message under the field instead.
     fn complete(
         &mut self,
-        entity: Entity,
         field: &Field,
-        targets: &[&Target],
+        target: &Target,
+        key: &PropertyPath,
         mut value: Value,
     ) -> Option<Value> {
-        if entity == Entity::Part
+        if matches!(target.path, EntityPath::Part { .. })
             && field.pointer == "/cover/source"
             && value.get("kind").and_then(Value::as_str) == Some("spread")
         {
-            let Some(first) = targets[0]
+            let Some(first) = target
                 .json
                 .get("pages")
                 .and_then(|pages| pages.get(0))
                 .cloned()
             else {
-                let key = PropertyPath {
-                    target: targets[0].path.clone(),
-                    pointer: field.pointer.to_owned(),
-                };
                 let text = self.texts().get("panel-inspector-cover-needs-pages");
-                self.local.errors.insert(key, text);
+                self.local.errors.insert(key.clone(), text);
                 return None;
             };
             value["outside"] = first;
@@ -1025,7 +1091,7 @@ impl Panel<'_> {
     }
 
     /// The first input into a cover that has none writes the whole cover.
-    fn cover_written(&self, target: &Target, pointer: &str, value: Value) -> (String, Value) {
+    fn cover_written(target: &Target, pointer: &str, value: Value) -> (String, Value) {
         let has_cover = target.json.get("cover").is_some_and(|c| !c.is_null());
         if pointer.starts_with("/cover/") && !has_cover {
             let mut cover = json!({ "source": { "kind": "single_pages" } });
@@ -1040,28 +1106,23 @@ impl Panel<'_> {
         }
     }
 
-    fn set(
-        &mut self,
-        entity: Entity,
-        field: &Field,
-        targets: &[&Target],
-        pointer: &str,
-        value: &Value,
-    ) {
-        let requests: Vec<Request> = targets
+    /// Writes one value to each of the objects: one request for one object, a transaction of
+    /// them for several. `shown` is the value of the field, for the label in the history.
+    fn set(&mut self, entity: Entity, field: &Field, writes: &[Write<'_>], shown: &Value) {
+        let requests: Vec<Request> = writes
             .iter()
             .enumerate()
-            .map(|(at, target)| Request::Dispatch {
+            .map(|(at, write)| Request::Dispatch {
                 doc: self.doc,
                 command: Command::SetProperty {
                     path: PropertyPath {
-                        target: target.path.clone(),
-                        pointer: pointer.to_owned(),
+                        target: write.target.path.clone(),
+                        pointer: write.pointer.clone(),
                     },
-                    value: value.clone(),
+                    value: write.value.clone(),
                 },
                 // Inside a transaction the revision moves with every command.
-                if_revision: (targets.len() == 1 || at == 0).then_some(target.revision),
+                if_revision: (writes.len() == 1 || at == 0).then_some(write.target.revision),
             })
             .collect();
         if let [only] = requests.as_slice() {
@@ -1074,11 +1135,11 @@ impl Panel<'_> {
         let name = self.texts().get(&field.label_key(entity));
         let label = HistoryLabel::new("history-set-property")
             .arg("field", &name)
-            .arg("value", value_text(value));
+            .arg("value", value_text(shown));
         let mut chain = vec![Request::BeginTx {
             doc: self.doc,
             label: Some(label),
-            if_revision: Some(targets[0].revision),
+            if_revision: Some(writes[0].target.revision),
         }];
         chain.extend(requests.into_iter().map(|mut request| {
             if let Request::Dispatch { if_revision, .. } = &mut request {

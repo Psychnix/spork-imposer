@@ -75,6 +75,8 @@ pub struct Extra {
     pub spine: Option<Length>,
     /// The finished size of the first page of the product.
     pub size_from_pages: Option<Size<Length>>,
+    /// The size is not known yet: the first page or its analysis is still on its way.
+    pub size_pending: bool,
     /// The name of the fold scheme the product points to, when the library knows it.
     pub fold_name: Option<String>,
     /// The first layout of the part: its name, and the paper of its sheet.
