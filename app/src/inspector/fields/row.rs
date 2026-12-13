@@ -116,6 +116,10 @@ pub struct Row<'a> {
     pub drag_label: bool,
     /// How many lines tall the input is (0 and 1: one line; more for a text area).
     pub lines: u8,
+    /// Set to `true` when the origin symbol `✎` is clicked or activated with the keyboard: the
+    /// caller then sends the reset (`panels-core.md` 5.2.1). The components pass the row on, so
+    /// every field reports it the same way.
+    pub reset: Option<&'a std::cell::Cell<bool>>,
 }
 
 /// What the row gives back besides the result of the input.
@@ -149,6 +153,7 @@ pub fn row<R>(
             label = Some(label_cell(ui, spec, height));
             horizontal(ui, tall, |ui| {
                 origin = origin_cell(ui, ctx, spec);
+                note_reset(spec, origin.as_ref());
                 let width = (ui.available_width() - unit_width(ui, spec)).max(40.0);
                 inner = Some(input_cell(ui, width, height, tall, label.as_ref(), input));
                 unit_cell(ui, spec);
@@ -170,6 +175,7 @@ pub fn row<R>(
                     .inner,
                 );
                 origin = origin_cell(ui, ctx, spec);
+                note_reset(spec, origin.as_ref());
                 let width = (ui.available_width() - unit_width(ui, spec)).max(40.0);
                 inner = Some(input_cell(ui, width, height, tall, label.as_ref(), input));
                 unit_cell(ui, spec);
@@ -183,6 +189,16 @@ pub fn row<R>(
         inner: inner.expect("the input was drawn"),
         label: label.expect("the label was drawn"),
         origin,
+    }
+}
+
+/// Tells the caller that the symbol of a manual value was clicked.
+fn note_reset(spec: &Row<'_>, origin: Option<&Response>) {
+    if let (Some(flag), Some(response)) = (spec.reset, origin)
+        && spec.origin == Origin::Manual
+        && response.clicked()
+    {
+        flag.set(true);
     }
 }
 

@@ -1,0 +1,569 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! One field of the inspector in its row (`panels-core.md` 5.1, 5.3): the component of the kind,
+//! the origin symbol with its tooltip, the message under the field, and what the user did turned
+//! into the value to write.
+
+use std::cell::Cell;
+
+use egui::Ui;
+use serde_json::{Value, json};
+use spork_geom::{Length, Size, Unit};
+use spork_model::PageId;
+
+use super::fields::{COLORS, Entity, Field, Kind, Match, Opt};
+use super::origin::{Computed, Extra, Reset, Source};
+use crate::inspector::fields::GroupEvent;
+use crate::inspector::fields::{
+    AssetField, AssetItem, Choice, Ctx, ListEvent, Message, NumberEvent, NumberField, NumberKind,
+    Origin, PageRefEvent, PageRefField, Row, Segment, Segmented, Select, SizeField, Switch,
+    TagsField, TextEvent, TextField, TextKind, Value as Number,
+};
+use crate::panels::frame;
+use crate::panels::pages::range::{self, Reading};
+use crate::texts::Texts;
+
+/// What the fields draw with, the same for all of them.
+pub struct Draw<'a> {
+    /// The texts and the way numbers are written.
+    pub fx: Ctx<'a>,
+    /// The unit of lengths.
+    pub unit: Unit,
+    /// The document cannot be changed.
+    pub read_only: bool,
+    /// The lists the fields pick from.
+    pub lists: &'a Lists,
+    /// What the origin rules need.
+    pub extra: &'a Extra,
+}
+
+/// The lists a field can pick from.
+#[derive(Debug, Default)]
+pub struct Lists {
+    /// The papers of the library.
+    pub papers: Vec<AssetItem>,
+    /// The fold schemes of the library.
+    pub folds: Vec<AssetItem>,
+    /// The ids of the pages of the pool, in order, as far as they are loaded.
+    pub pool: Vec<PageId>,
+    /// The number of pages of the pool.
+    pub pool_total: u32,
+}
+
+/// A field with its value.
+pub struct One<'a> {
+    /// What the field belongs to.
+    pub entity: Entity,
+    /// The field.
+    pub field: &'a Field,
+    /// The current value, `null` for none.
+    pub value: &'a Value,
+    /// Several objects have different values.
+    pub mixed: bool,
+    /// The origin of the value.
+    pub source: &'a Source,
+    /// The message under the field.
+    pub message: Option<&'a Message>,
+    /// The name of the field in the interface (unique inside the panel).
+    pub salt: &'a str,
+}
+
+/// What the user did in a field.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Edit {
+    /// Write this value at the pointer of the field.
+    Set(Value),
+    /// Write this value at another pointer of the object (a part of the field, as the width of
+    /// a size).
+    /// Set the pages of the part.
+    Pages(Vec<PageId>),
+    /// Go back to the automatic value.
+    Reset(Reset),
+    /// The input cannot be sent; this is the reason.
+    Invalid(String),
+}
+
+fn length_of(value: &Value) -> Option<Length> {
+    serde_json::from_value(value.clone()).ok()
+}
+
+fn length_json(length: Length) -> Value {
+    serde_json::to_value(length).unwrap_or(Value::Null)
+}
+
+/// The text of a length in the unit of the program, with the unit.
+fn length_text(texts: &Texts, length: Length, unit: Unit) -> String {
+    let style = frame::decimal_style(texts);
+    format!(
+        "{} {}",
+        frame::length_text(length.to_pt(), unit, style),
+        frame::unit_name(unit)
+    )
+}
+
+/// The symbol, and the tooltip of it.
+fn origin_of(d: &Draw<'_>, source: &Source) -> (Origin, Option<String>) {
+    let texts = d.fx.texts;
+    match source {
+        Source::None => (Origin::None, None),
+        Source::Manual(reset) => {
+            let goal = match reset.goal {
+                super::origin::Goal::Automatic => texts.get("inspector-goal-automatic"),
+                super::origin::Goal::FromPages => texts.get("inspector-goal-from-pages"),
+            };
+            (Origin::Manual, Some(goal))
+        }
+        Source::Computed(Computed::SpineWidth(width)) => (
+            Origin::Computed,
+            Some(width.map_or_else(
+                || texts.get("inspector-computed-unknown"),
+                |w| length_text(texts, w, d.unit),
+            )),
+        ),
+        Source::Computed(Computed::FinishedSize(size)) => (
+            Origin::Computed,
+            Some(size.map_or_else(
+                || texts.get("inspector-computed-unknown"),
+                |s| {
+                    format!(
+                        "{} × {}",
+                        length_text(texts, s.w, d.unit),
+                        length_text(texts, s.h, d.unit)
+                    )
+                },
+            )),
+        ),
+        Source::Preset { name } => (
+            Origin::Preset,
+            Some(texts.fmt("inspector-from-fold-scheme", &[("name", name)])),
+        ),
+        Source::FromLayout { name } => (
+            Origin::Inherited,
+            Some(texts.fmt("inspector-from-layout", &[("name", name)])),
+        ),
+    }
+}
+
+/// The label of an option.
+fn option_label(texts: &Texts, entity: Entity, field: &Field, option: &Opt) -> String {
+    texts.get(&field.option_key(entity, option))
+}
+
+/// The index of the option the value stands for.
+fn selected_of(options: &[Opt], matching: Match, value: &Value) -> Option<usize> {
+    options.iter().position(|option| match matching {
+        Match::Tag => value.get("kind").and_then(Value::as_str) == Some(option.id),
+        Match::Plain => value.as_str() == Some(option.id),
+    })
+}
+
+/// What an option sends: the value of the spec, with the effective value where the field has
+/// one (a size or a spine that goes to "fixed" keeps what it showed).
+fn chosen(field: &Field, option: &Opt, extra: &Extra) -> Value {
+    let mut value = option.value();
+    match (field.pointer, option.id) {
+        ("/finished_size", "fixed") => {
+            if let Some(size) = extra.size_from_pages {
+                value = json!({ "kind": "fixed", "size": size });
+            }
+        }
+        ("/spine", "fixed") => {
+            if let Some(width) = extra.spine {
+                value = json!({ "kind": "fixed", "width": width });
+            }
+        }
+        _ => {}
+    }
+    value
+}
+
+/// The text of the pages of a part as a range, from their positions in the pool.
+#[must_use]
+pub fn range_text(positions: &[u32]) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    let mut at = 0;
+    while at < positions.len() {
+        let start = positions[at];
+        let mut end = start;
+        while at + 1 < positions.len() && positions[at + 1] == end + 1 {
+            at += 1;
+            end = positions[at];
+        }
+        parts.push(if start == end {
+            start.to_string()
+        } else {
+            format!("{start}-{end}")
+        });
+        at += 1;
+    }
+    parts.join(", ")
+}
+
+/// Draws the field and returns what the user did.
+pub fn show(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>) -> Option<Edit> {
+    let texts = d.fx.texts;
+    let label = texts.get(&one.field.label_key(one.entity));
+    let (origin, hint) = origin_of(d, one.source);
+    let reset = Cell::new(false);
+    let spec = Row {
+        label: &label,
+        origin,
+        origin_hint: hint.as_deref(),
+        message: one.message,
+        reset: Some(&reset),
+        ..Row::default()
+    };
+    let edit = draw(ui, d, one, &label, &spec);
+    if reset.get()
+        && !d.read_only
+        && let Source::Manual(target) = one.source
+    {
+        return Some(Edit::Reset(*target));
+    }
+    edit
+}
+
+fn draw(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, label: &str, spec: &Row<'_>) -> Option<Edit> {
+    let texts = d.fx.texts;
+    let ro = d.read_only;
+    let salt = one.salt;
+    let value = one.value;
+    let mixed = one.mixed;
+    match one.field.kind {
+        Kind::Text | Kind::TextArea | Kind::Date => {
+            let kind = match one.field.kind {
+                Kind::TextArea => TextKind::Multiline,
+                Kind::Date => TextKind::Date,
+                _ => TextKind::Plain,
+            };
+            let text = value.as_str().unwrap_or_default();
+            let shown = (!mixed).then_some(text);
+            match TextField::new(salt, kind, shown)
+                .read_only(ro)
+                .show(ui, &d.fx, spec)?
+            {
+                TextEvent::Commit(text) => Some(Edit::Set(
+                    if text.is_empty() && matches!(one.field.kind, Kind::Date) {
+                        Value::Null
+                    } else {
+                        Value::String(text)
+                    },
+                )),
+            }
+        }
+        Kind::Tags => {
+            let tags: Vec<String> = value
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|t| t.as_str().map(str::to_owned))
+                        .collect()
+                })
+                .unwrap_or_default();
+            match TagsField::new(salt, &tags)
+                .read_only(ro)
+                .show(ui, &d.fx, spec)?
+            {
+                ListEvent::Commit(tags) => Some(Edit::Set(json!(tags))),
+            }
+        }
+        Kind::Length => {
+            let shown = (!mixed)
+                .then(|| length_of(value))
+                .flatten()
+                .map(Number::Length);
+            let event = NumberField::new(salt, NumberKind::Length(d.unit), shown)
+                .read_only(ro)
+                .show(ui, &d.fx, spec)?;
+            match event {
+                NumberEvent::Commit(Number::Length(l))
+                | NumberEvent::Step {
+                    value: Number::Length(l),
+                    ..
+                }
+                | NumberEvent::Drag {
+                    phase: crate::inspector::fields::DragPhase::End,
+                    value: Number::Length(l),
+                } => Some(Edit::Set(length_json(l))),
+                _ => None,
+            }
+        }
+        Kind::Integer { min, optional } => {
+            if optional {
+                let text = value.as_u64().map(|n| n.to_string()).unwrap_or_default();
+                let shown = (!mixed).then_some(text.as_str());
+                let TextEvent::Commit(typed) = TextField::new(salt, TextKind::Plain, shown)
+                    .read_only(ro)
+                    .show(ui, &d.fx, spec)?;
+                let typed = typed.trim();
+                if typed.is_empty() {
+                    return Some(Edit::Set(Value::Null));
+                }
+                return match typed.parse::<u64>() {
+                    Ok(n) if i64::try_from(n).is_ok_and(|n| n >= min) => Some(Edit::Set(json!(n))),
+                    Ok(_) => Some(Edit::Invalid(texts.get("field-error-out-of-range"))),
+                    Err(_) => Some(Edit::Invalid(texts.get("field-error-number-expected"))),
+                };
+            }
+            let shown = (!mixed)
+                .then(|| value.as_u64())
+                .flatten()
+                .map(|n| Number::Number(n as f64));
+            let kind = NumberKind::integer(min as f64, 1.0e9);
+            match NumberField::new(salt, kind, shown)
+                .read_only(ro)
+                .show(ui, &d.fx, spec)?
+            {
+                NumberEvent::Commit(Number::Number(n))
+                | NumberEvent::Step {
+                    value: Number::Number(n),
+                    ..
+                }
+                | NumberEvent::Drag {
+                    phase: crate::inspector::fields::DragPhase::End,
+                    value: Number::Number(n),
+                } => Some(Edit::Set(json!(n.round() as u64))),
+                _ => None,
+            }
+        }
+        Kind::Segmented(options, matching) => {
+            let labels: Vec<String> = options
+                .iter()
+                .map(|o| option_label(texts, one.entity, one.field, o))
+                .collect();
+            let segments: Vec<Segment<'_>> = labels
+                .iter()
+                .map(|label| Segment { label, icon: None })
+                .collect();
+            let selected = if mixed {
+                None
+            } else {
+                selected_of(options, matching, value)
+            };
+            let picked = Segmented::new(salt, &segments, selected)
+                .read_only(ro)
+                .show(ui, &d.fx, spec)?;
+            if Some(picked) == selected {
+                return None;
+            }
+            Some(Edit::Set(chosen(one.field, &options[picked], d.extra)))
+        }
+        Kind::Select(options, matching) => {
+            let labels: Vec<String> = options
+                .iter()
+                .map(|o| option_label(texts, one.entity, one.field, o))
+                .collect();
+            let choices: Vec<Choice<'_>> = labels.iter().map(|l| Choice::new(l)).collect();
+            let selected = if mixed {
+                None
+            } else {
+                selected_of(options, matching, value)
+            };
+            let picked = Select::new(salt, &choices, selected)
+                .read_only(ro)
+                .show(ui, &d.fx, spec)?;
+            if Some(picked) == selected {
+                return None;
+            }
+            Some(Edit::Set(chosen(one.field, &options[picked], d.extra)))
+        }
+        Kind::Colors => colors(ui, d, one, spec),
+        Kind::Asset { kind, optional } => {
+            let items = match kind {
+                spork_model::AssetKind::FoldScheme => &d.lists.folds,
+                _ => &d.lists.papers,
+            };
+            let mut list = Vec::with_capacity(items.len() + 1);
+            if optional {
+                list.push(AssetItem {
+                    id: String::new(),
+                    name: texts.get("field-asset-none"),
+                    favourite: false,
+                });
+            }
+            list.extend(items.iter().cloned());
+            let own = value
+                .as_str()
+                .or_else(|| value.pointer("/fold").and_then(Value::as_str));
+            let inherited = d
+                .extra
+                .layout_of_part
+                .as_ref()
+                .and_then(|layout| layout.paper.as_deref())
+                .filter(|_| matches!(one.source, Source::FromLayout { .. }));
+            let current = own.or(inherited).unwrap_or_default();
+            let picked = AssetField::new(salt, &list, Some(current))
+                .mixed(mixed)
+                .read_only(ro)
+                .show(ui, &d.fx, spec)?;
+            if picked == own.unwrap_or_default() && !mixed {
+                return None;
+            }
+            Some(Edit::Set(if picked.is_empty() {
+                Value::Null
+            } else {
+                json!(picked)
+            }))
+        }
+        Kind::Switch => {
+            let on = (!mixed).then(|| !value.is_null());
+            let now = Switch::new(salt, on).read_only(ro).show(ui, &d.fx, spec)?;
+            Some(Edit::Set(if now {
+                json!({ "front": "80mm", "back": "80mm" })
+            } else {
+                Value::Null
+            }))
+        }
+        Kind::PageRef { optional } => {
+            let at = value
+                .as_str()
+                .and_then(|id| d.lists.pool.iter().position(|p| p.to_string() == id));
+            let page = at.map(|i| u32::try_from(i + 1).unwrap_or(u32::MAX));
+            let event = PageRefField::new(salt, &[], None, page, Some(d.lists.pool_total))
+                .read_only(ro)
+                .show(ui, &d.fx, spec)?;
+            let _ = optional;
+            let PageRefEvent::Page { page, .. } = event else {
+                return None;
+            };
+            let id = d.lists.pool.get(page.checked_sub(1)? as usize)?;
+            Some(Edit::Set(json!(id.to_string())))
+        }
+        Kind::PageRange => {
+            let positions: Vec<u32> = value
+                .as_array()
+                .map(|ids| {
+                    ids.iter()
+                        .filter_map(|id| id.as_str())
+                        .filter_map(|id| d.lists.pool.iter().position(|p| p.to_string() == id))
+                        .map(|i| u32::try_from(i + 1).unwrap_or(u32::MAX))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let text = range_text(&positions);
+            let shown = (!mixed).then_some(text.as_str());
+            let TextEvent::Commit(typed) = TextField::new(salt, TextKind::Range, shown)
+                .read_only(ro)
+                .show(ui, &d.fx, spec)?;
+            let reading = range::read(&typed, d.lists.pool_total);
+            match reading {
+                Reading::Empty => Some(Edit::Pages(Vec::new())),
+                Reading::Numbers(numbers) => Some(Edit::Pages(range::pick(&numbers, |n| {
+                    d.lists.pool.get(n.checked_sub(1)? as usize).copied()
+                }))),
+                Reading::Error(error) => Some(Edit::Invalid(texts.expr_error(&error))),
+            }
+        }
+        Kind::Summary => {
+            ui.label(label);
+            None
+        }
+    }
+}
+
+/// The colours of a part: the usual ones in a list, "custom" with two integers, and "unknown".
+fn colors(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, spec: &Row<'_>) -> Option<Edit> {
+    let texts = d.fx.texts;
+    let value = one.value;
+    let custom = !value.is_null()
+        && !COLORS
+            .iter()
+            .any(|&(front, back)| super::fields::colors_are(value, front, back));
+    let mut labels: Vec<String> = COLORS
+        .iter()
+        .map(|(front, back)| format!("{front}/{back}"))
+        .collect();
+    labels.push(texts.get("field-part-colors-custom"));
+    labels.push(texts.get("field-part-colors-unknown"));
+    let choices: Vec<Choice<'_>> = labels.iter().map(|l| Choice::new(l)).collect();
+    let selected = if one.mixed {
+        None
+    } else if value.is_null() {
+        Some(COLORS.len() + 1)
+    } else if custom {
+        Some(COLORS.len())
+    } else {
+        COLORS
+            .iter()
+            .position(|&(front, back)| super::fields::colors_are(value, front, back))
+    };
+    let mut edit = None;
+    if let Some(picked) = Select::new(one.salt, &choices, selected)
+        .read_only(d.read_only)
+        .show(ui, &d.fx, spec)
+        && Some(picked) != selected
+    {
+        edit = Some(Edit::Set(match picked {
+            i if i < COLORS.len() => json!({ "front": COLORS[i].0, "back": COLORS[i].1 }),
+            i if i == COLORS.len() => json!({ "front": 4, "back": 4 }),
+            _ => Value::Null,
+        }));
+    }
+    if custom && !one.mixed {
+        for (side, name) in [
+            ("front", "field-part-colors-front"),
+            ("back", "field-part-colors-back"),
+        ] {
+            let label = texts.get(name);
+            let row = Row {
+                label: &label,
+                ..Row::default()
+            };
+            let n = value.get(side).and_then(Value::as_u64).unwrap_or(0);
+            let salt = format!("{}-{side}", one.salt);
+            if let Some(
+                NumberEvent::Commit(Number::Number(n))
+                | NumberEvent::Step {
+                    value: Number::Number(n),
+                    ..
+                },
+            ) = NumberField::new(
+                salt,
+                NumberKind::integer(0.0, 255.0),
+                Some(Number::Number(n as f64)),
+            )
+            .read_only(d.read_only)
+            .show(ui, &d.fx, &row)
+            {
+                let mut next = value.clone();
+                next[side] = json!(n.round() as u64);
+                edit = Some(Edit::Set(next));
+            }
+        }
+    }
+    edit
+}
+
+/// The fields of a fixed finished size: width and height, with the button that swaps them. The
+/// whole object is written.
+pub fn finished_size(ui: &mut Ui, d: &Draw<'_>, salt: &str, size: Size<Length>) -> Option<Edit> {
+    let texts = d.fx.texts;
+    let title = texts.get("field-product-finished_size-swap");
+    let w = texts.get("field-product-finished_size-width");
+    let h = texts.get("field-product-finished_size-height");
+    let event = SizeField::new(salt, &title, [&w, &h], [Some(size.w), Some(size.h)], d.unit)
+        .read_only(d.read_only)
+        .show(ui, &d.fx)?;
+    let GroupEvent::Changed { values, .. } = event else {
+        return None;
+    };
+    let width = values[0].unwrap_or(size.w);
+    let height = values[1].unwrap_or(size.h);
+    Some(Edit::Set(
+        json!({ "kind": "fixed", "size": { "w": width, "h": height } }),
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pages_of_a_part_read_as_runs() {
+        assert_eq!(range_text(&[]), "");
+        assert_eq!(range_text(&[1]), "1");
+        assert_eq!(range_text(&[1, 2, 3, 4]), "1-4");
+        assert_eq!(range_text(&[1, 2, 3, 9, 12, 13]), "1-3, 9, 12-13");
+        assert_eq!(range_text(&[5, 3, 4]), "5, 3-4", "the order is kept");
+    }
+}

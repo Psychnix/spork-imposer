@@ -39,6 +39,8 @@ struct Tap {
     presses: Vec<AssetInfo>,
     /// While set, `begin_tx` is refused with `stale`.
     stale: Arc<AtomicBool>,
+    /// While set, a `dispatch` is refused with `stale`.
+    stale_dispatch: Arc<AtomicBool>,
 }
 
 /// What a test keeps of the session after the shell took it.
@@ -49,12 +51,18 @@ pub(super) struct Probe {
     held: Arc<Mutex<VecDeque<(RequestId, Settings)>>>,
     queue: Arc<Mutex<VecDeque<Message>>>,
     stale: Arc<AtomicBool>,
+    stale_dispatch: Arc<AtomicBool>,
 }
 
 impl Probe {
     /// From now on `begin_tx` is refused with `stale`, as when the job changed under a gesture.
     pub(super) fn refuse_begin_tx(&self) {
         self.stale.store(true, Ordering::SeqCst);
+    }
+
+    /// From now on a `dispatch` is refused with `stale`, as when the job changed under an input.
+    pub(super) fn refuse_dispatch(&self) {
+        self.stale_dispatch.store(true, Ordering::SeqCst);
     }
 
     /// The session says the view changed.
@@ -175,8 +183,10 @@ impl Tap {
         let held = Arc::new(Mutex::new(VecDeque::new()));
         let queue = Arc::new(Mutex::new(VecDeque::new()));
         let stale = Arc::new(AtomicBool::new(false));
+        let stale_dispatch = Arc::new(AtomicBool::new(false));
         let probe = Probe {
             stale: Arc::clone(&stale),
+            stale_dispatch: Arc::clone(&stale_dispatch),
             log: Arc::clone(&log),
             settings: Arc::clone(&settings),
             hold: Arc::clone(&hold),
@@ -203,8 +213,23 @@ impl Tap {
             held,
             presses,
             stale,
+            stale_dispatch,
         };
         (tap, probe)
+    }
+
+    /// The answer of a session whose job changed in the meantime.
+    fn refuse_stale(&self) -> RequestId {
+        let id = self.id();
+        self.push(Message::Response {
+            id,
+            result: Err(spork_session::RpcError {
+                code: "stale".into(),
+                message: "the job changed".into(),
+                holder: None,
+            }),
+        });
+        id
     }
 
     fn id(&self) -> RequestId {
@@ -288,17 +313,9 @@ impl SessionClient for Tap {
                 });
                 id
             }
-            Request::BeginTx { .. } if self.stale.load(Ordering::SeqCst) => {
-                let id = self.id();
-                self.push(Message::Response {
-                    id,
-                    result: Err(spork_session::RpcError {
-                        code: "stale".into(),
-                        message: "the job changed".into(),
-                        holder: None,
-                    }),
-                });
-                id
+            Request::BeginTx { .. } if self.stale.load(Ordering::SeqCst) => self.refuse_stale(),
+            Request::Dispatch { .. } if self.stale_dispatch.load(Ordering::SeqCst) => {
+                self.refuse_stale()
             }
             // What a gesture sends: the session would do it; the tests read the log.
             Request::BeginTx { .. }
@@ -359,6 +376,16 @@ pub(super) fn rig_on(
 /// The same as [`rig_on`] with the job opening in the workspace `id` (the one it opens in
 /// otherwise has panels of its own that ask for slices).
 pub(super) fn rig_in_workspace(rec: Recording, id: &str) -> (Harness<'static, Shell>, Probe) {
+    rig_in_workspace_without(rec, id, &[])
+}
+
+/// The same as [`rig_in_workspace`] with the workspace stripped of `panels` before the first
+/// frame, for a test that must see what a panel does without another one asking for the same.
+pub(super) fn rig_in_workspace_without(
+    rec: Recording,
+    id: &str,
+    panels: &[PanelId],
+) -> (Harness<'static, Shell>, Probe) {
     let docs = vec![doc(1, Some("/jobs/booklet.spork"), false, false)];
     let rec = with_lists(rec, &docs);
     let (tap, probe) = Tap::new(MockSession::new(rec), Settings::default());
@@ -370,6 +397,9 @@ pub(super) fn rig_in_workspace(rec: Recording, id: &str) -> (Harness<'static, Sh
     let mut shell = Shell::new(connection, Texts::new(Lang::En), None, Os::Linux);
     shell.workspace_of.insert(DocId(1), id.to_owned());
     shell.active = Some(DocId(1));
+    if let Some(workspace) = shell.workspaces_mut().get_mut(id) {
+        workspace.dock.retain_tabs(|panel| !panels.contains(panel));
+    }
     (harness(shell, wide()), probe)
 }
 

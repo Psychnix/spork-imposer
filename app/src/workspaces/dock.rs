@@ -621,6 +621,7 @@ pub fn body(
         PanelId::SheetStrip => panels::sheet_strip::show(ui, env, out),
         PanelId::Structure => panels::structure::show(ui, env, out),
         PanelId::History => panels::history::show(ui, env, out),
+        PanelId::Inspector => panels::inspector::show(ui, env, out),
         PanelId::DropArea if env.active.is_none() => {
             ui.centered_and_justified(|ui| {
                 ui.label(

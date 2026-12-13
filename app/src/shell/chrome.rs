@@ -1982,6 +1982,8 @@ mod gesture_tests;
 #[cfg(test)]
 mod history_panel_tests;
 #[cfg(test)]
+mod inspector_panel_tests;
+#[cfg(test)]
 mod menu_tests;
 #[cfg(test)]
 mod pages_panel_tests;
