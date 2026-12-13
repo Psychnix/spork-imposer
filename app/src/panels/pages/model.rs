@@ -426,9 +426,9 @@ impl<'a> Model<'a> {
                     .map(|source| (Title::Source(source.id), Vec::new()))
                     .collect();
                 let mut none = Vec::new();
-                for index in 0..self.total {
+                for (index, entry) in self.pool.iter().enumerate() {
                     let item = pool_item(index);
-                    let source = self.pool[index].and_then(Self::source_of);
+                    let source = entry.and_then(Self::source_of);
                     match source
                         .and_then(|s| by_source.iter_mut().find(|(t, _)| *t == Title::Source(s)))
                     {

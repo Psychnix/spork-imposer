@@ -13,9 +13,11 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use egui::Vec2;
 use egui_kittest::{Harness, SnapshotError, SnapshotOptions, try_image_snapshot_options};
+use spork_app::canvas::Render;
 use spork_app::commands::condition::{Facts, WindowFacts};
 use spork_app::commands::keymap::{Keymap, Os, Preset};
 use spork_app::design;
+use spork_app::panels::frame::Thumbs;
 use spork_app::panels::settings::{self, Group};
 use spork_app::session::State;
 use spork_app::shell::chrome::{CanvasStatus, Env};
@@ -92,6 +94,11 @@ fn harness(settings: Settings, group: Group) -> Harness<'static, Page> {
                     },
                 );
                 let canvas = CanvasStatus::default();
+                let render = Render {
+                    backend: None,
+                    cache_dir: std::env::temp_dir().join("spork-imposer"),
+                };
+                let thumbs = Thumbs::default();
                 let env = Env {
                     texts: &page.texts,
                     t: &t,
@@ -109,6 +116,8 @@ fn harness(settings: Settings, group: Group) -> Harness<'static, Page> {
                     custom_title: false,
                     native_menu: false,
                     hotfolder: None,
+                    render: &render,
+                    thumbs: &thumbs,
                 };
                 let mut out = Vec::new();
                 settings::goto(ui.ctx(), page.group, "");

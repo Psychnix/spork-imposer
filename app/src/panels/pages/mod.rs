@@ -879,9 +879,9 @@ fn body(
                     local.band = None;
                     if background.drag_stopped() {
                         let mut pages = Vec::new();
-                        for g in 0..shown.len() {
+                        for (g, group) in shown.iter().enumerate() {
                             for k in geometry.touched(g, band) {
-                                pages.extend(shown[g].items[k].id);
+                                pages.extend(group.items[k].id);
                             }
                         }
                         let modifiers = ui.input(|i| i.modifiers);
@@ -952,7 +952,7 @@ fn body(
     for act in acts {
         match act {
             Act::Click(page, modifiers) => {
-                click(doc, shape, selection, page, modifiers, local, out)
+                click(doc, shape, selection, page, modifiers, local, out);
             }
             Act::Double(page) => out.push(Out::Locate(doc, page)),
             Act::Drag(page) => {
