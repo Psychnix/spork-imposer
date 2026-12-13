@@ -100,7 +100,7 @@ impl Shell {
             return;
         }
         self.remember_place(&ctx, key);
-        let before = self.enter_window(key);
+        let before = self.enter_window(&ctx, key);
         self.retire_hidden_gestures();
         self.sync_canvas_view();
         let facts = self.facts(&ctx);
@@ -137,14 +137,14 @@ impl Shell {
 
     /// What is run in a further window of a document is run on that document, and what a command
     /// changes in "the window" is changed in this one. Returns the document to go back to.
-    fn enter_window(&mut self, key: &Key) -> Option<spork_session::DocId> {
+    fn enter_window(&mut self, ctx: &Context, key: &Key) -> Option<spork_session::DocId> {
         self.scope = Some(key.clone());
         let before = self.active;
         if let Key::Second { doc, .. } = key {
             self.active = Some(*doc);
             // The main window asks for the slices of its own document only: this one needs the
             // history and the layout of its document to tell what Undo and Redo can do.
-            self.want_slices();
+            self.want_slices(ctx);
         }
         before
     }
@@ -167,7 +167,7 @@ impl Shell {
         key: &Key,
         call: &crate::commands::invocation::Invocation,
     ) {
-        let before = self.enter_window(key);
+        let before = self.enter_window(ctx, key);
         self.run(ctx, call);
         self.leave_window(key, before);
     }
@@ -237,6 +237,8 @@ impl Shell {
                 custom_title: false,
                 native_menu: false,
                 hotfolder: self.hotfolder,
+                render: &self.render,
+                thumbs: &self.thumbs,
             };
             if self.native.on && self.native.focus.as_ref() == Some(key) {
                 menus_changed = self.native.publish(titlebar::native_menus(&env));
@@ -333,6 +335,8 @@ impl Shell {
                 custom_title: false,
                 native_menu: false,
                 hotfolder: self.hotfolder,
+                render: &self.render,
+                thumbs: &self.thumbs,
             };
             if self.native.on && self.native.focus.as_ref() == Some(&key) {
                 menus_changed = self.native.publish(titlebar::native_menus(&env));

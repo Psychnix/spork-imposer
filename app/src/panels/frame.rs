@@ -1,0 +1,292 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What the panels of the core group have in common (spec `ui/panels-core.md` 1):
+//!
+//! * the slices a panel wants. A panel records them while it draws; the shell asks the session
+//!   for them in the next frame, so a panel that is not drawn (a hidden tab) stops asking;
+//! * the thumbnails: the tile service of the panels, a small one of its own with its own disk
+//!   cache folder, so that the page images of the canvas and the thumbnails do not push each
+//!   other out of the same caches;
+//! * the start of a drag that the canvas takes over ([`DragPayload`]).
+
+use std::cell::RefCell;
+use std::sync::Arc;
+
+use egui::{Context, DragAndDrop, Id, Ui};
+use spork_canvas::payload::DragPayload;
+use spork_geom::{DecimalStyle, Length, Unit};
+use spork_i18n::Lang;
+use spork_model::PartId;
+use spork_session::{DocId, Settings, Slice, SliceData, Units};
+
+use crate::canvas::options::unit_label;
+use crate::commands::dispatch;
+use crate::commands::invocation::Invocation;
+use crate::commands::registry;
+use crate::shell::chrome::{Env, Out};
+use crate::texts::Texts;
+
+use crate::canvas::Render;
+use crate::render::service::{
+    Drawing, Frame, Limits, PageInfo, Region, Status, TileService, Visible,
+};
+
+/// Memory for the textures of the thumbnails, in megabytes.
+const THUMB_RAM_MB: usize = 96;
+/// Disk for the images of the thumbnails, in megabytes.
+const THUMB_DISK_MB: u64 = 256;
+/// Worker processes for the thumbnails: they never take more than a few of the cores.
+const THUMB_WORKERS: usize = 2;
+/// The folder of the thumbnail cache below the folder of the disk cache of the application.
+const THUMB_DIR: &str = "panels";
+
+/// The id of the list of wanted slices of a document.
+fn wanted_id(doc: DocId) -> Id {
+    Id::unique(("panel-wanted-slices", doc.0))
+}
+
+/// A panel wants `slices` for `doc` in this frame. Asking twice is harmless.
+pub fn want(ctx: &Context, doc: DocId, slices: impl IntoIterator<Item = Slice>) {
+    let id = wanted_id(doc);
+    ctx.data_mut(|data| {
+        let list = data.get_temp_mut_or_default::<Vec<Slice>>(id);
+        for slice in slices {
+            if !list.contains(&slice) {
+                list.push(slice);
+            }
+        }
+    });
+}
+
+/// The slices the panels wanted since the last call; the shell asks the session for them.
+pub fn take_wanted(ctx: &Context, doc: DocId) -> Vec<Slice> {
+    let id = wanted_id(doc);
+    ctx.data_mut(|data| data.remove_temp::<Vec<Slice>>(id))
+        .unwrap_or_default()
+}
+
+/// Starts a drag of `payload` that the canvas takes over when it is dropped on a slot.
+pub fn start_drag(ctx: &Context, payload: DragPayload) {
+    DragAndDrop::set_payload(ctx, payload);
+}
+
+/// Whether the drag in progress carries pages of the job (a drag of the canvas or of a file
+/// does not).
+#[must_use]
+pub fn dragging_pages(ctx: &Context) -> bool {
+    DragAndDrop::has_payload_of_type::<DragPayload>(ctx)
+        && DragAndDrop::payload::<DragPayload>(ctx)
+            .is_some_and(|payload| matches!(&*payload, DragPayload::Pages(_)))
+}
+
+/// The tile service of the panels, made when the first thumbnail is asked for.
+#[derive(Default)]
+pub struct Thumbs {
+    service: RefCell<Option<TileService>>,
+}
+
+impl std::fmt::Debug for Thumbs {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Thumbs")
+            .field("started", &self.service.borrow().is_some())
+            .finish()
+    }
+}
+
+impl Thumbs {
+    /// The drawings of `pages`, in their order: the images that exist and the state for the
+    /// placeholder. Without workers every drawing is empty and the tile shows its placeholder.
+    pub fn drawings(
+        &self,
+        ctx: &Context,
+        render: &Render,
+        settings: &Settings,
+        pages: Vec<Visible>,
+    ) -> Vec<Drawing> {
+        let mut slot = self.service.borrow_mut();
+        let Some(backend) = render.backend.as_ref() else {
+            return pages
+                .iter()
+                .map(|_| Drawing {
+                    pieces: Vec::new(),
+                    status: Status::Unavailable(String::new()),
+                })
+                .collect();
+        };
+        let service = slot.get_or_insert_with(|| {
+            TileService::new(
+                ctx,
+                backend,
+                &render.cache_dir.join(THUMB_DIR),
+                limits_of(settings),
+                THUMB_WORKERS,
+            )
+        });
+        let limits = limits_of(settings);
+        if service.limits() != limits {
+            service.set_limits(limits);
+        }
+        service.frame(&Frame {
+            visible: pages,
+            ..Frame::default()
+        })
+    }
+
+    /// Why nothing can be rendered, when that is so.
+    #[must_use]
+    pub fn unavailable(&self) -> Option<String> {
+        self.service
+            .borrow()
+            .as_ref()
+            .and_then(|service| service.unavailable().map(str::to_owned))
+    }
+}
+
+/// The caches of the thumbnails are small; `0` in the settings switches the disk off for them
+/// as for the canvas.
+fn limits_of(settings: &Settings) -> Limits {
+    let disk = u64::from(settings.disk_cache_mb);
+    Limits {
+        ram_mb: THUMB_RAM_MB.min(settings.render_cache_mb as usize),
+        disk_mb: if disk == 0 {
+            0
+        } else {
+            THUMB_DISK_MB.min(disk)
+        },
+    }
+}
+
+/// A page the thumbnails ask for, with the longest edge it needs on the screen in physical
+/// pixels.
+#[must_use]
+pub fn thumb(page: Arc<PageInfo>, edge: f64) -> Visible {
+    Visible {
+        page,
+        needed_edge: edge,
+        region: Region::WHOLE,
+        distance: 0.0,
+    }
+}
+
+/// Whether the job of the active document can be changed.
+#[must_use]
+pub fn writable(env: &Env<'_>) -> bool {
+    !env.facts.read_only
+}
+
+/// A button for a command: greyed with the reason as a hover text when the command cannot run
+/// now (spec `ui/README` 1.3: what needs a dialog or is not built yet stays greyed). Returns
+/// whether it was clicked; the click is queued as the command.
+pub fn command_button(
+    ui: &mut Ui,
+    env: &Env<'_>,
+    command: &str,
+    label_key: &str,
+    out: &mut Vec<Out>,
+) -> bool {
+    let label = env.texts.get(label_key);
+    let status = command_status(env, command);
+    let mut response = ui.add_enabled(status.is_ok(), egui::Button::new(label));
+    if let Err(why) = status {
+        response = response.on_disabled_hover_text(env.texts.get(why));
+    }
+    let clicked = response.clicked();
+    if clicked {
+        out.push(Out::Run(Invocation::new(command)));
+    }
+    clicked
+}
+
+/// An entry of a context menu for a command, greyed like [`command_button`].
+pub fn command_menu_item(
+    ui: &mut Ui,
+    env: &Env<'_>,
+    command: &str,
+    label_key: &str,
+    out: &mut Vec<Out>,
+) -> bool {
+    command_button(ui, env, command, label_key, out)
+}
+
+/// Whether `command` can run now, or the Fluent key of the reason it cannot.
+fn command_status(env: &Env<'_>, command: &str) -> Result<(), &'static str> {
+    match registry::get(command) {
+        Some(spec) => dispatch::status(spec, env.facts),
+        None => Err("cmd-why-not-yet"),
+    }
+}
+
+/// The unit lengths are shown in.
+#[must_use]
+pub fn display_unit(settings: &Settings) -> Unit {
+    match settings.units {
+        Units::Mm => Unit::Mm,
+        Units::Cm => Unit::Cm,
+        Units::In => Unit::In,
+        Units::Pt => Unit::Pt,
+    }
+}
+
+/// How numbers are written in the language.
+#[must_use]
+pub fn decimal_style(texts: &Texts) -> DecimalStyle {
+    match texts.lang() {
+        Lang::De => DecimalStyle::Comma,
+        Lang::En => DecimalStyle::Point,
+    }
+}
+
+/// The name of a display unit.
+#[must_use]
+pub fn unit_name(unit: Unit) -> &'static str {
+    unit_label(match unit {
+        Unit::Cm => Units::Cm,
+        Unit::In => Units::In,
+        Unit::Pt => Units::Pt,
+        _ => Units::Mm,
+    })
+}
+
+/// A length of `pt` points in `unit`, without the unit: two places for millimetres and points,
+/// three for centimetres and inches, trailing zeros left out.
+#[must_use]
+pub fn length_text(pt: f64, unit: Unit, style: DecimalStyle) -> String {
+    let places = match unit {
+        Unit::Cm | Unit::In => 3,
+        _ => 2,
+    };
+    crate::inspector::units::display_number(Length::from_pt_in(pt, unit).value(), places, style)
+}
+
+/// A size of a file, in bytes up to gigabytes.
+#[must_use]
+pub fn bytes_text(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["B", "KB", "MB", "GB"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit + 1 < UNITS.len() {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{bytes} {}", UNITS[0])
+    } else {
+        format!("{value:.1} {}", UNITS[unit])
+    }
+}
+
+/// The first part of the layout that is shown: where the pages of new sources go.
+#[must_use]
+pub fn first_part(env: &Env<'_>, doc: DocId) -> Option<PartId> {
+    let layout = env.state.view(doc)?.active_layout?;
+    match env
+        .state
+        .store_of(doc)?
+        .get(&Slice::Layout { id: layout })?
+        .data
+        .as_ref()?
+    {
+        SliceData::Layout { layout } => layout.parts.first().copied(),
+        _ => None,
+    }
+}

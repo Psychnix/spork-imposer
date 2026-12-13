@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Tests of the panels of the core group in the shell (`docs/specs/ui/panels-core.md` 2 and 3):
+//! what they show of a recording and what they send to the session.
+
+use egui::{Event, Modifiers, PointerButton, Pos2, Role};
+use egui_kittest::Harness;
+use egui_kittest::kittest::{NodeT, Queryable};
+use serde_json::json;
+use spork_i18n::Lang;
+use spork_model::common::SourceId;
+use spork_session::{Recording, Request, Settings, TaskSpec};
+
+use super::drop_tests::drop_files;
+use super::settings_tests::{Probe, rig_on, rig_read_only};
+use super::tests::recording;
+use super::*;
+
+/// The shell of a recording on the workspace "Pages", which holds the three panels.
+fn on_pages(rec: Recording) -> (Harness<'static, Shell>, Probe) {
+    let (mut h, probe) = rig_on(rec, Lang::En, Settings::default());
+    open_pages(&mut h);
+    probe.clear();
+    (h, probe)
+}
+
+fn open_pages(h: &mut Harness<'static, Shell>) {
+    let ctx = h.ctx.clone();
+    h.state_mut().run(
+        &ctx,
+        &Invocation::with("window.workspace", json!({ "id": "pages" })),
+    );
+    h.run_steps(10);
+}
+
+/// Two clicks in a row at `at`; the harness takes a quarter of a second for each frame, so the
+/// time that makes two clicks a double click is widened.
+fn double_click(h: &mut Harness<'static, Shell>, at: Pos2) {
+    h.ctx
+        .options_mut(|o| o.input_options.max_double_click_delay = 2.0);
+    h.event(Event::PointerMoved(at));
+    h.run_steps(2);
+    for _ in 0..2 {
+        for pressed in [true, false] {
+            h.event(Event::PointerButton {
+                pos: at,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            });
+        }
+    }
+    h.run_steps(4);
+}
+
+fn source(n: u128) -> SourceId {
+    SourceId(uuid::Uuid::from_u128(n))
+}
+
+fn started(probe: &Probe) -> Vec<TaskSpec> {
+    probe
+        .requests()
+        .into_iter()
+        .filter_map(|request| match request {
+            Request::StartTask { task } => Some(*task),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The accessible name of a row of the sources table.
+fn row(file: &str, state: &str, pages: u32, issues: &str) -> String {
+    format!("{file}, {state}, {pages} pages, {issues}")
+}
+
+#[test]
+fn the_sources_of_the_booklet_are_listed_with_their_state_and_pages() {
+    let (h, _) = on_pages(recording("booklet-saddle-16"));
+    h.get_by_role_and_label(Role::Row, &row("source.pdf", "✓ ok", 16, "no findings"));
+    h.get_by_label("1 sources · 16 pages");
+}
+
+#[test]
+fn a_missing_source_shows_it_and_a_double_click_relinks_it() {
+    let (mut h, probe) = on_pages(recording("issues"));
+    h.get_by_label("3 sources · 7 pages · 1 missing");
+    let name = row("fehlt.pdf", "✗ missing", 2, "1 findings");
+    let at = h.get_by_role_and_label(Role::Row, &name).rect().center();
+    double_click(&mut h, at);
+    // There is no file dialog yet: the panel asks for the path in a field.
+    h.get_by_role_and_label(Role::TextInput, "New file for fehlt.pdf")
+        .focus();
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::TextInput, "New file for fehlt.pdf")
+        .type_text("/new/fehlt.pdf");
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::Button, "Relink").click();
+    h.run_steps(4);
+    assert_eq!(
+        started(&probe),
+        vec![TaskSpec::ReplaceSource {
+            doc: DocId(1),
+            source: source(0x14),
+            file: "/new/fehlt.pdf".to_owned(),
+            password: None,
+            remember: spork_session::Remember::Session,
+        }]
+    );
+}
+
+#[test]
+fn two_files_dropped_on_the_empty_panel_are_added() {
+    let (mut h, probe) = on_pages(recording("empty"));
+    h.get_by_label("No sources yet. Drop a PDF or an image here or add sources.");
+    // The pointer is over the panel on the left.
+    h.event(Event::PointerMoved(Pos2::new(120.0, 300.0)));
+    h.run_steps(2);
+    drop_files(&mut h, &["/in/a.pdf", "/in/b.pdf"]);
+    let tasks = started(&probe);
+    assert_eq!(tasks.len(), 1, "{tasks:?}");
+    let TaskSpec::AddSources { files, .. } = &tasks[0] else {
+        panic!("{tasks:?}")
+    };
+    assert_eq!(files, &["/in/a.pdf".to_owned(), "/in/b.pdf".to_owned()]);
+}
+
+#[test]
+fn in_a_read_only_job_adding_replacing_and_removing_are_greyed_but_showing_in_the_folder_is_not() {
+    let (mut h, _) = rig_read_only(recording("read-only"));
+    open_pages(&mut h);
+    assert!(
+        h.get_by_role_and_label(Role::Button, "Add sources")
+            .accesskit_node()
+            .is_disabled()
+    );
+    let name = row("source.pdf", "✓ ok", 16, "no findings");
+    h.get_by_role_and_label(Role::Row, &name).click_secondary();
+    h.run_steps(4);
+    for greyed in ["Replace …", "Relink …", "Remove"] {
+        assert!(
+            h.get_by_label(greyed).accesskit_node().is_disabled(),
+            "{greyed}"
+        );
+    }
+    assert!(
+        !h.get_by_label("Show in folder")
+            .accesskit_node()
+            .is_disabled()
+    );
+}
