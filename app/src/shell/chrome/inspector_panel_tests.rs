@@ -412,6 +412,22 @@ fn a_fixed_spine_has_a_pencil_that_sends_the_automatic_value() {
 }
 
 #[test]
+fn a_write_after_an_edit_elsewhere_names_the_revision_the_session_is_at() {
+    // The title is edited somewhere else at revision 2: the products are not fetched again, but
+    // they hold at revision 2 too, and a write that names revision 1 would be refused as stale
+    // for good.
+    let (mut h, probe) = on_the_product_tab(two_products_with_a_fixed_spine());
+    gesture_tests::edit_elsewhere(&mut h, &probe, 2);
+    h.get_by_label("Reset Spine width to automatic").click();
+    h.run_steps(4);
+    let revisions: Vec<Option<u64>> = dispatched(&probe)
+        .into_iter()
+        .map(|(_, if_revision)| if_revision)
+        .collect();
+    assert_eq!(revisions, vec![Some(2)]);
+}
+
+#[test]
 fn an_automatic_spine_has_no_pencil_but_the_computed_symbol() {
     let rec = with_products(two_products_with_a_fixed_spine(), |products| {
         products[0]["spine"] = json!({ "kind": "auto", "allowance": "1mm" });

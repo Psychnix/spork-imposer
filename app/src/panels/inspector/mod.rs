@@ -6,8 +6,8 @@
 //!
 //! This part holds the contexts job, product and part (5.3.1 to 5.3.3); the others show a note
 //! until they come (M9e). Every field is one row of the field components (`shell.md` 12.2); what
-//! the user did turns into `set_property` with the revision of the slice the value was shown
-//! from, and the refusal of the session stands under the field.
+//! the user did turns into `set_property` with the newest revision the slice of the value is
+//! known to be right at, and the refusal of the session stands under the field.
 
 pub mod fields;
 mod finished;
@@ -83,7 +83,9 @@ fn note(ui: &mut Ui, env: &Env<'_>, key: &str) {
     });
 }
 
-/// An object whose fields are shown, with the revision of the slice its JSON came from.
+/// An object whose fields are shown, with the newest revision its slice is known to be right at
+/// (a change elsewhere moves it on without the slice being fetched again, and the session takes
+/// only the revision it is at).
 struct Target {
     path: EntityPath,
     json: Value,
@@ -652,7 +654,7 @@ impl Panel<'_> {
         Some(Target {
             path: EntityPath::Job,
             json,
-            revision: entry.revision,
+            revision: entry.valid_at,
         })
     }
 
@@ -662,7 +664,7 @@ impl Panel<'_> {
         Some(Target {
             path: EntityPath::Product { id },
             json: serde_json::to_value(product).ok()?,
-            revision: entry.revision,
+            revision: entry.valid_at,
         })
     }
 
@@ -681,7 +683,7 @@ impl Panel<'_> {
                 Some(Target {
                     path: EntityPath::Part { id },
                     json: serde_json::to_value(part).ok()?,
-                    revision: entry.revision,
+                    revision: entry.valid_at,
                 })
             })
             .collect()
