@@ -413,6 +413,29 @@ pub struct Findings<'a> {
     pub rest: Vec<&'a Issue>,
 }
 
+/// The findings of several objects together, for fields that show what they have in common: a
+/// finding of any of them is shown, and one that belongs to a field of only one of them is not
+/// lost because another object comes first.
+#[must_use]
+pub fn findings_of_all<'a>(
+    issues: &'a [Issue],
+    targets: &[&EntityPath],
+    pointers: &[&str],
+) -> Findings<'a> {
+    let mut all = Findings::default();
+    for target in targets {
+        let one = findings_of(issues, target, pointers);
+        for (pointer, list) in one.fields {
+            all.fields.entry(pointer).or_default().extend(list);
+        }
+        for (pointer, list) in one.sections {
+            all.sections.entry(pointer).or_default().extend(list);
+        }
+        all.rest.extend(one.rest);
+    }
+    all
+}
+
 /// The last member of a JSON pointer.
 fn last_member(pointer: &str) -> &str {
     pointer.rsplit('/').next().unwrap_or("")

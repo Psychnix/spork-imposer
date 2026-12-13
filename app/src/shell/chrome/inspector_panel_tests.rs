@@ -59,6 +59,35 @@ fn with_products(mut rec: Recording, edit: impl Fn(&mut Value)) -> Recording {
     rec
 }
 
+/// `rec` with `issues` added to the answer for the findings slice.
+fn with_issues(mut rec: Recording, issues: Vec<spork_model::Issue>) -> Recording {
+    let mut added = false;
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::Issues { issues: list },
+            ..
+        }) = &mut exchange.result
+        {
+            list.extend(issues.iter().cloned());
+            added = true;
+        }
+    }
+    if !added {
+        rec.exchanges.push(Exchange {
+            request: Request::GetSlice {
+                doc: DocId(1),
+                slice: Slice::Issues,
+            },
+            result: Ok(Response::Slice {
+                revision: 1,
+                data: SliceData::Issues { issues },
+            }),
+            events: Vec::new(),
+        });
+    }
+    rec
+}
+
 /// `rec` with an answer for `request`.
 fn answering(mut rec: Recording, request: Request, revision: u64) -> Recording {
     rec.exchanges.push(Exchange {
@@ -690,6 +719,69 @@ fn custom_colours_can_be_chosen_while_the_selected_parts_have_different_colours(
             (EntityPath::Part { id: part(4) }, "/colors".to_owned(), same),
         ],
         "both parts take the colours of the first one"
+    );
+}
+
+#[test]
+fn a_finding_of_a_part_that_is_not_the_first_selected_is_shown() {
+    use spork_model::{Issue, IssueCode, IssueLoc};
+    let text = "The preset “Gloss” has changed in the library.";
+    let rec = with_issues(
+        two_covers(),
+        vec![
+            Issue::new(IssueCode::PresetChanged, IssueLoc::Part { id: part(4) })
+                .arg("name", "Gloss"),
+        ],
+    );
+    let (mut h, probe) = on_the_part_tab(rec, 0x14);
+    assert!(!has(&h, text), "the part without the finding shows none");
+    select(
+        &mut h,
+        &probe,
+        vec![
+            SelectionItem::Part { id: part(0x14) },
+            SelectionItem::Part { id: part(4) },
+        ],
+    );
+    assert!(has(&h, text), "the finding of the second part is there too");
+}
+
+#[test]
+fn dragging_a_finished_size_label_writes_the_size_once_at_the_end() {
+    let rec = with_products(recording("booklet-saddle-16"), |products| {
+        products[0]["finished_size"] =
+            json!({ "kind": "fixed", "size": { "w": "100mm", "h": "150mm" } });
+    });
+    let (mut h, probe) = on_inspector(rec);
+    h.set_size(egui::vec2(1440.0, 2400.0));
+    h.run_steps(8);
+    probe.clear();
+    let from = h
+        .query_all_by_role_and_label(Role::Label, "Width")
+        .next()
+        .expect("the size has a Width")
+        .rect()
+        .center();
+    h.drag_at(from);
+    h.run();
+    h.hover_at(from + egui::vec2(8.0, 0.0));
+    h.run();
+    h.hover_at(from + egui::vec2(20.0, 0.0));
+    h.run();
+    h.drop_at(from + egui::vec2(20.0, 0.0));
+    h.run_steps(4);
+    let written: Vec<Value> = dispatched(&probe)
+        .into_iter()
+        .filter_map(|(command, _)| match command {
+            Command::SetProperty { path, value } if path.pointer == "/finished_size" => Some(value),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(written.len(), 1, "one undo step for the drag: {written:?}");
+    assert_ne!(
+        written[0]["size"]["w"],
+        json!("100mm"),
+        "the end of the drag carries the new width"
     );
 }
 

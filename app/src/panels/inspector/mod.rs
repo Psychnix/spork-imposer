@@ -435,6 +435,7 @@ fn lists_of(
         folds: items(AssetKind::FoldScheme, needs.folds),
         pool,
         pool_total,
+        ..Lists::default()
     }
 }
 
@@ -759,7 +760,8 @@ impl Panel<'_> {
         for (entity, targets) in objects {
             let pointers = self.shown_pointers(*entity, targets);
             let pointers: Vec<&str> = pointers.iter().map(String::as_str).collect();
-            rest.extend(model::findings_of(self.issues, &targets[0].path, &pointers).rest);
+            let paths: Vec<&EntityPath> = targets.iter().map(|target| &target.path).collect();
+            rest.extend(model::findings_of_all(self.issues, &paths, &pointers).rest);
         }
         if rest.is_empty() {
             return;
@@ -838,7 +840,8 @@ impl Panel<'_> {
         let shown = self.shown(entity, targets);
         let pointers: Vec<&str> = shown.iter().map(|field| field.pointer).collect();
         let issues = self.issues;
-        let found = model::findings_of(issues, &targets[0].path, &pointers);
+        let paths: Vec<&EntityPath> = targets.iter().map(|target| &target.path).collect();
+        let found = model::findings_of_all(issues, &paths, &pointers);
         for &section in wanted {
             let plain: Vec<&Field> = shown
                 .iter()

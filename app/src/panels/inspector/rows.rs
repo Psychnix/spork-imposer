@@ -13,11 +13,11 @@ use spork_model::PageId;
 
 use super::fields::{COLORS, Entity, Field, Kind, Match, Opt};
 use super::origin::{Computed, Extra, Reset, Source};
-use crate::inspector::fields::GroupEvent;
 use crate::inspector::fields::{
-    AssetField, AssetItem, Choice, Ctx, ListEvent, Message, NumberEvent, NumberField, NumberKind,
-    Origin, PageRefEvent, PageRefField, Row, Segment, Segmented, Select, SizeField, Switch,
-    TagsField, TextEvent, TextField, TextKind, Value as Number,
+    AssetField, AssetItem, Choice, Ctx, DragPhase, GroupEvent, How, ListEvent, Message,
+    NumberEvent, NumberField, NumberKind, Origin, PageRefEvent, PageRefField, Row, Segment,
+    Segmented, Select, SizeField, Switch, TagsField, TextEvent, TextField, TextKind,
+    Value as Number,
 };
 use crate::panels::frame;
 use crate::panels::pages::range::{self, Reading};
@@ -48,9 +48,28 @@ pub struct Lists {
     pub pool: Vec<PageId>,
     /// The number of pages of the pool.
     pub pool_total: u32,
+    /// Where each page lies in `pool`, made when a field first asks: a part names its pages by
+    /// id, and a lookup in the list for each one would take time that grows with the square of
+    /// the pages.
+    pub(super) positions: std::sync::OnceLock<std::collections::HashMap<PageId, usize>>,
 }
 
 impl Lists {
+    /// The place in the pool (from 0) of the page with this id as the field has it in JSON.
+    pub fn position_of(&self, id: &str) -> Option<usize> {
+        let id = PageId(uuid::Uuid::parse_str(id).ok()?);
+        self.positions
+            .get_or_init(|| {
+                let mut positions = std::collections::HashMap::with_capacity(self.pool.len());
+                for (at, &page) in self.pool.iter().enumerate() {
+                    positions.entry(page).or_insert(at);
+                }
+                positions
+            })
+            .get(&id)
+            .copied()
+    }
+
     /// Whether every page of the pool is loaded: a range or a reference can be resolved only
     /// then, and one that is written before would drop the pages that are not there yet.
     pub fn pool_complete(&self) -> bool {
@@ -302,7 +321,7 @@ fn draw(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, label: &str, spec: &Row<'_>) -
                     ..
                 }
                 | NumberEvent::Drag {
-                    phase: crate::inspector::fields::DragPhase::End,
+                    phase: DragPhase::End,
                     value: Number::Length(l),
                 } => Some(Edit::Set(length_json(l))),
                 _ => None,
@@ -340,7 +359,7 @@ fn draw(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, label: &str, spec: &Row<'_>) -
                     ..
                 }
                 | NumberEvent::Drag {
-                    phase: crate::inspector::fields::DragPhase::End,
+                    phase: DragPhase::End,
                     value: Number::Number(n),
                 } => Some(Edit::Set(json!(n.round() as u64))),
                 _ => None,
@@ -438,9 +457,7 @@ fn draw(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, label: &str, spec: &Row<'_>) -
         }
         Kind::PageRef { optional } => {
             let ro = ro || !d.lists.pool_complete();
-            let at = value
-                .as_str()
-                .and_then(|id| d.lists.pool.iter().position(|p| p.to_string() == id));
+            let at = value.as_str().and_then(|id| d.lists.position_of(id));
             let page = at.map(|i| u32::try_from(i + 1).unwrap_or(u32::MAX));
             let event = PageRefField::new(salt, &[], None, page, Some(d.lists.pool_total))
                 .read_only(ro)
@@ -470,7 +487,7 @@ fn draw(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, label: &str, spec: &Row<'_>) -
                 .map(|ids| {
                     ids.iter()
                         .filter_map(|id| id.as_str())
-                        .filter_map(|id| d.lists.pool.iter().position(|p| p.to_string() == id))
+                        .filter_map(|id| d.lists.position_of(id))
                         .map(|i| u32::try_from(i + 1).unwrap_or(u32::MAX))
                         .collect()
                 })
@@ -577,7 +594,7 @@ fn colors(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, spec: &Row<'_>) -> Option<Ed
                     ..
                 }
                 | NumberEvent::Drag {
-                    phase: crate::inspector::fields::DragPhase::End,
+                    phase: DragPhase::End,
                     value: Number::Number(n),
                 },
             ) = NumberField::new(
@@ -607,9 +624,17 @@ pub fn finished_size(ui: &mut Ui, d: &Draw<'_>, salt: &str, size: Size<Length>) 
     let event = SizeField::new(salt, &title, [&w, &h], [Some(size.w), Some(size.h)], d.unit)
         .read_only(d.read_only)
         .show(ui, &d.fx)?;
-    let GroupEvent::Changed { values, .. } = event else {
+    let GroupEvent::Changed { values, how, .. } = event else {
         return None;
     };
+    // A drag on a label is one edit, written when it ends: the steps on the way would be one
+    // undo step each, and a cancelled drag would leave them behind.
+    if matches!(
+        how,
+        How::Drag(DragPhase::Start | DragPhase::Move | DragPhase::Cancel)
+    ) {
+        return None;
+    }
     let width = values[0].unwrap_or(size.w);
     let height = values[1].unwrap_or(size.h);
     Some(Edit::Set(
@@ -620,6 +645,26 @@ pub fn finished_size(ui: &mut Ui, d: &Draw<'_>, salt: &str, size: Size<Length>) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_is_found_by_its_id_wherever_it_lies_in_the_pool() {
+        use spork_model::PageId;
+        let id = |n: u128| PageId(uuid::Uuid::from_u128(n));
+        let lists = Lists {
+            pool: (1..=20_000).map(id).collect(),
+            pool_total: 20_000,
+            ..Lists::default()
+        };
+        assert_eq!(lists.position_of(&id(1).to_string()), Some(0));
+        assert_eq!(lists.position_of(&id(20_000).to_string()), Some(19_999));
+        assert_eq!(lists.position_of(&id(20_001).to_string()), None);
+        assert_eq!(lists.position_of("not an id"), None);
+        // Every page of a long part, as the range field looks them up on each frame.
+        let found = (1..=20_000)
+            .filter(|&n| lists.position_of(&id(n).to_string()) == Some(n as usize - 1))
+            .count();
+        assert_eq!(found, 20_000);
+    }
 
     #[test]
     fn the_pages_of_a_part_read_as_runs() {
