@@ -45,6 +45,9 @@ struct Local {
     password: Option<(SourceId, String, bool)>,
     /// The details of the selected source are open.
     details: bool,
+    /// The height of what stands below the table (the fields, the details) when it was last
+    /// drawn: the table leaves that much room.
+    below: f32,
 }
 
 fn local_id(doc: DocId) -> Id {
@@ -91,8 +94,17 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
         }
     } else {
         grid(ui, env, doc, &table, &selection, &mut local, out);
+        // What stands below the table takes its height off the table: in a window without a
+        // scroll area of its own (a popout) the table would else fill all the room and leave
+        // the fields below it outside the window.
+        let top = ui.cursor().min.y;
         editors(ui, env, doc, &table, &mut local, out);
         details(ui, env, &table, &selection, &mut local);
+        let below = (ui.cursor().min.y - top).max(0.0);
+        if (below - local.below).abs() > 0.5 {
+            local.below = below;
+            ui.ctx().request_repaint();
+        }
     }
     drop_files(ui, env, doc, area, out);
     ui.data_mut(|d| d.insert_temp(id, local));
@@ -222,7 +234,7 @@ fn grid(
         .collect();
     egui::ScrollArea::vertical()
         .auto_shrink([false, true])
-        .max_height(ui.available_height().max(ROW_HEIGHT * 3.0))
+        .max_height((ui.available_height() - local.below).max(ROW_HEIGHT * 3.0))
         .show(ui, |ui| {
             for (index, row) in table.rows.iter().enumerate() {
                 let selected = selection.contains(&row.doc.id);
@@ -231,6 +243,11 @@ fn grid(
                     Sense::hover(),
                 );
                 let response = ui.interact(rect, ids[index], Sense::click());
+                // A click gives the row the keyboard focus, a mouse does not do that by itself:
+                // the arrow keys and Enter go on from the row that was clicked.
+                if response.clicked() || response.secondary_clicked() {
+                    response.request_focus();
+                }
                 let cols = columns(rect, total);
                 paint_row(ui, env, rect, &cols, row, selected, response.has_focus());
                 let name = row_name(env, row);

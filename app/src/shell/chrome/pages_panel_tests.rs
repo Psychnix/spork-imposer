@@ -325,3 +325,76 @@ fn pages_dragged_before_the_first_page_move_to_position_0() {
         }]
     );
 }
+
+/// The requests of a transaction that were sent, as a word each.
+fn transaction(probe: &Probe) -> Vec<&'static str> {
+    probe
+        .requests()
+        .into_iter()
+        .filter_map(|request| match request {
+            Request::BeginTx { .. } => Some("begin"),
+            Request::Dispatch { .. } => Some("dispatch"),
+            Request::CommitTx { .. } => Some("commit"),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Two moves that belong together, the way a move into another part is sent.
+fn two_moves() -> Vec<Request> {
+    let doc = DocId(1);
+    let mut chain = vec![Request::BeginTx {
+        doc,
+        label: None,
+        if_revision: None,
+    }];
+    for to in [0, 1] {
+        chain.push(Request::Dispatch {
+            doc,
+            command: Command::MovePages {
+                pages: vec![nth(3)],
+                to,
+            },
+            if_revision: None,
+        });
+    }
+    chain.push(Request::CommitTx { doc });
+    chain
+}
+
+#[test]
+fn a_chain_of_requests_goes_out_in_order_once_the_session_accepted_its_begin() {
+    let (mut h, probe) = on_pages(recording("booklet-saddle-16"));
+    h.run_steps(4);
+    probe.clear();
+    let ctx = h.ctx.clone();
+    h.state_mut()
+        .apply(&ctx, Out::Chain(two_moves()), &Facts::default());
+    h.run_steps(4);
+    assert_eq!(
+        transaction(&probe),
+        ["begin", "dispatch", "dispatch", "commit"]
+    );
+}
+
+#[test]
+fn a_chain_whose_begin_is_refused_changes_nothing_and_the_refusal_is_reported() {
+    let (mut h, probe) = on_pages(recording("booklet-saddle-16"));
+    h.run_steps(4);
+    probe.clear();
+    probe.refuse_begin_tx();
+    let ctx = h.ctx.clone();
+    h.state_mut()
+        .apply(&ctx, Out::Chain(two_moves()), &Facts::default());
+    h.run_steps(4);
+    assert_eq!(
+        transaction(&probe),
+        ["begin"],
+        "nothing goes out behind a begin the session refused"
+    );
+    assert!(
+        h.query_by_label_contains("The job has changed in the meantime")
+            .is_some(),
+        "the refusal is shown to the user"
+    );
+}

@@ -18,6 +18,7 @@ use super::drop_tests::drop_files;
 use super::menu_tests::selections;
 use super::settings_tests::{Probe, rig_on, rig_read_only};
 use super::tests::recording;
+use super::window_tests::{popout_of, window_of};
 use super::*;
 use crate::panels::PanelId;
 use crate::workspaces::dock;
@@ -261,5 +262,76 @@ fn showing_the_pages_of_a_source_opens_the_pages_panel_when_it_is_not_there() {
     assert!(
         h.state().open_panels().contains(&PanelId::Pages),
         "the pages of the source are shown, so the panel that shows them is there"
+    );
+}
+
+#[test]
+fn a_click_on_a_row_gives_it_the_keyboard_focus_so_the_arrow_keys_go_on_from_there() {
+    let (mut h, probe) = on_pages(recording("issues"));
+    let names = row_names(&h);
+    assert_eq!(names.len(), 3, "{names:?}");
+    // A click, not the focus of the accessibility tree: what a mouse does.
+    h.get_by_role_and_label(Role::Row, &names[0]).click();
+    h.run_steps(3);
+    probe.clear();
+    h.key_press(Key::ArrowDown);
+    h.run_steps(3);
+    let picked: Vec<Vec<SelectionItem>> = selections(&probe)
+        .into_iter()
+        .map(|(items, _)| items)
+        .collect();
+    assert_eq!(
+        picked,
+        vec![vec![SelectionItem::Source { id: source(0x14) }]],
+        "the arrow key moves the selection to the next row"
+    );
+}
+
+/// The recording of the job with the findings and the two protected sources, with so many more
+/// sources that the table does not fit into a window.
+fn crowded() -> Recording {
+    let mut rec = two_protected();
+    for exchange in &mut rec.exchanges {
+        let Exchange {
+            request:
+                Request::GetSlice {
+                    slice: Slice::Sources,
+                    ..
+                },
+            result:
+                Ok(Response::Slice {
+                    data: SliceData::Sources { sources },
+                    ..
+                }),
+            ..
+        } = exchange
+        else {
+            continue;
+        };
+        let template = sources[0].clone();
+        for n in 0..40_u128 {
+            let mut more = template.clone();
+            more.id = source(0x100 + n);
+            more.path_abs = format!("/jobs/more-{n}.pdf");
+            more.path_rel = None;
+            sources.push(more);
+        }
+    }
+    rec
+}
+
+#[test]
+fn the_fields_below_the_table_stay_in_a_popout_that_the_table_would_fill() {
+    let (h, _) = rig_on(crowded(), Lang::En, Settings::default());
+    let mut shell = h.into_state();
+    let key = popout_of(&mut shell, "pages", PanelId::Sources);
+    let size = egui::vec2(720.0, 420.0);
+    let mut h = window_of(shell, key, size);
+    h.run_steps(8);
+    let field = h.get_by_role_and_label(Role::PasswordInput, "Password for fehlt.pdf");
+    let rect = field.rect();
+    assert!(
+        rect.max.y <= size.y,
+        "the password field of a protected source is inside the window: {rect:?}"
     );
 }

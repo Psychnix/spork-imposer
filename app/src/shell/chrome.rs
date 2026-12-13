@@ -59,6 +59,10 @@ pub enum Out {
     Request(Box<Request>),
     /// Send a request of a gesture: when the session refuses it, the gesture is told.
     Tracked(Box<canvas::gestures::Tracked>),
+    /// Send requests that belong together, the first of them a `begin_tx`: the others go out
+    /// when the session has accepted it, and are dropped when it refused (a refused begin would
+    /// let them change the job outside of the transaction). The refusal is reported.
+    Chain(Vec<Request>),
     /// Change what an option of a tool holds in the window of the active document.
     Window(canvas::Edit),
     /// Show the sheet a page is placed on: asks the session where it is (`locate_pages`) and
@@ -1123,6 +1127,24 @@ impl Shell {
             });
     }
 
+    /// Sends the first of `requests`, a `begin_tx`, and the others once the session has accepted
+    /// it. A refusal drops them and is reported like the refusal of any other request.
+    fn send_chain(&mut self, mut requests: Vec<Request>) {
+        if requests.is_empty() {
+            return;
+        }
+        let first = requests.remove(0);
+        self.connection
+            .request(first, move |state, result| match result {
+                Ok(_) => {
+                    for request in requests {
+                        state.follow_with(request);
+                    }
+                }
+                Err(error) => state.report(error),
+            });
+    }
+
     /// Takes the answers in for the gestures of dropped canvases and sends what they held back;
     /// a gesture that has nothing left to wait for is forgotten.
     fn settle_retired(&mut self) {
@@ -1156,6 +1178,7 @@ impl Shell {
                 self.connection.send(*request);
             }
             Out::Tracked(tracked) => self.send_tracked(*tracked),
+            Out::Chain(requests) => self.send_chain(requests),
             Out::Window(edit) => {
                 if let Some(doc) = self.active {
                     self.canvas_of(doc).edit(edit);

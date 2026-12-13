@@ -25,7 +25,8 @@ use spork_model::imposed::SourcePage;
 use spork_model::job::PageKind;
 use spork_model::{Issue, PageId, PartId};
 use spork_session::{
-    DocId, Label, Remember, Request, SelectMode, SelectionItem, Slice, TaskSpec, ViewChange,
+    Command, DocId, Label, Remember, Request, SelectMode, SelectionItem, Slice, TaskSpec,
+    ViewChange,
 };
 
 use self::model::{Filter, Group, Grouping, Model, Plan, Span, Target, Title};
@@ -734,35 +735,39 @@ fn send_plan(
             local.hint = Some(("panel-pages-loading-hint", now));
             false
         }
-        Plan::Commands(mut commands) => {
+        Plan::Commands(commands) => {
             if !frame::writable(env) {
                 return false;
             }
-            let revision = store.and_then(revision_of);
-            if commands.len() == 1 {
-                out.push(Out::Request(Box::new(Request::Dispatch {
-                    doc,
-                    command: commands.remove(0),
-                    if_revision: revision,
-                })));
-            } else {
-                out.push(Out::Request(Box::new(Request::BeginTx {
-                    doc,
-                    label: Some(Label::new("history-move-pages")),
-                    if_revision: revision,
-                })));
-                for command in commands {
-                    out.push(Out::Request(Box::new(Request::Dispatch {
-                        doc,
-                        command,
-                        if_revision: None,
-                    })));
-                }
-                out.push(Out::Request(Box::new(Request::CommitTx { doc })));
-            }
+            out.push(commands_out(doc, commands, store.and_then(revision_of)));
             true
         }
     }
+}
+
+/// What sends `commands`: one at once, several as a transaction that goes on after the session
+/// has accepted its beginning, so that a refused begin (the job changed since the lists were
+/// read) leaves the job as it is.
+fn commands_out(doc: DocId, mut commands: Vec<Command>, revision: Option<u64>) -> Out {
+    if commands.len() == 1 {
+        return Out::Request(Box::new(Request::Dispatch {
+            doc,
+            command: commands.remove(0),
+            if_revision: revision,
+        }));
+    }
+    let mut chain = vec![Request::BeginTx {
+        doc,
+        label: Some(Label::new("history-move-pages")),
+        if_revision: revision,
+    }];
+    chain.extend(commands.into_iter().map(|command| Request::Dispatch {
+        doc,
+        command,
+        if_revision: None,
+    }));
+    chain.push(Request::CommitTx { doc });
+    Out::Chain(chain)
 }
 
 /// The revision the lists of the panel are valid at: a change that went in since fails as
@@ -2179,5 +2184,58 @@ mod tests {
         );
         assert!(local.go.is_none());
         assert_eq!(local.focus, None);
+    }
+
+    fn mv(n: u128, to: u32) -> Command {
+        Command::MovePages {
+            pages: vec![id(n)],
+            to,
+        }
+    }
+
+    #[test]
+    fn one_command_is_sent_at_once_with_the_revision_of_the_lists() {
+        let doc = DocId(1);
+        let Out::Request(request) = commands_out(doc, vec![mv(1, 0)], Some(7)) else {
+            panic!("a single command is a plain request");
+        };
+        assert!(matches!(
+            *request,
+            Request::Dispatch {
+                if_revision: Some(7),
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn several_commands_are_a_chain_that_begins_with_the_revision_check_and_ends_with_the_commit() {
+        let doc = DocId(1);
+        let Out::Chain(chain) = commands_out(doc, vec![mv(1, 0), mv(2, 1)], Some(7)) else {
+            panic!("several commands are one chain");
+        };
+        assert_eq!(chain.len(), 4);
+        assert!(matches!(
+            chain[0],
+            Request::BeginTx {
+                if_revision: Some(7),
+                ..
+            }
+        ));
+        assert!(matches!(
+            chain[1],
+            Request::Dispatch {
+                if_revision: None,
+                ..
+            }
+        ));
+        assert!(matches!(
+            chain[2],
+            Request::Dispatch {
+                if_revision: None,
+                ..
+            }
+        ));
+        assert!(matches!(chain[3], Request::CommitTx { .. }));
     }
 }
