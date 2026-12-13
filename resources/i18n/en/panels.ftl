@@ -3,7 +3,14 @@
 # Keys: panel-<id>-… (the titles are in ui.ftl).
 
 # --- Sources (2) ---
-panel-sources-summary = { $sources } sources · { $pages } pages
+panel-sources-summary =
+    { $sources ->
+        [one] 1 source
+       *[other] { $sources } sources
+    } · { $pages ->
+        [one] 1 page
+       *[other] { $pages } pages
+    }
 panel-sources-summary-missing-one = · { $count } missing
 panel-sources-summary-missing-other = · { $count } missing
 panel-sources-summary-changed = · { $count } changed
@@ -139,3 +146,21 @@ panel-pages-select-go = Select
 panel-pages-move-to = Target position
 panel-pages-move-to-field = Target position (1–{ $count })
 panel-pages-move-to-go = Move
+
+# Page preview (spec panels-core.md 3.9)
+panel-preview-empty = Select a page to see it here.
+panel-preview-loading = Loading the page …
+panel-preview-gone = The page is no longer in the job.
+panel-preview-no-image = Page image unavailable
+panel-preview-name = Page { $number }, { $format }
+panel-preview-name-blank = Blank page { $number }
+panel-preview-name-placeholder = Placeholder page { $number }, { $format }
+panel-preview-name-empty-slot = Empty slot, { $format }
+panel-preview-box-media = MediaBox
+panel-preview-box-crop = CropBox
+panel-preview-box-bleed = BleedBox
+panel-preview-box-trim = TrimBox
+panel-preview-box-content = Content area
+panel-preview-box-size = { $box }: { $size }
+panel-preview-box-not-set = The file does not define this box.
+panel-preview-open-inspector = Double-click: page boxes in the Inspector

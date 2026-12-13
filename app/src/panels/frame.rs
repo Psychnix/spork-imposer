@@ -156,6 +156,19 @@ fn limits_of(settings: &Settings) -> Limits {
     }
 }
 
+/// "210 × 297 mm" in the unit of the settings.
+#[must_use]
+pub fn size_text(env: &Env<'_>, w: f64, h: f64) -> String {
+    let unit = display_unit(&env.state.settings);
+    let style = decimal_style(env.texts);
+    format!(
+        "{} × {} {}",
+        length_text(w, unit, style),
+        length_text(h, unit, style),
+        unit_name(unit)
+    )
+}
+
 /// A page the thumbnails ask for, with the longest edge it needs on the screen in physical
 /// pixels.
 #[must_use]

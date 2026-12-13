@@ -3,7 +3,14 @@
 # Schlüssel: panel-<id>-… (die Titel stehen in ui.ftl).
 
 # --- Quellen (2) ---
-panel-sources-summary = { $sources } Quellen · { $pages } Seiten
+panel-sources-summary =
+    { $sources ->
+        [one] 1 Quelle
+       *[other] { $sources } Quellen
+    } · { $pages ->
+        [one] 1 Seite
+       *[other] { $pages } Seiten
+    }
 panel-sources-summary-missing-one = · { $count } fehlt
 panel-sources-summary-missing-other = · { $count } fehlen
 panel-sources-summary-changed = · { $count } geändert
@@ -139,3 +146,21 @@ panel-pages-select-go = Auswählen
 panel-pages-move-to = Zielposition
 panel-pages-move-to-field = Zielposition (1–{ $count })
 panel-pages-move-to-go = Verschieben
+
+# Seitenvorschau (Spec panels-core.md 3.9)
+panel-preview-empty = Seite wählen, um sie hier zu sehen.
+panel-preview-loading = Die Seite wird geladen …
+panel-preview-gone = Die Seite gehört nicht mehr zum Auftrag.
+panel-preview-no-image = Seitenbild nicht verfügbar
+panel-preview-name = Seite { $number }, { $format }
+panel-preview-name-blank = Vakat { $number }
+panel-preview-name-placeholder = Platzhalter { $number }, { $format }
+panel-preview-name-empty-slot = Leerer Nutzen, { $format }
+panel-preview-box-media = MediaBox
+panel-preview-box-crop = CropBox
+panel-preview-box-bleed = BleedBox
+panel-preview-box-trim = TrimBox
+panel-preview-box-content = Inhaltsbereich
+panel-preview-box-size = { $box }: { $size }
+panel-preview-box-not-set = Die Datei legt diese Box nicht fest.
+panel-preview-open-inspector = Doppelklick: Seitenrahmen im Inspector

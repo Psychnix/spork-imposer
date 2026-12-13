@@ -198,7 +198,11 @@ impl PanelId {
     pub fn implemented(self) -> bool {
         matches!(
             self,
-            PanelId::Tasks | PanelId::Settings | PanelId::Sources | PanelId::Pages
+            PanelId::Tasks
+                | PanelId::Settings
+                | PanelId::Sources
+                | PanelId::Pages
+                | PanelId::PagePreview
         )
     }
 }

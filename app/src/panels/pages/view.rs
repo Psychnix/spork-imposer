@@ -432,7 +432,7 @@ fn paint_page(ui: &Ui, t: &Tokens, area: Rect, card: &Card<'_>) {
 }
 
 /// The largest rectangle with the proportions of `w` by `h` inside `area`, in its centre.
-fn fit(area: Rect, w: f32, h: f32) -> Rect {
+pub(crate) fn fit(area: Rect, w: f32, h: f32) -> Rect {
     let (w, h) = if w > 0.0 && h > 0.0 {
         (w, h)
     } else {
@@ -459,7 +459,13 @@ fn place(shown: Rect, rotate: Quadrant, mirror: bool, fx: f64, fy: f64) -> Pos2 
 }
 
 /// Draws the pieces of a picture into `shown`, turned and mirrored.
-fn pieces(painter: &egui::Painter, shown: Rect, rotate: Quadrant, mirror: bool, drawing: &Drawing) {
+pub(crate) fn pieces(
+    painter: &egui::Painter,
+    shown: Rect,
+    rotate: Quadrant,
+    mirror: bool,
+    drawing: &Drawing,
+) {
     let clip = painter.with_clip_rect(shown.intersect(painter.clip_rect()));
     for piece in &drawing.pieces {
         let (r, uv) = (piece.region, piece.uv);

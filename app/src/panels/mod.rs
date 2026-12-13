@@ -5,6 +5,7 @@
 //! show a note until then.
 
 pub mod frame;
+pub mod page_preview;
 pub mod pages;
 pub mod registry;
 pub mod settings;

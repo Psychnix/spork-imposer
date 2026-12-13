@@ -11,7 +11,7 @@
 
 pub mod model;
 pub mod range;
-mod view;
+pub(crate) mod view;
 
 use std::collections::HashSet;
 
@@ -335,10 +335,10 @@ fn header(
                 }
             });
         filter_menu(ui, env, model, local);
-        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-            frame::command_button(ui, env, "pages.insert_blank", "cmd-pages-insert-blank", out);
-            frame::command_button(ui, env, "pages.add", "cmd-pages-add", out);
-        });
+        // The buttons follow the controls and wrap with them; a right-aligned group would take
+        // the rest of the row and run over the filter in a narrow panel.
+        frame::command_button(ui, env, "pages.add", "cmd-pages-add", out);
+        frame::command_button(ui, env, "pages.insert_blank", "cmd-pages-insert-blank", out);
     });
 }
 
@@ -416,15 +416,8 @@ fn filter_menu(ui: &mut Ui, env: &Env<'_>, model: &Model<'_>, local: &mut Local)
 
 /// "210 × 297 mm".
 fn format_text(env: &Env<'_>, format: model::Format) -> String {
-    let unit = frame::display_unit(&env.state.settings);
-    let style = frame::decimal_style(env.texts);
     let (w, h) = format.pt();
-    format!(
-        "{} × {} {}",
-        frame::length_text(w, unit, style),
-        frame::length_text(h, unit, style),
-        frame::unit_name(unit)
-    )
+    frame::size_text(env, w, h)
 }
 
 // --- range field ----------------------------------------------------------------------------

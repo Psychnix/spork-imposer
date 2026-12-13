@@ -131,10 +131,10 @@ fn header(ui: &mut Ui, env: &Env<'_>, table: &Table, out: &mut Vec<Out>) {
             ));
         }
         ui.label(egui::RichText::new(text).color(env.t.text_secondary));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            frame::command_button(ui, env, "file.check_links", "panel-sources-check", out);
-            frame::command_button(ui, env, "file.add_sources", "panel-sources-add", out);
-        });
+        // The buttons wrap with the text; a right-aligned group would take the rest of the row
+        // and run over the sum line in a narrow panel.
+        frame::command_button(ui, env, "file.add_sources", "panel-sources-add", out);
+        frame::command_button(ui, env, "file.check_links", "panel-sources-check", out);
     });
 }
 

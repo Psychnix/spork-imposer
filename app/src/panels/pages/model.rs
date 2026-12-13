@@ -550,6 +550,53 @@ fn chunks(
     })
 }
 
+/// Where a page of the pool is.
+#[derive(Clone, Copy, Debug)]
+pub enum Lookup<'a> {
+    /// The page, with its position in the pool.
+    Found {
+        /// Position in the pool, from 0.
+        index: usize,
+        /// The page.
+        page: &'a LogicalPage,
+    },
+    /// Not in the chunks that are loaded; the pool has `total` pages (0 while that is not known).
+    Loading {
+        /// The size of the pool.
+        total: usize,
+    },
+    /// The whole pool is loaded and the page is not in it.
+    Gone,
+}
+
+/// Looks `id` up in the chunks of the pool the store holds, without the model of the whole
+/// pool: one pass over the pages, no maps.
+#[must_use]
+pub fn find_page(store: &SliceStore, id: PageId) -> Lookup<'_> {
+    let Some(total) = pool_total(store) else {
+        return Lookup::Loading { total: 0 };
+    };
+    let mut loaded = 0;
+    for (slice, entry) in chunks(store, total) {
+        if let (Slice::Pages { .. }, Some(SliceData::Pages { start, pages, .. })) =
+            (&slice, entry.data.as_ref())
+        {
+            loaded += pages.len();
+            if let Some(offset) = pages.iter().position(|page| page.id == id) {
+                return Lookup::Found {
+                    index: *start as usize + offset,
+                    page: &pages[offset],
+                };
+            }
+        }
+    }
+    if loaded >= total {
+        Lookup::Gone
+    } else {
+        Lookup::Loading { total }
+    }
+}
+
 /// The chunks of the pool that cover the positions `first..=last`, as slices to ask for. The
 /// chunks are aligned to [`scenes::POOL_CHUNK`], so no request holds more than the spec allows.
 #[must_use]

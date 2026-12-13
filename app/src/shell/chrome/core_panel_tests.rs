@@ -77,7 +77,7 @@ fn row(file: &str, state: &str, pages: u32, issues: &str) -> String {
 fn the_sources_of_the_booklet_are_listed_with_their_state_and_pages() {
     let (h, _) = on_pages(recording("booklet-saddle-16"));
     h.get_by_role_and_label(Role::Row, &row("source.pdf", "✓ ok", 16, "no findings"));
-    h.get_by_label("1 sources · 16 pages");
+    h.get_by_label("1 source · 16 pages");
 }
 
 #[test]

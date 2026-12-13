@@ -356,6 +356,23 @@ pub(super) fn rig_on(
     on(rec, lang, settings, true, None)
 }
 
+/// The same as [`rig_on`] with the job opening in the workspace `id` (the one it opens in
+/// otherwise has panels of its own that ask for slices).
+pub(super) fn rig_in_workspace(rec: Recording, id: &str) -> (Harness<'static, Shell>, Probe) {
+    let docs = vec![doc(1, Some("/jobs/booklet.spork"), false, false)];
+    let rec = with_lists(rec, &docs);
+    let (tap, probe) = Tap::new(MockSession::new(rec), Settings::default());
+    // The list of documents is known before the first frame, so that the shell keeps the
+    // workspace it is given.
+    let mut connection = Connection::new(Box::new(tap), Instant::now());
+    connection.bootstrap();
+    connection.pump(Instant::now());
+    let mut shell = Shell::new(connection, Texts::new(Lang::En), None, Os::Linux);
+    shell.workspace_of.insert(DocId(1), id.to_owned());
+    shell.active = Some(DocId(1));
+    (harness(shell, wide()), probe)
+}
+
 /// The same as [`rig_on`] with these documents open (the recording has the data of the first).
 pub(super) fn rig_on_docs(
     rec: Recording,

@@ -9,7 +9,7 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use spork_i18n::Lang;
 use spork_session::{DocId, Request, Settings, ViewChange};
 
-use super::settings_tests::{Probe, click, rig, rig_on};
+use super::settings_tests::{Probe, click, rig, rig_in_workspace, rig_on};
 use super::tests::{doc, harness, recording, recording_with_layout, shell_from, wide};
 use super::*;
 
@@ -115,11 +115,9 @@ fn the_status_bar_says_when_page_images_cannot_be_shown() {
 
 #[test]
 fn the_imposition_pattern_reads_the_pages_and_asks_for_no_images() {
-    let (mut h, probe) = rig_on(
-        recording_with_layout("booklet-saddle-16"),
-        Lang::En,
-        Settings::default(),
-    );
+    // The workspace "Marks" has the canvas but not the Pages panel, which would ask for the pool
+    // of pages by itself.
+    let (mut h, probe) = rig_in_workspace(recording_with_layout("booklet-saddle-16"), "marks");
     h.run_steps(6);
     probe.clear();
     // In sheet mode the tests have no workers, so the status bar says no images can be shown.
@@ -686,7 +684,7 @@ fn the_reader_and_the_pattern_ask_for_the_rest_of_a_large_pool_of_pages() {
         },
     };
     for mode in [canvas::Mode::Reader, canvas::Mode::Scheme] {
-        let (mut h, probe) = rig_on(rec.clone(), Lang::En, Settings::default());
+        let (mut h, probe) = rig_in_workspace(rec.clone(), "marks");
         h.run_steps(6);
         // Sheet mode reads no pool at all.
         assert!(!probe.requests().contains(&rest(1_000)));
