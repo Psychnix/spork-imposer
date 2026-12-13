@@ -7,12 +7,13 @@
 #[path = "../../../spork-engine/tests/common/mod.rs"]
 pub mod common;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use common::TestJob;
 use spork_canvas::Scene;
 use spork_canvas::arrange::{Arrangement, SideMode};
 use spork_canvas::gesture::Context;
+use spork_canvas::hit::ItemId;
 use spork_canvas::snap::SnapSettings;
 use spork_canvas::viewport::{ScreenPoint, ScreenSize, Viewport};
 use spork_geom::{Length, Point, Quadrant, Rotation, Side, Size};
@@ -184,6 +185,8 @@ pub struct Fixture {
     pub marks_shown: bool,
     /// The guides are drawn.
     pub guides_shown: bool,
+    /// Slots and marks the user locked.
+    pub locked: BTreeSet<(Side, ItemId)>,
     /// The job was opened read-only.
     pub read_only: bool,
 }
@@ -216,6 +219,7 @@ impl Fixture {
             push: false,
             marks_shown: true,
             guides_shown: true,
+            locked: BTreeSet::new(),
             read_only: false,
         }
     }
@@ -239,6 +243,7 @@ impl Fixture {
             push_neighbours: self.push,
             marks_shown: self.marks_shown,
             guides_shown: self.guides_shown,
+            locked: &self.locked,
             read_only: self.read_only,
         }
     }

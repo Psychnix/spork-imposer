@@ -2181,6 +2181,9 @@ fn slice_data(job: &Job, slice: &Slice) -> Result<SliceData, SessionError> {
                     .ok_or_else(|| CommandError::NotFound(format!("layout {id}")))?,
             ),
         },
+        Slice::Layouts => SliceData::Layouts {
+            layouts: job.layouts.iter().map(|l| l.id).collect(),
+        },
         _ => unreachable!("engine slices and the history are answered by the session"),
     })
 }

@@ -3331,6 +3331,29 @@
         "params": {
           "doc": 1,
           "slice": {
+            "kind": "layouts"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "layouts",
+            "layouts": [
+              "00000000-0000-0000-0000-000000000064"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
             "kind": "issues"
           }
         }

@@ -164,3 +164,119 @@ panel-preview-box-content = Inhaltsbereich
 panel-preview-box-size = { $box }: { $size }
 panel-preview-box-not-set = Die Datei legt diese Box nicht fest.
 panel-preview-open-inspector = Doppelklick: Seitenrahmen im Inspector
+
+# Bogenleiste (Spec panels-core.md 4)
+panel-sheets-filter-all = Alle
+panel-sheets-filter-findings = Mit Prüfmeldungen
+panel-sheets-group-layout = Nach Layout
+panel-sheets-group-part = Nach Teil
+panel-sheets-group-none = Ohne Gruppen
+panel-sheets-size-small = S
+panel-sheets-size-medium = M
+panel-sheets-size-large = L
+panel-sheets-list = Bögen
+panel-sheets-jump = Bogennummer
+panel-sheets-of-total = von { $total }
+panel-sheets-previous = Vorheriger Bogen
+panel-sheets-next = Nächster Bogen
+panel-sheets-group-header = { $name } · { $count ->
+    [one] ein Bogen
+   *[other] { $count } Bögen
+}
+panel-sheets-group-unnamed = Bögen
+panel-sheets-number = Bogen { $number }
+panel-sheets-copies = × { $count }
+panel-sheets-variable = variabel
+panel-sheets-same-form = gleiche Form
+panel-sheets-name = Bogen { $number } von { $total }
+panel-sheets-name-copies = { $count } Exemplare
+panel-sheets-name-errors = { $count ->
+    [one] ein Fehler
+   *[other] { $count } Fehler
+}
+panel-sheets-name-warnings = { $count ->
+    [one] eine Warnung
+   *[other] { $count } Warnungen
+}
+panel-sheets-name-info = { $count ->
+    [one] ein Hinweis
+   *[other] { $count } Hinweise
+}
+panel-sheets-empty = Noch keine Bögen. Layout anlegen oder Layout-Vorschläge holen.
+panel-sheets-empty-filter = Keine Bögen mit Prüfmeldungen.
+panel-sheets-menu-export = Nur diese Bögen ausgeben
+panel-sheets-export-later = Die Ausgabe einer Auswahl von Bögen kommt mit dem Ausgabe-Panel.
+panel-sheets-stale = Wird aktualisiert …
+
+# Struktur
+panel-structure-loading = Lädt …
+panel-structure-empty = Noch keine Teile und Layouts.
+panel-structure-list = Struktur des Auftrags
+panel-structure-job = Auftrag { $name }
+panel-structure-product = Produkt { $name }
+panel-structure-part = { $name } · { $pages ->
+    [one] 1 Seite
+   *[other] { $pages } Seiten
+}
+panel-structure-shared = Layouts für mehrere Teile
+panel-structure-layout = Layout { $name }
+panel-structure-sheet = Bogen { $number } · { $style }
+panel-structure-style-simplex = Einseitig
+panel-structure-style-work-and-back = Schön- und Widerdruck
+panel-structure-style-work-and-turn = Umschlagen
+panel-structure-style-work-and-tumble = Umstülpen
+panel-structure-style-perfecting = Perfektor
+panel-structure-style-work-and-twist = Umschlagen mit Drehen
+panel-structure-side-front = Vorderseite
+panel-structure-side-back = Rückseite
+panel-structure-slot = Nutzen { $number } · Seite { $page }
+panel-structure-slot-empty = Nutzen { $number } · leer
+panel-structure-marks = Marken
+panel-structure-mark = { $name } · { $kind }
+panel-structure-mark-library = Marke { $number } · aus der Bibliothek
+panel-structure-name-place = { $side } von Bogen { $sheet }
+panel-structure-name-slot = Nutzen { $number }, Seite { $page }, { $place }
+panel-structure-name-slot-empty = Nutzen { $number }, leer, { $place }
+panel-structure-name-side = { $side } von Bogen { $sheet }
+panel-structure-state-locked = gesperrt
+panel-structure-state-hidden = ausgeblendet
+panel-structure-hide = Im Canvas ein- oder ausblenden
+panel-structure-lock = Im Canvas sperren oder entsperren
+panel-structure-menu-select = Auswählen
+panel-structure-menu-show = Anzeigen
+panel-structure-menu-hide = Ausblenden
+panel-structure-menu-show-item = Wieder einblenden
+panel-structure-menu-lock = Sperren
+panel-structure-menu-unlock = Entsperren
+panel-structure-menu-rename = Umbenennen
+
+panel-history-loading = Lädt …
+panel-history-list = Verlauf des Auftrags
+panel-history-name = Schritt { $number } von { $total }: { $text }
+panel-history-state-current = aktuell
+panel-history-state-undone = rückgängig gemacht
+panel-history-dropped = { $count ->
+    [one] 1 älterer Schritt verworfen
+   *[other] { $count } ältere Schritte verworfen
+}
+panel-history-dropped-link = Verlauf begrenzen
+panel-history-locked = Solange eine Eingabe läuft, ist der Verlauf gesperrt.
+panel-history-values = Werte des letzten Schritts
+panel-history-values-stale = Der Verlauf wird neu geladen.
+panel-history-field-trim-head = Kopfbeschnitt
+panel-history-field-trim-foot = Fußbeschnitt
+panel-history-field-trim-face = Seitenbeschnitt
+panel-history-field-spine = Bundsteg
+panel-history-field-milling = Fräsrand
+panel-history-field-lip = Vorfalz
+panel-history-field-cut-gutter-h = Schnittsteg waagerecht
+panel-history-field-cut-gutter-v = Schnittsteg senkrecht
+panel-history-field-gripper = Greiferrand
+panel-history-field-name = Name
+panel-history-field-job-name = Auftragsname
+panel-history-field-scale = Skalierung
+panel-history-field-to = Zielposition
+panel-history-field-offset-x = Versatz waagerecht
+panel-history-field-offset-y = Versatz senkrecht
+panel-history-field-rotation = Drehung
+panel-history-field-hidden = Ausgeblendet

@@ -4,10 +4,12 @@
 //! input that moves it (spec `canvas.md` 1 and 2). Header, rulers and navigator are drawn around
 //! it by the caller; gestures on the sheet belong to the tools (M8f).
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use egui::{Align2, FontId, Pos2, Sense, Ui};
 use spork_canvas::gesture::Hint;
+use spork_canvas::hit::ItemId;
 use spork_canvas::{Arrangement, Panel, ScreenPoint, ScreenSize, SideMode, Viewport, ruler};
 use spork_geom::{DecimalStyle, Point, Rect, Side};
 use spork_model::Product;
@@ -19,6 +21,7 @@ use super::Canvas;
 use super::access;
 use super::colours::Colours;
 use super::drops;
+use super::flags::{Flag, Flags};
 use super::gestures::{self, Frame};
 use super::header::Asks;
 use super::interaction::{self, Grips};
@@ -59,6 +62,9 @@ impl std::fmt::Debug for Render {
     }
 }
 
+/// No slot or mark: what a side has that nothing is hidden on.
+static NO_ITEMS: BTreeSet<ItemId> = BTreeSet::new();
+
 /// What the surface reads of the application in a frame.
 #[allow(
     missing_debug_implementations,
@@ -81,6 +87,8 @@ pub struct Env<'a> {
     pub render: &'a Render,
     /// Colours of the overlays.
     pub colours: &'a Colours,
+    /// The slots and marks the user hid or locked (structure panel).
+    pub flags: &'a Flags,
     /// What the context menus read of the command system.
     pub commands: Commands<'a>,
 }
@@ -548,6 +556,12 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks) ->
     let shown = pages::shown(&pages, &sides, &wanted, &drawings);
 
     let selection = selected_slots(env.view, &loaded);
+    let hidden = env.flags.by_side(
+        Flag::Hidden,
+        loaded.layout.id,
+        loaded.sheet.id.index,
+        canvas.scenes.all(),
+    );
     let unit = ruler::unit_of(env.settings.units);
     let mut overlays = canvas.view.overlays;
     if scheme.is_some() {
@@ -587,6 +601,7 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks) ->
                 names: &names,
                 shown: &shown[index],
                 selection: &selection,
+                hidden: hidden.get(&panel.side).unwrap_or(&NO_ITEMS),
             },
         );
     }
@@ -800,6 +815,7 @@ mod tests {
             settings: &settings,
             render: &render,
             colours: &colours,
+            flags: Flags::none(),
             commands: Commands {
                 facts: &facts,
                 keymap: &keymap,

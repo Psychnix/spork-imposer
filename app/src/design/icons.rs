@@ -55,8 +55,10 @@ pub enum Icon {
     Error,
     /// Check mark, "all well".
     Check,
-    /// Read-only.
+    /// Read-only, and the lock of an item of the structure.
     Lock,
+    /// The eye of an item of the structure: shown.
+    Eye,
     /// Search field.
     Search,
     /// Unsaved changes, and a state light.
@@ -75,7 +77,7 @@ pub enum Icon {
 
 impl Icon {
     /// Every icon, for the gallery and the tests.
-    pub const ALL: [Icon; 30] = [
+    pub const ALL: [Icon; 31] = [
         Icon::Minimize,
         Icon::Maximize,
         Icon::Restore,
@@ -99,6 +101,7 @@ impl Icon {
         Icon::Error,
         Icon::Check,
         Icon::Lock,
+        Icon::Eye,
         Icon::Search,
         Icon::Dot,
         Icon::Pencil,
@@ -269,6 +272,22 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, colour: Color32) {
                 ],
                 false,
             );
+        }
+        Icon::Eye => {
+            poly(
+                &[
+                    (0.08, 0.5),
+                    (0.3, 0.3),
+                    (0.5, 0.24),
+                    (0.7, 0.3),
+                    (0.92, 0.5),
+                    (0.7, 0.7),
+                    (0.5, 0.76),
+                    (0.3, 0.7),
+                ],
+                true,
+            );
+            circle((0.5, 0.5), 0.12);
         }
         Icon::Search => {
             circle((0.43, 0.43), 0.27);

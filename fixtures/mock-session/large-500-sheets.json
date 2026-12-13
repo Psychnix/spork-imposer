@@ -1,6 +1,6 @@
 {
   "name": "large-500-sheets",
-  "description": "2000 Seiten fortlaufend 2 × 2 einseitig, 500 Bögen; nur Bogenliste und drei Bögen",
+  "description": "2000 Seiten fortlaufend 2 × 2 einseitig, 500 Bögen mit Meldungen auf den Bögen 3, 217 und 497; nur Bogenliste und drei Bögen",
   "exchanges": [
     {
       "request": {
@@ -3781,6 +3781,29 @@
         "params": {
           "doc": 1,
           "slice": {
+            "kind": "layouts"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "layouts",
+            "layouts": [
+              "00000000-0000-0000-0000-000000000064"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
             "kind": "issues"
           }
         }
@@ -3798,6 +3821,42 @@
                 "location": {
                   "kind": "layout",
                   "id": "00000000-0000-0000-0000-000000000064"
+                }
+              },
+              {
+                "severity": "warning",
+                "code": "W_MARK_CLIPPED",
+                "args": {
+                  "mark": "mock.flagged-sheet"
+                },
+                "location": {
+                  "kind": "sheet",
+                  "layout": "00000000-0000-0000-0000-000000000064",
+                  "index": 2
+                }
+              },
+              {
+                "severity": "warning",
+                "code": "W_MARK_CLIPPED",
+                "args": {
+                  "mark": "mock.flagged-sheet"
+                },
+                "location": {
+                  "kind": "sheet",
+                  "layout": "00000000-0000-0000-0000-000000000064",
+                  "index": 216
+                }
+              },
+              {
+                "severity": "warning",
+                "code": "W_MARK_CLIPPED",
+                "args": {
+                  "mark": "mock.flagged-sheet"
+                },
+                "location": {
+                  "kind": "sheet",
+                  "layout": "00000000-0000-0000-0000-000000000064",
+                  "index": 496
                 }
               }
             ]
@@ -3896,7 +3955,7 @@
                 "variable": false,
                 "issues": [
                   0,
-                  0,
+                  1,
                   0
                 ]
               },
@@ -9460,7 +9519,7 @@
                 "variable": false,
                 "issues": [
                   0,
-                  0,
+                  1,
                   0
                 ]
               },
@@ -16740,7 +16799,7 @@
                 "variable": false,
                 "issues": [
                   0,
-                  0,
+                  1,
                   0
                 ]
               },

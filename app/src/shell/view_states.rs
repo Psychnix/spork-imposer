@@ -20,6 +20,7 @@ use spork_session::{DocId, DocumentInfo};
 
 use super::windows::Key;
 use crate::canvas::Canvas;
+use crate::canvas::flags::{Edit, Flags};
 use crate::canvas::saved::Saved;
 use crate::workspaces::store::write_atomic;
 
@@ -30,6 +31,8 @@ pub const FOLDER: &str = "workspace-state";
 const VERSION: u64 = 1;
 /// The key of the canvas windows in the file.
 const CANVAS: &str = "canvas";
+/// The key of what the structure panel hid and locked (spec `ui/panels-core` 6.4).
+const STRUCTURE: &str = "structure";
 
 /// The canvas of each window and document: the main window has the key `None`.
 pub type Canvases = HashMap<(Option<Key>, DocId), Canvas>;
@@ -52,8 +55,11 @@ pub struct ViewStates {
     jobs: BTreeMap<DocId, JobId>,
     /// The files that were read, by document.
     files: BTreeMap<DocId, Map<String, Value>>,
-    /// The documents whose file holds what a closed window showed and that is not written yet.
+    /// The documents whose file holds what a closed window showed, or whose hidden and locked
+    /// items changed, and that is not written yet.
     kept: BTreeSet<DocId>,
+    /// What the user hid and locked, by document.
+    flags: BTreeMap<DocId, Flags>,
 }
 
 impl ViewStates {
@@ -81,9 +87,42 @@ impl ViewStates {
             self.jobs.remove(&doc);
             self.files.remove(&doc);
             self.kept.remove(&doc);
+            self.flags.remove(&doc);
         }
         for info in documents {
-            self.jobs.insert(info.doc, info.job_id);
+            if self.jobs.insert(info.doc, info.job_id).is_none() {
+                self.load_flags(info.doc);
+            }
+        }
+    }
+
+    /// What the user hid and locked in `doc`; nothing for a document that is not known.
+    #[must_use]
+    pub fn flags(&self, doc: Option<DocId>) -> &Flags {
+        doc.and_then(|doc| self.flags.get(&doc))
+            .unwrap_or_else(|| Flags::none())
+    }
+
+    /// Hides, shows, locks or unlocks an item (the structure panel asked for it). The file is
+    /// written when the document closes and when the program ends, as the windows are.
+    pub fn edit(&mut self, edit: &Edit) {
+        let flags = self.flags.entry(edit.doc).or_default();
+        if flags.set(edit.flag, edit.item.clone(), edit.on) {
+            self.kept.insert(edit.doc);
+        }
+    }
+
+    /// Reads the hidden and locked items a file kept; what cannot be read counts as nothing.
+    fn load_flags(&mut self, doc: DocId) {
+        let Some(value) = self.file(doc).and_then(|file| file.get(STRUCTURE)).cloned() else {
+            return;
+        };
+        match serde_json::from_value::<Flags>(value) {
+            Ok(flags) if !flags.is_empty() => {
+                self.flags.insert(doc, flags);
+            }
+            Ok(_) => {}
+            Err(error) => tracing::warn!("workspace-state: {STRUCTURE} is not valid: {error}"),
         }
     }
 
@@ -177,6 +216,7 @@ impl ViewStates {
         let Some(job) = self.jobs.get(&doc).copied() else {
             return;
         };
+        let flags = self.flags.get(&doc).cloned();
         let Some(file) = self.file(doc) else { return };
         file.insert("version".to_owned(), VERSION.into());
         let mut kept = match file.remove(CANVAS) {
@@ -189,6 +229,16 @@ impl ViewStates {
             }
         }
         file.insert(CANVAS.to_owned(), Value::Object(kept));
+        match flags.filter(|flags| !flags.is_empty()) {
+            Some(flags) => {
+                if let Ok(value) = serde_json::to_value(flags) {
+                    file.insert(STRUCTURE.to_owned(), value);
+                }
+            }
+            None => {
+                file.remove(STRUCTURE);
+            }
+        }
         let path = dir.join(format!("{job}.json"));
         let mut text = serde_json::to_string_pretty(&Value::Object(file.clone()))
             .unwrap_or_else(|_| "{}".to_owned());

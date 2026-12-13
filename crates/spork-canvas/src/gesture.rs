@@ -322,6 +322,10 @@ pub struct Context<'a> {
     pub marks_shown: bool,
     /// The guides are drawn; the same holds for them.
     pub guides_shown: bool,
+    /// Slots and marks the user locked (spec `ui/panels-core` 6.4), by side: a locked item is not
+    /// hit, so the press goes to what lies under it, and it shows no grips. The marks are the
+    /// indices in `surface.marks` of the side.
+    pub locked: &'a BTreeSet<(Side, ItemId)>,
     /// The job was opened read-only: selecting, panning and measuring work, everything that
     /// would change the job answers with [`Hint::ReadOnly`] and sends nothing.
     pub read_only: bool,
@@ -427,13 +431,23 @@ impl Context<'_> {
 
     /// Options for finding what lies under a point that nothing is pressed on (a drop, the end of
     /// a swap): what is not drawn cannot be touched, so a hidden mark or guide leaves the slot
-    /// under it to the lookup.
-    pub(crate) fn drawn_hit_options(&self) -> HitOptions {
+    /// under it to the lookup, and a locked slot of `side` cannot be hit either.
+    pub(crate) fn drawn_hit_options(&self, side: Side) -> HitOptions {
         HitOptions {
+            locked: self.locked_items(side),
             marks: self.marks_shown,
             guides: self.guides_shown,
             ..HitOptions::at_zoom(self.viewport.zoom)
         }
+    }
+
+    /// The locked items of `side`.
+    fn locked_items(&self, side: Side) -> BTreeSet<ItemId> {
+        self.locked
+            .iter()
+            .filter(|(s, _)| *s == side)
+            .map(|(_, item)| *item)
+            .collect()
     }
 
     pub(crate) fn hit_options(&self, side: Side) -> HitOptions {
@@ -455,7 +469,7 @@ impl Context<'_> {
                 .filter(|(_, g)| g.locked)
                 .map(|(i, _)| i)
                 .collect(),
-            locked: BTreeSet::new(),
+            locked: self.locked_items(side),
             marks: self.marks_shown,
             guides: self.guides_shown,
         }
@@ -624,6 +638,8 @@ enum Drag {
         gap: (f64, f64),
         /// Whether the slots in the way are pushed.
         push: bool,
+        /// The locked slots that are not dragged: they stay and are never pushed.
+        locked: Vec<SlotKey>,
         /// Ids of the copies when `Alt` dragged them off; empty for a plain move.
         copies: Vec<SlotId>,
     },
@@ -974,6 +990,9 @@ impl Gesture {
                     };
                 }
                 keys.retain(|k| scene.slot(*k).is_some());
+                // The selection may name a slot the user locked (made in the Structure panel or
+                // with the keyboard): locked slots are not dragged along.
+                keys.retain(|k| !ctx.locked.contains(&(panel.side, ItemId::Slot(*k))));
                 if ctx.is_manual() {
                     // The turned half of a doubled form is generated from the slots of the work
                     // half: its slots have no definition of their own to move or to copy.
@@ -1003,6 +1022,12 @@ impl Gesture {
                             ctx.layout.gutters.between_rows.to_pt(),
                         ),
                         push: ctx.push_neighbours && ctx.is_manual(),
+                        locked: scene
+                            .slots
+                            .iter()
+                            .map(|s| s.key)
+                            .filter(|k| ctx.locked.contains(&(panel.side, ItemId::Slot(*k))))
+                            .collect(),
                         copies: Vec::new(),
                         keys,
                         bounds,
@@ -1174,6 +1199,7 @@ impl Gesture {
                 trims,
                 gap,
                 push,
+                locked,
                 copies,
             } => {
                 let tol = ctx.snap.tolerance_px * ctx.px();
@@ -1218,6 +1244,7 @@ impl Gesture {
                             .map(|(k, _)| match (keys.contains(k), copies.is_empty()) {
                                 (true, true) => Role::Moving,
                                 (true, false) => Role::Fixed,
+                                (false, _) if locked.contains(k) => Role::Fixed,
                                 (false, _) => Role::Free,
                             })
                             .collect();
@@ -1733,7 +1760,7 @@ impl Gesture {
         let Some(scene) = ctx.scene(panel.side) else {
             return Vec::new();
         };
-        let Some(ItemId::Slot(slot)) = hit(scene, p, &ctx.drawn_hit_options()) else {
+        let Some(ItemId::Slot(slot)) = hit(scene, p, &ctx.drawn_hit_options(panel.side)) else {
             return Vec::new();
         };
         if matches!(
@@ -1745,7 +1772,8 @@ impl Gesture {
         if ctx.read_only {
             return vec![Effect::Hint(Hint::ReadOnly)];
         }
-        let selected = ctx.selected_slots(panel.side);
+        let mut selected = ctx.selected_slots(panel.side);
+        selected.retain(|k| !ctx.locked.contains(&(panel.side, ItemId::Slot(*k))));
         let targets = if selected.contains(&slot) {
             selected
         } else {
@@ -2360,7 +2388,7 @@ fn finish(
             );
             let slots = ctx
                 .scene(panel.side)
-                .map(|s| touched_slots(s, rect))
+                .map(|s| touched_slots(s, rect, &ctx.hit_options(panel.side).locked))
                 .unwrap_or_default();
             if !(slots.is_empty() && *mode != SelectMode::Replace) {
                 out.push(ctx.select(slots.into_iter().map(|k| ctx.slot_item(k)).collect(), *mode));
@@ -2379,7 +2407,7 @@ fn finish(
         }
         Drag::Swap { slot } => {
             if let Some(scene) = ctx.scene(panel.side)
-                && let Some(ItemId::Slot(b)) = hit(scene, end, &ctx.drawn_hit_options())
+                && let Some(ItemId::Slot(b)) = hit(scene, end, &ctx.drawn_hit_options(panel.side))
                 && b != *slot
             {
                 if matches!(

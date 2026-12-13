@@ -8,7 +8,7 @@
 //! hint). Requests that open or change a transaction are sent so that a refusal comes back to
 //! the gesture (`stale`, `tx-open`, an invalid value): [`Refusals`] is the way back.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use egui::{CursorIcon, Event, PointerButton, Pos2, Rect, Ui};
@@ -29,6 +29,7 @@ use spork_session::defaults;
 use spork_session::{DocId, Request, RpcError, Slice, SliceData, Tool};
 
 use super::Canvas;
+use super::flags::Flag;
 use super::header::Asks;
 use super::scenes::Loaded;
 use super::surface::{Env, selected_slots};
@@ -899,6 +900,19 @@ pub(super) fn step(f: &Frame<'_>, canvas: &mut Canvas, viewport: &mut Viewport, 
         _ => f.env.settings.units,
     };
     let pending = std::mem::take(&mut canvas.pending);
+    // What the user locked is not hit (spec `ui/panels-core` 6.4).
+    let locked: BTreeSet<(Side, ItemId)> = f
+        .env
+        .flags
+        .by_side(
+            Flag::Locked,
+            f.loaded.layout.id,
+            f.loaded.sheet.id.index,
+            canvas.scenes.all(),
+        )
+        .into_iter()
+        .flat_map(|(side, items)| items.into_iter().map(move |item| (side, item)))
+        .collect();
     let ctx = Context {
         doc: f.env.doc,
         revision: f.loaded.revision(),
@@ -917,6 +931,7 @@ pub(super) fn step(f: &Frame<'_>, canvas: &mut Canvas, viewport: &mut Viewport, 
         push_neighbours: canvas.view.push_neighbours,
         marks_shown: canvas.view.overlays.contains(Overlay::Marks),
         guides_shown: canvas.view.overlays.contains(Overlay::Guides),
+        locked: &locked,
         read_only: f.env.read_only(),
     };
     // The dimensions lie over the sheet: they take the presses on their labels and, while one is

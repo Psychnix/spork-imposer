@@ -9,6 +9,7 @@ use spork_session::DocId;
 
 use super::Canvas;
 use super::colours::Colours;
+use super::flags::Flags;
 use super::header::{self, Asks};
 use super::surface::{self, Commands, Env, Render, Status};
 use crate::commands::Facts;
@@ -35,6 +36,8 @@ pub struct Host<'a> {
     pub render: &'a Render,
     /// Colours of the overlays.
     pub colours: &'a Colours,
+    /// The slots and marks of the active document that are hidden or locked.
+    pub flags: &'a Flags,
     /// What decides which commands are available (the context menus show only those).
     pub facts: &'a Facts,
     /// The keys of the commands, shown in the context menus.
@@ -67,6 +70,7 @@ impl Host<'_> {
             settings: &self.state.settings,
             render: self.render,
             colours: self.colours,
+            flags: self.flags,
             commands: Commands {
                 facts: self.facts,
                 keymap: self.keymap,

@@ -6,6 +6,8 @@ mod support;
 
 use spork_canvas::Scene;
 use spork_canvas::gutter::{Grab, gutter_target};
+use std::collections::BTreeSet;
+
 use spork_canvas::hit::{Handle, HitOptions, ItemId, ROTATE_LIFT_PX, hit, touched_slots};
 use spork_canvas::scene::{EdgeRole, GuideView, MarkView};
 use spork_canvas::snap::{
@@ -245,8 +247,18 @@ fn rubber_band_selects_touched_slots() {
     let scene = front_scene(&grid_2x2());
     let a = scene.slots[0].trim;
     let band = Rect::new(a.x0 + 1.0, a.y0 + 1.0, a.x0 + 2.0, a.y0 + 2.0);
-    assert_eq!(touched_slots(&scene, band), vec![scene.slots[0].key]);
-    assert_eq!(touched_slots(&scene, scene.paper).len(), 4);
+    assert_eq!(
+        touched_slots(&scene, band, &BTreeSet::new()),
+        vec![scene.slots[0].key]
+    );
+    assert_eq!(
+        touched_slots(&scene, scene.paper, &BTreeSet::new()).len(),
+        4
+    );
+    // A locked slot is not touched by the band, as it is not hit.
+    let locked = BTreeSet::from([ItemId::Slot(scene.slots[0].key)]);
+    assert_eq!(touched_slots(&scene, scene.paper, &locked).len(), 3);
+    assert!(touched_slots(&scene, band, &locked).is_empty());
 }
 
 // --- 5. Gutters ------------------------------------------------------------------------------
@@ -320,7 +332,7 @@ fn an_absolute_width_writes_the_fields_of_every_gutter_row() {
     for t in [grid_2x2(), sig_16()] {
         let scene = front_scene(&t);
         let layout = &t.job.layouts[0];
-        let mut rows = std::collections::BTreeSet::new();
+        let mut rows = BTreeSet::new();
         for g in &scene.gutters {
             let Some(target) = gutter_target(layout, Binding::None, g, &scene.slots) else {
                 continue;

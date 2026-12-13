@@ -505,7 +505,7 @@ Reine Funktionen in `spork_session::defaults`, ohne Zufall und Systemzeit:
 Baum des Auftrags; barrierefreie Alternative zum Canvas, Auswahl synchron mit Canvas und Inspector.
 
 ### 6.2 Daten
-`products`, `layout { id }` je Layout, `imposed`, `sheet { layout, index }` nur für aufgeklappte Bogenseiten; Auswahl und aktiver Bogen; Sichtbarkeit und Sperre aus dem App-Zustand (6.4).
+`products`, `layouts` (die Layouts des Auftrags, auch die ohne Bogen), `layout { id }` je Layout, `imposed`, `sheet { layout, index }` nur für aufgeklappte Bogenseiten; Auswahl und aktiver Bogen; Sichtbarkeit und Sperre aus dem App-Zustand (6.4).
 
 ### 6.3 Aufbau
 ```

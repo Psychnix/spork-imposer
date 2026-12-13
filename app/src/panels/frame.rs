@@ -31,6 +31,7 @@ use crate::canvas::Render;
 use crate::render::service::{
     Drawing, Frame, Limits, PageInfo, Region, Status, TileService, Visible,
 };
+use crate::session::{SliceState, SliceStore};
 
 /// Memory for the textures of the thumbnails, in megabytes.
 const THUMB_RAM_MB: usize = 96;
@@ -97,6 +98,34 @@ pub fn take_wanted(ctx: &Context, doc: DocId) -> Vec<Slice> {
     let id = wanted_id(doc);
     ctx.data_mut(|data| data.remove_temp::<Vec<Slice>>(id))
         .unwrap_or_default()
+}
+
+/// The slices of `slices` to ask for in this frame: every one the store has (asking for it again
+/// costs nothing), and at most `limit` of those that need a request (not there yet, or out of date
+/// and not under way), in the given order. What is left over comes in a later frame, when the
+/// ones before it are under way or have arrived, so that no slice stays without a request however
+/// many are wanted, and a window that shows many sheets does not ask for all of them at once.
+#[must_use]
+pub fn within_budget(
+    store: &SliceStore,
+    slices: impl IntoIterator<Item = Slice>,
+    limit: usize,
+) -> Vec<Slice> {
+    let mut budget = limit;
+    let mut asked = Vec::new();
+    for slice in slices {
+        let needs_a_request = store
+            .get(&slice)
+            .is_none_or(|e| e.state == SliceState::Stale && !e.in_flight());
+        if needs_a_request {
+            if budget == 0 {
+                continue;
+            }
+            budget -= 1;
+        }
+        asked.push(slice);
+    }
+    asked
 }
 
 /// Starts a drag of `payload` that the canvas takes over when it is dropped on a slot.
@@ -411,5 +440,49 @@ mod tests {
         );
         assert_eq!(source_of_issue(&field(EntityPath::Page { id: page })), None);
         assert_eq!(source_of_issue(&IssueLoc::Job), None);
+    }
+
+    fn sheet(index: u32) -> Slice {
+        Slice::Sheet {
+            layout: spork_model::LayoutId::from(uuid::Uuid::from_u128(1)),
+            index,
+        }
+    }
+
+    #[test]
+    fn wanted_slices_beyond_the_limit_are_asked_for_when_the_first_ones_are_under_way() {
+        let wanted: Vec<Slice> = (0..40).map(sheet).collect();
+        let mut store = SliceStore::new();
+        // The first frame asks for the first four of them only.
+        let first = within_budget(&store, wanted.clone(), 4);
+        assert_eq!(first, wanted[..4].to_vec());
+        for slice in &first {
+            store.want(slice, std::time::Instant::now());
+        }
+        // The next frame skips the four under way and takes the next four, and so on: no slice
+        // stays without a request, however many are wanted.
+        let mut seen = first;
+        for _ in 0..9 {
+            for slice in within_budget(&store, wanted.clone(), 4) {
+                if !seen.contains(&slice) {
+                    store.want(&slice, std::time::Instant::now());
+                    seen.push(slice);
+                }
+            }
+        }
+        assert_eq!(seen.len(), 40);
+    }
+
+    #[test]
+    fn a_loaded_slice_beyond_the_limit_is_still_wanted_and_does_not_use_up_the_budget() {
+        let wanted: Vec<Slice> = (0..6).map(sheet).collect();
+        let mut store = SliceStore::new();
+        // The first three are loaded; the limit is one request.
+        for slice in &wanted[..3] {
+            store.want(slice, std::time::Instant::now());
+            store.apply(slice, Ok((1, SliceData::Issues { issues: Vec::new() })));
+        }
+        let asked = within_budget(&store, wanted.clone(), 1);
+        assert_eq!(asked, wanted[..4].to_vec());
     }
 }

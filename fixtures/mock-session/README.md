@@ -17,7 +17,7 @@ Der Test `crates/spork-session/tests/mock_recordings.rs` baut die Aufträge, öf
 - **Pfade:** Aufnahmen enthalten keine Pfade dieses Rechners. Die Ordner der Testläufe (temporäre Ordner, der Ordner `fixtures/`) werden vor dem Vergleich durch `/fixtures` ersetzt, zum Beispiel `/fixtures/mock-session/data/tickets.csv` und `/fixtures/papers/paper.coated-135.json`. Ausgaben der Export-Aufnahme laufen über feste, erfundene Pfade (`/export/…`); eine Attrappe der Worker schreibt nichts.
 - **Presets:** Die Aufträge nutzen eingebaute Bibliothekseinträge (Papiere, Pressen, Falzschema `fold.roll-6`, Markensätze). Nur Falzschemas für Signaturen und ein Testpapier sind im Auftrag eingebettet.
 - **Größe:** jede Datei unter 1 MB. `large-500-sheets` enthält die Bogenliste (500 Bögen), je 60 Seiten und drei Bögen, nicht den ganzen Auftrag.
-- **Basisablauf:** Jede Aufnahme beginnt mit `get_view`, `get_slice` für `meta`, `job`, `sources`, `pages {0, 1000}`, `products`, `issues`, `imposed`, `sheet` (erstes Layout, Bogen 0), `stats`, `signature_plan`, `cut_plans`, `gang_plans`, `history` und `get_settings`. Abweichungen stehen in der Tabelle.
+- **Basisablauf:** Jede Aufnahme beginnt mit `get_view`, `get_slice` für `meta`, `job`, `sources`, `pages {0, 1000}`, `products`, `layouts`, `issues`, `imposed`, `sheet` (erstes Layout, Bogen 0), `stats`, `signature_plan`, `cut_plans`, `gang_plans`, `history` und `get_settings`. Abweichungen stehen in der Tabelle.
 - **Datenquelle:** `data/tickets.csv` (20 erfundene Datensätze, Trennzeichen `;`) gehört zu `vdp-tickets`; sie ist eigenes Material ohne Fremdquelle.
 
 ## Aufnahmen
@@ -41,7 +41,7 @@ Der Test `crates/spork-session/tests/mock_recordings.rs` baut die Aufträge, öf
 | `vdp-tickets` | Nummerierte Eintrittskarten im Cut-and-Stack, Datenquelle mit 20 Datensätzen | `start_task open_data`; `records {0, 20}`; `imposed`; `issues` (die Meldung zur Datenquelle verschwindet) |
 | `spreads-split` | Vier Seiten, zwei davon Doppelseiten | `split_spreads` für zwei Seiten; `pages` erneut |
 | `issues` | Fehlende Quelle, RGB-Bild ohne Auflösung, niedrige effektive Auflösung, fehlender Beschnitt | `validate`; `issues`; `check_sources` (setzt den Status der Quellen als Verlaufsschritt); `locate_pages` für eine Seite mit Beschnittwarnung |
-| `large-500-sheets` | 2.000 Seiten, 2 × 2 einseitig, 500 Bögen | Basisablauf mit 60 Seiten und ohne `job`; `pages` ab 1000 und ab 1940; `sheet` 250 und 499 |
+| `large-500-sheets` | 2.000 Seiten, 2 × 2 einseitig, 500 Bögen; ein Markensatz mit einer Marke, die nur auf den Bögen 3, 217 und 497 gilt und außerhalb des druckbaren Bereichs liegt (je Bogen eine Warnung `W_MARK_CLIPPED` mit Ort `sheet`) | Basisablauf mit 60 Seiten und ohne `job`; `pages` ab 1000 und ab 1940; `sheet` 250 und 499 |
 | `duplex-registration` | Digitaler Duplexauftrag, Step-and-Repeat 3 × 3, Rückseite mit Passerkorrektur | `set_property /sheet/back_registration` |
 | `read-only` | Die Broschüre schreibgeschützt geöffnet | `list_documents` (`read_only`); `dispatch`, `undo` und `save` scheitern mit `read-only` |
 | `export` | Die Broschüre, Worker durch Attrappe ersetzt | `start_task export`, `export_data` (JDF), `export_proof` (Leseprobe), je mit `task_finished`; `list_tasks` |

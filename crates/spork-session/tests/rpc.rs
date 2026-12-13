@@ -596,6 +596,63 @@ fn the_view_follows_the_job() {
 }
 
 #[test]
+fn the_layouts_slice_names_every_layout_in_job_order_and_follows_what_comes_goes_or_moves() {
+    let t = cards();
+    let (mut s, doc) = open(&t);
+    let ids = |s: &mut Session| {
+        let Response::Slice {
+            data: SliceData::Layouts { layouts },
+            ..
+        } = s
+            .handle(Request::GetSlice {
+                doc,
+                slice: Slice::Layouts,
+            })
+            .unwrap()
+        else {
+            panic!("no layouts slice");
+        };
+        layouts
+    };
+    assert_eq!(ids(&mut s), vec![layout_id(0), layout_id(1)]);
+
+    // It is a slice of the job, not of the engine result: a layout that came out without a
+    // sheet is in it as well, and it is not a slice the engine answers.
+    assert!(!Slice::Layouts.is_imposed());
+
+    let changes_of = |s: &mut Session| {
+        s.take_events()
+            .into_iter()
+            .find_map(|event| match event {
+                Event::JobChanged { changes, .. } => Some(changes),
+                _ => None,
+            })
+            .expect("job_changed")
+    };
+    s.handle(dispatch(
+        doc,
+        Command::MoveLayout {
+            id: layout_id(1),
+            to: 0,
+        },
+    ))
+    .unwrap();
+    assert!(changes_of(&mut s).affects(&Slice::Layouts), "a move");
+    assert_eq!(ids(&mut s), vec![layout_id(1), layout_id(0)]);
+
+    s.handle(dispatch(doc, Command::RemoveLayout { id: layout_id(0) }))
+        .unwrap();
+    assert!(changes_of(&mut s).affects(&Slice::Layouts), "a removal");
+    assert_eq!(ids(&mut s), vec![layout_id(1)]);
+
+    s.handle(dispatch(doc, rename("Andere"))).unwrap();
+    assert!(
+        !changes_of(&mut s).affects(&Slice::Layouts),
+        "a rename of the job changes no layout"
+    );
+}
+
+#[test]
 fn new_requests_survive_json() {
     let doc = DocId(3);
     for request in [

@@ -434,7 +434,7 @@ pub fn mark_lines(f: &Facts<'_>, mark: &PlacedMark) -> Vec<Line> {
 }
 
 /// The Fluent id of a kind of mark.
-fn mark_kind_id(kind: &MarkKind) -> &'static str {
+pub(crate) fn mark_kind_id(kind: &MarkKind) -> &'static str {
     match kind {
         MarkKind::Crop { .. } => "mark-kind-crop",
         MarkKind::Bleed { .. } => "mark-kind-bleed",

@@ -93,6 +93,14 @@ pub enum Out {
     LoadAssets(AssetKind),
     /// Change the workspaces from the settings page (`shell.md` 4.3).
     Workspace(WorkspaceOp),
+    /// Hide, show, lock or unlock an item of a document (structure panel): the state of the app,
+    /// not a change of the job.
+    Flag(canvas::flags::Edit),
+    /// Open the settings page at a group (`history`, `shortcuts` …).
+    Settings(&'static str),
+    /// Remember what a command of the registry did to the document (the Verlauf panel changed
+    /// its parameters: the new step takes the place of the old one).
+    Remember(DocId, Box<dispatch::LastStep>),
     /// Use this keymap from now on. With `file` it is also written to `keymap.json` in the
     /// configuration folder (`shell.md` 8.2); the page puts `{ file }` into the settings.
     SetKeymap {
@@ -183,6 +191,11 @@ pub struct Env<'a> {
     pub render: &'a Render,
     /// The thumbnails of the panels.
     pub thumbs: &'a Thumbs,
+    /// What the user hid or locked in the active document.
+    pub flags: &'a canvas::flags::Flags,
+    /// The last command of the registry that changed the active document, with what it did
+    /// (the Verlauf panel offers its parameters again).
+    pub last_step: Option<&'a dispatch::LastStep>,
 }
 
 /// What the shell and the menu bar of the system exchange (the bar itself is outside the shell:
@@ -413,6 +426,8 @@ pub struct Shell {
     /// The tab of a window of its own that holds several panels.
     window_tab: HashMap<Key, usize>,
     focus: Focus,
+    /// The last command of the registry that changed a document, by document.
+    last_steps: HashMap<DocId, dispatch::LastStep>,
     /// The canvas of each window and document (spec `canvas.md` 12): the main window has the
     /// key `None`.
     canvases: Canvases,
@@ -484,6 +499,7 @@ impl Shell {
             second: Vec::new(),
             opened: HashMap::new(),
             window_tab: HashMap::new(),
+            last_steps: HashMap::new(),
             focus: Focus::Canvas,
             canvases: HashMap::new(),
             retired: Vec::new(),
@@ -703,6 +719,7 @@ impl Shell {
             colours: &self.colours,
             facts: &facts,
             keymap: &self.keymap,
+            flags: self.view_states.flags(doc),
             status: None,
             asks: canvas::Asks::default(),
         };
@@ -726,6 +743,8 @@ impl Shell {
                 hotfolder: self.hotfolder,
                 render: &self.render,
                 thumbs: &self.thumbs,
+                flags: self.view_states.flags(doc),
+                last_step: doc.and_then(|d| self.last_steps.get(&d)),
             };
             if self.native.on && self.native.focus.is_none() {
                 self.native.publish(titlebar::native_menus(&env));
@@ -789,7 +808,12 @@ impl Shell {
             self.connection.state(),
             self.active,
             WindowFacts {
-                tx_open: false,
+                // A gesture of the canvas holds a transaction open; what edits waits for it.
+                tx_open: self.active.is_some_and(|doc| {
+                    self.canvases
+                        .iter()
+                        .any(|((_, d), canvas)| *d == doc && canvas.gestures.in_transaction())
+                }),
                 // The search field of the palette is no text of the job: with it open in this
                 // window the commands of the palette stay as available as they are without it.
                 // The surface of a canvas takes no text: the keys of the commands go on working
@@ -1219,6 +1243,11 @@ impl Shell {
                 self.connection.send(Request::SetSettings { settings });
             }
             Out::Workspace(op) => self.workspace_op(op),
+            Out::Flag(edit) => self.view_states.edit(&edit),
+            Out::Settings(section) => self.effect(ctx, Effect::OpenSettings(Some(section))),
+            Out::Remember(doc, step) => {
+                self.last_steps.insert(doc, *step);
+            }
             Out::SetKeymap { keymap, file } => self.set_keymap(*keymap, file),
             Out::LoadAssets(kind) => {
                 if self.connection.state_mut().want_assets(kind) {
@@ -1393,14 +1422,28 @@ impl Shell {
             },
             workspaces: &entries,
         };
+        let selection = view_ctx.view.map(|v| v.selection.clone());
         match dispatch::run(call, &view_ctx, facts) {
             Ok(actions) => {
                 self.palette.note_run(call.to_text());
+                if let (Some(doc), Some(selection)) = (self.active, selection)
+                    && let Some(commands) = dispatch::step_commands(call, &selection)
+                {
+                    self.last_steps.insert(
+                        doc,
+                        dispatch::LastStep {
+                            call: call.clone(),
+                            selection,
+                            commands,
+                        },
+                    );
+                }
                 for action in actions {
                     match action {
                         dispatch::Action::Request(request) => {
                             self.connection.send(*request);
                         }
+                        dispatch::Action::Chain(requests) => self.send_chain(requests),
                         dispatch::Action::Effect(effect) => self.effect(ctx, effect),
                     }
                 }
@@ -1426,6 +1469,12 @@ impl Shell {
                 }
             }
             Effect::Panel(panel) => self.show_panel(ctx, panel),
+            Effect::LastStepValues => {
+                self.show_panel(ctx, PanelId::History);
+                // The first value takes the keyboard, not the tab of the panel.
+                self.pending_focus = None;
+                crate::panels::history::focus_values(ctx);
+            }
             Effect::Canvas(change) => {
                 if let Some(doc) = self.active {
                     self.canvas_of(doc).apply(change);
@@ -1931,6 +1980,8 @@ mod drop_tests;
 #[cfg(test)]
 mod gesture_tests;
 #[cfg(test)]
+mod history_panel_tests;
+#[cfg(test)]
 mod menu_tests;
 #[cfg(test)]
 mod pages_panel_tests;
@@ -1942,6 +1993,10 @@ mod read_only_tests;
 mod settings_tests;
 #[cfg(test)]
 mod state_tests;
+#[cfg(test)]
+mod strip_panel_tests;
+#[cfg(test)]
+mod structure_panel_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

@@ -145,6 +145,38 @@ fn a_click_selects_and_opens_no_transaction() {
 }
 
 #[test]
+fn a_locked_slot_takes_no_press_and_no_drag() {
+    let mut f = Fixture::new(grid_2x2());
+    let key = f.scene().slots[0].key;
+    f.locked.insert((Side::Front, ItemId::Slot(key)));
+    let mut g = Gesture::new();
+    let out = drag(&f, &mut g, slot_centre(&f, 0), (80.0, 0.0), 4, CTRL);
+    let r = requests(&out);
+    assert!(
+        !r.iter()
+            .any(|r| matches!(r, Request::BeginTx { .. } | Request::Dispatch { .. })),
+        "{r:?}"
+    );
+    // The press does not select the slot either: it found the paper under it.
+    assert!(
+        !r.iter().any(|r| matches!(
+            r,
+            Request::UpdateView {
+                change: ViewChange::Select { items, .. },
+                ..
+            } if items.iter().any(|i| matches!(i, SelectionItem::Slot { slot, .. } if *slot == key))
+        )),
+        "{r:?}"
+    );
+    // The same press on the slot next to it still moves that one.
+    let other = f.scene().slots[1].key;
+    let out = drag(&f, &mut g, slot_centre(&f, 1), (80.0, 0.0), 4, CTRL);
+    let moved = commands(&out);
+    assert!(!moved.is_empty());
+    assert_ne!(other, key);
+}
+
+#[test]
 fn a_drag_runs_in_one_transaction_with_absolute_values() {
     let f = Fixture::new(grid_2x2());
     let mut g = Gesture::new();
@@ -720,6 +752,28 @@ fn left(def: &SlotDef) -> f64 {
 }
 
 #[test]
+fn a_locked_slot_of_the_selection_stays_where_it_is_when_the_others_are_dragged() {
+    // The lock keeps the slot out of the hit test, but the selection (made in the Structure panel
+    // or with the keyboard) may still name it: dragging another selected slot moves only the
+    // slots that are not locked.
+    let mut f = manual(&[0, 2]);
+    f.locked.insert((Side::Front, ItemId::Slot(key(2))));
+    let Generator::Manual { slots: before } = f.job.job.layouts[0].generator.clone() else {
+        panic!("manual");
+    };
+    let at = centre_of(&f, 0);
+    let to = shifted(&f, at, mm(30.0), 0.0);
+    let mut g = Gesture::new();
+    let out = drag(&f, &mut g, at, (to.x - at.x, to.y - at.y), 5, CTRL);
+    let sent = commands(&out);
+    let list = slots_of(sent.last().expect("a command"));
+    assert_eq!(list.len(), 4);
+    assert!((left(&list[0]) - left(&before[0]) - mm(30.0)).abs() < 0.5);
+    assert_eq!(list[2], before[2], "the locked slot did not move");
+    assert_eq!(list[1], before[1]);
+}
+
+#[test]
 fn alt_drags_a_copy_of_the_selected_slots_and_selects_the_copies() {
     let f = manual(&[0, 2]);
     let before = f.job.job.layouts[0].generator.clone();
@@ -978,6 +1032,46 @@ fn the_option_pushes_the_slots_in_the_way_in_the_same_command() {
     let list = slots_of(commands(&out).last().expect("a command"));
     assert_eq!(list[1], before[1]);
     assert_eq!(list[2], before[2]);
+}
+
+#[test]
+fn a_locked_slot_in_the_way_is_not_pushed_and_does_not_push() {
+    // The lock keeps the slot where it is also when another one is dragged toward it with the
+    // option "push neighbours": the slot behind it is not reached through it either.
+    let mut f = manual(&[0]);
+    f.push = true;
+    f.locked.insert((Side::Front, ItemId::Slot(key(1))));
+    let Generator::Manual { slots: before } = f.job.job.layouts[0].generator.clone() else {
+        panic!("manual");
+    };
+    let at = centre_of(&f, 0);
+    let to = shifted(&f, at, mm(60.0), 0.0);
+    let out = drag(
+        &f,
+        &mut Gesture::new(),
+        at,
+        (to.x - at.x, to.y - at.y),
+        5,
+        CTRL,
+    );
+    let list = slots_of(commands(&out).last().expect("a command"));
+    assert!((left(&list[0]) - left(&before[0]) - mm(60.0)).abs() < 0.5);
+    assert_eq!(list[1], before[1], "the locked slot stays");
+    // Only the chain through the locked slot would reach the one behind it.
+    assert_eq!(list[2], before[2], "nothing reaches the slot behind it");
+    // Unlocked, the same drag pushes both.
+    f.locked.clear();
+    let out = drag(
+        &f,
+        &mut Gesture::new(),
+        at,
+        (to.x - at.x, to.y - at.y),
+        5,
+        CTRL,
+    );
+    let list = slots_of(commands(&out).last().expect("a command"));
+    assert_ne!(list[1], before[1]);
+    assert_ne!(list[2], before[2]);
 }
 
 #[test]

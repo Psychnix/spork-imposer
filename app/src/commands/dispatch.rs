@@ -9,9 +9,11 @@
 //! that is not available runs nothing.
 
 use spork_geom::Side;
+use spork_model::job::ScaleMode;
+use spork_model::{EntityPath, PropertyPath};
 use spork_session::{
-    DocId, Request, RulerBox, RulerCorner, RulerOrigin, SelectMode, SelectScope, Settings, Similar,
-    Theme, Tool, Units, ViewChange, ViewState,
+    Command, DocId, Request, RulerBox, RulerCorner, RulerOrigin, SelectMode, SelectScope,
+    SelectionItem, Settings, Similar, Theme, Tool, Units, ViewChange, ViewState,
 };
 
 use super::condition::Facts;
@@ -64,6 +66,8 @@ pub enum Effect {
     Workspace(String),
     /// Show a panel: open it, or when it is open already, give it the focus.
     Panel(PanelId),
+    /// Show the Verlauf panel and put the keyboard on the first value of the last step.
+    LastStepValues,
     /// Hide or show the docks (`shell.md` 4.4).
     FocusMode,
     /// Ask for the name of a new workspace made from the layout on the screen.
@@ -89,6 +93,10 @@ pub enum Effect {
 pub enum Action {
     /// A request to the session.
     Request(Box<Request>),
+    /// Requests that belong together, the first of them a `begin_tx`: the others go out when the
+    /// session has accepted it (a refused begin must not let them change the job outside of the
+    /// transaction).
+    Chain(Vec<Request>),
     /// Something the shell does.
     Effect(Effect),
 }
@@ -97,6 +105,81 @@ impl Action {
     fn request(request: Request) -> Self {
         Action::Request(Box::new(request))
     }
+
+    /// The action that does `commands` as one step of the history: one command goes out alone,
+    /// several as a transaction.
+    fn commands(doc: DocId, mut commands: Vec<Command>) -> Self {
+        if commands.len() == 1 {
+            return Action::request(Request::Dispatch {
+                doc,
+                command: commands.remove(0),
+                if_revision: None,
+            });
+        }
+        let mut chain = vec![Request::BeginTx {
+            doc,
+            label: None,
+            if_revision: None,
+        }];
+        chain.extend(commands.into_iter().map(|command| Request::Dispatch {
+            doc,
+            command,
+            if_revision: None,
+        }));
+        chain.push(Request::CommitTx { doc });
+        Action::Chain(chain)
+    }
+}
+
+/// A command of the registry that was run and what it did to the job: the Verlauf panel offers
+/// its parameters again as long as it is the last step (`panels-core.md` 9.4).
+#[derive(Clone, Debug, PartialEq)]
+pub struct LastStep {
+    /// The call, with its arguments.
+    pub call: Invocation,
+    /// What it was done to.
+    pub selection: Vec<SelectionItem>,
+    /// The commands it made.
+    pub commands: Vec<Command>,
+}
+
+/// The commands a call of a registry command makes in the job, for the commands whose
+/// parameters can be changed after the fact. `None` when the command is not one of them, has
+/// nothing to do on `selection` or lacks a valid argument.
+#[must_use]
+pub fn step_commands(call: &Invocation, selection: &[SelectionItem]) -> Option<Vec<Command>> {
+    let scale = match call.id.as_str() {
+        "pages.scale.none" => ScaleMode::None,
+        "pages.scale.fit" => ScaleMode::Fit,
+        "pages.scale.fill" => ScaleMode::Fill,
+        "pages.scale.stretch" => ScaleMode::Stretch,
+        "pages.scale.percent" => {
+            let percent = call.num_arg("percent")?;
+            if !(1.0..=1000.0).contains(&percent) {
+                return None;
+            }
+            ScaleMode::Percent {
+                x: percent,
+                y: percent,
+            }
+        }
+        _ => return None,
+    };
+    let value = serde_json::to_value(scale).ok()?;
+    let commands: Vec<Command> = selection
+        .iter()
+        .filter_map(|item| match item {
+            SelectionItem::Page { id } => Some(Command::SetProperty {
+                path: PropertyPath {
+                    target: EntityPath::Page { id: *id },
+                    pointer: "/adjust/scale".to_owned(),
+                },
+                value: value.clone(),
+            }),
+            _ => None,
+        })
+        .collect();
+    (!commands.is_empty()).then_some(commands)
 }
 
 /// Why a call did nothing.
@@ -232,6 +315,12 @@ pub const IMPLEMENTED: &[&str] = &[
     "canvas.block.align.side_lay",
     "canvas.edit_value",
     "sheet.slots.swap",
+    "edit.last_step_values",
+    "pages.scale.none",
+    "pages.scale.fit",
+    "pages.scale.fill",
+    "pages.scale.stretch",
+    "pages.scale.percent",
 ];
 
 /// Whether this module does the command.
@@ -290,6 +379,7 @@ fn build(id: &str, call: &Invocation, ctx: &Ctx<'_>) -> Result<Vec<Action>, Refu
     match id {
         "edit.undo" => Ok(vec![Action::request(Request::Undo { doc: doc()? })]),
         "edit.redo" => Ok(vec![Action::request(Request::Redo { doc: doc()? })]),
+        "edit.last_step_values" => effect(Effect::LastStepValues),
         "edit.select_all" => view(ViewChange::SelectAll { scope }),
         "edit.select_none" => view(ViewChange::Select {
             items: Vec::new(),
@@ -405,6 +495,12 @@ fn build(id: &str, call: &Invocation, ctx: &Ctx<'_>) -> Result<Vec<Action>, Refu
             let origin = ruler_origin(&id["view.ruler_origin.".len()..])
                 .ok_or(Refusal::Arguments("cmd-why-arguments"))?;
             Ok(settings(&|s| s.ruler_origin = origin))
+        }
+        _ if id.starts_with("pages.scale.") => {
+            let selection = ctx.view.map_or(&[][..], |v| v.selection.as_slice());
+            let commands =
+                step_commands(call, selection).ok_or(Refusal::Arguments("cmd-why-arguments"))?;
+            Ok(vec![Action::commands(doc()?, commands)])
         }
         _ if id.starts_with("tool.") => {
             let tool = tool(&id["tool.".len()..]).ok_or(Refusal::Arguments("cmd-why-arguments"))?;
@@ -589,6 +685,7 @@ mod tests {
             .map(|a| match a {
                 Action::Request(r) => *r,
                 Action::Effect(e) => panic!("effect {e:?}"),
+                Action::Chain(c) => panic!("chain {c:?}"),
             })
             .collect()
     }
@@ -740,6 +837,122 @@ mod tests {
             requests(&Invocation::new("edit.redo"), &ctx, &everything()),
             [Request::Redo { doc: DocId(7) }]
         );
+    }
+
+    fn page(n: u128) -> spork_model::PageId {
+        spork_model::PageId(uuid::Uuid::from_u128(n))
+    }
+
+    fn pages(ids: &[u128]) -> ViewState {
+        ViewState {
+            selection: ids
+                .iter()
+                .map(|&id| SelectionItem::Page { id: page(id) })
+                .collect(),
+            ..view()
+        }
+    }
+
+    fn scale_of(command: &Command) -> (&EntityPath, &serde_json::Value) {
+        let Command::SetProperty { path, value } = command else {
+            panic!("{command:?}");
+        };
+        assert_eq!(path.pointer, "/adjust/scale");
+        (&path.target, value)
+    }
+
+    #[test]
+    fn scaling_one_page_sets_its_scale_and_several_pages_form_one_step() {
+        let settings = Settings::default();
+        let facts = Facts {
+            selection: Selection::with(&[(Kind::Page, 2)]),
+            ..everything()
+        };
+        let one = pages(&[4]);
+        let ctx = with(&settings, Some(&one));
+        let call = Invocation::with("pages.scale.percent", serde_json::json!({"percent": 80}));
+        let sent = requests(&call, &ctx, &facts);
+        let [
+            Request::Dispatch {
+                doc,
+                command,
+                if_revision: None,
+            },
+        ] = sent.as_slice()
+        else {
+            panic!("{sent:?}");
+        };
+        assert_eq!(*doc, DocId(7));
+        let (target, value) = scale_of(command);
+        assert_eq!(*target, EntityPath::Page { id: page(4) });
+        assert_eq!(
+            *value,
+            serde_json::json!({"kind": "percent", "x": 80.0, "y": 80.0})
+        );
+
+        let three = pages(&[4, 5, 6]);
+        let ctx = with(&settings, Some(&three));
+        let Ok(actions) = run(&Invocation::new("pages.scale.fit"), &ctx, &facts) else {
+            panic!("the command runs");
+        };
+        let [Action::Chain(chain)] = actions.as_slice() else {
+            panic!("{actions:?}");
+        };
+        assert!(matches!(
+            chain.first(),
+            Some(Request::BeginTx { label: None, .. })
+        ));
+        assert!(matches!(chain.last(), Some(Request::CommitTx { .. })));
+        let scaled: Vec<_> = chain
+            .iter()
+            .filter_map(|r| match r {
+                Request::Dispatch { command, .. } => Some(scale_of(command)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(scaled.len(), 3);
+        assert!(
+            scaled
+                .iter()
+                .all(|(_, v)| **v == serde_json::json!({"kind": "fit"}))
+        );
+    }
+
+    #[test]
+    fn the_scale_modes_and_the_percent_range_are_checked() {
+        let selection = pages(&[1]).selection;
+        let kind = |id: &str| {
+            let commands = step_commands(&Invocation::new(id), &selection)
+                .unwrap_or_else(|| panic!("{id} makes commands"));
+            scale_of(&commands[0]).1.clone()
+        };
+        assert_eq!(
+            kind("pages.scale.none"),
+            serde_json::json!({"kind": "none"})
+        );
+        assert_eq!(
+            kind("pages.scale.fill"),
+            serde_json::json!({"kind": "fill"})
+        );
+        assert_eq!(
+            kind("pages.scale.stretch"),
+            serde_json::json!({"kind": "stretch"})
+        );
+        let percent = |p: serde_json::Value| {
+            step_commands(
+                &Invocation::with("pages.scale.percent", serde_json::json!({"percent": p})),
+                &selection,
+            )
+        };
+        assert!(percent(serde_json::json!(1)).is_some());
+        assert!(percent(serde_json::json!(1000)).is_some());
+        assert!(percent(serde_json::json!(0.5)).is_none(), "below 1 %");
+        assert!(percent(serde_json::json!(1001)).is_none(), "above 1000 %");
+        assert!(step_commands(&Invocation::new("pages.scale.percent"), &selection).is_none());
+        assert!(step_commands(&Invocation::new("edit.undo"), &selection).is_none());
+        // Slots and other items are not pages: nothing to scale.
+        let slots = vec![SelectionItem::Layout { id: LAYOUT }];
+        assert!(step_commands(&Invocation::new("pages.scale.fit"), &slots).is_none());
     }
 
     #[test]
@@ -1045,9 +1258,15 @@ mod tests {
             selection: Selection::with(&[(Kind::Slot, 2)]),
             ..everything()
         };
+        let pages = Facts {
+            selection: Selection::with(&[(Kind::Page, 1)]),
+            ..everything()
+        };
         for spec in registry::all() {
             let facts = if spec.id == "sheet.slots.swap" {
                 &two
+            } else if spec.id.starts_with("pages.scale.") {
+                &pages
             } else {
                 &facts
             };

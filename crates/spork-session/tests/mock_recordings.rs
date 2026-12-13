@@ -44,7 +44,7 @@ use spork_model::layout::{
     GuideOrientation, NUpOrder, Pattern, SignaturePlan, SlotContent, SlotDef, SlotKey,
     SlotOverride, SlotRotation, Spacing, StackOrder, StripCellParams, WorkStyle,
 };
-use spork_model::library::{Coating, Paper, PaperThickness};
+use spork_model::library::{Coating, MarkSet, Paper, PaperThickness};
 use spork_model::marks::{
     Fold, FoldAxis, FoldDirection, FoldPart, FoldPosition, FoldScheme, MarkDefRef, MarkInstance,
 };
@@ -427,6 +427,7 @@ impl Rig {
                 count: pages,
             },
             Slice::Products,
+            Slice::Layouts,
             Slice::Issues,
             Slice::Imposed { layout: None },
         ]);
@@ -1733,9 +1734,43 @@ fn issues() {
     rig.finish();
 }
 
+/// The sheets of `large-500-sheets` the engine reports a finding on (positions from 1).
+const FLAGGED_SHEETS: [u32; 3] = [3, 217, 497];
+
+/// A mark set with one text mark that is shown on the sheets of [`FLAGGED_SHEETS`] only and lies
+/// outside the printable area there: the engine reports `W_MARK_CLIPPED` once for each of those
+/// sheets, located at the sheet (a finding of a mark set is located at the sheet it was found
+/// on, a finding of a mark of the layout at the mark).
+fn flagged_sheets_set() -> MarkSet {
+    let kind = json!({
+        "kind": "text", "template": "Hinweis", "font": "Inter", "size": "6pt",
+        "align": "left", "wrap": false, "fit": "none"
+    });
+    let mut def = printable_mark(
+        "mock.flagged-sheet",
+        "Hinweis auf einzelnen Bögen",
+        &kind,
+        "top_left",
+        ("-60mm", "2mm"),
+    );
+    let condition = FLAGGED_SHEETS
+        .iter()
+        .map(|n| format!("sheet.index == {n}"))
+        .collect::<Vec<_>>()
+        .join(" or ");
+    def["visibility"]["condition"] = json!(condition);
+    MarkSet {
+        id: AssetId::new("mock.flagged-sheets").expect("id"),
+        name: "Hinweise auf einzelnen Bögen".into(),
+        marks: vec![MarkDefRef::Inline {
+            def: Box::new(serde_json::from_value(def).expect("mark definition")),
+        }],
+    }
+}
+
 #[test]
 fn large_500_sheets() {
-    let t = named(
+    let mut t = named(
         TestJob::new(2000, A5, 3.0).layout(
             nup(2, 2, A5, DuplexMode::Off),
             SHEET,
@@ -1743,9 +1778,13 @@ fn large_500_sheets() {
         ),
         "Großer Auftrag, 500 Bögen",
     );
+    // Findings on three of the 500 sheets, for the sheet strip and the list of findings.
+    let set = flagged_sheets_set();
+    t.job.mark_sets.push(set.id.clone());
+    t.library.mark_sets.insert(set.id.clone(), set);
     let mut rig = rig(
         "large-500-sheets",
-        "2000 Seiten fortlaufend 2 × 2 einseitig, 500 Bögen; nur Bogenliste und drei Bögen",
+        "2000 Seiten fortlaufend 2 × 2 einseitig, 500 Bögen mit Meldungen auf den Bögen 3, 217 und 497; nur Bogenliste und drei Bögen",
         &t,
     );
     let (doc, l0) = (rig.doc, layout_id(0));

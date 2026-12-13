@@ -344,6 +344,8 @@ pub enum Slice {
         /// Layout.
         id: LayoutId,
     },
+    /// The ids of all layouts in job order, also those without a sheet.
+    Layouts,
     /// All findings (spec 5).
     Issues,
     /// The sheet list, of one layout or all.
@@ -455,6 +457,11 @@ pub enum SliceData {
     Layout {
         /// Layout.
         layout: Box<Layout>,
+    },
+    /// The layouts in job order.
+    Layouts {
+        /// Ids of the layouts.
+        layouts: Vec<LayoutId>,
     },
     /// All findings, sorted.
     Issues {

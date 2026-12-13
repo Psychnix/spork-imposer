@@ -190,10 +190,10 @@ fn click_at(h: &mut Harness<'static, Shell>, at: egui::Pos2, twice: bool) {
 fn the_overview_asks_only_for_the_sheets_on_the_screen() {
     let (mut h, probe) = rig_on(recording("large-500-sheets"), Lang::En, Settings::default());
     h.run_steps(6);
-    probe.clear();
     window(&mut h).view.mode = canvas::Mode::Overview;
     h.run_steps(8);
-    // The first rows of 500 sheets: a few sheets, nowhere near all of them.
+    // The first rows of 500 sheets: a few sheets, nowhere near all of them. The sheet strip of
+    // the workspace asks for the first sheets too, so the log is not cleared before this.
     let asked = sheets_asked(&probe);
     assert!(
         (1..=canvas::overview::MAX_CELLS).contains(&asked.len()),

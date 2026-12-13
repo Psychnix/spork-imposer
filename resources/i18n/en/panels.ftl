@@ -164,3 +164,119 @@ panel-preview-box-content = Content area
 panel-preview-box-size = { $box }: { $size }
 panel-preview-box-not-set = The file does not define this box.
 panel-preview-open-inspector = Double-click: page boxes in the Inspector
+
+# Sheet strip (spec panels-core.md 4)
+panel-sheets-filter-all = All
+panel-sheets-filter-findings = With findings
+panel-sheets-group-layout = By layout
+panel-sheets-group-part = By part
+panel-sheets-group-none = Not grouped
+panel-sheets-size-small = S
+panel-sheets-size-medium = M
+panel-sheets-size-large = L
+panel-sheets-list = Sheets
+panel-sheets-jump = Sheet number
+panel-sheets-of-total = of { $total }
+panel-sheets-previous = Previous sheet
+panel-sheets-next = Next sheet
+panel-sheets-group-header = { $name } · { $count ->
+    [one] one sheet
+   *[other] { $count } sheets
+}
+panel-sheets-group-unnamed = Sheets
+panel-sheets-number = Sheet { $number }
+panel-sheets-copies = × { $count }
+panel-sheets-variable = variable
+panel-sheets-same-form = same form
+panel-sheets-name = Sheet { $number } of { $total }
+panel-sheets-name-copies = { $count } copies
+panel-sheets-name-errors = { $count ->
+    [one] one error
+   *[other] { $count } errors
+}
+panel-sheets-name-warnings = { $count ->
+    [one] one warning
+   *[other] { $count } warnings
+}
+panel-sheets-name-info = { $count ->
+    [one] one note
+   *[other] { $count } notes
+}
+panel-sheets-empty = No sheets yet. Create a layout or get layout suggestions.
+panel-sheets-empty-filter = No sheets with findings.
+panel-sheets-menu-export = Output only these sheets
+panel-sheets-export-later = Outputting a selection of sheets comes with the output panel.
+panel-sheets-stale = Updating …
+
+# Structure
+panel-structure-loading = Loading …
+panel-structure-empty = No parts and layouts yet.
+panel-structure-list = Structure of the job
+panel-structure-job = Job { $name }
+panel-structure-product = Product { $name }
+panel-structure-part = { $name } · { $pages ->
+    [one] 1 page
+   *[other] { $pages } pages
+}
+panel-structure-shared = Layouts for several parts
+panel-structure-layout = Layout { $name }
+panel-structure-sheet = Sheet { $number } · { $style }
+panel-structure-style-simplex = Simplex
+panel-structure-style-work-and-back = Sheetwise
+panel-structure-style-work-and-turn = Work and turn
+panel-structure-style-work-and-tumble = Work and tumble
+panel-structure-style-perfecting = Perfecting
+panel-structure-style-work-and-twist = Work and twist
+panel-structure-side-front = Front
+panel-structure-side-back = Back
+panel-structure-slot = Slot { $number } · Page { $page }
+panel-structure-slot-empty = Slot { $number } · empty
+panel-structure-marks = Marks
+panel-structure-mark = { $name } · { $kind }
+panel-structure-mark-library = Mark { $number } · from the library
+panel-structure-name-place = { $side } of sheet { $sheet }
+panel-structure-name-slot = Slot { $number }, page { $page }, { $place }
+panel-structure-name-slot-empty = Slot { $number }, empty, { $place }
+panel-structure-name-side = { $side } of sheet { $sheet }
+panel-structure-state-locked = locked
+panel-structure-state-hidden = hidden
+panel-structure-hide = Show or hide on the canvas
+panel-structure-lock = Lock or unlock on the canvas
+panel-structure-menu-select = Select
+panel-structure-menu-show = Show
+panel-structure-menu-hide = Hide
+panel-structure-menu-show-item = Show again
+panel-structure-menu-lock = Lock
+panel-structure-menu-unlock = Unlock
+panel-structure-menu-rename = Rename
+
+panel-history-loading = Loading…
+panel-history-list = History of the job
+panel-history-name = Step { $number } of { $total }: { $text }
+panel-history-state-current = current
+panel-history-state-undone = undone
+panel-history-dropped = { $count ->
+    [one] 1 older step dropped
+   *[other] { $count } older steps dropped
+}
+panel-history-dropped-link = Limit the history
+panel-history-locked = The history is locked while an input is in progress.
+panel-history-values = Values of the last step
+panel-history-values-stale = The history is being reloaded.
+panel-history-field-trim-head = Head trim
+panel-history-field-trim-foot = Foot trim
+panel-history-field-trim-face = Face trim
+panel-history-field-spine = Spine gap
+panel-history-field-milling = Milling margin
+panel-history-field-lip = Lip
+panel-history-field-cut-gutter-h = Horizontal cut gutter
+panel-history-field-cut-gutter-v = Vertical cut gutter
+panel-history-field-gripper = Gripper margin
+panel-history-field-name = Name
+panel-history-field-job-name = Job name
+panel-history-field-scale = Scale
+panel-history-field-to = Target position
+panel-history-field-offset-x = Horizontal offset
+panel-history-field-offset-y = Vertical offset
+panel-history-field-rotation = Rotation
+panel-history-field-hidden = Hidden
