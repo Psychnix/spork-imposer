@@ -588,6 +588,59 @@ fn the_fixed_size_is_not_written_while_the_first_page_is_not_found() {
     );
 }
 
+/// `rec` with `/Rotate` on every page of the analysis.
+fn turned(mut rec: Recording, rotate: spork_geom::Quadrant) -> Recording {
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::Analysis { meta, .. },
+            ..
+        }) = &mut exchange.result
+        {
+            for page in &mut meta.pages {
+                page.boxes.rotate = rotate;
+            }
+        }
+    }
+    rec
+}
+
+/// A length written as `"123.4pt"`, in points.
+fn points(value: &Value) -> f64 {
+    value
+        .as_str()
+        .and_then(|text| text.strip_suffix("pt"))
+        .and_then(|text| text.parse().ok())
+        .unwrap_or_else(|| panic!("not a length in points: {value}"))
+}
+
+#[test]
+fn the_fixed_size_is_the_size_of_the_page_as_it_appears() {
+    // A page with /Rotate 90 appears on its side: the size it has is the one the engine places.
+    let upright = fixed_size_written(analysed(recording("booklet-saddle-16"))).expect("a write");
+    let on_its_side = fixed_size_written(turned(
+        analysed(recording("booklet-saddle-16")),
+        spork_geom::Quadrant::R90,
+    ))
+    .expect("a write");
+    let (w, h) = (points(&upright["size"]["w"]), points(&upright["size"]["h"]));
+    assert!(w < h, "the page of the recording is upright");
+    assert!((points(&on_its_side["size"]["w"]) - h).abs() < 0.01);
+    assert!((points(&on_its_side["size"]["h"]) - w).abs() < 0.01);
+}
+
+#[test]
+fn the_fixed_size_of_a_folded_product_is_the_closed_size() {
+    // The pages of a folded product are the open sheet: the fixed size is one panel of it.
+    let flat = fixed_size_written(analysed(recording("booklet-saddle-16"))).expect("a write");
+    let folded = fixed_size_written(with_products(
+        analysed(recording("booklet-saddle-16")),
+        |products| products[0]["kind"] = json!({ "kind": "folded", "fold": "fold.test-three" }),
+    ))
+    .expect("a write");
+    assert!((points(&folded["size"]["w"]) - points(&flat["size"]["w"]) / 3.0).abs() < 0.01);
+    assert!((points(&folded["size"]["h"]) - points(&flat["size"]["h"])).abs() < 0.01);
+}
+
 /// The book with a cover without a specification (`…0014`) and one that is a spread (`…0004`)
 /// that has its inside page set, in this order.
 fn two_covers() -> Recording {

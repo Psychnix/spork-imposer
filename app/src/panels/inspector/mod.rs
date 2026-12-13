@@ -10,6 +10,7 @@
 //! from, and the refusal of the session stands under the field.
 
 pub mod fields;
+mod finished;
 pub mod model;
 pub mod origin;
 mod rows;
@@ -29,6 +30,7 @@ use spork_session::{
 };
 
 use self::fields::{Entity, Field, Kind};
+use self::finished::{First, Scheme, first_page_of, size_of_first_page};
 use self::model::{Crumb, Input, Link, Objects, PageLabel, Tab};
 use self::origin::{Extra, LayoutPaper, Source};
 use self::rows::{Draw, Edit, Lists, One};
@@ -39,7 +41,7 @@ use crate::commands::invocation::Invocation;
 use crate::design::icons::{self, Icon};
 use crate::design::tokens::{size, space};
 use crate::inspector::fields::{AssetItem, Ctx, Level, Message};
-use crate::session::{SliceState, SliceStore};
+use crate::session::SliceStore;
 use crate::shell::chrome::{Env, Out, error_text};
 use crate::texts::Texts;
 
@@ -186,65 +188,6 @@ fn spine_of(store: &SliceStore, product: ProductId) -> Option<Length> {
     }
 }
 
-/// Where the first page of a product is.
-enum First {
-    /// The product has no page, or its first page is not a page of a source (a blank).
-    Nothing,
-    /// A page of a source.
-    Content(spork_model::SourceId, u32),
-    /// The page is not in the chunks of the pool that are loaded.
-    Unplaced,
-}
-
-fn first_page_of(product: &Product, pool: &Pool<'_>) -> First {
-    let Some(first) = product.parts.iter().find_map(|part| part.pages.front()) else {
-        return First::Nothing;
-    };
-    match pool.pages.iter().find(|page| page.id == *first) {
-        Some(page) => match page.kind {
-            spork_model::job::PageKind::Content { source, page_index } => {
-                First::Content(source, page_index)
-            }
-            _ => First::Nothing,
-        },
-        None if pool.complete() => First::Nothing,
-        None => First::Unplaced,
-    }
-}
-
-/// The size of the first page of a product, from the analysis of its source, and whether it is
-/// still on its way (the page or the analysis is not loaded yet).
-fn size_of_first_page(
-    store: &SliceStore,
-    product: &Product,
-    pool: &Pool<'_>,
-) -> (Option<Size<Length>>, bool) {
-    let (source, index) = match first_page_of(product, pool) {
-        First::Nothing => return (None, false),
-        First::Unplaced => return (None, true),
-        First::Content(source, index) => (source, index),
-    };
-    let Some(entry) = store.get(&Slice::Analysis { source }) else {
-        return (None, true);
-    };
-    let Some(SliceData::Analysis { meta, .. }) = entry.data.as_ref() else {
-        return (None, !matches!(entry.state, SliceState::Error(_)));
-    };
-    let Some(page) = meta.pages.get(index as usize) else {
-        return (None, false);
-    };
-    let boxes = page.boxes;
-    let area = boxes.trim.or(boxes.crop).unwrap_or(boxes.media);
-    let unit = boxes.user_unit;
-    (
-        Some(Size::new(
-            Length::pt(area.width() * unit),
-            Length::pt(area.height() * unit),
-        )),
-        false,
-    )
-}
-
 /// Everything one frame of the panel works with.
 struct Panel<'a> {
     env: &'a Env<'a>,
@@ -342,8 +285,14 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
             MAX_POOL_REQUESTS,
         ));
     }
-    if let Some(First::Content(source, _)) = first {
+    if let Some(First::Content(source, ..)) = first {
         wanted.push(Slice::Analysis { source });
+    }
+    if let Some(spork_model::job::ProductKind::Folded { fold }) = selected.map(|p| &p.kind)
+        && env.state.fold_scheme(fold).is_none()
+    {
+        // The closed size of the pages comes from the scheme.
+        out.push(Out::LoadFoldScheme(fold.clone()));
     }
     frame::want(&ctx, doc, wanted);
     // The lists a field picks from are asked for when the tab shows such a field.
@@ -486,8 +435,17 @@ fn extra_of(
                     .map(|paper| paper.as_str().to_owned()),
             })
     });
-    let (size_from_pages, size_pending) =
-        product.map_or((None, false), |p| size_of_first_page(store, p, pool));
+    let scheme = match product.map(|p| &p.kind) {
+        Some(spork_model::job::ProductKind::Folded { fold }) => match env.state.fold_scheme(fold) {
+            None => Scheme::Loading,
+            Some(None) => Scheme::Missing,
+            Some(Some(scheme)) => Scheme::Known(scheme),
+        },
+        _ => Scheme::NotFolded,
+    };
+    let (size_from_pages, size_pending) = product.map_or((None, false), |p| {
+        size_of_first_page(store, p, pool, scheme)
+    });
     Extra {
         spine: product.and_then(|p| spine_of(store, p.id)),
         size_from_pages,

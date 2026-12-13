@@ -12,7 +12,9 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use spork_geom::{Length, Size};
 use spork_i18n::Lang;
+use spork_model::common::Grid;
 use spork_model::library::SheetFormat;
+use spork_model::marks::FoldScheme;
 use spork_model::{Asset, AssetId, AssetKind, AssetRef};
 use spork_session::{
     AssetInfo, Event, LibraryLayer, Message, MockSession, Recording, Request, RequestId, Response,
@@ -307,6 +309,27 @@ impl SessionClient for Tap {
                             id: reference.id,
                             name: "B2".to_owned(),
                             size,
+                        })),
+                        layer: LibraryLayer::Builtin,
+                    }),
+                });
+                id
+            }
+            // A fold scheme of the library with three equal panels in a row.
+            Request::GetAsset { reference } if reference.kind == AssetKind::FoldScheme => {
+                let id = self.id();
+                self.push(Message::Response {
+                    id,
+                    result: Ok(Response::Asset {
+                        asset: Box::new(Asset::FoldScheme(FoldScheme {
+                            id: reference.id,
+                            name: "Three panels".to_owned(),
+                            pages: 6,
+                            grid: Grid { cols: 3, rows: 1 },
+                            folds: Vec::new(),
+                            panels: Vec::new(),
+                            spine_fold_index: None,
+                            jdf_name: None,
                         })),
                         layer: LibraryLayer::Builtin,
                     }),
