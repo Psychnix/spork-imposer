@@ -71,6 +71,7 @@ inspector-goal-from-pages = from the pages
 inspector-computed-unknown = not computed yet
 inspector-from-fold-scheme = From the fold scheme { $name }
 inspector-from-layout = From layout { $name }
+inspector-page-clear = Clear the page
 
 field-job-meta-name = Name
 field-job-meta-customer = Customer

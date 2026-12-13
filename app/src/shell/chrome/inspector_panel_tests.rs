@@ -10,12 +10,13 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
 use spork_i18n::Lang;
-use spork_model::{AssetKind, EntityPath, PartId, PropertyPath};
+use spork_model::{AssetKind, EntityPath, PageId, PartId, PropertyPath};
 use spork_session::{
     Command, DocId, Exchange, Recording, Request, Response, SelectionItem, Settings, SliceData,
     ViewState,
 };
 
+use super::pages_panel_tests::{large, large_with, page_id};
 use super::settings_tests::{Probe, rig_on, rig_read_only};
 use super::tests::{recording, toggled};
 use super::*;
@@ -106,12 +107,27 @@ fn select(h: &mut Harness<'static, Shell>, probe: &Probe, items: Vec<SelectionIt
 
 /// Replaces the text of the field `label`.
 fn type_into(h: &mut Harness<'static, Shell>, label: &str, text: &str) {
-    h.get_by_label(label).focus();
+    type_into_input(h, None, label, text);
+}
+
+/// The same for a field whose label stands elsewhere as well (the tab of the Pages panel).
+fn type_into_input(h: &mut Harness<'static, Shell>, role: Option<Role>, label: &str, text: &str) {
+    fn node<'h>(
+        h: &'h Harness<'static, Shell>,
+        role: Option<Role>,
+        label: &'h str,
+    ) -> egui_kittest::Node<'h> {
+        match role {
+            Some(role) => h.get_by_role_and_label(role, label),
+            None => h.get_by_label(label),
+        }
+    }
+    node(h, role, label).focus();
     h.run_steps(2);
     h.key_press_modifiers(Modifiers::COMMAND, Key::A);
     h.key_press(Key::Backspace);
     h.run_steps(2);
-    h.get_by_label(label).type_text(text);
+    node(h, role, label).type_text(text);
     h.run_steps(2);
     h.key_press(Key::Enter);
     h.run_steps(4);
@@ -431,4 +447,82 @@ fn a_job_that_cannot_be_changed_has_fields_that_do_not_send() {
     probe.clear();
     type_into(&mut h, "Customer", "Acme");
     assert!(dispatched(&probe).is_empty(), "{:?}", probe.requests());
+}
+
+/// The part tab of the first (and only) part of `rec`, selected.
+fn on_the_part_tab(rec: Recording, id: u128) -> (Harness<'static, Shell>, Probe) {
+    let (mut h, probe) = on_inspector(rec);
+    // A tall window, so that every row of the part is in view.
+    h.set_size(egui::vec2(1440.0, 2400.0));
+    h.run_steps(4);
+    select(&mut h, &probe, vec![SelectionItem::Part { id: part(id) }]);
+    (h, probe)
+}
+
+#[test]
+fn custom_colours_stay_in_edit_mode_when_the_numbers_match_a_preset() {
+    // The part has 4/4, one of the usual ones: choosing "Custom" keeps those numbers, and the
+    // two inputs for them stay on the screen.
+    let rec = with_products(recording("booklet-saddle-16"), |products| {
+        products[0]["parts"][0]["colors"] = json!({ "front": 4, "back": 4 });
+    });
+    let (mut h, _probe) = on_the_part_tab(rec, 3);
+    assert!(!has(&h, "Back"), "a usual combination has no inputs");
+    h.get_by_role_and_label(Role::ComboBox, "Colours").click();
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::Button, "Custom")
+        .click_accesskit();
+    h.run_steps(4);
+    assert!(has(&h, "Front") && has(&h, "Back"), "no inputs for custom");
+}
+
+#[test]
+fn the_inside_page_of_a_cover_spread_can_be_cleared() {
+    let rec = with_products(recording("book-perfect-cover"), |products| {
+        let cover = &mut products[0]["parts"][1];
+        let pages = cover["pages"].clone();
+        cover["cover"]["source"] =
+            json!({ "kind": "spread", "outside": pages[0], "inside": pages[1] });
+    });
+    let (mut h, probe) = on_the_part_tab(rec, 4);
+    probe.clear();
+    h.get_by_role_and_label(Role::Button, "Clear the page")
+        .click();
+    h.run_steps(4);
+    assert_eq!(
+        dispatched(&probe),
+        vec![(
+            set_property(
+                EntityPath::Part { id: part(4) },
+                "/cover/source/inside",
+                Value::Null
+            ),
+            Some(1)
+        )]
+    );
+}
+
+#[test]
+fn a_range_across_the_first_thousand_pages_keeps_every_page() {
+    // 2000 pages come in chunks of 1000; the range crosses the border.
+    let (mut h, probe) = on_the_part_tab(large(), 3);
+    h.run_steps(6);
+    probe.clear();
+    type_into_input(&mut h, Some(Role::TextInput), "Pages", "990-1010");
+    let sent = dispatched(&probe);
+    let [(Command::SetPartPages { pages, .. }, _)] = sent.as_slice() else {
+        panic!("one write expected, got {sent:?}");
+    };
+    let want: Vec<PageId> = (990..=1010).map(|n| page_id(1000 + n - 1)).collect();
+    assert_eq!(pages, &want);
+}
+
+#[test]
+fn the_pages_of_a_part_cannot_be_replaced_while_the_pool_is_incomplete() {
+    // The second chunk never comes: a range could not be resolved, so nothing is sent.
+    let (mut h, probe) = on_the_part_tab(large_with(&[0]), 3);
+    h.run_steps(6);
+    probe.clear();
+    type_into_input(&mut h, Some(Role::TextInput), "Pages", "990-1010");
+    assert!(dispatched(&probe).is_empty(), "{:?}", dispatched(&probe));
 }

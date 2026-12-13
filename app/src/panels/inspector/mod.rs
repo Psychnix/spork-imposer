@@ -48,6 +48,8 @@ use crate::texts::Texts;
 const MAX_LAYOUTS: usize = 32;
 /// The pages of the pool the panel reads (the range field and the page references).
 const POOL: u32 = 1000;
+/// The most chunks of the pool that are asked for at the same time.
+const MAX_POOL_REQUESTS: usize = 4;
 
 /// What the panel keeps between frames, for each document.
 #[derive(Clone, Debug, Default)]
@@ -118,6 +120,26 @@ fn layout_of(store: &SliceStore, id: LayoutId) -> Option<&spork_model::Layout> {
         SliceData::Layout { layout } => Some(layout),
         _ => None,
     }
+}
+
+/// The ids of the pages of the pool, in order, from the chunks that are loaded (up to the first
+/// one that is missing).
+fn pool_ids(store: &SliceStore) -> Vec<PageId> {
+    let (first, total) = pool_of(store);
+    let mut ids: Vec<_> = first.iter().map(|page| page.id).collect();
+    for chunk in 1..total.div_ceil(POOL) {
+        match store
+            .get(&Slice::Pages {
+                start: chunk * POOL,
+                count: POOL,
+            })
+            .and_then(|entry| entry.data.as_ref())
+        {
+            Some(SliceData::Pages { pages, .. }) => ids.extend(pages.iter().map(|page| page.id)),
+            _ => break,
+        }
+    }
+    ids
 }
 
 /// The pages of the pool as far as they are loaded, and the number of all pages.
@@ -257,6 +279,17 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
         wanted.push(Slice::Job);
     }
     let (pool, pool_total) = pool_of(store);
+    if tab == Tab::Part {
+        // A range names pages all over the pool: the part tab reads every chunk of it.
+        wanted.extend(frame::within_budget(
+            store,
+            (1..pool_total.div_ceil(POOL)).map(|chunk| Slice::Pages {
+                start: chunk * POOL,
+                count: POOL,
+            }),
+            MAX_POOL_REQUESTS,
+        ));
+    }
     if let Some(product) = objects
         .product
         .and_then(|id| products.iter().find(|p| p.id == id))
@@ -276,7 +309,7 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
         papers: tab == Tab::Part,
         folds: folded && matches!(tab, Tab::Job | Tab::Product),
     };
-    let lists = lists_of(env, out, pool, pool_total, needs);
+    let lists = lists_of(env, out, pool_ids(store), pool_total, needs);
     let extra = extra_of(env, store, &objects, products, pool, &layouts);
     let draw = Draw {
         fx: Ctx::new(env.texts),
@@ -341,7 +374,7 @@ struct Needs {
 fn lists_of(
     env: &Env<'_>,
     out: &mut Vec<Out>,
-    pool: &[spork_model::LogicalPage],
+    pool: Vec<PageId>,
     pool_total: u32,
     needs: Needs,
 ) -> Lists {
@@ -365,7 +398,7 @@ fn lists_of(
     Lists {
         papers: items(AssetKind::Paper, needs.papers),
         folds: items(AssetKind::FoldScheme, needs.folds),
-        pool: pool.iter().map(|page| page.id).collect(),
+        pool,
         pool_total,
     }
 }

@@ -50,6 +50,14 @@ pub struct Lists {
     pub pool_total: u32,
 }
 
+impl Lists {
+    /// Whether every page of the pool is loaded: a range or a reference can be resolved only
+    /// then, and one that is written before would drop the pages that are not there yet.
+    pub fn pool_complete(&self) -> bool {
+        self.pool.len() >= self.pool_total as usize
+    }
+}
+
 /// A field with its value.
 pub struct One<'a> {
     /// What the field belongs to.
@@ -415,21 +423,34 @@ fn draw(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, label: &str, spec: &Row<'_>) -
             }))
         }
         Kind::PageRef { optional } => {
+            let ro = ro || !d.lists.pool_complete();
             let at = value
                 .as_str()
                 .and_then(|id| d.lists.pool.iter().position(|p| p.to_string() == id));
             let page = at.map(|i| u32::try_from(i + 1).unwrap_or(u32::MAX));
             let event = PageRefField::new(salt, &[], None, page, Some(d.lists.pool_total))
                 .read_only(ro)
-                .show(ui, &d.fx, spec)?;
-            let _ = optional;
-            let PageRefEvent::Page { page, .. } = event else {
+                .show(ui, &d.fx, spec);
+            // The number field has no empty input: an optional page that is set is taken away
+            // with a button of its own.
+            if optional
+                && !ro
+                && !mixed
+                && !value.is_null()
+                && ui.small_button(texts.get("inspector-page-clear")).clicked()
+            {
+                return Some(Edit::Set(Value::Null));
+            }
+            let PageRefEvent::Page { page, .. } = event? else {
                 return None;
             };
             let id = d.lists.pool.get(page.checked_sub(1)? as usize)?;
             Some(Edit::Set(json!(id.to_string())))
         }
         Kind::PageRange => {
+            // Pages that are not loaded yet cannot be named in a range, and a range that is
+            // written without them would take them out of the part.
+            let ro = ro || !d.lists.pool_complete();
             let positions: Vec<u32> = value
                 .as_array()
                 .map(|ids| {
@@ -465,10 +486,17 @@ fn draw(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, label: &str, spec: &Row<'_>) -
 fn colors(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, spec: &Row<'_>) -> Option<Edit> {
     let texts = d.fx.texts;
     let value = one.value;
+    // Whether the user chose "Custom": the numbers may equal a usual combination, and the
+    // inputs stay until another entry is chosen.
+    let editing = egui::Id::unique(("inspector-colors-custom", one.salt));
+    let asked = ui
+        .data(|data| data.get_temp::<bool>(editing))
+        .unwrap_or(false);
     let custom = !value.is_null()
-        && !COLORS
-            .iter()
-            .any(|&(front, back)| super::fields::colors_are(value, front, back));
+        && (asked
+            || !COLORS
+                .iter()
+                .any(|&(front, back)| super::fields::colors_are(value, front, back)));
     let mut labels: Vec<String> = COLORS
         .iter()
         .map(|(front, back)| format!("{front}/{back}"))
@@ -493,11 +521,18 @@ fn colors(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, spec: &Row<'_>) -> Option<Ed
         .show(ui, &d.fx, spec)
         && Some(picked) != selected
     {
-        edit = Some(Edit::Set(match picked {
-            i if i < COLORS.len() => json!({ "front": COLORS[i].0, "back": COLORS[i].1 }),
-            i if i == COLORS.len() => json!({ "front": 4, "back": 4 }),
-            _ => Value::Null,
-        }));
+        // "Custom" keeps the numbers the part has (a usual combination too) and shows the two
+        // inputs for them; a part without colours starts at 4/4.
+        ui.data_mut(|data| data.insert_temp(editing, picked == COLORS.len()));
+        edit = match picked {
+            i if i < COLORS.len() => Some(Edit::Set(
+                json!({ "front": COLORS[i].0, "back": COLORS[i].1 }),
+            )),
+            i if i == COLORS.len() => value
+                .is_null()
+                .then(|| Edit::Set(json!({ "front": 4, "back": 4 }))),
+            _ => Some(Edit::Set(Value::Null)),
+        };
     }
     if custom && !one.mixed {
         for (side, name) in [
