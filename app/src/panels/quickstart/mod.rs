@@ -599,8 +599,18 @@ fn step_layout(
                     } else {
                         name_flat
                     };
-                    let (layout, request) =
-                        model::default_layout(doc, made.card, made.part, made.trim, &layout_name);
+                    let product = env
+                        .state
+                        .store_of(doc)
+                        .and_then(|store| model::product_of_part(store, made.part));
+                    let (layout, request) = model::default_layout(
+                        doc,
+                        made.card,
+                        made.part,
+                        product.as_ref(),
+                        made.trim,
+                        &layout_name,
+                    );
                     out.push(Out::Request(Box::new(request)));
                     finish(out, doc, layout);
                     local.step = Step::Source;

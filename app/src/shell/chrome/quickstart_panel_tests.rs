@@ -452,7 +452,8 @@ fn another_press_starts_a_new_computation_after_the_pause() {
 
 #[test]
 fn a_part_the_planning_cannot_handle_offers_the_default_layout() {
-    let rec = recording("suggestions");
+    // The saddle-stitched booklet of sixteen pages: its binding and its pages decide the layout.
+    let rec = analysed(recording("booklet-saddle-16"));
     let part = first_part(&rec);
     let (mut h, probe) = rig_on(rec, Lang::En, Settings::default());
     probe.answer_suggest_with(json!({
@@ -477,7 +478,16 @@ fn a_part_the_planning_cannot_handle_offers_the_default_layout() {
         })
         .collect();
     assert_eq!(layouts.len(), 1);
-    assert!(matches!(layouts[0].generator, Generator::Signature { .. }));
+    // The fallback reads the product of the job: saddle stitch inserts the sheets, and the
+    // scheme comes from the sixteen pages.
+    let Generator::Signature {
+        collect, scheme, ..
+    } = &layouts[0].generator
+    else {
+        panic!("a signature: {:?}", layouts[0].generator);
+    };
+    assert_eq!(*collect, spork_model::layout::Collect::Inserting);
+    assert_eq!(scheme.as_str(), "fold.cross-16");
     assert_eq!(
         h.state().workspace_of.get(&DocId(1)).map(String::as_str),
         Some("impose")

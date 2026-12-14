@@ -8,8 +8,12 @@ use std::collections::HashSet;
 
 use serde_json::json;
 use spork_geom::{Length, Size};
-use spork_model::job::{Binding, Job, PartKind, Product, ProductKind, SizeSpec};
-use spork_model::{AssetId, EntityPath, JobId, LayoutId, PageId, PartId, ProductId, PropertyPath};
+use spork_model::job::{Binding, Job, PartKind, Product, ProductKind, ProductPart, SizeSpec};
+use spork_model::layout::SheetSizeSpec;
+use spork_model::{
+    AssetId, EntityPath, Generator, JobId, Layout, LayoutId, PageId, PartId, ProductId,
+    PropertyPath,
+};
 use spork_session::defaults::{self, LayoutDefaults, LayoutKind};
 use spork_session::{Command, DocId, Label, Request, Slice, SliceData};
 
@@ -433,10 +437,12 @@ pub fn plan(choice: &Choice<'_>, facts: &Facts) -> Option<Plan> {
             label: Some(Label::new("history-quickstart").arg("name", &name)),
             if_revision: None,
         },
-        dispatch(Command::AddProduct { product }),
+        dispatch(Command::AddProduct {
+            product: product.clone(),
+        }),
         dispatch(Command::AddPart {
             product: product_id,
-            part,
+            part: part.clone(),
         }),
         set(
             EntityPath::Job,
@@ -452,9 +458,9 @@ pub fn plan(choice: &Choice<'_>, facts: &Facts) -> Option<Plan> {
     if let Step3::Layout(kind) = choice.card.step3() {
         let id = LayoutId::from(uuid::Uuid::now_v7());
         layout = Some(id);
-        let job = Job::new(JobId(uuid::Uuid::now_v7()));
+        let job = job_with(product.clone(), part.clone());
         requests.push(dispatch(Command::AddLayout {
-            layout: Box::new(defaults::layout(&LayoutDefaults {
+            layout: Box::new(new_layout(&LayoutDefaults {
                 kind,
                 id,
                 part: Some(part_id),
@@ -476,14 +482,60 @@ pub fn plan(choice: &Choice<'_>, facts: &Facts) -> Option<Plan> {
     })
 }
 
+/// The sheet a layout gets when no press names one and the engine needs a size (SRA3).
+const FALLBACK_SHEET_MM: (f64, f64) = (320.0, 450.0);
+
+/// A new layout with the defaults of the spec. The quick start does not resolve the default
+/// press, so a tiling, which the engine lays out only on a sheet of a known size, gets a fixed
+/// fallback sheet instead of `from_layout`.
+fn new_layout(d: &LayoutDefaults<'_>) -> Layout {
+    let mut layout = defaults::layout(d);
+    if matches!(layout.generator, Generator::Tiling { .. })
+        && matches!(layout.sheet.sheet_size, SheetSizeSpec::FromLayout { .. })
+    {
+        layout.sheet.sheet_size = SheetSizeSpec::Fixed {
+            size: Size::new(
+                Length::mm(FALLBACK_SHEET_MM.0),
+                Length::mm(FALLBACK_SHEET_MM.1),
+            ),
+        };
+    }
+    layout
+}
+
+/// A job that holds only `product` with `part`, which is what the defaults of a layout read
+/// (the binding and the pages of the part decide the signature).
+fn job_with(mut product: Product, part: ProductPart) -> Job {
+    if !product.parts.iter().any(|p| p.id == part.id) {
+        product.parts.push_back(part);
+    }
+    let mut job = Job::new(JobId(uuid::Uuid::now_v7()));
+    job.products.push_back(product);
+    job
+}
+
+/// The product of the job that holds `part`, from the slice `products`.
+#[must_use]
+pub fn product_of_part(store: &SliceStore, part: PartId) -> Option<Product> {
+    let SliceData::Products { products } = store.get(&Slice::Products)?.data.as_ref()? else {
+        return None;
+    };
+    products
+        .iter()
+        .find(|product| product.parts.iter().any(|p| p.id == part))
+        .cloned()
+}
+
 /// The default layout of a part when the auto-planning has nothing to suggest (spec 11.4):
-/// `signature` for a bound product, `step_repeat` for the others. The request is a
+/// `signature` for a bound product, `step_repeat` for the others. `product` is the product that
+/// holds the part: its binding and the pages of the part decide the signature. The request is a
 /// transaction of one command, so the step is one in the history.
 #[must_use]
 pub fn default_layout(
     doc: DocId,
     card: Card,
     part: PartId,
+    product: Option<&Product>,
     trim: Option<Size<Length>>,
     layout_name: &str,
 ) -> (LayoutId, Request) {
@@ -493,8 +545,11 @@ pub fn default_layout(
         LayoutKind::StepRepeat
     };
     let id = LayoutId::from(uuid::Uuid::now_v7());
-    let job = Job::new(JobId(uuid::Uuid::now_v7()));
-    let layout = defaults::layout(&LayoutDefaults {
+    let mut job = Job::new(JobId(uuid::Uuid::now_v7()));
+    if let Some(product) = product {
+        job.products.push_back(product.clone());
+    }
+    let layout = new_layout(&LayoutDefaults {
         kind,
         id,
         part: Some(part),

@@ -2,6 +2,7 @@
 
 use spork_model::Generator;
 use spork_model::job::SizeSpec;
+use spork_model::layout::{Collect, SheetSizeSpec};
 
 use super::*;
 
@@ -256,22 +257,31 @@ fn free_placement_adds_a_manual_layout_for_the_part() {
 }
 
 #[test]
-fn a_poster_adds_a_tiling_layout() {
+fn a_poster_adds_a_tiling_layout_with_a_fixed_sheet() {
     let plan = plan(
         &choice(Card::Poster),
         &facts(1, Some((1200.0, 1700.0)), None),
     )
     .expect("a plan");
-    let has_tiling = plan.requests.iter().any(|r| {
-        matches!(
-            r,
+    let layouts: Vec<_> = plan
+        .requests
+        .iter()
+        .filter_map(|r| match r {
             Request::Dispatch {
                 command: Command::AddLayout { layout, .. },
                 ..
-            } if matches!(layout.generator, Generator::Tiling { .. })
-        )
-    });
-    assert!(has_tiling);
+            } => Some(layout),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(layouts.len(), 1);
+    assert!(matches!(layouts[0].generator, Generator::Tiling { .. }));
+    // The engine lays out tiles only on a sheet of a known size.
+    assert!(
+        matches!(layouts[0].sheet.sheet_size, SheetSizeSpec::Fixed { .. }),
+        "{:?}",
+        layouts[0].sheet.sheet_size
+    );
 }
 
 #[test]
@@ -322,18 +332,86 @@ fn nothing_is_planned_without_pages() {
     assert!(plan(&choice(Card::Brochure), &facts(0, None, None)).is_none());
 }
 
+/// The product of `card` with a part of `pages` pages, as the session has it after step 2.
+fn made(card: Card, pages: usize) -> (Product, PartId) {
+    let part_id = PartId::from(uuid::Uuid::now_v7());
+    let mut product = card
+        .product(ProductId::from(uuid::Uuid::now_v7()), "Job", pages, None)
+        .expect("a product");
+    let mut part = defaults::part(card.part_kind(), part_id, "Body");
+    part.pages = (0..pages)
+        .map(|_| PageId::from(uuid::Uuid::now_v7()))
+        .collect();
+    product.parts.push_back(part);
+    (product, part_id)
+}
+
+fn layout_of(request: &Request) -> &Layout {
+    let Command::AddLayout { layout, .. } = dispatched(request) else {
+        panic!("add_layout");
+    };
+    layout
+}
+
 #[test]
 fn the_default_layout_is_a_signature_for_bound_and_step_and_repeat_for_flat() {
-    let part = PartId::from(uuid::Uuid::now_v7());
-    let (id, request) = default_layout(DocId(1), Card::Brochure, part, None, "Signature");
-    let Command::AddLayout { layout, .. } = dispatched(&request) else {
-        panic!("add_layout");
-    };
+    let (product, part) = made(Card::Brochure, 16);
+    let (id, request) = default_layout(
+        DocId(1),
+        Card::Brochure,
+        part,
+        Some(&product),
+        None,
+        "Signature",
+    );
+    let layout = layout_of(&request);
     assert_eq!(layout.id, id);
     assert!(matches!(layout.generator, Generator::Signature { .. }));
-    let (_, request) = default_layout(DocId(1), Card::Cards, part, None, "Step and repeat");
-    let Command::AddLayout { layout, .. } = dispatched(&request) else {
-        panic!("add_layout");
+    let (product, part) = made(Card::Cards, 2);
+    let (_, request) = default_layout(
+        DocId(1),
+        Card::Cards,
+        part,
+        Some(&product),
+        None,
+        "Step and repeat",
+    );
+    assert!(matches!(
+        layout_of(&request).generator,
+        Generator::StepRepeat { .. }
+    ));
+}
+
+#[test]
+fn the_default_layout_of_a_brochure_keeps_its_binding_and_takes_its_scheme_from_the_pages() {
+    let (product, part) = made(Card::Brochure, 16);
+    let (_, request) = default_layout(
+        DocId(1),
+        Card::Brochure,
+        part,
+        Some(&product),
+        None,
+        "Signature",
+    );
+    let Generator::Signature {
+        collect, scheme, ..
+    } = &layout_of(&request).generator
+    else {
+        panic!("a signature");
     };
-    assert!(matches!(layout.generator, Generator::StepRepeat { .. }));
+    assert_eq!(*collect, Collect::Inserting, "saddle stitch inserts");
+    assert_eq!(scheme.as_str(), "fold.cross-16");
+    let (product, part) = made(Card::Book, 16);
+    let (_, request) = default_layout(
+        DocId(1),
+        Card::Book,
+        part,
+        Some(&product),
+        None,
+        "Signature",
+    );
+    let Generator::Signature { collect, .. } = &layout_of(&request).generator else {
+        panic!("a signature");
+    };
+    assert_eq!(*collect, Collect::Gathering, "a perfect bound book gathers");
 }
