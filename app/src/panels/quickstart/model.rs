@@ -162,6 +162,25 @@ impl Card {
         }
     }
 
+    /// The next card in the order they are shown (`forward`) or the one before, that can be
+    /// chosen for `pages` pages; `None` at the end of the row (the arrow keys of the cards).
+    #[must_use]
+    pub fn neighbour(from: Self, forward: bool, pages: usize) -> Option<Self> {
+        let at = Self::ALL.iter().position(|card| *card == from)?;
+        if forward {
+            Self::ALL[at + 1..]
+                .iter()
+                .copied()
+                .find(|card| card.chooseable(pages))
+        } else {
+            Self::ALL[..at]
+                .iter()
+                .rev()
+                .copied()
+                .find(|card| card.chooseable(pages))
+        }
+    }
+
     /// Whether the card can be chosen for `pages` pages.
     #[must_use]
     pub fn chooseable(self, pages: usize) -> bool {

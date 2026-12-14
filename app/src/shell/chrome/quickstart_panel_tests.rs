@@ -256,6 +256,56 @@ fn free_mounting_adds_a_manual_layout_in_the_same_transaction() {
 }
 
 #[test]
+fn the_product_cards_are_reached_with_tab_and_chosen_with_the_arrow_keys() {
+    let (mut h, probe) = on_start(unplaced());
+    click(&mut h, Role::Button, "Next");
+    let focused = |h: &Harness<'static, Shell>, label: &str| {
+        h.get_by_role_and_label(Role::RadioButton, label)
+            .accesskit_node()
+            .is_focused()
+    };
+    let chosen = |h: &Harness<'static, Shell>, label: &str| {
+        h.get_by_role_and_label(Role::RadioButton, label)
+            .accesskit_node()
+            .toggled()
+            .is_some_and(|t| t == egui::accesskit::Toggled::True)
+    };
+    for _ in 0..200 {
+        if focused(&h, "Brochure (saddle stitch)") {
+            break;
+        }
+        h.key_press(egui::Key::Tab);
+        h.run_steps(2);
+    }
+    assert!(
+        focused(&h, "Brochure (saddle stitch)"),
+        "Tab reaches a card"
+    );
+    h.key_press(egui::Key::ArrowRight);
+    h.run_steps(3);
+    assert!(focused(&h, "Book or catalogue (perfect bound)"));
+    assert!(chosen(&h, "Book or catalogue (perfect bound)"));
+    assert!(!chosen(&h, "Brochure (saddle stitch)"));
+    // The cards that cannot be chosen are skipped, and the first card has no left neighbour.
+    h.key_press(egui::Key::ArrowLeft);
+    h.run_steps(3);
+    assert!(chosen(&h, "Brochure (saddle stitch)"));
+    h.key_press(egui::Key::ArrowLeft);
+    h.run_steps(3);
+    assert!(chosen(&h, "Brochure (saddle stitch)"));
+    // The chosen card is what the next step makes.
+    h.key_press(egui::Key::ArrowRight);
+    h.run_steps(3);
+    probe.clear();
+    click(&mut h, Role::Button, "Next");
+    let commands = dispatched(&probe);
+    assert!(
+        matches!(&commands[0], Command::AddProduct { product } if matches!(product.binding, spork_model::job::Binding::PerfectBound { .. })),
+        "the book is made: {commands:?}"
+    );
+}
+
+#[test]
 fn a_card_that_needs_more_of_the_app_cannot_be_chosen() {
     let (mut h, probe) = on_start(unplaced());
     click(&mut h, Role::Button, "Next");
@@ -460,6 +510,33 @@ fn enter_on_a_focused_card_takes_that_card_over() {
         list[2]["layout"]["id"],
         "the card with the focus, not the chosen one"
     );
+}
+
+#[test]
+fn the_down_and_up_keys_move_the_choice_between_the_suggestion_cards() {
+    let (mut h, _probe) = on_suggestions();
+    for _ in 0..200 {
+        if variant(&h, 1).accesskit_node().is_focused() {
+            break;
+        }
+        h.key_press(egui::Key::Tab);
+        h.run_steps(2);
+    }
+    assert!(variant(&h, 1).accesskit_node().is_focused());
+    h.key_press(egui::Key::ArrowDown);
+    h.run_steps(3);
+    assert!(
+        variant(&h, 2).accesskit_node().is_focused(),
+        "the focus moved"
+    );
+    assert_eq!(
+        variant(&h, 2).accesskit_node().toggled(),
+        Some(egui::accesskit::Toggled::True),
+        "and the card is chosen"
+    );
+    h.key_press(egui::Key::ArrowUp);
+    h.run_steps(3);
+    assert!(variant(&h, 1).accesskit_node().is_focused());
 }
 
 #[test]

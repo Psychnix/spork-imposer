@@ -14,7 +14,7 @@
 
 pub mod model;
 
-use egui::{CornerRadius, Frame, Id, Margin, RichText, Role, Sense, Stroke, Ui, WidgetInfo};
+use egui::{CornerRadius, Frame, Id, Key, Margin, RichText, Role, Sense, Stroke, Ui, WidgetInfo};
 use spork_model::suggest::SuggestStatus;
 use spork_model::{LayoutId, PartId};
 use spork_session::{DocId, Remember, Request, TaskSpec, ViewChange};
@@ -145,7 +145,7 @@ fn path_row(ui: &mut Ui, env: &Env<'_>, path: &mut String, mut take: impl FnMut(
                 .desired_width(260.0)
                 .hint_text(env.texts.get("quickstart-path-hint")),
         );
-        let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let enter = field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
         let go = ui
             .add_enabled(
                 !path.trim().is_empty(),
@@ -390,6 +390,8 @@ fn step_product(
     let gap = ui.spacing().item_spacing.x;
     let card_width = CARD_WIDTH + 2.0 * f32::from(space::S2 as i8) + 2.0;
     let per_row = (((ui.available_width() + gap) / (card_width + gap)).floor() as usize).max(1);
+    let mut ids = Vec::new();
+    let mut focused = None;
     for cards in Card::ALL.chunks(per_row) {
         ui.horizontal_top(|ui| {
             for &card in cards {
@@ -430,16 +432,18 @@ fn step_product(
                         }
                     })
                     .response;
+                // Every card has an id of its own: the response of the frame was allocated as
+                // hover-only, and egui would not offer such an id to the Tab order.
+                let id = ui.scope_id().with(("quickstart-card", card.key()));
                 let response = if enabled {
-                    response.interact(Sense::click())
+                    ui.interact(response.rect, id, Sense::click())
                 } else {
                     let why = if card.available() {
                         "quickstart-card-folded-pages"
                     } else {
                         "quickstart-card-later"
                     };
-                    response
-                        .interact(Sense::hover())
+                    ui.interact(response.rect, id, Sense::hover())
                         .on_hover_text(env.texts.get(why))
                 };
                 response.widget_info(|| {
@@ -448,8 +452,45 @@ fn step_product(
                 if enabled && response.clicked() {
                     local.card = Some(card);
                 }
+                ids.push((card, response.id));
+                if enabled && response.has_focus() {
+                    focused = Some(card);
+                    // The arrows move between the cards, not between widgets.
+                    ui.ctx().memory_mut(|m| {
+                        m.set_focus_lock_filter(
+                            response.id,
+                            egui::EventFilter {
+                                horizontal_arrows: true,
+                                vertical_arrows: true,
+                                ..egui::EventFilter::default()
+                            },
+                        );
+                    });
+                }
             }
         });
+    }
+    // The arrow keys move the choice (and the focus) from the card that has the focus.
+    if let Some(card) = focused {
+        let (back, forward) = ui.input(|i| {
+            (
+                i.key_pressed(Key::ArrowLeft) || i.key_pressed(Key::ArrowUp),
+                i.key_pressed(Key::ArrowRight) || i.key_pressed(Key::ArrowDown),
+            )
+        });
+        let moved = if forward {
+            Card::neighbour(card, true, pages)
+        } else if back {
+            Card::neighbour(card, false, pages)
+        } else {
+            None
+        };
+        if let Some(next) = moved {
+            local.card = Some(next);
+            if let Some((_, id)) = ids.iter().find(|(c, _)| *c == next) {
+                ui.memory_mut(|m| m.request_focus(*id));
+            }
+        }
     }
     if hint == Hint::BlankPages && chosen == Card::Brochure {
         ui.colored_label(env.t.warning, env.texts.get("quickstart-blank-pages"));

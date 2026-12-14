@@ -232,6 +232,16 @@ fn answer_view(
             enter = true;
         }
         if response.has_focus() {
+            // Up and down move between the cards, not between widgets.
+            ui.ctx().memory_mut(|m| {
+                m.set_focus_lock_filter(
+                    response.id,
+                    egui::EventFilter {
+                        vertical_arrows: true,
+                        ..egui::EventFilter::default()
+                    },
+                );
+            });
             let (down, up, confirm) = ui.input(|i| {
                 (
                     i.key_pressed(Key::ArrowDown),

@@ -415,3 +415,19 @@ fn the_default_layout_of_a_brochure_keeps_its_binding_and_takes_its_scheme_from_
     };
     assert_eq!(*collect, Collect::Gathering, "a perfect bound book gathers");
 }
+
+#[test]
+fn the_arrow_keys_skip_cards_that_cannot_be_chosen() {
+    // Sixteen pages: the folded flyer has no scheme for them.
+    assert!(!Card::FoldedFlyer.chooseable(16));
+    assert_eq!(Card::neighbour(Card::Brochure, true, 16), Some(Card::Book));
+    assert_eq!(Card::neighbour(Card::Book, true, 16), Some(Card::Cards));
+    assert_eq!(Card::neighbour(Card::Cards, false, 16), Some(Card::Book));
+    // Calendar and Gang cannot be chosen yet.
+    assert_eq!(
+        Card::neighbour(Card::Poster, true, 16),
+        Some(Card::FreeMount)
+    );
+    assert_eq!(Card::neighbour(Card::FreeMount, true, 16), None);
+    assert_eq!(Card::neighbour(Card::Brochure, false, 16), None);
+}
