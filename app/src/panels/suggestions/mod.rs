@@ -77,16 +77,20 @@ pub fn show_for(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>, part: Option<Par
     let mut watch: Watch = ui.data(|d| d.get_temp(id)).unwrap_or_default();
     let now = ui.input(|i| i.time);
 
-    let state = |watch: &Watch| {
-        watch
+    // What the task list says about the newest computation; the watch keeps how it ended when
+    // the list forgets the finished task.
+    let state = |watch: &mut Watch| {
+        let listed = watch
             .run
             .as_ref()
-            .map(|run| model::seen(&env.state.tasks, doc, run.layout))
+            .map(|run| model::seen(&env.state.tasks, doc, run.layout))?;
+        Some(watch.resolve(listed))
     };
+    let looked = state(&mut watch);
     let todo = watch.drive(
         now,
         &key,
-        state(&watch).as_ref(),
+        looked.as_ref(),
         LayoutId::from(uuid::Uuid::now_v7()),
     );
     send(doc, todo, out);
@@ -95,7 +99,7 @@ pub fn show_for(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>, part: Option<Par
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_secs_f64(model::DEBOUNCE));
     }
-    let seen = state(&watch);
+    let seen = state(&mut watch);
     let outdated = watch.outdated(&key);
 
     // The button that takes a card over is at the top: the list below it can be long.

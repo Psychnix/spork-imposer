@@ -130,6 +130,20 @@ pub struct Run {
     pub layout: LayoutId,
     /// The cancellation was sent.
     pub cancelled: bool,
+    /// How the computation ended, as soon as the task list said so: the list can forget a
+    /// finished task (it is cleared, or the oldest ones are dropped).
+    pub finished: Option<Seen>,
+}
+
+impl Run {
+    fn new(key: &Key, layout: LayoutId) -> Self {
+        Self {
+            key: key.clone(),
+            layout,
+            cancelled: false,
+            finished: None,
+        }
+    }
 }
 
 /// What the panel remembers of the computations of a document.
@@ -167,11 +181,7 @@ impl Watch {
     pub fn drive(&mut self, now: f64, key: &Key, state: Option<&Seen>, fresh: LayoutId) -> Todo {
         let mut todo = Todo::default();
         let Some(run) = self.run.as_mut() else {
-            self.run = Some(Run {
-                key: key.clone(),
-                layout: fresh,
-                cancelled: false,
-            });
+            self.run = Some(Run::new(key, fresh));
             todo.start = Some((key.clone(), fresh));
             return todo;
         };
@@ -180,11 +190,7 @@ impl Watch {
             if run.cancelled {
                 // The inputs went away and came back before the pause was over: the
                 // computation was cancelled on the way out, so it starts again.
-                *run = Run {
-                    key: key.clone(),
-                    layout: fresh,
-                    cancelled: false,
-                };
+                *run = Run::new(key, fresh);
                 self.selected = 0;
                 todo.start = Some((key.clone(), fresh));
             }
@@ -198,11 +204,7 @@ impl Watch {
             todo.cancel = Some(*id);
         }
         if now - since >= DEBOUNCE {
-            self.run = Some(Run {
-                key: key.clone(),
-                layout: fresh,
-                cancelled: false,
-            });
+            self.run = Some(Run::new(key, fresh));
             self.changed = None;
             self.selected = 0;
             todo.start = Some((key.clone(), fresh));
@@ -210,13 +212,27 @@ impl Watch {
         todo
     }
 
+    /// What the newest computation did, from what the task list says (`listed`) and what the
+    /// panel remembered: an outcome stays known when the list forgets the finished task.
+    pub fn resolve(&mut self, listed: Seen) -> Seen {
+        let Some(run) = self.run.as_mut() else {
+            return listed;
+        };
+        match listed {
+            Seen::Pending => run.finished.clone().unwrap_or(Seen::Pending),
+            Seen::Running(_) => listed,
+            ended => {
+                if run.finished.is_none() {
+                    run.finished = Some(ended.clone());
+                }
+                ended
+            }
+        }
+    }
+
     /// Starts again with the same inputs ("Recompute").
     pub fn restart(&mut self, key: &Key, fresh: LayoutId) -> Todo {
-        self.run = Some(Run {
-            key: key.clone(),
-            layout: fresh,
-            cancelled: false,
-        });
+        self.run = Some(Run::new(key, fresh));
         self.changed = None;
         self.selected = 0;
         Todo {

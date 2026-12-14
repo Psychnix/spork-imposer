@@ -164,3 +164,17 @@ fn a_task_result_that_is_no_list_of_suggestions_is_not_read() {
     assert!(read.list.is_empty());
     assert_eq!(read.candidates, 4);
 }
+
+#[test]
+fn a_finished_computation_stays_known_when_the_task_list_forgets_it() {
+    let mut watch = Watch::default();
+    let k = key(1);
+    watch.drive(0.0, &k, None, id());
+    assert_eq!(watch.resolve(Seen::Pending), Seen::Pending);
+    assert_eq!(watch.resolve(Seen::Failed), Seen::Failed);
+    // The list was cleared: the panel still knows how the computation ended.
+    assert_eq!(watch.resolve(Seen::Pending), Seen::Failed);
+    // A computation that was started anew does not inherit the old outcome.
+    watch.restart(&k, id());
+    assert_eq!(watch.resolve(Seen::Pending), Seen::Pending);
+}

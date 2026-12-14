@@ -463,6 +463,18 @@ fn enter_on_a_focused_card_takes_that_card_over() {
 }
 
 #[test]
+fn clearing_the_finished_tasks_keeps_the_cards_and_starts_nothing() {
+    let (mut h, probe) = on_suggestions();
+    let _ = variant(&h, 1);
+    let before = started(&probe).len();
+    // The task list is cleared, as the tasks panel does.
+    h.state_mut().connection.state_mut().tasks.clear_finished();
+    h.run_steps(6);
+    let _ = variant(&h, 1);
+    assert_eq!(started(&probe).len(), before, "no new computation");
+}
+
+#[test]
 fn another_press_starts_a_new_computation_after_the_pause() {
     let (mut h, probe) = on_suggestions();
     let before = started(&probe).len();
