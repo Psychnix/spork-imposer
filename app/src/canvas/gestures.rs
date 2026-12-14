@@ -75,7 +75,7 @@ impl Refusals {
             .push(answer);
     }
 
-    fn take(&self) -> Vec<Answer> {
+    pub(crate) fn take(&self) -> Vec<Answer> {
         std::mem::take(&mut *self.0.lock().unwrap_or_else(PoisonError::into_inner))
     }
 }

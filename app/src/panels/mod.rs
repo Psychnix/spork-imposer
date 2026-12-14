@@ -6,6 +6,7 @@
 
 pub mod frame;
 pub mod history;
+pub mod inspector;
 pub mod page_preview;
 pub mod pages;
 pub mod registry;

@@ -20,7 +20,7 @@ use super::settings_tests::{Probe, rig_on};
 use super::tests::recording;
 use super::*;
 
-fn page_id(n: u128) -> PageId {
+pub(super) fn page_id(n: u128) -> PageId {
     PageId(uuid::Uuid::from_u128(n))
 }
 
@@ -33,13 +33,13 @@ fn tiles(h: &Harness<'static, Shell>) -> Vec<String> {
 
 /// The recording of the large job with the two chunks of the pool the panel asks for: the
 /// fixture holds only windows of 60 pages.
-fn large() -> Recording {
+pub(super) fn large() -> Recording {
     large_with(&[0, 1000])
 }
 
 /// The large job with only the chunks of the pool that start at `starts`; the session answers
 /// a request for any other with an error, so that chunk never comes.
-fn large_with(starts: &[u32]) -> Recording {
+pub(super) fn large_with(starts: &[u32]) -> Recording {
     let mut rec = recording("large-500-sheets");
     for &start in starts {
         rec.exchanges.push(Exchange {

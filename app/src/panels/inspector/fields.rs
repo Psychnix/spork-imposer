@@ -1,0 +1,484 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The fields of the contexts job, product and part as data (`docs/specs/ui/panels-core.md`
+//! 5.3.1 to 5.3.3): the pointer inside the object, the component, the section, whether the
+//! section is "Erweitert" and when the field shows at all. The test
+//! `inspector_fields_match_spec` reads the tables of the spec and compares them with this list.
+
+use serde_json::Value;
+use spork_model::AssetKind;
+
+/// The kind of object a field belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Entity {
+    /// The job.
+    Job,
+    /// A product.
+    Product,
+    /// A part of a product.
+    Part,
+}
+
+impl Entity {
+    /// The word in the Fluent keys of the fields (`field-<entity>-<pointer>`).
+    #[must_use]
+    pub fn word(self) -> &'static str {
+        match self {
+            Entity::Job => "job",
+            Entity::Product => "product",
+            Entity::Part => "part",
+        }
+    }
+}
+
+/// One entry of a choice: the id that names it in Fluent and what it sends.
+#[derive(Clone, Copy, Debug)]
+pub struct Opt {
+    /// Suffix of the Fluent key and, for a tagged choice, the value of `kind`.
+    pub id: &'static str,
+    /// The JSON the field sends when the entry is chosen (what the spec lists as default).
+    pub json: &'static str,
+}
+
+impl Opt {
+    /// The value to send.
+    #[must_use]
+    pub fn value(&self) -> Value {
+        serde_json::from_str(self.json).unwrap_or(Value::Null)
+    }
+}
+
+/// How a choice finds its current entry in the value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Match {
+    /// The value is an object whose `kind` is the id (`{"kind":"bound"}`).
+    Tag,
+    /// The value is the id itself (`"ltr"`).
+    Plain,
+}
+
+/// The component of a field (`panels-core.md` 5.3).
+#[derive(Clone, Copy, Debug)]
+pub enum Kind {
+    /// One line of text.
+    Text,
+    /// Several lines.
+    TextArea,
+    /// `YYYY-MM-DD`, empty sends `null`.
+    Date,
+    /// Short words.
+    Tags,
+    /// A length with the unit of the program.
+    Length,
+    /// A length that can be left out: a button next to the field sends `null`, as the number
+    /// field has no empty input.
+    OptionalLength,
+    /// A whole number from `min` up; with `optional` an empty field sends `null`.
+    Integer {
+        /// The smallest value.
+        min: i64,
+        /// Empty means `null`.
+        optional: bool,
+    },
+    /// Options side by side.
+    Segmented(&'static [Opt], Match),
+    /// A list to pick from.
+    Select(&'static [Opt], Match),
+    /// A pick from the assets of the library, empty means `null` when `optional`.
+    Asset {
+        /// The kind of asset.
+        kind: AssetKind,
+        /// Empty means `null`.
+        optional: bool,
+    },
+    /// The colours of a part: a list of the usual ones and a way to type them.
+    Colors,
+    /// A switch.
+    Switch,
+    /// A page of the job, `null` when `optional` and empty.
+    PageRef {
+        /// Empty means `null`.
+        optional: bool,
+    },
+    /// The range of the pages of a part over the pool (sends `set_part_pages`).
+    PageRange,
+    /// A summary that cannot be edited here.
+    Summary,
+}
+
+/// When a field shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shown {
+    /// Always.
+    Always,
+    /// The product is bound.
+    Bound,
+    /// The product is folded.
+    Folded,
+    /// The binding is saddle stitching.
+    SaddleStitch,
+    /// The binding is perfect binding.
+    PerfectBound,
+    /// The binding is a spiral or Wire-O (a head binding has an optional hole margin of its own).
+    HoleMargin,
+    /// The binding is a head binding.
+    HeadBind,
+    /// The spine width is computed.
+    SpineAuto,
+    /// The spine width is fixed.
+    SpineFixed,
+    /// The part is a cover or a dust jacket.
+    Cover,
+    /// The cover is one spread.
+    CoverSpread,
+    /// The cover has flaps.
+    CoverFlaps,
+}
+
+/// A field of an object.
+#[derive(Clone, Copy, Debug)]
+pub struct Field {
+    /// The pointer inside the object (`""` for none, as the list of parts).
+    pub pointer: &'static str,
+    /// The section the field is in (the id in the Fluent key of its title).
+    pub section: &'static str,
+    /// The component.
+    pub kind: Kind,
+    /// In the section "Erweitert".
+    pub advanced: bool,
+    /// When it shows.
+    pub shown: Shown,
+}
+
+const fn f(pointer: &'static str, section: &'static str, kind: Kind) -> Field {
+    Field {
+        pointer,
+        section,
+        kind,
+        advanced: false,
+        shown: Shown::Always,
+    }
+}
+
+impl Field {
+    const fn when(mut self, shown: Shown) -> Self {
+        self.shown = shown;
+        self
+    }
+
+    const fn advanced(mut self) -> Self {
+        self.advanced = true;
+        self
+    }
+
+    /// The Fluent key of the label (`field-<entity>-<pointer>`, `/` as `-`).
+    #[must_use]
+    pub fn label_key(&self, entity: Entity) -> String {
+        format!("field-{}{}", entity.word(), self.pointer.replace('/', "-"))
+    }
+
+    /// The Fluent key of an entry of a choice.
+    #[must_use]
+    pub fn option_key(&self, entity: Entity, option: &Opt) -> String {
+        format!("{}-{}", self.label_key(entity), option.id)
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The tables
+// ---------------------------------------------------------------------------------------------
+
+/// The fields of the job (5.3.1). The product, the parts and the layouts are sections of the tab
+/// with fields of their own.
+pub const JOB: &[Field] = &[
+    f("/meta/name", "meta", Kind::Text),
+    f("/meta/customer", "meta", Kind::Text),
+    f("/meta/order_number", "meta", Kind::Text),
+    f("/meta/due_date", "meta", Kind::Date),
+    f("/meta/tags", "meta", Kind::Tags),
+    f("/meta/notes", "meta", Kind::TextArea),
+    f("/data", "data", Kind::Summary),
+];
+
+const PRODUCT_KIND: &[Opt] = &[
+    Opt {
+        id: "bound",
+        json: r#"{"kind":"bound"}"#,
+    },
+    Opt {
+        id: "flat",
+        json: r#"{"kind":"flat"}"#,
+    },
+    Opt {
+        id: "folded",
+        json: r#"{"kind":"folded","fold":"fold.zigzag-6"}"#,
+    },
+];
+
+const FINISHED_SIZE: &[Opt] = &[
+    Opt {
+        id: "from_pages",
+        json: r#"{"kind":"from_pages"}"#,
+    },
+    Opt {
+        id: "fixed",
+        json: r#"{"kind":"fixed","size":{"w":"210mm","h":"297mm"}}"#,
+    },
+];
+
+const BINDING: &[Opt] = &[
+    Opt {
+        id: "none",
+        json: r#"{"kind":"none"}"#,
+    },
+    Opt {
+        id: "saddle_stitch",
+        json: r#"{"kind":"saddle_stitch","lip":"0mm"}"#,
+    },
+    Opt {
+        id: "perfect_bound",
+        json: r#"{"kind":"perfect_bound","milling":"3mm"}"#,
+    },
+    Opt {
+        id: "section_sewn",
+        json: r#"{"kind":"section_sewn"}"#,
+    },
+    Opt {
+        id: "spiral",
+        json: r#"{"kind":"spiral","hole_margin":"8mm"}"#,
+    },
+    Opt {
+        id: "wire_o",
+        json: r#"{"kind":"wire_o","hole_margin":"8mm"}"#,
+    },
+    Opt {
+        id: "lay_flat",
+        json: r#"{"kind":"lay_flat"}"#,
+    },
+    Opt {
+        id: "head_bind",
+        json: r#"{"kind":"head_bind","back":"rotated180"}"#,
+    },
+];
+
+const HEAD_BACK: &[Opt] = &[
+    Opt {
+        id: "rotated180",
+        json: r#""rotated180""#,
+    },
+    Opt {
+        id: "reversed",
+        json: r#""reversed""#,
+    },
+];
+
+const READING: &[Opt] = &[
+    Opt {
+        id: "ltr",
+        json: r#""ltr""#,
+    },
+    Opt {
+        id: "rtl",
+        json: r#""rtl""#,
+    },
+];
+
+const SPINE: &[Opt] = &[
+    Opt {
+        id: "auto",
+        json: r#"{"kind":"auto","allowance":"0mm"}"#,
+    },
+    Opt {
+        id: "fixed",
+        json: r#"{"kind":"fixed","width":"5mm"}"#,
+    },
+];
+
+/// The fields of a product (5.3.2).
+pub const PRODUCT: &[Field] = &[
+    f("/name", "product", Kind::Text),
+    f(
+        "/kind",
+        "product",
+        Kind::Segmented(PRODUCT_KIND, Match::Tag),
+    ),
+    f(
+        "/kind/fold",
+        "product",
+        Kind::Asset {
+            kind: AssetKind::FoldScheme,
+            optional: false,
+        },
+    )
+    .when(Shown::Folded),
+    f(
+        "/finished_size",
+        "product",
+        Kind::Segmented(FINISHED_SIZE, Match::Tag),
+    ),
+    f(
+        "/quantity",
+        "product",
+        Kind::Integer {
+            min: 1,
+            optional: true,
+        },
+    ),
+    f("/binding", "binding", Kind::Segmented(BINDING, Match::Tag)).when(Shown::Bound),
+    f("/binding/lip", "binding", Kind::Length).when(Shown::SaddleStitch),
+    f("/binding/milling", "binding", Kind::Length).when(Shown::PerfectBound),
+    f("/binding/hole_margin", "binding", Kind::Length).when(Shown::HoleMargin),
+    f("/binding/hole_margin", "binding", Kind::OptionalLength).when(Shown::HeadBind),
+    f(
+        "/binding/back",
+        "binding",
+        Kind::Segmented(HEAD_BACK, Match::Plain),
+    )
+    .when(Shown::HeadBind),
+    f(
+        "/reading_direction",
+        "binding",
+        Kind::Segmented(READING, Match::Plain),
+    )
+    .when(Shown::Bound),
+    f("/spine", "binding", Kind::Segmented(SPINE, Match::Tag)).when(Shown::Bound),
+    f("/spine/allowance", "binding", Kind::Length)
+        .when(Shown::SpineAuto)
+        .advanced(),
+    f("/spine/width", "binding", Kind::Length).when(Shown::SpineFixed),
+];
+
+const PART_KIND: &[Opt] = &[
+    Opt {
+        id: "cover",
+        json: r#""cover""#,
+    },
+    Opt {
+        id: "body",
+        json: r#""body""#,
+    },
+    Opt {
+        id: "insert",
+        json: r#""insert""#,
+    },
+    Opt {
+        id: "jacket",
+        json: r#""jacket""#,
+    },
+    Opt {
+        id: "flat",
+        json: r#""flat""#,
+    },
+    Opt {
+        id: "custom",
+        json: r#""custom""#,
+    },
+];
+
+/// The usual colours, as `front/back`; the entry after them lets the user type them.
+pub const COLORS: &[(u8, u8)] = &[(4, 4), (4, 0), (1, 1), (1, 0), (5, 5)];
+
+const COVER_SOURCE: &[Opt] = &[
+    Opt {
+        id: "single_pages",
+        json: r#"{"kind":"single_pages"}"#,
+    },
+    Opt {
+        id: "spread",
+        json: r#"{"kind":"spread","outside":null}"#,
+    },
+];
+
+/// The fields of a part (5.3.3).
+pub const PART: &[Field] = &[
+    f("/name", "part", Kind::Text),
+    f("/kind", "part", Kind::Select(PART_KIND, Match::Plain)),
+    f(
+        "/paper",
+        "part",
+        Kind::Asset {
+            kind: AssetKind::Paper,
+            optional: true,
+        },
+    ),
+    f("/colors", "part", Kind::Colors),
+    f("/pages", "part", Kind::PageRange),
+    f(
+        "/cover/source",
+        "cover",
+        Kind::Segmented(COVER_SOURCE, Match::Tag),
+    )
+    .when(Shown::Cover),
+    f(
+        "/cover/source/outside",
+        "cover",
+        Kind::PageRef { optional: false },
+    )
+    .when(Shown::CoverSpread),
+    f(
+        "/cover/source/inside",
+        "cover",
+        Kind::PageRef { optional: true },
+    )
+    .when(Shown::CoverSpread),
+    f("/cover/flaps", "cover", Kind::Switch).when(Shown::Cover),
+    f("/cover/flaps/front", "cover", Kind::Length).when(Shown::CoverFlaps),
+    f("/cover/flaps/back", "cover", Kind::Length).when(Shown::CoverFlaps),
+];
+
+/// The fields of an entity.
+#[must_use]
+pub fn of(entity: Entity) -> &'static [Field] {
+    match entity {
+        Entity::Job => JOB,
+        Entity::Product => PRODUCT,
+        Entity::Part => PART,
+    }
+}
+
+/// The `kind` of an object value, when it is a tagged one.
+fn tag(value: &Value, pointer: &str) -> Option<String> {
+    value
+        .pointer(pointer)?
+        .get("kind")?
+        .as_str()
+        .map(str::to_owned)
+}
+
+/// Whether `field` shows for the object whose JSON is `value`.
+#[must_use]
+pub fn is_shown(field: &Field, value: &Value) -> bool {
+    let binding = tag(value, "/binding");
+    let spine = tag(value, "/spine");
+    let cover_source = tag(value, "/cover/source");
+    let part_cover = matches!(
+        value.get("kind").and_then(Value::as_str),
+        Some("cover" | "jacket")
+    );
+    match field.shown {
+        Shown::Always => true,
+        Shown::Bound => tag(value, "/kind").as_deref() == Some("bound"),
+        Shown::Folded => tag(value, "/kind").as_deref() == Some("folded"),
+        Shown::SaddleStitch => binding.as_deref() == Some("saddle_stitch"),
+        Shown::PerfectBound => binding.as_deref() == Some("perfect_bound"),
+        Shown::HoleMargin => matches!(binding.as_deref(), Some("spiral" | "wire_o")),
+        Shown::HeadBind => binding.as_deref() == Some("head_bind"),
+        Shown::SpineAuto => spine.as_deref() == Some("auto"),
+        Shown::SpineFixed => spine.as_deref() == Some("fixed"),
+        Shown::Cover => part_cover,
+        Shown::CoverSpread => part_cover && cover_source.as_deref() == Some("spread"),
+        Shown::CoverFlaps => {
+            part_cover
+                && value
+                    .pointer("/cover/flaps")
+                    .is_some_and(|flaps| !flaps.is_null())
+        }
+    }
+}
+
+/// Whether `colors` is `{ front, back }` with these numbers.
+#[must_use]
+pub fn colors_are(colors: &Value, front: u8, back: u8) -> bool {
+    colors.get("front").and_then(Value::as_u64) == Some(u64::from(front))
+        && colors.get("back").and_then(Value::as_u64) == Some(u64::from(back))
+}

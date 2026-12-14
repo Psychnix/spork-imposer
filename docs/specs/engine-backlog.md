@@ -126,3 +126,12 @@
 - **Erwartetes Ergebnis:** `Finding.location` nennt für Meldungen, die an einer Platzierung hängen, den Bogen und die Seite (`sheet`, `side`, `slot`), auf der die Platzierung liegt, nicht nur den ersten Bogen eines Formenblocks.
 - **Abnahmetest:** Ein Engine-Test mit einem Auftrag über mindestens vier Bögen, dessen Meldung auf der Rückseite von Bogen 3 liegt: `location` nennt Bogen 3, Rückseite und den Nutzen; ein Golden-Test mit den Feldern; das Schema ist neu erzeugt.
 - **Übergang bis dahin:** Die Aufnahme `issues` enthält die Warnung auf der Rückseite von Bogen 3 nicht; die Bogenleiste zeigt Meldungen auf den Bögen, die der Ausschnitt `issues` ortet (`large-500-sheets`: Bögen 3, 217 und 497).
+
+### E14 – Geschlossenes Format eines Falzprodukts aus der Engine (`panels-core.md` 5.3.2)
+- **Status:** offen
+- **Braucht:** M9d (Inspector, Endformat „Fest“ eines Falzprodukts); spätestens bei der nächsten Änderung von `closed_size` in `spork-engine`.
+- **Arbeitsschritt:** Der Benutzer schaltet das Endformat eines Falzprodukts, dessen Seiten der offene Bogen sind, von „Aus den Seiten“ auf „Fest“ und behält die Größe, die der Auftrag vorher hatte.
+- **Eingabe:** Ein Falzprodukt mit dem Schema „Wickelfalz“ (drei Felder, das innere kürzer) und einer Seite in der Größe des offenen Bogens.
+- **Erwartetes Ergebnis:** Die Engine stellt die Regel, nach der sie das geschlossene Format aus der Größe der offenen Seite bildet (`closed_size`, `crates/spork-engine/src/folded.rs`), als öffentliche Funktion bereit; App und Engine rufen dieselbe Funktion auf.
+- **Abnahmetest:** Ein Engine-Test mit gleichen, mit festen und mit kürzeren Feldern prüft die Breite eines Feldes und die Höhe einer Reihe; der Test der App `the_fixed_size_of_a_folded_product_is_the_closed_size` bleibt grün, ohne dass die App die Regel selbst enthält.
+- **Übergang bis dahin:** Die App bildet die Regel in `app/src/panels/inspector/finished.rs` nach (`closed_size`); die Tests dort prüfen gleiche Felder, feste und kürzere Felder.

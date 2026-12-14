@@ -244,7 +244,7 @@ Das Modell hält die automatische Form; der Wert kommt aus der Engine oder der A
 |---|---|---|
 | Rückenbreite `auto` | berechnete Breite | `signature_plan.spines[].computed` |
 | Bogenformat `from_layout` | Papierformat des aktiven Bogens | `SheetSummary.paper_rect` |
-| Endformat `from_pages` | Endformat der ersten Seite des Produkts | L8 |
+| Endformat `from_pages` | Endformat der Seiten des Produkts, so wie die Engine es nimmt: die Größe, die die meisten Seiten des Hauptteils teilen, bei Gleichstand die der ersten (Leerseiten, Umschläge und Schutzumschläge zählen nicht) | L8 |
 | Signaturplan `auto` | genutzte Schemata („2 × fold.cross-16, 1 × fold.cross-8“) | `signature_plan.signatures[].fold_scheme` |
 | `"auto"`-Zahlen, Drehung `auto_best` | gewählte Zahl bzw. Drehung | PC5; bis dahin „automatisch“ |
 | Nutzen: Lage, Drehung, Kopf, Bund, Bundzuwachs, erzeugter Anschnitt | aus der Platzierung (schreibgeschützt außer Freie Montage) | `sheet` → `Placement` |
@@ -260,7 +260,7 @@ Das Modell hält die automatische Form; der Wert kommt aus der Engine oder der A
 | Feld | geerbt von | Tooltip |
 |---|---|---|
 | Layout › Teile leer | alle Teile | „Alle Teile (vom Auftrag)“ |
-| Teil › Papier `null` | `/sheet/paper` des ersten Layouts mit diesem Teil | „Vom Layout <Name>“ |
+| Teil › Papier `null` | `/sheet/paper` des ersten Layouts, das diesen Teil enthält (ohne Teile: alle Teile) und ein Papier setzt, wie die Engine es für die Rückenbreite wählt | „Vom Layout <Name>“ |
 | Layout › Fräsrand = 0 (`perfect_bound`), Vorfalz = 0 (`saddle_stitch`) | `/binding/milling` bzw. `/binding/lip` des Produkts | „Von der Bindung“ |
 | Nutzen › Anschnitt, Schnittmarken-Ecken, Drehung ohne Überschreibung | Layout | „Vom Layout“ |
 | Nutzen › Ausrichtung, Skalierung der Seite | logische Seite | „Von Seite <p>“ |

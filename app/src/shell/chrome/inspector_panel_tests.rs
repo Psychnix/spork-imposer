@@ -1,0 +1,1415 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Tests of the inspector in the shell (`docs/specs/ui/panels-core.md` 5.1 to 5.3.3): the tabs
+//! and the path line, what a field sends and what a refusal shows under it, the pencil that
+//! gives a value back to the automatic one, and the write to several parts at once.
+
+use egui::accesskit::Toggled;
+use egui::{Key, Modifiers, Role};
+use egui_kittest::Harness;
+use egui_kittest::kittest::{NodeT, Queryable};
+use serde_json::{Value, json};
+use spork_i18n::Lang;
+use spork_model::{AssetKind, EntityPath, PageId, PartId, PropertyPath};
+use spork_session::{
+    Command, DocId, Exchange, Recording, Request, Response, SelectionItem, Settings, SliceData,
+    ViewState,
+};
+
+use super::pages_panel_tests::{large, large_with, page_id};
+use super::preview_panel_tests::analysed;
+use super::settings_tests::{Probe, rig_in_workspace_without, rig_on, rig_read_only};
+use super::tests::{recording, recording_with_layouts, toggled};
+use super::*;
+
+/// The shell of a recording on the workspace "Impose" with the inspector in front.
+fn on_inspector(rec: Recording) -> (Harness<'static, Shell>, Probe) {
+    open_inspector(rig_on(rec, Lang::En, Settings::default()))
+}
+
+fn open_inspector(rig: (Harness<'static, Shell>, Probe)) -> (Harness<'static, Shell>, Probe) {
+    let (mut h, probe) = rig;
+    let ctx = h.ctx.clone();
+    h.state_mut().run(
+        &ctx,
+        &Invocation::with("window.workspace", json!({ "id": "impose" })),
+    );
+    h.run_steps(6);
+    h.state_mut().run(
+        &ctx,
+        &Invocation::with("window.panel", json!({ "panel": "inspector" })),
+    );
+    h.run_steps(10);
+    (h, probe)
+}
+
+/// `rec` with another answer for the products slice: `edit` changes the products as JSON.
+fn with_products(mut rec: Recording, edit: impl Fn(&mut Value)) -> Recording {
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::Products { products },
+            ..
+        }) = &mut exchange.result
+        {
+            let mut value = serde_json::to_value(&*products).expect("products");
+            edit(&mut value);
+            *products = serde_json::from_value(value).expect("products");
+        }
+    }
+    rec
+}
+
+/// `rec` with `issues` added to the answer for the findings slice.
+fn with_issues(mut rec: Recording, issues: Vec<spork_model::Issue>) -> Recording {
+    let mut added = false;
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::Issues { issues: list },
+            ..
+        }) = &mut exchange.result
+        {
+            list.extend(issues.iter().cloned());
+            added = true;
+        }
+    }
+    if !added {
+        rec.exchanges.push(Exchange {
+            request: Request::GetSlice {
+                doc: DocId(1),
+                slice: Slice::Issues,
+            },
+            result: Ok(Response::Slice {
+                revision: 1,
+                data: SliceData::Issues { issues },
+            }),
+            events: Vec::new(),
+        });
+    }
+    rec
+}
+
+/// `rec` with an answer for `request`.
+fn answering(mut rec: Recording, request: Request, revision: u64) -> Recording {
+    rec.exchanges.push(Exchange {
+        request,
+        result: Ok(Response::Done { revision }),
+        events: Vec::new(),
+    });
+    rec
+}
+
+fn set_property(target: EntityPath, pointer: &str, value: Value) -> Command {
+    Command::SetProperty {
+        path: PropertyPath {
+            target,
+            pointer: pointer.to_owned(),
+        },
+        value,
+    }
+}
+
+fn dispatch(command: Command, if_revision: Option<u64>) -> Request {
+    Request::Dispatch {
+        doc: DocId(1),
+        command,
+        if_revision,
+    }
+}
+
+/// The part with `n` as its id in the recordings (`…0003` is the first).
+fn part(n: u128) -> PartId {
+    PartId::from(uuid::Uuid::from_u128(n))
+}
+
+/// The session says the selection is now `items`.
+fn select(h: &mut Harness<'static, Shell>, probe: &Probe, items: Vec<SelectionItem>) {
+    let mut view = h
+        .state()
+        .connection
+        .state()
+        .view(DocId(1))
+        .cloned()
+        .unwrap_or_else(ViewState::default);
+    view.selection = items;
+    probe.view_changed(DocId(1), view);
+    h.run_steps(8);
+}
+
+/// Replaces the text of the field `label`.
+fn type_into(h: &mut Harness<'static, Shell>, label: &str, text: &str) {
+    type_into_input(h, None, label, text);
+}
+
+/// The same for a field whose label stands elsewhere as well (the tab of the Pages panel).
+fn type_into_input(h: &mut Harness<'static, Shell>, role: Option<Role>, label: &str, text: &str) {
+    fn node<'h>(
+        h: &'h Harness<'static, Shell>,
+        role: Option<Role>,
+        label: &'h str,
+    ) -> egui_kittest::Node<'h> {
+        match role {
+            Some(role) => h.get_by_role_and_label(role, label),
+            None => h.get_by_label(label),
+        }
+    }
+    node(h, role, label).focus();
+    h.run_steps(2);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.key_press(Key::Backspace);
+    h.run_steps(2);
+    node(h, role, label).type_text(text);
+    h.run_steps(2);
+    h.key_press(Key::Enter);
+    h.run_steps(4);
+}
+
+/// Whether some node carries `label` (a label can stand twice: job and product both have a name).
+fn has(h: &Harness<'static, Shell>, label: &str) -> bool {
+    h.query_all_by_label(label).next().is_some()
+}
+
+/// The tab strip: the tabs by name and whether each can be used.
+fn tabs(h: &Harness<'static, Shell>) -> Vec<(String, bool)> {
+    h.query_all_by_role(Role::Tab)
+        .filter_map(|node| {
+            let label = node.accesskit_node().label()?;
+            Some((label, !node.accesskit_node().is_disabled()))
+        })
+        .collect()
+}
+
+/// The sent `dispatch` requests.
+fn dispatched(probe: &Probe) -> Vec<(Command, Option<u64>)> {
+    probe
+        .requests()
+        .into_iter()
+        .filter_map(|request| match request {
+            Request::Dispatch {
+                command,
+                if_revision,
+                ..
+            } => Some((command, if_revision)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_job_tab_has_the_job_data_the_single_product_and_its_parts() {
+    let (h, _probe) = on_inspector(recording("booklet-saddle-16"));
+    for label in ["Name", "Customer", "Order number", "Due date", "Notes"] {
+        assert!(has(&h, label), "no field {label:?}");
+    }
+    // The only product has no tab of its own: its fields stand in the job tab.
+    assert!(has(&h, "Kind"));
+    assert!(has(&h, "Lip"), "saddle stitch has a lip");
+    assert!(
+        !has(&h, "Milling margin"),
+        "only perfect binding has a milling margin"
+    );
+    let tabs = tabs(&h);
+    assert!(
+        !tabs.iter().any(|(name, _)| name == "Product"),
+        "one product has no tab: {tabs:?}"
+    );
+    // The part of the job is a row of the list of parts.
+    assert!(has(&h, "Inhalt · Body · 16 pages"));
+}
+
+/// Picks `kind` (its name in the menu) from the menu "Add part".
+fn add_part_of_kind(h: &mut Harness<'static, Shell>, kind: &str) {
+    // A tall window, so that the list of parts is in view.
+    h.set_size(egui::vec2(1440.0, 2400.0));
+    h.run_steps(4);
+    h.get_by_role_and_label(Role::Button, "Add part").click();
+    h.run_steps(4);
+    h.get_by_role_and_label(Role::Button, kind).click();
+    h.run_steps(4);
+}
+
+/// The requests the panel sent that change the job: transactions and commands.
+fn changes_sent(probe: &Probe) -> Vec<Request> {
+    probe
+        .requests()
+        .into_iter()
+        .filter(|request| {
+            matches!(
+                request,
+                Request::BeginTx { .. } | Request::Dispatch { .. } | Request::CommitTx { .. }
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_part_that_is_added_goes_to_the_product_of_the_job() {
+    let (mut h, probe) = on_inspector(recording("booklet-saddle-16"));
+    probe.clear();
+    add_part_of_kind(&mut h, "Dust jacket");
+    let sent = changes_sent(&probe);
+    let [
+        Request::Dispatch {
+            command: Command::AddPart { product, part },
+            ..
+        },
+    ] = sent.as_slice()
+    else {
+        panic!("one add_part was expected: {sent:?}");
+    };
+    assert_eq!(
+        *product,
+        spork_model::ProductId::from(uuid::Uuid::from_u128(2))
+    );
+    assert_eq!(part.kind, spork_model::job::PartKind::Jacket);
+    assert_eq!(part.name, "Dust jacket");
+    assert!(part.pages.is_empty());
+    assert!(
+        part.cover
+            .as_ref()
+            .is_some_and(|cover| cover.flaps.is_some()),
+        "a dust jacket starts with flaps"
+    );
+}
+
+#[test]
+fn a_part_added_to_a_job_without_a_product_comes_with_a_product_in_one_transaction() {
+    let rec = with_products(recording("booklet-saddle-16"), |products| {
+        *products = json!([]);
+    });
+    let (mut h, probe) = on_inspector(rec);
+    probe.clear();
+    add_part_of_kind(&mut h, "Flat sheet");
+    let sent = changes_sent(&probe);
+    let [
+        Request::BeginTx {
+            label: Some(label), ..
+        },
+        Request::Dispatch {
+            command: Command::AddProduct { product },
+            ..
+        },
+        Request::Dispatch {
+            command:
+                Command::AddPart {
+                    product: owner,
+                    part,
+                },
+            ..
+        },
+        Request::CommitTx { .. },
+    ] = sent.as_slice()
+    else {
+        panic!("a transaction with a product and a part was expected: {sent:?}");
+    };
+    assert_eq!(label.key, "history-add-part");
+    assert_eq!(*owner, product.id, "the part goes to the new product");
+    assert_eq!(product.kind, spork_model::job::ProductKind::Flat);
+    assert_eq!(product.binding, spork_model::job::Binding::None);
+    assert_eq!(part.kind, spork_model::job::PartKind::Flat);
+    assert_eq!(part.name, "Flat sheet");
+}
+
+#[test]
+fn a_part_cannot_be_added_while_several_products_leave_the_choice_open() {
+    // Two products and nothing selected: the part would have no product to go to.
+    let (mut h, probe) = on_inspector(two_products_with_a_fixed_spine());
+    h.set_size(egui::vec2(1440.0, 2400.0));
+    // No sheet shown and nothing selected: the part of a sheet would name its product.
+    probe.view_changed(DocId(1), ViewState::default());
+    h.run_steps(6);
+    assert!(
+        h.get_by_role_and_label(Role::Button, "Add part")
+            .accesskit_node()
+            .is_disabled()
+    );
+}
+
+#[test]
+fn the_tabs_without_an_object_are_grey_and_the_others_can_be_used() {
+    let (h, _probe) = on_inspector(recording("booklet-saddle-16"));
+    let tabs = tabs(&h);
+    let usable = |name: &str| {
+        tabs.iter()
+            .find(|(tab, _)| tab == name)
+            .map(|(_, usable)| *usable)
+            .unwrap_or_else(|| panic!("no tab {name:?} in {tabs:?}"))
+    };
+    assert!(usable("Job"));
+    assert!(usable("Output"));
+    assert!(!usable("Page"), "no page is selected");
+    assert!(!usable("Mark"), "no mark is selected");
+}
+
+#[test]
+fn a_changed_text_goes_out_as_set_property_with_the_revision_it_was_shown_at() {
+    let request = dispatch(
+        set_property(EntityPath::Job, "/meta/customer", json!("Acme")),
+        Some(1),
+    );
+    let rec = answering(recording("booklet-saddle-16"), request, 2);
+    let (mut h, probe) = on_inspector(rec);
+    probe.clear();
+    type_into(&mut h, "Customer", "Acme");
+    assert_eq!(
+        dispatched(&probe),
+        vec![(
+            set_property(EntityPath::Job, "/meta/customer", json!("Acme")),
+            Some(1)
+        )]
+    );
+}
+
+#[test]
+fn a_refusal_of_the_session_stands_under_the_field() {
+    // The job changed under the input: the session refuses the change.
+    let (mut h, probe) = on_inspector(recording("booklet-saddle-16"));
+    probe.clear();
+    probe.refuse_dispatch();
+    type_into(&mut h, "Customer", "Acme");
+    assert_eq!(dispatched(&probe).len(), 1);
+    assert!(
+        h.query_by_label_contains("The job has changed in the meantime")
+            .is_some(),
+        "the reason is shown under the field"
+    );
+}
+
+#[test]
+fn an_empty_date_sends_null_and_an_invalid_one_is_not_sent() {
+    let (mut h, probe) = on_inspector(recording("booklet-saddle-16"));
+    probe.clear();
+    type_into(&mut h, "Due date", "31.02.2026");
+    assert!(
+        dispatched(&probe).is_empty(),
+        "a draft that is not a date is not sent"
+    );
+    assert!(h.query_by_label_contains("Not a valid date").is_some());
+}
+
+#[test]
+fn a_part_that_is_selected_takes_the_part_tab_and_the_path_names_it() {
+    let (mut h, probe) = on_inspector(recording("booklet-saddle-16"));
+    select(&mut h, &probe, vec![SelectionItem::Part { id: part(3) }]);
+    let tabs = tabs(&h);
+    assert!(
+        tabs.iter().any(|(name, usable)| name == "Part" && *usable),
+        "{tabs:?}"
+    );
+    for label in ["Paper", "Colours", "Pages"] {
+        assert!(has(&h, label), "no field {label:?}");
+    }
+    // A body has no cover fields.
+    assert!(!has(&h, "Flaps"));
+    assert!(
+        h.query_all_by_role(Role::Link)
+            .filter_map(|node| node.accesskit_node().label())
+            .any(|name| name == "Inhalt"),
+        "the part is the last link of the path line"
+    );
+}
+
+#[test]
+fn the_papers_are_asked_for_only_when_the_part_tab_shows_the_field() {
+    let asked = |probe: &Probe| {
+        probe.requests().iter().any(|request| {
+            matches!(
+                request,
+                Request::ListAssets {
+                    kind: AssetKind::Paper,
+                    ..
+                }
+            )
+        })
+    };
+    let (mut h, probe) = on_inspector(recording("booklet-saddle-16"));
+    assert!(!asked(&probe), "the job tab has no paper field");
+    select(&mut h, &probe, vec![SelectionItem::Part { id: part(3) }]);
+    assert!(asked(&probe), "the part tab shows the paper");
+}
+
+#[test]
+fn the_pin_keeps_the_tab_when_the_selection_changes() {
+    let (mut h, probe) = on_inspector(recording("booklet-saddle-16"));
+    h.get_by_role_and_label(Role::Switch, "Keep this tab")
+        .click();
+    h.run_steps(4);
+    select(&mut h, &probe, vec![SelectionItem::Part { id: part(3) }]);
+    assert_eq!(
+        toggled(&h, Role::Tab, "Job"),
+        Some(Toggled::True),
+        "the job tab stays where the pin holds it"
+    );
+    // Without the pin the same selection goes to the part.
+    h.get_by_role_and_label(Role::Switch, "Follow the selection again")
+        .click();
+    h.run_steps(4);
+    select(&mut h, &probe, vec![]);
+    select(&mut h, &probe, vec![SelectionItem::Part { id: part(3) }]);
+    assert_eq!(toggled(&h, Role::Tab, "Part"), Some(Toggled::True));
+}
+
+/// The book with a second product, so that the product has a tab of its own, and a spine of 7 mm
+/// that was typed in.
+fn two_products_with_a_fixed_spine() -> Recording {
+    with_products(recording("book-perfect-cover"), |products| {
+        products[0]["spine"] = json!({ "kind": "fixed", "width": "7mm" });
+        let mut second = products[0].clone();
+        second["id"] = json!("00000000-0000-0000-0000-0000000000a1");
+        second["name"] = json!("Second");
+        second["parts"] = json!([]);
+        products.as_array_mut().expect("a list").push(second);
+    })
+}
+
+/// Opens the product tab of the first product.
+fn on_the_product_tab(rec: Recording) -> (Harness<'static, Shell>, Probe) {
+    let (mut h, probe) = on_inspector(rec);
+    // A tall window, so that every row of the product is in view.
+    h.set_size(egui::vec2(1440.0, 2400.0));
+    h.run_steps(4);
+    select(&mut h, &probe, vec![SelectionItem::Part { id: part(3) }]);
+    h.get_by_role_and_label(Role::Tab, "Product").click();
+    h.run_steps(4);
+    (h, probe)
+}
+
+/// The product tab of a head-bound product with a hole margin of 10 mm.
+fn on_a_head_bound_product(binding: &Value) -> (Harness<'static, Shell>, Probe) {
+    let rec = with_products(two_products_with_a_fixed_spine(), |products| {
+        products[0]["binding"] = binding.clone();
+    });
+    on_the_product_tab(rec)
+}
+
+#[test]
+fn the_hole_margin_of_a_head_binding_can_be_cleared() {
+    // The hole margin is optional with a head binding: empty is `null`, which the number field
+    // cannot type, so a button of its own takes it away.
+    let (mut h, probe) = on_a_head_bound_product(
+        &json!({ "kind": "head_bind", "back": "rotated180", "hole_margin": "10mm" }),
+    );
+    probe.clear();
+    h.get_by_role_and_label(Role::Button, "Clear the value")
+        .click();
+    h.run_steps(4);
+    assert_eq!(
+        dispatched(&probe),
+        vec![(
+            set_property(
+                EntityPath::Product {
+                    id: spork_model::ProductId::from(uuid::Uuid::from_u128(2)),
+                },
+                "/binding/hole_margin",
+                Value::Null
+            ),
+            Some(1)
+        )]
+    );
+}
+
+#[test]
+fn the_hole_margin_of_a_spiral_cannot_be_cleared() {
+    // A spiral needs its hole margin: there is nothing to take away.
+    let (h, _probe) = on_a_head_bound_product(&json!({ "kind": "spiral", "hole_margin": "8mm" }));
+    assert!(
+        h.query_by_role_and_label(Role::Button, "Clear the value")
+            .is_none()
+    );
+    assert!(has(&h, "Hole margin"));
+}
+
+#[test]
+fn a_fixed_spine_has_a_pencil_that_sends_the_automatic_value() {
+    let product = EntityPath::Product {
+        id: spork_model::ProductId::from(uuid::Uuid::from_u128(2)),
+    };
+    let reset = dispatch(
+        set_property(
+            product.clone(),
+            "/spine",
+            json!({ "kind": "auto", "allowance": "0mm" }),
+        ),
+        Some(1),
+    );
+    let (mut h, probe) = on_the_product_tab(answering(two_products_with_a_fixed_spine(), reset, 2));
+    probe.clear();
+    h.get_by_label("Reset Spine width to automatic").click();
+    h.run_steps(4);
+    assert_eq!(
+        dispatched(&probe),
+        vec![(
+            set_property(
+                product,
+                "/spine",
+                json!({ "kind": "auto", "allowance": "0mm" })
+            ),
+            Some(1)
+        )]
+    );
+}
+
+#[test]
+fn a_write_after_an_edit_elsewhere_names_the_revision_the_session_is_at() {
+    // The title is edited somewhere else at revision 2: the products are not fetched again, but
+    // they hold at revision 2 too, and a write that names revision 1 would be refused as stale
+    // for good.
+    let (mut h, probe) = on_the_product_tab(two_products_with_a_fixed_spine());
+    gesture_tests::edit_elsewhere(&mut h, &probe, 2);
+    h.get_by_label("Reset Spine width to automatic").click();
+    h.run_steps(4);
+    let revisions: Vec<Option<u64>> = dispatched(&probe)
+        .into_iter()
+        .map(|(_, if_revision)| if_revision)
+        .collect();
+    assert_eq!(revisions, vec![Some(2)]);
+}
+
+#[test]
+fn an_automatic_spine_has_no_pencil_but_the_computed_symbol() {
+    let rec = with_products(two_products_with_a_fixed_spine(), |products| {
+        products[0]["spine"] = json!({ "kind": "auto", "allowance": "1mm" });
+    });
+    let (h, _probe) = on_the_product_tab(rec);
+    assert!(h.query_by_label("Reset Spine width to automatic").is_none());
+    assert!(has(&h, "Computed"));
+}
+
+#[test]
+fn an_automatic_spine_that_becomes_fixed_keeps_the_width_with_its_allowance() {
+    // The computed width is leaves times thickness, and the width the cover is built with adds
+    // the allowance: "Fixed" must keep the second one.
+    let rec = with_products(two_products_with_a_fixed_spine(), |products| {
+        products[0]["spine"] = json!({ "kind": "auto", "allowance": "1mm" });
+    });
+    let (widths, computeds): (Vec<f64>, Vec<f64>) = rec
+        .exchanges
+        .iter()
+        .filter_map(|exchange| match &exchange.result {
+            Ok(Response::Slice {
+                data: SliceData::SignaturePlan { spines, .. },
+                ..
+            }) => spines.first().and_then(|s| Some((s.width?, s.computed?))),
+            _ => None,
+        })
+        .unzip();
+    assert!(
+        widths
+            .iter()
+            .zip(&computeds)
+            .all(|(w, c)| (w - c).abs() > 1.0),
+        "the recording must have an allowance, or the test shows nothing"
+    );
+    let (mut h, probe) = on_the_product_tab(rec);
+    probe.clear();
+    // The size has a "Fixed" too, above the spine; the spine's lies beyond the right edge of
+    // the window, so it is operated by its accessibility action.
+    h.query_all_by_role_and_label(Role::RadioButton, "Fixed")
+        .nth(1)
+        .expect("the spine has a Fixed")
+        .click_accesskit();
+    h.run_steps(4);
+    let written = dispatched(&probe)
+        .into_iter()
+        .find_map(|(command, _)| match command {
+            Command::SetProperty { path, value } if path.pointer == "/spine" => Some(value),
+            _ => None,
+        })
+        .expect("a write");
+    let width = points(&written["width"]);
+    assert!(
+        widths.iter().any(|w| (w - width).abs() < 0.05),
+        "{width} is none of {widths:?}"
+    );
+}
+
+#[test]
+fn a_job_that_cannot_be_changed_has_no_pencil_that_sends() {
+    let (mut h, probe) = open_inspector(rig_read_only(two_products_with_a_fixed_spine()));
+    h.set_size(egui::vec2(1440.0, 2400.0));
+    h.run_steps(4);
+    select(&mut h, &probe, vec![SelectionItem::Part { id: part(3) }]);
+    h.get_by_role_and_label(Role::Tab, "Product").click();
+    h.run_steps(4);
+    probe.clear();
+    h.get_by_label("Reset Spine width to automatic").click();
+    h.run_steps(4);
+    assert!(dispatched(&probe).is_empty(), "{:?}", probe.requests());
+}
+
+#[test]
+fn a_change_of_several_parts_is_one_transaction_with_one_command_each() {
+    // The two parts of the book, in the order the user selected them.
+    let (first, second) = (part(3), part(4));
+    let rec = recording("book-perfect-cover");
+    let begin = Request::BeginTx {
+        doc: DocId(1),
+        label: Some(
+            spork_session::Label::new("history-set-property")
+                .arg("field", "Name")
+                .arg("value", "Same"),
+        ),
+        if_revision: Some(1),
+    };
+    let name = |id| set_property(EntityPath::Part { id }, "/name", json!("Same"));
+    let rec = answering(rec, begin.clone(), 1);
+    let rec = answering(rec, dispatch(name(first), None), 2);
+    let rec = answering(rec, dispatch(name(second), None), 3);
+    let (mut h, probe) = on_inspector(rec);
+    select(
+        &mut h,
+        &probe,
+        vec![
+            SelectionItem::Part { id: first },
+            SelectionItem::Part { id: second },
+        ],
+    );
+    assert!(has(&h, "Name"));
+    assert!(h.query_by_label_contains("(2 objects)").is_some());
+    probe.clear();
+    type_into(&mut h, "Name", "Same");
+    let sent: Vec<Request> = probe
+        .requests()
+        .into_iter()
+        .filter(|request| {
+            matches!(
+                request,
+                Request::BeginTx { .. } | Request::Dispatch { .. } | Request::CommitTx { .. }
+            )
+        })
+        .collect();
+    assert_eq!(
+        sent,
+        vec![
+            begin,
+            dispatch(name(first), None),
+            dispatch(name(second), None),
+            Request::CommitTx { doc: DocId(1) },
+        ]
+    );
+}
+
+#[test]
+fn a_job_that_cannot_be_changed_has_fields_that_do_not_send() {
+    let (mut h, probe) = open_inspector(rig_read_only(recording("booklet-saddle-16")));
+    probe.clear();
+    type_into(&mut h, "Customer", "Acme");
+    assert!(dispatched(&probe).is_empty(), "{:?}", probe.requests());
+}
+
+/// The part tab of the first (and only) part of `rec`, selected.
+fn on_the_part_tab(rec: Recording, id: u128) -> (Harness<'static, Shell>, Probe) {
+    let (mut h, probe) = on_inspector(rec);
+    // A tall window, so that every row of the part is in view.
+    h.set_size(egui::vec2(1440.0, 2400.0));
+    h.run_steps(4);
+    select(&mut h, &probe, vec![SelectionItem::Part { id: part(id) }]);
+    (h, probe)
+}
+
+/// `rec` with every layout slice changed by `edit`.
+fn with_layouts(mut rec: Recording, edit: impl Fn(&mut spork_model::Layout)) -> Recording {
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::Layout { layout },
+            ..
+        }) = &mut exchange.result
+        {
+            edit(layout);
+        }
+    }
+    rec
+}
+
+#[test]
+fn a_layout_that_names_no_part_gives_the_paper_to_a_part_without_one() {
+    // A layout without parts takes every part (`spork-engine::spine`), so its paper is the one
+    // the part is printed on, and the part tab says so.
+    let rec = with_layouts(recording_with_layouts("booklet-saddle-16"), |layout| {
+        layout.parts.clear();
+        layout.sheet.paper = serde_json::from_value(json!("paper.coated-135")).ok();
+    });
+    let (h, _probe) = on_the_part_tab(rec, 3);
+    assert!(has(&h, "Inherited"), "the paper comes from the layout");
+}
+
+#[test]
+fn a_layout_without_a_paper_gives_nothing_to_a_part() {
+    let rec = with_layouts(recording_with_layouts("booklet-saddle-16"), |layout| {
+        layout.sheet.paper = None;
+    });
+    let (h, _probe) = on_the_part_tab(rec, 3);
+    assert!(
+        !has(&h, "Inherited"),
+        "a layout without a paper sets no stock"
+    );
+}
+
+#[test]
+fn custom_colours_stay_in_edit_mode_when_the_numbers_match_a_preset() {
+    // The part has 4/4, one of the usual ones: choosing "Custom" keeps those numbers, and the
+    // two inputs for them stay on the screen.
+    let rec = with_products(recording("booklet-saddle-16"), |products| {
+        products[0]["parts"][0]["colors"] = json!({ "front": 4, "back": 4 });
+    });
+    let (mut h, _probe) = on_the_part_tab(rec, 3);
+    assert!(!has(&h, "Back"), "a usual combination has no inputs");
+    h.get_by_role_and_label(Role::ComboBox, "Colours").click();
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::Button, "Custom")
+        .click_accesskit();
+    h.run_steps(4);
+    assert!(has(&h, "Front") && has(&h, "Back"), "no inputs for custom");
+}
+
+#[test]
+fn custom_colours_can_be_chosen_while_the_selected_parts_have_different_colours() {
+    // Two parts with colours of their own: "Custom" makes them the same, from the first one,
+    // so that the two inputs have a value to show. Without a write the choice would change
+    // nothing and the inputs would never come.
+    let rec = with_products(two_covers(), |products| {
+        let parts = products[0]["parts"].as_array_mut().expect("parts");
+        parts[1]["colors"] = json!({ "front": 4, "back": 4 });
+        parts[2]["colors"] = json!({ "front": 1, "back": 1 });
+    });
+    let (mut h, probe) = on_the_part_tab(rec, 4);
+    select(
+        &mut h,
+        &probe,
+        vec![
+            SelectionItem::Part { id: part(0x14) },
+            SelectionItem::Part { id: part(4) },
+        ],
+    );
+    probe.clear();
+    h.get_by_role_and_label(Role::ComboBox, "Colours").click();
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::Button, "Custom")
+        .click_accesskit();
+    h.run_steps(4);
+    let writes: Vec<(EntityPath, String, Value)> = dispatched(&probe)
+        .into_iter()
+        .filter_map(|(command, _)| match command {
+            Command::SetProperty { path, value } => Some((path.target, path.pointer, value)),
+            _ => None,
+        })
+        .collect();
+    let same = json!({ "front": 4, "back": 4 });
+    assert_eq!(
+        writes,
+        vec![
+            (
+                EntityPath::Part { id: part(0x14) },
+                "/colors".to_owned(),
+                same.clone()
+            ),
+            (EntityPath::Part { id: part(4) }, "/colors".to_owned(), same),
+        ],
+        "both parts take the colours of the first one"
+    );
+}
+
+#[test]
+fn a_finding_of_a_part_that_is_not_the_first_selected_is_shown() {
+    use spork_model::{Issue, IssueCode, IssueLoc};
+    let text = "The preset “Gloss” has changed in the library.";
+    let rec = with_issues(
+        two_covers(),
+        vec![
+            Issue::new(IssueCode::PresetChanged, IssueLoc::Part { id: part(4) })
+                .arg("name", "Gloss"),
+        ],
+    );
+    let (mut h, probe) = on_the_part_tab(rec, 0x14);
+    assert!(!has(&h, text), "the part without the finding shows none");
+    select(
+        &mut h,
+        &probe,
+        vec![
+            SelectionItem::Part { id: part(0x14) },
+            SelectionItem::Part { id: part(4) },
+        ],
+    );
+    assert!(has(&h, text), "the finding of the second part is there too");
+}
+
+#[test]
+fn dragging_a_finished_size_label_writes_the_size_once_at_the_end() {
+    let rec = with_products(recording("booklet-saddle-16"), |products| {
+        products[0]["finished_size"] =
+            json!({ "kind": "fixed", "size": { "w": "100mm", "h": "150mm" } });
+    });
+    let (mut h, probe) = on_inspector(rec);
+    h.set_size(egui::vec2(1440.0, 2400.0));
+    h.run_steps(8);
+    probe.clear();
+    let from = h
+        .query_all_by_role_and_label(Role::Label, "Width")
+        .next()
+        .expect("the size has a Width")
+        .rect()
+        .center();
+    h.drag_at(from);
+    h.run();
+    h.hover_at(from + egui::vec2(8.0, 0.0));
+    h.run();
+    h.hover_at(from + egui::vec2(20.0, 0.0));
+    h.run();
+    h.drop_at(from + egui::vec2(20.0, 0.0));
+    h.run_steps(4);
+    let written: Vec<Value> = dispatched(&probe)
+        .into_iter()
+        .filter_map(|(command, _)| match command {
+            Command::SetProperty { path, value } if path.pointer == "/finished_size" => Some(value),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(written.len(), 1, "one undo step for the drag: {written:?}");
+    assert_ne!(
+        written[0]["size"]["w"],
+        json!("100mm"),
+        "the end of the drag carries the new width"
+    );
+}
+
+#[test]
+fn the_inside_page_of_a_cover_spread_can_be_cleared() {
+    let rec = with_products(recording("book-perfect-cover"), |products| {
+        let cover = &mut products[0]["parts"][1];
+        let pages = cover["pages"].clone();
+        cover["cover"]["source"] =
+            json!({ "kind": "spread", "outside": pages[0], "inside": pages[1] });
+    });
+    let (mut h, probe) = on_the_part_tab(rec, 4);
+    probe.clear();
+    h.get_by_role_and_label(Role::Button, "Clear the page")
+        .click();
+    h.run_steps(4);
+    assert_eq!(
+        dispatched(&probe),
+        vec![(
+            set_property(
+                EntityPath::Part { id: part(4) },
+                "/cover/source/inside",
+                Value::Null
+            ),
+            Some(1)
+        )]
+    );
+}
+
+#[test]
+fn a_range_across_the_first_thousand_pages_keeps_every_page() {
+    // 2000 pages come in chunks of 1000; the range crosses the border.
+    let (mut h, probe) = on_the_part_tab(large(), 3);
+    h.run_steps(6);
+    probe.clear();
+    type_into_input(&mut h, Some(Role::TextInput), "Pages", "990-1010");
+    let sent = dispatched(&probe);
+    let [(Command::SetPartPages { pages, .. }, _)] = sent.as_slice() else {
+        panic!("one write expected, got {sent:?}");
+    };
+    let want: Vec<PageId> = (990..=1010).map(|n| page_id(1000 + n - 1)).collect();
+    assert_eq!(pages, &want);
+}
+
+#[test]
+fn the_pages_of_a_part_cannot_be_replaced_while_the_pool_is_incomplete() {
+    // The second chunk never comes: a range could not be resolved, so nothing is sent.
+    let (mut h, probe) = on_the_part_tab(large_with(&[0]), 3);
+    h.run_steps(6);
+    probe.clear();
+    type_into_input(&mut h, Some(Role::TextInput), "Pages", "990-1010");
+    assert!(dispatched(&probe).is_empty(), "{:?}", dispatched(&probe));
+}
+
+/// What a click on "Fixed" of the finished size writes into the product.
+fn fixed_size_written(rec: Recording) -> Option<Value> {
+    let (mut h, probe) = on_inspector(rec);
+    // A tall window, so that the row is in view.
+    h.set_size(egui::vec2(1440.0, 2400.0));
+    h.run_steps(8);
+    probe.clear();
+    // The spine has a "Fixed" too, below the size.
+    h.query_all_by_role_and_label(Role::RadioButton, "Fixed")
+        .next()
+        .expect("the size has a Fixed")
+        .click();
+    h.run_steps(4);
+    dispatched(&probe)
+        .into_iter()
+        .find_map(|(command, _)| match command {
+            Command::SetProperty { path, value } if path.pointer == "/finished_size" => Some(value),
+            _ => None,
+        })
+}
+
+/// The large job with the analysis of its source (a page for each of the 2000) and the pages of
+/// its product turned, so that the first one lies at position 1500 of the pool.
+fn first_page_beyond_the_first_chunk(starts: &[u32]) -> Recording {
+    let mut rec = analysed(large_with(starts));
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::Analysis { meta, .. },
+            ..
+        }) = &mut exchange.result
+        {
+            meta.pages = vec![meta.pages[0].clone(); 2000];
+        }
+    }
+    with_products(rec, |products| {
+        let pages = products[0]["parts"][0]["pages"]
+            .as_array_mut()
+            .expect("pages");
+        pages.rotate_left(1500);
+    })
+}
+
+#[test]
+fn the_fixed_size_keeps_the_size_of_a_first_page_beyond_the_first_thousand() {
+    // The size is read from the first page of the product wherever it lies in the pool.
+    let usual = fixed_size_written(analysed(recording("booklet-saddle-16"))).expect("a write");
+    let far = fixed_size_written(first_page_beyond_the_first_chunk(&[0, 1000])).expect("a write");
+    assert_eq!(far, usual);
+}
+
+#[test]
+fn the_fixed_size_is_not_written_while_the_first_page_is_not_found() {
+    // The chunk that holds the first page never comes: the size is unknown, and the usual size
+    // of a sheet of paper must not stand in for it.
+    assert_eq!(
+        fixed_size_written(first_page_beyond_the_first_chunk(&[0])),
+        None
+    );
+}
+
+#[test]
+fn the_pages_a_size_comes_from_stay_wanted_after_they_are_loaded() {
+    // The first page of the product lies in the second chunk of the pool. The chunk is not asked
+    // for once the page is found, and the session keeps it only for a while: when the pages
+    // change, the chunk has to be asked for again, or the size is read from old pages.
+    // Without the Pages panel, which asks for chunks of its own.
+    let (mut h, probe) = open_inspector(rig_in_workspace_without(
+        first_page_beyond_the_first_chunk(&[0, 1000]),
+        "impose",
+        &[PanelId::Pages],
+    ));
+    h.set_size(egui::vec2(1440.0, 2400.0));
+    h.run_steps(8);
+    probe.clear();
+    probe.job_changed(
+        DocId(1),
+        2,
+        spork_session::Changes {
+            page_order: true,
+            ..spork_session::Changes::default()
+        },
+    );
+    h.run_steps(6);
+    let asked = probe.requests().iter().any(|request| {
+        matches!(
+            request,
+            Request::GetSlice {
+                slice: Slice::Pages { start: 1000, .. },
+                ..
+            }
+        )
+    });
+    assert!(
+        asked,
+        "the chunk with the pages of the product is refreshed"
+    );
+}
+
+/// `rec` with `/Rotate` on every page of the analysis.
+fn turned(mut rec: Recording, rotate: spork_geom::Quadrant) -> Recording {
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::Analysis { meta, .. },
+            ..
+        }) = &mut exchange.result
+        {
+            for page in &mut meta.pages {
+                page.boxes.rotate = rotate;
+            }
+        }
+    }
+    rec
+}
+
+/// A length written as `"123.4pt"`, in points.
+fn points(value: &Value) -> f64 {
+    value
+        .as_str()
+        .and_then(|text| text.strip_suffix("pt"))
+        .and_then(|text| text.parse().ok())
+        .unwrap_or_else(|| panic!("not a length in points: {value}"))
+}
+
+#[test]
+fn the_fixed_size_is_the_size_of_the_page_as_it_appears() {
+    // A page with /Rotate 90 appears on its side: the size it has is the one the engine places.
+    let upright = fixed_size_written(analysed(recording("booklet-saddle-16"))).expect("a write");
+    let on_its_side = fixed_size_written(turned(
+        analysed(recording("booklet-saddle-16")),
+        spork_geom::Quadrant::R90,
+    ))
+    .expect("a write");
+    let (w, h) = (points(&upright["size"]["w"]), points(&upright["size"]["h"]));
+    assert!(w < h, "the page of the recording is upright");
+    assert!((points(&on_its_side["size"]["w"]) - h).abs() < 0.01);
+    assert!((points(&on_its_side["size"]["h"]) - w).abs() < 0.01);
+}
+
+#[test]
+fn the_fixed_size_of_a_folded_product_is_the_closed_size() {
+    // The pages of a folded product are the open sheet: the fixed size is one panel of it.
+    let flat = fixed_size_written(analysed(recording("booklet-saddle-16"))).expect("a write");
+    let folded = fixed_size_written(with_products(
+        analysed(recording("booklet-saddle-16")),
+        |products| products[0]["kind"] = json!({ "kind": "folded", "fold": "fold.test-three" }),
+    ))
+    .expect("a write");
+    assert!((points(&folded["size"]["w"]) - points(&flat["size"]["w"]) / 3.0).abs() < 0.01);
+    assert!((points(&folded["size"]["h"]) - points(&flat["size"]["h"])).abs() < 0.01);
+}
+
+/// `rec` with a page of `kind` as the first page of the first product.
+fn first_page_as(mut rec: Recording, kind: &spork_model::job::PageKind) -> Recording {
+    let first = rec
+        .exchanges
+        .iter()
+        .find_map(|exchange| match &exchange.result {
+            Ok(Response::Slice {
+                data: SliceData::Products { products },
+                ..
+            }) => products[0].parts[0].pages.front().copied(),
+            _ => None,
+        })
+        .expect("a first page");
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::Pages { pages, .. },
+            ..
+        }) = &mut exchange.result
+        {
+            for page in pages.iter_mut().filter(|page| page.id == first) {
+                page.kind = kind.clone();
+            }
+        }
+    }
+    rec
+}
+
+/// `rec` with a placeholder of `size` as the first page of the first product.
+fn placeholder_first(rec: Recording, size: spork_geom::Size<spork_geom::Length>) -> Recording {
+    first_page_as(rec, &spork_model::job::PageKind::Placeholder { size })
+}
+
+#[test]
+fn the_fixed_size_is_the_size_most_pages_have_and_not_the_one_of_the_first() {
+    // One small placeholder in front of the pages of the source: the engine imposes with the
+    // size most of the pages share, so the fixed size is theirs.
+    let usual = fixed_size_written(analysed(recording("booklet-saddle-16"))).expect("a write");
+    let small = spork_geom::Size::new(spork_geom::Length::mm(100.0), spork_geom::Length::mm(150.0));
+    let with_one_small = fixed_size_written(placeholder_first(
+        analysed(recording("booklet-saddle-16")),
+        small,
+    ))
+    .expect("a write");
+    assert_eq!(with_one_small, usual);
+}
+
+#[test]
+fn a_blank_in_front_does_not_change_the_fixed_size() {
+    // A blank has no size: the first page that has one counts, and the usual size of a sheet of
+    // paper must not stand in for it.
+    let usual = fixed_size_written(analysed(recording("booklet-saddle-16"))).expect("a write");
+    let after_a_blank = fixed_size_written(first_page_as(
+        analysed(recording("booklet-saddle-16")),
+        &spork_model::job::PageKind::Blank,
+    ))
+    .expect("a write");
+    assert_eq!(after_a_blank, usual);
+    assert!(
+        (points(&usual["size"]["w"]) - 210.0 / 25.4 * 72.0).abs() > 1.0,
+        "the recording must not have the fallback size, or the test shows nothing"
+    );
+}
+
+#[test]
+fn the_fixed_size_of_a_bound_product_is_the_size_of_its_body_and_not_of_its_cover() {
+    // One page in the body and several in the cover, which has the size of the open sheet: counted
+    // together the cover would win, but the engine takes the closed size from the body.
+    let body = spork_geom::Size::new(spork_geom::Length::mm(100.0), spork_geom::Length::mm(150.0));
+    let open = spork_geom::Size::new(spork_geom::Length::mm(300.0), spork_geom::Length::mm(220.0));
+    let mut rec = with_products(recording("book-perfect-cover"), |products| {
+        let pages = products[0]["parts"][0]["pages"]
+            .as_array_mut()
+            .expect("pages");
+        pages.truncate(1);
+    });
+    let (body_pages, cover_pages): (Vec<_>, Vec<_>) = rec
+        .exchanges
+        .iter()
+        .find_map(|exchange| match &exchange.result {
+            Ok(Response::Slice {
+                data: SliceData::Products { products },
+                ..
+            }) => Some((
+                products[0].parts[0].pages.iter().copied().collect(),
+                products[0].parts[1].pages.iter().copied().collect(),
+            )),
+            _ => None,
+        })
+        .expect("the products");
+    assert!(
+        cover_pages.len() > 1,
+        "more pages in the cover than in the body"
+    );
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::Pages { pages, .. },
+            ..
+        }) = &mut exchange.result
+        {
+            for page in pages.iter_mut() {
+                if body_pages.contains(&page.id) {
+                    page.kind = spork_model::job::PageKind::Placeholder { size: body };
+                } else if cover_pages.contains(&page.id) {
+                    page.kind = spork_model::job::PageKind::Placeholder { size: open };
+                }
+            }
+        }
+    }
+    let written = fixed_size_written(rec).expect("a write");
+    assert!((points(&written["size"]["w"]) - 100.0 / 25.4 * 72.0).abs() < 0.05);
+    assert!((points(&written["size"]["h"]) - 150.0 / 25.4 * 72.0).abs() < 0.05);
+}
+
+#[test]
+fn the_fixed_size_of_a_placeholder_page_is_the_size_of_the_placeholder() {
+    let size = spork_geom::Size::new(spork_geom::Length::mm(100.0), spork_geom::Length::mm(150.0));
+    let written = fixed_size_written(placeholder_first(recording("booklet-saddle-16"), size))
+        .expect("a write");
+    assert!((points(&written["size"]["w"]) - 100.0 / 25.4 * 72.0).abs() < 0.05);
+    assert!((points(&written["size"]["h"]) - 150.0 / 25.4 * 72.0).abs() < 0.05);
+}
+
+/// A fold scheme of three panels in a row, or of two.
+fn fold_scheme(cols: u32) -> spork_model::marks::FoldScheme {
+    spork_model::marks::FoldScheme {
+        id: spork_model::AssetId::new("fold.test-three").expect("an id"),
+        name: "Test".to_owned(),
+        pages: 6,
+        grid: spork_model::common::Grid { cols, rows: 1 },
+        folds: Vec::new(),
+        panels: Vec::new(),
+        spine_fold_index: None,
+        jdf_name: None,
+    }
+}
+
+#[test]
+fn the_fixed_size_of_a_folded_product_takes_the_scheme_the_job_carries() {
+    // The job has its own copy of the scheme (two panels); the library has three. The engine
+    // imposes with the copy of the job, so the closed size is half of the open one.
+    let mut rec = analysed(recording("booklet-saddle-16"));
+    let mut found = false;
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::Job { job },
+            ..
+        }) = &mut exchange.result
+        {
+            let scheme = fold_scheme(2);
+            job.overrides.fold_schemes.insert(scheme.id.clone(), scheme);
+            found = true;
+        }
+    }
+    assert!(found, "the recording has the job");
+    let flat = fixed_size_written(analysed(recording("booklet-saddle-16"))).expect("a write");
+    let folded = fixed_size_written(with_products(rec, |products| {
+        products[0]["kind"] = json!({ "kind": "folded", "fold": "fold.test-three" });
+    }))
+    .expect("a write");
+    assert!((points(&folded["size"]["w"]) - points(&flat["size"]["w"]) / 2.0).abs() < 0.01);
+}
+
+#[test]
+fn a_range_keeps_the_pages_a_part_repeats() {
+    // A page that the part names twice stays there when the range is typed again.
+    let rec = with_products(recording("booklet-saddle-16"), |products| {
+        let pages = products[0]["parts"][0]["pages"].clone();
+        products[0]["parts"][0]["pages"] = json!([pages[0], pages[1], pages[0]]);
+    });
+    // Without the Pages panel, which lists a repeated page twice under one widget id.
+    let (mut h, probe) = open_inspector(rig_in_workspace_without(rec, "impose", &[PanelId::Pages]));
+    h.set_size(egui::vec2(1440.0, 2400.0));
+    h.run_steps(4);
+    select(&mut h, &probe, vec![SelectionItem::Part { id: part(3) }]);
+    h.run_steps(6);
+    probe.clear();
+    type_into_input(&mut h, Some(Role::TextInput), "Pages", "1, 2, 1");
+    let sent = dispatched(&probe);
+    let [(Command::SetPartPages { pages, .. }, _)] = sent.as_slice() else {
+        panic!("one write expected, got {sent:?}");
+    };
+    assert_eq!(pages.len(), 3, "{pages:?}");
+    assert_eq!(pages[0], pages[2]);
+    assert_ne!(pages[0], pages[1]);
+}
+
+/// The book with a cover without a specification (`…0014`) and one that is a spread (`…0004`)
+/// that has its inside page set, in this order.
+fn two_covers() -> Recording {
+    with_products(recording("book-perfect-cover"), |products| {
+        let parts = products[0]["parts"].as_array_mut().expect("parts");
+        let mut spread = parts[1].clone();
+        let pages = spread["pages"].clone();
+        spread["cover"]["source"] =
+            json!({ "kind": "spread", "outside": pages[0], "inside": pages[1] });
+        let mut plain = parts[1].clone();
+        plain["id"] = json!(part(0x14).to_string());
+        plain["name"] = json!("Umschlag 2");
+        plain["cover"] = Value::Null;
+        parts[1] = plain;
+        parts.push(spread);
+    })
+}
+
+#[test]
+fn a_cover_change_on_several_parts_keeps_what_each_one_has() {
+    let (mut h, probe) = on_the_part_tab(two_covers(), 4);
+    select(
+        &mut h,
+        &probe,
+        vec![
+            SelectionItem::Part { id: part(0x14) },
+            SelectionItem::Part { id: part(4) },
+        ],
+    );
+    probe.clear();
+    h.get_by_role_and_label(Role::Switch, "Flaps").click();
+    h.run_steps(4);
+    let flaps = json!({ "front": "80mm", "back": "80mm" });
+    let writes: Vec<(EntityPath, String, Value)> = dispatched(&probe)
+        .into_iter()
+        .filter_map(|(command, _)| match command {
+            Command::SetProperty { path, value } => Some((path.target, path.pointer, value)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        writes,
+        vec![
+            (
+                EntityPath::Part { id: part(0x14) },
+                "/cover".to_owned(),
+                json!({ "source": { "kind": "single_pages" }, "flaps": flaps })
+            ),
+            (
+                EntityPath::Part { id: part(4) },
+                "/cover/flaps".to_owned(),
+                flaps
+            ),
+        ],
+        "the part with a spread keeps its source"
+    );
+}
+
+#[test]
+fn the_pages_of_a_cover_spread_are_not_offered_while_another_cover_has_single_pages() {
+    // Outside and inside only exist on a cover with a spread: written to a cover with single
+    // pages they would fail to read back, and the other cover would already be changed.
+    let (mut h, probe) = on_the_part_tab(two_covers(), 4);
+    assert!(
+        has(&h, "Outside") && has(&h, "Inside"),
+        "the spread cover alone shows its two pages"
+    );
+    select(
+        &mut h,
+        &probe,
+        vec![
+            SelectionItem::Part { id: part(4) },
+            SelectionItem::Part { id: part(0x14) },
+        ],
+    );
+    assert!(
+        !has(&h, "Outside") && !has(&h, "Inside"),
+        "a cover with single pages in the selection hides them"
+    );
+    select(
+        &mut h,
+        &probe,
+        vec![
+            SelectionItem::Part { id: part(0x14) },
+            SelectionItem::Part { id: part(4) },
+        ],
+    );
+    assert!(
+        !has(&h, "Outside") && !has(&h, "Inside"),
+        "whichever cover comes first"
+    );
+}
+
+#[test]
+fn dragging_the_label_of_a_custom_colour_count_writes_the_count_at_the_end() {
+    let rec = with_products(recording("booklet-saddle-16"), |products| {
+        products[0]["parts"][0]["colors"] = json!({ "front": 4, "back": 1 });
+    });
+    let (mut h, probe) = on_the_part_tab(rec, 3);
+    h.get_by_role_and_label(Role::ComboBox, "Colours").click();
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::Button, "Custom")
+        .click_accesskit();
+    h.run_steps(4);
+    probe.clear();
+    let from = h
+        .get_by_role_and_label(Role::Label, "Front")
+        .rect()
+        .center();
+    h.drag_at(from);
+    h.run();
+    h.hover_at(from + egui::vec2(8.0, 0.0));
+    h.run();
+    h.hover_at(from + egui::vec2(20.0, 0.0));
+    h.run();
+    h.drop_at(from + egui::vec2(20.0, 0.0));
+    h.run_steps(4);
+    let written: Vec<Value> = dispatched(&probe)
+        .into_iter()
+        .filter_map(|(command, _)| match command {
+            Command::SetProperty { path, value } if path.pointer == "/colors" => Some(value),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        written,
+        vec![json!({ "front": 9, "back": 1 })],
+        "the end of the drag writes the count once"
+    );
+}
+
+#[test]
+fn a_spread_cover_on_several_parts_waits_for_the_part_without_pages() {
+    let empty = with_products(two_covers(), |products| {
+        products[0]["parts"][1]["pages"] = json!([]);
+    });
+    let (mut h, probe) = on_the_part_tab(empty, 4);
+    select(
+        &mut h,
+        &probe,
+        vec![
+            SelectionItem::Part { id: part(0x14) },
+            SelectionItem::Part { id: part(4) },
+        ],
+    );
+    probe.clear();
+    h.get_by_role_and_label(Role::RadioButton, "Spread").click();
+    h.run_steps(4);
+    assert!(
+        dispatched(&probe).is_empty(),
+        "nothing is written while one part cannot name its first page"
+    );
+    assert!(has(&h, "The part has no pages yet; add pages first."));
+}

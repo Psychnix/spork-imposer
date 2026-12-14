@@ -5,7 +5,8 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
-use spork_model::AssetKind;
+use spork_model::marks::FoldScheme;
+use spork_model::{AssetId, AssetKind};
 use spork_session::{
     AssetInfo, DocId, DocumentInfo, Event, Request, RpcError, Settings, ViewState,
 };
@@ -40,6 +41,11 @@ pub struct State {
     pub assets: HashMap<AssetKind, Vec<AssetInfo>>,
     /// The kinds whose list is on its way.
     pub(super) assets_requested: HashSet<AssetKind>,
+    /// Fold schemes of the library by id, as far as a panel asked for them (`get_asset`); `None`
+    /// is one the session could not give. A `library_changed` empties it.
+    pub fold_schemes: HashMap<AssetId, Option<FoldScheme>>,
+    /// The fold schemes that are on their way.
+    pub(super) fold_schemes_requested: HashSet<AssetId>,
     /// Background tasks.
     pub tasks: TaskStore,
     /// Failed requests waiting to become toasts.
@@ -107,6 +113,24 @@ impl State {
         self.assets.insert(kind, items);
     }
 
+    /// The fold scheme `id`: `None` while it is not there, `Some(None)` when the session could
+    /// not give it.
+    #[must_use]
+    pub fn fold_scheme(&self, id: &AssetId) -> Option<Option<&FoldScheme>> {
+        self.fold_schemes.get(id).map(Option::as_ref)
+    }
+
+    /// Whether the fold scheme `id` has to be asked for; marks it as on its way.
+    pub fn want_fold_scheme(&mut self, id: &AssetId) -> bool {
+        !self.fold_schemes.contains_key(id) && self.fold_schemes_requested.insert(id.clone())
+    }
+
+    /// The answer to `get_asset` for a fold scheme (`None` for a failure).
+    pub fn set_fold_scheme(&mut self, id: AssetId, scheme: Option<FoldScheme>) {
+        self.fold_schemes_requested.remove(&id);
+        self.fold_schemes.insert(id, scheme);
+    }
+
     /// Records a failed request for the toast area.
     pub fn report(&mut self, error: RpcError) {
         self.notices.push_back(Notice::Error(error));
@@ -167,6 +191,8 @@ impl State {
                 self.library_generation += 1;
                 self.assets.clear();
                 self.assets_requested.clear();
+                self.fold_schemes.clear();
+                self.fold_schemes_requested.clear();
             }
             Event::SettingsChanged { settings } => {
                 self.settings = *settings;

@@ -9,7 +9,9 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use spork_i18n::Lang;
 use spork_session::{DocId, Request, Settings, ViewChange};
 
-use super::settings_tests::{Probe, click, rig, rig_in_workspace, rig_on};
+use super::settings_tests::{
+    Probe, click, rig, rig_in_workspace, rig_in_workspace_without, rig_on,
+};
 use super::tests::{doc, harness, recording, recording_with_layout, shell_from, wide};
 use super::*;
 
@@ -116,8 +118,12 @@ fn the_status_bar_says_when_page_images_cannot_be_shown() {
 #[test]
 fn the_imposition_pattern_reads_the_pages_and_asks_for_no_images() {
     // The workspace "Marks" has the canvas but not the Pages panel, which would ask for the pool
-    // of pages by itself.
-    let (mut h, probe) = rig_in_workspace(recording_with_layout("booklet-saddle-16"), "marks");
+    // of pages by itself. Its Inspector reads the pages as well, so the test leaves it out.
+    let (mut h, probe) = rig_in_workspace_without(
+        recording_with_layout("booklet-saddle-16"),
+        "marks",
+        &[PanelId::Inspector],
+    );
     h.run_steps(6);
     probe.clear();
     // In sheet mode the tests have no workers, so the status bar says no images can be shown.

@@ -91,6 +91,8 @@ pub enum Out {
     SetSettings(Box<Settings>),
     /// Ask the session for the assets of a kind (`list_assets`).
     LoadAssets(AssetKind),
+    /// Ask the session for a fold scheme (`get_asset`).
+    LoadFoldScheme(spork_model::AssetId),
     /// Change the workspaces from the settings page (`shell.md` 4.3).
     Workspace(WorkspaceOp),
     /// Hide, show, lock or unlock an item of a document (structure panel): the state of the app,
@@ -1249,6 +1251,28 @@ impl Shell {
                 self.last_steps.insert(doc, *step);
             }
             Out::SetKeymap { keymap, file } => self.set_keymap(*keymap, file),
+            Out::LoadFoldScheme(id) => {
+                if self.connection.state_mut().want_fold_scheme(&id) {
+                    let reference = spork_model::AssetRef::new(AssetKind::FoldScheme, id.clone());
+                    self.connection.request(
+                        Request::GetAsset { reference },
+                        move |state, result| match result {
+                            Ok(Response::Asset { asset, .. }) => {
+                                let scheme = match *asset {
+                                    spork_model::Asset::FoldScheme(scheme) => Some(scheme),
+                                    _ => None,
+                                };
+                                state.set_fold_scheme(id, scheme);
+                            }
+                            Ok(_) => state.set_fold_scheme(id, None),
+                            Err(error) => {
+                                state.set_fold_scheme(id, None);
+                                state.report(error);
+                            }
+                        },
+                    );
+                }
+            }
             Out::LoadAssets(kind) => {
                 if self.connection.state_mut().want_assets(kind) {
                     self.connection.request(
@@ -1981,6 +2005,8 @@ mod drop_tests;
 mod gesture_tests;
 #[cfg(test)]
 mod history_panel_tests;
+#[cfg(test)]
+mod inspector_panel_tests;
 #[cfg(test)]
 mod menu_tests;
 #[cfg(test)]
