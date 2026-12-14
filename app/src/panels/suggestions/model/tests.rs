@@ -79,6 +79,33 @@ fn inputs_that_go_back_cancel_the_wait() {
 }
 
 #[test]
+fn inputs_that_go_back_after_the_cancel_start_the_computation_again() {
+    let mut watch = Watch::default();
+    let first = key(1);
+    watch.drive(0.0, &first, None, id());
+    let task = TaskId(4);
+    let running = Seen::Running(task);
+    let changed = Key {
+        revision: 2,
+        ..first.clone()
+    };
+    let cancel = watch.drive(1.0, &changed, Some(&running), id());
+    assert_eq!(cancel.cancel, Some(task));
+    // Before the pause is over the inputs are those of the cancelled computation again.
+    let fresh = id();
+    let back = watch.drive(1.2, &first, Some(&Seen::Cancelled), fresh);
+    assert_eq!(
+        back.start,
+        Some((first.clone(), fresh)),
+        "the cancelled answer will never come: compute again"
+    );
+    assert!(!watch.outdated(&first));
+    // And only once.
+    let again = watch.drive(1.4, &first, Some(&Seen::Pending), id());
+    assert_eq!(again, Todo::default());
+}
+
+#[test]
 fn a_change_without_a_running_task_cancels_nothing() {
     let mut watch = Watch::default();
     let first = key(1);

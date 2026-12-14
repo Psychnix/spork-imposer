@@ -432,6 +432,37 @@ fn another_card_is_taken_over_when_it_is_chosen() {
 }
 
 #[test]
+fn enter_on_a_focused_card_takes_that_card_over() {
+    let (mut h, probe) = on_suggestions();
+    // The first card is chosen. Tab walks the focus to the third card without choosing it;
+    // Enter then confirms the card that has the focus.
+    let focused = |h: &Harness<'static, Shell>, number: usize| {
+        variant(h, number).accesskit_node().is_focused()
+    };
+    for _ in 0..200 {
+        if focused(&h, 3) {
+            break;
+        }
+        h.key_press(egui::Key::Tab);
+        h.run_steps(2);
+    }
+    assert!(focused(&h, 3), "the third card has the focus");
+    probe.clear();
+    h.key_press(egui::Key::Enter);
+    h.run_steps(4);
+    let list: Vec<Value> = answer()["list"].as_array().cloned().expect("a list");
+    let Some(Command::ApplySuggestion { suggestion }) = dispatched(&probe).into_iter().next()
+    else {
+        panic!("apply_suggestion: {:?}", probe.requests());
+    };
+    assert_eq!(
+        serde_json::to_value(suggestion.layout.id).expect("an id"),
+        list[2]["layout"]["id"],
+        "the card with the focus, not the chosen one"
+    );
+}
+
+#[test]
 fn another_press_starts_a_new_computation_after_the_pause() {
     let (mut h, probe) = on_suggestions();
     let before = started(&probe).len();

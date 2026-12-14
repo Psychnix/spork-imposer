@@ -177,6 +177,17 @@ impl Watch {
         };
         if run.key == *key {
             self.changed = None;
+            if run.cancelled {
+                // The inputs went away and came back before the pause was over: the
+                // computation was cancelled on the way out, so it starts again.
+                *run = Run {
+                    key: key.clone(),
+                    layout: fresh,
+                    cancelled: false,
+                };
+                self.selected = 0;
+                todo.start = Some((key.clone(), fresh));
+            }
             return todo;
         }
         let since = *self.changed.get_or_insert(now);

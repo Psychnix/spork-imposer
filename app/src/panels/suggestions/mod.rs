@@ -243,7 +243,11 @@ fn answer_view(
                 chosen = index - 1;
                 focus_to = Some(chosen);
             }
-            enter |= confirm;
+            if confirm {
+                // Enter confirms the card that has the focus, not the one chosen before.
+                chosen = index;
+                enter = true;
+            }
         }
         ui.add_space(space::S1);
     }
@@ -330,7 +334,10 @@ fn card(
                 details(ui, env, suggestion, basis);
             }
         });
-    let response = inner.response.interact(Sense::click());
+    // The card gets an id of its own: the frame's response was allocated as hover-only and
+    // egui would not offer such an id to the Tab order.
+    let id = ui.scope_id().with(("suggestion-card", index));
+    let response = ui.interact(inner.response.rect, id, Sense::click());
     response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, selected, &name));
     response
 }
