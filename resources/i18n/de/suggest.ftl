@@ -30,3 +30,28 @@ suggest-status-none-valid = Kein Kandidat hält die harten Regeln ein ({ $candid
 
 suggest-basis-money = Kosten
 suggest-basis-points = Punkte (Kosten nicht berechenbar)
+
+## Karten des Panels Layout-Vorschläge
+
+suggestion-none-valid-hint = Presse, Papier oder Druckart lockern, damit es Kandidaten gibt.
+suggestion-card-name = Variante { $number }: { $title }; Nutzung { $utilization } Prozent, { $forms } Formen, Kostenindex { $index }; { $reason }
+suggestion-figure-utilization = Nutzung
+suggestion-figure-forms = Formen
+suggestion-figure-index = Kostenindex
+suggestion-figure-sheets = Bögen
+suggestion-figure-paper = Druckbögen
+suggestion-figure-area = Fläche
+suggestion-figure-plates = Platten
+suggestion-figure-impressions = Drucke
+suggestion-figure-folded = Falzbögen
+suggestion-figure-cuts = Schnitte
+suggestion-figure-blanks = Vakatseiten
+suggestion-figure-cost = Kosten
+suggestion-plates-estimated = { $count } (geschätzt)
+suggestion-cost-unknown = Kosten nicht berechenbar
+suggestion-style-simplex = Einseitig
+suggestion-style-work-and-back = Schön- und Widerdruck
+suggestion-style-work-and-turn = Umschlagen
+suggestion-style-work-and-tumble = Umstülpen
+suggestion-style-perfecting = Perfektor
+suggestion-style-work-and-twist = In der Ebene drehen

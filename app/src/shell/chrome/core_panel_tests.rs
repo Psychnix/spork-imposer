@@ -110,7 +110,7 @@ fn a_missing_source_shows_it_and_a_double_click_relinks_it() {
             source: source(0x14),
             file: "/new/fehlt.pdf".to_owned(),
             password: None,
-            remember: spork_session::Remember::Session,
+            remember: Remember::Session,
         }]
     );
 }

@@ -531,7 +531,7 @@ impl Badge {
 }
 
 /// The number of pages in the pool, from the first slice of it.
-fn pool_total(store: &SliceStore) -> Option<usize> {
+pub(crate) fn pool_total(store: &SliceStore) -> Option<usize> {
     match store.get(&scenes::pool())?.data.as_ref()? {
         SliceData::Pages { total, .. } => Some(*total as usize),
         _ => None,

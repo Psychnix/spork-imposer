@@ -60,4 +60,16 @@ impl Texts {
     pub fn issue(&self, issue: &Issue) -> String {
         self.i18n.issue(self.lang, issue)
     }
+
+    /// Why a layout suggestion is shown, with its value and the best of the others.
+    #[must_use]
+    pub fn suggest_reason(&self, reason: &spork_model::suggest::SuggestReason) -> String {
+        self.i18n.suggest_reason(self.lang, reason)
+    }
+
+    /// The state of a run of the auto-planning, with the number of candidates.
+    #[must_use]
+    pub fn suggest_status(&self, suggestions: &spork_model::suggest::Suggestions) -> String {
+        self.i18n.suggest_status(self.lang, suggestions)
+    }
 }

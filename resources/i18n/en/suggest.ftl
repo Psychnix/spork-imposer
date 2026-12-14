@@ -30,3 +30,28 @@ suggest-status-none-valid = No candidate keeps the hard rules ({ $candidates } c
 
 suggest-basis-money = Cost
 suggest-basis-points = Points (cost cannot be calculated)
+
+## Cards of the suggestions panel
+
+suggestion-none-valid-hint = Loosen the press, the paper or the work style to get candidates.
+suggestion-card-name = Variant { $number }: { $title }; utilisation { $utilization } percent, { $forms } forms, cost index { $index }; { $reason }
+suggestion-figure-utilization = Utilisation
+suggestion-figure-forms = Forms
+suggestion-figure-index = Cost index
+suggestion-figure-sheets = Sheets
+suggestion-figure-paper = Press sheets
+suggestion-figure-area = Area
+suggestion-figure-plates = Plates
+suggestion-figure-impressions = Impressions
+suggestion-figure-folded = Folded sheets
+suggestion-figure-cuts = Cuts
+suggestion-figure-blanks = Blank pages
+suggestion-figure-cost = Cost
+suggestion-plates-estimated = { $count } (estimated)
+suggestion-cost-unknown = Cost cannot be calculated
+suggestion-style-simplex = Single sided
+suggestion-style-work-and-back = Sheetwise
+suggestion-style-work-and-turn = Work and turn
+suggestion-style-work-and-tumble = Work and tumble
+suggestion-style-perfecting = Perfecting
+suggestion-style-work-and-twist = Work and twist

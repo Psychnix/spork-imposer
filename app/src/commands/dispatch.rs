@@ -83,6 +83,8 @@ pub enum Effect {
         /// Towards the status bar (`F6`), else towards the title bar (`Shift+F6`).
         forward: bool,
     },
+    /// Make a new, empty document (`file.new`); the quick start takes it from there.
+    NewDocument,
     /// Close the window; at the end of the program the app ends. (Asking about unsaved changes
     /// comes with saving, M8.)
     Quit,
@@ -209,6 +211,7 @@ impl Refusal {
 /// The commands this module does. The test `only_the_listed_commands_run` keeps the list and the
 /// code in step.
 pub const IMPLEMENTED: &[&str] = &[
+    "file.new",
     "edit.undo",
     "edit.redo",
     "edit.select_all",
@@ -404,6 +407,7 @@ fn build(id: &str, call: &Invocation, ctx: &Ctx<'_>) -> Result<Vec<Action>, Refu
         "edit.command_palette" => effect(Effect::OpenPalette),
         "file.settings" => effect(Effect::OpenSettings(None)),
         "file.quit" => effect(Effect::Quit),
+        "file.new" => effect(Effect::NewDocument),
         "edit.shortcuts" => effect(Effect::OpenSettings(Some("shortcuts"))),
         "window.workspace.manage" => effect(Effect::OpenSettings(Some("workspaces"))),
         "help.shortcuts" => effect(Effect::ShowShortcuts),

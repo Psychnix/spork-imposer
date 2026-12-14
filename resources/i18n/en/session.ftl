@@ -43,6 +43,7 @@ history-move-pages =
 history-duplicate-layout = Duplicated layout
 history-clear-overrides = Reset overrides
 history-apply-suggestion = Applied suggestion
+history-quickstart = Quick start: { $name }
 history-apply-template = Applied template
 history-add-sources =
     { $count ->

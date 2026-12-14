@@ -622,13 +622,9 @@ pub fn body(
         PanelId::Structure => panels::structure::show(ui, env, out),
         PanelId::History => panels::history::show(ui, env, out),
         PanelId::Inspector => panels::inspector::show(ui, env, out),
-        PanelId::DropArea if env.active.is_none() => {
-            ui.centered_and_justified(|ui| {
-                ui.label(
-                    RichText::new(env.texts.get("ui-no-document")).color(env.t.text_secondary),
-                );
-            });
-        }
+        PanelId::DropArea => panels::quickstart::show_start(ui, env, out),
+        PanelId::Quickstart => panels::quickstart::show(ui, env, out),
+        PanelId::Suggestions => panels::suggestions::show(ui, env, out),
         other => placeholder(ui, env, other),
     }
 }

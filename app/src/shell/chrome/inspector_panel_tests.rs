@@ -44,7 +44,7 @@ fn open_inspector(rig: (Harness<'static, Shell>, Probe)) -> (Harness<'static, Sh
 }
 
 /// `rec` with another answer for the products slice: `edit` changes the products as JSON.
-fn with_products(mut rec: Recording, edit: impl Fn(&mut Value)) -> Recording {
+pub(super) fn with_products(mut rec: Recording, edit: impl Fn(&mut Value)) -> Recording {
     for exchange in &mut rec.exchanges {
         if let Ok(Response::Slice {
             data: SliceData::Products { products },

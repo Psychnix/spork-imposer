@@ -1,0 +1,518 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Tests of the quick start and of the panel "Layout suggestions" in the shell
+//! (`docs/specs/ui/panels-core.md` 10 and 11): what a dropped PDF starts, what the steps send to
+//! the session and what a suggestion does when it is taken over.
+
+use std::collections::BTreeMap;
+
+use egui::{Event, Role};
+use egui_kittest::Harness;
+use egui_kittest::kittest::{NodeT, Queryable};
+use serde_json::{Value, json};
+use spork_i18n::Lang;
+use spork_model::job::PartKind;
+use spork_model::{Generator, PartId};
+use spork_session::{
+    Command, DocId, Event as SessionEvent, Recording, Remember, Request, Response, Settings,
+    SliceData, TaskOutcome, TaskSpec, ViewChange,
+};
+
+use super::core_panel_tests::started;
+use super::drop_tests::drop_files;
+use super::inspector_panel_tests::with_products;
+use super::preview_panel_tests::analysed;
+use super::settings_tests::{Probe, click, on, rig, rig_on, rig_read_only};
+use super::tests::{doc, recording};
+use super::*;
+use crate::panels::quickstart::model::Card;
+
+/// The booklet with its sources analysed and no product: its sixteen pages wait for the quick
+/// start, on the start page.
+fn unplaced() -> Recording {
+    with_products(analysed(recording("booklet-saddle-16")), |products| {
+        *products = json!([]);
+    })
+}
+
+/// The shell of `rec` with the quick start in front (the workspace "Start").
+fn on_start(rec: Recording) -> (Harness<'static, Shell>, Probe) {
+    let (mut h, probe) = rig_on(rec, Lang::En, Settings::default());
+    let ctx = h.ctx.clone();
+    h.state_mut().run(
+        &ctx,
+        &Invocation::with("window.workspace", json!({ "id": "start" })),
+    );
+    h.run_steps(10);
+    probe.clear();
+    (h, probe)
+}
+
+/// The shell with no document, German, so that the name of a new document is the one of the
+/// recording `empty`.
+fn no_document() -> (Harness<'static, Shell>, Probe) {
+    let (h, probe) = on(
+        recording("empty"),
+        Lang::De,
+        Settings::default(),
+        false,
+        None,
+    );
+    probe.list_after_new(&doc(1, None, true, false));
+    (h, probe)
+}
+
+/// Every button of that name (a command can have its button in the tool bar and on the page).
+fn buttons<'h>(h: &'h Harness<'static, Shell>, label: &str) -> Vec<egui_kittest::Node<'h>> {
+    h.query_all_by_role(Role::Button)
+        .filter(|node| node.accesskit_node().label().as_deref() == Some(label))
+        .collect()
+}
+
+/// The commands the session was asked to dispatch, in order.
+fn dispatched(probe: &Probe) -> Vec<Command> {
+    probe
+        .requests()
+        .into_iter()
+        .filter_map(|request| match request {
+            Request::Dispatch { command, .. } => Some(command),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The card of suggestion `number` (counted from 1).
+fn variant<'h>(h: &'h Harness<'static, Shell>, number: usize) -> egui_kittest::Node<'h> {
+    let prefix = format!("Variant {number}: ");
+    h.query_all_by_role(Role::RadioButton)
+        .find(|node| {
+            node.accesskit_node()
+                .label()
+                .is_some_and(|label| label.starts_with(&prefix))
+        })
+        .unwrap_or_else(|| panic!("no card {number}"))
+}
+
+fn new_requests(probe: &Probe) -> Vec<String> {
+    probe
+        .requests()
+        .into_iter()
+        .filter_map(|request| match request {
+            Request::New { name } => Some(name),
+            _ => None,
+        })
+        .collect()
+}
+
+// --- No document ------------------------------------------------------------------------------
+
+#[test]
+fn with_no_document_the_start_page_asks_for_a_pdf_and_offers_new() {
+    let (h, _) = rig(Lang::En, Settings::default(), false);
+    h.get_by_label("Drop a PDF here or choose a file");
+    let new = buttons(&h, "New");
+    assert!(!new.is_empty());
+    assert!(
+        new.iter().all(|node| !node.accesskit_node().is_disabled()),
+        "file.new runs"
+    );
+    let open = buttons(&h, "Open…");
+    assert!(!open.is_empty());
+    assert!(
+        open.iter().all(|node| node.accesskit_node().is_disabled()),
+        "file.open waits for the dialog"
+    );
+}
+
+#[test]
+fn a_pdf_dropped_on_the_start_page_makes_a_document_and_adds_the_file() {
+    let (mut h, probe) = no_document();
+    probe.clear();
+    h.event(Event::PointerMoved(
+        h.get_by_label("PDF hier ablegen oder Datei wählen")
+            .rect()
+            .center(),
+    ));
+    h.run_steps(2);
+    drop_files(&mut h, &["/in/katalog.pdf", "/in/notes.txt"]);
+    h.run_steps(6);
+    assert_eq!(new_requests(&probe), vec!["Unbenannt".to_owned()]);
+    assert_eq!(
+        started(&probe),
+        vec![TaskSpec::AddSources {
+            doc: DocId(1),
+            files: vec!["/in/katalog.pdf".to_owned()],
+            part: None,
+            at: None,
+            passwords: BTreeMap::new(),
+            remember: Remember::Session,
+        }],
+        "only the PDF is a source, and it is added to the document that was made"
+    );
+    assert_eq!(
+        h.state().workspace_of.get(&DocId(1)).map(String::as_str),
+        Some("start"),
+        "the document stays where the quick start is"
+    );
+    assert_eq!(h.state().active, Some(DocId(1)));
+}
+
+#[test]
+fn the_command_new_makes_an_empty_document_and_adds_nothing() {
+    let (mut h, probe) = no_document();
+    probe.clear();
+    let ctx = h.ctx.clone();
+    h.state_mut().run(&ctx, &Invocation::new("file.new"));
+    h.run_steps(6);
+    assert_eq!(new_requests(&probe), vec!["Unbenannt".to_owned()]);
+    assert!(started(&probe).is_empty());
+    assert_eq!(h.state().active, Some(DocId(1)));
+}
+
+#[test]
+fn a_path_typed_on_the_start_page_makes_a_document_too() {
+    let (mut h, probe) = no_document();
+    probe.clear();
+    h.get_by_role(Role::TextInput).focus();
+    h.run_steps(2);
+    h.get_by_role(Role::TextInput).type_text("/in/flyer.pdf");
+    h.run_steps(3);
+    click(&mut h, Role::Button, "Datei hinzufügen");
+    h.run_steps(4);
+    assert_eq!(new_requests(&probe).len(), 1);
+    let tasks = started(&probe);
+    assert!(
+        matches!(&tasks[..], [TaskSpec::AddSources { files, .. }] if files == &["/in/flyer.pdf"]),
+        "{tasks:?}"
+    );
+}
+
+// --- The steps --------------------------------------------------------------------------------
+
+#[test]
+fn the_first_step_lists_the_files_and_goes_on_when_they_are_checked() {
+    let (mut h, _) = on_start(unplaced());
+    h.get_by_label("Step 1 of 3, Source, current");
+    h.get_by_label_contains("source.pdf · 16 pages");
+    click(&mut h, Role::Button, "Next");
+    h.get_by_label("What do you want to produce?");
+    h.get_by_label("Step 2 of 3, Product, current");
+}
+
+#[test]
+fn sixteen_a5_pages_suggest_the_brochure_and_next_sends_one_transaction() {
+    let (mut h, probe) = on_start(unplaced());
+    click(&mut h, Role::Button, "Next");
+    h.get_by_label("Suggested from page count and format");
+    assert!(
+        h.get_by_role_and_label(Role::RadioButton, "Brochure (saddle stitch)")
+            .accesskit_node()
+            .toggled()
+            .is_some_and(|t| t == egui::accesskit::Toggled::True),
+        "the brochure is the chosen card"
+    );
+    probe.clear();
+    click(&mut h, Role::Button, "Next");
+    let requests = probe.requests();
+    let Some(Request::BeginTx { label, .. }) = requests.first() else {
+        panic!("the transaction begins first: {requests:?}");
+    };
+    assert_eq!(label.as_ref().expect("a label").key, "history-quickstart");
+    assert!(matches!(requests.last(), Some(Request::CommitTx { .. })));
+    let commands = dispatched(&probe);
+    assert!(
+        matches!(&commands[0], Command::AddProduct { product } if product.kind == spork_model::job::ProductKind::Bound)
+    );
+    let Command::AddPart { part, .. } = &commands[1] else {
+        panic!("add_part: {commands:?}");
+    };
+    assert_eq!(part.kind, PartKind::Body);
+    assert_eq!(part.pages.len(), 16);
+    assert!(
+        matches!(&commands[2], Command::SetProperty { path, .. } if path.pointer == "/mark_sets")
+    );
+    h.get_by_label("Making the product…");
+}
+
+#[test]
+fn free_mounting_adds_a_manual_layout_in_the_same_transaction() {
+    let (mut h, probe) = on_start(unplaced());
+    click(&mut h, Role::Button, "Next");
+    click(&mut h, Role::RadioButton, "Free mounting");
+    probe.clear();
+    click(&mut h, Role::Button, "Next");
+    let layouts: Vec<_> = dispatched(&probe)
+        .into_iter()
+        .filter_map(|command| match command {
+            Command::AddLayout { layout, .. } => Some(layout),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(layouts.len(), 1);
+    assert!(matches!(layouts[0].generator, Generator::Manual { .. }));
+    let requests = probe.requests();
+    assert!(matches!(requests.first(), Some(Request::BeginTx { .. })));
+    assert!(matches!(requests.last(), Some(Request::CommitTx { .. })));
+}
+
+#[test]
+fn a_card_that_needs_more_of_the_app_cannot_be_chosen() {
+    let (mut h, probe) = on_start(unplaced());
+    click(&mut h, Role::Button, "Next");
+    click(&mut h, Role::RadioButton, "Numbered tickets");
+    probe.clear();
+    click(&mut h, Role::Button, "Next");
+    let commands = dispatched(&probe);
+    assert!(
+        matches!(&commands[0], Command::AddProduct { product } if product.kind == spork_model::job::ProductKind::Bound),
+        "the brochure stays chosen: {commands:?}"
+    );
+}
+
+#[test]
+fn back_shows_the_first_step_again() {
+    let (mut h, _) = on_start(unplaced());
+    click(&mut h, Role::Button, "Next");
+    click(&mut h, Role::Button, "Back");
+    h.get_by_label("Step 1 of 3, Source, current");
+}
+
+#[test]
+fn a_job_that_has_a_product_is_not_started_again() {
+    let (mut h, probe) = on_start(analysed(recording("booklet-saddle-16")));
+    h.get_by_label_contains("This job has a product already");
+    probe.clear();
+    click(&mut h, Role::Button, "Go to imposition");
+    assert_eq!(
+        h.state().workspace_of.get(&DocId(1)).map(String::as_str),
+        Some("impose")
+    );
+}
+
+#[test]
+fn a_job_that_cannot_be_edited_has_no_quick_start() {
+    let (mut h, _) = rig_read_only(unplaced());
+    let ctx = h.ctx.clone();
+    h.state_mut().run(
+        &ctx,
+        &Invocation::with("window.workspace", json!({ "id": "start" })),
+    );
+    h.run_steps(10);
+    h.get_by_label("The quick start needs a job that can be edited.");
+}
+
+// --- The suggestions --------------------------------------------------------------------------
+
+/// What the planning of the recording `suggestions` answered: three suggestions.
+fn answer() -> Value {
+    let rec = recording("suggestions");
+    rec.exchanges
+        .iter()
+        .flat_map(|e| e.events.iter())
+        .find_map(|event| match event {
+            SessionEvent::TaskFinished {
+                outcome: TaskOutcome::Done { result, .. },
+                ..
+            } => result.clone(),
+            _ => None,
+        })
+        .expect("the answer of the planning")
+}
+
+/// The part of the first product of the recording.
+fn first_part(rec: &Recording) -> PartId {
+    rec.exchanges
+        .iter()
+        .find_map(|e| match &e.result {
+            Ok(Response::Slice {
+                data: SliceData::Products { products },
+                ..
+            }) => products.first().and_then(|p| p.parts.front()).map(|p| p.id),
+            _ => None,
+        })
+        .expect("a part")
+}
+
+fn on_suggestions() -> (Harness<'static, Shell>, Probe) {
+    let rec = recording("suggestions");
+    let (mut h, probe) = rig_on(rec, Lang::En, Settings::default());
+    probe.answer_suggest_with(answer());
+    let ctx = h.ctx.clone();
+    h.state_mut().run(
+        &ctx,
+        &Invocation::with("window.workspace", json!({ "id": "impose" })),
+    );
+    h.state_mut().run(
+        &ctx,
+        &Invocation::with("window.panel", json!({ "panel": "suggestions" })),
+    );
+    h.run_steps(12);
+    (h, probe)
+}
+
+#[test]
+fn the_panel_plans_the_part_and_shows_a_card_for_each_suggestion() {
+    let rec = recording("suggestions");
+    let part = first_part(&rec);
+    let (h, probe) = on_suggestions();
+    let tasks = started(&probe);
+    let Some(TaskSpec::Suggest { doc, request }) = tasks.first() else {
+        panic!("a suggest task: {tasks:?}");
+    };
+    assert_eq!(*doc, DocId(1));
+    assert_eq!(request.part, part);
+    assert_eq!(request.top, 3);
+    // Spec 10.6 test 1: three cards in the order of the answer, with the three figures.
+    for number in 1..=3 {
+        variant(&h, number);
+    }
+    // Test 2: the cost cannot be calculated on the basis of points.
+    assert!(
+        h.query_all_by_label_contains("Cost cannot be calculated")
+            .next()
+            .is_some(),
+        "the status line and each card say so"
+    );
+    h.get_by_label_contains("Valid candidates: ");
+}
+
+#[test]
+fn using_the_chosen_card_sends_apply_suggestion_and_then_shows_the_sheet() {
+    let (mut h, probe) = on_suggestions();
+    probe.clear();
+    click(&mut h, Role::Button, "Use layout");
+    let commands = dispatched(&probe);
+    let list: Vec<Value> = answer()["list"].as_array().cloned().expect("a list");
+    let Some(Command::ApplySuggestion { suggestion }) = commands.first() else {
+        panic!("apply_suggestion: {commands:?}");
+    };
+    assert_eq!(
+        serde_json::to_value(suggestion.layout.id).expect("an id"),
+        list[0]["layout"]["id"],
+        "the first card is the chosen one"
+    );
+    let shown = probe
+        .requests()
+        .into_iter()
+        .find_map(|request| match request {
+            Request::UpdateView {
+                change:
+                    ViewChange::Show {
+                        layout,
+                        sheet,
+                        side,
+                    },
+                ..
+            } => Some((layout, sheet, side)),
+            _ => None,
+        });
+    assert_eq!(
+        shown,
+        Some((suggestion.layout.id, 0, spork_geom::Side::Front)),
+        "then the first sheet of the layout is shown"
+    );
+}
+
+#[test]
+fn another_card_is_taken_over_when_it_is_chosen() {
+    let (mut h, probe) = on_suggestions();
+    variant(&h, 2).click();
+    h.run_steps(4);
+    probe.clear();
+    click(&mut h, Role::Button, "Use layout");
+    let list: Vec<Value> = answer()["list"].as_array().cloned().expect("a list");
+    let Some(Command::ApplySuggestion { suggestion }) = dispatched(&probe).into_iter().next()
+    else {
+        panic!("apply_suggestion");
+    };
+    assert_eq!(
+        serde_json::to_value(suggestion.layout.id).expect("an id"),
+        list[1]["layout"]["id"]
+    );
+}
+
+#[test]
+fn another_press_starts_a_new_computation_after_the_pause() {
+    let (mut h, probe) = on_suggestions();
+    let before = started(&probe).len();
+    // The default press of the settings changes: the answer is outdated.
+    let settings = Settings {
+        default_press: Some(spork_model::AssetId::new("press.offset-a").expect("an id")),
+        ..Settings::default()
+    };
+    probe.settings_changed(settings);
+    h.run_steps(40);
+    let tasks = started(&probe);
+    assert!(tasks.len() > before, "{tasks:?}");
+    let Some(TaskSpec::Suggest { request, .. }) = tasks.last() else {
+        panic!("a suggest task");
+    };
+    assert_eq!(request.presses.len(), 1);
+}
+
+#[test]
+fn a_part_the_planning_cannot_handle_offers_the_default_layout() {
+    let rec = recording("suggestions");
+    let part = first_part(&rec);
+    let (mut h, probe) = rig_on(rec, Lang::En, Settings::default());
+    probe.answer_suggest_with(json!({
+        "status": "unsupported", "list": [], "basis": "points", "candidates": 0, "valid": 0
+    }));
+    h.run_steps(4);
+    let ctx = h.ctx.clone();
+    h.state_mut().run(
+        &ctx,
+        &Invocation::with("window.workspace", json!({ "id": "start" })),
+    );
+    h.run_steps(6);
+    crate::panels::quickstart::seed_layout_step(&ctx, DocId(1), Card::Brochure, part);
+    h.run_steps(10);
+    probe.clear();
+    click(&mut h, Role::Button, "Make a default layout");
+    let layouts: Vec<_> = dispatched(&probe)
+        .into_iter()
+        .filter_map(|command| match command {
+            Command::AddLayout { layout, .. } => Some(layout),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(layouts.len(), 1);
+    assert!(matches!(layouts[0].generator, Generator::Signature { .. }));
+    assert_eq!(
+        h.state().workspace_of.get(&DocId(1)).map(String::as_str),
+        Some("impose")
+    );
+}
+
+#[test]
+fn the_third_step_embeds_the_suggestions_and_taking_one_goes_on_to_the_imposition() {
+    let rec = recording("suggestions");
+    let part = first_part(&rec);
+    let (mut h, probe) = rig_on(rec, Lang::En, Settings::default());
+    probe.answer_suggest_with(answer());
+    let ctx = h.ctx.clone();
+    h.state_mut().run(
+        &ctx,
+        &Invocation::with("window.workspace", json!({ "id": "start" })),
+    );
+    h.run_steps(6);
+    crate::panels::quickstart::seed_layout_step(&ctx, DocId(1), Card::Brochure, part);
+    h.run_steps(12);
+    h.get_by_label("Step 3 of 3, Layout, current");
+    variant(&h, 1);
+    probe.clear();
+    click(&mut h, Role::Button, "Use layout");
+    assert!(
+        matches!(
+            dispatched(&probe).first(),
+            Some(Command::ApplySuggestion { .. })
+        ),
+        "{:?}",
+        probe.requests()
+    );
+    assert_eq!(
+        h.state().workspace_of.get(&DocId(1)).map(String::as_str),
+        Some("impose"),
+        "the document goes on in the imposition workspace"
+    );
+}

@@ -9,11 +9,13 @@ pub mod history;
 pub mod inspector;
 pub mod page_preview;
 pub mod pages;
+pub mod quickstart;
 pub mod registry;
 pub mod settings;
 pub mod sheet_strip;
 pub mod sources;
 pub mod structure;
+pub mod suggestions;
 pub mod tasks;
 
 pub use registry::{ALL, PanelId, Zone};
