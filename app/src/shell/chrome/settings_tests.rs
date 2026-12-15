@@ -97,6 +97,19 @@ impl Probe {
         self.stale_dispatch.store(true, Ordering::SeqCst);
     }
 
+    /// The session says assets of the library changed.
+    pub(super) fn library_changed(&self) {
+        self.queue
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push_back(Message::Event {
+                event: Event::LibraryChanged {
+                    kinds: vec![spork_model::AssetKind::Press],
+                    templates: false,
+                },
+            });
+    }
+
     /// The session says the view changed.
     pub(super) fn view_changed(&self, doc: DocId, view: spork_session::ViewState) {
         self.queue

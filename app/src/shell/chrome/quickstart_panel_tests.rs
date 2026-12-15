@@ -571,6 +571,69 @@ fn another_press_starts_a_new_computation_after_the_pause() {
 }
 
 #[test]
+fn a_change_of_the_library_outdates_the_answer_and_plans_again() {
+    let (mut h, probe) = on_suggestions();
+    let before = started(&probe).len();
+    // A press of the library was saved or deleted: the suggestions were made against the old
+    // assets, though the job and the settings stay as they are.
+    probe.library_changed();
+    h.run_steps(2);
+    assert!(
+        h.get_by_role_and_label(Role::Button, "Use layout")
+            .accesskit_node()
+            .is_disabled(),
+        "the cards of the old answer cannot be taken over"
+    );
+    h.run_steps(40);
+    assert!(started(&probe).len() > before, "{:?}", started(&probe));
+    assert!(
+        !h.get_by_role_and_label(Role::Button, "Use layout")
+            .accesskit_node()
+            .is_disabled(),
+        "the new answer can"
+    );
+}
+
+#[test]
+fn a_job_change_outdates_the_cards_before_the_list_of_documents_answers() {
+    let (mut h, probe) = on_suggestions();
+    let before = started(&probe).len();
+    // The event for revision 99 arrives; the list of documents still names the old revision.
+    probe.job_changed(
+        DocId(1),
+        99,
+        spork_session::Changes {
+            page_order: true,
+            ..spork_session::Changes::default()
+        },
+    );
+    h.run_steps(2);
+    assert!(
+        h.get_by_role_and_label(Role::Button, "Use layout")
+            .accesskit_node()
+            .is_disabled(),
+        "the cards were made for the old job"
+    );
+    h.run_steps(40);
+    assert!(started(&probe).len() > before, "planned again");
+    // What the new answer takes over is bound to the revision it was planned for.
+    probe.clear();
+    click(&mut h, Role::Button, "Use layout");
+    let revision = probe
+        .requests()
+        .into_iter()
+        .find_map(|request| match request {
+            Request::Dispatch {
+                command: Command::ApplySuggestion { .. },
+                if_revision,
+                ..
+            } => Some(if_revision),
+            _ => None,
+        });
+    assert_eq!(revision, Some(Some(99)));
+}
+
+#[test]
 fn a_part_the_planning_cannot_handle_offers_the_default_layout() {
     // The saddle-stitched booklet of sixteen pages: its binding and its pages decide the layout.
     let rec = analysed(recording("booklet-saddle-16"));

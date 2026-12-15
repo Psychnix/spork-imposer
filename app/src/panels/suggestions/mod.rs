@@ -66,13 +66,21 @@ pub fn show_for(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>, part: Option<Par
         no_text(ui, env, "panel-suggestions-no-part");
         return outcome;
     };
-    let revision = env
+    // The list of documents is asked again after a change of the job: until it answers, the
+    // store already knows the new revision.
+    let listed = env
         .state
         .documents
         .iter()
         .find(|d| d.doc == doc)
         .map_or(0, |d| d.revision);
-    let key = model::Key::of(part, revision, &env.state.settings);
+    let revision = model::known_revision(listed, store);
+    let key = model::Key::of(
+        part,
+        revision,
+        env.state.library_generation,
+        &env.state.settings,
+    );
     let id = watch_id(doc);
     let mut watch: Watch = ui.data(|d| d.get_temp(id)).unwrap_or_default();
     let now = ui.input(|i| i.time);
@@ -150,7 +158,7 @@ pub fn show_for(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>, part: Option<Par
                 && (take || enter)
                 && let Some(suggestion) = answer.list.get(watch.selected)
             {
-                for request in model::apply(doc, suggestion) {
+                for request in model::apply(doc, suggestion, key.revision) {
                     out.push(Out::Request(Box::new(request)));
                 }
                 outcome.applied = true;

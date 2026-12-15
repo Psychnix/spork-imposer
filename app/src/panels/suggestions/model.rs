@@ -20,8 +20,12 @@ pub const DEBOUNCE: f64 = 0.5;
 pub struct Key {
     /// The part that is planned.
     pub part: PartId,
-    /// The revision of the document (the pages, the product, the sources).
+    /// The newest revision of the document the app knows (the pages, the product, the
+    /// sources).
     pub revision: u64,
+    /// How often the library changed: a press, paper, sheet format or fold scheme that was
+    /// saved or deleted changes the answer without changing the job.
+    pub library: u64,
     /// The press the suggestions are limited to.
     pub press: Option<AssetId>,
     /// The paper used when the part names none.
@@ -29,13 +33,14 @@ pub struct Key {
 }
 
 impl Key {
-    /// The key for `part` of the document at `revision`; press and paper come from the
-    /// settings.
+    /// The key for `part` of the document at `revision` with the library as it is at the
+    /// `library` change; press and paper come from the settings.
     #[must_use]
-    pub fn of(part: PartId, revision: u64, settings: &Settings) -> Self {
+    pub fn of(part: PartId, revision: u64, library: u64, settings: &Settings) -> Self {
         Self {
             part,
             revision,
+            library,
             press: settings.default_press.clone(),
             paper: settings.default_paper.clone(),
         }
@@ -251,16 +256,26 @@ pub fn spec(doc: DocId, key: &Key, layout: LayoutId) -> TaskSpec {
     }
 }
 
-/// The requests that take a suggestion over and show its first sheet (spec 10.4).
+/// The newest revision of the document that the app knows: the one of the list of documents, or
+/// a later one that an event or an answer of the slice store already named. A change of the job
+/// is announced before the list of documents is asked again.
 #[must_use]
-pub fn apply(doc: DocId, suggestion: &Suggestion) -> Vec<Request> {
+pub fn known_revision(listed: u64, store: &SliceStore) -> u64 {
+    listed.max(store.highest_revision())
+}
+
+/// The requests that take a suggestion over and show its first sheet (spec 10.4). The command
+/// names `revision`, the one the suggestion was planned for: the session refuses it when the job
+/// changed since.
+#[must_use]
+pub fn apply(doc: DocId, suggestion: &Suggestion, revision: u64) -> Vec<Request> {
     vec![
         Request::Dispatch {
             doc,
             command: spork_session::Command::ApplySuggestion {
                 suggestion: Box::new(suggestion.clone()),
             },
-            if_revision: None,
+            if_revision: Some(revision),
         },
         Request::UpdateView {
             doc,

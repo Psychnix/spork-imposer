@@ -10,6 +10,7 @@ fn key(revision: u64) -> Key {
     Key {
         part: PartId::from(uuid::Uuid::now_v7()),
         revision,
+        library: 0,
         press: None,
         paper: None,
     }
@@ -59,6 +60,42 @@ fn a_change_waits_for_the_debounce_cancels_once_and_starts_again() {
     assert_eq!(later.start, Some((changed.clone(), next)));
     assert!(!watch.outdated(&changed));
     assert_eq!(watch.run.as_ref().map(|r| r.layout), Some(next));
+}
+
+#[test]
+fn a_change_of_the_library_outdates_the_answer_and_starts_again() {
+    let mut watch = Watch::default();
+    let first = key(1);
+    watch.drive(0.0, &first, None, id());
+    let task = TaskId(4);
+    let running = Seen::Running(task);
+
+    let changed = Key {
+        library: 1,
+        ..first
+    };
+    let at_once = watch.drive(1.0, &changed, Some(&running), id());
+    assert!(watch.outdated(&changed), "the cards turn pale");
+    assert_eq!(at_once.cancel, Some(task));
+    let next = id();
+    let later = watch.drive(1.6, &changed, Some(&running), next);
+    assert_eq!(later.start, Some((changed.clone(), next)));
+}
+
+#[test]
+fn the_known_revision_is_the_newer_of_the_list_and_the_store() {
+    let mut store = SliceStore::new();
+    store.job_changed(7, &spork_session::Changes::default());
+    assert_eq!(
+        known_revision(5, &store),
+        7,
+        "the event is ahead of the list"
+    );
+    assert_eq!(
+        known_revision(9, &store),
+        9,
+        "the list is ahead of the store"
+    );
 }
 
 #[test]
