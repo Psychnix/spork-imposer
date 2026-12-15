@@ -252,10 +252,20 @@ fn generator(d: &LayoutDefaults<'_>) -> Generator {
                 product_of(d).map(|p| p.binding),
                 Some(Binding::SaddleStitch { .. })
             );
+            // A folded product takes single panels: its own fold arranges them into the open
+            // flyer, which is the block that is repeated (plan 5.21).
+            let fold = product_of(d).and_then(|p| match &p.kind {
+                ProductKind::Folded { fold } => Some(fold.clone()),
+                _ => None,
+            });
             Generator::Signature {
-                scheme: scheme(d),
+                block_content: if fold.is_some() {
+                    BlockContent::Repeat
+                } else {
+                    BlockContent::Successive
+                },
+                scheme: fold.unwrap_or_else(|| scheme(d)),
                 n_up: Grid { cols: 1, rows: 1 },
-                block_content: BlockContent::Successive,
                 collect: if saddle {
                     Collect::Inserting
                 } else {

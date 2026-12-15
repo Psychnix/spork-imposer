@@ -7,18 +7,18 @@ mod common;
 
 use common::{MM, TestJob, approx, page_no};
 use spork_engine::fold::{Panels, SpineSide, simulate_sized};
-use spork_geom::{Length, Size};
+use spork_geom::{Insets, Length, Size};
 use spork_library::Library;
 use spork_model::common::{Count, Grid};
 use spork_model::imposed::FoldLine;
 use spork_model::job::{ProductKind, SizeSpec};
 use spork_model::layout::{
-    BackPattern, BlockContent, Collect, FillLastSheet, Generator, Pattern, SignaturePlan,
-    SlotRotation, Spacing, StripCellParams, WorkStyle,
+    BackPattern, BlockContent, Collect, FillLastSheet, Generator, Pattern, SheetSizeSpec,
+    SignaturePlan, SlotRotation, Spacing, StripCellParams, WorkStyle,
 };
 use spork_model::marks::{FoldAxis, FoldDirection, FoldScheme};
 use spork_model::{
-    Asset, AssetId, AssetKind, AssetRef, ImposedSheet, IssueCode, IssueLoc, Placement,
+    Asset, AssetId, AssetKind, AssetRef, ImposedSheet, IssueCode, IssueLoc, Placement, Severity,
 };
 
 /// DIN long, closed.
@@ -285,6 +285,38 @@ fn a_missing_fold_scheme_is_reported_once() {
         .count();
     assert_eq!(missing, 1, "{:?}", job.issues);
     assert!(job.sheets[0].front.fold_lines.is_empty());
+}
+
+#[test]
+fn single_panels_on_a_sheet_from_the_layout_make_one_open_flyer() {
+    // What a new signature layout of a folded product is (the quick start of a folded flyer):
+    // the product's fold, one open flyer as the block, the sheet from the layout.
+    let mut t = flyer(6, DL, "fold.zigzag-6", Some(DL));
+    let generator = Generator::Signature {
+        scheme: AssetId::new("fold.zigzag-6").expect("id"),
+        n_up: Grid { cols: 1, rows: 1 },
+        block_content: BlockContent::Repeat,
+        collect: Collect::Gathering,
+        sheets_per_section: Count::Auto,
+        signature_plan: SignaturePlan::default(),
+        blanks: Default::default(),
+        cell: StripCellParams::default(),
+    };
+    t = t.layout(generator, (320.0, 450.0), WorkStyle::WorkAndBack);
+    t.last_layout().sheet.sheet_size = SheetSizeSpec::FromLayout {
+        margins: Insets::uniform(Length::mm(0.0)),
+    };
+    let job = t.impose();
+    assert_eq!(job.sheets.len(), 1, "{:?}", job.issues);
+    let sheet = &job.sheets[0];
+    assert_eq!(sheet.yield_per_sheet, 1);
+    assert_eq!(sheet.front.placements.len(), 3, "{:?}", job.issues);
+    assert_eq!(back(sheet).len(), 3);
+    assert!(
+        job.issues.iter().all(|i| i.severity != Severity::Error),
+        "{:?}",
+        job.issues
+    );
 }
 
 #[test]

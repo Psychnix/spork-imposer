@@ -2,7 +2,7 @@
 
 use spork_model::Generator;
 use spork_model::job::SizeSpec;
-use spork_model::layout::{Collect, SheetSizeSpec};
+use spork_model::layout::{BlockContent, Collect, SheetSizeSpec};
 
 use super::*;
 
@@ -309,6 +309,50 @@ fn a_folded_flyer_takes_the_scheme_of_its_pages() {
     );
     assert!(!Card::FoldedFlyer.chooseable(5));
     assert!(Card::FoldedFlyer.chooseable(4));
+}
+
+#[test]
+fn a_folded_flyer_adds_a_signature_layout_of_single_panels_in_the_same_transaction() {
+    // The auto-planning suggests montage layouts for folded products, which take whole
+    // outsides and insides; the pages of the card are single panels, so the layout is the
+    // signature of the product's own fold with the open flyer as the block.
+    assert_eq!(
+        Card::FoldedFlyer.step3(),
+        Step3::Layout(LayoutKind::Signature)
+    );
+    for (pages, scheme) in [
+        (4, "fold.single-4"),
+        (6, "fold.zigzag-6"),
+        (8, "fold.gate-8"),
+    ] {
+        let plan = plan(&choice(Card::FoldedFlyer), &facts(pages, Some(A5), None)).expect("a plan");
+        let layouts: Vec<&Layout> = plan
+            .requests
+            .iter()
+            .filter(|r| {
+                matches!(
+                    r,
+                    Request::Dispatch {
+                        command: Command::AddLayout { .. },
+                        ..
+                    }
+                )
+            })
+            .map(layout_of)
+            .collect();
+        assert_eq!(layouts.len(), 1, "{pages} pages");
+        let Generator::Signature {
+            scheme: used,
+            block_content,
+            ..
+        } = &layouts[0].generator
+        else {
+            panic!("a signature: {:?}", layouts[0].generator);
+        };
+        assert_eq!(used.to_string(), scheme, "{pages} pages");
+        assert_eq!(*block_content, BlockContent::Repeat);
+        assert_eq!(plan.layout, Some(layouts[0].id));
+    }
 }
 
 #[test]

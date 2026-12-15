@@ -134,9 +134,10 @@ impl Card {
             Self::Tickets => Step3::Layout(LayoutKind::CutStack),
             Self::Calendar => Step3::Layout(LayoutKind::NUpSequential),
             Self::Gang => Step3::Layout(LayoutKind::Gang),
-            Self::Brochure | Self::Book | Self::FoldedFlyer | Self::Cards | Self::Labels => {
-                Step3::Suggestions
-            }
+            // The auto-planning knows folded products only as montage pages (whole outsides
+            // and insides); the pages of this card are single panels.
+            Self::FoldedFlyer => Step3::Layout(LayoutKind::Signature),
+            Self::Brochure | Self::Book | Self::Cards | Self::Labels => Step3::Suggestions,
             Self::Template => Step3::Layout(LayoutKind::StepRepeat),
         }
     }
