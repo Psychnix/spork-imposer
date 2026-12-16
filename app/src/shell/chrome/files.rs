@@ -55,6 +55,8 @@ struct Flow {
     close: Vec<(DocId, bool)>,
     /// The closes that were sent and are not answered yet.
     closing: Vec<DocId>,
+    /// Every job the chain sent a close for. A job that came in later was not asked about.
+    handled: Vec<DocId>,
     /// The jobs that were closed with changes in them.
     refused: Vec<DocId>,
     /// A step is under way (a request or a dialog); the next one waits for its answer.
@@ -65,6 +67,8 @@ struct Flow {
 pub(super) struct FileState {
     picker: Box<dyn Picker>,
     pub(super) prompt: Option<Prompt>,
+    /// Questions that came in while another one was open; they follow in turn.
+    queued: VecDeque<Prompt>,
     /// The question is new in this frame (it takes the keyboard focus).
     prompt_fresh: bool,
     flow: Option<Flow>,
@@ -94,6 +98,7 @@ impl FileState {
         Self {
             picker: Box::new(crate::shell::files::SystemPicker::new()),
             prompt: None,
+            queued: VecDeque::new(),
             prompt_fresh: false,
             flow: None,
             quit_confirmed: false,
@@ -110,6 +115,7 @@ impl FileState {
         Self {
             picker: Box::new(picker),
             prompt: None,
+            queued: VecDeque::new(),
             prompt_fresh: false,
             flow: None,
             quit_confirmed: false,
@@ -117,6 +123,11 @@ impl FileState {
             rx,
             script,
         }
+    }
+
+    /// A question is open or waits for its turn: nothing else runs meanwhile.
+    pub(super) fn asking(&self) -> bool {
+        self.prompt.is_some() || !self.queued.is_empty()
     }
 
     /// The window may close now: the user answered, or nothing was unsaved.
@@ -200,10 +211,20 @@ impl Shell {
             self.on_done(ctx, done);
         }
         self.guard_window_close(ctx);
+        if self.files.prompt.is_none()
+            && let Some(next) = self.files.queued.pop_front()
+        {
+            self.open_prompt(next);
+        }
         if let Some(mut prompt) = self.files.prompt.take() {
             let fresh = std::mem::take(&mut self.files.prompt_fresh);
             match show_prompt(ctx, &self.texts, t, &mut prompt, fresh) {
-                Some(reply) => self.on_reply(ctx, prompt, reply),
+                Some(reply) => {
+                    self.on_reply(ctx, prompt, reply);
+                    if !self.files.queued.is_empty() {
+                        ctx.request_repaint();
+                    }
+                }
                 None => self.files.prompt = Some(prompt),
             }
         }
@@ -239,13 +260,25 @@ impl Shell {
             .collect()
     }
 
+    /// Puts a question to the user. One that comes in while another is open waits for its turn,
+    /// so that none is lost (several jobs dropped at once can each be in use).
     fn open_prompt(&mut self, prompt: Prompt) {
+        if let Some(open) = self.files.prompt.as_ref() {
+            let twice = |other: &Prompt| match (other, &prompt) {
+                (Prompt::Locked { path: a, .. }, Prompt::Locked { path: b, .. }) => a == b,
+                _ => false,
+            };
+            if !twice(open) && !self.files.queued.iter().any(twice) {
+                self.files.queued.push_back(prompt);
+            }
+            return;
+        }
         self.files.prompt = Some(prompt);
         self.files.prompt_fresh = true;
     }
 
     fn busy_with_files(&self) -> bool {
-        self.files.flow.is_some() || self.files.prompt.is_some()
+        self.files.flow.is_some() || self.files.asking()
     }
 
     // --- open -----------------------------------------------------------------------------
@@ -401,7 +434,7 @@ impl Shell {
 
     /// `file.quit` and the close button of the window.
     pub(super) fn quit_request(&mut self) {
-        if self.files.prompt.is_some() || self.files.flow.is_some() {
+        if self.files.asking() || self.files.flow.is_some() {
             return;
         }
         let items = self.unsaved();
@@ -428,6 +461,7 @@ impl Shell {
             save: save.into(),
             close,
             closing: Vec::new(),
+            handled: Vec::new(),
             refused: Vec::new(),
             waiting: false,
         });
@@ -463,6 +497,7 @@ impl Shell {
         flow.waiting = true;
         let close = std::mem::take(&mut flow.close);
         flow.closing = close.iter().map(|(doc, _)| *doc).collect();
+        flow.handled.clone_from(&flow.closing);
         for (doc, discard) in close {
             self.send_close(doc, discard);
         }
@@ -481,13 +516,9 @@ impl Shell {
         let Some(flow) = self.files.flow.take() else {
             return;
         };
-        if flow.refused.is_empty() {
-            if flow.then == After::Quit {
-                self.quit = true;
-            }
-            return;
-        }
-        let items: Vec<Unsaved> = flow
+        // What is still to be asked: the jobs that kept changes, and, when the program is about
+        // to leave, jobs that came in or changed after the question and were not part of it.
+        let mut items: Vec<Unsaved> = flow
             .refused
             .iter()
             .map(|doc| Unsaved {
@@ -502,6 +533,19 @@ impl Shell {
                 save: true,
             })
             .collect();
+        if flow.then == After::Quit {
+            items.extend(
+                self.unsaved()
+                    .into_iter()
+                    .filter(|u| !flow.handled.contains(&u.doc)),
+            );
+        }
+        if items.is_empty() {
+            if flow.then == After::Quit {
+                self.quit = true;
+            }
+            return;
+        }
         self.open_prompt(Prompt::Unsaved {
             items,
             then: flow.then,

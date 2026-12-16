@@ -788,3 +788,61 @@ fn nothing_runs_behind_a_question() {
     plain(&mut h, "file.new");
     assert_eq!(new_jobs(&probe), 0, "so does a command");
 }
+
+#[test]
+fn a_job_made_while_the_program_saves_and_quits_is_asked_about() {
+    let (mut h, _probe) = with_docs(&[named("Booklet", None, true)]);
+    answer_dialog(&h, Some("/jobs/booklet.spork"));
+    plain(&mut h, "file.quit");
+    h.get_by_role_and_label(Role::Button, "Save").click();
+    // One frame: the job has no file, so the name dialog is asked for and the chain waits.
+    h.step();
+    assert_eq!(
+        dialogs(&h).len(),
+        1,
+        "the job without a file asks for a name"
+    );
+    // A new job comes in meanwhile: it was not in the question.
+    let made: spork_session::DocumentInfo =
+        serde_json::from_value(numbered(2, "Flyer", None, true)).expect("a document");
+    h.state_mut().connection.state_mut().documents.push(made);
+    h.run_steps(8);
+    assert!(
+        !h.state().files.quit_confirmed,
+        "the program stays while a job has changes nobody was asked about"
+    );
+    h.get_by_label_contains("\"Flyer\" has changes that are not saved");
+}
+
+#[test]
+fn several_locked_jobs_are_asked_about_one_after_the_other() {
+    let (mut h, probe) = rig(Lang::En, Settings::default(), false);
+    probe.answer_file(Err(error("locked", None)));
+    probe.answer_file(Err(error("locked", None)));
+    let ctx = h.ctx.clone();
+    for path in ["/jobs/a.spork", "/jobs/b.spork"] {
+        h.state_mut().run(
+            &ctx,
+            &Invocation::with("file.open_recent", json!({ "path": path })),
+        );
+    }
+    h.run_steps(8);
+    h.get_by_label_contains("\"a.spork\" is open in another program");
+    probe.clear();
+    click(&mut h, Role::Button, "Open read-only");
+    assert_eq!(opens(&probe), [("/jobs/a.spork".to_owned(), true, false)]);
+    h.get_by_label_contains("\"b.spork\" is open in another program");
+    click(&mut h, Role::Button, "Open read-only");
+    assert_eq!(
+        opens(&probe),
+        [
+            ("/jobs/a.spork".to_owned(), true, false),
+            ("/jobs/b.spork".to_owned(), true, false)
+        ],
+        "neither question is lost"
+    );
+    assert!(
+        h.query_by_label_contains("is open in another program")
+            .is_none()
+    );
+}

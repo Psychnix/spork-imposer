@@ -1513,7 +1513,7 @@ impl Shell {
     fn run_with(&mut self, ctx: &Context, call: &Invocation, facts: &Facts) {
         // A question about unsaved changes, a lock or a changed file is modal: nothing else
         // runs, with the keyboard or the mouse, until it is answered.
-        if self.files.prompt.is_some() {
+        if self.files.asking() {
             return;
         }
         let entries = self.workspaces.entries(&self.texts);
