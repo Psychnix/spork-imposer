@@ -18,7 +18,7 @@ use spork_model::marks::FoldScheme;
 use spork_model::{Asset, AssetId, AssetKind, AssetRef};
 use spork_session::{
     AssetInfo, Event, LibraryLayer, Message, MockSession, Recording, Request, RequestId, Response,
-    SessionClient, Settings, Theme, Units, ViewChange,
+    SessionClient, Settings, TaskId, Theme, Units, ViewChange,
 };
 
 use crate::commands::keymap::{Chord, Keymap, Os, Preset};
@@ -43,6 +43,11 @@ struct Tap {
     stale: Arc<AtomicBool>,
     /// While set, a `dispatch` is refused with `stale`.
     stale_dispatch: Arc<AtomicBool>,
+    /// When set, a task `suggest` is started and finishes at once with this result.
+    suggest: Arc<Mutex<Option<serde_json::Value>>>,
+    /// The document the session lists once `new` was asked for.
+    fresh: Arc<Mutex<Option<spork_session::DocumentInfo>>>,
+    made: Arc<AtomicBool>,
 }
 
 /// What a test keeps of the session after the shell took it.
@@ -54,9 +59,34 @@ pub(super) struct Probe {
     queue: Arc<Mutex<VecDeque<Message>>>,
     stale: Arc<AtomicBool>,
     stale_dispatch: Arc<AtomicBool>,
+    suggest: Arc<Mutex<Option<serde_json::Value>>>,
+    fresh: Arc<Mutex<Option<spork_session::DocumentInfo>>>,
 }
 
 impl Probe {
+    /// From now on the list of documents has `document` once a new one was asked for.
+    pub(super) fn list_after_new(&self, document: &serde_json::Value) {
+        *self.fresh.lock().unwrap_or_else(PoisonError::into_inner) =
+            Some(serde_json::from_value(document.clone()).expect("a document"));
+    }
+
+    /// From now on every task `suggest` is started and finishes at once with this result.
+    pub(super) fn answer_suggest_with(&self, result: serde_json::Value) {
+        *self.suggest.lock().unwrap_or_else(PoisonError::into_inner) = Some(result);
+    }
+
+    /// The session says the settings changed.
+    pub(super) fn settings_changed(&self, settings: Settings) {
+        self.queue
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push_back(Message::Event {
+                event: Event::SettingsChanged {
+                    settings: Box::new(settings),
+                },
+            });
+    }
+
     /// From now on `begin_tx` is refused with `stale`, as when the job changed under a gesture.
     pub(super) fn refuse_begin_tx(&self) {
         self.stale.store(true, Ordering::SeqCst);
@@ -65,6 +95,19 @@ impl Probe {
     /// From now on a `dispatch` is refused with `stale`, as when the job changed under an input.
     pub(super) fn refuse_dispatch(&self) {
         self.stale_dispatch.store(true, Ordering::SeqCst);
+    }
+
+    /// The session says assets of the library changed.
+    pub(super) fn library_changed(&self) {
+        self.queue
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push_back(Message::Event {
+                event: Event::LibraryChanged {
+                    kinds: vec![spork_model::AssetKind::Press],
+                    templates: false,
+                },
+            });
     }
 
     /// The session says the view changed.
@@ -186,7 +229,12 @@ impl Tap {
         let queue = Arc::new(Mutex::new(VecDeque::new()));
         let stale = Arc::new(AtomicBool::new(false));
         let stale_dispatch = Arc::new(AtomicBool::new(false));
+        let suggest = Arc::new(Mutex::new(None));
+        let fresh = Arc::new(Mutex::new(None));
+        let made = Arc::new(AtomicBool::new(false));
         let probe = Probe {
+            suggest: Arc::clone(&suggest),
+            fresh: Arc::clone(&fresh),
             stale: Arc::clone(&stale),
             stale_dispatch: Arc::clone(&stale_dispatch),
             log: Arc::clone(&log),
@@ -216,6 +264,9 @@ impl Tap {
             presses,
             stale,
             stale_dispatch,
+            suggest,
+            fresh,
+            made,
         };
         (tap, probe)
     }
@@ -340,6 +391,65 @@ impl SessionClient for Tap {
             Request::Dispatch { .. } if self.stale_dispatch.load(Ordering::SeqCst) => {
                 self.refuse_stale()
             }
+            // A task `suggest`: the planning answers at once with what the test set.
+            Request::StartTask { task }
+                if matches!(*task, TaskSpec::Suggest { .. })
+                    && self
+                        .suggest
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .is_some() =>
+            {
+                let result = self
+                    .suggest
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .clone();
+                let id = self.id();
+                let task_id = TaskId(id.0);
+                self.push(Message::Response {
+                    id,
+                    result: Ok(Response::TaskStarted { task: task_id }),
+                });
+                self.push(Message::Event {
+                    event: Event::TaskFinished {
+                        task: task_id,
+                        outcome: spork_session::TaskOutcome::Done {
+                            files: Vec::new(),
+                            issues: Vec::new(),
+                            result,
+                        },
+                    },
+                });
+                id
+            }
+            // A new document: the list of documents has the one the test set up from then on.
+            Request::New { .. } => {
+                self.made.store(true, Ordering::SeqCst);
+                self.inner.request(request)
+            }
+            Request::ListDocuments
+                if self.made.load(Ordering::SeqCst)
+                    && self
+                        .fresh
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .is_some() =>
+            {
+                let id = self.id();
+                let documents = self
+                    .fresh
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .iter()
+                    .cloned()
+                    .collect();
+                self.push(Message::Response {
+                    id,
+                    result: Ok(Response::Documents { documents }),
+                });
+                id
+            }
             // What a gesture sends: the session would do it; the tests read the log.
             Request::BeginTx { .. }
             | Request::Dispatch { .. }
@@ -436,7 +546,7 @@ pub(super) fn rig_on_docs(
     on_docs(rec, lang, settings, docs, None)
 }
 
-fn on(
+pub(super) fn on(
     rec: Recording,
     lang: Lang,
     settings: Settings,

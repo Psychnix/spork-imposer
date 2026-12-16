@@ -43,6 +43,7 @@ history-move-pages =
 history-duplicate-layout = Layout dupliziert
 history-clear-overrides = Handänderungen aufgehoben
 history-apply-suggestion = Vorschlag übernommen
+history-quickstart = Schnellstart: { $name }
 history-apply-template = Vorlage angewendet
 history-add-sources =
     { $count ->

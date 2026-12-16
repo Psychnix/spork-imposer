@@ -135,3 +135,12 @@
 - **Erwartetes Ergebnis:** Die Engine stellt die Regel, nach der sie das geschlossene Format aus der Größe der offenen Seite bildet (`closed_size`, `crates/spork-engine/src/folded.rs`), als öffentliche Funktion bereit; App und Engine rufen dieselbe Funktion auf.
 - **Abnahmetest:** Ein Engine-Test mit gleichen, mit festen und mit kürzeren Feldern prüft die Breite eines Feldes und die Höhe einer Reihe; der Test der App `the_fixed_size_of_a_folded_product_is_the_closed_size` bleibt grün, ohne dass die App die Regel selbst enthält.
 - **Übergang bis dahin:** Die App bildet die Regel in `app/src/panels/inspector/finished.rs` nach (`closed_size`); die Tests dort prüfen gleiche Felder, feste und kürzere Felder.
+
+### E15 – Vorschläge für Falzprodukte aus Einzelpaneelen (`panels-core.md` 11.4)
+- **Status:** offen
+- **Braucht:** M9 (Schnellstart, Karte „Falzflyer“); spätestens bei der nächsten Änderung von `suggest.rs` für Falzprodukte.
+- **Arbeitsschritt:** Der Benutzer legt eine PDF mit 4, 6 oder 8 Einzelseiten ab, wählt „Falzflyer“ und bekommt im dritten Schritt Vorschläge für den Bogen.
+- **Eingabe:** Ein Falzprodukt mit dem Schema des Produkts und Einzelpaneelen als Seiten (Teil der Art `Flat`).
+- **Erwartetes Ergebnis:** Die Planung schlägt für ein Falzprodukt, dessen Seiten Einzelpaneele sind, Signatur-Layouts mit dem Falzschema des Produkts und `block_content: repeat` vor (nicht nur Nutzenraster aus Montageseiten); Kosten und Kennzahlen kommen wie bei den anderen Vorschlägen aus der Planung.
+- **Abnahmetest:** Ein Engine-Test mit sechs Einzelpaneelen im Schema `fold.zigzag-6`: Jeder Vorschlag ist ein Signatur-Layout mit diesem Schema und `Repeat`, setzt alle sechs Seiten und meldet keine Seitengrößen-Warnung; ein Test mit zwei Montageseiten behält die Nutzenraster.
+- **Übergang bis dahin:** Der Schnellstart legt für die Karte „Falzflyer“ im dritten Schritt selbst ein Signatur-Layout an (`defaults::layout` nimmt bei einem Falzprodukt dessen Falzschema und wiederholt den offenen Flyer); es gibt keine Vorschläge für diese Karte.

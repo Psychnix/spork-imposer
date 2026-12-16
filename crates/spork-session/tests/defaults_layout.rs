@@ -379,6 +379,36 @@ fn a_signature_layout_picks_the_scheme_by_page_count_and_the_collecting_by_the_b
 }
 
 #[test]
+fn a_signature_layout_of_a_folded_product_takes_its_fold_and_repeats_the_open_flyer() {
+    // Six single panels of a zigzag flyer: the scheme is the product's own, not one of the
+    // page count, and the open flyer is the block.
+    for (fold, pages) in [
+        ("fold.single-4", 4),
+        ("fold.zigzag-6", 6),
+        ("fold.gate-8", 8),
+    ] {
+        let (mut job, part_id) = job_with_part(pages, SizeSpec::FromPages, Binding::None);
+        job.products[0].kind = ProductKind::Folded {
+            fold: AssetId::new(fold).unwrap(),
+        };
+        let mut d = defaults(LayoutKind::Signature, &job);
+        d.part = Some(part_id);
+        let Generator::Signature {
+            scheme,
+            block_content,
+            collect,
+            ..
+        } = layout(&d).generator
+        else {
+            panic!("a signature");
+        };
+        assert_eq!(scheme.to_string(), fold, "{pages} pages");
+        assert_eq!(block_content, BlockContent::Repeat);
+        assert_eq!(collect, Collect::Gathering);
+    }
+}
+
+#[test]
 fn the_generators_start_with_the_values_of_the_table() {
     let job = empty_job();
     let g = |kind| layout(&defaults(kind, &job)).generator;

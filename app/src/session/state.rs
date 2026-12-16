@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use spork_model::marks::FoldScheme;
 use spork_model::{AssetId, AssetKind};
 use spork_session::{
-    AssetInfo, DocId, DocumentInfo, Event, Request, RpcError, Settings, ViewState,
+    AssetInfo, DocId, DocumentInfo, Event, Request, RpcError, Settings, TaskSpec, ViewState,
 };
 
 use super::store::SliceStore;
@@ -52,6 +52,11 @@ pub struct State {
     pub notices: VecDeque<Notice>,
     /// Documents opened since the app last looked (it switches workspace for them).
     pub opened: Vec<DocId>,
+    /// Documents the app made for the quick start: they stay in the start workspace, where the
+    /// quick start is, until it is done.
+    pub start_docs: Vec<DocId>,
+    /// Tasks that wait for a document the app asked for (`new`): started in the next frame.
+    pub queued_tasks: Vec<TaskSpec>,
     pub(super) stores: HashMap<DocId, SliceStore>,
     pub(super) documents_stale: bool,
     pub(super) documents_in_flight: bool,
@@ -185,6 +190,7 @@ impl State {
                 self.sheets.remove(&doc);
                 self.views_requested.remove(&doc);
                 self.opened.retain(|d| *d != doc);
+                self.start_docs.retain(|d| *d != doc);
                 self.documents_stale = true;
             }
             Event::LibraryChanged { .. } => {

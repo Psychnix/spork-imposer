@@ -203,6 +203,9 @@ impl PanelId {
                 | PanelId::Sources
                 | PanelId::Pages
                 | PanelId::PagePreview
+                | PanelId::DropArea
+                | PanelId::Quickstart
+                | PanelId::Suggestions
         )
     }
 }

@@ -19,7 +19,7 @@ use egui::{Color32, Context, Frame, Margin, Ui, ViewportId};
 use spork_i18n::Lang;
 use spork_model::{AssetKind, Severity};
 use spork_session::{
-    DocId, Request, Response, Settings, Slice, SliceData, TaskId, TaskSpec, ViewChange,
+    DocId, Remember, Request, Response, Settings, Slice, SliceData, TaskId, TaskSpec, ViewChange,
 };
 
 use super::areas::{self, Area, Areas, Found};
@@ -70,6 +70,15 @@ pub enum Out {
     Locate(DocId, spork_model::PageId),
     /// Start a background task (files dropped on the sheet).
     Task(Box<TaskSpec>),
+    /// Make a new, empty document for the quick start; the files, if any, are added to it as
+    /// soon as the session has made it (`add_sources`).
+    NewDocument {
+        /// The files to add.
+        files: Vec<String>,
+    },
+    /// The quick start of a document is done (or given up): the document leaves the start
+    /// workspace for the one of the imposition.
+    FinishQuickstart(DocId),
     /// An asset of the library was dropped on the sheet.
     Asset(canvas::header::AssetDrop),
     /// Open the command palette with this text in the search field.
@@ -679,6 +688,7 @@ impl Shell {
         let ctx = ui.ctx().clone();
         let now = Instant::now();
         self.connection.pump(now);
+        self.start_queued_tasks();
         self.settle_retired();
         design::sync(&ctx, &self.connection.state().settings);
         self.follow_settings();
@@ -891,10 +901,20 @@ impl Shell {
             .collect();
         state.opened.retain(|d| !found.contains(d));
         for doc in found {
-            self.workspace_of
-                .insert(doc, workspaces::DEFAULT.to_owned());
+            // A document the quick start made stays where the quick start is.
+            let workspace = if state.start_docs.contains(&doc) {
+                workspaces::START
+            } else {
+                workspaces::DEFAULT
+            };
+            self.workspace_of.insert(doc, workspace.to_owned());
             self.active = Some(doc);
         }
+        // A document the session just opened is not in the list yet.
+        let waiting = state.opened.clone();
+        state
+            .start_docs
+            .retain(|d| docs.contains(d) || waiting.contains(d));
         for doc in &docs {
             self.workspace_of
                 .entry(*doc)
@@ -1237,6 +1257,8 @@ impl Shell {
             Out::Task(spec) => {
                 self.connection.start_task(*spec);
             }
+            Out::NewDocument { files } => self.new_document(files),
+            Out::FinishQuickstart(doc) => self.finish_quickstart(doc),
             Out::Asset(drop) => self.apply_asset(drop),
             Out::ClearTasks => self.connection.state_mut().tasks.clear_finished(),
             Out::Open(path) => self.open_file(&path, false),
@@ -1289,6 +1311,56 @@ impl Shell {
                     );
                 }
             }
+        }
+    }
+
+    /// Makes a new, empty document (`new`) for the quick start; once the session has made it, the
+    /// files are added to it (`add_sources`, the pages join the pool only: the quick start puts
+    /// them in a part).
+    fn new_document(&mut self, files: Vec<String>) {
+        let base = self.texts.get("ui-untitled");
+        let taken: Vec<&str> = self
+            .connection
+            .state()
+            .documents
+            .iter()
+            .map(|d| d.name.as_str())
+            .collect();
+        let name = crate::panels::quickstart::model::untitled_name(&base, &taken);
+        self.connection
+            .request(Request::New { name }, move |state, result| match result {
+                Ok(Response::Opened { doc, .. }) => {
+                    state.start_docs.push(doc);
+                    if !files.is_empty() {
+                        state.queued_tasks.push(TaskSpec::AddSources {
+                            doc,
+                            files,
+                            part: None,
+                            at: None,
+                            passwords: BTreeMap::new(),
+                            remember: Remember::Session,
+                        });
+                    }
+                }
+                Ok(_) => {}
+                Err(error) => state.report(error),
+            });
+    }
+
+    /// Starts the tasks that waited for a document the app asked for.
+    fn start_queued_tasks(&mut self) {
+        let queued = std::mem::take(&mut self.connection.state_mut().queued_tasks);
+        for spec in queued {
+            self.connection.start_task(spec);
+        }
+    }
+
+    /// The quick start of `doc` is done: the document goes on in the imposition workspace.
+    fn finish_quickstart(&mut self, doc: DocId) {
+        self.connection.state_mut().start_docs.retain(|d| *d != doc);
+        if self.tab_order.contains(&doc) {
+            self.workspace_of
+                .insert(doc, workspaces::DEFAULT.to_owned());
         }
     }
 
@@ -1543,6 +1615,7 @@ impl Shell {
                     ctx.memory_mut(|m| m.request_focus(found.focus));
                 }
             }
+            Effect::NewDocument => self.new_document(Vec::new()),
             Effect::Quit => self.quit = true,
             Effect::OpenSettings(section) => {
                 let group = section
@@ -2013,6 +2086,8 @@ mod menu_tests;
 mod pages_panel_tests;
 #[cfg(test)]
 mod preview_panel_tests;
+#[cfg(test)]
+mod quickstart_panel_tests;
 #[cfg(test)]
 mod read_only_tests;
 #[cfg(test)]
