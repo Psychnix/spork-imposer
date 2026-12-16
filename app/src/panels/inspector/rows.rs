@@ -574,7 +574,7 @@ fn draw(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, label: &str, spec: &Row<'_>) -
                     touched.insert(name.to_owned(), length_json(length));
                 }
             }
-            (!touched.is_empty()).then(|| Edit::Merge(Value::Object(touched)))
+            (!touched.is_empty()).then_some(Edit::Merge(Value::Object(touched)))
         }
         Kind::Anchor9 => {
             let current: Option<spork_geom::Anchor9> = (!mixed)
