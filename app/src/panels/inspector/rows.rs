@@ -193,7 +193,11 @@ fn selected_of(options: &[Opt], matching: Match, value: &Value) -> Option<usize>
     options.iter().position(|option| match matching {
         Match::Tag => value.get("kind").and_then(Value::as_str) == Some(option.id),
         Match::Plain => value.as_str() == Some(option.id),
-        Match::Number => value.as_u64().map(|n| n.to_string()).as_deref() == Some(option.id),
+        Match::Number => {
+            // An option that sends `null` is the one for "none".
+            (value.is_null() && option.json == "null")
+                || value.as_u64().map(|n| n.to_string()).as_deref() == Some(option.id)
+        }
     })
 }
 
@@ -332,7 +336,7 @@ fn draw(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, label: &str, spec: &Row<'_>) -
                 return None;
             };
             Some(if registration {
-                back_registration(one, length_json(length))
+                back_registration(one, &length_json(length))
             } else {
                 Edit::Set(length_json(length))
             })
@@ -404,6 +408,13 @@ fn draw(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, label: &str, spec: &Row<'_>) -
                 && options[picked].id == "content"
             {
                 return Some(Edit::Invalid(texts.get("field-page-kind-needs-source")));
+            }
+            // The page of a slot comes by dropping it there, as for the content of a page.
+            if one.entity == Entity::Slot
+                && one.field.pointer == "/content"
+                && options[picked].id == "page"
+            {
+                return Some(Edit::Invalid(texts.get("field-slot-content-needs-page")));
             }
             Some(Edit::Set(chosen(one.field, &options[picked], d.extra)))
         }
@@ -625,7 +636,11 @@ fn draw(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, label: &str, spec: &Row<'_>) -
                     .read_only(ro)
                     .show(ui, &d.fx, spec),
             )?;
-            Some(back_registration(one, json!(n)))
+            Some(if one.entity == Entity::Sheet {
+                back_registration(one, &json!(n))
+            } else {
+                Edit::Set(json!(n))
+            })
         }
     }
 }
@@ -737,7 +752,7 @@ fn no_correction() -> Value {
 
 /// A change of one value of the correction of the back side: the first one makes the correction
 /// (`/sheet/back_registration` is empty until then, taken from the press).
-fn back_registration(one: &One<'_>, value: Value) -> Edit {
+fn back_registration(one: &One<'_>, value: &Value) -> Edit {
     let key = one.field.pointer.rsplit('/').next().unwrap_or_default();
     Edit::Merge {
         part: json!({ key: value }),

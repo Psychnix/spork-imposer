@@ -159,6 +159,8 @@ fn every_field_has_a_label_and_every_choice_an_entry_text_in_both_languages() {
             Entity::Part,
             Entity::Page,
             Entity::Sheet,
+            Entity::Slot,
+            Entity::Override,
         ] {
             for field in fields::of(entity) {
                 let key = field.label_key(entity);
@@ -186,6 +188,8 @@ fn inspector_fields_match_spec() {
     the_fields_of_a_body_are_accepted_by_a_session();
     the_fields_of_a_page_are_accepted_by_a_session();
     the_fields_of_the_sheet_are_accepted_by_a_session();
+    the_fields_of_a_slot_are_accepted_by_a_session();
+    the_fields_of_a_manual_change_are_accepted_by_a_session();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -353,7 +357,12 @@ fn setup(entity: Entity, field: &Field, target: &EntityPath, context: &Context) 
         )];
     }
     match field.shown {
-        Shown::Always | Shown::Bound => Vec::new(),
+        // The slot fields are checked on their own (`slot_showing`).
+        Shown::Always
+        | Shown::Bound
+        | Shown::BleedFixed
+        | Shown::ContentPage
+        | Shown::ContentAssigned => Vec::new(),
         Shown::Folded => vec![step(
             product,
             "/kind",
@@ -690,4 +699,146 @@ fn the_fields_of_the_sheet_are_accepted_by_a_session() {
         |context| EntityPath::Layout { id: context.layout },
         &[],
     );
+}
+
+/// The slot definitions of the first layout of `job`.
+fn first_slot(job: &Job) -> Value {
+    let layout = serde_json::to_value(job.layouts.front().expect("a layout")).expect("json");
+    layout
+        .pointer("/generator/slots/0")
+        .cloned()
+        .expect("a free montage with a slot")
+}
+
+/// The slot as it has to be for `field` to show.
+fn slot_showing(field: &Field, mut slot: Value, context: &Context) -> Value {
+    match field.shown {
+        Shown::BleedFixed => {
+            slot["bleed"]["source"] = fields::SLOT
+                .iter()
+                .find(|f| f.pointer == "/bleed/source")
+                .and_then(|f| match f.kind {
+                    Kind::Segmented(options, _) => options.iter().find(|o| o.id == "fixed"),
+                    _ => None,
+                })
+                .expect("the fixed bleed")
+                .value();
+        }
+        Shown::ContentPage => slot["content"] = json!({ "kind": "page", "page": context.pages[0] }),
+        Shown::ContentAssigned => slot["content"] = json!({ "kind": "assigned", "index": 0 }),
+        _ => {}
+    }
+    slot
+}
+
+/// Each change of a slot of a free montage writes the whole slot at `/generator/slots/<i>`.
+fn the_fields_of_a_slot_are_accepted_by_a_session() {
+    let job = job_of("manual-free");
+    let context = context_of(&job);
+    let (mut session, doc) = open(&job);
+    let target = EntityPath::Layout { id: context.layout };
+    let mut done = BTreeSet::new();
+    for field in fields::of(Entity::Slot) {
+        let mut tried = Vec::new();
+        for value in values(Entity::Slot, field, &context) {
+            let mut slot = slot_showing(field, first_slot(&job), &context);
+            let mut whole = slot.clone();
+            // Writes the value the way the panel does: into the slot, which goes as a whole.
+            let (parent, key) = field.pointer.rsplit_once('/').expect("a pointer");
+            let inside = if parent.is_empty() {
+                &mut whole
+            } else {
+                whole.pointer_mut(parent).expect("the parent")
+            };
+            inside[key] = value.clone();
+            slot = whole;
+            send(
+                &mut session,
+                doc,
+                command(&step(&target, "/generator/slots/0", slot)),
+            )
+            .unwrap_or_else(|error| {
+                panic!("slot {}: {value:?} was refused: {error}", field.pointer)
+            });
+            tried.push(value);
+        }
+        assert!(!tried.is_empty(), "no value for {}", field.pointer);
+        done.insert(field.pointer);
+    }
+    let all: BTreeSet<&str> = fields::of(Entity::Slot).iter().map(|f| f.pointer).collect();
+    assert_eq!(done, all);
+}
+
+/// The manual change of a slot of another generator goes with `set_slot_override`.
+fn the_fields_of_a_manual_change_are_accepted_by_a_session() {
+    let job = job_of("book-perfect-cover");
+    let context = context_of(&job);
+    let (mut session, doc) = open(&job);
+    for field in fields::of(Entity::Override) {
+        for value in values(Entity::Override, field, &context) {
+            let mut change = json!({
+                "slot": { "side": "front", "index": 0 },
+                "offset": { "x": "0mm", "y": "0mm" },
+                "hidden": false,
+            });
+            let key = field.pointer.trim_start_matches("/override/");
+            if value.is_null() {
+                change.as_object_mut().expect("object").remove(key);
+            } else {
+                change[key] = value.clone();
+            }
+            let value_of_change = serde_json::from_value(change)
+                .unwrap_or_else(|error| panic!("{}: {value:?}: {error}", field.pointer));
+            send(
+                &mut session,
+                doc,
+                Command::SetSlotOverride {
+                    layout: context.layout,
+                    value: value_of_change,
+                },
+            )
+            .unwrap_or_else(|error| {
+                panic!("override {}: {value:?} was refused: {error}", field.pointer)
+            });
+        }
+    }
+}
+
+/// The rows of 5.3.6 name the parts of a slot (`…/trim_rect`) and the manual change
+/// (`set_slot_override` with `offset`, `rotation`, `hidden`): the fields are those.
+#[test]
+fn the_fields_of_a_slot_are_the_rows_of_the_spec() {
+    let rows = section("#### 5.3.6 Nutzen");
+    let named: BTreeSet<String> = rows
+        .lines()
+        .filter(|line| line.starts_with('|'))
+        .filter_map(|line| line.split('|').nth(2))
+        .flat_map(|cell| cell.split('`').skip(1).step_by(2))
+        .filter_map(|token| token.strip_prefix("…/"))
+        .map(str::to_owned)
+        .collect();
+    let first_segment = |pointer: &str| {
+        pointer
+            .trim_start_matches('/')
+            .split('/')
+            .next()
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let slot: BTreeSet<String> = fields::of(Entity::Slot)
+        .iter()
+        .map(|field| first_segment(field.pointer))
+        .collect();
+    assert_eq!(slot, named, "the slot fields against the rows of the spec");
+    assert!(rows.contains("set_slot_override"));
+    let manual: BTreeSet<String> = fields::of(Entity::Override)
+        .iter()
+        .map(|field| field.pointer.trim_start_matches("/override/").to_owned())
+        .collect();
+    let spec: BTreeSet<String> = ["offset", "rotation", "hidden"]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(manual, spec);
+    assert!(rows.contains("offset, rotation, hidden"));
 }

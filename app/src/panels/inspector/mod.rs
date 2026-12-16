@@ -91,6 +91,77 @@ struct Target {
     path: EntityPath,
     json: Value,
     revision: u64,
+    /// Where `json` lies inside the object `path` names (`""` for the whole object): a change
+    /// writes the whole of it there.
+    at: String,
+}
+
+/// The command that writes one value: a property, with the whole slot of a free montage when
+/// the object lies inside another one, and the manual change of a slot for those of the other
+/// generators. `None` when the value does not make a change.
+fn command_of(entity: Entity, write: &Write<'_>) -> Option<Command> {
+    let target = write.target;
+    if entity == Entity::Override {
+        let EntityPath::Layout { id } = target.path else {
+            return None;
+        };
+        let mut own = target.json.get("override")?.clone();
+        let rest = write.pointer.strip_prefix("/override")?;
+        if write.value.is_null() && own.pointer(rest).is_some() {
+            if let Some(object) = own.as_object_mut() {
+                object.remove(rest.trim_start_matches('/'));
+            }
+        } else {
+            put(&mut own, rest, write.value.clone())?;
+        }
+        if own.get("rotation").is_some_and(Value::is_null)
+            && let Some(object) = own.as_object_mut()
+        {
+            object.remove("rotation");
+        }
+        let value = serde_json::from_value(own).ok()?;
+        return Some(Command::SetSlotOverride { layout: id, value });
+    }
+    if target.at.is_empty() {
+        return Some(Command::SetProperty {
+            path: PropertyPath {
+                target: target.path.clone(),
+                pointer: write.pointer.clone(),
+            },
+            value: write.value.clone(),
+        });
+    }
+    // The whole object it lies in: the pointer is inside it, or the object itself.
+    let mut whole = target.json.clone();
+    put(&mut whole, &write.pointer, write.value.clone())?;
+    Some(Command::SetProperty {
+        path: PropertyPath {
+            target: target.path.clone(),
+            pointer: target.at.clone(),
+        },
+        value: whole,
+    })
+}
+
+/// `value` at `pointer` inside `root`; a key that is not there yet is made.
+fn put(root: &mut Value, pointer: &str, value: Value) -> Option<()> {
+    if pointer.is_empty() {
+        *root = value;
+        return Some(());
+    }
+    let (parent, key) = pointer.rsplit_once('/')?;
+    let parent = if parent.is_empty() {
+        root
+    } else {
+        root.pointer_mut(parent)?
+    };
+    match parent {
+        Value::Object(object) => {
+            object.insert(key.to_owned(), value);
+            Some(())
+        }
+        _ => None,
+    }
 }
 
 fn products_of(store: &SliceStore) -> &[Product] {
@@ -328,6 +399,17 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     });
     if let Some(id) = ask {
         out.push(Out::LoadFoldScheme(id));
+    }
+    // The slots show what the engine placed in them.
+    if tab == Tab::Slot {
+        wanted.extend(frame::within_budget(
+            store,
+            objects
+                .slots
+                .iter()
+                .map(|&(layout, index, _)| Slice::Sheet { layout, index }),
+            MAX_LAYOUTS,
+        ));
     }
     frame::want(&ctx, doc, wanted);
     // The lists a field picks from are asked for when the tab shows such a field.
@@ -644,6 +726,7 @@ impl Panel<'_> {
             Tab::Part => self.part(ui),
             Tab::Page => self.page(ui),
             Tab::Sheet => self.sheet(ui),
+            Tab::Slot => self.slot(ui),
             _ => note(ui, self.env, "panel-inspector-later"),
         }
     }
@@ -666,6 +749,7 @@ impl Panel<'_> {
             path: EntityPath::Job,
             json,
             revision: entry.valid_at,
+            at: String::new(),
         })
     }
 
@@ -676,6 +760,7 @@ impl Panel<'_> {
             path: EntityPath::Product { id },
             json: serde_json::to_value(product).ok()?,
             revision: entry.valid_at,
+            at: String::new(),
         })
     }
 
@@ -695,6 +780,7 @@ impl Panel<'_> {
                     path: EntityPath::Part { id },
                     json: serde_json::to_value(part).ok()?,
                     revision: entry.valid_at,
+                    at: String::new(),
                 })
             })
             .collect()
@@ -716,6 +802,7 @@ impl Panel<'_> {
                         path: EntityPath::Page { id: page.id },
                         json,
                         revision: entry.valid_at,
+                        at: String::new(),
                     });
                 }
             }
@@ -735,6 +822,7 @@ impl Panel<'_> {
             path: EntityPath::Layout { id },
             json: serde_json::to_value(layout).ok()?,
             revision: entry.valid_at,
+            at: String::new(),
         })
     }
 
@@ -755,6 +843,196 @@ impl Panel<'_> {
             &[&target],
             &["press", "paper", "sheet"],
         );
+    }
+
+    /// The selected slots: those of a free montage with their slot definition, the others with
+    /// the manual change they have (none yet: the neutral one).
+    fn slot_targets(&self) -> Option<(Vec<Target>, Vec<Target>)> {
+        let mut manual = Vec::new();
+        let mut other = Vec::new();
+        for &(layout, _, key) in &self.objects.slots {
+            let base = self.layout_target(layout)?;
+            let is_manual =
+                base.json.pointer("/generator/kind").and_then(Value::as_str) == Some("manual");
+            if is_manual {
+                let at = format!("/generator/slots/{}", key.index);
+                if let Some(slot) = base.json.pointer(&at) {
+                    manual.push(Target {
+                        path: base.path.clone(),
+                        json: slot.clone(),
+                        revision: base.revision,
+                        at,
+                    });
+                }
+            } else {
+                let key_json = serde_json::to_value(key).ok()?;
+                let mut own = base
+                    .json
+                    .get("overrides")
+                    .and_then(Value::as_array)
+                    .and_then(|list| list.iter().find(|o| o.get("slot") == Some(&key_json)))
+                    .cloned()
+                    .unwrap_or_else(|| {
+                        json!({ "slot": key_json, "offset": { "x": "0mm", "y": "0mm" }, "hidden": false })
+                    });
+                if own.get("rotation").is_none() {
+                    own["rotation"] = Value::Null;
+                }
+                other.push(Target {
+                    path: base.path.clone(),
+                    json: json!({ "override": own }),
+                    revision: base.revision,
+                    at: String::new(),
+                });
+            }
+        }
+        Some((manual, other))
+    }
+
+    fn slot(&mut self, ui: &mut Ui) {
+        let Some((manual, other)) = self.slot_targets() else {
+            note(ui, self.env, "panel-inspector-loading");
+            return;
+        };
+        self.slot_info(ui);
+        if !manual.is_empty() {
+            let refs: Vec<&Target> = manual.iter().collect();
+            self.sections(ui, Tab::Slot, Entity::Slot, &refs, &["manual"]);
+        }
+        if !other.is_empty() {
+            let refs: Vec<&Target> = other.iter().collect();
+            self.sections(ui, Tab::Slot, Entity::Override, &refs, &["override"]);
+            self.clear_override(ui, &other);
+        }
+        let texts = self.env.texts;
+        let t = self.env.t;
+        ui.add_space(space::S2);
+        ui.label(
+            RichText::new(texts.get("panel-inspector-slot-page-note")).color(t.text_secondary),
+        );
+        if self.objects.count(Tab::Page) > 0
+            && ui
+                .link(texts.get("panel-inspector-slot-open-page"))
+                .clicked()
+        {
+            self.local.tab = Tab::Page;
+        }
+    }
+
+    /// "Content" and "Position" of the first selected slot, from the placement the engine made.
+    fn slot_info(&mut self, ui: &mut Ui) {
+        let Some(&(layout, sheet, key)) = self.objects.slots.first() else {
+            return;
+        };
+        let Some(SliceData::Sheet { sheet: imposed, .. }) = self
+            .store
+            .get(&Slice::Sheet {
+                layout,
+                index: sheet,
+            })
+            .and_then(|entry| entry.data.as_ref())
+        else {
+            return;
+        };
+        let Some(placement) = imposed
+            .front
+            .placements
+            .iter()
+            .chain(imposed.back.iter().flat_map(|back| back.placements.iter()))
+            .find(|placement| placement.slot == key)
+        else {
+            return;
+        };
+        let texts = self.env.texts;
+        let unit = frame::display_unit(&self.env.state.settings);
+        let style = frame::decimal_style(texts);
+        let at = |pt: f64| frame::length_text(pt, unit, style);
+        let content = match (placement.folio, placement.source) {
+            (Some(folio), Some(source)) => texts.fmt(
+                "panel-inspector-slot-content",
+                &[
+                    ("folio", &folio.to_string()),
+                    ("page", &(source.page_index + 1).to_string()),
+                ],
+            ),
+            (Some(folio), None) => texts.fmt(
+                "panel-inspector-slot-content-blank",
+                &[("folio", &folio.to_string())],
+            ),
+            _ => texts.get("panel-inspector-slot-empty"),
+        };
+        let rect = placement.trim_rect;
+        let position = texts.fmt(
+            "panel-inspector-slot-position",
+            &[
+                ("x", &at(rect.x0)),
+                ("y", &at(rect.y0)),
+                ("w", &at(rect.x1 - rect.x0)),
+                ("h", &at(rect.y1 - rect.y0)),
+            ],
+        );
+        let t = self.env.t;
+        for (key, text) in [
+            ("panel-inspector-slot-content-title", content),
+            ("panel-inspector-slot-position-title", position),
+        ] {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(texts.get(key)).color(t.text_secondary));
+                ui.label(text);
+            });
+        }
+    }
+
+    /// The button that takes the manual change of the selected slots away.
+    fn clear_override(&mut self, ui: &mut Ui, targets: &[Target]) {
+        let present: Vec<(LayoutId, spork_model::layout::SlotKey, u64)> = targets
+            .iter()
+            .filter_map(|target| {
+                let EntityPath::Layout { id } = target.path else {
+                    return None;
+                };
+                let key: spork_model::layout::SlotKey =
+                    serde_json::from_value(target.json.pointer("/override/slot")?.clone()).ok()?;
+                let listed = self
+                    .store
+                    .get(&Slice::Layout { id })
+                    .and_then(|_| layout_of(self.store, id))
+                    .is_some_and(|layout| layout.overrides.iter().any(|o| o.slot == key));
+                listed.then_some((id, key, target.revision))
+            })
+            .collect();
+        if present.is_empty() || self.draw.read_only {
+            return;
+        }
+        if ui
+            .button(self.env.texts.get("panel-inspector-slot-clear-override"))
+            .clicked()
+        {
+            let requests: Vec<Request> = present
+                .iter()
+                .enumerate()
+                .map(|(at, &(layout, slot, revision))| Request::Dispatch {
+                    doc: self.doc,
+                    command: Command::ClearSlotOverride { layout, slot },
+                    if_revision: (present.len() == 1 || at == 0).then_some(revision),
+                })
+                .collect();
+            if let [only] = requests.as_slice() {
+                self.out.push(Out::Tracked(Box::new(Tracked {
+                    request: only.clone(),
+                    refusals: self.local.refusals.clone(),
+                })));
+            } else {
+                let mut chain = vec![Request::BeginTx {
+                    doc: self.doc,
+                    label: Some(HistoryLabel::new("history-clear-slot-override")),
+                    if_revision: Some(present[0].2),
+                }];
+                chain.extend(requests);
+                chain.push(Request::CommitTx { doc: self.doc });
+                self.out.push(Out::Chain(chain));
+            }
+        }
     }
 
     fn page(&mut self, ui: &mut Ui) {
@@ -1217,24 +1495,26 @@ impl Panel<'_> {
         let requests: Vec<Request> = writes
             .iter()
             .enumerate()
-            .map(|(at, write)| Request::Dispatch {
-                doc: self.doc,
-                command: Command::SetProperty {
-                    path: PropertyPath {
-                        target: write.target.path.clone(),
-                        pointer: write.pointer.clone(),
-                    },
-                    value: write.value.clone(),
-                },
-                // Inside a transaction the revision moves with every command.
-                if_revision: (writes.len() == 1 || at == 0).then_some(write.target.revision),
+            .filter_map(|(at, write)| {
+                Some(Request::Dispatch {
+                    doc: self.doc,
+                    command: command_of(entity, write)?,
+                    // Inside a transaction the revision moves with every command.
+                    if_revision: (writes.len() == 1 || at == 0).then_some(write.target.revision),
+                })
             })
             .collect();
+        if requests.is_empty() {
+            return;
+        }
         if let [only] = requests.as_slice() {
             self.out.push(Out::Tracked(Box::new(Tracked {
                 request: only.clone(),
                 refusals: self.local.refusals.clone(),
             })));
+            return;
+        }
+        if requests.len() < writes.len() {
             return;
         }
         let name = self.texts().get(&field.label_key(entity));

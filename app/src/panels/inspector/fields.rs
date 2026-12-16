@@ -21,6 +21,10 @@ pub enum Entity {
     Page,
     /// The sheet settings of a layout (5.3.5, the group `/sheet`).
     Sheet,
+    /// A slot of a free montage (5.3.6): the slot definition of the layout.
+    Slot,
+    /// The manual change of a slot of any other generator (5.3.6).
+    Override,
 }
 
 impl Entity {
@@ -33,6 +37,7 @@ impl Entity {
             Entity::Part => "part",
             Entity::Page => "page",
             Entity::Sheet => "layout",
+            Entity::Slot | Entity::Override => "slot",
         }
     }
 }
@@ -171,6 +176,12 @@ pub enum Shown {
     PlateOn,
     /// The sheet is as large as the block of slots with margins.
     SheetFromLayout,
+    /// The bleed of a slot is fixed per edge.
+    BleedFixed,
+    /// The slot of a free montage shows a given page.
+    ContentPage,
+    /// The slot of a free montage takes the n-th page assigned to the layout.
+    ContentAssigned,
 }
 
 /// A field of an object.
@@ -717,6 +728,106 @@ pub const SHEET: &[Field] = &[
     ),
 ];
 
+const SLOT_BLEED_SOURCE: &[Opt] = &[
+    Opt {
+        id: "from_page",
+        json: r#"{"kind":"from_page"}"#,
+    },
+    Opt {
+        id: "fixed",
+        json: r#"{"kind":"fixed","insets":{"left":"3mm","right":"3mm","top":"3mm","bottom":"3mm"}}"#,
+    },
+];
+
+/// What goes into a slot of a free montage. A given page needs a page: the pick of a page
+/// follows from the field under the choice, so "page" first names no page and is refused until
+/// one is dropped on the slot (as for the content of a page).
+const SLOT_CONTENT: &[Opt] = &[
+    Opt {
+        id: "empty",
+        json: r#"{"kind":"empty"}"#,
+    },
+    Opt {
+        id: "page",
+        json: r#"{"kind":"empty"}"#,
+    },
+    Opt {
+        id: "assigned",
+        json: r#"{"kind":"assigned","index":0}"#,
+    },
+];
+
+/// The rotation a manual change gives a slot: none (the layout's own) or a quarter turn.
+const OVERRIDE_ROTATION: &[Opt] = &[
+    Opt {
+        id: "auto",
+        json: "null",
+    },
+    Opt { id: "0", json: "0" },
+    Opt {
+        id: "90",
+        json: "90",
+    },
+    Opt {
+        id: "180",
+        json: "180",
+    },
+    Opt {
+        id: "270",
+        json: "270",
+    },
+];
+
+/// The fields of a slot of a free montage (5.3.6). The pointers lie inside the slot
+/// definition; each change writes the whole slot.
+pub const SLOT: &[Field] = &[
+    f("/trim_rect", "manual", Kind::Rect),
+    f("/rotation", "manual", Kind::Decimal(1)),
+    f(
+        "/bleed/source",
+        "manual",
+        Kind::Segmented(SLOT_BLEED_SOURCE, Match::Tag),
+    ),
+    f(
+        "/bleed/source/insets",
+        "manual",
+        Kind::Insets { optional: false },
+    )
+    .when(Shown::BleedFixed),
+    f("/bleed/max", "manual", Kind::Insets { optional: true }).advanced(),
+    f(
+        "/content",
+        "manual",
+        Kind::Segmented(SLOT_CONTENT, Match::Tag),
+    ),
+    f("/content/page", "manual", Kind::PageRef { optional: false }).when(Shown::ContentPage),
+    f(
+        "/content/index",
+        "manual",
+        Kind::Integer {
+            min: 0,
+            optional: false,
+        },
+    )
+    .when(Shown::ContentAssigned),
+    f("/crop_marks/top_left", "manual", Kind::Flag),
+    f("/crop_marks/top_right", "manual", Kind::Flag),
+    f("/crop_marks/bottom_left", "manual", Kind::Flag),
+    f("/crop_marks/bottom_right", "manual", Kind::Flag),
+    f("/label", "manual", Kind::OptionalText).advanced(),
+];
+
+/// The manual change of a slot (5.3.6): the pointers lie inside `{ "override": … }`.
+pub const OVERRIDE: &[Field] = &[
+    f("/override/offset", "override", Kind::Point),
+    f(
+        "/override/rotation",
+        "override",
+        Kind::Select(OVERRIDE_ROTATION, Match::Number),
+    ),
+    f("/override/hidden", "override", Kind::Flag),
+];
+
 /// The fields of a logical page (5.3.7).
 pub const PAGE: &[Field] = &[
     f("/kind", "source", Kind::Segmented(PAGE_KIND, Match::Tag)),
@@ -763,6 +874,8 @@ pub fn of(entity: Entity) -> &'static [Field] {
         Entity::Part => PART,
         Entity::Page => PAGE,
         Entity::Sheet => SHEET,
+        Entity::Slot => SLOT,
+        Entity::Override => OVERRIDE,
     }
 }
 
@@ -802,6 +915,9 @@ pub fn is_shown(field: &Field, value: &Value) -> bool {
             .pointer("/sheet/plate")
             .is_some_and(|plate| !plate.is_null()),
         Shown::SheetFromLayout => tag(value, "/sheet/sheet_size").as_deref() == Some("from_layout"),
+        Shown::BleedFixed => tag(value, "/bleed/source").as_deref() == Some("fixed"),
+        Shown::ContentPage => tag(value, "/content").as_deref() == Some("page"),
+        Shown::ContentAssigned => tag(value, "/content").as_deref() == Some("assigned"),
         Shown::CoverFlaps => {
             part_cover
                 && value

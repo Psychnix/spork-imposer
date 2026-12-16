@@ -1735,3 +1735,110 @@ fn the_first_input_into_the_back_registration_writes_the_whole_correction() {
         )]
     );
 }
+
+/// The inspector of a recording with slot `index` of the first sheet selected.
+fn on_a_slot(rec: Recording, index: u32) -> (Harness<'static, Shell>, Probe) {
+    let (mut h, probe) = on_inspector(rec);
+    h.set_size(egui::vec2(2400.0, 2400.0));
+    h.run_steps(4);
+    let slot = menu_tests::slot_item(&h, index);
+    select(&mut h, &probe, vec![slot]);
+    (h, probe)
+}
+
+#[test]
+fn a_slot_of_a_free_montage_shows_its_definition_and_what_the_engine_placed_in_it() {
+    let (h, _probe) = on_a_slot(recording_with_layouts("manual-free"), 0);
+    let tabs = tabs(&h);
+    assert!(
+        tabs.iter().any(|(name, usable)| name == "Slot" && *usable),
+        "{tabs:?}"
+    );
+    for label in [
+        "Trim box on the sheet",
+        "Rotation (°)",
+        "Bleed",
+        "Content",
+        "Crop marks: top left",
+        "Crop marks: bottom right",
+        "Position",
+    ] {
+        assert!(has(&h, label), "no field {label:?}");
+    }
+    // Neither the fields of the manual change nor those of a choice that is not made.
+    assert!(!has(&h, "Leave empty"));
+    assert!(!has(&h, "Bleed per edge"));
+    assert!(!has(&h, "Label"));
+}
+
+#[test]
+fn a_change_of_a_slot_of_a_free_montage_writes_the_whole_slot() {
+    let (mut h, probe) = on_a_slot(recording_with_layouts("manual-free"), 1);
+    probe.clear();
+    type_into(&mut h, "Rotation (°)", "45");
+    let sent = dispatched(&probe);
+    let [(Command::SetProperty { path, value }, Some(_))] = sent.as_slice() else {
+        panic!("one change expected: {sent:?}");
+    };
+    assert_eq!(path.target, sheet_layout());
+    assert_eq!(path.pointer, "/generator/slots/1");
+    // The slot as it was, with the new angle and nothing else changed.
+    assert_eq!(value["rotation"], json!(45.0));
+    assert_eq!(value["id"], json!("00000000-0000-0000-0000-0000000001f5"));
+    assert_eq!(
+        value["trim_rect"],
+        json!({"x0": "120mm", "y0": "10mm", "x1": "170mm", "y1": "100mm"})
+    );
+    assert_eq!(value["content"], json!({"kind": "assigned", "index": 1}));
+}
+
+#[test]
+fn a_slot_of_another_generator_gets_a_manual_change_and_can_give_it_back() {
+    let (mut h, probe) = on_a_slot(recording_with_layouts("book-perfect-cover"), 0);
+    for label in ["Shift", "Rotation", "Leave empty"] {
+        assert!(has(&h, label), "no field {label:?}");
+    }
+    assert!(!has(&h, "Trim box on the sheet"));
+    // Nothing is changed by hand yet: nothing to remove.
+    assert!(!has(&h, "Remove manual change"));
+    probe.clear();
+    h.get_by_role_and_label(Role::Switch, "Leave empty").click();
+    h.run_steps(4);
+    let sent = dispatched(&probe);
+    let [(Command::SetSlotOverride { layout, value }, Some(_))] = sent.as_slice() else {
+        panic!("one change expected: {sent:?}");
+    };
+    assert_eq!(EntityPath::Layout { id: *layout }, sheet_layout());
+    assert!(value.hidden);
+    assert_eq!(value.slot.index, 0);
+    assert_eq!(value.rotation, None);
+}
+
+#[test]
+fn a_manual_change_of_a_slot_can_be_removed() {
+    let rec = with_layouts(recording_with_layouts("book-perfect-cover"), |layout| {
+        layout.overrides = vec![spork_model::layout::SlotOverride {
+            slot: menu_tests::key(0),
+            offset: spork_geom::Point {
+                x: spork_geom::Length::mm(2.0),
+                y: spork_geom::Length::mm(0.0),
+            },
+            rotation: None,
+            hidden: false,
+        }];
+    });
+    let (mut h, probe) = on_a_slot(rec, 0);
+    probe.clear();
+    h.get_by_label("Remove manual change").click();
+    h.run_steps(4);
+    assert_eq!(
+        dispatched(&probe),
+        vec![(
+            Command::ClearSlotOverride {
+                layout: spork_model::LayoutId::from(uuid::Uuid::from_u128(SHEET_LAYOUT)),
+                slot: menu_tests::key(0),
+            },
+            Some(1)
+        )]
+    );
+}
