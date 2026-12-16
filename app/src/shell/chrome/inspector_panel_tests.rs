@@ -1623,3 +1623,115 @@ fn an_offset_edited_on_one_axis_keeps_the_other_axis_of_each_page() {
         ]
     );
 }
+
+/// The sheet tab of the active sheet of `rec`.
+fn on_the_sheet_tab(rec: Recording) -> (Harness<'static, Shell>, Probe) {
+    let (mut h, probe) = on_inspector(rec);
+    // Wide, so that the choices of a row lie in the window.
+    h.set_size(egui::vec2(2400.0, 2400.0));
+    h.run_steps(4);
+    let tabs = tabs(&h);
+    assert!(
+        tabs.iter().any(|(name, usable)| name == "Sheet" && *usable),
+        "{tabs:?}"
+    );
+    h.get_by_role_and_label(Role::Tab, "Sheet").click();
+    h.run_steps(6);
+    (h, probe)
+}
+
+#[test]
+fn the_sheet_tab_has_the_sheet_sections_and_hides_the_expert_fields() {
+    let (h, _probe) = on_the_sheet_tab(recording_with_layouts("book-perfect-cover"));
+    for label in [
+        "Paper",
+        "Gripper margin",
+        "Grain direction",
+        "Sheet",
+        "Orientation",
+        "Printing method",
+        "Side lay",
+    ] {
+        assert!(has(&h, label), "no field {label:?}");
+    }
+    assert!(!has(&h, "Plate"));
+    assert!(!has(&h, "Printable area (margins)"));
+}
+
+/// The layout of the active sheet in the recordings.
+const SHEET_LAYOUT: u128 = 100;
+
+fn sheet_layout() -> EntityPath {
+    EntityPath::Layout {
+        id: spork_model::LayoutId::from(uuid::Uuid::from_u128(SHEET_LAYOUT)),
+    }
+}
+
+#[test]
+fn a_grain_direction_goes_out_for_the_layout_of_the_sheet() {
+    let rec = with_layouts(recording_with_layouts("book-perfect-cover"), |layout| {
+        layout.sheet.grain = spork_model::common::Grain::Long;
+    });
+    let (mut h, probe) = on_the_sheet_tab(rec);
+    probe.clear();
+    h.get_by_role_and_label(Role::RadioButton, "Short").click();
+    h.run_steps(4);
+    assert_eq!(
+        dispatched(&probe),
+        vec![(
+            set_property(sheet_layout(), "/sheet/grain", json!("short")),
+            Some(1)
+        )]
+    );
+}
+
+#[test]
+fn a_fixed_sheet_size_shows_its_size_and_a_size_from_the_layout_shows_its_margins() {
+    let rec = with_layouts(recording_with_layouts("book-perfect-cover"), |layout| {
+        layout.sheet.sheet_size = spork_model::layout::SheetSizeSpec::FromLayout {
+            margins: spork_geom::Insets::default(),
+        };
+    });
+    let (h, _probe) = on_the_sheet_tab(rec);
+    assert!(has(&h, "Margins around the block"));
+    assert!(!has(&h, "Sheet size"));
+    let rec = with_layouts(recording_with_layouts("book-perfect-cover"), |layout| {
+        layout.sheet.sheet_size =
+            serde_json::from_value(json!({"kind": "fixed", "size": {"w": "720mm", "h": "1020mm"}}))
+                .expect("a fixed size");
+    });
+    let (h, _probe) = on_the_sheet_tab(rec);
+    assert!(has(&h, "Sheet size"));
+    assert!(!has(&h, "Margins around the block"));
+}
+
+#[test]
+fn the_first_input_into_the_back_registration_writes_the_whole_correction() {
+    let rec = with_layouts(recording_with_layouts("book-perfect-cover"), |layout| {
+        layout.sheet.back_registration = None;
+    });
+    let (mut h, probe) = on_the_sheet_tab(rec);
+    // The fields for experts stay under a header of their own.
+    assert!(!has(&h, "Back registration: shift right"));
+    h.get_all_by_label("Advanced")
+        .next()
+        .expect("the header of the expert fields")
+        .click();
+    h.run_steps(4);
+    probe.clear();
+    type_into(&mut h, "Back registration: shift right", "1.5");
+    assert_eq!(
+        dispatched(&probe),
+        vec![(
+            set_property(
+                sheet_layout(),
+                "/sheet/back_registration",
+                json!({
+                    "dx": "1.5mm", "dy": "0pt", "rotation": 0.0,
+                    "scale_x": 1.0, "scale_y": 1.0, "shear": 0.0
+                })
+            ),
+            Some(1)
+        )]
+    );
+}

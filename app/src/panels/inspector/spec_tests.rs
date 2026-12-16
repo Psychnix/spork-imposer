@@ -38,7 +38,8 @@ fn section(heading: &str) -> &'static str {
 }
 
 /// The pointers named in the second column of a table row: the tokens in backticks that start
-/// with `/`. A token in brackets goes behind the one before it (`/cover/flaps` (`/front`)).
+/// with `/`. A token in brackets goes behind the one before it (`/cover/flaps` (`/front`)); a
+/// short one behind a deep pointer is its neighbour.
 fn pointers_of_cell(cell: &str) -> Vec<String> {
     let mut found = Vec::new();
     let mut last: Option<String> = None;
@@ -67,6 +68,16 @@ fn pointers_of_cell(cell: &str) -> Vec<String> {
                 if depth > 0 {
                     let parent = last.clone().expect("a pointer before the bracket");
                     found.push(format!("{parent}{token}"));
+                } else if let Some(sibling) = last
+                    .as_deref()
+                    .filter(|last| last.matches('/').count() >= 3)
+                    .filter(|_| token.matches('/').count() == 1)
+                    .and_then(|last| last.rsplit_once('/'))
+                    .map(|(parent, _)| format!("{parent}{token}"))
+                {
+                    // A short token behind a deep pointer names a neighbour of it
+                    // (`/sheet/back_registration/dx`, `/dy`).
+                    found.push(sibling);
                 } else {
                     last = Some(token.to_owned());
                     found.push(token.to_owned());
@@ -107,6 +118,14 @@ fn the_cells_of_the_spec_give_their_pointers() {
     );
     assert!(pointers_of_cell("Liste: Name, Art, Seitenzahl").is_empty());
     assert!(pointers_of_cell("5.4").is_empty());
+    assert_eq!(
+        pointers_of_cell("`/sheet/back_registration/dx`, `/dy`, `/shear`"),
+        [
+            "/sheet/back_registration/dx",
+            "/sheet/back_registration/dy",
+            "/sheet/back_registration/shear"
+        ]
+    );
 }
 
 fn the_fields_are_the_pointers_of_the_tables_of_the_spec() {
@@ -114,6 +133,7 @@ fn the_fields_are_the_pointers_of_the_tables_of_the_spec() {
         ("#### 5.3.1 Auftrag", Entity::Job),
         ("#### 5.3.2 Produkt", Entity::Product),
         ("#### 5.3.3 Teil", Entity::Part),
+        ("#### 5.3.5 Bogen", Entity::Sheet),
         ("#### 5.3.7 Seite", Entity::Page),
     ] {
         let spec = spec_pointers(heading);
@@ -133,7 +153,13 @@ fn every_field_has_a_label_and_every_choice_an_entry_text_in_both_languages() {
     use crate::texts::Texts;
     for lang in [Lang::De, Lang::En] {
         let texts = Texts::new(lang);
-        for entity in [Entity::Job, Entity::Product, Entity::Part, Entity::Page] {
+        for entity in [
+            Entity::Job,
+            Entity::Product,
+            Entity::Part,
+            Entity::Page,
+            Entity::Sheet,
+        ] {
             for field in fields::of(entity) {
                 let key = field.label_key(entity);
                 assert!(texts.has(&key), "{lang:?}: no text {key}");
@@ -159,6 +185,7 @@ fn inspector_fields_match_spec() {
     the_fields_of_a_part_are_accepted_by_a_session();
     the_fields_of_a_body_are_accepted_by_a_session();
     the_fields_of_a_page_are_accepted_by_a_session();
+    the_fields_of_the_sheet_are_accepted_by_a_session();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -223,6 +250,10 @@ struct Context {
     /// The part the other part fields write to.
     body: PartId,
     pages: Vec<spork_model::PageId>,
+    /// The first layout of the job.
+    layout: spork_model::LayoutId,
+    /// A press of the library.
+    press: String,
     /// The source a page of the job shows.
     source: Value,
     paper: String,
@@ -256,6 +287,8 @@ fn context_of(job: &Job) -> Context {
             })
             .expect("a page with a source"),
         // Assets of the built-in library (`resources/library`).
+        layout: job.layouts.front().expect("a layout").id,
+        press: "press.digital-32x45".to_owned(),
         paper: "paper.coated-135".to_owned(),
         fold: "fold.roll-6".to_owned(),
     }
@@ -308,6 +341,17 @@ fn setup(entity: Entity, field: &Field, target: &EntityPath, context: &Context) 
         ]
     };
     let _ = (entity, target);
+    // The values of the correction of the back side need the correction.
+    if field.pointer.starts_with("/sheet/back_registration/") {
+        return vec![step(
+            target,
+            "/sheet/back_registration",
+            json!({
+                "dx": "0pt", "dy": "0pt", "rotation": 0.0,
+                "scale_x": 1.0, "scale_y": 1.0, "shear": 0.0
+            }),
+        )];
+    }
     match field.shown {
         Shown::Always | Shown::Bound => Vec::new(),
         Shown::Folded => vec![step(
@@ -344,6 +388,26 @@ fn setup(entity: Entity, field: &Field, target: &EntityPath, context: &Context) 
             product,
             "/spine",
             option(Entity::Product, "/spine", "fixed"),
+        )],
+        Shown::PlateOn => vec![step(
+            target,
+            "/sheet/plate",
+            serde_json::from_str(
+                match fields::of(Entity::Sheet)
+                    .iter()
+                    .find(|f| f.pointer == "/sheet/plate")
+                    .map(|f| f.kind)
+                {
+                    Some(Kind::Toggle(on)) => on,
+                    _ => panic!("the plate is a toggle"),
+                },
+            )
+            .expect("json"),
+        )],
+        Shown::SheetFromLayout => vec![step(
+            target,
+            "/sheet/sheet_size",
+            option(Entity::Sheet, "/sheet/sheet_size", "from_layout"),
         )],
         Shown::TrimCustom => vec![step(
             target,
@@ -405,6 +469,7 @@ fn values(entity: Entity, field: &Field, context: &Context) -> Vec<Value> {
             .collect(),
         Kind::Asset { kind, optional } => {
             let id = match kind {
+                AssetKind::Press => context.press.clone(),
                 AssetKind::Paper => context.paper.clone(),
                 AssetKind::FoldScheme => context.fold.clone(),
                 other => panic!("no asset of {other:?} in the fixtures"),
@@ -443,6 +508,18 @@ fn values(entity: Entity, field: &Field, context: &Context) -> Vec<Value> {
         Kind::Anchor9 => vec![json!("top_left"), json!("center"), json!("bottom_right")],
         Kind::Rect => vec![json!({ "x0": "1mm", "y0": "2mm", "x1": "100mm", "y1": "150mm" })],
         Kind::Info => vec![json!("left"), Value::Null],
+        Kind::Toggle(on) => vec![serde_json::from_str(on).expect("json"), Value::Null],
+        Kind::Size => vec![json!({ "w": "500mm", "h": "700mm" })],
+        Kind::Insets { optional } => {
+            let mut values = vec![json!({
+                "left": "1mm", "right": "2mm", "top": "3mm", "bottom": "4mm"
+            })];
+            if optional {
+                values.push(Value::Null);
+            }
+            values
+        }
+        Kind::Decimal(_) => vec![json!(1.5)],
     }
 }
 
@@ -602,6 +679,15 @@ fn the_fields_of_a_page_are_accepted_by_a_session() {
         |context| EntityPath::Page {
             id: context.pages[2],
         },
+        &[],
+    );
+}
+
+fn the_fields_of_the_sheet_are_accepted_by_a_session() {
+    write_all(
+        &job_of("book-perfect-cover"),
+        Entity::Sheet,
+        |context| EntityPath::Layout { id: context.layout },
         &[],
     );
 }

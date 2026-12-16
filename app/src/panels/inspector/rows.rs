@@ -14,10 +14,10 @@ use spork_model::PageId;
 use super::fields::{COLORS, Entity, Field, Kind, Match, Opt};
 use super::origin::{Computed, Extra, Reset, Source};
 use crate::inspector::fields::{
-    Anchor9Field, AssetField, AssetItem, Choice, Ctx, DragPhase, GroupEvent, How, ListEvent,
-    Message, NumberEvent, NumberField, NumberKind, Origin, PageRefEvent, PageRefField, PointField,
-    Row, Segment, Segmented, Select, SizeField, Switch, TagsField, TextEvent, TextField, TextKind,
-    Value as Number,
+    Anchor9Field, AssetField, AssetItem, Choice, Ctx, DragPhase, GroupEvent, How, LinkedInsets,
+    ListEvent, Message, NumberEvent, NumberField, NumberKind, Origin, PageRefEvent, PageRefField,
+    PointField, Row, Segment, Segmented, Select, SizeField, Switch, TagsField, TextEvent,
+    TextField, TextKind, Value as Number,
 };
 use crate::panels::frame;
 use crate::panels::pages::range::{self, Reading};
@@ -42,6 +42,8 @@ pub struct Draw<'a> {
 pub struct Lists {
     /// The papers of the library.
     pub papers: Vec<AssetItem>,
+    /// The presses of the library.
+    pub presses: Vec<AssetItem>,
     /// The fold schemes of the library.
     pub folds: Vec<AssetItem>,
     /// The ids of the pages of the pool, in order, as far as they are loaded.
@@ -101,8 +103,17 @@ pub enum Edit {
     /// Write this value at the pointer of the field.
     Set(Value),
     /// Change only these keys of the value of the field: each object keeps what it has for the
-    /// others (a coordinate that was not touched while the objects differ in it).
-    Merge(Value),
+    /// others (a coordinate that was not touched while the objects differ in it). An object
+    /// that has no value (`null`) starts from `base`.
+    Merge {
+        /// The keys that changed.
+        part: Value,
+        /// The value of an object that has none.
+        base: Value,
+        /// The pointer of the object when it is not the one of the field (the correction of
+        /// the back side has a field for each value, and the object is their parent).
+        at: Option<&'static str>,
+    },
     /// Set the pages of the part.
     Pages(Vec<PageId>),
     /// Go back to the automatic value.
@@ -297,8 +308,9 @@ fn draw(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, label: &str, spec: &Row<'_>) -
             }
         }
         Kind::Length | Kind::OptionalLength => {
+            let registration = one.field.pointer.starts_with("/sheet/back_registration/");
             let shown = (!mixed)
-                .then(|| length_of(value))
+                .then(|| length_of(value).or(registration.then_some(Length::ZERO)))
                 .flatten()
                 .map(Number::Length);
             let event = NumberField::new(salt, NumberKind::Length(d.unit), shown)
@@ -316,18 +328,14 @@ fn draw(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, label: &str, spec: &Row<'_>) -
             {
                 return Some(Edit::Set(Value::Null));
             }
-            match event? {
-                NumberEvent::Commit(Number::Length(l))
-                | NumberEvent::Step {
-                    value: Number::Length(l),
-                    ..
-                }
-                | NumberEvent::Drag {
-                    phase: DragPhase::End,
-                    value: Number::Length(l),
-                } => Some(Edit::Set(length_json(l))),
-                _ => None,
-            }
+            let Number::Length(length) = settled(event)? else {
+                return None;
+            };
+            Some(if registration {
+                back_registration(one, length_json(length))
+            } else {
+                Edit::Set(length_json(length))
+            })
         }
         Kind::Integer { min, optional } => {
             if optional {
@@ -422,6 +430,7 @@ fn draw(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, label: &str, spec: &Row<'_>) -
         Kind::Asset { kind, optional } => {
             let items = match kind {
                 spork_model::AssetKind::FoldScheme => &d.lists.folds,
+                spork_model::AssetKind::Press => &d.lists.presses,
                 _ => &d.lists.papers,
             };
             let mut list = Vec::with_capacity(items.len() + 1);
@@ -574,7 +583,11 @@ fn draw(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, label: &str, spec: &Row<'_>) -
                     touched.insert(name.to_owned(), length_json(length));
                 }
             }
-            (!touched.is_empty()).then_some(Edit::Merge(Value::Object(touched)))
+            (!touched.is_empty()).then_some(Edit::Merge {
+                part: Value::Object(touched),
+                base: json!({}),
+                at: None,
+            })
         }
         Kind::Anchor9 => {
             let current: Option<spork_geom::Anchor9> = (!mixed)
@@ -586,6 +599,34 @@ fn draw(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, label: &str, spec: &Row<'_>) -
             Some(Edit::Set(serde_json::to_value(picked).ok()?))
         }
         Kind::Rect => rect(ui, d, one),
+        Kind::Toggle(on_value) => {
+            let on = (!mixed).then(|| !value.is_null());
+            let now = Switch::new(salt, on).read_only(ro).show(ui, &d.fx, spec)?;
+            Some(Edit::Set(if now {
+                serde_json::from_str(on_value).unwrap_or(Value::Null)
+            } else {
+                Value::Null
+            }))
+        }
+        Kind::Size => size(ui, d, one, label),
+        Kind::Insets { .. } => insets(ui, d, one),
+        Kind::Decimal(places) => {
+            let default = default_of(one.field.pointer);
+            let shown = (!mixed)
+                .then(|| value.as_f64().or(default))
+                .flatten()
+                .map(Number::Number);
+            let kind = NumberKind::Number {
+                decimals: places,
+                range: None,
+            };
+            let n = number_of(
+                NumberField::new(salt, kind, shown)
+                    .read_only(ro)
+                    .show(ui, &d.fx, spec),
+            )?;
+            Some(back_registration(one, json!(n)))
+        }
     }
 }
 
@@ -593,10 +634,39 @@ fn draw(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, label: &str, spec: &Row<'_>) -
 /// method and width of a generated bleed, the size of a placeholder. Each writes the whole value
 /// of the field it belongs to.
 pub fn extras(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>) -> Option<Edit> {
-    if one.entity != Entity::Page || one.mixed {
+    if one.mixed {
         return None;
     }
     let kind = one.value.get("kind").and_then(Value::as_str);
+    match (one.entity, one.field.pointer, kind) {
+        (Entity::Sheet, "/sheet/sheet_size", Some("fixed")) => {
+            let size: Size<Length> = serde_json::from_value(one.value.get("size")?.clone()).ok()?;
+            let title = d.fx.texts.get("field-layout-sheet-sheet_size-size");
+            let w = d.fx.texts.get("field-size-width");
+            let h = d.fx.texts.get("field-size-height");
+            let salt = format!("{}-size", one.salt);
+            let event =
+                SizeField::new(salt, &title, [&w, &h], [Some(size.w), Some(size.h)], d.unit)
+                    .read_only(d.read_only)
+                    .show(ui, &d.fx)?;
+            let GroupEvent::Changed { values, how, .. } = event else {
+                return None;
+            };
+            if is_drag_on_the_way(how) {
+                return None;
+            }
+            Some(Edit::Set(json!({
+                "kind": "fixed",
+                "size": { "w": values[0].unwrap_or(size.w), "h": values[1].unwrap_or(size.h) },
+            })))
+        }
+        (Entity::Page, _, _) => page_extras(ui, d, one, kind),
+        _ => None,
+    }
+}
+
+/// The extras of the page fields.
+fn page_extras(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, kind: Option<&str>) -> Option<Edit> {
     match (one.field.pointer, kind) {
         ("/adjust/scale", Some("percent")) => percent_pair(ui, d, one),
         ("/adjust/bleed_source", Some("generate")) => generated_bleed(ui, d, one),
@@ -648,6 +718,31 @@ fn settled(event: Option<NumberEvent>) -> Option<Number> {
             value,
         } => Some(value),
         NumberEvent::Drag { .. } => None,
+    }
+}
+
+/// What a value of the correction of the back side is when the layout has none: the neutral one.
+fn default_of(pointer: &str) -> Option<f64> {
+    match pointer.rsplit('/').next()? {
+        "rotation" | "shear" => Some(0.0),
+        "scale_x" | "scale_y" => Some(1.0),
+        _ => None,
+    }
+}
+
+/// The neutral correction of the back side, what the first input starts from.
+fn no_correction() -> Value {
+    json!({ "dx": "0pt", "dy": "0pt", "rotation": 0.0, "scale_x": 1.0, "scale_y": 1.0, "shear": 0.0 })
+}
+
+/// A change of one value of the correction of the back side: the first one makes the correction
+/// (`/sheet/back_registration` is empty until then, taken from the press).
+fn back_registration(one: &One<'_>, value: Value) -> Edit {
+    let key = one.field.pointer.rsplit('/').next().unwrap_or_default();
+    Edit::Merge {
+        part: json!({ key: value }),
+        base: no_correction(),
+        at: Some("/sheet/back_registration"),
     }
 }
 
@@ -748,6 +843,87 @@ fn is_drag_on_the_way(how: How) -> bool {
 }
 
 /// The four lengths of a rectangle, each in a row of its own; the whole rectangle is written.
+/// Width and height of the field: only the one that was touched is written, so that objects that
+/// differ in the other one keep theirs.
+fn size(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, label: &str) -> Option<Edit> {
+    let texts = d.fx.texts;
+    let now: Option<Size<Length>> = (!one.mixed)
+        .then(|| serde_json::from_value(one.value.clone()).ok())
+        .flatten();
+    let w = texts.get("field-size-width");
+    let h = texts.get("field-size-height");
+    let event = SizeField::new(
+        one.salt.to_owned(),
+        label,
+        [&w, &h],
+        [now.map(|size| size.w), now.map(|size| size.h)],
+        d.unit,
+    )
+    .read_only(d.read_only)
+    .show(ui, &d.fx)?;
+    let GroupEvent::Changed { values, how, .. } = event else {
+        return None;
+    };
+    if is_drag_on_the_way(how) {
+        return None;
+    }
+    let mut touched = serde_json::Map::new();
+    for (name, value) in ["w", "h"].into_iter().zip(values) {
+        if let Some(length) = value {
+            touched.insert(name.to_owned(), length_json(length));
+        }
+    }
+    (!touched.is_empty()).then_some(Edit::Merge {
+        part: Value::Object(touched),
+        base: json!({ "w": "0pt", "h": "0pt" }),
+        at: None,
+    })
+}
+
+/// Four distances from the edges. Without a value (taken from elsewhere) the first input makes
+/// them all.
+fn insets(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>) -> Option<Edit> {
+    let texts = d.fx.texts;
+    let names = ["top", "bottom", "left", "right"];
+    let shown = |name: &str| (!one.mixed).then(|| length_of(&one.value[name])).flatten();
+    let labels: Vec<String> = names
+        .iter()
+        .map(|name| texts.get(&format!("field-inset-{name}")))
+        .collect();
+    let title = texts.get(&one.field.label_key(one.entity));
+    let event = LinkedInsets::new(
+        one.salt.to_owned(),
+        &title,
+        [&labels[0], &labels[1], &labels[2], &labels[3]],
+        [
+            shown(names[0]),
+            shown(names[1]),
+            shown(names[2]),
+            shown(names[3]),
+        ],
+        d.unit,
+    )
+    .read_only(d.read_only)
+    .show(ui, &d.fx)?;
+    let GroupEvent::Changed { values, how, .. } = event else {
+        return None;
+    };
+    if is_drag_on_the_way(how) {
+        return None;
+    }
+    let mut touched = serde_json::Map::new();
+    for (name, value) in names.into_iter().zip(values) {
+        if let Some(length) = value {
+            touched.insert(name.to_owned(), length_json(length));
+        }
+    }
+    (!touched.is_empty()).then_some(Edit::Merge {
+        part: Value::Object(touched),
+        base: json!({ "left": "0pt", "right": "0pt", "top": "0pt", "bottom": "0pt" }),
+        at: None,
+    })
+}
+
 fn rect(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>) -> Option<Edit> {
     let texts = d.fx.texts;
     let ro = d.read_only;
@@ -784,7 +960,11 @@ fn rect(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>) -> Option<Edit> {
             _ => None,
         };
         if let Some(length) = length {
-            edit = Some(Edit::Merge(json!({ name: length_json(length) })));
+            edit = Some(Edit::Merge {
+                part: json!({ name: length_json(length) }),
+                base: json!({}),
+                at: None,
+            });
         }
     }
     edit

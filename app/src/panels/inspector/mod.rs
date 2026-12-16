@@ -338,7 +338,8 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
             matches!(product.kind, spork_model::job::ProductKind::Folded { .. })
         });
     let needs = Needs {
-        papers: tab == Tab::Part,
+        papers: matches!(tab, Tab::Part | Tab::Sheet),
+        presses: tab == Tab::Sheet,
         folds: folded && matches!(tab, Tab::Job | Tab::Product),
     };
     let lists = lists_of(env, out, pool.ids(), pool.total, needs);
@@ -406,6 +407,7 @@ fn take_answers(local: &mut Local, texts: &Texts) {
 #[derive(Clone, Copy)]
 struct Needs {
     papers: bool,
+    presses: bool,
     folds: bool,
 }
 
@@ -437,6 +439,7 @@ fn lists_of(
     };
     Lists {
         papers: items(AssetKind::Paper, needs.papers),
+        presses: items(AssetKind::Press, needs.presses),
         folds: items(AssetKind::FoldScheme, needs.folds),
         pool,
         pool_total,
@@ -640,6 +643,7 @@ impl Panel<'_> {
             Tab::Product => self.product(ui),
             Tab::Part => self.part(ui),
             Tab::Page => self.page(ui),
+            Tab::Sheet => self.sheet(ui),
             _ => note(ui, self.env, "panel-inspector-later"),
         }
     }
@@ -721,6 +725,36 @@ impl Panel<'_> {
             }
         }
         found
+    }
+
+    /// The layout the active sheet belongs to, with its sheet settings.
+    fn layout_target(&self, id: LayoutId) -> Option<Target> {
+        let entry = self.store.get(&Slice::Layout { id })?;
+        let layout = layout_of(self.store, id)?;
+        Some(Target {
+            path: EntityPath::Layout { id },
+            json: serde_json::to_value(layout).ok()?,
+            revision: entry.valid_at,
+        })
+    }
+
+    fn sheet(&mut self, ui: &mut Ui) {
+        let Some(target) = self
+            .objects
+            .sheet
+            .and_then(|(layout, _)| self.layout_target(layout))
+        else {
+            note(ui, self.env, "panel-inspector-loading");
+            return;
+        };
+        self.findings_block(ui, &[(Entity::Sheet, vec![&target])]);
+        self.sections(
+            ui,
+            Tab::Sheet,
+            Entity::Sheet,
+            &[&target],
+            &["press", "paper", "sheet"],
+        );
     }
 
     fn page(&mut self, ui: &mut Ui) {
@@ -1016,7 +1050,7 @@ impl Panel<'_> {
             edit = rows::finished_size(ui, &self.draw, &format!("{salt}-size"), size);
         }
         // The choices of a page have their own values under them.
-        if edit.is_none() && entity == Entity::Page {
+        if edit.is_none() && matches!(entity, Entity::Page | Entity::Sheet) {
             edit = rows::extras(ui, &self.draw, &one);
         }
         let _ = tab;
@@ -1089,22 +1123,24 @@ impl Panel<'_> {
                 self.local.errors.remove(key);
                 self.set(entity, field, &writes, &value);
             }
-            Edit::Merge(part) => {
+            Edit::Merge { part, base, at } => {
                 // Each object gets its own value with the touched keys changed.
+                let pointer = at.unwrap_or(field.pointer);
                 let writes: Vec<Write<'_>> = targets
                     .iter()
                     .map(|&target| {
                         let mut own = target
                             .json
-                            .pointer(field.pointer)
+                            .pointer(pointer)
+                            .filter(|own| own.is_object())
                             .cloned()
-                            .unwrap_or(Value::Null);
+                            .unwrap_or_else(|| base.clone());
                         if let (Some(own), Some(part)) = (own.as_object_mut(), part.as_object()) {
                             own.extend(part.clone());
                         }
                         Write {
                             target,
-                            pointer: field.pointer.to_owned(),
+                            pointer: pointer.to_owned(),
                             value: own,
                         }
                     })
