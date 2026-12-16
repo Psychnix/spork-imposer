@@ -21,6 +21,9 @@ use crate::shell::files::{
     After, Answered, Ask, Picker, Prompt, Purpose, Reply, Unsaved, file_name, show_prompt,
 };
 
+/// How often the findings are asked for before an export while the job keeps changing.
+const MAX_CHECKS: u8 = 3;
+
 /// The answer of a request the file commands sent.
 pub(super) struct Done {
     tag: Tag,
@@ -44,6 +47,16 @@ enum Tag {
     Close { doc: DocId },
     /// The findings of the checks, asked for before an export.
     Checks { doc: DocId },
+}
+
+/// The findings of a job, asked for before an export.
+#[derive(Clone, Copy, Debug)]
+struct Check {
+    doc: DocId,
+    /// How often they were asked for in this export.
+    asked: u8,
+    /// The newest revision of the job the app knew when it asked.
+    known: u64,
 }
 
 /// A chain of steps: save these documents, then close the documents, then maybe leave.
@@ -75,8 +88,8 @@ pub(super) struct FileState {
     /// The question is new in this frame (it takes the keyboard focus).
     prompt_fresh: bool,
     flow: Option<Flow>,
-    /// The jobs whose findings were asked for before an export and are not answered yet.
-    checking: Vec<DocId>,
+    /// The findings asked for before an export that are not answered yet.
+    checking: Vec<Check>,
     /// The window may close: the user answered the question or nothing is unsaved.
     pub(super) quit_confirmed: bool,
     tx: Sender<Done>,
@@ -171,12 +184,18 @@ fn file_for(name: &str) -> String {
     format!("{clean}.spork")
 }
 
-/// `path` with `.spork` when it has no extension.
+/// `path` ending in `.spork`: a name that ends in another extension keeps it (`job.txt` becomes
+/// `job.txt.spork`, as the save dialog of macOS does), so that the open dialog offers the file.
 fn with_extension(path: &Path) -> PathBuf {
-    if path.extension().is_some() {
+    let spork = path
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("spork"));
+    if spork {
         path.to_path_buf()
     } else {
-        path.with_extension("spork")
+        let mut name = path.as_os_str().to_owned();
+        name.push(".spork");
+        PathBuf::from(name)
     }
 }
 
@@ -617,10 +636,24 @@ impl Shell {
     /// them, so that an edit made a moment ago is part of the answer (the findings the app holds
     /// may be old or not there yet, and the session answers in the order of the requests).
     pub(super) fn export_file(&mut self, doc: DocId) {
-        if self.busy_with_files() || self.files.checking.contains(&doc) {
+        if self.busy_with_files() || self.files.checking.iter().any(|c| c.doc == doc) {
             return;
         }
-        self.files.checking.push(doc);
+        self.ask_checks(doc, 1);
+    }
+
+    /// The newest revision of `doc` that the app has heard of.
+    fn known_revision(&self, doc: DocId) -> u64 {
+        self.connection
+            .state()
+            .store_of(doc)
+            .map_or(0, crate::session::SliceStore::highest_revision)
+    }
+
+    /// Asks the session for the findings of `doc`; `asked` counts the asks of this export.
+    fn ask_checks(&mut self, doc: DocId, asked: u8) {
+        let known = self.known_revision(doc);
+        self.files.checking.push(Check { doc, asked, known });
         let tx = self.files.tx.clone();
         self.connection.request(
             Request::GetSlice {
@@ -639,12 +672,14 @@ impl Shell {
     /// The findings are in: the export starts unless they name errors; the files go next to the
     /// job file, a job without a file asks for the folder.
     fn export_checked(&mut self, ctx: &Context, doc: DocId, result: Result<Response, RpcError>) {
-        self.files.checking.retain(|d| *d != doc);
-        let issues = match result {
+        let check = self.files.checking.iter().find(|c| c.doc == doc).copied();
+        self.files.checking.retain(|c| c.doc != doc);
+        let (asked, known_then) = check.map_or((1, 0), |c| (c.asked, c.known));
+        let (revision, issues) = match result {
             Ok(Response::Slice {
+                revision,
                 data: SliceData::Issues { issues },
-                ..
-            }) => issues,
+            }) => (revision, issues),
             Ok(_) => return,
             Err(error) => {
                 self.connection.state_mut().report(error);
@@ -652,6 +687,18 @@ impl Shell {
             }
         };
         if self.busy_with_files() || self.connection.state().document(doc).is_none() {
+            return;
+        }
+        // The job changed while the findings were on their way: they are of an older revision.
+        // The session answers in the order of the requests, so the next answer has the change.
+        let known = self.known_revision(doc);
+        if known > known_then && revision < known {
+            if asked < MAX_CHECKS {
+                self.ask_checks(doc, asked + 1);
+            } else {
+                let text = self.texts.get("ui-file-export-changed");
+                self.toasts.push(Kind::Info, text, None);
+            }
             return;
         }
         let errors = issues

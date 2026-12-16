@@ -248,4 +248,5 @@ ui-file-changed-overwrite = Überschreiben
 ui-file-migrated = „{ $name }“ wurde aus Formatversion { $version } umgestellt. Gespeichert wird im aktuellen Format.
 ui-file-open-issues = „{ $name }“ wurde geöffnet. Die Strukturprüfung nennt { $count } Meldungen.
 ui-file-save-issues = Gespeichert. Die Prüfungen nennen noch { $count } offene Meldungen.
+ui-file-export-changed = Der Auftrag hat sich während der Prüfung geändert. Exportiere noch einmal.
 ui-file-export-errors = Export gestoppt: Die Prüfungen nennen { $count } Fehler. Behebe sie zuerst.

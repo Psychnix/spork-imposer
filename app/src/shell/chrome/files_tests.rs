@@ -693,6 +693,7 @@ fn the_texts_of_the_file_commands_exist_in_both_languages() {
         "ui-file-export-errors",
         "ui-file-take-over-warning-unknown",
         "ui-file-open-issues",
+        "ui-file-export-changed",
     ] {
         for lang in [Lang::En, Lang::De] {
             let text = Texts::new(lang).get(key);
@@ -1107,6 +1108,90 @@ fn a_name_that_gets_its_extension_is_saved_when_no_such_file_exists() {
                 .to_string_lossy()
                 .into_owned()
         )]
+    );
+}
+
+#[test]
+fn a_name_with_another_extension_gets_spork_added() {
+    // The dialog does not hold every system to the filter: a typed `.txt` stays in the name, and
+    // the job still ends in `.spork`, so that the open dialog offers it. `.SPORK` is left alone.
+    for (typed, saved_as) in [
+        ("/jobs/out/booklet.txt", "/jobs/out/booklet.txt.spork"),
+        ("/jobs/out/Booklet v1.2", "/jobs/out/Booklet v1.2.spork"),
+        ("/jobs/out/booklet.SPORK", "/jobs/out/booklet.SPORK"),
+        ("/jobs/out/booklet.spork", "/jobs/out/booklet.spork"),
+    ] {
+        let (mut h, probe) = with_docs(&[named("Booklet", None, true)]);
+        probe.clear();
+        answer_dialog(&h, Some(typed));
+        plain(&mut h, "file.save_as");
+        assert_eq!(
+            saves_as(&probe),
+            [(DocId(1), saved_as.to_owned())],
+            "{typed}"
+        );
+    }
+}
+
+#[test]
+fn the_buttons_of_a_question_keep_the_focus_between_frames() {
+    // The ids of the question are the same in every frame: the focus the keyboard moved stays.
+    let (mut h, _probe) = with_docs(&[named("Booklet", Some("/jobs/booklet.spork"), true)]);
+    with(&mut h, "file.close", json!({"doc": 1}));
+    h.get_by_label_contains("has changes that are not saved");
+    h.key_press(egui::Key::Tab);
+    h.run_steps(2);
+    let moved = h.ctx.memory(egui::Memory::focused);
+    assert!(moved.is_some(), "a button has the focus");
+    h.run_steps(5);
+    assert_eq!(
+        h.ctx.memory(egui::Memory::focused),
+        moved,
+        "and keeps it in the frames that follow"
+    );
+}
+
+fn checks_asked(probe: &Probe) -> usize {
+    probe
+        .requests()
+        .iter()
+        .filter(|r| {
+            matches!(
+                r,
+                Request::GetSlice {
+                    slice: Slice::Issues,
+                    ..
+                }
+            )
+        })
+        .count()
+}
+
+#[test]
+fn an_edit_made_while_the_checks_are_on_their_way_is_checked_again() {
+    let (mut h, probe) = with_docs(&[named("Booklet", Some("/jobs/booklet.spork"), false)]);
+    h.run_steps(4);
+    probe.clear();
+    let ctx = h.ctx.clone();
+    h.state_mut()
+        .run(&ctx, &Invocation::with("file.export", json!({"doc": 1})));
+    // An edit of the job is announced before the answer is taken in: the findings that come are
+    // of an older revision (the recording keeps answering with the old one).
+    h.state_mut()
+        .connection
+        .state_mut()
+        .store(DocId(1))
+        .job_changed(999, &spork_session::Changes::default());
+    h.run_steps(12);
+    assert!(
+        checks_asked(&probe) >= 2,
+        "the findings are asked for again: {}",
+        checks_asked(&probe)
+    );
+    assert_eq!(
+        exports(&probe).len(),
+        1,
+        "the export starts on the findings of the second ask, once"
     );
 }
 

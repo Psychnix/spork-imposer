@@ -248,4 +248,5 @@ ui-file-changed-overwrite = Overwrite
 ui-file-migrated = "{ $name }" was converted from format version { $version }. It is saved in the current format.
 ui-file-open-issues = "{ $name }" was opened. The structural check names { $count } findings.
 ui-file-save-issues = Saved. The checks still name { $count } open issues.
+ui-file-export-changed = The job changed while it was checked. Export again.
 ui-file-export-errors = Export stopped: the checks name { $count } errors. Fix them first.
