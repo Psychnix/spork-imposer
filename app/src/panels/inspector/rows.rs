@@ -634,18 +634,23 @@ pub fn extras(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>) -> Option<Edit> {
     }
 }
 
-fn number_of(event: Option<NumberEvent>) -> Option<f64> {
+/// The value a number field ends with: a typed one, a step, or the end of a drag.
+fn settled(event: Option<NumberEvent>) -> Option<Number> {
     match event? {
-        NumberEvent::Commit(Number::Number(n))
-        | NumberEvent::Step {
-            value: Number::Number(n),
-            ..
-        }
+        NumberEvent::Commit(value)
+        | NumberEvent::Step { value, .. }
         | NumberEvent::Drag {
             phase: DragPhase::End,
-            value: Number::Number(n),
-        } => Some(n),
-        _ => None,
+            value,
+        } => Some(value),
+        NumberEvent::Drag { .. } => None,
+    }
+}
+
+fn number_of(event: Option<NumberEvent>) -> Option<f64> {
+    match settled(event)? {
+        Number::Number(n) => Some(n),
+        Number::Length(_) => None,
     }
 }
 
@@ -721,17 +726,8 @@ fn generated_bleed(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>) -> Option<Edit> {
     let event = NumberField::new(salt, NumberKind::Length(d.unit), width.map(Number::Length))
         .read_only(d.read_only)
         .show(ui, &d.fx, &spec);
-    let length = match event? {
-        NumberEvent::Commit(Number::Length(l))
-        | NumberEvent::Step {
-            value: Number::Length(l),
-            ..
-        }
-        | NumberEvent::Drag {
-            phase: DragPhase::End,
-            value: Number::Length(l),
-        } => l,
-        _ => return None,
+    let Number::Length(length) = settled(event)? else {
+        return None;
     };
     Some(Edit::Set(
         json!({ "kind": "generate", "mode": mode, "width": length }),

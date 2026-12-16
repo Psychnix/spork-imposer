@@ -1507,3 +1507,48 @@ fn a_blank_page_cannot_be_changed_to_show_a_source_page_from_the_panel() {
     );
     assert!(has(&h, "Pick a source page in the Sources panel first."));
 }
+
+/// `rec` with the adjustments of the page `n` changed by `edit`.
+fn with_page_adjust(
+    mut rec: Recording,
+    n: u128,
+    edit: impl Fn(&mut spork_model::job::PageAdjust),
+) -> Recording {
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::Pages { pages, .. },
+            ..
+        }) = &mut exchange.result
+        {
+            for page in pages.iter_mut().filter(|page| page.id == page_n(n)) {
+                edit(&mut page.adjust);
+            }
+        }
+    }
+    rec
+}
+
+#[test]
+fn a_scale_in_percent_shows_both_values_and_writes_the_whole_scale() {
+    let rec = with_page_adjust(recording("booklet-saddle-16"), 3, |adjust| {
+        adjust.scale = spork_model::job::ScaleMode::Percent { x: 100.0, y: 100.0 };
+    });
+    let (mut h, probe) = on_inspector(rec);
+    h.set_size(egui::vec2(1440.0, 2400.0));
+    h.run_steps(4);
+    select(&mut h, &probe, vec![SelectionItem::Page { id: page_n(3) }]);
+    assert!(has(&h, "Horizontal") && has(&h, "Vertical"));
+    probe.clear();
+    type_into(&mut h, "Horizontal", "50");
+    let sent = dispatched(&probe);
+    assert_eq!(
+        sent.iter()
+            .map(|(command, _)| command.clone())
+            .collect::<Vec<_>>(),
+        vec![set_property(
+            EntityPath::Page { id: page_n(3) },
+            "/adjust/scale",
+            json!({ "kind": "percent", "x": 50.0, "y": 100.0 })
+        )]
+    );
+}

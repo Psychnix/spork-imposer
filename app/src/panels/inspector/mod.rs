@@ -700,10 +700,7 @@ impl Panel<'_> {
     fn page_targets(&self) -> Vec<Target> {
         let mut found = Vec::new();
         let mut start = 0;
-        loop {
-            let Some(entry) = self.store.get(&Slice::Pages { start, count: POOL }) else {
-                break;
-            };
+        while let Some(entry) = self.store.get(&Slice::Pages { start, count: POOL }) {
             let Some(SliceData::Pages { total, pages, .. }) = &entry.data else {
                 break;
             };
