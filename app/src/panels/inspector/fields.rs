@@ -17,6 +17,8 @@ pub enum Entity {
     Product,
     /// A part of a product.
     Part,
+    /// A logical page of the pool (5.3.7).
+    Page,
 }
 
 impl Entity {
@@ -27,6 +29,7 @@ impl Entity {
             Entity::Job => "job",
             Entity::Product => "product",
             Entity::Part => "part",
+            Entity::Page => "page",
         }
     }
 }
@@ -55,6 +58,8 @@ pub enum Match {
     Tag,
     /// The value is the id itself (`"ltr"`).
     Plain,
+    /// The value is a number that the id spells (`90`).
+    Number,
 }
 
 /// The component of a field (`panels-core.md` 5.3).
@@ -104,6 +109,18 @@ pub enum Kind {
     PageRange,
     /// A summary that cannot be edited here.
     Summary,
+    /// A plain yes or no.
+    Flag,
+    /// One line of text, empty sends `null`.
+    OptionalText,
+    /// A position: x and y.
+    Point,
+    /// The nine points of a box.
+    Anchor9,
+    /// A rectangle: four lengths (`x0`, `y0`, `x1`, `y1`).
+    Rect,
+    /// A text of the program that cannot be edited (the value as it is).
+    Info,
 }
 
 /// When a field shows.
@@ -133,6 +150,8 @@ pub enum Shown {
     CoverSpread,
     /// The cover has flaps.
     CoverFlaps,
+    /// The page takes its trim from a rectangle of its own.
+    TrimCustom,
 }
 
 /// A field of an object.
@@ -426,6 +445,135 @@ pub const PART: &[Field] = &[
     f("/cover/flaps/back", "cover", Kind::Length).when(Shown::CoverFlaps),
 ];
 
+const PAGE_KIND: &[Opt] = &[
+    Opt {
+        id: "content",
+        json: r#"{"kind":"content","source":null,"page_index":0}"#,
+    },
+    Opt {
+        id: "blank",
+        json: r#"{"kind":"blank"}"#,
+    },
+    Opt {
+        id: "placeholder",
+        json: r#"{"kind":"placeholder","size":{"w":"210mm","h":"297mm"}}"#,
+    },
+];
+
+const TRIM_SOURCE: &[Opt] = &[
+    Opt {
+        id: "trim",
+        json: r#"{"kind":"trim"}"#,
+    },
+    Opt {
+        id: "crop",
+        json: r#"{"kind":"crop"}"#,
+    },
+    Opt {
+        id: "media",
+        json: r#"{"kind":"media"}"#,
+    },
+    Opt {
+        id: "art",
+        json: r#"{"kind":"art"}"#,
+    },
+    Opt {
+        id: "custom",
+        json: r#"{"kind":"custom","rect":{"x0":"0mm","y0":"0mm","x1":"210mm","y1":"297mm"}}"#,
+    },
+];
+
+const ROTATE: &[Opt] = &[
+    Opt { id: "0", json: "0" },
+    Opt {
+        id: "90",
+        json: "90",
+    },
+    Opt {
+        id: "180",
+        json: "180",
+    },
+    Opt {
+        id: "270",
+        json: "270",
+    },
+];
+
+const SCALE: &[Opt] = &[
+    Opt {
+        id: "none",
+        json: r#"{"kind":"none"}"#,
+    },
+    Opt {
+        id: "fit",
+        json: r#"{"kind":"fit"}"#,
+    },
+    Opt {
+        id: "fill",
+        json: r#"{"kind":"fill"}"#,
+    },
+    Opt {
+        id: "stretch",
+        json: r#"{"kind":"stretch"}"#,
+    },
+    Opt {
+        id: "percent",
+        json: r#"{"kind":"percent","x":100.0,"y":100.0}"#,
+    },
+];
+
+const BLEED_SOURCE: &[Opt] = &[
+    Opt {
+        id: "from_bleed_box",
+        json: r#"{"kind":"from_bleed_box"}"#,
+    },
+    Opt {
+        id: "generate",
+        json: r#"{"kind":"generate","mode":"mirror","width":"3mm"}"#,
+    },
+    Opt {
+        id: "none",
+        json: r#"{"kind":"none"}"#,
+    },
+];
+
+/// The fields of a logical page (5.3.7).
+pub const PAGE: &[Field] = &[
+    f("/kind", "source", Kind::Segmented(PAGE_KIND, Match::Tag)),
+    f("/label", "source", Kind::OptionalText).advanced(),
+    f(
+        "/adjust/trim_source",
+        "boxes",
+        Kind::Select(TRIM_SOURCE, Match::Tag),
+    ),
+    f("/adjust/trim_source/rect", "boxes", Kind::Rect).when(Shown::TrimCustom),
+    f(
+        "/adjust/rotate",
+        "position",
+        Kind::Segmented(ROTATE, Match::Number),
+    ),
+    f("/adjust/scale", "position", Kind::Select(SCALE, Match::Tag)),
+    f("/adjust/offset", "position", Kind::Point),
+    f("/adjust/anchor", "position", Kind::Anchor9),
+    f(
+        "/adjust/bleed_source",
+        "bleed",
+        Kind::Segmented(BLEED_SOURCE, Match::Tag),
+    ),
+    f("/adjust/skip_output", "output", Kind::Flag),
+    f(
+        "/adjust/copies",
+        "output",
+        Kind::Integer {
+            min: 1,
+            optional: true,
+        },
+    )
+    .advanced(),
+    f("/adjust/mirror", "output", Kind::Flag).advanced(),
+    f("/adjust/spread_half", "output", Kind::Info).advanced(),
+];
+
 /// The fields of an entity.
 #[must_use]
 pub fn of(entity: Entity) -> &'static [Field] {
@@ -433,6 +581,7 @@ pub fn of(entity: Entity) -> &'static [Field] {
         Entity::Job => JOB,
         Entity::Product => PRODUCT,
         Entity::Part => PART,
+        Entity::Page => PAGE,
     }
 }
 
@@ -467,6 +616,7 @@ pub fn is_shown(field: &Field, value: &Value) -> bool {
         Shown::SpineFixed => spine.as_deref() == Some("fixed"),
         Shown::Cover => part_cover,
         Shown::CoverSpread => part_cover && cover_source.as_deref() == Some("spread"),
+        Shown::TrimCustom => tag(value, "/adjust/trim_source").as_deref() == Some("custom"),
         Shown::CoverFlaps => {
             part_cover
                 && value

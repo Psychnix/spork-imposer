@@ -296,7 +296,9 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     // chunks that hold pages of the product stay wanted: the store forgets a slice nobody wants
     // and does not refresh it, and the size comes from those pages.
     let chunks = pool.total.div_ceil(POOL);
-    let upto = if tab == Tab::Part || pages.as_ref().is_some_and(|pages| pages.unplaced) {
+    let upto = if matches!(tab, Tab::Part | Tab::Page)
+        || pages.as_ref().is_some_and(|pages| pages.unplaced)
+    {
         chunks
     } else {
         pages
@@ -637,6 +639,7 @@ impl Panel<'_> {
             Tab::Job => self.job(ui),
             Tab::Product => self.product(ui),
             Tab::Part => self.part(ui),
+            Tab::Page => self.page(ui),
             _ => note(ui, self.env, "panel-inspector-later"),
         }
     }
@@ -691,6 +694,53 @@ impl Panel<'_> {
                 })
             })
             .collect()
+    }
+
+    /// The selected pages, from the chunks of the pool that are loaded.
+    fn page_targets(&self) -> Vec<Target> {
+        let mut found = Vec::new();
+        let mut start = 0;
+        loop {
+            let Some(entry) = self.store.get(&Slice::Pages { start, count: POOL }) else {
+                break;
+            };
+            let Some(SliceData::Pages { total, pages, .. }) = &entry.data else {
+                break;
+            };
+            for page in pages {
+                if self.objects.pages.contains(&page.id)
+                    && let Ok(json) = serde_json::to_value(page)
+                {
+                    found.push(Target {
+                        path: EntityPath::Page { id: page.id },
+                        json,
+                        revision: entry.valid_at,
+                    });
+                }
+            }
+            start += POOL;
+            if start >= *total {
+                break;
+            }
+        }
+        found
+    }
+
+    fn page(&mut self, ui: &mut Ui) {
+        let targets = self.page_targets();
+        if targets.is_empty() {
+            note(ui, self.env, "panel-inspector-loading");
+            return;
+        }
+        let refs: Vec<&Target> = targets.iter().collect();
+        self.findings_block(ui, &[(Entity::Page, refs.clone())]);
+        self.sections(
+            ui,
+            Tab::Page,
+            Entity::Page,
+            &refs,
+            &["source", "boxes", "position", "bleed", "output"],
+        );
     }
 
     fn job(&mut self, ui: &mut Ui) {
@@ -964,6 +1014,10 @@ impl Panel<'_> {
             && let Some(size) = fixed_size(&values[0])
         {
             edit = rows::finished_size(ui, &self.draw, &format!("{salt}-size"), size);
+        }
+        // The choices of a page have their own values under them.
+        if edit.is_none() && entity == Entity::Page {
+            edit = rows::extras(ui, &self.draw, &one);
         }
         let _ = tab;
         if let Some(edit) = edit {

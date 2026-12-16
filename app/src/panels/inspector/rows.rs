@@ -14,9 +14,9 @@ use spork_model::PageId;
 use super::fields::{COLORS, Entity, Field, Kind, Match, Opt};
 use super::origin::{Computed, Extra, Reset, Source};
 use crate::inspector::fields::{
-    AssetField, AssetItem, Choice, Ctx, DragPhase, GroupEvent, How, ListEvent, Message,
-    NumberEvent, NumberField, NumberKind, Origin, PageRefEvent, PageRefField, Row, Segment,
-    Segmented, Select, SizeField, Switch, TagsField, TextEvent, TextField, TextKind,
+    Anchor9Field, AssetField, AssetItem, Choice, Ctx, DragPhase, GroupEvent, How, ListEvent,
+    Message, NumberEvent, NumberField, NumberKind, Origin, PageRefEvent, PageRefField, PointField,
+    Row, Segment, Segmented, Select, SizeField, Switch, TagsField, TextEvent, TextField, TextKind,
     Value as Number,
 };
 use crate::panels::frame;
@@ -181,6 +181,7 @@ fn selected_of(options: &[Opt], matching: Match, value: &Value) -> Option<usize>
     options.iter().position(|option| match matching {
         Match::Tag => value.get("kind").and_then(Value::as_str) == Some(option.id),
         Match::Plain => value.as_str() == Some(option.id),
+        Match::Number => value.as_u64().map(|n| n.to_string()).as_deref() == Some(option.id),
     })
 }
 
@@ -387,6 +388,14 @@ fn draw(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, label: &str, spec: &Row<'_>) -
             if Some(picked) == selected {
                 return None;
             }
+            // A page shows a source page only when one is dropped on it (the Sources panel): a
+            // choice cannot name the source.
+            if one.entity == Entity::Page
+                && one.field.pointer == "/kind"
+                && options[picked].id == "content"
+            {
+                return Some(Edit::Invalid(texts.get("field-page-kind-needs-source")));
+            }
             Some(Edit::Set(chosen(one.field, &options[picked], d.extra)))
         }
         Kind::Select(options, matching) => {
@@ -515,7 +524,272 @@ fn draw(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, label: &str, spec: &Row<'_>) -
             ui.label(label);
             None
         }
+        Kind::Flag => {
+            let on = (!mixed).then(|| value.as_bool().unwrap_or(false));
+            let now = Switch::new(salt, on).read_only(ro).show(ui, &d.fx, spec)?;
+            Some(Edit::Set(json!(now)))
+        }
+        Kind::OptionalText => {
+            let text = value.as_str().unwrap_or_default();
+            let shown = (!mixed).then_some(text);
+            let TextEvent::Commit(text) = TextField::new(salt, TextKind::Plain, shown)
+                .read_only(ro)
+                .show(ui, &d.fx, spec)?;
+            Some(Edit::Set(if text.is_empty() {
+                Value::Null
+            } else {
+                Value::String(text)
+            }))
+        }
+        Kind::Info => {
+            let text = match value {
+                Value::Null => String::new(),
+                Value::String(text) => text.clone(),
+                other => other.to_string(),
+            };
+            let shown = (!mixed).then_some(text.as_str());
+            let _ = TextField::new(salt, TextKind::Plain, shown)
+                .read_only(true)
+                .show(ui, &d.fx, spec);
+            None
+        }
+        Kind::Point => {
+            ui.label(label);
+            let x = (!mixed).then(|| length_of(&value["x"])).flatten();
+            let y = (!mixed).then(|| length_of(&value["y"])).flatten();
+            let names = [texts.get("field-point-x"), texts.get("field-point-y")];
+            let event = PointField::new(salt, [&names[0], &names[1]], [x, y], d.unit)
+                .read_only(ro)
+                .show(ui, &d.fx)?;
+            let GroupEvent::Changed { values, how, .. } = event else {
+                return None;
+            };
+            if is_drag_on_the_way(how) {
+                return None;
+            }
+            Some(Edit::Set(json!({
+                "x": values[0].or(x).unwrap_or(Length::ZERO),
+                "y": values[1].or(y).unwrap_or(Length::ZERO),
+            })))
+        }
+        Kind::Anchor9 => {
+            let current: Option<spork_geom::Anchor9> = (!mixed)
+                .then(|| serde_json::from_value(value.clone()).ok())
+                .flatten();
+            let picked = Anchor9Field::new(salt, current)
+                .read_only(ro)
+                .show(ui, &d.fx, spec)?;
+            Some(Edit::Set(serde_json::to_value(picked).ok()?))
+        }
+        Kind::Rect => rect(ui, d, one),
     }
+}
+
+/// The controls that belong under a choice of the page fields: the percentages of a scale, the
+/// method and width of a generated bleed, the size of a placeholder. Each writes the whole value
+/// of the field it belongs to.
+pub fn extras(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>) -> Option<Edit> {
+    if one.entity != Entity::Page || one.mixed {
+        return None;
+    }
+    let kind = one.value.get("kind").and_then(Value::as_str);
+    match (one.field.pointer, kind) {
+        ("/adjust/scale", Some("percent")) => percent_pair(ui, d, one),
+        ("/adjust/bleed_source", Some("generate")) => generated_bleed(ui, d, one),
+        ("/kind", Some("content")) => {
+            let n = one
+                .value
+                .get("page_index")
+                .and_then(Value::as_u64)
+                .unwrap_or(0)
+                + 1;
+            let text =
+                d.fx.texts
+                    .fmt("field-page-kind-origin", &[("n", &n.to_string())]);
+            ui.label(text);
+            None
+        }
+        ("/kind", Some("placeholder")) => {
+            let size: Size<Length> = serde_json::from_value(one.value.get("size")?.clone()).ok()?;
+            let title = d.fx.texts.get("field-page-kind-swap");
+            let w = d.fx.texts.get("field-page-kind-width");
+            let h = d.fx.texts.get("field-page-kind-height");
+            let salt = format!("{}-size", one.salt);
+            let event =
+                SizeField::new(salt, &title, [&w, &h], [Some(size.w), Some(size.h)], d.unit)
+                    .read_only(d.read_only)
+                    .show(ui, &d.fx)?;
+            let GroupEvent::Changed { values, how, .. } = event else {
+                return None;
+            };
+            if is_drag_on_the_way(how) {
+                return None;
+            }
+            Some(Edit::Set(json!({
+                "kind": "placeholder",
+                "size": { "w": values[0].unwrap_or(size.w), "h": values[1].unwrap_or(size.h) },
+            })))
+        }
+        _ => None,
+    }
+}
+
+fn number_of(event: Option<NumberEvent>) -> Option<f64> {
+    match event? {
+        NumberEvent::Commit(Number::Number(n))
+        | NumberEvent::Step {
+            value: Number::Number(n),
+            ..
+        }
+        | NumberEvent::Drag {
+            phase: DragPhase::End,
+            value: Number::Number(n),
+        } => Some(n),
+        _ => None,
+    }
+}
+
+/// The horizontal and vertical percentage of a scale in percent.
+fn percent_pair(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>) -> Option<Edit> {
+    let texts = d.fx.texts;
+    let mut now = [
+        one.value.get("x").and_then(Value::as_f64).unwrap_or(100.0),
+        one.value.get("y").and_then(Value::as_f64).unwrap_or(100.0),
+    ];
+    let mut changed = false;
+    for (at, axis) in ["x", "y"].into_iter().enumerate() {
+        let label = texts.get(&format!("field-page-adjust-scale-{axis}"));
+        let spec = Row {
+            label: &label,
+            ..Row::default()
+        };
+        let kind = NumberKind::Percent {
+            range: Some((1.0, 10_000.0)),
+        };
+        let salt = format!("{}-{axis}", one.salt);
+        let event = NumberField::new(salt, kind, Some(Number::Number(now[at])))
+            .read_only(d.read_only)
+            .show(ui, &d.fx, &spec);
+        if let Some(n) = number_of(event) {
+            now[at] = n;
+            changed = true;
+        }
+    }
+    changed.then(|| Edit::Set(json!({ "kind": "percent", "x": now[0], "y": now[1] })))
+}
+
+/// The method and the width of a bleed that is generated.
+fn generated_bleed(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>) -> Option<Edit> {
+    let texts = d.fx.texts;
+    let mode = one
+        .value
+        .get("mode")
+        .and_then(Value::as_str)
+        .unwrap_or("mirror");
+    let width = one.value.get("width").and_then(length_of);
+    let modes = ["mirror", "stretch", "scale"];
+    let labels: Vec<String> = modes
+        .iter()
+        .map(|m| texts.get(&format!("field-page-adjust-bleed_source-{m}")))
+        .collect();
+    let segments: Vec<Segment<'_>> = labels
+        .iter()
+        .map(|label| Segment { label, icon: None })
+        .collect();
+    let selected = modes.iter().position(|m| *m == mode);
+    let method = texts.get("field-page-adjust-bleed_source-mode");
+    let spec = Row {
+        label: &method,
+        ..Row::default()
+    };
+    let salt = format!("{}-mode", one.salt);
+    if let Some(picked) = Segmented::new(salt, &segments, selected)
+        .read_only(d.read_only)
+        .show(ui, &d.fx, &spec)
+        && Some(picked) != selected
+    {
+        return Some(Edit::Set(
+            json!({ "kind": "generate", "mode": modes[picked], "width": width }),
+        ));
+    }
+    let label = texts.get("field-page-adjust-bleed_source-width");
+    let spec = Row {
+        label: &label,
+        ..Row::default()
+    };
+    let salt = format!("{}-width", one.salt);
+    let event = NumberField::new(salt, NumberKind::Length(d.unit), width.map(Number::Length))
+        .read_only(d.read_only)
+        .show(ui, &d.fx, &spec);
+    let length = match event? {
+        NumberEvent::Commit(Number::Length(l))
+        | NumberEvent::Step {
+            value: Number::Length(l),
+            ..
+        }
+        | NumberEvent::Drag {
+            phase: DragPhase::End,
+            value: Number::Length(l),
+        } => l,
+        _ => return None,
+    };
+    Some(Edit::Set(
+        json!({ "kind": "generate", "mode": mode, "width": length }),
+    ))
+}
+
+/// Whether a change of a group is a step of a drag that has not ended: the steps on the way would
+/// be one undo step each, and a cancelled drag would leave them behind.
+fn is_drag_on_the_way(how: How) -> bool {
+    matches!(
+        how,
+        How::Drag(DragPhase::Start | DragPhase::Move | DragPhase::Cancel)
+    )
+}
+
+/// The four lengths of a rectangle, each in a row of its own; the whole rectangle is written.
+fn rect(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>) -> Option<Edit> {
+    let texts = d.fx.texts;
+    let ro = d.read_only;
+    let label = texts.get(&one.field.label_key(one.entity));
+    ui.label(label);
+    let names = ["x0", "y0", "x1", "y1"];
+    let mut edit = None;
+    for name in names {
+        let shown = (!one.mixed)
+            .then(|| length_of(&one.value[name]))
+            .flatten()
+            .map(Number::Length);
+        let row_label = texts.get(&format!("field-rect-{name}"));
+        let spec = Row {
+            label: &row_label,
+            ..Row::default()
+        };
+        let salt = format!("{}-{name}", one.salt);
+        let event = NumberField::new(salt, NumberKind::Length(d.unit), shown)
+            .read_only(ro)
+            .show(ui, &d.fx, &spec);
+        let length = match event {
+            Some(
+                NumberEvent::Commit(Number::Length(l))
+                | NumberEvent::Step {
+                    value: Number::Length(l),
+                    ..
+                }
+                | NumberEvent::Drag {
+                    phase: DragPhase::End,
+                    value: Number::Length(l),
+                },
+            ) => Some(l),
+            _ => None,
+        };
+        if let Some(length) = length {
+            let mut whole = one.value.clone();
+            whole[name] = length_json(length);
+            edit = Some(Edit::Set(whole));
+        }
+    }
+    edit
 }
 
 /// The colours of a part: the usual ones in a list, "custom" with two integers, and "unknown".

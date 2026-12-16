@@ -114,6 +114,7 @@ fn the_fields_are_the_pointers_of_the_tables_of_the_spec() {
         ("#### 5.3.1 Auftrag", Entity::Job),
         ("#### 5.3.2 Produkt", Entity::Product),
         ("#### 5.3.3 Teil", Entity::Part),
+        ("#### 5.3.7 Seite", Entity::Page),
     ] {
         let spec = spec_pointers(heading);
         assert!(!spec.is_empty(), "no pointers found under {heading:?}");
@@ -132,7 +133,7 @@ fn every_field_has_a_label_and_every_choice_an_entry_text_in_both_languages() {
     use crate::texts::Texts;
     for lang in [Lang::De, Lang::En] {
         let texts = Texts::new(lang);
-        for entity in [Entity::Job, Entity::Product, Entity::Part] {
+        for entity in [Entity::Job, Entity::Product, Entity::Part, Entity::Page] {
             for field in fields::of(entity) {
                 let key = field.label_key(entity);
                 assert!(texts.has(&key), "{lang:?}: no text {key}");
@@ -157,6 +158,7 @@ fn inspector_fields_match_spec() {
     the_fields_of_a_folded_product_are_accepted_by_a_session();
     the_fields_of_a_part_are_accepted_by_a_session();
     the_fields_of_a_body_are_accepted_by_a_session();
+    the_fields_of_a_page_are_accepted_by_a_session();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -221,6 +223,8 @@ struct Context {
     /// The part the other part fields write to.
     body: PartId,
     pages: Vec<spork_model::PageId>,
+    /// The source a page of the job shows.
+    source: Value,
     paper: String,
     fold: String,
 }
@@ -241,6 +245,16 @@ fn context_of(job: &Job) -> Context {
         cover: part(spork_model::job::PartKind::Cover),
         body: part(spork_model::job::PartKind::Body),
         pages: job.pages.iter().map(|page| page.id).collect(),
+        source: job
+            .pages
+            .iter()
+            .find_map(|page| match &page.kind {
+                spork_model::job::PageKind::Content { source, .. } => {
+                    serde_json::to_value(source).ok()
+                }
+                _ => None,
+            })
+            .expect("a page with a source"),
         // Assets of the built-in library (`resources/library`).
         paper: "paper.coated-135".to_owned(),
         fold: "fold.roll-6".to_owned(),
@@ -331,6 +345,11 @@ fn setup(entity: Entity, field: &Field, target: &EntityPath, context: &Context) 
             "/spine",
             option(Entity::Product, "/spine", "fixed"),
         )],
+        Shown::TrimCustom => vec![step(
+            target,
+            "/adjust/trim_source",
+            option(Entity::Page, "/adjust/trim_source", "custom"),
+        )],
         Shown::Cover => with_cover(),
         Shown::CoverSpread => {
             let mut steps = with_cover();
@@ -377,6 +396,10 @@ fn values(entity: Entity, field: &Field, context: &Context) -> Vec<Value> {
                 if value.get("outside").is_some_and(Value::is_null) {
                     value["outside"] = json!(context.pages[0]);
                 }
+                // A page that shows a source page names the source (a drop does that).
+                if value.get("source").is_some_and(Value::is_null) {
+                    value["source"] = context.source.clone();
+                }
                 value
             })
             .collect(),
@@ -414,6 +437,12 @@ fn values(entity: Entity, field: &Field, context: &Context) -> Vec<Value> {
             vec![Value::Null]
         }
         Kind::PageRange => Vec::new(),
+        Kind::Flag => vec![json!(true), json!(false)],
+        Kind::OptionalText => vec![json!("Cover"), Value::Null],
+        Kind::Point => vec![json!({ "x": "2mm", "y": "-1mm" })],
+        Kind::Anchor9 => vec![json!("top_left"), json!("center"), json!("bottom_right")],
+        Kind::Rect => vec![json!({ "x0": "1mm", "y0": "2mm", "x1": "100mm", "y1": "150mm" })],
+        Kind::Info => vec![json!("left"), Value::Null],
     }
 }
 
@@ -563,5 +592,16 @@ fn the_fields_of_a_body_are_accepted_by_a_session() {
             "/cover/flaps/front",
             "/cover/flaps/back",
         ],
+    );
+}
+
+fn the_fields_of_a_page_are_accepted_by_a_session() {
+    write_all(
+        &job_of("book-perfect-cover"),
+        Entity::Page,
+        |context| EntityPath::Page {
+            id: context.pages[2],
+        },
+        &[],
     );
 }

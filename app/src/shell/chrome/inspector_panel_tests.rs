@@ -1413,3 +1413,97 @@ fn a_spread_cover_on_several_parts_waits_for_the_part_without_pages() {
     );
     assert!(has(&h, "The part has no pages yet; add pages first."));
 }
+
+/// The page with `n` as its number in the recordings (1 is the first).
+fn page_n(n: u128) -> PageId {
+    PageId(uuid::Uuid::from_u128(999 + n))
+}
+
+fn on_the_page_tab(page: u128) -> (Harness<'static, Shell>, Probe) {
+    let (mut h, probe) = on_inspector(recording("booklet-saddle-16"));
+    h.set_size(egui::vec2(1440.0, 2400.0));
+    h.run_steps(4);
+    select(
+        &mut h,
+        &probe,
+        vec![SelectionItem::Page { id: page_n(page) }],
+    );
+    (h, probe)
+}
+
+#[test]
+fn a_page_that_is_selected_takes_the_page_tab_with_its_sections() {
+    let (h, _probe) = on_the_page_tab(3);
+    let tabs = tabs(&h);
+    assert!(
+        tabs.iter().any(|(name, usable)| name == "Page" && *usable),
+        "{tabs:?}"
+    );
+    for label in [
+        "Content",
+        "Finished size from",
+        "Rotation",
+        "Scaling",
+        "Offset",
+        "Alignment in the slot",
+        "Bleed",
+        "Do not output",
+    ] {
+        assert!(has(&h, label), "no field {label:?}");
+    }
+    // The fields for experts and those of a choice that is not made stay away.
+    assert!(!has(&h, "Custom finished size"));
+    assert!(!has(&h, "Horizontal"));
+}
+
+#[test]
+fn a_rotation_goes_out_as_a_number_for_the_page() {
+    let (mut h, probe) = on_the_page_tab(3);
+    probe.clear();
+    h.get_by_role_and_label(Role::RadioButton, "90°").click();
+    h.run_steps(4);
+    assert_eq!(
+        dispatched(&probe),
+        vec![(
+            set_property(
+                EntityPath::Page { id: page_n(3) },
+                "/adjust/rotate",
+                json!(90)
+            ),
+            Some(1)
+        )]
+    );
+}
+
+/// `rec` with the page `n` blank.
+fn with_blank_page(mut rec: Recording, n: u128) -> Recording {
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::Pages { pages, .. },
+            ..
+        }) = &mut exchange.result
+        {
+            for page in pages.iter_mut().filter(|page| page.id == page_n(n)) {
+                page.kind = spork_model::job::PageKind::Blank;
+            }
+        }
+    }
+    rec
+}
+
+#[test]
+fn a_blank_page_cannot_be_changed_to_show_a_source_page_from_the_panel() {
+    let (mut h, probe) = on_inspector(with_blank_page(recording("booklet-saddle-16"), 3));
+    h.set_size(egui::vec2(1440.0, 2400.0));
+    h.run_steps(4);
+    select(&mut h, &probe, vec![SelectionItem::Page { id: page_n(3) }]);
+    probe.clear();
+    h.get_by_role_and_label(Role::RadioButton, "Source page")
+        .click();
+    h.run_steps(4);
+    assert!(
+        dispatched(&probe).is_empty(),
+        "the choice cannot name the source"
+    );
+    assert!(has(&h, "Pick a source page in the Sources panel first."));
+}
