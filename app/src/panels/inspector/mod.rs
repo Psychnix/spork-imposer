@@ -296,7 +296,9 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     // chunks that hold pages of the product stay wanted: the store forgets a slice nobody wants
     // and does not refresh it, and the size comes from those pages.
     let chunks = pool.total.div_ceil(POOL);
-    let upto = if tab == Tab::Part || pages.as_ref().is_some_and(|pages| pages.unplaced) {
+    let upto = if matches!(tab, Tab::Part | Tab::Page)
+        || pages.as_ref().is_some_and(|pages| pages.unplaced)
+    {
         chunks
     } else {
         pages
@@ -637,6 +639,7 @@ impl Panel<'_> {
             Tab::Job => self.job(ui),
             Tab::Product => self.product(ui),
             Tab::Part => self.part(ui),
+            Tab::Page => self.page(ui),
             _ => note(ui, self.env, "panel-inspector-later"),
         }
     }
@@ -691,6 +694,53 @@ impl Panel<'_> {
                 })
             })
             .collect()
+    }
+
+    /// The selected pages, from the chunks of the pool that are loaded.
+    fn page_targets(&self) -> Vec<Target> {
+        let mut found = Vec::new();
+        let mut start = 0;
+        while let Some(entry) = self.store.get(&Slice::Pages { start, count: POOL }) {
+            let Some(SliceData::Pages { total, pages, .. }) = &entry.data else {
+                break;
+            };
+            for page in pages {
+                if self.objects.pages.contains(&page.id)
+                    && let Ok(json) = serde_json::to_value(page)
+                {
+                    found.push(Target {
+                        path: EntityPath::Page { id: page.id },
+                        json,
+                        revision: entry.valid_at,
+                    });
+                }
+            }
+            start += POOL;
+            if start >= *total {
+                break;
+            }
+        }
+        found
+    }
+
+    fn page(&mut self, ui: &mut Ui) {
+        let targets = self.page_targets();
+        // A change reaches the selected pages that are loaded: it waits for the others, so that
+        // it cannot apply to part of the selection.
+        let waiting = targets.len() < self.objects.pages.len() && !pool_of(self.store).complete();
+        if targets.is_empty() || waiting {
+            note(ui, self.env, "panel-inspector-loading");
+            return;
+        }
+        let refs: Vec<&Target> = targets.iter().collect();
+        self.findings_block(ui, &[(Entity::Page, refs.clone())]);
+        self.sections(
+            ui,
+            Tab::Page,
+            Entity::Page,
+            &refs,
+            &["source", "boxes", "position", "bleed", "output"],
+        );
     }
 
     fn job(&mut self, ui: &mut Ui) {
@@ -965,6 +1015,10 @@ impl Panel<'_> {
         {
             edit = rows::finished_size(ui, &self.draw, &format!("{salt}-size"), size);
         }
+        // The choices of a page have their own values under them.
+        if edit.is_none() && entity == Entity::Page {
+            edit = rows::extras(ui, &self.draw, &one);
+        }
         let _ = tab;
         if let Some(edit) = edit {
             self.apply(entity, field, targets, &key, edit);
@@ -1034,6 +1088,29 @@ impl Panel<'_> {
                 }
                 self.local.errors.remove(key);
                 self.set(entity, field, &writes, &value);
+            }
+            Edit::Merge(part) => {
+                // Each object gets its own value with the touched keys changed.
+                let writes: Vec<Write<'_>> = targets
+                    .iter()
+                    .map(|&target| {
+                        let mut own = target
+                            .json
+                            .pointer(field.pointer)
+                            .cloned()
+                            .unwrap_or(Value::Null);
+                        if let (Some(own), Some(part)) = (own.as_object_mut(), part.as_object()) {
+                            own.extend(part.clone());
+                        }
+                        Write {
+                            target,
+                            pointer: field.pointer.to_owned(),
+                            value: own,
+                        }
+                    })
+                    .collect();
+                self.local.errors.remove(key);
+                self.set(entity, field, &writes, &part);
             }
             Edit::Reset(reset) => {
                 self.local.errors.remove(key);
