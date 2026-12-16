@@ -509,10 +509,12 @@ fn closing_with_save_stays_open_when_the_name_dialog_is_cancelled() {
 // --- quit ---------------------------------------------------------------------------------
 
 #[test]
-fn quitting_with_nothing_unsaved_leaves_at_once() {
-    let (mut h, _probe) = with_docs(&[named("Booklet", Some("/jobs/booklet.spork"), false)]);
+fn quitting_with_nothing_unsaved_lets_the_jobs_go_and_leaves() {
+    let (mut h, probe) = with_docs(&[named("Booklet", Some("/jobs/booklet.spork"), false)]);
     assert!(!h.state().files.quit_confirmed);
+    probe.clear();
     plain(&mut h, "file.quit");
+    assert_eq!(closes(&probe), [(DocId(1), false)]);
     assert!(h.state().files.quit_confirmed, "the window may close");
 }
 
@@ -845,4 +847,34 @@ fn several_locked_jobs_are_asked_about_one_after_the_other() {
         h.query_by_label_contains("is open in another program")
             .is_none()
     );
+}
+
+#[test]
+fn quitting_lets_the_session_say_whether_a_job_has_changes() {
+    // The list of jobs says "no changes" because the news of an edit has not been taken in yet;
+    // the session knows better and refuses to close the job.
+    let (mut h, probe) = with_docs(&[named("Booklet", Some("/jobs/booklet.spork"), false)]);
+    probe.answer_file(Err(error("unsaved", None)));
+    probe.clear();
+    plain(&mut h, "file.quit");
+    assert_eq!(closes(&probe), [(DocId(1), false)], "nothing is given up");
+    assert!(!h.state().files.quit_confirmed, "the program stays");
+    h.get_by_label_contains("\"Booklet\" has changes that are not saved");
+}
+
+#[test]
+fn the_close_button_lets_the_session_say_whether_a_job_has_changes() {
+    let (mut h, probe) = with_docs(&[named("Booklet", Some("/jobs/booklet.spork"), false)]);
+    probe.answer_file(Err(error("unsaved", None)));
+    probe.clear();
+    h.input_mut()
+        .viewports
+        .entry(ViewportId::ROOT)
+        .or_default()
+        .events
+        .push(ViewportEvent::Close);
+    h.run_steps(6);
+    assert_eq!(closes(&probe), [(DocId(1), false)]);
+    assert!(!h.state().files.quit_confirmed, "the window stays");
+    h.get_by_label_contains("\"Booklet\" has changes that are not saved");
 }

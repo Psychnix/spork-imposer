@@ -1627,7 +1627,7 @@ impl Shell {
                 }
             }
             Effect::NewDocument => self.new_document(Vec::new()),
-            Effect::Quit => self.quit_request(),
+            Effect::Quit => self.quit_request(ctx),
             Effect::OpenFile(path) => self.open_job(ctx, path),
             Effect::SaveFile(doc) => self.save_file(ctx, doc),
             Effect::SaveFileAs(doc) => self.save_file_as(ctx, doc),

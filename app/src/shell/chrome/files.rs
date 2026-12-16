@@ -238,11 +238,13 @@ impl Shell {
         {
             return;
         }
-        if self.unsaved().is_empty() {
+        // The list of jobs with changes may lag behind an edit that was just made, so the
+        // window closes without a question only when no job is open at all.
+        if self.connection.state().documents.is_empty() {
             return;
         }
         ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-        self.quit_request();
+        self.quit_request(ctx);
     }
 
     /// The documents with unsaved changes, in tab order.
@@ -433,18 +435,31 @@ impl Shell {
     }
 
     /// `file.quit` and the close button of the window.
-    pub(super) fn quit_request(&mut self) {
+    pub(super) fn quit_request(&mut self, ctx: &Context) {
         if self.files.asking() || self.files.flow.is_some() {
             return;
         }
         let items = self.unsaved();
-        if items.is_empty() {
-            self.quit = true;
-        } else {
+        if !items.is_empty() {
             self.open_prompt(Prompt::Unsaved {
                 items,
                 then: After::Quit,
             });
+            return;
+        }
+        // The list of jobs may not know of an edit made a moment ago. The session does: it
+        // refuses to close a job with changes, and that job is asked about.
+        let close: Vec<(DocId, bool)> = self
+            .connection
+            .state()
+            .documents
+            .iter()
+            .map(|d| (d.doc, false))
+            .collect();
+        if close.is_empty() {
+            self.quit = true;
+        } else {
+            self.start_flow(ctx, After::Quit, Vec::new(), close);
         }
     }
 
