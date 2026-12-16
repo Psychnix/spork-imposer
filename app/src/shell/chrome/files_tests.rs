@@ -457,7 +457,11 @@ fn closing_with_save_saves_first_and_then_closes() {
     with(&mut h, "file.close", json!({"doc": 1}));
     click(&mut h, Role::Button, "Save");
     assert_eq!(saves(&probe), [(DocId(1), false)]);
-    assert_eq!(closes(&probe).len(), 1, "closed after the save");
+    assert_eq!(
+        closes(&probe),
+        [(DocId(1), false)],
+        "closed after the save, without throwing anything away"
+    );
     let all: Vec<_> = probe
         .requests()
         .into_iter()
@@ -538,9 +542,9 @@ fn quitting_lists_every_job_with_changes_and_saves_the_ones_chosen() {
     let mut closed = closes(&probe);
     closed.sort_by_key(|(doc, _)| doc.0);
     assert_eq!(
-        closed.iter().map(|(doc, _)| doc.0).collect::<Vec<_>>(),
-        [1, 2, 3],
-        "every job is let go before the program ends"
+        closed,
+        [(DocId(1), false), (DocId(2), true), (DocId(3), false)],
+        "every job is let go before the program ends; only the one given up is discarded"
     );
     assert!(h.state().files.quit_confirmed);
 }
@@ -685,4 +689,102 @@ fn the_texts_of_the_file_commands_exist_in_both_languages() {
             assert!(!text.is_empty());
         }
     }
+}
+
+fn ctrl() -> egui::Modifiers {
+    egui::Modifiers {
+        ctrl: true,
+        command: true,
+        ..egui::Modifiers::NONE
+    }
+}
+
+fn saved(path: &str) -> Result<Response, RpcError> {
+    Ok(Response::Saved {
+        path: path.into(),
+        issues: Vec::new(),
+    })
+}
+
+#[test]
+fn a_job_edited_while_the_others_are_saved_is_not_thrown_away() {
+    let docs = [
+        numbered(1, "Booklet", Some("/jobs/booklet.spork"), true),
+        numbered(2, "Flyer", Some("/jobs/flyer.spork"), true),
+    ];
+    let (mut h, probe) = with_docs(&docs);
+    // The session answers in the order of the requests: two saves, then the first close finds
+    // changes that came in after its save.
+    probe.answer_file(saved("/jobs/booklet.spork"));
+    probe.answer_file(saved("/jobs/flyer.spork"));
+    probe.answer_file(Err(error("unsaved", None)));
+    plain(&mut h, "file.quit");
+    probe.clear();
+    click(&mut h, Role::Button, "Save");
+    assert_eq!(
+        closes(&probe),
+        [(DocId(1), false), (DocId(2), false)],
+        "a saved job is closed without discarding"
+    );
+    assert!(
+        !h.state().files.quit_confirmed,
+        "the program stays while a job has new changes"
+    );
+    h.get_by_label_contains("\"Booklet\" has changes that are not saved");
+}
+
+#[test]
+fn the_program_leaves_once_every_job_is_closed() {
+    let docs = [
+        numbered(1, "Booklet", Some("/jobs/booklet.spork"), true),
+        numbered(2, "Flyer", Some("/jobs/flyer.spork"), false),
+    ];
+    let (mut h, _probe) = with_docs(&docs);
+    plain(&mut h, "file.quit");
+    click(&mut h, Role::Button, "Save");
+    assert!(h.state().files.quit_confirmed);
+}
+
+#[test]
+fn several_jobs_opened_in_one_frame_are_all_remembered() {
+    let (mut h, _probe) = rig(Lang::En, Settings::default(), false);
+    let ctx = h.ctx.clone();
+    for path in ["/jobs/a.spork", "/jobs/b.spork", "/jobs/c.spork"] {
+        h.state_mut().run(
+            &ctx,
+            &Invocation::with("file.open_recent", json!({ "path": path })),
+        );
+    }
+    h.run_steps(8);
+    assert_eq!(
+        recent(&h),
+        ["/jobs/c.spork", "/jobs/b.spork", "/jobs/a.spork"],
+        "none of them overwrites another"
+    );
+}
+
+#[test]
+fn nothing_runs_behind_a_question() {
+    let (mut h, probe) = with_docs(&[named("Booklet", Some("/jobs/booklet.spork"), true)]);
+    let new_jobs = |probe: &Probe| {
+        probe
+            .requests()
+            .iter()
+            .filter(|r| matches!(r, Request::New { .. }))
+            .count()
+    };
+    // Without a question the shortcut makes a new job.
+    probe.clear();
+    h.key_press_modifiers(ctrl(), egui::Key::N);
+    h.run_steps(4);
+    assert_eq!(new_jobs(&probe), 1, "the shortcut works");
+    // With the question open it does not.
+    with(&mut h, "file.close", json!({"doc": 1}));
+    h.get_by_label_contains("has changes that are not saved");
+    probe.clear();
+    h.key_press_modifiers(ctrl(), egui::Key::N);
+    h.run_steps(4);
+    assert_eq!(new_jobs(&probe), 0, "the shortcut waits for the answer");
+    plain(&mut h, "file.new");
+    assert_eq!(new_jobs(&probe), 0, "so does a command");
 }

@@ -12,7 +12,9 @@ use std::sync::mpsc::{self, Receiver, Sender};
 
 use egui::{Context, ViewportCommand, ViewportId};
 use spork_model::Severity;
-use spork_session::{DocId, RECENT_FILES, Request, Response, RpcError, Slice, SliceData, TaskSpec};
+use spork_session::{
+    DocId, RECENT_FILES, Request, Response, RpcError, Settings, Slice, SliceData, TaskSpec,
+};
 
 use super::{Kind, Shell};
 use crate::shell::files::{
@@ -47,7 +49,14 @@ enum Tag {
 struct Flow {
     then: After,
     save: VecDeque<DocId>,
-    close: Vec<DocId>,
+    /// The jobs to let go once the saves are done, and whether their changes are given up. A
+    /// saved job is closed without giving anything up: what came in after its save is asked
+    /// about again.
+    close: Vec<(DocId, bool)>,
+    /// The closes that were sent and are not answered yet.
+    closing: Vec<DocId>,
+    /// The jobs that were closed with changes in them.
+    refused: Vec<DocId>,
     /// A step is under way (a request or a dialog); the next one waits for its answer.
     waiting: bool,
 }
@@ -55,7 +64,7 @@ struct Flow {
 /// What the file commands keep between two frames.
 pub(super) struct FileState {
     picker: Box<dyn Picker>,
-    prompt: Option<Prompt>,
+    pub(super) prompt: Option<Prompt>,
     /// The question is new in this frame (it takes the keyboard focus).
     prompt_fresh: bool,
     flow: Option<Flow>,
@@ -407,11 +416,19 @@ impl Shell {
     }
 
     /// Starts the chain of a question that was answered with "save" or "don't save".
-    fn start_flow(&mut self, ctx: &Context, then: After, save: Vec<DocId>, close: Vec<DocId>) {
+    fn start_flow(
+        &mut self,
+        ctx: &Context,
+        then: After,
+        save: Vec<DocId>,
+        close: Vec<(DocId, bool)>,
+    ) {
         self.files.flow = Some(Flow {
             then,
             save: save.into(),
             close,
+            closing: Vec::new(),
+            refused: Vec::new(),
             waiting: false,
         });
         self.advance(ctx);
@@ -441,15 +458,54 @@ impl Shell {
             }
             return;
         }
+        // The saves are done: let the jobs go. The program leaves only when the session has
+        // answered every close, so that nothing is lost to a change that came in meanwhile.
+        flow.waiting = true;
+        let close = std::mem::take(&mut flow.close);
+        flow.closing = close.iter().map(|(doc, _)| *doc).collect();
+        for (doc, discard) in close {
+            self.send_close(doc, discard);
+        }
+        self.finish_closing();
+    }
+
+    /// Ends the chain once every close it sent is answered: the program leaves, unless a job
+    /// still had changes; those are asked about again.
+    fn finish_closing(&mut self) {
+        let Some(flow) = self.files.flow.as_ref() else {
+            return;
+        };
+        if !flow.closing.is_empty() {
+            return;
+        }
         let Some(flow) = self.files.flow.take() else {
             return;
         };
-        for doc in flow.close {
-            self.send_close(doc, true);
+        if flow.refused.is_empty() {
+            if flow.then == After::Quit {
+                self.quit = true;
+            }
+            return;
         }
-        if flow.then == After::Quit {
-            self.quit = true;
-        }
+        let items: Vec<Unsaved> = flow
+            .refused
+            .iter()
+            .map(|doc| Unsaved {
+                doc: *doc,
+                name: self
+                    .connection
+                    .state()
+                    .documents
+                    .iter()
+                    .find(|d| d.doc == *doc)
+                    .map_or_else(String::new, |d| d.name.clone()),
+                save: true,
+            })
+            .collect();
+        self.open_prompt(Prompt::Unsaved {
+            items,
+            then: flow.then,
+        });
     }
 
     fn save_file_as_in_flow(&mut self, ctx: &Context, doc: DocId) {
@@ -617,20 +673,41 @@ impl Shell {
                 self.abort_flow();
                 self.connection.state_mut().report(error);
             }
-            (Tag::Close { doc }, Err(error)) => {
-                if error.code == "unsaved" {
-                    let item = self.unsaved().into_iter().find(|u| u.doc == doc);
-                    if let Some(item) = item {
-                        self.open_prompt(Prompt::Unsaved {
-                            items: vec![item],
-                            then: After::Close,
-                        });
-                    }
-                } else {
-                    self.connection.state_mut().report(error);
+            (Tag::Close { doc }, result) => self.on_closed(doc, result),
+            (Tag::Open { .. }, Ok(_)) => {}
+        }
+    }
+
+    /// The answer to a close. A job that still has changes is asked about again; for a job of a
+    /// chain that happens once all its answers are in.
+    fn on_closed(&mut self, doc: DocId, result: Result<Response, RpcError>) {
+        let in_chain = self
+            .files
+            .flow
+            .as_ref()
+            .is_some_and(|flow| flow.closing.contains(&doc));
+        let refused = result.as_ref().err().is_some_and(|e| e.code == "unsaved");
+        if let Err(error) = result
+            && !refused
+        {
+            self.connection.state_mut().report(error);
+        }
+        if in_chain {
+            if let Some(flow) = self.files.flow.as_mut() {
+                flow.closing.retain(|d| *d != doc);
+                if refused {
+                    flow.refused.push(doc);
                 }
             }
-            (Tag::Close { .. } | Tag::Open { .. }, Ok(_)) => {}
+            self.finish_closing();
+        } else if refused {
+            let item = self.unsaved().into_iter().find(|u| u.doc == doc);
+            if let Some(item) = item {
+                self.open_prompt(Prompt::Unsaved {
+                    items: vec![item],
+                    then: After::Close,
+                });
+            }
         }
     }
 
@@ -662,11 +739,11 @@ impl Shell {
         match (prompt, reply) {
             (Prompt::Unsaved { items, then }, Reply::Save) => {
                 let save = items.iter().filter(|i| i.save).map(|i| i.doc).collect();
-                let close = self.close_list(then, &items);
+                let close = self.close_list(then, &items, false);
                 self.start_flow(ctx, then, save, close);
             }
             (Prompt::Unsaved { items, then }, Reply::Discard) => {
-                let close = self.close_list(then, &items);
+                let close = self.close_list(then, &items, true);
                 self.start_flow(ctx, then, Vec::new(), close);
             }
             (Prompt::Locked { path, .. }, Reply::ReadOnly) => {
@@ -686,19 +763,23 @@ impl Shell {
         }
     }
 
-    /// The documents a closed question lets go: those of the question, or every document when
-    /// the program is left.
-    fn close_list(&self, then: After, items: &[Unsaved]) -> Vec<DocId> {
-        match then {
-            After::Close => items.iter().map(|i| i.doc).collect(),
-            After::Quit => self
-                .connection
-                .state()
-                .documents
-                .iter()
-                .map(|d| d.doc)
-                .collect(),
+    /// The documents a closed question lets go, and whether their changes are given up: those
+    /// of the question, or every document when the program is left. Changes are given up only
+    /// for a job the user chose not to save (all of them with "don't save"); a job that was
+    /// saved or had nothing to save is closed as it is.
+    fn close_list(&self, then: After, items: &[Unsaved], discard_all: bool) -> Vec<(DocId, bool)> {
+        let mut list: Vec<(DocId, bool)> = items
+            .iter()
+            .map(|item| (item.doc, discard_all || !item.save))
+            .collect();
+        if then == After::Quit {
+            for d in &self.connection.state().documents {
+                if !list.iter().any(|(doc, _)| *doc == d.doc) {
+                    list.push((d.doc, false));
+                }
+            }
         }
+        list
     }
 
     // --- recent files ---------------------------------------------------------------------
@@ -709,6 +790,13 @@ impl Shell {
         settings.recent_files.retain(|p| *p != path);
         settings.recent_files.insert(0, path);
         settings.recent_files.truncate(RECENT_FILES);
+        self.send_recent(settings);
+    }
+
+    /// Sends the settings with the new list and takes the list over at once, so that a second
+    /// change in the same frame builds on it and not on the settings from before.
+    fn send_recent(&mut self, settings: Settings) {
+        self.connection.state_mut().settings.recent_files = settings.recent_files.clone();
         self.connection.send(Request::SetSettings {
             settings: Box::new(settings),
         });
@@ -719,9 +807,7 @@ impl Shell {
         let before = settings.recent_files.len();
         settings.recent_files.retain(|p| p != path);
         if settings.recent_files.len() != before {
-            self.connection.send(Request::SetSettings {
-                settings: Box::new(settings),
-            });
+            self.send_recent(settings);
         }
     }
 }
