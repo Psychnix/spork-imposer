@@ -246,6 +246,31 @@ pub(super) fn asked(asks: canvas::Asks, out: &mut Vec<Out>) {
     out.extend(asks.assets.into_iter().map(Out::Asset));
 }
 
+/// Whether `item` changes a job, starts or stops work or opens something outside of the window:
+/// what waits while a question is open. What only changes the view (the options of a tool,
+/// flags, workspaces, settings pages) goes on.
+fn waits_for_answer(item: &Out) -> bool {
+    matches!(
+        item,
+        Out::Run(_)
+            | Out::Request(_)
+            | Out::Tracked(_)
+            | Out::Chain(_)
+            | Out::Task(_)
+            | Out::NewDocument { .. }
+            | Out::FinishQuickstart(_)
+            | Out::Asset(_)
+            | Out::Search(_)
+            | Out::Activate(_)
+            | Out::Cancel(_)
+            | Out::Retry(_)
+            | Out::Open(_)
+            | Out::Reveal(_)
+            | Out::SetSettings(_)
+            | Out::SetKeymap { .. }
+    )
+}
+
 impl NativeBar {
     /// Hands `menus` over when they differ from the ones handed over last. `true` then.
     fn publish(&mut self, menus: Native) -> bool {
@@ -1224,6 +1249,13 @@ impl Shell {
     }
 
     fn apply(&mut self, ctx: &Context, item: Out, facts: &Facts) {
+        // The question is drawn after the rest of the window, and what a click put into the
+        // queue of the frame before the veil took the clicks (or what a toast or a pop-up above
+        // the veil asks for) is still on its way: nothing that changes a job or starts work runs
+        // while a question or a dialog of the system is open.
+        if self.files.modal() && waits_for_answer(&item) {
+            return;
+        }
         match item {
             Out::Run(call) => self.run_with(ctx, &call, facts),
             Out::Request(request) => {

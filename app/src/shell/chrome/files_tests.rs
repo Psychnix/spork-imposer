@@ -847,6 +847,46 @@ fn nothing_runs_behind_a_system_dialog() {
 }
 
 #[test]
+fn what_the_window_asks_for_does_not_run_behind_a_question() {
+    // The question is drawn after the rest of the window, and a click that was made before
+    // the veil took the clicks has already put its work into the queue of the frame: none of
+    // it may change a job or start work while the question is open.
+    let (mut h, probe) = with_docs(&[named("Booklet", Some("/jobs/booklet.spork"), true)]);
+    plain(&mut h, "file.quit");
+    assert!(h.state().files.asking(), "the question is open");
+    probe.clear();
+    let ctx = h.ctx.clone();
+    let facts = h.state().facts(&ctx);
+    let export = TaskSpec::Export {
+        doc: DocId(1),
+        profile: None,
+        dir: None,
+    };
+    let behind = [
+        Out::Request(Box::new(Request::Save {
+            doc: DocId(1),
+            force: false,
+        })),
+        Out::Task(Box::new(export.clone())),
+        Out::Chain(vec![Request::Save {
+            doc: DocId(1),
+            force: false,
+        }]),
+        Out::NewDocument { files: Vec::new() },
+    ];
+    for item in behind {
+        h.state_mut().apply(&ctx, item, &facts);
+    }
+    h.run_steps(3);
+    assert!(
+        probe.requests().is_empty(),
+        "nothing is sent while the question is open: {:?}",
+        probe.requests()
+    );
+    assert!(h.state().files.asking(), "the question is still open");
+}
+
+#[test]
 fn the_export_asks_the_session_for_the_checks() {
     // The app has not taken the findings in (an edit was just made, or they are on their way):
     // the session knows them, and the export waits for its answer.
