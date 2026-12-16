@@ -1895,3 +1895,26 @@ fn the_pool_of_a_big_job_stays_wanted_in_full_while_a_slot_is_selected() {
     });
     assert!(asked, "the second chunk of the pool is not asked for");
 }
+
+#[test]
+fn an_invalid_input_stays_with_the_slot_it_was_made_in() {
+    let (mut h, probe) = on_a_slot(recording_with_layouts("manual-free"), 0);
+    type_into(&mut h, "Rotation (°)", "abc");
+    let shown = |h: &Harness<'static, Shell>| h.get_by_label("Rotation (°)").value();
+    assert_eq!(shown(&h).as_deref(), Some("abc"), "the draft shows");
+    let next = menu_tests::slot_item(&h, 1);
+    select(&mut h, &probe, vec![next]);
+    assert_ne!(
+        shown(&h).as_deref(),
+        Some("abc"),
+        "the draft of the first slot shows in the second"
+    );
+    probe.clear();
+    type_into(&mut h, "Rotation (°)", "30");
+    let sent = dispatched(&probe);
+    let [(Command::SetProperty { path, value }, _)] = sent.as_slice() else {
+        panic!("one change expected: {sent:?}");
+    };
+    assert_eq!(path.pointer, "/generator/slots/1");
+    assert_eq!(value["rotation"], json!(30.0));
+}

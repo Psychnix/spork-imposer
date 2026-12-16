@@ -96,6 +96,20 @@ struct Target {
     at: String,
 }
 
+impl Target {
+    /// What tells the object apart from the others that share its path: the place inside the
+    /// layout for a slot of a free montage, the slot for a manual change. Drafts and messages of
+    /// a field belong to this and not to the layout.
+    fn scope(&self) -> String {
+        if !self.at.is_empty() {
+            return self.at.clone();
+        }
+        self.json
+            .pointer("/override/slot")
+            .map_or_else(String::new, |slot| format!("/override/{slot}"))
+    }
+}
+
 /// The command that writes one value: a property, with the whole slot of a free montage when
 /// the object lies inside another one, and the manual change of a slot for those of the other
 /// generators. `None` when the value does not make a change.
@@ -1301,9 +1315,10 @@ impl<'a> Panel<'a> {
         } else {
             Source::None
         };
+        let scope = first.scope();
         let key = PropertyPath {
             target: first.path.clone(),
-            pointer: field.pointer.to_owned(),
+            pointer: format!("{scope}{}", field.pointer),
         };
         let message = self.local.errors.get(&key).map(Message::error).or_else(|| {
             found
@@ -1315,7 +1330,7 @@ impl<'a> Panel<'a> {
                 })
                 .map(|issue| self.message_of(issue))
         });
-        let salt = format!("{}-{:?}-{}", self.doc.0, first.path, field.pointer);
+        let salt = format!("{}-{:?}-{scope}{}", self.doc.0, first.path, field.pointer);
         let one = One {
             entity,
             field,
