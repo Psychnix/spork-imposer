@@ -933,3 +933,26 @@ fn a_name_that_gets_its_extension_is_saved_when_no_such_file_exists() {
         )]
     );
 }
+
+fn read_only_job(name: &str, path: &str) -> Value {
+    let mut job = numbered(1, name, Some(path), true);
+    job["read_only"] = json!(true);
+    job
+}
+
+#[test]
+fn a_read_only_job_with_changes_is_saved_under_a_new_name_when_closed() {
+    // A job of an older format opened read-only counts as changed (it was migrated), and the
+    // session refuses to write it in place.
+    let (mut h, probe) = with_docs(&[read_only_job("Old", "/jobs/old.spork")]);
+    probe.clear();
+    answer_dialog(&h, Some("/jobs/copy.spork"));
+    with(&mut h, "file.close", json!({"doc": 1}));
+    click(&mut h, Role::Button, "Save");
+    assert!(saves(&probe).is_empty(), "no write in place");
+    assert_eq!(
+        saves_as(&probe),
+        [(DocId(1), "/jobs/copy.spork".to_owned())]
+    );
+    assert_eq!(closes(&probe), [(DocId(1), false)]);
+}

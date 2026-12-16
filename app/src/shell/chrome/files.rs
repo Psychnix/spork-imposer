@@ -342,18 +342,22 @@ impl Shell {
 
     // --- save -----------------------------------------------------------------------------
 
-    /// `file.save`: a document without a file goes to "save as".
+    /// Whether the job can be written to its own file: it has one and may change it. A job that
+    /// was opened read-only (the lock is held elsewhere) only goes to a file of its own.
+    fn saves_in_place(&self, doc: DocId) -> bool {
+        self.connection
+            .state()
+            .documents
+            .iter()
+            .any(|d| d.doc == doc && d.path.is_some() && !d.read_only)
+    }
+
+    /// `file.save`: a document without a file, or one that is read-only, goes to "save as".
     pub(super) fn save_file(&mut self, ctx: &Context, doc: DocId) {
         if self.busy_with_files() {
             return;
         }
-        let has_path = self
-            .connection
-            .state()
-            .documents
-            .iter()
-            .any(|d| d.doc == doc && d.path.is_some());
-        if has_path {
+        if self.saves_in_place(doc) {
             self.send_save(doc, false);
         } else {
             self.save_file_as(ctx, doc);
@@ -508,16 +512,11 @@ impl Shell {
         }
         if let Some(&doc) = flow.save.front() {
             flow.waiting = true;
-            let has_path = self
-                .connection
-                .state()
-                .documents
-                .iter()
-                .any(|d| d.doc == doc && d.path.is_some());
-            if has_path {
+            if self.saves_in_place(doc) {
                 self.send_save(doc, false);
             } else {
-                // Without a file the document goes to "save as"; the dialog answers later.
+                // Without a file of its own the document goes to "save as"; the dialog answers
+                // later.
                 self.save_file_as_in_flow(ctx, doc);
             }
             return;
