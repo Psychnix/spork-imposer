@@ -205,7 +205,7 @@ impl Shell {
     /// question that is open. Called once per frame.
     pub(super) fn follow_files(&mut self, ctx: &Context, t: &crate::design::Tokens) {
         for answer in self.files.picker.poll() {
-            self.on_picked(answer);
+            self.on_picked(ctx, answer);
         }
         while let Ok(done) = self.files.rx.try_recv() {
             self.on_done(ctx, done);
@@ -391,6 +391,21 @@ impl Shell {
             name: Some(file_for(&name)),
         };
         self.ask_dialog(ctx, ask);
+    }
+
+    /// Asks for the name again, with the one that would have been written: the dialog then asks
+    /// about overwriting that file.
+    fn ask_save_as_again(&mut self, ctx: &Context, doc: DocId, named: &Path) {
+        let ask = Ask {
+            purpose: Purpose::SaveAs(doc),
+            kind: crate::shell::files::Kind::SaveJob,
+            title: self.texts.get("ui-file-dialog-save-as"),
+            dir: named.parent().map(Path::to_path_buf),
+            name: named
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned()),
+        };
+        self.files.picker.ask(ctx, ask);
     }
 
     fn send_save_as(&mut self, doc: DocId, path: &Path) {
@@ -649,12 +664,21 @@ impl Shell {
 
     // --- answers --------------------------------------------------------------------------
 
-    fn on_picked(&mut self, answer: Answered) {
+    fn on_picked(&mut self, ctx: &Context, answer: Answered) {
         match (answer.purpose, answer.path) {
             (Purpose::Open, Some(path)) => {
                 self.open_path(&path.to_string_lossy(), false, false, false);
             }
-            (Purpose::SaveAs(doc), Some(path)) => self.send_save_as(doc, &path),
+            (Purpose::SaveAs(doc), Some(path)) => {
+                // The dialog asked about overwriting the file it was given; with `.spork` added
+                // another file may be meant. Then the dialog is asked again with that name.
+                let named = with_extension(&path);
+                if named != path && named.exists() {
+                    self.ask_save_as_again(ctx, doc, &named);
+                } else {
+                    self.send_save_as(doc, &path);
+                }
+            }
             (Purpose::Export(doc), Some(dir)) => {
                 self.connection.start_task(TaskSpec::Export {
                     doc,
@@ -760,7 +784,18 @@ impl Shell {
             }
             self.finish_closing();
         } else if refused {
-            let item = self.unsaved().into_iter().find(|u| u.doc == doc);
+            // The session knows the job has changes, whatever the list of jobs says yet.
+            let item = self
+                .connection
+                .state()
+                .documents
+                .iter()
+                .find(|d| d.doc == doc)
+                .map(|d| Unsaved {
+                    doc: d.doc,
+                    name: d.name.clone(),
+                    save: true,
+                });
             if let Some(item) = item {
                 self.open_prompt(Prompt::Unsaved {
                     items: vec![item],

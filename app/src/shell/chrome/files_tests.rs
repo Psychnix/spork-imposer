@@ -878,3 +878,58 @@ fn the_close_button_lets_the_session_say_whether_a_job_has_changes() {
     assert!(!h.state().files.quit_confirmed, "the window stays");
     h.get_by_label_contains("\"Booklet\" has changes that are not saved");
 }
+
+#[test]
+fn a_refused_close_is_asked_about_even_when_the_list_is_behind() {
+    // The list of jobs still says "no changes"; the session refuses the close all the same.
+    let (mut h, probe) = with_docs(&[named("Booklet", Some("/jobs/booklet.spork"), false)]);
+    probe.answer_file(Err(error("unsaved", None)));
+    probe.clear();
+    with(&mut h, "file.close", json!({"doc": 1}));
+    assert_eq!(closes(&probe), [(DocId(1), false)]);
+    h.get_by_label_contains("\"Booklet\" has changes that are not saved");
+}
+
+#[test]
+fn a_name_that_gets_its_extension_is_asked_about_again_when_that_file_exists() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let taken = dir.path().join("booklet.spork");
+    std::fs::write(&taken, b"another job").expect("a file");
+    let chosen = dir.path().join("booklet");
+    let (mut h, probe) = with_docs(&[named("Booklet", None, true)]);
+    probe.clear();
+    // The dialog approved "booklet", which is free; the file that would be written is not.
+    answer_dialog(&h, Some(&chosen.to_string_lossy()));
+    answer_dialog(&h, Some(&taken.to_string_lossy()));
+    plain(&mut h, "file.save_as");
+    let asked = dialogs(&h);
+    assert_eq!(asked.len(), 2, "the dialog is asked again");
+    assert_eq!(asked[1].name.as_deref(), Some("booklet.spork"));
+    assert_eq!(asked[1].dir.as_deref(), Some(dir.path()));
+    assert_eq!(
+        saves_as(&probe),
+        [(DocId(1), taken.to_string_lossy().into_owned())],
+        "only what the second answer approved is written"
+    );
+}
+
+#[test]
+fn a_name_that_gets_its_extension_is_saved_when_no_such_file_exists() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let chosen = dir.path().join("booklet");
+    let (mut h, probe) = with_docs(&[named("Booklet", None, true)]);
+    probe.clear();
+    answer_dialog(&h, Some(&chosen.to_string_lossy()));
+    plain(&mut h, "file.save_as");
+    assert_eq!(dialogs(&h).len(), 1);
+    assert_eq!(
+        saves_as(&probe),
+        [(
+            DocId(1),
+            dir.path()
+                .join("booklet.spork")
+                .to_string_lossy()
+                .into_owned()
+        )]
+    );
+}
