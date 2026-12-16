@@ -246,6 +246,31 @@ pub(super) fn asked(asks: canvas::Asks, out: &mut Vec<Out>) {
     out.extend(asks.assets.into_iter().map(Out::Asset));
 }
 
+/// Whether `item` changes a job, starts or stops work or opens something outside of the window:
+/// what waits while a question is open. What only changes the view (the options of a tool,
+/// flags, workspaces, settings pages) goes on.
+fn waits_for_answer(item: &Out) -> bool {
+    matches!(
+        item,
+        Out::Run(_)
+            | Out::Request(_)
+            | Out::Tracked(_)
+            | Out::Chain(_)
+            | Out::Task(_)
+            | Out::NewDocument { .. }
+            | Out::FinishQuickstart(_)
+            | Out::Asset(_)
+            | Out::Search(_)
+            | Out::Activate(_)
+            | Out::Cancel(_)
+            | Out::Retry(_)
+            | Out::Open(_)
+            | Out::Reveal(_)
+            | Out::SetSettings(_)
+            | Out::SetKeymap { .. }
+    )
+}
+
 impl NativeBar {
     /// Hands `menus` over when they differ from the ones handed over last. `true` then.
     fn publish(&mut self, menus: Native) -> bool {
@@ -463,6 +488,9 @@ pub struct Shell {
     settled: Option<(DocId, spork_session::Tool)>,
     title: String,
     quit: bool,
+    /// The system dialogs, the questions about unsaved changes and the chains of the file
+    /// commands.
+    files: files::FileState,
 }
 
 impl Shell {
@@ -527,6 +555,7 @@ impl Shell {
             settled: None,
             title: String::new(),
             quit: false,
+            files: files::FileState::new(),
         }
     }
 
@@ -796,6 +825,7 @@ impl Shell {
             self.areas.push(found);
         }
         self.overlays_ui(&ctx, &t, &facts, &mut out);
+        self.follow_files(&ctx, &t);
 
         for item in out {
             self.apply(&ctx, item, &facts);
@@ -810,6 +840,7 @@ impl Shell {
         }
         if self.quit {
             self.save_workspaces();
+            self.files.allow_close();
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             self.quit = false;
         }
@@ -1218,6 +1249,13 @@ impl Shell {
     }
 
     fn apply(&mut self, ctx: &Context, item: Out, facts: &Facts) {
+        // The question is drawn after the rest of the window, and what a click put into the
+        // queue of the frame before the veil took the clicks (or what a toast or a pop-up above
+        // the veil asks for) is still on its way: nothing that changes a job or starts work runs
+        // while a question or a dialog of the system is open.
+        if self.files.modal() && waits_for_answer(&item) {
+            return;
+        }
         match item {
             Out::Run(call) => self.run_with(ctx, &call, facts),
             Out::Request(request) => {
@@ -1505,6 +1543,13 @@ impl Shell {
     }
 
     fn run_with(&mut self, ctx: &Context, call: &Invocation, facts: &Facts) {
+        // A question about unsaved changes, a lock or a changed file is modal: nothing else
+        // runs, with the keyboard or the mouse, until it is answered.
+        // The same goes for a dialog of the system: it does not block the window, so the app
+        // itself keeps what runs behind it from running.
+        if self.files.modal() {
+            return;
+        }
         let entries = self.workspaces.entries(&self.texts);
         let state = self.connection.state();
         let view_ctx = Ctx {
@@ -1616,7 +1661,12 @@ impl Shell {
                 }
             }
             Effect::NewDocument => self.new_document(Vec::new()),
-            Effect::Quit => self.quit = true,
+            Effect::Quit => self.quit_request(ctx),
+            Effect::OpenFile(path) => self.open_job(ctx, path),
+            Effect::SaveFile(doc) => self.save_file(ctx, doc),
+            Effect::SaveFileAs(doc) => self.save_file_as(ctx, doc),
+            Effect::CloseFile(doc) => self.close_file(doc),
+            Effect::ExportFile(doc) => self.export_file(doc),
             Effect::OpenSettings(section) => {
                 let group = section
                     .and_then(settings::Group::parse)
@@ -2058,6 +2108,7 @@ fn draw(
 }
 
 mod assets;
+mod files;
 mod other_windows;
 pub use other_windows::Plan;
 #[cfg(test)]
@@ -2074,6 +2125,8 @@ mod dimension_tests;
 mod dock_tests;
 #[cfg(test)]
 mod drop_tests;
+#[cfg(test)]
+mod files_tests;
 #[cfg(test)]
 mod gesture_tests;
 #[cfg(test)]

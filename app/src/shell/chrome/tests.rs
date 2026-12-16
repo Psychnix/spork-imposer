@@ -426,7 +426,7 @@ fn the_search_field_opens_the_palette() {
 #[test]
 fn the_job_actions_follow_the_state_of_the_job() {
     let h = harness(booklet(Lang::En), wide());
-    // Nothing to undo in a fresh recording; export is not available yet.
+    // Nothing to undo in a fresh recording; the job can be exported.
     assert!(
         h.get_by_role_and_label(Role::Button, "Undo")
             .accesskit_node()
@@ -438,7 +438,7 @@ fn the_job_actions_follow_the_state_of_the_job() {
             .is_disabled()
     );
     let export = h.get_by_role_and_label(Role::Button, "Export");
-    assert!(export.accesskit_node().is_disabled());
+    assert!(!export.accesskit_node().is_disabled());
 }
 
 #[test]
@@ -691,9 +691,10 @@ fn the_shortcuts_of_the_keymap_work_in_the_shell() {
 #[test]
 fn a_refused_shortcut_says_why_in_a_toast() {
     let mut h = harness(nothing(Lang::En), wide());
-    // `file.export` is not available yet; the toast says so.
+    // `file.new_from_template` is not available yet; the toast says so.
     let ctx = h.ctx.clone();
-    h.state_mut().run(&ctx, &Invocation::new("file.export"));
+    h.state_mut()
+        .run(&ctx, &Invocation::new("file.new_from_template"));
     h.run_steps(3);
     let texts: Vec<_> = h
         .state()

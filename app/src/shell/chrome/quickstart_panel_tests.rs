@@ -119,8 +119,8 @@ fn with_no_document_the_start_page_asks_for_a_pdf_and_offers_new() {
     let open = buttons(&h, "Open…");
     assert!(!open.is_empty());
     assert!(
-        open.iter().all(|node| node.accesskit_node().is_disabled()),
-        "file.open waits for the dialog"
+        open.iter().all(|node| !node.accesskit_node().is_disabled()),
+        "file.open runs"
     );
 }
 
