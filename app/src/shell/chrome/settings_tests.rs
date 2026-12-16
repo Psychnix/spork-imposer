@@ -48,6 +48,9 @@ struct Tap {
     /// The document the session lists once `new` was asked for.
     fresh: Arc<Mutex<Option<spork_session::DocumentInfo>>>,
     made: Arc<AtomicBool>,
+    /// What the next `open`, `save`, `save_as` and `close` are answered with, in order; a
+    /// request that finds nothing here succeeds.
+    files: Arc<Mutex<VecDeque<Result<Response, spork_session::RpcError>>>>,
 }
 
 /// What a test keeps of the session after the shell took it.
@@ -61,9 +64,18 @@ pub(super) struct Probe {
     stale_dispatch: Arc<AtomicBool>,
     suggest: Arc<Mutex<Option<serde_json::Value>>>,
     fresh: Arc<Mutex<Option<spork_session::DocumentInfo>>>,
+    files: Arc<Mutex<VecDeque<Result<Response, spork_session::RpcError>>>>,
 }
 
 impl Probe {
+    /// The next request to open, save or close a job is answered with `result`.
+    pub(super) fn answer_file(&self, result: Result<Response, spork_session::RpcError>) {
+        self.files
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push_back(result);
+    }
+
     /// From now on the list of documents has `document` once a new one was asked for.
     pub(super) fn list_after_new(&self, document: &serde_json::Value) {
         *self.fresh.lock().unwrap_or_else(PoisonError::into_inner) =
@@ -232,7 +244,9 @@ impl Tap {
         let suggest = Arc::new(Mutex::new(None));
         let fresh = Arc::new(Mutex::new(None));
         let made = Arc::new(AtomicBool::new(false));
+        let files = Arc::new(Mutex::new(VecDeque::new()));
         let probe = Probe {
+            files: Arc::clone(&files),
             suggest: Arc::clone(&suggest),
             fresh: Arc::clone(&fresh),
             stale: Arc::clone(&stale),
@@ -267,6 +281,7 @@ impl Tap {
             suggest,
             fresh,
             made,
+            files,
         };
         (tap, probe)
     }
@@ -448,6 +463,40 @@ impl SessionClient for Tap {
                     id,
                     result: Ok(Response::Documents { documents }),
                 });
+                id
+            }
+            // What the file commands send: the answer a test queued, else success.
+            file @ (Request::Open { .. }
+            | Request::Save { .. }
+            | Request::SaveAs { .. }
+            | Request::Close { .. }) => {
+                let id = self.id();
+                let queued = self
+                    .files
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .pop_front();
+                let result = queued.unwrap_or_else(|| {
+                    Ok(match &file {
+                        Request::Open { read_only, .. } => Response::Opened {
+                            doc: DocId(2),
+                            revision: 1,
+                            migrated_from: None,
+                            read_only: *read_only,
+                            issues: Vec::new(),
+                        },
+                        Request::Save { .. } => Response::Saved {
+                            path: "/jobs/booklet.spork".into(),
+                            issues: Vec::new(),
+                        },
+                        Request::SaveAs { path, .. } => Response::Saved {
+                            path: path.clone(),
+                            issues: Vec::new(),
+                        },
+                        _ => Response::Closed,
+                    })
+                });
+                self.push(Message::Response { id, result });
                 id
             }
             // What a gesture sends: the session would do it; the tests read the log.

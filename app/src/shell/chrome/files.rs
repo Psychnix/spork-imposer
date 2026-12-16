@@ -1,0 +1,727 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The file commands of the shell (`docs/specs/ui/files.md` 2 to 4, `commands.md` 3): open,
+//! save, save as, close, quit and export. The session does the work; this module asks for the
+//! file or the folder with the system dialog, puts the questions of `files.rs` to the user, and
+//! remembers where a longer chain (save every document that is left, then close it, then leave)
+//! stands.
+
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, Sender};
+
+use egui::{Context, ViewportCommand, ViewportId};
+use spork_model::Severity;
+use spork_session::{DocId, RECENT_FILES, Request, Response, RpcError, Slice, SliceData, TaskSpec};
+
+use super::{Kind, Shell};
+use crate::shell::files::{
+    After, Answered, Ask, Picker, Prompt, Purpose, Reply, Unsaved, file_name, show_prompt,
+};
+
+/// The answer of a request the file commands sent.
+pub(super) struct Done {
+    tag: Tag,
+    result: Result<Response, RpcError>,
+}
+
+/// What a request was for.
+enum Tag {
+    /// Open `path`; `read_only` and `take_over` are what the request asked for.
+    Open {
+        path: String,
+        read_only: bool,
+        take_over: bool,
+        recent: bool,
+    },
+    /// Save the document (`forced`: overwrite a file that changed).
+    Save { doc: DocId, forced: bool },
+    /// Save the document to `path`.
+    SaveAs { doc: DocId, path: String },
+    /// Close the document.
+    Close { doc: DocId },
+}
+
+/// A chain of steps: save these documents, then close the documents, then maybe leave.
+#[derive(Debug)]
+struct Flow {
+    then: After,
+    save: VecDeque<DocId>,
+    close: Vec<DocId>,
+    /// A step is under way (a request or a dialog); the next one waits for its answer.
+    waiting: bool,
+}
+
+/// What the file commands keep between two frames.
+pub(super) struct FileState {
+    picker: Box<dyn Picker>,
+    prompt: Option<Prompt>,
+    /// The question is new in this frame (it takes the keyboard focus).
+    prompt_fresh: bool,
+    flow: Option<Flow>,
+    /// The window may close: the user answered the question or nothing is unsaved.
+    pub(super) quit_confirmed: bool,
+    tx: Sender<Done>,
+    rx: Receiver<Done>,
+    /// What a test feeds to the dialogs and reads from them.
+    #[cfg(test)]
+    pub(super) script: crate::shell::files::scripted::Handle,
+}
+
+impl std::fmt::Debug for FileState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FileState")
+            .field("prompt", &self.prompt)
+            .field("flow", &self.flow)
+            .field("quit_confirmed", &self.quit_confirmed)
+            .finish_non_exhaustive()
+    }
+}
+
+impl FileState {
+    #[cfg(not(test))]
+    pub(super) fn new() -> Self {
+        let (tx, rx) = mpsc::channel();
+        Self {
+            picker: Box::new(crate::shell::files::SystemPicker::new()),
+            prompt: None,
+            prompt_fresh: false,
+            flow: None,
+            quit_confirmed: false,
+            tx,
+            rx,
+        }
+    }
+
+    /// The tests never open a dialog of the system: their pickers answer from a script.
+    #[cfg(test)]
+    pub(super) fn new() -> Self {
+        let (tx, rx) = mpsc::channel();
+        let (picker, script) = crate::shell::files::scripted::Scripted::new();
+        Self {
+            picker: Box::new(picker),
+            prompt: None,
+            prompt_fresh: false,
+            flow: None,
+            quit_confirmed: false,
+            tx,
+            rx,
+            script,
+        }
+    }
+
+    /// The window may close now: the user answered, or nothing was unsaved.
+    pub(super) fn allow_close(&mut self) {
+        self.quit_confirmed = true;
+    }
+
+    /// Puts another picker in place of the dialogs of the system.
+    pub(super) fn set_picker(&mut self, picker: Box<dyn Picker>) {
+        self.picker = picker;
+    }
+}
+
+/// The name of a file for a job called `name`: no path separators, `.spork` at the end.
+fn file_for(name: &str) -> String {
+    let clean: String = name
+        .chars()
+        .map(|c| {
+            if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let clean = clean.trim();
+    let clean = if clean.is_empty() { "job" } else { clean };
+    format!("{clean}.spork")
+}
+
+/// `path` with `.spork` when it has no extension.
+fn with_extension(path: &Path) -> PathBuf {
+    if path.extension().is_some() {
+        path.to_path_buf()
+    } else {
+        path.with_extension("spork")
+    }
+}
+
+/// The file as the system names it, for comparing; the text itself when it cannot be resolved.
+fn canonical(path: &str) -> String {
+    std::fs::canonicalize(path).map_or_else(
+        |_| path.to_owned(),
+        |resolved| resolved.to_string_lossy().into_owned(),
+    )
+}
+
+impl Shell {
+    /// Puts the dialogs in place of the ones of the system (the tests do).
+    #[must_use]
+    pub fn with_picker(mut self, picker: Box<dyn Picker>) -> Self {
+        self.files.set_picker(picker);
+        self
+    }
+
+    /// The folder a dialog starts in: the one of the file of the document, else the one of the
+    /// file opened last.
+    fn start_dir(&self, doc: Option<DocId>) -> Option<PathBuf> {
+        let state = self.connection.state();
+        let own = doc
+            .and_then(|d| state.documents.iter().find(|i| i.doc == d))
+            .and_then(|i| i.path.clone());
+        let from = own.or_else(|| state.settings.recent_files.first().cloned())?;
+        Path::new(&from).parent().map(Path::to_path_buf)
+    }
+
+    fn ask_dialog(&mut self, ctx: &Context, ask: Ask) {
+        if self.files.picker.busy() {
+            return;
+        }
+        self.files.picker.ask(ctx, ask);
+    }
+
+    /// The answers of the dialogs, the answers of the session to the file requests, and the
+    /// question that is open. Called once per frame.
+    pub(super) fn follow_files(&mut self, ctx: &Context, t: &crate::design::Tokens) {
+        for answer in self.files.picker.poll() {
+            self.on_picked(answer);
+        }
+        while let Ok(done) = self.files.rx.try_recv() {
+            self.on_done(ctx, done);
+        }
+        self.guard_window_close(ctx);
+        if let Some(mut prompt) = self.files.prompt.take() {
+            let fresh = std::mem::take(&mut self.files.prompt_fresh);
+            match show_prompt(ctx, &self.texts, t, &mut prompt, fresh) {
+                Some(reply) => self.on_reply(ctx, prompt, reply),
+                None => self.files.prompt = Some(prompt),
+            }
+        }
+    }
+
+    /// The close button of the window asks the same as `file.quit`.
+    fn guard_window_close(&mut self, ctx: &Context) {
+        if ctx.viewport_id() != ViewportId::ROOT
+            || self.files.quit_confirmed
+            || !ctx.input(|i| i.viewport().close_requested())
+        {
+            return;
+        }
+        if self.unsaved().is_empty() {
+            return;
+        }
+        ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+        self.quit_request();
+    }
+
+    /// The documents with unsaved changes, in tab order.
+    fn unsaved(&self) -> Vec<Unsaved> {
+        self.connection
+            .state()
+            .documents
+            .iter()
+            .filter(|d| d.dirty)
+            .map(|d| Unsaved {
+                doc: d.doc,
+                name: d.name.clone(),
+                save: true,
+            })
+            .collect()
+    }
+
+    fn open_prompt(&mut self, prompt: Prompt) {
+        self.files.prompt = Some(prompt);
+        self.files.prompt_fresh = true;
+    }
+
+    fn busy_with_files(&self) -> bool {
+        self.files.flow.is_some() || self.files.prompt.is_some()
+    }
+
+    // --- open -----------------------------------------------------------------------------
+
+    /// `file.open` and `file.open_recent`.
+    pub(super) fn open_job(&mut self, ctx: &Context, path: Option<String>) {
+        if self.busy_with_files() {
+            return;
+        }
+        match path {
+            Some(path) => self.open_path(&path, false, false, true),
+            None => {
+                let ask = Ask {
+                    purpose: Purpose::Open,
+                    kind: crate::shell::files::Kind::OpenJob,
+                    title: self.texts.get("ui-file-dialog-open"),
+                    dir: self.start_dir(None),
+                    name: None,
+                };
+                self.ask_dialog(ctx, ask);
+            }
+        }
+    }
+
+    /// Opens `path`; a file that is open already only brings its tab forward.
+    fn open_path(&mut self, path: &str, read_only: bool, take_over: bool, recent: bool) {
+        let wanted = canonical(path);
+        let open = self
+            .connection
+            .state()
+            .documents
+            .iter()
+            .find(|d| d.path.as_deref().is_some_and(|p| canonical(p) == wanted))
+            .map(|d| d.doc);
+        if let Some(doc) = open {
+            if self.tab_order.contains(&doc) {
+                self.active = Some(doc);
+            }
+            return;
+        }
+        let tx = self.files.tx.clone();
+        let tag = Tag::Open {
+            path: path.to_owned(),
+            read_only,
+            take_over,
+            recent,
+        };
+        self.connection.request(
+            Request::Open {
+                path: path.to_owned(),
+                read_only,
+                take_over_lock: take_over,
+            },
+            move |_, result| {
+                let _ = tx.send(Done { tag, result });
+            },
+        );
+    }
+
+    // --- save -----------------------------------------------------------------------------
+
+    /// `file.save`: a document without a file goes to "save as".
+    pub(super) fn save_file(&mut self, ctx: &Context, doc: DocId) {
+        if self.busy_with_files() {
+            return;
+        }
+        let has_path = self
+            .connection
+            .state()
+            .documents
+            .iter()
+            .any(|d| d.doc == doc && d.path.is_some());
+        if has_path {
+            self.send_save(doc, false);
+        } else {
+            self.save_file_as(ctx, doc);
+        }
+    }
+
+    fn send_save(&mut self, doc: DocId, forced: bool) {
+        let tx = self.files.tx.clone();
+        self.connection
+            .request(Request::Save { doc, force: forced }, move |_, result| {
+                let _ = tx.send(Done {
+                    tag: Tag::Save { doc, forced },
+                    result,
+                });
+            });
+    }
+
+    /// `file.save_as`.
+    pub(super) fn save_file_as(&mut self, ctx: &Context, doc: DocId) {
+        if self.files.picker.busy() {
+            return;
+        }
+        let name = self
+            .connection
+            .state()
+            .documents
+            .iter()
+            .find(|d| d.doc == doc)
+            .map_or_else(String::new, |d| d.name.clone());
+        let ask = Ask {
+            purpose: Purpose::SaveAs(doc),
+            kind: crate::shell::files::Kind::SaveJob,
+            title: self.texts.get("ui-file-dialog-save-as"),
+            dir: self.start_dir(Some(doc)),
+            name: Some(file_for(&name)),
+        };
+        self.ask_dialog(ctx, ask);
+    }
+
+    fn send_save_as(&mut self, doc: DocId, path: &Path) {
+        let path = with_extension(path).to_string_lossy().into_owned();
+        let tx = self.files.tx.clone();
+        let tag = Tag::SaveAs {
+            doc,
+            path: path.clone(),
+        };
+        self.connection
+            .request(Request::SaveAs { doc, path }, move |_, result| {
+                let _ = tx.send(Done { tag, result });
+            });
+    }
+
+    // --- close and quit -------------------------------------------------------------------
+
+    /// `file.close`: with unsaved changes the app asks first.
+    pub(super) fn close_file(&mut self, doc: DocId) {
+        if self.busy_with_files() {
+            return;
+        }
+        let item = self.unsaved().into_iter().find(|u| u.doc == doc);
+        match item {
+            Some(item) => self.open_prompt(Prompt::Unsaved {
+                items: vec![item],
+                then: After::Close,
+            }),
+            None => self.send_close(doc, false),
+        }
+    }
+
+    fn send_close(&mut self, doc: DocId, discard: bool) {
+        let tx = self.files.tx.clone();
+        self.connection
+            .request(Request::Close { doc, discard }, move |_, result| {
+                let _ = tx.send(Done {
+                    tag: Tag::Close { doc },
+                    result,
+                });
+            });
+    }
+
+    /// `file.quit` and the close button of the window.
+    pub(super) fn quit_request(&mut self) {
+        if self.files.prompt.is_some() || self.files.flow.is_some() {
+            return;
+        }
+        let items = self.unsaved();
+        if items.is_empty() {
+            self.quit = true;
+        } else {
+            self.open_prompt(Prompt::Unsaved {
+                items,
+                then: After::Quit,
+            });
+        }
+    }
+
+    /// Starts the chain of a question that was answered with "save" or "don't save".
+    fn start_flow(&mut self, ctx: &Context, then: After, save: Vec<DocId>, close: Vec<DocId>) {
+        self.files.flow = Some(Flow {
+            then,
+            save: save.into(),
+            close,
+            waiting: false,
+        });
+        self.advance(ctx);
+    }
+
+    /// Takes the next step of the chain.
+    fn advance(&mut self, ctx: &Context) {
+        let Some(flow) = self.files.flow.as_mut() else {
+            return;
+        };
+        if flow.waiting {
+            return;
+        }
+        if let Some(&doc) = flow.save.front() {
+            flow.waiting = true;
+            let has_path = self
+                .connection
+                .state()
+                .documents
+                .iter()
+                .any(|d| d.doc == doc && d.path.is_some());
+            if has_path {
+                self.send_save(doc, false);
+            } else {
+                // Without a file the document goes to "save as"; the dialog answers later.
+                self.save_file_as_in_flow(ctx, doc);
+            }
+            return;
+        }
+        let Some(flow) = self.files.flow.take() else {
+            return;
+        };
+        for doc in flow.close {
+            self.send_close(doc, true);
+        }
+        if flow.then == After::Quit {
+            self.quit = true;
+        }
+    }
+
+    fn save_file_as_in_flow(&mut self, ctx: &Context, doc: DocId) {
+        let name = self
+            .connection
+            .state()
+            .documents
+            .iter()
+            .find(|d| d.doc == doc)
+            .map_or_else(String::new, |d| d.name.clone());
+        let ask = Ask {
+            purpose: Purpose::SaveAs(doc),
+            kind: crate::shell::files::Kind::SaveJob,
+            title: self.texts.get("ui-file-dialog-save-as"),
+            dir: self.start_dir(Some(doc)),
+            name: Some(file_for(&name)),
+        };
+        self.files.picker.ask(ctx, ask);
+    }
+
+    /// Gives the chain up: nothing is closed, the program stays.
+    fn abort_flow(&mut self) {
+        self.files.flow = None;
+    }
+
+    // --- export ---------------------------------------------------------------------------
+
+    /// How many errors the checks of the job name; 0 while they are not known.
+    fn error_count(&self, doc: DocId) -> usize {
+        let state = self.connection.state();
+        let slice = state
+            .store_of(doc)
+            .and_then(|store| store.get(&Slice::Issues))
+            .and_then(|entry| entry.data.as_ref());
+        match slice {
+            Some(SliceData::Issues { issues }) => issues
+                .iter()
+                .filter(|issue| issue.severity == Severity::Error)
+                .count(),
+            _ => 0,
+        }
+    }
+
+    /// `file.export`: nothing is written while the checks name errors; the files go next to the
+    /// job file, a job without a file asks for the folder.
+    pub(super) fn export_file(&mut self, ctx: &Context, doc: DocId) {
+        if self.busy_with_files() {
+            return;
+        }
+        let errors = self.error_count(doc);
+        if errors > 0 {
+            let count = errors.to_string();
+            let text = self
+                .texts
+                .fmt("ui-file-export-errors", &[("count", &count)]);
+            self.toasts.push(Kind::Error, text, None);
+            return;
+        }
+        let has_path = self
+            .connection
+            .state()
+            .documents
+            .iter()
+            .any(|d| d.doc == doc && d.path.is_some());
+        if has_path {
+            self.connection.start_task(TaskSpec::Export {
+                doc,
+                profile: None,
+                dir: None,
+            });
+        } else {
+            let ask = Ask {
+                purpose: Purpose::Export(doc),
+                kind: crate::shell::files::Kind::Folder,
+                title: self.texts.get("ui-file-dialog-export-folder"),
+                dir: self.start_dir(None),
+                name: None,
+            };
+            self.ask_dialog(ctx, ask);
+        }
+    }
+
+    // --- answers --------------------------------------------------------------------------
+
+    fn on_picked(&mut self, answer: Answered) {
+        match (answer.purpose, answer.path) {
+            (Purpose::Open, Some(path)) => {
+                self.open_path(&path.to_string_lossy(), false, false, false);
+            }
+            (Purpose::SaveAs(doc), Some(path)) => self.send_save_as(doc, &path),
+            (Purpose::Export(doc), Some(dir)) => {
+                self.connection.start_task(TaskSpec::Export {
+                    doc,
+                    profile: None,
+                    dir: Some(dir.to_string_lossy().into_owned()),
+                });
+            }
+            // A cancelled dialog ends what asked for it.
+            (Purpose::SaveAs(_), None) => self.abort_flow(),
+            (Purpose::Open | Purpose::Export(_), None) => {}
+        }
+    }
+
+    fn on_done(&mut self, ctx: &Context, done: Done) {
+        match (done.tag, done.result) {
+            (
+                Tag::Open {
+                    path,
+                    read_only,
+                    take_over,
+                    recent,
+                },
+                Err(error),
+            ) => {
+                if error.code == "locked" && !read_only && !take_over {
+                    self.open_prompt(Prompt::Locked {
+                        path,
+                        holder: error.holder,
+                    });
+                } else {
+                    if recent && error.code == "io" {
+                        self.forget_recent(&path);
+                    }
+                    self.connection.state_mut().report(error);
+                }
+            }
+            (Tag::Open { path, .. }, Ok(Response::Opened { migrated_from, .. })) => {
+                self.remember_recent(&path);
+                if let Some(version) = migrated_from {
+                    let text = self.texts.fmt(
+                        "ui-file-migrated",
+                        &[
+                            ("name", &file_name(&path)),
+                            ("version", &version.to_string()),
+                        ],
+                    );
+                    self.toasts.push(Kind::Info, text, None);
+                }
+            }
+            (Tag::Save { doc, forced }, Err(error)) => {
+                if error.code == "changed-on-disk" && !forced {
+                    let name = self
+                        .connection
+                        .state()
+                        .documents
+                        .iter()
+                        .find(|d| d.doc == doc)
+                        .map_or_else(String::new, |d| d.name.clone());
+                    self.open_prompt(Prompt::Changed { doc, name });
+                } else {
+                    self.abort_flow();
+                    self.connection.state_mut().report(error);
+                }
+            }
+            (Tag::Save { doc, .. }, Ok(response)) => {
+                self.warn_about_presets(&response);
+                self.saved(ctx, doc);
+            }
+            (Tag::SaveAs { doc, path }, Ok(response)) => {
+                self.warn_about_presets(&response);
+                self.remember_recent(&path);
+                self.saved(ctx, doc);
+            }
+            (Tag::SaveAs { .. }, Err(error)) => {
+                self.abort_flow();
+                self.connection.state_mut().report(error);
+            }
+            (Tag::Close { doc }, Err(error)) => {
+                if error.code == "unsaved" {
+                    let item = self.unsaved().into_iter().find(|u| u.doc == doc);
+                    if let Some(item) = item {
+                        self.open_prompt(Prompt::Unsaved {
+                            items: vec![item],
+                            then: After::Close,
+                        });
+                    }
+                } else {
+                    self.connection.state_mut().report(error);
+                }
+            }
+            (Tag::Close { .. } | Tag::Open { .. }, Ok(_)) => {}
+        }
+    }
+
+    /// A document of the chain is saved: the next one follows.
+    fn saved(&mut self, ctx: &Context, doc: DocId) {
+        if let Some(flow) = self.files.flow.as_mut()
+            && flow.save.front() == Some(&doc)
+        {
+            flow.save.pop_front();
+            flow.waiting = false;
+            self.advance(ctx);
+        }
+    }
+
+    /// The presets the file could not hold are told once, with the check that names them.
+    fn warn_about_presets(&mut self, response: &Response) {
+        let Response::Saved { issues, .. } = response else {
+            return;
+        };
+        if issues.is_empty() {
+            return;
+        }
+        let count = issues.len().to_string();
+        let text = self.texts.fmt("ui-file-save-issues", &[("count", &count)]);
+        self.toasts.push(Kind::Warning, text, None);
+    }
+
+    fn on_reply(&mut self, ctx: &Context, prompt: Prompt, reply: Reply) {
+        match (prompt, reply) {
+            (Prompt::Unsaved { items, then }, Reply::Save) => {
+                let save = items.iter().filter(|i| i.save).map(|i| i.doc).collect();
+                let close = self.close_list(then, &items);
+                self.start_flow(ctx, then, save, close);
+            }
+            (Prompt::Unsaved { items, then }, Reply::Discard) => {
+                let close = self.close_list(then, &items);
+                self.start_flow(ctx, then, Vec::new(), close);
+            }
+            (Prompt::Locked { path, .. }, Reply::ReadOnly) => {
+                self.open_path(&path, true, false, false);
+            }
+            (Prompt::Locked { path, holder }, Reply::AskTakeOver) => {
+                let user = holder.map_or_else(String::new, |h| h.user);
+                self.open_prompt(Prompt::TakeOver { path, user });
+            }
+            (Prompt::TakeOver { path, .. }, Reply::TakeOver) => {
+                self.open_path(&path, false, true, false);
+            }
+            (Prompt::Changed { doc, .. }, Reply::Overwrite) => self.send_save(doc, true),
+            (Prompt::Changed { doc, .. }, Reply::SaveAs) => self.save_file_as_in_flow(ctx, doc),
+            // Everything else ends the question: nothing is thrown away.
+            (_, _) => self.abort_flow(),
+        }
+    }
+
+    /// The documents a closed question lets go: those of the question, or every document when
+    /// the program is left.
+    fn close_list(&self, then: After, items: &[Unsaved]) -> Vec<DocId> {
+        match then {
+            After::Close => items.iter().map(|i| i.doc).collect(),
+            After::Quit => self
+                .connection
+                .state()
+                .documents
+                .iter()
+                .map(|d| d.doc)
+                .collect(),
+        }
+    }
+
+    // --- recent files ---------------------------------------------------------------------
+
+    fn remember_recent(&mut self, path: &str) {
+        let path = canonical(path);
+        let mut settings = self.connection.state().settings.clone();
+        settings.recent_files.retain(|p| *p != path);
+        settings.recent_files.insert(0, path);
+        settings.recent_files.truncate(RECENT_FILES);
+        self.connection.send(Request::SetSettings {
+            settings: Box::new(settings),
+        });
+    }
+
+    fn forget_recent(&mut self, path: &str) {
+        let mut settings = self.connection.state().settings.clone();
+        let before = settings.recent_files.len();
+        settings.recent_files.retain(|p| p != path);
+        if settings.recent_files.len() != before {
+            self.connection.send(Request::SetSettings {
+                settings: Box::new(settings),
+            });
+        }
+    }
+}

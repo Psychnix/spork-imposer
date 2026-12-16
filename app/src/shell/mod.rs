@@ -12,6 +12,7 @@
 pub mod areas;
 pub mod chrome;
 pub mod dirs;
+pub mod files;
 pub mod native_menu;
 pub mod reveal;
 pub mod rows;

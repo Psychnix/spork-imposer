@@ -375,17 +375,16 @@ fn a_job_dropped_on_the_sheet_is_opened_not_added() {
     h.run_steps(2);
     drop_files(&mut h, &["/jobs/other.spork"]);
     assert!(started(&probe).is_empty(), "not a source");
-    // `file.open` is not done yet, so the command says so; the drop is not lost silently.
-    let why = h.state().texts().get("cmd-why-not-yet");
-    assert!(
-        h.state()
-            .toasts()
-            .items()
-            .iter()
-            .any(|toast| toast.text.contains(&why)),
-        "{:?}",
-        h.state().toasts().items()
-    );
+    // The job is opened by the session, as `file.open` with this path does.
+    let opened: Vec<_> = probe
+        .requests()
+        .into_iter()
+        .filter_map(|request| match request {
+            Request::Open { path, .. } => Some(path),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(opened, ["/jobs/other.spork"]);
 }
 
 #[test]

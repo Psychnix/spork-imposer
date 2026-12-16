@@ -1,0 +1,540 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What the file commands need besides the session (`docs/specs/ui/files.md` 2 to 4): the system
+//! dialogs that ask for a file or a folder, and the questions the app puts to the user before it
+//! throws something away (unsaved changes, a job that is open elsewhere, a file that changed on
+//! disk).
+//!
+//! The dialogs run on a thread of their own and answer through a channel, so the frame is never
+//! blocked and the tests can put a script in their place ([`scripted`]).
+
+use std::future::Future;
+use std::path::PathBuf;
+use std::pin::pin;
+use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::task::{Context, Poll, Wake, Waker};
+use std::thread::{self, Thread};
+
+use egui::{Align2, Area, Color32, Frame, Key, Margin, Order, Sense, Stroke, Ui, Vec2};
+use spork_session::{DocId, LockInfo};
+
+use crate::design::Tokens;
+use crate::design::tokens::{radius, space};
+use crate::texts::Texts;
+
+/// What an answer of a dialog is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Purpose {
+    /// A job to open.
+    Open,
+    /// The file a document is saved to.
+    SaveAs(DocId),
+    /// The folder an export is written to.
+    Export(DocId),
+}
+
+/// The kind of dialog.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// Choose a job file to read.
+    OpenJob,
+    /// Choose a job file to write.
+    SaveJob,
+    /// Choose a folder.
+    Folder,
+}
+
+/// A question to the system dialog.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ask {
+    /// What the answer is for; it comes back with the answer.
+    pub purpose: Purpose,
+    /// File or folder.
+    pub kind: Kind,
+    /// The title of the dialog.
+    pub title: String,
+    /// The folder the dialog starts in.
+    pub dir: Option<PathBuf>,
+    /// The suggested file name (save dialogs).
+    pub name: Option<String>,
+}
+
+/// The answer of a dialog; `path` is `None` when the user cancelled.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Answered {
+    /// What it was asked for.
+    pub purpose: Purpose,
+    /// The file or folder.
+    pub path: Option<PathBuf>,
+}
+
+/// Something that shows the system dialogs.
+pub trait Picker: Send {
+    /// Starts a dialog. `ctx` is woken when the answer is there.
+    fn ask(&mut self, ctx: &egui::Context, ask: Ask);
+    /// The answers that came in since the last call.
+    fn poll(&mut self) -> Vec<Answered>;
+    /// Whether a dialog is open: a second one is not started then.
+    fn busy(&self) -> bool;
+}
+
+/// The dialogs of the operating system.
+pub struct SystemPicker {
+    tx: Sender<Answered>,
+    rx: Receiver<Answered>,
+    open: usize,
+}
+
+impl std::fmt::Debug for SystemPicker {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SystemPicker")
+            .field("open", &self.open)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Default for SystemPicker {
+    fn default() -> Self {
+        let (tx, rx) = mpsc::channel();
+        Self { tx, rx, open: 0 }
+    }
+}
+
+impl SystemPicker {
+    /// A picker with no dialog open.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+struct Unpark(Thread);
+
+impl Wake for Unpark {
+    fn wake(self: Arc<Self>) {
+        self.0.unpark();
+    }
+}
+
+/// Runs a future to its end on this thread.
+fn block_on<F: Future>(future: F) -> F::Output {
+    let waker = Waker::from(Arc::new(Unpark(thread::current())));
+    let mut cx = Context::from_waker(&waker);
+    let mut future = pin!(future);
+    loop {
+        match future.as_mut().poll(&mut cx) {
+            Poll::Ready(value) => return value,
+            Poll::Pending => thread::park(),
+        }
+    }
+}
+
+async fn show(ask: Ask) -> Option<PathBuf> {
+    let mut dialog = rfd::AsyncFileDialog::new().set_title(ask.title);
+    if let Some(dir) = ask.dir {
+        dialog = dialog.set_directory(dir);
+    }
+    if matches!(ask.kind, Kind::OpenJob | Kind::SaveJob) {
+        dialog = dialog.add_filter("Spork Imposer", &["spork"]);
+    }
+    if let Some(name) = ask.name {
+        dialog = dialog.set_file_name(name);
+    }
+    let handle = match ask.kind {
+        Kind::OpenJob => dialog.pick_file().await,
+        Kind::SaveJob => dialog.save_file().await,
+        Kind::Folder => dialog.pick_folder().await,
+    };
+    handle.map(|file| file.path().to_path_buf())
+}
+
+impl Picker for SystemPicker {
+    fn ask(&mut self, ctx: &egui::Context, ask: Ask) {
+        let tx = self.tx.clone();
+        let ctx = ctx.clone();
+        self.open += 1;
+        let purpose = ask.purpose;
+        let started = thread::Builder::new()
+            .name("system-dialog".to_owned())
+            .spawn(move || {
+                let path = block_on(show(ask));
+                // The shell may be gone by now; nobody is left to answer.
+                let _ = tx.send(Answered { purpose, path });
+                ctx.request_repaint();
+            });
+        if started.is_err() {
+            // No thread, no dialog: the same as a cancel.
+            self.open -= 1;
+            let _ = self.tx.send(Answered {
+                purpose,
+                path: None,
+            });
+        }
+    }
+
+    fn poll(&mut self) -> Vec<Answered> {
+        let answers: Vec<Answered> = self.rx.try_iter().collect();
+        self.open = self.open.saturating_sub(answers.len());
+        answers
+    }
+
+    fn busy(&self) -> bool {
+        self.open > 0
+    }
+}
+
+/// A picker that answers from a script, for the tests.
+#[cfg(test)]
+pub mod scripted {
+    use std::collections::VecDeque;
+    use std::path::PathBuf;
+    use std::sync::{Arc, Mutex, PoisonError};
+
+    use super::{Answered, Ask, Picker};
+
+    /// What the test sees and feeds.
+    #[derive(Clone, Debug, Default)]
+    pub struct Handle {
+        asked: Arc<Mutex<Vec<Ask>>>,
+        answers: Arc<Mutex<VecDeque<Option<PathBuf>>>>,
+    }
+
+    impl Handle {
+        /// The next dialog answers with `path` (`None`: the user cancels).
+        pub fn answer(&self, path: Option<&str>) {
+            self.answers
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push_back(path.map(PathBuf::from));
+        }
+
+        /// The dialogs that were started.
+        #[must_use]
+        pub fn asked(&self) -> Vec<Ask> {
+            self.asked
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone()
+        }
+    }
+
+    /// The picker the shell holds.
+    #[derive(Debug)]
+    pub struct Scripted {
+        handle: Handle,
+        ready: Vec<Answered>,
+    }
+
+    impl Scripted {
+        /// A picker and the handle of the test.
+        #[must_use]
+        pub fn new() -> (Self, Handle) {
+            let handle = Handle::default();
+            (
+                Self {
+                    handle: handle.clone(),
+                    ready: Vec::new(),
+                },
+                handle,
+            )
+        }
+    }
+
+    impl Picker for Scripted {
+        fn ask(&mut self, ctx: &egui::Context, ask: Ask) {
+            let path = self
+                .handle
+                .answers
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .pop_front()
+                .flatten();
+            self.ready.push(Answered {
+                purpose: ask.purpose,
+                path,
+            });
+            self.handle
+                .asked
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(ask);
+            ctx.request_repaint();
+        }
+
+        fn poll(&mut self) -> Vec<Answered> {
+            std::mem::take(&mut self.ready)
+        }
+
+        fn busy(&self) -> bool {
+            false
+        }
+    }
+}
+
+/// What happens to the documents once they are saved or given up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum After {
+    /// Close them.
+    Close,
+    /// Close them and leave the program.
+    Quit,
+}
+
+/// A document with unsaved changes, and whether to save it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unsaved {
+    /// The document.
+    pub doc: DocId,
+    /// Its name.
+    pub name: String,
+    /// Whether the changes are saved first.
+    pub save: bool,
+}
+
+/// A question to the user. It is modal (`docs/plan/07-ui-ux.md`: unsaved changes and destructive
+/// actions are the exceptions to the rule that nothing is).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Prompt {
+    /// Documents with unsaved changes are about to go.
+    Unsaved {
+        /// The documents.
+        items: Vec<Unsaved>,
+        /// What follows.
+        then: After,
+    },
+    /// The job is open elsewhere.
+    Locked {
+        /// The file.
+        path: String,
+        /// Who holds the lock; `None` when the lock file cannot be read.
+        holder: Option<LockInfo>,
+    },
+    /// The file was changed by another program since it was read.
+    Changed {
+        /// The document.
+        doc: DocId,
+        /// Its name.
+        name: String,
+    },
+    /// Taking a lock over can cost the other user their changes: the user must say yes.
+    TakeOver {
+        /// The file.
+        path: String,
+        /// The one who holds the lock, for the text.
+        user: String,
+    },
+}
+
+/// What the user chose.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reply {
+    /// Save, then go on.
+    Save,
+    /// Go on without saving.
+    Discard,
+    /// Do nothing.
+    Cancel,
+    /// Open the job read-only.
+    ReadOnly,
+    /// Ask whether to take the lock over.
+    AskTakeOver,
+    /// Take the lock over.
+    TakeOver,
+    /// Overwrite the file that changed.
+    Overwrite,
+    /// Save to another file.
+    SaveAs,
+}
+
+/// Shows the question in the middle of the window and returns what the user chose in this frame.
+/// `Esc` cancels; the first button has the keyboard focus when the question appears.
+pub fn show_prompt(
+    ctx: &egui::Context,
+    texts: &Texts,
+    t: &Tokens,
+    prompt: &mut Prompt,
+    fresh: bool,
+) -> Option<Reply> {
+    // A veil that takes the clicks, so nothing behind the question is operated.
+    Area::new(egui::Id::unique("ui-file-prompt-veil"))
+        .order(Order::Middle)
+        .fixed_pos(egui::Pos2::ZERO)
+        .show(ctx, |ui| {
+            let rect = ctx.content_rect();
+            ui.allocate_rect(rect, Sense::click_and_drag());
+            ui.painter()
+                .rect_filled(rect, 0.0, Color32::from_black_alpha(110));
+        });
+    let mut reply = None;
+    Area::new(egui::Id::unique("ui-file-prompt"))
+        .order(Order::Foreground)
+        .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+        .show(ctx, |ui| {
+            Frame::new()
+                .fill(t.surface_2)
+                .stroke(Stroke::new(1.0, t.border_strong))
+                .corner_radius(radius::CARD)
+                .inner_margin(Margin::same(space::S4 as i8))
+                .show(ui, |ui| {
+                    ui.set_width(380.0);
+                    reply = content(ui, texts, prompt, fresh);
+                });
+        });
+    if reply.is_none() && ctx.input(|i| i.key_pressed(Key::Escape)) {
+        reply = Some(Reply::Cancel);
+    }
+    reply
+}
+
+fn heading(ui: &mut Ui, text: String) {
+    ui.label(egui::RichText::new(text).strong().size(15.0));
+    ui.add_space(space::S2);
+}
+
+/// A button of the question; the first one of the row takes the keyboard focus when `fresh`.
+fn button(ui: &mut Ui, label: String, first: bool, fresh: bool) -> bool {
+    let response = ui.button(label);
+    if first && fresh {
+        response.request_focus();
+    }
+    response.clicked()
+}
+
+fn content(ui: &mut Ui, texts: &Texts, prompt: &mut Prompt, fresh: bool) -> Option<Reply> {
+    let mut reply = None;
+    match prompt {
+        Prompt::Unsaved { items, .. } => {
+            heading(ui, texts.get("ui-file-unsaved-title"));
+            if let [only] = items.as_slice() {
+                ui.label(texts.fmt("ui-file-unsaved-one", &[("name", &only.name)]));
+            } else {
+                ui.label(texts.get("ui-file-unsaved-many"));
+                ui.add_space(space::S1);
+                for item in items.iter_mut() {
+                    ui.checkbox(&mut item.save, item.name.clone());
+                }
+            }
+            ui.add_space(space::S3);
+            ui.horizontal(|ui| {
+                let save = texts.get("ui-file-unsaved-save");
+                if button(ui, save, true, fresh) {
+                    reply = Some(Reply::Save);
+                }
+                if button(ui, texts.get("ui-file-unsaved-discard"), false, fresh) {
+                    reply = Some(Reply::Discard);
+                }
+                if button(ui, texts.get("ui-file-cancel"), false, fresh) {
+                    reply = Some(Reply::Cancel);
+                }
+            });
+        }
+        Prompt::Locked { path, holder } => {
+            heading(ui, texts.get("ui-file-locked-title"));
+            let name = file_name(path);
+            match holder {
+                Some(info) => {
+                    ui.label(texts.fmt(
+                        "ui-file-locked-by",
+                        &[("name", &name), ("user", &info.user), ("host", &info.host)],
+                    ));
+                }
+                None => {
+                    ui.label(texts.fmt("ui-file-locked-unknown", &[("name", &name)]));
+                }
+            }
+            ui.add_space(space::S3);
+            ui.horizontal(|ui| {
+                if button(ui, texts.get("ui-file-locked-read-only"), true, fresh) {
+                    reply = Some(Reply::ReadOnly);
+                }
+                if button(ui, texts.get("ui-file-locked-take-over"), false, fresh) {
+                    reply = Some(Reply::AskTakeOver);
+                }
+                if button(ui, texts.get("ui-file-cancel"), false, fresh) {
+                    reply = Some(Reply::Cancel);
+                }
+            });
+        }
+        Prompt::TakeOver { user, .. } => {
+            heading(ui, texts.get("ui-file-take-over-title"));
+            ui.label(texts.fmt("ui-file-take-over-warning", &[("user", user)]));
+            ui.add_space(space::S3);
+            ui.horizontal(|ui| {
+                // The safe answer has the focus.
+                if button(ui, texts.get("ui-file-cancel"), true, fresh) {
+                    reply = Some(Reply::Cancel);
+                }
+                if button(ui, texts.get("ui-file-locked-take-over"), false, fresh) {
+                    reply = Some(Reply::TakeOver);
+                }
+            });
+        }
+        Prompt::Changed { name, .. } => {
+            heading(ui, texts.get("ui-file-changed-title"));
+            ui.label(texts.fmt("ui-file-changed-text", &[("name", name)]));
+            ui.add_space(space::S3);
+            ui.horizontal(|ui| {
+                if button(ui, texts.get("ui-file-changed-save-as"), true, fresh) {
+                    reply = Some(Reply::SaveAs);
+                }
+                if button(ui, texts.get("ui-file-changed-overwrite"), false, fresh) {
+                    reply = Some(Reply::Overwrite);
+                }
+                if button(ui, texts.get("ui-file-cancel"), false, fresh) {
+                    reply = Some(Reply::Cancel);
+                }
+            });
+        }
+    }
+    reply
+}
+
+/// The last component of `path`, for the texts.
+#[must_use]
+pub fn file_name(path: &str) -> String {
+    std::path::Path::new(path)
+        .file_name()
+        .map_or_else(|| path.to_owned(), |n| n.to_string_lossy().into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_future_that_is_ready_at_once_comes_back() {
+        assert_eq!(block_on(async { 7 }), 7);
+    }
+
+    #[test]
+    fn a_future_that_waits_for_another_thread_comes_back() {
+        let (tx, rx) = mpsc::channel();
+        let sender = thread::spawn(move || {
+            thread::sleep(std::time::Duration::from_millis(20));
+            tx.send(5).expect("the receiver is there");
+        });
+        // Poll a channel through a future that wakes itself: the loop must park and wake.
+        struct Ready(Receiver<i32>);
+        impl Future for Ready {
+            type Output = i32;
+            fn poll(self: std::pin::Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<i32> {
+                match self.0.try_recv() {
+                    Ok(value) => Poll::Ready(value),
+                    Err(_) => {
+                        cx.waker().wake_by_ref();
+                        Poll::Pending
+                    }
+                }
+            }
+        }
+        assert_eq!(block_on(Ready(rx)), 5);
+        sender.join().expect("the sender ends");
+    }
+
+    #[test]
+    fn the_name_of_a_file_is_its_last_component() {
+        assert_eq!(file_name("/a/b/job.spork"), "job.spork");
+        assert_eq!(file_name("job.spork"), "job.spork");
+    }
+}

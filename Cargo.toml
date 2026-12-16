@@ -58,6 +58,9 @@ minijinja = { version = "2", default-features = false, features = ["builtins", "
 tiff = "0.11"
 miniz_oxide = "0.8"
 harfrust = "0.15"
+# System file dialogs of the app (open, save, folder). Linux goes through the desktop portal
+# (no GTK), Windows and macOS use their own dialogs.
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal", "wayland"] }
 skrifa = "0.49"
 subsetter = "0.2"
 fontdb = { version = "0.24", default-features = false, features = ["std", "fs", "memmap"] }

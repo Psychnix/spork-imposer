@@ -85,6 +85,17 @@ pub enum Effect {
     },
     /// Make a new, empty document (`file.new`); the quick start takes it from there.
     NewDocument,
+    /// Open a job file (`file.open`, `file.open_recent`): the path, or the system dialog when
+    /// there is none.
+    OpenFile(Option<String>),
+    /// Save a document (`file.save`).
+    SaveFile(DocId),
+    /// Save a document to another file (`file.save_as`): asks with the system dialog.
+    SaveFileAs(DocId),
+    /// Close a document (`file.close`); with unsaved changes the app asks first.
+    CloseFile(DocId),
+    /// Write the output files of a document (`file.export`).
+    ExportFile(DocId),
     /// Close the window; at the end of the program the app ends. (Asking about unsaved changes
     /// comes with saving, M8.)
     Quit,
@@ -212,6 +223,12 @@ impl Refusal {
 /// code in step.
 pub const IMPLEMENTED: &[&str] = &[
     "file.new",
+    "file.open",
+    "file.open_recent",
+    "file.save",
+    "file.save_as",
+    "file.close",
+    "file.export",
     "edit.undo",
     "edit.redo",
     "edit.select_all",
@@ -408,6 +425,20 @@ fn build(id: &str, call: &Invocation, ctx: &Ctx<'_>) -> Result<Vec<Action>, Refu
         "file.settings" => effect(Effect::OpenSettings(None)),
         "file.quit" => effect(Effect::Quit),
         "file.new" => effect(Effect::NewDocument),
+        "file.open" | "file.open_recent" => {
+            effect(Effect::OpenFile(call.str_arg("path").map(str::to_owned)))
+        }
+        // The tab of a document closes it with the document named in the call.
+        "file.close" => {
+            let doc = call
+                .num_arg("doc")
+                .map(|n| DocId(n as u64))
+                .map_or_else(doc, Ok)?;
+            effect(Effect::CloseFile(doc))
+        }
+        "file.save" => effect(Effect::SaveFile(doc()?)),
+        "file.save_as" => effect(Effect::SaveFileAs(doc()?)),
+        "file.export" => effect(Effect::ExportFile(doc()?)),
         "edit.shortcuts" => effect(Effect::OpenSettings(Some("shortcuts"))),
         "window.workspace.manage" => effect(Effect::OpenSettings(Some("workspaces"))),
         "help.shortcuts" => effect(Effect::ShowShortcuts),
@@ -1290,8 +1321,8 @@ mod tests {
             assert!(registry::get(id).is_some(), "{id} is no command");
         }
         // The menu says the same: greyed with the reason "not yet".
-        let export = registry::get("file.export").unwrap();
-        assert_eq!(status(export, &facts), Err("cmd-why-not-yet"));
+        let pack = registry::get("file.pack").unwrap();
+        assert_eq!(status(pack, &facts), Err("cmd-why-not-yet"));
         let undo = registry::get("edit.undo").unwrap();
         assert_eq!(status(undo, &facts), Ok(()));
         assert_eq!(

@@ -1,0 +1,688 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Tests of the file commands (`docs/specs/ui/files.md` 2 to 4, `commands.md` 3): open, recent
+//! files, save, save as, close, quit and export. The dialogs of the system are replaced by a
+//! script, and the session answers what a test queued; the tests read what was sent.
+
+use egui::{Role, ViewportEvent, ViewportId};
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
+use serde_json::{Value, json};
+use spork_i18n::Lang;
+use spork_session::{LockInfo, Request, Response, RpcError, Settings, TaskSpec};
+
+use super::settings_tests::{Probe, click, rig, rig_on_docs};
+use super::tests::{booklet_recording, doc, recording};
+use super::*;
+use crate::shell::files::{Ask, Kind as DialogKind, Purpose};
+
+type Rig = (Harness<'static, Shell>, Probe);
+
+fn named(name: &str, path: Option<&str>, dirty: bool) -> Value {
+    numbered(1, name, path, dirty)
+}
+
+fn numbered(n: u64, name: &str, path: Option<&str>, dirty: bool) -> Value {
+    let mut d = doc(n, path, dirty, false);
+    d["name"] = json!(name);
+    d
+}
+
+fn with_docs(docs: &[Value]) -> Rig {
+    rig_on_docs(booklet_recording(), Lang::En, Settings::default(), docs)
+}
+
+fn run(h: &mut Harness<'static, Shell>, command: &Invocation) {
+    let ctx = h.ctx.clone();
+    h.state_mut().run(&ctx, command);
+    h.run_steps(6);
+}
+
+fn plain(h: &mut Harness<'static, Shell>, id: &str) {
+    run(h, &Invocation::new(id));
+}
+
+fn with(h: &mut Harness<'static, Shell>, id: &str, args: Value) {
+    run(h, &Invocation::with(id, args));
+}
+
+fn dialogs(h: &Harness<'static, Shell>) -> Vec<Ask> {
+    h.state().files.script.asked()
+}
+
+fn answer_dialog(h: &Harness<'static, Shell>, path: Option<&str>) {
+    h.state().files.script.answer(path);
+}
+
+fn error(code: &str, holder: Option<LockInfo>) -> RpcError {
+    RpcError {
+        code: code.into(),
+        message: code.into(),
+        holder,
+    }
+}
+
+fn opens(probe: &Probe) -> Vec<(String, bool, bool)> {
+    probe
+        .requests()
+        .into_iter()
+        .filter_map(|r| match r {
+            Request::Open {
+                path,
+                read_only,
+                take_over_lock,
+            } => Some((path, read_only, take_over_lock)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn saves(probe: &Probe) -> Vec<(DocId, bool)> {
+    probe
+        .requests()
+        .into_iter()
+        .filter_map(|r| match r {
+            Request::Save { doc, force } => Some((doc, force)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn saves_as(probe: &Probe) -> Vec<(DocId, String)> {
+    probe
+        .requests()
+        .into_iter()
+        .filter_map(|r| match r {
+            Request::SaveAs { doc, path } => Some((doc, path)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn closes(probe: &Probe) -> Vec<(DocId, bool)> {
+    probe
+        .requests()
+        .into_iter()
+        .filter_map(|r| match r {
+            Request::Close { doc, discard } => Some((doc, discard)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn exports(probe: &Probe) -> Vec<TaskSpec> {
+    probe
+        .requests()
+        .into_iter()
+        .filter_map(|r| match r {
+            Request::StartTask { task } if matches!(*task, TaskSpec::Export { .. }) => Some(*task),
+            _ => None,
+        })
+        .collect()
+}
+
+fn recent(h: &Harness<'static, Shell>) -> Vec<String> {
+    h.state().connection.state().settings.recent_files.clone()
+}
+
+fn holder() -> LockInfo {
+    LockInfo {
+        user: "anna".into(),
+        host: "press-room".into(),
+        pid: 4711,
+        since: 1_700_000_000,
+    }
+}
+
+fn toast_texts(h: &Harness<'static, Shell>) -> Vec<String> {
+    h.state()
+        .toasts()
+        .items()
+        .iter()
+        .map(|t| t.text.clone())
+        .collect()
+}
+
+// --- open ---------------------------------------------------------------------------------
+
+#[test]
+fn open_asks_for_the_file_and_the_session_opens_it() {
+    let (mut h, probe) = rig(Lang::En, Settings::default(), false);
+    probe.clear();
+    answer_dialog(&h, Some("/jobs/new.spork"));
+    plain(&mut h, "file.open");
+    let asked = dialogs(&h);
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].purpose, Purpose::Open);
+    assert_eq!(asked[0].kind, DialogKind::OpenJob);
+    assert_eq!(
+        opens(&probe),
+        [("/jobs/new.spork".to_owned(), false, false)]
+    );
+    assert_eq!(recent(&h), ["/jobs/new.spork"], "the file is remembered");
+}
+
+#[test]
+fn a_cancelled_dialog_opens_nothing() {
+    let (mut h, probe) = rig(Lang::En, Settings::default(), false);
+    probe.clear();
+    answer_dialog(&h, None);
+    plain(&mut h, "file.open");
+    assert_eq!(dialogs(&h).len(), 1);
+    assert!(opens(&probe).is_empty());
+    assert!(recent(&h).is_empty());
+}
+
+#[test]
+fn the_recent_list_keeps_the_newest_first_and_at_most_twenty() {
+    let listed: Vec<String> = (0..20).map(|n| format!("/jobs/old-{n}.spork")).collect();
+    let settings = Settings {
+        recent_files: listed,
+        ..Settings::default()
+    };
+    let (mut h, probe) = rig_on_docs(booklet_recording(), Lang::En, settings, &[]);
+    probe.clear();
+    with(
+        &mut h,
+        "file.open_recent",
+        json!({"path": "/jobs/old-7.spork"}),
+    );
+    let list = recent(&h);
+    assert_eq!(list.len(), 20);
+    assert_eq!(list[0], "/jobs/old-7.spork", "moved to the front");
+    assert_eq!(
+        list.iter().filter(|p| *p == "/jobs/old-7.spork").count(),
+        1,
+        "once"
+    );
+    with(
+        &mut h,
+        "file.open_recent",
+        json!({"path": "/jobs/brand-new.spork"}),
+    );
+    let list = recent(&h);
+    assert_eq!(list.len(), 20, "the oldest one falls off");
+    assert_eq!(list[0], "/jobs/brand-new.spork");
+    assert!(!list.contains(&"/jobs/old-19.spork".to_owned()));
+}
+
+#[test]
+fn a_job_that_is_open_only_brings_its_tab_forward() {
+    let docs = [
+        numbered(1, "First", Some("/jobs/a.spork"), false),
+        numbered(2, "Second", Some("/jobs/b.spork"), false),
+    ];
+    let (mut h, probe) = with_docs(&docs);
+    h.state_mut().active = Some(DocId(2));
+    probe.clear();
+    with(&mut h, "file.open_recent", json!({"path": "/jobs/a.spork"}));
+    assert!(opens(&probe).is_empty(), "no second copy");
+    assert_eq!(h.state().active, Some(DocId(1)));
+}
+
+#[test]
+fn a_file_that_is_gone_leaves_the_recent_list() {
+    let settings = Settings {
+        recent_files: vec!["/jobs/gone.spork".into(), "/jobs/here.spork".into()],
+        ..Settings::default()
+    };
+    let (mut h, probe) = rig_on_docs(booklet_recording(), Lang::En, settings, &[]);
+    probe.answer_file(Err(error("io", None)));
+    with(
+        &mut h,
+        "file.open_recent",
+        json!({"path": "/jobs/gone.spork"}),
+    );
+    assert_eq!(recent(&h), ["/jobs/here.spork"]);
+    assert!(!toast_texts(&h).is_empty(), "the failure is told");
+}
+
+#[test]
+fn a_job_in_use_asks_what_to_do_and_opens_read_only() {
+    let (mut h, probe) = rig(Lang::En, Settings::default(), false);
+    probe.answer_file(Err(error("locked", Some(holder()))));
+    with(&mut h, "file.open_recent", json!({"path": "/jobs/x.spork"}));
+    h.get_by_label_contains("is open for anna on press-room");
+    probe.clear();
+    click(&mut h, Role::Button, "Open read-only");
+    assert_eq!(opens(&probe), [("/jobs/x.spork".to_owned(), true, false)]);
+    assert!(h.query_by_label_contains("is open for anna").is_none());
+}
+
+#[test]
+fn taking_a_job_over_asks_twice() {
+    let (mut h, probe) = rig(Lang::En, Settings::default(), false);
+    probe.answer_file(Err(error("locked", Some(holder()))));
+    with(&mut h, "file.open_recent", json!({"path": "/jobs/x.spork"}));
+    probe.clear();
+    click(&mut h, Role::Button, "Take over");
+    assert!(opens(&probe).is_empty(), "not yet: the second question");
+    h.get_by_label_contains("anna may lose changes");
+    click(&mut h, Role::Button, "Take over");
+    assert_eq!(opens(&probe), [("/jobs/x.spork".to_owned(), false, true)]);
+}
+
+#[test]
+fn cancelling_the_question_about_a_locked_job_opens_nothing() {
+    let (mut h, probe) = rig(Lang::En, Settings::default(), false);
+    probe.answer_file(Err(error("locked", None)));
+    with(&mut h, "file.open_recent", json!({"path": "/jobs/x.spork"}));
+    h.get_by_label_contains("is open in another program");
+    probe.clear();
+    click(&mut h, Role::Button, "Cancel");
+    assert!(opens(&probe).is_empty());
+    assert!(
+        h.query_by_label_contains("is open in another program")
+            .is_none()
+    );
+}
+
+#[test]
+fn a_job_of_an_older_format_says_so() {
+    let (mut h, probe) = rig(Lang::En, Settings::default(), false);
+    probe.answer_file(Ok(Response::Opened {
+        doc: DocId(2),
+        revision: 1,
+        migrated_from: Some(1),
+        read_only: false,
+        issues: Vec::new(),
+    }));
+    with(
+        &mut h,
+        "file.open_recent",
+        json!({"path": "/jobs/old.spork"}),
+    );
+    assert!(
+        toast_texts(&h)
+            .iter()
+            .any(|t| t.contains("old.spork") && t.contains("version 1")),
+        "{:?}",
+        toast_texts(&h)
+    );
+}
+
+// --- save ---------------------------------------------------------------------------------
+
+#[test]
+fn saving_a_job_with_a_file_saves_it_in_place() {
+    let (mut h, probe) = with_docs(&[named("Booklet", Some("/jobs/booklet.spork"), true)]);
+    probe.clear();
+    plain(&mut h, "file.save");
+    assert_eq!(saves(&probe), [(DocId(1), false)]);
+    assert!(dialogs(&h).is_empty(), "no dialog");
+}
+
+#[test]
+fn saving_a_job_without_a_file_asks_for_a_name() {
+    let (mut h, probe) = with_docs(&[named("Booklet", None, true)]);
+    probe.clear();
+    answer_dialog(&h, Some("/jobs/out/booklet"));
+    plain(&mut h, "file.save");
+    let asked = dialogs(&h);
+    assert_eq!(asked[0].purpose, Purpose::SaveAs(DocId(1)));
+    assert_eq!(asked[0].kind, DialogKind::SaveJob);
+    assert_eq!(asked[0].name.as_deref(), Some("Booklet.spork"));
+    assert_eq!(
+        saves_as(&probe),
+        [(DocId(1), "/jobs/out/booklet.spork".to_owned())],
+        "the extension is added"
+    );
+    assert_eq!(recent(&h), ["/jobs/out/booklet.spork"]);
+}
+
+#[test]
+fn save_as_asks_even_for_a_job_with_a_file() {
+    let (mut h, probe) = with_docs(&[named("Booklet", Some("/jobs/booklet.spork"), false)]);
+    probe.clear();
+    answer_dialog(&h, Some("/jobs/copy.spork"));
+    plain(&mut h, "file.save_as");
+    assert_eq!(dialogs(&h).len(), 1);
+    assert_eq!(
+        dialogs(&h)[0].dir.as_deref(),
+        Some(Path::new("/jobs")),
+        "the dialog starts where the file is"
+    );
+    assert_eq!(
+        saves_as(&probe),
+        [(DocId(1), "/jobs/copy.spork".to_owned())]
+    );
+}
+
+#[test]
+fn a_cancelled_save_as_sends_nothing() {
+    let (mut h, probe) = with_docs(&[named("Booklet", None, true)]);
+    probe.clear();
+    answer_dialog(&h, None);
+    plain(&mut h, "file.save_as");
+    assert!(saves_as(&probe).is_empty());
+    assert!(saves(&probe).is_empty());
+}
+
+#[test]
+fn a_file_changed_on_disk_asks_before_it_is_overwritten() {
+    let (mut h, probe) = with_docs(&[named("Booklet", Some("/jobs/booklet.spork"), true)]);
+    probe.answer_file(Err(error("changed-on-disk", None)));
+    plain(&mut h, "file.save");
+    h.get_by_label_contains("was changed by another program");
+    probe.clear();
+    click(&mut h, Role::Button, "Overwrite");
+    assert_eq!(saves(&probe), [(DocId(1), true)]);
+}
+
+#[test]
+fn a_file_changed_on_disk_can_be_saved_under_another_name() {
+    let (mut h, probe) = with_docs(&[named("Booklet", Some("/jobs/booklet.spork"), true)]);
+    probe.answer_file(Err(error("changed-on-disk", None)));
+    plain(&mut h, "file.save");
+    probe.clear();
+    answer_dialog(&h, Some("/jobs/mine.spork"));
+    click(&mut h, Role::Button, "Save as…");
+    assert_eq!(
+        saves_as(&probe),
+        [(DocId(1), "/jobs/mine.spork".to_owned())]
+    );
+    assert!(saves(&probe).is_empty(), "nothing is overwritten");
+}
+
+#[test]
+fn a_file_changed_on_disk_stays_as_it_is_on_cancel() {
+    let (mut h, probe) = with_docs(&[named("Booklet", Some("/jobs/booklet.spork"), true)]);
+    probe.answer_file(Err(error("changed-on-disk", None)));
+    plain(&mut h, "file.save");
+    probe.clear();
+    click(&mut h, Role::Button, "Cancel");
+    assert!(saves(&probe).is_empty());
+    assert!(saves_as(&probe).is_empty());
+}
+
+#[test]
+fn a_save_that_found_findings_about_presets_says_so() {
+    let (mut h, probe) = with_docs(&[named("Booklet", Some("/jobs/booklet.spork"), true)]);
+    let issue = spork_model::Issue::new(
+        spork_model::IssueCode::SourceProtected,
+        spork_model::IssueLoc::Job,
+    );
+    probe.answer_file(Ok(Response::Saved {
+        path: "/jobs/booklet.spork".into(),
+        issues: vec![issue],
+    }));
+    plain(&mut h, "file.save");
+    assert!(
+        toast_texts(&h).iter().any(|t| t.contains("1 open issues")),
+        "{:?}",
+        toast_texts(&h)
+    );
+}
+
+// --- close --------------------------------------------------------------------------------
+
+#[test]
+fn closing_a_job_without_changes_closes_it_at_once() {
+    let (mut h, probe) = with_docs(&[named("Booklet", Some("/jobs/booklet.spork"), false)]);
+    probe.clear();
+    with(&mut h, "file.close", json!({"doc": 1}));
+    assert_eq!(closes(&probe), [(DocId(1), false)]);
+}
+
+#[test]
+fn closing_a_job_with_changes_asks_first() {
+    let (mut h, probe) = with_docs(&[named("Booklet", Some("/jobs/booklet.spork"), true)]);
+    probe.clear();
+    with(&mut h, "file.close", json!({"doc": 1}));
+    assert!(closes(&probe).is_empty(), "nothing yet");
+    h.get_by_label_contains("\"Booklet\" has changes that are not saved");
+    click(&mut h, Role::Button, "Cancel");
+    assert!(closes(&probe).is_empty());
+    assert!(saves(&probe).is_empty());
+    assert!(
+        h.query_by_label_contains("has changes that are not saved")
+            .is_none()
+    );
+}
+
+#[test]
+fn closing_without_saving_throws_the_changes_away() {
+    let (mut h, probe) = with_docs(&[named("Booklet", Some("/jobs/booklet.spork"), true)]);
+    probe.clear();
+    with(&mut h, "file.close", json!({"doc": 1}));
+    click(&mut h, Role::Button, "Don't save");
+    assert!(saves(&probe).is_empty());
+    assert_eq!(closes(&probe), [(DocId(1), true)]);
+}
+
+#[test]
+fn closing_with_save_saves_first_and_then_closes() {
+    let (mut h, probe) = with_docs(&[named("Booklet", Some("/jobs/booklet.spork"), true)]);
+    probe.clear();
+    with(&mut h, "file.close", json!({"doc": 1}));
+    click(&mut h, Role::Button, "Save");
+    assert_eq!(saves(&probe), [(DocId(1), false)]);
+    assert_eq!(closes(&probe).len(), 1, "closed after the save");
+    let all: Vec<_> = probe
+        .requests()
+        .into_iter()
+        .filter(|r| matches!(r, Request::Save { .. } | Request::Close { .. }))
+        .collect();
+    assert!(matches!(all[0], Request::Save { .. }), "{all:?}");
+}
+
+#[test]
+fn a_failed_save_keeps_the_job_open() {
+    let (mut h, probe) = with_docs(&[named("Booklet", Some("/jobs/booklet.spork"), true)]);
+    probe.answer_file(Err(error("io", None)));
+    probe.clear();
+    with(&mut h, "file.close", json!({"doc": 1}));
+    click(&mut h, Role::Button, "Save");
+    assert!(closes(&probe).is_empty(), "the changes are not lost");
+    assert!(!toast_texts(&h).is_empty());
+}
+
+#[test]
+fn closing_with_save_asks_for_a_name_when_the_job_has_none() {
+    let (mut h, probe) = with_docs(&[named("Booklet", None, true)]);
+    probe.clear();
+    with(&mut h, "file.close", json!({"doc": 1}));
+    answer_dialog(&h, Some("/jobs/booklet.spork"));
+    click(&mut h, Role::Button, "Save");
+    assert_eq!(
+        saves_as(&probe),
+        [(DocId(1), "/jobs/booklet.spork".to_owned())]
+    );
+    assert_eq!(closes(&probe).len(), 1);
+}
+
+#[test]
+fn closing_with_save_stays_open_when_the_name_dialog_is_cancelled() {
+    let (mut h, probe) = with_docs(&[named("Booklet", None, true)]);
+    probe.clear();
+    with(&mut h, "file.close", json!({"doc": 1}));
+    answer_dialog(&h, None);
+    click(&mut h, Role::Button, "Save");
+    assert!(closes(&probe).is_empty());
+    assert!(saves_as(&probe).is_empty());
+}
+
+// --- quit ---------------------------------------------------------------------------------
+
+#[test]
+fn quitting_with_nothing_unsaved_leaves_at_once() {
+    let (mut h, _probe) = with_docs(&[named("Booklet", Some("/jobs/booklet.spork"), false)]);
+    assert!(!h.state().files.quit_confirmed);
+    plain(&mut h, "file.quit");
+    assert!(h.state().files.quit_confirmed, "the window may close");
+}
+
+#[test]
+fn quitting_lists_every_job_with_changes_and_saves_the_ones_chosen() {
+    let docs = [
+        numbered(1, "Booklet", Some("/jobs/booklet.spork"), true),
+        numbered(2, "Flyer", Some("/jobs/flyer.spork"), true),
+        numbered(3, "Poster", Some("/jobs/poster.spork"), false),
+    ];
+    let (mut h, probe) = with_docs(&docs);
+    probe.clear();
+    plain(&mut h, "file.quit");
+    h.get_by_label_contains("These jobs have changes");
+    h.get_by_role_and_label(Role::CheckBox, "Booklet");
+    h.get_by_role_and_label(Role::CheckBox, "Flyer");
+    assert!(
+        h.query_by_role_and_label(Role::CheckBox, "Poster")
+            .is_none(),
+        "only what has changes"
+    );
+    // The flyer is given up, the booklet is kept.
+    h.get_by_role_and_label(Role::CheckBox, "Flyer").click();
+    h.run_steps(3);
+    click(&mut h, Role::Button, "Save");
+    assert_eq!(saves(&probe), [(DocId(1), false)]);
+    let mut closed = closes(&probe);
+    closed.sort_by_key(|(doc, _)| doc.0);
+    assert_eq!(
+        closed.iter().map(|(doc, _)| doc.0).collect::<Vec<_>>(),
+        [1, 2, 3],
+        "every job is let go before the program ends"
+    );
+    assert!(h.state().files.quit_confirmed);
+}
+
+#[test]
+fn quitting_without_saving_closes_every_job_and_leaves() {
+    let docs = [
+        numbered(1, "Booklet", Some("/jobs/booklet.spork"), true),
+        numbered(2, "Flyer", Some("/jobs/flyer.spork"), true),
+    ];
+    let (mut h, probe) = with_docs(&docs);
+    probe.clear();
+    plain(&mut h, "file.quit");
+    click(&mut h, Role::Button, "Don't save");
+    assert!(saves(&probe).is_empty());
+    assert_eq!(closes(&probe).len(), 2);
+    assert!(h.state().files.quit_confirmed);
+}
+
+#[test]
+fn cancelling_the_question_at_quit_keeps_the_program() {
+    let (mut h, probe) = with_docs(&[named("Booklet", Some("/jobs/booklet.spork"), true)]);
+    probe.clear();
+    plain(&mut h, "file.quit");
+    click(&mut h, Role::Button, "Cancel");
+    assert!(closes(&probe).is_empty());
+    assert!(!h.state().files.quit_confirmed);
+}
+
+#[test]
+fn the_close_button_of_the_window_asks_when_something_is_unsaved() {
+    let (mut h, probe) = with_docs(&[named("Booklet", Some("/jobs/booklet.spork"), true)]);
+    probe.clear();
+    h.input_mut()
+        .viewports
+        .entry(ViewportId::ROOT)
+        .or_default()
+        .events
+        .push(ViewportEvent::Close);
+    h.run_steps(3);
+    h.get_by_label_contains("has changes that are not saved");
+    assert!(!h.state().files.quit_confirmed, "the window stays");
+    assert!(closes(&probe).is_empty());
+}
+
+// --- export -------------------------------------------------------------------------------
+
+#[test]
+fn exporting_a_job_with_a_file_writes_next_to_it() {
+    let (mut h, probe) = with_docs(&[named("Booklet", Some("/jobs/booklet.spork"), false)]);
+    probe.clear();
+    with(&mut h, "file.export", json!({"doc": 1}));
+    assert_eq!(
+        exports(&probe),
+        [TaskSpec::Export {
+            doc: DocId(1),
+            profile: None,
+            dir: None
+        }]
+    );
+    assert!(dialogs(&h).is_empty());
+}
+
+#[test]
+fn exporting_a_job_without_a_file_asks_for_the_folder() {
+    let (mut h, probe) = with_docs(&[named("Booklet", None, true)]);
+    probe.clear();
+    answer_dialog(&h, Some("/out/proofs"));
+    with(&mut h, "file.export", json!({"doc": 1}));
+    let asked = dialogs(&h);
+    assert_eq!(asked[0].purpose, Purpose::Export(DocId(1)));
+    assert_eq!(asked[0].kind, DialogKind::Folder);
+    assert_eq!(
+        exports(&probe),
+        [TaskSpec::Export {
+            doc: DocId(1),
+            profile: None,
+            dir: Some("/out/proofs".into())
+        }]
+    );
+}
+
+#[test]
+fn a_cancelled_folder_dialog_exports_nothing() {
+    let (mut h, probe) = with_docs(&[named("Booklet", None, true)]);
+    probe.clear();
+    answer_dialog(&h, None);
+    with(&mut h, "file.export", json!({"doc": 1}));
+    assert!(exports(&probe).is_empty());
+}
+
+#[test]
+fn errors_of_the_checks_stop_the_export() {
+    let rec = recording("issues");
+    let (mut h, probe) = rig_on_docs(
+        rec,
+        Lang::En,
+        Settings::default(),
+        &[named("Issues", Some("/jobs/issues.spork"), false)],
+    );
+    probe.clear();
+    with(&mut h, "file.export", json!({"doc": 1}));
+    assert!(exports(&probe).is_empty(), "nothing is written");
+    assert!(
+        toast_texts(&h).iter().any(|t| t.contains("Export stopped")),
+        "{:?}",
+        toast_texts(&h)
+    );
+}
+
+#[test]
+fn the_texts_of_the_file_commands_exist_in_both_languages() {
+    use crate::texts::Texts;
+    for key in [
+        "ui-file-dialog-open",
+        "ui-file-dialog-save-as",
+        "ui-file-dialog-export-folder",
+        "ui-file-cancel",
+        "ui-file-unsaved-title",
+        "ui-file-unsaved-one",
+        "ui-file-unsaved-many",
+        "ui-file-unsaved-save",
+        "ui-file-unsaved-discard",
+        "ui-file-locked-title",
+        "ui-file-locked-by",
+        "ui-file-locked-unknown",
+        "ui-file-locked-read-only",
+        "ui-file-locked-take-over",
+        "ui-file-take-over-title",
+        "ui-file-take-over-warning",
+        "ui-file-changed-title",
+        "ui-file-changed-text",
+        "ui-file-changed-save-as",
+        "ui-file-changed-overwrite",
+        "ui-file-migrated",
+        "ui-file-save-issues",
+        "ui-file-export-errors",
+    ] {
+        for lang in [Lang::En, Lang::De] {
+            let text = Texts::new(lang).get(key);
+            assert_ne!(text, key, "{key} is missing in {lang:?}");
+            assert!(!text.is_empty());
+        }
+    }
+}

@@ -463,6 +463,9 @@ pub struct Shell {
     settled: Option<(DocId, spork_session::Tool)>,
     title: String,
     quit: bool,
+    /// The system dialogs, the questions about unsaved changes and the chains of the file
+    /// commands.
+    files: files::FileState,
 }
 
 impl Shell {
@@ -527,6 +530,7 @@ impl Shell {
             settled: None,
             title: String::new(),
             quit: false,
+            files: files::FileState::new(),
         }
     }
 
@@ -796,6 +800,7 @@ impl Shell {
             self.areas.push(found);
         }
         self.overlays_ui(&ctx, &t, &facts, &mut out);
+        self.follow_files(&ctx, &t);
 
         for item in out {
             self.apply(&ctx, item, &facts);
@@ -810,6 +815,7 @@ impl Shell {
         }
         if self.quit {
             self.save_workspaces();
+            self.files.allow_close();
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             self.quit = false;
         }
@@ -1616,7 +1622,12 @@ impl Shell {
                 }
             }
             Effect::NewDocument => self.new_document(Vec::new()),
-            Effect::Quit => self.quit = true,
+            Effect::Quit => self.quit_request(),
+            Effect::OpenFile(path) => self.open_job(ctx, path),
+            Effect::SaveFile(doc) => self.save_file(ctx, doc),
+            Effect::SaveFileAs(doc) => self.save_file_as(ctx, doc),
+            Effect::CloseFile(doc) => self.close_file(doc),
+            Effect::ExportFile(doc) => self.export_file(ctx, doc),
             Effect::OpenSettings(section) => {
                 let group = section
                     .and_then(settings::Group::parse)
@@ -2058,6 +2069,7 @@ fn draw(
 }
 
 mod assets;
+mod files;
 mod other_windows;
 pub use other_windows::Plan;
 #[cfg(test)]
@@ -2074,6 +2086,8 @@ mod dimension_tests;
 mod dock_tests;
 #[cfg(test)]
 mod drop_tests;
+#[cfg(test)]
+mod files_tests;
 #[cfg(test)]
 mod gesture_tests;
 #[cfg(test)]
