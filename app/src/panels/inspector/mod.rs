@@ -367,7 +367,8 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     // chunks that hold pages of the product stay wanted: the store forgets a slice nobody wants
     // and does not refresh it, and the size comes from those pages.
     let chunks = pool.total.div_ceil(POOL);
-    let upto = if matches!(tab, Tab::Part | Tab::Page)
+    // The page of a manual slot is one of the pool: its field is read-only until all of it is in.
+    let upto = if matches!(tab, Tab::Part | Tab::Page | Tab::Slot)
         || pages.as_ref().is_some_and(|pages| pages.unplaced)
     {
         chunks
@@ -569,7 +570,7 @@ fn extra_of(
     }
 }
 
-impl Panel<'_> {
+impl<'a> Panel<'a> {
     fn texts(&self) -> &Texts {
         self.env.texts
     }
@@ -910,37 +911,49 @@ impl Panel<'_> {
         ui.label(
             RichText::new(texts.get("panel-inspector-slot-page-note")).color(t.text_secondary),
         );
-        if self.objects.count(Tab::Page) > 0
+        // The selection holds the slot, not the page in it: the link selects the page the engine
+        // placed there, and the selection takes the panel to the Page tab.
+        if let Some(page) = self
+            .placement()
+            .and_then(|placement| placement.logical_page)
             && ui
                 .link(texts.get("panel-inspector-slot-open-page"))
                 .clicked()
         {
-            self.local.tab = Tab::Page;
+            self.out.push(Out::Request(Box::new(Request::UpdateView {
+                doc: self.doc,
+                change: ViewChange::Select {
+                    items: vec![SelectionItem::Page { id: page }],
+                    mode: SelectMode::Replace,
+                },
+            })));
         }
     }
 
-    /// "Content" and "Position" of the first selected slot, from the placement the engine made.
-    fn slot_info(&mut self, ui: &mut Ui) {
-        let Some(&(layout, sheet, key)) = self.objects.slots.first() else {
-            return;
-        };
-        let Some(SliceData::Sheet { sheet: imposed, .. }) = self
-            .store
+    /// What the engine placed in the first selected slot.
+    fn placement(&self) -> Option<&'a spork_model::imposed::Placement> {
+        let &(layout, sheet, key) = self.objects.slots.first()?;
+        let store: &'a SliceStore = self.store;
+        let Some(SliceData::Sheet { sheet: imposed, .. }) = store
             .get(&Slice::Sheet {
                 layout,
                 index: sheet,
             })
             .and_then(|entry| entry.data.as_ref())
         else {
-            return;
+            return None;
         };
-        let Some(placement) = imposed
+        imposed
             .front
             .placements
             .iter()
             .chain(imposed.back.iter().flat_map(|back| back.placements.iter()))
             .find(|placement| placement.slot == key)
-        else {
+    }
+
+    /// "Content" and "Position" of the first selected slot, from the placement the engine made.
+    fn slot_info(&mut self, ui: &mut Ui) {
+        let Some(placement) = self.placement() else {
             return;
         };
         let texts = self.env.texts;

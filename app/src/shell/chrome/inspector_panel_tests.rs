@@ -1842,3 +1842,56 @@ fn a_manual_change_of_a_slot_can_be_removed() {
         )]
     );
 }
+
+#[test]
+fn the_page_link_of_a_slot_selects_the_page_the_engine_placed_in_it() {
+    let (mut h, probe) = on_a_slot(recording_with_layouts("manual-free"), 0);
+    probe.clear();
+    h.get_by_label("Open page").click();
+    h.run_steps(4);
+    let selections = menu_tests::selections(&probe);
+    let [(items, mode)] = selections.as_slice() else {
+        panic!("one selection expected: {selections:?}");
+    };
+    assert_eq!(*mode, spork_session::SelectMode::Replace);
+    assert!(
+        matches!(items.as_slice(), [SelectionItem::Page { .. }]),
+        "{items:?}"
+    );
+}
+
+#[test]
+fn the_pool_of_a_big_job_stays_wanted_in_full_while_a_slot_is_selected() {
+    // The page of a manual slot is a field that stays read-only until the whole pool is in. The
+    // Pages panel, which asks for chunks of its own, is not there. The store keeps only what the
+    // tab wants: when the pages change, the second chunk has to come again.
+    let (mut h, probe) = open_inspector(rig_in_workspace_without(
+        large(),
+        "impose",
+        &[PanelId::Pages],
+    ));
+    h.set_size(egui::vec2(2400.0, 2400.0));
+    h.run_steps(8);
+    let slot = menu_tests::slot_item(&h, 0);
+    select(&mut h, &probe, vec![slot]);
+    probe.clear();
+    probe.job_changed(
+        DocId(1),
+        2,
+        spork_session::Changes {
+            page_order: true,
+            ..spork_session::Changes::default()
+        },
+    );
+    h.run_steps(6);
+    let asked = probe.requests().iter().any(|request| {
+        matches!(
+            request,
+            Request::GetSlice {
+                slice: Slice::Pages { start: 1000, .. },
+                ..
+            }
+        )
+    });
+    assert!(asked, "the second chunk of the pool is not asked for");
+}
