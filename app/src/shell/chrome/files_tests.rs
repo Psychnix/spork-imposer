@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use spork_i18n::Lang;
 use spork_session::{LockInfo, Request, Response, RpcError, Settings, TaskSpec};
 
-use super::settings_tests::{Probe, click, rig, rig_on_docs};
+use super::settings_tests::{Probe, rig, rig_on_docs};
 use super::tests::{booklet_recording, doc, recording};
 use super::*;
 use crate::shell::files::{Ask, Kind as DialogKind, Purpose};
@@ -30,6 +30,13 @@ fn numbered(n: u64, name: &str, path: Option<&str>, dirty: bool) -> Value {
 
 fn with_docs(docs: &[Value]) -> Rig {
     rig_on_docs(booklet_recording(), Lang::En, Settings::default(), docs)
+}
+
+/// Clicks the button and lets the frames pass in which the session answers one request after
+/// the other (the chain of a question asks for the closes one at a time).
+fn click(h: &mut Harness<'static, Shell>, role: Role, label: &str) {
+    h.get_by_role_and_label(role, label).click();
+    h.run_steps(12);
 }
 
 fn run(h: &mut Harness<'static, Shell>, command: &Invocation) {
@@ -684,6 +691,8 @@ fn the_texts_of_the_file_commands_exist_in_both_languages() {
         "ui-file-migrated",
         "ui-file-save-issues",
         "ui-file-export-errors",
+        "ui-file-take-over-warning-unknown",
+        "ui-file-open-issues",
     ] {
         for lang in [Lang::En, Lang::De] {
             let text = Texts::new(lang).get(key);
@@ -725,14 +734,181 @@ fn a_job_edited_while_the_others_are_saved_is_not_thrown_away() {
     click(&mut h, Role::Button, "Save");
     assert_eq!(
         closes(&probe),
-        [(DocId(1), false), (DocId(2), false)],
-        "a saved job is closed without discarding"
+        [(DocId(1), false)],
+        "a saved job is closed without discarding, and the close that is refused stops the rest"
     );
     assert!(
         !h.state().files.quit_confirmed,
         "the program stays while a job has new changes"
     );
     h.get_by_label_contains("\"Booklet\" has changes that are not saved");
+}
+
+#[test]
+fn a_refused_close_leaves_the_jobs_after_it_open() {
+    let docs = [
+        numbered(1, "Booklet", Some("/jobs/booklet.spork"), true),
+        numbered(2, "Flyer", Some("/jobs/flyer.spork"), false),
+        numbered(3, "Poster", Some("/jobs/poster.spork"), false),
+    ];
+    let (mut h, probe) = with_docs(&docs);
+    probe.answer_file(saved("/jobs/booklet.spork"));
+    probe.answer_file(Err(error("unsaved", None)));
+    plain(&mut h, "file.quit");
+    probe.clear();
+    click(&mut h, Role::Button, "Save");
+    assert_eq!(
+        closes(&probe),
+        [(DocId(1), false)],
+        "no other job is closed before the question about this one is answered"
+    );
+    click(&mut h, Role::Button, "Cancel");
+    assert_eq!(
+        closes(&probe),
+        [(DocId(1), false)],
+        "cancelling leaves the others as they are"
+    );
+    assert!(!h.state().files.quit_confirmed);
+}
+
+#[test]
+fn a_close_that_fails_keeps_the_other_jobs_and_the_program() {
+    let docs = [
+        numbered(1, "Booklet", Some("/jobs/booklet.spork"), false),
+        numbered(2, "Flyer", Some("/jobs/flyer.spork"), false),
+    ];
+    let (mut h, probe) = with_docs(&docs);
+    probe.answer_file(Err(error("io", None)));
+    probe.clear();
+    plain(&mut h, "file.quit");
+    h.run_steps(12);
+    assert_eq!(
+        closes(&probe),
+        [(DocId(1), false)],
+        "the close that failed is the last one sent"
+    );
+    assert!(
+        !h.state().files.quit_confirmed,
+        "the program stays after a close failed"
+    );
+    assert!(!toast_texts(&h).is_empty(), "the failure is told");
+}
+
+#[test]
+fn a_job_the_session_no_longer_has_does_not_keep_the_program() {
+    let docs = [
+        numbered(1, "Booklet", Some("/jobs/booklet.spork"), false),
+        numbered(2, "Flyer", Some("/jobs/flyer.spork"), false),
+    ];
+    let (mut h, probe) = with_docs(&docs);
+    probe.answer_file(Err(error("no-such-document", None)));
+    probe.clear();
+    plain(&mut h, "file.quit");
+    h.run_steps(12);
+    assert_eq!(closes(&probe), [(DocId(1), false), (DocId(2), false)]);
+    assert!(
+        h.state().files.quit_confirmed,
+        "a job that is gone has nothing left to lose"
+    );
+}
+
+#[test]
+fn nothing_runs_behind_a_system_dialog() {
+    let (mut h, probe) = with_docs(&[named("Booklet", Some("/jobs/booklet.spork"), false)]);
+    let new_jobs = |probe: &Probe| {
+        probe
+            .requests()
+            .iter()
+            .filter(|r| matches!(r, Request::New { .. }))
+            .count()
+    };
+    h.state().files.script.hold();
+    answer_dialog(&h, Some("/jobs/other.spork"));
+    probe.clear();
+    plain(&mut h, "file.open");
+    assert_eq!(dialogs(&h).len(), 1, "the dialog is open");
+    h.key_press_modifiers(ctrl(), egui::Key::N);
+    h.run_steps(4);
+    plain(&mut h, "file.new");
+    plain(&mut h, "file.quit");
+    assert_eq!(new_jobs(&probe), 0, "nothing runs while the dialog is open");
+    assert!(closes(&probe).is_empty(), "the program does not leave");
+    assert!(!h.state().files.quit_confirmed);
+    h.state().files.script.release();
+    h.run_steps(4);
+    assert_eq!(
+        opens(&probe),
+        [("/jobs/other.spork".to_owned(), false, false)],
+        "the answer of the dialog is taken in"
+    );
+    plain(&mut h, "file.new");
+    assert_eq!(new_jobs(&probe), 1, "and the commands work again");
+}
+
+#[test]
+fn the_export_asks_the_session_for_the_checks() {
+    // The app has not taken the findings in (an edit was just made, or they are on their way):
+    // the session knows them, and the export waits for its answer.
+    let rec = recording("issues");
+    let (mut h, probe) = rig_on_docs(
+        rec,
+        Lang::En,
+        Settings::default(),
+        &[named("Issues", Some("/jobs/issues.spork"), false)],
+    );
+    *h.state_mut().connection.state_mut().store(DocId(1)) = crate::session::SliceStore::new();
+    probe.clear();
+    let ctx = h.ctx.clone();
+    h.state_mut()
+        .run(&ctx, &Invocation::with("file.export", json!({"doc": 1})));
+    assert!(
+        exports(&probe).is_empty(),
+        "no export starts on findings the app does not know"
+    );
+    h.run_steps(8);
+    assert!(exports(&probe).is_empty(), "nothing is written");
+    assert!(
+        toast_texts(&h).iter().any(|t| t.contains("Export stopped")),
+        "{:?}",
+        toast_texts(&h)
+    );
+}
+
+#[test]
+fn the_findings_of_a_file_that_was_opened_are_told() {
+    let (mut h, probe) = rig(Lang::En, Settings::default(), false);
+    let finding = spork_model::Issue::new(
+        spork_model::IssueCode::SourceMissing,
+        spork_model::IssueLoc::Job,
+    );
+    probe.answer_file(Ok(Response::Opened {
+        doc: DocId(2),
+        revision: 1,
+        migrated_from: None,
+        read_only: false,
+        issues: vec![finding.clone(), finding],
+    }));
+    with(
+        &mut h,
+        "file.open_recent",
+        json!({"path": "/jobs/flawed.spork"}),
+    );
+    assert!(
+        toast_texts(&h)
+            .iter()
+            .any(|t| t.contains("flawed.spork") && t.contains('2')),
+        "{:?}",
+        toast_texts(&h)
+    );
+}
+
+#[test]
+fn taking_over_a_job_of_an_unknown_user_is_asked_without_a_name() {
+    let (mut h, probe) = rig(Lang::En, Settings::default(), false);
+    probe.answer_file(Err(error("locked", None)));
+    with(&mut h, "file.open_recent", json!({"path": "/jobs/x.spork"}));
+    click(&mut h, Role::Button, "Take over");
+    h.get_by_label("Whoever has the job open may lose changes that are not saved yet.");
 }
 
 #[test]

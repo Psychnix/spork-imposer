@@ -1513,7 +1513,9 @@ impl Shell {
     fn run_with(&mut self, ctx: &Context, call: &Invocation, facts: &Facts) {
         // A question about unsaved changes, a lock or a changed file is modal: nothing else
         // runs, with the keyboard or the mouse, until it is answered.
-        if self.files.asking() {
+        // The same goes for a dialog of the system: it does not block the window, so the app
+        // itself keeps what runs behind it from running.
+        if self.files.modal() {
             return;
         }
         let entries = self.workspaces.entries(&self.texts);
@@ -1632,7 +1634,7 @@ impl Shell {
             Effect::SaveFile(doc) => self.save_file(ctx, doc),
             Effect::SaveFileAs(doc) => self.save_file_as(ctx, doc),
             Effect::CloseFile(doc) => self.close_file(doc),
-            Effect::ExportFile(doc) => self.export_file(ctx, doc),
+            Effect::ExportFile(doc) => self.export_file(doc),
             Effect::OpenSettings(section) => {
                 let group = section
                     .and_then(settings::Group::parse)

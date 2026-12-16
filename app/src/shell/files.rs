@@ -5,12 +5,13 @@
 //! throws something away (unsaved changes, a job that is open elsewhere, a file that changed on
 //! disk).
 //!
-//! The dialogs run on a thread of their own and answer through a channel, so the frame is never
+//! A dialog is started on the thread of the window, where the system wants it; a thread of its
+//! own only waits for the answer and passes it on through a channel, so the frame is never
 //! blocked and the tests can put a script in their place ([`scripted`]).
 
 use std::future::Future;
 use std::path::PathBuf;
-use std::pin::pin;
+use std::pin::{Pin, pin};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::task::{Context, Poll, Wake, Waker};
@@ -71,7 +72,8 @@ pub struct Answered {
 
 /// Something that shows the system dialogs.
 pub trait Picker: Send {
-    /// Starts a dialog. `ctx` is woken when the answer is there.
+    /// Starts a dialog. `ctx` is woken when the answer is there. Called on the thread of the
+    /// window: the dialogs of some systems have to be made there.
     fn ask(&mut self, ctx: &egui::Context, ask: Ask);
     /// The answers that came in since the last call.
     fn poll(&mut self) -> Vec<Answered>;
@@ -130,7 +132,13 @@ fn block_on<F: Future>(future: F) -> F::Output {
     }
 }
 
-async fn show(ask: Ask) -> Option<PathBuf> {
+/// The answer of a dialog that is open.
+type Pending = Pin<Box<dyn Future<Output = Option<PathBuf>> + Send>>;
+
+/// Opens the dialog. This runs on the calling thread, which has to be the one of the window:
+/// the dialog of some systems must be made there. Only waiting for its answer is left to the
+/// returned future, which another thread can do.
+fn start(ask: Ask) -> Pending {
     let mut dialog = rfd::AsyncFileDialog::new().set_title(ask.title);
     if let Some(dir) = ask.dir {
         dialog = dialog.set_directory(dir);
@@ -141,12 +149,12 @@ async fn show(ask: Ask) -> Option<PathBuf> {
     if let Some(name) = ask.name {
         dialog = dialog.set_file_name(name);
     }
-    let handle = match ask.kind {
-        Kind::OpenJob => dialog.pick_file().await,
-        Kind::SaveJob => dialog.save_file().await,
-        Kind::Folder => dialog.pick_folder().await,
+    let picked: Pin<Box<dyn Future<Output = Option<rfd::FileHandle>> + Send>> = match ask.kind {
+        Kind::OpenJob => Box::pin(dialog.pick_file()),
+        Kind::SaveJob => Box::pin(dialog.save_file()),
+        Kind::Folder => Box::pin(dialog.pick_folder()),
     };
-    handle.map(|file| file.path().to_path_buf())
+    Box::pin(async move { picked.await.map(|file| file.path().to_path_buf()) })
 }
 
 impl Picker for SystemPicker {
@@ -155,10 +163,11 @@ impl Picker for SystemPicker {
         let ctx = ctx.clone();
         self.open += 1;
         let purpose = ask.purpose;
+        let pending = start(ask);
         let started = thread::Builder::new()
             .name("system-dialog".to_owned())
             .spawn(move || {
-                let path = block_on(show(ask));
+                let path = block_on(pending);
                 // The shell may be gone by now; nobody is left to answer.
                 let _ = tx.send(Answered { purpose, path });
                 ctx.request_repaint();
@@ -189,6 +198,7 @@ impl Picker for SystemPicker {
 pub mod scripted {
     use std::collections::VecDeque;
     use std::path::PathBuf;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex, PoisonError};
 
     use super::{Answered, Ask, Picker};
@@ -198,6 +208,7 @@ pub mod scripted {
     pub struct Handle {
         asked: Arc<Mutex<Vec<Ask>>>,
         answers: Arc<Mutex<VecDeque<Option<PathBuf>>>>,
+        held: Arc<AtomicBool>,
     }
 
     impl Handle {
@@ -207,6 +218,17 @@ pub mod scripted {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .push_back(path.map(PathBuf::from));
+        }
+
+        /// From now on a dialog stays open once started: it is busy and gives no answer until
+        /// [`Handle::release`].
+        pub fn hold(&self) {
+            self.held.store(true, Ordering::SeqCst);
+        }
+
+        /// The dialogs that are open answer.
+        pub fn release(&self) {
+            self.held.store(false, Ordering::SeqCst);
         }
 
         /// The dialogs that were started.
@@ -263,11 +285,14 @@ pub mod scripted {
         }
 
         fn poll(&mut self) -> Vec<Answered> {
+            if self.handle.held.load(Ordering::SeqCst) {
+                return Vec::new();
+            }
             std::mem::take(&mut self.ready)
         }
 
         fn busy(&self) -> bool {
-            false
+            self.handle.held.load(Ordering::SeqCst) && !self.ready.is_empty()
         }
     }
 }
@@ -321,8 +346,8 @@ pub enum Prompt {
     TakeOver {
         /// The file.
         path: String,
-        /// The one who holds the lock, for the text.
-        user: String,
+        /// The one who holds the lock, for the text; `None` when the lock file cannot be read.
+        user: Option<String>,
     },
 }
 
@@ -458,7 +483,11 @@ fn content(ui: &mut Ui, texts: &Texts, prompt: &mut Prompt, fresh: bool) -> Opti
         }
         Prompt::TakeOver { user, .. } => {
             heading(ui, texts.get("ui-file-take-over-title"));
-            ui.label(texts.fmt("ui-file-take-over-warning", &[("user", user)]));
+            let warning = match user.as_deref() {
+                Some(user) => texts.fmt("ui-file-take-over-warning", &[("user", user)]),
+                None => texts.get("ui-file-take-over-warning-unknown"),
+            };
+            ui.label(warning);
             ui.add_space(space::S3);
             ui.horizontal(|ui| {
                 // The safe answer has the focus.
@@ -518,7 +547,7 @@ mod tests {
         struct Ready(Receiver<i32>);
         impl Future for Ready {
             type Output = i32;
-            fn poll(self: std::pin::Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<i32> {
+            fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<i32> {
                 match self.0.try_recv() {
                     Ok(value) => Poll::Ready(value),
                     Err(_) => {

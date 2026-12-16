@@ -42,6 +42,8 @@ enum Tag {
     SaveAs { doc: DocId, path: String },
     /// Close the document.
     Close { doc: DocId },
+    /// The findings of the checks, asked for before an export.
+    Checks { doc: DocId },
 }
 
 /// A chain of steps: save these documents, then close the documents, then maybe leave.
@@ -52,12 +54,13 @@ struct Flow {
     /// The jobs to let go once the saves are done, and whether their changes are given up. A
     /// saved job is closed without giving anything up: what came in after its save is asked
     /// about again.
-    close: Vec<(DocId, bool)>,
-    /// The closes that were sent and are not answered yet.
-    closing: Vec<DocId>,
-    /// Every job the chain sent a close for. A job that came in later was not asked about.
+    close: VecDeque<(DocId, bool)>,
+    /// The job whose close was sent and is not answered yet. The jobs are closed one after the
+    /// other, so that a close that fails or is refused stops the ones that follow.
+    closing: Option<DocId>,
+    /// Every job the question was about. A job that came in later was not asked about.
     handled: Vec<DocId>,
-    /// The jobs that were closed with changes in them.
+    /// The jobs whose close was refused because they have changes.
     refused: Vec<DocId>,
     /// A step is under way (a request or a dialog); the next one waits for its answer.
     waiting: bool,
@@ -72,6 +75,8 @@ pub(super) struct FileState {
     /// The question is new in this frame (it takes the keyboard focus).
     prompt_fresh: bool,
     flow: Option<Flow>,
+    /// The jobs whose findings were asked for before an export and are not answered yet.
+    checking: Vec<DocId>,
     /// The window may close: the user answered the question or nothing is unsaved.
     pub(super) quit_confirmed: bool,
     tx: Sender<Done>,
@@ -101,6 +106,7 @@ impl FileState {
             queued: VecDeque::new(),
             prompt_fresh: false,
             flow: None,
+            checking: Vec::new(),
             quit_confirmed: false,
             tx,
             rx,
@@ -118,6 +124,7 @@ impl FileState {
             queued: VecDeque::new(),
             prompt_fresh: false,
             flow: None,
+            checking: Vec::new(),
             quit_confirmed: false,
             tx,
             rx,
@@ -128,6 +135,12 @@ impl FileState {
     /// A question is open or waits for its turn: nothing else runs meanwhile.
     pub(super) fn asking(&self) -> bool {
         self.prompt.is_some() || !self.queued.is_empty()
+    }
+
+    /// Nothing else runs: a question is open or waits, or a dialog of the system is open (it
+    /// does not block the window, so the app does).
+    pub(super) fn modal(&self) -> bool {
+        self.asking() || self.picker.busy()
     }
 
     /// The window may close now: the user answered, or nothing was unsaved.
@@ -280,7 +293,7 @@ impl Shell {
     }
 
     fn busy_with_files(&self) -> bool {
-        self.files.flow.is_some() || self.files.asking()
+        self.files.flow.is_some() || self.files.modal()
     }
 
     // --- open -----------------------------------------------------------------------------
@@ -455,7 +468,7 @@ impl Shell {
 
     /// `file.quit` and the close button of the window.
     pub(super) fn quit_request(&mut self, ctx: &Context) {
-        if self.files.asking() || self.files.flow.is_some() {
+        if self.busy_with_files() {
             return;
         }
         let items = self.unsaved();
@@ -493,9 +506,9 @@ impl Shell {
         self.files.flow = Some(Flow {
             then,
             save: save.into(),
-            close,
-            closing: Vec::new(),
-            handled: Vec::new(),
+            handled: close.iter().map(|(doc, _)| *doc).collect(),
+            close: close.into(),
+            closing: None,
             refused: Vec::new(),
             waiting: false,
         });
@@ -521,27 +534,21 @@ impl Shell {
             }
             return;
         }
-        // The saves are done: let the jobs go. The program leaves only when the session has
-        // answered every close, so that nothing is lost to a change that came in meanwhile.
-        flow.waiting = true;
-        let close = std::mem::take(&mut flow.close);
-        flow.closing = close.iter().map(|(doc, _)| *doc).collect();
-        flow.handled.clone_from(&flow.closing);
-        for (doc, discard) in close {
+        // The saves are done: let the jobs go, one after the other. The program leaves only when
+        // the session has answered every close, so that nothing is lost to a change that came in
+        // meanwhile; a close that is refused or fails stops the ones that follow.
+        if let Some((doc, discard)) = flow.close.pop_front() {
+            flow.waiting = true;
+            flow.closing = Some(doc);
             self.send_close(doc, discard);
+            return;
         }
         self.finish_closing();
     }
 
-    /// Ends the chain once every close it sent is answered: the program leaves, unless a job
-    /// still had changes; those are asked about again.
+    /// Ends the chain: the program leaves, unless a job still had changes; those are asked
+    /// about again.
     fn finish_closing(&mut self) {
-        let Some(flow) = self.files.flow.as_ref() else {
-            return;
-        };
-        if !flow.closing.is_empty() {
-            return;
-        }
         let Some(flow) = self.files.flow.take() else {
             return;
         };
@@ -606,29 +613,51 @@ impl Shell {
 
     // --- export ---------------------------------------------------------------------------
 
-    /// How many errors the checks of the job name; 0 while they are not known.
-    fn error_count(&self, doc: DocId) -> usize {
-        let state = self.connection.state();
-        let slice = state
-            .store_of(doc)
-            .and_then(|store| store.get(&Slice::Issues))
-            .and_then(|entry| entry.data.as_ref());
-        match slice {
-            Some(SliceData::Issues { issues }) => issues
-                .iter()
-                .filter(|issue| issue.severity == Severity::Error)
-                .count(),
-            _ => 0,
-        }
-    }
-
-    /// `file.export`: nothing is written while the checks name errors; the files go next to the
-    /// job file, a job without a file asks for the folder.
-    pub(super) fn export_file(&mut self, ctx: &Context, doc: DocId) {
-        if self.busy_with_files() {
+    /// `file.export`: nothing is written while the checks name errors. The session is asked for
+    /// them, so that an edit made a moment ago is part of the answer (the findings the app holds
+    /// may be old or not there yet, and the session answers in the order of the requests).
+    pub(super) fn export_file(&mut self, doc: DocId) {
+        if self.busy_with_files() || self.files.checking.contains(&doc) {
             return;
         }
-        let errors = self.error_count(doc);
+        self.files.checking.push(doc);
+        let tx = self.files.tx.clone();
+        self.connection.request(
+            Request::GetSlice {
+                doc,
+                slice: Slice::Issues,
+            },
+            move |_, result| {
+                let _ = tx.send(Done {
+                    tag: Tag::Checks { doc },
+                    result,
+                });
+            },
+        );
+    }
+
+    /// The findings are in: the export starts unless they name errors; the files go next to the
+    /// job file, a job without a file asks for the folder.
+    fn export_checked(&mut self, ctx: &Context, doc: DocId, result: Result<Response, RpcError>) {
+        self.files.checking.retain(|d| *d != doc);
+        let issues = match result {
+            Ok(Response::Slice {
+                data: SliceData::Issues { issues },
+                ..
+            }) => issues,
+            Ok(_) => return,
+            Err(error) => {
+                self.connection.state_mut().report(error);
+                return;
+            }
+        };
+        if self.busy_with_files() || self.connection.state().document(doc).is_none() {
+            return;
+        }
+        let errors = issues
+            .iter()
+            .filter(|issue| issue.severity == Severity::Error)
+            .count();
         if errors > 0 {
             let count = errors.to_string();
             let text = self
@@ -714,8 +743,27 @@ impl Shell {
                     self.connection.state_mut().report(error);
                 }
             }
-            (Tag::Open { path, .. }, Ok(Response::Opened { migrated_from, .. })) => {
+            (
+                Tag::Open { path, .. },
+                Ok(Response::Opened {
+                    migrated_from,
+                    issues,
+                    ..
+                }),
+            ) => {
                 self.remember_recent(&path);
+                // The structural check does not keep the job from opening; its findings are
+                // told until the checks panel shows them.
+                if !issues.is_empty() {
+                    let text = self.texts.fmt(
+                        "ui-file-open-issues",
+                        &[
+                            ("name", &file_name(&path)),
+                            ("count", &issues.len().to_string()),
+                        ],
+                    );
+                    self.toasts.push(Kind::Warning, text, None);
+                }
                 if let Some(version) = migrated_from {
                     let text = self.texts.fmt(
                         "ui-file-migrated",
@@ -755,33 +803,46 @@ impl Shell {
                 self.abort_flow();
                 self.connection.state_mut().report(error);
             }
-            (Tag::Close { doc }, result) => self.on_closed(doc, result),
+            (Tag::Close { doc }, result) => self.on_closed(ctx, doc, result),
+            (Tag::Checks { doc }, result) => self.export_checked(ctx, doc, result),
             (Tag::Open { .. }, Ok(_)) => {}
         }
     }
 
     /// The answer to a close. A job that still has changes is asked about again; for a job of a
-    /// chain that happens once all its answers are in.
-    fn on_closed(&mut self, doc: DocId, result: Result<Response, RpcError>) {
+    /// chain that happens once the chain has stopped there. A close of a chain that fails for
+    /// another reason ends the chain: the jobs that were not closed yet stay open, and so does
+    /// the program. A job the session does not have any more is as good as closed.
+    fn on_closed(&mut self, ctx: &Context, doc: DocId, result: Result<Response, RpcError>) {
         let in_chain = self
             .files
             .flow
             .as_ref()
-            .is_some_and(|flow| flow.closing.contains(&doc));
-        let refused = result.as_ref().err().is_some_and(|e| e.code == "unsaved");
+            .is_some_and(|flow| flow.closing == Some(doc));
+        let code = result.as_ref().err().map(|e| e.code.clone());
+        let refused = code.as_deref() == Some("unsaved");
+        let gone = code.as_deref() == Some("no-such-document");
         if let Err(error) = result
             && !refused
+            && !(in_chain && gone)
         {
             self.connection.state_mut().report(error);
         }
         if in_chain {
+            if code.is_some() && !refused && !gone {
+                self.abort_flow();
+                return;
+            }
             if let Some(flow) = self.files.flow.as_mut() {
-                flow.closing.retain(|d| *d != doc);
+                flow.closing = None;
+                flow.waiting = false;
                 if refused {
                     flow.refused.push(doc);
+                    // The jobs after this one stay as they are until the question is answered.
+                    flow.close.clear();
                 }
             }
-            self.finish_closing();
+            self.advance(ctx);
         } else if refused {
             // The session knows the job has changes, whatever the list of jobs says yet.
             let item = self
@@ -843,7 +904,7 @@ impl Shell {
                 self.open_path(&path, true, false, false);
             }
             (Prompt::Locked { path, holder }, Reply::AskTakeOver) => {
-                let user = holder.map_or_else(String::new, |h| h.user);
+                let user = holder.map(|h| h.user);
                 self.open_prompt(Prompt::TakeOver { path, user });
             }
             (Prompt::TakeOver { path, .. }, Reply::TakeOver) => {

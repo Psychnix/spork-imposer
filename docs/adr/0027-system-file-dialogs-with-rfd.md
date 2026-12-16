@@ -11,7 +11,7 @@ The file commands (`file.open`, `file.save_as`, `file.export` without a job file
 
 ## Decision
 1. **The dialogs come from the crate `rfd` 0.18** (MIT) with `default-features = false` and the features `xdg-portal` and `wayland`. On Linux it talks to the desktop portal over D-Bus; on Windows and macOS it uses the system dialogs. `cargo deny` accepts it (licenses, advisories, bans, sources); the lock file gains `rfd` and `objc2-uniform-type-identifiers`.
-2. **A dialog runs on a worker thread** with the asynchronous interface of `rfd` and a small own `block_on`, and the answer comes back by a channel, so the frame never waits for a dialog. A second dialog is not started while one is open. The shell asks through a trait `Picker` (`app/src/shell/files.rs`); the tests replace it by a script that answers with a path or a cancel, and no test opens a real dialog.
+2. **A dialog is started on the thread of the window and awaited on a worker thread:** the asynchronous interface of `rfd` makes the dialog when its method is called (some systems need that on the thread of the window), and a small own `block_on` on the worker waits for the answer, which comes back by a channel, so the frame never waits for a dialog. A second dialog is not started while one is open. The shell asks through a trait `Picker` (`app/src/shell/files.rs`); the tests replace it by a script that answers with a path or a cancel, and no test opens a real dialog.
 3. **A dialog that cannot open is a cancel.** Without a portal on Linux the dialog does not appear and the command ends as if the user cancelled; nothing is written.
 4. **The dialogs offer `*.spork`** for jobs and a folder chooser for the output folder; the filter for packs (`*.sporkpack`) comes with M11.
 
