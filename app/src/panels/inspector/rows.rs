@@ -100,8 +100,9 @@ pub struct One<'a> {
 pub enum Edit {
     /// Write this value at the pointer of the field.
     Set(Value),
-    /// Write this value at another pointer of the object (a part of the field, as the width of
-    /// a size).
+    /// Change only these keys of the value of the field: each object keeps what it has for the
+    /// others (a coordinate that was not touched while the objects differ in it).
+    Merge(Value),
     /// Set the pages of the part.
     Pages(Vec<PageId>),
     /// Go back to the automatic value.
@@ -567,10 +568,13 @@ fn draw(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, label: &str, spec: &Row<'_>) -
             if is_drag_on_the_way(how) {
                 return None;
             }
-            Some(Edit::Set(json!({
-                "x": values[0].or(x).unwrap_or(Length::ZERO),
-                "y": values[1].or(y).unwrap_or(Length::ZERO),
-            })))
+            let mut touched = serde_json::Map::new();
+            for (name, value) in ["x", "y"].into_iter().zip(values) {
+                if let Some(length) = value {
+                    touched.insert(name.to_owned(), length_json(length));
+                }
+            }
+            (!touched.is_empty()).then(|| Edit::Merge(Value::Object(touched)))
         }
         Kind::Anchor9 => {
             let current: Option<spork_geom::Anchor9> = (!mixed)
@@ -780,9 +784,7 @@ fn rect(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>) -> Option<Edit> {
             _ => None,
         };
         if let Some(length) = length {
-            let mut whole = one.value.clone();
-            whole[name] = length_json(length);
-            edit = Some(Edit::Set(whole));
+            edit = Some(Edit::Merge(json!({ name: length_json(length) })));
         }
     }
     edit

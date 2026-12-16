@@ -1552,3 +1552,74 @@ fn a_scale_in_percent_shows_both_values_and_writes_the_whole_scale() {
         )]
     );
 }
+
+#[test]
+fn pages_of_a_chunk_that_has_not_come_yet_hold_the_page_tab_back() {
+    // The second chunk never comes: a change would reach the pages of the first one only.
+    let (mut h, probe) = on_inspector(large_with(&[0]));
+    h.set_size(egui::vec2(1440.0, 2400.0));
+    h.run_steps(6);
+    select(
+        &mut h,
+        &probe,
+        vec![
+            SelectionItem::Page { id: page_id(1000) },
+            SelectionItem::Page { id: page_id(2500) },
+        ],
+    );
+    assert!(!has(&h, "Rotation"), "the fields wait for every page");
+    // The selection of loaded pages alone shows them.
+    select(
+        &mut h,
+        &probe,
+        vec![SelectionItem::Page { id: page_id(1000) }],
+    );
+    assert!(has(&h, "Rotation"));
+}
+
+#[test]
+fn an_offset_edited_on_one_axis_keeps_the_other_axis_of_each_page() {
+    let rec = with_page_adjust(recording("booklet-saddle-16"), 3, |adjust| {
+        adjust.offset =
+            spork_geom::Point::new(spork_geom::Length::mm(1.0), spork_geom::Length::mm(5.0));
+    });
+    let rec = with_page_adjust(rec, 4, |adjust| {
+        adjust.offset =
+            spork_geom::Point::new(spork_geom::Length::mm(2.0), spork_geom::Length::mm(7.0));
+    });
+    let (mut h, probe) = on_inspector(rec);
+    h.set_size(egui::vec2(1440.0, 2400.0));
+    h.run_steps(4);
+    select(
+        &mut h,
+        &probe,
+        vec![
+            SelectionItem::Page { id: page_n(3) },
+            SelectionItem::Page { id: page_n(4) },
+        ],
+    );
+    probe.clear();
+    type_into_input(&mut h, Some(Role::TextInput), "X", "3");
+    let written: Vec<(EntityPath, Value)> = dispatched(&probe)
+        .into_iter()
+        .filter_map(|(command, _)| match command {
+            Command::SetProperty { path, value } if path.pointer == "/adjust/offset" => {
+                Some((path.target, value))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        written,
+        vec![
+            (
+                EntityPath::Page { id: page_n(3) },
+                json!({ "x": "3mm", "y": "5mm" })
+            ),
+            (
+                EntityPath::Page { id: page_n(4) },
+                json!({ "x": "3mm", "y": "7mm" })
+            ),
+        ]
+    );
+}

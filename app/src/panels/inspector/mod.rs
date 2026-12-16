@@ -725,7 +725,10 @@ impl Panel<'_> {
 
     fn page(&mut self, ui: &mut Ui) {
         let targets = self.page_targets();
-        if targets.is_empty() {
+        // A change reaches the selected pages that are loaded: it waits for the others, so that
+        // it cannot apply to part of the selection.
+        let waiting = targets.len() < self.objects.pages.len() && !pool_of(self.store).complete();
+        if targets.is_empty() || waiting {
             note(ui, self.env, "panel-inspector-loading");
             return;
         }
@@ -1085,6 +1088,29 @@ impl Panel<'_> {
                 }
                 self.local.errors.remove(key);
                 self.set(entity, field, &writes, &value);
+            }
+            Edit::Merge(part) => {
+                // Each object gets its own value with the touched keys changed.
+                let writes: Vec<Write<'_>> = targets
+                    .iter()
+                    .map(|&target| {
+                        let mut own = target
+                            .json
+                            .pointer(field.pointer)
+                            .cloned()
+                            .unwrap_or(Value::Null);
+                        if let (Some(own), Some(part)) = (own.as_object_mut(), part.as_object()) {
+                            own.extend(part.clone());
+                        }
+                        Write {
+                            target,
+                            pointer: field.pointer.to_owned(),
+                            value: own,
+                        }
+                    })
+                    .collect();
+                self.local.errors.remove(key);
+                self.set(entity, field, &writes, &part);
             }
             Edit::Reset(reset) => {
                 self.local.errors.remove(key);
