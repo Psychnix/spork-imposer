@@ -567,10 +567,6 @@ fn draw(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, label: &str, spec: &Row<'_>) -
         Kind::Info => {
             let text = match value {
                 Value::Null => String::new(),
-                // The kind of a generator has a name of its own.
-                Value::String(text) if one.field.pointer == "/generator/kind" => {
-                    texts.get(&format!("{}-{text}", one.field.label_key(one.entity)))
-                }
                 Value::String(text) => text.clone(),
                 // The slots of a free montage: how many there are.
                 Value::Array(list) => list.len().to_string(),

@@ -5,6 +5,7 @@
 //! requests that add, copy and remove a layout, and the defaults taken from the settings.
 
 use egui::{CollapsingHeader, RichText, Role, Ui, WidgetInfo};
+use serde_json::Value;
 use spork_model::issue::{IssueCode, IssueLoc};
 use spork_model::job::Job;
 use spork_model::layout::Generator;
@@ -48,6 +49,48 @@ fn part_for(products: &[Product], chosen: Option<PartId>) -> Option<PartId> {
     all.next().is_none().then_some(first.id)
 }
 
+/// The job as far as the defaults read it: the meta data, the products and the layouts, except
+/// `without`.
+fn job_of(store: &SliceStore, without: Option<LayoutId>) -> Option<Job> {
+    let meta = meta_of(store)?;
+    let mut job = Job::new(spork_model::JobId(uuid::Uuid::now_v7()));
+    job.meta = meta.clone();
+    for product in products_of(store) {
+        job.products.push_back(product.clone());
+    }
+    for id in layout_ids(store) {
+        if Some(id) == without {
+            continue;
+        }
+        if let Some(layout) = layout_of(store, id) {
+            job.layouts.push_back(layout.clone());
+        }
+    }
+    Some(job)
+}
+
+/// The generator a layout gets when its kind is switched to the one `choice` names (`{"kind":
+/// …}`): the whole generator from the defaults of that kind (`panels-core.md` 5.5.2), made for
+/// the first part of the layout.
+#[must_use]
+pub fn switched_generator(store: &SliceStore, id: LayoutId, choice: &Value) -> Option<Value> {
+    let name = choice.get("kind")?.as_str()?;
+    let kind = LayoutKind::ALL.into_iter().find(|k| k.id() == name)?;
+    let layout = layout_of(store, id)?;
+    let job = job_of(store, Some(id))?;
+    let made = defaults::layout(&LayoutDefaults {
+        kind,
+        id,
+        part: layout.parts.first().copied(),
+        job: &job,
+        press: None,
+        paper: None,
+        trim: None,
+        base_name: "",
+    });
+    serde_json::to_value(made.generator).ok()
+}
+
 /// The requests that add a layout of `kind` with the defaults of the spec (5.5) and show it
 /// (`job.new_layout.<kind>`): `None` while the job is not loaded.
 ///
@@ -63,18 +106,8 @@ pub fn new_layout(
     settings: &Settings,
     texts: &Texts,
 ) -> Option<Vec<Request>> {
-    let meta = meta_of(store)?;
+    let job = job_of(store, None)?;
     let products = products_of(store);
-    let mut job = Job::new(spork_model::JobId(uuid::Uuid::now_v7()));
-    job.meta = meta.clone();
-    for product in products {
-        job.products.push_back(product.clone());
-    }
-    for id in layout_ids(store) {
-        if let Some(layout) = layout_of(store, id) {
-            job.layouts.push_back(layout.clone());
-        }
-    }
     let id = LayoutId::from(uuid::Uuid::now_v7());
     let base = texts.get(kind.name_key());
     let layout = defaults::layout(&LayoutDefaults {

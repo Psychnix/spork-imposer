@@ -1533,7 +1533,11 @@ impl<'a> Panel<'a> {
             };
             value["outside"] = first;
         }
-        if matches!(target.path, EntityPath::Layout { .. }) {
+        if let EntityPath::Layout { id } = target.path {
+            // Another kind of generator starts from the defaults of that kind.
+            if field.pointer == "/generator" {
+                return layouts::switched_generator(self.store, id, &value);
+            }
             Self::complete_layout(field.pointer, &target.json, &mut value);
         }
         Some(value)

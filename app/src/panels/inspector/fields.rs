@@ -983,6 +983,16 @@ const ALIGNMENT: &[Opt] = &[
     ),
 ];
 
+const GENERATOR: &[Opt] = &[
+    o("signature", r#"{"kind":"signature"}"#),
+    o("step_repeat", r#"{"kind":"step_repeat"}"#),
+    o("cut_stack", r#"{"kind":"cut_stack"}"#),
+    o("n_up_sequential", r#"{"kind":"n_up_sequential"}"#),
+    o("gang", r#"{"kind":"gang"}"#),
+    o("tiling", r#"{"kind":"tiling"}"#),
+    o("manual", r#"{"kind":"manual"}"#),
+];
+
 const CREEP_METHOD: &[Opt] = &[
     o("off", r#"{"kind":"off"}"#),
     o(
@@ -1017,7 +1027,12 @@ const fn whole(min: i64) -> Kind {
 /// The fields of a layout (5.3.4): what is not the sheet (5.3.5) and not a slot (5.3.6).
 pub const LAYOUT: &[Field] = &[
     f("/name", "general", Kind::Text),
-    f("/generator/kind", "general", Kind::Info),
+    // Choosing another kind replaces the whole generator by the defaults of that kind (5.5.2).
+    f(
+        "/generator",
+        "general",
+        Kind::Segmented(GENERATOR, Match::Tag),
+    ),
     // Falzbogen
     f(
         "/generator/scheme",

@@ -791,12 +791,62 @@ fn the_fields_of_a_layout_are_accepted_by_a_session() {
             Entity::Layout,
             |context| EntityPath::Layout { id: context.layout },
             // What the engine owns and the panel only shows.
-            &["/generator/kind", "/generator/slots"],
+            &["/generator", "/generator/slots"],
             |field| match field.shown {
                 Shown::NotTag(_, kinds) => !kinds.contains(&kind),
                 _ => generator_of(field).is_none_or(|owner| owner == kind),
             },
         );
+    }
+}
+
+#[test]
+fn every_kind_of_generator_can_replace_the_one_of_a_layout() {
+    use spork_session::defaults::{self, LayoutDefaults, LayoutKind};
+    for fixture in [
+        "sig-creep",
+        "cards-step-repeat",
+        "manual-free",
+        "gang-mixed",
+    ] {
+        let job = job_of(fixture);
+        let layout = job.layouts.front().expect("a layout");
+        let (mut session, doc) = open(&job);
+        for kind in LayoutKind::ALL {
+            // What the panel writes: the generator of the defaults of the kind, made for the
+            // first part of the layout, without the layout itself in the job.
+            let mut others = job.clone();
+            others.layouts = others
+                .layouts
+                .iter()
+                .filter(|l| l.id != layout.id)
+                .cloned()
+                .collect();
+            let made = defaults::layout(&LayoutDefaults {
+                kind,
+                id: layout.id,
+                part: layout.parts.first().copied(),
+                job: &others,
+                press: None,
+                paper: None,
+                trim: None,
+                base_name: "",
+            });
+            let value = serde_json::to_value(&made.generator).expect("a generator");
+            assert_eq!(value["kind"], kind.id());
+            let target = EntityPath::Layout { id: layout.id };
+            send(
+                &mut session,
+                doc,
+                command(&step(&target, "/generator", value)),
+            )
+            .unwrap_or_else(|error| {
+                panic!(
+                    "{fixture}: the {} generator was refused: {error}",
+                    kind.id()
+                )
+            });
+        }
     }
 }
 

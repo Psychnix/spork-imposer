@@ -2334,3 +2334,27 @@ fn the_menu_command_for_a_new_layout_adds_one_that_takes_the_selected_part() {
         "the new layout is shown"
     );
 }
+
+#[test]
+fn another_kind_of_generator_replaces_the_whole_generator_by_its_defaults() {
+    let (mut h, probe) = on_the_layout_tab(recording_with_layouts("booklet-saddle-16"));
+    probe.clear();
+    // The seven kinds side by side are wider than the window the other tests use.
+    h.set_size(egui::vec2(3600.0, 2400.0));
+    h.run_steps(4);
+    h.get_by_role_and_label(Role::RadioButton, "Grid (step and repeat)")
+        .click();
+    h.run_steps(4);
+    let writes: Vec<_> = dispatched(&probe)
+        .into_iter()
+        .filter_map(|(c, _)| match c {
+            Command::SetProperty { path, value } if path.pointer == "/generator" => Some(value),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(writes.len(), 1, "{:?}", probe.requests());
+    assert_eq!(writes[0]["kind"], "step_repeat");
+    // The whole object, with what the grid needs: not only its kind.
+    assert!(writes[0].get("slot_size").is_some(), "{}", writes[0]);
+    assert!(writes[0].get("rows").is_some(), "{}", writes[0]);
+}
