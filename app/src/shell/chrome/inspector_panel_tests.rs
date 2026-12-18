@@ -2305,3 +2305,32 @@ fn the_rules_of_the_page_assignment_are_written_as_a_whole_list() {
         vec![json!([{ "kind": "page_range", "range": "1-n" }])]
     );
 }
+
+#[test]
+fn the_menu_command_for_a_new_layout_adds_one_that_takes_the_selected_part() {
+    let (mut h, probe) = on_inspector(recording_with_layouts("booklet-saddle-16"));
+    select(&mut h, &probe, vec![SelectionItem::Part { id: part(3) }]);
+    probe.clear();
+    let ctx = h.ctx.clone();
+    h.state_mut()
+        .run(&ctx, &Invocation::new("job.new_layout.signature"));
+    h.run_steps(4);
+    let added: Vec<_> = dispatched(&probe)
+        .into_iter()
+        .filter_map(|(c, _)| match c {
+            Command::AddLayout { layout, .. } => Some(layout),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(added.len(), 1, "{:?}", probe.requests());
+    // The job has a signature layout already: the name counts on.
+    assert_eq!(added[0].name, "Signature 2");
+    assert_eq!(added[0].parts, vec![part(3)]);
+    assert!(
+        probe
+            .requests()
+            .iter()
+            .any(|r| matches!(r, Request::UpdateView { .. })),
+        "the new layout is shown"
+    );
+}

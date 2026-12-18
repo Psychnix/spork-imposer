@@ -1596,6 +1596,39 @@ impl Shell {
         }
     }
 
+    /// Adds a layout of `kind` to the active document, taking its pages from the part that is
+    /// selected (`job.new_layout.<kind>`, `panels-core.md` 5.5).
+    fn new_layout(&mut self, kind: spork_session::defaults::LayoutKind) {
+        let Some(doc) = self.active else {
+            return;
+        };
+        let state = self.connection.state();
+        let Some(store) = state.store_of(doc) else {
+            return;
+        };
+        let chosen = state.view(doc).and_then(|view| {
+            view.selection.iter().find_map(|item| match item {
+                spork_session::SelectionItem::Part { id } => Some(*id),
+                _ => None,
+            })
+        });
+        let chain = crate::panels::inspector::layouts::new_layout(
+            doc,
+            kind,
+            chosen,
+            store,
+            &state.settings,
+            &self.texts,
+        );
+        match chain {
+            Some(requests) => self.send_chain(requests),
+            None => {
+                let text = self.texts.get("cmd-why-not-yet");
+                self.toasts.push(Kind::Info, text, None);
+            }
+        }
+    }
+
     fn effect(&mut self, ctx: &Context, effect: Effect) {
         match effect {
             Effect::OpenPalette => {
@@ -1667,6 +1700,7 @@ impl Shell {
             Effect::SaveFileAs(doc) => self.save_file_as(ctx, doc),
             Effect::CloseFile(doc) => self.close_file(doc),
             Effect::ExportFile(doc) => self.export_file(doc),
+            Effect::NewLayout(kind) => self.new_layout(kind),
             Effect::OpenSettings(section) => {
                 let group = section
                     .and_then(settings::Group::parse)
