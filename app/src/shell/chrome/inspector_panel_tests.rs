@@ -2171,6 +2171,95 @@ fn the_job_tab_lists_the_layouts_with_their_parts_sheets_and_pages() {
     assert!(rows[0].contains("16 pages"), "{rows:?}");
 }
 
+/// The labels of the rows of the list of layouts.
+fn layout_rows(h: &Harness<'static, Shell>) -> Vec<String> {
+    h.query_all_by_role(Role::Button)
+        .filter_map(|node| node.accesskit_node().label())
+        .filter(|label| label.contains(" sheets · "))
+        .collect()
+}
+
+#[test]
+fn a_layout_whose_pages_are_divided_by_rules_shows_a_dash_for_the_pages() {
+    // The pages that the rules, the layouts before it and the sheet limits leave a layout are the
+    // engine's to count (E9): the sum of the pages of its parts would be wrong.
+    let mut rec = recording_with_layouts("booklet-saddle-16");
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::Layout { layout },
+            ..
+        }) = &mut exchange.result
+        {
+            layout
+                .assignment
+                .rules
+                .push(spork_model::layout::AssignRule::SheetCount { first_n_sheets: 1 });
+        }
+    }
+    let (h, _probe) = on_the_job_tab_with_layouts(rec);
+    let rows = layout_rows(&h);
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert!(rows[0].ends_with("– pages"), "{rows:?}");
+}
+
+#[test]
+fn layouts_that_share_a_part_show_a_dash_for_the_pages() {
+    let mut rec = recording_with_layouts("booklet-saddle-16");
+    let mut second = None;
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::Layout { layout },
+            ..
+        }) = &exchange.result
+            && second.is_none()
+        {
+            let mut copy = (**layout).clone();
+            copy.id = spork_model::LayoutId::from(uuid::Uuid::from_u128(0x77));
+            second = Some(copy);
+        }
+    }
+    let second = second.expect("a layout");
+    // The layout comes late, after the job has moved on: the newest revision the recording knows.
+    let revision = rec
+        .exchanges
+        .iter()
+        .filter_map(|e| match &e.result {
+            Ok(Response::Slice { revision, .. } | Response::Done { revision, .. }) => {
+                Some(*revision)
+            }
+            _ => None,
+        })
+        .max()
+        .expect("a revision");
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::Layouts { layouts },
+            ..
+        }) = &mut exchange.result
+        {
+            layouts.push(second.id);
+        }
+    }
+    rec.exchanges.push(Exchange {
+        request: Request::GetSlice {
+            doc: DocId(1),
+            slice: Slice::Layout { id: second.id },
+        },
+        result: Ok(Response::Slice {
+            revision,
+            data: SliceData::Layout {
+                layout: Box::new(second),
+            },
+        }),
+        events: Vec::new(),
+    });
+    let (mut h, _probe) = on_the_job_tab_with_layouts(rec);
+    h.run_steps(10);
+    let rows = layout_rows(&h);
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert!(rows.iter().all(|row| row.ends_with("– pages")), "{rows:?}");
+}
+
 #[test]
 fn a_click_on_a_layout_shows_its_first_sheet() {
     let (mut h, probe) = on_the_job_tab_with_layouts(recording_with_layouts("booklet-saddle-16"));

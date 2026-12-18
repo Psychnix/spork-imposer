@@ -190,19 +190,38 @@ pub fn delete_layout(doc: DocId, id: LayoutId) -> Request {
     }
 }
 
-/// The pages the parts of a layout hold.
-fn pages_of_layout(products: &[Product], layout: &Layout) -> usize {
-    layout
-        .parts
-        .iter()
-        .filter_map(|id| {
-            products
-                .iter()
-                .flat_map(|p| p.parts.iter())
-                .find(|part| part.id == *id)
-        })
-        .map(|part| part.pages.len())
-        .sum()
+/// The pages a layout places, as far as the app can tell without the engine (`panels-core.md`
+/// PC5, E9): the pages its parts hold when nothing divides them. A layout with assignment rules,
+/// without parts (it takes all of them) or sharing a part with another layout gets only the pages
+/// the rules, the order of the layouts and the sheet limits leave it: that number is the engine's
+/// (`None`, shown as a dash).
+fn pages_of_layout(store: &SliceStore, products: &[Product], layout: &Layout) -> Option<usize> {
+    if layout.parts.is_empty() || !layout.assignment.rules.is_empty() {
+        return None;
+    }
+    let shared = layout_ids(store)
+        .into_iter()
+        .filter(|&id| id != layout.id)
+        .filter_map(|id| layout_of(store, id))
+        .any(|other| {
+            other.parts.is_empty() || other.parts.iter().any(|part| layout.parts.contains(part))
+        });
+    if shared {
+        return None;
+    }
+    Some(
+        layout
+            .parts
+            .iter()
+            .filter_map(|id| {
+                products
+                    .iter()
+                    .flat_map(|p| p.parts.iter())
+                    .find(|part| part.id == *id)
+            })
+            .map(|part| part.pages.len())
+            .sum(),
+    )
 }
 
 /// The Fluent key of the name of a kind of generator.
@@ -247,7 +266,11 @@ impl Panel<'_> {
                             ("kind", &texts.get(kind_key(&layout.generator))),
                             ("parts", &layout.parts.len().to_string()),
                             ("sheets", &count.to_string()),
-                            ("pages", &pages_of_layout(self.products, layout).to_string()),
+                            (
+                                "pages",
+                                &pages_of_layout(self.store, self.products, layout)
+                                    .map_or_else(|| "–".to_owned(), |pages| pages.to_string()),
+                            ),
                         ],
                     );
                     let name = layout.name.clone();
