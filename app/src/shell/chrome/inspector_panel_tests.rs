@@ -2061,15 +2061,38 @@ fn a_pitch_for_the_best_fit_rotation_leaves_room_for_either_orientation() {
     assert!((y - 87.0 * 72.0 / 25.4).abs() < 0.01, "{y}");
 }
 
+#[test]
+fn a_pitch_follows_the_row_heights_and_column_widths_that_replace_the_slot_size() {
+    // The grid sizes a row by its height and a column by its width, whatever the slot is.
+    let fixed = json!({ "kind": "fixed", "rotation": 0 });
+    let (x, y) = pitch_in(
+        &fixed,
+        &json!({ "row_heights": ["100mm", "60mm"], "col_widths": ["90mm"] }),
+    );
+    assert!((x - 93.0 * 72.0 / 25.4).abs() < 0.01, "{x}");
+    assert!((y - 102.0 * 72.0 / 25.4).abs() < 0.01, "{y}");
+    // Smaller overrides leave the slot as it is.
+    let (x, y) = pitch_in(
+        &fixed,
+        &json!({ "row_heights": ["20mm"], "col_widths": ["20mm"] }),
+    );
+    assert!((x - 88.0 * 72.0 / 25.4).abs() < 0.01, "{x}");
+    assert!((y - 57.0 * 72.0 / 25.4).abs() < 0.01, "{y}");
+}
+
 fn pitch_after_switching(turn: u32) -> (f64, f64) {
     pitch_after_switching_with(&json!({ "kind": "fixed", "rotation": turn }))
 }
 
+fn pitch_after_switching_with(rotation: &Value) -> (f64, f64) {
+    pitch_in(rotation, &json!({}))
+}
+
 /// The pitch (across, down) in points that the choice "Pitch" writes for an 85 x 55 mm slot
 /// with gutters of 3 and 2 mm and the given rotation.
-fn pitch_after_switching_with(rotation: &Value) -> (f64, f64) {
+fn pitch_in(rotation: &Value, extra: &Value) -> (f64, f64) {
     let rec = with_layouts(recording_with_layouts("cards-step-repeat"), |layout| {
-        layout.generator = serde_json::from_value(json!({
+        let mut generator = json!({
             "kind": "step_repeat", "rows": 5, "cols": 3,
             "slot_size": { "w": "85mm", "h": "55mm" },
             "rotation": rotation,
@@ -2077,8 +2100,11 @@ fn pitch_after_switching_with(rotation: &Value) -> (f64, f64) {
             "front": { "kind": "same_page" },
             "back": { "kind": "none" },
             "fill_last_sheet": "blank"
-        }))
-        .expect("a grid");
+        });
+        for (key, value) in extra.as_object().expect("an object") {
+            generator[key] = value.clone();
+        }
+        layout.generator = serde_json::from_value(generator).expect("a grid");
     });
     let (mut h, probe) = on_the_layout_tab(rec);
     probe.clear();

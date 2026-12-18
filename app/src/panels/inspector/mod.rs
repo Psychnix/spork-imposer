@@ -1578,6 +1578,25 @@ impl<'a> Panel<'a> {
                     }
                     _ => (w, h),
                 };
+                // Row heights and column widths replace the size of the cells they list, so the
+                // pitch has to clear the largest of them as well.
+                let largest = |pointer: &str, default: Length| {
+                    layout
+                        .pointer(pointer)
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|item| serde_json::from_value::<Length>(item.clone()).ok())
+                        .fold(default, |most, item| {
+                            if item.to_pt() > most.to_pt() {
+                                item
+                            } else {
+                                most
+                            }
+                        })
+                };
+                let w = largest("/generator/col_widths", w);
+                let h = largest("/generator/row_heights", h);
                 let gutter = |pointer: &str| length(pointer).unwrap_or_default();
                 let x = Length::pt(w.to_pt() + gutter("/generator/spacing/h").to_pt());
                 let y = Length::pt(h.to_pt() + gutter("/generator/spacing/v").to_pt());
