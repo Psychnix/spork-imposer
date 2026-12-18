@@ -1559,23 +1559,36 @@ impl<'a> Panel<'a> {
                     return;
                 };
                 // The grid advances by the pitch, so it starts from the footprint of the slot:
-                // turned after a fixed turn by a quarter, and the larger side both ways when the
-                // engine picks the orientation.
-                let (w, h) = match layout.pointer("/generator/rotation") {
-                    Some(rotation) if rotation["kind"] == "auto_best" => {
+                // turned after a turn by a quarter, and the larger side both ways when the
+                // orientation changes (the engine picks it, or the rotations of the rows differ).
+                let quarter = |degrees: &Value| {
+                    degrees
+                        .as_i64()
+                        .is_some_and(|d| matches!(d.rem_euclid(360), 90 | 270))
+                };
+                let (upright, turned) = match layout.pointer("/generator/rotation") {
+                    Some(rotation) if rotation["kind"] == "auto_best" => (true, true),
+                    Some(rotation) if rotation["kind"] == "per_row" => {
+                        let rotations = rotation["rotations"]
+                            .as_array()
+                            .map_or(&[][..], Vec::as_slice);
+                        (
+                            rotations.is_empty() || rotations.iter().any(|r| !quarter(r)),
+                            rotations.iter().any(quarter),
+                        )
+                    }
+                    Some(rotation) => {
+                        let turned = quarter(&rotation["rotation"]);
+                        (!turned, turned)
+                    }
+                    None => (true, false),
+                };
+                let (w, h) = match (upright, turned) {
+                    (true, true) => {
                         let side = if w.to_pt() >= h.to_pt() { w } else { h };
                         (side, side)
                     }
-                    Some(rotation)
-                        if matches!(
-                            rotation["rotation"]
-                                .as_i64()
-                                .map(|degrees| degrees.rem_euclid(360)),
-                            Some(90 | 270)
-                        ) =>
-                    {
-                        (h, w)
-                    }
+                    (false, true) => (h, w),
                     _ => (w, h),
                 };
                 // Row heights and column widths replace the size of the cells they list, so the

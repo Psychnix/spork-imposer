@@ -2080,6 +2080,25 @@ fn a_pitch_follows_the_row_heights_and_column_widths_that_replace_the_slot_size(
     assert!((y - 57.0 * 72.0 / 25.4).abs() < 0.01, "{y}");
 }
 
+#[test]
+fn a_pitch_follows_the_rotations_of_the_rows() {
+    let rows = |rotations: Value| {
+        pitch_after_switching_with(&json!({ "kind": "per_row", "rotations": rotations }))
+    };
+    // Every row turned: the footprint is turned too.
+    let (x, y) = rows(json!([90, 270]));
+    assert!((x - 58.0 * 72.0 / 25.4).abs() < 0.01, "{x}");
+    assert!((y - 87.0 * 72.0 / 25.4).abs() < 0.01, "{y}");
+    // Some rows turned: room for both.
+    let (x, y) = rows(json!([0, 90]));
+    assert!((x - 88.0 * 72.0 / 25.4).abs() < 0.01, "{x}");
+    assert!((y - 87.0 * 72.0 / 25.4).abs() < 0.01, "{y}");
+    // None turned: the slot as it is.
+    let (x, y) = rows(json!([0, 180]));
+    assert!((x - 88.0 * 72.0 / 25.4).abs() < 0.01, "{x}");
+    assert!((y - 57.0 * 72.0 / 25.4).abs() < 0.01, "{y}");
+}
+
 fn pitch_after_switching(turn: u32) -> (f64, f64) {
     pitch_after_switching_with(&json!({ "kind": "fixed", "rotation": turn }))
 }
