@@ -161,6 +161,7 @@ fn every_field_has_a_label_and_every_choice_an_entry_text_in_both_languages() {
             Entity::Sheet,
             Entity::Slot,
             Entity::Override,
+            Entity::Layout,
         ] {
             for field in fields::of(entity) {
                 let key = field.label_key(entity);
@@ -188,6 +189,7 @@ fn inspector_fields_match_spec() {
     the_fields_of_a_body_are_accepted_by_a_session();
     the_fields_of_a_page_are_accepted_by_a_session();
     the_fields_of_the_sheet_are_accepted_by_a_session();
+    the_fields_of_a_layout_are_accepted_by_a_session();
     the_fields_of_a_slot_are_accepted_by_a_session();
     the_fields_of_a_manual_change_are_accepted_by_a_session();
 }
@@ -442,7 +444,35 @@ fn setup(entity: Entity, field: &Field, target: &EntityPath, context: &Context) 
             ));
             steps
         }
+        Shown::Tag(pointer, id) => {
+            // The kind of the object at `/generator` is the one of the job.
+            if pointer == "/generator" {
+                Vec::new()
+            } else {
+                vec![step(target, pointer, layout_choice(pointer, id))]
+            }
+        }
+        Shown::NotTag(..) => Vec::new(),
     }
+}
+
+/// The object of kind `id` at `pointer` of a layout: the entry of the choice there, or (where no
+/// field chooses) the object the engine takes.
+fn layout_choice(pointer: &str, id: &str) -> Value {
+    if pointer == "/creep/amount" {
+        return json!({ "kind": id, "factor": 1.0, "model": "linear" });
+    }
+    fields::of(Entity::Layout)
+        .iter()
+        .filter(|field| field.pointer == pointer)
+        .find_map(|field| match field.kind {
+            Kind::Segmented(options, _) | Kind::Select(options, _) => {
+                options.iter().find(|option| option.id == id)
+            }
+            _ => None,
+        })
+        .map(fields::Opt::value)
+        .unwrap_or_else(|| panic!("no choice {id} at {pointer}"))
 }
 
 /// The values a field can send, for the fields that are one `set_property`.
@@ -455,7 +485,8 @@ fn values(entity: Entity, field: &Field, context: &Context) -> Vec<Value> {
         Kind::Length => vec![json!("9mm")],
         Kind::OptionalLength => vec![json!("9mm"), Value::Null],
         Kind::Integer { optional, .. } => {
-            let mut values = vec![json!(500)];
+            // A grid of 500 by 500 slots is a job of its own, not a field test.
+            let mut values = vec![json!(if entity == Entity::Layout { 2 } else { 500 })];
             if optional {
                 values.push(Value::Null);
             }
@@ -529,6 +560,7 @@ fn values(entity: Entity, field: &Field, context: &Context) -> Vec<Value> {
             values
         }
         Kind::Decimal(_) => vec![json!(1.5)],
+        Kind::Count { .. } => vec![json!("auto"), json!(3)],
     }
 }
 
@@ -558,12 +590,23 @@ fn send(session: &mut Session, doc: DocId, command: Command) -> Result<(), Strin
 /// Sends every write of the fields of `entity` to a session on `job`, each after the writes
 /// that make it show; the writes are fresh from the state the one before left.
 fn write_all(job: &Job, entity: Entity, target: impl Fn(&Context) -> EntityPath, skip: &[&str]) {
+    write_fields(job, entity, target, skip, |_| true);
+}
+
+/// `write_all` for the fields `applies` takes.
+fn write_fields(
+    job: &Job,
+    entity: Entity,
+    target: impl Fn(&Context) -> EntityPath,
+    skip: &[&str],
+    applies: impl Fn(&Field) -> bool,
+) {
     let context = context_of(job);
     let (mut session, doc) = open(job);
     let mut done = BTreeSet::new();
     for field in fields::of(entity) {
         let target = target(&context);
-        if skip.contains(&field.pointer) {
+        if skip.contains(&field.pointer) || !applies(field) {
             continue;
         }
         let steps = setup(entity, field, &target, &context);
@@ -604,6 +647,7 @@ fn write_all(job: &Job, entity: Entity, target: impl Fn(&Context) -> EntityPath,
     }
     let all: BTreeSet<&str> = fields::of(entity)
         .iter()
+        .filter(|field| applies(field))
         .map(|field| field.pointer)
         .filter(|pointer| !skip.contains(pointer))
         .collect();
@@ -699,6 +743,53 @@ fn the_fields_of_the_sheet_are_accepted_by_a_session() {
         |context| EntityPath::Layout { id: context.layout },
         &[],
     );
+}
+
+/// The generator a field of a layout belongs to (`None`: to every one).
+fn generator_of(field: &Field) -> Option<&'static str> {
+    match field.shown {
+        Shown::Tag("/generator", kind) => Some(kind),
+        Shown::Tag(pointer, _)
+            if pointer.starts_with("/generator/rotation")
+                || pointer.starts_with("/generator/spacing") =>
+        {
+            Some("step_repeat")
+        }
+        Shown::Tag(pointer, _)
+            if pointer.starts_with("/generator/") || pointer.starts_with("/creep") =>
+        {
+            Some("signature")
+        }
+        _ => None,
+    }
+}
+
+fn the_fields_of_a_layout_are_accepted_by_a_session() {
+    for (fixture, kind) in [
+        ("sig-creep", "signature"),
+        ("sig-auto-plan", "signature"),
+        ("cards-step-repeat", "step_repeat"),
+        ("cut-stack-cards", "cut_stack"),
+        ("nup-2x2-duplex", "n_up_sequential"),
+        ("gang-mixed", "gang"),
+        ("manual-free", "manual"),
+    ] {
+        let job = job_of(fixture);
+        let layout = job.layouts.front().expect("a layout");
+        let shown = serde_json::to_value(&layout.generator).expect("a generator");
+        assert_eq!(shown["kind"], kind, "{fixture}");
+        write_fields(
+            &job,
+            Entity::Layout,
+            |context| EntityPath::Layout { id: context.layout },
+            // What the engine owns and the panel only shows.
+            &["/generator/kind", "/generator/slots"],
+            |field| match field.shown {
+                Shown::NotTag(_, kinds) => !kinds.contains(&kind),
+                _ => generator_of(field).is_none_or(|owner| owner == kind),
+            },
+        );
+    }
 }
 
 /// The slot definitions of the first layout of `job`.

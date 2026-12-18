@@ -437,7 +437,7 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     let needs = Needs {
         papers: matches!(tab, Tab::Part | Tab::Sheet),
         presses: tab == Tab::Sheet,
-        folds: folded && matches!(tab, Tab::Job | Tab::Product),
+        folds: (folded && matches!(tab, Tab::Job | Tab::Product)) || tab == Tab::Layout,
     };
     let lists = lists_of(env, out, pool.ids(), pool.total, needs);
     let extra = extra_of(
@@ -740,6 +740,7 @@ impl<'a> Panel<'a> {
             Tab::Product => self.product(ui),
             Tab::Part => self.part(ui),
             Tab::Page => self.page(ui),
+            Tab::Layout => self.layout(ui),
             Tab::Sheet => self.sheet(ui),
             Tab::Slot => self.slot(ui),
             _ => note(ui, self.env, "panel-inspector-later"),
@@ -839,6 +840,38 @@ impl<'a> Panel<'a> {
             revision: entry.valid_at,
             at: String::new(),
         })
+    }
+
+    /// The layout the panel shows: the active one.
+    fn layout(&mut self, ui: &mut Ui) {
+        let Some(target) = self
+            .objects
+            .layout
+            .and_then(|layout| self.layout_target(layout))
+        else {
+            note(ui, self.env, "panel-inspector-loading");
+            return;
+        };
+        self.findings_block(ui, &[(Entity::Layout, vec![&target])]);
+        self.sections(
+            ui,
+            Tab::Layout,
+            Entity::Layout,
+            &[&target],
+            &[
+                "general",
+                "signature",
+                "cell",
+                "grid",
+                "cutstack",
+                "nup",
+                "gang",
+                "manual",
+                "gutters",
+                "alignment",
+                "creep",
+            ],
+        );
     }
 
     fn sheet(&mut self, ui: &mut Ui) {
@@ -1498,7 +1531,95 @@ impl<'a> Panel<'a> {
             };
             value["outside"] = first;
         }
+        if matches!(target.path, EntityPath::Layout { .. }) {
+            Self::complete_layout(field.pointer, &target.json, &mut value);
+        }
         Some(value)
+    }
+
+    /// What a choice of a layout needs from the layout around it: a hand-made signature plan
+    /// starts from the scheme of the layout, and a step of the grid from the slot and the gutters
+    /// it replaces.
+    fn complete_layout(pointer: &str, layout: &Value, value: &mut Value) {
+        let kind = value.get("kind").and_then(Value::as_str);
+        match (pointer, kind) {
+            ("/generator/signature_plan", Some("manual")) => {
+                if let Some(scheme) = layout.pointer("/generator/scheme") {
+                    value["schemes"] = json!([scheme]);
+                }
+            }
+            ("/generator/spacing", Some("pitch")) => {
+                let length = |pointer: &str| {
+                    serde_json::from_value::<Length>(layout.pointer(pointer)?.clone()).ok()
+                };
+                let (Some(w), Some(h)) = (
+                    length("/generator/slot_size/w"),
+                    length("/generator/slot_size/h"),
+                ) else {
+                    return;
+                };
+                // The grid advances by the pitch, so it starts from the footprint of the slot:
+                // turned after a turn by a quarter, and the larger side both ways when the
+                // orientation changes (the engine picks it, or the rotations of the rows differ).
+                let quarter = |degrees: &Value| {
+                    degrees
+                        .as_i64()
+                        .is_some_and(|d| matches!(d.rem_euclid(360), 90 | 270))
+                };
+                let (upright, turned) = match layout.pointer("/generator/rotation") {
+                    Some(rotation) if rotation["kind"] == "auto_best" => (true, true),
+                    Some(rotation) if rotation["kind"] == "per_row" => {
+                        let rotations = rotation["rotations"]
+                            .as_array()
+                            .map_or(&[][..], Vec::as_slice);
+                        (
+                            rotations.is_empty() || rotations.iter().any(|r| !quarter(r)),
+                            rotations.iter().any(quarter),
+                        )
+                    }
+                    Some(rotation) => {
+                        let turned = quarter(&rotation["rotation"]);
+                        (!turned, turned)
+                    }
+                    None => (true, false),
+                };
+                let (w, h) = match (upright, turned) {
+                    (true, true) => {
+                        let side = if w.to_pt() >= h.to_pt() { w } else { h };
+                        (side, side)
+                    }
+                    (false, true) => (h, w),
+                    _ => (w, h),
+                };
+                // Row heights and column widths replace the size of the cells they list, so the
+                // pitch has to clear the largest of them as well.
+                let largest = |pointer: &str, default: Length| {
+                    layout
+                        .pointer(pointer)
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|item| serde_json::from_value::<Length>(item.clone()).ok())
+                        .fold(default, |most, item| {
+                            if item.to_pt() > most.to_pt() {
+                                item
+                            } else {
+                                most
+                            }
+                        })
+                };
+                let w = largest("/generator/col_widths", w);
+                let h = largest("/generator/row_heights", h);
+                let gutter = |pointer: &str| length(pointer).unwrap_or_default();
+                let x = Length::pt(w.to_pt() + gutter("/generator/spacing/h").to_pt());
+                let y = Length::pt(h.to_pt() + gutter("/generator/spacing/v").to_pt());
+                if let (Ok(x), Ok(y)) = (serde_json::to_value(x), serde_json::to_value(y)) {
+                    value["x"] = x;
+                    value["y"] = y;
+                }
+            }
+            _ => {}
+        }
     }
 
     /// The first input into a cover that has none writes the whole cover.
