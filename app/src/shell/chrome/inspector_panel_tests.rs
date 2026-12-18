@@ -2035,11 +2035,32 @@ fn a_plan_by_hand_starts_with_the_scheme_of_the_layout() {
 
 #[test]
 fn a_pitch_starts_with_the_slot_and_the_gutters_it_replaces() {
+    let (x, y) = pitch_after_switching(0);
+    // 85 mm + 3 mm and 55 mm + 2 mm, as points.
+    assert!((x - 88.0 * 72.0 / 25.4).abs() < 0.01, "{x}");
+    assert!((y - 57.0 * 72.0 / 25.4).abs() < 0.01, "{y}");
+}
+
+#[test]
+fn a_pitch_follows_the_footprint_of_a_slot_turned_by_a_quarter() {
+    // The grid advances by the pitch, so a slot turned to 55 x 85 mm needs 58 x 87 mm.
+    for turn in [90, 270] {
+        let (x, y) = pitch_after_switching(turn);
+        assert!((x - 58.0 * 72.0 / 25.4).abs() < 0.01, "{turn}: {x}");
+        assert!((y - 87.0 * 72.0 / 25.4).abs() < 0.01, "{turn}: {y}");
+    }
+    let (x, _) = pitch_after_switching(180);
+    assert!((x - 88.0 * 72.0 / 25.4).abs() < 0.01, "{x}");
+}
+
+/// The pitch (across, down) in points that the choice "Pitch" writes for an 85 x 55 mm slot
+/// with gutters of 3 and 2 mm turned by `turn` degrees.
+fn pitch_after_switching(turn: u32) -> (f64, f64) {
     let rec = with_layouts(recording_with_layouts("cards-step-repeat"), |layout| {
         layout.generator = serde_json::from_value(json!({
             "kind": "step_repeat", "rows": 5, "cols": 3,
             "slot_size": { "w": "85mm", "h": "55mm" },
-            "rotation": { "kind": "fixed", "rotation": 0 },
+            "rotation": { "kind": "fixed", "rotation": turn },
             "spacing": { "kind": "gutters", "h": "3mm", "v": "2mm" },
             "front": { "kind": "same_page" },
             "back": { "kind": "none" },
@@ -2058,12 +2079,10 @@ fn a_pitch_starts_with_the_slot_and_the_gutters_it_replaces() {
     };
     assert_eq!(path.pointer, "/generator/spacing");
     assert_eq!(value["kind"], "pitch");
-    // 85 mm + 3 mm and 55 mm + 2 mm, as points.
     let pitch = |key: &str| {
         serde_json::from_value::<spork_geom::Length>(value[key].clone())
             .expect("a length")
             .to_pt()
     };
-    assert!((pitch("x") - 88.0 * 72.0 / 25.4).abs() < 0.01, "{value}");
-    assert!((pitch("y") - 57.0 * 72.0 / 25.4).abs() < 0.01, "{value}");
+    (pitch("x"), pitch("y"))
 }

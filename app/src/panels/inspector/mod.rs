@@ -1558,6 +1558,13 @@ impl<'a> Panel<'a> {
                 ) else {
                     return;
                 };
+                // The grid advances by the pitch, so it starts from the footprint of the slot
+                // after a fixed turn by a quarter.
+                let turned = layout
+                    .pointer("/generator/rotation/rotation")
+                    .and_then(Value::as_i64)
+                    .is_some_and(|degrees| matches!(degrees.rem_euclid(360), 90 | 270));
+                let (w, h) = if turned { (h, w) } else { (w, h) };
                 let gutter = |pointer: &str| length(pointer).unwrap_or_default();
                 let x = Length::pt(w.to_pt() + gutter("/generator/spacing/h").to_pt());
                 let y = Length::pt(h.to_pt() + gutter("/generator/spacing/v").to_pt());
