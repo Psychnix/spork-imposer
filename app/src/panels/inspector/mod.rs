@@ -1558,13 +1558,26 @@ impl<'a> Panel<'a> {
                 ) else {
                     return;
                 };
-                // The grid advances by the pitch, so it starts from the footprint of the slot
-                // after a fixed turn by a quarter.
-                let turned = layout
-                    .pointer("/generator/rotation/rotation")
-                    .and_then(Value::as_i64)
-                    .is_some_and(|degrees| matches!(degrees.rem_euclid(360), 90 | 270));
-                let (w, h) = if turned { (h, w) } else { (w, h) };
+                // The grid advances by the pitch, so it starts from the footprint of the slot:
+                // turned after a fixed turn by a quarter, and the larger side both ways when the
+                // engine picks the orientation.
+                let (w, h) = match layout.pointer("/generator/rotation") {
+                    Some(rotation) if rotation["kind"] == "auto_best" => {
+                        let side = if w.to_pt() >= h.to_pt() { w } else { h };
+                        (side, side)
+                    }
+                    Some(rotation)
+                        if matches!(
+                            rotation["rotation"]
+                                .as_i64()
+                                .map(|degrees| degrees.rem_euclid(360)),
+                            Some(90 | 270)
+                        ) =>
+                    {
+                        (h, w)
+                    }
+                    _ => (w, h),
+                };
                 let gutter = |pointer: &str| length(pointer).unwrap_or_default();
                 let x = Length::pt(w.to_pt() + gutter("/generator/spacing/h").to_pt());
                 let y = Length::pt(h.to_pt() + gutter("/generator/spacing/v").to_pt());

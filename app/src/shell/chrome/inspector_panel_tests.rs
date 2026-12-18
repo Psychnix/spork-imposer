@@ -2053,14 +2053,26 @@ fn a_pitch_follows_the_footprint_of_a_slot_turned_by_a_quarter() {
     assert!((x - 88.0 * 72.0 / 25.4).abs() < 0.01, "{x}");
 }
 
-/// The pitch (across, down) in points that the choice "Pitch" writes for an 85 x 55 mm slot
-/// with gutters of 3 and 2 mm turned by `turn` degrees.
+#[test]
+fn a_pitch_for_the_best_fit_rotation_leaves_room_for_either_orientation() {
+    // The engine picks the upright or the quarter-turned grid, so neither may overlap.
+    let (x, y) = pitch_after_switching_with(&json!({ "kind": "auto_best" }));
+    assert!((x - 88.0 * 72.0 / 25.4).abs() < 0.01, "{x}");
+    assert!((y - 87.0 * 72.0 / 25.4).abs() < 0.01, "{y}");
+}
+
 fn pitch_after_switching(turn: u32) -> (f64, f64) {
+    pitch_after_switching_with(&json!({ "kind": "fixed", "rotation": turn }))
+}
+
+/// The pitch (across, down) in points that the choice "Pitch" writes for an 85 x 55 mm slot
+/// with gutters of 3 and 2 mm and the given rotation.
+fn pitch_after_switching_with(rotation: &Value) -> (f64, f64) {
     let rec = with_layouts(recording_with_layouts("cards-step-repeat"), |layout| {
         layout.generator = serde_json::from_value(json!({
             "kind": "step_repeat", "rows": 5, "cols": 3,
             "slot_size": { "w": "85mm", "h": "55mm" },
-            "rotation": { "kind": "fixed", "rotation": turn },
+            "rotation": rotation,
             "spacing": { "kind": "gutters", "h": "3mm", "v": "2mm" },
             "front": { "kind": "same_page" },
             "back": { "kind": "none" },
