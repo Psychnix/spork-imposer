@@ -2342,7 +2342,10 @@ fn a_new_layout_of_a_kind_starts_with_the_defaults_and_is_shown() {
     h.run_steps(4);
     let requests = probe.requests();
     assert!(
-        matches!(requests.first(), Some(Request::BeginTx { .. })),
+        requests
+            .iter()
+            .find(|r| !matches!(r, Request::GetSlice { .. }))
+            .is_some_and(|r| matches!(r, Request::BeginTx { .. })),
         "{requests:?}"
     );
     let added: Vec<_> = dispatched(&probe)
@@ -2475,19 +2478,23 @@ fn a_new_layout_starts_from_the_entries_of_the_default_press_and_paper() {
         sheet.sheet_size
     );
     assert!(sheet.plate.is_some(), "the plate of the press");
-    // The entries are asked for first; then the transaction is whole and the layout shown.
+    // The job and the entries are asked for first; then the transaction is whole and the layout
+    // shown.
     let requests = probe.requests();
-    assert!(
+    let reads = |r: &Request| matches!(r, Request::GetAsset { .. } | Request::GetSlice { .. });
+    assert!(requests.iter().take(3).all(reads), "{requests:?}");
+    assert_eq!(
         requests
             .iter()
-            .take(2)
-            .all(|r| matches!(r, Request::GetAsset { .. })),
+            .filter(|r| matches!(r, Request::GetAsset { .. }))
+            .count(),
+        2,
         "{requests:?}"
     );
     assert!(
         requests
             .iter()
-            .find(|r| !matches!(r, Request::GetAsset { .. }))
+            .find(|r| !reads(r))
             .is_some_and(|r| matches!(r, Request::BeginTx { .. })),
         "{requests:?}"
     );
@@ -2503,6 +2510,71 @@ fn a_new_layout_starts_from_the_entries_of_the_default_press_and_paper() {
             ..
         })
     ));
+}
+
+#[test]
+fn a_new_layout_needs_no_panel_that_holds_the_job() {
+    // No panel of the workspace asks for the meta data, the products or the layouts: the command
+    // reads the job from the session itself instead of finding nothing in the store.
+    let (mut h, probe) = rig_in_workspace_without(
+        recording_with_layouts("booklet-saddle-16"),
+        "impose",
+        &[PanelId::Inspector, PanelId::Structure],
+    );
+    h.run_steps(6);
+    probe.clear();
+    let ctx = h.ctx.clone();
+    h.state_mut()
+        .run(&ctx, &Invocation::new("job.new_layout.signature"));
+    h.run_steps(8);
+    let added = added_layouts(&probe);
+    assert_eq!(added.len(), 1, "{:?}", probe.requests());
+    // The job has a signature layout already: the name counts on.
+    assert_eq!(added[0].name, "Signature 2");
+    assert!(
+        probe
+            .requests()
+            .iter()
+            .any(|r| matches!(r, Request::CommitTx { .. })),
+        "{:?}",
+        probe.requests()
+    );
+}
+
+#[test]
+fn a_new_layout_with_default_assets_is_not_added_while_another_transaction_is_open() {
+    // The entries arrive before the transaction starts: if the session refuses its beginning,
+    // the layout must not be dispatched, nor the commit of the other gesture's transaction.
+    let settings = Settings {
+        default_press: Some(AssetId::new("press.offset-52x74-perfector").expect("an id")),
+        default_paper: Some(AssetId::new("paper.coated-100").expect("an id")),
+        ..Settings::default()
+    };
+    let (mut h, probe) = open_inspector(rig_on(
+        recording_with_layouts("booklet-saddle-16"),
+        Lang::En,
+        settings,
+    ));
+    probe.refuse_begin_tx();
+    probe.clear();
+    let ctx = h.ctx.clone();
+    h.state_mut()
+        .run(&ctx, &Invocation::new("job.new_layout.signature"));
+    h.run_steps(8);
+    let requests = probe.requests();
+    assert!(
+        requests
+            .iter()
+            .any(|r| matches!(r, Request::BeginTx { .. })),
+        "{requests:?}"
+    );
+    assert!(
+        !requests.iter().any(|r| matches!(
+            r,
+            Request::Dispatch { .. } | Request::CommitTx { .. } | Request::UpdateView { .. }
+        )),
+        "{requests:?}"
+    );
 }
 
 /// The booklet with the sizes of its pages, whose product takes its finished size from them.

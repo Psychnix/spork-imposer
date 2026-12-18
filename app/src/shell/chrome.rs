@@ -1212,20 +1212,8 @@ impl Shell {
 
     /// Sends the first of `requests`, a `begin_tx`, and the others once the session has accepted
     /// it. A refusal drops them and is reported like the refusal of any other request.
-    fn send_chain(&mut self, mut requests: Vec<Request>) {
-        if requests.is_empty() {
-            return;
-        }
-        let first = requests.remove(0);
-        self.connection
-            .request(first, move |state, result| match result {
-                Ok(_) => {
-                    for request in requests {
-                        state.follow_with(request);
-                    }
-                }
-                Err(error) => state.report(error),
-            });
+    fn send_chain(&mut self, requests: Vec<Request>) {
+        self.connection.send_chain(requests);
     }
 
     /// Takes the answers in for the gestures of dropped canvases and sends what they held back;

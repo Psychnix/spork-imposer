@@ -38,15 +38,18 @@ fn show(doc: DocId, layout: LayoutId) -> Request {
 
 /// The part a new layout takes its pages from: the one that was chosen, else the only part of
 /// the job.
-fn part_for(products: &[Product], chosen: Option<PartId>) -> Option<PartId> {
+fn part_for<'a>(
+    products: impl Iterator<Item = &'a Product> + Clone,
+    chosen: Option<PartId>,
+) -> Option<PartId> {
     if let Some(part) = chosen
         && products
-            .iter()
+            .clone()
             .any(|p| p.parts.iter().any(|candidate| candidate.id == part))
     {
         return Some(part);
     }
-    let mut all = products.iter().flat_map(|p| p.parts.iter());
+    let mut all = products.flat_map(|p| p.parts.iter());
     let first = all.next()?;
     all.next().is_none().then_some(first.id)
 }
@@ -122,32 +125,33 @@ pub struct Assets<'a> {
 }
 
 /// The requests that add a layout of `kind` with the defaults of the spec (5.5) and show it
-/// (`job.new_layout.<kind>`): `None` while the job is not loaded. `base_name` is the translated
-/// name of the kind (`kind.name_key()`).
+/// (`job.new_layout.<kind>`) to `job`, which the caller has read from the session. `base_name`
+/// is the translated name of the kind (`kind.name_key()`); `store` only helps with the size of
+/// the first page, which it knows once the pages panel has loaded it.
 #[must_use]
 pub fn new_layout(
     doc: DocId,
     kind: LayoutKind,
     chosen: Option<PartId>,
+    job: &Job,
     store: &SliceStore,
     assets: Assets<'_>,
     base_name: &str,
-) -> Option<Vec<Request>> {
-    let job = job_of(store, None)?;
-    let part = part_for(products_of(store), chosen);
+) -> Vec<Request> {
+    let part = part_for(job.products.iter(), chosen);
     let id = LayoutId::from(uuid::Uuid::now_v7());
     let layout = defaults::layout(&LayoutDefaults {
         kind,
         id,
         part,
-        job: &job,
+        job,
         press: assets.press,
         paper: assets.paper,
         trim: trim_of(store, part),
         base_name,
     });
     let label = HistoryLabel::new("history-add-layout").arg("name", &layout.name);
-    Some(vec![
+    vec![
         Request::BeginTx {
             doc,
             label: Some(label),
@@ -163,7 +167,7 @@ pub fn new_layout(
         },
         Request::CommitTx { doc },
         show(doc, id),
-    ])
+    ]
 }
 
 /// The request that copies a layout; the copy comes right after the original.

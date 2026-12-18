@@ -83,6 +83,23 @@ impl Connection {
         id
     }
 
+    /// Sends the first of `requests`, a `begin_tx`, and the others once the session has accepted
+    /// it. A refusal drops them and is reported like the refusal of any other request.
+    pub fn send_chain(&mut self, mut requests: Vec<Request>) {
+        if requests.is_empty() {
+            return;
+        }
+        let first = requests.remove(0);
+        self.request(first, move |state, result| match result {
+            Ok(_) => {
+                for request in requests {
+                    state.follow_with(request);
+                }
+            }
+            Err(error) => state.report(error),
+        });
+    }
+
     /// Sends a request whose only visible result is a failure: that becomes a toast.
     pub fn send(&mut self, request: Request) -> RequestId {
         self.request(request, |state, result| {
@@ -201,6 +218,9 @@ impl Connection {
         }
         for request in std::mem::take(&mut self.state.followups) {
             self.send(request);
+        }
+        for chain in std::mem::take(&mut self.state.chains) {
+            self.send_chain(chain);
         }
         for doc in std::mem::take(&mut self.state.views_wanted) {
             self.request(
