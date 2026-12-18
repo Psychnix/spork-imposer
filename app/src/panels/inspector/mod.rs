@@ -437,7 +437,7 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     let needs = Needs {
         papers: matches!(tab, Tab::Part | Tab::Sheet),
         presses: tab == Tab::Sheet,
-        folds: folded && matches!(tab, Tab::Job | Tab::Product),
+        folds: (folded && matches!(tab, Tab::Job | Tab::Product)) || tab == Tab::Layout,
     };
     let lists = lists_of(env, out, pool.ids(), pool.total, needs);
     let extra = extra_of(
@@ -740,6 +740,7 @@ impl<'a> Panel<'a> {
             Tab::Product => self.product(ui),
             Tab::Part => self.part(ui),
             Tab::Page => self.page(ui),
+            Tab::Layout => self.layout(ui),
             Tab::Sheet => self.sheet(ui),
             Tab::Slot => self.slot(ui),
             _ => note(ui, self.env, "panel-inspector-later"),
@@ -839,6 +840,38 @@ impl<'a> Panel<'a> {
             revision: entry.valid_at,
             at: String::new(),
         })
+    }
+
+    /// The layout the panel shows: the active one.
+    fn layout(&mut self, ui: &mut Ui) {
+        let Some(target) = self
+            .objects
+            .layout
+            .and_then(|layout| self.layout_target(layout))
+        else {
+            note(ui, self.env, "panel-inspector-loading");
+            return;
+        };
+        self.findings_block(ui, &[(Entity::Layout, vec![&target])]);
+        self.sections(
+            ui,
+            Tab::Layout,
+            Entity::Layout,
+            &[&target],
+            &[
+                "general",
+                "signature",
+                "cell",
+                "grid",
+                "cutstack",
+                "nup",
+                "gang",
+                "manual",
+                "gutters",
+                "alignment",
+                "creep",
+            ],
+        );
     }
 
     fn sheet(&mut self, ui: &mut Ui) {
@@ -1498,7 +1531,43 @@ impl<'a> Panel<'a> {
             };
             value["outside"] = first;
         }
+        if matches!(target.path, EntityPath::Layout { .. }) {
+            Self::complete_layout(field.pointer, &target.json, &mut value);
+        }
         Some(value)
+    }
+
+    /// What a choice of a layout needs from the layout around it: a hand-made signature plan
+    /// starts from the scheme of the layout, and a step of the grid from the slot and the gutters
+    /// it replaces.
+    fn complete_layout(pointer: &str, layout: &Value, value: &mut Value) {
+        let kind = value.get("kind").and_then(Value::as_str);
+        match (pointer, kind) {
+            ("/generator/signature_plan", Some("manual")) => {
+                if let Some(scheme) = layout.pointer("/generator/scheme") {
+                    value["schemes"] = json!([scheme]);
+                }
+            }
+            ("/generator/spacing", Some("pitch")) => {
+                let length = |pointer: &str| {
+                    serde_json::from_value::<Length>(layout.pointer(pointer)?.clone()).ok()
+                };
+                let (Some(w), Some(h)) = (
+                    length("/generator/slot_size/w"),
+                    length("/generator/slot_size/h"),
+                ) else {
+                    return;
+                };
+                let gutter = |pointer: &str| length(pointer).unwrap_or_default();
+                let x = Length::pt(w.to_pt() + gutter("/generator/spacing/h").to_pt());
+                let y = Length::pt(h.to_pt() + gutter("/generator/spacing/v").to_pt());
+                if let (Ok(x), Ok(y)) = (serde_json::to_value(x), serde_json::to_value(y)) {
+                    value["x"] = x;
+                    value["y"] = y;
+                }
+            }
+            _ => {}
+        }
     }
 
     /// The first input into a cover that has none writes the whole cover.

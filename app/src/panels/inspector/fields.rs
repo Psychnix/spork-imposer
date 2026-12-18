@@ -25,6 +25,8 @@ pub enum Entity {
     Slot,
     /// The manual change of a slot of any other generator (5.3.6).
     Override,
+    /// The layout itself (5.3.4): its name, generator, gutters, alignment and creep.
+    Layout,
 }
 
 impl Entity {
@@ -36,7 +38,7 @@ impl Entity {
             Entity::Product => "product",
             Entity::Part => "part",
             Entity::Page => "page",
-            Entity::Sheet => "layout",
+            Entity::Sheet | Entity::Layout => "layout",
             Entity::Slot | Entity::Override => "slot",
         }
     }
@@ -141,6 +143,11 @@ pub enum Kind {
     },
     /// A plain number with this many places.
     Decimal(u8),
+    /// A whole number from `min` up or the word "auto" (`Count` of the model).
+    Count {
+        /// The smallest number.
+        min: i64,
+    },
 }
 
 /// When a field shows.
@@ -182,6 +189,10 @@ pub enum Shown {
     ContentPage,
     /// The slot of a free montage takes the n-th page assigned to the layout.
     ContentAssigned,
+    /// The tagged object at the pointer has this `kind`.
+    Tag(&'static str, &'static str),
+    /// The tagged object at the pointer has none of these `kind`s.
+    NotTag(&'static str, &'static [&'static str]),
 }
 
 /// A field of an object.
@@ -865,6 +876,407 @@ pub const PAGE: &[Field] = &[
     f("/adjust/spread_half", "output", Kind::Info).advanced(),
 ];
 
+const fn o(id: &'static str, json: &'static str) -> Opt {
+    Opt { id, json }
+}
+
+const BLOCK_CONTENT: &[Opt] = &[
+    o("successive", r#""successive""#),
+    o("repeat", r#""repeat""#),
+    o("come_and_go", r#""come_and_go""#),
+];
+
+const COLLECT: &[Opt] = &[
+    o("gathering", r#""gathering""#),
+    o("inserting", r#""inserting""#),
+];
+
+/// Switching to a hand-made plan starts from the scheme of the layout (the panel fills it in).
+const SIGNATURE_PLAN: &[Opt] = &[
+    o("auto", r#"{"kind":"auto"}"#),
+    o("manual", r#"{"kind":"manual","schemes":[]}"#),
+];
+
+const SMALL_SIGNATURES: &[Opt] = &[
+    o("auto", r#""auto""#),
+    o("end", r#""end""#),
+    o("middle", r#""middle""#),
+    o("start", r#""start""#),
+];
+
+const BLANKS: &[Opt] = &[
+    o("end", r#"{"kind":"end"}"#),
+    o("before_last", r#"{"kind":"before_last"}"#),
+    o("at", r#"{"kind":"at","positions":[]}"#),
+];
+
+const LIP_SIDE: &[Opt] = &[o("front", r#""front""#), o("back", r#""back""#)];
+
+const ORIENTATION_POLICY: &[Opt] = &[
+    o("head_to_head", r#""head_to_head""#),
+    o("head_to_foot", r#""head_to_foot""#),
+    o("auto", r#""auto""#),
+];
+
+const SLOT_ROTATION: &[Opt] = &[
+    o("fixed", r#"{"kind":"fixed","rotation":0}"#),
+    o("auto_best", r#"{"kind":"auto_best"}"#),
+];
+
+const QUADRANTS: &[Opt] = &[o("0", "0"), o("90", "90"), o("180", "180"), o("270", "270")];
+
+/// Switching to a pitch starts from the size of the slot and the gutters (the panel fills it in).
+const SPACING: &[Opt] = &[
+    o("gutters", r#"{"kind":"gutters","h":"6mm","v":"6mm"}"#),
+    o(
+        "pitch",
+        r#"{"kind":"pitch","x":"100mm","y":"100mm","origin":{"x":"0mm","y":"0mm"}}"#,
+    ),
+];
+
+const FRONT_PATTERN: &[Opt] = &[
+    o("same_page", r#"{"kind":"same_page"}"#),
+    o("per_row", r#"{"kind":"per_row"}"#),
+    o("per_col", r#"{"kind":"per_col"}"#),
+    o("sequence", r#"{"kind":"sequence","copies_per_page":1}"#),
+];
+
+const BACK_PATTERN: &[Opt] = &[
+    o("duplex_pairs", r#"{"kind":"duplex_pairs"}"#),
+    o("none", r#"{"kind":"none"}"#),
+];
+
+const FILL_LAST_SHEET: &[Opt] = &[o("blank", r#""blank""#), o("cycle", r#""cycle""#)];
+
+const STACK_ORDER: &[Opt] = &[
+    o("row_major", r#""row_major""#),
+    o("col_major", r#""col_major""#),
+    o("snake", r#""snake""#),
+];
+
+const BLANK_SLOTS: &[Opt] = &[o("at_end", r#""at_end""#), o("spread", r#""spread""#)];
+
+const LANE_AXIS: &[Opt] = &[o("rows", r#""rows""#), o("cols", r#""cols""#)];
+
+const NUP_ORDER: &[Opt] = &[
+    o("z_row", r#"{"kind":"z_row"}"#),
+    o("n_col", r#"{"kind":"n_col"}"#),
+];
+
+const DUPLEX_MODE: &[Opt] = &[o("off", r#""off""#), o("duplex_pairs", r#""duplex_pairs""#)];
+
+const GANG_STRATEGY: &[Opt] = &[
+    o("min_sheets", r#""min_sheets""#),
+    o("min_waste", r#""min_waste""#),
+];
+
+const ALIGNMENT: &[Opt] = &[
+    o("center", r#"{"kind":"center"}"#),
+    o("gripper", r#"{"kind":"gripper"}"#),
+    o("side_lay", r#"{"kind":"side_lay"}"#),
+    o(
+        "offset",
+        r#"{"kind":"offset","offset":{"x":"0mm","y":"0mm"}}"#,
+    ),
+];
+
+const CREEP_METHOD: &[Opt] = &[
+    o("off", r#"{"kind":"off"}"#),
+    o(
+        "shift",
+        r#"{"kind":"shift","zero_leaf":{"from":"outside","index":0}}"#,
+    ),
+    o("scale", r#"{"kind":"scale"}"#),
+];
+
+const LEAF_FROM: &[Opt] = &[o("outside", r#""outside""#), o("inside", r#""inside""#)];
+
+const CREEP_MODEL: &[Opt] = &[o("linear", r#""linear""#), o("half_pi", r#""half_pi""#)];
+
+const SIGNATURE: Shown = Shown::Tag("/generator", "signature");
+const STEP_REPEAT: Shown = Shown::Tag("/generator", "step_repeat");
+const CUT_STACK: Shown = Shown::Tag("/generator", "cut_stack");
+const N_UP: Shown = Shown::Tag("/generator", "n_up_sequential");
+const GANG: Shown = Shown::Tag("/generator", "gang");
+const MANUAL: Shown = Shown::Tag("/generator", "manual");
+
+const fn count(min: i64) -> Kind {
+    Kind::Count { min }
+}
+
+const fn whole(min: i64) -> Kind {
+    Kind::Integer {
+        min,
+        optional: false,
+    }
+}
+
+/// The fields of a layout (5.3.4): what is not the sheet (5.3.5) and not a slot (5.3.6).
+pub const LAYOUT: &[Field] = &[
+    f("/name", "general", Kind::Text),
+    f("/generator/kind", "general", Kind::Info),
+    // Falzbogen
+    f(
+        "/generator/scheme",
+        "signature",
+        Kind::Asset {
+            kind: AssetKind::FoldScheme,
+            optional: false,
+        },
+    )
+    .when(SIGNATURE),
+    f("/generator/n_up/cols", "signature", whole(1)).when(SIGNATURE),
+    f("/generator/n_up/rows", "signature", whole(1)).when(SIGNATURE),
+    f(
+        "/generator/block_content",
+        "signature",
+        Kind::Segmented(BLOCK_CONTENT, Match::Plain),
+    )
+    .when(SIGNATURE),
+    f(
+        "/generator/collect",
+        "signature",
+        Kind::Segmented(COLLECT, Match::Plain),
+    )
+    .when(SIGNATURE),
+    f("/generator/sheets_per_section", "signature", count(1)).when(SIGNATURE),
+    f(
+        "/generator/signature_plan",
+        "signature",
+        Kind::Segmented(SIGNATURE_PLAN, Match::Tag),
+    )
+    .when(SIGNATURE),
+    f(
+        "/generator/signature_plan/small",
+        "signature",
+        Kind::Segmented(SMALL_SIGNATURES, Match::Plain),
+    )
+    .when(Shown::Tag("/generator/signature_plan", "auto"))
+    .advanced(),
+    f(
+        "/generator/blanks",
+        "signature",
+        Kind::Segmented(BLANKS, Match::Tag),
+    )
+    .when(SIGNATURE),
+    // Zelle
+    f("/generator/cell/trim_head", "cell", Kind::Length).when(SIGNATURE),
+    f("/generator/cell/trim_foot", "cell", Kind::Length).when(SIGNATURE),
+    f("/generator/cell/trim_face", "cell", Kind::Length).when(SIGNATURE),
+    f("/generator/cell/spine", "cell", Kind::Length).when(SIGNATURE),
+    f("/generator/cell/milling", "cell", Kind::Length).when(SIGNATURE),
+    f("/generator/cell/lip", "cell", Kind::Length).when(SIGNATURE),
+    f(
+        "/generator/cell/lip_side",
+        "cell",
+        Kind::Segmented(LIP_SIDE, Match::Plain),
+    )
+    .when(SIGNATURE)
+    .advanced(),
+    f("/generator/cell/cut_gutter_h", "cell", Kind::Length).when(SIGNATURE),
+    f("/generator/cell/cut_gutter_v", "cell", Kind::Length).when(SIGNATURE),
+    f(
+        "/generator/cell/orientation_policy",
+        "cell",
+        Kind::Segmented(ORIENTATION_POLICY, Match::Plain),
+    )
+    .when(SIGNATURE),
+    f(
+        "/generator/cell/bleed/source",
+        "cell",
+        Kind::Segmented(SLOT_BLEED_SOURCE, Match::Tag),
+    )
+    .when(SIGNATURE),
+    f(
+        "/generator/cell/bleed/source/insets",
+        "cell",
+        Kind::Insets { optional: false },
+    )
+    .when(Shown::Tag("/generator/cell/bleed/source", "fixed")),
+    f(
+        "/generator/cell/bleed/max",
+        "cell",
+        Kind::Insets { optional: true },
+    )
+    .when(SIGNATURE)
+    .advanced(),
+    // Raster
+    f("/generator/rows", "grid", count(1)).when(STEP_REPEAT),
+    f("/generator/cols", "grid", count(1)).when(STEP_REPEAT),
+    f("/generator/slot_size", "grid", Kind::Size).when(STEP_REPEAT),
+    f(
+        "/generator/rotation",
+        "grid",
+        Kind::Segmented(SLOT_ROTATION, Match::Tag),
+    )
+    .when(STEP_REPEAT),
+    f(
+        "/generator/rotation/rotation",
+        "grid",
+        Kind::Segmented(QUADRANTS, Match::Number),
+    )
+    .when(Shown::Tag("/generator/rotation", "fixed")),
+    f(
+        "/generator/spacing",
+        "grid",
+        Kind::Segmented(SPACING, Match::Tag),
+    )
+    .when(STEP_REPEAT),
+    f("/generator/spacing/h", "grid", Kind::Length)
+        .when(Shown::Tag("/generator/spacing", "gutters")),
+    f("/generator/spacing/v", "grid", Kind::Length)
+        .when(Shown::Tag("/generator/spacing", "gutters")),
+    f("/generator/spacing/x", "grid", Kind::Length).when(Shown::Tag("/generator/spacing", "pitch")),
+    f("/generator/spacing/y", "grid", Kind::Length).when(Shown::Tag("/generator/spacing", "pitch")),
+    f("/generator/spacing/origin", "grid", Kind::Point)
+        .when(Shown::Tag("/generator/spacing", "pitch")),
+    f(
+        "/generator/front",
+        "grid",
+        Kind::Select(FRONT_PATTERN, Match::Tag),
+    )
+    .when(STEP_REPEAT),
+    f(
+        "/generator/back",
+        "grid",
+        Kind::Select(BACK_PATTERN, Match::Tag),
+    )
+    .when(STEP_REPEAT),
+    f(
+        "/generator/fill_last_sheet",
+        "grid",
+        Kind::Segmented(FILL_LAST_SHEET, Match::Plain),
+    )
+    .when(STEP_REPEAT),
+    // Schneiden & Stapeln
+    f("/generator/rows", "cutstack", whole(1)).when(CUT_STACK),
+    f("/generator/cols", "cutstack", whole(1)).when(CUT_STACK),
+    f("/generator/slot_size", "cutstack", Kind::Size).when(CUT_STACK),
+    f(
+        "/generator/stack_order",
+        "cutstack",
+        Kind::Segmented(STACK_ORDER, Match::Plain),
+    )
+    .when(CUT_STACK),
+    f(
+        "/generator/max_stack",
+        "cutstack",
+        Kind::Integer {
+            min: 1,
+            optional: true,
+        },
+    )
+    .when(CUT_STACK),
+    f(
+        "/generator/blank_slots",
+        "cutstack",
+        Kind::Segmented(BLANK_SLOTS, Match::Plain),
+    )
+    .when(CUT_STACK),
+    f("/generator/duplex", "cutstack", Kind::Flag).when(CUT_STACK),
+    f("/generator/copies", "cutstack", whole(1)).when(CUT_STACK),
+    f("/generator/items_per_slot", "cutstack", whole(1))
+        .when(CUT_STACK)
+        .advanced(),
+    f("/generator/sequential_lanes", "cutstack", whole(0))
+        .when(CUT_STACK)
+        .advanced(),
+    f(
+        "/generator/lane_axis",
+        "cutstack",
+        Kind::Segmented(LANE_AXIS, Match::Plain),
+    )
+    .when(CUT_STACK)
+    .advanced(),
+    // N-up
+    f("/generator/rows", "nup", whole(1)).when(N_UP),
+    f("/generator/cols", "nup", whole(1)).when(N_UP),
+    f("/generator/slot_size", "nup", Kind::Size).when(N_UP),
+    f(
+        "/generator/order",
+        "nup",
+        Kind::Segmented(NUP_ORDER, Match::Tag),
+    )
+    .when(N_UP),
+    f("/generator/copies_per_page", "nup", whole(1)).when(N_UP),
+    f(
+        "/generator/fill_last_sheet",
+        "nup",
+        Kind::Segmented(FILL_LAST_SHEET, Match::Plain),
+    )
+    .when(N_UP),
+    f(
+        "/generator/duplex_mode",
+        "nup",
+        Kind::Segmented(DUPLEX_MODE, Match::Plain),
+    )
+    .when(N_UP),
+    // Sammelform
+    f(
+        "/generator/strategy",
+        "gang",
+        Kind::Segmented(GANG_STRATEGY, Match::Plain),
+    )
+    .when(GANG),
+    f("/generator/guillotine_only", "gang", Kind::Flag).when(GANG),
+    f("/generator/blocks", "gang", Kind::Flag).when(GANG),
+    f("/generator/spacing", "gang", Kind::Length).when(GANG),
+    f(
+        "/generator/max_forms",
+        "gang",
+        Kind::Integer {
+            min: 1,
+            optional: true,
+        },
+    )
+    .when(GANG)
+    .advanced(),
+    f("/generator/form_cost", "gang", Kind::Decimal(2))
+        .when(GANG)
+        .advanced(),
+    // Freie Montage
+    f("/generator/slots", "manual", Kind::Info).when(MANUAL),
+    // Stege
+    f("/gutters/between_columns", "gutters", Kind::Length)
+        .when(Shown::NotTag("/generator", &["step_repeat", "manual"])),
+    f("/gutters/between_rows", "gutters", Kind::Length)
+        .when(Shown::NotTag("/generator", &["step_repeat", "manual"])),
+    // Blockausrichtung
+    f(
+        "/alignment",
+        "alignment",
+        Kind::Segmented(ALIGNMENT, Match::Tag),
+    ),
+    f("/alignment/offset", "alignment", Kind::Point).when(Shown::Tag("/alignment", "offset")),
+    // Bundzuwachs
+    f(
+        "/creep/method",
+        "creep",
+        Kind::Segmented(CREEP_METHOD, Match::Tag),
+    )
+    .when(SIGNATURE),
+    f(
+        "/creep/method/zero_leaf/from",
+        "creep",
+        Kind::Segmented(LEAF_FROM, Match::Plain),
+    )
+    .when(Shown::Tag("/creep/method", "shift"))
+    .advanced(),
+    f("/creep/method/zero_leaf/index", "creep", whole(0))
+        .when(Shown::Tag("/creep/method", "shift"))
+        .advanced(),
+    f("/creep/amount/factor", "creep", Kind::Decimal(2))
+        .when(Shown::Tag("/creep/amount", "from_paper"))
+        .advanced(),
+    f(
+        "/creep/amount/model",
+        "creep",
+        Kind::Segmented(CREEP_MODEL, Match::Plain),
+    )
+    .when(Shown::Tag("/creep/amount", "from_paper"))
+    .advanced(),
+];
+
 /// The fields of an entity.
 #[must_use]
 pub fn of(entity: Entity) -> &'static [Field] {
@@ -876,6 +1288,7 @@ pub fn of(entity: Entity) -> &'static [Field] {
         Entity::Sheet => SHEET,
         Entity::Slot => SLOT,
         Entity::Override => OVERRIDE,
+        Entity::Layout => LAYOUT,
     }
 }
 
@@ -918,6 +1331,10 @@ pub fn is_shown(field: &Field, value: &Value) -> bool {
         Shown::BleedFixed => tag(value, "/bleed/source").as_deref() == Some("fixed"),
         Shown::ContentPage => tag(value, "/content").as_deref() == Some("page"),
         Shown::ContentAssigned => tag(value, "/content").as_deref() == Some("assigned"),
+        Shown::Tag(pointer, kind) => tag(value, pointer).as_deref() == Some(kind),
+        Shown::NotTag(pointer, kinds) => {
+            tag(value, pointer).is_some_and(|own| !kinds.contains(&own.as_str()))
+        }
         Shown::CoverFlaps => {
             part_cover
                 && value

@@ -413,3 +413,15 @@ panel-suggestions-failed = Die Berechnung ist fehlgeschlagen.
 panel-suggestions-outdated = Überholt – wird neu berechnet
 panel-suggestions-apply = Layout übernehmen
 panel-suggestions-no-part = Der Auftrag hat noch keinen Teil, der geplant werden kann.
+
+panel-inspector-section-layout-general = Allgemein
+panel-inspector-section-layout-signature = Falzbogen
+panel-inspector-section-layout-cell = Zelle
+panel-inspector-section-layout-grid = Raster
+panel-inspector-section-layout-cutstack = Schneiden und Stapeln
+panel-inspector-section-layout-nup = N-up
+panel-inspector-section-layout-gang = Sammelform
+panel-inspector-section-layout-manual = Freie Montage
+panel-inspector-section-layout-gutters = Stege
+panel-inspector-section-layout-alignment = Blockausrichtung
+panel-inspector-section-layout-creep = Bundzuwachs

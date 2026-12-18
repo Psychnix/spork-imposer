@@ -1918,3 +1918,152 @@ fn an_invalid_input_stays_with_the_slot_it_was_made_in() {
     assert_eq!(path.pointer, "/generator/slots/1");
     assert_eq!(value["rotation"], json!(30.0));
 }
+
+/// The layout tab of the layout of the active sheet of `rec`.
+fn on_the_layout_tab(rec: Recording) -> (Harness<'static, Shell>, Probe) {
+    let (mut h, probe) = on_inspector(rec);
+    // Wide and tall, so that the choices and every row lie in the window.
+    h.set_size(egui::vec2(2400.0, 2400.0));
+    h.run_steps(4);
+    let tabs = tabs(&h);
+    assert!(
+        tabs.iter()
+            .any(|(name, usable)| name == "Layout" && *usable),
+        "{tabs:?}"
+    );
+    h.get_by_role_and_label(Role::Tab, "Layout").click();
+    h.run_steps(6);
+    (h, probe)
+}
+
+#[test]
+fn the_layout_tab_of_a_signature_layout_has_its_sections_and_hides_the_rows_of_a_grid() {
+    let (h, _probe) = on_the_layout_tab(recording_with_layouts("sig-creep"));
+    for label in [
+        "Name",
+        "Fold scheme",
+        "Sheets per section",
+        "Signature plan",
+        "Head trim",
+        "Gutter between columns",
+        "Block alignment",
+    ] {
+        assert!(has(&h, label), "no field {label:?}");
+    }
+    for label in ["Rows", "Slot size", "Horizontal gutter", "Small signature"] {
+        assert!(!has(&h, label), "field {label:?} is shown");
+    }
+}
+
+#[test]
+fn the_layout_tab_of_a_grid_shows_the_grid_and_leaves_out_the_gutters_it_does_not_use() {
+    let (h, _probe) = on_the_layout_tab(recording_with_layouts("cards-step-repeat"));
+    for label in [
+        "Rows",
+        "Columns",
+        "Slot size",
+        "Spacing",
+        "Horizontal gutter",
+    ] {
+        assert!(has(&h, label), "no field {label:?}");
+    }
+    for label in ["Fold scheme", "Gutter between columns"] {
+        assert!(!has(&h, label), "field {label:?} is shown");
+    }
+}
+
+#[test]
+fn a_count_takes_auto_or_a_whole_number_and_refuses_the_rest() {
+    let rec = with_layouts(recording_with_layouts("sig-creep"), |layout| {
+        let mut generator = serde_json::to_value(&layout.generator).expect("a generator");
+        generator["sheets_per_section"] = json!(2);
+        layout.generator = serde_json::from_value(generator).expect("a generator");
+    });
+    let (mut h, probe) = on_the_layout_tab(rec);
+    probe.clear();
+    type_into(&mut h, "Sheets per section", "4");
+    assert_eq!(
+        dispatched(&probe),
+        vec![(
+            set_property(sheet_layout(), "/generator/sheets_per_section", json!(4)),
+            Some(1)
+        )]
+    );
+    probe.clear();
+    type_into(&mut h, "Sheets per section", "0");
+    assert!(dispatched(&probe).is_empty(), "0 is below the minimum");
+    assert!(
+        h.query_by_label_contains("Value outside the allowed range")
+            .is_some()
+    );
+    type_into(&mut h, "Sheets per section", "many");
+    assert!(dispatched(&probe).is_empty());
+    assert!(h.query_by_label_contains("Number expected").is_some());
+    type_into(&mut h, "Sheets per section", "auto");
+    assert_eq!(
+        dispatched(&probe),
+        vec![(
+            set_property(
+                sheet_layout(),
+                "/generator/sheets_per_section",
+                json!("auto")
+            ),
+            Some(1)
+        )]
+    );
+}
+
+#[test]
+fn a_plan_by_hand_starts_with_the_scheme_of_the_layout() {
+    let (mut h, probe) = on_the_layout_tab(recording_with_layouts("sig-creep"));
+    probe.clear();
+    h.get_by_role_and_label(Role::RadioButton, "By hand")
+        .click();
+    h.run_steps(4);
+    assert_eq!(
+        dispatched(&probe),
+        vec![(
+            set_property(
+                sheet_layout(),
+                "/generator/signature_plan",
+                json!({ "kind": "manual", "schemes": ["fold.f8"] })
+            ),
+            Some(1)
+        )]
+    );
+}
+
+#[test]
+fn a_pitch_starts_with_the_slot_and_the_gutters_it_replaces() {
+    let rec = with_layouts(recording_with_layouts("cards-step-repeat"), |layout| {
+        layout.generator = serde_json::from_value(json!({
+            "kind": "step_repeat", "rows": 5, "cols": 3,
+            "slot_size": { "w": "85mm", "h": "55mm" },
+            "rotation": { "kind": "fixed", "rotation": 0 },
+            "spacing": { "kind": "gutters", "h": "3mm", "v": "2mm" },
+            "front": { "kind": "same_page" },
+            "back": { "kind": "none" },
+            "fill_last_sheet": "blank"
+        }))
+        .expect("a grid");
+    });
+    let (mut h, probe) = on_the_layout_tab(rec);
+    probe.clear();
+    h.get_by_role_and_label(Role::RadioButton, "Pitch").click();
+    h.run_steps(4);
+    let sent = dispatched(&probe);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    let Command::SetProperty { path, value } = &sent[0].0 else {
+        panic!("{sent:?}");
+    };
+    assert_eq!(path.pointer, "/generator/spacing");
+    assert_eq!(value["kind"], "pitch");
+    // 85 mm + 3 mm and 55 mm + 2 mm, as points.
+    let pitch = |key: &str| {
+        serde_json::from_value::<spork_geom::Length>(value[key].clone())
+            .expect("a length")
+            .to_pt()
+    };
+    assert!((pitch("x") - 88.0 * 72.0 / 25.4).abs() < 0.01, "{value}");
+    assert!((pitch("y") - 57.0 * 72.0 / 25.4).abs() < 0.01, "{value}");
+}

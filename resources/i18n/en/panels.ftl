@@ -413,3 +413,15 @@ panel-suggestions-failed = The computation failed.
 panel-suggestions-outdated = Outdated – recomputing
 panel-suggestions-apply = Use layout
 panel-suggestions-no-part = The job has no part to plan yet.
+
+panel-inspector-section-layout-general = General
+panel-inspector-section-layout-signature = Folded sheets
+panel-inspector-section-layout-cell = Cell
+panel-inspector-section-layout-grid = Grid
+panel-inspector-section-layout-cutstack = Cut and stack
+panel-inspector-section-layout-nup = N-up
+panel-inspector-section-layout-gang = Ganged form
+panel-inspector-section-layout-manual = Free montage
+panel-inspector-section-layout-gutters = Gutters
+panel-inspector-section-layout-alignment = Block alignment
+panel-inspector-section-layout-creep = Creep

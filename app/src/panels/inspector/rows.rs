@@ -546,7 +546,9 @@ fn draw(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, label: &str, spec: &Row<'_>) -
             None
         }
         Kind::Flag => {
-            let on = (!mixed).then(|| value.as_bool().unwrap_or(false));
+            // A switch the model does not write while it is on (the blocks of a ganged form).
+            let default = one.field.pointer == "/generator/blocks";
+            let on = (!mixed).then(|| value.as_bool().unwrap_or(default));
             let now = Switch::new(salt, on).read_only(ro).show(ui, &d.fx, spec)?;
             Some(Edit::Set(json!(now)))
         }
@@ -565,7 +567,13 @@ fn draw(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, label: &str, spec: &Row<'_>) -
         Kind::Info => {
             let text = match value {
                 Value::Null => String::new(),
+                // The kind of a generator has a name of its own.
+                Value::String(text) if one.field.pointer == "/generator/kind" => {
+                    texts.get(&format!("{}-{text}", one.field.label_key(one.entity)))
+                }
                 Value::String(text) => text.clone(),
+                // The slots of a free montage: how many there are.
+                Value::Array(list) => list.len().to_string(),
                 other => other.to_string(),
             };
             let shown = (!mixed).then_some(text.as_str());
@@ -621,6 +629,29 @@ fn draw(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, label: &str, spec: &Row<'_>) -
         }
         Kind::Size => size(ui, d, one, label),
         Kind::Insets { .. } => insets(ui, d, one),
+        Kind::Count { min } => {
+            let auto = texts.get("field-count-auto");
+            let text = match value {
+                Value::Number(n) => n.to_string(),
+                _ => auto.clone(),
+            };
+            let shown = (!mixed).then_some(text.as_str());
+            let TextEvent::Commit(typed) = TextField::new(salt, TextKind::Plain, shown)
+                .read_only(ro)
+                .show(ui, &d.fx, spec)?;
+            let typed = typed.trim();
+            if typed.is_empty()
+                || typed.eq_ignore_ascii_case(&auto)
+                || typed.eq_ignore_ascii_case("auto")
+            {
+                return Some(Edit::Set(json!("auto")));
+            }
+            match typed.parse::<u64>() {
+                Ok(n) if i64::try_from(n).is_ok_and(|n| n >= min) => Some(Edit::Set(json!(n))),
+                Ok(_) => Some(Edit::Invalid(texts.get("field-error-out-of-range"))),
+                Err(_) => Some(Edit::Invalid(texts.get("field-error-number-expected"))),
+            }
+        }
         Kind::Decimal(places) => {
             let default = default_of(one.field.pointer);
             let shown = (!mixed)
