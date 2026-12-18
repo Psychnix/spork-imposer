@@ -1,0 +1,332 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The section Layouts of the tab Job (`docs/specs/ui/panels-core.md` 5.4) and what a new layout
+//! starts from (5.5): the list of the layouts in job order with its page assignment, the
+//! requests that add, copy and remove a layout, and the defaults taken from the settings.
+
+use egui::{CollapsingHeader, RichText, Role, Ui, WidgetInfo};
+use spork_model::issue::{IssueCode, IssueLoc};
+use spork_model::job::Job;
+use spork_model::layout::Generator;
+use spork_model::{AssetId, Layout, LayoutId, PartId, Product, PropertyPath};
+use spork_session::defaults::{self, LayoutDefaults, LayoutKind};
+use spork_session::{Command, DocId, Label as HistoryLabel, Request, Settings, ViewChange};
+
+use super::fields::Entity;
+use super::model::Tab;
+use super::{Panel, layout_ids, layout_of, meta_of, products_of};
+use crate::canvas::header;
+use crate::design::tokens::space;
+use crate::session::SliceStore;
+use crate::shell::chrome::Out;
+use crate::texts::Texts;
+
+/// The request that shows the first sheet of a layout (front side) on the canvas.
+fn show(doc: DocId, layout: LayoutId) -> Request {
+    Request::UpdateView {
+        doc,
+        change: ViewChange::Show {
+            layout,
+            sheet: 0,
+            side: spork_geom::Side::Front,
+        },
+    }
+}
+
+/// The part a new layout takes its pages from: the one that was chosen, else the only part of
+/// the job.
+fn part_for(products: &[Product], chosen: Option<PartId>) -> Option<PartId> {
+    if let Some(part) = chosen
+        && products
+            .iter()
+            .any(|p| p.parts.iter().any(|candidate| candidate.id == part))
+    {
+        return Some(part);
+    }
+    let mut all = products.iter().flat_map(|p| p.parts.iter());
+    let first = all.next()?;
+    all.next().is_none().then_some(first.id)
+}
+
+/// The requests that add a layout of `kind` with the defaults of the spec (5.5) and show it
+/// (`job.new_layout.<kind>`): `None` while the job is not loaded.
+///
+/// The default press and paper of the settings are written as ids after the layout was added:
+/// the app does not hold the library entries themselves, so the work style and the plate size
+/// the press would give stay with the layout's own defaults.
+#[must_use]
+pub fn new_layout(
+    doc: DocId,
+    kind: LayoutKind,
+    chosen: Option<PartId>,
+    store: &SliceStore,
+    settings: &Settings,
+    texts: &Texts,
+) -> Option<Vec<Request>> {
+    let meta = meta_of(store)?;
+    let products = products_of(store);
+    let mut job = Job::new(spork_model::JobId(uuid::Uuid::now_v7()));
+    job.meta = meta.clone();
+    for product in products {
+        job.products.push_back(product.clone());
+    }
+    for id in layout_ids(store) {
+        if let Some(layout) = layout_of(store, id) {
+            job.layouts.push_back(layout.clone());
+        }
+    }
+    let id = LayoutId::from(uuid::Uuid::now_v7());
+    let base = texts.get(kind.name_key());
+    let layout = defaults::layout(&LayoutDefaults {
+        kind,
+        id,
+        part: part_for(products, chosen),
+        job: &job,
+        press: None,
+        paper: None,
+        trim: None,
+        base_name: &base,
+    });
+    let label = HistoryLabel::new("history-add-layout").arg("name", &layout.name);
+    let dispatch = |command| Request::Dispatch {
+        doc,
+        command,
+        if_revision: None,
+    };
+    let mut chain = vec![
+        Request::BeginTx {
+            doc,
+            label: Some(label),
+            if_revision: None,
+        },
+        dispatch(Command::AddLayout {
+            layout: Box::new(layout),
+            at: None,
+        }),
+    ];
+    for (pointer, asset) in [
+        ("/sheet/press", settings.default_press.as_ref()),
+        ("/sheet/paper", settings.default_paper.as_ref()),
+    ] {
+        if let Some(value) = asset.and_then(|id: &AssetId| serde_json::to_value(id).ok()) {
+            chain.push(dispatch(Command::SetProperty {
+                path: PropertyPath {
+                    target: spork_model::EntityPath::Layout { id },
+                    pointer: pointer.to_owned(),
+                },
+                value,
+            }));
+        }
+    }
+    chain.push(Request::CommitTx { doc });
+    chain.push(show(doc, id));
+    Some(chain)
+}
+
+/// The request that copies a layout; the copy comes right after the original.
+#[must_use]
+pub fn duplicate_layout(doc: DocId, id: LayoutId) -> Request {
+    Request::Dispatch {
+        doc,
+        command: Command::DuplicateLayout {
+            id,
+            new_id: LayoutId::from(uuid::Uuid::now_v7()),
+            at: None,
+        },
+        if_revision: None,
+    }
+}
+
+/// The request that removes a layout.
+#[must_use]
+pub fn delete_layout(doc: DocId, id: LayoutId) -> Request {
+    Request::Dispatch {
+        doc,
+        command: Command::RemoveLayout { id },
+        if_revision: None,
+    }
+}
+
+/// The pages the parts of a layout hold.
+fn pages_of_layout(products: &[Product], layout: &Layout) -> usize {
+    layout
+        .parts
+        .iter()
+        .filter_map(|id| {
+            products
+                .iter()
+                .flat_map(|p| p.parts.iter())
+                .find(|part| part.id == *id)
+        })
+        .map(|part| part.pages.len())
+        .sum()
+}
+
+/// The Fluent key of the name of a kind of generator.
+fn kind_key(generator: &Generator) -> &'static str {
+    LayoutKind::of(generator).name_key()
+}
+
+impl Panel<'_> {
+    /// The section Layouts: one row per layout with its parts, sheets and pages, the ways to
+    /// show, move, copy and remove it, its page assignment, and a menu for a new one.
+    pub(super) fn layouts_section(&mut self, ui: &mut Ui) {
+        let texts = self.env.texts;
+        let t = self.env.t;
+        let read_only = self.draw.read_only;
+        let title = texts.get("panel-inspector-section-job-layouts");
+        let ids = layout_ids(self.store);
+        let sheets = header::sheets(self.store).unwrap_or(&[]);
+        let doc = self.doc;
+        let active = self.objects.layout;
+        CollapsingHeader::new(RichText::new(title).strong())
+            .id_salt(("inspector-section", doc.0, "job", "layouts"))
+            .default_open(true)
+            .show(ui, |ui| {
+                if ids.is_empty() {
+                    ui.label(
+                        RichText::new(texts.get("panel-inspector-layouts-none"))
+                            .color(t.text_secondary),
+                    );
+                }
+                for (at, &id) in ids.iter().enumerate() {
+                    let Some(layout) = layout_of(self.store, id) else {
+                        continue;
+                    };
+                    let count = sheets.iter().filter(|s| s.id.layout == id).count();
+                    let text = texts.fmt(
+                        "panel-inspector-layout-row",
+                        &[
+                            ("name", &layout.name),
+                            ("kind", &texts.get(kind_key(&layout.generator))),
+                            ("parts", &layout.parts.len().to_string()),
+                            ("sheets", &count.to_string()),
+                            ("pages", &pages_of_layout(self.products, layout).to_string()),
+                        ],
+                    );
+                    let name = layout.name.clone();
+                    let mixed = self.issues.iter().any(|issue| {
+                        issue.code == IssueCode::MixedPageSizes
+                            && matches!(issue.location, IssueLoc::Layout { id: l } if l == id)
+                    });
+                    ui.push_id(id, |ui| {
+                        // The row takes a line of its own: the panel can be narrow, and the
+                        // buttons would run out of it behind a long text.
+                        let response = ui.selectable_label(active == Some(id), &text);
+                        response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &text));
+                        if response.clicked() {
+                            self.out.push(Out::Request(Box::new(show(doc, id))));
+                        }
+                        ui.horizontal(|ui| {
+                            let last = at + 1 == ids.len();
+                            let moves = [
+                                (
+                                    "panel-inspector-layout-up",
+                                    "↑",
+                                    at > 0,
+                                    at.saturating_sub(1),
+                                ),
+                                ("panel-inspector-layout-down", "↓", !last, at + 1),
+                            ];
+                            for (key, glyph, can, to) in moves {
+                                let label = texts.fmt(key, &[("name", &name)]);
+                                let button = ui.add_enabled(
+                                    can && !read_only,
+                                    egui::Button::new(RichText::new(glyph).color(t.text_secondary)),
+                                );
+                                button.widget_info(|| {
+                                    WidgetInfo::labeled(Role::Button, can && !read_only, &label)
+                                });
+                                if button.on_hover_text(&label).clicked() {
+                                    self.out.push(Out::Request(Box::new(Request::Dispatch {
+                                        doc,
+                                        command: Command::MoveLayout {
+                                            id,
+                                            to: u32::try_from(to).unwrap_or(u32::MAX),
+                                        },
+                                        if_revision: None,
+                                    })));
+                                }
+                            }
+                            let copy =
+                                texts.fmt("panel-inspector-layout-duplicate", &[("name", &name)]);
+                            let button = ui.add_enabled(!read_only, egui::Button::new("+"));
+                            button.widget_info(|| {
+                                WidgetInfo::labeled(Role::Button, !read_only, &copy)
+                            });
+                            if button.on_hover_text(&copy).clicked() {
+                                self.out
+                                    .push(Out::Request(Box::new(duplicate_layout(doc, id))));
+                            }
+                            let remove =
+                                texts.fmt("panel-inspector-layout-remove", &[("name", &name)]);
+                            let button = ui.add_enabled(
+                                !read_only,
+                                egui::Button::new(RichText::new("✕").color(t.text_secondary)),
+                            );
+                            button.widget_info(|| {
+                                WidgetInfo::labeled(Role::Button, !read_only, &remove)
+                            });
+                            if button.on_hover_text(&remove).clicked() {
+                                self.out
+                                    .push(Out::Request(Box::new(delete_layout(doc, id))));
+                            }
+                        });
+                        if mixed {
+                            let split = texts.get("panel-inspector-layout-split");
+                            if ui
+                                .add_enabled(!read_only, egui::Button::new(split))
+                                .clicked()
+                            {
+                                self.out
+                                    .push(Out::Request(Box::new(Request::SplitLayoutBySize {
+                                        doc,
+                                        layout: id,
+                                        if_revision: None,
+                                    })));
+                            }
+                        }
+                        if let Some(target) = self.layout_target(id) {
+                            self.sections(
+                                ui,
+                                Tab::Job,
+                                Entity::Layout,
+                                &[&target],
+                                &["assignment"],
+                            );
+                        }
+                    });
+                    ui.add_space(space::S1);
+                }
+                self.new_layout_menu(ui);
+            });
+    }
+
+    /// The menu for a new layout: one entry per kind.
+    fn new_layout_menu(&mut self, ui: &mut Ui) {
+        let texts = self.env.texts;
+        let can = !self.draw.read_only && meta_of(self.store).is_some();
+        let add = texts.get("panel-inspector-layout-add");
+        let chosen = self.objects.parts.first().copied();
+        ui.add_enabled_ui(can, |ui| {
+            ui.menu_button(add, |ui| {
+                for kind in LayoutKind::ALL {
+                    if ui.button(texts.get(kind.name_key())).clicked() {
+                        let chain = new_layout(
+                            self.doc,
+                            kind,
+                            chosen,
+                            self.store,
+                            &self.env.state.settings,
+                            texts,
+                        );
+                        if let Some(chain) = chain {
+                            self.out.push(Out::Chain(chain));
+                        }
+                        ui.close();
+                    }
+                }
+            });
+        });
+    }
+}

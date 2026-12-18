@@ -561,6 +561,14 @@ fn values(entity: Entity, field: &Field, context: &Context) -> Vec<Value> {
         }
         Kind::Decimal(_) => vec![json!(1.5)],
         Kind::Count { .. } => vec![json!("auto"), json!(3)],
+        Kind::Rules => vec![
+            json!([]),
+            json!([
+                { "kind": "page_range", "range": "1-4" },
+                { "kind": "page_size", "size": { "w": "210mm", "h": "297mm" }, "tolerance": "1mm" },
+                { "kind": "sheet_count", "first_n_sheets": 1 }
+            ]),
+        ],
     }
 }
 

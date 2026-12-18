@@ -311,6 +311,7 @@ panel-inspector-crumb-slot = Nutzen { $n }
 panel-inspector-crumb-page = Seite { $n }
 panel-inspector-section-job-meta = Auftragsdaten
 panel-inspector-section-job-parts = Teile
+panel-inspector-section-job-layouts = Layouts
 panel-inspector-section-job-data = Variable Daten
 panel-inspector-section-product-product = Produkt
 panel-inspector-section-product-binding = Bindung
@@ -343,6 +344,14 @@ panel-inspector-part-row = { $name } · { $kind } · { $pages } Seiten
 panel-inspector-part-remove = Teil { $name } entfernen
 panel-inspector-part-add = Teil hinzufügen
 panel-inspector-part-add-pick = Zuerst ein Produkt wählen
+panel-inspector-layouts-none = Noch keine Layouts
+panel-inspector-layout-row = { $name } · { $kind } · { $parts } Teile · { $sheets } Bögen · { $pages } Seiten
+panel-inspector-layout-up = Layout { $name } nach oben
+panel-inspector-layout-down = Layout { $name } nach unten
+panel-inspector-layout-duplicate = Layout { $name } kopieren
+panel-inspector-layout-remove = Layout { $name } entfernen
+panel-inspector-layout-add = Neues Layout
+panel-inspector-layout-split = Je Format ein Layout
 panel-inspector-cover-needs-pages = Der Teil hat noch keine Seiten; zuerst Seiten hinzufügen.
 
 ## Schnellstart (docs/specs/ui/panels-core.md 11)
@@ -425,3 +434,4 @@ panel-inspector-section-layout-manual = Freie Montage
 panel-inspector-section-layout-gutters = Stege
 panel-inspector-section-layout-alignment = Blockausrichtung
 panel-inspector-section-layout-creep = Bundzuwachs
+panel-inspector-section-layout-assignment = Seitenzuordnung

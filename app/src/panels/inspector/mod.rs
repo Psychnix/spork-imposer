@@ -11,6 +11,7 @@
 
 pub mod fields;
 mod finished;
+pub mod layouts;
 pub mod model;
 pub mod origin;
 mod rows;
@@ -1139,6 +1140,7 @@ impl<'a> Panel<'a> {
             );
         }
         self.parts_list(ui);
+        self.layouts_section(ui);
         self.sections(ui, Tab::Job, Entity::Job, &[&job], &["data"]);
     }
 

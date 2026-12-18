@@ -148,6 +148,9 @@ pub enum Kind {
         /// The smallest number.
         min: i64,
     },
+    /// The rules that send pages to a layout (5.4): a list of `page_range`, `page_size` and
+    /// `sheet_count` rules, written as a whole.
+    Rules,
 }
 
 /// When a field shows.
@@ -1275,6 +1278,8 @@ pub const LAYOUT: &[Field] = &[
     )
     .when(Shown::Tag("/creep/amount", "from_paper"))
     .advanced(),
+    // The page assignment is shown in the section Layouts of the tab Job, not in the tab Layout.
+    f("/assignment/rules", "assignment", Kind::Rules),
 ];
 
 /// The fields of an entity.

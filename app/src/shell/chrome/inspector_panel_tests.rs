@@ -13,7 +13,7 @@ use spork_i18n::Lang;
 use spork_model::{AssetKind, EntityPath, PageId, PartId, PropertyPath};
 use spork_session::{
     Command, DocId, Exchange, Recording, Request, Response, SelectionItem, Settings, SliceData,
-    ViewState,
+    ViewChange, ViewState,
 };
 
 use super::pages_panel_tests::{large, large_with, page_id};
@@ -2142,4 +2142,166 @@ fn pitch_in(rotation: &Value, extra: &Value) -> (f64, f64) {
             .to_pt()
     };
     (pitch("x"), pitch("y"))
+}
+
+// -------------------------------------------------------------------------------------------
+// The section Layouts of the tab Job (`panels-core.md` 5.4) and what a new layout starts from
+// -------------------------------------------------------------------------------------------
+
+/// The job tab of a recording with the layouts in the store, in a window that shows the whole
+/// list.
+fn on_the_job_tab_with_layouts(rec: Recording) -> (Harness<'static, Shell>, Probe) {
+    let (mut h, probe) = on_inspector(rec);
+    h.set_size(egui::vec2(2400.0, 2400.0));
+    h.run_steps(6);
+    (h, probe)
+}
+
+#[test]
+fn the_job_tab_lists_the_layouts_with_their_parts_sheets_and_pages() {
+    let (h, _probe) = on_the_job_tab_with_layouts(recording_with_layouts("booklet-saddle-16"));
+    assert!(has(&h, "Layouts"), "the section has a title");
+    let rows: Vec<String> = h
+        .query_all_by_role(Role::Button)
+        .filter_map(|node| node.accesskit_node().label())
+        .filter(|label| label.contains(" sheets · "))
+        .collect();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert!(rows[0].contains("1 parts"), "{rows:?}");
+    assert!(rows[0].contains("16 pages"), "{rows:?}");
+}
+
+#[test]
+fn a_click_on_a_layout_shows_its_first_sheet() {
+    let (mut h, probe) = on_the_job_tab_with_layouts(recording_with_layouts("booklet-saddle-16"));
+    probe.clear();
+    let row = h
+        .query_all_by_role(Role::Button)
+        .find(|node| {
+            node.accesskit_node()
+                .label()
+                .is_some_and(|l| l.contains(" sheets · "))
+        })
+        .expect("a layout row");
+    row.click();
+    h.run_steps(4);
+    let shown = probe.requests().into_iter().any(|request| {
+        matches!(
+            request,
+            Request::UpdateView {
+                change: ViewChange::Show {
+                    sheet: 0,
+                    side: spork_geom::Side::Front,
+                    ..
+                },
+                ..
+            }
+        )
+    });
+    assert!(shown, "{:?}", probe.requests());
+}
+
+#[test]
+fn a_layout_is_copied_and_removed_by_the_buttons_of_its_row() {
+    let (mut h, probe) = on_the_job_tab_with_layouts(recording_with_layouts("booklet-saddle-16"));
+    probe.clear();
+    let copy = h
+        .query_all_by_role(Role::Button)
+        .find(|n| {
+            n.accesskit_node()
+                .label()
+                .is_some_and(|l| l.starts_with("Copy layout"))
+        })
+        .expect("the copy button");
+    copy.click();
+    h.run_steps(4);
+    assert!(
+        dispatched(&probe)
+            .iter()
+            .any(|(c, _)| matches!(c, Command::DuplicateLayout { at: None, .. })),
+        "{:?}",
+        probe.requests()
+    );
+    probe.clear();
+    let remove = h
+        .query_all_by_role(Role::Button)
+        .find(|n| {
+            n.accesskit_node()
+                .label()
+                .is_some_and(|l| l.starts_with("Remove layout"))
+        })
+        .expect("the remove button");
+    remove.click();
+    h.run_steps(4);
+    assert!(
+        dispatched(&probe)
+            .iter()
+            .any(|(c, _)| matches!(c, Command::RemoveLayout { .. })),
+        "{:?}",
+        probe.requests()
+    );
+}
+
+#[test]
+fn a_new_layout_of_a_kind_starts_with_the_defaults_and_is_shown() {
+    let (mut h, probe) = on_the_job_tab_with_layouts(recording_with_layouts("booklet-saddle-16"));
+    probe.clear();
+    h.get_by_role_and_label(Role::Button, "New layout").click();
+    h.run_steps(4);
+    h.get_by_role_and_label(Role::Button, "Step & repeat")
+        .click();
+    h.run_steps(4);
+    let requests = probe.requests();
+    assert!(
+        matches!(requests.first(), Some(Request::BeginTx { .. })),
+        "{requests:?}"
+    );
+    let added: Vec<_> = dispatched(&probe)
+        .into_iter()
+        .filter_map(|(c, _)| match c {
+            Command::AddLayout { layout, .. } => Some(layout),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(added.len(), 1, "{requests:?}");
+    assert_eq!(added[0].name, "Step & repeat 1");
+    assert!(matches!(
+        added[0].generator,
+        spork_model::layout::Generator::StepRepeat { .. }
+    ));
+    assert!(
+        requests
+            .iter()
+            .any(|r| matches!(r, Request::CommitTx { .. }))
+    );
+    assert!(matches!(
+        requests.last(),
+        Some(Request::UpdateView {
+            change: ViewChange::Show { sheet: 0, .. },
+            ..
+        })
+    ));
+}
+
+#[test]
+fn the_rules_of_the_page_assignment_are_written_as_a_whole_list() {
+    let (mut h, probe) = on_the_job_tab_with_layouts(recording_with_layouts("booklet-saddle-16"));
+    probe.clear();
+    h.get_by_role_and_label(Role::Button, "Add rule").click();
+    h.run_steps(4);
+    h.get_by_role_and_label(Role::Button, "Page range").click();
+    h.run_steps(4);
+    let writes: Vec<_> = dispatched(&probe)
+        .into_iter()
+        .filter_map(|(c, _)| match c {
+            Command::SetProperty { path, value } if path.pointer == "/assignment/rules" => {
+                Some(value)
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        writes,
+        vec![json!([{ "kind": "page_range", "range": "1-n" }])]
+    );
 }
