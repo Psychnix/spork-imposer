@@ -1623,3 +1623,298 @@ fn an_offset_edited_on_one_axis_keeps_the_other_axis_of_each_page() {
         ]
     );
 }
+
+/// The sheet tab of the active sheet of `rec`.
+fn on_the_sheet_tab(rec: Recording) -> (Harness<'static, Shell>, Probe) {
+    let (mut h, probe) = on_inspector(rec);
+    // Wide, so that the choices of a row lie in the window.
+    h.set_size(egui::vec2(2400.0, 2400.0));
+    h.run_steps(4);
+    let tabs = tabs(&h);
+    assert!(
+        tabs.iter().any(|(name, usable)| name == "Sheet" && *usable),
+        "{tabs:?}"
+    );
+    h.get_by_role_and_label(Role::Tab, "Sheet").click();
+    h.run_steps(6);
+    (h, probe)
+}
+
+#[test]
+fn the_sheet_tab_has_the_sheet_sections_and_hides_the_expert_fields() {
+    let (h, _probe) = on_the_sheet_tab(recording_with_layouts("book-perfect-cover"));
+    for label in [
+        "Paper",
+        "Gripper margin",
+        "Grain direction",
+        "Sheet",
+        "Orientation",
+        "Printing method",
+        "Side lay",
+    ] {
+        assert!(has(&h, label), "no field {label:?}");
+    }
+    assert!(!has(&h, "Plate"));
+    assert!(!has(&h, "Printable area (margins)"));
+}
+
+/// The layout of the active sheet in the recordings.
+const SHEET_LAYOUT: u128 = 100;
+
+fn sheet_layout() -> EntityPath {
+    EntityPath::Layout {
+        id: spork_model::LayoutId::from(uuid::Uuid::from_u128(SHEET_LAYOUT)),
+    }
+}
+
+#[test]
+fn a_grain_direction_goes_out_for_the_layout_of_the_sheet() {
+    let rec = with_layouts(recording_with_layouts("book-perfect-cover"), |layout| {
+        layout.sheet.grain = spork_model::common::Grain::Long;
+    });
+    let (mut h, probe) = on_the_sheet_tab(rec);
+    probe.clear();
+    h.get_by_role_and_label(Role::RadioButton, "Short").click();
+    h.run_steps(4);
+    assert_eq!(
+        dispatched(&probe),
+        vec![(
+            set_property(sheet_layout(), "/sheet/grain", json!("short")),
+            Some(1)
+        )]
+    );
+}
+
+#[test]
+fn a_fixed_sheet_size_shows_its_size_and_a_size_from_the_layout_shows_its_margins() {
+    let rec = with_layouts(recording_with_layouts("book-perfect-cover"), |layout| {
+        layout.sheet.sheet_size = spork_model::layout::SheetSizeSpec::FromLayout {
+            margins: spork_geom::Insets::default(),
+        };
+    });
+    let (h, _probe) = on_the_sheet_tab(rec);
+    assert!(has(&h, "Margins around the block"));
+    assert!(!has(&h, "Sheet size"));
+    let rec = with_layouts(recording_with_layouts("book-perfect-cover"), |layout| {
+        layout.sheet.sheet_size =
+            serde_json::from_value(json!({"kind": "fixed", "size": {"w": "720mm", "h": "1020mm"}}))
+                .expect("a fixed size");
+    });
+    let (h, _probe) = on_the_sheet_tab(rec);
+    assert!(has(&h, "Sheet size"));
+    assert!(!has(&h, "Margins around the block"));
+}
+
+#[test]
+fn the_first_input_into_the_back_registration_writes_the_whole_correction() {
+    let rec = with_layouts(recording_with_layouts("book-perfect-cover"), |layout| {
+        layout.sheet.back_registration = None;
+    });
+    let (mut h, probe) = on_the_sheet_tab(rec);
+    // The fields for experts stay under a header of their own.
+    assert!(!has(&h, "Back registration: shift right"));
+    h.get_all_by_label("Advanced")
+        .next()
+        .expect("the header of the expert fields")
+        .click();
+    h.run_steps(4);
+    probe.clear();
+    type_into(&mut h, "Back registration: shift right", "1.5");
+    assert_eq!(
+        dispatched(&probe),
+        vec![(
+            set_property(
+                sheet_layout(),
+                "/sheet/back_registration",
+                json!({
+                    "dx": "1.5mm", "dy": "0pt", "rotation": 0.0,
+                    "scale_x": 1.0, "scale_y": 1.0, "shear": 0.0
+                })
+            ),
+            Some(1)
+        )]
+    );
+}
+
+/// The inspector of a recording with slot `index` of the first sheet selected.
+fn on_a_slot(rec: Recording, index: u32) -> (Harness<'static, Shell>, Probe) {
+    let (mut h, probe) = on_inspector(rec);
+    h.set_size(egui::vec2(2400.0, 2400.0));
+    h.run_steps(4);
+    let slot = menu_tests::slot_item(&h, index);
+    select(&mut h, &probe, vec![slot]);
+    (h, probe)
+}
+
+#[test]
+fn a_slot_of_a_free_montage_shows_its_definition_and_what_the_engine_placed_in_it() {
+    let (h, _probe) = on_a_slot(recording_with_layouts("manual-free"), 0);
+    let tabs = tabs(&h);
+    assert!(
+        tabs.iter().any(|(name, usable)| name == "Slot" && *usable),
+        "{tabs:?}"
+    );
+    for label in [
+        "Trim box on the sheet",
+        "Rotation (°)",
+        "Bleed",
+        "Content",
+        "Crop marks: top left",
+        "Crop marks: bottom right",
+        "Position",
+    ] {
+        assert!(has(&h, label), "no field {label:?}");
+    }
+    // Neither the fields of the manual change nor those of a choice that is not made.
+    assert!(!has(&h, "Leave empty"));
+    assert!(!has(&h, "Bleed per edge"));
+    assert!(!has(&h, "Label"));
+}
+
+#[test]
+fn a_change_of_a_slot_of_a_free_montage_writes_the_whole_slot() {
+    let (mut h, probe) = on_a_slot(recording_with_layouts("manual-free"), 1);
+    probe.clear();
+    type_into(&mut h, "Rotation (°)", "45");
+    let sent = dispatched(&probe);
+    let [(Command::SetProperty { path, value }, Some(_))] = sent.as_slice() else {
+        panic!("one change expected: {sent:?}");
+    };
+    assert_eq!(path.target, sheet_layout());
+    assert_eq!(path.pointer, "/generator/slots/1");
+    // The slot as it was, with the new angle and nothing else changed.
+    assert_eq!(value["rotation"], json!(45.0));
+    assert_eq!(value["id"], json!("00000000-0000-0000-0000-0000000001f5"));
+    assert_eq!(
+        value["trim_rect"],
+        json!({"x0": "120mm", "y0": "10mm", "x1": "170mm", "y1": "100mm"})
+    );
+    assert_eq!(value["content"], json!({"kind": "assigned", "index": 1}));
+}
+
+#[test]
+fn a_slot_of_another_generator_gets_a_manual_change_and_can_give_it_back() {
+    let (mut h, probe) = on_a_slot(recording_with_layouts("book-perfect-cover"), 0);
+    for label in ["Shift", "Rotation", "Leave empty"] {
+        assert!(has(&h, label), "no field {label:?}");
+    }
+    assert!(!has(&h, "Trim box on the sheet"));
+    // Nothing is changed by hand yet: nothing to remove.
+    assert!(!has(&h, "Remove manual change"));
+    probe.clear();
+    h.get_by_role_and_label(Role::Switch, "Leave empty").click();
+    h.run_steps(4);
+    let sent = dispatched(&probe);
+    let [(Command::SetSlotOverride { layout, value }, Some(_))] = sent.as_slice() else {
+        panic!("one change expected: {sent:?}");
+    };
+    assert_eq!(EntityPath::Layout { id: *layout }, sheet_layout());
+    assert!(value.hidden);
+    assert_eq!(value.slot.index, 0);
+    assert_eq!(value.rotation, None);
+}
+
+#[test]
+fn a_manual_change_of_a_slot_can_be_removed() {
+    let rec = with_layouts(recording_with_layouts("book-perfect-cover"), |layout| {
+        layout.overrides = vec![spork_model::layout::SlotOverride {
+            slot: menu_tests::key(0),
+            offset: spork_geom::Point {
+                x: spork_geom::Length::mm(2.0),
+                y: spork_geom::Length::mm(0.0),
+            },
+            rotation: None,
+            hidden: false,
+        }];
+    });
+    let (mut h, probe) = on_a_slot(rec, 0);
+    probe.clear();
+    h.get_by_label("Remove manual change").click();
+    h.run_steps(4);
+    assert_eq!(
+        dispatched(&probe),
+        vec![(
+            Command::ClearSlotOverride {
+                layout: spork_model::LayoutId::from(uuid::Uuid::from_u128(SHEET_LAYOUT)),
+                slot: menu_tests::key(0),
+            },
+            Some(1)
+        )]
+    );
+}
+
+#[test]
+fn the_page_link_of_a_slot_selects_the_page_the_engine_placed_in_it() {
+    let (mut h, probe) = on_a_slot(recording_with_layouts("manual-free"), 0);
+    probe.clear();
+    h.get_by_label("Open page").click();
+    h.run_steps(4);
+    let selections = menu_tests::selections(&probe);
+    let [(items, mode)] = selections.as_slice() else {
+        panic!("one selection expected: {selections:?}");
+    };
+    assert_eq!(*mode, spork_session::SelectMode::Replace);
+    assert!(
+        matches!(items.as_slice(), [SelectionItem::Page { .. }]),
+        "{items:?}"
+    );
+}
+
+#[test]
+fn the_pool_of_a_big_job_stays_wanted_in_full_while_a_slot_is_selected() {
+    // The page of a manual slot is a field that stays read-only until the whole pool is in. The
+    // Pages panel, which asks for chunks of its own, is not there. The store keeps only what the
+    // tab wants: when the pages change, the second chunk has to come again.
+    let (mut h, probe) = open_inspector(rig_in_workspace_without(
+        large(),
+        "impose",
+        &[PanelId::Pages],
+    ));
+    h.set_size(egui::vec2(2400.0, 2400.0));
+    h.run_steps(8);
+    let slot = menu_tests::slot_item(&h, 0);
+    select(&mut h, &probe, vec![slot]);
+    probe.clear();
+    probe.job_changed(
+        DocId(1),
+        2,
+        spork_session::Changes {
+            page_order: true,
+            ..spork_session::Changes::default()
+        },
+    );
+    h.run_steps(6);
+    let asked = probe.requests().iter().any(|request| {
+        matches!(
+            request,
+            Request::GetSlice {
+                slice: Slice::Pages { start: 1000, .. },
+                ..
+            }
+        )
+    });
+    assert!(asked, "the second chunk of the pool is not asked for");
+}
+
+#[test]
+fn an_invalid_input_stays_with_the_slot_it_was_made_in() {
+    let (mut h, probe) = on_a_slot(recording_with_layouts("manual-free"), 0);
+    type_into(&mut h, "Rotation (°)", "abc");
+    let shown = |h: &Harness<'static, Shell>| h.get_by_label("Rotation (°)").value();
+    assert_eq!(shown(&h).as_deref(), Some("abc"), "the draft shows");
+    let next = menu_tests::slot_item(&h, 1);
+    select(&mut h, &probe, vec![next]);
+    assert_ne!(
+        shown(&h).as_deref(),
+        Some("abc"),
+        "the draft of the first slot shows in the second"
+    );
+    probe.clear();
+    type_into(&mut h, "Rotation (°)", "30");
+    let sent = dispatched(&probe);
+    let [(Command::SetProperty { path, value }, _)] = sent.as_slice() else {
+        panic!("one change expected: {sent:?}");
+    };
+    assert_eq!(path.pointer, "/generator/slots/1");
+    assert_eq!(value["rotation"], json!(30.0));
+}

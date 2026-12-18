@@ -19,6 +19,12 @@ pub enum Entity {
     Part,
     /// A logical page of the pool (5.3.7).
     Page,
+    /// The sheet settings of a layout (5.3.5, the group `/sheet`).
+    Sheet,
+    /// A slot of a free montage (5.3.6): the slot definition of the layout.
+    Slot,
+    /// The manual change of a slot of any other generator (5.3.6).
+    Override,
 }
 
 impl Entity {
@@ -30,6 +36,8 @@ impl Entity {
             Entity::Product => "product",
             Entity::Part => "part",
             Entity::Page => "page",
+            Entity::Sheet => "layout",
+            Entity::Slot | Entity::Override => "slot",
         }
     }
 }
@@ -121,6 +129,18 @@ pub enum Kind {
     Rect,
     /// A text of the program that cannot be edited (the value as it is).
     Info,
+    /// A switch whose "on" is the given value (JSON) and whose "off" is `null`.
+    Toggle(&'static str),
+    /// Width and height.
+    Size,
+    /// Four distances from the edges, as `{left, right, top, bottom}`; `null` when `optional`
+    /// and not set.
+    Insets {
+        /// A missing value means "from the press".
+        optional: bool,
+    },
+    /// A plain number with this many places.
+    Decimal(u8),
 }
 
 /// When a field shows.
@@ -152,6 +172,16 @@ pub enum Shown {
     CoverFlaps,
     /// The page takes its trim from a rectangle of its own.
     TrimCustom,
+    /// The layout has a plate.
+    PlateOn,
+    /// The sheet is as large as the block of slots with margins.
+    SheetFromLayout,
+    /// The bleed of a slot is fixed per edge.
+    BleedFixed,
+    /// The slot of a free montage shows a given page.
+    ContentPage,
+    /// The slot of a free montage takes the n-th page assigned to the layout.
+    ContentAssigned,
 }
 
 /// A field of an object.
@@ -537,6 +567,267 @@ const BLEED_SOURCE: &[Opt] = &[
     },
 ];
 
+const GRAIN: &[Opt] = &[
+    Opt {
+        id: "long",
+        json: r#""long""#,
+    },
+    Opt {
+        id: "short",
+        json: r#""short""#,
+    },
+];
+
+const ORIENTATION: &[Opt] = &[
+    Opt {
+        id: "portrait",
+        json: r#""portrait""#,
+    },
+    Opt {
+        id: "landscape",
+        json: r#""landscape""#,
+    },
+];
+
+const SIDE_LAY: &[Opt] = &[
+    Opt {
+        id: "left",
+        json: r#""left""#,
+    },
+    Opt {
+        id: "right",
+        json: r#""right""#,
+    },
+];
+
+const WORK_STYLE: &[Opt] = &[
+    Opt {
+        id: "simplex",
+        json: r#""simplex""#,
+    },
+    Opt {
+        id: "work_and_back",
+        json: r#""work_and_back""#,
+    },
+    Opt {
+        id: "work_and_turn",
+        json: r#""work_and_turn""#,
+    },
+    Opt {
+        id: "work_and_tumble",
+        json: r#""work_and_tumble""#,
+    },
+    Opt {
+        id: "perfecting",
+        json: r#""perfecting""#,
+    },
+    Opt {
+        id: "work_and_twist",
+        json: r#""work_and_twist""#,
+    },
+];
+
+const SHEET_SIZE: &[Opt] = &[
+    Opt {
+        id: "fixed",
+        json: r#"{"kind":"fixed","size":{"w":"720mm","h":"1020mm"}}"#,
+    },
+    Opt {
+        id: "from_layout",
+        json: r#"{"kind":"from_layout","margins":{"left":"0mm","right":"0mm","top":"0mm","bottom":"0mm"}}"#,
+    },
+];
+
+/// The plate when it is switched on: the size of a common offset plate and the plate edge at
+/// the sheet edge (the values of the press follow when the press is applied).
+const PLATE_ON: &str = r#"{"size":{"w":"740mm","h":"605mm"},"sheet_offset":"0mm"}"#;
+
+/// The fields of the sheet settings of a layout (5.3.5).
+pub const SHEET: &[Field] = &[
+    f(
+        "/sheet/press",
+        "press",
+        Kind::Asset {
+            kind: AssetKind::Press,
+            optional: true,
+        },
+    ),
+    f("/sheet/gripper", "press", Kind::Length),
+    f("/sheet/plate", "press", Kind::Toggle(PLATE_ON)).advanced(),
+    f("/sheet/plate/size", "press", Kind::Size)
+        .when(Shown::PlateOn)
+        .advanced(),
+    f("/sheet/plate/sheet_offset", "press", Kind::Length)
+        .when(Shown::PlateOn)
+        .advanced(),
+    f(
+        "/sheet/non_printable",
+        "press",
+        Kind::Insets { optional: true },
+    )
+    .advanced(),
+    f("/sheet/back_registration/dx", "press", Kind::Length).advanced(),
+    f("/sheet/back_registration/dy", "press", Kind::Length).advanced(),
+    f(
+        "/sheet/back_registration/rotation",
+        "press",
+        Kind::Decimal(3),
+    )
+    .advanced(),
+    f(
+        "/sheet/back_registration/scale_x",
+        "press",
+        Kind::Decimal(4),
+    )
+    .advanced(),
+    f(
+        "/sheet/back_registration/scale_y",
+        "press",
+        Kind::Decimal(4),
+    )
+    .advanced(),
+    f("/sheet/back_registration/shear", "press", Kind::Decimal(4)).advanced(),
+    f(
+        "/sheet/paper",
+        "paper",
+        Kind::Asset {
+            kind: AssetKind::Paper,
+            optional: true,
+        },
+    ),
+    f(
+        "/sheet/grain",
+        "paper",
+        Kind::Segmented(GRAIN, Match::Plain),
+    ),
+    f(
+        "/sheet/sheet_size",
+        "sheet",
+        Kind::Segmented(SHEET_SIZE, Match::Tag),
+    ),
+    f(
+        "/sheet/sheet_size/margins",
+        "sheet",
+        Kind::Insets { optional: false },
+    )
+    .when(Shown::SheetFromLayout),
+    f(
+        "/sheet/orientation",
+        "sheet",
+        Kind::Segmented(ORIENTATION, Match::Plain),
+    ),
+    f(
+        "/sheet/work_style",
+        "sheet",
+        Kind::Select(WORK_STYLE, Match::Plain),
+    ),
+    f(
+        "/sheet/side_lay",
+        "sheet",
+        Kind::Segmented(SIDE_LAY, Match::Plain),
+    ),
+];
+
+const SLOT_BLEED_SOURCE: &[Opt] = &[
+    Opt {
+        id: "from_page",
+        json: r#"{"kind":"from_page"}"#,
+    },
+    Opt {
+        id: "fixed",
+        json: r#"{"kind":"fixed","insets":{"left":"3mm","right":"3mm","top":"3mm","bottom":"3mm"}}"#,
+    },
+];
+
+/// What goes into a slot of a free montage. A given page needs a page: the pick of a page
+/// follows from the field under the choice, so "page" first names no page and is refused until
+/// one is dropped on the slot (as for the content of a page).
+const SLOT_CONTENT: &[Opt] = &[
+    Opt {
+        id: "empty",
+        json: r#"{"kind":"empty"}"#,
+    },
+    Opt {
+        id: "page",
+        json: r#"{"kind":"empty"}"#,
+    },
+    Opt {
+        id: "assigned",
+        json: r#"{"kind":"assigned","index":0}"#,
+    },
+];
+
+/// The rotation a manual change gives a slot: none (the layout's own) or a quarter turn.
+const OVERRIDE_ROTATION: &[Opt] = &[
+    Opt {
+        id: "auto",
+        json: "null",
+    },
+    Opt { id: "0", json: "0" },
+    Opt {
+        id: "90",
+        json: "90",
+    },
+    Opt {
+        id: "180",
+        json: "180",
+    },
+    Opt {
+        id: "270",
+        json: "270",
+    },
+];
+
+/// The fields of a slot of a free montage (5.3.6). The pointers lie inside the slot
+/// definition; each change writes the whole slot.
+pub const SLOT: &[Field] = &[
+    f("/trim_rect", "manual", Kind::Rect),
+    f("/rotation", "manual", Kind::Decimal(1)),
+    f(
+        "/bleed/source",
+        "manual",
+        Kind::Segmented(SLOT_BLEED_SOURCE, Match::Tag),
+    ),
+    f(
+        "/bleed/source/insets",
+        "manual",
+        Kind::Insets { optional: false },
+    )
+    .when(Shown::BleedFixed),
+    f("/bleed/max", "manual", Kind::Insets { optional: true }).advanced(),
+    f(
+        "/content",
+        "manual",
+        Kind::Segmented(SLOT_CONTENT, Match::Tag),
+    ),
+    f("/content/page", "manual", Kind::PageRef { optional: false }).when(Shown::ContentPage),
+    f(
+        "/content/index",
+        "manual",
+        Kind::Integer {
+            min: 0,
+            optional: false,
+        },
+    )
+    .when(Shown::ContentAssigned),
+    f("/crop_marks/top_left", "manual", Kind::Flag),
+    f("/crop_marks/top_right", "manual", Kind::Flag),
+    f("/crop_marks/bottom_left", "manual", Kind::Flag),
+    f("/crop_marks/bottom_right", "manual", Kind::Flag),
+    f("/label", "manual", Kind::OptionalText).advanced(),
+];
+
+/// The manual change of a slot (5.3.6): the pointers lie inside `{ "override": … }`.
+pub const OVERRIDE: &[Field] = &[
+    f("/override/offset", "override", Kind::Point),
+    f(
+        "/override/rotation",
+        "override",
+        Kind::Select(OVERRIDE_ROTATION, Match::Number),
+    ),
+    f("/override/hidden", "override", Kind::Flag),
+];
+
 /// The fields of a logical page (5.3.7).
 pub const PAGE: &[Field] = &[
     f("/kind", "source", Kind::Segmented(PAGE_KIND, Match::Tag)),
@@ -582,6 +873,9 @@ pub fn of(entity: Entity) -> &'static [Field] {
         Entity::Product => PRODUCT,
         Entity::Part => PART,
         Entity::Page => PAGE,
+        Entity::Sheet => SHEET,
+        Entity::Slot => SLOT,
+        Entity::Override => OVERRIDE,
     }
 }
 
@@ -617,6 +911,13 @@ pub fn is_shown(field: &Field, value: &Value) -> bool {
         Shown::Cover => part_cover,
         Shown::CoverSpread => part_cover && cover_source.as_deref() == Some("spread"),
         Shown::TrimCustom => tag(value, "/adjust/trim_source").as_deref() == Some("custom"),
+        Shown::PlateOn => value
+            .pointer("/sheet/plate")
+            .is_some_and(|plate| !plate.is_null()),
+        Shown::SheetFromLayout => tag(value, "/sheet/sheet_size").as_deref() == Some("from_layout"),
+        Shown::BleedFixed => tag(value, "/bleed/source").as_deref() == Some("fixed"),
+        Shown::ContentPage => tag(value, "/content").as_deref() == Some("page"),
+        Shown::ContentAssigned => tag(value, "/content").as_deref() == Some("assigned"),
         Shown::CoverFlaps => {
             part_cover
                 && value
