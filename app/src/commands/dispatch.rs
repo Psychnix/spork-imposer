@@ -101,6 +101,9 @@ pub enum Effect {
     /// Add a layout of a kind to the active document (`job.new_layout.<kind>`): the defaults need
     /// the job, which only the shell has.
     NewLayout(LayoutKind),
+    /// Show the page assignment of the layouts (`job.distribute_pages`): the inspector on its job
+    /// tab with the section Layouts open, whatever tab it was on.
+    DistributePages,
     /// Close the window; at the end of the program the app ends. (Asking about unsaved changes
     /// comes with saving, M8.)
     Quit,
@@ -535,16 +538,10 @@ fn build(id: &str, call: &Invocation, ctx: &Ctx<'_>) -> Result<Vec<Action>, Refu
             Ok(vec![Action::request(request)])
         }
         // The page assignment of every layout is a section of the job tab of the inspector.
-        "job.distribute_pages" => Ok(vec![
-            Action::request(Request::UpdateView {
-                doc: doc()?,
-                change: ViewChange::Select {
-                    items: Vec::new(),
-                    mode: SelectMode::Replace,
-                },
-            }),
-            Action::Effect(Effect::Panel(PanelId::Inspector)),
-        ]),
+        "job.distribute_pages" => {
+            doc()?;
+            effect(Effect::DistributePages)
+        }
         _ if change_of(id).is_some() => {
             effect(Effect::Canvas(change_of(id).ok_or(Refusal::Unknown)?))
         }
@@ -1413,10 +1410,7 @@ mod tests {
         .unwrap();
         assert!(matches!(
             actions.as_slice(),
-            [
-                Action::Request(_),
-                Action::Effect(Effect::Panel(PanelId::Inspector))
-            ]
+            [Action::Effect(Effect::DistributePages)]
         ));
     }
 

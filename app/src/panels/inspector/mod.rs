@@ -65,6 +65,8 @@ struct Local {
     tab: Tab,
     /// The pin keeps the tab when the selection changes.
     pinned: bool,
+    /// The section Layouts of the job tab opens in the next frame, whatever the user did to it.
+    reveal_layouts: bool,
     /// The selection the tab was chosen for last.
     seen: Vec<SelectionItem>,
     /// What the session or the field refused, under the field.
@@ -75,6 +77,16 @@ struct Local {
 
 fn local_id(doc: DocId) -> egui::Id {
     egui::Id::unique(("inspector", doc.0))
+}
+
+/// Brings the job tab of the inspector of `doc` to the front with the section Layouts open
+/// (`job.distribute_pages`): the tab it was on, a pin and a collapsed section do not matter.
+pub fn reveal_layouts(ctx: &egui::Context, doc: DocId) {
+    let id = local_id(doc);
+    let mut local: Local = ctx.data(|d| d.get_temp(id)).unwrap_or_default();
+    local.tab = Tab::Job;
+    local.reveal_layouts = true;
+    ctx.data_mut(|d| d.insert_temp(id, local));
 }
 
 /// A short note in the middle of the panel.

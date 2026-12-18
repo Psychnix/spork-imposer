@@ -10,7 +10,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
 use spork_i18n::Lang;
-use spork_model::{AssetKind, EntityPath, PageId, PartId, PropertyPath};
+use spork_model::{AssetId, AssetKind, EntityPath, PageId, PartId, PropertyPath};
 use spork_session::{
     Command, DocId, Exchange, Recording, Request, Response, SelectionItem, Settings, SliceData,
     ViewChange, ViewState,
@@ -1198,7 +1198,7 @@ fn the_fixed_size_of_a_placeholder_page_is_the_size_of_the_placeholder() {
 /// A fold scheme of three panels in a row, or of two.
 fn fold_scheme(cols: u32) -> spork_model::marks::FoldScheme {
     spork_model::marks::FoldScheme {
-        id: spork_model::AssetId::new("fold.test-three").expect("an id"),
+        id: AssetId::new("fold.test-three").expect("an id"),
         name: "Test".to_owned(),
         pages: 6,
         grid: spork_model::common::Grid { cols, rows: 1 },
@@ -2335,6 +2335,142 @@ fn the_menu_command_for_a_new_layout_adds_one_that_takes_the_selected_part() {
     );
 }
 
+/// The layouts added by the requests the probe saw.
+fn added_layouts(probe: &Probe) -> Vec<spork_model::Layout> {
+    dispatched(probe)
+        .into_iter()
+        .filter_map(|(c, _)| match c {
+            Command::AddLayout { layout, .. } => Some(*layout),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_new_layout_starts_from_the_entries_of_the_default_press_and_paper() {
+    // The press decides the sheet, the work style and the plate, the paper the grain: the ids
+    // alone, written after the layout was made, would leave all of that at the defaults.
+    let settings = Settings {
+        default_press: Some(AssetId::new("press.offset-52x74-perfector").expect("an id")),
+        default_paper: Some(AssetId::new("paper.coated-100").expect("an id")),
+        ..Settings::default()
+    };
+    let (mut h, probe) = open_inspector(rig_on(
+        recording_with_layouts("booklet-saddle-16"),
+        Lang::En,
+        settings,
+    ));
+    probe.clear();
+    let ctx = h.ctx.clone();
+    h.state_mut()
+        .run(&ctx, &Invocation::new("job.new_layout.signature"));
+    h.run_steps(8);
+    let added = added_layouts(&probe);
+    assert_eq!(added.len(), 1, "{:?}", probe.requests());
+    let sheet = &added[0].sheet;
+    assert_eq!(
+        sheet.press.as_ref().map(AssetId::as_str),
+        Some("press.offset-52x74-perfector")
+    );
+    assert_eq!(
+        sheet.paper.as_ref().map(AssetId::as_str),
+        Some("paper.coated-100")
+    );
+    assert_eq!(sheet.work_style, spork_model::layout::WorkStyle::Perfecting);
+    assert!(
+        matches!(
+            sheet.sheet_size,
+            spork_model::layout::SheetSizeSpec::Fixed { .. }
+        ),
+        "{:?}",
+        sheet.sheet_size
+    );
+    assert!(sheet.plate.is_some(), "the plate of the press");
+    // The entries are asked for first; then the transaction is whole and the layout shown.
+    let requests = probe.requests();
+    assert!(
+        requests
+            .iter()
+            .take(2)
+            .all(|r| matches!(r, Request::GetAsset { .. })),
+        "{requests:?}"
+    );
+    assert!(
+        requests
+            .iter()
+            .find(|r| !matches!(r, Request::GetAsset { .. }))
+            .is_some_and(|r| matches!(r, Request::BeginTx { .. })),
+        "{requests:?}"
+    );
+    assert!(
+        requests
+            .iter()
+            .any(|r| matches!(r, Request::CommitTx { .. }))
+    );
+    assert!(matches!(
+        requests.last(),
+        Some(Request::UpdateView {
+            change: ViewChange::Show { .. },
+            ..
+        })
+    ));
+}
+
+/// The booklet with the sizes of its pages, whose product takes its finished size from them.
+fn pages_of_a4_size_without_a_fixed_size() -> Recording {
+    with_products(
+        analysed(recording_with_layouts("booklet-saddle-16")),
+        |products| {
+            products[0]["finished_size"] = json!({ "kind": "from_pages" });
+        },
+    )
+}
+
+#[test]
+fn the_slots_of_a_new_grid_layout_take_the_size_of_the_first_page() {
+    // A product whose size comes from its pages has no size of its own: the slots start at the
+    // trim of the first page (148 x 210 mm here), not at the size of a business card.
+    let (mut h, probe) = on_inspector(pages_of_a4_size_without_a_fixed_size());
+    select(&mut h, &probe, vec![SelectionItem::Part { id: part(3) }]);
+    probe.clear();
+    let ctx = h.ctx.clone();
+    h.state_mut()
+        .run(&ctx, &Invocation::new("job.new_layout.step_repeat"));
+    h.run_steps(8);
+    let added = added_layouts(&probe);
+    assert_eq!(added.len(), 1, "{:?}", probe.requests());
+    let spork_model::layout::Generator::StepRepeat { slot_size, .. } = &added[0].generator else {
+        panic!("a grid layout: {:?}", added[0].generator);
+    };
+    let (w, h_) = (
+        slot_size.w.convert(spork_geom::Unit::Mm).value(),
+        slot_size.h.convert(spork_geom::Unit::Mm).value(),
+    );
+    assert!(
+        (w - 148.0).abs() < 0.2 && (h_ - 210.0).abs() < 0.2,
+        "{w} x {h_}"
+    );
+}
+
+#[test]
+fn distributing_pages_shows_the_job_tab_from_whatever_tab_the_inspector_is_on() {
+    let (mut h, probe) = on_the_layout_tab(recording_with_layouts("booklet-saddle-16"));
+    assert!(
+        has(&h, "Fold scheme"),
+        "the layout tab shows the fields of the layout"
+    );
+    probe.clear();
+    let ctx = h.ctx.clone();
+    h.state_mut()
+        .run(&ctx, &Invocation::new("job.distribute_pages"));
+    h.run_steps(6);
+    assert!(
+        has(&h, "Layouts"),
+        "the job tab with the section Layouts is in front"
+    );
+    assert!(!has(&h, "Fold scheme"), "the layout tab is gone");
+}
+
 #[test]
 fn another_kind_of_generator_replaces_the_whole_generator_by_its_defaults() {
     let (mut h, probe) = on_the_layout_tab(recording_with_layouts("booklet-saddle-16"));
@@ -2357,4 +2493,37 @@ fn another_kind_of_generator_replaces_the_whole_generator_by_its_defaults() {
     // The whole object, with what the grid needs: not only its kind.
     assert!(writes[0].get("slot_size").is_some(), "{}", writes[0]);
     assert!(writes[0].get("rows").is_some(), "{}", writes[0]);
+}
+
+#[test]
+fn a_grid_made_by_the_switch_of_the_generator_takes_the_size_of_the_first_page() {
+    let (mut h, probe) = on_the_layout_tab(pages_of_a4_size_without_a_fixed_size());
+    probe.clear();
+    h.set_size(egui::vec2(3600.0, 2400.0));
+    h.run_steps(4);
+    h.get_by_role_and_label(Role::RadioButton, "Grid (step and repeat)")
+        .click();
+    h.run_steps(4);
+    let written = dispatched(&probe)
+        .into_iter()
+        .find_map(|(c, _)| match c {
+            Command::SetProperty { path, value } if path.pointer == "/generator" => Some(value),
+            _ => None,
+        })
+        .expect("the generator is written");
+    let mm = |v: &Value| -> f64 {
+        v.as_str()
+            .and_then(|s| s.strip_suffix("mm"))
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(f64::NAN)
+    };
+    let (w, h_) = (
+        mm(&written["slot_size"]["w"]),
+        mm(&written["slot_size"]["h"]),
+    );
+    assert!(
+        (w - 148.0).abs() < 0.2 && (h_ - 210.0).abs() < 0.2,
+        "{}",
+        written["slot_size"]
+    );
 }

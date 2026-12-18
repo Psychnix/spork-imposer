@@ -6,21 +6,23 @@
 
 use egui::{CollapsingHeader, RichText, Role, Ui, WidgetInfo};
 use serde_json::Value;
+use spork_geom::{Length, Size};
 use spork_model::issue::{IssueCode, IssueLoc};
 use spork_model::job::Job;
 use spork_model::layout::Generator;
-use spork_model::{AssetId, Layout, LayoutId, PartId, Product, PropertyPath};
+use spork_model::library::{Paper, Press};
+use spork_model::{Layout, LayoutId, PartId, Product};
 use spork_session::defaults::{self, LayoutDefaults, LayoutKind};
-use spork_session::{Command, DocId, Label as HistoryLabel, Request, Settings, ViewChange};
+use spork_session::{Command, DocId, Label as HistoryLabel, Request, ViewChange};
 
 use super::fields::Entity;
 use super::model::Tab;
 use super::{Panel, layout_ids, layout_of, meta_of, products_of};
 use crate::canvas::header;
 use crate::design::tokens::space;
+use crate::panels::pages::model::Model;
 use crate::session::SliceStore;
 use crate::shell::chrome::Out;
-use crate::texts::Texts;
 
 /// The request that shows the first sheet of a layout (front side) on the canvas.
 fn show(doc: DocId, layout: LayoutId) -> Request {
@@ -78,82 +80,90 @@ pub fn switched_generator(store: &SliceStore, id: LayoutId, choice: &Value) -> O
     let kind = LayoutKind::ALL.into_iter().find(|k| k.id() == name)?;
     let layout = layout_of(store, id)?;
     let job = job_of(store, Some(id))?;
+    let part = layout.parts.first().copied();
     let made = defaults::layout(&LayoutDefaults {
         kind,
         id,
-        part: layout.parts.first().copied(),
+        part,
         job: &job,
         press: None,
         paper: None,
-        trim: None,
+        trim: trim_of(store, part),
         base_name: "",
     });
     serde_json::to_value(made.generator).ok()
 }
 
+/// The finished size of the first page of `part`, as the engine frames it (`analysis` slice);
+/// `None` without a part, while the page or its analysis is not in the store.
+fn trim_of(store: &SliceStore, part: Option<PartId>) -> Option<Size<Length>> {
+    let model = Model::of(store)?;
+    let first = *model
+        .parts
+        .iter()
+        .find(|candidate| Some(candidate.id) == part)?
+        .pages
+        .first()?;
+    let page = model.pool.iter().flatten().find(|page| page.id == first)?;
+    let (w, h) = model.format_of(page)?.pt();
+    // Points to millimetres, to a tenth the way the quick start rounds it.
+    let mm = |pt: f64| Length::mm((pt * 25.4 / 72.0 * 10.0).round() / 10.0);
+    Some(Size::new(mm(w), mm(h)))
+}
+
+/// The default press and paper of the settings: what a new layout starts from needs their
+/// entries of the library (sheet size, work style, plate, grain), not only their ids.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Assets<'a> {
+    /// The default press.
+    pub press: Option<&'a Press>,
+    /// The default paper.
+    pub paper: Option<&'a Paper>,
+}
+
 /// The requests that add a layout of `kind` with the defaults of the spec (5.5) and show it
-/// (`job.new_layout.<kind>`): `None` while the job is not loaded.
-///
-/// The default press and paper of the settings are written as ids after the layout was added:
-/// the app does not hold the library entries themselves, so the work style and the plate size
-/// the press would give stay with the layout's own defaults.
+/// (`job.new_layout.<kind>`): `None` while the job is not loaded. `base_name` is the translated
+/// name of the kind (`kind.name_key()`).
 #[must_use]
 pub fn new_layout(
     doc: DocId,
     kind: LayoutKind,
     chosen: Option<PartId>,
     store: &SliceStore,
-    settings: &Settings,
-    texts: &Texts,
+    assets: Assets<'_>,
+    base_name: &str,
 ) -> Option<Vec<Request>> {
     let job = job_of(store, None)?;
-    let products = products_of(store);
+    let part = part_for(products_of(store), chosen);
     let id = LayoutId::from(uuid::Uuid::now_v7());
-    let base = texts.get(kind.name_key());
     let layout = defaults::layout(&LayoutDefaults {
         kind,
         id,
-        part: part_for(products, chosen),
+        part,
         job: &job,
-        press: None,
-        paper: None,
-        trim: None,
-        base_name: &base,
+        press: assets.press,
+        paper: assets.paper,
+        trim: trim_of(store, part),
+        base_name,
     });
     let label = HistoryLabel::new("history-add-layout").arg("name", &layout.name);
-    let dispatch = |command| Request::Dispatch {
-        doc,
-        command,
-        if_revision: None,
-    };
-    let mut chain = vec![
+    Some(vec![
         Request::BeginTx {
             doc,
             label: Some(label),
             if_revision: None,
         },
-        dispatch(Command::AddLayout {
-            layout: Box::new(layout),
-            at: None,
-        }),
-    ];
-    for (pointer, asset) in [
-        ("/sheet/press", settings.default_press.as_ref()),
-        ("/sheet/paper", settings.default_paper.as_ref()),
-    ] {
-        if let Some(value) = asset.and_then(|id: &AssetId| serde_json::to_value(id).ok()) {
-            chain.push(dispatch(Command::SetProperty {
-                path: PropertyPath {
-                    target: spork_model::EntityPath::Layout { id },
-                    pointer: pointer.to_owned(),
-                },
-                value,
-            }));
-        }
-    }
-    chain.push(Request::CommitTx { doc });
-    chain.push(show(doc, id));
-    Some(chain)
+        Request::Dispatch {
+            doc,
+            command: Command::AddLayout {
+                layout: Box::new(layout),
+                at: None,
+            },
+            if_revision: None,
+        },
+        Request::CommitTx { doc },
+        show(doc, id),
+    ])
 }
 
 /// The request that copies a layout; the copy comes right after the original.
@@ -212,9 +222,12 @@ impl Panel<'_> {
         let sheets = header::sheets(self.store).unwrap_or(&[]);
         let doc = self.doc;
         let active = self.objects.layout;
+        // `job.distribute_pages` opens the section once, whatever the user did to it before.
+        let reveal = std::mem::take(&mut self.local.reveal_layouts);
         CollapsingHeader::new(RichText::new(title).strong())
             .id_salt(("inspector-section", doc.0, "job", "layouts"))
             .default_open(true)
+            .open(reveal.then_some(true))
             .show(ui, |ui| {
                 if ids.is_empty() {
                     ui.label(
@@ -345,17 +358,7 @@ impl Panel<'_> {
             ui.menu_button(add, |ui| {
                 for kind in LayoutKind::ALL {
                     if ui.button(texts.get(kind.name_key())).clicked() {
-                        let chain = new_layout(
-                            self.doc,
-                            kind,
-                            chosen,
-                            self.store,
-                            &self.env.state.settings,
-                            texts,
-                        );
-                        if let Some(chain) = chain {
-                            self.out.push(Out::Chain(chain));
-                        }
+                        self.out.push(Out::NewLayout(kind, chosen));
                         ui.close();
                     }
                 }
