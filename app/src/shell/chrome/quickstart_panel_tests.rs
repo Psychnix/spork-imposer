@@ -612,6 +612,65 @@ fn confirmed_again_after_another_change_it_is_a_new_step_that_removes_the_old_pr
     );
 }
 
+/// Whether `commands` name the job.
+fn names_the_job(commands: &[Command]) -> bool {
+    commands.iter().any(|command| {
+        matches!(command, Command::SetProperty { path, .. } if path.pointer == "/meta/name")
+    })
+}
+
+#[test]
+fn a_step_made_anew_keeps_the_name_the_job_was_given_since() {
+    // The step was made while the job had no name; the job is named after it.
+    let (mut h, probe, _) = made_brochure();
+    crate::panels::quickstart::seed_job_name(&h.ctx.clone(), DocId(1), "Untitled");
+    click(&mut h, Role::Button, "Back");
+    click(
+        &mut h,
+        Role::RadioButton,
+        "Book or catalogue (perfect bound)",
+    );
+    // Replaced from the job before it, the step names the job again.
+    probe.clear();
+    click(&mut h, Role::Button, "Next");
+    let replaced = probe
+        .requests()
+        .into_iter()
+        .find_map(|request| match request {
+            Request::ReplaceLast { commands, .. } => Some(commands),
+            _ => None,
+        })
+        .expect("replace_last");
+    assert!(names_the_job(&replaced), "{replaced:?}");
+
+    let (mut h, probe, _) = made_brochure();
+    crate::panels::quickstart::seed_job_name(&h.ctx.clone(), DocId(1), "Untitled");
+    click(&mut h, Role::Button, "Back");
+    // Another change since (the job was renamed): the new step leaves the name as it is.
+    probe.job_changed(
+        DocId(1),
+        99,
+        spork_session::Changes {
+            meta: true,
+            ..spork_session::Changes::default()
+        },
+    );
+    h.run_steps(6);
+    click(
+        &mut h,
+        Role::RadioButton,
+        "Book or catalogue (perfect bound)",
+    );
+    probe.clear();
+    click(&mut h, Role::Button, "Next");
+    let commands = dispatched(&probe);
+    assert!(
+        matches!(&commands[0], Command::RemoveProduct { .. }),
+        "a new step: {commands:?}"
+    );
+    assert!(!names_the_job(&commands), "{commands:?}");
+}
+
 #[test]
 fn the_same_card_confirmed_again_changes_nothing() {
     let (mut h, probe, _) = made_brochure();

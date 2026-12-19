@@ -749,16 +749,17 @@ fn make(
         local.step = Step::Layout;
         return;
     }
-    let job_name = old.as_ref().map_or_else(
-        || {
-            env.state
-                .documents
-                .iter()
-                .find(|d| d.doc == doc)
-                .map_or_else(String::new, |d| d.name.clone())
-        },
-        |old| old.job_name.clone(),
-    );
+    // The name before the step: the saved one when the step is replaced from the job before it,
+    // else the current one, which may have been renamed since.
+    let job_name = match &old {
+        Some(old) if old.revision == Some(revision) => old.job_name.clone(),
+        _ => env
+            .state
+            .documents
+            .iter()
+            .find(|d| d.doc == doc)
+            .map_or_else(String::new, |d| d.name.clone()),
+    };
     let untitled = env.texts.get("ui-untitled");
     let part_name = env
         .texts
@@ -994,6 +995,20 @@ pub(crate) fn seed_layout_step(ctx: &egui::Context, doc: DocId, card: Card, part
         path: String::new(),
     };
     ctx.data_mut(|d| d.insert_temp(local_id(doc), local));
+}
+
+/// Sets the name the job had before the step the quick start of `doc` made.
+#[cfg(test)]
+pub(crate) fn seed_job_name(ctx: &egui::Context, doc: DocId, name: &str) {
+    ctx.data_mut(|d| {
+        if let Some(made) = d
+            .get_temp_mut_or_default::<Local>(local_id(doc))
+            .made
+            .as_mut()
+        {
+            name.clone_into(&mut made.job_name);
+        }
+    });
 }
 
 /// Puts the quick start of `doc` at the third step for a product the quick start made: `product`
