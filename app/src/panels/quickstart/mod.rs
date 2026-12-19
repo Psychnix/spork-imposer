@@ -18,14 +18,12 @@
 
 pub mod model;
 
-use std::collections::HashSet;
-
 use egui::{
     CornerRadius, Frame, Id, Key, Margin, Modifiers, RichText, Role, Sense, Stroke, Ui, WidgetInfo,
 };
 use serde_json::json;
 use spork_model::suggest::SuggestStatus;
-use spork_model::{LayoutId, PageId, PartId, ProductId};
+use spork_model::{LayoutId, PartId, ProductId};
 use spork_session::{Command, DocId, Remember, Request, TaskSpec, ViewChange};
 
 use self::model::{Card, Choice, Facts, Hint};
@@ -373,14 +371,14 @@ fn choice_facts(local: &Local, facts: &Facts, store: &crate::session::SliceStore
         Some(made) => {
             let mut before = made.before.clone();
             if let Some(product) = model::product_of_part(store, made.part) {
-                let kept: HashSet<PageId> = product
+                // The pages the part holds now: without those of a file removed since, with the
+                // halves of a spread split since.
+                before.pages = product
                     .parts
                     .iter()
                     .filter(|part| part.id == made.part)
                     .flat_map(|part| part.pages.iter().copied())
-                    .chain(facts.pages.iter().copied())
                     .collect();
-                before.pages.retain(|page| kept.contains(page));
                 // The size is the one of the first page left (the first file may be gone).
                 if let Some(size) = model::size_of_pages(store, &before.pages) {
                     before.size_pt = Some(size);
@@ -761,9 +759,14 @@ fn make(
         },
         None => None,
     };
+    // A layout the card made and that was removed since (in the inspector) is made again.
+    let layout_kept = |old: &Made| {
+        old.layout
+            .is_none_or(|id| model::has_layout(store, id) != Some(false))
+    };
     if let Some(old) = old
         .as_ref()
-        .filter(|old| old.card == card && old.before.pages == facts.pages)
+        .filter(|old| old.card == card && old.before.pages == facts.pages && layout_kept(old))
     {
         // The same card for the same pages again: what it made stays.
         local.made = Some(old.clone());
@@ -1042,7 +1045,7 @@ pub(crate) fn seed_made_layout(
     ctx: &egui::Context,
     doc: DocId,
     layout: Option<LayoutId>,
-    pages: Option<Vec<PageId>>,
+    pages: Option<Vec<spork_model::PageId>>,
     size_pt: Option<(f64, f64)>,
 ) {
     ctx.data_mut(|d| {
@@ -1087,7 +1090,7 @@ pub(crate) fn seed_made(
     card: Card,
     product: ProductId,
     part: PartId,
-    pages: Vec<PageId>,
+    pages: Vec<spork_model::PageId>,
     size_pt: (f64, f64),
     removals: Vec<Command>,
 ) -> u64 {

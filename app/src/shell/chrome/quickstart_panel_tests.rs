@@ -817,6 +817,57 @@ fn the_finished_size_follows_the_pages_left_after_a_file_was_removed() {
 }
 
 #[test]
+fn pages_the_part_got_since_are_made_into_the_product_again() {
+    // The step was made from half of the pages; the part holds all of them now (as after a
+    // spread was split into two new pages): the new product takes the pages of the part.
+    let rec = analysed(recording("booklet-saddle-16"));
+    let (_, _, pages) = first_product(&rec);
+    let half = pages[..pages.len() / 2].to_vec();
+    let commands = made_anew_with(None, Some(half));
+    let Some(Command::AddPart { part, .. }) = commands
+        .iter()
+        .find(|c| matches!(c, Command::AddPart { .. }))
+    else {
+        panic!("add_part: {commands:?}");
+    };
+    assert_eq!(part.pages.iter().copied().collect::<Vec<_>>(), pages);
+}
+
+#[test]
+fn the_same_card_makes_its_layout_again_once_it_was_removed() {
+    let gone = spork_model::LayoutId::from(uuid::Uuid::from_u128(0x5eee));
+    let (mut h, probe, _) = made_brochure();
+    crate::panels::quickstart::seed_made_layout(&h.ctx.clone(), DocId(1), Some(gone), None, None);
+    click(&mut h, Role::Button, "Back");
+    probe.clear();
+    click(&mut h, Role::Button, "Next");
+    h.run_steps(30);
+    let requests = probe.requests();
+    assert!(
+        requests
+            .iter()
+            .any(|r| matches!(r, Request::ReplaceLast { .. })),
+        "the step is made again: {requests:?}"
+    );
+    // While the layout is there, the same card changes nothing.
+    let rec = analysed(recording("booklet-saddle-16"));
+    let kept = *layouts_of(&rec).first().expect("a layout");
+    let (mut h, probe, _) = made_brochure();
+    crate::panels::quickstart::seed_made_layout(&h.ctx.clone(), DocId(1), Some(kept), None, None);
+    click(&mut h, Role::Button, "Back");
+    probe.clear();
+    click(&mut h, Role::Button, "Next");
+    h.run_steps(30);
+    let requests = probe.requests();
+    assert!(
+        !requests
+            .iter()
+            .any(|r| matches!(r, Request::ReplaceLast { .. } | Request::BeginTx { .. })),
+        "{requests:?}"
+    );
+}
+
+#[test]
 fn a_layout_removed_since_is_not_removed_again() {
     let gone = spork_model::LayoutId::from(uuid::Uuid::from_u128(0x5eed));
     let commands = made_anew_with(Some(gone), None);
