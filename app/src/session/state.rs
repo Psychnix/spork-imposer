@@ -77,6 +77,9 @@ pub struct State {
     pub(super) templates_requested: bool,
     /// How the actions of the template gallery and of the page "Vorlage speichern" went.
     pub template_runs: BTreeMap<u64, TemplateRun>,
+    /// Documents whose job a template replaced since the shell last looked: their shared
+    /// parameters name objects that are gone.
+    pub replaced_jobs: Vec<DocId>,
     /// Background tasks.
     pub tasks: TaskStore,
     /// Failed requests waiting to become toasts.

@@ -1486,7 +1486,7 @@ impl<'a> Panel<'a> {
                 share.set(Some(Share::New));
                 ui.close();
             }
-            for parameter in templates::joinable(parameters, *kind, choices) {
+            for parameter in templates::joinable(parameters, *kind, choices, &key) {
                 let text = texts.fmt("panel-inspector-share-to", &[("name", &parameter.name)]);
                 if ui.button(text).clicked() {
                     share.set(Some(Share::Join(parameter.name.clone())));

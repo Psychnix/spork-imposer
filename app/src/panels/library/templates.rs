@@ -405,13 +405,40 @@ pub fn joinable<'a>(
     existing: &'a [TemplateParameter],
     kind: ParamKind,
     choices: &[Value],
+    path: &PropertyPath,
 ) -> Vec<&'a TemplateParameter> {
-    // A choice joins only a parameter with the same entries: one value is written into every
-    // field it is bound to, so each field must take every entry.
+    // One value is written into every field a parameter is bound to, so each field must take
+    // it: a choice joins only a parameter with the same entries, an asset only one of the same
+    // kind of asset.
+    let category = asset_category(&path.pointer);
     existing
         .iter()
-        .filter(|p| p.kind == kind && (kind != ParamKind::Choice || p.choices == choices))
+        .filter(|p| p.kind == kind)
+        .filter(|p| kind != ParamKind::Choice || p.choices == choices)
+        .filter(|p| {
+            kind != ParamKind::Asset
+                || (category.is_some()
+                    && p.bindings
+                        .iter()
+                        .all(|b| asset_category(&b.pointer) == category))
+        })
         .collect()
+}
+
+/// The kind of asset a binding at `pointer` holds, as the session reads it from the last key of
+/// the pointer when it checks the value of an asset parameter.
+fn asset_category(pointer: &str) -> Option<&'static str> {
+    let key = pointer
+        .rsplit('/')
+        .find(|t| t.parse::<usize>().is_err() && *t != "-")?;
+    match key {
+        "mark_sets" => Some("mark_set"),
+        "press" => Some("press"),
+        "paper" => Some("paper"),
+        "profile" => Some("output_profile"),
+        "scheme" | "fold" | "schemes" => Some("fold_scheme"),
+        _ => None,
+    }
 }
 
 /// Adds `path` to the bindings of the parameter `name`; `false` when there is none.

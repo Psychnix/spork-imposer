@@ -178,10 +178,15 @@ fn a_field_joins_a_parameter_of_its_kind_and_leaves_it_again() {
         param("spine", ParamKind::Length, json!("10mm")),
         param("name", ParamKind::Text, json!("a")),
     ];
-    let names: Vec<&str> = joinable(&existing, ParamKind::Length, &[])
-        .iter()
-        .map(|p| p.name.as_str())
-        .collect();
+    let names: Vec<&str> = joinable(
+        &existing,
+        ParamKind::Length,
+        &[],
+        &path("/generator/cell/head"),
+    )
+    .iter()
+    .map(|p| p.name.as_str())
+    .collect();
     assert_eq!(names, ["spine"]);
     assert!(join(&mut existing, "spine", &path("/generator/cell/head")));
     assert!(!join(&mut existing, "nothing", &path("/x")));
@@ -273,9 +278,18 @@ fn a_choice_joins_only_a_parameter_with_the_same_entries() {
     orientation.choices = vec![json!("portrait"), json!("landscape")];
     let existing = vec![orientation];
     let grain = [json!("long"), json!("short")];
-    assert!(joinable(&existing, ParamKind::Choice, &grain).is_empty());
+    assert!(joinable(&existing, ParamKind::Choice, &grain, &path("/sheet/grain")).is_empty());
     let same = [json!("portrait"), json!("landscape")];
-    assert_eq!(joinable(&existing, ParamKind::Choice, &same).len(), 1);
+    assert_eq!(
+        joinable(
+            &existing,
+            ParamKind::Choice,
+            &same,
+            &path("/sheet/orientation")
+        )
+        .len(),
+        1
+    );
 }
 
 #[test]
@@ -294,4 +308,16 @@ fn a_null_choice_is_sent_as_json() {
     choice.choices = vec![Value::Null, json!(90)];
     let form = form(&[choice]);
     assert_eq!(values(&form).unwrap()["drehung"], "null");
+}
+
+#[test]
+fn an_asset_joins_only_a_parameter_of_the_same_kind_of_asset() {
+    let mut press = param("maschine", ParamKind::Asset, json!("press.a"));
+    press.bindings = vec![path("/sheet/press")];
+    let existing = vec![press];
+    assert!(joinable(&existing, ParamKind::Asset, &[], &path("/sheet/paper")).is_empty());
+    assert_eq!(
+        joinable(&existing, ParamKind::Asset, &[], &path("/other/press")).len(),
+        1
+    );
 }

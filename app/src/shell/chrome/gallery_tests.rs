@@ -217,6 +217,23 @@ fn an_applied_template_replaces_the_job_in_one_transaction() {
         &[PanelId::Inspector],
         &[doc(1, Some("/jobs/booklet.spork"), false, false)],
     );
+    // A parameter shared on the old job names an object that the new job does not have.
+    let shared = spork_model::library::TemplateParameter {
+        name: "spine".into(),
+        label: "Spine gutter".into(),
+        kind: ParamKind::Length,
+        default: json!("5mm"),
+        min: None,
+        max: None,
+        choices: Vec::new(),
+        bindings: vec![PropertyPath {
+            target: EntityPath::Job,
+            pointer: "/bleed".into(),
+        }],
+    };
+    h.state_mut()
+        .view_states
+        .set_parameters(DocId(1), vec![shared]);
     let ctx = h.ctx.clone();
     h.state_mut()
         .run(&ctx, &Invocation::new("job.apply_template"));
@@ -225,6 +242,10 @@ fn an_applied_template_replaces_the_job_in_one_transaction() {
     probe.clear();
     button(&mut h, "Apply to this job");
     h.run_steps(8);
+    assert!(
+        h.state().view_states.parameters(Some(DocId(1))).is_empty(),
+        "the shared parameters of the replaced job are kept"
+    );
     let sent: Vec<Request> = probe
         .requests()
         .into_iter()

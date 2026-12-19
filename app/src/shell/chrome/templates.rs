@@ -11,6 +11,14 @@ use super::{Shell, TemplateOp};
 use crate::session::TemplateRun;
 
 impl Shell {
+    /// A job a template replaced has new objects: the parameters shared on the old ones go.
+    pub(super) fn forget_replaced_parameters(&mut self) {
+        let replaced = std::mem::take(&mut self.connection.state_mut().replaced_jobs);
+        for doc in replaced {
+            self.view_states.set_parameters(doc, Vec::new());
+        }
+    }
+
     /// Asks for the templates of the library, unless the list is there or on its way.
     pub(super) fn load_templates(&mut self) {
         if !self.connection.state_mut().want_templates() {
@@ -93,6 +101,7 @@ impl Shell {
                                 },
                                 Request::CommitTx { doc },
                             ]);
+                            state.replaced_jobs.push(doc);
                             state.template_runs.insert(ticket, TemplateRun::Done(None));
                         }
                         Ok(_) => {}
