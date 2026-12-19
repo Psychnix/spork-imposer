@@ -837,7 +837,7 @@ impl Shell {
         let ctx = ui.ctx().clone();
         let now = Instant::now();
         self.connection.pump(now);
-        self.forget_replaced_parameters();
+        self.follow_replaced_jobs(&ctx);
         self.start_queued_tasks();
         self.settle_retired();
         design::sync(&ctx, &self.connection.state().settings);

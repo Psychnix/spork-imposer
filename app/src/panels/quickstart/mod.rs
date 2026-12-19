@@ -953,6 +953,11 @@ fn step_layout(
 }
 
 /// The quick start is done: the next one starts at step 1.
+/// Forgets where the quick start of `doc` is: it starts again from the first step.
+pub(crate) fn forget(ctx: &egui::Context, doc: DocId) {
+    ctx.data_mut(|d| d.remove::<Local>(local_id(doc)));
+}
+
 fn reset(local: &mut Local) {
     *local = Local::default();
 }

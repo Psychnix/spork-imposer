@@ -820,6 +820,37 @@ fn the_template_card_opens_the_gallery_instead_of_making_a_product() {
 }
 
 #[test]
+fn a_template_applied_from_the_quick_start_ends_it() {
+    let (mut h, _) = on_start(unplaced());
+    click(&mut h, Role::Button, "Next");
+    click(&mut h, Role::RadioButton, "Template…");
+    click(&mut h, Role::Button, "Next");
+    h.run_steps(4);
+    // The gallery replaced the job (the commit of its transaction was answered).
+    h.state_mut()
+        .connection
+        .state_mut()
+        .replaced_jobs
+        .push(DocId(1));
+    h.run_steps(4);
+    assert!(
+        !h.state().connection.state().start_docs.contains(&DocId(1)),
+        "the quick start is over"
+    );
+    assert_eq!(
+        h.state().workspace_of.get(&DocId(1)).map(String::as_str),
+        Some(workspaces::DEFAULT),
+        "the document goes on in the imposition workspace"
+    );
+    // Opened again, the quick start begins at the first step.
+    h.state_mut()
+        .workspace_of
+        .insert(DocId(1), workspaces::START.to_owned());
+    h.run_steps(4);
+    h.get_by_label("Step 1 of 3, Source, current");
+}
+
+#[test]
 fn no_step_of_the_quick_start_is_a_modal_dialog() {
     // Spec 11.7 test 5: no node with the role of a dialog in the accessibility tree.
     let no_dialog = |h: &Harness<'static, Shell>| {
