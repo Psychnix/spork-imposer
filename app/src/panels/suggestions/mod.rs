@@ -5,23 +5,29 @@
 //! shown. The panel starts the task `suggest` when it is opened and again, after a short pause,
 //! when what it depends on changes; cards of an outdated answer are shown pale.
 //!
-//! The fields of the expert inputs (weights, prices, folding machine) are not built yet; the
-//! request carries the default press and paper of the settings.
+//! The inputs (part, presses, paper, sheet formats, work styles and the expert ones) narrow the
+//! request; untouched, it carries the default press and paper of the settings. Each card shows
+//! the first sheet of its suggestion as the session lays it out (`preview_suggestion`).
 
+pub mod inputs;
 pub mod model;
 
 use egui::{
-    Color32, CornerRadius, Frame, Id, Key, Margin, RichText, Role, Sense, Stroke, Ui, WidgetInfo,
+    Color32, CornerRadius, Frame, Id, Key, Margin, Pos2, Rect, RichText, Role, Sense, Stroke, Ui,
+    Vec2, WidgetInfo,
 };
-use spork_model::layout::{SheetSizeSpec, WorkStyle};
+use spork_model::common::Count;
+use spork_model::imposed::ImposedSheet;
+use spork_model::layout::{Generator, SheetSizeSpec};
 use spork_model::suggest::{CostBasis, SuggestStatus, Suggestion, Suggestions};
 use spork_model::{LayoutId, PartId};
 use spork_session::defaults::LayoutKind;
 use spork_session::{DocId, Slice};
 
-use self::model::{Seen, Todo, Watch};
+use self::model::{Inputs, Seen, Todo, Watch};
 use super::frame;
 use crate::design::tokens::{radius, size, space};
+use crate::session::SuggestionPreview;
 use crate::shell::chrome::{Env, Out};
 
 /// What the panel tells the caller.
@@ -35,6 +41,10 @@ pub struct Outcome {
 
 fn watch_id(doc: DocId) -> Id {
     Id::unique(("suggestions-panel", doc.0))
+}
+
+pub(crate) fn inputs_id(doc: DocId) -> Id {
+    Id::unique(("suggestions-inputs", doc.0))
 }
 
 /// Draws the panel.
@@ -62,7 +72,16 @@ pub fn show_for(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>, part: Option<Par
         .view(doc)
         .map(|view| view.selection.clone())
         .unwrap_or_default();
-    let Some(part) = part.or_else(|| model::part_of(store, &selection)) else {
+    let parts = model::parts(store);
+    let mut inputs: Inputs = ui.data(|d| d.get_temp(inputs_id(doc))).unwrap_or_default();
+    // A part chosen in the inputs wins while the job still has it.
+    let chosen = inputs
+        .part
+        .filter(|p| parts.iter().any(|(known, _)| known == p));
+    let Some(part) = chosen
+        .or(part)
+        .or_else(|| model::part_of(store, &selection))
+    else {
         no_text(ui, env, "panel-suggestions-no-part");
         return outcome;
     };
@@ -75,11 +94,25 @@ pub fn show_for(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>, part: Option<Par
         .find(|d| d.doc == doc)
         .map_or(0, |d| d.revision);
     let revision = model::known_revision(listed, store);
+    let narrow = inputs.resolve(&env.state.settings);
+    inputs::show(
+        ui,
+        env,
+        out,
+        inputs_id(doc),
+        &mut inputs,
+        &parts,
+        part,
+        &narrow,
+    );
+    ui.data_mut(|d| d.insert_temp(inputs_id(doc), inputs.clone()));
+    ui.add_space(space::S1);
     let key = model::Key::of(
         part,
         revision,
         env.state.library_generation,
         &env.state.settings,
+        &inputs,
     );
     let id = watch_id(doc);
     let mut watch: Watch = ui.data(|d| d.get_temp(id)).unwrap_or_default();
@@ -153,7 +186,7 @@ pub fn show_for(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>, part: Option<Par
             if !outdated {
                 outcome.status = Some(answer.status);
             }
-            let enter = answer_view(ui, env, answer, &mut watch, outdated);
+            let enter = answer_view(ui, env, out, doc, answer, &mut watch, outdated);
             if can_apply
                 && (take || enter)
                 && let Some(suggestion) = answer.list.get(watch.selected)
@@ -201,6 +234,8 @@ fn waiting(ui: &mut Ui, env: &Env<'_>) {
 fn answer_view(
     ui: &mut Ui,
     env: &Env<'_>,
+    out: &mut Vec<Out>,
+    doc: DocId,
     answer: &Suggestions,
     watch: &mut Watch,
     outdated: bool,
@@ -230,7 +265,34 @@ fn answer_view(
     let mut focus_to = None;
     for (index, suggestion) in answer.list.iter().enumerate() {
         let selected = index == watch.selected;
-        let response = card(ui, env, index, suggestion, answer.basis, selected, outdated);
+        let preview = match env
+            .state
+            .suggestion_previews
+            .get(&(doc, suggestion.layout.id, index))
+        {
+            Some(SuggestionPreview::Sheet(sheet)) => Some(sheet.as_ref()),
+            Some(_) => None,
+            None => {
+                if !outdated {
+                    out.push(Out::PreviewSuggestion {
+                        doc,
+                        index,
+                        suggestion: Box::new(suggestion.clone()),
+                    });
+                }
+                None
+            }
+        };
+        let response = card(
+            ui,
+            env,
+            index,
+            suggestion,
+            preview,
+            answer.basis,
+            selected,
+            outdated,
+        );
         ids.push(response.id);
         if response.clicked() {
             chosen = index;
@@ -281,11 +343,13 @@ fn answer_view(
 }
 
 /// One card of the list; returns its response (click chooses, double click takes over).
+#[allow(clippy::too_many_arguments)]
 fn card(
     ui: &mut Ui,
     env: &Env<'_>,
     index: usize,
     suggestion: &Suggestion,
+    preview: Option<&ImposedSheet>,
     basis: CostBasis,
     selected: bool,
     outdated: bool,
@@ -296,7 +360,7 @@ fn card(
     let forms = figures.forms.to_string();
     let index_text = suggestion.index.to_string();
     let reason = reason_text(env, suggestion);
-    let title = title(env, suggestion);
+    let title = title(env, suggestion, preview);
     let number = (index + 1).to_string();
     let name = texts.fmt(
         "suggestion-card-name",
@@ -328,31 +392,40 @@ fn card(
         .inner_margin(Margin::same(space::S2 as i8))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(
-                RichText::new(&title)
-                    .size(size::MD)
-                    .strong()
-                    .color(fade(env.t.text_primary)),
-            );
-            ui.horizontal_wrapped(|ui| {
-                figure(
-                    ui,
-                    env,
-                    "suggestion-figure-utilization",
-                    &format!("{percent} %"),
-                    outdated,
-                );
-                figure(ui, env, "suggestion-figure-forms", &forms, outdated);
-                figure(ui, env, "suggestion-figure-index", &index_text, outdated);
+            ui.horizontal(|ui| {
+                sheet_picture(ui, env, suggestion, preview, Vec2::splat(MINI), outdated);
+                ui.vertical(|ui| {
+                    ui.label(
+                        RichText::new(&title)
+                            .size(size::MD)
+                            .strong()
+                            .color(fade(env.t.text_primary)),
+                    );
+                    ui.horizontal_wrapped(|ui| {
+                        figure(
+                            ui,
+                            env,
+                            "suggestion-figure-utilization",
+                            &format!("{percent} %"),
+                            outdated,
+                        );
+                        figure(ui, env, "suggestion-figure-forms", &forms, outdated);
+                        figure(ui, env, "suggestion-figure-index", &index_text, outdated);
+                    });
+                    if basis == CostBasis::Points {
+                        ui.colored_label(
+                            fade(env.t.text_secondary),
+                            texts.get("suggestion-cost-unknown"),
+                        );
+                    }
+                    ui.colored_label(fade(env.t.text_secondary), reason);
+                });
             });
-            if basis == CostBasis::Points {
-                ui.colored_label(
-                    fade(env.t.text_secondary),
-                    texts.get("suggestion-cost-unknown"),
-                );
-            }
-            ui.colored_label(fade(env.t.text_secondary), reason);
             if selected {
+                // The chosen card shows its sheet larger (spec 10.4).
+                let edge = ui.available_width().min(LARGE);
+                ui.add_space(space::S1);
+                sheet_picture(ui, env, suggestion, preview, Vec2::splat(edge), outdated);
                 details(ui, env, suggestion, basis);
             }
         });
@@ -412,19 +485,62 @@ fn details(ui: &mut Ui, env: &Env<'_>, suggestion: &Suggestion, basis: CostBasis
         });
 }
 
-/// "Signature, sheetwise, 64 × 90 cm": what tells the cards apart at a glance.
-fn title(env: &Env<'_>, suggestion: &Suggestion) -> String {
+/// The edge of the picture on a card, in points of the screen.
+const MINI: f32 = 56.0;
+/// The largest edge of the picture of the chosen card.
+const LARGE: f32 = 220.0;
+
+/// How many pages (a signature) or ups (anything else) one sheet carries: from the sheet the
+/// session laid out, else from the grid of the generator when it is fixed.
+#[must_use]
+pub fn per_sheet(suggestion: &Suggestion, preview: Option<&ImposedSheet>) -> Option<(bool, u32)> {
+    let pages = matches!(suggestion.layout.generator, Generator::Signature { .. });
+    if let Some(sheet) = preview {
+        let count = if pages {
+            sheet.front.placements.len() + sheet.back.as_ref().map_or(0, |b| b.placements.len())
+        } else {
+            sheet.yield_per_sheet as usize
+        };
+        return u32::try_from(count)
+            .ok()
+            .filter(|c| *c > 0)
+            .map(|c| (pages, c));
+    }
+    grid(&suggestion.layout.generator)
+        .filter(|_| !pages)
+        .map(|(rows, cols)| (false, rows * cols))
+}
+
+/// The rows and columns of a generator whose grid is fixed.
+fn grid(generator: &Generator) -> Option<(u32, u32)> {
+    match generator {
+        Generator::StepRepeat {
+            rows: Count::Fixed(rows),
+            cols: Count::Fixed(cols),
+            ..
+        } => Some((*rows, *cols)),
+        Generator::CutStack { rows, cols, .. } | Generator::NUpSequential { rows, cols, .. } => {
+            Some((*rows, *cols))
+        }
+        _ => None,
+    }
+}
+
+/// "16 pages, sheetwise, 64 × 90 cm": what tells the cards apart at a glance. Until the sheet
+/// is known, the kind of the layout stands where the count goes.
+fn title(env: &Env<'_>, suggestion: &Suggestion, preview: Option<&ImposedSheet>) -> String {
     let layout = &suggestion.layout;
-    let kind = env.texts.get(LayoutKind::of(&layout.generator).name_key());
-    let style = env.texts.get(match layout.sheet.work_style {
-        WorkStyle::Simplex => "suggestion-style-simplex",
-        WorkStyle::WorkAndBack => "suggestion-style-work-and-back",
-        WorkStyle::WorkAndTurn => "suggestion-style-work-and-turn",
-        WorkStyle::WorkAndTumble => "suggestion-style-work-and-tumble",
-        WorkStyle::Perfecting => "suggestion-style-perfecting",
-        WorkStyle::WorkAndTwist => "suggestion-style-work-and-twist",
-    });
-    let mut parts = vec![kind, style];
+    let first = match per_sheet(suggestion, preview) {
+        Some((true, count)) => env
+            .texts
+            .fmt("suggestion-title-pages", &[("count", &count.to_string())]),
+        Some((false, count)) => env
+            .texts
+            .fmt("suggestion-title-ups", &[("count", &count.to_string())]),
+        None => env.texts.get(LayoutKind::of(&layout.generator).name_key()),
+    };
+    let style = env.texts.get(inputs::style_key(layout.sheet.work_style));
+    let mut parts = vec![first, style];
     if let SheetSizeSpec::Fixed { size } = layout.sheet.sheet_size {
         parts.push(frame::size_text(env, size.w.to_pt(), size.h.to_pt()));
     }
@@ -433,4 +549,86 @@ fn title(env: &Env<'_>, suggestion: &Suggestion) -> String {
 
 fn reason_text(env: &Env<'_>, suggestion: &Suggestion) -> String {
     env.texts.suggest_reason(&suggestion.reason)
+}
+
+/// The sheet of a suggestion in `bounds`: the paper in its proportion with the slots of the
+/// front as the session laid them out; until the session answers, the paper of a fixed sheet
+/// size with the grid of the generator.
+fn sheet_picture(
+    ui: &mut Ui,
+    env: &Env<'_>,
+    suggestion: &Suggestion,
+    preview: Option<&ImposedSheet>,
+    bounds: Vec2,
+    outdated: bool,
+) {
+    let (area, _) = ui.allocate_exact_size(bounds, Sense::hover());
+    let paper = match preview {
+        Some(sheet) => Some((sheet.paper_rect.width(), sheet.paper_rect.height())),
+        None => match suggestion.layout.sheet.sheet_size {
+            SheetSizeSpec::Fixed { size } => Some((size.w.to_pt(), size.h.to_pt())),
+            _ => None,
+        },
+    };
+    let Some((w, h)) = paper.filter(|(w, h)| *w > 0.0 && *h > 0.0) else {
+        return;
+    };
+    let scale = (f64::from(area.width()) / w).min(f64::from(area.height()) / h);
+    #[allow(clippy::cast_possible_truncation)]
+    let size = Vec2::new((w * scale) as f32, (h * scale) as f32);
+    let sheet = Rect::from_center_size(area.center(), size);
+    let fade = |c: Color32| if outdated { c.gamma_multiply(0.5) } else { c };
+    let painter = ui.painter_at(area);
+    painter.rect(
+        sheet,
+        CornerRadius::ZERO,
+        fade(env.t.paper),
+        Stroke::new(1.0, fade(env.t.border_strong)),
+        egui::StrokeKind::Inside,
+    );
+    let slot_fill = fade(env.t.accent_fill.gamma_multiply(0.35));
+    let slot_stroke = Stroke::new(1.0, fade(env.t.accent));
+    if let Some(sheet_data) = preview {
+        let origin = sheet_data.paper_rect;
+        // Sheet coordinates run upwards; the screen runs down.
+        #[allow(clippy::cast_possible_truncation)]
+        let to_screen = |x: f64, y: f64| {
+            Pos2::new(
+                sheet.left() + ((x - origin.x0) * scale) as f32,
+                sheet.bottom() - ((y - origin.y0) * scale) as f32,
+            )
+        };
+        for placement in &sheet_data.front.placements {
+            let r = placement.trim_rect;
+            let rect = Rect::from_two_pos(to_screen(r.x0, r.y0), to_screen(r.x1, r.y1));
+            painter.rect(
+                rect,
+                CornerRadius::ZERO,
+                slot_fill,
+                slot_stroke,
+                egui::StrokeKind::Inside,
+            );
+        }
+    } else if let Some((rows, cols)) = grid(&suggestion.layout.generator) {
+        let inner = sheet.shrink(size.min_elem() * 0.08);
+        #[allow(clippy::cast_precision_loss)]
+        let (cw, ch) = (inner.width() / cols as f32, inner.height() / rows as f32);
+        for row in 0..rows {
+            for col in 0..cols {
+                #[allow(clippy::cast_precision_loss)]
+                let min = Pos2::new(
+                    inner.left() + cw * col as f32,
+                    inner.top() + ch * row as f32,
+                );
+                let rect = Rect::from_min_size(min, Vec2::new(cw, ch)).shrink(1.0);
+                painter.rect(
+                    rect,
+                    CornerRadius::ZERO,
+                    slot_fill,
+                    slot_stroke,
+                    egui::StrokeKind::Inside,
+                );
+            }
+        }
+    }
 }

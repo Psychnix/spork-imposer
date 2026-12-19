@@ -55,3 +55,37 @@ suggestion-style-work-and-turn = Umschlagen
 suggestion-style-work-and-tumble = Umstülpen
 suggestion-style-perfecting = Perfektor
 suggestion-style-work-and-twist = In der Ebene drehen
+
+## Titel der Karten und Eingaben (panels-core.md 10.3)
+
+suggestion-title-pages = { $count } Seiten
+suggestion-title-ups = { $count } Nutzen
+suggest-inputs = Eingaben
+suggest-inputs-expert = Für Fachleute
+suggest-input-part = Teil
+suggest-input-presses = Pressen
+suggest-input-paper = Papier
+suggest-input-paper-hint = Gilt, wenn der Teil kein Papier nennt.
+suggest-input-no-paper = Kein Papier
+suggest-input-sheets = Bogenformate
+suggest-input-work-styles = Druckarten
+suggest-input-folds = Falzschemata
+suggest-input-all = alle
+suggest-input-any = Alle zulassen
+suggest-input-against-grain = Gegen die Laufrichtung zulassen
+suggest-input-folder = Falzmaschine begrenzt
+suggest-folder-width = Größter Bogen, Breite
+suggest-folder-height = Größter Bogen, Höhe
+suggest-folder-folds = Höchstens Brüche
+suggest-input-weights = Gewichte
+suggest-weight-paper = Papier
+suggest-weight-plates = Platten
+suggest-weight-forms = Formen
+suggest-weight-impressions = Drucke
+suggest-weight-folds = Falzen
+suggest-weight-cuts = Schneiden
+suggest-input-prices = Preise
+suggest-price-paper-m2 = Papier je m²
+suggest-price-folded = Je Falzbogen
+suggest-price-cut = Je Schnitt
+suggest-price-lift = Bogen je Schneidlage

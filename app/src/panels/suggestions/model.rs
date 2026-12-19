@@ -5,7 +5,8 @@
 //! the answer of the task is read.
 
 use serde_json::Value;
-use spork_model::suggest::{SuggestRequest, Suggestion, Suggestions};
+use spork_model::layout::WorkStyle;
+use spork_model::suggest::{CostModel, FolderLimits, SuggestRequest, Suggestion, Suggestions};
 use spork_model::{AssetId, LayoutId, PartId};
 use spork_session::{DocId, Request, SelectionItem, Settings, Slice, SliceData, TaskId, TaskSpec};
 
@@ -14,9 +15,63 @@ use crate::session::{SliceStore, TaskStatus};
 /// How long the inputs stay as they are before a new computation starts (spec 10.3).
 pub const DEBOUNCE: f64 = 0.5;
 
+/// What the user set in the inputs of the panel (spec 10.3). `None` keeps the default the
+/// fields show: the part of the selection, the default press and the default paper of the
+/// settings.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Inputs {
+    /// The part to plan.
+    pub part: Option<PartId>,
+    /// The presses the suggestions may use; empty: all of them.
+    pub presses: Option<Vec<AssetId>>,
+    /// The paper used when the part names none; `Some(None)`: no paper.
+    pub paper: Option<Option<AssetId>>,
+    /// What narrows the planning beyond press and paper.
+    pub narrow: Narrow,
+}
+
+/// What a request is narrowed to beyond the part (spec 10.3): the fields of `SuggestRequest`
+/// the user can set.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Narrow {
+    /// Allowed presses; empty: all.
+    pub presses: Vec<AssetId>,
+    /// Paper when the part names none.
+    pub paper: Option<AssetId>,
+    /// Allowed sheet formats; empty: all.
+    pub sheets: Vec<AssetId>,
+    /// Allowed work styles; empty: every one that suits the part.
+    pub work_styles: Vec<WorkStyle>,
+    /// Allowed fold schemes; empty: all (expert).
+    pub folds: Vec<AssetId>,
+    /// Signatures whose spine runs across the grain are allowed (expert).
+    pub against_grain: bool,
+    /// The limits of the folding machine (expert).
+    pub folder: Option<FolderLimits>,
+    /// Weights and prices (expert).
+    pub costs: CostModel,
+}
+
+impl Inputs {
+    /// What the request is narrowed to: the user's values, else the defaults of the settings.
+    #[must_use]
+    pub fn resolve(&self, settings: &Settings) -> Narrow {
+        let mut narrow = self.narrow.clone();
+        narrow.presses = self
+            .presses
+            .clone()
+            .unwrap_or_else(|| settings.default_press.iter().cloned().collect());
+        narrow.paper = self
+            .paper
+            .clone()
+            .unwrap_or_else(|| settings.default_paper.clone());
+        narrow
+    }
+}
+
 /// What the answer of a computation depends on: when one of these changes, the cards are
 /// outdated.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Key {
     /// The part that is planned.
     pub part: PartId,
@@ -26,23 +81,26 @@ pub struct Key {
     /// How often the library changed: a press, paper, sheet format or fold scheme that was
     /// saved or deleted changes the answer without changing the job.
     pub library: u64,
-    /// The press the suggestions are limited to.
-    pub press: Option<AssetId>,
-    /// The paper used when the part names none.
-    pub paper: Option<AssetId>,
+    /// What the request is narrowed to.
+    pub narrow: Narrow,
 }
 
 impl Key {
     /// The key for `part` of the document at `revision` with the library as it is at the
-    /// `library` change; press and paper come from the settings.
+    /// `library` change, narrowed by `inputs` and the defaults of `settings`.
     #[must_use]
-    pub fn of(part: PartId, revision: u64, library: u64, settings: &Settings) -> Self {
+    pub fn of(
+        part: PartId,
+        revision: u64,
+        library: u64,
+        settings: &Settings,
+        inputs: &Inputs,
+    ) -> Self {
         Self {
             part,
             revision,
             library,
-            press: settings.default_press.clone(),
-            paper: settings.default_paper.clone(),
+            narrow: inputs.resolve(settings),
         }
     }
 
@@ -50,11 +108,43 @@ impl Key {
     /// layouts, new for each request.
     #[must_use]
     pub fn request(&self, layout: LayoutId) -> SuggestRequest {
+        let n = &self.narrow;
         let mut request = SuggestRequest::new(self.part, layout);
-        request.presses = self.press.iter().cloned().collect();
-        request.paper.clone_from(&self.paper);
+        request.presses.clone_from(&n.presses);
+        request.paper.clone_from(&n.paper);
+        request.sheets.clone_from(&n.sheets);
+        request.work_styles.clone_from(&n.work_styles);
+        request.folds.clone_from(&n.folds);
+        request.against_grain = n.against_grain;
+        request.folder = n.folder;
+        request.costs = n.costs;
         request
     }
+}
+
+/// The parts of the job with the name shown for each ("Product · Part" when the job has
+/// several products).
+#[must_use]
+pub fn parts(store: &SliceStore) -> Vec<(PartId, String)> {
+    let Some(SliceData::Products { products }) =
+        store.get(&Slice::Products).and_then(|e| e.data.as_ref())
+    else {
+        return Vec::new();
+    };
+    let several = products.len() > 1;
+    products
+        .iter()
+        .flat_map(|product| {
+            product.parts.iter().map(move |part| {
+                let name = if several {
+                    format!("{} · {}", product.name, part.name)
+                } else {
+                    part.name.clone()
+                };
+                (part.id, name)
+            })
+        })
+        .collect()
 }
 
 /// The part that is planned: the part of the selection, else the first part of the job.
