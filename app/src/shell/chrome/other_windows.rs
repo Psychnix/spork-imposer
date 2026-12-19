@@ -94,6 +94,10 @@ impl Shell {
     pub fn window_ui(&mut self, ui: &mut Ui, key: &Key) {
         let ctx = ui.ctx().clone();
         if ctx.input(|i| i.viewport().close_requested()) {
+            // A question of a panel in it goes with the window.
+            if self.question == Some(ctx.viewport_id()) {
+                self.question = None;
+            }
             self.close_window(key);
             // The main window takes the change over (a docked panel, the layout to save).
             ctx.request_repaint_of(ViewportId::ROOT);
@@ -105,6 +109,7 @@ impl Shell {
         self.sync_canvas_view();
         let facts = self.facts(&ctx);
         let mut out = Vec::new();
+        self.settle_question(&ctx);
         self.shortcut(&ctx, &facts, &mut out);
         if ctx.input(|i| i.focused) {
             self.native.focus = Some(key.clone());

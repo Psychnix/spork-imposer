@@ -453,15 +453,34 @@ fn a_paper_dropped_on_the_sheet_becomes_the_paper_of_the_layout() {
     assert_eq!(value, &serde_json::json!("paper.coated-135"));
 }
 
+/// An output profile brings its settings: the session is asked for the profile, and its output
+/// (naming the profile) and exports go to the job in one transaction.
 #[test]
-fn an_output_profile_dropped_on_the_sheet_is_the_one_of_the_job() {
+fn an_output_profile_dropped_on_the_sheet_gives_the_job_its_settings() {
     let (mut h, probe) = shown("nup-2x2-duplex");
-    let sent = drop_asset(&mut h, &probe, asset(AssetKind::OutputProfile, "pdfx4"));
-    assert_eq!(sent.len(), 1, "{sent:?}");
-    let (target, pointer, value) = set_property(&sent[0]);
+    drop_asset(
+        &mut h,
+        &probe,
+        asset(AssetKind::OutputProfile, "output.pdf-x4"),
+    );
+    h.run_steps(6);
+    let sent = commands(&probe);
+    assert!(
+        probe
+            .requests()
+            .iter()
+            .any(|r| matches!(r, Request::BeginTx { .. })),
+        "{:?}",
+        probe.requests()
+    );
+    assert_eq!(sent.len(), 2, "{sent:?}");
+    let (target, pointer, output) = set_property(&sent[0]);
     assert!(matches!(target, spork_model::EntityPath::Job));
-    assert_eq!(pointer, "/output/profile");
-    assert_eq!(value, &serde_json::json!("pdfx4"));
+    assert_eq!(pointer, "/output");
+    assert_eq!(output["profile"], serde_json::json!("output.pdf-x4"));
+    let (target, pointer, _) = set_property(&sent[1]);
+    assert!(matches!(target, spork_model::EntityPath::Job));
+    assert_eq!(pointer, "/exports");
 }
 
 #[test]

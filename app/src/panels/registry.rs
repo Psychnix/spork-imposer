@@ -207,6 +207,7 @@ impl PanelId {
                 | PanelId::Quickstart
                 | PanelId::Suggestions
                 | PanelId::Issues
+                | PanelId::Library
         )
     }
 }

@@ -63,20 +63,20 @@ fn the_impose_workspace_shows_its_panels_as_tabs() {
 #[test]
 fn a_panel_that_is_closed_opens_in_the_group_of_its_side_without_a_request() {
     let mut h = harness(booklet(Lang::En), wide());
-    assert!(!tab(&h, "Library"));
-    run(&mut h, "window.panel", json!({ "panel": "library" }));
-    assert!(tab(&h, "Library"));
-    assert!(h.state().open_panels().contains(&PanelId::Library));
+    assert!(!tab(&h, "Tiling"));
+    run(&mut h, "window.panel", json!({ "panel": "tiling" }));
+    assert!(tab(&h, "Tiling"));
+    assert!(h.state().open_panels().contains(&PanelId::Tiling));
     // Opening a panel changes the layout only: the recording does not hold a request for it, so
     // one would have shown as a toast.
     assert!(h.state().toasts().items().is_empty());
     // A second call does not open a second one: the panel is the active tab of its group.
-    run(&mut h, "window.panel", json!({ "panel": "library" }));
+    run(&mut h, "window.panel", json!({ "panel": "tiling" }));
     assert_eq!(
         h.state()
             .open_panels()
             .iter()
-            .filter(|p| **p == PanelId::Library)
+            .filter(|p| **p == PanelId::Tiling)
             .count(),
         1
     );

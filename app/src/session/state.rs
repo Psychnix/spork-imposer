@@ -3,12 +3,13 @@
 //! What the app knows of the session: open documents, view states, settings, slices and tasks
 //! (spec `shell.md` 13). Events and answers change it; panels only read it.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use spork_model::marks::FoldScheme;
-use spork_model::{AssetId, AssetKind};
+use spork_model::{Asset, AssetId, AssetKind, AssetRef};
 use spork_session::{
-    AssetInfo, DocId, DocumentInfo, Event, Request, RpcError, Settings, TaskSpec, ViewState,
+    AssetInfo, DocId, DocumentInfo, Event, LibraryLayer, Request, RpcError, Settings, TaskSpec,
+    ViewState,
 };
 
 use super::store::SliceStore;
@@ -19,6 +20,8 @@ use super::tasks::TaskStore;
 pub enum Notice {
     /// A request failed; the text is `session-error-<code>`.
     Error(RpcError),
+    /// Something went through; the text is in the language of the interface already.
+    Info(String),
 }
 
 /// Everything the session told the app.
@@ -46,6 +49,14 @@ pub struct State {
     pub fold_schemes: HashMap<AssetId, Option<FoldScheme>>,
     /// The fold schemes that are on their way.
     pub(super) fold_schemes_requested: HashSet<AssetId>,
+    /// Assets of the library with the layer they come from, as far as a panel asked for them
+    /// (`get_asset`); `None` is one the session could not give. A `library_changed` empties it.
+    pub asset_details: HashMap<AssetRef, Option<(Asset, LibraryLayer)>>,
+    /// The assets that are on their way.
+    pub(super) asset_details_requested: HashSet<AssetRef>,
+    /// How the saves of the library editor ended, by the number the editor gave them: `true`
+    /// when the session saved the asset.
+    pub library_saves: BTreeMap<u64, bool>,
     /// Background tasks.
     pub tasks: TaskStore,
     /// Failed requests waiting to become toasts.
@@ -146,6 +157,47 @@ impl State {
         self.fold_schemes.insert(id, scheme);
     }
 
+    /// The asset `reference` from the highest layer that has it: `None` while it is not there,
+    /// `Some(None)` when the session could not give it.
+    #[must_use]
+    pub fn asset(&self, reference: &AssetRef) -> Option<Option<&(Asset, LibraryLayer)>> {
+        self.asset_details.get(reference).map(Option::as_ref)
+    }
+
+    /// Whether the asset `reference` has to be asked for; marks it as on its way.
+    pub fn want_asset(&mut self, reference: &AssetRef) -> bool {
+        !self.asset_details.contains_key(reference)
+            && self.asset_details_requested.insert(reference.clone())
+    }
+
+    /// The answer to `get_asset` (`None` for a failure).
+    pub fn set_asset(&mut self, reference: AssetRef, asset: Option<(Asset, LibraryLayer)>) {
+        self.asset_details_requested.remove(&reference);
+        self.asset_details.insert(reference, asset);
+    }
+
+    /// How the save `ticket` of the library editor ended; `None` while it is on its way.
+    #[must_use]
+    pub fn save_outcome(&self, ticket: u64) -> Option<bool> {
+        self.library_saves.get(&ticket).copied()
+    }
+
+    /// The library changed: the lists and assets are asked for again when they are looked at.
+    pub fn forget_library(&mut self) {
+        self.library_generation += 1;
+        self.assets.clear();
+        self.assets_requested.clear();
+        self.fold_schemes.clear();
+        self.fold_schemes_requested.clear();
+        self.asset_details.clear();
+        self.asset_details_requested.clear();
+    }
+
+    /// Records a message for the toast area.
+    pub fn tell(&mut self, text: String) {
+        self.notices.push_back(Notice::Info(text));
+    }
+
     /// Records a failed request for the toast area.
     pub fn report(&mut self, error: RpcError) {
         self.notices.push_back(Notice::Error(error));
@@ -203,13 +255,7 @@ impl State {
                 self.start_docs.retain(|d| *d != doc);
                 self.documents_stale = true;
             }
-            Event::LibraryChanged { .. } => {
-                self.library_generation += 1;
-                self.assets.clear();
-                self.assets_requested.clear();
-                self.fold_schemes.clear();
-                self.fold_schemes_requested.clear();
-            }
+            Event::LibraryChanged { .. } => self.forget_library(),
             Event::SettingsChanged { settings } => {
                 if settings.severity_overrides != self.settings.severity_overrides {
                     for store in self.stores.values_mut() {

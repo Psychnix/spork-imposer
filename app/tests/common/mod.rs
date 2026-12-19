@@ -14,6 +14,7 @@ use std::path::Path;
 
 use egui_kittest::{Harness, SnapshotError, SnapshotOptions, try_image_snapshot_options};
 use serde_json::{Value, json};
+use spork_model::AssetKind;
 use spork_session::{
     DocId, DocumentInfo, Exchange, Recording, Request, Response, Slice, SliceData,
 };
@@ -49,7 +50,30 @@ pub fn recording(name: &str, docs: &[Value]) -> Recording {
         result: Ok(Response::Tasks { items: Vec::new() }),
         events: Vec::new(),
     });
+    add_press_list(&mut rec);
     rec
+}
+
+/// The list of presses the library panel of the start workspace shows first, taken from the
+/// recording `library` when `rec` has none.
+fn add_press_list(rec: &mut Recording) {
+    let presses = Request::ListAssets {
+        kind: AssetKind::Press,
+        query: None,
+        layer: None,
+    };
+    if rec.exchanges.iter().any(|e| e.request == presses) {
+        return;
+    }
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/mock-session/library.json");
+    let text = std::fs::read_to_string(path).expect("the library recording");
+    let library: Recording = serde_json::from_str(&text).expect("a recording");
+    let exchange = library
+        .exchanges
+        .into_iter()
+        .find(|e| e.request == presses)
+        .expect("the library recording lists the presses");
+    rec.exchanges.push(exchange);
 }
 
 /// The first layout of the job slice of document 1, answered as the `layout` slice.

@@ -10,6 +10,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
 use spork_i18n::Lang;
+use spork_model::AssetKind;
 use spork_session::{
     DocId, DocumentInfo, Exchange, MockSession, Recording, Request, Response, SessionClient, Slice,
     SliceData, TaskId, TaskSpec,
@@ -73,6 +74,20 @@ pub(super) fn with_lists(mut rec: Recording, docs: &[Value]) -> Recording {
         result: Ok(Response::Tasks { items: Vec::new() }),
         events: Vec::new(),
     });
+    // The library panel of the start workspace lists the presses (its first tab); a recording
+    // that has no such list answers with an empty one.
+    let presses = Request::ListAssets {
+        kind: AssetKind::Press,
+        query: None,
+        layer: None,
+    };
+    if !rec.exchanges.iter().any(|e| e.request == presses) {
+        rec.exchanges.push(Exchange {
+            request: presses,
+            result: Ok(Response::Assets { items: Vec::new() }),
+            events: Vec::new(),
+        });
+    }
     rec
 }
 
