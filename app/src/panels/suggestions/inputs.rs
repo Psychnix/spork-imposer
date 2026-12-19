@@ -68,7 +68,7 @@ pub fn show(
 ) {
     let drafts_id = id.with("drafts");
     let mut drafts: Drafts = ui.data(|d| d.get_temp(drafts_id)).unwrap_or_default();
-    egui::CollapsingHeader::new(env.texts.get("suggest-inputs"))
+    egui::CollapsingHeader::new(env.texts.get("suggestion-inputs"))
         .id_salt(id.with("inputs"))
         .show(ui, |ui| {
             part_field(ui, env, id, inputs, parts, shown);
@@ -77,7 +77,7 @@ pub fn show(
                 ui,
                 env,
                 id.with("presses"),
-                "suggest-input-presses",
+                "suggestion-input-presses",
                 &presses,
                 &narrow.presses,
                 |chosen| inputs.presses = Some(chosen),
@@ -88,14 +88,14 @@ pub fn show(
                 ui,
                 env,
                 id.with("sheets"),
-                "suggest-input-sheets",
+                "suggestion-input-sheets",
                 &sheets,
                 &narrow.sheets,
                 |chosen| inputs.narrow.sheets = chosen,
             );
             styles_field(ui, env, id, inputs);
             ui.add_space(space::S1);
-            egui::CollapsingHeader::new(env.texts.get("suggest-inputs-expert"))
+            egui::CollapsingHeader::new(env.texts.get("suggestion-inputs-expert"))
                 .id_salt(id.with("expert"))
                 .show(ui, |ui| expert(ui, env, out, id, inputs, &mut drafts));
         });
@@ -132,7 +132,7 @@ fn part_field(
             .map_or_else(String::new, |(_, name)| name.clone())
     };
     ui.horizontal(|ui| {
-        ui.label(env.texts.get("suggest-input-part"));
+        ui.label(env.texts.get("suggestion-input-part"));
         egui::ComboBox::from_id_salt(id.with("part"))
             .selected_text(name(shown))
             .show_ui(ui, |ui| {
@@ -157,7 +157,7 @@ fn pick_many(
     mut set: impl FnMut(Vec<AssetId>),
 ) {
     let summary = if chosen.is_empty() {
-        env.texts.get("suggest-input-all")
+        env.texts.get("suggestion-input-all")
     } else {
         let names: Vec<String> = chosen
             .iter()
@@ -186,7 +186,7 @@ fn pick_many(
                     set(next);
                 }
             }
-            if !chosen.is_empty() && ui.button(env.texts.get("suggest-input-any")).clicked() {
+            if !chosen.is_empty() && ui.button(env.texts.get("suggestion-input-any")).clicked() {
                 set(Vec::new());
             }
         });
@@ -201,7 +201,7 @@ fn paper_field(
     narrow: &Narrow,
 ) {
     let papers = assets(env, out, AssetKind::Paper);
-    let none = env.texts.get("suggest-input-no-paper");
+    let none = env.texts.get("suggestion-input-no-paper");
     let name = |paper: &Option<AssetId>| match paper {
         None => none.clone(),
         Some(p) => papers
@@ -210,7 +210,7 @@ fn paper_field(
             .map_or_else(|| p.to_string(), |(_, name)| name.clone()),
     };
     ui.horizontal(|ui| {
-        ui.label(env.texts.get("suggest-input-paper"));
+        ui.label(env.texts.get("suggestion-input-paper"));
         egui::ComboBox::from_id_salt(id.with("paper"))
             .selected_text(name(&narrow.paper))
             .show_ui(ui, |ui| {
@@ -227,14 +227,14 @@ fn paper_field(
     });
     ui.colored_label(
         env.t.text_secondary,
-        env.texts.get("suggest-input-paper-hint"),
+        env.texts.get("suggestion-input-paper-hint"),
     );
 }
 
 fn styles_field(ui: &mut Ui, env: &Env<'_>, id: Id, inputs: &mut Inputs) {
     let chosen = &inputs.narrow.work_styles;
     let summary = if chosen.is_empty() {
-        env.texts.get("suggest-input-all")
+        env.texts.get("suggestion-input-all")
     } else {
         chosen
             .iter()
@@ -245,7 +245,7 @@ fn styles_field(ui: &mut Ui, env: &Env<'_>, id: Id, inputs: &mut Inputs) {
     let mut next = None;
     egui::CollapsingHeader::new(format!(
         "{}: {summary}",
-        env.texts.get("suggest-input-work-styles")
+        env.texts.get("suggestion-input-work-styles")
     ))
     .id_salt(id.with("styles"))
     .show(ui, |ui| {
@@ -283,27 +283,27 @@ fn expert(
         ui,
         env,
         id.with("folds"),
-        "suggest-input-folds",
+        "suggestion-input-folds",
         &folds,
         &chosen,
         |next| inputs.narrow.folds = next,
     );
     ui.checkbox(
         &mut inputs.narrow.against_grain,
-        env.texts.get("suggest-input-against-grain"),
+        env.texts.get("suggestion-input-against-grain"),
     );
     folder(ui, env, inputs, drafts);
 
     ui.add_space(space::S1);
-    ui.label(RichText::new(env.texts.get("suggest-input-weights")).strong());
+    ui.label(RichText::new(env.texts.get("suggestion-input-weights")).strong());
     let w = &mut inputs.narrow.costs.weights;
     for (key, value) in [
-        ("suggest-weight-paper", &mut w.paper),
-        ("suggest-weight-plates", &mut w.plates),
-        ("suggest-weight-forms", &mut w.forms),
-        ("suggest-weight-impressions", &mut w.impressions),
-        ("suggest-weight-folds", &mut w.folds),
-        ("suggest-weight-cuts", &mut w.cuts),
+        ("suggestion-weight-paper", &mut w.paper),
+        ("suggestion-weight-plates", &mut w.plates),
+        ("suggestion-weight-forms", &mut w.forms),
+        ("suggestion-weight-impressions", &mut w.impressions),
+        ("suggestion-weight-folds", &mut w.folds),
+        ("suggestion-weight-cuts", &mut w.cuts),
     ] {
         ui.add(
             egui::Slider::new(value, 0.0..=5.0)
@@ -313,13 +313,13 @@ fn expert(
     }
 
     ui.add_space(space::S1);
-    ui.label(RichText::new(env.texts.get("suggest-input-prices")).strong());
+    ui.label(RichText::new(env.texts.get("suggestion-input-prices")).strong());
     let style = frame::decimal_style(env.texts);
     let costs = &mut inputs.narrow.costs;
     price(
         ui,
         env,
-        "suggest-price-paper-m2",
+        "suggestion-price-paper-m2",
         &mut drafts.paper_per_m2,
         &mut costs.paper_per_m2,
         style,
@@ -327,7 +327,7 @@ fn expert(
     price(
         ui,
         env,
-        "suggest-price-folded",
+        "suggestion-price-folded",
         &mut drafts.per_folded_sheet,
         &mut costs.per_folded_sheet,
         style,
@@ -335,13 +335,13 @@ fn expert(
     price(
         ui,
         env,
-        "suggest-price-cut",
+        "suggestion-price-cut",
         &mut drafts.per_cut,
         &mut costs.per_cut,
         style,
     );
     ui.horizontal(|ui| {
-        ui.label(env.texts.get("suggest-price-lift"));
+        ui.label(env.texts.get("suggestion-price-lift"));
         ui.add(egui::DragValue::new(&mut costs.sheets_per_lift).range(1..=10_000));
     });
 }
@@ -401,7 +401,7 @@ fn format_number(value: f64, style: spork_geom::DecimalStyle) -> String {
 fn folder(ui: &mut Ui, env: &Env<'_>, inputs: &mut Inputs, drafts: &mut Drafts) {
     let mut on = inputs.narrow.folder.is_some();
     if ui
-        .checkbox(&mut on, env.texts.get("suggest-input-folder"))
+        .checkbox(&mut on, env.texts.get("suggestion-input-folder"))
         .changed()
     {
         inputs.narrow.folder = on.then(|| FolderLimits {
@@ -416,11 +416,11 @@ fn folder(ui: &mut Ui, env: &Env<'_>, inputs: &mut Inputs, drafts: &mut Drafts) 
     };
     let unit = frame::display_unit(&env.state.settings);
     let style = frame::decimal_style(env.texts);
-    ui.indent("suggest-folder", |ui| {
+    ui.indent("suggestion-folder", |ui| {
         length(
             ui,
             env,
-            "suggest-folder-width",
+            "suggestion-folder-width",
             &mut drafts.folder_w,
             &mut limits.max_sheet.w,
             unit,
@@ -429,14 +429,14 @@ fn folder(ui: &mut Ui, env: &Env<'_>, inputs: &mut Inputs, drafts: &mut Drafts) 
         length(
             ui,
             env,
-            "suggest-folder-height",
+            "suggestion-folder-height",
             &mut drafts.folder_h,
             &mut limits.max_sheet.h,
             unit,
             style,
         );
         ui.horizontal(|ui| {
-            ui.label(env.texts.get("suggest-folder-folds"));
+            ui.label(env.texts.get("suggestion-folder-folds"));
             ui.add(egui::DragValue::new(&mut limits.max_folds).range(1..=12));
         });
     });
