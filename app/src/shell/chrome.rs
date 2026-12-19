@@ -106,6 +106,16 @@ pub enum Out {
     Library(LibraryOp),
     /// Ask the session for the templates of the library (`list_templates`).
     LoadTemplates,
+    /// Ask the session for the first sheet of the suggestion at `index` of a list of the
+    /// panel "Layout suggestions" (`preview_suggestion`), once.
+    PreviewSuggestion {
+        /// Document.
+        doc: DocId,
+        /// Its place in the list.
+        index: usize,
+        /// The suggestion.
+        suggestion: Box<spork_model::suggest::Suggestion>,
+    },
     /// Make a job from a template, apply one or save one (`panels-core.md` 7.4, 7.5).
     Template(TemplateOp),
     /// Replace the fields of a document shared as template parameters (the inspector shared a
@@ -1450,6 +1460,11 @@ impl Shell {
             Out::NewLayout(kind, chosen) => self.new_layout(kind, chosen),
             Out::Library(op) => self.library_op(op),
             Out::LoadTemplates => self.load_templates(),
+            Out::PreviewSuggestion {
+                doc,
+                index,
+                suggestion,
+            } => self.preview_suggestion(doc, index, suggestion),
             Out::Template(op) => self.template_op(op),
             Out::Parameters(doc, parameters) => self.view_states.set_parameters(doc, parameters),
             Out::LoadAssets(kind) => {
@@ -2263,6 +2278,7 @@ mod files;
 mod library;
 mod new_layout;
 mod other_windows;
+mod suggestions;
 mod templates;
 pub use other_windows::Plan;
 #[cfg(test)]

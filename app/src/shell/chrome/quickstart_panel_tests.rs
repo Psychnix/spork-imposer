@@ -435,6 +435,161 @@ fn the_panel_plans_the_part_and_shows_a_card_for_each_suggestion() {
 }
 
 #[test]
+fn the_cards_follow_the_list_and_name_the_three_figures() {
+    // Spec 10.6 test 1: the order of `list`, and utilisation, forms and cost index on each card.
+    let (h, _) = on_suggestions();
+    let list: Vec<Value> = answer()["list"].as_array().cloned().expect("a list");
+    assert_eq!(list.len(), 3);
+    for (number, suggestion) in list.iter().enumerate() {
+        let label = variant(&h, number + 1)
+            .accesskit_node()
+            .label()
+            .expect("a label");
+        let percent = (suggestion["figures"]["utilization"]
+            .as_f64()
+            .expect("a share")
+            * 100.0)
+            .round() as i64;
+        let forms = suggestion["figures"]["forms"].as_u64().expect("forms");
+        let index = suggestion["index"].as_u64().expect("an index");
+        let figures = format!("utilisation {percent} percent, {forms} forms, cost index {index}");
+        assert!(label.contains(&figures), "card {}: {label}", number + 1);
+    }
+    assert!(
+        h.query_all_by_role(Role::RadioButton).all(|node| !node
+            .accesskit_node()
+            .label()
+            .is_some_and(|l| l.starts_with("Variant 4: "))),
+        "no more cards than suggestions"
+    );
+}
+
+#[test]
+fn every_card_asks_for_its_sheet_and_names_the_ups_per_sheet() {
+    // The mini sheet (PC8): one `preview_suggestion` per card, and the title takes the ups per
+    // sheet from the sheet that answered.
+    let (mut h, probe) = on_suggestions();
+    h.run_steps(8);
+    let asked: Vec<_> = probe
+        .requests()
+        .into_iter()
+        .filter_map(|request| match request {
+            Request::PreviewSuggestion { suggestion, .. } => Some(suggestion.index),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(asked.len(), 3, "{asked:?}");
+    let previews = &h.state().connection.state().suggestion_previews;
+    assert_eq!(previews.len(), 3);
+    let mut ups = Vec::new();
+    for preview in previews.values() {
+        let crate::session::SuggestionPreview::Sheet(sheet) = preview else {
+            panic!("a sheet: {preview:?}");
+        };
+        ups.push(sheet.front.placements.len());
+    }
+    let label = variant(&h, 1).accesskit_node().label().expect("a label");
+    assert!(
+        label.starts_with(&format!("Variant 1: {} up, ", ups[0])),
+        "{label}"
+    );
+    // The sheets are asked for once, not every frame.
+    h.run_steps(10);
+    let again = probe
+        .requests()
+        .into_iter()
+        .filter(|request| matches!(request, Request::PreviewSuggestion { .. }))
+        .count();
+    assert_eq!(again, 3);
+}
+
+#[test]
+fn an_answer_with_two_variants_shows_two_cards() {
+    // Spec 10.6 test 5: a MockSession answer of its own with two entries in `list`.
+    let rec = recording("suggestions");
+    let (mut h, probe) = rig_on(rec, Lang::En, Settings::default());
+    let mut two = answer();
+    two["list"].as_array_mut().expect("a list").truncate(2);
+    two["valid"] = json!(2);
+    probe.answer_suggest_with(two);
+    let ctx = h.ctx.clone();
+    h.state_mut().run(
+        &ctx,
+        &Invocation::with("window.workspace", json!({ "id": "impose" })),
+    );
+    h.state_mut().run(
+        &ctx,
+        &Invocation::with("window.panel", json!({ "panel": "suggestions" })),
+    );
+    h.run_steps(12);
+    let cards: Vec<String> = h
+        .query_all_by_role(Role::RadioButton)
+        .filter_map(|node| node.accesskit_node().label())
+        .filter(|label| label.starts_with("Variant "))
+        .collect();
+    assert_eq!(cards.len(), 2, "{cards:?}");
+}
+
+#[test]
+fn a_press_chosen_in_the_inputs_plans_again_with_that_press() {
+    // Spec 10.6 test 4 through the inputs of the panel: the cards are outdated at once, and
+    // the new computation asks only for the chosen press.
+    let (mut h, probe) = on_suggestions();
+    let before = started(&probe).len();
+    for header in ["Inputs", "Presses: all"] {
+        h.get_by_role_and_label(Role::DisclosureTriangle, header)
+            .scroll_to_me();
+        h.run_steps(2);
+        click(&mut h, Role::DisclosureTriangle, header);
+    }
+    h.run_steps(4);
+    // The check box may sit below the visible part of the panel: it is worked as a screen
+    // reader does.
+    h.get_by_role_and_label(Role::CheckBox, "Press digital-b")
+        .click_accesskit();
+    h.run_steps(2);
+    assert!(
+        h.get_by_role_and_label(Role::Button, "Use layout")
+            .accesskit_node()
+            .is_disabled(),
+        "the old cards cannot be taken over"
+    );
+    h.run_steps(40);
+    let tasks = started(&probe);
+    assert!(tasks.len() > before, "{tasks:?}");
+    let Some(TaskSpec::Suggest { request, .. }) = tasks.last() else {
+        panic!("a suggest task");
+    };
+    assert_eq!(
+        request
+            .presses
+            .iter()
+            .map(spork_model::AssetId::as_str)
+            .collect::<Vec<_>>(),
+        vec!["digital-b"]
+    );
+}
+
+#[test]
+fn a_cost_weight_set_by_the_expert_reaches_the_request() {
+    let (mut h, probe) = on_suggestions();
+    let doc = DocId(1);
+    let ctx = h.ctx.clone();
+    // The sliders of the expert inputs write into the inputs of the document; the panel plans
+    // again with them after the pause.
+    let id = crate::panels::suggestions::inputs_id(doc);
+    ctx.data_mut(|d| {
+        let inputs: &mut crate::panels::suggestions::model::Inputs = d.get_temp_mut_or_default(id);
+        inputs.narrow.costs.weights.plates = 4.5;
+    });
+    h.run_steps(40);
+    let Some(TaskSpec::Suggest { request, .. }) = started(&probe).last().cloned() else {
+        panic!("a suggest task");
+    };
+    assert!((request.costs.weights.plates - 4.5).abs() < f64::EPSILON);
+}
+
+#[test]
 fn using_the_chosen_card_sends_apply_suggestion_and_then_shows_the_sheet() {
     let (mut h, probe) = on_suggestions();
     probe.clear();

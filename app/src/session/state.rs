@@ -24,6 +24,17 @@ pub enum Notice {
     Info(String),
 }
 
+/// The first sheet of a suggestion as the session laid it out (`preview_suggestion`, PC8).
+#[derive(Clone, Debug, PartialEq)]
+pub enum SuggestionPreview {
+    /// Asked for; no answer yet.
+    Asked,
+    /// The sheet.
+    Sheet(Box<spork_model::imposed::ImposedSheet>),
+    /// The session could not lay it out.
+    Failed,
+}
+
 /// How an action of the template gallery or of the page "Vorlage speichern" went
 /// (`panels-core.md` 7.4, 7.5), by the number the panel gave it.
 #[derive(Clone, Debug, PartialEq)]
@@ -102,6 +113,9 @@ pub struct State {
     /// Documents whose job a template replaced since the shell last looked: their shared
     /// parameters name objects that are gone.
     pub replaced_jobs: Vec<DocId>,
+    /// The sheets of suggestions the panel "Layout suggestions" asked for
+    /// (`preview_suggestion`), by document, id of the suggested layouts and place in the list.
+    pub suggestion_previews: BTreeMap<(DocId, spork_model::LayoutId, usize), SuggestionPreview>,
     /// Background tasks.
     pub tasks: TaskStore,
     /// Failed requests waiting to become toasts.
@@ -336,6 +350,7 @@ impl State {
                 self.views_requested.remove(&doc);
                 self.opened.retain(|d| *d != doc);
                 self.start_docs.retain(|d| *d != doc);
+                self.suggestion_previews.retain(|(d, _, _), _| *d != doc);
                 self.documents_stale = true;
             }
             Event::LibraryChanged { .. } => self.forget_library(),

@@ -212,6 +212,8 @@
 | Harte Regel | Hard rule | Bedingung, die ein Layout-Vorschlag erfüllen muss, z. B. druckbarer Bereich inklusive Marken oder Laufrichtung (5.14) |
 | Basis-Layout | Base layout | Vorhandenes Layout eines Teils, dessen Marken und Einstellungen die Vorschläge übernehmen (5.14) |
 | Falzschritt | Fold step | Ein Falz an einem Falzbogen-Exemplar oder gefalzten Produkt; Kennzahl der Layout-Vorschläge, die Falzkosten zählen je Falzbogen (5.14) |
+| Falzmaschine | Folding machine | Maschine, die Druckbogen falzt; ihr größter Bogen und ihre höchste Bruchzahl begrenzen die Layout-Vorschläge |
+| Schneidlage | Lift | Stapel Bogen, der in einem Durchgang geschnitten wird; die Bogen je Schneidlage teilen die Schnittkosten auf |
 | Akzentfarbe | Accent color | Farbe für Fokus, aktive Tabs und Hauptschaltflächen; getrennt vom Thema wählbar, nie für Status (7.9) |
 | Quellseite | Source page | Seite in ihrer Quelldatei, im Unterschied zur Seite im Auftrag (U4) |
 | Statusfarbe | Status color | Farbe für Fehler, Warnung, Hinweis oder Erfolg; immer zusammen mit Symbol und Text (7.1 Nr. 10) |
