@@ -6,6 +6,7 @@
 //! template gallery and the template parameters follow with M9f3, import and export with M11.
 
 pub mod model;
+pub mod templates;
 
 use egui::{
     Align2, Area, Color32, Frame, Id, Key, Margin, Modifiers, Order, Rect, RichText, Role, Sense,
