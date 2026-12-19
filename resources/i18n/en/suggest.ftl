@@ -55,3 +55,37 @@ suggestion-style-work-and-turn = Work and turn
 suggestion-style-work-and-tumble = Work and tumble
 suggestion-style-perfecting = Perfecting
 suggestion-style-work-and-twist = Work and twist
+
+## Card titles and inputs (panels-core.md 10.3)
+
+suggestion-title-pages = { $count } pages
+suggestion-title-ups = { $count } up
+suggestion-inputs = Inputs
+suggestion-inputs-expert = Expert
+suggestion-input-part = Part
+suggestion-input-presses = Presses
+suggestion-input-paper = Paper
+suggestion-input-paper-hint = Used when the part names no paper.
+suggestion-input-no-paper = No paper
+suggestion-input-sheets = Sheet formats
+suggestion-input-work-styles = Work styles
+suggestion-input-folds = Fold schemes
+suggestion-input-all = all
+suggestion-input-any = Allow all
+suggestion-input-against-grain = Allow against the grain
+suggestion-input-folder = Limit by folding machine
+suggestion-folder-width = Largest sheet, width
+suggestion-folder-height = Largest sheet, height
+suggestion-folder-folds = Most folds
+suggestion-input-weights = Weights
+suggestion-weight-paper = Paper
+suggestion-weight-plates = Plates
+suggestion-weight-forms = Forms
+suggestion-weight-impressions = Impressions
+suggestion-weight-folds = Folding
+suggestion-weight-cuts = Cutting
+suggestion-input-prices = Prices
+suggestion-price-paper-m2 = Paper per m²
+suggestion-price-folded = Per folded sheet
+suggestion-price-cut = Per cut
+suggestion-price-lift = Sheets per lift

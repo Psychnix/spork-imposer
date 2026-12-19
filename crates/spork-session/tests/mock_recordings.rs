@@ -1990,11 +1990,12 @@ fn suggestions() {
         panic!("{outcome:?}");
     };
     let suggestions: Suggestions = serde_json::from_value(result).expect("suggestions");
-    let first = suggestions.list.into_iter().next().expect("a suggestion");
+    let list = suggestions.list;
+    let first = list.first().cloned().expect("a suggestion");
 
     let mut rig = open(
         "suggestions",
-        "Flyer ohne Layout: Vorschläge der Auto-Planung aus der Bibliothek und Übernahme des ersten",
+        "Flyer ohne Layout: Vorschläge der Auto-Planung aus der Bibliothek, Bogen jeder Karte und Übernahme des ersten",
         job,
         analyses,
         options(),
@@ -2004,6 +2005,13 @@ fn suggestions() {
         doc,
         request: Box::new(request),
     });
+    // The sheet of every card (spec 10.3), in the order of the list.
+    for suggestion in list {
+        rig.ok(Request::PreviewSuggestion {
+            doc,
+            suggestion: Box::new(suggestion),
+        });
+    }
     rig.ok(Request::Dispatch {
         doc,
         command: Command::ApplySuggestion {

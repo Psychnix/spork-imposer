@@ -545,11 +545,26 @@ mod tests {
         conn.pump(t0);
         assert_eq!(conn.state().sheets.get(&doc), Some(&8));
         assert!(conn.state().view(doc).is_some());
+        // The sheets of its layout suggestions go too; another document keeps its own.
+        let layout = spork_model::LayoutId::from(uuid::Uuid::from_u128(9));
+        for d in [doc, DocId(2)] {
+            conn.state_mut()
+                .suggestion_previews
+                .insert((d, layout, 0), crate::session::SuggestionPreview::Failed);
+        }
         fake.event(Event::DocumentClosed { doc });
         conn.pump(t0);
         assert!(conn.state().store_of(doc).is_none());
         assert!(conn.state().view(doc).is_none());
         assert!(conn.state().sheets.is_empty());
+        assert_eq!(
+            conn.state()
+                .suggestion_previews
+                .keys()
+                .map(|(d, _, _)| *d)
+                .collect::<Vec<_>>(),
+            vec![DocId(2)]
+        );
     }
 
     #[test]
