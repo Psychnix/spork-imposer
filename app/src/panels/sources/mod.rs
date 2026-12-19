@@ -536,7 +536,7 @@ fn sizes_text(env: &Env<'_>, brief: &Brief) -> String {
         .join(", ")
 }
 
-fn colours_text(env: &Env<'_>, brief: &Brief) -> String {
+pub(crate) fn colours_text(env: &Env<'_>, brief: &Brief) -> String {
     let c = &brief.colours;
     let mut parts: Vec<String> = Vec::new();
     for (on, key) in [

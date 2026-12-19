@@ -115,14 +115,11 @@ impl Card {
     }
 
     /// Whether the app does the card yet. The others wait for the parts of the app they need
-    /// (numbering marks, the editor of ganged forms, the gallery of templates); they are shown
+    /// (numbering marks, the editor of ganged forms); they are shown
     /// and cannot be chosen.
     #[must_use]
     pub fn available(self) -> bool {
-        !matches!(
-            self,
-            Self::Tickets | Self::Calendar | Self::Gang | Self::Template
-        )
+        !matches!(self, Self::Tickets | Self::Calendar | Self::Gang)
     }
 
     /// What the third step does.

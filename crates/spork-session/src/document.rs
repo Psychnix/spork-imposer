@@ -476,6 +476,19 @@ impl Document {
     /// When the document is read-only, a transaction is open, the newest step is not the current
     /// one, or a command fails.
     pub fn replace_last(&mut self, commands: Vec<Command>) -> Result<Changes, SessionError> {
+        self.replace_last_named(commands, None)
+    }
+
+    /// [`Self::replace_last`] with the name of the step; without one, the name of the last
+    /// command (the step of a transaction keeps the name of its transaction).
+    ///
+    /// # Errors
+    /// As [`Self::replace_last`].
+    pub fn replace_last_named(
+        &mut self,
+        commands: Vec<Command>,
+        label: Option<Label>,
+    ) -> Result<Changes, SessionError> {
         self.check_writable()?;
         if self.tx.is_some() {
             return Err(SessionError::TxOpen);
@@ -490,7 +503,8 @@ impl Document {
             command.apply(&mut job)?;
         }
         let next = Arc::new(job);
-        let label = commands.last().map(Command::label).unwrap_or_default();
+        let label =
+            label.unwrap_or_else(|| commands.last().map(Command::label).unwrap_or_default());
         self.history.replace_last(label, commands, next.clone());
         Ok(self.set_live(next))
     }

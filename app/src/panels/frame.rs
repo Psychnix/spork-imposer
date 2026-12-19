@@ -371,6 +371,20 @@ pub fn first_part(env: &Env<'_>, doc: DocId) -> Option<PartId> {
 /// with the place of the pointer. `None` when nothing was dropped there.
 #[must_use]
 pub fn dropped_sources(ui: &Ui, area: Rect) -> Option<(Vec<String>, Pos2)> {
+    dropped_of(ui, area, crate::canvas::drops::FileKind::Source)
+}
+
+/// The jobs and packs (`.spork`, `.sporkpack`) that were dropped on `area` in this frame.
+#[must_use]
+pub fn dropped_documents(ui: &Ui, area: Rect) -> Option<Vec<String>> {
+    dropped_of(ui, area, crate::canvas::drops::FileKind::Document).map(|(files, _)| files)
+}
+
+fn dropped_of(
+    ui: &Ui,
+    area: Rect,
+    kind: crate::canvas::drops::FileKind,
+) -> Option<(Vec<String>, Pos2)> {
     let (at, files) = ui.input(|i| {
         (
             i.pointer.hover_pos().or_else(|| i.pointer.latest_pos()),
@@ -382,13 +396,11 @@ pub fn dropped_sources(ui: &Ui, area: Rect) -> Option<(Vec<String>, Pos2)> {
         )
     });
     let at = at.filter(|p| area.contains(*p))?;
-    let sources: Vec<String> = files
+    let files: Vec<String> = files
         .into_iter()
-        .filter(|path| {
-            crate::canvas::drops::FileKind::of(path) == crate::canvas::drops::FileKind::Source
-        })
+        .filter(|path| crate::canvas::drops::FileKind::of(path) == kind)
         .collect();
-    (!sources.is_empty()).then_some((sources, at))
+    (!files.is_empty()).then_some((files, at))
 }
 
 /// The Pages panel has the keyboard focus in this frame: `edit.select_all` and the like then

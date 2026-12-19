@@ -198,6 +198,7 @@ fn a_command_for_an_older_revision_fails_and_changes_nothing() {
         Request::ReplaceLast {
             doc,
             commands: vec![rename("zu spät")],
+            label: None,
             if_revision: Some(0),
         },
     ] {

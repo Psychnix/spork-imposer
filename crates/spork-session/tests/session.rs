@@ -254,6 +254,27 @@ fn the_last_step_can_be_changed_in_place() {
 }
 
 #[test]
+fn the_last_step_changed_in_place_keeps_the_name_it_is_given() {
+    let mut d = doc();
+    d.begin_tx(Some(spork_session::Label::new("history-quickstart")))
+        .unwrap();
+    d.dispatch(set_name("erster Wert")).unwrap();
+    d.commit_tx().unwrap();
+    d.replace_last_named(
+        vec![set_name("korrigiert")],
+        Some(spork_session::Label::new("history-quickstart")),
+    )
+    .unwrap();
+    let items = d.history().items();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].label.key, "history-quickstart");
+    assert_eq!(d.job().meta.name, "korrigiert");
+    // Without a name the step takes the one of its last command, as before.
+    d.replace_last(vec![set_name("wieder")]).unwrap();
+    assert_eq!(d.history().items()[0].label, set_name("wieder").label());
+}
+
+#[test]
 fn failed_commands_change_nothing() {
     let mut d = doc();
     let before = d.job().clone();

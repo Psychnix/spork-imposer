@@ -9840,6 +9840,17 @@
                     "integer",
                     "null"
                   ]
+                },
+                "label": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Label"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Name of the step in the history; without one, the name of the last command."
                 }
               },
               "required": [

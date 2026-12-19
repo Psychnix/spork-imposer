@@ -607,10 +607,13 @@ impl Session {
             Request::ReplaceLast {
                 doc,
                 commands,
+                label,
                 if_revision,
             } => {
                 self.check_revision(doc, if_revision)?;
-                let changes = self.document_mut(doc)?.replace_last(commands)?;
+                let changes = self
+                    .document_mut(doc)?
+                    .replace_last_named(commands, label)?;
                 Response::Done {
                     revision: self.changed(doc, Some(changes))?,
                 }

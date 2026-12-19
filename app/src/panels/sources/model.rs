@@ -39,6 +39,8 @@ pub struct Brief {
     /// The trimmed sizes of the pages in points, each once, with the number of pages that have
     /// it, in the order they first appear.
     pub sizes: Vec<((f64, f64), usize)>,
+    /// Whether a page has bleed: its bleed box reaches beyond its trim box.
+    pub bleed: bool,
     /// The colour spaces.
     pub colours: Colours,
     /// `GTS_PDFXVersion`, e.g. `PDF/X-4`.
@@ -230,10 +232,21 @@ pub fn file_name(doc: &SourceDoc) -> String {
     )
 }
 
+/// Whether the bleed box reaches beyond the trim box on a side, by more than a rounding step.
+fn has_bleed(bleed: spork_geom::Rect, trim: spork_geom::Rect) -> bool {
+    trim.x0 - bleed.x0 > SIZE_STEP
+        || trim.y0 - bleed.y0 > SIZE_STEP
+        || bleed.x1 - trim.x1 > SIZE_STEP
+        || bleed.y1 - trim.y1 > SIZE_STEP
+}
+
 fn brief_of(meta: &SourceMeta, report: &PreflightReport) -> Brief {
     let mut sizes: Vec<((f64, f64), usize)> = Vec::new();
+    let mut bleed = false;
     for page in &meta.pages {
-        let trim = page.boxes.effective().trim;
+        let boxes = page.boxes.effective();
+        let trim = boxes.trim;
+        bleed |= has_bleed(boxes.bleed, trim);
         let size = (trim.width(), trim.height());
         match sizes.iter_mut().find(|(known, _)| {
             (known.0 - size.0).abs() < SIZE_STEP && (known.1 - size.1).abs() < SIZE_STEP
@@ -267,6 +280,7 @@ fn brief_of(meta: &SourceMeta, report: &PreflightReport) -> Brief {
     }
     Brief {
         sizes,
+        bleed,
         colours,
         pdfx: report.pdfx_version.clone(),
         condition: report
@@ -310,4 +324,21 @@ fn brief_of(meta: &SourceMeta, report: &PreflightReport) -> Brief {
 #[must_use]
 pub fn is_image(doc: &SourceDoc) -> bool {
     doc.kind == SourceKind::Image
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use spork_geom::Rect;
+
+    #[test]
+    fn bleed_is_a_bleed_box_beyond_the_trim_box() {
+        let trim = Rect::new(10.0, 10.0, 110.0, 210.0);
+        assert!(has_bleed(Rect::new(1.5, 1.5, 118.5, 218.5), trim));
+        // Beyond one side is enough.
+        assert!(has_bleed(Rect::new(10.0, 10.0, 113.0, 210.0), trim));
+        // The same box, or one that differs by less than a rounding step, is no bleed.
+        assert!(!has_bleed(trim, trim));
+        assert!(!has_bleed(Rect::new(10.05, 9.95, 110.05, 210.0), trim));
+    }
 }

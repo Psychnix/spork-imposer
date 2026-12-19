@@ -52,11 +52,19 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     egui::ScrollArea::vertical()
         .id_salt("suggestions-scroll")
         .auto_shrink([false, false])
-        .show(ui, |ui| show_for(ui, env, out, None));
+        .show(ui, |ui| show_for(ui, env, out, None, false));
 }
 
 /// Draws the panel for `part`; without one, for the part of the selection, else the first part.
-pub fn show_for(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>, part: Option<PartId>) -> Outcome {
+///
+/// `apply` takes the chosen card over as the button "Apply" does (the quick start's `Ctrl+Enter`).
+pub fn show_for(
+    ui: &mut Ui,
+    env: &Env<'_>,
+    out: &mut Vec<Out>,
+    part: Option<PartId>,
+    apply: bool,
+) -> Outcome {
     let mut outcome = Outcome::default();
     let Some(doc) = env.active else {
         no_text(ui, env, "ui-no-document");
@@ -188,7 +196,7 @@ pub fn show_for(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>, part: Option<Par
             }
             let enter = answer_view(ui, env, out, doc, answer, &mut watch, outdated);
             if can_apply
-                && (take || enter)
+                && (take || enter || apply)
                 && let Some(suggestion) = answer.list.get(watch.selected)
             {
                 for request in model::apply(doc, suggestion, key.revision) {

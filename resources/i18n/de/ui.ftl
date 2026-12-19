@@ -225,6 +225,7 @@ ui-part-name-custom = Teil
 
 # Dateien: Dialoge, Rückfragen und Hinweise zu Öffnen, Speichern, Schließen und Export
 ui-file-dialog-open = Auftrag öffnen
+ui-file-dialog-sources = PDF oder Bild wählen
 ui-file-dialog-save-as = Auftrag speichern unter
 ui-file-dialog-export-folder = Ausgabeordner wählen
 ui-file-cancel = Abbrechen

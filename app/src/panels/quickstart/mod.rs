@@ -9,25 +9,33 @@
 //! (and makes the document for it) or makes an empty one; with the document of the quick start
 //! it is the quick start.
 //!
-//! The system has no file dialog yet: where the spec says "choose a file", the panel has a field
-//! for the path of the file, and a file dropped on the panel is taken.
+//! A file is taken when it is dropped on the panel, chosen in the system dialog ("Choose a
+//! file …") or typed into the field for a path. A dropped job (`.spork`, `.sporkpack`) is opened.
+//!
+//! Back shows a step again. Confirming step 2 again replaces what it made: with `replace_last`
+//! while its transaction is the newest step of the history, else with a new step that removes
+//! the product made before.
 
 pub mod model;
 
-use egui::{CornerRadius, Frame, Id, Key, Margin, RichText, Role, Sense, Stroke, Ui, WidgetInfo};
+use egui::{
+    CornerRadius, Frame, Id, Key, Margin, Modifiers, RichText, Role, Sense, Stroke, Ui, WidgetInfo,
+};
+use serde_json::json;
 use spork_model::suggest::SuggestStatus;
-use spork_model::{LayoutId, PartId};
-use spork_session::{DocId, Remember, Request, TaskSpec, ViewChange};
+use spork_model::{LayoutId, PartId, ProductId};
+use spork_session::{Command, DocId, Remember, Request, TaskSpec, ViewChange};
 
 use self::model::{Card, Choice, Facts, Hint};
 use super::frame;
 use super::sources::model as sources;
 use super::suggestions;
+use crate::commands::invocation::Invocation;
 use crate::design::tokens::{radius, size, space};
 use crate::shell::chrome::{Env, Out};
 
 /// The three steps.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 enum Step {
     /// Files.
     #[default]
@@ -52,6 +60,8 @@ impl Step {
 #[derive(Clone, Debug, Default)]
 struct Local {
     step: Step,
+    /// The furthest step reached: the step bar takes the user back to every step up to it.
+    reached: Step,
     /// The card that is chosen; the suggested one until the user chooses.
     card: Option<Card>,
     /// The part the product of step 2 made, and the layout it made with it.
@@ -64,15 +74,35 @@ struct Local {
 const CARD_WIDTH: f32 = 150.0;
 
 /// What step 2 made.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct Made {
     card: Card,
+    product: ProductId,
     part: PartId,
     layout: Option<LayoutId>,
     /// The finished size of the first page, for a layout made later.
     trim: Option<spork_geom::Size<spork_geom::Length>>,
     /// The session has had the product: it is gone only when the user undid the step.
     seen: bool,
+    /// The revision of the document when the product was first seen: while the document is
+    /// still at it, the step of the quick start is the newest step of the history.
+    revision: Option<u64>,
+    /// The facts before the product was made: a choice made again starts from them.
+    before: Facts,
+    /// The name of the job before the product was made.
+    job_name: String,
+    /// What was made before this was made again, until the session has the new product: when
+    /// the session refused the change, a confirmation starts from it again.
+    previous: Option<Box<Made>>,
+}
+
+/// The keys of the quick start pressed in this frame (11.6).
+#[derive(Clone, Copy, Debug, Default)]
+struct Keys {
+    /// `Ctrl+Enter`: next, apply.
+    next: bool,
+    /// `Alt+←`: back.
+    back: bool,
 }
 
 fn local_id(doc: DocId) -> Id {
@@ -107,6 +137,7 @@ fn centered(ui: &mut Ui, env: &Env<'_>, key: &str) {
 /// there.
 fn no_document(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     let area = ui.max_rect();
+    open_dropped_documents(ui, area, out);
     if let Some((files, _)) = frame::dropped_sources(ui, area) {
         out.push(Out::NewDocument { files });
         return;
@@ -124,8 +155,11 @@ fn no_document(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
         ui.colored_label(env.t.text_secondary, env.texts.get("quickstart-drop-hint"));
         ui.add_space(space::S4);
         ui.horizontal(|ui| {
-            // Centre the two buttons.
-            ui.add_space((ui.available_width() - 220.0).max(0.0) / 2.0);
+            // Centre the three buttons.
+            ui.add_space((ui.available_width() - 340.0).max(0.0) / 2.0);
+            if ui.button(env.texts.get("quickstart-choose")).clicked() {
+                out.push(Out::PickSources(None));
+            }
             frame::command_button(ui, env, "file.new", "quickstart-new", out);
             frame::command_button(ui, env, "file.open", "quickstart-open", out);
         });
@@ -137,7 +171,17 @@ fn no_document(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     ui.data_mut(|d| d.insert_temp(path_id, path));
 }
 
-/// A field for the path of a file and the button that takes it (the dialog comes later).
+/// A job or pack dropped on the area is opened (`file.open`), as on the sheet.
+fn open_dropped_documents(ui: &Ui, area: egui::Rect, out: &mut Vec<Out>) {
+    for path in frame::dropped_documents(ui, area).unwrap_or_default() {
+        out.push(Out::Run(Invocation::with(
+            "file.open",
+            json!({ "path": path }),
+        )));
+    }
+}
+
+/// A field for the path of a file and the button that takes it.
 fn path_row(ui: &mut Ui, env: &Env<'_>, path: &mut String, mut take: impl FnMut(Vec<String>)) {
     ui.horizontal(|ui| {
         let field = ui.add(
@@ -176,34 +220,79 @@ fn document(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>, doc: DocId) {
         centered(ui, env, "quickstart-read-only");
         return;
     }
-    // The product went away (undo) while the layout step was shown: back to the choice. Until
-    // the session has the product the transaction is on its way.
-    if let Some(made) = local.made.as_mut() {
-        if facts.has_product {
-            made.seen = true;
-        } else if made.seen && local.step == Step::Layout && facts.ready {
-            local.step = Step::Product;
-            local.made = None;
-        }
-    }
+    let listed = env
+        .state
+        .documents
+        .iter()
+        .find(|d| d.doc == doc)
+        .map_or(0, |d| d.revision);
+    let revision = suggestions::model::known_revision(listed, store);
+    follow_made(&mut local, store, &facts, revision);
+    let keys = keys(ui);
     let area = ui.max_rect();
     egui::ScrollArea::vertical()
         .id_salt(("quickstart-scroll", doc.0))
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            steps(ui, env, local.step);
+            steps(ui, env, &mut local);
             ui.add_space(space::S3);
             match local.step {
-                Step::Source => step_source(ui, env, out, doc, &mut local, &facts, area),
-                Step::Product => step_product(ui, env, out, doc, &mut local, &facts),
-                Step::Layout => step_layout(ui, env, out, doc, &mut local, &facts),
+                Step::Source => step_source(ui, env, out, doc, &mut local, &facts, area, keys),
+                Step::Product => {
+                    step_product(ui, env, out, doc, &mut local, &facts, keys, revision);
+                }
+                Step::Layout => step_layout(ui, env, out, doc, &mut local, keys),
             }
         });
+    local.reached = local.reached.max(local.step);
     ui.data_mut(|d| d.insert_temp(id, local));
 }
 
-/// "1 Source · 2 Product · 3 Layout"; the current one is marked.
-fn steps(ui: &mut Ui, env: &Env<'_>, current: Step) {
+/// What the session says about the product step 2 made. The first time it has the product, the
+/// revision is kept: while the document stays at it, the step is the newest one of the history.
+/// When the product goes away later (undo), the quick start forgets it and step 3 shows the
+/// choice again. Until the session has the product its transaction is on its way.
+fn follow_made(
+    local: &mut Local,
+    store: &crate::session::SliceStore,
+    facts: &Facts,
+    revision: u64,
+) {
+    let Some(made) = local.made.as_mut() else {
+        return;
+    };
+    let present = model::product_of_part(store, made.part).is_some();
+    if present {
+        if !made.seen {
+            made.seen = true;
+            made.revision = Some(revision);
+            made.previous = None;
+        }
+    } else if made.seen && facts.ready {
+        local.made = None;
+        if local.step == Step::Layout {
+            local.step = Step::Product;
+        }
+        local.reached = local.step;
+    }
+}
+
+/// `Ctrl+Enter` and `Alt+←`, unless a text field has the keyboard.
+fn keys(ui: &mut Ui) -> Keys {
+    if ui.ctx().egui_wants_keyboard_input() {
+        return Keys::default();
+    }
+    ui.input_mut(|i| Keys {
+        next: i.consume_key(Modifiers::COMMAND, Key::Enter),
+        back: i.consume_key(Modifiers::ALT, Key::ArrowLeft),
+    })
+}
+
+/// "1 Source · 2 Product · 3 Layout"; the current one is marked, the ones reached before can be
+/// clicked to show them again.
+fn steps(ui: &mut Ui, env: &Env<'_>, local: &mut Local) {
+    let current = local.step;
+    let mut go = None;
     ui.horizontal(|ui| {
         for step in [Step::Source, Step::Product, Step::Layout] {
             let key = match step {
@@ -217,8 +306,13 @@ fn steps(ui: &mut Ui, env: &Env<'_>, current: Step) {
                 &[("number", &number), ("name", &env.texts.get(key))],
             );
             let here = step == current;
+            // Step 3 needs what step 2 made.
+            let reachable =
+                !here && step <= local.reached && (step != Step::Layout || local.made.is_some());
             let color = if here {
                 env.t.text_primary
+            } else if reachable {
+                env.t.accent
             } else {
                 env.t.text_secondary
             };
@@ -226,31 +320,61 @@ fn steps(ui: &mut Ui, env: &Env<'_>, current: Step) {
             if here {
                 label = label.strong();
             }
-            let response = ui.label(label);
+            let sense = if reachable {
+                Sense::click()
+            } else {
+                Sense::hover()
+            };
+            let response = ui.add(egui::Label::new(label).sense(sense));
+            let state = if here {
+                "quickstart-step-current"
+            } else if reachable {
+                "quickstart-step-reached"
+            } else {
+                "quickstart-step-other"
+            };
             let name = env.texts.fmt(
                 "quickstart-step-name",
                 &[
                     ("number", &number),
                     ("name", &env.texts.get(key)),
-                    (
-                        "state",
-                        &env.texts.get(if here {
-                            "quickstart-step-current"
-                        } else {
-                            "quickstart-step-other"
-                        }),
-                    ),
+                    ("state", &env.texts.get(state)),
                 ],
             );
             response.widget_info(|| WidgetInfo::labeled(Role::ListItem, true, &name));
+            if reachable && response.clicked() {
+                go = Some(step);
+            }
             if step != Step::Layout {
                 ui.colored_label(env.t.text_secondary, "·");
             }
         }
     });
+    if let Some(step) = go {
+        local.step = step;
+    }
+}
+
+/// The facts step 2 chooses from: inside the quick start the ones from before the product was
+/// made, with the pages of files added since.
+fn choice_facts(local: &Local, facts: &Facts) -> Facts {
+    match &local.made {
+        Some(made) => {
+            let mut before = made.before.clone();
+            for page in &facts.pages {
+                if !before.pages.contains(page) {
+                    before.pages.push(*page);
+                }
+            }
+            before.ready = facts.ready;
+            before
+        }
+        None => facts.clone(),
+    }
 }
 
 /// Step 1: the files.
+#[allow(clippy::too_many_arguments)]
 fn step_source(
     ui: &mut Ui,
     env: &Env<'_>,
@@ -259,6 +383,7 @@ fn step_source(
     local: &mut Local,
     facts: &Facts,
     area: egui::Rect,
+    keys: Keys,
 ) {
     let add = |files: Vec<String>, out: &mut Vec<Out>| {
         out.push(Out::Task(Box::new(TaskSpec::AddSources {
@@ -270,10 +395,13 @@ fn step_source(
             remember: Remember::Session,
         })));
     };
+    open_dropped_documents(ui, area, out);
     if let Some((files, _)) = frame::dropped_sources(ui, area) {
         add(files, out);
     }
-    if facts.has_product {
+    // A job that has a product made outside of the quick start is not started again; inside the
+    // quick start the step shows its files again.
+    if facts.has_product && local.made.is_none() {
         ui.colored_label(
             env.t.text_secondary,
             env.texts.get("quickstart-has-product"),
@@ -302,6 +430,9 @@ fn step_source(
             );
             ui.colored_label(env.t.text_secondary, env.texts.get("quickstart-drop-hint"));
             ui.add_space(space::S2);
+            if ui.button(env.texts.get("quickstart-choose")).clicked() {
+                out.push(Out::PickSources(Some(doc)));
+            }
             path_row(ui, env, &mut local.path, |files| add(files, out));
         });
     ui.add_space(space::S3);
@@ -316,23 +447,7 @@ fn step_source(
         .filter(|t| t.is_running() && t.doc == Some(doc) && t.kind == "add_sources")
         .collect();
     for row in &table.rows {
-        let size_text = row
-            .brief
-            .as_ref()
-            .and_then(|b| b.sizes.first())
-            .map(|((w, h), _)| frame::size_text(env, *w, *h));
-        let pages = row.doc.page_count.to_string();
-        let line = match size_text {
-            Some(size) => env.texts.fmt(
-                "quickstart-source-line",
-                &[("name", &row.name), ("pages", &pages), ("size", &size)],
-            ),
-            None => env.texts.fmt(
-                "quickstart-source-line-loading",
-                &[("name", &row.name), ("pages", &pages)],
-            ),
-        };
-        ui.label(line);
+        ui.label(source_line(env, row));
     }
     for task in &running {
         ui.horizontal(|ui| {
@@ -347,8 +462,9 @@ fn step_source(
         });
     }
     ui.add_space(space::S3);
-    let ready = facts.ready && !facts.pages.is_empty() && running.is_empty();
-    if ui
+    let base = choice_facts(local, facts);
+    let ready = base.ready && !base.pages.is_empty() && running.is_empty();
+    let next = ui
         .add_enabled(
             ready,
             egui::Button::new(
@@ -356,10 +472,44 @@ fn step_source(
             )
             .fill(env.t.accent_fill),
         )
-        .clicked()
-    {
+        .clicked();
+    if ready && (next || keys.next) {
         local.step = Step::Product;
     }
+}
+
+/// "name · 16 pages · 148 × 210 mm · with bleed · CMYK" (11.3 step 1): pages, finished sizes,
+/// bleed and colours of a file, from its analysis.
+fn source_line(env: &Env<'_>, row: &sources::Row) -> String {
+    let pages = row.doc.page_count.to_string();
+    let Some(brief) = row.brief.as_ref().filter(|b| !b.sizes.is_empty()) else {
+        return env.texts.fmt(
+            "quickstart-source-line-loading",
+            &[("name", &row.name), ("pages", &pages)],
+        );
+    };
+    let sizes = brief
+        .sizes
+        .iter()
+        .map(|((w, h), _)| frame::size_text(env, *w, *h))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let bleed = env.texts.get(if brief.bleed {
+        "quickstart-bleed-yes"
+    } else {
+        "quickstart-bleed-no"
+    });
+    let colours = super::sources::colours_text(env, brief);
+    env.texts.fmt(
+        "quickstart-source-line",
+        &[
+            ("name", &row.name),
+            ("pages", &pages),
+            ("size", &sizes),
+            ("bleed", &bleed),
+            ("colours", &colours),
+        ],
+    )
 }
 
 fn store_of<'a>(env: &'a Env<'_>, doc: DocId) -> &'a crate::session::SliceStore {
@@ -369,14 +519,19 @@ fn store_of<'a>(env: &'a Env<'_>, doc: DocId) -> &'a crate::session::SliceStore 
 }
 
 /// Step 2: what is produced.
+#[allow(clippy::too_many_arguments)]
 fn step_product(
     ui: &mut Ui,
     env: &Env<'_>,
     out: &mut Vec<Out>,
     doc: DocId,
     local: &mut Local,
-    facts: &Facts,
+    current: &Facts,
+    keys: Keys,
+    revision: u64,
 ) {
+    let base = choice_facts(local, current);
+    let facts = &base;
     let pages = facts.pages.len();
     let (proposed, hint) = model::suggested(pages, facts.size_mm());
     let chosen = local.card.unwrap_or(proposed);
@@ -526,22 +681,30 @@ fn step_product(
         ),
     );
     ui.add_space(space::S3);
-    ui.horizontal(|ui| {
-        if ui.button(env.texts.get("quickstart-back")).clicked() {
-            local.step = Step::Source;
-        }
-        let can = chosen.chooseable(pages) && facts.ready && pages > 0;
-        let next = egui::Button::new(
-            RichText::new(env.texts.get("quickstart-next")).color(env.t.on_accent),
-        )
-        .fill(env.t.accent_fill);
-        if ui.add_enabled(can, next).clicked() {
-            make(env, out, doc, local, facts, chosen);
-        }
-    });
+    let can = chosen.chooseable(pages) && facts.ready && pages > 0;
+    let (back, next) = ui
+        .horizontal(|ui| {
+            let back = ui.button(env.texts.get("quickstart-back")).clicked();
+            let next = egui::Button::new(
+                RichText::new(env.texts.get("quickstart-next")).color(env.t.on_accent),
+            )
+            .fill(env.t.accent_fill);
+            (back, ui.add_enabled(can, next).clicked())
+        })
+        .inner;
+    if back || keys.back {
+        local.step = Step::Source;
+    } else if can && (next || keys.next) {
+        let store = store_of(env, doc);
+        make(env, out, doc, local, facts, chosen, store, revision);
+    }
 }
 
-/// Sends the transaction of step 2.
+/// Step 2 confirmed: the template card opens the gallery of templates; any other card sends its
+/// transaction. Confirmed again, the new transaction takes the place of the one made before:
+/// `replace_last` while that is still the newest step of the history, else a new step that
+/// removes the product (and the layout) made before.
+#[allow(clippy::too_many_arguments)]
 fn make(
     env: &Env<'_>,
     out: &mut Vec<Out>,
@@ -549,13 +712,46 @@ fn make(
     local: &mut Local,
     facts: &Facts,
     card: Card,
+    store: &crate::session::SliceStore,
+    revision: u64,
 ) {
-    let job_name = env
-        .state
-        .documents
-        .iter()
-        .find(|d| d.doc == doc)
-        .map_or_else(String::new, |d| d.name.clone());
+    if card == Card::Template {
+        // The gallery in the mode "Apply" (7.4) takes the place of steps 2 and 3.
+        out.push(Out::Run(Invocation::new("job.apply_template")));
+        return;
+    }
+    // What the new transaction replaces: the product the session has, or, while a change is on
+    // its way, the one before it if the session still has that.
+    let old = match local.made.take() {
+        Some(made) if made.seen => Some(made),
+        Some(made) => match made.previous.as_deref() {
+            Some(previous) if model::product_of_part(store, previous.part).is_some() => {
+                Some(previous.clone())
+            }
+            // The transaction is on its way: wait for it.
+            _ => {
+                local.made = Some(made);
+                return;
+            }
+        },
+        None => None,
+    };
+    if let Some(old) = old.as_ref().filter(|old| old.card == card) {
+        // The same card again: what it made stays.
+        local.made = Some(old.clone());
+        local.step = Step::Layout;
+        return;
+    }
+    let job_name = old.as_ref().map_or_else(
+        || {
+            env.state
+                .documents
+                .iter()
+                .find(|d| d.doc == doc)
+                .map_or_else(String::new, |d| d.name.clone())
+        },
+        |old| old.job_name.clone(),
+    );
     let untitled = env.texts.get("ui-untitled");
     let part_name = env
         .texts
@@ -574,17 +770,71 @@ fn make(
         press: env.state.settings.default_press.as_ref(),
     };
     let Some(plan) = model::plan(&choice, facts) else {
+        local.made = old;
         return;
     };
+    match &old {
+        None => out.push(Out::Chain(plan.requests.clone())),
+        Some(old) => {
+            let (label, commands) = split(&plan.requests);
+            if old.revision == Some(revision) {
+                out.push(Out::Request(Box::new(Request::ReplaceLast {
+                    doc,
+                    commands,
+                    label,
+                    if_revision: Some(revision),
+                })));
+            } else {
+                let dispatch = |command| Request::Dispatch {
+                    doc,
+                    command,
+                    if_revision: None,
+                };
+                let mut requests = vec![Request::BeginTx {
+                    doc,
+                    label,
+                    if_revision: Some(revision),
+                }];
+                if let Some(layout) = old.layout {
+                    requests.push(dispatch(Command::RemoveLayout { id: layout }));
+                }
+                requests.push(dispatch(Command::RemoveProduct { id: old.product }));
+                requests.extend(commands.into_iter().map(dispatch));
+                requests.push(Request::CommitTx { doc });
+                out.push(Out::Chain(requests));
+            }
+        }
+    }
     local.made = Some(Made {
         card,
+        product: plan.product,
         part: plan.part,
         layout: plan.layout,
         trim: facts.size(),
         seen: false,
+        revision: None,
+        before: Facts {
+            has_product: false,
+            ..facts.clone()
+        },
+        job_name,
+        previous: old.map(Box::new),
     });
     local.step = Step::Layout;
-    out.push(Out::Chain(plan.requests));
+}
+
+/// The label of the transaction of a plan and its commands.
+fn split(requests: &[Request]) -> (Option<spork_session::Label>, Vec<Command>) {
+    let mut label = None;
+    let mut commands = Vec::new();
+    for request in requests {
+        match request {
+            Request::BeginTx { label: l, .. } => label.clone_from(l),
+            Request::Dispatch { command, .. } => commands.push(command.clone()),
+            _ => {}
+        }
+    }
+    (label, commands)
 }
 
 /// Step 3: the suggestions, or the layout the card made.
@@ -594,14 +844,20 @@ fn step_layout(
     out: &mut Vec<Out>,
     doc: DocId,
     local: &mut Local,
-    facts: &Facts,
+    keys: Keys,
 ) {
-    let Some(made) = local.made else {
+    let Some(made) = local.made.clone() else {
         local.step = Step::Product;
         return;
     };
+    let back = ui.button(env.texts.get("quickstart-back")).clicked();
+    ui.add_space(space::S2);
+    if back || keys.back {
+        local.step = Step::Product;
+        return;
+    }
     // The transaction is on its way until the session has the product.
-    if !facts.has_product {
+    if !made.seen {
         ui.horizontal(|ui| {
             ui.spinner();
             ui.colored_label(env.t.text_secondary, env.texts.get("quickstart-making"));
@@ -610,11 +866,9 @@ fn step_layout(
     }
     match made.card.step3() {
         model::Step3::Suggestions => {
-            let outcome = suggestions::show_for(ui, env, out, Some(made.part));
+            let outcome = suggestions::show_for(ui, env, out, Some(made.part), keys.next);
             if outcome.applied {
-                local.step = Step::Source;
-                local.made = None;
-                local.card = None;
+                reset(local);
                 out.push(Out::FinishQuickstart(doc));
             } else if matches!(
                 outcome.status,
@@ -654,9 +908,7 @@ fn step_layout(
                     );
                     out.push(Out::Request(Box::new(request)));
                     finish(out, doc, layout);
-                    local.step = Step::Source;
-                    local.made = None;
-                    local.card = None;
+                    reset(local);
                 }
             }
         }
@@ -675,18 +927,21 @@ fn step_layout(
                 RichText::new(env.texts.get("quickstart-done")).color(env.t.on_accent),
             )
             .fill(env.t.accent_fill);
-            if ui.add(done).clicked() {
+            if ui.add(done).clicked() || keys.next {
                 if let Some(layout) = made.layout {
                     finish(out, doc, layout);
                 } else {
                     out.push(Out::FinishQuickstart(doc));
                 }
-                local.step = Step::Source;
-                local.made = None;
-                local.card = None;
+                reset(local);
             }
         }
     }
+}
+
+/// The quick start is done: the next one starts at step 1.
+fn reset(local: &mut Local) {
+    *local = Local::default();
 }
 
 /// Shows the first sheet of `layout` and goes on to the imposition workspace.
@@ -709,13 +964,60 @@ fn finish(out: &mut Vec<Out>, doc: DocId, layout: LayoutId) {
 pub(crate) fn seed_layout_step(ctx: &egui::Context, doc: DocId, card: Card, part: PartId) {
     let local = Local {
         step: Step::Layout,
+        reached: Step::Layout,
         card: Some(card),
         made: Some(Made {
             card,
+            product: ProductId::from(uuid::Uuid::nil()),
             part,
             layout: None,
             trim: None,
             seen: false,
+            revision: None,
+            before: Facts::default(),
+            job_name: String::new(),
+            previous: None,
+        }),
+        path: String::new(),
+    };
+    ctx.data_mut(|d| d.insert_temp(local_id(doc), local));
+}
+
+/// Puts the quick start of `doc` at the third step for a product the quick start made: `product`
+/// with `part`, made from `pages` of the size `size_pt`. The session has the product already, so
+/// the step is the newest one of the history at the revision the app knows.
+#[cfg(test)]
+pub(crate) fn seed_made(
+    ctx: &egui::Context,
+    doc: DocId,
+    card: Card,
+    product: ProductId,
+    part: PartId,
+    pages: Vec<spork_model::PageId>,
+    size_pt: (f64, f64),
+) {
+    let local = Local {
+        step: Step::Layout,
+        reached: Step::Layout,
+        card: Some(card),
+        made: Some(Made {
+            card,
+            product,
+            part,
+            layout: None,
+            trim: None,
+            seen: false,
+            revision: None,
+            before: Facts {
+                pages,
+                has_product: false,
+                sources: 1,
+                size_pt: Some(size_pt),
+                first_file: Some("source".to_owned()),
+                ready: true,
+            },
+            job_name: String::new(),
+            previous: None,
         }),
         path: String::new(),
     };
