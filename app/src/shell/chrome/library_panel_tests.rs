@@ -404,3 +404,28 @@ fn a_fold_scheme_without_a_folded_product_or_signature_is_not_applicable_here() 
         "nothing is sent"
     );
 }
+
+#[test]
+fn the_arrow_keys_walk_past_the_visible_part_of_a_long_list() {
+    let (mut h, _probe) = library();
+    tab(&mut h, "Papers");
+    let first = entries(&h, "Paper");
+    choose(&mut h, &first[0]);
+    // The papers are more than the panel shows at once: walk well past the last visible row.
+    let steps = first.len() + 4;
+    for _ in 0..steps {
+        press(&mut h, Key::ArrowDown, Modifiers::NONE);
+    }
+    let shown = entries(&h, "Paper");
+    let selected: Vec<&String> = shown.iter().filter(|n| selected(&h, n)).collect();
+    assert_eq!(selected.len(), 1, "{shown:?}");
+    let name = selected[0];
+    assert!(
+        !first.contains(name),
+        "the choice left the rows shown at the start: {name}"
+    );
+    assert!(
+        h.get_by_role_and_label(Role::ListItem, name).is_focused(),
+        "the chosen row has the focus"
+    );
+}

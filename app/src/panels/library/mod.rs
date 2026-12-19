@@ -70,6 +70,10 @@ struct Local {
     current: usize,
     /// The keyboard goes to `current` as soon as it is drawn.
     focus: bool,
+    /// The list scrolls so that `current` is shown (the keyboard moved to it).
+    reveal: bool,
+    /// Where the list was scrolled to and how high it was in the last frame.
+    scroll: (f32, f32),
     /// The search field takes the keyboard in the next frame (`Ctrl+F`).
     focus_search: bool,
     /// An action that waits for the asset.
@@ -92,6 +96,8 @@ impl Default for Local {
             chosen: None,
             current: 0,
             focus: false,
+            reveal: false,
+            scroll: (0.0, 0.0),
             focus_search: false,
             pending: None,
             note: None,
@@ -305,25 +311,43 @@ fn list(
     }
     local.current = local.current.min(shown.len() - 1);
     let mut asks: Option<(usize, Asks)> = None;
-    egui::ScrollArea::vertical()
+    let mut area = egui::ScrollArea::vertical()
         .id_salt(("library-list", local.tab as u8))
-        .auto_shrink([false, false])
-        .show_rows(ui, LINE_H, shown.len(), |ui, rows| {
-            for at in rows {
-                let item = &shown[at];
-                let favourite = model::is_favourite(favourites, &item.reference);
-                let entry_asks = entry(ui, env, at, item, favourite, local);
-                if entry_asks.choose
-                    || entry_asks.moved.is_some()
-                    || entry_asks.action.is_some()
-                    || entry_asks.delete
-                    || entry_asks.favourite
-                {
-                    asks = Some((at, entry_asks));
-                }
+        .auto_shrink([false, false]);
+    if local.reveal {
+        // The rows outside the view are not drawn: scroll the one the keyboard moved to into it.
+        let step = LINE_H + ui.spacing().item_spacing.y;
+        let (offset, height) = local.scroll;
+        let top = local.current as f32 * step;
+        if top < offset {
+            area = area.vertical_scroll_offset(top);
+        } else if top + LINE_H > offset + height {
+            area = area.vertical_scroll_offset(top + LINE_H - height);
+        }
+        local.reveal = false;
+    }
+    let mut drawn = false;
+    let output = area.show_rows(ui, LINE_H, shown.len(), |ui, rows| {
+        drawn = rows.contains(&local.current);
+        for at in rows {
+            let item = &shown[at];
+            let favourite = model::is_favourite(favourites, &item.reference);
+            let entry_asks = entry(ui, env, at, item, favourite, local);
+            if entry_asks.choose
+                || entry_asks.moved.is_some()
+                || entry_asks.action.is_some()
+                || entry_asks.delete
+                || entry_asks.favourite
+            {
+                asks = Some((at, entry_asks));
             }
-        });
-    local.focus = false;
+        }
+    });
+    local.scroll = (output.state.clamped_offset().y, output.inner_rect.height());
+    // The focus waits for its row, which a scroll brings into the view in this or the next frame.
+    if drawn {
+        local.focus = false;
+    }
     let Some((at, asks)) = asks else {
         return;
     };
@@ -332,6 +356,7 @@ fn list(
         let to = to.min(shown.len() - 1);
         local.current = to;
         local.focus = true;
+        local.reveal = true;
         local.chosen = Some(shown[to].clone());
         local.note = None;
     }
