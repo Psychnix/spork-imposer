@@ -557,7 +557,9 @@ impl Builder<'_, '_> {
 }
 
 /// The name and kind of a mark of a layout, as far as the job holds its definition.
-fn mark_name(mark: &spork_model::marks::MarkInstance) -> (Option<String>, Option<&'static str>) {
+pub(crate) fn mark_name(
+    mark: &spork_model::marks::MarkInstance,
+) -> (Option<String>, Option<&'static str>) {
     use spork_model::marks::MarkDefRef;
     match &mark.def {
         MarkDefRef::Inline { def } => (

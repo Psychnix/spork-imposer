@@ -201,6 +201,24 @@ impl SliceStore {
         }
     }
 
+    /// A panel asks for `slice` again although no change made it out of date: it is fetched
+    /// the next time it is wanted.
+    pub fn refresh(&mut self, slice: &Slice) {
+        if let Some(entry) = self.entries.iter_mut().find(|e| &e.slice == slice) {
+            entry.mark_stale();
+        }
+    }
+
+    /// The severities per code changed (`severity_overrides`): the session hands out the
+    /// findings with other severities, so the slices that carry findings are out of date.
+    pub fn overrides_changed(&mut self) {
+        for entry in &mut self.entries {
+            if matches!(entry.slice, Slice::Issues | Slice::Sheet { .. }) {
+                entry.mark_stale();
+            }
+        }
+    }
+
     /// Forgets slices no panel has wanted for [`KEEP`]. Returns how many went.
     pub fn evict(&mut self, now: Instant) -> usize {
         let before = self.entries.len();
@@ -361,7 +379,13 @@ mod tests {
         );
         store.apply(
             &Slice::Issues,
-            Ok((1, SliceData::Issues { issues: Vec::new() })),
+            Ok((
+                1,
+                SliceData::Issues {
+                    issues: Vec::new(),
+                    hidden: 0,
+                },
+            )),
         );
         store.apply(&Slice::Meta, Ok((1, meta())));
         // The job changed: engine output keeps its old value until the engine is done.
@@ -412,6 +436,36 @@ mod tests {
         store.imposed_changed(2, &[b]);
         assert_eq!(store.get(&sheet_a).unwrap().state, SliceState::Fresh);
         assert_eq!(store.get(&sheet_b).unwrap().state, SliceState::Stale);
+    }
+
+    #[test]
+    fn other_severities_make_the_slices_with_findings_stale() {
+        let mut store = SliceStore::new();
+        let sheet = Slice::Sheet {
+            layout: layout(1),
+            index: 0,
+        };
+        fresh(
+            &mut store,
+            &Slice::Issues,
+            SliceData::Issues {
+                issues: Vec::new(),
+                hidden: 0,
+            },
+            1,
+        );
+        fresh(
+            &mut store,
+            &Slice::Layouts,
+            SliceData::Layouts {
+                layouts: Vec::new(),
+            },
+            1,
+        );
+        store.want(&sheet, Instant::now());
+        store.overrides_changed();
+        assert_eq!(store.get(&Slice::Issues).unwrap().state, SliceState::Stale);
+        assert_eq!(store.get(&Slice::Layouts).unwrap().state, SliceState::Fresh);
     }
 
     /// Brings a slice into the store as if its answer for `revision` had come.

@@ -9,7 +9,7 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::json;
 use spork_i18n::Lang;
 use spork_model::common::SourceId;
-use spork_model::{Issue, IssueCode, IssueLoc};
+use spork_model::{Issue, IssueCode, IssueLoc, Severity};
 use spork_session::{
     Exchange, Recording, Request, Response, SelectionItem, Settings, Slice, SliceData, TaskSpec,
 };
@@ -90,7 +90,7 @@ fn the_sources_of_the_booklet_are_listed_with_their_state_and_pages() {
 #[test]
 fn a_missing_source_shows_it_and_a_double_click_relinks_it() {
     let (mut h, probe) = on_pages(recording("issues"));
-    h.get_by_label("3 sources · 7 pages · 1 missing");
+    h.get_by_label("3 sources · 47 pages · 1 missing");
     let name = row("fehlt.pdf", "✗ missing", 2, "1 findings");
     let at = h.get_by_role_and_label(Role::Row, &name).rect().center();
     double_click(&mut h, at);
@@ -201,7 +201,7 @@ fn two_protected() -> Recording {
                 },
             result:
                 Ok(Response::Slice {
-                    data: SliceData::Issues { issues },
+                    data: SliceData::Issues { issues, hidden: 0 },
                     ..
                 }),
             ..
@@ -217,6 +217,28 @@ fn two_protected() -> Recording {
         }
     }
     rec
+}
+
+#[test]
+fn a_protected_source_asks_for_its_password_also_when_its_finding_is_only_a_warning() {
+    // The settings make `E_SOURCE_ENCRYPTED` a warning: the session sends it so, the source still
+    // needs its password.
+    let mut rec = two_protected();
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::Issues { issues, .. },
+            ..
+        }) = &mut exchange.result
+        {
+            for issue in issues.iter_mut() {
+                if issue.code == IssueCode::SourceEncrypted {
+                    issue.severity = Severity::Warning;
+                }
+            }
+        }
+    }
+    let (h, _) = on_pages(rec);
+    h.get_by_role_and_label(Role::PasswordInput, "Password for fehlt.pdf");
 }
 
 #[test]

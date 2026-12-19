@@ -665,6 +665,34 @@ fn errors_of_the_checks_stop_the_export() {
 }
 
 #[test]
+fn findings_switched_off_in_the_settings_do_not_stop_the_export() {
+    // The session counts the findings the settings switch off and leaves them out; the export
+    // goes ahead on the findings that remain.
+    let mut rec = booklet_recording();
+    let mut found = false;
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::Issues { hidden, .. },
+            ..
+        }) = &mut exchange.result
+        {
+            *hidden = 1;
+            found = true;
+        }
+    }
+    assert!(found, "the recording answers with findings");
+    let (mut h, probe) = rig_on_docs(
+        rec,
+        Lang::En,
+        Settings::default(),
+        &[named("Booklet", Some("/jobs/booklet.spork"), false)],
+    );
+    probe.clear();
+    with(&mut h, "file.export", json!({"doc": 1}));
+    assert_eq!(exports(&probe).len(), 1, "the export starts");
+}
+
+#[test]
 fn the_texts_of_the_file_commands_exist_in_both_languages() {
     use crate::texts::Texts;
     for key in [

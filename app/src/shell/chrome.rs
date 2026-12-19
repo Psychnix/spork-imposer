@@ -115,6 +115,9 @@ pub enum Out {
     Flag(canvas::flags::Edit),
     /// Open the settings page at a group (`history`, `shortcuts` …).
     Settings(&'static str),
+    /// Fetch a slice of a document again although no change made it out of date (the
+    /// Prüfungen panel found a place that is gone).
+    Refetch(DocId, Slice),
     /// Remember what a command of the registry did to the document (the Verlauf panel changed
     /// its parameters: the new step takes the place of the old one).
     Remember(DocId, Box<dispatch::LastStep>),
@@ -335,7 +338,7 @@ impl Env<'_> {
     /// The findings of the active document by severity; `None` while they are not known.
     #[must_use]
     pub fn issue_counts(&self) -> Option<IssueCounts> {
-        let Some(SliceData::Issues { issues }) = self.slice(&Slice::Issues) else {
+        let Some(SliceData::Issues { issues, .. }) = self.slice(&Slice::Issues) else {
             return None;
         };
         let mut counts = IssueCounts::default();
@@ -1301,6 +1304,7 @@ impl Shell {
             Out::Workspace(op) => self.workspace_op(op),
             Out::Flag(edit) => self.view_states.edit(&edit),
             Out::Settings(section) => self.effect(ctx, Effect::OpenSettings(Some(section))),
+            Out::Refetch(doc, slice) => self.connection.state_mut().store(doc).refresh(&slice),
             Out::Remember(doc, step) => {
                 self.last_steps.insert(doc, *step);
             }
@@ -1605,6 +1609,10 @@ impl Shell {
                 }
             }
             Effect::Panel(panel) => self.show_panel(ctx, panel),
+            Effect::Check(doc) => {
+                crate::panels::issues::announce(ctx, doc);
+                self.show_panel(ctx, PanelId::Issues);
+            }
             Effect::DistributePages => {
                 if let Some(doc) = self.active {
                     crate::panels::inspector::reveal_layouts(ctx, doc);
@@ -2148,6 +2156,8 @@ mod gesture_tests;
 mod history_panel_tests;
 #[cfg(test)]
 mod inspector_panel_tests;
+#[cfg(test)]
+mod issues_panel_tests;
 #[cfg(test)]
 mod menu_tests;
 #[cfg(test)]

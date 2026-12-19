@@ -269,7 +269,7 @@ fn issues_of(store: &SliceStore) -> &[spork_model::Issue] {
         .get(&Slice::Issues)
         .and_then(|entry| entry.data.as_ref())
     {
-        Some(SliceData::Issues { issues }) => issues,
+        Some(SliceData::Issues { issues, .. }) => issues,
         _ => &[],
     }
 }

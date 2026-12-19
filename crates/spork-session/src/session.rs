@@ -18,7 +18,8 @@ use spork_model::job::{PageAdjust, PageKind, SourceKind};
 use spork_model::output::OutputMedia;
 use spork_model::suggest::{Suggestion, Suggestions};
 use spork_model::{
-    Asset, AssetRef, ImposedSheet, Layout, LayoutId, LogicalPage, PageId, SeededIdGen, SourceId,
+    Asset, AssetRef, ImposedSheet, Issue, Layout, LayoutId, LogicalPage, PageId, SeededIdGen,
+    SourceId,
 };
 
 use spork_geom::Side;
@@ -37,7 +38,7 @@ use crate::changes::Changes;
 use crate::command::{Command, CommandError, Label};
 use crate::document::{DocId, Document, OpenMode, SessionError};
 use crate::engine::EngineState;
-use crate::engine::prepare;
+use crate::engine::{prepare, with_overrides};
 use crate::history::HistoryLimits;
 use crate::lock::{LockError, LockInfo};
 use crate::rpc::{
@@ -721,9 +722,13 @@ impl Session {
             }
             Request::Validate { doc } => {
                 let document = self.document(doc)?;
+                let (issues, _) = with_overrides(
+                    &validate(document.job()),
+                    &self.settings.get().severity_overrides,
+                );
                 Response::Issues {
                     revision: document.revision(),
-                    issues: validate(document.job()),
+                    issues,
                 }
             }
             Request::GetView { doc } => Response::View {
@@ -1808,15 +1813,17 @@ impl Session {
 
     /// A slice from the engine result; the result must be current.
     fn imposed_slice(&mut self, doc: DocId, slice: &Slice) -> Result<SliceData, SessionError> {
+        let overrides = &self.settings.get().severity_overrides;
         let computed = self
             .engines
             .get_mut(&doc)
             .and_then(|e| e.computed.as_mut())
             .ok_or(SessionError::NoSuchDocument(doc))?;
         Ok(match slice {
-            Slice::Issues => SliceData::Issues {
-                issues: computed.all_issues().to_vec(),
-            },
+            Slice::Issues => {
+                let (issues, hidden) = with_overrides(&computed.all_issues(), overrides);
+                SliceData::Issues { issues, hidden }
+            }
             Slice::Imposed { layout } => SliceData::Imposed {
                 sheets: computed.summaries(*layout),
             },
@@ -1831,12 +1838,13 @@ impl Session {
                     index: *index,
                 })?;
                 let key = placed.0.id;
-                let issues = computed
+                let issues: Vec<Issue> = computed
                     .all_issues()
                     .iter()
                     .filter(|issue| crate::engine::names_sheet(issue, key))
                     .cloned()
                     .collect();
+                let (issues, _) = with_overrides(&issues, overrides);
                 SliceData::Sheet {
                     sheet: Box::new(placed.0.clone()),
                     issues,

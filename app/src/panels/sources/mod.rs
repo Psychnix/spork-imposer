@@ -54,6 +54,15 @@ fn local_id(doc: DocId) -> Id {
     Id::unique(("sources-panel", doc.0))
 }
 
+/// The panel asks for a new file for `source` (the Prüfungen panel: "Beheben" of a missing
+/// source).
+pub fn relink(ctx: &egui::Context, doc: DocId, source: SourceId) {
+    let id = local_id(doc);
+    let mut local: Local = ctx.data(|d| d.get_temp(id)).unwrap_or_default();
+    local.relink = Some((source, String::new()));
+    ctx.data_mut(|d| d.insert_temp(id, local));
+}
+
 /// Draws the panel.
 pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     let Some(doc) = env.active else {
@@ -805,17 +814,13 @@ fn editors(
     local: &mut Local,
     out: &mut Vec<Out>,
 ) {
-    // A source the analysis found protected asks for its password (spec 2.4). One editor is open
-    // at a time: it stays while its source asks, and the next protected source takes its place
-    // when this one is handled.
+    // A source the analysis found protected asks for its password (spec 2.4), whatever severity
+    // the settings give the finding. One editor is open at a time: it stays while its source
+    // asks, and the next protected source takes its place when this one is handled.
     let protected: Vec<SourceId> = table
         .rows
         .iter()
-        .filter(|row| {
-            row.brief.is_none()
-                && row.findings.errors > 0
-                && encrypted_by_issue(env, doc, row.doc.id)
-        })
+        .filter(|row| row.brief.is_none() && encrypted_by_issue(env, doc, row.doc.id))
         .map(|row| row.doc.id)
         .collect();
     if local
@@ -950,7 +955,7 @@ fn encrypted_by_issue(env: &Env<'_>, doc: DocId, source: SourceId) -> bool {
         .get(&Slice::Issues)
         .and_then(|entry| entry.data.as_ref())
     {
-        Some(SliceData::Issues { issues }) => issues.iter().any(|issue| {
+        Some(SliceData::Issues { issues, .. }) => issues.iter().any(|issue| {
             issue.code == IssueCode::SourceEncrypted
                 && frame::source_of_issue(&issue.location) == Some(source)
         }),

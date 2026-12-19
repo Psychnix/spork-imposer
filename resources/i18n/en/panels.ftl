@@ -321,6 +321,7 @@ panel-inspector-section-page-source = Content
 panel-inspector-section-page-boxes = Boxes
 panel-inspector-section-page-position = Position
 panel-inspector-section-page-bleed = Bleed
+panel-inspector-bleed-mirror = Generate bleed (mirror)
 panel-inspector-section-page-output = Output
 panel-inspector-section-layout-press = Press
 panel-inspector-section-layout-paper = Paper
@@ -435,3 +436,64 @@ panel-inspector-section-layout-gutters = Gutters
 panel-inspector-section-layout-alignment = Block alignment
 panel-inspector-section-layout-creep = Creep
 panel-inspector-section-layout-assignment = Page assignment
+
+## Checks (panels-core.md 8)
+panel-issues-loading = Loading …
+panel-issues-empty = No findings.
+panel-issues-none-shown = The filter hides every finding.
+panel-issues-count-errors = { $count ->
+    [one] 1 error
+   *[other] { $count } errors
+}
+panel-issues-count-warnings = { $count ->
+    [one] 1 warning
+   *[other] { $count } warnings
+}
+panel-issues-count-infos = { $count ->
+    [one] 1 hint
+   *[other] { $count } hints
+}
+panel-issues-hidden = { $count } hidden
+panel-issues-check = Check
+panel-issues-check-before-export = Check before export
+panel-issues-search = Search (text, code)
+panel-issues-current-sheet = Current sheet only
+panel-issues-group = Group
+panel-issues-group-none = No groups
+panel-issues-group-severity = By severity
+panel-issues-group-code = By code
+panel-issues-group-place = By place
+panel-issues-severity-error = Error
+panel-issues-severity-warning = Warning
+panel-issues-severity-info = Hint
+panel-issues-severity-off = Off
+panel-issues-severity-default = Default
+panel-issues-severity-of = Severity of { $code }
+panel-issues-jump = Go to
+panel-issues-fix = Fix
+panel-issues-gone = This place no longer exists
+panel-issues-path-job = Job
+panel-issues-path-source = Source { $file }
+panel-issues-path-page = Page { $number } ({ $file } p. { $page })
+panel-issues-path-page-blank = Page { $number } (blank)
+panel-issues-path-page-unknown = Page
+panel-issues-path-product = Product
+panel-issues-path-part = Part
+panel-issues-path-layout = Layout
+panel-issues-path-sheet = Sheet { $number }
+panel-issues-path-front = Front
+panel-issues-path-back = Back
+panel-issues-path-slot = Slot { $number }
+panel-issues-path-mark = Mark { $name }
+panel-issues-path-mark-number = Mark { $number }
+panel-issues-path-mark-unknown = Mark
+panel-issues-place-job = Job
+panel-issues-place-source = Sources
+panel-issues-place-page = Pages
+panel-issues-place-product = Products
+panel-issues-place-part = Parts
+panel-issues-place-layout = Layouts
+panel-issues-place-sheet = Sheets
+panel-issues-place-slot = Slots
+panel-issues-place-mark = Marks
+panel-issues-place-field = Fields

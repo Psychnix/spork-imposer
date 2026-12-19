@@ -53,11 +53,10 @@ fn the_impose_workspace_shows_its_panels_as_tabs() {
     ] {
         assert!(tab(&h, name), "{name}");
     }
-    // A panel that is not built yet says so.
+    // The findings panel is built: it shows its switch for the check before the export.
     assert!(
-        h.query_all_by_label("This panel comes with a later milestone.")
-            .count()
-            > 0
+        h.query_all_by_label("Check before export").count() > 0,
+        "the findings panel draws its body"
     );
 }
 

@@ -1614,14 +1614,14 @@ fn issues() {
             def
         })
         .collect();
-    let t = named(
+    let t = with_late_back_warning(named(
         TestJob::new(4, A5, 0.0).layout(
             Generator::Manual { slots },
             (640.0, 450.0),
             WorkStyle::Simplex,
         ),
         "Auftrag mit Meldungen",
-    );
+    ));
     let (mut job, mut analyses) = parts(&t);
     let first = job.sources[0].id;
     let page_meta = analyses[0].meta.pages[0].clone();
@@ -1632,7 +1632,7 @@ fn issues() {
         height_px: 800,
         ppi,
     };
-    for (i, page) in analyses[0].meta.pages.iter_mut().enumerate() {
+    for (i, page) in analyses[0].meta.pages.iter_mut().take(4).enumerate() {
         page.objects = Some(PageObjects {
             content: Some(Rect::new(10.0, 10.0, 300.0, 400.0)),
             images: if i % 2 == 1 {
@@ -1725,6 +1725,11 @@ fn issues() {
         slice: Slice::Issues,
     });
     rig.ok(Request::CheckSources { doc });
+    // The back of the third sheet of the book, where the warning of a slot stands (8.8 no. 2).
+    rig.slice(Slice::Sheet {
+        layout: layout_id(1),
+        index: 2,
+    });
     // Where pages with a bleed warning sit: the page list asks once for all pages in view
     // (panel spec 8.4).
     rig.ok(Request::LocatePages {
@@ -1732,6 +1737,46 @@ fn issues() {
         pages: vec![page_id(0), page_id(102)],
     });
     rig.finish();
+}
+
+/// `t` with a second product, a book of 40 pages in two signatures of 16 and one of 8 pages:
+/// the third sheet starts a form of its own, and a slot of the back side moved into the gripper
+/// margin gives a warning located at the back of sheet 3 (panel spec 13.2, test 8.8 no. 2).
+/// The engine locates findings of a form at the first sheet of the form
+/// (`docs/specs/engine-backlog.md` E13), so the warning stands on sheet 1 as well.
+fn with_late_back_warning(mut t: TestJob) -> TestJob {
+    use spork_model::job::ProductKind;
+    let (product, part) = t.add_product(1, A5, 3.0, 40);
+    if let Some(book) = t.job.products.iter_mut().find(|p| p.id == product) {
+        book.kind = ProductKind::Bound;
+        book.name = "Buch".into();
+    }
+    let plan = SignaturePlan::Manual {
+        schemes: vec![f16().id, f16().id, f8().id],
+    };
+    let mut out = t.layout(
+        signature(&f16(), Collect::Gathering, plan, StripCellParams::default()),
+        (700.0, 500.0),
+        WorkStyle::WorkAndBack,
+    );
+    let layout = out.last_layout();
+    layout.name = "Buch".into();
+    layout.parts = vec![part];
+    layout.sheet.grain = Grain::Short;
+    layout.sheet.gripper = mm(15.0);
+    layout.overrides = vec![SlotOverride {
+        slot: SlotKey {
+            side: Side::Back,
+            index: 0,
+        },
+        offset: Point::new(Length::ZERO, mm(-40.0)),
+        rotation: None,
+        hidden: false,
+    }];
+    for scheme in [f16(), f8()] {
+        out.library.fold_schemes.insert(scheme.id.clone(), scheme);
+    }
+    out
 }
 
 /// The sheets of `large-500-sheets` the engine reports a finding on (positions from 1).

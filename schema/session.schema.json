@@ -12986,8 +12986,14 @@
           "type": "object"
         },
         {
-          "description": "All findings, sorted.",
+          "description": "All findings with the severities of the settings (`severity_overrides`), sorted.",
           "properties": {
+            "hidden": {
+              "description": "Findings left out because their code is set to \"off\".",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
             "issues": {
               "description": "Findings.",
               "items": {

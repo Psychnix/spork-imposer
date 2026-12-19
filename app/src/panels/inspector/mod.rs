@@ -67,6 +67,9 @@ struct Local {
     pinned: bool,
     /// The section Layouts of the job tab opens in the next frame, whatever the user did to it.
     reveal_layouts: bool,
+    /// A section that opens the next time its tab is drawn, whatever the user did to it (the
+    /// Prüfungen panel: "Beheben").
+    reveal_section: Option<(Tab, &'static str)>,
     /// The selection the tab was chosen for last.
     seen: Vec<SelectionItem>,
     /// What the session or the field refused, under the field.
@@ -87,6 +90,55 @@ pub fn reveal_layouts(ctx: &egui::Context, doc: DocId) {
     local.tab = Tab::Job;
     local.reveal_layouts = true;
     ctx.data_mut(|d| d.insert_temp(id, local));
+}
+
+/// Brings a tab of the inspector of `doc` to the front, with `section` open if one is given
+/// (the Prüfungen panel: "Zur Stelle" and "Beheben", `panels-core.md` 8.4 and 8.5). A selection
+/// that changes afterwards may choose another tab, as always; the section waits for its tab.
+pub fn reveal(ctx: &egui::Context, doc: DocId, tab: Tab, section: Option<&'static str>) {
+    let id = local_id(doc);
+    let mut local: Local = ctx.data(|d| d.get_temp(id)).unwrap_or_default();
+    local.tab = tab;
+    local.reveal_section = section.map(|section| (tab, section));
+    ctx.data_mut(|d| d.insert_temp(id, local));
+}
+
+/// The tab and the section of the field a property path names, and the key of its label: the
+/// field with the longest pointer the path is in. `None` for objects without fields in the
+/// inspector (sources, marks).
+#[must_use]
+pub fn place_of(path: &PropertyPath) -> Option<(Tab, &'static str, String)> {
+    let candidates: &[(Entity, Tab)] = match path.target {
+        EntityPath::Job => &[(Entity::Job, Tab::Job)],
+        EntityPath::Product { .. } => &[(Entity::Product, Tab::Product)],
+        EntityPath::Part { .. } => &[(Entity::Part, Tab::Part)],
+        EntityPath::Page { .. } => &[(Entity::Page, Tab::Page)],
+        EntityPath::Layout { .. } => &[(Entity::Layout, Tab::Layout), (Entity::Sheet, Tab::Sheet)],
+        EntityPath::Source { .. } | EntityPath::Mark { .. } => return None,
+    };
+    let pointer = path.pointer.as_str();
+    candidates
+        .iter()
+        .flat_map(|&(entity, tab)| {
+            fields::of(entity)
+                .iter()
+                .filter(move |field| {
+                    pointer == field.pointer
+                        || pointer
+                            .strip_prefix(field.pointer)
+                            .is_some_and(|rest| rest.starts_with('/'))
+                })
+                .map(move |field| {
+                    (
+                        field.pointer.len(),
+                        tab,
+                        field.section,
+                        field.label_key(entity),
+                    )
+                })
+        })
+        .max_by_key(|(len, ..)| *len)
+        .map(|(_, tab, section, key)| (tab, section, key))
 }
 
 /// A short note in the middle of the panel.
@@ -206,7 +258,7 @@ fn issues_of(store: &SliceStore) -> &[Issue] {
         .get(&Slice::Issues)
         .and_then(|entry| entry.data.as_ref())
     {
-        Some(SliceData::Issues { issues }) => issues,
+        Some(SliceData::Issues { issues, .. }) => issues,
         _ => &[],
     }
 }
@@ -1290,6 +1342,10 @@ impl<'a> Panel<'a> {
                 "panel-inspector-section-{}-{section}",
                 entity.word()
             ));
+            let reveal = self.local.reveal_section == Some((tab, section));
+            if reveal {
+                self.local.reveal_section = None;
+            }
             CollapsingHeader::new(RichText::new(title).strong())
                 .id_salt((
                     "inspector-section",
@@ -1299,6 +1355,7 @@ impl<'a> Panel<'a> {
                     section,
                 ))
                 .default_open(true)
+                .open(reveal.then_some(true))
                 .show(ui, |ui| {
                     for issue in found
                         .sections
@@ -1314,6 +1371,15 @@ impl<'a> Panel<'a> {
                     }
                     for field in &plain {
                         self.field(ui, tab, entity, field, targets, &found);
+                    }
+                    if entity == Entity::Page && section == "bleed" {
+                        frame::command_button(
+                            ui,
+                            self.env,
+                            "pages.bleed.mirror",
+                            "panel-inspector-bleed-mirror",
+                            self.out,
+                        );
                     }
                     if !advanced.is_empty() {
                         let title = self.texts().get("panel-inspector-advanced");

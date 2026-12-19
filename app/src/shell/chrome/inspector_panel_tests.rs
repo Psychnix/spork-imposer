@@ -60,11 +60,15 @@ pub(super) fn with_products(mut rec: Recording, edit: impl Fn(&mut Value)) -> Re
 }
 
 /// `rec` with `issues` added to the answer for the findings slice.
-fn with_issues(mut rec: Recording, issues: Vec<spork_model::Issue>) -> Recording {
+pub(super) fn with_issues(mut rec: Recording, issues: Vec<spork_model::Issue>) -> Recording {
     let mut added = false;
     for exchange in &mut rec.exchanges {
         if let Ok(Response::Slice {
-            data: SliceData::Issues { issues: list },
+            data:
+                SliceData::Issues {
+                    issues: list,
+                    hidden: 0,
+                },
             ..
         }) = &mut exchange.result
         {
@@ -80,7 +84,7 @@ fn with_issues(mut rec: Recording, issues: Vec<spork_model::Issue>) -> Recording
             },
             result: Ok(Response::Slice {
                 revision: 1,
-                data: SliceData::Issues { issues },
+                data: SliceData::Issues { issues, hidden: 0 },
             }),
             events: Vec::new(),
         });
