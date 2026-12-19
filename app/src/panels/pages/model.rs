@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 
 use spork_model::common::SourceId;
 use spork_model::job::{BleedChoice, PageKind, ScaleMode};
-use spork_model::{Issue, IssueCode, LogicalPage, PageId, PartId, Severity, SourceDoc};
+use spork_model::{Issue, LogicalPage, PageId, PartId, Severity, SourceDoc};
 use spork_session::{Command, Slice, SliceData};
 
 use crate::canvas::pages::Pages;
@@ -161,8 +161,12 @@ impl<'a> Model<'a> {
                 }
             }
         }
-        let parts = match store.get(&Slice::Products).and_then(|e| e.data.as_ref()) {
-            Some(SliceData::Products { products }) => products
+        let products = match store.get(&Slice::Products).and_then(|e| e.data.as_ref()) {
+            Some(SliceData::Products { products }) => Some(products.as_slice()),
+            _ => None,
+        };
+        let parts = match products {
+            Some(products) => products
                 .iter()
                 .flat_map(|product| product.parts.iter())
                 .map(|part| PartPages {
@@ -179,7 +183,18 @@ impl<'a> Model<'a> {
         };
         let mut findings: HashMap<PageId, Findings> = HashMap::new();
         let mut top: HashMap<PageId, &Issue> = HashMap::new();
-        let mut unused = HashSet::new();
+        // A page no part takes is unused, as validation says (`I_PAGE_UNUSED`), but read from
+        // the parts: the finding can be switched off and must not take the filter with it.
+        let owned: HashSet<PageId> = parts.iter().flat_map(|p| p.pages.iter().copied()).collect();
+        let unused: HashSet<PageId> = if products.is_some_and(|p| !p.is_empty()) {
+            pool.iter()
+                .flatten()
+                .map(|page| page.id)
+                .filter(|id| !owned.contains(id))
+                .collect()
+        } else {
+            HashSet::new()
+        };
         if let Some(SliceData::Issues { issues, .. }) =
             store.get(&Slice::Issues).and_then(|e| e.data.as_ref())
         {
@@ -187,9 +202,6 @@ impl<'a> Model<'a> {
                 let Some(id) = &crate::panels::frame::page_of_issue(&issue.location) else {
                     continue;
                 };
-                if issue.code == IssueCode::PageUnused {
-                    unused.insert(*id);
-                }
                 // The finding a tile names is the most serious one, the first of its kind.
                 if top
                     .get(id)
@@ -895,6 +907,7 @@ pub fn plan_move_to(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use spork_model::IssueCode;
     use spork_model::job::PageAdjust;
 
     fn id(n: u128) -> PageId {
@@ -1272,6 +1285,49 @@ mod tests {
         store
     }
 
+    /// Adds one product whose only part takes `pages`.
+    fn with_products(store: &mut SliceStore, pages: &[PageId]) {
+        use spork_model::job::{PartKind, Product, ProductKind, ProductPart};
+        let mut part = ProductPart::new(PartId(uuid::Uuid::from_u128(20)), "Body", PartKind::Body);
+        part.pages = pages.iter().copied().collect();
+        let mut product = Product::new(
+            spork_model::ProductId(uuid::Uuid::from_u128(10)),
+            "Product",
+            ProductKind::Flat,
+        );
+        product.parts.push_back(part);
+        store.want(&Slice::Products, std::time::Instant::now());
+        store.apply(
+            &Slice::Products,
+            Ok((
+                1,
+                SliceData::Products {
+                    products: vec![product],
+                },
+            )),
+        );
+    }
+
+    #[test]
+    fn a_page_no_part_takes_is_unused_also_when_its_finding_is_switched_off() {
+        // `I_PAGE_UNUSED` set to "off": the session sends no finding, the page is still unused.
+        let mut store = store_with(vec![page(1), page(2)], Vec::new());
+        assert!(
+            !Model::of(&store).expect("a model").is_unused(id(1)),
+            "without products nothing is unused"
+        );
+        with_products(&mut store, &[id(2)]);
+        let model = Model::of(&store).expect("a model");
+        assert!(model.is_unused(id(1)));
+        assert!(!model.is_unused(id(2)));
+        let shown: Vec<_> = model
+            .groups(Grouping::None, Filter::Unused)
+            .iter()
+            .flat_map(|group| group.items.iter().filter_map(|item| item.id))
+            .collect();
+        assert_eq!(shown, vec![id(1)]);
+    }
+
     #[test]
     fn an_error_about_a_property_of_a_page_counts_as_a_finding_of_the_page() {
         use spork_model::IssueLoc;
@@ -1297,7 +1353,8 @@ mod tests {
                 },
             },
         );
-        let store = store_with(vec![page(1), page(2)], vec![at_field, at_page, elsewhere]);
+        let mut store = store_with(vec![page(1), page(2)], vec![at_field, at_page, elsewhere]);
+        with_products(&mut store, &[id(2)]);
         let model = Model::of(&store).expect("a model");
         assert_eq!(model.findings(id(2)).errors, 1);
         assert_eq!(model.findings(id(2)).total(), 1);

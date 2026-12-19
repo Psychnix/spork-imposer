@@ -9,7 +9,7 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::json;
 use spork_i18n::Lang;
 use spork_model::common::SourceId;
-use spork_model::{Issue, IssueCode, IssueLoc};
+use spork_model::{Issue, IssueCode, IssueLoc, Severity};
 use spork_session::{
     Exchange, Recording, Request, Response, SelectionItem, Settings, Slice, SliceData, TaskSpec,
 };
@@ -217,6 +217,28 @@ fn two_protected() -> Recording {
         }
     }
     rec
+}
+
+#[test]
+fn a_protected_source_asks_for_its_password_also_when_its_finding_is_only_a_warning() {
+    // The settings make `E_SOURCE_ENCRYPTED` a warning: the session sends it so, the source still
+    // needs its password.
+    let mut rec = two_protected();
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::Issues { issues, .. },
+            ..
+        }) = &mut exchange.result
+        {
+            for issue in issues.iter_mut() {
+                if issue.code == IssueCode::SourceEncrypted {
+                    issue.severity = Severity::Warning;
+                }
+            }
+        }
+    }
+    let (h, _) = on_pages(rec);
+    h.get_by_role_and_label(Role::PasswordInput, "Password for fehlt.pdf");
 }
 
 #[test]

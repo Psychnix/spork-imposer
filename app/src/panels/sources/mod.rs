@@ -814,17 +814,13 @@ fn editors(
     local: &mut Local,
     out: &mut Vec<Out>,
 ) {
-    // A source the analysis found protected asks for its password (spec 2.4). One editor is open
-    // at a time: it stays while its source asks, and the next protected source takes its place
-    // when this one is handled.
+    // A source the analysis found protected asks for its password (spec 2.4), whatever severity
+    // the settings give the finding. One editor is open at a time: it stays while its source
+    // asks, and the next protected source takes its place when this one is handled.
     let protected: Vec<SourceId> = table
         .rows
         .iter()
-        .filter(|row| {
-            row.brief.is_none()
-                && row.findings.errors > 0
-                && encrypted_by_issue(env, doc, row.doc.id)
-        })
+        .filter(|row| row.brief.is_none() && encrypted_by_issue(env, doc, row.doc.id))
         .map(|row| row.doc.id)
         .collect();
     if local
