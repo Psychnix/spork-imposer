@@ -614,6 +614,30 @@ fn a_step_the_session_refused_can_be_confirmed_again() {
 }
 
 #[test]
+fn a_replacement_on_its_way_is_waited_for_before_the_choice_counts_again() {
+    // The brochure was made, then the book replaces it; the session has not shown the book yet.
+    let (mut h, probe, _) = made_brochure();
+    click(&mut h, Role::Button, "Back");
+    click(
+        &mut h,
+        Role::RadioButton,
+        "Book or catalogue (perfect bound)",
+    );
+    click(&mut h, Role::Button, "Next");
+    h.run_steps(30);
+    h.get_by_label("Making the product…");
+    // Back to the brochure, still made before: the quick start waits for the book instead of
+    // taking the brochure as the step.
+    click(&mut h, Role::Button, "Back");
+    click(&mut h, Role::RadioButton, "Brochure (saddle stitch)");
+    probe.clear();
+    click(&mut h, Role::Button, "Next");
+    h.run_steps(30);
+    h.get_by_label("Making the product…");
+    assert!(probe.requests().is_empty(), "{:?}", probe.requests());
+}
+
+#[test]
 fn back_in_the_third_step_shows_the_choice_again() {
     let (mut h, _, _) = made_brochure();
     click(&mut h, Role::Button, "Back");

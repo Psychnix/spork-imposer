@@ -766,20 +766,16 @@ fn make(
         out.push(Out::Run(Invocation::new("job.apply_template")));
         return;
     }
-    // What the new transaction replaces: the product the session has, or, while a change is on
-    // its way, the one before it if the session still has that.
+    // What the new transaction replaces: the product the session has. While a change is on its
+    // way, the quick start waits for it (step 3 shows that it is being made): a refusal brings
+    // back what was there before it, an answer makes it the step to replace.
     let old = match local.made.take() {
         Some(made) if made.seen => Some(made),
-        Some(made) => match made.previous.as_deref() {
-            Some(previous) if model::product_of_part(store, previous.part).is_some() => {
-                Some(previous.clone())
-            }
-            // The transaction is on its way: wait for it.
-            _ => {
-                local.made = Some(made);
-                return;
-            }
-        },
+        Some(made) => {
+            local.made = Some(made);
+            local.step = Step::Layout;
+            return;
+        }
         None => None,
     };
     // A layout the card made and that was removed since (in the inspector) is made again.
