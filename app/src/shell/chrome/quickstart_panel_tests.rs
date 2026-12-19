@@ -638,6 +638,47 @@ fn a_replacement_on_its_way_is_waited_for_before_the_choice_counts_again() {
 }
 
 #[test]
+fn a_step_committed_and_undone_before_the_quick_start_looked_can_be_made_again() {
+    let gone = PartId::from(uuid::Uuid::from_u128(0x6a7e));
+    let rec = analysed(recording("booklet-saddle-16"));
+    let (product, _, pages) = first_product(&rec);
+    let pending = |ahead: u64| {
+        let (mut h, _) = on_start(rec.clone());
+        let ctx = h.ctx.clone();
+        let ticket = crate::panels::quickstart::seed_made(
+            &ctx,
+            DocId(1),
+            Card::Brochure,
+            product,
+            gone,
+            pages.clone(),
+            (419.53, 595.28),
+            Vec::new(),
+        );
+        let valid_at = {
+            let state = h.state().connection.state();
+            let store = state.store_of(DocId(1)).expect("the store");
+            store.get(&Slice::Products).expect("the products").valid_at
+        };
+        let revision = valid_at + ahead;
+        h.state_mut()
+            .connection
+            .state_mut()
+            .committed
+            .insert(ticket, Some(revision));
+        h.run_steps(8);
+        h
+    };
+    // The products are read at the revision of the step, and the product is not there: undone.
+    let h = pending(0);
+    h.get_by_label("Step 2 of 3, Product, current");
+    assert!(h.query_by_label("Making the product…").is_none());
+    // The products are older than the step: the product is still to come.
+    let h = pending(1);
+    h.get_by_label("Making the product…");
+}
+
+#[test]
 fn back_in_the_third_step_shows_the_choice_again() {
     let (mut h, _, _) = made_brochure();
     click(&mut h, Role::Button, "Back");

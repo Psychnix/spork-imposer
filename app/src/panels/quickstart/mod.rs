@@ -276,9 +276,21 @@ fn follow_made(
     let Some(made) = local.made.as_mut() else {
         return;
     };
-    if !made.seen && failed.contains(&made.ticket) {
-        // The session refused the step: what was made before it stays (when the session still
-        // has it) and step 2 can be confirmed again.
+    if made.revision.is_none() {
+        made.revision = committed.get(&made.ticket).copied().flatten();
+    }
+    let answered = committed.contains_key(&made.ticket);
+    let present = model::product_of_part(store, made.part).is_some();
+    // The session refused the step, or committed it and its products, read at that revision or
+    // later, do not have the product (undone before the quick start looked): what was made
+    // before it stays (when the session still has it) and step 2 can be confirmed again.
+    let refused = failed.contains(&made.ticket);
+    let gone = answered
+        && !present
+        && made.revision.is_some_and(|revision| {
+            model::products_valid_at(store).is_some_and(|valid_at| valid_at >= revision)
+        });
+    if !made.seen && (refused || gone) {
         local.made = made
             .previous
             .take()
@@ -288,11 +300,6 @@ fn follow_made(
         local.reached = Step::Product;
         return;
     }
-    if made.revision.is_none() {
-        made.revision = committed.get(&made.ticket).copied().flatten();
-    }
-    let answered = committed.contains_key(&made.ticket);
-    let present = model::product_of_part(store, made.part).is_some();
     if present {
         if !made.seen && answered {
             made.seen = true;

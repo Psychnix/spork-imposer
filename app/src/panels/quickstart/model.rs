@@ -561,6 +561,15 @@ pub fn product_of_part(store: &SliceStore, part: PartId) -> Option<Product> {
         .cloned()
 }
 
+/// The newest revision the slice `products` is known to hold the job's products at; `None` while
+/// it is not there or a change made it out of date.
+#[must_use]
+pub fn products_valid_at(store: &SliceStore) -> Option<u64> {
+    let entry = store.get(&Slice::Products)?;
+    (entry.state == crate::session::SliceState::Fresh && entry.data.is_some())
+        .then_some(entry.valid_at)
+}
+
 /// Whether the job has the layout `id`, from the slice `layouts`; `None` while that slice is not
 /// there.
 #[must_use]
