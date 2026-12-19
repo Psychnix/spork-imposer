@@ -1469,7 +1469,9 @@ impl<'a> Panel<'a> {
         let badge = shared.map(|p| (p.name.as_str(), badge_hint.as_deref().unwrap_or_default()));
         let share = std::cell::Cell::new(None::<Share>);
         let draw_menu = |ui: &mut Ui| {
-            let Some((kind, _)) = &shareable else { return };
+            let Some((kind, choices)) = &shareable else {
+                return;
+            };
             if shared.is_some() {
                 if ui.button(texts.get("panel-inspector-unshare")).clicked() {
                     share.set(Some(Share::Leave));
@@ -1481,7 +1483,7 @@ impl<'a> Panel<'a> {
                 share.set(Some(Share::New));
                 ui.close();
             }
-            for parameter in templates::joinable(parameters, *kind) {
+            for parameter in templates::joinable(parameters, *kind, choices) {
                 let text = texts.fmt("panel-inspector-share-to", &[("name", &parameter.name)]);
                 if ui.button(text).clicked() {
                     share.set(Some(Share::Join(parameter.name.clone())));

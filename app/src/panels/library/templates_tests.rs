@@ -178,7 +178,7 @@ fn a_field_joins_a_parameter_of_its_kind_and_leaves_it_again() {
         param("spine", ParamKind::Length, json!("10mm")),
         param("name", ParamKind::Text, json!("a")),
     ];
-    let names: Vec<&str> = joinable(&existing, ParamKind::Length)
+    let names: Vec<&str> = joinable(&existing, ParamKind::Length, &[])
         .iter()
         .map(|p| p.name.as_str())
         .collect();
@@ -249,4 +249,25 @@ fn fields_of_sources_and_pages_are_not_kept_in_a_template() {
     assert!(!kept_in_template(&EntityPath::Page {
         id: spork_model::PageId(uuid::Uuid::nil())
     }));
+}
+
+#[test]
+fn a_choice_joins_only_a_parameter_with_the_same_entries() {
+    let mut orientation = param("lage", ParamKind::Choice, json!("portrait"));
+    orientation.choices = vec![json!("portrait"), json!("landscape")];
+    let existing = vec![orientation];
+    let grain = [json!("long"), json!("short")];
+    assert!(joinable(&existing, ParamKind::Choice, &grain).is_empty());
+    let same = [json!("portrait"), json!("landscape")];
+    assert_eq!(joinable(&existing, ParamKind::Choice, &same).len(), 1);
+}
+
+#[test]
+fn the_flaps_switch_is_not_shared_as_a_truth_value() {
+    use crate::panels::inspector::fields::{Kind, parameter_kind};
+    assert!(parameter_kind(&Kind::Switch).is_none());
+    assert_eq!(
+        parameter_kind(&Kind::Flag).map(|(kind, _)| kind),
+        Some(ParamKind::Bool)
+    );
 }

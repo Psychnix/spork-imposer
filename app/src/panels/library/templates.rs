@@ -387,8 +387,17 @@ pub fn parameter_of<'a>(
 
 /// The parameters a field of this kind can be added to.
 #[must_use]
-pub fn joinable(existing: &[TemplateParameter], kind: ParamKind) -> Vec<&TemplateParameter> {
-    existing.iter().filter(|p| p.kind == kind).collect()
+pub fn joinable<'a>(
+    existing: &'a [TemplateParameter],
+    kind: ParamKind,
+    choices: &[Value],
+) -> Vec<&'a TemplateParameter> {
+    // A choice joins only a parameter with the same entries: one value is written into every
+    // field it is bound to, so each field must take every entry.
+    existing
+        .iter()
+        .filter(|p| p.kind == kind && (kind != ParamKind::Choice || p.choices == choices))
+        .collect()
 }
 
 /// Adds `path` to the bindings of the parameter `name`; `false` when there is none.

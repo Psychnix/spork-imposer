@@ -73,7 +73,9 @@ pub fn parameter_kind(kind: &Kind) -> Option<(spork_model::library::ParamKind, V
         Kind::Length | Kind::OptionalLength => plain(ParamKind::Length),
         Kind::Integer { .. } => plain(ParamKind::Integer),
         Kind::Decimal(_) => plain(ParamKind::Number),
-        Kind::Switch | Kind::Flag => plain(ParamKind::Bool),
+        // A switch writes an object or nothing (`/cover/flaps`), not a truth value: it is not
+        // shared.
+        Kind::Flag => plain(ParamKind::Bool),
         Kind::Segmented(options, _) | Kind::Select(options, _) => {
             Some((ParamKind::Choice, options.iter().map(Opt::value).collect()))
         }
