@@ -18,12 +18,14 @@
 
 pub mod model;
 
+use std::collections::HashSet;
+
 use egui::{
     CornerRadius, Frame, Id, Key, Margin, Modifiers, RichText, Role, Sense, Stroke, Ui, WidgetInfo,
 };
 use serde_json::json;
 use spork_model::suggest::SuggestStatus;
-use spork_model::{LayoutId, PartId, ProductId};
+use spork_model::{LayoutId, PageId, PartId, ProductId};
 use spork_session::{Command, DocId, Remember, Request, TaskSpec, ViewChange};
 
 use self::model::{Card, Choice, Facts, Hint};
@@ -360,11 +362,22 @@ fn steps(ui: &mut Ui, env: &Env<'_>, local: &mut Local) {
 }
 
 /// The facts step 2 chooses from: inside the quick start the ones from before the product was
-/// made, with the pages of files added since.
-fn choice_facts(local: &Local, facts: &Facts) -> Facts {
+/// made, without the pages that are gone since (their file was removed) and with the pages of
+/// files added since.
+fn choice_facts(local: &Local, facts: &Facts, store: &crate::session::SliceStore) -> Facts {
     match &local.made {
         Some(made) => {
             let mut before = made.before.clone();
+            if let Some(product) = model::product_of_part(store, made.part) {
+                let kept: HashSet<PageId> = product
+                    .parts
+                    .iter()
+                    .filter(|part| part.id == made.part)
+                    .flat_map(|part| part.pages.iter().copied())
+                    .chain(facts.pages.iter().copied())
+                    .collect();
+                before.pages.retain(|page| kept.contains(page));
+            }
             for page in &facts.pages {
                 if !before.pages.contains(page) {
                     before.pages.push(*page);
@@ -466,7 +479,7 @@ fn step_source(
         });
     }
     ui.add_space(space::S3);
-    let base = choice_facts(local, facts);
+    let base = choice_facts(local, facts, store_of(env, doc));
     let ready = base.ready && !base.pages.is_empty() && running.is_empty();
     let next = ui
         .add_enabled(
@@ -534,7 +547,7 @@ fn step_product(
     keys: Keys,
     revision: u64,
 ) {
-    let base = choice_facts(local, current);
+    let base = choice_facts(local, current, store_of(env, doc));
     let facts = &base;
     let pages = facts.pages.len();
     let (proposed, hint) = model::suggested(pages, facts.size_mm());
@@ -806,7 +819,11 @@ fn make(
                     label,
                     if_revision: Some(revision),
                 }];
-                if let Some(layout) = old.layout {
+                // A layout removed since (in the inspector) is not removed again.
+                if let Some(layout) = old
+                    .layout
+                    .filter(|id| model::has_layout(store, *id) != Some(false))
+                {
                     removals.push(Command::RemoveLayout { id: layout });
                 }
                 removals.push(Command::RemoveProduct { id: old.product });
@@ -1002,6 +1019,29 @@ pub(crate) fn seed_layout_step(ctx: &egui::Context, doc: DocId, card: Card, part
     ctx.data_mut(|d| d.insert_temp(local_id(doc), local));
 }
 
+/// Sets the layout the step the quick start of `doc` made has made, and the pages it was made
+/// from.
+#[cfg(test)]
+pub(crate) fn seed_made_layout(
+    ctx: &egui::Context,
+    doc: DocId,
+    layout: Option<LayoutId>,
+    pages: Option<Vec<PageId>>,
+) {
+    ctx.data_mut(|d| {
+        if let Some(made) = d
+            .get_temp_mut_or_default::<Local>(local_id(doc))
+            .made
+            .as_mut()
+        {
+            made.layout = layout;
+            if let Some(pages) = pages {
+                made.before.pages = pages;
+            }
+        }
+    });
+}
+
 /// Sets the name the job had before the step the quick start of `doc` made.
 #[cfg(test)]
 pub(crate) fn seed_job_name(ctx: &egui::Context, doc: DocId, name: &str) {
@@ -1027,7 +1067,7 @@ pub(crate) fn seed_made(
     card: Card,
     product: ProductId,
     part: PartId,
-    pages: Vec<spork_model::PageId>,
+    pages: Vec<PageId>,
     size_pt: (f64, f64),
     removals: Vec<Command>,
 ) {

@@ -671,6 +671,92 @@ fn a_step_made_anew_keeps_the_name_the_job_was_given_since() {
     assert!(!names_the_job(&commands), "{commands:?}");
 }
 
+/// The layouts of the job of `rec`.
+fn layouts_of(rec: &Recording) -> Vec<spork_model::LayoutId> {
+    rec.exchanges
+        .iter()
+        .find_map(|e| match &e.result {
+            Ok(Response::Slice {
+                data: SliceData::Layouts { layouts },
+                ..
+            }) => Some(layouts.clone()),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+/// The quick start of the booklet back at step 2 after another change, with the layout the step
+/// made and the pages it was made from set; then another card confirmed. The commands sent.
+fn made_anew_with(
+    layout: Option<spork_model::LayoutId>,
+    pages: Option<Vec<spork_model::PageId>>,
+) -> Vec<Command> {
+    let (mut h, probe, _) = made_brochure();
+    crate::panels::quickstart::seed_made_layout(&h.ctx.clone(), DocId(1), layout, pages);
+    click(&mut h, Role::Button, "Back");
+    probe.job_changed(
+        DocId(1),
+        99,
+        spork_session::Changes {
+            layouts: Vec::new(),
+            layout_order: true,
+            ..spork_session::Changes::default()
+        },
+    );
+    h.run_steps(6);
+    click(
+        &mut h,
+        Role::RadioButton,
+        "Book or catalogue (perfect bound)",
+    );
+    probe.clear();
+    click(&mut h, Role::Button, "Next");
+    dispatched(&probe)
+}
+
+#[test]
+fn a_layout_removed_since_is_not_removed_again() {
+    let gone = spork_model::LayoutId::from(uuid::Uuid::from_u128(0x5eed));
+    let commands = made_anew_with(Some(gone), None);
+    assert!(
+        !commands
+            .iter()
+            .any(|c| matches!(c, Command::RemoveLayout { .. })),
+        "{commands:?}"
+    );
+    assert!(
+        matches!(&commands[0], Command::RemoveProduct { .. }),
+        "{commands:?}"
+    );
+    // A layout the job still has is removed with the product.
+    let rec = analysed(recording("booklet-saddle-16"));
+    let kept = *layouts_of(&rec).first().expect("a layout");
+    let commands = made_anew_with(Some(kept), None);
+    assert_eq!(
+        commands[0],
+        Command::RemoveLayout { id: kept },
+        "{commands:?}"
+    );
+}
+
+#[test]
+fn pages_of_a_file_removed_since_are_not_made_into_the_product_again() {
+    let rec = analysed(recording("booklet-saddle-16"));
+    let (_, _, mut pages) = first_product(&rec);
+    let real = pages.len();
+    let gone = spork_model::PageId::from(uuid::Uuid::from_u128(0x9a9e));
+    pages.push(gone);
+    let commands = made_anew_with(None, Some(pages));
+    let Some(Command::AddPart { part, .. }) = commands
+        .iter()
+        .find(|c| matches!(c, Command::AddPart { .. }))
+    else {
+        panic!("add_part: {commands:?}");
+    };
+    assert!(!part.pages.contains(&gone), "{:?}", part.pages);
+    assert_eq!(part.pages.len(), real);
+}
+
 #[test]
 fn the_same_card_confirmed_again_changes_nothing() {
     let (mut h, probe, _) = made_brochure();

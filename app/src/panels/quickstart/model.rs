@@ -303,6 +303,7 @@ pub fn slices(store: &SliceStore) -> Vec<Slice> {
     let total = crate::panels::pages::model::pool_total(store).unwrap_or(0);
     let mut slices = sources::slices(store);
     slices.push(Slice::Products);
+    slices.push(Slice::Layouts);
     slices.extend(crate::panels::pages::model::wanted_chunks(
         total,
         true,
@@ -541,6 +542,16 @@ pub fn product_of_part(store: &SliceStore, part: PartId) -> Option<Product> {
         .iter()
         .find(|product| product.parts.iter().any(|p| p.id == part))
         .cloned()
+}
+
+/// Whether the job has the layout `id`, from the slice `layouts`; `None` while that slice is not
+/// there.
+#[must_use]
+pub fn has_layout(store: &SliceStore, id: LayoutId) -> Option<bool> {
+    let SliceData::Layouts { layouts } = store.get(&Slice::Layouts)?.data.as_ref()? else {
+        return None;
+    };
+    Some(layouts.contains(&id))
 }
 
 /// The default layout of a part when the auto-planning has nothing to suggest (spec 11.4):
