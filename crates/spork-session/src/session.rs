@@ -791,6 +791,7 @@ impl Session {
                 layer,
             } => {
                 let template = template_of(self.document(doc)?.job(), id, name, parameters);
+                check_template(&template, &self.library)?;
                 let path =
                     Arc::make_mut(&mut self.library).save_template(template, layer.into())?;
                 self.library_changed(Vec::new(), true);
@@ -2257,6 +2258,28 @@ fn template_of(
         auto_layout: false,
         preview_png: None,
     }
+}
+
+/// A template is saved only when it makes a job: with its defaults, and with every entry of each
+/// choice. A binding to an object the job no longer has, or an entry that is not a whole value
+/// for its field, is refused here instead of on every later use.
+fn check_template(template: &JobTemplate, library: &Library) -> Result<(), SessionError> {
+    let raw = |value: &Value| match value {
+        Value::String(s) => s.clone(),
+        other => other.to_string(),
+    };
+    let mut tries = vec![BTreeMap::new()];
+    for parameter in &template.parameters {
+        for choice in &parameter.choices {
+            tries.push(BTreeMap::from([(parameter.name.clone(), raw(choice))]));
+        }
+    }
+    for values in tries {
+        let mut ids = SeededIdGen::new(template.id.as_str(), b"check");
+        instantiate(template, &values, &[], &mut ids, library)
+            .map_err(|e| SessionError::Template(e.to_string()))?;
+    }
+    Ok(())
 }
 
 /// Most records of one `records` slice (spec 5.2).

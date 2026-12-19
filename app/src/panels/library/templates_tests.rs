@@ -296,6 +296,13 @@ fn a_choice_joins_only_a_parameter_with_the_same_entries() {
 fn the_flaps_switch_is_not_shared_as_a_truth_value() {
     use crate::panels::inspector::fields::{Kind, parameter_kind};
     assert!(parameter_kind(&Kind::Switch).is_none());
+    // A choice of object kinds is filled in by the inspector, not by a template.
+    let generators =
+        crate::panels::inspector::fields::of(crate::panels::inspector::fields::Entity::Layout)
+            .iter()
+            .find(|f| f.pointer == "/generator")
+            .expect("the generator field");
+    assert!(parameter_kind(&generators.kind).is_none());
     assert_eq!(
         parameter_kind(&Kind::Flag).map(|(kind, _)| kind),
         Some(ParamKind::Bool)

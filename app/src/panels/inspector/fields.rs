@@ -76,7 +76,10 @@ pub fn parameter_kind(kind: &Kind) -> Option<(spork_model::library::ParamKind, V
         // A switch writes an object or nothing (`/cover/flaps`), not a truth value: it is not
         // shared.
         Kind::Flag => plain(ParamKind::Bool),
-        Kind::Segmented(options, _) | Kind::Select(options, _) => {
+        // An entry that names only the `kind` of an object (`Match::Tag`) is filled in by the
+        // inspector when it is picked; a template would write it as it is, so such a choice is
+        // not shared.
+        Kind::Segmented(options, how) | Kind::Select(options, how) if *how != Match::Tag => {
             Some((ParamKind::Choice, options.iter().map(Opt::value).collect()))
         }
         Kind::Asset { .. } => plain(ParamKind::Asset),

@@ -1198,6 +1198,38 @@ fn library_requests_change_the_library_and_compute_again() {
         layer: LibraryLayer::User,
     })
     .unwrap();
+    // A parameter bound to an object the job does not have would fail on every use: it is
+    // refused when the template is saved.
+    let err = s
+        .handle(Request::SaveTemplate {
+            doc,
+            id: AssetId::new("template.kaputt").unwrap(),
+            name: "Kaputt".into(),
+            parameters: vec![spork_model::library::TemplateParameter {
+                name: "gutter".into(),
+                label: "Gutter".into(),
+                kind: spork_model::library::ParamKind::Length,
+                default: serde_json::json!("5mm"),
+                min: None,
+                max: None,
+                choices: Vec::new(),
+                bindings: vec![PropertyPath {
+                    target: EntityPath::Layout {
+                        id: spork_model::LayoutId(uuid::Uuid::nil()),
+                    },
+                    pointer: "/generator/gutter".to_owned(),
+                }],
+            }],
+            layer: LibraryLayer::User,
+        })
+        .unwrap_err();
+    assert_eq!(err.code, "template-failed");
+    assert!(
+        !user
+            .path()
+            .join("templates/template.kaputt.spork-template")
+            .exists()
+    );
     let Response::Templates { items } = s.handle(Request::ListTemplates).unwrap() else {
         panic!("no templates");
     };
