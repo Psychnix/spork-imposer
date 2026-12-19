@@ -350,6 +350,7 @@ impl State {
                 self.views_requested.remove(&doc);
                 self.opened.retain(|d| *d != doc);
                 self.start_docs.retain(|d| *d != doc);
+                self.suggestion_previews.retain(|(d, _, _), _| *d != doc);
                 self.documents_stale = true;
             }
             Event::LibraryChanged { .. } => self.forget_library(),
