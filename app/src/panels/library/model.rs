@@ -399,7 +399,16 @@ pub fn plan(asset: &Asset, target: &Target) -> Plan {
                 Some(*revision),
             )]);
         }
-        Asset::OutputProfile(_) => vec![set(EntityPath::Job, "/output/profile", id)],
+        // A profile brings its settings, not only its name: the job's output (naming the profile)
+        // and exports, as an export with this profile would use them.
+        Asset::OutputProfile(profile) => {
+            let mut output = profile.output.clone();
+            output.profile = Some(profile.id.clone());
+            vec![
+                set(EntityPath::Job, "/output", value_of(&output)),
+                set(EntityPath::Job, "/exports", value_of(&profile.exports)),
+            ]
+        }
     };
     Plan::Commands(commands.into_iter().map(|c| (c, None)).collect())
 }

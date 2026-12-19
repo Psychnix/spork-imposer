@@ -368,12 +368,22 @@ fn a_mark_set_is_added_to_the_sets_of_the_job_once_naming_the_revision_read() {
 fn a_mark_is_dragged_onto_the_sheet_and_an_output_profile_goes_to_the_job() {
     let mark = builtin("marks", "mark.center");
     assert_eq!(plan(&mark, &Target::default()), Plan::DragOnly);
+    // An output profile brings its settings: the job's output (naming the profile) and exports,
+    // so that an export afterwards writes what the profile says.
     let profile = builtin("output", "output.pdf-x4");
+    let Asset::OutputProfile(stored) = &profile else {
+        panic!("an output profile");
+    };
     let list = commands(plan(&profile, &Target::default()));
-    assert_eq!(
-        setter(&list[0].0),
-        (&EntityPath::Job, "/output/profile", &json!("output.pdf-x4"))
-    );
+    assert_eq!(list.len(), 2, "{list:?}");
+    let (target, pointer, output) = setter(&list[0].0);
+    assert_eq!((target, pointer), (&EntityPath::Job, "/output"));
+    let mut expected = serde_json::to_value(&stored.output).unwrap();
+    expected["profile"] = json!("output.pdf-x4");
+    assert_eq!(*output, expected);
+    let (target, pointer, exports) = setter(&list[1].0);
+    assert_eq!((target, pointer), (&EntityPath::Job, "/exports"));
+    assert_eq!(*exports, serde_json::to_value(&stored.exports).unwrap());
 }
 
 #[test]

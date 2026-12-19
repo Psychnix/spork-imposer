@@ -427,9 +427,13 @@ impl SessionClient for Tap {
                 });
                 id
             }
-            // A press or a paper of the built-in library, whole.
+            // A press, a paper or an output profile of the built-in library, whole.
             Request::GetAsset { reference }
-                if !recorded && matches!(reference.kind, AssetKind::Press | AssetKind::Paper) =>
+                if !recorded
+                    && matches!(
+                        reference.kind,
+                        AssetKind::Press | AssetKind::Paper | AssetKind::OutputProfile
+                    ) =>
             {
                 let id = self.id();
                 let result = spork_library::Library::builtin()

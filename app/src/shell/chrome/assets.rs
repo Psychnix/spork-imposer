@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! An asset of the library dropped on the sheet (spec `ui/canvas` 11): what it changes depends on
-//! its kind, and two of the kinds need something from the session first (the job for the list of
-//! mark sets, the asset itself for the size of a sheet format).
+//! its kind, and three of the kinds need something from the session first (the job for the list
+//! of mark sets, the asset itself for the size of a sheet format and the settings of an output
+//! profile).
 
 use serde_json::{Value, json};
 use spork_model::{Asset, AssetId, AssetKind, EntityPath, PropertyPath};
@@ -10,6 +11,7 @@ use spork_session::{Command, DocId, Request, Response, Slice, SliceData};
 
 use super::Shell;
 use crate::canvas::header::AssetDrop;
+use crate::panels::library::model::{self as library, Plan, Target};
 
 /// `SetProperty` on `pointer` of `target`. A value that stands for itself (a press, a paper, a
 /// size) holds no revision: the drop acts on what the job is when it arrives. One that was made
@@ -39,18 +41,16 @@ fn id_value(id: &AssetId) -> Value {
     serde_json::to_value(id).unwrap_or(Value::Null)
 }
 
-/// The request that puts the press, the paper or the output profile of the asset in place; the
-/// other kinds need more than the id.
+/// The request that puts the press or the paper of the asset in place; the other kinds need more
+/// than the id.
 fn direct(drop: &AssetDrop) -> Option<Request> {
     let id = id_value(&drop.asset.id);
     let layout = EntityPath::Layout { id: drop.layout };
     match drop.asset.kind {
         AssetKind::Press => Some(set(drop.doc, layout, "/sheet/press", id, None)),
         AssetKind::Paper => Some(set(drop.doc, layout, "/sheet/paper", id, None)),
-        AssetKind::OutputProfile => {
-            Some(set(drop.doc, EntityPath::Job, "/output/profile", id, None))
-        }
-        AssetKind::SheetFormat
+        AssetKind::OutputProfile
+        | AssetKind::SheetFormat
         | AssetKind::MarkSet
         | AssetKind::MarkDef
         | AssetKind::FoldScheme => None,
@@ -63,9 +63,10 @@ fn fixed_size(size: &impl serde::Serialize) -> Value {
 }
 
 impl Shell {
-    /// Applies an asset dropped on the sheet of `drop.layout`: a press, a paper or an output
-    /// profile is put in place at once; a sheet format is asked for first, because its size is
-    /// not in the list; a mark set is appended to those of the job unless the job has it, and the list that
+    /// Applies an asset dropped on the sheet of `drop.layout`: a press or a paper is put in place
+    /// at once; a sheet format and an output profile are asked for first, because the size and
+    /// the settings are not in the list (a profile brings its output and exports in one
+    /// transaction, as the library panel applies it); a mark set is appended to those of the job unless the job has it, and the list that
     /// goes out names the revision it was read at.
     pub(super) fn apply_asset(&mut self, drop: AssetDrop) {
         if let Some(request) = direct(&drop) {
@@ -118,6 +119,23 @@ impl Shell {
                                     fixed_size(&format.size),
                                     None,
                                 ));
+                            }
+                        }
+                        Ok(_) => {}
+                        Err(error) => state.report(error),
+                    },
+                );
+            }
+            AssetKind::OutputProfile => {
+                self.connection.request(
+                    Request::GetAsset { reference: asset },
+                    move |state, result| match result {
+                        Ok(Response::Asset { asset, .. }) => {
+                            if let Asset::OutputProfile(_) = *asset
+                                && let Plan::Commands(commands) =
+                                    library::plan(&asset, &Target::default())
+                            {
+                                state.chain_with(library::chain(doc, asset.name(), commands));
                             }
                         }
                         Ok(_) => {}
