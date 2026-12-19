@@ -364,6 +364,26 @@ impl SessionClient for Tap {
                 });
                 id
             }
+            // A press or a paper of the built-in library, whole.
+            Request::GetAsset { reference }
+                if matches!(reference.kind, AssetKind::Press | AssetKind::Paper) =>
+            {
+                let id = self.id();
+                let result = spork_library::Library::builtin()
+                    .get(&reference)
+                    .cloned()
+                    .map(|asset| Response::Asset {
+                        asset: Box::new(asset),
+                        layer: LibraryLayer::Builtin,
+                    })
+                    .ok_or_else(|| spork_session::RpcError {
+                        code: "no_such_asset".into(),
+                        message: "not in the library".into(),
+                        holder: None,
+                    });
+                self.push(Message::Response { id, result });
+                id
+            }
             // A sheet format of the library: the library of the recordings has none.
             Request::GetAsset { reference } if reference.kind == AssetKind::SheetFormat => {
                 let id = self.id();

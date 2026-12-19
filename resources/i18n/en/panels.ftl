@@ -311,6 +311,7 @@ panel-inspector-crumb-slot = Slot { $n }
 panel-inspector-crumb-page = Page { $n }
 panel-inspector-section-job-meta = Job data
 panel-inspector-section-job-parts = Parts
+panel-inspector-section-job-layouts = Layouts
 panel-inspector-section-job-data = Variable data
 panel-inspector-section-product-product = Product
 panel-inspector-section-product-binding = Binding
@@ -343,6 +344,14 @@ panel-inspector-part-row = { $name } · { $kind } · { $pages } pages
 panel-inspector-part-remove = Remove part { $name }
 panel-inspector-part-add = Add part
 panel-inspector-part-add-pick = Select a product first
+panel-inspector-layouts-none = No layouts yet
+panel-inspector-layout-row = { $name } · { $kind } · { $parts } parts · { $sheets } sheets · { $pages } pages
+panel-inspector-layout-up = Move layout { $name } up
+panel-inspector-layout-down = Move layout { $name } down
+panel-inspector-layout-duplicate = Copy layout { $name }
+panel-inspector-layout-remove = Remove layout { $name }
+panel-inspector-layout-add = New layout
+panel-inspector-layout-split = One layout per size
 panel-inspector-cover-needs-pages = The part has no pages yet; add pages first.
 
 ## Quick start (docs/specs/ui/panels-core.md 11)
@@ -425,3 +434,4 @@ panel-inspector-section-layout-manual = Free montage
 panel-inspector-section-layout-gutters = Gutters
 panel-inspector-section-layout-alignment = Block alignment
 panel-inspector-section-layout-creep = Creep
+panel-inspector-section-layout-assignment = Page assignment

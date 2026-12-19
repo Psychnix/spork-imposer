@@ -567,10 +567,6 @@ fn draw(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, label: &str, spec: &Row<'_>) -
         Kind::Info => {
             let text = match value {
                 Value::Null => String::new(),
-                // The kind of a generator has a name of its own.
-                Value::String(text) if one.field.pointer == "/generator/kind" => {
-                    texts.get(&format!("{}-{text}", one.field.label_key(one.entity)))
-                }
                 Value::String(text) => text.clone(),
                 // The slots of a free montage: how many there are.
                 Value::Array(list) => list.len().to_string(),
@@ -628,6 +624,7 @@ fn draw(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, label: &str, spec: &Row<'_>) -
             }))
         }
         Kind::Size => size(ui, d, one, label),
+        Kind::Rules => rules(ui, d, one, label),
         Kind::Insets { .. } => insets(ui, d, one),
         Kind::Count { min } => {
             let auto = texts.get("field-count-auto");
@@ -1110,6 +1107,195 @@ fn colors(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, spec: &Row<'_>) -> Option<Ed
         }
     }
     edit
+}
+
+/// The kinds of assignment rule, in the order of the menu (`panels-core.md` 5.4).
+const RULE_KINDS: [&str; 3] = ["page_range", "page_size", "sheet_count"];
+
+/// A new rule of a kind: the range of all pages, a size of A4 and one sheet.
+fn rule_default(kind: &str) -> Value {
+    match kind {
+        "page_size" => json!({
+            "kind": "page_size",
+            "size": { "w": "210mm", "h": "297mm" },
+            "tolerance": "1mm"
+        }),
+        "sheet_count" => json!({ "kind": "sheet_count", "first_n_sheets": 1 }),
+        _ => json!({ "kind": "page_range", "range": "1-n" }),
+    }
+}
+
+/// The rules that send pages to a layout: one block per rule with its kind and values, a way to
+/// take a rule out and one to add a rule. Every change writes the whole list.
+fn rules(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, label: &str) -> Option<Edit> {
+    let texts = d.fx.texts;
+    let ro = d.read_only;
+    let list: Vec<Value> = one.value.as_array().cloned().unwrap_or_default();
+    let mut edit: Option<Edit> = None;
+    ui.label(label);
+    if list.is_empty() {
+        ui.label(texts.get("field-rules-none"));
+    }
+    for (i, rule) in list.iter().enumerate() {
+        let kind = rule
+            .get("kind")
+            .and_then(Value::as_str)
+            .unwrap_or("page_range");
+        let salt = format!("{}-rule-{i}", one.salt);
+        let with = |next: Value| {
+            let mut all = list.clone();
+            all[i] = next;
+            Edit::Set(Value::Array(all))
+        };
+        let labels: Vec<String> = RULE_KINDS
+            .iter()
+            .map(|k| texts.get(&format!("field-rules-kind-{k}")))
+            .collect();
+        let choices: Vec<Choice<'_>> = labels.iter().map(|l| Choice::new(l)).collect();
+        let selected = RULE_KINDS.iter().position(|k| *k == kind);
+        let title = texts.get("field-rules-kind");
+        let row = Row {
+            label: &title,
+            ..Row::default()
+        };
+        if let Some(picked) = Select::new(format!("{salt}-kind"), &choices, selected)
+            .read_only(ro)
+            .show(ui, &d.fx, &row)
+            && Some(picked) != selected
+        {
+            edit = Some(with(rule_default(RULE_KINDS[picked])));
+        }
+        match kind {
+            "page_size" => {
+                let size: Size<Length> = rule
+                    .get("size")
+                    .and_then(|v| serde_json::from_value(v.clone()).ok())
+                    .unwrap_or_else(|| Size::new(Length::mm(210.0), Length::mm(297.0)));
+                if let Some(Edit::Set(size)) =
+                    finished_size_value(ui, d, &format!("{salt}-size"), size)
+                {
+                    let mut next = rule.clone();
+                    next["size"] = size;
+                    edit = Some(with(next));
+                }
+                let tolerance = rule.get("tolerance").and_then(length_of);
+                let title = texts.get("field-rules-tolerance");
+                let row = Row {
+                    label: &title,
+                    ..Row::default()
+                };
+                let event = NumberField::new(
+                    format!("{salt}-tolerance"),
+                    NumberKind::Length(d.unit),
+                    tolerance.map(Number::Length),
+                )
+                .read_only(ro)
+                .show(ui, &d.fx, &row);
+                if let Some(Number::Length(length)) = settled(event) {
+                    let mut next = rule.clone();
+                    next["tolerance"] = length_json(if length.to_pt() < 0.0 {
+                        Length::ZERO
+                    } else {
+                        length
+                    });
+                    edit = Some(with(next));
+                }
+            }
+            "sheet_count" => {
+                let sheets = rule.get("first_n_sheets").and_then(Value::as_u64);
+                let title = texts.get("field-rules-first-sheets");
+                let row = Row {
+                    label: &title,
+                    ..Row::default()
+                };
+                let event = NumberField::new(
+                    format!("{salt}-sheets"),
+                    NumberKind::integer(1.0, 1.0e6),
+                    sheets.map(|n| Number::Number(n as f64)),
+                )
+                .read_only(ro)
+                .show(ui, &d.fx, &row);
+                if let Some(Number::Number(n)) = settled(event) {
+                    let mut next = rule.clone();
+                    next["first_n_sheets"] = json!(n.round() as u64);
+                    edit = Some(with(next));
+                }
+            }
+            _ => {
+                let text = rule
+                    .get("range")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                let title = texts.get("field-rules-range");
+                let row = Row {
+                    label: &title,
+                    ..Row::default()
+                };
+                if let Some(TextEvent::Commit(typed)) =
+                    TextField::new(format!("{salt}-range"), TextKind::Range, Some(text))
+                        .read_only(ro)
+                        .show(ui, &d.fx, &row)
+                {
+                    // The range is read against the pages of the layout's parts by the engine:
+                    // here it only has to be well formed.
+                    edit = Some(match spork_expr::PageRange::parse(typed.trim()) {
+                        Ok(_) => {
+                            let mut next = rule.clone();
+                            next["range"] = json!(typed.trim());
+                            with(next)
+                        }
+                        Err(error) => Edit::Invalid(texts.expr_error(&error)),
+                    });
+                }
+            }
+        }
+        let remove = texts.fmt("field-rules-remove", &[("n", &(i + 1).to_string())]);
+        let button = ui.add_enabled(!ro, egui::Button::new(remove.as_str()));
+        if button.clicked() {
+            let mut all = list.clone();
+            all.remove(i);
+            edit = Some(Edit::Set(Value::Array(all)));
+        }
+        ui.separator();
+    }
+    let add = texts.get("field-rules-add");
+    ui.add_enabled_ui(!ro, |ui| {
+        ui.menu_button(add, |ui| {
+            for (kind, label) in RULE_KINDS.iter().zip(
+                RULE_KINDS
+                    .iter()
+                    .map(|k| texts.get(&format!("field-rules-kind-{k}"))),
+            ) {
+                if ui.button(label).clicked() {
+                    let mut all = list.clone();
+                    all.push(rule_default(kind));
+                    edit = Some(Edit::Set(Value::Array(all)));
+                    ui.close();
+                }
+            }
+        });
+    });
+    edit
+}
+
+/// The size of a finished page as a value to write into a rule: width and height.
+fn finished_size_value(ui: &mut Ui, d: &Draw<'_>, salt: &str, size: Size<Length>) -> Option<Edit> {
+    let texts = d.fx.texts;
+    let title = texts.get("field-rules-size-swap");
+    let w = texts.get("field-rules-size-width");
+    let h = texts.get("field-rules-size-height");
+    let event = SizeField::new(salt, &title, [&w, &h], [Some(size.w), Some(size.h)], d.unit)
+        .read_only(d.read_only)
+        .show(ui, &d.fx)?;
+    let GroupEvent::Changed { values, how, .. } = event else {
+        return None;
+    };
+    if is_drag_on_the_way(how) {
+        return None;
+    }
+    let width = values[0].unwrap_or(size.w);
+    let height = values[1].unwrap_or(size.h);
+    Some(Edit::Set(json!({ "w": width, "h": height })))
 }
 
 /// The fields of a fixed finished size: width and height, with the button that swaps them. The

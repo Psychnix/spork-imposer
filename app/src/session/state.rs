@@ -67,6 +67,9 @@ pub struct State {
     ///
     /// [`pump`]: super::Connection::pump
     pub(super) followups: Vec<Request>,
+    /// Chains an answer calls for (a transaction): the connection sends the first request and the
+    /// others once the session has accepted it.
+    pub(super) chains: Vec<Vec<Request>>,
     pub(super) views_requested: HashSet<DocId>,
 }
 
@@ -75,6 +78,13 @@ impl State {
     /// request becomes a toast.
     pub fn follow_with(&mut self, request: Request) {
         self.followups.push(request);
+    }
+
+    /// Asks for `requests` as a chain once the answer that called for it is dealt with: the first
+    /// is a `begin_tx` and the others follow only if the session accepts it (a refusal, such as
+    /// another gesture's open transaction, drops them and is reported).
+    pub fn chain_with(&mut self, requests: Vec<Request>) {
+        self.chains.push(requests);
     }
 
     /// The slice store of `doc`, made on first use.

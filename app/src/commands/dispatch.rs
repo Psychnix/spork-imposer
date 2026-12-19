@@ -11,6 +11,7 @@
 use spork_geom::Side;
 use spork_model::job::ScaleMode;
 use spork_model::{EntityPath, PropertyPath};
+use spork_session::defaults::LayoutKind;
 use spork_session::{
     Command, DocId, Request, RulerBox, RulerCorner, RulerOrigin, SelectMode, SelectScope,
     SelectionItem, Settings, Similar, Theme, Tool, Units, ViewChange, ViewState,
@@ -22,6 +23,7 @@ use super::lists::UI_SCALES;
 use super::registry::{self, Check, CommandSpec};
 use crate::canvas::window::{Change, ItemOp, WindowView, change_of, item_change};
 use crate::panels::PanelId;
+use crate::panels::inspector::layouts;
 use crate::session::State;
 use crate::workspaces::{self, Entry};
 
@@ -96,6 +98,12 @@ pub enum Effect {
     CloseFile(DocId),
     /// Write the output files of a document (`file.export`).
     ExportFile(DocId),
+    /// Add a layout of a kind to the active document (`job.new_layout.<kind>`): the defaults need
+    /// the job, which only the shell has.
+    NewLayout(LayoutKind),
+    /// Show the page assignment of the layouts (`job.distribute_pages`): the inspector on its job
+    /// tab with the section Layouts open, whatever tab it was on.
+    DistributePages,
     /// Close the window; at the end of the program the app ends. (Asking about unsaved changes
     /// comes with saving, M8.)
     Quit,
@@ -341,6 +349,16 @@ pub const IMPLEMENTED: &[&str] = &[
     "pages.scale.fill",
     "pages.scale.stretch",
     "pages.scale.percent",
+    "job.new_layout.signature",
+    "job.new_layout.step_repeat",
+    "job.new_layout.cut_stack",
+    "job.new_layout.nup",
+    "job.new_layout.gang",
+    "job.new_layout.tiling",
+    "job.new_layout.manual",
+    "job.duplicate_layout",
+    "job.delete_layout",
+    "job.distribute_pages",
 ];
 
 /// Whether this module does the command.
@@ -501,6 +519,29 @@ fn build(id: &str, call: &Invocation, ctx: &Ctx<'_>) -> Result<Vec<Action>, Refu
             ])
         }
         "view.mode.3d" => effect(Effect::Panel(PanelId::Fold3d)),
+        _ if id.starts_with("job.new_layout.") => {
+            let kind = layout_kind(&id["job.new_layout.".len()..])
+                .ok_or(Refusal::Arguments("cmd-why-arguments"))?;
+            doc()?;
+            effect(Effect::NewLayout(kind))
+        }
+        "job.duplicate_layout" | "job.delete_layout" => {
+            let layout = ctx
+                .view
+                .and_then(|v| v.active_layout)
+                .ok_or(Refusal::Unavailable("cmd-why-layout"))?;
+            let request = if id == "job.duplicate_layout" {
+                layouts::duplicate_layout(doc()?, layout)
+            } else {
+                layouts::delete_layout(doc()?, layout)
+            };
+            Ok(vec![Action::request(request)])
+        }
+        // The page assignment of every layout is a section of the job tab of the inspector.
+        "job.distribute_pages" => {
+            doc()?;
+            effect(Effect::DistributePages)
+        }
         _ if change_of(id).is_some() => {
             effect(Effect::Canvas(change_of(id).ok_or(Refusal::Unknown)?))
         }
@@ -543,6 +584,20 @@ fn build(id: &str, call: &Invocation, ctx: &Ctx<'_>) -> Result<Vec<Action>, Refu
         }
         _ => Err(Refusal::NotYet),
     }
+}
+
+/// The kind of layout a command of `job.new_layout` names.
+fn layout_kind(name: &str) -> Option<LayoutKind> {
+    Some(match name {
+        "signature" => LayoutKind::Signature,
+        "step_repeat" => LayoutKind::StepRepeat,
+        "cut_stack" => LayoutKind::CutStack,
+        "nup" => LayoutKind::NUpSequential,
+        "gang" => LayoutKind::Gang,
+        "tiling" => LayoutKind::Tiling,
+        "manual" => LayoutKind::Manual,
+        _ => return None,
+    })
 }
 
 fn tool(name: &str) -> Option<Tool> {
@@ -1281,6 +1336,82 @@ mod tests {
             ),
             Err(Refusal::Unavailable("cmd-why-can-undo"))
         );
+    }
+
+    #[test]
+    fn a_new_layout_is_left_to_the_shell_which_knows_the_job() {
+        let (settings, shown) = (Settings::default(), view());
+        let ctx = with(&settings, Some(&shown));
+        let kinds = [
+            ("signature", LayoutKind::Signature),
+            ("step_repeat", LayoutKind::StepRepeat),
+            ("cut_stack", LayoutKind::CutStack),
+            ("nup", LayoutKind::NUpSequential),
+            ("gang", LayoutKind::Gang),
+            ("tiling", LayoutKind::Tiling),
+            ("manual", LayoutKind::Manual),
+        ];
+        for (name, kind) in kinds {
+            let call = Invocation::new(&format!("job.new_layout.{name}"));
+            assert_eq!(
+                run(&call, &ctx, &everything()),
+                Ok(vec![Action::Effect(Effect::NewLayout(kind))]),
+                "{name}"
+            );
+        }
+        // Without a document nothing is added.
+        let none = Ctx {
+            doc: None,
+            ..with(&settings, Some(&shown))
+        };
+        let call = Invocation::new("job.new_layout.signature");
+        assert!(run(&call, &none, &everything()).is_err());
+    }
+
+    #[test]
+    fn a_layout_is_copied_and_removed_by_its_id() {
+        let (settings, shown) = (Settings::default(), view());
+        let ctx = with(&settings, Some(&shown));
+        let copied = run(
+            &Invocation::new("job.duplicate_layout"),
+            &ctx,
+            &everything(),
+        )
+        .unwrap();
+        assert!(matches!(
+            copied.as_slice(),
+            [Action::Request(r)] if matches!(
+                **r,
+                Request::Dispatch {
+                    command: Command::DuplicateLayout { id, at: None, .. },
+                    ..
+                } if id == LAYOUT
+            )
+        ));
+        let removed = run(&Invocation::new("job.delete_layout"), &ctx, &everything()).unwrap();
+        assert!(matches!(
+            removed.as_slice(),
+            [Action::Request(r)] if matches!(
+                **r,
+                Request::Dispatch { command: Command::RemoveLayout { id }, .. } if id == LAYOUT
+            )
+        ));
+    }
+
+    #[test]
+    fn distributing_pages_opens_the_inspector_on_the_job() {
+        let (settings, shown) = (Settings::default(), view());
+        let ctx = with(&settings, Some(&shown));
+        let actions = run(
+            &Invocation::new("job.distribute_pages"),
+            &ctx,
+            &everything(),
+        )
+        .unwrap();
+        assert!(matches!(
+            actions.as_slice(),
+            [Action::Effect(Effect::DistributePages)]
+        ));
     }
 
     #[test]

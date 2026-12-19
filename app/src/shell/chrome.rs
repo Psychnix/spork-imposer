@@ -102,6 +102,12 @@ pub enum Out {
     LoadAssets(AssetKind),
     /// Ask the session for a fold scheme (`get_asset`).
     LoadFoldScheme(spork_model::AssetId),
+    /// Add a layout of a kind to the active document, taking its pages from a part
+    /// (the menu of the section Layouts of the inspector).
+    NewLayout(
+        spork_session::defaults::LayoutKind,
+        Option<spork_model::PartId>,
+    ),
     /// Change the workspaces from the settings page (`shell.md` 4.3).
     Workspace(WorkspaceOp),
     /// Hide, show, lock or unlock an item of a document (structure panel): the state of the app,
@@ -1206,20 +1212,8 @@ impl Shell {
 
     /// Sends the first of `requests`, a `begin_tx`, and the others once the session has accepted
     /// it. A refusal drops them and is reported like the refusal of any other request.
-    fn send_chain(&mut self, mut requests: Vec<Request>) {
-        if requests.is_empty() {
-            return;
-        }
-        let first = requests.remove(0);
-        self.connection
-            .request(first, move |state, result| match result {
-                Ok(_) => {
-                    for request in requests {
-                        state.follow_with(request);
-                    }
-                }
-                Err(error) => state.report(error),
-            });
+    fn send_chain(&mut self, requests: Vec<Request>) {
+        self.connection.send_chain(requests);
     }
 
     /// Takes the answers in for the gestures of dropped canvases and sends what they held back;
@@ -1333,6 +1327,7 @@ impl Shell {
                     );
                 }
             }
+            Out::NewLayout(kind, chosen) => self.new_layout(kind, chosen),
             Out::LoadAssets(kind) => {
                 if self.connection.state_mut().want_assets(kind) {
                     self.connection.request(
@@ -1610,6 +1605,12 @@ impl Shell {
                 }
             }
             Effect::Panel(panel) => self.show_panel(ctx, panel),
+            Effect::DistributePages => {
+                if let Some(doc) = self.active {
+                    crate::panels::inspector::reveal_layouts(ctx, doc);
+                }
+                self.show_panel(ctx, PanelId::Inspector);
+            }
             Effect::LastStepValues => {
                 self.show_panel(ctx, PanelId::History);
                 // The first value takes the keyboard, not the tab of the panel.
@@ -1667,6 +1668,19 @@ impl Shell {
             Effect::SaveFileAs(doc) => self.save_file_as(ctx, doc),
             Effect::CloseFile(doc) => self.close_file(doc),
             Effect::ExportFile(doc) => self.export_file(doc),
+            Effect::NewLayout(kind) => {
+                // The part that is selected supplies the pages.
+                let chosen = self
+                    .active
+                    .and_then(|doc| self.connection.state().view(doc))
+                    .and_then(|view| {
+                        view.selection.iter().find_map(|item| match item {
+                            spork_session::SelectionItem::Part { id } => Some(*id),
+                            _ => None,
+                        })
+                    });
+                self.new_layout(kind, chosen);
+            }
             Effect::OpenSettings(section) => {
                 let group = section
                     .and_then(settings::Group::parse)
@@ -2109,6 +2123,7 @@ fn draw(
 
 mod assets;
 mod files;
+mod new_layout;
 mod other_windows;
 pub use other_windows::Plan;
 #[cfg(test)]
