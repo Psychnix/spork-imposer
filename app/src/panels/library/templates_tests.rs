@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::*;
 
@@ -245,10 +245,26 @@ fn tickets_of_the_gallery_and_the_save_page_never_meet() {
 #[test]
 fn fields_of_sources_and_pages_are_not_kept_in_a_template() {
     use spork_model::EntityPath;
-    assert!(kept_in_template(&EntityPath::Job));
-    assert!(!kept_in_template(&EntityPath::Page {
-        id: spork_model::PageId(uuid::Uuid::nil())
-    }));
+    let at = |target, pointer: &str| PropertyPath {
+        target,
+        pointer: pointer.to_owned(),
+    };
+    assert!(kept_in_template(&at(EntityPath::Job, "/bleed")));
+    assert!(!kept_in_template(&at(
+        EntityPath::Page {
+            id: spork_model::PageId(uuid::Uuid::nil())
+        },
+        "/rotation"
+    )));
+    // The manual change of a slot is a path of the inspector, not of the model.
+    let layout = EntityPath::Layout {
+        id: spork_model::LayoutId(uuid::Uuid::nil()),
+    };
+    assert!(!kept_in_template(&at(
+        layout.clone(),
+        "/override/3/override/rotation"
+    )));
+    assert!(kept_in_template(&at(layout, "/generator/cell/spine")));
 }
 
 #[test]
@@ -270,4 +286,12 @@ fn the_flaps_switch_is_not_shared_as_a_truth_value() {
         parameter_kind(&Kind::Flag).map(|(kind, _)| kind),
         Some(ParamKind::Bool)
     );
+}
+
+#[test]
+fn a_null_choice_is_sent_as_json() {
+    let mut choice = param("drehung", ParamKind::Choice, Value::Null);
+    choice.choices = vec![Value::Null, json!(90)];
+    let form = form(&[choice]);
+    assert_eq!(values(&form).unwrap()["drehung"], "null");
 }

@@ -1460,9 +1460,12 @@ impl<'a> Panel<'a> {
         // A field of one object can be shared as a template parameter (7.5).
         let texts = self.env.texts;
         let parameters = self.env.parameters;
-        let shareable = (targets.len() == 1 && !mixed && templates::kept_in_template(&key.target))
-            .then(|| fields::parameter_kind(&field.kind))
-            .flatten();
+        let shareable = (targets.len() == 1
+            && !mixed
+            && entity != Entity::Override
+            && templates::kept_in_template(&key))
+        .then(|| fields::parameter_kind(&field.kind))
+        .flatten();
         let shared = templates::parameter_of(parameters, &key);
         let badge_hint =
             shared.map(|p| texts.fmt("panel-inspector-parameter", &[("name", &p.name)]));

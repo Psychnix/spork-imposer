@@ -128,19 +128,41 @@ fn follow(env: &Env<'_>, gallery: &mut Gallery) {
             gallery.waiting = None;
             gallery.note = Some(texts.get("panel-gallery-applied"));
         }
-        Some(TemplateRun::Started(task)) => match env.state.tasks.get(*task).map(|t| &t.status) {
-            Some(TaskStatus::Running) | None => {}
-            Some(TaskStatus::Done { .. }) => {
-                gallery.waiting = None;
-                gallery.files.clear();
-                gallery.note = Some(texts.get("panel-gallery-created"));
+        Some(TemplateRun::Started(task)) => {
+            match outcome(env.state.tasks.get(*task).map(|t| &t.status)) {
+                Outcome::Running => {}
+                Outcome::Created => {
+                    gallery.waiting = None;
+                    gallery.files.clear();
+                    gallery.note = Some(texts.get("panel-gallery-created"));
+                }
+                Outcome::Failed(error) => {
+                    gallery.waiting = None;
+                    gallery.error = Some(refusal(env, error));
+                }
+                Outcome::Over => gallery.waiting = None,
             }
-            Some(TaskStatus::Failed(error)) => {
-                gallery.waiting = None;
-                gallery.error = Some(refusal(env, error));
-            }
-            Some(TaskStatus::Cancelled) => gallery.waiting = None,
-        },
+        }
+    }
+}
+
+/// Where the task of a new job stands.
+#[derive(Debug, PartialEq)]
+enum Outcome<'a> {
+    Running,
+    Created,
+    Failed(&'a spork_session::RpcError),
+    /// Cancelled, or taken off the list of tasks (only a finished task is) before the gallery
+    /// saw how it ended: the gallery waits no longer.
+    Over,
+}
+
+fn outcome(status: Option<&TaskStatus>) -> Outcome<'_> {
+    match status {
+        Some(TaskStatus::Running) => Outcome::Running,
+        Some(TaskStatus::Done { .. }) => Outcome::Created,
+        Some(TaskStatus::Failed(error)) => Outcome::Failed(error),
+        Some(TaskStatus::Cancelled) | None => Outcome::Over,
     }
 }
 
@@ -429,7 +451,15 @@ mod tests {
     use spork_model::{AssetId, EntityPath, PropertyPath};
     use spork_session::{LibraryLayer, TemplateInfo};
 
-    use super::{Gallery, choose, reconcile};
+    use super::{Gallery, Outcome, choose, outcome, reconcile};
+    use crate::session::TaskStatus;
+
+    #[test]
+    fn a_task_taken_off_the_list_ends_the_wait() {
+        assert_eq!(outcome(Some(&TaskStatus::Running)), Outcome::Running);
+        assert_eq!(outcome(None), Outcome::Over);
+        assert_eq!(outcome(Some(&TaskStatus::Cancelled)), Outcome::Over);
+    }
 
     fn parameter(name: &str) -> TemplateParameter {
         TemplateParameter {

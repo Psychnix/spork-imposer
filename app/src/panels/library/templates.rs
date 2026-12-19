@@ -107,6 +107,15 @@ pub fn raw(value: &Value) -> String {
     }
 }
 
+/// A choice as the session reads it: a text as it is, anything else as JSON (`null` too).
+#[must_use]
+pub fn choice_raw(value: &Value) -> String {
+    match value {
+        Value::String(s) => s.clone(),
+        other => other.to_string(),
+    }
+}
+
 /// What a choice is called in a list: the `kind` of an object, else the value.
 #[must_use]
 pub fn choice_text(value: &Value) -> String {
@@ -235,7 +244,7 @@ pub fn values(form: &[FormField]) -> Result<BTreeMap<String, String>, (String, I
             Input::Choice(at) => field
                 .choices
                 .get(*at)
-                .map(raw)
+                .map(choice_raw)
                 .ok_or_else(|| (field.name.clone(), Invalid::Choice))?,
             Input::Text(text) => checked(field.kind, text, field.min.as_ref(), field.max.as_ref())
                 .map_err(|why| (field.name.clone(), why))?,
@@ -282,10 +291,15 @@ pub fn ticket() -> u64 {
     NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
-/// Whether a field of `target` can be bound by a template parameter: a saved template has no
-/// sources and no pages, so a binding to one of them would find nothing when it is used.
-pub fn kept_in_template(target: &EntityPath) -> bool {
-    !matches!(target, EntityPath::Source { .. } | EntityPath::Page { .. })
+/// Whether the field at `path` can be bound by a template parameter: a saved template has no
+/// sources and no pages, so a binding to one of them would find nothing when it is used; and the
+/// manual change of a slot (`/override/<slot>/…`) is a path of the inspector, not of the model.
+pub fn kept_in_template(path: &PropertyPath) -> bool {
+    !matches!(
+        path.target,
+        EntityPath::Source { .. } | EntityPath::Page { .. }
+    ) && path.pointer != "/override"
+        && !path.pointer.starts_with("/override/")
 }
 
 pub fn template_id(job_name: &str) -> String {
