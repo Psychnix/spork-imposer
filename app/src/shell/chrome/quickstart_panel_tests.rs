@@ -638,6 +638,30 @@ fn a_replacement_on_its_way_is_waited_for_before_the_choice_counts_again() {
 }
 
 #[test]
+fn undoing_a_replacement_makes_the_restored_product_the_one_of_the_quick_start_again() {
+    // The brochure was made, then replaced by a book in a new step, which was undone: the
+    // brochure is back, with its pages.
+    let (mut h, probe, _) = made_brochure();
+    let ctx = h.ctx.clone();
+    crate::panels::quickstart::seed_replaced(
+        &ctx,
+        DocId(1),
+        Card::Book,
+        spork_model::ProductId::from(uuid::Uuid::from_u128(0x600c)),
+        PartId::from(uuid::Uuid::from_u128(0x600d)),
+    );
+    h.run_steps(8);
+    h.get_by_label("Step 2 of 3, Product, current");
+    // The brochure is the product of the quick start again: confirming it goes on without a
+    // new step.
+    probe.clear();
+    click(&mut h, Role::Button, "Next");
+    h.run_steps(30);
+    h.get_by_label("Step 3 of 3, Layout, current");
+    assert!(probe.requests().is_empty(), "{:?}", probe.requests());
+}
+
+#[test]
 fn a_step_committed_and_undone_before_the_quick_start_looked_can_be_made_again() {
     let gone = PartId::from(uuid::Uuid::from_u128(0x6a7e));
     let rec = analysed(recording("booklet-saddle-16"));

@@ -97,8 +97,9 @@ struct Made {
     /// confirmation made, when the step is a new one after another change. Replacing the step
     /// keeps them, because `replace_last` starts from the job before the step.
     removals: Vec<Command>,
-    /// What was made before this was made again, until the session has the new product: when
-    /// the session refused the change, a confirmation starts from it again.
+    /// What was made before this was made again: when the session refused the change, a
+    /// confirmation starts from it again, and when the change is undone, the restored product is
+    /// the one the quick start made again. One level only: its own `previous` is dropped.
     previous: Option<Box<Made>>,
 }
 
@@ -303,10 +304,18 @@ fn follow_made(
     if present {
         if !made.seen && answered {
             made.seen = true;
-            made.previous = None;
         }
     } else if made.seen && facts.ready {
-        local.made = None;
+        // The step is undone: when that brought back what the quick start made before it, that
+        // is the product of the quick start again, else there is none.
+        local.made = made
+            .previous
+            .take()
+            .map(|previous| *previous)
+            .filter(|previous| model::product_of_part(store, previous.part).is_some());
+        if let Some(previous) = &local.made {
+            local.card = Some(previous.card);
+        }
         if local.step == Step::Layout {
             local.step = Step::Product;
         }
@@ -892,7 +901,10 @@ fn make(
         },
         job_name,
         removals,
-        previous: old.map(Box::new),
+        previous: old.map(|mut old| {
+            old.previous = None;
+            Box::new(old)
+        }),
     });
     local.step = Step::Layout;
 }
@@ -1103,6 +1115,43 @@ pub(crate) fn seed_job_name(ctx: &egui::Context, doc: DocId, name: &str) {
         {
             name.clone_into(&mut made.job_name);
         }
+    });
+}
+
+/// Lets the quick start of `doc` have made `product` with `part` as `card` in a step the session
+/// answered, in place of what it made before; the session does not have `part` (the step was
+/// undone since).
+#[cfg(test)]
+pub(crate) fn seed_replaced(
+    ctx: &egui::Context,
+    doc: DocId,
+    card: Card,
+    product: ProductId,
+    part: PartId,
+) {
+    ctx.data_mut(|d| {
+        let local = d.get_temp_mut_or_default::<Local>(local_id(doc));
+        let mut previous = local.made.take().expect("a product made before");
+        previous.seen = true;
+        local.made = Some(Made {
+            card,
+            product,
+            part,
+            layout: None,
+            trim: None,
+            seen: true,
+            ticket: crate::panels::library::templates::ticket(),
+            revision: previous.revision,
+            before: previous.before.clone(),
+            job_name: previous.job_name.clone(),
+            removals: vec![Command::RemoveProduct {
+                id: previous.product,
+            }],
+            previous: Some(Box::new(previous)),
+        });
+        local.card = Some(card);
+        local.step = Step::Layout;
+        local.reached = Step::Layout;
     });
 }
 
