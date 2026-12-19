@@ -15,9 +15,9 @@ use super::fields::{COLORS, Entity, Field, Kind, Match, Opt};
 use super::origin::{Computed, Extra, Reset, Source};
 use crate::inspector::fields::{
     Anchor9Field, AssetField, AssetItem, Choice, Ctx, DragPhase, GroupEvent, How, LinkedInsets,
-    ListEvent, Message, NumberEvent, NumberField, NumberKind, Origin, PageRefEvent, PageRefField,
-    PointField, Row, Segment, Segmented, Select, SizeField, Switch, TagsField, TextEvent,
-    TextField, TextKind, Value as Number,
+    ListEvent, Menu, Message, NumberEvent, NumberField, NumberKind, Origin, PageRefEvent,
+    PageRefField, PointField, Row, Segment, Segmented, Select, SizeField, Switch, TagsField,
+    TextEvent, TextField, TextKind, Value as Number,
 };
 use crate::panels::frame;
 use crate::panels::pages::range::{self, Reading};
@@ -95,6 +95,10 @@ pub struct One<'a> {
     pub message: Option<&'a Message>,
     /// The name of the field in the interface (unique inside the panel).
     pub salt: &'a str,
+    /// The context menu of the label (sharing the field as a template parameter).
+    pub menu: Option<Menu<'a>>,
+    /// The badge of the template parameter the field is shared as, with its tooltip.
+    pub badge: Option<(&'a str, &'a str)>,
 }
 
 /// What the user did in a field.
@@ -255,6 +259,8 @@ pub fn show(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>) -> Option<Edit> {
         origin_hint: hint.as_deref(),
         message: one.message,
         reset: Some(&reset),
+        menu: one.menu,
+        badge: one.badge,
         ..Row::default()
     };
     let edit = draw(ui, d, one, &label, &spec);

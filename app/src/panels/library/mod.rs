@@ -2,10 +2,14 @@
 
 //! The Bibliothek panel (`docs/specs/ui/panels-core.md` 7): every asset of the library in one
 //! place, by kind; search, layers and favourites; the values of the chosen asset with a picture
-//! drawn from them; applying it to the job as one step; duplicating, editing and deleting. The
-//! template gallery and the template parameters follow with M9f3, import and export with M11.
+//! drawn from them; applying it to the job as one step; duplicating, editing and deleting; the
+//! template gallery and the page "Vorlage speichern" (7.4, 7.5). Import and export follow with
+//! M11.
 
+mod gallery;
 pub mod model;
+mod save_page;
+pub mod templates;
 
 use egui::{
     Align2, Area, Color32, Frame, Id, Key, Margin, Modifiers, Order, Rect, RichText, Role, Sense,
@@ -59,10 +63,23 @@ struct Editor {
     saving: Option<u64>,
 }
 
+/// What the body of the panel shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Page {
+    /// The assets of the tab `tab`.
+    Assets,
+    /// The template gallery (tab Vorlagen).
+    Gallery,
+    /// The page "Vorlage speichern" for a document.
+    Save(DocId),
+}
+
 /// What the panel keeps between frames.
 #[derive(Clone, Debug)]
 struct Local {
-    /// The tab that is shown.
+    /// What the body shows.
+    page: Page,
+    /// The tab of assets that is shown.
     tab: AssetKind,
     /// What the head narrows the list to.
     filter: Filter,
@@ -95,6 +112,7 @@ struct Local {
 impl Default for Local {
     fn default() -> Self {
         Self {
+            page: Page::Assets,
             tab: AssetKind::Press,
             filter: Filter::default(),
             chosen: None,
@@ -115,6 +133,24 @@ impl Default for Local {
 
 fn local_id() -> Id {
     Id::unique("library-panel")
+}
+
+/// Shows the template gallery the next time the panel is drawn: for a new job, or with `apply`
+/// to apply a template to the active one (`file.new_from_template`, `job.apply_template`).
+pub fn show_gallery(ctx: &egui::Context, apply: bool) {
+    let mut local: Local = ctx.data(|d| d.get_temp(local_id())).unwrap_or_default();
+    local.page = Page::Gallery;
+    ctx.data_mut(|d| d.insert_temp(local_id(), local));
+    gallery::set_mode(ctx, apply);
+}
+
+/// Shows the page "Vorlage speichern" for `doc` the next time the panel is drawn
+/// (`file.save_as_template`).
+pub fn show_save_page(ctx: &egui::Context, doc: DocId) {
+    let mut local: Local = ctx.data(|d| d.get_temp(local_id())).unwrap_or_default();
+    local.page = Page::Save(doc);
+    ctx.data_mut(|d| d.insert_temp(local_id(), local));
+    save_page::open(ctx, doc);
 }
 
 /// The name of a layer, with the number of a team folder.
@@ -151,6 +187,21 @@ fn note(ui: &mut Ui, env: &Env<'_>, text: &str) {
 pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     let ctx = ui.ctx().clone();
     let mut local: Local = ctx.data(|d| d.get_temp(local_id())).unwrap_or_default();
+    if local.page != Page::Assets {
+        head(ui, env, &mut local);
+        ui.separator();
+        match local.page {
+            Page::Gallery => gallery::show(ui, env, out),
+            Page::Save(doc) => {
+                if !save_page::show(ui, env, doc, out) {
+                    local.page = Page::Gallery;
+                }
+            }
+            Page::Assets => {}
+        }
+        ctx.data_mut(|d| d.insert_temp(local_id(), local));
+        return;
+    }
     let items = env.state.assets_of(local.tab).map(<[AssetInfo]>::to_vec);
     if items.is_none() {
         out.push(Out::LoadAssets(local.tab));
@@ -244,26 +295,33 @@ fn head(ui: &mut Ui, env: &Env<'_>, local: &mut Local) {
     ui.horizontal_wrapped(|ui| {
         for tab in model::TABS {
             let title = texts.get(model::tab_key(tab));
-            let Some(kind) = tab else {
-                // The template gallery follows with M9f3.
-                ui.add_enabled(false, egui::Button::selectable(false, title))
-                    .on_disabled_hover_text(texts.get("cmd-why-not-yet"));
-                continue;
+            let selected = match tab {
+                None => local.page != Page::Assets,
+                Some(kind) => local.page == Page::Assets && local.tab == kind,
             };
-            let selected = local.tab == kind;
             let response = ui.add(egui::Button::selectable(selected, &title));
             response.widget_info(|| WidgetInfo::labeled(Role::Tab, true, &title));
             ui.ctx()
                 .accesskit_node_builder(response.id, |node| node.set_selected(selected));
-            if response.clicked() && !selected {
-                local.tab = kind;
-                local.chosen = None;
-                local.current = 0;
-                local.note = None;
-                local.editor = None;
+            if !response.clicked() || selected {
+                continue;
             }
+            let Some(kind) = tab else {
+                local.page = Page::Gallery;
+                continue;
+            };
+            local.page = Page::Assets;
+            local.tab = kind;
+            local.chosen = None;
+            local.current = 0;
+            local.note = None;
+            local.editor = None;
         }
     });
+    // Search, layers and favourites narrow the lists of assets.
+    if local.page != Page::Assets {
+        return;
+    }
     ui.horizontal_wrapped(|ui| {
         let search = ui.add(
             egui::TextEdit::singleline(&mut local.filter.query)

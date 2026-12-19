@@ -11,7 +11,7 @@ use spork_session::{
     TaskId, TaskSpec,
 };
 
-use super::state::State;
+use super::state::{State, Transaction};
 use super::store::{Entry, Need};
 
 /// What happens with the answer to a request.
@@ -97,6 +97,30 @@ impl Connection {
                 }
             }
             Err(error) => state.report(error),
+        });
+    }
+
+    /// Sends the next request of `transaction`; the rest wait for its answer.
+    fn send_step(&mut self, mut transaction: Transaction) {
+        if transaction.requests.is_empty() {
+            (transaction.finish)(&mut self.state, Ok(()));
+            return;
+        }
+        let first = transaction.requests.remove(0);
+        self.request(first, move |state, result| match result {
+            Ok(_) if transaction.requests.is_empty() => (transaction.finish)(state, Ok(())),
+            Ok(_) => {
+                transaction.open = true;
+                state.transactions.push(transaction);
+            }
+            Err(error) => {
+                if transaction.open {
+                    state.follow_with(Request::CancelTx {
+                        doc: transaction.doc,
+                    });
+                }
+                (transaction.finish)(state, Err(error));
+            }
         });
     }
 
@@ -221,6 +245,9 @@ impl Connection {
         }
         for chain in std::mem::take(&mut self.state.chains) {
             self.send_chain(chain);
+        }
+        for transaction in std::mem::take(&mut self.state.transactions) {
+            self.send_step(transaction);
         }
         for doc in std::mem::take(&mut self.state.views_wanted) {
             self.request(

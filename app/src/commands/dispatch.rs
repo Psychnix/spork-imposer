@@ -98,6 +98,15 @@ pub enum Effect {
     CloseFile(DocId),
     /// Write the output files of a document (`file.export`).
     ExportFile(DocId),
+    /// Show the template gallery (the Bibliothek panel on its tab Vorlagen, `panels-core.md`
+    /// 7.4): for a new job (`file.new_from_template`), or to apply a template to the active one
+    /// (`job.apply_template`).
+    Templates {
+        /// The gallery applies the template to the active job.
+        apply: bool,
+    },
+    /// Show the page "Vorlage speichern" for a document (`file.save_as_template`, 7.5).
+    SaveTemplate(DocId),
     /// Add a layout of a kind to the active document (`job.new_layout.<kind>`): the defaults need
     /// the job, which only the shell has.
     NewLayout(LayoutKind),
@@ -266,6 +275,9 @@ pub const IMPLEMENTED: &[&str] = &[
     "file.save_as",
     "file.close",
     "file.export",
+    "file.new_from_template",
+    "file.save_as_template",
+    "job.apply_template",
     "edit.undo",
     "edit.redo",
     "edit.select_all",
@@ -491,6 +503,12 @@ fn build(id: &str, call: &Invocation, ctx: &Ctx<'_>) -> Result<Vec<Action>, Refu
         "file.save" => effect(Effect::SaveFile(doc()?)),
         "file.save_as" => effect(Effect::SaveFileAs(doc()?)),
         "file.export" => effect(Effect::ExportFile(doc()?)),
+        "file.new_from_template" => effect(Effect::Templates { apply: false }),
+        "job.apply_template" => {
+            doc()?;
+            effect(Effect::Templates { apply: true })
+        }
+        "file.save_as_template" => effect(Effect::SaveTemplate(doc()?)),
         "edit.shortcuts" => effect(Effect::OpenSettings(Some("shortcuts"))),
         "window.workspace.manage" => effect(Effect::OpenSettings(Some("workspaces"))),
         "help.shortcuts" => effect(Effect::ShowShortcuts),

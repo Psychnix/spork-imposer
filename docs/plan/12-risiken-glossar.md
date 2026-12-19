@@ -156,6 +156,9 @@
 | Befehlspalette | Command palette | Suchfeld für alle Befehle, Einstellungen, Panels und Bögen (`Strg+K`) |
 | Inspector | Inspector | Panel mit den Feldern des gewählten Objekts (7.1 Nr. 4) |
 | Pfadzeile | Path bar | Zeile im Inspector, die das bearbeitete Objekt nennt („Layout 1 › Bogen 3 › Nutzen 5“) |
+| Vorlagenparameter | Template parameter | Benannter Wert einer Vorlage (Länge, Zahl, Auswahl, Asset …), der beim Anlegen oder Anwenden abgefragt wird und an Feldern des Auftrags gebunden ist (7.5) |
+| Freigeben | Share (as parameter) | Ein Feld im Inspector zum Vorlagenparameter machen oder einem bestehenden zuordnen; das Feld trägt dann das Abzeichen des Parameters (7.5) |
+| Vorlagen-Galerie | Template gallery | Reiter „Vorlagen“ der Bibliothek: Karten der Vorlagen, Formular der Parameter, „Neu“ oder „Anwenden“ (7.4) |
 | Herkunftssymbol | Provenance marker | Zeigt, woher ein Feldwert kommt: berechnet, manuell, aus Vorlage, geerbt, mit Prüfmeldung (7.1 Nr. 5) |
 | Design-Token | Design token | Benannter Gestaltungswert (Farbe, Abstand, Schriftgröße), den alle Bausteine verwenden |
 | Andocken | Docking | Panels an Fensterränder, in Reiter oder in eigene Fenster ziehen und so anordnen (7.3) |

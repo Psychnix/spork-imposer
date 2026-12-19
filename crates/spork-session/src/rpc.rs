@@ -662,6 +662,10 @@ pub enum Response {
     Job {
         /// The job.
         job: Box<spork_model::Job>,
+        /// The revision of the document the job was made from: a replacement sent with it as
+        /// `if_revision` is refused when the document has changed since.
+        #[serde(default)]
+        revision: u64,
     },
     /// Job templates.
     Templates {

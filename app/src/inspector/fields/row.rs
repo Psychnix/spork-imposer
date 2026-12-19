@@ -99,6 +99,16 @@ impl Message {
     }
 }
 
+/// The context menu of the label of a row: draws its entries.
+#[derive(Clone, Copy)]
+pub struct Menu<'a>(pub &'a dyn Fn(&mut Ui));
+
+impl std::fmt::Debug for Menu<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Menu")
+    }
+}
+
 /// What the row around a field shows.
 #[derive(Clone, Debug, Default)]
 pub struct Row<'a> {
@@ -120,6 +130,11 @@ pub struct Row<'a> {
     /// caller then sends the reset (`panels-core.md` 5.2.1). The components pass the row on, so
     /// every field reports it the same way.
     pub reset: Option<&'a std::cell::Cell<bool>>,
+    /// The context menu of the label (sharing the field as a template parameter).
+    pub menu: Option<Menu<'a>>,
+    /// A small badge before the label, with its tooltip (the template parameter the field is
+    /// shared as).
+    pub badge: Option<(&'a str, &'a str)>,
 }
 
 /// What the row gives back besides the result of the input.
@@ -232,11 +247,20 @@ fn label_cell(ui: &mut Ui, spec: &Row<'_>, height: f32) -> Response {
         .color(t.text_secondary);
     let sense = if spec.drag_label {
         Sense::click_and_drag()
+    } else if spec.menu.is_some() {
+        Sense::click()
     } else {
         Sense::hover()
     };
+    if let Some((badge, hint)) = spec.badge {
+        ui.label(RichText::new(badge).size(size::XS).color(t.accent))
+            .on_hover_text(hint);
+    }
     let response = ui.add(Label::new(text).sense(sense).truncate());
     let _ = height;
+    if let Some(menu) = spec.menu {
+        response.context_menu(|ui| (menu.0)(ui));
+    }
     if spec.drag_label {
         response.on_hover_cursor(CursorIcon::ResizeHorizontal)
     } else {

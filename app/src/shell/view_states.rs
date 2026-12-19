@@ -16,6 +16,7 @@ use std::path::PathBuf;
 
 use serde_json::{Map, Value};
 use spork_model::JobId;
+use spork_model::library::TemplateParameter;
 use spork_session::{DocId, DocumentInfo};
 
 use super::windows::Key;
@@ -33,6 +34,8 @@ const VERSION: u64 = 1;
 const CANVAS: &str = "canvas";
 /// The key of what the structure panel hid and locked (spec `ui/panels-core` 6.4).
 const STRUCTURE: &str = "structure";
+/// The key of the fields shared as template parameters (spec `ui/panels-core` 7.5).
+const PARAMETERS: &str = "template_parameters";
 
 /// The canvas of each window and document: the main window has the key `None`.
 pub type Canvases = HashMap<(Option<Key>, DocId), Canvas>;
@@ -60,6 +63,8 @@ pub struct ViewStates {
     kept: BTreeSet<DocId>,
     /// What the user hid and locked, by document.
     flags: BTreeMap<DocId, Flags>,
+    /// The fields shared as template parameters, by document.
+    parameters: BTreeMap<DocId, Vec<TemplateParameter>>,
 }
 
 impl ViewStates {
@@ -88,10 +93,12 @@ impl ViewStates {
             self.files.remove(&doc);
             self.kept.remove(&doc);
             self.flags.remove(&doc);
+            self.parameters.remove(&doc);
         }
         for info in documents {
             if self.jobs.insert(info.doc, info.job_id).is_none() {
                 self.load_flags(info.doc);
+                self.load_parameters(info.doc);
             }
         }
     }
@@ -109,6 +116,42 @@ impl ViewStates {
         let flags = self.flags.entry(edit.doc).or_default();
         if flags.set(edit.flag, edit.item.clone(), edit.on) {
             self.kept.insert(edit.doc);
+        }
+    }
+
+    /// The fields of `doc` shared as template parameters; none for a document that is not known.
+    #[must_use]
+    pub fn parameters(&self, doc: Option<DocId>) -> &[TemplateParameter] {
+        doc.and_then(|doc| self.parameters.get(&doc))
+            .map_or(&[], Vec::as_slice)
+    }
+
+    /// Replaces the shared parameters of `doc` (the inspector shared a field, the page "Vorlage
+    /// speichern" changed the table). The file is written when the document closes and when the
+    /// program ends.
+    pub fn set_parameters(&mut self, doc: DocId, parameters: Vec<TemplateParameter>) {
+        if self.parameters(Some(doc)) == parameters.as_slice() {
+            return;
+        }
+        self.parameters.insert(doc, parameters);
+        self.kept.insert(doc);
+    }
+
+    /// Reads the shared parameters a file kept; what cannot be read counts as none.
+    fn load_parameters(&mut self, doc: DocId) {
+        let Some(value) = self
+            .file(doc)
+            .and_then(|file| file.get(PARAMETERS))
+            .cloned()
+        else {
+            return;
+        };
+        match serde_json::from_value::<Vec<TemplateParameter>>(value) {
+            Ok(parameters) if !parameters.is_empty() => {
+                self.parameters.insert(doc, parameters);
+            }
+            Ok(_) => {}
+            Err(error) => tracing::warn!("workspace-state: {PARAMETERS} is not valid: {error}"),
         }
     }
 
@@ -217,6 +260,7 @@ impl ViewStates {
             return;
         };
         let flags = self.flags.get(&doc).cloned();
+        let parameters = self.parameters.get(&doc).cloned().unwrap_or_default();
         let Some(file) = self.file(doc) else { return };
         file.insert("version".to_owned(), VERSION.into());
         let mut kept = match file.remove(CANVAS) {
@@ -238,6 +282,11 @@ impl ViewStates {
             None => {
                 file.remove(STRUCTURE);
             }
+        }
+        if parameters.is_empty() {
+            file.remove(PARAMETERS);
+        } else if let Ok(value) = serde_json::to_value(parameters) {
+            file.insert(PARAMETERS.to_owned(), value);
         }
         let path = dir.join(format!("{job}.json"));
         let mut text = serde_json::to_string_pretty(&Value::Object(file.clone()))
@@ -325,5 +374,42 @@ mod tests {
             std::fs::read_dir(data.path()).expect("the folder").count(),
             0
         );
+    }
+
+    #[test]
+    fn the_shared_parameters_of_a_document_are_kept_in_its_file() {
+        let data = tempfile::tempdir().expect("a folder");
+        let mut canvases = Canvases::new();
+        let parameter: TemplateParameter = serde_json::from_value(json!({
+            "name": "spine",
+            "label": "Bundsteg",
+            "kind": "length",
+            "default": "10mm",
+            "bindings": [{
+                "target": {"kind": "layout", "id": "0190d3a0-0000-8000-8000-000000000001"},
+                "pointer": "/generator/cell/spine",
+            }],
+        }))
+        .expect("a parameter");
+        let mut states = ViewStates::new(Some(data.path().to_path_buf()));
+        states.follow(&[info()], &mut canvases);
+        assert!(states.parameters(Some(DocId(1))).is_empty());
+        states.set_parameters(DocId(1), vec![parameter.clone()]);
+        // The document closes: the file is written.
+        states.follow(&[], &mut canvases);
+        assert!(states.parameters(Some(DocId(1))).is_empty());
+
+        let mut again = ViewStates::new(Some(data.path().to_path_buf()));
+        again.follow(&[info()], &mut canvases);
+        assert_eq!(again.parameters(Some(DocId(1))), [parameter]);
+        // None left: the key goes from the file.
+        again.set_parameters(DocId(1), Vec::new());
+        again.save_all(&canvases);
+        let file = std::fs::read_to_string(
+            data.path()
+                .join("00000000-0000-0000-0000-000000000001.json"),
+        )
+        .expect("the file");
+        assert!(!file.contains(PARAMETERS), "{file}");
     }
 }
