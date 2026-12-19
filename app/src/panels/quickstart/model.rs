@@ -361,6 +361,23 @@ pub fn facts(store: &SliceStore) -> Option<Facts> {
     })
 }
 
+/// The size of the first of `pages` (in their order) the pool knows the format of, in points.
+#[must_use]
+pub fn size_of_pages(store: &SliceStore, pages: &[PageId]) -> Option<(f64, f64)> {
+    let model = Model::of(store)?;
+    let known: std::collections::HashMap<PageId, (f64, f64)> = model
+        .pool
+        .iter()
+        .flatten()
+        .filter_map(|page| {
+            model
+                .format_of(page)
+                .map(|format| (page.id, super::super::pages::model::Format::pt(format)))
+        })
+        .collect();
+    pages.iter().find_map(|page| known.get(page).copied())
+}
+
 /// What the user chose in step 2.
 #[derive(Clone, Debug)]
 pub struct Choice<'a> {

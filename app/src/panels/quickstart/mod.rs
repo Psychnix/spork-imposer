@@ -86,8 +86,10 @@ struct Made {
     trim: Option<spork_geom::Size<spork_geom::Length>>,
     /// The session has had the product: it is gone only when the user undid the step.
     seen: bool,
-    /// The revision of the document when the product was first seen: while the document is
-    /// still at it, the step of the quick start is the newest step of the history.
+    /// The number the step was sent under (`Out::Step`).
+    ticket: u64,
+    /// The revision the session committed the step at: while the document is still at it, the
+    /// step of the quick start is the newest step of the history.
     revision: Option<u64>,
     /// The facts before the product was made: a choice made again starts from them.
     before: Facts,
@@ -233,7 +235,7 @@ fn document(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>, doc: DocId) {
         .find(|d| d.doc == doc)
         .map_or(0, |d| d.revision);
     let revision = suggestions::model::known_revision(listed, store);
-    follow_made(&mut local, store, &facts, revision);
+    follow_made(&mut local, store, &facts, &env.state.committed);
     let keys = keys(ui);
     let area = ui.max_rect();
     egui::ScrollArea::vertical()
@@ -254,24 +256,26 @@ fn document(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>, doc: DocId) {
     ui.data_mut(|d| d.insert_temp(id, local));
 }
 
-/// What the session says about the product step 2 made. The first time it has the product, the
-/// revision is kept: while the document stays at it, the step is the newest one of the history.
+/// What the session says about the product step 2 made. The revision the session committed the
+/// step at is kept: while the document stays at it, the step is the newest one of the history.
 /// When the product goes away later (undo), the quick start forgets it and step 3 shows the
 /// choice again. Until the session has the product its transaction is on its way.
 fn follow_made(
     local: &mut Local,
     store: &crate::session::SliceStore,
     facts: &Facts,
-    revision: u64,
+    committed: &std::collections::BTreeMap<u64, u64>,
 ) {
     let Some(made) = local.made.as_mut() else {
         return;
     };
+    if made.revision.is_none() {
+        made.revision = committed.get(&made.ticket).copied();
+    }
     let present = model::product_of_part(store, made.part).is_some();
     if present {
         if !made.seen {
             made.seen = true;
-            made.revision = Some(revision);
             made.previous = None;
         }
     } else if made.seen && facts.ready {
@@ -377,6 +381,10 @@ fn choice_facts(local: &Local, facts: &Facts, store: &crate::session::SliceStore
                     .chain(facts.pages.iter().copied())
                     .collect();
                 before.pages.retain(|page| kept.contains(page));
+                // The size is the one of the first page left (the first file may be gone).
+                if let Some(size) = model::size_of_pages(store, &before.pages) {
+                    before.size_pt = Some(size);
+                }
             }
             for page in &facts.pages {
                 if !before.pages.contains(page) {
@@ -795,19 +803,25 @@ fn make(
         return;
     };
     let mut removals = Vec::new();
+    let ticket = crate::panels::library::templates::ticket();
+    let step = |requests| Out::Step {
+        doc,
+        requests,
+        ticket,
+    };
     match &old {
-        None => out.push(Out::Chain(plan.requests.clone())),
+        None => out.push(step(plan.requests.clone())),
         Some(old) => {
             let (label, commands) = split(&plan.requests);
             if old.revision == Some(revision) {
                 // The step is replaced from the job before it: what it removed is removed again.
                 removals.clone_from(&old.removals);
-                out.push(Out::Request(Box::new(Request::ReplaceLast {
+                out.push(step(vec![Request::ReplaceLast {
                     doc,
                     commands: removals.iter().cloned().chain(commands).collect(),
                     label,
                     if_revision: Some(revision),
-                })));
+                }]));
             } else {
                 let dispatch = |command| Request::Dispatch {
                     doc,
@@ -830,7 +844,7 @@ fn make(
                 requests.extend(removals.iter().cloned().map(dispatch));
                 requests.extend(commands.into_iter().map(dispatch));
                 requests.push(Request::CommitTx { doc });
-                out.push(Out::Chain(requests));
+                out.push(step(requests));
             }
         }
     }
@@ -841,6 +855,7 @@ fn make(
         layout: plan.layout,
         trim: facts.size(),
         seen: false,
+        ticket,
         revision: None,
         before: Facts {
             has_product: false,
@@ -1008,6 +1023,7 @@ pub(crate) fn seed_layout_step(ctx: &egui::Context, doc: DocId, card: Card, part
             layout: None,
             trim: None,
             seen: false,
+            ticket: 0,
             revision: None,
             before: Facts::default(),
             job_name: String::new(),
@@ -1027,6 +1043,7 @@ pub(crate) fn seed_made_layout(
     doc: DocId,
     layout: Option<LayoutId>,
     pages: Option<Vec<PageId>>,
+    size_pt: Option<(f64, f64)>,
 ) {
     ctx.data_mut(|d| {
         if let Some(made) = d
@@ -1037,6 +1054,9 @@ pub(crate) fn seed_made_layout(
             made.layout = layout;
             if let Some(pages) = pages {
                 made.before.pages = pages;
+            }
+            if size_pt.is_some() {
+                made.before.size_pt = size_pt;
             }
         }
     });
@@ -1070,7 +1090,8 @@ pub(crate) fn seed_made(
     pages: Vec<PageId>,
     size_pt: (f64, f64),
     removals: Vec<Command>,
-) {
+) -> u64 {
+    let ticket = crate::panels::library::templates::ticket();
     let local = Local {
         step: Step::Layout,
         reached: Step::Layout,
@@ -1082,6 +1103,7 @@ pub(crate) fn seed_made(
             layout: None,
             trim: None,
             seen: false,
+            ticket,
             revision: None,
             before: Facts {
                 pages,
@@ -1098,4 +1120,5 @@ pub(crate) fn seed_made(
         path: String::new(),
     };
     ctx.data_mut(|d| d.insert_temp(local_id(doc), local));
+    ticket
 }

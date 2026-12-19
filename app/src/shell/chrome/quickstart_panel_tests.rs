@@ -221,6 +221,8 @@ fn sixteen_a5_pages_suggest_the_brochure_and_next_sends_one_transaction() {
     );
     probe.clear();
     click(&mut h, Role::Button, "Next");
+    // The transaction goes out request by request.
+    h.run_steps(30);
     let requests = probe.requests();
     let Some(Request::BeginTx { label, .. }) = requests.first() else {
         panic!("the transaction begins first: {requests:?}");
@@ -249,6 +251,7 @@ fn free_mounting_adds_a_manual_layout_in_the_same_transaction() {
     click(&mut h, Role::RadioButton, "Free mounting");
     probe.clear();
     click(&mut h, Role::Button, "Next");
+    h.run_steps(30);
     let layouts: Vec<_> = dispatched(&probe)
         .into_iter()
         .filter_map(|command| match command {
@@ -469,6 +472,14 @@ fn first_product(rec: &Recording) -> (spork_model::ProductId, PartId, Vec<spork_
         .expect("a product")
 }
 
+/// The revision the shell knows document 1 at.
+fn known_revision(h: &Harness<'static, Shell>) -> u64 {
+    let state = h.state().connection.state();
+    let listed = state.document(DocId(1)).map_or(0, |d| d.revision);
+    let store = state.store_of(DocId(1)).expect("the store");
+    crate::panels::suggestions::model::known_revision(listed, store)
+}
+
 /// The booklet with its product, at the third step of a quick start that made it as a brochure.
 fn made_brochure() -> (Harness<'static, Shell>, Probe, spork_model::ProductId) {
     made_brochure_of(analysed(recording("booklet-saddle-16")), None, Vec::new())
@@ -482,13 +493,24 @@ fn made_brochure_of(
     made: Option<usize>,
     removals: Vec<Command>,
 ) -> (Harness<'static, Shell>, Probe, spork_model::ProductId) {
+    made_brochure_at(rec, made, removals, 0)
+}
+
+/// As [`made_brochure_of`], with the step committed `before` revisions before the one the
+/// document is at.
+fn made_brochure_at(
+    rec: Recording,
+    made: Option<usize>,
+    removals: Vec<Command>,
+    before: u64,
+) -> (Harness<'static, Shell>, Probe, spork_model::ProductId) {
     let (product, part, mut pages) = first_product(&rec);
     if let Some(made) = made {
         pages.truncate(made);
     }
     let (mut h, probe) = on_start(rec);
     let ctx = h.ctx.clone();
-    crate::panels::quickstart::seed_made(
+    let ticket = crate::panels::quickstart::seed_made(
         &ctx,
         DocId(1),
         Card::Brochure,
@@ -498,6 +520,13 @@ fn made_brochure_of(
         (419.53, 595.28),
         removals,
     );
+    // The session committed the step at the revision the document is at (or before it).
+    let revision = known_revision(&h).wrapping_sub(before);
+    h.state_mut()
+        .connection
+        .state_mut()
+        .committed
+        .insert(ticket, revision);
     h.run_steps(8);
     h.get_by_label("Step 3 of 3, Layout, current");
     (h, probe, product)
@@ -691,8 +720,17 @@ fn made_anew_with(
     layout: Option<spork_model::LayoutId>,
     pages: Option<Vec<spork_model::PageId>>,
 ) -> Vec<Command> {
+    made_anew_sized(layout, pages, None)
+}
+
+/// As [`made_anew_with`], with the size of the first page the step was made from set too.
+fn made_anew_sized(
+    layout: Option<spork_model::LayoutId>,
+    pages: Option<Vec<spork_model::PageId>>,
+    size_pt: Option<(f64, f64)>,
+) -> Vec<Command> {
     let (mut h, probe, _) = made_brochure();
-    crate::panels::quickstart::seed_made_layout(&h.ctx.clone(), DocId(1), layout, pages);
+    crate::panels::quickstart::seed_made_layout(&h.ctx.clone(), DocId(1), layout, pages, size_pt);
     click(&mut h, Role::Button, "Back");
     probe.job_changed(
         DocId(1),
@@ -711,7 +749,71 @@ fn made_anew_with(
     );
     probe.clear();
     click(&mut h, Role::Button, "Next");
+    h.run_steps(30);
     dispatched(&probe)
+}
+
+#[test]
+fn a_step_followed_by_another_edit_is_not_replaced() {
+    // The step was committed, then the job changed again before the quick start looked: the
+    // newest step of the history is that other edit, so the step is made anew.
+    let (mut h, probe, product) = made_brochure_at(
+        analysed(recording("booklet-saddle-16")),
+        None,
+        Vec::new(),
+        1,
+    );
+    click(&mut h, Role::Button, "Back");
+    click(
+        &mut h,
+        Role::RadioButton,
+        "Book or catalogue (perfect bound)",
+    );
+    probe.clear();
+    click(&mut h, Role::Button, "Next");
+    h.run_steps(30);
+    let requests = probe.requests();
+    assert!(
+        !requests
+            .iter()
+            .any(|r| matches!(r, Request::ReplaceLast { .. })),
+        "{requests:?}"
+    );
+    assert_eq!(
+        dispatched(&probe)[0],
+        Command::RemoveProduct { id: product }
+    );
+}
+
+#[test]
+fn the_step_keeps_the_revision_the_session_committed_it_at() {
+    let (mut h, _) = on_start(unplaced());
+    click(&mut h, Role::Button, "Next");
+    click(&mut h, Role::Button, "Next");
+    h.run_steps(30);
+    let committed = &h.state().connection.state().committed;
+    assert_eq!(committed.len(), 1, "{committed:?}");
+}
+
+#[test]
+fn the_finished_size_follows_the_pages_left_after_a_file_was_removed() {
+    // The first file of the step (here 100 × 100 pt) is gone: the size is the one of the pages
+    // the job still has.
+    let rec = analysed(recording("booklet-saddle-16"));
+    let (_, _, pages) = first_product(&rec);
+    let finished = |commands: Vec<Command>| {
+        commands.into_iter().find_map(|c| match c {
+            Command::AddProduct { product } => Some(product.finished_size),
+            _ => None,
+        })
+    };
+    let gone = spork_model::PageId::from(uuid::Uuid::from_u128(0x9a9f));
+    let mut with_gone = vec![gone];
+    with_gone.extend(pages.iter().copied());
+    let made_anew = finished(made_anew_sized(None, Some(with_gone), Some((100.0, 100.0))));
+    let as_made = finished(made_anew_sized(None, Some(pages), None));
+    assert!(made_anew.is_some());
+    assert_eq!(made_anew, as_made);
 }
 
 #[test]

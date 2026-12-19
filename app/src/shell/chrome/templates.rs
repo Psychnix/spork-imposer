@@ -117,7 +117,7 @@ impl Shell {
                                 ],
                                 move |state, result| {
                                     let run = match result {
-                                        Ok(()) => {
+                                        Ok(_) => {
                                             state.replaced_jobs.push(doc);
                                             TemplateRun::Done(None)
                                         }
