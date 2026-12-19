@@ -91,6 +91,10 @@ struct Made {
     before: Facts,
     /// The name of the job before the product was made.
     job_name: String,
+    /// The commands of the step that come before the plan: the removal of what an earlier
+    /// confirmation made, when the step is a new one after another change. Replacing the step
+    /// keeps them, because `replace_last` starts from the job before the step.
+    removals: Vec<Command>,
     /// What was made before this was made again, until the session has the new product: when
     /// the session refused the change, a confirmation starts from it again.
     previous: Option<Box<Made>>,
@@ -736,8 +740,11 @@ fn make(
         },
         None => None,
     };
-    if let Some(old) = old.as_ref().filter(|old| old.card == card) {
-        // The same card again: what it made stays.
+    if let Some(old) = old
+        .as_ref()
+        .filter(|old| old.card == card && old.before.pages == facts.pages)
+    {
+        // The same card for the same pages again: what it made stays.
         local.made = Some(old.clone());
         local.step = Step::Layout;
         return;
@@ -773,14 +780,17 @@ fn make(
         local.made = old;
         return;
     };
+    let mut removals = Vec::new();
     match &old {
         None => out.push(Out::Chain(plan.requests.clone())),
         Some(old) => {
             let (label, commands) = split(&plan.requests);
             if old.revision == Some(revision) {
+                // The step is replaced from the job before it: what it removed is removed again.
+                removals.clone_from(&old.removals);
                 out.push(Out::Request(Box::new(Request::ReplaceLast {
                     doc,
-                    commands,
+                    commands: removals.iter().cloned().chain(commands).collect(),
                     label,
                     if_revision: Some(revision),
                 })));
@@ -796,9 +806,10 @@ fn make(
                     if_revision: Some(revision),
                 }];
                 if let Some(layout) = old.layout {
-                    requests.push(dispatch(Command::RemoveLayout { id: layout }));
+                    removals.push(Command::RemoveLayout { id: layout });
                 }
-                requests.push(dispatch(Command::RemoveProduct { id: old.product }));
+                removals.push(Command::RemoveProduct { id: old.product });
+                requests.extend(removals.iter().cloned().map(dispatch));
                 requests.extend(commands.into_iter().map(dispatch));
                 requests.push(Request::CommitTx { doc });
                 out.push(Out::Chain(requests));
@@ -818,6 +829,7 @@ fn make(
             ..facts.clone()
         },
         job_name,
+        removals,
         previous: old.map(Box::new),
     });
     local.step = Step::Layout;
@@ -976,6 +988,7 @@ pub(crate) fn seed_layout_step(ctx: &egui::Context, doc: DocId, card: Card, part
             revision: None,
             before: Facts::default(),
             job_name: String::new(),
+            removals: Vec::new(),
             previous: None,
         }),
         path: String::new(),
@@ -987,6 +1000,7 @@ pub(crate) fn seed_layout_step(ctx: &egui::Context, doc: DocId, card: Card, part
 /// with `part`, made from `pages` of the size `size_pt`. The session has the product already, so
 /// the step is the newest one of the history at the revision the app knows.
 #[cfg(test)]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn seed_made(
     ctx: &egui::Context,
     doc: DocId,
@@ -995,6 +1009,7 @@ pub(crate) fn seed_made(
     part: PartId,
     pages: Vec<spork_model::PageId>,
     size_pt: (f64, f64),
+    removals: Vec<Command>,
 ) {
     let local = Local {
         step: Step::Layout,
@@ -1017,6 +1032,7 @@ pub(crate) fn seed_made(
                 ready: true,
             },
             job_name: String::new(),
+            removals,
             previous: None,
         }),
         path: String::new(),

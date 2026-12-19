@@ -471,8 +471,21 @@ fn first_product(rec: &Recording) -> (spork_model::ProductId, PartId, Vec<spork_
 
 /// The booklet with its product, at the third step of a quick start that made it as a brochure.
 fn made_brochure() -> (Harness<'static, Shell>, Probe, spork_model::ProductId) {
-    let rec = analysed(recording("booklet-saddle-16"));
-    let (product, part, pages) = first_product(&rec);
+    made_brochure_of(analysed(recording("booklet-saddle-16")), None, Vec::new())
+}
+
+/// `rec` at the third step of a quick start that made its first product as a brochure from the
+/// first `made` pages of the part (all of them without a number), in a step that also removed
+/// what `removals` removes.
+fn made_brochure_of(
+    rec: Recording,
+    made: Option<usize>,
+    removals: Vec<Command>,
+) -> (Harness<'static, Shell>, Probe, spork_model::ProductId) {
+    let (product, part, mut pages) = first_product(&rec);
+    if let Some(made) = made {
+        pages.truncate(made);
+    }
     let (mut h, probe) = on_start(rec);
     let ctx = h.ctx.clone();
     crate::panels::quickstart::seed_made(
@@ -483,6 +496,7 @@ fn made_brochure() -> (Harness<'static, Shell>, Probe, spork_model::ProductId) {
         part,
         pages,
         (419.53, 595.28),
+        removals,
     );
     h.run_steps(8);
     h.get_by_label("Step 3 of 3, Layout, current");
@@ -613,6 +627,68 @@ fn the_same_card_confirmed_again_changes_nothing() {
         probe.requests()
     );
     h.get_by_label("Step 3 of 3, Layout, current");
+}
+
+#[test]
+fn replacing_a_step_that_removed_an_earlier_product_removes_it_again() {
+    // The step was a new one after another change: it removed the product of an earlier
+    // confirmation. `replace_last` starts from the job before the step, so it removes it again.
+    let earlier = spork_model::ProductId::from(uuid::Uuid::from_u128(77));
+    let (mut h, probe, _) = made_brochure_of(
+        analysed(recording("booklet-saddle-16")),
+        None,
+        vec![Command::RemoveProduct { id: earlier }],
+    );
+    click(&mut h, Role::Button, "Back");
+    click(
+        &mut h,
+        Role::RadioButton,
+        "Book or catalogue (perfect bound)",
+    );
+    probe.clear();
+    click(&mut h, Role::Button, "Next");
+    let commands: Vec<Command> = probe
+        .requests()
+        .into_iter()
+        .find_map(|request| match request {
+            Request::ReplaceLast { commands, .. } => Some(commands),
+            _ => None,
+        })
+        .expect("a replace_last");
+    assert_eq!(commands[0], Command::RemoveProduct { id: earlier });
+    assert!(
+        matches!(&commands[1], Command::AddProduct { .. }),
+        "{commands:?}"
+    );
+}
+
+#[test]
+fn the_same_card_with_files_added_since_is_made_again_with_all_pages() {
+    // The product holds 8 of the 16 pages: the other 8 came in after it was made.
+    let rec = with_products(analysed(recording("booklet-saddle-16")), |products| {
+        let pages = &mut products[0]["parts"][0]["pages"];
+        let first: Vec<Value> = pages.as_array().expect("pages")[..8].to_vec();
+        *pages = Value::Array(first);
+    });
+    let (mut h, probe, _) = made_brochure_of(rec, Some(8), Vec::new());
+    click(&mut h, Role::Button, "Back");
+    probe.clear();
+    click(&mut h, Role::Button, "Next");
+    let commands: Vec<Command> = probe
+        .requests()
+        .into_iter()
+        .find_map(|request| match request {
+            Request::ReplaceLast { commands, .. } => Some(commands),
+            _ => None,
+        })
+        .expect("made again");
+    let Some(Command::AddPart { part, .. }) = commands
+        .iter()
+        .find(|c| matches!(c, Command::AddPart { .. }))
+    else {
+        panic!("add_part: {commands:?}");
+    };
+    assert_eq!(part.pages.len(), 16, "the pages added since are in it");
 }
 
 #[test]
