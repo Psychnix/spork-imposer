@@ -87,22 +87,36 @@ impl Shell {
                         params,
                     },
                     move |state, result| match result {
-                        Ok(Response::Job { job }) => {
-                            state.chain_with(vec![
-                                Request::BeginTx {
-                                    doc,
-                                    label: Some(Label::new("history-apply-template")),
-                                    if_revision: None,
+                        // The job is made from the document at `revision`: the transaction is
+                        // refused when the document changed in between, so no edit is lost; the
+                        // template counts as applied only once the replacement is committed.
+                        Ok(Response::Job { job, revision }) => {
+                            state.transact(
+                                doc,
+                                vec![
+                                    Request::BeginTx {
+                                        doc,
+                                        label: Some(Label::new("history-apply-template")),
+                                        if_revision: Some(revision),
+                                    },
+                                    Request::Dispatch {
+                                        doc,
+                                        command: Command::ReplaceJob { job },
+                                        if_revision: None,
+                                    },
+                                    Request::CommitTx { doc },
+                                ],
+                                move |state, result| {
+                                    let run = match result {
+                                        Ok(()) => {
+                                            state.replaced_jobs.push(doc);
+                                            TemplateRun::Done(None)
+                                        }
+                                        Err(error) => TemplateRun::Failed(error),
+                                    };
+                                    state.template_runs.insert(ticket, run);
                                 },
-                                Request::Dispatch {
-                                    doc,
-                                    command: Command::ReplaceJob { job },
-                                    if_revision: None,
-                                },
-                                Request::CommitTx { doc },
-                            ]);
-                            state.replaced_jobs.push(doc);
-                            state.template_runs.insert(ticket, TemplateRun::Done(None));
+                            );
                         }
                         Ok(_) => {}
                         Err(error) => {

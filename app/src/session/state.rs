@@ -37,6 +37,28 @@ pub enum TemplateRun {
     Failed(RpcError),
 }
 
+/// What hears of the outcome of a transaction.
+pub(super) type Finish = Box<dyn FnOnce(&mut State, Result<(), RpcError>) + Send>;
+
+/// Requests of one transaction still to be sent, see [`State::transact`].
+pub(super) struct Transaction {
+    pub(super) doc: DocId,
+    pub(super) requests: Vec<Request>,
+    /// Whether the session has accepted the `begin_tx`.
+    pub(super) open: bool,
+    pub(super) finish: Finish,
+}
+
+impl std::fmt::Debug for Transaction {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Transaction")
+            .field("doc", &self.doc)
+            .field("requests", &self.requests)
+            .field("open", &self.open)
+            .finish_non_exhaustive()
+    }
+}
+
 /// Everything the session told the app.
 #[derive(Debug, Default)]
 pub struct State {
@@ -104,6 +126,8 @@ pub struct State {
     /// Chains an answer calls for (a transaction): the connection sends the first request and the
     /// others once the session has accepted it.
     pub(super) chains: Vec<Vec<Request>>,
+    /// Transactions an answer calls for whose outcome the caller wants to hear of.
+    pub(super) transactions: Vec<Transaction>,
     pub(super) views_requested: HashSet<DocId>,
 }
 
@@ -119,6 +143,24 @@ impl State {
     /// another gesture's open transaction, drops them and is reported).
     pub fn chain_with(&mut self, requests: Vec<Request>) {
         self.chains.push(requests);
+    }
+
+    /// Asks for `requests` one after the other once the answer that called for it is dealt with:
+    /// the first is a `begin_tx` of `doc`, the last a `commit_tx`. Each is sent only once the
+    /// session has accepted the one before; `finish` hears `Ok` once the commit is accepted, or
+    /// the first refusal. A refusal after the transaction was opened cancels it.
+    pub fn transact(
+        &mut self,
+        doc: DocId,
+        requests: Vec<Request>,
+        finish: impl FnOnce(&mut State, Result<(), RpcError>) + Send + 'static,
+    ) {
+        self.transactions.push(Transaction {
+            doc,
+            requests,
+            open: false,
+            finish: Box::new(finish),
+        });
     }
 
     /// The slice store of `doc`, made on first use.

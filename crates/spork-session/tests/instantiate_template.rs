@@ -80,7 +80,7 @@ fn apply(
         template: template(id),
         params,
     })? {
-        Response::Job { job } => Ok(*job),
+        Response::Job { job, .. } => Ok(*job),
         other => panic!("unexpected {other:?}"),
     }
 }
@@ -388,4 +388,50 @@ fn a_value_of_the_template_for_a_meta_field_writes_it_even_when_it_equals_the_te
     assert_eq!(job.meta.name, "Mein Auftrag");
     let job = apply(&mut s, doc, "template.kunde", &[("customer", "Neu AG")]).unwrap();
     assert_eq!(job.meta.customer, "Neu AG");
+}
+
+/// The answer names the revision the job was made from; a replacement guarded with it is refused
+/// once the document has changed in between, so that change is not lost.
+#[test]
+fn a_replacement_guarded_by_the_answers_revision_is_refused_after_another_change() {
+    let t = eight_pages();
+    let (mut s, doc) = open(&t, true);
+    let Response::Job { job, revision } = s
+        .handle(Request::InstantiateTemplate {
+            doc,
+            template: template("template.flat-nup"),
+            params: BTreeMap::new(),
+        })
+        .unwrap()
+    else {
+        panic!("no job");
+    };
+    assert_eq!(revision, s.document(doc).unwrap().revision());
+    s.handle(Request::Dispatch {
+        doc,
+        command: Command::SetProperty {
+            path: spork_model::common::PropertyPath {
+                target: spork_model::common::EntityPath::Job,
+                pointer: "/meta/customer".to_owned(),
+            },
+            value: serde_json::json!("Andere"),
+        },
+        if_revision: None,
+    })
+    .unwrap();
+    let refused = s
+        .handle(Request::BeginTx {
+            doc,
+            label: None,
+            if_revision: Some(revision),
+        })
+        .unwrap_err();
+    assert_eq!(refused.code, "stale");
+    s.handle(Request::Dispatch {
+        doc,
+        command: Command::ReplaceJob { job },
+        if_revision: Some(revision),
+    })
+    .unwrap_err();
+    assert_eq!(s.document(doc).unwrap().job().meta.customer, "Andere");
 }

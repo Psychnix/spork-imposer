@@ -664,8 +664,12 @@ impl Session {
                 template,
                 params,
             } => {
+                let revision = self.document(doc)?.revision();
                 let job = self.instantiate_template(doc, &template, &params)?;
-                Response::Job { job: Box::new(job) }
+                Response::Job {
+                    job: Box::new(job),
+                    revision,
+                }
             }
             Request::PreviewSuggestion { doc, suggestion } => Response::Sheet {
                 sheet: Box::new(self.preview_suggestion(doc, &suggestion)?),

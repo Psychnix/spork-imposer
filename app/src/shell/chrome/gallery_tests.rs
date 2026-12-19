@@ -169,9 +169,13 @@ fn the_gallery_applies_a_template_to_the_active_job() {
     assert_eq!(template, &AssetId::new("template.book-perfect").unwrap());
 }
 
-/// The job the session gives back replaces the job in one step of the history.
-#[test]
-fn an_applied_template_replaces_the_job_in_one_transaction() {
+/// The revision of the document the recorded `instantiate_template` answers with.
+const MADE_AT: u64 = 7;
+
+/// The shell of the recording `library` after "Apply to this job" with "Buch Klebebindung", a
+/// parameter shared on the old job beforehand; the session refuses the `begin_tx` unless
+/// `accepted`. Also the job the session made.
+fn applying(accepted: bool) -> (Harness<'static, Shell>, Probe, Box<spork_model::Job>) {
     let mut rec = recording_with_layout("library");
     let job = rec
         .exchanges
@@ -202,15 +206,22 @@ fn an_applied_template_replaces_the_job_in_one_transaction() {
     ] {
         params.insert(name.to_owned(), value);
     }
-    rec.exchanges.push(spork_session::Exchange {
-        request: Request::InstantiateTemplate {
+    let exchange = |request: Request, result| spork_session::Exchange {
+        request,
+        result,
+        events: Vec::new(),
+    };
+    rec.exchanges.push(exchange(
+        Request::InstantiateTemplate {
             doc: DocId(1),
             template: AssetId::new("template.book-perfect").unwrap(),
             params,
         },
-        result: Ok(Response::Job { job: job.clone() }),
-        events: Vec::new(),
-    });
+        Ok(Response::Job {
+            job: job.clone(),
+            revision: MADE_AT,
+        }),
+    ));
     let (mut h, probe) = rig_in_workspace_on_docs(
         rec,
         "impose",
@@ -240,30 +251,44 @@ fn an_applied_template_replaces_the_job_in_one_transaction() {
     h.run_steps(12);
     button(&mut h, "Buch Klebebindung");
     probe.clear();
+    if !accepted {
+        probe.refuse_begin_tx();
+    }
     button(&mut h, "Apply to this job");
     h.run_steps(8);
+    (h, probe, job)
+}
+
+fn transaction(probe: &Probe) -> Vec<Request> {
+    probe
+        .requests()
+        .into_iter()
+        .filter(|r| {
+            matches!(
+                r,
+                Request::BeginTx { .. }
+                    | Request::Dispatch { .. }
+                    | Request::CommitTx { .. }
+                    | Request::CancelTx { .. }
+            )
+        })
+        .collect()
+}
+
+/// The job the session gives back replaces the job in one step of the history, guarded by the
+/// revision it was made from.
+#[test]
+fn an_applied_template_replaces_the_job_in_one_transaction() {
+    let (h, probe, job) = applying(true);
     assert!(
         h.state().view_states.parameters(Some(DocId(1))).is_empty(),
         "the shared parameters of the replaced job are kept"
     );
-    let sent: Vec<Request> = probe
-        .requests()
-        .into_iter()
-        .filter(|r| {
-            !matches!(
-                r,
-                Request::GetSlice { .. } | Request::InstantiateTemplate { .. }
-            )
-        })
-        .filter(|r| {
-            matches!(
-                r,
-                Request::BeginTx { .. } | Request::Dispatch { .. } | Request::CommitTx { .. }
-            )
-        })
-        .collect();
+    let sent = transaction(&probe);
     let [
-        Request::BeginTx { label, .. },
+        Request::BeginTx {
+            label, if_revision, ..
+        },
         Request::Dispatch {
             command: spork_session::Command::ReplaceJob { job: replaced },
             ..
@@ -277,10 +302,32 @@ fn an_applied_template_replaces_the_job_in_one_transaction() {
         label.as_ref().map(|l| l.key.as_str()),
         Some("history-apply-template")
     );
+    assert_eq!(*if_revision, Some(MADE_AT), "not guarded by the revision");
     assert_eq!(replaced, &job);
     assert!(
         h.query_by_label("Template applied.").is_some(),
         "the form does not say so"
+    );
+}
+
+/// When the session refuses the transaction (the document changed, or another one is open), the
+/// job stays, the shared parameters stay and the form shows the refusal.
+#[test]
+fn a_refused_replacement_keeps_the_job_and_its_parameters() {
+    let (h, probe, _) = applying(false);
+    let sent = transaction(&probe);
+    assert!(
+        matches!(sent.as_slice(), [Request::BeginTx { .. }]),
+        "nothing may follow a refused begin_tx: {sent:?}"
+    );
+    assert_eq!(
+        h.state().view_states.parameters(Some(DocId(1))).len(),
+        1,
+        "the shared parameters are forgotten"
+    );
+    assert!(
+        h.query_by_label("Template applied.").is_none(),
+        "the form reports success"
     );
 }
 

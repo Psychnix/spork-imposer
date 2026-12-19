@@ -11087,6 +11087,13 @@
             "kind": {
               "const": "job",
               "type": "string"
+            },
+            "revision": {
+              "default": 0,
+              "description": "The revision of the document the job was made from: a replacement sent with it as\n`if_revision` is refused when the document has changed since.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
             }
           },
           "required": [

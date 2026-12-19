@@ -581,7 +581,7 @@ fn a_protected_source_keeps_its_password_when_a_template_is_applied() {
     done(&outcome);
     let id = last_source(&s, doc).id;
 
-    let Response::Job { job } = s
+    let Response::Job { job, .. } = s
         .handle(Request::InstantiateTemplate {
             doc,
             template: spork_model::AssetId::new("template.flat-nup").unwrap(),
