@@ -8,7 +8,7 @@
 
 use egui::{Frame, Id, Margin, RichText, Role, Sense, Stroke, Ui, WidgetInfo, vec2};
 use spork_model::AssetId;
-use spork_model::library::ParamKind;
+use spork_model::library::{ParamKind, TemplateParameter};
 use spork_session::TemplateInfo;
 
 use super::templates::{self, FormField, Input};
@@ -28,6 +28,8 @@ pub(super) struct Gallery {
     chosen: Option<AssetId>,
     /// The form of the chosen template.
     form: Vec<FormField>,
+    /// The parameters the form was made from: a new definition under the same id makes it anew.
+    defined: Vec<TemplateParameter>,
     /// The files of a new job.
     files: Vec<String>,
     /// The path typed into the field for files.
@@ -38,8 +40,6 @@ pub(super) struct Gallery {
     note: Option<String>,
     /// The action on its way.
     waiting: Option<u64>,
-    /// The number of the last action.
-    ticket: u64,
 }
 
 fn gallery_id() -> Id {
@@ -63,15 +63,7 @@ pub(super) fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
         return;
     };
     follow(env, &mut gallery);
-    // A template that is gone from the library leaves the form.
-    if gallery
-        .chosen
-        .as_ref()
-        .is_some_and(|id| !items.iter().any(|t| &t.id == id))
-    {
-        gallery.chosen = None;
-        gallery.form.clear();
-    }
+    reconcile(&mut gallery, items);
     let area = ui.max_rect();
     mode_row(ui, env, &mut gallery);
     ui.separator();
@@ -98,6 +90,26 @@ pub(super) fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
         }
     }
     ctx.data_mut(|d| d.insert_temp(gallery_id(), gallery));
+}
+
+/// Keeps the form in step with the list: a template that is gone leaves it, one whose parameters
+/// changed under the same id gets its form anew.
+fn reconcile(gallery: &mut Gallery, items: &[TemplateInfo]) {
+    let Some(id) = &gallery.chosen else {
+        return;
+    };
+    match items.iter().find(|t| &t.id == id) {
+        None => {
+            gallery.chosen = None;
+            gallery.form.clear();
+            gallery.defined.clear();
+        }
+        Some(item) if item.parameters != gallery.defined => {
+            gallery.form = templates::form(&item.parameters);
+            gallery.defined = item.parameters.clone();
+        }
+        Some(_) => {}
+    }
 }
 
 /// Follows the action on its way: a refusal goes to the form, a success clears it.
@@ -232,6 +244,7 @@ fn card(ui: &mut Ui, env: &Env<'_>, item: &TemplateInfo, gallery: &mut Gallery) 
 fn choose(gallery: &mut Gallery, item: &TemplateInfo) {
     gallery.chosen = Some(item.id.clone());
     gallery.form = templates::form(&item.parameters);
+    gallery.defined = item.parameters.clone();
     gallery.error = None;
     gallery.note = None;
 }
@@ -305,8 +318,7 @@ fn form(
             return;
         }
     };
-    gallery.ticket += 1;
-    let ticket = gallery.ticket;
+    let ticket = templates::ticket();
     let op = match (gallery.apply, env.active) {
         (true, Some(doc)) => TemplateOp::Apply {
             doc,
@@ -408,4 +420,58 @@ fn files(ui: &mut Ui, env: &Env<'_>, gallery: &mut Gallery) {
             gallery.path.clear();
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use spork_model::library::{ParamKind, TemplateParameter};
+    use spork_model::{AssetId, EntityPath, PropertyPath};
+    use spork_session::{LibraryLayer, TemplateInfo};
+
+    use super::{Gallery, choose, reconcile};
+
+    fn parameter(name: &str) -> TemplateParameter {
+        TemplateParameter {
+            name: name.into(),
+            label: name.into(),
+            kind: ParamKind::Length,
+            default: json!("3mm"),
+            min: None,
+            max: None,
+            choices: Vec::new(),
+            bindings: vec![PropertyPath {
+                target: EntityPath::Job,
+                pointer: "/bleed".into(),
+            }],
+        }
+    }
+
+    fn info(parameters: Vec<TemplateParameter>) -> TemplateInfo {
+        TemplateInfo {
+            id: AssetId::new("template.mine").unwrap(),
+            name: "Mine".into(),
+            layer: LibraryLayer::User,
+            parameters,
+            auto_layout: false,
+        }
+    }
+
+    #[test]
+    fn a_new_definition_under_the_same_id_makes_the_form_anew() {
+        let mut gallery = Gallery::default();
+        choose(&mut gallery, &info(vec![parameter("old")]));
+        assert_eq!(gallery.form[0].name, "old");
+        let saved = [info(vec![parameter("new")])];
+        reconcile(&mut gallery, &saved);
+        assert_eq!(gallery.form.len(), 1);
+        assert_eq!(gallery.form[0].name, "new");
+        // The same definition keeps what was typed.
+        gallery.form[0].input = super::Input::Text("5mm".into());
+        reconcile(&mut gallery, &saved);
+        assert_eq!(gallery.form[0].input, super::Input::Text("5mm".into()));
+        // A template that is gone leaves the form.
+        reconcile(&mut gallery, &[]);
+        assert!(gallery.chosen.is_none() && gallery.form.is_empty());
+    }
 }

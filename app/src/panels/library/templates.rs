@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 use spork_geom::Length;
 use spork_model::library::{ParamKind, TemplateParameter};
-use spork_model::{AssetId, PropertyPath};
+use spork_model::{AssetId, EntityPath, PropertyPath};
 
 /// The longest id of an asset (`^[a-z0-9][a-z0-9._-]{0,127}$`).
 const ID_MAX: usize = 128;
@@ -275,6 +275,19 @@ pub fn slug(name: &str) -> String {
 
 /// The id a template saved from a job is offered: `template.<name of the job as slug>`.
 #[must_use]
+/// A new number for an action of the gallery or the page "Vorlage speichern": both put their
+/// answers in one map, so they draw from one counter (from 1).
+pub fn ticket() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Whether a field of `target` can be bound by a template parameter: a saved template has no
+/// sources and no pages, so a binding to one of them would find nothing when it is used.
+pub fn kept_in_template(target: &EntityPath) -> bool {
+    !matches!(target, EntityPath::Source { .. } | EntityPath::Page { .. })
+}
+
 pub fn template_id(job_name: &str) -> String {
     let slug = slug(job_name);
     let slug = if slug.is_empty() { "job" } else { &slug };

@@ -235,3 +235,18 @@ fn the_table_refuses_what_cannot_be_saved() {
     table[1].default = "eins".into();
     assert_eq!(parameters(&table), Err((1, Invalid::Number)));
 }
+
+#[test]
+fn tickets_of_the_gallery_and_the_save_page_never_meet() {
+    let (a, b) = (ticket(), ticket());
+    assert!(a >= 1 && b > a);
+}
+
+#[test]
+fn fields_of_sources_and_pages_are_not_kept_in_a_template() {
+    use spork_model::EntityPath;
+    assert!(kept_in_template(&EntityPath::Job));
+    assert!(!kept_in_template(&EntityPath::Page {
+        id: spork_model::PageId(uuid::Uuid::nil())
+    }));
+}

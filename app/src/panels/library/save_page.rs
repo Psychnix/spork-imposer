@@ -60,8 +60,6 @@ struct SavePage {
     error: Option<String>,
     /// The save on its way.
     waiting: Option<u64>,
-    /// The number of the last save.
-    ticket: u64,
 }
 
 fn page_id() -> Id {
@@ -86,10 +84,7 @@ pub(super) fn show(ui: &mut Ui, env: &Env<'_>, doc: DocId, out: &mut Vec<Out>) -
     let mut page: SavePage = ctx.data(|d| d.get_temp(page_id())).unwrap_or_default();
     let open = body(ui, env, doc, &mut page, out);
     if !open {
-        page = SavePage {
-            ticket: page.ticket,
-            ..SavePage::default()
-        };
+        page = SavePage::default();
     }
     ctx.data_mut(|d| d.insert_temp(page_id(), page));
     open
@@ -111,7 +106,6 @@ fn body(ui: &mut Ui, env: &Env<'_>, doc: DocId, page: &mut SavePage, out: &mut V
             layer: Some(LibraryLayer::User),
             rows: templates::rows(env.parameters),
             synced: env.parameters.to_vec(),
-            ticket: page.ticket,
             ..SavePage::default()
         };
     }
@@ -390,7 +384,7 @@ fn submit(env: &Env<'_>, doc: DocId, page: &mut SavePage, out: &mut Vec<Out>) {
     if !frame::writable(env) && env.state.document(doc).is_none() {
         return;
     }
-    page.ticket += 1;
+    let ticket = templates::ticket();
     let done = texts.fmt("panel-save-template-saved", &[("name", &name)]);
     out.push(Out::Template(TemplateOp::Save {
         doc,
@@ -399,8 +393,8 @@ fn submit(env: &Env<'_>, doc: DocId, page: &mut SavePage, out: &mut Vec<Out>) {
         parameters,
         layer: page.layer.unwrap_or(LibraryLayer::User),
         done,
-        ticket: page.ticket,
+        ticket,
     }));
-    page.waiting = Some(page.ticket);
+    page.waiting = Some(ticket);
     page.error = None;
 }
