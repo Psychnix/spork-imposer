@@ -480,7 +480,16 @@ mod tests {
         // The first three are loaded; the limit is one request.
         for slice in &wanted[..3] {
             store.want(slice, std::time::Instant::now());
-            store.apply(slice, Ok((1, SliceData::Issues { issues: Vec::new() })));
+            store.apply(
+                slice,
+                Ok((
+                    1,
+                    SliceData::Issues {
+                        issues: Vec::new(),
+                        hidden: 0,
+                    },
+                )),
+            );
         }
         let asked = within_budget(&store, wanted.clone(), 1);
         assert_eq!(asked, wanted[..4].to_vec());

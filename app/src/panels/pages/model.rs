@@ -180,7 +180,7 @@ impl<'a> Model<'a> {
         let mut findings: HashMap<PageId, Findings> = HashMap::new();
         let mut top: HashMap<PageId, &Issue> = HashMap::new();
         let mut unused = HashSet::new();
-        if let Some(SliceData::Issues { issues }) =
+        if let Some(SliceData::Issues { issues, .. }) =
             store.get(&Slice::Issues).and_then(|e| e.data.as_ref())
         {
             for issue in issues {
@@ -1265,7 +1265,10 @@ mod tests {
             )),
         );
         store.want(&Slice::Issues, now);
-        store.apply(&Slice::Issues, Ok((1, SliceData::Issues { issues })));
+        store.apply(
+            &Slice::Issues,
+            Ok((1, SliceData::Issues { issues, hidden: 0 })),
+        );
         store
     }
 

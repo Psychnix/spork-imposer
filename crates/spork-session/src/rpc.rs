@@ -463,10 +463,13 @@ pub enum SliceData {
         /// Ids of the layouts.
         layouts: Vec<LayoutId>,
     },
-    /// All findings, sorted.
+    /// All findings with the severities of the settings (`severity_overrides`), sorted.
     Issues {
         /// Findings.
         issues: Vec<Issue>,
+        /// Findings left out because their code is set to "off".
+        #[serde(default, skip_serializing_if = "is_zero")]
+        hidden: usize,
     },
     /// The sheet list.
     Imposed {
@@ -860,4 +863,10 @@ pub struct RpcError {
     /// Holder of the lock, for code `locked`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub holder: Option<LockInfo>,
+}
+
+/// Whether a count is zero (serde: such a count is left out).
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }

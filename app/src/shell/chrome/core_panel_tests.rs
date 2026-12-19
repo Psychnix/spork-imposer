@@ -201,7 +201,7 @@ fn two_protected() -> Recording {
                 },
             result:
                 Ok(Response::Slice {
-                    data: SliceData::Issues { issues },
+                    data: SliceData::Issues { issues, hidden: 0 },
                     ..
                 }),
             ..

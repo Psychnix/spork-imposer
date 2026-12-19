@@ -678,7 +678,7 @@ impl Shell {
         let (revision, issues) = match result {
             Ok(Response::Slice {
                 revision,
-                data: SliceData::Issues { issues },
+                data: SliceData::Issues { issues, hidden: 0 },
             }) => (revision, issues),
             Ok(_) => return,
             Err(error) => {

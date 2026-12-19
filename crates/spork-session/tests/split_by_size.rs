@@ -102,7 +102,7 @@ fn issues(s: &mut Session, doc: DocId) -> Vec<IssueCode> {
         .unwrap()
     {
         Response::Slice {
-            data: SliceData::Issues { issues },
+            data: SliceData::Issues { issues, hidden: 0 },
             ..
         } => issues.into_iter().map(|i| i.code).collect(),
         other => panic!("unexpected {other:?}"),

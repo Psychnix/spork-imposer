@@ -621,6 +621,7 @@ pub fn body(
         PanelId::SheetStrip => panels::sheet_strip::show(ui, env, out),
         PanelId::Structure => panels::structure::show(ui, env, out),
         PanelId::History => panels::history::show(ui, env, out),
+        PanelId::Issues => panels::issues::show(ui, env, out),
         PanelId::Inspector => panels::inspector::show(ui, env, out),
         PanelId::DropArea => panels::quickstart::show_start(ui, env, out),
         PanelId::Quickstart => panels::quickstart::show(ui, env, out),

@@ -26,9 +26,25 @@ use crate::canvas::access::Node;
 use crate::canvas::context_menu::Target;
 use spork_canvas::hit::ItemId;
 
+/// Whether a list item is an entry of the findings panel and not a node of the canvas.
+fn is_finding(label: &str) -> bool {
+    [
+        "Error: ",
+        "Warning: ",
+        "Hint: ",
+        "Fehler: ",
+        "Warnung: ",
+        "Hinweis: ",
+    ]
+    .iter()
+    .any(|severity| label.starts_with(severity))
+}
+
+/// The labels of the nodes with this role, without the entries of the findings panel.
 fn labels(h: &Harness<'static, Shell>, role: Role) -> Vec<String> {
     h.query_all_by_role(role)
         .filter_map(|node| node.accesskit_node().label())
+        .filter(|label| !is_finding(label))
         .collect()
 }
 
@@ -116,6 +132,7 @@ fn a_node_says_whether_its_slot_is_selected() {
     let (mut h, probe) = shown("nup-2x2-duplex");
     let selected = |h: &Harness<'static, Shell>| -> Vec<bool> {
         h.query_all_by_role(Role::ListItem)
+            .filter(|n| !n.accesskit_node().label().is_some_and(|l| is_finding(&l)))
             .map(|n| n.accesskit_node().is_selected() == Some(true))
             .collect()
     };

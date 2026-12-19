@@ -175,6 +175,15 @@ pub fn show_source(ctx: &Context, doc: DocId, source: SourceId) {
     ctx.data_mut(|d| d.insert_temp(id, local));
 }
 
+/// The Pages panel shows only the pages no layout uses (the Prüfungen panel: "Beheben" of
+/// `I_PAGE_UNUSED`).
+pub fn show_unused(ctx: &Context, doc: DocId) {
+    let id = local_id(doc);
+    let mut local: Local = ctx.data(|d| d.get_temp(id)).unwrap_or_default();
+    local.filter = Filter::Unused;
+    ctx.data_mut(|d| d.insert_temp(id, local));
+}
+
 /// Draws the panel.
 pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     let Some(doc) = env.active else {

@@ -211,6 +211,11 @@ impl State {
                 self.fold_schemes_requested.clear();
             }
             Event::SettingsChanged { settings } => {
+                if settings.severity_overrides != self.settings.severity_overrides {
+                    for store in self.stores.values_mut() {
+                        store.overrides_changed();
+                    }
+                }
                 self.settings = *settings;
                 self.settings_generation += 1;
             }

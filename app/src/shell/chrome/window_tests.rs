@@ -242,7 +242,7 @@ fn a_window_with_several_panels_has_a_tab_for_each() {
     popout(&mut shell, PanelId::Library);
     shell.workspaces_mut().get_mut("impose").unwrap().windows[0]
         .panels
-        .push(PanelId::Issues);
+        .push(PanelId::Creep);
     let key = Key::Popout {
         workspace: "impose".to_owned(),
         panel: PanelId::Library,
@@ -250,10 +250,10 @@ fn a_window_with_several_panels_has_a_tab_for_each() {
     let mut h = window(shell, key);
     // The tab and the body of the first panel (the panels not built yet show their title).
     assert_eq!(h.query_all_by_label("Library").count(), 2);
-    assert_eq!(h.query_all_by_label("Findings").count(), 1);
-    h.query_all_by_label("Findings").next().unwrap().click();
+    assert_eq!(h.query_all_by_label("Creep").count(), 1);
+    h.query_all_by_label("Creep").next().unwrap().click();
     h.run_steps(3);
-    assert_eq!(h.query_all_by_label("Findings").count(), 2);
+    assert_eq!(h.query_all_by_label("Creep").count(), 2);
     assert_eq!(h.query_all_by_label("Library").count(), 1);
 }
 

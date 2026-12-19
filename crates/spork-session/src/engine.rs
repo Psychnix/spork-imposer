@@ -22,6 +22,7 @@ use spork_model::{
 
 use crate::analysis::AnalysisCache;
 use crate::cache::layout_key;
+use crate::settings::SeverityOverride;
 
 /// Sheets kept after they were placed.
 const KEPT_SHEETS: usize = 64;
@@ -264,6 +265,38 @@ pub(crate) fn sorted(mut issues: Vec<Issue>) -> Vec<Issue> {
     issues.sort_by_cached_key(key);
     issues.dedup();
     issues
+}
+
+/// The findings with the severities the user chose (`severity_overrides`, `panels-core.md` 8.2),
+/// sorted again; the codes set to "off" are left out. Returns the findings and how many were
+/// left out.
+#[must_use]
+pub(crate) fn with_overrides(
+    issues: &[Issue],
+    overrides: &BTreeMap<String, SeverityOverride>,
+) -> (Vec<Issue>, usize) {
+    if overrides.is_empty() {
+        return (issues.to_vec(), 0);
+    }
+    let mut hidden = 0;
+    let mut kept = Vec::with_capacity(issues.len());
+    for issue in issues {
+        let severity = match overrides.get(issue.code.as_str()) {
+            None => issue.severity,
+            Some(SeverityOverride::Error) => Severity::Error,
+            Some(SeverityOverride::Warning) => Severity::Warning,
+            Some(SeverityOverride::Info) => Severity::Info,
+            Some(SeverityOverride::Off) => {
+                hidden += 1;
+                continue;
+            }
+        };
+        kept.push(Issue {
+            severity,
+            ..issue.clone()
+        });
+    }
+    (sorted(kept), hidden)
 }
 
 /// The engine state of a document.

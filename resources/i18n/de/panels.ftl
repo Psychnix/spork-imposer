@@ -321,6 +321,7 @@ panel-inspector-section-page-source = Inhalt
 panel-inspector-section-page-boxes = Boxen
 panel-inspector-section-page-position = Lage
 panel-inspector-section-page-bleed = Anschnitt
+panel-inspector-bleed-mirror = Anschnitt erzeugen (spiegeln)
 panel-inspector-section-page-output = Ausgabe
 panel-inspector-section-layout-press = Presse
 panel-inspector-section-layout-paper = Papier
@@ -435,3 +436,64 @@ panel-inspector-section-layout-gutters = Stege
 panel-inspector-section-layout-alignment = Blockausrichtung
 panel-inspector-section-layout-creep = Bundzuwachs
 panel-inspector-section-layout-assignment = Seitenzuordnung
+
+## Prüfungen (panels-core.md 8)
+panel-issues-loading = Lädt …
+panel-issues-empty = Keine Prüfmeldungen.
+panel-issues-none-shown = Der Filter blendet alle Meldungen aus.
+panel-issues-count-errors = { $count ->
+    [one] 1 Fehler
+   *[other] { $count } Fehler
+}
+panel-issues-count-warnings = { $count ->
+    [one] 1 Warnung
+   *[other] { $count } Warnungen
+}
+panel-issues-count-infos = { $count ->
+    [one] 1 Hinweis
+   *[other] { $count } Hinweise
+}
+panel-issues-hidden = { $count } ausgeblendet
+panel-issues-check = Prüfen
+panel-issues-check-before-export = Vor dem Export prüfen
+panel-issues-search = Suchen (Text, Code)
+panel-issues-current-sheet = Nur aktueller Bogen
+panel-issues-group = Gruppieren
+panel-issues-group-none = Keine Gruppen
+panel-issues-group-severity = Nach Schwere
+panel-issues-group-code = Nach Code
+panel-issues-group-place = Nach Ort
+panel-issues-severity-error = Fehler
+panel-issues-severity-warning = Warnung
+panel-issues-severity-info = Hinweis
+panel-issues-severity-off = Aus
+panel-issues-severity-default = Standard
+panel-issues-severity-of = Schweregrad von { $code }
+panel-issues-jump = Zur Stelle
+panel-issues-fix = Beheben
+panel-issues-gone = Stelle gibt es nicht mehr
+panel-issues-path-job = Auftrag
+panel-issues-path-source = Quelle { $file }
+panel-issues-path-page = Seite { $number } ({ $file } S. { $page })
+panel-issues-path-page-blank = Seite { $number } (leer)
+panel-issues-path-page-unknown = Seite
+panel-issues-path-product = Produkt
+panel-issues-path-part = Teil
+panel-issues-path-layout = Layout
+panel-issues-path-sheet = Bogen { $number }
+panel-issues-path-front = Vorderseite
+panel-issues-path-back = Rückseite
+panel-issues-path-slot = Nutzen { $number }
+panel-issues-path-mark = Marke { $name }
+panel-issues-path-mark-number = Marke { $number }
+panel-issues-path-mark-unknown = Marke
+panel-issues-place-job = Auftrag
+panel-issues-place-source = Quellen
+panel-issues-place-page = Seiten
+panel-issues-place-product = Produkte
+panel-issues-place-part = Teile
+panel-issues-place-layout = Layouts
+panel-issues-place-sheet = Bögen
+panel-issues-place-slot = Nutzen
+panel-issues-place-mark = Marken
+panel-issues-place-field = Felder

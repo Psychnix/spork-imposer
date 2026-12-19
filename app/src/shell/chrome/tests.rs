@@ -459,7 +459,7 @@ fn the_issues_badge_counts_errors_and_warnings() {
         .and_then(|s| s.get(&Slice::Issues))
         .and_then(|e| e.data.as_ref())
     {
-        Some(SliceData::Issues { issues }) => issues.clone(),
+        Some(SliceData::Issues { issues, .. }) => issues.clone(),
         other => panic!("no findings: {other:?}"),
     };
     assert!(!issues.is_empty());

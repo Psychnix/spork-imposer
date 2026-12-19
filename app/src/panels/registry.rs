@@ -206,6 +206,7 @@ impl PanelId {
                 | PanelId::DropArea
                 | PanelId::Quickstart
                 | PanelId::Suggestions
+                | PanelId::Issues
         )
     }
 }

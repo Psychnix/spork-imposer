@@ -135,7 +135,7 @@ fn the_findings_of_the_strip_are_those_of_the_issues_slice_that_name_a_sheet() {
         .iter()
         .find_map(|e| match &e.result {
             Ok(Response::Slice {
-                data: SliceData::Issues { issues },
+                data: SliceData::Issues { issues, hidden: 0 },
                 ..
             }) => Some(issues),
             _ => None,

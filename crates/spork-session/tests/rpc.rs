@@ -1384,3 +1384,43 @@ fn pages_are_located_on_every_sheet_that_places_them() {
     };
     assert!(pages[0].places.is_empty());
 }
+
+/// `panels-core.md` 8.2: the session hands out the findings with the severities of the
+/// settings and leaves out the codes set to "off".
+#[test]
+fn the_findings_follow_the_severities_of_the_settings() {
+    use spork_model::Severity;
+    use spork_session::SeverityOverride;
+
+    let (mut s, doc) = open(&cards());
+    let issues = |s: &mut Session| match slice(s, doc, Slice::Issues).1 {
+        SliceData::Issues { issues, hidden } => (issues, hidden),
+        other => panic!("unexpected {other:?}"),
+    };
+    let (before, hidden) = issues(&mut s);
+    assert_eq!(hidden, 0);
+    let code = before[0].code.as_str().to_owned();
+    assert_ne!(before[0].severity, Severity::Error);
+    let mut set = |s: &mut Session, value| {
+        let Response::Settings { settings } = s.handle(Request::GetSettings).unwrap() else {
+            panic!("no settings");
+        };
+        let mut changed = (*settings).clone();
+        changed.severity_overrides.insert(code.clone(), value);
+        s.handle(Request::SetSettings {
+            settings: Box::new(changed),
+        })
+        .unwrap();
+    };
+    set(&mut s, SeverityOverride::Error);
+    let (after, hidden) = issues(&mut s);
+    assert_eq!((after.len(), hidden), (before.len(), 0));
+    assert_eq!(after[0].code.as_str(), code);
+    assert_eq!(after[0].severity, Severity::Error);
+    set(&mut s, SeverityOverride::Off);
+    let (after, hidden) = issues(&mut s);
+    let of_code = before.iter().filter(|i| i.code.as_str() == code).count();
+    assert_eq!(hidden, of_code);
+    assert_eq!(after.len(), before.len() - of_code);
+    assert!(after.iter().all(|i| i.code.as_str() != code));
+}

@@ -8,8 +8,8 @@
 //! The function is pure: it returns the actions and the caller sends them. A call of a command
 //! that is not available runs nothing.
 
-use spork_geom::Side;
-use spork_model::job::ScaleMode;
+use spork_geom::{Length, Side};
+use spork_model::job::{BleedChoice, BleedMode, ScaleMode};
 use spork_model::{EntityPath, PropertyPath};
 use spork_session::defaults::LayoutKind;
 use spork_session::{
@@ -104,6 +104,9 @@ pub enum Effect {
     /// Show the page assignment of the layouts (`job.distribute_pages`): the inspector on its job
     /// tab with the section Layouts open, whatever tab it was on.
     DistributePages,
+    /// Show the Prüfungen panel of a document that was just checked (`job.check`): it announces
+    /// the summary once.
+    Check(DocId),
     /// Close the window; at the end of the program the app ends. (Asking about unsaved changes
     /// comes with saving, M8.)
     Quit,
@@ -169,7 +172,48 @@ pub struct LastStep {
 /// nothing to do on `selection` or lacks a valid argument.
 #[must_use]
 pub fn step_commands(call: &Invocation, selection: &[SelectionItem]) -> Option<Vec<Command>> {
-    let scale = match call.id.as_str() {
+    let (pointer, value) = if let Some(bleed) = bleed_of(call.id.as_str()) {
+        ("/adjust/bleed_source", serde_json::to_value(bleed).ok()?)
+    } else {
+        ("/adjust/scale", serde_json::to_value(scale_of(call)?).ok()?)
+    };
+    let commands: Vec<Command> = selection
+        .iter()
+        .filter_map(|item| match item {
+            SelectionItem::Page { id } => Some(Command::SetProperty {
+                path: PropertyPath {
+                    target: EntityPath::Page { id: *id },
+                    pointer: pointer.to_owned(),
+                },
+                value: value.clone(),
+            }),
+            _ => None,
+        })
+        .collect();
+    (!commands.is_empty()).then_some(commands)
+}
+
+/// The width of a bleed the commands `pages.bleed.*` generate.
+const GENERATED_BLEED_MM: f64 = 3.0;
+
+/// Where the bleed of the pages comes from after a command `pages.bleed.*`.
+fn bleed_of(id: &str) -> Option<BleedChoice> {
+    let generate = |mode| BleedChoice::Generate {
+        mode,
+        width: Length::mm(GENERATED_BLEED_MM),
+    };
+    Some(match id {
+        "pages.bleed.mirror" => generate(BleedMode::Mirror),
+        "pages.bleed.stretch" => generate(BleedMode::Stretch),
+        "pages.bleed.scale" => generate(BleedMode::Scale),
+        "pages.bleed.remove" => BleedChoice::None,
+        _ => return None,
+    })
+}
+
+/// How the pages are scaled after a command `pages.scale.*`.
+fn scale_of(call: &Invocation) -> Option<ScaleMode> {
+    Some(match call.id.as_str() {
         "pages.scale.none" => ScaleMode::None,
         "pages.scale.fit" => ScaleMode::Fit,
         "pages.scale.fill" => ScaleMode::Fill,
@@ -185,22 +229,7 @@ pub fn step_commands(call: &Invocation, selection: &[SelectionItem]) -> Option<V
             }
         }
         _ => return None,
-    };
-    let value = serde_json::to_value(scale).ok()?;
-    let commands: Vec<Command> = selection
-        .iter()
-        .filter_map(|item| match item {
-            SelectionItem::Page { id } => Some(Command::SetProperty {
-                path: PropertyPath {
-                    target: EntityPath::Page { id: *id },
-                    pointer: "/adjust/scale".to_owned(),
-                },
-                value: value.clone(),
-            }),
-            _ => None,
-        })
-        .collect();
-    (!commands.is_empty()).then_some(commands)
+    })
 }
 
 /// Why a call did nothing.
@@ -349,6 +378,11 @@ pub const IMPLEMENTED: &[&str] = &[
     "pages.scale.fill",
     "pages.scale.stretch",
     "pages.scale.percent",
+    "pages.bleed.mirror",
+    "pages.bleed.stretch",
+    "pages.bleed.scale",
+    "pages.bleed.remove",
+    "job.check",
     "job.new_layout.signature",
     "job.new_layout.step_repeat",
     "job.new_layout.cut_stack",
@@ -542,6 +576,14 @@ fn build(id: &str, call: &Invocation, ctx: &Ctx<'_>) -> Result<Vec<Action>, Refu
             doc()?;
             effect(Effect::DistributePages)
         }
+        // The session checks the job again; the Prüfungen panel shows and announces the result.
+        "job.check" => {
+            let doc = doc()?;
+            Ok(vec![
+                Action::request(Request::Validate { doc }),
+                Action::Effect(Effect::Check(doc)),
+            ])
+        }
         _ if change_of(id).is_some() => {
             effect(Effect::Canvas(change_of(id).ok_or(Refusal::Unknown)?))
         }
@@ -572,7 +614,7 @@ fn build(id: &str, call: &Invocation, ctx: &Ctx<'_>) -> Result<Vec<Action>, Refu
                 .ok_or(Refusal::Arguments("cmd-why-arguments"))?;
             Ok(settings(&|s| s.ruler_origin = origin))
         }
-        _ if id.starts_with("pages.scale.") => {
+        _ if id.starts_with("pages.scale.") || id.starts_with("pages.bleed.") => {
             let selection = ctx.view.map_or(&[][..], |v| v.selection.as_slice());
             let commands =
                 step_commands(call, selection).ok_or(Refusal::Arguments("cmd-why-arguments"))?;
@@ -1045,6 +1087,37 @@ mod tests {
         assert!(step_commands(&Invocation::new("pages.scale.fit"), &slots).is_none());
     }
 
+    /// `panels-core.md` 8.8 test 3: "Anschnitt erzeugen (spiegeln)" sets the bleed source of the
+    /// selected pages to a generated bleed.
+    #[test]
+    fn the_bleed_commands_set_the_bleed_source_of_the_selected_pages() {
+        let selection = pages(&[1, 2]).selection;
+        let source = |id: &str| {
+            let commands = step_commands(&Invocation::new(id), &selection)
+                .unwrap_or_else(|| panic!("{id} makes commands"));
+            assert_eq!(commands.len(), 2, "{id}: one per page");
+            let Command::SetProperty { path, value } = &commands[0] else {
+                panic!("{id}: not a property");
+            };
+            assert_eq!(path.pointer, "/adjust/bleed_source");
+            value.clone()
+        };
+        assert_eq!(
+            source("pages.bleed.mirror"),
+            serde_json::json!({"kind": "generate", "mode": "mirror", "width": "3mm"})
+        );
+        assert_eq!(
+            source("pages.bleed.stretch"),
+            serde_json::json!({"kind": "generate", "mode": "stretch", "width": "3mm"})
+        );
+        assert_eq!(
+            source("pages.bleed.remove"),
+            serde_json::json!({"kind": "none"})
+        );
+        let slots = vec![SelectionItem::Layout { id: LAYOUT }];
+        assert!(step_commands(&Invocation::new("pages.bleed.mirror"), &slots).is_none());
+    }
+
     #[test]
     fn selection_commands_follow_the_focus() {
         let (settings, view) = (Settings::default(), view());
@@ -1431,7 +1504,7 @@ mod tests {
         for spec in registry::all() {
             let facts = if spec.id == "sheet.slots.swap" {
                 &two
-            } else if spec.id.starts_with("pages.scale.") {
+            } else if spec.id.starts_with("pages.scale.") || spec.id.starts_with("pages.bleed.") {
                 &pages
             } else {
                 &facts

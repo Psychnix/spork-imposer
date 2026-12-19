@@ -183,7 +183,7 @@ pub fn table(store: &SliceStore) -> Table {
         .get(&Slice::Issues)
         .and_then(|entry| entry.data.as_ref())
     {
-        Some(SliceData::Issues { issues }) => issues,
+        Some(SliceData::Issues { issues, .. }) => issues,
         _ => &[],
     };
     let rows = sources
