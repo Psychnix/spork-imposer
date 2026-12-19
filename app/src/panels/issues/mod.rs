@@ -57,8 +57,6 @@ struct Local {
     quiet: bool,
     /// How many announcements the live region made (tests count them).
     announcements: u32,
-    /// The text of the last announcement.
-    announcement: Option<String>,
 }
 
 fn local_id(doc: DocId) -> Id {
@@ -241,23 +239,12 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
             // The list the panel asked for itself after a gone place: nothing to say.
         } else {
             local.announcements += 1;
-            local.announcement = Some(model::summary(model::counts(issues), env.texts));
         }
         local.ask = false;
     }
     local.fresh = fresh;
 
     header_lines(ui, env, doc, &mut local, issues, hidden, out);
-    if let Some(text) = &local.announcement {
-        let label = ui.label(
-            RichText::new(text.as_str())
-                .size(size::SM)
-                .color(env.t.text_secondary),
-        );
-        ctx.accesskit_node_builder(label.id, |node| {
-            node.set_live(egui::accesskit::Live::Polite);
-        });
-    }
     ui.separator();
 
     if issues.is_empty() {
@@ -325,25 +312,29 @@ fn header_lines(
     let texts = env.texts;
     let counts = model::counts(issues);
     ui.horizontal_wrapped(|ui| {
-        ui.label(RichText::new(model::summary(counts, texts)).strong());
+        // The summary is the live region: a screen reader says it when the list changes (8.7).
+        let summary = ui.label(RichText::new(model::summary(counts, texts)).strong());
+        ui.ctx().accesskit_node_builder(summary.id, |node| {
+            node.set_live(egui::accesskit::Live::Polite);
+        });
         if hidden > 0 {
             let link = ui.link(texts.fmt("panel-issues-hidden", &[("count", &hidden.to_string())]));
             if link.clicked() {
                 out.push(Out::Settings("checks"));
             }
         }
-        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-            frame::command_button(ui, env, "job.check", "panel-issues-check", out);
-            let mut before = env.state.settings.check_before_export;
-            if ui
-                .checkbox(&mut before, texts.get("panel-issues-check-before-export"))
-                .changed()
-            {
-                let mut settings = env.state.settings.clone();
-                settings.check_before_export = before;
-                out.push(Out::SetSettings(Box::new(settings)));
-            }
-        });
+    });
+    ui.horizontal_wrapped(|ui| {
+        frame::command_button(ui, env, "job.check", "panel-issues-check", out);
+        let mut before = env.state.settings.check_before_export;
+        if ui
+            .checkbox(&mut before, texts.get("panel-issues-check-before-export"))
+            .changed()
+        {
+            let mut settings = env.state.settings.clone();
+            settings.check_before_export = before;
+            out.push(Out::SetSettings(Box::new(settings)));
+        }
     });
     ui.horizontal_wrapped(|ui| {
         for (at, severity, count) in [
@@ -652,7 +643,7 @@ fn run_steps(ctx: &egui::Context, doc: DocId, steps: Vec<Step>, out: &mut Vec<Ou
     for step in steps {
         match step {
             Step::View(change) => {
-                out.push(Out::Request(Box::new(Request::UpdateView { doc, change })))
+                out.push(Out::Request(Box::new(Request::UpdateView { doc, change })));
             }
             Step::Locate(page) => out.push(Out::Locate(doc, page)),
             Step::Panel(panel) => out.push(panel_out(panel)),

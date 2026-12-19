@@ -1401,7 +1401,7 @@ fn the_findings_follow_the_severities_of_the_settings() {
     assert_eq!(hidden, 0);
     let code = before[0].code.as_str().to_owned();
     assert_ne!(before[0].severity, Severity::Error);
-    let mut set = |s: &mut Session, value| {
+    let set = |s: &mut Session, value| {
         let Response::Settings { settings } = s.handle(Request::GetSettings).unwrap() else {
             panic!("no settings");
         };
