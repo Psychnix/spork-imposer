@@ -125,7 +125,7 @@
 - **Eingabe:** Ein Auftrag mit mehreren Bögen, dessen Seite in einem Nutzen auf der Rückseite eines späteren Bogens eine Meldung auslöst (zum Beispiel ein Seitenformat, das nicht in den Nutzen passt).
 - **Erwartetes Ergebnis:** `Finding.location` nennt für Meldungen, die an einer Platzierung hängen, den Bogen und die Seite (`sheet`, `side`, `slot`), auf der die Platzierung liegt, nicht nur den ersten Bogen eines Formenblocks.
 - **Abnahmetest:** Ein Engine-Test mit einem Auftrag über mindestens vier Bögen, dessen Meldung auf der Rückseite von Bogen 3 liegt: `location` nennt Bogen 3, Rückseite und den Nutzen; ein Golden-Test mit den Feldern; das Schema ist neu erzeugt.
-- **Übergang bis dahin:** Die Aufnahme `issues` enthält die Warnung auf der Rückseite von Bogen 3 nicht; die Bogenleiste zeigt Meldungen auf den Bögen, die der Ausschnitt `issues` ortet (`large-500-sheets`: Bögen 3, 217 und 497).
+- **Übergang bis dahin:** Die Engine ortet Meldungen einer Form am ersten Bogen der Form. Die Aufnahme `issues` (seit M9f1) hat deshalb ein Buch mit Signaturen zu 16, 16 und 8 Seiten, dessen dritter Bogen eine eigene Form beginnt; ein Nutzen der Rückseite liegt im Greiferrand. So steht die Warnung auf der Rückseite von Bogen 3 (und auf Bogen 1). Die Bogenleiste zeigt Meldungen auf den Bögen, die der Ausschnitt `issues` ortet (`large-500-sheets`: Bögen 3, 217 und 497).
 
 ### E14 – Geschlossenes Format eines Falzprodukts aus der Engine (`panels-core.md` 5.3.2)
 - **Status:** offen

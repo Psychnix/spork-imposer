@@ -90,7 +90,7 @@ fn the_sources_of_the_booklet_are_listed_with_their_state_and_pages() {
 #[test]
 fn a_missing_source_shows_it_and_a_double_click_relinks_it() {
     let (mut h, probe) = on_pages(recording("issues"));
-    h.get_by_label("3 sources · 7 pages · 1 missing");
+    h.get_by_label("3 sources · 47 pages · 1 missing");
     let name = row("fehlt.pdf", "✗ missing", 2, "1 findings");
     let at = h.get_by_role_and_label(Role::Row, &name).rect().center();
     double_click(&mut h, at);
