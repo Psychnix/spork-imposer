@@ -1465,6 +1465,479 @@
     },
     {
       "request": {
+        "method": "list_assets",
+        "params": {
+          "kind": "paper"
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "assets",
+          "items": [
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.coated-135"
+              },
+              "layer": "user",
+              "name": "Mein Bilderdruck 135 g/m²",
+              "hidden": false,
+              "writable": true
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.coated-100"
+              },
+              "layer": "builtin",
+              "name": "Bilderdruck gestrichen 100 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.coated-115"
+              },
+              "layer": "builtin",
+              "name": "Bilderdruck gestrichen 115 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.coated-120"
+              },
+              "layer": "builtin",
+              "name": "Bilderdruck gestrichen 120 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.coated-135"
+              },
+              "layer": "builtin",
+              "name": "Bilderdruck gestrichen 135 g/m²",
+              "hidden": true,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.coated-150"
+              },
+              "layer": "builtin",
+              "name": "Bilderdruck gestrichen 150 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.coated-170"
+              },
+              "layer": "builtin",
+              "name": "Bilderdruck gestrichen 170 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.coated-200"
+              },
+              "layer": "builtin",
+              "name": "Bilderdruck gestrichen 200 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.coated-250"
+              },
+              "layer": "builtin",
+              "name": "Bilderdruck gestrichen 250 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.coated-300"
+              },
+              "layer": "builtin",
+              "name": "Bilderdruck gestrichen 300 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.coated-350"
+              },
+              "layer": "builtin",
+              "name": "Bilderdruck gestrichen 350 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.coated-80"
+              },
+              "layer": "builtin",
+              "name": "Bilderdruck gestrichen 80 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.coated-90"
+              },
+              "layer": "builtin",
+              "name": "Bilderdruck gestrichen 90 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.uncoated-100"
+              },
+              "layer": "builtin",
+              "name": "Naturpapier ungestrichen 100 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.uncoated-115"
+              },
+              "layer": "builtin",
+              "name": "Naturpapier ungestrichen 115 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.uncoated-120"
+              },
+              "layer": "builtin",
+              "name": "Naturpapier ungestrichen 120 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.uncoated-135"
+              },
+              "layer": "builtin",
+              "name": "Naturpapier ungestrichen 135 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.uncoated-150"
+              },
+              "layer": "builtin",
+              "name": "Naturpapier ungestrichen 150 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.uncoated-170"
+              },
+              "layer": "builtin",
+              "name": "Naturpapier ungestrichen 170 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.uncoated-200"
+              },
+              "layer": "builtin",
+              "name": "Naturpapier ungestrichen 200 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.uncoated-250"
+              },
+              "layer": "builtin",
+              "name": "Naturpapier ungestrichen 250 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.uncoated-300"
+              },
+              "layer": "builtin",
+              "name": "Naturpapier ungestrichen 300 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.uncoated-350"
+              },
+              "layer": "builtin",
+              "name": "Naturpapier ungestrichen 350 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.uncoated-80"
+              },
+              "layer": "builtin",
+              "name": "Naturpapier ungestrichen 80 g/m²",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "paper",
+                "id": "paper.uncoated-90"
+              },
+              "layer": "builtin",
+              "name": "Naturpapier ungestrichen 90 g/m²",
+              "hidden": false,
+              "writable": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "list_assets",
+        "params": {
+          "kind": "press"
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "assets",
+          "items": [
+            {
+              "reference": {
+                "kind": "press",
+                "id": "press.digital-33x48.3"
+              },
+              "layer": "builtin",
+              "name": "Digital 13 × 19 Zoll (33 × 48,3)",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "press",
+                "id": "press.digital-33x48.8"
+              },
+              "layer": "builtin",
+              "name": "Digital 33 × 48,8",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "press",
+                "id": "press.digital-33x70"
+              },
+              "layer": "builtin",
+              "name": "Digital 33 × 70",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "press",
+                "id": "press.digital-32x45"
+              },
+              "layer": "builtin",
+              "name": "Digital SRA3 32 × 45",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "press",
+                "id": "press.offset-50x70"
+              },
+              "layer": "builtin",
+              "name": "Offset 50 × 70",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "press",
+                "id": "press.offset-52x74"
+              },
+              "layer": "builtin",
+              "name": "Offset 52 × 74",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "press",
+                "id": "press.offset-52x74-perfector"
+              },
+              "layer": "builtin",
+              "name": "Offset 52 × 74 Schön- und Widerdruck (8 Werke)",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "press",
+                "id": "press.offset-64x90"
+              },
+              "layer": "builtin",
+              "name": "Offset 64 × 90",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "press",
+                "id": "press.offset-64x90-perfector"
+              },
+              "layer": "builtin",
+              "name": "Offset 64 × 90 Schön- und Widerdruck (8 Werke)",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "press",
+                "id": "press.offset-70x100"
+              },
+              "layer": "builtin",
+              "name": "Offset 70 × 100",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "press",
+                "id": "press.offset-70x100-perfector"
+              },
+              "layer": "builtin",
+              "name": "Offset 70 × 100 Schön- und Widerdruck (8 Werke)",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "press",
+                "id": "press.offset-72x102"
+              },
+              "layer": "builtin",
+              "name": "Offset 72 × 102",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "press",
+                "id": "press.offset-72x102-perfector"
+              },
+              "layer": "builtin",
+              "name": "Offset 72 × 102 Schön- und Widerdruck (8 Werke)",
+              "hidden": false,
+              "writable": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_asset",
+        "params": {
+          "reference": {
+            "kind": "press",
+            "id": "press.offset-50x70"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "asset",
+          "asset": {
+            "press": {
+              "id": "press.offset-50x70",
+              "name": "Offset 50 × 70",
+              "manufacturer": "generisch",
+              "kind": "offset",
+              "min_sheet": {
+                "w": "250mm",
+                "h": "350mm"
+              },
+              "max_sheet": {
+                "w": "500mm",
+                "h": "700mm"
+              },
+              "plate": {
+                "size": {
+                  "w": "560mm",
+                  "h": "720mm"
+                },
+                "sheet_offset": "35mm"
+              },
+              "gripper": "10mm",
+              "non_printable": {
+                "left": "0mm",
+                "right": "0mm",
+                "top": "3mm",
+                "bottom": "0mm"
+              },
+              "perfector": false,
+              "units": 4,
+              "ink_zones": {
+                "count": 16,
+                "width": "32mm"
+              },
+              "duplex_turn": "long_edge",
+              "costs": {
+                "setup_per_form": 45.0,
+                "per_plate": 18.0,
+                "per_impression": 0.01
+              },
+              "waste": {
+                "fixed": 100,
+                "percent": 2.0
+              }
+            }
+          },
+          "layer": "builtin"
+        }
+      }
+    },
+    {
+      "request": {
         "method": "delete_asset",
         "params": {
           "reference": {

@@ -45,6 +45,7 @@ history-clear-overrides = Handänderungen aufgehoben
 history-apply-suggestion = Vorschlag übernommen
 history-quickstart = Schnellstart: { $name }
 history-apply-template = Vorlage angewendet
+history-apply-asset = { $name } angewendet
 history-add-sources =
     { $count ->
         [one] 1 Quelle hinzugefügt

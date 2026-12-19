@@ -2064,6 +2064,24 @@ fn library() {
         query: Some("coated-135".into()),
         layer: None,
     });
+    // The whole lists the library panel asks for: the user copy of the paper hides the
+    // built-in one, which the list still holds; the press is read for applying it.
+    rig.ok(Request::ListAssets {
+        kind: AssetKind::Paper,
+        query: None,
+        layer: None,
+    });
+    rig.ok(Request::ListAssets {
+        kind: AssetKind::Press,
+        query: None,
+        layer: None,
+    });
+    rig.ok(Request::GetAsset {
+        reference: AssetRef::new(
+            AssetKind::Press,
+            AssetId::new("press.offset-50x70").expect("id"),
+        ),
+    });
     rig.fail(
         Request::DeleteAsset {
             reference: paper("paper.coated-135"),

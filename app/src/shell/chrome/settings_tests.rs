@@ -320,6 +320,12 @@ impl SessionClient for Tap {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(request.clone());
+        // A recording that holds a list or an asset of its own answers it (the library panel
+        // tests); else the presses and papers below stand in for the library.
+        let recorded = self.inner.recording().exchanges.iter().any(|e| {
+            e.request == request
+                && !matches!(&e.result, Ok(Response::Assets { items }) if items.is_empty())
+        });
         match request {
             Request::GetSettings => {
                 let id = self.id();
@@ -354,7 +360,7 @@ impl SessionClient for Tap {
             Request::ListAssets {
                 kind: AssetKind::Press,
                 ..
-            } => {
+            } if !recorded => {
                 let id = self.id();
                 self.push(Message::Response {
                     id,
@@ -366,7 +372,7 @@ impl SessionClient for Tap {
             }
             // A press or a paper of the built-in library, whole.
             Request::GetAsset { reference }
-                if matches!(reference.kind, AssetKind::Press | AssetKind::Paper) =>
+                if !recorded && matches!(reference.kind, AssetKind::Press | AssetKind::Paper) =>
             {
                 let id = self.id();
                 let result = spork_library::Library::builtin()

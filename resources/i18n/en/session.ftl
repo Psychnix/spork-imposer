@@ -45,6 +45,7 @@ history-clear-overrides = Reset overrides
 history-apply-suggestion = Applied suggestion
 history-quickstart = Quick start: { $name }
 history-apply-template = Applied template
+history-apply-asset = Applied { $name }
 history-add-sources =
     { $count ->
         [one] Added 1 source

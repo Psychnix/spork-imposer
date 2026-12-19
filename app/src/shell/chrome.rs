@@ -102,6 +102,8 @@ pub enum Out {
     LoadAssets(AssetKind),
     /// Ask the session for a fold scheme (`get_asset`).
     LoadFoldScheme(spork_model::AssetId),
+    /// Read, save or delete an asset of the library (the Bibliothek panel).
+    Library(LibraryOp),
     /// Add a layout of a kind to the active document, taking its pages from a part
     /// (the menu of the section Layouts of the inspector).
     NewLayout(
@@ -128,6 +130,31 @@ pub enum Out {
         keymap: Box<Keymap>,
         /// Whether it is kept in the file.
         file: bool,
+    },
+}
+
+/// What the Bibliothek panel asks of the library (`panels-core.md` 7.6).
+#[derive(Clone, Debug, PartialEq)]
+pub enum LibraryOp {
+    /// Ask for the asset (`get_asset`); the answer goes into the state.
+    Load(spork_model::AssetRef),
+    /// Save the asset into a layer (`save_asset`); `done` is the toast of a success.
+    Save {
+        /// The asset.
+        asset: Box<spork_model::Asset>,
+        /// The layer.
+        layer: spork_session::LibraryLayer,
+        /// What the toast says when it went through.
+        done: String,
+    },
+    /// Delete the asset from a layer (`delete_asset`); `done` is the toast of a success.
+    Delete {
+        /// The asset.
+        reference: spork_model::AssetRef,
+        /// The layer.
+        layer: spork_session::LibraryLayer,
+        /// What the toast says when it went through.
+        done: String,
     },
 }
 
@@ -265,6 +292,7 @@ fn waits_for_answer(item: &Out) -> bool {
             | Out::Request(_)
             | Out::Tracked(_)
             | Out::Chain(_)
+            | Out::Library(_)
             | Out::Task(_)
             | Out::NewDocument { .. }
             | Out::FinishQuickstart(_)
@@ -1133,6 +1161,9 @@ impl Shell {
                     let text = error_text(&self.texts, &error);
                     self.toasts.push(Kind::Error, text, None);
                 }
+                Notice::Info(text) => {
+                    self.toasts.push(Kind::Info, text, None);
+                }
             }
         }
     }
@@ -1332,6 +1363,7 @@ impl Shell {
                 }
             }
             Out::NewLayout(kind, chosen) => self.new_layout(kind, chosen),
+            Out::Library(op) => self.library_op(op),
             Out::LoadAssets(kind) => {
                 if self.connection.state_mut().want_assets(kind) {
                     self.connection.request(
@@ -2131,6 +2163,7 @@ fn draw(
 
 mod assets;
 mod files;
+mod library;
 mod new_layout;
 mod other_windows;
 pub use other_windows::Plan;
@@ -2158,6 +2191,8 @@ mod history_panel_tests;
 mod inspector_panel_tests;
 #[cfg(test)]
 mod issues_panel_tests;
+#[cfg(test)]
+mod library_panel_tests;
 #[cfg(test)]
 mod menu_tests;
 #[cfg(test)]

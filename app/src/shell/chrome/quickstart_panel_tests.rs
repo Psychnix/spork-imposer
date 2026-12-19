@@ -173,9 +173,17 @@ fn the_command_new_makes_an_empty_document_and_adds_nothing() {
 fn a_path_typed_on_the_start_page_makes_a_document_too() {
     let (mut h, probe) = no_document();
     probe.clear();
-    h.get_by_role(Role::TextInput).focus();
+    // The start workspace also shows the search field of the library: take the path field.
+    const HINT: &str = "Pfad einer PDF oder eines Bilds";
+    h.get_all_by_role(Role::TextInput)
+        .find(|n| n.accesskit_node().placeholder() == Some(HINT))
+        .expect("the path field")
+        .focus();
     h.run_steps(2);
-    h.get_by_role(Role::TextInput).type_text("/in/flyer.pdf");
+    h.get_all_by_role(Role::TextInput)
+        .find(|n| n.accesskit_node().placeholder() == Some(HINT))
+        .expect("the path field")
+        .type_text("/in/flyer.pdf");
     h.run_steps(3);
     click(&mut h, Role::Button, "Datei hinzufügen");
     h.run_steps(4);
