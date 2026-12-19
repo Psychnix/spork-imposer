@@ -298,6 +298,9 @@ pub struct Target {
     pub part: Option<PartId>,
     /// The selected product, when it is a folded product.
     pub folded: Option<ProductId>,
+    /// The selected product or the active layout is still loading: whether a fold scheme goes to
+    /// a folded product or a signature layout is not known yet.
+    pub unknown: bool,
     /// The mark sets of the job and the revision they were read at.
     pub mark_sets: Option<(Vec<AssetId>, u64)>,
 }
@@ -311,7 +314,8 @@ pub enum Plan {
     Nothing,
     /// The asset does not fit what is shown or selected: "Hier nicht anwendbar".
     NotHere,
-    /// The data the plan needs is not there yet (the list of mark sets of the job).
+    /// The data the plan needs is not there yet (the list of mark sets of the job, the selected
+    /// product or the active layout for a fold scheme).
     Waiting,
     /// A mark is placed by dragging it onto the sheet.
     DragOnly,
@@ -372,6 +376,8 @@ pub fn plan(asset: &Asset, target: &Target) -> Plan {
         Asset::FoldScheme(_) => {
             if let Some(product) = target.folded {
                 vec![set(EntityPath::Product { id: product }, "/kind/fold", id)]
+            } else if target.unknown {
+                return Plan::Waiting;
             } else if let (Some(layout), true) = (layout, target.signature) {
                 vec![set(layout, "/generator/scheme", id)]
             } else {

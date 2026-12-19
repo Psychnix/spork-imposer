@@ -653,10 +653,13 @@ fn target(env: &Env<'_>, doc: DocId) -> Target {
     };
     let view = env.state.view(doc);
     target.layout = view.and_then(|v| v.active_layout);
-    if let Some(layout) = target.layout
-        && let Some((_, SliceData::Layout { layout })) = data(&Slice::Layout { id: layout })
-    {
-        target.signature = matches!(layout.generator, Generator::Signature { .. });
+    if let Some(layout) = target.layout {
+        match data(&Slice::Layout { id: layout }) {
+            Some((_, SliceData::Layout { layout })) => {
+                target.signature = matches!(layout.generator, Generator::Signature { .. });
+            }
+            _ => target.unknown = true,
+        }
     }
     let selection = view.map(|v| v.selection.as_slice()).unwrap_or_default();
     target.part = selection.iter().find_map(|item| match item {
@@ -667,14 +670,17 @@ fn target(env: &Env<'_>, doc: DocId) -> Target {
         SelectionItem::Product { id } => Some(*id),
         _ => None,
     });
-    if let (Some(product), Some((_, SliceData::Products { products }))) =
-        (product, data(&Slice::Products))
-    {
-        target.folded = products
-            .iter()
-            .find(|p| p.id == product)
-            .filter(|p| matches!(p.kind, spork_model::job::ProductKind::Folded { .. }))
-            .map(|p| p.id);
+    if let Some(product) = product {
+        match data(&Slice::Products) {
+            Some((_, SliceData::Products { products })) => {
+                target.folded = products
+                    .iter()
+                    .find(|p| p.id == product)
+                    .filter(|p| matches!(p.kind, spork_model::job::ProductKind::Folded { .. }))
+                    .map(|p| p.id);
+            }
+            _ => target.unknown = true,
+        }
     }
     if let Some((revision, SliceData::Job { job })) = data(&Slice::Job) {
         target.mark_sets = Some((job.mark_sets.clone(), revision));

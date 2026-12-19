@@ -320,6 +320,28 @@ fn a_fold_scheme_fits_a_folded_product_or_a_signature_layout_only() {
     );
 }
 
+/// While the selected product or the active layout is still loading, a fold scheme waits: missing
+/// data is no answer to whether it goes to a folded product or a signature layout.
+#[test]
+fn a_fold_scheme_waits_while_its_target_is_still_loading() {
+    let scheme = builtin("folds", "fold.cross-16");
+    let loading = Target {
+        layout: Some(layout()),
+        signature: true,
+        unknown: true,
+        ..Target::default()
+    };
+    assert_eq!(plan(&scheme, &loading), Plan::Waiting);
+    let flat = Target {
+        signature: false,
+        ..loading.clone()
+    };
+    assert_eq!(plan(&scheme, &flat), Plan::Waiting);
+    // A press goes to the layout whatever it shows; it does not wait.
+    let press = builtin("presses", "press.offset-50x70");
+    assert!(matches!(plan(&press, &loading), Plan::Commands(_)));
+}
+
 #[test]
 fn a_mark_set_is_added_to_the_sets_of_the_job_once_naming_the_revision_read() {
     let set_ = builtin("marks", "markset.standard");
