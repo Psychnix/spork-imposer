@@ -3,7 +3,7 @@
 //! What the app knows of the session: open documents, view states, settings, slices and tasks
 //! (spec `shell.md` 13). Events and answers change it; panels only read it.
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use spork_model::marks::FoldScheme;
 use spork_model::{Asset, AssetId, AssetKind, AssetRef};
@@ -114,6 +114,9 @@ pub struct State {
     /// The steps of the quick start the session has answered, under the number the panel gave
     /// each, with the revision each was committed at (`None` for a step without one).
     pub committed: BTreeMap<u64, Option<u64>>,
+    /// The steps of the quick start the session refused or that were cancelled, under the
+    /// number the panel gave each.
+    pub failed_steps: BTreeSet<u64>,
     /// Documents whose job a template replaced since the shell last looked: their shared
     /// parameters name objects that are gone.
     pub replaced_jobs: Vec<DocId>,

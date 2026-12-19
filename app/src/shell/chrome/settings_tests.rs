@@ -591,6 +591,7 @@ impl SessionClient for Tap {
             | Request::Dispatch { .. }
             | Request::CommitTx { .. }
             | Request::CancelTx { .. }
+            | Request::ReplaceLast { .. }
             | Request::AssignPages { .. }
             | Request::SwapSlots { .. }
             | Request::UpdateView {

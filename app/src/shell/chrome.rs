@@ -1413,7 +1413,10 @@ impl Shell {
                     Ok(revision) => {
                         state.committed.insert(ticket, revision);
                     }
-                    Err(error) => state.report(error),
+                    Err(error) => {
+                        state.failed_steps.insert(ticket);
+                        state.report(error);
+                    }
                 }),
             Out::Window(edit) => {
                 if let Some(doc) = self.active {

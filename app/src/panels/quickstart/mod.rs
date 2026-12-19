@@ -233,7 +233,13 @@ fn document(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>, doc: DocId) {
         .find(|d| d.doc == doc)
         .map_or(0, |d| d.revision);
     let revision = suggestions::model::known_revision(listed, store);
-    follow_made(&mut local, store, &facts, &env.state.committed);
+    follow_made(
+        &mut local,
+        store,
+        &facts,
+        &env.state.committed,
+        &env.state.failed_steps,
+    );
     let keys = keys(ui);
     let area = ui.max_rect();
     egui::ScrollArea::vertical()
@@ -265,10 +271,23 @@ fn follow_made(
     store: &crate::session::SliceStore,
     facts: &Facts,
     committed: &std::collections::BTreeMap<u64, Option<u64>>,
+    failed: &std::collections::BTreeSet<u64>,
 ) {
     let Some(made) = local.made.as_mut() else {
         return;
     };
+    if !made.seen && failed.contains(&made.ticket) {
+        // The session refused the step: what was made before it stays (when the session still
+        // has it) and step 2 can be confirmed again.
+        local.made = made
+            .previous
+            .take()
+            .map(|previous| *previous)
+            .filter(|previous| model::product_of_part(store, previous.part).is_some());
+        local.step = Step::Product;
+        local.reached = Step::Product;
+        return;
+    }
     if made.revision.is_none() {
         made.revision = committed.get(&made.ticket).copied().flatten();
     }

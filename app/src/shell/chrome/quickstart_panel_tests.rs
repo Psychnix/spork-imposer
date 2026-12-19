@@ -562,6 +562,57 @@ fn the_third_step_waits_for_the_session_to_answer_the_step() {
     assert!(h.query_by_label("Making the product…").is_none());
 }
 
+/// `rec` with the parts of its products emptied: the pages of its files are unassigned.
+fn without_assigned_pages(mut rec: Recording) -> Recording {
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::Products { products },
+            ..
+        }) = &mut exchange.result
+        {
+            for product in products {
+                for part in &mut product.parts {
+                    part.pages.clear();
+                }
+            }
+        }
+    }
+    rec
+}
+
+#[test]
+fn a_step_the_session_refused_can_be_confirmed_again() {
+    let rec = analysed(recording("booklet-saddle-16"));
+    let (product, part, pages) = first_product(&rec);
+    let (mut h, probe) = on_start(without_assigned_pages(rec));
+    let ctx = h.ctx.clone();
+    let ticket = crate::panels::quickstart::seed_made(
+        &ctx,
+        DocId(1),
+        Card::Brochure,
+        product,
+        part,
+        pages,
+        (419.53, 595.28),
+        Vec::new(),
+    );
+    h.run_steps(8);
+    h.get_by_label("Making the product…");
+    h.state_mut()
+        .connection
+        .state_mut()
+        .failed_steps
+        .insert(ticket);
+    h.run_steps(8);
+    // Step 2 shows the choice again, and confirming it sends the step anew.
+    h.get_by_label("Step 2 of 3, Product, current");
+    assert!(h.query_by_label("Making the product…").is_none());
+    probe.clear();
+    click(&mut h, Role::Button, "Next");
+    h.run_steps(30);
+    assert!(!probe.requests().is_empty(), "the step is sent again");
+}
+
 #[test]
 fn back_in_the_third_step_shows_the_choice_again() {
     let (mut h, _, _) = made_brochure();
@@ -871,21 +922,9 @@ fn the_finished_size_follows_pages_imported_after_the_part_was_emptied() {
             _ => None,
         })
     };
-    let mut rec = analysed(recording("booklet-saddle-16"));
+    let rec = analysed(recording("booklet-saddle-16"));
     let (_, _, pages) = first_product(&rec);
-    for exchange in &mut rec.exchanges {
-        if let Ok(Response::Slice {
-            data: SliceData::Products { products },
-            ..
-        }) = &mut exchange.result
-        {
-            for product in products {
-                for part in &mut product.parts {
-                    part.pages.clear();
-                }
-            }
-        }
-    }
+    let rec = without_assigned_pages(rec);
     let made_anew = finished(made_anew_of(
         rec,
         None,
