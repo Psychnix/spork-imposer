@@ -609,3 +609,107 @@ fn the_question_before_a_deletion_holds_the_shortcuts_of_the_shell() {
     h.run_steps(4);
     assert_eq!(h.state().workspace(), "start");
 }
+
+/// The library of the recording with the user copy of `paper.coated-135` read in full (the
+/// recording asked for it before the copy was saved); with `saved`, saving it again goes through.
+fn with_own_copy(saved: bool) -> (Harness<'static, Shell>, Probe) {
+    let mut rec = recording_with_layout("library");
+    let Asset::Paper(mut own) = builtin("papers/paper.coated-135.json") else {
+        panic!("a paper");
+    };
+    own.name = "Mein Bilderdruck 135 g/m²".into();
+    let own = Asset::Paper(own);
+    let request = Request::GetAsset {
+        reference: own.asset_ref(),
+    };
+    rec.exchanges.retain(|e| e.request != request);
+    rec.exchanges.push(Exchange {
+        request,
+        result: Ok(Response::Asset {
+            asset: Box::new(own.clone()),
+            layer: LibraryLayer::User,
+        }),
+        events: Vec::new(),
+    });
+    if saved {
+        rec.exchanges.push(Exchange {
+            request: Request::SaveAsset {
+                asset: Box::new(own),
+                layer: LibraryLayer::User,
+            },
+            result: Ok(Response::AssetSaved {
+                path: "/library/user/papers/paper.coated-135.json".into(),
+            }),
+            events: Vec::new(),
+        });
+    }
+    let (mut h, probe) = on_library(rec);
+    tab(&mut h, "Papers");
+    choose(&mut h, OWN);
+    last_button(&mut h, "Edit");
+    (h, probe)
+}
+
+/// The last button named `name` ("Edit" is a menu of the menu bar too).
+fn last_button(h: &mut Harness<'static, Shell>, name: &str) {
+    h.get_all_by_role_and_label(Role::Button, name)
+        .last()
+        .expect("the button")
+        .click();
+    h.run_steps(8);
+}
+
+const EDITOR: &str = "Edit Mein Bilderdruck 135 g/m²";
+
+/// The text field of the editor that holds `value`.
+fn name_field<'h>(h: &'h Harness<'static, Shell>, value: &str) -> egui_kittest::Node<'h> {
+    h.get_all_by_role(Role::TextInput)
+        .find(|n| n.accesskit_node().value().as_deref() == Some(value))
+        .unwrap_or_else(|| panic!("no field holds {value}"))
+}
+
+/// A save the session refuses keeps the editor with what was typed, for another try (the
+/// session of the recording knows no save of a paper with this name).
+#[test]
+fn the_editor_stays_with_its_values_when_the_save_fails() {
+    let (mut h, probe) = with_own_copy(false);
+    h.get_by_label(EDITOR);
+    name_field(&h, "Mein Bilderdruck 135 g/m²").focus();
+    h.run_steps(2);
+    name_field(&h, "Mein Bilderdruck 135 g/m²").type_text(" neu");
+    h.run_steps(4);
+    probe.clear();
+    last_button(&mut h, "Save");
+    h.run_steps(6);
+    assert!(
+        probe
+            .requests()
+            .iter()
+            .any(|r| matches!(r, Request::SaveAsset { .. })),
+        "{:?}",
+        probe.requests()
+    );
+    h.get_by_label(EDITOR);
+    h.get_by_label_contains("Not saved");
+    name_field(&h, "Mein Bilderdruck 135 g/m² neu");
+}
+
+/// A save that went through closes the editor.
+#[test]
+fn the_editor_closes_once_the_save_went_through() {
+    let (mut h, _probe) = with_own_copy(true);
+    h.get_by_label(EDITOR);
+    last_button(&mut h, "Save");
+    h.run_steps(6);
+    assert!(
+        h.query_by_label(EDITOR).is_none(),
+        "the editor is still open"
+    );
+    assert!(
+        toast_texts(&h)
+            .iter()
+            .any(|t| t.contains("Saved Mein Bilderdruck 135 g/m²")),
+        "{:?}",
+        toast_texts(&h)
+    );
+}

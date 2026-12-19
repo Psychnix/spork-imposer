@@ -550,3 +550,4 @@ panel-library-delete-title = { $name } löschen?
 panel-library-delete-text = Das lässt sich nicht rückgängig machen.
 panel-library-editor-title = { $name } bearbeiten
 panel-library-editor-invalid = Die Werte passen nicht: { $reason }
+panel-library-not-saved = Nicht gespeichert; die Werte bleiben für einen neuen Versuch.

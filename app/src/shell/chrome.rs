@@ -149,6 +149,9 @@ pub enum LibraryOp {
         layer: spork_session::LibraryLayer,
         /// What the toast says when it went through.
         done: String,
+        /// The editor that waits for the answer: how it ended goes into the state under this
+        /// number ([`crate::session::State::save_outcome`]).
+        ticket: Option<u64>,
     },
     /// Delete the asset from a layer (`delete_asset`); `done` is the toast of a success.
     Delete {

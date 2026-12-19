@@ -550,3 +550,4 @@ panel-library-delete-title = Delete { $name }?
 panel-library-delete-text = This cannot be undone.
 panel-library-editor-title = Edit { $name }
 panel-library-editor-invalid = The values do not fit: { $reason }
+panel-library-not-saved = Not saved; the values stay for another try.

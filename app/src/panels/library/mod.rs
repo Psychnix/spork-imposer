@@ -55,6 +55,8 @@ struct Editor {
     drafts: Vec<(String, Draft)>,
     /// Why the last save was refused.
     error: Option<String>,
+    /// The save on its way: the editor stays until the session saved the asset.
+    saving: Option<u64>,
 }
 
 /// What the panel keeps between frames.
@@ -86,6 +88,8 @@ struct Local {
     confirm: Option<AssetInfo>,
     /// The question appeared in this frame: its first button takes the keyboard.
     confirm_fresh: bool,
+    /// The number of the last save of the editor.
+    ticket: u64,
 }
 
 impl Default for Local {
@@ -104,6 +108,7 @@ impl Default for Local {
             editor: None,
             confirm: None,
             confirm_fresh: false,
+            ticket: 0,
         }
     }
 }
@@ -712,6 +717,7 @@ fn duplicate(
         asset: Box::new(copy.clone()),
         layer: LibraryLayer::User,
         done: texts.fmt("panel-library-saved", &[("name", &name)]),
+        ticket: None,
     }));
     local.chosen = Some(AssetInfo {
         reference: copy.asset_ref(),
@@ -741,6 +747,7 @@ fn editor_of(asset: Asset, layer: LibraryLayer) -> Editor {
         layer,
         drafts,
         error: None,
+        saving: None,
     }
 }
 
@@ -901,6 +908,22 @@ fn editor(ui: &mut Ui, env: &Env<'_>, local: &mut Local, out: &mut Vec<Out>) {
     let Some(editor) = local.editor.as_mut() else {
         return;
     };
+    // A save on its way: the editor goes once the session saved the asset, and keeps what was
+    // typed when it did not.
+    if let Some(ticket) = editor.saving {
+        match env.state.save_outcome(ticket) {
+            Some(true) => {
+                local.editor = None;
+                return;
+            }
+            Some(false) => {
+                editor.saving = None;
+                editor.error = Some(texts.get("panel-library-not-saved"));
+            }
+            None => {}
+        }
+    }
+    let saving = editor.saving.is_some();
     let mut save = false;
     let mut close = false;
     egui::ScrollArea::vertical()
@@ -939,7 +962,9 @@ fn editor(ui: &mut Ui, env: &Env<'_>, local: &mut Local, out: &mut Vec<Out>) {
                 ui.colored_label(env.t.danger, error);
             }
             ui.horizontal(|ui| {
-                save = ui.button(texts.get("panel-library-save")).clicked();
+                save = ui
+                    .add_enabled(!saving, egui::Button::new(texts.get("panel-library-save")))
+                    .clicked();
                 close = ui.button(texts.get("panel-library-cancel")).clicked();
             });
         });
@@ -953,12 +978,15 @@ fn editor(ui: &mut Ui, env: &Env<'_>, local: &mut Local, out: &mut Vec<Out>) {
     match drafts_to_fields(&editor.drafts).and_then(|f| model::edited(&editor.base, &f)) {
         Ok(asset) => {
             let name = asset.name().to_owned();
+            local.ticket += 1;
             out.push(Out::Library(LibraryOp::Save {
                 asset: Box::new(asset),
                 layer: editor.layer,
                 done: texts.fmt("panel-library-saved", &[("name", &name)]),
+                ticket: Some(local.ticket),
             }));
-            local.editor = None;
+            editor.saving = Some(local.ticket);
+            editor.error = None;
         }
         Err(reason) => {
             editor.error = Some(texts.fmt("panel-library-editor-invalid", &[("reason", &reason)]));

@@ -3,7 +3,7 @@
 //! What the app knows of the session: open documents, view states, settings, slices and tasks
 //! (spec `shell.md` 13). Events and answers change it; panels only read it.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use spork_model::marks::FoldScheme;
 use spork_model::{Asset, AssetId, AssetKind, AssetRef};
@@ -54,6 +54,9 @@ pub struct State {
     pub asset_details: HashMap<AssetRef, Option<(Asset, LibraryLayer)>>,
     /// The assets that are on their way.
     pub(super) asset_details_requested: HashSet<AssetRef>,
+    /// How the saves of the library editor ended, by the number the editor gave them: `true`
+    /// when the session saved the asset.
+    pub library_saves: BTreeMap<u64, bool>,
     /// Background tasks.
     pub tasks: TaskStore,
     /// Failed requests waiting to become toasts.
@@ -171,6 +174,12 @@ impl State {
     pub fn set_asset(&mut self, reference: AssetRef, asset: Option<(Asset, LibraryLayer)>) {
         self.asset_details_requested.remove(&reference);
         self.asset_details.insert(reference, asset);
+    }
+
+    /// How the save `ticket` of the library editor ended; `None` while it is on its way.
+    #[must_use]
+    pub fn save_outcome(&self, ticket: u64) -> Option<bool> {
+        self.library_saves.get(&ticket).copied()
     }
 
     /// The library changed: the lists and assets are asked for again when they are looked at.

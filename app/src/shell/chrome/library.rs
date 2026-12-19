@@ -34,15 +34,29 @@ impl Shell {
                         },
                     );
             }
-            LibraryOp::Save { asset, layer, done } => {
+            LibraryOp::Save {
+                asset,
+                layer,
+                done,
+                ticket,
+            } => {
+                if let Some(ticket) = ticket {
+                    self.connection.state_mut().library_saves.remove(&ticket);
+                }
                 self.connection.request(
                     Request::SaveAsset { asset, layer },
-                    move |state, result| match result {
-                        Ok(_) => {
-                            state.forget_library();
-                            state.tell(done);
+                    move |state, result| {
+                        let ok = result.is_ok();
+                        if let Some(ticket) = ticket {
+                            state.library_saves.insert(ticket, ok);
                         }
-                        Err(error) => state.report(error),
+                        match result {
+                            Ok(_) => {
+                                state.forget_library();
+                                state.tell(done);
+                            }
+                            Err(error) => state.report(error),
+                        }
                     },
                 );
             }
