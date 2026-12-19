@@ -190,6 +190,39 @@ fn the_editor_changes_the_fields_it_shows_and_refuses_values_that_do_not_fit() {
     assert!(edited(&paper, &values).is_err());
 }
 
+/// Whole numbers go back as whole numbers: a press keeps its printing units (`u32`) when only
+/// its name changes, and a fractional count is refused.
+#[test]
+fn the_editor_keeps_whole_numbers_whole() {
+    let press = builtin("presses", "press.offset-50x70");
+    let mut values = fields(&press);
+    assert!(
+        values
+            .iter()
+            .any(|(key, field)| key == "units" && matches!(field, Field::Number(_))),
+        "{values:?}"
+    );
+    for (key, field) in &mut values {
+        if key == "name" {
+            *field = Field::Text("Meine Maschine".into());
+        }
+    }
+    let Asset::Press(changed) = edited(&press, &values).expect("a press") else {
+        panic!("a press");
+    };
+    let Asset::Press(original) = &press else {
+        panic!("a press");
+    };
+    assert_eq!(changed.name, "Meine Maschine");
+    assert_eq!(changed.units, original.units);
+    for (key, field) in &mut values {
+        if key == "units" {
+            *field = Field::Number(2.5);
+        }
+    }
+    assert!(edited(&press, &values).is_err());
+}
+
 #[test]
 fn a_press_sets_press_gripper_and_plate_of_the_active_layout() {
     let press = builtin("presses", "press.offset-50x70");

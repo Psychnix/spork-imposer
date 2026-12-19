@@ -263,13 +263,28 @@ pub fn edited(asset: &Asset, values: &[(String, Field)]) -> Result<Asset, String
     for (key, field) in values {
         let value = match field {
             Field::Text(text) => Value::String(text.clone()),
-            Field::Number(n) => json!(n),
+            Field::Number(n) => number(*n),
             Field::Switch(b) => Value::Bool(*b),
             Field::Fixed(_) => continue,
         };
         map.insert(key.clone(), value);
     }
     untagged(kind, map)
+}
+
+/// A number of the editor as JSON: a whole number as an integer, so that it fits a field of
+/// whole numbers (`units: u32`) as well as one of decimals; else the decimal.
+fn number(n: f64) -> Value {
+    /// Whole numbers up to here are exact in an `f64`.
+    const EXACT: f64 = 9_007_199_254_740_992.0;
+    if n.fract() == 0.0 && n.abs() <= EXACT {
+        // Exact: a whole number within ±2^53.
+        #[allow(clippy::cast_possible_truncation)]
+        let whole = n as i64;
+        json!(whole)
+    } else {
+        json!(n)
+    }
 }
 
 /// Where an asset is applied: the active layout and what is selected (7.4).
