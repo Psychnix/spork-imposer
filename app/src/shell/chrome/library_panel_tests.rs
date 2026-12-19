@@ -513,3 +513,99 @@ fn a_hidden_entry_is_never_read_from_the_entry_that_hides_it() {
     );
     h.get_by_label_contains("Hidden by the entry in the User layer");
 }
+
+/// A copy asked for while its asset is still on the way, then another tab: the copy does not
+/// follow with the ids of the other kind (it could take the id of an existing copy and overwrite
+/// it); it is dropped with the tab change.
+#[test]
+fn a_copy_that_waits_for_its_asset_is_dropped_when_the_tab_changes() {
+    let (mut h, probe) = library();
+    tab(&mut h, "Papers");
+    probe.hold_assets(true);
+    choose(&mut h, "Bilderdruck gestrichen 100 g/m², Paper, Built-in");
+    probe.clear();
+    button(&mut h, "Duplicate");
+    tab(&mut h, "Presses");
+    probe.hold_assets(false);
+    probe.answer_assets();
+    h.run_steps(10);
+    let saves: Vec<Request> = probe
+        .requests()
+        .into_iter()
+        .filter(|r| matches!(r, Request::SaveAsset { .. }))
+        .collect();
+    assert!(saves.is_empty(), "{saves:?}");
+}
+
+/// Presses the pointer on the row `name` and moves it away: whether a drag of an asset began.
+fn drags(h: &mut Harness<'static, Shell>, name: &str) -> bool {
+    let at = h
+        .get_by_role_and_label(Role::ListItem, name)
+        .rect()
+        .center();
+    h.event(Event::PointerMoved(at));
+    h.run_steps(2);
+    h.event(Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
+    h.run_steps(2);
+    for step in 1..=6 {
+        h.event(Event::PointerMoved(at + egui::vec2(8.0 * step as f32, 0.0)));
+        h.run_steps(1);
+    }
+    let dragging =
+        egui::DragAndDrop::has_payload_of_type::<spork_canvas::payload::DragPayload>(&h.ctx);
+    h.event(Event::PointerButton {
+        pos: at + egui::vec2(48.0, 0.0),
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    h.run_steps(4);
+    dragging
+}
+
+/// A hidden entry is not dragged onto the canvas either: the drop would apply the entry that
+/// hides it.
+#[test]
+fn a_hidden_entry_cannot_be_dragged() {
+    let (mut h, _probe) = library();
+    tab(&mut h, "Papers");
+    assert!(drags(
+        &mut h,
+        "Bilderdruck gestrichen 100 g/m², Paper, Built-in"
+    ));
+    assert!(!drags(&mut h, HIDDEN));
+}
+
+/// The question before a deletion is modal for the whole window: a shortcut of the shell (here
+/// the workspace "Start") does not run while it is open, and does once it is answered.
+/// Ctrl+Alt+1, the workspace "Start".
+const START: Modifiers = Modifiers {
+    alt: true,
+    ctrl: true,
+    shift: false,
+    mac_cmd: false,
+    command: true,
+};
+
+#[test]
+fn the_question_before_a_deletion_holds_the_shortcuts_of_the_shell() {
+    let (mut h, _probe) = library();
+    tab(&mut h, "Papers");
+    choose(&mut h, OWN);
+    button(&mut h, "Delete");
+    assert_eq!(h.state().workspace(), "impose");
+    press(&mut h, Key::Num1, START);
+    h.run_steps(4);
+    assert_eq!(h.state().workspace(), "impose", "the shortcut ran");
+    h.get_by_label("Cancel");
+    press(&mut h, Key::Escape, Modifiers::NONE);
+    h.run_steps(4);
+    press(&mut h, Key::Num1, START);
+    h.run_steps(4);
+    assert_eq!(h.state().workspace(), "start");
+}

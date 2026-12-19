@@ -43,6 +43,9 @@ struct Tap {
     stale: Arc<AtomicBool>,
     /// While set, a `dispatch` is refused with `stale`.
     stale_dispatch: Arc<AtomicBool>,
+    /// While set, `get_asset` is noted but not answered.
+    hold_assets: Arc<AtomicBool>,
+    held_assets: Arc<Mutex<Vec<(RequestId, AssetRef)>>>,
     /// When set, a task `suggest` is started and finishes at once with this result.
     suggest: Arc<Mutex<Option<serde_json::Value>>>,
     /// The document the session lists once `new` was asked for.
@@ -62,6 +65,8 @@ pub(super) struct Probe {
     queue: Arc<Mutex<VecDeque<Message>>>,
     stale: Arc<AtomicBool>,
     stale_dispatch: Arc<AtomicBool>,
+    hold_assets: Arc<AtomicBool>,
+    held_assets: Arc<Mutex<Vec<(RequestId, AssetRef)>>>,
     suggest: Arc<Mutex<Option<serde_json::Value>>>,
     fresh: Arc<Mutex<Option<spork_session::DocumentInfo>>>,
     files: Arc<Mutex<VecDeque<Result<Response, spork_session::RpcError>>>>,
@@ -207,6 +212,38 @@ impl Probe {
         self.hold.store(on, Ordering::SeqCst);
     }
 
+    /// While `on`, the session keeps the assets it is asked for (`get_asset`) to itself.
+    pub(super) fn hold_assets(&self, on: bool) {
+        self.hold_assets.store(on, Ordering::SeqCst);
+    }
+
+    /// The session answers the `get_asset` requests it held back, from the built-in library.
+    pub(super) fn answer_assets(&self) {
+        let held = std::mem::take(
+            &mut *self
+                .held_assets
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
+        );
+        let library = spork_library::Library::builtin();
+        let mut queue = self.queue.lock().unwrap_or_else(PoisonError::into_inner);
+        for (id, reference) in held {
+            let result = library
+                .get(&reference)
+                .cloned()
+                .map(|asset| Response::Asset {
+                    asset: Box::new(asset),
+                    layer: LibraryLayer::Builtin,
+                })
+                .ok_or_else(|| spork_session::RpcError {
+                    code: "no_such_asset".into(),
+                    message: reference.id.to_string(),
+                    holder: None,
+                });
+            queue.push_back(Message::Response { id, result });
+        }
+    }
+
     /// The session answers the oldest request it was holding back: the response and the event.
     fn answer_next(&self) {
         let held = self
@@ -241,6 +278,8 @@ impl Tap {
         let queue = Arc::new(Mutex::new(VecDeque::new()));
         let stale = Arc::new(AtomicBool::new(false));
         let stale_dispatch = Arc::new(AtomicBool::new(false));
+        let hold_assets = Arc::new(AtomicBool::new(false));
+        let held_assets = Arc::new(Mutex::new(Vec::new()));
         let suggest = Arc::new(Mutex::new(None));
         let fresh = Arc::new(Mutex::new(None));
         let made = Arc::new(AtomicBool::new(false));
@@ -251,6 +290,8 @@ impl Tap {
             fresh: Arc::clone(&fresh),
             stale: Arc::clone(&stale),
             stale_dispatch: Arc::clone(&stale_dispatch),
+            hold_assets: Arc::clone(&hold_assets),
+            held_assets: Arc::clone(&held_assets),
             log: Arc::clone(&log),
             settings: Arc::clone(&settings),
             hold: Arc::clone(&hold),
@@ -278,6 +319,8 @@ impl Tap {
             presses,
             stale,
             stale_dispatch,
+            hold_assets,
+            held_assets,
             suggest,
             fresh,
             made,
@@ -322,6 +365,16 @@ impl SessionClient for Tap {
             .push(request.clone());
         // A recording that holds a list or an asset of its own answers it (the library panel
         // tests); else the presses and papers below stand in for the library.
+        if let Request::GetAsset { reference } = &request
+            && self.hold_assets.load(Ordering::SeqCst)
+        {
+            let id = self.id();
+            self.held_assets
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push((id, reference.clone()));
+            return id;
+        }
         let recorded = self.inner.recording().exchanges.iter().any(|e| {
             e.request == request
                 && !matches!(&e.result, Ok(Response::Assets { items }) if items.is_empty())

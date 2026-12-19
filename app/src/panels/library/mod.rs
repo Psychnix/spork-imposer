@@ -178,13 +178,22 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     {
         local.chosen = None;
     }
+    // An action that waits for its asset belongs to its tab: another tab drops it (a copy would
+    // take its id from the entries of the other kind).
+    if local
+        .pending
+        .as_ref()
+        .is_some_and(|(_, item)| item.reference.kind != local.tab)
+    {
+        local.pending = None;
+    }
     if let Some(chosen) = &local.chosen {
         out.push(Out::Library(LibraryOp::Load(chosen.reference.clone())));
     }
     if let Some((_, item)) = &local.pending {
         out.push(Out::Library(LibraryOp::Load(item.reference.clone())));
     }
-    follow_pending(env, &items, &mut local, out);
+    follow_pending(env, &mut local, out);
 
     let wide = ui.available_width() >= SIDE_BY_SIDE;
     let loaded = env.state.assets_of(local.tab).is_some();
@@ -497,7 +506,8 @@ fn entry(
     if response.double_clicked() {
         asks.action = Some(Action::Apply);
     }
-    if response.drag_started() {
+    // A hidden entry is not dragged: its reference names the entry that hides it.
+    if response.drag_started() && !item.hidden {
         frame::start_drag(ui.ctx(), DragPayload::Asset(item.reference.clone()));
     }
     // Keyboard (7.7): arrows, Enter, F2, Ctrl+D, Delete, Ctrl+F.
@@ -568,7 +578,7 @@ fn start(action: Action, item: AssetInfo, local: &mut Local) {
 }
 
 /// Runs the action that waits, once its asset is there.
-fn follow_pending(env: &Env<'_>, items: &[AssetInfo], local: &mut Local, out: &mut Vec<Out>) {
+fn follow_pending(env: &Env<'_>, local: &mut Local, out: &mut Vec<Out>) {
     let Some((action, item)) = local.pending.clone() else {
         return;
     };
@@ -594,6 +604,10 @@ fn follow_pending(env: &Env<'_>, items: &[AssetInfo], local: &mut Local, out: &m
             }
         }
         Action::Duplicate => {
+            // The id of the copy is free among the entries of its kind: it waits for their list.
+            let Some(items) = env.state.assets_of(item.reference.kind) else {
+                return;
+            };
             local.pending = None;
             duplicate(env, &asset, items, local, out);
         }
@@ -984,6 +998,8 @@ fn confirm(
     let Some(item) = local.confirm.clone() else {
         return;
     };
+    // Modal for the whole window: the shell runs no command while it is open.
+    out.push(Out::Question);
     let t = env.t;
     let texts = env.texts;
     // A veil that takes the clicks, so nothing behind the question is operated.

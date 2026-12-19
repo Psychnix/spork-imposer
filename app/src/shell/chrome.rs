@@ -104,6 +104,9 @@ pub enum Out {
     LoadFoldScheme(spork_model::AssetId),
     /// Read, save or delete an asset of the library (the Bibliothek panel).
     Library(LibraryOp),
+    /// A panel shows a modal question in this frame (the deletion in the library): no command of
+    /// the shell runs, from a shortcut, a menu or the palette, until it is answered.
+    Question,
     /// Add a layout of a kind to the active document, taking its pages from a part
     /// (the menu of the section Layouts of the inspector).
     NewLayout(
@@ -517,6 +520,10 @@ pub struct Shell {
     /// Colours of the overlays.
     colours: Colours,
     custom_title: bool,
+    /// The window in which a panel shows a modal question ([`Out::Question`]).
+    question: Option<ViewportId>,
+    /// The question was drawn again since the window last began a frame.
+    question_seen: bool,
     /// The menu bar of the system is in use, and what it exchanges with the shell.
     native: NativeBar,
     /// Finished tasks the user has been told about.
@@ -587,6 +594,8 @@ impl Shell {
             thumbs: Thumbs::default(),
             colours: Colours::default(),
             custom_title: os != Os::Mac,
+            question: None,
+            question_seen: false,
             native: NativeBar::default(),
             told: HashSet::new(),
             settled: None,
@@ -770,6 +779,7 @@ impl Shell {
         self.settle_tool(&facts);
 
         let mut out = Vec::new();
+        self.settle_question(&ctx);
         self.shortcut(&ctx, &facts, &mut out);
         if ctx.input(|i| i.focused) {
             self.native.focus = None;
@@ -1174,10 +1184,19 @@ impl Shell {
         let claimed = take_claims(ctx);
         let all = take_claim_all(ctx);
         if !all
+            && self.question.is_none()
             && !self.palette_here(ctx)
             && let Some(call) = self.keymap.poll_except(ctx, facts.text_focus, &claimed)
         {
             out.push(Out::Run(call));
+        }
+    }
+
+    /// A window begins a frame: the modal question of a panel in it is over once the panel did
+    /// not draw it in the frame before.
+    fn settle_question(&mut self, ctx: &Context) {
+        if self.question == Some(ctx.viewport_id()) && !std::mem::take(&mut self.question_seen) {
+            self.question = None;
         }
     }
 
@@ -1285,6 +1304,10 @@ impl Shell {
             return;
         }
         match item {
+            Out::Question => {
+                self.question = Some(ctx.viewport_id());
+                self.question_seen = true;
+            }
             Out::Run(call) => self.run_with(ctx, &call, facts),
             Out::Request(request) => {
                 self.connection.send(*request);
@@ -1578,7 +1601,8 @@ impl Shell {
         // runs, with the keyboard or the mouse, until it is answered.
         // The same goes for a dialog of the system: it does not block the window, so the app
         // itself keeps what runs behind it from running.
-        if self.files.modal() {
+        // So is the question of a panel (the deletion in the library).
+        if self.files.modal() || self.question.is_some() {
             return;
         }
         let entries = self.workspaces.entries(&self.texts);
