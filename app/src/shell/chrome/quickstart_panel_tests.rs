@@ -729,7 +729,22 @@ fn made_anew_sized(
     pages: Option<Vec<spork_model::PageId>>,
     size_pt: Option<(f64, f64)>,
 ) -> Vec<Command> {
-    let (mut h, probe, _) = made_brochure();
+    made_anew_of(
+        analysed(recording("booklet-saddle-16")),
+        layout,
+        pages,
+        size_pt,
+    )
+}
+
+/// As [`made_anew_sized`], on `rec`.
+fn made_anew_of(
+    rec: Recording,
+    layout: Option<spork_model::LayoutId>,
+    pages: Option<Vec<spork_model::PageId>>,
+    size_pt: Option<(f64, f64)>,
+) -> Vec<Command> {
+    let (mut h, probe, _) = made_brochure_of(rec, None, Vec::new());
     crate::panels::quickstart::seed_made_layout(&h.ctx.clone(), DocId(1), layout, pages, size_pt);
     click(&mut h, Role::Button, "Back");
     probe.job_changed(
@@ -811,6 +826,42 @@ fn the_finished_size_follows_the_pages_left_after_a_file_was_removed() {
     let mut with_gone = vec![gone];
     with_gone.extend(pages.iter().copied());
     let made_anew = finished(made_anew_sized(None, Some(with_gone), Some((100.0, 100.0))));
+    let as_made = finished(made_anew_sized(None, Some(pages), None));
+    assert!(made_anew.is_some());
+    assert_eq!(made_anew, as_made);
+}
+
+#[test]
+fn the_finished_size_follows_pages_imported_after_the_part_was_emptied() {
+    // All pages of the step were removed from the part and other pages came in since: the size
+    // is the one of those pages, not the one the step was made with (here 100 × 100 pt).
+    let finished = |commands: Vec<Command>| {
+        commands.into_iter().find_map(|c| match c {
+            Command::AddProduct { product } => Some(product.finished_size),
+            _ => None,
+        })
+    };
+    let mut rec = analysed(recording("booklet-saddle-16"));
+    let (_, _, pages) = first_product(&rec);
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::Products { products },
+            ..
+        }) = &mut exchange.result
+        {
+            for product in products {
+                for part in &mut product.parts {
+                    part.pages.clear();
+                }
+            }
+        }
+    }
+    let made_anew = finished(made_anew_of(
+        rec,
+        None,
+        Some(Vec::new()),
+        Some((100.0, 100.0)),
+    ));
     let as_made = finished(made_anew_sized(None, Some(pages), None));
     assert!(made_anew.is_some());
     assert_eq!(made_anew, as_made);

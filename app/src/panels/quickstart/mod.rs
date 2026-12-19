@@ -379,15 +379,16 @@ fn choice_facts(local: &Local, facts: &Facts, store: &crate::session::SliceStore
                     .filter(|part| part.id == made.part)
                     .flat_map(|part| part.pages.iter().copied())
                     .collect();
-                // The size is the one of the first page left (the first file may be gone).
-                if let Some(size) = model::size_of_pages(store, &before.pages) {
-                    before.size_pt = Some(size);
-                }
             }
             for page in &facts.pages {
                 if !before.pages.contains(page) {
                     before.pages.push(*page);
                 }
+            }
+            // The size is the one of the first page of those (the first file may be gone, the
+            // pages may all be of files added since).
+            if let Some(size) = model::size_of_pages(store, &before.pages) {
+                before.size_pt = Some(size);
             }
             before.ready = facts.ready;
             before
