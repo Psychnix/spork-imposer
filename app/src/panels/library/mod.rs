@@ -78,8 +78,8 @@ struct Local {
     scroll: (f32, f32),
     /// The search field takes the keyboard in the next frame (`Ctrl+F`).
     focus_search: bool,
-    /// An action that waits for the asset.
-    pending: Option<(Action, AssetInfo)>,
+    /// An action that waits for the asset, with the document that was active when it started.
+    pending: Option<(Action, AssetInfo, Option<DocId>)>,
     /// A note about the last action ("Hier nicht anwendbar").
     note: Option<String>,
     /// The editor, when it is open.
@@ -188,14 +188,23 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     if local
         .pending
         .as_ref()
-        .is_some_and(|(_, item)| item.reference.kind != local.tab)
+        .is_some_and(|(_, item, _)| item.reference.kind != local.tab)
+    {
+        local.pending = None;
+    }
+    // An application belongs to the document it was asked for in: another active document drops
+    // it, so the asset never lands in a job that was not chosen.
+    if local
+        .pending
+        .as_ref()
+        .is_some_and(|(action, _, doc)| *action == Action::Apply && *doc != env.active)
     {
         local.pending = None;
     }
     if let Some(chosen) = &local.chosen {
         out.push(Out::Library(LibraryOp::Load(chosen.reference.clone())));
     }
-    if let Some((_, item)) = &local.pending {
+    if let Some((_, item, _)) = &local.pending {
         out.push(Out::Library(LibraryOp::Load(item.reference.clone())));
     }
     follow_pending(env, &mut local, out);
@@ -389,7 +398,7 @@ fn list(
     }
     if let Some(action) = asks.action {
         local.chosen = Some(item.clone());
-        start(action, item.clone(), local);
+        start(action, item.clone(), env.active, local);
     }
     if asks.delete && item.writable {
         local.chosen = Some(item.clone());
@@ -577,14 +586,14 @@ fn paint(ui: &mut Ui, galley: std::sync::Arc<egui::Galley>, colour: Color32) {
 }
 
 /// Starts an action: at once when the asset is there, else as soon as it arrives.
-fn start(action: Action, item: AssetInfo, local: &mut Local) {
+fn start(action: Action, item: AssetInfo, doc: Option<DocId>, local: &mut Local) {
     local.note = None;
-    local.pending = Some((action, item));
+    local.pending = Some((action, item, doc));
 }
 
 /// Runs the action that waits, once its asset is there.
 fn follow_pending(env: &Env<'_>, local: &mut Local, out: &mut Vec<Out>) {
-    let Some((action, item)) = local.pending.clone() else {
+    let Some((action, item, _)) = local.pending.clone() else {
         return;
     };
     let asset = match env.state.asset(&item.reference) {
@@ -782,7 +791,7 @@ fn details(ui: &mut Ui, env: &Env<'_>, local: &mut Local, out: &mut Vec<Out>) {
                     )
                     .clicked()
                 {
-                    start(Action::Apply, chosen.clone(), local);
+                    start(Action::Apply, chosen.clone(), env.active, local);
                 }
                 if ui
                     .add_enabled(
@@ -791,7 +800,7 @@ fn details(ui: &mut Ui, env: &Env<'_>, local: &mut Local, out: &mut Vec<Out>) {
                     )
                     .clicked()
                 {
-                    start(Action::Duplicate, chosen.clone(), local);
+                    start(Action::Duplicate, chosen.clone(), env.active, local);
                 }
                 if ui
                     .add_enabled(
@@ -800,7 +809,7 @@ fn details(ui: &mut Ui, env: &Env<'_>, local: &mut Local, out: &mut Vec<Out>) {
                     )
                     .clicked()
                 {
-                    start(Action::Edit, chosen.clone(), local);
+                    start(Action::Edit, chosen.clone(), env.active, local);
                 }
                 if ui
                     .add_enabled(
@@ -937,27 +946,31 @@ fn editor(ui: &mut Ui, env: &Env<'_>, local: &mut Local, out: &mut Vec<Out>) {
                 ))
                 .strong(),
             );
-            egui::Grid::new("library-editor-fields")
-                .num_columns(2)
-                .show(ui, |ui| {
-                    for (key, draft) in &mut editor.drafts {
-                        let label = ui.label(RichText::new(key.as_str()).size(size::SM));
-                        match draft {
-                            Draft::Text(text) | Draft::Number(text) => {
-                                ui.add(egui::TextEdit::singleline(text).desired_width(160.0))
-                                    .labelled_by(label.id);
+            // The fields hold still while the save is on its way: what goes into the save is what
+            // the editor shows, and nothing typed meanwhile is lost when it closes.
+            ui.add_enabled_ui(!saving, |ui| {
+                egui::Grid::new("library-editor-fields")
+                    .num_columns(2)
+                    .show(ui, |ui| {
+                        for (key, draft) in &mut editor.drafts {
+                            let label = ui.label(RichText::new(key.as_str()).size(size::SM));
+                            match draft {
+                                Draft::Text(text) | Draft::Number(text) => {
+                                    ui.add(egui::TextEdit::singleline(text).desired_width(160.0))
+                                        .labelled_by(label.id);
+                                }
+                                Draft::Switch(value) => {
+                                    ui.checkbox(value, "").labelled_by(label.id);
+                                }
+                                Draft::Fixed(text) => {
+                                    ui.label(RichText::new(text.as_str()).size(size::XS))
+                                        .labelled_by(label.id);
+                                }
                             }
-                            Draft::Switch(value) => {
-                                ui.checkbox(value, "").labelled_by(label.id);
-                            }
-                            Draft::Fixed(text) => {
-                                ui.label(RichText::new(text.as_str()).size(size::XS))
-                                    .labelled_by(label.id);
-                            }
+                            ui.end_row();
                         }
-                        ui.end_row();
-                    }
-                });
+                    });
+            });
             if let Some(error) = &editor.error {
                 ui.colored_label(env.t.danger, error);
             }

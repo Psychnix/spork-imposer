@@ -43,7 +43,7 @@ struct Tap {
     stale: Arc<AtomicBool>,
     /// While set, a `dispatch` is refused with `stale`.
     stale_dispatch: Arc<AtomicBool>,
-    /// While set, `get_asset` is noted but not answered.
+    /// While set, `get_asset` is noted but not answered, and `save_asset` is not answered at all.
     hold_assets: Arc<AtomicBool>,
     held_assets: Arc<Mutex<Vec<(RequestId, AssetRef)>>>,
     /// When set, a task `suggest` is started and finishes at once with this result.
@@ -212,7 +212,8 @@ impl Probe {
         self.hold.store(on, Ordering::SeqCst);
     }
 
-    /// While `on`, the session keeps the assets it is asked for (`get_asset`) to itself.
+    /// While `on`, the session keeps the assets it is asked for (`get_asset`) to itself and leaves
+    /// the saves of assets (`save_asset`) without an answer.
     pub(super) fn hold_assets(&self, on: bool) {
         self.hold_assets.store(on, Ordering::SeqCst);
     }
@@ -374,6 +375,9 @@ impl SessionClient for Tap {
                 .unwrap_or_else(PoisonError::into_inner)
                 .push((id, reference.clone()));
             return id;
+        }
+        if matches!(request, Request::SaveAsset { .. }) && self.hold_assets.load(Ordering::SeqCst) {
+            return self.id();
         }
         let recorded = self.inner.recording().exchanges.iter().any(|e| {
             e.request == request
@@ -647,8 +651,19 @@ pub(super) fn rig_in_workspace_without(
     id: &str,
     panels: &[PanelId],
 ) -> (Harness<'static, Shell>, Probe) {
-    let docs = vec![doc(1, Some("/jobs/booklet.spork"), false, false)];
-    let rec = with_lists(rec, &docs);
+    let docs = [doc(1, Some("/jobs/booklet.spork"), false, false)];
+    rig_in_workspace_on_docs(rec, id, panels, &docs)
+}
+
+/// The same as [`rig_in_workspace_without`] with these documents open, each in the workspace
+/// `id`; the first is active (the recording has its data).
+pub(super) fn rig_in_workspace_on_docs(
+    rec: Recording,
+    id: &str,
+    panels: &[PanelId],
+    docs: &[serde_json::Value],
+) -> (Harness<'static, Shell>, Probe) {
+    let rec = with_lists(rec, docs);
     let (tap, probe) = Tap::new(MockSession::new(rec), Settings::default());
     // The list of documents is known before the first frame, so that the shell keeps the
     // workspace it is given.
@@ -656,7 +671,9 @@ pub(super) fn rig_in_workspace_without(
     connection.bootstrap();
     connection.pump(Instant::now());
     let mut shell = Shell::new(connection, Texts::new(Lang::En), None, Os::Linux);
-    shell.workspace_of.insert(DocId(1), id.to_owned());
+    for n in 1..=docs.len() as u64 {
+        shell.workspace_of.insert(DocId(n), id.to_owned());
+    }
     shell.active = Some(DocId(1));
     if let Some(workspace) = shell.workspaces_mut().get_mut(id) {
         workspace.dock.retain_tabs(|panel| !panels.contains(panel));

@@ -14,14 +14,19 @@ use spork_session::{
 };
 use std::path::Path;
 
-use super::settings_tests::{Probe, rig_in_workspace_without};
-use super::tests::recording_with_layout;
+use super::settings_tests::{Probe, rig_in_workspace_on_docs};
+use super::tests::{doc, recording_with_layout};
 use super::*;
 use crate::panels::registry::PanelId;
 
 /// The shell of `rec` on the workspace "Impose" with the library in front of the right group.
 fn on_library(rec: Recording) -> (Harness<'static, Shell>, Probe) {
-    let (mut h, probe) = rig_in_workspace_without(rec, "impose", &[PanelId::Inspector]);
+    on_library_with(rec, &[doc(1, Some("/jobs/booklet.spork"), false, false)])
+}
+
+/// The same as [`on_library`] with these documents open, all on the workspace "Impose".
+fn on_library_with(rec: Recording, docs: &[Value]) -> (Harness<'static, Shell>, Probe) {
+    let (mut h, probe) = rig_in_workspace_on_docs(rec, "impose", &[PanelId::Inspector], docs);
     let ctx = h.ctx.clone();
     h.state_mut().run(
         &ctx,
@@ -537,6 +542,70 @@ fn a_copy_that_waits_for_its_asset_is_dropped_when_the_tab_changes() {
     assert!(saves.is_empty(), "{saves:?}");
 }
 
+/// Every word `"doc": 1` in `value` becomes `"doc": 2`; whether there was one.
+fn to_second_doc(value: &mut Value) -> bool {
+    match value {
+        Value::Object(map) => {
+            let mut found = false;
+            for (key, item) in map.iter_mut() {
+                if key == "doc" && item.as_u64() == Some(1) {
+                    *item = Value::from(2);
+                    found = true;
+                } else {
+                    found |= to_second_doc(item);
+                }
+            }
+            found
+        }
+        Value::Array(items) => items.iter_mut().fold(false, |f, i| to_second_doc(i) | f),
+        _ => false,
+    }
+}
+
+/// `rec` with what it answers for document 1 answered for document 2 too: two jobs alike.
+fn twice(mut rec: Recording) -> Recording {
+    let copies: Vec<Exchange> = rec
+        .exchanges
+        .iter()
+        .filter_map(|e| {
+            let mut value = serde_json::to_value(e).expect("an exchange");
+            to_second_doc(&mut value).then(|| serde_json::from_value(value).expect("an exchange"))
+        })
+        .collect();
+    rec.exchanges.extend(copies);
+    rec
+}
+
+/// An application asked for while its asset is still on the way belongs to the active document:
+/// another document taking its place drops it, and the asset arriving later lands in no job,
+/// neither in the other document nor in the first one once it is active again.
+#[test]
+fn an_application_that_waits_for_its_asset_is_dropped_when_the_document_changes() {
+    let rec = answering_apply(twice(recording_with_layout("library")), "Offset 50 × 70");
+    let docs = [
+        doc(1, Some("/jobs/booklet.spork"), false, false),
+        doc(2, Some("/jobs/flyer.spork"), false, false),
+    ];
+    let (mut h, probe) = on_library_with(rec, &docs);
+    probe.hold_assets(true);
+    choose(&mut h, PRESS);
+    probe.clear();
+    button(&mut h, "Apply");
+    h.state_mut().active = Some(DocId(2));
+    h.run_steps(4);
+    probe.hold_assets(false);
+    probe.answer_assets();
+    h.run_steps(6);
+    h.state_mut().active = Some(DocId(1));
+    h.run_steps(10);
+    let sent: Vec<Request> = probe
+        .requests()
+        .into_iter()
+        .filter(|r| matches!(r, Request::BeginTx { .. } | Request::Dispatch { .. }))
+        .collect();
+    assert!(sent.is_empty(), "{sent:?}");
+}
+
 /// Presses the pointer on the row `name` and moves it away: whether a drag of an asset began.
 fn drags(h: &mut Harness<'static, Shell>, name: &str) -> bool {
     let at = h
@@ -711,5 +780,26 @@ fn the_editor_closes_once_the_save_went_through() {
             .any(|t| t.contains("Saved Mein Bilderdruck 135 g/m²")),
         "{:?}",
         toast_texts(&h)
+    );
+}
+
+/// While the save is on its way the fields of the editor take no typing: the editor closes with
+/// the values that were saved, and nothing typed meanwhile is lost with it.
+#[test]
+fn the_fields_of_the_editor_hold_still_while_it_saves() {
+    let (mut h, probe) = with_own_copy(true);
+    h.get_by_label(EDITOR);
+    assert!(
+        !name_field(&h, "Mein Bilderdruck 135 g/m²")
+            .accesskit_node()
+            .is_disabled()
+    );
+    probe.hold_assets(true);
+    last_button(&mut h, "Save");
+    h.get_by_label(EDITOR);
+    assert!(
+        name_field(&h, "Mein Bilderdruck 135 g/m²")
+            .accesskit_node()
+            .is_disabled()
     );
 }
