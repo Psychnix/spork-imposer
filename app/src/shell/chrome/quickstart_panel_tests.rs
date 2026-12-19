@@ -662,6 +662,79 @@ fn undoing_a_replacement_makes_the_restored_product_the_one_of_the_quick_start_a
 }
 
 #[test]
+fn a_replacement_undone_and_redone_is_the_product_of_the_quick_start_again() {
+    let book_product = spork_model::ProductId::from(uuid::Uuid::from_u128(0x600c));
+    let book_part = PartId::from(uuid::Uuid::from_u128(0x600d));
+    let (mut h, probe, brochure) = made_brochure();
+    let ctx = h.ctx.clone();
+    crate::panels::quickstart::seed_replaced(&ctx, DocId(1), Card::Book, book_product, book_part);
+    // Undone: the brochure is back.
+    h.run_steps(8);
+    h.get_by_label("Step 2 of 3, Product, current");
+    // Redone: the session has the book in place of the brochure.
+    {
+        let state = h.state_mut().connection.state_mut();
+        let store = state.store(DocId(1));
+        let entry = store.get(&Slice::Products).expect("the products");
+        let revision = store.highest_revision();
+        let Some(SliceData::Products { mut products }) = entry.data.clone() else {
+            panic!("products");
+        };
+        for product in &mut products {
+            if product.id == brochure {
+                product.id = book_product;
+                for part in &mut product.parts {
+                    part.id = book_part;
+                }
+            }
+        }
+        store.apply(
+            &Slice::Products,
+            Ok((revision, SliceData::Products { products })),
+        );
+    }
+    h.run_steps(8);
+    // The book is the product of the quick start again: confirming it goes on to its
+    // suggestions without a new step.
+    probe.clear();
+    click(&mut h, Role::Button, "Next");
+    h.run_steps(30);
+    h.get_by_label("Step 3 of 3, Layout, current");
+    let steps: Vec<_> = probe
+        .requests()
+        .into_iter()
+        .filter(|r| {
+            matches!(
+                r,
+                Request::BeginTx { .. }
+                    | Request::Dispatch { .. }
+                    | Request::CommitTx { .. }
+                    | Request::ReplaceLast { .. }
+            )
+        })
+        .collect();
+    assert!(steps.is_empty(), "{steps:?}");
+}
+
+#[test]
+fn step_3_is_reached_through_step_2_again_once_there_are_pages_the_product_lacks() {
+    // The brochure was made from four of the pages; the others are there to take now.
+    let (mut h, _, _) = made_brochure_of(
+        analysed(recording("booklet-saddle-16")),
+        Some(4),
+        Vec::new(),
+    );
+    click(
+        &mut h,
+        Role::ListItem,
+        "Step 1 of 3, Source, reached, click to show",
+    );
+    h.get_by_label("Step 1 of 3, Source, current");
+    h.get_by_label("Step 3 of 3, Layout, not current");
+    h.get_by_label("Step 2 of 3, Product, reached, click to show");
+}
+
+#[test]
 fn a_step_committed_and_undone_before_the_quick_start_looked_can_be_made_again() {
     let gone = PartId::from(uuid::Uuid::from_u128(0x6a7e));
     let rec = analysed(recording("booklet-saddle-16"));

@@ -247,7 +247,8 @@ fn document(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>, doc: DocId) {
         .id_salt(("quickstart-scroll", doc.0))
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            steps(ui, env, &mut local);
+            let layout_open = layout_current(&local, &facts, store);
+            steps(ui, env, &mut local, layout_open);
             ui.add_space(space::S3);
             match local.step {
                 Step::Source => step_source(ui, env, out, doc, &mut local, &facts, area, keys),
@@ -307,12 +308,18 @@ fn follow_made(
         }
     } else if made.seen && facts.ready {
         // The step is undone: when that brought back what the quick start made before it, that
-        // is the product of the quick start again, else there is none.
-        local.made = made
+        // is the product of the quick start again, else there is none. The step stays its
+        // `previous`, so a redo makes it the product of the quick start again.
+        let mut step = local.made.take().expect("the product made");
+        local.made = step
             .previous
             .take()
             .map(|previous| *previous)
-            .filter(|previous| model::product_of_part(store, previous.part).is_some());
+            .filter(|previous| model::product_of_part(store, previous.part).is_some())
+            .map(|mut previous| {
+                previous.previous = Some(Box::new(step));
+                previous
+            });
         if let Some(previous) = &local.made {
             local.card = Some(previous.card);
         }
@@ -321,6 +328,27 @@ fn follow_made(
         }
         local.reached = local.step;
     }
+}
+
+/// Whether step 3 shows what step 2 would make now: a product made (or on its way) from the card
+/// chosen, from the pages there are now and with its layout still there. Pages imported since,
+/// another card or a removed layout make step 2 the way to step 3 again.
+fn layout_current(local: &Local, facts: &Facts, store: &crate::session::SliceStore) -> bool {
+    let Some(made) = &local.made else {
+        return false;
+    };
+    if !made.seen {
+        return true;
+    }
+    local.card.is_none_or(|card| card == made.card)
+        && choice_facts(local, facts, store).pages == made.before.pages
+        && layout_kept(store, made)
+}
+
+/// Whether the layout `made` made (if any) is still there.
+fn layout_kept(store: &crate::session::SliceStore, made: &Made) -> bool {
+    made.layout
+        .is_none_or(|id| model::has_layout(store, id) != Some(false))
 }
 
 /// `Ctrl+Enter` and `Alt+←`, unless a text field has the keyboard.
@@ -336,7 +364,7 @@ fn keys(ui: &mut Ui) -> Keys {
 
 /// "1 Source · 2 Product · 3 Layout"; the current one is marked, the ones reached before can be
 /// clicked to show them again.
-fn steps(ui: &mut Ui, env: &Env<'_>, local: &mut Local) {
+fn steps(ui: &mut Ui, env: &Env<'_>, local: &mut Local, layout_open: bool) {
     let current = local.step;
     let mut go = None;
     ui.horizontal(|ui| {
@@ -352,9 +380,8 @@ fn steps(ui: &mut Ui, env: &Env<'_>, local: &mut Local) {
                 &[("number", &number), ("name", &env.texts.get(key))],
             );
             let here = step == current;
-            // Step 3 needs what step 2 made.
-            let reachable =
-                !here && step <= local.reached && (step != Step::Layout || local.made.is_some());
+            // Step 3 needs what step 2 made, made from the choice as it is now.
+            let reachable = !here && step <= local.reached && (step != Step::Layout || layout_open);
             let color = if here {
                 env.t.text_primary
             } else if reachable {
@@ -795,14 +822,9 @@ fn make(
         None => None,
     };
     // A layout the card made and that was removed since (in the inspector) is made again.
-    let layout_kept = |old: &Made| {
-        old.layout
-            .is_none_or(|id| model::has_layout(store, id) != Some(false))
-    };
-    if let Some(old) = old
-        .as_ref()
-        .filter(|old| old.card == card && old.before.pages == facts.pages && layout_kept(old))
-    {
+    if let Some(old) = old.as_ref().filter(|old| {
+        old.card == card && old.before.pages == facts.pages && layout_kept(store, old)
+    }) {
         // The same card for the same pages again: what it made stays.
         local.made = Some(old.clone());
         local.step = Step::Layout;
