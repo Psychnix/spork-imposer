@@ -111,9 +111,9 @@ pub struct State {
     pub(super) templates_requested: bool,
     /// How the actions of the template gallery and of the page "Vorlage speichern" went.
     pub template_runs: BTreeMap<u64, TemplateRun>,
-    /// The revisions steps of the quick start were committed at, under the number the panel
-    /// gave each.
-    pub committed: BTreeMap<u64, u64>,
+    /// The steps of the quick start the session has answered, under the number the panel gave
+    /// each, with the revision each was committed at (`None` for a step without one).
+    pub committed: BTreeMap<u64, Option<u64>>,
     /// Documents whose job a template replaced since the shell last looked: their shared
     /// parameters name objects that are gone.
     pub replaced_jobs: Vec<DocId>,

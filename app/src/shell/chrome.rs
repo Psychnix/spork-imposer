@@ -1410,10 +1410,9 @@ impl Shell {
                 .connection
                 .state_mut()
                 .transact(doc, requests, move |state, result| match result {
-                    Ok(Some(revision)) => {
+                    Ok(revision) => {
                         state.committed.insert(ticket, revision);
                     }
-                    Ok(None) => {}
                     Err(error) => state.report(error),
                 }),
             Out::Window(edit) => {

@@ -257,22 +257,25 @@ fn document(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>, doc: DocId) {
 /// What the session says about the product step 2 made. The revision the session committed the
 /// step at is kept: while the document stays at it, the step is the newest one of the history.
 /// When the product goes away later (undo), the quick start forgets it and step 3 shows the
-/// choice again. Until the session has the product its transaction is on its way.
+/// choice again. Until the session has answered the transaction and has the product, the
+/// transaction is on its way (the products slice can show the part while the rest of the step,
+/// such as its layout, is still to come).
 fn follow_made(
     local: &mut Local,
     store: &crate::session::SliceStore,
     facts: &Facts,
-    committed: &std::collections::BTreeMap<u64, u64>,
+    committed: &std::collections::BTreeMap<u64, Option<u64>>,
 ) {
     let Some(made) = local.made.as_mut() else {
         return;
     };
     if made.revision.is_none() {
-        made.revision = committed.get(&made.ticket).copied();
+        made.revision = committed.get(&made.ticket).copied().flatten();
     }
+    let answered = committed.contains_key(&made.ticket);
     let present = model::product_of_part(store, made.part).is_some();
     if present {
-        if !made.seen {
+        if !made.seen && answered {
             made.seen = true;
             made.previous = None;
         }
@@ -1026,7 +1029,8 @@ pub(crate) fn seed_layout_step(ctx: &egui::Context, doc: DocId, card: Card, part
             part,
             layout: None,
             trim: None,
-            seen: false,
+            // A step the session has answered.
+            seen: true,
             ticket: 0,
             revision: None,
             before: Facts::default(),

@@ -526,10 +526,40 @@ fn made_brochure_at(
         .connection
         .state_mut()
         .committed
-        .insert(ticket, revision);
+        .insert(ticket, Some(revision));
     h.run_steps(8);
     h.get_by_label("Step 3 of 3, Layout, current");
     (h, probe, product)
+}
+
+#[test]
+fn the_third_step_waits_for_the_session_to_answer_the_step() {
+    // The products slice shows the part while the rest of the step is still on its way: step 3
+    // waits until the session answered the transaction.
+    let rec = analysed(recording("booklet-saddle-16"));
+    let (product, part, pages) = first_product(&rec);
+    let (mut h, _) = on_start(rec);
+    let ctx = h.ctx.clone();
+    let ticket = crate::panels::quickstart::seed_made(
+        &ctx,
+        DocId(1),
+        Card::Brochure,
+        product,
+        part,
+        pages,
+        (419.53, 595.28),
+        Vec::new(),
+    );
+    h.run_steps(8);
+    h.get_by_label("Making the product…");
+    let revision = known_revision(&h);
+    h.state_mut()
+        .connection
+        .state_mut()
+        .committed
+        .insert(ticket, Some(revision));
+    h.run_steps(8);
+    assert!(h.query_by_label("Making the product…").is_none());
 }
 
 #[test]
