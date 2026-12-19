@@ -524,6 +524,7 @@ panel-library-favourites = Favoriten
 panel-library-favourite = Favorit
 panel-library-favourite-of = Favorit: { $name }
 panel-library-hidden = verdeckt
+panel-library-hidden-by = Verdeckt vom Eintrag der Ebene { $layer }; seine eigenen Werte sind hier nicht lesbar.
 panel-library-import = Importieren …
 panel-library-export = Exportieren …
 panel-library-apply = Anwenden

@@ -123,7 +123,7 @@ fn the_entries_come_in_the_order_of_the_session_with_the_hidden_built_in_one() {
 fn a_copy_of_a_built_in_paper_goes_into_the_user_layer_with_its_own_id() {
     let (mut h, probe) = library();
     tab(&mut h, "Papers");
-    choose(&mut h, HIDDEN);
+    choose(&mut h, "Bilderdruck gestrichen 100 g/m², Paper, Built-in");
     probe.clear();
     button(&mut h, "Duplicate");
     let saved: Vec<(Asset, LibraryLayer)> = probe
@@ -142,12 +142,12 @@ fn a_copy_of_a_built_in_paper_goes_into_the_user_layer_with_its_own_id() {
         asset.asset_ref(),
         AssetRef::new(
             AssetKind::Paper,
-            AssetId::new("paper.coated-135-kopie").expect("id")
+            AssetId::new("paper.coated-100-kopie").expect("id")
         )
     );
-    assert_eq!(asset.name(), "Bilderdruck gestrichen 135 g/m² (copy)");
+    assert_eq!(asset.name(), "Bilderdruck gestrichen 100 g/m² (copy)");
     // The copy opens in the editor.
-    h.get_by_label("Edit Bilderdruck gestrichen 135 g/m² (copy)");
+    h.get_by_label("Edit Bilderdruck gestrichen 100 g/m² (copy)");
 }
 
 #[test]
@@ -428,4 +428,88 @@ fn the_arrow_keys_walk_past_the_visible_part_of_a_long_list() {
         h.get_by_role_and_label(Role::ListItem, name).is_focused(),
         "the chosen row has the focus"
     );
+}
+
+/// A writable team entry hidden by the user copy of the same id: the session gives the user copy
+/// for its id, so nothing of that copy is shown, applied, copied or saved as the team entry.
+#[test]
+fn a_hidden_entry_is_never_read_from_the_entry_that_hides_it() {
+    let mut rec = recording_with_layout("library");
+    let reference = AssetRef::new(
+        AssetKind::Paper,
+        AssetId::new("paper.coated-135").expect("id"),
+    );
+    for exchange in &mut rec.exchanges {
+        if let (
+            Request::ListAssets {
+                kind: AssetKind::Paper,
+                ..
+            },
+            Ok(Response::Assets { items }),
+        ) = (&exchange.request, &mut exchange.result)
+        {
+            for item in items.iter_mut().filter(|i| i.hidden) {
+                item.layer = LibraryLayer::Team(0);
+                item.writable = true;
+            }
+        }
+    }
+    let Asset::Paper(mut own) = builtin("papers/paper.coated-135.json") else {
+        panic!("a paper");
+    };
+    own.name = "Mein Bilderdruck 135 g/m²".into();
+    // The session gives the user copy for the id (the recording may hold that question already).
+    let request = Request::GetAsset { reference };
+    rec.exchanges.retain(|e| e.request != request);
+    rec.exchanges.push(Exchange {
+        request,
+        result: Ok(Response::Asset {
+            asset: Box::new(Asset::Paper(own)),
+            layer: LibraryLayer::User,
+        }),
+        events: Vec::new(),
+    });
+    let (mut h, probe) = on_library(answering_apply(rec, "Bilderdruck gestrichen 135 g/m²"));
+    tab(&mut h, "Papers");
+    let hidden = "Bilderdruck gestrichen 135 g/m², Paper, Team 1, hidden";
+    assert!(entries(&h, "Paper").iter().any(|n| n == hidden));
+    choose(&mut h, hidden);
+    probe.clear();
+    for name in ["Apply", "Duplicate", "Edit"] {
+        assert!(
+            // The last one: "Edit" is a menu of the menu bar too.
+            h.get_all_by_role_and_label(Role::Button, name)
+                .last()
+                .expect("the button")
+                .accesskit_node()
+                .is_disabled(),
+            "{name} is offered for a hidden entry"
+        );
+    }
+    // The keys ask anyway: Enter, F2 and Ctrl+D do nothing but say why.
+    for (key, modifiers) in [
+        (Key::Enter, Modifiers::NONE),
+        (Key::F2, Modifiers::NONE),
+        (Key::D, Modifiers::COMMAND),
+    ] {
+        press(&mut h, key, modifiers);
+    }
+    let writes: Vec<Request> = probe
+        .requests()
+        .into_iter()
+        .filter(|r| {
+            matches!(
+                r,
+                Request::SaveAsset { .. } | Request::BeginTx { .. } | Request::Dispatch { .. }
+            )
+        })
+        .collect();
+    assert!(writes.is_empty(), "{writes:?}");
+    assert!(
+        h.query_by_label_contains("Edit Mein Bilderdruck").is_none()
+            && h.query_by_label_contains("Edit Bilderdruck gestrichen 135")
+                .is_none(),
+        "an editor opened"
+    );
+    h.get_by_label_contains("Hidden by the entry in the User layer");
 }

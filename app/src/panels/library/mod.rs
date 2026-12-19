@@ -578,6 +578,13 @@ fn follow_pending(env: &Env<'_>, items: &[AssetInfo], local: &mut Local, out: &m
             local.pending = None;
             return;
         }
+        // The session gives the highest layer for an id: the asset of another entry, whose values
+        // are neither applied, copied nor saved as those of this one.
+        Some(Some((_, layer))) if *layer != item.layer => {
+            local.pending = None;
+            local.note = Some(hidden_by(env, *layer));
+            return;
+        }
         Some(Some((asset, _))) => asset.clone(),
     };
     match action {
@@ -597,6 +604,14 @@ fn follow_pending(env: &Env<'_>, items: &[AssetInfo], local: &mut Local, out: &m
             }
         }
     }
+}
+
+/// Why a hidden entry shows nothing: the entry of `layer` hides it.
+fn hidden_by(env: &Env<'_>, layer: LibraryLayer) -> String {
+    env.texts.fmt(
+        "panel-library-hidden-by",
+        &[("layer", &layer_text(env, layer))],
+    )
 }
 
 /// Where the asset goes: the active layout and what is selected.
@@ -736,7 +751,9 @@ fn details(ui: &mut Ui, env: &Env<'_>, local: &mut Local, out: &mut Vec<Out>) {
                 ui.colored_label(env.t.warning, text);
             }
             ui.horizontal_wrapped(|ui| {
-                let can_apply = env.active.is_some() && frame::writable(env);
+                // A hidden entry: the session reads only the entry that hides it.
+                let readable = !chosen.hidden;
+                let can_apply = readable && env.active.is_some() && frame::writable(env);
                 if ui
                     .add_enabled(
                         can_apply,
@@ -746,12 +763,18 @@ fn details(ui: &mut Ui, env: &Env<'_>, local: &mut Local, out: &mut Vec<Out>) {
                 {
                     start(Action::Apply, chosen.clone(), local);
                 }
-                if ui.button(texts.get("panel-library-duplicate")).clicked() {
+                if ui
+                    .add_enabled(
+                        readable,
+                        egui::Button::new(texts.get("panel-library-duplicate")),
+                    )
+                    .clicked()
+                {
                     start(Action::Duplicate, chosen.clone(), local);
                 }
                 if ui
                     .add_enabled(
-                        chosen.writable,
+                        readable && chosen.writable,
                         egui::Button::new(texts.get("panel-library-edit")),
                     )
                     .clicked()
@@ -777,6 +800,11 @@ fn details(ui: &mut Ui, env: &Env<'_>, local: &mut Local, out: &mut Vec<Out>) {
                     ui.colored_label(env.t.text_secondary, texts.get("panel-library-loading"));
                 }
                 Some(None) => {}
+                Some(Some((_, layer))) if *layer != chosen.layer => {
+                    if local.note.is_none() {
+                        ui.colored_label(env.t.text_secondary, hidden_by(env, *layer));
+                    }
+                }
                 Some(Some((asset, _))) => {
                     picture(ui, env, asset);
                     values(ui, env, asset);
