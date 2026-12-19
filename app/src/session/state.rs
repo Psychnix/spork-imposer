@@ -8,8 +8,8 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use spork_model::marks::FoldScheme;
 use spork_model::{Asset, AssetId, AssetKind, AssetRef};
 use spork_session::{
-    AssetInfo, DocId, DocumentInfo, Event, LibraryLayer, Request, RpcError, Settings, TaskSpec,
-    ViewState,
+    AssetInfo, DocId, DocumentInfo, Event, LibraryLayer, Request, RpcError, Settings, TaskId,
+    TaskSpec, TemplateInfo, ViewState,
 };
 
 use super::store::SliceStore;
@@ -22,6 +22,19 @@ pub enum Notice {
     Error(RpcError),
     /// Something went through; the text is in the language of the interface already.
     Info(String),
+}
+
+/// How an action of the template gallery or of the page "Vorlage speichern" went
+/// (`panels-core.md` 7.4, 7.5), by the number the panel gave it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum TemplateRun {
+    /// The task that makes the new job is running (`new_from_template`); the task store follows
+    /// it.
+    Started(TaskId),
+    /// The template was applied to the job, or saved: the path of the file when it was saved.
+    Done(Option<String>),
+    /// The session refused.
+    Failed(RpcError),
 }
 
 /// Everything the session told the app.
@@ -57,6 +70,13 @@ pub struct State {
     /// How the saves of the library editor ended, by the number the editor gave them: `true`
     /// when the session saved the asset.
     pub library_saves: BTreeMap<u64, bool>,
+    /// The templates of the library (`list_templates`), once a panel asked for them; a
+    /// `library_changed` empties it so the next look asks again.
+    pub templates: Option<Vec<TemplateInfo>>,
+    /// The list of templates is on its way.
+    pub(super) templates_requested: bool,
+    /// How the actions of the template gallery and of the page "Vorlage speichern" went.
+    pub template_runs: BTreeMap<u64, TemplateRun>,
     /// Background tasks.
     pub tasks: TaskStore,
     /// Failed requests waiting to become toasts.
@@ -191,6 +211,24 @@ impl State {
         self.fold_schemes_requested.clear();
         self.asset_details.clear();
         self.asset_details_requested.clear();
+        self.templates = None;
+        self.templates_requested = false;
+    }
+
+    /// Whether the list of templates has to be asked for; marks it as on its way.
+    pub fn want_templates(&mut self) -> bool {
+        if self.templates.is_some() || self.templates_requested {
+            return false;
+        }
+        self.templates_requested = true;
+        true
+    }
+
+    /// The answer to `list_templates` (an empty list when it failed: the failure is reported, and
+    /// a change of the library asks again).
+    pub fn set_templates(&mut self, items: Vec<TemplateInfo>) {
+        self.templates_requested = false;
+        self.templates = Some(items);
     }
 
     /// Records a message for the toast area.

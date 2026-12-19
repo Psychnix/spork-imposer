@@ -23,7 +23,7 @@ pub use group::{GroupEvent, How, LinkedInsets, PointField, SizeField};
 pub use list::{ListEvent, ListField, TagsField};
 pub use number::{DragPhase, Event as NumberEvent, NumberField, NumberKind, Value};
 pub use refs::{PageDrag, PageRefEvent, PageRefField, PresetEvent, PresetHeader};
-pub use row::{Ctx, Level, Message, Origin, Row, RowOut};
+pub use row::{Ctx, Level, Menu, Message, Origin, Row, RowOut};
 pub use text::{TextEvent, TextField, TextKind};
 
 #[cfg(test)]

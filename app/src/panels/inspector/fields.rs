@@ -61,6 +61,27 @@ impl Opt {
     }
 }
 
+/// The kind of template parameter a field of this component becomes when it is shared
+/// (`panels-core.md` 7.5), with the entries of a choice; `None` for a component that cannot be
+/// shared.
+#[must_use]
+pub fn parameter_kind(kind: &Kind) -> Option<(spork_model::library::ParamKind, Vec<Value>)> {
+    use spork_model::library::ParamKind;
+    let plain = |kind| Some((kind, Vec::new()));
+    match kind {
+        Kind::Text | Kind::TextArea | Kind::OptionalText => plain(ParamKind::Text),
+        Kind::Length | Kind::OptionalLength => plain(ParamKind::Length),
+        Kind::Integer { .. } => plain(ParamKind::Integer),
+        Kind::Decimal(_) => plain(ParamKind::Number),
+        Kind::Switch | Kind::Flag => plain(ParamKind::Bool),
+        Kind::Segmented(options, _) | Kind::Select(options, _) => {
+            Some((ParamKind::Choice, options.iter().map(Opt::value).collect()))
+        }
+        Kind::Asset { .. } => plain(ParamKind::Asset),
+        _ => None,
+    }
+}
+
 /// How a choice finds its current entry in the value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Match {

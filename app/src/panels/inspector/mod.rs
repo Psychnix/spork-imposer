@@ -36,6 +36,19 @@ use self::finished::{Pages, Scheme, pages_of, scheme_of, size_of_pages};
 use self::model::{Crumb, Input, Link, Objects, PageLabel, Tab};
 use self::origin::{Extra, Source};
 use self::rows::{Draw, Edit, Lists, One};
+use crate::inspector::fields::Menu;
+use crate::panels::library::templates;
+
+/// What the context menu of a field asked for (sharing it as a template parameter, 7.5).
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Share {
+    /// A new parameter.
+    New,
+    /// Add the field to the parameter of this name.
+    Join(String),
+    /// Take the field out of its parameter.
+    Leave,
+}
 use super::frame;
 use crate::canvas::gestures::{Answer, Refusals, Tracked};
 use crate::canvas::header;
@@ -1444,6 +1457,38 @@ impl<'a> Panel<'a> {
                 .map(|issue| self.message_of(issue))
         });
         let salt = format!("{}-{:?}-{scope}{}", self.doc.0, first.path, field.pointer);
+        // A field of one object can be shared as a template parameter (7.5).
+        let texts = self.env.texts;
+        let parameters = self.env.parameters;
+        let shareable = (targets.len() == 1 && !mixed)
+            .then(|| fields::parameter_kind(&field.kind))
+            .flatten();
+        let shared = templates::parameter_of(parameters, &key);
+        let badge_hint =
+            shared.map(|p| texts.fmt("panel-inspector-parameter", &[("name", &p.name)]));
+        let badge = shared.map(|p| (p.name.as_str(), badge_hint.as_deref().unwrap_or_default()));
+        let share = std::cell::Cell::new(None::<Share>);
+        let draw_menu = |ui: &mut Ui| {
+            let Some((kind, _)) = &shareable else { return };
+            if shared.is_some() {
+                if ui.button(texts.get("panel-inspector-unshare")).clicked() {
+                    share.set(Some(Share::Leave));
+                    ui.close();
+                }
+                return;
+            }
+            if ui.button(texts.get("panel-inspector-share")).clicked() {
+                share.set(Some(Share::New));
+                ui.close();
+            }
+            for parameter in templates::joinable(parameters, *kind) {
+                let text = texts.fmt("panel-inspector-share-to", &[("name", &parameter.name)]);
+                if ui.button(text).clicked() {
+                    share.set(Some(Share::Join(parameter.name.clone())));
+                    ui.close();
+                }
+            }
+        };
         let one = One {
             entity,
             field,
@@ -1452,6 +1497,8 @@ impl<'a> Panel<'a> {
             source: &source,
             message: message.as_ref(),
             salt: &salt,
+            menu: shareable.is_some().then_some(Menu(&draw_menu)),
+            badge,
         };
         let edit = if matches!(field.kind, Kind::Summary) {
             self.data_summary(ui, &first.json);
@@ -1473,6 +1520,30 @@ impl<'a> Panel<'a> {
             edit = rows::extras(ui, &self.draw, &one);
         }
         let _ = tab;
+        if let (Some(ask), Some((kind, choices))) = (share.take(), shareable) {
+            let mut next = parameters.to_vec();
+            match ask {
+                Share::New => {
+                    let label = texts.get(&field.label_key(entity));
+                    let parameter = templates::share(
+                        &next,
+                        templates::Shared {
+                            path: key.clone(),
+                            label,
+                            kind,
+                            value: values[0].clone(),
+                            choices,
+                        },
+                    );
+                    next.push(parameter);
+                }
+                Share::Join(name) => {
+                    templates::join(&mut next, &name, &key);
+                }
+                Share::Leave => templates::unshare(&mut next, &key),
+            }
+            self.out.push(Out::Parameters(self.doc, next));
+        }
         if let Some(edit) = edit {
             self.apply(entity, field, targets, &key, edit);
         }

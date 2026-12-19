@@ -104,6 +104,14 @@ pub enum Out {
     LoadFoldScheme(spork_model::AssetId),
     /// Read, save or delete an asset of the library (the Bibliothek panel).
     Library(LibraryOp),
+    /// Ask the session for the templates of the library (`list_templates`).
+    LoadTemplates,
+    /// Make a job from a template, apply one or save one (`panels-core.md` 7.4, 7.5).
+    Template(TemplateOp),
+    /// Replace the fields of a document shared as template parameters (the inspector shared a
+    /// field, the page "Vorlage speichern" changed the table): the state of the app, kept in the
+    /// file of the document (`workspace-state`), not a change of the job.
+    Parameters(DocId, Vec<spork_model::library::TemplateParameter>),
     /// A panel shows a modal question in this frame (the deletion in the library): no command of
     /// the shell runs, from a shortcut, a menu or the palette, until it is answered.
     Question,
@@ -161,6 +169,52 @@ pub enum LibraryOp {
         layer: spork_session::LibraryLayer,
         /// What the toast says when it went through.
         done: String,
+    },
+}
+
+/// What the template gallery and the page "Vorlage speichern" ask for (`panels-core.md` 7.4,
+/// 7.5). How it went goes into the state under `ticket` ([`crate::session::TemplateRun`]).
+#[derive(Clone, Debug, PartialEq)]
+pub enum TemplateOp {
+    /// Make a new job from the template and the files (`start_task new_from_template`).
+    New {
+        /// The template.
+        template: spork_model::AssetId,
+        /// The values of its parameters by name.
+        params: BTreeMap<String, String>,
+        /// The files.
+        files: Vec<String>,
+        /// The number of the action.
+        ticket: u64,
+    },
+    /// Apply the template to the job of `doc` (`instantiate_template`, then `replace_job` in a
+    /// transaction `history-apply-template`).
+    Apply {
+        /// The document.
+        doc: DocId,
+        /// The template.
+        template: spork_model::AssetId,
+        /// The values of its parameters by name.
+        params: BTreeMap<String, String>,
+        /// The number of the action.
+        ticket: u64,
+    },
+    /// Save the job of `doc` as a template (`save_template`).
+    Save {
+        /// The document.
+        doc: DocId,
+        /// The id of the template.
+        id: spork_model::AssetId,
+        /// Its name.
+        name: String,
+        /// The values it asks for.
+        parameters: Vec<spork_model::library::TemplateParameter>,
+        /// The layer it goes into.
+        layer: spork_session::LibraryLayer,
+        /// What the toast says when it went through; the path of the file follows it.
+        done: String,
+        /// The number of the action.
+        ticket: u64,
     },
 }
 
@@ -249,6 +303,8 @@ pub struct Env<'a> {
     /// The last command of the registry that changed the active document, with what it did
     /// (the Verlauf panel offers its parameters again).
     pub last_step: Option<&'a dispatch::LastStep>,
+    /// The fields of the active document shared as template parameters (`panels-core.md` 7.5).
+    pub parameters: &'a [spork_model::library::TemplateParameter],
 }
 
 /// What the shell and the menu bar of the system exchange (the bar itself is outside the shell:
@@ -299,6 +355,7 @@ fn waits_for_answer(item: &Out) -> bool {
             | Out::Tracked(_)
             | Out::Chain(_)
             | Out::Library(_)
+            | Out::Template(_)
             | Out::Task(_)
             | Out::NewDocument { .. }
             | Out::FinishQuickstart(_)
@@ -835,6 +892,7 @@ impl Shell {
                 render: &self.render,
                 thumbs: &self.thumbs,
                 flags: self.view_states.flags(doc),
+                parameters: self.view_states.parameters(doc),
                 last_step: doc.and_then(|d| self.last_steps.get(&d)),
             };
             if self.native.on && self.native.focus.is_none() {
@@ -1390,6 +1448,9 @@ impl Shell {
             }
             Out::NewLayout(kind, chosen) => self.new_layout(kind, chosen),
             Out::Library(op) => self.library_op(op),
+            Out::LoadTemplates => self.load_templates(),
+            Out::Template(op) => self.template_op(op),
+            Out::Parameters(doc, parameters) => self.view_states.set_parameters(doc, parameters),
             Out::LoadAssets(kind) => {
                 if self.connection.state_mut().want_assets(kind) {
                     self.connection.request(
@@ -1735,6 +1796,14 @@ impl Shell {
             Effect::SaveFileAs(doc) => self.save_file_as(ctx, doc),
             Effect::CloseFile(doc) => self.close_file(doc),
             Effect::ExportFile(doc) => self.export_file(doc),
+            Effect::Templates { apply } => {
+                crate::panels::library::show_gallery(ctx, apply);
+                self.show_panel(ctx, PanelId::Library);
+            }
+            Effect::SaveTemplate(doc) => {
+                crate::panels::library::show_save_page(ctx, doc);
+                self.show_panel(ctx, PanelId::Library);
+            }
             Effect::NewLayout(kind) => {
                 // The part that is selected supplies the pages.
                 let chosen = self
@@ -2193,6 +2262,7 @@ mod files;
 mod library;
 mod new_layout;
 mod other_windows;
+mod templates;
 pub use other_windows::Plan;
 #[cfg(test)]
 mod access_tests;
@@ -2210,6 +2280,8 @@ mod dock_tests;
 mod drop_tests;
 #[cfg(test)]
 mod files_tests;
+#[cfg(test)]
+mod gallery_tests;
 #[cfg(test)]
 mod gesture_tests;
 #[cfg(test)]
