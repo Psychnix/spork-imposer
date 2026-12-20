@@ -1207,3 +1207,54 @@ fn show_in_canvas_zooms_to_the_mark_alone_when_slots_are_selected_with_it() {
     let zoomed = zoom_of(&h);
     assert!((zoomed - alone).abs() < 1e-9, "{zoomed} is not {alone}");
 }
+
+#[test]
+fn a_waiting_marks_action_of_a_further_window_survives_the_frames_of_the_main_window() {
+    let docs = [
+        tests::doc(1, Some("/jobs/marks.spork"), false, false),
+        tests::doc(2, Some("/jobs/other.spork"), false, false),
+    ];
+    let (mut h, probe) = settings_tests::rig_on_docs(
+        recording_with_layout("marks-custom"),
+        Lang::En,
+        Settings::default(),
+        &docs,
+    );
+    h.run_steps(8);
+    let layout = layout_of(&h);
+    select(
+        &mut h,
+        &probe,
+        vec![SelectionItem::Mark {
+            layout,
+            id: mark(700),
+        }],
+    );
+    let later = Instant::now() + std::time::Duration::from_secs(3600);
+    h.state_mut()
+        .connection
+        .state_mut()
+        .store(DocId(1))
+        .evict(later);
+    probe.clear();
+    let key = windows::Key::Second {
+        doc: DocId(1),
+        number: 2,
+    };
+    let ctx = h.ctx.clone();
+    // The main window shows another document; the action is chosen in window 2 of this one.
+    h.state_mut().active = Some(DocId(2));
+    h.state_mut()
+        .run_in(&ctx, &key, &Invocation::new("panel.marks.duplicate"));
+    // Frames of the main window while the slices are on their way.
+    h.run_steps(6);
+    // The next frame of window 2 runs it.
+    h.state_mut()
+        .run_in(&ctx, &key, &Invocation::new("view.zoom_fit"));
+    h.run_steps(2);
+    h.state_mut()
+        .run_in(&ctx, &key, &Invocation::new("view.zoom_fit"));
+    h.run_steps(2);
+    let requests = probe.requests();
+    assert_eq!(added_marks(&probe).len(), 1, "{requests:?}");
+}

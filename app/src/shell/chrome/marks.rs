@@ -100,6 +100,7 @@ impl Shell {
                 self.connection.want(doc, &Slice::Layout { id: active });
                 self.connection.want(doc, &Slice::Job);
                 self.pending_marks = Some(PendingMarks {
+                    window: self.document_window(),
                     doc,
                     layout: active,
                     selection,
@@ -133,6 +134,7 @@ impl Shell {
                 self.library_op(LibraryOp::Load(reference));
             }
             self.pending_marks = Some(PendingMarks {
+                window: self.document_window(),
                 doc,
                 layout: active,
                 selection,
@@ -167,7 +169,9 @@ impl Shell {
             self.zoom_to_mark(ctx, id);
         }
         // A new action replaces a search that is still running.
+        let window = self.document_window();
         self.show_mark = search.map(|mark| ShowMark {
+            window,
             doc,
             layout: active,
             mark,
@@ -186,6 +190,8 @@ impl Shell {
 /// one sheet at a time, in the order of the layout, and stops at the first that places the mark.
 #[derive(Clone, Debug)]
 pub(super) struct ShowMark {
+    /// The document window the search was asked in (`None`: the main window).
+    window: Option<crate::shell::windows::Key>,
     doc: DocId,
     layout: LayoutId,
     mark: MarkId,
@@ -210,6 +216,15 @@ impl Shell {
         self.effect(ctx, Effect::Canvas(Change::Zoom(Zoom::Mark(id))));
     }
 
+    /// The document window being drawn: a further window of a document, or `None` for the main
+    /// window and the panel windows that belong to it (they show its document).
+    fn document_window(&self) -> Option<crate::shell::windows::Key> {
+        match &self.scope {
+            Some(key @ crate::shell::windows::Key::Second { .. }) => Some(key.clone()),
+            _ => None,
+        }
+    }
+
     /// Runs an action that waited for its slices, once per frame; it waits again while they are
     /// still on their way. It goes when the user went to another document or layout or changed
     /// the selection meanwhile: it would act on other marks than those it was asked for.
@@ -217,6 +232,11 @@ impl Shell {
         let Some(pending) = self.pending_marks.take() else {
             return;
         };
+        if pending.window != self.document_window() {
+            // Another window is drawn: the action waits for its own.
+            self.pending_marks = Some(pending);
+            return;
+        }
         let same = self.active == Some(pending.doc)
             && self
                 .connection
@@ -236,6 +256,11 @@ impl Shell {
         let Some(mut search) = self.show_mark.take() else {
             return;
         };
+        if search.window != self.document_window() {
+            // Another window is drawn: the search waits for its own.
+            self.show_mark = Some(search);
+            return;
+        }
         let state = self.connection.state();
         let Some(view) = state.view(search.doc) else {
             return;
@@ -310,6 +335,8 @@ impl Shell {
 /// An action of the marks panel that waits for the slices it needs, with what it was asked on.
 #[derive(Clone, Debug)]
 pub(super) struct PendingMarks {
+    /// The document window the action was asked in (`None`: the main window).
+    window: Option<crate::shell::windows::Key>,
     doc: DocId,
     layout: LayoutId,
     selection: Vec<SelectionItem>,

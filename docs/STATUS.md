@@ -16,6 +16,7 @@
   - Review fixes, round 7: a waiting marks action goes when the user changes the document, the layout or the selection before its slices arrive, so it never acts on other marks.
   - Review fixes, round 8: a marks action asks for the library definitions it reads (moving, detaching, unpacking sets) when the panel never loaded them, and runs once they are there.
   - Review fixes, round 9: the zoom to a mark takes that mark alone, also while slots are still selected beside it.
+  - Review fixes, round 10: a waiting marks action, and the search of "Show in canvas", stay with the document window they were asked in; frames of another window leave them alone.
 - **Blocked:** –
 
 ## Done
