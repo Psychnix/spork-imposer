@@ -129,10 +129,13 @@ fn a_number_of_pages_that_does_not_fit_gets_blank_pages() {
 
 #[test]
 fn the_cards_that_need_more_of_the_app_cannot_be_chosen() {
-    for card in [Card::Tickets, Card::Calendar, Card::Gang, Card::Template] {
+    for card in [Card::Tickets, Card::Calendar, Card::Gang] {
         assert!(!card.available(), "{card:?}");
         assert!(plan(&choice(card), &facts(16, Some(A5), None)).is_none());
     }
+    // The template card can be chosen and makes no product: it opens the gallery instead.
+    assert!(Card::Template.chooseable(16));
+    assert!(plan(&choice(Card::Template), &facts(16, Some(A5), None)).is_none());
     for card in Card::ALL.into_iter().filter(|c| c.available()) {
         assert!(card.chooseable(8) || card == Card::FoldedFlyer, "{card:?}");
     }
@@ -472,6 +475,10 @@ fn the_arrow_keys_skip_cards_that_cannot_be_chosen() {
         Card::neighbour(Card::Poster, true, 16),
         Some(Card::FreeMount)
     );
-    assert_eq!(Card::neighbour(Card::FreeMount, true, 16), None);
+    assert_eq!(
+        Card::neighbour(Card::FreeMount, true, 16),
+        Some(Card::Template)
+    );
+    assert_eq!(Card::neighbour(Card::Template, true, 16), None);
     assert_eq!(Card::neighbour(Card::Brochure, false, 16), None);
 }

@@ -33,6 +33,9 @@ pub enum Purpose {
     SaveAs(DocId),
     /// The folder an export is written to.
     Export(DocId),
+    /// A PDF or an image added to a document, or, with no document, to a new one (the quick
+    /// start).
+    AddSources(Option<DocId>),
 }
 
 /// The kind of dialog.
@@ -44,6 +47,8 @@ pub enum Kind {
     SaveJob,
     /// Choose a folder.
     Folder,
+    /// Choose a PDF or an image to read.
+    Source,
 }
 
 /// A question to the system dialog.
@@ -146,11 +151,17 @@ fn start(ask: Ask) -> Pending {
     if matches!(ask.kind, Kind::OpenJob | Kind::SaveJob) {
         dialog = dialog.add_filter("Spork Imposer", &["spork"]);
     }
+    if ask.kind == Kind::Source {
+        dialog = dialog.add_filter(
+            "PDF, JPEG, PNG, TIFF",
+            &["pdf", "jpg", "jpeg", "png", "tif", "tiff"],
+        );
+    }
     if let Some(name) = ask.name {
         dialog = dialog.set_file_name(name);
     }
     let picked: Pin<Box<dyn Future<Output = Option<rfd::FileHandle>> + Send>> = match ask.kind {
-        Kind::OpenJob => Box::pin(dialog.pick_file()),
+        Kind::OpenJob | Kind::Source => Box::pin(dialog.pick_file()),
         Kind::SaveJob => Box::pin(dialog.save_file()),
         Kind::Folder => Box::pin(dialog.pick_folder()),
     };

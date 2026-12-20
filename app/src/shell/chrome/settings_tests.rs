@@ -26,6 +26,9 @@ use crate::commands::keymap::{Chord, Keymap, Os, Preset};
 use super::tests::{booklet_recording, doc, harness, shell_on, wide, with_lists};
 use super::*;
 
+/// The revision the test session commits a step at: newer than any revision a recording names.
+pub(super) const COMMITTED_AT: u64 = 1_000_000;
+
 /// A session that notes what it was asked, keeps the settings and answers the requests for
 /// them (as the real one does: the answer and `settings_changed`), a list of assets for
 /// `list_assets`, and leaves the rest to a recording.
@@ -586,10 +589,21 @@ impl SessionClient for Tap {
                 self.push(Message::Response { id, result });
                 id
             }
+            // A committed or replaced step makes a revision newer than any the recordings
+            // name; the products of the recording do not change, so the tests read the log.
+            Request::CommitTx { .. } | Request::ReplaceLast { .. } => {
+                let id = self.id();
+                self.push(Message::Response {
+                    id,
+                    result: Ok(Response::Done {
+                        revision: COMMITTED_AT,
+                    }),
+                });
+                id
+            }
             // What a gesture sends: the session would do it; the tests read the log.
             Request::BeginTx { .. }
             | Request::Dispatch { .. }
-            | Request::CommitTx { .. }
             | Request::CancelTx { .. }
             | Request::AssignPages { .. }
             | Request::SwapSlots { .. }

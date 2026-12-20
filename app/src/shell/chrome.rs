@@ -63,6 +63,17 @@ pub enum Out {
     /// when the session has accepted it, and are dropped when it refused (a refused begin would
     /// let them change the job outside of the transaction). The refusal is reported.
     Chain(Vec<Request>),
+    /// Send the requests of a step of the quick start one after the other, the next once the
+    /// session accepted the one before; the revision the last one is answered with goes into the
+    /// state under `ticket` (`committed`). A refusal is reported.
+    Step {
+        /// Document.
+        doc: DocId,
+        /// The requests: a transaction, or one `replace_last`.
+        requests: Vec<Request>,
+        /// The number the panel gave the step.
+        ticket: u64,
+    },
     /// Change what an option of a tool holds in the window of the active document.
     Window(canvas::Edit),
     /// Show the sheet a page is placed on: asks the session where it is (`locate_pages`) and
@@ -76,6 +87,9 @@ pub enum Out {
         /// The files to add.
         files: Vec<String>,
     },
+    /// Ask the system dialog for a PDF or an image to add to the document, or, with none, to a
+    /// new document (the quick start).
+    PickSources(Option<DocId>),
     /// The quick start of a document is done (or given up): the document leaves the start
     /// workspace for the one of the imposition.
     FinishQuickstart(DocId),
@@ -364,10 +378,12 @@ fn waits_for_answer(item: &Out) -> bool {
             | Out::Request(_)
             | Out::Tracked(_)
             | Out::Chain(_)
+            | Out::Step { .. }
             | Out::Library(_)
             | Out::Template(_)
             | Out::Task(_)
             | Out::NewDocument { .. }
+            | Out::PickSources(_)
             | Out::FinishQuickstart(_)
             | Out::Asset(_)
             | Out::Search(_)
@@ -833,7 +849,7 @@ impl Shell {
         let ctx = ui.ctx().clone();
         let now = Instant::now();
         self.connection.pump(now);
-        self.forget_replaced_parameters();
+        self.follow_replaced_jobs(&ctx);
         self.start_queued_tasks();
         self.settle_retired();
         design::sync(&ctx, &self.connection.state().settings);
@@ -1386,6 +1402,22 @@ impl Shell {
             }
             Out::Tracked(tracked) => self.send_tracked(*tracked),
             Out::Chain(requests) => self.send_chain(requests),
+            Out::Step {
+                doc,
+                requests,
+                ticket,
+            } => self
+                .connection
+                .state_mut()
+                .transact(doc, requests, move |state, result| match result {
+                    Ok(revision) => {
+                        state.committed.insert(ticket, revision);
+                    }
+                    Err(error) => {
+                        state.failed_steps.insert(ticket);
+                        state.report(error);
+                    }
+                }),
             Out::Window(edit) => {
                 if let Some(doc) = self.active {
                     self.canvas_of(doc).edit(edit);
@@ -1419,6 +1451,7 @@ impl Shell {
                 self.connection.start_task(*spec);
             }
             Out::NewDocument { files } => self.new_document(files),
+            Out::PickSources(doc) => self.pick_sources(ctx, doc),
             Out::FinishQuickstart(doc) => self.finish_quickstart(doc),
             Out::Asset(drop) => self.apply_asset(drop),
             Out::ClearTasks => self.connection.state_mut().tasks.clear_finished(),
@@ -1489,7 +1522,7 @@ impl Shell {
     /// Makes a new, empty document (`new`) for the quick start; once the session has made it, the
     /// files are added to it (`add_sources`, the pages join the pool only: the quick start puts
     /// them in a part).
-    fn new_document(&mut self, files: Vec<String>) {
+    pub(super) fn new_document(&mut self, files: Vec<String>) {
         let base = self.texts.get("ui-untitled");
         let taken: Vec<&str> = self
             .connection

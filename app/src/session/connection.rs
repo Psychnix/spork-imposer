@@ -103,12 +103,18 @@ impl Connection {
     /// Sends the next request of `transaction`; the rest wait for its answer.
     fn send_step(&mut self, mut transaction: Transaction) {
         if transaction.requests.is_empty() {
-            (transaction.finish)(&mut self.state, Ok(()));
+            (transaction.finish)(&mut self.state, Ok(None));
             return;
         }
         let first = transaction.requests.remove(0);
         self.request(first, move |state, result| match result {
-            Ok(_) if transaction.requests.is_empty() => (transaction.finish)(state, Ok(())),
+            Ok(response) if transaction.requests.is_empty() => {
+                let revision = match response {
+                    Response::Done { revision } => Some(revision),
+                    _ => None,
+                };
+                (transaction.finish)(state, Ok(revision));
+            }
             Ok(_) => {
                 transaction.open = true;
                 state.transactions.push(transaction);

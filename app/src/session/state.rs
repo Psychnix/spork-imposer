@@ -3,7 +3,7 @@
 //! What the app knows of the session: open documents, view states, settings, slices and tasks
 //! (spec `shell.md` 13). Events and answers change it; panels only read it.
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use spork_model::marks::FoldScheme;
 use spork_model::{Asset, AssetId, AssetKind, AssetRef};
@@ -49,7 +49,8 @@ pub enum TemplateRun {
 }
 
 /// What hears of the outcome of a transaction.
-pub(super) type Finish = Box<dyn FnOnce(&mut State, Result<(), RpcError>) + Send>;
+/// How a transaction ended: with the revision the last answer named (`done`), or refused.
+pub(super) type Finish = Box<dyn FnOnce(&mut State, Result<Option<u64>, RpcError>) + Send>;
 
 /// Requests of one transaction still to be sent, see [`State::transact`].
 pub(super) struct Transaction {
@@ -110,6 +111,12 @@ pub struct State {
     pub(super) templates_requested: bool,
     /// How the actions of the template gallery and of the page "Vorlage speichern" went.
     pub template_runs: BTreeMap<u64, TemplateRun>,
+    /// The steps of the quick start the session has answered, under the number the panel gave
+    /// each, with the revision each was committed at (`None` for a step without one).
+    pub committed: BTreeMap<u64, Option<u64>>,
+    /// The steps of the quick start the session refused or that were cancelled, under the
+    /// number the panel gave each.
+    pub failed_steps: BTreeSet<u64>,
     /// Documents whose job a template replaced since the shell last looked: their shared
     /// parameters name objects that are gone.
     pub replaced_jobs: Vec<DocId>,
@@ -167,7 +174,7 @@ impl State {
         &mut self,
         doc: DocId,
         requests: Vec<Request>,
-        finish: impl FnOnce(&mut State, Result<(), RpcError>) + Send + 'static,
+        finish: impl FnOnce(&mut State, Result<Option<u64>, RpcError>) + Send + 'static,
     ) {
         self.transactions.push(Transaction {
             doc,

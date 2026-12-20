@@ -11,11 +11,20 @@ use super::{Shell, TemplateOp};
 use crate::session::TemplateRun;
 
 impl Shell {
-    /// A job a template replaced has new objects: the parameters shared on the old ones go.
-    pub(super) fn forget_replaced_parameters(&mut self) {
+    /// A job a template replaced has new objects: the parameters shared on the old ones go. A
+    /// template applied from the quick start (its card "Template") ends the quick start: the
+    /// document goes on in the imposition workspace.
+    pub(super) fn follow_replaced_jobs(&mut self, ctx: &egui::Context) {
         let replaced = std::mem::take(&mut self.connection.state_mut().replaced_jobs);
         for doc in replaced {
             self.view_states.set_parameters(doc, Vec::new());
+            let in_start = self.connection.state().start_docs.contains(&doc)
+                || self.workspace_of.get(&doc).map(String::as_str)
+                    == Some(crate::workspaces::START);
+            if in_start {
+                crate::panels::quickstart::forget(ctx, doc);
+                self.finish_quickstart(doc);
+            }
         }
     }
 
@@ -108,7 +117,7 @@ impl Shell {
                                 ],
                                 move |state, result| {
                                     let run = match result {
-                                        Ok(()) => {
+                                        Ok(_) => {
                                             state.replaced_jobs.push(doc);
                                             TemplateRun::Done(None)
                                         }

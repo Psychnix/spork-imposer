@@ -111,6 +111,9 @@ pub enum Request {
         doc: DocId,
         /// Commands of the step.
         commands: Vec<Command>,
+        /// Name of the step in the history; without one, the name of the last command.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<Label>,
         /// Fails with `stale` unless the document is at this revision.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         if_revision: Option<u64>,

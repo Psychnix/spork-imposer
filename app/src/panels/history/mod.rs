@@ -427,6 +427,7 @@ fn values(
                     out.push(Out::Request(Box::new(Request::ReplaceLast {
                         doc,
                         commands,
+                        label: None,
                         if_revision: Some(revision),
                     })));
                 }
@@ -479,6 +480,7 @@ fn send_param(
     out.push(Out::Request(Box::new(Request::ReplaceLast {
         doc,
         commands: commands.clone(),
+        label: None,
         if_revision: Some(revision),
     })));
     out.push(Out::Remember(

@@ -225,6 +225,7 @@ ui-part-name-custom = Part
 
 # Files: dialogs, questions and notices of open, save, close and export
 ui-file-dialog-open = Open job
+ui-file-dialog-sources = Choose a PDF or an image
 ui-file-dialog-save-as = Save job as
 ui-file-dialog-export-folder = Choose the output folder
 ui-file-cancel = Cancel

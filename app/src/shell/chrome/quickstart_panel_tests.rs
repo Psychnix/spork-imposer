@@ -221,6 +221,8 @@ fn sixteen_a5_pages_suggest_the_brochure_and_next_sends_one_transaction() {
     );
     probe.clear();
     click(&mut h, Role::Button, "Next");
+    // The transaction goes out request by request.
+    h.run_steps(30);
     let requests = probe.requests();
     let Some(Request::BeginTx { label, .. }) = requests.first() else {
         panic!("the transaction begins first: {requests:?}");
@@ -249,6 +251,7 @@ fn free_mounting_adds_a_manual_layout_in_the_same_transaction() {
     click(&mut h, Role::RadioButton, "Free mounting");
     probe.clear();
     click(&mut h, Role::Button, "Next");
+    h.run_steps(30);
     let layouts: Vec<_> = dispatched(&probe)
         .into_iter()
         .filter_map(|command| match command {
@@ -357,6 +360,1037 @@ fn a_job_that_cannot_be_edited_has_no_quick_start() {
     );
     h.run_steps(10);
     h.get_by_label("The quick start needs a job that can be edited.");
+}
+
+// --- Choosing a file, dropping a job (M9g2) -----------------------------------------------------
+
+#[test]
+fn choose_a_file_on_the_start_page_asks_the_dialog_and_makes_a_document_for_the_file() {
+    let (mut h, probe) = no_document();
+    probe.clear();
+    h.state().files.script.answer(Some("/in/flyer.pdf"));
+    click(&mut h, Role::Button, "Datei wählen…");
+    h.run_steps(6);
+    let asked = h.state().files.script.asked();
+    assert_eq!(asked.len(), 1);
+    assert_eq!(
+        asked[0].purpose,
+        crate::shell::files::Purpose::AddSources(None)
+    );
+    assert_eq!(asked[0].kind, crate::shell::files::Kind::Source);
+    assert_eq!(new_requests(&probe), vec!["Unbenannt".to_owned()]);
+    let tasks = started(&probe);
+    assert!(
+        matches!(&tasks[..], [TaskSpec::AddSources { doc: DocId(1), files, .. }] if files == &["/in/flyer.pdf"]),
+        "{tasks:?}"
+    );
+}
+
+#[test]
+fn choose_a_file_in_the_first_step_adds_it_to_the_document() {
+    let (mut h, probe) = on_start(unplaced());
+    h.state().files.script.answer(Some("/in/more.pdf"));
+    click(&mut h, Role::Button, "Choose file…");
+    h.run_steps(6);
+    assert_eq!(
+        h.state().files.script.asked()[0].purpose,
+        crate::shell::files::Purpose::AddSources(Some(DocId(1)))
+    );
+    assert!(new_requests(&probe).is_empty(), "no new document");
+    let tasks = started(&probe);
+    assert!(
+        matches!(&tasks[..], [TaskSpec::AddSources { doc: DocId(1), files, .. }] if files == &["/in/more.pdf"]),
+        "{tasks:?}"
+    );
+}
+
+#[test]
+fn a_cancelled_dialog_adds_nothing() {
+    let (mut h, probe) = no_document();
+    probe.clear();
+    h.state().files.script.answer(None);
+    click(&mut h, Role::Button, "Datei wählen…");
+    h.run_steps(6);
+    assert!(new_requests(&probe).is_empty());
+    assert!(started(&probe).is_empty());
+}
+
+#[test]
+fn a_job_dropped_on_the_start_page_is_opened() {
+    let (mut h, probe) = no_document();
+    probe.clear();
+    h.event(Event::PointerMoved(
+        h.get_by_label("PDF hier ablegen oder Datei wählen")
+            .rect()
+            .center(),
+    ));
+    h.run_steps(2);
+    drop_files(&mut h, &["/jobs/katalog.spork"]);
+    h.run_steps(6);
+    let opened: Vec<String> = probe
+        .requests()
+        .into_iter()
+        .filter_map(|request| match request {
+            Request::Open { path, .. } => Some(path),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(opened, ["/jobs/katalog.spork"]);
+    assert!(new_requests(&probe).is_empty(), "no new document for a job");
+    assert!(started(&probe).is_empty());
+}
+
+#[test]
+fn the_first_step_names_size_bleed_and_colours_of_each_file() {
+    let (h, _) = on_start(unplaced());
+    // A5 trimmed, bleed boxes beyond the trim boxes; the analysis names no colour space.
+    h.get_by_label_contains("source.pdf · 16 pages · 148");
+    h.get_by_label_contains(" · with bleed · ");
+}
+
+// --- Back, the step bar and the keys (M9g2) ----------------------------------------------------
+
+/// The first product of the recording with its part and the pages of the part.
+fn first_product(rec: &Recording) -> (spork_model::ProductId, PartId, Vec<spork_model::PageId>) {
+    rec.exchanges
+        .iter()
+        .find_map(|e| match &e.result {
+            Ok(Response::Slice {
+                data: SliceData::Products { products },
+                ..
+            }) => products.first().and_then(|product| {
+                product.parts.front().map(|part| {
+                    (
+                        product.id,
+                        part.id,
+                        part.pages.iter().copied().collect::<Vec<_>>(),
+                    )
+                })
+            }),
+            _ => None,
+        })
+        .expect("a product")
+}
+
+/// The revision the shell knows document 1 at.
+fn known_revision(h: &Harness<'static, Shell>) -> u64 {
+    let state = h.state().connection.state();
+    let listed = state.document(DocId(1)).map_or(0, |d| d.revision);
+    let store = state.store_of(DocId(1)).expect("the store");
+    crate::panels::suggestions::model::known_revision(listed, store)
+}
+
+/// The booklet with its product, at the third step of a quick start that made it as a brochure.
+fn made_brochure() -> (Harness<'static, Shell>, Probe, spork_model::ProductId) {
+    made_brochure_of(analysed(recording("booklet-saddle-16")), None, Vec::new())
+}
+
+/// `rec` at the third step of a quick start that made its first product as a brochure from the
+/// first `made` pages of the part (all of them without a number), in a step that also removed
+/// what `removals` removes.
+fn made_brochure_of(
+    rec: Recording,
+    made: Option<usize>,
+    removals: Vec<Command>,
+) -> (Harness<'static, Shell>, Probe, spork_model::ProductId) {
+    made_brochure_at(rec, made, removals, 0)
+}
+
+/// As [`made_brochure_of`], with the step committed `before` revisions before the one the
+/// document is at.
+fn made_brochure_at(
+    rec: Recording,
+    made: Option<usize>,
+    removals: Vec<Command>,
+    before: u64,
+) -> (Harness<'static, Shell>, Probe, spork_model::ProductId) {
+    let (product, part, mut pages) = first_product(&rec);
+    if let Some(made) = made {
+        pages.truncate(made);
+    }
+    let (mut h, probe) = on_start(rec);
+    let ctx = h.ctx.clone();
+    let ticket = crate::panels::quickstart::seed_made(
+        &ctx,
+        DocId(1),
+        Card::Brochure,
+        product,
+        part,
+        pages,
+        (419.53, 595.28),
+        removals,
+    );
+    // The session committed the step at the revision the document is at (or before it).
+    let revision = known_revision(&h).wrapping_sub(before);
+    h.state_mut()
+        .connection
+        .state_mut()
+        .committed
+        .insert(ticket, Some(revision));
+    h.run_steps(8);
+    h.get_by_label("Step 3 of 3, Layout, current");
+    (h, probe, product)
+}
+
+#[test]
+fn the_third_step_waits_for_the_session_to_answer_the_step() {
+    // The products slice shows the part while the rest of the step is still on its way: step 3
+    // waits until the session answered the transaction.
+    let rec = analysed(recording("booklet-saddle-16"));
+    let (product, part, pages) = first_product(&rec);
+    let (mut h, _) = on_start(rec);
+    let ctx = h.ctx.clone();
+    let ticket = crate::panels::quickstart::seed_made(
+        &ctx,
+        DocId(1),
+        Card::Brochure,
+        product,
+        part,
+        pages,
+        (419.53, 595.28),
+        Vec::new(),
+    );
+    h.run_steps(8);
+    h.get_by_label("Making the product…");
+    let revision = known_revision(&h);
+    h.state_mut()
+        .connection
+        .state_mut()
+        .committed
+        .insert(ticket, Some(revision));
+    h.run_steps(8);
+    assert!(h.query_by_label("Making the product…").is_none());
+}
+
+/// `rec` with the parts of its products emptied: the pages of its files are unassigned.
+fn without_assigned_pages(mut rec: Recording) -> Recording {
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::Products { products },
+            ..
+        }) = &mut exchange.result
+        {
+            for product in products {
+                for part in &mut product.parts {
+                    part.pages.clear();
+                }
+            }
+        }
+    }
+    rec
+}
+
+#[test]
+fn a_step_the_session_refused_can_be_confirmed_again() {
+    let rec = analysed(recording("booklet-saddle-16"));
+    let (product, part, pages) = first_product(&rec);
+    let (mut h, probe) = on_start(without_assigned_pages(rec));
+    let ctx = h.ctx.clone();
+    let ticket = crate::panels::quickstart::seed_made(
+        &ctx,
+        DocId(1),
+        Card::Brochure,
+        product,
+        part,
+        pages,
+        (419.53, 595.28),
+        Vec::new(),
+    );
+    h.run_steps(8);
+    h.get_by_label("Making the product…");
+    h.state_mut()
+        .connection
+        .state_mut()
+        .failed_steps
+        .insert(ticket);
+    h.run_steps(8);
+    // Step 2 shows the choice again, and confirming it sends the step anew.
+    h.get_by_label("Step 2 of 3, Product, current");
+    assert!(h.query_by_label("Making the product…").is_none());
+    probe.clear();
+    click(&mut h, Role::Button, "Next");
+    h.run_steps(30);
+    assert!(!probe.requests().is_empty(), "the step is sent again");
+}
+
+#[test]
+fn a_replacement_on_its_way_is_waited_for_before_the_choice_counts_again() {
+    // The brochure was made, then the book replaces it; the session has not shown the book yet.
+    let (mut h, probe, _) = made_brochure();
+    click(&mut h, Role::Button, "Back");
+    click(
+        &mut h,
+        Role::RadioButton,
+        "Book or catalogue (perfect bound)",
+    );
+    click(&mut h, Role::Button, "Next");
+    h.run_steps(30);
+    h.get_by_label("Making the product…");
+    // Back to the brochure, still made before: the quick start waits for the book instead of
+    // taking the brochure as the step.
+    click(&mut h, Role::Button, "Back");
+    click(&mut h, Role::RadioButton, "Brochure (saddle stitch)");
+    probe.clear();
+    click(&mut h, Role::Button, "Next");
+    h.run_steps(30);
+    h.get_by_label("Making the product…");
+    assert!(probe.requests().is_empty(), "{:?}", probe.requests());
+}
+
+#[test]
+fn undoing_a_replacement_makes_the_restored_product_the_one_of_the_quick_start_again() {
+    // The brochure was made, then replaced by a book in a new step, which was undone: the
+    // brochure is back, with its pages.
+    let (mut h, probe, _) = made_brochure();
+    let ctx = h.ctx.clone();
+    crate::panels::quickstart::seed_replaced(
+        &ctx,
+        DocId(1),
+        Card::Book,
+        spork_model::ProductId::from(uuid::Uuid::from_u128(0x600c)),
+        PartId::from(uuid::Uuid::from_u128(0x600d)),
+    );
+    h.run_steps(8);
+    h.get_by_label("Step 2 of 3, Product, current");
+    // The brochure is the product of the quick start again: confirming it goes on without a
+    // new step.
+    probe.clear();
+    click(&mut h, Role::Button, "Next");
+    h.run_steps(30);
+    h.get_by_label("Step 3 of 3, Layout, current");
+    assert!(probe.requests().is_empty(), "{:?}", probe.requests());
+}
+
+#[test]
+fn a_replacement_undone_and_redone_is_the_product_of_the_quick_start_again() {
+    let book_product = spork_model::ProductId::from(uuid::Uuid::from_u128(0x600c));
+    let book_part = PartId::from(uuid::Uuid::from_u128(0x600d));
+    let (mut h, probe, brochure) = made_brochure();
+    let ctx = h.ctx.clone();
+    crate::panels::quickstart::seed_replaced(&ctx, DocId(1), Card::Book, book_product, book_part);
+    // Undone: the brochure is back.
+    h.run_steps(8);
+    h.get_by_label("Step 2 of 3, Product, current");
+    // Redone: the session has the book in place of the brochure.
+    {
+        let state = h.state_mut().connection.state_mut();
+        let store = state.store(DocId(1));
+        let entry = store.get(&Slice::Products).expect("the products");
+        let revision = store.highest_revision();
+        let Some(SliceData::Products { mut products }) = entry.data.clone() else {
+            panic!("products");
+        };
+        for product in &mut products {
+            if product.id == brochure {
+                product.id = book_product;
+                for part in &mut product.parts {
+                    part.id = book_part;
+                }
+            }
+        }
+        store.apply(
+            &Slice::Products,
+            Ok((revision, SliceData::Products { products })),
+        );
+    }
+    h.run_steps(8);
+    // The book is the product of the quick start again: confirming it goes on to its
+    // suggestions without a new step.
+    probe.clear();
+    click(&mut h, Role::Button, "Next");
+    h.run_steps(30);
+    h.get_by_label("Step 3 of 3, Layout, current");
+    let steps: Vec<_> = probe
+        .requests()
+        .into_iter()
+        .filter(|r| {
+            matches!(
+                r,
+                Request::BeginTx { .. }
+                    | Request::Dispatch { .. }
+                    | Request::CommitTx { .. }
+                    | Request::ReplaceLast { .. }
+            )
+        })
+        .collect();
+    assert!(steps.is_empty(), "{steps:?}");
+}
+
+#[test]
+fn step_3_is_reached_through_step_2_again_once_there_are_pages_the_product_lacks() {
+    // The brochure was made from four of the pages; the others are there to take now.
+    let (mut h, _, _) = made_brochure_of(
+        analysed(recording("booklet-saddle-16")),
+        Some(4),
+        Vec::new(),
+    );
+    click(
+        &mut h,
+        Role::ListItem,
+        "Step 1 of 3, Source, reached, click to show",
+    );
+    h.get_by_label("Step 1 of 3, Source, current");
+    h.get_by_label("Step 3 of 3, Layout, not current");
+    h.get_by_label("Step 2 of 3, Product, reached, click to show");
+}
+
+#[test]
+fn a_step_committed_and_undone_before_the_quick_start_looked_can_be_made_again() {
+    let gone = PartId::from(uuid::Uuid::from_u128(0x6a7e));
+    let rec = analysed(recording("booklet-saddle-16"));
+    let (product, _, pages) = first_product(&rec);
+    let pending = |ahead: u64| {
+        let (mut h, _) = on_start(rec.clone());
+        let ctx = h.ctx.clone();
+        let ticket = crate::panels::quickstart::seed_made(
+            &ctx,
+            DocId(1),
+            Card::Brochure,
+            product,
+            gone,
+            pages.clone(),
+            (419.53, 595.28),
+            Vec::new(),
+        );
+        let valid_at = {
+            let state = h.state().connection.state();
+            let store = state.store_of(DocId(1)).expect("the store");
+            store.get(&Slice::Products).expect("the products").valid_at
+        };
+        let revision = valid_at + ahead;
+        h.state_mut()
+            .connection
+            .state_mut()
+            .committed
+            .insert(ticket, Some(revision));
+        h.run_steps(8);
+        h
+    };
+    // The products are read at the revision of the step, and the product is not there: undone.
+    let h = pending(0);
+    h.get_by_label("Step 2 of 3, Product, current");
+    assert!(h.query_by_label("Making the product…").is_none());
+    // The products are older than the step: the product is still to come.
+    let h = pending(1);
+    h.get_by_label("Making the product…");
+}
+
+#[test]
+fn back_in_the_third_step_shows_the_choice_again() {
+    let (mut h, _, _) = made_brochure();
+    click(&mut h, Role::Button, "Back");
+    h.get_by_label("Step 2 of 3, Product, current");
+    assert!(
+        h.get_by_role_and_label(Role::RadioButton, "Brochure (saddle stitch)")
+            .accesskit_node()
+            .toggled()
+            .is_some_and(|t| t == egui::accesskit::Toggled::True),
+        "the card made before is the chosen one"
+    );
+}
+
+#[test]
+fn another_card_confirmed_again_replaces_the_newest_step() {
+    let (mut h, probe, _) = made_brochure();
+    click(&mut h, Role::Button, "Back");
+    click(
+        &mut h,
+        Role::RadioButton,
+        "Book or catalogue (perfect bound)",
+    );
+    probe.clear();
+    click(&mut h, Role::Button, "Next");
+    let requests = probe.requests();
+    assert!(
+        !requests
+            .iter()
+            .any(|r| matches!(r, Request::BeginTx { .. } | Request::Dispatch { .. })),
+        "no new step: {requests:?}"
+    );
+    let replaced: Vec<_> = requests
+        .into_iter()
+        .filter_map(|request| match request {
+            Request::ReplaceLast {
+                commands,
+                label,
+                if_revision,
+                ..
+            } => Some((commands, label, if_revision)),
+            _ => None,
+        })
+        .collect();
+    let [(commands, label, if_revision)] = &replaced[..] else {
+        panic!("one replace_last: {replaced:?}");
+    };
+    assert_eq!(
+        label.as_ref().map(|l| l.key.as_str()),
+        Some("history-quickstart"),
+        "the step keeps its name"
+    );
+    assert!(if_revision.is_some(), "bound to the revision of the step");
+    assert!(
+        matches!(&commands[0], Command::AddProduct { product } if matches!(product.binding, spork_model::job::Binding::PerfectBound { .. })),
+        "{commands:?}"
+    );
+    let Command::AddPart { part, .. } = &commands[1] else {
+        panic!("add_part: {commands:?}");
+    };
+    assert_eq!(part.pages.len(), 16, "the pages of the product made before");
+    h.get_by_label("Step 3 of 3, Layout, current");
+}
+
+#[test]
+fn confirmed_again_after_another_change_it_is_a_new_step_that_removes_the_old_product() {
+    let (mut h, probe, product) = made_brochure();
+    click(&mut h, Role::Button, "Back");
+    probe.job_changed(
+        DocId(1),
+        99,
+        spork_session::Changes {
+            page_order: true,
+            ..spork_session::Changes::default()
+        },
+    );
+    h.run_steps(6);
+    click(
+        &mut h,
+        Role::RadioButton,
+        "Book or catalogue (perfect bound)",
+    );
+    probe.clear();
+    click(&mut h, Role::Button, "Next");
+    let requests = probe.requests();
+    assert!(
+        !requests
+            .iter()
+            .any(|r| matches!(r, Request::ReplaceLast { .. })),
+        "{requests:?}"
+    );
+    let Some(Request::BeginTx {
+        label, if_revision, ..
+    }) = requests
+        .iter()
+        .find(|r| matches!(r, Request::BeginTx { .. }))
+    else {
+        panic!("a new step: {requests:?}");
+    };
+    assert_eq!(label.as_ref().expect("a label").key, "history-quickstart");
+    assert_eq!(*if_revision, Some(99));
+    let commands = dispatched(&probe);
+    assert_eq!(commands[0], Command::RemoveProduct { id: product });
+    assert!(
+        matches!(&commands[1], Command::AddProduct { .. }),
+        "{commands:?}"
+    );
+}
+
+/// Whether `commands` name the job.
+fn names_the_job(commands: &[Command]) -> bool {
+    commands.iter().any(|command| {
+        matches!(command, Command::SetProperty { path, .. } if path.pointer == "/meta/name")
+    })
+}
+
+#[test]
+fn a_step_made_anew_keeps_the_name_the_job_was_given_since() {
+    // The step was made while the job had no name; the job is named after it.
+    let (mut h, probe, _) = made_brochure();
+    crate::panels::quickstart::seed_job_name(&h.ctx.clone(), DocId(1), "Untitled");
+    click(&mut h, Role::Button, "Back");
+    click(
+        &mut h,
+        Role::RadioButton,
+        "Book or catalogue (perfect bound)",
+    );
+    // Replaced from the job before it, the step names the job again.
+    probe.clear();
+    click(&mut h, Role::Button, "Next");
+    let replaced = probe
+        .requests()
+        .into_iter()
+        .find_map(|request| match request {
+            Request::ReplaceLast { commands, .. } => Some(commands),
+            _ => None,
+        })
+        .expect("replace_last");
+    assert!(names_the_job(&replaced), "{replaced:?}");
+
+    let (mut h, probe, _) = made_brochure();
+    crate::panels::quickstart::seed_job_name(&h.ctx.clone(), DocId(1), "Untitled");
+    click(&mut h, Role::Button, "Back");
+    // Another change since (the job was renamed): the new step leaves the name as it is.
+    probe.job_changed(
+        DocId(1),
+        99,
+        spork_session::Changes {
+            meta: true,
+            ..spork_session::Changes::default()
+        },
+    );
+    h.run_steps(6);
+    click(
+        &mut h,
+        Role::RadioButton,
+        "Book or catalogue (perfect bound)",
+    );
+    probe.clear();
+    click(&mut h, Role::Button, "Next");
+    let commands = dispatched(&probe);
+    assert!(
+        matches!(&commands[0], Command::RemoveProduct { .. }),
+        "a new step: {commands:?}"
+    );
+    assert!(!names_the_job(&commands), "{commands:?}");
+}
+
+/// The layouts of the job of `rec`.
+fn layouts_of(rec: &Recording) -> Vec<spork_model::LayoutId> {
+    rec.exchanges
+        .iter()
+        .find_map(|e| match &e.result {
+            Ok(Response::Slice {
+                data: SliceData::Layouts { layouts },
+                ..
+            }) => Some(layouts.clone()),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+/// The quick start of the booklet back at step 2 after another change, with the layout the step
+/// made and the pages it was made from set; then another card confirmed. The commands sent.
+fn made_anew_with(
+    layout: Option<spork_model::LayoutId>,
+    pages: Option<Vec<spork_model::PageId>>,
+) -> Vec<Command> {
+    made_anew_sized(layout, pages, None)
+}
+
+/// As [`made_anew_with`], with the size of the first page the step was made from set too.
+fn made_anew_sized(
+    layout: Option<spork_model::LayoutId>,
+    pages: Option<Vec<spork_model::PageId>>,
+    size_pt: Option<(f64, f64)>,
+) -> Vec<Command> {
+    made_anew_of(
+        analysed(recording("booklet-saddle-16")),
+        layout,
+        pages,
+        size_pt,
+    )
+}
+
+/// As [`made_anew_sized`], on `rec`.
+fn made_anew_of(
+    rec: Recording,
+    layout: Option<spork_model::LayoutId>,
+    pages: Option<Vec<spork_model::PageId>>,
+    size_pt: Option<(f64, f64)>,
+) -> Vec<Command> {
+    let (mut h, probe, _) = made_brochure_of(rec, None, Vec::new());
+    crate::panels::quickstart::seed_made_layout(&h.ctx.clone(), DocId(1), layout, pages, size_pt);
+    click(&mut h, Role::Button, "Back");
+    probe.job_changed(
+        DocId(1),
+        99,
+        spork_session::Changes {
+            layouts: Vec::new(),
+            layout_order: true,
+            ..spork_session::Changes::default()
+        },
+    );
+    h.run_steps(6);
+    click(
+        &mut h,
+        Role::RadioButton,
+        "Book or catalogue (perfect bound)",
+    );
+    probe.clear();
+    click(&mut h, Role::Button, "Next");
+    h.run_steps(30);
+    dispatched(&probe)
+}
+
+#[test]
+fn a_step_followed_by_another_edit_is_not_replaced() {
+    // The step was committed, then the job changed again before the quick start looked: the
+    // newest step of the history is that other edit, so the step is made anew.
+    let (mut h, probe, product) = made_brochure_at(
+        analysed(recording("booklet-saddle-16")),
+        None,
+        Vec::new(),
+        1,
+    );
+    click(&mut h, Role::Button, "Back");
+    click(
+        &mut h,
+        Role::RadioButton,
+        "Book or catalogue (perfect bound)",
+    );
+    probe.clear();
+    click(&mut h, Role::Button, "Next");
+    h.run_steps(30);
+    let requests = probe.requests();
+    assert!(
+        !requests
+            .iter()
+            .any(|r| matches!(r, Request::ReplaceLast { .. })),
+        "{requests:?}"
+    );
+    assert_eq!(
+        dispatched(&probe)[0],
+        Command::RemoveProduct { id: product }
+    );
+}
+
+#[test]
+fn the_step_keeps_the_revision_the_session_committed_it_at() {
+    let (mut h, _) = on_start(unplaced());
+    click(&mut h, Role::Button, "Next");
+    click(&mut h, Role::Button, "Next");
+    h.run_steps(30);
+    let committed = &h.state().connection.state().committed;
+    assert_eq!(committed.len(), 1, "{committed:?}");
+}
+
+#[test]
+fn the_finished_size_follows_the_pages_left_after_a_file_was_removed() {
+    // The first file of the step (here 100 × 100 pt) is gone: the size is the one of the pages
+    // the job still has.
+    let rec = analysed(recording("booklet-saddle-16"));
+    let (_, _, pages) = first_product(&rec);
+    let finished = |commands: Vec<Command>| {
+        commands.into_iter().find_map(|c| match c {
+            Command::AddProduct { product } => Some(product.finished_size),
+            _ => None,
+        })
+    };
+    let gone = spork_model::PageId::from(uuid::Uuid::from_u128(0x9a9f));
+    let mut with_gone = vec![gone];
+    with_gone.extend(pages.iter().copied());
+    let made_anew = finished(made_anew_sized(None, Some(with_gone), Some((100.0, 100.0))));
+    let as_made = finished(made_anew_sized(None, Some(pages), None));
+    assert!(made_anew.is_some());
+    assert_eq!(made_anew, as_made);
+}
+
+#[test]
+fn the_finished_size_follows_pages_imported_after_the_part_was_emptied() {
+    // All pages of the step were removed from the part and other pages came in since: the size
+    // is the one of those pages, not the one the step was made with (here 100 × 100 pt).
+    let finished = |commands: Vec<Command>| {
+        commands.into_iter().find_map(|c| match c {
+            Command::AddProduct { product } => Some(product.finished_size),
+            _ => None,
+        })
+    };
+    let rec = analysed(recording("booklet-saddle-16"));
+    let (_, _, pages) = first_product(&rec);
+    let rec = without_assigned_pages(rec);
+    let made_anew = finished(made_anew_of(
+        rec,
+        None,
+        Some(Vec::new()),
+        Some((100.0, 100.0)),
+    ));
+    let as_made = finished(made_anew_sized(None, Some(pages), None));
+    assert!(made_anew.is_some());
+    assert_eq!(made_anew, as_made);
+}
+
+#[test]
+fn pages_the_part_got_since_are_made_into_the_product_again() {
+    // The step was made from half of the pages; the part holds all of them now (as after a
+    // spread was split into two new pages): the new product takes the pages of the part.
+    let rec = analysed(recording("booklet-saddle-16"));
+    let (_, _, pages) = first_product(&rec);
+    let half = pages[..pages.len() / 2].to_vec();
+    let commands = made_anew_with(None, Some(half));
+    let Some(Command::AddPart { part, .. }) = commands
+        .iter()
+        .find(|c| matches!(c, Command::AddPart { .. }))
+    else {
+        panic!("add_part: {commands:?}");
+    };
+    assert_eq!(part.pages.iter().copied().collect::<Vec<_>>(), pages);
+}
+
+#[test]
+fn the_same_card_makes_its_layout_again_once_it_was_removed() {
+    let gone = spork_model::LayoutId::from(uuid::Uuid::from_u128(0x5eee));
+    let (mut h, probe, _) = made_brochure();
+    crate::panels::quickstart::seed_made_layout(&h.ctx.clone(), DocId(1), Some(gone), None, None);
+    click(&mut h, Role::Button, "Back");
+    probe.clear();
+    click(&mut h, Role::Button, "Next");
+    h.run_steps(30);
+    let requests = probe.requests();
+    assert!(
+        requests
+            .iter()
+            .any(|r| matches!(r, Request::ReplaceLast { .. })),
+        "the step is made again: {requests:?}"
+    );
+    // While the layout is there, the same card changes nothing.
+    let rec = analysed(recording("booklet-saddle-16"));
+    let kept = *layouts_of(&rec).first().expect("a layout");
+    let (mut h, probe, _) = made_brochure();
+    crate::panels::quickstart::seed_made_layout(&h.ctx.clone(), DocId(1), Some(kept), None, None);
+    click(&mut h, Role::Button, "Back");
+    probe.clear();
+    click(&mut h, Role::Button, "Next");
+    h.run_steps(30);
+    let requests = probe.requests();
+    assert!(
+        !requests
+            .iter()
+            .any(|r| matches!(r, Request::ReplaceLast { .. } | Request::BeginTx { .. })),
+        "{requests:?}"
+    );
+}
+
+#[test]
+fn a_layout_removed_since_is_not_removed_again() {
+    let gone = spork_model::LayoutId::from(uuid::Uuid::from_u128(0x5eed));
+    let commands = made_anew_with(Some(gone), None);
+    assert!(
+        !commands
+            .iter()
+            .any(|c| matches!(c, Command::RemoveLayout { .. })),
+        "{commands:?}"
+    );
+    assert!(
+        matches!(&commands[0], Command::RemoveProduct { .. }),
+        "{commands:?}"
+    );
+    // A layout the job still has is removed with the product.
+    let rec = analysed(recording("booklet-saddle-16"));
+    let kept = *layouts_of(&rec).first().expect("a layout");
+    let commands = made_anew_with(Some(kept), None);
+    assert_eq!(
+        commands[0],
+        Command::RemoveLayout { id: kept },
+        "{commands:?}"
+    );
+}
+
+#[test]
+fn pages_of_a_file_removed_since_are_not_made_into_the_product_again() {
+    let rec = analysed(recording("booklet-saddle-16"));
+    let (_, _, mut pages) = first_product(&rec);
+    let real = pages.len();
+    let gone = spork_model::PageId::from(uuid::Uuid::from_u128(0x9a9e));
+    pages.push(gone);
+    let commands = made_anew_with(None, Some(pages));
+    let Some(Command::AddPart { part, .. }) = commands
+        .iter()
+        .find(|c| matches!(c, Command::AddPart { .. }))
+    else {
+        panic!("add_part: {commands:?}");
+    };
+    assert!(!part.pages.contains(&gone), "{:?}", part.pages);
+    assert_eq!(part.pages.len(), real);
+}
+
+#[test]
+fn the_same_card_confirmed_again_changes_nothing() {
+    let (mut h, probe, _) = made_brochure();
+    click(&mut h, Role::Button, "Back");
+    probe.clear();
+    click(&mut h, Role::Button, "Next");
+    assert!(
+        !probe.requests().iter().any(|r| matches!(
+            r,
+            Request::ReplaceLast { .. } | Request::BeginTx { .. } | Request::Dispatch { .. }
+        )),
+        "{:?}",
+        probe.requests()
+    );
+    h.get_by_label("Step 3 of 3, Layout, current");
+}
+
+#[test]
+fn replacing_a_step_that_removed_an_earlier_product_removes_it_again() {
+    // The step was a new one after another change: it removed the product of an earlier
+    // confirmation. `replace_last` starts from the job before the step, so it removes it again.
+    let earlier = spork_model::ProductId::from(uuid::Uuid::from_u128(77));
+    let (mut h, probe, _) = made_brochure_of(
+        analysed(recording("booklet-saddle-16")),
+        None,
+        vec![Command::RemoveProduct { id: earlier }],
+    );
+    click(&mut h, Role::Button, "Back");
+    click(
+        &mut h,
+        Role::RadioButton,
+        "Book or catalogue (perfect bound)",
+    );
+    probe.clear();
+    click(&mut h, Role::Button, "Next");
+    let commands: Vec<Command> = probe
+        .requests()
+        .into_iter()
+        .find_map(|request| match request {
+            Request::ReplaceLast { commands, .. } => Some(commands),
+            _ => None,
+        })
+        .expect("a replace_last");
+    assert_eq!(commands[0], Command::RemoveProduct { id: earlier });
+    assert!(
+        matches!(&commands[1], Command::AddProduct { .. }),
+        "{commands:?}"
+    );
+}
+
+#[test]
+fn the_same_card_with_files_added_since_is_made_again_with_all_pages() {
+    // The product holds 8 of the 16 pages: the other 8 came in after it was made.
+    let rec = with_products(analysed(recording("booklet-saddle-16")), |products| {
+        let pages = &mut products[0]["parts"][0]["pages"];
+        let first: Vec<Value> = pages.as_array().expect("pages")[..8].to_vec();
+        *pages = Value::Array(first);
+    });
+    let (mut h, probe, _) = made_brochure_of(rec, Some(8), Vec::new());
+    click(&mut h, Role::Button, "Back");
+    probe.clear();
+    click(&mut h, Role::Button, "Next");
+    let commands: Vec<Command> = probe
+        .requests()
+        .into_iter()
+        .find_map(|request| match request {
+            Request::ReplaceLast { commands, .. } => Some(commands),
+            _ => None,
+        })
+        .expect("made again");
+    let Some(Command::AddPart { part, .. }) = commands
+        .iter()
+        .find(|c| matches!(c, Command::AddPart { .. }))
+    else {
+        panic!("add_part: {commands:?}");
+    };
+    assert_eq!(part.pages.len(), 16, "the pages added since are in it");
+}
+
+#[test]
+fn the_steps_reached_can_be_clicked() {
+    let (mut h, _) = on_start(unplaced());
+    h.get_by_label("Step 2 of 3, Product, not current");
+    click(&mut h, Role::Button, "Next");
+    h.get_by_label("Step 2 of 3, Product, current");
+    click(
+        &mut h,
+        Role::ListItem,
+        "Step 1 of 3, Source, reached, click to show",
+    );
+    h.get_by_label("Step 1 of 3, Source, current");
+    // Step 2 was reached; step 3 was not.
+    click(
+        &mut h,
+        Role::ListItem,
+        "Step 2 of 3, Product, reached, click to show",
+    );
+    h.get_by_label("Step 2 of 3, Product, current");
+    h.get_by_label("Step 3 of 3, Layout, not current");
+}
+
+#[test]
+fn ctrl_enter_goes_on_and_alt_left_goes_back() {
+    let (mut h, probe) = on_start(unplaced());
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Enter);
+    h.run_steps(4);
+    h.get_by_label("Step 2 of 3, Product, current");
+    h.key_press_modifiers(egui::Modifiers::ALT, egui::Key::ArrowLeft);
+    h.run_steps(4);
+    h.get_by_label("Step 1 of 3, Source, current");
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Enter);
+    h.run_steps(4);
+    probe.clear();
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Enter);
+    h.run_steps(8);
+    assert!(
+        matches!(probe.requests().first(), Some(Request::BeginTx { .. })),
+        "the transaction of step 2: {:?}",
+        probe.requests()
+    );
+}
+
+#[test]
+fn the_template_card_opens_the_gallery_instead_of_making_a_product() {
+    let (mut h, probe) = on_start(unplaced());
+    click(&mut h, Role::Button, "Next");
+    click(&mut h, Role::RadioButton, "Template…");
+    probe.clear();
+    click(&mut h, Role::Button, "Next");
+    h.run_steps(8);
+    assert!(
+        !probe
+            .requests()
+            .iter()
+            .any(|r| matches!(r, Request::BeginTx { .. } | Request::Dispatch { .. })),
+        "{:?}",
+        probe.requests()
+    );
+    assert!(
+        probe
+            .requests()
+            .iter()
+            .any(|r| matches!(r, Request::ListTemplates)),
+        "the gallery asks for the templates: {:?}",
+        probe.requests()
+    );
+}
+
+#[test]
+fn a_template_applied_from_the_quick_start_ends_it() {
+    let (mut h, _) = on_start(unplaced());
+    click(&mut h, Role::Button, "Next");
+    click(&mut h, Role::RadioButton, "Template…");
+    click(&mut h, Role::Button, "Next");
+    h.run_steps(4);
+    // The gallery replaced the job (the commit of its transaction was answered).
+    h.state_mut()
+        .connection
+        .state_mut()
+        .replaced_jobs
+        .push(DocId(1));
+    h.run_steps(4);
+    assert!(
+        !h.state().connection.state().start_docs.contains(&DocId(1)),
+        "the quick start is over"
+    );
+    assert_eq!(
+        h.state().workspace_of.get(&DocId(1)).map(String::as_str),
+        Some(workspaces::DEFAULT),
+        "the document goes on in the imposition workspace"
+    );
+    // Opened again, the quick start begins at the first step.
+    h.state_mut()
+        .workspace_of
+        .insert(DocId(1), workspaces::START.to_owned());
+    h.run_steps(4);
+    h.get_by_label("Step 1 of 3, Source, current");
+}
+
+#[test]
+fn no_step_of_the_quick_start_is_a_modal_dialog() {
+    // Spec 11.7 test 5: no node with the role of a dialog in the accessibility tree.
+    let no_dialog = |h: &Harness<'static, Shell>| {
+        assert!(
+            h.query_all_by_role(Role::Dialog)
+                .chain(h.query_all_by_role(Role::AlertDialog))
+                .next()
+                .is_none()
+        );
+    };
+    let (mut h, _) = on_start(unplaced());
+    no_dialog(&h);
+    click(&mut h, Role::Button, "Next");
+    no_dialog(&h);
+    click(&mut h, Role::RadioButton, "Free mounting");
+    click(&mut h, Role::Button, "Next");
+    no_dialog(&h);
+    let (h, _, _) = made_brochure();
+    no_dialog(&h);
 }
 
 // --- The suggestions --------------------------------------------------------------------------

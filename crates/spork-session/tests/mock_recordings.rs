@@ -1023,6 +1023,7 @@ fn booklet_saddle_16() {
             "/generator/cell/spine",
             json!("3mm"),
         )],
+        label: None,
         if_revision: None,
     });
     // The lip of the signature, set from the inspector (panel spec 13.1 test 3).

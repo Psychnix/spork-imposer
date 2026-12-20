@@ -115,14 +115,11 @@ impl Card {
     }
 
     /// Whether the app does the card yet. The others wait for the parts of the app they need
-    /// (numbering marks, the editor of ganged forms, the gallery of templates); they are shown
+    /// (numbering marks, the editor of ganged forms); they are shown
     /// and cannot be chosen.
     #[must_use]
     pub fn available(self) -> bool {
-        !matches!(
-            self,
-            Self::Tickets | Self::Calendar | Self::Gang | Self::Template
-        )
+        !matches!(self, Self::Tickets | Self::Calendar | Self::Gang)
     }
 
     /// What the third step does.
@@ -306,6 +303,7 @@ pub fn slices(store: &SliceStore) -> Vec<Slice> {
     let total = crate::panels::pages::model::pool_total(store).unwrap_or(0);
     let mut slices = sources::slices(store);
     slices.push(Slice::Products);
+    slices.push(Slice::Layouts);
     slices.extend(crate::panels::pages::model::wanted_chunks(
         total,
         true,
@@ -361,6 +359,23 @@ pub fn facts(store: &SliceStore) -> Option<Facts> {
         size_pt,
         first_file,
     })
+}
+
+/// The size of the first of `pages` (in their order) the pool knows the format of, in points.
+#[must_use]
+pub fn size_of_pages(store: &SliceStore, pages: &[PageId]) -> Option<(f64, f64)> {
+    let model = Model::of(store)?;
+    let known: std::collections::HashMap<PageId, (f64, f64)> = model
+        .pool
+        .iter()
+        .flatten()
+        .filter_map(|page| {
+            model
+                .format_of(page)
+                .map(|format| (page.id, super::super::pages::model::Format::pt(format)))
+        })
+        .collect();
+    pages.iter().find_map(|page| known.get(page).copied())
 }
 
 /// What the user chose in step 2.
@@ -544,6 +559,25 @@ pub fn product_of_part(store: &SliceStore, part: PartId) -> Option<Product> {
         .iter()
         .find(|product| product.parts.iter().any(|p| p.id == part))
         .cloned()
+}
+
+/// The newest revision the slice `products` is known to hold the job's products at; `None` while
+/// it is not there or a change made it out of date.
+#[must_use]
+pub fn products_valid_at(store: &SliceStore) -> Option<u64> {
+    let entry = store.get(&Slice::Products)?;
+    (entry.state == crate::session::SliceState::Fresh && entry.data.is_some())
+        .then_some(entry.valid_at)
+}
+
+/// Whether the job has the layout `id`, from the slice `layouts`; `None` while that slice is not
+/// there.
+#[must_use]
+pub fn has_layout(store: &SliceStore, id: LayoutId) -> Option<bool> {
+    let SliceData::Layouts { layouts } = store.get(&Slice::Layouts)?.data.as_ref()? else {
+        return None;
+    };
+    Some(layouts.contains(&id))
 }
 
 /// The default layout of a part when the auto-planning has nothing to suggest (spec 11.4):

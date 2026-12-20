@@ -317,6 +317,22 @@ impl Shell {
 
     // --- open -----------------------------------------------------------------------------
 
+    /// "Choose a file" of the quick start: a PDF or an image for `doc`, or, with no document,
+    /// for a new one.
+    pub(super) fn pick_sources(&mut self, ctx: &Context, doc: Option<DocId>) {
+        if self.busy_with_files() {
+            return;
+        }
+        let ask = Ask {
+            purpose: Purpose::AddSources(doc),
+            kind: crate::shell::files::Kind::Source,
+            title: self.texts.get("ui-file-dialog-sources"),
+            dir: self.start_dir(doc),
+            name: None,
+        };
+        self.ask_dialog(ctx, ask);
+    }
+
     /// `file.open` and `file.open_recent`.
     pub(super) fn open_job(&mut self, ctx: &Context, path: Option<String>) {
         if self.busy_with_files() {
@@ -761,9 +777,27 @@ impl Shell {
                     dir: Some(dir.to_string_lossy().into_owned()),
                 });
             }
+            (Purpose::AddSources(doc), Some(path)) => {
+                let files = vec![path.to_string_lossy().into_owned()];
+                match doc {
+                    Some(doc) if self.tab_order.contains(&doc) => {
+                        self.connection.start_task(TaskSpec::AddSources {
+                            doc,
+                            files,
+                            part: None,
+                            at: None,
+                            passwords: std::collections::BTreeMap::new(),
+                            remember: spork_session::Remember::Session,
+                        });
+                    }
+                    // The document was closed while the dialog was open: nothing to add to.
+                    Some(_) => {}
+                    None => self.new_document(files),
+                }
+            }
             // A cancelled dialog ends what asked for it.
             (Purpose::SaveAs(_), None) => self.abort_flow(),
-            (Purpose::Open | Purpose::Export(_), None) => {}
+            (Purpose::Open | Purpose::Export(_) | Purpose::AddSources(_), None) => {}
         }
     }
 
