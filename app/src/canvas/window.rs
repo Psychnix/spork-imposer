@@ -408,6 +408,8 @@ pub enum Change {
     Mode(Mode),
     /// Switch one overlay.
     Overlay(Overlay),
+    /// Switch one overlay on (it stays on when it is).
+    Reveal(Overlay),
     /// Take the overlays of a preset.
     Preset(Preset),
     /// Switch between one side and the pair: the same pair again goes back to one side.
@@ -538,6 +540,7 @@ impl WindowView {
         match change {
             Change::Mode(mode) => self.mode = mode,
             Change::Overlay(overlay) => self.overlays.toggle(overlay),
+            Change::Reveal(overlay) => self.overlays.set(overlay, true),
             Change::Preset(preset) => self.overlays = Overlays::preset(preset),
             Change::Pair(pair) => {
                 self.pair = if self.pair == pair {

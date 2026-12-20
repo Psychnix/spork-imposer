@@ -167,6 +167,11 @@ impl Shell {
     /// The mode comes first; the zoom is taken by the mode that draws next.
     fn zoom_to_mark(&mut self, ctx: &Context, id: MarkId) {
         self.effect(ctx, Effect::Canvas(Change::Mode(Mode::Sheet)));
+        // Hidden marks would leave the view on an empty spot.
+        self.effect(
+            ctx,
+            Effect::Canvas(Change::Reveal(crate::canvas::Overlay::Marks)),
+        );
         // The mark itself: the selection reaches the window only with the session's answer,
         // later than the next frame.
         self.effect(ctx, Effect::Canvas(Change::Zoom(Zoom::Mark(id))));

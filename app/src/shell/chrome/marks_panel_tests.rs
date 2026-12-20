@@ -889,7 +889,7 @@ fn show_in_canvas_does_nothing_when_no_sheet_places_the_mark() {
 }
 
 #[test]
-fn show_in_canvas_leaves_the_overview_and_the_reader_for_the_sheet() {
+fn show_in_canvas_leaves_the_overview_and_the_reader_for_the_sheet_with_the_marks_shown() {
     for mode in [canvas::Mode::Overview, canvas::Mode::Reader] {
         let (mut h, probe) = on_marks(recording_with_layout("marks-custom"));
         let layout = layout_of(&h);
@@ -918,6 +918,14 @@ fn show_in_canvas_leaves_the_overview_and_the_reader_for_the_sheet() {
             .expect("a canvas")
             .view
             .mode = mode;
+        // Marks hidden with `marks.toggle_all`: the action shows them again.
+        h.state_mut()
+            .canvases
+            .get_mut(&(None, DocId(1)))
+            .expect("a canvas")
+            .view
+            .overlays
+            .set(canvas::Overlay::Marks, false);
         h.run_steps(4);
         let ctx = h.ctx.clone();
         h.state_mut()
@@ -925,6 +933,10 @@ fn show_in_canvas_leaves_the_overview_and_the_reader_for_the_sheet() {
         h.run_steps(12);
         let canvas = &h.state().canvases[&(None, DocId(1))];
         assert_eq!(canvas.view.mode, canvas::Mode::Sheet, "{mode:?}");
+        assert!(
+            canvas.view.overlays.contains(canvas::Overlay::Marks),
+            "{mode:?}"
+        );
         assert!(canvas.pending_zoom.is_none(), "{mode:?}");
     }
 }
