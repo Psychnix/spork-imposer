@@ -357,8 +357,11 @@ pub enum Zoom {
     Fit,
     /// 100 %.
     Actual,
-    /// Fit the selection.
+    /// Fit the selection (the selected slots and marks).
     Selection,
+    /// Fit one mark of the shown sheet, whatever the selection holds: the panel "Marken" asks for
+    /// it together with the selection, which the session confirms only a moment later.
+    Mark(spork_model::MarkId),
 }
 
 /// What the commands on the guides of the layout do (they need the sheet, so the canvas does

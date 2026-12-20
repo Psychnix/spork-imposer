@@ -112,9 +112,11 @@ impl Shell {
         let zoom = then.zoom;
         let form = then.form;
         let requests = then.requests;
-        self.send_requests(requests);
+        let mut requests = requests;
         if let Some(select) = selection {
-            self.connection.send(Request::UpdateView {
+            // After the requests, and in their chain when they form one: the marks a transaction
+            // adds do not exist before it is committed, and the session drops what it cannot find.
+            requests.push(Request::UpdateView {
                 doc,
                 change: ViewChange::Select {
                     items: select
@@ -125,8 +127,11 @@ impl Shell {
                 },
             });
         }
-        if zoom {
-            self.effect(ctx, Effect::Canvas(Change::Zoom(Zoom::Selection)));
+        self.send_requests(requests);
+        if let Some(id) = zoom {
+            // The mark itself: the selection above reaches the window only with the session's
+            // answer, later than the next frame.
+            self.effect(ctx, Effect::Canvas(Change::Zoom(Zoom::Mark(id))));
         }
         if let Some(kind) = form {
             crate::panels::marks::open_form(ctx, doc, kind);
@@ -141,8 +146,8 @@ struct Then {
     requests: Vec<Request>,
     /// The marks the selection becomes.
     select: Option<Vec<MarkId>>,
-    /// The canvas zooms to the selection.
-    zoom: bool,
+    /// The canvas zooms to this mark.
+    zoom: Option<MarkId>,
     /// The page of the panel that opens.
     form: Option<crate::panels::marks::FormKind>,
 }
@@ -205,7 +210,7 @@ fn plan(basis: &Basis<'_>, store: &crate::session::SliceStore, op: &MarksOp, the
                         side,
                     },
                 });
-                then.zoom = true;
+                then.zoom = Some(id);
             }
         }
         MarksOp::Duplicate => {

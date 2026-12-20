@@ -210,7 +210,9 @@ fn zoom(viewport: &mut Viewport, command: Zoom, cell: Size, count: usize) {
         Zoom::In => viewport.step_in(centre),
         Zoom::Out => viewport.step_out(centre),
         Zoom::Actual => viewport.actual_size(),
-        Zoom::Fit | Zoom::Selection => *viewport = fresh(viewport.size, cell, count),
+        Zoom::Fit | Zoom::Selection | Zoom::Mark(_) => {
+            *viewport = fresh(viewport.size, cell, count);
+        }
     }
 }
 

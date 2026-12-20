@@ -58,6 +58,10 @@ struct Local {
     /// A row asked for the focus in this frame: the rows drawn after it, which still have the
     /// focus until the next frame, must not take `current` back.
     moved: bool,
+    /// The keyboard moved `current`: scroll its row into the view (rows outside it are not drawn).
+    reveal: bool,
+    /// Scroll offset and height of the view in the last frame.
+    scroll: (f32, f32),
 }
 
 fn local_id(doc: DocId) -> Id {
@@ -501,6 +505,7 @@ fn keys(ui: &Ui, cx: &Cx<'_>, local: &mut Local, out: &mut Vec<Out>) {
         let node = cx.rows[to].node();
         local.current = Some(node.clone());
         local.focus = true;
+        local.reveal = true;
         if let Node::Mark(id) = node {
             if extend {
                 let from = local.anchor.unwrap_or(id);
@@ -531,14 +536,33 @@ pub(crate) fn into_outs(requests: Vec<Request>) -> Vec<Out> {
 /// The scrolling list of rows.
 fn list(ui: &mut Ui, cx: &Cx<'_>, local: &mut Local, out: &mut Vec<Out>) {
     local.moved = false;
-    egui::ScrollArea::vertical()
+    let mut area = egui::ScrollArea::vertical()
         .id_salt(("marks-scroll", cx.doc.0))
-        .auto_shrink([false, false])
-        .show_rows(ui, ROW_H, cx.rows.len(), |ui, range| {
-            for at in range {
-                row(ui, cx, at, local, out);
+        .auto_shrink([false, false]);
+    if local.reveal {
+        // The rows outside the view are not drawn: scroll the one the keyboard moved to into it.
+        if let Some(at) = local
+            .current
+            .as_ref()
+            .and_then(|node| model::position(cx.rows, node))
+        {
+            let step = ROW_H + ui.spacing().item_spacing.y;
+            let (offset, height) = local.scroll;
+            let top = at as f32 * step;
+            if top < offset {
+                area = area.vertical_scroll_offset(top);
+            } else if top + ROW_H > offset + height {
+                area = area.vertical_scroll_offset(top + ROW_H - height);
             }
-        });
+        }
+        local.reveal = false;
+    }
+    let output = area.show_rows(ui, ROW_H, cx.rows.len(), |ui, range| {
+        for at in range {
+            row(ui, cx, at, local, out);
+        }
+    });
+    local.scroll = (output.state.clamped_offset().y, output.inner_rect.height());
 }
 
 /// The name of a mark as the list shows it: a name that is a Fluent id (the default inline marks

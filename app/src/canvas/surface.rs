@@ -12,9 +12,9 @@ use spork_canvas::gesture::Hint;
 use spork_canvas::hit::ItemId;
 use spork_canvas::{Arrangement, Panel, ScreenPoint, ScreenSize, SideMode, Viewport, ruler};
 use spork_geom::{DecimalStyle, Point, Rect, Side};
-use spork_model::Product;
-use spork_model::imposed::Surface;
+use spork_model::imposed::{MarkOrigin, Surface};
 use spork_model::layout::{Generator, SlotKey};
+use spork_model::{ImposedSheet, MarkId, Product};
 use spork_session::{DocId, SelectionItem, Settings, Slice, SliceData, Tool, ViewState};
 
 use super::Canvas;
@@ -215,6 +215,17 @@ pub(super) fn selected_slots(view: &ViewState, loaded: &Loaded<'_>) -> Vec<SlotK
         .collect()
 }
 
+/// The selected marks of the layout that is shown.
+pub(super) fn selected_marks(view: &ViewState, loaded: &Loaded<'_>) -> Vec<MarkId> {
+    view.selection
+        .iter()
+        .filter_map(|item| match item {
+            SelectionItem::Mark { layout, id } if *layout == loaded.layout.id => Some(*id),
+            _ => None,
+        })
+        .collect()
+}
+
 /// A short text in the middle of the area.
 pub(super) fn centred(ui: &Ui, area: egui::Rect, text: &str, tokens: &Tokens) {
     ui.painter().text(
@@ -239,7 +250,7 @@ pub(super) fn zoom(
         Zoom::Out => viewport.step_out(centre),
         Zoom::Actual => viewport.actual_size(),
         Zoom::Fit => viewport.fit(arrangement.bounds, MARGIN),
-        Zoom::Selection => {
+        Zoom::Selection | Zoom::Mark(_) => {
             let bounds = selection.iter().copied().reduce(Rect::union);
             viewport.fit(bounds.unwrap_or(arrangement.bounds), MARGIN);
         }
@@ -386,6 +397,40 @@ fn selection_in_world(
         .collect()
 }
 
+/// The boxes of the placed marks `ids` on the sides that are shown, in the world. A mark placed
+/// several times (on every slot, say) counts with all its placements.
+fn marks_in_world(sheet: &ImposedSheet, arrangement: &Arrangement, ids: &[MarkId]) -> Vec<Rect> {
+    let sides = [
+        (Side::Front, Some(&sheet.front)),
+        (Side::Back, sheet.back.as_ref()),
+    ];
+    let mut rects = Vec::new();
+    for (side, surface) in sides {
+        let (Some(surface), Some(panel)) = (surface, arrangement.panel(side)) else {
+            continue;
+        };
+        rects.extend(
+            surface
+                .marks
+                .iter()
+                .filter(|placed| {
+                    matches!(&placed.origin, MarkOrigin::Instance { id, .. } if ids.contains(id))
+                })
+                .filter_map(|placed| placed.bounds)
+                .map(|bounds| world_rect(panel, bounds)),
+        );
+    }
+    rects
+}
+
+/// Whether the sheet places the mark `id` on one of its sides.
+fn placed_on(sheet: &ImposedSheet, id: MarkId) -> bool {
+    std::iter::once(&sheet.front)
+        .chain(sheet.back.as_ref())
+        .flat_map(|surface| &surface.marks)
+        .any(|placed| matches!(&placed.origin, MarkOrigin::Instance { id: m, .. } if *m == id))
+}
+
 /// The rectangles the navigator draws: each paper and its slots, in the world.
 fn navigator_items(canvas: &Canvas, loaded: &Loaded<'_>, sides: &[(Panel, &Surface)]) -> Vec<Item> {
     let mut items = Vec::new();
@@ -488,13 +533,28 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks) ->
         viewport.pan_by(dx, dy);
     }
     if let Some(command) = canvas.pending_zoom.take() {
-        let selected = selection_in_world(
+        let mut selected = selection_in_world(
             canvas,
             active,
             &arrangement,
             &selected_slots(env.view, &loaded),
         );
-        zoom(&mut viewport, command, &arrangement, &selected);
+        let marks = match command {
+            Zoom::Mark(id) => vec![id],
+            _ => selected_marks(env.view, &loaded),
+        };
+        selected.extend(marks_in_world(loaded.sheet, &arrangement, &marks));
+        let waits = match command {
+            Zoom::Mark(id) => selected.is_empty() && placed_on(loaded.sheet, id),
+            _ => false,
+        };
+        if waits {
+            // The mark lies on a side that is not shown yet (the request that shows it is on its
+            // way): the zoom waits for it. A mark the sheet does not place fits the sheet.
+            canvas.pending_zoom = Some(command);
+        } else {
+            zoom(&mut viewport, command, &arrangement, &selected);
+        }
     }
     // The navigator takes the wheel and the pointer where it is, so its input comes first. It is
     // drawn after the sheet, over it.
@@ -906,6 +966,48 @@ mod tests {
         let front = arrangement.panel(Side::Front).expect("the front");
         let front_paper = front.transform.apply_rect(loaded.sheet.paper_rect);
         assert!(!front_paper.contains_rect(selected[0]));
+    }
+
+    #[test]
+    fn a_selected_mark_is_zoomed_to_where_the_panel_of_its_side_shows_it() {
+        let (store, view) = crate::canvas::testing::store_of("marks-custom");
+        let loaded = scenes::load(&store, &view).unwrap();
+        let arrangement = Arrangement::new(
+            loaded.sheet.paper_rect,
+            loaded.sheet.work_style,
+            false,
+            SideMode::SideBySide,
+            ScreenSize::new(800.0, 600.0),
+            MARGIN,
+        );
+        let (id, bounds) = loaded
+            .sheet
+            .front
+            .marks
+            .iter()
+            .find_map(|placed| match (&placed.origin, placed.bounds) {
+                (MarkOrigin::Instance { id, .. }, Some(bounds)) => Some((*id, bounds)),
+                _ => None,
+            })
+            .expect("a placed mark");
+        let found = marks_in_world(loaded.sheet, &arrangement, &[id]);
+        assert!(!found.is_empty());
+        let front = arrangement.panel(Side::Front).expect("the front");
+        assert!(found.contains(&world_rect(front, bounds)));
+        // A mark that is not selected does not count, and the selection of the view is read.
+        assert!(marks_in_world(loaded.sheet, &arrangement, &[]).is_empty());
+        let mut view = view;
+        view.selection = vec![SelectionItem::Mark {
+            layout: loaded.layout.id,
+            id,
+        }];
+        assert_eq!(selected_marks(&view, &loaded), [id]);
+        // Fitted to the mark, the view is closer than the fit to the whole sheet.
+        let mut whole = Viewport::new(ScreenSize::new(800.0, 600.0));
+        zoom(&mut whole, Zoom::Fit, &arrangement, &[]);
+        let mut near = Viewport::new(ScreenSize::new(800.0, 600.0));
+        zoom(&mut near, Zoom::Selection, &arrangement, &found);
+        assert!(near.zoom > whole.zoom, "{} {}", near.zoom, whole.zoom);
     }
 
     #[test]

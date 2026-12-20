@@ -586,3 +586,168 @@ fn unpacking_a_set_unpacks_the_sets_after_it_in_one_step() {
     let tail: Vec<MarkId> = marks.iter().skip(expected.len()).map(|m| m.id).collect();
     assert_eq!(tail, own, "then the marks the layout had");
 }
+
+/// The recording with `extra` copies of the first mark added to the layout slice, so that the
+/// list is taller than the panel.
+fn with_many_marks(extra: u128) -> Recording {
+    let mut rec = recording_with_layout("marks-custom");
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::Layout { layout },
+            ..
+        }) = &mut exchange.result
+        {
+            let first = layout.marks[0].clone();
+            for n in 0..extra {
+                let mut copy = first.clone();
+                copy.id = mark(10_000 + n);
+                if let MarkDefRef::Inline { def } = &mut copy.def {
+                    def.name = format!("Extra {n:02}");
+                }
+                layout.marks.push(copy);
+            }
+        }
+    }
+    rec
+}
+
+#[test]
+fn the_keyboard_scrolls_the_list_to_the_row_it_moves_to() {
+    let (mut h, _probe) = on_marks(with_many_marks(60));
+    let before = rows(&h).len();
+    assert!(before < 60, "the list is cut to what is in view: {before}");
+    focus(&mut h, "Auftragszeile");
+    // The last row is not drawn yet; `End` moves to it and the list follows.
+    h.key_press(Key::End);
+    h.run_steps(12);
+    let focused_row = |h: &Harness<'static, Shell>| -> Vec<String> {
+        h.query_all_by_role(Role::TreeItem)
+            .filter(|node| node.accesskit_node().is_focused())
+            .filter_map(|node| node.accesskit_node().label())
+            .collect()
+    };
+    let shown = rows(&h);
+    assert!(
+        shown.last().is_some_and(|l| l.starts_with("Schnittmarken")),
+        "{shown:?}"
+    );
+    assert_eq!(focused_row(&h), ["Schnittmarken, Crop marks, enabled"]);
+    // And back to the first row.
+    h.key_press(Key::Home);
+    h.run_steps(12);
+    let focused = focused_row(&h);
+    assert_eq!(focused.len(), 1, "{focused:?}");
+    assert!(focused[0].starts_with("Mark set"), "{focused:?}");
+}
+
+/// The mark ids of the `add_mark` commands in what the session got.
+fn added_marks(probe: &Probe) -> Vec<MarkId> {
+    commands(probe)
+        .into_iter()
+        .filter_map(|command| match command {
+            Command::AddMark { mark, .. } => Some(mark.id),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn duplicated_marks_are_selected_after_the_transaction_that_makes_them() {
+    let (mut h, probe) = on_marks(recording_with_layout("marks-custom"));
+    let layout = layout_of(&h);
+    select(
+        &mut h,
+        &probe,
+        vec![SelectionItem::Mark {
+            layout,
+            id: mark(700),
+        }],
+    );
+    probe.clear();
+    let ctx = h.ctx.clone();
+    h.state_mut()
+        .run(&ctx, &Invocation::new("panel.marks.duplicate"));
+    h.run_steps(8);
+    let requests = probe.requests();
+    let made = added_marks(&probe);
+    assert_eq!(made.len(), 1, "{requests:?}");
+    let at = |wanted: fn(&Request) -> bool| requests.iter().position(wanted);
+    let commit = at(|r| matches!(r, Request::CommitTx { .. })).expect("a commit");
+    let select = at(|r| {
+        matches!(
+            r,
+            Request::UpdateView {
+                change: ViewChange::Select { .. },
+                ..
+            }
+        )
+    })
+    .expect("a selection");
+    assert!(
+        select > commit,
+        "the copies exist only after the commit: {requests:?}"
+    );
+    let Request::UpdateView {
+        change: ViewChange::Select { items, .. },
+        ..
+    } = &requests[select]
+    else {
+        unreachable!()
+    };
+    assert_eq!(
+        items,
+        &[SelectionItem::Mark {
+            layout,
+            id: made[0]
+        }]
+    );
+}
+
+#[test]
+fn show_in_canvas_and_zoom_to_selection_zoom_to_the_selected_mark() {
+    let (mut h, probe) = on_marks(recording_with_layout("marks-custom"));
+    let layout = layout_of(&h);
+    let zoom_of = |h: &Harness<'static, Shell>| {
+        h.state()
+            .canvases
+            .get(&(None, DocId(1)))
+            .and_then(|c| c.viewport)
+            .expect("a viewport")
+            .zoom
+    };
+    let fitted = zoom_of(&h);
+    // A mark the recording places on the sheet shown.
+    let id = {
+        let state = h.state().connection.state();
+        let view = state.view(DocId(1)).cloned().unwrap_or_default();
+        let store = state.store_of(DocId(1)).expect("a store");
+        let Some(SliceData::Sheet { sheet, .. }) = store
+            .get(&Slice::Sheet {
+                layout,
+                index: view.active_sheet,
+            })
+            .and_then(|e| e.data.as_ref())
+        else {
+            panic!("no sheet");
+        };
+        [mark(700), mark(701), mark(703), mark(704)]
+            .into_iter()
+            .find(|id| model::first_placement(sheet, *id).is_some())
+            .expect("a placed mark")
+    };
+    select(&mut h, &probe, vec![SelectionItem::Mark { layout, id }]);
+    let ctx = h.ctx.clone();
+    h.state_mut()
+        .run(&ctx, &Invocation::new("panel.marks.show_in_canvas"));
+    h.run_steps(8);
+    let zoomed = zoom_of(&h);
+    assert!(zoomed > fitted, "{zoomed} is not closer than {fitted}");
+    // The menu command takes the selected mark as well.
+    h.state_mut().run(&ctx, &Invocation::new("view.zoom_fit"));
+    h.run_steps(4);
+    assert!((zoom_of(&h) - fitted).abs() < 1e-9);
+    h.state_mut()
+        .run(&ctx, &Invocation::new("view.zoom_selection"));
+    h.run_steps(4);
+    assert!(zoom_of(&h) > fitted);
+}
