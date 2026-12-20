@@ -196,7 +196,7 @@ Umsetzung als `spork_session::defaults::mark(kind)` (`commands.md` L6); die JSON
 | `panel.marks.save_to_library` | Kontextmenü | Seite im rechten Dock: ID (Vorschlag `user.mark.<name>`), Name, Ebene → `save_asset { asset: mark_def, layer }`. Danach Toast „Marke auf die Bibliotheksmarke umstellen?“; „Umstellen“ setzt `/def` = `{ kind: library, id }` und `/overrides` = `{}` | `history-link-mark` |
 | `panel.marks.show_in_canvas` | Doppelklick | `update_view show` auf den Bogen der ersten Platzierung; Viewport auf `PlacedMark.bounds` | – |
 | `panel.marks.remove_set` | Kontextmenü am Satz | `set_property` Job `/mark_sets` ohne den Satz | `history-remove-mark-set` |
-| `panel.marks.unpack_set` („In Layouts übernehmen“) | Kontextmenü am Satz | je Layout `add_mark` je Marke des Satzes (Bibliotheksverweis, neue ID, Reihenfolge des Satzes, vor den eigenen Marken); dann `/mark_sets` ohne den Satz. Die Ausgabe bleibt gleich | `history-unpack-mark-set` |
+| `panel.marks.unpack_set` („In Layouts übernehmen“) | Kontextmenü am Satz | je Layout `add_mark` je Marke des Satzes (Bibliotheksverweis, neue ID, Reihenfolge des Satzes, vor den eigenen Marken); dann `/mark_sets` ohne den Satz. Die Ausgabe bleibt gleich: Die Engine zeichnet die Marken der Sätze in der Reihenfolge des Auftrags und alle vor den Marken eines Layouts; deshalb werden die im Auftrag folgenden Sätze in derselben Transaktion mit aufgelöst (ihre Marken folgen in Auftragsreihenfolge), und der Eintrag nennt sie vorher im Tooltip | `history-unpack-mark-set` |
 | `marks.save_set` | Kopfzeile | nach `commands.md` 8. Bibliotheksmarken mit Patch werden als Inline-Definition mit Patch gespeichert, damit der Satz dasselbe zeichnet | – |
 
 ### 2.5 Zustände

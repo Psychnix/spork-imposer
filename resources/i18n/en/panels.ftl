@@ -649,3 +649,4 @@ panel-marks-form-not-saved = Not saved.
 panel-marks-form-bad-id = The identifier may only contain letters, digits, dot, hyphen and underscore.
 panel-marks-form-no-name = Please enter a name.
 panel-marks-form-loading = The library is still loading. Please try again in a moment.
+panel-marks-unpack-with = Also unpacks the following mark sets so that the output stays the same: { $sets }

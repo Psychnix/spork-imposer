@@ -500,20 +500,19 @@ pub fn step(
             if_revision,
         }];
     }
+    // The revision guards the start of the step: inside a transaction every command bumps the
+    // revision, so a guard on the later ones would fail them as stale and leave half a step.
+    let guard = commands.iter().find_map(|(_, revision)| *revision);
     let mut requests = vec![Request::BeginTx {
         doc,
         label,
-        if_revision: None,
+        if_revision: guard,
     }];
-    requests.extend(
-        commands
-            .into_iter()
-            .map(|(command, if_revision)| Request::Dispatch {
-                doc,
-                command,
-                if_revision,
-            }),
-    );
+    requests.extend(commands.into_iter().map(|(command, _)| Request::Dispatch {
+        doc,
+        command,
+        if_revision: None,
+    }));
     requests.push(Request::CommitTx { doc });
     requests
 }
@@ -709,6 +708,32 @@ pub fn dropped(
         commands,
         true,
     )
+}
+
+/// A mark dropped on the heading of a group: it goes to the end of the group (behind its last
+/// mark, or, for a group without other marks, to the end of the layout) and takes the group. With
+/// no other mark in the layout only the group changes.
+#[must_use]
+pub fn dropped_on_heading(
+    doc: DocId,
+    layout: &Layout,
+    group_of: &dyn Fn(MarkId) -> Group,
+    mark: MarkId,
+    group: Group,
+    revision: u64,
+) -> Vec<Request> {
+    let others = || layout.marks.iter().map(|m| m.id).filter(|id| *id != mark);
+    let Some(target) = others()
+        .rfind(|id| group_of(*id) == group)
+        .or_else(|| others().next_back())
+    else {
+        if group_of(mark) == group {
+            return Vec::new();
+        }
+        return restack(doc, layout, &[mark], group, revision);
+    };
+    let of = |id: MarkId| if id == target { group } else { group_of(id) };
+    dropped(doc, layout, &of, mark, target, true, revision)
 }
 
 /// The instance as the group command leaves it.
@@ -920,20 +945,39 @@ pub fn remove_set(
     )
 }
 
-/// The marks of the set in every layout, in front of its own marks, and the set taken out of the
-/// job: one transaction `history-unpack-mark-set`. Every layout draws what it drew before: the
-/// marks of a set come first in each group, as the new ones do now.
+/// The sets that go with `id` when it is unpacked: the engine draws the marks of the sets in the
+/// order of the job and all of them before the marks of a layout, so `id` can only leave the job
+/// without changing the order of the output when every set after it leaves as well.
+#[must_use]
+pub fn unpacked_with(sets: &[AssetId], id: &AssetId) -> Vec<AssetId> {
+    sets.iter()
+        .skip_while(|s| *s != id)
+        .skip(1)
+        .cloned()
+        .collect()
+}
+
+/// `set` and the sets that follow it in the job (`later`, in the order of the job; sets the
+/// library does not have are not in it) in every layout, in front of the own marks, and taken out
+/// of the job: one transaction `history-unpack-mark-set`. Every layout draws what it drew before:
+/// the marks of the sets come first, in the order of the job, then the own marks.
 #[must_use]
 pub fn unpack_set(
     doc: DocId,
     layouts: &[&Layout],
     set: &MarkSet,
+    later: &[&MarkSet],
     sets: &[AssetId],
     revision: u64,
 ) -> Vec<Request> {
+    let unpacked: Vec<&MarkSet> = std::iter::once(set).chain(later.iter().copied()).collect();
     let mut commands: Vec<(Command, Option<u64>)> = Vec::new();
     for layout in layouts {
-        let made: Vec<MarkInstance> = set.marks.iter().cloned().map(instance).collect();
+        let made: Vec<MarkInstance> = unpacked
+            .iter()
+            .flat_map(|s| s.marks.iter().cloned())
+            .map(instance)
+            .collect();
         for mark in &made {
             commands.push((
                 Command::AddMark {
@@ -956,7 +1000,12 @@ pub fn unpack_set(
             }
         }
     }
-    commands.push((set_job("/mark_sets", without(sets, &set.id)), None));
+    let left: Vec<AssetId> = sets
+        .iter()
+        .filter(|s| !unpacked.iter().any(|u| u.id == **s))
+        .cloned()
+        .collect();
+    commands.push((set_job("/mark_sets", json!(left)), None));
     if let Some(first) = commands.first_mut() {
         first.1 = Some(revision);
     }
@@ -1065,6 +1114,20 @@ pub fn first_placement(
 pub fn set_sizes(sets: &[AssetId], assets: &dyn Assets) -> BTreeMap<AssetId, usize> {
     sets.iter()
         .filter_map(|id| Some((id.clone(), assets.set(id).ready()?.marks.len())))
+        .collect()
+}
+
+/// The names of the sets after `id` in the list that are unpacked with it.
+#[must_use]
+pub fn later_set_names(rows: &[Row], id: &AssetId) -> Vec<String> {
+    rows.iter()
+        .filter_map(|row| match row {
+            Row::Set(set) if !set.missing => Some(set),
+            _ => None,
+        })
+        .skip_while(|set| set.id != *id)
+        .skip(1)
+        .map(|set| set.name.clone())
         .collect()
 }
 

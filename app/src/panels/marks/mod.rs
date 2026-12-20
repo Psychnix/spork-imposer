@@ -1095,42 +1095,7 @@ fn drag_and_drop(
             cx.revision,
         ),
         Row::Heading(group, _) => {
-            // The end of the group: behind its last mark, or, for a group without marks, at
-            // the end of the layout.
-            let last = cx
-                .rows
-                .iter()
-                .filter_map(|r| match r {
-                    Row::Mark(m) if m.group == *group && m.id != dragged => Some(m.id),
-                    _ => None,
-                })
-                .next_back()
-                .or_else(|| {
-                    cx.layout
-                        .marks
-                        .iter()
-                        .map(|m| m.id)
-                        .rfind(|id| *id != dragged)
-                });
-            last.map(|target| {
-                let group_of = |id: MarkId| {
-                    if id == target {
-                        *group
-                    } else {
-                        group_lookup(cx.rows)(id)
-                    }
-                };
-                model::dropped(
-                    cx.doc,
-                    cx.layout,
-                    &group_of,
-                    dragged,
-                    target,
-                    true,
-                    cx.revision,
-                )
-            })
-            .unwrap_or_default()
+            model::dropped_on_heading(cx.doc, cx.layout, &group_of, dragged, *group, cx.revision)
         }
         _ => Vec::new(),
     };
@@ -1154,7 +1119,14 @@ pub(crate) fn group_lookup(rows: &[Row]) -> impl Fn(MarkId) -> Group + '_ {
 // --- the menu of a row -----------------------------------------------------------------------
 
 /// A menu entry for a command with arguments, greyed like [`frame::command_menu_item`].
-fn command_item(ui: &mut Ui, cx: &Cx<'_>, call: Invocation, label_key: &str, out: &mut Vec<Out>) {
+fn command_item(
+    ui: &mut Ui,
+    cx: &Cx<'_>,
+    call: Invocation,
+    label_key: &str,
+    hint: Option<String>,
+    out: &mut Vec<Out>,
+) {
     let status = match crate::commands::registry::get(&call.id) {
         Some(spec) => crate::commands::dispatch::status(spec, cx.env.facts),
         None => Err("cmd-why-not-yet"),
@@ -1165,6 +1137,8 @@ fn command_item(ui: &mut Ui, cx: &Cx<'_>, call: Invocation, label_key: &str, out
     );
     if let Err(why) = status {
         response = response.on_disabled_hover_text(cx.env.texts.get(why));
+    } else if let Some(hint) = hint {
+        response = response.on_hover_text(hint);
     }
     if response.clicked() {
         out.push(Out::Run(call));
@@ -1179,7 +1153,7 @@ fn menu(ui: &mut Ui, cx: &Cx<'_>, row: &Row, out: &mut Vec<Out>) {
                 out.push(select(cx, vec![mark.id], SelectMode::Replace));
             }
             let item = |ui: &mut Ui, id: &str, key: &str, out: &mut Vec<Out>| {
-                command_item(ui, cx, Invocation::new(id), key, out);
+                command_item(ui, cx, Invocation::new(id), key, None, out);
             };
             item(
                 ui,
@@ -1218,11 +1192,19 @@ fn menu(ui: &mut Ui, cx: &Cx<'_>, row: &Row, out: &mut Vec<Out>) {
         }
         Row::Set(set) => {
             let args = || json!({ "set": set.id });
+            // The sets after this one are unpacked with it: the order of the output stays.
+            let names = model::later_set_names(cx.rows, &set.id);
+            let hint = (!names.is_empty()).then(|| {
+                cx.env
+                    .texts
+                    .fmt("panel-marks-unpack-with", &[("sets", &names.join(", "))])
+            });
             command_item(
                 ui,
                 cx,
                 Invocation::with("panel.marks.unpack_set", args()),
                 "cmd-panel-marks-unpack-set",
+                hint,
                 out,
             );
             command_item(
@@ -1230,6 +1212,7 @@ fn menu(ui: &mut Ui, cx: &Cx<'_>, row: &Row, out: &mut Vec<Out>) {
                 cx,
                 Invocation::with("panel.marks.remove_set", args()),
                 "cmd-panel-marks-remove-set",
+                None,
                 out,
             );
         }

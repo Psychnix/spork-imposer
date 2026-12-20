@@ -649,3 +649,4 @@ panel-marks-form-not-saved = Nicht gespeichert.
 panel-marks-form-bad-id = Die Kennung darf nur Buchstaben, Ziffern, Punkt, Minus und Unterstrich enthalten.
 panel-marks-form-no-name = Bitte einen Namen eingeben.
 panel-marks-form-loading = Die Bibliothek lädt noch. Bitte gleich noch einmal versuchen.
+panel-marks-unpack-with = Löst auch die folgenden Markensätze auf, damit die Ausgabe gleich bleibt: { $sets }

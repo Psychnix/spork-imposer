@@ -395,3 +395,194 @@ fn missing_mark() {
     );
     h.run_steps(2);
 }
+
+// --- what the requests do to a session ----------------------------------------------------------
+
+use spork_model::library::MarkSet;
+use spork_model::marks::Stacking;
+use spork_model::{AssetId, AssetKind, AssetRef, Job};
+use spork_session::{Identity, Session};
+
+use crate::panels::marks::model::{self, Group};
+
+/// The job of a recording.
+fn job_of(name: &str) -> Job {
+    recording_with_layout(name)
+        .exchanges
+        .iter()
+        .find_map(|e| match &e.result {
+            Ok(Response::Slice {
+                data: SliceData::Job { job },
+                ..
+            }) => Some((**job).clone()),
+            _ => None,
+        })
+        .expect("a job slice")
+}
+
+/// A session that holds `job`.
+fn session_with(job: &Job) -> (Session, DocId) {
+    let mut s = Session::new(
+        std::sync::Arc::new(spork_library::Library::builtin()),
+        Identity::default(),
+    );
+    let Response::Opened { doc, .. } = s
+        .handle(Request::New {
+            name: String::new(),
+        })
+        .expect("new")
+    else {
+        panic!("not opened");
+    };
+    let mut job = job.clone();
+    job.id = s.document(doc).expect("document").job().id;
+    s.handle(Request::Dispatch {
+        doc,
+        command: Command::ReplaceJob { job: Box::new(job) },
+        if_revision: None,
+    })
+    .expect("replace");
+    s.settle();
+    (s, doc)
+}
+
+/// Sends `requests` one after the other as the connection does; the first failure is the result.
+fn run_all(s: &mut Session, requests: Vec<Request>) -> Result<(), String> {
+    for request in requests {
+        match request {
+            Request::UpdateView { .. } => {}
+            request => {
+                s.handle(request)
+                    .map_err(|e| format!("{}: {}", e.code, e.message))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn builtin_set(id: &str) -> MarkSet {
+    match spork_library::Library::builtin().get(&AssetRef {
+        kind: AssetKind::MarkSet,
+        id: AssetId::new(id).expect("id"),
+    }) {
+        Some(spork_model::Asset::MarkSet(set)) => set.clone(),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_step_of_several_commands_applies_as_a_whole() {
+    let job = job_of("marks-custom");
+    let (mut s, doc) = session_with(&job);
+    let layout = job.layouts.iter().next().expect("a layout").clone();
+    let revision = s.document(doc).expect("document").revision();
+    // Two marks put below: two commands, each of which raises the revision.
+    let requests = model::restack(
+        doc,
+        &layout,
+        &[mark(700), mark(701)],
+        Group::Below,
+        revision,
+    );
+    assert!(requests.len() > 2, "{requests:?}");
+    run_all(&mut s, requests).expect("every command of the step applies");
+    let after = s
+        .document(doc)
+        .expect("document")
+        .job()
+        .layouts
+        .iter()
+        .next()
+        .cloned();
+    let after = after.expect("a layout");
+    for id in [mark(700), mark(701)] {
+        let inst = after.marks.iter().find(|m| m.id == id).expect("the mark");
+        match &inst.def {
+            MarkDefRef::Inline { def } => assert_eq!(def.stacking, Stacking::Below),
+            MarkDefRef::Library { .. } => panic!("an inline mark"),
+        }
+    }
+    // The guard still holds at the start: a stale step does nothing.
+    let stale = model::restack(doc, &layout, &[mark(700)], Group::Above, revision);
+    assert!(run_all(&mut s, stale).is_err());
+}
+
+#[test]
+fn a_mark_dropped_on_the_empty_group_of_a_lone_mark_changes_only_the_group() {
+    let mut job = job_of("marks-custom");
+    let mut layout = job.layouts.iter().next().expect("a layout").clone();
+    layout.marks.retain(|m| m.id == mark(700));
+    let requests = model::dropped_on_heading(
+        DocId(1),
+        &layout,
+        &|_| Group::Above,
+        mark(700),
+        Group::Below,
+        7,
+    );
+    let sent: Vec<_> = requests
+        .iter()
+        .filter_map(|r| match r {
+            Request::Dispatch { command, .. } => Some(command.clone()),
+            _ => None,
+        })
+        .collect();
+    let [Command::SetProperty { path, value }] = sent.as_slice() else {
+        panic!("{requests:?}");
+    };
+    assert_eq!(path.pointer, "/def/def/stacking");
+    assert_eq!(*value, serde_json::json!("below"));
+    // And onto its own group there is nothing to do.
+    assert!(
+        model::dropped_on_heading(
+            DocId(1),
+            &layout,
+            &|_| Group::Above,
+            mark(700),
+            Group::Above,
+            7
+        )
+        .is_empty()
+    );
+    job.layouts.clear();
+}
+
+#[test]
+fn unpacking_a_set_unpacks_the_sets_after_it_in_one_step() {
+    let (a, b) = (
+        builtin_set("markset.offset"),
+        builtin_set("markset.standard"),
+    );
+    let mut job = job_of("marks-custom");
+    job.mark_sets = vec![a.id.clone(), b.id.clone()];
+    let (mut s, doc) = session_with(&job);
+    let layout = job.layouts.iter().next().expect("a layout").clone();
+    let own: Vec<MarkId> = layout.marks.iter().map(|m| m.id).collect();
+    assert_eq!(
+        model::unpacked_with(&job.mark_sets, &a.id),
+        std::slice::from_ref(&b.id)
+    );
+    let revision = s.document(doc).expect("document").revision();
+    let requests = model::unpack_set(doc, &[&layout], &a, &[&b], &job.mark_sets.clone(), revision);
+    assert_eq!(
+        requests
+            .iter()
+            .filter(|r| matches!(r, Request::BeginTx { .. }))
+            .count(),
+        1
+    );
+    run_all(&mut s, requests).expect("the step applies");
+    let job = s.document(doc).expect("document").job().clone();
+    assert!(job.mark_sets.is_empty());
+    let marks = &job.layouts.iter().next().expect("a layout").marks;
+    let defs = |set: &MarkSet| set.marks.clone();
+    let expected: Vec<MarkDefRef> = defs(&a).into_iter().chain(defs(&b)).collect();
+    let got: Vec<MarkDefRef> = marks
+        .iter()
+        .take(expected.len())
+        .map(|m| m.def.clone())
+        .collect();
+    assert_eq!(got, expected, "the marks of A, then those of B");
+    let tail: Vec<MarkId> = marks.iter().skip(expected.len()).map(|m| m.id).collect();
+    assert_eq!(tail, own, "then the marks the layout had");
+}

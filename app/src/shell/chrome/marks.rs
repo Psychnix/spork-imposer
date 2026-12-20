@@ -7,6 +7,7 @@
 
 use egui::Context;
 use spork_model::layout::Layout;
+use spork_model::library::MarkSet;
 use spork_model::marks::MarkDefRef;
 use spork_model::{Job, MarkId};
 use spork_session::{Request, SelectMode, SelectionItem, Slice, SliceData, ViewChange};
@@ -15,7 +16,7 @@ use super::Shell;
 use crate::canvas::window::{Change, Zoom};
 use crate::commands::dispatch::{Effect, MarksOp};
 use crate::panels::PanelId;
-use crate::panels::marks::model::{self, Assets, Group, StateAssets};
+use crate::panels::marks::model::{self, Assets, Found, Group, StateAssets};
 
 /// The part of the state an action of the panel works on.
 struct Basis<'a> {
@@ -224,9 +225,27 @@ fn plan(basis: &Basis<'_>, store: &crate::session::SliceStore, op: &MarksOp, the
         }
         MarksOp::UnpackSet(id) => {
             if let Some(set) = basis.assets.set(id).ready() {
+                // The sets after it go with it (the order of the output stays). A set that is
+                // still loading holds the action back; one the library lacks draws nothing and
+                // stays in the job.
+                let mut later = Vec::new();
+                for next in model::unpacked_with(&basis.job.mark_sets, id) {
+                    match basis.assets.set(&next) {
+                        Found::Ready(found) => later.push(found),
+                        Found::Missing => {}
+                        Found::Loading => return,
+                    }
+                }
+                let later: Vec<&MarkSet> = later.iter().collect();
                 let layouts: Vec<&Layout> = basis.job.layouts.iter().collect();
-                then.requests =
-                    model::unpack_set(doc, &layouts, set, &basis.job.mark_sets, basis.job_revision);
+                then.requests = model::unpack_set(
+                    doc,
+                    &layouts,
+                    set,
+                    &later,
+                    &basis.job.mark_sets,
+                    basis.job_revision,
+                );
             }
         }
         MarksOp::RemoveSet(id) => {
