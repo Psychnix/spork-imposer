@@ -167,6 +167,54 @@ fn local_id(doc: DocId) -> Id {
     Id::unique(("pages-panel", doc.0))
 }
 
+/// How the panel shows the pages in one workspace: the list or the tiles, and their size. Each
+/// workspace keeps its own (`panels-core.md` 12.2 and 12.3).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Look {
+    list: bool,
+    size: f32,
+}
+
+impl Look {
+    /// The look a workspace starts with: tiles of 160 points in "Seiten", the list in
+    /// "Ausschießen", tiles of the usual size elsewhere.
+    fn of(workspace: &str) -> Self {
+        match workspace {
+            "pages" => Self {
+                list: false,
+                size: 160.0,
+            },
+            "impose" => Self {
+                list: true,
+                size: 112.0,
+            },
+            _ => Self {
+                list: false,
+                size: 112.0,
+            },
+        }
+    }
+}
+
+fn look_id(doc: DocId, workspace: &str) -> Id {
+    Id::unique(("pages-panel-look", doc.0, workspace))
+}
+
+/// Gives the panel of `doc` in `workspace` tiles of `size` points (tests that need a number of
+/// tiles in view).
+#[cfg(test)]
+pub(crate) fn seed_tiles(ctx: &Context, doc: DocId, workspace: &str, size: f32) {
+    let look = Look { list: false, size };
+    ctx.data_mut(|d| d.insert_temp(look_id(doc, workspace), look));
+}
+
+/// Whether the panel of `doc` in `workspace` shows the list, and the size of its tiles.
+#[cfg(test)]
+pub(crate) fn look_of(ctx: &Context, doc: DocId, workspace: &str) -> Option<(bool, f32)> {
+    ctx.data(|d| d.get_temp::<Look>(look_id(doc, workspace)))
+        .map(|look| (look.list, look.size))
+}
+
 /// "Show pages" of the sources panel: the Pages panel shows only the pages of this source.
 pub fn show_source(ctx: &Context, doc: DocId, source: SourceId) {
     let id = local_id(doc);
@@ -197,12 +245,26 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     let ctx = ui.ctx().clone();
     let id = local_id(doc);
     let mut local: Local = ctx.data(|d| d.get_temp(id)).unwrap_or_default();
+    let look_at = look_id(doc, env.workspace);
+    let look = ctx
+        .data(|d| d.get_temp(look_at))
+        .unwrap_or_else(|| Look::of(env.workspace));
+    local.list = look.list;
+    local.size = look.size;
+    let keep = |ctx: &Context, local: &Local| {
+        let look = Look {
+            list: local.list,
+            size: local.size,
+        };
+        ctx.data_mut(|d| d.insert_temp(look_at, look));
+    };
     let mut wanted = super::sources::model::slices(store);
     wanted.push(Slice::Products);
     let Some(mut model) = Model::of(store) else {
         wanted.push(scenes::pool());
         frame::want(&ctx, doc, wanted);
         ui.colored_label(env.t.text_secondary, env.texts.get("panel-pages-loading"));
+        keep(&ctx, &local);
         ctx.data_mut(|d| d.insert_temp(id, local));
         return;
     };
@@ -341,6 +403,7 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
             ui, env, doc, &mut model, &shown, &shape, &selection, &mut local, out,
         );
     }
+    keep(&ctx, &local);
     ctx.data_mut(|d| d.insert_temp(id, local));
 }
 

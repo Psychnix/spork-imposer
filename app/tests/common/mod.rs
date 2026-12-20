@@ -51,7 +51,25 @@ pub fn recording(name: &str, docs: &[Value]) -> Recording {
         events: Vec::new(),
     });
     add_press_list(&mut rec);
+    add_from_library(&mut rec, &Request::ListTemplates);
     rec
+}
+
+/// The answer to `request` from the recording `library`, when `rec` has none: the template
+/// gallery the library panel shows in the start workspace (`panels-core.md` 12.1).
+fn add_from_library(rec: &mut Recording, request: &Request) {
+    if rec.exchanges.iter().any(|e| &e.request == request) {
+        return;
+    }
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/mock-session/library.json");
+    let text = std::fs::read_to_string(path).expect("the library recording");
+    let library: Recording = serde_json::from_str(&text).expect("a recording");
+    let exchange = library
+        .exchanges
+        .into_iter()
+        .find(|e| &e.request == request)
+        .expect("the library recording has the request");
+    rec.exchanges.push(exchange);
 }
 
 /// The list of presses the library panel of the start workspace shows first, taken from the
@@ -148,12 +166,42 @@ pub fn snapshot<S>(
     light: bool,
     grey: bool,
 ) -> Result<(), String> {
+    snapshot_of(h, name, light, grey, None)
+}
+
+/// The same as [`snapshot`] for the part `rect` of the window (in points), such as one panel of
+/// the shell.
+pub fn snapshot_part<S>(
+    h: &mut Harness<'static, S>,
+    name: &str,
+    light: bool,
+    rect: egui::Rect,
+) -> Result<(), String> {
+    snapshot_of(h, name, light, false, Some(rect))
+}
+
+fn snapshot_of<S>(
+    h: &mut Harness<'static, S>,
+    name: &str,
+    light: bool,
+    grey: bool,
+    part: Option<egui::Rect>,
+) -> Result<(), String> {
     // Creating the wgpu renderer panics when there is no adapter.
     let mut image = match catch_unwind(AssertUnwindSafe(|| h.render())) {
         Ok(Ok(image)) => image,
         Ok(Err(reason)) => return Err(reason),
         Err(_) => return Err("no wgpu adapter available".to_owned()),
     };
+    if let Some(rect) = part {
+        let scale = h.ctx.pixels_per_point();
+        let (x, y) = ((rect.min.x * scale).round(), (rect.min.y * scale).round());
+        let x = (x.max(0.0) as u32).min(image.width());
+        let y = (y.max(0.0) as u32).min(image.height());
+        let w = ((rect.width() * scale).round() as u32).min(image.width() - x);
+        let h = ((rect.height() * scale).round() as u32).min(image.height() - y);
+        image = image::imageops::crop_imm(&image, x, y, w, h).to_image();
+    }
     let width = image.width() as usize;
     assert_eq!(
         top_brightness(image.as_raw(), width, 20) > 127.0,

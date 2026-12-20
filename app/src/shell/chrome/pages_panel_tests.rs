@@ -224,7 +224,10 @@ fn split_spreads_carry_the_badge_of_their_half() {
 
 #[test]
 fn move_to_sends_one_change_and_focuses_the_moved_page() {
-    let (mut h, probe) = on_pages(large());
+    let (mut h, probe) = rig_on(large(), Lang::En, Settings::default());
+    small_tiles(&h);
+    open_pages(&mut h);
+    probe.clear();
     h.run_steps(8);
     h.get_by_label_contains("Page 11 in the job").click();
     h.run_steps(3);
@@ -432,8 +435,14 @@ fn plain_pool(starts: &[u32]) -> Recording {
 }
 
 /// The plain pool with the far selection made, the first chunk only in view.
+/// Tiles of 112 points in the workspace "Seiten" (it starts with 160), so that page 11 is in view.
+fn small_tiles(h: &Harness<'static, Shell>) {
+    crate::panels::pages::seed_tiles(&h.ctx, DocId(1), "pages", 112.0);
+}
+
 fn far_selected(rec: Recording) -> (Harness<'static, Shell>, Probe) {
     let (mut h, probe) = rig_on(rec, Lang::En, Settings::default());
+    small_tiles(&h);
     open_pages(&mut h);
     h.run_steps(8);
     assert!(

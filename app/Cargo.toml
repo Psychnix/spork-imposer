@@ -41,6 +41,7 @@ egui_dock = { version = "=0.23.0", default-features = false, features = ["serde"
 
 [dev-dependencies]
 egui_kittest = { version = "=0.38.0", features = ["snapshot", "wgpu"] }
+image = { version = "=0.25.10", default-features = false }
 tempfile.workspace = true
 
 [lints]

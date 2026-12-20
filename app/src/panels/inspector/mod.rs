@@ -652,6 +652,10 @@ fn extra_of(
         _ => (None, false),
     };
     let (spine, spine_width) = product.map_or((None, None), |p| spine_of(store, p.id));
+    let binding = objects
+        .layout
+        .and_then(|id| layout_of(store, id))
+        .and_then(|layout| origin::binding_of_layout(layout, products));
     Extra {
         spine,
         spine_width,
@@ -659,6 +663,7 @@ fn extra_of(
         size_pending,
         fold_name,
         layout_of_part,
+        binding,
     }
 }
 
@@ -1494,10 +1499,15 @@ impl<'a> Panel<'a> {
                 }
             }
         };
+        // A margin the layout takes from the binding shows the value of the binding.
+        let inherited = match &source {
+            Source::FromBinding { value } => serde_json::to_value(value).ok(),
+            _ => None,
+        };
         let one = One {
             entity,
             field,
-            value: &values[0],
+            value: inherited.as_ref().unwrap_or(&values[0]),
             mixed,
             source: &source,
             message: message.as_ref(),

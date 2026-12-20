@@ -238,6 +238,17 @@ impl Workspace {
         open
     }
 
+    /// Whether the layout is still the one the workspace started with.
+    #[must_use]
+    pub fn untouched(&self) -> bool {
+        let start = Self {
+            dock: self.default_dock.clone(),
+            windows: Vec::new(),
+            ..self.clone()
+        };
+        self.windows.is_empty() && start.fingerprint() == self.fingerprint()
+    }
+
     /// A number that changes when the layout does (positions of the dividers, tabs, windows). The
     /// shell compares it from frame to frame to know when to save.
     #[must_use]

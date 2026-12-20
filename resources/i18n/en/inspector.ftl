@@ -19,6 +19,10 @@ field-origin-manual = Reset { $field } to automatic
 field-origin-computed = Computed
 field-origin-preset = From preset
 field-origin-inherited = Inherited
+field-origin-state-manual = manually overridden
+field-origin-state-computed = computed
+field-origin-state-preset = from preset
+field-origin-state-inherited = inherited
 field-mixed = mixed
 field-error-out-of-range = Value outside the allowed range
 field-error-date = Not a valid date (YYYY-MM-DD)
@@ -68,9 +72,11 @@ field-preset-update = Update preset
 # The inspector (docs/specs/ui/panels-core.md 5): labels of the fields of job, product and part.
 inspector-goal-automatic = automatic
 inspector-goal-from-pages = from the pages
+inspector-goal-from-binding = from the binding
 inspector-computed-unknown = not computed yet
 inspector-from-fold-scheme = From the fold scheme { $name }
 inspector-from-layout = From layout { $name }
+inspector-from-binding = From the binding: { $value }
 inspector-page-clear = Clear the page
 inspector-length-clear = Clear the value
 

@@ -2692,3 +2692,106 @@ fn a_grid_made_by_the_switch_of_the_generator_takes_the_size_of_the_first_page()
         written["slot_size"]
     );
 }
+
+// -----------------------------------------------------------------------------------------------
+// U3: the lip of a saddle-stitched booklet (`panels-core.md` 13.1 no. 3, 5.2.1, 5.2.4)
+// -----------------------------------------------------------------------------------------------
+
+/// `booklet-saddle-16` with a lip of 8 mm in the binding of the product and `lip` in the cell
+/// of its layout.
+fn booklet_with_lip(lip: &Value) -> Recording {
+    let rec = with_products(recording_with_layouts("booklet-saddle-16"), |products| {
+        products[0]["binding"] = json!({ "kind": "saddle_stitch", "lip": "8mm" });
+    });
+    with_layouts(rec, |layout| {
+        let mut generator = serde_json::to_value(&layout.generator).expect("a generator");
+        generator["cell"]["lip"] = lip.clone();
+        layout.generator = serde_json::from_value(generator).expect("a generator");
+    })
+}
+
+fn booklet_layout() -> EntityPath {
+    EntityPath::Layout {
+        id: spork_model::LayoutId::from(uuid::Uuid::from_u128(100)),
+    }
+}
+
+/// The text, the label and the description of the input of the lip.
+fn lip_input(h: &Harness<'static, Shell>) -> (String, Option<String>) {
+    let node = h.get_by_role_and_label(Role::TextInput, "Lip");
+    let node = node.accesskit_node();
+    (node.value().unwrap_or_default(), node.description())
+}
+
+#[test]
+fn a_lip_of_zero_shows_the_lip_of_the_binding_and_a_sum_goes_out_as_a_length() {
+    let (mut h, probe) = on_the_layout_tab(booklet_with_lip(&json!("0mm")));
+    // ↳ with the value of the binding.
+    assert_eq!(
+        lip_input(&h),
+        ("8".to_owned(), Some("mm, inherited".to_owned()))
+    );
+    assert!(h.query_by_label("Reset Lip to automatic").is_none());
+    probe.clear();
+    type_into(&mut h, "Lip", "10mm + 2pt");
+    let sent = dispatched(&probe);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    let (Command::SetProperty { path, value }, revision) = &sent[0] else {
+        panic!("{sent:?}");
+    };
+    assert_eq!(path.target, booklet_layout());
+    assert_eq!(path.pointer, "/generator/cell/lip");
+    assert_eq!(*revision, Some(1));
+    let pt = serde_json::from_value::<spork_geom::Length>(value.clone())
+        .expect("a length")
+        .to_pt();
+    assert!(
+        // The model keeps a length to the micrometre.
+        (pt - (spork_geom::Unit::Mm.to_pt(10.0) + 2.0)).abs() < 1e-4,
+        "{value}"
+    );
+}
+
+#[test]
+fn a_lip_set_by_hand_has_a_pencil_that_sends_zero_and_the_screen_reader_says_so() {
+    // The value the sum `10mm + 2pt` gives, as the session holds it after the change (and again
+    // after an undo of the reset).
+    let lip = serde_json::to_value(spork_geom::Length::pt(
+        spork_geom::Unit::Mm.to_pt(10.0) + 2.0,
+    ))
+    .expect("a length");
+    let (mut h, probe) = on_the_layout_tab(booklet_with_lip(&lip));
+    // Rounded to the places of the unit; "Lip, 10.706, mm, manually overridden".
+    assert_eq!(
+        lip_input(&h),
+        (
+            "10.706".to_owned(),
+            Some("mm, manually overridden".to_owned())
+        )
+    );
+    probe.clear();
+    h.get_by_label("Reset Lip to automatic").click();
+    h.run_steps(4);
+    assert_eq!(
+        dispatched(&probe),
+        vec![(
+            set_property(booklet_layout(), "/generator/cell/lip", json!("0mm")),
+            Some(1)
+        )]
+    );
+}
+
+#[test]
+fn an_invalid_lip_stays_a_draft_and_escape_throws_it_away() {
+    let (mut h, probe) = on_the_layout_tab(booklet_with_lip(&json!("0mm")));
+    probe.clear();
+    type_into(&mut h, "Lip", "10mm +");
+    assert!(dispatched(&probe).is_empty());
+    assert_eq!(lip_input(&h).0, "10mm +");
+    h.get_by_role_and_label(Role::TextInput, "Lip").focus();
+    h.run_steps(2);
+    h.key_press(Key::Escape);
+    h.run_steps(4);
+    assert!(dispatched(&probe).is_empty());
+    assert_eq!(lip_input(&h).0, "8");
+}

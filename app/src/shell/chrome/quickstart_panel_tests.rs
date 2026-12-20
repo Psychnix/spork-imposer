@@ -1330,14 +1330,9 @@ fn the_template_card_opens_the_gallery_instead_of_making_a_product() {
         "{:?}",
         probe.requests()
     );
-    assert!(
-        probe
-            .requests()
-            .iter()
-            .any(|r| matches!(r, Request::ListTemplates)),
-        "the gallery asks for the templates: {:?}",
-        probe.requests()
-    );
+    // The gallery of the start workspace is in the mode "Apply" for the job.
+    h.get_by_label("Apply");
+    assert!(crate::panels::library::gallery::applies(&h.ctx));
 }
 
 #[test]

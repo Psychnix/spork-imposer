@@ -462,6 +462,7 @@ panel-issues-check = Check
 panel-issues-check-before-export = Check before export
 panel-issues-search = Search (text, code)
 panel-issues-current-sheet = Current sheet only
+panel-issues-sources-and-pages = Sources and pages only
 panel-issues-group = Group
 panel-issues-group-none = No groups
 panel-issues-group-severity = By severity

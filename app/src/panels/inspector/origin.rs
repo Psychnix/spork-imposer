@@ -7,6 +7,7 @@
 
 use serde_json::Value;
 use spork_geom::{Length, Size};
+use spork_model::job::Binding;
 use spork_model::{Layout, PartId};
 
 use super::fields::Entity;
@@ -37,6 +38,8 @@ pub enum Goal {
     Automatic,
     /// Taken from the trim boxes of the pages.
     FromPages,
+    /// Taken from the binding of the product.
+    FromBinding,
 }
 
 /// What the program computed, for `ƒ`.
@@ -67,6 +70,12 @@ pub enum Source {
         /// The name of the layout.
         name: String,
     },
+    /// `↳`: a lip or milling margin of 0 in a layout takes the one of the binding of its
+    /// product (5.2.4), which the field shows.
+    FromBinding {
+        /// The value of the binding.
+        value: Length,
+    },
 }
 
 /// What the rules need besides the value of the field.
@@ -85,6 +94,44 @@ pub struct Extra {
     pub fold_name: Option<String>,
     /// The layout the part takes its paper from (`layout_paper`).
     pub layout_of_part: Option<LayoutPaper>,
+    /// The binding of the product the active layout imposes (`binding_of_layout`).
+    pub binding: Option<Binding>,
+}
+
+/// The binding the engine imposes a layout with: that of the product of the first part the
+/// layout names. A layout that names no part takes the parts of the pages assigned to it, which
+/// the app knows only when the job has a single product.
+#[must_use]
+pub fn binding_of_layout(layout: &Layout, products: &[spork_model::Product]) -> Option<Binding> {
+    match layout.parts.first() {
+        Some(part) => products
+            .iter()
+            .find(|product| product.parts.iter().any(|p| p.id == *part))
+            .map(|product| product.binding),
+        None => match products {
+            [only] => Some(only.binding),
+            _ => None,
+        },
+    }
+}
+
+/// A lip or milling margin of a layout (`/generator/cell/lip` with a saddle stitch,
+/// `/generator/cell/milling` with a perfect binding): above 0 it is set by hand and goes back
+/// to `"0mm"`; at 0 the engine takes the value of the binding.
+fn margin_of_binding(value: &Value, pointer: &'static str, inherited: Length) -> Source {
+    let own = value
+        .pointer(pointer)
+        .and_then(|v| serde_json::from_value::<Length>(v.clone()).ok())
+        .map_or(0.0, Length::to_pt);
+    if own > 0.0 {
+        Source::Manual(Reset {
+            pointer,
+            json: r#""0mm""#,
+            goal: Goal::FromBinding,
+        })
+    } else {
+        Source::FromBinding { value: inherited }
+    }
 }
 
 /// A layout that holds a part and sets a paper, and that paper.
@@ -150,6 +197,18 @@ pub fn source(entity: Entity, pointer: &str, value: &Value, extra: &Extra) -> So
             .map_or(Source::None, |layout| Source::FromLayout {
                 name: layout.name.clone(),
             }),
+        (Entity::Layout, "/generator/cell/lip") => match extra.binding {
+            Some(Binding::SaddleStitch { lip }) => {
+                margin_of_binding(value, "/generator/cell/lip", lip)
+            }
+            _ => Source::None,
+        },
+        (Entity::Layout, "/generator/cell/milling") => match extra.binding {
+            Some(Binding::PerfectBound { milling }) => {
+                margin_of_binding(value, "/generator/cell/milling", milling)
+            }
+            _ => Source::None,
+        },
         _ => Source::None,
     }
 }
@@ -159,6 +218,71 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    fn bound(binding: Binding) -> Extra {
+        Extra {
+            binding: Some(binding),
+            ..Extra::default()
+        }
+    }
+
+    #[test]
+    fn a_lip_above_zero_is_manual_and_a_lip_of_zero_comes_from_the_binding() {
+        let saddle = bound(Binding::SaddleStitch {
+            lip: Length::mm(8.0),
+        });
+        let set = json!({ "generator": { "cell": { "lip": "3mm" } } });
+        let Source::Manual(reset) = source(Entity::Layout, "/generator/cell/lip", &set, &saddle)
+        else {
+            panic!("not manual");
+        };
+        assert_eq!(reset.pointer, "/generator/cell/lip");
+        assert_eq!(reset.value(), json!("0mm"));
+        assert_eq!(reset.goal, Goal::FromBinding);
+        let zero = json!({ "generator": { "cell": { "lip": "0pt" } } });
+        assert_eq!(
+            source(Entity::Layout, "/generator/cell/lip", &zero, &saddle),
+            Source::FromBinding {
+                value: Length::mm(8.0)
+            }
+        );
+        // Another binding has no lip to give: the column stays empty.
+        let perfect = bound(Binding::PerfectBound {
+            milling: Length::mm(3.0),
+        });
+        assert_eq!(
+            source(Entity::Layout, "/generator/cell/lip", &set, &perfect),
+            Source::None
+        );
+    }
+
+    #[test]
+    fn a_milling_margin_follows_the_same_rule_with_a_perfect_binding() {
+        let perfect = bound(Binding::PerfectBound {
+            milling: Length::mm(3.0),
+        });
+        let zero = json!({ "generator": { "cell": { "milling": "0mm" } } });
+        assert_eq!(
+            source(Entity::Layout, "/generator/cell/milling", &zero, &perfect),
+            Source::FromBinding {
+                value: Length::mm(3.0)
+            }
+        );
+        let set = json!({ "generator": { "cell": { "milling": "2mm" } } });
+        let Source::Manual(reset) =
+            source(Entity::Layout, "/generator/cell/milling", &set, &perfect)
+        else {
+            panic!("not manual");
+        };
+        assert_eq!(reset.pointer, "/generator/cell/milling");
+        let saddle = bound(Binding::SaddleStitch {
+            lip: Length::mm(8.0),
+        });
+        assert_eq!(
+            source(Entity::Layout, "/generator/cell/milling", &zero, &saddle),
+            Source::None
+        );
+    }
 
     #[test]
     fn a_fixed_spine_is_manual_and_goes_back_to_auto_with_no_allowance() {

@@ -63,6 +63,12 @@ fn local_id(doc: DocId) -> Id {
     Id::unique(("issues-panel", doc.0))
 }
 
+/// Whether the list shows only the findings about sources and pages in a workspace: each
+/// workspace keeps its own choice, on at first in "Seiten" (`panels-core.md` 12.2).
+fn places_id(doc: DocId, workspace: &str) -> Id {
+    Id::unique(("issues-panel-places", doc.0, workspace))
+}
+
 /// `job.check` ran: the live region announces the summary of the next list once, also when the
 /// list stays the same (`panels-core.md` 8.7).
 pub fn announce(ctx: &egui::Context, doc: DocId) {
@@ -221,6 +227,10 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     frame::want(&ctx, doc, wanted(store, issues));
     let id = local_id(doc);
     let mut local: Local = ctx.data(|d| d.get_temp(id)).unwrap_or_default();
+    let places = places_id(doc, env.workspace);
+    local.filter.sources_and_pages = ctx
+        .data(|d| d.get_temp(places))
+        .unwrap_or(env.workspace == "pages");
     let Some((store, entry)) = store.zip(entry.filter(|e| e.data.is_some())) else {
         note(ui, env, &env.texts.get("panel-issues-loading"));
         return;
@@ -379,6 +389,19 @@ fn header_lines(
         } else if local.filter.sheet.is_some() {
             // The filter follows the sheet the canvas shows.
             local.filter.sheet = current;
+        }
+        // The workspace "Seiten" starts with the findings about sources and pages only; the
+        // switch shows where that filter is on and turns it off (12.2).
+        if env.workspace == "pages" || local.filter.sources_and_pages {
+            let toggle = ui.checkbox(
+                &mut local.filter.sources_and_pages,
+                texts.get("panel-issues-sources-and-pages"),
+            );
+            if toggle.changed() {
+                let value = local.filter.sources_and_pages;
+                ui.ctx()
+                    .data_mut(|d| d.insert_temp(places_id(doc, env.workspace), value));
+            }
         }
     });
 }

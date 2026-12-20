@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Image snapshots of the core panels (`docs/specs/ui/README.md` 3.6, `panels-core.md` 13.1
+//! no. 1): each panel of M9 in the group the standard workspace gives it, with
+//! `booklet-saddle-16`, in the dark and the light look, in German, at 100 %. The image is the
+//! group of the panel cut out of the shell, 1440 × 900 points; the workspaces as a whole are in
+//! `shell_snapshots`.
+//!
+//! The shell runs on recordings of the session (`fixtures/mock-session/`); nothing here talks to
+//! an engine or a worker.
+//!
+//! Policy via `SPORK_SNAPSHOTS`: unset or `lenient` writes the new image and a diff next to the
+//! baseline, prints `WARNING: snapshot differs` and passes; without a renderer it prints
+//! `SKIPPED: <reason>` and passes. `require` fails on a difference or a missing renderer.
+
+mod common;
+
+use std::time::Instant;
+
+use common::{booklet_document, recording, require};
+use egui::Vec2;
+use egui_kittest::Harness;
+use serde_json::json;
+use spork_app::commands::invocation::Invocation;
+use spork_app::commands::keymap::Os;
+use spork_app::design;
+use spork_app::panels::PanelId;
+use spork_app::session::Connection;
+use spork_app::shell::chrome::Shell;
+use spork_app::texts::Texts;
+use spork_app::workspaces::dock;
+use spork_i18n::Lang;
+use spork_session::{MockSession, Settings, Theme};
+
+/// The panels of M9, each with the workspace it is shown in.
+const PANELS: [(&str, &str, PanelId); 11] = [
+    ("start", "library", PanelId::Library),
+    ("start", "drop_area", PanelId::DropArea),
+    ("pages", "sources", PanelId::Sources),
+    ("pages", "pages", PanelId::Pages),
+    ("pages", "page_preview", PanelId::PagePreview),
+    ("pages", "inspector", PanelId::Inspector),
+    ("pages", "issues", PanelId::Issues),
+    ("impose", "structure", PanelId::Structure),
+    ("impose", "history", PanelId::History),
+    ("impose", "suggestions", PanelId::Suggestions),
+    ("impose", "sheet_strip", PanelId::SheetStrip),
+];
+
+fn shell(light: bool) -> Shell {
+    let rec = recording("booklet-saddle-16", &[booklet_document()]);
+    let mut connection = Connection::new(Box::new(MockSession::new(rec)), Instant::now());
+    connection.bootstrap();
+    // The answer to `GetSettings` is still on its way and would replace the look chosen here.
+    connection.pump(Instant::now());
+    connection.state_mut().settings = Settings {
+        theme: if light { Theme::Light } else { Theme::Dark },
+        ..Settings::default()
+    };
+    Shell::new(connection, Texts::new(Lang::De), None, Os::Linux)
+}
+
+fn harness(light: bool) -> Harness<'static, Shell> {
+    let mut h = Harness::builder()
+        .with_size(Vec2::new(1440.0, 900.0))
+        .with_pixels_per_point(1.0)
+        .with_theme(if light {
+            egui::Theme::Light
+        } else {
+            egui::Theme::Dark
+        })
+        .with_context_setup(design::fonts::install)
+        .build_ui_state(
+            |ui, shell: &mut Shell| shell.ui(ui, &mut |_, _| {}),
+            shell(light),
+        );
+    h.run_steps(12);
+    h
+}
+
+fn run(h: &mut Harness<'static, Shell>, command: &str, args: serde_json::Value) {
+    let ctx = h.ctx.clone();
+    h.state_mut().run(&ctx, &Invocation::with(command, args));
+    h.run_steps(12);
+}
+
+/// Every panel in one look.
+fn all(light: bool) {
+    let look = if light { "light" } else { "dark" };
+    for (workspace, name, panel) in PANELS {
+        let mut h = harness(light);
+        run(&mut h, "window.workspace", json!({ "id": workspace }));
+        run(&mut h, "window.panel", json!({ "panel": name }));
+        let rect = {
+            let shell = h.state();
+            let layout = shell
+                .workspaces()
+                .get(workspace)
+                .expect("a standard workspace");
+            dock::leaves(layout)
+                .into_iter()
+                .find(|leaf| leaf.panel == panel)
+                .unwrap_or_else(|| panic!("{name} is not in front in {workspace}"))
+                .rect
+        };
+        let image = format!("panel-{}-{look}-de", name.replace('_', "-"));
+        if let Err(reason) = common::snapshot_part(&mut h, &image, light, rect) {
+            assert!(!require(), "no renderer for the image snapshot: {reason}");
+            println!("SKIPPED: {reason}");
+            return;
+        }
+    }
+}
+
+#[test]
+fn the_core_panels_in_the_dark_look() {
+    all(false);
+}
+
+#[test]
+fn the_core_panels_in_the_light_look() {
+    all(true);
+}

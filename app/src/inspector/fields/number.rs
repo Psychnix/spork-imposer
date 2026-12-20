@@ -315,8 +315,9 @@ impl NumberField {
         row_spec.unit = unit_text.as_deref();
         row_spec.message = own.as_ref().or(spec.message);
         let mut event = None;
+        let description = super::row::description(ctx, &row_spec);
         row(ui, ctx, &row_spec, |ui, label| {
-            event = self.input(ui, ctx, label, id, &mut state);
+            event = self.input(ui, ctx, label, id, &mut state, description);
         });
         ui.data_mut(|d| d.insert_temp(id, state));
         event
@@ -329,6 +330,7 @@ impl NumberField {
         label: &egui::Response,
         id: Id,
         state: &mut State,
+        description: Option<String>,
     ) -> Option<Event> {
         let style = ctx.style;
         let edit_id = id.with("edit");
@@ -366,6 +368,10 @@ impl NumberField {
             edit = edit.text_color(t.danger);
         }
         let response = ui.add(edit).labelled_by(label.id);
+        if let Some(description) = description {
+            ui.ctx()
+                .accesskit_node_builder(response.id, |node| node.set_description(description));
+        }
         let mut event = None;
 
         if response.changed() && !self.read_only {
