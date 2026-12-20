@@ -8,11 +8,11 @@
 use egui::Context;
 use spork_model::layout::Layout;
 use spork_model::library::MarkSet;
-use spork_model::marks::MarkDefRef;
-use spork_model::{Job, LayoutId, MarkId};
+use spork_model::marks::{MarkDefRef, MarkInstance};
+use spork_model::{AssetRef, Job, LayoutId, MarkId};
 use spork_session::{DocId, Request, SelectMode, SelectionItem, Slice, SliceData, ViewChange};
 
-use super::Shell;
+use super::{LibraryOp, Shell};
 use crate::canvas::window::{Change, Mode, Zoom};
 use crate::commands::dispatch::{Effect, MarksOp};
 use crate::panels::PanelId;
@@ -124,6 +124,22 @@ impl Shell {
                 .collect(),
             sheet: view.active_sheet,
         };
+        // Library definitions the action reads and nobody asked for yet (the canvas selected a
+        // mark the panel never listed): ask for them and run the action once they are there.
+        let missing = missing_assets(&basis, op);
+        if !missing.is_empty() {
+            let selection = view.selection.clone();
+            for reference in missing {
+                self.library_op(LibraryOp::Load(reference));
+            }
+            self.pending_marks = Some(PendingMarks {
+                doc,
+                layout: active,
+                selection,
+                op: op.clone(),
+            });
+            return;
+        }
         let mut then = Then::default();
         plan(&basis, store, op, &mut then);
         let selection = then.select.clone();
@@ -298,6 +314,40 @@ pub(super) struct PendingMarks {
     layout: LayoutId,
     selection: Vec<SelectionItem>,
     op: MarksOp,
+}
+
+/// The library assets an action reads that the state does not have yet: the groups of the
+/// layout's marks for moving, the selected mark for detaching, the sets that are unpacked. A
+/// definition that failed or is gone counts as there (missing), so the wait ends.
+fn missing_assets(basis: &Basis<'_>, op: &MarksOp) -> Vec<AssetRef> {
+    let marks: Vec<&MarkInstance> = match op {
+        MarksOp::MoveUp | MarksOp::MoveDown => basis.layout.marks.iter().collect(),
+        MarksOp::Detach => basis
+            .selected
+            .first()
+            .and_then(|id| basis.layout.marks.iter().find(|m| m.id == *id))
+            .into_iter()
+            .collect(),
+        _ => Vec::new(),
+    };
+    let mut missing: Vec<AssetRef> = marks
+        .into_iter()
+        .filter_map(model::library_of)
+        .filter(|id| matches!(basis.assets.mark(id), Found::Loading))
+        .map(StateAssets::mark_ref)
+        .collect();
+    if let MarksOp::UnpackSet(id) = op {
+        let mut sets = vec![id.clone()];
+        sets.extend(model::unpacked_with(&basis.job.mark_sets, id));
+        missing.extend(
+            sets.iter()
+                .filter(|set| matches!(basis.assets.set(set), Found::Loading))
+                .map(StateAssets::set_ref),
+        );
+    }
+    missing.sort();
+    missing.dedup();
+    missing
 }
 
 /// What an action makes of the state.

@@ -1091,3 +1091,59 @@ fn a_waiting_marks_action_goes_when_the_selection_changes() {
         "{requests:?}"
     );
 }
+
+#[test]
+fn detaching_a_mark_the_canvas_selected_waits_for_its_library_definition() {
+    let mut rec = recording_with_layout("marks-custom");
+    let file: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../resources/library/marks/mark.crop.json"
+        ))
+        .expect("the crop mark of the library"),
+    )
+    .expect("json");
+    let def: spork_model::marks::MarkDef =
+        serde_json::from_value(file["mark_def"].clone()).expect("a mark");
+    let id = def.id.clone();
+    rec.exchanges.push(Exchange {
+        request: Request::GetAsset {
+            reference: model::StateAssets::mark_ref(&id),
+        },
+        result: Ok(Response::Asset {
+            asset: Box::new(spork_model::Asset::MarkDef(Box::new(def))),
+            layer: spork_session::LibraryLayer::Builtin,
+        }),
+        events: Vec::new(),
+    });
+    // The marks panel is not open: nothing has asked for the definitions of the list.
+    let (mut h, probe) = rig_on(rec, Lang::En, Settings::default());
+    h.run_steps(6);
+    let layout = layout_of(&h);
+    select(
+        &mut h,
+        &probe,
+        vec![SelectionItem::Mark {
+            layout,
+            id: mark(703),
+        }],
+    );
+    probe.clear();
+    let ctx = h.ctx.clone();
+    h.state_mut()
+        .run(&ctx, &Invocation::new("panel.marks.detach"));
+    h.run_steps(12);
+    let requests = probe.requests();
+    assert!(
+        requests
+            .iter()
+            .any(|r| matches!(r, Request::GetAsset { reference } if reference.id == id)),
+        "{requests:?}"
+    );
+    assert!(
+        requests
+            .iter()
+            .any(|r| matches!(r, Request::BeginTx { .. } | Request::Dispatch { .. })),
+        "{requests:?}"
+    );
+}
