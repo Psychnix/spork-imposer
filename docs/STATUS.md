@@ -11,6 +11,7 @@
   - Review fixes, round 2: the keyboard scrolls the list of marks to the row it moves to (`show_rows` draws only the rows in view, as in the library panel); the selection of the copies of a duplicate goes out inside the transaction chain, after its commit, so the copies exist when the session selects them; "Show in canvas" and `view.zoom_selection` zoom to selected marks too (`Zoom::Mark(id)` carries the mark so the zoom does not wait for the session's selection; it waits one frame more when the mark's side is not shown yet).
   - Review fixes, round 3: "Show in canvas" keeps the active sheet when it places the mark, else looks at the sheets of the layout in order (cached slices first, the others asked one at a time) and shows the first that places it (a mark limited to the first/last sheet or to parts); nothing happens when no sheet does. The zoom to a mark and "Show in canvas" switch the canvas to sheet mode first, so they work from the overview and the reader too.
   - Review fixes, round 4: "Show in canvas" switches the marks overlay on, so marks hidden with `marks.toggle_all` do not leave the zoom on an empty spot.
+  - Review fixes, round 5: a saved mark set carries the job's own copy of a library mark inline, so another job draws the same mark.
 - **Blocked:** –
 
 ## Done

@@ -45,6 +45,10 @@ pub trait Assets {
     fn mark(&self, id: &AssetId) -> Found<MarkDef>;
     /// The mark set `id`: the copy in the job, else the library.
     fn set(&self, id: &AssetId) -> Found<MarkSet>;
+    /// Whether the job holds its own copy of the mark `id` (a copy another job does not have).
+    fn is_local_mark(&self, _id: &AssetId) -> bool {
+        false
+    }
 }
 
 /// The assets as the panel has them: the copies in the job first, then what `get_asset`
@@ -81,6 +85,10 @@ impl Assets for StateAssets<'_> {
             Some(Some((spork_model::Asset::MarkDef(def), _))) => Found::Ready((**def).clone()),
             Some(_) => Found::Missing,
         }
+    }
+
+    fn is_local_mark(&self, id: &AssetId) -> bool {
+        self.job.overrides.mark_defs.contains_key(id)
     }
 
     fn set(&self, id: &AssetId) -> Found<MarkSet> {
@@ -1018,8 +1026,8 @@ pub fn unpack_set(
 }
 
 /// The marks a new set is made of: the selected marks, else all of the layout. A mark of the
-/// library with a patch is saved as the definition inside the job with the patch merged in, so
-/// that the set draws the same.
+/// library with a patch, or one the job holds its own copy of, is saved as the definition inside
+/// the set (with the patch merged in), so that the set draws the same in another job.
 #[must_use]
 pub fn set_marks(
     layout: &Layout,
@@ -1032,7 +1040,9 @@ pub fn set_marks(
             continue;
         }
         out.push(match (&inst.def, inst.overrides.is_empty()) {
-            (MarkDefRef::Library { id }, true) => MarkDefRef::Library { id: id.clone() },
+            (MarkDefRef::Library { id }, true) if !assets.is_local_mark(id) => {
+                MarkDefRef::Library { id: id.clone() }
+            }
             _ => MarkDefRef::Inline {
                 def: Box::new(resolve(inst, assets).ready()?.clone()),
             },

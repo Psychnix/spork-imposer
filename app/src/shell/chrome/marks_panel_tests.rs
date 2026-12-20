@@ -940,3 +940,85 @@ fn show_in_canvas_leaves_the_overview_and_the_reader_for_the_sheet_with_the_mark
         assert!(canvas.pending_zoom.is_none(), "{mode:?}");
     }
 }
+
+/// The assets of a job without the app: its own copies first, then the built-in library.
+struct JobAssets<'a> {
+    job: &'a Job,
+    library: spork_library::Library,
+}
+
+impl model::Assets for JobAssets<'_> {
+    fn mark(&self, id: &AssetId) -> model::Found<spork_model::marks::MarkDef> {
+        if let Some(copy) = self.job.overrides.mark_defs.get(id) {
+            return model::Found::Ready(copy.clone());
+        }
+        match self.library.get(&AssetRef {
+            kind: AssetKind::MarkDef,
+            id: id.clone(),
+        }) {
+            Some(spork_model::Asset::MarkDef(def)) => model::Found::Ready((**def).clone()),
+            _ => model::Found::Missing,
+        }
+    }
+
+    fn set(&self, id: &AssetId) -> model::Found<MarkSet> {
+        match self.library.get(&AssetRef {
+            kind: AssetKind::MarkSet,
+            id: id.clone(),
+        }) {
+            Some(spork_model::Asset::MarkSet(set)) => model::Found::Ready(set.clone()),
+            _ => model::Found::Missing,
+        }
+    }
+
+    fn is_local_mark(&self, id: &AssetId) -> bool {
+        self.job.overrides.mark_defs.contains_key(id)
+    }
+}
+
+#[test]
+fn a_saved_set_carries_the_job_copy_of_a_library_mark() {
+    let mut job = job_of("marks-custom");
+    let id = builtin_set("markset.standard")
+        .marks
+        .iter()
+        .find_map(|m| match m {
+            MarkDefRef::Library { id } => Some(id.clone()),
+            MarkDefRef::Inline { .. } => None,
+        })
+        .expect("a library mark");
+    let library = spork_library::Library::builtin();
+    let Some(spork_model::Asset::MarkDef(def)) = library.get(&AssetRef {
+        kind: AssetKind::MarkDef,
+        id: id.clone(),
+    }) else {
+        panic!("no mark {id:?}");
+    };
+    let mut copy = (**def).clone();
+    copy.name = "Job copy".to_owned();
+    job.overrides.mark_defs.insert(id.clone(), copy.clone());
+    let mut layout = job.layouts[0].clone();
+    layout.marks = vec![model::instance(MarkDefRef::Library { id: id.clone() })];
+    let assets = JobAssets {
+        job: &job,
+        library: spork_library::Library::builtin(),
+    };
+    let marks = model::set_marks(&layout, &[], &assets).expect("marks");
+    // The copy of the job, not the reference another job would resolve to the library.
+    assert_eq!(
+        marks,
+        vec![MarkDefRef::Inline {
+            def: Box::new(copy)
+        }]
+    );
+    // Without a copy in the job the reference stays.
+    job.overrides.mark_defs.clear();
+    let assets = JobAssets {
+        job: &job,
+        library: spork_library::Library::builtin(),
+    };
+    assert_eq!(
+        model::set_marks(&layout, &[], &assets).expect("marks"),
+        vec![MarkDefRef::Library { id }]
+    );
+}
