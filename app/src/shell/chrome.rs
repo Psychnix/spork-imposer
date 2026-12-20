@@ -577,6 +577,8 @@ pub struct Shell {
     /// A widget that gets the keyboard focus as soon as it is on the screen, and the window it is
     /// in.
     pending_focus: Option<(ViewportId, egui::Id)>,
+    /// The search of "Show in canvas" for a sheet that places the mark, while it runs.
+    show_mark: Option<marks::ShowMark>,
     /// The window of its own whose frame is being worked on: what a command changes in "the
     /// window" (its layout, its focus mode) is changed there. `None` for the main window.
     scope: Option<Key>,
@@ -664,6 +666,7 @@ impl Shell {
             overlay: ViewportId::ROOT,
             areas: Areas::default(),
             pending_focus: None,
+            show_mark: None,
             scope: None,
             second: Vec::new(),
             opened: HashMap::new(),
@@ -1116,6 +1119,7 @@ impl Shell {
         for slice in frame::take_wanted(ctx, doc) {
             self.connection.want(doc, &slice);
         }
+        self.advance_show_mark(ctx);
         self.want_canvas_slices(doc);
         self.drive_preview(doc);
         self.take_in_other_previews(doc);

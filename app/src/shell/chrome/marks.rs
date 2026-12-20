@@ -9,14 +9,15 @@ use egui::Context;
 use spork_model::layout::Layout;
 use spork_model::library::MarkSet;
 use spork_model::marks::MarkDefRef;
-use spork_model::{Job, MarkId};
+use spork_model::{Job, LayoutId, MarkId};
 use spork_session::{Request, SelectMode, SelectionItem, Slice, SliceData, ViewChange};
 
 use super::Shell;
-use crate::canvas::window::{Change, Zoom};
+use crate::canvas::window::{Change, Mode, Zoom};
 use crate::commands::dispatch::{Effect, MarksOp};
 use crate::panels::PanelId;
 use crate::panels::marks::model::{self, Assets, Found, Group, StateAssets};
+use crate::session::SliceState;
 
 /// The part of the state an action of the panel works on.
 struct Basis<'a> {
@@ -110,6 +111,7 @@ impl Shell {
         plan(&basis, store, op, &mut then);
         let selection = then.select.clone();
         let zoom = then.zoom;
+        let search = then.search;
         let form = then.form;
         let requests = then.requests;
         let mut requests = requests;
@@ -129,14 +131,120 @@ impl Shell {
         }
         self.send_requests(requests);
         if let Some(id) = zoom {
-            // The mark itself: the selection above reaches the window only with the session's
-            // answer, later than the next frame.
-            self.effect(ctx, Effect::Canvas(Change::Zoom(Zoom::Mark(id))));
+            self.zoom_to_mark(ctx, id);
         }
+        // A new action replaces a search that is still running.
+        self.show_mark = search.map(|mark| ShowMark {
+            doc,
+            layout: active,
+            mark,
+            cursor: 0,
+            shown: None,
+        });
         if let Some(kind) = form {
             crate::panels::marks::open_form(ctx, doc, kind);
             self.show_panel(ctx, PanelId::Marks);
         }
+    }
+}
+
+/// The search of "Show in canvas" for the first sheet of a layout that places a mark, when the
+/// active sheet does not (a mark limited to the first or last sheet, or to parts). It looks at
+/// one sheet at a time, in the order of the layout, and stops at the first that places the mark.
+#[derive(Clone, Debug)]
+pub(super) struct ShowMark {
+    doc: spork_session::DocId,
+    layout: LayoutId,
+    mark: MarkId,
+    /// The position in the sheets of the layout that is looked at next.
+    cursor: usize,
+    /// The sheet that was asked to be shown: the zoom waits until the view is there.
+    shown: Option<u32>,
+}
+
+impl Shell {
+    /// Zooms to the mark in the sheet view: the other modes treat the zoom to a mark like "fit".
+    /// The mode comes first; the zoom is taken by the mode that draws next.
+    fn zoom_to_mark(&mut self, ctx: &Context, id: MarkId) {
+        self.effect(ctx, Effect::Canvas(Change::Mode(Mode::Sheet)));
+        // The mark itself: the selection reaches the window only with the session's answer,
+        // later than the next frame.
+        self.effect(ctx, Effect::Canvas(Change::Zoom(Zoom::Mark(id))));
+    }
+
+    /// Takes the next step of the search of "Show in canvas", once per frame.
+    pub(super) fn advance_show_mark(&mut self, ctx: &Context) {
+        let Some(mut search) = self.show_mark.take() else {
+            return;
+        };
+        let state = self.connection.state();
+        let Some(view) = state.view(search.doc) else {
+            return;
+        };
+        if self.active != Some(search.doc) || view.active_layout != Some(search.layout) {
+            // The user went elsewhere.
+            return;
+        }
+        if let Some(sheet) = search.shown {
+            if view.active_sheet == sheet {
+                self.zoom_to_mark(ctx, search.mark);
+            } else {
+                self.show_mark = Some(search);
+            }
+            return;
+        }
+        let Some(store) = state.store_of(search.doc) else {
+            return;
+        };
+        // The sheets of the layout, from the list of the job.
+        let Some(summaries) = crate::canvas::header::sheets(store) else {
+            self.connection
+                .want(search.doc, &Slice::Imposed { layout: None });
+            self.show_mark = Some(search);
+            return;
+        };
+        let mut indexes: Vec<u32> = summaries
+            .iter()
+            .filter(|s| s.id.layout == search.layout)
+            .map(|s| s.id.index)
+            .collect();
+        indexes.sort_unstable();
+        while let Some(&index) = indexes.get(search.cursor) {
+            let slice = Slice::Sheet {
+                layout: search.layout,
+                index,
+            };
+            let entry = self.connection.want(search.doc, &slice);
+            let found = match entry.and_then(|e| e.data.as_ref()) {
+                Some(SliceData::Sheet { sheet, .. }) => {
+                    Some(model::first_placement(sheet, search.mark))
+                }
+                _ if entry.is_some_and(|e| matches!(e.state, SliceState::Error(_))) => Some(None),
+                // Not there yet: the next frame looks again.
+                _ => None,
+            };
+            match found {
+                None => {
+                    self.show_mark = Some(search);
+                    return;
+                }
+                Some(None) => search.cursor += 1,
+                Some(Some((side, _bounds))) => {
+                    self.connection.send(Request::UpdateView {
+                        doc: search.doc,
+                        change: ViewChange::Show {
+                            layout: search.layout,
+                            sheet: index,
+                            side,
+                        },
+                    });
+                    search.shown = Some(index);
+                    self.show_mark = Some(search);
+                    return;
+                }
+            }
+        }
+        // No sheet places the mark: nothing to show.
     }
 }
 
@@ -148,6 +256,8 @@ struct Then {
     select: Option<Vec<MarkId>>,
     /// The canvas zooms to this mark.
     zoom: Option<MarkId>,
+    /// The active sheet does not place this mark: the first sheet that does is searched.
+    search: Option<MarkId>,
     /// The page of the panel that opens.
     form: Option<crate::panels::marks::FormKind>,
 }
@@ -211,6 +321,8 @@ fn plan(basis: &Basis<'_>, store: &crate::session::SliceStore, op: &MarksOp, the
                     },
                 });
                 then.zoom = Some(id);
+            } else {
+                then.search = Some(id);
             }
         }
         MarksOp::Duplicate => {

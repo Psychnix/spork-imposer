@@ -11,8 +11,8 @@ use spork_model::imposed::MarkOrigin;
 use spork_model::marks::MarkDefRef;
 use spork_model::{EntityPath, MarkId};
 use spork_session::{
-    Command, DocId, Recording, Request, Response, SelectionItem, Settings, Slice, SliceData,
-    ViewState,
+    Command, DocId, Exchange, Recording, Request, Response, SelectionItem, Settings, Slice,
+    SliceData, ViewState,
 };
 
 use super::settings_tests::{Probe, rig_on};
@@ -750,4 +750,181 @@ fn show_in_canvas_and_zoom_to_selection_zoom_to_the_selected_mark() {
         .run(&ctx, &Invocation::new("view.zoom_selection"));
     h.run_steps(4);
     assert!(zoom_of(&h) > fitted);
+}
+
+/// A recording whose layout has a second sheet: the first sheet of the recording without the
+/// placements of the mark that is returned, the second sheet as the recording has the first one.
+fn with_mark_on_second_sheet(
+    mut rec: Recording,
+    layout: spork_model::LayoutId,
+) -> (Recording, MarkId) {
+    let sheet_slice = |index| Slice::Sheet { layout, index };
+    let at = rec
+        .exchanges
+        .iter()
+        .position(|e| {
+            e.request
+                == Request::GetSlice {
+                    doc: DocId(1),
+                    slice: sheet_slice(0),
+                }
+        })
+        .expect("the first sheet");
+    let Ok(Response::Slice {
+        revision,
+        data: SliceData::Sheet { sheet, issues },
+    }) = rec.exchanges[at].result.clone()
+    else {
+        panic!("no sheet");
+    };
+    let id = [mark(700), mark(701), mark(703), mark(704)]
+        .into_iter()
+        .find(|id| model::first_placement(&sheet, *id).is_some())
+        .expect("a placed mark");
+    let mut bare = sheet.clone();
+    for surface in std::iter::once(&mut bare.front).chain(bare.back.as_mut()) {
+        surface.marks.retain(
+            |placed| !matches!(&placed.origin, MarkOrigin::Instance { id: i, .. } if *i == id),
+        );
+    }
+    assert!(model::first_placement(&bare, id).is_none());
+    rec.exchanges[at].result = Ok(Response::Slice {
+        revision,
+        data: SliceData::Sheet {
+            sheet: bare,
+            issues: issues.clone(),
+        },
+    });
+    rec.exchanges.push(Exchange {
+        request: Request::GetSlice {
+            doc: DocId(1),
+            slice: sheet_slice(1),
+        },
+        result: Ok(Response::Slice {
+            revision,
+            data: SliceData::Sheet { sheet, issues },
+        }),
+        events: Vec::new(),
+    });
+    // The list of the job knows the second sheet.
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::Imposed { sheets },
+            ..
+        }) = &mut exchange.result
+            && let Some(first) = sheets.first().cloned()
+        {
+            let mut second = first;
+            second.id.index = 1;
+            sheets.push(second);
+        }
+    }
+    (rec, id)
+}
+
+fn shows_of(probe: &Probe) -> Vec<(u32, spork_geom::Side)> {
+    probe
+        .requests()
+        .into_iter()
+        .filter_map(|request| match request {
+            Request::UpdateView {
+                change: ViewChange::Show { sheet, side, .. },
+                ..
+            } => Some((sheet, side)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn show_in_canvas_goes_to_the_first_sheet_that_places_the_mark() {
+    let rec = recording_with_layout("marks-custom");
+    let layout = {
+        let (h, _) = on_marks(rec.clone());
+        layout_of(&h)
+    };
+    let (rec, id) = with_mark_on_second_sheet(rec, layout);
+    let (mut h, probe) = on_marks(rec);
+    select(&mut h, &probe, vec![SelectionItem::Mark { layout, id }]);
+    probe.clear();
+    let ctx = h.ctx.clone();
+    h.state_mut()
+        .run(&ctx, &Invocation::new("panel.marks.show_in_canvas"));
+    h.run_steps(12);
+    // The active sheet (0) does not place it; the second one does.
+    let shows = shows_of(&probe);
+    assert_eq!(shows.len(), 1, "{:?}", probe.requests());
+    assert_eq!(shows[0].0, 1);
+    // The zoom waits for the session's answer: the view is on the second sheet then.
+    assert!(h.state().show_mark.is_some(), "the zoom waits for the view");
+    let mut view = h
+        .state()
+        .connection
+        .state()
+        .view(DocId(1))
+        .cloned()
+        .unwrap_or_default();
+    view.active_sheet = 1;
+    probe.view_changed(DocId(1), view);
+    h.run_steps(12);
+    let canvas = &h.state().canvases[&(None, DocId(1))];
+    assert_eq!(canvas.view.mode, canvas::Mode::Sheet);
+    assert!(canvas.pending_zoom.is_none());
+}
+
+#[test]
+fn show_in_canvas_does_nothing_when_no_sheet_places_the_mark() {
+    let rec = recording_with_layout("marks-custom");
+    let (mut h, probe) = on_marks(rec);
+    let layout = layout_of(&h);
+    // The mark exists in no sheet of the recording.
+    let id = mark(0xdead);
+    select(&mut h, &probe, vec![SelectionItem::Mark { layout, id }]);
+    probe.clear();
+    let ctx = h.ctx.clone();
+    h.state_mut()
+        .run(&ctx, &Invocation::new("panel.marks.show_in_canvas"));
+    h.run_steps(12);
+    assert!(shows_of(&probe).is_empty(), "{:?}", probe.requests());
+}
+
+#[test]
+fn show_in_canvas_leaves_the_overview_and_the_reader_for_the_sheet() {
+    for mode in [canvas::Mode::Overview, canvas::Mode::Reader] {
+        let (mut h, probe) = on_marks(recording_with_layout("marks-custom"));
+        let layout = layout_of(&h);
+        let id = {
+            let state = h.state().connection.state();
+            let view = state.view(DocId(1)).cloned().unwrap_or_default();
+            let store = state.store_of(DocId(1)).expect("a store");
+            let Some(SliceData::Sheet { sheet, .. }) = store
+                .get(&Slice::Sheet {
+                    layout,
+                    index: view.active_sheet,
+                })
+                .and_then(|e| e.data.as_ref())
+            else {
+                panic!("no sheet");
+            };
+            [mark(700), mark(701), mark(703), mark(704)]
+                .into_iter()
+                .find(|id| model::first_placement(sheet, *id).is_some())
+                .expect("a placed mark")
+        };
+        select(&mut h, &probe, vec![SelectionItem::Mark { layout, id }]);
+        h.state_mut()
+            .canvases
+            .get_mut(&(None, DocId(1)))
+            .expect("a canvas")
+            .view
+            .mode = mode;
+        h.run_steps(4);
+        let ctx = h.ctx.clone();
+        h.state_mut()
+            .run(&ctx, &Invocation::new("panel.marks.show_in_canvas"));
+        h.run_steps(12);
+        let canvas = &h.state().canvases[&(None, DocId(1))];
+        assert_eq!(canvas.view.mode, canvas::Mode::Sheet, "{mode:?}");
+        assert!(canvas.pending_zoom.is_none(), "{mode:?}");
+    }
 }
