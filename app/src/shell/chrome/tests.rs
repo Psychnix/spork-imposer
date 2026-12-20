@@ -88,6 +88,19 @@ pub(super) fn with_lists(mut rec: Recording, docs: &[Value]) -> Recording {
             events: Vec::new(),
         });
     }
+    // The library panel of the start workspace shows the template gallery (`panels-core.md`
+    // 12.1); a recording without the list answers with an empty one.
+    if !rec
+        .exchanges
+        .iter()
+        .any(|e| e.request == Request::ListTemplates)
+    {
+        rec.exchanges.push(Exchange {
+            request: Request::ListTemplates,
+            result: Ok(Response::Templates { items: Vec::new() }),
+            events: Vec::new(),
+        });
+    }
     rec
 }
 

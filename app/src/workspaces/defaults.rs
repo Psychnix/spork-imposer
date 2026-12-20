@@ -151,6 +151,23 @@ pub fn workspace(id: &str) -> Option<Workspace> {
     })
 }
 
+/// Below this width of the window the left dock of "Ausschießen" starts folded, so the sheet
+/// keeps its room (`panels-core.md` 12.3).
+pub const NARROW: f32 = 1280.0;
+
+/// Fits a standard workspace that is shown for the first time to a window `width` points wide:
+/// in "Ausschießen" below [`NARROW`] the group of the left dock is folded up to its tab bar. A
+/// layout the user changed stays as it is.
+pub fn start_in(workspace: &mut Workspace, width: f32) {
+    if workspace.id != "impose" || !workspace.builtin || width >= NARROW || !workspace.untouched() {
+        return;
+    }
+    let tree = workspace.dock.main_surface_mut();
+    if let Some((node, _)) = tree.find_tab(&Structure) {
+        tree[node].set_collapsed(true);
+    }
+}
+
 /// The layout of a window of a document that has no other panel yet (`shell.md` 10): the
 /// canvas alone. Not one of the workspaces of the row, and never written to a file.
 #[must_use]
@@ -172,6 +189,50 @@ mod tests {
     use std::collections::HashSet;
 
     use super::*;
+
+    /// Whether the group holding the structure panel is folded.
+    fn left_folded(workspace: &mut Workspace) -> bool {
+        let tree = workspace.dock.main_surface_mut();
+        let (node, _) = tree.find_tab(&Structure).unwrap();
+        tree[node].is_collapsed()
+    }
+
+    #[test]
+    fn the_left_dock_of_impose_starts_folded_below_1280_points() {
+        let mut narrow = workspace("impose").unwrap();
+        start_in(&mut narrow, NARROW - 1.0);
+        assert!(left_folded(&mut narrow));
+        for width in [NARROW, 1440.0, 1920.0] {
+            let mut wide = workspace("impose").unwrap();
+            start_in(&mut wide, width);
+            assert!(!left_folded(&mut wide), "{width}");
+        }
+    }
+
+    #[test]
+    fn a_changed_layout_or_another_workspace_is_not_folded() {
+        // A layout the user has changed keeps its dock.
+        let mut changed = workspace("impose").unwrap();
+        changed
+            .dock
+            .main_surface_mut()
+            .retain_tabs(|panel| *panel != Suggestions);
+        assert!(!changed.untouched());
+        start_in(&mut changed, 1024.0);
+        assert!(!left_folded(&mut changed));
+        // A copy under another id is not the standard layout of "Ausschießen".
+        let mut copy = workspace("impose").unwrap();
+        copy.id = "mine".to_owned();
+        start_in(&mut copy, 1024.0);
+        assert!(!left_folded(&mut copy));
+        // The other workspaces start as they are.
+        for id in ["start", "pages"] {
+            let mut other = workspace(id).unwrap();
+            let before = other.fingerprint();
+            start_in(&mut other, 1024.0);
+            assert_eq!(other.fingerprint(), before, "{id}");
+        }
+    }
 
     #[test]
     fn every_standard_workspace_has_a_layout() {

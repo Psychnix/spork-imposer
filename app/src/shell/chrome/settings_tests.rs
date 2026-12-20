@@ -417,6 +417,15 @@ impl SessionClient for Tap {
                 }
                 id
             }
+            // The template gallery of the start workspace (`panels-core.md` 12.1).
+            Request::ListTemplates if !recorded => {
+                let id = self.id();
+                self.push(Message::Response {
+                    id,
+                    result: Ok(Response::Templates { items: Vec::new() }),
+                });
+                id
+            }
             Request::ListAssets {
                 kind: AssetKind::Press,
                 ..

@@ -51,7 +51,25 @@ pub fn recording(name: &str, docs: &[Value]) -> Recording {
         events: Vec::new(),
     });
     add_press_list(&mut rec);
+    add_from_library(&mut rec, &Request::ListTemplates);
     rec
+}
+
+/// The answer to `request` from the recording `library`, when `rec` has none: the template
+/// gallery the library panel shows in the start workspace (`panels-core.md` 12.1).
+fn add_from_library(rec: &mut Recording, request: &Request) {
+    if rec.exchanges.iter().any(|e| &e.request == request) {
+        return;
+    }
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixtures/mock-session/library.json");
+    let text = std::fs::read_to_string(path).expect("the library recording");
+    let library: Recording = serde_json::from_str(&text).expect("a recording");
+    let exchange = library
+        .exchanges
+        .into_iter()
+        .find(|e| &e.request == request)
+        .expect("the library recording has the request");
+    rec.exchanges.push(exchange);
 }
 
 /// The list of presses the library panel of the start workspace shows first, taken from the

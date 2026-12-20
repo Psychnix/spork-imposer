@@ -430,6 +430,8 @@ pub struct Filter {
     pub search: String,
     /// Only the findings of this sheet ("Nur aktueller Bogen").
     pub sheet: Option<(LayoutId, u32)>,
+    /// Only the findings about sources and pages (the workspace "Seiten", `panels-core.md` 12.2).
+    pub sources_and_pages: bool,
 }
 
 impl Default for Filter {
@@ -438,6 +440,7 @@ impl Default for Filter {
             severities: [true; 3],
             search: String::new(),
             sheet: None,
+            sources_and_pages: false,
         }
     }
 }
@@ -473,6 +476,14 @@ pub fn passes(filter: &Filter, issue: &Issue, text: &str, steps: &[String]) -> b
     }
     if let Some((layout, index)) = filter.sheet
         && !on_sheet(&issue.location, layout, index)
+    {
+        return false;
+    }
+    if filter.sources_and_pages
+        && !matches!(
+            issue.location,
+            IssueLoc::Source { .. } | IssueLoc::Page { .. }
+        )
     {
         return false;
     }

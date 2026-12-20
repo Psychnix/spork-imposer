@@ -30,6 +30,8 @@ pub const MAIN_MIN_WIDTH: f32 = 320.0;
 pub const BOTTOM_MIN_HEIGHT: f32 = 120.0;
 /// The least height of the main surface.
 pub const MAIN_MIN_HEIGHT: f32 = 160.0;
+/// The width of a group that is folded beside another one: room for its arrow and its "+".
+pub const FOLDED_WIDTH: f32 = 48.0;
 /// How far a separator moves with one arrow key, and with `Shift`.
 pub const STEP: f32 = 8.0;
 /// The same with `Shift`.
@@ -387,6 +389,66 @@ fn min_extent(tree: &Tree<PanelId>, node: NodeIndex, horizontal: bool, main_path
     }
 }
 
+/// Narrows a group that is folded beside another one down to its arrow, and gives it back its
+/// width when it is unfolded. `egui_dock` folds a group only up to its tab bar, which saves room
+/// only in a split of groups one above the other; a folded dock on the left or right would keep
+/// its width. The width before the folding is kept for the session; after a restart the width of
+/// the standard layout stands in for it.
+fn fold_sides(ctx: &Context, layout: &str, workspace: &mut Workspace) {
+    let defaults: Vec<Option<f32>> = workspace
+        .default_dock
+        .main_surface()
+        .iter()
+        .map(|node| match node {
+            Node::Horizontal(split) => Some(split.fraction),
+            _ => None,
+        })
+        .collect();
+    let tree = workspace.dock.main_surface_mut();
+    for i in 0..tree.len() {
+        let (left, right) = (NodeIndex(i * 2 + 1), NodeIndex(i * 2 + 2));
+        if right.0 >= tree.len() {
+            continue;
+        }
+        let (left_folded, right_folded) = (tree[left].is_collapsed(), tree[right].is_collapsed());
+        let Node::Horizontal(split) = &mut tree[NodeIndex(i)] else {
+            continue;
+        };
+        let width = split.rect.width();
+        if !width.is_finite() || width <= 2.0 * FOLDED_WIDTH {
+            continue;
+        }
+        let open = Id::unique(("shell-dock-open-fraction", layout, i));
+        let narrow = match (left_folded, right_folded) {
+            (true, false) => FOLDED_WIDTH / width,
+            (false, true) => 1.0 - FOLDED_WIDTH / width,
+            (false, false) => {
+                let kept = ctx.data_mut(|d| d.remove_temp::<f32>(open));
+                let squeezed = split.fraction * width < DOCK_MIN_WIDTH
+                    || (1.0 - split.fraction) * width < DOCK_MIN_WIDTH;
+                if let Some(fraction) = kept.or_else(|| {
+                    squeezed
+                        .then(|| defaults.get(i).copied().flatten())
+                        .flatten()
+                }) {
+                    split.fraction = fraction;
+                }
+                continue;
+            }
+            (true, true) => continue,
+        };
+        if (split.fraction - narrow).abs() * width > 0.5 {
+            if split.fraction * width > FOLDED_WIDTH + 0.5
+                && (1.0 - split.fraction) * width > FOLDED_WIDTH + 0.5
+            {
+                let fraction = split.fraction;
+                ctx.data_mut(|d| d.insert_temp(open, fraction));
+            }
+            split.fraction = narrow;
+        }
+    }
+}
+
 /// Keeps every dock and the main surface at least as big as `shell.md` 3.1 wants, as far as the
 /// window is big enough for it.
 pub fn clamp_splits(workspace: &mut Workspace) {
@@ -681,6 +743,13 @@ pub fn show(
         .collect();
     let mut dock_ui = ui.new_child(surface());
     let before = workspace.fingerprint();
+    // The first time a workspace is shown, it is fitted to the width of the window; that is no
+    // change of the user, so it counts as fitted and is not saved.
+    let started = Id::unique(("shell-dock-started", &layout));
+    if !ctx.data(|d| d.get_temp::<bool>(started).unwrap_or(false)) {
+        ctx.data_mut(|d| d.insert_temp(started, true));
+        super::defaults::start_in(workspace, ctx.content_rect().width());
+    }
     DockArea::new(&mut workspace.dock)
         .id(area_id(&layout))
         .style(style)
@@ -693,6 +762,7 @@ pub fn show(
         .allowed_splits(AllowedSplits::All)
         .show_inside(&mut dock_ui, &mut viewer);
     let actions = viewer.actions;
+    fold_sides(&ctx, &layout, workspace);
     clamp_splits(workspace);
     name_and_move_splitters(&ctx, workspace, env.texts, &candidates);
     // What the dock changes while the mouse, the touch screen and the keyboard are quiet is the
@@ -1144,6 +1214,57 @@ mod tests {
         assert!(left >= DOCK_MIN_WIDTH - 0.5, "left dock {left}");
         assert!(main >= MAIN_MIN_WIDTH - 0.5, "canvas {main}");
         assert!(right >= DOCK_MIN_WIDTH - 0.5, "right dock {right}");
+    }
+
+    /// The widths of the groups of Pages, Canvas and Inspector once `w` is laid out in `width`
+    /// with folded groups narrowed.
+    fn folded_widths(ctx: &Context, w: &mut Workspace, width: f32) -> (f32, f32, f32) {
+        let area = Rect::from_min_size(Pos2::ZERO, vec2(width, 700.0));
+        lay_out(
+            w.dock.main_surface_mut(),
+            NodeIndex::root(),
+            area,
+            &mut Vec::new(),
+        );
+        fold_sides(ctx, "impose", w);
+        settled_widths(w, width)
+    }
+
+    #[test]
+    fn a_dock_folded_beside_the_canvas_narrows_to_its_arrow_and_gets_its_width_back() {
+        let ctx = Context::default();
+        let mut w = impose();
+        let (left, main, _) = settled_widths(&mut w, 1200.0);
+        let fold = |w: &mut Workspace, folded: bool| {
+            let tree = w.dock.main_surface_mut();
+            let (node, _) = tree.find_tab(&PanelId::Structure).unwrap();
+            tree[node].set_collapsed(folded);
+        };
+        fold(&mut w, true);
+        let (narrow, wide, _) = folded_widths(&ctx, &mut w, 1200.0);
+        assert!((narrow - FOLDED_WIDTH).abs() < 1.0, "folded dock {narrow}");
+        // The width given up goes to the canvas and the right dock behind the separator.
+        assert!(wide > main + (left - FOLDED_WIDTH) / 2.0, "canvas {wide}, before {main}");
+        // A smaller window keeps it narrow.
+        let (narrow, _, _) = folded_widths(&ctx, &mut w, 1000.0);
+        assert!((narrow - FOLDED_WIDTH).abs() < 1.0, "folded dock {narrow}");
+
+        fold(&mut w, false);
+        let (back, _, _) = folded_widths(&ctx, &mut w, 1200.0);
+        assert!(
+            (back - left).abs() < 1.0,
+            "unfolded dock {back}, before {left}"
+        );
+
+        // After a restart the width of the standard layout stands in for the one before.
+        fold(&mut w, true);
+        folded_widths(&ctx, &mut w, 1200.0);
+        fold(&mut w, false);
+        let (back, _, _) = folded_widths(&Context::default(), &mut w, 1200.0);
+        assert!(
+            (back - left).abs() < 1.0,
+            "unfolded dock {back}, standard {left}"
+        );
     }
 
     #[test]

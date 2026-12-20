@@ -53,6 +53,13 @@ pub(super) fn set_mode(ctx: &egui::Context, apply: bool) {
     ctx.data_mut(|d| d.insert_temp(gallery_id(), gallery));
 }
 
+/// Whether the gallery is in the mode "Apply".
+#[cfg(test)]
+pub(crate) fn applies(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<Gallery>(gallery_id()))
+        .is_some_and(|gallery| gallery.apply)
+}
+
 /// The gallery.
 pub(super) fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     let ctx = ui.ctx().clone();

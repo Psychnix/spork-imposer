@@ -2364,3 +2364,5 @@ mod structure_panel_tests;
 mod tests;
 #[cfg(test)]
 mod window_tests;
+#[cfg(test)]
+mod workspace_tests;
