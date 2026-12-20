@@ -438,7 +438,11 @@ fn fold_sides(ctx: &Context, layout: &str, workspace: &mut Workspace) {
             (true, true) => continue,
         };
         if (split.fraction - narrow).abs() * width > 0.5 {
-            if split.fraction * width > FOLDED_WIDTH + 0.5
+            // The open width is kept when the dock folds, not when a folded dock follows a new
+            // window width: its folded fraction then stands for more than the arrow.
+            let kept = ctx.data(|d| d.get_temp::<f32>(open)).is_some();
+            if !kept
+                && split.fraction * width > FOLDED_WIDTH + 0.5
                 && (1.0 - split.fraction) * width > FOLDED_WIDTH + 0.5
             {
                 let fraction = split.fraction;
@@ -1231,6 +1235,34 @@ mod tests {
     }
 
     #[test]
+    fn a_folded_dock_keeps_its_open_width_when_the_window_grows() {
+        let ctx = Context::default();
+        let mut w = impose();
+        // The left dock is made wider than its standard width first.
+        match &mut w.dock.main_surface_mut()[NodeIndex::root()] {
+            Node::Horizontal(split) => split.fraction = 0.3,
+            other => panic!("{other:?}"),
+        }
+        let (left, _, _) = settled_widths(&mut w, 1200.0);
+        let fold = |w: &mut Workspace, folded: bool| {
+            let tree = w.dock.main_surface_mut();
+            let (node, _) = tree.find_tab(&PanelId::Structure).unwrap();
+            tree[node].set_collapsed(folded);
+        };
+        fold(&mut w, true);
+        folded_widths(&ctx, &mut w, 1200.0);
+        // Wider, the folded fraction stands for more than the arrow for a frame.
+        let (narrow, _, _) = folded_widths(&ctx, &mut w, 1600.0);
+        assert!((narrow - FOLDED_WIDTH).abs() < 1.0, "folded dock {narrow}");
+        fold(&mut w, false);
+        let (back, _, _) = folded_widths(&ctx, &mut w, 1200.0);
+        assert!(
+            (back - left).abs() < 1.0,
+            "unfolded dock {back}, before {left}"
+        );
+    }
+
+    #[test]
     fn a_dock_folded_beside_the_canvas_narrows_to_its_arrow_and_gets_its_width_back() {
         let ctx = Context::default();
         let mut w = impose();
@@ -1248,8 +1280,10 @@ mod tests {
             wide > main + (left - FOLDED_WIDTH) / 2.0,
             "canvas {wide}, before {main}"
         );
-        // A smaller window keeps it narrow.
+        // A smaller window keeps it narrow, and so does a wider one.
         let (narrow, _, _) = folded_widths(&ctx, &mut w, 1000.0);
+        assert!((narrow - FOLDED_WIDTH).abs() < 1.0, "folded dock {narrow}");
+        let (narrow, _, _) = folded_widths(&ctx, &mut w, 1440.0);
         assert!((narrow - FOLDED_WIDTH).abs() < 1.0, "folded dock {narrow}");
 
         fold(&mut w, false);

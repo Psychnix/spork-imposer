@@ -114,3 +114,14 @@ fn the_library_of_start_shows_the_templates_only() {
     assert_eq!(h.query_all_by_label("New").count(), 2);
     h.get_by_label("Apply");
 }
+
+#[test]
+fn save_as_template_shows_its_page_in_start() {
+    let (mut h, _probe) = rig_in_workspace(recording_with_layout("library"), "start");
+    go(&mut h, "file.save_as_template", json!({}));
+    h.run_steps(6);
+    assert!(
+        h.query_by_label("Save template").is_some(),
+        "the page is not shown"
+    );
+}

@@ -185,14 +185,15 @@ fn note(ui: &mut Ui, env: &Env<'_>, text: &str) {
 
 /// The panel.
 pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
+    let ctx = ui.ctx().clone();
+    let mut local: Local = ctx.data(|d| d.get_temp(local_id())).unwrap_or_default();
     // The start workspace shows the templates only (`panels-core.md` 12.1); the tabs the panel
-    // keeps for the other workspaces stay as they are.
-    if env.workspace == crate::workspaces::START {
+    // keeps for the other workspaces stay as they are. A page asked for by a command (save as
+    // template) still opens.
+    if env.workspace == crate::workspaces::START && !matches!(local.page, Page::Save(_)) {
         gallery::show(ui, env, out);
         return;
     }
-    let ctx = ui.ctx().clone();
-    let mut local: Local = ctx.data(|d| d.get_temp(local_id())).unwrap_or_default();
     if local.page != Page::Assets {
         head(ui, env, &mut local);
         ui.separator();
