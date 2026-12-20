@@ -55,6 +55,18 @@ pub enum Origin {
 }
 
 impl Origin {
+    /// The Fluent message of the state a screen reader says after the value of the field.
+    #[must_use]
+    pub fn state_key(self) -> Option<&'static str> {
+        match self {
+            Self::None => None,
+            Self::Manual => Some("field-origin-state-manual"),
+            Self::Computed => Some("field-origin-state-computed"),
+            Self::Preset => Some("field-origin-state-preset"),
+            Self::Inherited => Some("field-origin-state-inherited"),
+        }
+    }
+
     /// The Fluent message of the name (`inspector.ftl`).
     #[must_use]
     pub fn name_key(self) -> Option<&'static str> {
@@ -146,6 +158,19 @@ pub struct RowOut<R> {
     pub label: Response,
     /// The origin symbol, when there is one: a click resets (`Origin::Manual`).
     pub origin: Option<Response>,
+}
+
+/// What a screen reader says after the value of an input: its unit and where the value comes
+/// from ("mm, manually overridden").
+#[must_use]
+pub fn description(ctx: &Ctx<'_>, spec: &Row<'_>) -> Option<String> {
+    let parts: Vec<String> = spec
+        .unit
+        .map(str::to_owned)
+        .into_iter()
+        .chain(spec.origin.state_key().map(|key| ctx.texts.get(key)))
+        .collect();
+    (!parts.is_empty()).then(|| parts.join(", "))
 }
 
 /// Draws the row and calls `input` for the input cell; it gets the label's response, which a

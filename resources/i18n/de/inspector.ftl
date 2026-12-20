@@ -19,6 +19,10 @@ field-origin-manual = { $field } auf Automatik zurücksetzen
 field-origin-computed = Berechnet
 field-origin-preset = Aus Preset
 field-origin-inherited = Geerbt
+field-origin-state-manual = manuell überschrieben
+field-origin-state-computed = berechnet
+field-origin-state-preset = aus Preset
+field-origin-state-inherited = geerbt
 field-mixed = gemischt
 field-error-out-of-range = Wert außerhalb des erlaubten Bereichs
 field-error-date = Kein gültiges Datum (JJJJ-MM-TT)
@@ -68,9 +72,11 @@ field-preset-update = Preset aktualisieren
 # Der Inspektor (docs/specs/ui/panels-core.md 5): Beschriftungen der Felder von Auftrag, Produkt und Teil.
 inspector-goal-automatic = automatisch
 inspector-goal-from-pages = aus den Seiten
+inspector-goal-from-binding = von der Bindung
 inspector-computed-unknown = noch nicht berechnet
 inspector-from-fold-scheme = Vom Falzschema { $name }
 inspector-from-layout = Vom Layout { $name }
+inspector-from-binding = Von der Bindung: { $value }
 inspector-page-clear = Seite entfernen
 inspector-length-clear = Wert entfernen
 

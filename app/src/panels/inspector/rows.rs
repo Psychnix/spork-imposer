@@ -153,6 +153,7 @@ fn origin_of(d: &Draw<'_>, source: &Source) -> (Origin, Option<String>) {
             let goal = match reset.goal {
                 super::origin::Goal::Automatic => texts.get("inspector-goal-automatic"),
                 super::origin::Goal::FromPages => texts.get("inspector-goal-from-pages"),
+                super::origin::Goal::FromBinding => texts.get("inspector-goal-from-binding"),
             };
             (Origin::Manual, Some(goal))
         }
@@ -183,6 +184,13 @@ fn origin_of(d: &Draw<'_>, source: &Source) -> (Origin, Option<String>) {
         Source::FromLayout { name } => (
             Origin::Inherited,
             Some(texts.fmt("inspector-from-layout", &[("name", name)])),
+        ),
+        Source::FromBinding { value } => (
+            Origin::Inherited,
+            Some(texts.fmt(
+                "inspector-from-binding",
+                &[("value", &length_text(texts, *value, d.unit))],
+            )),
         ),
     }
 }
