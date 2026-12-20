@@ -1244,7 +1244,10 @@ mod tests {
         let (narrow, wide, _) = folded_widths(&ctx, &mut w, 1200.0);
         assert!((narrow - FOLDED_WIDTH).abs() < 1.0, "folded dock {narrow}");
         // The width given up goes to the canvas and the right dock behind the separator.
-        assert!(wide > main + (left - FOLDED_WIDTH) / 2.0, "canvas {wide}, before {main}");
+        assert!(
+            wide > main + (left - FOLDED_WIDTH) / 2.0,
+            "canvas {wide}, before {main}"
+        );
         // A smaller window keeps it narrow.
         let (narrow, _, _) = folded_widths(&ctx, &mut w, 1000.0);
         assert!((narrow - FOLDED_WIDTH).abs() < 1.0, "folded dock {narrow}");

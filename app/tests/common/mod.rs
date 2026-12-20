@@ -166,12 +166,42 @@ pub fn snapshot<S>(
     light: bool,
     grey: bool,
 ) -> Result<(), String> {
+    snapshot_of(h, name, light, grey, None)
+}
+
+/// The same as [`snapshot`] for the part `rect` of the window (in points), such as one panel of
+/// the shell.
+pub fn snapshot_part<S>(
+    h: &mut Harness<'static, S>,
+    name: &str,
+    light: bool,
+    rect: egui::Rect,
+) -> Result<(), String> {
+    snapshot_of(h, name, light, false, Some(rect))
+}
+
+fn snapshot_of<S>(
+    h: &mut Harness<'static, S>,
+    name: &str,
+    light: bool,
+    grey: bool,
+    part: Option<egui::Rect>,
+) -> Result<(), String> {
     // Creating the wgpu renderer panics when there is no adapter.
     let mut image = match catch_unwind(AssertUnwindSafe(|| h.render())) {
         Ok(Ok(image)) => image,
         Ok(Err(reason)) => return Err(reason),
         Err(_) => return Err("no wgpu adapter available".to_owned()),
     };
+    if let Some(rect) = part {
+        let scale = h.ctx.pixels_per_point();
+        let (x, y) = ((rect.min.x * scale).round(), (rect.min.y * scale).round());
+        let x = (x.max(0.0) as u32).min(image.width());
+        let y = (y.max(0.0) as u32).min(image.height());
+        let w = ((rect.width() * scale).round() as u32).min(image.width() - x);
+        let h = ((rect.height() * scale).round() as u32).min(image.height() - y);
+        image = image::imageops::crop_imm(&image, x, y, w, h).to_image();
+    }
     let width = image.width() as usize;
     assert_eq!(
         top_brightness(image.as_raw(), width, 20) > 127.0,
