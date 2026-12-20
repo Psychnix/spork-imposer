@@ -13,6 +13,7 @@
   - Review fixes, round 4: "Show in canvas" switches the marks overlay on, so marks hidden with `marks.toggle_all` do not leave the zoom on an empty spot.
   - Review fixes, round 5: a saved mark set carries the job's own copy of a library mark inline, so another job draws the same mark.
   - Review fixes, round 6: a marks action whose layout or job slice is not cached (the marks panel is closed) asks for the slices and runs once they are there.
+  - Review fixes, round 7: a waiting marks action goes when the user changes the document, the layout or the selection before its slices arrive, so it never acts on other marks.
 - **Blocked:** –
 
 ## Done

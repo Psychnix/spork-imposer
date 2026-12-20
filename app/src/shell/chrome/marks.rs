@@ -10,7 +10,7 @@ use spork_model::layout::Layout;
 use spork_model::library::MarkSet;
 use spork_model::marks::MarkDefRef;
 use spork_model::{Job, LayoutId, MarkId};
-use spork_session::{Request, SelectMode, SelectionItem, Slice, SliceData, ViewChange};
+use spork_session::{DocId, Request, SelectMode, SelectionItem, Slice, SliceData, ViewChange};
 
 use super::Shell;
 use crate::canvas::window::{Change, Mode, Zoom};
@@ -21,7 +21,7 @@ use crate::session::SliceState;
 
 /// The part of the state an action of the panel works on.
 struct Basis<'a> {
-    doc: spork_session::DocId,
+    doc: DocId,
     layout: &'a Layout,
     layout_revision: u64,
     job: &'a Job,
@@ -96,9 +96,15 @@ impl Shell {
                 .flatten()
                 .any(|e| matches!(e.state, SliceState::Error(_)));
             if !failed {
+                let selection = view.selection.clone();
                 self.connection.want(doc, &Slice::Layout { id: active });
                 self.connection.want(doc, &Slice::Job);
-                self.pending_marks = Some((doc, op.clone()));
+                self.pending_marks = Some(PendingMarks {
+                    doc,
+                    layout: active,
+                    selection,
+                    op: op.clone(),
+                });
             }
             return;
         };
@@ -164,7 +170,7 @@ impl Shell {
 /// one sheet at a time, in the order of the layout, and stops at the first that places the mark.
 #[derive(Clone, Debug)]
 pub(super) struct ShowMark {
-    doc: spork_session::DocId,
+    doc: DocId,
     layout: LayoutId,
     mark: MarkId,
     /// The position in the sheets of the layout that is looked at next.
@@ -189,12 +195,23 @@ impl Shell {
     }
 
     /// Runs an action that waited for its slices, once per frame; it waits again while they are
-    /// still on their way, and goes when the user went to another document.
+    /// still on their way. It goes when the user went to another document or layout or changed
+    /// the selection meanwhile: it would act on other marks than those it was asked for.
     pub(super) fn retry_marks_op(&mut self, ctx: &Context) {
-        if let Some((doc, op)) = self.pending_marks.take()
-            && self.active == Some(doc)
-        {
-            self.marks_op(ctx, &op);
+        let Some(pending) = self.pending_marks.take() else {
+            return;
+        };
+        let same = self.active == Some(pending.doc)
+            && self
+                .connection
+                .state()
+                .view(pending.doc)
+                .is_some_and(|view| {
+                    view.active_layout == Some(pending.layout)
+                        && view.selection == pending.selection
+                });
+        if same {
+            self.marks_op(ctx, &pending.op);
         }
     }
 
@@ -272,6 +289,15 @@ impl Shell {
         }
         // No sheet places the mark: nothing to show.
     }
+}
+
+/// An action of the marks panel that waits for the slices it needs, with what it was asked on.
+#[derive(Clone, Debug)]
+pub(super) struct PendingMarks {
+    doc: DocId,
+    layout: LayoutId,
+    selection: Vec<SelectionItem>,
+    op: MarksOp,
 }
 
 /// What an action makes of the state.

@@ -580,7 +580,7 @@ pub struct Shell {
     /// The search of "Show in canvas" for a sheet that places the mark, while it runs.
     show_mark: Option<marks::ShowMark>,
     /// An action of the marks panel that waits for the slices it needs.
-    pending_marks: Option<(DocId, dispatch::MarksOp)>,
+    pending_marks: Option<marks::PendingMarks>,
     /// The window of its own whose frame is being worked on: what a command changes in "the
     /// window" (its layout, its focus mode) is changed there. `None` for the main window.
     scope: Option<Key>,
