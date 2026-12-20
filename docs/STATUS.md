@@ -12,6 +12,7 @@
   - Review fixes, round 3: "Show in canvas" keeps the active sheet when it places the mark, else looks at the sheets of the layout in order (cached slices first, the others asked one at a time) and shows the first that places it (a mark limited to the first/last sheet or to parts); nothing happens when no sheet does. The zoom to a mark and "Show in canvas" switch the canvas to sheet mode first, so they work from the overview and the reader too.
   - Review fixes, round 4: "Show in canvas" switches the marks overlay on, so marks hidden with `marks.toggle_all` do not leave the zoom on an empty spot.
   - Review fixes, round 5: a saved mark set carries the job's own copy of a library mark inline, so another job draws the same mark.
+  - Review fixes, round 6: a marks action whose layout or job slice is not cached (the marks panel is closed) asks for the slices and runs once they are there.
 - **Blocked:** –
 
 ## Done

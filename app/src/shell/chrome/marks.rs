@@ -89,6 +89,17 @@ impl Shell {
             job,
         )
         else {
+            // No panel keeps the slices the action needs (the marks panel is closed): ask for
+            // them and run the action once they are there, unless one of them failed.
+            let failed = [layout, job]
+                .into_iter()
+                .flatten()
+                .any(|e| matches!(e.state, SliceState::Error(_)));
+            if !failed {
+                self.connection.want(doc, &Slice::Layout { id: active });
+                self.connection.want(doc, &Slice::Job);
+                self.pending_marks = Some((doc, op.clone()));
+            }
             return;
         };
         let chosen = model::selected_marks(&view.selection, active);
@@ -175,6 +186,16 @@ impl Shell {
         // The mark itself: the selection reaches the window only with the session's answer,
         // later than the next frame.
         self.effect(ctx, Effect::Canvas(Change::Zoom(Zoom::Mark(id))));
+    }
+
+    /// Runs an action that waited for its slices, once per frame; it waits again while they are
+    /// still on their way, and goes when the user went to another document.
+    pub(super) fn retry_marks_op(&mut self, ctx: &Context) {
+        if let Some((doc, op)) = self.pending_marks.take()
+            && self.active == Some(doc)
+        {
+            self.marks_op(ctx, &op);
+        }
     }
 
     /// Takes the next step of the search of "Show in canvas", once per frame.

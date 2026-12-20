@@ -579,6 +579,8 @@ pub struct Shell {
     pending_focus: Option<(ViewportId, egui::Id)>,
     /// The search of "Show in canvas" for a sheet that places the mark, while it runs.
     show_mark: Option<marks::ShowMark>,
+    /// An action of the marks panel that waits for the slices it needs.
+    pending_marks: Option<(DocId, dispatch::MarksOp)>,
     /// The window of its own whose frame is being worked on: what a command changes in "the
     /// window" (its layout, its focus mode) is changed there. `None` for the main window.
     scope: Option<Key>,
@@ -667,6 +669,7 @@ impl Shell {
             areas: Areas::default(),
             pending_focus: None,
             show_mark: None,
+            pending_marks: None,
             scope: None,
             second: Vec::new(),
             opened: HashMap::new(),
@@ -1120,6 +1123,7 @@ impl Shell {
             self.connection.want(doc, &slice);
         }
         self.advance_show_mark(ctx);
+        self.retry_marks_op(ctx);
         self.want_canvas_slices(doc);
         self.drive_preview(doc);
         self.take_in_other_previews(doc);

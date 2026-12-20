@@ -1022,3 +1022,31 @@ fn a_saved_set_carries_the_job_copy_of_a_library_mark() {
         vec![MarkDefRef::Library { id }]
     );
 }
+
+#[test]
+fn a_marks_action_waits_for_the_slices_no_panel_keeps() {
+    let (mut h, probe) = on_marks(recording_with_layout("marks-custom"));
+    let layout = layout_of(&h);
+    select(
+        &mut h,
+        &probe,
+        vec![SelectionItem::Mark {
+            layout,
+            id: mark(700),
+        }],
+    );
+    // The job and the layout went from the cache, as they do when no panel wants them.
+    let later = Instant::now() + std::time::Duration::from_secs(3600);
+    h.state_mut()
+        .connection
+        .state_mut()
+        .store(DocId(1))
+        .evict(later);
+    probe.clear();
+    let ctx = h.ctx.clone();
+    h.state_mut()
+        .run(&ctx, &Invocation::new("panel.marks.duplicate"));
+    h.run_steps(12);
+    let requests = probe.requests();
+    assert_eq!(added_marks(&probe).len(), 1, "{requests:?}");
+}
