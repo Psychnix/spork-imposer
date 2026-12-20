@@ -423,7 +423,13 @@ fn fold_sides(ctx: &Context, layout: &str, workspace: &mut Workspace) {
             (true, false) => FOLDED_WIDTH / width,
             (false, true) => 1.0 - FOLDED_WIDTH / width,
             (false, false) => {
-                let kept = ctx.data_mut(|d| d.remove_temp::<f32>(open));
+                // The kept width is given back only to the dock that was narrowed here: a split
+                // that no longer has the folded fraction was replaced (a reset of the workspace)
+                // or moved, and keeps what it has.
+                let kept = ctx
+                    .data_mut(|d| d.remove_temp::<(f32, f32)>(open))
+                    .filter(|(_, folded)| (split.fraction - folded).abs() * width <= 1.0)
+                    .map(|(fraction, _)| fraction);
                 let squeezed = split.fraction * width < DOCK_MIN_WIDTH
                     || (1.0 - split.fraction) * width < DOCK_MIN_WIDTH;
                 if let Some(fraction) = kept.or_else(|| {
@@ -440,13 +446,16 @@ fn fold_sides(ctx: &Context, layout: &str, workspace: &mut Workspace) {
         if (split.fraction - narrow).abs() * width > 0.5 {
             // The open width is kept when the dock folds, not when a folded dock follows a new
             // window width: its folded fraction then stands for more than the arrow.
-            let kept = ctx.data(|d| d.get_temp::<f32>(open)).is_some();
-            if !kept
-                && split.fraction * width > FOLDED_WIDTH + 0.5
-                && (1.0 - split.fraction) * width > FOLDED_WIDTH + 0.5
-            {
-                let fraction = split.fraction;
-                ctx.data_mut(|d| d.insert_temp(open, fraction));
+            let kept = ctx
+                .data(|d| d.get_temp::<(f32, f32)>(open))
+                .map(|(open, _)| open);
+            let fraction = kept.or_else(|| {
+                (split.fraction * width > FOLDED_WIDTH + 0.5
+                    && (1.0 - split.fraction) * width > FOLDED_WIDTH + 0.5)
+                    .then_some(split.fraction)
+            });
+            if let Some(fraction) = fraction {
+                ctx.data_mut(|d| d.insert_temp(open, (fraction, narrow)));
             }
             split.fraction = narrow;
         }
@@ -1259,6 +1268,29 @@ mod tests {
         assert!(
             (back - left).abs() < 1.0,
             "unfolded dock {back}, before {left}"
+        );
+    }
+
+    #[test]
+    fn a_reset_while_a_dock_is_folded_keeps_the_standard_width() {
+        let ctx = Context::default();
+        let mut w = impose();
+        let (standard, _, _) = settled_widths(&mut impose(), 1200.0);
+        match &mut w.dock.main_surface_mut()[NodeIndex::root()] {
+            Node::Horizontal(split) => split.fraction = 0.3,
+            other => panic!("{other:?}"),
+        }
+        settled_widths(&mut w, 1200.0);
+        let tree = w.dock.main_surface_mut();
+        let (node, _) = tree.find_tab(&PanelId::Structure).unwrap();
+        tree[node].set_collapsed(true);
+        folded_widths(&ctx, &mut w, 1200.0);
+        // "Reset workspace" puts the standard layout back, open.
+        w.dock = w.default_dock.clone();
+        let (left, _, _) = folded_widths(&ctx, &mut w, 1200.0);
+        assert!(
+            (left - standard).abs() < 1.0,
+            "dock after the reset {left}, standard {standard}"
         );
     }
 
