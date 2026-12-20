@@ -2699,7 +2699,7 @@ fn a_grid_made_by_the_switch_of_the_generator_takes_the_size_of_the_first_page()
 
 /// `booklet-saddle-16` with a lip of 8 mm in the binding of the product and `lip` in the cell
 /// of its layout.
-fn booklet_with_lip(lip: Value) -> Recording {
+fn booklet_with_lip(lip: &Value) -> Recording {
     let rec = with_products(recording_with_layouts("booklet-saddle-16"), |products| {
         products[0]["binding"] = json!({ "kind": "saddle_stitch", "lip": "8mm" });
     });
@@ -2725,7 +2725,7 @@ fn lip_input(h: &Harness<'static, Shell>) -> (String, Option<String>) {
 
 #[test]
 fn a_lip_of_zero_shows_the_lip_of_the_binding_and_a_sum_goes_out_as_a_length() {
-    let (mut h, probe) = on_the_layout_tab(booklet_with_lip(json!("0mm")));
+    let (mut h, probe) = on_the_layout_tab(booklet_with_lip(&json!("0mm")));
     // ↳ with the value of the binding.
     assert_eq!(
         lip_input(&h),
@@ -2760,7 +2760,7 @@ fn a_lip_set_by_hand_has_a_pencil_that_sends_zero_and_the_screen_reader_says_so(
         spork_geom::Unit::Mm.to_pt(10.0) + 2.0,
     ))
     .expect("a length");
-    let (mut h, probe) = on_the_layout_tab(booklet_with_lip(lip));
+    let (mut h, probe) = on_the_layout_tab(booklet_with_lip(&lip));
     // Rounded to the places of the unit; "Lip, 10.706, mm, manually overridden".
     assert_eq!(
         lip_input(&h),
@@ -2783,7 +2783,7 @@ fn a_lip_set_by_hand_has_a_pencil_that_sends_zero_and_the_screen_reader_says_so(
 
 #[test]
 fn an_invalid_lip_stays_a_draft_and_escape_throws_it_away() {
-    let (mut h, probe) = on_the_layout_tab(booklet_with_lip(json!("0mm")));
+    let (mut h, probe) = on_the_layout_tab(booklet_with_lip(&json!("0mm")));
     probe.clear();
     type_into(&mut h, "Lip", "10mm +");
     assert!(dispatched(&probe).is_empty());
