@@ -740,6 +740,7 @@ impl Shell {
                 doc,
                 profile: None,
                 dir: None,
+                on_conflict: None,
             });
         } else {
             let ask = Ask {
@@ -775,6 +776,7 @@ impl Shell {
                     doc,
                     profile: None,
                     dir: Some(dir.to_string_lossy().into_owned()),
+                    on_conflict: None,
                 });
             }
             (Purpose::AddSources(doc), Some(path)) => {

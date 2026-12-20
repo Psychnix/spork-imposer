@@ -23,8 +23,8 @@ use spork_model::{
 };
 use spork_session::{
     Changes, Command, CommandError, DocId, Document, Event, HistoryLimits, Identity, JobLock,
-    LABEL_KEYS, LockInfo, OpenMode, Request, Response, SelectionItem, Session, SessionError, Slice,
-    SliceData, layout_key,
+    LABEL_KEYS, LockInfo, OpenMode, RegistrationError, Request, Response, SelectionItem, Session,
+    SessionError, Slice, SliceData, layout_key,
 };
 use uuid::Uuid;
 
@@ -1110,6 +1110,11 @@ fn every_label_and_error_has_a_text() {
         SessionError::Template("x".into()),
         SessionError::Library(SaveError::NameTaken { path: "x".into() }),
         SessionError::Library(SaveError::ReadOnly(Layer::Builtin)),
+        SessionError::Registration(RegistrationError::NoPress),
+        SessionError::Registration(RegistrationError::NoSheet),
+        SessionError::Registration(RegistrationError::TestSheetTooSmall),
+        SessionError::Registration(RegistrationError::TooFewReadings),
+        SessionError::Registration(RegistrationError::Degenerate),
     ];
     let mut codes: Vec<String> = errors.iter().map(|e| e.code().to_owned()).collect();
     // The codes of tasks and the mock session (spec `session-rpc` 12).

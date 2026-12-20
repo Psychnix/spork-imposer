@@ -249,6 +249,7 @@ fn exported_with(s: &mut Session, fake: &Fake, doc: DocId) -> BTreeMap<SourceId,
             doc,
             profile: None,
             dir: Some("out".into()),
+            on_conflict: None,
         },
     );
     done(&outcome);

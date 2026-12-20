@@ -17,7 +17,7 @@ use spork_library::Library;
 use spork_model::analysis::{ANALYSIS_VERSION, PreflightReport, SourceAnalysis, sha256_of};
 use spork_model::data::{DataFormat, DataSource};
 use spork_model::layout::{DuplexMode, FillLastSheet, Generator, NUpOrder, PlateSetup, WorkStyle};
-use spork_model::output::OutputMedia;
+use spork_model::output::{FileConflict, OutputMedia};
 use spork_model::suggest::SuggestRequest;
 use spork_model::{Job, RenderContext};
 use spork_session::{
@@ -30,6 +30,8 @@ use spork_session::{
 #[derive(Default)]
 struct Fake {
     exports: Mutex<Vec<(ExportKind, Option<PathBuf>)>>,
+    /// The export jobs as the workers got them.
+    jobs: Mutex<Vec<ExportJob>>,
     /// Exports wait until they are cancelled.
     hold: AtomicBool,
 }
@@ -85,6 +87,7 @@ impl Workers for Fake {
             .lock()
             .unwrap()
             .push((export.kind.clone(), export.output.clone()));
+        self.jobs.lock().unwrap().push(export.clone());
         Ok(Exported {
             files: vec!["out/job.pdf".into()],
             issues: Vec::new(),
@@ -291,6 +294,7 @@ fn exports_run_one_at_a_time_and_can_be_cancelled() {
             doc,
             profile: None,
             dir: Some("out".into()),
+            on_conflict: None,
         },
     );
     let err = s
@@ -360,6 +364,7 @@ fn an_unsaved_job_needs_an_output_folder() {
                 doc,
                 profile: None,
                 dir: None,
+                on_conflict: None,
             }),
         })
         .unwrap_err();
@@ -378,6 +383,7 @@ fn closing_a_document_cancels_its_tasks() {
             doc,
             profile: None,
             dir: Some("out".into()),
+            on_conflict: None,
         },
     );
     s.handle(Request::Close { doc, discard: true }).unwrap();
@@ -851,6 +857,7 @@ fn a_preview_does_not_wait_for_an_export() {
             doc,
             profile: None,
             dir: Some("out".into()),
+            on_conflict: None,
         },
     );
     let preview = s
@@ -866,4 +873,108 @@ fn a_preview_does_not_wait_for_an_export() {
     fake.hold.store(false, Ordering::SeqCst);
     s.handle(Request::CancelTask { task: export }).ok();
     assert!(s.wait_for_tasks(Duration::from_secs(10)));
+}
+
+#[test]
+fn an_export_can_set_what_to_do_with_files_that_exist_for_its_run() {
+    let fake = Arc::new(Fake::default());
+    let mut s = session(&fake);
+    let doc = open(&mut s, &job().job);
+    for on_conflict in [None, Some(FileConflict::Number), Some(FileConflict::Ask)] {
+        let task = start(
+            &mut s,
+            TaskSpec::Export {
+                doc,
+                profile: None,
+                dir: Some("out".into()),
+                on_conflict,
+            },
+        );
+        assert!(s.wait_for_tasks(Duration::from_secs(10)));
+        let _ = finished(&s.take_events(), task);
+    }
+    let seen: Vec<Option<FileConflict>> = fake
+        .jobs
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|j| j.on_conflict)
+        .collect();
+    assert_eq!(
+        seen,
+        [None, Some(FileConflict::Number), Some(FileConflict::Ask)]
+    );
+    // The job itself keeps its setting.
+    assert_eq!(
+        s.document(doc).unwrap().job().output.on_conflict,
+        FileConflict::Overwrite
+    );
+    // Other exports never carry one.
+    let task = start(
+        &mut s,
+        TaskSpec::ExportProof {
+            doc,
+            proof: Proof::Scheme,
+            file: "out/muster.pdf".into(),
+        },
+    );
+    assert!(s.wait_for_tasks(Duration::from_secs(10)));
+    let _ = finished(&s.take_events(), task);
+    assert_eq!(fake.jobs.lock().unwrap().last().unwrap().on_conflict, None);
+
+    // The field is written only when it is set.
+    let spec = |on_conflict| TaskSpec::Export {
+        doc,
+        profile: None,
+        dir: None,
+        on_conflict,
+    };
+    let plain = serde_json::to_value(spec(None)).unwrap();
+    assert!(plain.get("on_conflict").is_none());
+    let set = serde_json::to_value(spec(Some(FileConflict::Number))).unwrap();
+    assert_eq!(set["on_conflict"], "number");
+}
+
+#[test]
+fn the_registration_test_sheet_is_exported_for_a_layout_with_a_press() {
+    let fake = Arc::new(Fake::default());
+    let mut t = job();
+    t.last_layout().sheet.press = Some(spork_model::AssetId::new("press.digital-32x45").unwrap());
+    let (mut s, doc) = analysed(&fake, &t);
+    let spec = |layout| TaskSpec::ExportRegistrationTest {
+        doc,
+        layout,
+        file: "out/passer.pdf".into(),
+    };
+    assert_eq!(spec(layout_id(0)).kind(), "export_registration_test");
+    assert!(spec(layout_id(0)).is_export());
+    let task = start(&mut s, spec(layout_id(0)));
+    assert!(s.wait_for_tasks(Duration::from_secs(10)));
+    assert!(matches!(
+        finished(&s.take_events(), task),
+        TaskOutcome::Done { .. }
+    ));
+    let seen = fake.exports.lock().unwrap();
+    assert_eq!(seen[0].0, ExportKind::RegistrationTest(layout_id(0)));
+    assert_eq!(seen[0].1, Some(PathBuf::from("out/passer.pdf")));
+    drop(seen);
+
+    // A layout without press is refused when the task starts.
+    let err = s
+        .handle(Request::StartTask {
+            task: Box::new(spec(layout_id(5))),
+        })
+        .unwrap_err();
+    assert_eq!(err.code, "no-press");
+    let (mut s, doc) = analysed(&fake, &job());
+    let err = s
+        .handle(Request::StartTask {
+            task: Box::new(TaskSpec::ExportRegistrationTest {
+                doc,
+                layout: layout_id(0),
+                file: "out/passer.pdf".into(),
+            }),
+        })
+        .unwrap_err();
+    assert_eq!(err.code, "no-press");
 }

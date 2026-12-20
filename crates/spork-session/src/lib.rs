@@ -19,7 +19,9 @@ mod engine;
 mod history;
 mod lock;
 mod output;
+mod output_files;
 mod pointer;
+pub mod registration;
 mod rpc;
 mod schema;
 mod secrets;
@@ -41,6 +43,13 @@ pub use engine::{PageLocations, PagePlace, SheetSummary};
 pub use history::{History, HistoryItem, HistoryLimits};
 pub use lock::{JobLock, LockError, LockInfo};
 pub use output::{OutputError, compose_in_worker, compose_stream_in_worker};
+pub use output_files::{
+    OutputFile, file_names, numbered_name, output_files, plan_files, unique_names,
+};
+pub use registration::{
+    RegistrationError, RegistrationPoint, RegistrationReading, RegistrationSheet,
+    calibrate_readings, registration_sheet,
+};
 pub use rpc::{
     AssetInfo, DocumentInfo, Event, LibraryLayer, Request, Response, RpcError, Slice, SliceData,
     SourceCheck, TemplateInfo,

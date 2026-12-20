@@ -51,6 +51,7 @@ fn changed() -> Settings {
             AssetKind::Paper,
             AssetId::new("paper-a").expect("an id"),
         )],
+        open_after_export: Some("/usr/bin/viewer".to_owned()),
     }
 }
 

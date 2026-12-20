@@ -235,6 +235,11 @@ pub struct Settings {
     /// Library assets the user marked as favourites, in the order they were marked.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub favorite_assets: Vec<AssetRef>,
+    /// Program that opens the files after an export (path of the application); `None` or
+    /// empty means the files are not opened (`panels-domain` PD11). The session only keeps
+    /// the value; the program that shows the files starts the application.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub open_after_export: Option<String>,
 }
 
 /// Most entries of [`Settings::recent_files`].
@@ -263,6 +268,7 @@ impl Default for Settings {
             default_press: None,
             default_paper: None,
             favorite_assets: Vec::new(),
+            open_after_export: None,
         }
     }
 }
@@ -277,6 +283,11 @@ impl Settings {
             1.0
         };
         self.recent_files.truncate(RECENT_FILES);
+        // An empty path is "off", written as no value.
+        self.open_after_export = self
+            .open_after_export
+            .take()
+            .filter(|program| !program.trim().is_empty());
         self
     }
 }
@@ -366,7 +377,7 @@ fn read(object: serde_json::Map<String, Value>) -> (Settings, serde_json::Map<St
 }
 
 /// Fields left out of the JSON when empty, so not in the defaults' object.
-const OPTIONAL: [&str; 8] = [
+const OPTIONAL: [&str; 9] = [
     "language",
     "severity_overrides",
     "history_max_steps",
@@ -375,6 +386,7 @@ const OPTIONAL: [&str; 8] = [
     "default_press",
     "default_paper",
     "favorite_assets",
+    "open_after_export",
 ];
 
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -458,6 +470,51 @@ mod tests {
         .unwrap();
         let store = SettingsStore::load(dir.path());
         assert!(store.get().favorite_assets.is_empty());
+        assert_eq!(store.get().theme, Theme::Light);
+    }
+
+    #[test]
+    fn the_program_to_open_exports_with_is_optional_and_empty_means_off() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(
+            SettingsStore::load(dir.path()).get().open_after_export,
+            None
+        );
+        fs::write(
+            dir.path().join(SETTINGS_FILE),
+            r#"{"theme": "light", "open_after_export": "/usr/bin/viewer"}"#,
+        )
+        .unwrap();
+        let mut store = SettingsStore::load(dir.path());
+        assert_eq!(
+            store.get().open_after_export.as_deref(),
+            Some("/usr/bin/viewer")
+        );
+        // Written back as it is.
+        let settings = store.get().clone();
+        store.set(settings.clone()).unwrap();
+        let text = fs::read_to_string(dir.path().join(SETTINGS_FILE)).unwrap();
+        assert!(text.contains("\"open_after_export\": \"/usr/bin/viewer\""));
+        assert_eq!(SettingsStore::load(dir.path()).get(), store.get());
+
+        // Empty or blank turns it off and leaves the file.
+        for off in [Some(String::new()), Some("  ".to_owned()), None] {
+            let mut settings = settings.clone();
+            settings.open_after_export = off;
+            store.set(settings).unwrap();
+            assert_eq!(store.get().open_after_export, None);
+            let text = fs::read_to_string(dir.path().join(SETTINGS_FILE)).unwrap();
+            assert!(!text.contains("open_after_export"));
+        }
+
+        // A value of the wrong type falls back to off without touching the other fields.
+        fs::write(
+            dir.path().join(SETTINGS_FILE),
+            r#"{"theme": "light", "open_after_export": 5}"#,
+        )
+        .unwrap();
+        let store = SettingsStore::load(dir.path());
+        assert_eq!(store.get().open_after_export, None);
         assert_eq!(store.get().theme, Theme::Light);
     }
 }

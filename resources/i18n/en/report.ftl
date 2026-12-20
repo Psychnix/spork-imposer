@@ -10,6 +10,11 @@ proof-side-back = Back
 proof-scheme-title = Imposition scheme { $job }
 proof-dummy-title = Folding dummy { $job }
 
+## Registration test sheet
+
+registration-title-front = Registration test sheet · Front
+registration-title-back = Registration test sheet · Back
+
 ## Job report: footer and title
 
 report-title = Job report

@@ -95,7 +95,9 @@ pub struct ComposeFile {
 }
 
 /// What the pages of an output file show of their sheet sides (spec `vdp` 7).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum FileContent {
     /// Everything.

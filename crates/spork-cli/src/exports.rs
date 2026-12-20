@@ -23,14 +23,14 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use clap::{Args, ValueEnum};
-use spork_engine::output::{FileKey, file_name};
+use spork_engine::output::{FileKey, SheetOutline, file_name};
 use spork_exports::{ExportInput, OutputRef, cut, jdf, ppf, proof, report, xjdf};
 use spork_geom::{Quadrant, Side, Size};
 use spork_model::analysis::SourceMeta;
 use spork_model::compose::{ComposeFile, ComposePage, ComposeRequest, FileContent};
 use spork_model::drawing::Drawing;
 use spork_model::output::{CutDataFormat, JdfVersion};
-use spork_model::{ImposedJob, Issue, Job, LibrarySnapshots, SourceId};
+use spork_model::{ImposedJob, Issue, Job, LayoutId, LibrarySnapshots, SourceId};
 
 use crate::common::{Ctx, Failure, FileReport};
 use crate::run::Prepared;
@@ -240,6 +240,13 @@ pub struct ExportFlags {
     /// Folding dummy.
     #[arg(long = "proof-dummy")]
     pub proof_dummy: bool,
+    /// Registration test sheet of the layout given with --layout: front and back with scales
+    /// for the duplex registration. Alone, with no other export.
+    #[arg(long = "registration-test")]
+    pub registration_test: bool,
+    /// Layout (its id) for --registration-test.
+    #[arg(long, value_name = "UUID")]
+    pub layout: Option<String>,
     /// Version of --xjdf: 1.7, 2.1 or 2.2.
     #[arg(long = "jdf-version", value_enum, value_name = "VERSION")]
     pub jdf_version: Option<JdfVersionArg>,
@@ -282,6 +289,8 @@ pub struct ExportSelection {
     pub jdf_version: JdfVersion,
     /// Paper of `ProofDummy` (default A4).
     pub printer: Printer,
+    /// The layout of the registration test sheet; then `kinds` is empty.
+    pub registration: Option<LayoutId>,
     /// The `-o` argument: a file for one kind, a folder for several; without it the folder of
     /// the job.
     pub out: Option<PathBuf>,
@@ -297,6 +306,30 @@ impl ExportSelection {
     /// selected.
     pub fn new(flags: &ExportFlags, out: Option<PathBuf>, stem: &str) -> Result<Self, Failure> {
         let kinds = flags.kinds();
+        if flags.registration_test {
+            if !kinds.is_empty() || flags.jdf_version.is_some() || flags.printer.is_some() {
+                return Err(Failure::input(
+                    "--registration-test cannot be combined with another export",
+                ));
+            }
+            let Some(text) = flags.layout.as_deref() else {
+                return Err(Failure::input("--registration-test needs --layout <UUID>"));
+            };
+            let layout = uuid::Uuid::parse_str(text)
+                .map(LayoutId)
+                .map_err(|_| Failure::input(format!("`{text}` is not a layout id")))?;
+            return Ok(Self {
+                kinds,
+                jdf_version: JdfVersion::default(),
+                printer: Printer::default(),
+                registration: Some(layout),
+                out,
+                stem: stem.to_owned(),
+            });
+        }
+        if flags.layout.is_some() {
+            return Err(Failure::input("--layout goes with --registration-test"));
+        }
         if kinds.is_empty() {
             return Err(Failure::input(
                 "select at least one export, e.g. --jdf, --xjdf, --cip3, --cut-csv, --report or --proof-reader",
@@ -317,6 +350,7 @@ impl ExportSelection {
             kinds,
             jdf_version: flags.jdf_version.unwrap_or_default().into(),
             printer: flags.printer.unwrap_or_default(),
+            registration: None,
             out,
             stem: stem.to_owned(),
         })
@@ -705,6 +739,65 @@ fn write_items(
     Ok(exported)
 }
 
+/// Writes the registration test sheet of `layout` (spec `engine-passer` 4): front and back
+/// as the two pages of one PDF, with the correction in force for the layout printed with it.
+/// The file is `-o` or `<stem>-registration.pdf` next to the job; an existing file is treated
+/// by `job.output.on_conflict`.
+///
+/// # Errors
+/// Exit code 2 for a layout without press or sheet or a sheet too small, 3 for a file that
+/// cannot be written.
+pub fn write_registration_test(
+    run: &ExportRun<'_>,
+    outlines: &[SheetOutline],
+    layout: LayoutId,
+    selection: &ExportSelection,
+) -> Result<Exported, Failure> {
+    let (lang, i18n) = (run.ctx.lang, &run.ctx.i18n);
+    let titles = [
+        i18n.message(lang, "registration-title-front", &[]),
+        i18n.message(lang, "registration-title-back", &[]),
+    ];
+    let sheet = spork_session::registration_sheet(
+        run.job,
+        layout,
+        outlines,
+        [titles[0].as_str(), titles[1].as_str()],
+    )
+    .map_err(|e| Failure::input(format!("{e} ({})", e.code())))?;
+    let names = [format!("{}-registration.pdf", selection.stem)];
+    let targets = paths(
+        &names,
+        selection.out.as_deref(),
+        &run.prepared.default_dir,
+        Conflict::of(run.job.output.on_conflict),
+    )?;
+    let path = &targets[0];
+    let count = sheet.pages.len() as u64;
+    let request = ComposeRequest {
+        title: run.job.meta.name.clone(),
+        producer: producer(),
+        context: run.ctx.context.clone(),
+        settings: sheet.settings.clone(),
+        sources: Vec::new(),
+        sheets: sheet.imposed.sheets.clone(),
+        files: vec![ComposeFile {
+            path: path.display().to_string(),
+            pages: sheet.pages.clone(),
+            content: FileContent::All,
+            header: None,
+        }],
+        output_intent: None,
+        cut_layer: false,
+    };
+    spork_pdf::compose::compose(&request, &BTreeMap::new(), &mut |_, _| true)
+        .map_err(compose_failure)?;
+    Ok(Exported {
+        files: vec![FileReport::of(path, "pdf", Some(count))?],
+        issues: Vec::new(),
+    })
+}
+
 /// Composes the reader copy into `path`: the spreads of `proof::reader_sheets`, one page
 /// each, from the sources. `None` when the job has no finished pages.
 fn write_reader(run: &ExportRun<'_>, path: &Path) -> Result<Option<FileReport>, Failure> {
@@ -749,6 +842,40 @@ fn write_reader(run: &ExportRun<'_>, path: &Path) -> Result<Option<FileReport>, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn registration_test_is_exclusive_and_needs_a_layout() {
+        let id = "00000000-0000-0000-0000-000000000001";
+        let alone = ExportFlags {
+            registration_test: true,
+            layout: Some(id.to_owned()),
+            ..ExportFlags::default()
+        };
+        let selection = ExportSelection::new(&alone, None, "job").unwrap();
+        assert!(selection.kinds.is_empty());
+        assert_eq!(selection.registration.unwrap().to_string(), id);
+        for wrong in [
+            ExportFlags {
+                report: true,
+                ..alone.clone()
+            },
+            ExportFlags {
+                layout: None,
+                ..alone.clone()
+            },
+            ExportFlags {
+                registration_test: false,
+                ..alone.clone()
+            },
+            ExportFlags {
+                layout: Some("not-an-id".to_owned()),
+                ..alone.clone()
+            },
+        ] {
+            let failure = ExportSelection::new(&wrong, None, "job").unwrap_err();
+            assert_eq!(failure.code, crate::common::EXIT_INPUT);
+        }
+    }
 
     #[test]
     fn selection_checks_the_flags() {

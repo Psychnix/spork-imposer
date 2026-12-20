@@ -288,6 +288,20 @@ pub const LABEL_KEYS: &[&str] = &[
     "history-assign-pages",
     "history-swap-slots",
     "history-split-by-size",
+    "history-edit-mark",
+    "history-reorder-marks",
+    "history-add-marks",
+    "history-detach-mark",
+    "history-link-mark",
+    "history-unpack-mark-set",
+    "history-remove-mark-set",
+    "history-edit-fold-scheme",
+    "history-edit-signature-plan",
+    "history-edit-creep",
+    "history-edit-gang-items",
+    "history-add-gang-product",
+    "history-apply-output-profile",
+    "history-apply-registration",
 ];
 
 fn short_value(value: &Value) -> String {

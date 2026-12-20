@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use spork_library::Library;
 use spork_model::job::SecretRef;
+use spork_model::output::FileConflict;
 use spork_model::{AssetId, RenderContext};
 use spork_session::{
     DataExport, DocId, Event, Identity, ProcessWorkers, Proof, Remember, Request, Response, Secret,
@@ -114,6 +115,7 @@ fn a_job_from_a_template_is_analysed_and_exported_by_the_workers() {
             doc,
             profile: None,
             dir: Some(out.path().display().to_string()),
+            on_conflict: None,
         },
     );
     let written = files(&exported);
@@ -134,6 +136,20 @@ fn a_job_from_a_template_is_analysed_and_exported_by_the_workers() {
     let written = files(&data);
     assert_eq!(written.len(), 1);
     assert!(written[0].is_file());
+
+    // The CIP3 PPF goes through the flag the command line program knows (`--cip3`).
+    let ppf_dir = out.path().join("ppf");
+    let (ppf, _) = run(
+        &mut s,
+        TaskSpec::ExportData {
+            doc,
+            formats: vec![DataExport::Ppf],
+            dir: ppf_dir.display().to_string(),
+        },
+    );
+    let written = files(&ppf);
+    assert!(!written.is_empty());
+    assert!(written.iter().all(|f| f.is_file()), "{written:?}");
 
     let (proof, _) = run(
         &mut s,
@@ -269,6 +285,7 @@ fn an_encrypted_source_is_added_with_its_password_and_exported_with_it() {
             doc,
             profile: None,
             dir: Some(out.path().display().to_string()),
+            on_conflict: None,
         },
     );
     let written = files(&exported);
@@ -308,6 +325,7 @@ fn a_password_with_a_line_break_cannot_go_to_the_export_and_is_not_named() {
             doc,
             profile: None,
             dir: Some(out.path().display().to_string()),
+            on_conflict: None,
         },
     );
     let TaskOutcome::Failed { error } = exported else {
@@ -315,4 +333,85 @@ fn a_password_with_a_line_break_cannot_go_to_the_export_and_is_not_named() {
     };
     assert_eq!(error.code, "task-failed");
     assert!(!error.message.contains("zwei"), "{}", error.message);
+}
+
+/// A document from a template whose layout prints on a digital press.
+fn job_with_press(s: &mut Session) -> DocId {
+    let (done, _) = run(
+        s,
+        TaskSpec::NewFromTemplate {
+            template: AssetId::new("template.flat-nup").unwrap(),
+            params: BTreeMap::new(),
+            files: vec![fixture("a5-bleed3.pdf").display().to_string()],
+        },
+    );
+    let TaskOutcome::Done { result, .. } = &done else {
+        panic!("{done:?}");
+    };
+    let doc: DocId = serde_json::from_value(result.as_ref().unwrap()["doc"].clone()).unwrap();
+    let mut job = s.document(doc).unwrap().job().as_ref().clone();
+    job.layouts[0].sheet.press = Some(AssetId::new("press.digital-32x45").unwrap());
+    s.handle(Request::Dispatch {
+        doc,
+        command: spork_session::Command::ReplaceJob { job: Box::new(job) },
+        if_revision: None,
+    })
+    .unwrap();
+    doc
+}
+
+#[test]
+fn an_export_numbers_its_files_when_asked_to_for_this_run() {
+    let mut s = session();
+    let doc = job_with_press(&mut s);
+    let out = tempfile::tempdir().unwrap();
+    let export = |on_conflict| TaskSpec::Export {
+        doc,
+        profile: None,
+        dir: Some(out.path().display().to_string()),
+        on_conflict,
+    };
+    let (first, _) = run(&mut s, export(None));
+    let first = files(&first);
+    assert_eq!(first.len(), 1, "{first:?}");
+    // The job overwrites; this run numbers.
+    let (second, _) = run(&mut s, export(Some(FileConflict::Number)));
+    let second = files(&second);
+    assert_eq!(second.len(), 1, "{second:?}");
+    assert_ne!(first[0], second[0]);
+    assert!(
+        second[0]
+            .file_stem()
+            .unwrap()
+            .to_string_lossy()
+            .ends_with("-2"),
+        "{second:?}"
+    );
+    assert!(first[0].is_file() && second[0].is_file());
+    // Without the setting the job's own rule applies: the first file is replaced.
+    let (third, _) = run(&mut s, export(None));
+    assert_eq!(files(&third), first);
+    // `ask` cannot ask here: the program stops and the files stay.
+    let (asked, _) = run(&mut s, export(Some(FileConflict::Ask)));
+    assert!(matches!(asked, TaskOutcome::Failed { .. }), "{asked:?}");
+}
+
+#[test]
+fn the_registration_test_sheet_is_written_by_the_workers() {
+    let mut s = session();
+    let doc = job_with_press(&mut s);
+    let layout = s.document(doc).unwrap().job().layouts[0].id;
+    let out = tempfile::tempdir().unwrap();
+    let file = out.path().join("passer.pdf");
+    let (done, _) = run(
+        &mut s,
+        TaskSpec::ExportRegistrationTest {
+            doc,
+            layout,
+            file: file.display().to_string(),
+        },
+    );
+    assert_eq!(files(&done), std::slice::from_ref(&file));
+    let bytes = std::fs::read(&file).unwrap();
+    assert!(bytes.starts_with(b"%PDF-"));
 }
