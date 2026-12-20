@@ -220,6 +220,7 @@ mod tests {
             doc: DocId(1),
             profile: None,
             dir: None,
+            on_conflict: None,
         }
     }
 

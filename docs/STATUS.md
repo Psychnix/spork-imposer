@@ -4,7 +4,8 @@
 
 ## Current
 - **Milestone:** M10 Domain panels (Block B, **Sonnet** rules; the session runs on Opus by the owner's choice, see Deviations), started 2026-12-20. M9 is finished and merged (PR #24 to #39; details `docs/status-archive/2026-12-m9.md`). M10 is cut into nine parts M10a to M10i, one PR each (`docs/plan/10-meilensteine.md`). The pre-release stays 0.1.0 until M10i.
-- **Now:** M10a (session gaps PD3, PD6, PD7, PD10, PD11 and the history texts of `panels-domain.md` 1.3).
+- **Now:** M10a is ready for review; next M10b (marks).
+- **M10a (session gaps):** the slice `output_files { dir? }` (PD3) lists the files the job would write, named by the same code the command line program uses (`spork_session::output_files`; `exists` only with a folder). The task `export_registration_test { doc, layout, file }` and `spork export-data --registration-test --layout <id>` write the duplex registration test sheet of a layout (PD6); `calibrate_registration { doc, layout, readings }` gives `{ offset, residual }` (PD7). Both build the sheet with one function (`spork_session::registration_sheet`), so the sheet the operator measures is the sheet the calibration assumes; error codes `no-press`, `no-sheet`, `test-sheet-too-small`, `too-few-readings`, `degenerate`. `export` takes `on_conflict` for one run (PD10; "ask" goes to the program as "fail"), and the setting `open_after_export` holds a program path (PD11). The 14 history texts of `panels-domain.md` 1.3 are in `LABEL_KEYS` and `session.ftl` (DE/EN). Fixed on the way: the session asked the command line program for CIP3 with `--ppf`, which it does not know (`--cip3`); a test parses every data export flag.
 - **Blocked:** –
 
 ## Done

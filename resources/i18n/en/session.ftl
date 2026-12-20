@@ -72,6 +72,27 @@ history-assign-pages =
 history-swap-slots = Swapped slots
 history-split-by-size = Layout split by size
 
+## Panels for marks, folding and output (M10)
+
+history-edit-mark = Changed mark { $name }
+history-reorder-marks = Reordered marks
+history-add-marks =
+    { $count ->
+        [one] Added 1 mark
+       *[other] Added { $count } marks
+    }
+history-detach-mark = Detached mark { $name } from its set
+history-link-mark = Linked mark { $name } to its set
+history-unpack-mark-set = Unpacked mark set { $name }
+history-remove-mark-set = Removed mark set { $name }
+history-edit-fold-scheme = Changed fold scheme { $name }
+history-edit-signature-plan = Changed signature plan
+history-edit-creep = Changed creep
+history-edit-gang-items = Changed gang items
+history-add-gang-product = Added gang product { $name }
+history-apply-output-profile = Applied output profile { $name }
+history-apply-registration = Applied registration correction
+
 ## Errors
 
 session-error-no-such-document = The document is not open.
@@ -104,6 +125,11 @@ session-error-no-data = The job has no open data source.
 session-error-template-failed = The template cannot be applied with these values.
 session-error-task-failed = The task failed.
 session-error-password-required = The file is protected by a password.
+session-error-no-press = The layout has no press.
+session-error-no-sheet = The layout has no sheet.
+session-error-test-sheet-too-small = The sheet is too small for the registration test sheet.
+session-error-too-few-readings = The readings do not give a valid correction.
+session-error-degenerate = The readings do not give a valid correction.
 task-step-analyze = Checking files
 task-step-suggest = Computing suggestions
 task-step-export = Writing files

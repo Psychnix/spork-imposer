@@ -611,7 +611,8 @@ fn exporting_a_job_with_a_file_writes_next_to_it() {
         [TaskSpec::Export {
             doc: DocId(1),
             profile: None,
-            dir: None
+            dir: None,
+            on_conflict: None,
         }]
     );
     assert!(dialogs(&h).is_empty());
@@ -631,7 +632,8 @@ fn exporting_a_job_without_a_file_asks_for_the_folder() {
         [TaskSpec::Export {
             doc: DocId(1),
             profile: None,
-            dir: Some("/out/proofs".into())
+            dir: Some("/out/proofs".into()),
+            on_conflict: None,
         }]
     );
 }
@@ -889,6 +891,7 @@ fn what_the_window_asks_for_does_not_run_behind_a_question() {
         doc: DocId(1),
         profile: None,
         dir: None,
+        on_conflict: None,
     };
     let behind = [
         Out::Request(Box::new(Request::Save {

@@ -114,3 +114,44 @@ fn main() -> ExitCode {
     let result = dispatch(&ctx, &cli.command);
     ExitCode::from(finish(&ctx, &result))
 }
+
+#[cfg(test)]
+mod tests {
+    use clap::Parser;
+    use spork_session::DataExport;
+
+    use super::{Cli, Command};
+
+    /// Every flag the session passes for a data export is one the command line knows.
+    #[test]
+    fn every_data_export_flag_parses() {
+        for export in DataExport::ALL {
+            let cli = Cli::try_parse_from(["spork", "export-data", "job.spork", export.flag()])
+                .unwrap_or_else(|e| panic!("{export:?} ({}): {e}", export.flag()));
+            let Command::ExportData(args) = cli.command else {
+                panic!("not export-data");
+            };
+            assert_eq!(args.flags.kinds().len(), 1, "{export:?}");
+        }
+    }
+
+    #[test]
+    fn the_registration_test_flags_parse() {
+        let cli = Cli::try_parse_from([
+            "spork",
+            "export-data",
+            "job.spork",
+            "--registration-test",
+            "--layout",
+            "00000000-0000-0000-0000-000000000001",
+            "-o",
+            "out.pdf",
+        ])
+        .unwrap();
+        let Command::ExportData(args) = cli.command else {
+            panic!("not export-data");
+        };
+        assert!(args.flags.registration_test);
+        assert!(args.flags.layout.is_some());
+    }
+}

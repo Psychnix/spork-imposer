@@ -72,6 +72,27 @@ history-assign-pages =
 history-swap-slots = Nutzen getauscht
 history-split-by-size = Layout je Format aufgeteilt
 
+## Panels Marken, Falzen, Ausgabe (M10)
+
+history-edit-mark = Marke { $name } geändert
+history-reorder-marks = Marken umsortiert
+history-add-marks =
+    { $count ->
+        [one] 1 Marke hinzugefügt
+       *[other] { $count } Marken hinzugefügt
+    }
+history-detach-mark = Marke { $name } vom Satz gelöst
+history-link-mark = Marke { $name } mit dem Satz verknüpft
+history-unpack-mark-set = Markensatz { $name } aufgelöst
+history-remove-mark-set = Markensatz { $name } entfernt
+history-edit-fold-scheme = Falzschema { $name } geändert
+history-edit-signature-plan = Signaturplan geändert
+history-edit-creep = Bundzuwachs geändert
+history-edit-gang-items = Sammelform-Einträge geändert
+history-add-gang-product = Sammelform-Produkt { $name } hinzugefügt
+history-apply-output-profile = Ausgabeprofil { $name } angewendet
+history-apply-registration = Passerkorrektur übernommen
+
 ## Fehler
 
 session-error-no-such-document = Das Dokument ist nicht geöffnet.
@@ -104,6 +125,11 @@ session-error-no-data = Der Auftrag hat keine geöffnete Datenquelle.
 session-error-template-failed = Die Vorlage lässt sich mit diesen Werten nicht anwenden.
 session-error-task-failed = Die Aufgabe ist fehlgeschlagen.
 session-error-password-required = Die Datei ist mit einem Kennwort geschützt.
+session-error-no-press = Das Layout hat keine Presse.
+session-error-no-sheet = Das Layout hat keinen Bogen.
+session-error-test-sheet-too-small = Der Bogen ist zu klein für den Passer-Testbogen.
+session-error-too-few-readings = Die Ablesungen ergeben keine gültige Korrektur.
+session-error-degenerate = Die Ablesungen ergeben keine gültige Korrektur.
 task-step-analyze = Dateien prüfen
 task-step-suggest = Vorschläge berechnen
 task-step-export = Dateien schreiben

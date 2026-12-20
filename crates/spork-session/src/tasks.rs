@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use spork_ipc::Worker;
 use spork_model::analysis::SourceAnalysis;
+use spork_model::output::FileConflict;
 use spork_model::suggest::SuggestRequest;
 use spork_model::{AssetId, Issue, Job, LayoutId, PartId, RenderContext, SourceId, to_file_string};
 use spork_render::RenderWorker;
@@ -77,12 +78,28 @@ pub enum DataExport {
 }
 
 impl DataExport {
-    fn flag(self) -> &'static str {
+    /// Every data export, in the order of the command line flags.
+    pub const ALL: [DataExport; 10] = [
+        Self::Jdf,
+        Self::Xjdf,
+        Self::XjdfZip,
+        Self::Ppf,
+        Self::CutCsv,
+        Self::CutDxf,
+        Self::CutSvg,
+        Self::CutPlan,
+        Self::Report,
+        Self::ReportHtml,
+    ];
+
+    /// The flag of `spork export-data` that writes this export.
+    #[must_use]
+    pub fn flag(self) -> &'static str {
         match self {
             Self::Jdf => "--jdf",
             Self::Xjdf => "--xjdf",
             Self::XjdfZip => "--xjdf-zip",
-            Self::Ppf => "--ppf",
+            Self::Ppf => "--cip3",
             Self::CutCsv => "--cut-csv",
             Self::CutDxf => "--cut-dxf",
             Self::CutSvg => "--cut-svg",
@@ -183,6 +200,10 @@ pub enum TaskSpec {
         /// Folder; next to the job file when missing.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         dir: Option<String>,
+        /// What to do with files that exist, for this run instead of the job's
+        /// `output.on_conflict` (spec `panels-domain` PD10).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        on_conflict: Option<FileConflict>,
     },
     /// Writes data exports.
     ExportData {
@@ -200,6 +221,15 @@ pub enum TaskSpec {
         /// Proof.
         proof: Proof,
         /// File.
+        file: String,
+    },
+    /// Writes the registration test sheet of a layout as one PDF (spec `engine-passer` 6).
+    ExportRegistrationTest {
+        /// Document.
+        doc: DocId,
+        /// Layout whose press and sheet size the test sheet takes.
+        layout: LayoutId,
+        /// The file.
         file: String,
     },
     /// Reads the data source of the job for variable data.
@@ -231,6 +261,7 @@ impl TaskSpec {
             | Self::Export { doc, .. }
             | Self::ExportData { doc, .. }
             | Self::ExportProof { doc, .. }
+            | Self::ExportRegistrationTest { doc, .. }
             | Self::OpenData { doc }
             | Self::PreviewSheet { doc, .. } => Some(*doc),
             Self::NewFromTemplate { .. } => None,
@@ -268,7 +299,10 @@ impl TaskSpec {
     pub fn is_export(&self) -> bool {
         matches!(
             self,
-            Self::Export { .. } | Self::ExportData { .. } | Self::ExportProof { .. }
+            Self::Export { .. }
+                | Self::ExportData { .. }
+                | Self::ExportProof { .. }
+                | Self::ExportRegistrationTest { .. }
         )
     }
 
@@ -283,6 +317,7 @@ impl TaskSpec {
             Self::Export { .. } => "export",
             Self::ExportData { .. } => "export_data",
             Self::ExportProof { .. } => "export_proof",
+            Self::ExportRegistrationTest { .. } => "export_registration_test",
             Self::OpenData { .. } => "open_data",
             Self::PreviewSheet { .. } => "preview_sheet",
         }
@@ -361,6 +396,8 @@ pub enum ExportKind {
     Proof(Proof),
     /// The PDF pages of one sheet, the sheet at this position (from 0) in output order.
     Sheet(u32),
+    /// The registration test sheet of a layout.
+    RegistrationTest(LayoutId),
 }
 
 /// An export for [`Workers::export`].
@@ -380,6 +417,9 @@ pub struct ExportJob {
     /// the command line program through its standard input, never into a file or an
     /// argument.
     pub passwords: BTreeMap<SourceId, Secret>,
+    /// What to do with files that exist, instead of the job's setting; [`ExportKind::Output`]
+    /// only.
+    pub on_conflict: Option<FileConflict>,
 }
 
 /// What an export wrote.
@@ -494,6 +534,14 @@ impl Workers for ProcessWorkers {
                 args.push(proof.flag().into());
             }
             ExportKind::Sheet(_) => args.push("impose".into()),
+            ExportKind::RegistrationTest(layout) => {
+                args.push("export-data".into());
+                args.extend([
+                    "--registration-test".into(),
+                    "--layout".into(),
+                    layout.to_string().into(),
+                ]);
+            }
         }
         args.push(job_file.into_os_string());
         let output = export.output.clone().or_else(|| {
@@ -525,6 +573,18 @@ impl Workers for ProcessWorkers {
                 (u64::from(position) + 1).to_string().into(),
                 "--on-conflict".into(),
                 "overwrite".into(),
+            ]);
+        }
+        if let (ExportKind::Output, Some(conflict)) = (&export.kind, export.on_conflict) {
+            args.extend([
+                "--on-conflict".into(),
+                match conflict {
+                    FileConflict::Overwrite => "overwrite",
+                    FileConflict::Number => "number",
+                    // Headless runs cannot ask; the program stops (spec `cli` 3).
+                    FileConflict::Ask => "fail",
+                }
+                .into(),
             ]);
         }
         if let Some(language) = export.language {

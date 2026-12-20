@@ -95,7 +95,7 @@ impl Changes {
     #[must_use]
     pub fn affects(&self, slice: &Slice) -> bool {
         match slice {
-            Slice::Job => !self.is_empty(),
+            Slice::Job | Slice::OutputFiles { .. } => !self.is_empty(),
             Slice::Meta => self.meta,
             Slice::Sources | Slice::Analysis { .. } => self.sources,
             Slice::Pages { .. } => !self.pages.is_empty() || self.page_order,

@@ -235,7 +235,9 @@ impl Workers for FakeWorkers {
             .unwrap_or_default();
         let files = match &export.kind {
             ExportKind::Output => vec![format!("{output}/bogen.pdf")],
-            ExportKind::Data(_) | ExportKind::Proof(_) => vec![output],
+            ExportKind::Data(_) | ExportKind::Proof(_) | ExportKind::RegistrationTest(_) => {
+                vec![output]
+            }
             ExportKind::Sheet(position) => vec![format!("{output}/sheet-{position}.pdf")],
         };
         Ok(Exported {
@@ -1936,6 +1938,7 @@ fn export() {
         doc,
         profile: None,
         dir: Some("/export/ausgabe".into()),
+        on_conflict: None,
     });
     rig.task(TaskSpec::ExportData {
         doc,

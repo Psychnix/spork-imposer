@@ -49,15 +49,15 @@ Diese Anfragen gehören zu `commands.md` 14 und tragen die Nummern `PD…`. PD1 
 |---|---|---|---|
 | PD1 (erledigt in M6b) | `set_property` Job `/overrides/<art>/<id>`, Wert = Asset ohne Art-Hülle (z. B. ein `FoldScheme`) oder `null`. Arten: `presses`, `papers`, `sheet_formats`, `fold_schemes`, `mark_defs`, `mark_sets`, `output_profiles` | Kopie eines Presets im Auftrag bearbeiten (4.4) | – |
 | PD2 | `fold_simulation { scheme, spine }` → `{ layout: FoldLayout, steps: [FoldStep] }`; bei Fehler `fold-invalid` mit `FoldError` | Planobogen, Animation, 3D (4, 5) | Zwischenstände je Falzschritt (5.2) |
-| PD3 | Ausschnitt `output_files { dir? }` → `[{ name, content, layout?, sheets, pages, exists }]` aus `output::plan_output` und `output::file_name`; `exists` nur mit `dir` | Dateiliste (11.3) | – |
+| PD3 (erledigt in M10a) | Ausschnitt `output_files { dir? }` → `[{ name, content, layout?, sheets, pages, exists }]` aus `output::plan_output` und `output::file_name`; `exists` nur mit `dir` | Dateiliste (11.3) | – |
 | PD4 | Aufgabe `check_records { doc }`. Ergebnis je Feld: kürzeste und längste Länge, leere und ungültige Werte. Je variabler Barcode-Marke: die Datensätze mit nicht kodierbarem Inhalt | Datensatzprüfung G07 (3.4) | Vorlagen je Datensatz auswerten |
 | PD5 | `locate_record { doc, layout, record }` → `{ sheet, side, slot, piece }` oder `none` | Datensatz-Navigator (3.4) | Datensatz → Nutzen |
-| PD6 | Aufgabe `export_registration_test { doc, layout, file }`; CLI `spork export-data <job> --registration-test --layout <id> -o <datei>` | Passer-Testbogen (13) | – (`registration::test_sheet` vorhanden) |
-| PD7 | `calibrate_registration { doc, layout, readings }` → `{ offset, residual }`; Fehler `too-few-readings`, `degenerate` | Korrektur berechnen (13) | – (`registration::calibrate` vorhanden) |
+| PD6 (erledigt in M10a) | Aufgabe `export_registration_test { doc, layout, file }`; CLI `spork export-data <job> --registration-test --layout <id> -o <datei>` | Passer-Testbogen (13) | – (`registration::test_sheet` vorhanden) |
+| PD7 (erledigt in M10a) | `calibrate_registration { doc, layout, readings }` → `{ offset, residual }`; Fehler `too-few-readings`, `degenerate` | Korrektur berechnen (13) | – (`registration::calibrate` vorhanden) |
 | PD8 | Ausschnitt `costs` → je Layout `SuggestFigures` und Kosten nach dem Kostenmodell, mit Kostengrundlage | Kosten (12) | Kennzahlen eines vorhandenen Layouts |
 | PD9 | `creep_details { doc, layout }` → je Sammeleinheit Tiefen, Blattdicke, Betrag je Tiefe, Verschiebung je Blatt. `creep_calibrate { doc, layout, measured }` → `{ factor }` | Bundzuwachs (7) | Tiefen ausgeben (`creep::calibrate` vorhanden) |
-| PD10 | `export` bekommt `on_conflict?`; gilt für diesen Lauf statt `job.output.on_conflict` | Rückfrage „fragen“ (11.4) | – |
-| PD11 | Einstellung `open_after_export` (Programmpfad oder leer) | „Nach Export öffnen mit“ (11.3) | – |
+| PD10 (erledigt in M10a) | `export` bekommt `on_conflict?`; gilt für diesen Lauf statt `job.output.on_conflict` | Rückfrage „fragen“ (11.4) | – |
+| PD11 (erledigt in M10a) | Einstellung `open_after_export` (Programmpfad oder leer) | „Nach Export öffnen mit“ (11.3) | – |
 | PD12 | `ExportSettings` um CIP3 PPF, Schnittdaten CSV, Schnittplan-PDF und XJDF-Paket erweitern; `spork impose` schreibt sie mit | alle Dateien aus einem Auftragsstand (U9) | Modell, CLI |
 | PD13 | Ausgabelage mit freiem Winkel (I06) | Ausgabelage (11.3) | Modell, Komposition |
 

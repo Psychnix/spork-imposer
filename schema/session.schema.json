@@ -3202,6 +3202,26 @@
         }
       ]
     },
+    "FileContent": {
+      "description": "What the pages of an output file show of their sheet sides (spec `vdp` 7).",
+      "oneOf": [
+        {
+          "const": "all",
+          "description": "Everything.",
+          "type": "string"
+        },
+        {
+          "const": "background",
+          "description": "Placements, marks that are the same on every piece, and cut lines. A page equal to the\npage before it in the same file is left out.",
+          "type": "string"
+        },
+        {
+          "const": "variable",
+          "description": "Only the marks that change from piece to piece.",
+          "type": "string"
+        }
+      ]
+    },
     "FileExport": {
       "additionalProperties": false,
       "description": "An export that only needs a file name.",
@@ -7363,6 +7383,55 @@
         }
       ]
     },
+    "OutputFile": {
+      "additionalProperties": false,
+      "description": "One output file of the job, as the slice `output_files` lists it (spec `session-rpc` 5).",
+      "properties": {
+        "content": {
+          "$ref": "#/$defs/FileContent",
+          "description": "What the pages show of their sheets; `background` and `variable` with separate\nvariable data."
+        },
+        "exists": {
+          "description": "A file of this name exists in the folder given; `false` without a folder.",
+          "type": "boolean"
+        },
+        "layout": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LayoutId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Layout of every sheet in the file, if they share one."
+        },
+        "name": {
+          "description": "File name, unique in the list, as the command line program would write it.",
+          "type": "string"
+        },
+        "pages": {
+          "description": "Pages in the file.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sheets": {
+          "description": "Sheets the file has pages of.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "content",
+        "sheets",
+        "pages",
+        "exists"
+      ],
+      "type": "object"
+    },
     "OutputIntentInfo": {
       "additionalProperties": false,
       "description": "An output intent of the document.",
@@ -9350,6 +9419,72 @@
       ],
       "type": "object"
     },
+    "RegistrationPoint": {
+      "description": "A measuring point of the test sheet, as named in the wire protocol.",
+      "oneOf": [
+        {
+          "const": "a",
+          "description": "Top left.",
+          "type": "string"
+        },
+        {
+          "const": "b",
+          "description": "Top right.",
+          "type": "string"
+        },
+        {
+          "const": "c",
+          "description": "Bottom right.",
+          "type": "string"
+        },
+        {
+          "const": "d",
+          "description": "Bottom left.",
+          "type": "string"
+        },
+        {
+          "const": "e",
+          "description": "Centre.",
+          "type": "string"
+        }
+      ]
+    },
+    "RegistrationReading": {
+      "additionalProperties": false,
+      "description": "What the operator read at one measuring point; a value not read is missing.",
+      "properties": {
+        "point": {
+          "$ref": "#/$defs/RegistrationPoint",
+          "description": "The point."
+        },
+        "x": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Length"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where the back's measuring line crosses the X scale; right is positive."
+        },
+        "y": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Length"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where the back's measuring line crosses the Y scale; up is positive."
+        }
+      },
+      "required": [
+        "point"
+      ],
+      "type": "object"
+    },
     "RegistrationStyle": {
       "description": "Shape of a registration mark.",
       "oneOf": [
@@ -10177,6 +10312,45 @@
           "type": "object"
         },
         {
+          "description": "Computes the correction of the back of a duplex layout from the readings taken on its\nprinted registration test sheet (spec 4.9). Changes nothing; applying the result is\na `set_property` of `/sheet/back_registration` on the layout. Errors: `no-press`,\n`no-sheet`, `test-sheet-too-small`, `too-few-readings`, `degenerate`.",
+          "properties": {
+            "method": {
+              "const": "calibrate_registration",
+              "type": "string"
+            },
+            "params": {
+              "properties": {
+                "doc": {
+                  "$ref": "#/$defs/DocId",
+                  "description": "Document."
+                },
+                "layout": {
+                  "$ref": "#/$defs/LayoutId",
+                  "description": "Layout the test sheet was printed for."
+                },
+                "readings": {
+                  "description": "What was read at the measuring points; points left out count as not read.",
+                  "items": {
+                    "$ref": "#/$defs/RegistrationReading"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "doc",
+                "layout",
+                "readings"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Returns the history.",
           "properties": {
             "method": {
@@ -10918,6 +11092,30 @@
             "kind",
             "revision",
             "issues"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The correction computed from the readings of a registration test sheet.",
+          "properties": {
+            "kind": {
+              "const": "registration",
+              "type": "string"
+            },
+            "offset": {
+              "$ref": "#/$defs/DuplexOffset",
+              "description": "The new correction of the back; it replaces the one printed on the test sheet."
+            },
+            "residual": {
+              "description": "Largest distance of a reading from the computed model, in millimetres.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "offset",
+            "residual"
           ],
           "type": "object"
         },
@@ -11763,6 +11961,13 @@
             }
           ],
           "description": "Language; `None` follows the system, else English."
+        },
+        "open_after_export": {
+          "description": "Program that opens the files after an export (path of the application); `None` or\nempty means the files are not opened (`panels-domain` PD11). The session only keeps\nthe value; the program that shows the files starts the application.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "pinned_commands": {
           "description": "Commands pinned in the command palette.",
@@ -12801,6 +13006,27 @@
         },
         {
           "additionalProperties": false,
+          "description": "The output files of the job as `spork impose` would write them (spec 5): name,\ncontent, layout, sheets and pages. It follows the job, so it is fetched again after\n`job_changed`.",
+          "properties": {
+            "dir": {
+              "description": "Folder to check for files of the same name (`exists`); not checked when missing.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "output_files",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "What the analysis found out about one source: page frames, formats, colours and fonts\n(spec 5). The source must have been analysed; the cache of the session holds the\nresult under the file's hash.",
           "properties": {
             "kind": {
@@ -13198,6 +13424,27 @@
             "items",
             "cursor",
             "dropped"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The output files.",
+          "properties": {
+            "files": {
+              "description": "The files in output order.",
+              "items": {
+                "$ref": "#/$defs/OutputFile"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "output_files",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "files"
           ],
           "type": "object"
         },
@@ -15029,6 +15276,17 @@
               "const": "export",
               "type": "string"
             },
+            "on_conflict": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/FileConflict"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "What to do with files that exist, for this run instead of the job's\n`output.on_conflict` (spec `panels-domain` PD10)."
+            },
             "profile": {
               "anyOf": [
                 {
@@ -15104,6 +15362,35 @@
             "kind",
             "doc",
             "proof",
+            "file"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Writes the registration test sheet of a layout as one PDF (spec `engine-passer` 6).",
+          "properties": {
+            "doc": {
+              "$ref": "#/$defs/DocId",
+              "description": "Document."
+            },
+            "file": {
+              "description": "The file.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "export_registration_test",
+              "type": "string"
+            },
+            "layout": {
+              "$ref": "#/$defs/LayoutId",
+              "description": "Layout whose press and sheet size the test sheet takes."
+            }
+          },
+          "required": [
+            "kind",
+            "doc",
+            "layout",
             "file"
           ],
           "type": "object"

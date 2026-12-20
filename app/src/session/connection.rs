@@ -599,6 +599,7 @@ mod tests {
             doc: DocId(1),
             profile: None,
             dir: None,
+            on_conflict: None,
         });
         fake.answer(id, Ok(Response::TaskStarted { task: TaskId(9) }));
         fake.event(Event::TaskProgress {
@@ -621,6 +622,7 @@ mod tests {
             doc: DocId(1),
             profile: None,
             dir: None,
+            on_conflict: None,
         };
         let heard = Arc::new(Mutex::new(Vec::new()));
         let (taken, refused) = (heard.clone(), heard.clone());

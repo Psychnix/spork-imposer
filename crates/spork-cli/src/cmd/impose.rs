@@ -10,7 +10,7 @@ use spork_model::output::FileConflict;
 use crate::common::{Ctx, Failure, Outcome, count_line, dedup_issues, has_errors};
 use crate::exports::{
     ExportFlags, ExportRun, ExportSelection, job_exports_enabled, write_job_exports,
-    write_selected_exports,
+    write_registration_test, write_selected_exports,
 };
 use crate::run::{Inputs, Planned, Prepared, plan, prepare};
 use crate::write::{Conflict, Written, streams, write_pdfs};
@@ -270,6 +270,31 @@ pub fn run_export_data(ctx: &Ctx, args: &ExportDataArgs) -> Result<Outcome, Fail
     );
     if has_errors(&issues) {
         return Err(Failure::check(issues));
+    }
+    if let Some(layout) = selection.registration {
+        let sources = prepared.metas();
+        let exported = write_registration_test(
+            &ExportRun {
+                ctx,
+                prepared: &prepared,
+                job: &prepared.job,
+                imposed: &imposed,
+                library: &prepared.job.overrides,
+                pdfs: &[],
+                sources: &sources,
+            },
+            &planned.plan.outlines(),
+            layout,
+            &selection,
+        )?;
+        let mut outcome = Outcome {
+            stats: Some(planned.plan.stats()),
+            files: exported.files,
+            ..Outcome::default()
+        };
+        outcome.issues = dedup_issues(issues.into_iter().chain(exported.issues));
+        describe(&mut outcome, &Written::default());
+        return Ok(outcome);
     }
     // The PDFs only for the package that holds them: alone in a temporary folder, with other
     // exports into their folder.

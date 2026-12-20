@@ -12,7 +12,7 @@ use spork_model::analysis::{PreflightReport, SourceMeta};
 use spork_model::imposed::{CutPlan, GangPlan, SigInfo, SpineInfo};
 use spork_model::job::JobMeta;
 use spork_model::job::SourceStatus;
-use spork_model::layout::{Layout, SlotKey};
+use spork_model::layout::{DuplexOffset, Layout, SlotKey};
 use spork_model::library::TemplateParameter;
 use spork_model::{
     Asset, AssetId, AssetKind, AssetRef, ImposedSheet, Issue, JobId, JobStats, LayoutId,
@@ -199,6 +199,18 @@ pub enum Request {
         /// Pages.
         pages: Vec<PageId>,
     },
+    /// Computes the correction of the back of a duplex layout from the readings taken on its
+    /// printed registration test sheet (spec 4.9). Changes nothing; applying the result is
+    /// a `set_property` of `/sheet/back_registration` on the layout. Errors: `no-press`,
+    /// `no-sheet`, `test-sheet-too-small`, `too-few-readings`, `degenerate`.
+    CalibrateRegistration {
+        /// Document.
+        doc: DocId,
+        /// Layout the test sheet was printed for.
+        layout: LayoutId,
+        /// What was read at the measuring points; points left out count as not read.
+        readings: Vec<crate::RegistrationReading>,
+    },
     /// Returns the history.
     GetHistory {
         /// Document.
@@ -374,6 +386,14 @@ pub enum Slice {
     GangPlans,
     /// The history.
     History,
+    /// The output files of the job as `spork impose` would write them (spec 5): name,
+    /// content, layout, sheets and pages. It follows the job, so it is fetched again after
+    /// `job_changed`.
+    OutputFiles {
+        /// Folder to check for files of the same name (`exists`); not checked when missing.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dir: Option<String>,
+    },
     /// What the analysis found out about one source: page frames, formats, colours and fonts
     /// (spec 5). The source must have been analysed; the cache of the session holds the
     /// result under the file's hash.
@@ -517,6 +537,11 @@ pub enum SliceData {
         /// Steps dropped because of the limits.
         dropped: usize,
     },
+    /// The output files.
+    OutputFiles {
+        /// The files in output order.
+        files: Vec<crate::OutputFile>,
+    },
     /// The analysis of a source.
     Analysis {
         /// Source.
@@ -617,6 +642,13 @@ pub enum Response {
         revision: u64,
         /// Findings.
         issues: Vec<Issue>,
+    },
+    /// The correction computed from the readings of a registration test sheet.
+    Registration {
+        /// The new correction of the back; it replaces the one printed on the test sheet.
+        offset: DuplexOffset,
+        /// Largest distance of a reading from the computed model, in millimetres.
+        residual: f64,
     },
     /// Where the pages asked for are placed, in the order asked for.
     PageLocations {

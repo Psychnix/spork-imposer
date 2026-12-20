@@ -685,6 +685,15 @@ impl Session {
                 self.check_revision(doc, if_revision)?;
                 self.split_layout_by_size(doc, layout)?
             }
+            Request::CalibrateRegistration {
+                doc,
+                layout,
+                readings,
+            } => {
+                let sheet = self.registration_sheet(doc, layout, ["Front", "Back"])?;
+                let (offset, residual) = crate::calibrate_readings(&sheet, &readings)?;
+                Response::Registration { offset, residual }
+            }
             Request::LocatePages { doc, pages } => {
                 let revision = self.document(doc)?.revision();
                 self.ensure(doc);
@@ -713,6 +722,9 @@ impl Session {
                     self.imposed_slice(doc, &slice)?
                 } else if let Slice::Records { start, count } = slice {
                     self.records_slice(doc, start, count)?
+                } else if let Slice::OutputFiles { dir } = &slice {
+                    self.ensure(doc);
+                    self.output_files_slice(doc, dir.as_deref())?
                 } else if let Slice::Analysis { source } = slice {
                     self.analysis_slice(doc, source)?
                 } else if slice == Slice::History {
@@ -1022,7 +1034,12 @@ impl Session {
                     Ok(TaskResult::Suggested(Box::new(suggestions)))
                 })
             }
-            TaskSpec::Export { doc, profile, dir } => {
+            TaskSpec::Export {
+                doc,
+                profile,
+                dir,
+                on_conflict,
+            } => {
                 let mut job = self.frozen_job(*doc)?;
                 if let Some(id) = profile {
                     let reference = AssetRef::new(AssetKind::OutputProfile, id.clone());
@@ -1033,7 +1050,8 @@ impl Session {
                     job.output.profile = Some(id.clone());
                     job.exports = found.exports.clone();
                 }
-                let export = self.export_job(*doc, ExportKind::Output, dir.as_deref())?;
+                let mut export = self.export_job(*doc, ExportKind::Output, dir.as_deref())?;
+                export.on_conflict = *on_conflict;
                 export_work(self.workers()?, job, export)
             }
             TaskSpec::ExportData { doc, formats, dir } => {
@@ -1046,6 +1064,18 @@ impl Session {
                 let job = self.frozen_job(*doc)?;
                 let export =
                     self.export_job(*doc, ExportKind::Proof(*proof), Some(file.as_str()))?;
+                export_work(self.workers()?, job, export)
+            }
+            TaskSpec::ExportRegistrationTest { doc, layout, file } => {
+                // The same checks the command line program makes, so that the caller sees
+                // `no-press`, `no-sheet` and `test-sheet-too-small` at once.
+                self.registration_sheet(*doc, *layout, ["", ""])?;
+                let job = self.frozen_job(*doc)?;
+                let export = self.export_job(
+                    *doc,
+                    ExportKind::RegistrationTest(*layout),
+                    Some(file.as_str()),
+                )?;
                 export_work(self.workers()?, job, export)
             }
             TaskSpec::PreviewSheet { doc, layout, sheet } => {
@@ -1180,6 +1210,7 @@ impl Session {
             context: (self.context)(),
             language: self.settings.get().language,
             passwords,
+            on_conflict: None,
         })
     }
 
@@ -1817,6 +1848,52 @@ impl Session {
             engine.outdated = true;
         }
         self.events.push(Event::LibraryChanged { kinds, templates });
+    }
+
+    /// The registration test sheet of `layout` as the job's output would print it.
+    fn registration_sheet(
+        &mut self,
+        doc: DocId,
+        layout: LayoutId,
+        titles: [&str; 2],
+    ) -> Result<crate::RegistrationSheet, SessionError> {
+        self.ensure(doc);
+        let job = Arc::clone(self.document(doc)?.job());
+        let embedded = prepare(&job, &self.library, &mut self.analyses).embedded;
+        let outlines = self
+            .engines
+            .get(&doc)
+            .and_then(|e| e.computed.as_ref())
+            .ok_or(SessionError::NoSuchDocument(doc))?
+            .plan
+            .outlines();
+        Ok(crate::registration_sheet(
+            &embedded, layout, &outlines, titles,
+        )?)
+    }
+
+    /// The slice `output_files`: the files the job would write, named as the command line
+    /// program names them.
+    fn output_files_slice(
+        &mut self,
+        doc: DocId,
+        dir: Option<&str>,
+    ) -> Result<SliceData, SessionError> {
+        let job = Arc::clone(self.document(doc)?.job());
+        let embedded = prepare(&job, &self.library, &mut self.analyses).embedded;
+        let engine = self
+            .engines
+            .get(&doc)
+            .ok_or(SessionError::NoSuchDocument(doc))?;
+        let outlines = engine
+            .computed
+            .as_ref()
+            .ok_or(SessionError::NoSuchDocument(doc))?
+            .plan
+            .outlines();
+        Ok(SliceData::OutputFiles {
+            files: crate::output_files(&embedded, &engine.context, &outlines, dir.map(Path::new)),
+        })
     }
 
     /// A slice from the engine result; the result must be current.

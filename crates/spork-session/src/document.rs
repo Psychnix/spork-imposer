@@ -125,6 +125,9 @@ pub enum SessionError {
     /// Saving into or deleting from the library failed.
     #[error(transparent)]
     Library(#[from] SaveError),
+    /// The registration test sheet or its calibration is impossible.
+    #[error(transparent)]
+    Registration(#[from] crate::registration::RegistrationError),
     /// Reading or writing failed.
     #[error("{}: {source}", path.display())]
     Io {
@@ -161,6 +164,7 @@ impl SessionError {
             SessionError::NoSuchTask(_) => "no-such-task",
             SessionError::NoWorkers => "no-workers",
             SessionError::NoData => "no-data",
+            SessionError::Registration(e) => e.code(),
             SessionError::Template(_) => "template-failed",
             SessionError::NoSuchAsset(_) | SessionError::Library(SaveError::NotInLayer { .. }) => {
                 "no-such-asset"

@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use spork_engine::output::{PlannedFile, file_name, plan_output, press_output};
+use spork_engine::output::{PlannedFile, plan_output, press_output};
 use spork_model::compose::{ComposeFile, ComposeRequest, ComposeSource};
 use spork_model::output::{CutDataFormat, FileConflict, SheetOrder, SplitMode};
 use spork_model::{ImposedJob, Issue};
@@ -58,52 +58,18 @@ impl Conflict {
     }
 }
 
-/// The product of the file name templates of a planned output.
+/// The product of the file name templates of a planned output, repeated names numbered
+/// (the same function names the files of the slice `output_files`).
 #[must_use]
 pub fn names(ctx: &Ctx, prepared: &Prepared, files: &[PlannedFile]) -> Vec<String> {
-    let names: Vec<String> = files
-        .iter()
-        .map(|f| {
-            file_name(
-                &prepared.job.output.file_name,
-                &f.key,
-                &prepared.job,
-                &ctx.context,
-            )
-        })
-        .collect();
-    unique(names)
-}
-
-/// Gives repeated names `-2`, `-3` … before the extension.
-fn unique(names: Vec<String>) -> Vec<String> {
-    let mut seen = BTreeSet::new();
-    names
-        .into_iter()
-        .map(|name| {
-            let mut candidate = name.clone();
-            let mut n = 2;
-            while !seen.insert(candidate.clone()) {
-                candidate = numbered(&name, n);
-                n += 1;
-            }
-            candidate
-        })
-        .collect()
-}
-
-fn numbered(name: &str, n: u32) -> String {
-    match name.rfind('.').filter(|&dot| dot > 0) {
-        Some(dot) => format!("{}-{n}{}", &name[..dot], &name[dot..]),
-        None => format!("{name}-{n}"),
-    }
+    spork_session::file_names(&prepared.job, &ctx.context, files)
 }
 
 fn numbered_path(path: &Path, n: u32) -> PathBuf {
     let name = path
         .file_name()
         .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-    path.with_file_name(numbered(&name, n))
+    path.with_file_name(spork_session::numbered_name(&name, n))
 }
 
 /// The paths of the output files: `-o` is the file itself when exactly one file results and
@@ -239,9 +205,7 @@ pub fn request(
 /// Plans the output files of the job.
 #[must_use]
 pub fn plan_files(prepared: &Prepared, planned: &Planned) -> Vec<PlannedFile> {
-    plan_output(&planned.plan.outlines(), &prepared.job.output, &|s| {
-        press_output(&prepared.job, &prepared.job.overrides, s.id.layout)
-    })
+    spork_session::plan_files(&prepared.job, &planned.plan.outlines())
 }
 
 /// The file of the preview of one sheet: one file with the front and then the back, whatever
@@ -395,38 +359,6 @@ pub fn compose_failure(error: ComposeError) -> Failure {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn repeated_names_get_numbers_before_the_extension() {
-        let names = unique(vec![
-            "a.pdf".into(),
-            "b.pdf".into(),
-            "a.pdf".into(),
-            "a.pdf".into(),
-            "noext".into(),
-            "noext".into(),
-            ".hidden".into(),
-            ".hidden".into(),
-        ]);
-        assert_eq!(
-            names,
-            [
-                "a.pdf",
-                "b.pdf",
-                "a-2.pdf",
-                "a-3.pdf",
-                "noext",
-                "noext-2",
-                ".hidden",
-                ".hidden-2"
-            ]
-        );
-        // A numbered name that is taken already moves on.
-        assert_eq!(
-            unique(vec!["a-2.pdf".into(), "a.pdf".into(), "a.pdf".into()]),
-            ["a-2.pdf", "a.pdf", "a-3.pdf"]
-        );
-    }
 
     #[test]
     fn existing_files_follow_the_conflict_setting() {

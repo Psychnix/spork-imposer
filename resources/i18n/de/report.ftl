@@ -10,6 +10,11 @@ proof-side-back = Rückseite
 proof-scheme-title = Ausschießmuster { $job }
 proof-dummy-title = Falzdummy { $job }
 
+## Registration test sheet
+
+registration-title-front = Passer-Testbogen · Vorderseite
+registration-title-back = Passer-Testbogen · Rückseite
+
 ## Auftragsbericht: Seitenfuß und Titel
 
 report-title = Auftragsbericht
