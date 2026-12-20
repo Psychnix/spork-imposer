@@ -533,17 +533,25 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks) ->
         viewport.pan_by(dx, dy);
     }
     if let Some(command) = canvas.pending_zoom.take() {
-        let mut selected = selection_in_world(
-            canvas,
-            active,
-            &arrangement,
-            &selected_slots(env.view, &loaded),
-        );
-        let marks = match command {
-            Zoom::Mark(id) => vec![id],
-            _ => selected_marks(env.view, &loaded),
+        // The zoom to a mark takes that mark alone: slots still selected beside it (the new
+        // selection reaches the window later) would widen the view or end its wait.
+        let selected = match command {
+            Zoom::Mark(id) => marks_in_world(loaded.sheet, &arrangement, &[id]),
+            _ => {
+                let mut selected = selection_in_world(
+                    canvas,
+                    active,
+                    &arrangement,
+                    &selected_slots(env.view, &loaded),
+                );
+                selected.extend(marks_in_world(
+                    loaded.sheet,
+                    &arrangement,
+                    &selected_marks(env.view, &loaded),
+                ));
+                selected
+            }
         };
-        selected.extend(marks_in_world(loaded.sheet, &arrangement, &marks));
         let waits = match command {
             Zoom::Mark(id) => selected.is_empty() && placed_on(loaded.sheet, id),
             _ => false,

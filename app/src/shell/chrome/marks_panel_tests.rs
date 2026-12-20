@@ -1147,3 +1147,63 @@ fn detaching_a_mark_the_canvas_selected_waits_for_its_library_definition() {
         "{requests:?}"
     );
 }
+
+#[test]
+fn show_in_canvas_zooms_to_the_mark_alone_when_slots_are_selected_with_it() {
+    let (mut h, probe) = on_marks(recording_with_layout("marks-custom"));
+    let layout = layout_of(&h);
+    let zoom_of = |h: &Harness<'static, Shell>| {
+        h.state()
+            .canvases
+            .get(&(None, DocId(1)))
+            .and_then(|c| c.viewport)
+            .expect("a viewport")
+            .zoom
+    };
+    let (id, sheet) = {
+        let state = h.state().connection.state();
+        let view = state.view(DocId(1)).cloned().unwrap_or_default();
+        let store = state.store_of(DocId(1)).expect("a store");
+        let Some(SliceData::Sheet { sheet, .. }) = store
+            .get(&Slice::Sheet {
+                layout,
+                index: view.active_sheet,
+            })
+            .and_then(|e| e.data.as_ref())
+        else {
+            panic!("no sheet");
+        };
+        let id = [mark(700), mark(701), mark(703), mark(704)]
+            .into_iter()
+            .find(|id| model::first_placement(sheet, *id).is_some())
+            .expect("a placed mark");
+        (id, view.active_sheet)
+    };
+    let ctx = h.ctx.clone();
+    // The zoom to the mark alone.
+    select(&mut h, &probe, vec![SelectionItem::Mark { layout, id }]);
+    h.state_mut()
+        .run(&ctx, &Invocation::new("panel.marks.show_in_canvas"));
+    h.run_steps(8);
+    let alone = zoom_of(&h);
+    h.state_mut().run(&ctx, &Invocation::new("view.zoom_fit"));
+    h.run_steps(4);
+    // Slots selected beside it: the replacement of the selection has not come back yet.
+    let mut items: Vec<SelectionItem> = (0..4)
+        .map(|index| SelectionItem::Slot {
+            layout,
+            sheet,
+            slot: spork_model::layout::SlotKey {
+                side: spork_geom::Side::Front,
+                index,
+            },
+        })
+        .collect();
+    items.push(SelectionItem::Mark { layout, id });
+    select(&mut h, &probe, items);
+    h.state_mut()
+        .run(&ctx, &Invocation::new("panel.marks.show_in_canvas"));
+    h.run_steps(8);
+    let zoomed = zoom_of(&h);
+    assert!((zoomed - alone).abs() < 1e-9, "{zoomed} is not {alone}");
+}
