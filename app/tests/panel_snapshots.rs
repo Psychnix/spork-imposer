@@ -47,8 +47,8 @@ const PANELS: [(&str, &str, PanelId); 11] = [
     ("impose", "sheet_strip", PanelId::SheetStrip),
 ];
 
-fn shell(light: bool) -> Shell {
-    let rec = recording("booklet-saddle-16", &[booklet_document()]);
+fn shell_of(name: &str, light: bool) -> Shell {
+    let rec = recording(name, &[booklet_document()]);
     let mut connection = Connection::new(Box::new(MockSession::new(rec)), Instant::now());
     connection.bootstrap();
     // The answer to `GetSettings` is still on its way and would replace the look chosen here.
@@ -61,6 +61,10 @@ fn shell(light: bool) -> Shell {
 }
 
 fn harness(light: bool) -> Harness<'static, Shell> {
+    harness_of("booklet-saddle-16", light)
+}
+
+fn harness_of(name: &str, light: bool) -> Harness<'static, Shell> {
     let mut h = Harness::builder()
         .with_size(Vec2::new(1440.0, 900.0))
         .with_pixels_per_point(1.0)
@@ -72,7 +76,7 @@ fn harness(light: bool) -> Harness<'static, Shell> {
         .with_context_setup(design::fonts::install)
         .build_ui_state(
             |ui, shell: &mut Shell| shell.ui(ui, &mut |_, _| {}),
-            shell(light),
+            shell_of(name, light),
         );
     h.run_steps(12);
     h
@@ -120,4 +124,30 @@ fn the_core_panels_in_the_dark_look() {
 #[test]
 fn the_core_panels_in_the_light_look() {
     all(true);
+}
+
+/// The marks panel (`panels-domain.md` 2.8, snapshot `marks_list`): a layout with a mark set,
+/// marks above and below the content, a library mark with a change and a mark that is off, in
+/// the dark look, in German.
+#[test]
+fn marks_list() {
+    let mut h = harness_of("marks-custom", false);
+    run(&mut h, "window.workspace", json!({ "id": "impose" }));
+    run(&mut h, "window.panel", json!({ "panel": "marks" }));
+    let rect = {
+        let layout = h
+            .state()
+            .workspaces()
+            .get("impose")
+            .expect("a standard workspace");
+        dock::leaves(layout)
+            .into_iter()
+            .find(|leaf| leaf.panel == PanelId::Marks)
+            .expect("the marks panel is in front")
+            .rect
+    };
+    if let Err(reason) = common::snapshot_part(&mut h, "panel-marks-list-dark-de", false, rect) {
+        assert!(!require(), "no renderer for the image snapshot: {reason}");
+        println!("SKIPPED: {reason}");
+    }
 }

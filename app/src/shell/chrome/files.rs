@@ -333,6 +333,43 @@ impl Shell {
         self.ask_dialog(ctx, ask);
     }
 
+    /// `marks.add.image` and `marks.add.pdf`: the system dialog for the file of the mark; a
+    /// cancelled dialog adds nothing (`panels-domain.md` 2.4.1).
+    pub(super) fn pick_mark_file(&mut self, ctx: &Context, art: spork_session::defaults::FileArt) {
+        if self.busy_with_files() {
+            return;
+        }
+        let Some(doc) = self.active else {
+            return;
+        };
+        let Some(layout) = self
+            .connection
+            .state()
+            .view(doc)
+            .and_then(|view| view.active_layout)
+        else {
+            return;
+        };
+        let (kind, title) = match art {
+            spork_session::defaults::FileArt::Image => (
+                crate::shell::files::Kind::MarkImage,
+                "ui-file-dialog-mark-image",
+            ),
+            spork_session::defaults::FileArt::Pdf => (
+                crate::shell::files::Kind::MarkPdf,
+                "ui-file-dialog-mark-pdf",
+            ),
+        };
+        let ask = Ask {
+            purpose: Purpose::MarkFile { doc, layout, art },
+            kind,
+            title: self.texts.get(title),
+            dir: self.start_dir(Some(doc)),
+            name: None,
+        };
+        self.ask_dialog(ctx, ask);
+    }
+
     /// `file.open` and `file.open_recent`.
     pub(super) fn open_job(&mut self, ctx: &Context, path: Option<String>) {
         if self.busy_with_files() {
@@ -797,9 +834,23 @@ impl Shell {
                     None => self.new_document(files),
                 }
             }
+            (Purpose::MarkFile { doc, layout, art }, Some(path)) => {
+                // The document may have been closed while the dialog was open.
+                if self.tab_order.contains(&doc) {
+                    let def = spork_session::defaults::file_mark(art, &path.to_string_lossy());
+                    let requests = crate::panels::marks::model::add(doc, layout, vec![def]);
+                    self.send_requests(requests);
+                }
+            }
             // A cancelled dialog ends what asked for it.
             (Purpose::SaveAs(_), None) => self.abort_flow(),
-            (Purpose::Open | Purpose::Export(_) | Purpose::AddSources(_), None) => {}
+            (
+                Purpose::Open
+                | Purpose::Export(_)
+                | Purpose::AddSources(_)
+                | Purpose::MarkFile { .. },
+                None,
+            ) => {}
         }
     }
 

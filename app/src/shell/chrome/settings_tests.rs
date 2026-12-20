@@ -240,7 +240,7 @@ impl Probe {
                     layer: LibraryLayer::Builtin,
                 })
                 .ok_or_else(|| spork_session::RpcError {
-                    code: "no_such_asset".into(),
+                    code: "no-such-asset".into(),
                     message: reference.id.to_string(),
                     holder: None,
                 });
@@ -444,7 +444,11 @@ impl SessionClient for Tap {
                 if !recorded
                     && matches!(
                         reference.kind,
-                        AssetKind::Press | AssetKind::Paper | AssetKind::OutputProfile
+                        AssetKind::Press
+                            | AssetKind::Paper
+                            | AssetKind::OutputProfile
+                            | AssetKind::MarkDef
+                            | AssetKind::MarkSet
                     ) =>
             {
                 let id = self.id();
@@ -456,7 +460,7 @@ impl SessionClient for Tap {
                         layer: LibraryLayer::Builtin,
                     })
                     .ok_or_else(|| spork_session::RpcError {
-                        code: "no_such_asset".into(),
+                        code: "no-such-asset".into(),
                         message: "not in the library".into(),
                         holder: None,
                     });

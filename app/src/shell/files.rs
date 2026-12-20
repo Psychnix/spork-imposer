@@ -36,6 +36,15 @@ pub enum Purpose {
     /// A PDF or an image added to a document, or, with no document, to a new one (the quick
     /// start).
     AddSources(Option<DocId>),
+    /// The image or PDF of a mark of the layout of a document.
+    MarkFile {
+        /// The document.
+        doc: DocId,
+        /// The layout the mark goes to.
+        layout: spork_model::LayoutId,
+        /// Image or PDF.
+        art: spork_session::defaults::FileArt,
+    },
 }
 
 /// The kind of dialog.
@@ -49,6 +58,10 @@ pub enum Kind {
     Folder,
     /// Choose a PDF or an image to read.
     Source,
+    /// Choose an image for a mark.
+    MarkImage,
+    /// Choose a PDF for a mark.
+    MarkPdf,
 }
 
 /// A question to the system dialog.
@@ -157,11 +170,19 @@ fn start(ask: Ask) -> Pending {
             &["pdf", "jpg", "jpeg", "png", "tif", "tiff"],
         );
     }
+    if ask.kind == Kind::MarkImage {
+        dialog = dialog.add_filter("JPEG, PNG, TIFF", &["jpg", "jpeg", "png", "tif", "tiff"]);
+    }
+    if ask.kind == Kind::MarkPdf {
+        dialog = dialog.add_filter("PDF", &["pdf"]);
+    }
     if let Some(name) = ask.name {
         dialog = dialog.set_file_name(name);
     }
     let picked: Pin<Box<dyn Future<Output = Option<rfd::FileHandle>> + Send>> = match ask.kind {
-        Kind::OpenJob | Kind::Source => Box::pin(dialog.pick_file()),
+        Kind::OpenJob | Kind::Source | Kind::MarkImage | Kind::MarkPdf => {
+            Box::pin(dialog.pick_file())
+        }
         Kind::SaveJob => Box::pin(dialog.save_file()),
         Kind::Folder => Box::pin(dialog.pick_folder()),
     };

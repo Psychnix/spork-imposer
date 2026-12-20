@@ -144,6 +144,14 @@ pub fn show_gallery(ctx: &egui::Context, apply: bool) {
     gallery::set_mode(ctx, apply);
 }
 
+/// Shows the list of one kind of assets the next time the panel is drawn (`marks.library`).
+pub fn show_kind(ctx: &egui::Context, kind: AssetKind) {
+    let mut local: Local = ctx.data(|d| d.get_temp(local_id())).unwrap_or_default();
+    local.page = Page::Assets;
+    local.tab = kind;
+    ctx.data_mut(|d| d.insert_temp(local_id(), local));
+}
+
 /// Shows the page "Vorlage speichern" for `doc` the next time the panel is drawn
 /// (`file.save_as_template`).
 pub fn show_save_page(ctx: &egui::Context, doc: DocId) {

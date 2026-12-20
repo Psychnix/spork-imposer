@@ -51,6 +51,7 @@ pub fn recording(name: &str, docs: &[Value]) -> Recording {
         events: Vec::new(),
     });
     add_press_list(&mut rec);
+    add_mark_assets(&mut rec);
     add_from_library(&mut rec, &Request::ListTemplates);
     rec
 }
@@ -92,6 +93,50 @@ fn add_press_list(rec: &mut Recording) {
         .find(|e| e.request == presses)
         .expect("the library recording lists the presses");
     rec.exchanges.push(exchange);
+}
+
+/// The marks and mark sets of the built-in library as `get_asset` answers: what the marks panel
+/// asks for to show the marks of a layout.
+fn add_mark_assets(rec: &mut Recording) {
+    let library = spork_library::Library::builtin();
+    // The list of mark sets the head row of the marks panel offers, as the session gives it.
+    let sets = Request::ListAssets {
+        kind: AssetKind::MarkSet,
+        query: None,
+        layer: None,
+    };
+    if !rec.exchanges.iter().any(|e| e.request == sets) {
+        let mut session = spork_session::Session::new(
+            std::sync::Arc::new(spork_library::Library::builtin()),
+            spork_session::Identity::default(),
+        );
+        rec.exchanges.push(Exchange {
+            result: Ok(session
+                .handle(sets.clone())
+                .expect("the built-in mark sets")),
+            request: sets,
+            events: Vec::new(),
+        });
+    }
+    for kind in [AssetKind::MarkDef, AssetKind::MarkSet] {
+        for found in library.list(kind) {
+            let id = match found.doc {
+                spork_model::Asset::MarkDef(def) => def.id.clone(),
+                spork_model::Asset::MarkSet(set) => set.id.clone(),
+                _ => continue,
+            };
+            rec.exchanges.push(Exchange {
+                request: Request::GetAsset {
+                    reference: spork_model::AssetRef { kind, id },
+                },
+                result: Ok(Response::Asset {
+                    asset: Box::new(found.doc.clone()),
+                    layer: spork_session::LibraryLayer::Builtin,
+                }),
+                events: Vec::new(),
+            });
+        }
+    }
 }
 
 /// The first layout of the job slice of document 1, answered as the `layout` slice.

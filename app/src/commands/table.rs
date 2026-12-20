@@ -620,6 +620,67 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     )
     .edits(),
     cmd("marks.library", Marks, &[], &[Condition::Always]),
+    // The actions of the panel "Marken" (`panels-domain.md` 2.4.3): in the palette, in no menu.
+    cmd(
+        "panel.marks.move_up",
+        Marks,
+        &[],
+        &[Condition::Sel(Kind::Mark)],
+    )
+    .edits()
+    .hidden(),
+    cmd(
+        "panel.marks.move_down",
+        Marks,
+        &[],
+        &[Condition::Sel(Kind::Mark)],
+    )
+    .edits()
+    .hidden(),
+    cmd(
+        "panel.marks.detach",
+        Marks,
+        &[],
+        &[Condition::Sel(Kind::Mark)],
+    )
+    .edits()
+    .hidden(),
+    cmd(
+        "panel.marks.save_to_library",
+        Marks,
+        &[],
+        &[Condition::Sel(Kind::Mark)],
+    )
+    .hidden(),
+    cmd(
+        "panel.marks.show_in_canvas",
+        Marks,
+        &[],
+        &[Condition::Sel(Kind::Mark)],
+    )
+    .hidden(),
+    cmd(
+        "panel.marks.duplicate",
+        Marks,
+        &[],
+        &[Condition::Sel(Kind::Mark)],
+    )
+    .edits()
+    .hidden(),
+    cmd(
+        "panel.marks.delete",
+        Marks,
+        &[],
+        &[Condition::Sel(Kind::Mark)],
+    )
+    .edits()
+    .hidden(),
+    cmd("panel.marks.unpack_set", Marks, &[], &[Condition::Layout])
+        .edits()
+        .hidden(),
+    cmd("panel.marks.remove_set", Marks, &[], &[Condition::Layout])
+        .edits()
+        .hidden(),
     cmd("view.zoom_in", View, &["Mod+Plus"], &[Condition::Doc]),
     cmd("view.zoom_out", View, &["Mod+Minus"], &[Condition::Doc]),
     cmd("view.zoom_fit", View, &["Mod+0"], &[Condition::Doc]),

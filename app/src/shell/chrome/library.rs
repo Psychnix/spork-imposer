@@ -4,7 +4,7 @@
 //! for the details, the editor and the application; saving a copy or an edit; deleting. A save or
 //! a delete that went through is told in a toast, and the lists are asked for again.
 
-use spork_model::Asset;
+use spork_model::{Asset, AssetKind};
 use spork_session::{Request, Response};
 
 use super::{LibraryOp, Shell};
@@ -28,8 +28,14 @@ impl Shell {
                             }
                             Ok(_) => state.set_asset(key, None),
                             Err(error) => {
+                                // A mark or mark set that is gone is shown in the marks list
+                                // itself, not as a message.
+                                let quiet = error.code == "no-such-asset"
+                                    && matches!(key.kind, AssetKind::MarkDef | AssetKind::MarkSet);
                                 state.set_asset(key, None);
-                                state.report(error);
+                                if !quiet {
+                                    state.report(error);
+                                }
                             }
                         },
                     );

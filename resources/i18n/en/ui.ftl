@@ -251,3 +251,7 @@ ui-file-open-issues = "{ $name }" was opened. The structural check names { $coun
 ui-file-save-issues = Saved. The checks still name { $count } open issues.
 ui-file-export-changed = The job changed while it was checked. Export again.
 ui-file-export-errors = Export stopped: the checks name { $count } errors. Fix them first.
+
+# File dialogs for marks
+ui-file-dialog-mark-image = Choose the image for the mark
+ui-file-dialog-mark-pdf = Choose the PDF for the mark
