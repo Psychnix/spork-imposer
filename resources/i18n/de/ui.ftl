@@ -255,3 +255,5 @@ ui-file-export-errors = Export gestoppt: Die Prüfungen nennen { $count } Fehler
 # Dateidialoge für Marken
 ui-file-dialog-mark-image = Bild für die Marke wählen
 ui-file-dialog-mark-pdf = PDF für die Marke wählen
+ui-file-dialog-data = Datenquelle wählen
+ui-not-available = Nicht verfügbar in dieser Version.

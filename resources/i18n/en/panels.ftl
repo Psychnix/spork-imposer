@@ -656,3 +656,75 @@ panel-marks-form-bad-id = The identifier may only contain letters, digits, dot, 
 panel-marks-form-no-name = Please enter a name.
 panel-marks-form-loading = The library is still loading. Please try again in a moment.
 panel-marks-unpack-with = Also unpacks the following mark sets so that the output stays the same: { $sets }
+
+# Variable data (docs/specs/ui/panels-domain.md 3)
+panel-variable-data-loading = Loading variable data …
+panel-variable-data-tabs = Variable data tabs
+panel-variable-data-tab-source = Data source
+panel-variable-data-tab-fields = Fields
+panel-variable-data-tab-records = Records
+panel-variable-data-tab-check = Check
+panel-variable-data-no-source = No data source.
+panel-variable-data-choose-source = Choose data source…
+panel-variable-data-choose-file = Choose file…
+panel-variable-data-not-opened = Data source not open
+panel-variable-data-open = Open
+panel-variable-data-reload = Read again
+panel-variable-data-remove = Remove
+panel-variable-data-error = Error: { $text }
+panel-variable-data-table-loading = Loading the records …
+panel-variable-data-no-records = The data source has no records.
+panel-variable-data-no-fields = The data source has no fields.
+panel-variable-data-section-file = File
+panel-variable-data-section-format = Format
+panel-variable-data-section-selection = Selection
+panel-variable-data-section-binding = Binding
+panel-variable-data-path-tooltip = Path: { $path }
+panel-variable-data-status-open =
+    open · { $records ->
+        [one] 1 record
+       *[other] { $records } records
+    } · { $fields ->
+        [one] 1 field
+       *[other] { $fields } fields
+    }
+panel-variable-data-status-closed = not open
+panel-variable-data-status-error = Error: { $text }
+panel-variable-data-delimiter = Delimiter
+panel-variable-data-delimiter-auto = automatic
+panel-variable-data-delimiter-comma = Comma
+panel-variable-data-delimiter-semicolon = Semicolon
+panel-variable-data-delimiter-tab = Tab
+panel-variable-data-delimiter-pipe = Pipe
+panel-variable-data-encoding = Encoding
+panel-variable-data-encoding-auto = automatic
+panel-variable-data-encoding-utf8 = UTF-8
+panel-variable-data-encoding-utf16le = UTF-16 (little endian)
+panel-variable-data-encoding-utf16be = UTF-16 (big endian)
+panel-variable-data-encoding-windows1252 = Windows-1252
+panel-variable-data-encoding-iso8859_15 = ISO 8859-15
+panel-variable-data-header = The first line names the fields
+panel-variable-data-sheet = Sheet
+panel-variable-data-sheet-hint = first sheet
+panel-variable-data-first = First record
+panel-variable-data-count = Count
+panel-variable-data-count-hint = all
+panel-variable-data-no-layouts = The job has no layout yet.
+panel-variable-data-binding = Variable data · { $name }
+panel-variable-data-why-generator = Only with cut and stack and continuous n-up.
+panel-variable-data-why-work-style = Not with work and turn or work and tumble: both pieces would carry the same record.
+panel-variable-data-why-hidden = Not with hidden slots: their record would be left out on every sheet.
+panel-variable-data-why-source = Choose a data source first.
+panel-variable-data-col-field = Field
+panel-variable-data-col-value = Value in record 1
+panel-variable-data-col-used = Used in
+panel-variable-data-add-mark = Text mark
+panel-variable-data-add-mark-named = Add a text mark for { $field }
+panel-variable-data-add-mark-tooltip = Adds a text mark with this field to the middle of each slot of the layout.
+panel-variable-data-record = Record
+panel-variable-data-previous = Previous record
+panel-variable-data-next = Next record
+panel-variable-data-of = of { $total }
+panel-variable-data-row-name = Record { $n }: { $values }
+panel-variable-data-check = Check records
+panel-variable-data-check-later = The check of the records comes with a later version.

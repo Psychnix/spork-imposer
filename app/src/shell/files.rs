@@ -50,6 +50,11 @@ pub enum Purpose {
         /// The document.
         doc: DocId,
     },
+    /// The file of the data source of a document (variable data).
+    DataFile {
+        /// The document.
+        doc: DocId,
+    },
 }
 
 /// The kind of dialog.
@@ -67,6 +72,8 @@ pub enum Kind {
     MarkImage,
     /// Choose a PDF for a mark.
     MarkPdf,
+    /// Choose a table (CSV, TSV or XLSX) for the variable data.
+    DataFile,
 }
 
 /// A question to the system dialog.
@@ -181,11 +188,14 @@ fn start(ask: Ask) -> Pending {
     if ask.kind == Kind::MarkPdf {
         dialog = dialog.add_filter("PDF", &["pdf"]);
     }
+    if ask.kind == Kind::DataFile {
+        dialog = dialog.add_filter("CSV, TSV, XLSX", &["csv", "tsv", "txt", "xlsx"]);
+    }
     if let Some(name) = ask.name {
         dialog = dialog.set_file_name(name);
     }
     let picked: Pin<Box<dyn Future<Output = Option<rfd::FileHandle>> + Send>> = match ask.kind {
-        Kind::OpenJob | Kind::Source | Kind::MarkImage | Kind::MarkPdf => {
+        Kind::OpenJob | Kind::Source | Kind::MarkImage | Kind::MarkPdf | Kind::DataFile => {
             Box::pin(dialog.pick_file())
         }
         Kind::SaveJob => Box::pin(dialog.save_file()),

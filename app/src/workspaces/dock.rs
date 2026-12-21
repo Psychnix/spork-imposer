@@ -699,6 +699,7 @@ pub fn body(
         PanelId::Issues => panels::issues::show(ui, env, out),
         PanelId::Library => panels::library::show(ui, env, out),
         PanelId::Marks => panels::marks::show(ui, env, out),
+        PanelId::VariableData => panels::variable_data::show(ui, env, out),
         PanelId::Inspector => panels::inspector::show(ui, env, out),
         PanelId::DropArea => panels::quickstart::show_start(ui, env, out),
         PanelId::Quickstart => panels::quickstart::show(ui, env, out),

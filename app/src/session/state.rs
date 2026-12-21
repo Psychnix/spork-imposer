@@ -376,7 +376,19 @@ impl State {
                 total,
                 step,
             } => self.tasks.progress(task, done, total, &step),
-            Event::TaskFinished { task, outcome } => self.tasks.finished(task, outcome),
+            Event::TaskFinished { task, outcome } => {
+                // The records of the data source are those of the table that was just read
+                // (or that could not be).
+                let opened = self
+                    .tasks
+                    .get(task)
+                    .filter(|t| t.kind == "open_data")
+                    .and_then(|t| t.doc);
+                self.tasks.finished(task, outcome);
+                if let Some(store) = opened.and_then(|doc| self.stores.get_mut(&doc)) {
+                    store.refresh_records();
+                }
+            }
         }
     }
 }

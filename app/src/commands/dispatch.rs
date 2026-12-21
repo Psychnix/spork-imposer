@@ -123,11 +123,26 @@ pub enum Effect {
     /// Something the panel "Marken" does that needs the marks of the layout, the sets of the job
     /// or the assets: the shell works it out from the state of the app.
     Marks(MarksOp),
+    /// Something the panel "Variable Daten" does that needs the state of the app.
+    Data(DataOp),
     /// Show the Bibliothek panel on the list of one kind of assets (`marks.library`).
     Library(AssetKind),
     /// Close the window; at the end of the program the app ends. (Asking about unsaved changes
     /// comes with saving, M8.)
     Quit,
+}
+
+/// An action of the panel "Variable Daten" (`panels-domain.md` 3.4).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DataOp {
+    /// The system dialog for the table; the panel shows its tab Datenquelle.
+    Pick,
+    /// The panel with this tab.
+    Show(crate::panels::variable_data::Tab),
+    /// `open_data` again.
+    Reload,
+    /// A text mark with the field (the first one when none is named) in the active layout.
+    AddTextMark(Option<String>),
 }
 
 /// An action of the panel "Marken" (`panels-domain.md` 2.4.3).
@@ -474,6 +489,13 @@ pub const IMPLEMENTED: &[&str] = &[
     "panel.marks.delete",
     "panel.marks.unpack_set",
     "panel.marks.remove_set",
+    "job.data.source",
+    "job.data.fields",
+    "job.data.preview",
+    "job.data.check",
+    "panel.variable_data.reload",
+    "panel.variable_data.remove",
+    "panel.variable_data.add_text_mark",
 ];
 
 /// Whether this module does the command.
@@ -686,6 +708,32 @@ fn build(id: &str, call: &Invocation, ctx: &Ctx<'_>) -> Result<Vec<Action>, Refu
             } else {
                 MarksOp::RemoveSet(set)
             }))
+        }
+        "job.data.source" => {
+            doc()?;
+            effect(Effect::Data(DataOp::Pick))
+        }
+        "job.data.fields" | "job.data.preview" | "job.data.check" => {
+            use crate::panels::variable_data::Tab;
+            doc()?;
+            effect(Effect::Data(DataOp::Show(match id {
+                "job.data.fields" => Tab::Fields,
+                "job.data.preview" => Tab::Records,
+                _ => Tab::Check,
+            })))
+        }
+        "panel.variable_data.reload" => {
+            doc()?;
+            effect(Effect::Data(DataOp::Reload))
+        }
+        "panel.variable_data.remove" => Ok(vec![Action::request(
+            crate::panels::variable_data::model::set_job(doc()?, "/data", serde_json::Value::Null),
+        )]),
+        "panel.variable_data.add_text_mark" => {
+            doc()?;
+            effect(Effect::Data(DataOp::AddTextMark(
+                call.str_arg("field").map(str::to_owned),
+            )))
         }
         _ if id.starts_with("job.new_layout.") => {
             let kind = layout_kind(&id["job.new_layout.".len()..])
@@ -940,6 +988,7 @@ mod tests {
             generator: Some(GenKind::Manual),
             selection: Selection::with(&[(Kind::Slot, 1)]),
             sep_worker: true,
+            data: true,
             ..Facts::default()
         }
     }
@@ -972,6 +1021,96 @@ mod tests {
             focus: Focus::Canvas,
             workspaces: &ENTRIES,
         }
+    }
+
+    #[test]
+    fn the_commands_of_the_variable_data_show_the_panel_or_change_the_source() {
+        use crate::panels::variable_data::Tab;
+        let (settings, view) = (Settings::default(), view());
+        let ctx = with(&settings, Some(&view));
+        let facts = everything();
+        let effect = |id: &str, args: Option<serde_json::Value>| {
+            let call = match args {
+                Some(args) => Invocation::with(id, args),
+                None => Invocation::new(id),
+            };
+            run(&call, &ctx, &facts)
+        };
+        for (id, tab) in [
+            ("job.data.fields", Tab::Fields),
+            ("job.data.preview", Tab::Records),
+            ("job.data.check", Tab::Check),
+        ] {
+            assert_eq!(
+                effect(id, None),
+                Ok(vec![Action::Effect(Effect::Data(DataOp::Show(tab)))])
+            );
+        }
+        assert_eq!(
+            effect("job.data.source", None),
+            Ok(vec![Action::Effect(Effect::Data(DataOp::Pick))])
+        );
+        assert_eq!(
+            effect("panel.variable_data.reload", None),
+            Ok(vec![Action::Effect(Effect::Data(DataOp::Reload))])
+        );
+        assert_eq!(
+            effect(
+                "panel.variable_data.add_text_mark",
+                Some(serde_json::json!({ "field": "Name" }))
+            ),
+            Ok(vec![Action::Effect(Effect::Data(DataOp::AddTextMark(
+                Some("Name".into())
+            )))])
+        );
+        // Removing the source writes `null` to `/data` of the job.
+        let sent = requests(&Invocation::new("panel.variable_data.remove"), &ctx, &facts);
+        let [
+            Request::Dispatch {
+                command: Command::SetProperty { path, value },
+                ..
+            },
+        ] = &sent[..]
+        else {
+            panic!("one change: {sent:?}");
+        };
+        assert_eq!(path.pointer, "/data");
+        assert!(value.is_null());
+    }
+
+    #[test]
+    fn the_commands_of_the_variable_data_need_a_source_and_a_job_that_can_be_changed() {
+        let (settings, view) = (Settings::default(), view());
+        let ctx = with(&settings, Some(&view));
+        let none = Facts {
+            data: false,
+            ..everything()
+        };
+        for id in [
+            "job.data.fields",
+            "panel.variable_data.reload",
+            "panel.variable_data.remove",
+            "panel.variable_data.add_text_mark",
+        ] {
+            assert_eq!(
+                run(&Invocation::new(id), &ctx, &none),
+                Err(Refusal::Unavailable("cmd-why-data")),
+                "{id}"
+            );
+        }
+        let read_only = Facts {
+            read_only: true,
+            ..everything()
+        };
+        assert!(run(&Invocation::new("job.data.source"), &ctx, &read_only).is_err());
+        assert!(
+            run(
+                &Invocation::new("panel.variable_data.remove"),
+                &ctx,
+                &read_only
+            )
+            .is_err()
+        );
     }
 
     #[test]

@@ -69,7 +69,8 @@ impl Picker for Answers {
             Purpose::Open
             | Purpose::AddSources(_)
             | Purpose::MarkFile { .. }
-            | Purpose::MarkPath { .. } => None,
+            | Purpose::MarkPath { .. }
+            | Purpose::DataFile { .. } => None,
         };
         self.answers.push(Answered {
             purpose: ask.purpose,

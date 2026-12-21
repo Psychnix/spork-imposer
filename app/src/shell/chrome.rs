@@ -93,6 +93,14 @@ pub enum Out {
     /// Ask the system dialog for the image or PDF file of the marks the inspector shows and
     /// write it to them.
     PickMarkPath(Box<crate::panels::inspector::PathPick>),
+    /// Change a field of the data source of a document (`set_property`) and read the data again
+    /// once the session accepted it (the panel "Variable Daten").
+    SetData {
+        /// The document.
+        doc: DocId,
+        /// The `set_property`.
+        request: Box<Request>,
+    },
     /// The quick start of a document is done (or given up): the document leaves the start
     /// workspace for the one of the imposition.
     FinishQuickstart(DocId),
@@ -388,6 +396,7 @@ fn waits_for_answer(item: &Out) -> bool {
             | Out::NewDocument { .. }
             | Out::PickSources(_)
             | Out::PickMarkPath(_)
+            | Out::SetData { .. }
             | Out::FinishQuickstart(_)
             | Out::Asset(_)
             | Out::Search(_)
@@ -1465,6 +1474,7 @@ impl Shell {
             Out::NewDocument { files } => self.new_document(files),
             Out::PickSources(doc) => self.pick_sources(ctx, doc),
             Out::PickMarkPath(pick) => self.pick_mark_path(ctx, pick),
+            Out::SetData { doc, request } => self.set_data(doc, *request),
             Out::FinishQuickstart(doc) => self.finish_quickstart(doc),
             Out::Asset(drop) => self.apply_asset(drop),
             Out::ClearTasks => self.connection.state_mut().tasks.clear_finished(),
@@ -1869,6 +1879,7 @@ impl Shell {
                 self.show_panel(ctx, PanelId::Library);
             }
             Effect::Marks(op) => self.marks_op(ctx, &op),
+            Effect::Data(op) => self.data_op(ctx, op),
             Effect::MarkFile(art) => self.pick_mark_file(ctx, art),
             Effect::Library(kind) => {
                 crate::panels::library::show_kind(ctx, kind);
@@ -2328,6 +2339,7 @@ fn draw(
 }
 
 mod assets;
+mod data;
 mod files;
 mod library;
 mod marks;
@@ -2388,6 +2400,8 @@ mod strip_panel_tests;
 mod structure_panel_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod variable_data_tests;
 #[cfg(test)]
 mod window_tests;
 #[cfg(test)]
