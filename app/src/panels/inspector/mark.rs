@@ -302,9 +302,11 @@ fn reset_field(info: &MarkInfo, pointer: &str) -> Map<String, Value> {
         }
         patch = without;
     }
+    // The rule is written as a whole object, so the keys of the rule below it go away.
     let first = fits(&patch).1;
-    patch.insert("repeat".to_owned(), json!({ "kind": first }));
-    patch
+    let mut below = info.base.clone();
+    merge_patch(&mut below, &Value::Object(patch.clone()));
+    patched(&patch, &below, "/repeat", json!({ "kind": first }))
 }
 
 /// `patch` merged into `target` (RFC 7396), as the engine applies the patch of a mark.
@@ -724,6 +726,34 @@ mod tests {
         assert_eq!(
             Value::Object(patch),
             json!({ "color": { "kind": "registration", "tint": null } })
+        );
+    }
+
+    #[test]
+    fn a_rule_written_by_a_reset_takes_away_the_keys_of_the_rule_below() {
+        let mut base = area_def();
+        base["id"] = json!("mark.registration");
+        base["repeat"] = json!({ "kind": "along_edge", "edge": "top", "spacing": "50mm" });
+        let slot = json!({ "kind": "slot", "at": { "kind": "point", "anchor": "bottom" }, "anchor": null });
+        let info = MarkInfo {
+            layout: LayoutId(uuid::Uuid::from_u128(100)),
+            id: MarkId(uuid::Uuid::from_u128(1)),
+            library: Some(AssetId::new("mark.registration").expect("id")),
+            patch: map(json!({
+                "anchor": slot,
+                "repeat": { "kind": "per_slot", "edge": null, "spacing": null },
+            })),
+            def: Value::Null,
+            base,
+        };
+        let patch = reset(&info, "/repeat");
+        assert_eq!(
+            patch.get("repeat"),
+            Some(&json!({ "kind": "per_slot", "edge": null, "spacing": null }))
+        );
+        assert!(
+            readable(&info.base, &patch),
+            "the definition reads: {patch:?}"
         );
     }
 
