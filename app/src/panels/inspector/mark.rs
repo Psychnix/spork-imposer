@@ -179,9 +179,30 @@ pub fn patched(
         }
     }
     let mut root = Value::Object(patch.clone());
+    // Keys the patch already takes away stay away when the object is written anew: the old
+    // effective object no longer names them.
+    if let (Some(Value::Object(before)), Value::Object(new)) = (root.pointer(pointer), &mut value) {
+        for (key, old) in before {
+            if old.is_null() && !new.contains_key(key) {
+                new.insert(key.clone(), Value::Null);
+            }
+        }
+    }
+    put(&mut root, pointer, value);
+    match root {
+        Value::Object(map) => map,
+        _ => Map::new(),
+    }
+}
+
+/// `root` with `value` at `pointer`, making the objects above it where they are missing.
+fn put(root: &mut Value, pointer: &str, value: Value) {
     let keys: Vec<&str> = pointer.trim_start_matches('/').split('/').collect();
-    let mut at = &mut root;
+    let mut at = root;
     for key in &keys[..keys.len() - 1] {
+        if !at.is_object() {
+            *at = json!({});
+        }
         let map = at.as_object_mut().expect("an object");
         let next = map.entry((*key).to_owned()).or_insert_with(|| json!({}));
         if !next.is_object() {
@@ -191,10 +212,6 @@ pub fn patched(
     }
     if let Some(map) = at.as_object_mut() {
         map.insert(keys[keys.len() - 1].to_owned(), value);
-    }
-    match root {
-        Value::Object(map) => map,
-        _ => Map::new(),
     }
 }
 
@@ -263,10 +280,40 @@ pub fn writes(info: &MarkInfo, pointer: &str, value: Value) -> Vec<(String, Valu
         }
         return vec![("/overrides".to_owned(), Value::Object(patch))];
     }
-    changes
-        .into_iter()
-        .map(|(pointer, value)| inline_write(&info.def, &pointer, value))
-        .collect()
+    // A mark inside the layout can carry a patch too (a drag on the canvas writes the whole
+    // anchor there). A value the patch would cover takes its whole top object, as it is in
+    // effect, into the definition, and the patch lets go of it; otherwise the edit would not
+    // show.
+    let mut patch = info.patch.clone();
+    let mut effective = info.def.clone();
+    let mut folded: Vec<String> = Vec::new();
+    let mut out = Vec::new();
+    for (pointer, value) in changes {
+        let top = pointer
+            .trim_start_matches('/')
+            .split('/')
+            .next()
+            .unwrap_or_default()
+            .to_owned();
+        if patch.contains_key(&top) {
+            put(&mut effective, &pointer, value);
+            if !folded.contains(&top) {
+                folded.push(top);
+            }
+        } else {
+            out.push(inline_write(&info.def, &pointer, value));
+        }
+    }
+    if folded.is_empty() {
+        return out;
+    }
+    for top in folded {
+        patch.remove(&top);
+        let whole = effective.get(&top).cloned().unwrap_or(Value::Null);
+        out.push((format!("/def/def/{top}"), whole));
+    }
+    out.push(("/overrides".to_owned(), Value::Object(patch)));
+    out
 }
 
 /// The command that writes `value` at `pointer` of the instance.
@@ -453,6 +500,75 @@ mod tests {
         // The offset stays; the rule of repetition follows the anchor.
         assert_eq!(anchor["offset"]["x"], "2mm");
         assert_eq!(out[0].1["repeat"], json!({ "kind": "per_slot" }));
+    }
+
+    #[test]
+    fn a_second_switch_keeps_the_keys_the_patch_already_took_away() {
+        // The library mark is anchored to an area; the patch made it a slot mark before.
+        let patch = map(json!({
+            "anchor": { "kind": "slot", "at": { "kind": "point", "anchor": "bottom" }, "anchor": null },
+            "repeat": { "kind": "per_slot" },
+        }));
+        let effective = json!({
+            "name": "Passkreuz",
+            "kind": { "kind": "registration", "style": "cross_circle", "size": "5mm" },
+            "anchor": { "kind": "slot", "at": { "kind": "point", "anchor": "bottom" }, "offset": { "x": "2mm", "y": "0mm" } },
+            "repeat": { "kind": "per_slot" },
+        });
+        let info = MarkInfo {
+            layout: LayoutId(uuid::Uuid::from_u128(100)),
+            id: MarkId(uuid::Uuid::from_u128(1)),
+            library: Some(AssetId::new("mark.registration").expect("id")),
+            patch,
+            def: effective,
+        };
+        let out = writes(&info, "/anchor", json!({ "kind": "fold_line", "index": 0 }));
+        let anchor = &out[0].1["anchor"];
+        assert_eq!(anchor["kind"], "fold_line");
+        assert_eq!(anchor["at"], Value::Null, "the key of the slot goes");
+        assert!(
+            anchor.get("anchor").is_some_and(Value::is_null),
+            "the key of the area the library has stays away: {anchor}"
+        );
+    }
+
+    #[test]
+    fn an_edit_of_a_mark_inside_the_layout_takes_over_what_its_patch_holds() {
+        // A drag on the canvas wrote the whole anchor into the patch of the mark.
+        let dragged = json!({ "kind": "printable_area", "anchor": "left", "offset": { "x": "9mm", "y": "1mm" } });
+        let mut effective = area_def();
+        effective["anchor"] = dragged.clone();
+        let info = MarkInfo {
+            layout: LayoutId(uuid::Uuid::from_u128(100)),
+            id: MarkId(uuid::Uuid::from_u128(1)),
+            library: None,
+            patch: map(json!({ "anchor": dragged })),
+            def: effective,
+        };
+        let out = writes(&info, "/anchor/offset/x", json!("7mm"));
+        assert_eq!(
+            out,
+            vec![
+                (
+                    "/def/def/anchor".to_owned(),
+                    json!({ "kind": "printable_area", "anchor": "left", "offset": { "x": "7mm", "y": "1mm" } })
+                ),
+                ("/overrides".to_owned(), json!({})),
+            ]
+        );
+        // A field the patch does not hold is written as before, and the patch stays.
+        let out = writes(&info, "/kind/size", json!("6mm"));
+        assert_eq!(out, vec![("/def/def/kind/size".to_owned(), json!("6mm"))]);
+        // A new kind of anchor also replaces the whole anchor and the rule of repetition.
+        let out = writes(
+            &info,
+            "/anchor",
+            json!({ "kind": "slot", "at": { "kind": "point", "anchor": "bottom" }, "offset": { "x": "0mm", "y": "0mm" } }),
+        );
+        assert_eq!(out[0].0, "/def/def/repeat");
+        assert_eq!(out[1].0, "/def/def/anchor");
+        assert_eq!(out[1].1["kind"], "slot");
+        assert_eq!(out[2], ("/overrides".to_owned(), json!({})));
     }
 
     #[test]
