@@ -57,7 +57,18 @@ fn with_library_mark(mut rec: Recording, id: &str) -> Recording {
 
 /// The shell on the workspace "Impose" with the inspector in front and the mark `n` selected.
 fn on_mark(rec: Recording, n: u128) -> (Harness<'static, Shell>, Probe) {
+    on_marks(rec, &[n])
+}
+
+/// The same with the marks `ns` selected together.
+fn on_marks(rec: Recording, ns: &[u128]) -> (Harness<'static, Shell>, Probe) {
+    on_marks_held(rec, ns, false)
+}
+
+/// The same; with `hold` the session keeps the marks of the library it is asked for back.
+fn on_marks_held(rec: Recording, ns: &[u128], hold: bool) -> (Harness<'static, Shell>, Probe) {
     let (mut h, probe) = rig_on(rec, Lang::En, Settings::default());
+    probe.hold_assets(hold);
     let ctx = h.ctx.clone();
     h.state_mut().run(
         &ctx,
@@ -83,10 +94,13 @@ fn on_mark(rec: Recording, n: u128) -> (Harness<'static, Shell>, Probe) {
         .view(DocId(1))
         .cloned()
         .unwrap_or_else(ViewState::default);
-    view.selection = vec![SelectionItem::Mark {
-        layout,
-        id: mark(n),
-    }];
+    view.selection = ns
+        .iter()
+        .map(|n| SelectionItem::Mark {
+            layout,
+            id: mark(*n),
+        })
+        .collect();
     probe.view_changed(DocId(1), view);
     h.run_steps(16);
     (h, probe)
@@ -334,4 +348,20 @@ fn a_mark_of_the_library_names_where_it_comes_from() {
         input(&h, "Origin").value().as_deref(),
         Some("Library: mark.center")
     );
+}
+
+/// A selection whose mark of the library is still loading offers no field yet: a change would
+/// reach only the marks that are there.
+#[test]
+fn a_selection_waits_for_every_mark_before_it_can_be_edited() {
+    let (mut h, probe) =
+        on_marks_held(recording_with_layout("marks-custom"), &[LINE, CENTER], true);
+    assert!(
+        h.query_by_label("Offset X").is_none(),
+        "no field while a mark of the selection is loading"
+    );
+    // Once the library answers, the fields are there.
+    probe.answer_assets();
+    h.run_steps(16);
+    assert!(h.query_by_label("Offset X").is_some());
 }

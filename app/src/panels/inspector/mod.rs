@@ -2009,8 +2009,10 @@ impl<'a> Panel<'a> {
         if !found.missing.is_empty() {
             self.missing_marks(ui, &found.missing);
         }
-        if found.ready.is_empty() {
-            if found.missing.is_empty() {
+        // A change goes to every selected mark: while the definition of one is still loading,
+        // the fields wait for it.
+        if found.loading || found.ready.is_empty() {
+            if found.loading || found.missing.is_empty() {
                 note(ui, self.env, "panel-inspector-loading");
             }
             return;
