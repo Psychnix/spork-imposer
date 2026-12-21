@@ -452,7 +452,7 @@ fn parts(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, label: &str) -> Option<Edit> 
         if let Some(now) = Switch::new(format!("{}-{id}", one.salt), (!one.mixed).then_some(on))
             .read_only(d.read_only)
             .show(ui, &d.fx, &row)
-            && now != on
+            && switched(now, on, one.mixed)
         {
             changed = Some((id.clone(), now));
         }
@@ -650,6 +650,12 @@ fn common_repeats(objects: &[&Value]) -> Vec<&'static str> {
     rules
 }
 
+/// Whether a click on a switch is an edit. With several marks of different values the
+/// switch shows no state and is compared with none of them: every click writes.
+fn switched(now: bool, was: bool, mixed: bool) -> bool {
+    mixed || now != was
+}
+
 /// The point a slot mark takes when it leaves "every corner": the middle of the bottom edge.
 fn leaving_corners() -> Value {
     json!({ "kind": "point", "anchor": Anchor9::Bottom })
@@ -664,7 +670,7 @@ fn slot_at(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, spec: &Row<'_>) -> Option<E
     )
     .read_only(d.read_only)
     .show(ui, &d.fx, spec)
-        && now != corners
+        && switched(now, corners, one.mixed)
     {
         return Some(Edit::Set(if now {
             json!({ "kind": "corner_each" })
@@ -743,6 +749,15 @@ fn optional_size(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_switch_over_marks_of_different_values_writes_every_click() {
+        // The first mark already has the value the click asks for; the others do not.
+        assert!(switched(true, true, true));
+        assert!(switched(false, false, true));
+        assert!(!switched(true, true, false));
+        assert!(switched(true, false, false));
+    }
 
     #[test]
     fn an_expression_typed_with_a_decimal_comma_is_stored_with_a_point() {
