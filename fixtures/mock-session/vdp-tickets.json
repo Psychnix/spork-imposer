@@ -830,7 +830,9 @@
           "event": "imposed_changed",
           "doc": 1,
           "revision": 1,
-          "layouts": [],
+          "layouts": [
+            "00000000-0000-0000-0000-000000000064"
+          ],
           "sheets": 3
         }
       ]

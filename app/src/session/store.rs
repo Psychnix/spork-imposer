@@ -71,7 +71,8 @@ pub struct SliceStore {
     entries: Vec<Entry>,
     /// Highest revision seen in an event or an answer.
     highest: u64,
-    /// How often a `job_changed` named the settings (output, mark sets, data, exports, presets).
+    /// How often a `job_changed` named the settings (output, mark sets, data, exports, presets)
+    /// or the records of the data source were read.
     settings_epoch: u64,
 }
 
@@ -88,8 +89,9 @@ impl SliceStore {
         self.highest
     }
 
-    /// How often the settings of the job changed since the store was made. The output of the
-    /// job follows them without the layouts changing (orientation, turn of the back, media), so
+    /// How often the settings of the job changed, or its records were read, since the store was
+    /// made. The output of the job follows them without the layouts or the revision changing
+    /// (orientation, turn of the back, media, the values of the records), so
     /// what is made from the whole job, a preview, asks for this number as well as for the
     /// revision of its sheet.
     #[must_use]
@@ -212,6 +214,8 @@ impl SliceStore {
     /// The data source was read (`open_data` finished): the records are asked for again, also
     /// those that failed because nothing was read yet.
     pub fn refresh_records(&mut self) {
+        // The sheets may show other values now at the same revision: a preview asks again.
+        self.settings_epoch += 1;
         for entry in &mut self.entries {
             if matches!(entry.slice, Slice::Records { .. }) {
                 entry.mark_stale();
@@ -338,7 +342,9 @@ mod tests {
             )),
         );
         store.apply(&Slice::Meta, Ok((1, meta())));
+        assert_eq!(store.settings_epoch(), 0);
         store.refresh_records();
+        assert_eq!(store.settings_epoch(), 1, "previews ask again");
         assert_eq!(store.get(&page(0)).unwrap().state, SliceState::Stale);
         assert_eq!(store.get(&page(1)).unwrap().state, SliceState::Stale);
         assert_eq!(store.get(&Slice::Meta).unwrap().state, SliceState::Fresh);

@@ -729,6 +729,34 @@ fn records_count_only_for_the_data_source_they_were_read_for() {
 }
 
 #[test]
+fn reading_the_records_again_reports_every_layout_as_changed() {
+    let fake = Arc::new(Fake::default());
+    let mut s = session(&fake);
+    let dir = tempfile::tempdir().unwrap();
+    let a = table(dir.path(), "a.csv", 3);
+    let mut t = job();
+    t.job.data = Some(a);
+    let doc = open(&mut s, &t.job);
+    s.settle();
+    s.take_events();
+    // The table was edited outside and is read again: the job and its revision stay the same,
+    // but what the sheets show may not.
+    for _ in 0..2 {
+        assert!(matches!(read_data(&mut s, doc), TaskOutcome::Done { .. }));
+        s.settle();
+        let layouts: Vec<_> = s
+            .take_events()
+            .into_iter()
+            .filter_map(|e| match e {
+                Event::ImposedChanged { layouts, .. } => Some(layouts),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(layouts, vec![vec![layout_id(0)]]);
+    }
+}
+
+#[test]
 fn a_table_read_for_a_source_that_was_changed_meanwhile_is_dropped() {
     let fake = Arc::new(Fake::default());
     let mut s = session(&fake);

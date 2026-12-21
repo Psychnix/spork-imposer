@@ -1500,6 +1500,7 @@ impl Session {
                 self.records.insert(*doc, (source, set));
                 if let Some(engine) = self.engines.get_mut(doc) {
                     engine.outdated = true;
+                    engine.records_read = true;
                 }
                 done(result)
             }

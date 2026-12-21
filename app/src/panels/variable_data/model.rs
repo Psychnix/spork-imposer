@@ -91,6 +91,11 @@ pub fn page_slice(k: u64) -> Slice {
 /// The data of a records slice, once it has arrived.
 #[must_use]
 pub fn page_of(entry: &Entry) -> Option<Page<'_>> {
+    // A page the session refused last (`no-data` after the source changed) is not shown, even
+    // if an older answer is still kept.
+    if matches!(entry.state, SliceState::Error(_)) {
+        return None;
+    }
     match entry.data.as_ref()? {
         SliceData::Records {
             fields,
@@ -574,6 +579,46 @@ mod tests {
         assert!(uses_field(&def, "Name"));
         assert!(!uses_field(&def, "Ort"));
         assert!(text_mark("Name 2").is_some());
+    }
+
+    #[test]
+    fn a_page_the_session_refused_last_is_no_longer_shown() {
+        let t0 = std::time::Instant::now();
+        let mut store = SliceStore::new();
+        let first = page_slice(0);
+        store.want(&first, t0);
+        store.apply(
+            &first,
+            Ok((
+                1,
+                SliceData::Records {
+                    fields: vec!["Name".into()],
+                    start: 0,
+                    records: vec![vec!["B".into()]],
+                    total: 1,
+                },
+            )),
+        );
+        let source = DataSource::new("a.csv", DataFormat::delimited());
+        assert!(matches!(
+            phase(Some(&source), None, store.get(&first)),
+            Phase::Opened(_)
+        ));
+        // The source changed back (undo): the session says the records are not read.
+        store.refresh_records();
+        store.apply(
+            &first,
+            Err(RpcError {
+                code: "no-data".into(),
+                message: String::new(),
+                holder: None,
+            }),
+        );
+        assert!(page_in(&store, 0).is_none());
+        assert!(matches!(
+            phase(Some(&source), None, store.get(&first)),
+            Phase::NotOpened
+        ));
     }
 
     #[test]
