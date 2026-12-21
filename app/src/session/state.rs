@@ -8,8 +8,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use spork_model::marks::FoldScheme;
 use spork_model::{Asset, AssetId, AssetKind, AssetRef};
 use spork_session::{
-    AssetInfo, DocId, DocumentInfo, Event, LibraryLayer, Request, RpcError, Settings, TaskId,
-    TaskSpec, TemplateInfo, ViewState,
+    AssetInfo, DocId, DocumentInfo, Event, LibraryLayer, Request, RpcError, Settings, Slice,
+    SliceData, TaskId, TaskSpec, TemplateInfo, ViewState,
 };
 
 use super::store::SliceStore;
@@ -134,6 +134,9 @@ pub struct State {
     pub start_docs: Vec<DocId>,
     /// Tasks that wait for a document the app asked for (`new`): started in the next frame.
     pub queued_tasks: Vec<TaskSpec>,
+    /// The data source each `open_data` task read, as the job named it when the task started:
+    /// a failure belongs to that source only.
+    pub data_reads: BTreeMap<TaskId, spork_model::DataSource>,
     pub(super) stores: HashMap<DocId, SliceStore>,
     pub(super) documents_stale: bool,
     pub(super) documents_in_flight: bool,
@@ -315,6 +318,24 @@ impl State {
             }
         }
         self.documents = documents;
+    }
+
+    /// A task was started: an `open_data` task keeps the data source the job names now.
+    pub(super) fn task_started(&mut self, task: TaskId, spec: &TaskSpec) {
+        let TaskSpec::OpenData { doc } = spec else {
+            return;
+        };
+        let data = self
+            .stores
+            .get(doc)
+            .and_then(|store| store.get(&Slice::Job))
+            .and_then(|entry| match entry.data.as_ref()? {
+                SliceData::Job { job } => job.data.clone(),
+                _ => None,
+            });
+        if let Some(data) = data {
+            self.data_reads.insert(task, data);
+        }
     }
 
     /// Applies an event of the session.

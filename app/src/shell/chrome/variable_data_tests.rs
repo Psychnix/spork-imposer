@@ -494,3 +494,23 @@ fn while_the_data_is_read_the_tabs_show_the_step() {
     h.get_by_label("Error: tickets.csv: no such file");
     h.get_by_role_and_label(Role::Button, "Choose file…");
 }
+
+#[test]
+fn a_read_keeps_the_source_it_was_started_for() {
+    let (mut h, _probe) = on_data(recording("vdp-tickets"));
+    click(&mut h, Role::Button, "Read again");
+    h.run_steps(6);
+    let state = h.state_mut().connection.state_mut();
+    let source = state
+        .store_of(DocId(1))
+        .and_then(|store| match store.get(&Slice::Job)?.data.as_ref()? {
+            SliceData::Job { job } => job.data.clone(),
+            _ => None,
+        })
+        .expect("the job names a source");
+    assert_eq!(
+        state.data_reads.values().collect::<Vec<_>>(),
+        [&source],
+        "the started read is tied to the source"
+    );
+}

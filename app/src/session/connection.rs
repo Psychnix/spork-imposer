@@ -159,6 +159,7 @@ impl Connection {
             },
             move |state, result| match result {
                 Ok(Response::TaskStarted { task }) => {
+                    state.task_started(task, &spec_for_store);
                     state.tasks.started(task, spec_for_store);
                     then(Some(task));
                 }

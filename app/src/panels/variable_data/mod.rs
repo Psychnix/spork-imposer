@@ -139,7 +139,12 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     if job.data.is_some() {
         frame::want(&ctx, doc, [model::page_slice(0)]);
     }
-    let task = model::last_open(&env.state.tasks, doc);
+    let task = model::last_open(
+        &env.state.tasks,
+        &env.state.data_reads,
+        doc,
+        job.data.as_ref(),
+    );
     let phase = model::phase(job.data.as_ref(), task, store.get(&model::page_slice(0)));
     let cx = Cx {
         env,

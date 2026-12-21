@@ -4,11 +4,13 @@
 //! 3): the state of the data source, which layouts may be bound to it, which marks use a field,
 //! which records to ask for, and the requests the actions send.
 
+use std::collections::BTreeMap;
+
 use serde_json::Value;
 use spork_model::layout::{Generator, Layout, WorkStyle};
 use spork_model::marks::{MarkAnchor, MarkDef, MarkDefRef, RepeatRule, SlotAnchor};
 use spork_model::{DataFormat, DataSource, Issue, IssueCode, IssueLoc, LayoutId};
-use spork_session::{Command, DocId, Request, RpcError, Slice, SliceData};
+use spork_session::{Command, DocId, Request, RpcError, Slice, SliceData, TaskId};
 
 use crate::session::{Entry, SliceState, SliceStore, Task, TaskStatus};
 
@@ -209,13 +211,20 @@ pub fn phase<'a>(
 }
 
 /// The task `open_data` of the document that is the newest: a running one, else the last that
-/// finished.
+/// finished. A finished task that read another source than `data` (`reads` keeps the source of
+/// each) is left out: its failure is not that of the source the job names now.
 #[must_use]
-pub fn last_open(tasks: &crate::session::TaskStore, doc: DocId) -> Option<&Task> {
+pub fn last_open<'a>(
+    tasks: &'a crate::session::TaskStore,
+    reads: &BTreeMap<TaskId, DataSource>,
+    doc: DocId,
+    data: Option<&DataSource>,
+) -> Option<&'a Task> {
     tasks
         .ordered()
         .into_iter()
         .find(|t| t.kind == "open_data" && t.doc == Some(doc))
+        .filter(|t| t.is_running() || reads.get(&t.id).is_none_or(|read| Some(read) == data))
 }
 
 /// Why a layout cannot be bound to the data (`docs/specs/vdp.md` 3).
@@ -314,7 +323,7 @@ pub fn mentions(text: &str, field: &str) -> bool {
         }
         from = start + text[start..].chars().next().map_or(1, char::len_utf8);
     }
-    let quoted = format!("data[\"{field}\"]");
+    let quoted = format!("data[\"{}\"]", quoted(field));
     let mut from = 0;
     while let Some(at) = text[from..].find(&quoted) {
         let start = from + at;
@@ -347,6 +356,21 @@ pub fn uses_field(def: &MarkDef, field: &str) -> bool {
         .any(|(_, value)| value_mentions(value, field))
 }
 
+/// `field` inside double quotes of the expression language: `\\`, `\"` and `\n` are its
+/// escapes.
+fn quoted(field: &str) -> String {
+    let mut quoted = String::with_capacity(field.len());
+    for c in field.chars() {
+        match c {
+            '\\' => quoted.push_str("\\\\"),
+            '"' => quoted.push_str("\\\""),
+            '\n' => quoted.push_str("\\n"),
+            c => quoted.push(c),
+        }
+    }
+    quoted
+}
+
 /// The text of a template that shows the field.
 #[must_use]
 pub fn field_template(field: &str) -> String {
@@ -357,17 +381,7 @@ pub fn field_template(field: &str) -> String {
     if plain {
         format!("{{data.{field}}}")
     } else {
-        // A quoted name of the expression language: `\\`, `\"` and `\n` are its escapes.
-        let mut quoted = String::with_capacity(field.len());
-        for c in field.chars() {
-            match c {
-                '\\' => quoted.push_str("\\\\"),
-                '"' => quoted.push_str("\\\""),
-                '\n' => quoted.push_str("\\n"),
-                c => quoted.push(c),
-            }
-        }
-        format!("{{data[\"{quoted}\"]}}")
+        format!("{{data[\"{}\"]}}", quoted(field))
     }
 }
 
@@ -556,7 +570,10 @@ mod tests {
                 vec![["data".to_owned(), field.to_owned()].as_slice()],
                 "{field:?}"
             );
-            assert!(text_mark(field).is_some(), "{field:?}");
+            let Some(MarkDefRef::Inline { def }) = text_mark(field) else {
+                panic!("{field:?}: no mark");
+            };
+            assert!(uses_field(&def, field), "{field:?} is listed as used");
         }
     }
 
@@ -619,6 +636,34 @@ mod tests {
             phase(Some(&source), None, store.get(&first)),
             Phase::NotOpened
         ));
+    }
+
+    #[test]
+    fn a_failed_read_belongs_to_the_source_it_read() {
+        let doc = DocId(1);
+        let a = DataSource::new("a.csv", DataFormat::delimited());
+        let b = DataSource::new("b.csv", DataFormat::delimited());
+        let mut tasks = crate::session::TaskStore::new();
+        let mut reads = BTreeMap::new();
+        tasks.started(TaskId(4), spork_session::TaskSpec::OpenData { doc });
+        reads.insert(TaskId(4), b.clone());
+        // While it runs it is shown whatever the job names.
+        assert!(last_open(&tasks, &reads, doc, Some(&a)).is_some());
+        tasks.finished(
+            TaskId(4),
+            spork_session::TaskOutcome::Failed {
+                error: RpcError {
+                    code: "task-failed".into(),
+                    message: String::new(),
+                    holder: None,
+                },
+            },
+        );
+        assert!(last_open(&tasks, &reads, doc, Some(&b)).is_some());
+        // Undo went back to the first source: the failure of the second is not its own.
+        assert!(last_open(&tasks, &reads, doc, Some(&a)).is_none());
+        // A task whose source is not known is shown as before.
+        assert!(last_open(&tasks, &BTreeMap::new(), doc, Some(&a)).is_some());
     }
 
     #[test]
