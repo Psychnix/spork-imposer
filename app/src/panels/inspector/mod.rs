@@ -1546,11 +1546,13 @@ impl<'a> Panel<'a> {
             Source::FromBinding { value } => serde_json::to_value(value).ok(),
             _ => None,
         };
+        let objects: Vec<&Value> = targets.iter().map(|target| &target.json).collect();
         let one = One {
             entity,
             field,
             value: inherited.as_ref().unwrap_or(&values[0]),
             object: &first.json,
+            objects: &objects,
             mixed,
             source: &source,
             message: message.as_ref(),

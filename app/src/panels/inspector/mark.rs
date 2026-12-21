@@ -249,8 +249,30 @@ pub fn unpatched(patch: &Map<String, Value>, pointer: &str) -> Map<String, Value
 /// a rule of repetition the anchor does not allow, a reset of the anchor also takes the rule out
 /// of the patch, and where that is not enough (or the rule itself was reset) the patch names the
 /// first rule the anchor allows.
+///
+/// A field that belongs to the variant the patch chose (the point of a slot anchor) has nothing
+/// to fall back to in a definition of another variant: where the reset would leave a definition
+/// the model cannot read, the object above it is reset instead.
 #[must_use]
 pub fn reset(info: &MarkInfo, pointer: &str) -> Map<String, Value> {
+    let patch = reset_field(info, pointer);
+    if info.base.is_null() || readable(&info.base, &patch) {
+        return patch;
+    }
+    match pointer.rfind('/') {
+        Some(at) if at > 0 => reset(info, &pointer[..at]),
+        _ => patch,
+    }
+}
+
+/// Whether `base` with `patch` is a definition of a mark the model reads.
+fn readable(base: &Value, patch: &Map<String, Value>) -> bool {
+    let mut def = base.clone();
+    merge_patch(&mut def, &Value::Object(patch.clone()));
+    serde_json::from_value::<spork_model::marks::MarkDef>(def).is_ok()
+}
+
+fn reset_field(info: &MarkInfo, pointer: &str) -> Map<String, Value> {
     let mut patch = unpatched(&info.patch, pointer);
     if info.base.is_null() || !(pointer.starts_with("/anchor") || pointer.starts_with("/repeat")) {
         return patch;
@@ -651,8 +673,20 @@ mod tests {
             library: Some(AssetId::new("mark.registration").expect("id")),
             patch,
             def: effective,
-            base: area_def(),
+            base: {
+                let mut base = area_def();
+                base["id"] = json!("mark.registration");
+                base
+            },
         };
+        assert!(
+            readable(&info.base, &Map::new()),
+            "the library definition reads"
+        );
+        assert!(
+            readable(&info.base, &info.patch),
+            "the patched definition reads"
+        );
         // The anchor goes back to the area: the rule of the slot goes with it.
         assert_eq!(reset(&info, "/anchor"), Map::new());
         // The rule goes back to the one of the area, which the slot does not allow: the patch
@@ -664,11 +698,15 @@ mod tests {
                 "repeat": { "kind": "per_slot" },
             })
         );
-        // A field that does not touch the pair is reset as it is.
-        assert_eq!(
-            Value::Object(reset(&info, "/anchor/at")),
-            json!({ "anchor": { "kind": "slot", "anchor": null }, "repeat": { "kind": "per_slot" } })
-        );
+        // The point of the slot has nothing to fall back to in the area anchor of the library:
+        // the whole anchor goes back, and the rule with it.
+        assert_eq!(reset(&info, "/anchor/at"), Map::new());
+        // A field the library has is reset on its own.
+        let mut offset = info.clone();
+        offset
+            .patch
+            .insert("name".to_owned(), json!("Eigenes Kreuz"));
+        assert_eq!(reset(&offset, "/name"), info.patch,);
     }
 
     #[test]

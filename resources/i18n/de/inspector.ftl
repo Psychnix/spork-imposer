@@ -440,6 +440,7 @@ field-mark-repeat-per_sheet = Einmal je Bogen
 field-mark-repeat-per_side = Einmal je Seite
 field-mark-repeat-along_edge = Entlang der Kante
 field-mark-repeat-per_slot = Je Nutzen
+field-mark-repeat-none-common = Keine gemeinsame Wiederholung
 field-mark-repeat-per_signature = Je Falzbogen
 field-mark-repeat-per_fold_line = Je Falzlinie
 field-mark-repeat-per_cut_line = Je Schnittlinie

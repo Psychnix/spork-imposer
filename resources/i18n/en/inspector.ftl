@@ -440,6 +440,7 @@ field-mark-repeat-per_sheet = Once per sheet
 field-mark-repeat-per_side = Once per side
 field-mark-repeat-along_edge = Along the edge
 field-mark-repeat-per_slot = Per slot
+field-mark-repeat-none-common = No common repetition
 field-mark-repeat-per_signature = Per signature
 field-mark-repeat-per_fold_line = Per fold line
 field-mark-repeat-per_cut_line = Per cut line

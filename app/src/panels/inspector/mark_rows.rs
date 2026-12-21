@@ -598,8 +598,17 @@ fn signed(
 
 fn repeat(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, spec: &Row<'_>) -> Option<Edit> {
     let texts = d.fx.texts;
-    let allowed = mark::allowed_repeats(&anchor_of(one));
+    // The choice is written to every selected mark: only rules every anchor allows.
+    let allowed = common_repeats(one.objects);
     let options: Vec<_> = REPEATS.iter().filter(|o| allowed.contains(&o.id)).collect();
+    if options.is_empty() {
+        let none = texts.get("field-mark-repeat-none-common");
+        let choices = [Choice::new(&none)];
+        Select::new(one.salt, &choices, None)
+            .read_only(true)
+            .show(ui, &d.fx, spec);
+        return None;
+    }
     let labels: Vec<String> = options
         .iter()
         .map(|o| texts.get(&format!("field-mark-repeat-{}", o.id)))
@@ -613,6 +622,31 @@ fn repeat(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, spec: &Row<'_>) -> Option<Ed
         .read_only(d.read_only)
         .show(ui, &d.fx, spec)?;
     (Some(picked) != selected).then(|| Edit::Set(options[picked].value()))
+}
+
+/// The rules of repetition the anchors of all `objects` allow, in the order of the first.
+fn common_repeats(objects: &[&Value]) -> Vec<&'static str> {
+    let anchor = |object: &Value| {
+        object
+            .pointer("/anchor/kind")
+            .and_then(Value::as_str)
+            .unwrap_or("sheet")
+            .to_owned()
+    };
+    let Some((first, rest)) = objects.split_first() else {
+        return Vec::new();
+    };
+    let mut rules = mark::allowed_repeats(&anchor(first)).to_vec();
+    for object in rest {
+        let allowed = mark::allowed_repeats(&anchor(object));
+        rules.retain(|rule| allowed.contains(rule));
+    }
+    rules
+}
+
+/// The point a slot mark takes when it leaves "every corner": the middle of the bottom edge.
+fn leaving_corners() -> Value {
+    json!({ "kind": "point", "anchor": Anchor9::Bottom })
 }
 
 fn slot_at(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, spec: &Row<'_>) -> Option<Edit> {
@@ -629,7 +663,7 @@ fn slot_at(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, spec: &Row<'_>) -> Option<E
         return Some(Edit::Set(if now {
             json!({ "kind": "corner_each" })
         } else {
-            json!({ "kind": "point", "anchor": "bottom_center" })
+            leaving_corners()
         }));
     }
     if corners || one.mixed {
@@ -716,6 +750,27 @@ mod tests {
         assert_eq!(
             stored_expression("", spork_geom::DecimalStyle::Comma),
             Value::Null
+        );
+    }
+
+    #[test]
+    fn leaving_every_corner_writes_a_point_the_model_reads() {
+        let at = leaving_corners();
+        assert_eq!(at, json!({ "kind": "point", "anchor": "bottom" }));
+        let anchor = json!({ "kind": "slot", "at": at, "offset": { "x": "0mm", "y": "0mm" } });
+        assert!(serde_json::from_value::<spork_model::marks::MarkAnchor>(anchor).is_ok());
+    }
+
+    #[test]
+    fn several_marks_offer_only_the_rules_all_their_anchors_allow() {
+        let slot = json!({ "anchor": { "kind": "slot" } });
+        let sheet = json!({ "anchor": { "kind": "sheet" } });
+        let area = json!({ "anchor": { "kind": "printable_area" } });
+        assert_eq!(common_repeats(&[&slot]), vec!["per_slot"]);
+        assert!(common_repeats(&[&slot, &sheet]).is_empty());
+        assert_eq!(
+            common_repeats(&[&sheet, &area]),
+            vec!["per_sheet", "per_side", "along_edge"]
         );
     }
 

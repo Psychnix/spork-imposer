@@ -98,6 +98,8 @@ pub struct One<'a> {
     pub value: &'a Value,
     /// The whole object of the first target (a field of a mark looks at its anchor and kind).
     pub object: &'a Value,
+    /// The whole objects of all targets (a choice must fit every one of them).
+    pub objects: &'a [&'a Value],
     /// Several objects have different values.
     pub mixed: bool,
     /// The origin of the value.
