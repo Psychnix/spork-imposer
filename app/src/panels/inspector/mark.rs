@@ -219,6 +219,55 @@ fn put(root: &mut Value, pointer: &str, value: Value) {
     }
 }
 
+/// The patch with the tagged object `value` at `pointer`, where the definition of the library
+/// (`base`) is known and holds an object there: the patch takes exactly the difference to it, so
+/// the merge gives `value` and nothing of the object below, at any depth (a point of a slot
+/// anchor that is now "every corner"). Otherwise as [`patched`].
+#[must_use]
+pub fn written(
+    patch: &Map<String, Value>,
+    def: &Value,
+    base: &Value,
+    pointer: &str,
+    value: Value,
+) -> Map<String, Value> {
+    if let (Some(below @ Value::Object(_)), Value::Object(new)) = (base.pointer(pointer), &value)
+        && new.contains_key("kind")
+    {
+        let mut root = Value::Object(patch.clone());
+        put(&mut root, pointer, difference(below, &value));
+        if let Value::Object(map) = root {
+            return map;
+        }
+    }
+    patched(patch, def, pointer, value)
+}
+
+/// The merge patch (RFC 7396) that turns `from` into `to`.
+fn difference(from: &Value, to: &Value) -> Value {
+    let (Value::Object(from), Value::Object(to)) = (from, to) else {
+        return to.clone();
+    };
+    let mut out = Map::new();
+    for key in from.keys() {
+        if !to.contains_key(key) {
+            out.insert(key.clone(), Value::Null);
+        }
+    }
+    for (key, value) in to {
+        match from.get(key) {
+            Some(old) if old == value => {}
+            Some(old @ Value::Object(_)) if value.is_object() => {
+                out.insert(key.clone(), difference(old, value));
+            }
+            _ => {
+                out.insert(key.clone(), value.clone());
+            }
+        }
+    }
+    Value::Object(out)
+}
+
 /// The patch without `pointer`, and without the objects that became empty by it (`✎`).
 #[must_use]
 pub fn unpatched(patch: &Map<String, Value>, pointer: &str) -> Map<String, Value> {
@@ -306,7 +355,13 @@ fn reset_field(info: &MarkInfo, pointer: &str) -> Map<String, Value> {
     let first = fits(&patch).1;
     let mut below = info.base.clone();
     merge_patch(&mut below, &Value::Object(patch.clone()));
-    patched(&patch, &below, "/repeat", json!({ "kind": first }))
+    written(
+        &patch,
+        &below,
+        &info.base,
+        "/repeat",
+        json!({ "kind": first }),
+    )
 }
 
 /// `patch` merged into `target` (RFC 7396), as the engine applies the patch of a mark.
@@ -362,7 +417,7 @@ pub fn writes(info: &MarkInfo, pointer: &str, value: Value) -> Vec<(String, Valu
     if info.library.is_some() {
         let mut patch = info.patch.clone();
         for (pointer, value) in changes {
-            patch = patched(&patch, &info.def, &pointer, value);
+            patch = written(&patch, &info.def, &info.base, &pointer, value);
         }
         return vec![("/overrides".to_owned(), Value::Object(patch))];
     }
@@ -755,6 +810,43 @@ mod tests {
             readable(&info.base, &patch),
             "the definition reads: {patch:?}"
         );
+    }
+
+    #[test]
+    fn a_variant_written_back_takes_away_the_nested_keys_of_the_library() {
+        // The library mark sits on the slots at the bottom point; the patch made it a sheet mark.
+        let mut base = area_def();
+        base["id"] = json!("mark.registration");
+        base["anchor"] = json!({ "kind": "slot", "at": { "kind": "point", "anchor": "bottom" }, "offset": { "x": "0mm", "y": "0mm" } });
+        base["repeat"] = json!({ "kind": "per_slot" });
+        let patch = map(json!({
+            "anchor": { "kind": "sheet", "anchor": "top_left", "at": null },
+            "repeat": { "kind": "per_sheet" },
+        }));
+        let mut effective = base.clone();
+        merge_patch(&mut effective, &Value::Object(patch.clone()));
+        let info = MarkInfo {
+            layout: LayoutId(uuid::Uuid::from_u128(100)),
+            id: MarkId(uuid::Uuid::from_u128(1)),
+            library: Some(AssetId::new("mark.registration").expect("id")),
+            patch,
+            def: effective,
+            base,
+        };
+        // Back to the slots, now on every corner.
+        let new = json!({ "kind": "slot", "at": { "kind": "corner_each" }, "offset": { "x": "0mm", "y": "0mm" } });
+        let out = writes(&info, "/anchor", new);
+        let Value::Object(patch) = &out[0].1 else {
+            panic!("a patch");
+        };
+        assert!(
+            readable(&info.base, patch),
+            "the definition reads: {patch:?}"
+        );
+        let mut merged = info.base.clone();
+        merge_patch(&mut merged, &out[0].1);
+        assert_eq!(merged["anchor"]["at"], json!({ "kind": "corner_each" }));
+        assert_eq!(merged["repeat"], json!({ "kind": "per_slot" }));
     }
 
     #[test]
