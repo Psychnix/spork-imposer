@@ -195,8 +195,8 @@ fn rotation(
             .read_only(d.read_only)
             .show(ui, &d.fx, spec)
         {
-            let front = one.object.get("rotation").cloned().unwrap_or(json!(0));
-            return Some(Edit::Set(if now { front } else { Value::Null }));
+            // Each mark starts its back from its own front.
+            return Some(Edit::Each(back_rotations(one.objects, now)));
         }
         if one.value.is_null() || one.mixed {
             return None;
@@ -341,6 +341,10 @@ fn patches(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, spec: &Row<'_>) -> Option<E
             .read_only(d.read_only)
             .show(ui, &d.fx, &row)
             && !matches!(event.color, MarkColor::PerSeparation)
+            && !matches!(
+                event.how,
+                How::Drag(crate::inspector::fields::DragPhase::Move)
+            )
         {
             next[at] = event.color;
             out = Some(());
@@ -458,21 +462,51 @@ fn parts(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, label: &str) -> Option<Edit> 
         }
     }
     let (id, now) = changed?;
-    // The list keeps the order of the parts of the job.
-    let next: Vec<&String> = d
+    let order: Vec<&str> = d
         .lists
         .parts
         .iter()
-        .map(|(part, _)| part)
-        .filter(|part| {
-            if **part == id {
-                now
+        .map(|(part, _)| part.as_str())
+        .collect();
+    // Each mark keeps its own other parts.
+    Some(Edit::Each(
+        one.objects
+            .iter()
+            .map(|object| {
+                let own = object.pointer(one.field.pointer).unwrap_or(&Value::Null);
+                toggled_parts(own, &order, &id, now)
+            })
+            .collect(),
+    ))
+}
+
+/// The back rotation of each of `objects` when "differs on the back" is switched `on`: each
+/// starts from its own front rotation; switched off, none has one.
+fn back_rotations(objects: &[&Value], on: bool) -> Vec<Value> {
+    objects
+        .iter()
+        .map(|object| {
+            if on {
+                object.get("rotation").cloned().unwrap_or(json!(0))
             } else {
-                chosen.contains(part)
+                Value::Null
             }
         })
+        .collect()
+}
+
+/// The part list `own` with `id` switched `on`, in the order of the parts of the job.
+fn toggled_parts(own: &Value, order: &[&str], id: &str, on: bool) -> Value {
+    let has = |part: &str| {
+        own.as_array()
+            .is_some_and(|list| list.iter().any(|v| v.as_str() == Some(part)))
+    };
+    let next: Vec<&str> = order
+        .iter()
+        .copied()
+        .filter(|&part| if part == id { on } else { has(part) })
         .collect();
-    Some(Edit::Set(json!(next)))
+    json!(next)
 }
 
 fn symbology(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, spec: &Row<'_>) -> Option<Edit> {
@@ -749,6 +783,42 @@ fn optional_size(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_part_switched_over_several_marks_keeps_the_other_parts_of_each() {
+        let order = ["p1", "p2", "p3"];
+        assert_eq!(
+            toggled_parts(&json!(["p1"]), &order, "p3", true),
+            json!(["p1", "p3"])
+        );
+        assert_eq!(
+            toggled_parts(&json!(["p3", "p2"]), &order, "p3", true),
+            json!(["p2", "p3"])
+        );
+        assert_eq!(
+            toggled_parts(&json!(["p2", "p3"]), &order, "p2", false),
+            json!(["p3"])
+        );
+        assert_eq!(
+            toggled_parts(&Value::Null, &order, "p1", true),
+            json!(["p1"])
+        );
+    }
+
+    #[test]
+    fn the_back_of_each_mark_starts_from_its_own_front() {
+        let a = json!({ "rotation": 90.0 });
+        let b = json!({ "rotation": 180.0 });
+        let c = json!({});
+        assert_eq!(
+            back_rotations(&[&a, &b, &c], true),
+            vec![json!(90.0), json!(180.0), json!(0)]
+        );
+        assert_eq!(
+            back_rotations(&[&a, &b], false),
+            vec![Value::Null, Value::Null]
+        );
+    }
 
     #[test]
     fn a_switch_over_marks_of_different_values_writes_every_click() {

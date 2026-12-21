@@ -153,3 +153,12 @@
 - **Erwartetes Ergebnis:** Die Engine bildet das Schema (Raster und Falzfolge) aus der Seitenzahl und prüft, ob es auf den Bogen passt. Passt es nicht, gibt es eine Meldung; sonst wird ausgeschossen.
 - **Abnahmetest:** Ein Kreuzfalz mit 64 Seiten auf einem Bogen, der je Seite 4 × 8 Seiten fasst, ergibt 32 Seiten je Bogenseite in der richtigen Reihenfolge (QR-Orakel); ein zu kleiner Bogen ergibt eine Meldung.
 - **Übergang bis dahin:** Die drei Kreuzfalz-Schemata der Bibliothek; größere Bögen lassen sich nur mit eigenen Falzschemata oder mehreren Falzbögen füllen.
+
+### E17 – Obergrenze für die Stellen einer Nummerierung
+- **Status:** offen
+- **Braucht:** eine Grenze für `digits` in `spork-model` (Schema) und der Engine (`engine-marken.md` 7.8); Block B ändert dort nichts.
+- **Arbeitsschritt:** Der Benutzer gibt im Inspector unter Marke › Inhalt „Stellen" einer Nummerierung ein.
+- **Eingabe:** eine große Zahl, z. B. 1 000 000 000.
+- **Erwartetes Ergebnis:** Schema und Engine weisen Werte über einer festen Grenze (Vorschlag: 32) mit einer Meldung ab, statt die Nummer auf diese Breite aufzufüllen.
+- **Abnahmetest:** Ein Auftrag mit `digits: 1000000000` wird beim Laden gemeldet; das Ausschießen bleibt schnell und erzeugt keine Marke dieser Breite.
+- **Übergang bis dahin:** Die Vorschau im Inspector füllt höchstens auf 32 Stellen auf (M10b2); die Engine füllt weiterhin auf die eingegebene Breite auf.

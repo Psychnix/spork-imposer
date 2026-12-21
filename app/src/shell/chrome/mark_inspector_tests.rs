@@ -12,10 +12,10 @@ use serde_json::{Value, json};
 use spork_i18n::Lang;
 use spork_model::{EntityPath, MarkId, PropertyPath};
 use spork_session::{
-    Command, DocId, Exchange, Recording, Request, Response, SelectionItem, Settings, ViewState,
+    Command, DocId, Exchange, Recording, Request, Response, SelectionItem, ViewState,
 };
 
-use super::settings_tests::{Probe, rig_on};
+use super::settings_tests::{Probe, rig_on_set};
 use super::tests::recording_with_layout;
 use super::*;
 
@@ -67,8 +67,16 @@ fn on_marks(rec: Recording, ns: &[u128]) -> (Harness<'static, Shell>, Probe) {
 
 /// The same; with `hold` the session keeps the marks of the library it is asked for back.
 fn on_marks_held(rec: Recording, ns: &[u128], hold: bool) -> (Harness<'static, Shell>, Probe) {
-    let (mut h, probe) = rig_on(rec, Lang::En, Settings::default());
-    probe.hold_assets(hold);
+    on_marks_with(rec, ns, |probe| probe.hold_assets(hold))
+}
+
+/// The same with the session set up by `setup` before anything is asked for.
+fn on_marks_with(
+    rec: Recording,
+    ns: &[u128],
+    setup: impl FnOnce(&Probe),
+) -> (Harness<'static, Shell>, Probe) {
+    let (mut h, probe) = rig_on_set(rec, Lang::En, setup);
     let ctx = h.ctx.clone();
     h.state_mut().run(
         &ctx,
@@ -352,6 +360,19 @@ fn a_mark_of_the_library_names_where_it_comes_from() {
 
 /// A selection whose mark of the library is still loading offers no field yet: a change would
 /// reach only the marks that are there.
+#[test]
+fn a_library_mark_waits_for_the_job_that_may_hold_its_own_copy() {
+    // The job can keep its own copy of a library definition: until the job is read, the
+    // definition of the library is not shown or edited in its place.
+    let (h, _probe) = on_marks_with(recording_with_layout("marks-custom"), &[CENTER], |probe| {
+        probe.hold_job(true);
+    });
+    assert!(
+        h.query_by_label("Offset X").is_none(),
+        "no field before the job is read"
+    );
+}
+
 #[test]
 fn a_selection_waits_for_every_mark_before_it_can_be_edited() {
     let (mut h, probe) =

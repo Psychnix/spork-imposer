@@ -131,6 +131,9 @@ pub enum Edit {
         /// the back side has a field for each value, and the object is their parent).
         at: Option<&'static str>,
     },
+    /// Write its own value to each object, in the order of the objects of the field (`One::objects`):
+    /// a change that keeps what each object has, while the objects differ.
+    Each(Vec<Value>),
     /// Set the pages of the part.
     Pages(Vec<PageId>),
     /// Go back to the automatic value.

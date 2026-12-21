@@ -49,6 +49,8 @@ struct Tap {
     /// While set, `get_asset` is noted but not answered, and `save_asset` is not answered at all.
     hold_assets: Arc<AtomicBool>,
     held_assets: Arc<Mutex<Vec<(RequestId, AssetRef)>>>,
+    /// While set, the slice of the job is not answered.
+    hold_job: Arc<AtomicBool>,
     /// When set, a task `suggest` is started and finishes at once with this result.
     suggest: Arc<Mutex<Option<serde_json::Value>>>,
     /// The document the session lists once `new` was asked for.
@@ -70,6 +72,7 @@ pub(super) struct Probe {
     stale_dispatch: Arc<AtomicBool>,
     hold_assets: Arc<AtomicBool>,
     held_assets: Arc<Mutex<Vec<(RequestId, AssetRef)>>>,
+    hold_job: Arc<AtomicBool>,
     suggest: Arc<Mutex<Option<serde_json::Value>>>,
     fresh: Arc<Mutex<Option<spork_session::DocumentInfo>>>,
     files: Arc<Mutex<VecDeque<Result<Response, spork_session::RpcError>>>>,
@@ -221,6 +224,11 @@ impl Probe {
         self.hold_assets.store(on, Ordering::SeqCst);
     }
 
+    /// While `on`, the session leaves the requests for the slice of the job without an answer.
+    pub(super) fn hold_job(&self, on: bool) {
+        self.hold_job.store(on, Ordering::SeqCst);
+    }
+
     /// The session answers the `get_asset` requests it held back, from the built-in library.
     pub(super) fn answer_assets(&self) {
         let held = std::mem::take(
@@ -284,6 +292,7 @@ impl Tap {
         let stale_dispatch = Arc::new(AtomicBool::new(false));
         let hold_assets = Arc::new(AtomicBool::new(false));
         let held_assets = Arc::new(Mutex::new(Vec::new()));
+        let hold_job = Arc::new(AtomicBool::new(false));
         let suggest = Arc::new(Mutex::new(None));
         let fresh = Arc::new(Mutex::new(None));
         let made = Arc::new(AtomicBool::new(false));
@@ -296,6 +305,7 @@ impl Tap {
             stale_dispatch: Arc::clone(&stale_dispatch),
             hold_assets: Arc::clone(&hold_assets),
             held_assets: Arc::clone(&held_assets),
+            hold_job: Arc::clone(&hold_job),
             log: Arc::clone(&log),
             settings: Arc::clone(&settings),
             hold: Arc::clone(&hold),
@@ -325,6 +335,7 @@ impl Tap {
             stale_dispatch,
             hold_assets,
             held_assets,
+            hold_job,
             suggest,
             fresh,
             made,
@@ -378,6 +389,16 @@ impl SessionClient for Tap {
                 .unwrap_or_else(PoisonError::into_inner)
                 .push((id, reference.clone()));
             return id;
+        }
+        if matches!(
+            request,
+            Request::GetSlice {
+                slice: Slice::Job,
+                ..
+            }
+        ) && self.hold_job.load(Ordering::SeqCst)
+        {
+            return self.id();
         }
         if matches!(request, Request::SaveAsset { .. }) && self.hold_assets.load(Ordering::SeqCst) {
             return self.id();
@@ -744,8 +765,30 @@ fn on_docs(
     docs: &[serde_json::Value],
     config: Option<&Path>,
 ) -> (Harness<'static, Shell>, Probe) {
+    on_docs_set(rec, lang, settings, docs, config, |_| {})
+}
+
+/// The same as [`rig_on`] with the session set up by `setup` before the first frame.
+pub(super) fn rig_on_set(
+    rec: Recording,
+    lang: Lang,
+    setup: impl FnOnce(&Probe),
+) -> (Harness<'static, Shell>, Probe) {
+    let docs = [doc(1, Some("/jobs/booklet.spork"), false, false)];
+    on_docs_set(rec, lang, Settings::default(), &docs, None, setup)
+}
+
+fn on_docs_set(
+    rec: Recording,
+    lang: Lang,
+    settings: Settings,
+    docs: &[serde_json::Value],
+    config: Option<&Path>,
+    setup: impl FnOnce(&Probe),
+) -> (Harness<'static, Shell>, Probe) {
     let rec = with_lists(rec, docs);
     let (tap, probe) = Tap::new(MockSession::new(rec), settings);
+    setup(&probe);
     let shell = shell_on(Box::new(tap), lang, config);
     (harness(shell, wide()), probe)
 }

@@ -1698,6 +1698,22 @@ impl<'a> Panel<'a> {
                 self.local.errors.remove(key);
                 self.set(entity, field, &writes, &part);
             }
+            Edit::Each(values) => {
+                let Some(first) = values.first().cloned() else {
+                    return;
+                };
+                let writes: Vec<Write<'_>> = targets
+                    .iter()
+                    .zip(values)
+                    .map(|(&target, value)| Write {
+                        target,
+                        pointer: field.pointer.to_owned(),
+                        value,
+                    })
+                    .collect();
+                self.local.errors.remove(key);
+                self.set(entity, field, &writes, &first);
+            }
             Edit::Reset(reset) => {
                 self.local.errors.remove(key);
                 let writes: Vec<Write<'_>> = targets
@@ -1952,7 +1968,13 @@ impl<'a> Panel<'a> {
             let base = match &inst.def {
                 MarkDefRef::Inline { def } => Some((**def).clone()),
                 MarkDefRef::Library { id: asset } => {
-                    if let Some(copy) = job.and_then(|job| job.overrides.mark_defs.get(asset)) {
+                    // The job may hold its own copy of the definition: until the job is read,
+                    // the library's cannot stand in for it.
+                    let Some(job) = job else {
+                        found.loading = true;
+                        continue;
+                    };
+                    if let Some(copy) = job.overrides.mark_defs.get(asset) {
                         Some(copy.clone())
                     } else {
                         let reference = AssetRef::new(AssetKind::MarkDef, asset.clone());
@@ -2382,13 +2404,21 @@ struct MarkTargets {
     loading: bool,
 }
 
+/// The widest number the preview of a numbering pads to.
+const PREVIEW_DIGITS: u64 = 32;
+
 /// The first three numbers of a numbering, as the engine writes them (`engine-marken.md` 7.8):
 /// start, then by step, up to the end; with the digits, the prefix and the suffix.
 fn numbers_preview(kind: &Value) -> String {
     let start = kind.get("start").and_then(Value::as_i64).unwrap_or(1);
     let step = kind.get("step").and_then(Value::as_i64).unwrap_or(1);
     let end = kind.get("end").and_then(Value::as_i64);
-    let digits = kind.get("digits").and_then(Value::as_u64).unwrap_or(0) as usize;
+    // The width only pads with zeros: beyond the widest number it shows nothing more.
+    let digits = kind
+        .get("digits")
+        .and_then(Value::as_u64)
+        .unwrap_or(0)
+        .min(PREVIEW_DIGITS) as usize;
     let prefix = kind
         .get("prefix")
         .and_then(Value::as_str)
@@ -2526,3 +2556,19 @@ fn value_text(value: &Value) -> String {
 
 #[cfg(test)]
 mod spec_tests;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_huge_digit_count_keeps_the_numbering_preview_short() {
+        let kind =
+            json!({ "kind": "numbering", "start": 1, "step": 1, "digits": 1_000_000_000u64 });
+        let preview = numbers_preview(&kind);
+        assert!(preview.len() < 200, "{} characters", preview.len());
+        assert!(preview.contains(&format!("{:032}", 1)));
+        let short = json!({ "kind": "numbering", "start": 7, "step": 1, "digits": 4 });
+        assert!(numbers_preview(&short).contains("0007"));
+    }
+}
