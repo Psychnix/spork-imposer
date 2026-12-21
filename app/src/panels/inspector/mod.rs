@@ -1991,7 +1991,12 @@ impl<'a> Panel<'a> {
                 json,
                 revision: entry.valid_at,
                 at: String::new(),
-                mark: Some(mark::MarkInfo::of(layout, inst, def_json)),
+                mark: Some(mark::MarkInfo::of(
+                    layout,
+                    inst,
+                    def_json,
+                    serde_json::to_value(&base).unwrap_or(Value::Null),
+                )),
             });
         }
         found
@@ -2058,7 +2063,7 @@ impl<'a> Panel<'a> {
                 json,
                 revision: *revision,
                 at: String::new(),
-                mark: Some(mark::MarkInfo::of(*layout, inst, Value::Null)),
+                mark: Some(mark::MarkInfo::of(*layout, inst, Value::Null, Value::Null)),
             };
             let found = model::Findings::default();
             for field in fields::of(Entity::Mark)
@@ -2152,7 +2157,7 @@ impl<'a> Panel<'a> {
             if info.library.is_none() {
                 continue;
             }
-            let patch = mark::unpatched(&info.patch, pointer);
+            let patch = mark::reset(info, pointer);
             commands.push(mark::set(
                 info,
                 "/overrides".to_owned(),

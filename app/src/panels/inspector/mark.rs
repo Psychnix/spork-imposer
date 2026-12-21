@@ -30,12 +30,14 @@ pub struct MarkInfo {
     pub patch: Map<String, Value>,
     /// The effective definition as JSON.
     pub def: Value,
+    /// The definition without the patch as JSON (`Null` where it is not known).
+    pub base: Value,
 }
 
 impl MarkInfo {
     /// What a write needs of `inst` whose effective definition is `def`.
     #[must_use]
-    pub fn of(layout: LayoutId, inst: &MarkInstance, def: Value) -> Self {
+    pub fn of(layout: LayoutId, inst: &MarkInstance, def: Value, base: Value) -> Self {
         Self {
             layout,
             id: inst.id,
@@ -45,6 +47,7 @@ impl MarkInfo {
             },
             patch: inst.overrides.clone(),
             def,
+            base,
         }
     }
 
@@ -240,6 +243,64 @@ pub fn unpatched(patch: &Map<String, Value>, pointer: &str) -> Map<String, Value
     let keys: Vec<&str> = pointer.trim_start_matches('/').split('/').collect();
     remove(&mut out, &keys);
     out
+}
+
+/// The patch after `✎` on `pointer`. Anchor and repetition go together: when the reset leaves
+/// a rule of repetition the anchor does not allow, a reset of the anchor also takes the rule out
+/// of the patch, and where that is not enough (or the rule itself was reset) the patch names the
+/// first rule the anchor allows.
+#[must_use]
+pub fn reset(info: &MarkInfo, pointer: &str) -> Map<String, Value> {
+    let mut patch = unpatched(&info.patch, pointer);
+    if info.base.is_null() || !(pointer.starts_with("/anchor") || pointer.starts_with("/repeat")) {
+        return patch;
+    }
+    let fits = |patch: &Map<String, Value>| {
+        let mut def = info.base.clone();
+        merge_patch(&mut def, &Value::Object(patch.clone()));
+        let anchor = def
+            .pointer("/anchor/kind")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let rule = def
+            .pointer("/repeat/kind")
+            .and_then(Value::as_str)
+            .unwrap_or("per_sheet");
+        let allowed = allowed_repeats(anchor);
+        (allowed.contains(&rule), allowed[0])
+    };
+    if fits(&patch).0 {
+        return patch;
+    }
+    if pointer.starts_with("/anchor") {
+        let without = unpatched(&patch, "/repeat");
+        if fits(&without).0 {
+            return without;
+        }
+        patch = without;
+    }
+    let first = fits(&patch).1;
+    patch.insert("repeat".to_owned(), json!({ "kind": first }));
+    patch
+}
+
+/// `patch` merged into `target` (RFC 7396), as the engine applies the patch of a mark.
+fn merge_patch(target: &mut Value, patch: &Value) {
+    let Value::Object(patch) = patch else {
+        *target = patch.clone();
+        return;
+    };
+    if !target.is_object() {
+        *target = json!({});
+    }
+    let map = target.as_object_mut().expect("an object");
+    for (key, value) in patch {
+        if value.is_null() {
+            map.remove(key);
+        } else {
+            merge_patch(map.entry(key.clone()).or_insert(Value::Null), value);
+        }
+    }
 }
 
 /// Where a value of a mark inside the layout is written: at its pointer under `/def/def`, or,
@@ -487,6 +548,7 @@ mod tests {
             library: Some(AssetId::new("mark.registration").expect("id")),
             patch: Map::new(),
             def: area_def(),
+            base: Value::Null,
         };
         let new = json!({ "kind": "slot", "at": { "kind": "point", "anchor": "bottom" }, "offset": { "x": "0mm", "y": "0mm" } });
         let out = writes(&info, "/anchor", new);
@@ -521,6 +583,7 @@ mod tests {
             library: Some(AssetId::new("mark.registration").expect("id")),
             patch,
             def: effective,
+            base: Value::Null,
         };
         let out = writes(&info, "/anchor", json!({ "kind": "fold_line", "index": 0 }));
         let anchor = &out[0].1["anchor"];
@@ -544,6 +607,7 @@ mod tests {
             library: None,
             patch: map(json!({ "anchor": dragged })),
             def: effective,
+            base: Value::Null,
         };
         let out = writes(&info, "/anchor/offset/x", json!("7mm"));
         assert_eq!(
@@ -569,6 +633,42 @@ mod tests {
         assert_eq!(out[1].0, "/def/def/anchor");
         assert_eq!(out[1].1["kind"], "slot");
         assert_eq!(out[2], ("/overrides".to_owned(), json!({})));
+    }
+
+    #[test]
+    fn a_reset_leaves_an_anchor_and_a_rule_that_fit() {
+        // The library mark is anchored to an area; the patch made it a slot mark.
+        let patch = map(json!({
+            "anchor": { "kind": "slot", "at": { "kind": "point", "anchor": "bottom" }, "anchor": null },
+            "repeat": { "kind": "per_slot" },
+        }));
+        let mut effective = area_def();
+        effective["anchor"] = json!({ "kind": "slot", "at": { "kind": "point", "anchor": "bottom" }, "offset": { "x": "2mm", "y": "0mm" } });
+        effective["repeat"] = json!({ "kind": "per_slot" });
+        let info = MarkInfo {
+            layout: LayoutId(uuid::Uuid::from_u128(100)),
+            id: MarkId(uuid::Uuid::from_u128(1)),
+            library: Some(AssetId::new("mark.registration").expect("id")),
+            patch,
+            def: effective,
+            base: area_def(),
+        };
+        // The anchor goes back to the area: the rule of the slot goes with it.
+        assert_eq!(reset(&info, "/anchor"), Map::new());
+        // The rule goes back to the one of the area, which the slot does not allow: the patch
+        // names the rule of the slot.
+        assert_eq!(
+            Value::Object(reset(&info, "/repeat")),
+            json!({
+                "anchor": { "kind": "slot", "at": { "kind": "point", "anchor": "bottom" }, "anchor": null },
+                "repeat": { "kind": "per_slot" },
+            })
+        );
+        // A field that does not touch the pair is reset as it is.
+        assert_eq!(
+            Value::Object(reset(&info, "/anchor/at")),
+            json!({ "anchor": { "kind": "slot", "anchor": null }, "repeat": { "kind": "per_slot" } })
+        );
     }
 
     #[test]
@@ -606,6 +706,7 @@ mod tests {
             library: Some(AssetId::new("mark.registration").expect("id")),
             patch: map(json!({ "anchor": { "kind": "slot", "at": { "kind": "corner_each" } } })),
             def: area_def(),
+            base: Value::Null,
         };
         // A merge patch without the offset keeps the offset of the library.
         assert!(!info.overrides("/anchor/offset/x"));
@@ -642,6 +743,7 @@ mod tests {
             library: Some(AssetId::new("mark.registration").expect("id")),
             patch: Map::new(),
             def: area_def(),
+            base: Value::Null,
         };
         assert_eq!(
             writes(&info, "/instance/enabled", json!(false)),

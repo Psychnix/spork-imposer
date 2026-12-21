@@ -144,11 +144,19 @@ fn expression(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, spec: &Row<'_>) -> Optio
         field = field.hint(hint);
     }
     let TextEvent::Commit(typed) = field.show(ui, &d.fx, spec)?;
-    Some(Edit::Set(if typed.is_empty() {
-        Value::Null
-    } else {
-        Value::String(typed)
-    }))
+    Some(Edit::Set(stored_expression(&typed, d.fx.style)))
+}
+
+/// The value an accepted expression is stored as: in the syntax the job reads (decimal point),
+/// whatever separator it was typed with; empty is `null`.
+fn stored_expression(typed: &str, style: spork_geom::DecimalStyle) -> Value {
+    if typed.is_empty() {
+        return Value::Null;
+    }
+    match spork_expr::Expression::parse_with(typed, style) {
+        Ok(expression) => Value::String(expression.source().to_owned()),
+        Err(_) => Value::String(typed.to_owned()),
+    }
 }
 
 fn color(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, spec: &Row<'_>) -> Option<Edit> {
@@ -695,6 +703,21 @@ fn optional_size(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_expression_typed_with_a_decimal_comma_is_stored_with_a_point() {
+        let stored = stored_expression("3,5mm * signature.index", spork_geom::DecimalStyle::Comma);
+        assert_eq!(stored, json!("3.5mm * signature.index"));
+        assert!(spork_expr::Expression::parse(stored.as_str().expect("text")).is_ok());
+        assert_eq!(
+            stored_expression("sheet.index > 1", spork_geom::DecimalStyle::Comma),
+            json!("sheet.index > 1")
+        );
+        assert_eq!(
+            stored_expression("", spork_geom::DecimalStyle::Comma),
+            Value::Null
+        );
+    }
 
     #[test]
     fn tint_steps_read_and_write_as_a_list() {
