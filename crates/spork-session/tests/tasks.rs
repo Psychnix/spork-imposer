@@ -654,6 +654,101 @@ fn data_records_are_read_by_a_task() {
     );
 }
 
+/// Writes a table of `rows` records into `dir` and answers the data source for it.
+fn table(dir: &Path, name: &str, rows: usize) -> DataSource {
+    let file = dir.join(name);
+    let mut text = String::from("Name\n");
+    for i in 0..rows {
+        text.push_str(&format!("{name} {i}\n"));
+    }
+    std::fs::write(&file, text).unwrap();
+    DataSource::new(file.display().to_string(), DataFormat::delimited())
+}
+
+fn set_data(s: &mut Session, doc: DocId, data: &DataSource) {
+    s.handle(Request::Dispatch {
+        doc,
+        command: Command::SetProperty {
+            path: spork_model::PropertyPath {
+                target: spork_model::EntityPath::Job,
+                pointer: "/data".into(),
+            },
+            value: serde_json::to_value(data).unwrap(),
+        },
+        if_revision: None,
+    })
+    .unwrap();
+}
+
+fn record_count(s: &mut Session, doc: DocId) -> Result<u64, String> {
+    match s.handle(Request::GetSlice {
+        doc,
+        slice: Slice::Records { start: 0, count: 1 },
+    }) {
+        Ok(Response::Slice {
+            data: SliceData::Records { total, .. },
+            ..
+        }) => Ok(total),
+        Ok(other) => panic!("{other:?}"),
+        Err(error) => Err(error.code),
+    }
+}
+
+fn read_data(s: &mut Session, doc: DocId) -> TaskOutcome {
+    let task = start(s, TaskSpec::OpenData { doc });
+    assert!(s.wait_for_tasks(Duration::from_secs(10)));
+    finished(&s.take_events(), task).clone()
+}
+
+#[test]
+fn records_count_only_for_the_data_source_they_were_read_for() {
+    let fake = Arc::new(Fake::default());
+    let mut s = session(&fake);
+    let dir = tempfile::tempdir().unwrap();
+    let a = table(dir.path(), "a.csv", 3);
+    let b = table(dir.path(), "b.csv", 5);
+    let mut t = job();
+    t.job.data = Some(a.clone());
+    let doc = open(&mut s, &t.job);
+    assert!(matches!(read_data(&mut s, doc), TaskOutcome::Done { .. }));
+    assert_eq!(record_count(&mut s, doc), Ok(3));
+
+    // Another source: the table of the first one no longer counts, for the records and the
+    // engine alike, until the new one is read.
+    set_data(&mut s, doc, &b);
+    assert_eq!(record_count(&mut s, doc), Err("no-data".into()));
+    assert!(matches!(read_data(&mut s, doc), TaskOutcome::Done { .. }));
+    assert_eq!(record_count(&mut s, doc), Ok(5));
+
+    // Undo brings back the first source: the table read for the second one is left behind.
+    s.handle(Request::Undo { doc }).unwrap();
+    assert_eq!(s.document(doc).unwrap().job().data.as_ref(), Some(&a));
+    assert_eq!(record_count(&mut s, doc), Err("no-data".into()));
+    s.handle(Request::Redo { doc }).unwrap();
+    assert_eq!(record_count(&mut s, doc), Ok(5));
+}
+
+#[test]
+fn a_table_read_for_a_source_that_was_changed_meanwhile_is_dropped() {
+    let fake = Arc::new(Fake::default());
+    let mut s = session(&fake);
+    let dir = tempfile::tempdir().unwrap();
+    let a = table(dir.path(), "a.csv", 3);
+    let b = table(dir.path(), "b.csv", 5);
+    let mut t = job();
+    t.job.data = Some(a);
+    let doc = open(&mut s, &t.job);
+    // The read of the first source finishes only after the job names the second one.
+    let early = start(&mut s, TaskSpec::OpenData { doc });
+    set_data(&mut s, doc, &b);
+    let late = start(&mut s, TaskSpec::OpenData { doc });
+    assert!(s.wait_for_tasks(Duration::from_secs(10)));
+    let events = s.take_events();
+    assert!(matches!(finished(&events, early), TaskOutcome::Cancelled));
+    assert!(matches!(finished(&events, late), TaskOutcome::Done { .. }));
+    assert_eq!(record_count(&mut s, doc), Ok(5));
+}
+
 #[test]
 fn the_session_thread_reports_tasks_without_being_asked() {
     let fake = Arc::new(Fake::default());

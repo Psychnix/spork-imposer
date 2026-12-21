@@ -13046,7 +13046,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Records of the data source; needs `open_data` first (spec 5).",
+          "description": "Records of the data source; needs `open_data` first (spec 5), and again after `/data`\nchanged (also by undo or redo): records count only for the source they were read for.",
           "properties": {
             "count": {
               "description": "Most records, at most 1,000.",

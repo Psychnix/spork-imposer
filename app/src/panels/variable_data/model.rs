@@ -350,7 +350,17 @@ pub fn field_template(field: &str) -> String {
     if plain {
         format!("{{data.{field}}}")
     } else {
-        format!("{{data[\"{field}\"]}}")
+        // A quoted name of the expression language: `\\`, `\"` and `\n` are its escapes.
+        let mut quoted = String::with_capacity(field.len());
+        for c in field.chars() {
+            match c {
+                '\\' => quoted.push_str("\\\\"),
+                '"' => quoted.push_str("\\\""),
+                '\n' => quoted.push_str("\\n"),
+                c => quoted.push(c),
+            }
+        }
+        format!("{{data[\"{quoted}\"]}}")
     }
 }
 
@@ -512,6 +522,29 @@ mod tests {
         assert_eq!(field_template("Stra\u{df}e"), "{data.Stra\u{df}e}");
         assert_eq!(field_template("Name 2"), "{data[\"Name 2\"]}");
         assert_eq!(field_template("2nd"), "{data[\"2nd\"]}");
+        assert_eq!(field_template("a\"b\\c"), "{data[\"a\\\"b\\\\c\"]}");
+    }
+
+    #[test]
+    fn the_template_of_a_field_names_that_field_whatever_its_name_holds() {
+        for field in [
+            "Name",
+            "Name 2",
+            "Zoll \"",
+            "C:\\Pfad",
+            "zwei\nZeilen",
+            "{x}",
+            "'",
+        ] {
+            let template = spork_expr::Template::parse(&field_template(field))
+                .unwrap_or_else(|e| panic!("{field:?}: {e:?}"));
+            assert_eq!(
+                template.variables(),
+                vec![["data".to_owned(), field.to_owned()].as_slice()],
+                "{field:?}"
+            );
+            assert!(text_mark(field).is_some(), "{field:?}");
+        }
     }
 
     #[test]

@@ -401,7 +401,8 @@ pub enum Slice {
         /// Source.
         source: SourceId,
     },
-    /// Records of the data source; needs `open_data` first (spec 5).
+    /// Records of the data source; needs `open_data` first (spec 5), and again after `/data`
+    /// changed (also by undo or redo): records count only for the source they were read for.
     Records {
         /// First record, from 0.
         start: u64,
