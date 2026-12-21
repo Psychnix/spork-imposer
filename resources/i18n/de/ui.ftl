@@ -251,3 +251,7 @@ ui-file-open-issues = „{ $name }“ wurde geöffnet. Die Strukturprüfung nenn
 ui-file-save-issues = Gespeichert. Die Prüfungen nennen noch { $count } offene Meldungen.
 ui-file-export-changed = Der Auftrag hat sich während der Prüfung geändert. Exportiere noch einmal.
 ui-file-export-errors = Export gestoppt: Die Prüfungen nennen { $count } Fehler. Behebe sie zuerst.
+
+# Dateidialoge für Marken
+ui-file-dialog-mark-image = Bild für die Marke wählen
+ui-file-dialog-mark-pdf = PDF für die Marke wählen

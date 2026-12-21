@@ -208,6 +208,7 @@ impl PanelId {
                 | PanelId::Suggestions
                 | PanelId::Issues
                 | PanelId::Library
+                | PanelId::Marks
         )
     }
 }

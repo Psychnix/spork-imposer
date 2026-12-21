@@ -9,6 +9,7 @@ pub mod history;
 pub mod inspector;
 pub mod issues;
 pub mod library;
+pub mod marks;
 pub mod page_preview;
 pub mod pages;
 pub mod quickstart;

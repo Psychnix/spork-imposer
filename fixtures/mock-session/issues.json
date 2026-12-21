@@ -1724,7 +1724,16 @@
                   "assignment": {
                     "rules": []
                   },
-                  "marks": [],
+                  "marks": [
+                    {
+                      "id": "00000000-0000-0000-0000-0000000002c6",
+                      "def": {
+                        "kind": "library",
+                        "id": "mark.gone"
+                      },
+                      "enabled": true
+                    }
+                  ],
                   "gutters": {
                     "between_columns": "0pt",
                     "between_rows": "0pt"
@@ -3431,6 +3440,29 @@
           "data": {
             "kind": "issues",
             "issues": [
+              {
+                "severity": "error",
+                "code": "E_PRESET_MISSING",
+                "args": {
+                  "id": "mark.gone",
+                  "kind": "MarkDef"
+                },
+                "location": {
+                  "kind": "job"
+                }
+              },
+              {
+                "severity": "error",
+                "code": "E_PRESET_MISSING",
+                "args": {
+                  "id": "mark.gone"
+                },
+                "location": {
+                  "kind": "mark",
+                  "layout": "00000000-0000-0000-0000-000000000064",
+                  "id": "00000000-0000-0000-0000-0000000002c6"
+                }
+              },
               {
                 "severity": "error",
                 "code": "E_SOURCE_MISSING",
@@ -5254,6 +5286,29 @@
           "data": {
             "kind": "issues",
             "issues": [
+              {
+                "severity": "error",
+                "code": "E_PRESET_MISSING",
+                "args": {
+                  "id": "mark.gone",
+                  "kind": "MarkDef"
+                },
+                "location": {
+                  "kind": "job"
+                }
+              },
+              {
+                "severity": "error",
+                "code": "E_PRESET_MISSING",
+                "args": {
+                  "id": "mark.gone"
+                },
+                "location": {
+                  "kind": "mark",
+                  "layout": "00000000-0000-0000-0000-000000000064",
+                  "id": "00000000-0000-0000-0000-0000000002c6"
+                }
+              },
               {
                 "severity": "error",
                 "code": "E_SOURCE_MISSING",

@@ -172,19 +172,97 @@ pub fn text(template: &str, size_pt: f64) -> Option<MarkDefRef> {
     Some(MarkDefRef::Inline { def })
 }
 
+/// A kind of mark that needs a file first: the system dialog asks for it before the mark is
+/// made (`panels-domain.md` 2.4.1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FileArt {
+    /// A raster image.
+    Image,
+    /// A page of a PDF file.
+    Pdf,
+}
+
+impl FileArt {
+    /// The id the commands (`marks.add.<id>`) and the texts (`mark-kind-<id>`) use.
+    #[must_use]
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Image => "image",
+            Self::Pdf => "pdf",
+        }
+    }
+
+    /// The kind with this id.
+    #[must_use]
+    pub fn from_id(id: &str) -> Option<Self> {
+        [Self::Image, Self::Pdf]
+            .into_iter()
+            .find(|art| art.id() == id)
+    }
+}
+
+/// An image or PDF mark of `path`, in the top right corner of the printable area. A PDF mark
+/// shows page 1; both show the same on the back.
+#[must_use]
+pub fn file_mark(art: FileArt, path: &str) -> MarkDefRef {
+    let kind = match art {
+        FileArt::Image => json!({ "kind": "image", "path": path, "back": "same" }),
+        FileArt::Pdf => json!({ "kind": "pdf_mark", "source": path, "page": 1, "back": "same" }),
+    };
+    let anchor = json!({
+        "kind": "printable_area", "anchor": "top_right",
+        "offset": { "x": "5mm", "y": "5mm" },
+    });
+    let mut value = shared(art.id(), false, &kind, &anchor);
+    value["color"] = json!({ "kind": "registration" });
+    definition(art.id(), value)
+}
+
+/// A mark for the registration marks of a cutting system: the generic profile of the library, in
+/// the middle of the sheet.
+#[must_use]
+pub fn cutter_registration() -> MarkDefRef {
+    let kind = json!({ "kind": "cutter_registration", "profile": "markset.cutter.generic" });
+    let anchor = json!({
+        "kind": "sheet", "anchor": "center",
+        "offset": { "x": "0mm", "y": "0mm" },
+    });
+    let mut value = shared("cutter_registration", false, &kind, &anchor);
+    value["color"] = json!({ "kind": "registration" });
+    definition("cutter_registration", value)
+}
+
+fn definition(id: &str, value: serde_json::Value) -> MarkDefRef {
+    match serde_json::from_value::<MarkDef>(value) {
+        Ok(def) => MarkDefRef::Inline { def: Box::new(def) },
+        // The values are fixed; the tests keep them valid.
+        Err(error) => unreachable!("default mark of {id}: {error}"),
+    }
+}
+
 /// The shared members of the definitions inside the job.
-fn base(art: Art, kind: &serde_json::Value, anchor: &serde_json::Value) -> serde_json::Value {
+fn shared(
+    id: &str,
+    per_slot: bool,
+    kind: &serde_json::Value,
+    anchor: &serde_json::Value,
+) -> serde_json::Value {
     json!({
-        "id": format!("inline.{}", art.id()),
-        "name": format!("mark-kind-{}", art.id()),
+        "id": format!("inline.{id}"),
+        "name": format!("mark-kind-{id}"),
         "kind": kind,
         "anchor": anchor,
-        "repeat": { "kind": if art.per_slot() { "per_slot" } else { "per_side" } },
+        "repeat": { "kind": if per_slot { "per_slot" } else { "per_side" } },
         "visibility": { "sides": "both", "sheets": "all", "parts": [] },
         "rotation": 0,
         "stacking": "above",
         "overprint": false,
     })
+}
+
+/// The shared members of the definitions inside the job.
+fn base(art: Art, kind: &serde_json::Value, anchor: &serde_json::Value) -> serde_json::Value {
+    shared(art.id(), art.per_slot(), kind, anchor)
 }
 
 fn inline(art: Art) -> MarkDefRef {
@@ -241,11 +319,7 @@ fn inline(art: Art) -> MarkDefRef {
     };
     let mut value = base(art, &kind, &anchor);
     value["color"] = color;
-    match serde_json::from_value::<MarkDef>(value) {
-        Ok(def) => MarkDefRef::Inline { def: Box::new(def) },
-        // The values above are fixed; the test `every_default_parses` keeps them valid.
-        Err(error) => unreachable!("default mark of {}: {error}", art.id()),
-    }
+    definition(art.id(), value)
 }
 
 #[cfg(test)]
@@ -348,5 +422,52 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn the_marks_that_need_a_file_follow_the_spec() {
+        let MarkDefRef::Inline { def } = file_mark(FileArt::Image, "/logos/a.png") else {
+            panic!("inline");
+        };
+        assert_eq!(def.id.as_str(), "inline.image");
+        assert_eq!(def.name, "mark-kind-image");
+        match &def.kind {
+            MarkKind::Image { path, back } => {
+                assert_eq!(path, "/logos/a.png");
+                assert_eq!(*back, spork_model::marks::BackMode::Same);
+            }
+            other => panic!("{other:?}"),
+        }
+        let MarkDefRef::Inline { def } = file_mark(FileArt::Pdf, "/logos/a.pdf") else {
+            panic!("inline");
+        };
+        match &def.kind {
+            MarkKind::PdfMark { source, page, .. } => {
+                assert_eq!((source.as_str(), *page), ("/logos/a.pdf", 1));
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(FileArt::from_id("pdf"), Some(FileArt::Pdf));
+        assert_eq!(FileArt::from_id("text"), None);
+        let MarkDefRef::Inline { def } = cutter_registration() else {
+            panic!("inline");
+        };
+        assert!(matches!(
+            &def.kind,
+            MarkKind::CutterRegistration { profile } if profile.as_str() == "markset.cutter.generic"
+        ));
+        assert!(matches!(
+            def.anchor,
+            spork_model::marks::MarkAnchor::Sheet(_)
+        ));
+    }
+
+    #[test]
+    fn the_cutter_profile_of_the_default_is_in_the_library() {
+        let reference = AssetRef::new(
+            AssetKind::MarkSet,
+            AssetId::new("markset.cutter.generic").unwrap(),
+        );
+        assert!(Library::builtin().get(&reference).is_some());
     }
 }

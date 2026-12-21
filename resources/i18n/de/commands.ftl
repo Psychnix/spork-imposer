@@ -714,3 +714,23 @@ ui-palette-param-invalid = Wert zwischen { $min } und { $max } eingeben.
 
 # Weitere Gründe
 cmd-why-arguments = Dem Befehl fehlt ein Wert.
+
+# Befehle des Markenpanels
+cmd-panel-marks-move-up = Marke nach oben
+cmd-panel-marks-move-up-keywords = marke verschieben reihenfolge
+cmd-panel-marks-move-down = Marke nach unten
+cmd-panel-marks-move-down-keywords = marke verschieben reihenfolge
+cmd-panel-marks-detach = Marke von der Bibliothek lösen
+cmd-panel-marks-detach-keywords = marke lösen eigenständig bibliothek
+cmd-panel-marks-save-to-library = Marke in der Bibliothek speichern…
+cmd-panel-marks-save-to-library-keywords = marke sichern bibliothek
+cmd-panel-marks-show-in-canvas = Marke in der Ansicht zeigen
+cmd-panel-marks-show-in-canvas-keywords = marke zeigen zoom
+cmd-panel-marks-duplicate = Marke duplizieren
+cmd-panel-marks-duplicate-keywords = marke kopieren
+cmd-panel-marks-delete = Marke löschen
+cmd-panel-marks-delete-keywords = marke entfernen
+cmd-panel-marks-unpack-set = Markensatz auflösen
+cmd-panel-marks-unpack-set-keywords = markensatz einzeln marken
+cmd-panel-marks-remove-set = Markensatz entfernen
+cmd-panel-marks-remove-set-keywords = markensatz löschen

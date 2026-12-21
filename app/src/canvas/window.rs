@@ -357,8 +357,11 @@ pub enum Zoom {
     Fit,
     /// 100 %.
     Actual,
-    /// Fit the selection.
+    /// Fit the selection (the selected slots and marks).
     Selection,
+    /// Fit one mark of the shown sheet, whatever the selection holds: the panel "Marken" asks for
+    /// it together with the selection, which the session confirms only a moment later.
+    Mark(spork_model::MarkId),
 }
 
 /// What the commands on the guides of the layout do (they need the sheet, so the canvas does
@@ -405,6 +408,8 @@ pub enum Change {
     Mode(Mode),
     /// Switch one overlay.
     Overlay(Overlay),
+    /// Switch one overlay on (it stays on when it is).
+    Reveal(Overlay),
     /// Take the overlays of a preset.
     Preset(Preset),
     /// Switch between one side and the pair: the same pair again goes back to one side.
@@ -535,6 +540,7 @@ impl WindowView {
         match change {
             Change::Mode(mode) => self.mode = mode,
             Change::Overlay(overlay) => self.overlays.toggle(overlay),
+            Change::Reveal(overlay) => self.overlays.set(overlay, true),
             Change::Preset(preset) => self.overlays = Overlays::preset(preset),
             Change::Pair(pair) => {
                 self.pair = if self.pair == pair {

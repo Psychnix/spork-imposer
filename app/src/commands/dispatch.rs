@@ -10,8 +10,8 @@
 
 use spork_geom::{Length, Side};
 use spork_model::job::{BleedChoice, BleedMode, ScaleMode};
-use spork_model::{EntityPath, PropertyPath};
-use spork_session::defaults::LayoutKind;
+use spork_model::{AssetId, AssetKind, EntityPath, PropertyPath};
+use spork_session::defaults::{self, Art, FileArt, LayoutKind};
 use spork_session::{
     Command, DocId, Request, RulerBox, RulerCorner, RulerOrigin, SelectMode, SelectScope,
     SelectionItem, Settings, Similar, Theme, Tool, Units, ViewChange, ViewState,
@@ -24,6 +24,7 @@ use super::registry::{self, Check, CommandSpec};
 use crate::canvas::window::{Change, ItemOp, WindowView, change_of, item_change};
 use crate::panels::PanelId;
 use crate::panels::inspector::layouts;
+use crate::panels::marks::model::{self as marks_model, Group};
 use crate::session::State;
 use crate::workspaces::{self, Entry};
 
@@ -116,9 +117,46 @@ pub enum Effect {
     /// Show the Prüfungen panel of a document that was just checked (`job.check`): it announces
     /// the summary once.
     Check(DocId),
+    /// Choose the file of an image or PDF mark (`marks.add.image`, `marks.add.pdf`): the system
+    /// dialog first, the mark when a file was chosen, nothing otherwise.
+    MarkFile(FileArt),
+    /// Something the panel "Marken" does that needs the marks of the layout, the sets of the job
+    /// or the assets: the shell works it out from the state of the app.
+    Marks(MarksOp),
+    /// Show the Bibliothek panel on the list of one kind of assets (`marks.library`).
+    Library(AssetKind),
     /// Close the window; at the end of the program the app ends. (Asking about unsaved changes
     /// comes with saving, M8.)
     Quit,
+}
+
+/// An action of the panel "Marken" (`panels-domain.md` 2.4.3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MarksOp {
+    /// The selected marks one place up inside their group.
+    MoveUp,
+    /// The selected marks one place down inside their group.
+    MoveDown,
+    /// The selected marks above or below the page content.
+    Stacking(Group),
+    /// The selected mark gets the effective definition of its own.
+    Detach,
+    /// The page "Marke in der Bibliothek speichern".
+    SaveToLibrary,
+    /// The sheet and the place of the selected mark.
+    ShowInCanvas,
+    /// A copy of each selected mark.
+    Duplicate,
+    /// The selected marks are removed.
+    Delete,
+    /// The set is appended to the sets of the job.
+    ApplySet(AssetId),
+    /// The page "Markensatz speichern".
+    SaveSet,
+    /// The marks of the set go to every layout, the set leaves the job.
+    UnpackSet(AssetId),
+    /// The set leaves the job.
+    RemoveSet(AssetId),
 }
 
 /// One step of a command.
@@ -405,6 +443,37 @@ pub const IMPLEMENTED: &[&str] = &[
     "job.duplicate_layout",
     "job.delete_layout",
     "job.distribute_pages",
+    "marks.add.crop",
+    "marks.add.bleed",
+    "marks.add.fold",
+    "marks.add.collating",
+    "marks.add.registration",
+    "marks.add.center",
+    "marks.add.side_lay",
+    "marks.add.gripper",
+    "marks.add.color_bar",
+    "marks.add.sheet_info",
+    "marks.add.text",
+    "marks.add.numbering",
+    "marks.add.barcode",
+    "marks.add.shape",
+    "marks.add.image",
+    "marks.add.pdf",
+    "marks.add.cutter_registration",
+    "marks.apply_set",
+    "marks.save_set",
+    "marks.stacking.above",
+    "marks.stacking.below",
+    "marks.library",
+    "panel.marks.move_up",
+    "panel.marks.move_down",
+    "panel.marks.detach",
+    "panel.marks.save_to_library",
+    "panel.marks.show_in_canvas",
+    "panel.marks.duplicate",
+    "panel.marks.delete",
+    "panel.marks.unpack_set",
+    "panel.marks.remove_set",
 ];
 
 /// Whether this module does the command.
@@ -571,6 +640,53 @@ fn build(id: &str, call: &Invocation, ctx: &Ctx<'_>) -> Result<Vec<Action>, Refu
             ])
         }
         "view.mode.3d" => effect(Effect::Panel(PanelId::Fold3d)),
+        _ if id.starts_with("marks.add.") => {
+            let kind = &id["marks.add.".len()..];
+            let layout = ctx
+                .view
+                .and_then(|v| v.active_layout)
+                .ok_or(Refusal::Unavailable("cmd-why-layout"))?;
+            let doc = doc()?;
+            if let Some(art) = FileArt::from_id(kind) {
+                return effect(Effect::MarkFile(art));
+            }
+            let defs = match kind {
+                "cutter_registration" => vec![defaults::cutter_registration()],
+                _ => defaults::marks(
+                    Art::from_id(kind).ok_or(Refusal::Arguments("cmd-why-arguments"))?,
+                ),
+            };
+            Ok(actions_of(marks_model::add(doc, layout, defs)))
+        }
+        "marks.apply_set" => {
+            let set = call
+                .str_arg("set")
+                .and_then(|id| AssetId::new(id).ok())
+                .ok_or(Refusal::Arguments("cmd-why-arguments"))?;
+            effect(Effect::Marks(MarksOp::ApplySet(set)))
+        }
+        "marks.save_set" => effect(Effect::Marks(MarksOp::SaveSet)),
+        "marks.stacking.above" => effect(Effect::Marks(MarksOp::Stacking(Group::Above))),
+        "marks.stacking.below" => effect(Effect::Marks(MarksOp::Stacking(Group::Below))),
+        "marks.library" => effect(Effect::Library(AssetKind::MarkDef)),
+        "panel.marks.move_up" => effect(Effect::Marks(MarksOp::MoveUp)),
+        "panel.marks.move_down" => effect(Effect::Marks(MarksOp::MoveDown)),
+        "panel.marks.detach" => effect(Effect::Marks(MarksOp::Detach)),
+        "panel.marks.save_to_library" => effect(Effect::Marks(MarksOp::SaveToLibrary)),
+        "panel.marks.show_in_canvas" => effect(Effect::Marks(MarksOp::ShowInCanvas)),
+        "panel.marks.duplicate" => effect(Effect::Marks(MarksOp::Duplicate)),
+        "panel.marks.delete" => effect(Effect::Marks(MarksOp::Delete)),
+        "panel.marks.unpack_set" | "panel.marks.remove_set" => {
+            let set = call
+                .str_arg("set")
+                .and_then(|id| AssetId::new(id).ok())
+                .ok_or(Refusal::Arguments("cmd-why-arguments"))?;
+            effect(Effect::Marks(if id == "panel.marks.unpack_set" {
+                MarksOp::UnpackSet(set)
+            } else {
+                MarksOp::RemoveSet(set)
+            }))
+        }
         _ if id.starts_with("job.new_layout.") => {
             let kind = layout_kind(&id["job.new_layout.".len()..])
                 .ok_or(Refusal::Arguments("cmd-why-arguments"))?;
@@ -643,6 +759,14 @@ fn build(id: &str, call: &Invocation, ctx: &Ctx<'_>) -> Result<Vec<Action>, Refu
             view(ViewChange::Tool { tool })
         }
         _ => Err(Refusal::NotYet),
+    }
+}
+
+/// The requests of a step of the history as actions: a transaction goes out as a chain.
+fn actions_of(requests: Vec<Request>) -> Vec<Action> {
+    match requests.first() {
+        Some(Request::BeginTx { .. }) => vec![Action::Chain(requests)],
+        _ => requests.into_iter().map(Action::request).collect(),
     }
 }
 
@@ -1519,9 +1643,16 @@ mod tests {
             selection: Selection::with(&[(Kind::Page, 1)]),
             ..everything()
         };
+        let marks = Facts {
+            selection: Selection::with(&[(Kind::Mark, 1)]),
+            ..everything()
+        };
         for spec in registry::all() {
             let facts = if spec.id == "sheet.slots.swap" {
                 &two
+            } else if spec.id.starts_with("marks.stacking.") || spec.id.starts_with("panel.marks.")
+            {
+                &marks
             } else if spec.id.starts_with("pages.scale.") || spec.id.starts_with("pages.bleed.") {
                 &pages
             } else {

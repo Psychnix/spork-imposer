@@ -577,6 +577,10 @@ pub struct Shell {
     /// A widget that gets the keyboard focus as soon as it is on the screen, and the window it is
     /// in.
     pending_focus: Option<(ViewportId, egui::Id)>,
+    /// The search of "Show in canvas" for a sheet that places the mark, while it runs.
+    show_mark: Option<marks::ShowMark>,
+    /// An action of the marks panel that waits for the slices it needs.
+    pending_marks: Option<marks::PendingMarks>,
     /// The window of its own whose frame is being worked on: what a command changes in "the
     /// window" (its layout, its focus mode) is changed there. `None` for the main window.
     scope: Option<Key>,
@@ -664,6 +668,8 @@ impl Shell {
             overlay: ViewportId::ROOT,
             areas: Areas::default(),
             pending_focus: None,
+            show_mark: None,
+            pending_marks: None,
             scope: None,
             second: Vec::new(),
             opened: HashMap::new(),
@@ -1116,6 +1122,8 @@ impl Shell {
         for slice in frame::take_wanted(ctx, doc) {
             self.connection.want(doc, &slice);
         }
+        self.advance_show_mark(ctx);
+        self.retry_marks_op(ctx);
         self.want_canvas_slices(doc);
         self.drive_preview(doc);
         self.take_in_other_previews(doc);
@@ -1726,6 +1734,8 @@ impl Shell {
             settings: &state.settings,
             focus: if frame::pages_focused(ctx) {
                 Focus::Pages
+            } else if frame::marks_focused(ctx) {
+                Focus::Marks
             } else {
                 self.focus
             },
@@ -1851,6 +1861,12 @@ impl Shell {
             }
             Effect::SaveTemplate(doc) => {
                 crate::panels::library::show_save_page(ctx, doc);
+                self.show_panel(ctx, PanelId::Library);
+            }
+            Effect::Marks(op) => self.marks_op(ctx, &op),
+            Effect::MarkFile(art) => self.pick_mark_file(ctx, art),
+            Effect::Library(kind) => {
+                crate::panels::library::show_kind(ctx, kind);
                 self.show_panel(ctx, PanelId::Library);
             }
             Effect::NewLayout(kind) => {
@@ -2309,6 +2325,7 @@ fn draw(
 mod assets;
 mod files;
 mod library;
+mod marks;
 mod new_layout;
 mod other_windows;
 mod suggestions;
@@ -2342,6 +2359,8 @@ mod inspector_panel_tests;
 mod issues_panel_tests;
 #[cfg(test)]
 mod library_panel_tests;
+#[cfg(test)]
+mod marks_panel_tests;
 #[cfg(test)]
 mod menu_tests;
 #[cfg(test)]

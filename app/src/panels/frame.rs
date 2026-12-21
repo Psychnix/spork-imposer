@@ -418,6 +418,21 @@ pub fn pages_focused(ctx: &Context) -> bool {
         .is_some_and(|seen| now.saturating_sub(seen) <= 1)
 }
 
+/// The panel "Marken" has the keyboard focus in this frame: `edit.select_all` and the like then
+/// work on its marks (spec `commands.md` 4).
+pub fn mark_marks_focus(ctx: &Context) {
+    let now = ctx.cumulative_pass_nr();
+    ctx.data_mut(|data| data.insert_temp(Id::unique("marks-panel-focus"), now));
+}
+
+/// Whether the panel "Marken" had the keyboard focus in this or the last frame.
+#[must_use]
+pub fn marks_focused(ctx: &Context) -> bool {
+    let now = ctx.cumulative_pass_nr();
+    ctx.data(|data| data.get_temp::<u64>(Id::unique("marks-panel-focus")))
+        .is_some_and(|seen| now.saturating_sub(seen) <= 1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

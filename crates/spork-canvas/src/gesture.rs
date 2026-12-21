@@ -18,7 +18,7 @@ use spork_model::layout::{
     BlockAlignment, Generator, Guide, GuideOrientation, Layout, SheetSizeSpec, SlotDef, SlotKey,
     SlotOverride, SlotRotation, Spacing, WorkStyle,
 };
-use spork_model::marks::{AnchorAt, MarkAnchor};
+use spork_model::marks::{AnchorAt, MarkAnchor, MarkDef};
 use spork_session::{
     Command, DocId, Label, Request, RpcError, SelectMode, SelectionItem, Tool, Units, ViewChange,
 };
@@ -574,6 +574,20 @@ pub fn effective_anchor(def: &MarkAnchor, overrides: &Map<String, Value>) -> Mar
     let mut value = serde_json::to_value(def).unwrap_or(Value::Null);
     merge_patch(&mut value, patch);
     serde_json::from_value(value).unwrap_or(*def)
+}
+
+/// The effective definition of a mark: `def` with the instance's `overrides` as a JSON merge
+/// patch (RFC 7386), the merge the engine applies (`spork-engine` marks). When the patch makes
+/// the definition invalid (a half-typed value), the definition itself stays: the list of marks
+/// still names the mark, and the engine reports the instance.
+#[must_use]
+pub fn effective_def(def: &MarkDef, overrides: &Map<String, Value>) -> MarkDef {
+    if overrides.is_empty() {
+        return def.clone();
+    }
+    let mut value = serde_json::to_value(def).unwrap_or(Value::Null);
+    merge_patch(&mut value, &Value::Object(overrides.clone()));
+    serde_json::from_value(value).unwrap_or_else(|_| def.clone())
 }
 
 fn merge_patch(target: &mut Value, patch: &Value) {

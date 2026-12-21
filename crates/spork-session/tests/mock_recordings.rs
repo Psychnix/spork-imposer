@@ -874,6 +874,19 @@ fn printable_mark(id: &str, name: &str, kind: &Value, anchor: &str, offset: (&st
     })
 }
 
+/// An instance of a definition of the library, with `overrides` (a merge patch).
+fn library_mark(n: u128, def: &str, enabled: bool, overrides: &Value) -> MarkInstance {
+    MarkInstance {
+        id: MarkId(id(n)),
+        def: MarkDefRef::Library {
+            id: AssetId::new(def).expect("id"),
+        },
+        enabled,
+        overrides: overrides.as_object().cloned().unwrap_or_default(),
+        piece: 1,
+    }
+}
+
 fn text_mark(n: u128) -> MarkInstance {
     let kind = json!({
         "kind": "text", "template": "{job.name} · Bogen {sheet.index}/{sheet.count}",
@@ -982,7 +995,7 @@ fn booklet_saddle_16() {
     let t = brochure();
     let mut rig = rig(
         "booklet-saddle-16",
-        "A5-Broschüre, Rückstichheftung, 16 Seiten, Schön- und Widerdruck, Markensatz Standard",
+        "A5-Broschüre, Rückstichheftung, 16 Seiten, Schön- und Widerdruck, Markensatz Standard, am Ende aufgelöst",
         &t,
     );
     let (doc, l0) = (rig.doc, layout_id(0));
@@ -1038,6 +1051,43 @@ fn booklet_saddle_16() {
         },
         "stale",
     );
+    // The mark set of the job unpacked into marks of the layout, in one step: the sheet is
+    // asked for before and after (the marks stay the same; only their origin changes).
+    let set = match Library::builtin().get(&AssetRef {
+        kind: AssetKind::MarkSet,
+        id: AssetId::new("markset.standard").expect("id"),
+    }) {
+        Some(Asset::MarkSet(set)) => set.clone(),
+        other => panic!("no mark set: {other:?}"),
+    };
+    rig.slice(Slice::Sheet {
+        layout: l0,
+        index: 0,
+    });
+    let revision = rig.revision();
+    rig.ok(Request::BeginTx {
+        doc,
+        label: Some(Label::new("history-unpack-mark-set").arg("name", &set.name)),
+        if_revision: Some(revision),
+    });
+    for (n, def) in (800u128..).zip(&set.marks) {
+        rig.command(Command::AddMark {
+            layout: l0,
+            mark: MarkInstance {
+                id: MarkId(id(n)),
+                def: def.clone(),
+                enabled: true,
+                overrides: serde_json::Map::new(),
+                piece: 1,
+            },
+        });
+    }
+    rig.set(EntityPath::Job, "/mark_sets", json!([]));
+    rig.ok(Request::CommitTx { doc });
+    rig.slice(Slice::Sheet {
+        layout: l0,
+        index: 0,
+    });
     rig.finish();
 }
 
@@ -1430,7 +1480,14 @@ fn marks_custom() {
         ),
         "Marken",
     );
-    t.last_layout().marks = vec![text_mark(700), registration_mark(701)];
+    // Crop marks of the library drawn below the content, a switched-off centre mark, a mark
+    // whose definition is gone: the groups, the symbols and the states of the list.
+    t.last_layout().marks = vec![
+        text_mark(700),
+        registration_mark(701),
+        library_mark(703, "mark.crop", true, &json!({ "stacking": "below" })),
+        library_mark(704, "mark.center", false, &json!({})),
+    ];
     let t = with_mark_set(t, "markset.offset");
     let mut rig = rig(
         "marks-custom",
@@ -1617,14 +1674,17 @@ fn issues() {
             def
         })
         .collect();
-    let t = with_late_back_warning(named(
+    let mut t = named(
         TestJob::new(4, A5, 0.0).layout(
             Generator::Manual { slots },
             (640.0, 450.0),
             WorkStyle::Simplex,
         ),
         "Auftrag mit Meldungen",
-    ));
+    );
+    // A mark whose definition is not in the library: a finding located at the mark.
+    t.last_layout().marks = vec![library_mark(710, "mark.gone", true, &json!({}))];
+    let t = with_late_back_warning(t);
     let (mut job, mut analyses) = parts(&t);
     let first = job.sources[0].id;
     let page_meta = analyses[0].meta.pages[0].clone();

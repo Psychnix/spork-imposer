@@ -714,3 +714,23 @@ ui-palette-param-invalid = Enter a value between { $min } and { $max }.
 
 # More reasons
 cmd-why-arguments = The command is missing a value.
+
+# Commands of the marks panel
+cmd-panel-marks-move-up = Move mark up
+cmd-panel-marks-move-up-keywords = mark move order
+cmd-panel-marks-move-down = Move mark down
+cmd-panel-marks-move-down-keywords = mark move order
+cmd-panel-marks-detach = Detach mark from its library definition
+cmd-panel-marks-detach-keywords = mark detach standalone library
+cmd-panel-marks-save-to-library = Save mark to the library…
+cmd-panel-marks-save-to-library-keywords = mark store library
+cmd-panel-marks-show-in-canvas = Show mark in the view
+cmd-panel-marks-show-in-canvas-keywords = mark show zoom
+cmd-panel-marks-duplicate = Duplicate mark
+cmd-panel-marks-duplicate-keywords = mark copy
+cmd-panel-marks-delete = Delete mark
+cmd-panel-marks-delete-keywords = mark remove
+cmd-panel-marks-unpack-set = Unpack mark set
+cmd-panel-marks-unpack-set-keywords = mark set single marks
+cmd-panel-marks-remove-set = Remove mark set
+cmd-panel-marks-remove-set-keywords = mark set delete
