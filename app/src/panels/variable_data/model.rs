@@ -345,8 +345,10 @@ pub fn uses_field(def: &MarkDef, field: &str) -> bool {
 /// The text of a template that shows the field.
 #[must_use]
 pub fn field_template(field: &str) -> String {
-    let plain =
-        field.chars().next().is_some_and(|c| !c.is_ascii_digit()) && field.chars().all(word_char);
+    // The keywords of the expression language cannot stand after a dot.
+    let plain = field.chars().next().is_some_and(|c| !c.is_ascii_digit())
+        && field.chars().all(word_char)
+        && !matches!(field, "true" | "false" | "and" | "or" | "not");
     if plain {
         format!("{{data.{field}}}")
     } else {
@@ -535,6 +537,12 @@ mod tests {
             "zwei\nZeilen",
             "{x}",
             "'",
+            "true",
+            "false",
+            "and",
+            "or",
+            "not",
+            "True",
         ] {
             let template = spork_expr::Template::parse(&field_template(field))
                 .unwrap_or_else(|e| panic!("{field:?}: {e:?}"));
