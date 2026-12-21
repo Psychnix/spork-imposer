@@ -90,6 +90,9 @@ pub enum Out {
     /// Ask the system dialog for a PDF or an image to add to the document, or, with none, to a
     /// new document (the quick start).
     PickSources(Option<DocId>),
+    /// Ask the system dialog for the image or PDF file of the marks the inspector shows and
+    /// write it to them.
+    PickMarkPath(Box<crate::panels::inspector::PathPick>),
     /// The quick start of a document is done (or given up): the document leaves the start
     /// workspace for the one of the imposition.
     FinishQuickstart(DocId),
@@ -384,6 +387,7 @@ fn waits_for_answer(item: &Out) -> bool {
             | Out::Task(_)
             | Out::NewDocument { .. }
             | Out::PickSources(_)
+            | Out::PickMarkPath(_)
             | Out::FinishQuickstart(_)
             | Out::Asset(_)
             | Out::Search(_)
@@ -1460,6 +1464,7 @@ impl Shell {
             }
             Out::NewDocument { files } => self.new_document(files),
             Out::PickSources(doc) => self.pick_sources(ctx, doc),
+            Out::PickMarkPath(pick) => self.pick_mark_path(ctx, pick),
             Out::FinishQuickstart(doc) => self.finish_quickstart(doc),
             Out::Asset(drop) => self.apply_asset(drop),
             Out::ClearTasks => self.connection.state_mut().tasks.clear_finished(),
@@ -2359,6 +2364,8 @@ mod inspector_panel_tests;
 mod issues_panel_tests;
 #[cfg(test)]
 mod library_panel_tests;
+#[cfg(test)]
+mod mark_inspector_tests;
 #[cfg(test)]
 mod marks_panel_tests;
 #[cfg(test)]

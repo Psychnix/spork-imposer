@@ -144,3 +144,12 @@
 - **Erwartetes Ergebnis:** Die Planung schlägt für ein Falzprodukt, dessen Seiten Einzelpaneele sind, Signatur-Layouts mit dem Falzschema des Produkts und `block_content: repeat` vor (nicht nur Nutzenraster aus Montageseiten); Kosten und Kennzahlen kommen wie bei den anderen Vorschlägen aus der Planung.
 - **Abnahmetest:** Ein Engine-Test mit sechs Einzelpaneelen im Schema `fold.zigzag-6`: Jeder Vorschlag ist ein Signatur-Layout mit diesem Schema und `Repeat`, setzt alle sechs Seiten und meldet keine Seitengrößen-Warnung; ein Test mit zwei Montageseiten behält die Nutzenraster.
 - **Übergang bis dahin:** Der Schnellstart legt für die Karte „Falzflyer“ im dritten Schritt selbst ein Signatur-Layout an (`defaults::layout` nimmt bei einem Falzprodukt dessen Falzschema und wiederholt den offenen Flyer); es gibt keine Vorschläge für diese Karte.
+
+### E16 – Kreuzfalz mit frei wählbarer Seitenzahl (Wunsch des Projektinhabers, 2026-12-21)
+- **Status:** offen
+- **Braucht:** M10e (Falzbogenplan) oder ein eigener Engine-Teil danach; die Bibliothek hat heute nur `fold.cross-8`, `fold.cross-16` und `fold.cross-32` (`resources/library/folds/`).
+- **Arbeitsschritt:** Der Benutzer wählt im Inspector unter Layout › Falzbogen den Kreuzfalz und gibt die Seitenzahl ein (8, 16, 32, 64, 128 …).
+- **Eingabe:** Seitenzahl, Bogenformat, Endformat mit Anschnitt und Stegen.
+- **Erwartetes Ergebnis:** Die Engine bildet das Schema (Raster und Falzfolge) aus der Seitenzahl und prüft, ob es auf den Bogen passt. Passt es nicht, gibt es eine Meldung; sonst wird ausgeschossen.
+- **Abnahmetest:** Ein Kreuzfalz mit 64 Seiten auf einem Bogen, der je Seite 4 × 8 Seiten fasst, ergibt 32 Seiten je Bogenseite in der richtigen Reihenfolge (QR-Orakel); ein zu kleiner Bogen ergibt eine Meldung.
+- **Übergang bis dahin:** Die drei Kreuzfalz-Schemata der Bibliothek; größere Bögen lassen sich nur mit eigenen Falzschemata oder mehreren Falzbögen füllen.

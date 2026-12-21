@@ -162,6 +162,7 @@ fn every_field_has_a_label_and_every_choice_an_entry_text_in_both_languages() {
             Entity::Slot,
             Entity::Override,
             Entity::Layout,
+            Entity::Mark,
         ] {
             for field in fields::of(entity) {
                 let key = field.label_key(entity);
@@ -426,6 +427,8 @@ fn setup(entity: Entity, field: &Field, target: &EntityPath, context: &Context) 
             option(Entity::Page, "/adjust/trim_source", "custom"),
         )],
         Shown::Cover => with_cover(),
+        // The mark fields are written through their own patch rules (`mark_tests`).
+        Shown::TagIn(..) | Shown::Pieces => unreachable!("only marks show by tag or pieces"),
         Shown::CoverSpread => {
             let mut steps = with_cover();
             steps.push(step(
@@ -561,6 +564,21 @@ fn values(entity: Entity, field: &Field, context: &Context) -> Vec<Value> {
         }
         Kind::Decimal(_) => vec![json!(1.5)],
         Kind::Count { .. } => vec![json!("auto"), json!(3)],
+        Kind::Template { .. }
+        | Kind::Expression
+        | Kind::MarkColor
+        | Kind::Rotation { .. }
+        | Kind::Font
+        | Kind::Patches
+        | Kind::TintSteps
+        | Kind::Parts
+        | Kind::Symbology
+        | Kind::File { .. }
+        | Kind::Profile
+        | Kind::Signed { .. }
+        | Kind::Repeat
+        | Kind::SlotAt
+        | Kind::OptionalSize(_) => unreachable!("only marks have {:?}", field.kind),
         Kind::Rules => vec![
             json!([]),
             json!([

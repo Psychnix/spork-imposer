@@ -50,6 +50,15 @@ pub struct Lists {
     pub pool: Vec<PageId>,
     /// The number of pages of the pool.
     pub pool_total: u32,
+    /// The variables of the templates and expressions of a mark, with whether only a mark on
+    /// slots can use them (`panels-domain.md` 2.3.4).
+    pub variables: Vec<(String, bool)>,
+    /// The parts of the job: id and name, in order.
+    pub parts: Vec<(String, String)>,
+    /// The mark sets of the cutting systems (`markset.cutter.*`).
+    pub profiles: Vec<AssetItem>,
+    /// The folder of the job file, when it has one: a path of a mark inside it shows relative.
+    pub job_dir: Option<String>,
     /// Where each page lies in `pool`, made when a field first asks: a part names its pages by
     /// id, and a lookup in the list for each one would take time that grows with the square of
     /// the pages.
@@ -87,6 +96,8 @@ pub struct One<'a> {
     pub field: &'a Field,
     /// The current value, `null` for none.
     pub value: &'a Value,
+    /// The whole object of the first target (a field of a mark looks at its anchor and kind).
+    pub object: &'a Value,
     /// Several objects have different values.
     pub mixed: bool,
     /// The origin of the value.
@@ -124,13 +135,20 @@ pub enum Edit {
     Reset(Reset),
     /// The input cannot be sent; this is the reason.
     Invalid(String),
+    /// Ask the system dialog for the file of a mark (a PDF with `pdf`, otherwise an image).
+    PickFile {
+        /// A PDF file.
+        pdf: bool,
+    },
+    /// Take the field out of the patch of a mark of the library (`✎`).
+    Unpatch,
 }
 
 fn length_of(value: &Value) -> Option<Length> {
     serde_json::from_value(value.clone()).ok()
 }
 
-fn length_json(length: Length) -> Value {
+pub(super) fn length_json(length: Length) -> Value {
     serde_json::to_value(length).unwrap_or(Value::Null)
 }
 
@@ -149,6 +167,7 @@ fn origin_of(d: &Draw<'_>, source: &Source) -> (Origin, Option<String>) {
     let texts = d.fx.texts;
     match source {
         Source::None => (Origin::None, None),
+        Source::Overridden => (Origin::Manual, Some(texts.get("inspector-goal-library"))),
         Source::Manual(reset) => {
             let goal = match reset.goal {
                 super::origin::Goal::Automatic => texts.get("inspector-goal-automatic"),
@@ -272,11 +291,12 @@ pub fn show(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>) -> Option<Edit> {
         ..Row::default()
     };
     let edit = draw(ui, d, one, &label, &spec);
-    if reset.get()
-        && !d.read_only
-        && let Source::Manual(target) = one.source
-    {
-        return Some(Edit::Reset(*target));
+    if reset.get() && !d.read_only {
+        match one.source {
+            Source::Manual(target) => return Some(Edit::Reset(*target)),
+            Source::Overridden => return Some(Edit::Unpatch),
+            _ => {}
+        }
     }
     edit
 }
@@ -581,6 +601,17 @@ fn draw(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, label: &str, spec: &Row<'_>) -
         Kind::Info => {
             let text = match value {
                 Value::Null => String::new(),
+                // The kind of a mark by its name (`mark-kind-…`).
+                Value::String(kind)
+                    if one.entity == Entity::Mark && one.field.pointer == "/kind/kind" =>
+                {
+                    let slug = match kind.as_str() {
+                        "center_mark" => "center",
+                        "pdf_mark" => "pdf",
+                        other => other,
+                    };
+                    texts.get(&format!("mark-kind-{slug}"))
+                }
                 Value::String(text) => text.clone(),
                 // The slots of a free montage: how many there are.
                 Value::Array(list) => list.len().to_string(),
@@ -663,6 +694,21 @@ fn draw(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, label: &str, spec: &Row<'_>) -
                 Err(_) => Some(Edit::Invalid(texts.get("field-error-number-expected"))),
             }
         }
+        Kind::Template { .. }
+        | Kind::Expression
+        | Kind::MarkColor
+        | Kind::Rotation { .. }
+        | Kind::Font
+        | Kind::Patches
+        | Kind::TintSteps
+        | Kind::Parts
+        | Kind::Symbology
+        | Kind::File { .. }
+        | Kind::Profile
+        | Kind::Signed { .. }
+        | Kind::Repeat
+        | Kind::SlotAt
+        | Kind::OptionalSize(_) => super::mark_rows::draw(ui, d, one, label, spec).flatten(),
         Kind::Decimal(places) => {
             let default = default_of(one.field.pointer);
             let shown = (!mixed)
@@ -766,7 +812,7 @@ fn page_extras(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, kind: Option<&str>) -> 
 }
 
 /// The value a number field ends with: a typed one, a step, or the end of a drag.
-fn settled(event: Option<NumberEvent>) -> Option<Number> {
+pub(super) fn settled(event: Option<NumberEvent>) -> Option<Number> {
     match event? {
         NumberEvent::Commit(value)
         | NumberEvent::Step { value, .. }

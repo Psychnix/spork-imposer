@@ -27,6 +27,8 @@ pub enum Entity {
     Override,
     /// The layout itself (5.3.4): its name, generator, gutters, alignment and creep.
     Layout,
+    /// A mark instance with its effective definition (`panels-domain.md` 2.3.2).
+    Mark,
 }
 
 impl Entity {
@@ -40,6 +42,7 @@ impl Entity {
             Entity::Page => "page",
             Entity::Sheet | Entity::Layout => "layout",
             Entity::Slot | Entity::Override => "slot",
+            Entity::Mark => "mark",
         }
     }
 }
@@ -177,6 +180,50 @@ pub enum Kind {
     /// The rules that send pages to a layout (5.4): a list of `page_range`, `page_size` and
     /// `sheet_count` rules, written as a whole.
     Rules,
+    /// A text with `{variable}` placeholders (`TemplateField`); with `optional` an empty field
+    /// sends `null`.
+    Template {
+        /// Empty means `null`.
+        optional: bool,
+    },
+    /// An expression of `spork-expr` (`ExpressionField`); empty sends `null`.
+    Expression,
+    /// The colour of a mark (`ColorField`).
+    MarkColor,
+    /// A rotation: 0/90/180/270 or free with a field for the degrees; with `optional` a switch
+    /// in front, whose "off" is `null`.
+    Rotation {
+        /// The switch "differs on the back".
+        optional: bool,
+    },
+    /// The font of a mark: the fonts of the program.
+    Font,
+    /// The patches of a colour bar: from the analysis or a list of colours.
+    Patches,
+    /// Percentages typed as `25; 50; 75`.
+    TintSteps,
+    /// The parts of the job to pick from; none means all.
+    Parts,
+    /// The symbology of a barcode, `other` with the number of Zint.
+    Symbology,
+    /// A file to pick (a PDF with `pdf`, otherwise an image).
+    File {
+        /// A PDF file.
+        pdf: bool,
+    },
+    /// A mark set of a cutting system (`markset.cutter.*`).
+    Profile,
+    /// A whole number that may be negative; with `optional` an empty field sends `null`.
+    Signed {
+        /// Empty means `null`.
+        optional: bool,
+    },
+    /// The rules of repetition the anchor allows (`engine-marken.md` 3).
+    Repeat,
+    /// The anchor on a slot: a point of the nine or every corner.
+    SlotAt,
+    /// Width and height that can be left out: a switch in front, whose "off" is `null`.
+    OptionalSize(&'static str),
 }
 
 /// When a field shows.
@@ -222,6 +269,11 @@ pub enum Shown {
     Tag(&'static str, &'static str),
     /// The tagged object at the pointer has none of these `kind`s.
     NotTag(&'static str, &'static [&'static str]),
+    /// The tagged object at the pointer has one of these `kind`s.
+    TagIn(&'static str, &'static [&'static str]),
+    /// The mark can show another piece than the first: a layout with variable data or more
+    /// pieces per slot (`vdp.md` 4). Known only to the panel; the table shows the field.
+    Pieces,
 }
 
 /// A field of an object.
@@ -1323,6 +1375,235 @@ pub const LAYOUT: &[Field] = &[
     f("/assignment/rules", "assignment", Kind::Rules),
 ];
 
+const AREA: &[&str] = &["sheet", "plate", "printable_area", "layout_block"];
+
+/// The anchors of a mark with what a choice writes (the offset stays, see `mark.rs`).
+const ANCHORS: &[Opt] = &[
+    o(
+        "sheet",
+        r#"{"kind":"sheet","anchor":"bottom_left","offset":{"x":"0mm","y":"0mm"}}"#,
+    ),
+    o(
+        "plate",
+        r#"{"kind":"plate","anchor":"bottom_left","offset":{"x":"0mm","y":"0mm"}}"#,
+    ),
+    o(
+        "printable_area",
+        r#"{"kind":"printable_area","anchor":"bottom_left","offset":{"x":"0mm","y":"0mm"}}"#,
+    ),
+    o(
+        "layout_block",
+        r#"{"kind":"layout_block","anchor":"bottom_left","offset":{"x":"0mm","y":"0mm"}}"#,
+    ),
+    o(
+        "slot",
+        r#"{"kind":"slot","at":{"kind":"corner_each"},"offset":{"x":"0mm","y":"0mm"}}"#,
+    ),
+    o(
+        "signature_spine",
+        r#"{"kind":"signature_spine","offset":{"x":"0mm","y":"0mm"}}"#,
+    ),
+    o(
+        "fold_line",
+        r#"{"kind":"fold_line","offset":{"x":"0mm","y":"0mm"}}"#,
+    ),
+    o(
+        "cut_line",
+        r#"{"kind":"cut_line","offset":{"x":"0mm","y":"0mm"}}"#,
+    ),
+];
+
+/// The rules of repetition with what a choice writes; the field offers those the anchor allows.
+pub const REPEATS: &[Opt] = &[
+    o("per_sheet", r#"{"kind":"per_sheet"}"#),
+    o("per_side", r#"{"kind":"per_side"}"#),
+    o(
+        "along_edge",
+        r#"{"kind":"along_edge","edge":"bottom","spacing":"50mm"}"#,
+    ),
+    o("per_slot", r#"{"kind":"per_slot"}"#),
+    o("per_signature", r#"{"kind":"per_signature"}"#),
+    o("per_fold_line", r#"{"kind":"per_fold_line"}"#),
+    o("per_cut_line", r#"{"kind":"per_cut_line"}"#),
+];
+
+const EDGES: &[Opt] = &[
+    o("top", r#""top""#),
+    o("bottom", r#""bottom""#),
+    o("left", r#""left""#),
+    o("right", r#""right""#),
+];
+
+const STYLES: &[Opt] = &[
+    o("cross_circle", r#""cross_circle""#),
+    o("cross", r#""cross""#),
+    o("circle", r#""circle""#),
+    o("star", r#""star""#),
+];
+
+const ALIGN: &[Opt] = &[
+    o("left", r#""left""#),
+    o("center", r#""center""#),
+    o("right", r#""right""#),
+];
+
+const FIT: &[Opt] = &[o("none", r#""none""#), o("shrink", r#""shrink""#)];
+
+const BACK: &[Opt] = &[o("same", r#""same""#), o("mirrored", r#""mirrored""#)];
+
+const GEOMS: &[Opt] = &[
+    o("line", r#"{"kind":"line","to":{"x":"20mm","y":"0mm"}}"#),
+    o("rect", r#"{"kind":"rect","size":{"w":"10mm","h":"5mm"}}"#),
+    o(
+        "ellipse",
+        r#"{"kind":"ellipse","size":{"w":"10mm","h":"10mm"}}"#,
+    ),
+    o(
+        "strip",
+        r#"{"kind":"strip","edge":"bottom","thickness":"3mm"}"#,
+    ),
+];
+
+const SIDES: &[Opt] = &[
+    o("both", r#""both""#),
+    o("front", r#""front""#),
+    o("back", r#""back""#),
+];
+
+const SHEETS: &[Opt] = &[
+    o("all", r#""all""#),
+    o("first", r#""first""#),
+    o("last", r#""last""#),
+];
+
+const STACKING: &[Opt] = &[o("above", r#""above""#), o("below", r#""below""#)];
+
+const fn kind_in(kinds: &'static [&'static str]) -> Shown {
+    Shown::TagIn("/kind", kinds)
+}
+
+/// The fields of a mark (`panels-domain.md` 2.3.2, the content per kind 2.3.3). The pointers
+/// are those of the effective definition; `/instance/…` are the fields of the instance.
+const MARK: &[Field] = &[
+    f("/name", "head", Kind::Text),
+    f("/kind/kind", "head", Kind::Info),
+    f("/instance/enabled", "head", Kind::Flag),
+    f("/instance/def", "head", Kind::Info),
+    f("/anchor", "place", Kind::Select(ANCHORS, Match::Tag)),
+    f("/anchor/anchor", "place", Kind::Anchor9).when(Shown::TagIn("/anchor", AREA)),
+    f("/anchor/at", "place", Kind::SlotAt).when(Shown::Tag("/anchor", "slot")),
+    f("/anchor/offset/x", "place", Kind::Length),
+    f("/anchor/offset/y", "place", Kind::Length),
+    f("/repeat", "place", Kind::Repeat),
+    f("/repeat/edge", "place", Kind::Select(EDGES, Match::Plain))
+        .when(Shown::Tag("/repeat", "along_edge")),
+    f("/repeat/spacing", "place", Kind::Length).when(Shown::Tag("/repeat", "along_edge")),
+    f("/rotation", "place", Kind::Rotation { optional: false }),
+    f("/rotation_back", "place", Kind::Rotation { optional: true }),
+    // The content of each kind.
+    f("/kind/length", "content", Kind::Length).when(kind_in(&["crop", "bleed", "fold"])),
+    f("/kind/offset", "content", Kind::Length).when(kind_in(&["crop", "bleed"])),
+    f("/kind/width", "content", Kind::Length).when(kind_in(&["crop", "bleed", "fold"])),
+    f("/kind/dash", "content", Kind::OptionalLength).when(kind_in(&["fold"])),
+    f("/kind/w", "content", Kind::Length).when(kind_in(&["collating"])),
+    f("/kind/h", "content", Kind::Length).when(kind_in(&["collating"])),
+    f("/kind/step", "content", Kind::Length).when(kind_in(&["collating"])),
+    f("/kind/text", "content", Kind::Template { optional: true }).when(kind_in(&["collating"])),
+    f(
+        "/kind/style",
+        "content",
+        Kind::Segmented(STYLES, Match::Plain),
+    )
+    .when(kind_in(&["registration"])),
+    f("/kind/size", "content", Kind::Length).when(kind_in(&[
+        "registration",
+        "center_mark",
+        "side_lay",
+        "gripper",
+        "text",
+        "numbering",
+    ])),
+    f("/kind/patches", "content", Kind::Patches).when(kind_in(&["color_bar"])),
+    f("/kind/patch_size", "content", Kind::Size).when(kind_in(&["color_bar"])),
+    f("/kind/tint_steps", "content", Kind::TintSteps).when(kind_in(&["color_bar"])),
+    f("/kind/gray_balance", "content", Kind::Flag).when(kind_in(&["color_bar"])),
+    f(
+        "/kind/template",
+        "content",
+        Kind::Template { optional: false },
+    )
+    .when(kind_in(&["text"])),
+    f("/kind/start", "content", Kind::Signed { optional: false }).when(kind_in(&["numbering"])),
+    f("/kind/end", "content", Kind::Signed { optional: true }).when(kind_in(&["numbering"])),
+    f("/kind/step", "content", Kind::Signed { optional: false }).when(kind_in(&["numbering"])),
+    f("/kind/digits", "content", whole(0)).when(kind_in(&["numbering"])),
+    f("/kind/prefix", "content", Kind::Text).when(kind_in(&["numbering"])),
+    f("/kind/suffix", "content", Kind::Text).when(kind_in(&["numbering"])),
+    f("/kind/font", "content", Kind::Font).when(kind_in(&["text", "numbering"])),
+    f(
+        "/kind/align",
+        "content",
+        Kind::Segmented(ALIGN, Match::Plain),
+    )
+    .when(kind_in(&["text"])),
+    f(
+        "/kind/frame",
+        "content",
+        Kind::OptionalSize(r#"{"w":"60mm","h":"20mm"}"#),
+    )
+    .when(kind_in(&["text"])),
+    f("/kind/wrap", "content", Kind::Flag).when(kind_in(&["text"])),
+    f("/kind/fit", "content", Kind::Segmented(FIT, Match::Plain)).when(kind_in(&["text"])),
+    f("/kind/symbology", "content", Kind::Symbology).when(kind_in(&["barcode"])),
+    f("/kind/data", "content", Kind::Template { optional: false }).when(kind_in(&["barcode"])),
+    f("/kind/size", "content", Kind::Size).when(kind_in(&["barcode"])),
+    f("/kind/quiet_zone", "content", Kind::Length).when(kind_in(&["barcode"])),
+    f("/kind/geom", "content", Kind::Select(GEOMS, Match::Tag)).when(kind_in(&["shape"])),
+    f("/kind/geom/to", "content", Kind::Point).when(Shown::Tag("/kind/geom", "line")),
+    f("/kind/geom/size", "content", Kind::Size)
+        .when(Shown::TagIn("/kind/geom", &["rect", "ellipse"])),
+    f(
+        "/kind/geom/edge",
+        "content",
+        Kind::Select(EDGES, Match::Plain),
+    )
+    .when(Shown::Tag("/kind/geom", "strip")),
+    f("/kind/geom/thickness", "content", Kind::Length).when(Shown::Tag("/kind/geom", "strip")),
+    f("/kind/stroke", "content", Kind::OptionalLength).when(kind_in(&["shape"])),
+    f("/kind/fill", "content", Kind::Flag).when(kind_in(&["shape"])),
+    f("/kind/path", "content", Kind::File { pdf: false }).when(kind_in(&["image"])),
+    f("/kind/source", "content", Kind::File { pdf: true }).when(kind_in(&["pdf_mark"])),
+    f("/kind/page", "content", whole(1)).when(kind_in(&["pdf_mark"])),
+    f("/kind/back", "content", Kind::Segmented(BACK, Match::Plain))
+        .when(kind_in(&["image", "pdf_mark"])),
+    f("/kind/profile", "content", Kind::Profile).when(kind_in(&["cutter_registration"])),
+    f("/color", "color", Kind::MarkColor),
+    f("/overprint", "color", Kind::Flag),
+    f(
+        "/visibility/sides",
+        "visibility",
+        Kind::Segmented(SIDES, Match::Plain),
+    ),
+    f(
+        "/visibility/sheets",
+        "visibility",
+        Kind::Segmented(SHEETS, Match::Plain),
+    ),
+    f("/visibility/parts", "visibility", Kind::Parts),
+    f("/visibility/condition", "visibility", Kind::Expression),
+    // "Erweitert": a section of its own that starts closed.
+    f("/shift/x", "advanced", Kind::Expression),
+    f("/shift/y", "advanced", Kind::Expression),
+    f("/layer", "advanced", Kind::OptionalText),
+    f(
+        "/stacking",
+        "advanced",
+        Kind::Segmented(STACKING, Match::Plain),
+    ),
+    f("/knockout", "advanced", Kind::OptionalLength),
+    f("/instance/piece", "advanced", whole(1)).when(Shown::Pieces),
+];
+
 /// The fields of an entity.
 #[must_use]
 pub fn of(entity: Entity) -> &'static [Field] {
@@ -1335,6 +1616,7 @@ pub fn of(entity: Entity) -> &'static [Field] {
         Entity::Slot => SLOT,
         Entity::Override => OVERRIDE,
         Entity::Layout => LAYOUT,
+        Entity::Mark => MARK,
     }
 }
 
@@ -1378,6 +1660,13 @@ pub fn is_shown(field: &Field, value: &Value) -> bool {
         Shown::ContentPage => tag(value, "/content").as_deref() == Some("page"),
         Shown::ContentAssigned => tag(value, "/content").as_deref() == Some("assigned"),
         Shown::Tag(pointer, kind) => tag(value, pointer).as_deref() == Some(kind),
+        Shown::TagIn(pointer, kinds) => {
+            tag(value, pointer).is_some_and(|own| kinds.contains(&own.as_str()))
+        }
+        Shown::Pieces => value
+            .pointer("/instance/pieces")
+            .and_then(Value::as_bool)
+            .unwrap_or(true),
         Shown::NotTag(pointer, kinds) => {
             tag(value, pointer).is_some_and(|own| !kinds.contains(&own.as_str()))
         }

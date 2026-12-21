@@ -440,6 +440,12 @@ panel-inspector-section-layout-gutters = Gutters
 panel-inspector-section-layout-alignment = Block alignment
 panel-inspector-section-layout-creep = Creep
 panel-inspector-section-layout-assignment = Page assignment
+panel-inspector-section-mark-head = Mark
+panel-inspector-section-mark-place = Placement
+panel-inspector-section-mark-content = Content
+panel-inspector-section-mark-color = Colour
+panel-inspector-section-mark-visibility = Visibility
+panel-inspector-section-mark-advanced = Advanced
 
 ## Checks (panels-core.md 8)
 panel-issues-loading = Loading …

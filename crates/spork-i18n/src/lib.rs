@@ -527,7 +527,13 @@ mod tests {
         let expr_ids: BTreeSet<String> = variables(Lang::De)
             .into_iter()
             .map(|(id, _)| id)
-            .filter(|id| id.starts_with("expr-"))
+            // The descriptions of variables and functions (`expr-var-…`, `expr-fn-…`) share the
+            // file; they are not errors.
+            .filter(|id| {
+                id.starts_with("expr-")
+                    && !id.starts_with("expr-var-")
+                    && !id.starts_with("expr-fn-")
+            })
             .collect();
         let mut seen = BTreeSet::new();
         for kind in all_expr_errors() {

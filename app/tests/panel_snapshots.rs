@@ -20,6 +20,7 @@ use std::time::Instant;
 use common::{booklet_document, recording, require};
 use egui::Vec2;
 use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
 use serde_json::json;
 use spork_app::commands::invocation::Invocation;
 use spork_app::commands::keymap::Os;
@@ -150,4 +151,65 @@ fn marks_list() {
         assert!(!require(), "no renderer for the image snapshot: {reason}");
         println!("SKIPPED: {reason}");
     }
+}
+
+/// The inspector on the mark `n` of the active layout of `name`, cut out of the impose workspace.
+fn inspector_on_mark(name: &str, n: u128, image: &str) {
+    let mut h = harness_of(name, false);
+    run(&mut h, "window.workspace", json!({ "id": "impose" }));
+    run(&mut h, "window.panel", json!({ "panel": "inspector" }));
+    {
+        let state = h.state_mut().connection.state_mut();
+        let doc = spork_session::DocId(1);
+        let layout = state
+            .views
+            .get(&doc)
+            .and_then(|view| view.active_layout)
+            .expect("an active layout");
+        let view = state.views.get_mut(&doc).expect("the view of the document");
+        view.selection = vec![spork_session::SelectionItem::Mark {
+            layout,
+            id: spork_model::MarkId(uuid::Uuid::from_u128(n)),
+        }];
+    }
+    h.run_steps(24);
+    // The head and the placement fold away: the image shows the content of the kind.
+    for section in ["Marke", "Platzierung"] {
+        // "Marke" is also the name of the tab, which comes first.
+        h.query_all_by_label(section)
+            .last()
+            .expect("the heading of the section")
+            .click_accesskit();
+        h.run_steps(4);
+    }
+    let rect = {
+        let layout = h
+            .state()
+            .workspaces()
+            .get("impose")
+            .expect("a standard workspace");
+        dock::leaves(layout)
+            .into_iter()
+            .find(|leaf| leaf.panel == PanelId::Inspector)
+            .expect("the inspector is in front")
+            .rect
+    };
+    if let Err(reason) = common::snapshot_part(&mut h, image, false, rect) {
+        assert!(!require(), "no renderer for the image snapshot: {reason}");
+        println!("SKIPPED: {reason}");
+    }
+}
+
+/// The inspector on a text mark of the layout (`panels-domain.md` 16.2, `inspector_mark_text`):
+/// the template with its variables, the font and the preview of the first sheet.
+#[test]
+fn inspector_mark_text() {
+    inspector_on_mark("marks-custom", 700, "panel-inspector-mark-text-dark-de");
+}
+
+/// The inspector on a barcode of variable data (`inspector_mark_barcode`): the symbology, the
+/// content from the record and the slot anchor.
+#[test]
+fn inspector_mark_barcode() {
+    inspector_on_mark("vdp-tickets", 702, "panel-inspector-mark-barcode-dark-de");
 }

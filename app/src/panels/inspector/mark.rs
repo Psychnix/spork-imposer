@@ -1,0 +1,543 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The context Mark of the inspector (`docs/specs/ui/panels-domain.md` 2.3.2 to 2.3.4, 2.4.2):
+//! what the fields of a mark show and how a change is written.
+//!
+//! The fields read the effective definition of the mark (the definition with the patch of the
+//! instance applied). Beside it the object the fields see carries the fields of the instance
+//! under `/instance`. A change of a mark of the library becomes a new patch (`/overrides`, the
+//! whole patch), a change of a mark defined inside the layout goes to `/def/def/<pointer>`, a
+//! change of the instance to its own pointer.
+
+use serde_json::{Map, Value, json};
+use spork_model::marks::{MarkDefRef, MarkInstance};
+use spork_model::{AssetId, EntityPath, LayoutId, MarkId, PropertyPath};
+use spork_session::{Command, DocId, Label, Request};
+
+/// The pointer of the fields of the instance inside the object the fields see.
+pub const INSTANCE: &str = "/instance";
+
+/// What a write to a mark needs besides the value: where the mark is and what it is made of.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MarkInfo {
+    /// The layout.
+    pub layout: LayoutId,
+    /// The instance.
+    pub id: MarkId,
+    /// The mark of the library the instance points to; `None` for a mark inside the layout.
+    pub library: Option<AssetId>,
+    /// The patch of the instance (empty for a mark inside the layout).
+    pub patch: Map<String, Value>,
+    /// The effective definition as JSON.
+    pub def: Value,
+}
+
+impl MarkInfo {
+    /// What a write needs of `inst` whose effective definition is `def`.
+    #[must_use]
+    pub fn of(layout: LayoutId, inst: &MarkInstance, def: Value) -> Self {
+        Self {
+            layout,
+            id: inst.id,
+            library: match &inst.def {
+                MarkDefRef::Library { id } => Some(id.clone()),
+                MarkDefRef::Inline { .. } => None,
+            },
+            patch: inst.overrides.clone(),
+            def,
+        }
+    }
+
+    /// Whether the patch changes the value at `pointer` of the definition (the field shows `✎`).
+    #[must_use]
+    pub fn overrides(&self, pointer: &str) -> bool {
+        self.library.is_some() && covers(&self.patch, pointer)
+    }
+}
+
+/// Whether the patch holds `pointer` or one of the objects above it as a value of its own (not
+/// as an object it goes into).
+fn covers(patch: &Map<String, Value>, pointer: &str) -> bool {
+    let mut at = patch;
+    let mut keys = pointer.trim_start_matches('/').split('/').peekable();
+    while let Some(key) = keys.next() {
+        match at.get(key) {
+            None => return false,
+            Some(Value::Object(inner)) if keys.peek().is_some() => at = inner,
+            Some(_) => return true,
+        }
+    }
+    true
+}
+
+/// The object the fields of an instance see: the effective definition, and under `/instance`
+/// whether it is on, the piece, and where the definition comes from (`origin` is the text of
+/// the field "Herkunft").
+#[must_use]
+pub fn view(inst: &MarkInstance, def: &Value, origin: &str) -> Value {
+    let mut view = def.clone();
+    if let Value::Object(map) = &mut view {
+        map.insert(
+            "instance".to_owned(),
+            json!({ "enabled": inst.enabled, "piece": inst.piece, "def": origin }),
+        );
+    }
+    view
+}
+
+/// The rules of repetition a kind of anchor allows, the first is the one a new anchor takes
+/// (`engine-marken.md` 3).
+#[must_use]
+pub fn allowed_repeats(anchor: &str) -> &'static [&'static str] {
+    match anchor {
+        "slot" => &["per_slot"],
+        "signature_spine" => &["per_signature"],
+        "fold_line" => &["per_fold_line"],
+        "cut_line" => &["per_cut_line"],
+        _ => &["per_sheet", "per_side", "along_edge"],
+    }
+}
+
+/// Whether the anchor is one of the areas (sheet, plate, printable area, block of slots).
+#[must_use]
+pub fn is_area(anchor: &str) -> bool {
+    matches!(
+        anchor,
+        "sheet" | "plate" | "printable_area" | "layout_block"
+    )
+}
+
+/// The anchor a choice of the field "Bezug" writes: the default of the new kind, keeping the
+/// offset and, between two areas, the point.
+#[must_use]
+pub fn switched_anchor(old: &Value, mut new: Value) -> Value {
+    let kind = |v: &Value| v.get("kind").and_then(Value::as_str).map(str::to_owned);
+    let (Some(from), Some(to)) = (kind(old), kind(&new)) else {
+        return new;
+    };
+    if from == to {
+        return old.clone();
+    }
+    if let Some(offset) = old.get("offset") {
+        new["offset"] = offset.clone();
+    }
+    if is_area(&from)
+        && is_area(&to)
+        && let Some(point) = old.get("anchor")
+    {
+        new["anchor"] = point.clone();
+    }
+    new
+}
+
+/// The values a change of the field at `pointer` writes into the definition: itself, and with a
+/// new kind of anchor the first rule of repetition it allows when the rule it has is not one of
+/// them.
+#[must_use]
+pub fn definition_writes(def: &Value, pointer: &str, value: Value) -> Vec<(String, Value)> {
+    if pointer != "/anchor" {
+        return vec![(pointer.to_owned(), value)];
+    }
+    let old = def.get("anchor").cloned().unwrap_or(Value::Null);
+    let anchor = switched_anchor(&old, value);
+    let kind = anchor
+        .get("kind")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let mut writes = vec![("/anchor".to_owned(), anchor)];
+    let rule = def
+        .pointer("/repeat/kind")
+        .and_then(Value::as_str)
+        .unwrap_or("per_sheet");
+    let allowed = allowed_repeats(&kind);
+    if !allowed.contains(&rule) {
+        writes.push(("/repeat".to_owned(), json!({ "kind": allowed[0] })));
+    }
+    writes
+}
+
+/// The patch with `value` at `pointer`. A tagged object that changes its kind (anchor, colour,
+/// geometry, repetition) is written whole, and the keys of the old one that the new one has not
+/// become `null`, so the merge takes them away. Lists are replaced whole.
+#[must_use]
+pub fn patched(
+    patch: &Map<String, Value>,
+    def: &Value,
+    pointer: &str,
+    value: Value,
+) -> Map<String, Value> {
+    let mut value = value;
+    if let (Some(Value::Object(old)), Value::Object(new)) = (def.pointer(pointer), &mut value)
+        && new.get("kind").is_some()
+        && old.get("kind") != new.get("kind")
+    {
+        for key in old.keys() {
+            if !new.contains_key(key) {
+                new.insert(key.clone(), Value::Null);
+            }
+        }
+    }
+    let mut root = Value::Object(patch.clone());
+    let keys: Vec<&str> = pointer.trim_start_matches('/').split('/').collect();
+    let mut at = &mut root;
+    for key in &keys[..keys.len() - 1] {
+        let map = at.as_object_mut().expect("an object");
+        let next = map.entry((*key).to_owned()).or_insert_with(|| json!({}));
+        if !next.is_object() {
+            *next = json!({});
+        }
+        at = next;
+    }
+    if let Some(map) = at.as_object_mut() {
+        map.insert(keys[keys.len() - 1].to_owned(), value);
+    }
+    match root {
+        Value::Object(map) => map,
+        _ => Map::new(),
+    }
+}
+
+/// The patch without `pointer`, and without the objects that became empty by it (`✎`).
+#[must_use]
+pub fn unpatched(patch: &Map<String, Value>, pointer: &str) -> Map<String, Value> {
+    fn remove(map: &mut Map<String, Value>, keys: &[&str]) {
+        let Some((first, rest)) = keys.split_first() else {
+            return;
+        };
+        if rest.is_empty() {
+            map.remove(*first);
+            return;
+        }
+        if let Some(Value::Object(inner)) = map.get_mut(*first) {
+            remove(inner, rest);
+            if inner.is_empty() {
+                map.remove(*first);
+            }
+        } else {
+            // The object above the field is a value of the patch: it goes as a whole.
+            map.remove(*first);
+        }
+    }
+    let mut out = patch.clone();
+    let keys: Vec<&str> = pointer.trim_start_matches('/').split('/').collect();
+    remove(&mut out, &keys);
+    out
+}
+
+/// Where a value of a mark inside the layout is written: at its pointer under `/def/def`, or,
+/// when an object above it is not there yet (an optional object such as `shift`), the shallowest
+/// missing object with the value in it.
+#[must_use]
+pub fn inline_write(def: &Value, pointer: &str, value: Value) -> (String, Value) {
+    let keys: Vec<&str> = pointer.trim_start_matches('/').split('/').collect();
+    let mut prefix = String::new();
+    for (at, key) in keys.iter().enumerate().take(keys.len() - 1) {
+        prefix.push('/');
+        prefix.push_str(key);
+        if def.pointer(&prefix).is_none_or(Value::is_null) {
+            // Build the object from here down.
+            let mut built = value;
+            for key in keys[at + 1..].iter().rev() {
+                built = json!({ (*key): built });
+            }
+            return (format!("/def/def{prefix}"), built);
+        }
+    }
+    (format!("/def/def{pointer}"), value)
+}
+
+/// The writes of one change of a mark: pointers inside the instance and their values. A field of
+/// the instance writes itself; a mark of the library writes its whole new patch; a mark inside
+/// the layout writes each value under `/def/def`.
+#[must_use]
+pub fn writes(info: &MarkInfo, pointer: &str, value: Value) -> Vec<(String, Value)> {
+    if let Some(own) = pointer.strip_prefix(INSTANCE) {
+        return vec![(own.to_owned(), value)];
+    }
+    let changes = definition_writes(&info.def, pointer, value);
+    if info.library.is_some() {
+        let mut patch = info.patch.clone();
+        for (pointer, value) in changes {
+            patch = patched(&patch, &info.def, &pointer, value);
+        }
+        return vec![("/overrides".to_owned(), Value::Object(patch))];
+    }
+    changes
+        .into_iter()
+        .map(|(pointer, value)| inline_write(&info.def, &pointer, value))
+        .collect()
+}
+
+/// The command that writes `value` at `pointer` of the instance.
+#[must_use]
+pub fn set(info: &MarkInfo, pointer: String, value: Value) -> Command {
+    Command::SetProperty {
+        path: PropertyPath {
+            target: EntityPath::Mark {
+                layout: info.layout,
+                id: info.id,
+            },
+            pointer,
+        },
+        value,
+    }
+}
+
+/// The commands as one step with `label`, guarded at its start by `revision`.
+#[must_use]
+pub fn chain(doc: DocId, label: Label, commands: Vec<Command>, revision: u64) -> Vec<Request> {
+    let mut out = vec![Request::BeginTx {
+        doc,
+        label: Some(label),
+        if_revision: Some(revision),
+    }];
+    out.extend(commands.into_iter().map(|command| Request::Dispatch {
+        doc,
+        command,
+        if_revision: None,
+    }));
+    out.push(Request::CommitTx { doc });
+    out
+}
+
+/// The file of an image or a PDF mark, asked for with the system dialog: what is written once
+/// the dialog answers.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PathPick {
+    /// The document.
+    pub doc: DocId,
+    /// A PDF file, otherwise an image.
+    pub pdf: bool,
+    /// The field (`/kind/path` or `/kind/source`).
+    pub pointer: String,
+    /// The marks with the revision they were read at.
+    pub marks: Vec<(MarkInfo, u64)>,
+}
+
+impl PathPick {
+    /// The step that writes the chosen `path` to every mark, `history-edit-mark`.
+    #[must_use]
+    pub fn requests(&self, path: &str) -> Vec<Request> {
+        let name = self
+            .marks
+            .first()
+            .and_then(|(info, _)| info.def.get("name").and_then(Value::as_str))
+            .unwrap_or_default();
+        let commands: Vec<Command> = self
+            .marks
+            .iter()
+            .flat_map(|(info, _)| {
+                writes(info, &self.pointer, json!(path))
+                    .into_iter()
+                    .map(|(pointer, value)| set(info, pointer, value))
+            })
+            .collect();
+        let revision = self.marks.first().map_or(0, |(_, revision)| *revision);
+        chain(
+            self.doc,
+            Label::new("history-edit-mark").arg("name", name),
+            commands,
+            revision,
+        )
+    }
+}
+
+/// The variables of a template or an expression of a mark (`engine-marken.md` 6), in the order
+/// of the table, with the fields of the open data source as `data.<Feld>`. Those that only a
+/// mark on a slot can use come with `true`.
+#[must_use]
+pub fn variables(data_fields: &[String]) -> Vec<(String, bool)> {
+    const GENERAL: &[&str] = &[
+        "job.name",
+        "job.number",
+        "customer",
+        "layout.name",
+        "part.name",
+        "work_style",
+        "sheet.index",
+        "sheet.count",
+        "side",
+        "surface",
+        "signature.index",
+        "signature.count",
+        "pages.first",
+        "pages.last",
+    ];
+    const SLOT: &[&str] = &["slot.page", "slot.label", "counter"];
+    const AFTER: &[&str] = &[
+        "file.name",
+        "date",
+        "time",
+        "user",
+        "press.name",
+        "paper.name",
+        "paper.weight",
+        "colors",
+        "tile.label",
+        "tile.row",
+        "tile.col",
+        "tile.index",
+        "tile.count",
+    ];
+    let mut out: Vec<(String, bool)> = GENERAL.iter().map(|v| ((*v).to_owned(), false)).collect();
+    out.extend(SLOT.iter().map(|v| ((*v).to_owned(), true)));
+    out.extend(data_fields.iter().map(|f| (format!("data.{f}"), true)));
+    out.push(("record".to_owned(), true));
+    out.push(("record.count".to_owned(), true));
+    out.extend(AFTER.iter().map(|v| ((*v).to_owned(), false)));
+    out
+}
+
+/// The functions and words of `spork-expr` the list of a template or an expression offers
+/// after the variables; `{if …}{else}{end}` only in templates.
+#[must_use]
+pub fn words(template: bool) -> Vec<&'static str> {
+    let mut out = vec![
+        "abs", "ceil", "floor", "round", "min", "max", "len", "upper", "lower", "trim", "left",
+        "right", "substr", "replace", "str", "and", "or", "not",
+    ];
+    if template {
+        out.extend(["if", "else", "end"]);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn map(value: Value) -> Map<String, Value> {
+        match value {
+            Value::Object(map) => map,
+            _ => panic!("an object"),
+        }
+    }
+
+    fn area_def() -> Value {
+        json!({
+            "name": "Passkreuz",
+            "kind": { "kind": "registration", "style": "cross_circle", "size": "5mm" },
+            "anchor": { "kind": "printable_area", "anchor": "left", "offset": { "x": "2mm", "y": "0mm" } },
+            "repeat": { "kind": "per_side" },
+        })
+    }
+
+    #[test]
+    fn a_value_goes_into_the_patch_at_its_pointer() {
+        let patch = patched(&Map::new(), &area_def(), "/anchor/offset/x", json!("7mm"));
+        assert_eq!(
+            Value::Object(patch),
+            json!({ "anchor": { "offset": { "x": "7mm" } } })
+        );
+    }
+
+    #[test]
+    fn a_new_kind_writes_the_whole_object_and_nulls_the_keys_of_the_old_one() {
+        let info = MarkInfo {
+            layout: LayoutId(uuid::Uuid::from_u128(100)),
+            id: MarkId(uuid::Uuid::from_u128(1)),
+            library: Some(AssetId::new("mark.registration").expect("id")),
+            patch: Map::new(),
+            def: area_def(),
+        };
+        let new = json!({ "kind": "slot", "at": { "kind": "point", "anchor": "bottom" }, "offset": { "x": "0mm", "y": "0mm" } });
+        let out = writes(&info, "/anchor", new);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].0, "/overrides");
+        let anchor = &out[0].1["anchor"];
+        assert_eq!(anchor["kind"], "slot");
+        assert_eq!(anchor["at"]["kind"], "point");
+        assert_eq!(anchor["anchor"], Value::Null);
+        assert!(anchor.get("anchor").is_some(), "the old key is named");
+        // The offset stays; the rule of repetition follows the anchor.
+        assert_eq!(anchor["offset"]["x"], "2mm");
+        assert_eq!(out[0].1["repeat"], json!({ "kind": "per_slot" }));
+    }
+
+    #[test]
+    fn between_two_areas_the_point_and_the_rule_stay() {
+        let writes = definition_writes(
+            &area_def(),
+            "/anchor",
+            json!({ "kind": "sheet", "anchor": "bottom_left", "offset": { "x": "0mm", "y": "0mm" } }),
+        );
+        assert_eq!(writes.len(), 1);
+        assert_eq!(writes[0].1["anchor"], "left");
+        assert_eq!(writes[0].1["offset"]["x"], "2mm");
+    }
+
+    #[test]
+    fn a_reset_takes_the_key_and_the_objects_it_leaves_empty() {
+        let patch = map(json!({ "anchor": { "offset": { "x": "7mm" } }, "name": "A" }));
+        assert_eq!(
+            Value::Object(unpatched(&patch, "/anchor/offset/x")),
+            json!({ "name": "A" })
+        );
+        let both = map(json!({ "anchor": { "offset": { "x": "7mm", "y": "1mm" } } }));
+        assert_eq!(
+            Value::Object(unpatched(&both, "/anchor/offset/x")),
+            json!({ "anchor": { "offset": { "y": "1mm" } } })
+        );
+        assert!(unpatched(&patch, "/anchor").get("anchor").is_none());
+    }
+
+    #[test]
+    fn the_patch_covers_a_field_when_it_holds_it_or_an_object_above_it() {
+        let info = MarkInfo {
+            layout: LayoutId(uuid::Uuid::from_u128(100)),
+            id: MarkId(uuid::Uuid::from_u128(1)),
+            library: Some(AssetId::new("mark.registration").expect("id")),
+            patch: map(json!({ "anchor": { "kind": "slot", "at": { "kind": "corner_each" } } })),
+            def: area_def(),
+        };
+        // A merge patch without the offset keeps the offset of the library.
+        assert!(!info.overrides("/anchor/offset/x"));
+        assert!(info.overrides("/anchor/at"));
+        assert!(info.overrides("/anchor"));
+        assert!(!info.overrides("/name"));
+        let deeper = MarkInfo {
+            patch: map(json!({ "anchor": { "offset": { "x": "7mm" } } })),
+            ..info
+        };
+        assert!(deeper.overrides("/anchor/offset/x"));
+        assert!(!deeper.overrides("/anchor/offset/y"));
+    }
+
+    #[test]
+    fn a_mark_inside_the_layout_writes_under_its_definition() {
+        let def = json!({ "name": "T", "kind": { "kind": "text", "template": "{job.name}" } });
+        assert_eq!(
+            inline_write(&def, "/kind/template", json!("{sheet.index}")),
+            ("/def/def/kind/template".to_owned(), json!("{sheet.index}"))
+        );
+        // An optional object that is not there is written with the value inside.
+        assert_eq!(
+            inline_write(&def, "/shift/x", json!("3mm")),
+            ("/def/def/shift".to_owned(), json!({ "x": "3mm" }))
+        );
+    }
+
+    #[test]
+    fn a_field_of_the_instance_writes_itself() {
+        let info = MarkInfo {
+            layout: LayoutId(uuid::Uuid::from_u128(100)),
+            id: MarkId(uuid::Uuid::from_u128(1)),
+            library: Some(AssetId::new("mark.registration").expect("id")),
+            patch: Map::new(),
+            def: area_def(),
+        };
+        assert_eq!(
+            writes(&info, "/instance/enabled", json!(false)),
+            [("/enabled".to_owned(), json!(false))]
+        );
+    }
+
+    #[test]
+    fn the_variables_of_a_slot_are_marked() {
+        let list = variables(&["Name".to_owned()]);
+        assert!(list.contains(&("data.Name".to_owned(), true)));
+        assert!(list.contains(&("slot.page".to_owned(), true)));
+        assert!(list.contains(&("sheet.index".to_owned(), false)));
+    }
+}
