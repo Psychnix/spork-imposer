@@ -160,9 +160,9 @@ pub fn definition_writes(def: &Value, pointer: &str, value: Value) -> Vec<(Strin
     writes
 }
 
-/// The patch with `value` at `pointer`. A tagged object that changes its kind (anchor, colour,
-/// geometry, repetition) is written whole, and the keys of the old one that the new one has not
-/// become `null`, so the merge takes them away. Lists are replaced whole.
+/// The patch with `value` at `pointer`. A tagged object (anchor, colour, geometry, repetition) is
+/// written whole, and the keys of the old one that the new one has not become `null`, so the
+/// merge takes them away. Lists are replaced whole.
 #[must_use]
 pub fn patched(
     patch: &Map<String, Value>,
@@ -171,9 +171,10 @@ pub fn patched(
     value: Value,
 ) -> Map<String, Value> {
     let mut value = value;
+    // A tagged object is always written whole: a key the new one leaves out (a tint of 100 %
+    // is not serialised) must not keep the value of the definition below.
     if let (Some(Value::Object(old)), Value::Object(new)) = (def.pointer(pointer), &mut value)
         && new.get("kind").is_some()
-        && old.get("kind") != new.get("kind")
     {
         for key in old.keys() {
             if !new.contains_key(key) {
@@ -707,6 +708,23 @@ mod tests {
             .patch
             .insert("name".to_owned(), json!("Eigenes Kreuz"));
         assert_eq!(reset(&offset, "/name"), info.patch,);
+    }
+
+    #[test]
+    fn a_colour_of_the_same_kind_takes_away_what_it_leaves_out() {
+        let mut def = area_def();
+        def["color"] = json!({ "kind": "registration", "tint": 0.5 });
+        // A tint of 100 % is not serialised.
+        let patch = patched(
+            &Map::new(),
+            &def,
+            "/color",
+            json!({ "kind": "registration" }),
+        );
+        assert_eq!(
+            Value::Object(patch),
+            json!({ "color": { "kind": "registration", "tint": null } })
+        );
     }
 
     #[test]

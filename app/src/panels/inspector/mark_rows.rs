@@ -169,9 +169,8 @@ fn color(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, spec: &Row<'_>) -> Option<Edi
     if matches!(how, How::Drag(crate::inspector::fields::DragPhase::Move)) {
         return None;
     }
-    // "Per separation" is for the colour control strip only.
-    let bar = one.object.pointer("/kind/kind").and_then(Value::as_str) == Some("color_bar");
-    if matches!(color, MarkColor::PerSeparation) && !bar {
+    // "Per separation" is for the colour control strip only, and it goes to every selected mark.
+    if matches!(color, MarkColor::PerSeparation) && !all_bars(one.objects) {
         return Some(Edit::Invalid(
             d.fx.texts.get("inspector-mark-per-separation-bar-only"),
         ));
@@ -624,6 +623,13 @@ fn repeat(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, spec: &Row<'_>) -> Option<Ed
     (Some(picked) != selected).then(|| Edit::Set(options[picked].value()))
 }
 
+/// Whether every one of `objects` is a colour control strip.
+fn all_bars(objects: &[&Value]) -> bool {
+    objects
+        .iter()
+        .all(|object| object.pointer("/kind/kind").and_then(Value::as_str) == Some("color_bar"))
+}
+
 /// The rules of repetition the anchors of all `objects` allow, in the order of the first.
 fn common_repeats(objects: &[&Value]) -> Vec<&'static str> {
     let anchor = |object: &Value| {
@@ -759,6 +765,14 @@ mod tests {
         assert_eq!(at, json!({ "kind": "point", "anchor": "bottom" }));
         let anchor = json!({ "kind": "slot", "at": at, "offset": { "x": "0mm", "y": "0mm" } });
         assert!(serde_json::from_value::<spork_model::marks::MarkAnchor>(anchor).is_ok());
+    }
+
+    #[test]
+    fn per_separation_needs_every_selected_mark_to_be_a_colour_bar() {
+        let bar = json!({ "kind": { "kind": "color_bar" } });
+        let text = json!({ "kind": { "kind": "text" } });
+        assert!(all_bars(&[&bar, &bar]));
+        assert!(!all_bars(&[&bar, &text]));
     }
 
     #[test]
