@@ -45,6 +45,11 @@ pub enum Purpose {
         /// Image or PDF.
         art: spork_session::defaults::FileArt,
     },
+    /// The image or PDF file of the marks the inspector shows (their pick waits in the chrome).
+    MarkPath {
+        /// The document.
+        doc: DocId,
+    },
 }
 
 /// The kind of dialog.

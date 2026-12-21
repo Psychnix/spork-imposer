@@ -66,7 +66,10 @@ impl Picker for Answers {
         let path = match ask.purpose {
             Purpose::SaveAs(_) => Some(self.dir.join("job.spork")),
             Purpose::Export(_) => Some(self.dir.clone()),
-            Purpose::Open | Purpose::AddSources(_) | Purpose::MarkFile { .. } => None,
+            Purpose::Open
+            | Purpose::AddSources(_)
+            | Purpose::MarkFile { .. }
+            | Purpose::MarkPath { .. } => None,
         };
         self.answers.push(Answered {
             purpose: ask.purpose,

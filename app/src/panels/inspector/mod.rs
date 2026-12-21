@@ -12,6 +12,9 @@
 pub mod fields;
 mod finished;
 pub mod layouts;
+mod mark;
+pub use mark::PathPick;
+mod mark_rows;
 pub mod model;
 pub mod origin;
 mod rows;
@@ -20,11 +23,13 @@ use std::collections::BTreeMap;
 
 use egui::{CollapsingHeader, Label, RichText, Role, ScrollArea, Sense, Ui, WidgetInfo};
 use serde_json::{Value, json};
+use spork_canvas::gesture::effective_def;
 use spork_geom::{Length, Size};
 use spork_model::job::{Job, JobMeta, PartKind};
+use spork_model::marks::{MarkDefRef, MarkInstance};
 use spork_model::{
-    AssetKind, EntityPath, Issue, JobId, LayoutId, PageId, PartId, Product, ProductId,
-    PropertyPath, Severity,
+    AssetKind, AssetRef, EntityPath, Issue, JobId, LayoutId, MarkId, PageId, PartId, Product,
+    ProductId, PropertyPath, Severity,
 };
 use spork_session::{
     Command, DocId, Label as HistoryLabel, Request, SelectMode, SelectionItem, Slice, SliceData,
@@ -57,7 +62,7 @@ use crate::design::icons::{self, Icon};
 use crate::design::tokens::{size, space};
 use crate::inspector::fields::{AssetItem, Ctx, Level, Message};
 use crate::session::SliceStore;
-use crate::shell::chrome::{Env, Out, error_text};
+use crate::shell::chrome::{Env, LibraryOp, Out, error_text};
 use crate::texts::Texts;
 
 /// The most layouts whose slice is asked for at the same time (the paper of a part comes from
@@ -172,6 +177,8 @@ struct Target {
     /// Where `json` lies inside the object `path` names (`""` for the whole object): a change
     /// writes the whole of it there.
     at: String,
+    /// For a mark: what a change of it is written with (2.4.2).
+    mark: Option<mark::MarkInfo>,
 }
 
 impl Target {
@@ -504,6 +511,17 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
             MAX_LAYOUTS,
         ));
     }
+    // A mark reads the copies of library marks in the job, the data source for its variables
+    // and the active sheet for the previews (2.3.4).
+    if tab == Tab::Mark {
+        wanted.push(Slice::Job);
+        if let Some((layout, index)) = objects.sheet {
+            wanted.push(Slice::Sheet { layout, index });
+        }
+        if job_of(store).is_some_and(|job| job.data.is_some()) {
+            wanted.push(RECORDS);
+        }
+    }
     frame::want(&ctx, doc, wanted);
     // The lists a field picks from are asked for when the tab shows such a field.
     let folded = objects
@@ -517,7 +535,10 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
         presses: tab == Tab::Sheet,
         folds: (folded && matches!(tab, Tab::Job | Tab::Product)) || tab == Tab::Layout,
     };
-    let lists = lists_of(env, out, pool.ids(), pool.total, needs);
+    let mut lists = lists_of(env, out, pool.ids(), pool.total, needs);
+    if tab == Tab::Mark {
+        mark_lists(env, store, products, doc, out, &mut lists);
+    }
     let extra = extra_of(
         env,
         store,
@@ -826,6 +847,7 @@ impl<'a> Panel<'a> {
             Tab::Layout => self.layout(ui),
             Tab::Sheet => self.sheet(ui),
             Tab::Slot => self.slot(ui),
+            Tab::Mark => self.mark(ui),
             _ => note(ui, self.env, "panel-inspector-later"),
         }
     }
@@ -849,6 +871,7 @@ impl<'a> Panel<'a> {
             json,
             revision: entry.valid_at,
             at: String::new(),
+            mark: None,
         })
     }
 
@@ -860,6 +883,7 @@ impl<'a> Panel<'a> {
             json: serde_json::to_value(product).ok()?,
             revision: entry.valid_at,
             at: String::new(),
+            mark: None,
         })
     }
 
@@ -880,6 +904,7 @@ impl<'a> Panel<'a> {
                     json: serde_json::to_value(part).ok()?,
                     revision: entry.valid_at,
                     at: String::new(),
+                    mark: None,
                 })
             })
             .collect()
@@ -902,6 +927,7 @@ impl<'a> Panel<'a> {
                         json,
                         revision: entry.valid_at,
                         at: String::new(),
+                        mark: None,
                     });
                 }
             }
@@ -922,6 +948,7 @@ impl<'a> Panel<'a> {
             json: serde_json::to_value(layout).ok()?,
             revision: entry.valid_at,
             at: String::new(),
+            mark: None,
         })
     }
 
@@ -993,6 +1020,7 @@ impl<'a> Panel<'a> {
                         json: slot.clone(),
                         revision: base.revision,
                         at,
+                        mark: None,
                     });
                 }
             } else {
@@ -1014,6 +1042,7 @@ impl<'a> Panel<'a> {
                     json: json!({ "override": own }),
                     revision: base.revision,
                     at: String::new(),
+                    mark: None,
                 });
             }
         }
@@ -1372,7 +1401,8 @@ impl<'a> Panel<'a> {
                     entity.word(),
                     section,
                 ))
-                .default_open(true)
+                // "Erweitert" of a mark is a section of its own that starts closed (2.3.2).
+                .default_open(section != "advanced")
                 .open(reveal.then_some(true))
                 .show(ui, |ui| {
                     for issue in found
@@ -1441,10 +1471,21 @@ impl<'a> Panel<'a> {
             .collect();
         let mixed = values.windows(2).any(|pair| pair[0] != pair[1]);
         let first = targets[0];
-        let source = if targets.len() == 1 {
-            origin::source(entity, field.pointer, &first.json, self.draw.extra)
-        } else {
+        let source = if targets.len() != 1 {
             Source::None
+        } else if entity == Entity::Mark {
+            // A field the patch of a library mark changes shows `✎` (2.4.2).
+            if first
+                .mark
+                .as_ref()
+                .is_some_and(|info| info.overrides(field.pointer))
+            {
+                Source::Overridden
+            } else {
+                Source::None
+            }
+        } else {
+            origin::source(entity, field.pointer, &first.json, self.draw.extra)
         };
         let scope = first.scope();
         let key = PropertyPath {
@@ -1468,6 +1509,7 @@ impl<'a> Panel<'a> {
         let shareable = (targets.len() == 1
             && !mixed
             && entity != Entity::Override
+            && entity != Entity::Mark
             && templates::kept_in_template(&key))
         .then(|| fields::parameter_kind(&field.kind))
         .flatten();
@@ -1504,10 +1546,13 @@ impl<'a> Panel<'a> {
             Source::FromBinding { value } => serde_json::to_value(value).ok(),
             _ => None,
         };
+        let objects: Vec<&Value> = targets.iter().map(|target| &target.json).collect();
         let one = One {
             entity,
             field,
             value: inherited.as_ref().unwrap_or(&values[0]),
+            object: &first.json,
+            objects: &objects,
             mixed,
             source: &source,
             message: message.as_ref(),
@@ -1653,6 +1698,22 @@ impl<'a> Panel<'a> {
                 self.local.errors.remove(key);
                 self.set(entity, field, &writes, &part);
             }
+            Edit::Each(values) => {
+                let Some(first) = values.first().cloned() else {
+                    return;
+                };
+                let writes: Vec<Write<'_>> = targets
+                    .iter()
+                    .zip(values)
+                    .map(|(&target, value)| Write {
+                        target,
+                        pointer: field.pointer.to_owned(),
+                        value,
+                    })
+                    .collect();
+                self.local.errors.remove(key);
+                self.set(entity, field, &writes, &first);
+            }
             Edit::Reset(reset) => {
                 self.local.errors.remove(key);
                 let writes: Vec<Write<'_>> = targets
@@ -1668,6 +1729,24 @@ impl<'a> Panel<'a> {
             Edit::Pages(pages) => {
                 self.local.errors.remove(key);
                 self.pages(targets, &pages);
+            }
+            Edit::Unpatch => {
+                self.local.errors.remove(key);
+                self.unpatch(targets, field.pointer);
+            }
+            Edit::PickFile { pdf } => {
+                let marks: Vec<(mark::MarkInfo, u64)> = targets
+                    .iter()
+                    .filter_map(|t| Some((t.mark.clone()?, t.revision)))
+                    .collect();
+                if !marks.is_empty() {
+                    self.out.push(Out::PickMarkPath(Box::new(PathPick {
+                        doc: self.doc,
+                        pdf,
+                        pointer: field.pointer.to_owned(),
+                        marks,
+                    })));
+                }
             }
         }
     }
@@ -1811,6 +1890,10 @@ impl<'a> Panel<'a> {
     /// Writes one value to each of the objects: one request for one object, a transaction of
     /// them for several. `shown` is the value of the field, for the label in the history.
     fn set(&mut self, entity: Entity, field: &Field, writes: &[Write<'_>], shown: &Value) {
+        if entity == Entity::Mark {
+            self.set_mark(writes);
+            return;
+        }
         let requests: Vec<Request> = writes
             .iter()
             .enumerate()
@@ -1853,6 +1936,291 @@ impl<'a> Panel<'a> {
         }));
         chain.push(Request::CommitTx { doc: self.doc });
         self.out.push(Out::Chain(chain));
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Marks
+    // -----------------------------------------------------------------------------------------
+
+    /// The selected marks: each with its effective definition. A mark of the library that is not
+    /// loaded yet is asked for; one the library does not have is listed apart.
+    fn mark_targets(&mut self) -> MarkTargets {
+        let mut found = MarkTargets::default();
+        let job = job_of(self.store);
+        for &(layout, id) in &self.objects.marks {
+            let Some(entry) = self.store.get(&Slice::Layout { id: layout }) else {
+                found.loading = true;
+                continue;
+            };
+            let Some(spork_model::Layout {
+                marks,
+                variable_data,
+                generator,
+                ..
+            }) = layout_of(self.store, layout)
+            else {
+                found.loading = true;
+                continue;
+            };
+            let Some(inst) = marks.iter().find(|m| m.id == id) else {
+                continue;
+            };
+            let base = match &inst.def {
+                MarkDefRef::Inline { def } => Some((**def).clone()),
+                MarkDefRef::Library { id: asset } => {
+                    // The job may hold its own copy of the definition: until the job is read,
+                    // the library's cannot stand in for it.
+                    let Some(job) = job else {
+                        found.loading = true;
+                        continue;
+                    };
+                    if let Some(copy) = job.overrides.mark_defs.get(asset) {
+                        Some(copy.clone())
+                    } else {
+                        let reference = AssetRef::new(AssetKind::MarkDef, asset.clone());
+                        match self.env.state.asset(&reference) {
+                            None => {
+                                self.out.push(Out::Library(LibraryOp::Load(reference)));
+                                found.loading = true;
+                                continue;
+                            }
+                            Some(Some((spork_model::Asset::MarkDef(def), _))) => {
+                                Some((**def).clone())
+                            }
+                            Some(_) => None,
+                        }
+                    }
+                }
+            };
+            let pieces = *variable_data
+                || matches!(generator, spork_model::layout::Generator::CutStack { items_per_slot, .. } if *items_per_slot > 1);
+            let Some(base) = base else {
+                found
+                    .missing
+                    .push((layout, inst.clone(), entry.valid_at, pieces));
+                continue;
+            };
+            let def = effective_def(&base, &inst.overrides);
+            let def_json = serde_json::to_value(&def).unwrap_or(Value::Null);
+            let origin = match &inst.def {
+                MarkDefRef::Library { id } => self
+                    .texts()
+                    .fmt("inspector-mark-library", &[("id", id.as_str())]),
+                MarkDefRef::Inline { .. } => self.texts().get("inspector-mark-inline"),
+            };
+            let mut json = mark::view(inst, &def_json, &origin);
+            json["instance"]["pieces"] = json!(pieces);
+            found.ready.push(Target {
+                path: EntityPath::Mark { layout, id },
+                json,
+                revision: entry.valid_at,
+                at: String::new(),
+                mark: Some(mark::MarkInfo::of(
+                    layout,
+                    inst,
+                    def_json,
+                    serde_json::to_value(&base).unwrap_or(Value::Null),
+                )),
+            });
+        }
+        found
+    }
+
+    fn mark(&mut self, ui: &mut Ui) {
+        let found = self.mark_targets();
+        if !found.missing.is_empty() {
+            self.missing_marks(ui, &found.missing);
+        }
+        // A change goes to every selected mark: while the definition of one is still loading,
+        // the fields wait for it.
+        if found.loading || found.ready.is_empty() {
+            if found.loading || found.missing.is_empty() {
+                note(ui, self.env, "panel-inspector-loading");
+            }
+            return;
+        }
+        let refs: Vec<&Target> = found.ready.iter().collect();
+        self.findings_block(ui, &[(Entity::Mark, refs.clone())]);
+        self.sections(
+            ui,
+            Tab::Mark,
+            Entity::Mark,
+            &refs,
+            &[
+                "head",
+                "place",
+                "content",
+                "color",
+                "visibility",
+                "advanced",
+            ],
+        );
+        if refs.len() == 1 {
+            self.mark_preview(ui, refs[0]);
+        }
+    }
+
+    /// A mark whose definition the library does not have: only the fields of the instance and
+    /// "Marke entfernen" (2.5).
+    fn missing_marks(&mut self, ui: &mut Ui, missing: &[(LayoutId, MarkInstance, u64, bool)]) {
+        let texts = self.env.texts;
+        for (layout, inst, revision, pieces) in missing {
+            let id = match &inst.def {
+                MarkDefRef::Library { id } => id.as_str().to_owned(),
+                MarkDefRef::Inline { .. } => String::new(),
+            };
+            ui.colored_label(
+                self.env.t.warning,
+                texts.fmt("panel-marks-missing", &[("id", &id)]),
+            );
+            let json = json!({
+                "instance": {
+                    "enabled": inst.enabled,
+                    "piece": inst.piece,
+                    "def": texts.fmt("inspector-mark-library", &[("id", &id)]),
+                    "pieces": pieces,
+                }
+            });
+            let target = Target {
+                path: EntityPath::Mark {
+                    layout: *layout,
+                    id: inst.id,
+                },
+                json,
+                revision: *revision,
+                at: String::new(),
+                mark: Some(mark::MarkInfo::of(*layout, inst, Value::Null, Value::Null)),
+            };
+            let found = model::Findings::default();
+            for field in fields::of(Entity::Mark)
+                .iter()
+                .filter(|f| f.pointer.starts_with(mark::INSTANCE))
+                .filter(|f| fields::is_shown(f, &target.json))
+            {
+                self.field(ui, Tab::Mark, Entity::Mark, field, &[&target], &found);
+            }
+            if !self.draw.read_only && ui.button(texts.get("inspector-mark-remove")).clicked() {
+                self.out
+                    .push(Out::Chain(crate::panels::marks::model::delete(
+                        self.doc,
+                        *layout,
+                        &[inst.id],
+                        *revision,
+                    )));
+            }
+            ui.separator();
+        }
+    }
+
+    /// Under the content of a text, a barcode or a numbering: what the first placement on the
+    /// active sheet shows (from the sheet; the app does not evaluate), and the first three
+    /// numbers of a numbering (2.3.3, 2.3.4).
+    fn mark_preview(&mut self, ui: &mut Ui, target: &Target) {
+        let texts = self.env.texts;
+        let kind = target.json.pointer("/kind/kind").and_then(Value::as_str);
+        let EntityPath::Mark { layout, id } = target.path else {
+            return;
+        };
+        let text = match kind {
+            Some("numbering") => Some(numbers_preview(&target.json["kind"])),
+            Some("text" | "barcode") => self.objects.sheet.and_then(|(sheet_layout, index)| {
+                let entry = self.store.get(&Slice::Sheet {
+                    layout: sheet_layout,
+                    index,
+                })?;
+                let SliceData::Sheet { sheet, .. } = entry.data.as_ref()? else {
+                    return None;
+                };
+                first_text(sheet, layout, id)
+            }),
+            _ => None,
+        };
+        let Some(text) = text else {
+            return;
+        };
+        ui.add_space(space::S2);
+        ui.label(
+            RichText::new(texts.fmt("inspector-mark-preview", &[("text", &text)]))
+                .color(self.env.t.text_secondary),
+        );
+    }
+
+    /// Writes the change of each mark: its own pointers, or the whole patch of a mark of the
+    /// library; several commands go as one step `history-edit-mark` (2.4.2). A change of the
+    /// instance alone (on, piece) is a plain step.
+    fn set_mark(&mut self, writes: &[Write<'_>]) {
+        let mut commands = Vec::new();
+        let mut instance_only = true;
+        for write in writes {
+            let Some(info) = &write.target.mark else {
+                continue;
+            };
+            instance_only &= write.pointer.starts_with(mark::INSTANCE);
+            for (pointer, value) in mark::writes(info, &write.pointer, write.value.clone()) {
+                commands.push(mark::set(info, pointer, value));
+            }
+        }
+        let Some(first) = writes.first() else {
+            return;
+        };
+        let name = first
+            .target
+            .json
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        self.send_mark(commands, first.target.revision, instance_only, &name);
+    }
+
+    /// `✎`: the field goes out of the patch of each mark.
+    fn unpatch(&mut self, targets: &[&Target], pointer: &str) {
+        let mut commands = Vec::new();
+        for target in targets {
+            let Some(info) = &target.mark else {
+                continue;
+            };
+            if info.library.is_none() {
+                continue;
+            }
+            let patch = mark::reset(info, pointer);
+            commands.push(mark::set(
+                info,
+                "/overrides".to_owned(),
+                Value::Object(patch),
+            ));
+        }
+        let Some(first) = targets.first() else {
+            return;
+        };
+        let name = first
+            .json
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        self.send_mark(commands, first.revision, false, &name);
+    }
+
+    fn send_mark(&mut self, commands: Vec<Command>, revision: u64, plain: bool, name: &str) {
+        if commands.is_empty() {
+            return;
+        }
+        if plain && commands.len() == 1 {
+            let command = commands.into_iter().next().expect("one command");
+            self.out.push(Out::Tracked(Box::new(Tracked {
+                request: Request::Dispatch {
+                    doc: self.doc,
+                    command,
+                    if_revision: Some(revision),
+                },
+                refusals: self.local.refusals.clone(),
+            })));
+            return;
+        }
+        let label = HistoryLabel::new("history-edit-mark").arg("name", name);
+        self.out
+            .push(Out::Chain(mark::chain(self.doc, label, commands, revision)));
     }
 
     fn pages(&mut self, targets: &[&Target], pages: &[PageId]) {
@@ -2027,6 +2395,133 @@ impl<'a> Panel<'a> {
 }
 
 /// The descriptive data of the job.
+/// The marks of the Mark tab: those that can be shown, those whose library mark is gone, and
+/// whether one is still on its way.
+#[derive(Default)]
+struct MarkTargets {
+    ready: Vec<Target>,
+    missing: Vec<(LayoutId, MarkInstance, u64, bool)>,
+    loading: bool,
+}
+
+/// The widest number the preview of a numbering pads to.
+const PREVIEW_DIGITS: u64 = 32;
+
+/// The first three numbers of a numbering, as the engine writes them (`engine-marken.md` 7.8):
+/// start, then by step, up to the end; with the digits, the prefix and the suffix.
+fn numbers_preview(kind: &Value) -> String {
+    let start = kind.get("start").and_then(Value::as_i64).unwrap_or(1);
+    let step = kind.get("step").and_then(Value::as_i64).unwrap_or(1);
+    let end = kind.get("end").and_then(Value::as_i64);
+    // The width only pads with zeros: beyond the widest number it shows nothing more.
+    let digits = kind
+        .get("digits")
+        .and_then(Value::as_u64)
+        .unwrap_or(0)
+        .min(PREVIEW_DIGITS) as usize;
+    let prefix = kind
+        .get("prefix")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let suffix = kind
+        .get("suffix")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let mut out = Vec::new();
+    let mut n = start;
+    for _ in 0..3 {
+        let past = end.is_some_and(|end| if step < 0 { n < end } else { n > end });
+        if past {
+            break;
+        }
+        let number = if n < 0 {
+            format!("-{:0digits$}", n.unsigned_abs())
+        } else {
+            format!("{n:0digits$}")
+        };
+        out.push(format!("{prefix}{number}{suffix}"));
+        n = n.saturating_add(step);
+    }
+    out.join(", ")
+}
+
+/// The text of the first placement of the mark on the sheet: the lines of a text, the readable
+/// line of a barcode.
+fn first_text(
+    sheet: &spork_model::imposed::ImposedSheet,
+    layout: LayoutId,
+    id: MarkId,
+) -> Option<String> {
+    use spork_model::imposed::{MarkGeom, MarkOrigin};
+    let placed = std::iter::once(&sheet.front)
+        .chain(sheet.back.as_ref())
+        .flat_map(|side| side.marks.iter())
+        .find(|m| m.origin == MarkOrigin::Instance { layout, id })?;
+    let runs = match &placed.geom {
+        MarkGeom::Text { runs, .. } => runs,
+        MarkGeom::Barcode { text, .. } => text,
+        _ => return None,
+    };
+    let lines: Vec<&str> = runs.iter().map(|run| run.text.as_str()).collect();
+    (!lines.is_empty()).then(|| lines.join(" / "))
+}
+
+/// The records the inspector reads the field names of the data source from (the same slice the
+/// panel of the data asks for).
+const RECORDS: Slice = Slice::Records {
+    start: 0,
+    count: 20,
+};
+
+fn job_of(store: &SliceStore) -> Option<&Job> {
+    match store.get(&Slice::Job)?.data.as_ref()? {
+        SliceData::Job { job } => Some(job),
+        _ => None,
+    }
+}
+
+/// What the fields of a mark pick from: the variables with the fields of the data source, the
+/// parts, the profiles of the cutting systems and the folder of the job file.
+fn mark_lists(
+    env: &Env<'_>,
+    store: &SliceStore,
+    products: &[Product],
+    doc: DocId,
+    out: &mut Vec<Out>,
+    lists: &mut Lists,
+) {
+    let fields: Vec<String> = match store.get(&RECORDS).and_then(|entry| entry.data.as_ref()) {
+        Some(SliceData::Records { fields, .. }) => fields.clone(),
+        _ => Vec::new(),
+    };
+    lists.variables = mark::variables(&fields);
+    lists.parts = products
+        .iter()
+        .flat_map(|product| &product.parts)
+        .map(|part| (part.id.0.to_string(), part.name.clone()))
+        .collect();
+    match env.state.assets_of(AssetKind::MarkSet) {
+        Some(list) => {
+            lists.profiles = list
+                .iter()
+                .filter(|asset| asset.reference.id.as_str().starts_with("markset.cutter."))
+                .map(|asset| AssetItem {
+                    id: asset.reference.id.as_str().to_owned(),
+                    name: asset.name.clone(),
+                    favourite: false,
+                })
+                .collect();
+        }
+        None => out.push(Out::LoadAssets(AssetKind::MarkSet)),
+    }
+    lists.job_dir = env
+        .state
+        .document(doc)
+        .and_then(|info| info.path.as_deref())
+        .and_then(|path| std::path::Path::new(path).parent())
+        .map(|dir| dir.display().to_string());
+}
+
 fn meta_of(store: &SliceStore) -> Option<&JobMeta> {
     match store.get(&Slice::Meta)?.data.as_ref()? {
         SliceData::Meta { meta } => Some(meta),
@@ -2061,3 +2556,19 @@ fn value_text(value: &Value) -> String {
 
 #[cfg(test)]
 mod spec_tests;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_huge_digit_count_keeps_the_numbering_preview_short() {
+        let kind =
+            json!({ "kind": "numbering", "start": 1, "step": 1, "digits": 1_000_000_000u64 });
+        let preview = numbers_preview(&kind);
+        assert!(preview.len() < 200, "{} characters", preview.len());
+        assert!(preview.contains(&format!("{:032}", 1)));
+        let short = json!({ "kind": "numbering", "start": 7, "step": 1, "digits": 4 });
+        assert!(numbers_preview(&short).contains("0007"));
+    }
+}

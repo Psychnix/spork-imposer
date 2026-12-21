@@ -58,6 +58,9 @@ pub enum Source {
     None,
     /// `✎`: set by hand; a click resets.
     Manual(Reset),
+    /// `✎`: the patch of a mark of the library changes the value; a click takes it out of the
+    /// patch (`panels-domain.md` 2.4.2).
+    Overridden,
     /// `ƒ`: computed.
     Computed(Computed),
     /// `⬡`: the value of a library asset of that name.

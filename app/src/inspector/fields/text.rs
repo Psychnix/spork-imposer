@@ -122,6 +122,23 @@ pub struct TextField<'a> {
     hint: Option<&'a str>,
     /// The variables the field offers and knows (`{` opens the list in a template).
     variables: &'a [&'a str],
+    /// Variables the list shows greyed out, with the reason in the tooltip; they are not
+    /// inserted and count as unknown.
+    unavailable: &'a [&'a str],
+    /// Why the greyed out ones cannot be used here.
+    reason: Option<&'a str>,
+    /// Functions and words the list offers after the variables (inserted without `}`).
+    words: &'a [&'a str],
+}
+
+/// An entry of the list under a template or an expression.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Candidate {
+    name: String,
+    /// It can be inserted here.
+    enabled: bool,
+    /// A function or a word, not a variable: no `}` after it.
+    word: bool,
 }
 
 /// What is typed and not yet confirmed.
@@ -150,6 +167,9 @@ impl<'a> TextField<'a> {
             read_only: false,
             hint: None,
             variables: &[],
+            unavailable: &[],
+            reason: None,
+            words: &[],
         }
     }
 
@@ -171,6 +191,21 @@ impl<'a> TextField<'a> {
     #[must_use]
     pub fn variables(mut self, variables: &'a [&'a str]) -> Self {
         self.variables = variables;
+        self
+    }
+
+    /// Variables the list shows greyed out, with `reason` as their tooltip.
+    #[must_use]
+    pub fn unavailable(mut self, names: &'a [&'a str], reason: &'a str) -> Self {
+        self.unavailable = names;
+        self.reason = Some(reason);
+        self
+    }
+
+    /// The functions and words the list offers after the variables.
+    #[must_use]
+    pub fn words(mut self, words: &'a [&'a str]) -> Self {
+        self.words = words;
         self
     }
 
@@ -374,7 +409,12 @@ impl<'a> TextField<'a> {
                 if draft == state.base || draft == shown {
                     state.refused = false;
                 } else if self.check(ctx, &draft).0.is_some() {
-                    // The draft stays, with its message.
+                    // The draft stays, with its message; after Enter the field keeps the focus,
+                    // so that the text can be mended or `Esc` brings the old one back.
+                    if ui.input(|i| i.key_pressed(Key::Enter)) {
+                        response.request_focus();
+                        select_all(ui, edit_id, &draft);
+                    }
                     state.draft = Some(draft);
                     state.refused = true;
                     ui.ctx().request_repaint();
@@ -387,17 +427,18 @@ impl<'a> TextField<'a> {
         if response.has_focus() && !self.read_only {
             let candidates = self.candidates(ui, edit_id, &response_text(state, shown));
             if !candidates.is_empty() {
-                list_popup(ui, &response, &candidates, state.pick);
+                list_popup(ui, ctx, &response, &candidates, state.pick, self.reason);
             }
         }
         event
     }
 
-    /// The variables that fit the word before the cursor.
-    fn candidates(&self, ui: &Ui, edit_id: Id, text: &str) -> Vec<String> {
-        if self.variables.is_empty()
-            || !matches!(self.kind, TextKind::Template | TextKind::Expression)
-        {
+    /// The variables, then the greyed out ones and the words, that fit the word before the
+    /// cursor.
+    fn candidates(&self, ui: &Ui, edit_id: Id, text: &str) -> Vec<Candidate> {
+        let offers =
+            !self.variables.is_empty() || !self.unavailable.is_empty() || !self.words.is_empty();
+        if !offers || !matches!(self.kind, TextKind::Template | TextKind::Expression) {
             return Vec::new();
         }
         let cursor = TextEdit::load_state(ui.ctx(), edit_id)
@@ -406,11 +447,28 @@ impl<'a> TextField<'a> {
         let Some((prefix, _)) = word_before(text, cursor, self.kind == TextKind::Template) else {
             return Vec::new();
         };
-        self.variables
+        let fits = |v: &&&str| v.starts_with(&prefix) && **v != prefix;
+        let entry = |enabled: bool, word: bool| {
+            move |v: &&str| Candidate {
+                name: (*v).to_owned(),
+                enabled,
+                word,
+            }
+        };
+        let mut out: Vec<Candidate> = self
+            .variables
             .iter()
-            .filter(|v| v.starts_with(&prefix) && **v != prefix)
-            .map(|v| (*v).to_owned())
-            .collect()
+            .filter(fits)
+            .map(entry(true, false))
+            .collect();
+        out.extend(
+            self.unavailable
+                .iter()
+                .filter(fits)
+                .map(entry(false, false)),
+        );
+        out.extend(self.words.iter().filter(fits).map(entry(true, true)));
+        out
     }
 
     /// `ArrowUp`/`ArrowDown` move in the list, `Enter` and `Tab` insert, `Esc` closes it. Returns
@@ -421,7 +479,7 @@ impl<'a> TextField<'a> {
         edit_id: Id,
         buffer: &mut String,
         state: &mut State,
-        candidates: &[String],
+        candidates: &[Candidate],
     ) -> bool {
         let down = ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::ArrowDown));
         let up = ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::ArrowUp));
@@ -445,8 +503,12 @@ impl<'a> TextField<'a> {
         let Some((prefix, start)) = word_before(buffer, cursor, template) else {
             return false;
         };
-        let name = &candidates[state.pick];
-        let closing = if template { "}" } else { "" };
+        let picked = &candidates[state.pick];
+        if !picked.enabled {
+            return false;
+        }
+        let name = &picked.name;
+        let closing = if template && !picked.word { "}" } else { "" };
         let chars: Vec<char> = buffer.chars().collect();
         let head: String = chars[..start].iter().collect();
         let tail: String = chars[start + prefix.chars().count()..].iter().collect();
@@ -492,7 +554,14 @@ fn word_before(text: &str, cursor: usize, template: bool) -> Option<(String, usi
 }
 
 /// The list under the field.
-fn list_popup(ui: &Ui, field: &egui::Response, candidates: &[String], pick: usize) {
+fn list_popup(
+    ui: &Ui,
+    ctx: &Ctx<'_>,
+    field: &egui::Response,
+    candidates: &[Candidate],
+    pick: usize,
+    reason: Option<&str>,
+) {
     let t = design::current(ui.ctx());
     Area::new(field.id.with("variables"))
         .order(Order::Foreground)
@@ -500,34 +569,81 @@ fn list_popup(ui: &Ui, field: &egui::Response, candidates: &[String], pick: usiz
         .show(ui.ctx(), |ui| {
             Frame::popup(ui.style()).show(ui, |ui| {
                 ui.set_min_width(field.rect.width().min(260.0));
-                for (index, name) in candidates.iter().take(8).enumerate() {
-                    let text = egui::RichText::new(name)
-                        .font(FontId::monospace(size::SM))
-                        .color(if index == pick {
-                            t.text_primary
-                        } else {
-                            t.text_secondary
-                        });
-                    let (rect, response) = ui.allocate_exact_size(
-                        egui::vec2(ui.available_width(), 20.0),
-                        Sense::hover(),
-                    );
-                    if index == pick {
-                        ui.painter()
-                            .rect_filled(rect, design::radius::FIELD, t.surface_2);
-                    }
-                    ui.put(rect.shrink2(egui::vec2(4.0, 0.0)), egui::Label::new(text));
-                    response.widget_info(|| {
-                        egui::WidgetInfo::selected(
-                            egui::Role::ListBoxOption,
-                            true,
-                            index == pick,
-                            name,
-                        )
-                    });
-                }
+                // Twelve rows are seen at once; the others scroll (the fields of a data source
+                // come after the general variables).
+                egui::ScrollArea::vertical()
+                    .max_height(12.0 * 20.0)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| entries(ui, ctx, &t, candidates, pick, reason));
             });
         });
+}
+
+/// The rows of the list of variables.
+fn entries(
+    ui: &mut Ui,
+    ctx: &Ctx<'_>,
+    t: &design::Tokens,
+    candidates: &[Candidate],
+    pick: usize,
+    reason: Option<&str>,
+) {
+    for (index, candidate) in candidates.iter().enumerate() {
+        let name = &candidate.name;
+        let color = if !candidate.enabled {
+            t.text_secondary.gamma_multiply(0.45)
+        } else if index == pick {
+            t.text_primary
+        } else {
+            t.text_secondary
+        };
+        let text = egui::RichText::new(name)
+            .font(FontId::monospace(size::SM))
+            .color(color);
+        let (rect, response) =
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), 20.0), Sense::hover());
+        if index == pick {
+            ui.painter()
+                .rect_filled(rect, design::radius::FIELD, t.surface_2);
+            // The chosen entry stays in view while the arrow keys move it.
+            if ui.input(|i| i.key_pressed(Key::ArrowDown) || i.key_pressed(Key::ArrowUp)) {
+                ui.scroll_to_rect(rect, None);
+            }
+        }
+        ui.put(rect.shrink2(egui::vec2(4.0, 0.0)), egui::Label::new(text));
+        // What the entry is (`expr-var-<name>`), and why a greyed out one cannot be
+        // used here.
+        let about = description(ctx, candidate);
+        let tip = match (candidate.enabled, reason, about) {
+            (false, Some(reason), Some(about)) => Some(format!("{about}\n{reason}")),
+            (false, Some(reason), None) => Some(reason.to_owned()),
+            (_, _, about) => about,
+        };
+        let response = match &tip {
+            Some(tip) => response.on_hover_text(tip),
+            None => response,
+        };
+        let enabled = candidate.enabled;
+        response.widget_info(|| {
+            let mut info =
+                egui::WidgetInfo::selected(egui::Role::ListBoxOption, enabled, index == pick, name);
+            info.hint_text.clone_from(&tip);
+            info
+        });
+    }
+}
+
+/// The description of an entry of the list: `expr-var-<name>` (dots as dashes; the fields of
+/// the data source share `expr-var-data`), `expr-fn-<name>` for a function or word.
+fn description(ctx: &Ctx<'_>, candidate: &Candidate) -> Option<String> {
+    let key = if candidate.word {
+        format!("expr-fn-{}", candidate.name)
+    } else if candidate.name.starts_with("data.") {
+        "expr-var-data".to_owned()
+    } else {
+        format!("expr-var-{}", candidate.name.replace('.', "-"))
+    };
+    ctx.texts.has(&key).then(|| ctx.texts.get(&key))
 }
 
 /// The template with its `{…}` parts highlighted and unknown variables underlined.

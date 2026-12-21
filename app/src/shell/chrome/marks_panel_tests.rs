@@ -1120,6 +1120,9 @@ fn detaching_a_mark_the_canvas_selected_waits_for_its_library_definition() {
     let (mut h, probe) = rig_on(rec, Lang::En, Settings::default());
     h.run_steps(6);
     let layout = layout_of(&h);
+    // The definition is asked for once the mark is selected (the inspector shows it) or when
+    // the detach needs it.
+    probe.clear();
     select(
         &mut h,
         &probe,
@@ -1128,7 +1131,6 @@ fn detaching_a_mark_the_canvas_selected_waits_for_its_library_definition() {
             id: mark(703),
         }],
     );
-    probe.clear();
     let ctx = h.ctx.clone();
     h.state_mut()
         .run(&ctx, &Invocation::new("panel.marks.detach"));

@@ -90,6 +90,8 @@ pub(super) struct FileState {
     flow: Option<Flow>,
     /// The findings asked for before an export that are not answered yet.
     checking: Vec<Check>,
+    /// The marks of the inspector whose image or PDF file the dialog is open for.
+    mark_path: Option<Box<crate::panels::inspector::PathPick>>,
     /// The window may close: the user answered the question or nothing is unsaved.
     pub(super) quit_confirmed: bool,
     tx: Sender<Done>,
@@ -120,6 +122,7 @@ impl FileState {
             prompt_fresh: false,
             flow: None,
             checking: Vec::new(),
+            mark_path: None,
             quit_confirmed: false,
             tx,
             rx,
@@ -138,6 +141,7 @@ impl FileState {
             prompt_fresh: false,
             flow: None,
             checking: Vec::new(),
+            mark_path: None,
             quit_confirmed: false,
             tx,
             rx,
@@ -362,6 +366,40 @@ impl Shell {
         };
         let ask = Ask {
             purpose: Purpose::MarkFile { doc, layout, art },
+            kind,
+            title: self.texts.get(title),
+            dir: self.start_dir(Some(doc)),
+            name: None,
+        };
+        self.ask_dialog(ctx, ask);
+    }
+
+    /// The inspector asks for the image or the PDF file of its marks; a cancelled dialog writes
+    /// nothing (`panels-domain.md` 2.3.3).
+    pub(super) fn pick_mark_path(
+        &mut self,
+        ctx: &Context,
+        pick: Box<crate::panels::inspector::PathPick>,
+    ) {
+        if self.busy_with_files() {
+            return;
+        }
+        let doc = pick.doc;
+        let pdf = pick.pdf;
+        let (kind, title) = if pdf {
+            (
+                crate::shell::files::Kind::MarkPdf,
+                "ui-file-dialog-mark-pdf",
+            )
+        } else {
+            (
+                crate::shell::files::Kind::MarkImage,
+                "ui-file-dialog-mark-image",
+            )
+        };
+        self.files.mark_path = Some(pick);
+        let ask = Ask {
+            purpose: Purpose::MarkPath { doc },
             kind,
             title: self.texts.get(title),
             dir: self.start_dir(Some(doc)),
@@ -842,6 +880,16 @@ impl Shell {
                     self.send_requests(requests);
                 }
             }
+            (Purpose::MarkPath { doc }, Some(path)) => {
+                let pick = self.files.mark_path.take();
+                // The document may have been closed while the dialog was open.
+                if let Some(pick) = pick.filter(|pick| pick.doc == doc)
+                    && self.tab_order.contains(&doc)
+                {
+                    self.send_requests(pick.requests(&path.to_string_lossy()));
+                }
+            }
+            (Purpose::MarkPath { .. }, None) => self.files.mark_path = None,
             // A cancelled dialog ends what asked for it.
             (Purpose::SaveAs(_), None) => self.abort_flow(),
             (

@@ -440,6 +440,12 @@ panel-inspector-section-layout-gutters = Stege
 panel-inspector-section-layout-alignment = Blockausrichtung
 panel-inspector-section-layout-creep = Bundzuwachs
 panel-inspector-section-layout-assignment = Seitenzuordnung
+panel-inspector-section-mark-head = Marke
+panel-inspector-section-mark-place = Platzierung
+panel-inspector-section-mark-content = Inhalt
+panel-inspector-section-mark-color = Farbe
+panel-inspector-section-mark-visibility = Sichtbarkeit
+panel-inspector-section-mark-advanced = Erweitert
 
 ## Prüfungen (panels-core.md 8)
 panel-issues-loading = Lädt …
