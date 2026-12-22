@@ -374,8 +374,12 @@ fn quoted(field: &str) -> String {
 /// The text of a template that shows the field.
 #[must_use]
 pub fn field_template(field: &str) -> String {
-    // The keywords of the expression language cannot stand after a dot.
-    let plain = field.chars().next().is_some_and(|c| !c.is_ascii_digit())
+    // A name after the dot follows the rule of the expression language: a letter or `_` first,
+    // then letters, digits and `_`. Its keywords cannot stand there.
+    let plain = field
+        .chars()
+        .next()
+        .is_some_and(|c| c == '_' || c.is_alphabetic())
         && field.chars().all(word_char)
         && !matches!(field, "true" | "false" | "and" | "or" | "not");
     if plain {
@@ -562,6 +566,11 @@ mod tests {
             "or",
             "not",
             "True",
+            "\u{b2}nd Zeile",
+            "\u{b2}nd",
+            "\u{2460}Name",
+            "\u{663}x",
+            "_intern",
         ] {
             let template = spork_expr::Template::parse(&field_template(field))
                 .unwrap_or_else(|e| panic!("{field:?}: {e:?}"));

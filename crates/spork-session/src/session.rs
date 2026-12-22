@@ -1493,7 +1493,8 @@ impl Session {
                 // A table read for a source the job no longer names (it was changed while the
                 // task ran) is dropped as if cancelled: an earlier, slower read must not replace
                 // the one for the source that is set now.
-                if self.document(*doc)?.job().data.as_ref() != Some(&source) {
+                let current = self.document(*doc)?.job().data.as_ref();
+                if !current.is_some_and(|data| same_table(data, &source)) {
                     return Ok(TaskOutcome::Cancelled);
                 }
                 let result = serde_json::json!({ "fields": set.fields(), "records": set.len() });
@@ -2579,8 +2580,19 @@ fn loaded_set<'a>(
 ) -> Option<&'a Arc<DataSet>> {
     records
         .get(&doc)
-        .filter(|(source, _)| job.data.as_ref() == Some(source))
+        .filter(|(source, _)| {
+            job.data
+                .as_ref()
+                .is_some_and(|data| same_table(data, source))
+        })
         .map(|(_, set)| set)
+}
+
+/// Whether a table read for `read` is the table of `data`: the file and how it is read. The
+/// range of records (`first`, `count`) is applied when the job is computed, so a change of the
+/// range keeps the table.
+fn same_table(data: &DataSource, read: &DataSource) -> bool {
+    data.path_abs == read.path_abs && data.path_rel == read.path_rel && data.format == read.format
 }
 
 #[cfg(test)]

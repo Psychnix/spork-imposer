@@ -269,6 +269,31 @@ fn the_selection_is_written_when_the_field_is_left() {
 }
 
 #[test]
+fn what_was_typed_is_written_when_the_tab_is_changed() {
+    let (mut h, probe) = on_data(recording("vdp-tickets"));
+    probe.clear();
+    h.get_by_role_and_label(Role::TextInput, "Count").focus();
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::TextInput, "Count")
+        .type_text("5");
+    h.run_steps(2);
+    assert!(commands(&probe).is_empty());
+    // The click on another tab takes the field away in the same frame: it never loses the
+    // keyboard, and what was typed is sent all the same, once.
+    click(&mut h, Role::Tab, "Records");
+    h.run_steps(4);
+    click(&mut h, Role::Tab, "Data source");
+    h.run_steps(4);
+    let sent = commands(&probe);
+    let [one] = &sent[..] else {
+        panic!("one change: {sent:?}");
+    };
+    let (_, pointer, value) = set_property(one).expect("set_property");
+    assert_eq!(pointer, "/data/count");
+    assert_eq!(value, &json!(5));
+}
+
+#[test]
 fn the_binding_is_written_to_the_layout() {
     let (mut h, probe) = on_data(recording("vdp-tickets"));
     probe.clear();

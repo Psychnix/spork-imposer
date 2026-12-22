@@ -778,6 +778,39 @@ fn a_table_read_for_a_source_that_was_changed_meanwhile_is_dropped() {
 }
 
 #[test]
+fn a_change_of_the_record_range_keeps_the_table_that_was_read() {
+    let fake = Arc::new(Fake::default());
+    let mut s = session(&fake);
+    let dir = tempfile::tempdir().unwrap();
+    let a = table(dir.path(), "a.csv", 3);
+    let mut t = job();
+    t.job.data = Some(a.clone());
+    let doc = open(&mut s, &t.job);
+    assert!(matches!(read_data(&mut s, doc), TaskOutcome::Done { .. }));
+
+    // The range is applied when the job is computed: the file need not be read again, neither
+    // after the change nor after undo.
+    let narrow = DataSource {
+        first: 2,
+        count: Some(1),
+        ..a.clone()
+    };
+    set_data(&mut s, doc, &narrow);
+    assert_eq!(record_count(&mut s, doc), Ok(3));
+    s.handle(Request::Undo { doc }).unwrap();
+    assert_eq!(s.document(doc).unwrap().job().data.as_ref(), Some(&a));
+    assert_eq!(record_count(&mut s, doc), Ok(3));
+
+    // A read that finishes after a change of the range only is kept as well.
+    let read = start(&mut s, TaskSpec::OpenData { doc });
+    set_data(&mut s, doc, &narrow);
+    assert!(s.wait_for_tasks(Duration::from_secs(10)));
+    let events = s.take_events();
+    assert!(matches!(finished(&events, read), TaskOutcome::Done { .. }));
+    assert_eq!(record_count(&mut s, doc), Ok(3));
+}
+
+#[test]
 fn the_session_thread_reports_tasks_without_being_asked() {
     let fake = Arc::new(Fake::default());
     let mut s = session(&fake);

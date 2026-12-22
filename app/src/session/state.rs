@@ -12,7 +12,7 @@ use spork_session::{
     SliceData, TaskId, TaskSpec, TemplateInfo, ViewState,
 };
 
-use super::store::SliceStore;
+use super::store::{SliceState, SliceStore};
 use super::tasks::TaskStore;
 
 /// Something the user should be told, shown as a toast (`shell.md` 9.2).
@@ -320,7 +320,10 @@ impl State {
         self.documents = documents;
     }
 
-    /// A task was started: an `open_data` task keeps the data source the job names now.
+    /// A task was started: an `open_data` task keeps the data source the job names now. Only a
+    /// fresh copy of the job tells it: after a change of the source the copy the app holds is the
+    /// old one until it is fetched again, and the read is then left without a source (it counts
+    /// for whatever source is set, as before this record existed).
     pub(super) fn task_started(&mut self, task: TaskId, spec: &TaskSpec) {
         let TaskSpec::OpenData { doc } = spec else {
             return;
@@ -329,6 +332,7 @@ impl State {
             .stores
             .get(doc)
             .and_then(|store| store.get(&Slice::Job))
+            .filter(|entry| entry.state == SliceState::Fresh)
             .and_then(|entry| match entry.data.as_ref()? {
                 SliceData::Job { job } => job.data.clone(),
                 _ => None,
@@ -411,5 +415,42 @@ impl State {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use spork_model::data::{DataFormat, DataSource};
+    use spork_session::Changes;
+
+    use super::*;
+
+    fn job_with(data: &DataSource) -> SliceData {
+        let mut job = spork_model::Job::new(spork_model::JobId(uuid::Uuid::nil()));
+        job.data = Some(data.clone());
+        SliceData::Job { job: Box::new(job) }
+    }
+
+    #[test]
+    fn a_read_started_before_the_changed_job_arrived_is_left_without_a_source() {
+        let doc = DocId(1);
+        let old = DataSource::new("a.csv", DataFormat::delimited());
+        let mut state = State::default();
+        let store = state.store(doc);
+        store.want(&Slice::Job, Instant::now());
+        store.apply(&Slice::Job, Ok((1, job_with(&old))));
+        state.task_started(TaskId(1), &TaskSpec::OpenData { doc });
+        assert_eq!(state.data_reads.get(&TaskId(1)), Some(&old));
+
+        // The source was changed: the job the app holds is the old one until fetched again.
+        let changes = Changes {
+            meta: true,
+            ..Changes::default()
+        };
+        state.store(doc).job_changed(2, &changes);
+        state.task_started(TaskId(2), &TaskSpec::OpenData { doc });
+        assert_eq!(state.data_reads.get(&TaskId(2)), None);
     }
 }

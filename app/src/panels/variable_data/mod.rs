@@ -163,6 +163,15 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
         tab_keys(&ctx, &mut local);
     }
     tabs(ui, &cx, &mut local);
+    if local.tab != Tab::Source {
+        // The fields of the source tab are not drawn and cannot lose the keyboard any more:
+        // what was typed into them is sent as if they had been left.
+        for (key, text) in std::mem::take(&mut local.edits) {
+            if cx.writable {
+                send_text(&cx, key, &text, out);
+            }
+        }
+    }
     ui.separator();
     match local.tab {
         Tab::Source => source_tab(ui, &cx, &mut local, out),
@@ -330,11 +339,62 @@ fn text_field(
         local.edits.insert(key, text.clone());
     }
     if !response.lost_focus() {
+        // A draft of a field that lost the keyboard while it was not drawn (the panel or the
+        // document was changed) is no longer shown as if it applied.
+        if !response.has_focus() && local.edits.remove(key).is_some() {
+            ui.ctx().request_repaint();
+        }
         return None;
     }
     local.edits.remove(key);
     let cancelled = ui.input(|i| i.key_pressed(Key::Escape));
     (!cancelled && text != current).then_some(text)
+}
+
+/// Writes the text of the field `key` (`first`, `count`, `sheet`) into the data source, unless
+/// it is what the source holds already. A text that names no record leaves the source as it is.
+fn send_text(cx: &Cx<'_>, key: &str, text: &str, out: &mut Vec<Out>) {
+    let Some(data) = cx.job.data.as_ref() else {
+        return;
+    };
+    let text = text.trim();
+    match key {
+        "first" => {
+            // Counted from 1; anything else is not a record and the field goes back.
+            if let Ok(first) = text.parse::<u64>()
+                && first >= 1
+                && first != data.first
+            {
+                edit(cx, "/data/first", json!(first), out);
+            }
+        }
+        "count" => {
+            if text.is_empty() {
+                if data.count.is_some() {
+                    edit(cx, "/data/count", Value::Null, out);
+                }
+            } else if let Ok(count) = text.parse::<u64>()
+                && count >= 1
+                && Some(count) != data.count
+            {
+                edit(cx, "/data/count", json!(count), out);
+            }
+        }
+        "sheet" => {
+            let DataFormat::Spreadsheet { sheet, .. } = &data.format else {
+                return;
+            };
+            if sheet.as_deref().unwrap_or("") != text {
+                let value = if text.is_empty() {
+                    Value::Null
+                } else {
+                    json!(text)
+                };
+                edit(cx, "/data/format/sheet", value, out);
+            }
+        }
+        _ => {}
+    }
 }
 
 fn delimiter_key(delimiter: Delimiter) -> &'static str {
@@ -555,12 +615,7 @@ fn format_section(
                 let current = sheet.clone().unwrap_or_default();
                 let hint = texts.get("panel-variable-data-sheet-hint");
                 if let Some(text) = text_field(ui, local, "sheet", &current, &hint, &label) {
-                    let value = if text.trim().is_empty() {
-                        Value::Null
-                    } else {
-                        json!(text.trim())
-                    };
-                    edit(cx, "/data/format/sheet", value, out);
+                    send_text(cx, "sheet", &text, out);
                 }
                 ui.end_row();
                 ui.label("");
@@ -597,25 +652,14 @@ fn selection_section(
             let label = ui.label(texts.get("panel-variable-data-first"));
             if let Some(text) = text_field(ui, local, "first", &data.first.to_string(), "1", &label)
             {
-                // Counted from 1; anything else is not a record and the field goes back.
-                if let Ok(first) = text.trim().parse::<u64>()
-                    && first >= 1
-                {
-                    edit(cx, "/data/first", json!(first), out);
-                }
+                send_text(cx, "first", &text, out);
             }
             ui.end_row();
             let label = ui.label(texts.get("panel-variable-data-count"));
             let current = data.count.map(|n| n.to_string()).unwrap_or_default();
             let hint = texts.get("panel-variable-data-count-hint");
             if let Some(text) = text_field(ui, local, "count", &current, &hint, &label) {
-                if text.trim().is_empty() {
-                    edit(cx, "/data/count", Value::Null, out);
-                } else if let Ok(count) = text.trim().parse::<u64>()
-                    && count >= 1
-                {
-                    edit(cx, "/data/count", json!(count), out);
-                }
+                send_text(cx, "count", &text, out);
             }
             ui.end_row();
         });
