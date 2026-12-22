@@ -169,7 +169,12 @@ impl Cx<'_> {
         let Some(changed) = model::changed(scheme, change) else {
             return;
         };
-        let copy = model::copy_id(&scheme.id, model::taken(self.job, self.rows));
+        // A copy in the job is changed in place: only a library scheme needs a new id.
+        let copy = if job_copy {
+            scheme.id.clone()
+        } else {
+            model::copy_id(&scheme.id, model::taken(self.job, self.rows))
+        };
         // A rename as the first change names the copy itself.
         let name = if matches!(change, Change::Name(_)) {
             changed.name.clone()

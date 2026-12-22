@@ -393,24 +393,36 @@ pub fn apply(doc: DocId, target: &Target, id: &AssetId) -> Request {
     set(doc, target.path(), Value::String(id.to_string()))
 }
 
-/// A free id for a copy in the job: `base`, else `base-2`, `base-3` …
+/// A free id for a copy in the job: `base`, else `base-2`, `base-3` … `base` is cut short so
+/// that it fits an id with its number (`AssetId` takes at most [`ID_MAX`] characters).
+///
+/// # Panics
+/// When `base` is no id even when cut short (it starts with a character an id may not start
+/// with, or holds one an id may not hold).
 #[must_use]
 pub fn free_id(base: &str, taken: impl Fn(&str) -> bool) -> AssetId {
-    let mut n = 1;
-    loop {
-        let id = if n == 1 {
-            base.to_owned()
+    for n in 1_u32.. {
+        let suffix = if n == 1 {
+            String::new()
         } else {
-            format!("{base}-{n}")
+            format!("-{n}")
         };
-        if !taken(&id)
-            && let Ok(id) = AssetId::new(id)
-        {
-            return id;
+        let room = ID_MAX.saturating_sub(suffix.len());
+        let stem: String = base.chars().take(room).collect();
+        let id = format!("{stem}{suffix}");
+        if taken(&id) {
+            continue;
         }
-        n += 1;
+        match AssetId::new(id) {
+            Ok(id) => return id,
+            Err(e) => panic!("no id can be made from {base:?}: {e}"),
+        }
     }
+    unreachable!("the numbers do not run out")
 }
+
+/// The longest id `AssetId` takes.
+pub const ID_MAX: usize = 128;
 
 /// The id of the job's copy of the library scheme `id`: `job.<id>`, unique among the job's
 /// copies and the schemes of the catalog.
@@ -927,5 +939,18 @@ mod tests {
                 scheme: id("fold.gate-8"),
             })
         );
+    }
+
+    #[test]
+    fn a_copy_of_a_long_id_is_cut_to_fit() {
+        let long = "a".repeat(ID_MAX);
+        let original = id(&long);
+        let copy = copy_id(&original, |_| false);
+        assert_eq!(copy.as_str().len(), ID_MAX);
+        assert!(copy.as_str().starts_with("job.a"));
+        let taken = copy.as_str().to_owned();
+        let second = copy_id(&original, |s| s == taken);
+        assert_eq!(second.as_str().len(), ID_MAX);
+        assert!(second.as_str().ends_with("-2"), "{second}");
     }
 }
