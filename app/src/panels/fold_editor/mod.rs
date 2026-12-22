@@ -56,8 +56,8 @@ struct Local {
     adding: Option<model_fold::Pending>,
     /// The page "In Bibliothek speichern".
     save: Option<Save>,
-    /// After a save: the copy, the id it was saved under, and the ticket of the save.
-    saved: Option<(AssetId, AssetId, u64)>,
+    /// After a save: what "Umstellen" would switch to.
+    saved: Option<Saved>,
     /// What the user is typing into a text field, by field.
     edits: std::collections::BTreeMap<String, String>,
     /// The search field gets the keyboard in this frame.
@@ -75,6 +75,19 @@ mod model_fold {
         /// The fold.
         pub fold: Fold,
     }
+}
+
+/// A save into the library that may lead to "Umstellen".
+#[derive(Clone, Debug, PartialEq)]
+struct Saved {
+    /// The job's copy that was saved.
+    copy: AssetId,
+    /// Its id in the library.
+    saved: AssetId,
+    /// The ticket of the save.
+    ticket: u64,
+    /// The copy as it was saved: a later change of the copy withdraws the offer.
+    snapshot: FoldScheme,
 }
 
 /// The page "In Bibliothek speichern".
@@ -1453,7 +1466,12 @@ fn save_page(
                 done: cx.t("panel-fold-editor-saved"),
                 ticket: Some(ticket),
             }));
-            local.saved = Some((scheme.id.clone(), id, ticket));
+            local.saved = Some(Saved {
+                copy: scheme.id.clone(),
+                saved: id,
+                ticket,
+                snapshot: scheme.clone(),
+            });
             close = true;
         }
         if ui.button(cx.t("panel-fold-editor-cancel")).clicked() {
@@ -1476,9 +1494,20 @@ fn ticket(ctx: &egui::Context) -> u64 {
 
 /// After a save went through: "Ziel auf das Bibliotheksschema umstellen?" with "Umstellen".
 fn switch_banner(ui: &mut Ui, cx: &Cx<'_>, local: &mut Local, out: &mut Vec<Out>) {
-    let Some((copy, saved, ticket)) = local.saved.clone() else {
+    let Some(Saved {
+        copy,
+        saved,
+        ticket,
+        snapshot,
+    }) = local.saved.clone()
+    else {
         return;
     };
+    // The copy changed after the save: switching would drop those changes.
+    if cx.scheme(&copy).is_some_and(|(s, _)| *s != snapshot) {
+        local.saved = None;
+        return;
+    }
     match cx.env.state.save_outcome(ticket) {
         Some(true) => {}
         Some(false) => {
@@ -1501,7 +1530,7 @@ fn switch_banner(ui: &mut Ui, cx: &Cx<'_>, local: &mut Local, out: &mut Vec<Out>
                 let name = cx
                     .scheme(&copy)
                     .map_or_else(|| saved.to_string(), |(s, _)| s.name.clone());
-                let still_used = model::other_users(cx.job, &copy, cx.target) > 0;
+                let still_used = model::used_after_switch(cx.job, &copy, cx.target);
                 out.push(Out::Chain(model::switch_to_library(
                     cx.doc, cx.target, &copy, &saved, &name, still_used,
                 )));

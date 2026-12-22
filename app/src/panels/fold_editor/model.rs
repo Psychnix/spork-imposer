@@ -137,6 +137,21 @@ pub fn other_users(job: &Job, id: &AssetId, target: Option<&Target>) -> usize {
     layouts.count() + products.count()
 }
 
+/// Whether the scheme `id` is still named once "Umstellen" has pointed the target's scheme at the
+/// library: by another layout or product, or by the target's own signature plan.
+#[must_use]
+pub fn used_after_switch(job: &Job, id: &AssetId, target: Option<&Target>) -> bool {
+    let in_own_plan = match target {
+        Some(Target::Layout { id: t, .. }) => job.layouts.iter().any(|l| {
+            l.id == *t
+                && matches!(&l.generator, Generator::Signature { signature_plan, .. }
+                    if signature_plan.schemes().contains(id))
+        }),
+        _ => false,
+    };
+    in_own_plan || other_users(job, id, target) > 0
+}
+
 // --- catalog ----------------------------------------------------------------------------------
 
 /// Where a scheme of the catalog comes from.
@@ -853,5 +868,35 @@ mod tests {
         let layout = plano(&s, SpineSide::Left).expect("a fold on the middle of two pages");
         assert_eq!(layout.creases.len(), 1);
         assert_eq!(layout.creases[0].line, 1);
+    }
+
+    #[test]
+    fn a_copy_the_target_plan_still_names_is_used_after_the_switch() {
+        let layout_id = LayoutId(uuid::Uuid::nil());
+        let target = Target::Layout {
+            id: layout_id,
+            scheme: id("job.fold.a"),
+        };
+        let with_plan = |plan: Value| {
+            let generator: Generator = serde_json::from_value(serde_json::json!({
+                "kind": "signature",
+                "scheme": "job.fold.a",
+                "signature_plan": plan,
+            }))
+            .expect("a generator");
+            let mut job = job();
+            job.layouts
+                .push_back(spork_model::layout::Layout::new(layout_id, "L", generator));
+            job
+        };
+        let named = with_plan(serde_json::json!({"kind": "manual", "schemes": ["job.fold.a"]}));
+        assert_eq!(other_users(&named, &id("job.fold.a"), Some(&target)), 0);
+        assert!(used_after_switch(&named, &id("job.fold.a"), Some(&target)));
+        let not_named = with_plan(serde_json::json!({"kind": "manual", "schemes": []}));
+        assert!(!used_after_switch(
+            &not_named,
+            &id("job.fold.a"),
+            Some(&target)
+        ));
     }
 }

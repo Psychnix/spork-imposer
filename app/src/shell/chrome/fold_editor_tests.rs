@@ -565,3 +565,58 @@ fn the_save_page_closes_when_another_scheme_is_shown() {
     assert!(h.query_by_role_and_label(Role::Button, "Save").is_none());
     assert!(probe.requests().is_empty(), "{:?}", probe.requests());
 }
+
+#[test]
+fn a_change_of_the_copy_after_the_save_withdraws_the_switch() {
+    let mut copy = builtin("fold.cross-16");
+    copy.id = spork_model::AssetId::new("job.fold.cross-16").expect("an id");
+    copy.name = "Kreuzfalz 16-seitig (job)".to_owned();
+    let mut job = None;
+    let rec = with_job(booklet_on("job.fold.cross-16"), |j| {
+        j.overrides
+            .fold_schemes
+            .insert(copy.id.clone(), copy.clone());
+        job = Some(j.clone());
+    });
+    let mut rec = rec;
+    let mut saved = copy.clone();
+    saved.id = spork_model::AssetId::new("user.fold.cross-16").expect("an id");
+    rec.exchanges.push(Exchange {
+        request: Request::SaveAsset {
+            asset: Box::new(Asset::FoldScheme(saved)),
+            layer: LibraryLayer::User,
+        },
+        result: Ok(Response::AssetSaved {
+            path: "/library/user/fold_schemes/user.fold.cross-16.json".into(),
+        }),
+        events: Vec::new(),
+    });
+    let (mut h, probe) = on_folds(rec);
+    click(&mut h, Role::Button, "Save to library …");
+    click(&mut h, Role::Button, "Save");
+    h.run_steps(8);
+    assert!(
+        h.query_by_role_and_label(Role::Button, "Switch").is_some(),
+        "the save offers the switch"
+    );
+    // The copy changes before the switch is taken.
+    let mut job = job.expect("a job");
+    let mut edited = copy.clone();
+    edited.folds[0].direction = spork_model::marks::FoldDirection::Over;
+    assert_ne!(edited, copy);
+    job.overrides.fold_schemes.insert(edited.id.clone(), edited);
+    probe.answer_job_with(2, job);
+    probe.job_changed(
+        DocId(1),
+        2,
+        spork_session::Changes {
+            meta: true,
+            ..spork_session::Changes::default()
+        },
+    );
+    h.run_steps(8);
+    assert!(
+        h.query_by_role_and_label(Role::Button, "Switch").is_none(),
+        "the switch would drop the change"
+    );
+}
