@@ -7,7 +7,8 @@
 use std::collections::BTreeMap;
 
 use serde_json::Value;
-use spork_engine::fold::{FoldError, FoldLayout, SpineSide, simulate};
+use spork_engine::fold::{FoldError, FoldLayout, Panels, SpineSide, simulate_sized};
+use spork_geom::Size;
 use spork_model::common::Grid;
 use spork_model::job::{Binding, ProductKind};
 use spork_model::layout::Generator;
@@ -319,12 +320,19 @@ pub fn error_text(error: &FoldError) -> (&'static str, Vec<(&'static str, String
     }
 }
 
+/// Size of a page the sheet is drawn and simulated for (A4 portrait, points).
+pub const PAGE: Size = Size { w: 595.0, h: 842.0 };
+
 /// The final state of the scheme on the flat sheet (until E2 brings the single steps).
+///
+/// The scheme is simulated with the panels the editor draws (pages of [`PAGE`] with the
+/// scheme's panel widths), as output does with the job's page size: absolute fold positions
+/// and unequal panels are read the same way.
 ///
 /// # Errors
 /// Why the scheme cannot be folded.
 pub fn plano(scheme: &FoldScheme, spine: SpineSide) -> Result<FoldLayout, FoldError> {
-    simulate(scheme, spine)
+    simulate_sized(scheme, spine, &Panels::of(scheme, PAGE))
 }
 
 // --- requests ---------------------------------------------------------------------------------
@@ -828,5 +836,22 @@ mod tests {
             })
         );
         assert_eq!(target(&job, &[], None), None);
+    }
+
+    #[test]
+    fn the_flat_sheet_reads_an_absolute_fold_on_the_drawn_pages() {
+        let mut s = scheme("fold.abs", 4, 2, 1);
+        s.folds = vec![Fold {
+            axis: FoldAxis::V,
+            at: FoldPosition::Absolute {
+                offset: spork_geom::Length::pt(PAGE.w),
+            },
+            direction: FoldDirection::Over,
+            which: FoldPart::Second,
+        }];
+        s.spine_fold_index = Some(0);
+        let layout = plano(&s, SpineSide::Left).expect("a fold on the middle of two pages");
+        assert_eq!(layout.creases.len(), 1);
+        assert_eq!(layout.creases[0].line, 1);
     }
 }

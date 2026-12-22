@@ -519,3 +519,49 @@ fn a_fold_can_be_added_while_the_scheme_misses_one() {
         "{scheme:?}"
     );
 }
+
+#[test]
+fn a_rename_as_the_first_edit_names_the_copy() {
+    let rec = answering_edit(booklet_on("fold.cross-16"), "Mein Kreuzfalz");
+    let (mut h, probe) = on_folds(rec);
+    probe.clear();
+    h.get_by_role_and_label(Role::TextInput, "Name").focus();
+    h.run_steps(2);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.get_by_role_and_label(Role::TextInput, "Name")
+        .type_text("Mein Kreuzfalz");
+    h.run_steps(2);
+    h.key_press(egui::Key::Enter);
+    h.run_steps(4);
+    let sent = set_properties(&probe);
+    assert_eq!(
+        sent.first().map(|(_, p, _)| p.as_str()),
+        Some("/overrides/fold_schemes/job.fold.cross-16"),
+        "{sent:?}"
+    );
+    let copy: FoldScheme = serde_json::from_value(sent[0].2.clone()).expect("a scheme");
+    assert_eq!(copy.name, "Mein Kreuzfalz");
+}
+
+#[test]
+fn the_save_page_closes_when_another_scheme_is_shown() {
+    let mut copy = builtin("fold.cross-16");
+    copy.id = spork_model::AssetId::new("job.fold.cross-16").expect("an id");
+    copy.name = "Kreuzfalz 16-seitig (job)".to_owned();
+    let rec = with_job(booklet_on("job.fold.cross-16"), |job| {
+        job.overrides
+            .fold_schemes
+            .insert(copy.id.clone(), copy.clone());
+    });
+    let (mut h, probe) = on_folds(rec);
+    click(&mut h, Role::Button, "Save to library …");
+    assert!(h.query_by_role_and_label(Role::TextInput, "ID").is_some());
+    click(&mut h, Role::Button, "Kreuzfalz 8-seitig");
+    assert!(
+        h.query_by_role_and_label(Role::TextInput, "ID").is_none(),
+        "the page stays open for another scheme"
+    );
+    probe.clear();
+    assert!(h.query_by_role_and_label(Role::Button, "Save").is_none());
+    assert!(probe.requests().is_empty(), "{:?}", probe.requests());
+}

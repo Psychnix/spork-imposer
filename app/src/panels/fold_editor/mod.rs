@@ -18,7 +18,7 @@ use egui::{
     Shape, Stroke, TextEdit, Ui, UiBuilder, WidgetInfo, pos2, vec2,
 };
 use spork_engine::fold::{FoldLayout, Panels};
-use spork_geom::{Edge, Length, Quadrant, Size};
+use spork_geom::{Edge, Length, Quadrant};
 use spork_model::marks::{FoldAxis, FoldDirection, FoldPart, FoldPosition, FoldScheme};
 use spork_model::{AssetId, AssetKind, Job};
 use spork_session::{LibraryLayer, Slice, SliceData};
@@ -35,8 +35,6 @@ const CATALOG_W: f32 = 260.0;
 const FOLDS_W: f32 = 320.0;
 /// Height of a row of the catalog.
 const ROW_H: f32 = 40.0;
-/// Size of a page the sheet is drawn for (A4 portrait, points): only the proportions count.
-const PAGE: Size = Size { w: 595.0, h: 842.0 };
 
 /// What the panel keeps between frames, for each document.
 #[derive(Clone, Debug, Default)]
@@ -82,6 +80,8 @@ mod model_fold {
 /// The page "In Bibliothek speichern".
 #[derive(Clone, Debug, PartialEq)]
 struct Save {
+    /// The job's copy the page was opened for: it closes when another scheme is shown.
+    source: AssetId,
     /// Id the scheme gets in the library.
     id: String,
     /// Its name.
@@ -157,10 +157,15 @@ impl Cx<'_> {
             return;
         };
         let copy = model::copy_id(&scheme.id, model::taken(self.job, self.rows));
-        let name = self.env.texts.fmt(
-            "panel-fold-editor-copy-name",
-            &[("name", scheme.name.as_str())],
-        );
+        // A rename as the first change names the copy itself.
+        let name = if matches!(change, Change::Name(_)) {
+            changed.name.clone()
+        } else {
+            self.env.texts.fmt(
+                "panel-fold-editor-copy-name",
+                &[("name", scheme.name.as_str())],
+            )
+        };
         out.push(Out::Chain(model::edit(
             self.doc,
             self.target,
@@ -283,6 +288,7 @@ fn open_save(cx: &Cx<'_>, local: &mut Local, shown: Option<&AssetId>) {
         return;
     };
     local.save = Some(Save {
+        source: scheme.id.clone(),
         id: model::library_id(&scheme.id),
         name: scheme.name.clone(),
         layer: LibraryLayer::User,
@@ -695,7 +701,7 @@ fn plano(
     grey: bool,
 ) -> Option<(FoldAxis, u32)> {
     let t = cx.env.t;
-    let panels = Panels::of(scheme, PAGE);
+    let panels = Panels::of(scheme, model::PAGE);
     let total_w: f64 = panels.cols.iter().sum();
     let total_h: f64 = panels.rows.iter().sum();
     let avail = vec2(
@@ -1068,8 +1074,12 @@ fn folds_column(
     };
     let scheme = scheme.clone();
     if let Some(save) = local.save.clone() {
-        save_page(ui, cx, local, &scheme, save, out);
-        ui.separator();
+        if save.source == scheme.id {
+            save_page(ui, cx, local, &scheme, save, out);
+            ui.separator();
+        } else {
+            local.save = None;
+        }
     }
     switch_banner(ui, cx, local, out);
     let others = model::other_users(cx.job, &scheme.id, cx.target);
