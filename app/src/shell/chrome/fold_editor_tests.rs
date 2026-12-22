@@ -663,3 +663,35 @@ fn a_first_edit_that_breaks_the_scheme_shows_the_last_valid_sheet_of_the_copy() 
     let sheet = h.get_by_role_and_label(Role::Table, "Flat sheet");
     assert_eq!(sheet.query_all_by_role(Role::Label).count(), 2);
 }
+
+#[test]
+fn a_rename_left_by_a_click_on_a_fold_button_goes_in_one_transaction() {
+    let rec = answering_edit(booklet_on("fold.cross-16"), "Mein Kreuzfalz");
+    let (mut h, probe) = on_folds(rec);
+    probe.clear();
+    h.get_by_role_and_label(Role::TextInput, "Name").focus();
+    h.run_steps(2);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.get_by_role_and_label(Role::TextInput, "Name")
+        .type_text("Mein Kreuzfalz");
+    h.run_steps(2);
+    // The click on the button takes the focus from the name field in the same frame.
+    h.get_by_role_and_label(Role::Group, "Fold 1")
+        .get_by_role_and_label(Role::Button, "✕")
+        .click();
+    h.run_steps(6);
+    let sent: Vec<_> = set_properties(&probe)
+        .into_iter()
+        .filter(|(_, p, _)| p.starts_with("/overrides/fold_schemes/"))
+        .collect();
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    let begins = probe
+        .requests()
+        .iter()
+        .filter(|r| matches!(r, Request::BeginTx { .. }))
+        .count();
+    assert_eq!(begins, 1);
+    let copy: FoldScheme = serde_json::from_value(sent[0].2.clone()).expect("a scheme");
+    assert_eq!(copy.name, "Mein Kreuzfalz");
+    assert_eq!(copy.folds.len(), 2, "the first of three folds is gone");
+}

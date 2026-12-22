@@ -141,6 +141,19 @@ struct Cx<'a> {
     rows: &'a [Row],
     target: Option<&'a Target>,
     writable: bool,
+    /// The change already sent in this frame: a second control that fires in the same frame
+    /// (a text field committed on losing the focus to a button) adds to it, so that both go
+    /// in one transaction.
+    sent: std::cell::RefCell<Option<Sent>>,
+}
+
+/// A change sent in this frame: where it is in `out`, the scheme it sends, and how.
+struct Sent {
+    index: usize,
+    changed: FoldScheme,
+    job_copy: bool,
+    copy: AssetId,
+    renamed: bool,
 }
 
 impl Cx<'_> {
@@ -166,17 +179,30 @@ impl Cx<'_> {
         if !self.writable {
             return;
         }
-        let Some(changed) = model::changed(scheme, change) else {
+        let mut sent = self.sent.borrow_mut();
+        // A second change of this frame builds on the first one and replaces its chain.
+        let earlier = sent.take().filter(|s| s.index < out.len());
+        let base = earlier.as_ref().map_or(scheme, |s| &s.changed);
+        let Some(changed) = model::changed(base, change) else {
+            *sent = earlier;
             return;
         };
-        // A copy in the job is changed in place: only a library scheme needs a new id.
-        let copy = if job_copy {
-            scheme.id.clone()
-        } else {
-            model::copy_id(&scheme.id, model::taken(self.job, self.rows))
+        let (job_copy, copy, renamed) = match &earlier {
+            Some(s) => (
+                s.job_copy,
+                s.copy.clone(),
+                s.renamed || matches!(change, Change::Name(_)),
+            ),
+            // A copy in the job is changed in place: only a library scheme needs a new id.
+            None if job_copy => (true, scheme.id.clone(), false),
+            None => (
+                false,
+                model::copy_id(&scheme.id, model::taken(self.job, self.rows)),
+                matches!(change, Change::Name(_)),
+            ),
         };
         // A rename as the first change names the copy itself.
-        let name = if matches!(change, Change::Name(_)) {
+        let name = if renamed {
             changed.name.clone()
         } else {
             self.env.texts.fmt(
@@ -184,14 +210,32 @@ impl Cx<'_> {
                 &[("name", scheme.name.as_str())],
             )
         };
-        out.push(Out::Chain(model::edit(
+        let chain = Out::Chain(model::edit(
             self.doc,
             self.target,
             &changed,
             job_copy,
             &copy,
             &name,
-        )));
+        ));
+        let index = match &earlier {
+            Some(s) => {
+                out[s.index] = chain;
+                s.index
+            }
+            None => {
+                out.push(chain);
+                out.len() - 1
+            }
+        };
+        *sent = Some(Sent {
+            index,
+            changed,
+            job_copy,
+            copy: copy.clone(),
+            renamed,
+        });
+        drop(sent);
         if !job_copy {
             // The last valid sheet of the library scheme stays the copy's until the copy
             // simulates.
@@ -239,6 +283,7 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
         rows: &rows,
         target: target.as_ref(),
         writable: frame::writable(env),
+        sent: std::cell::RefCell::new(None),
     };
     // A copy just made stays chosen, but until the job holds it the panel shows the target's.
     let shown = local
