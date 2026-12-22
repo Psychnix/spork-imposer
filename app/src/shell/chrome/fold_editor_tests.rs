@@ -620,3 +620,46 @@ fn a_change_of_the_copy_after_the_save_withdraws_the_switch() {
         "the switch would drop the change"
     );
 }
+
+#[test]
+fn a_first_edit_that_breaks_the_scheme_shows_the_last_valid_sheet_of_the_copy() {
+    let mut job = None;
+    let rec = with_job(booklet_on("fold.single-4"), |j| job = Some(j.clone()));
+    let rec = answering_edit(rec, "Einbruch 4-seitig (job)");
+    let (mut h, probe) = on_folds(rec);
+    assert_eq!(
+        h.get_by_role_and_label(Role::Table, "Flat sheet")
+            .query_all_by_role(Role::Label)
+            .count(),
+        2
+    );
+    probe.clear();
+    // The only fold goes: the job's copy does not simulate.
+    let group = h.get_by_role_and_label(Role::Group, "Fold 1");
+    group
+        .get_by_role_and_label(Role::Button, "✕")
+        .click_accesskit();
+    h.run_steps(6);
+    let sent = set_properties(&probe);
+    assert_eq!(
+        sent.first().map(|(_, p, _)| p.as_str()),
+        Some("/overrides/fold_schemes/job.fold.single-4"),
+        "{sent:?}"
+    );
+    let mut job = job.expect("a job");
+    let copy: FoldScheme = serde_json::from_value(sent[0].2.clone()).expect("a scheme");
+    assert!(copy.folds.is_empty());
+    job.overrides.fold_schemes.insert(copy.id.clone(), copy);
+    probe.answer_job_with(2, job);
+    probe.job_changed(
+        DocId(1),
+        2,
+        spork_session::Changes {
+            meta: true,
+            ..spork_session::Changes::default()
+        },
+    );
+    h.run_steps(8);
+    let sheet = h.get_by_role_and_label(Role::Table, "Flat sheet");
+    assert_eq!(sheet.query_all_by_role(Role::Label).count(), 2);
+}

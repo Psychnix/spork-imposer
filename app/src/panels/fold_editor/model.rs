@@ -93,17 +93,18 @@ impl Target {
 /// folds signatures. `None` leaves the editor a catalog.
 #[must_use]
 pub fn target(job: &Job, selection: &[SelectionItem], active: Option<LayoutId>) -> Option<Target> {
-    let product = selection.iter().find_map(|item| match item {
-        SelectionItem::Product { id } => job.products.iter().find(|p| p.id == *id),
+    let folded = selection.iter().find_map(|item| match item {
+        SelectionItem::Product { id } => job.products.iter().find_map(|p| match &p.kind {
+            ProductKind::Folded { fold } if p.id == *id => Some(Target::Product {
+                id: p.id,
+                scheme: fold.clone(),
+            }),
+            _ => None,
+        }),
         _ => None,
     });
-    if let Some(product) = product
-        && let ProductKind::Folded { fold } = &product.kind
-    {
-        return Some(Target::Product {
-            id: product.id,
-            scheme: fold.clone(),
-        });
+    if folded.is_some() {
+        return folded;
     }
     let layout = job.layouts.iter().find(|l| Some(l.id) == active)?;
     match &layout.generator {
@@ -898,5 +899,33 @@ mod tests {
             &id("job.fold.a"),
             Some(&target)
         ));
+    }
+
+    #[test]
+    fn the_first_selected_folded_product_is_the_target_behind_a_flat_one() {
+        use spork_model::job::Product;
+        let flat = ProductId::from(uuid::Uuid::from_u128(1));
+        let folded = ProductId::from(uuid::Uuid::from_u128(2));
+        let mut job = job();
+        job.products
+            .push_back(Product::new(flat, "Flyer", ProductKind::Flat));
+        job.products.push_back(Product::new(
+            folded,
+            "Falzflyer",
+            ProductKind::Folded {
+                fold: id("fold.gate-8"),
+            },
+        ));
+        let selection = [
+            SelectionItem::Product { id: flat },
+            SelectionItem::Product { id: folded },
+        ];
+        assert_eq!(
+            target(&job, &selection, None),
+            Some(Target::Product {
+                id: folded,
+                scheme: id("fold.gate-8"),
+            })
+        );
     }
 }

@@ -49,9 +49,9 @@ struct Local {
     back: bool,
     /// The fold of the sequence that is selected.
     fold: Option<usize>,
-    /// The last sheet that could be folded, with the scheme it belongs to.
-    /// The last scheme that simulated, with its layout: shown in grey while the scheme fails.
-    last_valid: Option<(FoldScheme, FoldLayout)>,
+    /// The last scheme that simulated, with its layout, and the id of the scheme it is shown for
+    /// (a library scheme's state passes to its first copy): drawn in grey while that scheme fails.
+    last_valid: Option<(AssetId, FoldScheme, FoldLayout)>,
     /// A fold picked on the sheet, waiting for "Hinzufügen".
     adding: Option<model_fold::Pending>,
     /// The page "In Bibliothek speichern".
@@ -157,7 +157,7 @@ impl Cx<'_> {
     /// next change goes to it and not into a second copy.
     fn change(
         &self,
-        shown: &mut Option<AssetId>,
+        local: &mut Local,
         scheme: &FoldScheme,
         job_copy: bool,
         change: &Change,
@@ -188,7 +188,14 @@ impl Cx<'_> {
             &name,
         )));
         if !job_copy {
-            *shown = Some(copy);
+            // The last valid sheet of the library scheme stays the copy's until the copy
+            // simulates.
+            if let Some((for_id, _, _)) = &mut local.last_valid
+                && *for_id == scheme.id
+            {
+                *for_id = copy.clone();
+            }
+            local.shown = Some(copy);
         }
     }
 }
@@ -327,23 +334,17 @@ fn keys(ui: &Ui, cx: &Cx<'_>, local: &mut Local, shown: Option<&AssetId>, out: &
     {
         let scheme = scheme.clone();
         if ctx.input_mut(|i| i.consume_key(Modifiers::ALT, Key::ArrowUp)) {
-            cx.change(&mut local.shown, &scheme, copy, &Change::Move(i, true), out);
+            cx.change(local, &scheme, copy, &Change::Move(i, true), out);
             local.fold = Some(i.saturating_sub(1));
             return;
         }
         if ctx.input_mut(|i| i.consume_key(Modifiers::ALT, Key::ArrowDown)) {
-            cx.change(
-                &mut local.shown,
-                &scheme,
-                copy,
-                &Change::Move(i, false),
-                out,
-            );
+            cx.change(local, &scheme, copy, &Change::Move(i, false), out);
             local.fold = Some((i + 1).min(scheme.folds.len().saturating_sub(1)));
             return;
         }
         if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Delete)) {
-            cx.change(&mut local.shown, &scheme, copy, &Change::Remove(i), out);
+            cx.change(local, &scheme, copy, &Change::Remove(i), out);
             local.fold = None;
             return;
         }
@@ -668,17 +669,20 @@ fn sheet_column(
         .map_or(spork_engine::fold::SpineSide::Left, |t| t.spine(cx.job));
     // On an error the last valid state is drawn with its own scheme: the grid and the panel
     // widths of the failing scheme need not match its layout.
+    // The state is kept for the scheme the user is on: while a first copy is on its way the
+    // library scheme is drawn, and its sheet passes to the copy.
+    let key = local.shown.clone().unwrap_or_else(|| scheme.id.clone());
     let (drawn, error) = match model::plano(&scheme, spine) {
         Ok(layout) => {
-            local.last_valid = Some((scheme.clone(), layout.clone()));
+            local.last_valid = Some((key, scheme.clone(), layout.clone()));
             (Some((scheme.clone(), layout)), None)
         }
         Err(error) => {
             let last = local
                 .last_valid
                 .as_ref()
-                .filter(|(s, _)| s.id == scheme.id)
-                .cloned();
+                .filter(|(for_id, _, _)| *for_id == key)
+                .map(|(_, s, l)| (s.clone(), l.clone()));
             (last, Some(error))
         }
     };
@@ -987,13 +991,7 @@ fn add_popover(
         }
         ui.horizontal(|ui| {
             if ui.button(cx.t("panel-fold-editor-add")).clicked() {
-                cx.change(
-                    &mut local.shown,
-                    scheme,
-                    copy,
-                    &Change::Add(pending.fold),
-                    out,
-                );
+                cx.change(local, scheme, copy, &Change::Add(pending.fold), out);
                 close = true;
             }
             if ui.button(cx.t("panel-fold-editor-cancel")).clicked() {
@@ -1202,28 +1200,28 @@ fn fold_row_body(
                     .on_hover_text(cx.t("panel-fold-editor-spine-hint"))
                     .clicked()
                 {
-                    cx.change(&mut local.shown, scheme, copy, &Change::Spine(i), out);
+                    cx.change(local, scheme, copy, &Change::Spine(i), out);
                 }
                 if ui
                     .small_button("↑")
                     .on_hover_text(cx.t("panel-fold-editor-up"))
                     .clicked()
                 {
-                    cx.change(&mut local.shown, scheme, copy, &Change::Move(i, true), out);
+                    cx.change(local, scheme, copy, &Change::Move(i, true), out);
                 }
                 if ui
                     .small_button("↓")
                     .on_hover_text(cx.t("panel-fold-editor-down"))
                     .clicked()
                 {
-                    cx.change(&mut local.shown, scheme, copy, &Change::Move(i, false), out);
+                    cx.change(local, scheme, copy, &Change::Move(i, false), out);
                 }
                 if ui
                     .small_button("✕")
                     .on_hover_text(cx.t("panel-fold-editor-remove"))
                     .clicked()
                 {
-                    cx.change(&mut local.shown, scheme, copy, &Change::Remove(i), out);
+                    cx.change(local, scheme, copy, &Change::Remove(i), out);
                     local.fold = None;
                 }
             });
@@ -1236,7 +1234,7 @@ fn fold_row_body(
                 } else {
                     Change::Part(i, edited.which)
                 };
-                cx.change(&mut local.shown, scheme, copy, &change, out);
+                cx.change(local, scheme, copy, &change, out);
             }
             ui.horizontal(|ui| {
                 let label = ui.label(cx.t("panel-fold-editor-position"));
@@ -1249,7 +1247,7 @@ fn fold_row_body(
                     text_field(ui, local, &format!("at-{i}"), &current, hint, &label)
                     && let Some(at) = parse_position(&text, absolute)
                 {
-                    cx.change(&mut local.shown, scheme, copy, &Change::At(i, at), out);
+                    cx.change(local, scheme, copy, &Change::At(i, at), out);
                 }
                 let mut abs = absolute;
                 if ui
@@ -1263,7 +1261,7 @@ fn fold_row_body(
                     } else {
                         FoldPosition::Fraction { value: 0.5 }
                     };
-                    cx.change(&mut local.shown, scheme, copy, &Change::At(i, at), out);
+                    cx.change(local, scheme, copy, &Change::At(i, at), out);
                 }
             });
         });
@@ -1303,7 +1301,7 @@ fn properties(
                 && !text.trim().is_empty()
             {
                 cx.change(
-                    &mut local.shown,
+                    local,
                     scheme,
                     copy,
                     &Change::Name(text.trim().to_owned()),
@@ -1323,7 +1321,7 @@ fn properties(
                             "cols" => Change::Cols(n),
                             _ => Change::Rows(n),
                         };
-                        cx.change(&mut local.shown, scheme, copy, &change, out);
+                        cx.change(local, scheme, copy, &change, out);
                     }
                     ui.end_row();
                 };
@@ -1333,7 +1331,7 @@ fn properties(
             let label = ui.label(cx.t("panel-fold-editor-jdf"));
             let current = scheme.jdf_name.clone().unwrap_or_default();
             if let Some(text) = text_field(ui, local, "jdf", &current, "F16-7", &label) {
-                cx.change(&mut local.shown, scheme, copy, &Change::Jdf(text), out);
+                cx.change(local, scheme, copy, &Change::Jdf(text), out);
             }
             ui.end_row();
             ui.label(cx.t("panel-fold-editor-panels"));
