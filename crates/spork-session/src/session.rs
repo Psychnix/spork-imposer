@@ -99,7 +99,10 @@ pub struct Session {
     next_task: u64,
     task_updates: (Sender<TaskUpdate>, Receiver<TaskUpdate>),
     task_waker: Option<TaskWaker>,
-    records: BTreeMap<DocId, Arc<DataSet>>,
+    /// The records read per document, with the data source they were read for. They count
+    /// only while the job names that same source: undo, redo or any other change of `/data`
+    /// leaves them behind (`no-data` until `open_data` reads the source again).
+    records: BTreeMap<DocId, (DataSource, Arc<DataSet>)>,
     /// Passwords of protected sources that were entered for the session (plan 4.9), by
     /// document, source and the hash of the file they open. The hash keeps the text of a
     /// replaced file where undo finds it again. They are never part of a job, an event, a
@@ -141,7 +144,8 @@ enum TaskResult {
     Exported(Exported),
     /// The files of a sheet preview, with the size of the page they show, in points.
     Previewed(Exported, (f64, f64)),
-    Data(Arc<DataSet>),
+    /// The table read, with the data source it was read for.
+    Data(DataSource, Arc<DataSet>),
 }
 
 /// Reports progress: steps done, steps in all (0: not known), Fluent id of the step.
@@ -406,9 +410,7 @@ impl Session {
             revision,
             &self.library,
             &mut self.analyses,
-            self.records
-                .get(&doc)
-                .map(|r| Arc::clone(r) as Arc<dyn Records>),
+            loaded(&self.records, doc, document.job()),
         ) else {
             return;
         };
@@ -1140,7 +1142,7 @@ impl Session {
                         task_error("task-failed", format!("{}: {e}", path.display()))
                     })?;
                     progress(1, 1, "task-step-read-data");
-                    Ok(TaskResult::Data(Arc::new(set)))
+                    Ok(TaskResult::Data(data, Arc::new(set)))
                 })
             }
         })
@@ -1487,11 +1489,19 @@ impl Session {
                 issues: exported.issues,
                 result: Some(serde_json::json!({ "media": { "w": w, "h": h } })),
             },
-            (TaskSpec::OpenData { doc }, TaskResult::Data(set)) => {
+            (TaskSpec::OpenData { doc }, TaskResult::Data(source, set)) => {
+                // A table read for a source the job no longer names (it was changed while the
+                // task ran) is dropped as if cancelled: an earlier, slower read must not replace
+                // the one for the source that is set now.
+                let current = self.document(*doc)?.job().data.as_ref();
+                if !current.is_some_and(|data| same_table(data, &source)) {
+                    return Ok(TaskOutcome::Cancelled);
+                }
                 let result = serde_json::json!({ "fields": set.fields(), "records": set.len() });
-                self.records.insert(*doc, set);
+                self.records.insert(*doc, (source, set));
                 if let Some(engine) = self.engines.get_mut(doc) {
                     engine.outdated = true;
+                    engine.records_read = true;
                 }
                 done(result)
             }
@@ -1598,9 +1608,7 @@ impl Session {
                 &copy,
                 &self.library,
                 &mut self.analyses,
-                self.records
-                    .get(&doc)
-                    .map(|r| Arc::clone(r) as Arc<dyn Records>),
+                loaded(&self.records, doc, &copy),
                 layout,
                 0,
             )
@@ -1629,9 +1637,7 @@ impl Session {
                 &old,
                 &self.library,
                 &mut self.analyses,
-                self.records
-                    .get(&doc)
-                    .map(|r| Arc::clone(r) as Arc<dyn Records>),
+                loaded(&self.records, doc, &old),
                 layout,
                 &mut *self.ids,
             )
@@ -1709,9 +1715,7 @@ impl Session {
                 &changed,
                 &self.library,
                 &mut self.analyses,
-                self.records
-                    .get(&doc)
-                    .map(|r| Arc::clone(r) as Arc<dyn Records>),
+                loaded(&self.records, doc, &changed),
                 layout,
                 sheet,
             )
@@ -1736,8 +1740,8 @@ impl Session {
     }
 
     fn records_slice(&self, doc: DocId, start: u64, count: u32) -> Result<SliceData, SessionError> {
-        self.document(doc)?;
-        let set = self.records.get(&doc).ok_or(SessionError::NoData)?;
+        let set = loaded_set(&self.records, doc, self.document(doc)?.job())
+            .ok_or(SessionError::NoData)?;
         let end = start
             .saturating_add(u64::from(count.min(MAX_RECORDS)))
             .min(set.len());
@@ -2556,6 +2560,39 @@ fn data_file(data: &DataSource, base: Option<&Path>) -> PathBuf {
         }
     }
     PathBuf::from(&data.path_abs)
+}
+
+/// The records of `doc` as the engine takes them, if they were read for the data source `job`
+/// names.
+fn loaded(
+    records: &BTreeMap<DocId, (DataSource, Arc<DataSet>)>,
+    doc: DocId,
+    job: &Job,
+) -> Option<Arc<dyn Records>> {
+    loaded_set(records, doc, job).map(|set| Arc::clone(set) as Arc<dyn Records>)
+}
+
+/// The table read for `doc`, if it was read for the data source `job` names.
+fn loaded_set<'a>(
+    records: &'a BTreeMap<DocId, (DataSource, Arc<DataSet>)>,
+    doc: DocId,
+    job: &Job,
+) -> Option<&'a Arc<DataSet>> {
+    records
+        .get(&doc)
+        .filter(|(source, _)| {
+            job.data
+                .as_ref()
+                .is_some_and(|data| same_table(data, source))
+        })
+        .map(|(_, set)| set)
+}
+
+/// Whether a table read for `read` is the table of `data`: the file and how it is read. The
+/// range of records (`first`, `count`) is applied when the job is computed, so a change of the
+/// range keeps the table.
+fn same_table(data: &DataSource, read: &DataSource) -> bool {
+    data.path_abs == read.path_abs && data.path_rel == read.path_rel && data.format == read.format
 }
 
 #[cfg(test)]

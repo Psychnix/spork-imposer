@@ -8,11 +8,11 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use spork_model::marks::FoldScheme;
 use spork_model::{Asset, AssetId, AssetKind, AssetRef};
 use spork_session::{
-    AssetInfo, DocId, DocumentInfo, Event, LibraryLayer, Request, RpcError, Settings, TaskId,
-    TaskSpec, TemplateInfo, ViewState,
+    AssetInfo, DocId, DocumentInfo, Event, LibraryLayer, Request, RpcError, Settings, Slice,
+    SliceData, TaskId, TaskSpec, TemplateInfo, ViewState,
 };
 
-use super::store::SliceStore;
+use super::store::{SliceState, SliceStore};
 use super::tasks::TaskStore;
 
 /// Something the user should be told, shown as a toast (`shell.md` 9.2).
@@ -134,6 +134,9 @@ pub struct State {
     pub start_docs: Vec<DocId>,
     /// Tasks that wait for a document the app asked for (`new`): started in the next frame.
     pub queued_tasks: Vec<TaskSpec>,
+    /// The data source each `open_data` task read, as the job named it when the task started:
+    /// a failure belongs to that source only.
+    pub data_reads: BTreeMap<TaskId, spork_model::DataSource>,
     pub(super) stores: HashMap<DocId, SliceStore>,
     pub(super) documents_stale: bool,
     pub(super) documents_in_flight: bool,
@@ -317,6 +320,28 @@ impl State {
         self.documents = documents;
     }
 
+    /// A task was started: an `open_data` task keeps the data source the job names now. Only a
+    /// fresh copy of the job tells it: after a change of the source the copy the app holds is the
+    /// old one until it is fetched again, and the read is then left without a source (it counts
+    /// for whatever source is set, as before this record existed).
+    pub(super) fn task_started(&mut self, task: TaskId, spec: &TaskSpec) {
+        let TaskSpec::OpenData { doc } = spec else {
+            return;
+        };
+        let data = self
+            .stores
+            .get(doc)
+            .and_then(|store| store.get(&Slice::Job))
+            .filter(|entry| entry.state == SliceState::Fresh)
+            .and_then(|entry| match entry.data.as_ref()? {
+                SliceData::Job { job } => job.data.clone(),
+                _ => None,
+            });
+        if let Some(data) = data {
+            self.data_reads.insert(task, data);
+        }
+    }
+
     /// Applies an event of the session.
     pub(super) fn on_event(&mut self, event: Event) {
         match event {
@@ -376,7 +401,56 @@ impl State {
                 total,
                 step,
             } => self.tasks.progress(task, done, total, &step),
-            Event::TaskFinished { task, outcome } => self.tasks.finished(task, outcome),
+            Event::TaskFinished { task, outcome } => {
+                // The records of the data source are those of the table that was just read
+                // (or that could not be).
+                let opened = self
+                    .tasks
+                    .get(task)
+                    .filter(|t| t.kind == "open_data")
+                    .and_then(|t| t.doc);
+                self.tasks.finished(task, outcome);
+                if let Some(store) = opened.and_then(|doc| self.stores.get_mut(&doc)) {
+                    store.refresh_records();
+                }
+            }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use spork_model::data::{DataFormat, DataSource};
+    use spork_session::Changes;
+
+    use super::*;
+
+    fn job_with(data: &DataSource) -> SliceData {
+        let mut job = spork_model::Job::new(spork_model::JobId(uuid::Uuid::nil()));
+        job.data = Some(data.clone());
+        SliceData::Job { job: Box::new(job) }
+    }
+
+    #[test]
+    fn a_read_started_before_the_changed_job_arrived_is_left_without_a_source() {
+        let doc = DocId(1);
+        let old = DataSource::new("a.csv", DataFormat::delimited());
+        let mut state = State::default();
+        let store = state.store(doc);
+        store.want(&Slice::Job, Instant::now());
+        store.apply(&Slice::Job, Ok((1, job_with(&old))));
+        state.task_started(TaskId(1), &TaskSpec::OpenData { doc });
+        assert_eq!(state.data_reads.get(&TaskId(1)), Some(&old));
+
+        // The source was changed: the job the app holds is the old one until fetched again.
+        let changes = Changes {
+            meta: true,
+            ..Changes::default()
+        };
+        state.store(doc).job_changed(2, &changes);
+        state.task_started(TaskId(2), &TaskSpec::OpenData { doc });
+        assert_eq!(state.data_reads.get(&TaskId(2)), None);
     }
 }

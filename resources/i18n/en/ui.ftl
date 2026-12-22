@@ -255,3 +255,5 @@ ui-file-export-errors = Export stopped: the checks name { $count } errors. Fix t
 # File dialogs for marks
 ui-file-dialog-mark-image = Choose the image for the mark
 ui-file-dialog-mark-pdf = Choose the PDF for the mark
+ui-file-dialog-data = Choose the data source
+ui-not-available = Not available in this version.

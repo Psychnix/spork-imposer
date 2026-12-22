@@ -308,6 +308,9 @@ pub(crate) struct EngineState {
     /// Something besides the job changed (library, analyses): compute again, but report
     /// only layouts whose fingerprint changed.
     pub outdated: bool,
+    /// The records of the data source were read (again): their content is no part of the
+    /// fingerprints, so every layout is reported as changed by the next computation.
+    pub records_read: bool,
 }
 
 /// What the engine needs besides the job: the job with the library's presets embedded, the
@@ -345,6 +348,7 @@ impl EngineState {
             context,
             computed: None,
             outdated: false,
+            records_read: false,
         }
     }
 
@@ -485,14 +489,15 @@ impl EngineState {
         }
 
         let changed: Vec<LayoutId> = match &self.computed {
-            None => prints.keys().copied().collect(),
-            Some(old) => prints
+            Some(old) if !self.records_read => prints
                 .iter()
                 .filter(|(id, print)| old.prints.get(id) != Some(print))
                 .map(|(id, _)| *id)
                 .collect(),
+            _ => prints.keys().copied().collect(),
         };
         self.outdated = false;
+        self.records_read = false;
         self.computed = Some(Computed {
             revision,
             plan: Arc::new(plan),

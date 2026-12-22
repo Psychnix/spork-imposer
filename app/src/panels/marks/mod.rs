@@ -567,7 +567,7 @@ fn list(ui: &mut Ui, cx: &Cx<'_>, local: &mut Local, out: &mut Vec<Out>) {
 
 /// The name of a mark as the list shows it: a name that is a Fluent id (the default inline marks
 /// are named so) is translated.
-fn shown_name(texts: &Texts, name: &str) -> String {
+pub fn shown_name(texts: &Texts, name: &str) -> String {
     if name.starts_with("mark-kind-") && texts.has(name) {
         texts.get(name)
     } else {

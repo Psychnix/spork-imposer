@@ -20,5 +20,6 @@ pub mod sources;
 pub mod structure;
 pub mod suggestions;
 pub mod tasks;
+pub mod variable_data;
 
 pub use registry::{ALL, PanelId, Zone};

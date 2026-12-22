@@ -408,6 +408,22 @@ impl Shell {
         self.ask_dialog(ctx, ask);
     }
 
+    /// `job.data.source`: the system dialog for the table of the variable data; a cancelled
+    /// dialog changes nothing.
+    pub(super) fn pick_data_file(&mut self, ctx: &Context, doc: DocId) {
+        if self.busy_with_files() {
+            return;
+        }
+        let ask = Ask {
+            purpose: Purpose::DataFile { doc },
+            kind: crate::shell::files::Kind::DataFile,
+            title: self.texts.get("ui-file-dialog-data"),
+            dir: self.start_dir(Some(doc)),
+            name: None,
+        };
+        self.ask_dialog(ctx, ask);
+    }
+
     /// `file.open` and `file.open_recent`.
     pub(super) fn open_job(&mut self, ctx: &Context, path: Option<String>) {
         if self.busy_with_files() {
@@ -890,13 +906,29 @@ impl Shell {
                 }
             }
             (Purpose::MarkPath { .. }, None) => self.files.mark_path = None,
+            (Purpose::DataFile { doc }, Some(path)) => {
+                // The document may have been closed while the dialog was open.
+                if self.tab_order.contains(&doc) {
+                    self.set_data(
+                        doc,
+                        crate::panels::variable_data::model::set_job(
+                            doc,
+                            "/data",
+                            crate::panels::variable_data::model::source_value(
+                                &path.to_string_lossy(),
+                            ),
+                        ),
+                    );
+                }
+            }
             // A cancelled dialog ends what asked for it.
             (Purpose::SaveAs(_), None) => self.abort_flow(),
             (
                 Purpose::Open
                 | Purpose::Export(_)
                 | Purpose::AddSources(_)
-                | Purpose::MarkFile { .. },
+                | Purpose::MarkFile { .. }
+                | Purpose::DataFile { .. },
                 None,
             ) => {}
         }

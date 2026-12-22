@@ -232,6 +232,25 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     cmd("job.data.fields", Job, &[], &[Condition::Data]),
     cmd("job.data.preview", Job, &[], &[Condition::Data]),
     cmd("job.data.check", Job, &[], &[Condition::Data]),
+    // The actions of the panel "Variable Daten" (`panels-domain.md` 3.4): in the palette, in no
+    // menu.
+    cmd("panel.variable_data.reload", Job, &[], &[Condition::Data]).hidden(),
+    cmd(
+        "panel.variable_data.remove",
+        Job,
+        &[],
+        &[Condition::Data, Condition::Writable],
+    )
+    .edits()
+    .hidden(),
+    cmd(
+        "panel.variable_data.add_text_mark",
+        Marks,
+        &[],
+        &[Condition::Data, Condition::Layout, Condition::Writable],
+    )
+    .edits()
+    .hidden(),
     cmd("job.check", Job, &["Mod+Shift+P"], &[Condition::Doc]),
     cmd("job.stats", Job, &[], &[Condition::Doc]),
     cmd("pages.add", Pages, &[], &[Condition::Writable]).edits(),

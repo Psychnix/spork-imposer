@@ -213,3 +213,38 @@ fn inspector_mark_text() {
 fn inspector_mark_barcode() {
     inspector_on_mark("vdp-tickets", 702, "panel-inspector-mark-barcode-dark-de");
 }
+
+/// The panel "Variable Daten" (`panels-domain.md` 3) on the tab `command` shows, with the tickets read,
+/// in the dark look, in German.
+fn variable_data(command: &str, image: &str) {
+    let mut h = harness_of("vdp-tickets", false);
+    run(&mut h, "window.workspace", json!({ "id": "impose" }));
+    run(&mut h, "panel.variable_data.reload", json!({}));
+    run(&mut h, command, json!({}));
+    let rect = {
+        let layout = h
+            .state()
+            .workspaces()
+            .get("impose")
+            .expect("a standard workspace");
+        dock::leaves(layout)
+            .into_iter()
+            .find(|leaf| leaf.panel == PanelId::VariableData)
+            .expect("the panel is in front")
+            .rect
+    };
+    if let Err(reason) = common::snapshot_part(&mut h, image, false, rect) {
+        assert!(!require(), "no renderer for the image snapshot: {reason}");
+        println!("SKIPPED: {reason}");
+    }
+}
+
+#[test]
+fn variable_data_records() {
+    variable_data("job.data.preview", "panel-variable-data-records-dark-de");
+}
+
+#[test]
+fn variable_data_fields() {
+    variable_data("job.data.fields", "panel-variable-data-fields-dark-de");
+}

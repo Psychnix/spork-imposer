@@ -656,3 +656,75 @@ panel-marks-form-bad-id = Die Kennung darf nur Buchstaben, Ziffern, Punkt, Minus
 panel-marks-form-no-name = Bitte einen Namen eingeben.
 panel-marks-form-loading = Die Bibliothek lädt noch. Bitte gleich noch einmal versuchen.
 panel-marks-unpack-with = Löst auch die folgenden Markensätze auf, damit die Ausgabe gleich bleibt: { $sets }
+
+# Variable Daten (docs/specs/ui/panels-domain.md 3)
+panel-variable-data-loading = Variable Daten werden geladen …
+panel-variable-data-tabs = Reiter der variablen Daten
+panel-variable-data-tab-source = Datenquelle
+panel-variable-data-tab-fields = Felder
+panel-variable-data-tab-records = Datensätze
+panel-variable-data-tab-check = Prüfung
+panel-variable-data-no-source = Keine Datenquelle.
+panel-variable-data-choose-source = Datenquelle wählen…
+panel-variable-data-choose-file = Datei wählen…
+panel-variable-data-not-opened = Datenquelle nicht geöffnet
+panel-variable-data-open = Öffnen
+panel-variable-data-reload = Neu einlesen
+panel-variable-data-remove = Entfernen
+panel-variable-data-error = Fehler: { $text }
+panel-variable-data-table-loading = Die Datensätze laden …
+panel-variable-data-no-records = Die Datenquelle hat keine Datensätze.
+panel-variable-data-no-fields = Die Datenquelle hat keine Felder.
+panel-variable-data-section-file = Datei
+panel-variable-data-section-format = Format
+panel-variable-data-section-selection = Auswahl
+panel-variable-data-section-binding = Bindung
+panel-variable-data-path-tooltip = Pfad: { $path }
+panel-variable-data-status-open =
+    geöffnet · { $records ->
+        [one] 1 Datensatz
+       *[other] { $records } Datensätze
+    } · { $fields ->
+        [one] 1 Feld
+       *[other] { $fields } Felder
+    }
+panel-variable-data-status-closed = nicht geöffnet
+panel-variable-data-status-error = Fehler: { $text }
+panel-variable-data-delimiter = Trennzeichen
+panel-variable-data-delimiter-auto = automatisch
+panel-variable-data-delimiter-comma = Komma
+panel-variable-data-delimiter-semicolon = Semikolon
+panel-variable-data-delimiter-tab = Tabulator
+panel-variable-data-delimiter-pipe = senkrechter Strich
+panel-variable-data-encoding = Kodierung
+panel-variable-data-encoding-auto = automatisch
+panel-variable-data-encoding-utf8 = UTF-8
+panel-variable-data-encoding-utf16le = UTF-16 (little endian)
+panel-variable-data-encoding-utf16be = UTF-16 (big endian)
+panel-variable-data-encoding-windows1252 = Windows-1252
+panel-variable-data-encoding-iso8859_15 = ISO 8859-15
+panel-variable-data-header = Die erste Zeile nennt die Felder
+panel-variable-data-sheet = Tabellenblatt
+panel-variable-data-sheet-hint = erstes Blatt
+panel-variable-data-first = Erster Datensatz
+panel-variable-data-count = Anzahl
+panel-variable-data-count-hint = alle
+panel-variable-data-no-layouts = Der Auftrag hat noch kein Layout.
+panel-variable-data-binding = Variable Daten · { $name }
+panel-variable-data-why-generator = Nur bei Schneiden & Stapeln und bei N-up fortlaufend.
+panel-variable-data-why-work-style = Nicht bei Umschlagen und Umstülpen: beide Stücke trügen denselben Datensatz.
+panel-variable-data-why-hidden = Nicht mit ausgeblendeten Nutzen: ihr Datensatz fiele auf jedem Bogen weg.
+panel-variable-data-why-source = Zuerst eine Datenquelle wählen.
+panel-variable-data-col-field = Feld
+panel-variable-data-col-value = Wert in Datensatz 1
+panel-variable-data-col-used = Verwendet in
+panel-variable-data-add-mark = Textmarke
+panel-variable-data-add-mark-named = Textmarke für { $field } hinzufügen
+panel-variable-data-add-mark-tooltip = Fügt eine Textmarke mit diesem Feld in die Mitte jedes Nutzens des Layouts ein.
+panel-variable-data-record = Datensatz
+panel-variable-data-previous = Vorheriger Datensatz
+panel-variable-data-next = Nächster Datensatz
+panel-variable-data-of = von { $total }
+panel-variable-data-row-name = Datensatz { $n }: { $values }
+panel-variable-data-check = Datensätze prüfen
+panel-variable-data-check-later = Die Prüfung der Datensätze kommt mit einer späteren Version.

@@ -177,7 +177,7 @@
 - **Teilmeilensteine (ein PR je Teil, festgelegt 2026-12-20 nach Bestandsaufnahme von App, Session und Spec; Abschnittsnummern nach `docs/specs/ui/panels-domain.md`):** Die Engine-Lücken PD2, PD4, PD5, PD8, PD9, PD12 und PD13 (`docs/specs/engine-backlog.md` E2 bis E8) baut Block B nicht; ihre Stellen zeigen den Zwischenstand nach 1.4 („–“ oder ausgegraut mit `ui-not-available`), außer eine Opus-Eskalation (10.5) ist für ein Panel nötig.
   - [x] M10a Session ohne Oberfläche: Ausschnitt `output_files` (PD3), Aufgabe `export_registration_test` mit CLI `--registration-test` (PD6), `calibrate_registration` (PD7), `export` mit `on_conflict` (PD10), Einstellung `open_after_export` (PD11), die Verlaufstexte aus 1.3 (`LABEL_KEYS`, `session.ftl` DE/EN, Test `labels_exist`); Schema, Tests.
   - [x] M10b Marken-Liste und Marken-Editor mit Markensätzen und dem Inspector-Kontext Marke (2). In Teilen mit je einem PR (festgelegt 2026-12-20, der Umfang ist größer als die übrigen Teile): M10b1 Liste, Markensätze und Aktionen (2.3.1, 2.4 bis 2.7; Abnahmetests 1–3, 7, 10–12) · M10b2 Inspector-Kontext Marke mit Feldern je Art und Vorlagenfeldern (2.3.2 bis 2.3.4; Abnahmetests 4–6, 8, 9).
-  - [ ] M10c Variable Daten (3); Datensatzprüfung und Navigator im Zwischenstand bis PD4 und PD5.
+  - [x] M10c Variable Daten (3); Datensatzprüfung und Navigator im Zwischenstand bis PD4 und PD5.
   - [ ] M10d Falzschema-Editor und 3D-Falzvorschau mit `wgpu` (4, 5); Planobogen und Animation im Zwischenstand bis PD2.
   - [ ] M10e Signaturplan-Tabelle und Bundzuwachs-Tabelle (6, 7); Tiefen und Kalibrierung im Zwischenstand bis PD9.
   - [ ] M10f Sammelform, Kacheln und Schnittplan (8, 9, 10).
