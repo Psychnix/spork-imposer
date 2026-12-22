@@ -178,7 +178,8 @@
   - [x] M10a Session ohne Oberfläche: Ausschnitt `output_files` (PD3), Aufgabe `export_registration_test` mit CLI `--registration-test` (PD6), `calibrate_registration` (PD7), `export` mit `on_conflict` (PD10), Einstellung `open_after_export` (PD11), die Verlaufstexte aus 1.3 (`LABEL_KEYS`, `session.ftl` DE/EN, Test `labels_exist`); Schema, Tests.
   - [x] M10b Marken-Liste und Marken-Editor mit Markensätzen und dem Inspector-Kontext Marke (2). In Teilen mit je einem PR (festgelegt 2026-12-20, der Umfang ist größer als die übrigen Teile): M10b1 Liste, Markensätze und Aktionen (2.3.1, 2.4 bis 2.7; Abnahmetests 1–3, 7, 10–12) · M10b2 Inspector-Kontext Marke mit Feldern je Art und Vorlagenfeldern (2.3.2 bis 2.3.4; Abnahmetests 4–6, 8, 9).
   - [x] M10c Variable Daten (3); Datensatzprüfung und Navigator im Zwischenstand bis PD4 und PD5.
-  - [ ] M10d Falzschema-Editor und 3D-Falzvorschau mit `wgpu` (4, 5); Planobogen und Animation im Zwischenstand bis PD2.
+  - [x] M10d1 Falzschema-Editor (4); Planobogen aus dem Endzustand von `simulate`, Schrittsteuerung ausgegraut bis PD2 (E2).
+  - [ ] M10d2 3D-Falzvorschau mit `wgpu` (5); Falzmodus im Zwischenstand bis PD2.
   - [ ] M10e Signaturplan-Tabelle und Bundzuwachs-Tabelle (6, 7); Tiefen und Kalibrierung im Zwischenstand bis PD9.
   - [ ] M10f Sammelform, Kacheln und Schnittplan (8, 9, 10).
   - [ ] M10g Ausgabe und Ausgabevorschau (11) mit Dateiliste, Datenexporten und Exportablauf.

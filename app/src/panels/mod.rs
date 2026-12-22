@@ -4,6 +4,7 @@
 //! them ([`registry`]); the tasks panel and the settings page belong to M7, the others come with M9, M10 and M12 and
 //! show a note until then.
 
+pub mod fold_editor;
 pub mod frame;
 pub mod history;
 pub mod inspector;
