@@ -484,3 +484,38 @@ fn a_smaller_grid_shows_the_last_valid_sheet_with_its_own_grid() {
     let sheet = h.get_by_role_and_label(Role::Table, "Flat sheet");
     assert_eq!(sheet.query_all_by_role(Role::Label).count(), 2);
 }
+
+#[test]
+fn a_fold_can_be_added_while_the_scheme_misses_one() {
+    let mut copy = builtin("fold.single-4");
+    copy.id = spork_model::AssetId::new("job.fold.single-4").expect("an id");
+    copy.name = "Einbruch (job)".to_owned();
+    // Without its fold the scheme does not simulate: the sheet has no lines to click.
+    copy.folds.clear();
+    copy.spine_fold_index = None;
+    let rec = with_job(booklet_on("job.fold.single-4"), |job| {
+        job.overrides
+            .fold_schemes
+            .insert(copy.id.clone(), copy.clone());
+    });
+    let rec = answering_edit(rec, "Einbruch (job)");
+    let (mut h, probe) = on_folds(rec);
+    assert!(
+        h.query_by_role_and_label(Role::Table, "Flat sheet")
+            .is_none()
+    );
+    probe.clear();
+    click(&mut h, Role::Button, "Add fold …");
+    click(&mut h, Role::Button, "Add");
+    let sent = set_properties(&probe);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(sent[0].1, "/overrides/fold_schemes/job.fold.single-4");
+    let scheme: FoldScheme = serde_json::from_value(sent[0].2.clone()).expect("a scheme");
+    assert_eq!(scheme.folds.len(), 1);
+    assert_eq!(scheme.folds[0].axis, spork_model::marks::FoldAxis::V);
+    assert_eq!(
+        scheme.folds[0].at,
+        FoldPosition::Fraction { value: 0.5 },
+        "{scheme:?}"
+    );
+}

@@ -772,6 +772,7 @@ panel-fold-editor-creases = Fold lines
 panel-fold-editor-crease = Fold { $n }, { $axis }, { $direction }
 panel-fold-editor-add-title = Add fold
 panel-fold-editor-add = Add
+panel-fold-editor-add-fold = Add fold …
 panel-fold-editor-cancel = Cancel
 panel-fold-editor-axis = Axis
 panel-fold-editor-direction = Direction

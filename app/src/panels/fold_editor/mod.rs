@@ -613,7 +613,7 @@ fn sheet_column(
         note(ui, cx.env, &cx.t("panel-fold-editor-choose"));
         return;
     };
-    let Some((scheme, copy)) = cx.scheme(id) else {
+    let Some((scheme, _)) = cx.scheme(id) else {
         note(ui, cx.env, &cx.t("panel-fold-editor-loading-scheme"));
         return;
     };
@@ -683,9 +683,6 @@ fn sheet_column(
     }
     legend(ui, cx);
     creases_list(ui, cx, &layout);
-    if let Some(pending) = local.adding.clone() {
-        add_popover(ui, cx, local, &scheme, copy, pending, out);
-    }
 }
 
 /// Draws the sheet; returns the line between cells that was clicked.
@@ -957,6 +954,18 @@ fn add_popover(
     egui::Frame::popup(ui.style()).show(ui, |ui| {
         ui.strong(cx.t("panel-fold-editor-add-title"));
         fold_fields(ui, cx, &mut pending.fold, ("add", 0));
+        if let FoldPosition::Fraction { value } = &mut pending.fold.at {
+            ui.horizontal(|ui| {
+                let label = ui.label(cx.t("panel-fold-editor-position"));
+                ui.add(
+                    egui::DragValue::new(value)
+                        .range(0.0..=1.0)
+                        .speed(0.01)
+                        .max_decimals(4),
+                )
+                .labelled_by(label.id);
+            });
+        }
         ui.horizontal(|ui| {
             if ui.button(cx.t("panel-fold-editor-add")).clicked() {
                 cx.change(
@@ -1085,6 +1094,15 @@ fn folds_column(
                 }
             },
         );
+        // Adding works also while the scheme does not simulate (a fold is missing): the sheet
+        // then offers no lines to click.
+        if let Some(pending) = local.adding.clone() {
+            add_popover(ui, cx, local, &scheme, copy, pending, out);
+        } else if ui.button(cx.t("panel-fold-editor-add-fold")).clicked() {
+            local.adding = Some(model_fold::Pending {
+                fold: model::new_fold(scheme.grid),
+            });
+        }
         ui.separator();
         ui.strong(cx.t("panel-fold-editor-properties"));
         properties(ui, cx, local, &scheme, copy, out);

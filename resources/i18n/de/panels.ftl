@@ -772,6 +772,7 @@ panel-fold-editor-creases = Falzlinien
 panel-fold-editor-crease = Falz { $n }, { $axis }, { $direction }
 panel-fold-editor-add-title = Falz anlegen
 panel-fold-editor-add = Hinzufügen
+panel-fold-editor-add-fold = Falz hinzufügen …
 panel-fold-editor-cancel = Abbrechen
 panel-fold-editor-axis = Achse
 panel-fold-editor-direction = Richtung

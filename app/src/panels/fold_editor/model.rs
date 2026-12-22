@@ -603,6 +603,22 @@ pub fn fold_at(grid: Grid, axis: FoldAxis, line: u32) -> Fold {
     }
 }
 
+/// The fold "Falz hinzufügen" starts with: across the middle line of the columns, else of the
+/// rows; across the middle of the sheet when the grid has a single cell.
+#[must_use]
+pub fn new_fold(grid: Grid) -> Fold {
+    if grid.cols >= 2 {
+        fold_at(grid, FoldAxis::V, grid.cols / 2)
+    } else if grid.rows >= 2 {
+        fold_at(grid, FoldAxis::H, grid.rows / 2)
+    } else {
+        Fold {
+            at: FoldPosition::Fraction { value: 0.5 },
+            ..fold_at(grid, FoldAxis::V, 1)
+        }
+    }
+}
+
 /// The schemes of the job and the catalog, for unique ids.
 pub fn taken<'a>(job: &'a Job, rows: &'a [Row]) -> impl Fn(&str) -> bool + 'a {
     move |id: &str| {
