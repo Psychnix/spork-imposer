@@ -52,7 +52,8 @@ struct Local {
     /// The fold of the sequence that is selected.
     fold: Option<usize>,
     /// The last sheet that could be folded, with the scheme it belongs to.
-    last_valid: Option<(AssetId, FoldLayout)>,
+    /// The last scheme that simulated, with its layout: shown in grey while the scheme fails.
+    last_valid: Option<(FoldScheme, FoldLayout)>,
     /// A fold picked on the sheet, waiting for "Hinzufügen".
     adding: Option<model_fold::Pending>,
     /// The page "In Bibliothek speichern".
@@ -646,17 +647,19 @@ fn sheet_column(
     let spine = cx
         .target
         .map_or(spork_engine::fold::SpineSide::Left, |t| t.spine(cx.job));
-    let (layout, error) = match model::plano(&scheme, spine) {
+    // On an error the last valid state is drawn with its own scheme: the grid and the panel
+    // widths of the failing scheme need not match its layout.
+    let (drawn, error) = match model::plano(&scheme, spine) {
         Ok(layout) => {
-            local.last_valid = Some((scheme.id.clone(), layout.clone()));
-            (Some(layout), None)
+            local.last_valid = Some((scheme.clone(), layout.clone()));
+            (Some((scheme.clone(), layout)), None)
         }
         Err(error) => {
             let last = local
                 .last_valid
                 .as_ref()
-                .filter(|(i, _)| *i == scheme.id)
-                .map(|(_, l)| l.clone());
+                .filter(|(s, _)| s.id == scheme.id)
+                .cloned();
             (last, Some(error))
         }
     };
@@ -665,11 +668,11 @@ fn sheet_column(
         let args: Vec<(&str, &str)> = args.iter().map(|(k, v)| (*k, v.as_str())).collect();
         ui.colored_label(cx.env.t.danger, cx.env.texts.fmt(key, &args));
     }
-    let Some(layout) = layout else {
+    let Some((drawn, layout)) = drawn else {
         return;
     };
     let grey = error.is_some();
-    let picked = plano(ui, cx, &scheme, &layout, local.back, grey);
+    let picked = plano(ui, cx, &drawn, &layout, local.back, grey);
     if let Some((axis, line)) = picked
         && cx.writable
         && !grey
@@ -726,11 +729,20 @@ fn plano(
     }
     let cols = layout.grid.cols;
     let rows = layout.grid.rows;
+    // The x of the edge `i` of the front's columns on screen: the back view is the sheet turned
+    // over its vertical axis, so the front's left edge is on the right.
+    let edge_x = |i: usize| -> f32 {
+        if back {
+            rect.right() - xs[i]
+        } else {
+            rect.left() + xs[i]
+        }
+    };
     let cell_rect = |col: u32, row: u32| -> Rect {
-        // In the back view, column c lies where the front's column cols-1-c lies.
+        // `col` counts in the view; in the back view it lies over the front's column cols-1-col.
         let c = if back { cols - 1 - col } else { col } as usize;
-        let x0 = rect.left() + xs[c];
-        let x1 = rect.left() + xs[c + 1];
+        let x0 = edge_x(c);
+        let x1 = edge_x(c + 1);
         let y1 = rect.bottom() - ys[row as usize];
         let y0 = rect.bottom() - ys[row as usize + 1];
         Rect::from_min_max(pos2(x0.min(x1), y0), pos2(x0.max(x1), y1))
@@ -772,19 +784,15 @@ fn plano(
             let (col_line, along) = (crease.line, crease.along);
             match crease.axis {
                 FoldAxis::V => {
-                    let line = if back { cols - col_line } else { col_line } as usize;
-                    let x = rect.left() + xs[line];
+                    let x = edge_x(col_line as usize);
                     let y1 = rect.bottom() - ys[along as usize];
                     let y0 = rect.bottom() - ys[along as usize + 1];
                     (pos2(x, y0), pos2(x, y1))
                 }
                 FoldAxis::H => {
-                    let c = if back { cols - 1 - along } else { along } as usize;
+                    let c = along as usize;
                     let y = rect.bottom() - ys[col_line as usize];
-                    (
-                        pos2(rect.left() + xs[c], y),
-                        pos2(rect.left() + xs[c + 1], y),
-                    )
+                    (pos2(edge_x(c), y), pos2(edge_x(c + 1), y))
                 }
             }
         };
@@ -805,10 +813,9 @@ fn plano(
     }
     let pos = response.interact_pointer_pos()?;
     let near = 6.0;
-    for (i, x) in xs.iter().enumerate().skip(1).take(cols as usize - 1) {
-        if (pos.x - (rect.left() + x)).abs() < near && rect.y_range().contains(pos.y) {
-            let line = if back { cols - i as u32 } else { i as u32 };
-            return Some((FoldAxis::V, line));
+    for i in 1..cols as usize {
+        if (pos.x - edge_x(i)).abs() < near && rect.y_range().contains(pos.y) {
+            return Some((FoldAxis::V, i as u32));
         }
     }
     for (i, y) in ys.iter().enumerate().skip(1).take(rows as usize - 1) {
@@ -1466,8 +1473,9 @@ fn switch_banner(ui: &mut Ui, cx: &Cx<'_>, local: &mut Local, out: &mut Vec<Out>
                 let name = cx
                     .scheme(&copy)
                     .map_or_else(|| saved.to_string(), |(s, _)| s.name.clone());
+                let still_used = model::other_users(cx.job, &copy, cx.target) > 0;
                 out.push(Out::Chain(model::switch_to_library(
-                    cx.doc, cx.target, &copy, &saved, &name,
+                    cx.doc, cx.target, &copy, &saved, &name, still_used,
                 )));
                 local.shown = Some(saved.clone());
                 close = true;

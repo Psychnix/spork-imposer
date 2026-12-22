@@ -466,7 +466,8 @@ pub fn create(doc: DocId, target: Option<&Target>, scheme: &FoldScheme) -> Vec<R
 }
 
 /// "Umstellen" after saving the job's copy `copy` into the library as `saved`: the target names
-/// the library's scheme and the copy leaves the job.
+/// the library's scheme, and the copy leaves the job unless `still_used` (other layouts or
+/// products still name it, and would lose their scheme).
 #[must_use]
 pub fn switch_to_library(
     doc: DocId,
@@ -474,16 +475,19 @@ pub fn switch_to_library(
     copy: &AssetId,
     saved: &AssetId,
     name: &str,
+    still_used: bool,
 ) -> Vec<Request> {
     let mut commands = Vec::new();
     if let Some(target) = target {
         commands.push(apply(doc, target, saved));
     }
-    commands.push(set_job(
-        doc,
-        format!("/overrides/fold_schemes/{copy}"),
-        Value::Null,
-    ));
+    if !still_used {
+        commands.push(set_job(
+            doc,
+            format!("/overrides/fold_schemes/{copy}"),
+            Value::Null,
+        ));
+    }
     transaction(doc, name, commands)
 }
 
@@ -737,6 +741,39 @@ mod tests {
         // A copy is written in place.
         let requests = edit(doc, Some(&target), &changed, true, &id("x"), "x");
         assert_eq!(requests.len(), 3);
+    }
+
+    #[test]
+    fn switching_to_the_library_keeps_a_copy_others_still_name() {
+        let doc = DocId(1);
+        let target = Target::Layout {
+            id: LayoutId(uuid::Uuid::nil()),
+            scheme: id("job.fold.a"),
+        };
+        let pointers = |still_used| -> Vec<String> {
+            switch_to_library(
+                doc,
+                Some(&target),
+                &id("job.fold.a"),
+                &id("user.fold.a"),
+                "a",
+                still_used,
+            )
+            .into_iter()
+            .filter_map(|r| match r {
+                Request::Dispatch {
+                    command: Command::SetProperty { path, .. },
+                    ..
+                } => Some(path.pointer),
+                _ => None,
+            })
+            .collect()
+        };
+        assert_eq!(
+            pointers(false),
+            ["/generator/scheme", "/overrides/fold_schemes/job.fold.a"]
+        );
+        assert_eq!(pointers(true), ["/generator/scheme"]);
     }
 
     #[test]

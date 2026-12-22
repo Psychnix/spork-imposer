@@ -430,3 +430,57 @@ fn fold_error_shows_its_text_and_the_last_valid_sheet_in_grey() {
     let sheet = h.get_by_role_and_label(Role::Table, "Flat sheet");
     assert_eq!(sheet.query_all_by_role(Role::Label).count(), 2);
 }
+
+#[test]
+fn back_side_shows_the_back_cells_in_their_own_order() {
+    let (mut h, _probe) = on_folds(booklet_on("fold.single-4"));
+    let scheme = builtin("fold.single-4");
+    let layout = simulate(&scheme, SpineSide::Left).expect("a fold layout");
+    click(&mut h, Role::Button, "Back");
+    let sheet = h.get_by_role_and_label(Role::Table, "Flat sheet");
+    // The cells from left to right on screen.
+    let mut cells: Vec<(f32, String)> = sheet
+        .query_all_by_role(Role::Label)
+        .filter_map(|n| Some((n.rect().left(), n.accesskit_node().value()?)))
+        .collect();
+    cells.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let shown: Vec<String> = cells
+        .iter()
+        .map(|(_, n)| n.split(',').next().unwrap_or_default().to_owned())
+        .collect();
+    let expected: Vec<String> = (0..layout.grid.cols)
+        .map(|col| format!("Page {}", layout.back_at(col, 0).folio))
+        .collect();
+    assert_eq!(shown, expected);
+}
+
+#[test]
+fn a_smaller_grid_shows_the_last_valid_sheet_with_its_own_grid() {
+    let mut good = builtin("fold.single-4");
+    good.id = spork_model::AssetId::new("job.fold.single-4").expect("an id");
+    let mut broken = good.clone();
+    // One column fewer: the pages no longer match, and the grid is smaller than the last one.
+    broken.grid.cols = 1;
+    let mut job = None;
+    let rec = with_job(booklet_on("job.fold.single-4"), |j| {
+        j.overrides
+            .fold_schemes
+            .insert(good.id.clone(), good.clone());
+        job = Some(j.clone());
+    });
+    let (mut h, probe) = on_folds(rec);
+    let mut job = job.expect("a job");
+    job.overrides.fold_schemes.insert(broken.id.clone(), broken);
+    probe.answer_job_with(2, job);
+    probe.job_changed(
+        DocId(1),
+        2,
+        spork_session::Changes {
+            meta: true,
+            ..spork_session::Changes::default()
+        },
+    );
+    h.run_steps(8);
+    let sheet = h.get_by_role_and_label(Role::Table, "Flat sheet");
+    assert_eq!(sheet.query_all_by_role(Role::Label).count(), 2);
+}
