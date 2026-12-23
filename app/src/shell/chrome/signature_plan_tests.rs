@@ -581,3 +581,41 @@ fn a_layout_without_a_list_of_parts_takes_every_part() {
             .is_none()
     );
 }
+
+/// The field of the creep table at `depth`, by its accessible name.
+fn depth_field<'a>(h: &'a Harness<'static, Shell>, depth: usize) -> egui_kittest::Node<'a> {
+    let name = format!("Amount at depth {depth}");
+    h.query_all_by_role(Role::TextInput)
+        .find(|n| n.accesskit_node().label().as_deref() == Some(name.as_str()))
+        .expect("the field")
+}
+
+#[test]
+fn a_click_elsewhere_commits_a_creep_value_and_escape_drops_it() {
+    let rec = with_job(
+        answering(recording("sig-creep"), "history-edit-creep"),
+        |job| {
+            job.layouts[0].creep.amount = CreepAmount::Table {
+                per_leaf: vec![Length::mm(0.1), Length::mm(0.2)],
+            };
+        },
+    );
+    let (mut h, probe) = on(rec, "creep", Settings::default());
+    // Escape drops the typed value.
+    depth_field(&h, 3).click();
+    h.run_steps(2);
+    depth_field(&h, 3).type_text("0.5");
+    h.key_press(Key::Escape);
+    h.run_steps(6);
+    assert!(sent(&probe, "/creep/amount/per_leaf").is_empty());
+    // A click on another field commits it.
+    depth_field(&h, 3).click();
+    h.run_steps(2);
+    depth_field(&h, 3).type_text("0.35");
+    h.run_steps(2);
+    depth_field(&h, 1).click();
+    h.run_steps(6);
+    let expected = serde_json::to_value(vec![Length::mm(0.1), Length::mm(0.2), Length::mm(0.35)])
+        .expect("a list");
+    assert_eq!(sent(&probe, "/creep/amount/per_leaf"), vec![expected]);
+}

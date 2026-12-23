@@ -45,8 +45,9 @@ struct Local {
     sheets: Option<u32>,
 }
 
-fn local_id(doc: DocId) -> Id {
-    Id::unique(("signature_plan", doc.0))
+/// The state is kept per document and layout: a draft never moves to another layout.
+fn local_id(doc: DocId, layout: spork_model::LayoutId) -> Id {
+    Id::unique(("signature_plan", doc.0, layout))
 }
 
 /// What the panel reads, with the revision of the job.
@@ -179,7 +180,7 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
         note(ui, env, "panel-signature-plan-no-signature");
         return;
     };
-    let id = local_id(doc);
+    let id = local_id(doc, layout.id);
     let mut local: Local = ctx.data(|d| d.get_temp(id)).unwrap_or_default();
     let cx = Cx {
         env,

@@ -36,8 +36,9 @@ struct Local {
     zero_index: Option<u32>,
 }
 
-fn local_id(doc: DocId) -> Id {
-    Id::unique(("creep", doc.0))
+/// The state is kept per document and layout: a draft never moves to another layout.
+fn local_id(doc: DocId, layout: spork_model::LayoutId) -> Id {
+    Id::unique(("creep", doc.0, layout))
 }
 
 struct Cx<'a> {
@@ -111,7 +112,7 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
         note(ui, env, "panel-signature-plan-no-signature");
         return;
     };
-    let id = local_id(doc);
+    let id = local_id(doc, layout.id);
     let mut local: Local = ctx.data(|d| d.get_temp(id)).unwrap_or_default();
     let cx = Cx {
         env,
@@ -371,9 +372,9 @@ fn per_leaf_table(
                     local.error = None;
                 }
                 if response.lost_focus() {
-                    let entered =
-                        ui.input(|i| i.key_pressed(Key::Enter) || i.key_pressed(Key::Tab));
-                    if entered && text != shown {
+                    // Enter, Tab and a click elsewhere commit the value; Escape drops it.
+                    let cancelled = ui.input(|i| i.key_pressed(Key::Escape));
+                    if !cancelled && text != shown {
                         match number::parse(kind, &text, cx.style) {
                             Ok(number::Value::Length(value)) => {
                                 local.editing = None;
@@ -388,6 +389,9 @@ fn per_leaf_table(
                             }
                             _ => local.error = Some(depth),
                         }
+                    } else if cancelled {
+                        local.editing = None;
+                        local.error = None;
                     } else if local.error != Some(depth) {
                         local.editing = None;
                     }
