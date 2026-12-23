@@ -120,6 +120,14 @@ fn local_id(doc: spork_session::DocId) -> Id {
     Id::unique(("fold-editor-panel", doc.0))
 }
 
+/// The scheme the user chose in the catalog of `doc`'s editor, if any: the 3D fold preview shows
+/// it (`panels-domain.md` 5.2).
+#[must_use]
+pub fn shown(ctx: &egui::Context, doc: spork_session::DocId) -> Option<AssetId> {
+    ctx.data(|d| d.get_temp::<Local>(local_id(doc)))
+        .and_then(|local| local.shown)
+}
+
 /// Runs `op` the next time the panel of `doc` is drawn.
 pub fn request(ctx: &egui::Context, doc: spork_session::DocId, op: Op) {
     let id = local_id(doc);

@@ -106,7 +106,7 @@ spork-hotfolderd  → startet je Auftrag einen CLI-Kindprozess; die App verbinde
 | Zustand (UI-lokal) | Viewport, Panel-Zustände, Eingabezustand in der App; Job-Zustand **nur** aus der Session | – |
 | Lange Listen | virtualisierte Listen des Toolkits (nur Sichtbares wird gebaut) | – |
 | Icons | Lucide + eigenes Imposition-Pictogramm-Set (SVG, im Repo), gerastert mit `resvg` | ISC / GPL |
-| 3D-Falzvorschau | eigener kleiner Renderer auf `wgpu` | MIT/Apache-2.0 |
+| 3D-Falzvorschau | eigener kleiner Renderer, auf der CPU in egui-Meshes projiziert (ADR-0028) | MIT/Apache-2.0 |
 | Native Menüs, Tray | `muda` (macOS-Menüleiste), `tray-icon` | MIT/Apache-2.0 |
 | i18n | `fluent-rs` (gemeinsame .ftl) | Apache-2.0 |
 | Tests | `egui_kittest` (Bedienhilfen-Baum, Bild-Snapshots), Komponenten-Galerie als eigenes Programm | MIT/Apache-2.0 |

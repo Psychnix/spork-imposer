@@ -12,7 +12,7 @@ use crate::design::{
     size, space,
 };
 use crate::inspector::fields::row::focus_ring;
-use crate::inspector::fields::{Choice, Row, Segment, Segmented, Select};
+use crate::inspector::fields::{Choice, Row, Segment, Segmented, Select, Switch};
 
 /// The scales on offer (`shell.md` 11), as factors.
 pub(super) const SCALES: [f64; 8] = [0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0];
@@ -78,6 +78,19 @@ pub(super) fn show(ui: &mut Ui, cx: &mut Cx<'_, '_>) {
     }
     if cx.wants(Field::RulerOrigin) {
         rulers(ui, cx);
+    }
+    if cx.wants(Field::ReduceMotion) {
+        let label = texts.get("settings-reduce-motion");
+        let spec = Row {
+            label: &label,
+            ..Row::default()
+        };
+        if let Some(on) = Switch::new("settings-reduce-motion", Some(cx.settings.reduce_motion))
+            .show(ui, &cx.ctx, &spec)
+        {
+            cx.settings.reduce_motion = on;
+        }
+        hint(ui, cx, &texts.get("settings-reduce-motion-hint"));
     }
 }
 

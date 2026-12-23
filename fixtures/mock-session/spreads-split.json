@@ -1143,6 +1143,7 @@
               "box": "sheet",
               "corner": "bottom_left"
             },
+            "reduce_motion": false,
             "check_before_export": true,
             "history_memory_mb": 256,
             "render_cache_mb": 512,

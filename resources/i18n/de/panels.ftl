@@ -821,3 +821,20 @@ fold-error-pages = Das Schema nennt { $named } Seiten, seine Zellen ergeben { $p
 fold-error-position = Falz { $n } liegt nicht zwischen zwei Zellen.
 fold-error-not-one-stack = Nach allen Falzen bleiben { $stacks } Stapel statt einem.
 fold-error-spine = Den Rückenfalz { $n } gibt es nicht.
+
+# 3D-Falzvorschau (panels-domain.md 5)
+panel-fold-3d-loading = Auftrag wird geladen …
+panel-fold-3d-choose = Falzschema wählen
+panel-fold-3d-no-pages = Kein Teil mit Seiten.
+panel-fold-3d-mode-fold = Falten
+panel-fold-3d-mode-reader = Leseexemplar
+panel-fold-3d-top = Draufsicht
+panel-fold-3d-side = Seitenansicht
+panel-fold-3d-reset = Zurücksetzen
+panel-fold-3d-play = Abspielen
+panel-fold-3d-pause = Pause
+panel-fold-3d-step = Schritt
+panel-fold-3d-leaf = Umblättern
+panel-fold-3d-state-folded = Gefalteter Bogen, { $pages } Seiten
+panel-fold-3d-state-pages = Seiten { $first } und { $second }
+panel-fold-3d-state-page = Seite { $page }

@@ -52,6 +52,8 @@ settings-ruler-box-printable = Druckbarer Bereich
 settings-ruler-corner = Lineal-Nullpunkt
 settings-ruler-corner-bottom-left = Unten links
 settings-ruler-corner-top-left = Oben links
+settings-reduce-motion = Bewegung reduzieren
+settings-reduce-motion-hint = Animationen springen ohne Zwischenbilder an ihr Ende, etwa das Umblättern in der 3D-Falzvorschau.
 
 settings-keymap = Tastenkürzel
 

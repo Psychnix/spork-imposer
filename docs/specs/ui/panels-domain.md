@@ -358,7 +358,7 @@ Einen Falzbogen dreidimensional falten und das fertige Produkt durchblättern, u
 - **Engine-Anteil von PD2:** je Falzschritt ein `FoldStep` mit Falzlinie im Paket vor dem Schritt, bewegten Zellen, Richtung und je Zelle nach dem Schritt Lage in der Ebene (2D-Transformation), oben liegender Seite und Lagennummer. Nach dem letzten Schritt gleicht die Lagennummer `FoldCell.leaf`.
 
 ### 5.3 Aufbau
-- **Renderer** auf `wgpu` über den Paint-Callback des Toolkits (`app/src/panels/fold_3d/render.rs`): je Zelle ein Viereck mit Vorder- und Rückseitentextur und Gelenk an der Falzlinie, Richtungslicht, keine Schatten. Die Geometrie rechnet das GPU-freie Modul `fold_3d/geometry.rs`.
+- **Renderer** auf der CPU in egui-Meshes projiziert (`app/src/panels/fold_3d/render.rs`, ADR-0028; geplant war `wgpu` über den Paint-Callback): je Zelle ein Viereck mit Vorder- und Rückseite und Gelenk an der Falzlinie, Richtungslicht, keine Schatten, Reihenfolge von hinten nach vorn. Die Geometrie rechnet das GPU-freie Modul `fold_3d/geometry.rs`.
 - **Kamera:** Ziehen dreht (Orbit), Mausrad zoomt, Doppelklick setzt zurück; Schaltflächen Draufsicht, Seitenansicht, Zurücksetzen.
 - **Modus „Falten“:** Schieberegler stufenlos von 0 bis zur Zahl der Schritte, Abspielen/Pause, Geschwindigkeit 0,5×/1×/2×. Zwischen Schritt k und k+1 drehen die bewegten Zellen um die Falzlinie von 0° auf 180° (Richtung nach `over`/`under`); Lagen liegen um die Blattdicke versetzt, nichts durchdringt sich.
 - **Modus „Leseexemplar“:** das fertige Produkt aus den Falzbögen des Teils in Bindereihenfolge; Umblättern per Schieberegler, Pfeiltasten oder Klick auf eine Seitenecke; Anzeige „Seiten 4 und 5“.
@@ -373,7 +373,7 @@ Einen Falzbogen dreidimensional falten und das fertige Produkt durchblättern, u
 - **Kein Schema:** „Falzschema wählen“ mit `sheet.fold_scheme`.
 - **Simulationsfehler:** Text wie 4.3.
 - **Ohne PD2:** „–“ mit `ui-not-available`.
-- **GPU ohne Unterstützung:** ein Hinweis; ersatzweise die 2D-Schritte des Falzschema-Editors.
+- **GPU ohne Unterstützung:** entfällt, der Renderer braucht keine eigene GPU-Pipeline (ADR-0028).
 
 ### 5.6 Tastatur
 | Taste | Wirkung |
@@ -1127,7 +1127,7 @@ Format und Regeln: `shell.md` 4. Anteile bei 1440 × 900 px; Hauptfläche nach `
 | `variable_data_records` | `vdp-tickets` |
 | `variable_data_check` | `vdp-tickets`, mit PD4 |
 | `fold_editor_cross16` | `booklet-saddle-16`; Planobogen mit PD2, davor „–“ |
-| `fold_3d_half` | `booklet-saddle-16`, Schieberegler bei 1,5; wgpu-Renderer der Testumgebung mit der Toleranz der Render-Snapshots |
+| `fold_3d_half` | `booklet-saddle-16`, Schieberegler bei 1,5; CPU-Renderer (ADR-0028) mit der Toleranz der egui-Snapshots |
 | `signature_plan` | `sig-auto-plan` |
 | `creep` | `sig-creep` |
 | `gang` | `gang-mixed` |

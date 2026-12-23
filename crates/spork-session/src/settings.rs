@@ -204,6 +204,8 @@ pub struct Settings {
     pub keymap: Keymap,
     /// Origin of the rulers.
     pub ruler_origin: RulerOrigin,
+    /// Movement is reduced: animations jump to their end (the 3D fold preview turns a page at once).
+    pub reduce_motion: bool,
     /// Severity per issue code.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub severity_overrides: BTreeMap<String, SeverityOverride>,
@@ -256,6 +258,7 @@ impl Default for Settings {
             units: Units::Mm,
             keymap: Keymap::Standard,
             ruler_origin: RulerOrigin::default(),
+            reduce_motion: false,
             severity_overrides: BTreeMap::new(),
             check_before_export: true,
             history_memory_mb: 256,

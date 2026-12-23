@@ -425,7 +425,12 @@ fn fold_error_shows_its_text_and_the_last_valid_sheet_in_grey() {
         },
     );
     h.run_steps(8);
-    h.get_by_label("Fold 1 does not lie between two cells.");
+    // The editor and the 3D preview beside it both say why.
+    assert_eq!(
+        h.query_all_by_label("Fold 1 does not lie between two cells.")
+            .count(),
+        2
+    );
     // The last valid sheet stays: its two cells are still there.
     let sheet = h.get_by_role_and_label(Role::Table, "Flat sheet");
     assert_eq!(sheet.query_all_by_role(Role::Label).count(), 2);
