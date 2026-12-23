@@ -574,18 +574,26 @@ fn read_draft(cx: &Cx<'_>, draft: &Draft) -> Option<NewProduct> {
     if name.is_empty() {
         return None;
     }
-    let quantity = draft
-        .quantity
-        .trim()
-        .replace(['.', ' ', '\u{202f}', '\u{a0}'], "")
-        .parse::<u64>()
-        .ok()
-        .filter(|q| *q > 0)?;
+    let quantity = parse_quantity(&draft.quantity)?;
     Some(NewProduct {
         name: name.to_owned(),
         size: Size::new(length(&draft.width)?, length(&draft.height)?),
         quantity,
     })
+}
+
+/// A print run: whole digits, grouped by spaces at most. A point or a comma is refused rather
+/// than read, because `1.000` and `1,5` mean different numbers in German and English.
+fn parse_quantity(text: &str) -> Option<u64> {
+    let digits: String = text
+        .trim()
+        .chars()
+        .filter(|c| !matches!(c, ' ' | '\u{202f}' | '\u{a0}'))
+        .collect();
+    if digits.is_empty() || !digits.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse::<u64>().ok().filter(|q| *q > 0)
 }
 
 /// The settings of the gang (8.3.2).
@@ -756,5 +764,23 @@ fn result(
             "panel-gang-lower-bound",
             &[("sheets", &plan.lp_sheets.to_string())],
         ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_quantity;
+
+    #[test]
+    fn a_quantity_is_whole_digits_and_nothing_is_guessed() {
+        assert_eq!(parse_quantity("2500"), Some(2500));
+        assert_eq!(parse_quantity(" 2 500 "), Some(2500));
+        assert_eq!(parse_quantity("2\u{202f}500"), Some(2500));
+        assert_eq!(parse_quantity("1.000"), None);
+        assert_eq!(parse_quantity("1,000"), None);
+        assert_eq!(parse_quantity("1.5"), None);
+        assert_eq!(parse_quantity("0"), None);
+        assert_eq!(parse_quantity("-3"), None);
+        assert_eq!(parse_quantity(""), None);
     }
 }
