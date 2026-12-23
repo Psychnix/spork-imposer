@@ -2399,6 +2399,8 @@ mod read_only_tests;
 #[cfg(test)]
 mod settings_tests;
 #[cfg(test)]
+mod signature_plan_tests;
+#[cfg(test)]
 mod state_tests;
 #[cfg(test)]
 mod strip_panel_tests;

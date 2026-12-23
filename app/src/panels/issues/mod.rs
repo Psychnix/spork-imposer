@@ -123,6 +123,19 @@ fn wanted(store: Option<&SliceStore>, issues: &[Issue]) -> Vec<Slice> {
     slices
 }
 
+/// "Zur Stelle" of a finding shown by another panel (the signature plan, `panels-domain.md` 6.5):
+/// the same steps as in the list (8.4), with the names of the slices that are there.
+pub fn go_to(
+    ctx: &egui::Context,
+    doc: DocId,
+    store: &SliceStore,
+    issue: &Issue,
+    out: &mut Vec<Out>,
+) {
+    let names = names_of(store, std::slice::from_ref(issue));
+    run_steps(ctx, doc, model::jump(&issue.location, &names), out);
+}
+
 /// The names of the places, from the slices that are there.
 fn names_of(store: &SliceStore, issues: &[Issue]) -> Names {
     let data = |slice: &Slice| store.get(slice).and_then(|e| e.data.as_ref());
