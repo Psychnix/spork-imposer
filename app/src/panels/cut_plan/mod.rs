@@ -15,6 +15,7 @@ use spork_session::{DocId, Request, SheetSummary, Slice, SliceData, ViewChange};
 use super::frame;
 use crate::canvas::Overlay;
 use crate::canvas::window::{Change, Mode};
+use crate::commands::invocation::Invocation;
 use crate::design::tokens::space;
 use crate::session::SliceStore;
 use crate::shell::chrome::{Env, Out, claim_key};
@@ -510,6 +511,11 @@ fn actions(ui: &mut Ui, cx: &Cx<'_>, plan: &CutPlan, out: &mut Vec<Out>) {
         && let Some(show) = cx.show(plan)
     {
         out.push(show);
+        // The workspace may have no canvas (Ausgabe has the output preview): open it.
+        out.push(Out::Run(Invocation::with(
+            "window.panel",
+            serde_json::json!({ "panel": "canvas" }),
+        )));
         out.push(Out::Canvas(Change::Mode(Mode::Sheet)));
         out.push(Out::Canvas(Change::Reveal(Overlay::CutLines)));
     }

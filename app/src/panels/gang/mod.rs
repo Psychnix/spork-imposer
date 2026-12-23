@@ -248,6 +248,7 @@ fn table(ui: &mut Ui, cx: &Cx<'_>, rows: &[Row], local: &mut Local, out: &mut Ve
     let mut go: Option<usize> = None;
     let mut remove: Option<usize> = None;
     let items = model::items(cx.layout);
+    let mut next: Option<Vec<GangItem>> = None;
     egui::Grid::new(("gang_items", cx.doc.0))
         .striped(true)
         .num_columns(7)
@@ -375,9 +376,7 @@ fn table(ui: &mut Ui, cx: &Cx<'_>, rows: &[Row], local: &mut Local, out: &mut Ve
                     if (field.drag_stopped() || (field.changed() && !field.dragged()))
                         && let Some((_, q)) = local.quantity.take()
                     {
-                        let mut next = items.to_vec();
-                        next[index].quantity = q;
-                        cx.write_items(&next, out);
+                        next.get_or_insert_with(|| items.to_vec())[index].quantity = q;
                     }
                     let mut rotate = item.allow_rotation;
                     let check = ui.checkbox(&mut rotate, "");
@@ -389,9 +388,7 @@ fn table(ui: &mut Ui, cx: &Cx<'_>, rows: &[Row], local: &mut Local, out: &mut Ve
                         egui::WidgetInfo::selected(Role::CheckBox, true, rotate, &check_name)
                     });
                     if check.changed() {
-                        let mut next = items.to_vec();
-                        next[index].allow_rotation = rotate;
-                        cx.write_items(&next, out);
+                        next.get_or_insert_with(|| items.to_vec())[index].allow_rotation = rotate;
                     }
                     let mut priority = match local.priority {
                         Some((id, p)) if id == item.id => p,
@@ -410,9 +407,7 @@ fn table(ui: &mut Ui, cx: &Cx<'_>, rows: &[Row], local: &mut Local, out: &mut Ve
                     if (field.drag_stopped() || (field.changed() && !field.dragged()))
                         && let Some((_, p)) = local.priority.take()
                     {
-                        let mut next = items.to_vec();
-                        next[index].priority = p;
-                        cx.write_items(&next, out);
+                        next.get_or_insert_with(|| items.to_vec())[index].priority = p;
                     }
                 });
                 ui.label(
@@ -430,8 +425,11 @@ fn table(ui: &mut Ui, cx: &Cx<'_>, rows: &[Row], local: &mut Local, out: &mut Ve
             }
         });
     if let Some(index) = remove {
-        let mut next = items.to_vec();
-        next.remove(index);
+        next.get_or_insert_with(|| items.to_vec()).remove(index);
+    }
+    // All changes of one frame make one list and one step (a field left by a click on a check
+    // box changes two values at once).
+    if let Some(next) = next {
         cx.write_items(&next, out);
     }
     if let Some(go) = go {
