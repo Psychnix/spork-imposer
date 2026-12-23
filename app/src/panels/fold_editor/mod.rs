@@ -1150,9 +1150,10 @@ fn folds_column(
         return;
     };
     let scheme = scheme.clone();
+    let mut saving = None;
     if let Some(save) = local.save.clone() {
         if save.source == scheme.id {
-            save_page(ui, cx, local, &scheme, save, out);
+            saving = save_page(ui, cx, local, save);
             ui.separator();
         } else {
             local.save = None;
@@ -1194,6 +1195,18 @@ fn folds_column(
         ui.strong(cx.t("panel-fold-editor-properties"));
         properties(ui, cx, local, &scheme, copy, out);
     });
+    // A field below the save page commits its edit when the click on "Speichern" takes its
+    // focus: the library gets the scheme with that edit.
+    if let Some((id, name, layer)) = saving {
+        let edited = cx
+            .sent
+            .borrow()
+            .as_ref()
+            .filter(|s| s.copy == scheme.id)
+            .map(|s| s.changed.clone());
+        let saved = edited.unwrap_or_else(|| scheme.clone());
+        save_asset(ui, cx, local, &saved, id, name, layer, out);
+    }
     if copy {
         ui.add_space(space::S2);
         if ui
@@ -1473,11 +1486,10 @@ fn save_page(
     ui: &mut Ui,
     cx: &Cx<'_>,
     local: &mut Local,
-    scheme: &FoldScheme,
     mut save: Save,
-    out: &mut Vec<Out>,
-) {
+) -> Option<(AssetId, String, LibraryLayer)> {
     ui.strong(cx.t("panel-fold-editor-save-title"));
+    let mut saving = None;
     let mut close = false;
     egui::Grid::new(("fold-save", cx.doc.0))
         .num_columns(2)
@@ -1520,23 +1532,7 @@ fn save_page(
             .clicked()
             && let Ok(id) = id
         {
-            let mut asset = scheme.clone();
-            asset.id = id.clone();
-            asset.name = save.name.trim().to_owned();
-            let ticket = ticket(ui.ctx());
-            out.push(Out::Library(LibraryOp::Save {
-                asset: Box::new(spork_model::Asset::FoldScheme(asset)),
-                layer: save.layer,
-                done: cx.t("panel-fold-editor-saved"),
-                ticket: Some(ticket),
-            }));
-            local.saved = Some(Saved {
-                copy: scheme.id.clone(),
-                saved: id,
-                layer: save.layer,
-                ticket,
-                snapshot: scheme.clone(),
-            });
+            saving = Some((id, save.name.trim().to_owned(), save.layer));
             close = true;
         }
         if ui.button(cx.t("panel-fold-editor-cancel")).clicked() {
@@ -1544,6 +1540,38 @@ fn save_page(
         }
     });
     local.save = (!close).then_some(save);
+    saving
+}
+
+/// Sends the save of `scheme` to the library as `id` and remembers it for the switch.
+#[allow(clippy::too_many_arguments)]
+fn save_asset(
+    ui: &Ui,
+    cx: &Cx<'_>,
+    local: &mut Local,
+    scheme: &FoldScheme,
+    id: AssetId,
+    name: String,
+    layer: LibraryLayer,
+    out: &mut Vec<Out>,
+) {
+    let mut asset = scheme.clone();
+    asset.id = id.clone();
+    asset.name = name;
+    let ticket = ticket(ui.ctx());
+    out.push(Out::Library(LibraryOp::Save {
+        asset: Box::new(spork_model::Asset::FoldScheme(asset)),
+        layer,
+        done: cx.t("panel-fold-editor-saved"),
+        ticket: Some(ticket),
+    }));
+    local.saved = Some(Saved {
+        copy: scheme.id.clone(),
+        saved: id,
+        layer,
+        ticket,
+        snapshot: scheme.clone(),
+    });
 }
 
 /// A number for a save, unique in the program run.

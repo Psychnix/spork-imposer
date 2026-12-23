@@ -771,3 +771,56 @@ fn a_position_left_by_removing_its_fold_does_not_move_the_next_fold() {
     // The first fold is gone; the two others are as they were.
     assert_eq!(copy.folds, library.folds[1..]);
 }
+
+#[test]
+fn a_position_typed_before_the_save_goes_into_the_library() {
+    let mut copy = builtin("fold.cross-16");
+    copy.id = spork_model::AssetId::new("job.fold.cross-16").expect("an id");
+    copy.name = "Kreuzfalz 16-seitig (job)".to_owned();
+    let rec = with_job(booklet_on("job.fold.cross-16"), |j| {
+        j.overrides
+            .fold_schemes
+            .insert(copy.id.clone(), copy.clone());
+    });
+    let mut rec = answering_edit(rec, "Kreuzfalz 16-seitig (job)");
+    let mut saved = copy.clone();
+    saved.id = spork_model::AssetId::new("user.fold.cross-16").expect("an id");
+    saved.folds[0].at = FoldPosition::Fraction { value: 0.25 };
+    rec.exchanges.push(Exchange {
+        request: Request::SaveAsset {
+            asset: Box::new(Asset::FoldScheme(saved)),
+            layer: LibraryLayer::User,
+        },
+        result: Ok(Response::AssetSaved {
+            path: "/library/user/fold_schemes/user.fold.cross-16.json".into(),
+        }),
+        events: Vec::new(),
+    });
+    let (mut h, probe) = on_folds(rec);
+    click(&mut h, Role::Button, "Save to library …");
+    probe.clear();
+    h.get_by_role_and_label(Role::Group, "Fold 1")
+        .get_by_role_and_label(Role::TextInput, "Position")
+        .focus();
+    h.run_steps(2);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.get_by_role_and_label(Role::Group, "Fold 1")
+        .get_by_role_and_label(Role::TextInput, "Position")
+        .type_text("0.25");
+    h.run_steps(2);
+    // The click on "Save" takes the focus from the position field in the same frame.
+    h.get_by_role_and_label(Role::Button, "Save").click();
+    h.run_steps(6);
+    let asset = probe
+        .requests()
+        .into_iter()
+        .find_map(|r| match r {
+            Request::SaveAsset { asset, .. } => Some(asset),
+            _ => None,
+        })
+        .expect("a save");
+    let Asset::FoldScheme(asset) = *asset else {
+        panic!("a fold scheme");
+    };
+    assert_eq!(asset.folds[0].at, FoldPosition::Fraction { value: 0.25 });
+}
