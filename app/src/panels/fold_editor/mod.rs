@@ -735,19 +735,25 @@ fn sheet_column(
         .map_or(spork_engine::fold::SpineSide::Left, |t| t.spine(cx.job));
     // On an error the last valid state is drawn with its own scheme: the grid and the panel
     // widths of the failing scheme need not match its layout.
-    // The state is kept for the scheme the user is on: while a first copy is on its way the
-    // library scheme is drawn, and its sheet passes to the copy.
-    let key = local.shown.clone().unwrap_or_else(|| scheme.id.clone());
+    // The state is kept for the scheme simulated here. The one exception: a first change passed
+    // the library scheme's sheet to its copy (`Cx::change`), and until the job holds the copy the
+    // library scheme is still drawn; it does not take the sheet back.
+    let handed_over = local
+        .last_valid
+        .as_ref()
+        .is_some_and(|(for_id, _, _)| *for_id != scheme.id && local.shown.as_ref() == Some(for_id));
     let (drawn, error) = match model::plano(&scheme, spine) {
         Ok(layout) => {
-            local.last_valid = Some((key, scheme.clone(), layout.clone()));
+            if !handed_over {
+                local.last_valid = Some((scheme.id.clone(), scheme.clone(), layout.clone()));
+            }
             (Some((scheme.clone(), layout)), None)
         }
         Err(error) => {
             let last = local
                 .last_valid
                 .as_ref()
-                .filter(|(for_id, _, _)| *for_id == key)
+                .filter(|(for_id, _, _)| *for_id == scheme.id)
                 .map(|(_, s, l)| (s.clone(), l.clone()));
             (last, Some(error))
         }

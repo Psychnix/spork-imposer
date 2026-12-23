@@ -824,3 +824,29 @@ fn a_position_typed_before_the_save_goes_into_the_library() {
     };
     assert_eq!(asset.folds[0].at, FoldPosition::Fraction { value: 0.25 });
 }
+
+#[test]
+fn a_broken_scheme_picked_in_the_catalog_does_not_show_the_last_scheme_s_sheet() {
+    // The job holds a broken copy; the layout runs on the valid cross fold.
+    let mut broken = builtin("fold.single-4");
+    broken.id = spork_model::AssetId::new("job.fold.single-4").expect("an id");
+    broken.name = "Kaputt (job)".to_owned();
+    broken.folds.clear();
+    let rec = with_job(booklet_on("fold.cross-16"), |j| {
+        j.overrides
+            .fold_schemes
+            .insert(broken.id.clone(), broken.clone());
+    });
+    let (mut h, _probe) = on_folds(rec);
+    assert!(
+        h.query_by_role_and_label(Role::Table, "Flat sheet")
+            .is_some()
+    );
+    click(&mut h, Role::Button, "Kaputt (job)");
+    h.run_steps(6);
+    assert!(
+        h.query_by_role_and_label(Role::Table, "Flat sheet")
+            .is_none(),
+        "the cross fold's sheet is not the broken scheme's"
+    );
+}
