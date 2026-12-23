@@ -403,7 +403,7 @@ fn table(ui: &mut Ui, cx: &Cx<'_>, rows: &[Row], local: &mut Local) -> Option<Ve
                     };
                     let field = ui.add(
                         egui::DragValue::new(&mut priority)
-                            .range(0..=99)
+                            .range(0..=u32::MAX)
                             .update_while_editing(false),
                     );
                     if priority != item.priority {
@@ -677,6 +677,8 @@ fn settings(ui: &mut Ui, cx: &Cx<'_>, local: &mut Local, out: &mut Vec<Out>) {
             let r = ui.add(
                 egui::DragValue::new(&mut value)
                     .range(1..=99)
+                    // A saved value outside the range of the drag stays as it is.
+                    .clamp_existing_to_range(false)
                     .update_while_editing(false),
             );
             local.max_forms = (value != *max).then_some(value);
@@ -695,6 +697,7 @@ fn settings(ui: &mut Ui, cx: &Cx<'_>, local: &mut Local, out: &mut Vec<Out>) {
                 egui::DragValue::new(&mut value)
                     .update_while_editing(false)
                     .range(0.0..=100_000.0)
+                    .clamp_existing_to_range(false)
                     .speed(1.0)
                     .max_decimals(1),
             )

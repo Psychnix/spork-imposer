@@ -693,3 +693,28 @@ fn a_quantity_left_by_picking_a_product_goes_into_the_same_step() {
     assert_eq!(items.len(), 3);
     assert_eq!(items[0].quantity, 3000);
 }
+
+#[test]
+fn saved_values_outside_the_drag_range_are_not_written_back() {
+    // A priority of 150, at most 250 forms and a form cost above the drag range are valid saved
+    // values; showing the panel must not clamp and write them.
+    let rec = answering(recording("gang-mixed"), "history-edit-gang-items");
+    let rec = with_job(rec, |job| {
+        if let Generator::Gang {
+            items,
+            max_forms,
+            form_cost,
+            ..
+        } = &mut job.layouts[0].generator
+        {
+            items[0].priority = 150;
+            *max_forms = Some(250);
+            *form_cost = 250_000.0;
+        }
+    });
+    let (mut h, probe) = on(rec, "gang");
+    h.run_steps(8);
+    assert!(sent(&probe, "/generator/items").is_empty());
+    assert!(sent(&probe, "/generator/max_forms").is_empty());
+    assert!(sent(&probe, "/generator/form_cost").is_empty());
+}
