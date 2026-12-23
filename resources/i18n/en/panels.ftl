@@ -821,3 +821,20 @@ fold-error-pages = The scheme names { $named } pages, its cells give { $pages }.
 fold-error-position = Fold { $n } does not lie between two cells.
 fold-error-not-one-stack = After all folds { $stacks } stacks are left instead of one.
 fold-error-spine = Spine fold { $n } does not exist.
+
+# 3D fold preview (panels-domain.md 5)
+panel-fold-3d-loading = Loading the job …
+panel-fold-3d-choose = Choose a fold scheme
+panel-fold-3d-no-pages = No part with pages.
+panel-fold-3d-mode-fold = Fold
+panel-fold-3d-mode-reader = Reader proof
+panel-fold-3d-top = Top view
+panel-fold-3d-side = Side view
+panel-fold-3d-reset = Reset
+panel-fold-3d-play = Play
+panel-fold-3d-pause = Pause
+panel-fold-3d-step = Step
+panel-fold-3d-leaf = Turn pages
+panel-fold-3d-state-folded = Folded sheet, { $pages } pages
+panel-fold-3d-state-pages = Pages { $first } and { $second }
+panel-fold-3d-state-page = Page { $page }

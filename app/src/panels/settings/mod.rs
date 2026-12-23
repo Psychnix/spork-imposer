@@ -118,6 +118,7 @@ impl Group {
                 settings.density = d.density;
                 settings.ui_scale = d.ui_scale;
                 settings.ruler_origin = d.ruler_origin;
+                settings.reduce_motion = d.reduce_motion;
             }
             Self::Shortcuts => settings.keymap = d.keymap,
             Self::Checks => settings.severity_overrides = d.severity_overrides,
@@ -159,6 +160,8 @@ pub enum Field {
     UiScale,
     /// `ruler_origin`.
     RulerOrigin,
+    /// `reduce_motion`.
+    ReduceMotion,
     /// `keymap`.
     Keymap,
     /// `severity_overrides`.
@@ -181,7 +184,7 @@ pub enum Field {
 
 impl Field {
     /// All fields, in the order of the page.
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::Language,
         Self::Units,
         Self::CheckBeforeExport,
@@ -193,6 +196,7 @@ impl Field {
         Self::Density,
         Self::UiScale,
         Self::RulerOrigin,
+        Self::ReduceMotion,
         Self::Keymap,
         Self::Severity,
         Self::HistoryMemory,
@@ -214,9 +218,12 @@ impl Field {
             | Self::DefaultPress
             | Self::DefaultPaper
             | Self::RecentFiles => Group::General,
-            Self::Theme | Self::Accent | Self::Density | Self::UiScale | Self::RulerOrigin => {
-                Group::Appearance
-            }
+            Self::Theme
+            | Self::Accent
+            | Self::Density
+            | Self::UiScale
+            | Self::RulerOrigin
+            | Self::ReduceMotion => Group::Appearance,
             Self::Keymap => Group::Shortcuts,
             Self::Severity => Group::Checks,
             Self::HistoryMemory | Self::HistorySteps | Self::RenderCache | Self::DiskCache => {
@@ -243,6 +250,7 @@ impl Field {
             Self::Density => "settings-density",
             Self::UiScale => "settings-ui-scale",
             Self::RulerOrigin => "settings-ruler-box",
+            Self::ReduceMotion => "settings-reduce-motion",
             Self::Keymap => "settings-keymap",
             Self::Severity => "settings-severity",
             Self::HistoryMemory => "settings-history-memory",

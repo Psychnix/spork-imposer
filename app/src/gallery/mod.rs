@@ -216,6 +216,7 @@ impl Gallery {
             accent: Accent::LightBlue,
             density: Density::Standard,
             scale: 1.0,
+            reduce_motion: false,
         };
         Self {
             appearance: Appearance {

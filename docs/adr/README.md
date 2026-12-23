@@ -39,3 +39,4 @@ This directory records the architecture decisions of the project: one short file
 | 0025 | [Documentation in English, user interface in German and English](0025-documentation-in-english.md) | Accepted |
 | 0026 | [CI scope per event](0026-ci-scope-per-event.md) | Accepted |
 | 0027 | [System file dialogs with `rfd`](0027-system-file-dialogs-with-rfd.md) | Accepted |
+| 0028 | [3D fold preview projected on the CPU into egui meshes](0028-fold-preview-on-the-cpu.md) | Accepted |

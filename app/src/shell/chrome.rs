@@ -2367,6 +2367,8 @@ mod drop_tests;
 #[cfg(test)]
 mod files_tests;
 #[cfg(test)]
+mod fold_3d_tests;
+#[cfg(test)]
 mod fold_editor_tests;
 #[cfg(test)]
 mod gallery_tests;

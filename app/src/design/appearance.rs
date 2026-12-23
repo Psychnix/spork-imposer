@@ -24,6 +24,8 @@ pub struct Appearance {
     pub density: Density,
     /// Scale of the interface (`ui_scale`, multiplies the system factor).
     pub scale: f32,
+    /// Movement is reduced: the style animates nothing.
+    pub reduce_motion: bool,
 }
 
 impl Default for Appearance {
@@ -43,6 +45,7 @@ impl Appearance {
             density: settings.density,
             #[allow(clippy::cast_possible_truncation)]
             scale: settings.ui_scale as f32,
+            reduce_motion: settings.reduce_motion,
         }
     }
 
@@ -87,6 +90,7 @@ pub fn apply(ctx: &Context, appearance: Appearance) -> bool {
         look,
         density,
         scale,
+        reduce_motion,
         ..
     } = appearance;
     let t = appearance.tokens();
@@ -105,7 +109,7 @@ pub fn apply(ctx: &Context, appearance: Appearance) -> bool {
             (TextStyle::Monospace, FontId::monospace(size::MD)),
         ]
         .into();
-        style.animation_time = 0.15;
+        style.animation_time = if reduce_motion { 0.0 } else { 0.15 };
         style.spacing.item_spacing = egui::vec2(space::S2, space::S1);
         style.spacing.button_padding = egui::vec2(padding(density), space::S1);
         style.spacing.interact_size =

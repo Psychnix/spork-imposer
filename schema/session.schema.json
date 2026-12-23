@@ -11983,6 +11983,11 @@
           },
           "type": "array"
         },
+        "reduce_motion": {
+          "default": false,
+          "description": "Movement is reduced: animations jump to their end (the 3D fold preview turns a page at once).",
+          "type": "boolean"
+        },
         "render_cache_mb": {
           "default": 512,
           "description": "Tile cache in memory, MiB.",

@@ -179,7 +179,7 @@
   - [x] M10b Marken-Liste und Marken-Editor mit Markensätzen und dem Inspector-Kontext Marke (2). In Teilen mit je einem PR (festgelegt 2026-12-20, der Umfang ist größer als die übrigen Teile): M10b1 Liste, Markensätze und Aktionen (2.3.1, 2.4 bis 2.7; Abnahmetests 1–3, 7, 10–12) · M10b2 Inspector-Kontext Marke mit Feldern je Art und Vorlagenfeldern (2.3.2 bis 2.3.4; Abnahmetests 4–6, 8, 9).
   - [x] M10c Variable Daten (3); Datensatzprüfung und Navigator im Zwischenstand bis PD4 und PD5.
   - [x] M10d1 Falzschema-Editor (4); Planobogen aus dem Endzustand von `simulate`, Schrittsteuerung ausgegraut bis PD2 (E2).
-  - [ ] M10d2 3D-Falzvorschau mit `wgpu` (5); Falzmodus im Zwischenstand bis PD2.
+  - [x] M10d2 3D-Falzvorschau (5), Renderer auf der CPU statt `wgpu` (ADR-0028); Falzmodus im Zwischenstand bis PD2.
   - [ ] M10e Signaturplan-Tabelle und Bundzuwachs-Tabelle (6, 7); Tiefen und Kalibrierung im Zwischenstand bis PD9.
   - [ ] M10f Sammelform, Kacheln und Schnittplan (8, 9, 10).
   - [ ] M10g Ausgabe und Ausgabevorschau (11) mit Dateiliste, Datenexporten und Exportablauf.

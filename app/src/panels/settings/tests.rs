@@ -36,6 +36,7 @@ fn changed() -> Settings {
             area: RulerBox::Plate,
             corner: RulerCorner::TopLeft,
         },
+        reduce_motion: !d.reduce_motion,
         severity_overrides: BTreeMap::from([("I_X".to_owned(), SeverityOverride::Off)]),
         check_before_export: !d.check_before_export,
         history_memory_mb: d.history_memory_mb + 100,
@@ -77,7 +78,8 @@ fn of(settings: &Settings, group: Group) -> String {
                 &s.accent,
                 s.density,
                 s.ui_scale.to_bits(),
-                s.ruler_origin
+                s.ruler_origin,
+                s.reduce_motion
             )
         ),
         Group::Shortcuts => format!("{:?}", s.keymap),

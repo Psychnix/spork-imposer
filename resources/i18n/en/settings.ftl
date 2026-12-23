@@ -52,6 +52,8 @@ settings-ruler-box-printable = Printable area
 settings-ruler-corner = Ruler zero point
 settings-ruler-corner-bottom-left = Bottom left
 settings-ruler-corner-top-left = Top left
+settings-reduce-motion = Reduce motion
+settings-reduce-motion-hint = Animations jump to their end without frames in between, such as turning a page in the 3D fold preview.
 
 settings-keymap = Keyboard shortcuts
 
