@@ -4,6 +4,7 @@
 //! them ([`registry`]); the tasks panel and the settings page belong to M7, the others come with M9, M10 and M12 and
 //! show a note until then.
 
+pub mod creep;
 pub mod fold_3d;
 pub mod fold_editor;
 pub mod frame;
@@ -18,6 +19,7 @@ pub mod quickstart;
 pub mod registry;
 pub mod settings;
 pub mod sheet_strip;
+pub mod signature_plan;
 pub mod sources;
 pub mod structure;
 pub mod suggestions;
