@@ -923,3 +923,107 @@ panel-creep-range-row = { $part }, Falzbogen { $n }, Bogen { $sheet }: außen { 
 panel-creep-calibrate-title = Kalibrieren
 panel-creep-measured = Gemessener Versatz des innersten Blatts
 panel-creep-calibrate = Faktor berechnen
+
+## Sammelform (panels-domain.md 8)
+panel-gang-loading = Die Sammelform wird geladen …
+panel-gang-no-gang = Das aktive Layout ist keine Sammelform.
+panel-gang-new-layout = Neue Sammelform
+panel-gang-empty = Noch keine Positionen. Fügen Sie eine Position für ein Produkt hinzu oder legen Sie ein Produkt an.
+panel-gang-col-product = Produkt
+panel-gang-col-quantity = Menge
+panel-gang-col-rotate = Drehen
+panel-gang-col-priority = Priorität
+panel-gang-col-produced = Gedruckt
+panel-gang-col-overrun = Überdruck
+panel-gang-col-state = Zustand
+panel-gang-state-done = erfüllt
+panel-gang-state-left-out = ausgelassen
+panel-gang-size-from-pages = Format aus den Seiten
+panel-gang-row = { $product }, { $size }: Menge { $quantity }, gedruckt { $produced }, Überdruck { $overrun }, { $state }
+panel-gang-quantity-field = Menge { $product }
+panel-gang-rotate-field = Drehen erlaubt { $product }
+panel-gang-add-item = Position hinzufügen
+panel-gang-add-product = Produkt anlegen
+panel-gang-no-free-product = Jedes Produkt hat schon eine Position.
+panel-gang-new-name = Name
+panel-gang-new-width = Breite
+panel-gang-new-height = Höhe
+panel-gang-new-quantity = Menge
+panel-gang-new-create = Anlegen
+panel-gang-new-cancel = Abbrechen
+panel-gang-new-error = Bitte Name, Breite, Höhe und eine Menge über 0 angeben.
+panel-gang-strategy = Ziel
+panel-gang-strategy-sheets = Wenigste Bogen
+panel-gang-strategy-waste = Wenigster Abfall
+panel-gang-guillotine = Nur Guillotine-Schnitte
+panel-gang-blocks = Blockbelegung
+panel-gang-spacing = Abstand
+panel-gang-max-forms = Höchstens Formen
+panel-gang-unlimited = unbegrenzt
+panel-gang-form-cost = Kosten je Form
+panel-gang-form-cost-unit = Bogen
+panel-gang-result = Ergebnis
+panel-gang-form = Form { $n }: Auflage { $copies }, { $run } Druckbogen mit Zuschuss
+panel-gang-total = Summe: { $sheets } Druckbogen
+panel-gang-lower-bound = Mindestens { $sheets } Bogen mit diesen Belegungen
+
+## Kacheln (panels-domain.md 9)
+panel-tiling-loading = Die Kacheln werden geladen …
+panel-tiling-no-tiling = Das aktive Layout teilt kein Motiv in Kacheln.
+panel-tiling-new-layout = Neues Kachel-Layout
+panel-tiling-overlap = Überlappung
+panel-tiling-glue = Klebekante
+panel-tiling-glue-none = keine
+panel-tiling-glue-top = oben
+panel-tiling-glue-bottom = unten
+panel-tiling-glue-left = links
+panel-tiling-glue-right = rechts
+panel-tiling-order = Reihenfolge
+panel-tiling-order-rows = zeilenweise
+panel-tiling-order-cols = spaltenweise
+panel-tiling-size = Kachelgröße
+panel-tiling-size-equal = gleich groß
+panel-tiling-size-smaller-edges = Randkacheln kleiner
+panel-tiling-labels = Bezeichnungen drucken
+panel-tiling-align-marks = Ausrichtmarken
+panel-tiling-overview = Übersicht der Kacheln
+panel-tiling-total = { $count ->
+    [one] 1 Kachel
+   *[other] { $count } Kacheln
+}
+panel-tiling-interim = Bezeichnung und Größe jeder Kachel folgen; die Übersicht zeigt die Kacheln in der Reihenfolge der Ausgabe.
+panel-tiling-tile = Kachel { $n } von { $count }, Klebekante { $glue }
+
+## Schnittplan (panels-domain.md 10)
+panel-cut-plan-loading = Der Schnittplan wird geladen …
+panel-cut-plan-none = Für diese Form gibt es keinen Schnittplan.
+panel-cut-plan-no-form = Keine Form gewählt
+panel-cut-plan-form = Form { $n } · Bogen { $sheet }
+panel-cut-plan-form-range = Form { $n } · Bogen { $first }–{ $last }
+panel-cut-plan-search = Form suchen
+panel-cut-plan-picture = { $count ->
+    [one] Schnittbild mit 1 Schnitt
+   *[other] Schnittbild mit { $count } Schnitten
+}, Schnitt { $current } hervorgehoben
+panel-cut-plan-col-number = Nr.
+panel-cut-plan-col-direction = Richtung
+panel-cut-plan-col-measure = Maß ab Sattel
+panel-cut-plan-col-turn = Wenden
+panel-cut-plan-col-waste = Abfall
+panel-cut-plan-vertical = senkrecht
+panel-cut-plan-horizontal = waagerecht
+panel-cut-plan-turn = Stapel um 90° drehen
+panel-cut-plan-waste = Abfall
+panel-cut-plan-row = Schnitt { $n }, { $direction }, { $measure } ab Sattel{ $turn }{ $waste }
+panel-cut-plan-footer = { $cuts ->
+    [one] 1 Schnitt
+   *[other] { $cuts } Schnitte
+}, { $turns ->
+    [one] 1 Wendung
+   *[other] { $turns } Wendungen
+}
+panel-cut-plan-show-in-canvas = Im Canvas zeigen
+panel-cut-plan-export-csv = Schnittdaten CSV
+panel-cut-plan-export-dxf = Schnittdaten DXF
+panel-cut-plan-export-svg = Schnittdaten SVG
+panel-cut-plan-export-pdf = Schnittplan-PDF

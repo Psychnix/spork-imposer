@@ -162,3 +162,12 @@
 - **Erwartetes Ergebnis:** Schema und Engine weisen Werte über einer festen Grenze (Vorschlag: 32) mit einer Meldung ab, statt die Nummer auf diese Breite aufzufüllen.
 - **Abnahmetest:** Ein Auftrag mit `digits: 1000000000` wird beim Laden gemeldet; das Ausschießen bleibt schnell und erzeugt keine Marke dieser Breite.
 - **Übergang bis dahin:** Die Vorschau im Inspector füllt höchstens auf 32 Stellen auf (M10b2); die Engine füllt weiterhin auf die eingegebene Breite auf.
+
+### E18 – Bezeichnung und Größe jeder Kachel im Ausschnitt (PD14, `panels-domain.md` 9.3)
+- **Status:** offen
+- **Braucht:** die Kachel-Angaben (Zeile, Spalte, Größe), die `crates/spork-engine/src/generator/tile.rs` heute nur crate-intern führt, als Feld an `SheetSummary` oder im `sheet`-Ausschnitt; Block B ändert dort nichts.
+- **Arbeitsschritt:** Der Benutzer öffnet im Arbeitsbereich Ausgabe das Panel Kacheln für ein Poster-Layout.
+- **Eingabe:** ein Kachel-Layout (z. B. `tiling-poster`) mit Überlappung, Klebekante und Reihenfolge.
+- **Erwartetes Ergebnis:** Die Übersicht zeigt jede Kachel an ihrer Stelle im Raster mit Bezeichnung (Zeile als Buchstabe, Spalte als Zahl: „B2“) und Größe einschließlich Überlappung; der Zellname lautet „Kachel B2, 600 × 450 mm, Klebekante rechts“.
+- **Abnahmetest:** Für `tiling-poster` gleichen Bezeichnung und Größe jeder Zelle den Werten der Engine; Randkacheln mit `smaller_edges` sind kleiner; die Zahl der Zellen gleicht der Zahl der Bögen.
+- **Übergang bis dahin:** Die Übersicht (M10f) nummeriert die Kacheln in Ausgabereihenfolge und zeigt einen Hinweis.

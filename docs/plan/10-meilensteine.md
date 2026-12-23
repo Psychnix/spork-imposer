@@ -181,7 +181,7 @@
   - [x] M10d1 Falzschema-Editor (4); Planobogen aus dem Endzustand von `simulate`, Schrittsteuerung ausgegraut bis PD2 (E2).
   - [x] M10d2 3D-Falzvorschau (5), Renderer auf der CPU statt `wgpu` (ADR-0028); Falzmodus im Zwischenstand bis PD2.
   - [x] M10e Signaturplan-Tabelle und Bundzuwachs-Tabelle (6, 7); Tiefen und Kalibrierung im Zwischenstand bis PD9.
-  - [ ] M10f Sammelform, Kacheln und Schnittplan (8, 9, 10).
+  - [x] M10f Sammelform, Kacheln und Schnittplan (8, 9, 10); Kachel-Bezeichnung und -Größe im Zwischenstand bis PD14.
   - [ ] M10g Ausgabe und Ausgabevorschau (11) mit Dateiliste, Datenexporten und Exportablauf.
   - [ ] M10h Statistik & Kosten (12; Kosten im Zwischenstand bis PD8), Kalibrier-Assistent der Duplex-Passerkorrektur (13) und der Platzhalter Separationen (14).
   - [ ] M10i Arbeitsbereiche Marken, Falzen und Ausgabe (15), Funktions-Checkliste `feature_reachability` (16.1), visuelle Tests (16.2), Querschnittstests (16.3), Abnahme, Vorabversion 0.5.

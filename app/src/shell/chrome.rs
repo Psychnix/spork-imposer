@@ -76,6 +76,9 @@ pub enum Out {
     },
     /// Change what an option of a tool holds in the window of the active document.
     Window(canvas::Edit),
+    /// Change the canvas window of the active document as a `view.*` command would (a panel
+    /// switches an overlay on).
+    Canvas(canvas::window::Change),
     /// Show the sheet a page is placed on: asks the session where it is (`locate_pages`) and
     /// shows the first place.
     Locate(DocId, spork_model::PageId),
@@ -1439,6 +1442,7 @@ impl Shell {
                         state.report(error);
                     }
                 }),
+            Out::Canvas(change) => self.effect(ctx, Effect::Canvas(change)),
             Out::Window(edit) => {
                 if let Some(doc) = self.active {
                     self.canvas_of(doc).edit(edit);
@@ -2372,6 +2376,8 @@ mod fold_3d_tests;
 mod fold_editor_tests;
 #[cfg(test)]
 mod gallery_tests;
+#[cfg(test)]
+mod gang_tests;
 #[cfg(test)]
 mod gesture_tests;
 #[cfg(test)]
