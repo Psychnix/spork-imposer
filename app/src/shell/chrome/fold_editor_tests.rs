@@ -695,3 +695,79 @@ fn a_rename_left_by_a_click_on_a_fold_button_goes_in_one_transaction() {
     assert_eq!(copy.name, "Mein Kreuzfalz");
     assert_eq!(copy.folds.len(), 2, "the first of three folds is gone");
 }
+
+#[test]
+fn the_switch_is_not_offered_when_another_copy_holds_the_saved_id() {
+    let mut copy = builtin("fold.cross-16");
+    copy.id = spork_model::AssetId::new("job.fold.cross-16").expect("an id");
+    copy.name = "Kreuzfalz 16-seitig (job)".to_owned();
+    // Another copy in the job already holds the id the save goes to.
+    let mut other = builtin("fold.single-4");
+    other.id = spork_model::AssetId::new("user.fold.cross-16").expect("an id");
+    let rec = with_job(booklet_on("job.fold.cross-16"), |j| {
+        j.overrides
+            .fold_schemes
+            .insert(copy.id.clone(), copy.clone());
+        j.overrides
+            .fold_schemes
+            .insert(other.id.clone(), other.clone());
+    });
+    let mut rec = rec;
+    let mut saved = copy.clone();
+    saved.id = other.id.clone();
+    rec.exchanges.push(Exchange {
+        request: Request::SaveAsset {
+            asset: Box::new(Asset::FoldScheme(saved)),
+            layer: LibraryLayer::User,
+        },
+        result: Ok(Response::AssetSaved {
+            path: "/library/user/fold_schemes/user.fold.cross-16.json".into(),
+        }),
+        events: Vec::new(),
+    });
+    let (mut h, probe) = on_folds(rec);
+    click(&mut h, Role::Button, "Save to library …");
+    click(&mut h, Role::Button, "Save");
+    h.run_steps(8);
+    assert!(
+        probe
+            .requests()
+            .iter()
+            .any(|r| matches!(r, Request::SaveAsset { .. })),
+        "the save went out"
+    );
+    assert!(
+        h.query_by_role_and_label(Role::Button, "Switch").is_none(),
+        "the switch would reach the other copy"
+    );
+}
+
+#[test]
+fn a_position_left_by_removing_its_fold_does_not_move_the_next_fold() {
+    let rec = answering_edit(booklet_on("fold.cross-16"), "Kreuzfalz 16-seitig (job)");
+    let (mut h, probe) = on_folds(rec);
+    let library = builtin("fold.cross-16");
+    probe.clear();
+    h.get_by_role_and_label(Role::Group, "Fold 1")
+        .get_by_role_and_label(Role::TextInput, "Position")
+        .focus();
+    h.run_steps(2);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.get_by_role_and_label(Role::Group, "Fold 1")
+        .get_by_role_and_label(Role::TextInput, "Position")
+        .type_text("0.25");
+    h.run_steps(2);
+    // The click on the fold's ✕ takes the focus from its position field in the same frame.
+    h.get_by_role_and_label(Role::Group, "Fold 1")
+        .get_by_role_and_label(Role::Button, "✕")
+        .click();
+    h.run_steps(6);
+    let sent: Vec<_> = set_properties(&probe)
+        .into_iter()
+        .filter(|(_, p, _)| p.starts_with("/overrides/fold_schemes/"))
+        .collect();
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    let copy: FoldScheme = serde_json::from_value(sent[0].2.clone()).expect("a scheme");
+    // The first fold is gone; the two others are as they were.
+    assert_eq!(copy.folds, library.folds[1..]);
+}

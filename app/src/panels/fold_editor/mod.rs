@@ -154,6 +154,8 @@ struct Sent {
     job_copy: bool,
     copy: AssetId,
     renamed: bool,
+    /// The changes already in it, in order: a later change of a fold follows its fold.
+    changes: Vec<Change>,
 }
 
 impl Cx<'_> {
@@ -183,7 +185,14 @@ impl Cx<'_> {
         // A second change of this frame builds on the first one and replaces its chain.
         let earlier = sent.take().filter(|s| s.index < out.len());
         let base = earlier.as_ref().map_or(scheme, |s| &s.changed);
-        let Some(changed) = model::changed(base, change) else {
+        // The controls of this frame were drawn against `scheme`: an index names the fold it had
+        // there, wherever an earlier change of this frame put it.
+        let change = earlier.as_ref().map_or(Some(change.clone()), |s| {
+            s.changes
+                .iter()
+                .try_fold(change.clone(), |c, e| model::after(&c, e))
+        });
+        let Some(changed) = change.as_ref().and_then(|c| model::changed(base, c)) else {
             *sent = earlier;
             return;
         };
@@ -191,14 +200,14 @@ impl Cx<'_> {
             Some(s) => (
                 s.job_copy,
                 s.copy.clone(),
-                s.renamed || matches!(change, Change::Name(_)),
+                s.renamed || matches!(change, Some(Change::Name(_))),
             ),
             // A copy in the job is changed in place: only a library scheme needs a new id.
             None if job_copy => (true, scheme.id.clone(), false),
             None => (
                 false,
                 model::copy_id(&scheme.id, model::taken(self.job, self.rows)),
-                matches!(change, Change::Name(_)),
+                matches!(change, Some(Change::Name(_))),
             ),
         };
         // A rename as the first change names the copy itself.
@@ -228,12 +237,15 @@ impl Cx<'_> {
                 out.len() - 1
             }
         };
+        let mut changes = earlier.map(|s| s.changes).unwrap_or_default();
+        changes.extend(change);
         *sent = Some(Sent {
             index,
             changed,
             job_copy,
             copy: copy.clone(),
             renamed,
+            changes,
         });
         drop(sent);
         if !job_copy {
@@ -373,7 +385,9 @@ fn keys(ui: &Ui, cx: &Cx<'_>, local: &mut Local, shown: Option<&AssetId>, out: &
     if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::F)) {
         local.focus_search = true;
     }
-    if ctx.memory(|m| m.focused().is_some_and(|f| is_text(ctx, f))) {
+    // The focus is read first: `is_text` takes the context's lock again.
+    let focused = ctx.memory(egui::Memory::focused);
+    if focused.is_some_and(|f| is_text(ctx, f)) {
         return;
     }
     let shown_rows: Vec<&Row> = cx.rows.iter().filter(|r| local.filter.matches(r)).collect();
@@ -1551,8 +1565,11 @@ fn switch_banner(ui: &mut Ui, cx: &Cx<'_>, local: &mut Local, out: &mut Vec<Out>
     else {
         return;
     };
-    // The copy changed after the save: switching would drop those changes.
-    if cx.scheme(&copy).is_some_and(|(s, _)| *s != snapshot) {
+    // The copy changed after the save: switching would drop those changes. Another copy in the
+    // job under the saved id would stand in for the library's scheme.
+    if cx.scheme(&copy).is_some_and(|(s, _)| *s != snapshot)
+        || model::switch_shadowed(cx.job, &copy, &saved)
+    {
         local.saved = None;
         return;
     }

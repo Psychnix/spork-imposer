@@ -138,6 +138,14 @@ pub fn other_users(job: &Job, id: &AssetId, target: Option<&Target>) -> usize {
     layouts.count() + products.count()
 }
 
+/// Whether "Umstellen" from the copy `copy` to the saved library scheme `saved` would reach
+/// another scheme: a different copy in the job holds the id `saved`, and the job's copies come
+/// before the library's schemes.
+#[must_use]
+pub fn switch_shadowed(job: &Job, copy: &AssetId, saved: &AssetId) -> bool {
+    saved != copy && job.overrides.fold_schemes.contains_key(saved)
+}
+
 /// Whether the scheme `id` is still named once "Umstellen" has pointed the target's scheme at the
 /// library: by another layout or product, or by the target's own signature plan.
 #[must_use]
@@ -568,6 +576,39 @@ pub enum Change {
     Jdf(String),
 }
 
+/// `change`, drawn against the folds as they were, applied after `earlier` changed their order:
+/// the index follows its fold. `None` when the fold is gone.
+#[must_use]
+pub fn after(change: &Change, earlier: &Change) -> Option<Change> {
+    let index = |i: usize| -> Option<usize> {
+        match *earlier {
+            Change::Remove(r) if i == r => None,
+            Change::Remove(r) if i > r => Some(i - 1),
+            Change::Move(m, up) => {
+                let j = if up { m.checked_sub(1)? } else { m + 1 };
+                Some(if i == m {
+                    j
+                } else if i == j {
+                    m
+                } else {
+                    i
+                })
+            }
+            _ => Some(i),
+        }
+    };
+    Some(match change {
+        Change::Axis(i, v) => Change::Axis(index(*i)?, *v),
+        Change::At(i, v) => Change::At(index(*i)?, *v),
+        Change::Direction(i, v) => Change::Direction(index(*i)?, *v),
+        Change::Part(i, v) => Change::Part(index(*i)?, *v),
+        Change::Spine(i) => Change::Spine(index(*i)?),
+        Change::Remove(i) => Change::Remove(index(*i)?),
+        Change::Move(i, up) => Change::Move(index(*i)?, *up),
+        other => other.clone(),
+    })
+}
+
 /// `scheme` with `change`; `None` when nothing changes.
 #[must_use]
 pub fn changed(scheme: &FoldScheme, change: &Change) -> Option<FoldScheme> {
@@ -952,5 +993,46 @@ mod tests {
         let second = copy_id(&original, |s| s == taken);
         assert_eq!(second.as_str().len(), ID_MAX);
         assert!(second.as_str().ends_with("-2"), "{second}");
+    }
+
+    #[test]
+    fn a_saved_id_another_copy_in_the_job_holds_is_shadowed() {
+        let mut job = job();
+        let copy = id("job.fold.cross-16");
+        let other = new_scheme(id("haus.kreuz"), "Haus");
+        job.overrides
+            .fold_schemes
+            .insert(other.id.clone(), other.clone());
+        assert!(switch_shadowed(&job, &copy, &other.id));
+        assert!(!switch_shadowed(&job, &copy, &id("haus.neu")));
+        // Saved under the copy's own id: the switch removes the copy, the library's scheme stays.
+        job.overrides.fold_schemes.insert(copy.clone(), other);
+        assert!(!switch_shadowed(&job, &copy, &copy));
+    }
+
+    #[test]
+    fn a_change_of_a_fold_follows_it_past_a_remove_or_a_move() {
+        let at = FoldPosition::Fraction { value: 0.25 };
+        assert_eq!(after(&Change::At(0, at), &Change::Remove(0)), None);
+        assert_eq!(
+            after(&Change::At(2, at), &Change::Remove(0)),
+            Some(Change::At(1, at))
+        );
+        assert_eq!(
+            after(&Change::At(0, at), &Change::Remove(1)),
+            Some(Change::At(0, at))
+        );
+        assert_eq!(
+            after(&Change::At(1, at), &Change::Move(1, true)),
+            Some(Change::At(0, at))
+        );
+        assert_eq!(
+            after(&Change::At(0, at), &Change::Move(1, true)),
+            Some(Change::At(1, at))
+        );
+        assert_eq!(
+            after(&Change::Name("x".into()), &Change::Remove(0)),
+            Some(Change::Name("x".into()))
+        );
     }
 }
