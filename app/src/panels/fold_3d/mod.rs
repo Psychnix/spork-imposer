@@ -92,6 +92,8 @@ struct Local {
     playing: bool,
     speed: Speed,
     camera: Camera,
+    /// With movement reduced: when the playback turns the next leaf (input time in seconds).
+    next_turn: Option<f64>,
 }
 
 fn local_id(doc: DocId) -> Id {
@@ -522,18 +524,38 @@ fn advance(ctx: &egui::Context, env: &Env<'_>, local: &mut Local, turns: f32) {
         return;
     }
     local.goal = local.goal.clamp(0.0, turns);
+    let reduced = env.state.settings.reduce_motion;
+    if !local.playing {
+        local.next_turn = None;
+    }
     if local.playing && (local.turn - local.goal).abs() < 1e-4 {
-        if local.goal < turns {
-            local.goal = (local.goal.round() + 1.0).min(turns);
-        } else {
+        if local.goal >= turns {
             local.playing = false;
+            local.next_turn = None;
+        } else if reduced {
+            // Each turn jumps to its end; the playback still keeps its pace, one leaf per
+            // period of the chosen speed.
+            let now = ctx.input(|i| i.time);
+            let period = 1.0 / f64::from(RATE * local.speed.factor());
+            match local.next_turn {
+                Some(at) if now < at => {
+                    ctx.request_repaint_after(std::time::Duration::from_secs_f64(at - now));
+                }
+                _ => {
+                    local.goal = (local.goal.round() + 1.0).min(turns);
+                    local.next_turn = Some(now + period);
+                    ctx.request_repaint_after(std::time::Duration::from_secs_f64(period));
+                }
+            }
+        } else {
+            local.goal = (local.goal.round() + 1.0).min(turns);
         }
     }
     if (local.turn - local.goal).abs() < 1e-4 {
         local.turn = local.goal;
         return;
     }
-    if env.state.settings.reduce_motion {
+    if reduced {
         local.turn = local.goal;
         return;
     }

@@ -123,6 +123,35 @@ fn reduced_motion() {
 }
 
 #[test]
+fn reduced_motion_playback_keeps_its_pace() {
+    // Play with movement reduced: every turn jumps to its end, and the next one follows after
+    // one period of the speed (1x: 1 / 1.6 s; a step of the harness is 0.25 s).
+    let (mut h, _probe) = on_3d(recording("booklet-saddle-16"), reduced());
+    reader(&mut h);
+    h.key_press(Key::Space);
+    h.step();
+    assert_eq!(state(&h), "Pages 2 and 3", "the first turn at once");
+    h.step();
+    assert_eq!(
+        state(&h),
+        "Pages 2 and 3",
+        "the spread stays for its period"
+    );
+    h.run_steps(2);
+    assert_eq!(
+        state(&h),
+        "Pages 4 and 5",
+        "the next turn follows by itself"
+    );
+    h.run_steps(30);
+    assert_eq!(
+        state(&h),
+        "Page 16",
+        "the playback runs to the end and stops"
+    );
+}
+
+#[test]
 fn the_fold_mode_shows_the_folded_signature_of_the_layout_and_greys_out_the_steps() {
     let (h, _probe) = on_3d(recording("booklet-saddle-16"), Settings::default());
     // The layout folds with `fold.f8`: one sheet, four leaves.
