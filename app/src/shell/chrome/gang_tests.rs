@@ -657,3 +657,39 @@ fn a_field_left_by_a_click_on_its_check_box_writes_both_in_one_step() {
     assert_eq!(items[0].quantity, 3000);
     assert!(!items[0].allow_rotation);
 }
+
+#[test]
+fn a_quantity_left_by_picking_a_product_goes_into_the_same_step() {
+    let rec = answering(recording("gang-mixed"), "history-edit-gang-items");
+    let rec = with_job(rec, |job| {
+        if let Generator::Gang { items, .. } = &mut job.layouts[0].generator {
+            items.truncate(2);
+        }
+    });
+    let (mut h, probe) = on(rec, "gang");
+    let first = names(&h, Role::ListBoxOption, "quantity ")[0].clone();
+    h.get_by_role_and_label(Role::ListBoxOption, &first).focus();
+    h.run_steps(2);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, Key::N);
+    h.run_steps(3);
+    h.get_by_role_and_label(Role::SpinButton, "Quantity Produkt 0")
+        .click();
+    h.run_steps(3);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, Key::A);
+    h.get_by_role_and_label(Role::SpinButton, "Quantity Produkt 0")
+        .type_text("3000");
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::Button, "Produkt 2").click();
+    h.run_steps(6);
+    let begun = probe
+        .requests()
+        .into_iter()
+        .filter(|r| matches!(r, Request::BeginTx { .. }))
+        .count();
+    assert_eq!(begun, 1, "{:?}", probe.requests());
+    let values = sent(&probe, "/generator/items");
+    assert_eq!(values.len(), 1, "{values:?}");
+    let items: Vec<GangItem> = serde_json::from_value(values[0].clone()).expect("items");
+    assert_eq!(items.len(), 3);
+    assert_eq!(items[0].quantity, 3000);
+}

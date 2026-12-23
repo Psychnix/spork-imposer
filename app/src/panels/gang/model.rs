@@ -200,11 +200,12 @@ pub fn set_items(doc: DocId, layout: LayoutId, items: &[GangItem], revision: u64
 pub fn add_item(
     doc: DocId,
     layout: &Layout,
+    base: &[GangItem],
     product: &Product,
     id: GangItemId,
     revision: u64,
 ) -> Vec<Request> {
-    let mut next = items(layout).to_vec();
+    let mut next = base.to_vec();
     next.push(new_item(id, product));
     let mut requests = set_items(doc, layout.id, &next, revision);
     if !layout.parts.is_empty() {
@@ -282,6 +283,7 @@ pub struct NewIds {
 pub fn add_product(
     doc: DocId,
     layout: &Layout,
+    base: &[GangItem],
     new: &NewProduct,
     ids: NewIds,
     part_name: &str,
@@ -291,7 +293,7 @@ pub fn add_product(
     product.finished_size = SizeSpec::Fixed { size: new.size };
     product.quantity = Some(new.quantity);
     let part = spork_session::defaults::part(PartKind::Flat, ids.part, part_name);
-    let mut list = items(layout).to_vec();
+    let mut list = base.to_vec();
     list.push(GangItem {
         id: ids.item,
         product: ids.product,
@@ -464,7 +466,15 @@ mod tests {
             size: Size::new(Length::mm(105.0), Length::mm(148.0)),
             quantity: 500,
         };
-        let r = add_product(DocId(1), &layout, &new, ids, "Planobogen", 4);
+        let r = add_product(
+            DocId(1),
+            &layout,
+            items(&layout),
+            &new,
+            ids,
+            "Planobogen",
+            4,
+        );
         assert!(matches!(
             &r[0],
             Request::BeginTx { label: Some(l), if_revision: Some(4), .. } if l.key == LABEL_PRODUCT
@@ -502,7 +512,14 @@ mod tests {
         product
             .parts
             .push_back(ProductPart::new(part, "Inhalt", PartKind::Body));
-        let r = add_item(DocId(1), &layout, &product, GangItemId(id(9)), 5);
+        let r = add_item(
+            DocId(1),
+            &layout,
+            items(&layout),
+            &product,
+            GangItemId(id(9)),
+            5,
+        );
         assert!(matches!(
             &r[0],
             Request::BeginTx {
@@ -533,7 +550,15 @@ mod tests {
         // A layout that takes every part needs no change of its parts.
         layout.parts.clear();
         assert_eq!(
-            add_item(DocId(1), &layout, &product, GangItemId(id(9)), 5).len(),
+            add_item(
+                DocId(1),
+                &layout,
+                items(&layout),
+                &product,
+                GangItemId(id(9)),
+                5
+            )
+            .len(),
             3
         );
     }

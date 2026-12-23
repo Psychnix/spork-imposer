@@ -180,14 +180,20 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     let rows = model::rows(job, layout, plan);
-                    if rows.is_empty() {
+                    // The panel starts at most one step per frame: changes of the table go into
+                    // the step of an add action of the same frame.
+                    let mut pending = if rows.is_empty() {
                         frame::note(ui, env, "panel-gang-empty");
+                        None
                     } else {
-                        table(ui, &cx, &rows, &mut local, out);
-                    }
+                        table(ui, &cx, &rows, &mut local)
+                    };
                     ui.add_enabled_ui(cx.writable, |ui| {
-                        add_actions(ui, &cx, &mut local, out);
+                        add_actions(ui, &cx, &mut local, &mut pending, out);
                     });
+                    if let Some(next) = pending {
+                        cx.write_items(&next, out);
+                    }
                     ui.separator();
                     ui.add_enabled_ui(cx.writable, |ui| settings(ui, &cx, &mut local, out));
                     ui.separator();
@@ -236,7 +242,8 @@ fn row_name(cx: &Cx<'_>, row: &Row) -> String {
 }
 
 /// The table of items (8.3.1).
-fn table(ui: &mut Ui, cx: &Cx<'_>, rows: &[Row], local: &mut Local, out: &mut Vec<Out>) {
+/// The changed item list when a row changed in this frame.
+fn table(ui: &mut Ui, cx: &Cx<'_>, rows: &[Row], local: &mut Local) -> Option<Vec<GangItem>> {
     let order = model::order(rows, local.sort.0, local.sort.1);
     if let Some(at) = local
         .item
@@ -427,11 +434,6 @@ fn table(ui: &mut Ui, cx: &Cx<'_>, rows: &[Row], local: &mut Local, out: &mut Ve
     if let Some(index) = remove {
         next.get_or_insert_with(|| items.to_vec()).remove(index);
     }
-    // All changes of one frame make one list and one step (a field left by a click on a check
-    // box changes two values at once).
-    if let Some(next) = next {
-        cx.write_items(&next, out);
-    }
     if let Some(go) = go {
         local.current = go;
         local.focus = Some(go);
@@ -441,10 +443,19 @@ fn table(ui: &mut Ui, cx: &Cx<'_>, rows: &[Row], local: &mut Local, out: &mut Ve
         .get(local.current)
         .map(|&i| rows[i].item.id)
         .filter(|_| remove.is_none());
+    // All changes of one frame make one list (a field left by a click on a check box changes
+    // two values at once).
+    next
 }
 
 /// "Position hinzufügen" and "Produkt anlegen" (8.4).
-fn add_actions(ui: &mut Ui, cx: &Cx<'_>, local: &mut Local, out: &mut Vec<Out>) {
+fn add_actions(
+    ui: &mut Ui,
+    cx: &Cx<'_>,
+    local: &mut Local,
+    pending: &mut Option<Vec<GangItem>>,
+    out: &mut Vec<Out>,
+) {
     ui.add_space(space::S2);
     ui.horizontal(|ui| {
         if ui
@@ -471,9 +482,13 @@ fn add_actions(ui: &mut Ui, cx: &Cx<'_>, local: &mut Local, out: &mut Vec<Out>) 
             }
             for product in free {
                 if ui.button(&product.name).clicked() {
+                    let base = pending
+                        .take()
+                        .unwrap_or_else(|| model::items(cx.layout).to_vec());
                     out.push(Out::Chain(model::add_item(
                         cx.doc,
                         cx.layout,
+                        &base,
                         product,
                         GangItemId(uuid::Uuid::now_v7()),
                         cx.revision,
@@ -519,9 +534,13 @@ fn add_actions(ui: &mut Ui, cx: &Cx<'_>, local: &mut Local, out: &mut Vec<Out>) 
                             let part_name = cx.t(spork_session::defaults::part_name_key(
                                 spork_model::job::PartKind::Flat,
                             ));
+                            let base = pending
+                                .take()
+                                .unwrap_or_else(|| model::items(cx.layout).to_vec());
                             out.push(Out::Chain(model::add_product(
                                 cx.doc,
                                 cx.layout,
+                                &base,
                                 &new,
                                 ids,
                                 &part_name,
