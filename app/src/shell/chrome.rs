@@ -1880,6 +1880,7 @@ impl Shell {
             }
             Effect::Marks(op) => self.marks_op(ctx, &op),
             Effect::Data(op) => self.data_op(ctx, op),
+            Effect::Fold(op) => self.fold_op(ctx, op),
             Effect::MarkFile(art) => self.pick_mark_file(ctx, art),
             Effect::Library(kind) => {
                 crate::panels::library::show_kind(ctx, kind);
@@ -2341,6 +2342,7 @@ fn draw(
 mod assets;
 mod data;
 mod files;
+mod fold;
 mod library;
 mod marks;
 mod new_layout;
@@ -2364,6 +2366,8 @@ mod dock_tests;
 mod drop_tests;
 #[cfg(test)]
 mod files_tests;
+#[cfg(test)]
+mod fold_editor_tests;
 #[cfg(test)]
 mod gallery_tests;
 #[cfg(test)]

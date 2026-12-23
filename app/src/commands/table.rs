@@ -232,6 +232,32 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     cmd("job.data.fields", Job, &[], &[Condition::Data]),
     cmd("job.data.preview", Job, &[], &[Condition::Data]),
     cmd("job.data.check", Job, &[], &[Condition::Data]),
+    // The actions of the panel "Falzschema-Editor" (`panels-domain.md` 4.6): in the palette, in
+    // no menu.
+    cmd(
+        "panel.fold_editor.apply",
+        Sheet,
+        &[],
+        &[Condition::Doc, Condition::Writable],
+    )
+    .edits()
+    .hidden(),
+    cmd(
+        "panel.fold_editor.new",
+        Sheet,
+        &[],
+        &[Condition::Doc, Condition::Writable],
+    )
+    .edits()
+    .hidden(),
+    cmd(
+        "panel.fold_editor.save_to_library",
+        Sheet,
+        &[],
+        &[Condition::Doc],
+    )
+    .hidden(),
+    cmd("panel.fold_editor.show_3d", Sheet, &[], &[Condition::Doc]).hidden(),
     // The actions of the panel "Variable Daten" (`panels-domain.md` 3.4): in the palette, in no
     // menu.
     cmd("panel.variable_data.reload", Job, &[], &[Condition::Data]).hidden(),

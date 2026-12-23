@@ -51,6 +51,8 @@ struct Tap {
     held_assets: Arc<Mutex<Vec<(RequestId, AssetRef)>>>,
     /// While set, the slice of the job is not answered.
     hold_job: Arc<AtomicBool>,
+    /// When set, the slice of the job is answered with this revision and job.
+    job: Arc<Mutex<Option<(u64, spork_model::Job)>>>,
     /// When set, a task `suggest` is started and finishes at once with this result.
     suggest: Arc<Mutex<Option<serde_json::Value>>>,
     /// The document the session lists once `new` was asked for.
@@ -73,6 +75,7 @@ pub(super) struct Probe {
     hold_assets: Arc<AtomicBool>,
     held_assets: Arc<Mutex<Vec<(RequestId, AssetRef)>>>,
     hold_job: Arc<AtomicBool>,
+    job: Arc<Mutex<Option<(u64, spork_model::Job)>>>,
     suggest: Arc<Mutex<Option<serde_json::Value>>>,
     fresh: Arc<Mutex<Option<spork_session::DocumentInfo>>>,
     files: Arc<Mutex<VecDeque<Result<Response, spork_session::RpcError>>>>,
@@ -229,6 +232,12 @@ impl Probe {
         self.hold_job.store(on, Ordering::SeqCst);
     }
 
+    /// From now on the slice of the job is answered with `job` at `revision`, as after a change
+    /// the recording does not hold.
+    pub(super) fn answer_job_with(&self, revision: u64, job: spork_model::Job) {
+        *self.job.lock().unwrap_or_else(PoisonError::into_inner) = Some((revision, job));
+    }
+
     /// The session answers the `get_asset` requests it held back, from the built-in library.
     pub(super) fn answer_assets(&self) {
         let held = std::mem::take(
@@ -293,6 +302,7 @@ impl Tap {
         let hold_assets = Arc::new(AtomicBool::new(false));
         let held_assets = Arc::new(Mutex::new(Vec::new()));
         let hold_job = Arc::new(AtomicBool::new(false));
+        let job = Arc::new(Mutex::new(None));
         let suggest = Arc::new(Mutex::new(None));
         let fresh = Arc::new(Mutex::new(None));
         let made = Arc::new(AtomicBool::new(false));
@@ -306,6 +316,7 @@ impl Tap {
             hold_assets: Arc::clone(&hold_assets),
             held_assets: Arc::clone(&held_assets),
             hold_job: Arc::clone(&hold_job),
+            job: Arc::clone(&job),
             log: Arc::clone(&log),
             settings: Arc::clone(&settings),
             hold: Arc::clone(&hold),
@@ -336,6 +347,7 @@ impl Tap {
             hold_assets,
             held_assets,
             hold_job,
+            job,
             suggest,
             fresh,
             made,
@@ -399,6 +411,28 @@ impl SessionClient for Tap {
         ) && self.hold_job.load(Ordering::SeqCst)
         {
             return self.id();
+        }
+        if matches!(
+            request,
+            Request::GetSlice {
+                slice: Slice::Job,
+                ..
+            }
+        ) && let Some((revision, job)) = self
+            .job
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+        {
+            let id = self.id();
+            self.push(Message::Response {
+                id,
+                result: Ok(Response::Slice {
+                    revision,
+                    data: SliceData::Job { job: Box::new(job) },
+                }),
+            });
+            return id;
         }
         if matches!(request, Request::SaveAsset { .. }) && self.hold_assets.load(Ordering::SeqCst) {
             return self.id();
@@ -505,8 +539,11 @@ impl SessionClient for Tap {
                 });
                 id
             }
-            // A fold scheme of the library with three equal panels in a row.
-            Request::GetAsset { reference } if reference.kind == AssetKind::FoldScheme => {
+            // A fold scheme of the library with three equal panels in a row, unless the
+            // recording has the scheme.
+            Request::GetAsset { reference }
+                if reference.kind == AssetKind::FoldScheme && !recorded =>
+            {
                 let id = self.id();
                 self.push(Message::Response {
                     id,

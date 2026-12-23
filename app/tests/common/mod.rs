@@ -95,34 +95,41 @@ fn add_press_list(rec: &mut Recording) {
     rec.exchanges.push(exchange);
 }
 
-/// The marks and mark sets of the built-in library as `get_asset` answers: what the marks panel
-/// asks for to show the marks of a layout.
+/// The marks, mark sets and fold schemes of the built-in library as `get_asset` answers: what
+/// the marks panel and the fold scheme editor ask for.
 fn add_mark_assets(rec: &mut Recording) {
     let library = spork_library::Library::builtin();
     // The list of mark sets the head row of the marks panel offers, as the session gives it.
-    let sets = Request::ListAssets {
-        kind: AssetKind::MarkSet,
-        query: None,
-        layer: None,
-    };
-    if !rec.exchanges.iter().any(|e| e.request == sets) {
+    // The fold schemes the catalog of the fold scheme editor lists, likewise.
+    for kind in [AssetKind::MarkSet, AssetKind::FoldScheme] {
+        let list = Request::ListAssets {
+            kind,
+            query: None,
+            layer: None,
+        };
+        if rec.exchanges.iter().any(|e| e.request == list) {
+            continue;
+        }
         let mut session = spork_session::Session::new(
             std::sync::Arc::new(spork_library::Library::builtin()),
             spork_session::Identity::default(),
         );
         rec.exchanges.push(Exchange {
-            result: Ok(session
-                .handle(sets.clone())
-                .expect("the built-in mark sets")),
-            request: sets,
+            result: Ok(session.handle(list.clone()).expect("the built-in assets")),
+            request: list,
             events: Vec::new(),
         });
     }
-    for kind in [AssetKind::MarkDef, AssetKind::MarkSet] {
+    for kind in [
+        AssetKind::MarkDef,
+        AssetKind::MarkSet,
+        AssetKind::FoldScheme,
+    ] {
         for found in library.list(kind) {
             let id = match found.doc {
                 spork_model::Asset::MarkDef(def) => def.id.clone(),
                 spork_model::Asset::MarkSet(set) => set.id.clone(),
+                spork_model::Asset::FoldScheme(scheme) => scheme.id.clone(),
                 _ => continue,
             };
             rec.exchanges.push(Exchange {

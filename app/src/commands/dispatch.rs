@@ -125,11 +125,24 @@ pub enum Effect {
     Marks(MarksOp),
     /// Something the panel "Variable Daten" does that needs the state of the app.
     Data(DataOp),
+    /// Something the panel "Falzschema-Editor" does (`panels-domain.md` 4.6).
+    Fold(FoldOp),
     /// Show the Bibliothek panel on the list of one kind of assets (`marks.library`).
     Library(AssetKind),
     /// Close the window; at the end of the program the app ends. (Asking about unsaved changes
     /// comes with saving, M8.)
     Quit,
+}
+
+/// An action of the panel "Falzschema-Editor" (`panels-domain.md` 4.6).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FoldOp {
+    /// Show the panel.
+    Show,
+    /// Show the panel and let it run the action on its shown scheme.
+    Panel(crate::panels::fold_editor::Op),
+    /// Show the 3D fold preview.
+    Show3d,
 }
 
 /// An action of the panel "Variable Daten" (`panels-domain.md` 3.4).
@@ -496,6 +509,11 @@ pub const IMPLEMENTED: &[&str] = &[
     "panel.variable_data.reload",
     "panel.variable_data.remove",
     "panel.variable_data.add_text_mark",
+    "sheet.fold_scheme",
+    "panel.fold_editor.apply",
+    "panel.fold_editor.new",
+    "panel.fold_editor.save_to_library",
+    "panel.fold_editor.show_3d",
 ];
 
 /// Whether this module does the command.
@@ -735,6 +753,22 @@ fn build(id: &str, call: &Invocation, ctx: &Ctx<'_>) -> Result<Vec<Action>, Refu
                 call.str_arg("field").map(str::to_owned),
             )))
         }
+        "sheet.fold_scheme" => {
+            doc()?;
+            effect(Effect::Fold(FoldOp::Show))
+        }
+        "panel.fold_editor.apply"
+        | "panel.fold_editor.new"
+        | "panel.fold_editor.save_to_library" => {
+            use crate::panels::fold_editor::Op;
+            doc()?;
+            effect(Effect::Fold(FoldOp::Panel(match id {
+                "panel.fold_editor.apply" => Op::Apply,
+                "panel.fold_editor.new" => Op::New,
+                _ => Op::SaveToLibrary,
+            })))
+        }
+        "panel.fold_editor.show_3d" => effect(Effect::Fold(FoldOp::Show3d)),
         _ if id.starts_with("job.new_layout.") => {
             let kind = layout_kind(&id["job.new_layout.".len()..])
                 .ok_or(Refusal::Arguments("cmd-why-arguments"))?;
@@ -1786,6 +1820,10 @@ mod tests {
             selection: Selection::with(&[(Kind::Mark, 1)]),
             ..everything()
         };
+        let signature = Facts {
+            generator: Some(GenKind::Signature),
+            ..everything()
+        };
         for spec in registry::all() {
             let facts = if spec.id == "sheet.slots.swap" {
                 &two
@@ -1794,6 +1832,8 @@ mod tests {
                 &marks
             } else if spec.id.starts_with("pages.scale.") || spec.id.starts_with("pages.bleed.") {
                 &pages
+            } else if spec.id == "sheet.fold_scheme" {
+                &signature
             } else {
                 &facts
             };
