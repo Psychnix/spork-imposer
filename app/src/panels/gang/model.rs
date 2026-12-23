@@ -193,6 +193,37 @@ pub fn set_items(doc: DocId, layout: LayoutId, items: &[GangItem], revision: u64
     ]
 }
 
+/// A new item for `product` as one step: the item list and, when the layout picks its parts,
+/// the parts of the product that the layout does not list yet, since the engine places only the
+/// pages of listed parts (8.4).
+#[must_use]
+pub fn add_item(
+    doc: DocId,
+    layout: &Layout,
+    product: &Product,
+    id: GangItemId,
+    revision: u64,
+) -> Vec<Request> {
+    let mut next = items(layout).to_vec();
+    next.push(new_item(id, product));
+    let mut requests = set_items(doc, layout.id, &next, revision);
+    if !layout.parts.is_empty() {
+        let mut parts = layout.parts.clone();
+        let missing: Vec<_> = product
+            .parts
+            .iter()
+            .map(|p| p.id)
+            .filter(|id| !parts.contains(id))
+            .collect();
+        if !missing.is_empty() {
+            parts.extend(missing);
+            let at = requests.len() - 1;
+            requests.insert(at, dispatch(doc, set(layout.id, "/parts", json!(parts))));
+        }
+    }
+    requests
+}
+
 /// A setting of the layout: one command with the standard text.
 #[must_use]
 pub fn set_field(doc: DocId, layout: LayoutId, pointer: &str, value: Value) -> Request {
@@ -458,5 +489,52 @@ mod tests {
         assert_eq!(list.len(), 2);
         assert_eq!(list[1].quantity, 500);
         assert!(matches!(r.last(), Some(Request::CommitTx { .. })));
+    }
+
+    #[test]
+    fn a_picked_product_brings_its_parts_into_the_layout() {
+        use spork_model::job::ProductPart;
+        let mut layout = gang_layout(vec![item(1, 2, 100)]);
+        layout.parts = vec![spork_model::PartId::from(id(7))];
+        let mut product = Product::new(ProductId::from(id(3)), "Karte", ProductKind::Flat);
+        product.quantity = Some(250);
+        let part = spork_model::PartId::from(id(8));
+        product
+            .parts
+            .push_back(ProductPart::new(part, "Inhalt", PartKind::Body));
+        let r = add_item(DocId(1), &layout, &product, GangItemId(id(9)), 5);
+        assert!(matches!(
+            &r[0],
+            Request::BeginTx {
+                if_revision: Some(5),
+                ..
+            }
+        ));
+        let pointers: Vec<&str> = r
+            .iter()
+            .filter_map(|r| match r {
+                Request::Dispatch {
+                    command: Command::SetProperty { path, .. },
+                    ..
+                } => Some(path.pointer.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(pointers, vec!["/generator/items", "/parts"]);
+        let Request::Dispatch {
+            command: Command::SetProperty { value, .. },
+            ..
+        } = &r[2]
+        else {
+            panic!("the parts");
+        };
+        assert_eq!(value, &json!([id(7).to_string(), id(8).to_string()]));
+        assert!(matches!(r.last(), Some(Request::CommitTx { .. })));
+        // A layout that takes every part needs no change of its parts.
+        layout.parts.clear();
+        assert_eq!(
+            add_item(DocId(1), &layout, &product, GangItemId(id(9)), 5).len(),
+            3
+        );
     }
 }

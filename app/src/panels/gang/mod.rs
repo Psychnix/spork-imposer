@@ -45,6 +45,9 @@ struct Local {
     /// A quantity or priority changed by a drag that is not over yet.
     quantity: Option<(GangItemId, u64)>,
     priority: Option<(GangItemId, u32)>,
+    /// The form limit and form cost while a drag is not over yet.
+    max_forms: Option<u32>,
+    form_cost: Option<f64>,
     /// The list of products to pick a new item from is open.
     picking: bool,
     /// The popover "Produkt anlegen" is open.
@@ -186,7 +189,7 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
                         add_actions(ui, &cx, &mut local, out);
                     });
                     ui.separator();
-                    ui.add_enabled_ui(cx.writable, |ui| settings(ui, &cx, out));
+                    ui.add_enabled_ui(cx.writable, |ui| settings(ui, &cx, &mut local, out));
                     ui.separator();
                     result(ui, &cx, store, plan, out);
                 });
@@ -470,9 +473,13 @@ fn add_actions(ui: &mut Ui, cx: &Cx<'_>, local: &mut Local, out: &mut Vec<Out>) 
             }
             for product in free {
                 if ui.button(&product.name).clicked() {
-                    let mut next = model::items(cx.layout).to_vec();
-                    next.push(model::new_item(GangItemId(uuid::Uuid::now_v7()), product));
-                    cx.write_items(&next, out);
+                    out.push(Out::Chain(model::add_item(
+                        cx.doc,
+                        cx.layout,
+                        product,
+                        GangItemId(uuid::Uuid::now_v7()),
+                        cx.revision,
+                    )));
                     local.picking = false;
                 }
             }
@@ -565,7 +572,7 @@ fn read_draft(cx: &Cx<'_>, draft: &Draft) -> Option<NewProduct> {
 }
 
 /// The settings of the gang (8.3.2).
-fn settings(ui: &mut Ui, cx: &Cx<'_>, out: &mut Vec<Out>) {
+fn settings(ui: &mut Ui, cx: &Cx<'_>, local: &mut Local, out: &mut Vec<Out>) {
     let Generator::Gang {
         strategy,
         guillotine_only,
@@ -640,20 +647,24 @@ fn settings(ui: &mut Ui, cx: &Cx<'_>, out: &mut Vec<Out>) {
             );
         }
         if let Some(max) = max_forms {
-            let mut value = *max;
+            // The draft lives across frames, so the value of a drag reaches its end.
+            let mut value = local.max_forms.unwrap_or(*max);
             let r = ui.add(
                 egui::DragValue::new(&mut value)
                     .range(1..=99)
                     .update_while_editing(false),
             );
-            if (r.drag_stopped() || (r.changed() && !r.dragged())) && value != *max {
+            local.max_forms = (value != *max).then_some(value);
+            if (r.drag_stopped() || (r.changed() && !r.dragged()))
+                && let Some(value) = local.max_forms.take()
+            {
                 cx.set("/generator/max_forms", json!(value), out);
             }
         }
     });
     ui.horizontal(|ui| {
         let label = ui.label(cx.t("panel-gang-form-cost"));
-        let mut value = *form_cost;
+        let mut value = local.form_cost.unwrap_or(*form_cost);
         let r = ui
             .add(
                 egui::DragValue::new(&mut value)
@@ -663,8 +674,9 @@ fn settings(ui: &mut Ui, cx: &Cx<'_>, out: &mut Vec<Out>) {
                     .max_decimals(1),
             )
             .labelled_by(label.id);
+        local.form_cost = ((value - *form_cost).abs() > f64::EPSILON).then_some(value);
         if (r.drag_stopped() || (r.changed() && !r.dragged()))
-            && (value - *form_cost).abs() > f64::EPSILON
+            && let Some(value) = local.form_cost.take()
         {
             cx.set("/generator/form_cost", json!(value), out);
         }
