@@ -32,6 +32,8 @@ struct Local {
     error: Option<usize>,
     /// A factor changed by a drag that is not over yet.
     factor: Option<f64>,
+    /// A zero-leaf index changed by a drag that is not over yet.
+    zero_index: Option<u32>,
 }
 
 fn local_id(doc: DocId) -> Id {
@@ -129,7 +131,7 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     ui.add_enabled_ui(frame::writable(env), |ui| {
-                        method(ui, &cx, out);
+                        method(ui, &cx, &mut local, out);
                         amount(ui, &cx, &mut local, out);
                     });
                     ui.separator();
@@ -142,7 +144,7 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
 }
 
 /// Method and zero leaf (7.3.1).
-fn method(ui: &mut Ui, cx: &Cx<'_>, out: &mut Vec<Out>) {
+fn method(ui: &mut Ui, cx: &Cx<'_>, local: &mut Local, out: &mut Vec<Out>) {
     let current = cx.layout.creep.method;
     let write = |method: CreepMethod, out: &mut Vec<Out>| {
         out.push(Out::Chain(model::set_method(
@@ -193,12 +195,14 @@ fn method(ui: &mut Ui, cx: &Cx<'_>, out: &mut Vec<Out>) {
                 }
             }
             let label = ui.label(cx.t("panel-creep-zero-index"));
-            let mut index = zero_leaf.index;
+            // The draft lives across frames, so the value of a drag reaches its end.
+            let mut index = local.zero_index.unwrap_or(zero_leaf.index);
             let response = ui
                 .add(egui::DragValue::new(&mut index).range(0..=999))
                 .labelled_by(label.id);
-            if index != zero_leaf.index
-                && (response.drag_stopped() || (response.changed() && !response.dragged()))
+            local.zero_index = (index != zero_leaf.index).then_some(index);
+            if (response.drag_stopped() || (response.changed() && !response.dragged()))
+                && let Some(index) = local.zero_index.take()
             {
                 write(
                     CreepMethod::Shift {

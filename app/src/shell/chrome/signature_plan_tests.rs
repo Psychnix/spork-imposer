@@ -476,3 +476,74 @@ fn the_fixed_list_orders_with_alt_arrows_and_removes_with_delete() {
         })]
     );
 }
+
+#[test]
+fn a_drag_on_the_zero_leaf_writes_its_end_value() {
+    // sig-creep: shift from outside, leaf 0. A drag to the right writes the dragged index once.
+    let rec = answering(recording("sig-creep"), "history-edit-creep");
+    let (mut h, probe) = on(rec, "creep", Settings::default());
+    let rect = h
+        .get_by_role_and_label(Role::SpinButton, "Leaf (from 0)")
+        .rect();
+    gesture_tests::drag(
+        &mut h,
+        rect.center(),
+        rect.center() + egui::vec2(60.0, 0.0),
+        12,
+    );
+    h.run_steps(6);
+    let sent = sent(&probe, "/creep/method");
+    assert_eq!(sent.len(), 1, "{:?}", probe.requests());
+    assert_eq!(sent[0]["zero_leaf"]["from"], json!("outside"));
+    assert!(
+        sent[0]["zero_leaf"]["index"]
+            .as_u64()
+            .is_some_and(|i| i > 0),
+        "{sent:?}"
+    );
+}
+
+#[test]
+fn the_spine_link_selects_its_product_in_a_job_of_several() {
+    // book-perfect-cover with a second product and a spine warning at product 02: the link
+    // selects product 02 before the inspector shows its product tab.
+    let product = spork_model::ProductId::from(uuid::Uuid::from_u128(2));
+    let mut rec = with_job(recording("book-perfect-cover"), |job| {
+        let mut other = job.products[0].clone();
+        other.id = spork_model::ProductId::from(uuid::Uuid::from_u128(0x99));
+        other.name = "Beilage".into();
+        other.parts = Default::default();
+        job.products.push_back(other);
+    });
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::Issues { issues, .. },
+            ..
+        }) = &mut exchange.result
+        {
+            issues.push(spork_model::Issue::new(
+                spork_model::IssueCode::SpineWidthMismatch,
+                spork_model::IssueLoc::Product { id: product },
+            ));
+        }
+    }
+    let (mut h, probe) = on(rec, "signature_plan", Settings::default());
+    h.get_by_role_and_label(Role::Link, "Show in the inspector")
+        .click_accesskit();
+    h.run_steps(4);
+    let selected: Vec<_> = probe
+        .requests()
+        .into_iter()
+        .filter_map(|r| match r {
+            Request::UpdateView {
+                change: ViewChange::Select { items, .. },
+                ..
+            } => Some(items),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        selected,
+        vec![vec![spork_session::SelectionItem::Product { id: product }]]
+    );
+}

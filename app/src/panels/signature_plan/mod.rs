@@ -41,6 +41,8 @@ struct Local {
     focus: Option<usize>,
     /// The entry of the fixed list that takes the keyboard focus in the next frame.
     manual_focus: Option<usize>,
+    /// Sheets per section changed by a drag that is not over yet.
+    sheets: Option<u32>,
 }
 
 fn local_id(doc: DocId) -> Id {
@@ -300,16 +302,15 @@ fn settings(ui: &mut Ui, cx: &Cx<'_>, local: &mut Local, out: &mut Vec<Out>) {
                     value,
                 ))));
             }
-            if let Count::Fixed(n) = cx.plan.sheets_per_section {
-                let mut n = n;
+            if let Count::Fixed(stored) = cx.plan.sheets_per_section {
+                // The draft lives across frames, so the value of a drag reaches its end.
+                let mut n = local.sheets.unwrap_or(stored);
                 let label = cx.t("panel-signature-plan-sheets-per-section");
                 let response = ui.add(egui::DragValue::new(&mut n).range(1..=64));
                 let response = response.on_hover_text(&label);
+                local.sheets = (n != stored).then_some(n);
                 if (response.drag_stopped() || (response.changed() && !response.dragged()))
-                    && n != match cx.plan.sheets_per_section {
-                        Count::Fixed(old) => old,
-                        Count::Auto => 0,
-                    }
+                    && let Some(n) = local.sheets.take()
                 {
                     out.push(Out::Request(Box::new(model::set_field(
                         cx.doc,
@@ -830,11 +831,21 @@ fn spine_rows(
                     .on_hover_text(texts.issue(issue));
                 if link.clicked() {
                     let tab = if cx.job.products.len() > 1 {
+                        // The inspector shows the selected product: select the spine's.
+                        out.push(Out::Request(Box::new(Request::UpdateView {
+                            doc: cx.doc,
+                            change: ViewChange::Select {
+                                items: vec![spork_session::SelectionItem::Product {
+                                    id: spine.product,
+                                }],
+                                mode: spork_session::SelectMode::Replace,
+                            },
+                        })));
                         Tab::Product
                     } else {
                         Tab::Job
                     };
-                    crate::panels::inspector::reveal(ui.ctx(), cx.doc, tab, None);
+                    crate::panels::inspector::reveal(ui.ctx(), cx.doc, tab, Some("binding"));
                     out.push(Out::Run(Invocation::with(
                         "window.panel",
                         json!({ "panel": "inspector" }),
