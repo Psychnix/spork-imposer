@@ -362,6 +362,8 @@ fn table(ui: &mut Ui, cx: &Cx<'_>, rows: &[Row], local: &mut Local) -> Option<Ve
                         egui::DragValue::new(&mut quantity)
                             .update_while_editing(false)
                             .range(1..=u64::from(u32::MAX))
+                            // A larger saved print run stays as it is.
+                            .clamp_existing_to_range(false)
                             .speed(10.0),
                     );
                     let field_name = cx

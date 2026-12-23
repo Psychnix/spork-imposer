@@ -696,8 +696,8 @@ fn a_quantity_left_by_picking_a_product_goes_into_the_same_step() {
 
 #[test]
 fn saved_values_outside_the_drag_range_are_not_written_back() {
-    // A priority of 150, at most 250 forms and a form cost above the drag range are valid saved
-    // values; showing the panel must not clamp and write them.
+    // A priority of 150, a print run above `u32::MAX`, at most 250 forms and a form cost above the
+    // drag range are valid saved values; showing the panel must not clamp and write them.
     let rec = answering(recording("gang-mixed"), "history-edit-gang-items");
     let rec = with_job(rec, |job| {
         if let Generator::Gang {
@@ -708,6 +708,7 @@ fn saved_values_outside_the_drag_range_are_not_written_back() {
         } = &mut job.layouts[0].generator
         {
             items[0].priority = 150;
+            items[1].quantity = 5_000_000_000;
             *max_forms = Some(250);
             *form_cost = 250_000.0;
         }
