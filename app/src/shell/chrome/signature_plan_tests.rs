@@ -547,3 +547,37 @@ fn the_spine_link_selects_its_product_in_a_job_of_several() {
         vec![vec![spork_session::SelectionItem::Product { id: product }]]
     );
 }
+
+#[test]
+fn a_layout_without_a_list_of_parts_takes_every_part() {
+    // The engine plans every part of the job on a layout with an empty list of parts: the spine
+    // shows, and the creep panel finds the paper of the parts.
+    let rec = with_job(recording("book-perfect-cover"), |job| {
+        for layout in &mut job.layouts {
+            layout.parts = Default::default();
+        }
+    });
+    let (h, _) = on(rec, "signature_plan", Settings::default());
+    assert!(
+        h.query_by_label_contains("64 leaves, spine width 9.32 mm")
+            .is_some()
+    );
+    let rec = with_job(recording("sig-creep"), |job| {
+        let paper = job.layouts[0]
+            .sheet
+            .paper
+            .take()
+            .expect("the sheet names a paper");
+        job.layouts[0].parts = Default::default();
+        for product in &mut job.products {
+            for part in &mut product.parts {
+                part.paper = Some(paper.clone());
+            }
+        }
+    });
+    let (h, _) = on(rec, "creep", Settings::default());
+    assert!(
+        h.query_by_label("No creep without a paper thickness")
+            .is_none()
+    );
+}

@@ -100,13 +100,16 @@ pub fn rows(signatures: &[SigInfo], job: &Job, layout: LayoutId) -> Vec<PartRows
     out
 }
 
-/// The spines of the products that have a part on `layout`.
+/// The spines of the products that have a part on `layout`. A layout without a list of parts
+/// takes every part of the job, as the engine does.
 #[must_use]
 pub fn spines<'a>(spines: &'a [SpineInfo], job: &Job, layout: &Layout) -> Vec<&'a SpineInfo> {
     let products: Vec<ProductId> = job
         .products
         .iter()
-        .filter(|p| p.parts.iter().any(|part| layout.parts.contains(&part.id)))
+        .filter(|p| {
+            layout.parts.is_empty() || p.parts.iter().any(|part| layout.parts.contains(&part.id))
+        })
         .map(|p| p.id)
         .collect();
     spines

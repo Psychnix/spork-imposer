@@ -104,14 +104,22 @@ pub fn with_value(per_leaf: &[Length], depth: usize, value: Length) -> Vec<Lengt
     next
 }
 
-/// The paper of the layout: of its sheet, else of its first part that names one.
+/// The paper of the layout: of its sheet, else of its first part that names one. A layout
+/// without a list of parts takes every part of the job, as the engine does.
 #[must_use]
 pub fn paper_of(job: &Job, layout: &Layout) -> Option<AssetId> {
     layout.sheet.paper.clone().or_else(|| {
-        layout
-            .parts
-            .iter()
-            .find_map(|id| job.part(*id).and_then(|(_, part)| part.paper.clone()))
+        if layout.parts.is_empty() {
+            job.products
+                .iter()
+                .flat_map(|p| p.parts.iter())
+                .find_map(|part| part.paper.clone())
+        } else {
+            layout
+                .parts
+                .iter()
+                .find_map(|id| job.part(*id).and_then(|(_, part)| part.paper.clone()))
+        }
     })
 }
 
