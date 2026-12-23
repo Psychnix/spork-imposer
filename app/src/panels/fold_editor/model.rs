@@ -138,12 +138,21 @@ pub fn other_users(job: &Job, id: &AssetId, target: Option<&Target>) -> usize {
     layouts.count() + products.count()
 }
 
-/// Whether "Umstellen" from the copy `copy` to the saved library scheme `saved` would reach
-/// another scheme: a different copy in the job holds the id `saved`, and the job's copies come
-/// before the library's schemes.
+/// Whether "Umstellen" from the copy `copy` to the scheme `saved`, saved in the library layer
+/// `layer`, would reach another scheme: a different copy in the job holds the id (the job's copies
+/// come before the library), or a higher layer of the library has a scheme with it.
 #[must_use]
-pub fn switch_shadowed(job: &Job, copy: &AssetId, saved: &AssetId) -> bool {
-    saved != copy && job.overrides.fold_schemes.contains_key(saved)
+pub fn switch_shadowed(
+    job: &Job,
+    assets: &[AssetInfo],
+    copy: &AssetId,
+    saved: &AssetId,
+    layer: LibraryLayer,
+) -> bool {
+    (saved != copy && job.overrides.fold_schemes.contains_key(saved))
+        || assets
+            .iter()
+            .any(|a| a.reference.id == *saved && a.layer > layer)
 }
 
 /// Whether the scheme `id` is still named once "Umstellen" has pointed the target's scheme at the
@@ -1003,11 +1012,52 @@ mod tests {
         job.overrides
             .fold_schemes
             .insert(other.id.clone(), other.clone());
-        assert!(switch_shadowed(&job, &copy, &other.id));
-        assert!(!switch_shadowed(&job, &copy, &id("haus.neu")));
+        let user = LibraryLayer::User;
+        assert!(switch_shadowed(&job, &[], &copy, &other.id, user));
+        assert!(!switch_shadowed(&job, &[], &copy, &id("haus.neu"), user));
         // Saved under the copy's own id: the switch removes the copy, the library's scheme stays.
         job.overrides.fold_schemes.insert(copy.clone(), other);
-        assert!(!switch_shadowed(&job, &copy, &copy));
+        assert!(!switch_shadowed(&job, &[], &copy, &copy, user));
+    }
+
+    #[test]
+    fn a_saved_id_a_higher_layer_holds_is_shadowed() {
+        let job = job();
+        let copy = id("job.fold.cross-16");
+        let saved = id("haus.kreuz");
+        let info = |layer| AssetInfo {
+            reference: AssetRef {
+                kind: AssetKind::FoldScheme,
+                id: saved.clone(),
+            },
+            layer,
+            name: "Haus".to_owned(),
+            hidden: false,
+            writable: true,
+        };
+        let team = LibraryLayer::Team(0);
+        assert!(switch_shadowed(
+            &job,
+            &[info(LibraryLayer::User)],
+            &copy,
+            &saved,
+            team
+        ));
+        assert!(switch_shadowed(
+            &job,
+            &[info(LibraryLayer::Team(1))],
+            &copy,
+            &saved,
+            team
+        ));
+        assert!(!switch_shadowed(&job, &[info(team)], &copy, &saved, team));
+        assert!(!switch_shadowed(
+            &job,
+            &[info(LibraryLayer::Builtin)],
+            &copy,
+            &saved,
+            team
+        ));
     }
 
     #[test]

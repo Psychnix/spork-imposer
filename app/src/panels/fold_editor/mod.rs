@@ -84,6 +84,8 @@ struct Saved {
     copy: AssetId,
     /// Its id in the library.
     saved: AssetId,
+    /// The layer it was saved in: a higher layer with the same id would hide it.
+    layer: LibraryLayer,
     /// The ticket of the save.
     ticket: u64,
     /// The copy as it was saved: a later change of the copy withdraws the offer.
@@ -1531,6 +1533,7 @@ fn save_page(
             local.saved = Some(Saved {
                 copy: scheme.id.clone(),
                 saved: id,
+                layer: save.layer,
                 ticket,
                 snapshot: scheme.clone(),
             });
@@ -1559,6 +1562,7 @@ fn switch_banner(ui: &mut Ui, cx: &Cx<'_>, local: &mut Local, out: &mut Vec<Out>
     let Some(Saved {
         copy,
         saved,
+        layer,
         ticket,
         snapshot,
     }) = local.saved.clone()
@@ -1568,7 +1572,13 @@ fn switch_banner(ui: &mut Ui, cx: &Cx<'_>, local: &mut Local, out: &mut Vec<Out>
     // The copy changed after the save: switching would drop those changes. Another copy in the
     // job under the saved id would stand in for the library's scheme.
     if cx.scheme(&copy).is_some_and(|(s, _)| *s != snapshot)
-        || model::switch_shadowed(cx.job, &copy, &saved)
+        || model::switch_shadowed(
+            cx.job,
+            cx.env.state.assets_of(AssetKind::FoldScheme).unwrap_or(&[]),
+            &copy,
+            &saved,
+            layer,
+        )
     {
         local.saved = None;
         return;
