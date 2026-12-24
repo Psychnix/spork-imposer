@@ -18,12 +18,11 @@ use spork_model::{
 use spork_session::defaults;
 use spork_session::{
     Command, DataExport, DocId, Label, Proof, Remember, Request, Response, SelectionItem, Slice,
-    SliceData, TaskSpec, ViewState,
+    SliceData, TaskSpec,
 };
 
 use super::Shell;
-use crate::commands::condition::{Facts, Selection};
-use crate::commands::dispatch::{Effect, PagesOp, SheetOp};
+use crate::commands::dispatch::{self, Effect, PagesOp, SheetOp};
 use crate::panels::PanelId;
 use crate::panels::inspector;
 use crate::panels::output::OutputOp;
@@ -638,86 +637,9 @@ impl Shell {
             .unwrap_or_default()
     }
 
-    /// For `pages.{scale,bleed,rotate}.*` with slots selected and no page: the view and the facts
-    /// with the pages of those slots selected instead (`commands.md` 6). `None` for everything
-    /// else, and when no page is known, so that the command stays refused.
-    pub(super) fn slot_pages_as_selection(
-        &self,
-        id: &str,
-        facts: &Facts,
-    ) -> Option<(ViewState, Facts)> {
-        let on_pages = ["pages.scale.", "pages.bleed.", "pages.rotate."];
-        if !on_pages.iter().any(|prefix| id.starts_with(prefix)) {
-            return None;
-        }
-        let doc = self.active?;
-        let view = self.connection.state().view(doc)?;
-        if view
-            .selection
-            .iter()
-            .any(|item| matches!(item, SelectionItem::Page { .. }))
-        {
-            return None;
-        }
-        let pages = self.pages_or_those_of_slots(doc, Vec::new())?;
-        if pages.is_empty() {
-            return None;
-        }
-        let view = ViewState {
-            selection: pages
-                .into_iter()
-                .map(|id| SelectionItem::Page { id })
-                .collect(),
-            ..view.clone()
-        };
-        let facts = Facts {
-            selection: Selection::of(&view),
-            ..facts.clone()
-        };
-        Some((view, facts))
-    }
-
-    /// `pages`, or without selected pages those of the selected slots (`commands.md` 6). Empty
-    /// without slots. `None` when slots are selected and their pages are not known: they show
-    /// none, or their sheet has not arrived.
+    /// `pages`, or those of the selected slots, see [`dispatch::pages_or_those_of_slots`].
     fn pages_or_those_of_slots(&self, doc: DocId, pages: Vec<PageId>) -> Option<Vec<PageId>> {
-        if !pages.is_empty() {
-            return Some(pages);
-        }
-        let store = self.connection.state().store_of(doc);
-        let mut found = Vec::new();
-        let mut slots = false;
-        for item in self.selection_of(doc) {
-            let SelectionItem::Slot {
-                layout,
-                sheet,
-                slot,
-            } = item
-            else {
-                continue;
-            };
-            slots = true;
-            let entry = store?.get(&Slice::Sheet {
-                layout,
-                index: sheet,
-            })?;
-            let Some(SliceData::Sheet { sheet, .. }) = &entry.data else {
-                return None;
-            };
-            let page = sheet
-                .front
-                .placements
-                .iter()
-                .chain(sheet.back.iter().flat_map(|back| back.placements.iter()))
-                .find(|p| p.slot == slot)
-                .and_then(|p| p.logical_page);
-            if let Some(page) = page
-                && !found.contains(&page)
-            {
-                found.push(page);
-            }
-        }
-        (!slots || !found.is_empty()).then_some(found)
+        dispatch::pages_or_those_of_slots(self.connection.state(), doc, pages)
     }
 
     fn active_layout_of(&self, doc: DocId) -> Option<spork_model::LayoutId> {

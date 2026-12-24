@@ -21,6 +21,7 @@ use spork_session::{
 use super::settings_tests::{Probe, rig_in_workspace_without, rig_on, rig_on_docs};
 use super::tests::{doc, recording, recording_with_layout, toggled};
 use super::*;
+use crate::commands::registry;
 use crate::shell::files::Kind;
 
 const PART: u128 = 3;
@@ -681,4 +682,37 @@ fn page_commands_on_selected_slots_work_on_their_pages() {
     select(&mut h, &probe, vec![slot(99)]);
     run(&mut h, "pages.rotate.cw", None);
     assert!(commands(&probe).is_empty(), "{:?}", probe.requests());
+}
+
+#[test]
+fn menu_and_palette_judge_page_commands_by_the_pages_of_the_slots() {
+    let rotate = registry::get("pages.rotate.cw").expect("a command");
+    let (mut h, probe) = booklet();
+    for (index, enabled) in [(0, true), (99, false)] {
+        select(&mut h, &probe, vec![slot(index)]);
+        let ctx = h.ctx.clone();
+        let shell = h.state();
+        let facts = shell.facts(&ctx);
+        // The menu bar and the palette ask this.
+        let status = dispatch::status_in(rotate, shell.connection.state(), shell.active, &facts);
+        assert_eq!(status.is_ok(), enabled, "slot {index}: {status:?}");
+    }
+}
+
+#[test]
+fn a_collapsed_profile_section_opens_for_the_commands_of_its_header() {
+    let (mut h, _) = booklet();
+    run(&mut h, "window.panel", Some(json!({ "panel": "output" })));
+    h.run_steps(16);
+    let section = "Profile";
+    h.get_by_role_and_label(Role::DisclosureTriangle, section)
+        .click_accesskit();
+    h.run_steps(30);
+    let preset = |h: &Harness<'static, Shell>| h.query_all_by_label("Preset").next().is_some();
+    assert!(!preset(&h), "the section is collapsed");
+    let form = "Save as preset";
+    assert!(h.query_all_by_label(form).next().is_none());
+    run(&mut h, "panel.output.save_profile", None);
+    h.run_steps(30);
+    assert!(h.query_all_by_label(form).next().is_some());
 }

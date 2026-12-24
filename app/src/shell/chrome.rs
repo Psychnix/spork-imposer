@@ -489,7 +489,7 @@ impl Env<'_> {
     /// Whether the command can run now; `Err` carries the Fluent key of the reason.
     pub fn status(&self, id: &str) -> Result<(), &'static str> {
         match registry::get(id) {
-            Some(spec) => dispatch::status(spec, self.facts),
+            Some(spec) => dispatch::status_in(spec, self.state, self.active, self.facts),
             None => Err("cmd-why-not-yet"),
         }
     }
@@ -1408,7 +1408,7 @@ impl Shell {
         let entries = self.workspaces.entries(&self.texts);
         let open = self.open_panels();
         let state = self.connection.state();
-        let status = |spec: &CommandSpec| dispatch::status(spec, facts);
+        let status = |spec: &CommandSpec| dispatch::status_in(spec, state, self.active, facts);
         let lists = ListSource {
             workspace: self.workspace(),
             workspaces: &entries,
@@ -1857,7 +1857,12 @@ impl Shell {
         }
         let entries = self.workspaces.entries(&self.texts);
         let state = self.connection.state();
-        let of_slots = self.slot_pages_as_selection(&call.id, facts);
+        let of_slots = dispatch::slot_pages_as_selection(
+            self.connection.state(),
+            self.active,
+            &call.id,
+            facts,
+        );
         let facts = of_slots.as_ref().map_or(facts, |(_, facts)| facts);
         let view_ctx = Ctx {
             doc: self.active,

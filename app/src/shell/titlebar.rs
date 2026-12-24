@@ -63,7 +63,9 @@ fn mark(ui: &mut Ui, env: &Env<'_>) {
 /// Builds what the menus read from the state of the shell and hands it to `run`.
 fn with_view<R>(env: &Env<'_>, run: impl FnOnce(&MenuView<'_>) -> R) -> R {
     let lists = env.lists();
-    let status = |spec: &crate::commands::CommandSpec| dispatch::status(spec, env.facts);
+    let status = |spec: &crate::commands::CommandSpec| {
+        dispatch::status_in(spec, env.state, env.active, env.facts)
+    };
     let shortcut = |spec: &crate::commands::CommandSpec| env.keymap.label(spec.id, env.texts);
     let accelerator = |spec: &crate::commands::CommandSpec| {
         env.keymap

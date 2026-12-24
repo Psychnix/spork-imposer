@@ -542,6 +542,12 @@ pub fn post_request<T: Clone + Send + Sync + 'static>(ctx: &Context, id: Id, op:
     ctx.request_repaint();
 }
 
+/// Whether a request waits under `id`, for a section that has to be open to take it.
+#[must_use]
+pub fn has_request<T: Clone + Send + Sync + 'static>(ctx: &Context, id: Id) -> bool {
+    ctx.data(|d| d.get_temp::<(f64, T)>(id)).is_some()
+}
+
 /// The request posted under `id`, once; an old one is dropped.
 #[must_use]
 pub fn take_request<T: Clone + Send + Sync + 'static>(ctx: &Context, id: Id) -> Option<T> {

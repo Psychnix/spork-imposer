@@ -202,7 +202,12 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    section(ui, &cx, "profile", |ui| profile(ui, &cx, &mut local, out));
+                    // What a command asked of the header is done by this section: a collapsed
+                    // one opens for it.
+                    let asked = frame::has_request::<OutputOp>(ui.ctx(), request_id(doc));
+                    section_opened(ui, &cx, "profile", asked.then_some(true), |ui| {
+                        profile(ui, &cx, &mut local, out);
+                    });
                     section(ui, &cx, "pdf", |ui| {
                         ui.add_enabled_ui(cx.writable, |ui| pdf(ui, &cx, out));
                     });
@@ -225,9 +230,21 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
 }
 
 fn section(ui: &mut Ui, cx: &Cx<'_>, name: &str, body: impl FnOnce(&mut Ui)) {
+    section_opened(ui, cx, name, None, body);
+}
+
+/// A [`section`] that `open` forces open or shut.
+fn section_opened(
+    ui: &mut Ui,
+    cx: &Cx<'_>,
+    name: &str,
+    open: Option<bool>,
+    body: impl FnOnce(&mut Ui),
+) {
     CollapsingHeader::new(RichText::new(cx.t(&format!("panel-output-section-{name}"))).strong())
         .id_salt(("output-section", cx.doc.0, name))
         .default_open(true)
+        .open(open)
         .show(ui, body);
 }
 

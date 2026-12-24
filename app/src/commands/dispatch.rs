@@ -15,10 +15,11 @@ use spork_model::{AssetId, AssetKind, EntityPath, PageId, PartId, PropertyPath, 
 use spork_session::defaults::{self, Art, FileArt, LayoutKind};
 use spork_session::{
     Command, DataExport, DocId, Proof, Request, RulerBox, RulerCorner, RulerOrigin, SelectMode,
-    SelectScope, SelectionItem, Settings, Similar, Theme, Tool, Units, ViewChange, ViewState,
+    SelectScope, SelectionItem, Settings, Similar, Slice, SliceData, Theme, Tool, Units,
+    ViewChange, ViewState,
 };
 
-use super::condition::Facts;
+use super::condition::{Facts, Selection};
 use super::invocation::Invocation;
 use super::lists::UI_SCALES;
 use super::registry::{self, Check, CommandSpec};
@@ -678,6 +679,110 @@ pub fn status(spec: &CommandSpec, facts: &Facts) -> Result<(), &'static str> {
         return Err("cmd-why-not-yet");
     }
     spec.availability(facts).map_err(|c| c.why())
+}
+
+/// `pages`, or without selected pages those of the selected slots (`commands.md` 6). Empty
+/// without slots. `None` when slots are selected and their pages are not known: they show none,
+/// or their sheet has not arrived.
+#[must_use]
+pub fn pages_or_those_of_slots(
+    state: &State,
+    doc: DocId,
+    pages: Vec<PageId>,
+) -> Option<Vec<PageId>> {
+    if !pages.is_empty() {
+        return Some(pages);
+    }
+    let selection = state.view(doc).map_or(&[][..], |v| &v.selection);
+    let store = state.store_of(doc);
+    let mut found = Vec::new();
+    let mut slots = false;
+    for item in selection {
+        let SelectionItem::Slot {
+            layout,
+            sheet,
+            slot,
+        } = *item
+        else {
+            continue;
+        };
+        slots = true;
+        let entry = store?.get(&Slice::Sheet {
+            layout,
+            index: sheet,
+        })?;
+        let Some(SliceData::Sheet { sheet, .. }) = &entry.data else {
+            return None;
+        };
+        let page = sheet
+            .front
+            .placements
+            .iter()
+            .chain(sheet.back.iter().flat_map(|back| back.placements.iter()))
+            .find(|p| p.slot == slot)
+            .and_then(|p| p.logical_page);
+        if let Some(page) = page
+            && !found.contains(&page)
+        {
+            found.push(page);
+        }
+    }
+    (!slots || !found.is_empty()).then_some(found)
+}
+
+/// For `pages.{scale,bleed,rotate}.*` with slots selected and no page: the view and the facts
+/// with the pages of those slots selected instead (`commands.md` 6). `None` for everything else,
+/// and when no page is known, so that the command stays refused. Every place that runs a command
+/// or says whether it can run goes through this.
+#[must_use]
+pub fn slot_pages_as_selection(
+    state: &State,
+    doc: Option<DocId>,
+    id: &str,
+    facts: &Facts,
+) -> Option<(ViewState, Facts)> {
+    let on_pages = ["pages.scale.", "pages.bleed.", "pages.rotate."];
+    if !on_pages.iter().any(|prefix| id.starts_with(prefix)) {
+        return None;
+    }
+    let doc = doc?;
+    let view = state.view(doc)?;
+    if view
+        .selection
+        .iter()
+        .any(|item| matches!(item, SelectionItem::Page { .. }))
+    {
+        return None;
+    }
+    let pages = pages_or_those_of_slots(state, doc, Vec::new())?;
+    if pages.is_empty() {
+        return None;
+    }
+    let view = ViewState {
+        selection: pages
+            .into_iter()
+            .map(|id| SelectionItem::Page { id })
+            .collect(),
+        ..view.clone()
+    };
+    let facts = Facts {
+        selection: Selection::of(&view),
+        ..facts.clone()
+    };
+    Some((view, facts))
+}
+
+/// [`status`] for the menus and the palette of the shell, with the pages of selected slots.
+pub fn status_in(
+    spec: &CommandSpec,
+    state: &State,
+    doc: Option<DocId>,
+    facts: &Facts,
+) -> Result<(), &'static str> {
+    match slot_pages_as_selection(state, doc, spec.target(), facts) {
+        Some((_, facts)) => status(spec, &facts),
+        None => status(spec, facts),
+    }
 }
 
 /// Runs a call: checks that it is available and returns what to do.
