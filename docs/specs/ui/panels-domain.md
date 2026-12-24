@@ -910,7 +910,7 @@ Kennzahlen, Auflagen und Kosten des Auftrags zeigen und mit Alternativen verglei
 - Zahlen werden nach Sprache gelesen (7.1 Nr. 16).
 
 ### 12.8 Abnahmetests
-1. `stats_figures` (`booklet-saddle-16`): Die Werte gleichen `JobStats`. Die Ausnutzung erscheint als DE „87,3 %“ und EN „87.3%“.
+1. `stats_figures` (`booklet-saddle-16`): Die Werte gleichen `JobStats`. Die Ausnutzung erscheint mit einer Nachkommastelle nach Sprache, in der Aufnahme DE „35,5 %“ und EN „35.5%“ (eine Ausnutzung von 0,873 als DE „87,3 %“ und EN „87.3%“).
 2. `run_lengths` (`nup-2x2-duplex`): Die Druckbogen mit Zuschuss gleichen `imposed`.
 3. `compare_starts_suggest` (`suggestions`):
    - `start_task suggest` enthält den Teil des aktiven Layouts.

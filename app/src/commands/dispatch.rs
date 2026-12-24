@@ -25,6 +25,7 @@ use crate::canvas::window::{Change, ItemOp, WindowView, change_of, item_change};
 use crate::panels::PanelId;
 use crate::panels::inspector::layouts;
 use crate::panels::marks::model::{self as marks_model, Group};
+use crate::panels::stats::StatsOp;
 use crate::session::State;
 use crate::workspaces::{self, Entry};
 
@@ -123,6 +124,8 @@ pub enum Effect {
     /// Something the panel "Marken" does that needs the marks of the layout, the sets of the job
     /// or the assets: the shell works it out from the state of the app.
     Marks(MarksOp),
+    /// Do something in the panel "Statistik & Kosten", which is brought forward.
+    Stats(StatsOp),
     /// Something the panel "Variable Daten" does that needs the state of the app.
     Data(DataOp),
     /// Something the panel "Falzschema-Editor" does (`panels-domain.md` 4.6).
@@ -499,6 +502,8 @@ pub const IMPLEMENTED: &[&str] = &[
     "panel.marks.save_to_library",
     "panel.marks.show_in_canvas",
     "panel.marks.duplicate",
+    "panel.stats.compare",
+    "panel.stats.copy",
     "panel.marks.delete",
     "panel.marks.unpack_set",
     "panel.marks.remove_set",
@@ -715,6 +720,14 @@ fn build(id: &str, call: &Invocation, ctx: &Ctx<'_>) -> Result<Vec<Action>, Refu
         "panel.marks.save_to_library" => effect(Effect::Marks(MarksOp::SaveToLibrary)),
         "panel.marks.show_in_canvas" => effect(Effect::Marks(MarksOp::ShowInCanvas)),
         "panel.marks.duplicate" => effect(Effect::Marks(MarksOp::Duplicate)),
+        "panel.stats.compare" => {
+            doc()?;
+            effect(Effect::Stats(StatsOp::Compare))
+        }
+        "panel.stats.copy" => {
+            doc()?;
+            effect(Effect::Stats(StatsOp::Copy))
+        }
         "panel.marks.delete" => effect(Effect::Marks(MarksOp::Delete)),
         "panel.marks.unpack_set" | "panel.marks.remove_set" => {
             let set = call

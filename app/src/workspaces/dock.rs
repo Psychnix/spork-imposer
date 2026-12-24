@@ -667,7 +667,15 @@ impl TabViewer for Viewer<'_, '_> {
                 continue;
             }
             any = true;
-            if ui.button(self.env.texts.get(&panel.title_key())).clicked() {
+            // Without the separations worker the panel has nothing to show (spec 14).
+            let enabled = panel != PanelId::Separations || self.env.facts.sep_worker;
+            let button = ui
+                .add_enabled(
+                    enabled,
+                    egui::Button::new(self.env.texts.get(&panel.title_key())),
+                )
+                .on_disabled_hover_text(self.env.texts.get("cmd-why-sep-worker"));
+            if button.clicked() {
                 self.actions.push(Action::AddTo(panel, path));
                 ui.close();
             }
@@ -707,12 +715,14 @@ pub fn body(
         PanelId::Gang => panels::gang::show(ui, env, out),
         PanelId::Tiling => panels::tiling::show(ui, env, out),
         PanelId::CutPlan => panels::cut_plan::show(ui, env, out),
+        PanelId::Stats => panels::stats::show(ui, env, out),
         PanelId::Output => panels::output::show(ui, env, out),
         PanelId::OutputPreview => panels::output::preview::show(ui, env, work, out),
         PanelId::Inspector => panels::inspector::show(ui, env, out),
         PanelId::DropArea => panels::quickstart::show_start(ui, env, out),
         PanelId::Quickstart => panels::quickstart::show(ui, env, out),
         PanelId::Suggestions => panels::suggestions::show(ui, env, out),
+        PanelId::Separations => panels::separations::show(ui, env, out),
         other => placeholder(ui, env, other),
     }
 }
