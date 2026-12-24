@@ -44,8 +44,12 @@ fn on(rec: Recording) -> (Harness<'static, Shell>, Probe) {
 }
 
 fn on_doc(rec: Recording, read_only: bool) -> (Harness<'static, Shell>, Probe) {
-    let docs = [doc(1, None, false, read_only)];
-    let (mut h, probe) = rig_on_docs(rec, Lang::En, Settings::default(), &docs);
+    on_docs(rec, &[doc(1, None, false, read_only)])
+}
+
+fn on_docs(rec: Recording, docs: &[Value]) -> (Harness<'static, Shell>, Probe) {
+    let (mut h, probe) = rig_on_docs(rec, Lang::En, Settings::default(), docs);
+    h.state_mut().active = Some(DocId(1));
     let ctx = h.ctx.clone();
     h.state_mut().run(
         &ctx,
@@ -381,7 +385,10 @@ fn saving_a_profile_stores_the_settings_and_names_it_in_the_job() {
 
 /// The shell of `rec` on the panel Ausgabe, with `/export/ausgabe` as the target folder.
 fn on_export(rec: Recording) -> (Harness<'static, Shell>, Probe) {
-    let (mut h, probe) = on(rec);
+    export_on(on(rec))
+}
+
+fn export_on((mut h, probe): (Harness<'static, Shell>, Probe)) -> (Harness<'static, Shell>, Probe) {
     h.state_mut()
         .view_states
         .set_output_dir(DocId(1), Some("/export/ausgabe".into()));
@@ -766,4 +773,21 @@ fn the_conflict_question_says_that_it_counts_for_the_data_exports_too() {
         &h,
         "Data exports (JDF/XJDF, CIP3, cut data, report)"
     ));
+}
+
+#[test]
+fn all_checks_shows_the_document_whose_export_was_refused() {
+    let rec = with_issues(recording("export"), &[finding(Severity::Error)]);
+    let docs = [doc(1, None, false, false), doc(2, None, false, false)];
+    let (mut h, _probe) = export_on(on_docs(rec, &docs));
+    export(&mut h);
+    h.get_by_label("Cannot export: 1 errors");
+    // Another tab came to the front while the popover was open.
+    h.state_mut().active = Some(DocId(2));
+    h.run_steps(2);
+    assert_eq!(h.state().active, Some(DocId(2)));
+    h.get_by_role_and_label(Role::Button, "Show all checks")
+        .click_accesskit();
+    h.run_steps(4);
+    assert_eq!(h.state().active, Some(DocId(1)));
 }

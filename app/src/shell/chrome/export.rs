@@ -370,10 +370,14 @@ impl Shell {
                     crate::panels::issues::go_to(ctx, doc, store, issue, out);
                 }
             }
-            Choice::AllChecks => out.push(Out::Run(crate::commands::invocation::Invocation::with(
-                "window.panel",
-                serde_json::json!({ "panel": "issues" }),
-            ))),
+            Choice::AllChecks => {
+                // The issues panel shows the active document: the one whose export was refused.
+                out.push(Out::Activate(doc));
+                out.push(Out::Run(crate::commands::invocation::Invocation::with(
+                    "window.panel",
+                    serde_json::json!({ "panel": "issues" }),
+                )));
+            }
         }
     }
 
