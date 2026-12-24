@@ -720,6 +720,8 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     )
     .edits()
     .hidden(),
+    cmd("panel.stats.compare", Job, &[], &[Condition::Doc]).hidden(),
+    cmd("panel.stats.copy", Job, &[], &[Condition::Doc]).hidden(),
     cmd("panel.marks.unpack_set", Marks, &[], &[Condition::Layout])
         .edits()
         .hidden(),

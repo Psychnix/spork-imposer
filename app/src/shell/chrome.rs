@@ -1917,6 +1917,12 @@ impl Shell {
                 self.show_panel(ctx, PanelId::Library);
             }
             Effect::Marks(op) => self.marks_op(ctx, &op),
+            Effect::Stats(op) => {
+                if let Some(doc) = self.active {
+                    crate::panels::stats::request(ctx, doc, op);
+                    self.show_panel(ctx, PanelId::Stats);
+                }
+            }
             Effect::Data(op) => self.data_op(ctx, op),
             Effect::Fold(op) => self.fold_op(ctx, op),
             Effect::MarkFile(art) => self.pick_mark_file(ctx, art),
@@ -2440,11 +2446,15 @@ mod quickstart_panel_tests;
 #[cfg(test)]
 mod read_only_tests;
 #[cfg(test)]
+mod separations_tests;
+#[cfg(test)]
 mod settings_tests;
 #[cfg(test)]
 mod signature_plan_tests;
 #[cfg(test)]
 mod state_tests;
+#[cfg(test)]
+mod stats_panel_tests;
 #[cfg(test)]
 mod strip_panel_tests;
 #[cfg(test)]
