@@ -363,6 +363,8 @@ impl Shell {
                 }
             }
             Choice::Issue(at) => {
+                // The place is shown in the active document: the one whose export was refused.
+                out.push(Out::Activate(doc));
                 if let (Some(issue), Some(store)) = (
                     popover.issues.get(at),
                     self.connection.state().store_of(doc),

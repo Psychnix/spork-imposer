@@ -791,3 +791,17 @@ fn all_checks_shows_the_document_whose_export_was_refused() {
     h.run_steps(4);
     assert_eq!(h.state().active, Some(DocId(1)));
 }
+
+#[test]
+fn go_to_shows_the_document_whose_export_was_refused() {
+    let rec = with_issues(recording("export"), &[finding(Severity::Error)]);
+    let docs = [doc(1, None, false, false), doc(2, None, false, false)];
+    let (mut h, _probe) = export_on(on_docs(rec, &docs));
+    export(&mut h);
+    h.get_by_label("Cannot export: 1 errors");
+    h.state_mut().active = Some(DocId(2));
+    h.run_steps(2);
+    h.get_by_label("Go to").click_accesskit();
+    h.run_steps(4);
+    assert_eq!(h.state().active, Some(DocId(1)));
+}
