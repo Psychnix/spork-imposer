@@ -803,7 +803,7 @@ impl Shell {
     }
 
     /// The newest revision of `doc` that the app has heard of.
-    fn known_revision(&self, doc: DocId) -> u64 {
+    pub(super) fn known_revision(&self, doc: DocId) -> u64 {
         self.connection
             .state()
             .store_of(doc)

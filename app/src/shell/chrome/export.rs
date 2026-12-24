@@ -61,6 +61,9 @@ pub(super) struct Popover {
     pub(super) count: usize,
     /// The first of them.
     pub(super) issues: Vec<Issue>,
+    /// The newest revision the app knew when the findings were shown: a job changed since is
+    /// checked again before it is exported.
+    pub(super) revision: u64,
 }
 
 /// What the user chose in the popover.
@@ -82,6 +85,7 @@ impl Shell {
                 .cloned()
                 .collect()
         };
+        let revision = self.known_revision(doc);
         let errors = of(Severity::Error);
         if !errors.is_empty() {
             self.exports.popover = Some(Popover {
@@ -89,6 +93,7 @@ impl Shell {
                 blocked: true,
                 count: errors.len(),
                 issues: errors.into_iter().take(LISTED).collect(),
+                revision,
             });
             return;
         }
@@ -99,6 +104,7 @@ impl Shell {
                 blocked: false,
                 count: warnings.len(),
                 issues: warnings.into_iter().take(LISTED).collect(),
+                revision,
             });
             return;
         }
@@ -232,7 +238,7 @@ impl Shell {
             };
             match status {
                 TaskStatus::Done { files, .. } => {
-                    let time = chrono::Local::now().format("%H:%M").to_string();
+                    let time = jiff::Zoned::now().strftime("%H:%M").to_string();
                     self.exports.lines.insert(
                         doc,
                         ExportLine::Done {
@@ -328,8 +334,12 @@ impl Shell {
         };
         self.exports.popover = None;
         let doc = popover.doc;
+        // The job changed while the popover was open: its findings are of an older revision,
+        // so the checks run again on what would be exported.
+        let changed = self.known_revision(doc) > popover.revision;
         match choice {
             Choice::Close => {}
+            Choice::Anyway if changed => self.export_file(doc),
             Choice::Anyway => self.export_target(ctx, doc),
             Choice::AnywayAndStopChecking => {
                 let mut settings = self.connection.state().settings.clone();
@@ -337,7 +347,11 @@ impl Shell {
                 self.connection.send(spork_session::Request::SetSettings {
                     settings: Box::new(settings),
                 });
-                self.export_target(ctx, doc);
+                if changed {
+                    self.export_file(doc);
+                } else {
+                    self.export_target(ctx, doc);
+                }
             }
             Choice::Issue(at) => {
                 if let (Some(issue), Some(store)) = (

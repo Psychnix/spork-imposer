@@ -705,3 +705,33 @@ fn an_export_on_its_way_does_not_start_twice() {
         "the start was accepted"
     );
 }
+
+#[test]
+fn a_job_changed_while_the_warnings_are_open_is_checked_again() {
+    let rec = with_issues(recording("export"), &[finding(Severity::Warning)]);
+    let (mut h, probe) = on_export(rec);
+    export(&mut h);
+    h.get_by_label("The checks name 1 warnings.");
+    // The findings were shown for an older revision than the app knows now.
+    if let Some(popover) = h.state_mut().exports.popover.as_mut() {
+        assert!(popover.revision > 0, "the popover keeps its revision");
+        popover.revision = 0;
+    }
+    probe.clear();
+    h.get_by_role_and_label(Role::Button, "Export anyway")
+        .click();
+    h.run_steps(8);
+    assert!(
+        probe.requests().iter().any(|r| matches!(
+            r,
+            Request::GetSlice {
+                slice: Slice::Issues,
+                ..
+            }
+        )),
+        "the checks run again: {:?}",
+        probe.requests()
+    );
+    assert!(started(&probe).is_empty(), "nothing is written unchecked");
+    h.get_by_label("The checks name 1 warnings.");
+}
