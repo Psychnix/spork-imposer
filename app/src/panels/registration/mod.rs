@@ -48,8 +48,8 @@ struct Local {
     readings: model::Texts,
     /// The calculation whose answer is shown.
     calibration: Option<model::Calculation>,
-    /// The correction that was effective when the test sheet of a layout was exported.
-    exported: Option<(LayoutId, DuplexOffset)>,
+    /// What the test sheet of each layout exported in this session was printed with.
+    exported: Vec<(LayoutId, model::Printed)>,
     /// The export task of the test sheet.
     export_task: Option<TaskId>,
 }
@@ -74,12 +74,13 @@ pub fn exported(
     ctx: &Context,
     doc: DocId,
     layout: LayoutId,
-    offset: DuplexOffset,
+    printed: model::Printed,
     task: Option<TaskId>,
 ) {
     ctx.data_mut(|data| {
         let local = data.get_temp_mut_or_default::<Local>(local_id(doc));
-        local.exported = Some((layout, offset));
+        local.exported.retain(|(of, _)| *of != layout);
+        local.exported.push((layout, printed));
         local.export_task = task;
     });
 }
@@ -276,13 +277,17 @@ fn body(
     };
 
     // The computed correction of this layout.
+    let now = model::Printed {
+        offset,
+        sheet: cx.layout.sheet.clone(),
+    };
     let calculation = local
         .calibration
         .as_ref()
         .filter(|c| c.belongs_to(cx.layout.id, Some(press_id)));
     let answer = calculation.and_then(|c| cx.env.state.calibrations.get(&(cx.doc, c.ticket)));
     // A result for a sheet printed with another correction would be applied twice.
-    let stale = calculation.is_some_and(|c| c.stale(offset));
+    let stale = calculation.is_some_and(|c| c.stale(&now));
     let computed = answer
         .and_then(|a| a.as_ref().ok())
         .copied()
@@ -307,7 +312,8 @@ fn body(
     );
     let exported_other = local
         .exported
-        .is_some_and(|(layout, printed)| layout == cx.layout.id && printed != offset);
+        .iter()
+        .any(|(layout, printed)| *layout == cx.layout.id && *printed != now);
     if exported_other || stale {
         warning(ui, cx, "panel-registration-changed");
     }
@@ -344,7 +350,7 @@ fn body(
         });
         // The session computes against the correction in effect now, which is also the one
         // the measured sheet was printed with (see `ready`).
-        let basis = offset;
+        let basis = now.clone();
         local.calibration = Some(model::Calculation {
             layout: cx.layout.id,
             ticket,

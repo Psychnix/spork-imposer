@@ -6,7 +6,7 @@
 
 use serde_json::Value;
 use spork_geom::{DecimalStyle, Length, Unit};
-use spork_model::layout::{DuplexOffset, WorkStyle};
+use spork_model::layout::{DuplexOffset, SheetSetup, WorkStyle};
 use spork_model::{EntityPath, LayoutId, PropertyPath};
 use spork_session::{Command, DocId, Label, RegistrationPoint, RegistrationReading, Request};
 
@@ -70,6 +70,17 @@ pub const fn has_own_back(style: WorkStyle) -> bool {
     matches!(style, WorkStyle::WorkAndBack | WorkStyle::Perfecting)
 }
 
+/// What a test sheet is printed with: the correction in effect and the sheet setup it is
+/// built from (sheet size, press, work style …). The session rebuilds the sheet from both when
+/// it computes, so readings only fit while neither changed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Printed {
+    /// The correction in effect.
+    pub offset: DuplexOffset,
+    /// The sheet setup of the layout.
+    pub sheet: SheetSetup,
+}
+
 /// A calculation and what its readings were taken with.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Calculation {
@@ -79,8 +90,8 @@ pub struct Calculation {
     pub ticket: u64,
     /// The press of the layout at the time.
     pub press: Option<spork_model::AssetId>,
-    /// The correction the measured sheet was printed with.
-    pub basis: DuplexOffset,
+    /// What the measured sheet was printed with.
+    pub basis: Printed,
 }
 
 impl Calculation {
@@ -90,11 +101,11 @@ impl Calculation {
         self.layout == layout && self.press.as_ref() == press
     }
 
-    /// Whether the correction in effect is no longer the one the sheet was printed with, so
-    /// applying the result would correct twice.
+    /// Whether the correction or the sheet setup changed since, so the result no longer fits
+    /// (applying it would correct twice, or fit the readings at other places).
     #[must_use]
-    pub fn stale(&self, effective: DuplexOffset) -> bool {
-        self.basis != effective
+    pub fn stale(&self, now: &Printed) -> bool {
+        self.basis != *now
     }
 }
 
@@ -296,24 +307,35 @@ mod tests {
         let other = LayoutId(uuid::Uuid::from_u128(2));
         let a = spork_model::AssetId::new("press.a").expect("id");
         let b = spork_model::AssetId::new("press.b").expect("id");
-        let printed = DuplexOffset {
-            dx: Length::mm(0.2),
-            ..DuplexOffset::default()
+        let printed = Printed {
+            offset: DuplexOffset {
+                dx: Length::mm(0.2),
+                ..DuplexOffset::default()
+            },
+            sheet: SheetSetup::default(),
         };
         let calc = Calculation {
             layout,
             ticket: 1,
             press: Some(a.clone()),
-            basis: printed,
+            basis: printed.clone(),
         };
         assert!(calc.belongs_to(layout, Some(&a)));
         // Another press, even with the same correction, or another layout.
         assert!(!calc.belongs_to(layout, Some(&b)));
         assert!(!calc.belongs_to(other, Some(&a)));
-        assert!(!calc.stale(printed));
+        assert!(!calc.stale(&printed));
         // The correction changed after the sheet was printed (applied, edited, or a new sheet
         // exported with it).
-        assert!(calc.stale(DuplexOffset::default()));
+        let corrected = Printed {
+            offset: DuplexOffset::default(),
+            ..printed.clone()
+        };
+        assert!(calc.stale(&corrected));
+        // The sheet setup changed: the points are elsewhere on the rebuilt sheet.
+        let mut other = printed;
+        other.sheet.work_style = WorkStyle::WorkAndTurn;
+        assert!(calc.stale(&other));
     }
 
     #[test]

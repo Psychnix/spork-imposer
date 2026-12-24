@@ -372,12 +372,25 @@ fn a_sheet_printed_with_another_correction_is_measured_again() {
         .and_then(|v| v.active_layout)
         .expect("a layout");
     // The test sheet went out before the correction was changed.
-    let printed = DuplexOffset {
-        dx: Length::pt(effective.dx.to_pt() + 3.0),
-        ..effective
+    let sheet = h
+        .state()
+        .connection
+        .state()
+        .store_of(doc)
+        .and_then(frame::job_of)
+        .and_then(|(job, _)| job.layouts.iter().find(|l| l.id == layout).cloned())
+        .expect("the layout")
+        .sheet;
+    let sheet_now = sheet.clone();
+    let printed = crate::panels::registration::model::Printed {
+        offset: DuplexOffset {
+            dx: Length::pt(effective.dx.to_pt() + 3.0),
+            ..effective
+        },
+        sheet,
     };
     let ctx = h.ctx.clone();
-    crate::panels::registration::exported(&ctx, doc, layout, printed, None);
+    crate::panels::registration::exported(&ctx, doc, layout, printed.clone(), None);
     h.run_steps(4);
     for point in ['A', 'B', 'C'] {
         type_into(&mut h, &field(point, 'X'), "0.1");
@@ -387,9 +400,29 @@ fn a_sheet_printed_with_another_correction_is_measured_again() {
     assert!(calculate_disabled(&h));
     assert!(has(
         &h,
-        "Print the test sheet again with the correction in effect first."
+        "Print the test sheet again with the correction and sheet setup in effect first."
     ));
     h.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
     h.run_steps(8);
     assert!(calibrations(&probe).is_empty());
+
+    // A test sheet of another layout leaves this layout's record alone.
+    let other = spork_model::LayoutId(uuid::Uuid::from_u128(0xfeed));
+    crate::panels::registration::exported(&ctx, doc, other, printed.clone(), None);
+    h.run_steps(4);
+    assert!(calculate_disabled(&h));
+
+    // Printed with the correction in effect but another sheet setup: the points are elsewhere.
+    let mut resized = printed;
+    resized.offset = effective;
+    resized.sheet.work_style = WorkStyle::WorkAndTurn;
+    crate::panels::registration::exported(&ctx, doc, layout, resized.clone(), None);
+    h.run_steps(4);
+    assert!(calculate_disabled(&h));
+
+    // Printed with what is in effect: calculating is possible.
+    resized.sheet = sheet_now;
+    crate::panels::registration::exported(&ctx, doc, layout, resized, None);
+    h.run_steps(4);
+    assert!(!calculate_disabled(&h));
 }

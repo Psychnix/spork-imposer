@@ -56,22 +56,19 @@ impl Shell {
         layout: LayoutId,
         path: &Path,
     ) {
-        let offset = self.effective_registration(doc, layout);
+        let printed = self.printed_with(doc, layout);
         let file = with_pdf(path).to_string_lossy().into_owned();
         let spec = TaskSpec::ExportRegistrationTest { doc, layout, file };
         let ctx = ctx.clone();
         self.connection.start_task_then(spec, move |task| {
-            if let (Some(task), Some(offset)) = (task, offset) {
-                registration::exported(&ctx, doc, layout, offset, Some(task));
+            if let (Some(task), Some(printed)) = (task, printed) {
+                registration::exported(&ctx, doc, layout, printed, Some(task));
             }
         });
     }
 
-    fn effective_registration(
-        &self,
-        doc: DocId,
-        layout: LayoutId,
-    ) -> Option<spork_model::layout::DuplexOffset> {
+    /// The correction and the sheet setup the test sheet is printed with.
+    fn printed_with(&self, doc: DocId, layout: LayoutId) -> Option<model::Printed> {
         let state = self.connection.state();
         let (job, _) = crate::panels::frame::job_of(state.store_of(doc)?)?;
         let found = job.layouts.iter().find(|l| l.id == layout)?;
@@ -90,7 +87,10 @@ impl Shell {
             },
         };
         let press = press.and_then(|p| p.back_registration);
-        Some(model::effective(found.sheet.back_registration, press).1)
+        Some(model::Printed {
+            offset: model::effective(found.sheet.back_registration, press).1,
+            sheet: found.sheet.clone(),
+        })
     }
 
     /// "Berechnen": the answer goes into the state under `ticket`.
