@@ -71,7 +71,8 @@ impl Picker for Answers {
             | Purpose::MarkFile { .. }
             | Purpose::MarkPath { .. }
             | Purpose::DataFile { .. }
-            | Purpose::OpenAfterExport => None,
+            | Purpose::OpenAfterExport
+            | Purpose::RegistrationSheet(..) => None,
         };
         self.answers.push(Answered {
             purpose: ask.purpose,

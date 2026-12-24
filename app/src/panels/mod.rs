@@ -19,6 +19,7 @@ pub mod output;
 pub mod page_preview;
 pub mod pages;
 pub mod quickstart;
+pub mod registration;
 pub mod registry;
 pub mod separations;
 pub mod settings;

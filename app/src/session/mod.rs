@@ -14,6 +14,7 @@ mod store;
 mod tasks;
 
 pub use connection::{Callback, Connection};
+pub(crate) use state::PressSaved;
 pub use state::{Notice, State, SuggestionPreview, TemplateRun};
 pub use store::{Entry, KEEP, Need, SliceState, SliceStore};
 pub use tasks::{KEEP_FINISHED, Task, TaskStatus, TaskStore};

@@ -5,6 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
+use spork_model::layout::DuplexOffset;
 use spork_model::marks::FoldScheme;
 use spork_model::{Asset, AssetId, AssetKind, AssetRef};
 use spork_session::{
@@ -104,6 +105,11 @@ pub struct State {
     /// How the saves of the library editor ended, by the number the editor gave them: `true`
     /// when the session saved the asset.
     pub library_saves: BTreeMap<u64, bool>,
+    /// The answers to `calibrate_registration` by the number the panel gave the calculation:
+    /// the correction and the residual in millimetres, or the refusal.
+    pub calibrations: BTreeMap<u64, Result<(DuplexOffset, f64), RpcError>>,
+    /// Corrections saved in a press that the shell has not told about yet.
+    pub(crate) press_saves: Vec<PressSaved>,
     /// The templates of the library (`list_templates`), once a panel asked for them; a
     /// `library_changed` empties it so the next look asks again.
     pub templates: Option<Vec<TemplateInfo>>,
@@ -153,6 +159,17 @@ pub struct State {
     /// Transactions an answer calls for whose outcome the caller wants to hear of.
     pub(super) transactions: Vec<Transaction>,
     pub(super) views_requested: HashSet<DocId>,
+}
+
+/// A correction saved in a press.
+#[derive(Clone, Debug)]
+pub(crate) struct PressSaved {
+    /// The press as it was, for "Undo".
+    pub previous: Box<Asset>,
+    /// The layer it came from.
+    pub layer: LibraryLayer,
+    /// The job holds its own copy of the press.
+    pub job_copy: bool,
 }
 
 impl State {
