@@ -312,6 +312,7 @@ panel-registration-diagram = Bogen mit den Messpunkten: A oben links, B oben rec
 panel-registration-calculate = Berechnen
 panel-registration-why-three = Je Achse braucht es mindestens drei Ablesungen.
 panel-registration-why-line = Die Ablesungen einer Achse dürfen nicht alle auf einer Linie liegen (A, E, C oder B, E, D).
+panel-registration-why-reprint = Erst den Testbogen mit der geltenden Korrektur neu drucken.
 panel-registration-why-invalid = Eine Ablesung ist keine Zahl.
 panel-registration-invalid = Die Ablesungen ergeben keine gültige Korrektur.
 panel-registration-residual = Restabweichung: { $value }

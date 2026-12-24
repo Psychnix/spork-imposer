@@ -143,6 +143,8 @@ pub enum NotReady {
     TooFew,
     /// The three readings of an axis are on one line.
     Line,
+    /// The test sheet was printed with another correction than the one in effect.
+    Reprint,
 }
 
 impl NotReady {
@@ -153,6 +155,7 @@ impl NotReady {
             Self::Invalid => "panel-registration-why-invalid",
             Self::TooFew => "panel-registration-why-three",
             Self::Line => "panel-registration-why-line",
+            Self::Reprint => "panel-registration-why-reprint",
         }
     }
 }

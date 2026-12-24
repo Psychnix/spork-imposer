@@ -357,3 +357,39 @@ fn save_in_the_press_offers_undo() {
         })
     );
 }
+
+#[test]
+fn a_sheet_printed_with_another_correction_is_measured_again() {
+    let rec = duplex();
+    let effective = sheet_correction(&rec);
+    let (mut h, probe) = on_registration(rec, Lang::En);
+    let doc = h.state().active.expect("a document");
+    let layout = h
+        .state()
+        .connection
+        .state()
+        .view(doc)
+        .and_then(|v| v.active_layout)
+        .expect("a layout");
+    // The test sheet went out before the correction was changed.
+    let printed = DuplexOffset {
+        dx: Length::pt(effective.dx.to_pt() + 3.0),
+        ..effective
+    };
+    let ctx = h.ctx.clone();
+    crate::panels::registration::exported(&ctx, doc, layout, printed, None);
+    h.run_steps(4);
+    for point in ['A', 'B', 'C'] {
+        type_into(&mut h, &field(point, 'X'), "0.1");
+        type_into(&mut h, &field(point, 'Y'), "0.1");
+    }
+    // The session would compute against the correction in effect, not the printed one.
+    assert!(calculate_disabled(&h));
+    assert!(has(
+        &h,
+        "Print the test sheet again with the correction in effect first."
+    ));
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
+    h.run_steps(8);
+    assert!(calibrations(&probe).is_empty());
+}

@@ -312,6 +312,7 @@ panel-registration-diagram = Sheet with the measuring points: A top left, B top 
 panel-registration-calculate = Calculate
 panel-registration-why-three = Each axis needs at least three readings.
 panel-registration-why-line = The readings of an axis must not all lie on one line (A, E, C or B, E, D).
+panel-registration-why-reprint = Print the test sheet again with the correction in effect first.
 panel-registration-why-invalid = A reading is not a number.
 panel-registration-invalid = The readings do not give a valid correction.
 panel-registration-residual = Residual: { $value }

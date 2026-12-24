@@ -317,7 +317,13 @@ fn body(
     if readings(ui, cx, local) {
         local.calibration = None;
     }
-    let ready = model::ready(&local.readings, cx.style);
+    // The session computes against the correction in effect now; readings from a sheet printed
+    // with another one would give a wrong result.
+    let ready = if exported_other {
+        Err(model::NotReady::Reprint)
+    } else {
+        model::ready(&local.readings, cx.style)
+    };
     let button = egui::Button::new(cx.t("panel-registration-calculate"));
     let mut response = ui.add_enabled(ready.is_ok(), button);
     if let Err(why) = ready {
@@ -336,12 +342,9 @@ fn body(
             *next += 1;
             *next
         });
-        // The readings come from the test sheet exported in this session, else from one
-        // printed with the correction in effect now.
-        let basis = local
-            .exported
-            .filter(|(layout, _)| *layout == cx.layout.id)
-            .map_or(offset, |(_, printed)| printed);
+        // The session computes against the correction in effect now, which is also the one
+        // the measured sheet was printed with (see `ready`).
+        let basis = offset;
         local.calibration = Some(model::Calculation {
             layout: cx.layout.id,
             ticket,
