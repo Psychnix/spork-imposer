@@ -16,7 +16,6 @@ use spork_session::{DocId, Response, RpcError, SliceData, TaskId};
 use super::{Kind, Out, Shell};
 use crate::design::Tokens;
 use crate::design::tokens::{radius, space};
-use crate::panels::frame;
 use crate::panels::output::model::ExportLine;
 use crate::session::TaskStatus;
 use crate::shell::files::Prompt;
@@ -124,15 +123,34 @@ impl Shell {
         }
     }
 
-    /// The export goes to `dir`. A job that asks about files that exist has its file list of
-    /// `dir` looked at first.
+    /// The export goes to `dir`. The job is read fresh first: the cached slice may be gone or
+    /// older, and a job that asks about files that exist must not write without asking.
     pub(super) fn export_to(&mut self, doc: DocId, dir: String) {
-        let asks = self
-            .connection
-            .state()
-            .store_of(doc)
-            .and_then(frame::job_of)
-            .is_some_and(|(job, _)| job.output.on_conflict == FileConflict::Ask);
+        self.ask_export_job(doc, dir);
+    }
+
+    /// The job of an export is in: a job that asks about files that exist has the file list of
+    /// `dir` looked at first.
+    pub(super) fn export_job_known(
+        &mut self,
+        doc: DocId,
+        dir: String,
+        result: Result<Response, RpcError>,
+    ) {
+        let asks = match result {
+            Ok(Response::Slice {
+                data: SliceData::Job { job },
+                ..
+            }) => job.output.on_conflict == FileConflict::Ask,
+            Ok(_) => true,
+            Err(error) => {
+                self.connection.state_mut().report(error);
+                return;
+            }
+        };
+        if self.connection.state().document(doc).is_none() {
+            return;
+        }
         if asks {
             self.ask_output_files(doc, dir);
         } else {

@@ -46,6 +46,8 @@ enum Tag {
     Close { doc: DocId },
     /// The findings of the checks, asked for before an export.
     Checks { doc: DocId },
+    /// The job, read fresh before an export to see whether it asks about files that exist.
+    ExportJob { doc: DocId, dir: String },
     /// The file list of the folder of an export, asked for to see which files exist.
     OutputFiles { doc: DocId, dir: String },
     /// The session refused the export of `doc` (the refusal is reported).
@@ -875,6 +877,23 @@ impl Shell {
     }
 
     /// Asks the session which files of the export of `doc` exist in `dir`.
+    pub(super) fn ask_export_job(&mut self, doc: DocId, dir: String) {
+        let tx = self.files.tx.clone();
+        self.connection.request(
+            Request::GetSlice {
+                doc,
+                slice: Slice::Job,
+            },
+            move |_, result| {
+                let _ = tx.send(Done {
+                    tag: Tag::ExportJob { doc, dir },
+                    result,
+                });
+            },
+        );
+    }
+
+    /// Asks the session for the file list of `dir`, answered as [`Tag::OutputFiles`].
     pub(super) fn ask_output_files(&mut self, doc: DocId, dir: String) {
         let tx = self.files.tx.clone();
         let tag_dir = dir.clone();
@@ -1128,6 +1147,7 @@ impl Shell {
             }
             (Tag::Close { doc }, result) => self.on_closed(ctx, doc, result),
             (Tag::Checks { doc }, result) => self.export_checked(ctx, doc, result),
+            (Tag::ExportJob { doc, dir }, result) => self.export_job_known(doc, dir, result),
             (Tag::OutputFiles { doc, dir }, result) => self.export_files_known(doc, dir, result),
             (
                 Tag::ExportStarted {

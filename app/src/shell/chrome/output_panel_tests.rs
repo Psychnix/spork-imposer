@@ -607,6 +607,18 @@ fn files_that_exist_are_asked_about_and_numbered() {
     }
     let (mut h, probe) = on_export(rec);
     export(&mut h);
+    // The job is read fresh for the decision, not taken from a slice that may be gone.
+    assert!(
+        probe.requests().iter().any(|r| matches!(
+            r,
+            Request::GetSlice {
+                slice: Slice::Job,
+                ..
+            }
+        )),
+        "{:?}",
+        probe.requests()
+    );
     h.get_by_label("Files exist already");
     assert!(started(&probe).is_empty(), "the question comes first");
     h.get_by_role_and_label(Role::Button, "Number").click();
