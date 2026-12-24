@@ -70,6 +70,34 @@ pub const fn has_own_back(style: WorkStyle) -> bool {
     matches!(style, WorkStyle::WorkAndBack | WorkStyle::Perfecting)
 }
 
+/// A calculation and what its readings were taken with.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Calculation {
+    /// The layout.
+    pub layout: LayoutId,
+    /// The number the answer is kept under.
+    pub ticket: u64,
+    /// The press of the layout at the time.
+    pub press: Option<spork_model::AssetId>,
+    /// The correction the measured sheet was printed with.
+    pub basis: DuplexOffset,
+}
+
+impl Calculation {
+    /// Whether the readings were taken for this layout on this press.
+    #[must_use]
+    pub fn belongs_to(&self, layout: LayoutId, press: Option<&spork_model::AssetId>) -> bool {
+        self.layout == layout && self.press.as_ref() == press
+    }
+
+    /// Whether the correction in effect is no longer the one the sheet was printed with, so
+    /// applying the result would correct twice.
+    #[must_use]
+    pub fn stale(&self, effective: DuplexOffset) -> bool {
+        self.basis != effective
+    }
+}
+
 /// A field that does not read as a length.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Unreadable;
@@ -257,6 +285,32 @@ mod tests {
         assert_eq!(read[0].x, Some(Length::mm(0.4)));
         assert_eq!(read[0].y, None);
         assert_eq!(read[1].y, Some(Length::mm(-0.3)));
+    }
+
+    #[test]
+    fn a_result_holds_for_its_press_and_its_correction_only() {
+        let layout = LayoutId(uuid::Uuid::from_u128(1));
+        let other = LayoutId(uuid::Uuid::from_u128(2));
+        let a = spork_model::AssetId::new("press.a").expect("id");
+        let b = spork_model::AssetId::new("press.b").expect("id");
+        let printed = DuplexOffset {
+            dx: Length::mm(0.2),
+            ..DuplexOffset::default()
+        };
+        let calc = Calculation {
+            layout,
+            ticket: 1,
+            press: Some(a.clone()),
+            basis: printed,
+        };
+        assert!(calc.belongs_to(layout, Some(&a)));
+        // Another press, even with the same correction, or another layout.
+        assert!(!calc.belongs_to(layout, Some(&b)));
+        assert!(!calc.belongs_to(other, Some(&a)));
+        assert!(!calc.stale(printed));
+        // The correction changed after the sheet was printed (applied, edited, or a new sheet
+        // exported with it).
+        assert!(calc.stale(DuplexOffset::default()));
     }
 
     #[test]

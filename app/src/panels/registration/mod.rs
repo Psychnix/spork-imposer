@@ -46,8 +46,8 @@ pub enum RegistrationOp {
 struct Local {
     /// The texts of the readings.
     readings: model::Texts,
-    /// The layout and ticket of the calculation whose answer is shown.
-    calibration: Option<(LayoutId, u64)>,
+    /// The calculation whose answer is shown.
+    calibration: Option<model::Calculation>,
     /// The correction that was effective when the test sheet of a layout was exported.
     exported: Option<(LayoutId, DuplexOffset)>,
     /// The export task of the test sheet.
@@ -276,14 +276,13 @@ fn body(
     };
 
     // The computed correction of this layout.
-    let answer = local
+    let calculation = local
         .calibration
-        .filter(|(layout, _)| *layout == cx.layout.id)
-        .and_then(|(_, ticket)| cx.env.state.calibrations.get(&(cx.doc, ticket)));
-    // A result computed before the correction in effect changed would be applied twice.
-    let stale = local
-        .exported
-        .is_some_and(|(layout, printed)| layout == cx.layout.id && printed != offset);
+        .as_ref()
+        .filter(|c| c.belongs_to(cx.layout.id, Some(press_id)));
+    let answer = calculation.and_then(|c| cx.env.state.calibrations.get(&(cx.doc, c.ticket)));
+    // A result for a sheet printed with another correction would be applied twice.
+    let stale = calculation.is_some_and(|c| c.stale(offset));
     let computed = answer
         .and_then(|a| a.as_ref().ok())
         .copied()
@@ -306,10 +305,10 @@ fn body(
         cx.env.t.text_secondary,
         cx.t("panel-registration-instructions"),
     );
-    if let Some((layout, printed)) = local.exported
-        && layout == cx.layout.id
-        && printed != offset
-    {
+    let exported_other = local
+        .exported
+        .is_some_and(|(layout, printed)| layout == cx.layout.id && printed != offset);
+    if exported_other || stale {
         warning(ui, cx, "panel-registration-changed");
     }
 
@@ -337,15 +336,18 @@ fn body(
             *next += 1;
             *next
         });
-        local.calibration = Some((cx.layout.id, ticket));
-        // Readings are taken from a sheet printed with the correction in effect now, unless a
-        // test sheet was exported in this session.
-        if local
+        // The readings come from the test sheet exported in this session, else from one
+        // printed with the correction in effect now.
+        let basis = local
             .exported
-            .is_none_or(|(layout, _)| layout != cx.layout.id)
-        {
-            local.exported = Some((cx.layout.id, offset));
-        }
+            .filter(|(layout, _)| *layout == cx.layout.id)
+            .map_or(offset, |(_, printed)| printed);
+        local.calibration = Some(model::Calculation {
+            layout: cx.layout.id,
+            ticket,
+            press: Some(press_id.clone()),
+            basis,
+        });
         out.push(Out::Calibrate {
             doc: cx.doc,
             layout: cx.layout.id,
