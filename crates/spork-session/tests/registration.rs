@@ -410,3 +410,22 @@ fn the_calibrated_correction_cancels_the_press_error() {
         "{second:?} {offset:?}"
     );
 }
+
+#[test]
+fn the_output_files_are_named_with_the_time_of_the_next_export() {
+    use std::sync::atomic::{AtomicI64, Ordering};
+    let day = 86_400;
+    let now = Arc::new(AtomicI64::new(0));
+    let mut t = duplex();
+    t.job.output.file_name = Template::parse("{job.name}-{date:%Y-%m-%d}.pdf").unwrap();
+    let (s, doc) = session(&t);
+    let clock = Arc::clone(&now);
+    let mut s = s.with_context(move || RenderContext {
+        now: clock.load(Ordering::SeqCst),
+        ..RenderContext::default()
+    });
+    // A day after the job was opened, the list names the files an export writes today.
+    now.store(day, Ordering::SeqCst);
+    let files = output_files(&mut s, doc, None);
+    assert_eq!(files[0].name, "karten-1970-01-02.pdf");
+}
