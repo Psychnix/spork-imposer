@@ -433,6 +433,104 @@ pub fn marks_focused(ctx: &Context) -> bool {
         .is_some_and(|seen| now.saturating_sub(seen) <= 1)
 }
 
+/// The job of a document with the revision it was read at.
+#[must_use]
+pub fn job_of(store: &SliceStore) -> Option<(&spork_model::Job, u64)> {
+    let entry = store.get(&Slice::Job)?;
+    match entry.data.as_ref()? {
+        SliceData::Job { job } => Some((job, entry.valid_at)),
+        _ => None,
+    }
+}
+
+/// The findings of a document; none before they are read.
+#[must_use]
+pub fn issues_of(store: &SliceStore) -> &[spork_model::Issue] {
+    match store.get(&Slice::Issues).and_then(|e| e.data.as_ref()) {
+        Some(SliceData::Issues { issues, .. }) => issues,
+        _ => &[],
+    }
+}
+
+/// The sheets of every layout in output order (the slice `imposed` without a layout).
+#[must_use]
+pub fn sheets_of(store: &SliceStore) -> Option<&[spork_session::SheetSummary]> {
+    match store.get(&Slice::Imposed { layout: None })?.data.as_ref()? {
+        SliceData::Imposed { sheets } => Some(sheets),
+        _ => None,
+    }
+}
+
+/// The errors of the engine about the plan of `layout`: at the layout, one of its sheets or one
+/// of its fields.
+#[must_use]
+pub fn layout_errors(
+    issues: &[spork_model::Issue],
+    layout: spork_model::LayoutId,
+) -> Vec<&spork_model::Issue> {
+    issues
+        .iter()
+        .filter(|i| i.severity == spork_model::Severity::Error)
+        .filter(|i| match &i.location {
+            IssueLoc::Layout { id } | IssueLoc::Sheet { layout: id, .. } => *id == layout,
+            IssueLoc::Field { path } => path.target == EntityPath::Layout { id: layout },
+            _ => false,
+        })
+        .collect()
+}
+
+/// A secondary line in the middle of the panel.
+pub fn note(ui: &mut Ui, env: &Env<'_>, key: &str) {
+    ui.add_space(crate::design::tokens::space::S3);
+    ui.vertical_centered(|ui| {
+        ui.colored_label(env.t.text_secondary, env.texts.get(key));
+    });
+}
+
+/// A field for a length that is written when it loses the focus (Enter, Tab or a click
+/// elsewhere); Escape drops the text. The text being typed lives under `id` across frames.
+/// Returns the new value once it is committed and differs from `value`; text that cannot be read
+/// goes back to `value`.
+pub fn length_edit(
+    ui: &mut Ui,
+    id: Id,
+    name: &str,
+    value: Length,
+    unit: Unit,
+    style: DecimalStyle,
+) -> Option<Length> {
+    use crate::inspector::fields::number::{self, NumberKind};
+    let kind = NumberKind::Length(unit);
+    let shown = number::text_of(kind, number::Value::Length(value), style);
+    let mut text: String = ui
+        .data(|d| d.get_temp::<String>(id))
+        .unwrap_or_else(|| shown.clone());
+    let response = ui
+        .add(
+            egui::TextEdit::singleline(&mut text)
+                .id(id.with("edit"))
+                .desired_width(80.0),
+        )
+        .on_hover_text(name);
+    response.widget_info(|| egui::WidgetInfo::text_edit(true, shown.clone(), text.clone(), name));
+    if response.changed() {
+        ui.data_mut(|d| d.insert_temp(id, text.clone()));
+    }
+    if !response.lost_focus() {
+        return None;
+    }
+    ui.data_mut(|d| d.remove::<String>(id));
+    if ui.input(|i| i.key_pressed(egui::Key::Escape)) || text == shown {
+        return None;
+    }
+    match number::parse(kind, &text, style) {
+        Ok(number::Value::Length(next)) if (next.to_pt() - value.to_pt()).abs() > 1e-9 => {
+            Some(next)
+        }
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

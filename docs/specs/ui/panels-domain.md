@@ -60,6 +60,7 @@ Diese Anfragen gehören zu `commands.md` 14 und tragen die Nummern `PD…`. PD1 
 | PD11 (erledigt in M10a) | Einstellung `open_after_export` (Programmpfad oder leer) | „Nach Export öffnen mit“ (11.3) | – |
 | PD12 | `ExportSettings` um CIP3 PPF, Schnittdaten CSV, Schnittplan-PDF und XJDF-Paket erweitern; `spork impose` schreibt sie mit | alle Dateien aus einem Auftragsstand (U9) | Modell, CLI |
 | PD13 | Ausgabelage mit freiem Winkel (I06) | Ausgabelage (11.3) | Modell, Komposition |
+| PD14 | Zeile, Spalte, Bezeichnung und Größe jeder Kachel im Ausschnitt (`SheetSummary` oder `sheet`); heute nur intern in der Engine (Backlog E18) | Übersicht der Kacheln mit „A1“ und Größe (9.3) | Engine, Session |
 
 ## 2. Marken-Liste und Marken-Editor
 ### 2.1 Zweck
@@ -606,6 +607,7 @@ Poster in Kacheln mit Überlappung und Klebekante teilen (C20).
   - Bezeichnungen `labels`;
   - Ausrichtmarken `align_marks`.
 - **Übersicht:** Raster der Kacheln mit Bezeichnung (A1 …) und Größe, dazu die Gesamtzahl.
+  - Bis PD14 zeigt die Übersicht die Kacheln in Ausgabereihenfolge mit Nummer („Kachel 3 von 12“) und einen Hinweis; Bezeichnung und Größe fehlen.
 
 ### 9.4 Aktionen
 - Jedes Feld sendet `set_property` auf seinen Pfad (Standardtext).

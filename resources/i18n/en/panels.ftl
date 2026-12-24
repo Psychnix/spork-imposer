@@ -923,3 +923,107 @@ panel-creep-range-row = { $part }, signature { $n }, sheet { $sheet }: outside {
 panel-creep-calibrate-title = Calibrate
 panel-creep-measured = Measured offset of the innermost leaf
 panel-creep-calibrate = Compute factor
+
+## Gang run (panels-domain.md 8)
+panel-gang-loading = Loading the gang run …
+panel-gang-no-gang = The active layout is not a gang run.
+panel-gang-new-layout = New gang run
+panel-gang-empty = No items yet. Add an item for a product or create a product.
+panel-gang-col-product = Product
+panel-gang-col-quantity = Quantity
+panel-gang-col-rotate = Rotate
+panel-gang-col-priority = Priority
+panel-gang-col-produced = Printed
+panel-gang-col-overrun = Overrun
+panel-gang-col-state = State
+panel-gang-state-done = fulfilled
+panel-gang-state-left-out = left out
+panel-gang-size-from-pages = size from the pages
+panel-gang-row = { $product }, { $size }: quantity { $quantity }, printed { $produced }, overrun { $overrun }, { $state }
+panel-gang-quantity-field = Quantity { $product }
+panel-gang-rotate-field = Rotation allowed { $product }
+panel-gang-add-item = Add item
+panel-gang-add-product = Create product
+panel-gang-no-free-product = Every product has an item already.
+panel-gang-new-name = Name
+panel-gang-new-width = Width
+panel-gang-new-height = Height
+panel-gang-new-quantity = Quantity
+panel-gang-new-create = Create
+panel-gang-new-cancel = Cancel
+panel-gang-new-error = Please give a name, width, height and a whole quantity above 0 (no point or comma).
+panel-gang-strategy = Goal
+panel-gang-strategy-sheets = Fewest sheets
+panel-gang-strategy-waste = Least waste
+panel-gang-guillotine = Guillotine cuts only
+panel-gang-blocks = Block arrangement
+panel-gang-spacing = Spacing
+panel-gang-max-forms = At most forms
+panel-gang-unlimited = unlimited
+panel-gang-form-cost = Cost per form
+panel-gang-form-cost-unit = sheets
+panel-gang-result = Result
+panel-gang-form = Form { $n }: run { $copies }, { $run } press sheets with spoilage
+panel-gang-total = Total: { $sheets } press sheets
+panel-gang-lower-bound = At least { $sheets } sheets with these patterns
+
+## Tiling (panels-domain.md 9)
+panel-tiling-loading = Loading the tiles …
+panel-tiling-no-tiling = The active layout does not split an image into tiles.
+panel-tiling-new-layout = New tiling layout
+panel-tiling-overlap = Overlap
+panel-tiling-glue = Glue edge
+panel-tiling-glue-none = none
+panel-tiling-glue-top = top
+panel-tiling-glue-bottom = bottom
+panel-tiling-glue-left = left
+panel-tiling-glue-right = right
+panel-tiling-order = Order
+panel-tiling-order-rows = by rows
+panel-tiling-order-cols = by columns
+panel-tiling-size = Tile size
+panel-tiling-size-equal = equal
+panel-tiling-size-smaller-edges = smaller edge tiles
+panel-tiling-labels = Print labels
+panel-tiling-align-marks = Alignment marks
+panel-tiling-overview = Overview of the tiles
+panel-tiling-total = { $count ->
+    [one] 1 tile
+   *[other] { $count } tiles
+}
+panel-tiling-interim = Label and size of each tile will follow; the overview shows the tiles in output order.
+panel-tiling-tile = Tile { $n } of { $count }, glue edge { $glue }
+
+## Cut plan (panels-domain.md 10)
+panel-cut-plan-loading = Loading the cut plan …
+panel-cut-plan-none = There is no cut plan for this form.
+panel-cut-plan-no-form = No form chosen
+panel-cut-plan-form = Form { $n } · sheet { $sheet }
+panel-cut-plan-form-range = Form { $n } · sheets { $first }–{ $last }
+panel-cut-plan-search = Find form
+panel-cut-plan-picture = { $count ->
+    [one] Cut picture with 1 cut
+   *[other] Cut picture with { $count } cuts
+}, cut { $current } marked
+panel-cut-plan-col-number = No.
+panel-cut-plan-col-direction = Direction
+panel-cut-plan-col-measure = Back gauge
+panel-cut-plan-col-turn = Turn
+panel-cut-plan-col-waste = Waste
+panel-cut-plan-vertical = vertical
+panel-cut-plan-horizontal = horizontal
+panel-cut-plan-turn = turn the stack by 90°
+panel-cut-plan-waste = waste
+panel-cut-plan-row = Cut { $n }, { $direction }, { $measure } from the back gauge{ $turn }{ $waste }
+panel-cut-plan-footer = { $cuts ->
+    [one] 1 cut
+   *[other] { $cuts } cuts
+}, { $turns ->
+    [one] 1 turn
+   *[other] { $turns } turns
+}
+panel-cut-plan-show-in-canvas = Show in canvas
+panel-cut-plan-export-csv = Cut data CSV
+panel-cut-plan-export-dxf = Cut data DXF
+panel-cut-plan-export-svg = Cut data SVG
+panel-cut-plan-export-pdf = Cut plan PDF

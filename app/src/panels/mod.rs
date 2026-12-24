@@ -5,9 +5,11 @@
 //! show a note until then.
 
 pub mod creep;
+pub mod cut_plan;
 pub mod fold_3d;
 pub mod fold_editor;
 pub mod frame;
+pub mod gang;
 pub mod history;
 pub mod inspector;
 pub mod issues;
@@ -24,6 +26,7 @@ pub mod sources;
 pub mod structure;
 pub mod suggestions;
 pub mod tasks;
+pub mod tiling;
 pub mod variable_data;
 
 pub use registry::{ALL, PanelId, Zone};
