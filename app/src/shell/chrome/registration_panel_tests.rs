@@ -227,7 +227,7 @@ fn apply_to_layout() {
     assert!(
         sent.iter().any(|r| matches!(
             r,
-            Request::BeginTx { label: Some(label), .. }
+            Request::BeginTx { label: Some(label), if_revision: Some(_), .. }
                 if *label == spork_session::Label::new("history-apply-registration")
         )),
         "{sent:?}"
@@ -279,12 +279,14 @@ fn simplex_hint() {
     let hint = "The correction only affects sheets with a back of their own.";
     let (h, _) = on_registration(recording("cards-step-repeat"), Lang::En);
     assert!(!has(&h, hint));
-    // The recording prints work and back: made one-sided here.
-    let rec = with_layout("cards-step-repeat", |layout| {
-        layout.sheet.work_style = WorkStyle::Simplex;
-    });
-    let (h, _) = on_registration(rec, Lang::En);
-    assert!(has(&h, hint));
+    // The recording prints work and back: made one-sided, and turned, here.
+    for style in [WorkStyle::Simplex, WorkStyle::WorkAndTurn] {
+        let rec = with_layout("cards-step-repeat", |layout| {
+            layout.sheet.work_style = style;
+        });
+        let (h, _) = on_registration(rec, Lang::En);
+        assert!(has(&h, hint), "{style:?}");
+    }
 }
 
 #[test]

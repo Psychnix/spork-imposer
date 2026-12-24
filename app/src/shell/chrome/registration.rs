@@ -75,15 +75,20 @@ impl Shell {
         let state = self.connection.state();
         let (job, _) = crate::panels::frame::job_of(state.store_of(doc)?)?;
         let found = job.layouts.iter().find(|l| l.id == layout)?;
-        let press = found.sheet.press.as_ref().and_then(|id| {
-            job.overrides.presses.get(id).or_else(|| {
-                let reference = AssetRef::new(spork_model::AssetKind::Press, id.clone());
-                match state.asset(&reference)?? {
-                    (Asset::Press(press), _) => Some(press),
-                    _ => None,
+        let press = match found.sheet.press.as_ref() {
+            None => None,
+            Some(id) => match job.overrides.presses.get(id) {
+                Some(press) => Some(press),
+                None => {
+                    let reference = AssetRef::new(spork_model::AssetKind::Press, id.clone());
+                    // While the press is on its way the correction is not known.
+                    match state.asset(&reference)? {
+                        Some((Asset::Press(press), _)) => Some(press),
+                        _ => None,
+                    }
                 }
-            })
-        });
+            },
+        };
         let press = press.and_then(|p| p.back_registration);
         Some(model::effective(found.sheet.back_registration, press).1)
     }
@@ -96,7 +101,10 @@ impl Shell {
         readings: Vec<RegistrationReading>,
         ticket: u64,
     ) {
-        self.connection.state_mut().calibrations.clear();
+        self.connection
+            .state_mut()
+            .calibrations
+            .retain(|(of, _), _| *of != doc);
         self.connection.request(
             Request::CalibrateRegistration {
                 doc,
@@ -109,7 +117,7 @@ impl Shell {
                     Ok(_) => return,
                     Err(error) => Err(error),
                 };
-                state.calibrations.insert(ticket, answer);
+                state.calibrations.insert((doc, ticket), answer);
             },
         );
     }

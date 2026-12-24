@@ -267,7 +267,7 @@ fn body(
     if !model::has_own_back(cx.layout.sheet.work_style) {
         ui.colored_label(cx.env.t.warning, cx.t("panel-registration-simplex"));
     }
-    advanced(ui, cx, offset, out);
+    advanced(ui, cx, out);
 
     let Some(press_id) = cx.layout.sheet.press.as_ref() else {
         ui.add_space(space::S3);
@@ -279,8 +279,15 @@ fn body(
     let answer = local
         .calibration
         .filter(|(layout, _)| *layout == cx.layout.id)
-        .and_then(|(_, ticket)| cx.env.state.calibrations.get(&ticket));
-    let computed = answer.and_then(|a| a.as_ref().ok()).copied();
+        .and_then(|(_, ticket)| cx.env.state.calibrations.get(&(cx.doc, ticket)));
+    // A result computed before the correction in effect changed would be applied twice.
+    let stale = local
+        .exported
+        .is_some_and(|(layout, printed)| layout == cx.layout.id && printed != offset);
+    let computed = answer
+        .and_then(|a| a.as_ref().ok())
+        .copied()
+        .filter(|_| !stale);
 
     // Step 2: the test sheet.
     heading(ui, cx, "panel-registration-step-test");
@@ -325,8 +332,20 @@ fn body(
         out.push(Out::Run(Invocation::new("panel.registration.calibrate")));
     }
     if op == Some(RegistrationOp::Calibrate) && ready.is_ok() {
-        let ticket = ui.ctx().cumulative_pass_nr();
+        let ticket = ui.ctx().data_mut(|d| {
+            let next = d.get_temp_mut_or_default::<u64>(Id::unique("registration-ticket"));
+            *next += 1;
+            *next
+        });
         local.calibration = Some((cx.layout.id, ticket));
+        // Readings are taken from a sheet printed with the correction in effect now, unless a
+        // test sheet was exported in this session.
+        if local
+            .exported
+            .is_none_or(|(layout, _)| layout != cx.layout.id)
+        {
+            local.exported = Some((cx.layout.id, offset));
+        }
         out.push(Out::Calibrate {
             doc: cx.doc,
             layout: cx.layout.id,
@@ -354,11 +373,15 @@ fn body(
     {
         out.push(Out::Run(Invocation::new("panel.registration.save_press")));
     }
-    if in_library.is_some_and(|(_, layer)| layer == LibraryLayer::Builtin) {
+    if in_library.is_some_and(|(_, layer)| layer != LibraryLayer::User) {
         ui.colored_label(
             cx.env.t.text_secondary,
             cx.t("panel-registration-user-copy"),
         );
+    }
+    let job_copy = cx.job.overrides.presses.contains_key(press_id);
+    if job_copy && in_library.is_some() {
+        ui.colored_label(cx.env.t.text_secondary, cx.t("panel-registration-job-copy"));
     }
     match (op, computed) {
         (Some(RegistrationOp::ApplyLayout), Some((offset, _))) if writable => {
@@ -377,7 +400,7 @@ fn body(
                     asset: Box::new(Asset::Press(next)),
                     previous: Box::new(Asset::Press(press.clone())),
                     layer,
-                    job_copy: cx.job.overrides.presses.contains_key(press_id),
+                    job_copy,
                 });
             }
         }
@@ -400,8 +423,10 @@ fn values_grid(ui: &mut Ui, cx: &Cx<'_>, salt: &str, offset: DuplexOffset) {
 }
 
 /// The six values of the sheet setup, editable, and "Remove".
-fn advanced(ui: &mut Ui, cx: &Cx<'_>, shown: DuplexOffset, out: &mut Vec<Out>) {
+fn advanced(ui: &mut Ui, cx: &Cx<'_>, out: &mut Vec<Out>) {
     let own = cx.layout.sheet.back_registration;
+    // Empty fields: the press applies. The first input starts from no correction.
+    let shown = own.unwrap_or_default();
     let writable = frame::writable(cx.env);
     CollapsingHeader::new(cx.t("panel-registration-advanced"))
         .id_salt(("registration-advanced", cx.doc.0))
@@ -416,7 +441,7 @@ fn advanced(ui: &mut Ui, cx: &Cx<'_>, shown: DuplexOffset, out: &mut Vec<Out>) {
                     ..Row::default()
                 };
                 let salt = ("registration-field", cx.doc.0, cx.layout.id, key.to_owned());
-                let event = NumberField::new(salt, kind, Some(value))
+                let event = NumberField::new(salt, kind, own.map(|_| value))
                     .read_only(!writable)
                     .show(ui, &fields, &row)?;
                 match event {

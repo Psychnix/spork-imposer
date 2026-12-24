@@ -107,7 +107,7 @@ pub struct State {
     pub library_saves: BTreeMap<u64, bool>,
     /// The answers to `calibrate_registration` by the number the panel gave the calculation:
     /// the correction and the residual in millimetres, or the refusal.
-    pub calibrations: BTreeMap<u64, Result<(DuplexOffset, f64), RpcError>>,
+    pub calibrations: BTreeMap<(DocId, u64), Result<(DuplexOffset, f64), RpcError>>,
     /// Corrections saved in a press that the shell has not told about yet.
     pub(crate) press_saves: Vec<PressSaved>,
     /// The templates of the library (`list_templates`), once a panel asked for them; a
