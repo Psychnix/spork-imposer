@@ -245,5 +245,16 @@ fn the_figures_are_copied_by_button_command_and_keyboard() {
         .focus();
     h.run_steps(3);
     h.event(Event::Copy);
-    assert_eq!(copied(&mut h), Some(text), "Ctrl+C copies");
+    assert_eq!(copied(&mut h), Some(text.clone()), "Ctrl+C copies");
+
+    // Backends that send Ctrl+C as a key: the shortcut `edit.copy` leaves it to the panel. The
+    // event goes into the next frame's input, so `copied` sees the frame that copies.
+    h.input_mut().events.push(Event::Key {
+        key: egui::Key::C,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::COMMAND,
+    });
+    assert_eq!(copied(&mut h), Some(text), "Ctrl+C as a key copies");
 }

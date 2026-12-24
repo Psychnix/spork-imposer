@@ -19,7 +19,7 @@ use super::suggestions::model::{self as planning, Inputs, Seen, Watch};
 use crate::commands::invocation::Invocation;
 use crate::design::tokens::space;
 use crate::session::SliceStore;
-use crate::shell::chrome::{Env, Out};
+use crate::shell::chrome::{Env, Out, claim_key};
 
 /// The actions of the commands `panel.stats.*`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -257,6 +257,10 @@ fn body(
                 .is_some_and(|r| r.layer_id == ui.layer_id() && area.contains(r.rect.center()))
     });
     let now = ctx.input(|i| i.time);
+    if focused {
+        // The shortcut `edit.copy` would take the key first.
+        claim_key(&ctx, Key::C);
+    }
     if focused && take_copy_keys(&ctx) {
         requests.copy = Some(now);
     }
