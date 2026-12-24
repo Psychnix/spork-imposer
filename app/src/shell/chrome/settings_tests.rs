@@ -53,6 +53,8 @@ struct Tap {
     hold_job: Arc<AtomicBool>,
     /// When set, the slice of the job is answered with this revision and job.
     job: Arc<Mutex<Option<(u64, spork_model::Job)>>>,
+    /// When set, `calibrate_registration` is answered with this correction and residual.
+    calibration: Arc<Mutex<Option<(spork_model::layout::DuplexOffset, f64)>>>,
     /// When set, a task `suggest` is started and finishes at once with this result.
     suggest: Arc<Mutex<Option<serde_json::Value>>>,
     /// The document the session lists once `new` was asked for.
@@ -76,6 +78,7 @@ pub(super) struct Probe {
     held_assets: Arc<Mutex<Vec<(RequestId, AssetRef)>>>,
     hold_job: Arc<AtomicBool>,
     job: Arc<Mutex<Option<(u64, spork_model::Job)>>>,
+    calibration: Arc<Mutex<Option<(spork_model::layout::DuplexOffset, f64)>>>,
     suggest: Arc<Mutex<Option<serde_json::Value>>>,
     fresh: Arc<Mutex<Option<spork_session::DocumentInfo>>>,
     files: Arc<Mutex<VecDeque<Result<Response, spork_session::RpcError>>>>,
@@ -94,6 +97,18 @@ impl Probe {
     pub(super) fn list_after_new(&self, document: &serde_json::Value) {
         *self.fresh.lock().unwrap_or_else(PoisonError::into_inner) =
             Some(serde_json::from_value(document.clone()).expect("a document"));
+    }
+
+    /// From now on `calibrate_registration` is answered with this correction and residual.
+    pub(super) fn answer_calibration_with(
+        &self,
+        offset: spork_model::layout::DuplexOffset,
+        residual: f64,
+    ) {
+        *self
+            .calibration
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some((offset, residual));
     }
 
     /// From now on every task `suggest` is started and finishes at once with this result.
@@ -303,12 +318,14 @@ impl Tap {
         let held_assets = Arc::new(Mutex::new(Vec::new()));
         let hold_job = Arc::new(AtomicBool::new(false));
         let job = Arc::new(Mutex::new(None));
+        let calibration = Arc::new(Mutex::new(None));
         let suggest = Arc::new(Mutex::new(None));
         let fresh = Arc::new(Mutex::new(None));
         let made = Arc::new(AtomicBool::new(false));
         let files = Arc::new(Mutex::new(VecDeque::new()));
         let probe = Probe {
             files: Arc::clone(&files),
+            calibration: Arc::clone(&calibration),
             suggest: Arc::clone(&suggest),
             fresh: Arc::clone(&fresh),
             stale: Arc::clone(&stale),
@@ -348,6 +365,7 @@ impl Tap {
             held_assets,
             hold_job,
             job,
+            calibration,
             suggest,
             fresh,
             made,
@@ -400,6 +418,19 @@ impl SessionClient for Tap {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .push((id, reference.clone()));
+            return id;
+        }
+        if let Request::CalibrateRegistration { .. } = &request
+            && let Some((offset, residual)) = *self
+                .calibration
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+        {
+            let id = self.id();
+            self.push(Message::Response {
+                id,
+                result: Ok(Response::Registration { offset, residual }),
+            });
             return id;
         }
         if matches!(

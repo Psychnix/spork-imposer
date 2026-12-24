@@ -31,6 +31,8 @@ pub enum Purpose {
     Open,
     /// The file a document is saved to.
     SaveAs(DocId),
+    /// The PDF the registration test sheet of a layout is written to.
+    RegistrationSheet(DocId, spork_model::LayoutId),
     /// The folder an export is written to.
     Export(DocId),
     /// The target folder of the output of a document, kept in its workspace state.
@@ -68,6 +70,8 @@ pub enum Kind {
     OpenJob,
     /// Choose a job file to write.
     SaveJob,
+    /// Choose a PDF file to write.
+    SavePdf,
     /// Choose a folder.
     Folder,
     /// Choose a PDF or an image to read.
@@ -182,6 +186,9 @@ fn start(ask: Ask) -> Pending {
     if matches!(ask.kind, Kind::OpenJob | Kind::SaveJob) {
         dialog = dialog.add_filter("Spork Imposer", &["spork"]);
     }
+    if ask.kind == Kind::SavePdf {
+        dialog = dialog.add_filter("PDF", &["pdf"]);
+    }
     if ask.kind == Kind::Source {
         dialog = dialog.add_filter(
             "PDF, JPEG, PNG, TIFF",
@@ -207,7 +214,7 @@ fn start(ask: Ask) -> Pending {
         | Kind::MarkPdf
         | Kind::DataFile
         | Kind::Program => Box::pin(dialog.pick_file()),
-        Kind::SaveJob => Box::pin(dialog.save_file()),
+        Kind::SaveJob | Kind::SavePdf => Box::pin(dialog.save_file()),
         Kind::Folder => Box::pin(dialog.pick_folder()),
     };
     Box::pin(async move { picked.await.map(|file| file.path().to_path_buf()) })

@@ -723,6 +723,7 @@ pub fn body(
         PanelId::Quickstart => panels::quickstart::show(ui, env, out),
         PanelId::Suggestions => panels::suggestions::show(ui, env, out),
         PanelId::Separations => panels::separations::show(ui, env, out),
+        PanelId::Registration => panels::registration::show(ui, env, out),
         other => placeholder(ui, env, other),
     }
 }

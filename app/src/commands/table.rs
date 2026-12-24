@@ -722,6 +722,35 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     .hidden(),
     cmd("panel.stats.compare", Job, &[], &[Condition::Doc]).hidden(),
     cmd("panel.stats.copy", Job, &[], &[Condition::Doc]).hidden(),
+    cmd(
+        "panel.registration.export_test",
+        Sheet,
+        &[],
+        &[Condition::Layout],
+    )
+    .hidden(),
+    cmd(
+        "panel.registration.calibrate",
+        Sheet,
+        &[],
+        &[Condition::Layout],
+    )
+    .hidden(),
+    cmd(
+        "panel.registration.apply_layout",
+        Sheet,
+        &[],
+        &[Condition::Layout],
+    )
+    .edits()
+    .hidden(),
+    cmd(
+        "panel.registration.save_press",
+        Sheet,
+        &[],
+        &[Condition::Layout],
+    )
+    .hidden(),
     cmd("panel.marks.unpack_set", Marks, &[], &[Condition::Layout])
         .edits()
         .hidden(),

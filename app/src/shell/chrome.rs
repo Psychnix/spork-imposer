@@ -74,6 +74,37 @@ pub enum Out {
         /// The number the panel gave the step.
         ticket: u64,
     },
+    /// Ask the system dialog for the file of the registration test sheet of a layout.
+    PickRegistrationSheet {
+        /// Document.
+        doc: DocId,
+        /// Layout.
+        layout: spork_model::LayoutId,
+    },
+    /// Compute the correction from the readings (`calibrate_registration`); the answer goes into
+    /// the state under `ticket`.
+    Calibrate {
+        /// Document.
+        doc: DocId,
+        /// Layout.
+        layout: spork_model::LayoutId,
+        /// What was read.
+        readings: Vec<spork_session::RegistrationReading>,
+        /// The number of the calculation.
+        ticket: u64,
+    },
+    /// Save the computed correction in the press (`save_asset` into the user library); a toast
+    /// offers to undo it.
+    SaveRegistrationPress {
+        /// The press with the new correction.
+        asset: Box<spork_model::Asset>,
+        /// The press as it was.
+        previous: Box<spork_model::Asset>,
+        /// The layer it came from.
+        layer: spork_session::LibraryLayer,
+        /// The job holds its own copy of the press, which stays as it is.
+        job_copy: bool,
+    },
     /// Change what an option of a tool holds in the window of the active document.
     Window(canvas::Edit),
     /// Change the canvas window of the active document as a `view.*` command would (a panel
@@ -403,6 +434,9 @@ fn waits_for_answer(item: &Out) -> bool {
             | Out::Request(_)
             | Out::Tracked(_)
             | Out::Chain(_)
+            | Out::PickRegistrationSheet { .. }
+            | Out::Calibrate { .. }
+            | Out::SaveRegistrationPress { .. }
             | Out::Step { .. }
             | Out::Library(_)
             | Out::Template(_)
@@ -1299,6 +1333,7 @@ impl Shell {
     /// Failed requests become toasts (`commands.md` 1).
     fn follow_notices(&mut self) {
         let notices: Vec<Notice> = self.connection.state_mut().notices.drain(..).collect();
+        self.follow_press_saves();
         for notice in notices {
             match notice {
                 Notice::Error(error) => {
@@ -1448,6 +1483,21 @@ impl Shell {
             }
             Out::Tracked(tracked) => self.send_tracked(*tracked),
             Out::Chain(requests) => self.send_chain(requests),
+            Out::PickRegistrationSheet { doc, layout } => {
+                self.pick_registration_sheet(ctx, doc, layout);
+            }
+            Out::Calibrate {
+                doc,
+                layout,
+                readings,
+                ticket,
+            } => self.calibrate(doc, layout, readings, ticket),
+            Out::SaveRegistrationPress {
+                asset,
+                previous,
+                layer,
+                job_copy,
+            } => self.save_registration_press(asset, previous, layer, job_copy),
             Out::Step {
                 doc,
                 requests,
@@ -1923,6 +1973,12 @@ impl Shell {
                     self.show_panel(ctx, PanelId::Stats);
                 }
             }
+            Effect::Registration(op) => {
+                if let Some(doc) = self.active {
+                    crate::panels::registration::request(ctx, doc, op);
+                    self.show_panel(ctx, PanelId::Registration);
+                }
+            }
             Effect::Data(op) => self.data_op(ctx, op),
             Effect::Fold(op) => self.fold_op(ctx, op),
             Effect::MarkFile(art) => self.pick_mark_file(ctx, art),
@@ -2392,6 +2448,7 @@ mod library;
 mod marks;
 mod new_layout;
 mod other_windows;
+mod registration;
 mod suggestions;
 mod templates;
 pub use other_windows::Plan;
@@ -2445,6 +2502,8 @@ mod preview_panel_tests;
 mod quickstart_panel_tests;
 #[cfg(test)]
 mod read_only_tests;
+#[cfg(test)]
+mod registration_panel_tests;
 #[cfg(test)]
 mod separations_tests;
 #[cfg(test)]

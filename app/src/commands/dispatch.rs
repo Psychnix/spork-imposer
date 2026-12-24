@@ -25,6 +25,7 @@ use crate::canvas::window::{Change, ItemOp, WindowView, change_of, item_change};
 use crate::panels::PanelId;
 use crate::panels::inspector::layouts;
 use crate::panels::marks::model::{self as marks_model, Group};
+use crate::panels::registration::RegistrationOp;
 use crate::panels::stats::StatsOp;
 use crate::session::State;
 use crate::workspaces::{self, Entry};
@@ -126,6 +127,8 @@ pub enum Effect {
     Marks(MarksOp),
     /// Do something in the panel "Statistik & Kosten", which is brought forward.
     Stats(StatsOp),
+    /// An action of the panel "Passerkorrektur".
+    Registration(RegistrationOp),
     /// Something the panel "Variable Daten" does that needs the state of the app.
     Data(DataOp),
     /// Something the panel "Falzschema-Editor" does (`panels-domain.md` 4.6).
@@ -412,6 +415,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "view.mode.output_preview",
     "view.mode.separations",
     "view.mode.3d",
+    "sheet.duplex_registration",
     "view.overlay.thumbnails",
     "view.overlay.folios",
     "view.overlay.bleed",
@@ -504,6 +508,10 @@ pub const IMPLEMENTED: &[&str] = &[
     "panel.marks.duplicate",
     "panel.stats.compare",
     "panel.stats.copy",
+    "panel.registration.export_test",
+    "panel.registration.calibrate",
+    "panel.registration.apply_layout",
+    "panel.registration.save_press",
     "panel.marks.delete",
     "panel.marks.unpack_set",
     "panel.marks.remove_set",
@@ -689,6 +697,7 @@ fn build(id: &str, call: &Invocation, ctx: &Ctx<'_>) -> Result<Vec<Action>, Refu
             ])
         }
         "view.mode.3d" => effect(Effect::Panel(PanelId::Fold3d)),
+        "sheet.duplex_registration" => effect(Effect::Panel(PanelId::Registration)),
         _ if id.starts_with("marks.add.") => {
             let kind = &id["marks.add.".len()..];
             let layout = ctx
@@ -732,6 +741,14 @@ fn build(id: &str, call: &Invocation, ctx: &Ctx<'_>) -> Result<Vec<Action>, Refu
             doc()?;
             effect(Effect::Stats(StatsOp::Copy))
         }
+        "panel.registration.export_test" => {
+            effect(Effect::Registration(RegistrationOp::ExportTest))
+        }
+        "panel.registration.calibrate" => effect(Effect::Registration(RegistrationOp::Calibrate)),
+        "panel.registration.apply_layout" => {
+            effect(Effect::Registration(RegistrationOp::ApplyLayout))
+        }
+        "panel.registration.save_press" => effect(Effect::Registration(RegistrationOp::SavePress)),
         "panel.marks.delete" => effect(Effect::Marks(MarksOp::Delete)),
         "panel.marks.unpack_set" | "panel.marks.remove_set" => {
             let set = call
@@ -1578,6 +1595,10 @@ mod tests {
         }
         // Key 7 opens the panel of the 3D fold preview instead of changing the canvas.
         assert_eq!(effect("view.mode.3d"), Effect::Panel(PanelId::Fold3d));
+        assert_eq!(
+            effect("sheet.duplex_registration"),
+            Effect::Panel(PanelId::Registration)
+        );
     }
 
     #[test]

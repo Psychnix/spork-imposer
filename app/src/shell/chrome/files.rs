@@ -236,7 +236,7 @@ impl Shell {
 
     /// The folder a dialog starts in: the one of the file of the document, else the one of the
     /// file opened last.
-    fn start_dir(&self, doc: Option<DocId>) -> Option<PathBuf> {
+    pub(super) fn start_dir(&self, doc: Option<DocId>) -> Option<PathBuf> {
         let state = self.connection.state();
         let own = doc
             .and_then(|d| state.documents.iter().find(|i| i.doc == d))
@@ -245,7 +245,7 @@ impl Shell {
         Path::new(&from).parent().map(Path::to_path_buf)
     }
 
-    fn ask_dialog(&mut self, ctx: &Context, ask: Ask) {
+    pub(super) fn ask_dialog(&mut self, ctx: &Context, ask: Ask) {
         if self.files.picker.busy() {
             return;
         }
@@ -330,7 +330,7 @@ impl Shell {
         self.files.prompt_fresh = true;
     }
 
-    fn busy_with_files(&self) -> bool {
+    pub(super) fn busy_with_files(&self) -> bool {
         self.files.flow.is_some() || self.files.modal()
     }
 
@@ -985,6 +985,12 @@ impl Shell {
                     self.send_save_as(doc, &path);
                 }
             }
+            (Purpose::RegistrationSheet(doc, layout), Some(path)) => {
+                // The document may have been closed while the dialog was open.
+                if self.tab_order.contains(&doc) {
+                    self.export_registration_sheet(ctx, doc, layout, &path);
+                }
+            }
             (Purpose::Export(doc), Some(dir)) => {
                 // The document may have been closed while the dialog was open.
                 if self.tab_order.contains(&doc) {
@@ -1027,6 +1033,7 @@ impl Shell {
                 }
             }
             (Purpose::MarkPath { .. }, None) => self.files.mark_path = None,
+            (Purpose::RegistrationSheet(..), None) => {}
             (Purpose::OpenAfterExport, Some(path)) => {
                 let mut settings = self.connection.state().settings.clone();
                 settings.open_after_export = Some(path.to_string_lossy().into_owned());
