@@ -90,6 +90,8 @@ pub struct Toast {
     pub text: String,
     /// The button, if any.
     pub action: Option<Action>,
+    /// A second button after the first (a finished export: "In Ordner zeigen" and "Öffnen").
+    pub second: Option<Action>,
     /// Seconds left; `None` for a toast that stays.
     remaining: Option<f32>,
 }
@@ -125,6 +127,13 @@ impl Toasts {
         self.push_for(kind, text, action, LIFETIME)
     }
 
+    /// Gives the toast `id` a second button after its first one.
+    pub fn add_second(&mut self, id: u64, action: Action) {
+        if let Some(toast) = self.items.iter_mut().find(|t| t.id == id) {
+            toast.second = Some(action);
+        }
+    }
+
     /// Adds a toast that stays `seconds` when its kind goes by itself (the "Undo" of a deleted
     /// workspace stays ten).
     pub fn push_for(
@@ -145,6 +154,7 @@ impl Toasts {
             kind,
             text,
             action,
+            second: None,
             remaining: kind.expires().then_some(seconds),
         });
         while self.items.len() > MAX_SHOWN {
@@ -258,16 +268,18 @@ impl Toasts {
                                 }
                             });
                         });
-                        if let Some(action) = &toast.action {
+                        if toast.action.is_some() {
                             ui.horizontal(|ui| {
                                 ui.add_space(size::XL + space::S2);
-                                let button = ui.button(&action.label);
-                                if button.clicked() {
-                                    chosen = Some(action.then.clone());
-                                    closed = Some(toast.id);
-                                }
-                                if button.has_focus() {
-                                    paused = Some(toast.id);
+                                for action in toast.action.iter().chain(&toast.second) {
+                                    let button = ui.button(&action.label);
+                                    if button.clicked() {
+                                        chosen = Some(action.then.clone());
+                                        closed = Some(toast.id);
+                                    }
+                                    if button.has_focus() {
+                                        paused = Some(toast.id);
+                                    }
                                 }
                             });
                         }

@@ -247,11 +247,26 @@ ui-file-changed-title = Die Datei hat sich geändert
 ui-file-changed-text = „{ $name }“ wurde seit dem Öffnen von einem anderen Programm geändert.
 ui-file-changed-save-as = Speichern unter …
 ui-file-changed-overwrite = Überschreiben
+ui-file-conflict-title = Dateien gibt es schon
+ui-file-conflict-text = Im Zielordner gibt es schon { $count } Dateien dieses Exports:
+ui-file-conflict-more = und { $count } weitere
+ui-file-conflict-overwrite = Überschreiben
+ui-file-conflict-number = Nummerieren
+ui-file-conflict-exports = Datenexporte (JDF/XJDF, CIP3, Schnittdaten, Bericht) werden genauso behandelt; ihre Dateien stehen nicht in der Liste.
+ui-export-blocked = Export nicht möglich: { $count } Fehler
+ui-export-warnings = Die Prüfungen nennen { $count } Warnungen.
+ui-export-anyway = Trotzdem exportieren
+ui-export-stop-checking = Nicht mehr vor dem Export prüfen
+ui-export-all-checks = Alle Prüfungen zeigen
+ui-export-close = Schließen
+ui-export-written = { $count } Dateien geschrieben
+ui-export-reveal = In Ordner zeigen
+ui-export-open = Öffnen
+ui-export-cancelled = Export abgebrochen
 ui-file-migrated = „{ $name }“ wurde aus Formatversion { $version } umgestellt. Gespeichert wird im aktuellen Format.
 ui-file-open-issues = „{ $name }“ wurde geöffnet. Die Strukturprüfung nennt { $count } Meldungen.
 ui-file-save-issues = Gespeichert. Die Prüfungen nennen noch { $count } offene Meldungen.
 ui-file-export-changed = Der Auftrag hat sich während der Prüfung geändert. Exportiere noch einmal.
-ui-file-export-errors = Export gestoppt: Die Prüfungen nennen { $count } Fehler. Behebe sie zuerst.
 
 # Dateidialoge für Marken
 ui-file-dialog-mark-image = Bild für die Marke wählen

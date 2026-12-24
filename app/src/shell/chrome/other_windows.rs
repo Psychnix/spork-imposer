@@ -248,6 +248,7 @@ impl Shell {
                 flags: self.view_states.flags(doc),
                 parameters: self.view_states.parameters(doc),
                 output_dir: self.view_states.output_dir(doc),
+                export_line: doc.and_then(|d| self.exports.lines.get(&d)),
                 last_step: doc.and_then(|d| self.last_steps.get(&d)),
             };
             if self.native.on && self.native.focus.as_ref() == Some(key) {
@@ -351,6 +352,7 @@ impl Shell {
                 flags: self.view_states.flags(Some(doc)),
                 parameters: self.view_states.parameters(Some(doc)),
                 output_dir: self.view_states.output_dir(Some(doc)),
+                export_line: self.exports.lines.get(&doc),
                 last_step: self.last_steps.get(&doc),
             };
             if self.native.on && self.native.focus.as_ref() == Some(&key) {

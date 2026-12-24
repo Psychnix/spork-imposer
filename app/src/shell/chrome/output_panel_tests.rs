@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Tests of the panels "Ausgabe" and "Ausgabevorschau" in the shell
-//! (`docs/specs/ui/panels-domain.md` 11.6, tests 1–3 and 8–10).
+//! (`docs/specs/ui/panels-domain.md` 11.8, tests 1 to 10; test 11 is in `tests/end_to_end.rs`).
 
+use egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
@@ -43,8 +44,12 @@ fn on(rec: Recording) -> (Harness<'static, Shell>, Probe) {
 }
 
 fn on_doc(rec: Recording, read_only: bool) -> (Harness<'static, Shell>, Probe) {
-    let docs = [doc(1, None, false, read_only)];
-    let (mut h, probe) = rig_on_docs(rec, Lang::En, Settings::default(), &docs);
+    on_docs(rec, &[doc(1, None, false, read_only)])
+}
+
+fn on_docs(rec: Recording, docs: &[Value]) -> (Harness<'static, Shell>, Probe) {
+    let (mut h, probe) = rig_on_docs(rec, Lang::En, Settings::default(), docs);
+    h.state_mut().active = Some(DocId(1));
     let ctx = h.ctx.clone();
     h.state_mut().run(
         &ctx,
@@ -98,8 +103,7 @@ fn choosing_a_profile_applies_it_as_one_step() {
     let (mut h, probe) = on(rec);
     h.get_by_label("Preset").click();
     h.run_steps(4);
-    h.get_by_role_and_label(egui::accesskit::Role::Button, "PDF/X-4")
-        .click();
+    h.get_by_role_and_label(Role::Button, "PDF/X-4").click();
     h.run_steps(12);
     let begun = probe.requests().into_iter().any(|r| {
         matches!(&r, Request::BeginTx { label: Some(l), .. }
@@ -218,8 +222,14 @@ fn a_read_only_job_shows_the_fields_without_changing_them() {
     h.run_steps(6);
     assert!(sent(&probe, "/output/marks_layer").is_empty());
     // The folder belongs to the app: a read-only job can still be exported into one.
-    let choose = h.get_by_role_and_label(egui::accesskit::Role::Button, "Choose…");
+    let choose = h.get_by_role_and_label(Role::Button, "Choose…");
     assert!(!choose.accesskit_node().is_disabled());
+    // `file.export` stays available (11.8 Nr. 9): the tool bar and the panel both offer it.
+    let buttons: Vec<bool> = h
+        .query_all_by_role_and_label(Role::Button, "Export")
+        .map(|b| b.accesskit_node().is_disabled())
+        .collect();
+    assert_eq!(buttons, [false, false], "both export buttons can be used");
 }
 
 #[test]
@@ -353,14 +363,12 @@ fn saving_a_profile_stores_the_settings_and_names_it_in_the_job() {
     h.run_steps(4);
     h.get_by_label("Save as preset …").click();
     h.run_steps(4);
-    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Name")
-        .click();
+    h.get_by_role_and_label(Role::TextInput, "Name").click();
     h.run_steps(2);
-    h.get_by_role_and_label(egui::accesskit::Role::TextInput, "Name")
+    h.get_by_role_and_label(Role::TextInput, "Name")
         .type_text("Hausprofil");
     h.run_steps(2);
-    h.get_by_role_and_label(egui::accesskit::Role::Button, "Save")
-        .click();
+    h.get_by_role_and_label(Role::Button, "Save").click();
     h.run_steps(12);
     let saved = probe
         .requests()
@@ -371,4 +379,429 @@ fn saving_a_profile_stores_the_settings_and_names_it_in_the_job() {
         sent(&probe, "/output/profile"),
         [json!("user.output.hausprofil")]
     );
+}
+
+// --- the export flow (11.4, tests 4 to 7) ---------------------------------------------------
+
+/// The shell of `rec` on the panel Ausgabe, with `/export/ausgabe` as the target folder.
+fn on_export(rec: Recording) -> (Harness<'static, Shell>, Probe) {
+    export_on(on(rec))
+}
+
+fn export_on((mut h, probe): (Harness<'static, Shell>, Probe)) -> (Harness<'static, Shell>, Probe) {
+    h.state_mut()
+        .view_states
+        .set_output_dir(DocId(1), Some("/export/ausgabe".into()));
+    h.run_steps(4);
+    probe.clear();
+    (h, probe)
+}
+
+/// The exports `start_task` asked for.
+fn started(probe: &Probe) -> Vec<TaskSpec> {
+    probe
+        .requests()
+        .into_iter()
+        .filter_map(|r| match r {
+            Request::StartTask { task } if matches!(*task, TaskSpec::Export { .. }) => Some(*task),
+            _ => None,
+        })
+        .collect()
+}
+
+fn export(h: &mut Harness<'static, Shell>) {
+    let ctx = h.ctx.clone();
+    h.state_mut().run(&ctx, &Invocation::new("file.export"));
+    h.run_steps(8);
+}
+
+/// `rec` with its findings replaced by `issues`.
+fn with_issues(mut rec: Recording, issues: &[spork_model::Issue]) -> Recording {
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::Issues { issues: found, .. },
+            ..
+        }) = &mut exchange.result
+        {
+            *found = issues.to_vec();
+        }
+    }
+    rec
+}
+
+fn finding(severity: Severity) -> spork_model::Issue {
+    let mut issue = spork_model::Issue::new(
+        spork_model::IssueCode::SourceMissing,
+        spork_model::IssueLoc::Job,
+    );
+    issue.severity = severity;
+    issue
+}
+
+#[test]
+fn export_blocked_by_errors() {
+    let rec = with_issues(recording("export"), &vec![finding(Severity::Error); 7]);
+    let (mut h, probe) = on_export(rec);
+    export(&mut h);
+    h.get_by_label("Cannot export: 7 errors");
+    assert_eq!(
+        h.query_all_by_label("Go to").count(),
+        export::LISTED,
+        "the first five findings, each with its place"
+    );
+    h.get_by_label("and 2 more");
+    assert!(
+        h.query_by_label("Export anyway").is_none(),
+        "no way around errors"
+    );
+    h.get_by_role_and_label(Role::Button, "Show all checks");
+    assert!(started(&probe).is_empty(), "nothing is written");
+}
+
+#[test]
+fn export_with_warnings() {
+    let rec = with_issues(recording("export"), &[finding(Severity::Warning)]);
+    let (mut h, probe) = on_export(rec);
+    export(&mut h);
+    h.get_by_label("The checks name 1 warnings.");
+    assert!(started(&probe).is_empty(), "the warnings ask first");
+    h.get_by_role_and_label(Role::Button, "Export anyway")
+        .click();
+    h.run_steps(8);
+    assert_eq!(started(&probe).len(), 1, "{:?}", probe.requests());
+    assert!(
+        h.query_by_label("Export anyway").is_none(),
+        "the popover is gone"
+    );
+}
+
+#[test]
+fn warnings_do_not_ask_when_the_check_before_the_export_is_off() {
+    let rec = with_issues(recording("export"), &[finding(Severity::Warning)]);
+    let (mut h, probe) = on_export(rec);
+    h.state_mut()
+        .connection
+        .state_mut()
+        .settings
+        .check_before_export = false;
+    export(&mut h);
+    assert!(h.query_by_label("Export anyway").is_none());
+    assert_eq!(started(&probe).len(), 1);
+}
+
+#[test]
+fn export_flow() {
+    let (mut h, probe) = on_export(recording("export"));
+    export(&mut h);
+    assert_eq!(
+        started(&probe),
+        [TaskSpec::Export {
+            doc: DocId(1),
+            profile: None,
+            dir: Some("/export/ausgabe".into()),
+            on_conflict: None,
+        }],
+        "the job's own settings go to the target folder"
+    );
+    h.run_steps(8);
+    assert!(
+        label_contains(&h, "Last export: revision 1, "),
+        "the line names the revision of the export"
+    );
+    assert!(label_contains(&h, ", 1 files"));
+    let toast = h
+        .state()
+        .toasts()
+        .items()
+        .iter()
+        .find(|t| t.text == "1 files written")
+        .cloned()
+        .expect("the toast names the number of files");
+    assert_eq!(toast.action.map(|a| a.label), Some("Show in folder".into()));
+    assert_eq!(toast.second.map(|a| a.label), Some("Open".into()));
+    assert_eq!(
+        h.state().exports.announced.get(&DocId(1)),
+        Some(&2),
+        "the start and the end, once each"
+    );
+    h.run_steps(8);
+    assert_eq!(h.state().exports.announced.get(&DocId(1)), Some(&2));
+    // Only this toast tells the end, not the general one of the tasks as well.
+    assert!(
+        !h.state()
+            .toasts()
+            .items()
+            .iter()
+            .any(|t| t.text.starts_with("Export: "))
+    );
+}
+
+#[test]
+fn the_line_says_when_the_job_changed_after_the_export() {
+    let (mut h, _probe) = on_export(recording("export"));
+    h.state_mut().exports.lines.insert(
+        DocId(1),
+        crate::panels::output::model::ExportLine::Done {
+            revision: 0,
+            time: "14:05".into(),
+            files: 12,
+        },
+    );
+    h.run_steps(4);
+    h.get_by_label("Last export: revision 0, 14:05, 12 files");
+    h.get_by_label("· job changed since");
+}
+
+#[test]
+fn cancel_export() {
+    let (mut h, probe) = on_export(recording("export"));
+    let spec = TaskSpec::Export {
+        doc: DocId(1),
+        profile: None,
+        dir: Some("/export/ausgabe".into()),
+        on_conflict: None,
+    };
+    h.state_mut()
+        .connection
+        .state_mut()
+        .tasks
+        .started(TaskId(40), spec);
+    h.state_mut().export_started(DocId(1), TaskId(40), 1);
+    h.run_steps(4);
+    h.get_by_label("Exporting revision 1 …");
+    h.get_by_role_and_label(Role::Button, "Cancel")
+        .click_accesskit();
+    h.run_steps(4);
+    assert!(
+        probe.requests().iter().any(|r| matches!(
+            r,
+            Request::CancelTask { task } if *task == TaskId(40)
+        )),
+        "{:?}",
+        probe.requests()
+    );
+    h.state_mut()
+        .connection
+        .state_mut()
+        .tasks
+        .finished(TaskId(40), spork_session::TaskOutcome::Cancelled);
+    h.run_steps(4);
+    assert!(
+        h.state()
+            .toasts()
+            .items()
+            .iter()
+            .any(|t| t.text == "Export cancelled")
+    );
+    assert!(!h.state().exports.lines.contains_key(&DocId(1)));
+}
+
+#[test]
+fn files_that_exist_are_asked_about_and_numbered() {
+    let mut rec = with_job(recording("export"), |job| {
+        job.output.on_conflict = spork_model::output::FileConflict::Ask;
+    });
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::OutputFiles { files },
+            ..
+        }) = &mut exchange.result
+        {
+            for file in files {
+                file.exists = true;
+            }
+        }
+    }
+    let (mut h, probe) = on_export(rec);
+    export(&mut h);
+    // The job is read fresh for the decision, not taken from a slice that may be gone.
+    assert!(
+        probe.requests().iter().any(|r| matches!(
+            r,
+            Request::GetSlice {
+                slice: Slice::Job,
+                ..
+            }
+        )),
+        "{:?}",
+        probe.requests()
+    );
+    h.get_by_label("Files exist already");
+    assert!(
+        !label_contains(&h, "Data exports (JDF/XJDF"),
+        "without data exports there is nothing more to say"
+    );
+    assert!(started(&probe).is_empty(), "the question comes first");
+    h.get_by_role_and_label(Role::Button, "Number").click();
+    h.run_steps(8);
+    assert_eq!(
+        started(&probe),
+        [TaskSpec::Export {
+            doc: DocId(1),
+            profile: None,
+            dir: Some("/export/ausgabe".into()),
+            on_conflict: Some(spork_model::output::FileConflict::Number),
+        }]
+    );
+}
+
+#[test]
+fn asking_without_files_that_exist_writes_as_numbering_would() {
+    let rec = with_job(recording("export"), |job| {
+        job.output.on_conflict = spork_model::output::FileConflict::Ask;
+    });
+    let (mut h, probe) = on_export(rec);
+    export(&mut h);
+    assert!(h.query_by_label("Files exist already").is_none());
+    assert_eq!(
+        started(&probe),
+        [TaskSpec::Export {
+            doc: DocId(1),
+            profile: None,
+            dir: Some("/export/ausgabe".into()),
+            on_conflict: Some(spork_model::output::FileConflict::Number),
+        }]
+    );
+}
+
+#[test]
+fn a_failed_export_is_a_toast_and_a_line_with_details() {
+    let (mut h, _probe) = on_export(recording("export"));
+    let spec = TaskSpec::Export {
+        doc: DocId(1),
+        profile: None,
+        dir: Some("/export/ausgabe".into()),
+        on_conflict: None,
+    };
+    let tasks = &mut h.state_mut().connection.state_mut().tasks;
+    tasks.started(TaskId(41), spec);
+    h.state_mut().export_started(DocId(1), TaskId(41), 1);
+    h.run_steps(2);
+    h.state_mut().connection.state_mut().tasks.finished(
+        TaskId(41),
+        spork_session::TaskOutcome::Failed {
+            error: spork_session::RpcError {
+                code: "io".into(),
+                message: "disk full".into(),
+                holder: None,
+            },
+        },
+    );
+    h.run_steps(4);
+    let errors: Vec<String> = h
+        .state()
+        .toasts()
+        .items()
+        .iter()
+        .filter(|t| t.kind == Kind::Error)
+        .map(|t| t.text.clone())
+        .collect();
+    assert_eq!(errors.len(), 1, "one toast, {errors:?}");
+    h.get_by_label("Export failed");
+    h.get_by_label_contains("Details");
+    assert_eq!(h.state().exports.announced.get(&DocId(1)), Some(&2));
+}
+
+#[test]
+fn an_export_on_its_way_does_not_start_twice() {
+    let (mut h, probe) = on_export(recording("export"));
+    h.state_mut()
+        .start_export(DocId(1), "/export/ausgabe".into(), None);
+    h.state_mut()
+        .start_export(DocId(1), "/export/ausgabe".into(), None);
+    h.run_steps(8);
+    assert_eq!(started(&probe).len(), 1, "{:?}", probe.requests());
+    assert!(
+        h.state().exports.starting.is_empty(),
+        "the start was accepted"
+    );
+}
+
+#[test]
+fn a_job_changed_while_the_warnings_are_open_is_checked_again() {
+    let rec = with_issues(recording("export"), &[finding(Severity::Warning)]);
+    let (mut h, probe) = on_export(rec);
+    export(&mut h);
+    h.get_by_label("The checks name 1 warnings.");
+    // The findings were shown for an older revision than the app knows now.
+    if let Some(popover) = h.state_mut().exports.popover.as_mut() {
+        assert!(popover.revision > 0, "the popover keeps its revision");
+        popover.revision = 0;
+    }
+    probe.clear();
+    h.get_by_role_and_label(Role::Button, "Export anyway")
+        .click();
+    h.run_steps(8);
+    assert!(
+        probe.requests().iter().any(|r| matches!(
+            r,
+            Request::GetSlice {
+                slice: Slice::Issues,
+                ..
+            }
+        )),
+        "the checks run again: {:?}",
+        probe.requests()
+    );
+    assert!(started(&probe).is_empty(), "nothing is written unchecked");
+    h.get_by_label("The checks name 1 warnings.");
+}
+
+#[test]
+fn the_conflict_question_says_that_it_counts_for_the_data_exports_too() {
+    let mut rec = with_job(recording("export"), |job| {
+        job.output.on_conflict = spork_model::output::FileConflict::Ask;
+        job.exports.report = Some(spork_model::output::FileExport {
+            file_name: spork_expr::Template::parse("{job.name}-report.pdf").unwrap(),
+        });
+    });
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::OutputFiles { files },
+            ..
+        }) = &mut exchange.result
+        {
+            for file in files {
+                file.exists = true;
+            }
+        }
+    }
+    let (mut h, _probe) = on_export(rec);
+    export(&mut h);
+    h.get_by_label("Files exist already");
+    assert!(label_contains(
+        &h,
+        "Data exports (JDF/XJDF, CIP3, cut data, report)"
+    ));
+}
+
+#[test]
+fn all_checks_shows_the_document_whose_export_was_refused() {
+    let rec = with_issues(recording("export"), &[finding(Severity::Error)]);
+    let docs = [doc(1, None, false, false), doc(2, None, false, false)];
+    let (mut h, _probe) = export_on(on_docs(rec, &docs));
+    export(&mut h);
+    h.get_by_label("Cannot export: 1 errors");
+    // Another tab came to the front while the popover was open.
+    h.state_mut().active = Some(DocId(2));
+    h.run_steps(2);
+    assert_eq!(h.state().active, Some(DocId(2)));
+    h.get_by_role_and_label(Role::Button, "Show all checks")
+        .click_accesskit();
+    h.run_steps(4);
+    assert_eq!(h.state().active, Some(DocId(1)));
+}
+
+#[test]
+fn go_to_shows_the_document_whose_export_was_refused() {
+    let rec = with_issues(recording("export"), &[finding(Severity::Error)]);
+    let docs = [doc(1, None, false, false), doc(2, None, false, false)];
+    let (mut h, _probe) = export_on(on_docs(rec, &docs));
+    export(&mut h);
+    h.get_by_label("Cannot export: 1 errors");
+    h.state_mut().active = Some(DocId(2));
+    h.run_steps(2);
+    h.get_by_label("Go to").click_accesskit();
+    h.run_steps(4);
+    assert_eq!(h.state().active, Some(DocId(1)));
 }

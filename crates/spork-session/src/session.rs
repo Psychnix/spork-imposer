@@ -1895,8 +1895,11 @@ impl Session {
             .ok_or(SessionError::NoSuchDocument(doc))?
             .plan
             .outlines();
+        // Named with a fresh time, as the next export names them (`export_job`): with `{date}`
+        // or `{time}` in the template, the files asked about are the files it writes.
+        let context = (self.context)();
         Ok(SliceData::OutputFiles {
-            files: crate::output_files(&embedded, &engine.context, &outlines, dir.map(Path::new)),
+            files: crate::output_files(&embedded, &context, &outlines, dir.map(Path::new)),
         })
     }
 

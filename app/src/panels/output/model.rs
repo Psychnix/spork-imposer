@@ -157,6 +157,59 @@ pub fn has_vdp(job: &Job) -> bool {
     job.layouts.iter().any(|l| l.variable_data)
 }
 
+/// What the export line of the panel says (`panels-domain.md` 11.4 Nr. 5 to 7).
+#[derive(Clone, Debug, PartialEq)]
+pub enum ExportLine {
+    /// An export runs on `revision`.
+    Running {
+        /// The task.
+        task: spork_session::TaskId,
+        /// The revision it exports.
+        revision: u64,
+    },
+    /// The last export wrote `files` files from `revision` at `time` (local, "14:05").
+    Done {
+        /// The revision it exported.
+        revision: u64,
+        /// When it ended.
+        time: String,
+        /// How many files it wrote.
+        files: usize,
+    },
+    /// The last export failed.
+    Failed {
+        /// Why.
+        error: spork_session::RpcError,
+    },
+}
+
+impl ExportLine {
+    /// The text of the line; `current` is the newest revision of the job. It changes only when
+    /// an export begins or ends, so the line can be a live region (11.7).
+    #[must_use]
+    pub fn text(&self, texts: &crate::texts::Texts) -> String {
+        match self {
+            Self::Running { revision, .. } => texts.fmt(
+                "panel-output-export-running",
+                &[("revision", &revision.to_string())],
+            ),
+            Self::Done {
+                revision,
+                time,
+                files,
+            } => texts.fmt(
+                "panel-output-export-last",
+                &[
+                    ("revision", &revision.to_string()),
+                    ("time", time),
+                    ("count", &files.to_string()),
+                ],
+            ),
+            Self::Failed { .. } => texts.get("panel-output-export-failed"),
+        }
+    }
+}
+
 /// The file of `files` that holds `sheet` (with `side`) of `layout`, in the order the output
 /// writes the sheets: a file starts at its first sheet and runs up (or, last sheet first,
 /// down) to the next file. Files that start on the same sheet (split per side) are told apart

@@ -611,7 +611,7 @@ fn exporting_a_job_with_a_file_writes_next_to_it() {
         [TaskSpec::Export {
             doc: DocId(1),
             profile: None,
-            dir: None,
+            dir: Some("/jobs".into()),
             on_conflict: None,
         }]
     );
@@ -658,11 +658,12 @@ fn errors_of_the_checks_stop_the_export() {
     );
     probe.clear();
     with(&mut h, "file.export", json!({"doc": 1}));
+    h.run_steps(2);
     assert!(exports(&probe).is_empty(), "nothing is written");
+    h.get_by_label_contains("Cannot export:");
     assert!(
-        toast_texts(&h).iter().any(|t| t.contains("Export stopped")),
-        "{:?}",
-        toast_texts(&h)
+        h.query_by_label("Export anyway").is_none(),
+        "errors offer no way around them"
     );
 }
 
@@ -720,7 +721,6 @@ fn the_texts_of_the_file_commands_exist_in_both_languages() {
         "ui-file-changed-overwrite",
         "ui-file-migrated",
         "ui-file-save-issues",
-        "ui-file-export-errors",
         "ui-file-take-over-warning-unknown",
         "ui-file-open-issues",
         "ui-file-export-changed",
@@ -939,11 +939,7 @@ fn the_export_asks_the_session_for_the_checks() {
     );
     h.run_steps(8);
     assert!(exports(&probe).is_empty(), "nothing is written");
-    assert!(
-        toast_texts(&h).iter().any(|t| t.contains("Export stopped")),
-        "{:?}",
-        toast_texts(&h)
-    );
+    h.get_by_label_contains("Cannot export:");
 }
 
 #[test]

@@ -11,7 +11,6 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 
 use egui::{Context, ViewportCommand, ViewportId};
-use spork_model::Severity;
 use spork_session::{
     DocId, RECENT_FILES, Request, Response, RpcError, Settings, Slice, SliceData, TaskSpec,
 };
@@ -47,6 +46,22 @@ enum Tag {
     Close { doc: DocId },
     /// The findings of the checks, asked for before an export.
     Checks { doc: DocId },
+    /// The job, read fresh before an export to see whether it asks about files that exist.
+    ExportJob { doc: DocId, dir: String },
+    /// The file list of the folder of an export, asked for to see which files exist.
+    OutputFiles {
+        doc: DocId,
+        dir: String,
+        exports: bool,
+    },
+    /// The session refused the export of `doc` (the refusal is reported).
+    ExportRefused { doc: DocId },
+    /// The session accepted the export of `doc`; it writes `revision`.
+    ExportStarted {
+        doc: DocId,
+        task: spork_session::TaskId,
+        revision: u64,
+    },
 }
 
 /// The findings of a job, asked for before an export.
@@ -300,7 +315,7 @@ impl Shell {
 
     /// Puts a question to the user. One that comes in while another is open waits for its turn,
     /// so that none is lost (several jobs dropped at once can each be in use).
-    fn open_prompt(&mut self, prompt: Prompt) {
+    pub(super) fn open_prompt(&mut self, prompt: Prompt) {
         if let Some(open) = self.files.prompt.as_ref() {
             let twice = |other: &Prompt| match (other, &prompt) {
                 (Prompt::Locked { path: a, .. }, Prompt::Locked { path: b, .. }) => a == b,
@@ -780,14 +795,19 @@ impl Shell {
     /// them, so that an edit made a moment ago is part of the answer (the findings the app holds
     /// may be old or not there yet, and the session answers in the order of the requests).
     pub(super) fn export_file(&mut self, doc: DocId) {
-        if self.busy_with_files() || self.files.checking.iter().any(|c| c.doc == doc) {
+        let exporting = self.exports.starting.contains(&doc)
+            || matches!(
+                self.exports.lines.get(&doc),
+                Some(crate::panels::output::model::ExportLine::Running { .. })
+            );
+        if exporting || self.busy_with_files() || self.files.checking.iter().any(|c| c.doc == doc) {
             return;
         }
         self.ask_checks(doc, 1);
     }
 
     /// The newest revision of `doc` that the app has heard of.
-    fn known_revision(&self, doc: DocId) -> u64 {
+    pub(super) fn known_revision(&self, doc: DocId) -> u64 {
         self.connection
             .state()
             .store_of(doc)
@@ -845,41 +865,107 @@ impl Shell {
             }
             return;
         }
-        let errors = issues
-            .iter()
-            .filter(|issue| issue.severity == Severity::Error)
-            .count();
-        if errors > 0 {
-            let count = errors.to_string();
-            let text = self
-                .texts
-                .fmt("ui-file-export-errors", &[("count", &count)]);
-            self.toasts.push(Kind::Error, text, None);
-            return;
-        }
-        let has_path = self
+        self.export_with_findings(ctx, doc, &issues);
+    }
+
+    /// A job without a file and without a target folder: the folder is asked for.
+    pub(super) fn ask_export_folder(&mut self, ctx: &Context, doc: DocId) {
+        let ask = Ask {
+            purpose: Purpose::Export(doc),
+            kind: crate::shell::files::Kind::Folder,
+            title: self.texts.get("ui-file-dialog-export-folder"),
+            dir: self.start_dir(None),
+            name: None,
+        };
+        self.ask_dialog(ctx, ask);
+    }
+
+    /// Asks the session which files of the export of `doc` exist in `dir`.
+    pub(super) fn ask_export_job(&mut self, doc: DocId, dir: String) {
+        let tx = self.files.tx.clone();
+        self.connection.request(
+            Request::GetSlice {
+                doc,
+                slice: Slice::Job,
+            },
+            move |_, result| {
+                let _ = tx.send(Done {
+                    tag: Tag::ExportJob { doc, dir },
+                    result,
+                });
+            },
+        );
+    }
+
+    /// Asks the session for the file list of `dir`, answered as [`Tag::OutputFiles`].
+    pub(super) fn ask_output_files(&mut self, doc: DocId, dir: String, exports: bool) {
+        let tx = self.files.tx.clone();
+        let tag_dir = dir.clone();
+        self.connection.request(
+            Request::GetSlice {
+                doc,
+                slice: Slice::OutputFiles { dir: Some(dir) },
+            },
+            move |_, result| {
+                let _ = tx.send(Done {
+                    tag: Tag::OutputFiles {
+                        doc,
+                        dir: tag_dir,
+                        exports,
+                    },
+                    result,
+                });
+            },
+        );
+    }
+
+    /// `start_task export` with the job's own settings (they carry its profile and what was
+    /// changed since), into `dir`. An export of `doc` that runs already is left alone.
+    pub(super) fn start_export(
+        &mut self,
+        doc: DocId,
+        dir: String,
+        on_conflict: Option<spork_model::output::FileConflict>,
+    ) {
+        let running = self
             .connection
             .state()
-            .documents
-            .iter()
-            .any(|d| d.doc == doc && d.path.is_some());
-        if has_path {
-            self.connection.start_task(TaskSpec::Export {
+            .tasks
+            .ordered()
+            .into_iter()
+            .any(|t| t.is_running() && t.doc == Some(doc) && t.kind == "export");
+        // One export per document: also while its start is on the way.
+        if running || self.exports.starting.contains(&doc) {
+            return;
+        }
+        self.exports.starting.insert(doc);
+        let tx = self.files.tx.clone();
+        self.connection.start_task_seen(
+            doc,
+            TaskSpec::Export {
                 doc,
                 profile: None,
-                dir: None,
-                on_conflict: None,
-            });
-        } else {
-            let ask = Ask {
-                purpose: Purpose::Export(doc),
-                kind: crate::shell::files::Kind::Folder,
-                title: self.texts.get("ui-file-dialog-export-folder"),
-                dir: self.start_dir(None),
-                name: None,
-            };
-            self.ask_dialog(ctx, ask);
-        }
+                dir: Some(dir),
+                on_conflict,
+            },
+            move |started| {
+                let done = match started {
+                    Some((task, revision)) => Done {
+                        tag: Tag::ExportStarted {
+                            doc,
+                            task,
+                            revision,
+                        },
+                        result: Ok(Response::TaskStarted { task }),
+                    },
+                    None => Done {
+                        tag: Tag::ExportRefused { doc },
+                        result: Ok(Response::Closed),
+                    },
+                };
+                let _ = tx.send(done);
+            },
+        );
     }
 
     // --- answers --------------------------------------------------------------------------
@@ -900,12 +986,10 @@ impl Shell {
                 }
             }
             (Purpose::Export(doc), Some(dir)) => {
-                self.connection.start_task(TaskSpec::Export {
-                    doc,
-                    profile: None,
-                    dir: Some(dir.to_string_lossy().into_owned()),
-                    on_conflict: None,
-                });
+                // The document may have been closed while the dialog was open.
+                if self.tab_order.contains(&doc) {
+                    self.export_to(doc, dir.to_string_lossy().into_owned());
+                }
             }
             (Purpose::AddSources(doc), Some(path)) => {
                 let files = vec![path.to_string_lossy().into_owned()];
@@ -1071,6 +1155,21 @@ impl Shell {
             }
             (Tag::Close { doc }, result) => self.on_closed(ctx, doc, result),
             (Tag::Checks { doc }, result) => self.export_checked(ctx, doc, result),
+            (Tag::ExportJob { doc, dir }, result) => self.export_job_known(doc, dir, result),
+            (Tag::OutputFiles { doc, dir, exports }, result) => {
+                self.export_files_known(doc, dir, exports, result);
+            }
+            (
+                Tag::ExportStarted {
+                    doc,
+                    task,
+                    revision,
+                },
+                _,
+            ) => self.export_started(doc, task, revision),
+            (Tag::ExportRefused { doc }, _) => {
+                self.exports.starting.remove(&doc);
+            }
             (Tag::Open { .. }, Ok(_)) => {}
         }
     }
@@ -1175,6 +1274,16 @@ impl Shell {
             }
             (Prompt::TakeOver { path, .. }, Reply::TakeOver) => {
                 self.open_path(&path, false, true, false);
+            }
+            (Prompt::Conflict { doc, dir, .. }, Reply::Overwrite) => {
+                if let Some(dir) = dir.filter(|_| self.tab_order.contains(&doc)) {
+                    self.start_export(doc, dir, Some(spork_model::output::FileConflict::Overwrite));
+                }
+            }
+            (Prompt::Conflict { doc, dir, .. }, Reply::Number) => {
+                if let Some(dir) = dir.filter(|_| self.tab_order.contains(&doc)) {
+                    self.start_export(doc, dir, Some(spork_model::output::FileConflict::Number));
+                }
             }
             (Prompt::Changed { doc, .. }, Reply::Overwrite) => self.send_save(doc, true),
             (Prompt::Changed { doc, .. }, Reply::SaveAs) => self.save_file_as_in_flow(ctx, doc),

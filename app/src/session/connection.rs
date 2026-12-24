@@ -172,6 +172,38 @@ impl Connection {
         )
     }
 
+    /// Starts a task of `doc`; `then` hears of the number of the task and of the newest revision
+    /// of `doc` the app had seen when the session accepted it (the revision the task works on,
+    /// `session-rpc.md` `start_task`), or `None` when the session refused (reported as well).
+    pub fn start_task_seen(
+        &mut self,
+        doc: DocId,
+        spec: TaskSpec,
+        then: impl FnOnce(Option<(TaskId, u64)>) + Send + 'static,
+    ) -> RequestId {
+        let spec_for_store = spec.clone();
+        self.request(
+            Request::StartTask {
+                task: Box::new(spec),
+            },
+            move |state, result| match result {
+                Ok(Response::TaskStarted { task }) => {
+                    let seen = state
+                        .store_of(doc)
+                        .map_or(0, super::SliceStore::highest_revision);
+                    state.task_started(task, &spec_for_store);
+                    state.tasks.started(task, spec_for_store);
+                    then(Some((task, seen)));
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    state.report(error);
+                    then(None);
+                }
+            },
+        )
+    }
+
     /// A panel shows `slice` of `doc` in this frame. Returns what the store holds; the first
     /// call (and the first one after a change) sends the request, others do not.
     pub fn want(&mut self, doc: DocId, slice: &Slice) -> Option<&Entry> {
