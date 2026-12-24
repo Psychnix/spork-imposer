@@ -143,12 +143,19 @@ impl Shell {
         dir: String,
         result: Result<Response, RpcError>,
     ) {
-        let asks = match result {
+        let (asks, exports) = match result {
             Ok(Response::Slice {
                 data: SliceData::Job { job },
                 ..
-            }) => job.output.on_conflict == FileConflict::Ask,
-            Ok(_) => true,
+            }) => {
+                let e = &job.exports;
+                let exports = e.jdf.is_some()
+                    || e.cip3.is_some()
+                    || e.cut_data.is_some()
+                    || e.report.is_some();
+                (job.output.on_conflict == FileConflict::Ask, exports)
+            }
+            Ok(_) => (true, true),
             Err(error) => {
                 self.connection.state_mut().report(error);
                 return;
@@ -158,7 +165,7 @@ impl Shell {
             return;
         }
         if asks {
-            self.ask_output_files(doc, dir);
+            self.ask_output_files(doc, dir, exports);
         } else {
             self.start_export(doc, dir, None);
         }
@@ -171,6 +178,7 @@ impl Shell {
         &mut self,
         doc: DocId,
         dir: String,
+        exports: bool,
         result: Result<Response, RpcError>,
     ) {
         let files = match result {
@@ -199,6 +207,7 @@ impl Shell {
                 doc,
                 dir: Some(dir),
                 files: existing,
+                exports,
             });
         }
     }

@@ -252,6 +252,7 @@ ui-file-conflict-text = The target folder holds { $count } files of this export 
 ui-file-conflict-more = and { $count } more
 ui-file-conflict-overwrite = Overwrite
 ui-file-conflict-number = Number
+ui-file-conflict-exports = Data exports (JDF/XJDF, CIP3, cut data, report) are treated the same way; their files are not in the list.
 ui-export-blocked = Cannot export: { $count } errors
 ui-export-warnings = The checks name { $count } warnings.
 ui-export-anyway = Export anyway

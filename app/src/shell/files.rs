@@ -407,6 +407,9 @@ pub enum Prompt {
         dir: Option<String>,
         /// The names of the files that exist.
         files: Vec<String>,
+        /// The job writes data exports as well: the answer counts for their files too, which
+        /// the list does not name.
+        exports: bool,
     },
     /// Taking a lock over can cost the other user their changes: the user must say yes.
     TakeOver {
@@ -570,7 +573,7 @@ fn content(ui: &mut Ui, texts: &Texts, prompt: &mut Prompt, fresh: bool) -> Opti
                 }
             });
         }
-        Prompt::Conflict { files, .. } => {
+        Prompt::Conflict { files, exports, .. } => {
             heading(ui, texts.get("ui-file-conflict-title"));
             let count = files.len().to_string();
             ui.label(texts.fmt("ui-file-conflict-text", &[("count", &count)]));
@@ -581,6 +584,10 @@ fn content(ui: &mut Ui, texts: &Texts, prompt: &mut Prompt, fresh: bool) -> Opti
             if files.len() > CONFLICT_NAMES {
                 let more = (files.len() - CONFLICT_NAMES).to_string();
                 ui.label(texts.fmt("ui-file-conflict-more", &[("count", &more)]));
+            }
+            if *exports {
+                ui.add_space(space::S1);
+                ui.label(texts.get("ui-file-conflict-exports"));
             }
             ui.add_space(space::S3);
             ui.horizontal(|ui| {

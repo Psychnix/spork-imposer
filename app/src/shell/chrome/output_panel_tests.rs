@@ -620,6 +620,10 @@ fn files_that_exist_are_asked_about_and_numbered() {
         probe.requests()
     );
     h.get_by_label("Files exist already");
+    assert!(
+        !label_contains(&h, "Data exports (JDF/XJDF"),
+        "without data exports there is nothing more to say"
+    );
     assert!(started(&probe).is_empty(), "the question comes first");
     h.get_by_role_and_label(Role::Button, "Number").click();
     h.run_steps(8);
@@ -734,4 +738,32 @@ fn a_job_changed_while_the_warnings_are_open_is_checked_again() {
     );
     assert!(started(&probe).is_empty(), "nothing is written unchecked");
     h.get_by_label("The checks name 1 warnings.");
+}
+
+#[test]
+fn the_conflict_question_says_that_it_counts_for_the_data_exports_too() {
+    let mut rec = with_job(recording("export"), |job| {
+        job.output.on_conflict = spork_model::output::FileConflict::Ask;
+        job.exports.report = Some(spork_model::output::FileExport {
+            file_name: spork_expr::Template::parse("{job.name}-report.pdf").unwrap(),
+        });
+    });
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::OutputFiles { files },
+            ..
+        }) = &mut exchange.result
+        {
+            for file in files {
+                file.exists = true;
+            }
+        }
+    }
+    let (mut h, _probe) = on_export(rec);
+    export(&mut h);
+    h.get_by_label("Files exist already");
+    assert!(label_contains(
+        &h,
+        "Data exports (JDF/XJDF, CIP3, cut data, report)"
+    ));
 }

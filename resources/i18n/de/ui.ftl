@@ -252,6 +252,7 @@ ui-file-conflict-text = Im Zielordner gibt es schon { $count } Dateien dieses Ex
 ui-file-conflict-more = und { $count } weitere
 ui-file-conflict-overwrite = Überschreiben
 ui-file-conflict-number = Nummerieren
+ui-file-conflict-exports = Datenexporte (JDF/XJDF, CIP3, Schnittdaten, Bericht) werden genauso behandelt; ihre Dateien stehen nicht in der Liste.
 ui-export-blocked = Export nicht möglich: { $count } Fehler
 ui-export-warnings = Die Prüfungen nennen { $count } Warnungen.
 ui-export-anyway = Trotzdem exportieren
