@@ -4,7 +4,7 @@
 //! every row the named commands are registered and the named panel shows the named field, under
 //! its German text, in the accessibility tree of a [`MockSession`] shell. Rows that cannot be
 //! checked here are listed with a reason ([`Check::Skip`]); what is not reachable yet is listed
-//! as [`Check::Gap`]. The test prints both lists.
+//! as [`Check::Gap`] or [`Check::Unwired`]. The test prints both lists.
 
 use std::collections::HashMap;
 
@@ -46,9 +46,12 @@ enum Check {
     Gap(&'static str),
     /// A command that the row names and that is missing; see [`Check::Gap`].
     MissingCmd(&'static str, &'static str),
+    /// Commands that are registered and do nothing yet, with what is missing. The test fails
+    /// when one of them is wired, so that the entry is replaced.
+    Unwired(&'static [&'static str], &'static str),
 }
 
-use Check::{Cmd, Field, Gap, MissingCmd, Skip};
+use Check::{Cmd, Field, Gap, MissingCmd, Skip, Unwired};
 
 const SOURCES: Scene = Scene::Panel("impose", "sources", "booklet-saddle-16");
 const PAGES: Scene = Scene::Panel("impose", "pages", "booklet-saddle-16");
@@ -151,7 +154,13 @@ const TABLE: &[(&str, &[Check])] = &[
     ("A06", &[Cmd(&["file.check_links", "file.replace_source"])]),
     ("A07", &[Skip("files.md: notice of a changed source")]),
     ("A08", &[Field(SOURCES, &["panel-sources-details"])]),
-    ("A09", &[Cmd(&["file.pack"])]),
+    (
+        "A09",
+        &[Unwired(
+            &["file.pack"],
+            "the session has no task `pack` (gap L3, M11)",
+        )],
+    ),
     (
         "B01",
         &[
@@ -179,8 +188,23 @@ const TABLE: &[(&str, &[Check])] = &[
             Skip("badge in the pages panel: needs a skipped page"),
         ],
     ),
-    ("B05", &[Cmd(&["pages.rotate.auto"])]),
-    ("B06", &[Cmd(&["pages.split_spreads", "view.mode.reader"])]),
+    (
+        "B05",
+        &[Unwired(
+            &["pages.rotate.auto"],
+            "nothing compares the orientation of a page with that of its slots",
+        )],
+    ),
+    (
+        "B06",
+        &[
+            Cmd(&["view.mode.reader"]),
+            Unwired(
+                &["pages.split_spreads"],
+                "the popover with the preview of the halves is not built",
+            ),
+        ],
+    ),
     ("B08", &[Cmd(&["job.distribute_pages"])]),
     (
         "B09",
@@ -301,7 +325,11 @@ const TABLE: &[(&str, &[Check])] = &[
         "C21",
         &[
             Cmd(&["job.new_layout.manual"]),
-            Cmd(ALIGN),
+            Unwired(
+                ALIGN,
+                "aligning and distributing slots and the reference choice of the tool options \
+                 (canvas.md 6.2) are not built",
+            ),
             Skip("canvas.md: moving slots on the canvas"),
         ],
     ),
@@ -310,10 +338,7 @@ const TABLE: &[(&str, &[Check])] = &[
         &[
             Field(STRUCTURE, &["panel-structure-list"]),
             Field(GANG, &["panel-gang-add-product"]),
-            MissingCmd(
-                "panel.gang.add_product",
-                "the gang panel has the button, the command is not registered",
-            ),
+            Cmd(&["panel.gang.add_product"]),
         ],
     ),
     (
@@ -739,7 +764,6 @@ fn feature_reachability() {
     let mut failures = Vec::new();
     let mut skipped = Vec::new();
     let mut gaps = Vec::new();
-    let mut not_wired = Vec::new();
     for (id, checks) in TABLE {
         for check in *checks {
             match check {
@@ -748,7 +772,7 @@ fn feature_reachability() {
                         match registry::get(command) {
                             None => failures.push(format!("{id}: {command} is not registered")),
                             Some(spec) if !dispatch::IMPLEMENTED.contains(&spec.target()) => {
-                                not_wired.push(format!("{id}: {command}"));
+                                failures.push(format!("{id}: {command} is not wired"));
                             }
                             Some(_) => {}
                         }
@@ -767,6 +791,18 @@ fn feature_reachability() {
                         }
                     }
                 }
+                Unwired(commands, reason) => {
+                    for command in *commands {
+                        match registry::get(command) {
+                            None => failures.push(format!("{id}: {command} is not registered")),
+                            Some(spec) if dispatch::IMPLEMENTED.contains(&spec.target()) => {
+                                failures.push(format!("{id}: {command} is wired now, not a gap"));
+                            }
+                            Some(_) => {}
+                        }
+                        gaps.push(format!("{id}: not wired: {command}: {reason}"));
+                    }
+                }
                 Skip(reason) => skipped.push(format!("{id}: {reason}")),
                 Gap(reason) => gaps.push(format!("{id}: not reachable yet: {reason}")),
                 MissingCmd(command, reason) => {
@@ -780,9 +816,5 @@ fn feature_reachability() {
     }
     eprintln!("Skipped:\n  {}", skipped.join("\n  "));
     eprintln!("Gaps:\n  {}", gaps.join("\n  "));
-    eprintln!(
-        "Registered, but not wired to an action yet:\n  {}",
-        not_wired.join("\n  ")
-    );
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

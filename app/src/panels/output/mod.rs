@@ -144,6 +144,30 @@ pub fn show_file(doc: DocId, file: &OutputFile) -> Option<Out> {
     })))
 }
 
+/// The controls of the panel as commands (`panel.output.*`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OutputOp {
+    /// "Auf Preset zurücksetzen": the profile of the job is applied again.
+    ApplyProfile,
+    /// "Als Preset speichern…": the form opens.
+    SaveProfile,
+    /// "Preset aktualisieren".
+    UpdateProfile,
+    /// The folder dialog of the target folder (run by the shell).
+    ChooseDir,
+    /// The target folder in the file manager (run by the shell).
+    Reveal,
+}
+
+fn request_id(doc: DocId) -> Id {
+    Id::unique(("output-request", doc.0))
+}
+
+/// Asks the panel to run `op` the next time it is drawn with its profile.
+pub fn request(ctx: &egui::Context, doc: DocId, op: OutputOp) {
+    frame::post_request(ctx, request_id(doc), op);
+}
+
 /// The panel.
 pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     let Some(doc) = env.active else {
@@ -261,7 +285,7 @@ fn profile(ui: &mut Ui, cx: &Cx<'_>, local: &mut Local, out: &mut Vec<Out>) {
             None => {}
         }
     }
-    let event = PresetHeader::new(
+    let header = PresetHeader::new(
         ("output-profile", cx.doc.0),
         name.as_deref(),
         changed,
@@ -270,7 +294,20 @@ fn profile(ui: &mut Ui, cx: &Cx<'_>, local: &mut Local, out: &mut Vec<Out>) {
     .writable(writable)
     .read_only(!cx.writable)
     .show(ui, &cx.ctx);
-    match event {
+    // What a command asked for stands for a click in the header; it waits until the profile
+    // it works on is there.
+    let waits = current.is_some() && loaded.is_none() && info.is_some();
+    let asked = if waits {
+        None
+    } else {
+        match frame::take_request::<OutputOp>(ui.ctx(), request_id(cx.doc)) {
+            Some(OutputOp::ApplyProfile) if cx.writable => Some(PresetEvent::Reset),
+            Some(OutputOp::SaveProfile) if cx.writable => Some(PresetEvent::SaveAs),
+            Some(OutputOp::UpdateProfile) if writable && changed => Some(PresetEvent::Update),
+            _ => None,
+        }
+    };
+    match header.or(asked) {
         Some(PresetEvent::Choose(id)) => {
             if let Ok(id) = AssetId::new(&id) {
                 match loaded_profile(cx, &id, out) {

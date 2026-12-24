@@ -107,6 +107,8 @@ pub(super) struct FileState {
     checking: Vec<Check>,
     /// The marks of the inspector whose image or PDF file the dialog is open for.
     mark_path: Option<Box<crate::panels::inspector::PathPick>>,
+    /// The selected pages of an `AddSelected` dialog, and whether the new ones go behind them.
+    pub(super) add_pick: Option<(Vec<spork_model::PageId>, bool)>,
     /// The window may close: the user answered the question or nothing is unsaved.
     pub(super) quit_confirmed: bool,
     tx: Sender<Done>,
@@ -138,6 +140,7 @@ impl FileState {
             flow: None,
             checking: Vec::new(),
             mark_path: None,
+            add_pick: None,
             quit_confirmed: false,
             tx,
             rx,
@@ -157,6 +160,7 @@ impl FileState {
             flow: None,
             checking: Vec::new(),
             mark_path: None,
+            add_pick: None,
             quit_confirmed: false,
             tx,
             rx,
@@ -1015,6 +1019,37 @@ impl Shell {
                     None => self.new_document(files),
                 }
             }
+            (Purpose::AddSelected(doc), Some(path)) => {
+                if self.tab_order.contains(&doc) {
+                    let files = vec![path.to_string_lossy().into_owned()];
+                    self.add_selected_sources(doc, files);
+                }
+            }
+            (Purpose::ReplaceSource(doc, source), Some(path)) => {
+                if self.tab_order.contains(&doc) {
+                    let file = path.to_string_lossy().into_owned();
+                    self.replace_source_with(doc, source, file);
+                }
+            }
+            (Purpose::Proof(doc, proof), Some(path)) => {
+                if self.tab_order.contains(&doc) {
+                    self.export_proof_to(doc, proof, &path);
+                }
+            }
+            (Purpose::ExportData(doc, format), Some(path)) => {
+                if self.tab_order.contains(&doc) {
+                    self.export_data_to(doc, format, &path);
+                }
+            }
+            (Purpose::JobSchema, Some(path)) => self.write_job_schema(&path),
+            (Purpose::AddSelected(_), None) => self.files.add_pick = None,
+            (
+                Purpose::ReplaceSource(..)
+                | Purpose::Proof(..)
+                | Purpose::ExportData(..)
+                | Purpose::JobSchema,
+                None,
+            ) => {}
             (Purpose::MarkFile { doc, layout, art }, Some(path)) => {
                 // The document may have been closed while the dialog was open.
                 if self.tab_order.contains(&doc) {

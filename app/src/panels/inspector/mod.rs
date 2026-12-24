@@ -121,6 +121,22 @@ pub fn reveal(ctx: &egui::Context, doc: DocId, tab: Tab, section: Option<&'stati
     ctx.data_mut(|d| d.insert_temp(id, local));
 }
 
+/// Like [`reveal`] for a command that asks for a tab: the selection of now counts as seen, so
+/// that the next draw does not choose another tab for it.
+pub fn reveal_over(
+    ctx: &egui::Context,
+    doc: DocId,
+    tab: Tab,
+    section: Option<&'static str>,
+    selection: &[SelectionItem],
+) {
+    reveal(ctx, doc, tab, section);
+    let id = local_id(doc);
+    let mut local: Local = ctx.data(|d| d.get_temp(id)).unwrap_or_default();
+    local.seen = selection.to_vec();
+    ctx.data_mut(|d| d.insert_temp(id, local));
+}
+
 /// The tab and the section of the field a property path names, and the key of its label: the
 /// field with the longest pointer the path is in. `None` for objects without fields in the
 /// inspector (sources, marks).

@@ -480,6 +480,8 @@ impl Env<'_> {
             workspace: self.workspace,
             workspaces: self.workspaces,
             panels: self.panels,
+            state: Some(self.state),
+            doc: self.active,
             ..ListSource::new(&self.state.settings, self.texts)
         }
     }
@@ -1188,6 +1190,22 @@ impl Shell {
         for slice in [Slice::Issues, Slice::Stats, Slice::Sources] {
             self.connection.want(doc, &slice);
         }
+        // The lists of the menus: the parts for `pages.assign_part`, the sheet formats for
+        // `sheet.format`.
+        let view = self.connection.state().view(doc);
+        let picks_pages = view.is_some_and(|v| {
+            v.selection
+                .iter()
+                .any(|item| matches!(item, spork_session::SelectionItem::Page { .. }))
+        });
+        let has_layout = view.is_some_and(|v| v.active_layout.is_some());
+        if picks_pages {
+            self.connection.want(doc, &Slice::Products);
+        }
+        if has_layout {
+            // Only a list for a menu: a refusal is no toast, the menu stays empty.
+            self.load_assets(AssetKind::SheetFormat, false);
+        }
         // What the panels asked for while they were drawn.
         for slice in frame::take_wanted(ctx, doc) {
             self.connection.want(doc, &slice);
@@ -1395,6 +1413,8 @@ impl Shell {
             workspace: self.workspace(),
             workspaces: &entries,
             panels: &open,
+            state: Some(state),
+            doc: self.active,
             ..ListSource::new(&state.settings, &self.texts)
         };
         let hits = command_hits(&HitEnv {
@@ -1603,21 +1623,27 @@ impl Shell {
             Out::PickOutputDir(doc) => self.pick_output_dir(ctx, doc),
             Out::PickOpenAfterExport => self.pick_open_after_export(ctx),
             Out::LoadAssets(kind) => {
-                if self.connection.state_mut().want_assets(kind) {
-                    self.connection.request(
-                        Request::ListAssets {
-                            kind,
-                            query: None,
-                            layer: None,
-                        },
-                        move |state, result| match result {
-                            Ok(Response::Assets { items }) => state.set_assets(kind, items),
-                            Ok(_) => {}
-                            Err(error) => state.report(error),
-                        },
-                    );
-                }
+                self.load_assets(kind, true);
             }
+        }
+    }
+
+    /// Asks for the list of a kind of assets, unless it is there or on its way.
+    fn load_assets(&mut self, kind: AssetKind, report: bool) {
+        if self.connection.state_mut().want_assets(kind) {
+            self.connection.request(
+                Request::ListAssets {
+                    kind,
+                    query: None,
+                    layer: None,
+                },
+                move |state, result| match result {
+                    Ok(Response::Assets { items }) => state.set_assets(kind, items),
+                    Ok(_) => {}
+                    Err(error) if report => state.report(error),
+                    Err(_) => {}
+                },
+            );
         }
     }
 
@@ -1831,9 +1857,14 @@ impl Shell {
         }
         let entries = self.workspaces.entries(&self.texts);
         let state = self.connection.state();
+        let of_slots = self.slot_pages_as_selection(&call.id, facts);
+        let facts = of_slots.as_ref().map_or(facts, |(_, facts)| facts);
         let view_ctx = Ctx {
             doc: self.active,
-            view: self.active.and_then(|d| state.view(d)),
+            view: of_slots
+                .as_ref()
+                .map(|(view, _)| view)
+                .or_else(|| self.active.and_then(|d| state.view(d))),
             settings: &state.settings,
             focus: if frame::pages_focused(ctx) {
                 Focus::Pages
@@ -1999,6 +2030,20 @@ impl Shell {
                     });
                 self.new_layout(kind, chosen);
             }
+            Effect::Inspector { .. }
+            | Effect::AddSources { .. }
+            | Effect::ReplaceSource(_)
+            | Effect::CheckSources(_)
+            | Effect::Pages { .. }
+            | Effect::AddPart(_)
+            | Effect::Sheet(_)
+            | Effect::ExportProof(_)
+            | Effect::ExportData(_)
+            | Effect::CopyCli(_)
+            | Effect::ExportSchema
+            | Effect::Gang(_)
+            | Effect::CutPlan(_)
+            | Effect::Output(_) => self.command_op(ctx, effect),
             Effect::OpenSettings(section) => {
                 let group = section
                     .and_then(settings::Group::parse)
@@ -2440,6 +2485,7 @@ fn draw(
 }
 
 mod assets;
+mod command_ops;
 mod data;
 mod export;
 mod files;
@@ -2458,6 +2504,8 @@ mod access_tests;
 mod canvas_tests;
 #[cfg(test)]
 mod card_tests;
+#[cfg(test)]
+mod command_ops_tests;
 #[cfg(test)]
 mod core_panel_tests;
 #[cfg(test)]

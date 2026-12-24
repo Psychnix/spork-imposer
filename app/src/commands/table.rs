@@ -277,6 +277,44 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
     )
     .edits()
     .hidden(),
+    // The buttons of the panels "Sammelform", "Schnittplan" and "Ausgabe" (`panels-domain.md`
+    // 8, 10, 11): in the palette, in no menu.
+    cmd(
+        "panel.gang.add_item",
+        Job,
+        &[],
+        &[Condition::Gen(GenKind::Gang)],
+    )
+    .edits()
+    .hidden(),
+    cmd(
+        "panel.gang.add_product",
+        Job,
+        &[],
+        &[Condition::Gen(GenKind::Gang)],
+    )
+    .edits()
+    .hidden(),
+    cmd(
+        "panel.cut_plan.show_in_canvas",
+        Sheet,
+        &[],
+        &[Condition::Layout],
+    )
+    .hidden(),
+    cmd("panel.output.apply_profile", File, &[], &[Condition::Doc])
+        .edits()
+        .hidden(),
+    cmd(
+        "panel.output.save_profile",
+        File,
+        &[],
+        &[Condition::Writable],
+    )
+    .hidden(),
+    cmd("panel.output.update_profile", File, &[], &[Condition::Doc]).hidden(),
+    cmd("panel.output.choose_dir", File, &[], &[Condition::Doc]).hidden(),
+    cmd("panel.output.reveal", File, &[], &[Condition::Doc]).hidden(),
     cmd("job.check", Job, &["Mod+Shift+P"], &[Condition::Doc]),
     cmd("job.stats", Job, &[], &[Condition::Doc]),
     cmd("pages.add", Pages, &[], &[Condition::Writable]).edits(),

@@ -30,38 +30,6 @@ const NOT_REGISTERED: &[(&str, &str)] = &[
         "panel.creep.calibrate",
         "engine gap PD9 (`creep_calibrate`)",
     ),
-    (
-        "panel.gang.add_item",
-        "not reachable yet: a button of the panel, no command",
-    ),
-    (
-        "panel.gang.add_product",
-        "not reachable yet: a button of the panel, no command",
-    ),
-    (
-        "panel.cut_plan.show_in_canvas",
-        "not reachable yet: a button of the panel, no command",
-    ),
-    (
-        "panel.output.apply_profile",
-        "not reachable yet: a control of the panel, no command",
-    ),
-    (
-        "panel.output.save_profile",
-        "not reachable yet: a control of the panel, no command",
-    ),
-    (
-        "panel.output.update_profile",
-        "not reachable yet: a control of the panel, no command",
-    ),
-    (
-        "panel.output.choose_dir",
-        "not reachable yet: a button of the panel, no command",
-    ),
-    (
-        "panel.output.reveal",
-        "not reachable yet: not a command of the registry",
-    ),
 ];
 
 fn spec() -> String {

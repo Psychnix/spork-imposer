@@ -42,6 +42,16 @@ pub enum Purpose {
     /// A PDF or an image added to a document, or, with no document, to a new one (the quick
     /// start).
     AddSources(Option<DocId>),
+    /// Files added by `file.add_sources` or `pages.add` to the part of the selection.
+    AddSelected(DocId),
+    /// The file that takes the place of a source.
+    ReplaceSource(DocId, spork_model::common::SourceId),
+    /// The file a proof is written to.
+    Proof(DocId, spork_session::Proof),
+    /// The file a data export is written to.
+    ExportData(DocId, spork_session::DataExport),
+    /// The file the job schema is written to.
+    JobSchema,
     /// The image or PDF of a mark of the layout of a document.
     MarkFile {
         /// The document.
@@ -72,6 +82,8 @@ pub enum Kind {
     SaveJob,
     /// Choose a PDF file to write.
     SavePdf,
+    /// Choose a file with this extension to write (data exports, the job schema).
+    SaveData(&'static str),
     /// Choose a folder.
     Folder,
     /// Choose a PDF or an image to read.
@@ -189,6 +201,9 @@ fn start(ask: Ask) -> Pending {
     if ask.kind == Kind::SavePdf {
         dialog = dialog.add_filter("PDF", &["pdf"]);
     }
+    if let Kind::SaveData(extension) = ask.kind {
+        dialog = dialog.add_filter(extension.to_uppercase(), &[extension]);
+    }
     if ask.kind == Kind::Source {
         dialog = dialog.add_filter(
             "PDF, JPEG, PNG, TIFF",
@@ -214,7 +229,7 @@ fn start(ask: Ask) -> Pending {
         | Kind::MarkPdf
         | Kind::DataFile
         | Kind::Program => Box::pin(dialog.pick_file()),
-        Kind::SaveJob | Kind::SavePdf => Box::pin(dialog.save_file()),
+        Kind::SaveJob | Kind::SavePdf | Kind::SaveData(_) => Box::pin(dialog.save_file()),
         Kind::Folder => Box::pin(dialog.pick_folder()),
     };
     Box::pin(async move { picked.await.map(|file| file.path().to_path_buf()) })

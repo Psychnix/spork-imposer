@@ -531,6 +531,29 @@ pub fn length_edit(
     }
 }
 
+/// How long a request of a command waits for the panel to be drawn with what it needs; a
+/// request that comes late would do something the user does not expect any more.
+const REQUEST_WAIT: f64 = 2.0;
+
+/// Asks a panel to run `op` the next time it is drawn (the `panel.*` commands).
+pub fn post_request<T: Clone + Send + Sync + 'static>(ctx: &Context, id: Id, op: T) {
+    let now = ctx.input(|i| i.time);
+    ctx.data_mut(|d| d.insert_temp(id, (now, op)));
+    ctx.request_repaint();
+}
+
+/// The request posted under `id`, once; an old one is dropped.
+#[must_use]
+pub fn take_request<T: Clone + Send + Sync + 'static>(ctx: &Context, id: Id) -> Option<T> {
+    let now = ctx.input(|i| i.time);
+    let (asked, op) = ctx.data_mut(|d| {
+        let found = d.get_temp::<(f64, T)>(id)?;
+        d.remove::<(f64, T)>(id);
+        Some(found)
+    })?;
+    (now - asked < REQUEST_WAIT).then_some(op)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
