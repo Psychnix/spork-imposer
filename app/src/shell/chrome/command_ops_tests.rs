@@ -15,12 +15,13 @@ use spork_model::layout::SlotKey;
 use spork_model::{AssetId, AssetKind, AssetRef, EntityPath, Job, PageId, PartId, SourceId};
 use spork_session::{
     AssetInfo, Command, DataExport, DocId, Exchange, LibraryLayer, Proof, Recording, Request,
-    Response, SelectionItem, Settings, SliceData, TaskSpec, ViewChange, ViewState,
+    Response, SelectMode, SelectionItem, Settings, SliceData, TaskSpec, ViewChange, ViewState,
 };
 
 use super::settings_tests::{Probe, rig_in_workspace_without, rig_on, rig_on_docs};
 use super::tests::{doc, recording, recording_with_layout, toggled};
 use super::*;
+use crate::commands::condition::{Condition, Kind as Selected};
 use crate::commands::registry;
 use crate::shell::files::Kind;
 
@@ -715,4 +716,89 @@ fn a_collapsed_profile_section_opens_for_the_commands_of_its_header() {
     run(&mut h, "panel.output.save_profile", None);
     h.run_steps(30);
     assert!(h.query_all_by_label(form).next().is_some());
+}
+
+/// `commands.md` 6: every command that asks for selected pages takes those of selected slots.
+#[test]
+fn every_page_command_takes_the_pages_of_selected_slots() {
+    let asks = |c: &Condition| {
+        matches!(
+            c,
+            Condition::Sel(Selected::Page) | Condition::Sel1(Selected::Page)
+        )
+    };
+    let commands: Vec<_> = registry::all()
+        .iter()
+        .filter(|spec| dispatch::implemented(spec.target()) && spec.when.iter().any(asks))
+        .collect();
+    for id in [
+        "pages.duplicate",
+        "pages.delete",
+        "pages.assign_part",
+        "pages.assign_part.new",
+        "pages.edit_boxes",
+        "pages.rotate.cw",
+        "pages.scale.fit",
+        "pages.bleed.mirror",
+    ] {
+        assert!(commands.iter().any(|spec| spec.id == id), "{id}");
+    }
+    let (mut h, probe) = booklet();
+    for (index, enabled) in [(0, true), (99, false)] {
+        select(&mut h, &probe, vec![slot(index)]);
+        let ctx = h.ctx.clone();
+        let shell = h.state();
+        let facts = shell.facts(&ctx);
+        for spec in &commands {
+            let status = dispatch::status_in(spec, shell.connection.state(), shell.active, &facts);
+            assert_eq!(
+                status.is_ok(),
+                enabled,
+                "{} slot {index}: {status:?}",
+                spec.id
+            );
+        }
+    }
+}
+
+#[test]
+fn page_commands_from_slots_name_the_pages_of_the_slots() {
+    let rec = recording("booklet-saddle-16");
+    // Slot 1 shows page 1; slot 0 the last page, which assigning would leave in place.
+    let target = page_in_slot(&rec, 1);
+    let (mut h, probe) = booklet();
+    select(&mut h, &probe, vec![slot(1)]);
+    run(&mut h, "pages.delete", None);
+    assert_eq!(
+        commands(&probe),
+        [Command::RemovePages { ids: vec![target] }]
+    );
+    probe.clear();
+    run(&mut h, "pages.assign_part", Some(json!({ "part": part() })));
+    let sent = commands(&probe);
+    let [Command::SetPartPages { pages, .. }] = sent.as_slice() else {
+        panic!("{sent:?}");
+    };
+    assert_eq!(pages.last(), Some(&target), "{pages:?}");
+    probe.clear();
+    run(&mut h, "pages.duplicate", None);
+    let (_, job) = job_of(&rec);
+    let original = job.pages.iter().find(|p| p.id == target).expect("the page");
+    let copied = commands(&probe)
+        .into_iter()
+        .any(|c| matches!(&c, Command::AddPages { pages, .. } if pages[0].kind == original.kind));
+    assert!(copied, "{:?}", probe.requests());
+    probe.clear();
+    run(&mut h, "pages.edit_boxes", None);
+    assert!(
+        probe.requests().contains(&Request::UpdateView {
+            doc: DocId(1),
+            change: ViewChange::Select {
+                items: vec![SelectionItem::Page { id: target }],
+                mode: SelectMode::Replace,
+            },
+        }),
+        "{:?}",
+        probe.requests()
+    );
 }

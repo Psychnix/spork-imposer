@@ -17,8 +17,8 @@ use spork_model::{
 };
 use spork_session::defaults;
 use spork_session::{
-    Command, DataExport, DocId, Label, Proof, Remember, Request, Response, SelectionItem, Slice,
-    SliceData, TaskSpec,
+    Command, DataExport, DocId, Label, Proof, Remember, Request, Response, SelectMode,
+    SelectionItem, Slice, SliceData, TaskSpec, ViewChange,
 };
 
 use super::Shell;
@@ -514,6 +514,11 @@ impl Shell {
             Effect::Inspector { tab, section } => {
                 let selection = self.selection_of(doc);
                 inspector::reveal_over(ctx, doc, tab, Some(section), &selection);
+                // The tab of a page needs a selected page: from a slot (`pages.edit_boxes`)
+                // the selection goes to the page in it.
+                if tab == inspector::model::Tab::Page {
+                    self.select_pages_of_slots(doc, &selection);
+                }
                 self.show_panel(ctx, PanelId::Inspector);
             }
             Effect::AddSources { pages, behind } => {
@@ -599,6 +604,30 @@ impl Shell {
             }
             Effect::Output(op) => self.output_op(ctx, doc, op),
             _ => {}
+        }
+    }
+
+    fn select_pages_of_slots(&mut self, doc: DocId, selection: &[SelectionItem]) {
+        if selection
+            .iter()
+            .any(|item| matches!(item, SelectionItem::Page { .. }))
+        {
+            return;
+        }
+        let pages = self
+            .pages_or_those_of_slots(doc, Vec::new())
+            .unwrap_or_default();
+        if !pages.is_empty() {
+            self.connection.send(Request::UpdateView {
+                doc,
+                change: ViewChange::Select {
+                    items: pages
+                        .into_iter()
+                        .map(|id| SelectionItem::Page { id })
+                        .collect(),
+                    mode: SelectMode::Replace,
+                },
+            });
         }
     }
 

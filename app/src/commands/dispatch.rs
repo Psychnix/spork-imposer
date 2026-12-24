@@ -19,7 +19,7 @@ use spork_session::{
     ViewChange, ViewState,
 };
 
-use super::condition::{Facts, Selection};
+use super::condition::{Condition, Facts, Kind, Selection};
 use super::invocation::Invocation;
 use super::lists::UI_SCALES;
 use super::registry::{self, Check, CommandSpec};
@@ -730,7 +730,16 @@ pub fn pages_or_those_of_slots(
     (!slots || !found.is_empty()).then_some(found)
 }
 
-/// For `pages.{scale,bleed,rotate}.*` with slots selected and no page: the view and the facts
+/// Whether a condition asks for selected pages, alone or as one of its alternatives.
+fn asks_for_pages(condition: &Condition) -> bool {
+    match condition {
+        Condition::Sel(Kind::Page) | Condition::Sel1(Kind::Page) => true,
+        Condition::Any { of, .. } => of.iter().any(|all| all.iter().any(asks_for_pages)),
+        _ => false,
+    }
+}
+
+/// For every command that asks for selected pages, with slots selected and no page: the view and the facts
 /// with the pages of those slots selected instead (`commands.md` 6). `None` for everything else,
 /// and when no page is known, so that the command stays refused. Every place that runs a command
 /// or says whether it can run goes through this.
@@ -741,8 +750,10 @@ pub fn slot_pages_as_selection(
     id: &str,
     facts: &Facts,
 ) -> Option<(ViewState, Facts)> {
-    let on_pages = ["pages.scale.", "pages.bleed.", "pages.rotate."];
-    if !on_pages.iter().any(|prefix| id.starts_with(prefix)) {
+    // The rule, not a list: these are the commands of the pages (`pages.*`); nothing else asks
+    // for selected pages. The others that work on pages (`pages.reverse`, `.add`,
+    // `.insert_blank`) resolve the slots when they run.
+    if !registry::get(id).is_some_and(|spec| spec.when.iter().any(asks_for_pages)) {
         return None;
     }
     let doc = doc?;
