@@ -2467,6 +2467,8 @@ mod dock_tests;
 #[cfg(test)]
 mod drop_tests;
 #[cfg(test)]
+mod feature_reachability_tests;
+#[cfg(test)]
 mod files_tests;
 #[cfg(test)]
 mod fold_3d_tests;
@@ -2496,6 +2498,8 @@ mod menu_tests;
 mod output_panel_tests;
 #[cfg(test)]
 mod pages_panel_tests;
+#[cfg(test)]
+mod panel_cross_tests;
 #[cfg(test)]
 mod preview_panel_tests;
 #[cfg(test)]
