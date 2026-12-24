@@ -550,6 +550,10 @@ pub fn run(call: &Invocation, ctx: &Ctx<'_>, facts: &Facts) -> Result<Vec<Action
     }
     spec.availability(facts)
         .map_err(|c| Refusal::Unavailable(c.why()))?;
+    // The panel "Separationen" has nothing to show without its worker (`panels-domain.md` 14).
+    if id == "window.panel" && call.str_arg("panel") == Some("separations") && !facts.sep_worker {
+        return Err(Refusal::Unavailable("cmd-why-sep-worker"));
+    }
     build(id, call, ctx)
 }
 

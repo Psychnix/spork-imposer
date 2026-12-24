@@ -33,8 +33,16 @@ pub enum StatsOp {
 #[derive(Clone, Copy, Debug, Default)]
 struct Requests {
     compare: bool,
-    copy: bool,
+    /// When the copy was asked for, in seconds of the frame clock.
+    copy: Option<f64>,
 }
+
+/// How long a copy waits for the data of the panel: a copy that comes much later would replace
+/// what the user put on the clipboard since.
+const COPY_WAIT: f64 = 2.0;
+
+/// How long a started comparison may be missing from the task list before "Compare" works again.
+const PENDING_WAIT: f64 = 5.0;
 
 fn request_id(doc: DocId) -> Id {
     Id::unique(("stats-request", doc.0))
@@ -47,11 +55,12 @@ fn watch_id(doc: DocId) -> Id {
 
 /// Asks the panel to do `op` the next time it is drawn with its data.
 pub fn request(ctx: &Context, doc: DocId, op: StatsOp) {
+    let now = ctx.input(|i| i.time);
     ctx.data_mut(|data| {
         let requests = data.get_temp_mut_or_default::<Requests>(request_id(doc));
         match op {
             StatsOp::Compare => requests.compare = true,
-            StatsOp::Copy => requests.copy = true,
+            StatsOp::Copy => requests.copy = Some(now),
         }
     });
     ctx.request_repaint();
@@ -247,15 +256,22 @@ fn body(
                 .read_response(id)
                 .is_some_and(|r| r.layer_id == ui.layer_id() && area.contains(r.rect.center()))
     });
+    let now = ctx.input(|i| i.time);
     if focused && take_copy_keys(&ctx) {
-        requests.copy = true;
+        requests.copy = Some(now);
     }
-    if requests.copy && loaded {
+    if requests.copy.is_some_and(|at| now - at > COPY_WAIT) {
+        requests.copy = None;
+    }
+    if requests.copy.is_some() && loaded {
         ctx.copy_text(model::tsv(&figures, &header, &rows));
-        requests.copy = false;
+        requests.copy = None;
     }
-    // What could not be done yet waits for its data.
-    if requests.compare || requests.copy {
+    // What could not be done yet waits for its data; a copy only for a moment.
+    if requests.copy.is_some() {
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64(COPY_WAIT));
+    }
+    if requests.compare || requests.copy.is_some() {
         ctx.data_mut(|data| data.insert_temp(request_id(doc), requests));
     }
 }
@@ -319,7 +335,21 @@ fn comparison(
         Some(watch.resolve(listed))
     };
     let mut seen = state(&mut watch);
-    let running = matches!(seen, Some(Seen::Running(_)));
+    // A comparison that was started but is not in the task list yet counts as running for a
+    // moment, so a second click does not start another; a start that never arrives frees the
+    // button again.
+    let now = ui.input(|i| i.time);
+    let since_id = Id::unique(("stats-started", doc.0));
+    let started: Option<f64> = ui.data(|d| d.get_temp(since_id));
+    let running = match seen {
+        Some(Seen::Running(_)) => true,
+        Some(Seen::Pending) => started.is_some_and(|at| now - at < PENDING_WAIT),
+        _ => false,
+    };
+    if matches!(seen, Some(Seen::Pending)) && running {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_secs_f64(PENDING_WAIT));
+    }
 
     let button = egui::Button::new(env.texts.get("panel-stats-compare"));
     if ui.add_enabled(key.is_some() && !running, button).clicked() {
@@ -334,6 +364,7 @@ fn comparison(
             out.push(Out::Task(Box::new(planning::spec(doc, &key, layout))));
         }
         seen = Some(Seen::Pending);
+        ui.data_mut(|d| d.insert_temp(since_id, now));
     }
 
     match &seen {

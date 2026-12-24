@@ -40,12 +40,33 @@ fn separations_disabled_without_worker() {
     h.key_press(egui::Key::Escape);
     h.run_steps(4);
 
-    // Opened anyway (for example from a saved workspace), it says why it is empty and links to
-    // the help on installing the worker.
-    h.state_mut().run(
-        &ctx,
-        &Invocation::with("window.panel", json!({ "panel": "separations" })),
+    // The panels menu and the palette refuse it with the same reason.
+    let call = Invocation::with("window.panel", json!({ "panel": "separations" }));
+    let ctx_free = Ctx {
+        doc: None,
+        view: None,
+        settings: &Settings::default(),
+        focus: Focus::Canvas,
+        workspaces: &[],
+    };
+    let refused = dispatch::run(&call, &ctx_free, &facts);
+    assert!(
+        matches!(
+            refused,
+            Err(dispatch::Refusal::Unavailable("cmd-why-sep-worker"))
+        ),
+        "{refused:?}"
     );
+    h.state_mut().run(&ctx, &call);
+    h.run_steps(6);
+    assert!(
+        h.query_by_label_contains("Separations need").is_none(),
+        "the panel stays closed"
+    );
+
+    // Shown anyway (for example from a saved workspace), it says why it is empty and links to
+    // the help on installing the worker.
+    h.state_mut().show_panel(&ctx, PanelId::Separations);
     h.run_steps(6);
     h.get_by_label_contains("Separations need the optional separations worker");
     h.get_by_label("Help on installing the worker");
