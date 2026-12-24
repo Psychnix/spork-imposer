@@ -5,13 +5,19 @@
 //! shows its first sheet.
 
 use egui::{Role, Ui, UiBuilder};
+use spork_geom::Side;
+use spork_model::LayoutId;
+use spork_model::output::SheetOrder;
 use spork_session::Slice;
 
-use super::{files_of, show_file, target_dir};
+use super::{files_of, model, show_file, target_dir};
 use crate::canvas::host::force_output_preview;
 use crate::design::{Tokens, space};
 use crate::panels::frame;
 use crate::shell::chrome::{Env, Out};
+
+/// The sheet a window shows: layout, sheet and side.
+type Shown = (LayoutId, u32, Side);
 
 /// The panel: the file choice, then the canvas drawn by `work`.
 pub fn show(
@@ -37,21 +43,28 @@ pub fn show(
                     let label = env.texts.get("panel-output-preview-file");
                     ui.label(&label);
                     let files = files.unwrap_or_default();
-                    // The file that holds the sheet shown: the last one starting on the layout
-                    // at or before it (a click in the panel Ausgabe or a step of the sheet
+                    // The file that holds the sheet shown, unless the user chose one while the
+                    // same sheet is shown (a click in the panel Ausgabe or a step of the sheet
                     // changes it as well).
-                    let mut chosen = env
+                    let id = ui.make_persistent_id(("output-preview-file", doc.0));
+                    let here = env
                         .state
                         .view(doc)
-                        .and_then(|view| {
-                            let layout = view.active_layout?;
-                            files.iter().rposition(|f| {
-                                f.first_sheet.as_ref().is_some_and(|k| {
-                                    k.layout == layout && k.index <= view.active_sheet
-                                })
+                        .and_then(|v| v.active_layout.map(|l| (l, v.active_sheet, v.active_side)));
+                    let descending = env
+                        .state
+                        .store_of(doc)
+                        .and_then(frame::job_of)
+                        .is_some_and(|(job, _)| job.output.sheet_order == SheetOrder::Descending);
+                    let kept: Option<(usize, Option<Shown>)> = ui.data(|d| d.get_temp(id));
+                    let chosen = match kept {
+                        Some((i, at)) if at == here && i < files.len() => i,
+                        _ => here
+                            .and_then(|(layout, sheet, side)| {
+                                model::file_of_sheet(files, layout, sheet, side, descending)
                             })
-                        })
-                        .unwrap_or(0);
+                            .unwrap_or(0),
+                    };
                     let shown = files.get(chosen).map_or_else(
                         || env.texts.get("panel-output-preview-no-file"),
                         |f| f.name.clone(),
@@ -62,7 +75,7 @@ pub fn show(
                         .show_ui(ui, |ui| {
                             for (i, file) in files.iter().enumerate() {
                                 if ui.selectable_label(i == chosen, &file.name).clicked() {
-                                    chosen = i;
+                                    ui.data_mut(|d| d.insert_temp(id, (i, here)));
                                     out.extend(show_file(doc, file));
                                 }
                             }

@@ -157,6 +157,50 @@ pub fn has_vdp(job: &Job) -> bool {
     job.layouts.iter().any(|l| l.variable_data)
 }
 
+/// The file of `files` that holds `sheet` (with `side`) of `layout`, in the order the output
+/// writes the sheets: a file starts at its first sheet and runs up (or, last sheet first,
+/// down) to the next file. Files that start on the same sheet (split per side) are told apart
+/// by their side.
+#[must_use]
+pub fn file_of_sheet(
+    files: &[spork_session::OutputFile],
+    layout: spork_model::LayoutId,
+    sheet: u32,
+    side: spork_geom::Side,
+    descending: bool,
+) -> Option<usize> {
+    let mut best: Option<(usize, u32, bool)> = None;
+    for (i, file) in files.iter().enumerate() {
+        let Some(first) = file.first_sheet.as_ref().filter(|k| k.layout == layout) else {
+            continue;
+        };
+        let holds = if descending {
+            first.index >= sheet
+        } else {
+            first.index <= sheet
+        };
+        if !holds {
+            continue;
+        }
+        let same_side = file.first_side == Some(side);
+        let better = match best {
+            None => true,
+            Some((_, index, best_side)) => {
+                let nearer = if descending {
+                    first.index < index
+                } else {
+                    first.index > index
+                };
+                nearer || (first.index == index && same_side && !best_side)
+            }
+        };
+        if better {
+            best = Some((i, first.index, same_side));
+        }
+    }
+    best.map(|(i, _, _)| i)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -250,5 +294,39 @@ mod tests {
         assert_eq!(retarget_extension("a.txt", &["jdf", "xjdf"], "jdf"), None);
         assert_eq!(retarget_extension("a.jdf", &["jdf", "xjdf"], "jdf"), None);
         assert_eq!(retarget_extension("noext", &["jdf"], "xjdf"), None);
+    }
+
+    fn file(name: &str, index: u32, side: Option<spork_geom::Side>) -> spork_session::OutputFile {
+        let mut f: spork_session::OutputFile = serde_json::from_value(json!({
+            "name": name, "content": "all", "sheets": 1, "pages": 2, "exists": false,
+        }))
+        .expect("a file");
+        f.first_sheet = Some(spork_model::SheetKey {
+            layout: spork_model::LayoutId(uuid::Uuid::from_u128(7)),
+            index,
+        });
+        f.first_side = side;
+        f
+    }
+
+    #[test]
+    fn the_file_of_a_sheet_follows_the_side_and_the_order_of_the_sheets() {
+        use spork_geom::Side::{Back, Front};
+        let layout = spork_model::LayoutId(uuid::Uuid::from_u128(7));
+        // Per side: front and back start on the same sheet.
+        let sides = [
+            file("a-front", 0, Some(Front)),
+            file("a-back", 0, Some(Back)),
+        ];
+        assert_eq!(file_of_sheet(&sides, layout, 0, Front, false), Some(0));
+        assert_eq!(file_of_sheet(&sides, layout, 0, Back, false), Some(1));
+        // Two sheets a file, first sheet first.
+        let up = [file("1", 0, Some(Front)), file("2", 2, Some(Front))];
+        assert_eq!(file_of_sheet(&up, layout, 1, Front, false), Some(0));
+        assert_eq!(file_of_sheet(&up, layout, 3, Back, false), Some(1));
+        // Last sheet first: a file starts at its highest sheet and runs down.
+        let down = [file("1", 3, Some(Front)), file("2", 1, Some(Front))];
+        assert_eq!(file_of_sheet(&down, layout, 2, Front, true), Some(0));
+        assert_eq!(file_of_sheet(&down, layout, 0, Front, true), Some(1));
     }
 }
