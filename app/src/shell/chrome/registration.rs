@@ -86,11 +86,7 @@ impl Shell {
                 }
             },
         };
-        let press = press.and_then(|p| p.back_registration);
-        Some(model::Printed {
-            offset: model::effective(found.sheet.back_registration, press).1,
-            sheet: found.sheet.clone(),
-        })
+        Some(model::Printed::of(job, found, press))
     }
 
     /// "Berechnen": the answer goes into the state under `ticket`.

@@ -372,22 +372,36 @@ fn a_sheet_printed_with_another_correction_is_measured_again() {
         .and_then(|v| v.active_layout)
         .expect("a layout");
     // The test sheet went out before the correction was changed.
-    let sheet = h
+    let (job, _) = h
         .state()
         .connection
         .state()
         .store_of(doc)
         .and_then(frame::job_of)
-        .and_then(|(job, _)| job.layouts.iter().find(|l| l.id == layout).cloned())
-        .expect("the layout")
-        .sheet;
-    let sheet_now = sheet.clone();
+        .map(|(job, revision)| (job.clone(), revision))
+        .expect("the job");
+    let found = job
+        .layouts
+        .iter()
+        .find(|l| l.id == layout)
+        .expect("the layout");
+    let press = found.sheet.press.as_ref().and_then(|id| {
+        job.overrides.presses.get(id).cloned().or_else(|| {
+            let reference = AssetRef::new(AssetKind::Press, id.clone());
+            match h.state().connection.state().asset(&reference).flatten() {
+                Some((Asset::Press(p), _)) => Some(p.clone()),
+                _ => None,
+            }
+        })
+    });
+    let in_effect = crate::panels::registration::model::Printed::of(&job, found, press.as_ref());
+    let sheet_now = in_effect.sheet.clone();
     let printed = crate::panels::registration::model::Printed {
         offset: DuplexOffset {
             dx: Length::pt(effective.dx.to_pt() + 3.0),
             ..effective
         },
-        sheet,
+        ..in_effect.clone()
     };
     let ctx = h.ctx.clone();
     crate::panels::registration::exported(&ctx, doc, layout, printed.clone(), None);
@@ -400,7 +414,7 @@ fn a_sheet_printed_with_another_correction_is_measured_again() {
     assert!(calculate_disabled(&h));
     assert!(has(
         &h,
-        "Print the test sheet again with the correction and sheet setup in effect first."
+        "Print the test sheet again with the settings in effect first."
     ));
     h.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
     h.run_steps(8);
@@ -417,6 +431,13 @@ fn a_sheet_printed_with_another_correction_is_measured_again() {
     resized.offset = effective;
     resized.sheet.work_style = WorkStyle::WorkAndTurn;
     crate::panels::registration::exported(&ctx, doc, layout, resized.clone(), None);
+    h.run_steps(4);
+    assert!(calculate_disabled(&h));
+
+    // Printed with another back rotation of the output: the errors read in other directions.
+    let mut turned = in_effect.clone();
+    turned.output.back_rotation = Some(spork_model::output::BackRotation::R180);
+    crate::panels::registration::exported(&ctx, doc, layout, turned, None);
     h.run_steps(4);
     assert!(calculate_disabled(&h));
 

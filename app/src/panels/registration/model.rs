@@ -70,15 +70,41 @@ pub const fn has_own_back(style: WorkStyle) -> bool {
     matches!(style, WorkStyle::WorkAndBack | WorkStyle::Perfecting)
 }
 
-/// What a test sheet is printed with: the correction in effect and the sheet setup it is
-/// built from (sheet size, press, work style …). The session rebuilds the sheet from both when
-/// it computes, so readings only fit while neither changed.
+/// What a test sheet is printed with: the correction in effect, the sheet setup (sheet size,
+/// press, work style …), the press and the output settings (back rotation, orientation …).
+/// The session rebuilds the sheet from all of them when it computes, so readings only fit
+/// while none changed.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Printed {
     /// The correction in effect.
     pub offset: DuplexOffset,
     /// The sheet setup of the layout.
     pub sheet: SheetSetup,
+    /// The press as it applies (job copy, else library).
+    pub press: Option<spork_model::library::Press>,
+    /// The output settings of the job.
+    pub output: spork_model::output::OutputSettings,
+}
+
+impl Printed {
+    /// What a test sheet of `layout` is printed with now, on `press`.
+    #[must_use]
+    pub fn of(
+        job: &spork_model::Job,
+        layout: &spork_model::layout::Layout,
+        press: Option<&spork_model::library::Press>,
+    ) -> Self {
+        let (_, offset) = effective(
+            layout.sheet.back_registration,
+            press.and_then(|p| p.back_registration),
+        );
+        Self {
+            offset,
+            sheet: layout.sheet.clone(),
+            press: press.cloned(),
+            output: job.output.clone(),
+        }
+    }
 }
 
 /// A calculation and what its readings were taken with.
@@ -313,6 +339,8 @@ mod tests {
                 ..DuplexOffset::default()
             },
             sheet: SheetSetup::default(),
+            press: None,
+            output: spork_model::output::OutputSettings::default(),
         };
         let calc = Calculation {
             layout,
@@ -336,6 +364,10 @@ mod tests {
         let mut other = printed;
         other.sheet.work_style = WorkStyle::WorkAndTurn;
         assert!(calc.stale(&other));
+        // The output turns the back otherwise: the errors read in other directions.
+        let mut turned = calc.basis.clone();
+        turned.output.back_rotation = Some(spork_model::output::BackRotation::R180);
+        assert!(calc.stale(&turned));
     }
 
     #[test]

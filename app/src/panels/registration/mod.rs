@@ -277,10 +277,7 @@ fn body(
     };
 
     // The computed correction of this layout.
-    let now = model::Printed {
-        offset,
-        sheet: cx.layout.sheet.clone(),
-    };
+    let now = model::Printed::of(cx.job, cx.layout, press);
     let calculation = local
         .calibration
         .as_ref()
