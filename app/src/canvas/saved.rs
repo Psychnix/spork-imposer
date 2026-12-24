@@ -97,7 +97,8 @@ impl Saved {
             _ => canvas.restore.clone(),
         };
         Self {
-            mode: Some(view.mode.name().to_owned()),
+            // A mode the output preview panel fixed is not the window's own.
+            mode: Some(canvas.forced_from.unwrap_or(view.mode).name().to_owned()),
             pair: Some(view.pair.name().to_owned()),
             overlays: Some(
                 Overlay::ALL

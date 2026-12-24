@@ -141,6 +141,24 @@ fn the_output_files_are_named_as_the_command_line_names_them() {
 }
 
 #[test]
+fn each_output_file_names_the_sheet_and_side_of_its_first_page() {
+    // One side per file: front and back of sheet 1, then of sheet 2.
+    let mut t = duplex();
+    t.job.output.split = SplitMode::PerSide;
+    let (mut s, doc) = session(&t);
+    let first: Vec<(u32, spork_geom::Side)> = output_files(&mut s, doc, None)
+        .iter()
+        .map(|f| {
+            let sheet = f.first_sheet.expect("a sheet");
+            assert_eq!(sheet.layout, layout_id(0));
+            (sheet.index, f.first_side.expect("a side"))
+        })
+        .collect();
+    use spork_geom::Side::{Back, Front};
+    assert_eq!(first, [(0, Front), (0, Back), (1, Front), (1, Back)]);
+}
+
+#[test]
 fn existing_files_are_only_looked_for_in_the_folder_given() {
     let mut t = duplex();
     t.job.output.split = SplitMode::PerSheet;

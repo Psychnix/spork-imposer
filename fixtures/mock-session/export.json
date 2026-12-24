@@ -3691,6 +3691,153 @@
     },
     {
       "request": {
+        "method": "list_assets",
+        "params": {
+          "kind": "output_profile"
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "assets",
+          "items": [
+            {
+              "reference": {
+                "kind": "output_profile",
+                "id": "output.pdf-17"
+              },
+              "layer": "builtin",
+              "name": "PDF 1.7",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "output_profile",
+                "id": "output.pdf-x4"
+              },
+              "layer": "builtin",
+              "name": "PDF/X-4",
+              "hidden": false,
+              "writable": false
+            },
+            {
+              "reference": {
+                "kind": "output_profile",
+                "id": "output.proof"
+              },
+              "layer": "builtin",
+              "name": "Proof",
+              "hidden": false,
+              "writable": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_asset",
+        "params": {
+          "reference": {
+            "kind": "output_profile",
+            "id": "output.pdf-x4"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "asset",
+          "asset": {
+            "output_profile": {
+              "id": "output.pdf-x4",
+              "name": "PDF/X-4",
+              "output": {
+                "standard": "pdf_x4",
+                "file_name": "{job.name}.pdf",
+                "split": "single",
+                "marks_layer": false,
+                "separate_variable_data": false
+              },
+              "exports": {}
+            }
+          },
+          "layer": "builtin"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "output_files"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "output_files",
+            "files": [
+              {
+                "name": "Broschüre A5, 16 Seiten.pdf",
+                "content": "all",
+                "layout": "00000000-0000-0000-0000-000000000064",
+                "sheets": 2,
+                "pages": 4,
+                "exists": false,
+                "first_sheet": {
+                  "layout": "00000000-0000-0000-0000-000000000064",
+                  "index": 0
+                },
+                "first_side": "front"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "get_slice",
+        "params": {
+          "doc": 1,
+          "slice": {
+            "kind": "output_files",
+            "dir": "/export/ausgabe"
+          }
+        }
+      },
+      "result": {
+        "Ok": {
+          "kind": "slice",
+          "revision": 1,
+          "data": {
+            "kind": "output_files",
+            "files": [
+              {
+                "name": "Broschüre A5, 16 Seiten.pdf",
+                "content": "all",
+                "layout": "00000000-0000-0000-0000-000000000064",
+                "sheets": 2,
+                "pages": 4,
+                "exists": false,
+                "first_sheet": {
+                  "layout": "00000000-0000-0000-0000-000000000064",
+                  "index": 0
+                },
+                "first_side": "front"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "request": {
         "method": "start_task",
         "params": {
           "task": {

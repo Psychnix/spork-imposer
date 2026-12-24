@@ -1000,6 +1000,15 @@ fn booklet_saddle_16() {
     );
     let (doc, l0) = (rig.doc, layout_id(0));
     rig.base(first_layout(&t));
+    // The workspace Ausgabe (at the first revision, as it opens): the output profiles and the files next to the job file.
+    rig.ok(Request::ListAssets {
+        kind: AssetKind::OutputProfile,
+        query: None,
+        layer: None,
+    });
+    rig.slice(Slice::OutputFiles {
+        dir: Some("/jobs".into()),
+    });
     rig.set(
         EntityPath::Job,
         "/meta/name",
@@ -1994,6 +2003,23 @@ fn export() {
     );
     let doc = rig.doc;
     rig.base(first_layout(&t));
+    // The panel Ausgabe (panels-domain 11): the profiles, the profile in use and the file list,
+    // without a folder (the job has no file) and with the folder chosen.
+    rig.ok(Request::ListAssets {
+        kind: AssetKind::OutputProfile,
+        query: None,
+        layer: None,
+    });
+    rig.ok(Request::GetAsset {
+        reference: AssetRef::new(
+            AssetKind::OutputProfile,
+            AssetId::new("output.pdf-x4").expect("id"),
+        ),
+    });
+    rig.slice(Slice::OutputFiles { dir: None });
+    rig.slice(Slice::OutputFiles {
+        dir: Some("/export/ausgabe".into()),
+    });
     rig.task(TaskSpec::Export {
         doc,
         profile: None,

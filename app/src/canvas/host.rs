@@ -12,11 +12,26 @@ use super::colours::Colours;
 use super::flags::Flags;
 use super::header::{self, Asks};
 use super::surface::{self, Commands, Env, Render, Status};
+use super::window::Mode;
 use crate::commands::Facts;
 use crate::commands::keymap::Keymap;
 use crate::design::Tokens;
 use crate::session::State;
 use crate::texts::Texts;
+
+fn forced_id() -> egui::Id {
+    egui::Id::unique("canvas-force-output-preview")
+}
+
+/// Asks the next [`Host::show`] of this frame to show the output preview (the panel
+/// "Ausgabevorschau" calls it before it draws the canvas).
+pub fn force_output_preview(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.insert_temp(forced_id(), true));
+}
+
+fn take_forced(ctx: &egui::Context) -> bool {
+    ctx.data_mut(|d| d.remove_temp::<bool>(forced_id()).unwrap_or(false))
+}
 
 /// The canvas of one window for one frame.
 #[allow(
@@ -52,11 +67,31 @@ impl Host<'_> {
     /// Draws the canvas into `ui`, or calls `fallback` when there is no document or its view is
     /// not known yet.
     pub fn show(&mut self, ui: &mut Ui, t: &Tokens, fallback: &mut dyn FnMut(&mut Ui, &Tokens)) {
+        let forced = take_forced(ui.ctx());
         let (Some(canvas), Some(doc)) = (self.canvas.as_deref_mut(), self.doc) else {
             fallback(ui, t);
             return;
         };
+        // One canvas is drawn once a pass: a second panel that shows it (the canvas and the
+        // output preview in one workspace) shows the fallback.
+        let pass = ui.ctx().cumulative_pass_nr();
+        if canvas.drawn_in == Some(pass) {
+            fallback(ui, t);
+            return;
+        }
+        canvas.drawn_in = Some(pass);
         canvas.drawn = true;
+        // The panel "Ausgabevorschau" fixes the mode while it draws the canvas; drawn by another
+        // panel, the canvas gets its mode back.
+        if forced {
+            if canvas.view.mode != Mode::OutputPreview {
+                // The first mode before the panel took over stays the one to give back.
+                canvas.forced_from.get_or_insert(canvas.view.mode);
+                canvas.view.mode = Mode::OutputPreview;
+            }
+        } else if let Some(mode) = canvas.forced_from.take() {
+            canvas.view.mode = mode;
+        }
         let (Some(store), Some(view)) = (self.state.store_of(doc), self.state.view(doc)) else {
             fallback(ui, t);
             return;

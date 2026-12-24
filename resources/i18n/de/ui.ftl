@@ -228,6 +228,7 @@ ui-file-dialog-open = Auftrag öffnen
 ui-file-dialog-sources = PDF oder Bild wählen
 ui-file-dialog-save-as = Auftrag speichern unter
 ui-file-dialog-export-folder = Ausgabeordner wählen
+ui-file-dialog-program = Programm zum Öffnen wählen
 ui-file-cancel = Abbrechen
 ui-file-unsaved-title = Ungespeicherte Änderungen
 ui-file-unsaved-one = Der Auftrag „{ $name }“ hat Änderungen, die nicht gespeichert sind.

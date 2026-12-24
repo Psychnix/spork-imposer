@@ -247,6 +247,7 @@ impl Shell {
                 thumbs: &self.thumbs,
                 flags: self.view_states.flags(doc),
                 parameters: self.view_states.parameters(doc),
+                output_dir: self.view_states.output_dir(doc),
                 last_step: doc.and_then(|d| self.last_steps.get(&d)),
             };
             if self.native.on && self.native.focus.as_ref() == Some(key) {
@@ -349,6 +350,7 @@ impl Shell {
                 thumbs: &self.thumbs,
                 flags: self.view_states.flags(Some(doc)),
                 parameters: self.view_states.parameters(Some(doc)),
+                output_dir: self.view_states.output_dir(Some(doc)),
                 last_step: self.last_steps.get(&doc),
             };
             if self.native.on && self.native.focus.as_ref() == Some(&key) {
@@ -482,6 +484,13 @@ impl Shell {
         // The frame that follows says again which of them it draws.
         for ((canvas_scope, _), canvas) in &mut self.canvases {
             if *canvas_scope == scope {
+                // A canvas no panel drew gets back the mode the output preview fixed, so no
+                // preview runs for a workspace without a canvas.
+                if !canvas.drawn
+                    && let Some(mode) = canvas.forced_from.take()
+                {
+                    canvas.view.mode = mode;
+                }
                 canvas.drawn = false;
             }
         }

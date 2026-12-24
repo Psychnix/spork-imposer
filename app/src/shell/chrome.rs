@@ -150,6 +150,13 @@ pub enum Out {
     /// field, the page "Vorlage speichern" changed the table): the state of the app, kept in the
     /// file of the document (`workspace-state`), not a change of the job.
     Parameters(DocId, Vec<spork_model::library::TemplateParameter>),
+    /// Set or clear the target folder of the output of a document (`panels-domain.md` 11.2):
+    /// the state of the app, kept in the file of the document, not a change of the job.
+    OutputDir(DocId, Option<String>),
+    /// The system dialog for the target folder of the output of a document.
+    PickOutputDir(DocId),
+    /// The system dialog for the program that opens the written files (`open_after_export`).
+    PickOpenAfterExport,
     /// A panel shows a modal question in this frame (the deletion in the library): no command of
     /// the shell runs, from a shortcut, a menu or the palette, until it is answered.
     Question,
@@ -343,6 +350,8 @@ pub struct Env<'a> {
     pub last_step: Option<&'a dispatch::LastStep>,
     /// The fields of the active document shared as template parameters (`panels-core.md` 7.5).
     pub parameters: &'a [spork_model::library::TemplateParameter],
+    /// The target folder of the output of the active document, when the user chose one.
+    pub output_dir: Option<&'a str>,
 }
 
 /// What the shell and the menu bar of the system exchange (the bar itself is outside the shell:
@@ -399,6 +408,8 @@ fn waits_for_answer(item: &Out) -> bool {
             | Out::NewDocument { .. }
             | Out::PickSources(_)
             | Out::PickMarkPath(_)
+            | Out::PickOutputDir(_)
+            | Out::PickOpenAfterExport
             | Out::SetData { .. }
             | Out::FinishQuickstart(_)
             | Out::Asset(_)
@@ -942,6 +953,7 @@ impl Shell {
                 thumbs: &self.thumbs,
                 flags: self.view_states.flags(doc),
                 parameters: self.view_states.parameters(doc),
+                output_dir: self.view_states.output_dir(doc),
                 last_step: doc.and_then(|d| self.last_steps.get(&d)),
             };
             if self.native.on && self.native.focus.is_none() {
@@ -1527,6 +1539,9 @@ impl Shell {
             } => self.preview_suggestion(doc, index, suggestion),
             Out::Template(op) => self.template_op(op),
             Out::Parameters(doc, parameters) => self.view_states.set_parameters(doc, parameters),
+            Out::OutputDir(doc, dir) => self.view_states.set_output_dir(doc, dir),
+            Out::PickOutputDir(doc) => self.pick_output_dir(ctx, doc),
+            Out::PickOpenAfterExport => self.pick_open_after_export(ctx),
             Out::LoadAssets(kind) => {
                 if self.connection.state_mut().want_assets(kind) {
                     self.connection.request(
@@ -2394,6 +2409,8 @@ mod mark_inspector_tests;
 mod marks_panel_tests;
 #[cfg(test)]
 mod menu_tests;
+#[cfg(test)]
+mod output_panel_tests;
 #[cfg(test)]
 mod pages_panel_tests;
 #[cfg(test)]
