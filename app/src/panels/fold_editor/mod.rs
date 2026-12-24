@@ -712,19 +712,19 @@ fn sheet_column(
         return;
     };
     let scheme = scheme.clone();
-    ui.horizontal(|ui| {
-        ui.strong(&scheme.name);
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui.button(cx.t("panel-fold-editor-show-3d")).clicked() {
-                out.push(Out::Run(crate::commands::invocation::Invocation::new(
-                    "panel.fold_editor.show_3d",
-                )));
-            }
-            let front = cx.t("panel-fold-editor-front");
-            let back = cx.t("panel-fold-editor-back");
-            ui.selectable_value(&mut local.back, true, back);
-            ui.selectable_value(&mut local.back, false, front);
-        });
+    // The name gets a line of its own: a long name in a narrow column would run under the
+    // buttons.
+    ui.add(egui::Label::new(egui::RichText::new(&scheme.name).strong()).truncate());
+    ui.horizontal_wrapped(|ui| {
+        let front = cx.t("panel-fold-editor-front");
+        let back = cx.t("panel-fold-editor-back");
+        ui.selectable_value(&mut local.back, false, front);
+        ui.selectable_value(&mut local.back, true, back);
+        if ui.button(cx.t("panel-fold-editor-show-3d")).clicked() {
+            out.push(Out::Run(crate::commands::invocation::Invocation::new(
+                "panel.fold_editor.show_3d",
+            )));
+        }
     });
     // The single steps need E2: the controls are there, greyed out.
     ui.horizontal(|ui| {

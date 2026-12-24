@@ -183,8 +183,8 @@
   - [x] M10e Signaturplan-Tabelle und Bundzuwachs-Tabelle (6, 7); Tiefen und Kalibrierung im Zwischenstand bis PD9.
   - [x] M10f Sammelform, Kacheln und Schnittplan (8, 9, 10); Kachel-Bezeichnung und -Größe im Zwischenstand bis PD14.
   - [x] M10g Ausgabe und Ausgabevorschau (11) mit Dateiliste, Datenexporten und Exportablauf; geteilt (festgelegt 2026-12-24) in M10g1 (Panels Ausgabe und Ausgabevorschau, Profile, Dateiliste, Datenexporte, Aufnahme `export`) und M10g2 (Exportablauf 11.4: Prüfung, Konflikt-Dialog, Fortschritt, Ergebnis, Öffnen danach).
-  - [ ] M10h Statistik & Kosten (12; Kosten im Zwischenstand bis PD8), Kalibrier-Assistent der Duplex-Passerkorrektur (13) und der Platzhalter Separationen (14); geteilt (festgelegt 2026-12-24) in M10h1 (Statistik & Kosten und Platzhalter Separationen) und M10h2 (Kalibrier-Assistent).
-  - [ ] M10i Arbeitsbereiche Marken, Falzen und Ausgabe (15), Funktions-Checkliste `feature_reachability` (16.1), visuelle Tests (16.2), Querschnittstests (16.3), Abnahme, Vorabversion 0.5.
+  - [x] M10h Statistik & Kosten (12; Kosten im Zwischenstand bis PD8), Kalibrier-Assistent der Duplex-Passerkorrektur (13) und der Platzhalter Separationen (14); geteilt (festgelegt 2026-12-24) in M10h1 (Statistik & Kosten und Platzhalter Separationen) und M10h2 (Kalibrier-Assistent).
+  - [ ] M10i Arbeitsbereiche Marken, Falzen und Ausgabe (15), Funktions-Checkliste `feature_reachability` (16.1), visuelle Tests (16.2), Querschnittstests (16.3), Abnahme, Vorabversion 0.5. Die Arbeitsbereiche selbst stehen seit M7d samt Snapshots in DE und EN; geteilt (festgelegt 2026-12-24) in M10i1 (Panel-Snapshots 16.2 mit 200 % und hohem Kontrast, Test `workspace_defaults` 15.4), M10i2 (`feature_reachability` 16.1 und Querschnittstests 16.3) und M10i3 (Abnahme, Vorabversion 0.5).
 - **Abnahme:** Jede Funktion mit Status 1.0 aus Kap. 02 ist in der UI erreichbar (Funktions-Checkliste abgehakt); visuelle Tests.
 
 ### M11 – Persistenz, Robustheit, Onboarding `[SONNET]` · M
