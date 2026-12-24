@@ -409,14 +409,14 @@ fn export(h: &mut Harness<'static, Shell>) {
 }
 
 /// `rec` with its findings replaced by `issues`.
-fn with_issues(mut rec: Recording, issues: Vec<spork_model::Issue>) -> Recording {
+fn with_issues(mut rec: Recording, issues: &[spork_model::Issue]) -> Recording {
     for exchange in &mut rec.exchanges {
         if let Ok(Response::Slice {
             data: SliceData::Issues { issues: found, .. },
             ..
         }) = &mut exchange.result
         {
-            found.clone_from(&issues);
+            *found = issues.to_vec();
         }
     }
     rec
@@ -433,7 +433,7 @@ fn finding(severity: Severity) -> spork_model::Issue {
 
 #[test]
 fn export_blocked_by_errors() {
-    let rec = with_issues(recording("export"), vec![finding(Severity::Error); 7]);
+    let rec = with_issues(recording("export"), &vec![finding(Severity::Error); 7]);
     let (mut h, probe) = on_export(rec);
     export(&mut h);
     h.get_by_label("Cannot export: 7 errors");
@@ -453,7 +453,7 @@ fn export_blocked_by_errors() {
 
 #[test]
 fn export_with_warnings() {
-    let rec = with_issues(recording("export"), vec![finding(Severity::Warning)]);
+    let rec = with_issues(recording("export"), &[finding(Severity::Warning)]);
     let (mut h, probe) = on_export(rec);
     export(&mut h);
     h.get_by_label("The checks name 1 warnings.");
@@ -470,7 +470,7 @@ fn export_with_warnings() {
 
 #[test]
 fn warnings_do_not_ask_when_the_check_before_the_export_is_off() {
-    let rec = with_issues(recording("export"), vec![finding(Severity::Warning)]);
+    let rec = with_issues(recording("export"), &[finding(Severity::Warning)]);
     let (mut h, probe) = on_export(rec);
     h.state_mut()
         .connection
