@@ -408,6 +408,43 @@ impl Shell {
         self.ask_dialog(ctx, ask);
     }
 
+    /// "Wählen…" of the target folder in the panel Ausgabe (`panels-domain.md` 11.2): the
+    /// system dialog for a folder; a cancelled dialog changes nothing.
+    pub(super) fn pick_output_dir(&mut self, ctx: &Context, doc: DocId) {
+        if self.busy_with_files() {
+            return;
+        }
+        let dir = self
+            .view_states
+            .output_dir(Some(doc))
+            .map(PathBuf::from)
+            .or_else(|| self.start_dir(Some(doc)));
+        let ask = Ask {
+            purpose: Purpose::OutputDir(doc),
+            kind: crate::shell::files::Kind::Folder,
+            title: self.texts.get("ui-file-dialog-export-folder"),
+            dir,
+            name: None,
+        };
+        self.ask_dialog(ctx, ask);
+    }
+
+    /// "Nach Export öffnen mit" in the panel Ausgabe (PD11): the system dialog for a program;
+    /// the answer is written to the settings.
+    pub(super) fn pick_open_after_export(&mut self, ctx: &Context) {
+        if self.busy_with_files() {
+            return;
+        }
+        let ask = Ask {
+            purpose: Purpose::OpenAfterExport,
+            kind: crate::shell::files::Kind::Program,
+            title: self.texts.get("ui-file-dialog-program"),
+            dir: None,
+            name: None,
+        };
+        self.ask_dialog(ctx, ask);
+    }
+
     /// `job.data.source`: the system dialog for the table of the variable data; a cancelled
     /// dialog changes nothing.
     pub(super) fn pick_data_file(&mut self, ctx: &Context, doc: DocId) {
@@ -906,6 +943,19 @@ impl Shell {
                 }
             }
             (Purpose::MarkPath { .. }, None) => self.files.mark_path = None,
+            (Purpose::OpenAfterExport, Some(path)) => {
+                let mut settings = self.connection.state().settings.clone();
+                settings.open_after_export = Some(path.to_string_lossy().into_owned());
+                self.connection.send(Request::SetSettings {
+                    settings: Box::new(settings),
+                });
+            }
+            (Purpose::OutputDir(doc), Some(dir)) => {
+                if self.tab_order.contains(&doc) {
+                    self.view_states
+                        .set_output_dir(doc, Some(dir.to_string_lossy().into_owned()));
+                }
+            }
             (Purpose::DataFile { doc }, Some(path)) => {
                 // The document may have been closed while the dialog was open.
                 if self.tab_order.contains(&doc) {
@@ -928,7 +978,9 @@ impl Shell {
                 | Purpose::Export(_)
                 | Purpose::AddSources(_)
                 | Purpose::MarkFile { .. }
-                | Purpose::DataFile { .. },
+                | Purpose::DataFile { .. }
+                | Purpose::OutputDir(_)
+                | Purpose::OpenAfterExport,
                 None,
             ) => {}
         }

@@ -59,10 +59,40 @@ impl Look {
     }
 }
 
+/// The output preview of the workspace Ausgabe starts a task, which recordings leave out: here
+/// it starts and is still running when the picture is taken.
+fn refuse_previews(rec: &mut spork_session::Recording) {
+    let layout = rec
+        .exchanges
+        .iter()
+        .find_map(|e| match &e.result {
+            Ok(spork_session::Response::View { view }) => view.active_layout,
+            _ => None,
+        })
+        .expect("the view of the booklet");
+    for sheet in 0..2 {
+        rec.exchanges.push(spork_session::Exchange {
+            request: spork_session::Request::StartTask {
+                task: Box::new(spork_session::TaskSpec::PreviewSheet {
+                    doc: spork_session::DocId(1),
+                    layout,
+                    sheet,
+                }),
+            },
+            result: Ok(spork_session::Response::TaskStarted {
+                task: spork_session::TaskId(90 + u64::from(sheet)),
+            }),
+            events: Vec::new(),
+        });
+    }
+}
+
 /// A shell without a document, or with the booklet, in this look.
 fn shell(with_booklet: bool, look: Look) -> Shell {
     let rec = if with_booklet {
-        recording("booklet-saddle-16", &[booklet_document()])
+        let mut rec = recording("booklet-saddle-16", &[booklet_document()]);
+        refuse_previews(&mut rec);
+        rec
     } else {
         recording("empty", &[])
     };

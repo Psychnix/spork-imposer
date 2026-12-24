@@ -7395,6 +7395,28 @@
           "description": "A file of this name exists in the folder given; `false` without a folder.",
           "type": "boolean"
         },
+        "first_sheet": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SheetKey"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The sheet of the first page, for a preview of the file."
+        },
+        "first_side": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Side"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The side of the sheet on the first page."
+        },
         "layout": {
           "anyOf": [
             {

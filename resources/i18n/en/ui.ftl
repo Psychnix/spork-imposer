@@ -228,6 +228,7 @@ ui-file-dialog-open = Open job
 ui-file-dialog-sources = Choose a PDF or an image
 ui-file-dialog-save-as = Save job as
 ui-file-dialog-export-folder = Choose the output folder
+ui-file-dialog-program = Choose the program to open with
 ui-file-cancel = Cancel
 ui-file-unsaved-title = Unsaved changes
 ui-file-unsaved-one = The job "{ $name }" has changes that are not saved.

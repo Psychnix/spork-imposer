@@ -707,6 +707,8 @@ pub fn body(
         PanelId::Gang => panels::gang::show(ui, env, out),
         PanelId::Tiling => panels::tiling::show(ui, env, out),
         PanelId::CutPlan => panels::cut_plan::show(ui, env, out),
+        PanelId::Output => panels::output::show(ui, env, out),
+        PanelId::OutputPreview => panels::output::preview::show(ui, env, work, out),
         PanelId::Inspector => panels::inspector::show(ui, env, out),
         PanelId::DropArea => panels::quickstart::show_start(ui, env, out),
         PanelId::Quickstart => panels::quickstart::show(ui, env, out),

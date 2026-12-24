@@ -9,8 +9,9 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use spork_engine::output::{PlannedFile, SheetOutline, file_name, plan_output, press_output};
+use spork_geom::Side;
 use spork_model::compose::FileContent;
-use spork_model::{Job, LayoutId, RenderContext};
+use spork_model::{Job, LayoutId, RenderContext, SheetKey};
 
 /// One output file of the job, as the slice `output_files` lists it (spec `session-rpc` 5).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -30,6 +31,12 @@ pub struct OutputFile {
     pub pages: u32,
     /// A file of this name exists in the folder given; `false` without a folder.
     pub exists: bool,
+    /// The sheet of the first page, for a preview of the file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_sheet: Option<SheetKey>,
+    /// The side of the sheet on the first page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_side: Option<Side>,
 }
 
 /// Plans the output files of `job` for the sheets `outlines`, with the press values of each
@@ -96,7 +103,12 @@ pub fn output_files(
         .zip(names)
         .map(|(file, name)| {
             let sheets: BTreeSet<u32> = file.pages.iter().map(|p| p.sheet).collect();
+            let first = file.pages.first();
             OutputFile {
+                first_sheet: first
+                    .and_then(|p| outlines.get(usize::try_from(p.sheet).ok()?))
+                    .map(|o| o.id),
+                first_side: first.map(|p| p.side),
                 exists: dir.is_some_and(|dir| dir.join(&name).exists()),
                 name,
                 content: file.key.content,

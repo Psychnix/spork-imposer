@@ -121,6 +121,7 @@ fn harness(settings: Settings, group: Group) -> Harness<'static, Page> {
                     flags: spork_app::canvas::flags::Flags::none(),
                     last_step: None,
                     parameters: &[],
+                    output_dir: None,
                 };
                 let mut out = Vec::new();
                 settings::goto(ui.ctx(), page.group, "");

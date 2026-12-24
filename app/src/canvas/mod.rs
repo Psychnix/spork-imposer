@@ -98,6 +98,12 @@ pub struct Canvas {
     /// workspace or tab shows something else draws no canvas, and nothing then takes in the
     /// answers its gesture waits for.
     pub drawn: bool,
+    /// The mode the window had before the panel "Ausgabevorschau" fixed the output preview
+    /// (`panels-domain.md` 11.3); it comes back when the canvas is drawn without that panel.
+    pub forced_from: Option<Mode>,
+    /// The egui pass in which the canvas was last drawn: a second panel that shows it in the
+    /// same pass shows the fallback.
+    pub drawn_in: Option<u64>,
 }
 
 impl Canvas {

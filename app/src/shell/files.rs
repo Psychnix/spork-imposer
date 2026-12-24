@@ -33,6 +33,10 @@ pub enum Purpose {
     SaveAs(DocId),
     /// The folder an export is written to.
     Export(DocId),
+    /// The target folder of the output of a document, kept in its workspace state.
+    OutputDir(DocId),
+    /// The program that opens the written files (setting `open_after_export`).
+    OpenAfterExport,
     /// A PDF or an image added to a document, or, with no document, to a new one (the quick
     /// start).
     AddSources(Option<DocId>),
@@ -74,6 +78,8 @@ pub enum Kind {
     MarkPdf,
     /// Choose a table (CSV, TSV or XLSX) for the variable data.
     DataFile,
+    /// Choose a program (any file).
+    Program,
 }
 
 /// A question to the system dialog.
@@ -195,9 +201,12 @@ fn start(ask: Ask) -> Pending {
         dialog = dialog.set_file_name(name);
     }
     let picked: Pin<Box<dyn Future<Output = Option<rfd::FileHandle>> + Send>> = match ask.kind {
-        Kind::OpenJob | Kind::Source | Kind::MarkImage | Kind::MarkPdf | Kind::DataFile => {
-            Box::pin(dialog.pick_file())
-        }
+        Kind::OpenJob
+        | Kind::Source
+        | Kind::MarkImage
+        | Kind::MarkPdf
+        | Kind::DataFile
+        | Kind::Program => Box::pin(dialog.pick_file()),
         Kind::SaveJob => Box::pin(dialog.save_file()),
         Kind::Folder => Box::pin(dialog.pick_folder()),
     };

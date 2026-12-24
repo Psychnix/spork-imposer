@@ -65,12 +65,13 @@ impl Picker for Answers {
     fn ask(&mut self, _ctx: &egui::Context, ask: Ask) {
         let path = match ask.purpose {
             Purpose::SaveAs(_) => Some(self.dir.join("job.spork")),
-            Purpose::Export(_) => Some(self.dir.clone()),
+            Purpose::Export(_) | Purpose::OutputDir(_) => Some(self.dir.clone()),
             Purpose::Open
             | Purpose::AddSources(_)
             | Purpose::MarkFile { .. }
             | Purpose::MarkPath { .. }
-            | Purpose::DataFile { .. } => None,
+            | Purpose::DataFile { .. }
+            | Purpose::OpenAfterExport => None,
         };
         self.answers.push(Answered {
             purpose: ask.purpose,

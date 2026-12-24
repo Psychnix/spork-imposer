@@ -36,6 +36,8 @@ const CANVAS: &str = "canvas";
 const STRUCTURE: &str = "structure";
 /// The key of the fields shared as template parameters (spec `ui/panels-core` 7.5).
 const PARAMETERS: &str = "template_parameters";
+/// The key of the target folder of the output (spec `ui/panels-domain` 11.2).
+const OUTPUT_DIR: &str = "output_dir";
 
 /// The canvas of each window and document: the main window has the key `None`.
 pub type Canvases = HashMap<(Option<Key>, DocId), Canvas>;
@@ -65,6 +67,8 @@ pub struct ViewStates {
     flags: BTreeMap<DocId, Flags>,
     /// The fields shared as template parameters, by document.
     parameters: BTreeMap<DocId, Vec<TemplateParameter>>,
+    /// The target folder of the output, by document.
+    output_dirs: BTreeMap<DocId, String>,
 }
 
 impl ViewStates {
@@ -94,11 +98,13 @@ impl ViewStates {
             self.kept.remove(&doc);
             self.flags.remove(&doc);
             self.parameters.remove(&doc);
+            self.output_dirs.remove(&doc);
         }
         for info in documents {
             if self.jobs.insert(info.doc, info.job_id).is_none() {
                 self.load_flags(info.doc);
                 self.load_parameters(info.doc);
+                self.load_output_dir(info.doc);
             }
         }
     }
@@ -135,6 +141,39 @@ impl ViewStates {
         }
         self.parameters.insert(doc, parameters);
         self.kept.insert(doc);
+    }
+
+    /// The target folder of the output of `doc`, when the user chose one.
+    #[must_use]
+    pub fn output_dir(&self, doc: Option<DocId>) -> Option<&str> {
+        doc.and_then(|doc| self.output_dirs.get(&doc))
+            .map(String::as_str)
+    }
+
+    /// Sets or clears the target folder of `doc`. The file is written when the document closes
+    /// and when the program ends.
+    pub fn set_output_dir(&mut self, doc: DocId, dir: Option<String>) {
+        if self.output_dir(Some(doc)) == dir.as_deref() {
+            return;
+        }
+        match dir {
+            Some(dir) => self.output_dirs.insert(doc, dir),
+            None => self.output_dirs.remove(&doc),
+        };
+        self.kept.insert(doc);
+    }
+
+    /// Reads the target folder a file kept.
+    fn load_output_dir(&mut self, doc: DocId) {
+        if let Some(dir) = self
+            .file(doc)
+            .and_then(|file| file.get(OUTPUT_DIR))
+            .and_then(Value::as_str)
+            .filter(|dir| !dir.is_empty())
+            .map(str::to_owned)
+        {
+            self.output_dirs.insert(doc, dir);
+        }
     }
 
     /// Reads the shared parameters a file kept; what cannot be read counts as none.
@@ -261,6 +300,7 @@ impl ViewStates {
         };
         let flags = self.flags.get(&doc).cloned();
         let parameters = self.parameters.get(&doc).cloned().unwrap_or_default();
+        let output_dir = self.output_dirs.get(&doc).cloned();
         let Some(file) = self.file(doc) else { return };
         file.insert("version".to_owned(), VERSION.into());
         let mut kept = match file.remove(CANVAS) {
@@ -287,6 +327,14 @@ impl ViewStates {
             file.remove(PARAMETERS);
         } else if let Ok(value) = serde_json::to_value(parameters) {
             file.insert(PARAMETERS.to_owned(), value);
+        }
+        match output_dir {
+            Some(dir) => {
+                file.insert(OUTPUT_DIR.to_owned(), Value::String(dir));
+            }
+            None => {
+                file.remove(OUTPUT_DIR);
+            }
         }
         let path = dir.join(format!("{job}.json"));
         let mut text = serde_json::to_string_pretty(&Value::Object(file.clone()))
@@ -374,6 +422,28 @@ mod tests {
             std::fs::read_dir(data.path()).expect("the folder").count(),
             0
         );
+    }
+
+    #[test]
+    fn the_target_folder_of_the_output_is_kept_in_the_file_of_the_document() {
+        let data = tempfile::tempdir().expect("a folder");
+        let mut canvases = Canvases::new();
+        let mut states = ViewStates::new(Some(data.path().to_path_buf()));
+        states.follow(&[info()], &mut canvases);
+        assert_eq!(states.output_dir(Some(DocId(1))), None);
+        states.set_output_dir(DocId(1), Some("/export/ausgabe".into()));
+        states.follow(&[], &mut canvases);
+        assert_eq!(states.output_dir(Some(DocId(1))), None);
+
+        let mut again = ViewStates::new(Some(data.path().to_path_buf()));
+        again.follow(&[info()], &mut canvases);
+        assert_eq!(again.output_dir(Some(DocId(1))), Some("/export/ausgabe"));
+        // Cleared, the key leaves the file.
+        again.set_output_dir(DocId(1), None);
+        again.follow(&[], &mut canvases);
+        let mut third = ViewStates::new(Some(data.path().to_path_buf()));
+        third.follow(&[info()], &mut canvases);
+        assert_eq!(third.output_dir(Some(DocId(1))), None);
     }
 
     #[test]
