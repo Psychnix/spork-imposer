@@ -1093,7 +1093,79 @@ fn export_name(ui: &mut Ui, cx: &Cx<'_>, out: &mut Vec<Out>, field: &str, curren
 // --- 5. export ---------------------------------------------------------------------------
 
 fn export(ui: &mut Ui, cx: &Cx<'_>, out: &mut Vec<Out>) {
+    let env = cx.env;
+    let running = env.running_export().filter(|task| task.doc == Some(cx.doc));
     ui.horizontal(|ui| {
-        frame::command_button(ui, cx.env, "file.export", "panel-output-export-button", out);
+        if let Some(task) = running {
+            // While an export runs the button shows its progress and becomes "Abbrechen".
+            let cancel = ui.button(cx.t("panel-output-export-cancel"));
+            note_export_button(ui.ctx(), cancel.rect);
+            if cancel.clicked() {
+                out.push(Out::Cancel(task.id));
+            }
+            match task.fraction() {
+                Some(f) => {
+                    ui.add(
+                        egui::ProgressBar::new(f)
+                            .desired_width(120.0)
+                            .show_percentage(),
+                    );
+                }
+                None => {
+                    ui.add(egui::Spinner::new());
+                }
+            }
+        } else {
+            let before = ui.next_widget_position();
+            frame::command_button(ui, env, "file.export", "panel-output-export-button", out);
+            let rect = egui::Rect::from_min_max(before, ui.min_rect().right_bottom());
+            note_export_button(ui.ctx(), rect);
+        }
     });
+    let current = env
+        .state
+        .store_of(cx.doc)
+        .map_or(0, SliceStore::highest_revision);
+    if let Some(line) = env.export_line {
+        // The line is a polite live region: its text changes only when an export begins or
+        // ends, so a screen reader says each of them once (11.4 Nr. 8). What changes with the
+        // job ("seither geändert", "nächster Export") stands beside it, outside the region.
+        ui.horizontal_wrapped(|ui| {
+            let label = ui.label(line.text(env.texts));
+            ui.ctx().accesskit_node_builder(label.id, |node| {
+                node.set_live(egui::accesskit::Live::Polite);
+            });
+            if matches!(line, model::ExportLine::Done { revision, .. } if current > *revision) {
+                ui.colored_label(
+                    env.t.text_secondary,
+                    format!("· {}", cx.t("panel-output-export-changed-since")),
+                );
+            }
+        });
+        match line {
+            model::ExportLine::Running { revision, .. } if current > *revision => {
+                ui.colored_label(env.t.text_secondary, cx.t("panel-output-export-next-time"));
+            }
+            model::ExportLine::Failed { error } => {
+                ui.collapsing(cx.t("panel-output-export-details"), |ui| {
+                    ui.label(crate::shell::chrome::error_text(env.texts, error));
+                });
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Where the export button the user sees is, for the popover of the checks (11.4 Nr. 2).
+const EXPORT_BUTTON: &str = "export-button-rect";
+
+/// An export button (the tool bar, the panel Ausgabe) tells where it is.
+pub fn note_export_button(ctx: &egui::Context, rect: egui::Rect) {
+    ctx.data_mut(|d| d.insert_temp(Id::unique(EXPORT_BUTTON), rect));
+}
+
+/// Where the last export button drawn is.
+#[must_use]
+pub fn export_button(ctx: &egui::Context) -> Option<egui::Rect> {
+    ctx.data(|d| d.get_temp(Id::unique(EXPORT_BUTTON)))
 }

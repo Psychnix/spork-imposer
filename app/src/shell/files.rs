@@ -398,6 +398,16 @@ pub enum Prompt {
         /// Its name.
         name: String,
     },
+    /// Files of an export exist in its folder and the job asks what to do (`on_conflict: ask`,
+    /// `panels-domain.md` 11.4 Nr. 4).
+    Conflict {
+        /// The document.
+        doc: DocId,
+        /// The folder of the export; `None` for the folder of the job file.
+        dir: Option<String>,
+        /// The names of the files that exist.
+        files: Vec<String>,
+    },
     /// Taking a lock over can cost the other user their changes: the user must say yes.
     TakeOver {
         /// The file.
@@ -426,7 +436,12 @@ pub enum Reply {
     Overwrite,
     /// Save to another file.
     SaveAs,
+    /// Write the files under new names (`name-2.pdf`).
+    Number,
 }
+
+/// How many names of existing files the question lists before "und n weitere".
+const CONFLICT_NAMES: usize = 8;
 
 /// Shows the question in the middle of the window and returns what the user chose in this frame.
 /// `Esc` cancels; the first button has the keyboard focus when the question appears.
@@ -552,6 +567,32 @@ fn content(ui: &mut Ui, texts: &Texts, prompt: &mut Prompt, fresh: bool) -> Opti
                 }
                 if button(ui, texts.get("ui-file-locked-take-over"), false, fresh) {
                     reply = Some(Reply::TakeOver);
+                }
+            });
+        }
+        Prompt::Conflict { files, .. } => {
+            heading(ui, texts.get("ui-file-conflict-title"));
+            let count = files.len().to_string();
+            ui.label(texts.fmt("ui-file-conflict-text", &[("count", &count)]));
+            ui.add_space(space::S1);
+            for name in files.iter().take(CONFLICT_NAMES) {
+                ui.label(format!("• {name}"));
+            }
+            if files.len() > CONFLICT_NAMES {
+                let more = (files.len() - CONFLICT_NAMES).to_string();
+                ui.label(texts.fmt("ui-file-conflict-more", &[("count", &more)]));
+            }
+            ui.add_space(space::S3);
+            ui.horizontal(|ui| {
+                if button(ui, texts.get("ui-file-conflict-overwrite"), false, fresh) {
+                    reply = Some(Reply::Overwrite);
+                }
+                // The answer that keeps every file has the focus.
+                if button(ui, texts.get("ui-file-conflict-number"), true, fresh) {
+                    reply = Some(Reply::Number);
+                }
+                if button(ui, texts.get("ui-file-cancel"), false, fresh) {
+                    reply = Some(Reply::Cancel);
                 }
             });
         }

@@ -247,11 +247,25 @@ ui-file-changed-title = The file changed on disk
 ui-file-changed-text = "{ $name }" was changed by another program since you opened it.
 ui-file-changed-save-as = Save as…
 ui-file-changed-overwrite = Overwrite
+ui-file-conflict-title = Files exist already
+ui-file-conflict-text = The target folder holds { $count } files of this export already:
+ui-file-conflict-more = and { $count } more
+ui-file-conflict-overwrite = Overwrite
+ui-file-conflict-number = Number
+ui-export-blocked = Cannot export: { $count } errors
+ui-export-warnings = The checks name { $count } warnings.
+ui-export-anyway = Export anyway
+ui-export-stop-checking = Don’t check before exporting
+ui-export-all-checks = Show all checks
+ui-export-close = Close
+ui-export-written = { $count } files written
+ui-export-reveal = Show in folder
+ui-export-open = Open
+ui-export-cancelled = Export cancelled
 ui-file-migrated = "{ $name }" was converted from format version { $version }. It is saved in the current format.
 ui-file-open-issues = "{ $name }" was opened. The structural check names { $count } findings.
 ui-file-save-issues = Saved. The checks still name { $count } open issues.
 ui-file-export-changed = The job changed while it was checked. Export again.
-ui-file-export-errors = Export stopped: the checks name { $count } errors. Fix them first.
 
 # File dialogs for marks
 ui-file-dialog-mark-image = Choose the image for the mark

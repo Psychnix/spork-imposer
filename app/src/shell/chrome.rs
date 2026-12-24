@@ -352,6 +352,8 @@ pub struct Env<'a> {
     pub parameters: &'a [spork_model::library::TemplateParameter],
     /// The target folder of the output of the active document, when the user chose one.
     pub output_dir: Option<&'a str>,
+    /// The export line of the active document (`panels-domain.md` 11.4).
+    pub export_line: Option<&'a crate::panels::output::model::ExportLine>,
 }
 
 /// What the shell and the menu bar of the system exchange (the bar itself is outside the shell:
@@ -652,6 +654,8 @@ pub struct Shell {
     /// The system dialogs, the questions about unsaved changes and the chains of the file
     /// commands.
     files: files::FileState,
+    /// The export flow: the popover of the checks and the export line of each document.
+    exports: export::ExportState,
 }
 
 impl Shell {
@@ -721,6 +725,7 @@ impl Shell {
             title: String::new(),
             quit: false,
             files: files::FileState::new(),
+            exports: export::ExportState::default(),
         }
     }
 
@@ -891,6 +896,7 @@ impl Shell {
         self.retire_hidden_gestures();
         self.want_slices(&ctx);
         self.follow_tasks();
+        self.follow_exports(&ctx);
         self.follow_notices();
         self.follow_workspace_notes();
         self.toasts.tick(toasts::elapsed(&ctx));
@@ -954,6 +960,7 @@ impl Shell {
                 flags: self.view_states.flags(doc),
                 parameters: self.view_states.parameters(doc),
                 output_dir: self.view_states.output_dir(doc),
+                export_line: doc.and_then(|d| self.exports.lines.get(&d)),
                 last_step: doc.and_then(|d| self.last_steps.get(&d)),
             };
             if self.native.on && self.native.focus.is_none() {
@@ -994,6 +1001,7 @@ impl Shell {
             self.areas.push(found);
         }
         self.overlays_ui(&ctx, &t, &facts, &mut out);
+        self.export_popover(&ctx, &t, &mut out);
         self.follow_files(&ctx, &t);
 
         for item in out {
@@ -1265,6 +1273,8 @@ impl Shell {
             }
             let kind = self.texts.get(&task_kind_key(&self.texts, &task.kind));
             match &task.status {
+                // The export the flow of `file.export` follows has its own end (`export.rs`).
+                _ if self.exports.follows(task.doc, &task.kind, task.id) => {}
                 TaskStatus::Done { files, .. } if task.kind.starts_with("export") => {
                     let count = files.len().to_string();
                     let text = self.texts.fmt("ui-task-files", &[("count", &count)]);
@@ -1741,6 +1751,15 @@ impl Shell {
             }
         }
         self.keymap = keymap;
+    }
+
+    /// Opens `path` with the application the user chose for the files of an export.
+    fn open_with(&mut self, program: &str, path: &str) {
+        if let Err(error) = reveal::start_with(self.os, program, Path::new(path)) {
+            tracing::warn!("{program} {path}: {error}");
+            let text = self.texts.fmt("ui-open-failed", &[("path", path)]);
+            self.toasts.push(Kind::Error, text, None);
+        }
     }
 
     fn open_file(&mut self, path: &str, reveal: bool) {
@@ -2360,6 +2379,7 @@ fn draw(
 
 mod assets;
 mod data;
+mod export;
 mod files;
 mod fold;
 mod library;

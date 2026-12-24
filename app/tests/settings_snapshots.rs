@@ -122,6 +122,7 @@ fn harness(settings: Settings, group: Group) -> Harness<'static, Page> {
                     last_step: None,
                     parameters: &[],
                     output_dir: None,
+                    export_line: None,
                 };
                 let mut out = Vec::new();
                 settings::goto(ui.ctx(), page.group, "");

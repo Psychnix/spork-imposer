@@ -815,7 +815,7 @@ Ein Hinweis verweist auf weitere Exporte:
    - Bedingung: `on_conflict` ist `ask`, und eine Datei hat `exists` (PD3).
    - Dann eine modale Rückfrage (7.1 Nr. 8) mit der Liste und „Überschreiben“, „Nummerieren“, „Abbrechen“.
    - Ohne PD3 oder PD10 verhält sich `ask` wie `number`.
-5. **Start:** `start_task export { doc, profile: job.output.profile, dir, on_conflict? }`.
+5. **Start:** `start_task export { doc, dir, on_conflict? }` ohne `profile`: Ein angegebenes Profil ersetzte die Ausgabe- und Exporteinstellungen des Auftrags durch die des Profils (`../session-rpc.md`, `start_task`); exportiert werden die Einstellungen des Auftrags samt Änderungen. `dir` ist immer gesetzt (Nr. 3), damit `output_files` `exists` prüft. Bei `ask` sendet die App `on_conflict` nach der Rückfrage, ohne vorhandene Datei `number`.
    - **Exportrevision** = die höchste Revision, die die App vor `task_started` gesehen hat. Die Aufgabe arbeitet auf dem Stand beim Start (`../session-rpc.md`, `start_task`).
    - Die Exportzeile zeigt „Export aus Revision 42 läuft …“.
 6. **Fortschritt:** `task_progress` (`task-step-export`) erscheint in der Exportzeile und im Aufgaben-Center (`shell.md` 9).

@@ -262,6 +262,11 @@ fn a_dropped_pdf_becomes_a_brochure_and_the_export_matches_the_command_line() {
             .any(|d| d.path.is_some() && !d.dirty)
     });
     run(&mut h, "file.export", json!({}));
+    // The checks name warnings: the popover at the button asks before the export.
+    until(&mut h, "the warnings before the export", |h| {
+        has(h, "Export anyway")
+    });
+    click(&mut h, Role::Button, "Export anyway");
     let exported = |dir: &Path| -> Vec<PathBuf> {
         let mut pdfs: Vec<PathBuf> = std::fs::read_dir(dir)
             .map(|entries| {
@@ -286,6 +291,46 @@ fn a_dropped_pdf_becomes_a_brochure_and_the_export_matches_the_command_line() {
     });
     let from_app = exported(dir.path());
     assert_eq!(from_app.len(), 1, "{from_app:?}");
+
+    // The export wrote exactly the files of the file list of the panel Ausgabe
+    // (`panels-domain.md` 11.8 Nr. 11).
+    let listed = Arc::new(std::sync::Mutex::new(None::<Vec<String>>));
+    let into = listed.clone();
+    let doc = h.state().connection.state().documents[0].doc;
+    h.state_mut().connection.request(
+        spork_session::Request::GetSlice {
+            doc,
+            slice: spork_session::Slice::OutputFiles {
+                dir: Some(dir.path().to_string_lossy().into_owned()),
+            },
+        },
+        move |_, result| {
+            if let Ok(spork_session::Response::Slice {
+                data: spork_session::SliceData::OutputFiles { files },
+                ..
+            }) = result
+            {
+                let names = files.into_iter().map(|f| f.name).collect();
+                *into.lock().expect("the list") = Some(names);
+            }
+        },
+    );
+    until(&mut h, "the file list", |_| {
+        listed.lock().expect("the list").is_some()
+    });
+    let mut written: Vec<String> = std::fs::read_dir(dir.path())
+        .expect("the folder")
+        .filter_map(Result::ok)
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|name| !name.ends_with(".spork") && !name.starts_with('.'))
+        .collect();
+    written.sort();
+    let mut names = listed.lock().expect("the list").clone().unwrap_or_default();
+    names.sort();
+    assert_eq!(
+        written, names,
+        "the files written are the files of the list"
+    );
 
     // The command line program makes the same file from the saved job, at the same place (the
     // ids of the file come from what it is made from, its path included).

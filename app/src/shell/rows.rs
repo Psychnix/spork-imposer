@@ -466,6 +466,7 @@ fn export(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
         Ok(()) => button.on_hover_text(env.tip("file.export")),
         Err(key) => button.on_disabled_hover_text(env.texts.get(key)),
     };
+    crate::panels::output::note_export_button(ui.ctx(), button.rect);
     if button.clicked() {
         out.push(Out::Run(Invocation::new("file.export")));
     }
