@@ -327,6 +327,7 @@ mod tests {
                 code: "no-data".into(),
                 message: String::new(),
                 holder: None,
+                missing: None,
             }),
         );
         store.apply(
@@ -606,6 +607,7 @@ mod tests {
             code: "no-such-doc".into(),
             message: "gone".into(),
             holder: None,
+            missing: None,
         };
         store.apply(&Slice::Meta, Err(error.clone()));
         assert_eq!(

@@ -66,6 +66,7 @@ fn error(code: &str, holder: Option<LockInfo>) -> RpcError {
         code: code.into(),
         message: code.into(),
         holder,
+        missing: None,
     }
 }
 
@@ -78,6 +79,7 @@ fn opens(probe: &Probe) -> Vec<(String, bool, bool)> {
                 path,
                 read_only,
                 take_over_lock,
+                ..
             } => Some((path, read_only, take_over_lock)),
             _ => None,
         })
@@ -301,12 +303,42 @@ fn cancel_and_escape_close_the_page_of_a_locked_job() {
 }
 
 #[test]
+fn a_package_that_cannot_be_unpacked_beside_itself_asks_for_a_folder() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let package = dir.path().join("job.sporkpack");
+    std::fs::write(&package, "a package").expect("written");
+    let package = package.display().to_string();
+    let folder = dir.path().join("elsewhere").display().to_string();
+    let (mut h, probe) = rig(Lang::En, Settings::default(), false);
+    probe.answer_file(Err(error("io", None)));
+    answer_dialog(&h, Some(&folder));
+    with(&mut h, "file.open_recent", json!({ "path": package }));
+    h.run_steps(8);
+    let asked = dialogs(&h);
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].purpose, Purpose::UnpackTo);
+    assert_eq!(asked[0].kind, DialogKind::Folder);
+    let unpacked: Vec<(String, Option<String>)> = probe
+        .requests()
+        .into_iter()
+        .filter_map(|r| match r {
+            Request::Open {
+                path, unpack_to, ..
+            } => Some((path, unpack_to)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(unpacked, [(package.clone(), None), (package, Some(folder))]);
+}
+
+#[test]
 fn a_job_that_cannot_be_read_gets_a_page_with_retry() {
     let (mut h, probe) = rig(Lang::En, Settings::default(), false);
     probe.answer_file(Err(RpcError {
         code: "load-failed".into(),
         message: "line 3, column 7: expected a value".into(),
         holder: None,
+        missing: None,
     }));
     with(&mut h, "file.open_recent", json!({"path": "/jobs/x.spork"}));
     h.get_by_label_contains("line 3, column 7");
@@ -326,6 +358,7 @@ fn a_job_of_an_older_format_says_so_in_a_bar() {
         read_only: false,
         issues: Vec::new(),
         lock_holder: None,
+        pack: None,
     }));
     with(
         &mut h,
@@ -1004,6 +1037,7 @@ fn the_findings_of_a_file_that_was_opened_are_told() {
         read_only: false,
         issues: vec![finding.clone(), finding],
         lock_holder: None,
+        pack: None,
     }));
     with(
         &mut h,

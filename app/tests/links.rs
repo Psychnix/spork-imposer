@@ -468,6 +468,7 @@ fn a_job_open_elsewhere_gets_a_page_and_opens_read_only() {
             path: job.display().to_string(),
             read_only: false,
             take_over_lock: false,
+            unpack_to: None,
         })
         .expect("the first session");
 

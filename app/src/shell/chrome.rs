@@ -717,6 +717,8 @@ pub struct Shell {
     /// The system dialogs, the questions about unsaved changes and the chains of the file
     /// commands.
     files: files::FileState,
+    /// The presets packages brought and their way into the library.
+    packs: pack::Packs,
     /// The linked files of the sources and the hint bars.
     links: links::Links,
     /// The tabs of jobs that did not open, the one shown and the document behind it.
@@ -802,6 +804,7 @@ impl Shell {
             quit: false,
             files: files::FileState::new(),
             links: links::Links::new(),
+            packs: pack::Packs::new(),
             pages: Vec::new(),
             page: None,
             page_fresh: false,
@@ -984,6 +987,7 @@ impl Shell {
         self.follow_documents();
         self.follow_recovery(&ctx, now);
         self.follow_links();
+        self.follow_packs();
         self.follow_focus(&ctx, now);
         self.retire_hidden_gestures();
         self.want_slices(&ctx);
@@ -1408,6 +1412,7 @@ impl Shell {
     fn follow_tasks(&mut self, ctx: &Context) {
         let mut toasts = Vec::new();
         let mut replaced = Vec::new();
+        let mut lacking = false;
         let state = self.connection.state();
         for task in state.tasks.ordered() {
             if task.is_running() || !self.told.insert(task.id) {
@@ -1428,7 +1433,9 @@ impl Shell {
             match &task.status {
                 // The export the flow of `file.export` follows has its own end (`export.rs`).
                 _ if self.exports.follows(task.doc, &task.kind, task.id) => {}
-                TaskStatus::Done { files, .. } if task.kind.starts_with("export") => {
+                TaskStatus::Done { files, .. }
+                    if task.kind.starts_with("export") || task.kind == "pack" =>
+                {
                     let count = files.len().to_string();
                     let text = self.texts.fmt("ui-task-files", &[("count", &count)]);
                     let action = files.first().map(|file| Action {
@@ -1438,6 +1445,8 @@ impl Shell {
                     toasts.push((Kind::Success, format!("{kind}: {text}"), action));
                 }
                 TaskStatus::Failed(error) => {
+                    // The task list offers to pack without the missing files.
+                    lacking |= error.code == "source-missing" && task.doc == self.active;
                     let text = format!("{kind}: {}", error_text(&self.texts, error));
                     toasts.push((Kind::Error, text, None));
                 }
@@ -1449,6 +1458,9 @@ impl Shell {
         }
         for (doc, result) in replaced {
             self.sources_replaced(ctx, doc, &result);
+        }
+        if lacking {
+            self.show_panel(ctx, PanelId::Tasks);
         }
     }
 
@@ -2110,6 +2122,7 @@ impl Shell {
             Effect::SaveFileAs(doc) => self.save_file_as(ctx, doc),
             Effect::CloseFile(doc) => self.close_file(doc),
             Effect::ExportFile(doc) => self.export_file(doc),
+            Effect::PackFile(doc) => self.pack_file(ctx, doc),
             Effect::Templates { apply } => {
                 crate::panels::library::show_gallery(ctx, apply);
                 self.show_panel(ctx, PanelId::Library);
@@ -2637,6 +2650,7 @@ mod marks;
 mod new_layout;
 mod open_tabs;
 mod other_windows;
+mod pack;
 mod recovery;
 mod registration;
 mod split;

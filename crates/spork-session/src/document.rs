@@ -67,6 +67,12 @@ pub enum SessionError {
     /// The document has unsaved changes.
     #[error("the document has unsaved changes")]
     Unsaved,
+    /// A package or its content breaks a rule of the format (spec `session-rpc` 10b).
+    #[error("the package is not valid: {0}")]
+    PackInvalid(String),
+    /// Files a package needs are not there.
+    #[error("files are missing: {}", .0.join(", "))]
+    SourceMissing(Vec<String>),
     /// Loading failed.
     #[error(transparent)]
     Load(#[from] LoadError),
@@ -160,6 +166,8 @@ impl SessionError {
             SessionError::NoSecretStore => "no-secret-store",
             SessionError::SecretStore(_) => "secret-store",
             SessionError::Load(_) => "load-failed",
+            SessionError::PackInvalid(_) => "pack-invalid",
+            SessionError::SourceMissing(_) => "source-missing",
             SessionError::Busy => "busy",
             SessionError::NoSuchTask(_) => "no-such-task",
             SessionError::NoWorkers => "no-workers",

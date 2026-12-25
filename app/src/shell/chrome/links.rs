@@ -273,6 +273,7 @@ impl Shell {
                 ],
             });
         }
+        bars.extend(self.pack_bar(doc));
         // A read-only job keeps the states it was saved with; the last check tells the truth.
         let status = |source: &SourceDoc| {
             if read_only {
@@ -352,6 +353,11 @@ impl Shell {
             .collect()
     }
 
+    /// Whether the user closed the bar `key` of `doc`.
+    pub(super) fn dismissed(&self, doc: DocId, key: &BarKey) -> bool {
+        self.links.dismissed.contains(&(doc, key.clone()))
+    }
+
     pub(super) fn hint(&mut self, ctx: &Context, doc: DocId, op: HintOp) {
         match op {
             HintOp::Relink(source) => self.pick_replacement(ctx, doc, source),
@@ -380,6 +386,7 @@ impl Shell {
             HintOp::LeaveOnDisk => {
                 self.links.on_disk.remove(&doc);
             }
+            HintOp::ImportPresets => self.import_presets(doc),
             HintOp::Pages(source, choice) => self.take_pages(doc, source, choice),
         }
     }

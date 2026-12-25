@@ -21,6 +21,7 @@ mod links;
 mod lock;
 mod output;
 mod output_files;
+pub mod pack;
 mod pointer;
 mod recovery;
 pub mod registration;
@@ -49,14 +50,15 @@ pub use output::{OutputError, compose_in_worker, compose_stream_in_worker};
 pub use output_files::{
     OutputFile, file_names, numbered_name, output_files, plan_files, unique_names,
 };
+pub use pack::{PackOpened, PackPreset};
 pub use recovery::{RecoveryItem, RecoveryMeta};
 pub use registration::{
     RegistrationError, RegistrationPoint, RegistrationReading, RegistrationSheet,
     calibrate_readings, registration_sheet,
 };
 pub use rpc::{
-    AssetInfo, DocumentInfo, Event, LibraryLayer, Request, Response, RpcError, Slice, SliceData,
-    SourceCheck, TemplateInfo,
+    AssetInfo, DocumentInfo, Event, LibraryLayer, MissingFiles, Request, Response, RpcError, Slice,
+    SliceData, SourceCheck, TemplateInfo,
 };
 pub use schema::session_schema;
 pub use secrets::{KEYRING_SERVICE, Remember, Secret, SecretError, SecretStore, keyring_ref};

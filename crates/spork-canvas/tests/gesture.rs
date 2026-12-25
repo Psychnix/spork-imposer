@@ -255,6 +255,7 @@ fn escape_cancels_the_transaction() {
             code: "stale".into(),
             message: String::new(),
             holder: None,
+            missing: None,
         },
     );
     assert!(out.contains(&Effect::Hint(Hint::Stale)));

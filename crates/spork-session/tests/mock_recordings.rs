@@ -321,6 +321,7 @@ fn open(
             path: path.display().to_string(),
             read_only: options.read_only,
             take_over_lock: false,
+            unpack_to: None,
         })
         .expect("open the job")
     else {

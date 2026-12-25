@@ -331,6 +331,7 @@ fn unexpected(response: &Response) -> RpcError {
         code: "unexpected-response".into(),
         message: format!("{response:?}"),
         holder: None,
+        missing: None,
     }
 }
 
@@ -549,6 +550,7 @@ mod tests {
                 code: "locked".into(),
                 message: "held".into(),
                 holder: None,
+                missing: None,
             }),
         );
         conn.pump(t0);
@@ -558,7 +560,8 @@ mod tests {
             crate::session::Notice::Error(RpcError {
                 code: "locked".into(),
                 message: "held".into(),
-                holder: None
+                holder: None,
+                missing: None
             })
         );
     }
@@ -695,6 +698,7 @@ mod tests {
                 code: "no-workers".into(),
                 message: String::new(),
                 holder: None,
+                missing: None,
             }),
         );
         conn.pump(t0);

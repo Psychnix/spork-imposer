@@ -37,6 +37,8 @@ enum Tag {
         read_only: bool,
         take_over: bool,
         recent: bool,
+        /// The request named the folder a package goes to.
+        unpacking: bool,
     },
     /// Save the document (`forced`: overwrite a file that changed).
     Save { doc: DocId, forced: bool },
@@ -190,8 +192,8 @@ impl FileState {
     }
 }
 
-/// The name of a file for a job called `name`: no path separators, `.spork` at the end.
-fn file_for(name: &str) -> String {
+/// The name of a file for a job called `name`: no path separators, `.<extension>` at the end.
+pub(super) fn file_for(name: &str, extension: &str) -> String {
     let clean: String = name
         .chars()
         .map(|c| {
@@ -204,20 +206,21 @@ fn file_for(name: &str) -> String {
         .collect();
     let clean = clean.trim();
     let clean = if clean.is_empty() { "job" } else { clean };
-    format!("{clean}.spork")
+    format!("{clean}.{extension}")
 }
 
-/// `path` ending in `.spork`: a name that ends in another extension keeps it (`job.txt` becomes
+/// `path` ending in `.<extension>` (`.spork`, `.sporkpack`): a name that ends in another extension keeps it (`job.txt` becomes
 /// `job.txt.spork`, as the save dialog of macOS does), so that the open dialog offers the file.
-fn with_extension(path: &Path) -> PathBuf {
-    let spork = path
+pub(super) fn with_extension(path: &Path, extension: &str) -> PathBuf {
+    if path
         .extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("spork"));
-    if spork {
+        .is_some_and(|own| own.eq_ignore_ascii_case(extension))
+    {
         path.to_path_buf()
     } else {
         let mut name = path.as_os_str().to_owned();
-        name.push(".spork");
+        name.push(".");
+        name.push(extension);
         PathBuf::from(name)
     }
 }
@@ -502,6 +505,18 @@ impl Shell {
 
     /// Opens `path`; a file that is open already only brings its tab forward.
     pub(super) fn open_path(&mut self, path: &str, read_only: bool, take_over: bool, recent: bool) {
+        self.open_into(path, read_only, take_over, recent, None);
+    }
+
+    /// [`Self::open_path`], for a package into the folder `unpack_to`.
+    pub(super) fn open_into(
+        &mut self,
+        path: &str,
+        read_only: bool,
+        take_over: bool,
+        recent: bool,
+        unpack_to: Option<String>,
+    ) {
         let wanted = canonical(path);
         let open = self
             .connection
@@ -523,12 +538,14 @@ impl Shell {
             read_only,
             take_over,
             recent,
+            unpacking: unpack_to.is_some(),
         };
         self.connection.request(
             Request::Open {
                 path: path.to_owned(),
                 read_only,
                 take_over_lock: take_over,
+                unpack_to,
             },
             move |_, result| {
                 let _ = tx.send(Done { tag, result });
@@ -588,7 +605,7 @@ impl Shell {
             kind: crate::shell::files::Kind::SaveJob,
             title: self.texts.get("ui-file-dialog-save-as"),
             dir: self.start_dir(Some(doc)),
-            name: Some(file_for(&name)),
+            name: Some(file_for(&name, "spork")),
         };
         self.ask_dialog(ctx, ask);
     }
@@ -609,7 +626,7 @@ impl Shell {
     }
 
     fn send_save_as(&mut self, doc: DocId, path: &Path) {
-        let path = with_extension(path).to_string_lossy().into_owned();
+        let path = with_extension(path, "spork").to_string_lossy().into_owned();
         let tx = self.files.tx.clone();
         let tag = Tag::SaveAs {
             doc,
@@ -784,7 +801,7 @@ impl Shell {
             kind: crate::shell::files::Kind::SaveJob,
             title: self.texts.get("ui-file-dialog-save-as"),
             dir: self.start_dir(Some(doc)),
-            name: Some(file_for(&name)),
+            name: Some(file_for(&name, "spork")),
         };
         self.files.picker.ask(ctx, ask);
     }
@@ -992,13 +1009,15 @@ impl Shell {
             (Purpose::SaveAs(doc), Some(path)) => {
                 // The dialog asked about overwriting the file it was given; with `.spork` added
                 // another file may be meant. Then the dialog is asked again with that name.
-                let named = with_extension(&path);
+                let named = with_extension(&path, "spork");
                 if named != path && named.exists() {
                     self.ask_save_as_again(ctx, doc, &named);
                 } else {
                     self.send_save_as(doc, &path);
                 }
             }
+            (Purpose::Pack(doc), Some(path)) => self.picked_pack(ctx, doc, &path),
+            (Purpose::UnpackTo, folder) => self.picked_unpack_folder(folder),
             (Purpose::RegistrationSheet(doc, layout), Some(path)) => {
                 // The document may have been closed while the dialog was open.
                 if self.tab_order.contains(&doc) {
@@ -1122,6 +1141,7 @@ impl Shell {
                 | Purpose::AddSources(_)
                 | Purpose::MarkFile { .. }
                 | Purpose::DataFile { .. }
+                | Purpose::Pack(_)
                 | Purpose::OutputDir(_)
                 | Purpose::OpenAfterExport,
                 None,
@@ -1137,9 +1157,14 @@ impl Shell {
                     read_only,
                     take_over,
                     recent,
+                    unpacking,
                 },
                 Err(error),
             ) => {
+                // The folder next to a package cannot be written: ask for another one.
+                if error.code == "io" && !unpacking && self.ask_unpack_folder(ctx, &path) {
+                    return;
+                }
                 if error.code == "locked" && !read_only && !take_over {
                     self.show_locked(path, error.holder);
                 } else if error.code == "load-failed" {
@@ -1157,10 +1182,19 @@ impl Shell {
                     doc,
                     migrated_from,
                     issues,
+                    pack,
                     ..
                 }),
             ) => {
-                self.remember_recent(&path);
+                // A package is opened once; the list keeps the job that came out of it.
+                let job = pack.as_ref().map(|p| Path::new(&p.dir).join("job.spork"));
+                match &job {
+                    Some(job) => self.remember_recent(&job.to_string_lossy()),
+                    None => self.remember_recent(&path),
+                }
+                if let Some(pack) = pack {
+                    self.unpacked(doc, pack);
+                }
                 if let Some(holder) = self.close_pages_of(&path) {
                     self.links.holders.insert(doc, holder);
                 }
@@ -1343,6 +1377,8 @@ impl Shell {
                 self.send_save(doc, true);
             }
             (Prompt::Changed { doc, .. }, Reply::SaveAs) => self.save_file_as_in_flow(ctx, doc),
+            (Prompt::PresetTaken { id }, reply) => self.preset_taken(&id, reply),
+            (Prompt::ReplacePreset { id }, reply) => self.replace_preset(&id, reply),
             // Everything else ends the question: nothing is thrown away.
             (_, _) => self.abort_flow(),
         }

@@ -424,6 +424,7 @@ fn a_reopened_job_asks_for_its_session_password_again() {
             path: file,
             read_only: false,
             take_over_lock: false,
+            unpack_to: None,
         })
         .unwrap()
     else {

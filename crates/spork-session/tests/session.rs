@@ -810,6 +810,7 @@ fn files_are_locked_saved_atomically_and_watched() {
             path: path_text.clone(),
             read_only: false,
             take_over_lock: false,
+            unpack_to: None,
         })
         .unwrap(),
     );
@@ -823,6 +824,7 @@ fn files_are_locked_saved_atomically_and_watched() {
             path: path_text.clone(),
             read_only: false,
             take_over_lock: false,
+            unpack_to: None,
         })
         .unwrap_err();
     assert_eq!(err.code, "locked");
@@ -833,6 +835,7 @@ fn files_are_locked_saved_atomically_and_watched() {
                 path: path_text.clone(),
                 read_only: true,
                 take_over_lock: false,
+                unpack_to: None,
             })
             .unwrap(),
     );
@@ -934,6 +937,7 @@ fn a_failed_save_as_keeps_the_old_file_and_lock() {
             path: path.display().to_string(),
             read_only: false,
             take_over_lock: false,
+            unpack_to: None,
         })
         .unwrap(),
     );

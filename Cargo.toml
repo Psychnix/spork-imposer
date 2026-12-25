@@ -45,6 +45,9 @@ uuid = { version = "1.29", features = ["serde", "v7", "v8"] }
 blake3 = "1.8"
 tracing = "0.1"
 sha2 = "0.10"
+# Job packages (`.sporkpack`, spork-session): Deflate through flate2 only; the backend is the one
+# calamine already builds.
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 imbl = { version = "7", features = ["serde"] }
 libm = "0.2"
 fluent-bundle = "0.16"

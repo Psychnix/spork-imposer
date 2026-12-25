@@ -257,6 +257,16 @@ pub enum TaskSpec {
         /// The file.
         file: String,
     },
+    /// Writes a package (`.sporkpack`) with the job, its files and the presets it uses
+    /// (spec `session-rpc` 10b).
+    Pack {
+        /// Document.
+        doc: DocId,
+        /// The package file.
+        file: String,
+        /// Write the package although files are missing; the manifest marks them.
+        allow_missing: bool,
+    },
     /// Reads the data source of the job for variable data.
     OpenData {
         /// Document.
@@ -289,6 +299,7 @@ impl TaskSpec {
             | Self::ExportProof { doc, .. }
             | Self::ExportRegistrationTest { doc, .. }
             | Self::OpenData { doc }
+            | Self::Pack { doc, .. }
             | Self::PreviewSheet { doc, .. } => Some(*doc),
             Self::NewFromTemplate { .. } => None,
         }
@@ -349,6 +360,7 @@ impl TaskSpec {
             Self::ExportProof { .. } => "export_proof",
             Self::ExportRegistrationTest { .. } => "export_registration_test",
             Self::OpenData { .. } => "open_data",
+            Self::Pack { .. } => "pack",
             Self::PreviewSheet { .. } => "preview_sheet",
         }
     }
@@ -492,6 +504,7 @@ pub fn task_error(code: &str, message: impl Into<String>) -> RpcError {
         code: code.to_owned(),
         message: message.into(),
         holder: None,
+        missing: None,
     }
 }
 

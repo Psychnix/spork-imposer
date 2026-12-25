@@ -142,6 +142,7 @@ fn not_opened() -> Recording {
                 code: "no-data".into(),
                 message: "no data".into(),
                 holder: None,
+                missing: None,
             });
         }
     }
@@ -512,6 +513,7 @@ fn while_the_data_is_read_the_tabs_show_the_step() {
                 code: "task-failed".into(),
                 message: "tickets.csv: no such file".into(),
                 holder: None,
+                missing: None,
             },
         },
     );

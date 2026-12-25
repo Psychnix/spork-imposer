@@ -31,6 +31,11 @@ pub enum Purpose {
     Open,
     /// The file a document is saved to.
     SaveAs(DocId),
+    /// The package a document is written to.
+    Pack(DocId),
+    /// The folder a package is unpacked into, asked for when the one next to it cannot be
+    /// written.
+    UnpackTo,
     /// The PDF the registration test sheet of a layout is written to.
     RegistrationSheet(DocId, spork_model::LayoutId),
     /// The folder an export is written to.
@@ -82,6 +87,8 @@ pub enum Kind {
     OpenJob,
     /// Choose a job file to write.
     SaveJob,
+    /// Choose a package to write.
+    SavePack,
     /// Choose a PDF file to write.
     SavePdf,
     /// Choose a file with this extension to write (data exports, the job schema).
@@ -197,8 +204,14 @@ fn start(ask: Ask) -> Pending {
     if let Some(dir) = ask.dir {
         dialog = dialog.set_directory(dir);
     }
-    if matches!(ask.kind, Kind::OpenJob | Kind::SaveJob) {
+    if ask.kind == Kind::OpenJob {
+        dialog = dialog.add_filter("Spork Imposer", &["spork", "sporkpack"]);
+    }
+    if ask.kind == Kind::SaveJob {
         dialog = dialog.add_filter("Spork Imposer", &["spork"]);
+    }
+    if ask.kind == Kind::SavePack {
+        dialog = dialog.add_filter("Spork Imposer", &["sporkpack"]);
     }
     if ask.kind == Kind::SavePdf {
         dialog = dialog.add_filter("PDF", &["pdf"]);
@@ -231,7 +244,9 @@ fn start(ask: Ask) -> Pending {
         | Kind::MarkPdf
         | Kind::DataFile
         | Kind::Program => Box::pin(dialog.pick_file()),
-        Kind::SaveJob | Kind::SavePdf | Kind::SaveData(_) => Box::pin(dialog.save_file()),
+        Kind::SaveJob | Kind::SavePack | Kind::SavePdf | Kind::SaveData(_) => {
+            Box::pin(dialog.save_file())
+        }
         Kind::Folder => Box::pin(dialog.pick_folder()),
     };
     Box::pin(async move { picked.await.map(|file| file.path().to_path_buf()) })
@@ -442,6 +457,16 @@ pub enum Prompt {
         /// The one who holds the lock, for the text; `None` when the lock file cannot be read.
         user: Option<String>,
     },
+    /// The library already has a preset of a package (`files.md` 5.3).
+    PresetTaken {
+        /// Its id.
+        id: String,
+    },
+    /// Replacing a preset of the library throws the one there away.
+    ReplacePreset {
+        /// Its id.
+        id: String,
+    },
     /// Recovery files are about to be removed for good (`files.md` 3.4).
     DiscardRecovery {
         /// The entries.
@@ -633,6 +658,35 @@ fn content(ui: &mut Ui, texts: &Texts, prompt: &mut Prompt, fresh: bool) -> Opti
                     reply = Some(Reply::Cancel);
                 }
                 if button(ui, texts.get("ui-file-changed-overwrite"), false, fresh) {
+                    reply = Some(Reply::Overwrite);
+                }
+            });
+        }
+        Prompt::PresetTaken { id } => {
+            heading(ui, texts.get("ui-pack-taken-title"));
+            ui.label(texts.fmt("ui-pack-taken-text", &[("id", id)]));
+            ui.add_space(space::S3);
+            ui.horizontal(|ui| {
+                if button(ui, texts.get("ui-pack-skip"), true, fresh) {
+                    reply = Some(Reply::Cancel);
+                }
+                if button(ui, texts.get("ui-pack-replace"), false, fresh) {
+                    reply = Some(Reply::Overwrite);
+                }
+                if button(ui, texts.get("ui-pack-copy"), false, fresh) {
+                    reply = Some(Reply::Number);
+                }
+            });
+        }
+        Prompt::ReplacePreset { id } => {
+            heading(ui, texts.get("ui-pack-replace-title"));
+            ui.label(texts.fmt("ui-pack-replace-text", &[("id", id)]));
+            ui.add_space(space::S3);
+            ui.horizontal(|ui| {
+                if button(ui, texts.get("ui-file-cancel"), true, fresh) {
+                    reply = Some(Reply::Cancel);
+                }
+                if button(ui, texts.get("ui-pack-replace"), false, fresh) {
                     reply = Some(Reply::Overwrite);
                 }
             });

@@ -600,6 +600,7 @@ fn a_preview_the_session_refuses_to_start_shows_as_failed_and_not_as_updating() 
             code: "no-workers".into(),
             message: String::new(),
             holder: None,
+            missing: None,
         }),
         events: Vec::new(),
     });

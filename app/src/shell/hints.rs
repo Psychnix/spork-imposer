@@ -23,6 +23,8 @@ pub enum BarKey {
     Missing(Vec<SourceId>),
     /// The file of a source was changed; the size and time of that change.
     Changed(SourceId, Option<u64>, Option<i64>),
+    /// The package the document came from brought presets.
+    Pack,
 }
 
 /// How a changed number of pages is taken over (`files.md` 6.2).
@@ -55,6 +57,8 @@ pub enum HintOp {
     Overwrite,
     /// Leave the file that changed as it is.
     LeaveOnDisk,
+    /// Take the presets of the package into the user library.
+    ImportPresets,
     /// Take over a changed number of pages.
     Pages(SourceId, PageChoice),
 }

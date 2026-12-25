@@ -357,6 +357,7 @@ impl SessionClient for MockSession {
                     code: "not-recorded".into(),
                     message: format!("not in recording {}: {key}", self.recording.name),
                     holder: None,
+                    missing: None,
                 }),
             }),
         }
