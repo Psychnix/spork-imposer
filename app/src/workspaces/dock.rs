@@ -719,7 +719,10 @@ pub fn body(
         PanelId::Output => panels::output::show(ui, env, out),
         PanelId::OutputPreview => panels::output::preview::show(ui, env, work, out),
         PanelId::Inspector => panels::inspector::show(ui, env, out),
-        PanelId::DropArea => panels::quickstart::show_start(ui, env, out),
+        PanelId::DropArea => {
+            panels::recovery::show(ui, env, out);
+            panels::quickstart::show_start(ui, env, out);
+        }
         PanelId::Quickstart => panels::quickstart::show(ui, env, out),
         PanelId::Suggestions => panels::suggestions::show(ui, env, out),
         PanelId::Separations => panels::separations::show(ui, env, out),

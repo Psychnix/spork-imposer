@@ -9409,6 +9409,73 @@
       ],
       "type": "object"
     },
+    "RecoveryItem": {
+      "description": "One entry of `list_recovery`.",
+      "properties": {
+        "app_version": {
+          "description": "Version of the program that wrote it.",
+          "type": "string"
+        },
+        "disk_hash": {
+          "description": "BLAKE3 of the file as the document last read or wrote it, hex; `None` without a file.\nA restored document compares the file against it, so that saving over a file that was\nchanged since asks first (`changed-on-disk`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "entry": {
+          "description": "Name of the entry.",
+          "type": "string"
+        },
+        "host": {
+          "description": "Computer it was written on.",
+          "type": "string"
+        },
+        "job_id": {
+          "$ref": "#/$defs/JobId",
+          "description": "The job."
+        },
+        "name": {
+          "description": "Name of the job.",
+          "type": "string"
+        },
+        "path": {
+          "description": "The file the job was read from or saved to; `None` if it was never saved.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pid": {
+          "description": "Process that wrote it.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "revision": {
+          "description": "Revision of the document that was written.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "written": {
+          "description": "When it was written, Unix seconds.",
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "entry",
+        "job_id",
+        "name",
+        "revision",
+        "written",
+        "pid",
+        "host",
+        "app_version"
+      ],
+      "type": "object"
+    },
     "Rect": {
       "description": "An axis-aligned rectangle in points, normalized so that `x0 <= x1` and `y0 <= y1`.\n\nConstructors and deserialization normalize; code that writes the fields directly must keep\nthe order.",
       "properties": {
@@ -9728,6 +9795,103 @@
               },
               "required": [
                 "path"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Writes the recovery file of a document (spec 10a); the document stays as it is.",
+          "properties": {
+            "method": {
+              "const": "write_recovery",
+              "type": "string"
+            },
+            "params": {
+              "properties": {
+                "doc": {
+                  "$ref": "#/$defs/DocId",
+                  "description": "Document."
+                },
+                "now": {
+                  "description": "Unix seconds, from the app.",
+                  "format": "int64",
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "doc",
+                "now"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Lists the recovery files.",
+          "properties": {
+            "method": {
+              "const": "list_recovery",
+              "type": "string"
+            }
+          },
+          "required": [
+            "method"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Opens the content of a recovery file as an unsaved document.",
+          "properties": {
+            "method": {
+              "const": "open_recovery",
+              "type": "string"
+            },
+            "params": {
+              "properties": {
+                "entry": {
+                  "description": "Entry of `list_recovery`.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "entry"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Removes a recovery file.",
+          "properties": {
+            "method": {
+              "const": "discard_recovery",
+              "type": "string"
+            },
+            "params": {
+              "properties": {
+                "entry": {
+                  "description": "Entry of `list_recovery`.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "entry"
               ],
               "type": "object"
             }
@@ -10954,6 +11118,17 @@
               "const": "opened",
               "type": "string"
             },
+            "lock_holder": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/LockInfo"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`open_recovery` only: who has the file of the job open, so the document has no\nfile. A lock file that cannot be read gives an empty user and host."
+            },
             "migrated_from": {
               "description": "Format version of the file, if migrated.",
               "format": "uint32",
@@ -10980,6 +11155,63 @@
             "revision",
             "read_only",
             "issues"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The recovery file was written.",
+          "properties": {
+            "entry": {
+              "description": "Its entry.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "recovery_written",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "entry"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The recovery files, the newest first.",
+          "properties": {
+            "items": {
+              "description": "Entries.",
+              "items": {
+                "$ref": "#/$defs/RecoveryItem"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "recovery",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "items"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The recovery file is gone.",
+          "properties": {
+            "entry": {
+              "description": "Its entry.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "recovery_discarded",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "entry"
           ],
           "type": "object"
         },
@@ -11906,6 +12138,20 @@
           },
           "description": "Accent colour per theme."
         },
+        "autosave_seconds": {
+          "default": 60,
+          "description": "Seconds between two recovery files of a changed document (`files.md` A3): 0 is off,\nelse 15 to 3600.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cache_max_age_days": {
+          "default": 30,
+          "description": "Days a cache entry is kept after it was last read; 0 keeps it for good.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
         "check_before_export": {
           "default": true,
           "description": "Check the job before an export.",
@@ -11951,6 +12197,11 @@
             "$ref": "#/$defs/AssetRef"
           },
           "type": "array"
+        },
+        "first_run_done": {
+          "default": false,
+          "description": "The first start is done.",
+          "type": "boolean"
         },
         "history_max_steps": {
           "description": "Most steps of the history; `None` means no limit.",
@@ -12010,6 +12261,11 @@
           "description": "Movement is reduced: animations jump to their end (the 3D fold preview turns a page at once).",
           "type": "boolean"
         },
+        "reload_changed_sources": {
+          "default": false,
+          "description": "Changed sources are read again without asking.",
+          "type": "boolean"
+        },
         "render_cache_mb": {
           "default": 512,
           "description": "Tile cache in memory, MiB.",
@@ -12031,6 +12287,13 @@
           },
           "description": "Severity per issue code.",
           "type": "object"
+        },
+        "team_libraries": {
+          "description": "Team folders of the library, lowest first.",
+          "items": {
+            "$ref": "#/$defs/TeamLibrary"
+          },
+          "type": "array"
         },
         "theme": {
           "$ref": "#/$defs/Theme",
@@ -15484,6 +15747,24 @@
           "type": "object"
         }
       ]
+    },
+    "TeamLibrary": {
+      "description": "A team folder of the library.",
+      "properties": {
+        "path": {
+          "description": "Root of the folder.",
+          "type": "string"
+        },
+        "read_only": {
+          "default": false,
+          "description": "Whether the program may not write there.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
     },
     "Template": {
       "description": "Text with placeholders: {expr}, {expr:format}, {if cond}…{elif cond}…{else}…{end}; {{ and }} for braces.",

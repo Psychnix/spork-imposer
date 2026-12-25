@@ -293,6 +293,7 @@ fn a_job_of_an_older_format_says_so() {
         migrated_from: Some(1),
         read_only: false,
         issues: Vec::new(),
+        lock_holder: None,
     }));
     with(
         &mut h,
@@ -955,6 +956,7 @@ fn the_findings_of_a_file_that_was_opened_are_told() {
         migrated_from: None,
         read_only: false,
         issues: vec![finding.clone(), finding],
+        lock_holder: None,
     }));
     with(
         &mut h,

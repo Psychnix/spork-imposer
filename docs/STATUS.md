@@ -3,8 +3,10 @@
 > At most about 3,000 tokens. Older entries move to `docs/status-archive/` (files up to M6a are German, newer ones English). Update after every completed task.
 
 ## Current
-- **Milestone:** M11 Persistence, robustness, onboarding (Block B, **Sonnet** rules; the session runs on Opus by the owner's choice, see Deviations), not started. M10 is finished (details `docs/status-archive/2026-12-m10.md`). M11 is in `docs/plan/10-meilensteine.md`.
-- **Now:** M10 is finished and merged; the pre-release 0.5.0 (desktop app and command line) is published from main when the pull request of M10i3b merges.
+- **Milestone:** M11 Persistence, robustness, onboarding (Block B, **Sonnet** rules; the session runs on Opus by the owner's choice, see Deviations), in progress. M10 is finished (details `docs/status-archive/2026-12-m10.md`). M11 is in `docs/plan/10-meilensteine.md`.
+- **Now:** M11b. M11 is split into M11a to M11f (`docs/plan/10-meilensteine.md`); version 0.5.0 merged with PR #55.
+- **M11a done (2026-12-25):** folders, library from `<data>/library`, logs, crash files, run marker, autosave, recovery card (`files.md` 16 no. 3–5). Choices: recovery takes over the job lock left by its own crashed writer; own log writer, no new crate; no card snapshot (local times).
+- **Owner decision (2026-12-25):** installers and signing stay with M13 as planned (9.5, 9.7); until then pre-releases ship archives.
 - **M10 acceptance (2026-12-25):** every 1.0 function of chapter 02 is reachable in the UI, checked by `feature_reachability`. Exceptions: A09 `file.pack` (M11, gap L3); G03 inserting a data field (engine backlog, no entry yet); engine gaps skipped by ID: G07 (record check, PD4 = E3) and I06 (free angle, PD13 = E8); H08 (M14). J04–J10 (hotfolders): only the command `automation.hotfolders` is checked; service and panels come with M12. The other skips of the test are gestures, dialogs and automatic behaviour covered elsewhere. Visual tests: the panel snapshots of `panels-domain.md` 16.2 and the workspace baselines.
 - **Blocked:** –
 
@@ -63,7 +65,6 @@ Later:
 - Output (M10g1), left for later: the derived value of "Aus der Presse" for the back rotation is not shown; help anchors per section wait for the per-section F1 help; the empty profile head says "Kein Preset" (shared field component) instead of "Kein Profil"; a custom TrimBox starts at 210 × 297 mm whatever the sheet; the file list waits for its slice without a separate "not available" state; the snapshots of the panels follow in M10i.
 - Gang, tiling and cut plan (M10f), left for later: tile labels and sizes with PD14 (engine backlog E18); "Neues Produkt" is a form inside the panel, not a popover; Ctrl+N works from a row of the table, not yet while the list of items is empty; the snapshots of the panels follow in M10i.
 - 3D fold preview (M10d2), left for later: page images from the tile service (now page numbers on white); sheet thickness from the paper (now optical 0.3 mm); the fold animation, the step slider and the keys of the fold mode with PD2 (E2); the state (mode, leaf, camera) is kept per document in memory, not in the workspace state; the reader copy takes the pages of the part in reading order, not the folded sheets of the signature plan, and shows a single part; the snapshot `fold_3d_half` follows in M10i.
-- Releases (owner's wish, 2026-12-20): build installable releases as soon as the app is usable for real work; decide at pre-release 0.5 (M10i).
 - Library: DIN A0 to A4 (perhaps SRA) as ready-made sheet formats (owner's wish, 2026-12-20).
 - Inspector: the greyed-out tab "Bogen" says why ("show a sheet first") (owner's finding, 2026-12-20).
 - Cross fold with a free page count: requirement E16 in `docs/specs/engine-backlog.md` (owner's wish, 2026-12-21).

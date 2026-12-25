@@ -190,6 +190,13 @@
 ### M11 – Persistenz, Robustheit, Onboarding `[SONNET]` · M
 - **Kontext-Einstieg:** `00-index`, `04-domaenenmodell` (4.10), `07-ui-ux` (7.10), `docs/specs/ui/files.md`.
 - **Aufgaben:** Speichern/Laden/Autosave/Wiederherstellung, Relink/Ersetzen/Dateiüberwachung, `.sporkpack` erstellen/öffnen (Zip-Slip-Schutz), zuletzt geöffnet, Bibliotheksverwaltung (Team-Ordner), Einstellungen vollständig inkl. Sichern und Wiederherstellen (`*.spork-settings`), Erst-Start, Tour, Beispielaufträge, Offline-Hilfe (`F1`), Diagnosepaket, Fehler-UX. Dazu aus dem Review: Dateizuordnung und Einzelinstanz, Cache- und Datenschutz-Einstellungen, Lineal-Ursprung, zweites Fenster.
+- **Teile** (festgelegt 2026-12-25 nach Bestandsaufnahme gegen `docs/specs/ui/files.md`; ein PR je Teil):
+  - [x] M11a Grundlage und Wiederherstellung: Ordner nach `files.md` 1.1, Log-Dateien mit Rotation (9.1), Panic-Hook und Crash-Dateien, Laufmarke `instance.json` (3.3), Benutzer und Rechner in der Sperre, Benutzer-Bibliothek aus `<data>/library`, Einstellungsfelder A3, A1 und A2 in der Session, Autosave (3.2), Karte „Wiederherstellung“ (3.4). Tests 16 Nr. 3, 4, 5. (2026-12-25)
+  - [ ] M11b Verknüpfungen, Sperre, Öffnen: A6 bis A8, Prüfen beim Öffnen und bei Fokus, Hinweisleisten im Dokument, Neu verknüpfen mit Seitenvergleich, Ordner durchsuchen, geänderte Quellen (6), Seite „gesperrt“ mit `platform/process.rs` (4), Fehlerseite im Tab und Migrationsleiste (2.1). Tests Nr. 2, 6, 7, 8.
+  - [ ] M11c Paket: L3 `pack`, Öffnen von `.sporkpack` mit Schutz beim Entpacken, A5 und Übernahme der Presets (5). Tests Nr. 11, 12.
+  - [ ] M11d Onboarding und Hilfe: Erst-Start (7.1), Tour (7.2), Beispielaufträge (7.3), Panel Zuletzt geöffnet mit Vorschaubildern (2.3), `F1` mit `help_id` und Platzhalterseiten (8). Tests Nr. 9, 10, 18.
+  - [ ] M11e Einstellungen, Bibliothek, Cache, Diagnose: Sichern und Wiederherstellen `*.spork-settings` (11), Abschnitt Bibliothek mit Team-Ordnern und A4 (12), Abschnitt Speicher, Frist und L4 (10), Diagnosepaket und Fehler melden (9). Tests Nr. 13 bis 16.
+  - [ ] M11f System und Fehleranzeige: Programmargumente, Dateizuordnung, Einzelinstanz (13), Fehleranzeige mit Details und `confirmations.json` (14), zweites Fenster wiederherstellen, Lineal-Ursprung in den Positionsfeldern (15), Abnahme. Tests Nr. 1, 17, 19.
 - **Abnahme:** Crash-Recovery-Test, Relink-Szenarien, Erst-Start-Test.
 
 ### M12 – Automatisierung `[SONNET]` · M

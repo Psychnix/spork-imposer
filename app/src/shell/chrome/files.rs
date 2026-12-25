@@ -1308,6 +1308,9 @@ impl Shell {
                 let close = self.close_list(then, &items, true);
                 self.start_flow(ctx, then, Vec::new(), close);
             }
+            (Prompt::DiscardRecovery { entries, .. }, Reply::Discard) => {
+                self.discard_recovery(entries);
+            }
             (Prompt::Locked { path, .. }, Reply::ReadOnly) => {
                 self.open_path(&path, true, false, false);
             }

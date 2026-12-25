@@ -440,6 +440,13 @@ pub enum Prompt {
         /// The one who holds the lock, for the text; `None` when the lock file cannot be read.
         user: Option<String>,
     },
+    /// Recovery files are about to be removed for good (`files.md` 3.4).
+    DiscardRecovery {
+        /// The entries.
+        entries: Vec<String>,
+        /// The name of the job, when it is one.
+        name: Option<String>,
+    },
 }
 
 /// What the user chose.
@@ -622,6 +629,26 @@ fn content(ui: &mut Ui, texts: &Texts, prompt: &mut Prompt, fresh: bool) -> Opti
                 }
                 if button(ui, texts.get("ui-file-cancel"), false, fresh) {
                     reply = Some(Reply::Cancel);
+                }
+            });
+        }
+        Prompt::DiscardRecovery { entries, name } => {
+            heading(ui, texts.get("ui-recovery-discard-title"));
+            match name {
+                Some(name) => ui.label(texts.fmt("ui-recovery-discard-one", &[("name", name)])),
+                None => {
+                    let count = entries.len().to_string();
+                    ui.label(texts.fmt("ui-recovery-discard-many", &[("count", &count)]))
+                }
+            };
+            ui.add_space(space::S3);
+            ui.horizontal(|ui| {
+                // The safe answer has the focus.
+                if button(ui, texts.get("ui-file-cancel"), true, fresh) {
+                    reply = Some(Reply::Cancel);
+                }
+                if button(ui, texts.get("ui-recovery-discard"), false, fresh) {
+                    reply = Some(Reply::Discard);
                 }
             });
         }

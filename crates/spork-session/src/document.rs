@@ -326,6 +326,33 @@ impl Document {
         })
     }
 
+    /// A document with the content of a recovery file (`files.md` 3.4): unsaved, with an empty
+    /// history. `lock` is the lock of `path`, the file the content belongs to; without one the
+    /// document has no file.
+    pub(crate) fn recovered(
+        id: DocId,
+        job: Job,
+        file: Option<(PathBuf, JobLock)>,
+        disk_hash: Option<[u8; 32]>,
+        limits: HistoryLimits,
+    ) -> Self {
+        let pinned = job.overrides.clone();
+        let mut document = Self::new(id, job, limits);
+        document.pinned = pinned;
+        document.file = file.map(|(path, lock)| FileState {
+            // The state the content was based on, else the file as it is now.
+            disk_hash: disk_hash.or_else(|| fs::read(&path).ok().map(|bytes| hash_bytes(&bytes))),
+            path,
+            lock: Some(lock),
+        });
+        document
+    }
+
+    /// BLAKE3 of the file as this document last read or wrote it.
+    pub(crate) fn disk_hash(&self) -> Option<[u8; 32]> {
+        self.file.as_ref().and_then(|file| file.disk_hash)
+    }
+
     /// Number in the session.
     #[must_use]
     pub fn id(&self) -> DocId {
@@ -638,16 +665,7 @@ impl Document {
     /// Writes the job with its presets embedded; on success the open job keeps the
     /// embedded versions, without an undo step.
     fn write(&mut self, path: &Path, library: &Library) -> Result<(Saved, [u8; 32]), SessionError> {
-        let mut job = (*self.live).clone();
-        for r in self.pinned.refs() {
-            if !job.overrides.contains(&r)
-                && let Some(asset) = self.pinned.get(&r)
-            {
-                job.overrides.insert(asset);
-            }
-        }
-        let issues = embed_snapshots(&mut job, library);
-        let text = to_file_string(&job);
+        let (job, text, issues) = self.file_content(library);
         write_atomic(path, text.as_bytes())?;
 
         for r in job.overrides.refs() {
@@ -662,5 +680,21 @@ impl Document {
         });
         self.saved = Some(self.live.clone());
         Ok((Saved { issues, changes }, hash_bytes(text.as_bytes())))
+    }
+
+    /// What a save writes: the job with the used presets embedded, the text of its file and
+    /// the findings about the presets. The open job stays as it is.
+    pub(crate) fn file_content(&self, library: &Library) -> (Job, String, Vec<Issue>) {
+        let mut job = (*self.live).clone();
+        for r in self.pinned.refs() {
+            if !job.overrides.contains(&r)
+                && let Some(asset) = self.pinned.get(&r)
+            {
+                job.overrides.insert(asset);
+            }
+        }
+        let issues = embed_snapshots(&mut job, library);
+        let text = to_file_string(&job);
+        (job, text, issues)
     }
 }

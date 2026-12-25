@@ -77,7 +77,7 @@ Die App bestimmt die Ordner mit der Crate `directories` (Qualifier `org`, Organi
 - Abstürze von Workern behandelt die Session (`worker-crashed`, `session-rpc.md` 8.3); sie beenden die App nicht.
 
 ### 3.4 Wiederherstellung beim Start
-- Einträge in `<data>/recovery/`: je Dokument `<entry>.spork` und `<entry>.json` mit `job_id`, `name`, `path` (ursprüngliche Datei oder `null`), `revision`, `written` (Unix-Sekunden), `pid`, `host`, `app_version`. `<entry>` = Job-ID; ein neuer Eintrag desselben Auftrags ersetzt den alten.
+- Einträge in `<data>/recovery/`: je Dokument `<entry>.spork` und `<entry>.json` mit `job_id`, `name`, `path` (ursprüngliche Datei oder `null`), `revision`, `written` (Unix-Sekunden), `pid`, `host`, `app_version`. `<entry>` = Job-ID, bei einer zweiten offenen Kopie desselben Auftrags mit `-2`, `-3` … (`session-rpc.md` 10a); ein neuer Eintrag desselben Dokuments ersetzt den alten.
 - Beim Start ruft die App `list_recovery` (A2). Einträge eines anderen Rechners oder eines laufenden Prozesses werden nicht angeboten. Einträge älter als 30 Tage löscht die App beim Start ohne Rückfrage.
 - **Anzeige (nicht modal):** Karte „Wiederherstellung“ oben im Arbeitsbereich Start, auch wenn Dateien beim Start übergeben wurden.
   - Zweck: nach einem Absturz ungesicherte Änderungen zurückholen.

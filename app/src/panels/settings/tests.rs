@@ -53,6 +53,8 @@ fn changed() -> Settings {
             AssetId::new("paper-a").expect("an id"),
         )],
         open_after_export: Some("/usr/bin/viewer".to_owned()),
+        // Not on the page yet (M11e).
+        ..d
     }
 }
 

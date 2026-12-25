@@ -8,10 +8,13 @@
 
 pub mod canvas;
 pub mod commands;
+pub mod crash;
 pub mod design;
 pub mod gallery;
 pub mod inspector;
+pub mod logging;
 pub mod panels;
+pub mod platform;
 pub mod render;
 pub mod session;
 pub mod shell;

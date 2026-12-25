@@ -242,6 +242,28 @@ pub struct Settings {
     /// the value; the program that shows the files starts the application.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub open_after_export: Option<String>,
+    /// Seconds between two recovery files of a changed document (`files.md` A3): 0 is off,
+    /// else 15 to 3600.
+    pub autosave_seconds: u32,
+    /// Days a cache entry is kept after it was last read; 0 keeps it for good.
+    pub cache_max_age_days: u32,
+    /// Team folders of the library, lowest first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub team_libraries: Vec<TeamLibrary>,
+    /// Changed sources are read again without asking.
+    pub reload_changed_sources: bool,
+    /// The first start is done.
+    pub first_run_done: bool,
+}
+
+/// A team folder of the library.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct TeamLibrary {
+    /// Root of the folder.
+    pub path: String,
+    /// Whether the program may not write there.
+    #[serde(default)]
+    pub read_only: bool,
 }
 
 /// Most entries of [`Settings::recent_files`].
@@ -272,6 +294,11 @@ impl Default for Settings {
             default_paper: None,
             favorite_assets: Vec::new(),
             open_after_export: None,
+            autosave_seconds: 60,
+            cache_max_age_days: 30,
+            team_libraries: Vec::new(),
+            reload_changed_sources: false,
+            first_run_done: false,
         }
     }
 }
@@ -291,6 +318,9 @@ impl Settings {
             .open_after_export
             .take()
             .filter(|program| !program.trim().is_empty());
+        if self.autosave_seconds > 0 {
+            self.autosave_seconds = self.autosave_seconds.clamp(15, 3600);
+        }
         self
     }
 }
@@ -380,7 +410,7 @@ fn read(object: serde_json::Map<String, Value>) -> (Settings, serde_json::Map<St
 }
 
 /// Fields left out of the JSON when empty, so not in the defaults' object.
-const OPTIONAL: [&str; 9] = [
+const OPTIONAL: [&str; 10] = [
     "language",
     "severity_overrides",
     "history_max_steps",
@@ -390,6 +420,7 @@ const OPTIONAL: [&str; 9] = [
     "default_paper",
     "favorite_assets",
     "open_after_export",
+    "team_libraries",
 ];
 
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
