@@ -12,7 +12,7 @@ use spork_geom::Side;
 use spork_i18n::Lang;
 use spork_model::job::{PageKind, PartKind};
 use spork_model::layout::SlotKey;
-use spork_model::{AssetId, AssetKind, AssetRef, EntityPath, Job, PageId, PartId, SourceId};
+use spork_model::{Asset, AssetId, AssetKind, AssetRef, EntityPath, Job, PageId, PartId, SourceId};
 use spork_session::{
     AssetInfo, Command, DataExport, DocId, Exchange, LibraryLayer, Proof, Recording, Request,
     Response, SelectMode, SelectionItem, Settings, SliceData, TaskSpec, ViewChange, ViewState,
@@ -353,16 +353,33 @@ fn proofs_and_data_exports_go_to_the_chosen_file() {
         ("file.export_data.cut_dxf", DataExport::CutDxf, "dxf"),
         ("file.export_data.cut_svg", DataExport::CutSvg, "svg"),
         ("file.export_data.cut_csv", DataExport::CutCsv, "csv"),
+        ("file.export_data.xjdf_zip", DataExport::XjdfZip, "zip"),
+        ("file.export_data.cut_plan", DataExport::CutPlan, "pdf"),
+        (
+            "file.export_data.report_html",
+            DataExport::ReportHtml,
+            "html",
+        ),
     ] {
         probe.clear();
         h.state().files.script.answer(Some("/out/data"));
         run(&mut h, command, None);
+        // CIP3 and SVG cut data may give several files: they go into a folder.
+        let several = matches!(format, DataExport::Ppf | DataExport::CutSvg);
+        let asked = h.state().files.script.asked();
+        let kind = asked.last().expect("a dialog").kind;
+        let (expected, target) = if several {
+            (Kind::Folder, "/out/data".to_owned())
+        } else {
+            (Kind::SaveData(extension), format!("/out/data.{extension}"))
+        };
+        assert_eq!(kind, expected, "{command}");
         assert_eq!(
             started(&probe),
             [TaskSpec::ExportData {
                 doc: DocId(1),
                 formats: vec![format],
-                dir: format!("/out/data.{extension}")
+                dir: target
             }],
             "{command}"
         );
@@ -801,4 +818,90 @@ fn page_commands_from_slots_name_the_pages_of_the_slots() {
         "{:?}",
         probe.requests()
     );
+}
+
+/// The job of the recording `export` names a changed profile of the user's library.
+fn changed_user_profile() -> Recording {
+    let mut rec = recording("export");
+    let id = AssetId::new("user.output.house").expect("an id");
+    let (_, job) = job_of(&rec);
+    let profile = crate::panels::output::model::profile_of(&job, id.clone(), "House");
+    let reference = AssetRef::new(AssetKind::OutputProfile, id.clone());
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::Job { job },
+            ..
+        }) = &mut exchange.result
+        {
+            job.output.profile = Some(id.clone());
+            job.output.standard = spork_model::output::PdfStandard::Pdf17;
+        }
+    }
+    let list = Request::ListAssets {
+        kind: AssetKind::OutputProfile,
+        query: None,
+        layer: None,
+    };
+    let get = Request::GetAsset {
+        reference: reference.clone(),
+    };
+    rec.exchanges
+        .retain(|e| e.request != list && e.request != get);
+    let info = AssetInfo {
+        reference,
+        layer: LibraryLayer::User,
+        name: "House".to_owned(),
+        hidden: false,
+        writable: true,
+    };
+    rec.exchanges.push(Exchange {
+        request: list,
+        result: Ok(Response::Assets { items: vec![info] }),
+        events: Vec::new(),
+    });
+    rec.exchanges.push(Exchange {
+        request: get,
+        result: Ok(Response::Asset {
+            asset: Box::new(Asset::OutputProfile(profile)),
+            layer: LibraryLayer::User,
+        }),
+        events: Vec::new(),
+    });
+    rec
+}
+
+#[test]
+fn a_read_only_job_does_not_write_the_profile_of_the_library() {
+    for read_only in [false, true] {
+        let docs = [doc(1, None, false, read_only)];
+        let (mut h, probe) =
+            rig_on_docs(changed_user_profile(), Lang::En, Settings::default(), &docs);
+        h.state_mut().active = Some(DocId(1));
+        h.run_steps(8);
+        run(&mut h, "window.panel", Some(json!({ "panel": "output" })));
+        h.run_steps(16);
+        probe.clear();
+
+        let ctx = h.ctx.clone();
+        let update = registry::get("panel.output.update_profile").expect("a command");
+        let facts = h.state().facts(&ctx);
+        assert_eq!(dispatch::status(update, &facts).is_ok(), !read_only);
+        // The panel refuses too, should a request reach it another way.
+        crate::panels::output::request(
+            &ctx,
+            DocId(1),
+            crate::panels::output::OutputOp::UpdateProfile,
+        );
+        h.run_steps(16);
+        let written = probe
+            .requests()
+            .iter()
+            .any(|r| matches!(r, Request::SaveAsset { .. }));
+        assert_eq!(
+            written,
+            !read_only,
+            "read only {read_only}: {:?}",
+            probe.requests()
+        );
+    }
 }

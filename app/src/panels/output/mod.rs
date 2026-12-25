@@ -320,7 +320,10 @@ fn profile(ui: &mut Ui, cx: &Cx<'_>, local: &mut Local, out: &mut Vec<Out>) {
         match frame::take_request::<OutputOp>(ui.ctx(), request_id(cx.doc)) {
             Some(OutputOp::ApplyProfile) if cx.writable => Some(PresetEvent::Reset),
             Some(OutputOp::SaveProfile) if cx.writable => Some(PresetEvent::SaveAs),
-            Some(OutputOp::UpdateProfile) if writable && changed => Some(PresetEvent::Update),
+            // As in the menu of the header: not from a read-only job.
+            Some(OutputOp::UpdateProfile) if cx.writable && writable && changed => {
+                Some(PresetEvent::Update)
+            }
             _ => None,
         }
     };

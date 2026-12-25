@@ -312,7 +312,13 @@ pub(super) const COMMANDS: &[CommandSpec] = &[
         &[Condition::Writable],
     )
     .hidden(),
-    cmd("panel.output.update_profile", File, &[], &[Condition::Doc]).hidden(),
+    cmd(
+        "panel.output.update_profile",
+        File,
+        &[],
+        &[Condition::Writable],
+    )
+    .hidden(),
     cmd("panel.output.choose_dir", File, &[], &[Condition::Doc]).hidden(),
     cmd("panel.output.reveal", File, &[], &[Condition::Doc]).hidden(),
     cmd("job.check", Job, &["Mod+Shift+P"], &[Condition::Doc]),

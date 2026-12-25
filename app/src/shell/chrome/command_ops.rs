@@ -490,6 +490,15 @@ fn extension(format: DataExport) -> &'static str {
     }
 }
 
+/// Whether an export can give more than one file, by what `spork export-data` makes of it
+/// (`crates/spork-cli/src/exports.rs`): CIP3 writes one PPF per sheet (`ppf::files`) and the SVG
+/// cut data one file per sheet side (`cut::svg`); every other export is one file. The program
+/// takes `-o` as the file only when exactly one file results, else as a folder, so these two
+/// ask for a folder.
+fn several_files(format: DataExport) -> bool {
+    matches!(format, DataExport::Ppf | DataExport::CutSvg)
+}
+
 /// `path` with `.extension` when the user typed a name without one.
 fn with_default_extension(path: &Path, extension: &str) -> PathBuf {
     if path.extension().is_some() {
@@ -580,6 +589,13 @@ impl Shell {
                 Purpose::Proof(doc, proof),
                 Kind::SavePdf,
                 "ui-file-dialog-proof",
+                None,
+            ),
+            Effect::ExportData(format) if several_files(format) => self.pick_for(
+                ctx,
+                Purpose::ExportData(doc, format),
+                Kind::Folder,
+                "ui-file-dialog-export-folder",
                 None,
             ),
             Effect::ExportData(format) => {
@@ -752,15 +768,17 @@ impl Shell {
             .start_task(TaskSpec::ExportProof { doc, proof, file });
     }
 
-    /// The file the dialog of `file.export_data.*` gave.
+    /// The file or folder the dialog of `file.export_data.*` gave.
     pub(super) fn export_data_to(&mut self, doc: DocId, format: DataExport, path: &Path) {
-        let file = with_default_extension(path, extension(format))
-            .to_string_lossy()
-            .into_owned();
+        let target = if several_files(format) {
+            path.to_path_buf()
+        } else {
+            with_default_extension(path, extension(format))
+        };
         self.connection.start_task(TaskSpec::ExportData {
             doc,
             formats: vec![format],
-            dir: file,
+            dir: target.to_string_lossy().into_owned(),
         });
     }
 
