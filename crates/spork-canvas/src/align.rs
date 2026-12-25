@@ -84,6 +84,30 @@ fn footprint(def: &SlotDef, over: Option<&SlotOverride>, unit: Unit) -> Rect {
     Rect::new(c.x - w / 2.0, c.y - h / 2.0, c.x + w / 2.0, c.y + h / 2.0)
 }
 
+/// Where the definitions have their origin on the sheet: the engine lays a free montage out
+/// shifted by it (by the margins when the sheet is sized by the layout). Taken from the first of
+/// `placed`, the slots of the front with their trimmed sizes on the sheet, that has a definition:
+/// there less what the definition shows with its override. `None` when none has one.
+#[must_use]
+pub fn origin(
+    defs: &[SlotDef],
+    overrides: &[SlotOverride],
+    placed: &[(u32, Rect)],
+    unit: Unit,
+) -> Option<Point> {
+    placed.iter().find_map(|&(index, on_sheet)| {
+        let def = defs.get(usize::try_from(index).ok()?)?;
+        let key = SlotKey {
+            side: Side::Front,
+            index,
+        };
+        let over = overrides.iter().find(|o| o.slot == key);
+        // Not the footprint: a freely turned slot is placed with the trim before its turn.
+        let shown = pt_rect(shown_def(def, over, unit).trim_rect);
+        Some(Point::new(on_sheet.x0 - shown.x0, on_sheet.y0 - shown.y0))
+    })
+}
+
 /// The shift of each box, in the order of `rects`.
 #[must_use]
 pub fn shifts(rects: &[Rect], reference: Reference, op: Op) -> Vec<Point> {
@@ -341,6 +365,25 @@ mod tests {
         // Shown from 210: 210 to the left.
         assert!((left(2, &out) - -10.0).abs() < 1e-6, "{}", left(2, &out));
         assert_eq!(out[0], defs[0]);
+    }
+
+    #[test]
+    fn the_origin_is_what_the_sheet_shows_less_the_definition() {
+        let defs = [def(10.0, 0.0, 40.0, 20.0, Rotation::Quadrant(Quadrant::R0))];
+        let turned = [SlotOverride {
+            slot: SlotKey {
+                side: Side::Front,
+                index: 0,
+            },
+            offset: Point::new(Length::pt(5.0), Length::ZERO),
+            rotation: Some(Rotation::Quadrant(Quadrant::R90)),
+            hidden: false,
+        }];
+        // Shown at 25, -10 in the definitions (offset, then turned about the centre).
+        let placed = [(7, r(0.0, 0.0, 1.0, 1.0)), (0, r(55.0, 30.0, 20.0, 40.0))];
+        let found = origin(&defs, &turned, &placed, Unit::Pt).expect("an origin");
+        assert!((found.x - 30.0).abs() < 1e-6 && (found.y - 40.0).abs() < 1e-6);
+        assert_eq!(origin(&defs, &turned, &placed[..1], Unit::Pt), None);
     }
 
     #[test]

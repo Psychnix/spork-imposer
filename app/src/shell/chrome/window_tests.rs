@@ -12,7 +12,10 @@ use egui_kittest::kittest::Queryable;
 use serde_json::json;
 use spork_i18n::Lang;
 
-use super::tests::{booklet, doc, harness, nothing, recording, shell_in, wide};
+use super::settings_tests::rig_on_docs;
+use super::tests::{
+    booklet, doc, harness, nothing, recording, recording_with_layout, shell_in, wide,
+};
 use super::*;
 use crate::panels::Zone;
 use crate::shell::windows::Key;
@@ -982,4 +985,51 @@ fn the_canvas_state_belongs_to_the_window_that_changed_it() {
         "the main window keeps its mode"
     );
     assert!(main.view.overlays.contains(Overlay::Grid));
+}
+
+#[test]
+fn the_split_popover_shows_in_the_window_that_asked_and_waits_for_its_document() {
+    let docs = [
+        doc(1, Some("/jobs/booklet.spork"), false, false),
+        doc(2, Some("/jobs/second.spork"), false, false),
+    ];
+    let (mut h, probe) = rig_on_docs(
+        recording_with_layout("booklet-saddle-16"),
+        Lang::En,
+        Settings::default(),
+        &docs,
+    );
+    h.run_steps(6);
+    let mut view = h
+        .state()
+        .connection
+        .state()
+        .view(DocId(1))
+        .cloned()
+        .expect("the view");
+    view.selection = vec![spork_session::SelectionItem::Page {
+        id: spork_model::PageId(uuid::Uuid::from_u128(1000)),
+    }];
+    probe.view_changed(DocId(1), view);
+    h.run_steps(6);
+    // The main window shows the other document; the first one has a window of its own.
+    h.state_mut().active = Some(DocId(2));
+    h.state_mut().second.push(Second::new(DocId(1), 2));
+    let key = Key::Second {
+        doc: DocId(1),
+        number: 2,
+    };
+    let ctx = h.ctx.clone();
+    h.state_mut()
+        .run_in(&ctx, &key, &Invocation::new("pages.split_spreads"));
+    h.run_steps(6);
+    assert!(h.query_by_label("Split double pages").is_none());
+    assert_eq!(h.state().active, Some(DocId(2)));
+
+    let mut window = own_window(h.into_state(), key);
+    window.get_by_label("Split double pages");
+    window.get_by_role_and_label(Role::Button, "Cancel").click();
+    window.run_steps(4);
+    assert!(window.query_by_label("Split double pages").is_none());
+    assert!(window.state().split.is_none());
 }

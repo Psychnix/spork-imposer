@@ -127,6 +127,7 @@ impl Shell {
         }
         let t = design::current(&ctx);
         self.overlays_ui(&ctx, &t, &facts, &mut out);
+        self.split_popover(&ctx, &t);
         self.focus_pending(&ctx);
         let asked = !out.is_empty();
         for item in out {
@@ -563,6 +564,12 @@ impl Shell {
                 .any(|key| key.viewport() == self.overlay)
         {
             self.overlay = ViewportId::ROOT;
+        }
+        let wanted = self.wanted_keys();
+        if let Some(ask) = &mut self.split
+            && ask.window.as_ref().is_some_and(|key| !wanted.contains(key))
+        {
+            ask.window = None;
         }
     }
 

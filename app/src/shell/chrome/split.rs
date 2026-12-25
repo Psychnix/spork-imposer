@@ -18,6 +18,7 @@ use crate::design::Tokens;
 use crate::design::tokens::{radius, space};
 use crate::panels::frame;
 use crate::panels::pages::view;
+use crate::shell::windows::Key as Window;
 
 /// The longest edge of a half in points.
 const EDGE: f32 = 120.0;
@@ -31,6 +32,8 @@ pub(super) struct Ask {
     doc: DocId,
     /// The selected pages.
     pages: Vec<PageId>,
+    /// The window it was asked for in, `None` for the main window.
+    pub(super) window: Option<Window>,
 }
 
 enum Choice {
@@ -74,17 +77,25 @@ impl Shell {
         if pages.is_empty() {
             return;
         }
-        self.split = Some(Ask { doc, pages });
+        self.split = Some(Ask {
+            doc,
+            pages,
+            window: self.scope.clone(),
+        });
         ctx.request_repaint();
     }
 
-    /// The popover, while it is open. Called once per frame.
+    /// The popover, while it is open. Called once per frame of each window: it is drawn in the
+    /// window that asked for it while that shows its document, and goes when the document closes.
     pub(super) fn split_popover(&mut self, ctx: &Context, t: &Tokens) {
         let Some(ask) = self.split.clone() else {
             return;
         };
-        if self.active != Some(ask.doc) {
+        if self.connection.state().document(ask.doc).is_none() {
             self.split = None;
+            return;
+        }
+        if ask.window != self.scope || self.active != Some(ask.doc) {
             return;
         }
         let slices = self.split_slices(&ask);

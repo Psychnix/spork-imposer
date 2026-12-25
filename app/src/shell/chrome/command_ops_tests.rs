@@ -8,11 +8,11 @@ use egui::output::OutputCommand;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use serde_json::{Value, json};
-use spork_geom::Side;
+use spork_geom::{Length, Side};
 use spork_i18n::Lang;
 use spork_model::analysis::{PageMeta, SourceMeta};
 use spork_model::job::{PageKind, PartKind};
-use spork_model::layout::SlotKey;
+use spork_model::layout::{SheetSizeSpec, SlotKey};
 use spork_model::{Asset, AssetId, AssetKind, AssetRef, EntityPath, Job, PageId, PartId, SourceId};
 use spork_session::{
     AssetInfo, Command, DataExport, DocId, Exchange, LibraryLayer, PageLocations, PagePlace, Proof,
@@ -1415,4 +1415,76 @@ fn too_few_slots_to_align_are_told_and_change_nothing() {
     let (mut h, probe, _) = montage(&[0, 1]);
     run(&mut h, "sheet.align.distribute_h", None);
     assert_eq!(commands(&probe), []);
+}
+
+/// The free montage on a sheet sized by the layout: the sheet shows the slots shifted by the
+/// margins, and its printable area lies 5 mm inside the paper.
+#[test]
+fn aligning_to_the_paper_and_the_printable_area_allows_for_the_margins() {
+    let (margin, edge) = (Length::mm(20.0), Length::mm(5.0).to_pt());
+    for (to, on_paper) in [
+        (canvas::window::AlignTo::Sheet, 0.0),
+        (canvas::window::AlignTo::Printable, edge),
+    ] {
+        let mut rec = recording_with_layout("manual-free");
+        let m = margin.to_pt();
+        for exchange in &mut rec.exchanges {
+            match &mut exchange.result {
+                Ok(Response::Slice {
+                    data: SliceData::Sheet { sheet, .. },
+                    ..
+                }) => {
+                    for p in &mut sheet.front.placements {
+                        p.trim_rect = p.trim_rect.translate(m, m);
+                    }
+                    let paper = sheet.paper_rect;
+                    sheet.printable_rect = spork_geom::Rect::new(
+                        paper.x0 + edge,
+                        paper.y0 + edge,
+                        paper.x1 - edge,
+                        paper.y1 - edge,
+                    );
+                }
+                Ok(Response::Slice {
+                    data: SliceData::Job { job },
+                    ..
+                }) => {
+                    let mut layout = job.layouts.iter().next().expect("a layout").clone();
+                    layout.sheet.sheet_size = SheetSizeSpec::FromLayout {
+                        margins: spork_geom::Insets {
+                            left: margin,
+                            right: margin,
+                            top: margin,
+                            bottom: margin,
+                        },
+                    };
+                    job.layouts.set(0, layout);
+                }
+                _ => {}
+            }
+        }
+        let (_, job) = job_of(&rec);
+        let id = job.layouts.iter().next().expect("a layout").id;
+        let (mut h, probe) = rig_on(rec, Lang::En, Settings::default());
+        h.run_steps(8);
+        let items = [0, 1]
+            .map(|index| SelectionItem::Slot {
+                layout: id,
+                sheet: 0,
+                slot: SlotKey {
+                    side: Side::Front,
+                    index,
+                },
+            })
+            .to_vec();
+        select(&mut h, &probe, items);
+        h.state_mut()
+            .canvas_of(DocId(1))
+            .edit(canvas::window::Edit::Align(to));
+        run(&mut h, "sheet.align.left", None);
+        for r in &written(&probe)[..2] {
+            // What the sheet shows: the definition plus the margin.
+            assert!((r.x0 + m - on_paper).abs() < 0.01, "{to:?}: {r:?}");
+        }
+    }
 }
