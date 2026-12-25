@@ -647,7 +647,12 @@ fn page_commands(
             vec![Command::RemovePages { ids: beyond }]
         }
         PageChoice::Append => {
+            // Pages of the source that the job still has (kept when the file had fewer) are
+            // not added a second time.
+            let present: std::collections::BTreeSet<u32> =
+                job.pages.iter().filter_map(of_source).collect();
             let new: Vec<LogicalPage> = pages
+                .filter(|page_index| !present.contains(page_index))
                 .map(|page_index| LogicalPage {
                     id: PageId::from(uuid::Uuid::now_v7()),
                     kind: PageKind::Content { source, page_index },
@@ -711,5 +716,34 @@ mod tests {
         });
         let id = SourceId(uuid::Uuid::from_u128(1));
         assert_eq!(replaced(&entry), Some((id, 2, "b", 3, "a")));
+    }
+
+    #[test]
+    fn appending_skips_pages_the_job_kept() {
+        // The file went from 3 to 1 page and the user left the pages; now it has 4.
+        let source = SourceId(uuid::Uuid::from_u128(1));
+        let mut job = Job::new(spork_model::common::JobId(uuid::Uuid::from_u128(2)));
+        for page_index in 0..3 {
+            job.pages.push_back(LogicalPage {
+                id: PageId::from(uuid::Uuid::from_u128(10 + u128::from(page_index))),
+                kind: PageKind::Content { source, page_index },
+                label: None,
+                adjust: Default::default(),
+            });
+        }
+        let commands = page_commands(&job, source, 1..4, PageChoice::Append);
+        let added: Vec<u32> = commands
+            .iter()
+            .filter_map(|c| match c {
+                Command::AddPages { pages, .. } => Some(pages),
+                _ => None,
+            })
+            .flatten()
+            .filter_map(|p| match p.kind {
+                PageKind::Content { page_index, .. } => Some(page_index),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(added, [3]);
     }
 }

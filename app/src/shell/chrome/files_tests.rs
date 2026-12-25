@@ -285,6 +285,8 @@ fn cancel_and_escape_close_the_page_of_a_locked_job() {
         h.get_by_label_contains("the lock file cannot be read");
         probe.clear();
         if by_escape {
+            // The page gave its first button the focus; Esc still closes it.
+            assert!(h.ctx.memory(egui::Memory::focused).is_some());
             h.key_press(egui::Key::Escape);
             h.run_steps(6);
         } else {
