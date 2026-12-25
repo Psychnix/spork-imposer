@@ -74,6 +74,10 @@ pub enum Out {
         /// The number the panel gave the step.
         ticket: u64,
     },
+    /// Restore or discard entries of the recovery card.
+    Recovery(crate::shell::recovery::Op),
+    /// A panel drew an area that `F6` walks through.
+    Area(Found),
     /// Ask the system dialog for the file of the registration test sheet of a layout.
     PickRegistrationSheet {
         /// Document.
@@ -387,6 +391,8 @@ pub struct Env<'a> {
     pub output_dir: Option<&'a str>,
     /// The export line of the active document (`panels-domain.md` 11.4).
     pub export_line: Option<&'a crate::panels::output::model::ExportLine>,
+    /// The entries of the recovery card, where autosave and recovery are on.
+    pub recovery: Option<&'a crate::shell::recovery::Card>,
 }
 
 /// What the shell and the menu bar of the system exchange (the bar itself is outside the shell:
@@ -459,6 +465,7 @@ fn waits_for_answer(item: &Out) -> bool {
             | Out::Reveal(_)
             | Out::SetSettings(_)
             | Out::SetKeymap { .. }
+            | Out::Recovery(_)
     )
 }
 
@@ -696,6 +703,8 @@ pub struct Shell {
     files: files::FileState,
     /// The export flow: the popover of the checks and the export line of each document.
     exports: export::ExportState,
+    /// Autosave and the recovery card, where they are turned on.
+    recovery: Option<recovery::Recovery>,
 }
 
 impl Shell {
@@ -767,6 +776,7 @@ impl Shell {
             quit: false,
             files: files::FileState::new(),
             exports: export::ExportState::default(),
+            recovery: None,
         }
     }
 
@@ -845,6 +855,11 @@ impl Shell {
     #[must_use]
     pub fn workspaces(&self) -> &Workspaces {
         &self.workspaces
+    }
+
+    /// The way to the session, for tests that act in its place.
+    pub fn connection_mut(&mut self) -> &mut Connection {
+        &mut self.connection
     }
 
     /// The workspaces and their files, for changing a layout.
@@ -934,6 +949,7 @@ impl Shell {
         design::sync(&ctx, &self.connection.state().settings);
         self.follow_settings();
         self.follow_documents();
+        self.follow_recovery(&ctx, now);
         self.retire_hidden_gestures();
         self.want_slices(&ctx);
         self.follow_tasks();
@@ -1002,6 +1018,7 @@ impl Shell {
                 parameters: self.view_states.parameters(doc),
                 output_dir: self.view_states.output_dir(doc),
                 export_line: doc.and_then(|d| self.exports.lines.get(&d)),
+                recovery: self.recovery.as_ref().map(|r| &r.card),
                 last_step: doc.and_then(|d| self.last_steps.get(&d)),
             };
             if self.native.on && self.native.focus.is_none() {
@@ -1028,6 +1045,12 @@ impl Shell {
         self.canvas.measure = status.as_ref().and_then(|s| s.measure);
         self.canvas.images_unavailable = status.is_some_and(|s| s.images_unavailable);
         self.areas = drawn.areas;
+        // Areas a panel drew, before any command of this frame walks through them.
+        for item in &out {
+            if let Out::Area(found) = item {
+                self.areas.push(*found);
+            }
+        }
         if let Some((from, to)) = drawn.fitted {
             self.workspaces.accept(&workspace_id, from, to);
         }
@@ -1504,6 +1527,9 @@ impl Shell {
                 self.question_seen = true;
             }
             Out::Run(call) => self.run_with(ctx, &call, facts),
+            Out::Recovery(op) => self.recovery_op(op),
+            // Taken already, right after drawing.
+            Out::Area(_) => {}
             Out::Request(request) => {
                 self.connection.send(*request);
             }
@@ -2514,6 +2540,7 @@ mod library;
 mod marks;
 mod new_layout;
 mod other_windows;
+mod recovery;
 mod registration;
 mod split;
 mod suggestions;

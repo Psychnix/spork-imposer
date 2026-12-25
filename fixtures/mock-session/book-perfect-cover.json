@@ -9375,7 +9375,11 @@
             "history_memory_mb": 256,
             "render_cache_mb": 512,
             "disk_cache_mb": 2048,
-            "update_check": false
+            "update_check": false,
+            "autosave_seconds": 60,
+            "cache_max_age_days": 30,
+            "reload_changed_sources": false,
+            "first_run_done": false
           }
         }
       }

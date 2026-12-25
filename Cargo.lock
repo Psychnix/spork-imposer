@@ -4172,10 +4172,12 @@ dependencies = [
  "egui",
  "egui_dock",
  "egui_kittest",
+ "gethostname",
  "image",
  "jiff",
  "muda",
  "rfd",
+ "rustix 1.1.6",
  "serde",
  "serde_json",
  "sha2",
@@ -4192,6 +4194,7 @@ dependencies = [
  "tempfile",
  "tracing",
  "uuid",
+ "windows-sys 0.61.2",
  "zstd",
 ]
 

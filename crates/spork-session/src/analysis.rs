@@ -12,6 +12,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, SystemTime};
 
 use spork_geom::Rect;
 use spork_ipc::pdf::{Request as PdfRequest, Response as PdfResponse};
@@ -20,6 +21,14 @@ use spork_model::analysis::{
     ANALYSIS_VERSION, ImageUse, PageObjects, SourceAnalysis, is_sha256_hex,
 };
 use spork_render::RenderWorker;
+
+/// Whether the file is one of this cache.
+fn is_cache_file(path: &Path) -> bool {
+    path.file_stem()
+        .and_then(|s| s.to_str())
+        .is_some_and(is_sha256_hex)
+        && path.extension().is_some_and(|e| e == "json")
+}
 
 /// Analyses by file hash.
 #[derive(Debug, Default)]
@@ -57,11 +66,17 @@ impl AnalysisCache {
             return Some(Arc::clone(found));
         }
         let path = self.file(sha256)?;
-        let text = fs::read_to_string(path).ok()?;
+        let text = fs::read_to_string(&path).ok()?;
         let analysis: SourceAnalysis = serde_json::from_str(&text).ok()?;
         if analysis.version != ANALYSIS_VERSION || analysis.sha256 != sha256 {
             return None;
         }
+        // The time of the file says when it was last read (`prune`); a folder that cannot be
+        // written only means that the file counts as older.
+        let _ = fs::File::options()
+            .write(true)
+            .open(&path)
+            .and_then(|file| file.set_modified(SystemTime::now()));
         let analysis = Arc::new(analysis);
         self.memory.insert(sha256.to_owned(), Arc::clone(&analysis));
         Some(analysis)
@@ -81,6 +96,24 @@ impl AnalysisCache {
         (analysis, written)
     }
 
+    /// Removes the files on disk that were not read for more than `max_age` before `now`.
+    /// What cannot be read or removed stays.
+    pub fn prune(&mut self, max_age: Duration, now: SystemTime) {
+        let Some(entries) = self.dir.as_ref().and_then(|dir| fs::read_dir(dir).ok()) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let old = entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .is_ok_and(|read| now.duration_since(read).is_ok_and(|age| age > max_age));
+            if old && is_cache_file(&path) {
+                let _ = fs::remove_file(&path);
+            }
+        }
+    }
+
     /// Forgets everything, in memory and on disk.
     ///
     /// # Errors
@@ -97,12 +130,7 @@ impl AnalysisCache {
         };
         for entry in entries {
             let path = entry?.path();
-            let ours = path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .is_some_and(is_sha256_hex)
-                && path.extension().is_some_and(|e| e == "json");
-            if ours {
+            if is_cache_file(&path) {
                 fs::remove_file(&path)?;
             }
         }

@@ -78,8 +78,28 @@ impl Connection {
         request: Request,
         callback: impl FnOnce(&mut State, Result<Response, RpcError>) + Send + 'static,
     ) -> RequestId {
+        // Which documents have a gesture under way: from the request that begins a transaction
+        // until the session has answered the one that ends it, or refused to begin it.
+        let callback: Callback = match request {
+            Request::BeginTx { doc, .. } => {
+                self.state.open_transactions.insert(doc);
+                Box::new(move |state, result| {
+                    if result.as_ref().is_err_and(|e| e.code != "tx-open") {
+                        state.open_transactions.remove(&doc);
+                    }
+                    callback(state, result);
+                })
+            }
+            Request::CommitTx { doc } | Request::CancelTx { doc } => {
+                Box::new(move |state, result| {
+                    state.open_transactions.remove(&doc);
+                    callback(state, result);
+                })
+            }
+            _ => Box::new(callback),
+        };
         let id = self.client.request(request);
-        self.pending.insert(id, Box::new(callback));
+        self.pending.insert(id, callback);
         id
     }
 

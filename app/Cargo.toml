@@ -37,6 +37,8 @@ sha2.workspace = true
 rfd.workspace = true
 # The local time of the last export in the panel Ausgabe ("14:05"); only the app reads the clock.
 jiff = "0.2"
+# The name of the computer, without environment variables; for lock files and recovery files.
+gethostname = "1"
 eframe = { version = "=0.38.0", default-features = false, features = ["accesskit", "wgpu", "wayland", "x11"] }
 egui = { version = "=0.38.0", default-features = false }
 egui_dock = { version = "=0.23.0", default-features = false, features = ["serde"] }
@@ -48,6 +50,13 @@ tempfile.workspace = true
 
 [lints]
 workspace = true
+
+# Whether a process still runs, and the version of the system (`src/platform/`).
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["process", "system"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Wdk_System_SystemServices", "Win32_Foundation", "Win32_System_SystemInformation", "Win32_System_Threading"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 muda = { version = "0.22.2", default-features = false }

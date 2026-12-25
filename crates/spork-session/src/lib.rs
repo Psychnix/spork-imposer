@@ -21,6 +21,7 @@ mod lock;
 mod output;
 mod output_files;
 mod pointer;
+mod recovery;
 pub mod registration;
 mod rpc;
 mod schema;
@@ -46,6 +47,7 @@ pub use output::{OutputError, compose_in_worker, compose_stream_in_worker};
 pub use output_files::{
     OutputFile, file_names, numbered_name, output_files, plan_files, unique_names,
 };
+pub use recovery::{RecoveryItem, RecoveryMeta};
 pub use registration::{
     RegistrationError, RegistrationPoint, RegistrationReading, RegistrationSheet,
     calibrate_readings, registration_sheet,
@@ -59,7 +61,7 @@ pub use secrets::{KEYRING_SERVICE, Remember, Secret, SecretError, SecretStore, k
 pub use session::{ContextSource, Identity, InteractiveIdGen, Session, TaskWaker};
 pub use settings::{
     Accent, Accents, Density, Keymap, Language, RECENT_FILES, RulerBox, RulerCorner, RulerOrigin,
-    SETTINGS_FILE, Settings, SeverityOverride, Theme, Units,
+    SETTINGS_FILE, Settings, SeverityOverride, TeamLibrary, Theme, Units,
 };
 pub use tasks::{
     Cancel, DataExport, ExportJob, ExportKind, Exported, ProcessWorkers, Proof, TaskId, TaskInfo,

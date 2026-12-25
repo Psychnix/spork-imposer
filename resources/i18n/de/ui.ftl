@@ -344,3 +344,22 @@ ui-split-confirm = Teilen
 ui-split-cancel = Abbrechen
 ui-split-loading = Die Seiten werden gelesen …
 ui-split-skipped = Nicht teilbar: { $count } (schon halbiert, ohne Quelldatei oder in Umschlag oder Nutzen verwendet)
+
+# Autosave und Wiederherstellung (files.md 3.2–3.4).
+ui-recovery-title = Wiederherstellung
+ui-recovery-unexpected = Spork Imposer wurde unerwartet beendet.
+ui-recovery-diagnostics = Diagnosepaket erstellen…
+ui-recovery-never-saved = nie gespeichert
+ui-recovery-written = Zuletzt gesichert: { $time }
+ui-recovery-file-newer = die gespeicherte Datei ist neuer
+ui-recovery-entry-newer = neuer als die gespeicherte Datei
+ui-recovery-restore = Wiederherstellen
+ui-recovery-discard = Verwerfen
+ui-recovery-restore-all = Alle wiederherstellen
+ui-recovery-discard-all = Alle verwerfen
+ui-recovery-discard-title = Wiederherstellung verwerfen?
+ui-recovery-discard-one = Die gesicherten Änderungen an „{ $name }“ werden endgültig gelöscht.
+ui-recovery-discard-many = Die gesicherten Änderungen von { $count } Aufträgen werden endgültig gelöscht.
+ui-recovery-locked = „{ $name }“ wurde ohne Datei geöffnet: { $user } auf { $host } hat die Auftragsdatei geöffnet.
+ui-recovery-locked-unknown = „{ $name }“ wurde ohne Datei geöffnet: Die Auftragsdatei ist gesperrt.
+ui-recovery-write-failed = Die Wiederherstellungsdatei für „{ $name }“ konnte nicht geschrieben werden.

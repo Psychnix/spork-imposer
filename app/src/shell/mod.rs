@@ -14,6 +14,7 @@ pub mod chrome;
 pub mod dirs;
 pub mod files;
 pub mod native_menu;
+pub mod recovery;
 pub mod reveal;
 pub mod rows;
 pub mod save_as;
@@ -36,17 +37,20 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use spork_i18n::Lang;
-use spork_library::Library;
+use spork_library::{Library, LibraryDirs, TeamDir};
 use spork_render::RenderWorker;
 use spork_session::{
-    Identity, Language, ProcessWorkers, Session, SessionClient, SessionHandle, Settings,
+    AnalysisCache, Identity, Language, ProcessWorkers, Session, SessionClient, SessionHandle,
+    Settings, TeamLibrary,
 };
 
 use crate::commands::keymap::Os;
+use crate::crash::{self, RunMarker};
 use crate::design;
 use crate::session::Connection;
 use crate::texts::Texts;
 use crate::workers::{self, Paths};
+use crate::{logging, platform};
 use chrome::Shell;
 use native_menu::NativeMenu;
 use startup::{Startup, phase};
@@ -264,21 +268,56 @@ fn settle_render(
 /// when the session has news.
 fn connect(
     paths: &Paths,
-    config_dir: Option<&Path>,
+    folders: &Folders,
+    identity: Identity,
     waker: impl Fn() + Send + 'static,
 ) -> Connection {
-    let mut session = Session::new(Arc::new(Library::builtin()), Identity::default()).with_workers(
-        Arc::new(ProcessWorkers {
+    let mut session = Session::new(Arc::new(Library::builtin()), identity).with_workers(Arc::new(
+        ProcessWorkers {
             cli: paths.pdf_worker.clone(),
             render: Some(paths.render_worker.clone()),
             pdfium: paths.pdfium.clone(),
-        }),
-    );
-    if let Some(dir) = config_dir {
+        },
+    ));
+    if let Some(dir) = &folders.config {
         session = session.with_config_dir(dir);
+    }
+    if let Some(cache) = &folders.cache {
+        session = session.with_analysis_cache(AnalysisCache::with_dir(cache.join("analysis")));
+    }
+    if let Some(data) = &folders.data {
+        session = session.with_recovery_dir(data.join("recovery"));
+        let library = user_library(data, &session.settings().team_libraries);
+        session.set_library(Arc::new(library));
     }
     let client: Box<dyn SessionClient + Send> = Box::new(SessionHandle::spawn(session, waker));
     Connection::new(client, Instant::now())
+}
+
+/// The folders of the user the session works in; `None` leaves what would be kept there alone.
+struct Folders {
+    config: Option<PathBuf>,
+    data: Option<PathBuf>,
+    cache: Option<PathBuf>,
+}
+
+/// The library of the built-in assets, the team folders of the settings and the user's own
+/// folder. A file that cannot be loaded is left out and logged.
+fn user_library(data: &Path, team: &[TeamLibrary]) -> Library {
+    let library = Library::load(&LibraryDirs {
+        team: team
+            .iter()
+            .map(|dir| TeamDir {
+                path: PathBuf::from(&dir.path),
+                read_only: dir.read_only,
+            })
+            .collect(),
+        user: Some(data.join("library")),
+    });
+    for problem in library.problems() {
+        tracing::warn!("library file left out: {problem:?}");
+    }
+    library
 }
 
 /// Asks for the settings and waits (at most `timeout`) until they are there, so the first
@@ -328,11 +367,36 @@ pub fn run(args: impl IntoIterator<Item = String>) -> ExitCode {
     } else {
         args.data_dir.or_else(dirs::data_dir)
     };
+    let identity = Identity {
+        user: platform::user_name(),
+        host: platform::host_name(),
+    };
+    // Log, crash files and the run marker, before anything can fail (`files.md` 3.3, 9.1).
+    let marker = data_dir.as_deref().map(|data| {
+        logging::init(data.join("logs"));
+        crash::install_panic_hook(data.join("crash"));
+        tracing::info!("started, version {}", env!("CARGO_PKG_VERSION"));
+        RunMarker::start(data, &identity.host)
+    });
+    let unexpected_end = marker.as_ref().is_some_and(|(_, unexpected)| *unexpected);
+    if unexpected_end {
+        tracing::warn!("the run before ended unexpectedly");
+    }
+    let host = identity.host.clone();
+    let folders = Folders {
+        config: config_dir.clone(),
+        data: data_dir.clone(),
+        cache: args
+            .startup_report
+            .is_none()
+            .then(dirs::cache_dir)
+            .flatten(),
+    };
     let context = Arc::new(OnceLock::<egui::Context>::new());
     let render = start_render_worker(paths.clone(), Arc::clone(&context));
     let mut connection = startup.measure(phase::SETTINGS, || {
         let waker = Arc::clone(&context);
-        let mut connection = connect(&paths, config_dir.as_deref(), move || {
+        let mut connection = connect(&paths, &folders, identity, move || {
             if let Some(ctx) = waker.get() {
                 ctx.request_repaint();
             }
@@ -401,6 +465,13 @@ pub fn run(args: impl IntoIterator<Item = String>) -> ExitCode {
             let mut shell = Shell::new(connection, texts, config_dir.clone(), os)
                 .with_data_dir(data_dir)
                 .with_forced_language(forced_language);
+            if folders.data.is_some() {
+                shell = shell.with_recovery(recovery::Options {
+                    host,
+                    unexpected_end,
+                    interval: None,
+                });
+            }
             shell.set_native_menu(native_menu.is_some());
             shell.set_render(render_setup);
             Ok(Box::new(ShellApp {
@@ -422,6 +493,10 @@ pub fn run(args: impl IntoIterator<Item = String>) -> ExitCode {
             }))
         }),
     );
+    // The window is closed in the regular way: the marker of this run goes.
+    if let Some((marker, _)) = marker {
+        marker.finish();
+    }
     match result {
         Ok(()) if !report_failed.load(Ordering::Relaxed) => ExitCode::SUCCESS,
         Ok(()) => ExitCode::FAILURE,

@@ -344,3 +344,22 @@ ui-split-confirm = Split
 ui-split-cancel = Cancel
 ui-split-loading = Reading the pages …
 ui-split-skipped = Cannot be split: { $count } (a half already, without a source file, or used by a cover or a slot)
+
+# Autosave and recovery (files.md 3.2–3.4).
+ui-recovery-title = Recovery
+ui-recovery-unexpected = Spork Imposer quit unexpectedly.
+ui-recovery-diagnostics = Create diagnostics package…
+ui-recovery-never-saved = never saved
+ui-recovery-written = Last written: { $time }
+ui-recovery-file-newer = the saved file is newer
+ui-recovery-entry-newer = newer than the saved file
+ui-recovery-restore = Restore
+ui-recovery-discard = Discard
+ui-recovery-restore-all = Restore all
+ui-recovery-discard-all = Discard all
+ui-recovery-discard-title = Discard the recovery?
+ui-recovery-discard-one = The kept changes of “{ $name }” will be deleted for good.
+ui-recovery-discard-many = The kept changes of { $count } jobs will be deleted for good.
+ui-recovery-locked = “{ $name }” was opened without a file: { $user } on { $host } has the job file open.
+ui-recovery-locked-unknown = “{ $name }” was opened without a file: the job file is locked.
+ui-recovery-write-failed = The recovery file of “{ $name }” could not be written.

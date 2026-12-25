@@ -21,6 +21,8 @@ use crate::texts::Texts;
 /// An area, in the order of the cycle of `F6`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Area {
+    /// The card "Wiederherstellung" of the start workspace, while it is there (`files.md` 3.4).
+    Recovery,
     /// The title bar with the menu.
     Title,
     /// The row of the document tabs.
@@ -47,7 +49,8 @@ pub enum Area {
 
 impl Area {
     /// All areas in the order of the cycle.
-    pub const ALL: [Area; 11] = [
+    pub const ALL: [Area; 12] = [
+        Area::Recovery,
         Area::Title,
         Area::Documents,
         Area::Workspaces,
@@ -65,6 +68,7 @@ impl Area {
     #[must_use]
     pub fn label_key(self) -> &'static str {
         match self {
+            Area::Recovery => "ui-recovery-title",
             Area::Title => "ui-area-title",
             Area::Documents => "ui-area-documents",
             Area::Workspaces => "ui-area-workspaces",
@@ -81,6 +85,7 @@ impl Area {
 
     fn name(self) -> &'static str {
         match self {
+            Area::Recovery => "recovery",
             Area::Title => "title",
             Area::Documents => "documents",
             Area::Workspaces => "workspaces",

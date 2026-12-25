@@ -158,6 +158,7 @@ fn run(
         let _ = outbound.send(message);
         waker();
     };
+    session.prune_caches();
     while let Ok(first) = inbound.recv() {
         let mut next = Some(first);
         while let Some(message) = next {

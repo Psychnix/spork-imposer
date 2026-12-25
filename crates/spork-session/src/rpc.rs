@@ -25,6 +25,7 @@ use crate::document::DocId;
 use crate::engine::{PageLocations, SheetSummary};
 use crate::history::HistoryItem;
 use crate::lock::LockInfo;
+use crate::recovery::RecoveryItem;
 use crate::settings::Settings;
 use crate::tasks::{TaskId, TaskInfo, TaskOutcome, TaskSpec};
 use crate::view::{ViewChange, ViewState};
@@ -50,6 +51,25 @@ pub enum Request {
         /// Remove a stale lock first.
         #[serde(default)]
         take_over_lock: bool,
+    },
+    /// Writes the recovery file of a document (spec 10a); the document stays as it is.
+    WriteRecovery {
+        /// Document.
+        doc: DocId,
+        /// Unix seconds, from the app.
+        now: i64,
+    },
+    /// Lists the recovery files.
+    ListRecovery,
+    /// Opens the content of a recovery file as an unsaved document.
+    OpenRecovery {
+        /// Entry of `list_recovery`.
+        entry: String,
+    },
+    /// Removes a recovery file.
+    DiscardRecovery {
+        /// Entry of `list_recovery`.
+        entry: String,
     },
     /// Saves a document to its file.
     Save {
@@ -608,6 +628,25 @@ pub enum Response {
         read_only: bool,
         /// Findings of the structural check.
         issues: Vec<Issue>,
+        /// `open_recovery` only: who has the file of the job open, so the document has no
+        /// file. A lock file that cannot be read gives an empty user and host.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        lock_holder: Option<LockInfo>,
+    },
+    /// The recovery file was written.
+    RecoveryWritten {
+        /// Its entry.
+        entry: String,
+    },
+    /// The recovery files, the newest first.
+    Recovery {
+        /// Entries.
+        items: Vec<RecoveryItem>,
+    },
+    /// The recovery file is gone.
+    RecoveryDiscarded {
+        /// Its entry.
+        entry: String,
     },
     /// Saved; findings about presets.
     Saved {

@@ -76,6 +76,8 @@ impl std::fmt::Debug for Transaction {
 /// Everything the session told the app.
 #[derive(Debug, Default)]
 pub struct State {
+    /// Documents with an open transaction, as far as the requests of the app tell.
+    pub(super) open_transactions: HashSet<DocId>,
     /// Open documents, in tab order.
     pub documents: Vec<DocumentInfo>,
     /// View state of each document (selection, active sheet, tool).
@@ -190,6 +192,12 @@ pub(crate) struct PressSaved {
 }
 
 impl State {
+    /// Whether a transaction of the document is open.
+    #[must_use]
+    pub fn in_transaction(&self, doc: DocId) -> bool {
+        self.open_transactions.contains(&doc)
+    }
+
     /// Asks for `request` once the answer that called for it is dealt with. A failure of the
     /// request becomes a toast.
     pub fn follow_with(&mut self, request: Request) {

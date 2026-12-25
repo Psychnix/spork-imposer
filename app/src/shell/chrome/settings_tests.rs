@@ -676,6 +676,7 @@ impl SessionClient for Tap {
                             migrated_from: None,
                             read_only: *read_only,
                             issues: Vec::new(),
+                            lock_holder: None,
                         },
                         Request::Save { .. } => Response::Saved {
                             path: "/jobs/booklet.spork".into(),

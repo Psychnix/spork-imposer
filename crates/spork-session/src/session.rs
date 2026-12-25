@@ -27,6 +27,7 @@ use spork_library::{Layer, Library};
 use spork_model::analysis::{SourceAnalysis, sha256_of};
 use spork_model::job::{JobMeta, SecretRef, SourceDoc, SourceStatus};
 use spork_model::library::{JobTemplate, TemplateParameter};
+use spork_model::load_job;
 use spork_model::{
     AssetId, AssetKind, EntityPath, IdGen, Job, PropertyPath, RenderContext, validate,
 };
@@ -40,7 +41,8 @@ use crate::document::{DocId, Document, OpenMode, SessionError};
 use crate::engine::EngineState;
 use crate::engine::{prepare, with_overrides};
 use crate::history::HistoryLimits;
-use crate::lock::{LockError, LockInfo};
+use crate::lock::{JobLock, LockError, LockInfo};
+use crate::recovery::{self, RecoveryMeta};
 use crate::rpc::{
     AssetInfo, DocumentInfo, Event, LibraryLayer, Request, Response, RpcError, Slice, SliceData,
     SourceCheck, TemplateInfo,
@@ -109,6 +111,11 @@ pub struct Session {
     /// log or a diagnostic package.
     secrets: BTreeMap<(DocId, SourceId, String), Secret>,
     secret_store: Option<Arc<dyn SecretStore>>,
+    /// Folder of the recovery files.
+    recovery_dir: Option<PathBuf>,
+    /// The recovery entry each document wrote or was opened from: what a save or close of
+    /// that document removes.
+    recovery_entries: BTreeMap<DocId, String>,
 }
 
 /// Called from a task's thread when it has news for the session thread.
@@ -197,6 +204,8 @@ impl Session {
             records: BTreeMap::new(),
             secrets: BTreeMap::new(),
             secret_store: None,
+            recovery_dir: None,
+            recovery_entries: BTreeMap::new(),
         }
     }
 
@@ -213,6 +222,132 @@ impl Session {
     pub fn with_analysis_cache(mut self, analyses: AnalysisCache) -> Self {
         self.analyses = analyses;
         self
+    }
+
+    /// Keeps the recovery files in `dir` (spec 10a).
+    #[must_use]
+    pub fn with_recovery_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.recovery_dir = Some(dir.into());
+        self
+    }
+
+    /// Removes the cache entries that were not read for `cache_max_age_days` (`files.md` A3).
+    /// [`crate::SessionHandle`] does this at its start.
+    pub fn prune_caches(&mut self) {
+        let days = u64::from(self.settings.get().cache_max_age_days);
+        if days > 0 {
+            self.analyses
+                .prune(Duration::from_secs(days * 24 * 60 * 60), SystemTime::now());
+        }
+    }
+
+    fn recovery_dir(&self) -> Result<&Path, SessionError> {
+        self.recovery_dir
+            .as_deref()
+            .ok_or_else(|| SessionError::Io {
+                path: PathBuf::from("recovery"),
+                source: std::io::Error::other("there is no recovery folder"),
+            })
+    }
+
+    fn write_recovery(&mut self, doc: DocId, now: i64) -> Result<String, SessionError> {
+        let dir = self.recovery_dir()?.to_owned();
+        let document = self.document(doc)?;
+        if document.in_tx() {
+            return Err(SessionError::TxOpen);
+        }
+        let (_, text, _) = document.file_content(&self.library);
+        let job = document.job();
+        let entry = job.id.0.hyphenated().to_string();
+        let meta = RecoveryMeta {
+            job_id: job.id,
+            name: job.meta.name.clone(),
+            path: document.path().map(|p| p.display().to_string()),
+            revision: document.revision(),
+            written: now,
+            pid: std::process::id(),
+            host: self.identity.host.clone(),
+            app_version: env!("CARGO_PKG_VERSION").to_owned(),
+        };
+        recovery::write(&dir, &entry, &text, &meta).map_err(|source| SessionError::Io {
+            path: recovery::job_file(&dir, &entry),
+            source,
+        })?;
+        self.recovery_entries.insert(doc, entry.clone());
+        Ok(entry)
+    }
+
+    /// Removes the recovery entry of a document that was saved or closed, unless another open
+    /// document wrote or uses the same one. A file that cannot be removed is offered again at
+    /// the next start.
+    fn drop_recovery(&mut self, doc: DocId) {
+        let Some(entry) = self.recovery_entries.remove(&doc) else {
+            return;
+        };
+        if let Some(dir) = &self.recovery_dir
+            && !self.recovery_entries.values().any(|other| *other == entry)
+        {
+            let _ = recovery::remove(dir, &entry);
+        }
+    }
+
+    fn open_recovery(&mut self, entry: &str) -> Result<Response, SessionError> {
+        let dir = self.recovery_dir()?.to_owned();
+        let meta = recovery::is_entry(entry)
+            .then(|| recovery::read_meta(&dir, entry))
+            .flatten();
+        // Missing or unreadable content reads as empty, which does not load.
+        let text = meta
+            .as_ref()
+            .and_then(|_| std::fs::read_to_string(recovery::job_file(&dir, entry)).ok())
+            .unwrap_or_default();
+        let loaded = load_job(&text)?;
+        let meta = meta.unwrap_or_else(|| unreachable!("a job loaded from an entry"));
+        let mut lock_holder = None;
+        let mut file = None;
+        if let Some(path) = meta.path.as_deref().map(PathBuf::from) {
+            let info = self.lock_info();
+            // The lock the writer of the entry left behind when it ended is no one's.
+            let left_behind = |holder: &LockInfo| {
+                holder.pid == meta.pid
+                    && holder.pid != info.pid
+                    && holder.host == info.host
+                    && meta.host == info.host
+            };
+            let taken = match JobLock::acquire(&path, &info) {
+                Err(LockError::Locked(Some(holder))) if left_behind(&holder) => {
+                    JobLock::take_over(&path, &info)
+                }
+                other => other,
+            };
+            match taken {
+                Ok(lock) => file = Some((path, lock)),
+                Err(LockError::Locked(holder)) => {
+                    lock_holder = Some(holder.unwrap_or(LockInfo {
+                        user: String::new(),
+                        host: String::new(),
+                        pid: 0,
+                        since: 0,
+                    }));
+                }
+                // The folder of the file is gone or may not be written: no file.
+                Err(LockError::Io { .. }) => {}
+            }
+        }
+        let issues = validate(&loaded.doc);
+        let migrated_from = (loaded.from != spork_model::SCHEMA_VERSION).then_some(loaded.from);
+        let limits = self.limits;
+        let doc = self.add(|id| Document::recovered(id, loaded.doc, file, limits));
+        self.recovery_entries.insert(doc, entry.to_owned());
+        let document = self.document(doc)?;
+        Ok(Response::Opened {
+            doc,
+            revision: document.revision(),
+            migrated_from,
+            read_only: document.read_only(),
+            issues,
+            lock_holder,
+        })
     }
 
     /// Adds the analysis of a source file; documents using it are computed again.
@@ -490,6 +625,7 @@ impl Session {
                     migrated_from: None,
                     read_only: false,
                     issues: Vec::new(),
+                    lock_holder: None,
                 }
             }
             Request::Open {
@@ -514,7 +650,30 @@ impl Session {
                     migrated_from,
                     read_only: document.read_only(),
                     issues,
+                    lock_holder: None,
                 }
+            }
+            Request::WriteRecovery { doc, now } => Response::RecoveryWritten {
+                entry: self.write_recovery(doc, now)?,
+            },
+            Request::ListRecovery => {
+                let dir = self.recovery_dir()?;
+                Response::Recovery {
+                    items: recovery::list(dir).map_err(|source| SessionError::Io {
+                        path: dir.to_owned(),
+                        source,
+                    })?,
+                }
+            }
+            Request::OpenRecovery { entry } => self.open_recovery(&entry)?,
+            Request::DiscardRecovery { entry } => {
+                let dir = self.recovery_dir()?;
+                recovery::remove(dir, &entry).map_err(|source| SessionError::Io {
+                    path: dir.to_owned(),
+                    source,
+                })?;
+                self.recovery_entries.retain(|_, e| *e != entry);
+                Response::RecoveryDiscarded { entry }
             }
             Request::Save { doc, force } => {
                 let library = self.library.clone();
@@ -525,6 +684,7 @@ impl Session {
                     .map(|p| p.display().to_string())
                     .unwrap_or_default();
                 self.changed(doc, saved.changes)?;
+                self.drop_recovery(doc);
                 let issues = saved.issues;
                 self.events.push(Event::DocumentSaved {
                     doc,
@@ -539,6 +699,7 @@ impl Session {
                     .document_mut(doc)?
                     .save_as(Path::new(&path), &library, &lock)?;
                 self.changed(doc, saved.changes)?;
+                self.drop_recovery(doc);
                 let issues = saved.issues;
                 self.events.push(Event::DocumentSaved {
                     doc,
@@ -551,6 +712,7 @@ impl Session {
                     return Err(SessionError::Unsaved);
                 }
                 self.docs.remove(&doc);
+                self.drop_recovery(doc);
                 self.engines.remove(&doc);
                 self.records.remove(&doc);
                 self.secrets.retain(|(d, _, _), _| *d != doc);
