@@ -638,6 +638,7 @@ mod tests {
                 code: "no-data".into(),
                 message: String::new(),
                 holder: None,
+                missing: None,
             }),
         );
         assert!(page_in(&store, 0).is_none());
@@ -665,6 +666,7 @@ mod tests {
                     code: "task-failed".into(),
                     message: String::new(),
                     holder: None,
+                    missing: None,
                 },
             },
         );

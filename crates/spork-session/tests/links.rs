@@ -211,6 +211,7 @@ fn a_read_only_job_does_not_count_a_file_it_cannot_link() {
             path: home.join("job.spork").display().to_string(),
             read_only: true,
             take_over_lock: false,
+            unpack_to: None,
         },
     ));
     assert!(read_only);
@@ -342,6 +343,7 @@ fn a_second_session_finds_the_job_locked_and_may_open_it_read_only() {
         path: path.display().to_string(),
         read_only,
         take_over_lock: false,
+        unpack_to: None,
     };
     let error = second.handle(request(false)).expect_err("locked");
     assert_eq!(error.code, "locked");

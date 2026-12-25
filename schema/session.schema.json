@@ -7306,6 +7306,13 @@
         }
       ]
     },
+    "MissingFiles": {
+      "description": "Files a package lacks.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
     "NUpOrder": {
       "description": "Slot order of sequential n-up.",
       "oneOf": [
@@ -7691,6 +7698,53 @@
           "description": "Fixed marks the variable-data file of a split output draws as well."
         }
       },
+      "type": "object"
+    },
+    "PackOpened": {
+      "additionalProperties": false,
+      "description": "What a package brought with it, in the answer to `open`.",
+      "properties": {
+        "dir": {
+          "description": "Folder the package was unpacked into.",
+          "type": "string"
+        },
+        "presets": {
+          "description": "The presets it brought, for `import_asset`.",
+          "items": {
+            "$ref": "#/$defs/PackPreset"
+          },
+          "type": "array"
+        },
+        "skipped": {
+          "description": "Entries of the archive that the manifest does not name; they were not unpacked.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "dir"
+      ],
+      "type": "object"
+    },
+    "PackPreset": {
+      "additionalProperties": false,
+      "description": "A preset of an unpacked package.",
+      "properties": {
+        "file": {
+          "description": "Its asset file.",
+          "type": "string"
+        },
+        "reference": {
+          "$ref": "#/$defs/AssetRef",
+          "description": "Kind and id."
+        }
+      },
+      "required": [
+        "file",
+        "reference"
+      ],
       "type": "object"
     },
     "PageAdjust": {
@@ -9825,6 +9879,13 @@
                   "default": false,
                   "description": "Remove a stale lock first.",
                   "type": "boolean"
+                },
+                "unpack_to": {
+                  "description": "Folder a `.sporkpack` file is unpacked into; it must be missing or empty. Without\none, a folder next to the package is used. Ignored for job files.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               },
               "required": [
@@ -10969,6 +11030,84 @@
           "type": "object"
         },
         {
+          "description": "Reads an asset file (library JSON or `.spork-template`) and saves it into the team or\nuser layer. Fails with `load-failed` for a file that the library would not load and\nwith `name-taken` when the layer has the asset and `replace` is not set.",
+          "properties": {
+            "method": {
+              "const": "import_asset",
+              "type": "string"
+            },
+            "params": {
+              "properties": {
+                "file": {
+                  "description": "The file.",
+                  "type": "string"
+                },
+                "id": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/AssetId"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Id to save under, for a copy; the name stays."
+                },
+                "layer": {
+                  "$ref": "#/$defs/LibraryLayer",
+                  "description": "Layer."
+                },
+                "replace": {
+                  "default": false,
+                  "description": "Replace an asset of the same kind and id.",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "file",
+                "layer"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Writes an asset of the highest layer that has it as a library file.",
+          "properties": {
+            "method": {
+              "const": "export_asset",
+              "type": "string"
+            },
+            "params": {
+              "properties": {
+                "file": {
+                  "description": "The file.",
+                  "type": "string"
+                },
+                "reference": {
+                  "$ref": "#/$defs/AssetRef",
+                  "description": "Asset."
+                }
+              },
+              "required": [
+                "reference",
+                "file"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Job templates.",
           "properties": {
             "method": {
@@ -11202,6 +11341,17 @@
                 "integer",
                 "null"
               ]
+            },
+            "pack": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PackOpened"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "What a `.sporkpack` file brought with it; only for those."
             },
             "read_only": {
               "description": "Opened without lock.",
@@ -11801,6 +11951,17 @@
         "message": {
           "description": "Technical details (English).",
           "type": "string"
+        },
+        "missing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MissingFiles"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The files a package lacks, with the code `source-missing`."
         }
       },
       "required": [
@@ -15847,6 +16008,35 @@
             "doc",
             "layout",
             "file"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Writes a package (`.sporkpack`) with the job, its files and the presets it uses\n(spec `session-rpc` 10b).",
+          "properties": {
+            "allow_missing": {
+              "description": "Write the package although files are missing; the manifest marks them.",
+              "type": "boolean"
+            },
+            "doc": {
+              "$ref": "#/$defs/DocId",
+              "description": "Document."
+            },
+            "file": {
+              "description": "The package file.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "pack",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "doc",
+            "file",
+            "allow_missing"
           ],
           "type": "object"
         },

@@ -699,6 +699,7 @@ mod tests {
                 code: "no-such-sheet".into(),
                 message: String::new(),
                 holder: None,
+                missing: None,
             }))
         };
         assert!(state.drive(Some(want(0, 5)), failed).start.is_none());

@@ -684,6 +684,7 @@ fn a_failed_export_is_a_toast_and_a_line_with_details() {
                 code: "io".into(),
                 message: "disk full".into(),
                 holder: None,
+                missing: None,
             },
         },
     );

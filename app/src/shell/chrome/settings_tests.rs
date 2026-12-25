@@ -275,6 +275,7 @@ impl Probe {
                     code: "no-such-asset".into(),
                     message: reference.id.to_string(),
                     holder: None,
+                    missing: None,
                 });
             queue.push_back(Message::Response { id, result });
         }
@@ -383,6 +384,7 @@ impl Tap {
                 code: "stale".into(),
                 message: "the job changed".into(),
                 holder: None,
+                missing: None,
             }),
         });
         id
@@ -549,6 +551,7 @@ impl SessionClient for Tap {
                         code: "no-such-asset".into(),
                         message: "not in the library".into(),
                         holder: None,
+                        missing: None,
                     });
                 self.push(Message::Response { id, result });
                 id
@@ -677,6 +680,7 @@ impl SessionClient for Tap {
                             read_only: *read_only,
                             issues: Vec::new(),
                             lock_holder: None,
+                            pack: None,
                         },
                         Request::Save { .. } => Response::Saved {
                             path: "/jobs/booklet.spork".into(),

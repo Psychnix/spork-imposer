@@ -141,6 +141,9 @@ pub struct State {
     /// Documents the app made for the quick start: they stay in the start workspace, where the
     /// quick start is, until it is done.
     pub start_docs: Vec<DocId>,
+    /// Documents the session closed since the app last looked: what is kept per document
+    /// outside this state is dropped by them.
+    pub closed: Vec<DocId>,
     /// Tasks that wait for a document the app asked for (`new`): started in the next frame.
     pub queued_tasks: Vec<TaskSpec>,
     /// The data source each `open_data` task read, as the job named it when the task started:
@@ -430,6 +433,7 @@ impl State {
             }
             Event::DocumentSaved { .. } => self.documents_stale = true,
             Event::DocumentClosed { doc } => {
+                self.closed.push(doc);
                 self.stores.remove(&doc);
                 self.views.remove(&doc);
                 self.sheets.remove(&doc);

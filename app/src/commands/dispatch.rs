@@ -104,6 +104,8 @@ pub enum Effect {
     SaveFileAs(DocId),
     /// Close a document (`file.close`); with unsaved changes the app asks first.
     CloseFile(DocId),
+    /// Write a package of a document, to a file chosen with the system dialog (`file.pack`).
+    PackFile(DocId),
     /// Write the output files of a document (`file.export`).
     ExportFile(DocId),
     /// Show the template gallery (the Bibliothek panel on its tab Vorlagen, `panels-core.md`
@@ -436,6 +438,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "file.save_as",
     "file.close",
     "file.export",
+    "file.pack",
     "file.new_from_template",
     "file.save_as_template",
     "job.apply_template",
@@ -901,6 +904,7 @@ fn build(id: &str, call: &Invocation, ctx: &Ctx<'_>) -> Result<Vec<Action>, Refu
         "file.save" => effect(Effect::SaveFile(doc()?)),
         "file.save_as" => effect(Effect::SaveFileAs(doc()?)),
         "file.export" => effect(Effect::ExportFile(doc()?)),
+        "file.pack" => effect(Effect::PackFile(doc()?)),
         "file.new_from_template" => effect(Effect::Templates { apply: false }),
         "job.apply_template" => {
             doc()?;
@@ -2453,8 +2457,8 @@ mod tests {
             assert!(registry::get(id).is_some(), "{id} is no command");
         }
         // The menu says the same: greyed with the reason "not yet".
-        let pack = registry::get("file.pack").unwrap();
-        assert_eq!(status(pack, &facts), Err("cmd-why-not-yet"));
+        let info = registry::get("job.info").unwrap();
+        assert_eq!(status(info, &facts), Err("cmd-why-not-yet"));
         let undo = registry::get("edit.undo").unwrap();
         assert_eq!(status(undo, &facts), Ok(()));
         assert_eq!(

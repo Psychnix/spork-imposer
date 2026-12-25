@@ -4,7 +4,7 @@
 //! every row the named commands are registered and the named panel shows the named field, under
 //! its German text, in the accessibility tree of a [`MockSession`] shell. Rows that cannot be
 //! checked here are listed with a reason ([`Check::Skip`]); what is not reachable yet is listed
-//! as [`Check::MissingCmd`] or [`Check::Unwired`]. The test prints both lists.
+//! as [`Check::MissingCmd`]. The test prints both lists.
 
 use std::collections::HashMap;
 
@@ -46,12 +46,9 @@ enum Check {
     /// A command that the row names and that is missing. The test fails when it gets
     /// registered, so that the entry is replaced.
     MissingCmd(&'static str, &'static str),
-    /// Commands that are registered and do nothing yet, with what is missing. The test fails
-    /// when one of them is wired, so that the entry is replaced.
-    Unwired(&'static [&'static str], &'static str),
 }
 
-use Check::{Cmd, Field, MissingCmd, Skip, Unwired};
+use Check::{Cmd, Field, MissingCmd, Skip};
 
 const SOURCES: Scene = Scene::Panel("impose", "sources", "booklet-saddle-16");
 const PAGES: Scene = Scene::Panel("impose", "pages", "booklet-saddle-16");
@@ -156,13 +153,7 @@ const TABLE: &[(&str, &[Check])] = &[
     ("A06", &[Cmd(&["file.check_links", "file.replace_source"])]),
     ("A07", &[Skip("files.md: notice of a changed source")]),
     ("A08", &[Field(SOURCES, &["panel-sources-details"])]),
-    (
-        "A09",
-        &[Unwired(
-            &["file.pack"],
-            "the session has no task `pack` (gap L3, M11)",
-        )],
-    ),
+    ("A09", &[Cmd(&["file.pack"])]),
     (
         "B01",
         &[
@@ -790,18 +781,6 @@ fn feature_reachability() {
                                 labels(h)
                             ));
                         }
-                    }
-                }
-                Unwired(commands, reason) => {
-                    for command in *commands {
-                        match registry::get(command) {
-                            None => failures.push(format!("{id}: {command} is not registered")),
-                            Some(spec) if dispatch::IMPLEMENTED.contains(&spec.target()) => {
-                                failures.push(format!("{id}: {command} is wired now, not a gap"));
-                            }
-                            Some(_) => {}
-                        }
-                        gaps.push(format!("{id}: not wired: {command}: {reason}"));
                     }
                 }
                 Skip(reason) => skipped.push(format!("{id}: {reason}")),

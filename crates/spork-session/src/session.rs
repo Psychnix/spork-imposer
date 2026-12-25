@@ -23,7 +23,7 @@ use spork_model::{
 };
 
 use spork_geom::Side;
-use spork_library::{Layer, Library};
+use spork_library::{Layer, Library, SaveError};
 use spork_model::analysis::{SourceAnalysis, sha256_of};
 use spork_model::job::{JobMeta, SecretRef, SourceDoc, SourceStatus};
 use spork_model::library::{JobTemplate, TemplateParameter};
@@ -43,10 +43,11 @@ use crate::engine::{prepare, with_overrides};
 use crate::history::HistoryLimits;
 use crate::links::{self, SourceCandidate};
 use crate::lock::{JobLock, LockError, LockInfo};
+use crate::pack;
 use crate::recovery::{self, RecoveryMeta};
 use crate::rpc::{
-    AssetInfo, DocumentInfo, Event, LibraryLayer, Request, Response, RpcError, Slice, SliceData,
-    SourceCheck, TemplateInfo,
+    AssetInfo, DocumentInfo, Event, LibraryLayer, MissingFiles, Request, Response, RpcError, Slice,
+    SliceData, SourceCheck, TemplateInfo,
 };
 use crate::secrets::{Remember, Secret, SecretStore, keyring_ref};
 use crate::settings::{SETTINGS_FILE, Settings, SettingsStore};
@@ -147,6 +148,8 @@ enum TaskUpdate {
 
 /// What a task's thread produced; applied on the session thread.
 enum TaskResult {
+    /// A package was written.
+    Packed(PathBuf),
     Analysed(Vec<(PathBuf, SourceAnalysis)>),
     Suggested(Box<Suggestions>),
     Exported(Exported),
@@ -386,6 +389,7 @@ impl Session {
             read_only: document.read_only(),
             issues,
             lock_holder,
+            pack: None,
         })
     }
 
@@ -631,6 +635,10 @@ impl Session {
         self.handle_inner(request).map_err(|e| RpcError {
             code: e.code().to_owned(),
             message: e.to_string(),
+            missing: match &e {
+                SessionError::SourceMissing(files) => Some(Box::new(MissingFiles(files.clone()))),
+                _ => None,
+            },
             holder: match e {
                 SessionError::Lock(LockError::Locked(holder)) => holder,
                 _ => None,
@@ -669,21 +677,29 @@ impl Session {
                     read_only: false,
                     issues: Vec::new(),
                     lock_holder: None,
+                    pack: None,
                 }
             }
             Request::Open {
                 path,
                 read_only,
                 take_over_lock,
+                unpack_to,
             } => {
                 let mode = match (read_only, take_over_lock) {
                     (true, _) => OpenMode::ReadOnly,
                     (false, true) => OpenMode::TakeOver,
                     (false, false) => OpenMode::Exclusive,
                 };
+                let mut file = absolute_if_pack(Path::new(&path));
+                let mut pack = None;
+                if pack::is_pack(&file) {
+                    let unpacked = pack::open(&file, unpack_to.as_deref().map(Path::new))?;
+                    file = unpacked.job;
+                    pack = Some(unpacked.opened);
+                }
                 let id = DocId(self.next_doc);
-                let opened =
-                    Document::open(id, Path::new(&path), mode, &self.lock_info(), self.limits)?;
+                let opened = Document::open(id, &file, mode, &self.lock_info(), self.limits)?;
                 let (migrated_from, issues) = (opened.migrated_from, opened.issues);
                 let doc = self.add(|_| opened.document);
                 let document = self.document(doc)?;
@@ -694,6 +710,7 @@ impl Session {
                     read_only: document.read_only(),
                     issues,
                     lock_holder: None,
+                    pack,
                 }
             }
             Request::WriteRecovery { doc, now } => Response::RecoveryWritten {
@@ -998,6 +1015,20 @@ impl Session {
                     path: path.display().to_string(),
                 }
             }
+            Request::ImportAsset {
+                file,
+                layer,
+                id,
+                replace,
+            } => self.import_asset(Path::new(&file), layer, id, replace)?,
+            Request::ExportAsset { reference, file } => {
+                let found = self
+                    .library
+                    .resolve(&reference)
+                    .ok_or_else(|| SessionError::NoSuchAsset(reference.id.to_string()))?;
+                pack::write_asset_file(found.doc, Path::new(&file))?;
+                Response::AssetSaved { path: file }
+            }
             Request::ListTemplates => Response::Templates {
                 items: self
                     .library
@@ -1087,7 +1118,66 @@ impl Session {
     }
 }
 
+/// The path of a package as an absolute one, so that the folder it is unpacked into and the
+/// paths written into the job do not depend on the working folder.
+fn absolute_if_pack(path: &Path) -> PathBuf {
+    if pack::is_pack(path) {
+        absolute(path)
+    } else {
+        path.to_path_buf()
+    }
+}
+
 impl Session {
+    /// Reads an asset file and saves it into a layer (spec `session-rpc` 9).
+    fn import_asset(
+        &mut self,
+        file: &Path,
+        layer: LibraryLayer,
+        id: Option<AssetId>,
+        replace: bool,
+    ) -> Result<Response, SessionError> {
+        let layer = Layer::from(layer);
+        let writable = self.library.writable_layers().contains(&layer);
+        let path = match pack::read_asset_file(file)? {
+            pack::ImportedFile::Asset(mut asset) => {
+                if let Some(id) = id {
+                    pack::set_asset_id(&mut asset, id);
+                }
+                let reference = asset.asset_ref();
+                let taken = self
+                    .library
+                    .entries(reference.kind)
+                    .iter()
+                    .any(|e| e.layer == layer && e.asset.asset_ref() == reference);
+                if writable && taken && !replace {
+                    return Err(SessionError::Library(SaveError::NameTaken {
+                        path: file.to_path_buf(),
+                    }));
+                }
+                let path = Arc::make_mut(&mut self.library).save(*asset, layer)?;
+                self.library_changed(vec![reference.kind], false);
+                path
+            }
+            pack::ImportedFile::Template(mut template) => {
+                if let Some(id) = id {
+                    template.id = id;
+                }
+                if writable && self.library.has_template(&template.id, layer) && !replace {
+                    return Err(SessionError::Library(SaveError::NameTaken {
+                        path: file.to_path_buf(),
+                    }));
+                }
+                let path = Arc::make_mut(&mut self.library).save_template(*template, layer)?;
+                self.library_changed(Vec::new(), true);
+                path
+            }
+        };
+        Ok(Response::AssetSaved {
+            path: path.display().to_string(),
+        })
+    }
+
     /// Starts a task on its own thread with a frozen copy of what it needs (spec 8.1).
     fn start_task(&mut self, spec: TaskSpec) -> Result<TaskId, SessionError> {
         if let Some(doc) = spec.doc() {
@@ -1358,6 +1448,25 @@ impl Session {
                 Box::new(move |progress, cancel| match work(progress, cancel)? {
                     TaskResult::Exported(exported) => Ok(TaskResult::Previewed(exported, media)),
                     other => Ok(other),
+                })
+            }
+            TaskSpec::Pack {
+                doc,
+                file,
+                allow_missing,
+            } => {
+                let document = self.document(*doc)?;
+                // What a save would write now, unsaved changes included.
+                let (job, _, _) = document.file_content(&self.library);
+                let base = document
+                    .path()
+                    .and_then(Path::parent)
+                    .map(Path::to_path_buf);
+                let file = PathBuf::from(file);
+                let allow_missing = *allow_missing;
+                Box::new(move |progress, cancel| {
+                    pack::write(job, base.as_deref(), &file, allow_missing, progress, cancel)?;
+                    Ok(TaskResult::Packed(file))
                 })
             }
             TaskSpec::OpenData { doc } => {
@@ -1705,6 +1814,11 @@ impl Session {
                 files: exported.files,
                 issues: exported.issues,
                 result: Some(serde_json::json!({ "media": { "w": w, "h": h } })),
+            },
+            (TaskSpec::Pack { .. }, TaskResult::Packed(file)) => TaskOutcome::Done {
+                files: vec![file.display().to_string()],
+                issues: Vec::new(),
+                result: None,
             },
             (TaskSpec::OpenData { doc }, TaskResult::Data(source, set)) => {
                 // A table read for a source the job no longer names (it was changed while the
@@ -2640,7 +2754,7 @@ fn slice_data(job: &Job, slice: &Slice) -> Result<SliceData, SessionError> {
 
 /// The file of a source: the path relative to the job file if that file exists, else the
 /// absolute path.
-fn source_file(source: &SourceDoc, base: Option<&Path>) -> PathBuf {
+pub(crate) fn source_file(source: &SourceDoc, base: Option<&Path>) -> PathBuf {
     if let (Some(base), Some(rel)) = (base, &source.path_rel) {
         let candidate = base.join(rel);
         if candidate.exists() {
@@ -2913,7 +3027,7 @@ fn input_file(path: &Path, analysis: &SourceAnalysis) -> InputFile {
 }
 
 /// The data file of a job: relative to the job file if there, else the absolute path.
-fn data_file(data: &DataSource, base: Option<&Path>) -> PathBuf {
+pub(crate) fn data_file(data: &DataSource, base: Option<&Path>) -> PathBuf {
     if let (Some(base), Some(rel)) = (base, &data.path_rel) {
         let candidate = base.join(rel);
         if candidate.exists() {

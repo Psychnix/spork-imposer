@@ -6,7 +6,7 @@
 //! come first, then the finished ones, the newest first.
 
 use egui::{Frame, Key, Margin, Role, Sense, Stroke, Ui, WidgetInfo};
-use spork_session::TaskId;
+use spork_session::{RpcError, TaskId, TaskSpec};
 
 use super::PanelId;
 use crate::design::semibold_font;
@@ -171,6 +171,7 @@ fn row(ui: &mut Ui, env: &Env<'_>, task: &Task, selected: &mut Option<TaskId>, o
                     TaskStatus::Running => running(ui, env, task),
                     TaskStatus::Done { files, .. } => done(ui, env, task.id, files, out),
                     TaskStatus::Failed(error) => {
+                        lacking(ui, env, task, error, out);
                         ui.horizontal(|ui| {
                             ui.colored_label(t.danger, env.texts.get("ui-task-failed"));
                             ui.label(error_text(env.texts, error));
@@ -201,6 +202,28 @@ fn row(ui: &mut Ui, env: &Env<'_>, task: &Task, selected: &mut Option<TaskId>, o
         if ui.input(|i| i.key_pressed(Key::Delete)) {
             out.push(Out::Cancel(task.id));
         }
+    }
+}
+
+/// The files a package lacks, and packing without them. The button comes first: the list of
+/// files may be long.
+fn lacking(ui: &mut Ui, env: &Env<'_>, task: &Task, error: &RpcError, out: &mut Vec<Out>) {
+    let Some(missing) = &error.missing else {
+        return;
+    };
+    if let Some(TaskSpec::Pack { doc, file, .. }) = &task.spec
+        && ui
+            .button(env.texts.get("ui-pack-without-missing"))
+            .clicked()
+    {
+        out.push(Out::Task(Box::new(TaskSpec::Pack {
+            doc: *doc,
+            file: file.clone(),
+            allow_missing: true,
+        })));
+    }
+    for file in &missing.0 {
+        ui.label(egui::RichText::new(file).color(env.t.text_secondary));
     }
 }
 

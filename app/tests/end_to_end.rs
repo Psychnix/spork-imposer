@@ -78,6 +78,8 @@ impl Picker for Answers {
             | Purpose::Proof(..)
             | Purpose::ExportData(..)
             | Purpose::JobSchema
+            | Purpose::Pack(_)
+            | Purpose::UnpackTo
             | Purpose::RegistrationSheet(..) => None,
         };
         self.answers.push(Answered {

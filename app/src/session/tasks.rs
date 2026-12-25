@@ -269,6 +269,7 @@ mod tests {
             code: "worker-crashed".into(),
             message: "boom".into(),
             holder: None,
+            missing: None,
         };
         store.finished(
             TaskId(1),

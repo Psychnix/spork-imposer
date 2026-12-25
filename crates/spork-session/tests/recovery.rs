@@ -164,6 +164,7 @@ fn a_document_that_did_not_write_an_entry_leaves_it_alone() {
             path: job.display().to_string(),
             read_only: true,
             take_over_lock: false,
+            unpack_to: None,
         },
     ));
     ask(
@@ -369,6 +370,7 @@ fn two_open_copies_of_a_job_keep_their_own_entries() {
             path: original.display().to_string(),
             read_only: false,
             take_over_lock: false,
+            unpack_to: None,
         },
     ));
     rename(&mut s, first, "Copy");
@@ -393,6 +395,7 @@ fn two_open_copies_of_a_job_keep_their_own_entries() {
             path: copy.display().to_string(),
             read_only: false,
             take_over_lock: true,
+            unpack_to: None,
         },
     ));
     rename(&mut s, doc, "Third");

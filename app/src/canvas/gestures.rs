@@ -1051,6 +1051,7 @@ mod tests {
             code: "stale".into(),
             message: String::new(),
             holder: None,
+            missing: None,
         };
         refusals.push(Request::CommitTx { doc: DocId(1) }, error);
         refusals.accept(&Request::BeginTx {
@@ -1081,6 +1082,7 @@ mod tests {
             code: "stale".into(),
             message: String::new(),
             holder: None,
+            missing: None,
         }
     }
 

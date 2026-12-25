@@ -52,6 +52,10 @@ pub enum Request {
         /// Remove a stale lock first.
         #[serde(default)]
         take_over_lock: bool,
+        /// Folder a `.sporkpack` file is unpacked into; it must be missing or empty. Without
+        /// one, a folder next to the package is used. Ignored for job files.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        unpack_to: Option<String>,
     },
     /// Writes the recovery file of a document (spec 10a); the document stays as it is.
     WriteRecovery {
@@ -325,6 +329,28 @@ pub enum Request {
         /// Values by parameter name, as typed.
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
         params: BTreeMap<String, String>,
+    },
+    /// Reads an asset file (library JSON or `.spork-template`) and saves it into the team or
+    /// user layer. Fails with `load-failed` for a file that the library would not load and
+    /// with `name-taken` when the layer has the asset and `replace` is not set.
+    ImportAsset {
+        /// The file.
+        file: String,
+        /// Layer.
+        layer: LibraryLayer,
+        /// Id to save under, for a copy; the name stays.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        id: Option<AssetId>,
+        /// Replace an asset of the same kind and id.
+        #[serde(default)]
+        replace: bool,
+    },
+    /// Writes an asset of the highest layer that has it as a library file.
+    ExportAsset {
+        /// Asset.
+        reference: AssetRef,
+        /// The file.
+        file: String,
     },
     /// Job templates.
     ListTemplates,
@@ -640,6 +666,9 @@ pub enum Response {
         /// file. A lock file that cannot be read gives an empty user and host.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         lock_holder: Option<LockInfo>,
+        /// What a `.sporkpack` file brought with it; only for those.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pack: Option<crate::PackOpened>,
     },
     /// The recovery file was written.
     RecoveryWritten {
@@ -951,6 +980,14 @@ pub enum Event {
     },
 }
 
+/// Files a package lacks.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(transparent)]
+pub struct MissingFiles(
+    /// The files as they were looked for.
+    pub Vec<String>,
+);
+
 /// A failed request.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -962,6 +999,9 @@ pub struct RpcError {
     /// Holder of the lock, for code `locked`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub holder: Option<LockInfo>,
+    /// The files a package lacks, with the code `source-missing`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missing: Option<Box<MissingFiles>>,
 }
 
 /// Whether a count is zero (serde: such a count is left out).

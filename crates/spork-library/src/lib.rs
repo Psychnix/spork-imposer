@@ -215,6 +215,14 @@ impl Library {
         resolve(&self.layers, |l| l.templates.get(id))
     }
 
+    /// Whether `layer` itself holds a template with this id, even one a higher layer hides.
+    #[must_use]
+    pub fn has_template(&self, id: &AssetId, layer: Layer) -> bool {
+        self.layers
+            .iter()
+            .any(|l| l.layer == layer && l.templates.contains_key(id))
+    }
+
     /// All assets of a kind, by id.
     #[must_use]
     pub fn list(&self, kind: AssetKind) -> Vec<Resolved<'_, Asset>> {
