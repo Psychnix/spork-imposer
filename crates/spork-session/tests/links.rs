@@ -328,7 +328,7 @@ fn a_changed_file_is_offered_under_its_old_name_but_not_as_itself() {
     let copy = file(dir.path(), "copy/a.pdf", "pages:2:a");
     let found = find(&mut s, doc, dir.path());
     assert_eq!(found.len(), 1);
-    assert_eq!(found[0].path, copy);
+    assert_eq!(Path::new(&found[0].path), Path::new(&copy));
 }
 
 #[test]
