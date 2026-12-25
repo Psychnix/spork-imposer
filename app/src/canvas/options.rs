@@ -13,7 +13,7 @@ use spork_model::layout::GuideOrientation;
 use spork_session::defaults::Art;
 use spork_session::{SelectionItem, Tool, Units};
 
-use super::window::{Edit, TOLERANCE};
+use super::window::{AlignTo, Edit, TOLERANCE};
 use crate::commands::condition::GenKind;
 use crate::commands::invocation::Invocation;
 use crate::inspector::units::parse_length;
@@ -87,6 +87,24 @@ fn reference_list(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     });
 }
 
+/// The list of what aligning and distributing refers to (6.1).
+fn align_list(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
+    let current = env.canvas.view.tools.align;
+    let name = |to: AlignTo| env.texts.get(to.text_key());
+    labelled(ui, &env.texts.get("canvas-align-to"), |ui| {
+        egui::ComboBox::from_id_salt("canvas-align-to")
+            .selected_text(name(current))
+            .show_ui(ui, |ui| {
+                for to in AlignTo::ALL {
+                    if ui.selectable_label(to == current, name(to)).clicked() {
+                        out.push(Out::Window(Edit::Align(to)));
+                    }
+                }
+            })
+            .response
+    });
+}
+
 /// A line of text for tools that only have something to say.
 #[derive(Debug)]
 struct Note(&'static str);
@@ -144,6 +162,7 @@ impl ToolOptions for Selecting {
             {
                 out.push(Out::Window(Edit::PushNeighbours(push)));
             }
+            align_list(ui, env, out);
         }
         let count = env
             .active

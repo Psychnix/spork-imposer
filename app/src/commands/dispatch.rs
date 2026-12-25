@@ -187,6 +187,18 @@ pub enum Effect {
     CutPlan(CutPlanOp),
     /// A control of the panel "Ausgabe".
     Output(OutputOp),
+    /// Turn each page that does not have the orientation of its slot (`pages.rotate.auto`).
+    RotateAuto {
+        /// The selected pages.
+        pages: Vec<PageId>,
+    },
+    /// Show the popover that splits double pages (`pages.split_spreads`).
+    SplitSpreads {
+        /// The selected pages.
+        pages: Vec<PageId>,
+    },
+    /// Align or distribute the selected slots (`sheet.align.*`).
+    Align(spork_canvas::align::Op),
 }
 
 /// What `pages.*` does with the job (`commands.md` 6).
@@ -613,6 +625,16 @@ pub const IMPLEMENTED: &[&str] = &[
     "pages.rotate.cw",
     "pages.rotate.ccw",
     "pages.rotate.r180",
+    "pages.rotate.auto",
+    "pages.split_spreads",
+    "sheet.align.left",
+    "sheet.align.center_h",
+    "sheet.align.right",
+    "sheet.align.top",
+    "sheet.align.center_v",
+    "sheet.align.bottom",
+    "sheet.align.distribute_h",
+    "sheet.align.distribute_v",
     "pages.insert_blank",
     "pages.duplicate",
     "pages.delete",
@@ -1108,6 +1130,26 @@ fn build(id: &str, call: &Invocation, ctx: &Ctx<'_>) -> Result<Vec<Action>, Refu
                 op,
                 pages: selected_pages(ctx),
             })
+        }
+        "pages.rotate.auto" => {
+            doc()?;
+            effect(Effect::RotateAuto {
+                pages: selected_pages(ctx),
+            })
+        }
+        "pages.split_spreads" => {
+            doc()?;
+            effect(Effect::SplitSpreads {
+                pages: selected_pages(ctx),
+            })
+        }
+        id if id.starts_with("sheet.align.") => {
+            doc()?;
+            let op = id
+                .strip_prefix("sheet.align.")
+                .and_then(spork_canvas::align::Op::from_name)
+                .ok_or(Refusal::Arguments("cmd-why-arguments"))?;
+            effect(Effect::Align(op))
         }
         "pages.edit_boxes" => effect(Effect::Inspector {
             tab: inspector::model::Tab::Page,
@@ -2348,6 +2390,10 @@ mod tests {
             selection: Selection::with(&[(Kind::Page, 1)]),
             ..everything()
         };
+        let three = Facts {
+            selection: Selection::with(&[(Kind::Slot, 3)]),
+            ..everything()
+        };
         let marks = Facts {
             selection: Selection::with(&[(Kind::Mark, 1)]),
             ..everything()
@@ -2374,6 +2420,8 @@ mod tests {
                 && spec.id != "pages.add"
             {
                 &pages
+            } else if spec.id.starts_with("sheet.align.") {
+                &three
             } else if spec.id == "sheet.slots.swap" {
                 &two
             } else if spec.id.starts_with("marks.stacking.") || spec.id.starts_with("panel.marks.")

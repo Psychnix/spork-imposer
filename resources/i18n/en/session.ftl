@@ -57,6 +57,7 @@ history-check-sources = Checked links
 ## Canvas gestures (spec canvas 8.2)
 
 history-move-slots = Moved slots
+history-align-slots = Slots aligned
 history-transform-slot = Transformed slot
 history-drag-gutter = Changed gutter
 history-move-block = Moved block

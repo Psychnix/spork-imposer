@@ -23,6 +23,9 @@ use spork_session::{
 };
 
 use super::Shell;
+
+mod align;
+mod auto_rotate;
 use crate::commands::dispatch::{self, Effect, PagesOp, SheetOp};
 use crate::panels::PanelId;
 use crate::panels::frame;
@@ -309,6 +312,24 @@ fn reverse_loose(job: &Job, selected: &[PageId]) -> Vec<Command> {
     moves
 }
 
+/// One command is one command, several are one step, as for the scale of pages.
+fn one_or_step(doc: DocId, mut commands: Vec<Command>, revision: u64) -> Vec<Request> {
+    match commands.len() {
+        0 => Vec::new(),
+        1 => vec![dispatch(doc, commands.remove(0), Some(revision))],
+        _ => {
+            let mut chain = vec![Request::BeginTx {
+                doc,
+                label: None,
+                if_revision: Some(revision),
+            }];
+            chain.extend(commands.into_iter().map(|c| dispatch(doc, c, None)));
+            chain.push(Request::CommitTx { doc });
+            chain
+        }
+    }
+}
+
 /// The requests of a command of `pages.*` on the job at `revision`.
 fn pages_requests(
     doc: DocId,
@@ -504,23 +525,7 @@ fn pages_requests(
                 })
                 .collect();
             // One page is one command, several are one step, as for the scale of pages.
-            match commands.len() {
-                0 => Vec::new(),
-                1 => commands
-                    .into_iter()
-                    .map(|c| dispatch(doc, c, Some(revision)))
-                    .collect(),
-                _ => {
-                    let mut chain = vec![Request::BeginTx {
-                        doc,
-                        label: None,
-                        if_revision: Some(revision),
-                    }];
-                    chain.extend(commands.into_iter().map(|c| dispatch(doc, c, None)));
-                    chain.push(Request::CommitTx { doc });
-                    chain
-                }
-            }
+            one_or_step(doc, commands, revision)
         }
     }
 }
@@ -728,6 +733,21 @@ impl Shell {
                 self.show_panel(ctx, PanelId::CutPlan);
             }
             Effect::Output(op) => self.output_op(ctx, doc, op),
+            Effect::RotateAuto { pages } => {
+                let Some(pages) = self.pages_or_those_of_slots(doc, pages) else {
+                    return;
+                };
+                self.with_job(doc, move |state, job, revision| {
+                    auto_rotate::start(state, doc, job.clone(), revision, &pages);
+                });
+            }
+            Effect::SplitSpreads { pages } => {
+                let Some(pages) = self.pages_or_those_of_slots(doc, pages) else {
+                    return;
+                };
+                self.open_split(ctx, doc, pages);
+            }
+            Effect::Align(op) => self.align_slots(doc, op),
             _ => {}
         }
     }

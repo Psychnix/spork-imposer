@@ -690,6 +690,7 @@ fn run_steps(ctx: &egui::Context, doc: DocId, steps: Vec<Step>, out: &mut Vec<Ou
             Step::Relink(source) => crate::panels::sources::relink(ctx, doc, source),
             Step::UnusedPages => crate::panels::pages::show_unused(ctx, doc),
             Step::Run(command) => out.push(Out::Run(Invocation::new(command))),
+            Step::SplitSpreads(page) => out.push(Out::SplitSpreads(doc, vec![page])),
         }
     }
 }

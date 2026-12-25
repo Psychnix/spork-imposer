@@ -971,6 +971,26 @@ fn picture(ui: &mut Ui, env: &Env<'_>, asset: &Asset) {
     }
 }
 
+/// How a press turns the sheet (`duplex_turn`): the stored word and the key of its text.
+const DUPLEX_TURNS: [(&str, &str); 2] = [
+    ("long_edge", "panel-library-duplex-long"),
+    ("short_edge", "panel-library-duplex-short"),
+];
+
+/// Whether the field is the turn of a press, which has a name and a choice of its own; the
+/// other fields are shown under their keys.
+fn is_duplex_turn(asset: &Asset, key: &str) -> bool {
+    matches!(asset, Asset::Press(_)) && key == "duplex_turn"
+}
+
+/// The text of a stored turn; the word itself for one the program does not know.
+fn duplex_turn_text(env: &Env<'_>, stored: &str) -> String {
+    DUPLEX_TURNS
+        .iter()
+        .find(|(word, _)| *word == stored)
+        .map_or_else(|| stored.to_owned(), |(_, key)| env.texts.get(key))
+}
+
 /// The values of the asset as they are stored, one line each.
 fn values(ui: &mut Ui, env: &Env<'_>, asset: &Asset) {
     egui::Grid::new("library-values")
@@ -978,8 +998,15 @@ fn values(ui: &mut Ui, env: &Env<'_>, asset: &Asset) {
         .spacing(vec2(space::S2, 2.0))
         .show(ui, |ui| {
             for (key, field) in model::fields(asset) {
-                ui.colored_label(env.t.text_secondary, RichText::new(&key).size(size::SM));
+                let turn = is_duplex_turn(asset, &key);
+                let name = if turn {
+                    env.texts.get("panel-library-field-duplex-turn")
+                } else {
+                    key
+                };
+                ui.colored_label(env.t.text_secondary, RichText::new(name).size(size::SM));
                 let text = match field {
+                    Field::Text(word) if turn => duplex_turn_text(env, &word),
                     Field::Text(text) | Field::Fixed(text) => text,
                     Field::Number(n) => n.to_string(),
                     Field::Switch(b) => if b { "✓" } else { "–" }.to_owned(),
@@ -1032,8 +1059,33 @@ fn editor(ui: &mut Ui, env: &Env<'_>, local: &mut Local, out: &mut Vec<Out>) {
                     .num_columns(2)
                     .show(ui, |ui| {
                         for (key, draft) in &mut editor.drafts {
-                            let label = ui.label(RichText::new(key.as_str()).size(size::SM));
+                            let turn = is_duplex_turn(&editor.base, key);
+                            let name = if turn {
+                                texts.get("panel-library-field-duplex-turn")
+                            } else {
+                                key.clone()
+                            };
+                            let label = ui.label(RichText::new(name).size(size::SM));
                             match draft {
+                                Draft::Text(word) if turn => {
+                                    egui::ComboBox::from_id_salt("library-duplex-turn")
+                                        .selected_text(duplex_turn_text(env, word))
+                                        .show_ui(ui, |ui| {
+                                            for (stored, key) in DUPLEX_TURNS {
+                                                if ui
+                                                    .selectable_label(
+                                                        word == stored,
+                                                        texts.get(key),
+                                                    )
+                                                    .clicked()
+                                                {
+                                                    stored.clone_into(word);
+                                                }
+                                            }
+                                        })
+                                        .response
+                                        .labelled_by(label.id);
+                                }
                                 Draft::Text(text) | Draft::Number(text) => {
                                     ui.add(egui::TextEdit::singleline(text).desired_width(160.0))
                                         .labelled_by(label.id);

@@ -37,7 +37,7 @@ pub use changes::Changes;
 pub use client::{
     Exchange, Message, MockSession, Recorder, Recording, RequestId, SessionClient, SessionHandle,
 };
-pub use command::{Command, CommandError, LABEL_KEYS, Label, SpreadSplit};
+pub use command::{Command, CommandError, LABEL_KEYS, Label, SpreadSplit, splittable};
 pub use document::{DocId, Document, OpenMode, Opened, Saved, SessionError};
 pub use engine::{PageLocations, PagePlace, SheetSummary};
 pub use history::{History, HistoryItem, HistoryLimits};

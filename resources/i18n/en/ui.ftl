@@ -334,3 +334,13 @@ ui-file-dialog-replace-source = Replace source
 ui-file-dialog-proof = Export proof
 ui-file-dialog-data-export = Export data
 ui-file-dialog-schema = Export job JSON schema
+
+ui-split-title = Split double pages
+ui-split-page = Page { $number }
+ui-split-left = Left half
+ui-split-right = Right half
+ui-split-picture = Page { $number }, { $half }
+ui-split-confirm = Split
+ui-split-cancel = Cancel
+ui-split-loading = Reading the pages …
+ui-split-skipped = Cannot be split: { $count } (a half already, without a source file, or used by a cover or a slot)

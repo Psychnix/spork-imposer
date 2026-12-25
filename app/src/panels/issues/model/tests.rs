@@ -364,6 +364,14 @@ fn the_fixes_open_the_right_section() {
         fix(&issue(IssueCode::PresetNotEmbedded, IssueLoc::Job), &names),
         Some(vec![Step::Run("file.save")])
     );
+    // A double page: the page selected, the Seiten panel and the popover that splits it.
+    let spread = PageId(Uuid::from_u128(7));
+    let steps = fix(
+        &issue(IssueCode::SpreadsDetected, IssueLoc::Page { id: spread }),
+        &names,
+    )
+    .expect("a fix");
+    assert_eq!(steps.last(), Some(&Step::SplitSpreads(spread)));
     // The contents of a source are never changed: no fix.
     assert_eq!(
         fix(

@@ -113,6 +113,8 @@ pub enum Out {
     /// Show the sheet a page is placed on: asks the session where it is (`locate_pages`) and
     /// shows the first place.
     Locate(DocId, spork_model::PageId),
+    /// Open the popover that splits double pages (the fix of a finding).
+    SplitSpreads(DocId, Vec<spork_model::PageId>),
     /// Start a background task (files dropped on the sheet).
     Task(Box<TaskSpec>),
     /// Make a new, empty document for the quick start; the files, if any, are added to it as
@@ -635,6 +637,8 @@ pub struct Shell {
     focus_mode: bool,
     /// The popover that asks for the name of a new workspace, while it is open.
     save_as: Option<save_as::State>,
+    /// The popover of `pages.split_spreads` while it is open.
+    split: Option<split::Ask>,
     /// The window the palette and the popover are shown in: the one a command asked for them in.
     overlay: ViewportId,
     /// The areas of the last frame, for `F6`.
@@ -732,6 +736,7 @@ impl Shell {
             workspace_of: BTreeMap::new(),
             focus_mode: false,
             save_as: None,
+            split: None,
             overlay: ViewportId::ROOT,
             areas: Areas::default(),
             pending_focus: None,
@@ -1038,6 +1043,7 @@ impl Shell {
         }
         self.overlays_ui(&ctx, &t, &facts, &mut out);
         self.export_popover(&ctx, &t, &mut out);
+        self.split_popover(&ctx, &t);
         self.follow_files(&ctx, &t);
 
         for item in out {
@@ -1564,6 +1570,11 @@ impl Shell {
                 }
             }
             Out::Locate(doc, page) => self.locate_page(doc, page),
+            // A read-only job cannot be split: the fix only shows the page.
+            Out::SplitSpreads(doc, pages) if !facts.read_only => {
+                self.open_split(ctx, doc, pages);
+            }
+            Out::SplitSpreads(..) => {}
             Out::Task(spec) => {
                 self.connection.start_task(*spec);
             }
@@ -2049,7 +2060,10 @@ impl Shell {
             | Effect::ExportSchema
             | Effect::Gang(_)
             | Effect::CutPlan(_)
-            | Effect::Output(_) => self.command_op(ctx, effect),
+            | Effect::Output(_)
+            | Effect::RotateAuto { .. }
+            | Effect::SplitSpreads { .. }
+            | Effect::Align(_) => self.command_op(ctx, effect),
             Effect::OpenSettings(section) => {
                 let group = section
                     .and_then(settings::Group::parse)
@@ -2501,6 +2515,7 @@ mod marks;
 mod new_layout;
 mod other_windows;
 mod registration;
+mod split;
 mod suggestions;
 mod templates;
 pub use other_windows::Plan;

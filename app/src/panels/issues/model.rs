@@ -619,6 +619,8 @@ pub enum Step {
     UnusedPages,
     /// Run a command of the registry.
     Run(&'static str),
+    /// The popover that splits the double page.
+    SplitSpreads(PageId),
 }
 
 fn select(item: SelectionItem) -> Step {
@@ -888,6 +890,7 @@ pub fn fix(issue: &Issue, names: &Names) -> Option<Vec<Step>> {
             Some(vec![
                 select(SelectionItem::Page { id }),
                 Step::Panel(PanelId::Pages),
+                Step::SplitSpreads(id),
             ])
         }
         C::MixedPageSizes => Some(vec![Step::Layouts, Step::Panel(PanelId::Inspector)]),

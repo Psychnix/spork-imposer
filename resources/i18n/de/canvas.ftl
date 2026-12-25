@@ -195,3 +195,9 @@ canvas-access-sheet = Bogen { $sheet } { $side }
 canvas-access-mark = Marke: { $name }
 canvas-access-dimensions = Maße
 canvas-access-dimension = { $name }: { $value }
+
+canvas-align-to = Bezug
+canvas-align-selection = Auswahl
+canvas-align-sheet = Bogen
+canvas-align-printable = druckbarer Bereich
+canvas-align-few = Ausgerichtet werden die entsperrten Nutzen der Vorderseite; dafür müssen mindestens { $count } ausgewählt sein.

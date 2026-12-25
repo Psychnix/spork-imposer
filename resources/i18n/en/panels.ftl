@@ -1172,3 +1172,7 @@ panel-stats-outdated = The job has changed. Compare again.
 panel-stats-suggestion = Suggestion { $number }
 panel-stats-open-suggestions = Open in the panel Layout suggestions
 panel-stats-copy = Copy
+
+panel-library-field-duplex-turn = Duplex turn
+panel-library-duplex-long = Over the long edge
+panel-library-duplex-short = Over the short edge

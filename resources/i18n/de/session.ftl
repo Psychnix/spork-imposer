@@ -57,6 +57,7 @@ history-check-sources = Verknüpfungen geprüft
 ## Gesten auf dem Canvas (Spec canvas 8.2)
 
 history-move-slots = Nutzen verschoben
+history-align-slots = Nutzen ausgerichtet
 history-transform-slot = Nutzen verändert
 history-drag-gutter = Steg geändert
 history-move-block = Block verschoben
