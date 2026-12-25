@@ -86,6 +86,13 @@ pub(crate) fn write(dir: &Path, entry: &str, job: &str, meta: &RecoveryMeta) -> 
     write_atomic(&meta_file(dir, entry), text.as_bytes())
 }
 
+/// Writes only the metadata of an entry, for example to claim it for the process that
+/// restored it.
+pub(crate) fn write_meta(dir: &Path, entry: &str, meta: &RecoveryMeta) -> io::Result<()> {
+    let text = serde_json::to_string(meta).map_err(io::Error::other)?;
+    write_atomic(&meta_file(dir, entry), text.as_bytes())
+}
+
 /// What is known about an entry; `None` if it cannot be read.
 pub(crate) fn read_meta(dir: &Path, entry: &str) -> Option<RecoveryMeta> {
     serde_json::from_str(&fs::read_to_string(meta_file(dir, entry)).ok()?).ok()

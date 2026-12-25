@@ -278,6 +278,11 @@ fn the_lock_the_writer_left_behind_is_taken_over() {
     let (doc, holder) = opened(ask(&mut s, Request::OpenRecovery { entry }));
     assert_eq!(holder, None);
     assert_eq!(s.document(doc).expect("open").path(), Some(job.as_path()));
+    // Restored, the entry names this process, so another instance does not offer it again.
+    let items = list(&mut s);
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].meta.pid, std::process::id());
+    assert_eq!(items[0].meta.host, "press-room");
 }
 
 #[test]

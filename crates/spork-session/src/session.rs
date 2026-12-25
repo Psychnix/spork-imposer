@@ -365,6 +365,14 @@ impl Session {
             .map(|hash| *hash.as_bytes());
         let doc = self.add(|id| Document::recovered(id, loaded.doc, file, disk_hash, limits));
         self.recovery_entries.insert(doc, entry.to_owned());
+        // The entry belongs to this process now: another instance started later does not offer
+        // it again (its writer runs). A failure leaves the old owner; the next write sets it.
+        let claimed = RecoveryMeta {
+            pid: std::process::id(),
+            host: self.identity.host.clone(),
+            ..meta
+        };
+        let _ = recovery::write_meta(&dir, entry, &claimed);
         let document = self.document(doc)?;
         Ok(Response::Opened {
             doc,
