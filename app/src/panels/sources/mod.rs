@@ -1028,6 +1028,7 @@ fn drop_files(ui: &Ui, env: &Env<'_>, doc: DocId, area: Rect, out: &mut Vec<Out>
         files: sources,
         part: frame::first_part(env, doc),
         at: None,
+        after: None,
         passwords: std::collections::BTreeMap::default(),
         remember: Remember::Session,
     })));

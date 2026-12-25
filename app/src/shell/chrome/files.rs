@@ -1010,6 +1010,7 @@ impl Shell {
                             files,
                             part: None,
                             at: None,
+                            after: None,
                             passwords: std::collections::BTreeMap::new(),
                             remember: spork_session::Remember::Session,
                         });

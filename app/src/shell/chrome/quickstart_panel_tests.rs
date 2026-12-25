@@ -144,6 +144,7 @@ fn a_pdf_dropped_on_the_start_page_makes_a_document_and_adds_the_file() {
             files: vec!["/in/katalog.pdf".to_owned()],
             part: None,
             at: None,
+            after: None,
             passwords: BTreeMap::new(),
             remember: Remember::Session,
         }],

@@ -480,6 +480,7 @@ fn step_source(
             files,
             part: None,
             at: None,
+            after: None,
             passwords: std::collections::BTreeMap::new(),
             remember: Remember::Session,
         })));

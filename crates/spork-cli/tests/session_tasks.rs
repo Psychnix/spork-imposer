@@ -101,6 +101,7 @@ fn a_job_from_a_template_is_analysed_and_exported_by_the_workers() {
             files: vec![fixture("a5-bleed3.pdf").display().to_string()],
             part: None,
             at: None,
+            after: None,
             passwords: Default::default(),
             remember: Default::default(),
         },
@@ -210,6 +211,7 @@ fn a_missing_file_fails_the_task() {
             files: vec!["/nicht/da.pdf".into()],
             part: None,
             at: None,
+            after: None,
             passwords: Default::default(),
             remember: Default::default(),
         },
@@ -250,6 +252,7 @@ fn an_encrypted_source_is_added_with_its_password_and_exported_with_it() {
         files: vec![locked.clone()],
         part: None,
         at: None,
+        after: None,
         passwords: password
             .map(|p| BTreeMap::from([(locked.clone(), Secret::new(p))]))
             .unwrap_or_default(),
@@ -313,6 +316,7 @@ fn a_password_with_a_line_break_cannot_go_to_the_export_and_is_not_named() {
             files: vec![locked.clone()],
             part: None,
             at: None,
+            after: None,
             passwords: BTreeMap::from([(locked, Secret::new(password))]),
             remember: Remember::Session,
         },

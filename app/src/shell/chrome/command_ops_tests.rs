@@ -127,7 +127,10 @@ fn started(probe: &Probe) -> Vec<TaskSpec> {
 fn files_are_added_to_the_part_of_the_selected_page() {
     let (mut h, probe) = booklet();
     select_pages(&mut h, &probe, &[PAGE_0]);
-    for (command, at) in [("pages.add", Some(1)), ("file.add_sources", None)] {
+    for (command, at, behind) in [
+        ("pages.add", Some(1), Some(page(PAGE_0))),
+        ("file.add_sources", None, None),
+    ] {
         probe.clear();
         h.state().files.script.answer(Some("/in/a.pdf"));
         run(&mut h, command, None);
@@ -137,6 +140,7 @@ fn files_are_added_to_the_part_of_the_selected_page() {
                 files,
                 part: to,
                 at: place,
+                after,
                 ..
             },
         ] = tasks.as_slice()
@@ -145,6 +149,7 @@ fn files_are_added_to_the_part_of_the_selected_page() {
         };
         assert_eq!(files, &["/in/a.pdf"], "{command}");
         assert_eq!((*to, *place), (Some(part()), at), "{command}");
+        assert_eq!(*after, behind, "{command}");
     }
 }
 

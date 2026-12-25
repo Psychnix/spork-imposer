@@ -190,8 +190,13 @@ fn last_of(job: &Job, pages: &[PageId]) -> Option<PageId> {
 }
 
 /// Where new pages of files go: the part of the selected page, else the first part of the job;
-/// with `behind` right behind the last selected page (`pages.add`).
-fn target_of_sources(job: &Job, pages: &[PageId], behind: bool) -> (Option<PartId>, Option<u32>) {
+/// with `behind` right behind the last selected page (`pages.add`): in its part, and in the
+/// pool, which is the only order of a page of no part.
+fn target_of_sources(
+    job: &Job,
+    pages: &[PageId],
+    behind: bool,
+) -> (Option<PartId>, Option<u32>, Option<PageId>) {
     let last = last_of(job, pages);
     let part = last
         .and_then(|page| part_holding(job, page))
@@ -201,7 +206,7 @@ fn target_of_sources(job: &Job, pages: &[PageId], behind: bool) -> (Option<PartI
         .zip(part)
         .and_then(|(page, part)| part_pages(job, part).iter().position(|p| *p == page))
         .and_then(|at| u32::try_from(at + 1).ok());
-    (part, at)
+    (part, at, last.filter(|_| behind))
 }
 
 fn new_page_id() -> PageId {
@@ -864,12 +869,13 @@ impl Shell {
             return;
         };
         self.with_job(doc, move |state, job, _| {
-            let (part, at) = target_of_sources(job, &pages, behind);
+            let (part, at, after) = target_of_sources(job, &pages, behind);
             state.queued_tasks.push(TaskSpec::AddSources {
                 doc,
                 files,
                 part,
                 at,
+                after,
                 passwords: BTreeMap::new(),
                 remember: Remember::Session,
             });

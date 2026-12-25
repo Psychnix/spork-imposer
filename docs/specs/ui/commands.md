@@ -124,7 +124,7 @@ Gemischte Auswahl: alle Befehle in einer Transaktion. Gelöscht wird ohne Rückf
 Gilt für die ausgewählten Seiten; bei ausgewählten Nutzen für deren Seiten. Mehrere Seiten: eine Transaktion mit dem Verlaufstext des Befehls.
 | ID | Eintrag | Kürzel | Verfügbar | Ausführung |
 |---|---|---|---|---|
-| `pages.add` | Seiten hinzufügen… | – | `writable` | wie `file.add_sources`, mit `part` und `at` hinter der letzten ausgewählten Seite |
+| `pages.add` | Seiten hinzufügen… | – | `writable` | wie `file.add_sources`, mit `part` und `at` hinter der letzten ausgewählten Seite; `after` = diese Seite (Platz im Pool) |
 | `pages.insert_blank` | Leerseite einfügen | `Strg+Shift+B` | `writable` | `add_pages { pages: [Leerseite], part, at }` hinter der letzten ausgewählten Seite, sonst am Ende des aktiven Teils |
 | `pages.replace` | Seite ersetzen durch… | – | `sel1(page)` | Seitenwahl (`PageRefField`, Quelle und Seite) → `set_property` Seite `/kind` = `content { source, page_index }`; „Datei hinzufügen…“ in der Seitenwahl startet erst `add_sources` (eigener Verlaufsschritt) |
 | `pages.move_to` | Verschieben nach… | – | `sel(page)` | Feld „Zielposition“ (1 bis Anzahl im Bezugsbereich, `panels-core.md` 3.4); ausgeführt wie das Umordnen im Panel Seiten (`panels-core.md` 3.5): Gruppierung „keine“ `move_pages { pages, to }`, „nach Teil“ `set_part_pages`; danach scrollt das Raster zum Ziel und fokussiert die erste verschobene Seite (U4) |

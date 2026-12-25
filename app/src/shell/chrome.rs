@@ -1670,6 +1670,7 @@ impl Shell {
                             files,
                             part: None,
                             at: None,
+                            after: None,
                             passwords: BTreeMap::new(),
                             remember: Remember::Session,
                         });
