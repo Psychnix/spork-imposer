@@ -262,7 +262,11 @@ impl Session {
         let meta = RecoveryMeta {
             job_id: job.id,
             name: job.meta.name.clone(),
-            path: document.path().map(|p| p.display().to_string()),
+            // Absolute, so that a later process with another working folder finds the same file.
+            path: document
+                .path()
+                .map(|p| std::path::absolute(p).unwrap_or_else(|_| p.to_owned()))
+                .map(|p| p.display().to_string()),
             revision: document.revision(),
             written: now,
             pid: std::process::id(),

@@ -406,6 +406,31 @@ fn two_open_copies_of_a_job_keep_their_own_entries() {
 }
 
 #[test]
+fn the_entry_names_the_file_with_an_absolute_path() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let mut s = session(dir.path());
+    let doc = new_job(&mut s);
+    // A relative path, as a caller may give it; the test runs in the crate folder.
+    let name = format!("recovery-relative-{}.spork", std::process::id());
+    ask(
+        &mut s,
+        Request::SaveAs {
+            doc,
+            path: name.clone(),
+        },
+    );
+    rename(&mut s, doc, "Changed");
+    write(&mut s, doc, 1000);
+    let items = list(&mut s);
+    let path = PathBuf::from(items[0].meta.path.clone().expect("a file"));
+    assert!(path.is_absolute(), "{path:?}");
+    assert!(path.ends_with(&name));
+    ask(&mut s, Request::Close { doc, discard: true });
+    let _ = fs::remove_file(&name);
+    let _ = fs::remove_file(format!(".{name}.lock"));
+}
+
+#[test]
 fn what_cannot_be_read_or_has_no_folder_fails() {
     let dir = tempfile::tempdir().expect("a folder");
     let mut s = session(dir.path());
