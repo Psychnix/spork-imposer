@@ -195,6 +195,32 @@ fn a_file_moved_into_the_folder_of_the_job_is_linked_there() {
 }
 
 #[test]
+fn a_read_only_job_does_not_count_a_file_it_cannot_link() {
+    let dir = tempfile::tempdir().expect("folder");
+    let home = dir.path().join("job");
+    fs::create_dir(&home).expect("folder");
+    let old = file(dir.path(), "in/a.pdf", "pages:2:a");
+    let mut first = session("anna");
+    job_with(&mut first, &home, std::slice::from_ref(&old));
+    fs::rename(&old, home.join("a.pdf")).expect("moved");
+    // Opened read-only, the job cannot take the new path; export would not find the file.
+    let mut second = session("ben");
+    let (doc, read_only) = doc_of(ask(
+        &mut second,
+        Request::Open {
+            path: home.join("job.spork").display().to_string(),
+            read_only: true,
+            take_over_lock: false,
+        },
+    ));
+    assert!(read_only);
+    let checked = check(&mut second, doc);
+    assert_eq!(checked[0].status, SourceStatus::Missing);
+    let source = &second.document(doc).expect("open").job().sources[0];
+    assert_eq!(Path::new(&source.path_abs), Path::new(&old));
+}
+
+#[test]
 fn a_file_of_the_same_name_but_other_content_stays_missing() {
     let dir = tempfile::tempdir().expect("folder");
     let home = dir.path().join("job");

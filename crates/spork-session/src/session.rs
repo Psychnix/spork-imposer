@@ -2056,7 +2056,8 @@ impl Session {
     /// Checks the files of the sources (spec 3). Statuses that changed are set in one step
     /// of the history; while a transaction is open they are only reported. A file that is
     /// missing but lies under its name in the folder of the job with the same content is
-    /// linked there in the same step (`files.md` A8).
+    /// linked there in the same step (`files.md` A8); not in a read-only job or during a
+    /// transaction, where it stays missing.
     fn check_sources(&mut self, doc: DocId) -> Result<Response, SessionError> {
         let document = self.document(doc)?;
         let base = document
@@ -2064,12 +2065,16 @@ impl Session {
             .and_then(Path::parent)
             .map(Path::to_path_buf);
         let old = Arc::clone(document.job());
+        // A file found by its name in the folder of the job only counts when the job can take
+        // the new path now: everything else (export, previews) reads the stored paths.
+        let can_link = !document.read_only() && !document.in_tx();
         let mut sources = Vec::new();
         let mut changed: Vec<(SourceId, &'static str, Value)> = Vec::new();
         for source in &old.sources {
             let mut path = source_file(source, base.as_deref());
             let mut status = file_status(source, &path);
             if status == SourceStatus::Missing
+                && can_link
                 && let Some(base) = &base
                 && let Some(name) = Path::new(&source.path_abs).file_name()
             {
