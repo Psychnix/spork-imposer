@@ -41,6 +41,7 @@ use crate::document::{DocId, Document, OpenMode, SessionError};
 use crate::engine::EngineState;
 use crate::engine::{prepare, with_overrides};
 use crate::history::HistoryLimits;
+use crate::links::{self, SourceCandidate};
 use crate::lock::{JobLock, LockError, LockInfo};
 use crate::recovery::{self, RecoveryMeta};
 use crate::rpc::{
@@ -966,6 +967,9 @@ impl Session {
                 }
             }
             Request::CheckSources { doc } => self.check_sources(doc)?,
+            Request::FindSources { doc, dir } => Response::SourceCandidates {
+                items: self.find_sources(doc, Path::new(&dir))?,
+            },
             Request::ListAssets { kind, query, layer } => Response::Assets {
                 items: self.list_assets(kind, query.as_deref(), layer),
             },
@@ -1202,6 +1206,30 @@ impl Session {
                     .map(|p| BTreeMap::from([(absolute(&file), p)]))
                     .unwrap_or_default();
                 analyse_files(self.workers()?, vec![file], passwords)
+            }
+            TaskSpec::RelinkSources { doc, items } => {
+                let mut seen = std::collections::BTreeSet::new();
+                if items.is_empty() || !items.iter().all(|i| seen.insert(i.source)) {
+                    return Err(SessionError::Command(CommandError::NotFound(
+                        "one file for each source".to_owned(),
+                    )));
+                }
+                let mut files = Vec::new();
+                let mut passwords = BTreeMap::new();
+                for item in items {
+                    let Some(known) = self.document(*doc)?.job().source(item.source) else {
+                        return Err(SessionError::Command(CommandError::NotFound(format!(
+                            "source {}",
+                            item.source
+                        ))));
+                    };
+                    let file = PathBuf::from(&item.file);
+                    if let Some(secret) = self.stored_password(*doc, known) {
+                        passwords.insert(absolute(&file), secret);
+                    }
+                    files.push(file);
+                }
+                analyse_files(self.workers()?, files, passwords)
             }
             TaskSpec::Suggest { doc, request } => {
                 let job = Arc::clone(self.document(*doc)?.job());
@@ -1612,59 +1640,29 @@ impl Session {
                 let Some((path, analysis)) = found.pop() else {
                     return Err(SessionError::NoSuchAsset(source.to_string()));
                 };
-                let new = source_doc(*source, &path, &analysis);
-                // Without a password given now, the analysis used the one held for the old
-                // file; the new file is held under it as well, and the old file keeps its own
-                // text for undo.
-                if password.is_none()
-                    && needs_password(&analysis)
-                    && let Some(old) = self.document(*doc)?.job().source(*source).cloned()
-                    && old.password == Some(SecretRef::Session)
-                    && let Some(held) = self.stored_password(*doc, &old)
-                {
-                    self.secrets
-                        .insert((*doc, *source, analysis.sha256.clone()), held);
-                }
-                // A password given now is kept as asked; without one, a file that needs a
-                // password keeps the place of the old one and any other file drops it.
-                let kept =
-                    match password {
-                        Some(secret) if needs_password(&analysis) => Some(Some(
-                            self.keep_password(*doc, *source, &analysis.sha256, secret, *remember)?,
-                        )),
-                        _ if needs_password(&analysis) => None,
-                        _ => Some(None),
-                    };
-                self.add_analysis(analysis);
-                let set = |pointer: &str, value: Value| Command::SetProperty {
-                    path: PropertyPath {
-                        target: EntityPath::Source { id: *source },
-                        pointer: pointer.to_owned(),
-                    },
-                    value,
-                };
-                let commands = vec![
-                    set("/kind", serde_json::to_value(new.kind).unwrap_or_default()),
-                    set("/path_abs", Value::String(new.path_abs)),
-                    set("/path_rel", Value::Null),
-                    set("/sha256", Value::String(new.sha256)),
-                    set("/size", new.size.into()),
-                    set("/mtime", new.mtime.map_or(Value::Null, Value::from)),
-                    set("/page_count", new.page_count.into()),
-                    set(
-                        "/status",
-                        serde_json::to_value(SourceStatus::Ok).unwrap_or_default(),
-                    ),
-                ];
-                let mut commands = commands;
-                if let Some(reference) = kept {
-                    commands.push(set(
-                        "/password",
-                        serde_json::to_value(reference).unwrap_or_default(),
-                    ));
-                }
+                let (commands, result) =
+                    self.replacement(*doc, *source, &path, analysis, password.as_ref(), *remember)?;
                 self.apply_step(*doc, Label::new("history-replace-source"), commands)?;
-                done(serde_json::json!({ "source": source, "pages": new.page_count }))
+                done(result)
+            }
+            (TaskSpec::RelinkSources { doc, items }, TaskResult::Analysed(found)) => {
+                let mut commands = Vec::new();
+                let mut results = Vec::new();
+                for (item, (path, analysis)) in items.iter().zip(found) {
+                    let (more, result) = self.replacement(
+                        *doc,
+                        item.source,
+                        &path,
+                        analysis,
+                        None,
+                        Remember::Session,
+                    )?;
+                    commands.extend(more);
+                    results.push(result);
+                }
+                let label = Label::new("history-relink-sources").arg("count", results.len());
+                self.apply_step(*doc, label, commands)?;
+                done(serde_json::json!({ "sources": results }))
             }
             (
                 TaskSpec::NewFromTemplate {
@@ -1748,6 +1746,82 @@ impl Session {
         document.commit_tx()?;
         let changes = Changes::between(&old, document.job());
         self.changed(doc, Some(changes))
+    }
+
+    /// The commands that put an analysed file in place of a source, and the result of the
+    /// task for it: `source`, the new `pages` and `sha256`, and the `previous` ones.
+    fn replacement(
+        &mut self,
+        doc: DocId,
+        source: SourceId,
+        path: &Path,
+        analysis: SourceAnalysis,
+        password: Option<&Secret>,
+        remember: Remember,
+    ) -> Result<(Vec<Command>, Value), SessionError> {
+        let new = source_doc(source, path, &analysis);
+        let Some(old) = self.document(doc)?.job().source(source).cloned() else {
+            return Err(SessionError::Command(CommandError::NotFound(format!(
+                "source {source}"
+            ))));
+        };
+        // Without a password given now, the analysis used the one held for the old file; the
+        // new file is held under it as well, and the old file keeps its own text for undo.
+        if password.is_none()
+            && needs_password(&analysis)
+            && old.password == Some(SecretRef::Session)
+            && let Some(held) = self.stored_password(doc, &old)
+        {
+            self.secrets
+                .insert((doc, source, analysis.sha256.clone()), held);
+        }
+        // A password given now is kept as asked; without one, a file that needs a password
+        // keeps the place of the old one and any other file drops it.
+        let kept = match password {
+            Some(secret) if needs_password(&analysis) => Some(Some(self.keep_password(
+                doc,
+                source,
+                &analysis.sha256,
+                secret,
+                remember,
+            )?)),
+            _ if needs_password(&analysis) => None,
+            _ => Some(None),
+        };
+        self.add_analysis(analysis);
+        let result = serde_json::json!({
+            "source": source,
+            "pages": new.page_count,
+            "sha256": new.sha256,
+            "previous": { "pages": old.page_count, "sha256": old.sha256 },
+        });
+        let set = |pointer: &str, value: Value| Command::SetProperty {
+            path: PropertyPath {
+                target: EntityPath::Source { id: source },
+                pointer: pointer.to_owned(),
+            },
+            value,
+        };
+        let mut commands = vec![
+            set("/kind", serde_json::to_value(new.kind).unwrap_or_default()),
+            set("/path_abs", Value::String(new.path_abs)),
+            set("/path_rel", Value::Null),
+            set("/sha256", Value::String(new.sha256)),
+            set("/size", new.size.into()),
+            set("/mtime", new.mtime.map_or(Value::Null, Value::from)),
+            set("/page_count", new.page_count.into()),
+            set(
+                "/status",
+                serde_json::to_value(SourceStatus::Ok).unwrap_or_default(),
+            ),
+        ];
+        if let Some(reference) = kept {
+            commands.push(set(
+                "/password",
+                serde_json::to_value(reference).unwrap_or_default(),
+            ));
+        }
+        Ok((commands, result))
     }
 
     /// The analysis of a source from the cache, found by the hash of its file.
@@ -1980,7 +2054,10 @@ impl Session {
     }
 
     /// Checks the files of the sources (spec 3). Statuses that changed are set in one step
-    /// of the history; while a transaction is open they are only reported.
+    /// of the history; while a transaction is open they are only reported. A file that is
+    /// missing but lies under its name in the folder of the job with the same content is
+    /// linked there in the same step (`files.md` A8); not in a read-only job or during a
+    /// transaction, where it stays missing.
     fn check_sources(&mut self, doc: DocId) -> Result<Response, SessionError> {
         let document = self.document(doc)?;
         let base = document
@@ -1988,18 +2065,44 @@ impl Session {
             .and_then(Path::parent)
             .map(Path::to_path_buf);
         let old = Arc::clone(document.job());
+        // A file found by its name in the folder of the job only counts when the job can take
+        // the new path now: everything else (export, previews) reads the stored paths.
+        let can_link = !document.read_only() && !document.in_tx();
         let mut sources = Vec::new();
-        let mut changed = Vec::new();
+        let mut changed: Vec<(SourceId, &'static str, Value)> = Vec::new();
         for source in &old.sources {
-            let path = source_file(source, base.as_deref());
-            let status = file_status(source, &path);
-            if status != source.status {
-                changed.push((source.id, status));
+            let mut path = source_file(source, base.as_deref());
+            let mut status = file_status(source, &path);
+            if status == SourceStatus::Missing
+                && can_link
+                && let Some(base) = &base
+                && let Some(name) = Path::new(&source.path_abs).file_name()
+            {
+                let candidate = base.join(name);
+                if same_content(source, &candidate) {
+                    status = SourceStatus::Ok;
+                    path = candidate;
+                    let text = |p: &Path| Value::String(p.display().to_string());
+                    changed.push((source.id, "/path_abs", text(&path)));
+                    changed.push((source.id, "/path_rel", text(Path::new(name))));
+                }
             }
+            if status != source.status {
+                let value = serde_json::to_value(status).unwrap_or_default();
+                changed.push((source.id, "/status", value));
+            }
+            let meta = std::fs::metadata(&path)
+                .ok()
+                .filter(std::fs::Metadata::is_file);
             sources.push(SourceCheck {
                 id: source.id,
                 status,
                 path: path.display().to_string(),
+                size: meta.as_ref().map(std::fs::Metadata::len),
+                modified: meta
+                    .and_then(|m| m.modified().ok())
+                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                    .and_then(|d| i64::try_from(d.as_millis()).ok()),
             });
         }
         let document = self.document_mut(doc)?;
@@ -2010,13 +2113,13 @@ impl Session {
             });
         }
         document.begin_tx(Some(Label::new("history-check-sources")))?;
-        for (id, status) in changed {
+        for (id, pointer, value) in changed {
             let command = Command::SetProperty {
                 path: PropertyPath {
                     target: EntityPath::Source { id },
-                    pointer: "/status".to_owned(),
+                    pointer: pointer.to_owned(),
                 },
-                value: serde_json::to_value(status).unwrap_or_default(),
+                value,
             };
             if let Err(e) = document.dispatch(command) {
                 let _ = document.cancel_tx();
@@ -2028,6 +2131,34 @@ impl Session {
         Ok(Response::SourcesChecked {
             revision: self.changed(doc, Some(changes))?,
             sources,
+        })
+    }
+
+    /// Candidates under `dir` for the sources whose file is missing or changed.
+    fn find_sources(&self, doc: DocId, dir: &Path) -> Result<Vec<SourceCandidate>, SessionError> {
+        let document = self.document(doc)?;
+        let base = document.path().and_then(Path::parent);
+        let sought: Vec<links::Sought> = document
+            .job()
+            .sources
+            .iter()
+            .filter_map(|source| {
+                let current = source_file(source, base);
+                (file_status(source, &current) != SourceStatus::Ok).then(|| links::Sought {
+                    id: source.id,
+                    name: Path::new(&source.path_abs)
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .map(str::to_owned),
+                    size: source.size,
+                    sha256: source.sha256.clone(),
+                    current,
+                })
+            })
+            .collect();
+        links::find(dir, &sought).map_err(|source| SessionError::Io {
+            path: dir.to_owned(),
+            source,
         })
     }
 
@@ -2517,6 +2648,14 @@ fn source_file(source: &SourceDoc, base: Option<&Path>) -> PathBuf {
         }
     }
     PathBuf::from(&source.path_abs)
+}
+
+/// Whether the file at `path` is the one the source remembers.
+fn same_content(source: &SourceDoc, path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() == source.size)
+        && std::fs::File::open(path)
+            .and_then(sha256_of)
+            .is_ok_and(|(sha, _)| sha == source.sha256)
 }
 
 /// Whether the file is there and unchanged: size and time first, the hash only when they

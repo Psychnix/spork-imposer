@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use egui::Context;
 use spork_geom::Quadrant;
 use spork_geom::Side;
-use spork_model::job::{Job, LogicalPage, PageKind, PartKind, SourceStatus};
+use spork_model::job::{Job, LogicalPage, PageKind, PartKind};
 use spork_model::{
     Asset, AssetKind, AssetRef, EntityPath, JobId, PageId, PartId, ProductId, PropertyPath,
     SourceId,
@@ -37,7 +37,6 @@ use crate::panels::output::OutputOp;
 use crate::session::State;
 use crate::shell::files::{Ask, Kind, Purpose};
 use crate::shell::toasts::Kind as ToastKind;
-use crate::texts::Texts;
 
 fn set_layout_property(
     layout: spork_model::LayoutId,
@@ -62,7 +61,12 @@ fn dispatch(doc: DocId, command: Command, revision: Option<u64>) -> Request {
 }
 
 /// `commands` as one step of the history with the text `label`.
-fn step(doc: DocId, label: Label, commands: Vec<Command>, revision: u64) -> Vec<Request> {
+pub(super) fn step(
+    doc: DocId,
+    label: Label,
+    commands: Vec<Command>,
+    revision: u64,
+) -> Vec<Request> {
     let mut chain = vec![Request::BeginTx {
         doc,
         label: Some(label),
@@ -74,7 +78,7 @@ fn step(doc: DocId, label: Label, commands: Vec<Command>, revision: u64) -> Vec<
 }
 
 /// The part that holds `page`.
-fn part_holding(job: &Job, page: PageId) -> Option<PartId> {
+pub(super) fn part_holding(job: &Job, page: PageId) -> Option<PartId> {
     job.products
         .iter()
         .flat_map(|p| p.parts.iter())
@@ -82,7 +86,7 @@ fn part_holding(job: &Job, page: PageId) -> Option<PartId> {
         .map(|part| part.id)
 }
 
-fn part_pages(job: &Job, part: PartId) -> Vec<PageId> {
+pub(super) fn part_pages(job: &Job, part: PartId) -> Vec<PageId> {
     job.products
         .iter()
         .flat_map(|p| p.parts.iter())
@@ -656,15 +660,9 @@ impl Shell {
                 let pages = self.pages_or_those_of_slots(doc, pages).unwrap_or_default();
                 self.files.add_pick = Some((pages, behind));
             }
-            Effect::ReplaceSource(source) => self.pick_for(
-                ctx,
-                Purpose::ReplaceSource(doc, source),
-                Kind::Source,
-                "ui-file-dialog-replace-source",
-                None,
-            ),
+            Effect::ReplaceSource(source) => self.pick_replacement(ctx, doc, source),
             Effect::CheckSources(doc) => {
-                self.check_sources(doc);
+                self.send_check(doc, true);
                 self.show_panel(ctx, PanelId::Sources);
             }
             Effect::Pages { op, pages } => {
@@ -866,7 +864,11 @@ impl Shell {
     }
 
     /// Reads the job of `doc` and hands it to `then` with its revision.
-    fn with_job(&mut self, doc: DocId, then: impl FnOnce(&mut State, &Job, u64) + Send + 'static) {
+    pub(super) fn with_job(
+        &mut self,
+        doc: DocId,
+        then: impl FnOnce(&mut State, &Job, u64) + Send + 'static,
+    ) {
         self.connection.request(
             Request::GetSlice {
                 doc,
@@ -946,27 +948,6 @@ impl Shell {
             .file_stem()
             .map_or_else(|| "job".to_owned(), |s| s.to_string_lossy().into_owned());
         format!("{stem}.{}", extension(format))
-    }
-
-    /// `file.check_links`: the toast follows the answer.
-    fn check_sources(&mut self, doc: DocId) {
-        let lang = self.texts.lang();
-        self.connection.request(
-            Request::CheckSources { doc },
-            move |state, result| match result {
-                Ok(Response::SourcesChecked { sources, .. }) => {
-                    let with = |status| sources.iter().filter(|s| s.status == status).count();
-                    let missing = with(SourceStatus::Missing).to_string();
-                    let changed = with(SourceStatus::Changed).to_string();
-                    state.tell(Texts::new(lang).fmt(
-                        "ui-sources-checked",
-                        &[("missing", &missing), ("changed", &changed)],
-                    ));
-                }
-                Ok(_) => {}
-                Err(error) => state.report(error),
-            },
-        );
     }
 
     fn sheet_op(&mut self, doc: DocId, op: SheetOp) {

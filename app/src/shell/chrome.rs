@@ -27,7 +27,7 @@ use super::toasts::{self, Action, Kind, Toasts};
 use super::toolbar::OptionsHost;
 use super::view_states::{Canvases, ViewStates};
 use super::windows::{self, Key, Second};
-use super::{reveal, rows, save_as, statusbar, titlebar, toolbar};
+use super::{hints, open_pages, reveal, rows, save_as, statusbar, titlebar, toolbar};
 use crate::canvas::colours::Colours;
 use crate::canvas::{self, Canvas, Host, Render, WindowView};
 use crate::commands::condition::{Facts, WindowFacts};
@@ -76,6 +76,10 @@ pub enum Out {
     },
     /// Restore or discard entries of the recovery card.
     Recovery(crate::shell::recovery::Op),
+    /// What a hint bar, the sources panel or a finding asks for the linked files of a document.
+    Hint(DocId, hints::HintOp),
+    /// What the user does on the tab of a job that did not open.
+    Page(open_pages::PageOp),
     /// A panel drew an area that `F6` walks through.
     Area(Found),
     /// Ask the system dialog for the file of the registration test sheet of a layout.
@@ -393,6 +397,16 @@ pub struct Env<'a> {
     pub export_line: Option<&'a crate::panels::output::model::ExportLine>,
     /// The entries of the recovery card, where autosave and recovery are on.
     pub recovery: Option<&'a crate::shell::recovery::Card>,
+    /// The hint bars of the active document.
+    pub bars: &'a [hints::Bar],
+    /// The tabs of the jobs that did not open.
+    pub pages: &'a [open_pages::OpenPage],
+    /// The page shown in place of a document.
+    pub page: Option<u64>,
+    /// The page has just appeared and takes the keyboard focus.
+    pub page_fresh: bool,
+    /// The questions about changed numbers of pages of the active document.
+    pub decisions: &'a [hints::PageDecision],
 }
 
 /// What the shell and the menu bar of the system exchange (the bar itself is outside the shell:
@@ -466,6 +480,8 @@ fn waits_for_answer(item: &Out) -> bool {
             | Out::SetSettings(_)
             | Out::SetKeymap { .. }
             | Out::Recovery(_)
+            | Out::Hint(..)
+            | Out::Page(_)
     )
 }
 
@@ -701,6 +717,16 @@ pub struct Shell {
     /// The system dialogs, the questions about unsaved changes and the chains of the file
     /// commands.
     files: files::FileState,
+    /// The linked files of the sources and the hint bars.
+    links: links::Links,
+    /// The tabs of jobs that did not open, the one shown and the document behind it.
+    pages: Vec<open_pages::OpenPage>,
+    page: Option<u64>,
+    page_fresh: bool,
+    page_return: Option<DocId>,
+    next_page: u64,
+    /// The name of this computer: a lock of it whose program has ended can be taken over.
+    host: String,
     /// The export flow: the popover of the checks and the export line of each document.
     exports: export::ExportState,
     /// Autosave and the recovery card, where they are turned on.
@@ -775,6 +801,13 @@ impl Shell {
             title: String::new(),
             quit: false,
             files: files::FileState::new(),
+            links: links::Links::new(),
+            pages: Vec::new(),
+            page: None,
+            page_fresh: false,
+            page_return: None,
+            next_page: 0,
+            host: crate::platform::host_name(),
             exports: export::ExportState::default(),
             recovery: None,
         }
@@ -950,9 +983,11 @@ impl Shell {
         self.follow_settings();
         self.follow_documents();
         self.follow_recovery(&ctx, now);
+        self.follow_links();
+        self.follow_focus(&ctx, now);
         self.retire_hidden_gestures();
         self.want_slices(&ctx);
-        self.follow_tasks();
+        self.follow_tasks(&ctx);
         self.follow_exports(&ctx);
         self.follow_notices();
         self.follow_workspace_notes();
@@ -960,6 +995,14 @@ impl Shell {
         self.sync_canvas_view();
         let facts = self.facts(&ctx);
         self.settle_tool(&facts);
+        let bars = self.page.map_or_else(
+            || self.active.map_or_else(Vec::new, |doc| self.bars(doc)),
+            |_| Vec::new(),
+        );
+        let decisions = self
+            .active
+            .map_or_else(Vec::new, |doc| self.open_decisions(doc));
+        let page_fresh = std::mem::take(&mut self.page_fresh);
 
         let mut out = Vec::new();
         self.settle_question(&ctx);
@@ -1019,6 +1062,11 @@ impl Shell {
                 output_dir: self.view_states.output_dir(doc),
                 export_line: doc.and_then(|d| self.exports.lines.get(&d)),
                 recovery: self.recovery.as_ref().map(|r| &r.card),
+                bars: &bars,
+                pages: &self.pages,
+                page: self.page,
+                page_fresh,
+                decisions: &decisions,
                 last_step: doc.and_then(|d| self.last_steps.get(&d)),
             };
             if self.native.on && self.native.focus.is_none() {
@@ -1029,7 +1077,10 @@ impl Shell {
                 &env,
                 &mut out,
                 &mut self.tool_options,
-                self.workspaces.get_mut(&workspace_id),
+                match self.page {
+                    Some(_) => None,
+                    None => self.workspaces.get_mut(&workspace_id),
+                },
                 &mut |ui, t| host.show(ui, t, work),
             )
         };
@@ -1067,7 +1118,10 @@ impl Shell {
         self.overlays_ui(&ctx, &t, &facts, &mut out);
         self.export_popover(&ctx, &t, &mut out);
         self.split_popover(&ctx, &t);
+        let asking = self.files.modal() || self.palette.is_open();
         self.follow_files(&ctx, &t);
+        self.search_window(&ctx);
+        self.page_escape(&ctx, asking);
 
         for item in out {
             self.apply(&ctx, item, &facts);
@@ -1173,6 +1227,11 @@ impl Shell {
             .filter(|d| docs.contains(d))
             .collect();
         state.opened.retain(|d| !found.contains(d));
+        // A document that just opened has its files checked (`files.md` 6.1).
+        for doc in &found {
+            self.send_check(*doc, false);
+        }
+        let state = self.connection.state_mut();
         for doc in found {
             // A document the quick start made stays where the quick start is.
             let workspace = if state.start_docs.contains(&doc) {
@@ -1182,6 +1241,7 @@ impl Shell {
             };
             self.workspace_of.insert(doc, workspace.to_owned());
             self.active = Some(doc);
+            self.page = None;
         }
         // A document the session just opened is not in the list yet.
         let waiting = state.opened.clone();
@@ -1199,7 +1259,7 @@ impl Shell {
             .follow(&state.documents, &mut self.canvases);
         self.second.retain(|s| docs.contains(&s.doc));
         self.prune_canvases();
-        if self.active.is_none_or(|a| !docs.contains(&a)) {
+        if self.page.is_none() && self.active.is_none_or(|a| !docs.contains(&a)) {
             // The neighbour of the closed tab, else the first one.
             let at = self
                 .active
@@ -1345,12 +1405,24 @@ impl Shell {
 
     /// A finished export becomes a toast; so does a failed task. A task that started and ended
     /// between two frames is told as well.
-    fn follow_tasks(&mut self) {
+    fn follow_tasks(&mut self, ctx: &Context) {
         let mut toasts = Vec::new();
+        let mut replaced = Vec::new();
         let state = self.connection.state();
         for task in state.tasks.ordered() {
             if task.is_running() || !self.told.insert(task.id) {
                 continue;
+            }
+            if let (
+                Some(doc),
+                TaskStatus::Done {
+                    result: Some(result),
+                    ..
+                },
+            ) = (task.doc, &task.status)
+                && matches!(task.kind.as_str(), "replace_source" | "relink_sources")
+            {
+                replaced.push((doc, result.clone()));
             }
             let kind = self.texts.get(&task_kind_key(&self.texts, &task.kind));
             match &task.status {
@@ -1374,6 +1446,9 @@ impl Shell {
         }
         for (kind, text, action) in toasts {
             self.toasts.push(kind, text, action);
+        }
+        for (doc, result) in replaced {
+            self.sources_replaced(ctx, doc, &result);
         }
     }
 
@@ -1528,6 +1603,8 @@ impl Shell {
             }
             Out::Run(call) => self.run_with(ctx, &call, facts),
             Out::Recovery(op) => self.recovery_op(op),
+            Out::Hint(doc, op) => self.hint(ctx, doc, op),
+            Out::Page(op) => self.page_op(&op),
             // Taken already, right after drawing.
             Out::Area(_) => {}
             Out::Request(request) => {
@@ -1579,6 +1656,7 @@ impl Shell {
             Out::Activate(doc) => {
                 if self.tab_order.contains(&doc) {
                     self.active = Some(doc);
+                    self.page = None;
                 }
             }
             Out::Cancel(task) => {
@@ -2504,10 +2582,27 @@ fn draw(
             areas.push(landmark(ui, Area::Toolbar));
             toolbar::show(ui, env, out);
         });
+    if let Some(doc) = env.active
+        && !env.bars.is_empty()
+    {
+        egui::Panel::top("shell-hints")
+            .resizable(false)
+            .frame(bar(t.surface_2))
+            .show(ui, |ui| hints::show(ui, env, doc, env.bars, out));
+    }
     let (actions, fitted) = (&mut drawn.actions, &mut drawn.fitted);
+    let page = env
+        .page
+        .and_then(|id| env.pages.iter().find(|p| p.id == id));
     egui::CentralPanel::default()
         .frame(Frame::new().fill(t.surface_0))
         .show(ui, |ui| match workspace {
+            _ if page.is_some() => {
+                areas.push(landmark(ui, Area::Main));
+                if let Some(page) = page {
+                    open_pages::show(ui, env, page, env.page_fresh, out);
+                }
+            }
             Some(workspace) if !env.focus_mode => {
                 let shown = dock::show(ui, workspace, env, true, work, out);
                 areas.extend(shown.leaves.iter().map(|leaf| Found {
@@ -2537,8 +2632,10 @@ mod export;
 mod files;
 mod fold;
 mod library;
+mod links;
 mod marks;
 mod new_layout;
+mod open_tabs;
 mod other_windows;
 mod recovery;
 mod registration;

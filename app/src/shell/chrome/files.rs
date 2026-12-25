@@ -322,7 +322,7 @@ impl Shell {
     pub(super) fn open_prompt(&mut self, prompt: Prompt) {
         if let Some(open) = self.files.prompt.as_ref() {
             let twice = |other: &Prompt| match (other, &prompt) {
-                (Prompt::Locked { path: a, .. }, Prompt::Locked { path: b, .. }) => a == b,
+                (Prompt::TakeOver { path: a, .. }, Prompt::TakeOver { path: b, .. }) => a == b,
                 _ => false,
             };
             if !twice(open) && !self.files.queued.iter().any(twice) {
@@ -501,7 +501,7 @@ impl Shell {
     }
 
     /// Opens `path`; a file that is open already only brings its tab forward.
-    fn open_path(&mut self, path: &str, read_only: bool, take_over: bool, recent: bool) {
+    pub(super) fn open_path(&mut self, path: &str, read_only: bool, take_over: bool, recent: bool) {
         let wanted = canonical(path);
         let open = self
             .connection
@@ -513,6 +513,7 @@ impl Shell {
         if let Some(doc) = open {
             if self.tab_order.contains(&doc) {
                 self.active = Some(doc);
+                self.page = None;
             }
             return;
         }
@@ -972,6 +973,15 @@ impl Shell {
         );
     }
 
+    /// The bar "changed on disk": overwriting is asked about first.
+    pub(super) fn ask_overwrite(&mut self, doc: DocId) {
+        if self.busy_with_files() {
+            return;
+        }
+        let name = self.document_name(doc);
+        self.open_prompt(Prompt::Overwrite { doc, name });
+    }
+
     // --- answers --------------------------------------------------------------------------
 
     fn on_picked(&mut self, ctx: &Context, answer: Answered) {
@@ -1032,6 +1042,11 @@ impl Shell {
                     self.replace_source_with(doc, source, file);
                 }
             }
+            (Purpose::SearchSources(doc), Some(dir)) => {
+                if self.tab_order.contains(&doc) {
+                    self.search_in(doc, dir.to_string_lossy().into_owned());
+                }
+            }
             (Purpose::Proof(doc, proof), Some(path)) => {
                 if self.tab_order.contains(&doc) {
                     self.export_proof_to(doc, proof, &path);
@@ -1046,6 +1061,7 @@ impl Shell {
             (Purpose::AddSelected(_), None) => self.files.add_pick = None,
             (
                 Purpose::ReplaceSource(..)
+                | Purpose::SearchSources(_)
                 | Purpose::Proof(..)
                 | Purpose::ExportData(..)
                 | Purpose::JobSchema,
@@ -1125,10 +1141,9 @@ impl Shell {
                 Err(error),
             ) => {
                 if error.code == "locked" && !read_only && !take_over {
-                    self.open_prompt(Prompt::Locked {
-                        path,
-                        holder: error.holder,
-                    });
+                    self.show_locked(path, error.holder);
+                } else if error.code == "load-failed" {
+                    self.show_failed(path, error.message);
                 } else {
                     if recent && error.code == "io" {
                         self.forget_recent(&path);
@@ -1139,12 +1154,16 @@ impl Shell {
             (
                 Tag::Open { path, .. },
                 Ok(Response::Opened {
+                    doc,
                     migrated_from,
                     issues,
                     ..
                 }),
             ) => {
                 self.remember_recent(&path);
+                if let Some(holder) = self.close_pages_of(&path) {
+                    self.links.holders.insert(doc, holder);
+                }
                 // The structural check does not keep the job from opening; its findings are
                 // told until the checks panel shows them.
                 if !issues.is_empty() {
@@ -1158,36 +1177,32 @@ impl Shell {
                     self.toasts.push(Kind::Warning, text, None);
                 }
                 if let Some(version) = migrated_from {
-                    let text = self.texts.fmt(
-                        "ui-file-migrated",
-                        &[
-                            ("name", &file_name(&path)),
-                            ("version", &version.to_string()),
-                        ],
-                    );
-                    self.toasts.push(Kind::Info, text, None);
+                    self.links.migrated.insert(doc, version);
                 }
             }
             (Tag::Save { doc, forced }, Err(error)) => {
                 if error.code == "changed-on-disk" && !forced {
-                    let name = self
-                        .connection
-                        .state()
-                        .documents
-                        .iter()
-                        .find(|d| d.doc == doc)
-                        .map_or_else(String::new, |d| d.name.clone());
-                    self.open_prompt(Prompt::Changed { doc, name });
+                    if self.files.flow.is_some() {
+                        // In the middle of saving jobs before they go, the question stays in
+                        // the way; on its own the document gets a bar.
+                        let name = self.document_name(doc);
+                        self.open_prompt(Prompt::Changed { doc, name });
+                    } else {
+                        self.links.on_disk.insert(doc);
+                    }
                 } else {
                     self.abort_flow();
                     self.connection.state_mut().report(error);
                 }
             }
             (Tag::Save { doc, .. }, Ok(response)) => {
+                self.links.on_disk.remove(&doc);
                 self.warn_about_presets(&response);
                 self.saved(ctx, doc);
             }
             (Tag::SaveAs { doc, path }, Ok(response)) => {
+                self.links.on_disk.remove(&doc);
+                self.links.holders.remove(&doc);
                 self.warn_about_presets(&response);
                 self.remember_recent(&path);
                 self.saved(ctx, doc);
@@ -1311,13 +1326,6 @@ impl Shell {
             (Prompt::DiscardRecovery { entries, .. }, Reply::Discard) => {
                 self.discard_recovery(entries);
             }
-            (Prompt::Locked { path, .. }, Reply::ReadOnly) => {
-                self.open_path(&path, true, false, false);
-            }
-            (Prompt::Locked { path, holder }, Reply::AskTakeOver) => {
-                let user = holder.map(|h| h.user);
-                self.open_prompt(Prompt::TakeOver { path, user });
-            }
             (Prompt::TakeOver { path, .. }, Reply::TakeOver) => {
                 self.open_path(&path, false, true, false);
             }
@@ -1331,7 +1339,9 @@ impl Shell {
                     self.start_export(doc, dir, Some(spork_model::output::FileConflict::Number));
                 }
             }
-            (Prompt::Changed { doc, .. }, Reply::Overwrite) => self.send_save(doc, true),
+            (Prompt::Changed { doc, .. } | Prompt::Overwrite { doc, .. }, Reply::Overwrite) => {
+                self.send_save(doc, true);
+            }
             (Prompt::Changed { doc, .. }, Reply::SaveAs) => self.save_file_as_in_flow(ctx, doc),
             // Everything else ends the question: nothing is thrown away.
             (_, _) => self.abort_flow(),

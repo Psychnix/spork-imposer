@@ -24,7 +24,7 @@ fn entry_id(entry: &str) -> Id {
 }
 
 /// Unix seconds as date and time of the computer.
-fn time(written: i64, lang: Lang) -> String {
+pub(crate) fn time(written: i64, lang: Lang) -> String {
     let format = match lang {
         Lang::De => "%d.%m.%Y %H:%M",
         Lang::En => "%Y-%m-%d %H:%M",

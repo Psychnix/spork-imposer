@@ -93,16 +93,11 @@ fn a_missing_source_shows_it_and_a_double_click_relinks_it() {
     h.get_by_label("3 sources · 47 pages · 1 missing");
     let name = row("fehlt.pdf", "✗ missing", 2, "1 findings");
     let at = h.get_by_role_and_label(Role::Row, &name).rect().center();
+    h.state().files.script.answer(Some("/new/fehlt.pdf"));
     double_click(&mut h, at);
-    // There is no file dialog yet: the panel asks for the path in a field.
-    h.get_by_role_and_label(Role::TextInput, "New file for fehlt.pdf")
-        .focus();
-    h.run_steps(2);
-    h.get_by_role_and_label(Role::TextInput, "New file for fehlt.pdf")
-        .type_text("/new/fehlt.pdf");
-    h.run_steps(3);
-    h.get_by_role_and_label(Role::Button, "Relink").click();
-    h.run_steps(4);
+    h.run_steps(8);
+    let asked = h.state().files.script.asked();
+    assert_eq!(asked[0].name.as_deref(), Some("fehlt.pdf"), "the old name");
     assert_eq!(
         started(&probe),
         vec![TaskSpec::ReplaceSource {

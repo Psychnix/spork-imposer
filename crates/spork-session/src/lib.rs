@@ -17,6 +17,7 @@ pub mod defaults;
 mod document;
 mod engine;
 mod history;
+mod links;
 mod lock;
 mod output;
 mod output_files;
@@ -42,6 +43,7 @@ pub use command::{Command, CommandError, LABEL_KEYS, Label, SpreadSplit, splitta
 pub use document::{DocId, Document, OpenMode, Opened, Saved, SessionError};
 pub use engine::{PageLocations, PagePlace, SheetSummary};
 pub use history::{History, HistoryItem, HistoryLimits};
+pub use links::{MatchKind, SourceCandidate};
 pub use lock::{JobLock, LockError, LockInfo};
 pub use output::{OutputError, compose_in_worker, compose_stream_in_worker};
 pub use output_files::{
@@ -64,7 +66,7 @@ pub use settings::{
     SETTINGS_FILE, Settings, SeverityOverride, TeamLibrary, Theme, Units,
 };
 pub use tasks::{
-    Cancel, DataExport, ExportJob, ExportKind, Exported, ProcessWorkers, Proof, TaskId, TaskInfo,
-    TaskOutcome, TaskSpec, Workers, task_error,
+    Cancel, DataExport, ExportJob, ExportKind, Exported, ProcessWorkers, Proof, RelinkItem, TaskId,
+    TaskInfo, TaskOutcome, TaskSpec, Workers, task_error,
 };
 pub use view::{SelectMode, SelectScope, SelectionItem, Similar, Tool, ViewChange, ViewState};

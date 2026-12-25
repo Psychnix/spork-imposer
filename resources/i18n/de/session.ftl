@@ -53,6 +53,12 @@ history-add-sources =
     }
 history-replace-source = Quelle ersetzt
 history-check-sources = Verknüpfungen geprüft
+history-relink-sources =
+    { $count ->
+        [one] 1 Quelle neu verknüpft
+       *[other] { $count } Quellen neu verknüpft
+    }
+history-source-pages = Seiten an die neue Quelle angepasst
 
 ## Gesten auf dem Canvas (Spec canvas 8.2)
 

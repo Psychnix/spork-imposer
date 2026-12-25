@@ -11,6 +11,7 @@ use serde_json::json;
 use spork_session::{DocId, Slice, SliceData};
 
 use super::chrome::{Env, Out};
+use super::open_pages::{OpenPage, PageOp};
 use super::widgets::{self, Look};
 use crate::commands::invocation::Invocation;
 use crate::design::icons::{self, Icon};
@@ -115,13 +116,27 @@ fn tabs(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
             }
         })
         .collect();
-    let widths: Vec<f32> = tabs.iter().map(|t| t.width).collect();
-    let active = tabs.iter().position(|t| Some(t.doc) == env.active);
+    // The tabs of jobs that did not open come after the documents and share their room.
+    let widths: Vec<f32> = tabs
+        .iter()
+        .map(|t| t.width)
+        .chain(env.pages.iter().map(|p| page_tab_width(ui, env, p, &font)))
+        .collect();
+    let active = tabs
+        .iter()
+        .position(|t| Some(t.doc) == env.active)
+        .or_else(|| {
+            env.pages
+                .iter()
+                .position(|p| Some(p.id) == env.page)
+                .map(|i| tabs.len() + i)
+        });
     let plus = CONTROL + space::S2;
     let more = 64.0;
     let free = (ui.available_width() - plus).max(0.0);
     let all_fit = widths.iter().map(|w| w + GAP).sum::<f32>() <= free;
     let shown = visible(&widths, active, if all_fit { free } else { free - more });
+    let (shown_docs, shown_pages) = shown.split_at(tabs.len());
 
     let label = env.texts.get("ui-documents");
     ui.scope_builder(
@@ -130,24 +145,111 @@ fn tabs(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
             .accessibility_label(label),
         |ui| {
             ui.spacing_mut().item_spacing.x = GAP;
-            for (tab, shown) in tabs.iter().zip(&shown) {
+            for (tab, shown) in tabs.iter().zip(shown_docs) {
                 if *shown {
                     document_tab(ui, env, tab, out);
+                }
+            }
+            for (page, shown) in env.pages.iter().zip(shown_pages) {
+                if *shown {
+                    page_tab(ui, env, page, out);
                 }
             }
         },
     );
     if shown.iter().any(|s| !s) {
         ui.menu_button(env.texts.get("ui-more"), |ui| {
-            for (tab, shown) in tabs.iter().zip(&shown) {
+            for (tab, shown) in tabs.iter().zip(shown_docs) {
                 if !shown && ui.button(&tab.name).clicked() {
                     out.push(Out::Activate(tab.doc));
+                    ui.close();
+                }
+            }
+            for (page, shown) in env.pages.iter().zip(shown_pages) {
+                if !shown && ui.button(page.title(env.texts)).clicked() {
+                    out.push(Out::Page(PageOp::Show(page.id)));
                     ui.close();
                 }
             }
         });
     }
     widgets::command_icon(ui, env, Vec2::splat(CONTROL), "file.new", Icon::Plus, out);
+}
+
+fn page_tab_width(ui: &Ui, env: &Env<'_>, page: &OpenPage, font: &FontId) -> f32 {
+    let text = page.title(env.texts);
+    let text_w = ui
+        .painter()
+        .layout_no_wrap(text, font.clone(), Color32::WHITE)
+        .size()
+        .x;
+    text_w + 2.0 * PAD + CLOSE + 4.0
+}
+
+/// The tab of a job that did not open (`files.md` 4 and 14).
+fn page_tab(ui: &mut Ui, env: &Env<'_>, page: &OpenPage, out: &mut Vec<Out>) {
+    let active = env.page == Some(page.id);
+    let font = FontId::proportional(size::MD);
+    let width = page_tab_width(ui, env, page, &font);
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, chrome::DOC_ROW), Sense::hover());
+    let id = egui::Id::unique(("page-tab", page.id));
+    let body = ui.interact(rect, id, Sense::click());
+    let title = page.title(env.texts);
+    body.widget_info(|| WidgetInfo::selected(Role::Tab, true, active, &title));
+    let close_rect = Rect::from_center_size(
+        Pos2::new(rect.max.x - PAD / 2.0 - CLOSE / 2.0, rect.center().y),
+        Vec2::splat(CLOSE),
+    );
+    let close = ui.interact(close_rect, id.with("close"), Sense::click());
+    let close_name = format!("{}: {title}", env.texts.get("ui-tab-close"));
+    close.widget_info(|| WidgetInfo::labeled(Role::Button, true, &close_name));
+    let t = env.t;
+    let painter = ui.painter();
+    if active {
+        painter.rect_filled(rect, 0.0, t.surface_0);
+        let underline = Rect::from_min_size(
+            Pos2::new(rect.min.x, rect.max.y - 2.0),
+            Vec2::new(rect.width(), 2.0),
+        );
+        painter.rect_filled(underline, 0.0, t.accent);
+    } else if body.hovered() || body.has_focus() {
+        painter.rect_filled(rect, 0.0, t.surface_2);
+    }
+    if body.has_focus() {
+        painter.rect_stroke(
+            rect.shrink(1.0),
+            radius::FIELD,
+            Stroke::new(
+                design::current_appearance(ui.ctx()).look.focus_width(),
+                t.accent,
+            ),
+            egui::StrokeKind::Inside,
+        );
+    }
+    let color = if active {
+        t.text_primary
+    } else {
+        t.text_secondary
+    };
+    painter.text(
+        Pos2::new(rect.min.x + PAD, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        &title,
+        font,
+        color,
+    );
+    painter.text(
+        close_rect.center(),
+        egui::Align2::CENTER_CENTER,
+        "\u{d7}",
+        FontId::proportional(size::MD),
+        t.text_secondary,
+    );
+    if close.clicked() {
+        out.push(Out::Page(PageOp::Close(page.id)));
+    } else if body.clicked() {
+        out.push(Out::Page(PageOp::Show(page.id)));
+    }
 }
 
 fn document_tab(ui: &mut Ui, env: &Env<'_>, tab: &Tab, out: &mut Vec<Out>) {

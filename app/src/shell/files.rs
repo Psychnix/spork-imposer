@@ -18,7 +18,7 @@ use std::task::{Context, Poll, Wake, Waker};
 use std::thread::{self, Thread};
 
 use egui::{Align2, Area, Color32, Frame, Key, Margin, Order, Sense, Stroke, Ui, Vec2};
-use spork_session::{DocId, LockInfo};
+use spork_session::DocId;
 
 use crate::design::Tokens;
 use crate::design::tokens::{radius, space};
@@ -46,6 +46,8 @@ pub enum Purpose {
     AddSelected(DocId),
     /// The file that takes the place of a source.
     ReplaceSource(DocId, spork_model::common::SourceId),
+    /// The folder missing files of a document are looked for in.
+    SearchSources(DocId),
     /// The file a proof is written to.
     Proof(DocId, spork_session::Proof),
     /// The file a data export is written to.
@@ -406,13 +408,6 @@ pub enum Prompt {
         /// What follows.
         then: After,
     },
-    /// The job is open elsewhere.
-    Locked {
-        /// The file.
-        path: String,
-        /// Who holds the lock; `None` when the lock file cannot be read.
-        holder: Option<LockInfo>,
-    },
     /// The file was changed by another program since it was read.
     Changed {
         /// The document.
@@ -432,6 +427,13 @@ pub enum Prompt {
         /// The job writes data exports as well: the answer counts for their files too, which
         /// the list does not name.
         exports: bool,
+    },
+    /// Overwriting a file that changed on disk throws the other changes away.
+    Overwrite {
+        /// The document.
+        doc: DocId,
+        /// Its name.
+        name: String,
     },
     /// Taking a lock over can cost the other user their changes: the user must say yes.
     TakeOver {
@@ -458,10 +460,6 @@ pub enum Reply {
     Discard,
     /// Do nothing.
     Cancel,
-    /// Open the job read-only.
-    ReadOnly,
-    /// Ask whether to take the lock over.
-    AskTakeOver,
     /// Take the lock over.
     TakeOver,
     /// Overwrite the file that changed.
@@ -557,33 +555,6 @@ fn content(ui: &mut Ui, texts: &Texts, prompt: &mut Prompt, fresh: bool) -> Opti
                 }
             });
         }
-        Prompt::Locked { path, holder } => {
-            heading(ui, texts.get("ui-file-locked-title"));
-            let name = file_name(path);
-            match holder {
-                Some(info) => {
-                    ui.label(texts.fmt(
-                        "ui-file-locked-by",
-                        &[("name", &name), ("user", &info.user), ("host", &info.host)],
-                    ));
-                }
-                None => {
-                    ui.label(texts.fmt("ui-file-locked-unknown", &[("name", &name)]));
-                }
-            }
-            ui.add_space(space::S3);
-            ui.horizontal(|ui| {
-                if button(ui, texts.get("ui-file-locked-read-only"), true, fresh) {
-                    reply = Some(Reply::ReadOnly);
-                }
-                if button(ui, texts.get("ui-file-locked-take-over"), false, fresh) {
-                    reply = Some(Reply::AskTakeOver);
-                }
-                if button(ui, texts.get("ui-file-cancel"), false, fresh) {
-                    reply = Some(Reply::Cancel);
-                }
-            });
-        }
         Prompt::TakeOver { user, .. } => {
             heading(ui, texts.get("ui-file-take-over-title"));
             let warning = match user.as_deref() {
@@ -597,7 +568,7 @@ fn content(ui: &mut Ui, texts: &Texts, prompt: &mut Prompt, fresh: bool) -> Opti
                 if button(ui, texts.get("ui-file-cancel"), true, fresh) {
                     reply = Some(Reply::Cancel);
                 }
-                if button(ui, texts.get("ui-file-locked-take-over"), false, fresh) {
+                if button(ui, texts.get("ui-page-take-over"), false, fresh) {
                     reply = Some(Reply::TakeOver);
                 }
             });
@@ -649,6 +620,20 @@ fn content(ui: &mut Ui, texts: &Texts, prompt: &mut Prompt, fresh: bool) -> Opti
                 }
                 if button(ui, texts.get("ui-recovery-discard"), false, fresh) {
                     reply = Some(Reply::Discard);
+                }
+            });
+        }
+        Prompt::Overwrite { name, .. } => {
+            heading(ui, texts.get("ui-overwrite-title"));
+            ui.label(texts.fmt("ui-overwrite-text", &[("name", name)]));
+            ui.add_space(space::S3);
+            ui.horizontal(|ui| {
+                // The safe answer has the focus.
+                if button(ui, texts.get("ui-file-cancel"), true, fresh) {
+                    reply = Some(Reply::Cancel);
+                }
+                if button(ui, texts.get("ui-file-changed-overwrite"), false, fresh) {
+                    reply = Some(Reply::Overwrite);
                 }
             });
         }
