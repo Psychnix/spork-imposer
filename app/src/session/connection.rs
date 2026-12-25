@@ -282,6 +282,9 @@ impl Connection {
         for request in std::mem::take(&mut self.state.followups) {
             self.send(request);
         }
+        for ask in std::mem::take(&mut self.state.asks) {
+            self.request(ask.request, ask.then);
+        }
         for chain in std::mem::take(&mut self.state.chains) {
             self.send_chain(chain);
         }

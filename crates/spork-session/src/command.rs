@@ -281,6 +281,7 @@ pub const LABEL_KEYS: &[&str] = &[
     "history-replace-source",
     "history-check-sources",
     "history-move-slots",
+    "history-align-slots",
     "history-transform-slot",
     "history-drag-gutter",
     "history-move-block",
@@ -666,6 +667,15 @@ fn split_spreads(job: &mut Job, splits: &[SpreadSplit]) -> Result<(), CommandErr
         }
     }
     Ok(())
+}
+
+/// Whether `split_spreads` takes the page: a content page that is not half of a spread already
+/// and that no cover spread, manual slot or step-and-repeat back shows.
+#[must_use]
+pub fn splittable(job: &Job, id: PageId) -> bool {
+    job.pages.iter().any(|p| {
+        p.id == id && matches!(p.kind, PageKind::Content { .. }) && p.adjust.spread_half.is_none()
+    }) && !page_referenced(job, id)
 }
 
 /// Whether a cover spread, a manual slot or a step-and-repeat back shows `id`.

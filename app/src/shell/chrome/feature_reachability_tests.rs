@@ -4,7 +4,7 @@
 //! every row the named commands are registered and the named panel shows the named field, under
 //! its German text, in the accessibility tree of a [`MockSession`] shell. Rows that cannot be
 //! checked here are listed with a reason ([`Check::Skip`]); what is not reachable yet is listed
-//! as [`Check::Gap`] or [`Check::Unwired`]. The test prints both lists.
+//! as [`Check::MissingCmd`] or [`Check::Unwired`]. The test prints both lists.
 
 use std::collections::HashMap;
 
@@ -30,6 +30,8 @@ enum Scene {
     Inspector(&'static str, &'static str),
     /// The inspector on the mark `n` of `marks-custom`.
     Mark(u128),
+    /// The library editor on a copy of a built-in press.
+    PressEditor,
 }
 
 /// One thing a row asks for.
@@ -41,17 +43,15 @@ enum Check {
     Field(Scene, &'static [&'static str]),
     /// Not checked here.
     Skip(&'static str),
-    /// Not reachable yet: the command is not registered, or there is no such widget. The test
-    /// fails when a command listed here gets registered, so that the entry is replaced.
-    Gap(&'static str),
-    /// A command that the row names and that is missing; see [`Check::Gap`].
+    /// A command that the row names and that is missing. The test fails when it gets
+    /// registered, so that the entry is replaced.
     MissingCmd(&'static str, &'static str),
     /// Commands that are registered and do nothing yet, with what is missing. The test fails
     /// when one of them is wired, so that the entry is replaced.
     Unwired(&'static [&'static str], &'static str),
 }
 
-use Check::{Cmd, Field, Gap, MissingCmd, Skip, Unwired};
+use Check::{Cmd, Field, MissingCmd, Skip, Unwired};
 
 const SOURCES: Scene = Scene::Panel("impose", "sources", "booklet-saddle-16");
 const PAGES: Scene = Scene::Panel("impose", "pages", "booklet-saddle-16");
@@ -83,6 +83,8 @@ const SLOT: Scene = Scene::Inspector("book-perfect-cover", "panel-inspector-tab-
 const LAYOUT_SIG: Scene = Scene::Inspector("sig-creep", "panel-inspector-tab-layout");
 const LAYOUT_GRID: Scene = Scene::Inspector("cards-step-repeat", "panel-inspector-tab-layout");
 const LAYOUT_STACK: Scene = Scene::Inspector("cut-stack-cards", "panel-inspector-tab-layout");
+
+const PRESS_EDITOR: Scene = Scene::PressEditor;
 
 // Marks of `marks-custom`: a text mark, registration, centre and crop marks.
 const MARK_TEXT: Scene = Scene::Mark(700);
@@ -188,23 +190,8 @@ const TABLE: &[(&str, &[Check])] = &[
             Skip("badge in the pages panel: needs a skipped page"),
         ],
     ),
-    (
-        "B05",
-        &[Unwired(
-            &["pages.rotate.auto"],
-            "nothing compares the orientation of a page with that of its slots",
-        )],
-    ),
-    (
-        "B06",
-        &[
-            Cmd(&["view.mode.reader"]),
-            Unwired(
-                &["pages.split_spreads"],
-                "the popover with the preview of the halves is not built",
-            ),
-        ],
-    ),
+    ("B05", &[Cmd(&["pages.rotate.auto"])]),
+    ("B06", &[Cmd(&["view.mode.reader", "pages.split_spreads"])]),
     ("B08", &[Cmd(&["job.distribute_pages"])]),
     (
         "B09",
@@ -325,11 +312,7 @@ const TABLE: &[(&str, &[Check])] = &[
         "C21",
         &[
             Cmd(&["job.new_layout.manual"]),
-            Unwired(
-                ALIGN,
-                "aligning and distributing slots and the reference choice of the tool options \
-                 (canvas.md 6.2) are not built",
-            ),
+            Cmd(ALIGN),
             Skip("canvas.md: moving slots on the canvas"),
         ],
     ),
@@ -385,10 +368,7 @@ const TABLE: &[(&str, &[Check])] = &[
     ("D06", &[Cmd(WORK_STYLES)]),
     (
         "D07",
-        &[Gap(
-            "press duplex_turn: only the generic library editor shows it, under the JSON key, \
-             not under a German text",
-        )],
+        &[Field(PRESS_EDITOR, &["panel-library-field-duplex-turn"])],
     ),
     (
         "D08",
@@ -650,6 +630,7 @@ fn open(scene: Scene) -> (Harness<'static, Shell>, Probe) {
         Scene::Panel(workspace, panel, name) => (recording_for(panel, name), workspace, panel),
         Scene::Inspector(name, _) => (recording_with_layouts(name), "impose", "inspector"),
         Scene::Mark(_) => (recording_with_layout("marks-custom"), "impose", "inspector"),
+        Scene::PressEditor => (recording_with_layout("library"), "impose", "library"),
     };
     let (mut h, probe) = rig_on(rec, Lang::De, Settings::default());
     let ctx = h.ctx.clone();
@@ -667,6 +648,7 @@ fn open(scene: Scene) -> (Harness<'static, Shell>, Probe) {
     h.run_steps(16);
     match scene {
         Scene::Panel(..) => {}
+        Scene::PressEditor => edit_a_press(&mut h),
         Scene::Inspector(_, tab) => on_tab(&mut h, &probe, tab),
         Scene::Mark(n) => {
             let layout = active_layout(&h);
@@ -685,6 +667,25 @@ fn open(scene: Scene) -> (Harness<'static, Shell>, Probe) {
         }
     }
     (h, probe)
+}
+
+/// The copy of a built-in press in the editor of the library.
+fn edit_a_press(h: &mut Harness<'static, Shell>) {
+    let texts = Texts::new(Lang::De);
+    let tab = texts.get("panel-library-tab-presses");
+    h.get_by_role_and_label(Role::Tab, &tab).click();
+    h.run_steps(8);
+    let kind = format!(", {}, ", texts.get("panel-library-kind-press"));
+    let press = h
+        .get_all_by_role(Role::ListItem)
+        .filter_map(|n| n.accesskit_node().label())
+        .find(|label| label.contains(&kind))
+        .expect("a press");
+    h.get_by_role_and_label(Role::ListItem, &press).click();
+    h.run_steps(8);
+    let duplicate = texts.get("panel-library-duplicate");
+    h.get_by_role_and_label(Role::Button, &duplicate).click();
+    h.run_steps(8);
 }
 
 fn recording_for(panel: &str, name: &str) -> Recording {
@@ -804,7 +805,6 @@ fn feature_reachability() {
                     }
                 }
                 Skip(reason) => skipped.push(format!("{id}: {reason}")),
-                Gap(reason) => gaps.push(format!("{id}: not reachable yet: {reason}")),
                 MissingCmd(command, reason) => {
                     if registry::get(command).is_some() {
                         failures.push(format!("{id}: {command} is registered now, not a gap"));

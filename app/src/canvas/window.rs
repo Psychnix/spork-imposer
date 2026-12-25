@@ -429,6 +429,33 @@ pub enum Change {
 /// The snap tolerance the field takes, in pixels (spec 6.1).
 pub const TOLERANCE: (f64, f64) = (2.0, 20.0);
 
+/// What the commands `sheet.align.*` align to (spec 6.1, "Bezug").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AlignTo {
+    /// The bounding box of the selected trimmed sizes.
+    #[default]
+    Selection,
+    /// The paper.
+    Sheet,
+    /// The printable area.
+    Printable,
+}
+
+impl AlignTo {
+    /// In the order of the list.
+    pub const ALL: [Self; 3] = [Self::Selection, Self::Sheet, Self::Printable];
+
+    /// The Fluent key of its name.
+    #[must_use]
+    pub const fn text_key(self) -> &'static str {
+        match self {
+            Self::Selection => "canvas-align-selection",
+            Self::Sheet => "canvas-align-sheet",
+            Self::Printable => "canvas-align-printable",
+        }
+    }
+}
+
 /// What the options of the tools hold (spec 6): the values belong to the window.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tools {
@@ -445,6 +472,8 @@ pub struct Tools {
     pub guide: GuideOrientation,
     /// The unit of the tool Measure; the unit of the settings while there is none (6.7).
     pub measure_unit: Option<Units>,
+    /// What `sheet.align.*` aligns to (6.1).
+    pub align: AlignTo,
 }
 
 impl Default for Tools {
@@ -456,6 +485,7 @@ impl Default for Tools {
             text_size: 8.0,
             guide: GuideOrientation::Vertical,
             measure_unit: None,
+            align: AlignTo::default(),
         }
     }
 }
@@ -467,6 +497,8 @@ pub enum Edit {
     Mark(Art),
     /// The box of the marks.
     Reference(Reference),
+    /// What `sheet.align.*` aligns to.
+    Align(AlignTo),
     /// The text of the tool Text.
     Text(String),
     /// The size of that text in points.
@@ -524,6 +556,7 @@ impl WindowView {
             Edit::Mark(art) if art.on_a_box() => self.tools.mark = art,
             Edit::Mark(_) => {}
             Edit::Reference(reference) => self.tools.reference = reference,
+            Edit::Align(to) => self.tools.align = to,
             Edit::Text(text) => self.tools.text = text,
             Edit::TextSize(size) => self.tools.text_size = size,
             Edit::Guide(orientation) => self.tools.guide = orientation,

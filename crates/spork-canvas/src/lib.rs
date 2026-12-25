@@ -4,6 +4,7 @@
 //! and gestures that turn into session commands (spec `canvas`). It depends on no toolkit; the
 //! app draws and feeds input events.
 
+pub mod align;
 pub mod arrange;
 pub mod dimension;
 pub mod gesture;

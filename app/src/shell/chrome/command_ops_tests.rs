@@ -10,18 +10,21 @@ use egui_kittest::kittest::Queryable;
 use serde_json::{Value, json};
 use spork_geom::Side;
 use spork_i18n::Lang;
+use spork_model::analysis::{PageMeta, SourceMeta};
 use spork_model::job::{PageKind, PartKind};
 use spork_model::layout::SlotKey;
 use spork_model::{Asset, AssetId, AssetKind, AssetRef, EntityPath, Job, PageId, PartId, SourceId};
 use spork_session::{
-    AssetInfo, Command, DataExport, DocId, Exchange, LibraryLayer, Proof, Recording, Request,
-    Response, SelectMode, SelectionItem, Settings, SliceData, TaskSpec, ViewChange, ViewState,
+    AssetInfo, Command, DataExport, DocId, Exchange, LibraryLayer, PageLocations, PagePlace, Proof,
+    Recording, Request, Response, SelectMode, SelectionItem, Settings, Slice, SliceData, TaskSpec,
+    ViewChange, ViewState,
 };
 
 use super::settings_tests::{Probe, rig_in_workspace_without, rig_on, rig_on_docs};
 use super::tests::{doc, recording, recording_with_layout, toggled};
 use super::*;
 use crate::commands::condition::{Condition, Kind as Selected};
+use crate::commands::dispatch;
 use crate::commands::registry;
 use crate::shell::files::Kind;
 
@@ -1084,4 +1087,332 @@ fn dispatch_ids<const N: usize>(ids: [&str; N]) -> Vec<&'static CommandSpec> {
     ids.iter()
         .map(|id| registry::get(id).expect("a command"))
         .collect()
+}
+
+/// The first place of each of `pages` on the sheets of the recording, as `locate_pages` gives
+/// it, added to the recording as the answer to that request.
+fn record_places(rec: &mut Recording, pages: &[u128]) {
+    let (revision, _) = job_of(rec);
+    let places = pages
+        .iter()
+        .map(|&n| {
+            let found = rec.exchanges.iter().find_map(|e| {
+                let (
+                    Request::GetSlice {
+                        slice: Slice::Sheet { layout, index },
+                        ..
+                    },
+                    Ok(Response::Slice {
+                        data: SliceData::Sheet { sheet, .. },
+                        ..
+                    }),
+                ) = (&e.request, &e.result)
+                else {
+                    return None;
+                };
+                std::iter::once(&sheet.front)
+                    .chain(sheet.back.as_ref())
+                    .flat_map(|surface| surface.placements.iter())
+                    .find(|p| p.logical_page == Some(page(n)))
+                    .map(|p| PagePlace {
+                        layout: *layout,
+                        sheet: *index,
+                        slot: p.slot,
+                    })
+            });
+            PageLocations {
+                page: page(n),
+                places: found.into_iter().collect(),
+            }
+        })
+        .collect();
+    rec.exchanges.push(Exchange {
+        request: Request::LocatePages {
+            doc: DocId(1),
+            pages: pages.iter().map(|&n| page(n)).collect(),
+        },
+        result: Ok(Response::PageLocations {
+            revision,
+            pages: places,
+        }),
+        events: Vec::new(),
+    });
+}
+
+/// The analysis of the source of the booklet: A5 pages, upright.
+fn record_analysis(rec: &mut Recording) {
+    let (revision, job) = job_of(rec);
+    let source = job.sources.iter().next().expect("a source").id;
+    let page = PageMeta {
+        boxes: spork_geom::PageBoxes::media_only(spork_geom::Rect::new(0.0, 0.0, 419.53, 595.28)),
+        spot_colors: Vec::new(),
+        objects: None,
+    };
+    rec.exchanges.push(Exchange {
+        request: Request::GetSlice {
+            doc: DocId(1),
+            slice: Slice::Analysis { source },
+        },
+        result: Ok(Response::Slice {
+            revision,
+            data: SliceData::Analysis {
+                source,
+                meta: Box::new(SourceMeta {
+                    pdf_version: "1.7".into(),
+                    pages: vec![page; job.pages.len()],
+                    spot_colors: Vec::new(),
+                    spot_alternates: Vec::new(),
+                    image: None,
+                }),
+                report: Box::default(),
+            },
+        }),
+        events: Vec::new(),
+    });
+}
+
+/// Every slot of the recorded sheets with its width and height swapped.
+fn lay_slots_across(rec: &mut Recording) {
+    for exchange in &mut rec.exchanges {
+        let Ok(Response::Slice {
+            data: SliceData::Sheet { sheet, .. },
+            ..
+        }) = &mut exchange.result
+        else {
+            continue;
+        };
+        let back = sheet.back.iter_mut();
+        for surface in std::iter::once(&mut sheet.front).chain(back) {
+            for p in &mut surface.placements {
+                let r = p.trim_rect;
+                p.trim_rect =
+                    spork_geom::Rect::new(r.x0, r.y0, r.x0 + r.height(), r.y0 + r.width());
+            }
+        }
+    }
+}
+
+fn rotation(command: &Command) -> (PageId, Value) {
+    let Command::SetProperty { path, value } = command else {
+        panic!("set_property: {command:?}");
+    };
+    assert_eq!(path.pointer, "/adjust/rotate");
+    let EntityPath::Page { id } = path.target else {
+        panic!("a page: {path:?}");
+    };
+    (id, value.clone())
+}
+
+#[test]
+fn auto_rotation_turns_the_pages_that_lie_across_their_slots_and_sets_the_others_upright() {
+    for across in [true, false] {
+        let mut rec = recording_with_layout("booklet-saddle-16");
+        if across {
+            lay_slots_across(&mut rec);
+        }
+        record_places(&mut rec, &[PAGE_0, PAGE_1]);
+        record_analysis(&mut rec);
+        let (revision, mut job) = job_of(&rec);
+        // The first page is turned already.
+        let mut first = job.pages[0].clone();
+        first.adjust.rotate = spork_geom::Quadrant::R90;
+        job.pages.set(0, first);
+        let (mut h, probe) = rig_on(rec, Lang::En, Settings::default());
+        h.run_steps(8);
+        probe.answer_job_with(revision, job);
+        select_pages(&mut h, &probe, &[PAGE_0, PAGE_1]);
+        run(&mut h, "pages.rotate.auto", None);
+        let turned: Vec<(PageId, Value)> = commands(&probe).iter().map(rotation).collect();
+        if across {
+            // The first one is as it should be, the second goes right: one command alone.
+            assert_eq!(turned, [(page(PAGE_1), json!(90))]);
+        } else {
+            assert_eq!(turned, [(page(PAGE_0), json!(0))]);
+        }
+        assert!(begun(&probe).is_empty());
+    }
+}
+
+#[test]
+fn auto_rotation_of_several_pages_is_one_step_and_pages_without_a_slot_stay() {
+    let mut rec = recording_with_layout("booklet-saddle-16");
+    lay_slots_across(&mut rec);
+    record_places(&mut rec, &[PAGE_0, PAGE_1]);
+    record_analysis(&mut rec);
+    let (mut h, probe) = rig_on(rec, Lang::En, Settings::default());
+    h.run_steps(8);
+    select_pages(&mut h, &probe, &[PAGE_0, PAGE_1]);
+    run(&mut h, "pages.rotate.auto", None);
+    let turned: Vec<(PageId, Value)> = commands(&probe).iter().map(rotation).collect();
+    assert_eq!(
+        turned,
+        [(page(PAGE_0), json!(90)), (page(PAGE_1), json!(90))]
+    );
+    let requests = probe.requests();
+    let at = |wanted: fn(&Request) -> bool| requests.iter().position(wanted).expect("sent");
+    assert!(
+        at(|r| matches!(r, Request::BeginTx { .. }))
+            < at(|r| matches!(r, Request::Dispatch { .. }))
+    );
+    assert!(
+        at(|r| matches!(r, Request::CommitTx { .. }))
+            > at(|r| matches!(r, Request::Dispatch { .. }))
+    );
+
+    let mut rec = recording_with_layout("booklet-saddle-16");
+    lay_slots_across(&mut rec);
+    let (revision, _) = job_of(&rec);
+    rec.exchanges.push(Exchange {
+        request: Request::LocatePages {
+            doc: DocId(1),
+            pages: vec![page(PAGE_0)],
+        },
+        result: Ok(Response::PageLocations {
+            revision,
+            pages: vec![PageLocations {
+                page: page(PAGE_0),
+                places: Vec::new(),
+            }],
+        }),
+        events: Vec::new(),
+    });
+    let (mut h, probe) = rig_on(rec, Lang::En, Settings::default());
+    h.run_steps(8);
+    select_pages(&mut h, &probe, &[PAGE_0]);
+    run(&mut h, "pages.rotate.auto", None);
+    assert_eq!(commands(&probe), []);
+}
+
+fn splits(probe: &Probe) -> Vec<Vec<PageId>> {
+    commands(probe)
+        .into_iter()
+        .filter_map(|c| match c {
+            Command::SplitSpreads { pages } => {
+                for split in &pages {
+                    assert_ne!(split.left, split.right);
+                    assert_ne!(split.left, split.page);
+                }
+                Some(pages.iter().map(|s| s.page).collect())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn splitting_shows_the_halves_and_sends_only_when_confirmed() {
+    let (mut h, probe) = booklet();
+    let status = |h: &Harness<'static, Shell>| {
+        let shell = h.state();
+        let facts = shell.facts(&h.ctx);
+        let spec = registry::get("pages.split_spreads").expect("registered");
+        dispatch::status_in(spec, shell.connection.state(), shell.active, &facts)
+    };
+    select(&mut h, &probe, Vec::new());
+    assert_eq!(status(&h), Err("cmd-why-sel-page"));
+    select_pages(&mut h, &probe, &[PAGE_0, PAGE_1]);
+    assert_eq!(status(&h), Ok(()));
+
+    run(&mut h, "pages.split_spreads", None);
+    h.get_by_label("Split double pages");
+    for label in [
+        "Page 1, Left half",
+        "Page 1, Right half",
+        "Page 2, Left half",
+        "Page 2, Right half",
+    ] {
+        h.get_by_label(label);
+    }
+    h.get_by_role_and_label(Role::Button, "Cancel").click();
+    h.run_steps(8);
+    assert!(h.query_by_label("Split double pages").is_none());
+    assert_eq!(splits(&probe), Vec::<Vec<PageId>>::new());
+
+    run(&mut h, "pages.split_spreads", None);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(8);
+    assert!(h.query_by_label("Split double pages").is_none());
+    assert_eq!(splits(&probe), Vec::<Vec<PageId>>::new());
+
+    run(&mut h, "pages.split_spreads", None);
+    h.get_by_role_and_label(Role::Button, "Split").click();
+    h.run_steps(8);
+    assert_eq!(splits(&probe), [vec![page(PAGE_0), page(PAGE_1)]]);
+    assert!(h.query_by_label("Split double pages").is_none());
+}
+
+/// The free montage with these slots of the front selected.
+fn montage(slots: &[u32]) -> (Harness<'static, Shell>, Probe, Vec<spork_geom::Rect>) {
+    let rec = recording_with_layout("manual-free");
+    let (_, job) = job_of(&rec);
+    let layout = job.layouts.iter().next().expect("a layout");
+    let spork_model::layout::Generator::Manual { slots: defs } = &layout.generator else {
+        panic!("a free montage");
+    };
+    let rects = defs.iter().map(|d| pt(d.trim_rect)).collect();
+    let id = layout.id;
+    let (mut h, probe) = rig_on(rec, Lang::En, Settings::default());
+    h.run_steps(8);
+    let items = slots
+        .iter()
+        .map(|&index| SelectionItem::Slot {
+            layout: id,
+            sheet: 0,
+            slot: SlotKey {
+                side: Side::Front,
+                index,
+            },
+        })
+        .collect();
+    select(&mut h, &probe, items);
+    (h, probe, rects)
+}
+
+fn pt(r: spork_model::common::LengthRect) -> spork_geom::Rect {
+    spork_geom::Rect::new(r.x0.to_pt(), r.y0.to_pt(), r.x1.to_pt(), r.y1.to_pt())
+}
+
+/// The boxes the one `set_property` of the slots writes.
+fn written(probe: &Probe) -> Vec<spork_geom::Rect> {
+    let sent = commands(probe);
+    let [Command::SetProperty { path, value }] = sent.as_slice() else {
+        panic!("one set_property: {sent:?}");
+    };
+    assert_eq!(path.pointer, "/generator/slots");
+    let defs: Vec<spork_model::layout::SlotDef> =
+        serde_json::from_value(value.clone()).expect("slots");
+    defs.iter().map(|d| pt(d.trim_rect)).collect()
+}
+
+#[test]
+fn slots_are_aligned_to_the_selection_or_the_paper_in_one_step_of_their_own() {
+    let (mut h, probe, before) = montage(&[0, 1]);
+    run(&mut h, "sheet.align.left", None);
+    assert_eq!(begun(&probe), ["history-align-slots"]);
+    let after = written(&probe);
+    let left = before[0].x0.min(before[1].x0);
+    for i in [0, 1] {
+        assert!((after[i].x0 - left).abs() < 0.01, "{after:?}");
+        assert!((after[i].y0 - before[i].y0).abs() < 0.01);
+    }
+    assert_eq!(after[2..], before[2..], "the others stay");
+
+    // The tool options of the window say what to align to.
+    probe.clear();
+    h.get_by_label("Relative to");
+    h.state_mut()
+        .canvas_of(DocId(1))
+        .edit(canvas::window::Edit::Align(canvas::window::AlignTo::Sheet));
+    run(&mut h, "sheet.align.left", None);
+    let after = written(&probe);
+    for i in [0, 1] {
+        assert!(after[i].x0.abs() < 0.01, "on the paper edge: {after:?}");
+    }
+}
+
+#[test]
+fn too_few_slots_to_align_are_told_and_change_nothing() {
+    let (mut h, probe, _) = montage(&[0, 1]);
+    run(&mut h, "sheet.align.distribute_h", None);
+    assert_eq!(commands(&probe), []);
 }

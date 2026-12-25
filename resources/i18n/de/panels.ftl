@@ -1172,3 +1172,7 @@ panel-stats-outdated = Der Auftrag hat sich geändert. Bitte neu vergleichen.
 panel-stats-suggestion = Vorschlag { $number }
 panel-stats-open-suggestions = Im Panel Layout-Vorschläge öffnen
 panel-stats-copy = Kopieren
+
+panel-library-field-duplex-turn = Wendeart (Duplex)
+panel-library-duplex-long = Über die lange Kante
+panel-library-duplex-short = Über die kurze Kante

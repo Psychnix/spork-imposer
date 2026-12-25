@@ -195,3 +195,9 @@ canvas-access-sheet = Sheet { $sheet } { $side }
 canvas-access-mark = Mark: { $name }
 canvas-access-dimensions = Dimensions
 canvas-access-dimension = { $name }: { $value }
+
+canvas-align-to = Relative to
+canvas-align-selection = Selection
+canvas-align-sheet = Sheet
+canvas-align-printable = Printable area
+canvas-align-few = Aligning takes the unlocked slots of the front; select at least { $count } of them.

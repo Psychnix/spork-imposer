@@ -619,7 +619,7 @@ fn degrees(r: Rotation) -> f64 {
     }
 }
 
-fn length_rect(r: Rect, unit: Unit) -> LengthRect {
+pub(crate) fn length_rect(r: Rect, unit: Unit) -> LengthRect {
     LengthRect {
         x0: Length::from_pt_in(r.x0, unit),
         y0: Length::from_pt_in(r.y0, unit),
@@ -628,7 +628,7 @@ fn length_rect(r: Rect, unit: Unit) -> LengthRect {
     }
 }
 
-fn pt_rect(r: LengthRect) -> Rect {
+pub(crate) fn pt_rect(r: LengthRect) -> Rect {
     Rect::new(r.x0.to_pt(), r.y0.to_pt(), r.x1.to_pt(), r.y1.to_pt())
 }
 
@@ -2226,7 +2226,7 @@ fn after_append(
 /// The definition of a manual slot as the sheet shows it: the override of the slot (shift,
 /// replacement rotation) applied the way the engine applies it, so that a copy, which has an
 /// index of its own and no override, looks the same.
-fn shown_def(def: &SlotDef, over: Option<&SlotOverride>, unit: Unit) -> SlotDef {
+pub(crate) fn shown_def(def: &SlotDef, over: Option<&SlotOverride>, unit: Unit) -> SlotDef {
     let Some(o) = over else {
         return def.clone();
     };

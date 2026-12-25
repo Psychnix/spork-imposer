@@ -9,10 +9,11 @@ use spork_model::layout::DuplexOffset;
 use spork_model::marks::FoldScheme;
 use spork_model::{Asset, AssetId, AssetKind, AssetRef};
 use spork_session::{
-    AssetInfo, DocId, DocumentInfo, Event, LibraryLayer, Request, RpcError, Settings, Slice,
-    SliceData, TaskId, TaskSpec, TemplateInfo, ViewState,
+    AssetInfo, DocId, DocumentInfo, Event, LibraryLayer, Request, Response, RpcError, Settings,
+    Slice, SliceData, TaskId, TaskSpec, TemplateInfo, ViewState,
 };
 
+use super::connection::Callback;
 use super::store::{SliceState, SliceStore};
 use super::tasks::TaskStore;
 
@@ -159,6 +160,22 @@ pub struct State {
     /// Transactions an answer calls for whose outcome the caller wants to hear of.
     pub(super) transactions: Vec<Transaction>,
     pub(super) views_requested: HashSet<DocId>,
+    /// Requests an answer calls for that want to hear their own answer.
+    pub(super) asks: Vec<Ask>,
+}
+
+/// A request an answer calls for, with what takes its answer.
+pub(super) struct Ask {
+    pub(super) request: Request,
+    pub(super) then: Callback,
+}
+
+impl std::fmt::Debug for Ask {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Ask")
+            .field("request", &self.request)
+            .finish_non_exhaustive()
+    }
 }
 
 /// A correction saved in a press.
@@ -177,6 +194,18 @@ impl State {
     /// request becomes a toast.
     pub fn follow_with(&mut self, request: Request) {
         self.followups.push(request);
+    }
+
+    /// [`Self::follow_with`] for a request whose answer is needed: `then` gets it.
+    pub fn follow_then(
+        &mut self,
+        request: Request,
+        then: impl FnOnce(&mut State, Result<Response, RpcError>) + Send + 'static,
+    ) {
+        self.asks.push(Ask {
+            request,
+            then: Box::new(then),
+        });
     }
 
     /// Asks for `requests` as a chain once the answer that called for it is dealt with: the first

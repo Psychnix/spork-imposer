@@ -334,3 +334,13 @@ ui-file-dialog-replace-source = Quelle ersetzen
 ui-file-dialog-proof = Proof exportieren
 ui-file-dialog-data-export = Daten exportieren
 ui-file-dialog-schema = Job-JSON-Schema exportieren
+
+ui-split-title = Doppelseiten teilen
+ui-split-page = Seite { $number }
+ui-split-left = Linke Hälfte
+ui-split-right = Rechte Hälfte
+ui-split-picture = Seite { $number }, { $half }
+ui-split-confirm = Teilen
+ui-split-cancel = Abbrechen
+ui-split-loading = Die Seiten werden gelesen …
+ui-split-skipped = Nicht teilbar: { $count } (schon halbiert, ohne Quelldatei oder in Umschlag oder Nutzen verwendet)
