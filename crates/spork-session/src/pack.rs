@@ -227,15 +227,16 @@ struct Planned {
 /// The names given out so far.
 #[derive(Default)]
 struct Names {
-    /// Package path by the resolved file.
-    by_file: BTreeMap<PathBuf, String>,
+    /// Package path by folder and resolved file: a file used in two roles goes into both
+    /// folders, since the reader keeps each role to its own folder.
+    by_file: BTreeMap<(String, PathBuf), String>,
     /// Package paths in lower case: the receiver's disk may not tell the cases apart.
     taken: BTreeSet<String>,
     files: Vec<Planned>,
 }
 
 impl Names {
-    /// The package path of `file`; the same file is packed once.
+    /// The package path of `file`; the same file is packed once per folder.
     fn add(
         &mut self,
         folder: &str,
@@ -244,7 +245,10 @@ impl Names {
         role: Role,
         reference: &str,
     ) -> String {
-        let key = fs::canonicalize(&file).unwrap_or_else(|_| file.clone());
+        let key = (
+            folder.to_owned(),
+            fs::canonicalize(&file).unwrap_or_else(|_| file.clone()),
+        );
         if let Some(name) = self.by_file.get(&key) {
             return name.clone();
         }

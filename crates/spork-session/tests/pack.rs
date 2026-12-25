@@ -350,6 +350,51 @@ fn data_and_mark_files_go_into_the_package_and_get_new_paths() {
 }
 
 #[test]
+fn a_file_used_as_source_and_as_mark_goes_into_both_folders() {
+    let dir = tempfile::tempdir().expect("folder");
+    let (file, _) = cards(dir.path());
+    let mut job: Job =
+        serde_json::from_str(&fs::read_to_string(&file).expect("read")).expect("job");
+    let source = job.sources[0].path_abs.clone();
+    let def = file_mark(FileArt::Pdf, &source);
+    let mark = serde_json::from_value(json!({
+        "id": "00000000-0000-0000-0000-000000000990",
+        "def": def,
+    }))
+    .expect("a mark");
+    job.layouts
+        .iter_mut()
+        .next()
+        .expect("a layout")
+        .marks
+        .push(mark);
+    fs::write(&file, to_file_string(&job)).expect("written");
+
+    let mut a = session();
+    let (doc, _) = open(&mut a, &file, None);
+    let out = dir.path().join("shared.sporkpack");
+    packed(pack(&mut a, doc, &out, false), &out);
+    let paths: Vec<String> = manifest(&out)["files"]
+        .as_array()
+        .expect("files")
+        .iter()
+        .map(|f| f["path"].as_str().expect("path").to_owned())
+        .collect();
+    let name = Path::new(&source)
+        .file_name()
+        .expect("a name")
+        .to_string_lossy();
+    assert!(paths.contains(&format!("sources/{name}")), "{paths:?}");
+    assert!(paths.contains(&format!("marks/{name}")), "{paths:?}");
+
+    let to = dir.path().join("out");
+    let mut b = session();
+    let (doc, _) = open(&mut b, &out, Some(&to));
+    let text = to_file_string(&job_of(&mut b, doc));
+    assert!(text.contains(&to.join("marks").join(name.as_ref()).display().to_string()));
+}
+
+#[test]
 fn a_missing_source_stops_the_package_unless_it_is_allowed() {
     let dir = tempfile::tempdir().expect("folder");
     let (file, _) = cards(dir.path());
