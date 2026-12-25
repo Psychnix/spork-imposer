@@ -134,6 +134,16 @@ impl Proof {
     }
 }
 
+/// A source and the file that takes its place.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RelinkItem {
+    /// Source.
+    pub source: SourceId,
+    /// New file.
+    pub file: String,
+}
+
 /// What a task does (spec 8.2).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -179,6 +189,14 @@ pub enum TaskSpec {
         /// Where the session keeps the password.
         #[serde(default, skip_serializing_if = "Remember::is_session")]
         remember: Remember,
+    },
+    /// Like `replace_source` for several sources, as one step of the history
+    /// (`files.md` A7).
+    RelinkSources {
+        /// Document.
+        doc: DocId,
+        /// Sources and their new files.
+        items: Vec<RelinkItem>,
     },
     /// Makes a new document from a template and files.
     NewFromTemplate {
@@ -264,6 +282,7 @@ impl TaskSpec {
         match self {
             Self::AddSources { doc, .. }
             | Self::ReplaceSource { doc, .. }
+            | Self::RelinkSources { doc, .. }
             | Self::Suggest { doc, .. }
             | Self::Export { doc, .. }
             | Self::ExportData { doc, .. }
@@ -298,7 +317,10 @@ impl TaskSpec {
     /// Whether the task changes the job of its document when it finishes.
     #[must_use]
     pub fn changes_job(&self) -> bool {
-        matches!(self, Self::AddSources { .. } | Self::ReplaceSource { .. })
+        matches!(
+            self,
+            Self::AddSources { .. } | Self::ReplaceSource { .. } | Self::RelinkSources { .. }
+        )
     }
 
     /// Whether the task writes files of a document; one at a time per document (U9).
@@ -319,6 +341,7 @@ impl TaskSpec {
         match self {
             Self::AddSources { .. } => "add_sources",
             Self::ReplaceSource { .. } => "replace_source",
+            Self::RelinkSources { .. } => "relink_sources",
             Self::NewFromTemplate { .. } => "new_from_template",
             Self::Suggest { .. } => "suggest",
             Self::Export { .. } => "export",

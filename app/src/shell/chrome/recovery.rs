@@ -76,6 +76,7 @@ impl Shell {
     /// Turns autosave and the recovery card on.
     #[must_use]
     pub fn with_recovery(mut self, options: Options) -> Self {
+        self.host.clone_from(&options.host);
         let (tx, rx) = mpsc::channel();
         self.recovery = Some(Recovery {
             card: Card {
@@ -203,7 +204,7 @@ impl Shell {
         }
     }
 
-    fn document_name(&self, doc: DocId) -> String {
+    pub(super) fn document_name(&self, doc: DocId) -> String {
         self.connection
             .state()
             .documents
@@ -318,9 +319,17 @@ impl Shell {
             Ok(response) => {
                 let restored = recovery.card.entries.remove(at);
                 if let Response::Opened {
-                    lock_holder: Some(holder),
+                    doc,
+                    migrated_from: Some(version),
                     ..
                 } = response
+                {
+                    self.links.migrated.insert(doc, version);
+                }
+                if let Response::Opened {
+                    lock_holder: Some(holder),
+                    ..
+                } = &response
                 {
                     let name = &restored.item.meta.name;
                     let text = if holder.user.is_empty() && holder.host.is_empty() {

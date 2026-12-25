@@ -242,6 +242,9 @@
 | Verlauf | History | Liste der Bearbeitungsschritte eines Auftrags; Klick springt zu einem Stand (4.9) |
 | Handänderung | Manual override | Von Hand geänderter Nutzen, der bei jeder Neuberechnung erhalten bleibt |
 | Sperrdatei | Lock file | Datei neben dem Auftrag, die zeigt, wer ihn geöffnet hat (4.9) |
+| Neu verknüpfen | Relink | Einer Quelle eine andere Datei geben; Kennung, Seiten und Anpassungen bleiben |
+| Hinweisleiste | Notice bar | Nicht modale Zeile über dem Dokument mit Meldung und Schaltflächen |
+| Sperre übernehmen | Take over the lock | Die Sperrdatei eines anderen Programms ersetzen und den Auftrag beschreibbar öffnen |
 | Quellanalyse | Source analysis | Einmalige Untersuchung einer Quelldatei: Seitenrahmen, Farben, Schriften, Bilder, Ebenen; gespeichert je Datei-Hash (6.2) |
 | Prüfbericht der Quelle | Source preflight report | Befunde der Quellanalyse, aus denen die Quell-Prüfmeldungen entstehen (ppi, RGB, Schriften, Transparenz, Sonderfarben) |
 | Effektive Auflösung | Effective resolution | Pixel eines Bildes je Zoll in der Größe, in der es auf der Seite steht (ppi) |

@@ -203,9 +203,13 @@ impl Shell {
             .unwrap_or(0)
             .min(panels.len() - 1);
         let t = design::current(ui.ctx());
+        self.follow_focus(ui.ctx(), std::time::Instant::now());
         let entries = self.workspaces.entries(&self.texts);
         let managed = self.workspaces.listed(&self.texts);
         let open = self.open_panels();
+        let decisions = self
+            .active
+            .map_or_else(Vec::new, |doc| self.open_decisions(doc));
         let mut chosen = at;
         let mut menus_changed = false;
         {
@@ -251,6 +255,11 @@ impl Shell {
                 output_dir: self.view_states.output_dir(doc),
                 export_line: doc.and_then(|d| self.exports.lines.get(&d)),
                 recovery: None,
+                bars: &[],
+                pages: &[],
+                page: None,
+                page_fresh: false,
+                decisions: &decisions,
                 last_step: doc.and_then(|d| self.last_steps.get(&d)),
             };
             if self.native.on && self.native.focus.as_ref() == Some(key) {
@@ -310,6 +319,8 @@ impl Shell {
         let mut layout = self.second[at].layout.clone();
         let focus_mode = self.second[at].focus_mode;
         let t = design::current(ui.ctx());
+        self.follow_focus(ui.ctx(), std::time::Instant::now());
+        let decisions = self.open_decisions(doc);
         let entries = self.workspaces.entries(&self.texts);
         let managed = self.workspaces.listed(&self.texts);
         let open = layout.open_panels();
@@ -356,6 +367,11 @@ impl Shell {
                 output_dir: self.view_states.output_dir(Some(doc)),
                 export_line: self.exports.lines.get(&doc),
                 recovery: None,
+                bars: &[],
+                pages: &[],
+                page: None,
+                page_fresh: false,
+                decisions: &decisions,
                 last_step: self.last_steps.get(&doc),
             };
             if self.native.on && self.native.focus.as_ref() == Some(&key) {

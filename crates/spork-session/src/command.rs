@@ -280,6 +280,8 @@ pub const LABEL_KEYS: &[&str] = &[
     "history-add-sources",
     "history-replace-source",
     "history-check-sources",
+    "history-relink-sources",
+    "history-source-pages",
     "history-move-slots",
     "history-align-slots",
     "history-transform-slot",

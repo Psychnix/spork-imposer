@@ -4,8 +4,9 @@
 
 ## Current
 - **Milestone:** M11 Persistence, robustness, onboarding (Block B, **Sonnet** rules; the session runs on Opus by the owner's choice, see Deviations), in progress. M10 is finished (details `docs/status-archive/2026-12-m10.md`). M11 is in `docs/plan/10-meilensteine.md`.
-- **Now:** M11b. M11 is split into M11a to M11f (`docs/plan/10-meilensteine.md`); version 0.5.0 merged with PR #55.
+- **Now:** M11c. M11 is split into M11a to M11f (`docs/plan/10-meilensteine.md`); version 0.5.0 merged with PR #55.
 - **M11a done (2026-12-25):** folders, library from `<data>/library`, logs, crash files, run marker, autosave, recovery card (`files.md` 16 no. 3–5). Choices: recovery takes over the job lock left by its own crashed writer; own log writer, no new crate; no card snapshot (local times).
+- **M11b done (2026-12-25):** A6–A8, checks on open and focus, notice bars, relinking with page comparison, folder search, locked and load-failed pages as tabs (`files.md` 16 no. 2, 6–8). Choices: the changed-on-disk question stays modal only during a close or quit chain; notice bars only in the main window; folder depth counts the chosen folder as level 1.
 - **Owner decision (2026-12-25):** installers and signing stay with M13 as planned (9.5, 9.7); until then pre-releases ship archives.
 - **M10 acceptance (2026-12-25):** every 1.0 function of chapter 02 is reachable in the UI, checked by `feature_reachability`. Exceptions: A09 `file.pack` (M11, gap L3); G03 inserting a data field (engine backlog, no entry yet); engine gaps skipped by ID: G07 (record check, PD4 = E3) and I06 (free angle, PD13 = E8); H08 (M14). J04–J10 (hotfolders): only the command `automation.hotfolders` is checked; service and panels come with M12. The other skips of the test are gestures, dialogs and automatic behaviour covered elsewhere. Visual tests: the panel snapshots of `panels-domain.md` 16.2 and the workspace baselines.
 - **Blocked:** –

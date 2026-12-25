@@ -4,8 +4,8 @@
 //! the job, with their state and what the analysis found. Files can be added by dropping them on
 //! the panel, replaced and relinked, and a password can be given for a protected file.
 //!
-//! The system has no file dialog yet: where the spec opens one ("relink", "replace"), the panel
-//! shows a field for the path of the file instead, and a file dropped on the panel is added.
+//! "Relink" and "replace" open the system dialog (`files.md` 6.2); a file of another number of
+//! pages brings up the question above the table.
 
 pub mod model;
 
@@ -26,6 +26,7 @@ use super::frame;
 use crate::commands::invocation::Invocation;
 use crate::design::tokens::{radius, size, space};
 use crate::shell::chrome::{Env, Out};
+use crate::shell::hints::{HintOp, PageChoice};
 
 /// Height of a row of the table.
 const ROW_HEIGHT: f32 = 28.0;
@@ -39,8 +40,6 @@ const WEIGHTS: [f32; 9] = [1.2, 2.6, 1.7, 0.8, 1.9, 1.6, 0.9, 0.9, 1.0];
 struct Local {
     /// The source whose row was clicked last: where a span with `Shift` starts.
     anchor: Option<SourceId>,
-    /// The source a new file is asked for (relink or replace) and the path typed so far.
-    relink: Option<(SourceId, String)>,
     /// The source a password is typed for, the password and whether to keep it in the key store.
     password: Option<(SourceId, String, bool)>,
     /// The details of the selected source are open.
@@ -52,15 +51,6 @@ struct Local {
 
 fn local_id(doc: DocId) -> Id {
     Id::unique(("sources-panel", doc.0))
-}
-
-/// The panel asks for a new file for `source` (the Prüfungen panel: "Beheben" of a missing
-/// source).
-pub fn relink(ctx: &egui::Context, doc: DocId, source: SourceId) {
-    let id = local_id(doc);
-    let mut local: Local = ctx.data(|d| d.get_temp(id)).unwrap_or_default();
-    local.relink = Some((source, String::new()));
-    ctx.data_mut(|d| d.insert_temp(id, local));
 }
 
 /// Draws the panel.
@@ -93,6 +83,7 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     let area = ui.max_rect();
 
     header(ui, env, &table, out);
+    decisions(ui, env, doc, out);
     ui.separator();
     if table.rows.is_empty() {
         if table.known {
@@ -123,6 +114,39 @@ fn no_document(ui: &mut Ui, env: &Env<'_>) {
     ui.centered_and_justified(|ui| {
         ui.colored_label(env.t.text_secondary, env.texts.get("ui-no-document"));
     });
+}
+
+/// The questions about sources whose new file has another number of pages (`files.md` 6.2):
+/// not modal, above the table.
+fn decisions(ui: &mut Ui, env: &Env<'_>, doc: DocId, out: &mut Vec<Out>) {
+    for decision in env.decisions {
+        let text = env.texts.fmt(
+            "ui-links-pages-bar",
+            &[
+                ("name", &decision.name),
+                ("old", &decision.old.to_string()),
+                ("new", &decision.new.to_string()),
+            ],
+        );
+        ui.horizontal_wrapped(|ui| {
+            ui.colored_label(env.t.warning, text);
+            let choices: &[(&str, PageChoice)] = if decision.new > decision.old {
+                &[("ui-links-append", PageChoice::Append)]
+            } else {
+                &[
+                    ("ui-links-blank", PageChoice::Blank),
+                    ("ui-links-remove", PageChoice::Remove),
+                ]
+            };
+            let writable = frame::writable(env);
+            for (key, choice) in choices.iter().chain(&[("ui-links-keep", PageChoice::Keep)]) {
+                let button = egui::Button::new(env.texts.get(key));
+                if ui.add_enabled(writable, button).clicked() {
+                    out.push(Out::Hint(doc, HintOp::Pages(decision.source, *choice)));
+                }
+            }
+        });
+    }
 }
 
 /// The sum line with the actions of the header.
@@ -283,7 +307,7 @@ fn grid(
                     asked.push((index, Interaction::Double));
                 }
                 response.context_menu(|ui| {
-                    menu(ui, env, doc, row, local, out);
+                    menu(ui, env, doc, row, out);
                 });
                 if row.loading {
                     let bar = Rect::from_min_size(
@@ -300,7 +324,7 @@ fn grid(
             Interaction::Click(modifiers) => {
                 select(env, doc, table, index, modifiers, selection, local, out);
             }
-            Interaction::Double => open_row(ui.ctx(), env, doc, row, local, out),
+            Interaction::Double => open_row(ui.ctx(), env, doc, row, out),
         }
     }
     keys(ui, env, doc, table, focused, selection, local, out);
@@ -640,20 +664,12 @@ fn select(
 }
 
 /// The double click: relink a missing source, reload a changed one, else show its pages.
-fn open_row(
-    ctx: &egui::Context,
-    env: &Env<'_>,
-    doc: DocId,
-    row: &Row,
-    local: &mut Local,
-    out: &mut Vec<Out>,
-) {
+fn open_row(ctx: &egui::Context, env: &Env<'_>, doc: DocId, row: &Row, out: &mut Vec<Out>) {
     match row.doc.status {
         SourceStatus::Missing => {
-            if !frame::writable(env) {
-                return;
+            if frame::writable(env) {
+                out.push(Out::Hint(doc, HintOp::Relink(row.doc.id)));
             }
-            local.relink = Some((row.doc.id, String::new()));
         }
         SourceStatus::Changed => reload(env, doc, row, out),
         SourceStatus::Ok => show_pages(ctx, doc, row.doc.id, out),
@@ -685,7 +701,7 @@ fn show_pages(ctx: &egui::Context, doc: DocId, source: SourceId, out: &mut Vec<O
 }
 
 /// The context menu of a row.
-fn menu(ui: &mut Ui, env: &Env<'_>, doc: DocId, row: &Row, local: &mut Local, out: &mut Vec<Out>) {
+fn menu(ui: &mut Ui, env: &Env<'_>, doc: DocId, row: &Row, out: &mut Vec<Out>) {
     if ui
         .button(env.texts.get("panel-sources-menu-show-pages"))
         .clicked()
@@ -701,7 +717,7 @@ fn menu(ui: &mut Ui, env: &Env<'_>, doc: DocId, row: &Row, local: &mut Local, ou
         )
         .clicked()
     {
-        local.relink = Some((row.doc.id, String::new()));
+        out.push(Out::Hint(doc, HintOp::Relink(row.doc.id)));
         ui.close();
     }
     if ui
@@ -721,7 +737,7 @@ fn menu(ui: &mut Ui, env: &Env<'_>, doc: DocId, row: &Row, local: &mut Local, ou
         )
         .clicked()
     {
-        local.relink = Some((row.doc.id, row.doc.path_abs.clone()));
+        out.push(Out::Hint(doc, HintOp::Relink(row.doc.id)));
         ui.close();
     }
     ui.separator();
@@ -834,60 +850,6 @@ fn editors(
         && let Some(first) = protected.first()
     {
         local.password = Some((*first, String::new(), false));
-    }
-    if let Some((source, text)) = local.relink.clone() {
-        let Some(row) = table.row(source) else {
-            local.relink = None;
-            return;
-        };
-        ui.add_space(space::S2);
-        let label = env
-            .texts
-            .fmt("panel-sources-relink-label", &[("file", &row.name)]);
-        ui.label(egui::RichText::new(&label).color(env.t.text_secondary));
-        let mut text = text;
-        let mut apply = false;
-        let mut cancel = false;
-        ui.horizontal(|ui| {
-            let field = ui.add(
-                egui::TextEdit::singleline(&mut text)
-                    .hint_text(env.texts.get("panel-sources-relink-hint"))
-                    .desired_width(ui.available_width() - 190.0),
-            );
-            field.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, &label));
-            if field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-                apply = true;
-            }
-            if ui
-                .add_enabled(
-                    !text.trim().is_empty(),
-                    egui::Button::new(env.texts.get("panel-sources-relink-apply")),
-                )
-                .clicked()
-            {
-                apply = true;
-            }
-            if ui
-                .button(env.texts.get("panel-sources-relink-cancel"))
-                .clicked()
-            {
-                cancel = true;
-            }
-        });
-        if apply && !text.trim().is_empty() {
-            out.push(Out::Task(Box::new(TaskSpec::ReplaceSource {
-                doc,
-                source,
-                file: text.trim().to_owned(),
-                password: None,
-                remember: Remember::Session,
-            })));
-            local.relink = None;
-        } else if cancel {
-            local.relink = None;
-        } else {
-            local.relink = Some((source, text));
-        }
     }
     if let Some((source, text, remember)) = local.password.clone() {
         let Some(row) = table.row(source) else {

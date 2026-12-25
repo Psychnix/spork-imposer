@@ -74,6 +74,7 @@ impl Picker for Answers {
             | Purpose::OpenAfterExport
             | Purpose::AddSelected(_)
             | Purpose::ReplaceSource(..)
+            | Purpose::SearchSources(_)
             | Purpose::Proof(..)
             | Purpose::ExportData(..)
             | Purpose::JobSchema

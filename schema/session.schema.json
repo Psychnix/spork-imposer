@@ -7245,6 +7245,21 @@
       },
       "type": "object"
     },
+    "MatchKind": {
+      "description": "Why a file is offered for a source.",
+      "oneOf": [
+        {
+          "const": "same_hash",
+          "description": "Same size and SHA-256.",
+          "type": "string"
+        },
+        {
+          "const": "same_name",
+          "description": "Same file name, other content.",
+          "type": "string"
+        }
+      ]
+    },
     "Message": {
       "description": "What a client receives, in the order the session sent it.",
       "oneOf": [
@@ -9599,6 +9614,25 @@
         }
       ]
     },
+    "RelinkItem": {
+      "additionalProperties": false,
+      "description": "A source and the file that takes its place.",
+      "properties": {
+        "file": {
+          "description": "New file.",
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/SourceId",
+          "description": "Source."
+        }
+      },
+      "required": [
+        "source",
+        "file"
+      ],
+      "type": "object"
+    },
     "Remember": {
       "description": "Where the session keeps a password it was given.",
       "oneOf": [
@@ -10734,6 +10768,37 @@
           "type": "object"
         },
         {
+          "description": "Looks for the files of missing and changed sources under a folder (`files.md` A6).",
+          "properties": {
+            "method": {
+              "const": "find_sources",
+              "type": "string"
+            },
+            "params": {
+              "properties": {
+                "dir": {
+                  "description": "Folder.",
+                  "type": "string"
+                },
+                "doc": {
+                  "$ref": "#/$defs/DocId",
+                  "description": "Document."
+                }
+              },
+              "required": [
+                "doc",
+                "dir"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Assets of a kind in every layer (spec 9).",
           "properties": {
             "method": {
@@ -11457,6 +11522,27 @@
             "kind",
             "revision",
             "sources"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Files found for missing and changed sources, per source: equal content first.",
+          "properties": {
+            "items": {
+              "description": "Candidates.",
+              "items": {
+                "$ref": "#/$defs/SourceCandidate"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "source_candidates",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "items"
           ],
           "type": "object"
         },
@@ -14117,6 +14203,30 @@
         }
       ]
     },
+    "SourceCandidate": {
+      "additionalProperties": false,
+      "description": "A file offered for a source.",
+      "properties": {
+        "match": {
+          "$ref": "#/$defs/MatchKind",
+          "description": "Why it is offered."
+        },
+        "path": {
+          "description": "The file.",
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/SourceId",
+          "description": "Source."
+        }
+      },
+      "required": [
+        "source",
+        "path",
+        "match"
+      ],
+      "type": "object"
+    },
     "SourceCheck": {
       "additionalProperties": false,
       "description": "The state of a source's file.",
@@ -14125,9 +14235,26 @@
           "$ref": "#/$defs/SourceId",
           "description": "Source."
         },
+        "modified": {
+          "description": "Modification time of the file in milliseconds since 1970, when it is there. With the\nsize it tells one change of a file from the next.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "path": {
           "description": "The file that was checked.",
           "type": "string"
+        },
+        "size": {
+          "description": "Size of the file, when it is there.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "status": {
           "$ref": "#/$defs/SourceStatus",
@@ -15497,6 +15624,33 @@
             "doc",
             "source",
             "file"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Like `replace_source` for several sources, as one step of the history\n(`files.md` A7).",
+          "properties": {
+            "doc": {
+              "$ref": "#/$defs/DocId",
+              "description": "Document."
+            },
+            "items": {
+              "description": "Sources and their new files.",
+              "items": {
+                "$ref": "#/$defs/RelinkItem"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "relink_sources",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "doc",
+            "items"
           ],
           "type": "object"
         },

@@ -24,6 +24,7 @@ use crate::command::{Command, Label};
 use crate::document::DocId;
 use crate::engine::{PageLocations, SheetSummary};
 use crate::history::HistoryItem;
+use crate::links::SourceCandidate;
 use crate::lock::LockInfo;
 use crate::recovery::RecoveryItem;
 use crate::settings::Settings;
@@ -271,6 +272,13 @@ pub enum Request {
     CheckSources {
         /// Document.
         doc: DocId,
+    },
+    /// Looks for the files of missing and changed sources under a folder (`files.md` A6).
+    FindSources {
+        /// Document.
+        doc: DocId,
+        /// Folder.
+        dir: String,
     },
     /// Assets of a kind in every layer (spec 9).
     ListAssets {
@@ -711,6 +719,11 @@ pub enum Response {
         /// Every source.
         sources: Vec<SourceCheck>,
     },
+    /// Files found for missing and changed sources, per source: equal content first.
+    SourceCandidates {
+        /// Candidates.
+        items: Vec<SourceCandidate>,
+    },
     /// Assets.
     Assets {
         /// Assets.
@@ -779,6 +792,13 @@ pub struct SourceCheck {
     pub status: SourceStatus,
     /// The file that was checked.
     pub path: String,
+    /// Size of the file, when it is there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
+    /// Modification time of the file in milliseconds since 1970, when it is there. With the
+    /// size it tells one change of a file from the next.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modified: Option<i64>,
 }
 
 /// A layer of the library.

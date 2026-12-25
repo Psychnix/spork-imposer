@@ -687,7 +687,9 @@ fn run_steps(ctx: &egui::Context, doc: DocId, steps: Vec<Step>, out: &mut Vec<Ou
                 crate::panels::inspector::reveal(ctx, doc, tab, section);
             }
             Step::Layouts => crate::panels::inspector::reveal_layouts(ctx, doc),
-            Step::Relink(source) => crate::panels::sources::relink(ctx, doc, source),
+            Step::Relink(source) => {
+                out.push(Out::Hint(doc, crate::shell::hints::HintOp::Relink(source)));
+            }
             Step::UnusedPages => crate::panels::pages::show_unused(ctx, doc),
             Step::Run(command) => out.push(Out::Run(Invocation::new(command))),
             Step::SplitSpreads(page) => out.push(Out::SplitSpreads(doc, vec![page])),

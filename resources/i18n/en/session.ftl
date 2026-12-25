@@ -53,6 +53,12 @@ history-add-sources =
     }
 history-replace-source = Replaced source
 history-check-sources = Checked links
+history-relink-sources =
+    { $count ->
+        [one] 1 source relinked
+       *[other] { $count } sources relinked
+    }
+history-source-pages = Pages adapted to the new source
 
 ## Canvas gestures (spec canvas 8.2)
 

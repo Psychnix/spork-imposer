@@ -245,50 +245,80 @@ fn a_file_that_is_gone_leaves_the_recent_list() {
 }
 
 #[test]
-fn a_job_in_use_asks_what_to_do_and_opens_read_only() {
+fn a_job_in_use_gets_a_page_and_opens_read_only() {
     let (mut h, probe) = rig(Lang::En, Settings::default(), false);
     probe.answer_file(Err(error("locked", Some(holder()))));
     with(&mut h, "file.open_recent", json!({"path": "/jobs/x.spork"}));
-    h.get_by_label_contains("is open for anna on press-room");
+    h.get_by_label_contains("open for anna on press-room since");
+    assert!(h.query_by_label_contains("has ended").is_none());
+    assert!(dialogs(&h).is_empty(), "nothing is modal");
     probe.clear();
     click(&mut h, Role::Button, "Open read-only");
     assert_eq!(opens(&probe), [("/jobs/x.spork".to_owned(), true, false)]);
-    assert!(h.query_by_label_contains("is open for anna").is_none());
+    assert!(h.query_by_label_contains("open for anna").is_none());
 }
 
 #[test]
-fn taking_a_job_over_asks_twice() {
+fn taking_a_job_over_asks_first() {
     let (mut h, probe) = rig(Lang::En, Settings::default(), false);
     probe.answer_file(Err(error("locked", Some(holder()))));
     with(&mut h, "file.open_recent", json!({"path": "/jobs/x.spork"}));
     probe.clear();
-    click(&mut h, Role::Button, "Take over");
-    assert!(opens(&probe).is_empty(), "not yet: the second question");
-    h.get_by_label_contains("anna may lose changes");
-    click(&mut h, Role::Button, "Take over");
+    click(&mut h, Role::Button, "Take over the lock");
+    assert!(opens(&probe).is_empty(), "not yet: the question");
+    h.get_by_label_contains("If anna is still working on the job");
+    // The button of the question, above the one of the page.
+    h.get_all_by_role_and_label(Role::Button, "Take over the lock")
+        .last()
+        .expect("the question")
+        .click();
+    h.run_steps(12);
     assert_eq!(opens(&probe), [("/jobs/x.spork".to_owned(), false, true)]);
 }
 
 #[test]
-fn cancelling_the_question_about_a_locked_job_opens_nothing() {
-    let (mut h, probe) = rig(Lang::En, Settings::default(), false);
-    probe.answer_file(Err(error("locked", None)));
-    with(&mut h, "file.open_recent", json!({"path": "/jobs/x.spork"}));
-    h.get_by_label_contains("is open in another program");
-    probe.clear();
-    click(&mut h, Role::Button, "Cancel");
-    assert!(opens(&probe).is_empty());
-    assert!(
-        h.query_by_label_contains("is open in another program")
-            .is_none()
-    );
+fn cancel_and_escape_close_the_page_of_a_locked_job() {
+    for by_escape in [false, true] {
+        let (mut h, probe) = rig(Lang::En, Settings::default(), false);
+        probe.answer_file(Err(error("locked", None)));
+        with(&mut h, "file.open_recent", json!({"path": "/jobs/x.spork"}));
+        h.get_by_label_contains("the lock file cannot be read");
+        probe.clear();
+        if by_escape {
+            h.key_press(egui::Key::Escape);
+            h.run_steps(6);
+        } else {
+            click(&mut h, Role::Button, "Cancel");
+        }
+        assert!(opens(&probe).is_empty());
+        assert!(
+            h.query_by_label_contains("lock file cannot be read")
+                .is_none()
+        );
+    }
 }
 
 #[test]
-fn a_job_of_an_older_format_says_so() {
+fn a_job_that_cannot_be_read_gets_a_page_with_retry() {
     let (mut h, probe) = rig(Lang::En, Settings::default(), false);
+    probe.answer_file(Err(RpcError {
+        code: "load-failed".into(),
+        message: "line 3, column 7: expected a value".into(),
+        holder: None,
+    }));
+    with(&mut h, "file.open_recent", json!({"path": "/jobs/x.spork"}));
+    h.get_by_label_contains("line 3, column 7");
+    probe.clear();
+    click(&mut h, Role::Button, "Try again");
+    assert_eq!(opens(&probe), [("/jobs/x.spork".to_owned(), false, false)]);
+    assert!(h.query_by_label_contains("line 3").is_none(), "it opened");
+}
+
+#[test]
+fn a_job_of_an_older_format_says_so_in_a_bar() {
+    let (mut h, probe) = rig(Lang::En, Settings::default(), true);
     probe.answer_file(Ok(Response::Opened {
-        doc: DocId(2),
+        doc: DocId(1),
         revision: 1,
         migrated_from: Some(1),
         read_only: false,
@@ -300,12 +330,11 @@ fn a_job_of_an_older_format_says_so() {
         "file.open_recent",
         json!({"path": "/jobs/old.spork"}),
     );
+    h.get_by_label("Opened a file in format 1. Saving writes it in the current format.");
+    click(&mut h, Role::Button, "Close the note");
     assert!(
-        toast_texts(&h)
-            .iter()
-            .any(|t| t.contains("old.spork") && t.contains("version 1")),
-        "{:?}",
-        toast_texts(&h)
+        h.query_by_label_contains("Opened a file in format")
+            .is_none()
     );
 }
 
@@ -371,9 +400,15 @@ fn a_file_changed_on_disk_asks_before_it_is_overwritten() {
     let (mut h, probe) = with_docs(&[named("Booklet", Some("/jobs/booklet.spork"), true)]);
     probe.answer_file(Err(error("changed-on-disk", None)));
     plain(&mut h, "file.save");
-    h.get_by_label_contains("was changed by another program");
+    h.get_by_label("The file was changed outside this window.");
     probe.clear();
     click(&mut h, Role::Button, "Overwrite");
+    assert!(saves(&probe).is_empty(), "asked first");
+    h.get_all_by_role_and_label(Role::Button, "Overwrite")
+        .last()
+        .expect("the question")
+        .click();
+    h.run_steps(12);
     assert_eq!(saves(&probe), [(DocId(1), true)]);
 }
 
@@ -401,6 +436,7 @@ fn a_file_changed_on_disk_stays_as_it_is_on_cancel() {
     click(&mut h, Role::Button, "Cancel");
     assert!(saves(&probe).is_empty());
     assert!(saves_as(&probe).is_empty());
+    assert!(h.query_by_label_contains("changed outside").is_none());
 }
 
 #[test]
@@ -709,11 +745,20 @@ fn the_texts_of_the_file_commands_exist_in_both_languages() {
         "ui-file-unsaved-many",
         "ui-file-unsaved-save",
         "ui-file-unsaved-discard",
-        "ui-file-locked-title",
-        "ui-file-locked-by",
-        "ui-file-locked-unknown",
-        "ui-file-locked-read-only",
-        "ui-file-locked-take-over",
+        "ui-page-locked-tab",
+        "ui-page-locked-by",
+        "ui-page-locked-unknown",
+        "ui-page-locked-ended",
+        "ui-page-read-only",
+        "ui-page-take-over",
+        "ui-page-failed-tab",
+        "ui-page-failed",
+        "ui-page-retry",
+        "ui-page-close",
+        "ui-overwrite-title",
+        "ui-overwrite-text",
+        "ui-hint-on-disk",
+        "ui-hint-read-only",
         "ui-file-take-over-title",
         "ui-file-take-over-warning",
         "ui-file-changed-title",
@@ -977,8 +1022,10 @@ fn taking_over_a_job_of_an_unknown_user_is_asked_without_a_name() {
     let (mut h, probe) = rig(Lang::En, Settings::default(), false);
     probe.answer_file(Err(error("locked", None)));
     with(&mut h, "file.open_recent", json!({"path": "/jobs/x.spork"}));
-    click(&mut h, Role::Button, "Take over");
-    h.get_by_label("Whoever has the job open may lose changes that are not saved yet.");
+    click(&mut h, Role::Button, "Take over the lock");
+    h.get_by_label(
+        "If someone is still working on the job, their changes are lost at the next save.",
+    );
 }
 
 #[test]
@@ -1063,7 +1110,7 @@ fn a_job_made_while_the_program_saves_and_quits_is_asked_about() {
 }
 
 #[test]
-fn several_locked_jobs_are_asked_about_one_after_the_other() {
+fn several_locked_jobs_get_a_tab_each() {
     let (mut h, probe) = rig(Lang::En, Settings::default(), false);
     probe.answer_file(Err(error("locked", None)));
     probe.answer_file(Err(error("locked", None)));
@@ -1075,24 +1122,16 @@ fn several_locked_jobs_are_asked_about_one_after_the_other() {
         );
     }
     h.run_steps(8);
-    h.get_by_label_contains("\"a.spork\" is open in another program");
+    h.get_by_role_and_label(Role::Tab, "a.spork – locked");
+    h.get_by_role_and_label(Role::Tab, "b.spork – locked");
     probe.clear();
     click(&mut h, Role::Button, "Open read-only");
-    assert_eq!(opens(&probe), [("/jobs/a.spork".to_owned(), true, false)]);
-    h.get_by_label_contains("\"b.spork\" is open in another program");
+    assert_eq!(opens(&probe), [("/jobs/b.spork".to_owned(), true, false)]);
+    h.get_by_role_and_label(Role::Tab, "a.spork – locked")
+        .click();
+    h.run_steps(6);
     click(&mut h, Role::Button, "Open read-only");
-    assert_eq!(
-        opens(&probe),
-        [
-            ("/jobs/a.spork".to_owned(), true, false),
-            ("/jobs/b.spork".to_owned(), true, false)
-        ],
-        "neither question is lost"
-    );
-    assert!(
-        h.query_by_label_contains("is open in another program")
-            .is_none()
-    );
+    assert_eq!(opens(&probe)[1], ("/jobs/a.spork".to_owned(), true, false));
 }
 
 #[test]
