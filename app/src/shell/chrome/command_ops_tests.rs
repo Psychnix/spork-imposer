@@ -905,3 +905,95 @@ fn a_read_only_job_does_not_write_the_profile_of_the_library() {
         );
     }
 }
+
+/// The booklet with a second product, which holds the pages from the ninth on.
+fn two_products() -> (u64, Job, spork_model::ProductId) {
+    let (revision, mut job) = job_of(&recording("booklet-saddle-16"));
+    let mut first = job.products.iter().next().expect("a product").clone();
+    let mut second = first.clone();
+    second.id = spork_model::ProductId(uuid::Uuid::from_u128(20));
+    second.parts[0].id = PartId(uuid::Uuid::from_u128(21));
+    let all = first.parts[0].pages.clone();
+    second.parts[0].pages = all.iter().skip(8).copied().collect();
+    first.parts[0].pages = all.iter().take(8).copied().collect();
+    let id = second.id;
+    job.products = [first, second].into_iter().collect();
+    (revision, job, id)
+}
+
+/// `commands.md` 5: the part goes to the product of the selection, found as the inspector does.
+#[test]
+fn a_part_goes_to_the_product_of_the_selected_page_or_slot() {
+    let (revision, job, second) = two_products();
+    let part = job.products.iter().nth(1).expect("two").parts[0].id;
+    let rec = recording("booklet-saddle-16");
+    // Slot 0 shows the last page, which the second product holds.
+    let in_slot = page_in_slot(&rec, 0);
+    assert!(
+        job.products.iter().nth(1).expect("two").parts[0]
+            .pages
+            .iter()
+            .any(|p| *p == in_slot)
+    );
+    for (what, item) in [
+        (
+            "page",
+            SelectionItem::Page {
+                id: page(PAGE_0 + 8),
+            },
+        ),
+        ("slot", slot(0)),
+        ("part", SelectionItem::Part { id: part }),
+        ("product", SelectionItem::Product { id: second }),
+    ] {
+        let (mut h, probe) = booklet();
+        probe.answer_job_with(revision, job.clone());
+        select(&mut h, &probe, vec![item]);
+        run(&mut h, "job.add_part.cover", None);
+        let sent = commands(&probe);
+        let [Command::AddPart { product, .. }] = sent.as_slice() else {
+            panic!("{what}: {sent:?}");
+        };
+        assert_eq!(*product, second, "{what}");
+    }
+}
+
+/// The "active part" of `pages.reverse` is the selected one.
+#[test]
+fn the_selected_part_is_the_one_reversed() {
+    let (revision, job, _) = two_products();
+    let part = job.products.iter().nth(1).expect("two").parts[0].id;
+    let (mut h, probe) = booklet();
+    probe.answer_job_with(revision, job);
+    select(&mut h, &probe, vec![SelectionItem::Part { id: part }]);
+    run(&mut h, "pages.reverse", None);
+    let sent = commands(&probe);
+    let [Command::SetPartPages { part: reversed, .. }] = sent.as_slice() else {
+        panic!("{sent:?}");
+    };
+    assert_eq!(*reversed, part);
+}
+
+#[test]
+fn slots_of_another_layout_do_not_clear_all_overrides_of_the_shown_one() {
+    let (mut h, probe) = booklet();
+    let other = spork_model::LayoutId(uuid::Uuid::from_u128(99));
+    let key = SlotKey {
+        side: Side::Front,
+        index: 0,
+    };
+    let item = SelectionItem::Slot {
+        layout: other,
+        sheet: 0,
+        slot: key,
+    };
+    select(&mut h, &probe, vec![item]);
+    run(&mut h, "sheet.reset_overrides", None);
+    assert_eq!(
+        commands(&probe),
+        [Command::ClearSlotOverrides {
+            layout: other,
+            slots: Some(vec![key])
+        }]
+    );
+}

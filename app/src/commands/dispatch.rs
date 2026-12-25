@@ -1141,7 +1141,18 @@ fn build(id: &str, call: &Invocation, ctx: &Ctx<'_>) -> Result<Vec<Action>, Refu
             }))
         }
         "sheet.reset_overrides" => {
-            let layout = active_layout(ctx)?;
+            let shown = active_layout(ctx)?;
+            // The layout of the selected slots, so that slots of another one do not clear all
+            // overrides of the shown one.
+            let layout = ctx
+                .view
+                .and_then(|v| {
+                    v.selection.iter().find_map(|item| match item {
+                        SelectionItem::Slot { layout, .. } => Some(*layout),
+                        _ => None,
+                    })
+                })
+                .unwrap_or(shown);
             // The selected slots of the layout, else all.
             let slots: Vec<_> = ctx.view.map_or_else(Vec::new, |v| {
                 v.selection

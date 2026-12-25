@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 use egui::Context;
 use spork_geom::Quadrant;
+use spork_geom::Side;
 use spork_model::job::{Job, LogicalPage, PageKind, PartKind, SourceStatus};
 use spork_model::{
     Asset, AssetKind, AssetRef, EntityPath, JobId, PageId, PartId, ProductId, PropertyPath,
@@ -18,13 +19,17 @@ use spork_model::{
 use spork_session::defaults;
 use spork_session::{
     Command, DataExport, DocId, Label, Proof, Remember, Request, Response, SelectMode,
-    SelectionItem, Slice, SliceData, TaskSpec, ViewChange,
+    SelectionItem, SheetSummary, Slice, SliceData, TaskSpec, ViewChange,
 };
 
 use super::Shell;
 use crate::commands::dispatch::{self, Effect, PagesOp, SheetOp};
 use crate::panels::PanelId;
-use crate::panels::inspector;
+use crate::panels::frame;
+use crate::panels::inspector::{
+    self,
+    model::{self, Input, Objects},
+};
 use crate::panels::output::OutputOp;
 use crate::session::State;
 use crate::shell::files::{Ask, Kind, Purpose};
@@ -84,7 +89,7 @@ fn part_pages(job: &Job, part: PartId) -> Vec<PageId> {
 }
 
 /// The part of the active layout, else the first part of the job.
-fn active_part(job: &Job, layout: Option<spork_model::LayoutId>) -> Option<PartId> {
+fn layout_part(job: &Job, layout: Option<spork_model::LayoutId>) -> Option<PartId> {
     layout
         .and_then(|id| job.layouts.iter().find(|l| l.id == id))
         .and_then(|l| l.parts.first().copied())
@@ -95,6 +100,73 @@ fn active_part(job: &Job, layout: Option<spork_model::LayoutId>) -> Option<PartI
                 .map(|p| p.id)
                 .next()
         })
+}
+
+/// What the commands find their product and part from: the selection, with the pages of
+/// selected slots, and the shown sheet, as the inspector does (`inspector::model::resolve`).
+struct Chosen {
+    selection: Vec<SelectionItem>,
+    layout: Option<spork_model::LayoutId>,
+    sheet: u32,
+    side: Side,
+    sheets: Vec<SheetSummary>,
+}
+
+impl Chosen {
+    /// Whether something selected leads to a product (a source or a mark does not).
+    fn names_an_object(&self) -> bool {
+        self.selection.iter().any(|item| {
+            !matches!(
+                item,
+                SelectionItem::Source { .. } | SelectionItem::Mark { .. }
+            )
+        })
+    }
+
+    fn objects(&self, job: &Job) -> Objects {
+        let products: Vec<_> = job.products.iter().cloned().collect();
+        model::resolve(&Input {
+            selection: &self.selection,
+            active_layout: self.layout,
+            active_sheet: self.sheet,
+            active_side: self.side,
+            products: &products,
+            sheets: &self.sheets,
+        })
+    }
+
+    /// The "active part": that of the selected parts or pages, else of the shown sheet, within
+    /// the selected product if there is one; else that of the shown layout.
+    fn part(&self, job: &Job) -> Option<PartId> {
+        let found = self.objects(job).parts.first().copied();
+        let product = self.selection.iter().find_map(|item| match item {
+            SelectionItem::Product { id } => job.products.iter().find(|p| p.id == *id),
+            _ => None,
+        });
+        let narrowed = self.selection.iter().any(|item| {
+            matches!(
+                item,
+                SelectionItem::Part { .. } | SelectionItem::Page { .. }
+            )
+        });
+        match product {
+            Some(product) if !narrowed => found
+                .filter(|id| product.parts.iter().any(|p| p.id == *id))
+                .or_else(|| product.parts.iter().map(|p| p.id).next()),
+            _ => found.or_else(|| layout_part(job, self.layout)),
+        }
+    }
+
+    /// The product of the selection as the inspector shows it, else the only one.
+    fn product(&self, job: &Job) -> Option<ProductId> {
+        if self.names_an_object() {
+            self.objects(job).product
+        } else {
+            (job.products.len() == 1)
+                .then(|| job.products.iter().next().map(|p| p.id))
+                .flatten()
+        }
+    }
 }
 
 /// The selected page that stands furthest back in its part (the place new pages go behind is a
@@ -123,7 +195,7 @@ fn target_of_sources(job: &Job, pages: &[PageId], behind: bool) -> (Option<PartI
     let last = last_of(job, pages);
     let part = last
         .and_then(|page| part_holding(job, page))
-        .or_else(|| active_part(job, None));
+        .or_else(|| layout_part(job, None));
     let at = last
         .filter(|_| behind)
         .zip(part)
@@ -143,6 +215,7 @@ fn new_part_requests(
     doc: DocId,
     job: &Job,
     revision: u64,
+    chosen: &Chosen,
     selected: &[PageId],
     name: &str,
 ) -> Option<Vec<Request>> {
@@ -157,13 +230,7 @@ fn new_part_requests(
     }
     let mut part = defaults::part(PartKind::Custom, PartId::from(uuid::Uuid::now_v7()), name);
     part.pages = moved.iter().copied().collect();
-    let held = moved.iter().find_map(|page| part_holding(job, *page));
-    let product = job
-        .products
-        .iter()
-        .find(|p| p.parts.iter().any(|part| Some(part.id) == held))
-        .or_else(|| (job.products.len() == 1).then(|| job.products.iter().next())?)
-        .map(|p| p.id);
+    let product = chosen.product(job);
     let mut commands: Vec<Command> = job
         .products
         .iter()
@@ -211,7 +278,7 @@ fn pages_requests(
     doc: DocId,
     job: &Job,
     revision: u64,
-    layout: Option<spork_model::LayoutId>,
+    chosen: &Chosen,
     op: PagesOp,
     selected: &[PageId],
 ) -> Vec<Request> {
@@ -221,7 +288,7 @@ fn pages_requests(
             let held = last.and_then(|page| part_holding(job, page));
             let part = match last {
                 Some(_) => held,
-                None => active_part(job, layout),
+                None => chosen.part(job),
             };
             let at = last
                 .zip(held)
@@ -286,7 +353,7 @@ fn pages_requests(
             )
         }
         PagesOp::Reverse => {
-            let active = active_part(job, layout);
+            let active = chosen.part(job);
             let commands: Vec<Command> = job
                 .products
                 .iter()
@@ -403,33 +470,20 @@ fn pages_requests(
     }
 }
 
-/// The requests of `job.add_part.<kind>`: the part goes to the product of the selection, else to
-/// the only one; a job without a product gets one first, in the same step. `None` with several
-/// products and none selected.
+/// The requests of `job.add_part.<kind>`: the part goes to the product of the selection (a
+/// product, part, page, slot or layout, as the inspector finds it), else to the only one; a job
+/// without a product gets one first, in the same step. `None` with several products and none
+/// chosen.
 fn part_requests(
     doc: DocId,
     job: &Job,
     revision: u64,
-    selection: &[SelectionItem],
+    chosen: &Chosen,
     kind: PartKind,
     name: &str,
 ) -> Option<Vec<Request>> {
     let part = defaults::part(kind, PartId::from(uuid::Uuid::now_v7()), name);
-    let chosen = selection.iter().find_map(|item| match item {
-        SelectionItem::Product { id } => Some(*id),
-        SelectionItem::Part { id } => job
-            .products
-            .iter()
-            .find(|p| p.parts.iter().any(|part| part.id == *id))
-            .map(|p| p.id),
-        _ => None,
-    });
-    let chosen = chosen.or_else(|| {
-        (job.products.len() == 1)
-            .then(|| job.products.iter().next().map(|p| p.id))
-            .flatten()
-    });
-    if let Some(product) = chosen {
+    if let Some(product) = chosen.product(job) {
         let command = Command::AddPart { product, part };
         return Some(vec![dispatch(doc, command, Some(revision))]);
     }
@@ -525,7 +579,7 @@ impl Shell {
                 inspector::reveal_over(ctx, doc, tab, Some(section), &selection);
                 // The tab of a page needs a selected page: from a slot (`pages.edit_boxes`)
                 // the selection goes to the page in it.
-                if tab == inspector::model::Tab::Page {
+                if tab == model::Tab::Page {
                     self.select_pages_of_slots(doc, &selection);
                 }
                 self.show_panel(ctx, PanelId::Inspector);
@@ -557,27 +611,27 @@ impl Shell {
                 let Some(pages) = self.pages_or_those_of_slots(doc, pages) else {
                     return;
                 };
-                let layout = self.active_layout_of(doc);
+                let chosen = self.chosen(doc);
                 let name = self.texts.get(defaults::part_name_key(PartKind::Custom));
                 let pick = self.texts.get("panel-inspector-part-add-pick");
                 self.with_job(doc, move |state, job, revision| {
                     if op == PagesOp::AssignNew {
-                        match new_part_requests(doc, job, revision, &pages, &name) {
+                        match new_part_requests(doc, job, revision, &chosen, &pages, &name) {
                             Some(requests) => send_step(state, requests),
                             None => state.tell(pick),
                         }
                         return;
                     }
-                    let requests = pages_requests(doc, job, revision, layout, op, &pages);
+                    let requests = pages_requests(doc, job, revision, &chosen, op, &pages);
                     send_step(state, requests);
                 });
             }
             Effect::AddPart(kind) => {
                 let name = self.texts.get(defaults::part_name_key(kind));
-                let selection = self.selection_of(doc);
+                let chosen = self.chosen(doc);
                 let pick = self.texts.get("panel-inspector-part-add-pick");
                 self.with_job(doc, move |state, job, revision| {
-                    match part_requests(doc, job, revision, &selection, kind, &name) {
+                    match part_requests(doc, job, revision, &chosen, kind, &name) {
                         Some(requests) => send_step(state, requests),
                         None => state.tell(pick),
                     }
@@ -672,6 +726,30 @@ impl Shell {
             .parent()
             .map(|p| p.to_string_lossy().into_owned())
             .filter(|p| !p.is_empty())
+    }
+
+    fn chosen(&self, doc: DocId) -> Chosen {
+        let state = self.connection.state();
+        let view = state.view(doc).cloned().unwrap_or_default();
+        let mut selection = view.selection;
+        let of_slots = self.pages_or_those_of_slots(doc, Vec::new());
+        selection.extend(
+            of_slots
+                .into_iter()
+                .flatten()
+                .map(|id| SelectionItem::Page { id }),
+        );
+        Chosen {
+            selection,
+            layout: view.active_layout,
+            sheet: view.active_sheet,
+            side: view.active_side,
+            sheets: state
+                .store_of(doc)
+                .and_then(frame::sheets_of)
+                .map(<[SheetSummary]>::to_vec)
+                .unwrap_or_default(),
+        }
     }
 
     fn selection_of(&self, doc: DocId) -> Vec<SelectionItem> {
