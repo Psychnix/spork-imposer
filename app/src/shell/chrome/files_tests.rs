@@ -1327,3 +1327,27 @@ fn a_read_only_job_with_changes_is_saved_under_a_new_name_when_closed() {
     );
     assert_eq!(closes(&probe), [(DocId(1), false)]);
 }
+
+#[test]
+fn many_pages_of_locked_jobs_go_under_more_and_the_shown_one_stays() {
+    let (mut h, probe) = rig(Lang::En, Settings::default(), false);
+    h.set_size(egui::Vec2::new(1024.0, 640.0));
+    for n in 1..=12 {
+        probe.answer_file(Err(error("locked", None)));
+        let path = format!("/jobs/a-rather-long-locked-job-{n}.spork");
+        with(&mut h, "file.open_recent", json!({ "path": path }));
+        h.run_steps(4);
+    }
+    // The last one is shown and keeps its tab; the first went under "More".
+    h.get_by_role_and_label(Role::Tab, "a-rather-long-locked-job-12.spork – locked");
+    assert!(
+        h.query_by_role_and_label(Role::Tab, "a-rather-long-locked-job-1.spork – locked")
+            .is_none()
+    );
+    h.get_by_label("More").click();
+    h.run_steps(3);
+    h.get_by_label("a-rather-long-locked-job-1.spork – locked")
+        .click();
+    h.run_steps(4);
+    h.get_by_role_and_label(Role::Tab, "a-rather-long-locked-job-1.spork – locked");
+}

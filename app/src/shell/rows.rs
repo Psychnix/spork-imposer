@@ -116,18 +116,27 @@ fn tabs(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
             }
         })
         .collect();
-    let widths: Vec<f32> = tabs.iter().map(|t| t.width).collect();
-    let pages_width: f32 = env
-        .pages
+    // The tabs of jobs that did not open come after the documents and share their room.
+    let widths: Vec<f32> = tabs
         .iter()
-        .map(|p| page_tab_width(ui, env, p, &font) + GAP)
-        .sum();
-    let active = tabs.iter().position(|t| Some(t.doc) == env.active);
+        .map(|t| t.width)
+        .chain(env.pages.iter().map(|p| page_tab_width(ui, env, p, &font)))
+        .collect();
+    let active = tabs
+        .iter()
+        .position(|t| Some(t.doc) == env.active)
+        .or_else(|| {
+            env.pages
+                .iter()
+                .position(|p| Some(p.id) == env.page)
+                .map(|i| tabs.len() + i)
+        });
     let plus = CONTROL + space::S2;
     let more = 64.0;
-    let free = (ui.available_width() - plus - pages_width).max(0.0);
+    let free = (ui.available_width() - plus).max(0.0);
     let all_fit = widths.iter().map(|w| w + GAP).sum::<f32>() <= free;
     let shown = visible(&widths, active, if all_fit { free } else { free - more });
+    let (shown_docs, shown_pages) = shown.split_at(tabs.len());
 
     let label = env.texts.get("ui-documents");
     ui.scope_builder(
@@ -136,21 +145,29 @@ fn tabs(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
             .accessibility_label(label),
         |ui| {
             ui.spacing_mut().item_spacing.x = GAP;
-            for (tab, shown) in tabs.iter().zip(&shown) {
+            for (tab, shown) in tabs.iter().zip(shown_docs) {
                 if *shown {
                     document_tab(ui, env, tab, out);
                 }
             }
-            for page in env.pages {
-                page_tab(ui, env, page, out);
+            for (page, shown) in env.pages.iter().zip(shown_pages) {
+                if *shown {
+                    page_tab(ui, env, page, out);
+                }
             }
         },
     );
     if shown.iter().any(|s| !s) {
         ui.menu_button(env.texts.get("ui-more"), |ui| {
-            for (tab, shown) in tabs.iter().zip(&shown) {
+            for (tab, shown) in tabs.iter().zip(shown_docs) {
                 if !shown && ui.button(&tab.name).clicked() {
                     out.push(Out::Activate(tab.doc));
+                    ui.close();
+                }
+            }
+            for (page, shown) in env.pages.iter().zip(shown_pages) {
+                if !shown && ui.button(page.title(env.texts)).clicked() {
+                    out.push(Out::Page(PageOp::Show(page.id)));
                     ui.close();
                 }
             }
