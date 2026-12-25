@@ -258,7 +258,7 @@ impl Session {
         }
         let (_, text, _) = document.file_content(&self.library);
         let job = document.job();
-        let entry = job.id.0.hyphenated().to_string();
+        let entry = self.recovery_entry_for(doc, &dir, &job.id.0.hyphenated().to_string());
         let meta = RecoveryMeta {
             job_id: job.id,
             name: job.meta.name.clone(),
@@ -278,6 +278,24 @@ impl Session {
         })?;
         self.recovery_entries.insert(doc, entry.clone());
         Ok(entry)
+    }
+
+    /// The entry a document writes to: the one it wrote or was opened from, else the job id,
+    /// unless another open document uses that name or files of an earlier run lie there (not yet
+    /// restored); then the job id with `-2`, `-3` … Two open copies of a job (saved under
+    /// another name and the original opened again) so keep their own entries.
+    fn recovery_entry_for(&self, doc: DocId, dir: &Path, job_id: &str) -> String {
+        if let Some(entry) = self.recovery_entries.get(&doc) {
+            return entry.clone();
+        }
+        let taken = |entry: &str| {
+            self.recovery_entries.values().any(|other| other == entry)
+                || recovery::exists(dir, entry)
+        };
+        std::iter::once(job_id.to_owned())
+            .chain((2..=9999).map(|n| format!("{job_id}-{n}")))
+            .find(|entry| !taken(entry))
+            .unwrap_or_else(|| job_id.to_owned())
     }
 
     /// Removes the recovery entry of a document that was saved or closed, unless another open
@@ -508,6 +526,10 @@ impl Session {
     }
 
     fn changed(&mut self, doc: DocId, changes: Option<Changes>) -> Result<u64, SessionError> {
+        // Back at the saved state (undo): the entry holds changes that were taken back.
+        if !self.document(doc)?.is_dirty() {
+            self.drop_recovery(doc);
+        }
         let document = self.document(doc)?;
         let revision = document.revision();
         if let Some(changes) = changes {

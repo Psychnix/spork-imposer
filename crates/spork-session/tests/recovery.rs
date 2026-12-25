@@ -314,6 +314,93 @@ fn a_restored_job_asks_before_saving_over_a_file_changed_since() {
 }
 
 #[test]
+fn undoing_back_to_the_saved_state_removes_the_entry() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let mut s = session(dir.path());
+    let doc = new_job(&mut s);
+    ask(
+        &mut s,
+        Request::SaveAs {
+            doc,
+            path: dir.path().join("job.spork").display().to_string(),
+        },
+    );
+    rename(&mut s, doc, "Changed");
+    write(&mut s, doc, 1000);
+    assert_eq!(list(&mut s).len(), 1);
+    ask(&mut s, Request::Undo { doc });
+    assert!(!s.document(doc).expect("open").is_dirty());
+    assert!(
+        list(&mut s).is_empty(),
+        "the entry held changes that were taken back"
+    );
+}
+
+#[test]
+fn two_open_copies_of_a_job_keep_their_own_entries() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let original = dir.path().join("a.spork");
+    let copy = dir.path().join("b.spork");
+    let mut s = session(dir.path());
+    let first = new_job(&mut s);
+    ask(
+        &mut s,
+        Request::SaveAs {
+            doc: first,
+            path: original.display().to_string(),
+        },
+    );
+    ask(
+        &mut s,
+        Request::SaveAs {
+            doc: first,
+            path: copy.display().to_string(),
+        },
+    );
+    // The original opened again: the same job id in a second document.
+    let (second, _) = opened(ask(
+        &mut s,
+        Request::Open {
+            path: original.display().to_string(),
+            read_only: false,
+            take_over_lock: false,
+        },
+    ));
+    rename(&mut s, first, "Copy");
+    rename(&mut s, second, "Original");
+    let a = write(&mut s, first, 1000);
+    let b = write(&mut s, second, 1001);
+    assert_ne!(a, b);
+    assert_eq!(write(&mut s, first, 1002), a, "a document keeps its entry");
+    let mut names: Vec<String> = list(&mut s)
+        .into_iter()
+        .map(|item| item.meta.name)
+        .collect();
+    names.sort();
+    assert_eq!(names, ["Copy", "Original"]);
+
+    // An entry of an earlier run that was not restored is not overwritten either.
+    drop(s);
+    let mut s = session(dir.path());
+    let (doc, _) = opened(ask(
+        &mut s,
+        Request::Open {
+            path: copy.display().to_string(),
+            read_only: false,
+            take_over_lock: true,
+        },
+    ));
+    rename(&mut s, doc, "Third");
+    let c = write(&mut s, doc, 1003);
+    assert!(c != a && c != b);
+    assert_eq!(list(&mut s).len(), 3);
+    // Each name opens.
+    for entry in [a, b, c] {
+        opened(ask(&mut s, Request::OpenRecovery { entry }));
+    }
+}
+
+#[test]
 fn what_cannot_be_read_or_has_no_folder_fails() {
     let dir = tempfile::tempdir().expect("a folder");
     let mut s = session(dir.path());

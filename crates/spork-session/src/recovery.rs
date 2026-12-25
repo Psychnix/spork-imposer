@@ -50,10 +50,24 @@ pub struct RecoveryItem {
     pub meta: RecoveryMeta,
 }
 
-/// Whether `entry` is a name this module makes (a job id); anything else could lead out of
-/// the folder.
+/// Whether `entry` is a name this module makes (a job id, or a job id with `-<n>` for a second
+/// open copy of the same job); anything else could lead out of the folder.
 pub(crate) fn is_entry(entry: &str) -> bool {
-    Uuid::parse_str(entry).is_ok_and(|id| id.hyphenated().to_string() == entry)
+    let job_id =
+        |text: &str| Uuid::parse_str(text).is_ok_and(|id| id.hyphenated().to_string() == text);
+    job_id(entry)
+        || entry.rsplit_once('-').is_some_and(|(id, n)| {
+            (1..=4).contains(&n.len())
+                && n.bytes().all(|b| b.is_ascii_digit())
+                && !n.starts_with('0')
+                && n != "1"
+                && job_id(id)
+        })
+}
+
+/// Whether an entry has files in the folder.
+pub(crate) fn exists(dir: &Path, entry: &str) -> bool {
+    job_file(dir, entry).exists() || meta_file(dir, entry).exists()
 }
 
 /// The job file of an entry.
