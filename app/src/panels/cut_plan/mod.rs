@@ -111,6 +111,22 @@ impl Cx<'_> {
     }
 }
 
+/// The buttons of the panel as commands (`panel.cut_plan.*`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CutPlanOp {
+    /// "Im Canvas zeigen": the form of the active sheet.
+    ShowInCanvas,
+}
+
+fn request_id(doc: DocId) -> Id {
+    Id::unique(("cut-plan-request", doc.0))
+}
+
+/// Asks the panel to run `op` the next time it is drawn.
+pub fn request(ctx: &egui::Context, doc: DocId, op: CutPlanOp) {
+    frame::post_request(ctx, request_id(doc), op);
+}
+
 /// The panel.
 pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     let Some(doc) = env.active else {
@@ -171,6 +187,11 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
                             local.current = local.current.min(plan.cuts.len() - 1);
                             picture(ui, &cx, plan, paper, &mut local);
                             table(ui, &cx, plans, at, plan, &mut local, out);
+                            if frame::take_request(ui.ctx(), request_id(doc))
+                                == Some(CutPlanOp::ShowInCanvas)
+                            {
+                                show_in_canvas(&cx, plan, out);
+                            }
                             actions(ui, &cx, plan, out);
                         }
                         _ => frame::note(ui, env, "panel-cut-plan-none"),
@@ -504,12 +525,9 @@ fn table(
     }
 }
 
-/// "Im Canvas zeigen" and the exports (10.3.4, 10.4).
-fn actions(ui: &mut Ui, cx: &Cx<'_>, plan: &CutPlan, out: &mut Vec<Out>) {
-    ui.add_space(space::S2);
-    if ui.button(cx.t("panel-cut-plan-show-in-canvas")).clicked()
-        && let Some(show) = cx.show(plan)
-    {
+/// "Im Canvas zeigen": the first sheet of the form with its cut lines.
+fn show_in_canvas(cx: &Cx<'_>, plan: &CutPlan, out: &mut Vec<Out>) {
+    if let Some(show) = cx.show(plan) {
         out.push(show);
         // The workspace may have no canvas (Ausgabe has the output preview): open it.
         out.push(Out::Run(Invocation::with(
@@ -518,6 +536,14 @@ fn actions(ui: &mut Ui, cx: &Cx<'_>, plan: &CutPlan, out: &mut Vec<Out>) {
         )));
         out.push(Out::Canvas(Change::Mode(Mode::Sheet)));
         out.push(Out::Canvas(Change::Reveal(Overlay::CutLines)));
+    }
+}
+
+/// "Im Canvas zeigen" and the exports (10.3.4, 10.4).
+fn actions(ui: &mut Ui, cx: &Cx<'_>, plan: &CutPlan, out: &mut Vec<Out>) {
+    ui.add_space(space::S2);
+    if ui.button(cx.t("panel-cut-plan-show-in-canvas")).clicked() {
+        show_in_canvas(cx, plan, out);
     }
     ui.horizontal_wrapped(|ui| {
         for (command, key) in [

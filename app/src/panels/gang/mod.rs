@@ -122,6 +122,24 @@ fn plans_of(store: &SliceStore) -> Option<&[GangPlan]> {
     }
 }
 
+/// The buttons of the panel as commands (`panel.gang.*`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GangOp {
+    /// "Position hinzufügen": the list of free products opens.
+    AddItem,
+    /// "Produkt anlegen": the popover opens.
+    AddProduct,
+}
+
+fn request_id(doc: DocId) -> Id {
+    Id::unique(("gang-request", doc.0))
+}
+
+/// Asks the panel to run `op` the next time it is drawn.
+pub fn request(ctx: &egui::Context, doc: DocId, op: GangOp) {
+    frame::post_request(ctx, request_id(doc), op);
+}
+
 /// The panel.
 pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     let Some(doc) = env.active else {
@@ -160,6 +178,13 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     };
     let id = local_id(doc, layout.id);
     let mut local: Local = ctx.data(|d| d.get_temp(id)).unwrap_or_default();
+    match frame::take_request(&ctx, request_id(doc)) {
+        Some(GangOp::AddItem) => local.picking = true,
+        Some(GangOp::AddProduct) => {
+            local.new_product.get_or_insert_with(Draft::default);
+        }
+        None => {}
+    }
     let cx = Cx {
         env,
         doc,

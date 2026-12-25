@@ -5,10 +5,13 @@
 //! a greyed placeholder in the menu and no hit in the palette.
 
 use serde_json::json;
-use spork_session::Settings;
+use spork_model::AssetKind;
+use spork_session::{DocId, Settings};
 
 use super::invocation::ListItem;
+use crate::panels::suggestions::model::parts;
 use crate::panels::{self, PanelId};
+use crate::session::State;
 use crate::texts::Texts;
 use crate::workspaces::Entry;
 
@@ -28,6 +31,10 @@ pub struct ListSource<'a> {
     pub workspaces: &'a [Entry],
     /// The panels that are open.
     pub panels: &'a [PanelId],
+    /// What the app holds, for the parts of the job and the sheet formats.
+    pub state: Option<&'a State>,
+    /// The active document.
+    pub doc: Option<DocId>,
 }
 
 impl<'a> ListSource<'a> {
@@ -40,6 +47,8 @@ impl<'a> ListSource<'a> {
             workspace: "",
             workspaces: &[],
             panels: &[],
+            state: None,
+            doc: None,
         }
     }
 
@@ -82,6 +91,34 @@ impl<'a> ListSource<'a> {
                     checked: self.panels.contains(panel),
                 })
                 .collect(),
+            "pages.assign_part" => self
+                .state
+                .zip(self.doc)
+                .and_then(|(state, doc)| state.store_of(doc))
+                .map_or_else(Vec::new, |store| {
+                    parts(store)
+                        .into_iter()
+                        .map(|(part, label)| ListItem {
+                            label,
+                            args: json!({ "part": part }),
+                            checked: false,
+                        })
+                        .collect()
+                }),
+            "sheet.format" => self
+                .state
+                .and_then(|state| state.assets_of(AssetKind::SheetFormat))
+                .map_or_else(Vec::new, |assets| {
+                    assets
+                        .iter()
+                        .filter(|a| !a.hidden)
+                        .map(|a| ListItem {
+                            label: a.name.clone(),
+                            args: json!({ "format": a.reference.id.as_str() }),
+                            checked: false,
+                        })
+                        .collect()
+                }),
             _ => Vec::new(),
         }
     }

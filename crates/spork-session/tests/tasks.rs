@@ -14,6 +14,7 @@ use std::time::Duration;
 use common::{TestJob, layout_id, part_id};
 use spork_geom::{Length, Size};
 use spork_library::Library;
+use spork_model::PageId;
 use spork_model::analysis::{ANALYSIS_VERSION, PreflightReport, SourceAnalysis, sha256_of};
 use spork_model::data::{DataFormat, DataSource};
 use spork_model::layout::{DuplexMode, FillLastSheet, Generator, NUpOrder, PlateSetup, WorkStyle};
@@ -164,6 +165,16 @@ fn finished(events: &[Event], task: TaskId) -> &TaskOutcome {
     found[0]
 }
 
+fn pool(s: &mut Session, doc: DocId) -> Vec<PageId> {
+    s.document(doc)
+        .unwrap()
+        .job()
+        .pages
+        .iter()
+        .map(|p| p.id)
+        .collect()
+}
+
 #[test]
 fn adding_sources_is_one_step_of_the_history() {
     let fake = Arc::new(Fake::default());
@@ -177,6 +188,7 @@ fn adding_sources_is_one_step_of_the_history() {
             files: vec!["in/a.pdf".into(), "in/b.pdf".into()],
             part: Some(part_id()),
             at: None,
+            after: None,
             passwords: Default::default(),
             remember: Default::default(),
         },
@@ -217,6 +229,54 @@ fn adding_sources_is_one_step_of_the_history() {
     assert_eq!(s.document(doc).unwrap().job().sources.len(), 1);
 }
 
+/// `after` places the new pages in the pool, within the step of the import.
+#[test]
+fn added_pages_stand_behind_the_given_page_of_the_pool() {
+    let fake = Arc::new(Fake::default());
+    let mut s = session(&fake);
+    let doc = open(&mut s, &job().job);
+    let before: Vec<PageId> = pool(&mut s, doc);
+    let steps = s.document(doc).unwrap().history().items().len();
+    let added = |s: &mut Session, after: PageId| {
+        start(
+            s,
+            TaskSpec::AddSources {
+                doc,
+                files: vec!["in/a.pdf".into()],
+                part: None,
+                at: None,
+                after: Some(after),
+                passwords: Default::default(),
+                remember: Default::default(),
+            },
+        );
+        assert!(s.wait_for_tasks(Duration::from_secs(10)));
+        let now = pool(s, doc);
+        let new: Vec<PageId> = now
+            .iter()
+            .copied()
+            .filter(|p| !before.contains(p))
+            .collect();
+        (now, new)
+    };
+    let (now, new) = added(&mut s, before[0]);
+    assert!(!new.is_empty());
+    let mut expected = before.clone();
+    expected.splice(1..1, new.iter().copied());
+    assert_eq!(now, expected);
+    assert_eq!(
+        s.document(doc).unwrap().history().items().len(),
+        steps + 1,
+        "one step"
+    );
+    s.handle(Request::Undo { doc }).unwrap();
+    assert_eq!(pool(&mut s, doc), before);
+    // A page that is gone: the new ones stay at the end.
+    let (now, new) = added(&mut s, PageId(uuid::Uuid::from_u128(u128::MAX)));
+    assert_eq!(now[..before.len()], before[..]);
+    assert_eq!(now[before.len()..], new[..]);
+}
+
 #[test]
 fn a_failed_task_changes_nothing() {
     let fake = Arc::new(Fake::default());
@@ -230,6 +290,7 @@ fn a_failed_task_changes_nothing() {
             files: vec!["a.pdf".into(), "locked.pdf".into()],
             part: None,
             at: None,
+            after: None,
             passwords: Default::default(),
             remember: Default::default(),
         },
@@ -404,6 +465,7 @@ fn tasks_that_read_files_need_workers() {
                 files: vec!["a.pdf".into()],
                 part: None,
                 at: None,
+                after: None,
                 passwords: Default::default(),
                 remember: Default::default(),
             }),
@@ -822,6 +884,7 @@ fn the_session_thread_reports_tasks_without_being_asked() {
             files: vec!["a.pdf".into()],
             part: None,
             at: None,
+            after: None,
             passwords: Default::default(),
             remember: Default::default(),
         }),

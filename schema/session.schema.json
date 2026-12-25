@@ -15128,6 +15128,17 @@
           "additionalProperties": false,
           "description": "Analyses files and adds them with all their pages.",
           "properties": {
+            "after": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PageId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Page of the pool behind which the new pages stand there. `at` places them in the\npart only; without this, or when the page is gone by the time the files are\nanalysed, they stand at the end of the pool."
+            },
             "at": {
               "description": "Position in the part; the end when missing.",
               "format": "uint32",

@@ -72,6 +72,11 @@ impl Picker for Answers {
             | Purpose::MarkPath { .. }
             | Purpose::DataFile { .. }
             | Purpose::OpenAfterExport
+            | Purpose::AddSelected(_)
+            | Purpose::ReplaceSource(..)
+            | Purpose::Proof(..)
+            | Purpose::ExportData(..)
+            | Purpose::JobSchema
             | Purpose::RegistrationSheet(..) => None,
         };
         self.answers.push(Answered {

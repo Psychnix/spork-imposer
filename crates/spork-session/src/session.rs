@@ -1326,6 +1326,7 @@ impl Session {
                     doc,
                     part,
                     at,
+                    after,
                     passwords,
                     remember,
                     ..
@@ -1371,11 +1372,25 @@ impl Session {
                     .into_iter()
                     .map(|source| Command::AddSource { source })
                     .collect();
+                // `add_pages` appends to the pool; the pages move behind `after` in the same step.
+                let behind = after.and_then(|after| {
+                    let job = self.document(*doc).ok()?.job();
+                    job.pages.iter().position(|p| p.id == after)
+                });
+                let added: Vec<PageId> = pages.iter().map(|p| p.id).collect();
                 commands.push(Command::AddPages {
                     pages,
                     part: *part,
                     at: *at,
                 });
+                if let Some(index) = behind
+                    && !added.is_empty()
+                {
+                    commands.push(Command::MovePages {
+                        pages: added,
+                        to: u32::try_from(index + 1).unwrap_or(u32::MAX),
+                    });
+                }
                 let label = Label::new("history-add-sources").arg("count", ids.len());
                 self.apply_step(*doc, label, commands)?;
                 done(serde_json::json!({ "sources": ids, "pages": count }))

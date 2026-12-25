@@ -203,6 +203,7 @@ fn add(doc: DocId, file: &str, password: Option<&str>, remember: Remember) -> Ta
         files: vec![file.into()],
         part: None,
         at: None,
+        after: None,
         passwords: password
             .map(|p| BTreeMap::from([(file.to_owned(), Secret::new(p))]))
             .unwrap_or_default(),

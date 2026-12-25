@@ -22,7 +22,9 @@ use spork_ipc::Worker;
 use spork_model::analysis::SourceAnalysis;
 use spork_model::output::FileConflict;
 use spork_model::suggest::SuggestRequest;
-use spork_model::{AssetId, Issue, Job, LayoutId, PartId, RenderContext, SourceId, to_file_string};
+use spork_model::{
+    AssetId, Issue, Job, LayoutId, PageId, PartId, RenderContext, SourceId, to_file_string,
+};
 use spork_render::RenderWorker;
 
 use crate::analysis::{AnalysisError, analyze_in_workers};
@@ -149,6 +151,11 @@ pub enum TaskSpec {
         /// Position in the part; the end when missing.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         at: Option<u32>,
+        /// Page of the pool behind which the new pages stand there. `at` places them in the
+        /// part only; without this, or when the page is gone by the time the files are
+        /// analysed, they stand at the end of the pool.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after: Option<PageId>,
         /// Passwords of protected files, by the path as given in `files`. A password the
         /// file does not need is dropped; the job never holds one (plan 4.9).
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

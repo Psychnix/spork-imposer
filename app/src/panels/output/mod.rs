@@ -144,6 +144,30 @@ pub fn show_file(doc: DocId, file: &OutputFile) -> Option<Out> {
     })))
 }
 
+/// The controls of the panel as commands (`panel.output.*`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OutputOp {
+    /// "Auf Preset zurücksetzen": the profile of the job is applied again.
+    ApplyProfile,
+    /// "Als Preset speichern…": the form opens.
+    SaveProfile,
+    /// "Preset aktualisieren".
+    UpdateProfile,
+    /// The folder dialog of the target folder (run by the shell).
+    ChooseDir,
+    /// The target folder in the file manager (run by the shell).
+    Reveal,
+}
+
+fn request_id(doc: DocId) -> Id {
+    Id::unique(("output-request", doc.0))
+}
+
+/// Asks the panel to run `op` the next time it is drawn with its profile.
+pub fn request(ctx: &egui::Context, doc: DocId, op: OutputOp) {
+    frame::post_request(ctx, request_id(doc), op);
+}
+
 /// The panel.
 pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     let Some(doc) = env.active else {
@@ -178,7 +202,12 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    section(ui, &cx, "profile", |ui| profile(ui, &cx, &mut local, out));
+                    // What a command asked of the header is done by this section: a collapsed
+                    // one opens for it.
+                    let asked = frame::has_request::<OutputOp>(ui.ctx(), request_id(doc));
+                    section_opened(ui, &cx, "profile", asked.then_some(true), |ui| {
+                        profile(ui, &cx, &mut local, out);
+                    });
                     section(ui, &cx, "pdf", |ui| {
                         ui.add_enabled_ui(cx.writable, |ui| pdf(ui, &cx, out));
                     });
@@ -201,9 +230,21 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
 }
 
 fn section(ui: &mut Ui, cx: &Cx<'_>, name: &str, body: impl FnOnce(&mut Ui)) {
+    section_opened(ui, cx, name, None, body);
+}
+
+/// A [`section`] that `open` forces open or shut.
+fn section_opened(
+    ui: &mut Ui,
+    cx: &Cx<'_>,
+    name: &str,
+    open: Option<bool>,
+    body: impl FnOnce(&mut Ui),
+) {
     CollapsingHeader::new(RichText::new(cx.t(&format!("panel-output-section-{name}"))).strong())
         .id_salt(("output-section", cx.doc.0, name))
         .default_open(true)
+        .open(open)
         .show(ui, body);
 }
 
@@ -261,7 +302,7 @@ fn profile(ui: &mut Ui, cx: &Cx<'_>, local: &mut Local, out: &mut Vec<Out>) {
             None => {}
         }
     }
-    let event = PresetHeader::new(
+    let header = PresetHeader::new(
         ("output-profile", cx.doc.0),
         name.as_deref(),
         changed,
@@ -270,7 +311,23 @@ fn profile(ui: &mut Ui, cx: &Cx<'_>, local: &mut Local, out: &mut Vec<Out>) {
     .writable(writable)
     .read_only(!cx.writable)
     .show(ui, &cx.ctx);
-    match event {
+    // What a command asked for stands for a click in the header; it waits until the profile
+    // it works on is there.
+    let waits = current.is_some() && loaded.is_none() && info.is_some();
+    let asked = if waits {
+        None
+    } else {
+        match frame::take_request::<OutputOp>(ui.ctx(), request_id(cx.doc)) {
+            Some(OutputOp::ApplyProfile) if cx.writable => Some(PresetEvent::Reset),
+            Some(OutputOp::SaveProfile) if cx.writable => Some(PresetEvent::SaveAs),
+            // As in the menu of the header: not from a read-only job.
+            Some(OutputOp::UpdateProfile) if cx.writable && writable && changed => {
+                Some(PresetEvent::Update)
+            }
+            _ => None,
+        }
+    };
+    match header.or(asked) {
         Some(PresetEvent::Choose(id)) => {
             if let Ok(id) = AssetId::new(&id) {
                 match loaded_profile(cx, &id, out) {

@@ -134,3 +134,6 @@ task-step-analyze = Checking files
 task-step-suggest = Computing suggestions
 task-step-export = Writing files
 task-step-read-data = Reading data
+history-duplicate-pages = Duplicated pages
+history-reverse-pages = Reversed page order
+history-assign-part = Assigned pages to a part

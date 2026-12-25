@@ -284,7 +284,7 @@ fn the_slot_menu_has_the_commands_of_the_spec_and_leaves_out_what_is_not_availab
         assert!(!all.contains(&id), "{id} is in {all:?}");
     }
     // What exists and is not done yet is greyed, as in the menu bar; what is done can be chosen.
-    assert_eq!(enabled(&h, "pages.rotate.cw"), Some(false));
+    assert_eq!(enabled(&h, "pages.rotate.auto"), Some(false));
     assert_eq!(enabled(&h, "edit.select_similar.same_page"), Some(true));
 }
 

@@ -9,22 +9,27 @@
 //! that is not available runs nothing.
 
 use spork_geom::{Length, Side};
-use spork_model::job::{BleedChoice, BleedMode, ScaleMode};
-use spork_model::{AssetId, AssetKind, EntityPath, PropertyPath};
+use spork_model::job::{BleedChoice, BleedMode, PartKind, ScaleMode};
+use spork_model::layout::WorkStyle;
+use spork_model::{AssetId, AssetKind, EntityPath, PageId, PartId, PropertyPath, SourceId};
 use spork_session::defaults::{self, Art, FileArt, LayoutKind};
 use spork_session::{
-    Command, DocId, Request, RulerBox, RulerCorner, RulerOrigin, SelectMode, SelectScope,
-    SelectionItem, Settings, Similar, Theme, Tool, Units, ViewChange, ViewState,
+    Command, DataExport, DocId, Proof, Request, RulerBox, RulerCorner, RulerOrigin, SelectMode,
+    SelectScope, SelectionItem, Settings, Similar, Slice, SliceData, Theme, Tool, Units,
+    ViewChange, ViewState,
 };
 
-use super::condition::Facts;
+use super::condition::{Condition, Facts, Kind, Selection};
 use super::invocation::Invocation;
 use super::lists::UI_SCALES;
 use super::registry::{self, Check, CommandSpec};
 use crate::canvas::window::{Change, ItemOp, WindowView, change_of, item_change};
 use crate::panels::PanelId;
-use crate::panels::inspector::layouts;
+use crate::panels::cut_plan::CutPlanOp;
+use crate::panels::gang::GangOp;
+use crate::panels::inspector::{self, layouts};
 use crate::panels::marks::model::{self as marks_model, Group};
+use crate::panels::output::OutputOp;
 use crate::panels::registration::RegistrationOp;
 use crate::panels::stats::StatsOp;
 use crate::session::State;
@@ -138,6 +143,78 @@ pub enum Effect {
     /// Close the window; at the end of the program the app ends. (Asking about unsaved changes
     /// comes with saving, M8.)
     Quit,
+    /// Open the inspector on a tab with a section open (`sheet.press_paper`, `sheet.plate`,
+    /// `pages.edit_boxes`).
+    Inspector {
+        /// The tab.
+        tab: inspector::model::Tab,
+        /// The section.
+        section: &'static str,
+    },
+    /// Choose files with the system dialog and add them (`file.add_sources`, `pages.add`).
+    AddSources {
+        /// The selected pages: they name the part of the new pages.
+        pages: Vec<PageId>,
+        /// The new pages go behind the last selected one (`pages.add`).
+        behind: bool,
+    },
+    /// Choose the file that replaces a source (`file.replace_source`).
+    ReplaceSource(SourceId),
+    /// `check_sources`, the panel Quellen and a toast with the result (`file.check_links`).
+    CheckSources(DocId),
+    /// Something done with pages that needs the job.
+    Pages {
+        /// What.
+        op: PagesOp,
+        /// The selected pages.
+        pages: Vec<PageId>,
+    },
+    /// Add a part to the product of the selection, else to the only one (`job.add_part.*`).
+    AddPart(PartKind),
+    /// Something done with the sheet setup of the active layout that needs the job or an asset.
+    Sheet(SheetOp),
+    /// Write a proof to a file chosen with the system dialog (`file.export_proof.*`).
+    ExportProof(Proof),
+    /// Write a data export to a file chosen with the system dialog (`file.export_data.*`).
+    ExportData(DataExport),
+    /// Put the command line for this job on the clipboard (`automation.copy_cli`).
+    CopyCli(DocId),
+    /// Write the JSON schema of a job to a file chosen with the system dialog.
+    ExportSchema,
+    /// A button of the panel "Sammelform".
+    Gang(GangOp),
+    /// A button of the panel "Schnittplan".
+    CutPlan(CutPlanOp),
+    /// A control of the panel "Ausgabe".
+    Output(OutputOp),
+}
+
+/// What `pages.*` does with the job (`commands.md` 6).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PagesOp {
+    /// A blank page behind the last selected one, else at the end of the active part.
+    InsertBlank,
+    /// Copies right behind the originals.
+    Duplicate,
+    /// The selected pages (else all of the active part) in reverse order.
+    Reverse,
+    /// The pages move to this part.
+    Assign(PartId),
+    /// The pages become a new part (`pages.assign_part.new`).
+    AssignNew,
+    /// The pages are turned by this many quarter turns clockwise, added to what they have.
+    Rotate(u8),
+}
+
+/// What `sheet.*` does with the sheet setup (`commands.md` 7).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SheetOp {
+    /// Portrait and landscape swap.
+    Orientation,
+    /// The sheet size of a sheet format of the library.
+    Format(AssetId),
+    /// The sheet size follows the layout.
+    FromLayout,
 }
 
 /// An action of the panel "Falzschema-Editor" (`panels-domain.md` 4.6).
@@ -527,6 +604,64 @@ pub const IMPLEMENTED: &[&str] = &[
     "panel.fold_editor.new",
     "panel.fold_editor.save_to_library",
     "panel.fold_editor.show_3d",
+    "file.add_sources",
+    "pages.add",
+    "file.check_links",
+    "file.replace_source",
+    "pages.assign_part",
+    "pages.assign_part.new",
+    "pages.rotate.cw",
+    "pages.rotate.ccw",
+    "pages.rotate.r180",
+    "pages.insert_blank",
+    "pages.duplicate",
+    "pages.delete",
+    "pages.reverse",
+    "pages.edit_boxes",
+    "sheet.signature_plan",
+    "sheet.creep",
+    "job.add_part.cover",
+    "job.add_part.body",
+    "job.add_part.insert",
+    "job.add_part.jacket",
+    "job.add_part.flat",
+    "job.suggest",
+    "sheet.reset_overrides",
+    "sheet.press_paper",
+    "sheet.format",
+    "sheet.orientation",
+    "sheet.format.from_layout",
+    "sheet.work_style.simplex",
+    "sheet.work_style.work_and_back",
+    "sheet.work_style.work_and_turn",
+    "sheet.work_style.work_and_tumble",
+    "sheet.work_style.perfecting",
+    "sheet.work_style.work_and_twist",
+    "sheet.plate",
+    "file.export_proof.reader",
+    "file.export_proof.scheme",
+    "file.export_proof.dummy",
+    "file.export_data.report",
+    "file.export_data.jdf",
+    "file.export_data.xjdf",
+    "file.export_data.xjdf_zip",
+    "file.export_data.cut_plan",
+    "file.export_data.report_html",
+    "file.export_data.ppf",
+    "file.export_data.cut_dxf",
+    "file.export_data.cut_svg",
+    "file.export_data.cut_csv",
+    "automation.copy_cli",
+    "automation.export_job_schema",
+    "automation.hotfolders",
+    "panel.gang.add_item",
+    "panel.gang.add_product",
+    "panel.cut_plan.show_in_canvas",
+    "panel.output.apply_profile",
+    "panel.output.save_profile",
+    "panel.output.update_profile",
+    "panel.output.choose_dir",
+    "panel.output.reveal",
 ];
 
 /// Whether this module does the command.
@@ -544,6 +679,121 @@ pub fn status(spec: &CommandSpec, facts: &Facts) -> Result<(), &'static str> {
         return Err("cmd-why-not-yet");
     }
     spec.availability(facts).map_err(|c| c.why())
+}
+
+/// `pages`, or without selected pages those of the selected slots (`commands.md` 6). Empty
+/// without slots. `None` when slots are selected and their pages are not known: they show none,
+/// or their sheet has not arrived.
+#[must_use]
+pub fn pages_or_those_of_slots(
+    state: &State,
+    doc: DocId,
+    pages: Vec<PageId>,
+) -> Option<Vec<PageId>> {
+    if !pages.is_empty() {
+        return Some(pages);
+    }
+    let selection = state.view(doc).map_or(&[][..], |v| &v.selection);
+    let store = state.store_of(doc);
+    let mut found = Vec::new();
+    let mut slots = false;
+    for item in selection {
+        let SelectionItem::Slot {
+            layout,
+            sheet,
+            slot,
+        } = *item
+        else {
+            continue;
+        };
+        slots = true;
+        let entry = store?.get(&Slice::Sheet {
+            layout,
+            index: sheet,
+        })?;
+        let Some(SliceData::Sheet { sheet, .. }) = &entry.data else {
+            return None;
+        };
+        let page = sheet
+            .front
+            .placements
+            .iter()
+            .chain(sheet.back.iter().flat_map(|back| back.placements.iter()))
+            .find(|p| p.slot == slot)
+            .and_then(|p| p.logical_page);
+        if let Some(page) = page
+            && !found.contains(&page)
+        {
+            found.push(page);
+        }
+    }
+    (!slots || !found.is_empty()).then_some(found)
+}
+
+/// Whether a condition asks for selected pages, alone or as one of its alternatives.
+fn asks_for_pages(condition: &Condition) -> bool {
+    match condition {
+        Condition::Sel(Kind::Page) | Condition::Sel1(Kind::Page) => true,
+        Condition::Any { of, .. } => of.iter().any(|all| all.iter().any(asks_for_pages)),
+        _ => false,
+    }
+}
+
+/// For every command that asks for selected pages, with slots selected and no page: the view and the facts
+/// with the pages of those slots selected instead (`commands.md` 6). `None` for everything else,
+/// and when no page is known, so that the command stays refused. Every place that runs a command
+/// or says whether it can run goes through this.
+#[must_use]
+pub fn slot_pages_as_selection(
+    state: &State,
+    doc: Option<DocId>,
+    id: &str,
+    facts: &Facts,
+) -> Option<(ViewState, Facts)> {
+    // The rule, not a list: these are the commands of the pages (`pages.*`); nothing else asks
+    // for selected pages. The others that work on pages (`pages.reverse`, `.add`,
+    // `.insert_blank`) resolve the slots when they run.
+    if !registry::get(id).is_some_and(|spec| spec.when.iter().any(asks_for_pages)) {
+        return None;
+    }
+    let doc = doc?;
+    let view = state.view(doc)?;
+    if view
+        .selection
+        .iter()
+        .any(|item| matches!(item, SelectionItem::Page { .. }))
+    {
+        return None;
+    }
+    let pages = pages_or_those_of_slots(state, doc, Vec::new())?;
+    if pages.is_empty() {
+        return None;
+    }
+    let view = ViewState {
+        selection: pages
+            .into_iter()
+            .map(|id| SelectionItem::Page { id })
+            .collect(),
+        ..view.clone()
+    };
+    let facts = Facts {
+        selection: Selection::of(&view),
+        ..facts.clone()
+    };
+    Some((view, facts))
+}
+
+/// [`status`] for the menus and the palette of the shell, with the pages of selected slots.
+pub fn status_in(
+    spec: &CommandSpec,
+    state: &State,
+    doc: Option<DocId>,
+    facts: &Facts,
+) -> Result<(), &'static str> {
+    match slot_pages_as_selection(state, doc, spec.target(), facts) {
+        Some((_, facts)) => status(spec, &facts),
+        None => status(spec, facts),
+    }
 }
 
 /// Runs a call: checks that it is available and returns what to do.
@@ -803,6 +1053,202 @@ fn build(id: &str, call: &Invocation, ctx: &Ctx<'_>) -> Result<Vec<Action>, Refu
             })))
         }
         "panel.fold_editor.show_3d" => effect(Effect::Fold(FoldOp::Show3d)),
+        "file.add_sources" | "pages.add" => {
+            doc()?;
+            effect(Effect::AddSources {
+                pages: selected_pages(ctx),
+                behind: id == "pages.add",
+            })
+        }
+        "file.replace_source" => {
+            doc()?;
+            let source = ctx
+                .view
+                .and_then(|v| {
+                    v.selection.iter().find_map(|item| match item {
+                        SelectionItem::Source { id } => Some(*id),
+                        _ => None,
+                    })
+                })
+                .ok_or(Refusal::Arguments("cmd-why-sel1-source"))?;
+            effect(Effect::ReplaceSource(source))
+        }
+        "file.check_links" => effect(Effect::CheckSources(doc()?)),
+        "pages.delete" => Ok(vec![Action::commands(
+            doc()?,
+            vec![Command::RemovePages {
+                ids: selected_pages(ctx),
+            }],
+        )]),
+        "pages.insert_blank"
+        | "pages.duplicate"
+        | "pages.reverse"
+        | "pages.assign_part"
+        | "pages.assign_part.new"
+        | "pages.rotate.cw"
+        | "pages.rotate.ccw"
+        | "pages.rotate.r180" => {
+            doc()?;
+            let op = match id {
+                "pages.insert_blank" => PagesOp::InsertBlank,
+                "pages.duplicate" => PagesOp::Duplicate,
+                "pages.reverse" => PagesOp::Reverse,
+                "pages.assign_part.new" => PagesOp::AssignNew,
+                "pages.rotate.cw" => PagesOp::Rotate(1),
+                "pages.rotate.r180" => PagesOp::Rotate(2),
+                "pages.rotate.ccw" => PagesOp::Rotate(3),
+                _ => PagesOp::Assign(
+                    call.str_arg("part")
+                        .and_then(|part| uuid::Uuid::parse_str(part).ok())
+                        .map(PartId::from)
+                        .ok_or(Refusal::Arguments("cmd-why-arguments"))?,
+                ),
+            };
+            effect(Effect::Pages {
+                op,
+                pages: selected_pages(ctx),
+            })
+        }
+        "pages.edit_boxes" => effect(Effect::Inspector {
+            tab: inspector::model::Tab::Page,
+            section: "boxes",
+        }),
+        // The plate is a part of the section "Presse & Papier" of the tab Bogen.
+        "sheet.press_paper" | "sheet.plate" => effect(Effect::Inspector {
+            tab: inspector::model::Tab::Sheet,
+            section: "press",
+        }),
+        "sheet.signature_plan" => effect(Effect::Panel(PanelId::SignaturePlan)),
+        "sheet.creep" => effect(Effect::Panel(PanelId::Creep)),
+        "automation.hotfolders" => effect(Effect::Panel(PanelId::Hotfolders)),
+        // The panel "Layout-Vorschläge" starts the task `suggest` when it is opened.
+        "job.suggest" => {
+            doc()?;
+            effect(Effect::Panel(PanelId::Suggestions))
+        }
+        "job.add_part.cover"
+        | "job.add_part.body"
+        | "job.add_part.insert"
+        | "job.add_part.jacket"
+        | "job.add_part.flat" => {
+            doc()?;
+            effect(Effect::AddPart(match id {
+                "job.add_part.cover" => PartKind::Cover,
+                "job.add_part.body" => PartKind::Body,
+                "job.add_part.insert" => PartKind::Insert,
+                "job.add_part.jacket" => PartKind::Jacket,
+                _ => PartKind::Flat,
+            }))
+        }
+        "sheet.reset_overrides" => {
+            let shown = active_layout(ctx)?;
+            // The layout of the selected slots, so that slots of another one do not clear all
+            // overrides of the shown one.
+            let layout = ctx
+                .view
+                .and_then(|v| {
+                    v.selection.iter().find_map(|item| match item {
+                        SelectionItem::Slot { layout, .. } => Some(*layout),
+                        _ => None,
+                    })
+                })
+                .unwrap_or(shown);
+            // The selected slots of the layout, else all.
+            let slots: Vec<_> = ctx.view.map_or_else(Vec::new, |v| {
+                v.selection
+                    .iter()
+                    .filter_map(|item| match item {
+                        SelectionItem::Slot {
+                            layout: of, slot, ..
+                        } if *of == layout => Some(*slot),
+                        _ => None,
+                    })
+                    .collect()
+            });
+            Ok(vec![Action::commands(
+                doc()?,
+                vec![Command::ClearSlotOverrides {
+                    layout,
+                    slots: (!slots.is_empty()).then_some(slots),
+                }],
+            )])
+        }
+        _ if id.starts_with("sheet.work_style.") => {
+            let style = work_style(&id["sheet.work_style.".len()..])
+                .ok_or(Refusal::Arguments("cmd-why-arguments"))?;
+            Ok(vec![Action::commands(
+                doc()?,
+                vec![Command::SetProperty {
+                    path: PropertyPath {
+                        target: EntityPath::Layout {
+                            id: active_layout(ctx)?,
+                        },
+                        pointer: "/sheet/work_style".to_owned(),
+                    },
+                    value: serde_json::to_value(style)
+                        .map_err(|_| Refusal::Arguments("cmd-why-arguments"))?,
+                }],
+            )])
+        }
+        "sheet.orientation" => {
+            doc()?;
+            effect(Effect::Sheet(SheetOp::Orientation))
+        }
+        "sheet.format" => {
+            doc()?;
+            let format = call
+                .str_arg("format")
+                .and_then(|id| AssetId::new(id).ok())
+                .ok_or(Refusal::Arguments("cmd-why-arguments"))?;
+            effect(Effect::Sheet(SheetOp::Format(format)))
+        }
+        "sheet.format.from_layout" => {
+            doc()?;
+            effect(Effect::Sheet(SheetOp::FromLayout))
+        }
+        "file.export_proof.reader" => {
+            doc()?;
+            effect(Effect::ExportProof(Proof::Reader))
+        }
+        "file.export_proof.scheme" => {
+            doc()?;
+            effect(Effect::ExportProof(Proof::Scheme))
+        }
+        "file.export_proof.dummy" => {
+            doc()?;
+            effect(Effect::ExportProof(Proof::Dummy))
+        }
+        _ if id.starts_with("file.export_data.") => {
+            doc()?;
+            let format = data_export(&id["file.export_data.".len()..])
+                .ok_or(Refusal::Arguments("cmd-why-arguments"))?;
+            effect(Effect::ExportData(format))
+        }
+        "automation.copy_cli" => effect(Effect::CopyCli(doc()?)),
+        "automation.export_job_schema" => effect(Effect::ExportSchema),
+        "panel.gang.add_item" | "panel.gang.add_product" => {
+            doc()?;
+            effect(Effect::Gang(if id == "panel.gang.add_item" {
+                GangOp::AddItem
+            } else {
+                GangOp::AddProduct
+            }))
+        }
+        "panel.cut_plan.show_in_canvas" => {
+            doc()?;
+            effect(Effect::CutPlan(CutPlanOp::ShowInCanvas))
+        }
+        _ if id.starts_with("panel.output.") => {
+            doc()?;
+            effect(Effect::Output(match id {
+                "panel.output.apply_profile" => OutputOp::ApplyProfile,
+                "panel.output.save_profile" => OutputOp::SaveProfile,
+                "panel.output.update_profile" => OutputOp::UpdateProfile,
+                "panel.output.choose_dir" => OutputOp::ChooseDir,
+                "panel.output.reveal" => OutputOp::Reveal,
+                _ => return Err(Refusal::NotYet),
+            }))
+        }
         _ if id.starts_with("job.new_layout.") => {
             let kind = layout_kind(&id["job.new_layout.".len()..])
                 .ok_or(Refusal::Arguments("cmd-why-arguments"))?;
@@ -884,6 +1330,53 @@ fn actions_of(requests: Vec<Request>) -> Vec<Action> {
         Some(Request::BeginTx { .. }) => vec![Action::Chain(requests)],
         _ => requests.into_iter().map(Action::request).collect(),
     }
+}
+
+/// The selected pages, in the order of the selection.
+fn selected_pages(ctx: &Ctx<'_>) -> Vec<PageId> {
+    ctx.view.map_or_else(Vec::new, |v| {
+        v.selection
+            .iter()
+            .filter_map(|item| match item {
+                SelectionItem::Page { id } => Some(*id),
+                _ => None,
+            })
+            .collect()
+    })
+}
+
+fn active_layout(ctx: &Ctx<'_>) -> Result<spork_model::LayoutId, Refusal> {
+    ctx.view
+        .and_then(|v| v.active_layout)
+        .ok_or(Refusal::Unavailable("cmd-why-layout"))
+}
+
+fn work_style(name: &str) -> Option<WorkStyle> {
+    Some(match name {
+        "simplex" => WorkStyle::Simplex,
+        "work_and_back" => WorkStyle::WorkAndBack,
+        "work_and_turn" => WorkStyle::WorkAndTurn,
+        "work_and_tumble" => WorkStyle::WorkAndTumble,
+        "perfecting" => WorkStyle::Perfecting,
+        "work_and_twist" => WorkStyle::WorkAndTwist,
+        _ => return None,
+    })
+}
+
+fn data_export(name: &str) -> Option<DataExport> {
+    Some(match name {
+        "jdf" => DataExport::Jdf,
+        "xjdf" => DataExport::Xjdf,
+        "xjdf_zip" => DataExport::XjdfZip,
+        "cut_plan" => DataExport::CutPlan,
+        "report_html" => DataExport::ReportHtml,
+        "ppf" => DataExport::Ppf,
+        "cut_dxf" => DataExport::CutDxf,
+        "cut_svg" => DataExport::CutSvg,
+        "cut_csv" => DataExport::CutCsv,
+        "report" => DataExport::Report,
+        _ => return None,
+    })
 }
 
 /// The kind of layout a command of `job.new_layout` names.
@@ -1028,6 +1521,7 @@ pub fn pin_request(settings: &Settings, call: &str, pinned: bool) -> Request {
 mod tests {
     use spork_i18n::Lang;
     use spork_model::LayoutId;
+    use spork_model::layout::SlotKey;
 
     use super::*;
     use crate::commands::condition::{GenKind, Kind, Selection};
@@ -1320,8 +1814,8 @@ mod tests {
         );
     }
 
-    fn page(n: u128) -> spork_model::PageId {
-        spork_model::PageId(uuid::Uuid::from_u128(n))
+    fn page(n: u128) -> PageId {
+        PageId(uuid::Uuid::from_u128(n))
     }
 
     fn pages(ids: &[u128]) -> ViewState {
@@ -1862,15 +2356,35 @@ mod tests {
             generator: Some(GenKind::Signature),
             ..everything()
         };
+        let source = Facts {
+            selection: Selection::with(&[(Kind::Source, 1)]),
+            ..everything()
+        };
+        let gang = Facts {
+            generator: Some(GenKind::Gang),
+            ..everything()
+        };
         for spec in registry::all() {
-            let facts = if spec.id == "sheet.slots.swap" {
+            let facts = if spec.id == "file.replace_source" {
+                &source
+            } else if spec.id.starts_with("panel.gang.add_") {
+                &gang
+            } else if spec.id.starts_with("pages.")
+                && IMPLEMENTED.contains(&spec.target())
+                && spec.id != "pages.add"
+            {
+                &pages
+            } else if spec.id == "sheet.slots.swap" {
                 &two
             } else if spec.id.starts_with("marks.stacking.") || spec.id.starts_with("panel.marks.")
             {
                 &marks
             } else if spec.id.starts_with("pages.scale.") || spec.id.starts_with("pages.bleed.") {
                 &pages
-            } else if spec.id == "sheet.fold_scheme" {
+            } else if matches!(
+                spec.id,
+                "sheet.fold_scheme" | "sheet.signature_plan" | "sheet.creep"
+            ) {
                 &signature
             } else {
                 &facts
@@ -2074,6 +2588,373 @@ mod tests {
         assert_eq!(
             checked(spec, &state, None, false, &WindowView::default()),
             Some(false)
+        );
+    }
+
+    fn single(id: &str, args: Option<serde_json::Value>, view: &ViewState) -> Action {
+        let settings = Settings::default();
+        let ctx = with(&settings, Some(view));
+        let call = match args {
+            Some(args) => Invocation::with(id, args),
+            None => Invocation::new(id),
+        };
+        let generator = if id.starts_with("panel.gang.") {
+            GenKind::Gang
+        } else {
+            GenKind::Signature
+        };
+        let facts = Facts {
+            selection: Selection::of(view),
+            generator: Some(generator),
+            saved: true,
+            ..everything()
+        };
+        let mut actions = run(&call, &ctx, &facts).unwrap_or_else(|e| panic!("{id}: {e:?}"));
+        assert_eq!(actions.len(), 1, "{id}: {actions:?}");
+        actions.remove(0)
+    }
+
+    const PAGE: PageId = PageId(uuid::Uuid::from_u128(11));
+    const SOURCE: SourceId = SourceId(uuid::Uuid::from_u128(12));
+
+    fn selecting(item: SelectionItem) -> ViewState {
+        ViewState {
+            selection: vec![item],
+            ..view()
+        }
+    }
+
+    #[test]
+    fn the_commands_that_need_the_shell_give_their_effect() {
+        use crate::panels::inspector::model::Tab;
+        let pages = selecting(SelectionItem::Page { id: PAGE });
+        let part = PartId::from(uuid::Uuid::from_u128(13));
+        let format = AssetId::new("builtin.sheet.sra3").expect("an id");
+        let sheet = view();
+        let table = [
+            (
+                "file.add_sources",
+                None,
+                Effect::AddSources {
+                    pages: vec![PAGE],
+                    behind: false,
+                },
+            ),
+            (
+                "pages.add",
+                None,
+                Effect::AddSources {
+                    pages: vec![PAGE],
+                    behind: true,
+                },
+            ),
+            ("file.check_links", None, Effect::CheckSources(DocId(7))),
+            (
+                "pages.insert_blank",
+                None,
+                Effect::Pages {
+                    op: PagesOp::InsertBlank,
+                    pages: vec![PAGE],
+                },
+            ),
+            (
+                "pages.duplicate",
+                None,
+                Effect::Pages {
+                    op: PagesOp::Duplicate,
+                    pages: vec![PAGE],
+                },
+            ),
+            (
+                "pages.reverse",
+                None,
+                Effect::Pages {
+                    op: PagesOp::Reverse,
+                    pages: vec![PAGE],
+                },
+            ),
+            (
+                "pages.assign_part",
+                Some(serde_json::json!({ "part": part })),
+                Effect::Pages {
+                    op: PagesOp::Assign(part),
+                    pages: vec![PAGE],
+                },
+            ),
+            (
+                "pages.edit_boxes",
+                None,
+                Effect::Inspector {
+                    tab: Tab::Page,
+                    section: "boxes",
+                },
+            ),
+            (
+                "sheet.press_paper",
+                None,
+                Effect::Inspector {
+                    tab: Tab::Sheet,
+                    section: "press",
+                },
+            ),
+            (
+                "sheet.plate",
+                None,
+                Effect::Inspector {
+                    tab: Tab::Sheet,
+                    section: "press",
+                },
+            ),
+            (
+                "sheet.signature_plan",
+                None,
+                Effect::Panel(PanelId::SignaturePlan),
+            ),
+            ("sheet.creep", None, Effect::Panel(PanelId::Creep)),
+            (
+                "automation.hotfolders",
+                None,
+                Effect::Panel(PanelId::Hotfolders),
+            ),
+            ("job.suggest", None, Effect::Panel(PanelId::Suggestions)),
+            ("job.add_part.cover", None, Effect::AddPart(PartKind::Cover)),
+            ("job.add_part.body", None, Effect::AddPart(PartKind::Body)),
+            (
+                "job.add_part.insert",
+                None,
+                Effect::AddPart(PartKind::Insert),
+            ),
+            (
+                "job.add_part.jacket",
+                None,
+                Effect::AddPart(PartKind::Jacket),
+            ),
+            ("job.add_part.flat", None, Effect::AddPart(PartKind::Flat)),
+            (
+                "file.export_data.xjdf_zip",
+                None,
+                Effect::ExportData(DataExport::XjdfZip),
+            ),
+            (
+                "file.export_data.cut_plan",
+                None,
+                Effect::ExportData(DataExport::CutPlan),
+            ),
+            (
+                "file.export_data.report_html",
+                None,
+                Effect::ExportData(DataExport::ReportHtml),
+            ),
+            (
+                "pages.assign_part.new",
+                None,
+                Effect::Pages {
+                    op: PagesOp::AssignNew,
+                    pages: vec![PAGE],
+                },
+            ),
+            (
+                "pages.rotate.cw",
+                None,
+                Effect::Pages {
+                    op: PagesOp::Rotate(1),
+                    pages: vec![PAGE],
+                },
+            ),
+            (
+                "pages.rotate.r180",
+                None,
+                Effect::Pages {
+                    op: PagesOp::Rotate(2),
+                    pages: vec![PAGE],
+                },
+            ),
+            (
+                "pages.rotate.ccw",
+                None,
+                Effect::Pages {
+                    op: PagesOp::Rotate(3),
+                    pages: vec![PAGE],
+                },
+            ),
+            (
+                "sheet.orientation",
+                None,
+                Effect::Sheet(SheetOp::Orientation),
+            ),
+            (
+                "sheet.format",
+                Some(serde_json::json!({ "format": "builtin.sheet.sra3" })),
+                Effect::Sheet(SheetOp::Format(format)),
+            ),
+            (
+                "sheet.format.from_layout",
+                None,
+                Effect::Sheet(SheetOp::FromLayout),
+            ),
+            (
+                "file.export_proof.reader",
+                None,
+                Effect::ExportProof(Proof::Reader),
+            ),
+            (
+                "file.export_proof.scheme",
+                None,
+                Effect::ExportProof(Proof::Scheme),
+            ),
+            (
+                "file.export_proof.dummy",
+                None,
+                Effect::ExportProof(Proof::Dummy),
+            ),
+            (
+                "file.export_data.report",
+                None,
+                Effect::ExportData(DataExport::Report),
+            ),
+            (
+                "file.export_data.jdf",
+                None,
+                Effect::ExportData(DataExport::Jdf),
+            ),
+            (
+                "file.export_data.xjdf",
+                None,
+                Effect::ExportData(DataExport::Xjdf),
+            ),
+            (
+                "file.export_data.ppf",
+                None,
+                Effect::ExportData(DataExport::Ppf),
+            ),
+            (
+                "file.export_data.cut_dxf",
+                None,
+                Effect::ExportData(DataExport::CutDxf),
+            ),
+            (
+                "file.export_data.cut_svg",
+                None,
+                Effect::ExportData(DataExport::CutSvg),
+            ),
+            (
+                "file.export_data.cut_csv",
+                None,
+                Effect::ExportData(DataExport::CutCsv),
+            ),
+            ("automation.copy_cli", None, Effect::CopyCli(DocId(7))),
+            ("automation.export_job_schema", None, Effect::ExportSchema),
+            ("panel.gang.add_item", None, Effect::Gang(GangOp::AddItem)),
+            (
+                "panel.gang.add_product",
+                None,
+                Effect::Gang(GangOp::AddProduct),
+            ),
+            (
+                "panel.cut_plan.show_in_canvas",
+                None,
+                Effect::CutPlan(CutPlanOp::ShowInCanvas),
+            ),
+            (
+                "panel.output.apply_profile",
+                None,
+                Effect::Output(OutputOp::ApplyProfile),
+            ),
+            (
+                "panel.output.save_profile",
+                None,
+                Effect::Output(OutputOp::SaveProfile),
+            ),
+            (
+                "panel.output.update_profile",
+                None,
+                Effect::Output(OutputOp::UpdateProfile),
+            ),
+            (
+                "panel.output.choose_dir",
+                None,
+                Effect::Output(OutputOp::ChooseDir),
+            ),
+            (
+                "panel.output.reveal",
+                None,
+                Effect::Output(OutputOp::Reveal),
+            ),
+        ];
+        for (id, args, effect) in table {
+            // Commands that work on pages are judged with a page selected.
+            let shown = if id.starts_with("pages.") || id.starts_with("file.add") {
+                &pages
+            } else {
+                &sheet
+            };
+            assert_eq!(single(id, args, shown), Action::Effect(effect), "{id}");
+        }
+        let source = selecting(SelectionItem::Source { id: SOURCE });
+        assert_eq!(
+            single("file.replace_source", None, &source),
+            Action::Effect(Effect::ReplaceSource(SOURCE))
+        );
+    }
+
+    #[test]
+    fn the_commands_that_need_nothing_but_the_view_send_their_request() {
+        let request = |id: &str, view: &ViewState| match single(id, None, view) {
+            Action::Request(request) => *request,
+            other => panic!("{id}: {other:?}"),
+        };
+        let dispatched = |command| Request::Dispatch {
+            doc: DocId(7),
+            command,
+            if_revision: None,
+        };
+        let pages = selecting(SelectionItem::Page { id: PAGE });
+        assert_eq!(
+            request("pages.delete", &pages),
+            dispatched(Command::RemovePages { ids: vec![PAGE] })
+        );
+        for (id, style) in [
+            ("sheet.work_style.simplex", "simplex"),
+            ("sheet.work_style.work_and_back", "work_and_back"),
+            ("sheet.work_style.work_and_turn", "work_and_turn"),
+            ("sheet.work_style.work_and_tumble", "work_and_tumble"),
+            ("sheet.work_style.perfecting", "perfecting"),
+            ("sheet.work_style.work_and_twist", "work_and_twist"),
+        ] {
+            assert_eq!(
+                request(id, &view()),
+                dispatched(Command::SetProperty {
+                    path: PropertyPath {
+                        target: EntityPath::Layout { id: LAYOUT },
+                        pointer: "/sheet/work_style".to_owned(),
+                    },
+                    value: style.into(),
+                }),
+                "{id}"
+            );
+        }
+        assert_eq!(
+            request("sheet.reset_overrides", &view()),
+            dispatched(Command::ClearSlotOverrides {
+                layout: LAYOUT,
+                slots: None,
+            })
+        );
+        let key = SlotKey {
+            side: Side::Front,
+            index: 3,
+        };
+        let slot = selecting(SelectionItem::Slot {
+            layout: LAYOUT,
+            sheet: 0,
+            slot: key,
+        });
+        assert_eq!(
+            request("sheet.reset_overrides", &slot),
+            dispatched(Command::ClearSlotOverrides {
+                layout: LAYOUT,
+                slots: Some(vec![key]),
+            })
         );
     }
 }

@@ -441,6 +441,7 @@ fn added(
         files,
         part,
         at,
+        after: None,
         passwords: std::collections::BTreeMap::default(),
         remember: Remember::Session,
     }

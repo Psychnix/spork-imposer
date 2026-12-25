@@ -245,7 +245,11 @@ fn lines(f: &Frame<'_>, ctx: &Context<'_>, target: Target, window: &WindowView) 
     let checked = |spec: &CommandSpec| {
         dispatch::checked(spec, commands.state, Some(f.env.doc), false, window)
     };
-    let source = ListSource::new(&commands.state.settings, texts);
+    let source = ListSource {
+        state: Some(commands.state),
+        doc: Some(f.env.doc),
+        ..ListSource::new(&commands.state.settings, texts)
+    };
     let lists = |spec: &CommandSpec| source.items(spec.id);
     let view = MenuView {
         texts,
