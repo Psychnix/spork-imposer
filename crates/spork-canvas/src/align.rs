@@ -4,7 +4,7 @@
 //! 6.1). The geometry is that of the trimmed sizes as the sheet shows them: with the override of
 //! the slot applied, and the bounding box of a freely turned one. Only the definitions move.
 
-use spork_geom::{Point, Rect, Rotation, Side, Unit};
+use spork_geom::{Point, Rect, Rotation, Side, Size, Unit};
 use spork_model::layout::{SlotDef, SlotKey, SlotOverride};
 
 use crate::gesture::{length_rect, pt_rect, shown_def};
@@ -87,7 +87,9 @@ fn footprint(def: &SlotDef, over: Option<&SlotOverride>, unit: Unit) -> Rect {
 /// Where the definitions have their origin on the sheet: the engine lays a free montage out
 /// shifted by it (by the margins when the sheet is sized by the layout). Taken from the first of
 /// `placed`, the slots of the front with their trimmed sizes on the sheet, that has a definition:
-/// there less what the definition shows with its override. `None` when none has one.
+/// the centre there less the centre of what the definition shows with its override. Centres,
+/// because the sheet gives a freely turned slot the bounding box of its turned trim, which has
+/// the same centre. `None` when none has a definition.
 #[must_use]
 pub fn origin(
     defs: &[SlotDef],
@@ -102,10 +104,16 @@ pub fn origin(
             index,
         };
         let over = overrides.iter().find(|o| o.slot == key);
-        // Not the footprint: a freely turned slot is placed with the trim before its turn.
         let shown = pt_rect(shown_def(def, over, unit).trim_rect);
-        Some(Point::new(on_sheet.x0 - shown.x0, on_sheet.y0 - shown.y0))
+        let (there, here) = (on_sheet.center(), shown.center());
+        Some(Point::new(there.x - here.x, there.y - here.y))
     })
+}
+
+/// The trimmed size a definition shows with its override, before a free turn.
+#[must_use]
+pub fn shown_size(def: &SlotDef, over: Option<&SlotOverride>) -> Size<f64> {
+    pt_rect(shown_def(def, over, Unit::Pt).trim_rect).size()
 }
 
 /// The shift of each box, in the order of `rects`.
@@ -384,6 +392,17 @@ mod tests {
         let found = origin(&defs, &turned, &placed, Unit::Pt).expect("an origin");
         assert!((found.x - 30.0).abs() < 1e-6 && (found.y - 40.0).abs() < 1e-6);
         assert_eq!(origin(&defs, &turned, &placed[..1], Unit::Pt), None);
+    }
+
+    #[test]
+    fn a_free_turn_does_not_shift_the_origin() {
+        let defs = [def(10.0, 10.0, 40.0, 20.0, Rotation::Free(90.0))];
+        // On fixed paper the sheet shows the box of the turned trim about the same centre.
+        let found = origin(&defs, &[], &[(0, r(20.0, 0.0, 20.0, 40.0))], Unit::Pt);
+        assert_eq!(found, Some(Point::new(0.0, 0.0)));
+        // With margins of 30 and 40 it is shifted by them.
+        let found = origin(&defs, &[], &[(0, r(50.0, 40.0, 20.0, 40.0))], Unit::Pt);
+        assert_eq!(found, Some(Point::new(30.0, 40.0)));
     }
 
     #[test]

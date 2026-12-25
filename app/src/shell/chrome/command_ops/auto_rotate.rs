@@ -9,11 +9,13 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
+use spork_canvas::align;
 use spork_engine::page::PageFrame;
-use spork_geom::{Quadrant, Size};
+use spork_geom::{Quadrant, Side, Size};
 use spork_model::analysis::SourceMeta;
-use spork_model::imposed::{ImposedSheet, Placement};
+use spork_model::imposed::{ImposedSheet, PathSeg, Placement};
 use spork_model::job::{Job, PageAdjust, PageKind};
+use spork_model::layout::Generator;
 use spork_model::{EntityPath, LayoutId, PageId, PropertyPath, SourceId};
 use spork_session::{Command, DocId, PagePlace, Request, Response, Slice, SliceData};
 
@@ -150,12 +152,62 @@ fn page_size(gather: &Gather, kind: &PageKind, adjust: &PageAdjust) -> Option<Si
     }
 }
 
-/// The slot as the page lies in it: with the head to a side its width is its height.
-fn slot_size(placement: &Placement) -> Size<f64> {
-    placement
-        .head
-        .inverse()
-        .rotate_size(placement.trim_rect.size())
+/// Within this of zero the cosine of twice the angle leaves the sides of a turned slot unknown:
+/// close to 45° its bounding box is a square whatever its shape.
+const NEAR_DIAGONAL: f64 = 0.1;
+
+/// The trimmed slot as the page lies in it: with the head to a side its width is its height.
+/// A freely turned slot is taken before its turn. `None` when that cannot be told.
+fn slot_size(gather: &Gather, place: &PagePlace, placement: &Placement) -> Option<Size<f64>> {
+    let size = unturned_size(gather, place, placement)?;
+    Some(placement.head.inverse().rotate_size(size))
+}
+
+/// The cosine and sine, without sign, of the free turn of a placement: the first edge of its
+/// clip is the lower edge of a rectangle, turned with the slot. `None` for a slot that is not
+/// freely turned, whose clip lies along the sheet.
+fn free_angle(placement: &Placement) -> Option<(f64, f64)> {
+    let [PathSeg::MoveTo { to: from }, PathSeg::LineTo { to }, ..] = placement.clip.0.as_slice()
+    else {
+        return None;
+    };
+    let (x, y) = (to.x - from.x, to.y - from.y);
+    let length = x.hypot(y);
+    (y.abs() > SQUARE).then(|| (x.abs() / length, y.abs() / length))
+}
+
+/// The sides of the slot before a free turn. The sheet gives a freely turned slot the bounding
+/// box of the turned trim: the definition of a free montage says the sides themselves, else
+/// they follow from the box and the angle.
+fn unturned_size(gather: &Gather, place: &PagePlace, placement: &Placement) -> Option<Size<f64>> {
+    let on_sheet = placement.trim_rect.size();
+    let Some((cos, sin)) = free_angle(placement) else {
+        return Some(on_sheet);
+    };
+    if let Some(size) = defined_size(&gather.job, place) {
+        return Some(size);
+    }
+    let twice = cos * cos - sin * sin;
+    (twice.abs() >= NEAR_DIAGONAL).then(|| {
+        Size::new(
+            (on_sheet.w * cos - on_sheet.h * sin) / twice,
+            (on_sheet.h * cos - on_sheet.w * sin) / twice,
+        )
+    })
+}
+
+/// The size a free montage defines for a slot of the front.
+fn defined_size(job: &Job, place: &PagePlace) -> Option<Size<f64>> {
+    let layout = job.layouts.iter().find(|l| l.id == place.layout)?;
+    let Generator::Manual { slots } = &layout.generator else {
+        return None;
+    };
+    if place.slot.side != Side::Front {
+        return None;
+    }
+    let def = slots.get(usize::try_from(place.slot.index).ok()?)?;
+    let over = layout.overrides.iter().find(|o| o.slot == place.slot);
+    Some(align::shown_size(def, over))
 }
 
 fn placement<'a>(gather: &'a Gather, place: &PagePlace) -> Option<&'a Placement> {
@@ -173,7 +225,7 @@ fn commands(gather: &Gather) -> Vec<Command> {
         .filter_map(|(id, place)| {
             let page = gather.job.pages.iter().find(|p| p.id == *id)?;
             let size = page_size(gather, &page.kind, &page.adjust)?;
-            let slot = slot_size(placement(gather, place)?);
+            let slot = slot_size(gather, place, placement(gather, place)?)?;
             let differ = matches!(
                 (landscape(size), landscape(slot)),
                 (Some(a), Some(b)) if a != b
@@ -191,4 +243,115 @@ fn commands(gather: &Gather) -> Vec<Command> {
             })
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use spork_geom::{Point, Rect, Transform};
+    use spork_model::imposed::Path;
+    use spork_model::layout::{SlotDef, SlotKey};
+    use spork_model::{JobId, SlotId};
+    use spork_session::defaults::{LayoutDefaults, LayoutKind, layout};
+
+    use super::*;
+
+    /// A slot of `w` by `h` turned freely as the sheet shows it.
+    fn turned(w: f64, h: f64, degrees: f64) -> Placement {
+        let trim = Rect::new(100.0, 100.0, 100.0 + w, 100.0 + h);
+        let c = trim.center();
+        let about = Transform::translate(-c.x, -c.y)
+            .then(Transform::rotate_cw(degrees))
+            .then(Transform::translate(c.x, c.y));
+        Placement {
+            slot: SlotKey {
+                side: Side::Front,
+                index: 0,
+            },
+            logical_page: None,
+            source: None,
+            folio: None,
+            trim_rect: about.apply_rect(trim),
+            clip: Path::rect(trim).transformed(about),
+            ctm: about,
+            generated_bleed: None,
+            creep_shift: Point::new(0.0, 0.0),
+            is_override: true,
+            head: Quadrant::R0,
+            spine: None,
+        }
+    }
+
+    fn gather(job: Job) -> Gather {
+        Gather {
+            doc: DocId(1),
+            job,
+            revision: 1,
+            places: Vec::new(),
+            wanted: VecDeque::new(),
+            sheets: BTreeMap::new(),
+            sources: BTreeMap::new(),
+        }
+    }
+
+    fn size_of(job: Job, placement: &Placement) -> Option<(f64, f64)> {
+        let layout = job.layouts.iter().next().map(|l| l.id);
+        let place = PagePlace {
+            layout: layout.unwrap_or(LayoutId(uuid::Uuid::from_u128(0))),
+            sheet: 0,
+            slot: placement.slot,
+        };
+        slot_size(&gather(job), &place, placement)
+            .map(|s| ((s.w * 100.0).round() / 100.0, (s.h * 100.0).round() / 100.0))
+    }
+
+    fn empty() -> Job {
+        Job::new(JobId(uuid::Uuid::from_u128(1)))
+    }
+
+    #[test]
+    fn a_freely_turned_slot_has_the_sides_it_had_before_the_turn() {
+        for degrees in [0.0, 90.0, 180.0, -90.0, 30.0, 120.0] {
+            assert_eq!(
+                size_of(empty(), &turned(40.0, 20.0, degrees)),
+                Some((40.0, 20.0)),
+                "{degrees}"
+            );
+        }
+        // Close to the diagonal the box does not tell the sides.
+        assert_eq!(size_of(empty(), &turned(40.0, 20.0, 45.0)), None);
+        assert_eq!(size_of(empty(), &turned(40.0, 20.0, 44.0)), None);
+    }
+
+    #[test]
+    fn the_definition_of_a_free_montage_tells_the_sides_at_any_angle() {
+        let mut job = empty();
+        let mut layout = layout(&LayoutDefaults {
+            kind: LayoutKind::Manual,
+            id: LayoutId(uuid::Uuid::from_u128(2)),
+            part: None,
+            job: &job,
+            press: None,
+            paper: None,
+            trim: None,
+            base_name: "Manual",
+        });
+        layout.generator = Generator::Manual {
+            slots: vec![SlotDef {
+                id: SlotId::from(uuid::Uuid::from_u128(3)),
+                trim_rect: spork_model::common::LengthRect {
+                    x0: spork_geom::Length::ZERO,
+                    y0: spork_geom::Length::ZERO,
+                    x1: spork_geom::Length::pt(40.0),
+                    y1: spork_geom::Length::pt(20.0),
+                },
+                rotation: spork_geom::Rotation::Free(45.0),
+                bleed: Default::default(),
+                content: Default::default(),
+                crop_marks: Default::default(),
+                label: None,
+            }],
+        };
+        job.layouts.push_back(layout);
+        assert_eq!(size_of(job, &turned(40.0, 20.0, 45.0)), Some((40.0, 20.0)));
+    }
 }

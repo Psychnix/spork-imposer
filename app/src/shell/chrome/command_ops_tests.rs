@@ -1488,3 +1488,54 @@ fn aligning_to_the_paper_and_the_printable_area_allows_for_the_margins() {
         }
     }
 }
+
+/// Every slot of the recorded sheets as a slot of `w` by `h` turned freely by 90°.
+fn turn_slots_freely(rec: &mut Recording, w: f64, h: f64) {
+    for exchange in &mut rec.exchanges {
+        let Ok(Response::Slice {
+            data: SliceData::Sheet { sheet, .. },
+            ..
+        }) = &mut exchange.result
+        else {
+            continue;
+        };
+        let back = sheet.back.iter_mut();
+        for surface in std::iter::once(&mut sheet.front).chain(back) {
+            for p in &mut surface.placements {
+                let c = p.trim_rect.center();
+                let trim = spork_geom::Rect::new(
+                    c.x - w / 2.0,
+                    c.y - h / 2.0,
+                    c.x + w / 2.0,
+                    c.y + h / 2.0,
+                );
+                let about = spork_geom::Transform::translate(-c.x, -c.y)
+                    .then(spork_geom::Transform::rotate_cw(90.0))
+                    .then(spork_geom::Transform::translate(c.x, c.y));
+                p.trim_rect = about.apply_rect(trim);
+                p.clip = spork_model::imposed::Path::rect(trim).transformed(about);
+                p.head = spork_geom::Quadrant::R0;
+            }
+        }
+    }
+}
+
+#[test]
+fn auto_rotation_takes_a_freely_turned_slot_before_its_turn() {
+    // An upright A5 page: in a slot of its shape nothing changes, across it goes right.
+    for (w, h, expected) in [
+        (419.53, 595.28, Vec::new()),
+        (595.28, 419.53, vec![(page(PAGE_0), json!(90))]),
+    ] {
+        let mut rec = recording_with_layout("booklet-saddle-16");
+        turn_slots_freely(&mut rec, w, h);
+        record_places(&mut rec, &[PAGE_0]);
+        record_analysis(&mut rec);
+        let (mut shell, probe) = rig_on(rec, Lang::En, Settings::default());
+        shell.run_steps(8);
+        select_pages(&mut shell, &probe, &[PAGE_0]);
+        run(&mut shell, "pages.rotate.auto", None);
+        let turned: Vec<(PageId, Value)> = commands(&probe).iter().map(rotation).collect();
+        assert_eq!(turned, expected, "{w} by {h}");
+    }
+}
