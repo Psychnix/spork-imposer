@@ -177,6 +177,7 @@ fn a_blank_page_goes_behind_the_selected_one() {
     let (mut h, probe) = booklet();
     select_pages(&mut h, &probe, &[PAGE_1]);
     run(&mut h, "pages.insert_blank", None);
+    assert_eq!(begun(&probe), ["history-add-pages"]);
     let sent = commands(&probe);
     let [
         Command::AddPages {
@@ -184,12 +185,17 @@ fn a_blank_page_goes_behind_the_selected_one() {
             part: to,
             at,
         },
+        Command::MovePages {
+            pages: moved,
+            to: place,
+        },
     ] = sent.as_slice()
     else {
         panic!("{sent:?}");
     };
     assert_eq!(pages[0].kind, PageKind::Blank);
     assert_eq!((*to, *at), (Some(part()), Some(2)));
+    assert_eq!((moved.as_slice(), *place), (&[pages[0].id][..], 2));
 }
 
 #[test]
@@ -625,10 +631,11 @@ fn new_pages_go_behind_the_page_that_stands_last_in_the_part() {
     select_pages(&mut h, &probe, &[PAGE_0, PAGE_1]);
     run(&mut h, "pages.insert_blank", None);
     let sent = commands(&probe);
-    let [Command::AddPages { at, .. }] = sent.as_slice() else {
+    let [Command::AddPages { at, .. }, Command::MovePages { to, .. }] = sent.as_slice() else {
         panic!("{sent:?}");
     };
-    assert_eq!(*at, Some(16));
+    // Behind page 0, which is last in the part and first in the pool.
+    assert_eq!((*at, *to), (Some(16), 1));
 }
 
 #[test]
@@ -996,4 +1003,80 @@ fn slots_of_another_layout_do_not_clear_all_overrides_of_the_shown_one() {
             slots: Some(vec![key])
         }]
     );
+}
+
+/// A page of no part: the blank page and the copy land right behind it in the pool.
+#[test]
+fn behind_a_page_of_no_part_means_behind_it_in_the_pool() {
+    let (revision, mut job) = job_of(&recording("booklet-saddle-16"));
+    let mut product = job.products.iter().next().expect("a product").clone();
+    product.parts[0].pages = product.parts[0]
+        .pages
+        .iter()
+        .copied()
+        .filter(|p| *p != page(PAGE_1))
+        .collect();
+    job.products = std::iter::once(product).collect();
+    for command in ["pages.insert_blank", "pages.duplicate"] {
+        let (mut h, probe) = booklet();
+        probe.answer_job_with(revision, job.clone());
+        select_pages(&mut h, &probe, &[PAGE_1]);
+        run(&mut h, command, None);
+        let mut after = job.clone();
+        for sent in commands(&probe) {
+            sent.apply(&mut after).expect("applies");
+        }
+        let pool: Vec<PageId> = after.pages.iter().map(|p| p.id).collect();
+        let at = pool.iter().position(|p| *p == page(PAGE_1)).expect("there");
+        assert_eq!(pool.len(), 17, "{command}");
+        assert!(
+            job.pages.iter().all(|p| p.id != pool[at + 1]),
+            "{command}: the new page is not behind the selected one"
+        );
+        assert_eq!(after.products, job.products, "{command}: in no part");
+    }
+}
+
+/// Commands that change the job are not to be had for a read-only one.
+#[test]
+fn the_wired_commands_that_change_the_job_need_a_writable_one() {
+    let changing = dispatch_ids([
+        "file.add_sources",
+        "file.replace_source",
+        "pages.add",
+        "pages.insert_blank",
+        "pages.duplicate",
+        "pages.delete",
+        "pages.reverse",
+        "pages.assign_part",
+        "pages.assign_part.new",
+        "pages.rotate.cw",
+        "pages.rotate.ccw",
+        "pages.rotate.r180",
+        "sheet.reset_overrides",
+        "sheet.format",
+        "sheet.orientation",
+        "sheet.format.from_layout",
+        "sheet.work_style.simplex",
+        "job.add_part.cover",
+        "job.add_part.body",
+        "panel.gang.add_item",
+        "panel.gang.add_product",
+        "panel.output.apply_profile",
+        "panel.output.save_profile",
+        "panel.output.update_profile",
+    ]);
+    for spec in changing {
+        assert!(
+            spec.edits || spec.when.contains(&Condition::Writable),
+            "{} runs on a read-only job",
+            spec.id
+        );
+    }
+}
+
+fn dispatch_ids<const N: usize>(ids: [&str; N]) -> Vec<&'static CommandSpec> {
+    ids.iter()
+        .map(|id| registry::get(id).expect("a command"))
+        .collect()
 }

@@ -273,6 +273,37 @@ fn new_part_requests(
     ))
 }
 
+/// The moves that reverse the selected pages of no part among the places they hold in the pool
+/// (their only order); the other pages stay where they are.
+fn reverse_loose(job: &Job, selected: &[PageId]) -> Vec<Command> {
+    let mut pool: Vec<PageId> = job.pages.iter().map(|p| p.id).collect();
+    let places: Vec<usize> = (0..pool.len())
+        .filter(|&i| selected.contains(&pool[i]) && part_holding(job, pool[i]).is_none())
+        .collect();
+    let (Some(&first), Some(&last)) = (places.first(), places.last()) else {
+        return Vec::new();
+    };
+    let mut wanted = pool.clone();
+    for (&at, &from) in places.iter().zip(places.iter().rev()) {
+        wanted[at] = pool[from];
+    }
+    // One page after the other to its place, from the front: `move_pages` takes single pages.
+    let mut moves = Vec::new();
+    for at in first..=last {
+        if pool[at] == wanted[at] {
+            continue;
+        }
+        let page = wanted[at];
+        pool.retain(|p| *p != page);
+        pool.insert(at, page);
+        moves.push(Command::MovePages {
+            pages: vec![page],
+            to: u32::try_from(at).unwrap_or(u32::MAX),
+        });
+    }
+    moves
+}
+
 /// The requests of a command of `pages.*` on the job at `revision`.
 fn pages_requests(
     doc: DocId,
@@ -300,12 +331,30 @@ fn pages_requests(
                 label: None,
                 adjust: Default::default(),
             };
-            let command = Command::AddPages {
+            let id = page.id;
+            let add = Command::AddPages {
                 pages: vec![page],
                 part,
                 at,
             };
-            vec![dispatch(doc, command, Some(revision))]
+            // `add_pages` puts `at` into the part only; the pool, which the pages panel shows
+            // without grouping and which is all a page of no part has, gets its new page at
+            // the end. So it moves behind the selected one, as a copy does.
+            let behind = last.and_then(|last| {
+                let at = job.pages.iter().position(|p| p.id == last)?;
+                (at + 1 < job.pages.len()).then(|| u32::try_from(at + 1).unwrap_or(u32::MAX))
+            });
+            match behind {
+                Some(to) => {
+                    let to = Command::MovePages {
+                        pages: vec![id],
+                        to,
+                    };
+                    let label = Label::new("history-add-pages").arg("count", 1);
+                    step(doc, label, vec![add, to], revision)
+                }
+                None => vec![dispatch(doc, add, Some(revision))],
+            }
         }
         PagesOp::Duplicate => {
             // The pool and the parts as they will be, so that each copy lands behind its
@@ -354,7 +403,7 @@ fn pages_requests(
         }
         PagesOp::Reverse => {
             let active = chosen.part(job);
-            let commands: Vec<Command> = job
+            let mut commands: Vec<Command> = job
                 .products
                 .iter()
                 .flat_map(|p| p.parts.iter())
@@ -384,6 +433,7 @@ fn pages_requests(
                     })
                 })
                 .collect();
+            commands.extend(reverse_loose(job, selected));
             if commands.is_empty() {
                 return Vec::new();
             }
@@ -1031,6 +1081,41 @@ mod tests {
             cli_line("/x.spork", "/", false),
             r#"spork impose "/x.spork" -o "/""#
         );
+    }
+
+    /// A job without products: every page is one of no part.
+    fn loose(pages: u128) -> Job {
+        let mut job = Job::new(JobId(uuid::Uuid::from_u128(1)));
+        for n in 0..pages {
+            job.pages.push_back(LogicalPage {
+                id: PageId(uuid::Uuid::from_u128(n)),
+                kind: PageKind::Blank,
+                label: None,
+                adjust: Default::default(),
+            });
+        }
+        job
+    }
+
+    #[test]
+    fn pages_of_no_part_are_reversed_in_their_places_of_the_pool() {
+        for (selected, expected) in [
+            (vec![0, 2, 4], vec![4, 1, 2, 3, 0]),
+            (vec![1, 4], vec![0, 4, 2, 3, 1]),
+            (vec![0, 1, 2, 3, 4], vec![4, 3, 2, 1, 0]),
+            (vec![3], vec![0, 1, 2, 3, 4]),
+        ] {
+            let mut job = loose(5);
+            let ids: Vec<PageId> = selected
+                .iter()
+                .map(|&n| PageId(uuid::Uuid::from_u128(n)))
+                .collect();
+            for command in reverse_loose(&job.clone(), &ids) {
+                command.apply(&mut job).expect("applies");
+            }
+            let order: Vec<u128> = job.pages.iter().map(|p| p.id.0.as_u128()).collect();
+            assert_eq!(order, expected, "{selected:?}");
+        }
     }
 
     #[test]
