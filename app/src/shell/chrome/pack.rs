@@ -330,10 +330,11 @@ impl Shell {
                 Answer::Listed(Ok(_)) => self.next_preset(false),
             }
         }
-        let state = self.connection.state();
-        self.packs
-            .presets
-            .retain(|doc, _| state.documents.iter().any(|d| d.doc == *doc));
+        // Only a closing told by the session drops the presets: a document can be open before the
+        // list of documents has caught up with it.
+        for doc in std::mem::take(&mut self.connection.state_mut().closed) {
+            self.packs.presets.remove(&doc);
+        }
     }
 }
 

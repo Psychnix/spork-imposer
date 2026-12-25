@@ -547,8 +547,8 @@ pub(crate) fn write(
     ];
     all.append(&mut entries);
 
-    let part = part_of(target);
-    let result = write_zip(&part, all, &mut step, cancel).and_then(|()| {
+    let (part, out) = fresh_part(target).map_err(|e| failed(&io_at(target)(e)))?;
+    let result = write_zip(&part, out, all, &mut step, cancel).and_then(|()| {
         if cancel.is_cancelled() {
             return Err(cancelled());
         }
@@ -560,15 +560,40 @@ pub(crate) fn write(
     result
 }
 
+/// A temporary file next to `target` that this writer alone owns: `<target>.part`, or
+/// `<target>.2.part` … when another task writes the same target at the same time.
+fn fresh_part(target: &Path) -> io::Result<(PathBuf, File)> {
+    let mut n = 1_u32;
+    loop {
+        let part = if n == 1 {
+            part_of(target)
+        } else {
+            let mut name = target.as_os_str().to_owned();
+            name.push(format!(".{n}.part"));
+            PathBuf::from(name)
+        };
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&part)
+        {
+            Ok(file) => return Ok((part, file)),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && n < 1000 => n += 1,
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 fn write_zip(
     part: &Path,
+    out: File,
     entries: Vec<(String, Body)>,
     step: &mut dyn FnMut(u64),
     cancel: &Cancel,
 ) -> Result<(), RpcError> {
     let io = |e| failed(&io_at(part)(e));
     let zip_io = |e: zip::result::ZipError| io(io::Error::other(e));
-    let mut zip = ZipWriter::new(File::create(part).map_err(io)?);
+    let mut zip = ZipWriter::new(out);
     for (name, body) in entries {
         match body {
             Body::Json(bytes) => {

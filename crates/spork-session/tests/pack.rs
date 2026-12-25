@@ -208,6 +208,22 @@ fn a_package_has_the_same_bytes_and_opens_to_the_same_sheets() {
         fs::read(&first).expect("read"),
         fs::read(&second).expect("read")
     );
+
+    // A task that writes the same file at the same time keeps its own temporary file.
+    let third = dir.path().join("third.sporkpack");
+    fs::write(part(&third), "another task").expect("written");
+    match pack(&mut a, doc, &third, false) {
+        TaskOutcome::Done { .. } => {}
+        other => panic!("not packed: {other:?}"),
+    }
+    assert_eq!(
+        fs::read(&third).expect("read"),
+        fs::read(&first).expect("read")
+    );
+    assert_eq!(
+        fs::read_to_string(part(&third)).expect("read"),
+        "another task"
+    );
     let paths: Vec<String> = manifest(&first)["files"]
         .as_array()
         .expect("files")
