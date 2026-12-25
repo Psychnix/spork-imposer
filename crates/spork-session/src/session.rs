@@ -268,6 +268,9 @@ impl Session {
             pid: std::process::id(),
             host: self.identity.host.clone(),
             app_version: env!("CARGO_PKG_VERSION").to_owned(),
+            disk_hash: document
+                .disk_hash()
+                .map(|hash| blake3::Hash::from(hash).to_hex().to_string()),
         };
         recovery::write(&dir, &entry, &text, &meta).map_err(|source| SessionError::Io {
             path: recovery::job_file(&dir, &entry),
@@ -337,7 +340,12 @@ impl Session {
         let issues = validate(&loaded.doc);
         let migrated_from = (loaded.from != spork_model::SCHEMA_VERSION).then_some(loaded.from);
         let limits = self.limits;
-        let doc = self.add(|id| Document::recovered(id, loaded.doc, file, limits));
+        let disk_hash = meta
+            .disk_hash
+            .as_deref()
+            .and_then(|hex| blake3::Hash::from_hex(hex).ok())
+            .map(|hash| *hash.as_bytes());
+        let doc = self.add(|id| Document::recovered(id, loaded.doc, file, disk_hash, limits));
         self.recovery_entries.insert(doc, entry.to_owned());
         let document = self.document(doc)?;
         Ok(Response::Opened {

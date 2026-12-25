@@ -9416,6 +9416,13 @@
           "description": "Version of the program that wrote it.",
           "type": "string"
         },
+        "disk_hash": {
+          "description": "BLAKE3 of the file as the document last read or wrote it, hex; `None` without a file.\nA restored document compares the file against it, so that saving over a file that was\nchanged since asks first (`changed-on-disk`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "entry": {
           "description": "Name of the entry.",
           "type": "string"

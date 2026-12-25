@@ -281,6 +281,39 @@ fn the_lock_the_writer_left_behind_is_taken_over() {
 }
 
 #[test]
+fn a_restored_job_asks_before_saving_over_a_file_changed_since() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let job = dir.path().join("job.spork");
+    let mut s = session(dir.path());
+    let doc = new_job(&mut s);
+    ask(
+        &mut s,
+        Request::SaveAs {
+            doc,
+            path: job.display().to_string(),
+        },
+    );
+    rename(&mut s, doc, "Changed");
+    let entry = write(&mut s, doc, 1000);
+    // As after a crash: the session ends without closing, its lock is taken over below.
+    drop(s);
+    // Someone else changes the file before the entry is restored.
+    let mut text = fs::read_to_string(&job).expect("the job");
+    text.push('\n');
+    fs::write(&job, text).expect("changed");
+
+    let mut s = session(dir.path());
+    let lock = dir.path().join(".job.spork.lock");
+    let _ = fs::remove_file(&lock);
+    let (doc, _) = opened(ask(&mut s, Request::OpenRecovery { entry }));
+    let refused = s
+        .handle(Request::Save { doc, force: false })
+        .expect_err("the file was changed since the entry was written");
+    assert_eq!(refused.code, "changed-on-disk");
+    ask(&mut s, Request::Save { doc, force: true });
+}
+
+#[test]
 fn what_cannot_be_read_or_has_no_folder_fails() {
     let dir = tempfile::tempdir().expect("a folder");
     let mut s = session(dir.path());

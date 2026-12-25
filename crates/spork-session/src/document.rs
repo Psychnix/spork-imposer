@@ -333,17 +333,24 @@ impl Document {
         id: DocId,
         job: Job,
         file: Option<(PathBuf, JobLock)>,
+        disk_hash: Option<[u8; 32]>,
         limits: HistoryLimits,
     ) -> Self {
         let pinned = job.overrides.clone();
         let mut document = Self::new(id, job, limits);
         document.pinned = pinned;
         document.file = file.map(|(path, lock)| FileState {
-            disk_hash: fs::read(&path).ok().map(|bytes| hash_bytes(&bytes)),
+            // The state the content was based on, else the file as it is now.
+            disk_hash: disk_hash.or_else(|| fs::read(&path).ok().map(|bytes| hash_bytes(&bytes))),
             path,
             lock: Some(lock),
         });
         document
+    }
+
+    /// BLAKE3 of the file as this document last read or wrote it.
+    pub(crate) fn disk_hash(&self) -> Option<[u8; 32]> {
+        self.file.as_ref().and_then(|file| file.disk_hash)
     }
 
     /// Number in the session.

@@ -33,6 +33,11 @@ pub struct RecoveryMeta {
     pub host: String,
     /// Version of the program that wrote it.
     pub app_version: String,
+    /// BLAKE3 of the file as the document last read or wrote it, hex; `None` without a file.
+    /// A restored document compares the file against it, so that saving over a file that was
+    /// changed since asks first (`changed-on-disk`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disk_hash: Option<String>,
 }
 
 /// One entry of `list_recovery`.
