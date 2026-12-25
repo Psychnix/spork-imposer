@@ -208,7 +208,21 @@ Fehler: `no-such-asset` (unbekannter Verweis), `read-only`, `changed-on-disk`, `
 | `open_after_export` (ab M10a, PD11) | Programmpfad der Anwendung, mit der die Oberfläche nach einem Export die Dateien öffnet; leer, nur Leerzeichen oder fehlend heißt aus (wird beim Schreiben als „fehlt“ gespeichert). Die Session hält nur den Wert, die Oberfläche startet das Programm | aus |
 | `favorite_assets` (ab M9) | Favoriten der Bibliothek als `[{ kind, id }]`, in der Reihenfolge des Markierens; die Bibliothek (`panels-core.md` 11) zeigt sie als eigene Gruppe | leer |
 | `canvas_colors` (ab M8) | Farben der Canvas-Einblendungen, Name → `#rrggbb` (`ui/canvas.md` 4); fehlende Namen haben die Vorgabe | leer |
+| `autosave_seconds` (ab M11a, `ui/files.md` A3) | Takt der Wiederherstellungsdateien in Sekunden; 0 = aus, sonst 15 bis 3600 (Werte dazwischen werden begrenzt) | 60 |
+| `cache_max_age_days` (ab M11a) | Frist der Caches in Tagen; 0 = ohne Frist. Beim Start löscht die Session Analysen im Analyse-Cache, die seit so vielen Tagen nicht gelesen wurden | 30 |
+| `team_libraries` (ab M11a, gelesen ab M11e) | Team-Ordner der Bibliothek als `[{ path, read_only }]`, in der Reihenfolge der Ebenen | leer |
+| `reload_changed_sources` (ab M11a, benutzt ab M11b) | geänderte Quellen ohne Rückfrage neu laden | aus |
+| `first_run_done` (ab M11a, benutzt ab M11d) | Erst-Start abgeschlossen | aus |
 Unbekannte Felder in `settings.json` bleiben beim Schreiben erhalten (neuere Version auf demselben Rechner). Ein Feld mit ungültigem Wert behält seinen Standard, ohne die anderen zu verwerfen. Geschrieben wird atomar. Ohne Konfigurationsordner (Tests) leben die Einstellungen nur im Speicher.
+
+## 10a. Wiederherstellung (ab M11a, `ui/files.md` A1, A2, 3.2–3.4)
+- **Ordner:** `Session::with_recovery_dir(dir)`. Ohne Ordner antworten die Anfragen dieses Abschnitts mit `io` („kein Wiederherstellungsordner“).
+- `write_recovery { doc, now }` → `recovery_written { entry }`. `entry` ist die Job-ID. Die Session schreibt `<dir>/<entry>.spork` (derselbe Inhalt wie beim Speichern, mit eingebetteten Presets; Pfade der Quellen relativ zur ursprünglichen Auftragsdatei, ohne Datei absolut) und `<dir>/<entry>.json` mit `{ job_id, name, path, revision, written, pid, host, app_version }` (`path` = ursprüngliche Datei oder `null`; `written` = `now` in Unix-Sekunden, von der App mitgegeben, damit Tests feste Werte haben; `pid` der Prozess der Session, `host` aus `Identity`). Beide atomar (temporäre Datei, dann umbenennen), erst `.spork`, dann `.json`. Dokument, Revision, `is_dirty` und Verlauf bleiben unverändert. Ein neuer Eintrag desselben Auftrags ersetzt den alten.
+- Nach erfolgreichem `save`, `save_as` und `close` löscht die Session den Eintrag des Dokuments.
+- `list_recovery` → `recovery { items: [{ entry, job_id, name, path, revision, written, pid, host, app_version }] }`, nach `written` absteigend. Einträge, deren `.json` fehlt oder nicht lesbar ist, fehlen in der Liste; ein `.spork` ohne `.json` wird übergangen.
+- `open_recovery { entry }` → wie `open` (`document_opened`), aber: Inhalt aus `<entry>.spork`; `path` des Dokuments ist der ursprüngliche Pfad aus dem Eintrag, falls vorhanden, sonst keiner; Dokument ungespeichert (`is_dirty`), Verlauf leer; Sperre wie bei `open`; bei `locked` öffnet die Session das Dokument ohne Pfad und meldet das im Ergebnis (`lock_holder`). Der Eintrag bleibt liegen, bis das Dokument gespeichert oder geschlossen wird oder `discard_recovery` kommt. Unlesbarer Inhalt → `load-failed`.
+- `discard_recovery { entry }` → `recovery_discarded { entry }`; löscht beide Dateien, ein fehlender Eintrag ist kein Fehler.
+- Die App entscheidet, welche Einträge sie anbietet (anderer Rechner, laufender Prozess, älter als 30 Tage; `ui/files.md` 3.4); die Session filtert nicht.
 
 ## 11. Client-Seite
 - **`SessionHandle`** startet den Session-Thread. `request(Request) -> RequestId` kehrt sofort zurück; `try_recv() -> Option<Message>` liefert Antworten und Ereignisse in Ankunftsreihenfolge (`Message::Response { id, result }`, `Message::Event`). Ein Wecker (`Fn()`), den die App beim Start übergibt, wird nach jeder Nachricht aufgerufen (egui: `request_repaint`).
