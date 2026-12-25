@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Preview releases of the command line (plan 9.7 and 10.7: 0.1 Technical Preview after M6a).
-# Builds spork and the render worker for Windows, macOS and Linux, adds PDFium, the license
+# Preview releases (plan 9.7 and 10.7: 0.1 Technical Preview, command line only, after M6a;
+# 0.5 Alpha with the desktop app after M10).
+# Builds spork, spork-app and the render worker for Windows, macOS and Linux, adds PDFium, the license
 # texts and the third-party notices, checks that the package runs and publishes a GitHub
 # pre-release: when a 0.x version without a tag reaches main (merging the pull request that
 # sets it is the release decision; the workflow sets the tag), or when a v0.* tag is pushed.
@@ -108,18 +109,20 @@ jobs:
         run: cargo install cargo-about --locked --version 0.9.3 --features cli
       - name: Generate notices of the shipped programs
         run: |
+          mkdir notices
           cargo about generate --locked --fail \
             --manifest-path crates/spork-cli/Cargo.toml \
-            packaging/cli/about.hbs > DRITTSOFTWARE-cli.html
-          cargo about generate --locked --fail \
-            --manifest-path crates/spork-render-worker/Cargo.toml \
-            packaging/cli/about.hbs > DRITTSOFTWARE-worker.html
-          # Each program its own complete page; one page when both list the same crates.
-          mkdir notices
-          mv DRITTSOFTWARE-cli.html notices/DRITTSOFTWARE.html
-          if ! cmp -s notices/DRITTSOFTWARE.html DRITTSOFTWARE-worker.html; then
-            mv DRITTSOFTWARE-worker.html notices/DRITTSOFTWARE-render-worker.html
-          fi
+            packaging/cli/about.hbs > notices/DRITTSOFTWARE.html
+          # Each program its own complete page; one page when it lists the same crates as spork.
+          # page name:manifest folder
+          for entry in render-worker:crates/spork-render-worker app:app; do
+            cargo about generate --locked --fail \
+              --manifest-path "${entry#*:}/Cargo.toml" \
+              packaging/cli/about.hbs > page.html
+            if ! cmp -s notices/DRITTSOFTWARE.html page.html; then
+              mv page.html "notices/DRITTSOFTWARE-${entry%%:*}.html"
+            fi
+          done
           ls -l notices
       - uses: actions/upload-artifact@v4
         with:
@@ -155,6 +158,13 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: preview-${{ matrix.target }}
+      # To start the desktop app in the package check.
+      - name: System packages (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb xauth mesa-vulkan-drivers libegl1 libgl1-mesa-dri libxkbcommon-x11-0
       - name: Version
         id: version
         env:
@@ -171,7 +181,7 @@ jobs:
       - name: Build release binaries
         run: |
           cargo build --release --locked --target ${{ matrix.target }} \
-            -p spork-cli -p spork-render-worker
+            -p spork-cli -p spork-app -p spork-render-worker
       - name: Fetch PDFium (pinned, checksum-verified)
         run: cargo xtask fetch-pdfium --platform ${{ matrix.pdfium }}
       - uses: actions/download-artifact@v4
@@ -215,6 +225,27 @@ jobs:
             -o smoke/exports/ > smoke/exports.json
           python3 -c "import json,sys; d=json.load(open('smoke/exports.json')); print(len(d['files']), 'files'); sys.exit(0 if d['ok'] else 1)"
           test -s smoke/exports/job.zip
+          # The desktop app finds the render worker and PDFium next to itself.
+          "./$pkg/spork-app$exe" --check fixtures/generated/book-1024.pdf
+      # What spork-app starts without arguments: it opens the window, writes how long each
+      # start-up phase took and closes after the first frame. The report stays outside the
+      # package. The runners have no graphics card; only Linux must pass, as in package.yml.
+      - name: App starts
+        timeout-minutes: 4
+        continue-on-error: ${{ runner.os != 'Linux' }}
+        run: |
+          pkg="${{ steps.version.outputs.pkg }}"
+          exe=
+          if [ "$RUNNER_OS" = Windows ]; then exe=.exe; fi
+          mkdir -p smoke startup-config
+          report="$PWD/smoke/startup-report.json"
+          args=(--startup-report "$report" --config-dir "$PWD/startup-config" --lang en)
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a -s "-screen 0 1920x1080x24" "./$pkg/spork-app$exe" "${args[@]}"
+          else
+            "./$pkg/spork-app$exe" "${args[@]}"
+          fi
+          cat "$report"
       - name: Archive
         id: archive
         run: |
@@ -264,5 +295,5 @@ jobs:
           gh release create "$TAG" dist/* \
             --target "$GITHUB_SHA" \
             --prerelease \
-            --title "Spork Imposer $VERSION – Technical Preview (Kommandozeile)" \
+            --title "Spork Imposer $VERSION – Alpha (App und Kommandozeile)" \
             --notes-file packaging/cli/RELEASE-NOTES.md

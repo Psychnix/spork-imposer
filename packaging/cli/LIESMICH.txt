@@ -1,32 +1,39 @@
-Spork Imposer – Technical Preview (nur Kommandozeile)
-=====================================================
+Spork Imposer 0.5 Alpha (App und Kommandozeile)
+===============================================
 
-Dies ist eine Vorabversion zum Ausprobieren. Sie ist nicht für den
-Produktionseinsatz gedacht: Dateiformate und Befehle können sich bis 1.0
-noch ändern. Die Desktop-App folgt mit späteren Vorabversionen.
+Dies ist eine Vorabversion zum Ausprobieren. Alle Funktionen, die für 1.0
+vorgesehen sind, sind in der Desktop-App erreichbar, bis auf die unten
+genannten Lücken. Es gibt raue Kanten. Sie ist nicht für den
+Produktionseinsatz gedacht: Dateiformate, Befehle und Oberfläche können
+sich bis 1.0 noch ändern. Arbeiten Sie mit Kopien Ihrer Dateien und prüfen
+Sie jede Ausgabe.
 
-English: This is a technical preview of the command line only. Run
-"spork --help" for the commands; "spork --lang en …" prints messages in
-English.
+English: This is an alpha release of the desktop app (spork-app) and the
+command line (spork), not for production use. Run "spork --help" for the
+commands; "spork --lang en …" prints messages in English. The app has a
+language setting.
 
 
 Inhalt
 ------
+spork-app              Desktop-App (unter Windows spork-app.exe)
 spork                  Kommandozeile (unter Windows spork.exe)
-spork-render-worker    Hilfsprogramm für Vorschaubilder (spork render)
+spork-render-worker    Hilfsprogramm für die Seiten- und Bogenvorschau
 pdfium (Bibliothek)    PDF-Darstellung für den Hilfsprogramm-Prozess
 DRITTSOFTWARE*.html    Hinweise zu den enthaltenen Bibliotheken (je Programm)
 lizenzen/              Lizenztexte
 
-Die drei Programmdateien müssen im selben Ordner bleiben.
+Die Programmdateien und die PDFium-Bibliothek müssen im selben Ordner
+bleiben.
 
 
 Installation
 ------------
-Windows:  ZIP-Archiv entpacken, z. B. nach C:\Programme\SporkImposer, und
-          den Ordner zur Umgebungsvariablen PATH hinzufügen. Die Programme
-          sind noch nicht signiert; Windows SmartScreen fragt beim ersten
-          Start nach („Weitere Informationen“ → „Trotzdem ausführen“).
+Windows:  ZIP-Archiv entpacken, z. B. nach C:\Programme\SporkImposer. Für die
+          Kommandozeile den Ordner zur Umgebungsvariablen PATH hinzufügen.
+          Die Programme sind noch nicht signiert; Windows SmartScreen fragt
+          beim ersten Start nach („Weitere Informationen“ → „Trotzdem
+          ausführen“).
 
 macOS:    Archiv entpacken, Ordner z. B. nach ~/Programme/spork legen.
           Die Programme sind noch nicht signiert. Einmal im Terminal:
@@ -36,8 +43,45 @@ macOS:    Archiv entpacken, Ordner z. B. nach ~/Programme/spork legen.
 
 Linux:    Archiv entpacken, z. B. nach ~/.local/opt/spork, und den Ordner
           zu PATH hinzufügen. Gebaut für x86-64 mit glibc 2.35 oder neuer.
+          Die App braucht X11 oder Wayland und einen Grafiktreiber mit
+          Vulkan oder OpenGL.
 
 Prüfen:   spork --version
+
+
+App starten
+-----------
+Windows:        spork-app.exe doppelt anklicken. Daneben öffnet sich
+                vorerst ein Konsolenfenster; es bleibt offen, solange die
+                App läuft.
+macOS, Linux:   spork-app im entpackten Ordner starten, z. B. im Terminal
+                mit ~/Programme/spork/spork-app
+
+Die Sprache folgt nach Möglichkeit dem System; wo die App es nicht erkennt
+(vor allem unter Windows), startet sie auf Englisch. Umstellen in den
+Einstellungen unter „Sprache“.
+
+
+Bekannte Lücken
+---------------
+– Auftrag als Paket weitergeben („Paket erstellen“) kommt in einer
+  späteren Version.
+– Automatisches Speichern und Wiederherstellen nach einem Absturz kommen
+  in einer späteren Version. Bitte oft selbst speichern.
+– Ein Datenfeld aus der Datenquelle per Befehl in eine Marke einfügen geht
+  noch nicht.
+– Teile, denen die Berechnung noch fehlt, sind ausgegraut („Nicht
+  verfügbar in dieser Version.“), zeigen einen Strich oder fehlen: Falz-
+  schritte einzeln abspielen, Datensätze vorab prüfen, vom Datensatz zum
+  Nutzen springen, Kosten eines eigenen Layouts, Bundzuwachs je Tiefe,
+  alle Exportarten in einem Lauf, freier Drehwinkel der Ausgabeseite,
+  Bezeichnung und Größe der Kacheln.
+– Hotfolder und der Hintergrunddienst dazu kommen in einer späteren
+  Version; der Befehl ist in der App schon da, das Panel ist noch leer.
+– Separationen, Überdrucken und Farbauftrag kommen in einer späteren
+  Version.
+– Das Aussehen der Oberfläche ist noch nicht endgültig.
+– Bei 200 % Vergrößerung wird in einigen Panels Text abgeschnitten.
 
 
 Erste Schritte
@@ -73,9 +117,9 @@ oder die Umgebungsvariable SOURCE_DATE_EPOCH setzen.
 
 Rückmeldung
 -----------
-Fehler und Wünsche bitte als Issue im Projekt auf GitHub melden, mit dem
-Befehl, der Ausgabe von „spork --version“ und – wenn möglich – den
-Eingabedateien.
+Fehler und Wünsche bitte als Issue im Projekt auf GitHub melden, mit der
+Ausgabe von „spork --version“, dem Befehl oder den Schritten in der App und
+– wenn möglich – den Eingabedateien.
 
 
 Lizenz
