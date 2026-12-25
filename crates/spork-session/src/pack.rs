@@ -273,6 +273,19 @@ impl Names {
     }
 }
 
+/// The package path of a preset: IDs that clean to the same file name (`custom`, `custom.`)
+/// get `-2`, `-3` …; the ID itself stays in the preset and in the manifest.
+fn library_name(taken: &mut BTreeSet<String>, kind: &str, id: &str) -> String {
+    let base = safe_name(id);
+    let mut name = format!("library/{kind}/{base}.json");
+    let mut n = 2;
+    while !taken.insert(name.to_lowercase()) {
+        name = format!("library/{kind}/{base}-{n}.json");
+        n += 1;
+    }
+    name
+}
+
 /// Stem and extension (with its dot) of a file name.
 fn split_name(name: &str) -> (&str, &str) {
     match name.rfind('.') {
@@ -500,12 +513,13 @@ pub(crate) fn write(
         }
         files.push(listed);
     }
+    let mut library = BTreeSet::new();
     for reference in job.overrides.refs() {
         let Some(asset) = job.overrides.get(&reference) else {
             continue;
         };
         let kind = kind_name(reference.kind);
-        let name = format!("library/{kind}/{}.json", safe_name(reference.id.as_str()));
+        let name = library_name(&mut library, kind, reference.id.as_str());
         let bytes = to_file_string(&AssetFile::new(asset)).into_bytes();
         files.push(ManifestFile {
             path: name.clone(),
@@ -752,6 +766,13 @@ fn manifest(archive: &mut CheckedArchive) -> Result<Manifest, SessionError> {
         }
         if file.missing {
             continue;
+        }
+        // Presets are read whole into memory: the same bound as the job.
+        if file.role == Role::Library && file.size.is_some_and(|size| size > MAX_JSON) {
+            return Err(invalid(format!(
+                "{:?} is too large for a preset",
+                file.path
+            )));
         }
         if file.sha256.is_none() || file.size.is_none() {
             return Err(invalid(format!("{:?} has no checksum or size", file.path)));
@@ -1043,5 +1064,26 @@ mod tests {
         for name in ["a", "sources/a b.pdf", "com0", "console.pdf", "..a"] {
             assert_eq!(check_name(name), Ok(()), "{name:?}");
         }
+    }
+
+    #[test]
+    fn ids_that_clean_to_one_file_name_get_their_own_entries() {
+        let mut taken = BTreeSet::new();
+        let names: Vec<String> = ["custom", "custom.", "custom"]
+            .iter()
+            .map(|id| library_name(&mut taken, "mark_set", id))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "library/mark_set/custom.json",
+                "library/mark_set/custom-2.json",
+                "library/mark_set/custom-3.json",
+            ]
+        );
+        assert_eq!(
+            library_name(&mut taken, "paper", "custom"),
+            "library/paper/custom.json"
+        );
     }
 }

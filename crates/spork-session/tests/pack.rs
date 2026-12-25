@@ -128,6 +128,12 @@ fn sheets(s: &mut Session, doc: DocId) -> Vec<SliceData> {
         .collect()
 }
 
+/// A path as it appears inside a JSON string (backslashes are escaped on Windows).
+fn in_json(path: &Path) -> String {
+    let quoted = serde_json::to_string(&path.display().to_string()).expect("JSON");
+    quoted[1..quoted.len() - 1].to_owned()
+}
+
 fn manifest(file: &Path) -> Value {
     let mut zip = ZipArchive::new(File::open(file).expect("there")).expect("a ZIP");
     let mut text = String::new();
@@ -340,13 +346,13 @@ fn data_and_mark_files_go_into_the_package_and_get_new_paths() {
     for name in ["logo.png", "logo-2.png"] {
         let path = to.join("marks").join(name);
         assert!(path.is_file());
-        assert!(text.contains(&path.display().to_string()), "{name}");
+        assert!(text.contains(&in_json(&path)), "{name}");
     }
     assert_eq!(
         job.data.expect("data").path_abs,
         to.join("data").join("list.csv").display().to_string()
     );
-    assert!(!text.contains(&logo("a").display().to_string()));
+    assert!(!text.contains(&in_json(&logo("a"))));
 }
 
 #[test]
@@ -391,7 +397,7 @@ fn a_file_used_as_source_and_as_mark_goes_into_both_folders() {
     let mut b = session();
     let (doc, _) = open(&mut b, &out, Some(&to));
     let text = to_file_string(&job_of(&mut b, doc));
-    assert!(text.contains(&to.join("marks").join(name.as_ref()).display().to_string()));
+    assert!(text.contains(&in_json(&to.join("marks").join(name.as_ref()))));
 }
 
 #[test]
@@ -535,6 +541,24 @@ fn hostile_packages_are_refused_and_leave_nothing_behind() {
     );
     let error = refused(dir.path(), &file);
     assert_eq!(error.code, "pack-invalid", "ratio: {error:?}");
+
+    // A preset is read whole: one claiming more than the bound of the job is refused before
+    // anything is unpacked.
+    let huge = serde_json::to_vec(&json!({
+        "format": "sporkpack", "version": 1, "app": "test", "job": "job.spork",
+        "files": [{
+            "path": "library/mark_set/x.json", "sha256": "00", "size": 300_u64 << 20,
+            "role": "library", "ref": "mark_set/x",
+        }],
+    }))
+    .expect("JSON");
+    archive(
+        &file,
+        &huge,
+        &[Entry::File("library/mark_set/x.json", b"{}")],
+    );
+    let error = refused(dir.path(), &file);
+    assert_eq!(error.code, "pack-invalid", "preset size: {error:?}");
 
     fs::write(&file, "no archive").expect("written");
     assert_eq!(refused(dir.path(), &file).code, "pack-invalid");
