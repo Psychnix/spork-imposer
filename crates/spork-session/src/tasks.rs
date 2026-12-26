@@ -230,6 +230,13 @@ pub enum TaskSpec {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         on_conflict: Option<FileConflict>,
     },
+    /// Analyses the sources of a document that have no analysis yet: a job opened on a
+    /// computer that never read its files. Changes nothing in the job. Files that are missing
+    /// or changed are left out.
+    AnalyzeSources {
+        /// Document.
+        doc: DocId,
+    },
     /// Writes data exports.
     ExportData {
         /// Document.
@@ -299,6 +306,7 @@ impl TaskSpec {
             | Self::ExportProof { doc, .. }
             | Self::ExportRegistrationTest { doc, .. }
             | Self::OpenData { doc }
+            | Self::AnalyzeSources { doc }
             | Self::Pack { doc, .. }
             | Self::PreviewSheet { doc, .. } => Some(*doc),
             Self::NewFromTemplate { .. } => None,
@@ -360,6 +368,7 @@ impl TaskSpec {
             Self::ExportProof { .. } => "export_proof",
             Self::ExportRegistrationTest { .. } => "export_registration_test",
             Self::OpenData { .. } => "open_data",
+            Self::AnalyzeSources { .. } => "analyze_sources",
             Self::Pack { .. } => "pack",
             Self::PreviewSheet { .. } => "preview_sheet",
         }
