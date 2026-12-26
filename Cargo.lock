@@ -4168,6 +4168,7 @@ dependencies = [
 name = "spork-app"
 version = "0.5.0"
 dependencies = [
+ "blake3",
  "eframe",
  "egui",
  "egui_dock",
@@ -4176,6 +4177,7 @@ dependencies = [
  "image",
  "jiff",
  "muda",
+ "png",
  "rfd",
  "rustix 1.1.6",
  "serde",
@@ -5690,11 +5692,14 @@ dependencies = [
  "qrcodegen",
  "serde_json",
  "sha2",
+ "spork-i18n",
+ "spork-library",
  "spork-model",
  "spork-qpdf",
  "spork-render",
  "spork-session",
  "tar",
+ "tempfile",
 ]
 
 [[package]]

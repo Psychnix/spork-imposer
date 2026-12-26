@@ -1,0 +1,357 @@
+{
+  "schema_version": 1,
+  "id": "c3397b99-d583-8fb8-a33a-2c022db247ac",
+  "meta": {
+    "name": "Faltflyer",
+    "customer": "",
+    "order_number": "",
+    "notes": "",
+    "tags": []
+  },
+  "sources": [
+    {
+      "id": "02fe02a7-ca15-82ac-81c5-6a1cd0ad8e06",
+      "kind": "pdf",
+      "path_abs": "sources/folded-flyer.pdf",
+      "path_rel": "sources/folded-flyer.pdf",
+      "sha256": "8498f55940a20cd33a9c8258d4d74725d744517b077df1660a9a00e416266f0c",
+      "size": 16339,
+      "page_count": 2,
+      "status": "ok"
+    }
+  ],
+  "pages": [
+    {
+      "id": "4882dbb0-5b2f-86c3-84dc-5864f64d67ad",
+      "kind": {
+        "kind": "content",
+        "source": "02fe02a7-ca15-82ac-81c5-6a1cd0ad8e06",
+        "page_index": 0
+      },
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "ff667ecd-f538-8891-81d6-d6f9dbda0a51",
+      "kind": {
+        "kind": "content",
+        "source": "02fe02a7-ca15-82ac-81c5-6a1cd0ad8e06",
+        "page_index": 1
+      },
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    }
+  ],
+  "products": [
+    {
+      "id": "a86965c9-0531-8f8a-8c2c-5befc5920e72",
+      "name": "Falzflyer",
+      "kind": {
+        "kind": "folded",
+        "fold": "fold.roll-6"
+      },
+      "finished_size": {
+        "kind": "from_pages"
+      },
+      "binding": {
+        "kind": "none"
+      },
+      "reading_direction": "ltr",
+      "spine": {
+        "kind": "auto",
+        "allowance": "0mm"
+      },
+      "parts": [
+        {
+          "id": "49106f85-a145-87b3-9e93-bb4fb05ca7ca",
+          "name": "Montageseiten",
+          "kind": "flat",
+          "pages": [
+            "4882dbb0-5b2f-86c3-84dc-5864f64d67ad",
+            "ff667ecd-f538-8891-81d6-d6f9dbda0a51"
+          ]
+        }
+      ]
+    }
+  ],
+  "layouts": [
+    {
+      "id": "628ca313-0d5d-8e4f-bd39-e54feced763b",
+      "name": "Montage",
+      "parts": [
+        "49106f85-a145-87b3-9e93-bb4fb05ca7ca"
+      ],
+      "sheet": {
+        "press": "press.digital-32x45",
+        "orientation": "portrait",
+        "sheet_size": {
+          "kind": "fixed",
+          "size": {
+            "w": "320mm",
+            "h": "450mm"
+          }
+        },
+        "work_style": "work_and_back",
+        "grain": "long",
+        "gripper": "0pt",
+        "side_lay": "left"
+      },
+      "generator": {
+        "kind": "step_repeat",
+        "rows": "auto",
+        "cols": 1,
+        "slot_size": {
+          "w": "297mm",
+          "h": "210mm"
+        },
+        "rotation": {
+          "kind": "fixed",
+          "rotation": 0
+        },
+        "spacing": {
+          "kind": "gutters",
+          "h": "0mm",
+          "v": "0mm"
+        },
+        "front": {
+          "kind": "same_page"
+        },
+        "back": {
+          "kind": "duplex_pairs"
+        },
+        "fill_last_sheet": "blank"
+      },
+      "assignment": {
+        "rules": []
+      },
+      "marks": [],
+      "gutters": {
+        "between_columns": "0pt",
+        "between_rows": "0pt"
+      },
+      "creep": {
+        "method": {
+          "kind": "off"
+        },
+        "amount": {
+          "kind": "from_paper",
+          "factor": 1.0,
+          "model": "linear"
+        }
+      },
+      "alignment": {
+        "kind": "center"
+      },
+      "overrides": []
+    }
+  ],
+  "mark_sets": [
+    "markset.digital"
+  ],
+  "output": {
+    "standard": "pdf_x4",
+    "file_name": "{job.name}.pdf",
+    "split": "single",
+    "marks_layer": true,
+    "separate_variable_data": false
+  },
+  "exports": {},
+  "overrides": {
+    "presses": {
+      "press.digital-32x45": {
+        "id": "press.digital-32x45",
+        "name": "Digital SRA3 32 × 45",
+        "manufacturer": "generisch",
+        "kind": "digital",
+        "min_sheet": {
+          "w": "210mm",
+          "h": "297mm"
+        },
+        "max_sheet": {
+          "w": "320mm",
+          "h": "450mm"
+        },
+        "gripper": "0pt",
+        "non_printable": {
+          "left": "4mm",
+          "right": "4mm",
+          "top": "4mm",
+          "bottom": "4mm"
+        },
+        "perfector": false,
+        "units": 4,
+        "duplex_turn": "long_edge",
+        "costs": {
+          "setup_per_form": 0.0,
+          "per_plate": 0.0,
+          "per_impression": 0.04
+        },
+        "waste": {
+          "fixed": 5,
+          "percent": 1.0
+        }
+      }
+    },
+    "fold_schemes": {
+      "fold.roll-6": {
+        "id": "fold.roll-6",
+        "name": "Wickelfalz 6-seitig",
+        "pages": 6,
+        "grid": {
+          "cols": 3,
+          "rows": 1
+        },
+        "folds": [
+          {
+            "axis": "v",
+            "at": {
+              "kind": "fraction",
+              "value": 0.3333
+            },
+            "direction": "under",
+            "which": "first"
+          },
+          {
+            "axis": "v",
+            "at": {
+              "kind": "fraction",
+              "value": 0.5
+            },
+            "direction": "under",
+            "which": "first"
+          }
+        ],
+        "panels": [
+          {
+            "panel": 0,
+            "width": {
+              "kind": "shorter",
+              "by": "2mm"
+            }
+          }
+        ]
+      }
+    },
+    "mark_defs": {
+      "mark.crop": {
+        "id": "mark.crop",
+        "name": "Schnittmarken",
+        "kind": {
+          "kind": "crop",
+          "length": "5mm",
+          "offset": "3mm",
+          "width": "0.25pt"
+        },
+        "anchor": {
+          "kind": "slot",
+          "at": {
+            "kind": "corner_each"
+          },
+          "offset": {
+            "x": "0pt",
+            "y": "0pt"
+          }
+        },
+        "repeat": {
+          "kind": "per_slot"
+        },
+        "visibility": {
+          "sides": "both",
+          "sheets": "all",
+          "parts": []
+        },
+        "rotation": 0,
+        "stacking": "above",
+        "color": {
+          "kind": "registration"
+        },
+        "overprint": false
+      },
+      "mark.info-text": {
+        "id": "mark.info-text",
+        "name": "Infozeile",
+        "kind": {
+          "kind": "text",
+          "template": "{job.name} · {part.name} · Bogen {sheet.index}/{sheet.count} · {if side == 'front'}Vorderseite{else}Rückseite{end} · {date:%Y-%m-%d}",
+          "font": "Inter",
+          "size": "6pt",
+          "align": "left",
+          "wrap": false,
+          "fit": "none"
+        },
+        "anchor": {
+          "kind": "printable_area",
+          "anchor": "bottom_left",
+          "offset": {
+            "x": "5mm",
+            "y": "2mm"
+          }
+        },
+        "repeat": {
+          "kind": "per_side"
+        },
+        "visibility": {
+          "sides": "both",
+          "sheets": "all",
+          "parts": []
+        },
+        "rotation": 0,
+        "stacking": "above",
+        "color": {
+          "kind": "registration"
+        },
+        "overprint": false
+      }
+    },
+    "mark_sets": {
+      "markset.digital": {
+        "id": "markset.digital",
+        "name": "Digital",
+        "marks": [
+          {
+            "kind": "library",
+            "id": "mark.crop"
+          },
+          {
+            "kind": "library",
+            "id": "mark.info-text"
+          }
+        ]
+      }
+    }
+  }
+}

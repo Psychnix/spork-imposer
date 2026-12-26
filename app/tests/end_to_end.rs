@@ -79,6 +79,7 @@ impl Picker for Answers {
             | Purpose::ExportData(..)
             | Purpose::JobSchema
             | Purpose::Pack(_)
+            | Purpose::ImportKeymap
             | Purpose::UnpackTo
             | Purpose::RegistrationSheet(..) => None,
         };

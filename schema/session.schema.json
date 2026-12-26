@@ -15923,6 +15923,25 @@
         },
         {
           "additionalProperties": false,
+          "description": "Analyses the sources of a document that have no analysis yet: a job opened on a\ncomputer that never read its files. Changes nothing in the job. Files that are missing\nor changed are left out.",
+          "properties": {
+            "doc": {
+              "$ref": "#/$defs/DocId",
+              "description": "Document."
+            },
+            "kind": {
+              "const": "analyze_sources",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "doc"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "Writes data exports.",
           "properties": {
             "dir": {

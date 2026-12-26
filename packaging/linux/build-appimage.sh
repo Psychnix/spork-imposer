@@ -21,6 +21,7 @@ for file in spork spork-app spork-render-worker spork-prototype libpdfium.so \
   book-1024.pdf; do
   cp "$pkg/$file" "$appdir/usr/bin/"
 done
+cp -r "$pkg/resources" "$appdir/usr/bin/"
 cp -r "$pkg/lizenzen" "$doc/"
 cp "$pkg/README.txt" "$pkg/CHECKLIST.md" "$pkg"/DRITTSOFTWARE-*.html "$doc/"
 mkdir -p "$doc/lizenzen/appimage-laufzeit"

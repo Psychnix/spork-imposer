@@ -6,6 +6,7 @@
 
 pub mod creep;
 pub mod cut_plan;
+pub mod examples;
 pub mod fold_3d;
 pub mod fold_editor;
 pub mod frame;
@@ -19,6 +20,7 @@ pub mod output;
 pub mod page_preview;
 pub mod pages;
 pub mod quickstart;
+pub mod recent;
 pub mod recovery;
 pub mod registration;
 pub mod registry;

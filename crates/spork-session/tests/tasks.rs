@@ -1197,3 +1197,80 @@ fn the_registration_test_sheet_is_exported_for_a_layout_with_a_press() {
         .unwrap_err();
     assert_eq!(err.code, "no-press");
 }
+
+#[test]
+fn analyze_sources_reads_the_files_of_an_opened_job_without_changing_it() {
+    let fake = Arc::new(Fake::default());
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("a.pdf");
+    std::fs::write(&file, "a.pdf").unwrap();
+    let saved = dir.path().join("job.spork");
+    let mut first = session(&fake);
+    let Response::Opened { doc, .. } = first
+        .handle(Request::New {
+            name: String::new(),
+        })
+        .unwrap()
+    else {
+        panic!("not opened");
+    };
+    start(
+        &mut first,
+        TaskSpec::AddSources {
+            doc,
+            files: vec![file.display().to_string()],
+            part: None,
+            at: None,
+            after: None,
+            passwords: Default::default(),
+            remember: Default::default(),
+        },
+    );
+    assert!(first.wait_for_tasks(Duration::from_secs(30)));
+    first
+        .handle(Request::SaveAs {
+            doc,
+            path: saved.display().to_string(),
+        })
+        .unwrap();
+    drop(first);
+
+    let mut s = session(&fake);
+    let Response::Opened { doc, revision, .. } = s
+        .handle(Request::Open {
+            path: saved.display().to_string(),
+            read_only: true,
+            take_over_lock: false,
+            unpack_to: None,
+        })
+        .unwrap()
+    else {
+        panic!("not opened");
+    };
+    let source = s
+        .document(doc)
+        .unwrap()
+        .job()
+        .sources
+        .iter()
+        .next()
+        .unwrap()
+        .id;
+    let slice = Request::GetSlice {
+        doc,
+        slice: Slice::Analysis { source },
+    };
+    assert_eq!(s.handle(slice.clone()).unwrap_err().code, "no-analysis");
+    start(&mut s, TaskSpec::AnalyzeSources { doc });
+    assert!(s.wait_for_tasks(Duration::from_secs(30)));
+    assert!(matches!(
+        s.handle(slice).unwrap(),
+        Response::Slice {
+            data: SliceData::Analysis { .. },
+            ..
+        }
+    ));
+    let document = s.document(doc).unwrap();
+    assert_eq!(document.revision(), revision);
+    assert!(!document.is_dirty());
+}

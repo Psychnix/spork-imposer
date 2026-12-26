@@ -20,6 +20,7 @@ use super::model::{Popout, Workspace};
 use crate::design::{Tokens, space};
 use crate::panels::{self, PanelId, Zone};
 use crate::shell::chrome::{Env, Out};
+use crate::shell::tour::{self, Spot};
 use crate::texts::Texts;
 
 /// The least width of a dock beside the main surface, in points (`shell.md` 3.1).
@@ -694,6 +695,16 @@ pub fn body(
     work: &mut dyn FnMut(&mut Ui, &Tokens),
     out: &mut Vec<Out>,
 ) {
+    crate::help::note_panel(ui, panel.as_str());
+    let spot = match panel {
+        PanelId::Sources => Some(Spot::Sources),
+        PanelId::Canvas | PanelId::DropArea => Some(Spot::Canvas),
+        PanelId::Inspector => Some(Spot::Inspector),
+        _ => None,
+    };
+    if let Some(spot) = spot {
+        tour::spot(ui, spot, ui.max_rect());
+    }
     match panel {
         PanelId::Canvas => work(ui, env.t),
         PanelId::Tasks => panels::tasks::show(ui, env, out),
@@ -727,6 +738,8 @@ pub fn body(
         PanelId::Suggestions => panels::suggestions::show(ui, env, out),
         PanelId::Separations => panels::separations::show(ui, env, out),
         PanelId::Registration => panels::registration::show(ui, env, out),
+        PanelId::Recent => panels::recent::show(ui, env, out),
+        PanelId::Examples => panels::examples::show(ui, env, out),
         other => placeholder(ui, env, other),
     }
 }

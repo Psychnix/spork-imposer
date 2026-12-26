@@ -34,6 +34,9 @@ serde_json.workspace = true
 tracing.workspace = true
 zstd.workspace = true
 sha2.workspace = true
+# The names and the images of the thumbnails of the recent files (`files.md` 2.3).
+blake3.workspace = true
+png.workspace = true
 rfd.workspace = true
 # The local time of the last export in the panel Ausgabe ("14:05"); only the app reads the clock.
 jiff = "0.2"

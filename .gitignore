@@ -31,3 +31,4 @@ Thumbs.db
 
 # Worktrees of parallel agent sessions.
 /.claude/worktrees/
+resources/examples/*/sources/

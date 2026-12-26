@@ -100,6 +100,9 @@ fn harness(settings: Settings, group: Group) -> Harness<'static, Page> {
                 };
                 let thumbs = Thumbs::default();
                 let env = Env {
+                    first_run: false,
+                    resources: &spork_app::shell::resources::Resources::default(),
+                    cache_dir: None,
                     texts: &page.texts,
                     t: &t,
                     state: &page.state,

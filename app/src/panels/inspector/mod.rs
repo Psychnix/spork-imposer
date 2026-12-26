@@ -704,6 +704,12 @@ fn extra_of(
     }
 }
 
+/// Tells the help that the area from `top` to the cursor is `help_id` (`F1`).
+fn note_help(ui: &Ui, top: egui::Pos2, help_id: &str) {
+    let rect = egui::Rect::from_min_max(top, egui::pos2(ui.max_rect().right(), ui.cursor().min.y));
+    crate::help::note(ui, rect, help_id);
+}
+
 impl<'a> Panel<'a> {
     fn texts(&self) -> &Texts {
         self.env.texts
@@ -1409,6 +1415,7 @@ impl<'a> Panel<'a> {
             if reveal {
                 self.local.reveal_section = None;
             }
+            let top = ui.cursor().min;
             CollapsingHeader::new(RichText::new(title).strong())
                 .id_salt((
                     "inspector-section",
@@ -1463,6 +1470,8 @@ impl<'a> Panel<'a> {
                             });
                     }
                 });
+            // After the fields: a focused field wins over its section.
+            note_help(ui, top, &format!("section.{}.{section}", entity.word()));
         }
     }
 
@@ -1580,7 +1589,14 @@ impl<'a> Panel<'a> {
             self.data_summary(ui, &first.json);
             None
         } else {
-            rows::show(ui, &self.draw, &one)
+            let top = ui.cursor().min;
+            let edit = rows::show(ui, &self.draw, &one);
+            note_help(
+                ui,
+                top,
+                &format!("field.{}.{}", entity.word(), field.pointer),
+            );
+            edit
         };
         let mut edit = edit;
         // A fixed finished size has its two values under the choice.

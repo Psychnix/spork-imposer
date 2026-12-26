@@ -1242,6 +1242,33 @@ impl Session {
         Ok(task)
     }
 
+    /// The work of [`TaskSpec::AnalyzeSources`]: the files of the sources without an analysis
+    /// that are there with the content the job remembers.
+    fn analyse_missing(&mut self, doc: DocId) -> Result<Work, SessionError> {
+        let document = self.document(doc)?;
+        let base = document
+            .path()
+            .and_then(Path::parent)
+            .map(Path::to_path_buf);
+        let job = Arc::clone(document.job());
+        let mut files = Vec::new();
+        let mut passwords = BTreeMap::new();
+        for source in &job.sources {
+            if self.analyses.get(&source.sha256).is_some() {
+                continue;
+            }
+            let file = source_file(source, base.as_deref());
+            if !same_content(source, &file) {
+                continue;
+            }
+            if let Some(secret) = self.stored_password(doc, source) {
+                passwords.insert(absolute(&file), secret);
+            }
+            files.push(file);
+        }
+        Ok(analyse_files(self.workers()?, files, passwords))
+    }
+
     fn workers(&self) -> Result<Arc<dyn Workers>, SessionError> {
         self.workers.clone().ok_or(SessionError::NoWorkers)
     }
@@ -1469,6 +1496,7 @@ impl Session {
                     Ok(TaskResult::Packed(file))
                 })
             }
+            TaskSpec::AnalyzeSources { doc } => self.analyse_missing(*doc)?,
             TaskSpec::OpenData { doc } => {
                 let document = self.document(*doc)?;
                 let data = document.job().data.clone().ok_or(SessionError::NoData)?;
@@ -1820,6 +1848,13 @@ impl Session {
                 issues: Vec::new(),
                 result: None,
             },
+            (TaskSpec::AnalyzeSources { .. }, TaskResult::Analysed(found)) => {
+                let count = found.len();
+                for (_, analysis) in found {
+                    self.add_analysis(analysis);
+                }
+                done(serde_json::json!({ "analysed": count }))
+            }
             (TaskSpec::OpenData { doc }, TaskResult::Data(source, set)) => {
                 // A table read for a source the job no longer names (it was changed while the
                 // task ran) is dropped as if cancelled: an earlier, slower read must not replace

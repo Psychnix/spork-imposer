@@ -130,6 +130,7 @@ task-kind-export-proof = Probedruck exportieren
 task-kind-open-data = Daten öffnen
 task-kind-preview-sheet = Bogenvorschau erzeugen
 task-kind-pack = Paket erstellen
+task-kind-analyze-sources = Quellen untersuchen
 task-kind-other = Aufgabe
 ui-keymap-failed = Die Tastenbelegung konnte nicht gelesen werden. Es gilt die Standardbelegung.
 ui-keymap-not-saved = Die Tastenbelegung konnte nicht gespeichert werden. Sie gilt nur, bis das Programm endet.
@@ -418,3 +419,51 @@ ui-links-remove = Fehlende Seiten entfernen
 ui-links-keep = So lassen
 ui-links-reloading = Quelle { $name } wurde geändert und wird neu geladen.
 ui-file-dialog-search = Ordner nach den Quellen durchsuchen
+
+# Erster Start (files.md 7.1)
+ui-first-run-title = Willkommen bei Spork Imposer
+ui-first-run-intro = Diese Angaben wirken sofort und lassen sich später in den Einstellungen ändern.
+ui-first-run-defaults = Standardpresse und Standardpapier
+ui-first-run-later = Später wählen
+ui-first-run-keymap-file = Eigene Belegung
+ui-first-run-keymap-import = Datei importieren…
+ui-first-run-update = Beim Start nach Updates suchen
+ui-first-run-update-hint = Gesendet wird nur die Programmversion. Die Adresse, die geprüft wird, steht hier, sobald die Prüfung eingebaut ist.
+ui-first-run-example = Beispielauftrag öffnen
+ui-first-run-tour = Tour starten
+ui-first-run-go = Los geht’s
+
+# Tour (files.md 7.2)
+ui-tour-step = Schritt { $number } von { $count }
+ui-tour-1 = Jede Aufgabe hat ihren Arbeitsbereich.
+ui-tour-2 = PDF hier ablegen.
+ui-tour-3 = Hier steht jeder Wert und woher er kommt.
+ui-tour-4 = Prüfmeldungen führen zur Stelle.
+ui-tour-5 = Jeder Befehl ist mit Strg+K zu finden. „Exportieren“ schreibt die Druckdaten.
+ui-tour-next = Weiter
+ui-tour-back = Zurück
+ui-tour-end = Beenden
+
+# Zuletzt geöffnet (files.md 2.3)
+ui-recent-not-found = nicht gefunden
+ui-recent-remove = Aus der Liste entfernen
+
+# Beispielaufträge (files.md 7.3)
+ui-example-brochure-a5 = Broschüre A5
+ui-example-brochure-a5-hint = 16 Seiten mit Beschnitt, Rückendrahtheftung.
+ui-example-business-cards = Visitenkarten
+ui-example-business-cards-hint = Vorder- und Rückseite, Nutzen in Reihe.
+ui-example-folded-flyer = Faltflyer
+ui-example-folded-flyer-hint = Sechs Seiten, Wickelfalz.
+ui-example-open = „{ $name }“ öffnen
+ui-example-reset-title = Beispiel zurücksetzen?
+ui-example-reset-text = Von „{ $name }“ gibt es schon eine Kopie. Zurücksetzen ersetzt sie durch das unveränderte Beispiel.
+ui-example-reset = Zurücksetzen
+ui-example-keep = Vorhandenes öffnen
+ui-examples-missing = Die Beispielaufträge sind nicht installiert.
+ui-examples-copy-failed = Das Beispiel konnte nicht kopiert werden: { $error }
+ui-examples-open-elsewhere = Die Kopie des Beispiels ist anderswo geöffnet (Sperrdatei vorhanden) und bleibt, wie sie ist. Schließe sie dort oder öffne die vorhandene Kopie.
+
+# Hilfe (files.md 8)
+ui-help-missing = Handbuch nicht installiert.
+ui-help-placeholder = Inhalt folgt mit dem Handbuch.

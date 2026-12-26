@@ -130,6 +130,7 @@ task-kind-export-proof = Export proof
 task-kind-open-data = Open data
 task-kind-preview-sheet = Create sheet preview
 task-kind-pack = Create package
+task-kind-analyze-sources = Analyse sources
 task-kind-other = Task
 ui-keymap-failed = The keymap file could not be read. The standard keymap is used.
 ui-keymap-not-saved = The keymap could not be saved. It only counts until the program ends.
@@ -418,3 +419,51 @@ ui-links-remove = Remove missing pages
 ui-links-keep = Leave as it is
 ui-links-reloading = Source { $name } has changed and is read again.
 ui-file-dialog-search = Search a folder for the sources
+
+# First start (files.md 7.1)
+ui-first-run-title = Welcome to Spork Imposer
+ui-first-run-intro = These choices take effect at once and can be changed later in the settings.
+ui-first-run-defaults = Default press and default paper
+ui-first-run-later = Choose later
+ui-first-run-keymap-file = Own keymap
+ui-first-run-keymap-import = Import file…
+ui-first-run-update = Look for updates at start
+ui-first-run-update-hint = Only the program version is sent. The address that is checked is shown here once the check is built in.
+ui-first-run-example = Open example job
+ui-first-run-tour = Start the tour
+ui-first-run-go = Get started
+
+# Tour (files.md 7.2)
+ui-tour-step = Step { $number } of { $count }
+ui-tour-1 = Every task has its workspace.
+ui-tour-2 = Drop a PDF here.
+ui-tour-3 = Every value is here, with where it comes from.
+ui-tour-4 = Findings lead to the place they are about.
+ui-tour-5 = Every command is found with Ctrl+K. "Export" writes the print files.
+ui-tour-next = Next
+ui-tour-back = Back
+ui-tour-end = End
+
+# Recent files (files.md 2.3)
+ui-recent-not-found = not found
+ui-recent-remove = Remove from the list
+
+# Example jobs (files.md 7.3)
+ui-example-brochure-a5 = A5 brochure
+ui-example-brochure-a5-hint = 16 pages with bleed, saddle stitched.
+ui-example-business-cards = Business cards
+ui-example-business-cards-hint = Front and back, several up in a row.
+ui-example-folded-flyer = Folded flyer
+ui-example-folded-flyer-hint = Six pages, roll fold.
+ui-example-open = Open "{ $name }"
+ui-example-reset-title = Reset the example?
+ui-example-reset-text = There is a copy of "{ $name }" already. Resetting replaces it with the unchanged example.
+ui-example-reset = Reset
+ui-example-keep = Open the existing one
+ui-examples-missing = The example jobs are not installed.
+ui-examples-copy-failed = The example could not be copied: { $error }
+ui-examples-open-elsewhere = The copy of the example is open elsewhere (lock file present) and stays as it is. Close it there or open the existing copy.
+
+# Help (files.md 8)
+ui-help-missing = The manual is not installed.
+ui-help-placeholder = Content follows with the manual.
