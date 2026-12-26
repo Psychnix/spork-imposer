@@ -352,16 +352,24 @@ impl Shell {
 
     /// Starts the thumbnail of `doc`, which is saved in a file. With `close` the document is
     /// closed afterwards. `false` when there is nothing to draw: the caller goes on itself.
-    pub(super) fn capture_thumbnail(&mut self, doc: DocId, close: bool) -> bool {
+    ///
+    /// `saved_to` is the file a save just wrote: the list of documents learns the new path of a
+    /// first save or a save under another name only later.
+    pub(super) fn capture_thumbnail(
+        &mut self,
+        doc: DocId,
+        close: bool,
+        saved_to: Option<&str>,
+    ) -> bool {
         if self.cache.is_none() {
             return false;
         }
-        let Some(path) = self
-            .connection
-            .state()
-            .document(doc)
-            .and_then(|d| d.path.clone())
-        else {
+        let Some(path) = saved_to.map(str::to_owned).or_else(|| {
+            self.connection
+                .state()
+                .document(doc)
+                .and_then(|d| d.path.clone())
+        }) else {
             return false;
         };
         let ticket = self.onboarding.next_ticket;

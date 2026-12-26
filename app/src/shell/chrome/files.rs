@@ -663,7 +663,7 @@ impl Shell {
                 .state()
                 .document(doc)
                 .is_some_and(|d| !d.dirty);
-        if saved && self.capture_thumbnail(doc, true) {
+        if saved && self.capture_thumbnail(doc, true, None) {
             return;
         }
         self.close_with(doc, discard);
@@ -1257,7 +1257,7 @@ impl Shell {
             (Tag::Save { doc, .. }, Ok(response)) => {
                 self.links.on_disk.remove(&doc);
                 self.warn_about_presets(&response);
-                self.capture_thumbnail(doc, false);
+                self.capture_thumbnail(doc, false, None);
                 self.saved(ctx, doc);
             }
             (Tag::SaveAs { doc, path }, Ok(response)) => {
@@ -1265,7 +1265,7 @@ impl Shell {
                 self.links.holders.remove(&doc);
                 self.warn_about_presets(&response);
                 self.remember_recent(&path);
-                self.capture_thumbnail(doc, false);
+                self.capture_thumbnail(doc, false, Some(&path));
                 self.saved(ctx, doc);
             }
             (Tag::SaveAs { .. }, Err(error)) => {

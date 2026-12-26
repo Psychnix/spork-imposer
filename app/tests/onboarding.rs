@@ -29,6 +29,7 @@ use spork_app::render::disk::DiskCache;
 use spork_app::render::key::{Sha, TileKey};
 use spork_app::session::Connection;
 use spork_app::shell::chrome::Shell;
+use spork_app::shell::files::{Answered, Ask, Picker, Purpose};
 use spork_app::shell::resources::Resources;
 use spork_app::shell::{examples, recent};
 use spork_app::texts::Texts;
@@ -146,6 +147,31 @@ struct App {
     opener: RecordingOpener,
 }
 
+/// The dialogs of the system, answered at once: "Save as" writes `renamed.spork` next to the
+/// saved job, every other dialog is cancelled.
+struct Answers {
+    save_as: PathBuf,
+    answers: Vec<Answered>,
+}
+
+impl Picker for Answers {
+    fn ask(&mut self, _ctx: &egui::Context, ask: Ask) {
+        let path = matches!(ask.purpose, Purpose::SaveAs(_)).then(|| self.save_as.clone());
+        self.answers.push(Answered {
+            purpose: ask.purpose,
+            path,
+        });
+    }
+
+    fn poll(&mut self) -> Vec<Answered> {
+        std::mem::take(&mut self.answers)
+    }
+
+    fn busy(&self) -> bool {
+        false
+    }
+}
+
 fn start(folders: &Folders, lang: Lang, first_run: bool) -> App {
     let client = SessionHandle::spawn(session(folders), || {});
     let mut connection = Connection::new(Box::new(client), Instant::now());
@@ -154,7 +180,11 @@ fn start(folders: &Folders, lang: Lang, first_run: bool) -> App {
     let mut shell = Shell::new(connection, Texts::new(lang), None, Os::Linux)
         .with_data_dir(Some(folders.path("data")))
         .with_resources(Resources::at(folders.resources()))
-        .with_opener(Box::new(opener.clone()));
+        .with_opener(Box::new(opener.clone()))
+        .with_picker(Box::new(Answers {
+            save_as: folders.path("jobs").join("renamed.spork"),
+            answers: Vec::new(),
+        }));
     if first_run {
         shell = shell.with_first_run();
     }
@@ -497,6 +527,30 @@ fn a_saved_job_gets_a_thumbnail_that_goes_with_its_entry() {
             .is_empty()
     });
     assert!(!picture.exists());
+}
+
+/// "Save as" draws the thumbnail of the new file and leaves the one of the old file alone.
+#[test]
+fn save_as_draws_the_thumbnail_of_the_new_file() {
+    let folders = Folders::new();
+    let job = saved_job(&folders);
+    let cache = folders.path("cache");
+    let old = recent::path(&cache, &job.to_string_lossy());
+    let mut app = start(&folders, Lang::En, false);
+    app.run("file.open_recent", json!({ "path": job }));
+    app.until("the job", |h| h.state().active().is_some());
+    app.run("file.save_as", json!({}));
+    let renamed = folders.path("jobs").join("renamed.spork");
+    app.until("the saved copy", |_| renamed.is_file());
+    let new = recent::path(
+        &cache,
+        &fs::canonicalize(&renamed).expect("there").to_string_lossy(),
+    );
+    app.until("the thumbnail of the new file", |_| new.is_file());
+    assert!(
+        !old.exists(),
+        "the old file keeps no thumbnail of the new one"
+    );
 }
 
 #[test]
