@@ -194,6 +194,7 @@
 | Wiederherstellungsdatei | Recovery file | Regelmäßig geschriebene Kopie eines Auftrags mit ungespeicherten Änderungen; nach einem Absturz bietet die App sie beim Start an |
 | Paket | Package | Datei `.sporkpack` mit Auftrag, Quellen, Datenquelle und eingebetteten Vorgaben, zum Weitergeben oder Archivieren |
 | Diagnosepaket | Diagnostic package | Zip mit Version, System, Protokollen und Einstellungen für eine Fehlermeldung; ohne Auftragsinhalte, Zugangsdaten und Umgebungsvariablen |
+| Einstellungssicherung | Settings backup | Datei `*.spork-settings` mit den gewählten Teilen aus Einstellungen, Tastenkürzeln, Arbeitsbereichen und Benutzer-Bibliothek, zum Wiederherstellen auf diesem oder einem anderen Rechner |
 | Hilfe-Anker | Help anchor | Kennung eines Panels, einer Sektion oder eines Felds, mit der `F1` die passende Stelle im Handbuch öffnet |
 | Einzelinstanz | Single instance | Je Benutzer läuft eine App; eine zweite übergibt ihre Dateien an die erste und endet |
 | Erst-Start | First run | Seite beim ersten Programmstart mit Sprache, Einheiten, Thema, Tastenkürzeln, Standard-Presse und -Papier |

@@ -224,6 +224,37 @@ ZIP-Datei (ZIP64 ab 4 GiB) mit:
 - „Im Browser öffnen“ öffnet die Issue-Seite des Projekts (Adresse als Konstante beim Bau, `SPORK_ISSUES_URL`) mit Titel und Text als URL-Parameter, höchstens 6.000 Zeichen. Nichts wird ohne diesen Klick gesendet; die App sendet selbst nichts, der Browser öffnet die Seite.
 - Vor dem Öffnen prüft die App den Text: keine Pfade (geschwärzt wie 9.1), keine Zeichenfolgen, die wie Schlüssel aussehen (lange Base64- oder Hex-Folgen werden durch `<entfernt>` ersetzt und markiert).
 
+### 9.3 Festlegungen der Umsetzung (M11e2)
+- **Ort:** Diagnosepaket und Fehlermeldung baut allein die App (Modul `app/src/diagnostics/`); die Session bekommt keine neuen Anfragen. Das ZIP schreibt die Workspace-Abhängigkeit `zip`.
+- **Seiten:** zwei neue Panels im rechten Dock, `diagnostics` („Diagnosepaket“) und `report_bug` („Fehler melden“). `help.diagnostics` und `help.report_bug` öffnen sie. Beide sind nicht modal und lassen sich wie andere Panels schließen.
+- **`system.json`:**
+  - Version und Commit (`SPORK_COMMIT` beim Bau), Betriebssystem und Version, Architektur, CPU-Kerne (`std::thread::available_parallelism`), Sprache der Oberfläche.
+  - Grafikadapter und Backend aus dem `wgpu`-Zustand von eframe, sonst `"unbekannt"`.
+  - Skalierung je offenem Fenster (`pixels_per_point`).
+  - Render-Worker: gefunden ja/nein, Version und Ergebnis aus dem Start (Startbericht, Phase Render-Worker).
+  - Arbeitsspeicher steht nur drin, wenn er ohne neue Abhängigkeit lesbar ist, sonst `null`. Es werden keine Umgebungsvariablen gelesen und keine Programmargumente übernommen.
+- **`settings.json`:** die Einstellungen der Session (`get_settings`) ohne `recent_files`. Die Pfade der Team-Ordner werden zu `<team 1>`, `<team 2>` … in ihrer Reihenfolge.
+- **Logs und Crash-Dateien:**
+  - `<data>/logs/spork-app.*.log`, deren Datum im Namen höchstens 7 Tage zurückliegt;
+  - `<data>/crash/crash-*.txt`, deren Zeit im Namen höchstens 30 Tage zurückliegt.
+  - Jede Datei wird vor dem Packen geschwärzt.
+- **Schwärzen** (`redact.rs`, reine Funktion, auch für 9.2):
+  - Die Regel für schlüsselähnliche Folgen (siehe „Fehler melden“) gilt auch für Paketdateien; damit verschwinden auch Prüfsummen und UUIDs. Folgen mit `/` ohne Großbuchstaben zählen je Abschnitt, damit relative Quellpfade in Backtraces lesbar bleiben.
+  - Im Zweifel wird mehr entfernt: Ein Pfad mit Leerzeichen wird bis zu dem Teil genommen, der wie sein Rest aussieht.
+  - Absolute Pfade werden zu `<datei-n>.<endung>`, ohne Endung zu `<ordner-n>`. Gemeint sind Unix-Pfade ab `/` mit mindestens einem weiteren Segment, Windows-Pfade `X:\…` und `X:/…` sowie UNC-Pfade `\\server\…`. Derselbe Pfad bekommt im ganzen Paket dieselbe Nummer.
+  - Der Benutzername und der Rechnername der Session (`Identity`) werden zu `<user>` und `<host>`. Das gilt für ganze Wörter und unabhängig von Groß- und Kleinschreibung, sobald der Name mindestens 2 Zeichen hat.
+- **Prüfseite:**
+  - Je Datei eine Zeile mit Kontrollkästchen (vorgewählt), Name und Größe nach dem Schwärzen; ein Klick zeigt die Textvorschau, höchstens 64 KB, darunter der Hinweis „gekürzt“.
+  - `system.json` und `settings.json` lassen sich abwählen, sind aber vorgewählt.
+  - „Speichern unter…“ öffnet den Systemdialog mit dem Vorschlag `spork-diagnose-<JJJJ-MM-TT>.zip` (Datum der Uhr der App) und schreibt nur die gewählten Dateien.
+  - Danach erscheint ein Toast mit „Im Ordner zeigen“.
+  - Das Paket entsteht neu, wenn die Seite geöffnet wird und auf „Aktualisieren“. Was sich nicht lesen lässt, steht mit Grund in der Liste und ist abgewählt.
+- **Fehler melden:**
+  - Die Adresse kommt aus `option_env!("SPORK_ISSUES_URL")`, sonst aus der Projektadresse `https://github.com/Psychnix/spork-imposer/issues/new`. Die Parameter sind `title` und `body`, prozentkodiert.
+  - Der Text wird gekürzt, bis die ganze Adresse höchstens 6.000 Zeichen hat; das Kürzen zeigt die Seite an.
+  - Vor dem Öffnen schwärzt die App wie oben. Folgen aus mindestens 32 Zeichen `[A-Za-z0-9+/=_-]` mit Ziffern und Buchstaben sowie Hex-Folgen aus mindestens 32 Zeichen werden zu `<entfernt>`. Die Seite zeigt die Zahl der Ersetzungen und den Text, wie er gesendet wird.
+  - „Im Browser öffnen“ ruft den `Opener` der Hilfe (`help::Opener`). Ohne Klick passiert nichts.
+
 ## 10. Cache und Datenschutz
 - **Was im Cache liegt:** Kacheln (`<cache>/tiles/`, zstd), Analysen (`<cache>/analysis/`, je SHA-256 der Quelle), Vorschaubilder (`<cache>/recent/`). Kacheln und Vorschaubilder zeigen Kundeninhalte, auch variable Daten (3.6 Datenschutz).
 - **Einstellungsseite, Abschnitt Speicher:** je Cache Ort, Größe, „Im Ordner zeigen“; `render_cache_mb` (RAM), `disk_cache_mb` (0 = Disk-Cache aus; dann werden vorhandene Disk-Kacheln gelöscht), `cache_max_age_days`; Satz „Der Cache kann Inhalte Ihrer Aufträge enthalten.“
@@ -240,6 +271,28 @@ ZIP-Datei (ZIP64 ab 4 GiB) mit:
   - Tastenkürzel und Arbeitsbereiche: ersetzen die Dateien in `<config>` (modale Bestätigung, destruktiv), wirksam sofort.
   - Bibliothek: je Asset `import_asset` in die Benutzer-Ebene; gleiche ID: Liste mit „überspringen“ (vorgewählt), „ersetzen“ (Bestätigung), „als Kopie“.
 - Eine Datei mit unbekannter höherer `version` wird mit Hinweis abgelehnt; unbekannte Felder in `settings.json` bleiben (`session-rpc.md` 10).
+
+### 11.1 Festlegungen der Umsetzung (M11e2)
+- **Ort:** allein die App (Modul `app/src/backup/`). Die Gruppe „Sichern“ der Einstellungsseite bekommt die beiden Abläufe inline; der Text „Noch nicht verfügbar“ entfällt.
+- **Sichern:**
+  - Vier Kontrollkästchen (Einstellungen, Tastenkürzel, Arbeitsbereiche, Benutzer-Bibliothek), alle vorgewählt, dann „Sichern…“. Der Systemdialog schlägt `spork-<JJJJ-MM-TT>.spork-settings` vor.
+  - Die Einstellungen kommen aus `get_settings` ohne `recent_files`.
+  - `keymap.json` und `workspaces/*.json` kommen aus `<config>`; fehlen sie, fehlt der Teil im ZIP.
+  - Die Bibliothek liest die App per `list_assets` (alle Arten, Ebene `user`) und `export_asset` je Asset in einen temporären Ordner und packt sie als `library/<art>/<id>.json`.
+  - `manifest.json` enthält zusätzlich `parts`, die Liste der enthaltenen Teile.
+- **Wiederherstellen:**
+  - „Wiederherstellen…“ öffnet den Systemdialog. Die App prüft die Datei mit `spork_session::pack::check_archive` (Namen, Größen, Zip-Slip) und liest sie dann im Speicher. Nichts wird geschrieben, bevor der Benutzer bestätigt.
+  - Eine `version` größer als 1 oder ein anderes `format` wird mit Toast abgelehnt.
+  - Darunter steht inline je enthaltenem Teil ein Kontrollkästchen mit Anzahl (z. B. „Benutzer-Bibliothek, 4 Assets“). Dazu kommt das Häkchen „Rechnerbezogene Werte übernehmen“ (aus). Es betrifft `team_libraries`, `render_cache_mb`, `disk_cache_mb` und die `default_*`-Felder, deren Asset es in der Bibliothek hier nicht gibt.
+  - „Übernehmen“ führt die gewählten Teile in der Reihenfolge Einstellungen, Tastenkürzel, Arbeitsbereiche, Bibliothek aus:
+    - **Einstellungen:** Die gesicherten Werte werden auf die aktuellen gelegt (ohne die rechnerbezogenen, wenn das Häkchen aus ist; `recent_files` bleibt immer), dann `set_settings`.
+    - **Tastenkürzel und Arbeitsbereiche:** erst eine modale Bestätigung („ersetzt … in diesem Konfigurationsordner“). Dann schreibt die App die Dateien in `<config>` und lädt Tastenkürzel und Arbeitsbereiche sofort neu. Bei den Arbeitsbereichen werden eigene Dateien, die die Sicherung nicht hat, entfernt.
+    - **Bibliothek:** Die App vergleicht die IDs mit `list_assets` der Ebene `user`. Ohne Konflikt folgt `import_asset { layer: user }`. Bei gleicher Art und ID zeigt die Seite vor dem Import eine Liste mit je „überspringen“ (vorgewählt), „ersetzen“ (`replace: true`, eine gemeinsame Bestätigung für alle Ersetzungen) und „als Kopie“ (`id` = `<id>-kopie`, bei Bedarf `-kopie-2` usw.).
+  - Am Ende fasst ein Toast zusammen, was übernommen wurde.
+- **Ergänzungen und Lücken aus der Umsetzung:**
+  - Ein `default_press`/`default_paper` gilt als vorhanden, wenn das Asset hier in irgendeiner Ebene liegt oder mit dem gewählten Bibliotheksteil kommt.
+  - Unbekannte Felder in `settings.json` gehen nicht mit: `get_settings`/`set_settings` transportieren sie nicht (Abweichung von Abschnitt 11).
+  - Auftragsvorlagen der Benutzer-Bibliothek sind **nicht** enthalten, weil `list_assets`/`export_asset` sie nicht führen. Das ist offen und braucht eine eigene Ergänzung.
 
 ## 12. Bibliotheksverwaltung
 - **Ebenen:** eingebaut (nur lesen), Team-Ordner (in der Reihenfolge der Liste, später überdeckt früher), Benutzer (`<data>/library/`). Ein Asset mit derselben ID in einer höheren Ebene verdeckt das tiefere (`list_assets` → `hidden`).
@@ -268,7 +321,7 @@ ZIP-Datei (ZIP64 ab 4 GiB) mit:
   - „In meine Bibliothek kopieren und dort bearbeiten“ steht zusätzlich bei Team-Assets eines schreibgeschützten Ordners in der Detailansicht, weil dort „Bearbeiten“ gesperrt ist.
   - Die Zeile „Kacheln“ im Abschnitt Speicher zählt auch die Kacheln der Panel-Vorschauen (`<cache>/panels/tiles`); „Im Ordner zeigen“ öffnet `<cache>/tiles`. Ein MB sind 10^6 Bytes.
   - Die Gruppe „Bibliothek“ hat kein „Auf Standard zurücksetzen“.
-- **M11e2** bringt Abschnitt 9 (Diagnosepaket, Fehler melden) und Abschnitt 11 (Einstellungen sichern); seine Festlegungen folgen dort.
+- **M11e2** bringt Abschnitt 9 (Diagnosepaket, Fehler melden) und Abschnitt 11 (Einstellungen sichern); Festlegungen in 9.3 und 11.1.
 
 ## 13. Betriebssystem-Integration
 - **Dateizuordnung** (Installer in M13, Verarbeitung in M11): `.spork` → `file.open`; `.sporkpack` → öffnen (5.3); `.spork-template` → Vorlagen-Galerie mit dieser Vorlage und der Frage „In die Bibliothek übernehmen?“ (`import_asset`, A5) vor `new_from_template`; PDF, JPEG, PNG, TIFF (über „Öffnen mit“ oder auf das Programmsymbol gezogen) → neues Dokument, `add_sources`, Schnellstart offen (7.8, 3.6).
