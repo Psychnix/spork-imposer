@@ -226,7 +226,7 @@ pub(super) fn with_extension(path: &Path, extension: &str) -> PathBuf {
 }
 
 /// The file as the system names it, for comparing; the text itself when it cannot be resolved.
-fn canonical(path: &str) -> String {
+pub(super) fn canonical(path: &str) -> String {
     std::fs::canonicalize(path).map_or_else(
         |_| path.to_owned(),
         |resolved| resolved.to_string_lossy().into_owned(),
@@ -655,7 +655,26 @@ impl Shell {
         }
     }
 
+    /// Closes `doc`. A saved job gets its thumbnail first (the session answers in order).
     fn send_close(&mut self, doc: DocId, discard: bool) {
+        let saved = !discard
+            && self
+                .connection
+                .state()
+                .document(doc)
+                .is_some_and(|d| !d.dirty);
+        if saved && self.capture_thumbnail(doc, true) {
+            return;
+        }
+        self.close_with(doc, discard);
+    }
+
+    /// Closes a saved document whose thumbnail is drawn.
+    pub(super) fn close_now(&mut self, doc: DocId) {
+        self.close_with(doc, false);
+    }
+
+    fn close_with(&mut self, doc: DocId, discard: bool) {
         let tx = self.files.tx.clone();
         self.connection
             .request(Request::Close { doc, discard }, move |_, result| {
@@ -1003,6 +1022,7 @@ impl Shell {
 
     fn on_picked(&mut self, ctx: &Context, answer: Answered) {
         match (answer.purpose, answer.path) {
+            (Purpose::ImportKeymap, Some(path)) => self.import_keymap(&path),
             (Purpose::Open, Some(path)) => {
                 self.open_path(&path.to_string_lossy(), false, false, false);
             }
@@ -1143,7 +1163,8 @@ impl Shell {
                 | Purpose::DataFile { .. }
                 | Purpose::Pack(_)
                 | Purpose::OutputDir(_)
-                | Purpose::OpenAfterExport,
+                | Purpose::OpenAfterExport
+                | Purpose::ImportKeymap,
                 None,
             ) => {}
         }
@@ -1192,6 +1213,10 @@ impl Shell {
                     Some(job) => self.remember_recent(&job.to_string_lossy()),
                     None => self.remember_recent(&path),
                 }
+                // A fresh copy of an example was never analysed on this computer.
+                if self.is_example(&path) {
+                    self.connection.start_task(TaskSpec::AnalyzeSources { doc });
+                }
                 if let Some(pack) = pack {
                     self.unpacked(doc, pack);
                 }
@@ -1232,6 +1257,7 @@ impl Shell {
             (Tag::Save { doc, .. }, Ok(response)) => {
                 self.links.on_disk.remove(&doc);
                 self.warn_about_presets(&response);
+                self.capture_thumbnail(doc, false);
                 self.saved(ctx, doc);
             }
             (Tag::SaveAs { doc, path }, Ok(response)) => {
@@ -1239,6 +1265,7 @@ impl Shell {
                 self.links.holders.remove(&doc);
                 self.warn_about_presets(&response);
                 self.remember_recent(&path);
+                self.capture_thumbnail(doc, false);
                 self.saved(ctx, doc);
             }
             (Tag::SaveAs { .. }, Err(error)) => {
@@ -1377,6 +1404,9 @@ impl Shell {
                 self.send_save(doc, true);
             }
             (Prompt::Changed { doc, .. }, Reply::SaveAs) => self.save_file_as_in_flow(ctx, doc),
+            (Prompt::ResetExample { name, .. }, Reply::Overwrite) => self.reset_example(name),
+            (Prompt::ResetExample { name, .. }, Reply::Open) => self.open_old_example(name),
+            (Prompt::ResetExample { .. }, _) => {}
             (Prompt::PresetTaken { id }, reply) => self.preset_taken(&id, reply),
             (Prompt::ReplacePreset { id }, reply) => self.replace_preset(&id, reply),
             // Everything else ends the question: nothing is thrown away.

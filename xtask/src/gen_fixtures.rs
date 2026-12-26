@@ -62,7 +62,7 @@ fn mm(v: f64) -> f64 {
 
 /// Where the boxes of a page go.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Layout {
+pub(crate) enum Layout {
     /// MediaBox only, no bleed.
     Plain,
     /// MediaBox = BleedBox, TrimBox set.
@@ -73,7 +73,7 @@ enum Layout {
 
 /// One page of a fixture.
 #[derive(Debug, Clone)]
-struct PageSpec {
+pub(crate) struct PageSpec {
     media: Box4,
     crop: Option<Box4>,
     bleed: Option<Box4>,
@@ -159,16 +159,22 @@ impl PageSpec {
 
 /// A named fixture: a list of pages.
 #[derive(Debug)]
-struct Fixture {
-    name: &'static str,
-    pages: Vec<PageSpec>,
+pub(crate) struct Fixture {
+    pub(crate) name: &'static str,
+    pub(crate) pages: Vec<PageSpec>,
 }
 
-fn mm_page(format: &str, w_mm: f64, h_mm: f64, bleed_mm: f64, layout: Layout) -> PageSpec {
+pub(crate) fn mm_page(
+    format: &str,
+    w_mm: f64,
+    h_mm: f64,
+    bleed_mm: f64,
+    layout: Layout,
+) -> PageSpec {
     PageSpec::new(format, mm(w_mm), mm(h_mm), mm(bleed_mm), layout)
 }
 
-fn repeat(page: &PageSpec, n: usize) -> Vec<PageSpec> {
+pub(crate) fn repeat(page: &PageSpec, n: usize) -> Vec<PageSpec> {
     vec![page.clone(); n]
 }
 
@@ -429,7 +435,7 @@ fn pdf_rect(b: Box4) -> Rect {
 }
 
 /// Serializes one fixture to PDF bytes.
-fn build_pdf(fixture: &Fixture) -> Vec<u8> {
+pub(crate) fn build_pdf(fixture: &Fixture) -> Vec<u8> {
     let count = fixture.pages.len();
     let mut pdf = Pdf::new();
     pdf.set_file_id(file_id(fixture.name));

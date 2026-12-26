@@ -66,6 +66,14 @@ pub struct Ctx<'a> {
 /// What the shell does, besides requests to the session.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Effect {
+    /// The page of the manual for what has the focus (`F1`).
+    Help,
+    /// The start page of the manual.
+    Manual,
+    /// Start the tour.
+    Tour,
+    /// Show the panel of the example jobs.
+    Examples,
     /// Open the command palette.
     OpenPalette,
     /// Open the settings page, at a section.
@@ -457,6 +465,10 @@ pub const IMPLEMENTED: &[&str] = &[
     "file.settings",
     "file.quit",
     "help.shortcuts",
+    "help.context",
+    "help.manual",
+    "help.tour",
+    "help.examples",
     "sheet.next",
     "sheet.previous",
     "sheet.first",
@@ -914,6 +926,10 @@ fn build(id: &str, call: &Invocation, ctx: &Ctx<'_>) -> Result<Vec<Action>, Refu
         "edit.shortcuts" => effect(Effect::OpenSettings(Some("shortcuts"))),
         "window.workspace.manage" => effect(Effect::OpenSettings(Some("workspaces"))),
         "help.shortcuts" => effect(Effect::ShowShortcuts),
+        "help.context" => effect(Effect::Help),
+        "help.manual" => effect(Effect::Manual),
+        "help.tour" => effect(Effect::Tour),
+        "help.examples" => effect(Effect::Examples),
         "window.workspace" => {
             let id = call
                 .str_arg("id")

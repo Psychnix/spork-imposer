@@ -73,6 +73,8 @@ pub enum Purpose {
         /// The document.
         doc: DocId,
     },
+    /// A keymap file to take over (the page of the first start).
+    ImportKeymap,
     /// The file of the data source of a document (variable data).
     DataFile {
         /// The document.
@@ -103,6 +105,8 @@ pub enum Kind {
     MarkPdf,
     /// Choose a table (CSV, TSV or XLSX) for the variable data.
     DataFile,
+    /// Choose a keymap file (`keymap.json`).
+    KeymapFile,
     /// Choose a program (any file).
     Program,
 }
@@ -231,6 +235,9 @@ fn start(ask: Ask) -> Pending {
     if ask.kind == Kind::MarkPdf {
         dialog = dialog.add_filter("PDF", &["pdf"]);
     }
+    if ask.kind == Kind::KeymapFile {
+        dialog = dialog.add_filter("JSON", &["json"]);
+    }
     if ask.kind == Kind::DataFile {
         dialog = dialog.add_filter("CSV, TSV, XLSX", &["csv", "tsv", "txt", "xlsx"]);
     }
@@ -243,6 +250,7 @@ fn start(ask: Ask) -> Pending {
         | Kind::MarkImage
         | Kind::MarkPdf
         | Kind::DataFile
+        | Kind::KeymapFile
         | Kind::Program => Box::pin(dialog.pick_file()),
         Kind::SaveJob | Kind::SavePack | Kind::SavePdf | Kind::SaveData(_) => {
             Box::pin(dialog.save_file())
@@ -474,6 +482,13 @@ pub enum Prompt {
         /// The name of the job, when it is one.
         name: Option<String>,
     },
+    /// A copy of an example job is there already: write a fresh one or open it as it is.
+    ResetExample {
+        /// The folder name of the example.
+        name: &'static str,
+        /// Its name in the interface.
+        title: String,
+    },
 }
 
 /// What the user chose.
@@ -493,6 +508,8 @@ pub enum Reply {
     SaveAs,
     /// Write the files under new names (`name-2.pdf`).
     Number,
+    /// Open what is there.
+    Open,
 }
 
 /// How many names of existing files the question lists before "und n weitere".
@@ -688,6 +705,23 @@ fn content(ui: &mut Ui, texts: &Texts, prompt: &mut Prompt, fresh: bool) -> Opti
                 }
                 if button(ui, texts.get("ui-pack-replace"), false, fresh) {
                     reply = Some(Reply::Overwrite);
+                }
+            });
+        }
+        Prompt::ResetExample { title, .. } => {
+            heading(ui, texts.get("ui-example-reset-title"));
+            ui.label(texts.fmt("ui-example-reset-text", &[("name", title)]));
+            ui.add_space(space::S3);
+            ui.horizontal(|ui| {
+                // The answer that keeps the changes has the focus.
+                if button(ui, texts.get("ui-example-reset"), false, fresh) {
+                    reply = Some(Reply::Overwrite);
+                }
+                if button(ui, texts.get("ui-example-keep"), true, fresh) {
+                    reply = Some(Reply::Open);
+                }
+                if button(ui, texts.get("ui-file-cancel"), false, fresh) {
+                    reply = Some(Reply::Cancel);
                 }
             });
         }

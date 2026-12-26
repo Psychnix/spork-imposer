@@ -1,0 +1,392 @@
+{
+  "schema_version": 1,
+  "id": "9f8d226d-3296-872c-92b8-4dad4d082dce",
+  "meta": {
+    "name": "Visitenkarten",
+    "customer": "",
+    "order_number": "",
+    "notes": "",
+    "tags": []
+  },
+  "sources": [
+    {
+      "id": "6e2466c8-c73b-88f4-9bd9-bd120570ec9f",
+      "kind": "pdf",
+      "path_abs": "sources/business-cards.pdf",
+      "path_rel": "sources/business-cards.pdf",
+      "sha256": "790ba92b3988c5d2c2a8d72f52e7546f99c46774d2dc8cd9e48c0ffa027fc256",
+      "size": 16134,
+      "page_count": 2,
+      "status": "ok"
+    }
+  ],
+  "pages": [
+    {
+      "id": "37240f21-1116-8e1b-8efb-edcd16c33634",
+      "kind": {
+        "kind": "content",
+        "source": "6e2466c8-c73b-88f4-9bd9-bd120570ec9f",
+        "page_index": 0
+      },
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "67c27b7d-d574-8765-bb15-62c59e97aa6a",
+      "kind": {
+        "kind": "content",
+        "source": "6e2466c8-c73b-88f4-9bd9-bd120570ec9f",
+        "page_index": 1
+      },
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    }
+  ],
+  "products": [
+    {
+      "id": "1b32edb2-974b-8ac4-8265-e76295b407ac",
+      "name": "Product",
+      "kind": {
+        "kind": "flat"
+      },
+      "finished_size": {
+        "kind": "fixed",
+        "size": {
+          "w": "240.94490000000002pt",
+          "h": "155.90550000000002pt"
+        }
+      },
+      "binding": {
+        "kind": "none"
+      },
+      "reading_direction": "ltr",
+      "spine": {
+        "kind": "auto",
+        "allowance": "0pt"
+      },
+      "parts": [
+        {
+          "id": "6557aae7-e17b-8ae0-9355-d3ac95371539",
+          "name": "Content",
+          "kind": "flat",
+          "pages": [
+            "37240f21-1116-8e1b-8efb-edcd16c33634",
+            "67c27b7d-d574-8765-bb15-62c59e97aa6a"
+          ]
+        }
+      ]
+    }
+  ],
+  "layouts": [
+    {
+      "id": "ea17b2d2-65f6-836b-96fc-49d547f8ea05",
+      "name": "Content",
+      "parts": [
+        "6557aae7-e17b-8ae0-9355-d3ac95371539"
+      ],
+      "sheet": {
+        "press": "press.digital-33x48.3",
+        "orientation": "portrait",
+        "sheet_size": {
+          "kind": "fixed",
+          "size": {
+            "w": "320mm",
+            "h": "450mm"
+          }
+        },
+        "work_style": "work_and_turn",
+        "grain": "long",
+        "gripper": "0pt",
+        "side_lay": "left"
+      },
+      "generator": {
+        "kind": "step_repeat",
+        "rows": "auto",
+        "cols": "auto",
+        "slot_size": {
+          "w": "240.94490000000002pt",
+          "h": "155.90550000000002pt"
+        },
+        "rotation": {
+          "kind": "auto_best"
+        },
+        "spacing": {
+          "kind": "gutters",
+          "h": "11.3386pt",
+          "v": "11.3386pt"
+        },
+        "front": {
+          "kind": "same_page"
+        },
+        "back": {
+          "kind": "duplex_pairs"
+        },
+        "fill_last_sheet": "blank"
+      },
+      "assignment": {
+        "rules": []
+      },
+      "marks": [],
+      "gutters": {
+        "between_columns": "0pt",
+        "between_rows": "0pt"
+      },
+      "creep": {
+        "method": {
+          "kind": "off"
+        },
+        "amount": {
+          "kind": "from_paper",
+          "factor": 1.0,
+          "model": "linear"
+        }
+      },
+      "alignment": {
+        "kind": "center"
+      },
+      "overrides": []
+    }
+  ],
+  "mark_sets": [
+    "markset.standard"
+  ],
+  "output": {
+    "standard": "pdf_x4",
+    "file_name": "{job.name}.pdf",
+    "split": "single",
+    "marks_layer": true,
+    "separate_variable_data": false
+  },
+  "exports": {},
+  "overrides": {
+    "presses": {
+      "press.digital-33x48.3": {
+        "id": "press.digital-33x48.3",
+        "name": "Digital 13 × 19 Zoll (33 × 48,3)",
+        "manufacturer": "generisch",
+        "kind": "digital",
+        "min_sheet": {
+          "w": "210mm",
+          "h": "297mm"
+        },
+        "max_sheet": {
+          "w": "330mm",
+          "h": "483mm"
+        },
+        "gripper": "0pt",
+        "non_printable": {
+          "left": "5mm",
+          "right": "5mm",
+          "top": "5mm",
+          "bottom": "5mm"
+        },
+        "perfector": false,
+        "units": 4,
+        "duplex_turn": "long_edge",
+        "costs": {
+          "setup_per_form": 0.0,
+          "per_plate": 0.0,
+          "per_impression": 0.04
+        },
+        "waste": {
+          "fixed": 5,
+          "percent": 1.0
+        }
+      }
+    },
+    "mark_defs": {
+      "mark.bleed": {
+        "id": "mark.bleed",
+        "name": "Beschnittmarken",
+        "kind": {
+          "kind": "bleed",
+          "length": "2mm",
+          "offset": "0mm",
+          "width": "0.25pt"
+        },
+        "anchor": {
+          "kind": "slot",
+          "at": {
+            "kind": "corner_each"
+          },
+          "offset": {
+            "x": "0pt",
+            "y": "0pt"
+          }
+        },
+        "repeat": {
+          "kind": "per_slot"
+        },
+        "visibility": {
+          "sides": "both",
+          "sheets": "all",
+          "parts": []
+        },
+        "rotation": 0,
+        "stacking": "above",
+        "color": {
+          "kind": "registration"
+        },
+        "overprint": false
+      },
+      "mark.crop": {
+        "id": "mark.crop",
+        "name": "Schnittmarken",
+        "kind": {
+          "kind": "crop",
+          "length": "5mm",
+          "offset": "3mm",
+          "width": "0.25pt"
+        },
+        "anchor": {
+          "kind": "slot",
+          "at": {
+            "kind": "corner_each"
+          },
+          "offset": {
+            "x": "0pt",
+            "y": "0pt"
+          }
+        },
+        "repeat": {
+          "kind": "per_slot"
+        },
+        "visibility": {
+          "sides": "both",
+          "sheets": "all",
+          "parts": []
+        },
+        "rotation": 0,
+        "stacking": "above",
+        "color": {
+          "kind": "registration"
+        },
+        "overprint": false
+      },
+      "mark.fold": {
+        "id": "mark.fold",
+        "name": "Falzmarken",
+        "kind": {
+          "kind": "fold",
+          "length": "4mm",
+          "width": "0.25pt",
+          "dash": "1mm"
+        },
+        "anchor": {
+          "kind": "fold_line",
+          "offset": {
+            "x": "0pt",
+            "y": "0pt"
+          }
+        },
+        "repeat": {
+          "kind": "per_fold_line"
+        },
+        "visibility": {
+          "sides": "both",
+          "sheets": "all",
+          "parts": []
+        },
+        "rotation": 0,
+        "stacking": "above",
+        "color": {
+          "kind": "registration"
+        },
+        "overprint": false
+      },
+      "mark.info-text": {
+        "id": "mark.info-text",
+        "name": "Infozeile",
+        "kind": {
+          "kind": "text",
+          "template": "{job.name} · {part.name} · Bogen {sheet.index}/{sheet.count} · {if side == 'front'}Vorderseite{else}Rückseite{end} · {date:%Y-%m-%d}",
+          "font": "Inter",
+          "size": "6pt",
+          "align": "left",
+          "wrap": false,
+          "fit": "none"
+        },
+        "anchor": {
+          "kind": "printable_area",
+          "anchor": "bottom_left",
+          "offset": {
+            "x": "5mm",
+            "y": "2mm"
+          }
+        },
+        "repeat": {
+          "kind": "per_side"
+        },
+        "visibility": {
+          "sides": "both",
+          "sheets": "all",
+          "parts": []
+        },
+        "rotation": 0,
+        "stacking": "above",
+        "color": {
+          "kind": "registration"
+        },
+        "overprint": false
+      }
+    },
+    "mark_sets": {
+      "markset.standard": {
+        "id": "markset.standard",
+        "name": "Standard",
+        "marks": [
+          {
+            "kind": "library",
+            "id": "mark.crop"
+          },
+          {
+            "kind": "library",
+            "id": "mark.bleed"
+          },
+          {
+            "kind": "library",
+            "id": "mark.fold"
+          },
+          {
+            "kind": "library",
+            "id": "mark.info-text"
+          }
+        ]
+      }
+    }
+  }
+}

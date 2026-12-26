@@ -23,6 +23,7 @@ use spork_session::{
 };
 
 use super::areas::{self, Area, Areas, Found};
+use super::resources::Resources;
 use super::toasts::{self, Action, Kind, Toasts};
 use super::toolbar::OptionsHost;
 use super::view_states::{Canvases, ViewStates};
@@ -41,6 +42,7 @@ use crate::commands::palette_ui::{Event, Palette};
 use crate::commands::registry::{self, CommandSpec};
 use crate::design::tokens::{chrome, space};
 use crate::design::{self, Tokens};
+use crate::help;
 use crate::panels::frame::{self, Thumbs};
 use crate::panels::{PanelId, settings};
 use crate::session::{Connection, Notice, State, TaskStatus};
@@ -228,6 +230,8 @@ pub enum Out {
         /// Whether it is kept in the file.
         file: bool,
     },
+    /// The first start, the examples and the keymap import (`files.md` 7).
+    Onboarding(Onboarding),
 }
 
 /// What the Bibliothek panel asks of the library (`panels-core.md` 7.6).
@@ -407,6 +411,12 @@ pub struct Env<'a> {
     pub page_fresh: bool,
     /// The questions about changed numbers of pages of the active document.
     pub decisions: &'a [hints::PageDecision],
+    /// The page of the first start takes the place of the start workspace.
+    pub first_run: bool,
+    /// Where the manual and the example jobs are.
+    pub resources: &'a Resources,
+    /// The cache folder, where the thumbnails of the recent files are.
+    pub cache_dir: Option<&'a Path>,
 }
 
 /// What the shell and the menu bar of the system exchange (the bar itself is outside the shell:
@@ -478,6 +488,7 @@ fn waits_for_answer(item: &Out) -> bool {
             | Out::Open(_)
             | Out::Reveal(_)
             | Out::SetSettings(_)
+            | Out::Onboarding(_)
             | Out::SetKeymap { .. }
             | Out::Recovery(_)
             | Out::Hint(..)
@@ -733,6 +744,12 @@ pub struct Shell {
     exports: export::ExportState,
     /// Autosave and the recovery card, where they are turned on.
     recovery: Option<recovery::Recovery>,
+    /// The first start, the tour, the examples, the thumbnails and the help.
+    onboarding: onboarding::State,
+    /// The data folder of the user.
+    data_dir: Option<PathBuf>,
+    /// The cache folder, once the tile service is set: the thumbnails live there.
+    cache: Option<PathBuf>,
 }
 
 impl Shell {
@@ -813,6 +830,9 @@ impl Shell {
             host: crate::platform::host_name(),
             exports: export::ExportState::default(),
             recovery: None,
+            onboarding: onboarding::State::new(os),
+            data_dir: None,
+            cache: None,
         }
     }
 
@@ -830,6 +850,7 @@ impl Shell {
 
     /// Tells the shell where the page images come from and where their cache lives.
     pub fn set_render(&mut self, render: Render) {
+        self.cache = Some(render.cache_dir.clone());
         self.render = render;
     }
 
@@ -926,6 +947,7 @@ impl Shell {
     /// find their values there when a document opens and leave them there when it closes.
     #[must_use]
     pub fn with_data_dir(mut self, dir: Option<PathBuf>) -> Self {
+        self.data_dir.clone_from(&dir);
         self.view_states = ViewStates::new(dir.map(|d| d.join(super::view_states::FOLDER)));
         self
     }
@@ -988,6 +1010,8 @@ impl Shell {
         self.follow_recovery(&ctx, now);
         self.follow_links();
         self.follow_packs();
+        self.follow_thumbnails();
+        self.follow_captures();
         self.follow_focus(&ctx, now);
         self.retire_hidden_gestures();
         self.want_slices(&ctx);
@@ -1024,6 +1048,7 @@ impl Shell {
         let managed = self.workspaces.listed(&self.texts);
         let open = self.open_panels();
         let doc = self.active;
+        let first_run = self.shows_first_run();
         let canvas = doc.map(|doc| {
             self.view_states
                 .canvas(&mut self.canvases, &self.scope, doc)
@@ -1043,6 +1068,9 @@ impl Shell {
         };
         let drawn = {
             let env = Env {
+                first_run,
+                resources: &self.onboarding.resources,
+                cache_dir: self.cache.as_deref(),
                 texts: &self.texts,
                 t: &t,
                 state: self.connection.state(),
@@ -1111,7 +1139,7 @@ impl Shell {
         }
         self.focus_pending(&ctx);
         for action in drawn.actions {
-            self.dock_action(action, &workspace_id);
+            self.dock_action(&ctx, action, &workspace_id);
         }
         if let Some(then) = self.toasts.show(&ctx, &self.texts) {
             out.push(then);
@@ -1120,6 +1148,9 @@ impl Shell {
             self.areas.push(found);
         }
         self.overlays_ui(&ctx, &t, &facts, &mut out);
+        // F1 asks about what had the focus before the palette took it.
+        help::end_frame(&ctx, self.palette.is_open());
+        self.tour_ui(&ctx, &t, self.files.modal() || self.palette.is_open());
         self.export_popover(&ctx, &t, &mut out);
         self.split_popover(&ctx, &t);
         let asking = self.files.modal() || self.palette.is_open();
@@ -1413,6 +1444,7 @@ impl Shell {
         let mut toasts = Vec::new();
         let mut replaced = Vec::new();
         let mut lacking = false;
+        let mut analysed = Vec::new();
         let state = self.connection.state();
         for task in state.tasks.ordered() {
             if task.is_running() || !self.told.insert(task.id) {
@@ -1428,6 +1460,11 @@ impl Shell {
                 && matches!(task.kind.as_str(), "replace_source" | "relink_sources")
             {
                 replaced.push((doc, result.clone()));
+            }
+            if let (Some(doc), TaskStatus::Done { .. }) = (task.doc, &task.status)
+                && task.kind == "analyze_sources"
+            {
+                analysed.push(doc);
             }
             let kind = self.texts.get(&task_kind_key(&self.texts, &task.kind));
             match &task.status {
@@ -1461,6 +1498,23 @@ impl Shell {
         }
         if lacking {
             self.show_panel(ctx, PanelId::Tasks);
+        }
+        for doc in analysed {
+            self.refetch_analyses(doc);
+        }
+    }
+
+    /// The analyses of `doc` that were refused before its files were read are asked again.
+    fn refetch_analyses(&mut self, doc: DocId) {
+        let store = self.connection.state_mut().store(doc);
+        let refused: Vec<Slice> = store
+            .entries()
+            .iter()
+            .map(|entry| entry.slice.clone())
+            .filter(|slice| matches!(slice, Slice::Analysis { .. }))
+            .collect();
+        for slice in &refused {
+            store.refresh(slice);
         }
     }
 
@@ -1752,6 +1806,7 @@ impl Shell {
             Out::LoadAssets(kind) => {
                 self.load_assets(kind, true);
             }
+            Out::Onboarding(op) => self.onboarding_op(ctx, op),
         }
     }
 
@@ -2043,6 +2098,10 @@ impl Shell {
 
     fn effect(&mut self, ctx: &Context, effect: Effect) {
         match effect {
+            Effect::Help => self.help(&help::target(ctx)),
+            Effect::Manual => self.help(&help::Target::default()),
+            Effect::Tour => self.start_tour(ctx),
+            Effect::Examples => self.show_panel(ctx, PanelId::Examples),
             Effect::OpenPalette => {
                 self.palette.open();
                 self.show_overlays_in(ctx);
@@ -2276,11 +2335,10 @@ impl Shell {
     }
 
     /// What a menu or button of a dock asked for.
-    fn dock_action(&mut self, action: DockAction, workspace: &str) {
-        if let DockAction::Help(_) = action {
-            // The manual comes with a later milestone.
-            let text = self.texts.get("cmd-why-not-yet");
-            self.toasts.push(Kind::Info, text, None);
+    fn dock_action(&mut self, ctx: &Context, action: DockAction, workspace: &str) {
+        if let DockAction::Help(panel) = action {
+            self.help_panel(panel);
+            ctx.request_repaint();
             return;
         }
         if let Some(workspace) = self.workspaces.get_mut(workspace) {
@@ -2522,6 +2580,16 @@ struct Drawn {
     fitted: Option<(u64, u64)>,
 }
 
+impl Shell {
+    fn tour_ui(&mut self, ctx: &Context, t: &Tokens, asking: bool) {
+        if let Some(mut tour) = self.onboarding.tour.take()
+            && tour.show(ctx, &self.texts, t, asking)
+        {
+            self.onboarding.tour = Some(tour);
+        }
+    }
+}
+
 /// Draws the panels around the work area in the order of `shell.md` 2.1: the rows on top, the
 /// status bar, the tool bar, and the dock of the workspace in the rest. In focus mode only the
 /// main panel of the workspace is drawn in the rest, and the tool options are left out.
@@ -2610,6 +2678,10 @@ fn draw(
     egui::CentralPanel::default()
         .frame(Frame::new().fill(t.surface_0))
         .show(ui, |ui| match workspace {
+            _ if env.first_run && page.is_none() && env.workspace == workspaces::START => {
+                areas.push(landmark(ui, Area::Main));
+                crate::shell::first_run::show(ui, env, out);
+            }
             _ if page.is_some() => {
                 areas.push(landmark(ui, Area::Main));
                 if let Some(page) = page {
@@ -2648,6 +2720,7 @@ mod library;
 mod links;
 mod marks;
 mod new_layout;
+mod onboarding;
 mod open_tabs;
 mod other_windows;
 mod pack;
@@ -2656,6 +2729,7 @@ mod registration;
 mod split;
 mod suggestions;
 mod templates;
+pub use onboarding::Onboarding;
 pub use other_windows::Plan;
 #[cfg(test)]
 mod access_tests;

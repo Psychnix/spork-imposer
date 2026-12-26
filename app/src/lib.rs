@@ -11,6 +11,7 @@ pub mod commands;
 pub mod crash;
 pub mod design;
 pub mod gallery;
+pub mod help;
 pub mod inspector;
 pub mod logging;
 pub mod panels;

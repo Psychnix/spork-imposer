@@ -127,6 +127,7 @@ impl Shell {
         }
         let t = design::current(&ctx);
         self.overlays_ui(&ctx, &t, &facts, &mut out);
+        crate::help::end_frame(&ctx, self.palette.is_open());
         self.split_popover(&ctx, &t);
         self.focus_pending(&ctx);
         let asked = !out.is_empty();
@@ -232,6 +233,9 @@ impl Shell {
                 asks: crate::canvas::Asks::default(),
             };
             let env = Env {
+                first_run: false,
+                resources: &self.onboarding.resources,
+                cache_dir: self.cache.as_deref(),
                 texts: &self.texts,
                 t: &t,
                 state: self.connection.state(),
@@ -344,6 +348,9 @@ impl Shell {
                 asks: crate::canvas::Asks::default(),
             };
             let env = Env {
+                first_run: false,
+                resources: &self.onboarding.resources,
+                cache_dir: self.cache.as_deref(),
                 texts: &self.texts,
                 t: &t,
                 state: self.connection.state(),
@@ -406,9 +413,8 @@ impl Shell {
             actions
         };
         for action in actions {
-            if let DockAction::Help(_) = action {
-                let text = self.texts.get("cmd-why-not-yet");
-                self.toasts.push(super::Kind::Info, text, None);
+            if let DockAction::Help(panel) = action {
+                self.help_panel(panel);
             } else {
                 dock::apply(&mut layout, action);
             }

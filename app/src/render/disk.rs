@@ -39,6 +39,19 @@ pub struct Stored {
     pub rgba: Vec<u8>,
 }
 
+/// The image of `key` in the cache below `cache_dir`, read directly: no index is opened and
+/// nothing is deleted, so a reader beside the tile service (the thumbnails of the recent files)
+/// leaves its bookkeeping alone.
+#[must_use]
+pub fn read_stored(cache_dir: &Path, key: &TileKey) -> Option<Stored> {
+    let path = cache_dir
+        .join("tiles")
+        .join(key.prefix())
+        .join(key.source.as_str())
+        .join(format!("{}.zst", key.file_stem()));
+    read_image(&path)
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 struct IndexFile {
     protocol: u32,

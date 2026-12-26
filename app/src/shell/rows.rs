@@ -12,6 +12,7 @@ use spork_session::{DocId, Slice, SliceData};
 
 use super::chrome::{Env, Out};
 use super::open_pages::{OpenPage, PageOp};
+use super::tour::{self, Spot};
 use super::widgets::{self, Look};
 use crate::commands::invocation::Invocation;
 use crate::design::icons::{self, Icon};
@@ -498,6 +499,7 @@ fn badge(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
         },
     );
     response.widget_info(|| WidgetInfo::labeled(Role::Button, panel_exists, &name));
+    tour::spot(ui, Spot::Issues, rect);
     let painter = ui.painter();
     if panel_exists && response.hovered() {
         painter.rect_filled(rect, radius::FIELD, t.surface_2);
@@ -569,6 +571,7 @@ fn export(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
         Err(key) => button.on_disabled_hover_text(env.texts.get(key)),
     };
     crate::panels::output::note_export_button(ui.ctx(), button.rect);
+    tour::spot(ui, Spot::Export, button.rect);
     if button.clicked() {
         out.push(Out::Run(Invocation::new("file.export")));
     }
@@ -576,6 +579,7 @@ fn export(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
 
 /// The workspace row: one tab per workspace and the workspace menu.
 pub fn workspaces(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
+    tour::spot(ui, Spot::Workspaces, ui.max_rect());
     let lists = env.lists();
     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
         ui.menu_button(env.texts.get("ui-workspace-menu"), |ui| {

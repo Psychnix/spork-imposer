@@ -7,7 +7,9 @@ mod check_deps;
 mod check_headers;
 mod fetch_pdfium;
 mod fetch_schemas;
+mod gen_examples;
 mod gen_fixtures;
+mod gen_help;
 mod gen_schema;
 mod release;
 
@@ -28,6 +30,10 @@ enum Command {
     CheckDeps,
     /// Verify SPDX license headers in all source files.
     CheckHeaders,
+    /// Write the example jobs with their source files (`files.md` 7.3).
+    GenExamples(gen_examples::Args),
+    /// Write the placeholder pages of the manual into `resources/help/`.
+    GenHelp(gen_help::Args),
     /// Generate test fixtures.
     GenFixtures(gen_fixtures::Args),
     /// Generate the JSON schemas of the file formats in `schema/`.
@@ -61,6 +67,8 @@ fn main() -> ExitCode {
     match Cli::parse().command {
         Command::CheckDeps => check_deps::run(),
         Command::CheckHeaders => check_headers::run(),
+        Command::GenExamples(args) => gen_examples::run(&args),
+        Command::GenHelp(args) => gen_help::run(&args),
         Command::GenFixtures(args) => gen_fixtures::run(&args),
         Command::GenSchema(args) => gen_schema::run(&args),
         Command::FetchPdfium(args) => fetch_pdfium::run(&args),

@@ -12,11 +12,15 @@
 pub mod areas;
 pub mod chrome;
 pub mod dirs;
+pub mod examples;
 pub mod files;
+pub mod first_run;
 pub mod hints;
 pub mod native_menu;
 pub mod open_pages;
+pub mod recent;
 pub mod recovery;
+pub mod resources;
 pub mod reveal;
 pub mod rows;
 pub mod save_as;
@@ -25,6 +29,7 @@ pub mod statusbar;
 pub mod titlebar;
 pub mod toasts;
 pub mod toolbar;
+pub mod tour;
 pub mod view_states;
 pub mod widgets;
 pub mod window_state;
@@ -466,7 +471,12 @@ pub fn run(args: impl IntoIterator<Item = String>) -> ExitCode {
             let native_menu = NativeMenu::install(&cc.egui_ctx);
             let mut shell = Shell::new(connection, texts, config_dir.clone(), os)
                 .with_data_dir(data_dir)
-                .with_forced_language(forced_language);
+                .with_forced_language(forced_language)
+                .with_resources(resources::Resources::discover());
+            // A report of the start takes the first screen.
+            if report.is_none() {
+                shell = shell.with_first_run();
+            }
             if folders.data.is_some() {
                 shell = shell.with_recovery(recovery::Options {
                     host,

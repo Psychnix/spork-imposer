@@ -719,9 +719,9 @@ fn the_shortcuts_of_the_keymap_work_in_the_shell() {
 #[test]
 fn a_refused_shortcut_says_why_in_a_toast() {
     let mut h = harness(nothing(Lang::En), wide());
-    // `help.tour` is not available yet; the toast says so.
+    // `help.whats_new` is not available yet; the toast says so.
     let ctx = h.ctx.clone();
-    h.state_mut().run(&ctx, &Invocation::new("help.tour"));
+    h.state_mut().run(&ctx, &Invocation::new("help.whats_new"));
     h.run_steps(3);
     let texts: Vec<_> = h
         .state()

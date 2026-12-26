@@ -1,0 +1,849 @@
+{
+  "schema_version": 1,
+  "id": "7e2258a6-be5a-82f7-aff6-f8b1e1e09502",
+  "meta": {
+    "name": "Broschüre A5",
+    "customer": "",
+    "order_number": "",
+    "notes": "",
+    "tags": []
+  },
+  "sources": [
+    {
+      "id": "b4d7e941-1c6a-89ce-b079-8fabd76cbe89",
+      "kind": "pdf",
+      "path_abs": "sources/brochure-a5.pdf",
+      "path_rel": "sources/brochure-a5.pdf",
+      "sha256": "be619e85308497a36a69eb542e1786bb2246eebf3163be14121a847d9cdad9b7",
+      "size": 128966,
+      "page_count": 16,
+      "status": "ok"
+    }
+  ],
+  "pages": [
+    {
+      "id": "1831e4b3-70d9-89fe-9155-7394e880e5b1",
+      "kind": {
+        "kind": "content",
+        "source": "b4d7e941-1c6a-89ce-b079-8fabd76cbe89",
+        "page_index": 0
+      },
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "d665ed48-7464-8a98-9915-d05443d31e25",
+      "kind": {
+        "kind": "content",
+        "source": "b4d7e941-1c6a-89ce-b079-8fabd76cbe89",
+        "page_index": 1
+      },
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "3598a934-16ba-8ec0-8cd0-6f5f8213c5b3",
+      "kind": {
+        "kind": "content",
+        "source": "b4d7e941-1c6a-89ce-b079-8fabd76cbe89",
+        "page_index": 2
+      },
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "2bd8fe28-d852-898f-b11d-42538e163d9a",
+      "kind": {
+        "kind": "content",
+        "source": "b4d7e941-1c6a-89ce-b079-8fabd76cbe89",
+        "page_index": 3
+      },
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "68b45699-fb7f-85a3-9a20-f4de24af3950",
+      "kind": {
+        "kind": "content",
+        "source": "b4d7e941-1c6a-89ce-b079-8fabd76cbe89",
+        "page_index": 4
+      },
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "1d3fea32-8c37-841a-aa83-a336f8a62225",
+      "kind": {
+        "kind": "content",
+        "source": "b4d7e941-1c6a-89ce-b079-8fabd76cbe89",
+        "page_index": 5
+      },
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "841d1292-e800-8a40-a0fc-34327146a3bb",
+      "kind": {
+        "kind": "content",
+        "source": "b4d7e941-1c6a-89ce-b079-8fabd76cbe89",
+        "page_index": 6
+      },
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "041ae108-dd5f-8646-a6f1-f0382ff26a8b",
+      "kind": {
+        "kind": "content",
+        "source": "b4d7e941-1c6a-89ce-b079-8fabd76cbe89",
+        "page_index": 7
+      },
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "11ad074b-ac3b-8c8c-aa65-f01adc1e7a84",
+      "kind": {
+        "kind": "content",
+        "source": "b4d7e941-1c6a-89ce-b079-8fabd76cbe89",
+        "page_index": 8
+      },
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "88f89c09-e43d-8759-b0f4-182ce57a991b",
+      "kind": {
+        "kind": "content",
+        "source": "b4d7e941-1c6a-89ce-b079-8fabd76cbe89",
+        "page_index": 9
+      },
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "10eb14e9-75d6-856e-a395-3639baac7a06",
+      "kind": {
+        "kind": "content",
+        "source": "b4d7e941-1c6a-89ce-b079-8fabd76cbe89",
+        "page_index": 10
+      },
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "3db6285a-46c5-8b93-8fcc-6a41ec271aa2",
+      "kind": {
+        "kind": "content",
+        "source": "b4d7e941-1c6a-89ce-b079-8fabd76cbe89",
+        "page_index": 11
+      },
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "d8ddc76c-6c0f-8e9a-8f92-56c99711ac35",
+      "kind": {
+        "kind": "content",
+        "source": "b4d7e941-1c6a-89ce-b079-8fabd76cbe89",
+        "page_index": 12
+      },
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "e01039c1-3917-84aa-bce5-bed296d86149",
+      "kind": {
+        "kind": "content",
+        "source": "b4d7e941-1c6a-89ce-b079-8fabd76cbe89",
+        "page_index": 13
+      },
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "78024094-2a57-8313-b231-f2e9365a1818",
+      "kind": {
+        "kind": "content",
+        "source": "b4d7e941-1c6a-89ce-b079-8fabd76cbe89",
+        "page_index": 14
+      },
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    },
+    {
+      "id": "977eb7fb-75f3-8128-b04f-b6a265d92173",
+      "kind": {
+        "kind": "content",
+        "source": "b4d7e941-1c6a-89ce-b079-8fabd76cbe89",
+        "page_index": 15
+      },
+      "adjust": {
+        "rotate": 0,
+        "scale": {
+          "kind": "none"
+        },
+        "offset": {
+          "x": "0pt",
+          "y": "0pt"
+        },
+        "anchor": "center",
+        "trim_source": {
+          "kind": "trim"
+        },
+        "bleed_source": {
+          "kind": "from_bleed_box"
+        },
+        "mirror": false,
+        "skip_output": false
+      }
+    }
+  ],
+  "products": [
+    {
+      "id": "8a3d17bd-4c6e-8d72-beaf-732f53d94708",
+      "name": "Product",
+      "kind": {
+        "kind": "bound"
+      },
+      "finished_size": {
+        "kind": "fixed",
+        "size": {
+          "w": "419.5276pt",
+          "h": "595.2755999999999pt"
+        }
+      },
+      "binding": {
+        "kind": "saddle_stitch",
+        "lip": "0mm"
+      },
+      "reading_direction": "ltr",
+      "spine": {
+        "kind": "auto",
+        "allowance": "0pt"
+      },
+      "parts": [
+        {
+          "id": "4915dab1-0532-85cd-9d78-b919fc9d3194",
+          "name": "Content",
+          "kind": "body",
+          "pages": [
+            "1831e4b3-70d9-89fe-9155-7394e880e5b1",
+            "d665ed48-7464-8a98-9915-d05443d31e25",
+            "3598a934-16ba-8ec0-8cd0-6f5f8213c5b3",
+            "2bd8fe28-d852-898f-b11d-42538e163d9a",
+            "68b45699-fb7f-85a3-9a20-f4de24af3950",
+            "1d3fea32-8c37-841a-aa83-a336f8a62225",
+            "841d1292-e800-8a40-a0fc-34327146a3bb",
+            "041ae108-dd5f-8646-a6f1-f0382ff26a8b",
+            "11ad074b-ac3b-8c8c-aa65-f01adc1e7a84",
+            "88f89c09-e43d-8759-b0f4-182ce57a991b",
+            "10eb14e9-75d6-856e-a395-3639baac7a06",
+            "3db6285a-46c5-8b93-8fcc-6a41ec271aa2",
+            "d8ddc76c-6c0f-8e9a-8f92-56c99711ac35",
+            "e01039c1-3917-84aa-bce5-bed296d86149",
+            "78024094-2a57-8313-b231-f2e9365a1818",
+            "977eb7fb-75f3-8128-b04f-b6a265d92173"
+          ]
+        }
+      ]
+    }
+  ],
+  "layouts": [
+    {
+      "id": "0e563f53-b6de-8b4f-a2c3-d7fdc71084ca",
+      "name": "Content",
+      "parts": [
+        "4915dab1-0532-85cd-9d78-b919fc9d3194"
+      ],
+      "sheet": {
+        "press": "press.digital-33x48.3",
+        "orientation": "portrait",
+        "sheet_size": {
+          "kind": "fixed",
+          "size": {
+            "w": "330mm",
+            "h": "483mm"
+          }
+        },
+        "work_style": "work_and_back",
+        "grain": "long",
+        "gripper": "0pt",
+        "side_lay": "left"
+      },
+      "generator": {
+        "kind": "signature",
+        "scheme": "fold.cross-8",
+        "n_up": {
+          "cols": 1,
+          "rows": 1
+        },
+        "block_content": "successive",
+        "collect": "inserting",
+        "sheets_per_section": "auto",
+        "signature_plan": {
+          "kind": "auto",
+          "schemes": [
+            "fold.single-4"
+          ]
+        },
+        "cell": {
+          "trim_head": "0pt",
+          "trim_foot": "0pt",
+          "trim_face": "0pt",
+          "spine": "0pt",
+          "milling": "0pt",
+          "lip": "0pt",
+          "lip_side": "front",
+          "bleed": {
+            "source": {
+              "kind": "from_page"
+            }
+          },
+          "cut_gutter_h": "0pt",
+          "cut_gutter_v": "0pt",
+          "orientation_policy": "auto"
+        }
+      },
+      "assignment": {
+        "rules": []
+      },
+      "marks": [],
+      "gutters": {
+        "between_columns": "0pt",
+        "between_rows": "0pt"
+      },
+      "creep": {
+        "method": {
+          "kind": "off"
+        },
+        "amount": {
+          "kind": "from_paper",
+          "factor": 1.0,
+          "model": "linear"
+        }
+      },
+      "alignment": {
+        "kind": "center"
+      },
+      "overrides": []
+    }
+  ],
+  "mark_sets": [
+    "markset.standard"
+  ],
+  "output": {
+    "standard": "pdf_x4",
+    "file_name": "{job.name}.pdf",
+    "split": "single",
+    "marks_layer": true,
+    "separate_variable_data": false
+  },
+  "exports": {},
+  "overrides": {
+    "presses": {
+      "press.digital-33x48.3": {
+        "id": "press.digital-33x48.3",
+        "name": "Digital 13 × 19 Zoll (33 × 48,3)",
+        "manufacturer": "generisch",
+        "kind": "digital",
+        "min_sheet": {
+          "w": "210mm",
+          "h": "297mm"
+        },
+        "max_sheet": {
+          "w": "330mm",
+          "h": "483mm"
+        },
+        "gripper": "0pt",
+        "non_printable": {
+          "left": "5mm",
+          "right": "5mm",
+          "top": "5mm",
+          "bottom": "5mm"
+        },
+        "perfector": false,
+        "units": 4,
+        "duplex_turn": "long_edge",
+        "costs": {
+          "setup_per_form": 0.0,
+          "per_plate": 0.0,
+          "per_impression": 0.04
+        },
+        "waste": {
+          "fixed": 5,
+          "percent": 1.0
+        }
+      }
+    },
+    "fold_schemes": {
+      "fold.cross-8": {
+        "id": "fold.cross-8",
+        "name": "Kreuzfalz 8-seitig",
+        "pages": 8,
+        "grid": {
+          "cols": 2,
+          "rows": 2
+        },
+        "folds": [
+          {
+            "axis": "h",
+            "at": {
+              "kind": "fraction",
+              "value": 0.5
+            },
+            "direction": "under",
+            "which": "second"
+          },
+          {
+            "axis": "v",
+            "at": {
+              "kind": "fraction",
+              "value": 0.5
+            },
+            "direction": "under",
+            "which": "second"
+          }
+        ],
+        "panels": []
+      },
+      "fold.single-4": {
+        "id": "fold.single-4",
+        "name": "Einbruch 4-seitig",
+        "pages": 4,
+        "grid": {
+          "cols": 2,
+          "rows": 1
+        },
+        "folds": [
+          {
+            "axis": "v",
+            "at": {
+              "kind": "fraction",
+              "value": 0.5
+            },
+            "direction": "under",
+            "which": "first"
+          }
+        ],
+        "panels": [],
+        "jdf_name": "F4-2"
+      }
+    },
+    "mark_defs": {
+      "mark.bleed": {
+        "id": "mark.bleed",
+        "name": "Beschnittmarken",
+        "kind": {
+          "kind": "bleed",
+          "length": "2mm",
+          "offset": "0mm",
+          "width": "0.25pt"
+        },
+        "anchor": {
+          "kind": "slot",
+          "at": {
+            "kind": "corner_each"
+          },
+          "offset": {
+            "x": "0pt",
+            "y": "0pt"
+          }
+        },
+        "repeat": {
+          "kind": "per_slot"
+        },
+        "visibility": {
+          "sides": "both",
+          "sheets": "all",
+          "parts": []
+        },
+        "rotation": 0,
+        "stacking": "above",
+        "color": {
+          "kind": "registration"
+        },
+        "overprint": false
+      },
+      "mark.crop": {
+        "id": "mark.crop",
+        "name": "Schnittmarken",
+        "kind": {
+          "kind": "crop",
+          "length": "5mm",
+          "offset": "3mm",
+          "width": "0.25pt"
+        },
+        "anchor": {
+          "kind": "slot",
+          "at": {
+            "kind": "corner_each"
+          },
+          "offset": {
+            "x": "0pt",
+            "y": "0pt"
+          }
+        },
+        "repeat": {
+          "kind": "per_slot"
+        },
+        "visibility": {
+          "sides": "both",
+          "sheets": "all",
+          "parts": []
+        },
+        "rotation": 0,
+        "stacking": "above",
+        "color": {
+          "kind": "registration"
+        },
+        "overprint": false
+      },
+      "mark.fold": {
+        "id": "mark.fold",
+        "name": "Falzmarken",
+        "kind": {
+          "kind": "fold",
+          "length": "4mm",
+          "width": "0.25pt",
+          "dash": "1mm"
+        },
+        "anchor": {
+          "kind": "fold_line",
+          "offset": {
+            "x": "0pt",
+            "y": "0pt"
+          }
+        },
+        "repeat": {
+          "kind": "per_fold_line"
+        },
+        "visibility": {
+          "sides": "both",
+          "sheets": "all",
+          "parts": []
+        },
+        "rotation": 0,
+        "stacking": "above",
+        "color": {
+          "kind": "registration"
+        },
+        "overprint": false
+      },
+      "mark.info-text": {
+        "id": "mark.info-text",
+        "name": "Infozeile",
+        "kind": {
+          "kind": "text",
+          "template": "{job.name} · {part.name} · Bogen {sheet.index}/{sheet.count} · {if side == 'front'}Vorderseite{else}Rückseite{end} · {date:%Y-%m-%d}",
+          "font": "Inter",
+          "size": "6pt",
+          "align": "left",
+          "wrap": false,
+          "fit": "none"
+        },
+        "anchor": {
+          "kind": "printable_area",
+          "anchor": "bottom_left",
+          "offset": {
+            "x": "5mm",
+            "y": "2mm"
+          }
+        },
+        "repeat": {
+          "kind": "per_side"
+        },
+        "visibility": {
+          "sides": "both",
+          "sheets": "all",
+          "parts": []
+        },
+        "rotation": 0,
+        "stacking": "above",
+        "color": {
+          "kind": "registration"
+        },
+        "overprint": false
+      }
+    },
+    "mark_sets": {
+      "markset.standard": {
+        "id": "markset.standard",
+        "name": "Standard",
+        "marks": [
+          {
+            "kind": "library",
+            "id": "mark.crop"
+          },
+          {
+            "kind": "library",
+            "id": "mark.bleed"
+          },
+          {
+            "kind": "library",
+            "id": "mark.fold"
+          },
+          {
+            "kind": "library",
+            "id": "mark.info-text"
+          }
+        ]
+      }
+    }
+  }
+}
