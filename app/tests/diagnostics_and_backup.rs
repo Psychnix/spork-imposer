@@ -498,8 +498,12 @@ fn a_backup_restores_into_a_fresh_folder_and_asks_about_the_same_ids() {
 
     let mut wanted = settings.clone();
     wanted.recent_files = Vec::new();
+    // The restored keymap file is the one in use from now on.
+    assert_eq!(wanted.keymap, spork_session::Keymap::Standard);
+    wanted.keymap = spork_session::Keymap::File("keymap.json".into());
     b.until("the settings arrive", |h| {
-        h.state().connection().state().settings.units == Units::Pt
+        let settings = &h.state().connection().state().settings;
+        settings.units == Units::Pt && settings.keymap == wanted.keymap
     });
     assert_eq!(b.settings(), wanted);
     assert_eq!(

@@ -359,7 +359,9 @@ fn goes_on(text: &[char], at: usize, space: usize) -> Option<usize> {
         };
         let slashed = bare.iter().skip(1).any(|c| is_separator(*c));
         let file = extension(&normal(bare)).is_some();
-        if slashed || (!named && file) {
+        // A name that looks complete may still go on (`acme.inc customer.pdf`): when in
+        // doubt, more is removed.
+        if slashed || file {
             return Some(end - usize::from(ended));
         }
         if named || ended || word + 1 == LOOK_AHEAD {
@@ -435,6 +437,14 @@ mod tests {
 
     fn clean(text: &str) -> String {
         Redactor::new("maria", "press-pc").redact(text)
+    }
+
+    #[test]
+    fn a_spaced_name_after_a_dotted_part_goes_with_the_path() {
+        let out = clean("open /home/a/acme.inc customer.pdf now");
+        assert!(!out.contains("customer"), "{out}");
+        assert!(!out.contains("acme"), "{out}");
+        assert!(out.contains("<datei-1>.pdf"), "{out}");
     }
 
     #[test]

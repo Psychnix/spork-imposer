@@ -36,6 +36,8 @@ enum Answer {
     Set(Result<Response, RpcError>),
     /// An asset was imported.
     Imported(Result<Response, RpcError>),
+    /// The restored keymap file was chosen in the settings.
+    KeymapChosen(Result<Response, RpcError>),
 }
 
 /// A backup on its way.
@@ -75,6 +77,8 @@ struct Applying {
     skipped: usize,
     /// The library part was reached.
     library: bool,
+    /// The settings the restore set, if it did: the base for choosing the restored keymap.
+    settings: Option<Settings>,
 }
 
 /// What the shell keeps about backups.
@@ -440,12 +444,34 @@ impl Shell {
                             .any(|i| i.kind == kind && &i.id == id))
                 },
             );
+            self.backups.applying.settings = Some(merged.clone());
             let request = Request::SetSettings {
                 settings: Box::new(merged),
             };
             self.send_backup(request, Answer::Set);
         } else {
             self.restore_files();
+        }
+    }
+
+    /// Uses the restored keymap now and names its file in the settings, so that it is the one
+    /// in use after a start too.
+    fn choose_restored_keymap(&mut self, keymap: Keymap) {
+        self.keymap = keymap;
+        let wanted = spork_session::Keymap::File(KEYMAP_FILE.to_owned());
+        let mut settings = self
+            .backups
+            .applying
+            .settings
+            .take()
+            .unwrap_or_else(|| self.connection.state().settings.clone());
+        if settings.keymap != wanted {
+            settings.keymap = wanted;
+            self.backups.applying.settings = Some(settings.clone());
+            let request = Request::SetSettings {
+                settings: Box::new(settings),
+            };
+            self.send_backup(request, Answer::KeymapChosen);
         }
     }
 
@@ -498,16 +524,28 @@ impl Shell {
         };
         let mut done = Vec::new();
         let mut errors = Vec::new();
+        let mut chosen = None;
         if restore.chosen.keymap
             && let Some(text) = &restore.content.keymap
         {
-            match Keymap::from_file(text, self.os).and_then(|_| {
-                write_atomic(&config.join(KEYMAP_FILE), text).map_err(|e| e.to_string())
+            match Keymap::from_file(text, self.os).and_then(|(keymap, _)| {
+                write_atomic(&config.join(KEYMAP_FILE), text)
+                    .map(|()| keymap)
+                    .map_err(|e| e.to_string())
             }) {
-                Ok(()) => done.push("ui-restore-done-keymap"),
+                Ok(keymap) => {
+                    done.push("ui-restore-done-keymap");
+                    chosen = Some(keymap);
+                }
                 Err(error) => errors.push(error),
             }
         }
+        if let Some(keymap) = chosen {
+            self.choose_restored_keymap(keymap);
+        }
+        let Some(restore) = &self.support.restore else {
+            return;
+        };
         if restore.chosen.workspaces && !restore.content.workspaces.is_empty() {
             match write_workspaces(&config, &restore.content.workspaces) {
                 Ok(()) => done.push("ui-restore-done-workspaces"),
@@ -701,6 +739,11 @@ impl Shell {
                 Answer::Known(kind, result) => self.known(kind, result),
                 Answer::Set(result) => self.settings_set(result),
                 Answer::Imported(result) => self.imported(result),
+                Answer::KeymapChosen(result) => {
+                    if let Err(error) = result {
+                        self.connection.state_mut().report(error);
+                    }
+                }
             }
         }
     }
@@ -709,6 +752,12 @@ impl Shell {
 /// Puts the files of the backup into `<config>/workspaces`; files it does not have go.
 fn write_workspaces(config: &Path, files: &[(String, String)]) -> std::io::Result<()> {
     let folder = config.join("workspaces");
+    // Nothing goes before every new file is known to load.
+    for (name, text) in files {
+        crate::workspaces::check_file(name, text).map_err(|error| {
+            std::io::Error::new(std::io::ErrorKind::InvalidData, format!("{name}: {error}"))
+        })?;
+    }
     for old in backup::workspace_files(config)? {
         let name = old.file_name().map(|n| n.to_string_lossy().into_owned());
         if !files
@@ -722,4 +771,27 @@ fn write_workspaces(config: &Path, files: &[(String, String)]) -> std::io::Resul
         write_atomic(&folder.join(name), text)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn workspaces_that_cannot_be_read_leave_the_old_ones() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let folder = dir.path().join("workspaces");
+        fs::create_dir_all(&folder).expect("the folder");
+        fs::write(folder.join("mine.json"), "old").expect("a file");
+        let files = vec![("other.json".to_owned(), "{ not json".to_owned())];
+        assert!(write_workspaces(dir.path(), &files).is_err());
+        assert_eq!(
+            fs::read_to_string(folder.join("mine.json")).expect("kept"),
+            "old"
+        );
+        assert!(!folder.join("other.json").exists());
+        let order = vec![("order.json".to_owned(), "[1]".to_owned())];
+        assert!(write_workspaces(dir.path(), &order).is_err());
+        assert!(folder.join("mine.json").exists());
+    }
 }

@@ -9,7 +9,7 @@ pub mod dock;
 pub mod model;
 pub mod store;
 
-pub use store::{Entry, Note, Workspaces};
+pub use store::{Entry, Note, Workspaces, check_file};
 
 /// A standard workspace.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
