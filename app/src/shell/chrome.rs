@@ -46,6 +46,7 @@ use crate::help;
 use crate::panels::frame::{self, Thumbs};
 use crate::panels::{PanelId, settings};
 use crate::session::{Connection, Notice, State, TaskStatus};
+use crate::shell::support::{self, Support};
 use crate::texts::Texts;
 use crate::workspaces::dock::{self, Action as DockAction};
 use crate::workspaces::model::Workspace;
@@ -242,6 +243,8 @@ pub enum Out {
     },
     /// The system dialog for a further team folder of the library.
     PickTeamFolder,
+    /// What the pages for diagnostics, bug reports and backups ask for (`files.md` 9, 11).
+    Support(support::Op),
 }
 
 /// What the Bibliothek panel asks of the library (`panels-core.md` 7.6).
@@ -429,6 +432,8 @@ pub struct Env<'a> {
     pub resources: &'a Resources,
     /// The cache folder, where the thumbnails of the recent files are.
     pub cache_dir: Option<&'a Path>,
+    /// The pages for diagnostics, bug reports and backups.
+    pub support: &'a Support,
     /// The sizes of the caches, once measured.
     pub cache_sizes: Option<crate::shell::caches::Sizes>,
 }
@@ -493,6 +498,7 @@ fn waits_for_answer(item: &Out) -> bool {
             | Out::PickOutputDir(_)
             | Out::PickOpenAfterExport
             | Out::PickTeamFolder
+            | Out::Support(_)
             | Out::SetData { .. }
             | Out::FinishQuickstart(_)
             | Out::Asset(_)
@@ -763,6 +769,10 @@ pub struct Shell {
     onboarding: onboarding::State,
     /// The sizes of the caches and what clears them.
     caches: caches::State,
+    /// What the pages of diagnostics, report and backup show.
+    support: Support,
+    diagnostics: diagnostics::State,
+    backups: backup::State,
     /// The data folder of the user.
     data_dir: Option<PathBuf>,
     /// The cache folder, once the tile service is set: the thumbnails live there.
@@ -849,6 +859,14 @@ impl Shell {
             recovery: None,
             onboarding: onboarding::State::new(os),
             caches: caches::State::default(),
+            support: {
+                let mut support = Support::default();
+                support.report.user = crate::platform::user_name();
+                support.report.host = crate::platform::host_name();
+                support
+            },
+            diagnostics: diagnostics::State::default(),
+            backups: backup::State::default(),
             data_dir: None,
             cache: None,
         }
@@ -1036,6 +1054,8 @@ impl Shell {
         self.follow_packs();
         self.follow_thumbnails();
         self.follow_caches(&ctx);
+        self.follow_diagnostics();
+        self.follow_backups();
         self.follow_captures();
         self.follow_focus(&ctx, now);
         self.retire_hidden_gestures();
@@ -1097,6 +1117,7 @@ impl Shell {
                 resources: &self.onboarding.resources,
                 cache_dir: self.cache.as_deref(),
                 cache_sizes: self.caches.sizes,
+                support: &self.support,
                 texts: &self.texts,
                 t: &t,
                 state: self.connection.state(),
@@ -1836,6 +1857,51 @@ impl Shell {
             Out::MeasureCaches => self.measure_caches(ctx),
             Out::LibraryFolders { again } => self.ask_library_folders(again),
             Out::PickTeamFolder => self.pick_team_folder(ctx),
+            Out::Support(op) => self.support_op(ctx, op),
+        }
+    }
+
+    /// What the pages of diagnostics, report and backup ask for.
+    fn support_op(&mut self, ctx: &Context, op: support::Op) {
+        use support::Op;
+        match op {
+            Op::DiagnosticsRefresh => self.build_package(ctx),
+            Op::DiagnosticsCheck(at, taken) => {
+                if let Some(file) = self.support.diagnostics.files.get_mut(at) {
+                    file.1 = taken && file.0.text.is_ok();
+                }
+            }
+            Op::DiagnosticsSelect(at) => self.support.diagnostics.selected = Some(at),
+            Op::DiagnosticsSave => self.save_diagnostics(ctx),
+            Op::ReportShown => self.fill_report(),
+            Op::ReportWhat(text) => self.support.report.what = text,
+            Op::ReportDetails(text) => self.support.report.details = Some(text),
+            Op::ReportOpen => self.open_report(),
+            Op::BackupParts(parts) => self.support.backup = parts,
+            Op::BackupSave => self.save_backup(ctx),
+            Op::RestorePick => self.pick_restore(ctx),
+            Op::RestoreParts(parts) => {
+                if let Some(restore) = &mut self.support.restore {
+                    restore.chosen = parts;
+                }
+            }
+            Op::RestoreMachine(on) => {
+                if let Some(restore) = &mut self.support.restore {
+                    restore.machine = on;
+                }
+            }
+            Op::RestoreChoice(at, choice) => {
+                if let Some(conflict) = self
+                    .support
+                    .restore
+                    .as_mut()
+                    .and_then(|r| r.conflicts.get_mut(at))
+                {
+                    conflict.choice = choice;
+                }
+            }
+            Op::RestoreApply => self.apply_restore(),
+            Op::RestoreCancel => self.cancel_restore(),
         }
     }
 
@@ -2744,9 +2810,11 @@ fn draw(
 }
 
 mod assets;
+mod backup;
 mod caches;
 mod command_ops;
 mod data;
+mod diagnostics;
 mod export;
 mod files;
 mod fold;

@@ -472,6 +472,8 @@ pub const IMPLEMENTED: &[&str] = &[
     "help.tour",
     "help.examples",
     "help.clear_cache",
+    "help.diagnostics",
+    "help.report_bug",
     "sheet.next",
     "sheet.previous",
     "sheet.first",
@@ -934,6 +936,8 @@ fn build(id: &str, call: &Invocation, ctx: &Ctx<'_>) -> Result<Vec<Action>, Refu
         "help.tour" => effect(Effect::Tour),
         "help.examples" => effect(Effect::Examples),
         "help.clear_cache" => effect(Effect::ClearCaches),
+        "help.diagnostics" => effect(Effect::Panel(PanelId::Diagnostics)),
+        "help.report_bug" => effect(Effect::Panel(PanelId::ReportBug)),
         "window.workspace" => {
             let id = call
                 .str_arg("id")

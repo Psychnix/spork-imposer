@@ -82,7 +82,10 @@ impl Picker for Answers {
             | Purpose::ImportKeymap
             | Purpose::TeamFolder
             | Purpose::UnpackTo
-            | Purpose::RegistrationSheet(..) => None,
+            | Purpose::RegistrationSheet(..)
+            | Purpose::SaveDiagnostics
+            | Purpose::SaveBackup
+            | Purpose::OpenBackup => None,
         };
         self.answers.push(Answered {
             purpose: ask.purpose,

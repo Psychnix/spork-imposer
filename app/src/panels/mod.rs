@@ -6,6 +6,7 @@
 
 pub mod creep;
 pub mod cut_plan;
+pub mod diagnostics;
 pub mod examples;
 pub mod fold_3d;
 pub mod fold_editor;
@@ -24,6 +25,7 @@ pub mod recent;
 pub mod recovery;
 pub mod registration;
 pub mod registry;
+pub mod report_bug;
 pub mod separations;
 pub mod settings;
 pub mod sheet_strip;

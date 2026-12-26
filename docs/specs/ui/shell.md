@@ -78,7 +78,7 @@
 | Kern (`panels-core.md`) | `sources`, `pages`, `page_preview`, `sheet_strip`, `inspector`, `structure`, `library`, `issues`, `history`, `suggestions`, `quickstart`, `recent`, `drop_area`, `examples`, `news` |
 | Canvas (`canvas.md`) | `canvas` |
 | Fach (`panels-domain.md`) | `marks`, `variable_data`, `fold_editor`, `fold_3d`, `signature_plan`, `creep`, `gang`, `tiling`, `cut_plan`, `output`, `output_preview`, `stats`, `registration`, `separations` |
-| Shell | `tasks`, `settings`, `shortcuts` |
+| Shell | `tasks`, `settings`, `shortcuts`, `diagnostics`, `report_bug` |
 | Automatisierung (`../hotfolder.md`) | `hotfolders`, `rule_editor`, `queue`, `log`, `cli_generator` |
 
 ### 3.3 Bedienung

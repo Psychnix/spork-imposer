@@ -10,6 +10,7 @@
 //! even when the session's answer is not there yet.
 
 mod appearance;
+mod backup;
 mod checks;
 mod general;
 mod library;
@@ -624,7 +625,7 @@ fn group_view(ui: &mut Ui, cx: &mut Cx<'_, '_>, group: Group) {
         Group::History => memory::show(ui, cx),
         Group::Library => library::show(ui, cx),
         Group::Updates => updates::show_updates(ui, cx),
-        Group::Backup => updates::show_backup(ui, cx),
+        Group::Backup => backup::show(ui, cx),
         Group::Shortcuts => shortcuts::show(ui, cx),
         Group::Workspaces => workspaces::show(ui, cx),
     }

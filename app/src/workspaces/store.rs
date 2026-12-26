@@ -81,6 +81,25 @@ struct OrderFile {
     hidden: Vec<String>,
 }
 
+/// Whether `text` can be read as the workspace file `name` of `<config>/workspaces`: a
+/// workspace, or the order of the workspaces for `order.json`.
+///
+/// # Errors
+/// What makes the file unreadable.
+pub fn check_file(name: &str, text: &str) -> Result<(), String> {
+    if name == ORDER_FILE {
+        serde_json::from_str::<OrderFile>(text)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    } else {
+        match Workspace::from_json(text) {
+            Ok((workspace, _)) if workspace.id.is_empty() => Err("no id".to_owned()),
+            Ok(_) => Ok(()),
+            Err(error) => Err(format!("{error:?}")),
+        }
+    }
+}
+
 /// The workspaces and their files.
 #[derive(Debug)]
 pub struct Workspaces {
