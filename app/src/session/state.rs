@@ -9,8 +9,9 @@ use spork_model::layout::DuplexOffset;
 use spork_model::marks::FoldScheme;
 use spork_model::{Asset, AssetId, AssetKind, AssetRef};
 use spork_session::{
-    AssetInfo, DocId, DocumentInfo, Event, LibraryLayer, Request, Response, RpcError, Settings,
-    Slice, SliceData, TaskId, TaskSpec, TemplateInfo, ViewState,
+    AssetInfo, DocId, DocumentInfo, Event, LibraryLayer, LibraryProblem, Request, Response,
+    RpcError, Settings, Slice, SliceData, TaskId, TaskSpec, TeamLibraryStatus, TemplateInfo,
+    UserLibraryStatus, ViewState,
 };
 
 use super::connection::Callback;
@@ -73,6 +74,17 @@ impl std::fmt::Debug for Transaction {
     }
 }
 
+/// The folders of the library as the session reports them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LibraryFolders {
+    /// The user's folder.
+    pub user: Option<UserLibraryStatus>,
+    /// The team folders, lowest first.
+    pub teams: Vec<TeamLibraryStatus>,
+    /// Files that could not be loaded.
+    pub problems: Vec<LibraryProblem>,
+}
+
 /// Everything the session told the app.
 #[derive(Debug, Default)]
 pub struct State {
@@ -108,6 +120,13 @@ pub struct State {
     /// How the saves of the library editor ended, by the number the editor gave them: `true`
     /// when the session saved the asset.
     pub library_saves: BTreeMap<u64, bool>,
+    /// The error code of the refused saves, by the same number.
+    pub library_save_errors: BTreeMap<u64, String>,
+    /// The folders of the library (`library_status`), once a panel asked for them; a
+    /// `library_changed` or new team folders empty it.
+    pub library_folders: Option<LibraryFolders>,
+    /// `library_status` is on its way.
+    pub(super) library_folders_requested: bool,
     /// The answers to `calibrate_registration` by the number the panel gave the calculation:
     /// the correction and the residual in millimetres, or the refusal.
     pub calibrations: BTreeMap<(DocId, u64), Result<(DuplexOffset, f64), RpcError>>,
@@ -328,9 +347,29 @@ impl State {
         self.library_saves.get(&ticket).copied()
     }
 
+    /// Whether the folders of the library have to be asked for; marks them as on their way.
+    /// With `again` they are asked for also when they are known.
+    pub fn want_library_folders(&mut self, again: bool) -> bool {
+        if (self.library_folders.is_some() && !again) || self.library_folders_requested {
+            return false;
+        }
+        self.library_folders_requested = true;
+        true
+    }
+
+    /// The answer to `library_status` or `reload_library`.
+    pub fn set_library_folders(&mut self, folders: Option<LibraryFolders>) {
+        self.library_folders_requested = false;
+        if folders.is_some() {
+            self.library_folders = folders;
+        }
+    }
+
     /// The library changed: the lists and assets are asked for again when they are looked at.
     pub fn forget_library(&mut self) {
         self.library_generation += 1;
+        self.library_folders = None;
+        self.library_folders_requested = false;
         self.assets.clear();
         self.assets_requested.clear();
         self.fold_schemes.clear();
@@ -445,6 +484,10 @@ impl State {
             }
             Event::LibraryChanged { .. } => self.forget_library(),
             Event::SettingsChanged { settings } => {
+                if settings.team_libraries != self.settings.team_libraries {
+                    self.library_folders = None;
+                    self.library_folders_requested = false;
+                }
                 if settings.severity_overrides != self.settings.severity_overrides {
                     for store in self.stores.values_mut() {
                         store.overrides_changed();

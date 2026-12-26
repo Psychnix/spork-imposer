@@ -12,6 +12,7 @@
 mod appearance;
 mod checks;
 mod general;
+mod library;
 mod memory;
 mod shortcuts;
 mod updates;
@@ -51,6 +52,8 @@ pub enum Group {
     Checks,
     /// History and caches.
     History,
+    /// The team folders of the library.
+    Library,
     /// The management of the workspaces (`shell.md` 4.3).
     Workspaces,
     /// The update check.
@@ -61,12 +64,13 @@ pub enum Group {
 
 impl Group {
     /// All groups, in the order of the list.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::General,
         Self::Appearance,
         Self::Shortcuts,
         Self::Checks,
         Self::History,
+        Self::Library,
         Self::Workspaces,
         Self::Updates,
         Self::Backup,
@@ -81,6 +85,7 @@ impl Group {
             Self::Shortcuts => "shortcuts",
             Self::Checks => "checks",
             Self::History => "history",
+            Self::Library => "library",
             Self::Workspaces => "workspaces",
             Self::Updates => "updates",
             Self::Backup => "backup",
@@ -127,9 +132,10 @@ impl Group {
                 settings.history_max_steps = d.history_max_steps;
                 settings.render_cache_mb = d.render_cache_mb;
                 settings.disk_cache_mb = d.disk_cache_mb;
+                settings.cache_max_age_days = d.cache_max_age_days;
             }
             Self::Updates => settings.update_check = d.update_check,
-            Self::Workspaces | Self::Backup => return false,
+            Self::Library | Self::Workspaces | Self::Backup => return false,
         }
         true
     }
@@ -174,6 +180,12 @@ pub enum Field {
     RenderCache,
     /// `disk_cache_mb`.
     DiskCache,
+    /// `cache_max_age_days`.
+    CacheAge,
+    /// The caches on disk with their sizes.
+    Caches,
+    /// The team folders of the library.
+    Library,
     /// The management of the workspaces.
     Workspaces,
     /// `update_check`.
@@ -184,7 +196,7 @@ pub enum Field {
 
 impl Field {
     /// All fields, in the order of the page.
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 24] = [
         Self::Language,
         Self::Units,
         Self::CheckBeforeExport,
@@ -203,6 +215,9 @@ impl Field {
         Self::HistorySteps,
         Self::RenderCache,
         Self::DiskCache,
+        Self::CacheAge,
+        Self::Caches,
+        Self::Library,
         Self::Workspaces,
         Self::UpdateCheck,
         Self::Backup,
@@ -226,9 +241,13 @@ impl Field {
             | Self::ReduceMotion => Group::Appearance,
             Self::Keymap => Group::Shortcuts,
             Self::Severity => Group::Checks,
-            Self::HistoryMemory | Self::HistorySteps | Self::RenderCache | Self::DiskCache => {
-                Group::History
-            }
+            Self::HistoryMemory
+            | Self::HistorySteps
+            | Self::RenderCache
+            | Self::DiskCache
+            | Self::CacheAge
+            | Self::Caches => Group::History,
+            Self::Library => Group::Library,
             Self::Workspaces => Group::Workspaces,
             Self::UpdateCheck => Group::Updates,
             Self::Backup => Group::Backup,
@@ -257,6 +276,9 @@ impl Field {
             Self::HistorySteps => "settings-history-limit",
             Self::RenderCache => "settings-render-cache",
             Self::DiskCache => "settings-disk-cache",
+            Self::CacheAge => "settings-cache-age",
+            Self::Caches => "settings-caches",
+            Self::Library => "settings-library-folders",
             Self::Workspaces => "settings-workspaces",
             Self::UpdateCheck => "settings-update-check",
             Self::Backup => "settings-backup",
@@ -270,6 +292,12 @@ impl Field {
             Self::HistorySteps => &["settings-history-steps"],
             Self::Backup => &["settings-backup-save", "settings-backup-restore"],
             Self::RecentFiles => &["settings-recent-clear"],
+            Self::Caches => &[
+                "settings-cache-tiles",
+                "settings-cache-analysis",
+                "settings-cache-recent",
+            ],
+            Self::Library => &["settings-library-add", "settings-library-user"],
             _ => &[],
         }
     }
@@ -294,6 +322,10 @@ struct Sections {
     pub shortcuts: shortcuts::State,
     /// The management of the workspaces.
     pub workspaces: workspaces::State,
+    /// The egui pass the section "Speicher" was last drawn in.
+    pub caches_pass: Option<u64>,
+    /// The egui pass the section "Bibliothek" was last drawn in.
+    pub library_pass: Option<u64>,
 }
 
 /// What the page keeps between frames.
@@ -590,6 +622,7 @@ fn group_view(ui: &mut Ui, cx: &mut Cx<'_, '_>, group: Group) {
         Group::Appearance => appearance::show(ui, cx),
         Group::Checks => checks::show(ui, cx),
         Group::History => memory::show(ui, cx),
+        Group::Library => library::show(ui, cx),
         Group::Updates => updates::show_updates(ui, cx),
         Group::Backup => updates::show_backup(ui, cx),
         Group::Shortcuts => shortcuts::show(ui, cx),

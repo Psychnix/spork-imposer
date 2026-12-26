@@ -6,7 +6,6 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::time::SystemTime;
 
 use egui::Context;
 use spork_model::analysis::SourceMeta;
@@ -64,7 +63,6 @@ pub(super) struct State {
     pub(super) tour: Option<Tour>,
     /// The list of recent files whose thumbnails are kept.
     recent: Vec<String>,
-    pruned: bool,
     captures: Vec<Capture>,
     next_ticket: u64,
     tx: Sender<Answer>,
@@ -89,7 +87,6 @@ impl State {
             first_run: false,
             tour: None,
             recent: Vec::new(),
-            pruned: false,
             captures: Vec::new(),
             next_ticket: 0,
             tx,
@@ -312,7 +309,7 @@ impl Shell {
     }
 
     /// The thumbnails follow the list of recent files: a file that left it takes its thumbnail
-    /// with it, an emptied list all of them; old ones go at the start (`cache_max_age_days`).
+    /// with it, an emptied list all of them (old ones go at the start, `follow_caches`).
     pub(super) fn follow_thumbnails(&mut self) {
         let Some(cache) = self.cache.clone() else {
             return;
@@ -322,10 +319,6 @@ impl Shell {
             return;
         }
         let settings = &state.settings;
-        if !self.onboarding.pruned {
-            self.onboarding.pruned = true;
-            recent::prune(&cache, settings.cache_max_age_days, SystemTime::now());
-        }
         if self.onboarding.recent != settings.recent_files {
             let before =
                 std::mem::replace(&mut self.onboarding.recent, settings.recent_files.clone());
