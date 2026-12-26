@@ -34,8 +34,10 @@ impl Resources {
         let candidates = [
             named.map(PathBuf::from),
             beside.map(|dir| dir.join("resources")),
-            // `Contents/MacOS/<program>` and `Contents/Resources/`.
+            // `Contents/MacOS/<program>` and `Contents/Resources/`; only on macOS, so that an
+            // unrelated `Resources` folder above a program elsewhere is never taken.
             beside
+                .filter(|_| cfg!(target_os = "macos"))
                 .and_then(Path::parent)
                 .map(|contents| contents.join("Resources")),
             repository.map(Path::to_path_buf),
@@ -101,7 +103,11 @@ mod tests {
         fs::create_dir_all(&repository).expect("made");
         assert_eq!(find(None), Resources::at(repository.clone()));
         fs::create_dir_all(&bundle).expect("made");
-        assert_eq!(find(None), Resources::at(bundle));
+        if cfg!(target_os = "macos") {
+            assert_eq!(find(None), Resources::at(bundle));
+        } else {
+            assert_eq!(find(None), Resources::at(repository.clone()));
+        }
         fs::create_dir_all(&beside).expect("made");
         assert_eq!(find(None), Resources::at(beside.clone()));
         // A named folder that is not there is skipped.
