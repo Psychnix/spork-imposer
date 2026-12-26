@@ -566,6 +566,7 @@ panel-library-delete-text = Das lässt sich nicht rückgängig machen.
 panel-library-editor-title = { $name } bearbeiten
 panel-library-editor-invalid = Die Werte passen nicht: { $reason }
 panel-library-not-saved = Nicht gespeichert; die Werte bleiben für einen neuen Versuch.
+panel-library-folder-gone = Der Team-Ordner dieses Assets steht nicht mehr in den Einstellungen; Speichern ist gesperrt. Mit „Abbrechen“ schließen Sie den Editor.
 panel-gallery-mode-new = Neu
 panel-gallery-mode-apply = Anwenden
 panel-gallery-empty = Die Bibliothek hat keine Vorlagen.

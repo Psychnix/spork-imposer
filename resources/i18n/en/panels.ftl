@@ -566,6 +566,7 @@ panel-library-delete-text = This cannot be undone.
 panel-library-editor-title = Edit { $name }
 panel-library-editor-invalid = The values do not fit: { $reason }
 panel-library-not-saved = Not saved; the values stay for another try.
+panel-library-folder-gone = The team folder of this asset is no longer in the settings; saving is blocked. Close the editor with “Cancel”.
 panel-gallery-mode-new = New
 panel-gallery-mode-apply = Apply
 panel-gallery-empty = The library has no templates.

@@ -66,6 +66,12 @@ struct Editor {
     base: Asset,
     /// The layer it is saved into.
     layer: LibraryLayer,
+    /// The team folder of `layer`, taken when the editor is first shown: team layers are
+    /// numbered by their place in the settings, so the editor follows its folder when the list
+    /// is reordered and stops saving when the folder is removed.
+    team_path: Option<String>,
+    /// The team folder of the editor is no longer in the settings.
+    folder_gone: bool,
     /// The fields as they are typed.
     drafts: Vec<(String, Draft)>,
     /// Why the last save was refused.
@@ -882,6 +888,8 @@ fn editor_of(asset: Asset, layer: LibraryLayer) -> Editor {
     Editor {
         base: asset,
         layer,
+        team_path: None,
+        folder_gone: false,
         drafts,
         error: None,
         saving: None,
@@ -1081,6 +1089,7 @@ fn editor(ui: &mut Ui, env: &Env<'_>, local: &mut Local, out: &mut Vec<Out>) {
     let Some(editor) = local.editor.as_mut() else {
         return;
     };
+    follow_team_folder(editor, &env.state.settings.team_libraries);
     // A save on its way: the editor goes once the session saved the asset, and keeps what was
     // typed when it did not.
     if let Some(ticket) = editor.saving {
@@ -1119,7 +1128,7 @@ fn editor(ui: &mut Ui, env: &Env<'_>, local: &mut Local, out: &mut Vec<Out>) {
     // a reload) or a conflict is shown, only the ways out of the bar write, so a stale editor
     // never overwrites what someone else saved.
     let current = env.state.asset(&editor.base.asset_ref()).is_some();
-    let can_save = !saving && current && editor.conflict.is_none();
+    let can_save = !saving && current && editor.conflict.is_none() && !editor.folder_gone;
     let mut way_out = None;
     let mut save = false;
     let mut close = false;
@@ -1187,6 +1196,9 @@ fn editor(ui: &mut Ui, env: &Env<'_>, local: &mut Local, out: &mut Vec<Out>) {
                         }
                     });
             });
+            if editor.folder_gone {
+                ui.colored_label(env.t.danger, texts.get("panel-library-folder-gone"));
+            }
             if let Some(error) = &editor.error {
                 ui.colored_label(env.t.danger, error);
             }
@@ -1236,6 +1248,24 @@ fn editor(ui: &mut Ui, env: &Env<'_>, local: &mut Local, out: &mut Vec<Out>) {
         Err(reason) => {
             editor.error = Some(texts.fmt("panel-library-editor-invalid", &[("reason", &reason)]));
         }
+    }
+}
+
+/// Keeps the layer of the editor on its team folder: takes the folder when first called and
+/// later renumbers the layer by that folder's place in `teams`.
+fn follow_team_folder(editor: &mut Editor, teams: &[spork_session::TeamLibrary]) {
+    let LibraryLayer::Team(n) = editor.layer else {
+        return;
+    };
+    let path = editor
+        .team_path
+        .get_or_insert_with(|| teams.get(n).map(|t| t.path.clone()).unwrap_or_default());
+    match teams.iter().position(|t| t.path == *path) {
+        Some(i) => {
+            editor.layer = LibraryLayer::Team(i);
+            editor.folder_gone = false;
+        }
+        None => editor.folder_gone = true,
     }
 }
 
@@ -1518,4 +1548,33 @@ fn confirm(
         local.chosen = None;
     }
     local.editor = None;
+}
+
+#[cfg(test)]
+mod team_folder_tests {
+    use super::*;
+
+    fn team(path: &str) -> spork_session::TeamLibrary {
+        spork_session::TeamLibrary {
+            path: path.into(),
+            read_only: false,
+        }
+    }
+
+    #[test]
+    fn an_editor_follows_its_team_folder_when_the_list_is_reordered_or_shortened() {
+        let paper: Asset = serde_json::from_value(serde_json::json!({"paper": {
+            "id": "paper.team", "name": "Team paper", "weight_gsm": 90.0,
+            "thickness": {"kind": "volume", "factor": 1.0}
+        }}))
+        .expect("a paper");
+        let mut editor = editor_of(paper, LibraryLayer::Team(0));
+        follow_team_folder(&mut editor, &[team("/a"), team("/b")]);
+        assert_eq!(editor.layer, LibraryLayer::Team(0));
+        follow_team_folder(&mut editor, &[team("/b"), team("/a")]);
+        assert_eq!(editor.layer, LibraryLayer::Team(1));
+        assert!(!editor.folder_gone);
+        follow_team_folder(&mut editor, &[team("/b")]);
+        assert!(editor.folder_gone);
+    }
 }
