@@ -470,3 +470,56 @@ ui-examples-open-elsewhere = Die Kopie des Beispiels ist anderswo geöffnet (Spe
 # Hilfe (files.md 8)
 ui-help-missing = Handbuch nicht installiert.
 ui-help-placeholder = Inhalt folgt mit dem Handbuch.
+
+# Diagnose und Fehlermeldung (files.md 9)
+panel-diagnostics-title = Diagnosepaket
+panel-report-bug-title = Fehler melden
+ui-diagnostics-intro = Das Diagnosepaket enthält Systemangaben, Einstellungen, Logs und Absturzdateien. Pfade, Benutzer- und Rechnernamen sind ersetzt. Aufträge, Quellen und Daten sind nie dabei. Es wird nie von selbst versendet.
+ui-diagnostics-refresh = Aktualisieren
+ui-diagnostics-save = Speichern unter…
+ui-diagnostics-building = Das Paket wird erstellt …
+ui-diagnostics-unreadable = nicht lesbar: { $reason }
+ui-diagnostics-cut = gekürzt
+ui-diagnostics-dialog = Diagnosepaket speichern
+ui-diagnostics-saved = Diagnosepaket gespeichert.
+ui-diagnostics-reveal = Im Ordner zeigen
+ui-diagnostics-failed = Das Diagnosepaket konnte nicht geschrieben werden: { $error }
+ui-report-what = Was ist passiert?
+ui-report-details = Angaben
+ui-report-attach = Hängen Sie bei Bedarf ein Diagnosepaket an.
+ui-report-preview = So wird der Text gesendet
+ui-report-replaced = Ersetzte Stellen: { $count }
+ui-report-cut = Der Text wurde gekürzt, damit die Adresse kurz genug bleibt.
+ui-report-open = Im Browser öffnen
+ui-report-title-fallback = Fehlerbericht
+ui-report-unknown = unbekannt
+ui-report-filled =
+    Version: { $version }
+    Commit: { $commit }
+    Betriebssystem: { $os }
+    Sprache: { $language }
+    Grafik: { $graphics }
+
+# Einstellungen sichern (files.md 11)
+ui-backup-dialog-save = Einstellungen sichern
+ui-backup-dialog-open = Einstellungen wiederherstellen
+ui-backup-saved = Einstellungen gesichert.
+ui-backup-failed = Sichern oder Wiederherstellen ist fehlgeschlagen: { $error }
+ui-restore-newer = Die Datei stammt von einer neueren Version (Format { $version }) und wird nicht gelesen.
+ui-restore-invalid = Die Datei ist keine gültige Einstellungssicherung.
+ui-restore-bad-settings = Die Einstellungen der Sicherung sind nicht lesbar.
+ui-restore-no-config = Kein Konfigurationsordner: Tastenkürzel und Arbeitsbereiche werden übersprungen.
+ui-restore-file-failed = Eine Datei konnte nicht geschrieben werden: { $error }
+ui-restore-files-title = Dateien ersetzen?
+ui-restore-files-keymap = Die Sicherung ersetzt die Tastenkürzel im Konfigurationsordner { $folder }.
+ui-restore-files-workspaces = Die Sicherung ersetzt die Arbeitsbereiche im Konfigurationsordner { $folder }. Eigene Dateien, die die Sicherung nicht hat, werden entfernt.
+ui-restore-files-both = Die Sicherung ersetzt Tastenkürzel und Arbeitsbereiche im Konfigurationsordner { $folder }. Eigene Dateien, die die Sicherung nicht hat, werden entfernt.
+ui-restore-replace = Ersetzen
+ui-restore-assets-title = Assets ersetzen?
+ui-restore-assets-text = { $count } Assets der Bibliothek werden durch die der Sicherung ersetzt.
+ui-restore-done = Wiederhergestellt: { $parts }.
+ui-restore-nothing = Nichts wurde übernommen.
+ui-restore-done-settings = Einstellungen
+ui-restore-done-keymap = Tastenkürzel
+ui-restore-done-workspaces = Arbeitsbereiche
+ui-restore-done-library = Bibliothek: { $added } übernommen, { $skipped } übersprungen

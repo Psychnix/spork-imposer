@@ -6,7 +6,7 @@
 //! This file uses the standard library only: `cargo xtask gen-help` compiles it too.
 
 /// Every panel by its id, with hyphens (`panel.page-preview` is written `panel.page_preview`).
-pub const PANELS: [&str; 38] = [
+pub const PANELS: [&str; 40] = [
     "sources",
     "pages",
     "page_preview",
@@ -40,6 +40,8 @@ pub const PANELS: [&str; 38] = [
     "tasks",
     "settings",
     "shortcuts",
+    "diagnostics",
+    "report_bug",
     "hotfolders",
     "rule_editor",
     "queue",
