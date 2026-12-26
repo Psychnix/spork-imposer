@@ -3,21 +3,26 @@
 //! The library folders of the session (spec `session-rpc` 9, `ui/files.md` 12) and
 //! `clear_caches`.
 
+#[path = "../../spork-engine/tests/common/mod.rs"]
+mod engine_common;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use engine_common::TestJob;
 use serde_json::json;
-use spork_geom::{PageBoxes, Rect};
+use spork_geom::{Length, PageBoxes, Rect, Size};
 use spork_library::{Layer, Library, LibraryDirs};
 use spork_model::analysis::{
     ANALYSIS_VERSION, PageMeta, PreflightReport, SourceAnalysis, SourceMeta,
 };
 use spork_model::job::{SourceDoc, SourceKind, SourceStatus};
-use spork_model::{Asset, AssetKind, SourceId};
+use spork_model::layout::{DuplexMode, FillLastSheet, Generator, NUpOrder, WorkStyle};
+use spork_model::{Asset, AssetId, AssetKind, AssetRef, ImposedSheet, SourceId};
 use spork_session::{
     AnalysisCache, Command, DocId, Event, Identity, LibraryLayer, Request, Response, Session,
-    Settings, Slice, TeamLibrary,
+    Settings, Slice, SliceData, TeamLibrary,
 };
 use uuid::Uuid;
 
@@ -293,4 +298,93 @@ fn add_source(s: &mut Session, doc: DocId, id: SourceId, sha: char) {
         if_revision: None,
     })
     .expect("added");
+}
+
+/// The first sheet of the first layout of the document.
+fn first_sheet(s: &mut Session, doc: DocId) -> ImposedSheet {
+    let layout = s.document(doc).expect("open").job().layouts[0].id;
+    let Response::Slice {
+        data: SliceData::Sheet { sheet, .. },
+        ..
+    } = s
+        .handle(Request::GetSlice {
+            doc,
+            slice: Slice::Sheet { layout, index: 0 },
+        })
+        .expect("a sheet")
+    else {
+        panic!("not a sheet");
+    };
+    *sheet
+}
+
+#[test]
+fn a_job_with_embedded_presets_computes_the_same_without_the_team_folder() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let (user, team) = (dir.path().join("user"), dir.path().join("team"));
+    put(&team, paper("paper.team", "Team paper"));
+    let mut test = TestJob::new(8, (148.0, 210.0), 3.0).layout(
+        Generator::NUpSequential {
+            rows: 1,
+            cols: 2,
+            slot_size: Size::new(Length::mm(148.0), Length::mm(210.0)),
+            order: NUpOrder::default(),
+            copies_per_page: 1,
+            fill_last_sheet: FillLastSheet::default(),
+            duplex_mode: DuplexMode::default(),
+        },
+        (330.0, 240.0),
+        WorkStyle::Simplex,
+    );
+    test.job.products[0].parts[0].paper = Some(AssetId::new("paper.team").expect("an id"));
+    let meta = test.sources.values().next().expect("a source").clone();
+
+    let analysed = |mut s: Session| {
+        s.add_analysis(SourceAnalysis {
+            version: ANALYSIS_VERSION,
+            sha256: "0".repeat(64),
+            size: 1,
+            meta: meta.clone(),
+            report: PreflightReport::default(),
+        });
+        s
+    };
+    let mut s = analysed(session(&user));
+    set_team(&mut s, &[(&team, false)]);
+    let Response::Opened { doc, .. } = s
+        .handle(Request::New { name: "A".into() })
+        .expect("a document")
+    else {
+        panic!("not opened");
+    };
+    let mut job = test.job.clone();
+    job.id = s.document(doc).expect("open").job().id;
+    s.handle(Request::Dispatch {
+        doc,
+        command: Command::ReplaceJob { job: Box::new(job) },
+        if_revision: None,
+    })
+    .expect("replaced");
+    let path = dir.path().join("a.spork");
+    s.handle(Request::SaveAs {
+        doc,
+        path: path.display().to_string(),
+    })
+    .expect("saved");
+    let before = first_sheet(&mut s, doc);
+    let reference = AssetRef::new(AssetKind::Paper, AssetId::new("paper.team").expect("an id"));
+    assert!(
+        s.document(doc)
+            .expect("open")
+            .job()
+            .overrides
+            .get(&reference)
+            .is_some()
+    );
+
+    // The folder goes away: the job carries its copy of the paper.
+    fs::remove_dir_all(&team).expect("removed");
+    s.handle(Request::ReloadLibrary).expect("reloaded");
+    assert!(papers(&mut s).is_empty());
+    assert_eq!(first_sheet(&mut s, doc), before);
 }
