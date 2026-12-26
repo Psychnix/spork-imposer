@@ -243,6 +243,7 @@ ZIP-Datei (ZIP64 ab 4 GiB) mit:
   - Im Zweifel wird mehr entfernt: Ein Pfad mit Leerzeichen wird bis zu dem Teil genommen, der wie sein Rest aussieht.
   - Absolute Pfade werden zu `<datei-n>.<endung>`, ohne Endung zu `<ordner-n>`. Gemeint sind Unix-Pfade ab `/` mit mindestens einem weiteren Segment, Windows-Pfade `X:\…` und `X:/…` sowie UNC-Pfade `\\server\…`. Derselbe Pfad bekommt im ganzen Paket dieselbe Nummer.
   - Der Benutzername und der Rechnername der Session (`Identity`) werden zu `<user>` und `<host>`. Das gilt für ganze Wörter und unabhängig von Groß- und Kleinschreibung, sobald der Name mindestens 2 Zeichen hat.
+  - **Grenze:** Geschwärzt wird nur, was hier steht. Ein bloßer Dateiname oder ein relativer Pfad in einer Logzeile (etwa `kunde.pdf` ohne Ordner) bleibt stehen. Deshalb schreiben die Logs nie Inhalte von Datensätzen (9.1), und die Prüfseite zeigt jede Datei vor dem Speichern.
 - **Prüfseite:**
   - Je Datei eine Zeile mit Kontrollkästchen (vorgewählt), Name und Größe nach dem Schwärzen; ein Klick zeigt die Textvorschau, höchstens 64 KB, darunter der Hinweis „gekürzt“.
   - `system.json` und `settings.json` lassen sich abwählen, sind aber vorgewählt.
