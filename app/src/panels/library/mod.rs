@@ -1144,7 +1144,7 @@ fn editor(ui: &mut Ui, env: &Env<'_>, local: &mut Local, out: &mut Vec<Out>) {
                 .strong(),
             );
             if let Some(conflict) = editor.conflict {
-                way_out = conflict_bar(ui, env, conflict, !saving);
+                way_out = conflict_bar(ui, env, conflict, !saving, editor.folder_gone);
             }
             // The fields hold still while the save is on its way: what goes into the save is what
             // the editor shows, and nothing typed meanwhile is lost when it closes.
@@ -1213,7 +1213,7 @@ fn editor(ui: &mut Ui, env: &Env<'_>, local: &mut Local, out: &mut Vec<Out>) {
         local.editor = None;
         return;
     }
-    match way_out {
+    match way_out.filter(|way| offered(*way, editor.folder_gone)) {
         Some(WayOut::Reload) => {
             local.confirm_reload = true;
             local.confirm_fresh = true;
@@ -1290,6 +1290,12 @@ fn drafts_to_fields(drafts: &[(String, Draft)]) -> Result<Vec<(String, Field)>, 
         .collect()
 }
 
+/// Whether a way out writes somewhere that still exists: a copy beside the asset goes into the
+/// editor's team folder, so it needs that folder to be in the settings.
+fn offered(way: WayOut, folder_gone: bool) -> bool {
+    !(folder_gone && way == WayOut::Copy)
+}
+
 /// A way out of a refused save.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum WayOut {
@@ -1299,7 +1305,15 @@ enum WayOut {
 }
 
 /// The notice bar with the ways out of a refused save.
-fn conflict_bar(ui: &mut Ui, env: &Env<'_>, conflict: Conflict, enabled: bool) -> Option<WayOut> {
+/// `folder_gone`: the team folder of the editor was removed from the settings, so a copy beside
+/// the asset has no folder to go to and is not offered.
+fn conflict_bar(
+    ui: &mut Ui,
+    env: &Env<'_>,
+    conflict: Conflict,
+    enabled: bool,
+    folder_gone: bool,
+) -> Option<WayOut> {
     let texts = env.texts;
     let t = env.t;
     let mut chosen = None;
@@ -1316,7 +1330,13 @@ fn conflict_bar(ui: &mut Ui, env: &Env<'_>, conflict: Conflict, enabled: bool) -
             ui.add_enabled_ui(enabled, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     let mut button = |key: &str, way: WayOut| {
-                        if ui.button(texts.get(key)).clicked() {
+                        if ui
+                            .add_enabled(
+                                offered(way, folder_gone),
+                                egui::Button::new(texts.get(key)),
+                            )
+                            .clicked()
+                        {
                             chosen = Some(way);
                         }
                     };
@@ -1576,5 +1596,10 @@ mod team_folder_tests {
         assert!(!editor.folder_gone);
         follow_team_folder(&mut editor, &[team("/b")]);
         assert!(editor.folder_gone);
+        // Without its folder, the copy beside the asset is not offered; the other ways stay.
+        assert!(!offered(WayOut::Copy, editor.folder_gone));
+        assert!(offered(WayOut::Reload, editor.folder_gone));
+        assert!(offered(WayOut::Mine, editor.folder_gone));
+        assert!(offered(WayOut::Copy, false));
     }
 }
