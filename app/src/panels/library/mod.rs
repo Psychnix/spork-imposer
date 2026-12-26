@@ -1115,6 +1115,11 @@ fn editor(ui: &mut Ui, env: &Env<'_>, local: &mut Local, out: &mut Vec<Out>) {
         editor.conflict = Some(Conflict::Changed);
     }
     let saving = editor.saving.is_some();
+    // Saving needs the asset as the library has it now: while the list is asked for again (after
+    // a reload) or a conflict is shown, only the ways out of the bar write, so a stale editor
+    // never overwrites what someone else saved.
+    let current = env.state.asset(&editor.base.asset_ref()).is_some();
+    let can_save = !saving && current && editor.conflict.is_none();
     let mut way_out = None;
     let mut save = false;
     let mut close = false;
@@ -1187,7 +1192,7 @@ fn editor(ui: &mut Ui, env: &Env<'_>, local: &mut Local, out: &mut Vec<Out>) {
             }
             ui.horizontal(|ui| {
                 save = ui
-                    .add_enabled(!saving, egui::Button::new(texts.get("panel-library-save")))
+                    .add_enabled(can_save, egui::Button::new(texts.get("panel-library-save")))
                     .clicked();
                 close = ui.button(texts.get("panel-library-cancel")).clicked();
             });
@@ -1212,7 +1217,7 @@ fn editor(ui: &mut Ui, env: &Env<'_>, local: &mut Local, out: &mut Vec<Out>) {
         }
         None => {}
     }
-    if !save {
+    if !save || !can_save {
         return;
     }
     match drafts_to_fields(&editor.drafts).and_then(|f| model::edited(&editor.base, &f)) {

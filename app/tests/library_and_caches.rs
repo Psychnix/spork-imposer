@@ -533,6 +533,12 @@ fn a_change_by_another_session_offers_to_reload_or_to_save_a_copy() {
     other_saves(&mut other, "Changed a third time");
     app.focus_lost_and_gained();
     app.shows("The file was changed since it was loaded.");
+    // The reload took in the colleague's file, but Save stays closed until a way out is chosen.
+    app.click("Save");
+    app.h.run_steps(8);
+    let original = fs::read_to_string(team.join("papers/paper.team.json")).expect("read");
+    assert!(original.contains("Changed a third time"), "{original}");
+    app.shows("The file was changed since it was loaded.");
 }
 
 /// A read-only team folder offers to copy the asset into the user's library.
