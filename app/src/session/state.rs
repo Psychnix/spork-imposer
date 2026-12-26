@@ -485,8 +485,9 @@ impl State {
             Event::LibraryChanged { .. } => self.forget_library(),
             Event::SettingsChanged { settings } => {
                 if settings.team_libraries != self.settings.team_libraries {
-                    self.library_folders = None;
-                    self.library_folders_requested = false;
+                    // Folders, order and write protection change what the lists say (which
+                    // layer wins, whether an asset can be written), even with the same content.
+                    self.forget_library();
                 }
                 if settings.severity_overrides != self.settings.severity_overrides {
                     for store in self.stores.values_mut() {

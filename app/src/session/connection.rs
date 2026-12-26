@@ -652,6 +652,40 @@ mod tests {
     }
 
     #[test]
+    fn a_change_of_the_team_folders_forgets_the_lists_of_the_library() {
+        let (mut conn, fake, t0) = connect();
+        let team = |read_only| {
+            Box::new(spork_session::Settings {
+                team_libraries: vec![spork_session::TeamLibrary {
+                    path: "/team".into(),
+                    read_only,
+                }],
+                ..spork_session::Settings::default()
+            })
+        };
+        fake.event(Event::SettingsChanged {
+            settings: team(true),
+        });
+        conn.pump(t0);
+        let before = conn.state().library_generation;
+        // Write protection alone changes which assets can be edited.
+        fake.event(Event::SettingsChanged {
+            settings: team(false),
+        });
+        conn.pump(t0);
+        assert_eq!(conn.state().library_generation, before + 1);
+        // Other settings leave the lists alone.
+        fake.event(Event::SettingsChanged {
+            settings: Box::new(spork_session::Settings {
+                ui_scale: 1.25,
+                ..*team(false)
+            }),
+        });
+        conn.pump(t0);
+        assert_eq!(conn.state().library_generation, before + 1);
+    }
+
+    #[test]
     fn a_started_task_is_listed_and_follows_the_events() {
         let (mut conn, fake, t0) = connect();
         let id = conn.start_task(TaskSpec::Export {
