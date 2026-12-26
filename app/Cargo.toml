@@ -34,6 +34,8 @@ serde_json.workspace = true
 tracing.workspace = true
 zstd.workspace = true
 sha2.workspace = true
+# The diagnostics package and the settings backup (`files.md` 9, 11).
+zip.workspace = true
 # The names and the images of the thumbnails of the recent files (`files.md` 2.3).
 blake3.workspace = true
 png.workspace = true
