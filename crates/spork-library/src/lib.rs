@@ -80,6 +80,13 @@ impl ContentHash {
         Self(*blake3::hash(&bytes).as_bytes())
     }
 
+    fn of_template(template: &JobTemplate) -> Self {
+        // Templates are plain data; serializing them cannot fail.
+        let bytes = serde_json::to_vec(template)
+            .unwrap_or_else(|e| unreachable!("template serializes: {e}"));
+        Self(*blake3::hash(&bytes).as_bytes())
+    }
+
     fn of_bytes(bytes: &[u8]) -> Self {
         Self(*blake3::hash(bytes).as_bytes())
     }
@@ -189,6 +196,38 @@ impl Library {
             layers.push(store::load_dir(Layer::User, user, false, &mut problems));
         }
         Self { layers, problems }
+    }
+
+    /// Every asset and template of every layer with the hash of its content. Two libraries
+    /// with the same result hold the same entries, however their files are written.
+    #[must_use]
+    pub fn content(&self) -> BTreeMap<(Layer, Option<AssetKind>, AssetId), ContentHash> {
+        let mut out = BTreeMap::new();
+        for data in &self.layers {
+            for (r, stored) in &data.assets {
+                out.insert(
+                    (data.layer, Some(r.kind), r.id.clone()),
+                    ContentHash::of_asset(&stored.doc),
+                );
+            }
+            for (id, stored) in &data.templates {
+                out.insert(
+                    (data.layer, None, id.clone()),
+                    ContentHash::of_template(&stored.doc),
+                );
+            }
+        }
+        out
+    }
+
+    /// The number of assets and templates of a layer, also those a higher layer hides.
+    #[must_use]
+    pub fn count(&self, layer: Layer) -> usize {
+        self.layers
+            .iter()
+            .filter(|l| l.layer == layer)
+            .map(|l| l.assets.len() + l.templates.len())
+            .sum()
     }
 
     /// Files that could not be loaded.

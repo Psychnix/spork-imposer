@@ -7,7 +7,7 @@
 //! `<sha256>.json` on disk (plan 3.4: cache directory of the operating system; "Cache leeren"
 //! empties it). Results of another [`ANALYSIS_VERSION`] are ignored and redone.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -112,6 +112,27 @@ impl AnalysisCache {
                 let _ = fs::remove_file(&path);
             }
         }
+    }
+
+    /// Removes the files of the cache on disk and forgets the analyses in memory whose hash is
+    /// not in `keep`. Returns the bytes freed on disk; what cannot be removed stays.
+    pub fn clear_except(&mut self, keep: &BTreeSet<String>) -> u64 {
+        self.memory.retain(|sha, _| keep.contains(sha));
+        let Some(entries) = self.dir.as_ref().and_then(|dir| fs::read_dir(dir).ok()) else {
+            return 0;
+        };
+        let mut freed = 0;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !is_cache_file(&path) {
+                continue;
+            }
+            let size = entry.metadata().map_or(0, |m| m.len());
+            if fs::remove_file(&path).is_ok() {
+                freed += size;
+            }
+        }
+        freed
     }
 
     /// Forgets everything, in memory and on disk.

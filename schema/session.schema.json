@@ -5721,6 +5721,30 @@
         }
       ]
     },
+    "LibraryProblem": {
+      "additionalProperties": false,
+      "description": "A library file that could not be loaded.",
+      "properties": {
+        "file": {
+          "description": "Path relative to the folder of the layer, with `/`; empty when the folder itself\ncannot be read.",
+          "type": "string"
+        },
+        "layer": {
+          "$ref": "#/$defs/LibraryLayer",
+          "description": "Layer."
+        },
+        "message": {
+          "description": "What went wrong (technical, English).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "layer",
+        "file",
+        "message"
+      ],
+      "type": "object"
+    },
     "LibrarySnapshots": {
       "additionalProperties": false,
       "description": "Copies of the library assets a job uses (plan 4.7), in id order.",
@@ -11108,6 +11132,58 @@
           "type": "object"
         },
         {
+          "description": "Loads the library folders again, e.g. because team members changed files; answered\nwith `library_status`.",
+          "properties": {
+            "method": {
+              "const": "reload_library",
+              "type": "string"
+            }
+          },
+          "required": [
+            "method"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The folders of the library, whether they can be reached and the files that could not be\nloaded.",
+          "properties": {
+            "method": {
+              "const": "library_status",
+              "type": "string"
+            }
+          },
+          "required": [
+            "method"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Removes the files of the analysis cache; open documents keep their analyses.",
+          "properties": {
+            "method": {
+              "const": "clear_caches",
+              "type": "string"
+            },
+            "params": {
+              "properties": {
+                "analysis": {
+                  "description": "The analysis cache.",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "analysis"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Job templates.",
           "properties": {
             "method": {
@@ -11798,6 +11874,66 @@
           "required": [
             "kind",
             "job"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The folders of the library.",
+          "properties": {
+            "kind": {
+              "const": "library_status",
+              "type": "string"
+            },
+            "problems": {
+              "description": "Files that could not be loaded.",
+              "items": {
+                "$ref": "#/$defs/LibraryProblem"
+              },
+              "type": "array"
+            },
+            "teams": {
+              "description": "The team folders of the settings, lowest first.",
+              "items": {
+                "$ref": "#/$defs/TeamLibraryStatus"
+              },
+              "type": "array"
+            },
+            "user": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/UserLibraryStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The user's folder; missing when the session was given none."
+            }
+          },
+          "required": [
+            "kind",
+            "teams",
+            "problems"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The caches were cleared.",
+          "properties": {
+            "bytes": {
+              "description": "Bytes freed on disk.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "caches_cleared",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "bytes"
           ],
           "type": "object"
         },
@@ -16129,6 +16265,37 @@
       ],
       "type": "object"
     },
+    "TeamLibraryStatus": {
+      "additionalProperties": false,
+      "description": "A team folder of the settings.",
+      "properties": {
+        "assets": {
+          "description": "Assets and templates loaded from it.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "path": {
+          "description": "The folder.",
+          "type": "string"
+        },
+        "reachable": {
+          "description": "Whether the folder is there and can be read.",
+          "type": "boolean"
+        },
+        "read_only": {
+          "description": "Whether the program may not write there.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path",
+        "read_only",
+        "reachable",
+        "assets"
+      ],
+      "type": "object"
+    },
     "Template": {
       "description": "Text with placeholders: {expr}, {expr:format}, {if cond}…{elif cond}…{else}…{end}; {{ and }} for braces.",
       "type": "string"
@@ -16517,6 +16684,27 @@
           "type": "string"
         }
       ]
+    },
+    "UserLibraryStatus": {
+      "additionalProperties": false,
+      "description": "The user's library folder.",
+      "properties": {
+        "assets": {
+          "description": "Assets and templates loaded from it.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "path": {
+          "description": "The folder.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "assets"
+      ],
+      "type": "object"
     },
     "VariableMarks": {
       "description": "Fixed marks that the variable-data file of a split output draws besides the variable ones.",

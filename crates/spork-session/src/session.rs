@@ -23,7 +23,7 @@ use spork_model::{
 };
 
 use spork_geom::Side;
-use spork_library::{Layer, Library, SaveError};
+use spork_library::{Layer, Library, LibraryDirs, SaveError, TeamDir};
 use spork_model::analysis::{SourceAnalysis, sha256_of};
 use spork_model::job::{JobMeta, SecretRef, SourceDoc, SourceStatus};
 use spork_model::library::{JobTemplate, TemplateParameter};
@@ -46,8 +46,8 @@ use crate::lock::{JobLock, LockError, LockInfo};
 use crate::pack;
 use crate::recovery::{self, RecoveryMeta};
 use crate::rpc::{
-    AssetInfo, DocumentInfo, Event, LibraryLayer, MissingFiles, Request, Response, RpcError, Slice,
-    SliceData, SourceCheck, TemplateInfo,
+    AssetInfo, DocumentInfo, Event, LibraryLayer, LibraryProblem, MissingFiles, Request, Response,
+    RpcError, Slice, SliceData, SourceCheck, TeamLibraryStatus, TemplateInfo, UserLibraryStatus,
 };
 use crate::secrets::{Remember, Secret, SecretStore, keyring_ref};
 use crate::settings::{SETTINGS_FILE, Settings, SettingsStore};
@@ -57,6 +57,17 @@ use crate::tasks::{
 };
 use crate::template_job::keep_content;
 use crate::view::{self, SelectScope, SelectionItem, Similar, ViewChange, ViewState};
+
+/// Every kind of asset, for `library_changed` after a reload.
+const ASSET_KINDS: [AssetKind; 7] = [
+    AssetKind::Press,
+    AssetKind::Paper,
+    AssetKind::SheetFormat,
+    AssetKind::FoldScheme,
+    AssetKind::MarkDef,
+    AssetKind::MarkSet,
+    AssetKind::OutputProfile,
+];
 
 /// Ids for interactive work: UUID v7 (time-ordered, random). Templates and the command line
 /// use [`spork_model::SeededIdGen`] instead, so their output is reproducible.
@@ -84,6 +95,9 @@ pub type ContextSource = Box<dyn Fn() -> RenderContext + Send>;
 /// All open documents of the program.
 pub struct Session {
     library: Arc<Library>,
+    /// The user's library folder, once the session loads the library itself
+    /// ([`Session::with_library_dirs`]).
+    library_user: Option<Option<PathBuf>>,
     identity: Identity,
     limits: HistoryLimits,
     ids: Box<dyn IdGen + Send>,
@@ -181,6 +195,7 @@ impl Session {
         let (user, host) = (identity.user.clone(), identity.host.clone());
         Self {
             library,
+            library_user: None,
             identity,
             limits: HistoryLimits::default(),
             ids: Box::new(InteractiveIdGen),
@@ -233,6 +248,102 @@ impl Session {
     pub fn with_recovery_dir(mut self, dir: impl Into<PathBuf>) -> Self {
         self.recovery_dir = Some(dir.into());
         self
+    }
+
+    /// Loads the library itself from the built-in assets, the team folders of the settings and
+    /// the folder `user` (spec 9). Reads the folders now and again when the team folders of the
+    /// settings change or on `reload_library`. Call it after [`Session::with_config_dir`].
+    #[must_use]
+    pub fn with_library_dirs(mut self, user: Option<PathBuf>) -> Self {
+        self.library_user = Some(user);
+        if let Some(library) = self.load_library() {
+            self.library = Arc::new(library);
+        }
+        self
+    }
+
+    fn load_library(&self) -> Option<Library> {
+        let user = self.library_user.clone()?;
+        let team = self
+            .settings
+            .get()
+            .team_libraries
+            .iter()
+            .map(|dir| TeamDir {
+                path: PathBuf::from(&dir.path),
+                read_only: dir.read_only,
+            })
+            .collect();
+        Some(Library::load(&LibraryDirs { team, user }))
+    }
+
+    /// Reads the folders again. Tells the clients only when the entries or the problems
+    /// differ, so that a reload on focus computes nothing again.
+    fn reload_library(&mut self) {
+        let Some(library) = self.load_library() else {
+            return;
+        };
+        let changed = library.content() != self.library.content()
+            || library.problems() != self.library.problems();
+        // Also without a change: the new library knows the files as they are on disk now.
+        self.library = Arc::new(library);
+        if changed {
+            self.library_changed(ASSET_KINDS.to_vec(), true);
+        }
+    }
+
+    fn library_status(&self) -> Response {
+        let count = |layer| u64::try_from(self.library.count(layer)).unwrap_or(u64::MAX);
+        let user = self
+            .library_user
+            .as_ref()
+            .and_then(Option::as_ref)
+            .map(|path| UserLibraryStatus {
+                path: path.display().to_string(),
+                assets: count(Layer::User),
+            });
+        let teams = self
+            .settings
+            .get()
+            .team_libraries
+            .iter()
+            .enumerate()
+            .map(|(i, dir)| TeamLibraryStatus {
+                path: dir.path.clone(),
+                read_only: dir.read_only,
+                reachable: std::fs::read_dir(&dir.path).is_ok(),
+                assets: count(Layer::Team(i)),
+            })
+            .collect();
+        let problems = self
+            .library
+            .problems()
+            .iter()
+            .map(|p| LibraryProblem {
+                layer: p.layer.into(),
+                file: p.file.clone(),
+                message: p.message.clone(),
+            })
+            .collect();
+        Response::LibraryStatus {
+            user,
+            teams,
+            problems,
+        }
+    }
+
+    /// Removes the analysis cache files; analyses of the sources of open documents stay in
+    /// memory.
+    fn clear_caches(&mut self, analysis: bool) -> u64 {
+        if !analysis {
+            return 0;
+        }
+        let keep = self
+            .docs
+            .values()
+            .flat_map(|d| d.job().sources.iter().map(|s| s.sha256.clone()))
+            .collect();
+        self.analyses.clear_except(&keep)
     }
 
     /// Removes the cache entries that were not read for `cache_max_age_days` (`files.md` A3).
@@ -1029,6 +1140,14 @@ impl Session {
                 pack::write_asset_file(found.doc, Path::new(&file))?;
                 Response::AssetSaved { path: file }
             }
+            Request::ReloadLibrary => {
+                self.reload_library();
+                self.library_status()
+            }
+            Request::LibraryStatus => self.library_status(),
+            Request::ClearCaches { analysis } => Response::CachesCleared {
+                bytes: self.clear_caches(analysis),
+            },
             Request::ListTemplates => Response::Templates {
                 items: self
                     .library
@@ -1092,6 +1211,7 @@ impl Session {
                 settings: Box::new(self.settings.get().clone()),
             },
             Request::SetSettings { settings } => {
+                let team = self.settings.get().team_libraries.clone();
                 self.settings
                     .set(*settings)
                     .map_err(|source| SessionError::Io {
@@ -1102,6 +1222,9 @@ impl Session {
                 self.events.push(Event::SettingsChanged {
                     settings: settings.clone(),
                 });
+                if settings.team_libraries != team {
+                    self.reload_library();
+                }
                 Response::Settings { settings }
             }
             Request::SetView { doc, view } => {
