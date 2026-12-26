@@ -250,6 +250,10 @@ impl Shell {
                 let job = dir.join(examples::JOB).to_string_lossy().into_owned();
                 self.open_path(&job, false, false, true);
             }
+            Err(error) if error.kind() == std::io::ErrorKind::ResourceBusy => {
+                let text = self.texts.get("ui-examples-open-elsewhere");
+                self.toasts.push(Kind::Warning, text, None);
+            }
             Err(error) => {
                 tracing::warn!("example {name}: {error}");
                 let text = self

@@ -462,6 +462,7 @@ ui-example-reset = Reset
 ui-example-keep = Open the existing one
 ui-examples-missing = The example jobs are not installed.
 ui-examples-copy-failed = The example could not be copied: { $error }
+ui-examples-open-elsewhere = The copy of the example is open elsewhere (lock file present) and stays as it is. Close it there or open the existing copy.
 
 # Help (files.md 8)
 ui-help-missing = The manual is not installed.

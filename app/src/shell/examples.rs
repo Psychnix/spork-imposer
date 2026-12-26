@@ -8,6 +8,8 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use spork_session::JobLock;
+
 /// The examples, by the name of their folder.
 pub const NAMES: [&str; 3] = ["brochure-a5", "business-cards", "folded-flyer"];
 
@@ -45,12 +47,20 @@ fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 /// Copies `name` from `examples` to the data folder. An old copy is replaced; it stays as it was
-/// when the new one cannot be written.
+/// when the new one cannot be written, and when its job has a lock file: another instance of the
+/// program may have it open, and removing the folder would take its lock away.
 ///
 /// # Errors
-/// When a file cannot be read or written.
+/// [`io::ErrorKind::ResourceBusy`] when the old copy is locked; otherwise when a file cannot be
+/// read or written.
 pub fn copy(examples: &Path, data: &Path, name: &str) -> io::Result<PathBuf> {
     let target = copy_dir(data, name);
+    if JobLock::lock_path(&target.join(JOB)).exists() {
+        return Err(io::Error::new(
+            io::ErrorKind::ResourceBusy,
+            "the copy of the example is open elsewhere",
+        ));
+    }
     let part = target.with_extension("part");
     if part.exists() {
         fs::remove_dir_all(&part)?;
@@ -88,5 +98,25 @@ mod tests {
         );
         assert!(!copied.join("extra").exists());
         assert!(copied.join("sources/a.pdf").is_file());
+    }
+
+    #[test]
+    fn a_locked_copy_is_left_alone() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let examples = dir.path().join("res");
+        fs::create_dir_all(examples.join("brochure-a5/sources")).expect("made");
+        fs::write(examples.join("brochure-a5/job.spork"), "one").expect("written");
+        let data = dir.path().join("data");
+        let copied = copy(&examples, &data, "brochure-a5").expect("copied");
+        fs::write(copied.join("job.spork"), "mine").expect("written");
+        let lock = JobLock::lock_path(&copied.join(JOB));
+        fs::write(&lock, "{}").expect("written");
+        let error = copy(&examples, &data, "brochure-a5").expect_err("locked");
+        assert_eq!(error.kind(), io::ErrorKind::ResourceBusy);
+        assert_eq!(
+            fs::read_to_string(copied.join("job.spork")).expect("read"),
+            "mine"
+        );
+        assert!(lock.is_file(), "the lock of the other instance stays");
     }
 }

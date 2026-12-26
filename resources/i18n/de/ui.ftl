@@ -462,6 +462,7 @@ ui-example-reset = Zurücksetzen
 ui-example-keep = Vorhandenes öffnen
 ui-examples-missing = Die Beispielaufträge sind nicht installiert.
 ui-examples-copy-failed = Das Beispiel konnte nicht kopiert werden: { $error }
+ui-examples-open-elsewhere = Die Kopie des Beispiels ist anderswo geöffnet (Sperrdatei vorhanden) und bleibt, wie sie ist. Schließe sie dort oder öffne die vorhandene Kopie.
 
 # Hilfe (files.md 8)
 ui-help-missing = Handbuch nicht installiert.
