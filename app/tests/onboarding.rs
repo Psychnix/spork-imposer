@@ -616,7 +616,7 @@ fn a_thumbnail_draws_the_pages_from_the_tile_cache() {
     assert!(count(&without, [224, 224, 224]) > 10_000, "missing pages");
     assert!(count(&without, [255, 255, 255]) > 1_000, "paper");
     // A red image of the first page only.
-    let cache = DiskCache::open(dir.path(), 1 << 20, 0);
+    let cache = DiskCache::open(dir.path(), 1 << 20);
     let sha = Sha::new(&sources[0].sha256).expect("a checksum");
     let red = [200, 0, 0, 255].repeat(16);
     cache.put(&TileKey::new(sha, 0, 0, 0, 0), 4, 4, &red);

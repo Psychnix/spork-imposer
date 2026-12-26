@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The group "History and memory": how much the history and the tile caches may take.
+//! The group "History and memory": how much the history and the caches may take, where the
+//! caches lie and how large they are (`files.md` 10).
 
 use egui::Ui;
 
@@ -10,6 +11,7 @@ use crate::inspector::fields::{
     DragPhase, NumberEvent, NumberField, NumberKind, Row, Switch, Value,
 };
 use crate::shell::chrome::Out;
+use crate::shell::{caches, recent};
 
 /// What an event of a number field says the value is now; the start of a drag changes nothing.
 pub(super) fn value_of(event: NumberEvent) -> Option<f64> {
@@ -131,5 +133,82 @@ pub(super) fn show(ui: &mut Ui, cx: &mut Cx<'_, '_>) {
         if ui.button(texts.get("settings-clear-cache")).clicked() {
             cx.out.push(Out::Run(Invocation::new("help.clear_cache")));
         }
+    }
+    if cx.wants(Field::CacheAge) {
+        cache_age(ui, cx);
+    }
+    if cx.wants(Field::Caches) {
+        caches_table(ui, cx);
+    }
+}
+
+/// How long unused entries of the caches are kept; 0 is without limit.
+fn cache_age(ui: &mut Ui, cx: &mut Cx<'_, '_>) {
+    let texts = cx.env.texts;
+    let label = texts.get("settings-cache-age");
+    let unit = texts.get("settings-cache-age-unit");
+    let spec = Row {
+        label: &label,
+        unit: Some(&unit),
+        ..Row::default()
+    };
+    let field = NumberField::new(
+        "settings-cache-age",
+        NumberKind::integer(0.0, 3650.0),
+        Some(Value::Number(f64::from(cx.settings.cache_max_age_days))),
+    );
+    if let Some(v) = field.show(ui, &cx.ctx, &spec).and_then(value_of) {
+        cx.settings.cache_max_age_days = whole(v);
+    }
+    ui.label(
+        egui::RichText::new(texts.get("settings-cache-age-hint"))
+            .size(crate::design::size::SM)
+            .color(cx.env.t.text_secondary),
+    );
+}
+
+/// Each cache with its folder, its size and "show in folder"; and what they hold.
+fn caches_table(ui: &mut Ui, cx: &mut Cx<'_, '_>) {
+    let texts = cx.env.texts;
+    ui.add_space(crate::design::space::S3);
+    ui.label(texts.get("settings-cache-content-hint"));
+    let Some(cache) = cx.env.cache_dir else {
+        return;
+    };
+    // Measured when the section appears.
+    let pass = ui.ctx().cumulative_pass_nr();
+    let appeared = cx.sections.caches_pass.is_none_or(|last| pass > last + 1);
+    cx.sections.caches_pass = Some(pass);
+    if appeared {
+        cx.out.push(Out::MeasureCaches);
+    }
+    let sizes = cx.env.cache_sizes;
+    let [tiles, _] = caches::tile_folders(cache);
+    for (key, folder, bytes) in [
+        ("settings-cache-tiles", tiles, sizes.map(|s| s.tiles)),
+        (
+            "settings-cache-analysis",
+            caches::analysis_folder(cache),
+            sizes.map(|s| s.analysis),
+        ),
+        (
+            "settings-cache-recent",
+            recent::folder(cache),
+            sizes.map(|s| s.recent),
+        ),
+    ] {
+        ui.push_id(key, |ui| {
+            ui.add_space(crate::design::space::S2);
+            let size = bytes.map_or_else(
+                || texts.get("settings-cache-measuring"),
+                |b| format!("{} MB", caches::megabytes(texts, b)),
+            );
+            ui.label(format!("{}: {size}", texts.get(key)));
+            let location = folder.display().to_string();
+            ui.add(egui::Label::new(location.as_str()).truncate());
+            if ui.button(texts.get("settings-library-reveal")).clicked() {
+                cx.out.push(Out::Reveal(location));
+            }
+        });
     }
 }

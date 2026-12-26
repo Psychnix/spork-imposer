@@ -493,7 +493,7 @@ mod tests {
     fn pool(log: &Arc<Log>, disk_mb: u64, dir: &Path, size: usize, max_open: usize) -> Pool {
         Pool::new(
             &(Arc::new(Fake(log.clone())) as Arc<dyn Backend>),
-            &Arc::new(DiskCache::open(dir, disk_mb * 1024 * 1024, 0)),
+            &Arc::new(DiskCache::open(dir, disk_mb * 1024 * 1024)),
             size,
             max_open,
             &(Arc::new(|| {}) as Wake),

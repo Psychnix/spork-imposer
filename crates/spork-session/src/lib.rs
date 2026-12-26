@@ -57,8 +57,8 @@ pub use registration::{
     calibrate_readings, registration_sheet,
 };
 pub use rpc::{
-    AssetInfo, DocumentInfo, Event, LibraryLayer, MissingFiles, Request, Response, RpcError, Slice,
-    SliceData, SourceCheck, TemplateInfo,
+    AssetInfo, DocumentInfo, Event, LibraryLayer, LibraryProblem, MissingFiles, Request, Response,
+    RpcError, Slice, SliceData, SourceCheck, TeamLibraryStatus, TemplateInfo, UserLibraryStatus,
 };
 pub use schema::session_schema;
 pub use secrets::{KEYRING_SERVICE, Remember, Secret, SecretError, SecretStore, keyring_ref};

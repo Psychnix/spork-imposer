@@ -107,6 +107,11 @@ pub struct Canvas {
 }
 
 impl Canvas {
+    /// The tile service of this window, once it has started.
+    pub(crate) fn tiles_mut(&mut self) -> Option<&mut TileService> {
+        self.tiles.as_mut()
+    }
+
     /// A canvas with the defaults of spec 12: sheet mode, one side, the standard overlays.
     #[must_use]
     pub fn new() -> Self {

@@ -352,6 +352,17 @@ pub enum Request {
         /// The file.
         file: String,
     },
+    /// Loads the library folders again, e.g. because team members changed files; answered
+    /// with `library_status`.
+    ReloadLibrary,
+    /// The folders of the library, whether they can be reached and the files that could not be
+    /// loaded.
+    LibraryStatus,
+    /// Removes the files of the analysis cache; open documents keep their analyses.
+    ClearCaches {
+        /// The analysis cache.
+        analysis: bool,
+    },
     /// Job templates.
     ListTemplates,
     /// Saves the job of a document as a template, without its sources and pages.
@@ -784,6 +795,21 @@ pub enum Response {
         #[serde(default)]
         revision: u64,
     },
+    /// The folders of the library.
+    LibraryStatus {
+        /// The user's folder; missing when the session was given none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        user: Option<UserLibraryStatus>,
+        /// The team folders of the settings, lowest first.
+        teams: Vec<TeamLibraryStatus>,
+        /// Files that could not be loaded.
+        problems: Vec<LibraryProblem>,
+    },
+    /// The caches were cleared.
+    CachesCleared {
+        /// Bytes freed on disk.
+        bytes: u64,
+    },
     /// Job templates.
     Templates {
         /// Templates.
@@ -862,6 +888,43 @@ impl From<LibraryLayer> for Layer {
             LibraryLayer::User => Self::User,
         }
     }
+}
+
+/// The user's library folder.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UserLibraryStatus {
+    /// The folder.
+    pub path: String,
+    /// Assets and templates loaded from it.
+    pub assets: u64,
+}
+
+/// A team folder of the settings.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TeamLibraryStatus {
+    /// The folder.
+    pub path: String,
+    /// Whether the program may not write there.
+    pub read_only: bool,
+    /// Whether the folder is there and can be read.
+    pub reachable: bool,
+    /// Assets and templates loaded from it.
+    pub assets: u64,
+}
+
+/// A library file that could not be loaded.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LibraryProblem {
+    /// Layer.
+    pub layer: LibraryLayer,
+    /// Path relative to the folder of the layer, with `/`; empty when the folder itself
+    /// cannot be read.
+    pub file: String,
+    /// What went wrong (technical, English).
+    pub message: String,
 }
 
 /// An asset in a list.

@@ -13,6 +13,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use egui::{Context, ViewportCommand, ViewportId};
 use spork_session::{
     DocId, RECENT_FILES, Request, Response, RpcError, Settings, Slice, SliceData, TaskSpec,
+    TeamLibrary,
 };
 
 use super::{Kind, Shell};
@@ -449,6 +450,44 @@ impl Shell {
             name: None,
         };
         self.ask_dialog(ctx, ask);
+    }
+
+    /// "Ordner hinzufügen…" of the team folders on the settings page.
+    pub(super) fn pick_team_folder(&mut self, ctx: &Context) {
+        if self.busy_with_files() {
+            return;
+        }
+        let ask = Ask {
+            purpose: Purpose::TeamFolder,
+            kind: crate::shell::files::Kind::Folder,
+            title: self.texts.get("ui-file-dialog-team-folder"),
+            dir: None,
+            name: None,
+        };
+        self.ask_dialog(ctx, ask);
+    }
+
+    /// A folder chosen as a team folder joins the list once.
+    fn add_team_folder(&mut self, folder: &Path) {
+        let mut settings = self.connection.state().settings.clone();
+        let canonical = |path: &Path| std::fs::canonicalize(path).unwrap_or(path.to_path_buf());
+        let chosen = canonical(folder);
+        if settings
+            .team_libraries
+            .iter()
+            .any(|dir| canonical(Path::new(&dir.path)) == chosen)
+        {
+            let text = self.texts.get("ui-library-team-duplicate");
+            self.toasts.push(Kind::Info, text, None);
+            return;
+        }
+        settings.team_libraries.push(TeamLibrary {
+            path: folder.display().to_string(),
+            read_only: false,
+        });
+        self.connection.send(Request::SetSettings {
+            settings: Box::new(settings),
+        });
     }
 
     /// "Nach Export öffnen mit" in the panel Ausgabe (PD11): the system dialog for a program;
@@ -1023,6 +1062,7 @@ impl Shell {
     fn on_picked(&mut self, ctx: &Context, answer: Answered) {
         match (answer.purpose, answer.path) {
             (Purpose::ImportKeymap, Some(path)) => self.import_keymap(&path),
+            (Purpose::TeamFolder, Some(folder)) => self.add_team_folder(&folder),
             (Purpose::Open, Some(path)) => {
                 self.open_path(&path.to_string_lossy(), false, false, false);
             }
@@ -1124,7 +1164,7 @@ impl Shell {
                 }
             }
             (Purpose::MarkPath { .. }, None) => self.files.mark_path = None,
-            (Purpose::RegistrationSheet(..), None) => {}
+            (Purpose::RegistrationSheet(..) | Purpose::TeamFolder, None) => {}
             (Purpose::OpenAfterExport, Some(path)) => {
                 let mut settings = self.connection.state().settings.clone();
                 settings.open_after_export = Some(path.to_string_lossy().into_owned());

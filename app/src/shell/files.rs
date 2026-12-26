@@ -75,6 +75,8 @@ pub enum Purpose {
     },
     /// A keymap file to take over (the page of the first start).
     ImportKeymap,
+    /// A further team folder of the library (settings page).
+    TeamFolder,
     /// The file of the data source of a document (variable data).
     DataFile {
         /// The document.

@@ -232,6 +232,16 @@ pub enum Out {
     },
     /// The first start, the examples and the keymap import (`files.md` 7).
     Onboarding(Onboarding),
+    /// Measure the caches (the section "Speicher" is shown).
+    MeasureCaches,
+    /// Ask for the folders of the library (`library_status`), `again` also when they are known
+    /// (the section "Bibliothek" appeared).
+    LibraryFolders {
+        /// Ask even though they are known.
+        again: bool,
+    },
+    /// The system dialog for a further team folder of the library.
+    PickTeamFolder,
 }
 
 /// What the Bibliothek panel asks of the library (`panels-core.md` 7.6).
@@ -251,6 +261,8 @@ pub enum LibraryOp {
         /// number ([`crate::session::State::save_outcome`]).
         ticket: Option<u64>,
     },
+    /// Read the library folders again (`reload_library`).
+    Reload,
     /// Delete the asset from a layer (`delete_asset`); `done` is the toast of a success.
     Delete {
         /// The asset.
@@ -417,6 +429,8 @@ pub struct Env<'a> {
     pub resources: &'a Resources,
     /// The cache folder, where the thumbnails of the recent files are.
     pub cache_dir: Option<&'a Path>,
+    /// The sizes of the caches, once measured.
+    pub cache_sizes: Option<crate::shell::caches::Sizes>,
 }
 
 /// What the shell and the menu bar of the system exchange (the bar itself is outside the shell:
@@ -478,6 +492,7 @@ fn waits_for_answer(item: &Out) -> bool {
             | Out::PickMarkPath(_)
             | Out::PickOutputDir(_)
             | Out::PickOpenAfterExport
+            | Out::PickTeamFolder
             | Out::SetData { .. }
             | Out::FinishQuickstart(_)
             | Out::Asset(_)
@@ -746,6 +761,8 @@ pub struct Shell {
     recovery: Option<recovery::Recovery>,
     /// The first start, the tour, the examples, the thumbnails and the help.
     onboarding: onboarding::State,
+    /// The sizes of the caches and what clears them.
+    caches: caches::State,
     /// The data folder of the user.
     data_dir: Option<PathBuf>,
     /// The cache folder, once the tile service is set: the thumbnails live there.
@@ -831,6 +848,7 @@ impl Shell {
             exports: export::ExportState::default(),
             recovery: None,
             onboarding: onboarding::State::new(os),
+            caches: caches::State::default(),
             data_dir: None,
             cache: None,
         }
@@ -912,6 +930,12 @@ impl Shell {
     #[must_use]
     pub fn workspaces(&self) -> &Workspaces {
         &self.workspaces
+    }
+
+    /// What the app keeps about the session, for tests.
+    #[must_use]
+    pub fn connection(&self) -> &Connection {
+        &self.connection
     }
 
     /// The way to the session, for tests that act in its place.
@@ -1011,6 +1035,7 @@ impl Shell {
         self.follow_links();
         self.follow_packs();
         self.follow_thumbnails();
+        self.follow_caches(&ctx);
         self.follow_captures();
         self.follow_focus(&ctx, now);
         self.retire_hidden_gestures();
@@ -1071,6 +1096,7 @@ impl Shell {
                 first_run,
                 resources: &self.onboarding.resources,
                 cache_dir: self.cache.as_deref(),
+                cache_sizes: self.caches.sizes,
                 texts: &self.texts,
                 t: &t,
                 state: self.connection.state(),
@@ -1807,6 +1833,9 @@ impl Shell {
                 self.load_assets(kind, true);
             }
             Out::Onboarding(op) => self.onboarding_op(ctx, op),
+            Out::MeasureCaches => self.measure_caches(ctx),
+            Out::LibraryFolders { again } => self.ask_library_folders(again),
+            Out::PickTeamFolder => self.pick_team_folder(ctx),
         }
     }
 
@@ -2102,6 +2131,10 @@ impl Shell {
             Effect::Manual => self.help(&help::Target::default()),
             Effect::Tour => self.start_tour(ctx),
             Effect::Examples => self.show_panel(ctx, PanelId::Examples),
+            Effect::ClearCaches => {
+                self.clear_caches();
+                ctx.request_repaint();
+            }
             Effect::OpenPalette => {
                 self.palette.open();
                 self.show_overlays_in(ctx);
@@ -2711,6 +2744,7 @@ fn draw(
 }
 
 mod assets;
+mod caches;
 mod command_ops;
 mod data;
 mod export;

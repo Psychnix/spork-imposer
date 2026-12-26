@@ -213,14 +213,7 @@ impl TileService {
         workers: usize,
         max_open: usize,
     ) -> Self {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::SystemTime::UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs());
-        let disk = Arc::new(DiskCache::open(
-            cache_dir,
-            limits.disk_mb * 1024 * 1024,
-            now,
-        ));
+        let disk = Arc::new(DiskCache::open(cache_dir, limits.disk_mb * 1024 * 1024));
         let wake_ctx = ctx.clone();
         let pool = Pool::new(
             backend,

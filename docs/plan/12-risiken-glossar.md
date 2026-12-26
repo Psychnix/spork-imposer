@@ -233,6 +233,7 @@
 | Greifermarke | Gripper mark | Zeigt die Greiferkante des Bogens |
 | Infozeile | Slug line | Textzeile auf dem Bogen mit Auftrag, Teil, Bogen und Seite |
 | Bibliothek | Library | Gespeicherte Presets in drei Ebenen: Eingebaut, Team, Benutzer (4.7) |
+| Team-Ordner | Team folder | Gemeinsamer Ordner einer Bibliotheksebene, den mehrere Rechner nutzen; wahlweise nur lesbar |
 | Preset | Preset | Gespeicherte Vorgabe der Bibliothek: Druckmaschine, Papier, Bogenformat, Falzschema, Marke, Markensatz, Ausgabeprofil |
 | Markensatz | Mark set | Marken, die zusammen angewendet werden, z. B. „Standard“ oder „Offset“ |
 | Ausgabeprofil | Output profile | Gespeicherte Einstellungen für PDF-, JDF- und Schnittdaten-Ausgabe |

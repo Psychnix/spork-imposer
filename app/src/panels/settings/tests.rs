@@ -53,7 +53,7 @@ fn changed() -> Settings {
             AssetId::new("paper-a").expect("an id"),
         )],
         open_after_export: Some("/usr/bin/viewer".to_owned()),
-        // Not on the page yet (M11e).
+        cache_max_age_days: d.cache_max_age_days + 1,
         ..d
     }
 }
@@ -92,11 +92,12 @@ fn of(settings: &Settings, group: Group) -> String {
                 s.history_memory_mb,
                 s.history_max_steps,
                 s.render_cache_mb,
-                s.disk_cache_mb
+                s.disk_cache_mb,
+                s.cache_max_age_days
             )
         ),
         Group::Updates => format!("{:?}", s.update_check),
-        Group::Workspaces | Group::Backup => String::new(),
+        Group::Library | Group::Workspaces | Group::Backup => String::new(),
     }
 }
 
@@ -156,7 +157,10 @@ fn a_group_reset_leaves_the_other_groups_alone() {
     for g in Group::ALL {
         let mut s = changed();
         let has = g.reset(&mut s);
-        assert_eq!(has, !matches!(g, Group::Workspaces | Group::Backup));
+        assert_eq!(
+            has,
+            !matches!(g, Group::Library | Group::Workspaces | Group::Backup)
+        );
         for other in Group::ALL {
             let wanted = if other == g && has {
                 // "Recent files" have their own button and stay.

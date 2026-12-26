@@ -80,6 +80,7 @@ impl Picker for Answers {
             | Purpose::JobSchema
             | Purpose::Pack(_)
             | Purpose::ImportKeymap
+            | Purpose::TeamFolder
             | Purpose::UnpackTo
             | Purpose::RegistrationSheet(..) => None,
         };

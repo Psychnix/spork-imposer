@@ -5,8 +5,9 @@
 //! Every image is one zstd-compressed file `<cache>/tiles/<sha[0..2]>/<sha>/<page>-<level>-<col>-<row>.zst`
 //! holding the width, the height and the RGBA pixels. The index `<cache>/tiles/index.json`
 //! remembers when each file was used last; it is written on request and rebuilt from the files
-//! when it is missing or of another protocol version. Files that were not used for 30 days are
-//! deleted when the cache is opened, and the oldest ones are dropped when the limit is passed.
+//! when it is missing or of another protocol version. The oldest images are dropped when the
+//! limit is passed; those not used for `cache_max_age_days` go at the start of the program
+//! ([`prune`]). With the limit 0 the folder is deleted and nothing is written.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -18,9 +19,6 @@ use std::time::SystemTime;
 use serde::{Deserialize, Serialize};
 
 use super::key::{PROTOCOL_VERSION, Sha, TileKey};
-
-/// How long an unused image stays on the disk.
-pub const MAX_AGE_SECS: u64 = 30 * 24 * 3600;
 
 /// zstd level: tiles are mostly flat colour, so the fastest level is good enough.
 const LEVEL: i32 = 1;
@@ -102,12 +100,11 @@ fn unix_now() -> u64 {
 
 impl DiskCache {
     /// Opens the cache below `cache_dir` (the folder `tiles` is created in it) with a limit of
-    /// `limit_bytes`; `0` switches the cache off. `now` is the time in Unix seconds, for the
-    /// expiry of old images.
+    /// `limit_bytes`; `0` switches the cache off and removes what it holds.
     ///
     /// A cache that cannot be read or written does not fail: it holds nothing.
     #[must_use]
-    pub fn open(cache_dir: &Path, limit_bytes: u64, now: u64) -> Self {
+    pub fn open(cache_dir: &Path, limit_bytes: u64) -> Self {
         let root = cache_dir.join("tiles");
         let cache = Self {
             root,
@@ -120,10 +117,11 @@ impl DiskCache {
             }),
         };
         if limit_bytes == 0 {
+            let _ = fs::remove_dir_all(&cache.root);
             return cache;
         }
         let _ = fs::create_dir_all(&cache.root);
-        cache.load(now);
+        cache.load();
         cache
     }
 
@@ -177,9 +175,12 @@ impl DiskCache {
         for key in doomed {
             let _ = fs::remove_file(self.path(&key));
         }
-        if was_off && limit_bytes > 0 {
+        if limit_bytes == 0 {
+            // Also what no entry knows of (the index, images written by another window).
+            let _ = fs::remove_dir_all(&self.root);
+        } else if was_off {
             let _ = fs::create_dir_all(&self.root);
-            self.load(unix_now());
+            self.load();
         }
     }
 
@@ -229,6 +230,11 @@ impl DiskCache {
         }
         let doomed = {
             let mut state = self.lock();
+            // Switched off while the image was written.
+            if state.limit == 0 {
+                let _ = fs::remove_file(&path);
+                return;
+            }
             state.tick += 1;
             let meta = Meta {
                 bytes: packed.len() as u64,
@@ -341,8 +347,8 @@ impl DiskCache {
         doomed
     }
 
-    /// Reads the index (or the files when there is none) and drops what is too old.
-    fn load(&self, now: u64) {
+    /// Reads the index (or the files when there is none).
+    fn load(&self) {
         let index = fs::read(self.root.join("index.json"))
             .ok()
             .and_then(|bytes| serde_json::from_slice::<IndexFile>(&bytes).ok());
@@ -382,13 +388,8 @@ impl DiskCache {
         }
         found.sort_by_key(|(_, _, used)| *used);
         let mut state = self.lock();
-        let mut doomed = Vec::new();
         for (key, bytes, used) in found {
             let path = self.path(&key);
-            if now.saturating_sub(used) > MAX_AGE_SECS {
-                doomed.push(path);
-                continue;
-            }
             // A file that was deleted behind our back is not an entry.
             let Ok(meta) = fs::metadata(&path) else {
                 continue;
@@ -399,14 +400,11 @@ impl DiskCache {
             state.bytes += bytes;
             state.entries.insert(key, Meta { bytes, used, tick });
         }
-        if !doomed.is_empty() {
-            state.dirty = true;
-        }
         let evicted = Self::evict(&mut state, None);
         if !evicted.is_empty() {
             state.dirty = true;
         }
-        doomed.extend(evicted.iter().map(|k| self.path(k)));
+        let doomed: Vec<PathBuf> = evicted.iter().map(|k| self.path(k)).collect();
         drop(state);
         for path in doomed {
             let _ = fs::remove_file(path);
@@ -463,6 +461,47 @@ impl DiskCache {
             }
         }
         found
+    }
+}
+
+/// Removes the images below `cache_dir` that were not used for more than `days` before `now`
+/// (Unix seconds); `0` days keeps them. The last use is taken from the index, and for an image
+/// the index does not know from the time of its file. What cannot be read or removed stays; a
+/// tile service that is open treats a removed file as missing.
+pub fn prune(cache_dir: &Path, days: u32, now: u64) {
+    if days == 0 {
+        return;
+    }
+    let cache = DiskCache {
+        root: cache_dir.join("tiles"),
+        state: Mutex::new(State {
+            entries: HashMap::new(),
+            bytes: 0,
+            limit: 0,
+            tick: 0,
+            dirty: false,
+        }),
+    };
+    let used: HashMap<TileKey, u64> = fs::read(cache.root.join("index.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<IndexFile>(&bytes).ok())
+        .filter(|file| file.protocol == PROTOCOL_VERSION)
+        .map(|file| {
+            file.entries
+                .into_iter()
+                .filter_map(|e| {
+                    let key = TileKey::new(Sha::new(&e.sha)?, e.page, e.level, e.col, e.row);
+                    Some((key, e.used))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let limit = u64::from(days) * 24 * 3600;
+    for (key, _, written) in cache.scan() {
+        let last = used.get(&key).copied().unwrap_or(written);
+        if now.saturating_sub(last) > limit {
+            let _ = fs::remove_file(cache.path(&key));
+        }
     }
 }
 
@@ -526,7 +565,7 @@ mod tests {
     #[test]
     fn an_image_comes_back_as_it_went_in() {
         let dir = tempfile::tempdir().expect("dir");
-        let cache = DiskCache::open(dir.path(), 8 * MB, 1000);
+        let cache = DiskCache::open(dir.path(), 8 * MB);
         let rgba = noise(1, 16 * 8 * 4);
         assert!(cache.get(&key(0)).is_none());
         cache.put(&key(0), 16, 8, &rgba);
@@ -547,7 +586,7 @@ mod tests {
     fn the_limit_drops_the_images_used_longest_ago() {
         let dir = tempfile::tempdir().expect("dir");
         // 1 MB limit; noise of 300 000 bytes does not shrink, so three fit and four do not.
-        let cache = DiskCache::open(dir.path(), MB, 1000);
+        let cache = DiskCache::open(dir.path(), MB);
         let image = |seed| noise(seed, 300_000);
         for page in 0..3 {
             cache.put(&key(page), 300, 250, &image(page.into()));
@@ -577,18 +616,18 @@ mod tests {
     fn the_index_brings_the_images_back_in_the_next_run() {
         let dir = tempfile::tempdir().expect("dir");
         {
-            let cache = DiskCache::open(dir.path(), 8 * MB, 1000);
+            let cache = DiskCache::open(dir.path(), 8 * MB);
             cache.put(&key(0), 4, 4, &noise(1, 64));
             cache.put(&key(1), 4, 4, &noise(2, 64));
             cache.save_index();
             assert!(dir.path().join("tiles/index.json").is_file());
         }
-        let cache = DiskCache::open(dir.path(), 8 * MB, unix_now());
+        let cache = DiskCache::open(dir.path(), 8 * MB);
         assert_eq!(cache.len(), 2);
         assert_eq!(cache.get(&key(1)).expect("stored").rgba, noise(2, 64));
         // Without the index the files are found by walking the folders.
         fs::remove_file(dir.path().join("tiles/index.json")).expect("remove");
-        let again = DiskCache::open(dir.path(), 8 * MB, unix_now());
+        let again = DiskCache::open(dir.path(), 8 * MB);
         assert_eq!(again.len(), 2);
         assert_eq!(again.bytes(), cache.bytes());
     }
@@ -596,12 +635,12 @@ mod tests {
     #[test]
     fn an_image_written_after_the_index_is_found_in_the_next_run() {
         let dir = tempfile::tempdir().expect("dir");
-        let cache = DiskCache::open(dir.path(), 8 * MB, 1000);
+        let cache = DiskCache::open(dir.path(), 8 * MB);
         cache.put(&key(0), 4, 4, &noise(1, 64));
         cache.save_index();
         cache.put(&key(1), 4, 4, &noise(2, 64));
         drop(cache);
-        let again = DiskCache::open(dir.path(), 8 * MB, unix_now());
+        let again = DiskCache::open(dir.path(), 8 * MB);
         assert!(again.contains(&key(0)) && again.contains(&key(1)));
         assert_eq!(again.get(&key(1)).expect("stored").rgba, noise(2, 64));
     }
@@ -609,53 +648,69 @@ mod tests {
     #[test]
     fn an_image_written_after_an_empty_index_is_found_in_the_next_run() {
         let dir = tempfile::tempdir().expect("dir");
-        // What the cache leaves behind when everything in it expired and nothing was added
+        // What the cache leaves behind when everything in it was pruned and nothing was added
         // before the next index was saved.
-        let first = DiskCache::open(dir.path(), 8 * MB, 1000);
+        let first = DiskCache::open(dir.path(), 8 * MB);
         first.put(&key(0), 4, 4, &noise(1, 64));
         first.save_index();
         drop(first);
-        let later = unix_now() + 31 * 24 * 3600;
-        let empty = DiskCache::open(dir.path(), 8 * MB, later);
+        prune(dir.path(), 30, unix_now() + 31 * 24 * 3600);
+        let empty = DiskCache::open(dir.path(), 8 * MB);
         assert!(empty.is_empty());
+        empty.put(&key(9), 4, 4, &noise(9, 64));
+        empty.clear();
         empty.save_index();
-        let saved = fs::read(dir.path().join("tiles/index.json")).expect("index");
-        let file: IndexFile = serde_json::from_slice(&saved).expect("json");
-        assert!(file.entries.is_empty());
         // An image arrives, then the process dies before the index is saved again.
         empty.put(&key(1), 4, 4, &noise(2, 64));
         drop(empty);
-        let again = DiskCache::open(dir.path(), 8 * MB, unix_now());
+        let again = DiskCache::open(dir.path(), 8 * MB);
         assert!(again.contains(&key(1)));
         assert_eq!(again.get(&key(1)).expect("stored").rgba, noise(2, 64));
     }
 
     #[test]
-    fn images_not_used_for_thirty_days_go_when_the_cache_opens() {
+    fn pruning_removes_what_was_not_used_for_the_given_days() {
         let dir = tempfile::tempdir().expect("dir");
-        let cache = DiskCache::open(dir.path(), 8 * MB, 1000);
+        let cache = DiskCache::open(dir.path(), 8 * MB);
         cache.put(&key(0), 4, 4, &noise(1, 64));
         cache.save_index();
+        // Not in the index: the time of the file counts.
+        cache.put(&key(1), 4, 4, &noise(2, 64));
+        drop(cache);
         let used = unix_now();
-        // 29 days later it is still there, 31 days later it is not.
-        let early = DiskCache::open(dir.path(), 8 * MB, used + 29 * 24 * 3600);
-        assert_eq!(early.len(), 1);
-        let late = DiskCache::open(dir.path(), 8 * MB, used + 31 * 24 * 3600);
-        assert!(late.is_empty());
-        let sha = "ab".repeat(32);
-        assert!(
-            !dir.path()
+        let file = |page: u32| {
+            dir.path()
                 .join("tiles/ab")
-                .join(&sha)
-                .join("0-3-1-2.zst")
-                .exists()
-        );
+                .join("ab".repeat(32))
+                .join(format!("{page}-3-1-2.zst"))
+        };
+        // Opening does not prune.
+        assert_eq!(DiskCache::open(dir.path(), 8 * MB).len(), 2);
+        prune(dir.path(), 30, used + 29 * 24 * 3600);
+        assert!(file(0).is_file() && file(1).is_file());
+        prune(dir.path(), 0, used + 400 * 24 * 3600);
+        assert!(file(0).is_file() && file(1).is_file());
+        prune(dir.path(), 30, used + 31 * 24 * 3600);
+        assert!(!file(0).exists() && !file(1).exists());
+        assert!(DiskCache::open(dir.path(), 8 * MB).is_empty());
+    }
+
+    #[test]
+    fn a_cache_switched_off_leaves_no_file() {
+        let dir = tempfile::tempdir().expect("dir");
+        let cache = DiskCache::open(dir.path(), 8 * MB);
+        cache.put(&key(0), 4, 4, &noise(1, 64));
+        cache.save_index();
+        let off = DiskCache::open(dir.path(), 0);
+        assert!(!dir.path().join("tiles").exists());
+        off.put(&key(1), 4, 4, &noise(2, 64));
+        assert!(!dir.path().join("tiles").exists());
     }
 
     #[test]
     fn pixels_of_another_protocol_version_are_not_reused() {
         let dir = tempfile::tempdir().expect("dir");
-        let cache = DiskCache::open(dir.path(), 8 * MB, 1000);
+        let cache = DiskCache::open(dir.path(), 8 * MB);
         cache.put(&key(0), 4, 4, &noise(1, 64));
         cache.save_index();
         let path = dir.path().join("tiles/index.json");
@@ -666,7 +721,7 @@ mod tests {
         );
         assert_ne!(text, old);
         fs::write(&path, old).expect("write");
-        let reopened = DiskCache::open(dir.path(), 8 * MB, unix_now());
+        let reopened = DiskCache::open(dir.path(), 8 * MB);
         assert!(reopened.is_empty());
         assert!(!reopened.contains(&key(0)));
     }
@@ -674,7 +729,7 @@ mod tests {
     #[test]
     fn a_damaged_file_is_dropped_and_off_means_off() {
         let dir = tempfile::tempdir().expect("dir");
-        let cache = DiskCache::open(dir.path(), 8 * MB, 1000);
+        let cache = DiskCache::open(dir.path(), 8 * MB);
         cache.put(&key(0), 4, 4, &noise(1, 64));
         let sha = "ab".repeat(32);
         let file = dir.path().join("tiles/ab").join(&sha).join("0-3-1-2.zst");
@@ -686,7 +741,7 @@ mod tests {
         cache.put(&key(1), 4, 4, &[0; 10]);
         assert!(cache.is_empty());
 
-        let off = DiskCache::open(dir.path(), 0, 1000);
+        let off = DiskCache::open(dir.path(), 0);
         assert!(off.is_off());
         off.put(&key(2), 4, 4, &noise(3, 64));
         assert!(off.is_empty() && off.get(&key(2)).is_none());
@@ -700,14 +755,14 @@ mod tests {
     #[test]
     fn a_cache_that_was_off_finds_its_images_when_it_is_switched_on() {
         let dir = tempfile::tempdir().expect("dir");
-        let first = DiskCache::open(dir.path(), 4 * MB, 1000);
+        // Off from the start (the folder is deleted then), another window fills it later.
+        let cache = DiskCache::open(dir.path(), 0);
+        let first = DiskCache::open(dir.path(), 4 * MB);
         for page in 0..3 {
             first.put(&key(page), 300, 250, &noise(page.into(), 300_000));
         }
         first.save_index();
         let bytes = first.bytes();
-        // Opened with the cache off, nothing is known of the folder.
-        let cache = DiskCache::open(dir.path(), 0, 1000);
         assert!(cache.is_off() && cache.is_empty());
         cache.set_limit(4 * MB);
         assert!(!cache.is_off());
@@ -724,7 +779,7 @@ mod tests {
     #[test]
     fn lowering_the_limit_drops_images_at_once() {
         let dir = tempfile::tempdir().expect("dir");
-        let cache = DiskCache::open(dir.path(), 4 * MB, 1000);
+        let cache = DiskCache::open(dir.path(), 4 * MB);
         for page in 0..4 {
             cache.put(&key(page), 300, 250, &noise(page.into(), 300_000));
         }

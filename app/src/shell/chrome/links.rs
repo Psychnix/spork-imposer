@@ -28,6 +28,8 @@ use crate::shell::toasts;
 
 /// The least time between two checks of a document that a window's focus starts.
 const EVERY: Duration = Duration::from_secs(5);
+/// The library is read again on focus at most this often.
+const LIBRARY_RELOAD: Duration = Duration::from_secs(30);
 
 enum Answer {
     Checked(DocId, Vec<SourceCheck>),
@@ -46,6 +48,7 @@ pub(super) struct Search {
 pub(super) struct Links {
     checked: HashMap<DocId, Instant>,
     focus: HashMap<ViewportId, bool>,
+    library_reloaded: Option<Instant>,
     results: HashMap<DocId, Vec<SourceCheck>>,
     reloaded: HashSet<(DocId, BarKey)>,
     pub(super) migrated: HashMap<DocId, u32>,
@@ -73,6 +76,7 @@ impl Links {
         Self {
             checked: HashMap::new(),
             focus: HashMap::new(),
+            library_reloaded: None,
             results: HashMap::new(),
             reloaded: HashSet::new(),
             migrated: HashMap::new(),
@@ -89,7 +93,11 @@ impl Links {
 
 /// Whether a check is due: none yet, or the last one is old enough.
 fn due(last: Option<Instant>, now: Instant) -> bool {
-    last.is_none_or(|at| now.saturating_duration_since(at) >= EVERY)
+    due_after(last, now, EVERY)
+}
+
+fn due_after(last: Option<Instant>, now: Instant, every: Duration) -> bool {
+    last.is_none_or(|at| now.saturating_duration_since(at) >= every)
 }
 
 impl Shell {
@@ -189,6 +197,11 @@ impl Shell {
         let before = self.links.focus.insert(ctx.viewport_id(), focused);
         if !focused || before != Some(false) {
             return;
+        }
+        // Changes other members of the team made to the library arrive (`files.md` 12).
+        if due_after(self.links.library_reloaded, now, LIBRARY_RELOAD) {
+            self.links.library_reloaded = Some(now);
+            self.refresh_library();
         }
         let docs: Vec<DocId> = self
             .connection

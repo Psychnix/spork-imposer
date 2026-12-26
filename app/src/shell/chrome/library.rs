@@ -8,6 +8,7 @@ use spork_model::{Asset, AssetKind};
 use spork_session::{Request, Response};
 
 use super::{LibraryOp, Shell};
+use crate::session::{LibraryFolders, State};
 
 impl Shell {
     /// Sends what the panel asked for.
@@ -47,7 +48,9 @@ impl Shell {
                 ticket,
             } => {
                 if let Some(ticket) = ticket {
-                    self.connection.state_mut().library_saves.remove(&ticket);
+                    let state = self.connection.state_mut();
+                    state.library_saves.remove(&ticket);
+                    state.library_save_errors.remove(&ticket);
                 }
                 self.connection.request(
                     Request::SaveAsset { asset, layer },
@@ -55,6 +58,9 @@ impl Shell {
                         let ok = result.is_ok();
                         if let Some(ticket) = ticket {
                             state.library_saves.insert(ticket, ok);
+                            if let Err(error) = &result {
+                                state.library_save_errors.insert(ticket, error.code.clone());
+                            }
                         }
                         match result {
                             Ok(_) => {
@@ -66,6 +72,7 @@ impl Shell {
                     },
                 );
             }
+            LibraryOp::Reload => self.reload_library(),
             LibraryOp::Delete {
                 reference,
                 layer,
@@ -82,6 +89,55 @@ impl Shell {
                     },
                 );
             }
+        }
+    }
+
+    /// Asks for the folders of the library, unless they are known or on their way.
+    pub(super) fn ask_library_folders(&mut self, again: bool) {
+        if !self.connection.state_mut().want_library_folders(again) {
+            return;
+        }
+        self.connection
+            .request(Request::LibraryStatus, |state, result| {
+                take_folders(state, result);
+            });
+    }
+
+    /// `reload_library`: the lists are asked for again when the content changed (the session
+    /// says so) and in any case when the user asked to discard a change.
+    pub(super) fn reload_library(&mut self) {
+        self.connection
+            .request(Request::ReloadLibrary, |state, result| {
+                state.forget_library();
+                take_folders(state, result);
+            });
+    }
+
+    /// The same for a window that gained the focus: silent, and the lists stay unless the
+    /// session says they changed.
+    pub(super) fn refresh_library(&mut self) {
+        self.connection
+            .request(Request::ReloadLibrary, |state, result| {
+                take_folders(state, result);
+            });
+    }
+}
+
+fn take_folders(state: &mut State, result: Result<Response, spork_session::RpcError>) {
+    match result {
+        Ok(Response::LibraryStatus {
+            user,
+            teams,
+            problems,
+        }) => state.set_library_folders(Some(LibraryFolders {
+            user,
+            teams,
+            problems,
+        })),
+        Ok(_) => state.set_library_folders(None),
+        Err(error) => {
+            state.set_library_folders(None);
+            state.report(error);
         }
     }
 }

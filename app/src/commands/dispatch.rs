@@ -74,6 +74,8 @@ pub enum Effect {
     Tour,
     /// Show the panel of the example jobs.
     Examples,
+    /// Clear the tiles, thumbnails and analyses (`help.clear_cache`).
+    ClearCaches,
     /// Open the command palette.
     OpenPalette,
     /// Open the settings page, at a section.
@@ -469,6 +471,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "help.manual",
     "help.tour",
     "help.examples",
+    "help.clear_cache",
     "sheet.next",
     "sheet.previous",
     "sheet.first",
@@ -930,6 +933,7 @@ fn build(id: &str, call: &Invocation, ctx: &Ctx<'_>) -> Result<Vec<Action>, Refu
         "help.manual" => effect(Effect::Manual),
         "help.tour" => effect(Effect::Tour),
         "help.examples" => effect(Effect::Examples),
+        "help.clear_cache" => effect(Effect::ClearCaches),
         "window.workspace" => {
             let id = call
                 .str_arg("id")

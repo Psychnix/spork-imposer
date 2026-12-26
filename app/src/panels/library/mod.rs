@@ -37,6 +37,17 @@ enum Action {
     Apply,
     Duplicate,
     Edit,
+    /// Copy a team asset into the user's library and edit it there.
+    CopyMine,
+}
+
+/// Why the last save of the editor could not be done as it was.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Conflict {
+    /// Someone else changed the file (`changed-on-disk`).
+    Changed,
+    /// The folder may not be written (`read-only`).
+    ReadOnly,
 }
 
 /// A value in the editor as it is typed.
@@ -55,12 +66,23 @@ struct Editor {
     base: Asset,
     /// The layer it is saved into.
     layer: LibraryLayer,
+    /// The team folder of `layer`, taken when the editor is first shown: team layers are
+    /// numbered by their place in the settings, so the editor follows its folder when the list
+    /// is reordered and stops saving when the folder is removed.
+    team_path: Option<String>,
+    /// The team folder of the editor is no longer in the settings.
+    folder_gone: bool,
     /// The fields as they are typed.
     drafts: Vec<(String, Draft)>,
     /// Why the last save was refused.
     error: Option<String>,
     /// The save on its way: the editor stays until the session saved the asset.
     saving: Option<u64>,
+    /// The bar with the ways out of a refused save.
+    conflict: Option<Conflict>,
+    /// The asset the save on its way creates beside the edited one, and whether the editor goes
+    /// on with it.
+    copy: Option<(AssetInfo, Box<Asset>, bool)>,
 }
 
 /// What the body of the panel shows.
@@ -107,6 +129,8 @@ struct Local {
     confirm_fresh: bool,
     /// The number of the last save of the editor.
     ticket: u64,
+    /// "Reload and discard my change" is asked for; the question is modal.
+    confirm_reload: bool,
 }
 
 impl Default for Local {
@@ -127,6 +151,7 @@ impl Default for Local {
             confirm: None,
             confirm_fresh: false,
             ticket: 0,
+            confirm_reload: false,
         }
     }
 }
@@ -273,6 +298,10 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     if let Some((_, item, _)) = &local.pending {
         out.push(Out::Library(LibraryOp::Load(item.reference.clone())));
     }
+    // The open editor watches its asset: another member of the team may change it.
+    if let Some(editor) = &local.editor {
+        out.push(Out::Library(LibraryOp::Load(editor.base.asset_ref())));
+    }
     follow_pending(env, &mut local, out);
 
     let wide = ui.available_width() >= SIDE_BY_SIDE;
@@ -300,6 +329,9 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
     }
     if local.confirm.is_some() {
         confirm(&ctx, env, &items, &mut local, out);
+    }
+    if local.confirm_reload {
+        confirm_reload(&ctx, env, &mut local, out);
     }
     ctx.data_mut(|d| d.insert_temp(local_id(), local));
 }
@@ -704,6 +736,18 @@ fn follow_pending(env: &Env<'_>, local: &mut Local, out: &mut Vec<Out>) {
                 local.editor = Some(editor_of(asset, item.layer));
             }
         }
+        Action::CopyMine => {
+            local.pending = None;
+            let name = asset.name().to_owned();
+            out.push(Out::Library(LibraryOp::Save {
+                asset: Box::new(asset.clone()),
+                layer: LibraryLayer::User,
+                done: env.texts.fmt("panel-library-saved", &[("name", &name)]),
+                ticket: None,
+            }));
+            local.chosen = Some(mine(&asset));
+            local.editor = Some(editor_of(asset, LibraryLayer::User));
+        }
     }
 }
 
@@ -817,6 +861,17 @@ fn duplicate(
     local.editor = Some(editor_of(copy, LibraryLayer::User));
 }
 
+/// The entry of the user's library that holds `asset`.
+fn mine(asset: &Asset) -> AssetInfo {
+    AssetInfo {
+        reference: asset.asset_ref(),
+        layer: LibraryLayer::User,
+        name: asset.name().to_owned(),
+        hidden: false,
+        writable: true,
+    }
+}
+
 fn editor_of(asset: Asset, layer: LibraryLayer) -> Editor {
     let drafts = model::fields(&asset)
         .into_iter()
@@ -833,9 +888,13 @@ fn editor_of(asset: Asset, layer: LibraryLayer) -> Editor {
     Editor {
         base: asset,
         layer,
+        team_path: None,
+        folder_gone: false,
         drafts,
         error: None,
         saving: None,
+        conflict: None,
+        copy: None,
     }
 }
 
@@ -899,6 +958,13 @@ fn details(ui: &mut Ui, env: &Env<'_>, local: &mut Local, out: &mut Vec<Out>) {
                 {
                     local.confirm = Some(chosen.clone());
                     local.confirm_fresh = true;
+                }
+                if readable
+                    && !chosen.writable
+                    && matches!(chosen.layer, LibraryLayer::Team(_))
+                    && ui.button(texts.get("panel-library-copy-mine")).clicked()
+                {
+                    start(Action::CopyMine, chosen.clone(), env.active, local);
                 }
                 ui.add_enabled(false, egui::Button::new(texts.get("panel-library-export")))
                     .on_disabled_hover_text(texts.get("cmd-why-not-yet"));
@@ -1023,22 +1089,47 @@ fn editor(ui: &mut Ui, env: &Env<'_>, local: &mut Local, out: &mut Vec<Out>) {
     let Some(editor) = local.editor.as_mut() else {
         return;
     };
+    follow_team_folder(editor, &env.state.settings.team_libraries);
     // A save on its way: the editor goes once the session saved the asset, and keeps what was
     // typed when it did not.
     if let Some(ticket) = editor.saving {
         match env.state.save_outcome(ticket) {
             Some(true) => {
-                local.editor = None;
+                match editor.copy.take() {
+                    Some((info, asset, again)) => {
+                        let layer = info.layer;
+                        local.chosen = Some(info);
+                        local.editor = again.then(|| editor_of(*asset, layer));
+                    }
+                    None => local.editor = None,
+                }
                 return;
             }
             Some(false) => {
                 editor.saving = None;
+                editor.copy = None;
+                editor.conflict = match env.state.library_save_errors.get(&ticket) {
+                    Some(code) if code == "changed-on-disk" => Some(Conflict::Changed),
+                    Some(code) if code == "read-only" => Some(Conflict::ReadOnly),
+                    _ => editor.conflict,
+                };
                 editor.error = Some(texts.get("panel-library-not-saved"));
             }
             None => {}
         }
+    } else if let Some(Some((asset, layer))) = env.state.asset(&editor.base.asset_ref())
+        && *layer == editor.layer
+        && *asset != editor.base
+    {
+        editor.conflict = Some(Conflict::Changed);
     }
     let saving = editor.saving.is_some();
+    // Saving needs the asset as the library has it now: while the list is asked for again (after
+    // a reload) or a conflict is shown, only the ways out of the bar write, so a stale editor
+    // never overwrites what someone else saved.
+    let current = env.state.asset(&editor.base.asset_ref()).is_some();
+    let can_save = !saving && current && editor.conflict.is_none() && !editor.folder_gone;
+    let mut way_out = None;
     let mut save = false;
     let mut close = false;
     egui::ScrollArea::vertical()
@@ -1052,6 +1143,9 @@ fn editor(ui: &mut Ui, env: &Env<'_>, local: &mut Local, out: &mut Vec<Out>) {
                 ))
                 .strong(),
             );
+            if let Some(conflict) = editor.conflict {
+                way_out = conflict_bar(ui, env, conflict, !saving, editor.folder_gone);
+            }
             // The fields hold still while the save is on its way: what goes into the save is what
             // the editor shows, and nothing typed meanwhile is lost when it closes.
             ui.add_enabled_ui(!saving, |ui| {
@@ -1102,12 +1196,15 @@ fn editor(ui: &mut Ui, env: &Env<'_>, local: &mut Local, out: &mut Vec<Out>) {
                         }
                     });
             });
+            if editor.folder_gone {
+                ui.colored_label(env.t.danger, texts.get("panel-library-folder-gone"));
+            }
             if let Some(error) = &editor.error {
                 ui.colored_label(env.t.danger, error);
             }
             ui.horizontal(|ui| {
                 save = ui
-                    .add_enabled(!saving, egui::Button::new(texts.get("panel-library-save")))
+                    .add_enabled(can_save, egui::Button::new(texts.get("panel-library-save")))
                     .clicked();
                 close = ui.button(texts.get("panel-library-cancel")).clicked();
             });
@@ -1116,7 +1213,23 @@ fn editor(ui: &mut Ui, env: &Env<'_>, local: &mut Local, out: &mut Vec<Out>) {
         local.editor = None;
         return;
     }
-    if !save {
+    match way_out.filter(|way| offered(*way, editor.folder_gone)) {
+        Some(WayOut::Reload) => {
+            local.confirm_reload = true;
+            local.confirm_fresh = true;
+            return;
+        }
+        Some(WayOut::Copy) => {
+            save_beside(env, editor, &mut local.ticket, out);
+            return;
+        }
+        Some(WayOut::Mine) => {
+            save_mine(env, editor, &mut local.ticket, out);
+            return;
+        }
+        None => {}
+    }
+    if !save || !can_save {
         return;
     }
     match drafts_to_fields(&editor.drafts).and_then(|f| model::edited(&editor.base, &f)) {
@@ -1135,6 +1248,24 @@ fn editor(ui: &mut Ui, env: &Env<'_>, local: &mut Local, out: &mut Vec<Out>) {
         Err(reason) => {
             editor.error = Some(texts.fmt("panel-library-editor-invalid", &[("reason", &reason)]));
         }
+    }
+}
+
+/// Keeps the layer of the editor on its team folder: takes the folder when first called and
+/// later renumbers the layer by that folder's place in `teams`.
+fn follow_team_folder(editor: &mut Editor, teams: &[spork_session::TeamLibrary]) {
+    let LibraryLayer::Team(n) = editor.layer else {
+        return;
+    };
+    let path = editor
+        .team_path
+        .get_or_insert_with(|| teams.get(n).map(|t| t.path.clone()).unwrap_or_default());
+    match teams.iter().position(|t| t.path == *path) {
+        Some(i) => {
+            editor.layer = LibraryLayer::Team(i);
+            editor.folder_gone = false;
+        }
+        None => editor.folder_gone = true,
     }
 }
 
@@ -1159,17 +1290,181 @@ fn drafts_to_fields(drafts: &[(String, Draft)]) -> Result<Vec<(String, Field)>, 
         .collect()
 }
 
-/// The modal question before a deletion (7.6: the only modal case of the library).
-fn confirm(
-    ctx: &egui::Context,
+/// Whether a way out writes somewhere that still exists: a copy beside the asset goes into the
+/// editor's team folder, so it needs that folder to be in the settings.
+fn offered(way: WayOut, folder_gone: bool) -> bool {
+    !(folder_gone && way == WayOut::Copy)
+}
+
+/// A way out of a refused save.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WayOut {
+    Reload,
+    Copy,
+    Mine,
+}
+
+/// The notice bar with the ways out of a refused save.
+/// `folder_gone`: the team folder of the editor was removed from the settings, so a copy beside
+/// the asset has no folder to go to and is not offered.
+fn conflict_bar(
+    ui: &mut Ui,
     env: &Env<'_>,
-    items: &[AssetInfo],
-    local: &mut Local,
+    conflict: Conflict,
+    enabled: bool,
+    folder_gone: bool,
+) -> Option<WayOut> {
+    let texts = env.texts;
+    let t = env.t;
+    let mut chosen = None;
+    Frame::new()
+        .stroke(Stroke::new(1.0, t.warning))
+        .corner_radius(radius::CARD)
+        .inner_margin(Margin::same(space::S2 as i8))
+        .show(ui, |ui| {
+            let text = match conflict {
+                Conflict::Changed => "panel-library-conflict",
+                Conflict::ReadOnly => "panel-library-team-read-only",
+            };
+            ui.colored_label(t.warning, texts.get(text));
+            ui.add_enabled_ui(enabled, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    let mut button = |key: &str, way: WayOut| {
+                        if ui
+                            .add_enabled(
+                                offered(way, folder_gone),
+                                egui::Button::new(texts.get(key)),
+                            )
+                            .clicked()
+                        {
+                            chosen = Some(way);
+                        }
+                    };
+                    match conflict {
+                        Conflict::Changed => {
+                            button("panel-library-conflict-reload", WayOut::Reload);
+                            button("panel-library-conflict-copy", WayOut::Copy);
+                        }
+                        Conflict::ReadOnly => button("panel-library-copy-mine", WayOut::Mine),
+                    }
+                });
+            });
+        });
+    ui.add_space(space::S2);
+    chosen
+}
+
+/// The asset as typed, or nothing when a value does not fit (the editor says why).
+fn typed(env: &Env<'_>, editor: &mut Editor) -> Option<Asset> {
+    match drafts_to_fields(&editor.drafts).and_then(|f| model::edited(&editor.base, &f)) {
+        Ok(asset) => Some(asset),
+        Err(reason) => {
+            editor.error = Some(
+                env.texts
+                    .fmt("panel-library-editor-invalid", &[("reason", &reason)]),
+            );
+            None
+        }
+    }
+}
+
+/// Saves `asset` into `layer` for the editor, which waits for the answer.
+fn send_save(
+    env: &Env<'_>,
+    editor: &mut Editor,
+    ticket: &mut u64,
+    asset: Asset,
+    layer: LibraryLayer,
     out: &mut Vec<Out>,
 ) {
-    let Some(item) = local.confirm.clone() else {
+    let name = asset.name().to_owned();
+    *ticket += 1;
+    out.push(Out::Library(LibraryOp::Save {
+        asset: Box::new(asset),
+        layer,
+        done: env.texts.fmt("panel-library-saved", &[("name", &name)]),
+        ticket: Some(*ticket),
+    }));
+    editor.saving = Some(*ticket);
+    editor.error = None;
+}
+
+/// "Save as a copy": the typed values under a new id, with "(copy)" after the name.
+fn save_beside(env: &Env<'_>, editor: &mut Editor, ticket: &mut u64, out: &mut Vec<Out>) {
+    let Some(asset) = typed(env, editor) else {
         return;
     };
+    let reference = asset.asset_ref();
+    let Some(items) = env.state.assets_of(reference.kind) else {
+        return;
+    };
+    let id = model::copy_id(&reference.id, items);
+    let name = env
+        .texts
+        .fmt("panel-library-copy-name", &[("name", asset.name())]);
+    let Some(copy) = model::renamed(&asset, &id, &name) else {
+        return;
+    };
+    let info = AssetInfo {
+        reference: copy.asset_ref(),
+        layer: editor.layer,
+        name,
+        hidden: false,
+        writable: true,
+    };
+    editor.copy = Some((info, Box::new(copy.clone()), false));
+    send_save(env, editor, ticket, copy, editor.layer, out);
+}
+
+/// "Copy to my library and edit there": the typed values under the same id in the user layer.
+fn save_mine(env: &Env<'_>, editor: &mut Editor, ticket: &mut u64, out: &mut Vec<Out>) {
+    let Some(asset) = typed(env, editor) else {
+        return;
+    };
+    editor.copy = Some((mine(&asset), Box::new(asset.clone()), true));
+    send_save(env, editor, ticket, asset, LibraryLayer::User, out);
+}
+
+/// The modal question before "reload and discard my change".
+fn confirm_reload(ctx: &egui::Context, env: &Env<'_>, local: &mut Local, out: &mut Vec<Out>) {
+    let Some(editor) = &local.editor else {
+        local.confirm_reload = false;
+        return;
+    };
+    let texts = env.texts;
+    let title = texts.get("panel-library-reload-title");
+    let text = texts.fmt("panel-library-reload-text", &[("name", editor.base.name())]);
+    let answer = question(
+        ctx,
+        env,
+        &title,
+        &text,
+        &texts.get("panel-library-reload-yes"),
+        &mut local.confirm_fresh,
+        out,
+    );
+    match answer {
+        Some(true) => {
+            local.confirm_reload = false;
+            local.editor = None;
+            out.push(Out::Library(LibraryOp::Reload));
+        }
+        Some(false) => local.confirm_reload = false,
+        None => {}
+    }
+}
+
+/// A modal question with "yes" and "cancel"; the safe answer has the focus, so Enter does not
+/// throw anything away. `Some` once answered.
+fn question(
+    ctx: &egui::Context,
+    env: &Env<'_>,
+    title: &str,
+    text: &str,
+    yes_label: &str,
+    fresh: &mut bool,
+    out: &mut Vec<Out>,
+) -> Option<bool> {
     // Modal for the whole window: the shell runs no command while it is open.
     out.push(Out::Question);
     let t = env.t;
@@ -1186,7 +1481,7 @@ fn confirm(
         });
     let mut yes = false;
     let mut no = false;
-    let fresh = local.confirm_fresh;
+    let first = *fresh;
     Area::new(Id::unique("library-confirm"))
         .order(Order::Foreground)
         .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
@@ -1198,38 +1493,61 @@ fn confirm(
                 .inner_margin(Margin::same(space::S4 as i8))
                 .show(ui, |ui| {
                     ui.set_width(340.0);
-                    ui.label(
-                        RichText::new(
-                            texts.fmt("panel-library-delete-title", &[("name", &item.name)]),
-                        )
-                        .strong()
-                        .size(15.0),
-                    );
-                    ui.label(texts.get("panel-library-delete-text"));
+                    ui.label(RichText::new(title).strong().size(15.0));
+                    ui.label(text);
                     ui.add_space(space::S2);
                     ui.horizontal(|ui| {
-                        yes = ui.button(texts.get("panel-library-delete")).clicked();
-                        // The safe answer has the focus, so Enter does not delete.
+                        yes = ui.button(yes_label).clicked();
                         let cancel = ui.button(texts.get("panel-library-cancel"));
-                        if fresh {
+                        if first {
                             cancel.request_focus();
                         }
                         no = cancel.clicked();
                     });
                 });
         });
-    local.confirm_fresh = false;
+    *fresh = false;
     if !yes && ctx.input(|i| i.key_pressed(Key::Escape)) {
         no = true;
     }
-    if no {
-        local.confirm = None;
-        return;
+    if yes {
+        Some(true)
+    } else if no {
+        Some(false)
+    } else {
+        None
     }
+}
+
+/// The modal question before a deletion (7.6).
+fn confirm(
+    ctx: &egui::Context,
+    env: &Env<'_>,
+    items: &[AssetInfo],
+    local: &mut Local,
+    out: &mut Vec<Out>,
+) {
+    let Some(item) = local.confirm.clone() else {
+        return;
+    };
+    let texts = env.texts;
+    let title = texts.fmt("panel-library-delete-title", &[("name", &item.name)]);
+    let answer = question(
+        ctx,
+        env,
+        &title,
+        &texts.get("panel-library-delete-text"),
+        &texts.get("panel-library-delete"),
+        &mut local.confirm_fresh,
+        out,
+    );
+    let Some(yes) = answer else {
+        return;
+    };
+    local.confirm = None;
     if !yes {
         return;
     }
-    local.confirm = None;
     let done = match model::revealed(items, &item) {
         Some(other) => texts.fmt(
             "panel-library-deleted-revealed",
@@ -1250,4 +1568,38 @@ fn confirm(
         local.chosen = None;
     }
     local.editor = None;
+}
+
+#[cfg(test)]
+mod team_folder_tests {
+    use super::*;
+
+    fn team(path: &str) -> spork_session::TeamLibrary {
+        spork_session::TeamLibrary {
+            path: path.into(),
+            read_only: false,
+        }
+    }
+
+    #[test]
+    fn an_editor_follows_its_team_folder_when_the_list_is_reordered_or_shortened() {
+        let paper: Asset = serde_json::from_value(serde_json::json!({"paper": {
+            "id": "paper.team", "name": "Team paper", "weight_gsm": 90.0,
+            "thickness": {"kind": "volume", "factor": 1.0}
+        }}))
+        .expect("a paper");
+        let mut editor = editor_of(paper, LibraryLayer::Team(0));
+        follow_team_folder(&mut editor, &[team("/a"), team("/b")]);
+        assert_eq!(editor.layer, LibraryLayer::Team(0));
+        follow_team_folder(&mut editor, &[team("/b"), team("/a")]);
+        assert_eq!(editor.layer, LibraryLayer::Team(1));
+        assert!(!editor.folder_gone);
+        follow_team_folder(&mut editor, &[team("/b")]);
+        assert!(editor.folder_gone);
+        // Without its folder, the copy beside the asset is not offered; the other ways stay.
+        assert!(!offered(WayOut::Copy, editor.folder_gone));
+        assert!(offered(WayOut::Reload, editor.folder_gone));
+        assert!(offered(WayOut::Mine, editor.folder_gone));
+        assert!(offered(WayOut::Copy, false));
+    }
 }

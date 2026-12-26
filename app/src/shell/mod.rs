@@ -10,6 +10,7 @@
 //! [--lang de|en] [--pdf-worker <spork>] [--worker <render-worker>] [--pdfium <library>]`.
 
 pub mod areas;
+pub mod caches;
 pub mod chrome;
 pub mod dirs;
 pub mod examples;
@@ -35,7 +36,7 @@ pub mod widgets;
 pub mod window_state;
 pub mod windows;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
@@ -44,11 +45,11 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use spork_i18n::Lang;
-use spork_library::{Library, LibraryDirs, TeamDir};
+use spork_library::Library;
 use spork_render::RenderWorker;
 use spork_session::{
     AnalysisCache, Identity, Language, ProcessWorkers, Session, SessionClient, SessionHandle,
-    Settings, TeamLibrary,
+    Settings,
 };
 
 use crate::commands::keymap::Os;
@@ -293,9 +294,12 @@ fn connect(
         session = session.with_analysis_cache(AnalysisCache::with_dir(cache.join("analysis")));
     }
     if let Some(data) = &folders.data {
-        session = session.with_recovery_dir(data.join("recovery"));
-        let library = user_library(data, &session.settings().team_libraries);
-        session.set_library(Arc::new(library));
+        session = session
+            .with_recovery_dir(data.join("recovery"))
+            .with_library_dirs(Some(data.join("library")));
+        for problem in session.library().problems() {
+            tracing::warn!("library file left out: {problem:?}");
+        }
     }
     let client: Box<dyn SessionClient + Send> = Box::new(SessionHandle::spawn(session, waker));
     Connection::new(client, Instant::now())
@@ -306,25 +310,6 @@ struct Folders {
     config: Option<PathBuf>,
     data: Option<PathBuf>,
     cache: Option<PathBuf>,
-}
-
-/// The library of the built-in assets, the team folders of the settings and the user's own
-/// folder. A file that cannot be loaded is left out and logged.
-fn user_library(data: &Path, team: &[TeamLibrary]) -> Library {
-    let library = Library::load(&LibraryDirs {
-        team: team
-            .iter()
-            .map(|dir| TeamDir {
-                path: PathBuf::from(&dir.path),
-                read_only: dir.read_only,
-            })
-            .collect(),
-        user: Some(data.join("library")),
-    });
-    for problem in library.problems() {
-        tracing::warn!("library file left out: {problem:?}");
-    }
-    library
 }
 
 /// Asks for the settings and waits (at most `timeout`) until they are there, so the first

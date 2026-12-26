@@ -40,7 +40,7 @@ const THUMB_DISK_MB: u64 = 256;
 /// Worker processes for the thumbnails: they never take more than a few of the cores.
 const THUMB_WORKERS: usize = 2;
 /// The folder of the thumbnail cache below the folder of the disk cache of the application.
-const THUMB_DIR: &str = "panels";
+const THUMB_DIR: &str = crate::shell::caches::PANEL_TILES;
 
 /// The id of the list of wanted slices of a document.
 fn wanted_id(doc: DocId) -> Id {
@@ -193,6 +193,13 @@ impl Thumbs {
             visible: pages,
             ..Frame::default()
         })
+    }
+
+    /// Lets `act` change the service of the panels, if it has started.
+    pub(crate) fn with_service(&self, act: &mut dyn FnMut(&mut TileService)) {
+        if let Some(service) = self.service.borrow_mut().as_mut() {
+            act(service);
+        }
     }
 
     /// Why nothing can be rendered, when that is so.

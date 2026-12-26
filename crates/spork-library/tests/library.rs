@@ -396,3 +396,29 @@ fn entries_show_every_layer_and_deleting_uncovers_the_lower_one() {
     assert!(matches!(err, SaveError::ChangedOnDisk { .. }), "{err}");
     assert!(user.join("papers/paper.own.json").exists());
 }
+
+#[test]
+fn content_and_count_tell_the_layers_apart_and_notice_a_change() {
+    let dir = scratch("content-and-count");
+    let dirs = LibraryDirs {
+        team: Vec::new(),
+        user: Some(dir.clone()),
+    };
+    let paper = |name: &str| -> Asset {
+        serde_json::from_value(serde_json::json!({"paper": {
+            "id": "paper.content", "name": name, "weight_gsm": 90.0,
+            "thickness": {"kind": "volume", "factor": 1.0}
+        }}))
+        .expect("a paper")
+    };
+    let mut library = Library::load(&dirs);
+    let builtin = library.content();
+    assert_eq!(library.count(Layer::User), 0);
+    library.save(paper("One"), Layer::User).expect("saved");
+    assert_eq!(library.count(Layer::User), 1);
+    let one = library.content();
+    assert_eq!(one.len(), builtin.len() + 1);
+    assert_eq!(Library::load(&dirs).content(), one);
+    library.save(paper("Two"), Layer::User).expect("saved");
+    assert_ne!(library.content(), one);
+}
