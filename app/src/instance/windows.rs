@@ -19,17 +19,20 @@ use windows_sys::Win32::Security::Authorization::{
     ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
 };
 use windows_sys::Win32::Security::{
-    GetTokenInformation, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER,
-    TokenUser,
+    EqualSid, GetTokenInformation, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES, TOKEN_QUERY,
+    TOKEN_USER, TokenUser,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX, ReadFile, SECURITY_IDENTIFICATION, WriteFile,
 };
 use windows_sys::Win32::System::Pipes::{
-    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_BYTE,
-    PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT, PeekNamedPipe,
+    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeServerProcessId,
+    PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES,
+    PIPE_WAIT, PeekNamedPipe,
 };
-use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+use windows_sys::Win32::System::Threading::{
+    GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
+};
 
 use super::{Deliver, Start, WAIT, answer, message, outcome};
 
@@ -40,39 +43,62 @@ fn wide(text: &std::ffi::OsStr) -> Vec<u16> {
     text.encode_wide().chain(Some(0)).collect()
 }
 
-/// The SID of the user of this process as text.
-#[allow(unsafe_code, reason = "the Win32 calls that name the user")]
-pub(super) fn user_sid() -> Option<String> {
+/// A `TOKEN_USER` with the SID behind it; `u64` for the alignment of its pointer.
+struct User([u64; 32]);
+
+impl User {
+    /// The SID, which points into this buffer.
+    #[allow(unsafe_code, reason = "reading the TOKEN_USER the system wrote")]
+    fn sid(&self) -> PSID {
+        // SAFETY: `user_of` only returns a buffer that the system filled with a TOKEN_USER.
+        unsafe { (*self.0.as_ptr().cast::<TOKEN_USER>()).User.Sid }
+    }
+}
+
+/// The user `process` runs as; `None` when the system does not say.
+#[allow(
+    unsafe_code,
+    reason = "the Win32 calls that name the user of a process"
+)]
+fn user_of(process: HANDLE) -> Option<Box<User>> {
     let mut token: HANDLE = ptr::null_mut();
     // SAFETY: `token` receives a handle that `OwnedHandle` closes.
     let token = unsafe {
-        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw mut token) == 0 {
+        if OpenProcessToken(process, TOKEN_QUERY, &raw mut token) == 0 {
             return None;
         }
         OwnedHandle::from_raw_handle(token)
     };
-    // A TOKEN_USER and the SID behind it; `u64` for the alignment of its pointer.
-    let mut buffer = [0u64; 32];
+    let mut user = Box::new(User([0; 32]));
     let mut length = 0;
     // SAFETY: the buffer is writable for the size that is passed.
     let read = unsafe {
         GetTokenInformation(
             token.as_raw_handle(),
             TokenUser,
-            buffer.as_mut_ptr().cast(),
-            size_of_val(&buffer) as u32,
+            user.0.as_mut_ptr().cast(),
+            size_of_val(&user.0) as u32,
             &raw mut length,
         )
     };
-    if read == 0 {
-        return None;
-    }
+    (read != 0).then_some(user)
+}
+
+#[allow(unsafe_code, reason = "the pseudo handle of this process")]
+fn current_user() -> Option<Box<User>> {
+    // SAFETY: the pseudo handle needs no closing.
+    user_of(unsafe { GetCurrentProcess() })
+}
+
+/// The SID of the user of this process as text.
+#[allow(unsafe_code, reason = "ConvertSidToStringSidW")]
+pub(super) fn user_sid() -> Option<String> {
+    let user = current_user()?;
     let mut text: *mut u16 = ptr::null_mut();
-    // SAFETY: the call filled the buffer with a TOKEN_USER whose SID points into it; `text` is
-    // a NUL-terminated string that is freed with `LocalFree`.
+    // SAFETY: the SID lives in `user`; `text` is a NUL-terminated string that is freed with
+    // `LocalFree`.
     unsafe {
-        let user = &*buffer.as_ptr().cast::<TOKEN_USER>();
-        if ConvertSidToStringSidW(user.User.Sid, &raw mut text) == 0 {
+        if ConvertSidToStringSidW(user.sid(), &raw mut text) == 0 {
             return None;
         }
         let mut length = 0;
@@ -83,6 +109,34 @@ pub(super) fn user_sid() -> Option<String> {
         LocalFree(text.cast());
         Some(sid)
     }
+}
+
+/// Whether the process `id` runs as the user of this process. Everything that fails says no.
+#[allow(unsafe_code, reason = "OpenProcess and EqualSid")]
+fn runs_as_current_user(id: u32) -> bool {
+    // SAFETY: only asks for a handle, which `OwnedHandle` closes.
+    let process = unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, id);
+        if process.is_null() {
+            return false;
+        }
+        OwnedHandle::from_raw_handle(process)
+    };
+    let (Some(theirs), Some(own)) = (user_of(process.as_raw_handle()), current_user()) else {
+        return false;
+    };
+    // SAFETY: both SIDs live in their buffers for the call.
+    unsafe { EqualSid(theirs.sid(), own.sid()) != 0 }
+}
+
+/// Whether the other end of the client handle `pipe` belongs to this user: the name of a pipe
+/// can be taken by anyone who is first.
+#[allow(unsafe_code, reason = "GetNamedPipeServerProcessId")]
+fn served_by_current_user(pipe: HANDLE) -> bool {
+    let mut id = 0;
+    // SAFETY: a valid pipe handle; only the number is written.
+    let known = unsafe { GetNamedPipeServerProcessId(pipe, &raw mut id) != 0 };
+    known && runs_as_current_user(id)
 }
 
 pub(super) fn start(name: &Path, message: &[u8], deliver: Deliver) -> Start {
@@ -117,6 +171,13 @@ fn send(name: &Path, message: &[u8]) -> Option<Start> {
             Err(_) => return None,
         }
     };
+    if !served_by_current_user(pipe.as_raw_handle()) {
+        // Nothing is sent. This runs before the log is open, so stderr says it too.
+        let warning = "the pipe of the first instance does not belong to this user";
+        tracing::warn!("{warning}");
+        eprintln!("{warning}");
+        return None;
+    }
     // Writing blocks only while the other side does not read; it is read within its own wait.
     let _ = pipe.write_all(message);
     let answered = receive(pipe.as_raw_handle(), 64)?;
@@ -299,4 +360,16 @@ fn receive_rest(pipe: HANDLE) -> bool {
         );
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_process_of_this_user_counts() {
+        assert!(runs_as_current_user(std::process::id()));
+        // The idle process cannot be opened.
+        assert!(!runs_as_current_user(0));
+    }
 }
