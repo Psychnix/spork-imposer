@@ -130,3 +130,20 @@ fn files_wait_while_a_question_is_open() {
     h.run_steps(8);
     assert_eq!(opened(&probe), ["/in/a.spork"]);
 }
+
+#[test]
+fn pdfs_of_two_requests_that_waited_make_two_documents() {
+    let (mut h, probe) = empty();
+    let file = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../resources/library/templates/template.flat-nup.spork-template"
+    );
+    open(&mut h, &[file]);
+    // Two further requests arrive while the question is open.
+    open(&mut h, &["/in/a.pdf", "/in/b.pdf"]);
+    open(&mut h, &["/in/c.pdf"]);
+    assert_eq!(new_documents(&probe), 0, "the question is open");
+    h.get_by_role_and_label(Role::Button, "Cancel").click();
+    h.run_steps(8);
+    assert_eq!(new_documents(&probe), 2);
+}

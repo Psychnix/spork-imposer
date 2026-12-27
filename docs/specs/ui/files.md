@@ -349,7 +349,7 @@ ZIP-Datei (ZIP64 ab 4 GiB) mit:
 - **Rahmung:** Nachricht und Antwort enden mit einem Zeilenumbruch, weil eine Named Pipe nicht halbseitig geschlossen werden kann; die 64 KiB schließen ihn ein. Eine Liste, die nicht hineinpasst, wird wie jede zu lange Nachricht abgelehnt und nicht aufgeteilt.
 - **Gleichzeitiger Start:** Unter Unix hält, wer den Socket ersetzt, solange eine Sperre auf `<socket>.lock`; die Datei bleibt liegen. Unter Windows entscheidet `FILE_FLAG_FIRST_PIPE_INSTANCE`. Wer verliert, übergibt an den anderen.
 - **Ohne Kanal:** Lässt sich der Kanal nicht anlegen (z. B. Pfad zu lang für einen Unix-Socket), startet die App allein und schreibt den Grund auf stderr. Ein Messlauf (`--startup-report`) übergibt nichts und lauscht nicht.
-- **Warteschlange:** Solange eine Rückfrage oder ein Systemdialog offen ist, warten die Dateien. PDFs und Bilder, die zusammen kommen, ergeben ein neues Dokument.
+- **Warteschlange:** Solange eine Rückfrage oder ein Systemdialog offen ist, warten die Dateien. Jede Befehlszeile und jede Nachricht bleibt ein eigener Stapel, und die Stapel werden nacheinander abgearbeitet. PDFs und Bilder aus einem Stapel ergeben ein neues Dokument; zwei Stapel werden nie zu einem Dokument zusammengelegt.
 - **Vorlagendatei:** Die Galerie zeigt nur Vorlagen der Bibliothek, und `new_from_template` nimmt eine Vorlage der Bibliothek. Die Frage hat die Antworten „Übernehmen“ (Benutzerbibliothek; danach ist die Vorlage gewählt) und „Abbrechen“; ohne Übernahme entsteht kein Auftrag. Hat die Bibliothek die Vorlage schon, ist sie gleich gewählt, und die vorhandene bleibt.
 
 ## 14. Fehleranzeige

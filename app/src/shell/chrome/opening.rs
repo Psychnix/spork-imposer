@@ -35,7 +35,8 @@ type Imported = (String, Step, Result<Response, RpcError>);
 /// What is waiting to be opened.
 #[derive(Debug)]
 pub(super) struct Opening {
-    queue: VecDeque<String>,
+    /// One entry per command line or message: the files that came together.
+    queue: VecDeque<Vec<String>>,
     /// The messages of further instances.
     messages: Option<Receiver<Vec<String>>>,
     /// The answers of the imports of templates.
@@ -87,7 +88,9 @@ fn template_id(path: &str) -> Option<spork_model::AssetId> {
 impl Shell {
     /// Opens `paths` once the window is there.
     pub fn open_files(&mut self, paths: Vec<String>) {
-        self.opening.queue.extend(paths);
+        if !paths.is_empty() {
+            self.opening.queue.push_back(paths);
+        }
     }
 
     /// Takes the messages of further instances from `messages`.
@@ -117,11 +120,19 @@ impl Shell {
                 Step::Imported => self.template_imported(ctx, &path, result),
             }
         }
-        if self.opening.queue.is_empty() || self.busy_with_files() || self.question.is_some() {
-            return;
+        // One batch at a time: what a batch asks or opens is answered before the next one.
+        while !self.busy_with_files() && self.question.is_none() {
+            let Some(batch) = self.opening.queue.pop_front() else {
+                return;
+            };
+            self.open_batch(ctx, batch);
         }
+    }
+
+    /// Opens files that came together.
+    fn open_batch(&mut self, ctx: &Context, batch: Vec<String>) {
         let mut sources = Vec::new();
-        for path in std::mem::take(&mut self.opening.queue) {
+        for path in batch {
             match FileKind::of(&path) {
                 FileKind::Source => sources.push(path),
                 // Not `open_job`, which would drop the job when a file before it asks something.
