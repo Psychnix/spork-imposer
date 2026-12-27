@@ -1,0 +1,174 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The channel on Linux and macOS: a Unix socket with the rights 0600.
+
+use std::fs::{self, File};
+use std::io::{self, ErrorKind, Read, Write};
+use std::net::Shutdown;
+use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::Instant;
+
+use super::{Deliver, Start, WAIT, answer, message, outcome};
+
+pub(super) fn start(socket: &Path, message: &[u8], deliver: Deliver) -> Start {
+    if let Some(done) = send(socket, message) {
+        return done;
+    }
+    if let Some(folder) = socket.parent()
+        && let Err(error) = fs::create_dir_all(folder)
+    {
+        return Start::Alone(Some(error.to_string()));
+    }
+    // Only one of two instances that start at once replaces the socket; the other one then
+    // finds it answering. The lock is held until this function returns.
+    let mut lock_path = socket.as_os_str().to_owned();
+    lock_path.push(".lock");
+    let lock = File::create(PathBuf::from(lock_path)).and_then(|file| {
+        file.lock()?;
+        Ok(file)
+    });
+    let _lock = match lock {
+        Ok(file) => file,
+        Err(error) => return Start::Alone(Some(error.to_string())),
+    };
+    if let Some(done) = send(socket, message) {
+        return done;
+    }
+    match listen(socket, deliver) {
+        Ok(()) => Start::Listening,
+        Err(error) => Start::Alone(Some(error.to_string())),
+    }
+}
+
+/// `None` when nobody answers.
+fn send(socket: &Path, message: &[u8]) -> Option<Start> {
+    let mut stream = UnixStream::connect(socket).ok()?;
+    stream.set_write_timeout(Some(WAIT)).ok()?;
+    // A receiver that refuses a long message may answer before it has taken all of it.
+    let _ = stream.write_all(message);
+    let answered = receive(&mut stream, 64).ok()?;
+    outcome(message, &answered)
+}
+
+/// Reads up to a newline, the end of the stream or more than `limit` bytes, at most [`WAIT`].
+fn receive(stream: &mut UnixStream, limit: usize) -> io::Result<Vec<u8>> {
+    let deadline = Instant::now() + WAIT;
+    let mut bytes = Vec::new();
+    let mut chunk = [0; 4096];
+    while bytes.len() <= limit && !bytes.ends_with(b"\n") {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(ErrorKind::TimedOut.into());
+        }
+        stream.set_read_timeout(Some(left))?;
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => bytes.extend_from_slice(&chunk[..n]),
+            Err(e) if e.kind() == ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(bytes)
+}
+
+fn listen(socket: &Path, deliver: Deliver) -> io::Result<()> {
+    // What is left of an instance that is gone. Anything but a socket is not ours to remove.
+    if fs::symlink_metadata(socket).is_ok_and(|m| m.file_type().is_socket()) {
+        fs::remove_file(socket)?;
+    }
+    let listener = UnixListener::bind(socket)?;
+    fs::set_permissions(socket, fs::Permissions::from_mode(0o600))?;
+    thread::Builder::new()
+        .name("instance-listener".to_owned())
+        .spawn(move || {
+            for stream in listener.incoming() {
+                match stream {
+                    Ok(stream) => serve(stream, &deliver),
+                    Err(error) => {
+                        tracing::warn!("instance channel: {error}");
+                        thread::sleep(WAIT);
+                    }
+                }
+            }
+        })?;
+    Ok(())
+}
+
+fn serve(mut stream: UnixStream, deliver: &Deliver) {
+    let Ok(received) = receive(&mut stream, message::MAX_LEN) else {
+        tracing::warn!("message of another instance not complete in time");
+        let _ = stream.write_all(message::REFUSED);
+        return;
+    };
+    let reply = answer(&received, deliver);
+    let _ = stream.set_write_timeout(Some(WAIT));
+    let _ = stream.write_all(reply);
+    if received.len() > message::MAX_LEN {
+        // Take the rest, so the sender is not cut off before it has read the answer.
+        let _ = stream.shutdown(Shutdown::Write);
+        let deadline = Instant::now() + WAIT;
+        let mut chunk = [0; 4096];
+        let _ = stream.set_read_timeout(Some(WAIT));
+        while Instant::now() < deadline && matches!(stream.read(&mut chunk), Ok(n) if n > 0) {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+
+    use super::*;
+
+    fn deliver() -> (Deliver, mpsc::Receiver<Vec<String>>) {
+        let (sender, receiver) = mpsc::channel();
+        (
+            Box::new(move |paths| {
+                let _ = sender.send(paths);
+            }),
+            receiver,
+        )
+    }
+
+    #[test]
+    fn a_socket_nobody_listens_on_is_replaced_and_a_second_start_hands_over() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let socket = dir.path().join("s.sock");
+        drop(UnixListener::bind(&socket).expect("bound"));
+        assert!(socket.exists(), "left behind");
+
+        let (first, received) = deliver();
+        let empty = message::encode(&[]);
+        assert!(matches!(start(&socket, &empty, first), Start::Listening));
+        let mode = fs::metadata(&socket).expect("there").permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+
+        let (second, _) = deliver();
+        assert!(matches!(start(&socket, &empty, second), Start::Handed));
+        assert_eq!(received.try_recv(), Ok(Vec::new()));
+
+        let (third, _) = deliver();
+        let wrong = message::encode(&["relative".to_owned()]);
+        match start(&socket, &wrong, third) {
+            Start::Refused(reason) => assert_eq!(reason, "a path is not absolute"),
+            other => panic!("{other:?}"),
+        }
+        assert!(received.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_file_in_the_way_is_left_alone() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let socket = dir.path().join("s.sock");
+        fs::write(&socket, "mine").expect("written");
+        let (first, _) = deliver();
+        let empty = message::encode(&[]);
+        assert!(matches!(
+            start(&socket, &empty, first),
+            Start::Alone(Some(_))
+        ));
+        assert_eq!(fs::read_to_string(&socket).expect("there"), "mine");
+    }
+}
