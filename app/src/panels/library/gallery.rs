@@ -53,6 +53,17 @@ pub(super) fn set_mode(ctx: &egui::Context, apply: bool) {
     ctx.data_mut(|d| d.insert_temp(gallery_id(), gallery));
 }
 
+/// Chooses the template `id`; its form is made once the list of templates has it.
+pub(super) fn preselect(ctx: &egui::Context, id: &AssetId) {
+    let mut gallery: Gallery = ctx.data(|d| d.get_temp(gallery_id())).unwrap_or_default();
+    gallery.chosen = Some(id.clone());
+    gallery.form.clear();
+    gallery.defined.clear();
+    gallery.error = None;
+    gallery.note = None;
+    ctx.data_mut(|d| d.insert_temp(gallery_id(), gallery));
+}
+
 /// Whether the gallery is in the mode "Apply".
 #[cfg(test)]
 pub(crate) fn applies(ctx: &egui::Context) -> bool {

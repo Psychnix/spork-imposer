@@ -777,6 +777,8 @@ pub struct Shell {
     data_dir: Option<PathBuf>,
     /// The cache folder, once the tile service is set: the thumbnails live there.
     cache: Option<PathBuf>,
+    /// The files to open that the command line and other instances named.
+    opening: opening::Opening,
 }
 
 impl Shell {
@@ -838,6 +840,7 @@ impl Shell {
             },
             thumbs: Thumbs::default(),
             colours: Colours::default(),
+            opening: opening::Opening::default(),
             custom_title: os != Os::Mac,
             question: None,
             question_seen: false,
@@ -1044,6 +1047,7 @@ impl Shell {
         let now = Instant::now();
         self.connection.pump(now);
         self.follow_replaced_jobs(&ctx);
+        self.follow_opening(&ctx);
         self.start_queued_tasks();
         self.settle_retired();
         design::sync(&ctx, &self.connection.state().settings);
@@ -2824,6 +2828,7 @@ mod marks;
 mod new_layout;
 mod onboarding;
 mod open_tabs;
+mod opening;
 mod other_windows;
 mod pack;
 mod recovery;
@@ -2877,6 +2882,8 @@ mod mark_inspector_tests;
 mod marks_panel_tests;
 #[cfg(test)]
 mod menu_tests;
+#[cfg(test)]
+mod opening_tests;
 #[cfg(test)]
 mod output_panel_tests;
 #[cfg(test)]

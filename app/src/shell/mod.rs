@@ -7,7 +7,9 @@
 //! own. It is what `spork-app` starts (since M7d); the viewer of M4 stays behind `--viewer`.
 //!
 //! Usage: `spork-app [--startup-report <file>] [--config-dir <dir>] [--data-dir <dir>]
-//! [--lang de|en] [--pdf-worker <spork>] [--worker <render-worker>] [--pdfium <library>]`.
+//! [--lang de|en] [--pdf-worker <spork>] [--worker <render-worker>] [--pdfium <library>]
+//! [files…]`. A second instance of the user hands its files to the first one and ends
+//! (`crate::instance`, `files.md` 13).
 
 pub mod areas;
 pub mod caches;
@@ -37,7 +39,7 @@ pub mod widgets;
 pub mod window_state;
 pub mod windows;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
@@ -59,7 +61,7 @@ use crate::design;
 use crate::session::Connection;
 use crate::texts::Texts;
 use crate::workers::{self, Paths};
-use crate::{logging, platform};
+use crate::{instance, logging, platform};
 use chrome::Shell;
 use native_menu::NativeMenu;
 use startup::{Startup, phase};
@@ -82,10 +84,12 @@ pub struct Args {
     pub render_worker: Option<PathBuf>,
     /// The PDFium library.
     pub pdfium: Option<PathBuf>,
+    /// The files to open, as typed.
+    pub files: Vec<String>,
 }
 
 const USAGE: &str = "Usage: spork-app [--startup-report <file>] [--config-dir <dir>] \
-[--data-dir <dir>] [--lang de|en] [--pdf-worker <spork>] [--worker <spork-render-worker>] [--pdfium <library>]";
+[--data-dir <dir>] [--lang de|en] [--pdf-worker <spork>] [--worker <spork-render-worker>] [--pdfium <library>] [files...]";
 
 impl Args {
     /// Parses the command line.
@@ -115,16 +119,19 @@ impl Args {
                 "--worker" => out.render_worker = Some(PathBuf::from(value()?)),
                 "--pdfium" => out.pdfium = Some(PathBuf::from(value()?)),
                 "--help" | "-h" => return Err(USAGE.to_owned()),
-                other => return Err(format!("Unknown argument {other}. {USAGE}")),
+                other if other.starts_with('-') => {
+                    return Err(format!("Unknown argument {other}. {USAGE}"));
+                }
+                _ => out.files.push(arg),
             }
         }
         Ok(out)
     }
 }
 
-/// Whether a command line is for the viewer of M4 and not for the shell: `--viewer`, `--check`
-/// (the whole pipeline without a window), or a file that is named without an option (the shell
-/// opens jobs, not PDFs, until M9).
+/// Whether a command line is for the viewer of M4 and not for the shell: `--viewer`, or
+/// `--check` (the whole pipeline without a window). A file that is named without an option is
+/// for the shell.
 #[must_use]
 pub fn belongs_to_viewer(args: &[String]) -> bool {
     const WITH_VALUE: [&str; 7] = [
@@ -143,11 +150,58 @@ pub fn belongs_to_viewer(args: &[String]) -> bool {
             option if WITH_VALUE.contains(&option) => {
                 args.next();
             }
-            option if option.starts_with('-') => {}
-            _ => return true,
+            _ => {}
         }
     }
     false
+}
+
+/// The files of the command line with absolute paths: what another instance is handed, and what
+/// this one opens.
+fn absolute_files(files: &[String]) -> Vec<String> {
+    files
+        .iter()
+        .map(|file| {
+            std::path::absolute(file)
+                .map_or_else(|_| file.clone(), |path| path.to_string_lossy().into_owned())
+        })
+        .collect()
+}
+
+/// Meets the other instances of the user (`files.md` 13). The first one listens and collects
+/// what later ones send; `Err` is the exit code of a start that ends here.
+fn meet_instances(
+    explicit_data: Option<&Path>,
+    data: Option<&Path>,
+    files: &[String],
+    context: &Arc<OnceLock<egui::Context>>,
+) -> Result<Option<Receiver<Vec<String>>>, ExitCode> {
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
+    let Some(address) = instance::address(explicit_data, data, runtime) else {
+        return Ok(None);
+    };
+    let (sender, receiver) = mpsc::channel();
+    let context = Arc::clone(context);
+    let deliver = Box::new(move |paths| {
+        let _ = sender.send(paths);
+        if let Some(ctx) = context.get() {
+            ctx.request_repaint();
+        }
+    });
+    match instance::start(&address, files, deliver) {
+        instance::Start::Handed => Err(ExitCode::SUCCESS),
+        instance::Start::Refused(reason) => {
+            eprintln!("The files were not opened: {reason}");
+            Err(ExitCode::FAILURE)
+        }
+        instance::Start::Listening => Ok(Some(receiver)),
+        instance::Start::Alone(reason) => {
+            if let Some(reason) = reason {
+                eprintln!("No channel to other instances: {reason}");
+            }
+            Ok(None)
+        }
+    }
 }
 
 /// The language the settings ask for. `None` follows the system language (from the locale
@@ -352,7 +406,9 @@ pub fn run(args: impl IntoIterator<Item = String>) -> ExitCode {
             return ExitCode::from(64);
         }
     };
-    let paths = Paths::discover(args.pdf_worker, args.render_worker, args.pdfium);
+    let files = absolute_files(&args.files);
+    let context = Arc::new(OnceLock::<egui::Context>::new());
+    let explicit_data = args.data_dir.clone();
     let config_dir = args.config_dir.or_else(dirs::config_dir);
     // Measuring runs leave what the user keeps alone (the state of the windows of documents too).
     let data_dir = if args.startup_report.is_some() {
@@ -360,6 +416,22 @@ pub fn run(args: impl IntoIterator<Item = String>) -> ExitCode {
     } else {
         args.data_dir.or_else(dirs::data_dir)
     };
+    // Before the log and the run marker: a second instance leaves both alone and needs no
+    // session. A measuring run neither hands over nor listens.
+    let messages = if args.startup_report.is_some() {
+        None
+    } else {
+        match meet_instances(
+            explicit_data.as_deref(),
+            data_dir.as_deref(),
+            &files,
+            &context,
+        ) {
+            Ok(messages) => messages,
+            Err(code) => return code,
+        }
+    };
+    let paths = Paths::discover(args.pdf_worker, args.render_worker, args.pdfium);
     let identity = Identity {
         user: platform::user_name(),
         host: platform::host_name(),
@@ -385,7 +457,6 @@ pub fn run(args: impl IntoIterator<Item = String>) -> ExitCode {
             .then(dirs::cache_dir)
             .flatten(),
     };
-    let context = Arc::new(OnceLock::<egui::Context>::new());
     let worker_found = paths.render_worker.is_file();
     let render = start_render_worker(paths.clone(), Arc::clone(&context));
     let mut connection = startup.measure(phase::SETTINGS, || {
@@ -460,6 +531,10 @@ pub fn run(args: impl IntoIterator<Item = String>) -> ExitCode {
                 .with_data_dir(data_dir)
                 .with_forced_language(forced_language)
                 .with_resources(resources::Resources::discover());
+            shell.open_files(files);
+            if let Some(messages) = messages {
+                shell = shell.with_instance(messages);
+            }
             // A report of the start takes the first screen.
             if report.is_none() {
                 shell = shell.with_first_run();
@@ -754,8 +829,8 @@ mod tests {
         assert!(viewer(&["--viewer"]));
         assert!(viewer(&["--lang", "en", "--viewer"]));
         assert!(viewer(&["--check", "book.pdf"]));
-        assert!(viewer(&["book.pdf"]));
-        assert!(viewer(&["--lang", "en", "book.pdf"]));
+        assert!(!viewer(&["book.pdf"]));
+        assert!(!viewer(&["--lang", "en", "book.pdf"]));
     }
 
     #[test]
@@ -788,9 +863,16 @@ mod tests {
     }
 
     #[test]
+    fn every_argument_without_a_dash_is_a_file_to_open() {
+        let args = parse(&["a.spork", "--lang", "de", "b.pdf"]).expect("parsed");
+        assert_eq!(args.files, ["a.spork", "b.pdf"]);
+        let absolute = absolute_files(&args.files);
+        assert!(absolute.iter().all(|p| Path::new(p).is_absolute()));
+    }
+
+    #[test]
     fn rejects_unknown_options_and_missing_values() {
         assert!(parse(&["--nope"]).is_err());
-        assert!(parse(&["file.pdf"]).is_err());
         assert!(parse(&["--lang"]).is_err());
         assert!(parse(&["--lang", "fr"]).is_err());
         assert!(parse(&["--startup-report"]).is_err());

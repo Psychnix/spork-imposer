@@ -17,7 +17,7 @@ use egui::{
 };
 use spork_canvas::payload::DragPayload;
 use spork_model::library::SheetFormat;
-use spork_model::{Asset, AssetKind, AssetRef, Generator};
+use spork_model::{Asset, AssetId, AssetKind, AssetRef, Generator};
 use spork_session::{AssetInfo, DocId, LibraryLayer, SelectionItem, Slice, SliceData};
 
 use self::model::{Field, Filter, LayerFilter, Plan, Target};
@@ -167,6 +167,12 @@ pub fn show_gallery(ctx: &egui::Context, apply: bool) {
     local.page = Page::Gallery;
     ctx.data_mut(|d| d.insert_temp(local_id(), local));
     gallery::set_mode(ctx, apply);
+}
+
+/// [`show_gallery`] for a new job with the template `id` chosen, as soon as the library has it.
+pub fn show_template(ctx: &egui::Context, id: &AssetId) {
+    show_gallery(ctx, false);
+    gallery::preselect(ctx, id);
 }
 
 /// Shows the list of one kind of assets the next time the panel is drawn (`marks.library`).

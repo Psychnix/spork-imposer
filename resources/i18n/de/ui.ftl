@@ -523,3 +523,11 @@ ui-restore-done-settings = Einstellungen
 ui-restore-done-keymap = Tastenkürzel
 ui-restore-done-workspaces = Arbeitsbereiche
 ui-restore-done-library = Bibliothek: { $added } übernommen, { $skipped } übersprungen
+
+# Dateien aus Programmargumenten und von weiteren Instanzen (files.md 13)
+ui-open-unsupported = Dateityp wird nicht unterstützt: { $name }
+ui-template-import-title = In die Bibliothek übernehmen?
+ui-template-import-text = Die Vorlage „{ $name }“ kann erst aus der Bibliothek verwendet werden.
+ui-template-import = Übernehmen
+ui-template-taken = Die Vorlage ist schon in der Bibliothek; die vorhandene bleibt.
+ui-template-unreadable = Die Vorlage konnte nicht gelesen werden: { $name }
