@@ -78,7 +78,8 @@ fn receive(stream: &mut UnixStream, limit: usize) -> io::Result<Vec<u8>> {
         if left.is_zero() {
             return Err(ErrorKind::TimedOut.into());
         }
-        stream.set_read_timeout(Some(left))?;
+        // macOS refuses the option once the other side has closed; a read then does not block.
+        let _ = stream.set_read_timeout(Some(left));
         match stream.read(&mut chunk) {
             Ok(0) => break,
             Ok(n) => bytes.extend_from_slice(&chunk[..n]),
