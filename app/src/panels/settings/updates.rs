@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The groups "Updates" and "Backup".
+//! The group "Updates".
 
 use egui::{RichText, Ui};
 
@@ -30,21 +30,4 @@ pub(super) fn show_updates(ui: &mut Ui, cx: &mut Cx<'_, '_>) {
             .size(size::SM)
             .color(t.text_secondary),
     );
-}
-
-/// Backing up and restoring the settings: the buttons are there and say why they do nothing yet.
-pub(super) fn show_backup(ui: &mut Ui, cx: &mut Cx<'_, '_>) {
-    if !cx.wants(Field::Backup) {
-        return;
-    }
-    let texts = cx.env.texts;
-    let t = cx.env.t;
-    let later = texts.get("settings-backup-later");
-    ui.horizontal(|ui| {
-        for key in ["settings-backup-save", "settings-backup-restore"] {
-            ui.add_enabled(false, egui::Button::new(texts.get(key)))
-                .on_disabled_hover_text(&later);
-        }
-    });
-    ui.label(RichText::new(later).size(size::SM).color(t.text_secondary));
 }

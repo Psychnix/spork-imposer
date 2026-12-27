@@ -196,7 +196,7 @@
   - [x] M11c Paket: L3 `pack`, Öffnen von `.sporkpack` mit Schutz beim Entpacken, A5 und Übernahme der Presets (5). Tests Nr. 11, 12. (2026-12-25)
   - [x] M11d Onboarding und Hilfe: Erst-Start (7.1), Tour (7.2), Beispielaufträge (7.3), Panel Zuletzt geöffnet mit Vorschaubildern (2.3), `F1` mit `help_id` und Platzhalterseiten (8). Tests Nr. 9, 10, 18. (2026-12-25)
   - [x] M11e1 (2026-12-26) Bibliothek und Cache: Abschnitt Bibliothek mit Team-Ordnern, A4 (`reload_library`, `library_status`), Konflikt beim Speichern (12), Abschnitt Speicher, Frist und L4 (10). Tests Nr. 14, 15.
-  - [ ] M11e2 Einstellungen sichern und Diagnose: Sichern und Wiederherstellen `*.spork-settings` (11), Diagnosepaket und Fehler melden (9). Tests Nr. 13, 16.
+  - [x] M11e2 (2026-12-26) Einstellungen sichern und Diagnose: Sichern und Wiederherstellen `*.spork-settings` (11), Diagnosepaket und Fehler melden (9). Tests Nr. 13, 16.
   - [ ] M11f System und Fehleranzeige: Programmargumente, Dateizuordnung, Einzelinstanz (13), Fehleranzeige mit Details und `confirmations.json` (14), zweites Fenster wiederherstellen, Lineal-Ursprung in den Positionsfeldern (15), Abnahme. Tests Nr. 1, 17, 19.
 - **Abnahme:** Crash-Recovery-Test, Relink-Szenarien, Erst-Start-Test.
 

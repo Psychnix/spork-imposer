@@ -349,7 +349,7 @@ ui-split-skipped = Cannot be split: { $count } (a half already, without a source
 # Autosave and recovery (files.md 3.2–3.4).
 ui-recovery-title = Recovery
 ui-recovery-unexpected = Spork Imposer quit unexpectedly.
-ui-recovery-diagnostics = Create diagnostics package…
+ui-recovery-diagnostics = Create diagnostic package…
 ui-recovery-never-saved = never saved
 ui-recovery-written = Last written: { $time }
 ui-recovery-file-newer = the saved file is newer
@@ -470,3 +470,56 @@ ui-examples-open-elsewhere = The copy of the example is open elsewhere (lock fil
 # Help (files.md 8)
 ui-help-missing = The manual is not installed.
 ui-help-placeholder = Content follows with the manual.
+
+# Diagnostics and bug report (files.md 9)
+panel-diagnostics-title = Diagnostic package
+panel-report-bug-title = Report a bug
+ui-diagnostics-intro = The diagnostic package holds system facts, settings, logs and crash files. Paths, user and computer names are replaced. Jobs, sources and data are never in it. It is never sent by itself.
+ui-diagnostics-refresh = Refresh
+ui-diagnostics-save = Save as…
+ui-diagnostics-building = Building the package …
+ui-diagnostics-unreadable = not readable: { $reason }
+ui-diagnostics-cut = truncated
+ui-diagnostics-dialog = Save diagnostic package
+ui-diagnostics-saved = Diagnostic package saved.
+ui-diagnostics-reveal = Show in folder
+ui-diagnostics-failed = The diagnostic package could not be written: { $error }
+ui-report-what = What happened?
+ui-report-details = Details
+ui-report-attach = Attach a diagnostic package if it helps.
+ui-report-preview = The text as it is sent
+ui-report-replaced = Replaced parts: { $count }
+ui-report-cut = The text was cut to keep the address short enough.
+ui-report-open = Open in browser
+ui-report-title-fallback = Bug report
+ui-report-unknown = unknown
+ui-report-filled =
+    Version: { $version }
+    Commit: { $commit }
+    Operating system: { $os }
+    Language: { $language }
+    Graphics: { $graphics }
+
+# Backing up settings (files.md 11)
+ui-backup-dialog-save = Back up settings
+ui-backup-dialog-open = Restore settings
+ui-backup-saved = Settings backed up.
+ui-backup-failed = Backup or restore failed: { $error }
+ui-restore-newer = The file comes from a newer version (format { $version }) and is not read.
+ui-restore-invalid = The file is not a valid settings backup.
+ui-restore-bad-settings = The settings of the backup cannot be read.
+ui-restore-no-config = No configuration folder: shortcuts and workspaces are skipped.
+ui-restore-file-failed = A file could not be written: { $error }
+ui-restore-files-title = Replace files?
+ui-restore-files-keymap = The backup replaces the shortcuts in the configuration folder { $folder }.
+ui-restore-files-workspaces = The backup replaces the workspaces in the configuration folder { $folder }. Your own files that the backup does not have are removed.
+ui-restore-files-both = The backup replaces shortcuts and workspaces in the configuration folder { $folder }. Your own files that the backup does not have are removed.
+ui-restore-replace = Replace
+ui-restore-assets-title = Replace assets?
+ui-restore-assets-text = { $count } library assets are replaced by the ones of the backup.
+ui-restore-done = Restored: { $parts }.
+ui-restore-nothing = Nothing was taken over.
+ui-restore-done-settings = settings
+ui-restore-done-keymap = shortcuts
+ui-restore-done-workspaces = workspaces
+ui-restore-done-library = library: { $added } taken over, { $skipped } skipped

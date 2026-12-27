@@ -141,7 +141,22 @@ settings-update-hint = Das Programm sucht nur dann nach einer neuen Version, wen
 settings-backup = Einstellungen sichern und wiederherstellen
 settings-backup-save = Einstellungen sichern …
 settings-backup-restore = Wiederherstellen …
-settings-backup-later = Noch nicht verfügbar: Die Dateien .spork-settings kommen mit den Dateifunktionen.
+settings-backup-save-hint = Was in die Datei kommt. Zuletzt geöffnete Dateien, Logs und Caches gehören nie dazu.
+settings-backup-restore-hint = Liest eine .spork-settings-Datei. Geschrieben wird erst nach „Übernehmen“.
+settings-backup-part-settings = Einstellungen
+settings-backup-part-keymap = Tastenkürzel
+settings-backup-part-workspaces = Arbeitsbereiche
+settings-backup-part-library = Benutzer-Bibliothek
+settings-restore-title = Inhalt der Sicherung
+settings-restore-counted = { $part } ({ $count })
+settings-restore-machine = Rechnerbezogene Werte übernehmen
+settings-restore-machine-hint = Team-Ordner, Cache-Größen und Vorgaben, deren Presse oder Papier es hier nicht gibt.
+settings-restore-apply = Übernehmen
+settings-restore-conflicts = Diese Assets gibt es in der Bibliothek schon:
+settings-restore-skip = überspringen
+settings-restore-replace = ersetzen
+settings-restore-copy = als Kopie
+settings-restore-working = Wird übernommen …
 
 settings-workspaces = Arbeitsbereiche verwalten
 

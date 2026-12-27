@@ -46,6 +46,9 @@ pub enum PanelId {
     Tasks,
     Settings,
     Shortcuts,
+    // Help (`files.md` 9).
+    Diagnostics,
+    ReportBug,
     // Automation (`hotfolder.md`).
     Hotfolders,
     RuleEditor,
@@ -89,7 +92,7 @@ impl Zone {
 }
 
 /// Every panel with its id text, in the order of `shell.md` 3.2.
-pub const ALL: [(PanelId, &str); 38] = [
+pub const ALL: [(PanelId, &str); 40] = [
     (PanelId::Sources, "sources"),
     (PanelId::Pages, "pages"),
     (PanelId::PagePreview, "page_preview"),
@@ -123,6 +126,8 @@ pub const ALL: [(PanelId, &str); 38] = [
     (PanelId::Tasks, "tasks"),
     (PanelId::Settings, "settings"),
     (PanelId::Shortcuts, "shortcuts"),
+    (PanelId::Diagnostics, "diagnostics"),
+    (PanelId::ReportBug, "report_bug"),
     (PanelId::Hotfolders, "hotfolders"),
     (PanelId::RuleEditor, "rule_editor"),
     (PanelId::Queue, "queue"),
@@ -157,16 +162,17 @@ impl PanelId {
     #[must_use]
     pub fn home(self) -> Zone {
         use PanelId::{
-            Canvas, CliGenerator, Creep, CutPlan, DropArea, Examples, Fold3d, FoldEditor, Gang,
-            History, Hotfolders, Inspector, Issues, Library, Log, Marks, News, Output,
-            OutputPreview, PagePreview, Pages, Queue, Quickstart, Recent, Registration, RuleEditor,
-            Separations, Settings, SheetStrip, Shortcuts, SignaturePlan, Sources, Stats, Structure,
-            Suggestions, Tasks, Tiling, VariableData,
+            Canvas, CliGenerator, Creep, CutPlan, Diagnostics, DropArea, Examples, Fold3d,
+            FoldEditor, Gang, History, Hotfolders, Inspector, Issues, Library, Log, Marks, News,
+            Output, OutputPreview, PagePreview, Pages, Queue, Quickstart, Recent, Registration,
+            ReportBug, RuleEditor, Separations, Settings, SheetStrip, Shortcuts, SignaturePlan,
+            Sources, Stats, Structure, Suggestions, Tasks, Tiling, VariableData,
         };
         match self {
             Sources | Pages | Structure | Recent | Marks | Hotfolders => Zone::Left,
             Inspector | Library | Issues | History | Suggestions | Examples | News | Fold3d
-            | Gang | Tiling | Output | Registration | RuleEditor | Shortcuts => Zone::Right,
+            | Gang | Tiling | Output | Registration | RuleEditor | Shortcuts | Diagnostics
+            | ReportBug => Zone::Right,
             PagePreview | SheetStrip | VariableData | SignaturePlan | Creep | CutPlan | Stats
             | Separations | Tasks | Log | CliGenerator => Zone::Bottom,
             Canvas | Quickstart | DropArea | FoldEditor | OutputPreview | Queue | Settings => {
@@ -209,6 +215,8 @@ impl PanelId {
                 | PanelId::Issues
                 | PanelId::Library
                 | PanelId::Marks
+                | PanelId::Diagnostics
+                | PanelId::ReportBug
         )
     }
 }
@@ -291,6 +299,8 @@ mod tests {
             "tasks",
             "settings",
             "shortcuts",
+            "diagnostics",
+            "report_bug",
             "hotfolders",
             "rule_editor",
             "queue",
@@ -299,7 +309,7 @@ mod tests {
         ] {
             assert!(PanelId::parse(id).is_some(), "{id}");
         }
-        assert_eq!(ALL.len(), 38);
+        assert_eq!(ALL.len(), 40);
     }
 
     #[test]

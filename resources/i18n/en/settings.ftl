@@ -141,7 +141,22 @@ settings-update-hint = The program looks for a new version only while this switc
 settings-backup = Back up and restore settings
 settings-backup-save = Back up settings …
 settings-backup-restore = Restore …
-settings-backup-later = Not available yet: the .spork-settings files come with the file functions.
+settings-backup-save-hint = What goes into the file. Recent files, logs and caches are never part of it.
+settings-backup-restore-hint = Reads a .spork-settings file. Nothing is written before you press "Apply".
+settings-backup-part-settings = Settings
+settings-backup-part-keymap = Shortcuts
+settings-backup-part-workspaces = Workspaces
+settings-backup-part-library = User library
+settings-restore-title = Content of the backup
+settings-restore-counted = { $part } ({ $count })
+settings-restore-machine = Take over computer-specific values
+settings-restore-machine-hint = Team folders, cache sizes and defaults whose press or paper does not exist here.
+settings-restore-apply = Apply
+settings-restore-conflicts = The library has these assets already:
+settings-restore-skip = skip
+settings-restore-replace = replace
+settings-restore-copy = as a copy
+settings-restore-working = Restoring …
 
 settings-workspaces = Manage workspaces
 

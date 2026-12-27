@@ -75,6 +75,12 @@ pub enum Purpose {
     },
     /// A keymap file to take over (the page of the first start).
     ImportKeymap,
+    /// The diagnostics package is written.
+    SaveDiagnostics,
+    /// The settings backup is written.
+    SaveBackup,
+    /// A settings backup to restore.
+    OpenBackup,
     /// A further team folder of the library (settings page).
     TeamFolder,
     /// The file of the data source of a document (variable data).
@@ -109,6 +115,8 @@ pub enum Kind {
     DataFile,
     /// Choose a keymap file (`keymap.json`).
     KeymapFile,
+    /// Choose a settings backup (`*.spork-settings`).
+    Backup,
     /// Choose a program (any file).
     Program,
 }
@@ -240,6 +248,9 @@ fn start(ask: Ask) -> Pending {
     if ask.kind == Kind::KeymapFile {
         dialog = dialog.add_filter("JSON", &["json"]);
     }
+    if ask.kind == Kind::Backup {
+        dialog = dialog.add_filter("Spork Imposer", &["spork-settings"]);
+    }
     if ask.kind == Kind::DataFile {
         dialog = dialog.add_filter("CSV, TSV, XLSX", &["csv", "tsv", "txt", "xlsx"]);
     }
@@ -253,6 +264,7 @@ fn start(ask: Ask) -> Pending {
         | Kind::MarkPdf
         | Kind::DataFile
         | Kind::KeymapFile
+        | Kind::Backup
         | Kind::Program => Box::pin(dialog.pick_file()),
         Kind::SaveJob | Kind::SavePack | Kind::SavePdf | Kind::SaveData(_) => {
             Box::pin(dialog.save_file())
@@ -467,6 +479,20 @@ pub enum Prompt {
         /// The one who holds the lock, for the text; `None` when the lock file cannot be read.
         user: Option<String>,
     },
+    /// Restoring a backup replaces the keymap and the workspaces of this configuration folder.
+    RestoreFiles {
+        /// The folder.
+        config: String,
+        /// The keymap is among them.
+        keymap: bool,
+        /// The workspaces are among them.
+        workspaces: bool,
+    },
+    /// Restoring a backup overwrites assets of the library.
+    ReplaceAssets {
+        /// How many.
+        count: usize,
+    },
     /// The library already has a preset of a package (`files.md` 5.3).
     PresetTaken {
         /// Its id.
@@ -677,6 +703,43 @@ fn content(ui: &mut Ui, texts: &Texts, prompt: &mut Prompt, fresh: bool) -> Opti
                     reply = Some(Reply::Cancel);
                 }
                 if button(ui, texts.get("ui-file-changed-overwrite"), false, fresh) {
+                    reply = Some(Reply::Overwrite);
+                }
+            });
+        }
+        Prompt::RestoreFiles {
+            config,
+            keymap,
+            workspaces,
+        } => {
+            heading(ui, texts.get("ui-restore-files-title"));
+            let key = match (*keymap, *workspaces) {
+                (true, true) => "ui-restore-files-both",
+                (true, false) => "ui-restore-files-keymap",
+                _ => "ui-restore-files-workspaces",
+            };
+            ui.label(texts.fmt(key, &[("folder", config)]));
+            ui.add_space(space::S3);
+            ui.horizontal(|ui| {
+                // The safe answer has the focus.
+                if button(ui, texts.get("ui-file-cancel"), true, fresh) {
+                    reply = Some(Reply::Cancel);
+                }
+                if button(ui, texts.get("ui-restore-replace"), false, fresh) {
+                    reply = Some(Reply::Overwrite);
+                }
+            });
+        }
+        Prompt::ReplaceAssets { count } => {
+            heading(ui, texts.get("ui-restore-assets-title"));
+            ui.label(texts.fmt("ui-restore-assets-text", &[("count", &count.to_string())]));
+            ui.add_space(space::S3);
+            ui.horizontal(|ui| {
+                // The safe answer has the focus.
+                if button(ui, texts.get("ui-file-cancel"), true, fresh) {
+                    reply = Some(Reply::Cancel);
+                }
+                if button(ui, texts.get("ui-restore-replace"), false, fresh) {
                     reply = Some(Reply::Overwrite);
                 }
             });

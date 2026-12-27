@@ -1062,6 +1062,9 @@ impl Shell {
     fn on_picked(&mut self, ctx: &Context, answer: Answered) {
         match (answer.purpose, answer.path) {
             (Purpose::ImportKeymap, Some(path)) => self.import_keymap(&path),
+            (Purpose::SaveDiagnostics, Some(path)) => self.picked_diagnostics(&path),
+            (Purpose::SaveBackup, Some(path)) => self.picked_save_backup(&path),
+            (Purpose::OpenBackup, Some(path)) => self.picked_restore(&path),
             (Purpose::TeamFolder, Some(folder)) => self.add_team_folder(&folder),
             (Purpose::Open, Some(path)) => {
                 self.open_path(&path.to_string_lossy(), false, false, false);
@@ -1204,7 +1207,10 @@ impl Shell {
                 | Purpose::Pack(_)
                 | Purpose::OutputDir(_)
                 | Purpose::OpenAfterExport
-                | Purpose::ImportKeymap,
+                | Purpose::ImportKeymap
+                | Purpose::SaveDiagnostics
+                | Purpose::SaveBackup
+                | Purpose::OpenBackup,
                 None,
             ) => {}
         }
@@ -1447,6 +1453,8 @@ impl Shell {
             (Prompt::ResetExample { name, .. }, Reply::Overwrite) => self.reset_example(name),
             (Prompt::ResetExample { name, .. }, Reply::Open) => self.open_old_example(name),
             (Prompt::ResetExample { .. }, _) => {}
+            (Prompt::RestoreFiles { .. }, reply) => self.answered_restore_files(ctx, reply),
+            (Prompt::ReplaceAssets { .. }, reply) => self.answered_replace_assets(reply),
             (Prompt::PresetTaken { id }, reply) => self.preset_taken(&id, reply),
             (Prompt::ReplacePreset { id }, reply) => self.replace_preset(&id, reply),
             // Everything else ends the question: nothing is thrown away.

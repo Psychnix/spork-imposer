@@ -27,6 +27,7 @@ pub mod rows;
 pub mod save_as;
 pub mod startup;
 pub mod statusbar;
+pub mod support;
 pub mod titlebar;
 pub mod toasts;
 pub mod toolbar;
@@ -385,6 +386,7 @@ pub fn run(args: impl IntoIterator<Item = String>) -> ExitCode {
             .flatten(),
     };
     let context = Arc::new(OnceLock::<egui::Context>::new());
+    let worker_found = paths.render_worker.is_file();
     let render = start_render_worker(paths.clone(), Arc::clone(&context));
     let mut connection = startup.measure(phase::SETTINGS, || {
         let waker = Arc::clone(&context);
@@ -469,6 +471,13 @@ pub fn run(args: impl IntoIterator<Item = String>) -> ExitCode {
                     interval: None,
                 });
             }
+            if let Some(state) = &cc.wgpu_render_state {
+                let info = state.adapter.get_info();
+                shell.set_graphics(crate::diagnostics::package::Graphics {
+                    adapter: info.name,
+                    backend: format!("{:?}", info.backend),
+                });
+            }
             shell.set_native_menu(native_menu.is_some());
             shell.set_render(render_setup);
             Ok(Box::new(ShellApp {
@@ -481,6 +490,7 @@ pub fn run(args: impl IntoIterator<Item = String>) -> ExitCode {
                 render_worker: None,
                 render_error: None,
                 render_settled: false,
+                worker_found,
                 first_frame: Instant::now(),
                 first_frame_done: false,
                 window,
@@ -521,6 +531,8 @@ struct ShellApp {
     render_error: Option<String>,
     /// The start-up of the render worker has an outcome.
     render_settled: bool,
+    /// The program of the render worker is there.
+    worker_found: bool,
     first_frame: Instant,
     first_frame_done: bool,
     window: WindowState,
@@ -566,6 +578,15 @@ impl ShellApp {
 
     /// Takes the outcome of the render worker start-up once it is final (see
     /// [`settle_render`]). With `wait`, waits for it, because the report must contain it.
+    /// What the diagnostics say about the start of the render worker.
+    fn report_worker(&mut self, version: Option<String>, result: String) {
+        lock(&self.shell).set_worker_report(crate::diagnostics::package::WorkerReport {
+            found: self.worker_found,
+            version,
+            result,
+        });
+    }
+
     fn collect_render_worker(&mut self, wait: Option<Duration>) {
         if self.render_settled {
             return;
@@ -573,11 +594,13 @@ impl ShellApp {
         match settle_render(&mut self.startup, &self.render, wait) {
             Render::Pending => {}
             Render::Ready(worker) => {
+                self.report_worker(Some(worker.program().to_owned()), "ok".to_owned());
                 self.render_worker = Some(worker);
                 self.render_settled = true;
             }
             Render::Failed(reason) => {
                 tracing::warn!("render worker: {reason}");
+                self.report_worker(None, reason.clone());
                 self.render_error = Some(reason);
                 self.render_settled = true;
             }

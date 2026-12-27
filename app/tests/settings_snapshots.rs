@@ -104,6 +104,7 @@ fn harness(settings: Settings, group: Group) -> Harness<'static, Page> {
                     resources: &spork_app::shell::resources::Resources::default(),
                     cache_dir: None,
                     cache_sizes: None,
+                    support: &Default::default(),
                     texts: &page.texts,
                     t: &t,
                     state: &page.state,
