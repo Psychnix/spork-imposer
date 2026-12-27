@@ -79,8 +79,7 @@ fn listen(socket: &Path, deliver: Deliver) -> io::Result<()> {
     if fs::symlink_metadata(socket).is_ok_and(|m| m.file_type().is_socket()) {
         fs::remove_file(socket)?;
     }
-    let listener = UnixListener::bind(socket)?;
-    fs::set_permissions(socket, fs::Permissions::from_mode(0o600))?;
+    let listener = bind_private(socket)?;
     thread::Builder::new()
         .name("instance-listener".to_owned())
         .spawn(move || {
@@ -95,6 +94,29 @@ fn listen(socket: &Path, deliver: Deliver) -> io::Result<()> {
             }
         })?;
     Ok(())
+}
+
+/// Binds `socket` so that no other user can connect at any moment: the socket is made in a
+/// folder only this user can enter, gets the rights 0600 and is then renamed into place.
+fn bind_private(socket: &Path) -> io::Result<UnixListener> {
+    use std::os::unix::fs::DirBuilderExt;
+    // Anything else in the way is not ours to replace.
+    if fs::symlink_metadata(socket).is_ok() {
+        return Err(ErrorKind::AlreadyExists.into());
+    }
+    let folder = socket.parent().unwrap_or_else(|| Path::new("."));
+    let private = folder.join(format!(".spork-imposer-{}", std::process::id()));
+    // A folder of that name from an earlier process with the same id is ours to clear.
+    let _ = fs::remove_dir_all(&private);
+    fs::DirBuilder::new().mode(0o700).create(&private)?;
+    let made = private.join("s");
+    let bound = UnixListener::bind(&made).and_then(|listener| {
+        fs::set_permissions(&made, fs::Permissions::from_mode(0o600))?;
+        fs::rename(&made, socket)?;
+        Ok(listener)
+    });
+    let _ = fs::remove_dir_all(&private);
+    bound
 }
 
 fn serve(mut stream: UnixStream, deliver: &Deliver) {
@@ -144,6 +166,17 @@ mod tests {
         assert!(matches!(start(&socket, &empty, first), Start::Listening));
         let mode = fs::metadata(&socket).expect("there").permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
+        // The private folder the socket was made in is gone.
+        let left: Vec<_> = fs::read_dir(dir.path())
+            .expect("listed")
+            .filter_map(Result::ok)
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with(".spork-imposer-")
+            })
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
 
         let (second, _) = deliver();
         assert!(matches!(start(&socket, &empty, second), Start::Handed));
