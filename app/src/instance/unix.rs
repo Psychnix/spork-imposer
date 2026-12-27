@@ -43,8 +43,8 @@ pub(super) fn start(socket: &Path, message: &[u8], deliver: Deliver) -> Start {
     };
     match owner.try_lock() {
         Ok(()) => {}
-        Err(std::fs::TryLockError::WouldBlock) => return Start::Alone(None),
-        Err(std::fs::TryLockError::Error(error)) => return Start::Alone(Some(error.to_string())),
+        Err(fs::TryLockError::WouldBlock) => return Start::Alone(None),
+        Err(fs::TryLockError::Error(error)) => return Start::Alone(Some(error.to_string())),
     }
     match listen(socket, owner, deliver) {
         Ok(()) => Start::Listening,
