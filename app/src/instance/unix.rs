@@ -24,9 +24,7 @@ pub(super) fn start(socket: &Path, message: &[u8], deliver: Deliver) -> Start {
     }
     // Only one of two instances that start at once replaces the socket; the other one then
     // finds it answering. The lock is held until this function returns.
-    let mut lock_path = socket.as_os_str().to_owned();
-    lock_path.push(".lock");
-    let lock = File::create(PathBuf::from(lock_path)).and_then(|file| {
+    let lock = File::create(suffixed(socket, ".lock")).and_then(|file| {
         file.lock()?;
         Ok(file)
     });
@@ -37,10 +35,27 @@ pub(super) fn start(socket: &Path, message: &[u8], deliver: Deliver) -> Start {
     if let Some(done) = send(socket, message) {
         return done;
     }
-    match listen(socket, deliver) {
+    // The listener holds this lock as long as it lives. Held by someone else, the socket is
+    // not stale: its listener is only slow to answer, and replacing it would leave two.
+    let owner = match File::create(suffixed(socket, ".owner")) {
+        Ok(file) => file,
+        Err(error) => return Start::Alone(Some(error.to_string())),
+    };
+    match owner.try_lock() {
+        Ok(()) => {}
+        Err(std::fs::TryLockError::WouldBlock) => return Start::Alone(None),
+        Err(std::fs::TryLockError::Error(error)) => return Start::Alone(Some(error.to_string())),
+    }
+    match listen(socket, owner, deliver) {
         Ok(()) => Start::Listening,
         Err(error) => Start::Alone(Some(error.to_string())),
     }
+}
+
+fn suffixed(socket: &Path, suffix: &str) -> PathBuf {
+    let mut path = socket.as_os_str().to_owned();
+    path.push(suffix);
+    PathBuf::from(path)
 }
 
 /// `None` when nobody answers.
@@ -74,7 +89,7 @@ fn receive(stream: &mut UnixStream, limit: usize) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn listen(socket: &Path, deliver: Deliver) -> io::Result<()> {
+fn listen(socket: &Path, owner: File, deliver: Deliver) -> io::Result<()> {
     // What is left of an instance that is gone. Anything but a socket is not ours to remove.
     if fs::symlink_metadata(socket).is_ok_and(|m| m.file_type().is_socket()) {
         fs::remove_file(socket)?;
@@ -83,6 +98,7 @@ fn listen(socket: &Path, deliver: Deliver) -> io::Result<()> {
     thread::Builder::new()
         .name("instance-listener".to_owned())
         .spawn(move || {
+            let _owner = owner;
             for stream in listener.incoming() {
                 match stream {
                     Ok(stream) => serve(stream, &deliver),
@@ -203,5 +219,28 @@ mod tests {
             Start::Alone(Some(_))
         ));
         assert_eq!(fs::read_to_string(&socket).expect("there"), "mine");
+    }
+
+    #[test]
+    fn a_listener_that_is_slow_to_answer_keeps_its_socket() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let socket = dir.path().join("s.sock");
+        // A first instance that holds the owner lock and does not accept in time.
+        let busy = UnixListener::bind(&socket).expect("bound");
+        let owner = File::create(suffixed(&socket, ".owner")).expect("created");
+        owner.lock().expect("locked");
+
+        let (second, _) = deliver();
+        let empty = message::encode(&[]);
+        assert!(matches!(start(&socket, &empty, second), Start::Alone(None)));
+        // The socket is still the first instance's: a new connection reaches it.
+        let _client = UnixStream::connect(&socket).expect("connected");
+        busy.set_nonblocking(true).expect("set");
+        // The two attempts of the second start and the client above are all waiting there.
+        let mut waiting = 0;
+        while busy.accept().is_ok() {
+            waiting += 1;
+        }
+        assert_eq!(waiting, 3);
     }
 }

@@ -340,7 +340,7 @@ ZIP-Datei (ZIP64 ab 4 GiB) mit:
 - **Kanal:**
   - Mit `--data-dir` liegt der Unix-Socket immer in diesem Ordner, und der Name der Named Pipe enthält zusätzlich den Hash dieses Ordners. So stören sich Tests und getrennte Profile nicht.
   - Unter Windows bekommt die Pipe eine DACL nur für die SID des Benutzers und `PIPE_REJECT_REMOTE_CLIENTS`. Der `<SID-Hash>` sind die ersten 16 Hex-Zeichen von BLAKE3 über die SID als Text.
-  - Ein Socket, an dem niemand mehr lauscht, wird entfernt und neu angelegt.
+  - Ein Socket, an dem niemand mehr lauscht, wird entfernt und neu angelegt. Ob noch jemand lauscht, zeigt die Sperre auf `<socket>.owner`, die die lauschende Instanz hält, solange sie läuft. Ist sie gehalten, antwortet die erste Instanz nur zu langsam: Dann bleibt der Socket stehen und die neue Instanz startet allein.
   - Der Socket entsteht in einem Ordner nur für den Benutzer (0700), bekommt dort die Rechte 0600 und wird erst dann an seinen Platz umbenannt; ein anderer Benutzer kann sich zu keinem Zeitpunkt verbinden. Eine andere Datei an seinem Platz bleibt unangetastet.
 - **Nachricht:** genau `{"open":[…]}` als JSON, ohne weitere Felder, höchstens 64 KiB, ein Lesezugriff höchstens 2 s. Eine leere Liste holt nur das Fenster nach vorn. Jeder Pfad muss absolut sein und auf eine vorhandene reguläre Datei zeigen; sonst wird die ganze Nachricht verworfen, mit `{"ok":false}` beantwortet und ins Log geschrieben, ohne den Inhalt.
 - **Zweite Instanz:** Sie startet ohne Fenster und ohne Session, sendet, wartet höchstens 2 s auf `{"ok":true}` und endet mit Code 0. Bei `{"ok":false}` endet sie mit Code 1 und schreibt den Grund auf stderr. Antwortet niemand, startet sie normal.
