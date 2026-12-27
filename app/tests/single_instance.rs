@@ -227,3 +227,54 @@ fn a_template_file_is_imported_when_asked_and_then_chosen_in_the_gallery() {
     }
     h.get_by_role_and_label(Role::Button, "Create job");
 }
+
+#[test]
+fn a_template_file_whose_id_the_library_has_keeps_the_template_there() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let data = dir.path().join("data");
+    let builtin = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../resources/library/templates/template.flat-nup.spork-template");
+    // A file of the built-in template: adding it to the user layer would hide the built-in one.
+    let file = dir.path().join("theirs.spork-template");
+    fs::copy(builtin, &file).expect("copied");
+
+    let (_sender, messages) = mpsc::channel();
+    let mut shell = shell(&data, messages);
+    shell.open_files(vec![file.to_string_lossy().into_owned()]);
+    let mut h = harness(shell);
+    run_until(&mut h, "the templates", |s| {
+        s.connection.state().templates.is_some()
+    });
+    // The question's button; the gallery has an "Add" of its own for a known template.
+    h.get_all_by_role_and_label(Role::Button, "Add")
+        .last()
+        .expect("the question")
+        .click();
+    run_until(&mut h, "the answer", |s| {
+        s.toasts()
+            .items()
+            .iter()
+            .any(|t| t.text.contains("in the library already"))
+    });
+    // Nothing was written to the user layer.
+    let user = data.join("library");
+    let written = walk(&user);
+    assert!(written.is_empty(), "{written:?}");
+}
+
+fn walk(dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    entries
+        .filter_map(Result::ok)
+        .flat_map(|e| {
+            let path = e.path();
+            if path.is_dir() {
+                walk(&path)
+            } else {
+                vec![path]
+            }
+        })
+        .collect()
+}

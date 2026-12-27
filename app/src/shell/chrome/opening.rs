@@ -20,8 +20,17 @@ use crate::shell::toasts::Kind;
 /// A template file larger than this is not read.
 const MAX_TEMPLATE: u64 = 16 * 1024 * 1024;
 
-/// How the import of a template file went, with the file.
-type Imported = (String, Result<Response, RpcError>);
+/// A step of taking a template file into the library.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    /// Whether any layer of the library has the id already.
+    Looked,
+    /// The import into the user layer.
+    Imported,
+}
+
+/// How a step of taking a template file into the library went, with the file.
+type Imported = (String, Step, Result<Response, RpcError>);
 
 /// What is waiting to be opened.
 #[derive(Debug)]
@@ -102,8 +111,11 @@ impl Shell {
                 ctx.send_viewport_cmd_to(ViewportId::ROOT, command);
             }
         }
-        while let Ok((path, result)) = self.opening.rx.try_recv() {
-            self.template_imported(ctx, &path, result);
+        while let Ok((path, step, result)) = self.opening.rx.try_recv() {
+            match step {
+                Step::Looked => self.template_looked(ctx, &path, result),
+                Step::Imported => self.template_imported(ctx, &path, result),
+            }
         }
         if self.opening.queue.is_empty() || self.busy_with_files() || self.question.is_some() {
             return;
@@ -143,8 +155,45 @@ impl Shell {
         self.open_prompt(Prompt::ImportTemplate { path, name });
     }
 
-    /// The answer "add" to that question.
+    /// The answer "add" to that question. A template of that id in any layer of the library
+    /// stays and is shown: the import only checks the user layer, and a copy there would hide
+    /// a built-in or team template.
     pub(super) fn import_template(&mut self, path: &str) {
+        if template_id(path).is_none() {
+            let text = self
+                .texts
+                .fmt("ui-template-unreadable", &[("name", &file_name(path))]);
+            self.toasts.push(Kind::Error, text, None);
+            return;
+        }
+        let tx = self.opening.tx.clone();
+        let file = path.to_owned();
+        self.connection
+            .request(Request::ListTemplates, move |_, result| {
+                let _ = tx.send((file, Step::Looked, result));
+            });
+    }
+
+    fn template_looked(&mut self, ctx: &Context, path: &str, result: Result<Response, RpcError>) {
+        let Some(id) = template_id(path) else {
+            return;
+        };
+        match result {
+            // The list holds the templates of every layer of the library.
+            Ok(Response::Templates { items }) if items.iter().any(|t| t.id == id) => {
+                crate::panels::library::show_template(ctx, &id);
+                let text = self.texts.get("ui-template-taken");
+                self.toasts.push(Kind::Info, text, None);
+            }
+            Ok(_) => self.add_template(path),
+            Err(error) => {
+                let text = error_text(&self.texts, &error);
+                self.toasts.push(Kind::Error, text, None);
+            }
+        }
+    }
+
+    fn add_template(&mut self, path: &str) {
         let tx = self.opening.tx.clone();
         let file = path.to_owned();
         self.connection.request(
@@ -155,7 +204,7 @@ impl Shell {
                 replace: false,
             },
             move |_, result| {
-                let _ = tx.send((file, result));
+                let _ = tx.send((file, Step::Imported, result));
             },
         );
     }
