@@ -34,7 +34,7 @@ use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 
-use super::{Deliver, Start, WAIT, answer, message, outcome};
+use super::{Deliver, Sent, Start, WAIT, answer, message, reply};
 
 /// How often a waiting side looks again.
 const PAUSE: Duration = Duration::from_millis(10);
@@ -140,18 +140,20 @@ fn served_by_current_user(pipe: HANDLE) -> bool {
 }
 
 pub(super) fn start(name: &Path, message: &[u8], deliver: Deliver) -> Start {
-    if let Some(done) = send(name, message) {
+    if let Some(done) = send(name, message).start() {
         return done;
     }
     match listen(name, deliver) {
         Ok(()) => Start::Listening,
         // Another instance made the pipe in between.
-        Err(error) => send(name, message).unwrap_or(Start::Alone(Some(error.to_string()))),
+        Err(error) => send(name, message)
+            .start()
+            .unwrap_or(Start::Alone(Some(error.to_string()))),
     }
 }
 
 /// `None` when nobody answers.
-fn send(name: &Path, message: &[u8]) -> Option<Start> {
+fn send(name: &Path, message: &[u8]) -> Sent {
     let deadline = Instant::now() + WAIT;
     let mut pipe: File = loop {
         let opened = OpenOptions::new()
@@ -168,7 +170,7 @@ fn send(name: &Path, message: &[u8]) -> Option<Start> {
             {
                 thread::sleep(PAUSE);
             }
-            Err(_) => return None,
+            Err(_) => return Sent::Nobody,
         }
     };
     if !served_by_current_user(pipe.as_raw_handle()) {
@@ -176,12 +178,11 @@ fn send(name: &Path, message: &[u8]) -> Option<Start> {
         let warning = "the pipe of the first instance does not belong to this user";
         tracing::warn!("{warning}");
         eprintln!("{warning}");
-        return None;
+        return Sent::Nobody;
     }
     // Writing blocks only while the other side does not read; it is read within its own wait.
     let _ = pipe.write_all(message);
-    let answered = receive(pipe.as_raw_handle(), 64)?;
-    outcome(message, &answered)
+    reply(message, receive(pipe.as_raw_handle(), 64))
 }
 
 /// How many bytes can be read without blocking; `None` when the other side is gone.

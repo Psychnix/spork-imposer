@@ -97,6 +97,42 @@ pub fn start(address: &Address, paths: &[String], deliver: Deliver) -> Start {
     }
 }
 
+/// How sending a message went.
+#[cfg_attr(not(any(unix, windows)), allow(dead_code))]
+enum Sent {
+    /// Nobody took the connection: nothing was sent.
+    Nobody,
+    /// A running instance took the connection and the message, but did not answer in time. It
+    /// gets the message when it catches up, so the message must not be sent again.
+    Unanswered,
+    /// The running instance answered.
+    Answered(Start),
+}
+
+impl Sent {
+    /// What a start makes of it; `None` when nobody took the connection.
+    #[cfg_attr(not(any(unix, windows)), allow(dead_code))]
+    fn start(self) -> Option<Start> {
+        match self {
+            Self::Nobody => None,
+            Self::Unanswered => {
+                // This runs before the log is open.
+                eprintln!("the running instance did not answer in time; it has the files");
+                Some(Start::Handed)
+            }
+            Self::Answered(start) => Some(start),
+        }
+    }
+}
+
+/// What the answer of the running instance to `message` means, once the message was sent.
+#[cfg_attr(not(any(unix, windows)), allow(dead_code))]
+fn reply(message: &[u8], answer: Option<Vec<u8>>) -> Sent {
+    answer
+        .and_then(|answer| outcome(message, &answer))
+        .map_or(Sent::Unanswered, Sent::Answered)
+}
+
 /// What the answer of the running instance to `message` means. `None` when it is no answer.
 fn outcome(message: &[u8], answer: &[u8]) -> Option<Start> {
     if answer == message::ACCEPTED {

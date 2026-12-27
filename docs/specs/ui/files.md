@@ -329,7 +329,7 @@ ZIP-Datei (ZIP64 ab 4 GiB) mit:
 - **Übergabe:** Programmargumente (`spork-imposer [Dateien…]`), unter macOS das Ereignis „Dateien öffnen“ des Systems, beides auch während des Starts (Dateien werden nach dem Aufbau des Fensters geöffnet).
 - **Einzelinstanz:** je Benutzer läuft eine App.
   - Die erste Instanz öffnet einen lokalen Kanal: Unix-Socket `$XDG_RUNTIME_DIR/spork-imposer.sock` bzw. `<data>/spork-imposer.sock` (Rechte 0600) unter Linux und macOS, Named Pipe `\\.\pipe\spork-imposer-<SID-Hash>` mit Zugriff nur für den Benutzer unter Windows.
-  - Eine zweite Instanz sendet `{ "open": [<absolute Pfade>] }` (höchstens 64 KiB), wartet auf `{ "ok": true }` (2 s) und beendet sich. Antwortet niemand, startet sie selbst und übernimmt den Kanal.
+  - Eine zweite Instanz sendet `{ "open": [<absolute Pfade>] }` (höchstens 64 KiB), wartet auf `{ "ok": true }` (2 s) und beendet sich. Nimmt niemand die Verbindung an, startet sie selbst und übernimmt den Kanal.
   - Die erste Instanz nimmt nur dieses eine Nachrichtenformat an, prüft, dass jeder Pfad eine vorhandene Datei ist, öffnet sie wie oben und holt ihr Fenster nach vorn. Sie führt nie Befehle aus, die über den Kanal kommen.
   - Der Kanal ist kein Netzwerkzugang und kein Teil der Session-Schnittstelle.
 
@@ -343,7 +343,7 @@ ZIP-Datei (ZIP64 ab 4 GiB) mit:
   - Ein Socket, an dem niemand mehr lauscht, wird entfernt und neu angelegt. Ob noch jemand lauscht, zeigt die Sperre auf `<socket>.owner`, die die lauschende Instanz hält, solange sie läuft. Ist sie gehalten, antwortet die erste Instanz nur zu langsam: Dann bleibt der Socket stehen und die neue Instanz startet allein.
   - Der Socket entsteht in einem Ordner nur für den Benutzer (0700), bekommt dort die Rechte 0600 und wird erst dann an seinen Platz umbenannt; ein anderer Benutzer kann sich zu keinem Zeitpunkt verbinden. Eine andere Datei an seinem Platz bleibt unangetastet.
 - **Nachricht:** genau `{"open":[…]}` als JSON, ohne weitere Felder, höchstens 64 KiB, ein Lesezugriff höchstens 2 s. Eine leere Liste holt nur das Fenster nach vorn. Jeder Pfad muss absolut sein und auf eine vorhandene reguläre Datei zeigen; sonst wird die ganze Nachricht verworfen, mit `{"ok":false}` beantwortet und ins Log geschrieben, ohne den Inhalt.
-- **Zweite Instanz:** Sie startet ohne Fenster und ohne Session, sendet, wartet höchstens 2 s auf `{"ok":true}` und endet mit Code 0. Bei `{"ok":false}` endet sie mit Code 1 und schreibt den Grund auf stderr. Antwortet niemand, startet sie normal.
+- **Zweite Instanz:** Sie startet ohne Fenster und ohne Session, sendet, wartet höchstens 2 s auf `{"ok":true}` und endet mit Code 0. Bei `{"ok":false}` endet sie mit Code 1 und schreibt den Grund auf stderr. Nimmt niemand die Verbindung an, startet sie normal. Ist die Nachricht gesendet, aber binnen 2 s nicht beantwortet, liegt sie bei der ersten Instanz und wird nicht noch einmal gesendet: Die zweite Instanz endet mit Code 0 und einem Hinweis auf stderr.
 - **macOS-Ereignis „Dateien öffnen“:** kommt mit dem App-Bundle in M13; bis dahin gelten unter macOS die Programmargumente.
 - **Besitzer der Pipe:** Unter Windows prüft der Client vor dem Senden, dass die Pipe einem Prozess desselben Benutzers gehört; sonst sendet er nichts und startet, als hätte niemand geantwortet.
 - **Rahmung:** Nachricht und Antwort enden mit einem Zeilenumbruch, weil eine Named Pipe nicht halbseitig geschlossen werden kann; die 64 KiB schließen ihn ein. Eine Liste, die nicht hineinpasst, wird wie jede zu lange Nachricht abgelehnt und nicht aufgeteilt.

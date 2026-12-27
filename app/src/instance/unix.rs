@@ -11,10 +11,10 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Instant;
 
-use super::{Deliver, Start, WAIT, answer, message, outcome};
+use super::{Deliver, Sent, Start, WAIT, answer, message, reply};
 
 pub(super) fn start(socket: &Path, message: &[u8], deliver: Deliver) -> Start {
-    if let Some(done) = send(socket, message) {
+    if let Some(done) = send(socket, message).start() {
         return done;
     }
     if let Some(folder) = socket.parent()
@@ -32,7 +32,7 @@ pub(super) fn start(socket: &Path, message: &[u8], deliver: Deliver) -> Start {
         Ok(file) => file,
         Err(error) => return Start::Alone(Some(error.to_string())),
     };
-    if let Some(done) = send(socket, message) {
+    if let Some(done) = send(socket, message).start() {
         return done;
     }
     // The listener holds this lock as long as it lives. Held by someone else, the socket is
@@ -58,14 +58,14 @@ fn suffixed(socket: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(path)
 }
 
-/// `None` when nobody answers.
-fn send(socket: &Path, message: &[u8]) -> Option<Start> {
-    let mut stream = UnixStream::connect(socket).ok()?;
-    stream.set_write_timeout(Some(WAIT)).ok()?;
+fn send(socket: &Path, message: &[u8]) -> Sent {
+    let Ok(mut stream) = UnixStream::connect(socket) else {
+        return Sent::Nobody;
+    };
+    let _ = stream.set_write_timeout(Some(WAIT));
     // A receiver that refuses a long message may answer before it has taken all of it.
     let _ = stream.write_all(message);
-    let answered = receive(&mut stream, 64).ok()?;
-    outcome(message, &answered)
+    reply(message, receive(&mut stream, 64).ok())
 }
 
 /// Reads up to a newline, the end of the stream or more than `limit` bytes, at most [`WAIT`].
@@ -222,7 +222,7 @@ mod tests {
     }
 
     #[test]
-    fn a_listener_that_is_slow_to_answer_keeps_its_socket() {
+    fn a_listener_that_is_slow_to_answer_keeps_its_socket_and_gets_the_message_once() {
         let dir = tempfile::tempdir().expect("a folder");
         let socket = dir.path().join("s.sock");
         // A first instance that holds the owner lock and does not accept in time.
@@ -232,15 +232,16 @@ mod tests {
 
         let (second, _) = deliver();
         let empty = message::encode(&[]);
-        assert!(matches!(start(&socket, &empty, second), Start::Alone(None)));
+        // The message waits there; the first instance gets it when it catches up.
+        assert!(matches!(start(&socket, &empty, second), Start::Handed));
         // The socket is still the first instance's: a new connection reaches it.
         let _client = UnixStream::connect(&socket).expect("connected");
         busy.set_nonblocking(true).expect("set");
-        // The two attempts of the second start and the client above are all waiting there.
+        // One attempt of the second start, not two, and the client above.
         let mut waiting = 0;
         while busy.accept().is_ok() {
             waiting += 1;
         }
-        assert_eq!(waiting, 3);
+        assert_eq!(waiting, 2);
     }
 }
