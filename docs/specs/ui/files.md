@@ -333,6 +333,23 @@ ZIP-Datei (ZIP64 ab 4 GiB) mit:
   - Die erste Instanz nimmt nur dieses eine Nachrichtenformat an, prüft, dass jeder Pfad eine vorhandene Datei ist, öffnet sie wie oben und holt ihr Fenster nach vorn. Sie führt nie Befehle aus, die über den Kanal kommen.
   - Der Kanal ist kein Netzwerkzugang und kein Teil der Session-Schnittstelle.
 
+### 13.1 Festlegungen der Umsetzung (M11f1)
+- **Ort:** Modul `app/src/instance/` (Nachricht, Kanal je System) und die Übergabe in der Shell. Die Session ist nicht beteiligt.
+- **Programmargumente:** Jedes Argument ohne `-` ist eine zu öffnende Datei; relative Pfade werden gegen das Arbeitsverzeichnis absolut gemacht. Der Betrachter von M4 startet nur noch mit `--viewer` oder `--check`.
+- **Öffnen:** Argumente und Nachrichten laufen in dieselbe Warteschlange. Die Shell arbeitet sie ab, sobald ihr Fenster steht, und zwar über denselben Weg wie Dateien, die auf das Fenster gezogen werden (je Endung wie in 13). Eine Datei mit anderer Endung ergibt einen Toast „Dateityp wird nicht unterstützt“.
+- **Kanal:**
+  - Mit `--data-dir` liegt der Unix-Socket immer in diesem Ordner, und der Name der Named Pipe enthält zusätzlich den Hash dieses Ordners. So stören sich Tests und getrennte Profile nicht.
+  - Unter Windows bekommt die Pipe eine DACL nur für die SID des Benutzers und `PIPE_REJECT_REMOTE_CLIENTS`. Der `<SID-Hash>` sind die ersten 16 Hex-Zeichen von BLAKE3 über die SID als Text.
+  - Ein Socket, an dem niemand mehr lauscht, wird entfernt und neu angelegt.
+- **Nachricht:** genau `{"open":[…]}` als JSON, ohne weitere Felder, höchstens 64 KiB, ein Lesezugriff höchstens 2 s. Eine leere Liste holt nur das Fenster nach vorn. Jeder Pfad muss absolut sein und auf eine vorhandene reguläre Datei zeigen; sonst wird die ganze Nachricht verworfen, mit `{"ok":false}` beantwortet und ins Log geschrieben, ohne den Inhalt.
+- **Zweite Instanz:** Sie startet ohne Fenster und ohne Session, sendet, wartet höchstens 2 s auf `{"ok":true}` und endet mit Code 0. Bei `{"ok":false}` endet sie mit Code 1 und schreibt den Grund auf stderr. Antwortet niemand, startet sie normal.
+- **macOS-Ereignis „Dateien öffnen“:** kommt mit dem App-Bundle in M13; bis dahin gelten unter macOS die Programmargumente.
+- **Rahmung:** Nachricht und Antwort enden mit einem Zeilenumbruch, weil eine Named Pipe nicht halbseitig geschlossen werden kann; die 64 KiB schließen ihn ein. Eine Liste, die nicht hineinpasst, wird wie jede zu lange Nachricht abgelehnt und nicht aufgeteilt.
+- **Gleichzeitiger Start:** Unter Unix hält, wer den Socket ersetzt, solange eine Sperre auf `<socket>.lock`; die Datei bleibt liegen. Unter Windows entscheidet `FILE_FLAG_FIRST_PIPE_INSTANCE`. Wer verliert, übergibt an den anderen.
+- **Ohne Kanal:** Lässt sich der Kanal nicht anlegen (z. B. Pfad zu lang für einen Unix-Socket), startet die App allein und schreibt den Grund auf stderr. Ein Messlauf (`--startup-report`) übergibt nichts und lauscht nicht.
+- **Warteschlange:** Solange eine Rückfrage oder ein Systemdialog offen ist, warten die Dateien. PDFs und Bilder, die zusammen kommen, ergeben ein neues Dokument.
+- **Vorlagendatei:** Die Galerie zeigt nur Vorlagen der Bibliothek, und `new_from_template` nimmt eine Vorlage der Bibliothek. Die Frage hat die Antworten „Übernehmen“ (Benutzerbibliothek; danach ist die Vorlage gewählt) und „Abbrechen“; ohne Übernahme entsteht kein Auftrag. Hat die Bibliothek die Vorlage schon, ist sie gleich gewählt, und die vorhandene bleibt.
+
 ## 14. Fehleranzeige
 - **Regel:** Jede Meldung an den Benutzer hat einen Fluent-Text (`session-error-<code>` oder `ui-error-<name>`) und aufklappbare Details (Code, technische Meldung auf Englisch, betroffener Pfad) mit „Kopieren“ (3.6).
 - **Wo:**
