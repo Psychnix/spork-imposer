@@ -46,6 +46,7 @@ Details on M0 and M1: `docs/status-archive/2026-12-m0-m1.md`, on M2: `docs/statu
 - Test package (jobs `notices` and `package`) in its own workflow `package.yml` instead of in `ci.yml` (9.5): built after merges to `main`, for PRs with the label `package` and by hand, not on every push. Documentation-only PRs skip building and testing. Owner's wish to stay within the Actions quota (ADR-0026).
 - macOS 13 or later instead of 11 or later (1.5), because the prebuilt PDFium binaries require macOS 13 (ADR-0005, owner's decision).
 - Text shaping with `harfrust` instead of `rustybuzz`, because `rustybuzz` is no longer maintained (RUSTSEC-2026-0206; 6.4 point 5, ADR-0020).
+- `cargo deny` ignores RUSTSEC-2026-0724 (`zbus`, owner's decision 2026-12-27): `zbus` 5 comes in only through `accesskit_unix` for screen reader support on Linux, which does not allow the patched `zbus` 6.9 yet. The worst case is that screen reader support stops; the entry goes when `accesskit_unix` allows `zbus` 6.9 (`deny.toml`).
 - New crate `spork-data` (CSV, TSV, XLSX with `csv`, `encoding_rs`, `calamine`), which 3.2 does not foresee. For large VDP jobs `spork-pdf` writes the pages itself onto a qpdf base instead of building everything in qpdf, because qpdf keeps about 2.2 KB per page (ADR-0021).
 - CIP4 schemas not in `fixtures/schemas/` (8.4) but fetched at test time, because their license requires a membership (ADR-0022).
 - Job report without Typst (8.7): PDF from an own drawing description; the HTML template is customisable (ADR-0023).

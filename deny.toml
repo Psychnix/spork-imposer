@@ -6,7 +6,13 @@ all-features = true
 
 [advisories]
 yanked = "deny"
-ignore = []
+ignore = [
+  # zbus comes in only through eframe -> egui-winit -> accesskit_unix (screen reader support on
+  # Linux), which requires zbus ^5.19; only zbus >= 6.9 is patched. The app is a client on the
+  # session bus there: a local peer could cut it off from the bus, which stops screen reader
+  # support, nothing else. Remove this entry once accesskit_unix allows zbus 6.9.
+  { id = "RUSTSEC-2026-0724", reason = "zbus 5 only via accesskit_unix; no patched version allowed yet" },
+]
 
 [licenses]
 # Policy source: plan 9.5. Forbidden are GPL-2.0-only, non-commercial and source-available
