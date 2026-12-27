@@ -8,6 +8,7 @@
 set -euo pipefail
 
 dir=${1:?usage: fetch-appimage-tools.sh <dir>}
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 TOOL_URL=https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
 TOOL_SHA256=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
@@ -40,7 +41,8 @@ verify runtime-x86_64 "$RUNTIME_SHA256"
 # The runtime is MIT licensed and links musl, libfuse, squashfuse, zstd and zlib statically
 # (its LICENSE file names them); their licence texts go into every AppImage.
 fetch "https://raw.githubusercontent.com/AppImage/type2-runtime/$RUNTIME_TAG/LICENSE" lizenzen/type2-runtime-MIT.txt
-fetch https://git.musl-libc.org/cgit/musl/plain/COPYRIGHT lizenzen/musl-COPYRIGHT.txt
+# git.musl-libc.org refuses CI runners; the text is kept in the repository (licenses/README.md).
+cp "$here/licenses/musl-COPYRIGHT.txt" lizenzen/musl-COPYRIGHT.txt
 fetch https://raw.githubusercontent.com/libfuse/libfuse/master/LGPL2.txt lizenzen/libfuse-LGPL-2.1.txt
 fetch https://raw.githubusercontent.com/vasi/squashfuse/master/LICENSE lizenzen/squashfuse-LICENSE.txt
 fetch https://raw.githubusercontent.com/facebook/zstd/dev/LICENSE lizenzen/zstd-BSD-3-Clause.txt

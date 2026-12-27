@@ -15,6 +15,7 @@ pub mod diagnostics;
 pub mod gallery;
 pub mod help;
 pub mod inspector;
+pub mod instance;
 pub mod logging;
 pub mod panels;
 pub mod platform;

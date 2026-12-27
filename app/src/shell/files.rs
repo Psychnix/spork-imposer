@@ -510,6 +510,14 @@ pub enum Prompt {
         /// The name of the job, when it is one.
         name: Option<String>,
     },
+    /// A template file is opened: take it into the library before a job is made from it
+    /// (`files.md` 13)?
+    ImportTemplate {
+        /// The file.
+        path: String,
+        /// Its name, for the question.
+        name: String,
+    },
     /// A copy of an example job is there already: write a fresh one or open it as it is.
     ResetExample {
         /// The folder name of the example.
@@ -538,6 +546,8 @@ pub enum Reply {
     Number,
     /// Open what is there.
     Open,
+    /// Take the file into the library.
+    Import,
 }
 
 /// How many names of existing files the question lists before "und n weitere".
@@ -690,6 +700,20 @@ fn content(ui: &mut Ui, texts: &Texts, prompt: &mut Prompt, fresh: bool) -> Opti
                 }
                 if button(ui, texts.get("ui-recovery-discard"), false, fresh) {
                     reply = Some(Reply::Discard);
+                }
+            });
+        }
+        Prompt::ImportTemplate { name, .. } => {
+            heading(ui, texts.get("ui-template-import-title"));
+            ui.label(texts.fmt("ui-template-import-text", &[("name", name)]));
+            ui.add_space(space::S3);
+            ui.horizontal(|ui| {
+                // The answer that writes nothing has the focus.
+                if button(ui, texts.get("ui-file-cancel"), true, fresh) {
+                    reply = Some(Reply::Cancel);
+                }
+                if button(ui, texts.get("ui-template-import"), false, fresh) {
+                    reply = Some(Reply::Import);
                 }
             });
         }

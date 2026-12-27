@@ -1456,6 +1456,8 @@ impl Shell {
             (Prompt::RestoreFiles { .. }, reply) => self.answered_restore_files(ctx, reply),
             (Prompt::ReplaceAssets { .. }, reply) => self.answered_replace_assets(reply),
             (Prompt::PresetTaken { id }, reply) => self.preset_taken(&id, reply),
+            (Prompt::ImportTemplate { path, .. }, Reply::Import) => self.import_template(&path),
+            (Prompt::ImportTemplate { .. }, _) => {}
             (Prompt::ReplacePreset { id }, reply) => self.replace_preset(&id, reply),
             // Everything else ends the question: nothing is thrown away.
             (_, _) => self.abort_flow(),

@@ -523,3 +523,11 @@ ui-restore-done-settings = settings
 ui-restore-done-keymap = shortcuts
 ui-restore-done-workspaces = workspaces
 ui-restore-done-library = library: { $added } taken over, { $skipped } skipped
+
+# Files of the command line and of further instances (files.md 13)
+ui-open-unsupported = File type not supported: { $name }
+ui-template-import-title = Add to the library?
+ui-template-import-text = The template “{ $name }” can only be used from the library.
+ui-template-import = Add
+ui-template-taken = The template is in the library already; the one there stays.
+ui-template-unreadable = The template could not be read: { $name }
