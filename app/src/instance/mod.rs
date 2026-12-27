@@ -57,7 +57,8 @@ pub fn address(
     {
         let _ = (data, runtime);
         let sid = channel::user_sid()?;
-        Some(Address(PathBuf::from(pipe_name(&sid, explicit.as_deref()))))
+        let profile = explicit.as_deref().map(profile_key);
+        Some(Address(PathBuf::from(pipe_name(&sid, profile.as_deref()))))
     }
     #[cfg(not(windows))]
     {
@@ -69,15 +70,32 @@ pub fn address(
     }
 }
 
-/// The name of the pipe on Windows: the hash of the user's SID, and with a data folder of its
-/// own the hash of that folder.
+/// One spelling for every name of the data folder `dir`, for the pipe name on Windows. The pipe
+/// is no file in that folder, so two spellings of the folder must not give two pipes: links and
+/// short names are resolved where the folder exists, and the case is ignored as Windows does.
 #[cfg_attr(not(windows), allow(dead_code))]
-fn pipe_name(sid: &str, data: Option<&Path>) -> String {
+fn profile_key(dir: &Path) -> String {
+    let resolved = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let text = resolved.to_string_lossy();
+    // A resolved path carries the verbatim prefix; one that could not be resolved does not.
+    let text = text.strip_prefix(r"\\?\UNC\").map_or_else(
+        || text.strip_prefix(r"\\?\").unwrap_or(&text).to_owned(),
+        |rest| format!(r"\\{rest}"),
+    );
+    text.replace('/', r"\")
+        .trim_end_matches('\\')
+        .to_lowercase()
+}
+
+/// The name of the pipe on Windows: the hash of the user's SID, and with a data folder of its
+/// own the hash of that folder's key.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn pipe_name(sid: &str, data: Option<&str>) -> String {
     let short = |bytes: &[u8]| blake3::hash(bytes).to_hex()[..16].to_owned();
     let mut name = format!(r"\\.\pipe\spork-imposer-{}", short(sid.as_bytes()));
     if let Some(data) = data {
         name.push('-');
-        name.push_str(&short(data.to_string_lossy().as_bytes()));
+        name.push_str(&short(data.as_bytes()));
     }
     name
 }
@@ -174,10 +192,28 @@ mod tests {
         let hash = blake3::hash(b"S-1-5-21-1").to_hex();
         assert_eq!(plain, format!(r"\\.\pipe\spork-imposer-{}", &hash[..16]));
         assert_ne!(plain, pipe_name("S-1-5-21-2", None));
-        let own = pipe_name("S-1-5-21-1", Some(Path::new(r"C:\profile")));
+        let own = pipe_name("S-1-5-21-1", Some("c:\\profile"));
         assert!(own.starts_with(&format!("{plain}-")), "{own}");
         assert_eq!(own.len(), plain.len() + 17);
-        assert_ne!(own, pipe_name("S-1-5-21-1", Some(Path::new(r"C:\other"))));
+        assert_ne!(own, pipe_name("S-1-5-21-1", Some("c:\\other")));
+    }
+
+    #[test]
+    fn spellings_of_one_data_folder_give_one_pipe() {
+        let key = profile_key(Path::new(r"C:\Profiles\Print"));
+        assert_eq!(key, r"c:\profiles\print");
+        for other in [
+            r"c:\profiles\print\",
+            r"\\?\C:\PROFILES\Print",
+            "C:/Profiles/Print",
+        ] {
+            assert_eq!(profile_key(Path::new(other)), key, "{other}");
+        }
+        assert_eq!(
+            profile_key(Path::new(r"\\?\UNC\Server\Share\P")),
+            profile_key(Path::new(r"\\server\share\p"))
+        );
+        assert_ne!(profile_key(Path::new(r"C:\Profiles\Other")), key);
     }
 
     #[cfg(unix)]
