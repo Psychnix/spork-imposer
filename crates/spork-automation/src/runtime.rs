@@ -42,6 +42,9 @@ const PROGRAM: &str = "spork-hotfolderd";
 const STAGING: &str = ".spork-staging";
 /// Left in the staging folder of an attempt that a stop ended.
 const STOPPED: &str = "stopped";
+/// The output subfolder of the attempt, kept in its staging folder so that a restart delivers
+/// its results to the same place whatever the sidecar and data source say by then.
+const SUBDIR: &str = "subdir";
 /// More attempts in a row without a result than this end the job: a job that crashes the
 /// service must not do so for ever.
 const MAX_INTERRUPTED: usize = 3;
@@ -990,6 +993,7 @@ impl Runtime {
         let sender = self.sender.clone();
         let cancel = Arc::clone(&self.cancel);
         let output_dir = folder.output_dir.clone();
+        let subdir = job.subdir.clone();
         let id = job.id.clone();
         self.jobs.insert(id.clone(), job);
         let worker_id = id.clone();
@@ -999,7 +1003,13 @@ impl Runtime {
                 .any(|(path, sha)| sha256_file(path).ok().as_ref() != Some(sha))
             {
                 AttemptResult::without_run(Outcome::InputChanged)
-            } else if prepare(&output_dir, &staging).is_err() {
+            } else if prepare(&output_dir, &staging)
+                .and_then(|()| match &subdir {
+                    Some(subdir) => fs::write(staging.join(SUBDIR), subdir),
+                    None => Ok(()),
+                })
+                .is_err()
+            {
                 AttemptResult::without_run(Outcome::Exit(3))
             } else {
                 exec::run(command, &staging, limits, &cancel)
@@ -1329,10 +1339,10 @@ impl Runtime {
             && let Some(json) = exec::read_result(&staging)
         {
             // The attempt succeeded. The journal holds cut values only; the files say the
-            // rest, and if they cannot, the job still keeps its results.
-            if self.complete(&mut job).is_err() {
-                job.subdir = None;
-            }
+            // rest, and if they cannot, the job still keeps its results. They go where the
+            // attempt was to put them.
+            let _ = self.complete(&mut job);
+            job.subdir = fs::read_to_string(staging.join(SUBDIR)).ok();
             job.template.clone_from(&entry.template);
             self.finalize(job, json, Duration::ZERO);
             return;

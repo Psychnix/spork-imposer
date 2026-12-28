@@ -958,6 +958,36 @@ fn a_successful_attempt_is_taken_over_without_a_run() {
     handle.stop();
 }
 
+/// A successful attempt delivers into the output subfolder it was run for, also when its data
+/// source is gone by the restart.
+#[test]
+fn a_taken_over_attempt_keeps_its_output_subfolder() {
+    let site = Site::new();
+    let mut folder = Folder::new("a");
+    folder.extra = "data = { pattern = '{name}.csv' }";
+    let config = site.config("", &[folder]);
+    let input = site.dir("a", "in").join("x.pdf");
+    fs::write(&input, b"not even a PDF").expect("write");
+    let job = write_journal(
+        &site,
+        &input,
+        &[(JobState::Waiting, 0), (JobState::Running, 1)],
+    );
+    let out = site.dir("a", "out");
+    let staging = out.join(".spork-staging").join(&job);
+    let results = spork_automation::exec::out_dir(&staging);
+    fs::create_dir_all(&results).expect("staging");
+    fs::write(results.join("r.pdf"), b"new").expect("result");
+    fs::write(staging.join("subdir"), "sub").expect("subfolder");
+    let report = serde_json::json!({ "files": [{ "path": results.join("r.pdf") }] });
+    fs::write(staging.join("result.json"), report.to_string()).expect("report");
+    let handle = run(config);
+    let jobs = site.wait_states("a", JobState::Done, 1);
+    handle.stop();
+    assert_eq!(jobs[0].outputs, ["sub/r.pdf"]);
+    assert_eq!(fs::read(out.join("sub/r.pdf")).expect("result"), b"new");
+}
+
 /// A job that was interrupted again and again without a result does not run for ever.
 #[test]
 fn a_job_that_always_ends_the_service_fails() {

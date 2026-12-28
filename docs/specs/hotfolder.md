@@ -163,7 +163,7 @@ Beim Start, je Auftrag nach seinem letzten Journalzustand:
 | Zustand | Vorgehen |
 |---|---|
 | wartend | wieder in die Warteschlange, alte Reihenfolge, sobald Sidecar und Datenquelle wieder stabil sind (sie können sich geändert haben, während der Dienst stand); dasselbe gilt für „läuft, sonst“ |
-| läuft, `staging/result.json` mit Exit 0 vorhanden | ab Schritt 5.3.5 fortsetzen (Ausgaben übernehmen) |
+| läuft, `staging/result.json` mit Exit 0 vorhanden | ab Schritt 5.3.5 fortsetzen (Ausgaben übernehmen), in den Unterordner, für den der Versuch lief (`staging/subdir`, beim Bereitstellen geschrieben), auch wenn Sidecar oder Datenquelle inzwischen fehlen |
 | läuft, sonst | `staging` leeren, neuer Versuch. Weil `--now` aus dem Journal kommt, entstehen dieselben Bytes. Ein Beenden des Dienstes ist kein Fehlversuch (die Laufzeit hinterlässt `staging/stopped`); bleibt ein Auftrag ohne diese Marke dreimal hintereinander in „läuft“ stehen, endet er mit `E_HF_INTERNAL` |
 | fertig, Eingang liegt noch im `input_dir` (gleiche SHA-256 und Änderungszeit; nur der jüngste Auftrag je Name zählt) | nur noch verschieben bzw. löschen; Nachaktionen, die im Journal nicht als erledigt stehen, ausführen |
 | fertig, Eingang neu (andere SHA-256) | neuer Auftrag |
