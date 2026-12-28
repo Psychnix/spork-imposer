@@ -1216,14 +1216,21 @@ impl Runtime {
         let (inputs, extras) = retry_files(folder, &entry)?;
         // Nothing moves before every file can: a name taken in the input folder would lose
         // the sidecar or data source its input needs.
-        for (_, name) in &inputs {
-            if exec::exists(&folder.input_dir.join(name)) {
+        // Only a data source may already be there: other jobs can share it. A sidecar there
+        // belongs to another delivery and would set the template and parameters.
+        let shared: BTreeSet<String> = entry
+            .inputs
+            .iter()
+            .filter_map(|i| scan::data_source_name(&i.name, &folder.config))
+            .collect();
+        for (_, name) in inputs.iter().chain(&extras) {
+            if !shared.contains(name) && exec::exists(&folder.input_dir.join(name)) {
                 return Err(not_allowed(format!("{name} is in the input folder")));
             }
         }
         let new_id = new_job_id();
         // Sidecars and the data source first: the inputs must not be found without them. A
-        // data source already in the input folder (another job uses it) stays.
+        // data source already in the input folder stays.
         for (from, name) in &extras {
             let to = folder.input_dir.join(name);
             if !exec::exists(&to) {
@@ -1641,6 +1648,23 @@ impl Runtime {
         })
     }
 
+    /// Inputs that `retry` put back make the job it announced, also on the error path. Every
+    /// claim of the batch goes, or a later file of the same name would take its id.
+    fn claim(&mut self, job: &mut Job) {
+        let Some(folder) = self.folders.get_mut(&job.hotfolder) else {
+            return;
+        };
+        let claimed: Vec<(String, String)> = job
+            .inputs
+            .iter()
+            .filter_map(|i| folder.claims.remove(&i.name))
+            .collect();
+        if let Some((id, of)) = claimed.into_iter().next() {
+            job.id = id;
+            job.retry_of = Some(of);
+        }
+    }
+
     /// A candidate that goes to the error path without a run.
     fn reject(&mut self, name: &str, path: PathBuf, code: &'static str) {
         self.forget(name, std::slice::from_ref(&path));
@@ -1664,6 +1688,7 @@ impl Runtime {
             return;
         };
         job.extras = extras;
+        self.claim(&mut job);
         self.fail(&job, code, BTreeMap::new(), None);
     }
 
@@ -1689,19 +1714,7 @@ impl Runtime {
         let Some(mut job) = self.new_job(name, inputs, paths) else {
             return;
         };
-        // Inputs that `retry` put back make the job it announced.
-        if let Some(folder) = self.folders.get_mut(name) {
-            // Every claim of the batch goes, or a later file of the same name takes its id.
-            let claimed: Vec<(String, String)> = job
-                .inputs
-                .iter()
-                .filter_map(|i| folder.claims.remove(&i.name))
-                .collect();
-            if let Some((id, of)) = claimed.into_iter().next() {
-                job.id = id;
-                job.retry_of = Some(of);
-            }
-        }
+        self.claim(&mut job);
         if let Err(finding) = self.complete(&mut job) {
             let code = codes::ALL
                 .into_iter()

@@ -561,3 +561,52 @@ fn a_test_run_names_the_outputs_as_a_job_would() {
     );
     service.stop();
 }
+
+/// A sidecar of another delivery in the input folder stops `retry`: it would set the
+/// template and parameters of the new job.
+#[test]
+fn a_retry_refuses_a_sidecar_in_the_way() {
+    let site = Site::new();
+    let service = site.start(&site.toml("", &site.folder("a", NUP, "")));
+    let input = site.dir("a", "in");
+    write_in(&input, "x.spork.json", br#"{"schema_version":1}"#);
+    write_in(&input, "x.pdf", b"not a PDF");
+    let jobs = site.wait_state("a", JobState::Error, 1);
+    service.pause("a").expect("pause");
+    let error = site.dir("a", "error");
+    assert!(error.join("x.spork.json").exists());
+    fs::write(
+        input.join("x.spork.json"),
+        br#"{"schema_version":1,"output_subdir":"other"}"#,
+    )
+    .expect("other sidecar");
+    let refused = service.retry("a", &jobs[0].job).unwrap_err();
+    assert_eq!(refused.code, ErrorCode::NotAllowed, "{refused}");
+    assert!(error.join("x.pdf").exists() && error.join("x.spork.json").exists());
+    assert!(!input.join("x.pdf").exists());
+    service.stop();
+}
+
+/// An input rejected without a run (too large) keeps the id and `retry_of` its retry
+/// announced.
+#[test]
+fn a_rejected_retry_keeps_its_announced_id() {
+    let site = Site::new();
+    let service = site.start(&site.toml("", &site.folder("a", NUP, "max_file_mb = 1")));
+    let input = site.dir("a", "in");
+    write_in(&input, "big.pdf", &vec![b'x'; 1_500_000]);
+    let jobs = site.wait_state("a", JobState::Error, 1);
+    let first = jobs[0].job.clone();
+    let again = service.retry("a", &first).expect("retry");
+    wait_for("the announced job", || {
+        site.jobs("a").iter().any(|e| e.job == again)
+    });
+    let new = site
+        .jobs("a")
+        .into_iter()
+        .find(|e| e.job == again)
+        .expect("new job");
+    assert_eq!(new.state, JobState::Error);
+    assert_eq!(new.retry_of.as_deref(), Some(first.as_str()));
+    service.stop();
+}
