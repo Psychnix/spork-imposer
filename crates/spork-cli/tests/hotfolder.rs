@@ -399,6 +399,31 @@ fn a_shared_data_source_stays_for_pending_inputs() {
     handle.stop();
 }
 
+/// A batch whose inputs name different data sources does not run with one of them.
+#[test]
+fn a_batch_with_two_data_sources_fails() {
+    let site = Site::new();
+    let mut folder = Folder::new("a");
+    folder.extra = "mode = { batch = { quiet_seconds = 0.5, group = '(?P<group>.+)_(a|b)\\.pdf' } }\n\
+                    data = { pattern = '{name}.csv' }";
+    let config = site.config("", &[folder]);
+    let input = site.dir("a", "in");
+    for name in ["x_a", "x_b"] {
+        fs::write(input.join(format!("{name}.csv")), "name\nA\n").expect("data");
+        fs::write(input.join(format!("{name}.pdf")), b"not even a PDF").expect("input");
+    }
+    let handle = run(config);
+    let jobs = site.wait_states("a", JobState::Error, 1);
+    assert_eq!(jobs[0].inputs.len(), 2);
+    assert_eq!(jobs[0].error.as_ref().unwrap().code, "E_HF_DATA_CONFLICT");
+    handle.stop();
+    let errors = names(&site.dir("a", "error"));
+    assert!(
+        errors.contains("x_a.csv") && errors.contains("x_b.csv"),
+        "{errors:?}"
+    );
+}
+
 /// Spec 14.5: sidecar before file name before hotfolder.
 #[test]
 fn the_sidecar_wins_over_the_file_name_and_the_hotfolder() {

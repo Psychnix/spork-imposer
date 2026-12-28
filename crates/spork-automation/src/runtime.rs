@@ -322,7 +322,7 @@ fn extras_of(
     paths: &[PathBuf],
 ) -> (Vec<PathBuf>, Option<PathBuf>) {
     let mut extras = BTreeSet::new();
-    let mut data = None;
+    let mut data: Option<PathBuf> = None;
     for path in paths {
         if config.sidecar {
             let sidecar = sidecar_path(path);
@@ -353,6 +353,17 @@ fn details(
     };
     let first = paths.first().map(|p| file_name(p)).unwrap_or_default();
     let (extras, data) = extras_of(config, input_dir, paths);
+    // One run takes one data source: a batch whose inputs name several cannot be split here.
+    let sources: BTreeSet<String> = paths
+        .iter()
+        .filter_map(|p| scan::data_source_name(&file_name(p), config))
+        .collect();
+    if sources.len() > 1 {
+        return Err(Finding::new(codes::DATA_CONFLICT).arg(
+            "sources",
+            sources.into_iter().collect::<Vec<_>>().join(", "),
+        ));
+    }
     Ok(Details {
         extras,
         data,

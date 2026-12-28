@@ -56,6 +56,7 @@ hotfolder-finding-e-hf-owned = This configuration is already being processed: { 
 hotfolder-finding-e-hf-too-large = An input file is larger than allowed.
 hotfolder-finding-e-hf-unstable = An input file was not completely written in time.
 hotfolder-finding-e-hf-data-missing = The data source of an input file is missing.
+hotfolder-finding-e-hf-data-conflict = The input files of a batch name different data sources.
 hotfolder-finding-e-hf-check = The check reports errors; see the log for details.
 hotfolder-finding-e-hf-input = An input file cannot be used.
 hotfolder-finding-e-hf-encrypted = An input file is encrypted and no password fits.

@@ -50,6 +50,8 @@ pub mod codes {
     pub const UNSTABLE: &str = "E_HF_UNSTABLE";
     /// The data source of an input did not appear in time.
     pub const DATA_MISSING: &str = "E_HF_DATA_MISSING";
+    /// The inputs of one batch name different data sources.
+    pub const DATA_CONFLICT: &str = "E_HF_DATA_CONFLICT";
     /// The command line found errors (exit 1).
     pub const CHECK: &str = "E_HF_CHECK";
     /// An input cannot be used (exit 2).
@@ -70,7 +72,7 @@ pub mod codes {
     pub const CANCELLED: &str = "E_HF_CANCELLED";
 
     /// All codes.
-    pub const ALL: [&str; 28] = [
+    pub const ALL: [&str; 29] = [
         CONFIG_SYNTAX,
         DUPLICATE_NAME,
         DIR_MISSING,
@@ -90,6 +92,7 @@ pub mod codes {
         TOO_LARGE,
         UNSTABLE,
         DATA_MISSING,
+        DATA_CONFLICT,
         CHECK,
         INPUT,
         ENCRYPTED,

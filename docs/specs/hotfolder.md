@@ -116,7 +116,7 @@ Vorrang (8.1, cli.md 5): Sidecar > Dateinamen-Variablen > `params` des Hotfolder
 - **Seitenauswahl** (`pages`): wird als `--set` auf die Seiten der Vorlage gegeben; nur wenn die CLI das kann (Abschnitt 13, Lücke H2).
 
 ### 4.5 Variable Daten
-`data.pattern` nennt die Datenquelle zu einem Eingang, mit den Variablen aus 6.3 (`{name}`). Sie liegt im `input_dir`, wird mit dem Eingang stabil, mit `--data` übergeben und mit dem Eingang nach `done`/`error` verschoben. Fehlt sie, wartet der Eingang bis `max_wait_minutes`, dann `E_HF_DATA_MISSING`. Datensatz-Inhalte erscheinen nie in Journal oder Protokoll (nur Anzahl der Datensätze aus der JSON-Ausgabe).
+`data.pattern` nennt die Datenquelle zu einem Eingang, mit den Variablen aus 6.3 (`{name}`). Sie liegt im `input_dir`, wird mit dem Eingang stabil, mit `--data` übergeben und mit dem Eingang nach `done`/`error` verschoben. Fehlt sie, wartet der Eingang bis `max_wait_minutes`, dann `E_HF_DATA_MISSING`. Ein Auftrag erhält genau eine Datenquelle: Nennen die Eingänge eines Stapels verschiedene, endet er mit `E_HF_DATA_CONFLICT` (Gruppen nach Datenquelle bildet `group`). Datensatz-Inhalte erscheinen nie in Journal oder Protokoll (nur Anzahl der Datensätze aus der JSON-Ausgabe).
 
 ## 5. Zustandsautomat und Journal
 ### 5.1 Zustände eines Auftrags

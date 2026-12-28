@@ -56,6 +56,7 @@ hotfolder-finding-e-hf-owned = Diese Konfiguration wird schon verarbeitet: { $ow
 hotfolder-finding-e-hf-too-large = Eine Eingabedatei ist größer als erlaubt.
 hotfolder-finding-e-hf-unstable = Eine Eingabedatei wurde nicht rechtzeitig fertig geschrieben.
 hotfolder-finding-e-hf-data-missing = Die Datenquelle zu einer Eingabedatei fehlt.
+hotfolder-finding-e-hf-data-conflict = Die Eingabedateien eines Stapels nennen verschiedene Datenquellen.
 hotfolder-finding-e-hf-check = Die Prüfung meldet Fehler; Einzelheiten stehen im Protokoll.
 hotfolder-finding-e-hf-input = Eine Eingabedatei ist nicht verwendbar.
 hotfolder-finding-e-hf-encrypted = Eine Eingabedatei ist verschlüsselt, und kein Passwort passt.
