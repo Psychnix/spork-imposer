@@ -1960,8 +1960,12 @@ impl Runtime {
                         .filter(|i| newest.get(i.name.as_str()) == Some(&entry.job.as_str()))
                         .filter(|i| {
                             let path = folder.input_dir.join(&i.name);
-                            stability::probe(&path).is_some_and(|p| p.mtime_ns == i.mtime_ns)
-                                && sha256_file(&path).is_ok_and(|sha| sha == i.sha256)
+                            // A rejected input has no hash (too large): size and time decide.
+                            stability::probe(&path).is_some_and(|p| {
+                                p.mtime_ns == i.mtime_ns
+                                    && (!i.sha256.is_empty() || p.size == i.size)
+                            }) && (i.sha256.is_empty()
+                                || sha256_file(&path).is_ok_and(|sha| sha == i.sha256))
                         })
                         .map(|i| (folder.input_dir.join(&i.name), i.sha256.clone()))
                         .collect();

@@ -1614,6 +1614,81 @@ fn a_shared_error_folder_keeps_files_of_unfinished_actions() {
     assert_eq!(fs::read(&copied).expect("copy"), b"of b");
 }
 
+/// Spec 5.5: a rejected input (no hash) whose move into the error folder failed before a stop
+/// is still in the input folder after the restart: the error actions wait for it and then copy
+/// it, instead of running on nothing.
+#[test]
+fn a_rejected_input_left_behind_keeps_its_error_actions_waiting() {
+    let site = Site::new();
+    let copies = site.dir("a", "copies");
+    let extra = format!(
+        "on_error = [ {{ copy = {{ to = '{}' }} }} ]",
+        copies.display()
+    );
+    let config = site.config(
+        "",
+        &[Folder {
+            extra: &extra,
+            ..Folder::new("a")
+        }],
+    );
+    let input = site.dir("a", "in").join("big.pdf");
+    fs::write(&input, b"too large").expect("write");
+    let probe = stability::probe(&input).expect("probe");
+    {
+        let mut journal = Journal::open(&site.state(), "a").expect("journal");
+        journal
+            .append(Entry {
+                seq: 0,
+                at: "2026-01-01T00:00:00Z".to_owned(),
+                job: new_job_id(),
+                state: JobState::Error,
+                attempt: 1,
+                inputs: vec![InputRecord {
+                    name: "big.pdf".to_owned(),
+                    size: probe.size,
+                    mtime_ns: probe.mtime_ns,
+                    sha256: String::new(),
+                }],
+                now: 1_767_225_600,
+                params: BTreeMap::new(),
+                template: BOOKLET.to_owned(),
+                outputs: Vec::new(),
+                exit_code: None,
+                error: None,
+                issues: None,
+                duration_ms: None,
+                actions: Vec::new(),
+                actions_planned: Some(1),
+                action_files: Vec::new(),
+                action_base: None,
+                action_names: Vec::new(),
+                actions_wait: true,
+                params_cut: Vec::new(),
+            })
+            .expect("append");
+    }
+    let job = Journal::load(&site.state(), "a").expect("load").0[0]
+        .job
+        .clone();
+    let handle = run(config);
+    let copied = copies.join("big.pdf");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !copied.exists() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(50));
+    }
+    handle.stop();
+    assert_eq!(fs::read(&copied).expect("copy"), b"too large");
+    assert!(site.dir("a", "error").join("big.pdf").exists());
+    assert!(!input.exists());
+    // The copy belongs to the recovered job and names the moved input.
+    let (entries, _) = Journal::load(&site.state(), "a").expect("load");
+    let last = entries.iter().rev().find(|e| e.job == job).expect("job");
+    assert!(!last.actions_wait);
+    assert_eq!(last.action_files.len(), 1, "{last:?}");
+    assert!(entries.iter().all(|e| e.job == job), "no new job");
+}
+
 /// Reads one HTTP request; answers 200.
 fn answer_one(listener: &std::net::TcpListener) -> String {
     use std::io::{BufRead as _, BufReader, Read as _};

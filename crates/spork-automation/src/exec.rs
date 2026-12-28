@@ -648,6 +648,9 @@ pub fn commit(
     // The folder the results go to, decided once and kept in the note. Files of one result can
     // name each other (a JDF names its PDF), so they are never numbered one by one: when a name
     // of a result with several files is taken, the whole result goes to a folder of the job.
+    // Actions of other jobs may put files into this folder at the same time: the choice of the
+    // folder for the whole result and every file placed in it happen under one lock.
+    let _placing = placing();
     let prefix = match done.get(SET_KEY) {
         Some(prefix) => PathBuf::from(prefix),
         None => {
@@ -695,8 +698,6 @@ pub fn commit(
                     ));
                 }
             }
-            // Actions of other jobs may put files into this folder at the same time.
-            let _placing = placing();
             let target = free_path(&wanted);
             let shown = target.strip_prefix(output_dir).unwrap_or(&target);
             done.insert(key.clone(), slashed(shown));
