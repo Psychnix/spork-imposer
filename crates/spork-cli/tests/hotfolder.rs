@@ -760,7 +760,10 @@ fn a_restored_job_waits_for_a_changing_sidecar() {
         return;
     };
     let site = Site::new();
-    let config = site.config("", &[Folder::new("a")]);
+    let mut folder = Folder::new("a");
+    // Half a second of quiet: a slow runner may pause between two writes.
+    folder.checks = 5;
+    let config = site.config("", &[folder]);
     let input = site.dir("a", "in");
     drop_file(&source, &input, "x.pdf");
     let sidecar = input.join("x.spork.json");
