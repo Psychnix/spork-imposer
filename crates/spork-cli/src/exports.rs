@@ -55,6 +55,8 @@ pub struct ExportRun<'a> {
     pub pdfs: &'a [WrittenPdf],
     /// The analysis of each source (`prepared.metas()`).
     pub sources: &'a BTreeMap<SourceId, SourceMeta>,
+    /// `--source-dir`: where the sources lie after the run; tickets name them there.
+    pub source_dir: Option<&'a Path>,
 }
 
 /// What an export function gives back.
@@ -578,6 +580,17 @@ fn located_job(run: &ExportRun<'_>, base: Option<&Path>) -> Job {
             .get(&source.id)
             .map_or_else(|| PathBuf::from(&source.path_abs), |a| a.path.clone());
         let path = std::path::absolute(&read).unwrap_or(read);
+        if let Some(dir) = run.source_dir {
+            // Moved by the service after the run: named where they will be, by absolute path,
+            // since the ticket moves as well.
+            let dir = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf());
+            let moved = path
+                .file_name()
+                .map_or_else(|| path.clone(), |name| dir.join(name));
+            source.path_abs = moved.display().to_string();
+            source.path_rel = None;
+            continue;
+        }
         source.path_abs = path.display().to_string();
         source.path_rel = base
             .as_deref()

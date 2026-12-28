@@ -51,3 +51,18 @@ hotfolder-finding-e-hf-sidecar-invalid =
         [version] Die Version { $detail } der Sidecar-Datei wird nicht unterstützt.
        *[json] Die Sidecar-Datei ist ungültig: { $detail }
     }
+hotfolder-finding-e-hf-sidecar-conflict = Zwei verschiedene Sidecar-Dateien in einer Dateigruppe: „{ $first }“ und „{ $second }“.
+hotfolder-finding-e-hf-owned = Diese Konfiguration wird schon verarbeitet: { $owner }
+hotfolder-finding-e-hf-too-large = Eine Eingabedatei ist größer als erlaubt.
+hotfolder-finding-e-hf-unstable = Eine Eingabedatei wurde nicht rechtzeitig fertig geschrieben.
+hotfolder-finding-e-hf-data-missing = Die Datenquelle zu einer Eingabedatei fehlt.
+hotfolder-finding-e-hf-data-conflict = Die Eingabedateien eines Stapels nennen verschiedene Datenquellen.
+hotfolder-finding-e-hf-check = Die Prüfung meldet Fehler; Einzelheiten stehen im Protokoll.
+hotfolder-finding-e-hf-input = Eine Eingabedatei ist nicht verwendbar.
+hotfolder-finding-e-hf-encrypted = Eine Eingabedatei ist verschlüsselt, und kein Passwort passt.
+hotfolder-finding-e-hf-io = Lesen oder Schreiben ist gescheitert.
+hotfolder-finding-e-hf-internal = Die Verarbeitung ist abgebrochen; Einzelheiten stehen im Protokoll.
+hotfolder-finding-e-hf-timeout = Der Auftrag hat das Zeitlimit überschritten.
+hotfolder-finding-e-hf-memory = Der Auftrag hat das Speicherlimit überschritten.
+hotfolder-finding-e-hf-input-changed = Eine Eingabedatei fehlt oder wurde verändert.
+hotfolder-finding-e-hf-cancelled = Der Auftrag wurde abgebrochen.

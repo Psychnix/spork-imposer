@@ -21,7 +21,7 @@
 Bei mehreren Ursachen gilt die höchste Nummer unter 4 vor 4 nur, wenn kein interner Fehler auftrat.
 
 ## 3 Befehle
-### `spork impose <job.spork | --template T> [inputs…] [-o OUT] [--set k=v …] [--profile P] [--data FILE] [--sheet N] [--pages <datei>=<bereich> …] [--dry-run] [--json]`
+### `spork impose <job.spork | --template T> [inputs…] [-o OUT] [--set k=v …] [--profile P] [--data FILE] [--sheet N] [--pages <datei>=<bereich> …] [--source-dir DIR] [--dry-run] [--json]`
 1. Auftrag laden (`load_job`, Migration) **oder** Vorlage `T` (ID oder Pfad zu `*.spork-template`) instanziieren (Abschnitt 5).
 2. Eingaben: Mit Auftrag ersetzen die Positionsargumente die Quellen der Reihe nach (Anzahl muss passen, sonst Code 2); ohne sie gelten die Pfade im Auftrag (relativ zur Auftragsdatei). Mit Vorlage verteilt deren `input_mapping` die Eingaben auf die Teile.
 3. Jede Quelle analysieren (`analyze_with`), `SourceDoc` aktualisieren (SHA-256, Seitenzahl). Verschlüsselt ohne Passwort → `E_SOURCE_ENCRYPTED`, Code 2. Passwörter nur über `--password-file <datei>` (Zeilen `<dateiname><TAB><passwort>`, der Dateiname oder der volle Pfad der Quelle), nie als Argument; `--password-file -` liest die Zeilen von der Standardeingabe, so gibt die Session Passwörter weiter, ohne eine Datei zu schreiben (ein Passwort kann dann keinen Zeilenumbruch enthalten).
@@ -33,6 +33,8 @@ Bei mehreren Ursachen gilt die höchste Nummer unter 4 vor 4 nur, wenn kein inte
 9. `--sheet N` (1-basiert, Nummer des Bogens im Auftrag: die Layouts nacheinander, unabhängig von `sheet_order`, das nur die Reihenfolge in den Dateien ändert) schreibt nur den Bogen `N` als eine eigene PDF (Vorderseite, dann Rückseite, auch wenn der Auftrag die Ausgabe nach Seiten teilt oder die Rückseiten zuerst ordnet) und lässt die Auftragsexporte weg; die Seiten des Bogens (Drehung, Passer) sind dieselben wie bei der vollen Ausgabe. Mit variablen Daten ist der Schalter nicht erlaubt, und ein Bogen jenseits der Anzahl ist ein Eingabefehler (Code 2). Die Sitzung nutzt ihn für die Bogenvorschau (`preview_sheet`, Session-RPC 8.2).
 
 **`--pages <datei>=<bereich>`** (wiederholbar, nur mit `--template`) wählt die Seiten einer Eingabedatei mit einem Bereichsausdruck (`1-8, 13`, wie im Modell) in der geschriebenen Reihenfolge, bevor `input_mapping` sie auf die Teile verteilt. Die Datei heißt wie übergeben oder mit ihrem Dateinamen. Unbekannte Datei, doppelte Angabe, falscher oder leerer Bereich → Code 2.
+
+**`--source-dir DIR`** nennt den Ordner, in dem die Eingabedateien nach dem Lauf liegen, für einen Dienst, der sie danach verschiebt (Hotfolder: `done.dir`, oder `input_dir` bei `done = "delete"`). Exportierte Auftragstickets (JDF, XJDF) nennen dann jede Quelle mit ihrem Dateinamen in `DIR` als absoluten Pfad und ohne relativen Pfad, weil das Ticket mit den Ausgaben ebenfalls verschoben wird.
 
 **`--dry-run`** führt die Schritte bis zur Ausgabeplanung aus (Prüfung, Dateinamen einschließlich der Exporte aus `job.exports` und der Regel für vorhandene Dateien), schreibt keine Datei, legt keinen Ordner an und komponiert nicht. Die JSON-Antwort hat die Form des echten Laufs, `files` ohne `sha256` (Exporte ohne `pages`); ohne `--json` stehen die Pfade zeilenweise auf stdout. Meldungen, die erst beim Komponieren entstehen (PDF/X, einzelne Bögen bei variablen Daten), fehlen.
 
@@ -82,7 +84,7 @@ Befehlsspezifische Felder kommen dazu (`info`: `sources`, `suggest`: `suggestion
 ## 5 Vorlagen und Parameter
 - **Instanziieren:** `spork_library::instantiate(template, values, inputs, ids) -> Result<Job, TemplateError>`: Auftrag der Vorlage kopieren, IDs mit `SeededIdGen` neu vergeben, Parameter setzen (Vorrang: `--set` > Sidecar > Dateinamen-Variablen > Standard), Eingaben nach `input_mapping` auf Teile verteilen (Dateimuster, Seitenbereich, Seitenformat; ohne Regel in den ersten Teil).
 - **Parameter setzen:** Jeder Parameter schreibt seinen Wert in alle `bindings` (JSON-Pointer am Ziel, wie `Command::SetProperty`). Werte nach `ParamKind`: `Length` über `Length::parse` (`3mm`, `0.125in`, `9pt`), `Number`/`Integer` mit `min`/`max`, `Bool` (`true/false/ja/nein/1/0`), `Choice` aus `choices`, `Asset` als ID, die in der Bibliothek existiert, `Text` frei. Fehler → `TemplateError` mit Parametername, Code 2.
-- **`--set` ohne Vorlage:** `--set <json-pointer>=<json-wert>` am Auftrag (z. B. `/output/split="per_sheet"`); ein Pfad, der nicht existiert, ist Code 2.
+- **`--set` ohne Vorlage:** `--set <json-pointer>=<json-wert>` am Auftrag (z. B. `/output/split="per_sheet"`); ein Pfad, der nicht existiert, ist Code 2. Mit `--template` wirkt ein `--set`, dessen Name mit `/` beginnt, ebenso als JSON-Zeiger auf den instanziierten Auftrag (z. B. `/output/file_name="{job.name}.pdf"`); alle anderen sind Parameter der Vorlage.
 - **Eingebaute Vorlagen** (`resources/library/templates/`): `template.booklet-saddle` (Rückstich, Parameter `finished`, `sheet`, `bleed`, `marks`), `template.book-perfect` (Klebebindung), `template.flat-nup` (Step & Repeat), `template.cut-stack` (Schneiden & Stapeln), `template.flyer-folded` (Falzflyer). Jede mit Golden-Test über `spork impose --template`.
 
 ## 6 Dateinamen

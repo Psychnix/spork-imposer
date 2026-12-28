@@ -116,7 +116,7 @@ Vorrang (8.1, cli.md 5): Sidecar > Dateinamen-Variablen > `params` des Hotfolder
 - **Seitenauswahl** (`pages`): wird als `--set` auf die Seiten der Vorlage gegeben; nur wenn die CLI das kann (Abschnitt 13, Lücke H2).
 
 ### 4.5 Variable Daten
-`data.pattern` nennt die Datenquelle zu einem Eingang, mit den Variablen aus 6.3 (`{name}`). Sie liegt im `input_dir`, wird mit dem Eingang stabil, mit `--data` übergeben und mit dem Eingang nach `done`/`error` verschoben. Fehlt sie, wartet der Eingang bis `max_wait_minutes`, dann `E_HF_DATA_MISSING`. Datensatz-Inhalte erscheinen nie in Journal oder Protokoll (nur Anzahl der Datensätze aus der JSON-Ausgabe).
+`data.pattern` nennt die Datenquelle zu einem Eingang, mit den Variablen aus 6.3 (`{name}`). Sie liegt im `input_dir`, wird mit dem Eingang stabil, mit `--data` übergeben und mit dem Eingang nach `done`/`error` verschoben. Fehlt sie, wartet der Eingang bis `max_wait_minutes`, dann `E_HF_DATA_MISSING`. Ein Auftrag erhält genau eine Datenquelle: Nennen die Eingänge eines Stapels verschiedene, endet er mit `E_HF_DATA_CONFLICT` (Gruppen nach Datenquelle bildet `group`). Datensatz-Inhalte erscheinen nie in Journal oder Protokoll (nur Anzahl der Datensätze aus der JSON-Ausgabe).
 
 ## 5. Zustandsautomat und Journal
 ### 5.1 Zustände eines Auftrags
@@ -141,11 +141,11 @@ Zusätzlich je Eintrag `aktion_fehlgeschlagen: true`, wenn eine Nachaktion schei
 - Komprimieren: beim Start und alle 24 h wird jede Datei ohne Einträge älter als `retention_days` neu geschrieben (temporäre Datei, dann umbenennen); Einträge laufender und wartender Aufträge bleiben immer.
 
 ### 5.3 Ausführung eines Auftrags
-1. **Bereitstellen:** Ordner `<output_dir>/.spork-staging/<job>/` anlegen (derselbe Datenträger wie das Ziel, damit Umbenennen atomar ist).
-2. **Aufruf:** `spork impose --template <T> <eingaben…> -o <staging> --json --now <now> --lang <language> [--profile P] [--data D] [--library-dir …] [--password-file …] [--set <param>=<wert> …] [--set /output/file_name=<muster>]`. Arbeitsordner = `staging`. Umgebung: nur `PATH`, `SYSTEMROOT`/`TEMP`/`TMP` (Windows), `HOME`, `TMPDIR`, `LANG`; keine weiteren Variablen des Dienstes.
+1. **Bereitstellen:** Ordner `<output_dir>/.spork-staging/<job>/` anlegen (derselbe Datenträger wie das Ziel, damit Umbenennen atomar ist) mit dem Unterordner `out/` für die Dateien der CLI; die Dateien der Laufzeit (`result.json`, `commit.json`, `stopped`) liegen daneben, so dass eine Ausgabe gleichen Namens sie nicht ersetzt.
+2. **Aufruf:** `spork impose --template <T> <eingaben…> -o <staging>/out --json --now <now> --lang <language> [--profile P] [--data D] --source-dir <done.dir oder input_dir> [--library-dir …] [--password-file …] [--set <param>=<wert> …] [--set /output/file_name=<muster als JSON-Text>]`; ein `--set`, das mit `/` beginnt, wirkt als JSON-Zeiger auf den instanziierten Auftrag (`cli.md` 5). Arbeitsordner = `<staging>/out`. `--source-dir` lässt Auftragstickets die Quellen dort nennen, wo sie nach dem Lauf liegen (absolut); bei `done = "delete"` ist das ihr Ort im `input_dir`, und die Verweise zeigen danach ins Leere. Ist der Name in `done.dir` belegt, wird der Eingang nummeriert, und das Ticket nennt den Namen ohne Nummer. Umgebung: nur `PATH`, `SYSTEMROOT`/`TEMP`/`TMP` (Windows), `HOME`, `TMPDIR`, `LANG` und die Variable, unter der die CLI den Benutzerordner der Bibliothek findet (`APPDATA` unter Windows, `XDG_DATA_HOME` unter Linux; unter macOS reicht `HOME`), damit der Benutzerordner des Dienstkontos gilt; keine weiteren Variablen des Dienstes.
 3. **Grenzen:** Zeitlimit `timeout_minutes`, Speicherlimit `memory_mb` (Windows: Job-Objekt mit `JOB_OBJECT_LIMIT_PROCESS_MEMORY`; Linux: `setrlimit(RLIMIT_AS)`; macOS: Wächter, der alle 500 ms den Speicher des Kindes liest und es beim Überschreiten beendet). Überschritten: Prozess beenden, `E_HF_TIMEOUT` bzw. `E_HF_MEMORY`.
 4. **Ergebnis:** stdout ist genau ein JSON-Objekt (cli.md 4); es wird als `result.json` in `staging` gelegt.
-5. **Übernehmen** bei Exit 0: jede Datei aus `result.json.files` aus `staging` nach `output_dir` (bzw. `output_subdir`) umbenennen. Existiert das Ziel: nach `on_conflict` des Auftrags (`overwrite`, `number`; `ask` gilt im Hotfolder als `number`). Dann Journal `fertig` mit `outputs`, dann Eingänge nach `done.dir` verschieben (bzw. löschen), Sidecar und Datenquelle mit. Erst danach Nachaktionen. `staging` löschen.
+5. **Übernehmen** bei Exit 0: jede Datei aus `result.json.files` aus `<staging>/out` nach `output_dir` (bzw. `output_subdir`) umbenennen. Existiert das Ziel: eine einzelne Datei wird nummeriert (`name-2.pdf`); der Dienst kennt `on_conflict` des Auftrags nicht, und `ask` gilt im Hotfolder ohnehin als `number`. Hat das Ergebnis mehrere Dateien (etwa PDF und JDF, die einander nennen), werden sie nie einzeln umbenannt: Ist einer ihrer Namen belegt, kommt das ganze Ergebnis mit unveränderten Namen in den Unterordner `<Auftrags-ID>/` (ganze ID, weil ihre ersten Zeichen nur eine Zeit sind; ist auch dort ein Name belegt, `<Auftrags-ID>-2/` usw.). Führt `output_subdir` über einen vorhandenen Link oder eine Verbindung aus `output_dir` hinaus, endet der Auftrag vor dem Lauf mit `E_HF_SIDECAR_INVALID`. Dann Journal `fertig` mit `outputs`, dann Eingänge nach `done.dir` verschieben (bzw. löschen), Sidecar und Datenquelle mit. Erst danach Nachaktionen. `staging` löschen.
 6. **Fehlerpfad** bei Exit ≠ 0 ohne weitere Versuche: Eingänge (mit Sidecar und Datenquelle) nach `error_dir`, daneben `<name>.error.txt` (Fehlerprotokoll, Abschnitt 10.2) und `<name>.error.json` (JSON der CLI, falls vorhanden), Journal `Fehler`, dann `on_error`. `staging` löschen.
 
 ### 5.4 Wiederholen
@@ -155,19 +155,22 @@ Zusätzlich je Eintrag `aktion_fehlgeschlagen: true`, wenn eine Nachaktion schei
 | Exit 2 (Eingabe) | kein neuer Versuch: `E_HF_INPUT` (verschlüsselt ohne Passwort: `E_HF_ENCRYPTED`) |
 | Exit 3 (IO) | bis zu drei Versuche, 30 s und 120 s Abstand; danach `E_HF_IO` |
 | Exit 4, Absturz, Zeit, Speicher | ein weiterer Versuch; danach `E_HF_INTERNAL`, `E_HF_TIMEOUT` bzw. `E_HF_MEMORY` |
-| Eingang verschwunden oder geändert (SHA-256 anders als im Journal) | `E_HF_INPUT_CHANGED`, kein neuer Versuch |
-Jeder Versuch ist eine neue Journalzeile `läuft` mit `attempt + 1`.
+| Eingang verschwunden oder geändert (SHA-256 anders als im Journal) | `E_HF_INPUT_CHANGED`, kein neuer Versuch; eine Datei, die am selben Pfad ersetzt wurde, bleibt mit Sidecar und Datenquelle im `input_dir` und wird ein neuer Auftrag (das gilt für jeden Fehlschlag: verschoben wird nur, was noch die SHA-256 des Auftrags hat) |
+| Datenquelle seit dem Erstellen oder Freigeben des Auftrags geändert (SHA-256 anders) | kein Versuch: der Auftrag wartet, bis die Datenquelle wieder stabil ist, und startet dann mit ihrem neuen Inhalt; die Zahl der Versuche bleibt |
+Jeder Versuch ist eine neue Journalzeile `läuft` mit `attempt + 1`. Vor einem neuen Versuch steht eine Zeile `wartend` mit der Nummer des gescheiterten Versuchs, damit ein Wiederanlauf ihn nicht als unterbrochen zählt. Scheitert nur das Übernehmen der Ausgaben (5.3.5), wird es allein wiederholt (wie Exit 3), ohne die CLI erneut aufzurufen.
 
 ### 5.5 Wiederanlauf
 Beim Start, je Auftrag nach seinem letzten Journalzustand:
 | Zustand | Vorgehen |
 |---|---|
-| wartend | wieder in die Warteschlange, alte Reihenfolge |
-| läuft, `staging/result.json` mit Exit 0 vorhanden | ab Schritt 5.3.5 fortsetzen (Ausgaben übernehmen) |
-| läuft, sonst | `staging` leeren, neuer Versuch (zählt nach 5.4). Weil `--now` aus dem Journal kommt, entstehen dieselben Bytes |
-| fertig, Eingang liegt noch im `input_dir` (gleiche SHA-256) | nur noch verschieben bzw. löschen; Nachaktionen, die im Journal nicht als erledigt stehen, ausführen |
+| wartend | wieder in die Warteschlange, alte Reihenfolge, sobald Sidecar und Datenquelle wieder stabil sind (sie können sich geändert haben, während der Dienst stand); dasselbe gilt für „läuft, sonst“ |
+| läuft, `staging/result.json` mit Exit 0 vorhanden | ab Schritt 5.3.5 fortsetzen (Ausgaben übernehmen), in den Unterordner, für den der Versuch lief (`staging/subdir`, beim Bereitstellen geschrieben), auch wenn Sidecar oder Datenquelle inzwischen fehlen |
+| läuft, sonst | `staging` leeren, neuer Versuch. Weil `--now` aus dem Journal kommt, entstehen dieselben Bytes. Ein Beenden des Dienstes ist kein Fehlversuch (die Laufzeit hinterlässt `staging/stopped`); bleibt ein Auftrag ohne diese Marke dreimal hintereinander in „läuft“ stehen, endet er mit `E_HF_INTERNAL` |
+| fertig, Eingang liegt noch im `input_dir` (gleiche SHA-256 und Änderungszeit; nur der jüngste Auftrag je Name zählt) | nur noch verschieben bzw. löschen; Nachaktionen, die im Journal nicht als erledigt stehen, ausführen |
 | fertig, Eingang neu (andere SHA-256) | neuer Auftrag |
-| Fehler | nichts |
+| Fehler, Eingang liegt noch im `input_dir` (gleiche Prüfung wie bei „fertig“) | nur noch in den `error_dir` verschieben, kein neuer Lauf; die Fehlerdateien werden nicht neu geschrieben |
+| fertig oder Fehler, Eingang schon verschoben, Sidecar oder Datenquelle noch im `input_dir` | Sidecar und Datenquelle nachziehen (in `done.dir` bzw. `error_dir`, oder löschen), wenn sie nicht jünger als der Auftrag sind (Änderungszeit nicht nach `now` des Journals) und kein anderer Auftrag oder Kandidat sie braucht; ein jüngeres Sidecar gehört zu einer Datei, die noch kommt |
+| Fehler, sonst | nichts |
 Laufende Aufträge beim Beenden des Dienstes werden abgebrochen (Kindprozess beendet) und sind beim nächsten Start „läuft“ – also neu versucht.
 
 ## 6. Warteschlange und Ausgabe
@@ -204,7 +207,7 @@ Alle 24 h und beim Start löscht die Laufzeit in `done.dir`, `error_dir` und `<s
 
 ## 9. Betrieb
 ### 9.1 Ein Besitzer
-Die Laufzeit hält `<state_dir>/owner.lock` mit `File::try_lock` (exklusiv) für ihre ganze Laufzeit und schreibt hinein: Programm, PID, Rechner, Startzeit (keine Umgebungsdaten). Ist die Sperre vergeben, startet sie nicht (`E_HF_OWNED`, mit dem Inhalt der Datei). Die App liest die Datei, um den Besitzer zu zeigen.
+Die Laufzeit hält `<state_dir>/owner.lock` mit `File::try_lock` (exklusiv) für ihre ganze Laufzeit und schreibt hinein: Programm, PID, Rechner, Startzeit (keine Umgebungsdaten). Ist die Sperre vergeben, startet sie nicht (`E_HF_OWNED`, mit dem Inhalt der Datei). Weil eine Sperre unter Windows auch das Lesen der Datei verhindert, steht derselbe Inhalt zusätzlich in `<state_dir>/owner.json`; die App liest diese Datei, um den Besitzer zu zeigen.
 
 ### 9.2 Betriebsarten
 | Art | Start | IPC-Adresse |
@@ -292,10 +295,10 @@ Tabellen mit Pfeiltasten, `Enter` = Details, `Entf` in der Warteschlange = abbre
 H1 und H2 ändern nur `spork-cli`; Engine und Modell bleiben unverändert.
 
 ## 14. Abnahmetests (M12)
-Integrationstests in `crates/spork-automation/tests/` mit echten Ordnern im Temp-Verzeichnis und der gebauten CLI (Fixtures aus `cargo xtask gen-fixtures`); Zeitabstände in Tests verkürzt (`interval_seconds = 0.1`).
+Integrationstests in `crates/spork-cli/tests/hotfolder.rs` (dort steht das gebaute Programm als `CARGO_BIN_EXE_spork` bereit) mit echten Ordnern im Temp-Verzeichnis und der gebauten CLI (Fixtures aus `cargo xtask gen-fixtures`); Zeitabstände in Tests verkürzt (`interval_seconds = 0.1`).
 1. **Stabilität:** Datei wird in zehn Stücken über 2 s geschrieben → genau ein Auftrag, erst nach dem letzten Stück; Datei mit `.part`, dann umbenannt → ein Auftrag.
 2. **Einzeln:** `a5-bleed3.pdf` mit `template.booklet-saddle` → PDF in `output_dir`, Eingang in `done`, Journal erkannt→wartend→läuft→fertig, Protokoll vorhanden.
-3. **Gleichwertigkeit:** Ausgabe des Hotfolders bytegleich mit `spork impose` gleicher Eingabe, gleicher Vorlage und gleichem `--now`.
+3. **Gleichwertigkeit:** Ausgabe des Hotfolders bytegleich mit `spork impose` gleicher Eingabe, gleicher Vorlage und gleichem `--now`. Bis Engine-Backlog E19 erledigt ist, auf denselben Pfaden (die Kennungen der PDF hängen noch von den Pfaden ab).
 4. **Dateigruppe:** `x_cover.pdf` und `x_inhalt.pdf` mit `group` → ein Auftrag mit beiden Teilen; `y_cover.pdf` allein wartet bis `quiet_seconds`.
 5. **Parameter-Vorrang:** gleicher Parameter in Hotfolder, Dateiname und Sidecar → Wert der Sidecar; ohne Sidecar der aus dem Dateinamen.
 6. **Fehlerpfad:** verschlüsselte PDF ohne Passwort → `error_dir` mit `.error.txt`, Journal `Fehler` mit `E_HF_ENCRYPTED`, `on_error`-Aktion `copy` ausgeführt.
