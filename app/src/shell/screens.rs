@@ -65,7 +65,12 @@ pub fn on_screens(rect: [f32; 4], ppp: f32) -> [f32; 4] {
         return rect;
     };
     let fitted = fit(physical, nearest, primary);
-    if fitted == physical {
+    // Unchanged (to within a hundredth of a pixel): keep the saved points exactly.
+    if fitted
+        .iter()
+        .zip(physical)
+        .all(|(a, b)| (a - b).abs() < 0.01)
+    {
         rect
     } else {
         fitted.map(|v| v / ppp)
