@@ -1931,7 +1931,8 @@ impl Runtime {
                     let mut entry = entry.clone();
                     if entry.actions_wait && left.is_empty() {
                         // The inputs got there before the restart: those the journal knows,
-                        // and the others under their own names.
+                        // and the others under their own names. The actions wait no longer.
+                        entry.actions_wait = false;
                         for input in &entry.inputs {
                             let path = folder.error_dir.join(&input.name);
                             let known = entry
@@ -1941,6 +1942,9 @@ impl Runtime {
                             if !known && path.exists() {
                                 entry.action_files.push(path.to_string_lossy().into_owned());
                             }
+                        }
+                        if let Err(e) = folder.journal.append(entry.clone()) {
+                            folder.note("journal", &e);
                         }
                     }
                     if !left.is_empty() || !extras.is_empty() {

@@ -695,6 +695,8 @@ pub fn commit(
                     ));
                 }
             }
+            // Actions of other jobs may put files into this folder at the same time.
+            let _placing = placing();
             let target = free_path(&wanted);
             let shown = target.strip_prefix(output_dir).unwrap_or(&target);
             done.insert(key.clone(), slashed(shown));
@@ -949,6 +951,7 @@ pub fn write_error_files(
     text: &str,
 ) -> io::Result<()> {
     let json = report.json();
+    let _placing = placing();
     let txt = free_path(&error_dir.join(format!("{name}.error.txt")));
     fs::write(txt, text)?;
     if let Some(json) = &json {
