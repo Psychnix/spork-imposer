@@ -1530,6 +1530,87 @@ fn old_files_go_and_foreign_files_stay() {
     assert!(left.contains(&"y.pdf".to_owned()), "{left:?}");
 }
 
+/// Spec 8: two hotfolders share an error folder. The sweep of one keeps an old file that the
+/// unfinished actions of the other still work on, even when its name counts as its own too.
+#[test]
+fn a_shared_error_folder_keeps_files_of_unfinished_actions() {
+    let site = Site::new();
+    let copies = site.dir("b", "copies");
+    let extra = format!(
+        "on_error = [ {{ copy = {{ to = '{}' }} }} ]",
+        copies.display()
+    );
+    let mut config = site.config(
+        "retention_days = 30",
+        &[
+            Folder::new("a"),
+            Folder {
+                extra: &extra,
+                ..Folder::new("b")
+            },
+        ],
+    );
+    let shared = config.hotfolders[0].error_dir.clone();
+    config.hotfolders[1].error_dir.clone_from(&shared);
+    let pending = shared.join("x-2.pdf");
+    fs::write(&pending, b"of b").expect("write");
+    fs::File::options()
+        .write(true)
+        .open(&pending)
+        .expect("open")
+        .set_modified(std::time::SystemTime::now() - Duration::from_secs(31 * 86_400))
+        .expect("time");
+    for (hotfolder, state, planned, files) in [
+        ("a", JobState::Done, None, Vec::new()),
+        (
+            "b",
+            JobState::Error,
+            Some(1),
+            vec![pending.to_string_lossy().into_owned()],
+        ),
+    ] {
+        let mut journal = Journal::open(&site.state(), hotfolder).expect("journal");
+        journal
+            .append(Entry {
+                seq: 0,
+                at: "2020-01-01T00:00:00Z".to_owned(),
+                job: new_job_id(),
+                state,
+                attempt: 1,
+                inputs: vec![InputRecord {
+                    name: "x.pdf".to_owned(),
+                    size: 4,
+                    mtime_ns: 0,
+                    sha256: String::new(),
+                }],
+                now: 1_577_836_800,
+                params: BTreeMap::new(),
+                template: BOOKLET.to_owned(),
+                outputs: Vec::new(),
+                exit_code: None,
+                error: None,
+                issues: None,
+                duration_ms: None,
+                actions: Vec::new(),
+                actions_planned: planned,
+                action_files: files,
+                action_base: None,
+                action_names: Vec::new(),
+                actions_wait: false,
+            })
+            .expect("append");
+    }
+    let handle = run(config);
+    let copied = copies.join("x-2.pdf");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !copied.exists() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(50));
+    }
+    handle.stop();
+    assert!(pending.exists(), "the sweep of a kept the file of b");
+    assert_eq!(fs::read(&copied).expect("copy"), b"of b");
+}
+
 /// Reads one HTTP request; answers 200.
 fn answer_one(listener: &std::net::TcpListener) -> String {
     use std::io::{BufRead as _, BufReader, Read as _};

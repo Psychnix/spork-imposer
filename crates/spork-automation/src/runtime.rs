@@ -500,10 +500,43 @@ fn lossy(paths: &[PathBuf]) -> Vec<String> {
         .collect()
 }
 
-/// Deletes the old files of a hotfolder in its done and error folders and its logs (spec 8).
-/// Problems go to the service log only. `false` if an old file of the hotfolder is left: the
-/// journal must then not be compacted, or the file would no longer count as its own.
-fn sweep(state_dir: &Path, config: &HotfolderConfig, retention_days: u32, now_unix: i64) -> bool {
+/// The files that unfinished actions of any of `configs` still work on: their `action_files`,
+/// and for error actions the inputs in the error folder. Hotfolders may share a done or error
+/// folder, so one sweep keeps the files of all of them (spec 8).
+fn pending_files<'a>(
+    state_dir: &Path,
+    configs: impl IntoIterator<Item = &'a HotfolderConfig>,
+) -> BTreeSet<PathBuf> {
+    let mut keep = BTreeSet::new();
+    for config in configs {
+        let Ok((entries, _)) = Journal::load(state_dir, &config.name) else {
+            continue;
+        };
+        let error_dir = absolute(&config.error_dir);
+        for entry in last_states(&entries)
+            .iter()
+            .filter(|e| actions_unfinished(e))
+        {
+            keep.extend(entry.action_files.iter().map(PathBuf::from));
+            if entry.state == JobState::Error {
+                keep.extend(entry.inputs.iter().map(|i| error_dir.join(&i.name)));
+            }
+        }
+    }
+    keep
+}
+
+/// Deletes the old files of a hotfolder in its done and error folders and its logs (spec 8),
+/// except those in `keep` (see [`pending_files`]). Problems go to the service log only.
+/// `false` if an old file of the hotfolder is left: the journal must then not be compacted, or
+/// the file would no longer count as its own.
+fn sweep(
+    state_dir: &Path,
+    config: &HotfolderConfig,
+    retention_days: u32,
+    now_unix: i64,
+    keep: &BTreeSet<PathBuf>,
+) -> bool {
     let Some(limit) = retention::limit(retention_days, now_unix) else {
         return true;
     };
@@ -536,30 +569,18 @@ fn sweep(state_dir: &Path, config: &HotfolderConfig, retention_days: u32, now_un
         }
     }
     let lasting = retention::Owned::new(lasting);
-    // Files that actions still to run work on stay (spec 8).
-    let error_dir = absolute(&config.error_dir);
-    let mut keep = BTreeSet::new();
-    for entry in last_states(&entries)
-        .iter()
-        .filter(|e| actions_unfinished(e))
-    {
-        keep.extend(entry.action_files.iter().map(PathBuf::from));
-        if entry.state == JobState::Error {
-            keep.extend(entry.inputs.iter().map(|i| error_dir.join(&i.name)));
-        }
-    }
-    let mut folders = vec![error_dir];
+    let mut folders = vec![absolute(&config.error_dir)];
     if let Done::Dir(dir) = &config.done {
         folders.push(absolute(dir));
     }
     let mut clean = true;
     for folder in folders.iter().filter(|f| f.is_dir()) {
-        if let Err(e) = retention::sweep_folder(folder, &owned, &keep, limit) {
+        if let Err(e) = retention::sweep_folder(folder, &owned, keep, limit) {
             tracing::warn!(hotfolder = %config.name, "retention: {}: {e}", folder.display());
         }
         // Every own file that is left, old or younger than its job (an input that reached the
         // folder late), must keep an owner in the journal.
-        match retention::expired(folder, &owned, &keep, i64::MAX) {
+        match retention::expired(folder, &owned, keep, i64::MAX) {
             Ok(left) => {
                 let orphans = left
                     .iter()
@@ -710,11 +731,12 @@ pub fn start(config: Config, options: RuntimeOptions) -> Result<RuntimeHandle, F
         .collect();
     let mut folders = BTreeMap::new();
     let mut histories = BTreeMap::new();
+    let pending = pending_files(&state_dir, &hotfolders);
     for config in hotfolders.into_iter().filter(|h| h.enabled) {
         let name = config.name.clone();
         // Before compacting: the journal names the files that may go.
         let now = options.clock.now_unix();
-        let clean = sweep(&state_dir, &config, service.retention_days, now);
+        let clean = sweep(&state_dir, &config, service.retention_days, now, &pending);
         let journal = Journal::open(&state_dir, &name)
             .and_then(|j| {
                 if clean {
@@ -1887,8 +1909,12 @@ impl Runtime {
     fn sweep_all(&mut self) {
         let now = self.options.clock.now_unix();
         let days = self.service.retention_days;
+        let pending = pending_files(
+            &self.service.state_dir,
+            self.folders.values().map(|f| &f.config),
+        );
         for folder in self.folders.values_mut() {
-            if sweep(&self.service.state_dir, &folder.config, days, now)
+            if sweep(&self.service.state_dir, &folder.config, days, now, &pending)
                 && let Err(e) = folder.journal.compact_open(days, now)
             {
                 folder.note("journal", &e);
