@@ -359,10 +359,15 @@ fn details(
         .filter_map(|p| scan::data_source_name(&file_name(p), config))
         .collect();
     if sources.len() > 1 {
-        return Err(Finding::new(codes::DATA_CONFLICT).arg(
-            "sources",
-            sources.into_iter().collect::<Vec<_>>().join(", "),
-        ));
+        let names: Vec<&str> = sources.iter().map(String::as_str).collect();
+        return Err(Finding::new(codes::DATA_CONFLICT).arg("sources", names.join(", ")));
+    }
+    // A data source that the configuration asks for and that is gone is not "no data": the
+    // run would make output without the records (also after a restart).
+    if let Some(name) = sources.first()
+        && data.is_none()
+    {
+        return Err(Finding::new(codes::DATA_MISSING).arg("source", name.clone()));
     }
     Ok(Details {
         extras,
@@ -1131,17 +1136,14 @@ impl Runtime {
         // M12c: run `post_actions` here.
     }
 
-    /// The sidecar and data sources of a job that no other job and no pending candidate needs.
+    /// The sidecar and data sources of a job that no other job and no other candidate in the
+    /// input folder needs.
     fn own_extras(&self, job: &Job) -> Vec<PathBuf> {
-        let mut needed: BTreeSet<PathBuf> = BTreeSet::new();
-        if let Some(folder) = self.folders.get(&job.hotfolder) {
-            for path in folder.pending.keys() {
-                needed.insert(sidecar_path(path));
-                if let Some(source) = scan::data_source_name(&file_name(path), &folder.config) {
-                    needed.insert(folder.input_dir.join(source));
-                }
-            }
-        }
+        let needed = self
+            .folders
+            .get(&job.hotfolder)
+            .map(|folder| needed_by_others(folder, &job.paths))
+            .unwrap_or_default();
         job.extras
             .iter()
             .filter(|path| {
@@ -1356,6 +1358,24 @@ fn prepare(output_dir: &Path, staging: &Path) -> io::Result<()> {
     fs::create_dir_all(staging)
 }
 
+/// The sidecars and data sources that the candidates in the input folder need, other than
+/// `own`: such a file stays where it is when a job with the same one ends.
+fn needed_by_others(folder: &Folder, own: &[PathBuf]) -> BTreeSet<PathBuf> {
+    let mut needed = BTreeSet::new();
+    let others = scan::list_candidates(&folder.input_dir, &folder.config)
+        .unwrap_or_default()
+        .into_iter()
+        .chain(folder.pending.keys().cloned())
+        .filter(|path| !own.contains(path));
+    for path in others {
+        needed.insert(sidecar_path(&path));
+        if let Some(source) = scan::data_source_name(&file_name(&path), &folder.config) {
+            needed.insert(folder.input_dir.join(source));
+        }
+    }
+    needed
+}
+
 /// Moves or deletes what still lies in the input folder.
 fn retry_leftovers(folder: &mut Folder) {
     let mut left = Vec::new();
@@ -1366,6 +1386,9 @@ fn retry_leftovers(folder: &mut Folder) {
                 && (sha.is_empty() || sha256_file(path).is_ok_and(|now| now == *sha))
         });
         let inputs: Vec<PathBuf> = leftover.inputs.iter().map(|(p, _)| p.clone()).collect();
+        // A replaced input or another job may need the same sidecar or data source.
+        let needed = needed_by_others(folder, &inputs);
+        leftover.extras.retain(|path| !needed.contains(path));
         // Sidecar and data first: what stays behind after a crash is found by the input.
         let done = match &leftover.target {
             Some(dir) => exec::move_inputs(&leftover.extras, dir)

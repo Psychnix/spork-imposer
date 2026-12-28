@@ -611,6 +611,65 @@ fn a_finished_job_is_only_cleared_away() {
     handle.stop();
 }
 
+/// Clearing away a finished job at the start keeps a data source that an unfinished job of
+/// the journal still needs.
+#[test]
+fn a_restart_keeps_the_data_source_of_an_unfinished_job() {
+    let site = Site::new();
+    let mut folder = Folder::new("a");
+    folder.extra = "data = { pattern = 'shared.csv' }";
+    let config = site.config("", &[folder]);
+    let input = site.dir("a", "in");
+    fs::write(input.join("shared.csv"), "name\nA\n").expect("data");
+    let done = input.join("a.pdf");
+    fs::write(&done, b"not even a PDF").expect("write");
+    write_journal(
+        &site,
+        &done,
+        &[
+            (JobState::Waiting, 0),
+            (JobState::Running, 1),
+            (JobState::Done, 1),
+        ],
+    );
+    let waiting = input.join("b.pdf");
+    fs::write(&waiting, b"not a PDF either").expect("write");
+    write_journal(&site, &waiting, &[(JobState::Waiting, 0)]);
+    let handle = run(config);
+    wait_for("the job of b.pdf ended", || {
+        site.jobs("a").iter().any(|e| {
+            e.inputs[0].name == "b.pdf" && matches!(e.state, JobState::Done | JobState::Error)
+        })
+    });
+    handle.stop();
+    let b = site
+        .jobs("a")
+        .into_iter()
+        .find(|e| e.inputs[0].name == "b.pdf")
+        .expect("job of b.pdf");
+    assert_ne!(
+        b.error.map(|e| e.code).as_deref(),
+        Some("E_HF_DATA_MISSING")
+    );
+    assert!(names(&site.dir("a", "done")).contains("a.pdf"));
+}
+
+/// A job of the journal whose data source is gone does not run without its records.
+#[test]
+fn a_restored_job_without_its_data_source_fails() {
+    let site = Site::new();
+    let mut folder = Folder::new("a");
+    folder.extra = "data = { pattern = '{name}.csv' }";
+    let config = site.config("", &[folder]);
+    let input = site.dir("a", "in").join("b.pdf");
+    fs::write(&input, b"not even a PDF").expect("write");
+    write_journal(&site, &input, &[(JobState::Waiting, 0)]);
+    let handle = run(config);
+    let jobs = site.wait_states("a", JobState::Error, 1);
+    handle.stop();
+    assert_eq!(jobs[0].error.as_ref().unwrap().code, "E_HF_DATA_MISSING");
+}
+
 /// Spec 14.8: stops at random times lose nothing and make nothing twice.
 #[test]
 fn stops_at_random_times_never_run_a_job_twice() {
