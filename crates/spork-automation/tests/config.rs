@@ -52,6 +52,13 @@ impl Environment for Fake {
         let param = |name: &str, kind| TemplateParam {
             name: name.to_owned(),
             kind,
+            min: None,
+            max: None,
+        };
+        let limited = |name: &str, kind, min, max| TemplateParam {
+            min: Some(min),
+            max: Some(max),
+            ..param(name, kind)
         };
         (id == "template.booklet-saddle").then(|| TemplateInfo {
             parameters: vec![
@@ -61,8 +68,9 @@ impl Environment for Fake {
                         values: vec!["SRA3".into(), "SRA4".into()],
                     },
                 ),
-                param("bleed", TemplateParamKind::Length),
-                param("qty", TemplateParamKind::Integer),
+                // 0 mm to 50 mm, in pt.
+                limited("bleed", TemplateParamKind::Length, 0.0, 50.0 * 72.0 / 25.4),
+                limited("qty", TemplateParamKind::Integer, 1.0, 100.0),
                 param("product", TemplateParamKind::Text),
                 param("ratio", TemplateParamKind::Number),
                 param("marks", TemplateParamKind::Bool),
@@ -283,12 +291,19 @@ fn template_and_parameters() {
         "params = { qty = \"1.5\" }",
         "params = { ratio = \"nan\" }",
         "params = { marks = \"maybe\" }",
+        "params = { bleed = \"100mm\" }",
+        "params = { bleed = \"-1mm\" }",
+        "params = { qty = \"0\" }",
+        "params = { qty = \"101\" }",
     ] {
         one(&check(params), codes::TEMPLATE);
     }
     let fine = "params = { sheet = \"SRA4\", bleed = \"0.125in\", qty = \"5\", ratio = \"1.5\", \
                 marks = \"ja\", product = \"x\" }";
     assert_eq!(check(fine), []);
+    // The limits themselves are allowed.
+    assert_eq!(check("params = { bleed = \"50mm\", qty = \"100\" }"), []);
+    assert_eq!(check("params = { bleed = \"0mm\", qty = \"1\" }"), []);
     // Every spelling the templates take for yes and no.
     for yes_no in ["yes", "No", "on", "OFF", "true", "nein", "1"] {
         assert_eq!(

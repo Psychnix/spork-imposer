@@ -9,7 +9,7 @@ use globset::Glob;
 use regex::Regex;
 use spork_geom::Length;
 
-use super::environment::{Environment, TemplateInfo, TemplateParamKind};
+use super::environment::{Environment, TemplateInfo, TemplateParam, TemplateParamKind};
 use super::{Action, Config, Done, HotfolderConfig, Mode};
 use crate::finding::{Finding, Severity, codes};
 use crate::names::{PatternKind, check_pattern};
@@ -184,19 +184,30 @@ fn template_finding(hotfolder: &HotfolderConfig, field: String, problem: &str) -
         .arg("template", &hotfolder.template)
 }
 
-fn value_fits(kind: &TemplateParamKind, value: &str) -> bool {
-    match kind {
+/// Whether a value fits a parameter, read as `spork_library::instantiate` reads it.
+fn value_fits(param: &TemplateParam, value: &str) -> bool {
+    // Lengths are compared in pt with the tolerance the templates use.
+    let within = |x: f64, eps: f64| {
+        param.min.is_none_or(|m| x >= m - eps) && param.max.is_none_or(|m| x <= m + eps)
+    };
+    let raw = value.trim();
+    match &param.kind {
         TemplateParamKind::Text => true,
-        TemplateParamKind::Number => value.trim().parse::<f64>().is_ok_and(f64::is_finite),
-        TemplateParamKind::Integer => value.trim().parse::<i64>().is_ok(),
-        TemplateParamKind::Length => Length::parse(value).is_ok(),
-        TemplateParamKind::Choice { values } => values.iter().any(|v| v == value.trim()),
+        TemplateParamKind::Number => raw
+            .parse::<f64>()
+            .is_ok_and(|x| x.is_finite() && within(x, 0.0)),
+        #[allow(clippy::cast_precision_loss)]
+        TemplateParamKind::Integer => raw.parse::<i64>().is_ok_and(|x| within(x as f64, 0.0)),
+        TemplateParamKind::Length => {
+            Length::parse(value).is_ok_and(|length| within(length.to_pt(), 1e-6))
+        }
+        TemplateParamKind::Choice { values } => values.iter().any(|v| v == raw),
         // The spellings `spork_library::instantiate` takes for a yes/no parameter.
         TemplateParamKind::Bool => [
             "true", "false", "ja", "nein", "1", "0", "yes", "no", "on", "off",
         ]
         .iter()
-        .any(|v| value.trim().eq_ignore_ascii_case(v)),
+        .any(|v| raw.eq_ignore_ascii_case(v)),
     }
 }
 
@@ -217,7 +228,7 @@ fn check_template(
         let field = format!("params.{name}");
         let problem = match template.parameters.iter().find(|p| p.name == *name) {
             None => "unknown",
-            Some(p) if !value_fits(&p.kind, value) => "value",
+            Some(p) if !value_fits(p, value) => "value",
             Some(_) => continue,
         };
         out.push(

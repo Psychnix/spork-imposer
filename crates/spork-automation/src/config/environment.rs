@@ -6,12 +6,17 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 /// The part of a template parameter that the checks use.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct TemplateParam {
     /// Name, as in `params`.
     pub name: String,
     /// Kind of value.
     pub kind: TemplateParamKind,
+    /// Smallest allowed value of a number, whole number or length (lengths in pt), as the
+    /// template's `min`.
+    pub min: Option<f64>,
+    /// Largest allowed value, as `min`.
+    pub max: Option<f64>,
 }
 
 /// Kind of a template parameter (mirrors the kinds of the model).
@@ -35,7 +40,7 @@ pub enum TemplateParamKind {
 }
 
 /// What the checks use of a template.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct TemplateInfo {
     /// Parameters of the template.
     pub parameters: Vec<TemplateParam>,
