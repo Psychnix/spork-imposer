@@ -85,6 +85,9 @@ pub struct JobSpec {
     pub attempt: u32,
     /// Folder below the output folder.
     pub output_subdir: Option<String>,
+    /// Folder where the inputs lie after the job: `done.dir`, or `input_dir` when they are
+    /// deleted. Job tickets name the sources there (`--source-dir`).
+    pub source_dir: Option<PathBuf>,
 }
 
 /// The limits of one attempt.
@@ -150,6 +153,9 @@ pub fn command(
     }
     if let Some(data) = &spec.data {
         command.arg("--data").arg(data);
+    }
+    if let Some(dir) = &spec.source_dir {
+        command.arg("--source-dir").arg(dir);
     }
     for dir in &service.library_dirs {
         command.arg("--library-dir").arg(dir);

@@ -737,6 +737,52 @@ fn impose_with_job_exports() {
     );
 }
 
+#[test]
+fn impose_with_a_source_dir_names_the_sources_there_in_the_ticket() {
+    // A service moves the inputs after the run and the ticket with the outputs: the ticket names
+    // each source where it will lie, by absolute path, not relative to the folder it is written
+    // in.
+    let dir = temp_dir("impose-source-dir");
+    spike(&dir, "src.pdf");
+    let made = run_in(
+        &dir,
+        &[
+            "template",
+            "apply",
+            "template.booklet-saddle",
+            "src.pdf",
+            "-o",
+            "job.spork",
+        ],
+    );
+    assert!(made.status.success(), "{made:?}");
+    let done = dir.join("done");
+    let done_arg = done.display().to_string();
+    let output = run_in(
+        &dir,
+        &[
+            "impose",
+            "job.spork",
+            "--set",
+            r#"/exports/jdf={"version":"jdf17","file_name":"t.jdf"}"#,
+            "--source-dir",
+            &done_arg,
+            "-o",
+            "out/",
+        ],
+    );
+    assert!(output.status.success(), "{output:?}");
+    let ticket = fs::read_to_string(dir.join("out/t.jdf")).expect("ticket");
+    // Absolute and in the folder given; the URL encoding of the rest of the path does not
+    // matter here.
+    assert!(
+        ticket.contains("URL=\"file:///") || ticket.contains("URL=\"file://"),
+        "{ticket}"
+    );
+    assert!(ticket.contains("/done/src.pdf\""), "{ticket}");
+    assert!(!ticket.contains("\"../src.pdf\""), "{ticket}");
+}
+
 // ---------------------------------------------------------------------------------------------
 // export-data
 

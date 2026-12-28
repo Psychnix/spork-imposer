@@ -228,6 +228,7 @@ impl Job {
             now: self.now,
             attempt: self.attempt,
             output_subdir: self.subdir.clone(),
+            source_dir: None,
         }
     }
 }
@@ -980,11 +981,19 @@ impl Runtime {
             return false;
         };
         let staging = folder.staging(&job.id);
+        let spec = JobSpec {
+            source_dir: Some(
+                folder
+                    .done_dir()
+                    .unwrap_or_else(|| folder.input_dir.clone()),
+            ),
+            ..job.spec()
+        };
         let command = exec::command(
             &self.service,
             &self.options.cli,
             &self.options.extra_args,
-            &job.spec(),
+            &spec,
             &staging,
         );
         let limits = Limits {

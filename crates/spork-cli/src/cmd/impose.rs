@@ -79,6 +79,10 @@ pub struct ImposeArgs {
     /// Check the job and name the output files without writing anything.
     #[arg(long = "dry-run")]
     pub dry_run: bool,
+    /// Folder where the input files will lie after the run, for a service that moves them:
+    /// job tickets name each source by its file name in this folder, as an absolute path.
+    #[arg(long = "source-dir", value_name = "DIR")]
+    pub source_dir: Option<PathBuf>,
 }
 
 /// Arguments of `spork export-data`.
@@ -224,6 +228,7 @@ pub fn run(ctx: &Ctx, args: &ImposeArgs) -> Result<Outcome, Failure> {
                 library: &prepared.job.overrides,
                 pdfs: &written.files,
                 sources: &sources,
+                source_dir: args.source_dir.as_deref(),
             },
             &out_dir,
         )?;
@@ -280,6 +285,7 @@ fn dry_run(
                 library: &prepared.job.overrides,
                 pdfs: &[],
                 sources: &sources,
+                source_dir: args.source_dir.as_deref(),
             },
             pdfs.first().map(|(_, file)| file.key),
             &out_dir,
@@ -354,6 +360,7 @@ pub fn run_export_data(ctx: &Ctx, args: &ExportDataArgs) -> Result<Outcome, Fail
                 library: &prepared.job.overrides,
                 pdfs: &[],
                 sources: &sources,
+                source_dir: None,
             },
             &planned.plan.outlines(),
             layout,
@@ -408,6 +415,7 @@ pub fn run_export_data(ctx: &Ctx, args: &ExportDataArgs) -> Result<Outcome, Fail
             library: &prepared.job.overrides,
             pdfs: &written.files,
             sources: &sources,
+            source_dir: None,
         },
         &selection,
     )?;
