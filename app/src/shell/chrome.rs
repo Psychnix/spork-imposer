@@ -1361,8 +1361,13 @@ impl Shell {
             .follow(&state.documents, &mut self.canvases, &self.second);
         self.second.retain(|s| docs.contains(&s.doc));
         for mut window in restored {
-            let geometry = window.geometry;
-            window.geometry = geometry.moved_to(screens::on_screens(geometry.rect, geometry.ppp));
+            // Windows opens a window where it is told to: the saved place is checked against the
+            // screens there are now. The window system of the others sees to that itself.
+            if self.os == Os::Windows {
+                let geometry = window.geometry;
+                window.geometry =
+                    geometry.moved_to(screens::on_screens(geometry.rect, geometry.ppp));
+            }
             if !self.second.iter().any(|s| s.key() == window.key()) {
                 self.second.push(window);
             }
