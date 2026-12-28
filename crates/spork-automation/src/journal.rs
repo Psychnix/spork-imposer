@@ -386,8 +386,18 @@ pub fn last_states(entries: &[Entry]) -> Vec<Entry> {
     out
 }
 
+/// Whether actions of a finished or failed job still have to run: they wait for the inputs, or
+/// a planned action has no result.
+#[must_use]
+pub fn actions_unfinished(entry: &Entry) -> bool {
+    entry.actions_wait
+        || entry.actions_planned.is_some_and(|planned| {
+            (0..planned).any(|i| !entry.actions.iter().any(|a| a.index == i))
+        })
+}
+
 /// Rewrites a journal without the finished and failed jobs whose last entry is older than
-/// `retention_days`; 0 keeps everything. A [`Journal`] that is open for this file must use
+/// `retention_days` and whose actions are all done; 0 keeps everything. A [`Journal`] that is open for this file must use
 /// [`Journal::compact`] instead.
 ///
 /// # Errors
@@ -409,6 +419,8 @@ pub fn compact(
         .filter(|e| matches!(e.state, JobState::Done | JobState::Error))
         // An unreadable time keeps the job.
         .filter(|e| parse_utc(&e.at).is_some_and(|at| at < limit))
+        // A restart still has to run its missing actions.
+        .filter(|e| !actions_unfinished(e))
         .map(|e| e.job)
         .collect();
     if dropped.is_empty() {

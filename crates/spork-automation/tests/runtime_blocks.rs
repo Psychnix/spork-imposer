@@ -12,8 +12,8 @@ use spork_automation::config::{DataRule, HotfolderConfig, Mode, Stability, parse
 use spork_automation::finding::codes;
 use spork_automation::group::{Batcher, group_key};
 use spork_automation::journal::{
-    Entry, InputRecord, JobState, Journal, compact, format_utc, last_states, new_job_id, parse_utc,
-    sha256_file,
+    ActionResult, Entry, InputRecord, JobState, Journal, compact, format_utc, last_states,
+    new_job_id, parse_utc, sha256_file,
 };
 use spork_automation::owner::{OwnerLock, read_owner};
 use spork_automation::params::{Origin, load_sidecar, resolve, sidecar_path};
@@ -465,6 +465,36 @@ fn compacting_keeps_open_and_recent_jobs() {
         .append(entry("x", JobState::Waiting, now))
         .expect("append");
     assert_eq!(Journal::load(state, "a").expect("load").1, 10);
+}
+
+#[test]
+fn compacting_keeps_jobs_with_unfinished_actions() {
+    let temp = TempDir::new().expect("temp");
+    let state = temp.path();
+    let day = 86_400;
+    let now = 100 * day;
+    let result = |index| ActionResult {
+        index,
+        ok: true,
+        message: String::new(),
+    };
+    let mut half = entry("half", JobState::Done, day);
+    half.actions_planned = Some(2);
+    half.actions = vec![result(0)];
+    let mut all = entry("all", JobState::Done, day);
+    all.actions_planned = Some(2);
+    all.actions = vec![result(0), result(1)];
+    let mut waiting = entry("waiting", JobState::Error, day);
+    waiting.actions_planned = Some(1);
+    waiting.actions_wait = true;
+    let mut journal = Journal::open(state, "a").expect("open");
+    for e in [half, all, waiting] {
+        journal.append(e).expect("append");
+    }
+    journal.compact(30, now).expect("compact");
+    let (entries, _) = Journal::load(state, "a").expect("load");
+    let jobs: Vec<String> = last_states(&entries).into_iter().map(|e| e.job).collect();
+    assert_eq!(jobs, ["half", "waiting"]);
 }
 
 #[test]
