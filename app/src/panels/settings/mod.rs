@@ -157,6 +157,8 @@ pub enum Field {
     DefaultPaper,
     /// `recent_files`.
     RecentFiles,
+    /// The answers to questions that are kept (`confirmations.json`).
+    Confirmations,
     /// `theme`.
     Theme,
     /// `accent`.
@@ -197,13 +199,14 @@ pub enum Field {
 
 impl Field {
     /// All fields, in the order of the page.
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 25] = [
         Self::Language,
         Self::Units,
         Self::CheckBeforeExport,
         Self::DefaultPress,
         Self::DefaultPaper,
         Self::RecentFiles,
+        Self::Confirmations,
         Self::Theme,
         Self::Accent,
         Self::Density,
@@ -233,7 +236,8 @@ impl Field {
             | Self::CheckBeforeExport
             | Self::DefaultPress
             | Self::DefaultPaper
-            | Self::RecentFiles => Group::General,
+            | Self::RecentFiles
+            | Self::Confirmations => Group::General,
             Self::Theme
             | Self::Accent
             | Self::Density
@@ -265,6 +269,7 @@ impl Field {
             Self::DefaultPress => "settings-default-press",
             Self::DefaultPaper => "settings-default-paper",
             Self::RecentFiles => "settings-recent-files",
+            Self::Confirmations => "ui-settings-confirmations-reset",
             Self::Theme => "settings-theme",
             Self::Accent => "settings-accent",
             Self::Density => "settings-density",

@@ -22,6 +22,7 @@ use spork_session::DocId;
 
 use crate::design::Tokens;
 use crate::design::tokens::{radius, space};
+use crate::shell::confirmations::Question;
 use crate::texts::Texts;
 
 /// What an answer of a dialog is for.
@@ -548,19 +549,79 @@ pub enum Reply {
     Open,
     /// Take the file into the library.
     Import,
+    /// Leave this one out and go on.
+    Skip,
+}
+
+/// The answers "Don't ask again" can keep, with the word stored in `confirmations.json`.
+/// "Cancel" is never kept.
+const KEPT: &[(Question, Reply, &str)] = &[
+    (Question::DiscardRecovery, Reply::Discard, "discard"),
+    (Question::ResetExample, Reply::Overwrite, "fresh"),
+    (Question::ResetExample, Reply::Open, "open"),
+    (Question::RestoreFiles, Reply::Overwrite, "replace"),
+    (Question::ReplaceAssets, Reply::Overwrite, "replace"),
+    (Question::ReplacePreset, Reply::Overwrite, "replace"),
+    (Question::PresetTaken, Reply::Overwrite, "replace"),
+    (Question::PresetTaken, Reply::Number, "copy"),
+    (Question::PresetTaken, Reply::Skip, "skip"),
+    (Question::Conflict, Reply::Overwrite, "overwrite"),
+    (Question::Conflict, Reply::Number, "number"),
+    (Question::ImportTemplate, Reply::Import, "import"),
+];
+
+impl Prompt {
+    /// Which of the modal questions of the app this is.
+    #[must_use]
+    pub const fn question(&self) -> Question {
+        match self {
+            Prompt::Unsaved { .. } => Question::Unsaved,
+            Prompt::Changed { .. } => Question::Changed,
+            Prompt::Conflict { .. } => Question::Conflict,
+            Prompt::Overwrite { .. } => Question::Overwrite,
+            Prompt::TakeOver { .. } => Question::TakeOver,
+            Prompt::RestoreFiles { .. } => Question::RestoreFiles,
+            Prompt::ReplaceAssets { .. } => Question::ReplaceAssets,
+            Prompt::PresetTaken { .. } => Question::PresetTaken,
+            Prompt::ReplacePreset { .. } => Question::ReplacePreset,
+            Prompt::DiscardRecovery { .. } => Question::DiscardRecovery,
+            Prompt::ImportTemplate { .. } => Question::ImportTemplate,
+            Prompt::ResetExample { .. } => Question::ResetExample,
+        }
+    }
+
+    /// The word under which `reply` is kept; `None` for an answer that is not.
+    #[must_use]
+    pub fn kept_word(&self, reply: Reply) -> Option<&'static str> {
+        let question = self.question();
+        KEPT.iter()
+            .find(|(q, r, _)| *q == question && *r == reply)
+            .map(|(_, _, word)| *word)
+    }
+
+    /// The answer a kept word stands for; `None` for a word this question does not know.
+    #[must_use]
+    pub fn kept_reply(&self, word: &str) -> Option<Reply> {
+        let question = self.question();
+        KEPT.iter()
+            .find(|(q, _, w)| *q == question && *w == word)
+            .map(|(_, reply, _)| *reply)
+    }
 }
 
 /// How many names of existing files the question lists before "und n weitere".
 const CONFLICT_NAMES: usize = 8;
 
 /// Shows the question in the middle of the window and returns what the user chose in this frame.
-/// `Esc` cancels; the first button has the keyboard focus when the question appears.
+/// `Esc` cancels; the first button has the keyboard focus when the question appears. A question
+/// whose answer can be kept has the box "Don't ask again", ticked state in `dont_ask`.
 pub fn show_prompt(
     ctx: &egui::Context,
     texts: &Texts,
     t: &Tokens,
     prompt: &mut Prompt,
     fresh: bool,
+    dont_ask: &mut bool,
 ) -> Option<Reply> {
     // A veil that takes the clicks, so nothing behind the question is operated.
     Area::new(egui::Id::unique("ui-file-prompt-veil"))
@@ -585,6 +646,10 @@ pub fn show_prompt(
                 .show(ui, |ui| {
                     ui.set_width(380.0);
                     reply = content(ui, texts, prompt, fresh);
+                    if prompt.question().key().is_some() {
+                        ui.add_space(space::S2);
+                        ui.checkbox(dont_ask, texts.get("ui-confirm-dont-ask"));
+                    }
                 });
         });
     if reply.is_none() && ctx.input(|i| i.key_pressed(Key::Escape)) {
@@ -774,7 +839,7 @@ fn content(ui: &mut Ui, texts: &Texts, prompt: &mut Prompt, fresh: bool) -> Opti
             ui.add_space(space::S3);
             ui.horizontal(|ui| {
                 if button(ui, texts.get("ui-pack-skip"), true, fresh) {
-                    reply = Some(Reply::Cancel);
+                    reply = Some(Reply::Skip);
                 }
                 if button(ui, texts.get("ui-pack-replace"), false, fresh) {
                     reply = Some(Reply::Overwrite);

@@ -23,6 +23,7 @@ use spork_session::{
 };
 
 use super::areas::{self, Area, Areas, Found};
+use super::confirmations::{Confirmations, Question};
 use super::resources::Resources;
 use super::toasts::{self, Action, Kind, Toasts};
 use super::toolbar::OptionsHost;
@@ -204,6 +205,10 @@ pub enum Out {
     /// A panel shows a modal question in this frame (the deletion in the library): no command of
     /// the shell runs, from a shortcut, a menu or the palette, until it is answered.
     Question,
+    /// Keep this answer for the question: the box "Don't ask again" was ticked.
+    KeepAnswer(Question, &'static str),
+    /// Ask every question again (the settings page).
+    ForgetAnswers,
     /// Add a layout of a kind to the active document, taking its pages from a part
     /// (the menu of the section Layouts of the inspector).
     NewLayout(
@@ -385,6 +390,8 @@ pub struct Env<'a> {
     pub workspaces: &'a [Entry],
     /// All workspaces in the order of the list on the settings page, hidden ones too.
     pub managed: &'a [Listed],
+    /// The answers the user asked to keep.
+    pub confirmations: &'a Confirmations,
     /// The panels that are open (in the dock and in windows of their own).
     pub panels: &'a [PanelId],
     /// The focus mode is on: the docks are hidden.
@@ -509,6 +516,7 @@ fn waits_for_answer(item: &Out) -> bool {
             | Out::Open(_)
             | Out::Reveal(_)
             | Out::SetSettings(_)
+            | Out::ForgetAnswers
             | Out::Onboarding(_)
             | Out::SetKeymap { .. }
             | Out::Recovery(_)
@@ -734,6 +742,8 @@ pub struct Shell {
     /// Colours of the overlays.
     colours: Colours,
     custom_title: bool,
+    /// The answers to questions the user asked to keep (`files.md` 14.1).
+    confirmations: Confirmations,
     /// The window in which a panel shows a modal question ([`Out::Question`]).
     question: Option<ViewportId>,
     /// The question was drawn again since the window last began a frame.
@@ -793,8 +803,10 @@ impl Shell {
             Some(dir) => Workspaces::load(&dir.join("workspaces")),
             None => Workspaces::standard_only(),
         };
+        let confirmations = Confirmations::load(config_dir.as_deref());
         Self {
             connection,
+            confirmations,
             canvas: CanvasStatus::default(),
             hotfolder: None,
             texts,
@@ -1131,6 +1143,7 @@ impl Shell {
                 workspace: &workspace_id,
                 workspaces: &entries,
                 managed: &managed,
+                confirmations: &self.confirmations,
                 panels: &open,
                 focus_mode: self.focus_mode,
                 canvas: &self.canvas,
@@ -1493,6 +1506,7 @@ impl Shell {
     /// between two frames is told as well.
     fn follow_tasks(&mut self, ctx: &Context) {
         let mut toasts = Vec::new();
+        let mut failures = Vec::new();
         let mut replaced = Vec::new();
         let mut lacking = false;
         let mut analysed = Vec::new();
@@ -1535,14 +1549,16 @@ impl Shell {
                 TaskStatus::Failed(error) => {
                     // The task list offers to pack without the missing files.
                     lacking |= error.code == "source-missing" && task.doc == self.active;
-                    let text = format!("{kind}: {}", error_text(&self.texts, error));
-                    toasts.push((Kind::Error, text, None));
+                    failures.push((kind, error.clone()));
                 }
                 _ => {}
             }
         }
         for (kind, text, action) in toasts {
             self.toasts.push(kind, text, action);
+        }
+        for (kind, error) in failures {
+            self.failed_task(Some(&kind), &error);
         }
         for (doc, result) in replaced {
             self.sources_replaced(ctx, doc, &result);
@@ -1569,16 +1585,31 @@ impl Shell {
         }
     }
 
+    /// The toast of a failed command: it goes after a while (`files.md` 14.1). `path` is the
+    /// file the command was about, when the caller knows it.
+    pub(super) fn failed_command(&mut self, error: &spork_session::RpcError, path: Option<&str>) {
+        let text = error_text(&self.texts, error);
+        self.toasts
+            .push_error(text, error_details(error, path), true);
+    }
+
+    /// The toast of a failed task, which stays until it is closed (`shell.md` 9).
+    pub(super) fn failed_task(&mut self, title: Option<&str>, error: &spork_session::RpcError) {
+        let mut text = error_text(&self.texts, error);
+        if let Some(title) = title {
+            text = format!("{title}: {text}");
+        }
+        self.toasts
+            .push_error(text, error_details(error, None), false);
+    }
+
     /// Failed requests become toasts (`commands.md` 1).
     fn follow_notices(&mut self) {
         let notices: Vec<Notice> = self.connection.state_mut().notices.drain(..).collect();
         self.follow_press_saves();
         for notice in notices {
             match notice {
-                Notice::Error(error) => {
-                    let text = error_text(&self.texts, &error);
-                    self.toasts.push(Kind::Error, text, None);
-                }
+                Notice::Error(error) => self.failed_command(&error, None),
                 Notice::Info(text) => {
                     self.toasts.push(Kind::Info, text, None);
                 }
@@ -1718,6 +1749,8 @@ impl Shell {
                 self.question = Some(ctx.viewport_id());
                 self.question_seen = true;
             }
+            Out::KeepAnswer(question, answer) => self.confirmations.remember(question, answer),
+            Out::ForgetAnswers => self.confirmations.clear(),
             Out::Run(call) => self.run_with(ctx, &call, facts),
             Out::Recovery(op) => self.recovery_op(op),
             Out::Hint(doc, op) => self.hint(ctx, doc, op),
@@ -2653,6 +2686,19 @@ pub fn error_text(texts: &Texts, error: &spork_session::RpcError) -> String {
     }
 }
 
+/// The details of a failed request: the files a package lacks and `path`, if known.
+fn error_details(error: &spork_session::RpcError, path: Option<&str>) -> toasts::Details {
+    let mut paths: Vec<String> = path.map(str::to_owned).into_iter().collect();
+    if let Some(missing) = &error.missing {
+        paths.extend(missing.0.iter().cloned());
+    }
+    toasts::Details {
+        code: error.code.clone(),
+        message: error.message.clone(),
+        paths,
+    }
+}
+
 /// The Fluent key of a task kind. Both languages have the same keys (the parity test of
 /// `spork-i18n` checks it), so the loaded texts decide.
 #[must_use]
@@ -2846,6 +2892,8 @@ mod canvas_tests;
 mod card_tests;
 #[cfg(test)]
 mod command_ops_tests;
+#[cfg(test)]
+mod confirm_tests;
 #[cfg(test)]
 mod core_panel_tests;
 #[cfg(test)]

@@ -157,7 +157,7 @@ impl Shell {
             }
             Ok(_) => (true, true),
             Err(error) => {
-                self.connection.state_mut().report(error);
+                self.failed_command(&error, Some(&dir));
                 return;
             }
         };
@@ -188,7 +188,7 @@ impl Shell {
             }) => files,
             Ok(_) => Vec::new(),
             Err(error) => {
-                self.connection.state_mut().report(error);
+                self.failed_command(&error, Some(&dir));
                 return;
             }
         };
@@ -260,8 +260,7 @@ impl Shell {
                     self.open_after_export(&files);
                 }
                 TaskStatus::Failed(error) => {
-                    let text = super::error_text(&self.texts, &error);
-                    self.toasts.push(Kind::Error, text, None);
+                    self.failed_task(None, &error);
                     self.exports.lines.insert(doc, ExportLine::Failed { error });
                 }
                 TaskStatus::Cancelled => {

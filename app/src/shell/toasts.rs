@@ -3,7 +3,8 @@
 //! Toasts (`docs/specs/ui/shell.md` 9.2): short messages at the bottom right above the status
 //! bar. At most three are shown, the newest at the bottom. Information and success go after six
 //! seconds (not while the pointer or the keyboard focus is on them); warnings and errors stay
-//! until they are closed. A toast never takes the keyboard focus. Screen readers get it as a
+//! until they are closed. The error of a failed command goes after eight seconds, not while the
+//! pointer or the focus is on it or its details are open (`files.md` 14.1). A toast never takes the keyboard focus. Screen readers get it as a
 //! live region: polite for information and success, assertive for warnings and errors.
 
 use egui::{Align2, Color32, Frame, Margin, RichText, Stroke, Vec2};
@@ -20,6 +21,8 @@ use crate::texts::Texts;
 pub const MAX_SHOWN: usize = 3;
 /// Seconds an information or success toast stays.
 pub const LIFETIME: f32 = 6.0;
+/// Seconds the error of a failed command stays.
+pub const ERROR_LIFETIME: f32 = 8.0;
 /// Width of a toast in points.
 const WIDTH: f32 = 340.0;
 
@@ -79,6 +82,31 @@ pub struct Action {
     pub then: Out,
 }
 
+/// What is behind an error: shown when the user opens "Details" (`files.md` 14.1).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Details {
+    /// The stable code.
+    pub code: String,
+    /// The technical message, in English.
+    pub message: String,
+    /// The files concerned, as far as they are known.
+    pub paths: Vec<String>,
+}
+
+impl Details {
+    /// The lines that are shown and copied.
+    #[must_use]
+    pub fn lines(&self, texts: &Texts) -> Vec<String> {
+        let line = |key: &str, value: &str| format!("{}: {value}", texts.get(key));
+        let mut lines = vec![
+            line("ui-error-code", &self.code),
+            line("ui-error-message", &self.message),
+        ];
+        lines.extend(self.paths.iter().map(|p| line("ui-error-path", p)));
+        lines
+    }
+}
+
 /// One message.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Toast {
@@ -92,6 +120,10 @@ pub struct Toast {
     pub action: Option<Action>,
     /// A second button after the first (a finished export: "In Ordner zeigen" and "Öffnen").
     pub second: Option<Action>,
+    /// What "Details" shows, for an error that has it.
+    pub details: Option<Details>,
+    /// The details are open: the time does not run.
+    pub expanded: bool,
     /// Seconds left; `None` for a toast that stays.
     remaining: Option<f32>,
 }
@@ -143,9 +175,30 @@ impl Toasts {
         action: Option<Action>,
         seconds: f32,
     ) -> u64 {
+        let remaining = kind.expires().then_some(seconds);
+        self.add(kind, text.into(), action, remaining)
+    }
+
+    /// Adds the error of a failed command or task with its details. With `goes` it leaves after
+    /// [`ERROR_LIFETIME`] seconds, else it stays until it is closed.
+    pub fn push_error(&mut self, text: impl Into<String>, details: Details, goes: bool) -> u64 {
+        let remaining = goes.then_some(ERROR_LIFETIME);
+        let id = self.add(Kind::Error, text.into(), None, remaining);
+        if let Some(toast) = self.items.last_mut() {
+            toast.details = Some(details);
+        }
+        id
+    }
+
+    fn add(
+        &mut self,
+        kind: Kind,
+        text: String,
+        action: Option<Action>,
+        remaining: Option<f32>,
+    ) -> u64 {
         self.next += 1;
         let id = self.next;
-        let text = text.into();
         // The same message again does not pile up: the older one goes.
         self.items
             .retain(|t| !(t.kind == kind && t.text == text && t.action == action));
@@ -155,7 +208,9 @@ impl Toasts {
             text,
             action,
             second: None,
-            remaining: kind.expires().then_some(seconds),
+            details: None,
+            expanded: false,
+            remaining,
         });
         while self.items.len() > MAX_SHOWN {
             let at = self
@@ -185,11 +240,20 @@ impl Toasts {
         self.items.retain(|t| t.id != id);
     }
 
-    /// Lets `dt` seconds pass; the toast that has the pointer or the focus keeps its time.
+    /// Opens or closes the details of the toast `id`.
+    pub fn set_expanded(&mut self, id: u64, expanded: bool) {
+        if let Some(toast) = self.items.iter_mut().find(|t| t.id == id) {
+            toast.expanded = expanded;
+        }
+    }
+
+    /// Lets `dt` seconds pass; the toast that has the pointer or the focus, or whose details are
+    /// open, keeps its time.
     pub fn tick(&mut self, dt: f32) {
         let paused = self.paused;
         for toast in &mut self.items {
             if Some(toast.id) != paused
+                && !toast.expanded
                 && let Some(left) = &mut toast.remaining
             {
                 *left -= dt;
@@ -221,6 +285,7 @@ impl Toasts {
         let mut closed = None;
         let mut paused = None;
         let mut found = None;
+        let mut toggled = None;
         egui::Area::new(egui::Id::unique("toasts"))
             .order(egui::Order::Foreground)
             .anchor(
@@ -268,6 +333,39 @@ impl Toasts {
                                 }
                             });
                         });
+                        if let Some(details) = &toast.details {
+                            ui.horizontal(|ui| {
+                                ui.add_space(size::XL + space::S2);
+                                let toggle = ui.selectable_label(
+                                    toast.expanded,
+                                    texts.get("ui-toast-details"),
+                                );
+                                if toggle.clicked() {
+                                    toggled = Some((toast.id, !toast.expanded));
+                                }
+                                if toggle.has_focus() {
+                                    paused = Some(toast.id);
+                                }
+                            });
+                            if toast.expanded {
+                                let lines = details.lines(texts);
+                                for line in &lines {
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(line).monospace().color(t.text_secondary),
+                                        )
+                                        .wrap(),
+                                    );
+                                }
+                                let copy = ui.button(texts.get("ui-toast-copy"));
+                                if copy.clicked() {
+                                    ui.ctx().copy_text(lines.join("\n"));
+                                }
+                                if copy.has_focus() {
+                                    paused = Some(toast.id);
+                                }
+                            }
+                        }
                         if toast.action.is_some() {
                             ui.horizontal(|ui| {
                                 ui.add_space(size::XL + space::S2);
@@ -306,6 +404,10 @@ impl Toasts {
                 });
             });
         self.found = found;
+        if let Some((id, expanded)) = toggled {
+            self.set_expanded(id, expanded);
+            ctx.request_repaint();
+        }
         if let Some(id) = closed {
             self.dismiss(id);
         }
@@ -368,6 +470,26 @@ mod tests {
         toasts.pause(None);
         toasts.tick(10.0);
         assert!(toasts.is_empty());
+    }
+
+    #[test]
+    fn the_error_of_a_command_goes_after_eight_seconds_unless_its_details_are_open() {
+        let mut toasts = Toasts::default();
+        let held = toasts.push_error("held", Details::default(), true);
+        toasts.push_error("free", Details::default(), true);
+        toasts.push_error("task", Details::default(), false);
+        toasts.set_expanded(held, true);
+        toasts.tick(7.9);
+        assert_eq!(toasts.items().len(), 3);
+        toasts.tick(0.2);
+        let texts: Vec<_> = toasts.items().iter().map(|t| t.text.as_str()).collect();
+        assert_eq!(texts, ["held", "task"]);
+        toasts.tick(600.0);
+        assert_eq!(toasts.items().len(), 2);
+        toasts.set_expanded(held, false);
+        toasts.tick(8.1);
+        let texts: Vec<_> = toasts.items().iter().map(|t| t.text.as_str()).collect();
+        assert_eq!(texts, ["task"]);
     }
 
     #[test]

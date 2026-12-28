@@ -83,6 +83,16 @@ pub(super) fn show(ui: &mut Ui, cx: &mut Cx<'_, '_>) {
     if cx.wants(Field::RecentFiles) {
         recent(ui, cx);
     }
+    if cx.wants(Field::Confirmations) {
+        ui.add_space(space::S2);
+        let button = egui::Button::new(texts.get("ui-settings-confirmations-reset"));
+        if ui
+            .add_enabled(!cx.env.confirmations.is_empty(), button)
+            .clicked()
+        {
+            cx.out.push(Out::ForgetAnswers);
+        }
+    }
 }
 
 /// The asset field of a kind. Returns what was picked: `Some(None)` for "none".

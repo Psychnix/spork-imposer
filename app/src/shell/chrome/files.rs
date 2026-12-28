@@ -105,6 +105,8 @@ pub(super) struct FileState {
     queued: VecDeque<Prompt>,
     /// The question is new in this frame (it takes the keyboard focus).
     prompt_fresh: bool,
+    /// "Don't ask again" is ticked in the open question.
+    dont_ask: bool,
     flow: Option<Flow>,
     /// The findings asked for before an export that are not answered yet.
     checking: Vec<Check>,
@@ -140,6 +142,7 @@ impl FileState {
             prompt: None,
             queued: VecDeque::new(),
             prompt_fresh: false,
+            dont_ask: false,
             flow: None,
             checking: Vec::new(),
             mark_path: None,
@@ -160,6 +163,7 @@ impl FileState {
             prompt: None,
             queued: VecDeque::new(),
             prompt_fresh: false,
+            dont_ask: false,
             flow: None,
             checking: Vec::new(),
             mark_path: None,
@@ -276,17 +280,40 @@ impl Shell {
             self.open_prompt(next);
         }
         if let Some(mut prompt) = self.files.prompt.take() {
+            if let Some(reply) = self.remembered_reply(&prompt) {
+                self.on_reply(ctx, prompt, reply);
+                // The answer may have asked the next question.
+                ctx.request_repaint();
+                return;
+            }
             let fresh = std::mem::take(&mut self.files.prompt_fresh);
-            match show_prompt(ctx, &self.texts, t, &mut prompt, fresh) {
+            let dont_ask = &mut self.files.dont_ask;
+            match show_prompt(ctx, &self.texts, t, &mut prompt, fresh, dont_ask) {
                 Some(reply) => {
+                    if self.files.dont_ask
+                        && let Some(word) = prompt.kept_word(reply)
+                    {
+                        self.confirmations.remember(prompt.question(), word);
+                    }
                     self.on_reply(ctx, prompt, reply);
-                    if !self.files.queued.is_empty() {
+                    if !self.files.queued.is_empty() || self.files.prompt.is_some() {
                         ctx.request_repaint();
                     }
                 }
                 None => self.files.prompt = Some(prompt),
             }
         }
+    }
+
+    /// The answer the user asked to keep for this question, if there is one that fits it.
+    fn remembered_reply(&mut self, prompt: &Prompt) -> Option<Reply> {
+        let word = self.confirmations.get(prompt.question())?;
+        let reply = prompt.kept_reply(word)?;
+        // A preset that comes back after its kept answer was applied is asked about.
+        if matches!(prompt, Prompt::PresetTaken { .. }) && !self.packs.use_kept_answer() {
+            return None;
+        }
+        Some(reply)
     }
 
     /// The close button of the window asks the same as `file.quit`.
@@ -336,6 +363,7 @@ impl Shell {
         }
         self.files.prompt = Some(prompt);
         self.files.prompt_fresh = true;
+        self.files.dont_ask = false;
     }
 
     pub(super) fn busy_with_files(&self) -> bool {
@@ -1240,7 +1268,7 @@ impl Shell {
                     if recent && error.code == "io" {
                         self.forget_recent(&path);
                     }
-                    self.connection.state_mut().report(error);
+                    self.failed_command(&error, Some(&path));
                 }
             }
             (
@@ -1297,7 +1325,12 @@ impl Shell {
                     }
                 } else {
                     self.abort_flow();
-                    self.connection.state_mut().report(error);
+                    let path = self
+                        .connection
+                        .state()
+                        .document(doc)
+                        .and_then(|d| d.path.clone());
+                    self.failed_command(&error, path.as_deref());
                 }
             }
             (Tag::Save { doc, .. }, Ok(response)) => {
@@ -1314,9 +1347,9 @@ impl Shell {
                 self.capture_thumbnail(doc, false, Some(&path));
                 self.saved(ctx, doc);
             }
-            (Tag::SaveAs { .. }, Err(error)) => {
+            (Tag::SaveAs { path, .. }, Err(error)) => {
                 self.abort_flow();
-                self.connection.state_mut().report(error);
+                self.failed_command(&error, Some(&path));
             }
             (Tag::Close { doc }, result) => self.on_closed(ctx, doc, result),
             (Tag::Checks { doc }, result) => self.export_checked(ctx, doc, result),

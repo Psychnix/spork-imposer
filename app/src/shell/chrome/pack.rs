@@ -37,6 +37,9 @@ struct Import {
     current: PackPreset,
     added: usize,
     skipped: usize,
+    /// The kept answer about this preset has been used, or its replacing was cancelled: the
+    /// question is put to the user.
+    asked_about: bool,
 }
 
 /// What the shell keeps about packages.
@@ -48,6 +51,15 @@ pub(super) struct Packs {
     unpack: Option<String>,
     tx: Sender<Answer>,
     rx: Receiver<Answer>,
+}
+
+impl Packs {
+    /// Whether the kept answer may be applied to the preset asked about; only once for each.
+    pub(super) fn use_kept_answer(&mut self) -> bool {
+        self.import
+            .as_mut()
+            .is_none_or(|import| !std::mem::replace(&mut import.asked_about, true))
+    }
 }
 
 impl std::fmt::Debug for Packs {
@@ -225,6 +237,7 @@ impl Shell {
                 current,
                 added: 0,
                 skipped: 0,
+                asked_about: false,
             });
             self.send_import(None, false);
         }
@@ -258,6 +271,7 @@ impl Shell {
         }
         if let Some(next) = import.left.pop_front() {
             import.current = next;
+            import.asked_about = false;
             self.send_import(None, false);
             return;
         }
@@ -298,6 +312,8 @@ impl Shell {
         if reply == Reply::Overwrite {
             self.send_import(None, true);
         } else {
+            // "Cancel" goes back to the question before, which must not answer itself again.
+            self.packs.use_kept_answer();
             self.open_prompt(Prompt::PresetTaken { id: id.to_owned() });
         }
     }
