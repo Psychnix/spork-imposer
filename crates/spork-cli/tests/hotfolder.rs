@@ -939,6 +939,9 @@ fn unsafe_inputs_are_refused() {
     assert_eq!(jobs[0].error.as_ref().unwrap().code, "E_HF_TOO_LARGE");
     thread::sleep(Duration::from_secs(1));
     assert_eq!(site.jobs("a").len(), 2);
+    // A rejected input is not read, but it goes to the error folder all the same, once.
+    assert_eq!(site.jobs("large").len(), 1);
+    assert!(names(&site.dir("large", "error")).contains("big.pdf"));
     assert!(handle.history().iter().all(|e| e.state == JobState::Error));
     assert!(names(&site.dir("a", "error")).contains("up.spork.json"));
     #[cfg(unix)]

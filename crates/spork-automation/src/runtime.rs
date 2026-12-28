@@ -1239,7 +1239,10 @@ impl Runtime {
             .paths
             .iter()
             .zip(&job.inputs)
-            .filter(|(path, input)| sha256_file(path).is_ok_and(|sha| sha == input.sha256))
+            // A rejected input has no hash: it was not read on purpose, and nothing replaces it.
+            .filter(|(path, input)| {
+                input.sha256.is_empty() || sha256_file(path).is_ok_and(|sha| sha == input.sha256)
+            })
             .map(|(path, _)| path.clone())
             .collect();
         let needed = needed_by_others(folder, &own);
