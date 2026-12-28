@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 use crate::config::Action;
 use crate::exec::{drain, free_path, inherit_env, move_file, placing};
 use crate::journal::{Issues, JobError, JobState};
-use crate::names::{Vars, expand_argument};
+use crate::names::{Vars, argument_uses, expand_argument};
 use crate::webhook;
 
 /// Bytes of the output of a program that go into the job log, per stream.
@@ -304,7 +304,7 @@ fn run(
 ) -> Option<Outcome> {
     let base = subject.base.to_string_lossy().into_owned();
     // With `{output}` the program runs once per file.
-    let calls: Vec<Option<String>> = if args.iter().any(|a| a.contains("{output}")) {
+    let calls: Vec<Option<String>> = if args.iter().any(|a| argument_uses(a, "output")) {
         subject
             .files
             .iter()

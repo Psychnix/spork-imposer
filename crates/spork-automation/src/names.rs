@@ -387,6 +387,17 @@ pub fn expand_argument(argument: &str, vars: &Vars) -> Result<String, Finding> {
     expand_plain(argument, vars, PatternKind::Argument)
 }
 
+/// Whether a `run` argument holds the placeholder `{variable}`, by the rules of
+/// [`expand_argument`]: an escaped `{{output}}` is literal text and does not count.
+#[must_use]
+pub fn argument_uses(argument: &str, variable: &str) -> bool {
+    tokens(argument).is_ok_and(|tokens| {
+        tokens
+            .iter()
+            .any(|token| matches!(token, Token::Placeholder(content) if content == variable))
+    })
+}
+
 /// The name of the data source for an input (`data.pattern`): `{name}`, `{ext}`,
 /// `{hotfolder}` and `{group}`.
 ///
