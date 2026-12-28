@@ -82,9 +82,25 @@ pub(super) struct Probe {
     suggest: Arc<Mutex<Option<serde_json::Value>>>,
     fresh: Arc<Mutex<Option<spork_session::DocumentInfo>>>,
     files: Arc<Mutex<VecDeque<Result<Response, spork_session::RpcError>>>>,
+    made: Arc<AtomicBool>,
 }
 
 impl Probe {
+    /// The session says `document` was saved; the list of documents has it as it is now.
+    pub(super) fn document_saved(&self, document: &serde_json::Value) {
+        self.list_after_new(document);
+        self.made.store(true, Ordering::SeqCst);
+        self.queue
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push_back(Message::Event {
+                event: Event::DocumentSaved {
+                    doc: DocId(1),
+                    path: "/jobs/booklet.spork".into(),
+                },
+            });
+    }
+
     /// The next request to open, save or close a job is answered with `result`.
     pub(super) fn answer_file(&self, result: Result<Response, spork_session::RpcError>) {
         self.files
@@ -326,6 +342,7 @@ impl Tap {
         let files = Arc::new(Mutex::new(VecDeque::new()));
         let probe = Probe {
             files: Arc::clone(&files),
+            made: Arc::clone(&made),
             calibration: Arc::clone(&calibration),
             suggest: Arc::clone(&suggest),
             fresh: Arc::clone(&fresh),

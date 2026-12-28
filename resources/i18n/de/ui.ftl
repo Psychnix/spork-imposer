@@ -538,3 +538,4 @@ ui-template-import-text = Die Vorlage „{ $name }“ kann erst aus der Biblioth
 ui-template-import = Übernehmen
 ui-template-taken = Die Vorlage ist schon in der Bibliothek; die vorhandene bleibt.
 ui-template-unreadable = Die Vorlage konnte nicht gelesen werden: { $name }
+ui-ruler-plate-unset = Platte nicht gesetzt

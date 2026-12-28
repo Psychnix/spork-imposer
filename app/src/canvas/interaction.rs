@@ -8,7 +8,7 @@
 use egui::{Align2, Color32, FontId, Pos2, Shape, Stroke, StrokeKind, Vec2};
 use spork_canvas::gesture::Preview;
 use spork_canvas::hit::{GridEdge, HANDLE_PX, Handle, ROTATE_LIFT_PX};
-use spork_canvas::ruler::unit_of;
+use spork_canvas::ruler::{Ruler, unit_of};
 use spork_canvas::{Arrangement, Measure, Panel};
 use spork_geom::{Point, Rect, Side};
 use spork_model::layout::{GuideOrientation, SlotKey};
@@ -126,6 +126,7 @@ pub fn preview(
     preview: &Preview,
     paper: Rect,
     unit: Units,
+    ruler: &Ruler,
 ) {
     let panel = |side: Side| arrangement.panel(side).copied();
     let accent = ctx.tokens.canvas_selection;
@@ -187,7 +188,7 @@ pub fn preview(
             for end in [a, b] {
                 ctx.painter.circle_filled(end, 3.0, accent);
             }
-            let text = measure_text(measure, unit);
+            let text = measure_text(&ruler.orient(*measure), unit);
             chip(ctx, b + Vec2::new(8.0, -8.0), Align2::LEFT_BOTTOM, &text);
         }
         Preview::Count {

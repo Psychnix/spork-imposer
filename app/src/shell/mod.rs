@@ -28,6 +28,7 @@ pub mod resources;
 pub mod reveal;
 pub mod rows;
 pub mod save_as;
+pub mod screens;
 pub mod startup;
 pub mod statusbar;
 pub mod support;

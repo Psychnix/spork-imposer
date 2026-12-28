@@ -44,6 +44,8 @@ pub struct Rulers<'a> {
     pub tokens: &'a Tokens,
     /// Language, for the decimal separator of the labels.
     pub lang: Lang,
+    /// A note in the corner of the rulers, such as that the sheet has no plate.
+    pub note: Option<&'a str>,
 }
 
 /// The part of `area` the surface keeps when the rulers are shown.
@@ -145,6 +147,17 @@ pub fn draw(r: &Rulers<'_>) {
         }
     }
 
+    if let Some(note) = r.note {
+        // The corner itself is too small for words: they start in it, on the inside, so that
+        // no tick is hidden.
+        let painter = r.painter.with_clip_rect(r.area);
+        let galley = painter.layout_no_wrap(note.to_owned(), font.clone(), t.text_secondary);
+        let at = inner.min + vec2(2.0, 2.0);
+        let back = Rect::from_min_size(at, galley.size()).expand(2.0);
+        painter.rect_filled(back, 2.0, t.surface_2);
+        painter.galley(at, galley, t.text_secondary);
+    }
+
     if let Some(pointer) = r.pointer.filter(|p| inner.contains(*p)) {
         let mark = Stroke::new(1.0, t.accent);
         r.painter
@@ -228,6 +241,7 @@ mod tests {
                 pointer: Some(pos2(300.0, 300.0)),
                 tokens: &tokens,
                 lang: Lang::En,
+                note: Some("Plate not set"),
             });
         });
         output.textures_delta.clear();
@@ -239,6 +253,29 @@ mod tests {
         assert!(labels.iter().any(|l| l == "0"), "{labels:?}");
         // At least the labels of the top ruler and of the left one.
         assert!(labels.len() >= 4, "{labels:?}");
+        assert!(labels.iter().any(|l| l == "Plate not set"), "{labels:?}");
+    }
+
+    #[test]
+    fn a_plate_origin_on_a_sheet_without_a_plate_is_noted() {
+        use spork_session::{RulerBox, RulerCorner, RulerOrigin};
+
+        let (store, view) = crate::canvas::testing::store_of("booklet-saddle-16");
+        let loaded = crate::canvas::scenes::load(&store, &view).expect("a sheet");
+        assert!(
+            loaded.sheet.plate_rect.is_none(),
+            "the booklet has no plate"
+        );
+        let of = |area| RulerOrigin {
+            area,
+            corner: RulerCorner::BottomLeft,
+        };
+        assert!(ruler::plate_unset(loaded.sheet, of(RulerBox::Plate)));
+        assert!(!ruler::plate_unset(loaded.sheet, of(RulerBox::Sheet)));
+        assert!(!ruler::plate_unset(loaded.sheet, of(RulerBox::Printable)));
+        let mut plated = loaded.sheet.clone();
+        plated.plate_rect = Some(plated.paper_rect);
+        assert!(!ruler::plate_unset(&plated, of(RulerBox::Plate)));
     }
 
     #[test]

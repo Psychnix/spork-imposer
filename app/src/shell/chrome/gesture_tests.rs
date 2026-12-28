@@ -11,7 +11,8 @@ use spork_canvas::hit::GridEdge;
 use spork_geom::{Point, Side};
 use spork_i18n::Lang;
 use spork_session::{
-    Command, DocId, Label, Recording, Request, Response, Settings, SliceData, ViewChange,
+    Command, DocId, Label, Recording, Request, Response, RulerBox, RulerCorner, RulerOrigin,
+    Settings, SliceData, ViewChange,
 };
 
 use super::settings_tests::{Probe, rig_on, rig_on_docs};
@@ -1736,4 +1737,38 @@ fn the_middle_button_going_up_under_a_drag_does_not_end_it() {
     release(&mut h, from + egui::vec2(60.0, 0.0), Modifiers::NONE);
     assert_eq!(steps(&probe).last(), Some(&"commit"), "{:?}", steps(&probe));
     assert_eq!(steps(&probe).iter().filter(|s| **s == "commit").count(), 1);
+}
+
+// --- The ruler origin (M11f2b) -------------------------------------------------------------
+
+/// `files.md` 15.1: `dy` of a measurement grows in the direction of the y axis of the origin.
+#[test]
+fn a_measurement_grows_in_the_direction_of_the_y_axis_of_the_ruler_origin() {
+    for (corner, screen_down, positive) in [
+        (RulerCorner::TopLeft, true, true),
+        (RulerCorner::TopLeft, false, false),
+        (RulerCorner::BottomLeft, false, true),
+        (RulerCorner::BottomLeft, true, false),
+    ] {
+        let settings = Settings {
+            ruler_origin: RulerOrigin {
+                area: RulerBox::Sheet,
+                corner,
+            },
+            ..Settings::default()
+        };
+        let (mut h, probe) = rig_on(recording_with_layout("manual-free"), Lang::En, settings);
+        h.run_steps(8);
+        use_tool(&mut h, &probe, spork_session::Tool::Measure);
+        let paper = paper_of(&h);
+        // Sheet space has y upwards: less y is further down on the screen.
+        let step = if screen_down { -1.0 } else { 1.0 } * 2.834_645_67 * 40.0;
+        let start = Point::new(paper.x0 + 100.0, paper.y0 + 250.0);
+        let from = at(&h, start);
+        let to = at(&h, Point::new(start.x, start.y + step));
+        drag(&mut h, from, to, 3);
+        let measure = h.state().canvas.measure.expect("a measurement");
+        assert_eq!(measure.dy > 0.0, positive, "{corner:?} {measure:?}");
+        assert!((measure.dy.abs() - 40.0).abs() < 5.0, "{measure:?}");
+    }
 }

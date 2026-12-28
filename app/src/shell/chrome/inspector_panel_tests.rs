@@ -12,14 +12,14 @@ use serde_json::{Value, json};
 use spork_i18n::Lang;
 use spork_model::{AssetId, AssetKind, EntityPath, PageId, PartId, PropertyPath};
 use spork_session::{
-    Command, DocId, Exchange, Recording, Request, Response, SelectionItem, Settings, SliceData,
-    ViewChange, ViewState,
+    Command, DocId, Exchange, Recording, Request, Response, RulerBox, RulerCorner, RulerOrigin,
+    SelectionItem, Settings, SliceData, ViewChange, ViewState,
 };
 
 use super::pages_panel_tests::{large, large_with, page_id};
 use super::preview_panel_tests::analysed;
 use super::settings_tests::{Probe, rig_in_workspace_without, rig_on, rig_read_only};
-use super::tests::{recording, recording_with_layouts, toggled};
+use super::tests::{recording, recording_with_layout, recording_with_layouts, toggled};
 use super::*;
 
 /// The shell of a recording on the workspace "Impose" with the inspector in front.
@@ -2794,4 +2794,158 @@ fn an_invalid_lip_stays_a_draft_and_escape_throws_it_away() {
     h.run_steps(4);
     assert!(dispatched(&probe).is_empty());
     assert_eq!(lip_input(&h).0, "8");
+}
+
+// --- The position of a slot and the ruler origin (M11f2b) -----------------------------------
+
+/// The free montage with a paper of 320 × 225 mm, a printable area 5 mm inside it and a plate
+/// reaching 10 mm beyond it on the left and 20 mm below; its first slot is at 10 mm, 10 mm and
+/// 90 × 50 mm large.
+fn framed_montage(plate: bool) -> Recording {
+    use spork_geom::Rect;
+
+    let mut rec = recording_with_layout("manual-free");
+    let mm = |v: f64| v * 72.0 / 25.4;
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::Sheet { sheet, .. },
+            ..
+        }) = &mut exchange.result
+        {
+            let paper = sheet.paper_rect;
+            sheet.printable_rect = Rect::new(
+                paper.x0 + mm(5.0),
+                paper.y0 + mm(5.0),
+                paper.x1 - mm(5.0),
+                paper.y1 - mm(5.0),
+            );
+            sheet.plate_rect = plate.then(|| {
+                Rect::new(
+                    paper.x0 - mm(10.0),
+                    paper.y0 - mm(20.0),
+                    paper.x1 + mm(10.0),
+                    paper.y1 + mm(25.0),
+                )
+            });
+        }
+    }
+    rec
+}
+
+/// The inspector with the first slot of the montage selected, the rulers at `origin`.
+fn on_slot(area: RulerBox, corner: RulerCorner, plate: bool) -> (Harness<'static, Shell>, Probe) {
+    let settings = Settings {
+        ruler_origin: RulerOrigin { area, corner },
+        ..Settings::default()
+    };
+    let (mut h, probe) = open_inspector(rig_on(framed_montage(plate), Lang::En, settings));
+    h.set_size(egui::vec2(1440.0, 2400.0));
+    h.run_steps(4);
+    let item = menu_tests::slot_item(&h, 0);
+    select(&mut h, &probe, vec![item]);
+    probe.clear();
+    (h, probe)
+}
+
+fn field_value(h: &Harness<'static, Shell>, label: &str) -> String {
+    h.get_by_role_and_label(Role::TextInput, label)
+        .accesskit_node()
+        .value()
+        .unwrap_or_default()
+}
+
+/// The trim rectangle of the slot that was written last, in millimetres `[x0, y0, x1, y1]`.
+fn written_rect(probe: &Probe) -> [f64; 4] {
+    let (command, _) = dispatched(probe).pop().expect("a write");
+    let Command::SetProperty { path, value } = command else {
+        panic!("{command:?}");
+    };
+    assert_eq!(path.pointer, "/generator/slots/0");
+    ["x0", "y0", "x1", "y1"].map(|name| {
+        let length: spork_geom::Length =
+            serde_json::from_value(value["trim_rect"][name].clone()).expect("a length");
+        length.to_pt() * 25.4 / 72.0
+    })
+}
+
+fn close_to(a: [f64; 4], b: [f64; 4]) {
+    assert!(
+        a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-3),
+        "{a:?} {b:?}"
+    );
+}
+
+#[test]
+fn the_position_of_a_slot_is_that_of_the_corner_of_the_ruler_origin() {
+    use RulerBox::{Plate, Printable, Sheet};
+    use RulerCorner::{BottomLeft, TopLeft};
+
+    for (area, corner, plate, x, y) in [
+        (Sheet, BottomLeft, false, "10", "10"),
+        (Sheet, TopLeft, false, "10", "165"),
+        (Printable, BottomLeft, false, "5", "5"),
+        (Printable, TopLeft, false, "5", "160"),
+        (Plate, BottomLeft, true, "20", "30"),
+        (Plate, TopLeft, true, "20", "190"),
+        // Without a plate the rulers start at the paper.
+        (Plate, TopLeft, false, "10", "165"),
+    ] {
+        let (h, _probe) = on_slot(area, corner, plate);
+        let at = format!("{area:?} {corner:?} {plate}");
+        assert!(
+            field_value(&h, "x").starts_with(x),
+            "{at}: {}",
+            field_value(&h, "x")
+        );
+        assert!(
+            field_value(&h, "y").starts_with(y),
+            "{at}: {}",
+            field_value(&h, "y")
+        );
+        assert!(field_value(&h, "Width").starts_with("90"), "{at}");
+        assert!(field_value(&h, "Height").starts_with("50"), "{at}");
+        // The line "Position" says the same.
+        assert!(
+            h.query_all_by_label_contains(&format!("x {x}"))
+                .next()
+                .is_some(),
+            "{at}"
+        );
+    }
+}
+
+#[test]
+fn what_is_typed_for_a_slot_is_written_in_sheet_coordinates() {
+    use RulerBox::{Plate, Printable, Sheet};
+    use RulerCorner::{BottomLeft, TopLeft};
+
+    // Sheet, bottom left: ruler and sheet coordinates are the same.
+    let (mut h, probe) = on_slot(Sheet, BottomLeft, false);
+    type_into(&mut h, "y", "30");
+    close_to(written_rect(&probe), [10.0, 30.0, 100.0, 80.0]);
+
+    // Printable, top left: 20 mm below the top of the printable area (220 mm).
+    let (mut h, probe) = on_slot(Printable, TopLeft, false);
+    type_into(&mut h, "y", "20");
+    close_to(written_rect(&probe), [10.0, 150.0, 100.0, 200.0]);
+
+    // Plate, bottom left: the plate starts 10 mm left of the paper.
+    let (mut h, probe) = on_slot(Plate, BottomLeft, true);
+    type_into(&mut h, "x", "25");
+    close_to(written_rect(&probe), [15.0, 10.0, 105.0, 60.0]);
+
+    // Plate, top left: the height grows downwards, the top edge stays.
+    let (mut h, probe) = on_slot(Plate, TopLeft, true);
+    type_into(&mut h, "Height", "70");
+    close_to(written_rect(&probe), [10.0, -10.0, 100.0, 60.0]);
+
+    // Bottom left: the bottom edge stays.
+    let (mut h, probe) = on_slot(Sheet, BottomLeft, false);
+    type_into(&mut h, "Width", "100");
+    close_to(written_rect(&probe), [10.0, 10.0, 110.0, 60.0]);
+
+    // Smaller than a point is refused.
+    let (mut h, probe) = on_slot(Sheet, BottomLeft, false);
+    type_into(&mut h, "Width", "0");
+    assert!(dispatched(&probe).is_empty());
 }

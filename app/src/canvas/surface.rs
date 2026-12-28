@@ -587,7 +587,10 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks) ->
         asks,
     );
     status.hint = canvas.gestures.hint();
-    status.measure = canvas.gestures.measure();
+    status.measure = canvas
+        .gestures
+        .measure()
+        .map(|measure| ruler::Ruler::new(loaded.sheet, env.settings.ruler_origin).orient(measure));
 
     let ppp = ui.ctx().pixels_per_point();
     let mut pages = Pages::new(env.store, &loaded);
@@ -716,6 +719,7 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks) ->
             preview,
             loaded.sheet.paper_rect,
             canvas.view.tools.measure_unit.unwrap_or(env.settings.units),
+            &ruler::Ruler::new(loaded.sheet, env.settings.ruler_origin),
         );
     }
 
@@ -784,6 +788,8 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks) ->
         }
     }
     if rulers_on && let Some(panel) = ruler_panel {
+        let note = ruler::plate_unset(loaded.sheet, env.settings.ruler_origin)
+            .then(|| env.texts.get("ui-ruler-plate-unset"));
         rulers::draw(&Rulers {
             painter: ui.painter(),
             area: full,
@@ -794,6 +800,7 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, canvas: &mut Canvas, asks: &mut Asks) ->
             pointer,
             tokens: env.tokens,
             lang: env.texts.lang(),
+            note: note.as_deref(),
         });
     }
     if canvas.tiles.as_ref().is_some_and(TileService::busy) {

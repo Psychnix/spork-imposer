@@ -18,7 +18,9 @@ use super::settings_tests::rig_with_data;
 use super::tests::{harness, recording_with_layout, wide};
 use super::*;
 use crate::canvas::{Change, Overlay, Overlays, Pair, Preset, WindowView, Zoom};
-use crate::shell::windows::Key as WindowKey;
+use crate::panels::PanelId;
+use crate::shell::windows::{Geometry, Key as WindowKey, Second};
+use crate::workspaces::dock;
 
 /// The job of the document the tests open (`tests::doc`).
 const JOB: &str = "00000000-0000-0000-0000-000050000009";
@@ -365,82 +367,127 @@ fn a_further_window_keeps_its_own_state_in_the_file() {
 // Review of the several windows (PR #22), round 1.
 
 #[test]
-fn what_a_further_window_showed_is_kept_when_it_is_closed_before_the_document() {
+fn a_further_window_that_is_closed_before_the_document_leaves_the_file() {
     let data = tempfile::tempdir().expect("a folder");
     let (mut h, _probe) = rig_with_data(recording_with_layout("nup-2x2-duplex"), data.path());
     h.run_steps(8);
     run(&mut h, "window.new");
+    run(&mut h, "window.new");
+    // Written once, with both, as the program may write at any end.
+    h.state_mut().save_workspaces();
+    let file = read(data.path());
+    assert!(file["canvas"]["window-2"]["window"].is_object(), "{file}");
     let key = h.state().second_windows()[0].key();
     let mut w = window(h.into_state(), key.clone());
-    w.state_mut()
-        .canvases
-        .get_mut(&(Some(key.clone()), DocId(1)))
-        .unwrap()
-        .apply(Change::Preset(Preset::All));
     w.run_steps(2);
     let mut h = harness(w.into_state(), wide());
-    h.run_steps(2);
-    // The window goes first, the document after it.
     h.state_mut().close_window(&key);
     h.run_steps(2);
-    assert!(
-        !h.state()
-            .canvases
-            .contains_key(&(Some(key.clone()), DocId(1))),
-        "the canvas of a closed window is dropped"
-    );
     let docs = close_document(&mut h);
     let file = read(data.path());
-    assert_eq!(
-        overlays_in(&file["canvas"]["window-2"]).len(),
-        Overlay::ALL.len(),
-        "what the window showed is in the file: {file}"
-    );
+    assert!(file["canvas"].get("window-2").is_none(), "{file}");
+    assert!(file["canvas"]["window-3"]["window"].is_object(), "{file}");
 
-    // And a window of the same name that opens next time has it.
     reopen(&mut h, docs);
-    run(&mut h, "window.new");
+    let numbers: Vec<u32> = h
+        .state()
+        .second_windows()
+        .iter()
+        .map(|s| s.number)
+        .collect();
+    assert_eq!(numbers, [3]);
+    // A restored window that is closed is gone as well.
     let key = h.state().second_windows()[0].key();
-    assert_eq!(
-        key,
-        WindowKey::Second {
-            doc: DocId(1),
-            number: 2
-        }
-    );
-    let w = window(h.into_state(), key.clone());
-    assert_eq!(
-        canvas_of(&w, &key).view.overlays,
-        Overlays::preset(Preset::All)
-    );
-}
-
-#[test]
-fn what_a_further_window_showed_is_written_when_the_program_ends_after_it_was_closed() {
-    let data = tempfile::tempdir().expect("a folder");
-    let (mut h, _probe) = rig_with_data(recording_with_layout("nup-2x2-duplex"), data.path());
-    h.run_steps(8);
-    run(&mut h, "window.new");
-    let key = h.state().second_windows()[0].key();
-    let mut w = window(h.into_state(), key.clone());
-    w.state_mut()
-        .canvases
-        .get_mut(&(Some(key.clone()), DocId(1)))
-        .unwrap()
-        .apply(Change::Preset(Preset::Minimal));
-    w.run_steps(2);
-    let mut h = harness(w.into_state(), wide());
-    h.run_steps(2);
     h.state_mut().close_window(&key);
     h.run_steps(2);
     h.state_mut().save_workspaces();
     let file = read(data.path());
+    assert!(file["canvas"].get("window-3").is_none(), "{file}");
+}
+
+#[test]
+fn two_further_windows_come_back_with_their_place_focus_mode_and_layout() {
+    let data = tempfile::tempdir().expect("a folder");
+    let (mut h, _probe) = rig_with_data(recording_with_layout("nup-2x2-duplex"), data.path());
+    h.run_steps(8);
+    run(&mut h, "window.new");
+    run(&mut h, "window.new");
+    {
+        let second = &mut h.state_mut().second;
+        second[0].geometry = Geometry {
+            rect: [40.0, 60.0, 802.0, 631.0],
+            inner: [800.0, 600.0],
+            ppp: 1.5,
+            maximized: false,
+        };
+        dock::open(&mut second[0].layout, PanelId::History);
+        second[1].geometry = Geometry {
+            rect: [-900.0, 10.0, 640.0, 480.0],
+            inner: [640.0, 480.0],
+            ppp: 2.0,
+            maximized: true,
+        };
+        second[1].focus_mode = true;
+    }
+    let before: Vec<_> = h.state().second_windows().to_vec();
+    let docs = close_document(&mut h);
+    assert!(h.state().second_windows().is_empty());
+    let file = read(data.path());
+    assert_eq!(file["canvas"]["window-2"]["window"]["ppp"], 1.5);
     assert_eq!(
-        overlays_in(&file["canvas"]["window-2"]).len(),
-        Overlay::ALL
-            .iter()
-            .filter(|o| Overlays::preset(Preset::Minimal).contains(**o))
-            .count(),
-        "{file}"
+        file["canvas"]["window-3"]["window"]["rect"],
+        json!([-900.0, 10.0, 640.0, 480.0])
     );
+
+    reopen(&mut h, docs);
+    let after = h.state().second_windows();
+    assert_eq!(after.len(), 2);
+    for (was, is) in before.iter().zip(after) {
+        assert_eq!(is.number, was.number);
+        assert_eq!(is.geometry, was.geometry);
+        assert_eq!(is.focus_mode, was.focus_mode);
+        assert_eq!(is.layout.id, was.layout.id);
+        assert_eq!(is.layout.open_panels(), was.layout.open_panels());
+    }
+    assert!(after[0].layout.open_panels().contains(&PanelId::History));
+    // The window system is handed the size of the content and whether it is maximised.
+    let plans: Vec<_> = h
+        .state_mut()
+        .plans()
+        .into_iter()
+        .filter(|plan| matches!(plan.key, WindowKey::Second { .. }))
+        .collect();
+    assert_eq!(plans[0].builder.inner_size, Some(egui::vec2(800.0, 600.0)));
+    assert_ne!(plans[0].builder.maximized, Some(true));
+    assert_eq!(plans[1].builder.maximized, Some(true));
+}
+
+#[test]
+fn an_entry_that_cannot_be_read_gives_no_further_window() {
+    let data = tempfile::tempdir().expect("a folder");
+    let layout: Value =
+        serde_json::from_str(&Second::new(DocId(1), 2).layout.to_json()).expect("a layout");
+    write(
+        data.path(),
+        &json!({
+            "version": 1,
+            "canvas": {
+                "window-2": { "window": { "rect": "here", "dock": layout } },
+                "window-3": { "window": { "rect": [0, 0, 500, 400], "dock": { "no": "layout" } } },
+                "window-4": { "mode": "reader" },
+                "window-x": { "window": { "rect": [0, 0, 500, 400], "dock": layout } },
+                "window-5": { "window": { "rect": [0, 0, 500, 400], "dock": layout } }
+            }
+        })
+        .to_string(),
+    );
+    let (mut h, _probe) = rig_with_data(recording_with_layout("nup-2x2-duplex"), data.path());
+    h.run_steps(8);
+    let numbers: Vec<u32> = h
+        .state()
+        .second_windows()
+        .iter()
+        .map(|s| s.number)
+        .collect();
+    assert_eq!(numbers, [5]);
 }

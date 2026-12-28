@@ -8,7 +8,8 @@ use std::cell::Cell;
 
 use egui::Ui;
 use serde_json::{Value, json};
-use spork_geom::{Length, Size, Unit};
+use spork_canvas::ruler::Ruler;
+use spork_geom::{Length, Point, Rect, Size, Unit};
 use spork_model::PageId;
 
 use super::fields::{COLORS, Entity, Field, Kind, Match, Opt};
@@ -35,6 +36,9 @@ pub struct Draw<'a> {
     pub lists: &'a Lists,
     /// What the origin rules need.
     pub extra: &'a Extra,
+    /// The rulers of the sheet of the selected slot, for the position of a slot; `None` while
+    /// that sheet is not known.
+    pub ruler: Option<Ruler>,
 }
 
 /// The lists a field can pick from.
@@ -663,6 +667,7 @@ fn draw(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>, label: &str, spec: &Row<'_>) -
                 .show(ui, &d.fx, spec)?;
             Some(Edit::Set(serde_json::to_value(picked).ok()?))
         }
+        Kind::Rect if one.entity == Entity::Slot => slot_rect(ui, d, one),
         Kind::Rect => rect(ui, d, one),
         Kind::Toggle(on_value) => {
             let on = (!mixed).then(|| !value.is_null());
@@ -1076,6 +1081,118 @@ fn rect(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>) -> Option<Edit> {
         }
     }
     edit
+}
+
+/// The smallest width and height of a slot (`panels-core.md` 5.3.6).
+const MIN_SLOT: f64 = 1.0;
+
+/// The trim rectangle of a slot of a free montage: the position of the corner that matches the
+/// corner of the ruler origin, in ruler coordinates, then width and height. What is typed is
+/// converted back to sheet coordinates; only the coordinates the input moves are written.
+fn slot_rect(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>) -> Option<Edit> {
+    let texts = d.fx.texts;
+    ui.label(texts.get(&one.field.label_key(one.entity)));
+    let stored: Vec<Value> = one
+        .objects
+        .iter()
+        .map(|object| {
+            object
+                .pointer(one.field.pointer)
+                .cloned()
+                .unwrap_or(Value::Null)
+        })
+        .collect();
+    let rects: Vec<Option<Rect>> = stored.iter().map(slot_bounds).collect();
+    // x, y, width and height of each slot, in points.
+    let numbers: Vec<Option<[f64; 4]>> = rects
+        .iter()
+        .map(|rect| {
+            let (rect, ruler) = ((*rect)?, d.ruler?);
+            let at = ruler.position(rect);
+            Some([at.x, at.y, rect.x1 - rect.x0, rect.y1 - rect.y0])
+        })
+        .collect();
+    let mut edit = None;
+    for (part, name) in ["x", "y", "w", "h"].into_iter().enumerate() {
+        let first = numbers.first().copied().flatten().map(|n| n[part]);
+        let same = first.filter(|first| {
+            numbers
+                .iter()
+                .all(|n| n.is_some_and(|n| (n[part] - first).abs() < 1e-6))
+        });
+        let shown = same.map(|pt| Number::Length(Length::from_pt_in(pt, d.unit)));
+        let row_label = texts.get(&format!("field-slot-rect-{name}"));
+        let spec = Row {
+            label: &row_label,
+            ..Row::default()
+        };
+        let salt = format!("{}-{name}", one.salt);
+        let event = NumberField::new(salt, NumberKind::Length(d.unit), shown)
+            .read_only(d.read_only || d.ruler.is_none())
+            .show(ui, &d.fx, &spec);
+        let Some(
+            NumberEvent::Commit(Number::Length(length))
+            | NumberEvent::Step {
+                value: Number::Length(length),
+                ..
+            }
+            | NumberEvent::Drag {
+                phase: DragPhase::End,
+                value: Number::Length(length),
+            },
+        ) = event
+        else {
+            continue;
+        };
+        let Some(ruler) = d.ruler else { continue };
+        if part > 1 && length.to_pt() < MIN_SLOT - 1e-9 {
+            edit = Some(Edit::Invalid(texts.get("field-error-out-of-range")));
+            continue;
+        }
+        let values = stored
+            .iter()
+            .zip(&rects)
+            .zip(&numbers)
+            .map(|((stored, rect), numbers)| {
+                let (Some(rect), Some([x, y, width, height])) = (*rect, *numbers) else {
+                    return stored.clone();
+                };
+                let to = length.to_pt();
+                let new = match part {
+                    0 => ruler.moved(rect, Point::new(to, y)),
+                    1 => ruler.moved(rect, Point::new(x, to)),
+                    2 => ruler.resized(rect, to, height),
+                    _ => ruler.resized(rect, width, to),
+                };
+                slot_written(stored, rect, new, d.unit)
+            })
+            .collect();
+        edit = Some(Edit::Each(values));
+    }
+    edit
+}
+
+/// The rectangle a stored value of a slot names, in points.
+fn slot_bounds(value: &Value) -> Option<Rect> {
+    let at = |name: &str| length_of(&value[name]).map(Length::to_pt);
+    Some(Rect::new(at("x0")?, at("y0")?, at("x1")?, at("y1")?))
+}
+
+/// `stored` with the coordinates that differ between `old` and `new` written in `unit`; the
+/// others stay as they were entered.
+fn slot_written(stored: &Value, old: Rect, new: Rect, unit: Unit) -> Value {
+    let mut value = stored.clone();
+    for (name, was, now) in [
+        ("x0", old.x0, new.x0),
+        ("y0", old.y0, new.y0),
+        ("x1", old.x1, new.x1),
+        ("y1", old.y1, new.y1),
+    ] {
+        if (was - now).abs() > 1e-6 {
+            value[name] = length_json(Length::from_pt_in(now, unit));
+        }
+    }
+    value
 }
 
 /// The colours of a part: the usual ones in a list, "custom" with two integers, and "unknown".

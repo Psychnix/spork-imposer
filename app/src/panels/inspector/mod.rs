@@ -24,6 +24,7 @@ use std::collections::BTreeMap;
 use egui::{CollapsingHeader, Label, RichText, Role, ScrollArea, Sense, Ui, WidgetInfo};
 use serde_json::{Value, json};
 use spork_canvas::gesture::effective_def;
+use spork_canvas::ruler::Ruler;
 use spork_geom::{Length, Size};
 use spork_model::job::{Job, JobMeta, PartKind};
 use spork_model::marks::{MarkDefRef, MarkInstance};
@@ -570,6 +571,8 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
         read_only: env.facts.read_only,
         lists: &lists,
         extra: &extra,
+        ruler: imposed_of(store, &objects)
+            .map(|sheet| Ruler::new(sheet, env.state.settings.ruler_origin)),
     };
 
     let mut panel = Panel {
@@ -612,6 +615,21 @@ fn take_answers(local: &mut Local, texts: &Texts) {
             _ => continue,
         };
         local.errors.insert(path, error_text(texts, &error));
+    }
+}
+
+/// The imposed sheet of the first selected slot, once its slice is here.
+fn imposed_of<'s>(
+    store: &'s SliceStore,
+    objects: &Objects,
+) -> Option<&'s spork_model::ImposedSheet> {
+    let &(layout, index, _) = objects.slots.first()?;
+    match store
+        .get(&Slice::Sheet { layout, index })
+        .and_then(|entry| entry.data.as_ref())
+    {
+        Some(SliceData::Sheet { sheet, .. }) => Some(sheet),
+        _ => None,
     }
 }
 
@@ -1113,17 +1131,8 @@ impl<'a> Panel<'a> {
 
     /// What the engine placed in the first selected slot.
     fn placement(&self) -> Option<&'a spork_model::imposed::Placement> {
-        let &(layout, sheet, key) = self.objects.slots.first()?;
-        let store: &'a SliceStore = self.store;
-        let Some(SliceData::Sheet { sheet: imposed, .. }) = store
-            .get(&Slice::Sheet {
-                layout,
-                index: sheet,
-            })
-            .and_then(|entry| entry.data.as_ref())
-        else {
-            return None;
-        };
+        let &(.., key) = self.objects.slots.first()?;
+        let imposed = imposed_of(self.store, &self.objects)?;
         imposed
             .front
             .placements
@@ -1156,11 +1165,15 @@ impl<'a> Panel<'a> {
             _ => texts.get("panel-inspector-slot-empty"),
         };
         let rect = placement.trim_rect;
+        let Some(ruler) = self.draw.ruler else {
+            return;
+        };
+        let corner = ruler.position(rect);
         let position = texts.fmt(
             "panel-inspector-slot-position",
             &[
-                ("x", &at(rect.x0)),
-                ("y", &at(rect.y0)),
+                ("x", &at(corner.x)),
+                ("y", &at(corner.y)),
                 ("w", &at(rect.x1 - rect.x0)),
                 ("h", &at(rect.y1 - rect.y0)),
             ],

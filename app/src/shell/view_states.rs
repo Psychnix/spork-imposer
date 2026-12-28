@@ -8,21 +8,26 @@
 //!
 //! The file holds the values of the windows and the id of the layout the place of the sheet
 //! belongs to, nothing of the content of the job. Other parts of the app add their own keys to
-//! the same file; what is not ours is kept as it was. A file that is missing or cannot be read
+//! the same file; what is not ours is kept as it was.
+//!
+//! A further window of a document also keeps under its name, in `window`, where it lies, its
+//! focus mode and its dock layout (spec `files.md` 15.1); it comes back with the document. A file that is missing or cannot be read
 //! gives the defaults, and the next write replaces it.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use spork_model::JobId;
 use spork_model::library::TemplateParameter;
 use spork_session::{DocId, DocumentInfo};
 
-use super::windows::Key;
+use super::windows::{Geometry, Key, Second};
 use crate::canvas::Canvas;
 use crate::canvas::flags::{Edit, Flags};
 use crate::canvas::saved::Saved;
+use crate::workspaces::model::Workspace;
 use crate::workspaces::store::write_atomic;
 
 /// The folder in the data folder of the user.
@@ -32,6 +37,8 @@ pub const FOLDER: &str = "workspace-state";
 const VERSION: u64 = 1;
 /// The key of the canvas windows in the file.
 const CANVAS: &str = "canvas";
+/// The key, in the entry of a further window, of what it needs to come back.
+const WINDOW: &str = "window";
 /// The key of what the structure panel hid and locked (spec `ui/panels-core` 6.4).
 const STRUCTURE: &str = "structure";
 /// The key of the fields shared as template parameters (spec `ui/panels-core` 7.5).
@@ -41,6 +48,61 @@ const OUTPUT_DIR: &str = "output_dir";
 
 /// The canvas of each window and document: the main window has the key `None`.
 pub type Canvases = HashMap<(Option<Key>, DocId), Canvas>;
+
+/// A further window as the file holds it, under `window` of its entry.
+#[derive(Debug, Serialize, Deserialize)]
+struct WindowFile {
+    rect: [f32; 4],
+    #[serde(default)]
+    inner: Option<[f32; 2]>,
+    #[serde(default)]
+    ppp: Option<f32>,
+    #[serde(default)]
+    maximized: bool,
+    #[serde(default)]
+    focus_mode: bool,
+    /// The layout of the window, in the form of a workspace file.
+    dock: Value,
+}
+
+impl WindowFile {
+    fn of(window: &Second) -> Option<Self> {
+        let Geometry {
+            rect,
+            inner,
+            ppp,
+            maximized,
+        } = window.geometry;
+        Some(Self {
+            rect,
+            inner: Some(inner),
+            ppp: Some(ppp),
+            maximized,
+            focus_mode: window.focus_mode,
+            dock: serde_json::from_str(&window.layout.to_json()).ok()?,
+        })
+    }
+
+    /// The window `number` of `doc`; `None` when the layout is none.
+    fn window(self, doc: DocId, number: u32) -> Option<Second> {
+        let mut window = Second::new(doc, number);
+        let (mut layout, _) = Workspace::from_json(&self.dock.to_string()).ok()?;
+        // The id names the document of this run.
+        layout.id = window.layout.id.clone();
+        window.layout = layout;
+        window.focus_mode = self.focus_mode;
+        window.geometry = Geometry {
+            rect: self.rect,
+            inner: self.inner.unwrap_or([self.rect[2], self.rect[3]]),
+            ppp: self
+                .ppp
+                .filter(|ppp| ppp.is_finite() && *ppp > 0.0)
+                .unwrap_or(1.0),
+            maximized: self.maximized,
+        };
+        Some(window)
+    }
+}
 
 /// The name of a window in the file; popouts are not kept (their layout is not either).
 fn name_of(scope: Option<&Key>) -> Option<String> {
@@ -81,9 +143,15 @@ impl ViewStates {
         }
     }
 
-    /// Follows the list of documents: a document that is not in it any more is written and its
-    /// canvases are dropped; new ones are noted.
-    pub fn follow(&mut self, documents: &[DocumentInfo], canvases: &mut Canvases) {
+    /// Follows the list of documents: a document that is not in it any more is written, with
+    /// the further `windows` it has, and its canvases are dropped; new ones are noted. Returns
+    /// the further windows of the new ones, in the order of their numbers.
+    pub fn follow(
+        &mut self,
+        documents: &[DocumentInfo],
+        canvases: &mut Canvases,
+        windows: &[Second],
+    ) -> Vec<Second> {
         let closed: Vec<DocId> = self
             .jobs
             .keys()
@@ -91,7 +159,7 @@ impl ViewStates {
             .filter(|doc| !documents.iter().any(|d| d.doc == *doc))
             .collect();
         for doc in closed {
-            self.save(doc, canvases);
+            self.save(doc, canvases, windows);
             canvases.retain(|(_, d), _| *d != doc);
             self.jobs.remove(&doc);
             self.files.remove(&doc);
@@ -100,13 +168,40 @@ impl ViewStates {
             self.parameters.remove(&doc);
             self.output_dirs.remove(&doc);
         }
+        let mut restored = Vec::new();
         for info in documents {
             if self.jobs.insert(info.doc, info.job_id).is_none() {
                 self.load_flags(info.doc);
                 self.load_parameters(info.doc);
                 self.load_output_dir(info.doc);
+                restored.extend(self.further_windows(info.doc));
             }
         }
+        restored
+    }
+
+    /// The further windows the file of `doc` kept, by number. An entry that cannot be read
+    /// gives no window.
+    fn further_windows(&mut self, doc: DocId) -> Vec<Second> {
+        let Some(Value::Object(entries)) = self.file(doc).and_then(|file| file.get(CANVAS)) else {
+            return Vec::new();
+        };
+        let mut windows: Vec<Second> = entries
+            .iter()
+            .filter_map(|(name, entry)| {
+                let number: u32 = name.strip_prefix("window-")?.parse().ok()?;
+                let value = entry.get(WINDOW).filter(|_| number >= 2)?;
+                let window = WindowFile::deserialize(value)
+                    .ok()
+                    .and_then(|file| file.window(doc, number));
+                if window.is_none() {
+                    tracing::warn!("workspace-state: the window {name} is not restored");
+                }
+                window
+            })
+            .collect();
+        windows.sort_by_key(|window| window.number);
+        windows
     }
 
     /// What the user hid and locked in `doc`; nothing for a document that is not known.
@@ -264,34 +359,35 @@ impl ViewStates {
         }))
     }
 
-    /// Notes what the window `scope` of `doc` showed, as it is closed while the document stays
-    /// open: its canvas is dropped with it, so the next write (`save`) could not find it. A
-    /// window of the same name that opens later finds it as well.
-    pub fn keep(&mut self, doc: DocId, scope: Option<&Key>, canvas: &Canvas) {
-        let Some(name) = name_of(scope) else { return };
-        let Ok(value) = serde_json::to_value(Saved::of(canvas)) else {
+    /// Takes the further window `number` of `doc` out of its file: it was closed while the
+    /// document stays open.
+    pub fn forget(&mut self, doc: DocId, number: u32) {
+        let Some(Value::Object(entries)) = self.file(doc).and_then(|file| file.get_mut(CANVAS))
+        else {
             return;
         };
-        let Some(file) = self.file(doc) else { return };
-        let mut windows = match file.remove(CANVAS) {
-            Some(Value::Object(map)) => map,
-            _ => Map::new(),
-        };
-        windows.insert(name, value);
-        file.insert(CANVAS.to_owned(), Value::Object(windows));
+        entries.remove(&format!("window-{number}"));
         self.kept.insert(doc);
     }
 
-    /// Writes the windows of `doc`; the keys of the file that are not the canvas windows stay,
-    /// and so do the windows that were not open in this run, and the ones that were closed
-    /// (`keep`).
-    pub fn save(&mut self, doc: DocId, canvases: &Canvases) {
+    /// Writes the windows of `doc`, the further ones of `further` with their place and layout;
+    /// the keys of the file that are not the canvas windows stay, and so do the windows that
+    /// were not open in this run.
+    pub fn save(&mut self, doc: DocId, canvases: &Canvases, further: &[Second]) {
+        let further: Vec<(u32, Value)> = further
+            .iter()
+            .filter(|window| window.doc == doc)
+            .filter_map(|window| {
+                let file = WindowFile::of(window)?;
+                Some((window.number, serde_json::to_value(file).ok()?))
+            })
+            .collect();
         let windows: Vec<(String, Saved)> = canvases
             .iter()
             .filter(|((_, d), _)| *d == doc)
             .filter_map(|((scope, _), canvas)| Some((name_of(scope.as_ref())?, Saved::of(canvas))))
             .collect();
-        if windows.is_empty() && !self.kept.contains(&doc) {
+        if windows.is_empty() && further.is_empty() && !self.kept.contains(&doc) {
             return;
         }
         let Some(dir) = self.dir.clone() else { return };
@@ -308,8 +404,20 @@ impl ViewStates {
             _ => Map::new(),
         };
         for (name, saved) in windows {
-            if let Ok(value) = serde_json::to_value(saved) {
+            if let Ok(mut value) = serde_json::to_value(saved) {
+                // What the window needs to come back stays unless it is written again below.
+                if let Some(window) = kept.get(&name).and_then(|entry| entry.get(WINDOW)) {
+                    value[WINDOW] = window.clone();
+                }
                 kept.insert(name, value);
+            }
+        }
+        for (number, window) in further {
+            let entry = kept
+                .entry(format!("window-{number}"))
+                .or_insert_with(|| Value::Object(Map::new()));
+            if let Value::Object(entry) = entry {
+                entry.insert(WINDOW.to_owned(), window);
             }
         }
         file.insert(CANVAS.to_owned(), Value::Object(kept));
@@ -347,10 +455,10 @@ impl ViewStates {
     }
 
     /// Writes the files of all open documents (the program ends).
-    pub fn save_all(&mut self, canvases: &Canvases) {
+    pub fn save_all(&mut self, canvases: &Canvases, further: &[Second]) {
         let docs: Vec<DocId> = self.jobs.keys().copied().collect();
         for doc in docs {
-            self.save(doc, canvases);
+            self.save(doc, canvases, further);
         }
     }
 }
@@ -395,14 +503,14 @@ mod tests {
     fn without_a_folder_nothing_is_kept_and_a_closed_document_takes_its_canvases_along() {
         let mut states = ViewStates::default();
         let mut canvases = Canvases::new();
-        states.follow(&[info()], &mut canvases);
+        states.follow(&[info()], &mut canvases, &[]);
         states
             .canvas(&mut canvases, &None, DocId(1))
             .apply(Change::Preset(Preset::All));
-        states.save(DocId(1), &canvases);
-        states.follow(&[], &mut canvases);
+        states.save(DocId(1), &canvases, &[]);
+        states.follow(&[], &mut canvases, &[]);
         assert!(canvases.is_empty());
-        states.follow(&[info()], &mut canvases);
+        states.follow(&[info()], &mut canvases, &[]);
         assert_eq!(
             states.canvas(&mut canvases, &None, DocId(1)).view,
             WindowView::default()
@@ -417,7 +525,7 @@ mod tests {
         // The canvas is drawn before the list of documents named the job: defaults, no file.
         let canvas = states.canvas(&mut canvases, &None, DocId(1));
         assert_eq!(canvas.view, WindowView::default());
-        states.save(DocId(1), &canvases);
+        states.save(DocId(1), &canvases, &[]);
         assert_eq!(
             std::fs::read_dir(data.path()).expect("the folder").count(),
             0
@@ -429,20 +537,20 @@ mod tests {
         let data = tempfile::tempdir().expect("a folder");
         let mut canvases = Canvases::new();
         let mut states = ViewStates::new(Some(data.path().to_path_buf()));
-        states.follow(&[info()], &mut canvases);
+        states.follow(&[info()], &mut canvases, &[]);
         assert_eq!(states.output_dir(Some(DocId(1))), None);
         states.set_output_dir(DocId(1), Some("/export/ausgabe".into()));
-        states.follow(&[], &mut canvases);
+        states.follow(&[], &mut canvases, &[]);
         assert_eq!(states.output_dir(Some(DocId(1))), None);
 
         let mut again = ViewStates::new(Some(data.path().to_path_buf()));
-        again.follow(&[info()], &mut canvases);
+        again.follow(&[info()], &mut canvases, &[]);
         assert_eq!(again.output_dir(Some(DocId(1))), Some("/export/ausgabe"));
         // Cleared, the key leaves the file.
         again.set_output_dir(DocId(1), None);
-        again.follow(&[], &mut canvases);
+        again.follow(&[], &mut canvases, &[]);
         let mut third = ViewStates::new(Some(data.path().to_path_buf()));
-        third.follow(&[info()], &mut canvases);
+        third.follow(&[info()], &mut canvases, &[]);
         assert_eq!(third.output_dir(Some(DocId(1))), None);
     }
 
@@ -462,19 +570,19 @@ mod tests {
         }))
         .expect("a parameter");
         let mut states = ViewStates::new(Some(data.path().to_path_buf()));
-        states.follow(&[info()], &mut canvases);
+        states.follow(&[info()], &mut canvases, &[]);
         assert!(states.parameters(Some(DocId(1))).is_empty());
         states.set_parameters(DocId(1), vec![parameter.clone()]);
         // The document closes: the file is written.
-        states.follow(&[], &mut canvases);
+        states.follow(&[], &mut canvases, &[]);
         assert!(states.parameters(Some(DocId(1))).is_empty());
 
         let mut again = ViewStates::new(Some(data.path().to_path_buf()));
-        again.follow(&[info()], &mut canvases);
+        again.follow(&[info()], &mut canvases, &[]);
         assert_eq!(again.parameters(Some(DocId(1))), [parameter]);
         // None left: the key goes from the file.
         again.set_parameters(DocId(1), Vec::new());
-        again.save_all(&canvases);
+        again.save_all(&canvases, &[]);
         let file = std::fs::read_to_string(
             data.path()
                 .join("00000000-0000-0000-0000-000000000001.json"),

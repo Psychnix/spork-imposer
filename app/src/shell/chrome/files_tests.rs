@@ -375,6 +375,29 @@ fn a_job_of_an_older_format_says_so_in_a_bar() {
 
 // --- save ---------------------------------------------------------------------------------
 
+/// Acceptance test 1 of `files.md` 16: `Ctrl+S` sends `save { force: false }`, and the dot of
+/// the tab goes once the session says `document_saved`.
+#[test]
+fn acceptance_1_ctrl_s_saves_and_the_dot_goes_after_document_saved() {
+    let (mut h, probe) = with_docs(&[named("Booklet", Some("/jobs/booklet.spork"), true)]);
+    let unsaved = h.state().texts().get("ui-tab-unsaved");
+    assert!(h.query_by_label_contains(&unsaved).is_some(), "the dot");
+    probe.clear();
+    h.key_press_modifiers(ctrl(), egui::Key::S);
+    h.run_steps(6);
+    assert_eq!(saves(&probe), [(DocId(1), false)]);
+    assert!(
+        h.query_by_label_contains(&unsaved).is_some(),
+        "not before the session says so"
+    );
+    probe.document_saved(&named("Booklet", Some("/jobs/booklet.spork"), false));
+    h.run_steps(8);
+    assert!(
+        h.query_by_label_contains(&unsaved).is_none(),
+        "the dot went"
+    );
+}
+
 #[test]
 fn saving_a_job_with_a_file_saves_it_in_place() {
     let (mut h, probe) = with_docs(&[named("Booklet", Some("/jobs/booklet.spork"), true)]);

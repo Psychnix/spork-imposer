@@ -13,6 +13,7 @@ use super::{Env, Out, Shell, tab_name};
 use crate::canvas::Host;
 use crate::design::{self, Tokens, space};
 use crate::panels::PanelId;
+use crate::shell::screens;
 use crate::shell::titlebar;
 use crate::shell::windows::{self, Key, Second};
 use crate::workspaces::dock::{self, Action as DockAction};
@@ -67,17 +68,30 @@ impl Shell {
                     ("app", &app),
                 ],
             );
-            wanted.push((second.key(), windows::SECOND_RECT, title));
+            wanted.push((second.key(), second.geometry.opening(), title));
         }
         self.retire_unscheduled_gestures(&wanted);
         let plans = wanted
             .iter()
             .map(|(key, rect, title)| {
                 // The place a window opened at stays what the window system is handed.
-                let rect = *self.opened.entry(key.clone()).or_insert(*rect);
+                let maximized = self
+                    .second
+                    .iter()
+                    .any(|s| s.key() == *key && s.geometry.maximized);
+                let (rect, maximized) =
+                    *self.opened.entry(key.clone()).or_insert((*rect, maximized));
+                let mut builder = windows::builder(title, rect);
+                if maximized {
+                    builder = builder.with_maximized(true);
+                }
+                // Under Wayland only the size is ours to choose.
+                if matches!(key, Key::Second { .. }) && screens::wayland() {
+                    builder.position = None;
+                }
                 Plan {
                     key: key.clone(),
-                    builder: windows::builder(title, rect),
+                    builder,
                 }
             })
             .collect();
@@ -448,7 +462,11 @@ impl Shell {
                     dock::dock_back(workspace, at);
                 }
             }
-            Key::Second { .. } => self.second.retain(|s| s.key() != *key),
+            Key::Second { doc, number } => {
+                self.second.retain(|s| s.key() != *key);
+                // A window that was closed does not come back with its document.
+                self.view_states.forget(*doc, *number);
+            }
         }
         self.opened.remove(key);
         self.window_tab.remove(key);
@@ -568,13 +586,7 @@ impl Shell {
             if open {
                 self.retire_gestures(&key);
             }
-            // A window that closes while its document stays leaves what it showed in the state
-            // of the document (a document that closes wrote it before: `follow`).
-            if let Some(canvas) = self.canvases.remove(&key)
-                && open
-            {
-                self.view_states.keep(key.1, key.0.as_ref(), &canvas);
-            }
+            self.canvases.remove(&key);
         }
     }
 
@@ -620,9 +632,24 @@ impl Shell {
         popouts.chain(self.second.iter().map(Second::key)).collect()
     }
 
-    /// Keeps where a popout is, so the next start opens it there.
+    /// Keeps where a window is: a popout for the next start, a further window of a document
+    /// for the next time the document opens.
     fn remember_place(&mut self, ctx: &Context, key: &Key) {
         let Key::Popout { workspace, panel } = key else {
+            let info = ctx.input(|i| i.viewport().clone());
+            let zoom = ctx.zoom_factor();
+            if let Some(second) = self.second.iter_mut().find(|s| s.key() == *key) {
+                second.geometry.update(&info, zoom);
+                // Wayland tells no position, so the size comes from what is drawn.
+                if screens::wayland() && !second.geometry.maximized {
+                    let size = ctx.content_rect().size() * zoom;
+                    if size.x >= windows::MIN_SIZE[0] && size.y >= windows::MIN_SIZE[1] {
+                        second.geometry.inner = [size.x, size.y];
+                        second.geometry.rect[2] = size.x;
+                        second.geometry.rect[3] = size.y;
+                    }
+                }
+            }
             return;
         };
         let Some(rect) =
