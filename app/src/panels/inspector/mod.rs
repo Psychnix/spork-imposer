@@ -573,6 +573,11 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
         extra: &extra,
         ruler: imposed_of(store, &objects)
             .map(|sheet| Ruler::new(sheet, env.state.settings.ruler_origin)),
+        montage_origin: imposed_of(store, &objects)
+            .and_then(|sheet| sheet.form_rect)
+            .map_or(spork_geom::Point::new(0.0, 0.0), |r| {
+                spork_geom::Point::new(r.x0, r.y0)
+            }),
     };
 
     let mut panel = Panel {

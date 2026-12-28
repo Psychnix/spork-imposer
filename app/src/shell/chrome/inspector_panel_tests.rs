@@ -2915,6 +2915,47 @@ fn the_position_of_a_slot_is_that_of_the_corner_of_the_ruler_origin() {
 }
 
 #[test]
+fn a_montage_on_a_sheet_sized_from_the_layout_counts_from_its_margins() {
+    // With a sheet size from the layout the engine puts the montage at the margins (here
+    // 5 mm left, 8 mm below); the stored rectangles are relative to that point.
+    let mm = |v: f64| v * 72.0 / 25.4;
+    let mut rec = framed_montage(false);
+    for exchange in &mut rec.exchanges {
+        if let Ok(Response::Slice {
+            data: SliceData::Sheet { sheet, .. },
+            ..
+        }) = &mut exchange.result
+        {
+            let paper = sheet.paper_rect;
+            sheet.form_rect = Some(spork_geom::Rect::new(
+                paper.x0 + mm(5.0),
+                paper.y0 + mm(8.0),
+                paper.x0 + mm(105.0),
+                paper.y0 + mm(68.0),
+            ));
+        }
+    }
+    let (mut h, probe) = open_inspector(rig_on(rec, Lang::En, Settings::default()));
+    h.set_size(egui::vec2(1440.0, 2400.0));
+    h.run_steps(4);
+    let item = menu_tests::slot_item(&h, 0);
+    select(&mut h, &probe, vec![item]);
+    probe.clear();
+    assert!(
+        field_value(&h, "x").starts_with("15"),
+        "{}",
+        field_value(&h, "x")
+    );
+    assert!(
+        field_value(&h, "y").starts_with("18"),
+        "{}",
+        field_value(&h, "y")
+    );
+    type_into(&mut h, "x", "20");
+    close_to(written_rect(&probe), [15.0, 10.0, 105.0, 60.0]);
+}
+
+#[test]
 fn what_is_typed_for_a_slot_is_written_in_sheet_coordinates() {
     use RulerBox::{Plate, Printable, Sheet};
     use RulerCorner::{BottomLeft, TopLeft};

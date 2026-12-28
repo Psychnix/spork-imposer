@@ -39,6 +39,9 @@ pub struct Draw<'a> {
     /// The rulers of the sheet of the selected slot, for the position of a slot; `None` while
     /// that sheet is not known.
     pub ruler: Option<Ruler>,
+    /// Where the engine put the origin of a free montage on that sheet: its slot rectangles are
+    /// stored relative to it (with a sheet size from the layout it lies at the margins).
+    pub montage_origin: Point,
 }
 
 /// The lists a field can pick from.
@@ -1102,7 +1105,12 @@ fn slot_rect(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>) -> Option<Edit> {
                 .unwrap_or(Value::Null)
         })
         .collect();
-    let rects: Vec<Option<Rect>> = stored.iter().map(slot_bounds).collect();
+    // In sheet space: the stored rectangles are relative to the origin of the montage.
+    let shift = d.montage_origin;
+    let rects: Vec<Option<Rect>> = stored
+        .iter()
+        .map(|value| slot_bounds(value).map(|r| r.translate(shift.x, shift.y)))
+        .collect();
     // x, y, width and height of each slot, in points.
     let numbers: Vec<Option<[f64; 4]>> = rects
         .iter()
@@ -1164,7 +1172,8 @@ fn slot_rect(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>) -> Option<Edit> {
                     2 => ruler.resized(rect, to, height),
                     _ => ruler.resized(rect, width, to),
                 };
-                slot_written(stored, rect, new, d.unit)
+                let back = |r: Rect| r.translate(-shift.x, -shift.y);
+                slot_written(stored, back(rect), back(new), d.unit)
             })
             .collect();
         edit = Some(Edit::Each(values));
