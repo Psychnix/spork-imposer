@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Findings of the configuration and sidecar checks (spec `hotfolder` 3.3).
+//! Findings of the configuration and sidecar checks (spec `hotfolder` 3.3) and the error codes
+//! of the runtime.
 //!
 //! The text of a finding is the message `hotfolder-finding-<code>` in
 //! `resources/i18n/<lang>/hotfolder.ftl`, filled with [`Finding::args`].
@@ -39,9 +40,37 @@ pub mod codes {
     pub const PATTERN: &str = "E_HF_PATTERN";
     /// A sidecar file is not valid.
     pub const SIDECAR_INVALID: &str = "E_HF_SIDECAR_INVALID";
+    /// Two different sidecar files in one group. Arguments `first`, `second`.
+    pub const SIDECAR_CONFLICT: &str = "E_HF_SIDECAR_CONFLICT";
+    /// Another program owns the state folder. Argument `owner`.
+    pub const OWNED: &str = "E_HF_OWNED";
+    /// An input is larger than `max_file_mb`.
+    pub const TOO_LARGE: &str = "E_HF_TOO_LARGE";
+    /// An input did not become stable in time.
+    pub const UNSTABLE: &str = "E_HF_UNSTABLE";
+    /// The data source of an input did not appear in time.
+    pub const DATA_MISSING: &str = "E_HF_DATA_MISSING";
+    /// The command line found errors (exit 1).
+    pub const CHECK: &str = "E_HF_CHECK";
+    /// An input cannot be used (exit 2).
+    pub const INPUT: &str = "E_HF_INPUT";
+    /// An input is encrypted and no password fits.
+    pub const ENCRYPTED: &str = "E_HF_ENCRYPTED";
+    /// Reading or writing failed.
+    pub const IO: &str = "E_HF_IO";
+    /// The command line failed or crashed.
+    pub const INTERNAL: &str = "E_HF_INTERNAL";
+    /// The job took longer than allowed.
+    pub const TIMEOUT: &str = "E_HF_TIMEOUT";
+    /// The job needed more memory than allowed.
+    pub const MEMORY: &str = "E_HF_MEMORY";
+    /// An input vanished or changed after it became stable.
+    pub const INPUT_CHANGED: &str = "E_HF_INPUT_CHANGED";
+    /// The job was cancelled.
+    pub const CANCELLED: &str = "E_HF_CANCELLED";
 
     /// All codes.
-    pub const ALL: [&str; 14] = [
+    pub const ALL: [&str; 28] = [
         CONFIG_SYNTAX,
         DUPLICATE_NAME,
         DIR_MISSING,
@@ -56,6 +85,20 @@ pub mod codes {
         NO_ERROR_ACTION,
         PATTERN,
         SIDECAR_INVALID,
+        SIDECAR_CONFLICT,
+        OWNED,
+        TOO_LARGE,
+        UNSTABLE,
+        DATA_MISSING,
+        CHECK,
+        INPUT,
+        ENCRYPTED,
+        IO,
+        INTERNAL,
+        TIMEOUT,
+        MEMORY,
+        INPUT_CHANGED,
+        CANCELLED,
     ];
 }
 
