@@ -1458,7 +1458,8 @@ fn a_restart_runs_the_missing_post_actions() {
 }
 
 /// Spec 14.14: old files of the hotfolder in `done` go, a foreign file stays, and the journal
-/// loses the old job.
+/// does not forget the old job of a younger file (an input moved late): the file must still
+/// count as the hotfolder's own when it expires. Until then that run does not compact.
 #[test]
 fn old_files_go_and_foreign_files_stay() {
     let site = Site::new();
@@ -1519,7 +1520,12 @@ fn old_files_go_and_foreign_files_stay() {
     handle.stop();
     assert_eq!(names(&done), set(&["foreign.pdf", "y.pdf"]));
     assert!(!site.state().join("logs").join("a").exists() || !logs.exists());
-    assert!(site.journal("a").is_empty(), "{:?}", site.journal("a"));
+    let left: Vec<String> = site
+        .journal("a")
+        .iter()
+        .flat_map(|e| e.inputs.iter().map(|i| i.name.clone()))
+        .collect();
+    assert!(left.contains(&"y.pdf".to_owned()), "{left:?}");
 }
 
 /// Reads one HTTP request; answers 200.

@@ -26,7 +26,7 @@ use crate::finding::{Finding, codes};
 use crate::group::{Batcher, group_key};
 use crate::journal::{
     ActionResult, Entry, InputRecord, JobError, JobState, Journal, actions_unfinished, format_utc,
-    last_states, new_job_id, sha256_file,
+    last_states, new_job_id, parse_utc, sha256_file,
 };
 use crate::names::{Vars, expand_pattern};
 use crate::owner::OwnerLock;
@@ -521,6 +521,21 @@ fn sweep(state_dir: &Path, config: &HotfolderConfig, retention_days: u32, now_un
         names.insert(file_name(&sidecar_path(path)));
     }
     let owned = retention::Owned::new(names);
+    // The names of the jobs that a compaction keeps: a file of only the other jobs would no
+    // longer count as the hotfolder's own once the journal forgets them.
+    let mut lasting = BTreeSet::new();
+    for entry in last_states(&entries).iter().filter(|e| {
+        !matches!(e.state, JobState::Done | JobState::Error)
+            || parse_utc(&e.at).is_none_or(|at| at >= limit)
+            || actions_unfinished(e)
+    }) {
+        for input in &entry.inputs {
+            let path = Path::new(&input.name);
+            lasting.insert(file_name(path));
+            lasting.insert(file_name(&sidecar_path(path)));
+        }
+    }
+    let lasting = retention::Owned::new(lasting);
     // Files that actions still to run work on stay (spec 8).
     let error_dir = absolute(&config.error_dir);
     let mut keep = BTreeSet::new();
@@ -542,16 +557,26 @@ fn sweep(state_dir: &Path, config: &HotfolderConfig, retention_days: u32, now_un
         if let Err(e) = retention::sweep_folder(folder, &owned, &keep, limit) {
             tracing::warn!(hotfolder = %config.name, "retention: {}: {e}", folder.display());
         }
-        match retention::expired(folder, &owned, &keep, limit) {
-            Ok(left) if left.is_empty() => {}
+        // Every own file that is left, old or younger than its job (an input that reached the
+        // folder late), must keep an owner in the journal.
+        match retention::expired(folder, &owned, &keep, i64::MAX) {
             Ok(left) => {
-                tracing::warn!(
-                    hotfolder = %config.name,
-                    "retention: {} old file(s) left in {}; the journal keeps them",
-                    left.len(),
-                    folder.display()
-                );
-                clean = false;
+                let orphans = left
+                    .iter()
+                    .filter(|path| {
+                        path.file_name()
+                            .and_then(|name| name.to_str())
+                            .is_some_and(|name| !lasting.contains(name))
+                    })
+                    .count();
+                if orphans > 0 {
+                    tracing::warn!(
+                        hotfolder = %config.name,
+                        "retention: {orphans} file(s) of old jobs left in {}; the journal keeps them",
+                        folder.display()
+                    );
+                    clean = false;
+                }
             }
             Err(_) => clean = false,
         }
@@ -2176,9 +2201,8 @@ fn retry_leftovers(folder: &mut Folder) {
         {
             then.arrived.append(&mut moved);
             then.entry.action_files = lossy(&then.arrived);
-            if done.is_err()
-                && let Err(e) = folder.journal.append(then.entry.clone())
-            {
+            // Also on success: a stop before the actions start must not lose a numbered name.
+            if let Err(e) = folder.journal.append(then.entry.clone()) {
                 folder.note("journal", &e);
             }
         }

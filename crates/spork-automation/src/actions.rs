@@ -216,7 +216,7 @@ pub fn body(subject: &Subject, context: &Context) -> Value {
 enum Transfer {
     Copy,
     Move,
-    /// Into an input folder: written under `.<name>.part`, then renamed, so that the
+    /// Into an input folder: written under `.spork-<job>.part`, then renamed, so that the
     /// stability check there sees only whole files.
     Chain,
 }
@@ -265,14 +265,10 @@ fn transfer(subject: &mut Subject, dir: &Path, how: Transfer, job: &str) -> Outc
 }
 
 /// Copies under a temporary name of this job next to `wanted`, then renames it to a free name
-/// and returns that.
+/// and returns that. The temporary name does not grow with the output name: a long valid name
+/// must not exceed the limit of the file system.
 fn copy_whole(from: &Path, wanted: &Path, job: &str) -> io::Result<PathBuf> {
-    let mut name = std::ffi::OsString::from(".");
-    name.push(wanted.file_name().unwrap_or_default());
-    name.push(".");
-    name.push(job);
-    name.push(".part");
-    let temporary = wanted.with_file_name(name);
+    let temporary = wanted.with_file_name(format!(".spork-{job}.part"));
     let placed = fs::copy(from, &temporary).and_then(|_| {
         let _placing = placing();
         let target = free_path(wanted);
