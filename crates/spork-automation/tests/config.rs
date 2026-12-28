@@ -541,9 +541,9 @@ fn file_name_patterns() {
 #[test]
 fn long_and_reserved_names() {
     let long = "ä".repeat(300);
-    let out = expand_pattern(&format!("{long}.pdf"), &vars()).expect("cut");
+    let out = expand_pattern(&format!("{}.pdf", "a".repeat(300)), &vars()).expect("cut");
     assert_eq!(out.chars().count(), 200);
-    assert!(out.ends_with("ä.pdf"));
+    assert!(out.ends_with("a.pdf"));
     // A job placeholder is never split.
     let pattern = format!("{}{{sheet.index:02}}", "x".repeat(195));
     assert_eq!(
@@ -558,7 +558,34 @@ fn long_and_reserved_names() {
         "{out}"
     );
     assert!(spork_expr::Template::parse(&out).is_ok(), "{out}");
-    assert_eq!(sanitize_file_name(&long).chars().count(), 200);
+    // Names stay within 255 bytes of UTF-8, also with many wide characters.
+    let wide = expand_pattern(&format!("{}.pdf", "ä".repeat(190)), &vars()).expect("cut");
+    assert!(
+        wide.len() <= 255 && wide.ends_with("ä.pdf"),
+        "{}",
+        wide.len()
+    );
+    // Incomplete conditions are refused by the check and by the expansion.
+    for bad in ["{if side}front.pdf", "a{end}.pdf", "a{else}b.pdf"] {
+        assert_eq!(
+            check_pattern(bad, PatternKind::FileName, None)
+                .expect_err(bad)
+                .code,
+            codes::PATTERN,
+            "{bad}"
+        );
+        assert!(expand_pattern(bad, &vars()).is_err(), "{bad}");
+    }
+    assert!(
+        check_pattern(
+            "{name}{if side}-{side}{end}_{date}.pdf",
+            PatternKind::FileName,
+            None
+        )
+        .is_ok()
+    );
+    assert_eq!(sanitize_file_name(&"b".repeat(300)).chars().count(), 200);
+    assert!(sanitize_file_name(&long).len() <= 255);
     assert_eq!(sanitize_file_name("con.pdf"), "_con.pdf");
     assert_eq!(sanitize_file_name("COM1"), "_COM1");
     assert_eq!(sanitize_file_name("a."), "a_");

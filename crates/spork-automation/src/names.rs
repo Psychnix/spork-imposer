@@ -30,6 +30,9 @@ pub const JOB_VARIABLES: [&str; 13] = [
 /// Longest file name in characters.
 pub const MAX_NAME_CHARS: usize = 200;
 
+/// Longest file name in bytes of UTF-8: most file systems allow 255 bytes per name.
+pub const MAX_NAME_BYTES: usize = 255;
+
 /// Values of the hotfolder variables.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Vars {
@@ -206,7 +209,39 @@ pub fn check_pattern(
             return Err(error("unknown", &content));
         }
     }
+    if kind == PatternKind::FileName {
+        check_conditions(pattern)?;
+    }
     Ok(())
+}
+
+/// Checks that the conditions of the template language in a file name pattern are complete:
+/// every `{if …}` has its `{end}`, no `{else}` or `{end}` stands alone. Values of the hotfolder
+/// stand in as plain text.
+fn check_conditions(pattern: &str) -> Result<(), Finding> {
+    let vars = Vars::default();
+    let mut skeleton = String::new();
+    for token in tokens(pattern)? {
+        match token {
+            Token::Char('{') => skeleton.push_str("{{"),
+            Token::Char('}') => skeleton.push_str("}}"),
+            Token::Char(c) => skeleton.push(c),
+            // As in `expand_pattern`: a hotfolder value first, else a placeholder of the job.
+            Token::Placeholder(content)
+                if value(&vars, PatternKind::FileName, &content).is_none()
+                    && !content.starts_with("param.")
+                    && is_job_placeholder(&content) =>
+            {
+                skeleton.push('{');
+                skeleton.push_str(&content);
+                skeleton.push('}');
+            }
+            Token::Placeholder(_) => skeleton.push('x'),
+        }
+    }
+    Template::parse(&skeleton)
+        .map(|_| ())
+        .map_err(|_| error("syntax", pattern))
 }
 
 /// Whether a unit of an expanded pattern is a condition of the template language.
@@ -227,7 +262,12 @@ fn clean(c: char) -> char {
 /// reserved device name.
 fn finish(mut units: Vec<String>) -> String {
     let length = |units: &[String]| units.iter().map(|u| u.chars().count()).sum::<usize>();
-    if length(&units) > MAX_NAME_CHARS {
+    let bytes = |units: &[String]| units.iter().map(String::len).sum::<usize>();
+    let too_long = |units: &[String], extension: &[String]| {
+        length(units) + length(extension) > MAX_NAME_CHARS
+            || bytes(units) + bytes(extension) > MAX_NAME_BYTES
+    };
+    if too_long(&units, &[]) {
         // A short extension of plain characters stays.
         let dot = units
             .iter()
@@ -235,7 +275,7 @@ fn finish(mut units: Vec<String>) -> String {
             .filter(|&at| units.len() - at <= 11 && units[at..].iter().all(|u| u.len() <= 4));
         let extension = dot.map_or_else(Vec::new, |at| units.split_off(at));
         // Conditions of the job stay, so the pattern stays balanced: only text and values go.
-        while length(&units) + length(&extension) > MAX_NAME_CHARS {
+        while too_long(&units, &extension) {
             let Some(at) = units.iter().rposition(|u| !is_control(u)) else {
                 break;
             };
@@ -258,7 +298,7 @@ fn finish(mut units: Vec<String>) -> String {
             && stem.ends_with(|c: char| c.is_ascii_digit()));
     if reserved {
         name.insert(0, '_');
-        if name.chars().count() > MAX_NAME_CHARS {
+        if name.chars().count() > MAX_NAME_CHARS || name.len() > MAX_NAME_BYTES {
             name.pop();
         }
     }
@@ -277,12 +317,14 @@ pub fn sanitize_file_name(name: &str) -> String {
 /// Fills the hotfolder variables into an `output_pattern`. The result is again a template for
 /// the command line: job variables stay as written, and braces of the text and of the values
 /// are doubled. Forbidden characters become `_`, and the name has at most
-/// [`MAX_NAME_CHARS`] characters.
+/// [`MAX_NAME_CHARS`] characters and [`MAX_NAME_BYTES`] bytes. Conditions of the template
+/// language must be complete.
 ///
 /// # Errors
 /// `E_HF_PATTERN` for an unknown variable, a missing parameter value or a brace that does not
 /// match.
 pub fn expand_pattern(pattern: &str, vars: &Vars) -> Result<String, Finding> {
+    check_conditions(pattern)?;
     let escape = |c: char| match clean(c) {
         '{' => "{{".to_owned(),
         '}' => "}}".to_owned(),
