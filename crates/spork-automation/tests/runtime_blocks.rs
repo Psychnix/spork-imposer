@@ -614,8 +614,16 @@ fn a_result_of_several_files_stays_together_when_a_name_is_taken() {
     // Several files that name each other: together in a folder of the job, names unchanged.
     fs::write(out.join("y.pdf"), b"old").expect("old");
     let set = commit_result(&out, &dir.path().join("0190bbbb-2222"), &["y.pdf", "y.jdf"]);
-    assert_eq!(set, ["0190bbbb/y.pdf", "0190bbbb/y.jdf"]);
+    assert_eq!(set, ["0190bbbb-2222/y.pdf", "0190bbbb-2222/y.jdf"]);
     assert_eq!(fs::read(out.join("y.pdf")).expect("old"), b"old");
+    // A second job started in the same second has the same first characters: its own folder.
+    let next = commit_result(&out, &dir.path().join("0190bbbb-4444"), &["y.pdf", "y.jdf"]);
+    assert_eq!(next, ["0190bbbb-4444/y.pdf", "0190bbbb-4444/y.jdf"]);
+    // Names taken in the folder of the job as well: the next free folder.
+    fs::create_dir_all(out.join("0190bbbb-5555")).expect("folder");
+    fs::write(out.join("0190bbbb-5555/y.pdf"), b"other").expect("other");
+    let again = commit_result(&out, &dir.path().join("0190bbbb-5555"), &["y.pdf", "y.jdf"]);
+    assert_eq!(again, ["0190bbbb-5555-2/y.pdf", "0190bbbb-5555-2/y.jdf"]);
     // No name taken: straight into the output folder.
     let free = commit_result(&out, &dir.path().join("0190cccc-3333"), &["z.pdf", "z.jdf"]);
     assert_eq!(free, ["z.pdf", "z.jdf"]);

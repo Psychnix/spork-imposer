@@ -610,17 +610,25 @@ pub fn commit(
     let prefix = match done.get(SET_KEY) {
         Some(prefix) => PathBuf::from(prefix),
         None => {
-            let taken = relatives.len() > 1
-                && relatives.iter().any(|relative| {
+            let taken = |folder: &Path| {
+                relatives.iter().any(|relative| {
                     exists(&staging.join(relative))
-                        && exists(&output_dir.join(&base).join(relative))
-                });
-            let prefix = if taken {
+                        && exists(&output_dir.join(folder).join(relative))
+                })
+            };
+            let prefix = if relatives.len() > 1 && taken(&base) {
+                // The whole job ID: its first characters are only a time and repeat.
                 let job = staging
                     .file_name()
-                    .map(|n| n.to_string_lossy().chars().take(8).collect::<String>())
+                    .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_default();
-                base.join(job)
+                let mut folder = base.join(&job);
+                let mut n = 2u32;
+                while taken(&folder) {
+                    folder = base.join(format!("{job}-{n}"));
+                    n += 1;
+                }
+                folder
             } else {
                 base.clone()
             };
