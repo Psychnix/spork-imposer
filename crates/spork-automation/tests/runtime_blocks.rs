@@ -12,8 +12,8 @@ use spork_automation::config::{DataRule, HotfolderConfig, Mode, Stability, parse
 use spork_automation::finding::codes;
 use spork_automation::group::{Batcher, group_key};
 use spork_automation::journal::{
-    Entry, InputRecord, JobState, Journal, compact, format_utc, last_states, new_job_id, parse_utc,
-    sha256_file,
+    ActionResult, Entry, InputRecord, JobState, Journal, compact, format_utc, last_states,
+    new_job_id, parse_utc, sha256_file,
 };
 use spork_automation::owner::{OwnerLock, read_owner};
 use spork_automation::params::{Origin, load_sidecar, resolve, sidecar_path};
@@ -358,6 +358,12 @@ fn entry(job: &str, state: JobState, at: i64) -> Entry {
         issues: None,
         duration_ms: None,
         actions: Vec::new(),
+        actions_planned: None,
+        action_files: Vec::new(),
+        action_base: None,
+        action_names: Vec::new(),
+        actions_wait: false,
+        params_cut: Vec::new(),
     }
 }
 
@@ -395,6 +401,24 @@ fn journal_appends_and_recovers() {
     let (entries, next) = Journal::load(state, "a").expect("load");
     assert_eq!(next, 3);
     assert_eq!(entries[0].params["text"].chars().count(), 200);
+    assert_eq!(entries[0].params_cut, ["text"]);
+    assert!(entries[1].params_cut.is_empty());
+    // Written again, the shortened value stays marked.
+    let mut journal = Journal::open(state, "a").expect("open");
+    journal.append(entries[0].clone()).expect("append");
+    drop(journal);
+    let (again, _) = Journal::load(state, "a").expect("load");
+    assert_eq!(again[2].params_cut, ["text"]);
+    let lines = fs::read_to_string(&path).expect("read");
+    fs::write(
+        &path,
+        lines
+            .lines()
+            .take(2)
+            .map(|l| format!("{l}\n"))
+            .collect::<String>(),
+    )
+    .expect("write");
     assert_eq!(entries[1].inputs[0].mtime_ns, 1_796_646_605_123_456_789);
     let good = fs::read(&path).expect("read");
 
@@ -461,6 +485,36 @@ fn compacting_keeps_open_and_recent_jobs() {
         .append(entry("x", JobState::Waiting, now))
         .expect("append");
     assert_eq!(Journal::load(state, "a").expect("load").1, 10);
+}
+
+#[test]
+fn compacting_keeps_jobs_with_unfinished_actions() {
+    let temp = TempDir::new().expect("temp");
+    let state = temp.path();
+    let day = 86_400;
+    let now = 100 * day;
+    let result = |index| ActionResult {
+        index,
+        ok: true,
+        message: String::new(),
+    };
+    let mut half = entry("half", JobState::Done, day);
+    half.actions_planned = Some(2);
+    half.actions = vec![result(0)];
+    let mut all = entry("all", JobState::Done, day);
+    all.actions_planned = Some(2);
+    all.actions = vec![result(0), result(1)];
+    let mut waiting = entry("waiting", JobState::Error, day);
+    waiting.actions_planned = Some(1);
+    waiting.actions_wait = true;
+    let mut journal = Journal::open(state, "a").expect("open");
+    for e in [half, all, waiting] {
+        journal.append(e).expect("append");
+    }
+    journal.compact(30, now).expect("compact");
+    let (entries, _) = Journal::load(state, "a").expect("load");
+    let jobs: Vec<String> = last_states(&entries).into_iter().map(|e| e.job).collect();
+    assert_eq!(jobs, ["half", "waiting"]);
 }
 
 #[test]

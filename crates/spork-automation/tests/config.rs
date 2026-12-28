@@ -12,8 +12,8 @@ use spork_automation::config::{
 };
 use spork_automation::finding::{Severity, codes, message_id};
 use spork_automation::names::{
-    JOB_VARIABLES, PatternKind, Vars, check_pattern, expand_argument, expand_data_pattern,
-    expand_pattern, filename_params, sanitize_file_name,
+    JOB_VARIABLES, PatternKind, Vars, argument_uses, check_pattern, expand_argument,
+    expand_data_pattern, expand_pattern, filename_params, sanitize_file_name,
 };
 use spork_automation::sidecar::{MAX_SIDECAR_BYTES, ParamValue, parse_sidecar};
 use spork_automation::{Finding, config_schema, sidecar_schema};
@@ -627,6 +627,11 @@ fn arguments_data_patterns_and_file_name_variables() {
         expand_argument("--f={output}:{{{param.qty}}}", &vars()).expect("argument"),
         "--f=/out/a b.pdf:{5/6}"
     );
+    // An escaped `{{output}}` is text: the program then runs once, not once per file.
+    assert!(argument_uses("--f={output}", "output"));
+    assert!(!argument_uses("--f={{output}}", "output"));
+    assert!(argument_uses("{{{output}}}", "output"));
+    assert!(!argument_uses("{outputs_dir}", "output"));
     assert_eq!(
         expand_data_pattern("{name}.csv", &vars()).expect("data"),
         "flyer{1}.csv"

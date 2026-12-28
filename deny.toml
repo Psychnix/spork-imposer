@@ -42,6 +42,8 @@ confidence-threshold = 0.9
 unused-allowed-license = "allow"
 exceptions = [
   { crate = "spork-sep-worker", allow = ["AGPL-3.0-or-later"] },
+  # Only on wasm32 (rustls-platform-verifier), which we never build; root certificates are data (ADR-0029).
+  { crate = "webpki-root-certs", allow = ["CDLA-Permissive-2.0"] },
 ]
 
 [licenses.private]

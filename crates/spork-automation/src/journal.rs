@@ -116,6 +116,29 @@ pub struct Entry {
     /// Actions done so far.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub actions: Vec<ActionResult>,
+    /// Number of post or error actions the job has to run; set with `Done` or `Error`. A
+    /// restart runs those without a result (spec 5.5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actions_planned: Option<usize>,
+    /// The files the next action works on: the outputs or the inputs in the error folder,
+    /// after a `move` at their new place.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub action_files: Vec<String>,
+    /// The folder `action_files` are named relative to, once a `move` changed it; without it
+    /// the output folder or the error folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action_base: Option<String>,
+    /// The names of `action_files` relative to the folder they came from, once a `move` (also
+    /// one that failed partway) moved them; without them relative to `action_base`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub action_names: Vec<String>,
+    /// The error actions wait for the inputs to reach the error folder.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub actions_wait: bool,
+    /// The parameters whose values the journal keeps shortened (longer than
+    /// [`MAX_PARAM_CHARS`]): an action resumed after a restart must not use them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub params_cut: Vec<String>,
 }
 
 /// A new job id (UUID v7).
@@ -247,7 +270,8 @@ fn sync_dir(dir: &Path) -> io::Result<()> {
 pub struct Journal {
     state_dir: PathBuf,
     name: String,
-    file: File,
+    /// `None` after a compaction that could not open the file again.
+    file: Option<File>,
     len: u64,
     next_seq: u64,
 }
@@ -280,7 +304,7 @@ impl Journal {
         Ok(Self {
             state_dir: state_dir.to_path_buf(),
             name: hotfolder_name.to_owned(),
-            file,
+            file: Some(file),
             len,
             next_seq: next_seq(&content.entries),
         })
@@ -302,19 +326,27 @@ impl Journal {
     /// If it cannot be written; the file then stays as before.
     pub fn append(&mut self, mut entry: Entry) -> io::Result<()> {
         entry.seq = self.next_seq;
-        for value in entry.params.values_mut() {
-            *value = cut_param(value);
+        for (name, value) in &mut entry.params {
+            if value.chars().count() > MAX_PARAM_CHARS {
+                *value = cut_param(value);
+                if !entry.params_cut.contains(name) {
+                    entry.params_cut.push(name.clone());
+                }
+            }
         }
+        entry.params_cut.sort();
         let mut line = serde_json::to_vec(&entry)?;
         line.push(b'\n');
-        let written = self
-            .file
+        let Some(file) = self.file.as_mut() else {
+            return Err(io::Error::other("journal closed"));
+        };
+        let written = file
             .seek(SeekFrom::Start(self.len))
-            .and_then(|_| self.file.write_all(&line))
-            .and_then(|()| self.file.sync_data());
+            .and_then(|_| file.write_all(&line))
+            .and_then(|()| file.sync_data());
         if let Err(e) = written {
             // A partial line would end up in the middle of the file.
-            let _ = self.file.set_len(self.len);
+            let _ = file.set_len(self.len);
             return Err(e);
         }
         self.len += line.len() as u64;
@@ -328,19 +360,25 @@ impl Journal {
     ///
     /// # Errors
     /// As [`compact`]; the journal is then closed and has to be opened again.
-    pub fn compact(self, retention_days: u32, now_unix: i64) -> io::Result<Self> {
-        let Self {
-            state_dir,
-            name,
-            file,
-            next_seq: seq,
-            ..
-        } = self;
-        drop(file);
-        compact(&state_dir, &name, retention_days, now_unix)?;
-        let mut journal = Self::open(&state_dir, &name)?;
-        journal.next_seq = journal.next_seq.max(seq);
-        Ok(journal)
+    pub fn compact(mut self, retention_days: u32, now_unix: i64) -> io::Result<Self> {
+        self.compact_open(retention_days, now_unix)?;
+        Ok(self)
+    }
+
+    /// [`compact`] for a journal that stays in use; `seq` goes on counting.
+    ///
+    /// # Errors
+    /// As [`compact`]. If the file cannot be opened again, every later [`Journal::append`]
+    /// fails until a restart.
+    pub fn compact_open(&mut self, retention_days: u32, now_unix: i64) -> io::Result<()> {
+        // Windows does not replace a file that is open.
+        drop(self.file.take());
+        let compacted = compact(&self.state_dir, &self.name, retention_days, now_unix);
+        let reopened = Self::open(&self.state_dir, &self.name)?;
+        self.file = reopened.file;
+        self.len = reopened.len;
+        self.next_seq = self.next_seq.max(reopened.next_seq);
+        compacted
     }
 }
 
@@ -362,8 +400,18 @@ pub fn last_states(entries: &[Entry]) -> Vec<Entry> {
     out
 }
 
+/// Whether actions of a finished or failed job still have to run: they wait for the inputs, or
+/// a planned action has no result.
+#[must_use]
+pub fn actions_unfinished(entry: &Entry) -> bool {
+    entry.actions_wait
+        || entry.actions_planned.is_some_and(|planned| {
+            (0..planned).any(|i| !entry.actions.iter().any(|a| a.index == i))
+        })
+}
+
 /// Rewrites a journal without the finished and failed jobs whose last entry is older than
-/// `retention_days`; 0 keeps everything. A [`Journal`] that is open for this file must use
+/// `retention_days` and whose actions are all done; 0 keeps everything. A [`Journal`] that is open for this file must use
 /// [`Journal::compact`] instead.
 ///
 /// # Errors
@@ -385,6 +433,8 @@ pub fn compact(
         .filter(|e| matches!(e.state, JobState::Done | JobState::Error))
         // An unreadable time keeps the job.
         .filter(|e| parse_utc(&e.at).is_some_and(|at| at < limit))
+        // A restart still has to run its missing actions.
+        .filter(|e| !actions_unfinished(e))
         .map(|e| e.job)
         .collect();
     if dropped.is_empty() {
