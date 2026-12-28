@@ -360,6 +360,7 @@ fn entry(job: &str, state: JobState, at: i64) -> Entry {
         actions: Vec::new(),
         actions_planned: None,
         action_files: Vec::new(),
+        action_base: None,
     }
 }
 

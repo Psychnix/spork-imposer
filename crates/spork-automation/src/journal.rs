@@ -124,6 +124,10 @@ pub struct Entry {
     /// after a `move` at their new place.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub action_files: Vec<String>,
+    /// The folder `action_files` are named relative to, once a `move` changed it; without it
+    /// the output folder or the error folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action_base: Option<String>,
 }
 
 /// A new job id (UUID v7).

@@ -95,6 +95,24 @@ pub fn sweep_folder(dir: &Path, owned: &Owned, limit_unix: i64) -> io::Result<Ve
     Ok(deleted)
 }
 
+/// The files directly in `dir` that `owned` contains and that are older than `limit_unix`:
+/// after [`sweep_folder`], those it could not delete.
+pub fn expired(dir: &Path, owned: &Owned, limit_unix: i64) -> io::Result<Vec<PathBuf>> {
+    let mut left = Vec::new();
+    for path in entries(dir)? {
+        let is_owned = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| owned.contains(name));
+        if is_owned
+            && fs::symlink_metadata(&path).is_ok_and(|metadata| is_old_file(&metadata, limit_unix))
+        {
+            left.push(path);
+        }
+    }
+    Ok(left)
+}
+
 /// Deletes every file below `logs_dir` (recursively) older than `limit_unix`, then removes
 /// folders that became empty (not `logs_dir` itself). Returns the deleted files in path order.
 pub fn sweep_logs(logs_dir: &Path, limit_unix: i64) -> io::Result<Vec<PathBuf>> {
@@ -252,6 +270,23 @@ mod tests {
         assert!(root.join("foreign.pdf").exists());
         assert!(root.join("sub").join("a.pdf").exists());
         assert!(root.join("c.pdf").is_dir());
+    }
+
+    #[test]
+    fn names_the_old_owned_files_that_are_left() {
+        let dir = tempfile::tempdir().unwrap();
+        file(&dir.path().join("a.pdf"), OLD);
+        file(&dir.path().join("b.pdf"), OLD);
+        file(&dir.path().join("new.pdf"), NEW);
+        file(&dir.path().join("foreign.pdf"), OLD);
+        let owned = owned(&["a.pdf", "b.pdf", "new.pdf"]);
+        let limit = LIMIT;
+        assert_eq!(
+            expired(dir.path(), &owned, limit).unwrap(),
+            [dir.path().join("a.pdf"), dir.path().join("b.pdf")]
+        );
+        sweep_folder(dir.path(), &owned, limit).unwrap();
+        assert!(expired(dir.path(), &owned, limit).unwrap().is_empty());
     }
 
     #[test]

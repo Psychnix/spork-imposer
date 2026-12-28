@@ -488,16 +488,17 @@ fn lossy(paths: &[PathBuf]) -> Vec<String> {
 }
 
 /// Deletes the old files of a hotfolder in its done and error folders and its logs (spec 8).
-/// Problems go to the service log only.
-fn sweep(state_dir: &Path, config: &HotfolderConfig, retention_days: u32, now_unix: i64) {
+/// Problems go to the service log only. `false` if an old file of the hotfolder is left: the
+/// journal must then not be compacted, or the file would no longer count as its own.
+fn sweep(state_dir: &Path, config: &HotfolderConfig, retention_days: u32, now_unix: i64) -> bool {
     let Some(limit) = retention::limit(retention_days, now_unix) else {
-        return;
+        return true;
     };
     let entries = match Journal::load(state_dir, &config.name) {
         Ok((entries, _)) => entries,
         Err(e) => {
             tracing::warn!(hotfolder = %config.name, "retention: journal unreadable: {e}");
-            return;
+            return false;
         }
     };
     let mut names = BTreeSet::new();
@@ -511,9 +512,23 @@ fn sweep(state_dir: &Path, config: &HotfolderConfig, retention_days: u32, now_un
     if let Done::Dir(dir) = &config.done {
         folders.push(absolute(dir));
     }
+    let mut clean = true;
     for folder in folders.iter().filter(|f| f.is_dir()) {
         if let Err(e) = retention::sweep_folder(folder, &owned, limit) {
             tracing::warn!(hotfolder = %config.name, "retention: {}: {e}", folder.display());
+        }
+        match retention::expired(folder, &owned, limit) {
+            Ok(left) if left.is_empty() => {}
+            Ok(left) => {
+                tracing::warn!(
+                    hotfolder = %config.name,
+                    "retention: {} old file(s) left in {}; the journal keeps them",
+                    left.len(),
+                    folder.display()
+                );
+                clean = false;
+            }
+            Err(_) => clean = false,
         }
     }
     let logs = state_dir.join("logs").join(&config.name);
@@ -522,6 +537,7 @@ fn sweep(state_dir: &Path, config: &HotfolderConfig, retention_days: u32, now_un
     {
         tracing::warn!(hotfolder = %config.name, "retention: logs: {e}");
     }
+    clean
 }
 
 /// Runs actions one after the other until the end or a stop.
@@ -545,6 +561,7 @@ fn run_actions(
             index: *index,
             outcome,
             files: subject.files.clone(),
+            base: subject.base.clone(),
         });
     }
     let _ = sender.send(ActionEvent::End {
@@ -593,6 +610,8 @@ enum ActionEvent {
         outcome: actions::Outcome,
         /// Where the files are after the action.
         files: Vec<PathBuf>,
+        /// The folder they are named relative to, after a `move` its target.
+        base: PathBuf,
     },
     End {
         job: String,
@@ -639,14 +658,16 @@ pub fn start(config: Config, options: RuntimeOptions) -> Result<RuntimeHandle, F
     for config in hotfolders.into_iter().filter(|h| h.enabled) {
         let name = config.name.clone();
         // Before compacting: the journal names the files that may go.
-        sweep(
-            &state_dir,
-            &config,
-            service.retention_days,
-            options.clock.now_unix(),
-        );
+        let now = options.clock.now_unix();
+        let clean = sweep(&state_dir, &config, service.retention_days, now);
         let journal = Journal::open(&state_dir, &name)
-            .and_then(|j| j.compact(service.retention_days, options.clock.now_unix()))
+            .and_then(|j| {
+                if clean {
+                    j.compact(service.retention_days, now)
+                } else {
+                    Ok(j)
+                }
+            })
             .map_err(|e| failed(format!("journal of {name}: {e}")))?;
         let (entries, _) = Journal::load(&state_dir, &name)
             .map_err(|e| failed(format!("journal of {name}: {e}")))?;
@@ -837,6 +858,7 @@ impl Runtime {
             actions: Vec::new(),
             actions_planned: None,
             action_files: Vec::new(),
+            action_base: None,
         };
         change(&mut entry);
         if let Err(e) = folder.journal.append(entry.clone()) {
@@ -1646,6 +1668,7 @@ impl Runtime {
                     index,
                     outcome,
                     files,
+                    base,
                 } => {
                     let Some(run) = self.action_runs.get_mut(&job) else {
                         continue;
@@ -1657,6 +1680,7 @@ impl Runtime {
                         message: outcome.message.clone(),
                     });
                     run.entry.action_files = lossy(&files);
+                    run.entry.action_base = Some(base.to_string_lossy().into_owned());
                     run.entry.at = format_utc(self.options.clock.now_unix());
                     let german = self.service.language == Language::De;
                     let what = match (run.on_error, german) {
@@ -1717,8 +1741,9 @@ impl Runtime {
         let now = self.options.clock.now_unix();
         let days = self.service.retention_days;
         for folder in self.folders.values_mut() {
-            sweep(&self.service.state_dir, &folder.config, days, now);
-            if let Err(e) = folder.journal.compact_open(days, now) {
+            if sweep(&self.service.state_dir, &folder.config, days, now)
+                && let Err(e) = folder.journal.compact_open(days, now)
+            {
                 folder.note("journal", &e);
             }
         }
@@ -1796,10 +1821,10 @@ impl Runtime {
                     }
                     // The actions the journal does not list as done.
                     if entry.actions_planned.is_some() {
-                        let base = if entry.state == JobState::Error {
-                            folder.error_dir.clone()
-                        } else {
-                            folder.output_dir.clone()
+                        let base = match &entry.action_base {
+                            Some(base) => PathBuf::from(base),
+                            None if entry.state == JobState::Error => folder.error_dir.clone(),
+                            None => folder.output_dir.clone(),
                         };
                         let subject = Subject {
                             base,

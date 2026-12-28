@@ -582,6 +582,7 @@ fn write_journal(site: &Site, input: &Path, states: &[(JobState, u32)]) -> Strin
                 actions: Vec::new(),
                 actions_planned: None,
                 action_files: Vec::new(),
+                action_base: None,
             })
             .expect("append");
     }
@@ -1465,6 +1466,7 @@ fn old_files_go_and_foreign_files_stay() {
                     actions: Vec::new(),
                     actions_planned: None,
                     action_files: Vec::new(),
+                    action_base: None,
                 })
                 .expect("append");
         }

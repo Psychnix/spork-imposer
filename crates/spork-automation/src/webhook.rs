@@ -39,20 +39,20 @@ pub const PAUSES: [Duration; 2] = [Duration::from_secs(5), Duration::from_secs(3
 
 /// Sends the `POST` up to three times.
 ///
-/// `sleep` is called with each pause. A status of 300 or more and a transport error count as a
-/// failed attempt.
+/// `pause` is called with each pause; it returns `false` to give up, such as on a stop, and no
+/// further attempt is made. A status of 300 or more and a transport error count as a failed
+/// attempt.
 ///
 /// # Errors
 ///
 /// Returns the message of the third failed attempt.
-pub fn send(request: &Request<'_>, sleep: &dyn Fn(Duration)) -> Result<u16, String> {
+pub fn send(request: &Request<'_>, pause: &dyn Fn(Duration) -> bool) -> Result<u16, String> {
     let agent = agent(request.timeout);
     let mut result = attempt(&agent, request);
-    for pause in PAUSES {
-        if result.is_ok() {
+    for wait in PAUSES {
+        if result.is_ok() || !pause(wait) {
             break;
         }
-        sleep(pause);
         result = attempt(&agent, request);
     }
     result
@@ -180,7 +180,10 @@ mod tests {
 
     fn run(request: &Request<'_>) -> (Result<u16, String>, Vec<Duration>) {
         let pauses = RefCell::new(Vec::new());
-        let result = send(request, &|pause| pauses.borrow_mut().push(pause));
+        let result = send(request, &|pause| {
+            pauses.borrow_mut().push(pause);
+            true
+        });
         (result, pauses.into_inner())
     }
 
@@ -273,6 +276,21 @@ mod tests {
         let message = run(&bad).0.unwrap_err();
         assert!(!message.contains(SECRET), "{message}");
         assert!(!format!("{bad:?}").contains(SECRET));
+    }
+
+    #[test]
+    fn a_stop_during_a_pause_makes_no_further_attempt() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/hook", listener.local_addr().unwrap());
+        drop(listener);
+        let body = serde_json::json!({});
+        let pauses = RefCell::new(0);
+        let result = send(&request(&url, &body), &|_| {
+            *pauses.borrow_mut() += 1;
+            false
+        });
+        assert!(result.is_err());
+        assert_eq!(*pauses.borrow(), 1);
     }
 
     #[test]

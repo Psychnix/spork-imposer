@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::config::Action;
-use crate::exec::{drain, free_path, inherit_env, move_file};
+use crate::exec::{drain, free_path, inherit_env, move_file, placing};
 use crate::journal::{Issues, JobError, JobState};
 use crate::names::{Vars, expand_argument};
 use crate::webhook;
@@ -118,11 +118,11 @@ pub fn perform(
             if let Some(subdir) = subdir {
                 dir.push(subdir);
             }
-            transfer(subject, &dir, Transfer::Copy)
+            transfer(subject, &dir, Transfer::Copy, &context.job)
         }
-        Action::Move { to } => transfer(subject, &absolute(to), Transfer::Move),
+        Action::Move { to } => transfer(subject, &absolute(to), Transfer::Move, &context.job),
         Action::Chain { hotfolder } => match context.input_dirs.get(hotfolder) {
-            Some(dir) => transfer(subject, dir, Transfer::Chain),
+            Some(dir) => transfer(subject, dir, Transfer::Chain, &context.job),
             None => Outcome::failed(format!("unknown hotfolder {hotfolder}")),
         },
         Action::Run {
@@ -221,7 +221,7 @@ enum Transfer {
     Chain,
 }
 
-fn transfer(subject: &mut Subject, dir: &Path, how: Transfer) -> Outcome {
+fn transfer(subject: &mut Subject, dir: &Path, how: Transfer, job: &str) -> Outcome {
     let mut done = Vec::new();
     for file in &subject.files {
         // An input folder is flat; elsewhere the subfolders of the outputs stay.
@@ -231,16 +231,17 @@ fn transfer(subject: &mut Subject, dir: &Path, how: Transfer) -> Outcome {
             relative(&subject.base, file)
         };
         let result = (|| -> io::Result<PathBuf> {
-            let target = free_path(&dir.join(&name));
-            if let Some(parent) = target.parent() {
+            let wanted = dir.join(&name);
+            if let Some(parent) = wanted.parent() {
                 fs::create_dir_all(parent)?;
             }
             if how == Transfer::Move {
+                let _placing = placing();
+                let target = free_path(&wanted);
                 move_file(file, &target)?;
-            } else {
-                copy_whole(file, &target)?;
+                return Ok(target);
             }
-            Ok(target)
+            copy_whole(file, &wanted, job)
         })();
         match result {
             Ok(target) => done.push(target),
@@ -257,21 +258,31 @@ fn transfer(subject: &mut Subject, dir: &Path, how: Transfer) -> Outcome {
     let count = done.len();
     if how == Transfer::Move {
         subject.files = done;
+        // The files keep their names relative to the new folder.
+        subject.base = dir.to_path_buf();
     }
     Outcome::ok(format!("{count} → {}", dir.display()))
 }
 
-/// Copies under a temporary name next to the target, then renames.
-fn copy_whole(from: &Path, to: &Path) -> io::Result<()> {
+/// Copies under a temporary name of this job next to `wanted`, then renames it to a free name
+/// and returns that.
+fn copy_whole(from: &Path, wanted: &Path, job: &str) -> io::Result<PathBuf> {
     let mut name = std::ffi::OsString::from(".");
-    name.push(to.file_name().unwrap_or_default());
+    name.push(wanted.file_name().unwrap_or_default());
+    name.push(".");
+    name.push(job);
     name.push(".part");
-    let temporary = to.with_file_name(name);
-    if let Err(e) = fs::copy(from, &temporary).and_then(|_| fs::rename(&temporary, to)) {
+    let temporary = wanted.with_file_name(name);
+    let placed = fs::copy(from, &temporary).and_then(|_| {
+        let _placing = placing();
+        let target = free_path(wanted);
+        fs::rename(&temporary, &target)?;
+        Ok(target)
+    });
+    if placed.is_err() {
         let _ = fs::remove_file(&temporary);
-        return Err(e);
     }
-    Ok(())
+    placed
 }
 
 fn run(
@@ -402,16 +413,17 @@ fn wait(command: &mut Command, timeout: Duration, cancel: &AtomicBool) -> Option
     Some(Ok((code, take(out), take(err))))
 }
 
-/// Sleeps for `pause`, but wakes up early on a stop.
-fn pause_unless(cancel: &AtomicBool, pause: Duration) {
+/// Sleeps for `pause`, but wakes up early on a stop; `false` after a stop.
+fn pause_unless(cancel: &AtomicBool, pause: Duration) -> bool {
     let until = Instant::now() + pause;
     while !cancel.load(Ordering::SeqCst) {
         let left = until.saturating_duration_since(Instant::now());
         if left.is_zero() {
-            break;
+            return true;
         }
         thread::sleep(left.min(Duration::from_millis(100)));
     }
+    false
 }
 
 fn absolute(path: &Path) -> PathBuf {
@@ -501,6 +513,69 @@ mod tests {
         assert!(subject.files[0].exists(), "a copy leaves the file");
         let names: Vec<_> = fs::read_dir(target.join("sub")).unwrap().collect();
         assert_eq!(names.len(), 3, "no temporary file stays");
+    }
+
+    #[test]
+    fn a_copy_after_a_move_keeps_the_subfolders() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut subject = subject(dir.path(), &["sub/a.pdf"]);
+        let archive = dir.path().join("archive");
+        let backup = dir.path().join("backup");
+        let context = context(JobState::Done);
+        assert!(
+            go(
+                &Action::Move {
+                    to: archive.clone()
+                },
+                &mut subject,
+                &context
+            )
+            .ok
+        );
+        assert_eq!(subject.base, archive);
+        let copy = Action::Copy {
+            to: backup.clone(),
+            subdir: None,
+        };
+        assert!(go(&copy, &mut subject, &context).ok);
+        assert!(archive.join("sub/a.pdf").is_file());
+        assert!(backup.join("sub/a.pdf").is_file());
+    }
+
+    #[test]
+    fn copies_of_several_jobs_at_once_keep_every_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("in");
+        let threads: Vec<_> = (0..8)
+            .map(|i| {
+                let source = dir.path().join(format!("job{i}"));
+                fs::create_dir_all(&source).unwrap();
+                fs::write(source.join("a.pdf"), format!("{i}")).unwrap();
+                let mut subject = Subject {
+                    files: vec![source.join("a.pdf")],
+                    base: source,
+                };
+                let target = target.clone();
+                thread::spawn(move || {
+                    let mut context = context(JobState::Done);
+                    context.job = format!("job{i}");
+                    let copy = Action::Copy {
+                        to: target,
+                        subdir: None,
+                    };
+                    assert!(go(&copy, &mut subject, &context).ok);
+                })
+            })
+            .collect();
+        for thread in threads {
+            thread.join().unwrap();
+        }
+        let mut contents: Vec<_> = fs::read_dir(&target)
+            .unwrap()
+            .map(|e| fs::read_to_string(e.unwrap().path()).unwrap())
+            .collect();
+        contents.sort();
+        assert_eq!(contents, ["0", "1", "2", "3", "4", "5", "6", "7"]);
     }
 
     #[test]

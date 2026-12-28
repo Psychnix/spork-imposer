@@ -511,6 +511,17 @@ fn exists(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok()
 }
 
+/// Held while a free name is picked and taken: the control thread and the action threads of
+/// several jobs may put the same name into one folder at once.
+static PLACING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Takes [`PLACING`]; a poisoned lock still serves, it guards no data.
+pub(crate) fn placing() -> std::sync::MutexGuard<'static, ()> {
+    PLACING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// `path`, or with a number if something has that name already.
 pub(crate) fn free_path(path: &Path) -> PathBuf {
     if !exists(path) {
@@ -716,6 +727,7 @@ pub fn move_inputs(paths: &[PathBuf], target_dir: &Path) -> io::Result<Vec<PathB
         let Some(name) = path.file_name() else {
             continue;
         };
+        let _placing = placing();
         let target = free_path(&target_dir.join(name));
         move_file(path, &target)?;
         // The retention counts from the move, not from when the file was made (spec 8).
