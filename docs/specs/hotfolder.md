@@ -142,10 +142,10 @@ Zusätzlich je Eintrag `aktion_fehlgeschlagen: true`, wenn eine Nachaktion schei
 
 ### 5.3 Ausführung eines Auftrags
 1. **Bereitstellen:** Ordner `<output_dir>/.spork-staging/<job>/` anlegen (derselbe Datenträger wie das Ziel, damit Umbenennen atomar ist).
-2. **Aufruf:** `spork impose --template <T> <eingaben…> -o <staging> --json --now <now> --lang <language> [--profile P] [--data D] [--library-dir …] [--password-file …] [--set <param>=<wert> …] [--set /output/file_name=<muster>]`. Arbeitsordner = `staging`. Umgebung: nur `PATH`, `SYSTEMROOT`/`TEMP`/`TMP` (Windows), `HOME`, `TMPDIR`, `LANG`; keine weiteren Variablen des Dienstes.
+2. **Aufruf:** `spork impose --template <T> <eingaben…> -o <staging> --json --now <now> --lang <language> [--profile P] [--data D] [--library-dir …] [--password-file …] [--set <param>=<wert> …] [--set /output/file_name=<muster als JSON-Text>]`; ein `--set`, das mit `/` beginnt, wirkt als JSON-Zeiger auf den instanziierten Auftrag (`cli.md` 5). Arbeitsordner = `staging`. Umgebung: nur `PATH`, `SYSTEMROOT`/`TEMP`/`TMP` (Windows), `HOME`, `TMPDIR`, `LANG`; keine weiteren Variablen des Dienstes.
 3. **Grenzen:** Zeitlimit `timeout_minutes`, Speicherlimit `memory_mb` (Windows: Job-Objekt mit `JOB_OBJECT_LIMIT_PROCESS_MEMORY`; Linux: `setrlimit(RLIMIT_AS)`; macOS: Wächter, der alle 500 ms den Speicher des Kindes liest und es beim Überschreiten beendet). Überschritten: Prozess beenden, `E_HF_TIMEOUT` bzw. `E_HF_MEMORY`.
 4. **Ergebnis:** stdout ist genau ein JSON-Objekt (cli.md 4); es wird als `result.json` in `staging` gelegt.
-5. **Übernehmen** bei Exit 0: jede Datei aus `result.json.files` aus `staging` nach `output_dir` (bzw. `output_subdir`) umbenennen. Existiert das Ziel: nach `on_conflict` des Auftrags (`overwrite`, `number`; `ask` gilt im Hotfolder als `number`). Dann Journal `fertig` mit `outputs`, dann Eingänge nach `done.dir` verschieben (bzw. löschen), Sidecar und Datenquelle mit. Erst danach Nachaktionen. `staging` löschen.
+5. **Übernehmen** bei Exit 0: jede Datei aus `result.json.files` aus `staging` nach `output_dir` (bzw. `output_subdir`) umbenennen. Existiert das Ziel: nummerieren (`name-2.pdf`); der Dienst kennt `on_conflict` des Auftrags nicht, und `ask` gilt im Hotfolder ohnehin als `number`. Dann Journal `fertig` mit `outputs`, dann Eingänge nach `done.dir` verschieben (bzw. löschen), Sidecar und Datenquelle mit. Erst danach Nachaktionen. `staging` löschen.
 6. **Fehlerpfad** bei Exit ≠ 0 ohne weitere Versuche: Eingänge (mit Sidecar und Datenquelle) nach `error_dir`, daneben `<name>.error.txt` (Fehlerprotokoll, Abschnitt 10.2) und `<name>.error.json` (JSON der CLI, falls vorhanden), Journal `Fehler`, dann `on_error`. `staging` löschen.
 
 ### 5.4 Wiederholen
@@ -156,7 +156,7 @@ Zusätzlich je Eintrag `aktion_fehlgeschlagen: true`, wenn eine Nachaktion schei
 | Exit 3 (IO) | bis zu drei Versuche, 30 s und 120 s Abstand; danach `E_HF_IO` |
 | Exit 4, Absturz, Zeit, Speicher | ein weiterer Versuch; danach `E_HF_INTERNAL`, `E_HF_TIMEOUT` bzw. `E_HF_MEMORY` |
 | Eingang verschwunden oder geändert (SHA-256 anders als im Journal) | `E_HF_INPUT_CHANGED`, kein neuer Versuch |
-Jeder Versuch ist eine neue Journalzeile `läuft` mit `attempt + 1`.
+Jeder Versuch ist eine neue Journalzeile `läuft` mit `attempt + 1`. Vor einem neuen Versuch steht eine Zeile `wartend` mit der Nummer des gescheiterten Versuchs, damit ein Wiederanlauf ihn nicht als unterbrochen zählt. Scheitert nur das Übernehmen der Ausgaben (5.3.5), wird es allein wiederholt (wie Exit 3), ohne die CLI erneut aufzurufen.
 
 ### 5.5 Wiederanlauf
 Beim Start, je Auftrag nach seinem letzten Journalzustand:
@@ -164,8 +164,8 @@ Beim Start, je Auftrag nach seinem letzten Journalzustand:
 |---|---|
 | wartend | wieder in die Warteschlange, alte Reihenfolge |
 | läuft, `staging/result.json` mit Exit 0 vorhanden | ab Schritt 5.3.5 fortsetzen (Ausgaben übernehmen) |
-| läuft, sonst | `staging` leeren, neuer Versuch (zählt nach 5.4). Weil `--now` aus dem Journal kommt, entstehen dieselben Bytes |
-| fertig, Eingang liegt noch im `input_dir` (gleiche SHA-256) | nur noch verschieben bzw. löschen; Nachaktionen, die im Journal nicht als erledigt stehen, ausführen |
+| läuft, sonst | `staging` leeren, neuer Versuch. Weil `--now` aus dem Journal kommt, entstehen dieselben Bytes. Ein Beenden des Dienstes ist kein Fehlversuch (die Laufzeit hinterlässt `staging/stopped`); bleibt ein Auftrag ohne diese Marke dreimal hintereinander in „läuft“ stehen, endet er mit `E_HF_INTERNAL` |
+| fertig, Eingang liegt noch im `input_dir` (gleiche SHA-256 und Änderungszeit; nur der jüngste Auftrag je Name zählt) | nur noch verschieben bzw. löschen; Nachaktionen, die im Journal nicht als erledigt stehen, ausführen |
 | fertig, Eingang neu (andere SHA-256) | neuer Auftrag |
 | Fehler | nichts |
 Laufende Aufträge beim Beenden des Dienstes werden abgebrochen (Kindprozess beendet) und sind beim nächsten Start „läuft“ – also neu versucht.
@@ -292,10 +292,10 @@ Tabellen mit Pfeiltasten, `Enter` = Details, `Entf` in der Warteschlange = abbre
 H1 und H2 ändern nur `spork-cli`; Engine und Modell bleiben unverändert.
 
 ## 14. Abnahmetests (M12)
-Integrationstests in `crates/spork-automation/tests/` mit echten Ordnern im Temp-Verzeichnis und der gebauten CLI (Fixtures aus `cargo xtask gen-fixtures`); Zeitabstände in Tests verkürzt (`interval_seconds = 0.1`).
+Integrationstests in `crates/spork-cli/tests/hotfolder.rs` (dort steht das gebaute Programm als `CARGO_BIN_EXE_spork` bereit) mit echten Ordnern im Temp-Verzeichnis und der gebauten CLI (Fixtures aus `cargo xtask gen-fixtures`); Zeitabstände in Tests verkürzt (`interval_seconds = 0.1`).
 1. **Stabilität:** Datei wird in zehn Stücken über 2 s geschrieben → genau ein Auftrag, erst nach dem letzten Stück; Datei mit `.part`, dann umbenannt → ein Auftrag.
 2. **Einzeln:** `a5-bleed3.pdf` mit `template.booklet-saddle` → PDF in `output_dir`, Eingang in `done`, Journal erkannt→wartend→läuft→fertig, Protokoll vorhanden.
-3. **Gleichwertigkeit:** Ausgabe des Hotfolders bytegleich mit `spork impose` gleicher Eingabe, gleicher Vorlage und gleichem `--now`.
+3. **Gleichwertigkeit:** Ausgabe des Hotfolders bytegleich mit `spork impose` gleicher Eingabe, gleicher Vorlage und gleichem `--now`. Bis Engine-Backlog E19 erledigt ist, auf denselben Pfaden (die Kennungen der PDF hängen noch von den Pfaden ab).
 4. **Dateigruppe:** `x_cover.pdf` und `x_inhalt.pdf` mit `group` → ein Auftrag mit beiden Teilen; `y_cover.pdf` allein wartet bis `quiet_seconds`.
 5. **Parameter-Vorrang:** gleicher Parameter in Hotfolder, Dateiname und Sidecar → Wert der Sidecar; ohne Sidecar der aus dem Dateinamen.
 6. **Fehlerpfad:** verschlüsselte PDF ohne Passwort → `error_dir` mit `.error.txt`, Journal `Fehler` mit `E_HF_ENCRYPTED`, `on_error`-Aktion `copy` ausgeführt.

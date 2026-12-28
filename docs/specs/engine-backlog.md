@@ -171,3 +171,12 @@
 - **Erwartetes Ergebnis:** Die Übersicht zeigt jede Kachel an ihrer Stelle im Raster mit Bezeichnung (Zeile als Buchstabe, Spalte als Zahl: „B2“) und Größe einschließlich Überlappung; der Zellname lautet „Kachel B2, 600 × 450 mm, Klebekante rechts“.
 - **Abnahmetest:** Für `tiling-poster` gleichen Bezeichnung und Größe jeder Zelle den Werten der Engine; Randkacheln mit `smaller_edges` sind kleiner; die Zahl der Zellen gleicht der Zahl der Bögen.
 - **Übergang bis dahin:** Die Übersicht (M10f) nummeriert die Kacheln in Ausgabereihenfolge und zeigt einen Hinweis.
+
+### E19 – Gleiche Bytes unabhängig von Ablageorten (Plan 8.2, `hotfolder.md` 1.2 und Test 3)
+- **Status:** offen
+- **Braucht:** Die Kennungen der PDF (`/ID`, `xmpMM:DocumentID`, `xmpMM:InstanceID`) leitet `spork-pdf` (`compose.rs`, `seed`) heute aus der ganzen Anfrage ab, einschließlich der Pfade von Quellen und Ausgabedateien. Gleiche Eingaben an anderen Orten ergeben daher andere Bytes. Block B ändert dort nichts.
+- **Arbeitsschritt:** Derselbe Auftrag wird über den Hotfolder, über `spork impose` und über den Export der App ausgegeben.
+- **Eingabe:** dieselbe Eingabe-PDF (gleiche SHA-256), dieselbe Vorlage mit denselben Parametern, dasselbe `--now`; Quellen und Ziele liegen in verschiedenen Ordnern.
+- **Erwartetes Ergebnis:** Alle drei Wege schreiben bytegleiche Dateien. Die Kennungen hängen vom Inhalt der Quellen (SHA-256) und vom Dateinamen der Ausgabe ab, nicht von Ordnern.
+- **Abnahmetest:** `hotfolder.md` 14 Test 3 mit Eingabe und Ausgabe des CLI-Laufs in anderen Ordnern als denen des Hotfolders; dazu ein CLI-Golden mit zwei Ausgabeordnern.
+- **Übergang bis dahin:** Gleiche Bytes gelten bei gleichen Pfaden: ein Wiederanlauf schreibt bytegleich (gleicher Auftrag, gleicher Staging-Ordner). Test 3 vergleicht mit einem CLI-Lauf auf denselben Pfaden.
