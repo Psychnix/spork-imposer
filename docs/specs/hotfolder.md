@@ -204,7 +204,7 @@ Alle 24 h und beim Start löscht die Laufzeit in `done.dir`, `error_dir` und `<s
 
 ## 9. Betrieb
 ### 9.1 Ein Besitzer
-Die Laufzeit hält `<state_dir>/owner.lock` mit `File::try_lock` (exklusiv) für ihre ganze Laufzeit und schreibt hinein: Programm, PID, Rechner, Startzeit (keine Umgebungsdaten). Ist die Sperre vergeben, startet sie nicht (`E_HF_OWNED`, mit dem Inhalt der Datei). Die App liest die Datei, um den Besitzer zu zeigen.
+Die Laufzeit hält `<state_dir>/owner.lock` mit `File::try_lock` (exklusiv) für ihre ganze Laufzeit und schreibt hinein: Programm, PID, Rechner, Startzeit (keine Umgebungsdaten). Ist die Sperre vergeben, startet sie nicht (`E_HF_OWNED`, mit dem Inhalt der Datei). Weil eine Sperre unter Windows auch das Lesen der Datei verhindert, steht derselbe Inhalt zusätzlich in `<state_dir>/owner.json`; die App liest diese Datei, um den Besitzer zu zeigen.
 
 ### 9.2 Betriebsarten
 | Art | Start | IPC-Adresse |
