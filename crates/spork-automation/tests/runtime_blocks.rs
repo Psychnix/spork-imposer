@@ -364,6 +364,7 @@ fn entry(job: &str, state: JobState, at: i64) -> Entry {
         action_names: Vec::new(),
         actions_wait: false,
         params_cut: Vec::new(),
+        retry_of: None,
     }
 }
 

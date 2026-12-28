@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -139,6 +140,9 @@ pub struct Entry {
     /// [`MAX_PARAM_CHARS`]): an action resumed after a restart must not use them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub params_cut: Vec<String>,
+    /// The failed job whose inputs this job runs again (`retry`, spec 10.1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_of: Option<String>,
 }
 
 /// A new job id (UUID v7).
@@ -265,6 +269,19 @@ fn sync_dir(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// The callback of a [`JournalListener`]: name of the hotfolder and the line.
+pub type OnLine = dyn Fn(&str, &Entry) + Send + Sync;
+
+/// Told of every line a journal wrote, with the name of the hotfolder.
+#[derive(Clone)]
+pub struct JournalListener(pub Arc<OnLine>);
+
+impl std::fmt::Debug for JournalListener {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("JournalListener")
+    }
+}
+
 /// The open journal of one hotfolder. Only the owner of the state folder writes it.
 #[derive(Debug)]
 pub struct Journal {
@@ -274,6 +291,7 @@ pub struct Journal {
     file: Option<File>,
     len: u64,
     next_seq: u64,
+    listener: Option<JournalListener>,
 }
 
 impl Journal {
@@ -307,7 +325,13 @@ impl Journal {
             file: Some(file),
             len,
             next_seq: next_seq(&content.entries),
+            listener: None,
         })
+    }
+
+    /// Sets who is told of every line written from now on.
+    pub fn set_listener(&mut self, listener: Option<JournalListener>) {
+        self.listener = listener;
     }
 
     /// Reads a journal without changing it: the entries and the next `seq`.
@@ -351,6 +375,9 @@ impl Journal {
         }
         self.len += line.len() as u64;
         self.next_seq += 1;
+        if let Some(listener) = &self.listener {
+            (listener.0)(&self.name, &entry);
+        }
         Ok(())
     }
 

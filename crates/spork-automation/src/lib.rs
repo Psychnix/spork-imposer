@@ -13,6 +13,7 @@
 pub mod actions;
 pub mod clock;
 pub mod config;
+pub mod control;
 pub mod exec;
 pub mod finding;
 pub mod group;

@@ -1,0 +1,470 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The control calls of a hotfolder service in the process (spec `hotfolder` 10.1, part
+//! M12d1): status, jobs, pause, cancel, retry, actions again, configuration and test run.
+//! They need the built `spork` program for the runs.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::mpsc::Receiver;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use spork_automation::SystemClock;
+use spork_automation::control::{
+    AutomationClient, ErrorCode, JobQuery, Notification, Service, ServiceOptions, Validator,
+};
+use spork_automation::journal::{Entry, JobState, Journal, last_states};
+use spork_automation::runtime::{FolderState, RuntimeOptions};
+use tempfile::TempDir;
+
+const SPORK: &str = env!("CARGO_BIN_EXE_spork");
+const BOOKLET: &str = "template.booklet-saddle";
+const NUP: &str = "template.flat-nup";
+const DEADLINE: Duration = Duration::from_secs(90);
+
+fn fixture(name: &str) -> Option<PathBuf> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/generated")
+        .join(name);
+    if path.is_file() {
+        return Some(path);
+    }
+    assert!(
+        std::env::var_os("SPORK_REQUIRE_FIXTURES").is_none(),
+        "{} is missing: run `cargo xtask gen-fixtures`",
+        path.display()
+    );
+    eprintln!("SKIPPED: fixture {name} is missing (cargo xtask gen-fixtures)");
+    None
+}
+
+fn wait_for(what: &str, mut ready: impl FnMut() -> bool) {
+    let until = Instant::now() + DEADLINE;
+    while !ready() {
+        assert!(Instant::now() < until, "timed out waiting for {what}");
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+struct Site {
+    root: TempDir,
+}
+
+impl Site {
+    fn new() -> Self {
+        Self {
+            root: tempfile::tempdir().expect("temp dir"),
+        }
+    }
+
+    fn path(&self) -> &Path {
+        self.root.path()
+    }
+
+    fn state(&self) -> PathBuf {
+        self.path().join("state")
+    }
+
+    fn dir(&self, hotfolder: &str, which: &str) -> PathBuf {
+        let dir = self.path().join(hotfolder).join(which);
+        fs::create_dir_all(&dir).expect("folder");
+        dir
+    }
+
+    fn config_path(&self) -> PathBuf {
+        self.path().join("hotfolders.toml")
+    }
+
+    /// One `[[hotfolder]]` table.
+    fn folder(&self, name: &str, template: &str, extra: &str) -> String {
+        let text = |path: PathBuf| format!("'{}'", path.display());
+        format!(
+            "[[hotfolder]]\nname = \"{name}\"\ninput_dir = {}\noutput_dir = {}\n\
+             error_dir = {}\ndone = {{ dir = {} }}\ntemplate = \"{template}\"\n\
+             stability = {{ interval_seconds = 0.1, checks = 2, max_wait_minutes = 1.0 }}\n\
+             {extra}\n",
+            text(self.dir(name, "in")),
+            text(self.dir(name, "out")),
+            text(self.dir(name, "error")),
+            text(self.dir(name, "done")),
+        )
+    }
+
+    fn toml(&self, service: &str, folders: &str) -> String {
+        format!(
+            "schema_version = 1\n[service]\nstate_dir = '{}'\nlanguage = \"de\"\n\
+             poll_seconds = 0.3\n{service}\n{folders}",
+            self.state().display()
+        )
+    }
+
+    fn start(&self, toml: &str) -> Service {
+        fs::write(self.config_path(), toml).expect("write configuration");
+        let mut runtime = RuntimeOptions::new(PathBuf::from(SPORK), Arc::new(SystemClock::new()));
+        runtime.extra_args = vec!["--no-user-library".to_owned()];
+        let validate: Validator = Arc::new(|_| Vec::new());
+        Service::start(ServiceOptions {
+            config_path: self.config_path(),
+            default_state_dir: self.state(),
+            runtime,
+            validate,
+        })
+        .expect("start")
+    }
+
+    fn jobs(&self, hotfolder: &str) -> Vec<Entry> {
+        last_states(&Journal::load(&self.state(), hotfolder).expect("journal").0)
+    }
+
+    fn wait_state(&self, hotfolder: &str, state: JobState, count: usize) -> Vec<Entry> {
+        wait_for(&format!("{count} job(s) {state:?}"), || {
+            self.jobs(hotfolder)
+                .iter()
+                .filter(|e| e.state == state)
+                .count()
+                >= count
+        });
+        self.jobs(hotfolder)
+    }
+}
+
+fn drop_file(source: &Path, dir: &Path, name: &str) {
+    let part = dir.join(format!("{name}.part"));
+    fs::copy(source, &part).expect("copy");
+    fs::rename(part, dir.join(name)).expect("rename");
+}
+
+fn drain(receiver: &Receiver<Notification>) -> Vec<Notification> {
+    receiver.try_iter().collect()
+}
+
+/// `status`, `list_jobs`, `get_job` and `subscribe` follow one job.
+#[test]
+fn status_jobs_and_notifications_follow_a_job() {
+    let Some(source) = fixture("a5-bleed3.pdf") else {
+        return;
+    };
+    let site = Site::new();
+    let folders = site.folder("a", BOOKLET, "") + &site.folder("off", BOOKLET, "enabled = false");
+    let service = site.start(&site.toml("", &folders));
+    let notes = service.subscribe();
+    drop_file(&source, &site.dir("a", "in"), "brochure.pdf");
+    let jobs = site.wait_state("a", JobState::Done, 1);
+    let id = jobs[0].job.clone();
+
+    wait_for("the status of the done job", || {
+        service
+            .status()
+            .expect("status")
+            .hotfolders
+            .iter()
+            .any(|h| h.name == "a" && h.done_24h == 1)
+    });
+    let status = service.status().expect("status");
+    assert_eq!(status.config_hash.len(), 64);
+    assert!(status.owner.is_some_and(|o| o.contains("spork-hotfolderd")));
+    let a = &status.hotfolders[0];
+    assert!(matches!(
+        a.state,
+        FolderState::Watching | FolderState::Polling
+    ));
+    assert_eq!((a.waiting, a.running, a.errors_24h), (0, 0, 0));
+    let off = &status.hotfolders[1];
+    assert_eq!((off.name.as_str(), off.enabled), ("off", false));
+    assert_eq!(off.state, FolderState::Paused);
+
+    let list = service.list_jobs(&JobQuery::default()).expect("list");
+    assert_eq!(list.jobs.len(), 1);
+    assert!(!list.more);
+    assert_eq!(list.jobs[0].hotfolder, "a");
+    assert_eq!(list.jobs[0].entry.job, id);
+    let only_errors = JobQuery {
+        states: vec![JobState::Error],
+        ..JobQuery::default()
+    };
+    assert!(
+        service
+            .list_jobs(&only_errors)
+            .expect("list")
+            .jobs
+            .is_empty()
+    );
+    let unpaged = JobQuery {
+        before_seq: Some(3),
+        ..JobQuery::default()
+    };
+    assert_eq!(
+        service.list_jobs(&unpaged).unwrap_err().code,
+        ErrorCode::InvalidParams
+    );
+    let paged = JobQuery {
+        hotfolder: Some("a".to_owned()),
+        before_seq: Some(list.jobs[0].entry.seq),
+        ..JobQuery::default()
+    };
+    assert!(service.list_jobs(&paged).expect("list").jobs.is_empty());
+
+    let detail = service.get_job("a", &id).expect("job");
+    let states: Vec<JobState> = detail.entries.iter().map(|e| e.state).collect();
+    assert_eq!(
+        states,
+        [JobState::Waiting, JobState::Running, JobState::Done]
+    );
+    assert!(detail.log.is_some_and(|log| log.contains("brochure.pdf")));
+    assert_eq!(
+        service.get_job("a", "nope").unwrap_err().code,
+        ErrorCode::NoSuchJob
+    );
+    assert_eq!(
+        service.get_job("b", &id).unwrap_err().code,
+        ErrorCode::NoSuchHotfolder
+    );
+
+    let seen = drain(&notes);
+    let changed: Vec<JobState> = seen
+        .iter()
+        .filter_map(|n| match n {
+            Notification::JobChanged { hotfolder, entry } if hotfolder == "a" => Some(entry.state),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(changed, states);
+    assert!(
+        seen.iter()
+            .any(|n| matches!(n, Notification::StatusChanged { .. }))
+    );
+    service.stop();
+}
+
+/// `pause` keeps new files out until `resume`; a disabled hotfolder cannot be paused.
+#[test]
+fn pause_and_resume() {
+    let Some(source) = fixture("a5-bleed3.pdf") else {
+        return;
+    };
+    let site = Site::new();
+    let folders = site.folder("a", BOOKLET, "") + &site.folder("off", BOOKLET, "enabled = false");
+    let service = site.start(&site.toml("", &folders));
+    service.pause("a").expect("pause");
+    let paused = |service: &Service| {
+        service.status().expect("status").hotfolders[0].state == FolderState::Paused
+    };
+    wait_for("the paused state", || paused(&service));
+    drop_file(&source, &site.dir("a", "in"), "brochure.pdf");
+    thread::sleep(Duration::from_secs(2));
+    assert!(site.jobs("a").is_empty(), "no job while paused");
+    service.resume("a").expect("resume");
+    site.wait_state("a", JobState::Done, 1);
+    assert!(!paused(&service));
+    assert_eq!(
+        service.pause("off").unwrap_err().code,
+        ErrorCode::NotAllowed
+    );
+    assert_eq!(
+        service.pause("nope").unwrap_err().code,
+        ErrorCode::NoSuchHotfolder
+    );
+    service.stop();
+}
+
+/// `cancel` ends a running and a waiting job on the error path; `retry` puts the inputs back
+/// as a new job that names the old one.
+#[test]
+fn cancel_and_retry() {
+    let Some(source) = fixture("book-1024.pdf") else {
+        return;
+    };
+    let site = Site::new();
+    let folders = site.folder("a", NUP, "concurrency = 1");
+    let service = site.start(&site.toml("max_parallel = 1", &folders));
+    let input = site.dir("a", "in");
+    drop_file(&source, &input, "one.pdf");
+    wait_for("the first job running", || {
+        site.jobs("a").iter().any(|e| e.state == JobState::Running)
+    });
+    drop_file(&source, &input, "two.pdf");
+    wait_for("the second job waiting", || {
+        site.jobs("a")
+            .iter()
+            .any(|e| e.state == JobState::Waiting && e.inputs[0].name == "two.pdf")
+    });
+    let jobs = site.jobs("a");
+    let by_name = |name: &str| {
+        jobs.iter()
+            .find(|e| e.inputs[0].name == name)
+            .expect("job")
+            .job
+            .clone()
+    };
+    let (one, two) = (by_name("one.pdf"), by_name("two.pdf"));
+    service.cancel("a", &two).expect("cancel waiting");
+    service.cancel("a", &one).expect("cancel running");
+    let jobs = site.wait_state("a", JobState::Error, 2);
+    for job in &jobs {
+        assert_eq!(job.error.as_ref().expect("error").code, "E_HF_CANCELLED");
+    }
+    let error = site.dir("a", "error");
+    assert!(error.join("one.pdf").exists() && error.join("two.pdf").exists());
+    assert_eq!(
+        service.cancel("a", &one).unwrap_err().code,
+        ErrorCode::NotAllowed
+    );
+    assert_eq!(
+        service.retry_actions("a", &one).unwrap_err().code,
+        ErrorCode::NotAllowed
+    );
+
+    let again = service.retry("a", &two).expect("retry");
+    assert!(!error.join("two.pdf").exists());
+    wait_for("the new job", || {
+        site.jobs("a").iter().any(|e| e.job == again)
+    });
+    let new = site
+        .jobs("a")
+        .into_iter()
+        .find(|e| e.job == again)
+        .expect("new job");
+    assert_eq!(new.retry_of.as_deref(), Some(two.as_str()));
+    assert_eq!(new.inputs[0].name, "two.pdf");
+    assert_eq!(
+        service.retry("a", &again).unwrap_err().code,
+        ErrorCode::NotAllowed,
+        "the new job has not failed"
+    );
+    service.cancel("a", &again).expect("cancel the new job");
+    service.stop();
+}
+
+/// `retry_actions` runs a failed post action again once its cause is gone.
+#[test]
+fn failed_actions_run_again() {
+    let Some(source) = fixture("a5-bleed3.pdf") else {
+        return;
+    };
+    let site = Site::new();
+    let copies = site.path().join("copies");
+    // A file where the folder should be: the copy fails.
+    fs::write(&copies, b"in the way").expect("blocker");
+    let extra = format!(
+        "post_actions = [ {{ copy = {{ to = '{}' }} }} ]",
+        copies.display()
+    );
+    let folders = site.folder("a", BOOKLET, &extra);
+    let service = site.start(&site.toml("", &folders));
+    drop_file(&source, &site.dir("a", "in"), "brochure.pdf");
+    wait_for("the failed action", || {
+        site.jobs("a")
+            .iter()
+            .any(|e| e.actions.iter().any(|a| !a.ok))
+    });
+    let id = site.jobs("a")[0].job.clone();
+    fs::remove_file(&copies).expect("remove blocker");
+    fs::create_dir(&copies).expect("folder");
+    service.retry_actions("a", &id).expect("retry actions");
+    wait_for("the action again", || {
+        site.jobs("a")[0].actions.iter().all(|a| a.ok)
+    });
+    assert_eq!(fs::read_dir(&copies).expect("copies").count(), 1);
+    assert_eq!(
+        service.retry_actions("a", &id).unwrap_err().code,
+        ErrorCode::NotAllowed,
+        "no action failed any more"
+    );
+    service.stop();
+}
+
+/// `get_config`, `validate_config` and `save_config` with its hash check; a saved
+/// configuration runs at once.
+#[test]
+fn configuration_is_read_checked_and_saved() {
+    let site = Site::new();
+    let first = site.toml("", &site.folder("a", BOOKLET, ""));
+    let service = site.start(&first);
+    let read = service.get_config().expect("read");
+    assert_eq!(read.toml, first);
+    let broken = service.validate_config("schema_version = ").expect("check");
+    assert_eq!(broken[0].code, "E_HF_CONFIG_SYNTAX");
+    assert!(service.validate_config(&first).expect("check").is_empty());
+
+    let second = site.toml(
+        "",
+        &(site.folder("a", BOOKLET, "") + &site.folder("b", BOOKLET, "")),
+    );
+    let stale = service.save_config(&second, "0000").unwrap_err();
+    assert_eq!(stale.code, ErrorCode::Conflict);
+    let invalid = service
+        .save_config("schema_version = ", &read.hash)
+        .unwrap_err();
+    assert_eq!(invalid.code, ErrorCode::InvalidConfig);
+    assert_eq!(invalid.findings[0].code, "E_HF_CONFIG_SYNTAX");
+    assert_eq!(fs::read_to_string(site.config_path()).expect("file"), first);
+
+    let saved = service.save_config(&second, &read.hash).expect("save");
+    assert_eq!(
+        fs::read_to_string(site.config_path()).expect("file"),
+        second
+    );
+    let status = service.status().expect("status");
+    assert_eq!(status.config_hash, saved.hash);
+    let names: Vec<&str> = status.hotfolders.iter().map(|h| h.name.as_str()).collect();
+    assert_eq!(names, ["a", "b"]);
+    assert_eq!(
+        service.save_config(&first, &read.hash).unwrap_err().code,
+        ErrorCode::Conflict,
+        "the old hash no longer matches"
+    );
+    service.stop();
+}
+
+/// `test_file` says whether and how a file would be processed, with the planned outputs.
+#[test]
+fn a_test_run_explains_a_file() {
+    let Some(source) = fixture("a5-bleed3.pdf") else {
+        return;
+    };
+    let site = Site::new();
+    let extra = "filter = { glob = ['*.pdf'] }\nparams = { bleed = '3mm' }";
+    let service = site.start(&site.toml("", &site.folder("a", BOOKLET, extra)));
+    service.pause("a").expect("pause");
+    let input = site.dir("a", "in");
+    fs::copy(&source, input.join("brochure.pdf")).expect("copy");
+    fs::write(input.join("notes.txt"), b"x").expect("text");
+    fs::copy(&source, input.join(".hidden.pdf")).expect("copy");
+
+    let good = service
+        .test_file("a", &input.join("brochure.pdf"))
+        .expect("test");
+    assert!(good.candidate, "{good:?}");
+    assert!(good.reasons.is_empty());
+    assert_eq!(good.template, BOOKLET);
+    assert_eq!(good.params["bleed"].value, "3mm");
+    assert_eq!(good.params["bleed"].origin, "hotfolder");
+    let outputs = good.outputs.expect("outputs");
+    assert!(outputs.iter().any(|o| o.ends_with(".pdf")), "{outputs:?}");
+    assert!(
+        fs::read_dir(input.join("..").join("out"))
+            .expect("out")
+            .count()
+            == 0
+    );
+
+    let text = service
+        .test_file("a", &input.join("notes.txt"))
+        .expect("test");
+    assert!(!text.candidate);
+    assert_eq!(text.reasons, ["no-glob-match"]);
+    let hidden = service
+        .test_file("a", &input.join(".hidden.pdf"))
+        .expect("test");
+    assert_eq!(hidden.reasons, ["hidden"]);
+    assert_eq!(
+        service
+            .test_file("b", &input.join("brochure.pdf"))
+            .unwrap_err()
+            .code,
+        ErrorCode::NoSuchHotfolder
+    );
+    service.stop();
+}

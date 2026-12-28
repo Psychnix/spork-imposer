@@ -16,17 +16,19 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::actions::{self, Context as ActionContext, Subject};
 use crate::clock::Clock;
 use crate::config::{Action, Config, Done, HotfolderConfig, Language, Mode, ServiceConfig};
+use crate::control::{ControlError, ErrorCode};
 use crate::exec::{self, AttemptResult, JobSpec, Limits, Report};
 use crate::finding::{Finding, codes};
 use crate::group::{Batcher, group_key};
 use crate::journal::{
-    ActionResult, Entry, InputRecord, JobError, JobState, Journal, actions_unfinished, format_utc,
-    last_states, new_job_id, parse_utc, sha256_file,
+    ActionResult, Entry, InputRecord, JobError, JobState, Journal, JournalListener,
+    actions_unfinished, format_utc, last_states, new_job_id, parse_utc, sha256_file,
 };
 use crate::names::{Vars, expand_pattern};
 use crate::owner::OwnerLock;
@@ -57,8 +59,30 @@ const JOURNAL_RETRY: Duration = Duration::from_secs(5);
 
 /// How often old files are deleted (spec 8).
 const SWEEP_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
+/// The window of `done_24h` and `errors_24h` (spec 10.1), in seconds.
+const DAY: i64 = 24 * 60 * 60;
+/// How long a control call waits for the control thread.
+const CALL_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// What the runtime tells a [`Listener`] (spec 10.1 `subscribe`).
+#[derive(Clone, Debug)]
+pub enum RuntimeEvent {
+    /// A journal line was written.
+    Job {
+        /// Name of the hotfolder.
+        hotfolder: String,
+        /// The line as written.
+        entry: Box<Entry>,
+    },
+    /// The state of the hotfolders changed.
+    Status(Snapshot),
+}
+
+/// Told of journal lines and changes of state, on the control thread: it must return quickly.
+pub type Listener = Arc<dyn Fn(RuntimeEvent) + Send + Sync>;
 
 /// How the runtime runs.
+#[derive(Clone)]
 pub struct RuntimeOptions {
     /// The `spork` program.
     pub cli: PathBuf,
@@ -70,6 +94,8 @@ pub struct RuntimeOptions {
     pub extra_args: Vec<String>,
     /// Pause between two rounds of the control thread.
     pub tick: Duration,
+    /// Told of journal lines and changes of state.
+    pub listener: Option<Listener>,
 }
 
 impl RuntimeOptions {
@@ -82,6 +108,7 @@ impl RuntimeOptions {
             events: true,
             extra_args: Vec::new(),
             tick: Duration::from_millis(100),
+            listener: None,
         }
     }
 }
@@ -110,9 +137,26 @@ pub struct HistoryEvent {
     pub attempt: u32,
 }
 
+/// What a hotfolder does (spec 10.1 `status`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FolderState {
+    /// File system events and polling.
+    #[default]
+    Watching,
+    /// Not looking at the input folder (`pause`); queued and running jobs go on.
+    Paused,
+    /// Polling only (`polling_only`, or the system gives no events).
+    Polling,
+    /// The input folder cannot be read.
+    Error,
+}
+
 /// The state of one hotfolder.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HotfolderStatus {
+    /// What the hotfolder does.
+    pub state: FolderState,
     /// Jobs that wait for a slot or for their next attempt.
     pub waiting: usize,
     /// Running jobs.
@@ -121,6 +165,10 @@ pub struct HotfolderStatus {
     pub done: usize,
     /// Failed jobs in the journal.
     pub error: usize,
+    /// Jobs finished in the last 24 hours.
+    pub done_24h: usize,
+    /// Jobs failed in the last 24 hours.
+    pub errors_24h: usize,
     /// The last problem with files or the journal.
     pub last_error: Option<String>,
 }
@@ -139,6 +187,17 @@ struct Shared {
     max_running: AtomicUsize,
 }
 
+/// A call from a control client, answered by the control thread.
+enum Command {
+    Pause { hotfolder: String, paused: bool },
+    Cancel { hotfolder: String, job: String },
+    Retry { hotfolder: String, job: String },
+    RetryActions { hotfolder: String, job: String },
+}
+
+/// The answer to a [`Command`]: a new job id for `Retry`.
+type Reply = Result<Option<String>, ControlError>;
+
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -149,6 +208,7 @@ pub struct RuntimeHandle {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
     shared: Arc<Shared>,
+    commands: Sender<(Command, Sender<Reply>)>,
 }
 
 impl RuntimeHandle {
@@ -182,6 +242,67 @@ impl RuntimeHandle {
     pub fn snapshot(&self) -> Snapshot {
         lock(&self.shared.snapshot).clone()
     }
+
+    fn call(&self, command: Command) -> Reply {
+        let gone = || ControlError::new(ErrorCode::Unavailable, "the runtime has ended");
+        let (sender, receiver) = channel();
+        self.commands.send((command, sender)).map_err(|_| gone())?;
+        receiver.recv_timeout(CALL_TIMEOUT).map_err(|_| gone())?
+    }
+
+    /// Stops or starts looking at the input folder of a hotfolder (`pause`/`resume`, spec
+    /// 10.1). Queued and running jobs go on.
+    ///
+    /// # Errors
+    /// `no-such-hotfolder`, or `unavailable` if the runtime has ended.
+    pub fn pause(&self, hotfolder: &str, paused: bool) -> Result<(), ControlError> {
+        self.call(Command::Pause {
+            hotfolder: hotfolder.to_owned(),
+            paused,
+        })
+        .map(|_| ())
+    }
+
+    /// Ends a waiting or running job on the error path with `E_HF_CANCELLED` (spec 10.1). A
+    /// running job ends once its child has ended.
+    ///
+    /// # Errors
+    /// `no-such-hotfolder`, `no-such-job`, `not-allowed` for a finished job or one whose
+    /// results are being taken over, `unavailable`.
+    pub fn cancel(&self, hotfolder: &str, job: &str) -> Result<(), ControlError> {
+        self.call(Command::Cancel {
+            hotfolder: hotfolder.to_owned(),
+            job: job.to_owned(),
+        })
+        .map(|_| ())
+    }
+
+    /// Moves the inputs of a failed job from the error folder back into the input folder; the
+    /// new job that they make gets the returned id and names the old one (`retry`, spec 10.1).
+    ///
+    /// # Errors
+    /// `no-such-hotfolder`, `no-such-job`, `not-allowed` if the job did not fail, its error
+    /// actions still run or an input is no longer in the error folder, `io`, `unavailable`.
+    pub fn retry(&self, hotfolder: &str, job: &str) -> Result<String, ControlError> {
+        self.call(Command::Retry {
+            hotfolder: hotfolder.to_owned(),
+            job: job.to_owned(),
+        })?
+        .ok_or_else(|| ControlError::new(ErrorCode::Io, "no job id"))
+    }
+
+    /// Runs the failed post or error actions of a job again (`retry_actions`, spec 10.1).
+    ///
+    /// # Errors
+    /// `no-such-hotfolder`, `no-such-job`, `not-allowed` if no action failed or the actions
+    /// still run, `io`, `unavailable`.
+    pub fn retry_actions(&self, hotfolder: &str, job: &str) -> Result<(), ControlError> {
+        self.call(Command::RetryActions {
+            hotfolder: hotfolder.to_owned(),
+            job: job.to_owned(),
+        })
+        .map(|_| ())
+    }
 }
 
 impl Drop for RuntimeHandle {
@@ -214,6 +335,8 @@ struct Job {
     commit_tries: u32,
     /// Arguments of the last command line call, for the log.
     call: Vec<String>,
+    /// The failed job whose inputs this job runs again.
+    retry_of: Option<String>,
 }
 
 impl Job {
@@ -295,6 +418,15 @@ struct Folder {
     done: usize,
     error: usize,
     last_error: Option<String>,
+    /// `pause`: the input folder is not looked at.
+    paused: bool,
+    /// The input folder could not be read in the last look.
+    unreachable: bool,
+    /// When jobs ended in the last 24 hours (Unix seconds) and whether they failed.
+    recent: VecDeque<(i64, bool)>,
+    /// Inputs that `retry` put back, by file name: the id of the job they make and the job
+    /// they come from.
+    claims: BTreeMap<String, (String, String)>,
 }
 
 impl Folder {
@@ -311,6 +443,34 @@ impl Folder {
 
     fn note(&mut self, what: &str, error: &io::Error) {
         self.last_error = Some(format!("{what}: {error}"));
+    }
+
+    fn state(&self) -> FolderState {
+        if self.paused {
+            FolderState::Paused
+        } else if self.unreachable {
+            FolderState::Error
+        } else if self.watcher.uses_events() {
+            FolderState::Watching
+        } else {
+            FolderState::Polling
+        }
+    }
+
+    /// The subject of the actions of `entry` that have not run: where its files are now.
+    fn subject_of(&self, entry: &Entry) -> Subject {
+        let base = match &entry.action_base {
+            Some(base) => PathBuf::from(base),
+            None if entry.state == JobState::Error => self.error_dir.clone(),
+            None => self.output_dir.clone(),
+        };
+        let files: Vec<PathBuf> = entry.action_files.iter().map(PathBuf::from).collect();
+        let names = if entry.action_names.len() == files.len() {
+            entry.action_names.clone()
+        } else {
+            Vec::new()
+        };
+        Subject { base, files, names }
     }
 }
 
@@ -663,6 +823,12 @@ struct Runtime {
     last_sweep: Duration,
     /// Action results whose journal line could not be written yet, by job.
     unwritten: BTreeMap<String, (String, Entry)>,
+    /// Calls of control clients.
+    commands: Receiver<(Command, Sender<Reply>)>,
+    /// The stop of each running attempt, by job.
+    stops: BTreeMap<String, Arc<AtomicBool>>,
+    /// Running jobs that `cancel` ends.
+    cancelling: BTreeSet<String>,
 }
 
 /// The actions of one job, run by a thread of their own.
@@ -746,8 +912,25 @@ pub fn start(config: Config, options: RuntimeOptions) -> Result<RuntimeHandle, F
                 }
             })
             .map_err(|e| failed(format!("journal of {name}: {e}")))?;
+        let mut journal = journal;
+        if let Some(listener) = &options.listener {
+            let listener = Arc::clone(listener);
+            journal.set_listener(Some(JournalListener(Arc::new(move |hotfolder, entry| {
+                listener(RuntimeEvent::Job {
+                    hotfolder: hotfolder.to_owned(),
+                    entry: Box::new(entry.clone()),
+                });
+            }))));
+        }
         let (entries, _) = Journal::load(&state_dir, &name)
             .map_err(|e| failed(format!("journal of {name}: {e}")))?;
+        let since = now - DAY;
+        let recent: VecDeque<(i64, bool)> = last_states(&entries)
+            .iter()
+            .filter(|e| matches!(e.state, JobState::Done | JobState::Error))
+            .filter_map(|e| Some((parse_utc(&e.at)?, e.state == JobState::Error)))
+            .filter(|(at, _)| *at >= since)
+            .collect();
         let input_dir = absolute(&config.input_dir);
         scheduler.set_concurrency(&name, config.concurrency as usize);
         let watcher = Watcher::new(
@@ -771,6 +954,10 @@ pub fn start(config: Config, options: RuntimeOptions) -> Result<RuntimeHandle, F
                 done: 0,
                 error: 0,
                 last_error: None,
+                paused: false,
+                unreachable: false,
+                recent,
+                claims: BTreeMap::new(),
                 input_dir,
                 config,
             },
@@ -778,6 +965,7 @@ pub fn start(config: Config, options: RuntimeOptions) -> Result<RuntimeHandle, F
         histories.insert(name, entries);
     }
     let (action_sender, action_receiver) = channel();
+    let (commands, command_receiver) = channel();
     let last_sweep = options.clock.monotonic();
     let mut runtime = Runtime {
         service,
@@ -796,6 +984,9 @@ pub fn start(config: Config, options: RuntimeOptions) -> Result<RuntimeHandle, F
         action_receiver,
         input_dirs,
         last_sweep,
+        commands: command_receiver,
+        stops: BTreeMap::new(),
+        cancelling: BTreeSet::new(),
     };
     for (name, entries) in histories {
         runtime.recover(&name, &entries);
@@ -812,10 +1003,157 @@ pub fn start(config: Config, options: RuntimeOptions) -> Result<RuntimeHandle, F
         stop: cancel,
         thread: Some(thread),
         shared,
+        commands,
     })
 }
 
 impl Runtime {
+    // Control calls (spec 10.1).
+
+    fn command(&mut self, command: Command) -> Reply {
+        match command {
+            Command::Pause { hotfolder, paused } => {
+                let folder = self.folder_mut(&hotfolder)?;
+                folder.paused = paused;
+                self.publish();
+                Ok(None)
+            }
+            Command::Cancel { hotfolder, job } => self.cancel_job(&hotfolder, &job).map(|()| None),
+            Command::Retry { hotfolder, job } => self.retry_job(&hotfolder, &job).map(Some),
+            Command::RetryActions { hotfolder, job } => {
+                self.retry_actions(&hotfolder, &job).map(|()| None)
+            }
+        }
+    }
+
+    fn folder_mut(&mut self, hotfolder: &str) -> Result<&mut Folder, ControlError> {
+        self.folders
+            .get_mut(hotfolder)
+            .ok_or_else(|| ControlError::new(ErrorCode::NoSuchHotfolder, hotfolder.to_owned()))
+    }
+
+    /// The last journal entry of a job that the runtime no longer holds.
+    fn last_entry(&self, hotfolder: &str, job: &str) -> Result<Entry, ControlError> {
+        let (entries, _) = Journal::load(&self.service.state_dir, hotfolder)
+            .map_err(|e| ControlError::new(ErrorCode::Io, e.to_string()))?;
+        last_states(&entries)
+            .into_iter()
+            .find(|e| e.job == job)
+            .ok_or_else(|| ControlError::new(ErrorCode::NoSuchJob, job.to_owned()))
+    }
+
+    fn cancel_job(&mut self, hotfolder: &str, id: &str) -> Result<(), ControlError> {
+        self.folder_mut(hotfolder)?;
+        let not_allowed = |why: &str| ControlError::new(ErrorCode::NotAllowed, why.to_owned());
+        if !self.jobs.get(id).is_some_and(|j| j.hotfolder == hotfolder) {
+            let entry = self.last_entry(hotfolder, id)?;
+            return Err(not_allowed(
+                &format!("the job is {:?}", entry.state).to_lowercase(),
+            ));
+        }
+        if let Some(stop) = self.stops.get(id) {
+            stop.store(true, Ordering::SeqCst);
+            self.cancelling.insert(id.to_owned());
+            return Ok(());
+        }
+        if self
+            .later
+            .iter()
+            .any(|(_, later, what)| later == id && matches!(what, Later::Commit(..)))
+        {
+            return Err(not_allowed("its results are being taken over"));
+        }
+        let Some(job) = self.jobs.remove(id) else {
+            return Err(ControlError::new(ErrorCode::NoSuchJob, id.to_owned()));
+        };
+        self.scheduler.remove(hotfolder, id);
+        self.later.retain(|(_, later, _)| later != id);
+        if let Some(folder) = self.folders.get_mut(hotfolder) {
+            folder.held.remove(id);
+        }
+        self.fail(&job, codes::CANCELLED, BTreeMap::new(), None);
+        self.publish();
+        Ok(())
+    }
+
+    fn retry_job(&mut self, hotfolder: &str, id: &str) -> Result<String, ControlError> {
+        self.folder_mut(hotfolder)?;
+        let not_allowed = |why: String| ControlError::new(ErrorCode::NotAllowed, why);
+        if self.jobs.contains_key(id) {
+            return Err(not_allowed("the job has not ended".to_owned()));
+        }
+        let entry = self.last_entry(hotfolder, id)?;
+        if entry.state != JobState::Error {
+            return Err(not_allowed("the job did not fail".to_owned()));
+        }
+        if self.action_runs.contains_key(id) || entry.actions_wait {
+            return Err(not_allowed("its error actions have not ended".to_owned()));
+        }
+        let folder = self.folder_mut(hotfolder)?;
+        let _placing = exec::placing();
+        let mut moves = Vec::new();
+        for input in &entry.inputs {
+            let from = folder.error_dir.join(&input.name);
+            if stability::probe(&from).is_none() {
+                return Err(not_allowed(format!(
+                    "{} is no longer in the error folder",
+                    input.name
+                )));
+            }
+            moves.push(from);
+        }
+        let new_id = new_job_id();
+        for from in moves {
+            let to = exec::free_path(&folder.input_dir.join(file_name(&from)));
+            // The sidecar first: the input must not be found without it.
+            let sidecar = sidecar_path(&from);
+            if stability::probe(&sidecar).is_some() {
+                exec::move_file(&sidecar, &sidecar_path(&to))
+                    .map_err(|e| ControlError::new(ErrorCode::Io, e.to_string()))?;
+            }
+            folder
+                .claims
+                .insert(file_name(&to), (new_id.clone(), id.to_owned()));
+            if let Err(e) = exec::move_file(&from, &to) {
+                folder.claims.remove(&file_name(&to));
+                return Err(ControlError::new(ErrorCode::Io, e.to_string()));
+            }
+        }
+        Ok(new_id)
+    }
+
+    fn retry_actions(&mut self, hotfolder: &str, id: &str) -> Result<(), ControlError> {
+        self.folder_mut(hotfolder)?;
+        let not_allowed = |why: &str| ControlError::new(ErrorCode::NotAllowed, why.to_owned());
+        if self.action_runs.contains_key(id) || self.unwritten.contains_key(id) {
+            return Err(not_allowed("the actions have not ended"));
+        }
+        if self.jobs.contains_key(id) {
+            return Err(not_allowed("the job has not ended"));
+        }
+        let mut entry = self.last_entry(hotfolder, id)?;
+        if entry.actions_wait {
+            return Err(not_allowed("the error actions wait for the inputs"));
+        }
+        if !entry.actions.iter().any(|a| !a.ok) {
+            return Err(not_allowed("no action failed"));
+        }
+        entry.actions.retain(|a| a.ok);
+        let log = exec::log_path(&self.service.state_dir, hotfolder, entry.now, &entry.job);
+        let log = log.exists().then_some(log);
+        let folder = self.folder_mut(hotfolder)?;
+        let subject = folder.subject_of(&entry);
+        self.begin_actions(hotfolder, entry, subject, log);
+        if self.action_runs.contains_key(id) {
+            Ok(())
+        } else {
+            Err(ControlError::new(
+                ErrorCode::Io,
+                "the actions did not start",
+            ))
+        }
+    }
+
     fn run(mut self, receiver: &Receiver<(String, AttemptResult)>) {
         while !self.cancel.load(Ordering::SeqCst) {
             self.tick();
@@ -835,6 +1173,9 @@ impl Runtime {
     /// Waits for the workers, which end their children. Results stay where they are: a
     /// successful attempt left its report, the others are tried again.
     fn wind_down(&mut self, receiver: &Receiver<(String, AttemptResult)>) {
+        for stop in self.stops.values() {
+            stop.store(true, Ordering::SeqCst);
+        }
         for (_, worker) in std::mem::take(&mut self.workers) {
             let _ = worker.join();
         }
@@ -867,6 +1208,10 @@ impl Runtime {
 
     fn tick(&mut self) {
         let at = self.options.clock.monotonic();
+        while let Ok((command, reply)) = self.commands.try_recv() {
+            let answer = self.command(command);
+            let _ = reply.send(answer);
+        }
         self.collect_actions();
         self.start_ready();
         self.write_unwritten();
@@ -877,6 +1222,9 @@ impl Runtime {
         self.run_later(at);
         let names: Vec<String> = self.folders.keys().cloned().collect();
         for name in &names {
+            if self.folders.get(name).is_some_and(|f| f.paused) {
+                continue;
+            }
             self.look(name, at);
             self.release(name, at);
             self.follow(name, at);
@@ -885,7 +1233,13 @@ impl Runtime {
         self.publish();
     }
 
-    fn publish(&self) {
+    fn publish(&mut self) {
+        let since = self.options.clock.now_unix() - DAY;
+        for folder in self.folders.values_mut() {
+            while folder.recent.front().is_some_and(|(at, _)| *at < since) {
+                folder.recent.pop_front();
+            }
+        }
         let mut snapshot = Snapshot::default();
         for (name, folder) in &self.folders {
             let running = self
@@ -897,15 +1251,28 @@ impl Runtime {
             snapshot.hotfolders.insert(
                 name.clone(),
                 HotfolderStatus {
+                    state: folder.state(),
                     waiting: jobs.saturating_sub(running),
                     running,
                     done: folder.done,
                     error: folder.error,
+                    done_24h: folder.recent.iter().filter(|(_, e)| !e).count(),
+                    errors_24h: folder.recent.iter().filter(|(_, e)| *e).count(),
                     last_error: folder.last_error.clone(),
                 },
             );
         }
-        *lock(&self.shared.snapshot) = snapshot;
+        let changed = {
+            let mut shared = lock(&self.shared.snapshot);
+            let changed = *shared != snapshot;
+            if changed {
+                shared.clone_from(&snapshot);
+            }
+            changed
+        };
+        if changed && let Some(listener) = &self.options.listener {
+            listener(RuntimeEvent::Status(snapshot));
+        }
     }
 
     /// Writes the journal line of a job.
@@ -944,11 +1311,17 @@ impl Runtime {
             action_names: Vec::new(),
             actions_wait: false,
             params_cut: Vec::new(),
+            retry_of: job.retry_of.clone(),
         };
         change(&mut entry);
         if let Err(e) = folder.journal.append(entry.clone()) {
             folder.note("journal", &e);
             return Err(e);
+        }
+        if matches!(state, JobState::Done | JobState::Error) {
+            folder
+                .recent
+                .push_back((self.options.clock.now_unix(), state == JobState::Error));
         }
         let mut history = lock(&self.shared.history);
         if history.len() == MAX_HISTORY {
@@ -981,9 +1354,11 @@ impl Runtime {
             Ok(listed) => listed,
             Err(e) => {
                 folder.note("input folder", &e);
+                folder.unreachable = true;
                 return;
             }
         };
+        folder.unreachable = false;
         let known: BTreeSet<&PathBuf> = self
             .jobs
             .values()
@@ -1140,6 +1515,7 @@ impl Runtime {
             attempt: 0,
             commit_tries: 0,
             call: Vec::new(),
+            retry_of: None,
         })
     }
 
@@ -1191,6 +1567,16 @@ impl Runtime {
         let Some(mut job) = self.new_job(name, inputs, paths) else {
             return;
         };
+        // Inputs that `retry` put back make the job it announced.
+        if let Some(folder) = self.folders.get_mut(name)
+            && let Some((id, of)) = job
+                .inputs
+                .iter()
+                .find_map(|i| folder.claims.remove(&i.name))
+        {
+            job.id = id;
+            job.retry_of = Some(of);
+        }
         if let Err(finding) = self.complete(&mut job) {
             let code = codes::ALL
                 .into_iter()
@@ -1306,7 +1692,8 @@ impl Runtime {
             .zip(job.inputs.iter().map(|i| i.sha256.clone()))
             .collect();
         let sender = self.sender.clone();
-        let cancel = Arc::clone(&self.cancel);
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.stops.insert(job.id.clone(), Arc::clone(&cancel));
         let output_dir = folder.output_dir.clone();
         let subdir = job.subdir.clone();
         let data = job.data.clone().zip(job.data_sha.clone());
@@ -1354,7 +1741,16 @@ impl Runtime {
         if let Some(worker) = self.workers.remove(id) {
             let _ = worker.join();
         }
-        // Only a stop cancels; the job stays as it is.
+        self.stops.remove(id);
+        if self.cancelling.remove(id) {
+            // `cancel`: the error path, whatever the child did meanwhile.
+            if let Some(job) = self.jobs.remove(id) {
+                self.scheduler.finish(&job.hotfolder);
+                self.fail(&job, codes::CANCELLED, BTreeMap::new(), None);
+            }
+            return;
+        }
+        // Otherwise only a stop cancels; the job stays as it is.
         if result.outcome == Outcome::Cancelled {
             self.mark_stopped(id);
             return;
@@ -2033,19 +2429,7 @@ impl Runtime {
                     }
                     // The actions the journal does not list as done.
                     if entry.actions_planned.is_some() && !wait {
-                        let base = match &entry.action_base {
-                            Some(base) => PathBuf::from(base),
-                            None if entry.state == JobState::Error => folder.error_dir.clone(),
-                            None => folder.output_dir.clone(),
-                        };
-                        let files: Vec<PathBuf> =
-                            entry.action_files.iter().map(PathBuf::from).collect();
-                        let names = if entry.action_names.len() == files.len() {
-                            entry.action_names.clone()
-                        } else {
-                            Vec::new()
-                        };
-                        let subject = Subject { base, files, names };
+                        let subject = folder.subject_of(&entry);
                         self.begin_actions(name, entry, subject, log);
                     }
                 }
