@@ -1028,6 +1028,45 @@ fn a_queued_job_waits_for_a_changed_data_source() {
     );
 }
 
+/// An input replaced while its job waits: the old job fails, and the replacement stays in the
+/// input folder as a new job.
+#[test]
+fn a_replaced_input_is_not_taken_by_the_failing_old_job() {
+    let Some(source) = fixture("book-1024.pdf") else {
+        return;
+    };
+    let site = Site::new();
+    let mut folder = Folder::new("a");
+    folder.template = NUP;
+    folder.extra = "timeout_minutes = 0.05\nconcurrency = 1";
+    let config = site.config("", &[folder]);
+    let input = site.dir("a", "in");
+    drop_file(&source, &input, "book.pdf");
+    let handle = run(config);
+    wait_for("the slow job running", || {
+        site.jobs("a").iter().any(|e| e.state == JobState::Running)
+    });
+    fs::write(input.join("small.pdf"), b"not even a PDF").expect("write");
+    wait_for("the small job waiting", || {
+        site.jobs("a")
+            .iter()
+            .any(|e| e.inputs[0].name == "small.pdf" && e.state == JobState::Waiting)
+    });
+    // Replaced while it waits behind the slow job.
+    fs::write(input.join("small.pdf"), b"another file, not a PDF either").expect("write");
+    let small = |e: &&Entry| e.inputs[0].name == "small.pdf";
+    wait_for("a second job for the replacement", || {
+        site.jobs("a").iter().filter(small).count() >= 2
+    });
+    handle.stop();
+    let jobs: Vec<Entry> = site.jobs("a").into_iter().filter(|e| small(&e)).collect();
+    let first = jobs
+        .iter()
+        .find(|e| e.state == JobState::Error)
+        .expect("the old job failed");
+    assert_eq!(first.error.as_ref().unwrap().code, "E_HF_INPUT_CHANGED");
+}
+
 /// A memory limit that the command line cannot work in: it ends with a signal.
 #[cfg(target_os = "linux")]
 #[test]

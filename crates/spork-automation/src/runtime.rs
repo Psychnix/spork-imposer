@@ -1229,12 +1229,23 @@ impl Runtime {
         args: BTreeMap<String, String>,
         result: Option<&AttemptResult>,
     ) {
-        let extras = self.own_extras(job);
+        let mut extras = self.own_extras(job);
         let Some(folder) = self.folders.get_mut(&job.hotfolder) else {
             return;
         };
+        // A file replaced at the same path is a new candidate: it stays, and so do the sidecar
+        // and data source it needs.
+        let own: Vec<PathBuf> = job
+            .paths
+            .iter()
+            .zip(&job.inputs)
+            .filter(|(path, input)| sha256_file(path).is_ok_and(|sha| sha == input.sha256))
+            .map(|(path, _)| path.clone())
+            .collect();
+        let needed = needed_by_others(folder, &own);
+        extras.retain(|path| !needed.contains(path));
         // Inputs first: after a crash in between, the job is not run without its sidecar.
-        let moved = exec::move_inputs(&job.paths, &folder.error_dir).and_then(|moved| {
+        let moved = exec::move_inputs(&own, &folder.error_dir).and_then(|moved| {
             exec::move_inputs(&extras, &folder.error_dir)?;
             Ok(moved)
         });
