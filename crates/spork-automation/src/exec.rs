@@ -720,6 +720,16 @@ pub fn commit(
 /// If a file cannot be moved; the files before it are moved.
 pub fn move_inputs(paths: &[PathBuf], target_dir: &Path) -> io::Result<Vec<PathBuf>> {
     let mut moved = Vec::new();
+    move_into(paths, target_dir, &mut moved)?;
+    Ok(moved)
+}
+
+/// Like [`move_inputs`], but adds each new path to `moved` as soon as the file is there, so a
+/// caller still knows them after an error.
+///
+/// # Errors
+/// If a file cannot be moved; the files before it are moved and in `moved`.
+pub fn move_into(paths: &[PathBuf], target_dir: &Path, moved: &mut Vec<PathBuf>) -> io::Result<()> {
     for path in paths {
         if !exists(path) {
             continue;
@@ -734,7 +744,7 @@ pub fn move_inputs(paths: &[PathBuf], target_dir: &Path) -> io::Result<Vec<PathB
         touch(&target);
         moved.push(target);
     }
-    Ok(moved)
+    Ok(())
 }
 
 /// Sets the modification time to now; a file that refuses keeps its time.

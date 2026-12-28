@@ -25,8 +25,8 @@ use crate::exec::{self, AttemptResult, JobSpec, Limits, Report};
 use crate::finding::{Finding, codes};
 use crate::group::{Batcher, group_key};
 use crate::journal::{
-    ActionResult, Entry, InputRecord, JobError, JobState, Journal, format_utc, last_states,
-    new_job_id, sha256_file,
+    ActionResult, Entry, InputRecord, JobError, JobState, Journal, actions_unfinished, format_utc,
+    last_states, new_job_id, sha256_file,
 };
 use crate::names::{Vars, expand_pattern};
 use crate::owner::OwnerLock;
@@ -257,6 +257,8 @@ struct Leftover {
 struct Deferred {
     entry: Entry,
     log: Option<PathBuf>,
+    /// Inputs that reached the error folder already, by earlier attempts.
+    arrived: Vec<PathBuf>,
 }
 
 /// What a restored job does once its sidecar and data source are stable.
@@ -519,16 +521,28 @@ fn sweep(state_dir: &Path, config: &HotfolderConfig, retention_days: u32, now_un
         names.insert(file_name(&sidecar_path(path)));
     }
     let owned = retention::Owned::new(names);
-    let mut folders = vec![absolute(&config.error_dir)];
+    // Files that actions still to run work on stay (spec 8).
+    let error_dir = absolute(&config.error_dir);
+    let mut keep = BTreeSet::new();
+    for entry in last_states(&entries)
+        .iter()
+        .filter(|e| actions_unfinished(e))
+    {
+        keep.extend(entry.action_files.iter().map(PathBuf::from));
+        if entry.state == JobState::Error {
+            keep.extend(entry.inputs.iter().map(|i| error_dir.join(&i.name)));
+        }
+    }
+    let mut folders = vec![error_dir];
     if let Done::Dir(dir) = &config.done {
         folders.push(absolute(dir));
     }
     let mut clean = true;
     for folder in folders.iter().filter(|f| f.is_dir()) {
-        if let Err(e) = retention::sweep_folder(folder, &owned, limit) {
+        if let Err(e) = retention::sweep_folder(folder, &owned, &keep, limit) {
             tracing::warn!(hotfolder = %config.name, "retention: {}: {e}", folder.display());
         }
-        match retention::expired(folder, &owned, limit) {
+        match retention::expired(folder, &owned, &keep, limit) {
             Ok(left) if left.is_empty() => {}
             Ok(left) => {
                 tracing::warn!(
@@ -1510,13 +1524,13 @@ impl Runtime {
         let needed = needed_by_others(folder, &own);
         extras.retain(|path| !needed.contains(path));
         // Inputs first: after a crash in between, the job is not run without its sidecar.
-        let moved = exec::move_inputs(&own, &folder.error_dir).and_then(|moved| {
-            exec::move_inputs(&extras, &folder.error_dir)?;
-            Ok(moved)
-        });
-        let waiting = moved.is_err();
-        let moved = match moved {
-            Ok(moved) => moved,
+        // What arrived counts even if a later file fails.
+        let mut moved = Vec::new();
+        let transfer = exec::move_into(&own, &folder.error_dir, &mut moved)
+            .and_then(|()| exec::move_inputs(&extras, &folder.error_dir).map(|_| ()));
+        let waiting = transfer.is_err();
+        match transfer {
+            Ok(()) => {}
             Err(e) => {
                 folder.note("error folder", &e);
                 let inputs = job
@@ -1532,9 +1546,8 @@ impl Runtime {
                     target,
                     then: None,
                 });
-                Vec::new()
             }
-        };
+        }
         let exit = result.and_then(|r| exit_code(r.outcome));
         let json = result.and_then(|r| r.json.as_ref());
         let sizes = sizes_of(job);
@@ -1591,7 +1604,11 @@ impl Runtime {
                     .get_mut(&job.hotfolder)
                     .and_then(|f| f.leftovers.last_mut())
                 {
-                    leftover.then = Some(Deferred { entry, log });
+                    leftover.then = Some(Deferred {
+                        entry,
+                        log,
+                        arrived: moved,
+                    });
                 }
             } else {
                 let subject = Subject {
@@ -1913,19 +1930,24 @@ impl Runtime {
                     let wait = entry.actions_wait && !left.is_empty();
                     let mut entry = entry.clone();
                     if entry.actions_wait && left.is_empty() {
-                        // The inputs got there before the restart; they keep their names.
-                        entry.action_files = entry
-                            .inputs
-                            .iter()
-                            .map(|i| folder.error_dir.join(&i.name))
-                            .filter(|path| path.exists())
-                            .map(|path| path.to_string_lossy().into_owned())
-                            .collect();
+                        // The inputs got there before the restart: those the journal knows,
+                        // and the others under their own names.
+                        for input in &entry.inputs {
+                            let path = folder.error_dir.join(&input.name);
+                            let known = entry
+                                .action_files
+                                .iter()
+                                .any(|f| Path::new(f).file_name() == path.file_name());
+                            if !known && path.exists() {
+                                entry.action_files.push(path.to_string_lossy().into_owned());
+                            }
+                        }
                     }
                     if !left.is_empty() || !extras.is_empty() {
                         let then = wait.then(|| Deferred {
                             entry: entry.clone(),
                             log: log.clone(),
+                            arrived: entry.action_files.iter().map(PathBuf::from).collect(),
                         });
                         folder.leftovers.push(Leftover {
                             inputs: left,
@@ -2136,17 +2158,31 @@ fn retry_leftovers(folder: &mut Folder) {
         let needed = needed_by_others(folder, &inputs);
         leftover.extras.retain(|path| !needed.contains(path));
         // Sidecar and data first: what stays behind after a crash is found by the input.
+        let mut moved = Vec::new();
         let done = match &leftover.target {
             Some(dir) => exec::move_inputs(&leftover.extras, dir)
-                .and_then(|_| exec::move_inputs(&inputs, dir)),
-            None => exec::delete_inputs(&leftover.extras)
-                .and_then(|()| exec::delete_inputs(&inputs))
-                .map(|()| Vec::new()),
+                .and_then(|_| exec::move_into(&inputs, dir, &mut moved)),
+            None => {
+                exec::delete_inputs(&leftover.extras).and_then(|()| exec::delete_inputs(&inputs))
+            }
         };
+        // Waiting error actions remember every input that arrived, in the journal too.
+        if let Some(then) = &mut leftover.then
+            && !moved.is_empty()
+        {
+            then.arrived.append(&mut moved);
+            then.entry.action_files = lossy(&then.arrived);
+            if done.is_err()
+                && let Err(e) = folder.journal.append(then.entry.clone())
+            {
+                folder.note("journal", &e);
+            }
+        }
         match done {
-            Ok(moved) => {
+            Ok(()) => {
                 if let Some(then) = leftover.then {
-                    folder.ready.push((then, moved));
+                    let files = then.arrived.clone();
+                    folder.ready.push((then, files));
                 }
             }
             Err(e) => {

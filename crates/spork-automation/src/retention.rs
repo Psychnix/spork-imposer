@@ -72,45 +72,46 @@ fn unnumbered(name: &str) -> Option<String> {
 }
 
 /// Deletes the files directly in `dir` (not in subfolders) that `owned` contains and whose
-/// modification time is before `limit_unix` (seconds since 1970). Returns the deleted paths in
-/// name order. A missing folder is no error (empty result).
-pub fn sweep_folder(dir: &Path, owned: &Owned, limit_unix: i64) -> io::Result<Vec<PathBuf>> {
+/// modification time is before `limit_unix` (seconds since 1970), except the paths in `keep`.
+/// Returns the deleted paths in name order. A missing folder is no error (empty result).
+pub fn sweep_folder(
+    dir: &Path,
+    owned: &Owned,
+    keep: &BTreeSet<PathBuf>,
+    limit_unix: i64,
+) -> io::Result<Vec<PathBuf>> {
     let mut deleted = Vec::new();
-    for path in entries(dir)? {
-        // A name that is not UTF-8 cannot be in the journal.
-        let is_owned = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| owned.contains(name));
-        if !is_owned {
-            continue;
-        }
-        let Ok(metadata) = fs::symlink_metadata(&path) else {
-            continue;
-        };
-        if is_old_file(&metadata, limit_unix) && delete(&path) {
+    for path in expired(dir, owned, keep, limit_unix)? {
+        if delete(&path) {
             deleted.push(path);
         }
     }
     Ok(deleted)
 }
 
-/// The files directly in `dir` that `owned` contains and that are older than `limit_unix`:
-/// after [`sweep_folder`], those it could not delete.
-pub fn expired(dir: &Path, owned: &Owned, limit_unix: i64) -> io::Result<Vec<PathBuf>> {
-    let mut left = Vec::new();
+/// The files directly in `dir` that `owned` contains, that are not in `keep` and that are
+/// older than `limit_unix`: after [`sweep_folder`], those it could not delete.
+pub fn expired(
+    dir: &Path,
+    owned: &Owned,
+    keep: &BTreeSet<PathBuf>,
+    limit_unix: i64,
+) -> io::Result<Vec<PathBuf>> {
+    let mut old = Vec::new();
     for path in entries(dir)? {
+        // A name that is not UTF-8 cannot be in the journal.
         let is_owned = path
             .file_name()
             .and_then(|name| name.to_str())
             .is_some_and(|name| owned.contains(name));
         if is_owned
+            && !keep.contains(&path)
             && fs::symlink_metadata(&path).is_ok_and(|metadata| is_old_file(&metadata, limit_unix))
         {
-            left.push(path);
+            old.push(path);
         }
     }
-    Ok(left)
+    Ok(old)
 }
 
 /// Deletes every file below `logs_dir` (recursively) older than `limit_unix`, then removes
@@ -258,7 +259,13 @@ mod tests {
         file(&root.join("sub").join("a.pdf"), OLD);
         fs::create_dir(root.join("c.pdf")).unwrap();
 
-        let deleted = sweep_folder(root, &owned(&["a.pdf", "b.pdf", "c.pdf"]), LIMIT).unwrap();
+        let deleted = sweep_folder(
+            root,
+            &owned(&["a.pdf", "b.pdf", "c.pdf"]),
+            &BTreeSet::new(),
+            LIMIT,
+        )
+        .unwrap();
 
         let expected: Vec<PathBuf> = ["a-2.pdf", "a.pdf", "a.pdf.error.txt"]
             .iter()
@@ -282,11 +289,26 @@ mod tests {
         let owned = owned(&["a.pdf", "b.pdf", "new.pdf"]);
         let limit = LIMIT;
         assert_eq!(
-            expired(dir.path(), &owned, limit).unwrap(),
+            expired(dir.path(), &owned, &BTreeSet::new(), limit).unwrap(),
             [dir.path().join("a.pdf"), dir.path().join("b.pdf")]
         );
-        sweep_folder(dir.path(), &owned, limit).unwrap();
-        assert!(expired(dir.path(), &owned, limit).unwrap().is_empty());
+        sweep_folder(dir.path(), &owned, &BTreeSet::new(), limit).unwrap();
+        assert!(
+            expired(dir.path(), &owned, &BTreeSet::new(), limit)
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn keeps_what_unfinished_actions_need() {
+        let dir = tempfile::tempdir().unwrap();
+        file(&dir.path().join("a.pdf"), OLD);
+        file(&dir.path().join("b.pdf"), OLD);
+        let keep = BTreeSet::from([dir.path().join("a.pdf")]);
+        let deleted = sweep_folder(dir.path(), &owned(&["a.pdf", "b.pdf"]), &keep, LIMIT).unwrap();
+        assert_eq!(deleted, [dir.path().join("b.pdf")]);
+        assert!(dir.path().join("a.pdf").exists());
     }
 
     #[test]
@@ -336,7 +358,7 @@ mod tests {
         symlink(outside.path(), &dir_link).unwrap();
 
         assert!(
-            sweep_folder(dir.path(), &owned(&["a.pdf"]), LIMIT)
+            sweep_folder(dir.path(), &owned(&["a.pdf"]), &BTreeSet::new(), LIMIT)
                 .unwrap()
                 .is_empty()
         );
@@ -351,7 +373,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let missing = dir.path().join("none");
         assert!(
-            sweep_folder(&missing, &owned(&["a.pdf"]), LIMIT)
+            sweep_folder(&missing, &owned(&["a.pdf"]), &BTreeSet::new(), LIMIT)
                 .unwrap()
                 .is_empty()
         );
