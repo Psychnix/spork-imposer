@@ -114,6 +114,7 @@ fn harness(settings: Settings, group: Group) -> Harness<'static, Page> {
                     workspace: "start",
                     workspaces: &[],
                     managed: &page.managed,
+                    confirmations: &Default::default(),
                     panels: &[],
                     focus_mode: false,
                     canvas: &canvas,

@@ -699,7 +699,8 @@ fn a_failed_export_is_a_toast_and_a_line_with_details() {
         .collect();
     assert_eq!(errors.len(), 1, "one toast, {errors:?}");
     h.get_by_label("Export failed");
-    h.get_by_label_contains("Details");
+    // The line of the panel has its details; the toast has its own.
+    h.get_by_role_and_label(Role::DisclosureTriangle, "Details");
     assert_eq!(h.state().exports.announced.get(&DocId(1)), Some(&2));
 }
 

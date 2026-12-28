@@ -228,7 +228,7 @@ Von links nach rechts; jedes Feld mit Symbol und Text, zugänglichem Namen und T
 
 ### 9.2 Toasts
 - Unten rechts über der Statusleiste, höchstens drei übereinander, neueste unten. Jeder Toast: Symbol, Text, optional eine Aktionsschaltfläche („Ordner öffnen“, „Rückgängig“, „Details“), Schließen ×.
-- Dauer: Information und Erfolg 6 s (Pause, solange der Zeiger darüber ist oder er den Fokus hat); Fehler bleiben, bis sie geschlossen werden.
+- Dauer: Information und Erfolg 6 s (Pause, solange der Zeiger darüber ist oder er den Fokus hat); Fehler gescheiterter Befehle 8 s mit derselben Pause, auch solange ihre Details aufgeklappt sind (`files.md` 14.1); Warnungen und Fehler gescheiterter Aufgaben bleiben, bis sie geschlossen werden.
 - Quellen: gescheiterte Session-Aufrufe (`commands.md` 1), Ende von Exporten („12 Dateien geschrieben“ mit „Ordner öffnen“), Hinweise der Panels.
 - Toasts nehmen nie den Fokus. Sie sind über `F6` als letzter Bereich erreichbar. Live-Region: höflich, Fehler bestimmt.
 
@@ -330,7 +330,7 @@ Aufnahmen aus `fixtures/mock-session/`: `empty`, `booklet-saddle-16`, `issues`, 
 9. **Live umschalten (7.11 Nr. 14):** Sprache, Thema, Skalierung und Einheiten mit offenem Auftrag wechseln; Auswahl und Verlauf danach unverändert; keine Anfrage außer `set_settings`.
 10. **Farben (U11):** automatischer Test über alle Akzentfarben und Themen (ΔE00 und Kontraste nach `ui-vorschlaege.md` U11); Hoher Kontrast: Text ≥ 7 : 1, Kanten ≥ 4,5 : 1; Snapshots Koralle (Dunkel) und Smaragdgrün (Hell).
 11. **Aufgaben (`export`):** Fortschritt, Ende mit Dateiliste und „In Ordner zeigen“, Abbrechen sendet `cancel_task`, Fehler mit „Erneut versuchen“ startet dieselbe `TaskSpec`; Live-Region meldet Beginn, Ende und Fehler je einmal.
-12. **Toasts:** Fehler bleiben bis zum Schließen, andere verschwinden nach 6 s; Toasts nehmen keinen Fokus.
+12. **Toasts:** Fehler gescheiterter Aufgaben und Warnungen bleiben bis zum Schließen, Fehler gescheiterter Befehle verschwinden nach 8 s (`files.md` 14.1), andere nach 6 s; Toasts nehmen keinen Fokus.
 13. **Zweites Fenster (7.11 Nr. 15):** mit echter Session: Auswahl im ersten Fenster erscheint im zweiten; Zoom bleibt je Fenster verschieden; Schließen des Dokuments schließt das zweite Fenster.
 14. **Revisionen:** Eine verspätete Antwort mit kleinerer Revision ändert die Anzeige nicht.
 15. **Schreibgeschützt (`read-only`):** Schloss im Tab, Felder nicht editierbar, Befehle mit `writable` ausgegraut mit Grund.

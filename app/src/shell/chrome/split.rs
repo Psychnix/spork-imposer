@@ -5,6 +5,7 @@
 //! `split_spreads` for the pages that can be split, at the revision that was shown; "Cancel" and
 //! `Esc` send nothing.
 
+use crate::shell::confirmations::Question;
 use egui::{Align2, Area, Context, Frame, Id, Key, Margin, Order, Rect, Role, Sense, Stroke};
 use egui::{Ui, Vec2, WidgetInfo};
 use spork_model::imposed::SourcePage;
@@ -34,6 +35,8 @@ pub(super) struct Ask {
     pages: Vec<PageId>,
     /// The window it was asked for in, `None` for the main window.
     pub(super) window: Option<Window>,
+    /// "Don't ask again" is ticked.
+    dont_ask: bool,
 }
 
 enum Choice {
@@ -81,6 +84,7 @@ impl Shell {
             doc,
             pages,
             window: self.scope.clone(),
+            dont_ask: false,
         });
         ctx.request_repaint();
     }
@@ -102,7 +106,18 @@ impl Shell {
         for slice in &slices {
             self.connection.want(ask.doc, slice);
         }
+        // A kept answer splits as soon as the job is there; with nothing to split the popover
+        // opens and says why.
+        if self.confirmations.get(Question::SplitSpreads) == Some("split")
+            && self
+                .split_job(ask.doc)
+                .is_some_and(|(job, _)| !listed(job, &ask.pages).pages.is_empty())
+        {
+            self.split_confirmed(&ask);
+            return;
+        }
         let mut choice = None;
+        let mut dont_ask = ask.dont_ask;
         Area::new(Id::unique("split-spreads"))
             .order(Order::Foreground)
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
@@ -112,15 +127,25 @@ impl Shell {
                     .stroke(Stroke::new(1.0, t.border_strong))
                     .corner_radius(radius::CARD)
                     .inner_margin(Margin::same(space::S3 as i8))
-                    .show(ui, |ui| choice = self.split_content(ui, t, &ask, &slices));
+                    .show(ui, |ui| {
+                        choice = self.split_content(ui, t, &ask, &slices, &mut dont_ask);
+                    });
             });
+        if let Some(open) = &mut self.split {
+            open.dont_ask = dont_ask;
+        }
         if choice.is_none() && ctx.input(|i| i.key_pressed(Key::Escape)) {
             choice = Some(Choice::Cancel);
         }
         match choice {
             None => {}
             Some(Choice::Cancel) => self.split = None,
-            Some(Choice::Split) => self.split_confirmed(&ask),
+            Some(Choice::Split) => {
+                if dont_ask {
+                    self.confirmations.remember(Question::SplitSpreads, "split");
+                }
+                self.split_confirmed(&ask);
+            }
         }
     }
 
@@ -157,6 +182,7 @@ impl Shell {
         t: &Tokens,
         ask: &Ask,
         slices: &[Slice],
+        dont_ask: &mut bool,
     ) -> Option<Choice> {
         let texts = &self.texts;
         let mut choice = None;
@@ -190,6 +216,7 @@ impl Shell {
             }
         }
         ui.add_space(space::S2);
+        ui.checkbox(dont_ask, texts.get("ui-confirm-dont-ask"));
         ui.horizontal(|ui| {
             let confirm = egui::Button::new(texts.get("ui-split-confirm"));
             if ui.add_enabled(splittable > 0, confirm).clicked() {

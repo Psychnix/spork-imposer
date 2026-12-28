@@ -25,6 +25,7 @@ use super::frame;
 use crate::design::icons::{self, Icon};
 use crate::design::tokens::{radius, size, space};
 use crate::shell::chrome::{Env, LibraryOp, Out, claim_key};
+use crate::shell::confirmations::Question;
 
 /// Height of an entry of the list.
 const LINE_H: f32 = 26.0;
@@ -127,6 +128,8 @@ struct Local {
     confirm: Option<AssetInfo>,
     /// The question appeared in this frame: its first button takes the keyboard.
     confirm_fresh: bool,
+    /// "Don't ask again" is ticked in the open question.
+    confirm_dont_ask: bool,
     /// The number of the last save of the editor.
     ticket: u64,
     /// "Reload and discard my change" is asked for; the question is modal.
@@ -150,6 +153,7 @@ impl Default for Local {
             editor: None,
             confirm: None,
             confirm_fresh: false,
+            confirm_dont_ask: false,
             ticket: 0,
             confirm_reload: false,
         }
@@ -1440,13 +1444,12 @@ fn confirm_reload(ctx: &egui::Context, env: &Env<'_>, local: &mut Local, out: &m
     let texts = env.texts;
     let title = texts.get("panel-library-reload-title");
     let text = texts.fmt("panel-library-reload-text", &[("name", editor.base.name())]);
-    let answer = question(
+    let answer = ask_once(
         ctx,
         env,
-        &title,
-        &text,
-        &texts.get("panel-library-reload-yes"),
-        &mut local.confirm_fresh,
+        (&title, &text, &texts.get("panel-library-reload-yes")),
+        (Question::LibraryReload, "reload"),
+        local,
         out,
     );
     match answer {
@@ -1460,15 +1463,44 @@ fn confirm_reload(ctx: &egui::Context, env: &Env<'_>, local: &mut Local, out: &m
     }
 }
 
+/// The question unless the user asked to keep the answer "yes" (`word` in
+/// `confirmations.json`); a ticked "Don't ask again" keeps it. `Some` once answered.
+fn ask_once(
+    ctx: &egui::Context,
+    env: &Env<'_>,
+    (title, text, yes_label): (&str, &str, &str),
+    (kind, word): (Question, &'static str),
+    local: &mut Local,
+    out: &mut Vec<Out>,
+) -> Option<bool> {
+    if env.confirmations.get(kind) == Some(word) {
+        return Some(true);
+    }
+    if local.confirm_fresh {
+        local.confirm_dont_ask = false;
+    }
+    let answer = question(
+        ctx,
+        env,
+        (title, text, yes_label),
+        &mut local.confirm_fresh,
+        &mut local.confirm_dont_ask,
+        out,
+    );
+    if answer == Some(true) && local.confirm_dont_ask {
+        out.push(Out::KeepAnswer(kind, word));
+    }
+    answer
+}
+
 /// A modal question with "yes" and "cancel"; the safe answer has the focus, so Enter does not
 /// throw anything away. `Some` once answered.
 fn question(
     ctx: &egui::Context,
     env: &Env<'_>,
-    title: &str,
-    text: &str,
-    yes_label: &str,
+    (title, text, yes_label): (&str, &str, &str),
     fresh: &mut bool,
+    dont_ask: &mut bool,
     out: &mut Vec<Out>,
 ) -> Option<bool> {
     // Modal for the whole window: the shell runs no command while it is open.
@@ -1502,6 +1534,7 @@ fn question(
                     ui.label(RichText::new(title).strong().size(15.0));
                     ui.label(text);
                     ui.add_space(space::S2);
+                    ui.checkbox(dont_ask, texts.get("ui-confirm-dont-ask"));
                     ui.horizontal(|ui| {
                         yes = ui.button(yes_label).clicked();
                         let cancel = ui.button(texts.get("panel-library-cancel"));
@@ -1538,13 +1571,16 @@ fn confirm(
     };
     let texts = env.texts;
     let title = texts.fmt("panel-library-delete-title", &[("name", &item.name)]);
-    let answer = question(
+    let answer = ask_once(
         ctx,
         env,
-        &title,
-        &texts.get("panel-library-delete-text"),
-        &texts.get("panel-library-delete"),
-        &mut local.confirm_fresh,
+        (
+            &title,
+            &texts.get("panel-library-delete-text"),
+            &texts.get("panel-library-delete"),
+        ),
+        (Question::LibraryDelete, "delete"),
+        local,
         out,
     );
     let Some(yes) = answer else {

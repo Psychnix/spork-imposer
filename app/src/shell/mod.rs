@@ -14,6 +14,7 @@
 pub mod areas;
 pub mod caches;
 pub mod chrome;
+pub mod confirmations;
 pub mod dirs;
 pub mod examples;
 pub mod files;

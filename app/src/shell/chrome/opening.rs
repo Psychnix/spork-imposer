@@ -11,7 +11,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use egui::{Context, ViewportCommand, ViewportId};
 use spork_session::{LibraryLayer, Request, Response, RpcError};
 
-use super::{Shell, error_text};
+use super::Shell;
 use crate::canvas::drops::FileKind;
 use crate::panels::PanelId;
 use crate::shell::files::Prompt;
@@ -197,10 +197,7 @@ impl Shell {
                 self.toasts.push(Kind::Info, text, None);
             }
             Ok(_) => self.add_template(path),
-            Err(error) => {
-                let text = error_text(&self.texts, &error);
-                self.toasts.push(Kind::Error, text, None);
-            }
+            Err(error) => self.failed_command(&error, Some(path)),
         }
     }
 
@@ -234,10 +231,7 @@ impl Shell {
                 let text = self.texts.get("ui-template-taken");
                 self.toasts.push(Kind::Info, text, None);
             }
-            Err(error) => {
-                let text = error_text(&self.texts, &error);
-                self.toasts.push(Kind::Error, text, None);
-            }
+            Err(error) => self.failed_command(&error, Some(path)),
         }
     }
 }
