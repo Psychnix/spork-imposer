@@ -76,6 +76,9 @@ pub struct Context {
     pub vars: Vars,
     /// Input folders of the hotfolders, for `chain`.
     pub input_dirs: BTreeMap<String, PathBuf>,
+    /// Parameters known only shortened (from the journal after a restart): a `run` that
+    /// passes one fails instead of running with a changed argument.
+    pub params_cut: Vec<String>,
 }
 
 /// How an action ended.
@@ -302,6 +305,15 @@ fn run(
     context: &Context,
     cancel: &AtomicBool,
 ) -> Option<Outcome> {
+    if let Some(name) = context.params_cut.iter().find(|name| {
+        args.iter()
+            .any(|a| argument_uses(a, &format!("param.{name}")))
+    }) {
+        return Some(Outcome::failed(format!(
+            "parameter {name} is longer than the journal keeps; after the restart the \
+             program does not run with a shortened value"
+        )));
+    }
     let base = subject.base.to_string_lossy().into_owned();
     // With `{output}` the program runs once per file.
     let calls: Vec<Option<String>> = if args.iter().any(|a| argument_uses(a, "output")) {
@@ -480,6 +492,7 @@ mod tests {
                 ..Vars::default()
             },
             input_dirs: BTreeMap::new(),
+            params_cut: Vec::new(),
         }
     }
 
@@ -742,6 +755,28 @@ mod tests {
                 out.join("b.pdf").display()
             )
         );
+    }
+
+    #[test]
+    fn run_refuses_a_parameter_the_journal_shortened() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut subject = subject(dir.path(), &["a.pdf"]);
+        let mut context = context(JobState::Done);
+        context.params_cut = vec!["text".to_owned()];
+        let marker = dir.path().join("ran");
+        let action = Action::Run {
+            program: PathBuf::from("/bin/sh"),
+            args: vec![
+                "-c".to_owned(),
+                format!("touch '{}'", marker.display()),
+                "{param.text}".to_owned(),
+            ],
+            timeout_seconds: 10,
+        };
+        let outcome = go(&action, &mut subject, &context);
+        assert!(!outcome.ok, "{outcome:?}");
+        assert!(outcome.message.contains("text"), "{outcome:?}");
+        assert!(!marker.exists(), "the program does not run");
     }
 
     #[cfg(unix)]

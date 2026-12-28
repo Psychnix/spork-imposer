@@ -135,6 +135,10 @@ pub struct Entry {
     /// The error actions wait for the inputs to reach the error folder.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub actions_wait: bool,
+    /// The parameters whose values the journal keeps shortened (longer than
+    /// [`MAX_PARAM_CHARS`]): an action resumed after a restart must not use them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub params_cut: Vec<String>,
 }
 
 /// A new job id (UUID v7).
@@ -322,9 +326,15 @@ impl Journal {
     /// If it cannot be written; the file then stays as before.
     pub fn append(&mut self, mut entry: Entry) -> io::Result<()> {
         entry.seq = self.next_seq;
-        for value in entry.params.values_mut() {
-            *value = cut_param(value);
+        for (name, value) in &mut entry.params {
+            if value.chars().count() > MAX_PARAM_CHARS {
+                *value = cut_param(value);
+                if !entry.params_cut.contains(name) {
+                    entry.params_cut.push(name.clone());
+                }
+            }
         }
+        entry.params_cut.sort();
         let mut line = serde_json::to_vec(&entry)?;
         line.push(b'\n');
         let Some(file) = self.file.as_mut() else {

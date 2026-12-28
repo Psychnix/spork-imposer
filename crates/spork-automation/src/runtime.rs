@@ -943,6 +943,7 @@ impl Runtime {
             action_base: None,
             action_names: Vec::new(),
             actions_wait: false,
+            params_cut: Vec::new(),
         };
         change(&mut entry);
         if let Err(e) = folder.journal.append(entry.clone()) {
@@ -1738,6 +1739,7 @@ impl Runtime {
                 entry.params.clone(),
             ),
             input_dirs: self.input_dirs.clone(),
+            params_cut: entry.params_cut.clone(),
         };
         let cancel = Arc::clone(&self.cancel);
         let sender = self.action_sender.clone();

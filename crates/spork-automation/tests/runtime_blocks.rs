@@ -363,6 +363,7 @@ fn entry(job: &str, state: JobState, at: i64) -> Entry {
         action_base: None,
         action_names: Vec::new(),
         actions_wait: false,
+        params_cut: Vec::new(),
     }
 }
 
@@ -400,6 +401,24 @@ fn journal_appends_and_recovers() {
     let (entries, next) = Journal::load(state, "a").expect("load");
     assert_eq!(next, 3);
     assert_eq!(entries[0].params["text"].chars().count(), 200);
+    assert_eq!(entries[0].params_cut, ["text"]);
+    assert!(entries[1].params_cut.is_empty());
+    // Written again, the shortened value stays marked.
+    let mut journal = Journal::open(state, "a").expect("open");
+    journal.append(entries[0].clone()).expect("append");
+    drop(journal);
+    let (again, _) = Journal::load(state, "a").expect("load");
+    assert_eq!(again[2].params_cut, ["text"]);
+    let lines = fs::read_to_string(&path).expect("read");
+    fs::write(
+        &path,
+        lines
+            .lines()
+            .take(2)
+            .map(|l| format!("{l}\n"))
+            .collect::<String>(),
+    )
+    .expect("write");
     assert_eq!(entries[1].inputs[0].mtime_ns, 1_796_646_605_123_456_789);
     let good = fs::read(&path).expect("read");
 
