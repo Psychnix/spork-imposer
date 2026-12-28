@@ -538,3 +538,4 @@ ui-template-import-text = The template “{ $name }” can only be used from the
 ui-template-import = Add
 ui-template-taken = The template is in the library already; the one there stays.
 ui-template-unreadable = The template could not be read: { $name }
+ui-ruler-plate-unset = Plate not set

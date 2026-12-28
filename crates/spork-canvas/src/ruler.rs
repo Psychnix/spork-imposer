@@ -66,6 +66,58 @@ impl Ruler {
         let v = if self.down { -r.y } else { r.y };
         Point::new(r.x + self.origin.x, v + self.origin.y)
     }
+
+    /// The corner of `rect` (sheet space) that matches the corner of the origin: the bottom
+    /// left one, or the top left one when `v` grows downwards.
+    #[must_use]
+    pub fn corner(&self, rect: Rect) -> Point {
+        Point::new(rect.x0, if self.down { rect.y1 } else { rect.y0 })
+    }
+
+    /// The position of `rect` in ruler coordinates: that of [`Ruler::corner`].
+    #[must_use]
+    pub fn position(&self, rect: Rect) -> Point {
+        self.to_ruler(self.corner(rect))
+    }
+
+    /// `rect` (sheet space) at the ruler position `at`, with its size kept.
+    #[must_use]
+    pub fn moved(&self, rect: Rect, at: Point) -> Rect {
+        let to = self.to_sheet(at);
+        let height = rect.y1 - rect.y0;
+        let y0 = if self.down { to.y - height } else { to.y };
+        Rect::new(to.x, y0, to.x + (rect.x1 - rect.x0), y0 + height)
+    }
+
+    /// `rect` (sheet space) with another size; the corner of the origin stays where it is.
+    #[must_use]
+    pub fn resized(&self, rect: Rect, width: f64, height: f64) -> Rect {
+        let y0 = if self.down { rect.y1 - height } else { rect.y0 };
+        Rect::new(rect.x0, y0, rect.x0 + width, y0 + height)
+    }
+
+    /// A measurement taken in sheet space as the ruler says it: `dy` grows in the direction of
+    /// the y axis of the origin. The length and the angle (counter-clockwise on the screen)
+    /// stay as they are.
+    #[must_use]
+    pub fn orient(&self, measure: Measure) -> Measure {
+        Measure {
+            // Not `-dy`: a distance of zero must not read "-0.00".
+            dy: if self.down {
+                0.0 - measure.dy
+            } else {
+                measure.dy
+            },
+            ..measure
+        }
+    }
+}
+
+/// Whether the rulers are asked to start at the plate and the sheet has none (they start at
+/// the paper then, and say so).
+#[must_use]
+pub fn plate_unset(sheet: &ImposedSheet, origin: RulerOrigin) -> bool {
+    origin.area == RulerBox::Plate && sheet.plate_rect.is_none()
 }
 
 /// A tick of a ruler.
@@ -219,5 +271,55 @@ pub fn measure(a: Point, b: Point, unit: Unit) -> Measure {
         } else {
             dy.atan2(dx).to_degrees()
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ruler(down: bool) -> Ruler {
+        Ruler {
+            origin: Point::new(10.0, if down { 500.0 } else { 20.0 }),
+            down,
+        }
+    }
+
+    #[test]
+    fn measuring_grows_in_the_direction_of_the_y_axis_of_the_origin() {
+        // Downwards on the screen is a smaller y in sheet space.
+        let (top, bottom) = (Point::new(0.0, 100.0), Point::new(0.0, 40.0));
+        let dy = |down, a, b| ruler(down).orient(measure(a, b, Unit::Pt)).dy;
+        assert!(
+            dy(true, top, bottom) > 0.0,
+            "dragged down, origin at the top"
+        );
+        assert!(
+            dy(false, bottom, top) > 0.0,
+            "dragged up, origin at the bottom"
+        );
+        assert!(dy(false, top, bottom) < 0.0);
+        let level = ruler(true).orient(measure(top, top, Unit::Pt));
+        assert!(level.dy == 0.0 && level.dy.is_sign_positive());
+    }
+
+    #[test]
+    fn a_rectangle_is_placed_by_the_corner_of_the_origin() {
+        let rect = Rect::new(30.0, 40.0, 130.0, 90.0);
+        assert_eq!(ruler(false).position(rect), Point::new(20.0, 20.0));
+        assert_eq!(ruler(true).position(rect), Point::new(20.0, 410.0));
+        for down in [false, true] {
+            let r = ruler(down);
+            assert_eq!(r.moved(rect, r.position(rect)), rect);
+            let moved = r.moved(rect, Point::new(5.0, 7.0));
+            assert_eq!(r.position(moved), Point::new(5.0, 7.0));
+            assert_eq!((moved.x1 - moved.x0, moved.y1 - moved.y0), (100.0, 50.0));
+            let bigger = r.resized(rect, 200.0, 80.0);
+            assert_eq!(r.position(bigger), r.position(rect));
+            assert_eq!(
+                (bigger.x1 - bigger.x0, bigger.y1 - bigger.y0),
+                (200.0, 80.0)
+            );
+        }
     }
 }

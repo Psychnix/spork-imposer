@@ -48,8 +48,76 @@ impl Key {
     }
 }
 
+/// Where a further window of a document lies (spec `files.md` 15.1).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Geometry {
+    /// Position of the window and size with its frame, `[x, y, width, height]` in logical points.
+    pub rect: [f32; 4],
+    /// Size of the content in logical points: what the window is opened with.
+    pub inner: [f32; 2],
+    /// Pixels per logical point of its screen.
+    pub ppp: f32,
+    /// The window is maximised; position and size stay those of the normal window.
+    pub maximized: bool,
+}
+
+impl Default for Geometry {
+    fn default() -> Self {
+        let [_, _, width, height] = SECOND_RECT;
+        Self {
+            rect: SECOND_RECT,
+            inner: [width, height],
+            ppp: 1.0,
+            maximized: false,
+        }
+    }
+}
+
+impl Geometry {
+    /// What the builder opens the window with: the position, and the size of the content.
+    #[must_use]
+    pub fn opening(&self) -> [f32; 4] {
+        [self.rect[0], self.rect[1], self.inner[0], self.inner[1]]
+    }
+
+    /// The same window with the outer rectangle `rect`: the content changes by as much.
+    #[must_use]
+    pub fn moved_to(self, rect: [f32; 4]) -> Self {
+        Self {
+            rect,
+            inner: [
+                self.inner[0] + (rect[2] - self.rect[2]),
+                self.inner[1] + (rect[3] - self.rect[3]),
+            ],
+            ..self
+        }
+    }
+
+    /// Takes over what the window reports, in the points the builder takes (the interface scale
+    /// `zoom` stretches what it reports). A maximised window keeps the place of the normal one;
+    /// what cannot be used leaves what was there.
+    pub fn update(&mut self, info: &ViewportInfo, zoom: f32) {
+        if let Some(maximized) = info.maximized {
+            self.maximized = maximized;
+        }
+        if let Some(ppp) = info
+            .native_pixels_per_point
+            .filter(|ppp| ppp.is_finite() && *ppp > 0.0)
+        {
+            self.ppp = ppp;
+        }
+        if let Some([x, y, width, height]) = read_rect(info, zoom)
+            && let Some(outer) = info.outer_rect
+        {
+            self.rect = [x, y, outer.width() * zoom, outer.height() * zoom];
+            self.inner = [width, height];
+        }
+    }
+}
+
 /// A further window of a document with its own layout (`shell.md` 10: the canvas, and the panels
-/// that are moved to it). The layout is kept while the application runs and not written.
+/// that are moved to it). It is saved with the state of its document and comes back with it
+/// (`files.md` 15.1).
 #[derive(Clone, Debug)]
 pub struct Second {
     /// The document the window shows.
@@ -60,6 +128,8 @@ pub struct Second {
     pub layout: Workspace,
     /// The window shows its canvas alone (`view.focus_mode`); each window has its own.
     pub focus_mode: bool,
+    /// Where the window lies.
+    pub geometry: Geometry,
 }
 
 impl Second {
@@ -73,6 +143,7 @@ impl Second {
             // documents with a "window 2" each do not share what egui keeps for a dock.
             layout: defaults::canvas_only(&format!("window-{}-{number}", doc.0)),
             focus_mode: false,
+            geometry: Geometry::default(),
         }
     }
 
@@ -229,6 +300,22 @@ mod tests {
         );
         assert_eq!(read_rect(&ViewportInfo::default(), 1.0), None);
         assert_eq!(read_rect(&info(false), 0.0), None);
+    }
+
+    #[test]
+    fn a_window_that_is_maximised_keeps_the_place_of_the_normal_one() {
+        let mut geometry = Geometry::default();
+        let mut normal = info(false);
+        normal.native_pixels_per_point = Some(1.5);
+        geometry.update(&normal, 1.0);
+        assert_eq!(geometry.rect, [100.0, 100.0, 502.0, 431.0]);
+        assert_eq!(geometry.inner, [500.0, 400.0]);
+        assert_eq!((geometry.ppp, geometry.maximized), (1.5, false));
+        geometry.update(&info(true), 1.0);
+        assert!(geometry.maximized);
+        assert_eq!(geometry.rect, [100.0, 100.0, 502.0, 431.0]);
+        let smaller = geometry.moved_to([0.0, 0.0, 402.0, 431.0]);
+        assert_eq!(smaller.opening(), [0.0, 0.0, 400.0, 400.0]);
     }
 
     #[test]

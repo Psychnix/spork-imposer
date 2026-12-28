@@ -199,8 +199,8 @@
   - [x] M11e2 (2026-12-26) Einstellungen sichern und Diagnose: Sichern und Wiederherstellen `*.spork-settings` (11), Diagnosepaket und Fehler melden (9). Tests Nr. 13, 16.
   - [x] M11f1 Betriebssystem-Integration: Programmargumente, Dateizuordnung, Einzelinstanz (13). Test Nr. 17. (2026-12-27)
   - [x] M11f2a Fehleranzeige mit Details und `confirmations.json` (14, 14.1). Test Nr. 19. (2026-12-28)
-  - [ ] M11f2b Zweites Fenster wiederherstellen, Lineal-Ursprung in Messen und Positionsfeldern (15, 15.1), Abnahme M11. Test Nr. 1.
-- **Abnahme:** Crash-Recovery-Test, Relink-Szenarien, Erst-Start-Test.
+  - [x] M11f2b Zweites Fenster wiederherstellen, Lineal-Ursprung in Messen und Positionsfeldern (15, 15.1), Abnahme M11. Test Nr. 1. (2026-12-28)
+- **Abnahme:** Crash-Recovery-Test, Relink-Szenarien, Erst-Start-Test. Erfüllt am 2026-12-28: die 19 Abnahmetests aus `files.md` 16 bestehen, darunter Nr. 3 (Absturz und Wiederherstellung), Nr. 7 (Relink) und Nr. 9 (Erst-Start).
 
 ### M12 – Automatisierung `[SONNET]` · M
 - **Kontext-Einstieg:** `00-index`, `08-automation-schnittstellen` (8.2, 8.3), `docs/specs/hotfolder.md`.

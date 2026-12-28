@@ -25,6 +25,7 @@ use spork_session::{
 use super::areas::{self, Area, Areas, Found};
 use super::confirmations::{Confirmations, Question};
 use super::resources::Resources;
+use super::screens;
 use super::toasts::{self, Action, Kind, Toasts};
 use super::toolbar::OptionsHost;
 use super::view_states::{Canvases, ViewStates};
@@ -720,7 +721,7 @@ pub struct Shell {
     second: Vec<Second>,
     /// Where each window of its own opened. The window system is handed this place as long as the
     /// window is open, so what the window reports later does not move it again.
-    opened: HashMap<Key, [f32; 4]>,
+    opened: HashMap<Key, ([f32; 4], bool)>,
     /// The tab of a window of its own that holds several panels.
     window_tab: HashMap<Key, usize>,
     focus: Focus,
@@ -997,7 +998,7 @@ impl Shell {
     /// documents (when the program ends).
     pub fn save_workspaces(&mut self) {
         self.workspaces.flush_all();
-        self.view_states.save_all(&self.canvases);
+        self.view_states.save_all(&self.canvases, &self.second);
     }
 
     /// The folder `workspace-state` is kept in (the data folder of the user): the canvas windows
@@ -1353,10 +1354,24 @@ impl Shell {
                 .or_insert_with(|| workspaces::DEFAULT.to_owned());
         }
         self.workspace_of.retain(|d, _| docs.contains(d));
-        // The windows of a closed document close with it; what they showed is written.
-        self.view_states
-            .follow(&state.documents, &mut self.canvases);
+        // The windows of a closed document close with it; what they showed is written. Those
+        // of a document that just opened come back.
+        let restored = self
+            .view_states
+            .follow(&state.documents, &mut self.canvases, &self.second);
         self.second.retain(|s| docs.contains(&s.doc));
+        for mut window in restored {
+            // Windows opens a window where it is told to: the saved place is checked against the
+            // screens there are now. The window system of the others sees to that itself.
+            if self.os == Os::Windows {
+                let geometry = window.geometry;
+                window.geometry =
+                    geometry.moved_to(screens::on_screens(geometry.rect, geometry.ppp));
+            }
+            if !self.second.iter().any(|s| s.key() == window.key()) {
+                self.second.push(window);
+            }
+        }
         self.prune_canvases();
         if self.page.is_none() && self.active.is_none_or(|a| !docs.contains(&a)) {
             // The neighbour of the closed tab, else the first one.

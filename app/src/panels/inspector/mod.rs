@@ -24,6 +24,7 @@ use std::collections::BTreeMap;
 use egui::{CollapsingHeader, Label, RichText, Role, ScrollArea, Sense, Ui, WidgetInfo};
 use serde_json::{Value, json};
 use spork_canvas::gesture::effective_def;
+use spork_canvas::ruler::Ruler;
 use spork_geom::{Length, Size};
 use spork_model::job::{Job, JobMeta, PartKind};
 use spork_model::marks::{MarkDefRef, MarkInstance};
@@ -570,6 +571,13 @@ pub fn show(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
         read_only: env.facts.read_only,
         lists: &lists,
         extra: &extra,
+        slot_frames: objects
+            .slots
+            .iter()
+            .map(|&(layout, index, _)| {
+                slot_frame(store, layout, index, env.state.settings.ruler_origin)
+            })
+            .collect(),
     };
 
     let mut panel = Panel {
@@ -612,6 +620,53 @@ fn take_answers(local: &mut Local, texts: &Texts) {
             _ => continue,
         };
         local.errors.insert(path, error_text(texts, &error));
+    }
+}
+
+/// The selected slots of free montages with the sheets they lie on, and the other selected
+/// slots with their manual changes.
+type SlotTargets = (Vec<Target>, Vec<Option<rows::SlotFrame>>, Vec<Target>);
+
+/// The imposed sheet of the first selected slot, once its slice is here.
+fn imposed_of<'s>(
+    store: &'s SliceStore,
+    objects: &Objects,
+) -> Option<&'s spork_model::ImposedSheet> {
+    let &(layout, index, _) = objects.slots.first()?;
+    sheet_of(store, layout, index)
+}
+
+/// The rulers and the montage origin of sheet `index` of `layout`, once its slice is here.
+fn slot_frame(
+    store: &SliceStore,
+    layout: LayoutId,
+    index: u32,
+    origin: spork_session::RulerOrigin,
+) -> Option<rows::SlotFrame> {
+    let sheet = sheet_of(store, layout, index)?;
+    let at = sheet
+        .form_rect
+        .map_or(spork_geom::Point::new(0.0, 0.0), |r| {
+            spork_geom::Point::new(r.x0, r.y0)
+        });
+    Some(rows::SlotFrame {
+        ruler: Ruler::new(sheet, origin),
+        origin: at,
+    })
+}
+
+/// The imposed sheet `index` of `layout`, once its slice is here.
+fn sheet_of(
+    store: &SliceStore,
+    layout: LayoutId,
+    index: u32,
+) -> Option<&spork_model::ImposedSheet> {
+    match store
+        .get(&Slice::Sheet { layout, index })
+        .and_then(|entry| entry.data.as_ref())
+    {
+        Some(SliceData::Sheet { sheet, .. }) => Some(sheet),
+        _ => None,
     }
 }
 
@@ -1027,16 +1082,18 @@ impl<'a> Panel<'a> {
 
     /// The selected slots: those of a free montage with their slot definition, the others with
     /// the manual change they have (none yet: the neutral one).
-    fn slot_targets(&self) -> Option<(Vec<Target>, Vec<Target>)> {
+    fn slot_targets(&self) -> Option<SlotTargets> {
         let mut manual = Vec::new();
         let mut other = Vec::new();
-        for &(layout, _, key) in &self.objects.slots {
+        let mut frames = Vec::new();
+        for (&(layout, _, key), frame) in self.objects.slots.iter().zip(&self.draw.slot_frames) {
             let base = self.layout_target(layout)?;
             let is_manual =
                 base.json.pointer("/generator/kind").and_then(Value::as_str) == Some("manual");
             if is_manual {
                 let at = format!("/generator/slots/{}", key.index);
                 if let Some(slot) = base.json.pointer(&at) {
+                    frames.push(*frame);
                     manual.push(Target {
                         path: base.path.clone(),
                         json: slot.clone(),
@@ -1068,18 +1125,21 @@ impl<'a> Panel<'a> {
                 });
             }
         }
-        Some((manual, other))
+        Some((manual, frames, other))
     }
 
     fn slot(&mut self, ui: &mut Ui) {
-        let Some((manual, other)) = self.slot_targets() else {
+        let Some((manual, frames, other)) = self.slot_targets() else {
             note(ui, self.env, "panel-inspector-loading");
             return;
         };
         self.slot_info(ui);
         if !manual.is_empty() {
             let refs: Vec<&Target> = manual.iter().collect();
+            // The position fields go by the targets, which leave out slots of other generators.
+            let all = std::mem::replace(&mut self.draw.slot_frames, frames);
             self.sections(ui, Tab::Slot, Entity::Slot, &refs, &["manual"]);
+            self.draw.slot_frames = all;
         }
         if !other.is_empty() {
             let refs: Vec<&Target> = other.iter().collect();
@@ -1113,17 +1173,8 @@ impl<'a> Panel<'a> {
 
     /// What the engine placed in the first selected slot.
     fn placement(&self) -> Option<&'a spork_model::imposed::Placement> {
-        let &(layout, sheet, key) = self.objects.slots.first()?;
-        let store: &'a SliceStore = self.store;
-        let Some(SliceData::Sheet { sheet: imposed, .. }) = store
-            .get(&Slice::Sheet {
-                layout,
-                index: sheet,
-            })
-            .and_then(|entry| entry.data.as_ref())
-        else {
-            return None;
-        };
+        let &(.., key) = self.objects.slots.first()?;
+        let imposed = imposed_of(self.store, &self.objects)?;
         imposed
             .front
             .placements
@@ -1156,11 +1207,16 @@ impl<'a> Panel<'a> {
             _ => texts.get("panel-inspector-slot-empty"),
         };
         let rect = placement.trim_rect;
+        let Some(Some(frame)) = self.draw.slot_frames.first() else {
+            return;
+        };
+        let ruler = frame.ruler;
+        let corner = ruler.position(rect);
         let position = texts.fmt(
             "panel-inspector-slot-position",
             &[
-                ("x", &at(rect.x0)),
-                ("y", &at(rect.y0)),
+                ("x", &at(corner.x)),
+                ("y", &at(corner.y)),
                 ("w", &at(rect.x1 - rect.x0)),
                 ("h", &at(rect.y1 - rect.y0)),
             ],
