@@ -1,0 +1,774 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Integration tests of the hotfolder runtime (spec `hotfolder` 14) with real folders and the
+//! built `spork` program. They live here because they need that program.
+//!
+//! Tests with a fixture (`cargo xtask gen-fixtures`) are skipped with a note when it is missing,
+//! unless `SPORK_REQUIRE_FIXTURES` is set.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use spork_automation::config::{self, Config};
+use spork_automation::journal::{
+    Entry, InputRecord, JobState, Journal, format_utc, last_states, new_job_id, sha256_file,
+};
+use spork_automation::runtime::{RuntimeHandle, RuntimeOptions, start};
+use spork_automation::{Clock as _, SystemClock, stability};
+use tempfile::TempDir;
+
+const SPORK: &str = env!("CARGO_BIN_EXE_spork");
+const BOOKLET: &str = "template.booklet-saddle";
+const NUP: &str = "template.flat-nup";
+const DEADLINE: Duration = Duration::from_secs(90);
+
+fn fixtures_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/generated")
+}
+
+/// A fixture file, or `None` with a note when it is missing (an error with
+/// `SPORK_REQUIRE_FIXTURES`).
+fn fixture(name: &str) -> Option<PathBuf> {
+    let path = fixtures_dir().join(name);
+    if path.is_file() {
+        return Some(path);
+    }
+    assert!(
+        std::env::var_os("SPORK_REQUIRE_FIXTURES").is_none(),
+        "{} is missing: run `cargo xtask gen-fixtures`",
+        path.display()
+    );
+    eprintln!("SKIPPED: fixture {name} is missing (cargo xtask gen-fixtures)");
+    None
+}
+
+fn wait_for(what: &str, mut ready: impl FnMut() -> bool) {
+    let until = Instant::now() + DEADLINE;
+    while !ready() {
+        assert!(Instant::now() < until, "timed out waiting for {what}");
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// The folders of one test.
+struct Site {
+    root: TempDir,
+}
+
+/// The settings of one hotfolder.
+struct Folder<'a> {
+    name: &'a str,
+    template: &'a str,
+    checks: u32,
+    max_wait_minutes: f64,
+    /// More keys of the `[[hotfolder]]` table.
+    extra: &'a str,
+}
+
+impl<'a> Folder<'a> {
+    fn new(name: &'a str) -> Self {
+        Self {
+            name,
+            template: BOOKLET,
+            checks: 2,
+            max_wait_minutes: 1.0,
+            extra: "",
+        }
+    }
+}
+
+impl Site {
+    fn new() -> Self {
+        Self {
+            root: tempfile::tempdir().expect("temp dir"),
+        }
+    }
+
+    fn state(&self) -> PathBuf {
+        self.root.path().join("state")
+    }
+
+    fn dir(&self, hotfolder: &str, which: &str) -> PathBuf {
+        let dir = self.root.path().join(hotfolder).join(which);
+        fs::create_dir_all(&dir).expect("folder");
+        dir
+    }
+
+    fn config(&self, service: &str, folders: &[Folder<'_>]) -> Config {
+        let text = |path: PathBuf| format!("'{}'", path.display());
+        let mut toml = format!(
+            "schema_version = 1\n[service]\nstate_dir = {}\nlanguage = \"de\"\n{service}\n",
+            text(self.state())
+        );
+        if !service.contains("poll_seconds") {
+            toml.push_str("poll_seconds = 0.3\n");
+        }
+        for folder in folders {
+            let name = folder.name;
+            toml.push_str(&format!(
+                "[[hotfolder]]\nname = \"{name}\"\ninput_dir = {}\noutput_dir = {}\n\
+                 error_dir = {}\ndone = {{ dir = {} }}\ntemplate = \"{}\"\n\
+                 stability = {{ interval_seconds = 0.1, checks = {}, max_wait_minutes = {} }}\n\
+                 {}\n",
+                text(self.dir(name, "in")),
+                text(self.dir(name, "out")),
+                text(self.dir(name, "error")),
+                text(self.dir(name, "done")),
+                folder.template,
+                folder.checks,
+                folder.max_wait_minutes,
+                folder.extra,
+            ));
+        }
+        config::parse(&toml).expect("configuration")
+    }
+
+    fn journal(&self, hotfolder: &str) -> Vec<Entry> {
+        Journal::load(&self.state(), hotfolder).expect("journal").0
+    }
+
+    /// The last entry of every job.
+    fn jobs(&self, hotfolder: &str) -> Vec<Entry> {
+        last_states(&self.journal(hotfolder))
+    }
+
+    fn wait_states(&self, hotfolder: &str, state: JobState, count: usize) -> Vec<Entry> {
+        wait_for(&format!("{count} job(s) {state:?} in {hotfolder}"), || {
+            self.jobs(hotfolder)
+                .iter()
+                .filter(|e| e.state == state)
+                .count()
+                >= count
+        });
+        self.jobs(hotfolder)
+    }
+}
+
+fn options() -> RuntimeOptions {
+    let mut options = RuntimeOptions::new(PathBuf::from(SPORK), Arc::new(SystemClock::new()));
+    options.extra_args = vec!["--no-user-library".to_owned()];
+    options
+}
+
+fn run(config: Config) -> RuntimeHandle {
+    start(config, options()).expect("start")
+}
+
+fn names(dir: &Path) -> BTreeSet<String> {
+    fs::read_dir(dir)
+        .expect("read folder")
+        .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
+        .collect()
+}
+
+fn set(items: &[&str]) -> BTreeSet<String> {
+    items.iter().map(|s| (*s).to_owned()).collect()
+}
+
+/// Puts a file into a folder in one step.
+fn drop_file(source: &Path, dir: &Path, name: &str) {
+    let part = dir.join(format!("{name}.part"));
+    fs::copy(source, &part).expect("copy");
+    fs::rename(part, dir.join(name)).expect("rename");
+}
+
+/// The bytes of a plain run of the command line with the input, template and time of a
+/// finished job. The document ids of a PDF come from the request, which holds the paths of the
+/// inputs and outputs, so the run uses the same ones: the input folder and the staging folder
+/// of the job. The runtime must be stopped.
+fn plain_run(site: &Site, template: &str, source: &Path, job: &Entry) -> Vec<u8> {
+    let input = site.dir("a", "in").join(&job.inputs[0].name);
+    fs::copy(source, &input).expect("copy");
+    let out = site.dir("a", "out").join(".spork-staging").join(&job.job);
+    fs::create_dir_all(&out).expect("folder");
+    let output = Command::new(SPORK)
+        .current_dir(&out)
+        .args(["impose", "--template", template])
+        .arg(&input)
+        .arg("-o")
+        .arg(&out)
+        .args(["--now", &format_utc(job.now), "--lang", "de"])
+        .args(["--no-user-library", "--json"])
+        .output()
+        .expect("run spork");
+    assert!(output.status.success(), "{}", output.status);
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("report");
+    let path = report["files"][0]["path"].as_str().expect("a file");
+    let bytes = fs::read(path).expect("output");
+    fs::remove_dir_all(out).expect("remove");
+    fs::remove_file(input).expect("remove");
+    bytes
+}
+
+fn only_file(dir: &Path) -> PathBuf {
+    let files = names(dir);
+    let mut files = files.iter().filter(|n| !n.starts_with('.'));
+    let file = files.next().expect("a file");
+    assert!(files.next().is_none(), "one file in {}", dir.display());
+    dir.join(file)
+}
+
+fn staging_is_empty(site: &Site, hotfolder: &str) -> bool {
+    let staging = site.dir(hotfolder, "out").join(".spork-staging");
+    !staging.exists() || names(&staging).is_empty()
+}
+
+/// Spec 14.1: a file written in pieces is one job, made after the last piece.
+#[test]
+fn a_file_written_in_pieces_is_one_job() {
+    let Some(source) = fixture("a5-bleed3.pdf") else {
+        return;
+    };
+    let site = Site::new();
+    let mut folder = Folder::new("a");
+    folder.checks = 8;
+    let handle = run(site.config("", &[folder]));
+    let bytes = fs::read(&source).expect("fixture");
+    let mut file = fs::File::create(site.dir("a", "in").join("x.pdf")).expect("create");
+    for piece in bytes.chunks(bytes.len().div_ceil(10)) {
+        file.write_all(piece).expect("write");
+        file.flush().expect("flush");
+        thread::sleep(Duration::from_millis(200));
+    }
+    drop(file);
+    let jobs = site.wait_states("a", JobState::Done, 1);
+    assert_eq!(jobs.len(), 1);
+    assert_eq!(jobs[0].inputs[0].size, bytes.len() as u64);
+
+    // A file renamed from `.part` is one job too.
+    drop_file(&source, &site.dir("a", "in"), "y.pdf");
+    let jobs = site.wait_states("a", JobState::Done, 2);
+    thread::sleep(Duration::from_secs(1));
+    assert_eq!(jobs.len(), 2);
+    assert_eq!(site.jobs("a").len(), 2);
+    handle.stop();
+}
+
+/// Spec 14.2 and 14.3: one file, and the same bytes as the command line writes.
+#[test]
+fn one_file_gives_the_bytes_of_the_command_line() {
+    let Some(source) = fixture("a5-bleed3.pdf") else {
+        return;
+    };
+    let site = Site::new();
+    let config = site.config("", &[Folder::new("a")]);
+    drop_file(&source, &site.dir("a", "in"), "a5.pdf");
+    let handle = run(config);
+    let jobs = site.wait_states("a", JobState::Done, 1);
+    wait_for("the input in done", || {
+        names(&site.dir("a", "done")) == set(&["a5.pdf"])
+    });
+    let states: Vec<JobState> = site.journal("a").iter().map(|e| e.state).collect();
+    assert_eq!(
+        states,
+        [JobState::Waiting, JobState::Running, JobState::Done]
+    );
+    assert!(names(&site.dir("a", "in")).is_empty());
+    let output = only_file(&site.dir("a", "out"));
+    assert_eq!(
+        jobs[0].outputs,
+        [output.file_name().unwrap().to_string_lossy().into_owned()]
+    );
+    assert!(jobs[0].issues.is_some());
+    assert!(staging_is_empty(&site, "a"));
+    handle.stop();
+    // Not `assert_eq!`: a difference would print both files.
+    assert!(
+        fs::read(&output).expect("output") == plain_run(&site, BOOKLET, &source, &jobs[0]),
+        "the bytes differ"
+    );
+}
+
+/// Spec 14.4: files of one group are one job.
+#[test]
+fn a_group_is_one_job() {
+    let Some(source) = fixture("a5-bleed3.pdf") else {
+        return;
+    };
+    let site = Site::new();
+    let mut folder = Folder::new("a");
+    folder.extra = "mode = { batch = { quiet_seconds = 1.5, \
+                    group = '(?P<group>.+)_(cover|inhalt)\\.pdf' } }";
+    let config = site.config("", &[folder]);
+    let input = site.dir("a", "in");
+    let handle = run(config);
+    let written = Instant::now();
+    drop_file(&source, &input, "x_inhalt.pdf");
+    drop_file(&source, &input, "x_cover.pdf");
+    drop_file(&source, &input, "y_cover.pdf");
+    let jobs = site.wait_states("a", JobState::Done, 2);
+    assert!(written.elapsed() >= Duration::from_millis(1500));
+    let groups: BTreeSet<Vec<String>> = jobs
+        .iter()
+        .map(|j| j.inputs.iter().map(|i| i.name.clone()).collect())
+        .collect();
+    let expected: BTreeSet<Vec<String>> = [
+        vec!["x_cover.pdf".to_owned(), "x_inhalt.pdf".to_owned()],
+        vec!["y_cover.pdf".to_owned()],
+    ]
+    .into();
+    assert_eq!(groups, expected);
+    handle.stop();
+}
+
+/// Spec 14.5: sidecar before file name before hotfolder.
+#[test]
+fn the_sidecar_wins_over_the_file_name_and_the_hotfolder() {
+    let Some(source) = fixture("a5-bleed3.pdf") else {
+        return;
+    };
+    let site = Site::new();
+    let mut folder = Folder::new("a");
+    folder.extra = "params = { bleed = \"3mm\" }\nfilename_vars = '(?P<bleed>\\d+mm)_.*'";
+    let config = site.config("", &[folder]);
+    let input = site.dir("a", "in");
+    fs::write(
+        input.join("2mm_x.spork.json"),
+        r#"{"schema_version":1,"params":{"bleed":"1mm"},"output_subdir":"sub"}"#,
+    )
+    .expect("sidecar");
+    drop_file(&source, &input, "2mm_x.pdf");
+    drop_file(&source, &input, "2mm_y.pdf");
+    let handle = run(config);
+    let jobs = site.wait_states("a", JobState::Done, 2);
+    let by_name: BTreeMap<&str, &Entry> = jobs
+        .iter()
+        .map(|j| (j.inputs[0].name.as_str(), j))
+        .collect();
+    assert_eq!(by_name["2mm_x.pdf"].params["bleed"], "1mm");
+    assert_eq!(by_name["2mm_y.pdf"].params["bleed"], "2mm");
+    assert!(by_name["2mm_x.pdf"].outputs[0].starts_with("sub/"));
+    wait_for("the sidecar in done", || {
+        names(&site.dir("a", "done")).contains("2mm_x.spork.json")
+    });
+    handle.stop();
+}
+
+/// The output pattern takes the hotfolder variables; the variables of the job stay.
+#[test]
+fn the_output_pattern_names_the_results() {
+    let Some(source) = fixture("a5-bleed3.pdf") else {
+        return;
+    };
+    let site = Site::new();
+    let mut folder = Folder::new("a");
+    folder.extra = "params = { bleed = \"2mm\" }\n\
+                    output_pattern = '{name}-{param.bleed}-{hotfolder}-{job.name}.pdf'";
+    let config = site.config("", &[folder]);
+    drop_file(&source, &site.dir("a", "in"), "flyer.pdf");
+    let handle = run(config);
+    let jobs = site.wait_states("a", JobState::Done, 1);
+    assert_eq!(jobs[0].outputs, ["flyer-2mm-a-Broschüre.pdf"]);
+    handle.stop();
+}
+
+/// Spec 14.6 without the `on_error` action, which comes with M12c.
+#[test]
+fn an_encrypted_file_takes_the_error_path() {
+    let Some(source) = fixture("a5-bleed3.pdf") else {
+        return;
+    };
+    let site = Site::new();
+    let config = site.config("", &[Folder::new("a")]);
+    let locked = site.root.path().join("locked.pdf");
+    spork_qpdf::write_encrypted_copy(&source, &locked, "user", "owner").expect("encrypt");
+    drop_file(&locked, &site.dir("a", "in"), "locked.pdf");
+    let handle = run(config);
+    let jobs = site.wait_states("a", JobState::Error, 1);
+    let error = jobs[0].error.as_ref().expect("error");
+    assert_eq!(error.code, "E_HF_ENCRYPTED");
+    assert_eq!(jobs[0].exit_code, Some(2));
+    assert_eq!(jobs[0].attempt, 1);
+    let dir = site.dir("a", "error");
+    assert_eq!(
+        names(&dir),
+        set(&[
+            "locked.pdf",
+            "locked.pdf.error.txt",
+            "locked.pdf.error.json"
+        ])
+    );
+    let text = fs::read_to_string(dir.join("locked.pdf.error.txt")).expect("text");
+    assert!(text.contains("Fehler: E_HF_ENCRYPTED"), "{text}");
+    assert!(text.contains("E_SOURCE_ENCRYPTED"), "{text}");
+    assert!(staging_is_empty(&site, "a"));
+    wait_for("the error in the snapshot", || {
+        handle.snapshot().hotfolders["a"].error == 1
+    });
+    handle.stop();
+}
+
+/// Spec 14.7, first half: a job that a stop ends runs again and gives the same bytes.
+#[test]
+fn a_stopped_job_runs_again_with_the_same_bytes() {
+    let Some(source) = fixture("book-1024.pdf") else {
+        return;
+    };
+    let site = Site::new();
+    let mut folder = Folder::new("a");
+    folder.template = NUP;
+    let folders = [folder];
+    drop_file(&source, &site.dir("a", "in"), "book.pdf");
+    let handle = run(site.config("", &folders));
+    wait_for("the run", || {
+        site.journal("a")
+            .iter()
+            .any(|e| e.state == JobState::Running)
+    });
+    handle.stop();
+    assert_eq!(site.jobs("a")[0].state, JobState::Running);
+    assert!(names(&site.dir("a", "in")).contains("book.pdf"));
+
+    let handle = run(site.config("", &folders));
+    let jobs = site.wait_states("a", JobState::Done, 1);
+    assert_eq!(jobs.len(), 1);
+    assert_eq!(jobs[0].attempt, 2);
+    assert!(
+        handle
+            .history()
+            .iter()
+            .any(|e| e.state == JobState::Running && e.attempt == 2)
+    );
+    handle.stop();
+    let output = only_file(&site.dir("a", "out"));
+    assert!(
+        fs::read(output).expect("output") == plain_run(&site, NUP, &source, &jobs[0]),
+        "the bytes differ"
+    );
+}
+
+/// Writes the journal of one job of hotfolder `a` for `input`; returns the job id.
+fn write_journal(site: &Site, input: &Path, states: &[(JobState, u32)]) -> String {
+    let probe = stability::probe(input).expect("probe");
+    let mut journal = Journal::open(&site.state(), "a").expect("journal");
+    let job = new_job_id();
+    for &(state, attempt) in states {
+        journal
+            .append(Entry {
+                seq: 0,
+                // Now, so that compaction keeps it.
+                at: format_utc(SystemClock::new().now_unix()),
+                job: job.clone(),
+                state,
+                attempt,
+                inputs: vec![InputRecord {
+                    name: input.file_name().unwrap().to_string_lossy().into_owned(),
+                    size: probe.size,
+                    mtime_ns: probe.mtime_ns,
+                    sha256: sha256_file(input).expect("hash"),
+                }],
+                now: 1_800_000_000,
+                params: BTreeMap::new(),
+                template: BOOKLET.to_owned(),
+                outputs: Vec::new(),
+                exit_code: None,
+                error: None,
+                issues: None,
+                duration_ms: None,
+                actions: Vec::new(),
+            })
+            .expect("append");
+    }
+    job
+}
+
+/// Spec 14.7, second half: a finished job whose input was not moved yet does not run again.
+#[test]
+fn a_finished_job_is_only_cleared_away() {
+    let site = Site::new();
+    let config = site.config("", &[Folder::new("a")]);
+    let input = site.dir("a", "in").join("x.pdf");
+    fs::write(&input, b"not even a PDF").expect("write");
+    write_journal(
+        &site,
+        &input,
+        &[
+            (JobState::Waiting, 0),
+            (JobState::Running, 1),
+            (JobState::Done, 1),
+        ],
+    );
+    let handle = run(config);
+    wait_for("the input in done", || {
+        names(&site.dir("a", "done")) == set(&["x.pdf"])
+    });
+    thread::sleep(Duration::from_secs(1));
+    assert!(handle.history().is_empty());
+    assert!(names(&site.dir("a", "in")).is_empty());
+    handle.stop();
+}
+
+/// Spec 14.8: stops at random times lose nothing and make nothing twice.
+#[test]
+fn stops_at_random_times_never_run_a_job_twice() {
+    let Some(source) = fixture("a5-bleed3.pdf") else {
+        return;
+    };
+    let site = Site::new();
+    let mut folder = Folder::new("a");
+    folder.extra = "output_pattern = '{name}.pdf'\nconcurrency = 2";
+    let folders = [folder];
+    let inputs: BTreeSet<String> = (0..20).map(|i| format!("in{i:02}.pdf")).collect();
+    for name in &inputs {
+        drop_file(&source, &site.dir("a", "in"), name);
+    }
+    // A small linear congruential generator with a fixed seed.
+    let mut seed: u64 = 20_261_228;
+    for _ in 0..5 {
+        let handle = run(site.config("max_parallel = 2", &folders));
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        thread::sleep(Duration::from_millis(300 + (seed >> 33) % 900));
+        handle.stop();
+    }
+    let handle = run(site.config("max_parallel = 2", &folders));
+    let jobs = site.wait_states("a", JobState::Done, 20);
+    wait_for("all inputs in done", || {
+        names(&site.dir("a", "done")) == inputs
+    });
+    thread::sleep(Duration::from_secs(1));
+    assert_eq!(jobs.len(), 20);
+    assert_eq!(site.jobs("a").len(), 20);
+    let done = site
+        .journal("a")
+        .iter()
+        .filter(|e| e.state == JobState::Done)
+        .count();
+    assert_eq!(done, 20);
+    let mut outputs = names(&site.dir("a", "out"));
+    outputs.remove(".spork-staging");
+    assert_eq!(outputs, inputs);
+    assert!(staging_is_empty(&site, "a"));
+    assert!(names(&site.dir("a", "in")).is_empty());
+    assert!(names(&site.dir("a", "error")).is_empty());
+    handle.stop();
+}
+
+/// Spec 14.10: never more than `max_parallel` jobs, the hotfolders in turn.
+#[test]
+fn hotfolders_take_turns_within_the_limit() {
+    let Some(source) = fixture("a5-bleed3.pdf") else {
+        return;
+    };
+    let site = Site::new();
+    let folders = [Folder::new("a"), Folder::new("b"), Folder::new("c")];
+    let config = site.config("max_parallel = 2", &folders);
+    for folder in ["a", "b", "c"] {
+        for i in 0..3 {
+            drop_file(&source, &site.dir(folder, "in"), &format!("{i}.pdf"));
+        }
+    }
+    let handle = run(config);
+    for folder in ["a", "b", "c"] {
+        site.wait_states(folder, JobState::Done, 3);
+    }
+    assert!(handle.max_running_seen() <= 2);
+    let started: Vec<String> = handle
+        .history()
+        .into_iter()
+        .filter(|e| e.state == JobState::Running)
+        .map(|e| e.hotfolder)
+        .collect();
+    assert_eq!(started.len(), 9);
+    assert_eq!(started[..3], ["a", "b", "c"]);
+    handle.stop();
+}
+
+/// Spec 14.11: links, sidecars that reach out and files that are too large.
+#[test]
+fn unsafe_inputs_are_refused() {
+    let Some(source) = fixture("a5-bleed3.pdf") else {
+        return;
+    };
+    let site = Site::new();
+    let mut large = Folder::new("large");
+    large.extra = "max_file_mb = 0";
+    let config = site.config("", &[Folder::new("a"), large]);
+    let input = site.dir("a", "in");
+    #[cfg(unix)]
+    {
+        let outside = site.root.path().join("outside.pdf");
+        fs::copy(&source, &outside).expect("copy");
+        std::os::unix::fs::symlink(&outside, input.join("link.pdf")).expect("link");
+    }
+    fs::write(
+        input.join("up.spork.json"),
+        r#"{"schema_version":1,"output_subdir":"../x"}"#,
+    )
+    .expect("sidecar");
+    fs::write(
+        input.join("act.spork.json"),
+        r#"{"schema_version":1,"post_actions":[]}"#,
+    )
+    .expect("sidecar");
+    drop_file(&source, &input, "up.pdf");
+    drop_file(&source, &input, "act.pdf");
+    drop_file(&source, &site.dir("large", "in"), "big.pdf");
+    let handle = run(config);
+    let jobs = site.wait_states("a", JobState::Error, 2);
+    assert!(
+        jobs.iter()
+            .all(|j| j.error.as_ref().unwrap().code == "E_HF_SIDECAR_INVALID")
+    );
+    let jobs = site.wait_states("large", JobState::Error, 1);
+    assert_eq!(jobs[0].error.as_ref().unwrap().code, "E_HF_TOO_LARGE");
+    thread::sleep(Duration::from_secs(1));
+    assert_eq!(site.jobs("a").len(), 2);
+    assert!(handle.history().iter().all(|e| e.state == JobState::Error));
+    assert!(names(&site.dir("a", "error")).contains("up.spork.json"));
+    #[cfg(unix)]
+    assert_eq!(names(&input), set(&["link.pdf"]));
+    assert!(!site.root.path().join("a/x").exists());
+    handle.stop();
+}
+
+/// Spec 14.12: over the time limit twice.
+#[test]
+fn a_slow_job_times_out_after_a_second_attempt() {
+    let Some(source) = fixture("book-1024.pdf") else {
+        return;
+    };
+    let site = Site::new();
+    let mut folder = Folder::new("a");
+    folder.template = NUP;
+    folder.extra = "timeout_minutes = 0.02";
+    let config = site.config("", &[folder]);
+    drop_file(&source, &site.dir("a", "in"), "book.pdf");
+    let handle = run(config);
+    let jobs = site.wait_states("a", JobState::Error, 1);
+    assert_eq!(jobs[0].error.as_ref().unwrap().code, "E_HF_TIMEOUT");
+    let attempts: Vec<u32> = site
+        .journal("a")
+        .iter()
+        .filter(|e| e.state == JobState::Running)
+        .map(|e| e.attempt)
+        .collect();
+    assert_eq!(attempts, [1, 2]);
+    assert!(names(&site.dir("a", "error")).contains("book.pdf"));
+    handle.stop();
+}
+
+/// A memory limit that the command line cannot work in: it ends with a signal.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_job_over_the_memory_limit_fails() {
+    let Some(source) = fixture("a5-bleed3.pdf") else {
+        return;
+    };
+    let site = Site::new();
+    let mut folder = Folder::new("a");
+    folder.extra = "memory_mb = 16";
+    let config = site.config("", &[folder]);
+    drop_file(&source, &site.dir("a", "in"), "a5.pdf");
+    let handle = run(config);
+    let jobs = site.wait_states("a", JobState::Error, 1);
+    assert_eq!(jobs[0].error.as_ref().unwrap().code, "E_HF_MEMORY");
+    assert_eq!(jobs[0].attempt, 2);
+    handle.stop();
+}
+
+/// Spec 5.5: the report of a successful attempt is taken over without a run; a result never
+/// replaces a file.
+#[test]
+fn a_successful_attempt_is_taken_over_without_a_run() {
+    let site = Site::new();
+    let config = site.config("", &[Folder::new("a")]);
+    let input = site.dir("a", "in").join("x.pdf");
+    fs::write(&input, b"not even a PDF").expect("write");
+    let job = write_journal(
+        &site,
+        &input,
+        &[(JobState::Waiting, 0), (JobState::Running, 1)],
+    );
+    let out = site.dir("a", "out");
+    let staging = out.join(".spork-staging").join(&job);
+    fs::create_dir_all(&staging).expect("staging");
+    fs::write(staging.join("r.pdf"), b"new").expect("result");
+    fs::write(out.join("r.pdf"), b"old").expect("existing");
+    let report = serde_json::json!({ "files": [{ "path": staging.join("r.pdf") }] });
+    fs::write(staging.join("result.json"), report.to_string()).expect("report");
+    let handle = run(config);
+    let jobs = site.wait_states("a", JobState::Done, 1);
+    assert_eq!(jobs[0].outputs, ["r-2.pdf"]);
+    assert_eq!(fs::read(out.join("r.pdf")).expect("old"), b"old");
+    assert_eq!(fs::read(out.join("r-2.pdf")).expect("new"), b"new");
+    wait_for("the input in done", || {
+        names(&site.dir("a", "done")) == set(&["x.pdf"])
+    });
+    assert!(handle.history().iter().all(|e| e.state == JobState::Done));
+    assert!(staging_is_empty(&site, "a"));
+    handle.stop();
+}
+
+/// A job that was interrupted again and again without a result does not run for ever.
+#[test]
+fn a_job_that_always_ends_the_service_fails() {
+    let site = Site::new();
+    let config = site.config("", &[Folder::new("a")]);
+    let input = site.dir("a", "in").join("x.pdf");
+    fs::write(&input, b"not even a PDF").expect("write");
+    let mut states = vec![(JobState::Waiting, 0)];
+    states.extend((1..=4).map(|n| (JobState::Running, n)));
+    write_journal(&site, &input, &states);
+    let handle = run(config);
+    let jobs = site.wait_states("a", JobState::Error, 1);
+    assert_eq!(jobs[0].error.as_ref().unwrap().code, "E_HF_INTERNAL");
+    assert!(handle.history().iter().all(|e| e.state == JobState::Error));
+    assert!(names(&site.dir("a", "error")).contains("x.pdf"));
+    handle.stop();
+}
+
+/// Spec 4.5: an input whose data source does not appear fails.
+#[test]
+fn a_missing_data_source_fails_after_the_waiting_time() {
+    let site = Site::new();
+    let mut folder = Folder::new("a");
+    folder.max_wait_minutes = 0.02;
+    folder.extra = "data = { pattern = '{name}.csv' }";
+    let handle = run(site.config("", &[folder]));
+    fs::write(site.dir("a", "in").join("x.pdf"), b"not even a PDF").expect("write");
+    let jobs = site.wait_states("a", JobState::Error, 1);
+    assert_eq!(jobs[0].error.as_ref().unwrap().code, "E_HF_DATA_MISSING");
+    handle.stop();
+}
+
+/// Spec 14.13: polling finds files without events.
+#[test]
+fn polling_finds_files_without_events() {
+    let Some(source) = fixture("a5-bleed3.pdf") else {
+        return;
+    };
+    let site = Site::new();
+    let mut polled = Folder::new("a");
+    polled.extra = "polling_only = true";
+    let handle = run(site.config("", &[polled]));
+    thread::sleep(Duration::from_millis(500));
+    drop_file(&source, &site.dir("a", "in"), "a.pdf");
+    site.wait_states("a", JobState::Done, 1);
+    handle.stop();
+
+    let site = Site::new();
+    let mut options = options();
+    options.events = false;
+    let handle = start(site.config("", &[Folder::new("a")]), options).expect("start");
+    thread::sleep(Duration::from_millis(500));
+    drop_file(&source, &site.dir("a", "in"), "a.pdf");
+    site.wait_states("a", JobState::Done, 1);
+    handle.stop();
+}
+
+/// Spec 14.15: one owner per state folder.
+#[test]
+fn a_second_runtime_does_not_start() {
+    let site = Site::new();
+    let first = run(site.config("", &[Folder::new("a")]));
+    let second = start(site.config("", &[Folder::new("a")]), options());
+    assert_eq!(second.expect_err("owned").code, "E_HF_OWNED");
+    first.stop();
+    run(site.config("", &[Folder::new("a")])).stop();
+}

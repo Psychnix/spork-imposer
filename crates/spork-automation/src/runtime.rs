@@ -1,0 +1,1369 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The hotfolder runtime (spec `hotfolder` 4, 5, 6.1 and 9.1).
+//!
+//! One control thread looks at the input folders, keeps the journals and the queue and takes
+//! over the results. Each running job has a worker thread that calls the command line. Only
+//! the control thread writes journals and moves files.
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+use serde_json::Value;
+
+use crate::clock::Clock;
+use crate::config::{Config, Done, HotfolderConfig, Mode, ServiceConfig};
+use crate::exec::{self, AttemptResult, ErrorReport, JobSpec, Limits};
+use crate::finding::{Finding, codes};
+use crate::group::{Batcher, group_key};
+use crate::journal::{
+    Entry, InputRecord, JobError, JobState, Journal, format_utc, last_states, new_job_id,
+    sha256_file,
+};
+use crate::names::{Vars, expand_pattern};
+use crate::owner::OwnerLock;
+use crate::params::{self, Origin, sidecar_path};
+use crate::queue::Scheduler;
+use crate::retry::{Decision, Outcome, decide, input_code};
+use crate::scan;
+use crate::stability::{self, StabilityTracker, Verdict};
+use crate::watch::Watcher;
+
+/// Name of the program in the owner lock.
+const PROGRAM: &str = "spork-hotfolderd";
+/// Folder for the attempts, below the output folder.
+const STAGING: &str = ".spork-staging";
+/// Left in the staging folder of an attempt that a stop ended.
+const STOPPED: &str = "stopped";
+/// More attempts in a row without a result than this end the job: a job that crashes the
+/// service must not do so for ever.
+const MAX_INTERRUPTED: usize = 3;
+/// Events that [`RuntimeHandle::history`] keeps.
+const MAX_HISTORY: usize = 10_000;
+/// Waiting time after the journal could not be written.
+const JOURNAL_RETRY: Duration = Duration::from_secs(5);
+
+/// How the runtime runs.
+pub struct RuntimeOptions {
+    /// The `spork` program.
+    pub cli: PathBuf,
+    /// The source of time.
+    pub clock: Arc<dyn Clock>,
+    /// Whether to watch for file system events; polling always runs.
+    pub events: bool,
+    /// Arguments added to every call of the command line.
+    pub extra_args: Vec<String>,
+    /// Pause between two rounds of the control thread.
+    pub tick: Duration,
+}
+
+impl RuntimeOptions {
+    /// Events on, no extra arguments, a round every 100 ms.
+    #[must_use]
+    pub fn new(cli: PathBuf, clock: Arc<dyn Clock>) -> Self {
+        Self {
+            cli,
+            clock,
+            events: true,
+            extra_args: Vec::new(),
+            tick: Duration::from_millis(100),
+        }
+    }
+}
+
+impl std::fmt::Debug for RuntimeOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RuntimeOptions")
+            .field("cli", &self.cli)
+            .field("events", &self.events)
+            .field("extra_args", &self.extra_args)
+            .field("tick", &self.tick)
+            .finish_non_exhaustive()
+    }
+}
+
+/// One change of state, as the journal got it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HistoryEvent {
+    /// Name of the hotfolder.
+    pub hotfolder: String,
+    /// Id of the job.
+    pub job: String,
+    /// The new state.
+    pub state: JobState,
+    /// Attempt.
+    pub attempt: u32,
+}
+
+/// The state of one hotfolder.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HotfolderStatus {
+    /// Jobs that wait for a slot or for their next attempt.
+    pub waiting: usize,
+    /// Running jobs.
+    pub running: usize,
+    /// Finished jobs in the journal.
+    pub done: usize,
+    /// Failed jobs in the journal.
+    pub error: usize,
+    /// The last problem with files or the journal.
+    pub last_error: Option<String>,
+}
+
+/// The state of all watched hotfolders by name.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Snapshot {
+    /// Enabled hotfolders.
+    pub hotfolders: BTreeMap<String, HotfolderStatus>,
+}
+
+#[derive(Debug, Default)]
+struct Shared {
+    history: Mutex<VecDeque<HistoryEvent>>,
+    snapshot: Mutex<Snapshot>,
+    max_running: AtomicUsize,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The running runtime. Dropping it stops it.
+#[derive(Debug)]
+pub struct RuntimeHandle {
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+    shared: Arc<Shared>,
+}
+
+impl RuntimeHandle {
+    /// Ends the runtime. Running jobs are ended and stay `running` in the journal, so the next
+    /// start tries them again (spec 5.5). The owner lock is free afterwards.
+    pub fn stop(mut self) {
+        self.shutdown();
+    }
+
+    fn shutdown(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+
+    /// The changes of state since the start, the oldest first (at most the last 10 000).
+    #[must_use]
+    pub fn history(&self) -> Vec<HistoryEvent> {
+        lock(&self.shared.history).iter().cloned().collect()
+    }
+
+    /// The most jobs that ran at the same time.
+    #[must_use]
+    pub fn max_running_seen(&self) -> usize {
+        self.shared.max_running.load(Ordering::SeqCst)
+    }
+
+    /// The state of the hotfolders as of the last round.
+    #[must_use]
+    pub fn snapshot(&self) -> Snapshot {
+        lock(&self.shared.snapshot).clone()
+    }
+}
+
+impl Drop for RuntimeHandle {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+/// A job that is not finished.
+#[derive(Debug)]
+struct Job {
+    hotfolder: String,
+    id: String,
+    inputs: Vec<InputRecord>,
+    paths: Vec<PathBuf>,
+    /// Sidecar and data sources; they move with the inputs.
+    extras: Vec<PathBuf>,
+    data: Option<PathBuf>,
+    template: String,
+    profile: Option<String>,
+    params: BTreeMap<String, (String, Origin)>,
+    pages: BTreeMap<String, String>,
+    output_pattern: Option<String>,
+    subdir: Option<String>,
+    now: i64,
+    attempt: u32,
+    commit_tries: u32,
+}
+
+impl Job {
+    fn spec(&self) -> JobSpec {
+        JobSpec {
+            hotfolder: self.hotfolder.clone(),
+            job: self.id.clone(),
+            inputs: self.paths.clone(),
+            template: self.template.clone(),
+            params: self
+                .params
+                .iter()
+                .map(|(k, (v, _))| (k.clone(), v.clone()))
+                .collect(),
+            profile: self.profile.clone(),
+            data: self.data.clone(),
+            pages: self.pages.clone(),
+            output_pattern: self.output_pattern.clone(),
+            now: self.now,
+            attempt: self.attempt,
+            output_subdir: self.subdir.clone(),
+        }
+    }
+}
+
+/// Files that still have to leave the input folder.
+#[derive(Debug)]
+struct Leftover {
+    /// Inputs with their SHA-256; an empty one is not compared.
+    inputs: Vec<(PathBuf, String)>,
+    extras: Vec<PathBuf>,
+    /// `None`: delete.
+    target: Option<PathBuf>,
+}
+
+/// A candidate that is no job yet.
+#[derive(Debug)]
+struct Pending {
+    first: Duration,
+    batched: bool,
+}
+
+struct Folder {
+    config: HotfolderConfig,
+    input_dir: PathBuf,
+    output_dir: PathBuf,
+    error_dir: PathBuf,
+    journal: Journal,
+    tracker: StabilityTracker,
+    batcher: Batcher,
+    pending: BTreeMap<PathBuf, Pending>,
+    watcher: Watcher,
+    leftovers: Vec<Leftover>,
+    done: usize,
+    error: usize,
+    last_error: Option<String>,
+}
+
+impl Folder {
+    fn staging(&self, job: &str) -> PathBuf {
+        self.output_dir.join(STAGING).join(job)
+    }
+
+    fn done_dir(&self) -> Option<PathBuf> {
+        match &self.config.done {
+            Done::Delete => None,
+            Done::Dir(dir) => Some(absolute(dir)),
+        }
+    }
+
+    fn note(&mut self, what: &str, error: &io::Error) {
+        self.last_error = Some(format!("{what}: {error}"));
+    }
+}
+
+/// What happens later.
+#[derive(Debug)]
+enum Later {
+    /// Queue the job again.
+    Queue,
+    /// Take over the results again.
+    Commit(Box<Value>, Duration),
+}
+
+fn absolute(path: &Path) -> PathBuf {
+    std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// A template given as a path must not depend on the working folder of the call.
+fn template_reference(text: &str) -> String {
+    if text.contains(['/', '\\']) || text.ends_with(".spork-template") {
+        absolute(Path::new(text)).display().to_string()
+    } else {
+        text.to_owned()
+    }
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// What the files of a job say about it, beside the inputs themselves.
+struct Details {
+    extras: Vec<PathBuf>,
+    data: Option<PathBuf>,
+    template: Option<String>,
+    profile: Option<String>,
+    params: BTreeMap<String, (String, Origin)>,
+    pages: BTreeMap<String, String>,
+    subdir: Option<String>,
+}
+
+/// Sidecar and data sources next to the inputs.
+fn extras_of(
+    config: &HotfolderConfig,
+    input_dir: &Path,
+    paths: &[PathBuf],
+) -> (Vec<PathBuf>, Option<PathBuf>) {
+    let mut extras = BTreeSet::new();
+    let mut data = None;
+    for path in paths {
+        if config.sidecar {
+            let sidecar = sidecar_path(path);
+            if stability::probe(&sidecar).is_some() {
+                extras.insert(sidecar);
+            }
+        }
+        if let Some(name) = scan::data_source_name(&file_name(path), config) {
+            let source = input_dir.join(name);
+            if source != *path && stability::probe(&source).is_some() {
+                data.get_or_insert_with(|| source.clone());
+                extras.insert(source);
+            }
+        }
+    }
+    (extras.into_iter().collect(), data)
+}
+
+fn details(
+    config: &HotfolderConfig,
+    input_dir: &Path,
+    paths: &[PathBuf],
+) -> Result<Details, Finding> {
+    let sidecar = if config.sidecar {
+        params::load_sidecar(paths)?.map(|(_, sidecar)| sidecar)
+    } else {
+        None
+    };
+    let first = paths.first().map(|p| file_name(p)).unwrap_or_default();
+    let (extras, data) = extras_of(config, input_dir, paths);
+    Ok(Details {
+        extras,
+        data,
+        params: params::resolve(config, &first, sidecar.as_ref()),
+        template: sidecar.as_ref().and_then(|s| s.template.clone()),
+        profile: sidecar
+            .as_ref()
+            .and_then(|s| s.profile.clone())
+            .or_else(|| Some(config.profile.clone()).filter(|p| !p.is_empty())),
+        pages: sidecar
+            .as_ref()
+            .map(|s| s.pages.clone())
+            .unwrap_or_default(),
+        subdir: sidecar.and_then(|s| s.output_subdir),
+    })
+}
+
+/// Fills the hotfolder variables into `output_pattern`.
+fn output_name(config: &HotfolderConfig, job: &Job) -> Result<Option<String>, Finding> {
+    if config.output_pattern.is_empty() {
+        return Ok(None);
+    }
+    let first = job.paths.first().map(|p| file_name(p)).unwrap_or_default();
+    let part = |s: Option<&std::ffi::OsStr>| {
+        s.map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    };
+    let group = match &config.mode {
+        Mode::Batch { group: Some(_), .. } => group_key(&first, &config.mode).unwrap_or_default(),
+        _ => String::new(),
+    };
+    let vars = Vars {
+        name: part(Path::new(&first).file_stem()),
+        ext: part(Path::new(&first).extension()),
+        hotfolder: config.name.clone(),
+        job_id: job.id.clone(),
+        now: job.now,
+        params: job
+            .params
+            .iter()
+            .map(|(k, (v, _))| (k.clone(), v.clone()))
+            .collect(),
+        group,
+        ..Vars::default()
+    };
+    expand_pattern(&config.output_pattern, &vars).map(Some)
+}
+
+struct Runtime {
+    service: ServiceConfig,
+    options: RuntimeOptions,
+    folders: BTreeMap<String, Folder>,
+    /// Unfinished jobs by id.
+    jobs: BTreeMap<String, Job>,
+    scheduler: Scheduler,
+    later: Vec<(Duration, String, Later)>,
+    workers: BTreeMap<String, JoinHandle<()>>,
+    sender: Sender<(String, AttemptResult)>,
+    cancel: Arc<AtomicBool>,
+    shared: Arc<Shared>,
+}
+
+/// Starts the runtime. The caller has checked the configuration.
+///
+/// # Errors
+/// `E_HF_OWNED` if another program owns the state folder, `E_HF_IO` if the state folder or a
+/// journal cannot be used.
+pub fn start(config: Config, options: RuntimeOptions) -> Result<RuntimeHandle, Finding> {
+    let failed =
+        |detail: String| -> Finding { Finding::new(codes::IO).arg("detail", detail.as_str()) };
+    let Config {
+        mut service,
+        hotfolders,
+        ..
+    } = config;
+    if service.state_dir.as_os_str().is_empty() {
+        return Err(failed("no state folder".to_owned()));
+    }
+    let state_dir = absolute(&service.state_dir);
+    let lock_file = OwnerLock::acquire(&state_dir, PROGRAM, options.clock.as_ref())?;
+    service.library_dirs = service.library_dirs.iter().map(|d| absolute(d)).collect();
+    if !service.password_file.as_os_str().is_empty() {
+        service.password_file = absolute(&service.password_file);
+    }
+    let cores = thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    let mut scheduler = Scheduler::new(service.effective_max_parallel(cores) as usize);
+    let cancel = Arc::new(AtomicBool::new(false));
+    let shared = Arc::new(Shared::default());
+    let (sender, receiver) = channel();
+    let mut options = options;
+    options.cli = absolute(&options.cli);
+
+    let mut folders = BTreeMap::new();
+    let mut histories = BTreeMap::new();
+    for config in hotfolders.into_iter().filter(|h| h.enabled) {
+        let name = config.name.clone();
+        let journal = Journal::open(&state_dir, &name)
+            .and_then(|j| j.compact(service.retention_days, options.clock.now_unix()))
+            .map_err(|e| failed(format!("journal of {name}: {e}")))?;
+        let (entries, _) = Journal::load(&state_dir, &name)
+            .map_err(|e| failed(format!("journal of {name}: {e}")))?;
+        let input_dir = absolute(&config.input_dir);
+        scheduler.set_concurrency(&name, config.concurrency as usize);
+        let watcher = Watcher::new(
+            &input_dir,
+            Duration::try_from_secs_f64(service.poll_seconds).unwrap_or(Duration::from_secs(5)),
+            options.events && !config.polling_only,
+        );
+        folders.insert(
+            name.clone(),
+            Folder {
+                output_dir: absolute(&config.output_dir),
+                error_dir: absolute(&config.error_dir),
+                journal,
+                tracker: StabilityTracker::new(&config.stability),
+                batcher: Batcher::new(),
+                pending: BTreeMap::new(),
+                watcher,
+                leftovers: Vec::new(),
+                done: 0,
+                error: 0,
+                last_error: None,
+                input_dir,
+                config,
+            },
+        );
+        histories.insert(name, entries);
+    }
+    let mut runtime = Runtime {
+        service,
+        options,
+        folders,
+        jobs: BTreeMap::new(),
+        scheduler,
+        later: Vec::new(),
+        workers: BTreeMap::new(),
+        sender,
+        cancel: Arc::clone(&cancel),
+        shared: Arc::clone(&shared),
+    };
+    for (name, entries) in histories {
+        runtime.recover(&name, &entries);
+    }
+    runtime.publish();
+    let thread = thread::Builder::new()
+        .name("hotfolder".to_owned())
+        .spawn(move || {
+            runtime.run(&receiver);
+            drop(lock_file);
+        })
+        .map_err(|e| failed(e.to_string()))?;
+    Ok(RuntimeHandle {
+        stop: cancel,
+        thread: Some(thread),
+        shared,
+    })
+}
+
+impl Runtime {
+    fn run(mut self, receiver: &Receiver<(String, AttemptResult)>) {
+        while !self.cancel.load(Ordering::SeqCst) {
+            self.tick();
+            match receiver.recv_timeout(self.options.tick) {
+                Ok((job, result)) => {
+                    self.finished(&job, result);
+                    while let Ok((job, result)) = receiver.try_recv() {
+                        self.finished(&job, result);
+                    }
+                }
+                Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => {}
+            }
+        }
+        self.wind_down(receiver);
+    }
+
+    /// Waits for the workers, which end their children. Results stay where they are: a
+    /// successful attempt left its report, the others are tried again.
+    fn wind_down(&mut self, receiver: &Receiver<(String, AttemptResult)>) {
+        for (_, worker) in std::mem::take(&mut self.workers) {
+            let _ = worker.join();
+        }
+        for (id, result) in receiver.try_iter() {
+            if result.outcome == Outcome::Cancelled {
+                self.mark_stopped(&id);
+            }
+        }
+    }
+
+    /// Notes in the staging folder that a stop, not a crash, ended the attempt.
+    fn mark_stopped(&self, id: &str) {
+        if let Some(job) = self.jobs.get(id)
+            && let Some(folder) = self.folders.get(&job.hotfolder)
+        {
+            let _ = fs::write(folder.staging(id).join(STOPPED), b"");
+        }
+    }
+
+    fn tick(&mut self) {
+        let at = self.options.clock.monotonic();
+        self.run_later(at);
+        let names: Vec<String> = self.folders.keys().cloned().collect();
+        for name in &names {
+            self.look(name, at);
+            self.follow(name, at);
+        }
+        self.dispatch();
+        self.publish();
+    }
+
+    fn publish(&self) {
+        let mut snapshot = Snapshot::default();
+        for (name, folder) in &self.folders {
+            let running = self
+                .workers
+                .keys()
+                .filter(|id| self.jobs.get(*id).is_some_and(|j| j.hotfolder == *name))
+                .count();
+            let jobs = self.jobs.values().filter(|j| j.hotfolder == *name).count();
+            snapshot.hotfolders.insert(
+                name.clone(),
+                HotfolderStatus {
+                    waiting: jobs.saturating_sub(running),
+                    running,
+                    done: folder.done,
+                    error: folder.error,
+                    last_error: folder.last_error.clone(),
+                },
+            );
+        }
+        *lock(&self.shared.snapshot) = snapshot;
+    }
+
+    /// Writes the journal line of a job.
+    fn journal(
+        &mut self,
+        job: &Job,
+        state: JobState,
+        change: impl FnOnce(&mut Entry),
+    ) -> io::Result<()> {
+        let Some(folder) = self.folders.get_mut(&job.hotfolder) else {
+            return Ok(());
+        };
+        let mut entry = Entry {
+            seq: 0,
+            at: format_utc(self.options.clock.now_unix()),
+            job: job.id.clone(),
+            state,
+            attempt: job.attempt,
+            inputs: job.inputs.clone(),
+            now: job.now,
+            params: job
+                .params
+                .iter()
+                .map(|(k, (v, _))| (k.clone(), v.clone()))
+                .collect(),
+            template: job.template.clone(),
+            outputs: Vec::new(),
+            exit_code: None,
+            error: None,
+            issues: None,
+            duration_ms: None,
+            actions: Vec::new(),
+        };
+        change(&mut entry);
+        if let Err(e) = folder.journal.append(entry) {
+            folder.note("journal", &e);
+            return Err(e);
+        }
+        let mut history = lock(&self.shared.history);
+        if history.len() == MAX_HISTORY {
+            history.pop_front();
+        }
+        history.push_back(HistoryEvent {
+            hotfolder: job.hotfolder.clone(),
+            job: job.id.clone(),
+            state,
+            attempt: job.attempt,
+        });
+        Ok(())
+    }
+
+    // Candidates.
+
+    /// Reads the input folder if something may have changed.
+    fn look(&mut self, name: &str, at: Duration) {
+        let Some(folder) = self.folders.get_mut(name) else {
+            return;
+        };
+        let due = folder.watcher.due_poll(at);
+        if !folder.watcher.take_dirty() && !due {
+            return;
+        }
+        if due {
+            retry_leftovers(folder);
+        }
+        let listed = match scan::list_candidates(&folder.input_dir, &folder.config) {
+            Ok(listed) => listed,
+            Err(e) => {
+                folder.note("input folder", &e);
+                return;
+            }
+        };
+        let known: BTreeSet<&PathBuf> = self
+            .jobs
+            .values()
+            .filter(|j| j.hotfolder == name)
+            .flat_map(|j| &j.paths)
+            .chain(
+                folder
+                    .leftovers
+                    .iter()
+                    .flat_map(|l| l.inputs.iter().map(|(path, _)| path)),
+            )
+            .collect();
+        for path in listed {
+            if !known.contains(&path) {
+                folder.pending.entry(path).or_insert(Pending {
+                    first: at,
+                    batched: false,
+                });
+            }
+        }
+    }
+
+    /// Looks at every candidate and makes jobs from those that are complete.
+    fn follow(&mut self, name: &str, at: Duration) {
+        let Some(folder) = self.folders.get_mut(name) else {
+            return;
+        };
+        let mut ready: Vec<Vec<PathBuf>> = Vec::new();
+        let mut failed: Vec<(PathBuf, &'static str)> = Vec::new();
+        let max_wait = Duration::try_from_secs_f64(folder.config.stability.max_wait_minutes * 60.0)
+            .unwrap_or(Duration::MAX);
+        let candidates: Vec<PathBuf> = folder.pending.keys().cloned().collect();
+        for path in candidates {
+            let probe = stability::probe(&path);
+            if probe.is_some_and(|p| scan::too_large(p.size, &folder.config)) {
+                failed.push((path, codes::TOO_LARGE));
+                continue;
+            }
+            match folder.tracker.observe(&path, probe, at) {
+                Verdict::Gone => {
+                    folder.pending.remove(&path);
+                    folder.batcher.remove(&path);
+                    continue;
+                }
+                Verdict::Unstable => {
+                    failed.push((path, codes::UNSTABLE));
+                    continue;
+                }
+                Verdict::Pending => {
+                    if let Some(pending) = folder.pending.get_mut(&path)
+                        && pending.batched
+                    {
+                        pending.batched = false;
+                        folder.batcher.remove(&path);
+                    }
+                    continue;
+                }
+                Verdict::Stable => {}
+            }
+            let Some(pending) = folder.pending.get_mut(&path) else {
+                continue;
+            };
+            if pending.batched {
+                continue;
+            }
+            // The sidecar and the data source have to be complete as well.
+            let mut complete = true;
+            let mut unstable = false;
+            if folder.config.sidecar {
+                let sidecar = sidecar_path(&path);
+                if let Some(probe) = stability::probe(&sidecar) {
+                    match folder.tracker.observe(&sidecar, Some(probe), at) {
+                        Verdict::Stable => {}
+                        Verdict::Unstable => unstable = true,
+                        _ => complete = false,
+                    }
+                }
+            }
+            if let Some(source) = scan::data_source_name(&file_name(&path), &folder.config) {
+                let source = folder.input_dir.join(source);
+                match stability::probe(&source) {
+                    Some(probe) => match folder.tracker.observe(&source, Some(probe), at) {
+                        Verdict::Stable => {}
+                        Verdict::Unstable => unstable = true,
+                        _ => complete = false,
+                    },
+                    None if at.saturating_sub(pending.first) >= max_wait => {
+                        failed.push((path, codes::DATA_MISSING));
+                        continue;
+                    }
+                    None => complete = false,
+                }
+            }
+            if unstable {
+                failed.push((path, codes::UNSTABLE));
+            } else if complete {
+                if matches!(folder.config.mode, Mode::PerFile) {
+                    ready.push(vec![path]);
+                } else {
+                    pending.batched = true;
+                    let key = group_key(&file_name(&path), &folder.config.mode);
+                    folder.batcher.add(&path, key, at);
+                }
+            }
+        }
+        if let Mode::Batch { quiet_seconds, .. } = folder.config.mode {
+            let quiet = Duration::try_from_secs_f64(quiet_seconds).unwrap_or(Duration::MAX);
+            ready.extend(folder.batcher.due(at, quiet));
+        }
+        for (path, code) in failed {
+            self.reject(name, path, code);
+        }
+        for paths in ready {
+            self.create(name, paths);
+        }
+    }
+
+    /// Takes candidates out of the list of pending files.
+    fn forget(&mut self, name: &str, paths: &[PathBuf]) {
+        let Some(folder) = self.folders.get_mut(name) else {
+            return;
+        };
+        for path in paths {
+            folder.pending.remove(path);
+            folder.batcher.remove(path);
+            folder.tracker.forget(path);
+            folder.tracker.forget(&sidecar_path(path));
+            if let Some(source) = scan::data_source_name(&file_name(path), &folder.config) {
+                folder.tracker.forget(&folder.input_dir.join(source));
+            }
+        }
+    }
+
+    fn new_job(&self, name: &str, inputs: Vec<InputRecord>, paths: Vec<PathBuf>) -> Option<Job> {
+        let folder = self.folders.get(name)?;
+        Some(Job {
+            hotfolder: name.to_owned(),
+            id: new_job_id(),
+            inputs,
+            paths,
+            extras: Vec::new(),
+            data: None,
+            template: template_reference(&folder.config.template),
+            profile: None,
+            params: BTreeMap::new(),
+            pages: BTreeMap::new(),
+            output_pattern: None,
+            subdir: None,
+            now: self.options.clock.now_unix(),
+            attempt: 0,
+            commit_tries: 0,
+        })
+    }
+
+    /// A candidate that goes to the error path without a run.
+    fn reject(&mut self, name: &str, path: PathBuf, code: &'static str) {
+        self.forget(name, std::slice::from_ref(&path));
+        let Some(folder) = self.folders.get(name) else {
+            return;
+        };
+        let (extras, _) = extras_of(
+            &folder.config,
+            &folder.input_dir,
+            std::slice::from_ref(&path),
+        );
+        let probe = stability::probe(&path);
+        // A file that is too large or still changes is not read.
+        let record = InputRecord {
+            name: file_name(&path),
+            size: probe.map_or(0, |p| p.size),
+            mtime_ns: probe.map_or(0, |p| p.mtime_ns),
+            sha256: String::new(),
+        };
+        let Some(mut job) = self.new_job(name, vec![record], vec![path]) else {
+            return;
+        };
+        job.extras = extras;
+        self.fail(&job, code, BTreeMap::new(), None);
+    }
+
+    /// Makes a job from stable files and queues it.
+    fn create(&mut self, name: &str, paths: Vec<PathBuf>) {
+        let mut inputs = Vec::new();
+        for path in &paths {
+            let record = stability::probe(path).and_then(|probe| {
+                Some(InputRecord {
+                    name: file_name(path),
+                    size: probe.size,
+                    mtime_ns: probe.mtime_ns,
+                    sha256: sha256_file(path).ok()?,
+                })
+            });
+            match record {
+                Some(record) => inputs.push(record),
+                // Gone or locked: the next scan finds what is left.
+                None => return self.forget(name, &paths),
+            }
+        }
+        self.forget(name, &paths);
+        let Some(mut job) = self.new_job(name, inputs, paths) else {
+            return;
+        };
+        if let Err(finding) = self.complete(&mut job) {
+            let code = codes::ALL
+                .into_iter()
+                .find(|c| *c == finding.code)
+                .unwrap_or(codes::INTERNAL);
+            self.fail(&job, code, finding.args, None);
+            return;
+        }
+        // Without the journal line there is no job; the files are found again.
+        if self.journal(&job, JobState::Waiting, |_| {}).is_ok() {
+            self.scheduler.push(name, &job.id, job.now);
+            self.jobs.insert(job.id.clone(), job);
+        }
+    }
+
+    /// Fills in what sidecar, file names and configuration say.
+    fn complete(&self, job: &mut Job) -> Result<(), Finding> {
+        let Some(folder) = self.folders.get(&job.hotfolder) else {
+            return Ok(());
+        };
+        let found = details(&folder.config, &folder.input_dir, &job.paths);
+        let found = match found {
+            Ok(found) => found,
+            Err(finding) => {
+                job.extras = extras_of(&folder.config, &folder.input_dir, &job.paths).0;
+                return Err(finding);
+            }
+        };
+        job.extras = found.extras;
+        job.data = found.data;
+        if let Some(template) = found.template {
+            job.template = template;
+        }
+        job.profile = found.profile;
+        job.params = found.params;
+        job.pages = found.pages;
+        job.subdir = found.subdir;
+        job.output_pattern = output_name(&folder.config, job)?;
+        Ok(())
+    }
+
+    // Running.
+
+    fn dispatch(&mut self) {
+        let mut refused = Vec::new();
+        while let Some((name, id)) = self.scheduler.next() {
+            if !self.start_attempt(&id) {
+                refused.push((name, id));
+            }
+        }
+        // Outside the loop, or the same job would be next again.
+        let due = self.options.clock.monotonic() + JOURNAL_RETRY;
+        for (name, id) in refused {
+            self.scheduler.finish(&name);
+            self.later.push((due, id, Later::Queue));
+        }
+        self.shared
+            .max_running
+            .fetch_max(self.workers.len(), Ordering::SeqCst);
+    }
+
+    fn start_attempt(&mut self, id: &str) -> bool {
+        let Some(mut job) = self.jobs.remove(id) else {
+            return false;
+        };
+        job.attempt += 1;
+        if self.journal(&job, JobState::Running, |_| {}).is_err() {
+            job.attempt -= 1;
+            self.jobs.insert(job.id.clone(), job);
+            return false;
+        }
+        let Some(folder) = self.folders.get(&job.hotfolder) else {
+            return false;
+        };
+        let staging = folder.staging(&job.id);
+        let command = exec::command(
+            &self.service,
+            &self.options.cli,
+            &self.options.extra_args,
+            &job.spec(),
+            &staging,
+        );
+        let limits = Limits {
+            timeout: Duration::try_from_secs_f64(folder.config.timeout_minutes * 60.0)
+                .unwrap_or(Duration::MAX),
+            memory_mb: folder.config.memory_mb,
+        };
+        let expected: Vec<(PathBuf, String)> = job
+            .paths
+            .iter()
+            .cloned()
+            .zip(job.inputs.iter().map(|i| i.sha256.clone()))
+            .collect();
+        let sender = self.sender.clone();
+        let cancel = Arc::clone(&self.cancel);
+        let output_dir = folder.output_dir.clone();
+        let id = job.id.clone();
+        self.jobs.insert(id.clone(), job);
+        let worker_id = id.clone();
+        let worker = thread::Builder::new().spawn(move || {
+            let result = if expected
+                .iter()
+                .any(|(path, sha)| sha256_file(path).ok().as_ref() != Some(sha))
+            {
+                AttemptResult::without_run(Outcome::InputChanged)
+            } else if prepare(&output_dir, &staging).is_err() {
+                AttemptResult::without_run(Outcome::Exit(3))
+            } else {
+                exec::run(command, &staging, limits, &cancel)
+            };
+            let _ = sender.send((worker_id, result));
+        });
+        match worker {
+            Ok(worker) => {
+                self.workers.insert(id, worker);
+            }
+            Err(_) => {
+                let _ = self
+                    .sender
+                    .send((id, AttemptResult::without_run(Outcome::Crashed)));
+            }
+        }
+        true
+    }
+
+    fn finished(&mut self, id: &str, result: AttemptResult) {
+        if let Some(worker) = self.workers.remove(id) {
+            let _ = worker.join();
+        }
+        // Only a stop cancels; the job stays as it is.
+        if result.outcome == Outcome::Cancelled {
+            self.mark_stopped(id);
+            return;
+        }
+        let Some(job) = self.jobs.remove(id) else {
+            return;
+        };
+        self.scheduler.finish(&job.hotfolder);
+        if result.outcome == Outcome::Exit(0)
+            && let Some(json) = result.json
+        {
+            self.finalize(job, json, result.duration);
+            return;
+        }
+        match decide(result.outcome, job.attempt) {
+            Decision::Retry { after } => {
+                let exit_code = exit_code(result.outcome);
+                let millis = millis(result.duration);
+                // Also tells a restart that this attempt ended. If the line cannot be written,
+                // the restart counts the attempt as interrupted.
+                let _ = self.journal(&job, JobState::Waiting, |e| {
+                    e.exit_code = exit_code;
+                    e.duration_ms = Some(millis);
+                });
+                let due = self.options.clock.monotonic() + after;
+                self.later.push((due, job.id.clone(), Later::Queue));
+                self.jobs.insert(job.id.clone(), job);
+            }
+            Decision::Fail { code } => {
+                let code = if result.outcome == Outcome::Exit(2) {
+                    input_code(result.json.as_ref().is_some_and(exec::is_encrypted))
+                } else {
+                    code
+                };
+                self.fail(&job, code, BTreeMap::new(), Some(&result));
+            }
+        }
+    }
+
+    fn run_later(&mut self, at: Duration) {
+        let mut due = Vec::new();
+        let mut index = 0;
+        while index < self.later.len() {
+            if self.later[index].0 <= at {
+                due.push(self.later.remove(index));
+            } else {
+                index += 1;
+            }
+        }
+        for (_, id, what) in due {
+            match what {
+                Later::Queue => {
+                    if let Some(job) = self.jobs.get(&id) {
+                        self.scheduler.push(&job.hotfolder, &id, job.now);
+                    }
+                }
+                Later::Commit(json, duration) => {
+                    if let Some(job) = self.jobs.remove(&id) {
+                        self.finalize(job, *json, duration);
+                    }
+                }
+            }
+        }
+    }
+
+    // Ends.
+
+    /// Takes over the results of a successful attempt.
+    fn finalize(&mut self, mut job: Job, json: Value, duration: Duration) {
+        let Some(folder) = self.folders.get_mut(&job.hotfolder) else {
+            return;
+        };
+        let staging = folder.staging(&job.id);
+        let taken = exec::commit(&staging, &folder.output_dir, job.subdir.as_deref(), &json);
+        let outputs = match taken {
+            Ok(outputs) => outputs,
+            Err(e) => {
+                folder.note("results", &e);
+                job.commit_tries += 1;
+                match decide(Outcome::Exit(3), job.commit_tries) {
+                    Decision::Retry { after } => {
+                        let due = self.options.clock.monotonic() + after;
+                        let what = Later::Commit(Box::new(json), duration);
+                        self.later.push((due, job.id.clone(), what));
+                        self.jobs.insert(job.id.clone(), job);
+                    }
+                    Decision::Fail { code } => {
+                        let args = BTreeMap::from([("detail".to_owned(), e.to_string())]);
+                        self.fail(&job, code, args, None);
+                    }
+                }
+                return;
+            }
+        };
+        let issues = exec::count_issues(&json);
+        let written = self.journal(&job, JobState::Done, |e| {
+            e.outputs = outputs;
+            e.exit_code = Some(0);
+            e.issues = Some(issues);
+            e.duration_ms = Some(millis(duration));
+        });
+        if written.is_err() {
+            let due = self.options.clock.monotonic() + JOURNAL_RETRY;
+            let what = Later::Commit(Box::new(json), duration);
+            self.later.push((due, job.id.clone(), what));
+            self.jobs.insert(job.id.clone(), job);
+            return;
+        }
+        let extras = self.own_extras(&job);
+        let Some(folder) = self.folders.get_mut(&job.hotfolder) else {
+            return;
+        };
+        folder.done += 1;
+        let inputs = job
+            .paths
+            .iter()
+            .cloned()
+            .zip(job.inputs.iter().map(|i| i.sha256.clone()))
+            .collect();
+        let target = folder.done_dir();
+        folder.leftovers.push(Leftover {
+            inputs,
+            extras,
+            target,
+        });
+        retry_leftovers(folder);
+        let _ = fs::remove_dir_all(&staging);
+        // M12c: run `post_actions` here.
+    }
+
+    /// The sidecar and data sources of a job that no other job needs.
+    fn own_extras(&self, job: &Job) -> Vec<PathBuf> {
+        job.extras
+            .iter()
+            .filter(|path| !self.jobs.values().any(|other| other.extras.contains(path)))
+            .cloned()
+            .collect()
+    }
+
+    /// The error path (spec 5.3.6). `job` is not in the list of jobs.
+    fn fail(
+        &mut self,
+        job: &Job,
+        code: &'static str,
+        args: BTreeMap<String, String>,
+        result: Option<&AttemptResult>,
+    ) {
+        let extras = self.own_extras(job);
+        let Some(folder) = self.folders.get_mut(&job.hotfolder) else {
+            return;
+        };
+        // Inputs first: after a crash in between, the job is not run without its sidecar.
+        let moved = exec::move_inputs(&job.paths, &folder.error_dir).and_then(|moved| {
+            exec::move_inputs(&extras, &folder.error_dir)?;
+            Ok(moved)
+        });
+        let moved = match moved {
+            Ok(moved) => moved,
+            Err(e) => {
+                folder.note("error folder", &e);
+                let inputs = job
+                    .paths
+                    .iter()
+                    .cloned()
+                    .zip(job.inputs.iter().map(|i| i.sha256.clone()))
+                    .collect();
+                let target = Some(folder.error_dir.clone());
+                folder.leftovers.push(Leftover {
+                    inputs,
+                    extras,
+                    target,
+                });
+                Vec::new()
+            }
+        };
+        let exit = result.and_then(|r| exit_code(r.outcome));
+        let json = result.and_then(|r| r.json.as_ref());
+        let sizes: Vec<(String, u64)> = job
+            .inputs
+            .iter()
+            .map(|i| (i.name.clone(), i.size))
+            .collect();
+        let name = moved
+            .first()
+            .map(|p| file_name(p))
+            .or_else(|| job.inputs.first().map(|i| i.name.clone()))
+            .unwrap_or_else(|| job.id.clone());
+        let report = ErrorReport {
+            code,
+            args: &args,
+            inputs: &sizes,
+            template: &job.template,
+            params: &job.params,
+            exit_code: exit,
+            json,
+            language: self.service.language,
+            without_texts: job.data.is_some(),
+        };
+        if let Err(e) = exec::write_error_files(&folder.error_dir, &name, &report) {
+            folder.note("error files", &e);
+        }
+        folder.error += 1;
+        let staging = folder.staging(&job.id);
+        let issues = json.map(exec::count_issues);
+        let duration = result.map(|r| millis(r.duration));
+        let _ = self.journal(job, JobState::Error, |e| {
+            e.error = Some(JobError {
+                code: code.to_owned(),
+                args,
+            });
+            e.exit_code = exit;
+            e.issues = issues;
+            e.duration_ms = duration;
+        });
+        let _ = fs::remove_dir_all(&staging);
+        // M12c: run `on_error` here.
+    }
+
+    // Restart.
+
+    /// Brings the jobs of a journal back (spec 5.5).
+    fn recover(&mut self, name: &str, entries: &[Entry]) {
+        let lasts = last_states(entries);
+        // The newest job of each input name decides what happens to a file with that name.
+        let mut newest: BTreeMap<&str, &str> = BTreeMap::new();
+        for entry in &lasts {
+            for input in &entry.inputs {
+                newest.insert(&input.name, &entry.job);
+            }
+        }
+        for entry in &lasts {
+            match entry.state {
+                JobState::Waiting | JobState::Running => self.resume(name, entry, entries),
+                JobState::Done | JobState::Error => {
+                    let Some(folder) = self.folders.get_mut(name) else {
+                        return;
+                    };
+                    let _ = fs::remove_dir_all(folder.staging(&entry.job));
+                    if entry.state == JobState::Error {
+                        folder.error += 1;
+                        continue;
+                    }
+                    folder.done += 1;
+                    // Still the same file: same content and not written again since.
+                    let left: Vec<(PathBuf, String)> = entry
+                        .inputs
+                        .iter()
+                        .filter(|i| newest.get(i.name.as_str()) == Some(&entry.job.as_str()))
+                        .filter(|i| {
+                            let path = folder.input_dir.join(&i.name);
+                            stability::probe(&path).is_some_and(|p| p.mtime_ns == i.mtime_ns)
+                                && sha256_file(&path).is_ok_and(|sha| sha == i.sha256)
+                        })
+                        .map(|i| (folder.input_dir.join(&i.name), i.sha256.clone()))
+                        .collect();
+                    if !left.is_empty() {
+                        let paths: Vec<PathBuf> = left.iter().map(|(p, _)| p.clone()).collect();
+                        let (extras, _) = extras_of(&folder.config, &folder.input_dir, &paths);
+                        let target = folder.done_dir();
+                        folder.leftovers.push(Leftover {
+                            inputs: left,
+                            extras,
+                            target,
+                        });
+                        retry_leftovers(folder);
+                        // M12c: run the `post_actions` that the journal does not list as done.
+                    }
+                }
+            }
+        }
+    }
+
+    /// A waiting or running job of the journal.
+    fn resume(&mut self, name: &str, entry: &Entry, entries: &[Entry]) {
+        let Some(folder) = self.folders.get(name) else {
+            return;
+        };
+        let staging = folder.staging(&entry.job);
+        let paths = entry
+            .inputs
+            .iter()
+            .map(|i| folder.input_dir.join(&i.name))
+            .collect();
+        let Some(mut job) = self.new_job(name, entry.inputs.clone(), paths) else {
+            return;
+        };
+        job.id.clone_from(&entry.job);
+        job.now = entry.now;
+        job.attempt = entry.attempt;
+        let completed = self.complete(&mut job);
+        job.template.clone_from(&entry.template);
+        if entry.state == JobState::Running
+            && let Some(json) = exec::read_result(&staging)
+        {
+            // The attempt succeeded. The journal holds cut values only; the files say the
+            // rest, and if they cannot, the job still keeps its results.
+            if completed.is_err() {
+                job.subdir = None;
+            }
+            self.finalize(job, json, Duration::ZERO);
+            return;
+        }
+        if let Err(finding) = completed {
+            let code = codes::ALL
+                .into_iter()
+                .find(|c| *c == finding.code)
+                .unwrap_or(codes::INTERNAL);
+            self.fail(&job, code, finding.args, None);
+            return;
+        }
+        if entry.state == JobState::Running {
+            if staging.join(STOPPED).exists() {
+                // A stop is not an interruption to count.
+                let _ = self.journal(&job, JobState::Waiting, |_| {});
+            } else {
+                let interrupted = entries
+                    .iter()
+                    .rev()
+                    .filter(|e| e.job == entry.job)
+                    .take_while(|e| e.state == JobState::Running)
+                    .count();
+                if interrupted > MAX_INTERRUPTED {
+                    self.fail(&job, codes::INTERNAL, BTreeMap::new(), None);
+                    return;
+                }
+            }
+        }
+        self.scheduler.push(name, &job.id, job.now);
+        self.jobs.insert(job.id.clone(), job);
+    }
+}
+
+/// Creates the empty staging folder of an attempt.
+fn prepare(output_dir: &Path, staging: &Path) -> io::Result<()> {
+    match fs::remove_dir_all(staging) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    // An output folder that is gone, such as a share, is not created again.
+    fs::metadata(output_dir)?;
+    fs::create_dir_all(staging)
+}
+
+/// Moves or deletes what still lies in the input folder.
+fn retry_leftovers(folder: &mut Folder) {
+    let mut left = Vec::new();
+    for mut leftover in std::mem::take(&mut folder.leftovers) {
+        // A file with another content is a new candidate.
+        leftover.inputs.retain(|(path, sha)| {
+            stability::probe(path).is_some()
+                && (sha.is_empty() || sha256_file(path).is_ok_and(|now| now == *sha))
+        });
+        let inputs: Vec<PathBuf> = leftover.inputs.iter().map(|(p, _)| p.clone()).collect();
+        // Sidecar and data first: what stays behind after a crash is found by the input.
+        let done = match &leftover.target {
+            Some(dir) => exec::move_inputs(&leftover.extras, dir)
+                .and_then(|_| exec::move_inputs(&inputs, dir))
+                .map(|_| ()),
+            None => {
+                exec::delete_inputs(&leftover.extras).and_then(|()| exec::delete_inputs(&inputs))
+            }
+        };
+        if let Err(e) = done {
+            folder.note("done or error folder", &e);
+            left.push(leftover);
+        }
+    }
+    folder.leftovers = left;
+}
+
+fn exit_code(outcome: Outcome) -> Option<i32> {
+    match outcome {
+        Outcome::Exit(code) => Some(code),
+        _ => None,
+    }
+}
+
+fn millis(duration: Duration) -> u64 {
+    u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
+}

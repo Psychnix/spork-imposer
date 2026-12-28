@@ -52,7 +52,7 @@ hotfolder-finding-e-hf-sidecar-invalid =
        *[json] The sidecar file is not valid: { $detail }
     }
 hotfolder-finding-e-hf-sidecar-conflict = Two different sidecar files in one group: “{ $first }” and “{ $second }”.
-hotfolder-finding-e-hf-owned = The runtime is already running: { $owner }
+hotfolder-finding-e-hf-owned = This configuration is already being processed: { $owner }
 hotfolder-finding-e-hf-too-large = An input file is larger than allowed.
 hotfolder-finding-e-hf-unstable = An input file was not completely written in time.
 hotfolder-finding-e-hf-data-missing = The data source of an input file is missing.

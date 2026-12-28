@@ -7,9 +7,12 @@
 //! candidates, stability, groups, parameters, journal, owner lock, queue, retries and folder
 //! watching. It reads no PDF and has no user interface. The runtime uses time only through the
 //! [`Clock`] trait; the building blocks take the time from the caller.
+//!
+//! [`exec`] runs one attempt of a job and [`runtime`] ties everything together.
 
 pub mod clock;
 pub mod config;
+pub mod exec;
 pub mod finding;
 pub mod group;
 pub mod journal;
@@ -18,6 +21,7 @@ pub mod owner;
 pub mod params;
 pub mod queue;
 pub mod retry;
+pub mod runtime;
 pub mod scan;
 pub mod schema;
 pub mod sidecar;

@@ -19,6 +19,9 @@ pub enum Outcome {
     Memory,
     /// An input vanished or differs from the journal.
     InputChanged,
+    /// Stopped by the service or a person. A stop of the service is no failed attempt; the
+    /// runtime does not ask for a decision then.
+    Cancelled,
 }
 
 /// What to do now.
@@ -67,5 +70,6 @@ pub fn decide(outcome: Outcome, attempt: u32) -> Decision {
         Outcome::Timeout => once_more(codes::TIMEOUT),
         Outcome::Memory => once_more(codes::MEMORY),
         Outcome::InputChanged => fail(codes::INPUT_CHANGED),
+        Outcome::Cancelled => fail(codes::CANCELLED),
     }
 }

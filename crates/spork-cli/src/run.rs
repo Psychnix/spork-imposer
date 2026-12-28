@@ -175,10 +175,16 @@ pub fn prepare(ctx: &Ctx, library: &Library, inputs: &Inputs<'_>) -> Result<Prep
             files.push(file);
             found.push((path.clone(), analysis, password));
         }
-        let values = template_values(inputs.set)?;
+        // `name=value` sets a template parameter, `/pointer=json` a field of the job made.
+        let (pointers, named): (Vec<String>, Vec<String>) =
+            inputs.set.iter().cloned().partition(|s| s.starts_with('/'));
+        let values = template_values(&named)?;
         let mut ids = SeededIdGen::new(template.id.as_str(), seed.as_bytes());
         let mut job = instantiate(&template, &values, &files, &mut ids, library)
             .map_err(|e| template_failure(&e))?;
+        for set in &pointers {
+            apply_set(&mut job, set)?;
+        }
         // The template counted the selected pages; point them back at the pages of the file.
         let chosen: Vec<(SourceId, Vec<u32>, usize)> = job
             .sources
@@ -267,12 +273,7 @@ pub fn prepare(ctx: &Ctx, library: &Library, inputs: &Inputs<'_>) -> Result<Prep
             apply_profile(&mut job, library, profile)?;
         }
         for set in inputs.set {
-            let (pointer, value) = split_set(set)?;
-            let value: serde_json::Value = serde_json::from_str(value).map_err(|e| {
-                Failure::input(format!("--set {pointer}: the value is not JSON: {e}"))
-            })?;
-            set_pointer(&mut job, pointer, value)
-                .map_err(|e| Failure::input(format!("--set {pointer}: {e}")))?;
+            apply_set(&mut job, set)?;
         }
     }
     let records = open_data(&job, &default_dir, inputs.job)?;
@@ -430,6 +431,14 @@ fn template_values(set: &[String]) -> Result<BTreeMap<String, String>, Failure> 
         values.insert(name.trim().to_owned(), value.to_owned());
     }
     Ok(values)
+}
+
+/// Applies `<json-pointer>=<json-value>` to the job.
+fn apply_set(job: &mut Job, item: &str) -> Result<(), Failure> {
+    let (pointer, value) = split_set(item)?;
+    let value: serde_json::Value = serde_json::from_str(value)
+        .map_err(|e| Failure::input(format!("--set {pointer}: the value is not JSON: {e}")))?;
+    set_pointer(job, pointer, value).map_err(|e| Failure::input(format!("--set {pointer}: {e}")))
 }
 
 fn split_set(item: &str) -> Result<(&str, &str), Failure> {
