@@ -61,17 +61,32 @@ pub fn wayland() -> bool {
 #[must_use]
 pub fn on_screens(rect: [f32; 4], ppp: f32) -> [f32; 4] {
     let physical = rect.map(|v| v * ppp);
-    let Some((nearest, primary)) = win32::work_areas(physical) else {
+    let Some(screens) = win32::screens(physical) else {
         return rect;
     };
-    let fitted = fit(physical, nearest, primary);
-    // Unchanged (to within a hundredth of a pixel): keep the saved points exactly.
-    if fitted
+    let fitted = fit(physical, screens.nearest, screens.primary);
+    // The window opens at the scale of the screen it lands on.
+    let scale = if screens.nearest.is_some() {
+        screens.nearest_scale
+    } else {
+        screens.primary_scale
+    };
+    in_points(rect, ppp, fitted, scale)
+}
+
+/// `fitted` (physical pixels) in logical points at the `scale` of the screen it lies on; the
+/// saved `rect` (points at `ppp`) exactly when neither place nor scale changed.
+#[must_use]
+pub fn in_points(rect: [f32; 4], ppp: f32, fitted: [f32; 4], scale: f32) -> [f32; 4] {
+    let physical = rect.map(|v| v * ppp);
+    let same_place = fitted
         .iter()
         .zip(physical)
-        .all(|(a, b)| (a - b).abs() < 0.01)
-    {
+        .all(|(a, b)| (a - b).abs() < 0.01);
+    if same_place && (scale - ppp).abs() < 1e-3 {
         rect
+    } else if scale > 0.0 {
+        fitted.map(|v| v / scale)
     } else {
         fitted.map(|v| v / ppp)
     }
@@ -91,11 +106,24 @@ mod win32 {
         GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL,
         MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint, MonitorFromRect,
     };
+    use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 
-    /// The work area of the screen `rect` (physical pixels) is on, if it is on one, and that of
-    /// the primary screen.
+    /// The screens a window is placed on: work areas in physical pixels and scales in pixels
+    /// per point.
+    pub(super) struct Screens {
+        /// The work area of the screen the window is on, if it is on one.
+        pub nearest: Option<[f32; 4]>,
+        /// The scale of that screen.
+        pub nearest_scale: f32,
+        /// The work area of the primary screen.
+        pub primary: [f32; 4],
+        /// The scale of the primary screen.
+        pub primary_scale: f32,
+    }
+
+    /// The screen `rect` (physical pixels) is on, if it is on one, and the primary screen.
     #[allow(unsafe_code, reason = "the Win32 calls that ask about the screens")]
-    pub(super) fn work_areas(rect: [f32; 4]) -> Option<(Option<[f32; 4]>, [f32; 4])> {
+    pub(super) fn screens(rect: [f32; 4]) -> Option<Screens> {
         let [x, y, width, height] = rect;
         // A cast from a float saturates.
         let bounds = RECT {
@@ -112,13 +140,35 @@ mod win32 {
                 MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY),
             )
         };
-        let primary = work_area(primary)?;
-        let nearest = if on.is_null() {
+        let primary_area = work_area(primary)?;
+        let nearest_area = if on.is_null() {
             None
         } else {
             work_area(nearest)
         };
-        Some((nearest, primary))
+        Some(Screens {
+            nearest: nearest_area,
+            nearest_scale: scale(nearest),
+            primary: primary_area,
+            primary_scale: scale(primary),
+        })
+    }
+
+    /// The scale of `monitor` in pixels per point; 0 when it cannot be read.
+    #[allow(
+        unsafe_code,
+        reason = "the Win32 call that reads the scale of a screen"
+    )]
+    fn scale(monitor: HMONITOR) -> f32 {
+        let (mut x, mut y) = (0u32, 0u32);
+        // SAFETY: the call writes the two numbers it is given.
+        let result =
+            unsafe { GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &raw mut x, &raw mut y) };
+        if result == 0 && x > 0 {
+            x as f32 / 96.0
+        } else {
+            0.0
+        }
     }
 
     #[allow(unsafe_code, reason = "the Win32 call that reads a screen")]
@@ -166,6 +216,26 @@ mod tests {
     fn a_window_inside_stays_where_it_is() {
         let rect = [100.0, 100.0, 800.0, 600.0];
         assert_eq!(fit(rect, Some(PRIMARY), PRIMARY), rect);
+    }
+
+    #[test]
+    fn a_window_opens_at_the_scale_of_the_screen_it_lands_on() {
+        let saved = [100.0, 100.0, 800.0, 600.0];
+        // Same place, same scale: the saved points exactly.
+        assert_eq!(in_points(saved, 1.5, saved.map(|v| v * 1.5), 1.5), saved);
+        // Saved at 1x, fitted on a 2x screen: points at 2x, so it stays inside that screen.
+        let fitted = [1420.0, 730.0, 1000.0, 700.0];
+        assert_eq!(
+            in_points([5000.0, 3000.0, 1000.0, 700.0], 1.0, fitted, 2.0),
+            [710.0, 365.0, 500.0, 350.0]
+        );
+        // Same place on a screen whose scale changed since: the same pixels.
+        assert_eq!(
+            in_points(saved, 1.0, saved, 2.0),
+            [50.0, 50.0, 400.0, 300.0]
+        );
+        // A scale that cannot be read falls back to the saved one.
+        assert_eq!(in_points(saved, 1.0, fitted, 0.0), fitted);
     }
 
     #[test]
