@@ -20,13 +20,16 @@ pub mod names;
 pub mod owner;
 pub mod params;
 pub mod queue;
+pub mod retention;
 pub mod retry;
 pub mod runtime;
 pub mod scan;
 pub mod schema;
+pub mod service_log;
 pub mod sidecar;
 pub mod stability;
 pub mod watch;
+pub mod webhook;
 
 pub use clock::{Clock, FakeClock, SystemClock};
 pub use finding::{Finding, Severity};
