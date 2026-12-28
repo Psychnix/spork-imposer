@@ -612,6 +612,7 @@ fn run_actions(
             outcome,
             files: subject.files.clone(),
             base: subject.base.clone(),
+            names: subject.names.clone(),
         });
     }
     let _ = sender.send(ActionEvent::End {
@@ -664,6 +665,8 @@ enum ActionEvent {
         files: Vec<PathBuf>,
         /// The folder they are named relative to, after a `move` its target.
         base: PathBuf,
+        /// Their names, once a `move` moved them.
+        names: Vec<String>,
     },
     End {
         job: String,
@@ -916,6 +919,7 @@ impl Runtime {
             actions_planned: None,
             action_files: Vec::new(),
             action_base: None,
+            action_names: Vec::new(),
             actions_wait: false,
         };
         change(&mut entry);
@@ -1500,6 +1504,7 @@ impl Runtime {
         let subject = Subject {
             base: output_dir,
             files,
+            names: Vec::new(),
         };
         self.begin_actions(&job.hotfolder, entry, subject, log);
     }
@@ -1639,6 +1644,7 @@ impl Runtime {
                 let subject = Subject {
                     base: error_dir,
                     files: moved,
+                    names: Vec::new(),
                 };
                 self.begin_actions(&job.hotfolder, entry, subject, log);
             }
@@ -1745,6 +1751,7 @@ impl Runtime {
                     outcome,
                     files,
                     base,
+                    names,
                 } => {
                     let Some(run) = self.action_runs.get_mut(&job) else {
                         continue;
@@ -1757,6 +1764,7 @@ impl Runtime {
                     });
                     run.entry.action_files = lossy(&files);
                     run.entry.action_base = Some(base.to_string_lossy().into_owned());
+                    run.entry.action_names = names;
                     run.entry.at = format_utc(self.options.clock.now_unix());
                     let german = self.service.language == Language::De;
                     let what = match (run.on_error, german) {
@@ -1869,6 +1877,7 @@ impl Runtime {
             let subject = Subject {
                 base: error_dir,
                 files,
+                names: Vec::new(),
             };
             self.begin_actions(&name, entry, subject, deferred.log);
         }
@@ -1960,10 +1969,14 @@ impl Runtime {
                         entry.actions_wait = false;
                         for input in &entry.inputs {
                             let path = folder.error_dir.join(&input.name);
-                            let known = entry
-                                .action_files
-                                .iter()
-                                .any(|f| Path::new(f).file_name() == path.file_name());
+                            // `x-2.pdf` is `x.pdf` placed under a number: not the file of
+                            // another job under the plain name.
+                            let known = entry.action_files.iter().any(|f| {
+                                let placed = file_name(Path::new(f));
+                                placed == input.name
+                                    || retention::unnumbered(&placed).as_deref()
+                                        == Some(input.name.as_str())
+                            });
                             if !known && path.exists() {
                                 entry.action_files.push(path.to_string_lossy().into_owned());
                             }
@@ -1993,10 +2006,14 @@ impl Runtime {
                             None if entry.state == JobState::Error => folder.error_dir.clone(),
                             None => folder.output_dir.clone(),
                         };
-                        let subject = Subject {
-                            base,
-                            files: entry.action_files.iter().map(PathBuf::from).collect(),
+                        let files: Vec<PathBuf> =
+                            entry.action_files.iter().map(PathBuf::from).collect();
+                        let names = if entry.action_names.len() == files.len() {
+                            entry.action_names.clone()
+                        } else {
+                            Vec::new()
                         };
+                        let subject = Subject { base, files, names };
                         self.begin_actions(name, entry, subject, log);
                     }
                 }

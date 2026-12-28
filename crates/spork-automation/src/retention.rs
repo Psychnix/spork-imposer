@@ -60,7 +60,7 @@ impl Owned {
 
 /// `a-2.pdf` gives `a.pdf`. None if `name` carries no number of 2 or more. The number stands
 /// before the extension, as the runtime writes it when a name is taken.
-fn unnumbered(name: &str) -> Option<String> {
+pub(crate) fn unnumbered(name: &str) -> Option<String> {
     let dot = name.rfind('.').filter(|&dot| dot > 0).unwrap_or(name.len());
     let (stem, extension) = name.split_at(dot);
     let (stem, number) = stem.rsplit_once('-')?;

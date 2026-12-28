@@ -128,6 +128,10 @@ pub struct Entry {
     /// the output folder or the error folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action_base: Option<String>,
+    /// The names of `action_files` relative to the folder they came from, once a `move` (also
+    /// one that failed partway) moved them; without them relative to `action_base`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub action_names: Vec<String>,
     /// The error actions wait for the inputs to reach the error folder.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub actions_wait: bool,

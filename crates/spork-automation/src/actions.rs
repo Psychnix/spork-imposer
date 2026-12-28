@@ -41,6 +41,20 @@ pub struct Subject {
     pub base: PathBuf,
     /// Where the files are now; a `move` changes it for the actions after it.
     pub files: Vec<PathBuf>,
+    /// The name of each file relative to the folder it came from, kept across a `move`, also
+    /// one that failed partway and left the files in two places. Empty: relative to `base`.
+    pub names: Vec<String>,
+}
+
+impl Subject {
+    /// The name of the file at `index`, relative, with `/`.
+    #[must_use]
+    pub fn name(&self, index: usize) -> String {
+        self.names
+            .get(index)
+            .cloned()
+            .unwrap_or_else(|| relative(&self.base, &self.files[index]))
+    }
 }
 
 /// What an action needs to know about the job.
@@ -181,11 +195,7 @@ pub fn perform(
 #[must_use]
 pub fn body(subject: &Subject, context: &Context) -> Value {
     let outputs: Vec<String> = if context.state == JobState::Done {
-        subject
-            .files
-            .iter()
-            .map(|file| relative(&subject.base, file))
-            .collect()
+        (0..subject.files.len()).map(|i| subject.name(i)).collect()
     } else {
         Vec::new()
     };
@@ -223,12 +233,13 @@ enum Transfer {
 
 fn transfer(subject: &mut Subject, dir: &Path, how: Transfer, job: &str) -> Outcome {
     let mut done = Vec::new();
-    for file in &subject.files {
+    let names: Vec<String> = (0..subject.files.len()).map(|i| subject.name(i)).collect();
+    for (file, logical) in subject.files.iter().zip(&names) {
         // An input folder is flat; elsewhere the subfolders of the outputs stay.
         let name = if how == Transfer::Chain {
             file_name(file)
         } else {
-            relative(&subject.base, file)
+            logical.clone()
         };
         let result = (|| -> io::Result<PathBuf> {
             let wanted = dir.join(&name);
@@ -250,6 +261,7 @@ fn transfer(subject: &mut Subject, dir: &Path, how: Transfer, job: &str) -> Outc
                     // What has moved is gone from the old place.
                     let moved = done.len();
                     subject.files.splice(..moved, done);
+                    subject.names = names;
                 }
                 return Outcome::failed(format!("{name}: {e}"));
             }
@@ -260,6 +272,7 @@ fn transfer(subject: &mut Subject, dir: &Path, how: Transfer, job: &str) -> Outc
         subject.files = done;
         // The files keep their names relative to the new folder.
         subject.base = dir.to_path_buf();
+        subject.names = names;
     }
     Outcome::ok(format!("{count} → {}", dir.display()))
 }
@@ -481,7 +494,11 @@ mod tests {
                 path
             })
             .collect();
-        Subject { base, files }
+        Subject {
+            base,
+            files,
+            names: Vec::new(),
+        }
     }
 
     fn go(action: &Action, subject: &mut Subject, context: &Context) -> Outcome {
@@ -539,6 +556,37 @@ mod tests {
     }
 
     #[test]
+    fn a_copy_after_a_partial_move_keeps_the_subfolders() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut subject = subject(dir.path(), &["sub/a.pdf", "b/c.pdf"]);
+        let archive = dir.path().join("archive");
+        let backup = dir.path().join("backup");
+        // A file where the folder `b` would go: the second file cannot move.
+        fs::create_dir_all(&archive).unwrap();
+        fs::write(archive.join("b"), b"blocker").unwrap();
+        let context = context(JobState::Done);
+        let moved = go(
+            &Action::Move {
+                to: archive.clone(),
+            },
+            &mut subject,
+            &context,
+        );
+        assert!(!moved.ok, "{moved:?}");
+        assert!(archive.join("sub/a.pdf").is_file());
+        let copy = Action::Copy {
+            to: backup.clone(),
+            subdir: None,
+        };
+        assert!(go(&copy, &mut subject, &context).ok);
+        assert!(
+            backup.join("sub/a.pdf").is_file(),
+            "the moved file keeps its subfolder"
+        );
+        assert!(backup.join("b/c.pdf").is_file());
+    }
+
+    #[test]
     fn copies_of_several_jobs_at_once_keep_every_file() {
         let dir = tempfile::tempdir().unwrap();
         let target = dir.path().join("in");
@@ -550,6 +598,7 @@ mod tests {
                 let mut subject = Subject {
                     files: vec![source.join("a.pdf")],
                     base: source,
+                    names: Vec::new(),
                 };
                 let target = target.clone();
                 thread::spawn(move || {
