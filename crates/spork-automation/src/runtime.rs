@@ -1258,11 +1258,15 @@ impl Runtime {
                         return;
                     };
                     let _ = fs::remove_dir_all(folder.staging(&entry.job));
-                    if entry.state == JobState::Error {
+                    // A failed job whose inputs did not reach the error folder finishes its
+                    // move without running again.
+                    let target = if entry.state == JobState::Error {
                         folder.error += 1;
-                        continue;
-                    }
-                    folder.done += 1;
+                        Some(folder.error_dir.clone())
+                    } else {
+                        folder.done += 1;
+                        folder.done_dir()
+                    };
                     // Still the same file: same content and not written again since.
                     let left: Vec<(PathBuf, String)> = entry
                         .inputs
@@ -1278,7 +1282,6 @@ impl Runtime {
                     if !left.is_empty() {
                         let paths: Vec<PathBuf> = left.iter().map(|(p, _)| p.clone()).collect();
                         let (extras, _) = extras_of(&folder.config, &folder.input_dir, &paths);
-                        let target = folder.done_dir();
                         folder.leftovers.push(Leftover {
                             inputs: left,
                             extras,

@@ -611,6 +611,36 @@ fn a_finished_job_is_only_cleared_away() {
     handle.stop();
 }
 
+/// A failed job whose input did not reach the error folder finishes its move after a restart
+/// and does not run again.
+#[test]
+fn a_failed_job_is_only_moved_to_the_error_folder() {
+    let site = Site::new();
+    let config = site.config("", &[Folder::new("a")]);
+    let input = site.dir("a", "in").join("x.pdf");
+    fs::write(&input, b"not even a PDF").expect("write");
+    write_journal(
+        &site,
+        &input,
+        &[
+            (JobState::Waiting, 0),
+            (JobState::Running, 1),
+            (JobState::Error, 1),
+        ],
+    );
+    let handle = run(config);
+    wait_for("the input in error", || {
+        names(&site.dir("a", "error")).contains("x.pdf")
+    });
+    thread::sleep(Duration::from_secs(1));
+    assert!(handle.history().is_empty());
+    assert!(names(&site.dir("a", "in")).is_empty());
+    handle.stop();
+    let jobs = site.jobs("a");
+    assert_eq!(jobs.len(), 1);
+    assert_eq!(jobs[0].state, JobState::Error);
+}
+
 /// Clearing away a finished job at the start keeps a data source that an unfinished job of
 /// the journal still needs.
 #[test]

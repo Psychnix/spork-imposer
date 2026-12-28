@@ -167,7 +167,8 @@ Beim Start, je Auftrag nach seinem letzten Journalzustand:
 | läuft, sonst | `staging` leeren, neuer Versuch. Weil `--now` aus dem Journal kommt, entstehen dieselben Bytes. Ein Beenden des Dienstes ist kein Fehlversuch (die Laufzeit hinterlässt `staging/stopped`); bleibt ein Auftrag ohne diese Marke dreimal hintereinander in „läuft“ stehen, endet er mit `E_HF_INTERNAL` |
 | fertig, Eingang liegt noch im `input_dir` (gleiche SHA-256 und Änderungszeit; nur der jüngste Auftrag je Name zählt) | nur noch verschieben bzw. löschen; Nachaktionen, die im Journal nicht als erledigt stehen, ausführen |
 | fertig, Eingang neu (andere SHA-256) | neuer Auftrag |
-| Fehler | nichts |
+| Fehler, Eingang liegt noch im `input_dir` (gleiche Prüfung wie bei „fertig“) | nur noch in den `error_dir` verschieben, kein neuer Lauf; die Fehlerdateien werden nicht neu geschrieben |
+| Fehler, sonst | nichts |
 Laufende Aufträge beim Beenden des Dienstes werden abgebrochen (Kindprozess beendet) und sind beim nächsten Start „läuft“ – also neu versucht.
 
 ## 6. Warteschlange und Ausgabe
