@@ -27,6 +27,8 @@ use crate::retry::Outcome;
 pub const RESULT_FILE: &str = "result.json";
 /// Where [`commit`] notes which result goes where, so that it can be repeated.
 const COMMIT_FILE: &str = "commit.json";
+/// The key of the commit note that holds the folder of the results; no result has this name.
+const SET_KEY: &str = "";
 /// Stderr that is kept, in bytes.
 const MAX_STDERR: usize = 64 * 1024;
 /// Stdout that is kept, in bytes.
@@ -515,6 +517,28 @@ fn move_file(from: &Path, to: &Path) -> io::Result<()> {
     }
 }
 
+/// Whether `dir`, after links and junctions, still lies in `root`.
+fn stays_inside(root: &Path, dir: &Path) -> io::Result<bool> {
+    Ok(fs::canonicalize(dir)?.starts_with(fs::canonicalize(root)?))
+}
+
+/// Whether `subdir` of `output_dir` leads out of it through a link or junction that already
+/// exists. Only the part that exists is resolved; the rest is created plainly.
+#[must_use]
+pub fn subdir_escapes(output_dir: &Path, subdir: &str) -> bool {
+    let mut dir = output_dir.to_path_buf();
+    for part in subdir.split(['/', '\\']).filter(|p| !p.is_empty()) {
+        dir.push(part);
+        if fs::symlink_metadata(&dir).is_err() {
+            break;
+        }
+        if !stays_inside(output_dir, &dir).unwrap_or(false) {
+            return true;
+        }
+    }
+    false
+}
+
 fn invalid_data(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message.to_owned())
 }
@@ -562,7 +586,7 @@ pub fn commit(
     let files = result_json["files"]
         .as_array()
         .ok_or_else(|| invalid_data("the report has no list of files"))?;
-    let mut outputs = Vec::new();
+    let mut relatives = Vec::new();
     for file in files {
         let path = Path::new(
             file["path"]
@@ -578,15 +602,49 @@ pub fn commit(
         if !is_plain_relative(relative) {
             return Err(invalid_data("a result lies outside the staging folder"));
         }
+        relatives.push(relative.to_path_buf());
+    }
+    // The folder the results go to, decided once and kept in the note. Files of one result can
+    // name each other (a JDF names its PDF), so they are never numbered one by one: when a name
+    // of a result with several files is taken, the whole result goes to a folder of the job.
+    let prefix = match done.get(SET_KEY) {
+        Some(prefix) => PathBuf::from(prefix),
+        None => {
+            let taken = relatives.len() > 1
+                && relatives.iter().any(|relative| {
+                    exists(&staging.join(relative))
+                        && exists(&output_dir.join(&base).join(relative))
+                });
+            let prefix = if taken {
+                let job = staging
+                    .file_name()
+                    .map(|n| n.to_string_lossy().chars().take(8).collect::<String>())
+                    .unwrap_or_default();
+                base.join(job)
+            } else {
+                base.clone()
+            };
+            done.insert(SET_KEY.to_owned(), slashed(&prefix));
+            write_atomic(&note, &serde_json::to_vec(&done)?)?;
+            prefix
+        }
+    };
+    let mut outputs = Vec::new();
+    for relative in &relatives {
         let key = slashed(relative);
         let source = staging.join(relative);
         if exists(&source) {
-            let wanted = output_dir.join(&base).join(relative);
+            let wanted = output_dir.join(&prefix).join(relative);
             if let Some(parent) = wanted.parent() {
                 // The output folder itself must exist: a share that is not mounted must not be
                 // replaced by a local folder.
                 fs::metadata(output_dir)?;
                 fs::create_dir_all(parent)?;
+                if !stays_inside(output_dir, parent)? {
+                    return Err(invalid_data(
+                        "the output subfolder leads out of the output folder",
+                    ));
+                }
             }
             let target = free_path(&wanted);
             let shown = target.strip_prefix(output_dir).unwrap_or(&target);
@@ -597,7 +655,7 @@ pub fn commit(
         let output = done
             .get(&key)
             .cloned()
-            .unwrap_or_else(|| slashed(&base.join(relative)));
+            .unwrap_or_else(|| slashed(&prefix.join(relative)));
         if !exists(&output_dir.join(&output)) {
             return Err(invalid_data("a result has vanished"));
         }

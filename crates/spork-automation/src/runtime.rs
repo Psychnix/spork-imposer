@@ -912,6 +912,11 @@ impl Runtime {
         job.profile = found.profile;
         job.params = found.params;
         job.pages = found.pages;
+        if let Some(subdir) = &found.subdir
+            && exec::subdir_escapes(&folder.config.output_dir, subdir)
+        {
+            return Err(Finding::new(codes::SIDECAR_INVALID).arg("field", "output_subdir"));
+        }
         job.subdir = found.subdir;
         job.output_pattern = output_name(&folder.config, job)?;
         Ok(())

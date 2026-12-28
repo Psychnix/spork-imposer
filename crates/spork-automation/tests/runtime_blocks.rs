@@ -581,3 +581,54 @@ fn events_mark_the_folder_dirty() {
         assert!(dirty);
     }
 }
+
+/// Commits a result of the files `names` from a staging folder named after a job.
+fn commit_result(out: &Path, staging: &Path, names: &[&str]) -> Vec<String> {
+    fs::create_dir_all(staging).expect("staging");
+    let mut files = Vec::new();
+    for name in names {
+        fs::write(staging.join(name), name.as_bytes()).expect("result");
+        files.push(serde_json::json!({ "path": staging.join(name) }));
+    }
+    let report = serde_json::json!({ "files": files });
+    spork_automation::exec::commit(staging, out, None, &report).expect("commit")
+}
+
+#[test]
+fn a_result_of_several_files_stays_together_when_a_name_is_taken() {
+    let dir = TempDir::new().expect("temp");
+    let out = dir.path().join("out");
+    fs::create_dir_all(&out).expect("out");
+    // One file: numbered.
+    fs::write(out.join("x.pdf"), b"old").expect("old");
+    let single = commit_result(&out, &dir.path().join("0190aaaa-1111"), &["x.pdf"]);
+    assert_eq!(single, ["x-2.pdf"]);
+    // Several files that name each other: together in a folder of the job, names unchanged.
+    fs::write(out.join("y.pdf"), b"old").expect("old");
+    let set = commit_result(&out, &dir.path().join("0190bbbb-2222"), &["y.pdf", "y.jdf"]);
+    assert_eq!(set, ["0190bbbb/y.pdf", "0190bbbb/y.jdf"]);
+    assert_eq!(fs::read(out.join("y.pdf")).expect("old"), b"old");
+    // No name taken: straight into the output folder.
+    let free = commit_result(&out, &dir.path().join("0190cccc-3333"), &["z.pdf", "z.jdf"]);
+    assert_eq!(free, ["z.pdf", "z.jdf"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_output_subfolder_may_not_lead_out_through_a_link() {
+    let dir = TempDir::new().expect("temp");
+    let out = dir.path().join("out");
+    let outside = dir.path().join("outside");
+    fs::create_dir_all(&out).expect("out");
+    fs::create_dir_all(&outside).expect("outside");
+    std::os::unix::fs::symlink(&outside, out.join("link")).expect("link");
+    assert!(spork_automation::exec::subdir_escapes(&out, "link"));
+    assert!(spork_automation::exec::subdir_escapes(&out, "link/deeper"));
+    assert!(!spork_automation::exec::subdir_escapes(&out, "plain/new"));
+    let staging = dir.path().join("0190dddd");
+    fs::create_dir_all(&staging).expect("staging");
+    fs::write(staging.join("a.pdf"), b"a").expect("result");
+    let report = serde_json::json!({ "files": [{ "path": staging.join("a.pdf") }] });
+    assert!(spork_automation::exec::commit(&staging, &out, Some("link"), &report).is_err());
+    assert!(fs::read_dir(&outside).expect("outside").next().is_none());
+}

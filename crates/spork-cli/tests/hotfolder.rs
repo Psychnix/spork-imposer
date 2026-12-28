@@ -670,6 +670,30 @@ fn a_restored_job_without_its_data_source_fails() {
     assert_eq!(jobs[0].error.as_ref().unwrap().code, "E_HF_DATA_MISSING");
 }
 
+/// An output subfolder of a sidecar that leads out of the output folder through a link is
+/// refused before the run.
+#[cfg(unix)]
+#[test]
+fn a_sidecar_subfolder_through_a_link_is_refused() {
+    let site = Site::new();
+    let config = site.config("", &[Folder::new("a")]);
+    let outside = site.root.path().join("outside");
+    fs::create_dir_all(&outside).expect("outside");
+    std::os::unix::fs::symlink(&outside, site.dir("a", "out").join("link")).expect("link");
+    let input = site.dir("a", "in");
+    fs::write(
+        input.join("x.spork.json"),
+        r#"{"schema_version":1,"output_subdir":"link"}"#,
+    )
+    .expect("sidecar");
+    fs::write(input.join("x.pdf"), b"not even a PDF").expect("write");
+    let handle = run(config);
+    let jobs = site.wait_states("a", JobState::Error, 1);
+    handle.stop();
+    assert_eq!(jobs[0].error.as_ref().unwrap().code, "E_HF_SIDECAR_INVALID");
+    assert!(names(&outside).is_empty());
+}
+
 /// Spec 14.8: stops at random times lose nothing and make nothing twice.
 #[test]
 fn stops_at_random_times_never_run_a_job_twice() {
