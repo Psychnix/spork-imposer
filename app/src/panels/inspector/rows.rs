@@ -36,12 +36,19 @@ pub struct Draw<'a> {
     pub lists: &'a Lists,
     /// What the origin rules need.
     pub extra: &'a Extra,
-    /// The rulers of the sheet of the selected slot, for the position of a slot; `None` while
-    /// that sheet is not known.
-    pub ruler: Option<Ruler>,
-    /// Where the engine put the origin of a free montage on that sheet: its slot rectangles are
+    /// The sheet of each selected slot of a free montage, in the order of the targets of the
+    /// slot fields; `None` while that sheet is not known.
+    pub slot_frames: Vec<Option<SlotFrame>>,
+}
+
+/// The sheet a slot of a free montage lies on, for its position fields.
+#[derive(Clone, Copy, Debug)]
+pub struct SlotFrame {
+    /// The rulers of the sheet.
+    pub ruler: Ruler,
+    /// Where the engine put the origin of the montage on the sheet: its slot rectangles are
     /// stored relative to it (with a sheet size from the layout it lies at the margins).
-    pub montage_origin: Point,
+    pub origin: Point,
 }
 
 /// The lists a field can pick from.
@@ -1105,21 +1112,30 @@ fn slot_rect(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>) -> Option<Edit> {
                 .unwrap_or(Value::Null)
         })
         .collect();
+    // Each slot with the sheet it lies on; slots of several layouts each count on their own.
+    let frames: Vec<Option<SlotFrame>> = (0..stored.len())
+        .map(|i| d.slot_frames.get(i).copied().flatten())
+        .collect();
     // In sheet space: the stored rectangles are relative to the origin of the montage.
-    let shift = d.montage_origin;
     let rects: Vec<Option<Rect>> = stored
         .iter()
-        .map(|value| slot_bounds(value).map(|r| r.translate(shift.x, shift.y)))
+        .zip(&frames)
+        .map(|(value, frame)| {
+            let origin = (*frame)?.origin;
+            slot_bounds(value).map(|r| r.translate(origin.x, origin.y))
+        })
         .collect();
     // x, y, width and height of each slot, in points.
     let numbers: Vec<Option<[f64; 4]>> = rects
         .iter()
-        .map(|rect| {
-            let (rect, ruler) = ((*rect)?, d.ruler?);
+        .zip(&frames)
+        .map(|(rect, frame)| {
+            let (rect, ruler) = ((*rect)?, (*frame)?.ruler);
             let at = ruler.position(rect);
             Some([at.x, at.y, rect.x1 - rect.x0, rect.y1 - rect.y0])
         })
         .collect();
+    let unknown = frames.iter().any(Option::is_none);
     let mut edit = None;
     for (part, name) in ["x", "y", "w", "h"].into_iter().enumerate() {
         let first = numbers.first().copied().flatten().map(|n| n[part]);
@@ -1136,7 +1152,7 @@ fn slot_rect(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>) -> Option<Edit> {
         };
         let salt = format!("{}-{name}", one.salt);
         let event = NumberField::new(salt, NumberKind::Length(d.unit), shown)
-            .read_only(d.read_only || d.ruler.is_none())
+            .read_only(d.read_only || unknown)
             .show(ui, &d.fx, &spec);
         let Some(
             NumberEvent::Commit(Number::Length(length))
@@ -1152,7 +1168,6 @@ fn slot_rect(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>) -> Option<Edit> {
         else {
             continue;
         };
-        let Some(ruler) = d.ruler else { continue };
         if part > 1 && length.to_pt() < MIN_SLOT - 1e-9 {
             edit = Some(Edit::Invalid(texts.get("field-error-out-of-range")));
             continue;
@@ -1161,10 +1176,14 @@ fn slot_rect(ui: &mut Ui, d: &Draw<'_>, one: &One<'_>) -> Option<Edit> {
             .iter()
             .zip(&rects)
             .zip(&numbers)
-            .map(|((stored, rect), numbers)| {
-                let (Some(rect), Some([x, y, width, height])) = (*rect, *numbers) else {
+            .zip(&frames)
+            .map(|(((stored, rect), numbers), frame)| {
+                let (Some(rect), Some([x, y, width, height]), Some(frame)) =
+                    (*rect, *numbers, *frame)
+                else {
                     return stored.clone();
                 };
+                let (ruler, shift) = (frame.ruler, frame.origin);
                 let to = length.to_pt();
                 let new = match part {
                     0 => ruler.moved(rect, Point::new(to, y)),

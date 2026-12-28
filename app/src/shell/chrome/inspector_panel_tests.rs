@@ -2956,6 +2956,104 @@ fn a_montage_on_a_sheet_sized_from_the_layout_counts_from_its_margins() {
 }
 
 #[test]
+fn slots_on_different_sheets_each_count_from_their_own_sheet() {
+    use spork_session::Slice;
+
+    // Sheet 1 of the montage puts it 15 mm from the left edge, sheet 2 25 mm (other margins).
+    let mm = |v: f64| v * 72.0 / 25.4;
+    let mut rec = framed_montage(false);
+    let mut second = None;
+    for exchange in &mut rec.exchanges {
+        if let (
+            Request::GetSlice {
+                doc,
+                slice: Slice::Sheet { layout, .. },
+            },
+            Ok(Response::Slice {
+                data: SliceData::Sheet { sheet, .. },
+                ..
+            }),
+        ) = (&exchange.request, &mut exchange.result)
+        {
+            let paper = sheet.paper_rect;
+            let at = |left: f64| {
+                Some(spork_geom::Rect::new(
+                    paper.x0 + mm(left),
+                    paper.y0,
+                    paper.x0 + mm(left + 100.0),
+                    paper.y0 + mm(60.0),
+                ))
+            };
+            sheet.form_rect = at(5.0);
+            let mut result = exchange.result.clone();
+            if let Ok(Response::Slice {
+                data: SliceData::Sheet { sheet, .. },
+                ..
+            }) = &mut result
+            {
+                sheet.form_rect = at(15.0);
+            }
+            second = Some(Exchange {
+                request: Request::GetSlice {
+                    doc: *doc,
+                    slice: Slice::Sheet {
+                        layout: *layout,
+                        index: 1,
+                    },
+                },
+                result,
+                events: Vec::new(),
+            });
+        }
+    }
+    rec.exchanges.push(second.expect("the sheet slice"));
+    let (mut h, probe) = open_inspector(rig_on(rec, Lang::En, Settings::default()));
+    h.set_size(egui::vec2(1440.0, 2400.0));
+    h.run_steps(4);
+    let first = menu_tests::slot_item(&h, 0);
+    let SelectionItem::Slot { layout, slot, .. } = first else {
+        panic!("{first:?}");
+    };
+    let other = SelectionItem::Slot {
+        layout,
+        sheet: 1,
+        slot,
+    };
+    select(&mut h, &probe, vec![first, other]);
+    h.run_steps(8);
+    probe.clear();
+    // The two slots lie at 15 and 25 mm: no common x; the same y.
+    assert!(
+        !field_value(&h, "x").starts_with("15"),
+        "{}",
+        field_value(&h, "x")
+    );
+    assert!(
+        field_value(&h, "y").starts_with("10"),
+        "{}",
+        field_value(&h, "y")
+    );
+    // x = 20 mm puts each at 20 mm on its own sheet.
+    type_into(&mut h, "x", "20");
+    let written: Vec<f64> = dispatched(&probe)
+        .into_iter()
+        .filter_map(|(command, _)| match command {
+            Command::SetProperty { value, .. } => {
+                let length: spork_geom::Length =
+                    serde_json::from_value(value["trim_rect"]["x0"].clone()).ok()?;
+                Some(length.to_pt() * 25.4 / 72.0)
+            }
+            _ => None,
+        })
+        .collect();
+    assert!(
+        written.iter().any(|x| (x - 15.0).abs() < 1e-3)
+            && written.iter().any(|x| (x - 5.0).abs() < 1e-3),
+        "{written:?}"
+    );
+}
+
+#[test]
 fn what_is_typed_for_a_slot_is_written_in_sheet_coordinates() {
     use RulerBox::{Plate, Printable, Sheet};
     use RulerCorner::{BottomLeft, TopLeft};
