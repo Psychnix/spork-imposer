@@ -185,7 +185,8 @@ fn drop_file(source: &Path, dir: &Path, name: &str) {
 fn plain_run(site: &Site, template: &str, source: &Path, job: &Entry) -> Vec<u8> {
     let input = site.dir("a", "in").join(&job.inputs[0].name);
     fs::copy(source, &input).expect("copy");
-    let out = site.dir("a", "out").join(".spork-staging").join(&job.job);
+    let staging = site.dir("a", "out").join(".spork-staging").join(&job.job);
+    let out = spork_automation::exec::out_dir(&staging);
     fs::create_dir_all(&out).expect("folder");
     let output = Command::new(SPORK)
         .current_dir(&out)
@@ -201,7 +202,7 @@ fn plain_run(site: &Site, template: &str, source: &Path, job: &Entry) -> Vec<u8>
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).expect("report");
     let path = report["files"][0]["path"].as_str().expect("a file");
     let bytes = fs::read(path).expect("output");
-    fs::remove_dir_all(out).expect("remove");
+    fs::remove_dir_all(staging).expect("remove");
     fs::remove_file(input).expect("remove");
     bytes
 }
@@ -684,6 +685,37 @@ fn a_restart_keeps_the_data_source_of_an_unfinished_job() {
     assert!(names(&site.dir("a", "done")).contains("a.pdf"));
 }
 
+/// A job of the journal waits until its sidecar is stable again before it runs.
+#[test]
+fn a_restored_job_waits_for_a_changing_sidecar() {
+    let Some(source) = fixture("a5-bleed3.pdf") else {
+        return;
+    };
+    let site = Site::new();
+    let config = site.config("", &[Folder::new("a")]);
+    let input = site.dir("a", "in");
+    drop_file(&source, &input, "x.pdf");
+    let sidecar = input.join("x.spork.json");
+    let text = |n: u32| format!(r#"{{"schema_version":1,"params":{{"bleed":"{n}mm"}}}}"#);
+    fs::write(&sidecar, text(0)).expect("sidecar");
+    write_journal(&site, &input.join("x.pdf"), &[(JobState::Waiting, 0)]);
+    let handle = run(config);
+    let started = Instant::now();
+    let mut n = 0;
+    while started.elapsed() < Duration::from_millis(2000) {
+        n += 1;
+        fs::write(&sidecar, text(n % 3 + 1)).expect("sidecar");
+        thread::sleep(Duration::from_millis(150));
+    }
+    assert!(
+        site.jobs("a").iter().all(|e| e.state == JobState::Waiting),
+        "the job ran while its sidecar changed"
+    );
+    let jobs = site.wait_states("a", JobState::Done, 1);
+    handle.stop();
+    assert_eq!(jobs[0].params["bleed"], format!("{}mm", n % 3 + 1));
+}
+
 /// A job of the journal whose data source is gone does not run without its records.
 #[test]
 fn a_restored_job_without_its_data_source_fails() {
@@ -907,10 +939,11 @@ fn a_successful_attempt_is_taken_over_without_a_run() {
     );
     let out = site.dir("a", "out");
     let staging = out.join(".spork-staging").join(&job);
-    fs::create_dir_all(&staging).expect("staging");
-    fs::write(staging.join("r.pdf"), b"new").expect("result");
+    let results = spork_automation::exec::out_dir(&staging);
+    fs::create_dir_all(&results).expect("staging");
+    fs::write(results.join("r.pdf"), b"new").expect("result");
     fs::write(out.join("r.pdf"), b"old").expect("existing");
-    let report = serde_json::json!({ "files": [{ "path": staging.join("r.pdf") }] });
+    let report = serde_json::json!({ "files": [{ "path": results.join("r.pdf") }] });
     fs::write(staging.join("result.json"), report.to_string()).expect("report");
     let handle = run(config);
     let jobs = site.wait_states("a", JobState::Done, 1);

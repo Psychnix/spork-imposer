@@ -236,6 +236,15 @@ struct Leftover {
     target: Option<PathBuf>,
 }
 
+/// What a restored job does once its sidecar and data source are stable.
+#[derive(Debug, Clone, Copy)]
+struct Held {
+    /// A stop ended its last attempt: back to waiting in the journal.
+    stopped: bool,
+    /// Too many attempts ended without a stop.
+    interrupted: bool,
+}
+
 /// A candidate that is no job yet.
 #[derive(Debug)]
 struct Pending {
@@ -254,6 +263,8 @@ struct Folder {
     pending: BTreeMap<PathBuf, Pending>,
     watcher: Watcher,
     leftovers: Vec<Leftover>,
+    /// Restored jobs that wait for their sidecar and data source to be stable again.
+    held: BTreeMap<String, Held>,
     done: usize,
     error: usize,
     last_error: Option<String>,
@@ -488,6 +499,7 @@ pub fn start(config: Config, options: RuntimeOptions) -> Result<RuntimeHandle, F
                 pending: BTreeMap::new(),
                 watcher,
                 leftovers: Vec::new(),
+                held: BTreeMap::new(),
                 done: 0,
                 error: 0,
                 last_error: None,
@@ -572,6 +584,7 @@ impl Runtime {
         let names: Vec<String> = self.folders.keys().cloned().collect();
         for name in &names {
             self.look(name, at);
+            self.release(name, at);
             self.follow(name, at);
         }
         self.dispatch();
@@ -1312,31 +1325,27 @@ impl Runtime {
         job.id.clone_from(&entry.job);
         job.now = entry.now;
         job.attempt = entry.attempt;
-        let completed = self.complete(&mut job);
-        job.template.clone_from(&entry.template);
         if entry.state == JobState::Running
             && let Some(json) = exec::read_result(&staging)
         {
             // The attempt succeeded. The journal holds cut values only; the files say the
             // rest, and if they cannot, the job still keeps its results.
-            if completed.is_err() {
+            if self.complete(&mut job).is_err() {
                 job.subdir = None;
             }
+            job.template.clone_from(&entry.template);
             self.finalize(job, json, Duration::ZERO);
             return;
         }
-        if let Err(finding) = completed {
-            let code = codes::ALL
-                .into_iter()
-                .find(|c| *c == finding.code)
-                .unwrap_or(codes::INTERNAL);
-            self.fail(&job, code, finding.args, None);
-            return;
-        }
+        job.template.clone_from(&entry.template);
+        let mut held = Held {
+            stopped: false,
+            interrupted: false,
+        };
         if entry.state == JobState::Running {
             if staging.join(STOPPED).exists() {
                 // A stop is not an interruption to count.
-                let _ = self.journal(&job, JobState::Waiting, |_| {});
+                held.stopped = true;
             } else {
                 let interrupted = entries
                     .iter()
@@ -1344,14 +1353,98 @@ impl Runtime {
                     .filter(|e| e.job == entry.job)
                     .take_while(|e| e.state == JobState::Running)
                     .count();
-                if interrupted > MAX_INTERRUPTED {
-                    self.fail(&job, codes::INTERNAL, BTreeMap::new(), None);
-                    return;
-                }
+                held.interrupted = interrupted > MAX_INTERRUPTED;
             }
         }
-        self.scheduler.push(name, &job.id, job.now);
+        // Sidecar and data source may have changed while the service was stopped: the job is
+        // queued once they are stable again (`release`).
+        if let Some(folder) = self.folders.get_mut(name) {
+            folder.held.insert(job.id.clone(), held);
+        }
         self.jobs.insert(job.id.clone(), job);
+    }
+
+    /// Queues the restored jobs whose sidecar and data source are stable.
+    fn release(&mut self, name: &str, at: Duration) {
+        let Some(folder) = self.folders.get_mut(name) else {
+            return;
+        };
+        if folder.held.is_empty() {
+            return;
+        }
+        let mut decided: Vec<(String, Held, bool)> = Vec::new();
+        for (id, held) in &folder.held {
+            let Some(job) = self.jobs.get(id) else {
+                decided.push((id.clone(), *held, false));
+                continue;
+            };
+            let mut ready = true;
+            let mut unstable = false;
+            for path in &job.paths {
+                let mut deps = Vec::new();
+                if folder.config.sidecar {
+                    deps.push(sidecar_path(path));
+                }
+                if let Some(source) = scan::data_source_name(&file_name(path), &folder.config) {
+                    deps.push(folder.input_dir.join(source));
+                }
+                for dep in deps {
+                    // A missing file is for `complete` to judge.
+                    if let Some(probe) = stability::probe(&dep) {
+                        match folder.tracker.observe(&dep, Some(probe), at) {
+                            Verdict::Stable => {}
+                            Verdict::Unstable => unstable = true,
+                            _ => ready = false,
+                        }
+                    }
+                }
+            }
+            if unstable {
+                decided.push((id.clone(), *held, true));
+            } else if ready {
+                decided.push((id.clone(), *held, false));
+            }
+        }
+        for (id, _, _) in &decided {
+            folder.held.remove(id);
+        }
+        for (id, held, unstable) in decided {
+            let Some(mut job) = self.jobs.remove(&id) else {
+                continue;
+            };
+            if let Some(folder) = self.folders.get_mut(name) {
+                for path in &job.paths {
+                    folder.tracker.forget(&sidecar_path(path));
+                    if let Some(source) = scan::data_source_name(&file_name(path), &folder.config) {
+                        folder.tracker.forget(&folder.input_dir.join(source));
+                    }
+                }
+            }
+            let template = job.template.clone();
+            let completed = self.complete(&mut job);
+            job.template = template;
+            if unstable {
+                self.fail(&job, codes::UNSTABLE, BTreeMap::new(), None);
+                continue;
+            }
+            if let Err(finding) = completed {
+                let code = codes::ALL
+                    .into_iter()
+                    .find(|c| *c == finding.code)
+                    .unwrap_or(codes::INTERNAL);
+                self.fail(&job, code, finding.args, None);
+                continue;
+            }
+            if held.interrupted {
+                self.fail(&job, codes::INTERNAL, BTreeMap::new(), None);
+                continue;
+            }
+            if held.stopped {
+                let _ = self.journal(&job, JobState::Waiting, |_| {});
+            }
+            self.scheduler.push(name, &job.id, job.now);
+            self.jobs.insert(job.id.clone(), job);
+        }
     }
 }
 
@@ -1363,7 +1456,7 @@ fn prepare(output_dir: &Path, staging: &Path) -> io::Result<()> {
     }
     // An output folder that is gone, such as a share, is not created again.
     fs::metadata(output_dir)?;
-    fs::create_dir_all(staging)
+    fs::create_dir_all(exec::out_dir(staging))
 }
 
 /// The sidecars and data sources that the candidates in the input folder need, other than

@@ -27,6 +27,15 @@ use crate::retry::Outcome;
 pub const RESULT_FILE: &str = "result.json";
 /// Where [`commit`] notes which result goes where, so that it can be repeated.
 const COMMIT_FILE: &str = "commit.json";
+/// The folder below `staging` that the CLI writes into. The files of the runtime stay beside it,
+/// so a result named like one of them cannot clash.
+const OUT_DIR: &str = "out";
+
+/// The folder of an attempt that the CLI writes its results into.
+#[must_use]
+pub fn out_dir(staging: &Path) -> PathBuf {
+    staging.join(OUT_DIR)
+}
 /// The key of the commit note that holds the folder of the results; no result has this name.
 const SET_KEY: &str = "";
 /// Stderr that is kept, in bytes.
@@ -113,7 +122,8 @@ impl AttemptResult {
     }
 }
 
-/// The call of `spork impose` for one attempt. The working folder is `staging`, and the
+/// The call of `spork impose` for one attempt. The CLI writes into and works in
+/// [`out_dir`] of `staging`, and the
 /// environment holds only the variables of spec 5.3.2.
 #[must_use]
 pub fn command(
@@ -128,7 +138,7 @@ pub fn command(
     // `=` keeps a value that starts with `-` from being read as an option.
     command.arg(format!("--template={}", spec.template));
     command.args(&spec.inputs);
-    command.arg("-o").arg(staging);
+    command.arg("-o").arg(out_dir(staging));
     command.arg("--json");
     command.arg("--now").arg(format_utc(spec.now));
     command.arg("--lang").arg(match service.language {
@@ -161,7 +171,7 @@ pub fn command(
         command.arg(format!("--pages={file}={range}"));
     }
     command.args(extra_args);
-    command.current_dir(staging);
+    command.current_dir(out_dir(staging));
     command.env_clear();
     for name in INHERITED {
         if let Some(value) = std::env::var_os(name) {
@@ -586,6 +596,7 @@ pub fn commit(
     let files = result_json["files"]
         .as_array()
         .ok_or_else(|| invalid_data("the report has no list of files"))?;
+    let results = out_dir(staging);
     let mut relatives = Vec::new();
     for file in files {
         let path = Path::new(
@@ -594,7 +605,7 @@ pub fn commit(
                 .ok_or_else(|| invalid_data("a file of the report has no path"))?,
         );
         let relative = if path.is_absolute() {
-            path.strip_prefix(staging)
+            path.strip_prefix(&results)
                 .map_err(|_| invalid_data("a result lies outside the staging folder"))?
         } else {
             path
@@ -612,7 +623,7 @@ pub fn commit(
         None => {
             let taken = |folder: &Path| {
                 relatives.iter().any(|relative| {
-                    exists(&staging.join(relative))
+                    exists(&results.join(relative))
                         && exists(&output_dir.join(folder).join(relative))
                 })
             };
@@ -640,7 +651,7 @@ pub fn commit(
     let mut outputs = Vec::new();
     for relative in &relatives {
         let key = slashed(relative);
-        let source = staging.join(relative);
+        let source = results.join(relative);
         if exists(&source) {
             let wanted = output_dir.join(&prefix).join(relative);
             if let Some(parent) = wanted.parent() {
