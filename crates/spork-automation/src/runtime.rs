@@ -195,6 +195,9 @@ struct Job {
     /// Sidecar and data sources; they move with the inputs.
     extras: Vec<PathBuf>,
     data: Option<PathBuf>,
+    /// SHA-256 of the data source when the job was made or released; an attempt does not run
+    /// on another content.
+    data_sha: Option<String>,
     template: String,
     profile: Option<String>,
     params: BTreeMap<String, (String, Origin)>,
@@ -832,6 +835,7 @@ impl Runtime {
             paths,
             extras: Vec::new(),
             data: None,
+            data_sha: None,
             template: template_reference(&folder.config.template),
             profile: None,
             params: BTreeMap::new(),
@@ -921,6 +925,10 @@ impl Runtime {
             }
         };
         job.extras = found.extras;
+        job.data_sha = found
+            .data
+            .as_deref()
+            .and_then(|data| sha256_file(data).ok());
         job.data = found.data;
         if let Some(template) = found.template {
             job.template = template;
@@ -994,6 +1002,7 @@ impl Runtime {
         let cancel = Arc::clone(&self.cancel);
         let output_dir = folder.output_dir.clone();
         let subdir = job.subdir.clone();
+        let data = job.data.clone().zip(job.data_sha.clone());
         let id = job.id.clone();
         self.jobs.insert(id.clone(), job);
         let worker_id = id.clone();
@@ -1003,6 +1012,11 @@ impl Runtime {
                 .any(|(path, sha)| sha256_file(path).ok().as_ref() != Some(sha))
             {
                 AttemptResult::without_run(Outcome::InputChanged)
+            } else if data
+                .as_ref()
+                .is_some_and(|(path, sha)| sha256_file(path).ok().as_ref() != Some(sha))
+            {
+                AttemptResult::without_run(Outcome::DataChanged)
             } else if prepare(&output_dir, &staging)
                 .and_then(|()| match &subdir {
                     Some(subdir) => fs::write(staging.join(SUBDIR), subdir),
@@ -1038,10 +1052,26 @@ impl Runtime {
             self.mark_stopped(id);
             return;
         }
-        let Some(job) = self.jobs.remove(id) else {
+        let Some(mut job) = self.jobs.remove(id) else {
             return;
         };
         self.scheduler.finish(&job.hotfolder);
+        if result.outcome == Outcome::DataChanged {
+            // Not an attempt: back to waiting until the data source is stable again.
+            job.attempt = job.attempt.saturating_sub(1);
+            let _ = self.journal(&job, JobState::Waiting, |_| {});
+            if let Some(folder) = self.folders.get_mut(&job.hotfolder) {
+                folder.held.insert(
+                    job.id.clone(),
+                    Held {
+                        stopped: false,
+                        interrupted: false,
+                    },
+                );
+            }
+            self.jobs.insert(job.id.clone(), job);
+            return;
+        }
         if result.outcome == Outcome::Exit(0)
             && let Some(json) = result.json
         {

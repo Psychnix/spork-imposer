@@ -156,6 +156,7 @@ Zusätzlich je Eintrag `aktion_fehlgeschlagen: true`, wenn eine Nachaktion schei
 | Exit 3 (IO) | bis zu drei Versuche, 30 s und 120 s Abstand; danach `E_HF_IO` |
 | Exit 4, Absturz, Zeit, Speicher | ein weiterer Versuch; danach `E_HF_INTERNAL`, `E_HF_TIMEOUT` bzw. `E_HF_MEMORY` |
 | Eingang verschwunden oder geändert (SHA-256 anders als im Journal) | `E_HF_INPUT_CHANGED`, kein neuer Versuch |
+| Datenquelle seit dem Erstellen oder Freigeben des Auftrags geändert (SHA-256 anders) | kein Versuch: der Auftrag wartet, bis die Datenquelle wieder stabil ist, und startet dann mit ihrem neuen Inhalt; die Zahl der Versuche bleibt |
 Jeder Versuch ist eine neue Journalzeile `läuft` mit `attempt + 1`. Vor einem neuen Versuch steht eine Zeile `wartend` mit der Nummer des gescheiterten Versuchs, damit ein Wiederanlauf ihn nicht als unterbrochen zählt. Scheitert nur das Übernehmen der Ausgaben (5.3.5), wird es allein wiederholt (wie Exit 3), ohne die CLI erneut aufzurufen.
 
 ### 5.5 Wiederanlauf

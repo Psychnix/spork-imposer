@@ -905,6 +905,61 @@ fn a_slow_job_times_out_after_a_second_attempt() {
     handle.stop();
 }
 
+/// A data source that changes while its job waits for a free place: the job waits until it is
+/// stable again and does not run on the half-written file.
+#[test]
+fn a_queued_job_waits_for_a_changed_data_source() {
+    let Some(source) = fixture("book-1024.pdf") else {
+        return;
+    };
+    let site = Site::new();
+    let mut folder = Folder::new("a");
+    folder.template = NUP;
+    folder.extra = "timeout_minutes = 0.05\nconcurrency = 1\ndata = { pattern = '{name}.csv' }";
+    let config = site.config("", &[folder]);
+    let input = site.dir("a", "in");
+    fs::write(input.join("book.csv"), "name\nA\n").expect("data");
+    fs::write(input.join("small.csv"), "name\nA\n").expect("data");
+    drop_file(&source, &input, "book.pdf");
+    let handle = run(config);
+    wait_for("the slow job running", || {
+        site.jobs("a").iter().any(|e| e.state == JobState::Running)
+    });
+    fs::write(input.join("small.pdf"), b"not even a PDF").expect("write");
+    wait_for("the small job waiting", || {
+        site.jobs("a")
+            .iter()
+            .any(|e| e.inputs[0].name == "small.pdf" && e.state == JobState::Waiting)
+    });
+    // Rewritten while it waits behind the slow job.
+    fs::write(input.join("small.csv"), "name\nA\nB\n").expect("data");
+    let small = |e: &&Entry| e.inputs[0].name == "small.pdf";
+    wait_for("the small job ended", || {
+        site.jobs("a")
+            .iter()
+            .filter(small)
+            .any(|e| matches!(e.state, JobState::Done | JobState::Error))
+    });
+    handle.stop();
+    let states: Vec<(JobState, u32)> = site
+        .journal("a")
+        .iter()
+        .filter(small)
+        .map(|e| (e.state, e.attempt))
+        .collect();
+    // The first start finds another content and goes back to waiting without counting.
+    assert_eq!(
+        &states[..4],
+        [
+            (JobState::Waiting, 0),
+            (JobState::Running, 1),
+            (JobState::Waiting, 0),
+            (JobState::Running, 1)
+        ],
+        "{states:?}"
+    );
+}
+
 /// A memory limit that the command line cannot work in: it ends with a signal.
 #[cfg(target_os = "linux")]
 #[test]

@@ -19,6 +19,9 @@ pub enum Outcome {
     Memory,
     /// An input vanished or differs from the journal.
     InputChanged,
+    /// The data source differs from the one the job was made with: the runtime waits until it
+    /// is stable again and starts the attempt anew, without counting it.
+    DataChanged,
     /// Stopped by the service or a person. A stop of the service is no failed attempt; the
     /// runtime does not ask for a decision then.
     Cancelled,
@@ -70,6 +73,7 @@ pub fn decide(outcome: Outcome, attempt: u32) -> Decision {
         Outcome::Timeout => once_more(codes::TIMEOUT),
         Outcome::Memory => once_more(codes::MEMORY),
         Outcome::InputChanged => fail(codes::INPUT_CHANGED),
+        Outcome::DataChanged => retry(0),
         Outcome::Cancelled => fail(codes::CANCELLED),
     }
 }
