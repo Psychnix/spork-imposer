@@ -50,6 +50,11 @@ const INHERITED: &[&str] = &[
     "HOME",
     "TMPDIR",
     "LANG",
+    // The user folder of the library of the service account (`spork` finds it there).
+    #[cfg(windows)]
+    "APPDATA",
+    #[cfg(all(unix, not(target_os = "macos")))]
+    "XDG_DATA_HOME",
     #[cfg(windows)]
     "SYSTEMROOT",
     #[cfg(windows)]

@@ -663,3 +663,59 @@ fn an_output_subfolder_may_not_lead_out_through_a_link() {
     assert!(spork_automation::exec::commit(&staging, &out, Some("link"), &report).is_err());
     assert!(fs::read_dir(&outside).expect("outside").next().is_none());
 }
+
+/// The command line gets the variable that names the user folder of the library, so a
+/// template of the service account is found. Runs itself again with the variable set.
+#[test]
+fn the_command_line_finds_the_user_library_of_the_service_account() {
+    use std::ffi::OsStr;
+    use std::process::Command;
+
+    use spork_automation::config::ServiceConfig;
+    use spork_automation::exec::{JobSpec, command};
+
+    const NAME: &str = "the_command_line_finds_the_user_library_of_the_service_account";
+    let var = if cfg!(windows) {
+        "APPDATA"
+    } else if cfg!(target_os = "macos") {
+        // `HOME` names it there, and `HOME` is passed anyway.
+        "HOME"
+    } else {
+        "XDG_DATA_HOME"
+    };
+    let place = std::env::temp_dir().join("spork-user-data");
+    if std::env::var_os("SPORK_TEST_CHILD").is_none() {
+        let status = Command::new(std::env::current_exe().expect("test binary"))
+            .args(["--exact", NAME, "--nocapture"])
+            .env("SPORK_TEST_CHILD", "1")
+            .env(var, &place)
+            .status()
+            .expect("run the test again");
+        assert!(status.success());
+        return;
+    }
+    let spec = JobSpec {
+        hotfolder: "a".into(),
+        job: "0190aaaa".into(),
+        inputs: vec![place.join("x.pdf")],
+        template: "template.nup".into(),
+        params: BTreeMap::new(),
+        profile: None,
+        data: None,
+        pages: BTreeMap::new(),
+        output_pattern: None,
+        now: 0,
+        attempt: 1,
+        output_subdir: None,
+        source_dir: None,
+    };
+    let built = command(
+        &ServiceConfig::default(),
+        Path::new("spork"),
+        &[],
+        &spec,
+        &place,
+    );
+    let passed: BTreeMap<&OsStr, Option<&OsStr>> = built.get_envs().collect();
+    assert_eq!(passed.get(OsStr::new(var)), Some(&Some(place.as_os_str())));
+}
