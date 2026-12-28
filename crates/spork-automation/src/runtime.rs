@@ -1341,9 +1341,28 @@ impl Runtime {
                         })
                         .map(|i| (folder.input_dir.join(&i.name), i.sha256.clone()))
                         .collect();
-                    if !left.is_empty() {
-                        let paths: Vec<PathBuf> = left.iter().map(|(p, _)| p.clone()).collect();
-                        let (extras, _) = extras_of(&folder.config, &folder.input_dir, &paths);
+                    // Inputs already moved, whose sidecar or data source may not have followed.
+                    let gone: Vec<PathBuf> = entry
+                        .inputs
+                        .iter()
+                        .filter(|i| newest.get(i.name.as_str()) == Some(&entry.job.as_str()))
+                        .map(|i| folder.input_dir.join(&i.name))
+                        .filter(|path| stability::probe(path).is_none())
+                        .collect();
+                    let paths: Vec<PathBuf> = left.iter().map(|(p, _)| p.clone()).collect();
+                    let (mut extras, _) = extras_of(&folder.config, &folder.input_dir, &paths);
+                    // Only what was there when the job was made: a newer sidecar or data source
+                    // belongs to a file still to come.
+                    let made = i128::from(entry.now.saturating_add(1)) * 1_000_000_000;
+                    let (stale, _) = extras_of(&folder.config, &folder.input_dir, &gone);
+                    for path in stale {
+                        if !extras.contains(&path)
+                            && stability::probe(&path).is_some_and(|p| p.mtime_ns < made)
+                        {
+                            extras.push(path);
+                        }
+                    }
+                    if !left.is_empty() || !extras.is_empty() {
                         folder.leftovers.push(Leftover {
                             inputs: left,
                             extras,

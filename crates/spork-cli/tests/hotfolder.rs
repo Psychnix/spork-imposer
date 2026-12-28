@@ -642,6 +642,74 @@ fn a_failed_job_is_only_moved_to_the_error_folder() {
     assert_eq!(jobs[0].state, JobState::Error);
 }
 
+/// A failed job whose input reached the error folder but whose sidecar and data source did
+/// not: a restart moves them after it, and leaves a newer sidecar of a file still to come.
+#[test]
+fn a_restart_moves_the_sidecar_left_behind_by_a_failed_job() {
+    let site = Site::new();
+    let mut folder = Folder::new("a");
+    folder.extra = "data = { pattern = '{name}.csv' }";
+    let config = site.config("", &[folder]);
+    let input_dir = site.dir("a", "in");
+    let input = input_dir.join("x.pdf");
+    fs::write(&input, b"not even a PDF").expect("write");
+    write_journal(
+        &site,
+        &input,
+        &[
+            (JobState::Waiting, 0),
+            (JobState::Running, 1),
+            (JobState::Error, 1),
+        ],
+    );
+    // The input is in the error folder; its sidecar and data source stayed behind.
+    fs::rename(&input, site.dir("a", "error").join("x.pdf")).expect("move");
+    fs::write(input_dir.join("x.spork.json"), "{}").expect("sidecar");
+    fs::write(input_dir.join("x.csv"), "name\nA\n").expect("data");
+    let handle = run(config);
+    wait_for("sidecar and data in error", || {
+        let error = names(&site.dir("a", "error"));
+        error.contains("x.spork.json") && error.contains("x.csv")
+    });
+    assert!(names(&input_dir).is_empty());
+    assert!(handle.history().is_empty());
+    handle.stop();
+}
+
+/// A sidecar written after the failed job was made belongs to a file still to come: a restart
+/// leaves it.
+#[test]
+fn a_restart_leaves_a_newer_sidecar_of_a_moved_input() {
+    let site = Site::new();
+    let config = site.config("", &[Folder::new("a")]);
+    let input_dir = site.dir("a", "in");
+    let input = input_dir.join("x.pdf");
+    fs::write(&input, b"not even a PDF").expect("write");
+    write_journal(
+        &site,
+        &input,
+        &[
+            (JobState::Waiting, 0),
+            (JobState::Running, 1),
+            (JobState::Error, 1),
+        ],
+    );
+    fs::rename(&input, site.dir("a", "error").join("x.pdf")).expect("move");
+    let sidecar = input_dir.join("x.spork.json");
+    fs::write(&sidecar, "{}").expect("sidecar");
+    // Later than the time the journal gives the job.
+    let later = std::time::UNIX_EPOCH + Duration::from_secs(1_900_000_000);
+    fs::File::options()
+        .write(true)
+        .open(&sidecar)
+        .and_then(|f| f.set_modified(later))
+        .expect("set time");
+    let handle = run(config);
+    thread::sleep(Duration::from_secs(2));
+    assert!(names(&input_dir).contains("x.spork.json"));
+    handle.stop();
+}
+
 /// Clearing away a finished job at the start keeps a data source that an unfinished job of
 /// the journal still needs.
 #[test]
