@@ -285,10 +285,10 @@ Tabellen mit Pfeiltasten, `Enter` = Details, `Entf` in der Warteschlange = abbre
 ## 13. Lücken und Anforderungen an andere Bausteine
 | Nr. | Anforderung | Arbeitsschritt / Eingabe / erwartetes Ergebnis | Abnahmetest |
 |---|---|---|---|
-| H1 | Automatische Planung in `spork impose --template` | Vorlage mit `auto_layout: true` und Eingabe-PDF → CLI plant nach 6.2 und schreibt die PDF des ersten Vorschlags; ohne gültigen Vorschlag Exit 1 mit `cli-auto-layout-none` | CLI-Golden mit `template.flat-nup` (auf `auto_layout` gesetzt) und `business-card.pdf`: gleiche Ausgabe wie Auto-Planung + Übernehmen in der Session |
+| H1 | Automatische Planung in `spork impose --template` | Vorlage mit `auto_layout: true` und Eingabe-PDF → CLI plant nach 6.2 und schreibt die PDF des ersten Vorschlags; ohne gültigen Vorschlag Exit 1 mit `cli-auto-layout-none` | CLI-Golden mit `template.flat-nup` (auf `auto_layout` gesetzt, `gap=12mm`) und `business-card.pdf`: gleiche Ausgabe wie Auto-Planung + Übernehmen; mit dem Standardabstand 6 mm verwirft die Auto-Planung beide Kandidaten (abgeschnittene Schneidmarken), das ist der Test ohne Vorschlag |
 | H2 | `spork impose --dry-run` und Seitenauswahl | `--dry-run --json`: alles bis zur Ausgabeplanung, keine Dateien, `files` = geplante Namen; `--pages <datei>=<bereich>` wählt Seiten je Eingabe | CLI-Golden: Namen aus `--dry-run` gleich den Namen des echten Laufs; Bereich `1-4` ergibt vier Seiten |
 | H3 | `spork schema hotfolders|sidecar` | gibt die Schemas aus 3.2 und 4.4 aus; `cargo xtask gen-schema` schreibt sie nach `schema/` | `gen-schema --check` |
-| H4 | Zielumgebung (offener Punkt Nr. 10) | Vor M12 bestätigt der Projektinhaber Systeme und Freigaben (Annahme dieser Spec: Windows mit SMB-Freigaben als Dienst, Linux mit SMB/NFS-Mounts als systemd-Dienst, macOS als LaunchAgent) | Installationsdoku je System |
+| H4 | Zielumgebung (offener Punkt Nr. 10) | Vom Projektinhaber am 2026-12-28 bestätigt: Windows mit SMB-Freigaben als Dienst (Schwerpunkt), Linux mit SMB/NFS-Mounts als systemd-Dienst, macOS als LaunchAgent | Installationsdoku je System |
 H1 und H2 ändern nur `spork-cli`; Engine und Modell bleiben unverändert.
 
 ## 14. Abnahmetests (M12)

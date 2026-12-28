@@ -39,7 +39,7 @@
 7. ~~Welche Betriebssysteme stehen beim Projektinhaber für manuelle Tests bereit (Windows, macOS, Linux)? – vor M1.~~ **Geklärt 2026-12-06:** Windows 10 testet der Projektinhaber selbst, macOS ein Mac-Tester, Linux läuft über die Cloud-Umgebung und die CI; die CI läuft bei jedem PR auf allen drei Systemen (9.5). Unterstützte Systeme: 1.5.
 8. Lizenzform: Der Plan nimmt „GPL-3.0 **oder später**“ an. Bitte bestätigen oder auf „nur 3.0“ ändern – vor dem ersten öffentlichen Release.
 9. Echte, anonymisierte Testaufträge aus der Praxis für Abnahmepunkt 2 – vor M5.
-10. Wie sieht die Zielumgebung für Hotfolder aus (Netzlaufwerk, Windows-Server)? – vor M12.
+10. ~~Wie sieht die Zielumgebung für Hotfolder aus (Netzlaufwerk, Windows-Server)? – vor M12.~~ Bestätigt am 2026-12-28: die Annahme aus `hotfolder.md` 13 (H4) gilt; Schwerpunkt ist Windows als Dienst mit SMB-Freigaben (UNC-Pfade).
 
 ## 12.3 Glossar DE ↔ EN (verbindliche UI-Terminologie)
 | Deutsch | English | Kurz erklärt |
