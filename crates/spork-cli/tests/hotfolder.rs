@@ -317,6 +317,88 @@ fn a_group_is_one_job() {
     handle.stop();
 }
 
+/// A sidecar that changes while its input waits in a batch holds the batch back.
+#[test]
+fn a_changing_sidecar_holds_back_its_batch() {
+    let Some(source) = fixture("a5-bleed3.pdf") else {
+        return;
+    };
+    let site = Site::new();
+    let mut folder = Folder::new("a");
+    folder.extra = "mode = { batch = { quiet_seconds = 2.0 } }";
+    let config = site.config("", &[folder]);
+    let input = site.dir("a", "in");
+    let sidecar = input.join("x.spork.json");
+    let text = |n: u32| format!(r#"{{"schema_version":1,"params":{{"bleed":"{n}mm"}}}}"#);
+    fs::write(&sidecar, text(0)).expect("sidecar");
+    let handle = run(config);
+    drop_file(&source, &input, "x.pdf");
+    // Stable after a few tenths of a second: the input waits in its batch.
+    thread::sleep(Duration::from_millis(800));
+    // Longer than the rest of the quiet time: no job while the sidecar changes.
+    let started = Instant::now();
+    let mut n = 0;
+    while started.elapsed() < Duration::from_millis(3000) {
+        n += 1;
+        fs::write(&sidecar, text(n % 3 + 1)).expect("sidecar");
+        thread::sleep(Duration::from_millis(150));
+    }
+    assert!(site.jobs("a").is_empty(), "a job while the sidecar changed");
+    let jobs = site.wait_states("a", JobState::Done, 1);
+    assert_eq!(jobs[0].params["bleed"], format!("{}mm", n % 3 + 1));
+    handle.stop();
+}
+
+/// A data source that a pending candidate needs stays in the input folder.
+#[test]
+fn a_shared_data_source_stays_for_pending_inputs() {
+    let Some(source) = fixture("a5-bleed3.pdf") else {
+        return;
+    };
+    let site = Site::new();
+    let mut folder = Folder::new("a");
+    folder.max_wait_minutes = 0.05;
+    folder.extra = "data = { pattern = 'shared.csv' }";
+    let config = site.config("", &[folder]);
+    let input = site.dir("a", "in");
+    fs::write(input.join("shared.csv"), "name\nA\n").expect("data");
+    drop_file(&source, &input, "a.pdf");
+    let handle = run(config);
+    // `b.pdf` keeps changing until the job of `a.pdf` has ended.
+    let b = input.join("b.pdf");
+    let mut n = 0_u8;
+    loop {
+        n = n.wrapping_add(1);
+        fs::write(&b, [n]).expect("write");
+        thread::sleep(Duration::from_millis(50));
+        let ended = site
+            .jobs("a")
+            .iter()
+            .any(|e| matches!(e.state, JobState::Done | JobState::Error));
+        if ended {
+            break;
+        }
+    }
+    assert!(
+        input.join("shared.csv").exists(),
+        "the data source was taken away"
+    );
+    wait_for("a job for b.pdf that ended", || {
+        site.jobs("a").iter().any(|e| {
+            e.inputs.first().is_some_and(|i| i.name == "b.pdf")
+                && matches!(e.state, JobState::Done | JobState::Error)
+        })
+    });
+    let b_job = site
+        .jobs("a")
+        .into_iter()
+        .find(|e| e.inputs.first().is_some_and(|i| i.name == "b.pdf"))
+        .expect("job of b.pdf");
+    let code = b_job.error.map(|e| e.code);
+    assert_ne!(code.as_deref(), Some("E_HF_DATA_MISSING"));
+    handle.stop();
+}
+
 /// Spec 14.5: sidecar before file name before hotfolder.
 #[test]
 fn the_sidecar_wins_over_the_file_name_and_the_hotfolder() {

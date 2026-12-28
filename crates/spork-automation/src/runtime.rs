@@ -717,10 +717,8 @@ impl Runtime {
             let Some(pending) = folder.pending.get_mut(&path) else {
                 continue;
             };
-            if pending.batched {
-                continue;
-            }
-            // The sidecar and the data source have to be complete as well.
+            // The sidecar and the data source have to be complete as well, also while the
+            // input waits in a batch.
             let mut complete = true;
             let mut unstable = false;
             if folder.config.sidecar {
@@ -750,7 +748,12 @@ impl Runtime {
             }
             if unstable {
                 failed.push((path, codes::UNSTABLE));
-            } else if complete {
+            } else if !complete {
+                if pending.batched {
+                    pending.batched = false;
+                    folder.batcher.remove(&path);
+                }
+            } else if !pending.batched {
                 if matches!(folder.config.mode, Mode::PerFile) {
                     ready.push(vec![path]);
                 } else {
@@ -1117,11 +1120,23 @@ impl Runtime {
         // M12c: run `post_actions` here.
     }
 
-    /// The sidecar and data sources of a job that no other job needs.
+    /// The sidecar and data sources of a job that no other job and no pending candidate needs.
     fn own_extras(&self, job: &Job) -> Vec<PathBuf> {
+        let mut needed: BTreeSet<PathBuf> = BTreeSet::new();
+        if let Some(folder) = self.folders.get(&job.hotfolder) {
+            for path in folder.pending.keys() {
+                needed.insert(sidecar_path(path));
+                if let Some(source) = scan::data_source_name(&file_name(path), &folder.config) {
+                    needed.insert(folder.input_dir.join(source));
+                }
+            }
+        }
         job.extras
             .iter()
-            .filter(|path| !self.jobs.values().any(|other| other.extras.contains(path)))
+            .filter(|path| {
+                !needed.contains(*path)
+                    && !self.jobs.values().any(|other| other.extras.contains(path))
+            })
             .cloned()
             .collect()
     }
