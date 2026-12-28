@@ -108,17 +108,31 @@ fn tokens(pattern: &str) -> Result<Vec<Token>, Finding> {
             }
             '}' => return Err(error("syntax", "}")),
             '{' => {
+                // Quotes and escapes as `spork_expr::Template` reads them.
                 let mut content = String::new();
-                let mut quoted = false;
+                let mut quote: Option<char> = None;
+                let mut escaped = false;
                 loop {
-                    match chars.next() {
-                        None => return Err(error("syntax", &content)),
-                        Some('}') if !quoted => break,
-                        Some(c) => {
-                            quoted ^= c == '\'';
-                            content.push(c);
+                    let Some(c) = chars.next() else {
+                        return Err(error("syntax", &content));
+                    };
+                    match quote {
+                        Some(q) => {
+                            if escaped {
+                                escaped = false;
+                            } else if c == '\\' {
+                                escaped = true;
+                            } else if c == q {
+                                quote = None;
+                            }
                         }
+                        None => match c {
+                            '\'' | '"' => quote = Some(c),
+                            '}' => break,
+                            _ => {}
+                        },
                     }
+                    content.push(c);
                 }
                 out.push(Token::Placeholder(content));
             }

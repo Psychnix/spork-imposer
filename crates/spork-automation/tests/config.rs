@@ -584,14 +584,19 @@ fn long_and_reserved_names() {
         );
         assert!(expand_pattern(bad, &vars()).is_err(), "{bad}");
     }
-    assert!(
-        check_pattern(
-            "{name}{if side}-{side}{end}_{date}.pdf",
-            PatternKind::FileName,
-            None
-        )
-        .is_ok()
-    );
+    for fine in [
+        "{name}{if side}-{side}{end}_{date}.pdf",
+        // Quotes and escapes inside a placeholder, as the template language reads them.
+        "{if side == \"O'Reilly\"}a{else}b{end}.pdf",
+        "{if side == 'x}y'}a{end}.pdf",
+        "{if side == 'it\\'s'}a{end}.pdf",
+    ] {
+        assert!(
+            check_pattern(fine, PatternKind::FileName, None).is_ok(),
+            "{fine}"
+        );
+        assert!(expand_pattern(fine, &vars()).is_ok(), "{fine}");
+    }
     assert_eq!(sanitize_file_name(&"b".repeat(300)).chars().count(), 200);
     assert!(sanitize_file_name(&long).len() <= 255);
     assert_eq!(sanitize_file_name("con.pdf"), "_con.pdf");
