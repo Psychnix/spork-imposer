@@ -84,6 +84,27 @@ pub fn paths(
     default_dir: &Path,
     conflict: Conflict,
 ) -> Result<Vec<PathBuf>, Failure> {
+    let chosen = planned_paths(names, out, default_dir, conflict)?;
+    for path in &chosen {
+        let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) else {
+            continue;
+        };
+        std::fs::create_dir_all(dir)
+            .map_err(|e| Failure::io(format!("cannot create folder {}: {e}", dir.display())))?;
+    }
+    Ok(chosen)
+}
+
+/// The paths [`paths`] would give, without creating a folder or touching a file (`--dry-run`).
+///
+/// # Errors
+/// Exit code 3: a file that exists with `Fail`.
+pub fn planned_paths(
+    names: &[String],
+    out: Option<&Path>,
+    default_dir: &Path,
+    conflict: Conflict,
+) -> Result<Vec<PathBuf>, Failure> {
     let as_file = match out {
         Some(path) if names.len() == 1 => {
             let folder = path.is_dir()
@@ -95,21 +116,10 @@ pub fn paths(
         }
         _ => None,
     };
-    let create = |dir: &Path| {
-        if dir.as_os_str().is_empty() {
-            return Ok(());
-        }
-        std::fs::create_dir_all(dir)
-            .map_err(|e| Failure::io(format!("cannot create folder {}: {e}", dir.display())))
-    };
     let mut chosen: Vec<PathBuf> = match as_file {
-        Some(file) => {
-            create(file.parent().unwrap_or(Path::new("")))?;
-            vec![file]
-        }
+        Some(file) => vec![file],
         None => {
             let dir = out.unwrap_or(default_dir);
-            create(dir)?;
             names.iter().map(|n| dir.join(n)).collect()
         }
     };
@@ -245,26 +255,17 @@ fn restrict(files: Vec<PlannedFile>, only: usize) -> Vec<PlannedFile> {
         .collect()
 }
 
-/// Composes the PDFs.
-///
-/// `imposed` is the whole imposition for ordinary jobs and `None` for variable data, whose
-/// sheets are made one at a time while the files are written. With `only_sheet` (from 0, in
-/// job order: the layouts one after the other, whatever `sheet_order` does to the files) only
-/// the pages of that sheet are written, as the preview of a sheet, in one file with the front
-/// first whatever the split of the job; it needs `imposed`.
+/// The planned files of a run, and for the preview of one sheet the imposition of just that
+/// sheet (see [`write_pdfs`]).
 ///
 /// # Errors
-/// Exit code 3 when a file cannot be written, 2 for a source that needs a password, 4 for the
-/// rest.
-pub fn write_pdfs(
-    ctx: &Ctx,
+/// Exit code 2 for a sheet that does not exist, or a single sheet with variable data.
+fn output_files(
     prepared: &Prepared,
     planned: &Planned,
     imposed: Option<&ImposedJob>,
-    out: Option<&Path>,
-    conflict: Conflict,
     only_sheet: Option<usize>,
-) -> Result<Written, Failure> {
+) -> Result<(Vec<PlannedFile>, Option<ImposedJob>), Failure> {
     let mut files = if only_sheet.is_some() {
         plan_sheet_files(prepared, planned)
     } else {
@@ -290,6 +291,52 @@ pub fn write_pdfs(
         }
         (None, _) => None,
     };
+    Ok((files, single))
+}
+
+/// The PDFs [`write_pdfs`] would write, with their paths; nothing is created (`--dry-run`).
+///
+/// # Errors
+/// Those of [`write_pdfs`] that do not come from composing.
+pub fn planned_pdfs(
+    ctx: &Ctx,
+    prepared: &Prepared,
+    planned: &Planned,
+    imposed: Option<&ImposedJob>,
+    out: Option<&Path>,
+    conflict: Conflict,
+    only_sheet: Option<usize>,
+) -> Result<Vec<(PathBuf, PlannedFile)>, Failure> {
+    let (files, _) = output_files(prepared, planned, imposed, only_sheet)?;
+    if files.is_empty() {
+        return Ok(Vec::new());
+    }
+    let names = names(ctx, prepared, &files);
+    let paths = planned_paths(&names, out, &prepared.default_dir, conflict)?;
+    Ok(paths.into_iter().zip(files).collect())
+}
+
+/// Composes the PDFs.
+///
+/// `imposed` is the whole imposition for ordinary jobs and `None` for variable data, whose
+/// sheets are made one at a time while the files are written. With `only_sheet` (from 0, in
+/// job order: the layouts one after the other, whatever `sheet_order` does to the files) only
+/// the pages of that sheet are written, as the preview of a sheet, in one file with the front
+/// first whatever the split of the job; it needs `imposed`.
+///
+/// # Errors
+/// Exit code 3 when a file cannot be written, 2 for a source that needs a password, 4 for the
+/// rest.
+pub fn write_pdfs(
+    ctx: &Ctx,
+    prepared: &Prepared,
+    planned: &Planned,
+    imposed: Option<&ImposedJob>,
+    out: Option<&Path>,
+    conflict: Conflict,
+    only_sheet: Option<usize>,
+) -> Result<Written, Failure> {
+    let (files, single) = output_files(prepared, planned, imposed, only_sheet)?;
     let imposed = single.as_ref().or(imposed);
     if files.is_empty() {
         return Ok(Written::default());

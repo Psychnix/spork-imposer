@@ -92,6 +92,12 @@ impl Failure {
         }
     }
 
+    /// Exit code 1: a check without findings that fails the run.
+    #[must_use]
+    pub fn unmet(message: impl Into<String>) -> Self {
+        Self::new(EXIT_CHECK, message)
+    }
+
     /// Exit code 2: wrong arguments or input.
     #[must_use]
     pub fn input(message: impl Into<String>) -> Self {
@@ -135,8 +141,8 @@ pub struct FileReport {
     pub kind: &'static str,
     /// Pages of a PDF.
     pub pages: Option<u64>,
-    /// SHA-256 of the content, lowercase hex.
-    pub sha256: String,
+    /// SHA-256 of the content, lowercase hex; `None` for a file that is only planned.
+    pub sha256: Option<String>,
 }
 
 impl FileReport {
@@ -153,8 +159,19 @@ impl FileReport {
             path: path.display().to_string(),
             kind,
             pages,
-            sha256,
+            sha256: Some(sha256),
         })
+    }
+
+    /// Describes a file that `--dry-run` plans but does not write.
+    #[must_use]
+    pub fn planned(path: &Path, kind: &'static str, pages: Option<u64>) -> Self {
+        Self {
+            path: path.display().to_string(),
+            kind,
+            pages,
+            sha256: None,
+        }
     }
 
     fn json(&self) -> Value {
@@ -164,7 +181,9 @@ impl FileReport {
         if let Some(pages) = self.pages {
             file.insert("pages".into(), json!(pages));
         }
-        file.insert("sha256".into(), json!(self.sha256));
+        if let Some(sha256) = &self.sha256 {
+            file.insert("sha256".into(), json!(sha256));
+        }
         Value::Object(file)
     }
 }

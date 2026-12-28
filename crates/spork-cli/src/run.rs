@@ -10,10 +10,11 @@ use std::sync::Arc;
 
 use spork_data::DataSet;
 use spork_engine::{ImposePlan, Input, MonoMeasure, Records};
+use spork_expr::PageRange;
 use spork_geom::{Length, Size};
 use spork_library::{InputFile, Library, TemplateError, instantiate, set_pointer};
 use spork_model::analysis::{CheckOptions, SourceAnalysis, SourceMeta};
-use spork_model::job::{SourceKind, SourceStatus};
+use spork_model::job::{PageKind, SourceKind, SourceStatus};
 use spork_model::{
     Asset, AssetId, AssetKind, AssetRef, DataFormat, DataSource, Issue, IssueCode, IssueLoc, Job,
     JobTemplate, SeededIdGen, SourceDoc, SourceId, load_job, load_template,
@@ -21,6 +22,7 @@ use spork_model::{
 use spork_pdf::analyze::{AnalyzeError, analyze_with};
 use spork_pdf::image::ImageOptions;
 
+use crate::auto_layout;
 use crate::common::{Ctx, Failure, read_text};
 
 /// What names the job: a job file or a template, the input files and the changes.
@@ -40,6 +42,10 @@ pub struct Inputs<'a> {
     pub data: Option<&'a Path>,
     /// `--password-file`.
     pub password_file: Option<&'a Path>,
+    /// `--pages <file>=<range>`; only with a template.
+    pub pages: &'a [String],
+    /// Plan the layouts of a template with `auto_layout` (spec `hotfolder` 6.2).
+    pub auto_layout: bool,
 }
 
 /// A source with its analysis.
@@ -128,7 +134,7 @@ pub fn plan(ctx: &Ctx, prepared: &Prepared) -> Planned {
 /// # Errors
 /// Exit code 2 for input that cannot be used, with `E_SOURCE_ENCRYPTED` for encrypted sources
 /// without password.
-pub fn prepare(_ctx: &Ctx, library: &Library, inputs: &Inputs<'_>) -> Result<Prepared, Failure> {
+pub fn prepare(ctx: &Ctx, library: &Library, inputs: &Inputs<'_>) -> Result<Prepared, Failure> {
     let passwords_by_name = match inputs.password_file {
         Some(path) => read_passwords(path)?,
         None => BTreeMap::new(),
@@ -136,26 +142,63 @@ pub fn prepare(_ctx: &Ctx, library: &Library, inputs: &Inputs<'_>) -> Result<Pre
     let mut issues = Vec::new();
     let mut analyses = BTreeMap::new();
     let mut passwords = BTreeMap::new();
+    let mut plan_layouts = false;
+    if inputs.template.is_none() && !inputs.pages.is_empty() {
+        return Err(Failure::input(ctx.i18n.message(
+            ctx.lang,
+            "cli-pages-needs-template",
+            &[],
+        )));
+    }
 
     let (mut job, job_file, default_dir) = if let Some(reference) = inputs.template {
         let mut template = resolve_template(library, reference)?;
         if let Some(profile) = inputs.profile {
             apply_profile(&mut template.job, library, profile)?;
         }
+        plan_layouts = inputs.auto_layout && template.auto_layout;
+        let selections = PageSelections::new(ctx, inputs)?;
+        let mut selected: Vec<Option<Vec<u32>>> = Vec::new();
         let mut files = Vec::new();
         let mut seed = String::new();
         let mut found: Vec<(PathBuf, SourceAnalysis, Option<String>)> = Vec::new();
-        for path in inputs.files {
+        for (index, path) in inputs.files.iter().enumerate() {
             let password = password_for(&passwords_by_name, path);
             let analysis = analyse(path, password.as_deref(), None, None)?;
             seed.push_str(&analysis.sha256);
-            files.push(input_file(path, &analysis)?);
+            let mut file = input_file(path, &analysis)?;
+            let pages = selections.resolve(ctx, index, path, file.pages.len())?;
+            if let Some(pages) = &pages {
+                file.pages = pages.iter().map(|&p| file.pages[p as usize]).collect();
+            }
+            selected.push(pages);
+            files.push(file);
             found.push((path.clone(), analysis, password));
         }
         let values = template_values(inputs.set)?;
         let mut ids = SeededIdGen::new(template.id.as_str(), seed.as_bytes());
-        let job = instantiate(&template, &values, &files, &mut ids, library)
+        let mut job = instantiate(&template, &values, &files, &mut ids, library)
             .map_err(|e| template_failure(&e))?;
+        // The template counted the selected pages; point them back at the pages of the file.
+        let chosen: Vec<(SourceId, Vec<u32>, usize)> = job
+            .sources
+            .iter()
+            .zip(selected)
+            .zip(&found)
+            .filter_map(|((s, pages), (_, a, _))| Some((s.id, pages?, a.meta.pages.len())))
+            .collect();
+        for (id, pages, count) in chosen {
+            for page in &mut job.pages {
+                if let PageKind::Content { source, page_index } = &mut page.kind
+                    && *source == id
+                {
+                    *page_index = pages[*page_index as usize];
+                }
+            }
+            edit_source(&mut job, id, |s| {
+                s.page_count = u32::try_from(count).unwrap_or(u32::MAX);
+            });
+        }
         // Bind each analysis to the source the template made for it, in input order.
         for (source, (path, analysis, password)) in job.sources.iter().zip(found) {
             if let Some(password) = password {
@@ -233,6 +276,13 @@ pub fn prepare(_ctx: &Ctx, library: &Library, inputs: &Inputs<'_>) -> Result<Pre
         }
     }
     let records = open_data(&job, &default_dir, inputs.job)?;
+    if plan_layouts {
+        let metas = analyses
+            .iter()
+            .map(|(id, a): (&SourceId, &Analysed)| (*id, a.analysis.meta.clone()))
+            .collect();
+        auto_layout::plan_layouts(ctx, library, &mut job, &metas)?;
+    }
 
     for (id, analysed) in &analyses {
         issues.extend(analysed.analysis.issues(*id, &CheckOptions::default()));
@@ -247,6 +297,82 @@ pub fn prepare(_ctx: &Ctx, library: &Library, inputs: &Inputs<'_>) -> Result<Pre
         issues,
         records,
     })
+}
+
+/// The `--pages` arguments, bound to the input files.
+struct PageSelections<'a> {
+    /// Range by the index of the input file.
+    by_input: BTreeMap<usize, (&'a str, PageRange)>,
+}
+
+impl<'a> PageSelections<'a> {
+    /// Reads `<file>=<range>` items; a file is named like in the input list or by its file
+    /// name.
+    fn new(ctx: &Ctx, inputs: &Inputs<'a>) -> Result<Self, Failure> {
+        let fail =
+            |id: &str, args: &[(&str, &str)]| Failure::input(ctx.i18n.message(ctx.lang, id, args));
+        let mut by_input = BTreeMap::new();
+        for item in inputs.pages {
+            let Some((file, range)) = item.rsplit_once('=') else {
+                return Err(fail("cli-pages-form", &[("value", item)]));
+            };
+            let mut matches: Vec<usize> = (0..inputs.files.len())
+                .filter(|&i| inputs.files[i].display().to_string() == file)
+                .collect();
+            if matches.is_empty() {
+                matches = (0..inputs.files.len())
+                    .filter(|&i| inputs.files[i].file_name().is_some_and(|n| n == file))
+                    .collect();
+            }
+            if matches.is_empty() {
+                return Err(fail("cli-pages-unknown-file", &[("file", file)]));
+            }
+            let parsed = PageRange::parse(range).map_err(|e| {
+                let error = ctx.i18n.expr_error(ctx.lang, &e);
+                fail("cli-pages-range", &[("value", item), ("error", &error)])
+            })?;
+            for index in matches {
+                if by_input
+                    .insert(index, (item.as_str(), parsed.clone()))
+                    .is_some()
+                {
+                    return Err(fail("cli-pages-twice", &[("file", file)]));
+                }
+            }
+        }
+        Ok(Self { by_input })
+    }
+
+    /// The selected page indices (from 0, in the order written) of input `index` with
+    /// `count` pages; `None` without a selection.
+    fn resolve(
+        &self,
+        ctx: &Ctx,
+        index: usize,
+        path: &Path,
+        count: usize,
+    ) -> Result<Option<Vec<u32>>, Failure> {
+        let Some((item, range)) = self.by_input.get(&index) else {
+            return Ok(None);
+        };
+        let count = u32::try_from(count).unwrap_or(u32::MAX);
+        let pages = range.resolve(count).map_err(|e| {
+            let error = ctx.i18n.expr_error(ctx.lang, &e);
+            Failure::input(ctx.i18n.message(
+                ctx.lang,
+                "cli-pages-range",
+                &[("value", item), ("error", &error)],
+            ))
+        })?;
+        if pages.is_empty() {
+            return Err(Failure::input(ctx.i18n.message(
+                ctx.lang,
+                "cli-pages-empty",
+                &[("file", &path.display().to_string()), ("value", item)],
+            )));
+        }
+        Ok(Some(pages.into_iter().map(|p| p - 1).collect()))
+    }
 }
 
 fn parent_of(path: &Path) -> PathBuf {

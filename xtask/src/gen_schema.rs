@@ -23,6 +23,8 @@ pub fn run(args: &Args) -> ExitCode {
         .map(|k| (k.file_name(), k.text()))
         .collect();
     files.push(("session.schema.json", spork_session::session_schema()));
+    files.push(("hotfolders.schema.json", spork_automation::config_schema()));
+    files.push(("sidecar.schema.json", spork_automation::sidecar_schema()));
     let dir = crate::workspace_root().join("schema");
     let mut stale = Vec::new();
     for (name, text) in &files {

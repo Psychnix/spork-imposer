@@ -1,0 +1,11 @@
+{
+  "exit_code": 1,
+  "stdout": {
+    "command": "impose",
+    "error": "Für den Teil „Seiten“ findet die automatische Planung keinen gültigen Vorschlag.",
+    "exit_code": 1,
+    "files": [],
+    "issues": [],
+    "ok": false
+  }
+}

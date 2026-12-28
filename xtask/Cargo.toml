@@ -13,6 +13,7 @@ clap.workspace = true
 serde_json.workspace = true
 spork-model.workspace = true
 spork-i18n.workspace = true
+spork-automation = { path = "../crates/spork-automation" }
 spork-session = { path = "../crates/spork-session" }
 pdf-writer.workspace = true
 qrcodegen = "1.8.0"

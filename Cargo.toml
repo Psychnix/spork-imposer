@@ -72,6 +72,10 @@ csv = "1.4"
 encoding_rs = "0.8"
 calamine = { version = "0.40", default-features = false }
 tempfile = "3"
+# Hotfolder configuration and file selection (spork-automation).
+toml = "1.2"
+regex = "1.13"
+globset = "0.4"
 # Disk cache of the tile service (app); libzstd is built with cc like the other C libraries (ADR-0018).
 zstd = { version = "0.14", default-features = false }
 # QR decoding for the test oracle (plan 9.1); tests only.

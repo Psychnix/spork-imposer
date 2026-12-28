@@ -6,14 +6,15 @@ use std::path::{Path, PathBuf};
 
 use clap::{Args, ValueEnum};
 use spork_model::output::FileConflict;
+use spork_model::{ImposedJob, Issue};
 
-use crate::common::{Ctx, Failure, Outcome, count_line, dedup_issues, has_errors};
+use crate::common::{Ctx, Failure, FileReport, Outcome, count_line, dedup_issues, has_errors};
 use crate::exports::{
-    ExportFlags, ExportRun, ExportSelection, job_exports_enabled, write_job_exports,
-    write_registration_test, write_selected_exports,
+    ExportFlags, ExportRun, ExportSelection, job_exports_enabled, planned_job_exports,
+    write_job_exports, write_registration_test, write_selected_exports,
 };
 use crate::run::{Inputs, Planned, Prepared, plan, prepare};
-use crate::write::{Conflict, Written, streams, write_pdfs};
+use crate::write::{Conflict, Written, planned_pdfs, streams, write_pdfs};
 
 /// How an output file that exists is treated.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
@@ -71,6 +72,13 @@ pub struct ImposeArgs {
     /// exports of the job, for a preview. Not with variable data.
     #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..))]
     pub sheet: Option<u32>,
+    /// Use only these pages of an input file, e.g. `book.pdf=1-8, 13`; may be repeated. The
+    /// file is named as given or by its name. Only with --template.
+    #[arg(long = "pages", value_name = "FILE=RANGE")]
+    pub pages: Vec<String>,
+    /// Check the job and name the output files without writing anything.
+    #[arg(long = "dry-run")]
+    pub dry_run: bool,
 }
 
 /// Arguments of `spork export-data`.
@@ -132,6 +140,8 @@ pub fn run(ctx: &Ctx, args: &ImposeArgs) -> Result<Outcome, Failure> {
             profile: args.profile.as_deref(),
             data: args.data.as_deref(),
             password_file: args.password_file.as_deref(),
+            pages: &args.pages,
+            auto_layout: true,
         },
     )?;
     if let Some(mode) = args.on_conflict {
@@ -175,6 +185,11 @@ pub fn run(ctx: &Ctx, args: &ImposeArgs) -> Result<Outcome, Failure> {
             Some(n)
         }
     };
+    if args.dry_run {
+        return dry_run(
+            ctx, args, &prepared, &planned, imposed, issues, conflict, only_sheet,
+        );
+    }
     let written = write_pdfs(
         ctx,
         &prepared,
@@ -216,6 +231,62 @@ pub fn run(ctx: &Ctx, args: &ImposeArgs) -> Result<Outcome, Failure> {
         outcome.issues = dedup_issues(outcome.issues.into_iter().chain(exported.issues));
     }
     describe(&mut outcome, &written);
+    Ok(outcome)
+}
+
+/// `--dry-run`: the files the run would write, in the same shape, without hashes.
+#[allow(clippy::too_many_arguments)] // the state of `run` after step 6
+fn dry_run(
+    ctx: &Ctx,
+    args: &ImposeArgs,
+    prepared: &Prepared,
+    planned: &Planned,
+    imposed: Option<ImposedJob>,
+    issues: Vec<Issue>,
+    conflict: Conflict,
+    only_sheet: Option<usize>,
+) -> Result<Outcome, Failure> {
+    let pdfs = planned_pdfs(
+        ctx,
+        prepared,
+        planned,
+        imposed.as_ref(),
+        args.output.as_deref(),
+        conflict,
+        only_sheet,
+    )?;
+    let mut outcome = Outcome {
+        stats: Some(planned.plan.stats()),
+        issues,
+        ..Outcome::default()
+    };
+    outcome.files = pdfs
+        .iter()
+        .map(|(path, file)| FileReport::planned(path, "pdf", Some(file.pages.len() as u64)))
+        .collect();
+    if only_sheet.is_none() && job_exports_enabled(&prepared.job) {
+        let imposed = imposed.unwrap_or_else(|| planned.plan.impose());
+        let out_dir = pdfs
+            .first()
+            .and_then(|(path, _)| path.parent())
+            .map_or_else(|| prepared.default_dir.clone(), Path::to_path_buf);
+        let sources = prepared.metas();
+        let exports = planned_job_exports(
+            &ExportRun {
+                ctx,
+                prepared,
+                job: &prepared.job,
+                imposed: &imposed,
+                library: &prepared.job.overrides,
+                pdfs: &[],
+                sources: &sources,
+            },
+            pdfs.first().map(|(_, file)| file.key),
+            &out_dir,
+        )?;
+        outcome.files.extend(exports);
+    }
+    outcome.text = outcome.files.iter().map(|f| f.path.clone()).collect();
     Ok(outcome)
 }
 

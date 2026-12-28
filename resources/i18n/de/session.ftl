@@ -147,3 +147,13 @@ task-step-pack = Paket schreiben
 history-duplicate-pages = Seiten dupliziert
 history-reverse-pages = Seitenreihenfolge umgekehrt
 history-assign-part = Seiten einem Teil zugewiesen
+
+## Kommandozeile (spork)
+
+cli-auto-layout-none = Für den Teil „{ $part }“ findet die automatische Planung keinen gültigen Vorschlag.
+cli-pages-needs-template = --pages gibt es nur zusammen mit --template.
+cli-pages-form = --pages { $value }: erwartet wird <Datei>=<Seitenbereich>.
+cli-pages-unknown-file = --pages: „{ $file }“ ist keine der Eingabedateien.
+cli-pages-range = --pages { $value }: { $error }
+cli-pages-twice = --pages nennt „{ $file }“ mehr als einmal.
+cli-pages-empty = --pages { $value }: der Bereich wählt keine Seite von „{ $file }“.

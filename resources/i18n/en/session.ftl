@@ -147,3 +147,13 @@ task-step-pack = Writing the package
 history-duplicate-pages = Duplicated pages
 history-reverse-pages = Reversed page order
 history-assign-part = Assigned pages to a part
+
+## Command line (spork)
+
+cli-auto-layout-none = The automatic planning finds no valid suggestion for part “{ $part }”.
+cli-pages-needs-template = --pages only goes together with --template.
+cli-pages-form = --pages { $value }: expected <file>=<page range>.
+cli-pages-unknown-file = --pages: “{ $file }” is none of the input files.
+cli-pages-range = --pages { $value }: { $error }
+cli-pages-twice = --pages names “{ $file }” more than once.
+cli-pages-empty = --pages { $value }: the range selects no page of “{ $file }”.

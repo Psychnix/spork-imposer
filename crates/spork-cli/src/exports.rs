@@ -34,7 +34,7 @@ use spork_model::{ImposedJob, Issue, Job, LayoutId, LibrarySnapshots, SourceId};
 
 use crate::common::{Ctx, Failure, FileReport};
 use crate::run::Prepared;
-use crate::write::{Conflict, WrittenPdf, compose_failure, compose_sources, paths};
+use crate::write::{Conflict, WrittenPdf, compose_failure, compose_sources, paths, planned_paths};
 
 /// What an export function needs of the run.
 #[derive(Debug)]
@@ -76,17 +76,50 @@ pub fn job_exports_enabled(job: &Job) -> bool {
 /// # Errors
 /// See the module documentation.
 pub fn write_job_exports(run: &ExportRun<'_>, out_dir: &Path) -> Result<Exported, Failure> {
+    let key = run.pdfs.first().map(|pdf| pdf.planned.key);
+    write_items(run, job_items(run, key), None, out_dir)
+}
+
+/// The files [`write_job_exports`] would write, with their kind; nothing is created
+/// (`--dry-run`). `first` is the key of the first planned PDF.
+///
+/// # Errors
+/// Exit code 3 for a file that exists with `on_conflict` set to fail.
+pub fn planned_job_exports(
+    run: &ExportRun<'_>,
+    first: Option<FileKey>,
+    out_dir: &Path,
+) -> Result<Vec<FileReport>, Failure> {
+    let mut items = job_items(run, first);
+    // As in `write_items`: a job without sheets gives no DXF file.
+    items.retain(|i| !matches!(i.content, Content::Dxf) || !run.imposed.sheets.is_empty());
+    let names: Vec<String> = items.iter().map(|i| i.name.clone()).collect();
+    if names.is_empty() {
+        return Ok(Vec::new());
+    }
+    let targets = planned_paths(
+        &names,
+        None,
+        out_dir,
+        Conflict::of(run.job.output.on_conflict),
+    )?;
+    Ok(items
+        .iter()
+        .zip(targets)
+        .map(|(item, path)| FileReport::planned(&path, item.content.kind(), None))
+        .collect())
+}
+
+/// The exports `job.exports` switches on, named after the first PDF (`first`).
+fn job_items(run: &ExportRun<'_>, first: Option<FileKey>) -> Vec<Item> {
     let exports = &run.job.exports;
-    let key = run.pdfs.first().map_or(
-        FileKey {
-            index: 0,
-            layout: None,
-            sheet: None,
-            side: None,
-            content: FileContent::All,
-        },
-        |pdf| pdf.planned.key,
-    );
+    let key = first.unwrap_or(FileKey {
+        index: 0,
+        layout: None,
+        sheet: None,
+        side: None,
+        content: FileContent::All,
+    });
     let name = |template| file_name(template, &key, run.job, &run.ctx.context);
     let mut items = Vec::new();
     if let Some(jdf) = &exports.jdf {
@@ -116,7 +149,7 @@ pub fn write_job_exports(run: &ExportRun<'_>, out_dir: &Path) -> Result<Exported
         };
         items.push(Item::new(file, content));
     }
-    write_items(run, items, None, out_dir)
+    items
 }
 
 /// The exports of `spork export-data`.
@@ -469,6 +502,22 @@ enum Content {
     Scheme,
     /// Folding dummy on pages of this size.
     Dummy(Size),
+}
+
+impl Content {
+    /// The `kind` of the report entry `write_items` gives for this content.
+    fn kind(&self) -> &'static str {
+        match self {
+            Self::Jdf(JdfVersion::Jdf17) => "jdf",
+            Self::Jdf(_) => "xjdf",
+            Self::Package(_) => "zip",
+            Self::Bytes(_, _, kind) => kind,
+            Self::Csv => "csv",
+            Self::Dxf => "dxf",
+            Self::ReportHtml => "html",
+            Self::CutPlan | Self::Report | Self::Reader | Self::Scheme | Self::Dummy(_) => "pdf",
+        }
+    }
 }
 
 /// One file to write.

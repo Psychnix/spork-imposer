@@ -23,6 +23,7 @@ use spork_model::{
     SourceId, to_file_string,
 };
 
+use crate::auto_layout::add_library_presets;
 use crate::common::{Ctx, Failure, Outcome};
 use crate::run::{input_file, password_for, read_passwords};
 
@@ -214,18 +215,7 @@ pub fn run(ctx: &Ctx, args: &SuggestArgs) -> Result<Outcome, Failure> {
     job.products.push_back(product);
 
     // The planning reads every preset of the library through the job's snapshots.
-    for kind in [
-        AssetKind::Press,
-        AssetKind::Paper,
-        AssetKind::SheetFormat,
-        AssetKind::FoldScheme,
-        AssetKind::MarkDef,
-        AssetKind::MarkSet,
-    ] {
-        for entry in library.list(kind) {
-            job.overrides.insert(entry.doc.clone());
-        }
-    }
+    add_library_presets(&mut job.overrides, &library);
     if let Ok(id) = AssetId::new("markset.standard")
         && job
             .overrides

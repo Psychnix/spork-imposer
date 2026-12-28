@@ -16,6 +16,7 @@ path = "src/main.rs"
 clap.workspace = true
 png.workspace = true
 serde_json.workspace = true
+spork-automation = { path = "../spork-automation" }
 spork-data = { path = "../spork-data" }
 spork-engine = { path = "../spork-engine" }
 spork-exports = { path = "../spork-exports" }

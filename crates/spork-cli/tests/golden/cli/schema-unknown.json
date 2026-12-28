@@ -1,0 +1,11 @@
+{
+  "exit_code": 2,
+  "stdout": {
+    "command": "schema",
+    "error": "unknown schema `nothing`; use job, template, asset, session, hotfolders or sidecar",
+    "exit_code": 2,
+    "files": [],
+    "issues": [],
+    "ok": false
+  }
+}
