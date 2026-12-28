@@ -289,6 +289,14 @@ fn template_and_parameters() {
     let fine = "params = { sheet = \"SRA4\", bleed = \"0.125in\", qty = \"5\", ratio = \"1.5\", \
                 marks = \"ja\", product = \"x\" }";
     assert_eq!(check(fine), []);
+    // Every spelling the templates take for yes and no.
+    for yes_no in ["yes", "No", "on", "OFF", "true", "nein", "1"] {
+        assert_eq!(
+            check(&format!("params = {{ marks = \"{yes_no}\" }}")),
+            [],
+            "{yes_no}"
+        );
+    }
 }
 
 #[test]

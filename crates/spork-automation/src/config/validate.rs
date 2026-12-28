@@ -191,9 +191,12 @@ fn value_fits(kind: &TemplateParamKind, value: &str) -> bool {
         TemplateParamKind::Integer => value.trim().parse::<i64>().is_ok(),
         TemplateParamKind::Length => Length::parse(value).is_ok(),
         TemplateParamKind::Choice { values } => values.iter().any(|v| v == value.trim()),
-        TemplateParamKind::Bool => ["true", "false", "ja", "nein", "1", "0"]
-            .iter()
-            .any(|v| value.trim().eq_ignore_ascii_case(v)),
+        // The spellings `spork_library::instantiate` takes for a yes/no parameter.
+        TemplateParamKind::Bool => [
+            "true", "false", "ja", "nein", "1", "0", "yes", "no", "on", "off",
+        ]
+        .iter()
+        .any(|v| value.trim().eq_ignore_ascii_case(v)),
     }
 }
 
