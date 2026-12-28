@@ -198,7 +198,7 @@
   - [x] M11e1 (2026-12-26) Bibliothek und Cache: Abschnitt Bibliothek mit Team-Ordnern, A4 (`reload_library`, `library_status`), Konflikt beim Speichern (12), Abschnitt Speicher, Frist und L4 (10). Tests Nr. 14, 15.
   - [x] M11e2 (2026-12-26) Einstellungen sichern und Diagnose: Sichern und Wiederherstellen `*.spork-settings` (11), Diagnosepaket und Fehler melden (9). Tests Nr. 13, 16.
   - [x] M11f1 Betriebssystem-Integration: Programmargumente, Dateizuordnung, Einzelinstanz (13). Test Nr. 17. (2026-12-27)
-  - [ ] M11f2a Fehleranzeige mit Details und `confirmations.json` (14, 14.1). Test Nr. 19.
+  - [x] M11f2a Fehleranzeige mit Details und `confirmations.json` (14, 14.1). Test Nr. 19. (2026-12-28)
   - [ ] M11f2b Zweites Fenster wiederherstellen, Lineal-Ursprung in Messen und Positionsfeldern (15, 15.1), Abnahme M11. Test Nr. 1.
 - **Abnahme:** Crash-Recovery-Test, Relink-Szenarien, Erst-Start-Test.
 
