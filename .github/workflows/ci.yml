@@ -160,10 +160,11 @@ jobs:
             **/tests/snapshots/*.diff.png
             **/tests/snapshots/*.new.png
           if-no-files-found: ignore
-      - name: Measurements (worker start-up, thumbnails of book-1024)
+      - name: Measurements (worker start-up, thumbnails of book-1024, hotfolder throughput)
         if: needs.changes.outputs.code == 'true'
         env:
           SPORK_REQUIRE_PDFIUM: "1"
+          SPORK_REQUIRE_FIXTURES: "1"
         run: |
           cargo nextest run --locked -p spork-cli -p spork-render-worker \
             --run-ignored only -E 'test(/^measure_/)' --no-capture 2>&1 | tee measure.log
@@ -171,6 +172,7 @@ jobs:
             echo "### Messwerte ${{ matrix.os }}"
             echo '```'
             grep -A4 -E '^(render worker|PDF worker)' measure.log || true
+            grep -E '^hotfolder,' measure.log || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Engine budgets (impose of book-1024, recompute of one layout)

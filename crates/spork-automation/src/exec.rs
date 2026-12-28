@@ -183,12 +183,7 @@ pub fn command(
     }
     command.args(extra_args);
     command.current_dir(out_dir(staging));
-    command.env_clear();
-    for name in INHERITED {
-        if let Some(value) = std::env::var_os(name) {
-            command.env(name, value);
-        }
-    }
+    inherit_env(&mut command);
     command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -196,8 +191,21 @@ pub fn command(
     command
 }
 
+/// Clears the environment of `command` and passes on only the variables of spec 5.3.2.
+pub(crate) fn inherit_env(command: &mut Command) {
+    command.env_clear();
+    for name in INHERITED {
+        if let Some(value) = std::env::var_os(name) {
+            command.env(name, value);
+        }
+    }
+}
+
 /// Reads a pipe to its end so that the child never blocks; keeps at most `limit` bytes.
-fn drain(pipe: Option<impl Read + Send + 'static>, limit: usize) -> thread::JoinHandle<Vec<u8>> {
+pub(crate) fn drain(
+    pipe: Option<impl Read + Send + 'static>,
+    limit: usize,
+) -> thread::JoinHandle<Vec<u8>> {
     thread::spawn(move || {
         let mut kept = Vec::new();
         if let Some(mut pipe) = pipe {
@@ -504,7 +512,7 @@ fn exists(path: &Path) -> bool {
 }
 
 /// `path`, or with a number if something has that name already.
-fn free_path(path: &Path) -> PathBuf {
+pub(crate) fn free_path(path: &Path) -> PathBuf {
     if !exists(path) {
         return path.to_path_buf();
     }
@@ -522,7 +530,7 @@ fn free_path(path: &Path) -> PathBuf {
 }
 
 /// Renames; over the boundary of a file system it copies and deletes.
-fn move_file(from: &Path, to: &Path) -> io::Result<()> {
+pub(crate) fn move_file(from: &Path, to: &Path) -> io::Result<()> {
     match fs::rename(from, to) {
         Err(e) if e.kind() == io::ErrorKind::CrossesDevices => {
             // A name that no hotfolder takes as an input while it is written.
@@ -710,9 +718,57 @@ pub fn move_inputs(paths: &[PathBuf], target_dir: &Path) -> io::Result<Vec<PathB
         };
         let target = free_path(&target_dir.join(name));
         move_file(path, &target)?;
+        // The retention counts from the move, not from when the file was made (spec 8).
+        touch(&target);
         moved.push(target);
     }
     Ok(moved)
+}
+
+/// Sets the modification time to now; a file that refuses keeps its time.
+fn touch(path: &Path) {
+    if let Ok(file) = fs::OpenOptions::new().write(true).open(path) {
+        let _ = file.set_modified(std::time::SystemTime::now());
+    }
+}
+
+/// Path of the log of a job: `<state_dir>/logs/<hotfolder>/<YYYY-MM-DD>/<job>.log`, by the
+/// day the job became stable (UTC).
+#[must_use]
+pub fn log_path(state_dir: &Path, hotfolder: &str, now_unix: i64, job: &str) -> PathBuf {
+    let day: String = format_utc(now_unix).chars().take(10).collect();
+    state_dir
+        .join("logs")
+        .join(hotfolder)
+        .join(day)
+        .join(format!("{job}.log"))
+}
+
+/// Writes the log of a job, replacing an older one.
+///
+/// # Errors
+/// If the folder or the file cannot be written.
+pub fn write_log(path: &Path, text: &str) -> io::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(path, text)
+}
+
+/// Adds text at the end of the log of a job.
+///
+/// # Errors
+/// If the file cannot be written.
+pub fn append_log(path: &Path, text: &str) -> io::Result<()> {
+    use std::io::Write as _;
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)?
+        .write_all(text.as_bytes())
 }
 
 /// Deletes files; a file that is gone is skipped.
@@ -729,11 +785,11 @@ pub fn delete_inputs(paths: &[PathBuf]) -> io::Result<()> {
     Ok(())
 }
 
-/// What the error files of a failed job say.
+/// What the log of a job says (spec 10.2); the error file of a failed job is a copy.
 #[derive(Clone, Copy, Debug)]
-pub struct ErrorReport<'a> {
-    /// Error code.
-    pub code: &'a str,
+pub struct Report<'a> {
+    /// Error code of a failed job.
+    pub code: Option<&'a str>,
     /// Values of the message.
     pub args: &'a BTreeMap<String, String>,
     /// Names and sizes of the inputs.
@@ -742,10 +798,16 @@ pub struct ErrorReport<'a> {
     pub template: &'a str,
     /// Parameters with their origin.
     pub params: &'a BTreeMap<String, (String, Origin)>,
+    /// The arguments of the command line call; empty if none ran.
+    pub call: &'a [String],
     /// Exit code of the command line.
     pub exit_code: Option<i32>,
     /// Its report.
     pub json: Option<&'a Value>,
+    /// Results, relative to the output folder.
+    pub outputs: &'a [String],
+    /// Duration of the attempt.
+    pub duration_ms: Option<u64>,
     /// Language of the words.
     pub language: Language,
     /// Leave out message texts and values: with variable data they could hold records.
@@ -778,56 +840,93 @@ fn without_texts(json: &Value) -> Value {
     json
 }
 
-/// Writes `<name>.error.txt` and, with a report of the command line, `<name>.error.json` into
-/// `error_dir`.
+impl Report<'_> {
+    fn json(&self) -> Option<Value> {
+        self.json.map(|j| {
+            if self.without_texts {
+                without_texts(j)
+            } else {
+                j.clone()
+            }
+        })
+    }
+
+    /// The text of the log.
+    #[must_use]
+    pub fn text(&self) -> String {
+        let german = self.language == Language::De;
+        let word = |de: &'static str, en: &'static str| if german { de } else { en };
+        let mut text = String::new();
+        if let Some(code) = self.code {
+            let _ = writeln!(text, "{}: {code}", word("Fehler", "Error"));
+            for (key, value) in self.args {
+                let _ = writeln!(text, "  {key}: {value}");
+            }
+        }
+        let _ = writeln!(text, "{}:", word("Eingaben", "Inputs"));
+        for (input, size) in self.inputs {
+            let _ = writeln!(text, "  {input} ({size} {})", word("Byte", "bytes"));
+        }
+        let _ = writeln!(text, "{}: {}", word("Vorlage", "Template"), self.template);
+        let _ = writeln!(text, "{}:", word("Parameter", "Parameters"));
+        for (key, (value, origin)) in self.params {
+            let origin = origin_word(*origin, self.language);
+            let _ = writeln!(text, "  {key} = {value} ({origin})");
+        }
+        if !self.call.is_empty() {
+            // Paths only: the content of the password file never is an argument.
+            let _ = writeln!(
+                text,
+                "{}: spork {}",
+                word("Aufruf", "Call"),
+                self.call.join(" ")
+            );
+        }
+        if let Some(code) = self.exit_code {
+            let _ = writeln!(text, "Exit-Code: {code}");
+        }
+        if let Some(json) = &self.json() {
+            let _ = writeln!(text, "{}:", word("Meldungen", "Messages"));
+            if let Some(message) = json["error"].as_str() {
+                let _ = writeln!(text, "  {message}");
+            }
+            for issue in issue_list(json) {
+                let part = |key: &str| issue[key].as_str().unwrap_or_default().to_owned();
+                let _ = write!(text, "  {} {}", part("severity"), part("code"));
+                if let Some(message) = issue["message"].as_str() {
+                    let _ = write!(text, ": {message}");
+                }
+                if let Some(location) = issue.get("location").filter(|l| !l.is_null()) {
+                    let _ = write!(text, " {location}");
+                }
+                text.push('\n');
+            }
+        }
+        if !self.outputs.is_empty() {
+            let _ = writeln!(text, "{}:", word("Ausgaben", "Outputs"));
+            for output in self.outputs {
+                let _ = writeln!(text, "  {output}");
+            }
+        }
+        if let Some(ms) = self.duration_ms {
+            let _ = writeln!(text, "{}: {ms} ms", word("Dauer", "Duration"));
+        }
+        text
+    }
+}
+
+/// Writes `text` as `<name>.error.txt` and, with a report of the command line,
+/// `<name>.error.json` into `error_dir`.
 ///
 /// # Errors
 /// If a file cannot be written.
-pub fn write_error_files(error_dir: &Path, name: &str, report: &ErrorReport<'_>) -> io::Result<()> {
-    let german = report.language == Language::De;
-    let word = |de: &'static str, en: &'static str| if german { de } else { en };
-    let json = report.json.map(|j| {
-        if report.without_texts {
-            without_texts(j)
-        } else {
-            j.clone()
-        }
-    });
-    let mut text = String::new();
-    let _ = writeln!(text, "{}: {}", word("Fehler", "Error"), report.code);
-    for (key, value) in report.args {
-        let _ = writeln!(text, "  {key}: {value}");
-    }
-    let _ = writeln!(text, "{}:", word("Eingaben", "Inputs"));
-    for (input, size) in report.inputs {
-        let _ = writeln!(text, "  {input} ({size} {})", word("Byte", "bytes"));
-    }
-    let _ = writeln!(text, "{}: {}", word("Vorlage", "Template"), report.template);
-    let _ = writeln!(text, "{}:", word("Parameter", "Parameters"));
-    for (key, (value, origin)) in report.params {
-        let origin = origin_word(*origin, report.language);
-        let _ = writeln!(text, "  {key} = {value} ({origin})");
-    }
-    if let Some(code) = report.exit_code {
-        let _ = writeln!(text, "Exit-Code: {code}");
-    }
-    if let Some(json) = &json {
-        let _ = writeln!(text, "{}:", word("Meldungen", "Messages"));
-        if let Some(message) = json["error"].as_str() {
-            let _ = writeln!(text, "  {message}");
-        }
-        for issue in issue_list(json) {
-            let part = |key: &str| issue[key].as_str().unwrap_or_default().to_owned();
-            let _ = write!(text, "  {} {}", part("severity"), part("code"));
-            if let Some(message) = issue["message"].as_str() {
-                let _ = write!(text, ": {message}");
-            }
-            if let Some(location) = issue.get("location").filter(|l| !l.is_null()) {
-                let _ = write!(text, " {location}");
-            }
-            text.push('\n');
-        }
-    }
+pub fn write_error_files(
+    error_dir: &Path,
+    name: &str,
+    report: &Report<'_>,
+    text: &str,
+) -> io::Result<()> {
+    let json = report.json();
     let txt = free_path(&error_dir.join(format!("{name}.error.txt")));
     fs::write(txt, text)?;
     if let Some(json) = &json {

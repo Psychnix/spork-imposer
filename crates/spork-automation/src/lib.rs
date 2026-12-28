@@ -10,6 +10,7 @@
 //!
 //! [`exec`] runs one attempt of a job and [`runtime`] ties everything together.
 
+pub mod actions;
 pub mod clock;
 pub mod config;
 pub mod exec;

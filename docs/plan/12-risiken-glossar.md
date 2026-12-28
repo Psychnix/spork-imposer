@@ -205,6 +205,8 @@
 | Stabilitätserkennung | Stability detection | Prüfung, ob eine Eingangsdatei fertig geschrieben ist: Größe und Änderungszeit bleiben über mehrere Prüfungen gleich |
 | Journal | Journal | Datei des Hotfolder-Dienstes, die jeden Eingang mit seinem Zustand führt; nach einem Absturz läuft Unterbrochenes erneut, Fertiges nie doppelt |
 | Nachaktion | Post action | Vom Administrator eingetragener Schritt nach einem Auftrag: Ausgaben kopieren oder verschieben, ein Programm starten oder einen Webhook senden |
+| Fehleraktion | Error action | Nachaktion eines gescheiterten Auftrags (`on_error`); wirkt auf die Eingänge im Fehlerordner |
+| Auftragsprotokoll | Job log | Textdatei je Hotfolder-Auftrag mit Eingängen, Vorlage, Parametern, Aufruf, Meldungen, Ausgaben, Aktionen und Dauer; das Fehlerprotokoll ist eine Kopie davon |
 | Verkettung | Chaining | Ein Hotfolder legt seine Ausgabe in den Eingangsordner eines anderen; Kreise sind verboten |
 | Infobereich | Notification area | Bereich der Task- bzw. Menüleiste mit Statussymbolen; dort zeigt `spork-hotfolderd tray` den Zustand des Dienstes |
 | Kostenindex | Cost index | Relative Kosten einer Layout-Variante; 100 ist die günstigste der angezeigten Varianten (U7) |

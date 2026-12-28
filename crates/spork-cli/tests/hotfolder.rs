@@ -580,6 +580,8 @@ fn write_journal(site: &Site, input: &Path, states: &[(JobState, u32)]) -> Strin
                 issues: None,
                 duration_ms: None,
                 actions: Vec::new(),
+                actions_planned: None,
+                action_files: Vec::new(),
             })
             .expect("append");
     }
@@ -1222,4 +1224,472 @@ fn a_second_runtime_does_not_start() {
     assert_eq!(second.expect_err("owned").code, "E_HF_OWNED");
     first.stop();
     run(site.config("", &[Folder::new("a")])).stop();
+}
+
+/// The log of a job: `<state_dir>/logs/<hotfolder>/<day>/<job>.log`.
+fn job_log(site: &Site, hotfolder: &str, job: &Entry) -> String {
+    let day: String = format_utc(job.now).chars().take(10).collect();
+    let path = site
+        .state()
+        .join("logs")
+        .join(hotfolder)
+        .join(day)
+        .join(format!("{}.log", job.job));
+    fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// Waits until the last entry of the only job of `hotfolder` has `count` action results.
+fn wait_actions(site: &Site, hotfolder: &str, count: usize) -> Entry {
+    wait_for(&format!("{count} action result(s) in {hotfolder}"), || {
+        site.jobs(hotfolder)
+            .first()
+            .is_some_and(|e| e.actions.len() >= count)
+    });
+    site.jobs(hotfolder).remove(0)
+}
+
+/// Spec 14.6, last part: the error action copies the inputs from the error folder, and the
+/// log of the job says so.
+#[test]
+fn the_error_path_runs_its_error_action() {
+    let Some(source) = fixture("a5-bleed3.pdf") else {
+        return;
+    };
+    let site = Site::new();
+    let copies = site.root.path().join("copies");
+    let extra = format!(
+        "on_error = [ {{ copy = {{ to = '{}' }} }} ]",
+        copies.display()
+    );
+    let config = site.config(
+        "",
+        &[Folder {
+            extra: &extra,
+            ..Folder::new("a")
+        }],
+    );
+    let locked = site.root.path().join("locked.pdf");
+    spork_qpdf::write_encrypted_copy(&source, &locked, "user", "owner").expect("encrypt");
+    drop_file(&locked, &site.dir("a", "in"), "locked.pdf");
+    let handle = run(config);
+    let job = wait_actions(&site, "a", 1);
+    assert_eq!(job.state, JobState::Error);
+    assert_eq!(job.actions_planned, Some(1));
+    assert!(job.actions[0].ok, "{:?}", job.actions);
+    assert_eq!(names(&copies), set(&["locked.pdf"]));
+    assert!(site.dir("a", "error").join("locked.pdf").exists(), "a copy");
+    handle.stop();
+    let log = job_log(&site, "a", &job);
+    assert!(log.contains("Fehler: E_HF_ENCRYPTED"), "{log}");
+    assert!(log.contains("Fehleraktion 1 (copy): ok"), "{log}");
+    let error_file = fs::read_to_string(site.dir("a", "error").join("locked.pdf.error.txt"))
+        .expect("error file");
+    assert!(
+        log.starts_with(&error_file),
+        "the error file is a copy of the log"
+    );
+}
+
+/// Spec 14.9: hotfolder A hands its output on to B, which takes only the whole file; a cycle
+/// is refused.
+#[test]
+fn a_chain_hands_finished_outputs_on() {
+    let Some(source) = fixture("a5-bleed3.pdf") else {
+        return;
+    };
+    let site = Site::new();
+    let config = site.config(
+        "",
+        &[
+            Folder {
+                extra: "post_actions = [ { chain = { hotfolder = \"b\" } } ]",
+                ..Folder::new("a")
+            },
+            Folder {
+                template: NUP,
+                ..Folder::new("b")
+            },
+        ],
+    );
+    drop_file(&source, &site.dir("a", "in"), "x.pdf");
+    let handle = run(config);
+    let b = site.wait_states("b", JobState::Done, 1);
+    let a = wait_actions(&site, "a", 1);
+    handle.stop();
+    assert!(a.actions[0].ok, "{:?}", a.actions);
+    assert_eq!(b.len(), 1, "one job in b: {b:?}");
+    let output = Path::new(&a.outputs[0])
+        .file_name()
+        .unwrap()
+        .to_string_lossy();
+    assert_eq!(b[0].inputs[0].name, output);
+    let produced = site.dir("a", "out").join(&a.outputs[0]);
+    assert_eq!(
+        b[0].inputs[0].sha256,
+        sha256_file(&produced).expect("hash"),
+        "b took the whole file"
+    );
+    assert!(log_has(
+        &job_log(&site, "a", &a),
+        "Nachaktion 1 (chain): ok"
+    ));
+
+    let cycle = site.config(
+        "",
+        &[
+            Folder {
+                extra: "post_actions = [ { chain = { hotfolder = \"b\" } } ]",
+                ..Folder::new("a")
+            },
+            Folder {
+                extra: "post_actions = [ { chain = { hotfolder = \"a\" } } ]",
+                ..Folder::new("b")
+            },
+        ],
+    );
+    let environment = config::RealEnvironment::new(false, |_| None);
+    let findings = config::validate(&cycle, &environment);
+    assert!(
+        findings.iter().any(|f| f.code == "E_HF_CYCLE"),
+        "{findings:?}"
+    );
+}
+
+fn log_has(log: &str, line: &str) -> bool {
+    log.lines().any(|l| l.starts_with(line))
+}
+
+/// Post actions the journal does not list as done run after a restart, on the files the
+/// journal names; done ones do not run again.
+#[test]
+fn a_restart_runs_the_missing_post_actions() {
+    let site = Site::new();
+    let first = site.root.path().join("first");
+    let second = site.root.path().join("second");
+    let extra = format!(
+        "post_actions = [ {{ copy = {{ to = '{}' }} }}, {{ copy = {{ to = '{}' }} }} ]",
+        first.display(),
+        second.display()
+    );
+    let config = site.config(
+        "",
+        &[Folder {
+            extra: &extra,
+            ..Folder::new("a")
+        }],
+    );
+    let output = site.dir("a", "out").join("x-sheets.pdf");
+    fs::write(&output, b"output").expect("write");
+    let input = site.root.path().join("x.pdf");
+    fs::write(&input, b"input").expect("write");
+    let job = write_journal(
+        &site,
+        &input,
+        &[(JobState::Waiting, 0), (JobState::Running, 1)],
+    );
+    {
+        let mut journal = Journal::open(&site.state(), "a").expect("journal");
+        let mut entry = site.journal("a").pop().expect("entry");
+        assert_eq!(entry.job, job);
+        entry.state = JobState::Done;
+        entry.outputs = vec!["x-sheets.pdf".to_owned()];
+        entry.actions_planned = Some(2);
+        entry.action_files = vec![output.to_string_lossy().into_owned()];
+        entry.actions = vec![spork_automation::journal::ActionResult {
+            index: 0,
+            ok: true,
+            message: "1 → first".to_owned(),
+        }];
+        journal.append(entry).expect("append");
+    }
+    let handle = run(config);
+    let entry = wait_actions(&site, "a", 2);
+    handle.stop();
+    assert!(entry.actions.iter().all(|a| a.ok), "{:?}", entry.actions);
+    assert!(!first.exists(), "a done action does not run again");
+    assert_eq!(
+        fs::read(second.join("x-sheets.pdf")).expect("copy"),
+        b"output"
+    );
+}
+
+/// Spec 14.14: old files of the hotfolder in `done` go, a foreign file stays, and the journal
+/// loses the old job.
+#[test]
+fn old_files_go_and_foreign_files_stay() {
+    let site = Site::new();
+    let config = site.config("retention_days = 30", &[Folder::new("a")]);
+    let done = site.dir("a", "done");
+    let old = std::time::SystemTime::now() - Duration::from_secs(31 * 86_400);
+    let age = |path: &Path| {
+        fs::File::options()
+            .write(true)
+            .open(path)
+            .expect("open")
+            .set_modified(old)
+            .expect("time");
+    };
+    for name in ["x.pdf", "x-2.pdf", "x.spork.json", "foreign.pdf"] {
+        fs::write(done.join(name), b"old").expect("write");
+        age(&done.join(name));
+    }
+    fs::write(done.join("y.pdf"), b"young").expect("write");
+    let logs = site.state().join("logs").join("a").join("2026-01-01");
+    fs::create_dir_all(&logs).expect("logs");
+    fs::write(logs.join("old.log"), b"old").expect("write");
+    age(&logs.join("old.log"));
+    {
+        let mut journal = Journal::open(&site.state(), "a").expect("journal");
+        for name in ["x.pdf", "y.pdf"] {
+            journal
+                .append(Entry {
+                    seq: 0,
+                    at: "2020-01-01T00:00:00Z".to_owned(),
+                    job: new_job_id(),
+                    state: JobState::Done,
+                    attempt: 1,
+                    inputs: vec![InputRecord {
+                        name: name.to_owned(),
+                        size: 3,
+                        mtime_ns: 0,
+                        sha256: String::new(),
+                    }],
+                    now: 1_577_836_800,
+                    params: BTreeMap::new(),
+                    template: BOOKLET.to_owned(),
+                    outputs: Vec::new(),
+                    exit_code: Some(0),
+                    error: None,
+                    issues: None,
+                    duration_ms: None,
+                    actions: Vec::new(),
+                    actions_planned: None,
+                    action_files: Vec::new(),
+                })
+                .expect("append");
+        }
+    }
+    let handle = run(config);
+    handle.stop();
+    assert_eq!(names(&done), set(&["foreign.pdf", "y.pdf"]));
+    assert!(!site.state().join("logs").join("a").exists() || !logs.exists());
+    assert!(site.journal("a").is_empty(), "{:?}", site.journal("a"));
+}
+
+/// Reads one HTTP request; answers 200.
+fn answer_one(listener: &std::net::TcpListener) -> String {
+    use std::io::{BufRead as _, BufReader, Read as _};
+    let (stream, _) = listener.accept().expect("accept");
+    let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+    let mut head = String::new();
+    let mut length = 0;
+    loop {
+        let mut line = String::new();
+        reader.read_line(&mut line).expect("read");
+        if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+            length = value.trim().parse().expect("length");
+        }
+        head.push_str(&line);
+        if line == "\r\n" || line.is_empty() {
+            break;
+        }
+    }
+    let mut body = vec![0; length];
+    reader.read_exact(&mut body).expect("body");
+    let mut stream = stream;
+    stream
+        .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
+        .expect("answer");
+    head + &String::from_utf8_lossy(&body)
+}
+
+fn contains_bytes(dir: &Path, needle: &[u8]) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(dir).expect("read folder") {
+        let path = entry.expect("entry").path();
+        if path.is_dir() {
+            found.extend(contains_bytes(&path, needle));
+        } else if fs::read(&path)
+            .expect("read")
+            .windows(needle.len())
+            .any(|w| w == needle)
+        {
+            found.push(path);
+        }
+    }
+    found
+}
+
+/// Spec 14.18: the header value of a webhook reaches the server and nothing in the state
+/// folder.
+#[test]
+fn a_webhook_secret_stays_out_of_the_state_folder() {
+    let Some(source) = fixture("a5-bleed3.pdf") else {
+        return;
+    };
+    const SECRET: &str = "Bearer s3cr3t-7f3a-only-for-the-hook";
+    // The runtime reads the value from its own environment; the test runs itself again with
+    // it, and without a proxy, which would not reach the local server.
+    if std::env::var_os("SPORK_TEST_HOOK_TOKEN").is_none() {
+        let status = Command::new(std::env::current_exe().expect("test program"))
+            .args([
+                "a_webhook_secret_stays_out_of_the_state_folder",
+                "--exact",
+                "--nocapture",
+            ])
+            .env("SPORK_TEST_HOOK_TOKEN", SECRET)
+            .env_remove("HTTP_PROXY")
+            .env_remove("http_proxy")
+            .env_remove("HTTPS_PROXY")
+            .env_remove("https_proxy")
+            .env_remove("ALL_PROXY")
+            .env_remove("all_proxy")
+            .status()
+            .expect("run the test again");
+        assert!(status.success(), "{status}");
+        return;
+    }
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("listen");
+    let port = listener.local_addr().expect("address").port();
+    let server = thread::spawn(move || answer_one(&listener));
+    let site = Site::new();
+    let extra = format!(
+        "post_actions = [ {{ webhook = {{ url = \"http://127.0.0.1:{port}/hook\", \
+         header = \"Authorization\", header_env = \"SPORK_TEST_HOOK_TOKEN\" }} }} ]"
+    );
+    let config = site.config(
+        "",
+        &[Folder {
+            extra: &extra,
+            ..Folder::new("a")
+        }],
+    );
+    drop_file(&source, &site.dir("a", "in"), "x.pdf");
+    let handle = run(config);
+    let job = wait_actions(&site, "a", 1);
+    handle.stop();
+    assert!(job.actions[0].ok, "{:?}", job.actions);
+    let request = server.join().expect("server");
+    assert!(
+        request
+            .to_ascii_lowercase()
+            .contains(&format!("authorization: {}", SECRET.to_ascii_lowercase())),
+        "{request}"
+    );
+    let body = &request[request.find("\r\n\r\n").expect("head") + 4..];
+    let body: serde_json::Value = serde_json::from_str(body).expect("JSON body");
+    assert_eq!(body["state"], "done");
+    assert_eq!(body["job"], job.job.as_str());
+    assert_eq!(body["outputs"], serde_json::json!(job.outputs));
+    assert!(job_log(&site, "a", &job).contains("(webhook): ok"));
+    let leaks = contains_bytes(&site.state(), SECRET.as_bytes());
+    assert!(leaks.is_empty(), "the secret is in {leaks:?}");
+    let token = contains_bytes(&site.state(), b"s3cr3t");
+    assert!(token.is_empty(), "part of the secret is in {token:?}");
+}
+
+/// Spec 8: the retention of a moved input counts from the move, not from when it was made.
+#[test]
+fn a_moved_input_counts_from_the_move() {
+    let site = Site::new();
+    let config = site.config("retention_days = 30", &[Folder::new("a")]);
+    let input = site.dir("a", "in").join("x.pdf");
+    fs::write(&input, b"not even a PDF").expect("write");
+    let old = std::time::SystemTime::now() - Duration::from_secs(40 * 86_400);
+    fs::File::options()
+        .write(true)
+        .open(&input)
+        .expect("open")
+        .set_modified(old)
+        .expect("time");
+    write_journal(
+        &site,
+        &input,
+        &[
+            (JobState::Waiting, 0),
+            (JobState::Running, 1),
+            (JobState::Done, 1),
+        ],
+    );
+    let handle = run(config);
+    let moved = site.dir("a", "done").join("x.pdf");
+    wait_for("the input in done", || moved.exists());
+    handle.stop();
+    let age = fs::metadata(&moved)
+        .and_then(|m| m.modified())
+        .expect("time")
+        .elapsed()
+        .unwrap_or_default();
+    assert!(age < Duration::from_secs(3600), "{age:?}");
+}
+
+/// Resident memory of this process in bytes; `None` outside Linux.
+fn resident_bytes() -> Option<u64> {
+    let statm = fs::read_to_string("/proc/self/statm").ok()?;
+    let pages: u64 = statm.split_whitespace().nth(1)?.parse().ok()?;
+    Some(pages * 4096)
+}
+
+/// Spec 14.17: a 16-page A5 booklet from "stable" to "done" in under 5 s, and 100 waiting jobs
+/// leave the memory of the service at most 10 % above its value after the first job. The
+/// runtime runs in this process, the command line in children. Run by the CI measurement step.
+#[test]
+#[ignore = "measurement; run with --run-ignored only"]
+fn measure_hotfolder_throughput() {
+    let Some(source) = fixture("a5-bleed3.pdf") else {
+        return;
+    };
+    let site = Site::new();
+    let config = site.config("", &[Folder::new("a")]);
+    let input = site.dir("a", "in");
+    let handle = run(config);
+    let started = Instant::now();
+    drop_file(&source, &input, "first.pdf");
+    site.wait_states("a", JobState::Done, 1);
+    let first = started.elapsed();
+    // From the stable entry on: the stability check waits on purpose.
+    let entries = site.journal("a");
+    let at = |state: JobState| {
+        entries
+            .iter()
+            .find(|e| e.state == state)
+            .map(|e| e.at.clone())
+            .expect("entry")
+    };
+    eprintln!(
+        "hotfolder, first job {:.2} s (waiting {} → done {})",
+        first.as_secs_f64(),
+        at(JobState::Waiting),
+        at(JobState::Done)
+    );
+    let job = site.jobs("a").remove(0);
+    let duration = Duration::from_millis(job.duration_ms.expect("duration"));
+    eprintln!("hotfolder, command line {:.2} s", duration.as_secs_f64());
+    assert!(
+        first < Duration::from_secs(5),
+        "first job took {first:?}, budget 5 s"
+    );
+    let before = resident_bytes();
+    for n in 0..100 {
+        drop_file(&source, &input, &format!("x{n:03}.pdf"));
+    }
+    let started = Instant::now();
+    site.wait_states("a", JobState::Done, 101);
+    eprintln!(
+        "hotfolder, 100 jobs {:.1} s",
+        started.elapsed().as_secs_f64()
+    );
+    let after = resident_bytes();
+    handle.stop();
+    if let (Some(before), Some(after)) = (before, after) {
+        eprintln!(
+            "hotfolder, memory {} KiB → {} KiB",
+            before / 1024,
+            after / 1024
+        );
+        assert!(
+            after * 10 <= before * 11,
+            "memory grew from {before} to {after} bytes"
+        );
+    }
 }

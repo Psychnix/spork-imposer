@@ -136,7 +136,7 @@ Zusätzlich je Eintrag `aktion_fehlgeschlagen: true`, wenn eine Nachaktion schei
 
 ### 5.2 Journal
 - Datei `<state_dir>/journal/<hotfolder>.jsonl`, eine JSON-Zeile je Zustandswechsel, nur angehängt, nach jeder Zeile `fsync`.
-- Felder: `seq` (fortlaufend je Datei), `at` (UTC, ISO 8601, Sekunden), `job` (UUID v7, beim Übergang nach wartend vergeben), `state`, `attempt`, `inputs` (je Datei Name relativ zu `input_dir`, Größe, Änderungszeit, SHA-256), `now` (Zeitpunkt „stabil“, wird als `--now` an jede Ausführung gegeben), `params` (aufgelöste Werte; Parameter der Art `Text` mit mehr als 200 Zeichen gekürzt), `template`, `outputs` (Pfade relativ zu `output_dir`), `exit_code`, `error` (Code und Fluent-Argumente), `issues` (Anzahl je Schweregrad), `duration_ms`.
+- Felder: `seq` (fortlaufend je Datei), `at` (UTC, ISO 8601, Sekunden), `job` (UUID v7, beim Übergang nach wartend vergeben), `state`, `attempt`, `inputs` (je Datei Name relativ zu `input_dir`, Größe, Änderungszeit, SHA-256), `now` (Zeitpunkt „stabil“, wird als `--now` an jede Ausführung gegeben), `params` (aufgelöste Werte; Parameter der Art `Text` mit mehr als 200 Zeichen gekürzt), `template`, `outputs` (Pfade relativ zu `output_dir`), `exit_code`, `error` (Code und Fluent-Argumente), `issues` (Anzahl je Schweregrad), `duration_ms`, `actions` (Ergebnisse der Nach- bzw. Fehleraktionen, 7.3), `actions_planned` (Zahl der Aktionen beim Übergang nach fertig bzw. Fehler) und `action_files` (Dateien, auf die die nächste Aktion wirkt, nach einem `move` am neuen Ort). Jedes Aktionsergebnis ist eine weitere Zeile mit demselben Zustand.
 - Die Laufzeit liest beim Start alle Journale und baut daraus je Auftrag den letzten Zustand. Defekte letzte Zeile (Absturz beim Schreiben): verworfen.
 - Komprimieren: beim Start und alle 24 h wird jede Datei ohne Einträge älter als `retention_days` neu geschrieben (temporäre Datei, dann umbenennen); Einträge laufender und wartender Aufträge bleiben immer.
 
@@ -166,12 +166,13 @@ Beim Start, je Auftrag nach seinem letzten Journalzustand:
 | wartend | wieder in die Warteschlange, alte Reihenfolge, sobald Sidecar und Datenquelle wieder stabil sind (sie können sich geändert haben, während der Dienst stand); dasselbe gilt für „läuft, sonst“ |
 | läuft, `staging/result.json` mit Exit 0 vorhanden | ab Schritt 5.3.5 fortsetzen (Ausgaben übernehmen), in den Unterordner, für den der Versuch lief (`staging/subdir`, beim Bereitstellen geschrieben), auch wenn Sidecar oder Datenquelle inzwischen fehlen |
 | läuft, sonst | `staging` leeren, neuer Versuch. Weil `--now` aus dem Journal kommt, entstehen dieselben Bytes. Ein Beenden des Dienstes ist kein Fehlversuch (die Laufzeit hinterlässt `staging/stopped`); bleibt ein Auftrag ohne diese Marke dreimal hintereinander in „läuft“ stehen, endet er mit `E_HF_INTERNAL` |
-| fertig, Eingang liegt noch im `input_dir` (gleiche SHA-256 und Änderungszeit; nur der jüngste Auftrag je Name zählt) | nur noch verschieben bzw. löschen; Nachaktionen, die im Journal nicht als erledigt stehen, ausführen |
+| fertig, Eingang liegt noch im `input_dir` (gleiche SHA-256 und Änderungszeit; nur der jüngste Auftrag je Name zählt) | nur noch verschieben bzw. löschen |
 | fertig, Eingang neu (andere SHA-256) | neuer Auftrag |
 | Fehler, Eingang liegt noch im `input_dir` (gleiche Prüfung wie bei „fertig“) | nur noch in den `error_dir` verschieben, kein neuer Lauf; die Fehlerdateien werden nicht neu geschrieben |
 | fertig oder Fehler, Eingang schon verschoben, Sidecar oder Datenquelle noch im `input_dir` | Sidecar und Datenquelle nachziehen (in `done.dir` bzw. `error_dir`, oder löschen), wenn sie nicht jünger als der Auftrag sind (Änderungszeit nicht nach `now` des Journals) und kein anderer Auftrag oder Kandidat sie braucht; ein jüngeres Sidecar gehört zu einer Datei, die noch kommt |
 | Fehler, sonst | nichts |
-Laufende Aufträge beim Beenden des Dienstes werden abgebrochen (Kindprozess beendet) und sind beim nächsten Start „läuft“ – also neu versucht.
+| fertig oder Fehler mit `actions_planned`, unabhängig vom Eingang | die Aktionen mit einer Stelle unter `actions_planned` ohne Ergebnis im Journal in der aktuellen Konfiguration ausführen, auf `action_files`; gescheiterte laufen nicht von selbst erneut (7.3). Einträge ohne `actions_planned` (vor M12c geschrieben) führen keine Aktionen aus |
+Laufende Aufträge beim Beenden des Dienstes werden abgebrochen (Kindprozess beendet) und sind beim nächsten Start „läuft“ – also neu versucht. Eine laufende Aktion wird beim Beenden ebenfalls abgebrochen (ein `run`-Programm beendet, die Pausen eines Webhooks verkürzt) und bekommt kein Ergebnis; sie läuft beim nächsten Start.
 
 ## 6. Warteschlange und Ausgabe
 ### 6.1 Reihenfolge
@@ -195,15 +196,18 @@ Hat die Vorlage `auto_layout: true`, ruft die CLI nach dem Instanziieren je Teil
 | `webhook` | `url`, `header?`, `header_env?`, `timeout_seconds` (Standard 10) | `POST` mit JSON `{ hotfolder, job, state, inputs: [Namen], outputs: [relative Pfade], issues: {error, warning, info}, error? }`; Kopfzeile `header` mit dem Wert der Umgebungsvariable `header_env` des Dienstes (nie in Konfiguration, Journal oder Protokoll); drei Versuche mit 5 s und 30 s Abstand; Status ≥ 300 = gescheitert |
 | `chain` | `hotfolder` | Ausgaben in den `input_dir` des genannten Hotfolders legen: erst unter `.<name>.part`, dann umbenennen (so sieht die Stabilitätserkennung nur fertige Dateien) |
 `on_error` kennt dieselben Aktionen; `copy`/`move`/`chain` wirken dort auf die Eingänge im `error_dir`.
+- Die Aktionen eines Auftrags laufen nacheinander in einem eigenen Faden, ohne die Warteschlange aufzuhalten. Ein gescheiterter Schritt hält die folgenden nicht auf.
+- `copy` und `move` behalten Unterordner der Ausgaben (`output_subdir`) bei; ein belegter Name bekommt eine Nummer (`name-2.pdf`). `chain` legt nur den Dateinamen in den Eingangsordner.
+- `webhook`: Weiterleitungen werden nicht verfolgt (Status 3xx = gescheitert), damit die Kopfzeile keinen anderen Rechner erreicht. Ein Proxy des Dienstkontos (`HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`) gilt. Fehlt `header_env` in der Umgebung oder ist sie leer, scheitert die Aktion ohne Anfrage. Das Zeitlimit gilt je Versuch (ADR-0029).
 
 ### 7.2 Verkettung
 Ein Kreis ist ein Pfad Hotfolder → `chain` → … zurück zum ersten (auch über `copy`/`move` in einen Eingangsordner). Die Prüfung sucht ihn als Graph über alle `post_actions` und `on_error`; er ist ein Fehler `E_HF_CYCLE` mit der Kette im Text.
 
 ### 7.3 Scheitern
-Scheitert eine Nachaktion, bleibt der Auftrag fertig; das Journal vermerkt `actions: [{ index, ok, message }]`, die Liste zeigt ⚠ und „Nachaktion gescheitert“. „Nachaktionen wiederholen“ (Abschnitt 12.4) führt nur die gescheiterten erneut aus.
+Scheitert eine Nachaktion, bleibt der Auftrag fertig; das Journal vermerkt `actions: [{ index, ok, message }]`, `last_error` des Hotfolders nennt sie, das Auftragsprotokoll bekommt eine Zeile, die Liste zeigt ⚠ und „Nachaktion gescheitert“. „Nachaktionen wiederholen“ (Abschnitt 12.4) führt nur die gescheiterten erneut aus.
 
 ## 8. Aufbewahrung
-Alle 24 h und beim Start löscht die Laufzeit in `done.dir`, `error_dir` und `<state_dir>/logs/` Dateien, deren Änderungszeit älter als `retention_days` ist, und komprimiert das Journal (5.2). Nur Dateien, die der Hotfolder selbst dort abgelegt hat (Name im Journal), werden gelöscht; fremde Dateien bleiben. `retention_days = 0` schaltet das Löschen ab.
+Alle 24 h und beim Start löscht die Laufzeit in `done.dir`, `error_dir` und `<state_dir>/logs/` Dateien, deren Änderungszeit älter als `retention_days` ist, und komprimiert das Journal (5.2). Nur Dateien, die der Hotfolder selbst dort abgelegt hat (Name eines Eingangs im Journal, auch nummeriert `name-2.pdf`, sein Sidecar und seine Fehlerdateien), werden gelöscht; fremde Dateien bleiben. Die Namen werden vor dem Komprimieren gelesen. Datenquellen stehen nicht im Journal und bleiben. Beim Verschieben nach `done.dir` bzw. `error_dir` setzt die Laufzeit die Änderungszeit auf jetzt, damit die Frist ab dem Verschieben zählt. In `logs/<hotfolder>` werden alte Protokolle gelöscht und leer gewordene Tagesordner entfernt. `retention_days = 0` schaltet das Löschen ab.
 
 ## 9. Betrieb
 ### 9.1 Ein Besitzer
@@ -244,7 +248,7 @@ Zugriff auf Socket und Pipe: nur das Dienstkonto und die Gruppe `spork-imposer` 
 - Fehler: JSON-RPC-Fehler mit `data.code` aus `conflict`, `invalid-config`, `no-such-hotfolder`, `no-such-job`, `not-allowed` (Zustand passt nicht), `io`. Texte `hotfolder-error-<code>`.
 
 ### 10.2 Protokolle
-- Je Auftrag eine Textdatei `<state_dir>/logs/<hotfolder>/<JJJJ-MM-TT>/<job>.log` in `language`: Eingänge (Namen, Größen), Vorlage, Parameter mit Herkunft (Sidecar, Dateiname, Hotfolder, Vorlage), Aufruf der CLI ohne Passwortdatei-Inhalt, Meldungen der CLI (Code, Text, Ort), Ausgaben, Nachaktionen, Dauer. Das Fehlerprotokoll `<name>.error.txt` im `error_dir` ist eine Kopie davon.
+- Je Auftrag eine Textdatei `<state_dir>/logs/<hotfolder>/<JJJJ-MM-TT>/<job>.log` in `language`: Eingänge (Namen, Größen), Vorlage, Parameter mit Herkunft (Sidecar, Dateiname, Hotfolder, Vorlage), Aufruf der CLI ohne Passwortdatei-Inhalt, Meldungen der CLI (Code, Text, Ort), Ausgaben, Nachaktionen, Dauer. Das Fehlerprotokoll `<name>.error.txt` im `error_dir` ist eine Kopie davon (ohne die Zeilen der Aktionen, die erst danach laufen). Der Tag ist der Tag, an dem der Auftrag stabil wurde (UTC). Bei variablen Daten fehlen Meldungstexte und Werte.
 - Dienstprotokoll über `tracing` (rotierend, `<state_dir>/logs/service.log`, 10 × 10 MB).
 - Verboten in allen Protokollen: Umgebungsvariablen, Passwörter, Webhook-Kopfwerte, Inhalte von Datensätzen.
 
@@ -312,6 +316,6 @@ Integrationstests in `crates/spork-cli/tests/hotfolder.rs` (dort steht das gebau
 14. **Aufbewahrung:** Dateien in `done` mit Zeit vor 31 Tagen (gesetzt) → gelöscht; fremde Datei bleibt; Journal ohne alte Einträge.
 15. **Ein Besitzer:** zweite Laufzeit mit derselben Konfiguration → startet nicht, `E_HF_OWNED`.
 16. **IPC:** jede Methode aus 10.1 über Unix-Socket bzw. Named Pipe; `save_config` mit altem Hash → `conflict`; fremder Benutzer (nur Linux-CI, zweites Konto) → Verbindung abgelehnt.
-17. **Durchsatz:** 16-seitige A5-Broschüre von „stabil“ bis „fertig“ unter 5 s (Linux-CI, Release-Build); 100 wartende Aufträge: Speicher des Dienstes nach dem Durchlauf höchstens 10 % über dem Wert nach dem ersten Auftrag (9.1 Dauerlauf).
+17. **Durchsatz:** 16-seitige A5-Broschüre von „stabil“ bis „fertig“ unter 5 s; 100 wartende Aufträge: Speicher des Dienstes nach dem Durchlauf höchstens 10 % über dem Wert nach dem ersten Auftrag (9.1 Dauerlauf). Test `measure_hotfolder_throughput` im Messschritt der CI auf allen Systemen, im Debug-Build (strenger als Release); den Speicher misst er nur unter Linux.
 18. **Geheimnisse:** Webhook mit `header_env` an einen Test-Server auf `localhost` → Kopfzeile kommt an; Journal, Protokolle und Fehlerdateien enthalten den Wert nicht (Suche im ganzen `state_dir`).
 19. **App:** Arbeitsbereich Automatisierung gegen eine Laufzeit im Test (`AutomationClient` im Prozess): Liste, Editor mit Live-Prüfung, Testlauf, Warteschlange, Protokoll mit Filter, erneut versuchen; Bild-Snapshots Dunkel/Hell.

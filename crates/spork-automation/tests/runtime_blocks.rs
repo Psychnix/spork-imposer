@@ -358,6 +358,8 @@ fn entry(job: &str, state: JobState, at: i64) -> Entry {
         issues: None,
         duration_ms: None,
         actions: Vec::new(),
+        actions_planned: None,
+        action_files: Vec::new(),
     }
 }
 
