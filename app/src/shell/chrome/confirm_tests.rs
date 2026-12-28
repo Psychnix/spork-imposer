@@ -105,6 +105,39 @@ fn the_details_name_the_missing_files_are_copied_and_hold_the_toast() {
     assert_eq!(h.state().toasts().items().len(), 1, "open details hold it");
 }
 
+#[test]
+fn a_long_list_of_missing_files_scrolls_and_keeps_the_close_button_on_screen() {
+    let (mut h, _probe) = rig(Lang::En, Settings::default(), false);
+    h.run_steps(4);
+    let mut error = failure("source-missing");
+    let paths = (0..200).map(|n| format!("/in/{n:03}.pdf")).collect();
+    error.missing = Some(Box::new(MissingFiles(paths)));
+    h.state_mut().connection.state_mut().report(error);
+    h.run_steps(3);
+    click(&mut h, Role::Button, "Details");
+    h.run_steps(6);
+    let screen = h.ctx.content_rect();
+    let area = h.state().toasts().found().expect("toasts shown").rect;
+    assert!(
+        screen.contains_rect(area),
+        "toasts at {area:?} off {screen:?}"
+    );
+    for label in ["Details", "Copy"] {
+        let rect = h.get_by_role_and_label(Role::Button, label).rect();
+        assert!(
+            screen.contains_rect(rect),
+            "{label} at {rect:?} off {screen:?}"
+        );
+    }
+    let close = h
+        .get_by_role_and_label(Role::Button, "Close message")
+        .rect();
+    assert!(
+        screen.contains_rect(close),
+        "close at {close:?} off {screen:?}"
+    );
+}
+
 fn click(h: &mut Harness<'static, Shell>, role: Role, label: &str) {
     h.get_by_role_and_label(role, label).click();
     h.run_steps(6);

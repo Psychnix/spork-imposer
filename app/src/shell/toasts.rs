@@ -23,6 +23,8 @@ pub const MAX_SHOWN: usize = 3;
 pub const LIFETIME: f32 = 6.0;
 /// Seconds the error of a failed command stays.
 pub const ERROR_LIFETIME: f32 = 8.0;
+/// Expanded details scroll past this height (logical points).
+pub const DETAILS_MAX_HEIGHT: f32 = 160.0;
 /// Width of a toast in points.
 const WIDTH: f32 = 340.0;
 
@@ -349,14 +351,24 @@ impl Toasts {
                             });
                             if toast.expanded {
                                 let lines = details.lines(texts);
-                                for line in &lines {
-                                    ui.add(
-                                        egui::Label::new(
-                                            RichText::new(line).monospace().color(t.text_secondary),
-                                        )
-                                        .wrap(),
-                                    );
-                                }
+                                // A long list of missing paths must not push the
+                                // heading and the close button off the screen.
+                                egui::ScrollArea::vertical()
+                                    .id_salt(("toast-details", toast.id))
+                                    .max_height(DETAILS_MAX_HEIGHT)
+                                    .auto_shrink([false, true])
+                                    .show(ui, |ui| {
+                                        for line in &lines {
+                                            ui.add(
+                                                egui::Label::new(
+                                                    RichText::new(line)
+                                                        .monospace()
+                                                        .color(t.text_secondary),
+                                                )
+                                                .wrap(),
+                                            );
+                                        }
+                                    });
                                 let copy = ui.button(texts.get("ui-toast-copy"));
                                 if copy.clicked() {
                                     ui.ctx().copy_text(lines.join("\n"));
