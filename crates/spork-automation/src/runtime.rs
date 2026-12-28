@@ -27,7 +27,7 @@ use crate::exec::{self, AttemptResult, JobSpec, Limits, Report};
 use crate::finding::{Finding, codes};
 use crate::group::{Batcher, group_key};
 use crate::journal::{
-    ActionResult, Entry, InputRecord, JobError, JobState, Journal, JournalListener,
+    ActionResult, Entry, InputRecord, JobError, JobState, Journal, JournalListener, MovedFile,
     actions_unfinished, format_utc, last_states, new_job_id, parse_utc, sha256_file,
 };
 use crate::names::{Vars, expand_pattern};
@@ -584,6 +584,128 @@ fn details(
     })
 }
 
+/// The request a job of these inputs would make, as the runtime builds it: sidecar, data
+/// source, parameters, `output_pattern` and `output_subdir` (`test_file`).
+///
+/// # Errors
+/// What would send the job to the error path before a run (`E_HF_SIDECAR_INVALID`,
+/// `E_HF_DATA_MISSING`, …).
+pub fn plan_spec(
+    config: &HotfolderConfig,
+    input_dir: &Path,
+    paths: Vec<PathBuf>,
+    now: i64,
+) -> Result<JobSpec, Finding> {
+    let found = details(config, input_dir, &paths)?;
+    if let Some(subdir) = &found.subdir
+        && exec::subdir_escapes(&config.output_dir, subdir)
+    {
+        return Err(Finding::new(codes::SIDECAR_INVALID).arg("field", "output_subdir"));
+    }
+    let mut job = Job {
+        hotfolder: config.name.clone(),
+        id: new_job_id(),
+        inputs: Vec::new(),
+        paths,
+        extras: found.extras,
+        data: found.data,
+        data_sha: None,
+        template: found
+            .template
+            .unwrap_or_else(|| template_reference(&config.template)),
+        profile: found.profile,
+        params: found.params,
+        pages: found.pages,
+        output_pattern: None,
+        subdir: found.subdir,
+        now,
+        attempt: 1,
+        commit_tries: 0,
+        call: Vec::new(),
+        retry_of: None,
+    };
+    job.output_pattern = output_name(config, &job)?;
+    Ok(job.spec())
+}
+
+/// Like [`exec::move_into`], and notes the name of every file before and after.
+fn move_noting(
+    paths: &[PathBuf],
+    dir: &Path,
+    moved: &mut Vec<PathBuf>,
+    noted: &mut Vec<MovedFile>,
+) -> io::Result<()> {
+    for path in paths {
+        let before = moved.len();
+        let result = exec::move_into(std::slice::from_ref(path), dir, moved);
+        if let Some(to) = moved.get(before) {
+            noted.push(MovedFile {
+                name: file_name(path),
+                to: file_name(to),
+            });
+        }
+        result?;
+    }
+    Ok(())
+}
+
+/// A file in the error folder with its name in the input folder.
+type Back = (PathBuf, String);
+
+/// The inputs and the sidecars and data source of a failed job in the error folder, each
+/// with its name in the input folder (`retry`). An input must still have the content the job
+/// read.
+fn retry_files(folder: &Folder, entry: &Entry) -> Result<(Vec<Back>, Vec<Back>), ControlError> {
+    let gone = |name: &str| {
+        ControlError::new(
+            ErrorCode::NotAllowed,
+            format!("{name} is no longer in the error folder"),
+        )
+    };
+    let place = |name: &str| {
+        entry
+            .error_files
+            .iter()
+            .find(|f| f.name == name)
+            .map_or_else(|| name.to_owned(), |f| f.to.clone())
+    };
+    let mut inputs = Vec::new();
+    for input in &entry.inputs {
+        let at = folder.error_dir.join(place(&input.name));
+        let Some(probe) = stability::probe(&at) else {
+            return Err(gone(&input.name));
+        };
+        // A rejected input was not read: its size is all that is known.
+        let same = if input.sha256.is_empty() {
+            probe.size == input.size
+        } else {
+            sha256_file(&at).is_ok_and(|sha| sha == input.sha256)
+        };
+        if !same {
+            return Err(gone(&input.name));
+        }
+        inputs.push((at, input.name.clone()));
+    }
+    let names: BTreeSet<&str> = entry.inputs.iter().map(|i| i.name.as_str()).collect();
+    let mut extras: Vec<Back> = entry
+        .error_files
+        .iter()
+        .filter(|f| !names.contains(f.name.as_str()))
+        .map(|f| (folder.error_dir.join(&f.to), f.name.clone()))
+        .filter(|(at, _)| stability::probe(at).is_some())
+        .collect();
+    // An older journal line names no files: the sidecars keep their names.
+    if entry.error_files.is_empty() {
+        for (at, name) in &inputs {
+            let sidecar = sidecar_path(at);
+            if stability::probe(&sidecar).is_some() {
+                extras.push((sidecar, file_name(&sidecar_path(Path::new(name)))));
+            }
+        }
+    }
+    Ok((inputs, extras))
+}
+
 /// Fills the hotfolder variables into `output_pattern`.
 fn output_name(config: &HotfolderConfig, job: &Job) -> Result<Option<String>, Finding> {
     if config.output_pattern.is_empty() {
@@ -1091,31 +1213,30 @@ impl Runtime {
         }
         let folder = self.folder_mut(hotfolder)?;
         let _placing = exec::placing();
-        let mut moves = Vec::new();
-        for input in &entry.inputs {
-            let from = folder.error_dir.join(&input.name);
-            if stability::probe(&from).is_none() {
-                return Err(not_allowed(format!(
-                    "{} is no longer in the error folder",
-                    input.name
-                )));
+        let (inputs, extras) = retry_files(folder, &entry)?;
+        // Nothing moves before every file can: a name taken in the input folder would lose
+        // the sidecar or data source its input needs.
+        for (_, name) in &inputs {
+            if exec::exists(&folder.input_dir.join(name)) {
+                return Err(not_allowed(format!("{name} is in the input folder")));
             }
-            moves.push(from);
         }
         let new_id = new_job_id();
-        for from in moves {
-            let to = exec::free_path(&folder.input_dir.join(file_name(&from)));
-            // The sidecar first: the input must not be found without it.
-            let sidecar = sidecar_path(&from);
-            if stability::probe(&sidecar).is_some() {
-                exec::move_file(&sidecar, &sidecar_path(&to))
+        // Sidecars and the data source first: the inputs must not be found without them. A
+        // data source already in the input folder (another job uses it) stays.
+        for (from, name) in &extras {
+            let to = folder.input_dir.join(name);
+            if !exec::exists(&to) {
+                exec::move_file(from, &to)
                     .map_err(|e| ControlError::new(ErrorCode::Io, e.to_string()))?;
             }
+        }
+        for (from, name) in &inputs {
             folder
                 .claims
-                .insert(file_name(&to), (new_id.clone(), id.to_owned()));
-            if let Err(e) = exec::move_file(&from, &to) {
-                folder.claims.remove(&file_name(&to));
+                .insert(name.clone(), (new_id.clone(), id.to_owned()));
+            if let Err(e) = exec::move_file(from, &folder.input_dir.join(name)) {
+                folder.claims.remove(name);
                 return Err(ControlError::new(ErrorCode::Io, e.to_string()));
             }
         }
@@ -1312,6 +1433,7 @@ impl Runtime {
             actions_wait: false,
             params_cut: Vec::new(),
             retry_of: job.retry_of.clone(),
+            error_files: Vec::new(),
         };
         change(&mut entry);
         if let Err(e) = folder.journal.append(entry.clone()) {
@@ -1568,14 +1690,17 @@ impl Runtime {
             return;
         };
         // Inputs that `retry` put back make the job it announced.
-        if let Some(folder) = self.folders.get_mut(name)
-            && let Some((id, of)) = job
+        if let Some(folder) = self.folders.get_mut(name) {
+            // Every claim of the batch goes, or a later file of the same name takes its id.
+            let claimed: Vec<(String, String)> = job
                 .inputs
                 .iter()
-                .find_map(|i| folder.claims.remove(&i.name))
-        {
-            job.id = id;
-            job.retry_of = Some(of);
+                .filter_map(|i| folder.claims.remove(&i.name))
+                .collect();
+            if let Some((id, of)) = claimed.into_iter().next() {
+                job.id = id;
+                job.retry_of = Some(of);
+            }
         }
         if let Err(finding) = self.complete(&mut job) {
             let code = codes::ALL
@@ -1975,8 +2100,9 @@ impl Runtime {
         // Inputs first: after a crash in between, the job is not run without its sidecar.
         // What arrived counts even if a later file fails.
         let mut moved = Vec::new();
-        let transfer = exec::move_into(&own, &folder.error_dir, &mut moved)
-            .and_then(|()| exec::move_inputs(&extras, &folder.error_dir).map(|_| ()));
+        let mut placed = Vec::new();
+        let transfer = move_noting(&own, &folder.error_dir, &mut moved, &mut placed)
+            .and_then(|()| move_noting(&extras, &folder.error_dir, &mut Vec::new(), &mut placed));
         let waiting = transfer.is_err();
         match transfer {
             Ok(()) => {}
@@ -2037,6 +2163,7 @@ impl Runtime {
             e.exit_code = exit;
             e.issues = issues;
             e.duration_ms = duration;
+            e.error_files = placed;
             if planned > 0 {
                 e.actions_planned = Some(planned);
                 e.action_files = lossy(&moved);

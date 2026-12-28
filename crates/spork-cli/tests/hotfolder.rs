@@ -587,6 +587,7 @@ fn write_journal(site: &Site, input: &Path, states: &[(JobState, u32)]) -> Strin
                 actions_wait: false,
                 params_cut: Vec::new(),
                 retry_of: None,
+                error_files: Vec::new(),
             })
             .expect("append");
     }
@@ -1518,6 +1519,7 @@ fn old_files_go_and_foreign_files_stay() {
                     actions_wait: false,
                     params_cut: Vec::new(),
                     retry_of: None,
+                    error_files: Vec::new(),
                 })
                 .expect("append");
         }
@@ -1603,6 +1605,7 @@ fn a_shared_error_folder_keeps_files_of_unfinished_actions() {
                 actions_wait: false,
                 params_cut: Vec::new(),
                 retry_of: None,
+                error_files: Vec::new(),
             })
             .expect("append");
     }
@@ -1669,6 +1672,7 @@ fn a_rejected_input_left_behind_keeps_its_error_actions_waiting() {
                 actions_wait: true,
                 params_cut: Vec::new(),
                 retry_of: None,
+                error_files: Vec::new(),
             })
             .expect("append");
     }

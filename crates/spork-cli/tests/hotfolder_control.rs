@@ -468,3 +468,96 @@ fn a_test_run_explains_a_file() {
     );
     service.stop();
 }
+
+fn write_in(dir: &Path, name: &str, bytes: &[u8]) {
+    let part = dir.join(format!("{name}.part"));
+    fs::write(&part, bytes).expect("write");
+    fs::rename(part, dir.join(name)).expect("rename");
+}
+
+/// Two failed jobs of the same name: `retry` takes back the files of the job it names, from
+/// where they went in the error folder, with their data source, under their own names.
+#[test]
+fn a_retry_takes_back_the_files_of_its_own_job() {
+    let site = Site::new();
+    let folders = site.folder("a", NUP, "data = { pattern = '{name}.csv' }");
+    let service = site.start(&site.toml("", &folders));
+    let input = site.dir("a", "in");
+    write_in(&input, "x.csv", b"name\nfirst\n");
+    write_in(&input, "x.pdf", b"first, not a PDF");
+    site.wait_state("a", JobState::Error, 1);
+    write_in(&input, "x.csv", b"name\nsecond\n");
+    write_in(&input, "x.pdf", b"second, not a PDF");
+    let jobs = site.wait_state("a", JobState::Error, 2);
+    service.pause("a").expect("pause");
+    let second = jobs
+        .iter()
+        .find(|e| e.error_files.iter().any(|f| f.to == "x-2.pdf"))
+        .expect("the second job names its numbered input");
+    assert!(
+        second
+            .error_files
+            .iter()
+            .any(|f| f.name == "x.csv" && f.to == "x-2.csv"),
+        "{:?}",
+        second.error_files
+    );
+    let error = site.dir("a", "error");
+    let again = service.retry("a", &second.job).expect("retry");
+    assert_eq!(
+        fs::read(input.join("x.pdf")).expect("input"),
+        b"second, not a PDF"
+    );
+    assert_eq!(
+        fs::read(input.join("x.csv")).expect("data"),
+        b"name\nsecond\n"
+    );
+    assert_eq!(
+        fs::read(error.join("x.pdf")).expect("first"),
+        b"first, not a PDF"
+    );
+    assert!(!error.join("x-2.pdf").exists() && !error.join("x-2.csv").exists());
+    service.resume("a").expect("resume");
+    wait_for("the new job", || {
+        site.jobs("a").iter().any(|e| e.job == again)
+    });
+    let new = site
+        .jobs("a")
+        .into_iter()
+        .find(|e| e.job == again)
+        .expect("new job");
+    assert_eq!(new.retry_of.as_deref(), Some(second.job.as_str()));
+    assert_ne!(
+        new.error.as_ref().map(|e| e.code.as_str()),
+        Some("E_HF_DATA_MISSING")
+    );
+    service.stop();
+}
+
+/// The planned outputs follow `output_pattern` and the sidecar's `output_subdir`.
+#[test]
+fn a_test_run_names_the_outputs_as_a_job_would() {
+    let Some(source) = fixture("a5-bleed3.pdf") else {
+        return;
+    };
+    let site = Site::new();
+    let extra = "output_pattern = '{name}-{hotfolder}.pdf'";
+    let service = site.start(&site.toml("", &site.folder("a", BOOKLET, extra)));
+    service.pause("a").expect("pause");
+    let input = site.dir("a", "in");
+    fs::write(
+        input.join("brochure.spork.json"),
+        r#"{"schema_version":1,"output_subdir":"sub"}"#,
+    )
+    .expect("sidecar");
+    fs::copy(&source, input.join("brochure.pdf")).expect("copy");
+    let test = service
+        .test_file("a", &input.join("brochure.pdf"))
+        .expect("test");
+    assert_eq!(
+        test.outputs,
+        Some(vec!["sub/brochure-a.pdf".to_owned()]),
+        "{test:?}"
+    );
+    service.stop();
+}

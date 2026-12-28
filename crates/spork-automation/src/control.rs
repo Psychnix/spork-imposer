@@ -821,16 +821,13 @@ impl AutomationClient for Service {
             .unwrap_or_else(|| folder.template.clone());
         let candidate = reasons.is_empty();
         let (outputs, output_error) = if candidate {
-            planned_outputs(
-                &self.options.runtime,
-                &config,
-                &state_dir,
-                folder,
-                &path,
-                &template,
-                &resolved,
-                sidecar.as_ref(),
-            )
+            let now = self.options.runtime.clock.now_unix();
+            match runtime::plan_spec(folder, &input_dir, vec![path.clone()], now) {
+                Ok(spec) => {
+                    planned_outputs(&self.options.runtime, &config, &state_dir, folder, &spec)
+                }
+                Err(finding) => (None, serde_json::to_value(&finding).ok()),
+            }
         } else {
             (None, None)
         };
@@ -863,49 +860,25 @@ impl AutomationClient for Service {
     }
 }
 
-/// The output names of a dry run of the command line (lücke H2), relative to the output
-/// folder.
-#[allow(clippy::too_many_arguments)]
+/// The output names of a dry run of the command line (lücke H2) with the request the runtime
+/// would make, relative to the output folder (with the sidecar's `output_subdir`).
 fn planned_outputs(
     runtime: &RuntimeOptions,
     config: &Config,
     state_dir: &Path,
     folder: &HotfolderConfig,
-    path: &Path,
-    template: &str,
-    params: &BTreeMap<String, (String, Origin)>,
-    sidecar: Option<&crate::sidecar::Sidecar>,
+    spec: &JobSpec,
 ) -> (Option<Vec<String>>, Option<serde_json::Value>) {
     let staging = state_dir.join("test").join(new_job_id());
     let out = exec::out_dir(&staging);
     if fs::create_dir_all(&out).is_err() {
         return (None, None);
     }
-    let spec = JobSpec {
-        hotfolder: folder.name.clone(),
-        job: String::new(),
-        inputs: vec![path.to_path_buf()],
-        template: template.to_owned(),
-        params: params
-            .iter()
-            .map(|(k, (v, _))| (k.clone(), v.clone()))
-            .collect(),
-        profile: sidecar
-            .and_then(|s| s.profile.clone())
-            .or_else(|| Some(folder.profile.clone()).filter(|p| !p.is_empty())),
-        data: None,
-        pages: sidecar.map(|s| s.pages.clone()).unwrap_or_default(),
-        output_pattern: None,
-        now: runtime.clock.now_unix(),
-        attempt: 1,
-        output_subdir: None,
-        source_dir: None,
-    };
     let mut service = config.service.clone();
     service.state_dir = state_dir.to_path_buf();
     let mut extra = runtime.extra_args.clone();
     extra.push("--dry-run".to_owned());
-    let command = exec::command(&service, &runtime.cli, &extra, &spec, &staging);
+    let command = exec::command(&service, &runtime.cli, &extra, spec, &staging);
     let limits = Limits {
         timeout: TEST_TIMEOUT,
         memory_mb: folder.memory_mb,
@@ -924,10 +897,15 @@ fn planned_outputs(
             .filter_map(|f| f.get("path")?.as_str())
             .map(|p| {
                 let p = Path::new(p);
-                p.strip_prefix(&out)
+                let name = p
+                    .strip_prefix(&out)
                     .unwrap_or(p)
                     .to_string_lossy()
-                    .replace('\\', "/")
+                    .replace('\\', "/");
+                match &spec.output_subdir {
+                    Some(subdir) => format!("{}/{name}", subdir.trim_end_matches(['/', '\\'])),
+                    None => name,
+                }
             })
             .collect()
     });

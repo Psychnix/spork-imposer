@@ -143,6 +143,19 @@ pub struct Entry {
     /// The failed job whose inputs this job runs again (`retry`, spec 10.1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retry_of: Option<String>,
+    /// Where the inputs, sidecars and data source of a failed job went in the error folder;
+    /// set with `Error`. A name already taken there gets a number (`retry` takes them back).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub error_files: Vec<MovedFile>,
+}
+
+/// A file moved out of the input folder.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MovedFile {
+    /// Its name in the input folder.
+    pub name: String,
+    /// Its name in the folder it went to.
+    pub to: String,
 }
 
 /// A new job id (UUID v7).
