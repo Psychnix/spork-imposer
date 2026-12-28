@@ -21,7 +21,7 @@
 Bei mehreren Ursachen gilt die höchste Nummer unter 4 vor 4 nur, wenn kein interner Fehler auftrat.
 
 ## 3 Befehle
-### `spork impose <job.spork | --template T> [inputs…] [-o OUT] [--set k=v …] [--profile P] [--data FILE] [--sheet N] [--json]`
+### `spork impose <job.spork | --template T> [inputs…] [-o OUT] [--set k=v …] [--profile P] [--data FILE] [--sheet N] [--pages <datei>=<bereich> …] [--dry-run] [--json]`
 1. Auftrag laden (`load_job`, Migration) **oder** Vorlage `T` (ID oder Pfad zu `*.spork-template`) instanziieren (Abschnitt 5).
 2. Eingaben: Mit Auftrag ersetzen die Positionsargumente die Quellen der Reihe nach (Anzahl muss passen, sonst Code 2); ohne sie gelten die Pfade im Auftrag (relativ zur Auftragsdatei). Mit Vorlage verteilt deren `input_mapping` die Eingaben auf die Teile.
 3. Jede Quelle analysieren (`analyze_with`), `SourceDoc` aktualisieren (SHA-256, Seitenzahl). Verschlüsselt ohne Passwort → `E_SOURCE_ENCRYPTED`, Code 2. Passwörter nur über `--password-file <datei>` (Zeilen `<dateiname><TAB><passwort>`, der Dateiname oder der volle Pfad der Quelle), nie als Argument; `--password-file -` liest die Zeilen von der Standardeingabe, so gibt die Session Passwörter weiter, ohne eine Datei zu schreiben (ein Passwort kann dann keinen Zeilenumbruch enthalten).
@@ -31,6 +31,12 @@ Bei mehreren Ursachen gilt die höchste Nummer unter 4 vor 4 nur, wenn kein inte
 7. Ausgabe planen (`plan_output`), Dateinamen aus `OutputSettings.file_name` rendern (Abschnitt 6), komponieren (`compose` bzw. `compose_stream` bei VDP). `-o` ist eine Datei, wenn genau eine Datei entsteht, sonst ein Ordner. Ohne `-o` neben den Auftrag bzw. die erste Eingabe. `--on-conflict overwrite|number|fail` ersetzt für diesen Lauf `job.output.on_conflict` (`fail` entspricht `ask`: ein Lauf ohne Oberfläche kann nicht fragen und endet mit Code 3); die Session setzt es für `export { on_conflict }`. Die Dateinamen kommen aus `spork_session::file_names`, derselben Funktion wie der Ausschnitt `output_files` der Session, damit sich die Dateiliste der Oberfläche nicht von der Ausgabe unterscheidet.
 8. Exporte aus `job.exports` (JDF, CIP3, Schnittdaten, Bericht) mitschreiben, wenn dort eingeschaltet, in den Ordner der PDFs. Die Namen kommen aus den Dateinamen-Vorlagen der Einstellungen (Abschnitt 6) mit dem Schlüssel der ersten PDF. CIP3 und SVG schreiben je Bogen bzw. Bogenseite eine Datei; sie nehmen den Namen ohne Endung als Stamm (`<stamm>-L1-S1.ppf`, `<stamm>-L1-S1-front.svg`). Ein Bericht mit der Endung `.html` oder `.htm` wird HTML, sonst PDF. Schnittdaten `pdf_layer` sind keine Datei: Die Komposition zeichnet die Schnittlinien auf eine eigene Ebene der PDF.
 9. `--sheet N` (1-basiert, Nummer des Bogens im Auftrag: die Layouts nacheinander, unabhängig von `sheet_order`, das nur die Reihenfolge in den Dateien ändert) schreibt nur den Bogen `N` als eine eigene PDF (Vorderseite, dann Rückseite, auch wenn der Auftrag die Ausgabe nach Seiten teilt oder die Rückseiten zuerst ordnet) und lässt die Auftragsexporte weg; die Seiten des Bogens (Drehung, Passer) sind dieselben wie bei der vollen Ausgabe. Mit variablen Daten ist der Schalter nicht erlaubt, und ein Bogen jenseits der Anzahl ist ein Eingabefehler (Code 2). Die Sitzung nutzt ihn für die Bogenvorschau (`preview_sheet`, Session-RPC 8.2).
+
+**`--pages <datei>=<bereich>`** (wiederholbar, nur mit `--template`) wählt die Seiten einer Eingabedatei mit einem Bereichsausdruck (`1-8, 13`, wie im Modell) in der geschriebenen Reihenfolge, bevor `input_mapping` sie auf die Teile verteilt. Die Datei heißt wie übergeben oder mit ihrem Dateinamen. Unbekannte Datei, doppelte Angabe, falscher oder leerer Bereich → Code 2.
+
+**`--dry-run`** führt die Schritte bis zur Ausgabeplanung aus (Prüfung, Dateinamen einschließlich der Exporte aus `job.exports` und der Regel für vorhandene Dateien), schreibt keine Datei, legt keinen Ordner an und komponiert nicht. Die JSON-Antwort hat die Form des echten Laufs, `files` ohne `sha256` (Exporte ohne `pages`); ohne `--json` stehen die Pfade zeilenweise auf stdout. Meldungen, die erst beim Komponieren entstehen (PDF/X, einzelne Bögen bei variablen Daten), fehlen.
+
+**Vorlagen mit `auto_layout: true`** plant `impose` nach Spec Hotfolder 6.2.
 
 ### `spork info <file.pdf…> [--json]`
 Analyse je Datei: Seitenzahl, PDF-Version, Boxen je Seite (bei gleichen Boxen zusammengefasst), Farbräume und Sonderfarben, Schriften (eingebettet/Teilmenge), PDF/X-Version und OutputIntent, Verschlüsselung, Reparaturen, dazu die Meldungen aus `SourceAnalysis::issues`. Code 1 bei Fehler-Meldungen.
@@ -58,7 +64,7 @@ Laden mit Migration (Code 2 bei Lesefehlern), `validate`, Bibliotheksprüfungen 
 ### `spork library list [--kind K]|import <file…> [--layer user|team:<dir>]|export <id…> -o DIR`
 `import` liest Assets und Vorlagen (`load_asset`/`load_template`), prüft sie und speichert sie in die Ebene; eine vorhandene ID wird nur mit `--replace` ersetzt. `export` schreibt kanonische Dateien (`to_file_string`).
 
-### `spork schema [job|template|asset|session]`
+### `spork schema [job|template|asset|session|hotfolders|sidecar]`
 Gibt das JSON-Schema aus (dieselbe Funktion wie `cargo xtask gen-schema`, dafür nach `spork-model::schema` verschoben). `session` gibt das Schema der Sitzungsnachrichten aus (`Request`, `Message`, `Recording`; `schema/session.schema.json`). `hotfolders` und `sidecar` kommen mit M12 (Code 2 mit Hinweis).
 
 ### `spork hotfolder run <hotfolders.toml>`

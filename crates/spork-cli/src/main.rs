@@ -3,6 +3,7 @@
 //! `spork`: command-line interface (spec `cli`). With the hidden subcommand `__worker` it is
 //! also the PDF worker process of app and hotfolder service (ADR-0014).
 
+mod auto_layout;
 mod cmd;
 mod common;
 mod exports;

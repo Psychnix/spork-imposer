@@ -13,7 +13,7 @@ use crate::common::{Ctx, Failure, Outcome};
 /// Arguments of `spork schema`.
 #[derive(Debug, Args)]
 pub struct SchemaArgs {
-    /// Which schema: job (default), template, asset or session.
+    /// Which schema: job (default), template, asset, session, hotfolders or sidecar.
     #[arg(value_name = "KIND")]
     pub kind: Option<String>,
 }
@@ -21,22 +21,25 @@ pub struct SchemaArgs {
 /// `spork schema`.
 ///
 /// # Errors
-/// Exit code 2 for an unknown kind, and for the kinds that come with M12.
+/// Exit code 2 for an unknown kind.
 pub fn schema(ctx: &Ctx, args: &SchemaArgs) -> Result<Outcome, Failure> {
     let name = args.kind.as_deref().unwrap_or("job");
     if name == "session" {
         return schema_outcome(&spork_session::session_schema(), "session.schema.json");
     }
+    if name == "hotfolders" {
+        return schema_outcome(&spork_automation::config_schema(), "hotfolders.schema.json");
+    }
+    if name == "sidecar" {
+        return schema_outcome(&spork_automation::sidecar_schema(), "sidecar.schema.json");
+    }
     let kind = match name {
         "job" => SchemaKind::Job,
         "template" => SchemaKind::Template,
         "asset" => SchemaKind::Asset,
-        "hotfolders" | "sidecar" => {
-            return Err(Failure::later(&format!("the schema `{name}`"), "M12"));
-        }
         other => {
             return Err(Failure::input(format!(
-                "unknown schema `{other}`; use job, template, asset or session"
+                "unknown schema `{other}`; use job, template, asset, session, hotfolders or sidecar"
             )));
         }
     };

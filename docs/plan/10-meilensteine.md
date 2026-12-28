@@ -205,6 +205,12 @@
 ### M12 – Automatisierung `[SONNET]` · M
 - **Kontext-Einstieg:** `00-index`, `08-automation-schnittstellen` (8.2, 8.3), `docs/specs/hotfolder.md`.
 - **Aufgaben:** `spork-automation` nach Spec, `spork-hotfolderd` + OS-Dienst-Integration (Windows-Dienst, systemd, launchd), Statusanzeige im Infobereich, JSON-RPC-IPC, Arbeitsbereich Automatisierung, Sidecar-Dateien & Dateinamen-Variablen, Verkettung, Protokolle; Gleichwertigkeit von GUI und CLI prüfen (8.2). Dazu aus dem Review: Journal und Wiederanlauf, Polling-Rückfall, Kindprozess je Auftrag mit Limits, Vorlagen mit automatischer Planung, Aufbewahrungsfristen.
+- **Teile** (Bestandsaufnahme 2026-12-28: `spork-automation` und `spork-hotfolderd` sind leere Gerüste, `spork hotfolder run` meldet „kommt mit M12“, die Lücken H1 bis H3 aus `hotfolder.md` 13 sind offen, der Arbeitsbereich `automation` hat nur Platzhalter-Panels; ein PR je Teil):
+  - [ ] M12a Konfiguration und CLI-Lücken: Typen `spork_automation::config`, Lesen und Prüfung nach `hotfolder.md` 3, Sidecar-Typen (4.4), Dateinamen-Variablen und Muster (6.3), H3 `spork schema hotfolders|sidecar` mit `gen-schema`, H1 `auto_layout` in `spork impose --template`, H2 `--dry-run` und `--pages`. Texte `hotfolder.ftl`.
+  - [ ] M12b Laufzeit: Erkennen mit Ereignissen und Polling, Stabilität, Modus Einzeln und Dateigruppe, Parameter-Vorrang, variable Daten, Journal, Warteschlange, Kindprozess je Auftrag mit Grenzen, Wiederholen, Wiederanlauf, ein Besitzer (4, 5, 6.1, 9.1). Tests Nr. 1 bis 8, 10 bis 13, 15.
+  - [ ] M12c Nachaktionen, Verkettung, Aufbewahrung, Protokolle (7, 8, 10.2). Tests Nr. 9, 14, 17, 18.
+  - [ ] M12d Betrieb: IPC (10.1) über Unix-Socket und Named Pipe mit Zugriffsschutz, `spork-hotfolderd run|status|service`, `spork hotfolder run`, systemd-, launchd- und Windows-Dienst, Installationsdoku je System (9.2). Test Nr. 16. Setzt den offenen Punkt Nr. 10 voraus.
+  - [ ] M12e Oberfläche: Arbeitsbereich Automatisierung (12.1 bis 12.6), Statusleiste (11.1), „Im Programm ausführen“, Infobereich `spork-hotfolderd tray` (11.2), Gleichwertigkeit GUI und CLI (8.2), Abnahme M12. Test Nr. 19.
 - **Abnahme:** Integrationstests (Stabilität, Fehlerpfad, Verkettung, Parallelität, Sicherheitsfälle Symlink/Traversal); Installationsdoku je OS.
 
 ### M13 – Packaging, Doku, Übersetzung `[SONNET]` · M

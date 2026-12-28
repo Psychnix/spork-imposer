@@ -29,10 +29,14 @@ use spork_engine::output::{plan_output, press_output};
 use spork_engine::{Input, MonoMeasure};
 use spork_ipc::Worker;
 use spork_ipc::pdf::PROTOCOL;
+use spork_library::{Library, LibraryDirs};
 use spork_model::analysis::sha256_of;
 use spork_model::compose::{ComposeFile, ComposeRequest, ComposeSource};
 use spork_model::job::SourceKind;
-use spork_model::{RenderContext, SourceId, load_job};
+use spork_model::suggest::SuggestRequest;
+use spork_model::{AssetKind, RenderContext, SourceId, load_job, to_file_string};
+use spork_pdf::analyze::analyze_with;
+use spork_pdf::image::ImageOptions;
 use spork_session::compose_in_worker;
 
 const NOW: &str = "2026-12-09T14:30:00+01:00";
@@ -1088,11 +1092,11 @@ fn library_list_import_export() {
 
 #[test]
 fn schema() {
-    for kind in ["job", "template", "asset"] {
+    for kind in ["job", "template", "asset", "hotfolders", "sidecar"] {
         let name = format!("schema-{kind}");
         golden(&Case::new(&name, &["schema", kind]).digest());
     }
-    golden(&Case::new("schema-later", &["--json", "schema", "sidecar"]).code(2));
+    golden(&Case::new("schema-unknown", &["--json", "schema", "nothing"]).code(2));
 }
 
 #[test]
@@ -1354,4 +1358,426 @@ fn a_bad_time_is_an_input_error() {
         .output()
         .expect("run");
     assert_eq!(out.status.code(), Some(2));
+}
+
+// ---------------------------------------------------------------------------------------------
+// `auto_layout`, `--dry-run` and `--pages` (spec `hotfolder` 13, H1 and H2)
+
+const FLAT_NUP: &str =
+    include_str!("../../../resources/library/templates/template.flat-nup.spork-template");
+
+/// A copy of `template.flat-nup` with `auto_layout` switched on, and the business card.
+fn auto_layout_setup() -> Vec<Step<'static>> {
+    vec![
+        Step::Fixture("business-card.pdf", "card.pdf"),
+        Step::Text("auto.spork-template", FLAT_NUP),
+        Step::Replace(
+            "auto.spork-template",
+            "\"auto_layout\": false",
+            "\"auto_layout\": true",
+        ),
+    ]
+}
+
+/// With the gap of the template (6 mm) the crop marks of every sheet the planning tries do not
+/// fit, so the cases that need a suggestion widen it.
+const AUTO_GAP: &str = "gap=12mm";
+
+#[test]
+fn impose_auto_layout() {
+    golden(
+        &Case::new(
+            "impose-auto-layout",
+            &[
+                "--json",
+                "impose",
+                "--template",
+                "auto.spork-template",
+                "card.pdf",
+                "--set",
+                AUTO_GAP,
+                "-o",
+                "out/",
+            ],
+        )
+        .setup(auto_layout_setup()),
+    );
+}
+
+#[test]
+fn impose_auto_layout_without_a_suggestion_is_exit_code_1() {
+    golden(
+        &Case::new(
+            "impose-auto-layout-none",
+            &[
+                "--json",
+                "impose",
+                "--template",
+                "auto.spork-template",
+                "card.pdf",
+                "-o",
+                "out/",
+            ],
+        )
+        .setup(auto_layout_setup())
+        .code(1),
+    );
+}
+
+/// Runs a command that must succeed and returns its JSON report.
+fn report(dir: &Path, args: &[&str]) -> Value {
+    let out = run_in(dir, args);
+    assert!(
+        out.status.success(),
+        "`{}` failed: {}",
+        args.join(" "),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    serde_json::from_slice(&out.stdout).expect("JSON report")
+}
+
+fn file_paths(report: &Value) -> Vec<String> {
+    report["files"]
+        .as_array()
+        .expect("files")
+        .iter()
+        .map(|f| f["path"].as_str().expect("path").replace('\\', "/"))
+        .collect()
+}
+
+#[test]
+fn auto_layout_equals_planning_and_applying_the_first_suggestion() {
+    let Some(card) = fixture("business-card.pdf") else {
+        return;
+    };
+    let dir = temp_dir("auto-layout-equivalence");
+    fs::copy(card, dir.join("card.pdf")).expect("copy");
+    let template = FLAT_NUP.replace("\"auto_layout\": false", "\"auto_layout\": true");
+    fs::write(dir.join("auto.spork-template"), template).expect("write");
+    let auto = report(
+        &dir,
+        &[
+            "--json",
+            "impose",
+            "--template",
+            "auto.spork-template",
+            "card.pdf",
+            "--set",
+            AUTO_GAP,
+            "-o",
+            "out/",
+        ],
+    );
+
+    // The same job without the planning, then planned and applied here.
+    report(
+        &dir,
+        &[
+            "--json",
+            "template",
+            "apply",
+            "auto.spork-template",
+            "card.pdf",
+            "--set",
+            AUTO_GAP,
+            "-o",
+            "job.spork",
+        ],
+    );
+    let mut job = load_job(&fs::read_to_string(dir.join("job.spork")).expect("job"))
+        .expect("load")
+        .doc;
+    let library = Library::load(&LibraryDirs {
+        team: Vec::new(),
+        user: None,
+    });
+    let mut presets = job.overrides.clone();
+    for kind in [
+        AssetKind::Press,
+        AssetKind::Paper,
+        AssetKind::SheetFormat,
+        AssetKind::FoldScheme,
+        AssetKind::MarkDef,
+        AssetKind::MarkSet,
+    ] {
+        for entry in library.list(kind) {
+            if !presets.contains(&entry.doc.asset_ref()) {
+                presets.insert(entry.doc.clone());
+            }
+        }
+    }
+    let source = &job.sources[0];
+    let analysis = analyze_with(
+        &dir.join("card.pdf"),
+        None,
+        &ImageOptions::default(),
+        &mut |_, _| true,
+    )
+    .expect("analyse");
+    let sources = BTreeMap::from([(source.id, analysis.meta)]);
+    let part = job.products[0].parts[0].id;
+    let base = job.layouts[0].clone();
+    let mut request = SuggestRequest::new(part, base.id);
+    request.top = 1;
+    request.presses = base.sheet.press.iter().cloned().collect();
+    request.work_styles = vec![base.sheet.work_style];
+    let context = RenderContext {
+        now: NOW_SECONDS,
+        utc_offset_minutes: 60,
+        user: String::new(),
+        host: String::new(),
+    };
+    let suggestions = spork_engine::suggest::suggest(
+        &Input {
+            job: &job,
+            sources: &sources,
+            library: &presets,
+            context: &context,
+            measure: Arc::new(MonoMeasure),
+            mark_files: &BTreeMap::new(),
+            records: None,
+        },
+        &request,
+    );
+    let first = suggestions.list.first().expect("a suggestion");
+    assert_ne!(first.layout, base, "the planning changes the layout");
+    spork_engine::suggest::apply(&mut job, first);
+    let _ = spork_library::embed_snapshots(&mut job, &library);
+    fs::write(dir.join("applied.spork"), to_file_string(&job)).expect("write job");
+    // Into the same folder: the document ids of a PDF depend on its path.
+    fs::remove_dir_all(dir.join("out")).expect("remove the first output");
+    let manual = report(&dir, &["--json", "impose", "applied.spork", "-o", "out/"]);
+
+    assert_eq!(auto["files"][0]["sha256"], manual["files"][0]["sha256"]);
+    assert_eq!(auto["stats"], manual["stats"]);
+}
+
+/// Every file below `dir`.
+fn files_below(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for entry in fs::read_dir(dir).expect("read dir") {
+        let path = entry.expect("entry").path();
+        if path.is_dir() {
+            out.extend(files_below(&path));
+        }
+        out.push(path);
+    }
+    out.sort();
+    out
+}
+
+#[test]
+fn impose_dry_run() {
+    golden(
+        &Case::new(
+            "impose-dry-run",
+            &[
+                "--json",
+                "impose",
+                "--template",
+                "template.booklet-saddle",
+                "src.pdf",
+                "--dry-run",
+                "-o",
+                "out/",
+            ],
+        )
+        .setup(vec![Step::Spike("src.pdf")]),
+    );
+}
+
+#[test]
+fn dry_run_names_the_files_of_the_real_run_and_writes_nothing() {
+    let dir = temp_dir("dry-run-equivalence");
+    spike(&dir, "src.pdf");
+    report(
+        &dir,
+        &[
+            "--json",
+            "template",
+            "apply",
+            "template.booklet-saddle",
+            "src.pdf",
+            "-o",
+            "job.spork",
+        ],
+    );
+    // Exports of the job, one PDF per sheet side, and existing files that get numbers.
+    let args = [
+        "--json",
+        "impose",
+        "job.spork",
+        "--set",
+        "/output/split=\"per_side\"",
+        "--set",
+        "/exports/jdf={\"version\":\"xjdf22\",\"file_name\":\"{job.name}.xjdf\"}",
+        "--set",
+        "/exports/cip3={\"file_name\":\"{job.name}.ppf\"}",
+        "--set",
+        "/exports/report={\"file_name\":\"{job.name}-report.html\"}",
+        "--on-conflict",
+        "number",
+        "-o",
+        "out/",
+    ];
+    let dry_args: Vec<&str> = args.iter().copied().chain(["--dry-run"]).collect();
+    for round in 0..2 {
+        let before = files_below(&dir);
+        let dry = report(&dir, &dry_args);
+        assert_eq!(
+            files_below(&dir),
+            before,
+            "round {round}: nothing is written"
+        );
+        assert!(dry["files"][0].get("sha256").is_none());
+        let real = report(&dir, &args);
+        assert_eq!(file_paths(&dry), file_paths(&real), "round {round}");
+        let kinds = |r: &Value| -> Vec<Value> {
+            r["files"]
+                .as_array()
+                .expect("files")
+                .iter()
+                .map(|f| json!([f["kind"], f["pages"]]))
+                .collect()
+        };
+        assert_eq!(kinds(&dry), kinds(&real), "round {round}");
+    }
+
+    // Without --json the names are printed, one per line.
+    let out = run_in(&dir, &["impose", "job.spork", "--dry-run", "-o", "fresh/"]);
+    assert!(out.status.success());
+    let text = String::from_utf8_lossy(&out.stdout).replace('\\', "/");
+    assert_eq!(text.lines().count(), 1, "{text}");
+    assert!(text.starts_with("fresh/") && text.trim_end().ends_with(".pdf"));
+    assert!(!dir.join("fresh").exists());
+}
+
+#[test]
+fn dry_run_counts_the_planned_pdfs_when_an_export_takes_their_name() {
+    let dir = temp_dir("dry-run-shared-name");
+    spike(&dir, "src.pdf");
+    report(
+        &dir,
+        &[
+            "--json",
+            "template",
+            "apply",
+            "template.booklet-saddle",
+            "src.pdf",
+            "-o",
+            "job.spork",
+        ],
+    );
+    let args = |conflict: &'static str| {
+        vec![
+            "--json",
+            "impose",
+            "job.spork",
+            "--set",
+            "/output/file_name=\"result.pdf\"",
+            "--set",
+            "/exports/report={\"file_name\":\"result.pdf\"}",
+            "--on-conflict",
+            conflict,
+            "-o",
+            "out/",
+        ]
+    };
+    // Numbered: the report takes the next free name after the PDF, as in the real run.
+    let numbered = args("number");
+    let dry_args: Vec<&str> = numbered.iter().copied().chain(["--dry-run"]).collect();
+    let dry = report(&dir, &dry_args);
+    let names = file_paths(&dry);
+    assert_eq!(names.len(), 2, "{names:?}");
+    assert_ne!(names[0], names[1], "{names:?}");
+    let real = report(&dir, &numbered);
+    assert_eq!(names, file_paths(&real));
+
+    // Fail: the dry run fails where the real run would, in a fresh folder.
+    let failing = args("fail");
+    let mut dry_args: Vec<&str> = failing.iter().copied().chain(["--dry-run"]).collect();
+    let at = dry_args.iter().position(|a| *a == "out/").expect("out");
+    dry_args[at] = "fresh/";
+    let out = run_in(&dir, &dry_args);
+    assert_eq!(
+        out.status.code(),
+        Some(3),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    assert!(!dir.join("fresh").exists());
+}
+
+fn pages_case<'a>(name: &'a str, pages: &'a str) -> Case<'a> {
+    Case::new(
+        name,
+        &[
+            "--json",
+            "impose",
+            "--template",
+            "template.booklet-saddle",
+            "book.pdf",
+            "--pages",
+            pages,
+            "-o",
+            "out/",
+        ],
+    )
+    .setup(vec![Step::Fixture("book-1024.pdf", "book.pdf")])
+}
+
+#[test]
+fn impose_selected_pages() {
+    golden(&pages_case("impose-pages", "book.pdf=1-4"));
+}
+
+#[test]
+fn impose_pages_of_an_unknown_file_or_a_bad_range_is_exit_code_2() {
+    golden(&pages_case("impose-pages-unknown-file", "other.pdf=1-4").code(2));
+    golden(&pages_case("impose-pages-bad-range", "book.pdf=1-4,").code(2));
+    golden(&pages_case("impose-pages-out-of-range", "book.pdf=2000").code(2));
+}
+
+#[test]
+fn selected_pages_are_what_the_template_distributes() {
+    let Some(book) = fixture("book-1024.pdf") else {
+        return;
+    };
+    let dir = temp_dir("pages-selection");
+    fs::copy(book, dir.join("book.pdf")).expect("copy");
+    let impose = |pages: &str, out: &str| {
+        report(
+            &dir,
+            &[
+                "--json",
+                "impose",
+                "--template",
+                "template.booklet-saddle",
+                "book.pdf",
+                "--pages",
+                pages,
+                "-o",
+                out,
+            ],
+        )
+    };
+    let four = impose("book.pdf=1-4", "four/");
+    let eight = impose("book.pdf=1-8", "eight/");
+    let later = impose("book.pdf=5-8", "later/");
+    // Four pages of a saddle booklet are one sheet with two sides, eight are two.
+    assert_eq!(four["stats"]["sheets"], 1);
+    assert_eq!(four["stats"]["sides"], 2);
+    assert_eq!(four["stats"]["blank_pages"], 0);
+    assert_eq!(eight["stats"]["sheets"], 2);
+    // The same number of other pages is another output.
+    assert_eq!(later["stats"]["sheets"], 1);
+    assert_ne!(four["files"][0]["sha256"], later["files"][0]["sha256"]);
+}
+
+#[test]
+fn pages_need_a_template() {
+    let dir = temp_dir("pages-without-template");
+    let out = run_in(&dir, &["impose", "job.spork", "--pages", "a.pdf=1"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--template"));
 }

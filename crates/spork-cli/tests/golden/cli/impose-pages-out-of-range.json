@@ -1,8 +1,8 @@
 {
   "exit_code": 2,
   "stdout": {
-    "command": "schema",
-    "error": "the schema `sidecar` comes with M12 and is not available yet",
+    "command": "impose",
+    "error": "--pages book.pdf=2000: Seite 2000 liegt außerhalb von 1 bis 1024.",
     "exit_code": 2,
     "files": [],
     "issues": [],

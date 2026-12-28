@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Findings of the hotfolder (hotfolder-finding-<code>, spec hotfolder 3.3).
+
+hotfolder-finding-e-hf-config-syntax =
+    The configuration cannot be read: { $message }{ $line ->
+        [0] {""}
+       *[other] { " " }(line { $line }, column { $column })
+    }
+hotfolder-finding-e-hf-duplicate-name = Two hotfolders are called “{ $name }”.
+hotfolder-finding-e-hf-dir-missing = The folder “{ $path }” is missing or is not a folder.
+hotfolder-finding-e-hf-dir-overlap = The folder “{ $path }” overlaps the input folder “{ $other }” of the hotfolder “{ $name }”.
+hotfolder-finding-e-hf-template =
+    { $problem ->
+        [missing] The template “{ $template }” is not in the library.
+        [unknown] The template “{ $template }” has no parameter “{ $param }”.
+       *[value] The value “{ $value }” is not valid for the parameter “{ $param }”.
+    }
+hotfolder-finding-e-hf-regex =
+    { $problem ->
+        [unknown-group] The group “{ $group }” is not a parameter of the template.
+        [no-group] The expression needs a named group “group”.
+       *[syntax] The expression cannot be compiled: { $detail }
+    }
+hotfolder-finding-e-hf-cycle = The chaining forms a circle: { $chain }
+hotfolder-finding-e-hf-action =
+    { $problem ->
+        [program] The “run” action needs an absolute program path.
+        [url] The “webhook” action needs an https or http address.
+        [header] The “webhook” action needs “header” and “header_env” together.
+        [chain] The “chain” action does not name an existing hotfolder.
+        [subdir] The subfolder of the action leaves the target folder.
+       *[target] The action has no target folder.
+    }
+hotfolder-finding-e-hf-mapped-drive = “{ $path }” lies on a mapped network drive. Windows services do not see it; use the UNC path.
+hotfolder-finding-w-hf-http = The webhook to “{ $host }” is sent unencrypted (http).
+hotfolder-finding-w-hf-network-events = “{ $path }” lies on a network drive; switch on “polling_only”.
+hotfolder-finding-w-hf-no-error-action = There is no error action, and the error folder “{ $path }” lies next to the input folder.
+hotfolder-finding-e-hf-pattern =
+    { $problem ->
+        [unknown] The pattern names the unknown variable “{ $variable }”.
+       *[syntax] The pattern is malformed at “{ $variable }”.
+    }
+hotfolder-finding-e-hf-sidecar-invalid =
+    { $problem ->
+        [size] The sidecar file is larger than 64 KB ({ $detail } bytes).
+        [template] The sidecar file must not name a template as a path: { $detail }
+        [profile] The sidecar file must not name an output profile as a path: { $detail }
+        [param] “{ $detail }” is not a parameter name.
+        [pages] The page selection may only name file names: { $detail }
+        [subdir] The subfolder “{ $detail }” is not allowed.
+        [version] Version { $detail } of the sidecar file is not supported.
+       *[json] The sidecar file is not valid: { $detail }
+    }

@@ -4,10 +4,11 @@
 
 ## Current
 - **Milestone:** M12 Automation (Block B, **Sonnet** rules; the session runs on Opus by the owner's choice, see Deviations), next. M11 is finished (details `docs/status-archive/2026-12-m11.md`). M12 is in `docs/plan/10-meilensteine.md`.
-- **Now:** M11f2b in review (PR), with it the M11 acceptance; then M12 (inventory against the plan, split into parts).
+- **Now:** M12 split into M12a to M12e (`docs/plan/10-meilensteine.md`); M12a (configuration, sidecar, schemas, CLI gaps H1 to H3) next. Open point no. 10 settled: the assumption of `hotfolder.md` 13 holds, with Windows as a service on SMB shares first.
 - **M11 acceptance (2026-12-28):** the 19 tests of `files.md` 16 exist, among them the crash recovery test (no. 3), the relink scenarios (no. 7) and the first-start test (no. 9). Open from M11: inline errors in panels, on the recovery card and on the error tab have no expandable details; error toasts that are not session errors still stay until closed; job templates of the user library are not part of a settings backup.
 - **Open from M11d:** a saved job whose sources have no cached analysis (another computer, emptied cache) opens without page analysis; the app starts `analyze_sources` only for examples so far. `F1` with the Windows `explorer` may drop the anchor (not tried on Windows).
 - **M10 acceptance (2026-12-25):** every 1.0 function of chapter 02 is reachable in the UI, checked by `feature_reachability`. Exceptions: A09 `file.pack` (M11, gap L3); G03 inserting a data field (engine backlog, no entry yet); engine gaps skipped by ID: G07 (record check, PD4 = E3) and I06 (free angle, PD13 = E8); H08 (M14). J04–J10 (hotfolders): only the command `automation.hotfolders` is checked; service and panels come with M12. The other skips of the test are gestures, dialogs and automatic behaviour covered elsewhere. Visual tests: the panel snapshots of `panels-domain.md` 16.2 and the workspace baselines.
+- **M12a (2026-12-28):** `spork-automation` has the configuration (`config::parse`, `config::validate` with the codes of `hotfolder.md` 3.3), sidecar files, file name variables and patterns; `spork schema hotfolders|sidecar` and `schema/*.schema.json` (H3); `spork impose --template` plans parts of an `auto_layout` template (H1); `--dry-run` and `--pages` (H2). Open: the auto-planning drops a candidate whose crop marks are clipped while the plain layout only warns (`W_MARK_CLIPPED`), so `template.flat-nup` with its default gap of 6 mm has no suggestion; `--dry-run` lacks findings that only arise while composing (PDF/X, per-sheet findings with variable data); `auto_layout` applies to `impose`, not to `template apply`; mapped drives are detected only once the service supplies the Windows call (M12d), network drives on macOS not at all.
 - **Blocked:** –
 
 ## Done
@@ -110,7 +111,6 @@ Later:
   - plan, specs and ADRs 0001–0024 are German; translated step by step (ADR-0025 point 2).
 - No. 8: confirm "GPL-3.0 or later" (before the first public release).
 - No. 9: real, anonymised test jobs for acceptance point 2 (before M5).
-- No. 10: target environment for the hotfolder (before M12).
 - Apple developer account, SignPath application (before M13); beta testers (before M15); pictogram license (M13); short legal review of the AGPL worker (before M15).
 
 The full list is in `docs/plan/12-risiken-glossar.md` section 12.2.

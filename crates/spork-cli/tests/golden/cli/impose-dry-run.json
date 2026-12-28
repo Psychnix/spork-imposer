@@ -1,0 +1,39 @@
+{
+  "exit_code": 0,
+  "stdout": {
+    "command": "impose",
+    "exit_code": 0,
+    "files": [
+      {
+        "kind": "pdf",
+        "pages": 2,
+        "path": "out/Broschüre.pdf"
+      }
+    ],
+    "issues": [
+      {
+        "args": {
+          "n": "2"
+        },
+        "code": "I_BLANKS_ADDED",
+        "location": {
+          "id": "0d242e71-ecc9-8dc9-bc7a-807e28432d46",
+          "kind": "layout"
+        },
+        "message": "Vakatseiten wurden ergänzt.",
+        "severity": "info"
+      }
+    ],
+    "ok": true,
+    "stats": {
+      "blank_pages": 2,
+      "cuts": 4,
+      "plates": 2,
+      "sheets": 1,
+      "sides": 2,
+      "signatures": 1,
+      "utilization": 0.4316666666666667,
+      "waste_area": 657602.0832041664
+    }
+  }
+}
