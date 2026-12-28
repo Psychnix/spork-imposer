@@ -209,6 +209,11 @@ pub fn check_pattern(
     Ok(())
 }
 
+/// Whether a unit of an expanded pattern is a condition of the template language.
+fn is_control(unit: &str) -> bool {
+    unit.starts_with("{if ") || unit.starts_with("{elif ") || matches!(unit, "{else}" | "{end}")
+}
+
 fn is_forbidden(c: char) -> bool {
     matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control()
 }
@@ -229,8 +234,12 @@ fn finish(mut units: Vec<String>) -> String {
             .rposition(|u| u == ".")
             .filter(|&at| units.len() - at <= 11 && units[at..].iter().all(|u| u.len() <= 4));
         let extension = dot.map_or_else(Vec::new, |at| units.split_off(at));
+        // Conditions of the job stay, so the pattern stays balanced: only text and values go.
         while length(&units) + length(&extension) > MAX_NAME_CHARS {
-            units.pop();
+            let Some(at) = units.iter().rposition(|u| !is_control(u)) else {
+                break;
+            };
+            units.remove(at);
         }
         units.extend(extension);
     }

@@ -19,7 +19,7 @@
 //!   Existing files are treated by `job.output.on_conflict`, like the PDFs.
 //! * Findings go into [`Exported::issues`]; I/O errors are `Failure::io` (exit code 3).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use clap::{Args, ValueEnum};
@@ -34,7 +34,9 @@ use spork_model::{ImposedJob, Issue, Job, LayoutId, LibrarySnapshots, SourceId};
 
 use crate::common::{Ctx, Failure, FileReport};
 use crate::run::Prepared;
-use crate::write::{Conflict, WrittenPdf, compose_failure, compose_sources, paths, planned_paths};
+use crate::write::{
+    Conflict, WrittenPdf, compose_failure, compose_sources, paths, planned_paths_after,
+};
 
 /// What an export function needs of the run.
 #[derive(Debug)]
@@ -89,6 +91,7 @@ pub fn planned_job_exports(
     run: &ExportRun<'_>,
     first: Option<FileKey>,
     out_dir: &Path,
+    pdfs: &BTreeSet<PathBuf>,
 ) -> Result<Vec<FileReport>, Failure> {
     let mut items = job_items(run, first);
     // As in `write_items`: a job without sheets gives no DXF file.
@@ -97,11 +100,12 @@ pub fn planned_job_exports(
     if names.is_empty() {
         return Ok(Vec::new());
     }
-    let targets = planned_paths(
+    let targets = planned_paths_after(
         &names,
         None,
         out_dir,
         Conflict::of(run.job.output.on_conflict),
+        pdfs,
     )?;
     Ok(items
         .iter()

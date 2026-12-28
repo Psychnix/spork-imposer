@@ -550,6 +550,14 @@ fn long_and_reserved_names() {
         expand_pattern(&pattern, &vars()).expect("cut"),
         "x".repeat(195)
     );
+    // A condition of the job loses its text, never its `{end}`: the pattern stays valid.
+    let pattern = format!("{}{{if side}}-{{side}}{{end}}.pdf", "y".repeat(195));
+    let out = expand_pattern(&pattern, &vars()).expect("cut");
+    assert!(
+        out.contains("{if side}") && out.ends_with("{end}.pdf"),
+        "{out}"
+    );
+    assert!(spork_expr::Template::parse(&out).is_ok(), "{out}");
     assert_eq!(sanitize_file_name(&long).chars().count(), 200);
     assert_eq!(sanitize_file_name("con.pdf"), "_con.pdf");
     assert_eq!(sanitize_file_name("COM1"), "_COM1");

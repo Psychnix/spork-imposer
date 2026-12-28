@@ -283,6 +283,7 @@ fn dry_run(
             },
             pdfs.first().map(|(_, file)| file.key),
             &out_dir,
+            &pdfs.iter().map(|(path, _)| path.clone()).collect(),
         )?;
         outcome.files.extend(exports);
     }

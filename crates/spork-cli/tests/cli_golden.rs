@@ -1652,6 +1652,62 @@ fn dry_run_names_the_files_of_the_real_run_and_writes_nothing() {
     assert!(!dir.join("fresh").exists());
 }
 
+#[test]
+fn dry_run_counts_the_planned_pdfs_when_an_export_takes_their_name() {
+    let dir = temp_dir("dry-run-shared-name");
+    spike(&dir, "src.pdf");
+    report(
+        &dir,
+        &[
+            "--json",
+            "template",
+            "apply",
+            "template.booklet-saddle",
+            "src.pdf",
+            "-o",
+            "job.spork",
+        ],
+    );
+    let args = |conflict: &'static str| {
+        vec![
+            "--json",
+            "impose",
+            "job.spork",
+            "--set",
+            "/output/file_name=\"result.pdf\"",
+            "--set",
+            "/exports/report={\"file_name\":\"result.pdf\"}",
+            "--on-conflict",
+            conflict,
+            "-o",
+            "out/",
+        ]
+    };
+    // Numbered: the report takes the next free name after the PDF, as in the real run.
+    let numbered = args("number");
+    let dry_args: Vec<&str> = numbered.iter().copied().chain(["--dry-run"]).collect();
+    let dry = report(&dir, &dry_args);
+    let names = file_paths(&dry);
+    assert_eq!(names.len(), 2, "{names:?}");
+    assert_ne!(names[0], names[1], "{names:?}");
+    let real = report(&dir, &numbered);
+    assert_eq!(names, file_paths(&real));
+
+    // Fail: the dry run fails where the real run would, in a fresh folder.
+    let failing = args("fail");
+    let mut dry_args: Vec<&str> = failing.iter().copied().chain(["--dry-run"]).collect();
+    let at = dry_args.iter().position(|a| *a == "out/").expect("out");
+    dry_args[at] = "fresh/";
+    let out = run_in(&dir, &dry_args);
+    assert_eq!(
+        out.status.code(),
+        Some(3),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    assert!(!dir.join("fresh").exists());
+}
+
 fn pages_case<'a>(name: &'a str, pages: &'a str) -> Case<'a> {
     Case::new(
         name,

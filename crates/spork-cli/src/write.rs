@@ -105,6 +105,22 @@ pub fn planned_paths(
     default_dir: &Path,
     conflict: Conflict,
 ) -> Result<Vec<PathBuf>, Failure> {
+    planned_paths_after(names, out, default_dir, conflict, &BTreeSet::new())
+}
+
+/// [`planned_paths`] as if the files of `reserved` existed already: the PDFs a dry run plans
+/// before the exports, which the real run has written by then.
+///
+/// # Errors
+/// Exit code 3: a file that exists or is reserved, with `Fail`.
+pub fn planned_paths_after(
+    names: &[String],
+    out: Option<&Path>,
+    default_dir: &Path,
+    conflict: Conflict,
+    reserved: &BTreeSet<PathBuf>,
+) -> Result<Vec<PathBuf>, Failure> {
+    let exists = |path: &Path| path.exists() || reserved.contains(path);
     let as_file = match out {
         Some(path) if names.len() == 1 => {
             let folder = path.is_dir()
@@ -125,7 +141,7 @@ pub fn planned_paths(
     };
     let mut taken: BTreeSet<PathBuf> = BTreeSet::new();
     for path in &mut chosen {
-        if path.exists() {
+        if exists(path) {
             match conflict {
                 Conflict::Overwrite => {}
                 Conflict::Fail => {
@@ -137,7 +153,7 @@ pub fn planned_paths(
                 Conflict::Number => {
                     let mut n = 2;
                     let mut candidate = numbered_path(path, n);
-                    while candidate.exists() || taken.contains(&candidate) {
+                    while exists(&candidate) || taken.contains(&candidate) {
                         n += 1;
                         candidate = numbered_path(path, n);
                     }
