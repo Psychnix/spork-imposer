@@ -128,6 +128,9 @@ pub struct Entry {
     /// the output folder or the error folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action_base: Option<String>,
+    /// The error actions wait for the inputs to reach the error folder.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub actions_wait: bool,
 }
 
 /// A new job id (UUID v7).

@@ -248,6 +248,15 @@ struct Leftover {
     extras: Vec<PathBuf>,
     /// `None`: delete.
     target: Option<PathBuf>,
+    /// Error actions that wait for the inputs to reach the error folder.
+    then: Option<Deferred>,
+}
+
+/// Error actions of a job whose inputs are still on the way to the error folder.
+#[derive(Debug)]
+struct Deferred {
+    entry: Entry,
+    log: Option<PathBuf>,
 }
 
 /// What a restored job does once its sidecar and data source are stable.
@@ -279,6 +288,8 @@ struct Folder {
     leftovers: Vec<Leftover>,
     /// Restored jobs that wait for their sidecar and data source to be stable again.
     held: BTreeMap<String, Held>,
+    /// Error actions whose inputs arrived in the error folder, with where they are now.
+    ready: Vec<(Deferred, Vec<PathBuf>)>,
     done: usize,
     error: usize,
     last_error: Option<String>,
@@ -589,6 +600,8 @@ struct Runtime {
     input_dirs: BTreeMap<String, PathBuf>,
     /// When old files were last deleted.
     last_sweep: Duration,
+    /// Action results whose journal line could not be written yet, by job.
+    unwritten: BTreeMap<String, (String, Entry)>,
 }
 
 /// The actions of one job, run by a thread of their own.
@@ -689,6 +702,7 @@ pub fn start(config: Config, options: RuntimeOptions) -> Result<RuntimeHandle, F
                 pending: BTreeMap::new(),
                 watcher,
                 leftovers: Vec::new(),
+                ready: Vec::new(),
                 held: BTreeMap::new(),
                 done: 0,
                 error: 0,
@@ -713,6 +727,7 @@ pub fn start(config: Config, options: RuntimeOptions) -> Result<RuntimeHandle, F
         cancel: Arc::clone(&cancel),
         shared: Arc::clone(&shared),
         action_runs: BTreeMap::new(),
+        unwritten: BTreeMap::new(),
         action_sender,
         action_receiver,
         input_dirs,
@@ -769,6 +784,7 @@ impl Runtime {
             let _ = thread.join();
         }
         self.collect_actions();
+        self.write_unwritten();
         for (id, result) in receiver.try_iter() {
             if result.outcome == Outcome::Cancelled {
                 self.mark_stopped(&id);
@@ -788,6 +804,8 @@ impl Runtime {
     fn tick(&mut self) {
         let at = self.options.clock.monotonic();
         self.collect_actions();
+        self.start_ready();
+        self.write_unwritten();
         if at >= self.last_sweep + SWEEP_EVERY {
             self.last_sweep = at;
             self.sweep_all();
@@ -859,6 +877,7 @@ impl Runtime {
             actions_planned: None,
             action_files: Vec::new(),
             action_base: None,
+            actions_wait: false,
         };
         change(&mut entry);
         if let Err(e) = folder.journal.append(entry.clone()) {
@@ -1417,6 +1436,7 @@ impl Runtime {
             inputs,
             extras,
             target,
+            then: None,
         });
         retry_leftovers(folder);
         let _ = fs::remove_dir_all(&staging);
@@ -1494,6 +1514,7 @@ impl Runtime {
             exec::move_inputs(&extras, &folder.error_dir)?;
             Ok(moved)
         });
+        let waiting = moved.is_err();
         let moved = match moved {
             Ok(moved) => moved,
             Err(e) => {
@@ -1509,6 +1530,7 @@ impl Runtime {
                     inputs,
                     extras,
                     target,
+                    then: None,
                 });
                 Vec::new()
             }
@@ -1556,16 +1578,28 @@ impl Runtime {
             if planned > 0 {
                 e.actions_planned = Some(planned);
                 e.action_files = lossy(&moved);
+                e.actions_wait = waiting;
             }
         });
         let _ = fs::remove_dir_all(&staging);
         let log = self.save_log(&job.hotfolder, job.now, &job.id, &text);
         if let Ok(entry) = journaled {
-            let subject = Subject {
-                base: error_dir,
-                files: moved,
-            };
-            self.begin_actions(&job.hotfolder, entry, subject, log);
+            if waiting {
+                // The actions work on the inputs: they start once the inputs got there.
+                if let Some(leftover) = self
+                    .folders
+                    .get_mut(&job.hotfolder)
+                    .and_then(|f| f.leftovers.last_mut())
+                {
+                    leftover.then = Some(Deferred { entry, log });
+                }
+            } else {
+                let subject = Subject {
+                    base: error_dir,
+                    files: moved,
+                };
+                self.begin_actions(&job.hotfolder, entry, subject, log);
+            }
         }
     }
 
@@ -1695,8 +1729,19 @@ impl Runtime {
                         (false, false) => "failed",
                     };
                     if let Some(folder) = self.folders.get_mut(&run.hotfolder) {
-                        if let Err(e) = folder.journal.append(run.entry.clone()) {
-                            folder.note("journal", &e);
+                        // A line that cannot be written is tried again; else a restart would
+                        // repeat the action on the files' old places.
+                        match folder.journal.append(run.entry.clone()) {
+                            Ok(()) => {
+                                self.unwritten.remove(&job);
+                            }
+                            Err(e) => {
+                                folder.note("journal", &e);
+                                self.unwritten.insert(
+                                    job.clone(),
+                                    (run.hotfolder.clone(), run.entry.clone()),
+                                );
+                            }
                         }
                         if !outcome.ok {
                             folder.last_error =
@@ -1733,6 +1778,57 @@ impl Runtime {
                     }
                 }
             }
+        }
+    }
+
+    /// Writes the journal lines of action results that failed before.
+    fn write_unwritten(&mut self) {
+        let unwritten = std::mem::take(&mut self.unwritten);
+        for (job, (hotfolder, entry)) in unwritten {
+            let Some(folder) = self.folders.get_mut(&hotfolder) else {
+                continue;
+            };
+            // A newer result of a running job replaces this line anyway.
+            if self
+                .action_runs
+                .get(&job)
+                .is_some_and(|run| run.entry.at != entry.at)
+            {
+                continue;
+            }
+            if let Err(e) = folder.journal.append(entry.clone()) {
+                folder.note("journal", &e);
+                self.unwritten.insert(job, (hotfolder, entry));
+            }
+        }
+    }
+
+    /// Starts the error actions whose inputs reached the error folder.
+    fn start_ready(&mut self) {
+        let now = format_utc(self.options.clock.now_unix());
+        let mut ready = Vec::new();
+        for (name, folder) in &mut self.folders {
+            for (deferred, files) in std::mem::take(&mut folder.ready) {
+                ready.push((name.clone(), folder.error_dir.clone(), deferred, files));
+            }
+        }
+        for (name, error_dir, deferred, files) in ready {
+            let mut entry = deferred.entry;
+            entry.actions_wait = false;
+            entry.action_files = lossy(&files);
+            entry.at.clone_from(&now);
+            if let Some(folder) = self.folders.get_mut(&name)
+                && let Err(e) = folder.journal.append(entry.clone())
+            {
+                folder.note("journal", &e);
+                self.unwritten
+                    .insert(entry.job.clone(), (name.clone(), entry.clone()));
+            }
+            let subject = Subject {
+                base: error_dir,
+                files,
+            };
+            self.begin_actions(&name, entry, subject, deferred.log);
         }
     }
 
@@ -1811,16 +1907,36 @@ impl Runtime {
                             extras.push(path);
                         }
                     }
+                    let log = exec::log_path(&self.service.state_dir, name, entry.now, &entry.job);
+                    let log = log.exists().then_some(log);
+                    // Error actions that waited for inputs still in the input folder wait on.
+                    let wait = entry.actions_wait && !left.is_empty();
+                    let mut entry = entry.clone();
+                    if entry.actions_wait && left.is_empty() {
+                        // The inputs got there before the restart; they keep their names.
+                        entry.action_files = entry
+                            .inputs
+                            .iter()
+                            .map(|i| folder.error_dir.join(&i.name))
+                            .filter(|path| path.exists())
+                            .map(|path| path.to_string_lossy().into_owned())
+                            .collect();
+                    }
                     if !left.is_empty() || !extras.is_empty() {
+                        let then = wait.then(|| Deferred {
+                            entry: entry.clone(),
+                            log: log.clone(),
+                        });
                         folder.leftovers.push(Leftover {
                             inputs: left,
                             extras,
                             target,
+                            then,
                         });
                         retry_leftovers(folder);
                     }
                     // The actions the journal does not list as done.
-                    if entry.actions_planned.is_some() {
+                    if entry.actions_planned.is_some() && !wait {
                         let base = match &entry.action_base {
                             Some(base) => PathBuf::from(base),
                             None if entry.state == JobState::Error => folder.error_dir.clone(),
@@ -1830,10 +1946,7 @@ impl Runtime {
                             base,
                             files: entry.action_files.iter().map(PathBuf::from).collect(),
                         };
-                        let log =
-                            exec::log_path(&self.service.state_dir, name, entry.now, &entry.job);
-                        let log = log.exists().then_some(log);
-                        self.begin_actions(name, entry.clone(), subject, log);
+                        self.begin_actions(name, entry, subject, log);
                     }
                 }
             }
@@ -2025,15 +2138,21 @@ fn retry_leftovers(folder: &mut Folder) {
         // Sidecar and data first: what stays behind after a crash is found by the input.
         let done = match &leftover.target {
             Some(dir) => exec::move_inputs(&leftover.extras, dir)
-                .and_then(|_| exec::move_inputs(&inputs, dir))
-                .map(|_| ()),
-            None => {
-                exec::delete_inputs(&leftover.extras).and_then(|()| exec::delete_inputs(&inputs))
-            }
+                .and_then(|_| exec::move_inputs(&inputs, dir)),
+            None => exec::delete_inputs(&leftover.extras)
+                .and_then(|()| exec::delete_inputs(&inputs))
+                .map(|()| Vec::new()),
         };
-        if let Err(e) = done {
-            folder.note("done or error folder", &e);
-            left.push(leftover);
+        match done {
+            Ok(moved) => {
+                if let Some(then) = leftover.then {
+                    folder.ready.push((then, moved));
+                }
+            }
+            Err(e) => {
+                folder.note("done or error folder", &e);
+                left.push(leftover);
+            }
         }
     }
     folder.leftovers = left;

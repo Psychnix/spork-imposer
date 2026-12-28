@@ -583,6 +583,7 @@ fn write_journal(site: &Site, input: &Path, states: &[(JobState, u32)]) -> Strin
                 actions_planned: None,
                 action_files: Vec::new(),
                 action_base: None,
+                actions_wait: false,
             })
             .expect("append");
     }
@@ -1291,6 +1292,48 @@ fn the_error_path_runs_its_error_action() {
     );
 }
 
+/// An error action works on the inputs in the error folder: while they cannot get there, it
+/// waits, and it runs once they arrived.
+#[test]
+fn an_error_action_waits_for_its_inputs() {
+    let Some(source) = fixture("a5-bleed3.pdf") else {
+        return;
+    };
+    let site = Site::new();
+    let copies = site.root.path().join("copies");
+    let extra = format!(
+        "on_error = [ {{ copy = {{ to = '{}' }} }} ]",
+        copies.display()
+    );
+    let config = site.config(
+        "",
+        &[Folder {
+            extra: &extra,
+            ..Folder::new("a")
+        }],
+    );
+    let handle = run(config);
+    // A file in place of the error folder: the inputs cannot be moved there.
+    let error_dir = site.dir("a", "error");
+    fs::remove_dir_all(&error_dir).expect("remove error folder");
+    fs::write(&error_dir, b"").expect("block error folder");
+    let locked = site.root.path().join("locked.pdf");
+    spork_qpdf::write_encrypted_copy(&source, &locked, "user", "owner").expect("encrypt");
+    drop_file(&locked, &site.dir("a", "in"), "locked.pdf");
+    wait_for("the error actions wait", || {
+        site.jobs("a").first().is_some_and(|e| e.actions_wait)
+    });
+    assert!(!copies.exists(), "no action ran yet");
+    fs::remove_file(&error_dir).expect("unblock");
+    fs::create_dir(&error_dir).expect("error folder");
+    let job = wait_actions(&site, "a", 1);
+    handle.stop();
+    assert!(job.actions[0].ok, "{:?}", job.actions);
+    assert!(!job.actions_wait);
+    assert_eq!(names(&copies), set(&["locked.pdf"]));
+    assert!(error_dir.join("locked.pdf").exists());
+}
+
 /// Spec 14.9: hotfolder A hands its output on to B, which takes only the whole file; a cycle
 /// is refused.
 #[test]
@@ -1467,6 +1510,7 @@ fn old_files_go_and_foreign_files_stay() {
                     actions_planned: None,
                     action_files: Vec::new(),
                     action_base: None,
+                    actions_wait: false,
                 })
                 .expect("append");
         }
