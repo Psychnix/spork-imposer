@@ -166,21 +166,29 @@ fn stability_over_checks() {
     for at in [0, 2, 4] {
         assert_eq!(tracker.observe(path, seen(1), secs(at)), Verdict::Pending);
     }
-    // Too close: neither counted nor resetting.
+    // An equal look that comes too soon does not count.
     assert_eq!(tracker.observe(path, seen(1), secs(5)), Verdict::Pending);
-    assert_eq!(tracker.observe(path, seen(9), secs(5)), Verdict::Pending);
     assert_eq!(tracker.observe(path, seen(1), secs(6)), Verdict::Stable);
     assert_eq!(tracker.observe(path, seen(1), secs(100)), Verdict::Stable);
-
-    // A change starts anew.
-    assert_eq!(tracker.observe(path, seen(2), secs(102)), Verdict::Pending);
-    for at in [104, 106] {
-        assert_eq!(tracker.observe(path, seen(2), secs(at)), Verdict::Pending);
+    // A change counts at once, also within the interval.
+    assert_eq!(
+        tracker.observe(path, seen(9), secs(100) + Duration::from_millis(100)),
+        Verdict::Pending
+    );
+    for at in [102, 104, 106] {
+        assert_eq!(tracker.observe(path, seen(9), secs(at)), Verdict::Pending);
     }
-    assert_eq!(tracker.observe(path, seen(2), secs(108)), Verdict::Stable);
+    assert_eq!(
+        tracker.observe(path, seen(1), secs(106) + Duration::from_millis(100)),
+        Verdict::Pending
+    );
+    for at in [108, 110, 112] {
+        assert_eq!(tracker.observe(path, seen(1), secs(at)), Verdict::Pending);
+    }
+    assert_eq!(tracker.observe(path, seen(1), secs(114)), Verdict::Stable);
 
-    assert_eq!(tracker.observe(path, None, secs(110)), Verdict::Gone);
-    assert_eq!(tracker.observe(path, seen(2), secs(112)), Verdict::Pending);
+    assert_eq!(tracker.observe(path, None, secs(116)), Verdict::Gone);
+    assert_eq!(tracker.observe(path, seen(2), secs(118)), Verdict::Pending);
 }
 
 #[test]

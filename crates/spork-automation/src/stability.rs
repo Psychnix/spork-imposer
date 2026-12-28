@@ -98,19 +98,22 @@ impl StabilityTracker {
         if seen.verdict == Verdict::Unstable {
             return Verdict::Unstable;
         }
-        if at.saturating_sub(seen.last) >= self.interval {
-            let same = seen.probe.size == probe.size && seen.probe.mtime_ns == probe.mtime_ns;
-            if same {
-                seen.equal = seen.equal.saturating_add(1);
-            } else {
-                seen.equal = 0;
-                if seen.verdict == Verdict::Stable {
-                    seen.first = at;
-                }
+        let same = seen.probe.size == probe.size && seen.probe.mtime_ns == probe.mtime_ns;
+        if !same || !probe.openable {
+            // A change counts at once, however soon it comes; only equal looks wait for the
+            // interval.
+            seen.equal = 0;
+            if seen.verdict == Verdict::Stable {
+                seen.first = at;
             }
             seen.last = at;
             seen.probe = probe;
-            seen.verdict = if seen.equal >= self.checks && probe.openable {
+            seen.verdict = Verdict::Pending;
+        } else if at.saturating_sub(seen.last) >= self.interval {
+            seen.equal = seen.equal.saturating_add(1);
+            seen.last = at;
+            seen.probe = probe;
+            seen.verdict = if seen.equal >= self.checks {
                 Verdict::Stable
             } else {
                 Verdict::Pending
