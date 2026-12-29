@@ -14,14 +14,23 @@ fn places() -> Places {
 
 const NONE: Installed = Installed {
     user: false,
+    user_running: false,
     system: false,
 };
+/// The user service is installed but does not run.
 const USER: Installed = Installed {
     user: true,
+    user_running: false,
+    system: false,
+};
+const USER_RUNNING: Installed = Installed {
+    user: true,
+    user_running: true,
     system: false,
 };
 const SYSTEM: Installed = Installed {
     user: false,
+    user_running: false,
     system: true,
 };
 
@@ -42,8 +51,13 @@ fn linux_starts_and_stops_the_user_unit_and_hints_at_the_system_unit() {
         run(&[("systemctl", &["--user", "start", "spork-hotfolderd"])])
     );
     assert_eq!(
-        plan(Os::Linux, Op::Stop, Some(Mode::User), USER, &p),
+        plan(Os::Linux, Op::Stop, Some(Mode::User), USER_RUNNING, &p),
         run(&[("systemctl", &["--user", "stop", "spork-hotfolderd"])])
+    );
+    assert_eq!(
+        plan(Os::Linux, Op::Stop, Some(Mode::User), USER, &p),
+        Plan::Foreground,
+        "the unit does not run: the connected runtime runs in a terminal"
     );
     assert_eq!(
         plan(Os::Linux, Op::Start, None, SYSTEM, &p),
@@ -84,11 +98,16 @@ fn macos_loads_and_kicks_the_launch_agent_and_hints_at_the_daemon() {
     );
     assert!(!steps[1].may_fail);
     assert_eq!(
-        plan(Os::Mac, Op::Stop, Some(Mode::User), USER, &p),
+        plan(Os::Mac, Op::Stop, Some(Mode::User), USER_RUNNING, &p),
         run(&[(
             "launchctl",
             &["bootout", "gui/501/spork-imposer.hotfolderd"]
         )])
+    );
+    assert_eq!(
+        plan(Os::Mac, Op::Stop, Some(Mode::User), USER, &p),
+        Plan::Foreground,
+        "the agent does not run: the connected runtime runs in a terminal"
     );
     assert_eq!(
         plan(Os::Mac, Op::Start, None, SYSTEM, &p),
@@ -163,4 +182,13 @@ fn the_steps_stop_at_the_first_failure_unless_it_may_fail() {
             .unwrap_err()
             .starts_with("/nonexistent/spork-test-program: ")
     );
+}
+
+#[test]
+fn launchd_says_whether_the_agent_runs() {
+    let running = "gui/501/spork-imposer.hotfolderd = {\n\tactive count = 1\n\tstate = running\n\tpid = 812\n}\n";
+    let waiting =
+        "gui/501/spork-imposer.hotfolderd = {\n\tactive count = 0\n\tstate = not running\n}\n";
+    assert!(launchd_running(running));
+    assert!(!launchd_running(waiting));
 }

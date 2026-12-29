@@ -36,6 +36,9 @@ pub enum Op {
 pub struct Installed {
     /// A service of the user: systemd user unit, LaunchAgent.
     pub user: bool,
+    /// That service of the user runs now. A connection to the user address may also be a
+    /// runtime in a terminal (`spork hotfolder run`), which stopping the unit does not end.
+    pub user_running: bool,
     /// A service of the system: Windows service, systemd system unit, LaunchDaemon.
     pub system: bool,
 }
@@ -127,7 +130,7 @@ pub fn plan(
         (Os::Linux, Op::Stop) if connected == Some(Mode::Service) => {
             Plan::Hint(format!("sudo systemctl stop {UNIT}"))
         }
-        (Os::Linux, Op::Stop) if installed.user => {
+        (Os::Linux, Op::Stop) if connected == Some(Mode::User) && installed.user_running => {
             Plan::Run(vec![Step::new("systemctl", &["--user", "stop", UNIT])])
         }
         (Os::Mac, Op::Start) if installed.user => match &places.uid {
@@ -153,13 +156,15 @@ pub fn plan(
         (Os::Mac, Op::Stop) if connected == Some(Mode::Service) => {
             Plan::Hint(format!("sudo launchctl bootout system/{LABEL}"))
         }
-        (Os::Mac, Op::Stop) if installed.user => match &places.uid {
-            Some(uid) => Plan::Run(vec![Step::new(
-                "launchctl",
-                &["bootout", &format!("gui/{uid}/{LABEL}")],
-            )]),
-            None => Plan::Hint(format!("launchctl bootout gui/$(id -u)/{LABEL}")),
-        },
+        (Os::Mac, Op::Stop) if connected == Some(Mode::User) && installed.user_running => {
+            match &places.uid {
+                Some(uid) => Plan::Run(vec![Step::new(
+                    "launchctl",
+                    &["bootout", &format!("gui/{uid}/{LABEL}")],
+                )]),
+                None => Plan::Hint(format!("launchctl bootout gui/$(id -u)/{LABEL}")),
+            }
+        }
         (_, Op::Start) => Plan::OfferInApp,
         (_, Op::Stop) => Plan::Foreground,
     }
@@ -211,16 +216,32 @@ pub fn installed(os: Os, places: &Places) -> Installed {
     match os {
         Os::Windows => Installed {
             user: false,
+            user_running: false,
             system: quiet(Command::new("sc.exe").args(["query", WINDOWS_SERVICE]))
                 .status()
                 .is_ok_and(|s| s.success()),
         },
-        Os::Mac => Installed {
-            user: places.launch_agent.is_file(),
-            system: Path::new("/Library/LaunchDaemons")
-                .join(format!("{LABEL}.plist"))
-                .is_file(),
-        },
+        Os::Mac => {
+            let user = places.launch_agent.is_file();
+            Installed {
+                user,
+                user_running: user
+                    && places.uid.as_ref().is_some_and(|uid| {
+                        quiet(
+                            Command::new("launchctl")
+                                .args(["print", &format!("gui/{uid}/{LABEL}")]),
+                        )
+                        .output()
+                        .is_ok_and(|o| {
+                            o.status.success()
+                                && launchd_running(&String::from_utf8_lossy(&o.stdout))
+                        })
+                    }),
+                system: Path::new("/Library/LaunchDaemons")
+                    .join(format!("{LABEL}.plist"))
+                    .is_file(),
+            }
+        }
         Os::Linux => {
             let unit = format!("{UNIT}.service");
             let config = std::env::var_os("XDG_CONFIG_HOME")
@@ -243,12 +264,27 @@ pub fn installed(os: Os, places: &Places) -> Installed {
                 "/lib/systemd/system",
             ]
             .map(PathBuf::from);
+            let user = user_dirs.into_iter().any(|d| d.join(&unit).is_file());
             Installed {
-                user: user_dirs.into_iter().any(|d| d.join(&unit).is_file()),
+                user,
+                user_running: user
+                    && quiet(Command::new("systemctl").args([
+                        "--user",
+                        "is-active",
+                        "--quiet",
+                        UNIT,
+                    ]))
+                    .status()
+                    .is_ok_and(|s| s.success()),
                 system: system_dirs.iter().any(|d| d.join(&unit).is_file()),
             }
         }
     }
+}
+
+/// The output of `launchctl print` says the job runs.
+fn launchd_running(text: &str) -> bool {
+    text.lines().any(|l| l.trim() == "state = running")
 }
 
 /// Finds out what is installed and does `op`; blocks, so the shell calls it on a thread.
