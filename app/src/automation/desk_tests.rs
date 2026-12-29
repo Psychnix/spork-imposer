@@ -492,3 +492,25 @@ fn the_queue_reads_every_page_of_the_waiting_and_running_jobs() {
     );
     assert!(queue.windows(2).all(|w| w[0].entry.at >= w[1].entry.at));
 }
+
+#[test]
+fn outputs_moved_by_a_post_action_are_found_at_their_new_place() {
+    let mut entry = line(4, "2026-12-29T10:00:00Z", "j", JobState::Done, &["a.pdf"]);
+    entry.outputs = vec!["sub/a-imposed.pdf".to_owned(), "a-report.pdf".to_owned()];
+    let out = Path::new("/hot/out");
+    assert_eq!(
+        output_paths(&entry, out),
+        [out.join("sub/a-imposed.pdf"), out.join("a-report.pdf")]
+    );
+    entry.action_files = vec![
+        "/archive/sub/a-imposed.pdf".to_owned(),
+        "/archive/a-report.pdf".to_owned(),
+    ];
+    assert_eq!(
+        output_paths(&entry, out),
+        [
+            PathBuf::from("/archive/sub/a-imposed.pdf"),
+            PathBuf::from("/archive/a-report.pdf")
+        ]
+    );
+}

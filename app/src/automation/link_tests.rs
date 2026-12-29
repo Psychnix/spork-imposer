@@ -421,6 +421,27 @@ error_dir = "/hot/a/error"
     }
 
     #[test]
+    fn a_saved_configuration_reads_the_job_lists_again() {
+        let board = board();
+        let (script, mut link, ctx, now) = connected(&board);
+        link.ask(&ctx, Ask::Queue);
+        link.ask(&ctx, Ask::Log(Filter::default()));
+        frames(&mut link, &ctx, now, true, |l| {
+            l.desk().queue.as_ref().is_some_and(|q| q.len() == 1) && l.desk().log.loaded
+        });
+        // Another client saves a configuration without the hot folder of the waiting job.
+        board.rows.lock().unwrap().retain(|r| r.entry.job != "j2");
+        let mut status = link.live().unwrap().status.clone();
+        status.config_hash = "changed".to_owned();
+        script.send(Notification::StatusChanged { status });
+        frames(&mut link, &ctx, now, true, |l| {
+            l.desk().queue.as_ref().is_some_and(Vec::is_empty)
+        });
+        frames(&mut link, &ctx, now, true, |l| !l.asking(Kind::Log));
+        assert!(link.desk().log.jobs.iter().all(|r| r.entry.job != "j2"));
+    }
+
+    #[test]
     fn an_action_reports_its_result_and_a_lost_link_forgets_the_desk() {
         let board = board();
         let (script, mut link, ctx, now) = connected(&board);

@@ -494,8 +494,10 @@ impl Link {
                 };
                 let changed = live.status.config_hash != status.config_hash;
                 live.status = status;
-                if changed && self.desk.folders.is_some() {
-                    self.ask(ctx, Ask::Config);
+                if changed {
+                    // A saved configuration restarts the service: hot folders may be gone and
+                    // their jobs with them, without a notification for each.
+                    self.refresh(ctx);
                 }
             }
             Notification::JobChanged { hotfolder, entry } => {
@@ -761,6 +763,11 @@ impl Link {
     /// Forgets the failures, so that the panels ask again (`F5`).
     pub fn reload(&mut self, ctx: &Context) {
         self.failures.clear();
+        self.refresh(ctx);
+    }
+
+    /// Reads again what the panels show.
+    fn refresh(&mut self, ctx: &Context) {
         if self.desk.folders.is_some() {
             self.ask(ctx, Ask::Config);
         }

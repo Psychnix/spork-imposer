@@ -6,8 +6,6 @@
 //! versuchen", "Nachaktionen wiederholen" and the folders. The tab Statistik counts the jobs
 //! of every hot folder over 24 hours, 7 and 30 days.
 
-use std::path::Path;
-
 use egui::{Id, RichText, Ui};
 use spork_automation::control::JobDetail;
 use spork_automation::journal::{Entry, JobState};
@@ -370,13 +368,13 @@ fn job_detail(
             if !last.outputs.is_empty() {
                 ui.add_space(space::S2);
                 ui.label(RichText::new(texts.get("ui-log-outputs")).strong());
-                for output in &last.outputs {
+                let paths = dirs.map(|d| crate::automation::desk::output_paths(last, &d.output));
+                for (i, output) in last.outputs.iter().enumerate() {
                     ui.horizontal(|ui| {
                         ui.label(output);
-                        if let Some(dirs) = dirs
+                        if let Some(path) = paths.as_ref().and_then(|p| p.get(i))
                             && ui.small_button(texts.get("ui-log-reveal")).clicked()
                         {
-                            let path = dirs.output.join(Path::new(output));
                             out.push(Out::Reveal(path.display().to_string()));
                         }
                     });

@@ -7,7 +7,7 @@
 //! without asking again.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use jiff::{SignedDuration, Timestamp};
 use spork_automation::Finding;
@@ -504,6 +504,25 @@ pub fn read_month(
         }
     }
     Ok((jobs, partial))
+}
+
+/// Where the outputs of `entry` are now: after a `move` post action at the place the journal
+/// records (`action_files`, one for each output), otherwise in `output_dir`.
+#[must_use]
+pub fn output_paths(entry: &Entry, output_dir: &Path) -> Vec<PathBuf> {
+    let moved = entry.state == JobState::Done && entry.action_files.len() == entry.outputs.len();
+    entry
+        .outputs
+        .iter()
+        .enumerate()
+        .map(|(i, output)| {
+            if moved {
+                PathBuf::from(&entry.action_files[i])
+            } else {
+                output_dir.join(output)
+            }
+        })
+        .collect()
 }
 
 /// What the panels show.
