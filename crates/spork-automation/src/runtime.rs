@@ -1273,6 +1273,13 @@ impl Runtime {
             return Err(not_allowed("no action failed"));
         }
         entry.actions.retain(|a| a.ok);
+        // Journaled first: a retry that a stop interrupts runs again after the restart.
+        entry.at = format_utc(self.options.clock.now_unix());
+        let folder = self.folder_mut(hotfolder)?;
+        folder
+            .journal
+            .append(entry.clone())
+            .map_err(|e| ControlError::new(ErrorCode::Io, e.to_string()))?;
         let log = exec::log_path(&self.service.state_dir, hotfolder, entry.now, &entry.job);
         let log = log.exists().then_some(log);
         let folder = self.folder_mut(hotfolder)?;
@@ -1313,6 +1320,14 @@ impl Runtime {
         for (_, worker) in std::mem::take(&mut self.workers) {
             let _ = worker.join();
         }
+        for (id, result) in receiver.try_iter() {
+            if self.cancelling.contains(&id) {
+                // An acknowledged `cancel` ends in the error path, not in a restart.
+                self.finished(&id, result);
+            } else if result.outcome == Outcome::Cancelled {
+                self.mark_stopped(&id);
+            }
+        }
         // Actions see the stop too; what they finished is recorded.
         let threads: Vec<JoinHandle<()>> = self
             .action_runs
@@ -1324,11 +1339,6 @@ impl Runtime {
         }
         self.collect_actions();
         self.write_unwritten();
-        for (id, result) in receiver.try_iter() {
-            if result.outcome == Outcome::Cancelled {
-                self.mark_stopped(&id);
-            }
-        }
     }
 
     /// Notes in the staging folder that a stop, not a crash, ended the attempt.

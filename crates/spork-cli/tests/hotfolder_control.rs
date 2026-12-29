@@ -702,3 +702,70 @@ fn a_restart_keeps_the_retry_of_a_waiting_job() {
     }
     service.stop();
 }
+
+/// A cancel acknowledged just before the service stops still ends the job with
+/// `E_HF_CANCELLED`. The window where the stop overtakes the result is too narrow to hit
+/// reliably; this guards the outcome either way.
+#[test]
+fn a_cancel_before_a_stop_is_kept() {
+    let Some(source) = fixture("book-1024.pdf") else {
+        return;
+    };
+    let site = Site::new();
+    let toml = site.toml("max_parallel = 1", &site.folder("a", NUP, ""));
+    let service = site.start(&toml);
+    drop_file(&source, &site.dir("a", "in"), "one.pdf");
+    wait_for("the job running", || {
+        site.jobs("a").iter().any(|e| e.state == JobState::Running)
+    });
+    let id = site.jobs("a")[0].job.clone();
+    service.cancel("a", &id).expect("cancel");
+    service.stop();
+    let last = site
+        .jobs("a")
+        .into_iter()
+        .find(|e| e.job == id)
+        .expect("job");
+    assert_eq!(last.state, JobState::Error, "{last:?}");
+    assert_eq!(last.error.as_ref().expect("error").code, "E_HF_CANCELLED");
+}
+
+/// `retry_actions` journals the retry before it starts: one that a reload interrupts runs
+/// again afterwards.
+#[cfg(unix)]
+#[test]
+fn an_interrupted_action_retry_runs_again() {
+    let Some(source) = fixture("a5-bleed3.pdf") else {
+        return;
+    };
+    let site = Site::new();
+    let marker = site.path().join("go");
+    let count = site.path().join("count");
+    let script = format!(
+        "if [ -f '{}' ]; then echo x >> '{}'; sleep 60; else exit 1; fi",
+        marker.display(),
+        count.display()
+    );
+    let extra = format!(
+        "post_actions = [ {{ run = {{ program = '/bin/sh', args = ['-c', \"{script}\"] }} }} ]"
+    );
+    let toml = site.toml("", &site.folder("a", BOOKLET, &extra));
+    let service = site.start(&toml);
+    drop_file(&source, &site.dir("a", "in"), "brochure.pdf");
+    wait_for("the failed action", || {
+        site.jobs("a")
+            .iter()
+            .any(|e| e.actions.iter().any(|a| !a.ok))
+    });
+    let id = site.jobs("a")[0].job.clone();
+    fs::write(&marker, b"").expect("marker");
+    service.retry_actions("a", &id).expect("retry actions");
+    let runs = || fs::read_to_string(&count).map_or(0, |t| t.lines().count());
+    wait_for("the retried action running", || runs() == 1);
+    let hash = service.get_config().expect("config").hash;
+    service
+        .save_config(&format!("{toml}# saved again\n"), &hash)
+        .expect("save");
+    wait_for("the action running again", || runs() == 2);
+    service.stop();
+}
