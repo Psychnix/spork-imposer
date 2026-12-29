@@ -195,6 +195,7 @@ ui-log-error-files = In den Fehlerordner verschoben
 ui-log-text = Protokolltext
 ui-log-no-text = Kein Protokolltext vorhanden
 ui-log-stats-reload = Neu berechnen
+ui-log-stats-partial = Mehr als { $count } Aufträge in einem Hotfolder: die Statistik zeigt nur die neuesten.
 ui-log-stats-at = Stand { $time }
 ui-log-stats-day = 24 Stunden
 ui-log-stats-week = 7 Tage

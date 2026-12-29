@@ -433,6 +433,13 @@ fn stats(ui: &mut Ui, env: &Env<'_>, out: &mut Vec<Out>) {
                 .color(t.danger),
         );
     }
+    if desk.stats.is_some() && desk.stats_partial {
+        let pages = (crate::automation::desk::STATS_PAGES * spork_automation::control::MAX_LIST)
+            .to_string();
+        ui.label(
+            RichText::new(texts.fmt("ui-log-stats-partial", &[("count", &pages)])).color(t.warning),
+        );
+    }
     let Some((rows, _)) = desk.stats.as_ref() else {
         common::note(ui, t, &texts.get("ui-hotfolder-loading"));
         return;

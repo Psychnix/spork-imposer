@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 use spork_automation::Finding;
 use spork_automation::control::{ConfigText, MAX_LIST};
 use spork_automation::journal::{JobError, JobState};
@@ -356,9 +356,35 @@ fn the_statistics_count_by_span_and_name_the_frequent_error_codes() {
 fn the_statistics_read_every_page_of_the_month() {
     let board = Board::default();
     many(&board, "a", 1200, 0);
-    let month = read_month(&board, &names(&["a"]), now()).unwrap();
+    let (month, partial) = read_month(&board, &names(&["a"]), now()).unwrap();
     assert_eq!(month.len(), 1200);
+    assert!(!partial);
     assert_eq!(board.calls().len(), 3);
+}
+
+#[test]
+fn the_statistics_say_when_a_folder_had_more_pages_than_are_read() {
+    let full = STATS_PAGES as u64 * 500;
+    let board_of = |n: u64| {
+        let board = Board::default();
+        {
+            let mut rows = board.rows.lock().unwrap();
+            for seq in 1..=n {
+                let at = (now() - SignedDuration::from_secs(60 * (n - seq + 1) as i64)).to_string();
+                let job = format!("a{seq}");
+                rows.push(row("a", line(seq, &at, &job, JobState::Done, &["x.pdf"])));
+            }
+        }
+        board
+    };
+    let (month, partial) = read_month(&board_of(full + 1), &names(&["a"]), now()).unwrap();
+    assert_eq!(month.len() as u64, full);
+    assert!(partial, "the statistics are of the newest jobs only");
+    assert!(
+        !read_month(&board_of(full), &names(&["a"]), now())
+            .unwrap()
+            .1
+    );
 }
 
 #[test]

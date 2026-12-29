@@ -456,7 +456,8 @@ pub fn stats(jobs: &[JobSummary], names: &[String], now: Timestamp) -> Vec<Folde
         .collect()
 }
 
-/// Reads the jobs of the last 30 days of every hot folder, at most [`STATS_PAGES`] pages each.
+/// Reads the jobs of the last 30 days of every hot folder, at most [`STATS_PAGES`] pages each;
+/// `true` when a hot folder had more (the statistics are then of its newest jobs only).
 ///
 /// # Errors
 /// What the client answers.
@@ -464,12 +465,13 @@ pub fn read_month(
     client: &dyn AutomationClient,
     names: &[String],
     now: Timestamp,
-) -> Result<Vec<JobSummary>, ControlError> {
+) -> Result<(Vec<JobSummary>, bool), ControlError> {
     let since = Period::Month.since(now);
     let mut jobs = Vec::new();
+    let mut partial = false;
     for name in names {
         let mut before = None;
-        for _ in 0..STATS_PAGES {
+        for page in 0..STATS_PAGES {
             let list = client.list_jobs(&JobQuery {
                 hotfolder: Some(name.clone()),
                 states: vec![JobState::Done, JobState::Error],
@@ -483,9 +485,10 @@ pub fn read_month(
             if !more {
                 break;
             }
+            partial |= page + 1 == STATS_PAGES;
         }
     }
-    Ok(jobs)
+    Ok((jobs, partial))
 }
 
 /// What the panels show.
@@ -507,6 +510,9 @@ pub struct Desk {
     pub stats: Option<(Vec<FolderStats>, String)>,
     /// The statistics are being computed.
     pub stats_busy: bool,
+    /// The statistics are of the newest jobs only: a hot folder had more than [`STATS_PAGES`]
+    /// pages in the month.
+    pub stats_partial: bool,
     /// Why the last question failed, for the panel that asked.
     pub failed: Option<String>,
 }

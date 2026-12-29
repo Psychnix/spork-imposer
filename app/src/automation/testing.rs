@@ -264,7 +264,7 @@ pub struct Board {
     pub calls: Mutex<Vec<String>>,
     /// The error every action gives, if set.
     pub refuse: Mutex<Option<ControlError>>,
-    /// While set, `list_jobs` waits (see [`Board::hold`]).
+    /// While set, `list_jobs` and `get_job` wait (see [`Board::hold`]).
     pub held: (Mutex<bool>, Condvar),
 }
 
@@ -284,13 +284,13 @@ impl Board {
         self.calls.lock().unwrap().clone()
     }
 
-    /// Makes `list_jobs` wait until [`Board::release`]: its answer is read before what comes
+    /// Makes `list_jobs` and `get_job` wait until [`Board::release`]: its answer is read before what comes
     /// meanwhile.
     pub fn hold(&self) {
         *self.held.0.lock().unwrap() = true;
     }
 
-    /// Lets `list_jobs` answer.
+    /// Lets `list_jobs` and `get_job` answer.
     pub fn release(&self) {
         *self.held.0.lock().unwrap() = false;
         self.held.1.notify_all();
@@ -331,6 +331,8 @@ impl AutomationClient for Board {
     }
     fn get_job(&self, hotfolder: &str, job: &str) -> Result<JobDetail, ControlError> {
         self.note(format!("get_job {hotfolder} {job}"));
+        let (lock, wake) = &self.held;
+        drop(wake.wait_while(lock.lock().unwrap(), |held| *held).unwrap());
         let rows = self.rows.lock().unwrap();
         let row = rows
             .iter()

@@ -205,7 +205,7 @@ enum Answer {
         ticket: u64,
         result: Result<JobDetail, ControlError>,
     },
-    Stats(Result<(Vec<FolderStats>, String), ControlError>),
+    Stats(Result<(Vec<FolderStats>, String, bool), ControlError>),
     Acted(Act, Result<Option<String>, ControlError>),
 }
 
@@ -263,6 +263,8 @@ pub struct Link {
     held: Vec<(String, spork_automation::journal::Entry)>,
     /// The number of the latest details asked for.
     job_ticket: u64,
+    /// The job whose details were asked for last: a notification about it reads them again.
+    wanted_job: Option<(String, String)>,
 }
 
 impl std::fmt::Debug for Link {
@@ -306,6 +308,7 @@ impl Link {
             log_ticket: 0,
             job_ticket: 0,
             held: Vec::new(),
+            wanted_job: None,
         }
     }
 
@@ -479,6 +482,7 @@ impl Link {
         self.again.clear();
         self.failures.clear();
         self.held.clear();
+        self.wanted_job = None;
     }
 
     /// Takes a notification of the connection in use.
@@ -499,7 +503,11 @@ impl Link {
                     self.held.push((hotfolder.clone(), (*entry).clone()));
                 }
                 self.desk.take(&hotfolder, &entry);
-                if self.desk.shows(&hotfolder, &entry.job) {
+                if self
+                    .wanted_job
+                    .as_ref()
+                    .is_some_and(|(h, j)| *h == hotfolder && *j == entry.job)
+                {
                     self.ask(
                         ctx,
                         Ask::Job {
@@ -600,9 +608,10 @@ impl Link {
             Answer::Stats(result) => {
                 self.desk.stats_busy = false;
                 match result {
-                    Ok(stats) => {
+                    Ok((stats, at, partial)) => {
                         self.failures.remove(&Kind::Stats);
-                        self.desk.stats = Some(stats);
+                        self.desk.stats = Some((stats, at));
+                        self.desk.stats_partial = partial;
                     }
                     Err(e) => {
                         self.failures.insert(Kind::Stats, e.to_string());
@@ -702,6 +711,7 @@ impl Link {
                 })
             }
             Ask::Job { hotfolder, job } => {
+                self.wanted_job = Some((hotfolder.clone(), job.clone()));
                 self.job_ticket += 1;
                 self.pending.insert(Kind::Job);
                 let ticket = self.job_ticket;
@@ -714,8 +724,9 @@ impl Link {
                 self.desk.stats_busy = true;
                 Box::new(move || {
                     Answer::Stats(
-                        desk::read_month(&*client, &names, now)
-                            .map(|jobs| (desk::stats(&jobs, &names, now), desk::stamp(now))),
+                        desk::read_month(&*client, &names, now).map(|(jobs, partial)| {
+                            (desk::stats(&jobs, &names, now), desk::stamp(now), partial)
+                        }),
                     )
                 })
             }

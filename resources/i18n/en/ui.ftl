@@ -195,6 +195,7 @@ ui-log-error-files = Moved to the error folder
 ui-log-text = Log text
 ui-log-no-text = No log text
 ui-log-stats-reload = Compute again
+ui-log-stats-partial = More than { $count } jobs in one hot folder: the statistics show the newest only.
 ui-log-stats-at = As of { $time }
 ui-log-stats-day = 24 hours
 ui-log-stats-week = 7 days

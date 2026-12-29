@@ -334,6 +334,36 @@ error_dir = "/hot/a/error"
     }
 
     #[test]
+    fn a_notification_about_the_job_shown_before_does_not_replace_the_one_asked_for() {
+        let board = board();
+        let (script, mut link, ctx, now) = connected(&board);
+        let job = |job: &str| Ask::Job {
+            hotfolder: "a".to_owned(),
+            job: job.to_owned(),
+        };
+        link.ask(&ctx, job("j2"));
+        frames(&mut link, &ctx, now, true, |l| l.desk().detail.is_some());
+        board.hold();
+        link.ask(&ctx, job("j1"));
+        script.send(Notification::JobChanged {
+            hotfolder: "a".to_owned(),
+            entry: Box::new(line(
+                3,
+                "2026-12-29T10:05:00Z",
+                "j2",
+                JobState::Done,
+                &["two.pdf"],
+            )),
+        });
+        thread::sleep(Duration::from_millis(50));
+        link.frame(&ctx, now, true);
+        board.release();
+        frames(&mut link, &ctx, now, true, |l| !l.asking(Kind::Job));
+        assert_eq!(link.desk().detail.as_ref().unwrap().job, "j1");
+        assert_eq!(board.calls(), ["get_job a j2", "get_job a j1"]);
+    }
+
+    #[test]
     fn an_action_reports_its_result_and_a_lost_link_forgets_the_desk() {
         let board = board();
         let (script, mut link, ctx, now) = connected(&board);
