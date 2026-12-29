@@ -584,6 +584,25 @@ fn details(
     })
 }
 
+/// When each job reached the end state it is in, and whether that is an error. Later lines
+/// in the same state (action results, retried actions) do not move the time.
+fn ended_at(entries: &[Entry]) -> Vec<(i64, bool)> {
+    let mut last: BTreeMap<&str, (JobState, &str)> = BTreeMap::new();
+    for e in entries {
+        match last.get_mut(e.job.as_str()) {
+            Some((state, _)) if *state == e.state => {}
+            Some(slot) => *slot = (e.state, e.at.as_str()),
+            None => {
+                last.insert(e.job.as_str(), (e.state, e.at.as_str()));
+            }
+        }
+    }
+    last.into_values()
+        .filter(|(state, _)| matches!(state, JobState::Done | JobState::Error))
+        .filter_map(|(state, at)| Some((parse_utc(at)?, state == JobState::Error)))
+        .collect()
+}
+
 /// Makes the folders and files of the service settings absolute: the command line runs in
 /// the staging folder of its job.
 pub fn absolute_paths(service: &mut ServiceConfig) {
@@ -1053,10 +1072,8 @@ pub fn start(config: Config, options: RuntimeOptions) -> Result<RuntimeHandle, F
         let (entries, _) = Journal::load(&state_dir, &name)
             .map_err(|e| failed(format!("journal of {name}: {e}")))?;
         let since = now - DAY;
-        let recent: VecDeque<(i64, bool)> = last_states(&entries)
-            .iter()
-            .filter(|e| matches!(e.state, JobState::Done | JobState::Error))
-            .filter_map(|e| Some((parse_utc(&e.at)?, e.state == JobState::Error)))
+        let recent: VecDeque<(i64, bool)> = ended_at(&entries)
+            .into_iter()
             .filter(|(at, _)| *at >= since)
             .collect();
         let input_dir = absolute(&config.input_dir);
@@ -2839,4 +2856,41 @@ fn exit_code(outcome: Outcome) -> Option<i32> {
 
 fn millis(duration: Duration) -> u64 {
     u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn line(job: &str, state: &str, at: &str) -> Entry {
+        serde_json::from_value(serde_json::json!({
+            "seq": 0, "at": at, "job": job, "state": state, "attempt": 0,
+            "inputs": [], "now": 0, "template": "t",
+        }))
+        .expect("entry")
+    }
+
+    /// Later lines in the same end state (action results) keep the time of the end.
+    #[test]
+    fn counts_use_the_time_a_job_ended() {
+        let entries = [
+            line("a", "running", "2026-01-01T00:00:00Z"),
+            line("a", "done", "2026-01-01T00:01:00Z"),
+            line("a", "done", "2026-01-03T00:00:00Z"),
+            line("b", "error", "2026-01-01T00:02:00Z"),
+            line("b", "waiting", "2026-01-02T00:00:00Z"),
+            line("b", "error", "2026-01-02T00:05:00Z"),
+            line("c", "running", "2026-01-03T00:00:00Z"),
+        ];
+        let mut ended = ended_at(&entries);
+        ended.sort_unstable();
+        let at = |t| parse_utc(t).expect("time");
+        assert_eq!(
+            ended,
+            vec![
+                (at("2026-01-01T00:01:00Z"), false),
+                (at("2026-01-02T00:05:00Z"), true)
+            ]
+        );
+    }
 }
